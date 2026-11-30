@@ -1,23 +1,24 @@
 import 'package:chord_tui/chord_tui.dart';
 import 'package:test/test.dart';
 
-CommandPaletteState _palette(List<int> sizes) => CommandPaletteState.initial([
-  for (var group = 0; group < sizes.length; group++)
-    CommandGroup(
-      label: 'Group $group',
-      commands: [
-        for (var row = 0; row < sizes[group]; row++)
-          Command(
-            label: 'Command $group:$row',
-            trailing: '/command-$group-$row',
-            enabled: row.isEven,
-            onInvoke: () => fail('The reducer must never invoke a command'),
-          ),
-      ],
-    ),
-]);
+CommandPaletteState<String> _palette(List<int> sizes) =>
+    CommandPaletteState.initial([
+      for (var group = 0; group < sizes.length; group++)
+        CommandPaletteSection(
+          label: 'Group $group',
+          rows: [
+            for (var row = 0; row < sizes[group]; row++)
+              CommandPaletteRow(
+                label: 'Command $group:$row',
+                trailing: '/command-$group-$row',
+                enabled: row.isEven,
+                value: '$group:$row',
+              ),
+          ],
+        ),
+    ]);
 
-void _checkViewport(CommandPaletteState state, int budget) {
+void _checkViewport(CommandPaletteState<String> state, int budget) {
   final lines = state.lines(budget);
   expect(lines.length, lessThanOrEqualTo(budget < 0 ? 0 : budget));
   final rows = lines.whereType<CommandRowLine>().toList();
@@ -146,7 +147,7 @@ void main() {
         state = state.withQuery('');
         expect(state.highlighted, 0);
         expect(state.first, 0);
-        expect(state.chosen, same(original.results.first.command));
+        expect(state.chosen, same(original.results.first.row));
         expect(original.query, isEmpty);
         expect(original.highlighted, 0);
       },
@@ -179,14 +180,14 @@ void main() {
         '\x1b[31mcommand\x1b[0m',
       ];
       final state = CommandPaletteState.initial([
-        CommandGroup(
+        CommandPaletteSection(
           label: '界🙂e\u0301\x1b[0m',
-          commands: [
+          rows: [
             for (var index = 0; index < labels.length; index++)
-              Command(
+              CommandPaletteRow(
                 label: labels[index],
                 trailing: '/unique$index',
-                onInvoke: () {},
+                value: '$index',
               ),
           ],
         ),

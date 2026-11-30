@@ -18,6 +18,7 @@ final class CommandItem {
     this.local = true,
     this.of,
     this.verb,
+    this.title,
   });
   final String name;
   final String? description;
@@ -29,40 +30,88 @@ final class CommandItem {
 
   /// The form of [of] the name follows, as a team's follows `/team run`.
   final String? verb;
+
+  /// A short name for the command palette's row; null for one the palette
+  /// titles by its description.
+  final String? title;
 }
 
 /// chord's own commands; the agent never hears of them.
 const localCommands = [
-  CommandItem('clear', 'Start a new session with an empty transcript'),
+  CommandItem(
+    'clear',
+    'Start a new session with an empty transcript',
+    title: 'Clear the session',
+  ),
   CommandItem(
     'config',
     "Change the agent's settings for this session, such as effort",
+    title: 'Settings',
   ),
-  CommandItem('context', "Show how full the agent's context window is"),
-  CommandItem('cost', 'Show the tokens and cost this session has spent'),
-  CommandItem('effort', "Change the agent's effort for this session"),
-  CommandItem('exit', 'Quit chord'),
-  CommandItem('fast', "Turn the agent's fast mode on or off for this session"),
-  CommandItem('fork', 'Fork the conversation into a new agent'),
-  CommandItem('help', 'Show keyboard shortcuts'),
-  CommandItem('mcp', 'Show the MCP servers chord passed to the agent'),
-  CommandItem('model', "Switch the agent's model"),
+  CommandItem(
+    'context',
+    "Show how full the agent's context window is",
+    title: 'Context window',
+  ),
+  CommandItem(
+    'cost',
+    'Show the tokens and cost this session has spent',
+    title: 'Cost',
+  ),
+  CommandItem(
+    'effort',
+    "Change the agent's effort for this session",
+    title: 'Effort',
+  ),
+  CommandItem('exit', 'Quit chord', title: 'Quit chord'),
+  CommandItem(
+    'fast',
+    "Turn the agent's fast mode on or off for this session",
+    title: 'Fast mode',
+  ),
+  CommandItem(
+    'fork',
+    'Fork the conversation into a new agent',
+    title: 'Fork the conversation',
+  ),
+  CommandItem('help', 'Show keyboard shortcuts', title: 'Shortcuts'),
+  CommandItem(
+    'mcp',
+    'Show the MCP servers chord passed to the agent',
+    title: 'MCP servers',
+  ),
+  CommandItem('model', "Switch the agent's model", title: 'Switch model'),
   CommandItem(
     'new',
     'Open a new agent beside main and go to it; --name names it',
+    title: 'New agent',
   ),
   CommandItem(
     'rename',
     "Rename this session; the agent's own title may replace it",
+    title: 'Rename the session',
   ),
   CommandItem(
     'resume',
     'Resume an earlier session, here or from another directory',
+    title: 'Resume a session',
   ),
-  CommandItem('status', 'Show the agent, model, mode, session and directory'),
-  CommandItem('team', 'Describe, keep and run teams of agents'),
-  CommandItem('theme', "Choose chord's colours for a dark or light terminal"),
-  CommandItem('vim', 'Turn vim mode for the prompt on or off'),
+  CommandItem(
+    'status',
+    'Show the agent, model, mode, session and directory',
+    title: 'Status',
+  ),
+  CommandItem('team', 'Describe, keep and run teams of agents', title: 'Teams'),
+  CommandItem(
+    'theme',
+    "Choose chord's colours for a dark or light terminal",
+    title: 'Theme',
+  ),
+  CommandItem(
+    'vim',
+    'Turn vim mode for the prompt on or off',
+    title: 'Vim mode',
+  ),
 ];
 
 /// Main's bounded collation fallback after the maintained package trials.

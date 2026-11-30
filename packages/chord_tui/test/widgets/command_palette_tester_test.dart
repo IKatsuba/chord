@@ -25,6 +25,7 @@ Widget _host({
   required List<String> log,
   KeymapData keymap = const KeymapData(),
   bool toggle = true,
+  List<String> closeKeys = const [],
 }) => Keymap(
   data: keymap,
   child: Actions(
@@ -51,6 +52,7 @@ Widget _host({
                     ),
                   ],
                   cancelId: 'tester:cancel',
+                  closeKeys: closeKeys,
                   toggleKey: toggle ? 'ctrl+p' : null,
                   toggleId: toggle ? 'tester:toggle' : null,
                 ).then(
@@ -80,6 +82,87 @@ String _highlight(WidgetTester tester) =>
 
 void main() {
   group('tester: command palette widget contract', () {
+    group('additional close keys', () {
+      for (final query in ['', 'row', 'no-match-for-this-query']) {
+        testWidgets('Ctrl+C restores draft and focus with query "$query"', (
+          t,
+        ) async {
+          final focus = FocusNode();
+          final draft = TextEditingController(text: '界🙂 draft')..cursor = 1;
+          final log = <String>[];
+          addTearDown(focus.dispose);
+          addTearDown(draft.dispose);
+          await t.pumpWidget(
+            _host(
+              prompt: focus,
+              draft: draft,
+              groups: _groups(log.add),
+              log: log,
+              closeKeys: ['ctrl+c'],
+            ),
+          );
+          await t.press('ctrl+p');
+          if (query.isNotEmpty) await t.type(query);
+          await t.press('ctrl+c');
+          expect(log, ['closed focus=true']);
+          expect(draft.text, '界🙂 draft');
+          expect(draft.cursor, 1);
+          expect(t.screen.text, isNot(contains('Search commands')));
+          expect(t.exitRequested, isFalse);
+          await t.press('ctrl+p');
+          expect(t.screen.text, contains('Search commands'));
+          await t.press('esc');
+          expect(log, ['closed focus=true', 'closed focus=true']);
+        });
+      }
+
+      for (final (key, expected) in [
+        ('ctrl+u', ''),
+        ('backspace', 'ro'),
+        ('left', 'row'),
+        ('home', 'row'),
+        ('x', 'rowx'),
+      ]) {
+        testWidgets(
+          'field editing wins over an additional $key close binding',
+          (t) async {
+            final closed = <Command?>[];
+            await t.pumpWidget(
+              CommandPalette(
+                groups: _groups((_) {}),
+                closeKeys: [key],
+                onClose: closed.add,
+              ),
+            );
+            await t.type('row');
+            await t.press(key);
+            expect(closed, isEmpty);
+            expect(
+              t.screen.text,
+              contains(expected.isEmpty ? 'Search commands' : '› $expected'),
+            );
+            await t.press('esc');
+            expect(closed, [null]);
+          },
+        );
+      }
+
+      testWidgets('unconfigured Ctrl+C does not close the generic palette', (
+        t,
+      ) async {
+        final closed = <Command?>[];
+        await t.pumpWidget(
+          CommandPalette(groups: _groups((_) {}), onClose: closed.add),
+        );
+        await t.type('row');
+        await t.press('ctrl+c');
+        expect(closed, isEmpty);
+        expect(t.screen.text, contains('› row'));
+        await t.press('esc');
+        expect(closed, [null]);
+      });
+    });
+
     testWidgets('field retains query when focus moves away and back', (
       t,
     ) async {

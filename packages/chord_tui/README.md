@@ -58,7 +58,7 @@ Ctrl+O opens or closes the fold; Ctrl+Q quits. The same app is in [example/main.
 - **Layout in cells:** flex rows and columns, constraints, stacks, anchored overlays, focus scopes and scroll views. Focus survives eligible moves within a tree; crossing scopes cancels pending chords.
 - **Text measured in cells:** block-glyph display text, graphemes, emoji, CJK and ANSI styles, wrapping and truncation without splitting graphemes.
 - **Keys and actions:** bindings, chords, grouped help, `KeyHelpBoundary` for embedded widgets and runtime rebinding; kitty keyboard support with legacy input.
-- **Rich widgets:** Markdown, highlighted code, numbered diffs, virtualised lists with bottom following, multiline editing with selection and movement by logical lines and displayed rows, fuzzy pickers, folds, tables, dialogs, buttons, links, scrollbars, validated forms and recorded terminal playback.
+- **Rich widgets:** Markdown, highlighted code, numbered diffs, virtualised lists with bottom following, multiline editing with selection and movement by logical lines and displayed rows, fuzzy pickers, command palettes, folds, tables, dialogs, buttons, links, scrollbars, validated forms and recorded terminal playback.
 - **Terminal services:** themes, cursors, clipboard copy, external editing, notifications, terminal user variables, system link opening (PowerShell on Windows and supported WSL setups; only failure to start the opener is reported), captured mouse drags and semantic text selection.
 - **Rendering and tests:** changed cells are written per frame; widgets can be rendered and driven without a terminal.
 
@@ -73,6 +73,8 @@ Super/Command+Left/Right and Alt+A/Alt+E move to the displayed row's start/end. 
 `FilledButton` and `OutlinedButton` take an `action` id from an ancestor `Actions`; `Actions.maybeBindingOf(context, id)` reads its current binding. Buttons show the rebound shortcut; `dense: true` puts it inside a one-row face. `Link` opens a URI or invokes an action. Set `canRequestFocus: false` on buttons and links when their containing list owns focus. `Box` and `DecoratedBox` accept `titleStyle` separately from their border style.
 
 `SingleChildScrollView` scrolls a live widget tree with a `ScrollController`; `Scrollbar` draws its position. `Scrollable.ensureVisible(context)` reveals a descendant, and `Scrollable.rowOf(context)` gives its content row. `scrollsOnWheel` defaults to true on the scroll view and false on `ListView`.
+
+`CommandPalette` searches named `CommandGroup`s of `Command`s by label and trailing key or command. `CommandGroup.fromActions` reads the focused bindings, including rebound keys. `showCommandPalette` opens it over an `Overlay`; Enter closes it and runs the highlighted command, Esc closes without running. A `CommandPaletteController` can close it from outside. [example/command_palette.dart](example/command_palette.dart) shows grouped commands and actions.
 
 `DisplayText` draws scalable text from a built-in 5x7 block-glyph table. `DisplayText.rich` colours individual runs; `DisplayText.measure` gives the cell dimensions for a `DisplaySize`.
 

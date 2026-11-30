@@ -292,6 +292,22 @@ without sending; Esc or ctrl+c restores the saved draft and cursor. Paste
 searches its first line with controls stripped. An attended request closes
 search.
 
+ctrl+p opens a command palette from the prompt, keeping the draft. It
+groups Suggested, chord's commands, the agent's commands and the window's
+keys. Typing ranks matches by title and command or key; ↑/↓ moves the
+highlight, pgup/pgdn pages, and Enter runs the row. Esc, ctrl+c or ctrl+p
+closes without running. Commands that take words put `/name ` into an
+empty prompt; with a draft, those rows say `needs an empty prompt` and
+cannot run. Other rows run as their command or key would.
+
+The palette replaces `?` or slash completion, but cannot open while a
+request, picker, history search, code pick, agents list or background view
+has the keys.
+A request that takes the keys closes it. The status hint is
+`ctrl+p for commands · ? for shortcuts` where it fits, or
+`ctrl+p for commands` alone at 80 columns; the `?` hint needs an empty
+prompt. Hints name rebound keys; the palette hint hides when it cannot open.
+
 Without a drag selection, ctrl+c clears the draft. On an empty prompt it
 shows `Press ctrl+c again to quit`; a second press within two seconds quits.
 
@@ -1281,8 +1297,8 @@ and a chord is keys separated by spaces, each within 3 seconds of the one
 before. The actions are `chat:submit`, `chat:newline`, `chat:steer` (Tab),
 `chat:cancel`, `chat:cycleMode`, `chat:externalEditor`, `chat:imagePaste`,
 `history:previous`, `history:next` and `help:toggle` in `Chat`;
-`app:toggleTranscript`, `history:search`, chord's own `session:attention`
-and `codeBlock:pick` (ctrl+x b) in `Global`;
+`app:toggleTranscript`, `history:search`, chord's own `app:commandPalette`
+(ctrl+p), `session:attention` and `codeBlock:pick` (ctrl+x b) in `Global`;
 `codeBlock:copy`, `prompt`, `previous`, `next` and `cancel` in `CodeBlock`;
 `selection:copy` (ctrl+shift+c) in `Selection`;
 chord's own `agents:close` (`x`) in `Agents`, where it closes an agent

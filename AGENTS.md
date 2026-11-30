@@ -850,7 +850,7 @@ The app lives under `lib/`, with snake_case file names;
   `128 + signal number`. Supplied or non-tty input keeps flush-error reporting.
   The framework's `compile` tag checks demo SIGHUP when its pty closes.
   Services editor pty cases skip on Linux: after the editor returns,
-  dart:io can stall the window until the next key (CTUI-193).
+  dart:io can stall the window until the next key (CHD-647).
   `runExpect` returns after the driver's exit and at most two seconds of
   output draining, even if an orphan holds a stream open. Failed launches
   remove their temporary directory. Teardown kills surviving drivers and
@@ -911,8 +911,8 @@ The app lives under `lib/`, with snake_case file names;
 
 ## The board
 
-Tasks live on the board, project `CTUI`: `board status`, `board next`,
-`board show CTUI-n`. Every write takes `--actor` with your own name.
+Tasks live on the board, project `CHD`: `board status`, `board next`,
+`board show CHD-n`. Every write takes `--actor` with your own name.
 `board skill` prints the whole guide.
 
 ## Git

@@ -110,6 +110,7 @@ Future<void> showCommandPalette({
   String? cancelId,
   String? toggleKey,
   String? toggleId,
+  List<String> closeKeys = const [],
 }) {
   final overlay = Overlay.of(context);
   final back = context.owner.focusManager.primaryFocus;
@@ -126,6 +127,7 @@ Future<void> showCommandPalette({
         cancelId: cancelId,
         toggleKey: toggleKey,
         toggleId: toggleId,
+        closeKeys: closeKeys,
         onClose: (command) {
           if (done.isCompleted) return;
           entry
@@ -203,6 +205,7 @@ class CommandPalette extends StatefulWidget {
     this.cancelId,
     this.toggleKey,
     this.toggleId,
+    this.closeKeys = const [],
   });
 
   /// The commands, by group.
@@ -231,6 +234,10 @@ class CommandPalette extends StatefulWidget {
   /// The id of the [toggleKey] binding, for a [Keymap] to move it by, as
   /// it moves the key that opens the palette.
   final String? toggleId;
+
+  /// More keys that close it as Esc does, such as an app's ctrl+c; a key
+  /// the field edits with never reaches them.
+  final List<String> closeKeys;
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
@@ -317,6 +324,8 @@ class _CommandPaletteState extends State<CommandPalette> {
           () => widget.onClose(null),
           id: widget.cancelId,
         ),
+        for (final key in widget.closeKeys)
+          Binding(key, 'Close commands', () => widget.onClose(null)),
         if (widget.toggleKey case final key?)
           Binding(
             key,

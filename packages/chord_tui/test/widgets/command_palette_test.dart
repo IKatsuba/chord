@@ -12,7 +12,11 @@ class Page extends StatefulWidget {
     this.cancelId,
     this.toggle = false,
     this.filled = false,
+    this.closeKeys = const [],
   });
+
+  /// More keys that close the palette.
+  final List<String> closeKeys;
 
   /// Whether the page is full of #, under the box.
   final bool filled;
@@ -48,6 +52,7 @@ class _PageState extends State<Page> {
     closed = showCommandPalette(
       context: context,
       cancelId: widget.cancelId,
+      closeKeys: widget.closeKeys,
       toggleKey: widget.toggle ? 'ctrl+p' : null,
       toggleId: widget.toggle ? 'app:commands' : null,
       groups: [
@@ -421,6 +426,29 @@ void main() {
     expect(t.screen.text, contains('Search commands'));
     await t.press('ctrl+t');
     expect(log, ['closed', 'closed']);
+  });
+
+  testWidgets('more close keys close it as Esc does, mid-query', (t) async {
+    final log = <String>[];
+    await t.pumpWidget(
+      Page(log, closeKeys: const ['ctrl+c']),
+      size: const Size(80, 24),
+    );
+    await t.press('ctrl+p');
+    await t.type('co');
+    await t.press('ctrl+c');
+    expect(log, ['closed']);
+    expect(t.screen.text, isNot(contains('╭')));
+    // A key the field edits with stays the field's.
+    await t.pumpWidget(
+      Page(log, closeKeys: const ['ctrl+u']),
+      size: const Size(80, 24),
+    );
+    await t.press('ctrl+p');
+    await t.type('co');
+    await t.press('ctrl+u');
+    expect(log, ['closed']);
+    expect(t.screen.text, contains('Search commands'));
   });
 
   testWidgets('without a toggle key, ctrl+p leaves it open', (t) async {

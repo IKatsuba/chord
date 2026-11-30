@@ -330,7 +330,9 @@ class CommandPaletteState<T> {
   // What the list keeps, fullest first: group names, the rule above, the
   // rule below. Where too few lines show the highlighted row even scrolled
   // to it, the names give way first, then the rule above, then the rule
-  // below; other rows give way by scrolling.
+  // below; other rows give way by scrolling. Names need room for the rule
+  // above, a pinned name, a row and the rule below: with fewer lines a name
+  // would only ever take a command's place.
   static const _keeps = [
     (names: true, up: true, down: true),
     (names: false, up: true, down: true),
@@ -343,7 +345,9 @@ class CommandPaletteState<T> {
     top = top.clamp(0, results.length - 1);
     final at = highlighted < 0 ? 0 : highlighted;
     final keep = _keeps.firstWhere(
-      (k) => _fit(at, budget, k).any((l) => l is CommandRowLine),
+      (k) =>
+          (!k.names || budget >= 4) &&
+          _fit(at, budget, k).any((l) => l is CommandRowLine),
       orElse: () => _keeps.last,
     );
     return _fit(top, budget, keep);

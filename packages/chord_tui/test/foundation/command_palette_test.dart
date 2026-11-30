@@ -270,6 +270,11 @@ void main() {
         ]);
       });
 
+      test('3 at the end: a command takes the line a pinned name would', () {
+        final s = CommandPaletteState.initial(groups).moved(7, 3);
+        expect(drawn(s, 3), ['↑ 6', ' Pick a code block', '>Search prompts']);
+      });
+
       test('2: the rule above gives way before the rule below', () {
         expect(drawn(at(2), 2), ['>Cost', '↓ 4']);
       });

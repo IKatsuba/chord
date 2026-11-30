@@ -317,7 +317,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                 Flexible(child: LayoutBuilder(builder: _list))
               else
                 Text(
-                  '  ${widget.emptyText}',
+                  '   ${widget.emptyText}',
                   style: theme.dim,
                   softWrap: false,
                 ),
@@ -333,29 +333,15 @@ class _CommandPaletteState extends State<CommandPalette> {
     child: Row(
       children: [
         Expanded(
-          child: Stack(
-            children: [
-              TextInput(
-                controller: _query,
-                autofocus: true,
-                prefix: '› ',
-                onSubmit: (_) => _run(),
-                onChanged: (text) =>
-                    _set(_state.withQuery(text).revealed(_budget)),
-              ),
-              // Over the cursor's cell, as the field's own placeholder
-              // would start one cell later.
-              if (_query.text.isEmpty)
-                Positioned(
-                  left: 2,
-                  top: 0,
-                  child: Text(
-                    widget.hintText,
-                    style: theme.dim,
-                    softWrap: false,
-                  ),
-                ),
-            ],
+          child: TextInput(
+            controller: _query,
+            autofocus: true,
+            prefix: ' › ',
+            prefixStyle: theme.focus,
+            placeholder: widget.hintText,
+            placeholderUnderCursor: true,
+            onSubmit: (_) => _run(),
+            onChanged: (text) => _set(_state.withQuery(text).revealed(_budget)),
           ),
         ),
         if (_closeKey() case final key?) Text(' $key', style: theme.dim),
@@ -390,14 +376,14 @@ class _CommandPaletteState extends State<CommandPalette> {
         for (final line in _state.lines(budget))
           switch (line) {
             CommandGroupLine(:final label) => Text(
-              label,
+              ' $label',
               style: theme.dim.merge(Style.bold),
               softWrap: false,
               overflow: TextOverflow.ellipsis,
             ),
             CommandGapLine() => Text(''),
             CommandMoreLine(:final up, :final count) => Text(
-              _rule(up, count, width),
+              ' ${_rule(up, count, width - 1)}',
               style: theme.dim,
               softWrap: false,
             ),
@@ -437,7 +423,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     return Row(
       children: [
         SizedBox(
-          width: 1,
+          width: 2,
           child: Text(highlighted ? '▌' : ' ', style: theme.focus),
         ),
         Expanded(

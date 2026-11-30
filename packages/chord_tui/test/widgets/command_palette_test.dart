@@ -90,7 +90,7 @@ class _PageState extends State<Page> {
               Builder(
                 builder: (context) => Actions(
                   bindings: [
-                    Binding('ctrl+p', 'Commands', () => _open(context)),
+                    Binding('ctrl+p', ' Commands', () => _open(context)),
                   ],
                   child: Focus(
                     autofocus: true,
@@ -144,31 +144,41 @@ void main() {
       expect(lines[top].indexOf('╮'), left + width - 1);
       final rows = box(t);
       expect(inside(rows), [
-        row('› Search commands', 'esc', width),
+        row(' › Search commands', 'esc', width),
         '',
-        'Suggested',
-        row('▌Switch model', '/model', width),
-        row(' New agent', '/new', width),
+        ' Suggested',
+        row('▌ Switch model', '/model', width),
+        row('  New agent', '/new', width),
         '',
-        'Commands',
-        row(' Clear the session and start over', '/clear', width),
-        row(' Cost', '/cost', width),
-        row(' Rename the session', '/rename', width),
+        ' Commands',
+        row('  Clear the session and start over', '/clear', width),
+        row('  Cost', '/cost', width),
+        row('  Rename the session', '/rename', width),
         '',
-        'Keys',
-        row(' Pick a code block', 'ctrl+x b', width),
+        ' Keys',
+        row('  Pick a code block', 'ctrl+x b', width),
       ]);
       final dark = ThemeData.dark();
       expect(t.screen.styleAt(left, top), dark.focus);
       // The marker, the highlighted label bold in the focus colour, its key
       // in the focus colour, a group name bold and dim.
       expect(t.screen.styleAt(left + 1, top + 4), dark.focus);
-      expect(t.screen.styleAt(left + 2, top + 4), dark.focus.merge(Style.bold));
+      expect(t.screen.styleAt(left + 3, top + 4), dark.focus.merge(Style.bold));
       expect(t.screen.styleAt(left + width - 3, top + 4), dark.focus);
-      expect(t.screen.styleAt(left + 2, top + 5), dark.text);
+      expect(t.screen.styleAt(left + 3, top + 5), dark.text);
       expect(t.screen.styleAt(left + width - 3, top + 5), dark.dim);
-      expect(t.screen.styleAt(left + 1, top + 3), dark.dim.merge(Style.bold));
+      expect(t.screen.styleAt(left + 2, top + 3), dark.dim.merge(Style.bold));
       expect(t.screen.styleAt(left + 4, top + 1), dark.dim);
+      // The › in the focus colour; the cursor on the placeholder's first
+      // letter.
+      expect(t.screen.styleAt(left + 2, top + 1), dark.focus);
+      expect(t.screen.buffer.cursor, Offset(left + 4, top + 1));
+      await t.type('mo');
+      expect(t.screen.buffer.cursor, Offset(left + 6, top + 1));
+      await t.press('backspace');
+      await t.press('backspace');
+      expect(t.screen.buffer.cursor, Offset(left + 4, top + 1));
+      expect(t.screen.charAt(left + 4, top + 1), 'S');
     });
   }
 
@@ -179,13 +189,13 @@ void main() {
     await t.press('ctrl+p');
     await t.type('cost');
     final rows = inside(box(t));
-    expect(rows.first, startsWith('› cost'));
-    expect(rows[2], row('▌Cost', '/cost', 72));
+    expect(rows.first, startsWith(' › cost'));
+    expect(rows[2], row('▌ Cost', '/cost', 72));
     final dark = ThemeData.dark();
     // The label matched: bold over the highlight's style; the trailing
     // matched too.
-    expect(t.screen.styleAt(6, 5), dark.focus.merge(Style.bold));
-    expect(t.screen.styleAt(6, 6), dark.text.merge(Style.bold));
+    expect(t.screen.styleAt(7, 5), dark.focus.merge(Style.bold));
+    expect(t.screen.styleAt(7, 6), dark.text.merge(Style.bold));
     await t.press('enter');
     expect(log, ['Cost', 'closed']);
     expect(t.screen.text, isNot(contains('╭')));
@@ -214,16 +224,16 @@ void main() {
     await t.press('ctrl+p');
     await t.type('deploy');
     expect(inside(box(t)), [
-      row('› deploy', 'esc', 72),
+      row(' › deploy', 'esc', 72),
       '',
-      '  No command matches',
+      '   No command matches',
     ]);
     await t.press('enter');
     expect(log, isEmpty);
     for (var i = 0; i < 6; i++) {
       await t.press('backspace');
     }
-    expect(inside(box(t))[2], 'Suggested');
+    expect(inside(box(t))[2], ' Suggested');
     await t.press('esc');
     expect(log, ['closed']);
     expect(t.screen.text, isNot(contains('╭')));
@@ -235,7 +245,7 @@ void main() {
     await t.press('ctrl+p');
     await t.type('rename');
     final rows = inside(box(t));
-    expect(rows[2], row('▌Rename the session', 'needs an empty prompt', 72));
+    expect(rows[2], row('▌ Rename the session', 'needs an empty prompt', 72));
     expect(t.screen.styleAt(13, 5), ThemeData.dark().dim);
     await t.press('enter');
     expect(log, isEmpty);
@@ -249,20 +259,20 @@ void main() {
     var rows = inside(box(t));
     // 24 rows: the top at 2, the foot 5 rows above the window's.
     expect(box(t), hasLength(18));
-    expect(rows.last, startsWith('── ↓ '));
+    expect(rows.last, startsWith(' ── ↓ '));
     expect(rows.last, contains(' more · pgdn ──'));
     expect(rows.last.length, 69);
     await t.press('pagedown');
     await t.press('pagedown');
     rows = inside(box(t));
-    expect(rows[2], startsWith('── ↑ '));
-    expect(rows[3], 'Commands');
+    expect(rows[2], startsWith(' ── ↑ '));
+    expect(rows[3], ' Commands');
     expect(rows.where((r) => r.startsWith('▌')), hasLength(1));
     for (var i = 0; i < 40; i++) {
       await t.press('down');
     }
     rows = inside(box(t));
-    expect(rows.last, startsWith('▌Pick a code block'));
+    expect(rows.last, startsWith('▌ Pick a code block'));
     await t.press('enter');
     expect(log, ['pick', 'closed']);
   });
@@ -273,7 +283,7 @@ void main() {
     await t.press('ctrl+p');
     await t.press('up');
     await t.press('pageup');
-    expect(inside(box(t))[3], startsWith('▌Switch model'));
+    expect(inside(box(t))[3], startsWith('▌ Switch model'));
     await t.press('enter');
     expect(log, ['Switch model', 'closed']);
   });
@@ -288,24 +298,36 @@ void main() {
     // A long label ends in …; the key column never cuts.
     expect(
       inside(rows),
-      contains(matches(RegExp(r'^ Clear the session and.*… +/clear$'))),
+      contains(matches(RegExp(r'^  Clear the session and.*… +/clear$'))),
     );
   });
 
-  testWidgets('below 12 rows: the field and 3 rows', (t) async {
+  testWidgets('below 12 rows: the field and 3 rows, with no group names', (
+    t,
+  ) async {
     final log = <String>[];
     await t.pumpWidget(Page(log), size: const Size(80, 10));
     await t.press('ctrl+p');
-    final rows = inside(box(t));
-    expect(rows, hasLength(5));
-    expect(rows[2], 'Suggested');
-    expect(rows[3], startsWith('▌Switch model'));
-    expect(rows[4], startsWith('── ↓ 5 more · pgdn'));
+    final rule = ' ── ↓ 4 more · pgdn ${'─' * 55}';
+    expect(inside(box(t)).sublist(2), [
+      row('▌ Switch model', '/model', 78),
+      row('  New agent', '/new', 78),
+      rule,
+    ]);
     await t.press('down');
     expect(inside(box(t)).sublist(2), [
-      row(' Switch model', '/model', 78),
-      row('▌New agent', '/new', 78),
-      '── ↓ 4 more · pgdn ${'─' * 56}',
+      row('  Switch model', '/model', 78),
+      row('▌ New agent', '/new', 78),
+      rule,
+    ]);
+    // At the end a command takes the line a name would.
+    for (var i = 0; i < 9; i++) {
+      await t.press('down');
+    }
+    expect(inside(box(t)).sublist(2), [
+      ' ── ↑ 4 more ${'─' * 62}',
+      row('  Rename the session', '/rename', 78),
+      row('▌ Pick a code block', 'ctrl+x b', 78),
     ]);
   });
 
@@ -323,17 +345,17 @@ void main() {
     await t.press('ctrl+p');
     await t.mouse(wheel(3));
     var rows = inside(box(t));
-    expect(rows[2], '── ↑ 3 more ${'─' * 57}');
-    expect(rows[3], 'Commands');
+    expect(rows[2], ' ── ↑ 3 more ${'─' * 56}');
+    expect(rows[3], ' Commands');
     // Switch model scrolled away: the highlight is on the first row shown.
-    expect(rows[4], startsWith('▌Cost'));
+    expect(rows[4], startsWith('▌ Cost'));
     await t.mouse(wheel(100));
     rows = inside(box(t));
-    expect(rows.last, startsWith(' Pick a code block'));
+    expect(rows.last, startsWith('  Pick a code block'));
     expect(rows.where((r) => r.startsWith('▌')), hasLength(1));
     await t.mouse(wheel(-100));
     rows = inside(box(t));
-    expect(rows[2], 'Suggested');
+    expect(rows[2], ' Suggested');
     expect(rows.where((r) => r.startsWith('▌')), hasLength(1));
     await t.press('enter');
     expect(log, hasLength(2));
@@ -352,7 +374,7 @@ void main() {
       size: const Size(80, 24),
     );
     await t.press('ctrl+p');
-    expect(inside(box(t)).first, row('› Search commands', 'ctrl+g', 72));
+    expect(inside(box(t)).first, row(' › Search commands', 'ctrl+g', 72));
     await t.press('esc');
     expect(log, isEmpty);
     expect(t.screen.text, contains('Search commands'));
@@ -371,6 +393,31 @@ void main() {
       size: const Size(80, 24),
     );
     await t.press('ctrl+p');
-    expect(inside(box(t)).first, '› Search commands');
+    expect(inside(box(t)).first, ' › Search commands');
+  });
+
+  group('TextInput.placeholderUnderCursor', () {
+    Widget field({required bool under}) => Column(
+      children: [
+        TextInput(
+          autofocus: true,
+          prefix: '> ',
+          placeholder: 'Search',
+          placeholderUnderCursor: under,
+        ),
+      ],
+    );
+
+    testWidgets('puts the cursor on the first letter', (t) async {
+      await t.pumpWidget(field(under: true), size: const Size(80, 24));
+      expect(t.screen.lines.first, '> Search');
+      expect(t.screen.buffer.cursor, const Offset(2, 0));
+    });
+
+    testWidgets('off by default: a cell before it', (t) async {
+      await t.pumpWidget(field(under: false), size: const Size(80, 24));
+      expect(t.screen.lines.first, '>  Search');
+      expect(t.screen.buffer.cursor, const Offset(2, 0));
+    });
   });
 }

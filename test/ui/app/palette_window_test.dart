@@ -106,6 +106,37 @@ void main() {
       });
     }
 
+    testWidgets('ctrl+c closes it as Esc does, the draft and focus back; '
+        'ctrl+d is the history search\'s', (t) async {
+      final connection = await fixture.connected(t, const Size(80, 24));
+      var exits = 0;
+      t.host.owner.onExit = () => exits++;
+      await t.type('keep me');
+      await t.press('ctrl+p');
+      await t.type('co');
+      await t.press('ctrl+c');
+      expect(open(t), isFalse);
+      expect(connection.app.value.quitArmed, isFalse);
+      expect(t.screen.text, contains('› keep me'));
+      await t.type('!');
+      expect(t.screen.text, contains('› keep me!'));
+      // With a draft, ctrl+d does nothing: no quit, the field unedited.
+      await t.press('ctrl+p');
+      await t.type('co');
+      await t.press('left');
+      await t.press('ctrl+d');
+      expect(open(t), isTrue);
+      expect(t.screen.text, contains('› co'));
+      expect(exits, 0);
+      await t.press('esc');
+      // On an empty draft it quits.
+      await t.press('ctrl+u');
+      expect(connection.app.value.draft, isEmpty);
+      await t.press('ctrl+p');
+      await t.press('ctrl+d');
+      await fixture.until(() => exits == 1 || connection.app.value.closing);
+    });
+
     testWidgets('a command that takes words goes into an empty prompt', (
       t,
     ) async {

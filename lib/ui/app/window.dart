@@ -2109,8 +2109,16 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     // A key has the agent looked at, whether or not it draws.
     widget.connection.agents.keyed();
     _reportStatus();
-    // The palette's field takes what is typed; the window's keys wait.
-    if (_paletteOpen) return false;
+    // The palette's field takes what is typed; the window's keys wait. As
+    // in the history search, ctrl+c closes it (its own key, as Esc) and
+    // ctrl+d quits on an empty draft, never editing the field.
+    if (_paletteOpen) {
+      if (event.key == 'd' && event.ctrl && !event.alt && !event.shift) {
+        if (_input.text.isEmpty) _play([const keys.Quit()]);
+        return true;
+      }
+      return false;
+    }
     if (_vimKey(event)) return true;
     if (event.key == 'w' && event.ctrl && !event.alt && !event.shift) {
       final cut = keys.placeholderCutSteps(_keyContext());
@@ -3388,6 +3396,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       cancelId: 'select:cancel',
       toggleKey: 'ctrl+p',
       toggleId: 'app:commandPalette',
+      closeKeys: const ['ctrl+c'],
       groups: [
         for (final section in sections)
           CommandGroup(

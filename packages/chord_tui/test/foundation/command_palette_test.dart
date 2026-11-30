@@ -1,38 +1,55 @@
 import 'package:chord_tui/chord_tui.dart';
 import 'package:test/test.dart';
 
-void _none() {}
-
-Command cmd(String label, [String? trailing, bool enabled = true]) => Command(
-  label: label,
-  trailing: trailing,
-  onInvoke: _none,
-  enabled: enabled,
-  disabledReason: enabled ? null : 'needs an empty prompt',
-);
-
-final groups = [
-  CommandGroup(
+const groups = [
+  CommandPaletteSection(
     label: 'Suggested',
-    commands: [cmd('Switch model', '/model'), cmd('New agent', '/new')],
-  ),
-  CommandGroup(
-    label: 'Commands',
-    commands: [
-      cmd('Clear the session', '/clear'),
-      cmd('Cost', '/cost'),
-      cmd('Rename the session', '/rename', false),
-      cmd('Theme', '/theme'),
+    rows: [
+      CommandPaletteRow(
+        value: 'Switch model',
+        label: 'Switch model',
+        trailing: '/model',
+      ),
+      CommandPaletteRow(
+        value: 'New agent',
+        label: 'New agent',
+        trailing: '/new',
+      ),
     ],
   ),
-  CommandGroup(
+  CommandPaletteSection(
+    label: 'Commands',
+    rows: [
+      CommandPaletteRow(
+        value: 'Clear the session',
+        label: 'Clear the session',
+        trailing: '/clear',
+      ),
+      CommandPaletteRow(value: 'Cost', label: 'Cost', trailing: '/cost'),
+      CommandPaletteRow(
+        value: 'Rename the session',
+        label: 'Rename the session',
+        trailing: '/rename',
+        enabled: false,
+      ),
+      CommandPaletteRow(value: 'Theme', label: 'Theme', trailing: '/theme'),
+    ],
+  ),
+  CommandPaletteSection(
     label: 'Keys',
-    commands: [cmd('Pick a code block', 'ctrl+x b'), cmd('Search prompts')],
+    rows: [
+      CommandPaletteRow(
+        value: 'Pick a code block',
+        label: 'Pick a code block',
+        trailing: 'ctrl+x b',
+      ),
+      CommandPaletteRow(value: 'Search prompts', label: 'Search prompts'),
+    ],
   ),
 ];
 
-List<String> labels(CommandPaletteState s) => [
-  for (final r in s.results) r.command.label,
+List<String> labels(CommandPaletteState<String> s) => [
+  for (final r in s.results) r.row.label,
 ];
 
 // The lines as compact strings: `[Group]`, `[Group]^` pinned, blank gaps,
@@ -44,7 +61,7 @@ List<String> drawn(CommandPaletteState s, int budget) => [
         '[$label]${pinned ? '^' : ''}',
       CommandGapLine() => '',
       CommandRowLine(:final index, :final highlighted) =>
-        '${highlighted ? '>' : ' '}${s.results[index].command.label}',
+        '${highlighted ? '>' : ' '}${s.results[index].row.label}',
       CommandMoreLine(:final up, :final count) => '${up ? '↑' : '↓'} $count',
     },
 ];
@@ -75,14 +92,14 @@ void main() {
     });
 
     test('no groups, or empty ones, give no lines', () {
-      final s = CommandPaletteState.initial(const []);
+      final s = CommandPaletteState<String>.initial(const []);
       expect(s.results, isEmpty);
       expect(s.highlighted, -1);
       expect(s.selected, isNull);
       expect(s.chosen, isNull);
       expect(s.lines(10), isEmpty);
       final e = CommandPaletteState.initial(const [
-        CommandGroup(label: 'Empty', commands: []),
+        CommandPaletteSection<String>(label: 'Empty', rows: []),
       ]);
       expect(e.lines(10), isEmpty);
     });
@@ -104,7 +121,7 @@ void main() {
       expect(r.labelMatches, isEmpty);
       expect(r.trailingMatches, [0, 1, 2, 3]);
       final m = CommandPaletteState.initial(groups).withQuery('cost');
-      expect(m.results.first.command.label, 'Cost');
+      expect(m.results.first.row.label, 'Cost');
       expect(m.results.first.labelMatches, [0, 1, 2, 3]);
     });
 
@@ -147,7 +164,6 @@ void main() {
     test('a disabled row is highlighted but not chosen', () {
       final s = CommandPaletteState.initial(groups).moved(4, 20);
       expect(s.selected!.label, 'Rename the session');
-      expect(s.selected!.disabledReason, 'needs an empty prompt');
       expect(s.chosen, isNull);
       expect(s.moved(1, 20).chosen!.label, 'Theme');
     });
@@ -239,7 +255,7 @@ void main() {
 
     group('compact budgets keep the highlighted row, within the budget', () {
       // Cost, the fourth command: two above it, four below.
-      CommandPaletteState at(int budget) =>
+      CommandPaletteState<String> at(int budget) =>
           CommandPaletteState.initial(groups).moved(3, budget);
 
       test('3: the rules and the row, the pinned name given way', () {

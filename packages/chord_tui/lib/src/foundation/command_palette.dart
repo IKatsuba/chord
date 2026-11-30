@@ -2,54 +2,50 @@ import 'package:meta/meta.dart';
 
 import 'picker_state.dart';
 
-/// One thing a command palette can run: its [label], the dim [trailing]
-/// words on its right (a key or a command), and what [onInvoke] does.
+/// One row of a command palette, as plain data: the [value] it stands
+/// for, its [label], the [trailing] words on its right, and whether it is
+/// [enabled].
 @immutable
-class Command {
-  /// A command shown as [label], run by [onInvoke].
-  const Command({
+class CommandPaletteRow<T> {
+  /// A row for [value], shown as [label].
+  const CommandPaletteRow({
+    required this.value,
     required this.label,
-    required this.onInvoke,
     this.trailing,
     this.enabled = true,
-    this.disabledReason,
   });
+
+  /// What the row stands for.
+  final T value;
 
   /// What the row says; searched.
   final String label;
 
-  /// What the row shows dim on its right, such as its key; searched.
+  /// What the row shows on its right, such as its key; searched.
   final String? trailing;
 
-  /// What running the command does.
-  final void Function() onInvoke;
-
-  /// Whether Enter runs it; a disabled row is drawn dim.
+  /// Whether the row can be chosen.
   final bool enabled;
-
-  /// The dim words a disabled row shows in place of [trailing].
-  final String? disabledReason;
 }
 
-/// A named group of [commands], shown under its [label] while the query is
-/// empty.
+/// A named run of [rows], shown under its [label] while the query is empty.
 @immutable
-class CommandGroup {
-  /// The group [label] with its [commands], in order.
-  const CommandGroup({required this.label, required this.commands});
+class CommandPaletteSection<T> {
+  /// The section [label] with its [rows], in order.
+  const CommandPaletteSection({required this.label, required this.rows});
 
-  /// The group's name.
+  /// The section's name.
   final String label;
 
-  /// The commands, in the order shown.
-  final List<Command> commands;
+  /// The rows, in the order shown.
+  final List<CommandPaletteRow<T>> rows;
 }
 
-/// One command among a palette's results: the [command], the [group] it
-/// belongs to by index, and the letters the query matched in its label and
-/// its trailing words.
-typedef CommandResult = ({
-  Command command,
+/// One row among a palette's results: the [row], the [group] it belongs to
+/// by index, and the letters the query matched in its label and its
+/// trailing words.
+typedef CommandPaletteResult<T> = ({
+  CommandPaletteRow<T> row,
   int group,
   List<int> labelMatches,
   List<int> trailingMatches,
@@ -157,13 +153,13 @@ final class CommandMoreLine extends CommandPaletteLine {
 /// An empty query lists every command by group; any other gives one list
 /// ranked by [filter] against each label and its trailing words. The
 /// highlight is a [PickerState]'s, so it stops at either end.
-class CommandPaletteState {
+class CommandPaletteState<T> {
   CommandPaletteState._(this.groups, this.filter, this._picker, this.first)
     : _flat = _flatten(groups);
 
   /// The palette as it opens: every command, the first highlighted.
   factory CommandPaletteState.initial(
-    List<CommandGroup> groups, {
+    List<CommandPaletteSection<T>> groups, {
     PickerFilter filter = const FzfPickerFilter(),
   }) {
     final flat = _flatten(groups);
@@ -172,34 +168,34 @@ class CommandPaletteState {
       filter,
       PickerState.initial([
         for (var i = 0; i < flat.length; i++)
-          PickerItem(value: i, label: _searched(flat[i].command)),
+          PickerItem(value: i, label: _searched(flat[i].row)),
       ]),
       0,
     );
   }
 
   /// The groups, as given.
-  final List<CommandGroup> groups;
+  final List<CommandPaletteSection<T>> groups;
 
   /// How a query ranks the commands.
   final PickerFilter filter;
 
   final PickerState<int> _picker;
-  final List<({Command command, int group})> _flat;
+  final List<({CommandPaletteRow<T> row, int group})> _flat;
 
   /// The first result in view.
   final int first;
 
-  static List<({Command command, int group})> _flatten(
-    List<CommandGroup> groups,
+  static List<({CommandPaletteRow<T> row, int group})> _flatten<T>(
+    List<CommandPaletteSection<T>> groups,
   ) => [
     for (var g = 0; g < groups.length; g++)
-      for (final c in groups[g].commands) (command: c, group: g),
+      for (final r in groups[g].rows) (row: r, group: g),
   ];
 
   // The label and the trailing words, one space apart, as one string to
   // match.
-  static String _searched(Command c) =>
+  static String _searched(CommandPaletteRow<Object?> c) =>
       c.trailing == null ? c.label : '${c.label} ${c.trailing}';
 
   /// The query.
@@ -210,15 +206,15 @@ class CommandPaletteState {
 
   /// The commands the query matches, best first, or every command by
   /// group when it is empty.
-  late final List<CommandResult> results = [
+  late final List<CommandPaletteResult<T>> results = [
     for (final m in _picker.results) _result(m),
   ];
 
-  CommandResult _result(PickerMatch m) {
+  CommandPaletteResult<T> _result(PickerMatch m) {
     final at = _flat[m.index];
-    final split = at.command.label.length + 1;
+    final split = at.row.label.length + 1;
     return (
-      command: at.command,
+      row: at.row,
       group: at.group,
       labelMatches: [
         for (final p in m.matchedPositions)
@@ -234,18 +230,18 @@ class CommandPaletteState {
   /// The highlighted result's index, or -1 when nothing matches.
   int get highlighted => _picker.highlighted;
 
-  /// The highlighted command, or null when nothing matches.
-  Command? get selected =>
-      highlighted < 0 ? null : results[highlighted].command;
+  /// The highlighted row, or null when nothing matches.
+  CommandPaletteRow<T>? get selected =>
+      highlighted < 0 ? null : results[highlighted].row;
 
-  /// The command Enter runs: the highlighted one when it is enabled.
-  Command? get chosen {
+  /// The row Enter chooses: the highlighted one when it is enabled.
+  CommandPaletteRow<T>? get chosen {
     final c = selected;
     return c != null && c.enabled ? c : null;
   }
 
   /// The results for [query], the first highlighted and in view.
-  CommandPaletteState withQuery(String query) {
+  CommandPaletteState<T> withQuery(String query) {
     if (query == this.query) return this;
     final picker = _picker.withQuery(query, filter);
     return CommandPaletteState._(
@@ -260,7 +256,7 @@ class CommandPaletteState {
 
   /// The highlight moved [step] results, stopping at either end, with the
   /// list scrolled to show it in [budget] lines.
-  CommandPaletteState moved(int step, int budget) {
+  CommandPaletteState<T> moved(int step, int budget) {
     final picker = _picker.moved(step);
     if (identical(picker, _picker) || picker.highlighted == highlighted) {
       return this;
@@ -275,7 +271,7 @@ class CommandPaletteState {
 
   /// The highlight moved a page: as many results as [budget] lines show,
   /// down when [down], else up.
-  CommandPaletteState paged(int budget, {required bool down}) {
+  CommandPaletteState<T> paged(int budget, {required bool down}) {
     final shown = lines(budget).whereType<CommandRowLine>().length;
     final step = shown > 0 ? shown : 1;
     return moved(down ? step : -step, budget);
@@ -283,7 +279,7 @@ class CommandPaletteState {
 
   /// The same, scrolled as little as shows the highlight in [budget]
   /// lines.
-  CommandPaletteState revealed(int budget) {
+  CommandPaletteState<T> revealed(int budget) {
     if (highlighted < 0) return this;
     var top = first.clamp(0, results.length - 1);
     if (highlighted < top) top = highlighted;

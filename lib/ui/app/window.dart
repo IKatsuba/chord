@@ -3301,7 +3301,9 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
   /// keeps it alone where both hints do not fit.
   String? _paletteHint() {
     final key = _key('app:commandPalette');
-    return key == null || !keys.paletteAvailable(_keyContext())
+    // The line stands as it was while the palette is open, as drawn.
+    return key == null ||
+            !(_paletteOpen || keys.paletteAvailable(_keyContext()))
         ? null
         : '$key for commands';
   }

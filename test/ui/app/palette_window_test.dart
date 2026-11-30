@@ -41,8 +41,15 @@ void main() {
           expect(t.screen.text, contains("fake's commands"));
         }
         expect(t.screen.text, contains('Answer what waits on you'));
-        // The hint hides while the palette has the keys.
-        expect(statusLine(t), isNot(contains('ctrl+p')));
+        // The line stands as it was while the palette is open.
+        expect(
+          statusLine(t),
+          contains(
+            size.width == 80
+                ? 'ctrl+p for commands   '
+                : 'ctrl+p for commands · ? for shortcuts',
+          ),
+        );
         await t.press('esc');
         expect(open(t), isFalse);
         await t.type('hi');

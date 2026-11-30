@@ -254,6 +254,32 @@ class CommandPaletteState<T> {
 
   static PickerState<int> _first(PickerState<int> p) => p.moved(-p.highlighted);
 
+  /// The same query over new [groups], ranked again: the highlight stays on
+  /// the row with the same group name, label and trailing words while there
+  /// is one, else goes to the first result, and the first result in view
+  /// stays where it was, within the new results.
+  CommandPaletteState<T> withSections(List<CommandPaletteSection<T>> groups) {
+    final was = highlighted < 0 ? null : results[highlighted];
+    var next = CommandPaletteState.initial(groups, filter: filter);
+    if (query.isNotEmpty) next = next.withQuery(query);
+    if (next.results.isEmpty) return next;
+    final at = was == null
+        ? -1
+        : next.results.indexWhere(
+            (r) =>
+                r.row.label == was.row.label &&
+                r.row.trailing == was.row.trailing &&
+                groups[r.group].label == this.groups[was.group].label,
+          );
+    final picker = at < 0 ? next._picker : next._picker.moved(at);
+    return CommandPaletteState._(
+      groups,
+      filter,
+      picker,
+      first.clamp(0, next.results.length - 1),
+    );
+  }
+
   /// The highlight moved [step] results, stopping at either end, with the
   /// list scrolled to show it in [budget] lines.
   CommandPaletteState<T> moved(int step, int budget) {

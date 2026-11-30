@@ -229,7 +229,10 @@ class _CommandPaletteState extends State<CommandPalette> {
   // The list's lines as last laid out.
   var _budget = 1;
 
-  CommandPaletteState<Command> _initial() => CommandPaletteState.initial([
+  CommandPaletteState<Command> _initial() =>
+      CommandPaletteState.initial(_sections(), filter: widget.filter);
+
+  List<CommandPaletteSection<Command>> _sections() => [
     for (final g in widget.groups)
       CommandPaletteSection(
         label: g.label,
@@ -243,14 +246,17 @@ class _CommandPaletteState extends State<CommandPalette> {
             ),
         ],
       ),
-  ], filter: widget.filter);
+  ];
 
   @override
   void didUpdateWidget(CommandPalette oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.groups, widget.groups) ||
-        oldWidget.filter != widget.filter) {
+    if (oldWidget.filter != widget.filter) {
       _state = _initial().withQuery(_query.text).revealed(_budget);
+    } else if (!identical(oldWidget.groups, widget.groups)) {
+      // A rebuild with new command objects keeps the highlighted row and
+      // the scroll, as a picker keeps its value.
+      _state = _state.withSections(_sections()).revealed(_budget);
     }
   }
 

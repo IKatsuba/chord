@@ -420,4 +420,73 @@ void main() {
       expect(t.screen.buffer.cursor, const Offset(2, 0));
     });
   });
+
+  group('rebuilt with new command objects', () {
+    testWidgets('keeps the highlighted row, after moving and filtering, and '
+        'runs the new callback', (t) async {
+      final log = <String>[];
+      await t.pumpWidget(Rebuilding(log), size: const Size(80, 24));
+      for (var i = 0; i < 3; i++) {
+        await t.press('down');
+      }
+      expect(t.screen.text, contains('▌ Cost'));
+      await t.press('ctrl+r');
+      await t.press('ctrl+r');
+      expect(t.screen.text, contains('▌ Cost'));
+      await t.type('se');
+      await t.press('down');
+      final before = t.screen.lines;
+      await t.press('ctrl+r');
+      expect(t.screen.lines, before);
+      await t.press('enter');
+      expect(log.single, 'Rename the session 3');
+    });
+  });
+}
+
+/// A palette rebuilt with fresh commands on ctrl+r; each run logs the label
+/// and the generation that made it.
+class Rebuilding extends StatefulWidget {
+  const Rebuilding(this.log, {super.key});
+  final List<String> log;
+
+  @override
+  State<Rebuilding> createState() => _RebuildingState();
+}
+
+class _RebuildingState extends State<Rebuilding> {
+  var generation = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = generation;
+    Command run(String label, String trailing) => Command(
+      label: label,
+      trailing: trailing,
+      onInvoke: () => widget.log.add('$label $g'),
+    );
+    return Actions(
+      bindings: [
+        Binding('ctrl+r', 'Rebuild', () => setState(() => generation++)),
+      ],
+      child: CommandPalette(
+        onClose: (c) => c?.onInvoke(),
+        groups: [
+          CommandGroup(
+            label: 'Suggested',
+            commands: [run('Switch model', '/model'), run('New agent', '/new')],
+          ),
+          CommandGroup(
+            label: 'Commands',
+            commands: [
+              run('Clear the session', '/clear'),
+              run('Cost', '/cost'),
+              run('Rename the session', '/rename'),
+              run('Status', '/status'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

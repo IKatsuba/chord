@@ -354,5 +354,45 @@ void main() {
         expect(identical(none.scrolled(3, 6), none), isTrue);
       });
     });
+
+    group('new sections', () {
+      List<CommandPaletteSection<String>> copy() => [
+        for (final g in groups)
+          CommandPaletteSection(
+            label: g.label,
+            rows: [
+              for (final r in g.rows)
+                CommandPaletteRow(
+                  value: '${r.value}!',
+                  label: r.label,
+                  trailing: r.trailing,
+                  enabled: r.enabled,
+                ),
+            ],
+          ),
+      ];
+
+      test('keep the highlighted row, the query and the scroll', () {
+        final s = CommandPaletteState.initial(groups).moved(5, 6);
+        final next = s.withSections(copy());
+        expect(next.selected!.value, 'Theme!');
+        expect(next.first, s.first);
+        expect(drawn(next, 6), drawn(s, 6));
+        final f = CommandPaletteState.initial(
+          groups,
+        ).withQuery('s').moved(2, 6);
+        final g = f.withSections(copy());
+        expect(g.query, 's');
+        expect(g.selected!.label, f.selected!.label);
+      });
+
+      test('without the highlighted row, the first; with none, none', () {
+        final s = CommandPaletteState.initial(groups).moved(5, 6);
+        final fewer = s.withSections([groups.first]);
+        expect(fewer.highlighted, 0);
+        expect(fewer.first, lessThan(fewer.results.length));
+        expect(s.withSections(const []).highlighted, -1);
+      });
+    });
   });
 }

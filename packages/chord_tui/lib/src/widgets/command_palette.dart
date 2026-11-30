@@ -108,6 +108,8 @@ Future<void> showCommandPalette({
   PickerFilter filter = const FzfPickerFilter(),
   String emptyText = 'No command matches',
   String? cancelId,
+  String? toggleKey,
+  String? toggleId,
 }) {
   final overlay = Overlay.of(context);
   final back = context.owner.focusManager.primaryFocus;
@@ -122,6 +124,8 @@ Future<void> showCommandPalette({
         filter: filter,
         emptyText: emptyText,
         cancelId: cancelId,
+        toggleKey: toggleKey,
+        toggleId: toggleId,
         onClose: (command) {
           if (done.isCompleted) return;
           entry
@@ -197,6 +201,8 @@ class CommandPalette extends StatefulWidget {
     this.filter = const FzfPickerFilter(),
     this.emptyText = 'No command matches',
     this.cancelId,
+    this.toggleKey,
+    this.toggleId,
   });
 
   /// The commands, by group.
@@ -218,6 +224,13 @@ class CommandPalette extends StatefulWidget {
   /// key by, as a picker's cancel key; the field's `esc` shows the key
   /// it moves to.
   final String? cancelId;
+
+  /// The key that opened it, which closes it again; none when null.
+  final String? toggleKey;
+
+  /// The id of the [toggleKey] binding, for a [Keymap] to move it by, as
+  /// it moves the key that opens the palette.
+  final String? toggleId;
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
@@ -304,6 +317,13 @@ class _CommandPaletteState extends State<CommandPalette> {
           () => widget.onClose(null),
           id: widget.cancelId,
         ),
+        if (widget.toggleKey case final key?)
+          Binding(
+            key,
+            'Close commands',
+            () => widget.onClose(null),
+            id: widget.toggleId,
+          ),
       ],
       child: Listener(
         behavior: HitTestBehavior.opaque,

@@ -10,10 +10,14 @@ class Page extends StatefulWidget {
     this.extra = 0,
     this.draft = false,
     this.cancelId,
+    this.toggle = false,
   });
 
   /// The palette's Esc id.
   final String? cancelId;
+
+  /// Whether ctrl+p, which opens it, closes it again.
+  final bool toggle;
 
   final List<String> log;
 
@@ -40,6 +44,8 @@ class _PageState extends State<Page> {
     closed = showCommandPalette(
       context: context,
       cancelId: widget.cancelId,
+      toggleKey: widget.toggle ? 'ctrl+p' : null,
+      toggleId: widget.toggle ? 'app:commands' : null,
       groups: [
         CommandGroup(
           label: 'Suggested',
@@ -381,6 +387,39 @@ void main() {
     await t.press('ctrl+g');
     expect(log, ['closed']);
     expect(t.screen.text, isNot(contains('╭')));
+  });
+
+  testWidgets('the key that opened it closes it again, as a keymap '
+      'moves it', (t) async {
+    final log = <String>[];
+    await t.pumpWidget(Page(log, toggle: true), size: const Size(80, 24));
+    await t.press('ctrl+p');
+    await t.type('co');
+    await t.press('ctrl+p');
+    expect(log, ['closed']);
+    expect(t.screen.text, isNot(contains('╭')));
+    await t.pumpWidget(
+      Keymap(
+        data: KeymapData({
+          'app:commands': [Chord.parse('ctrl+t')],
+        }),
+        child: Page(log, toggle: true),
+      ),
+      size: const Size(80, 24),
+    );
+    await t.press('ctrl+p');
+    expect(t.screen.text, contains('Search commands'));
+    await t.press('ctrl+t');
+    expect(log, ['closed', 'closed']);
+  });
+
+  testWidgets('without a toggle key, ctrl+p leaves it open', (t) async {
+    final log = <String>[];
+    await t.pumpWidget(Page(log), size: const Size(80, 24));
+    await t.press('ctrl+p');
+    await t.press('ctrl+p');
+    expect(log, isEmpty);
+    expect(t.screen.text, contains('Search commands'));
   });
 
   testWidgets('a keymap that unbinds the close key hides esc', (t) async {

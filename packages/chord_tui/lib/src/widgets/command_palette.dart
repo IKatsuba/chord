@@ -332,6 +332,8 @@ class _CommandPaletteState extends State<CommandPalette> {
             _set(_state.scrolled(event.scrollDelta.y, _budget)),
         child: Box(
           border: Border.rounded.withStyle(theme.focus),
+          // Opaque: what is under it never shows between its words.
+          background: Style.plain,
           padding: const EdgeInsets.only(right: 1),
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -11,7 +11,11 @@ class Page extends StatefulWidget {
     this.draft = false,
     this.cancelId,
     this.toggle = false,
+    this.filled = false,
   });
+
+  /// Whether the page is full of #, under the box.
+  final bool filled;
 
   /// The palette's Esc id.
   final String? cancelId;
@@ -92,7 +96,13 @@ class _PageState extends State<Page> {
           builder: (context) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Text('transcript')),
+              Expanded(
+                child: Text(
+                  widget.filled
+                      ? List.filled(30, '#' * 120).join('\n')
+                      : 'transcript',
+                ),
+              ),
               Builder(
                 builder: (context) => Actions(
                   bindings: [
@@ -458,6 +468,18 @@ void main() {
       expect(t.screen.lines.first, '>  Search');
       expect(t.screen.buffer.cursor, const Offset(2, 0));
     });
+  });
+
+  testWidgets('the box is opaque: the page never shows between its words', (
+    t,
+  ) async {
+    final log = <String>[];
+    await t.pumpWidget(Page(log, filled: true), size: const Size(80, 24));
+    await t.press('ctrl+p');
+    final rows = box(t);
+    expect(rows.join(), isNot(contains('#')));
+    await t.type('co');
+    expect(box(t).join(), isNot(contains('#')));
   });
 
   group('rebuilt with new command objects', () {

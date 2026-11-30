@@ -50,6 +50,7 @@ import '../pickers/mcp.dart' show chordRow;
 import '../pickers/pickers.dart';
 import '../pickers/state.dart';
 import '../prompt/commands.dart';
+import '../palette/items.dart';
 import '../../session/conversation.dart';
 import '../../session/transcript/types.dart' as model;
 import '../dialogs/permission.dart';
@@ -2108,6 +2109,8 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     // A key has the agent looked at, whether or not it draws.
     widget.connection.agents.keyed();
     _reportStatus();
+    // The palette's field takes what is typed; the window's keys wait.
+    if (_paletteOpen) return false;
     if (_vimKey(event)) return true;
     if (event.key == 'w' && event.ctrl && !event.alt && !event.shift) {
       final cut = keys.placeholderCutSteps(_keyContext());
@@ -3228,6 +3231,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                           ? summaryHint(width)
                           : agentsHint(width, _key('agents:close'))
                     : _statusHint(app),
+                shortHint: _listHasKeys() ? null : _statusShortHint(app),
                 bash: app.bash,
                 // The mark is the box's; a picked block's keys stand alone.
                 vim: _codePick.value != null
@@ -3276,8 +3280,30 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       if (running != null) return running;
     }
     final help = _key('help:toggle');
-    if (_input.text.isEmpty && help != null) return '$help for shortcuts';
-    return null;
+    final hints = [
+      ?_paletteHint(),
+      if (_input.text.isEmpty && help != null) '$help for shortcuts',
+    ];
+    return hints.isEmpty ? null : hints.join(' · ');
+  }
+
+  /// The palette's hint alone, where the status line's hint names both
+  /// keys and has no room for them.
+  String? _statusShortHint(AppState app) {
+    final palette = _paletteHint();
+    final hint = _statusHint(app);
+    return palette != null && hint != null && hint.startsWith('$palette · ')
+        ? palette
+        : null;
+  }
+
+  /// The palette's key, where ctrl+p would open it now; the status line
+  /// keeps it alone where both hints do not fit.
+  String? _paletteHint() {
+    final key = _key('app:commandPalette');
+    return key == null || !keys.paletteAvailable(_keyContext())
+        ? null
+        : '$key for commands';
   }
 
   keys.KeyContext _keyContext() => keys.KeyContext(
@@ -3314,7 +3340,83 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     viewKeys: _viewHasKeys(),
     inDetail: widget.connection.app.value.backgroundView?.detail != null,
     notePages: _planShown && _planPages,
+    palette: _paletteOpen,
   );
+
+  /// Whether the command palette is over the window, with the keys.
+  bool _paletteOpen = false;
+
+  /// A context under the window's overlay, where the palette opens.
+  BuildContext? _pageContext;
+
+  /// ctrl+p: the palette of chord's commands, the agent's and the window's
+  /// keys, read as they are bound now; a row runs once it has closed and
+  /// the prompt has the focus back.
+  void _openPalette() {
+    final at = _pageContext;
+    if (_paletteOpen || at == null || !at.mounted) return;
+    final keyRows = CommandGroup.fromActions(at, label: '').commands;
+    final app = widget.connection.app.value;
+    final sections = paletteSections(
+      agentCommands: app.agent.commands,
+      agent: _frontRuntime,
+      draftEmpty: _input.text.isEmpty,
+      bindings: [
+        for (final c in keyRows) (description: c.label, keys: c.trailing!),
+      ],
+    );
+    void run(PaletteRun what) {
+      _paletteOpen = false;
+      if (!mounted || _exiting) return;
+      switch (what) {
+        case PaletteSubmit(:final text):
+          _paletteSubmit(text);
+        case PaletteFill(:final text):
+          if (_input.text.isNotEmpty) return;
+          _input.text = text;
+          _input.cursor = endOf(text);
+        case PaletteInvoke(:final description):
+          keyRows.where((c) => c.label == description).firstOrNull?.onInvoke();
+      }
+    }
+
+    setState(() => _paletteOpen = true);
+    showCommandPalette(
+      context: at,
+      cancelId: 'select:cancel',
+      toggleKey: 'ctrl+p',
+      toggleId: 'app:commandPalette',
+      groups: [
+        for (final section in sections)
+          CommandGroup(
+            label: section.label,
+            commands: [
+              for (final item in section.items)
+                Command(
+                  label: item.title,
+                  trailing: item.trailing,
+                  enabled: item.enabled,
+                  disabledReason: needsEmptyPrompt,
+                  onInvoke: () => run(item.run),
+                ),
+            ],
+          ),
+      ],
+    ).then((_) {
+      if (mounted && _paletteOpen) setState(() => _paletteOpen = false);
+    });
+  }
+
+  /// A palette row's `/name`, sent as typed, with the draft left as it was.
+  void _paletteSubmit(String text) {
+    final draft = _input.text, cursor = _input.cursor;
+    _submit(text, keeping: draft);
+    if (draft.isNotEmpty && _input.text.isEmpty) {
+      _input.text = draft;
+      _input.cursor = cursor;
+    }
+    setState(() {});
+  }
 
   /// Whether the background view is on screen with the keys: open, not
   /// hidden by a request asked since, and no picker or panel over it.
@@ -3980,6 +4082,8 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
           _copySelection();
         case keys.StartCodePick():
           _startCodePick();
+        case keys.OpenPalette():
+          _openPalette();
         case keys.MoveCodePick(:final by):
           _moveCodePick(by);
         case keys.CopyCodePick():
@@ -5195,6 +5299,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
 
   Widget _page(BuildContext context) {
     _overlay = Overlay.of(context);
+    _pageContext = context;
     context.owner.afterLayout(() {
       if (mounted) {
         _syncSearch();

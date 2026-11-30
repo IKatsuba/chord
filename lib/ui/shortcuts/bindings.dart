@@ -47,6 +47,8 @@ final class ActionSpec {
 const Map<String, ActionSpec> actions = {
   'app:toggleTranscript': ActionSpec(KeyContext.global, ['ctrl+o']),
   'history:search': ActionSpec(KeyContext.global, ['ctrl+r']),
+  // chord's own: Claude Code has no palette to borrow a name from.
+  'app:commandPalette': ActionSpec(KeyContext.global, ['ctrl+p']),
   // A leader and a letter, as tmux's prefix and Emacs's ctrl+x.
   'session:attention': ActionSpec(KeyContext.global, ['ctrl+x a']),
   'chat:submit': ActionSpec(KeyContext.chat, ['enter']),

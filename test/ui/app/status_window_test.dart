@@ -22,7 +22,16 @@ void main() {
           );
           expect(t.screen, isNot(shows('context used')));
           await fixture.sent(t, connection, 'text');
-          expect(t.screen.lines.last, contains('? for shortcuts'));
+          // Both hints where they fit beside the whole facts; at 80 columns
+          // the palette's alone.
+          expect(
+            t.screen.lines.last,
+            contains(
+              size.width == 80
+                  ? 'ctrl+p for commands   '
+                  : 'ctrl+p for commands · ? for shortcuts',
+            ),
+          );
           // The hint shortens facts as in u11-original-text-80x24.txt.
           expect(
             t.screen.lines.last,

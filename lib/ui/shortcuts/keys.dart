@@ -258,6 +258,12 @@ const shortcuts = [
   Shortcut('ctrl + c', 'to stop the turn and its form', ['ctrl+c']),
   // Vim's keys are vim's; the line names the command that turns them on.
   Shortcut('/vim', 'for vim mode', []),
+  Shortcut(
+    'ctrl + p',
+    'for commands',
+    ['ctrl+p'],
+    actions: ['app:commandPalette'],
+  ),
   Shortcut('?', 'for shortcuts', ['?'], actions: ['help:toggle']),
   Shortcut('any key', 'to quit the crash screen', []),
 ];

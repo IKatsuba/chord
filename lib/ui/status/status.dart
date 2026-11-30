@@ -48,6 +48,7 @@ class StatusFacts {
     this.notice,
     this.failed = false,
     this.hint,
+    this.shortHint,
     this.cycleKey,
     this.waits,
     this.bash = false,
@@ -67,6 +68,9 @@ class StatusFacts {
 
   /// A discoverability hint, below a reported mode in priority.
   final String? hint;
+
+  /// What of [hint] stays where the whole does not fit; none cuts it.
+  final String? shortHint;
 
   /// The active mode-cycle key, absent when no mode change is available.
   final String? cycleKey;
@@ -283,30 +287,43 @@ StatusLineView statusLine(StatusFacts facts, int width) {
         (parts: [mode, StatusPart('(${facts.cycleKey} to cycle)')], cut: false),
       (parts: [mode], cut: true),
     ] else ...[
-      if (facts.hint != null && facts.hint!.isNotEmpty)
-        (parts: [StatusPart(facts.hint!)], cut: true),
+      if (facts.hint != null && facts.hint!.isNotEmpty) ...[
+        if (facts.shortHint case final short?
+            when short.isNotEmpty && short != facts.hint) ...[
+          (parts: [StatusPart(facts.hint!)], cut: false),
+          (parts: [StatusPart(short)], cut: true),
+        ] else
+          (parts: [StatusPart(facts.hint!)], cut: true),
+      ],
       (parts: [], cut: true),
     ],
   ];
   final waits = facts.waits;
   final sides = <({List<StatusPart> parts, bool cut})>[
     for (final base in bases)
-      if (waits != null && !noticed)
+      if (waits != null && !noticed) ...[
         for (final wide in [true, false])
-          (
-            parts: [
-              ...waitsParts(waits, wide),
-              if (base.parts.isNotEmpty) ...[
-                const StatusPart('·'),
-                ...base.parts,
+          // Both hints only beside the whole wait; the short hint comes
+          // before a shortened one.
+          if (wide ||
+              facts.shortHint == null ||
+              !base.parts.any((p) => p.text == facts.hint))
+            (
+              parts: [
+                ...waitsParts(waits, wide),
+                if (base.parts.isNotEmpty) ...[
+                  const StatusPart('·'),
+                  ...base.parts,
+                ],
               ],
-            ],
-            cut:
-                base.cut &&
-                !wide &&
-                !base.parts.any((p) => p.text == facts.hint),
-          )
-      else
+              cut:
+                  base.cut &&
+                  !wide &&
+                  !base.parts.any(
+                    (p) => p.text == facts.hint || p.text == facts.shortHint,
+                  ),
+            ),
+      ] else
         base,
   ];
   // Vim's mark, ahead of whatever else the line says, so the mode the
@@ -320,6 +337,16 @@ StatusLineView statusLine(StatusFacts facts, int width) {
     }
   }
   for (final side in sides) {
+    // Both hints stand only beside the right side whole; else the short
+    // hint, the right side shortened as usual.
+    if (facts.shortHint != null &&
+        side.parts.any((p) => p.text == facts.hint)) {
+      final right = _right(facts, false, facts.model, facts.effort);
+      if (_fits(side.parts, right, width)) {
+        return StatusLineView(side.parts, right);
+      }
+      continue;
+    }
     final found = _shortened(facts, side.parts, side.cut, width);
     if (found != null) return found;
   }

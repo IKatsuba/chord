@@ -48,6 +48,7 @@ void main() {
       'tab ← → ↑ ↓ space to answer forms',
       'ctrl + c to stop the turn and its form',
       '/vim for vim mode',
+      'ctrl + p for commands',
       '? for shortcuts',
       'any key to quit the crash screen',
     ]);

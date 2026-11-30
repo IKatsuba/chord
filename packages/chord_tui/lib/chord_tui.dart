@@ -1,6 +1,7 @@
 /// The Flutter way, for the terminal.
 library;
 
+export 'src/foundation/command_palette.dart';
 export 'src/foundation/fold.dart';
 export 'src/foundation/geometry.dart';
 export 'src/foundation/notifier.dart';

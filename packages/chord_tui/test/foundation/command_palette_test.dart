@@ -236,5 +236,61 @@ void main() {
       expect(lines.last, startsWith('>'));
       expect(lines.where((l) => l.startsWith('[')), isEmpty);
     });
+
+    group('compact budgets keep the highlighted row, within the budget', () {
+      // Cost, the fourth command: two above it, four below.
+      CommandPaletteState at(int budget) =>
+          CommandPaletteState.initial(groups).moved(3, budget);
+
+      test('3: the rules and the row, the pinned name given way', () {
+        final s = at(3);
+        expect(drawn(s, 3), ['↑ 3', '>Cost', '↓ 4']);
+        expect(s.moved(1, 3).lines(3), hasLength(3));
+        expect(drawn(s.moved(1, 3), 3), ['↑ 4', '>Rename the session', '↓ 3']);
+        expect(drawn(CommandPaletteState.initial(groups).moved(1, 3), 3), [
+          ' Switch model',
+          '>New agent',
+          '↓ 6',
+        ]);
+      });
+
+      test('2: the rule above gives way before the rule below', () {
+        expect(drawn(at(2), 2), ['>Cost', '↓ 4']);
+      });
+
+      test('1: only the highlighted row', () {
+        expect(drawn(at(1), 1), ['>Cost']);
+        final first = CommandPaletteState.initial(groups);
+        expect(drawn(first, 1), ['>Switch model']);
+        expect(drawn(first.moved(7, 1), 1), ['>Search prompts']);
+      });
+
+      test('0: nothing drawn, Enter still runs the highlight', () {
+        final s = at(0);
+        expect(s.lines(0), isEmpty);
+        expect(s.chosen!.label, 'Cost');
+        final disabled = s.moved(1, 0);
+        expect(disabled.lines(0), isEmpty);
+        expect(disabled.chosen, isNull);
+      });
+
+      test('every budget from 0 to 8 stays within it and shows the row', () {
+        for (var budget = 0; budget <= 8; budget++) {
+          var s = CommandPaletteState.initial(groups);
+          for (var step = 0; step < 16; step++) {
+            final lines = s.lines(budget);
+            expect(lines.length, lessThanOrEqualTo(budget));
+            if (budget > 0) {
+              expect(
+                lines.whereType<CommandRowLine>().where((l) => l.highlighted),
+                hasLength(1),
+                reason: 'budget $budget, highlight ${s.highlighted}',
+              );
+            }
+            s = s.moved(step < 8 ? 1 : -1, budget);
+          }
+        }
+      });
+    });
   });
 }

@@ -303,12 +303,36 @@ class CommandPaletteState {
   /// commands out of view above or below.
   List<CommandPaletteLine> lines(int budget) => _lines(first, budget);
 
+  // What the list keeps, fullest first: group names, the rule above, the
+  // rule below. Where too few lines show the highlighted row even scrolled
+  // to it, the names give way first, then the rule above, then the rule
+  // below; other rows give way by scrolling.
+  static const _keeps = [
+    (names: true, up: true, down: true),
+    (names: false, up: true, down: true),
+    (names: false, up: false, down: true),
+    (names: false, up: false, down: false),
+  ];
+
   List<CommandPaletteLine> _lines(int top, int budget) {
     if (results.isEmpty || budget <= 0) return const [];
     top = top.clamp(0, results.length - 1);
-    final all = _fill(top, budget);
-    if (all.$2 == results.length) return all.$1;
-    final some = _fill(top, budget - 1);
+    final at = highlighted < 0 ? 0 : highlighted;
+    final keep = _keeps.firstWhere(
+      (k) => _fit(at, budget, k).any((l) => l is CommandRowLine),
+      orElse: () => _keeps.last,
+    );
+    return _fit(top, budget, keep);
+  }
+
+  List<CommandPaletteLine> _fit(
+    int top,
+    int budget,
+    ({bool names, bool up, bool down}) keep,
+  ) {
+    final all = _fill(top, budget, names: keep.names, up: keep.up);
+    if (all.$2 == results.length || !keep.down) return all.$1;
+    final some = _fill(top, budget - 1, names: keep.names, up: keep.up);
     return [
       ...some.$1,
       CommandMoreLine(up: false, count: results.length - some.$2),
@@ -317,13 +341,20 @@ class CommandPaletteState {
 
   // The lines from result [top] that fit [budget], and the index past the
   // last result shown.
-  (List<CommandPaletteLine>, int) _fill(int top, int budget) {
+  (List<CommandPaletteLine>, int) _fill(
+    int top,
+    int budget, {
+    required bool names,
+    required bool up,
+  }) {
     final out = <CommandPaletteLine>[];
-    if (top > 0) out.add(CommandMoreLine(up: true, count: top));
+    if (up && top > 0 && budget > 0) {
+      out.add(CommandMoreLine(up: true, count: top));
+    }
     var group = -1;
     var at = top;
     for (; at < results.length; at++) {
-      final g = grouped ? results[at].group : -1;
+      final g = grouped && names ? results[at].group : -1;
       if (g != group) {
         final head = [
           if (group >= 0) const CommandGapLine(),

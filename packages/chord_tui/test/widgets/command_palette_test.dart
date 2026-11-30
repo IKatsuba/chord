@@ -13,7 +13,11 @@ class Page extends StatefulWidget {
     this.toggle = false,
     this.filled = false,
     this.closeKeys = const [],
+    this.controller,
   });
+
+  /// Closes the palette from outside.
+  final CommandPaletteController? controller;
 
   /// More keys that close the palette.
   final List<String> closeKeys;
@@ -40,6 +44,14 @@ class Page extends StatefulWidget {
 }
 
 class _PageState extends State<Page> {
+  final other = FocusNode(debugLabel: 'other');
+
+  @override
+  void dispose() {
+    other.dispose();
+    super.dispose();
+  }
+
   Future<void>? closed;
 
   void _open(BuildContext context) {
@@ -53,6 +65,7 @@ class _PageState extends State<Page> {
       context: context,
       cancelId: widget.cancelId,
       closeKeys: widget.closeKeys,
+      controller: widget.controller,
       toggleKey: widget.toggle ? 'ctrl+p' : null,
       toggleId: widget.toggle ? 'app:commands' : null,
       groups: [
@@ -94,6 +107,8 @@ class _PageState extends State<Page> {
         id: 'pick',
       ),
       Binding('ctrl+q', 'Quit', () {}),
+      Binding('ctrl+o', 'Close from outside', () => widget.controller?.close()),
+      Binding('ctrl+y', 'Take the focus', () => other.requestFocus()),
     ],
     child: Overlay(
       initialEntries: [
@@ -101,6 +116,7 @@ class _PageState extends State<Page> {
           builder: (context) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Focus(focusNode: other, child: Text('other')),
               Expanded(
                 child: Text(
                   widget.filled
@@ -449,6 +465,53 @@ void main() {
     await t.press('ctrl+u');
     expect(log, ['closed']);
     expect(t.screen.text, contains('Search commands'));
+  });
+
+  group('a controller', () {
+    testWidgets('closes it from outside, as Esc does; the focus goes back', (
+      t,
+    ) async {
+      final log = <String>[];
+      final controller = CommandPaletteController();
+      await t.pumpWidget(
+        Page(log, controller: controller),
+        size: const Size(80, 24),
+      );
+      expect(controller.isOpen, isFalse);
+      controller.close();
+      await t.press('ctrl+p');
+      expect(controller.isOpen, isTrue);
+      await t.type('co');
+      await t.press('ctrl+o');
+      expect(log, ['closed']);
+      expect(t.screen.text, isNot(contains('╭')));
+      await t.pump();
+      expect(controller.isOpen, isFalse);
+      // The prompt has the focus again: its key opens it.
+      await t.press('ctrl+p');
+      expect(t.screen.text, contains('Search commands'));
+    });
+
+    testWidgets('leaves the focus where something else took it meanwhile', (
+      t,
+    ) async {
+      final log = <String>[];
+      final controller = CommandPaletteController();
+      await t.pumpWidget(
+        Page(log, controller: controller),
+        size: const Size(80, 24),
+      );
+      await t.press('ctrl+p');
+      await t.press('ctrl+y');
+      final other = t.focusManager.primaryFocus;
+      expect(other?.debugLabel, 'other');
+      controller.close();
+      await t.pump();
+      expect(t.focusManager.primaryFocus, same(other));
+      // Not the prompt's: its key opens nothing.
+      await t.press('ctrl+p');
+      expect(t.screen.text, isNot(contains('Search commands')));
+    });
   });
 
   testWidgets('without a toggle key, ctrl+p leaves it open', (t) async {

@@ -92,6 +92,18 @@ class CommandGroup {
   final List<Command> commands;
 }
 
+/// Closes a [CommandPalette] from outside it, as when something more
+/// urgent than it takes the window; one palette at a time.
+class CommandPaletteController {
+  void Function()? _close;
+
+  /// Whether a palette is open with this controller.
+  bool get isOpen => _close != null;
+
+  /// Closes the open palette as Esc does; nothing when none is.
+  void close() => _close?.call();
+}
+
 /// Opens a [CommandPalette] of [groups] over the nearest [Overlay], with
 /// the focus; the [Future] ends when it closes, and the focus is back
 /// where it was. A command chosen runs after that.
@@ -111,14 +123,19 @@ Future<void> showCommandPalette({
   String? toggleKey,
   String? toggleId,
   List<String> closeKeys = const [],
+  CommandPaletteController? controller,
 }) {
   final overlay = Overlay.of(context);
   final back = context.owner.focusManager.primaryFocus;
+  // Around the palette, never focused itself: whether the focus is still
+  // inside when it closes.
+  final inside = FocusNode(canRequestFocus: false, debugLabel: 'palette');
   final done = Completer<void>();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _Placed(
       width: width,
+      focusNode: inside,
       child: CommandPalette(
         groups: groups,
         hintText: hintText,
@@ -128,12 +145,18 @@ Future<void> showCommandPalette({
         toggleKey: toggleKey,
         toggleId: toggleId,
         closeKeys: closeKeys,
+        controller: controller,
         onClose: (command) {
           if (done.isCompleted) return;
+          // The focus goes back only from the palette: what took it
+          // meanwhile keeps it.
+          final had = inside.hasFocus;
           entry
             ..remove()
             ..dispose();
-          if (back != null && back.attached) back.requestFocus();
+          if (had && back != null && back.attached) back.requestFocus();
+          // Disposed once the entry has let go of it.
+          context.owner.afterLayout(inside.dispose);
           done.complete();
           command?.onInvoke();
         },
@@ -146,9 +169,14 @@ Future<void> showCommandPalette({
 
 /// Where [showCommandPalette] puts the box over the overlay.
 class _Placed extends StatelessWidget {
-  const _Placed({required this.width, required this.child});
+  const _Placed({
+    required this.width,
+    required this.focusNode,
+    required this.child,
+  });
 
   final int width;
+  final FocusNode focusNode;
   final Widget child;
 
   @override
@@ -172,7 +200,11 @@ class _Placed extends StatelessWidget {
             width: boxWidth,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: height),
-              child: child,
+              child: Focus(
+                focusNode: focusNode,
+                canRequestFocus: false,
+                child: child,
+              ),
             ),
           ),
         ],
@@ -206,6 +238,7 @@ class CommandPalette extends StatefulWidget {
     this.toggleKey,
     this.toggleId,
     this.closeKeys = const [],
+    this.controller,
   });
 
   /// The commands, by group.
@@ -239,6 +272,9 @@ class CommandPalette extends StatefulWidget {
   /// the field edits with never reaches them.
   final List<String> closeKeys;
 
+  /// Closes it from outside, while it is open.
+  final CommandPaletteController? controller;
+
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
 }
@@ -271,6 +307,12 @@ class _CommandPaletteState extends State<CommandPalette> {
   @override
   void didUpdateWidget(CommandPalette oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (oldWidget.controller?._close == _cancel) {
+        oldWidget.controller!._close = null;
+      }
+      widget.controller?._close = _cancel;
+    }
     if (oldWidget.filter != widget.filter) {
       _state = _initial().withQuery(_query.text).revealed(_budget);
     } else if (!identical(oldWidget.groups, widget.groups)) {
@@ -281,7 +323,16 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller?._close = _cancel;
+  }
+
+  void _cancel() => widget.onClose(null);
+
+  @override
   void dispose() {
+    if (widget.controller?._close == _cancel) widget.controller!._close = null;
     _query.dispose();
     super.dispose();
   }

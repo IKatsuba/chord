@@ -26,6 +26,7 @@ Widget _host({
   KeymapData keymap = const KeymapData(),
   bool toggle = true,
   List<String> closeKeys = const [],
+  CommandPaletteController? controller,
 }) => Keymap(
   data: keymap,
   child: Actions(
@@ -53,6 +54,7 @@ Widget _host({
                   ],
                   cancelId: 'tester:cancel',
                   closeKeys: closeKeys,
+                  controller: controller,
                   toggleKey: toggle ? 'ctrl+p' : null,
                   toggleId: toggle ? 'tester:toggle' : null,
                 ).then(
@@ -82,6 +84,75 @@ String _highlight(WidgetTester tester) =>
 
 void main() {
   group('tester: command palette widget contract', () {
+    testWidgets(
+      'controller close is guarded and reusable after overlay closes',
+      (t) async {
+        final controller = CommandPaletteController();
+        final focus = FocusNode();
+        final draft = TextEditingController(text: 'keep')..cursor = 2;
+        final log = <String>[];
+        addTearDown(focus.dispose);
+        addTearDown(draft.dispose);
+        await t.pumpWidget(
+          _host(
+            prompt: focus,
+            draft: draft,
+            groups: _groups(log.add),
+            log: log,
+            controller: controller,
+          ),
+        );
+        controller.close();
+        expect(log, isEmpty);
+        await t.press('ctrl+p');
+        await t.type('no match');
+        controller.close();
+        controller.close();
+        await t.pump();
+        expect(controller.isOpen, isFalse);
+        expect(log, ['closed focus=true']);
+        expect(draft.text, 'keep');
+        expect(draft.cursor, 2);
+        await t.press('ctrl+p');
+        expect(controller.isOpen, isTrue);
+        expect(t.screen.text, contains('Search commands'));
+        controller.close();
+        await t.pump();
+        expect(log, ['closed focus=true', 'closed focus=true']);
+      },
+    );
+
+    testWidgets('controller moves on rebuild and detaches on removal', (
+      t,
+    ) async {
+      final first = CommandPaletteController();
+      final second = CommandPaletteController();
+      final current = ValueNotifier(first);
+      final closed = <Command?>[];
+      addTearDown(current.dispose);
+      await t.pumpWidget(
+        ListenableBuilder(
+          listenable: current,
+          builder: (_) => CommandPalette(
+            controller: current.value,
+            groups: _groups((_) {}),
+            onClose: closed.add,
+          ),
+        ),
+      );
+      expect(first.isOpen, isTrue);
+      current.value = second;
+      await t.pump();
+      expect(first.isOpen, isFalse);
+      expect(second.isOpen, isTrue);
+      first.close();
+      expect(closed, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      expect(second.isOpen, isFalse);
+      second.close();
+      expect(closed, isEmpty);
+    });
+
     group('additional close keys', () {
       for (final query in ['', 'row', 'no-match-for-this-query']) {
         testWidgets('Ctrl+C restores draft and focus with query "$query"', (

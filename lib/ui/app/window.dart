@@ -3356,6 +3356,18 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
   /// Whether the command palette is over the window, with the keys.
   bool _paletteOpen = false;
 
+  /// Closes the palette when a request comes for the keys.
+  final _paletteControl = CommandPaletteController();
+
+  /// A permission, plan, question, form or link that takes the keys closes
+  /// the palette first, as Esc would: never a list that runs things over a
+  /// request, and it does not come back once the request is answered.
+  void _syncPalette() {
+    if (!_paletteOpen) return;
+    final app = widget.connection.app.value;
+    if (requestHasKeys(app) || inputHasKeys(app)) _paletteControl.close();
+  }
+
   /// A context under the window's overlay, where the palette opens.
   BuildContext? _pageContext;
 
@@ -3397,6 +3409,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       toggleKey: 'ctrl+p',
       toggleId: 'app:commandPalette',
       closeKeys: const ['ctrl+c'],
+      controller: _paletteControl,
       groups: [
         for (final section in sections)
           CommandGroup(
@@ -5315,6 +5328,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     _pageContext = context;
     context.owner.afterLayout(() {
       if (mounted) {
+        _syncPalette();
         _syncSearch();
         _syncHelp();
         _syncSettings();

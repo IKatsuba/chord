@@ -137,6 +137,26 @@ void main() {
       await fixture.until(() => exits == 1 || connection.app.value.closing);
     });
 
+    testWidgets('a paste goes into its field, in vim normal mode too, and '
+        'never the draft', (t) async {
+      final connection = await fixture.connected(t, const Size(80, 24));
+      await t.type('/vim');
+      await t.press('enter');
+      expect(connection.app.value.vim, isNotNull);
+      await t.type('keep');
+      await t.press('esc');
+      expect(connection.app.value.vim!.mode, VimMode.normal);
+      await t.press('ctrl+p');
+      await t.paste('mod');
+      expect(t.screen.text, contains('› mod'));
+      // An empty paste, a terminal's image paste, is no prompt image.
+      await t.paste('');
+      expect(open(t), isTrue);
+      await t.press('esc');
+      expect(connection.app.value.draft, 'keep');
+      expect(connection.app.value.images, isEmpty);
+    });
+
     testWidgets('a command that takes words goes into an empty prompt', (
       t,
     ) async {

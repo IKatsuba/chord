@@ -5229,6 +5229,8 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                 onKeyCapture: (event) =>
                     _captureKey(event, bindings, boundCopy),
                 onPasteCapture: (text) {
+                  // A paste is the palette's field's while it is open.
+                  if (_paletteOpen) return false;
                   _clearInteractions();
                   final live = _keyContext();
                   // Normal mode takes no paste, as it types nothing.

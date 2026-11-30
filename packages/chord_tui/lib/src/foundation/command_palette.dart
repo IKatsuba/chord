@@ -277,6 +277,34 @@ class CommandPaletteState<T> {
     return moved(down ? step : -step, budget);
   }
 
+  /// The list scrolled [rows] results, down when positive, in [budget]
+  /// lines, as the wheel scrolls it: no further than shows the last
+  /// result. A highlight scrolled out of view moves to the nearest row
+  /// still in it, so Enter never runs a row out of sight.
+  CommandPaletteState<T> scrolled(int rows, int budget) {
+    if (results.isEmpty || budget <= 0 || rows == 0) return this;
+    final end = results.length - 1;
+    var last = 0;
+    while (last < end && !_shows(last, budget, end)) {
+      last++;
+    }
+    final top = (first + rows).clamp(0, last);
+    if (top == first) return this;
+    final view = CommandPaletteState._(groups, filter, _picker, top);
+    final shown = [
+      for (final l in view.lines(budget))
+        if (l is CommandRowLine) l.index,
+    ];
+    if (shown.isEmpty || shown.contains(highlighted)) return view;
+    final to = highlighted < shown.first ? shown.first : shown.last;
+    return CommandPaletteState._(
+      groups,
+      filter,
+      _picker.moved(to - highlighted),
+      top,
+    ).revealed(budget);
+  }
+
   /// The same, scrolled as little as shows the highlight in [budget]
   /// lines.
   CommandPaletteState<T> revealed(int budget) {

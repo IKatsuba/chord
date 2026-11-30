@@ -17,7 +17,9 @@ import 'focus.dart';
 import 'focus_manager.dart';
 import 'framework.dart';
 import 'key_help.dart';
+import 'keymap.dart';
 import 'layout_builder.dart';
+import 'listener.dart';
 import 'overlay.dart';
 import 'text_input.dart';
 import 'theme.dart';
@@ -105,6 +107,7 @@ Future<void> showCommandPalette({
   int width = 76,
   PickerFilter filter = const FzfPickerFilter(),
   String emptyText = 'No command matches',
+  String? cancelId,
 }) {
   final overlay = Overlay.of(context);
   final back = context.owner.focusManager.primaryFocus;
@@ -118,6 +121,7 @@ Future<void> showCommandPalette({
         hintText: hintText,
         filter: filter,
         emptyText: emptyText,
+        cancelId: cancelId,
         onClose: (command) {
           if (done.isCompleted) return;
           entry
@@ -192,6 +196,7 @@ class CommandPalette extends StatefulWidget {
     this.hintText = 'Search commands',
     this.filter = const FzfPickerFilter(),
     this.emptyText = 'No command matches',
+    this.cancelId,
   });
 
   /// The commands, by group.
@@ -208,6 +213,11 @@ class CommandPalette extends StatefulWidget {
 
   /// The row shown when nothing matches.
   final String emptyText;
+
+  /// The id of the Esc binding that closes it, for a [Keymap] to move its
+  /// key by, as a picker's cancel key; the field's `esc` shows the key
+  /// it moves to.
+  final String? cancelId;
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
@@ -282,22 +292,37 @@ class _CommandPaletteState extends State<CommandPalette> {
           () => _set(_state.paged(_budget, down: true)),
         ),
         Binding('enter', 'Run command', _run, enabled: some),
-        Binding('esc', 'Close commands', () => widget.onClose(null)),
+        Binding(
+          'esc',
+          'Close commands',
+          () => widget.onClose(null),
+          id: widget.cancelId,
+        ),
       ],
-      child: Box(
-        border: Border.rounded.withStyle(theme.focus),
-        padding: const EdgeInsets.only(right: 1),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _field(theme),
-            Text(''),
-            if (some)
-              Flexible(child: LayoutBuilder(builder: _list))
-            else
-              Text('  ${widget.emptyText}', style: theme.dim, softWrap: false),
-          ],
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        absorbPointerSignal: true,
+        onPointerSignal: (event) =>
+            _set(_state.scrolled(event.scrollDelta.y, _budget)),
+        child: Box(
+          border: Border.rounded.withStyle(theme.focus),
+          padding: const EdgeInsets.only(right: 1),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _field(theme),
+              Text(''),
+              if (some)
+                Flexible(child: LayoutBuilder(builder: _list))
+              else
+                Text(
+                  '  ${widget.emptyText}',
+                  style: theme.dim,
+                  softWrap: false,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -333,10 +358,18 @@ class _CommandPaletteState extends State<CommandPalette> {
             ],
           ),
         ),
-        Text(' esc', style: theme.dim),
+        if (_closeKey() case final key?) Text(' $key', style: theme.dim),
       ],
     ),
   );
+
+  // The key that closes it, as the keymap binds it; none when unbound.
+  String? _closeKey() {
+    final id = widget.cancelId;
+    final keys = id == null ? null : Keymap.of(context).keysFor(id);
+    if (keys == null) return 'esc';
+    return keys.isEmpty ? null : keys.first.toString();
+  }
 
   Widget _list(BuildContext context, BoxConstraints constraints) {
     final theme = Theme.of(context);

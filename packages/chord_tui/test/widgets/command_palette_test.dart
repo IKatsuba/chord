@@ -4,7 +4,16 @@ import 'package:test/test.dart';
 
 /// A page whose prompt opens a palette on ctrl+p, with what ran in [log].
 class Page extends StatefulWidget {
-  const Page(this.log, {super.key, this.extra = 0, this.draft = false});
+  const Page(
+    this.log, {
+    super.key,
+    this.extra = 0,
+    this.draft = false,
+    this.cancelId,
+  });
+
+  /// The palette's Esc id.
+  final String? cancelId;
 
   final List<String> log;
 
@@ -30,6 +39,7 @@ class _PageState extends State<Page> {
     );
     closed = showCommandPalette(
       context: context,
+      cancelId: widget.cancelId,
       groups: [
         CommandGroup(
           label: 'Suggested',
@@ -297,5 +307,70 @@ void main() {
       row('▌New agent', '/new', 78),
       '── ↓ 4 more · pgdn ${'─' * 56}',
     ]);
+  });
+
+  MouseEvent wheel(int rows) => MouseEvent(
+    MouseEventKind.wheel,
+    position: const Offset(40, 8),
+    scrollDelta: Offset(0, rows),
+  );
+
+  testWidgets('the wheel scrolls the list; the highlight stays in view', (
+    t,
+  ) async {
+    final log = <String>[];
+    await t.pumpWidget(Page(log, extra: 20), size: const Size(80, 24));
+    await t.press('ctrl+p');
+    await t.mouse(wheel(3));
+    var rows = inside(box(t));
+    expect(rows[2], '── ↑ 3 more ${'─' * 57}');
+    expect(rows[3], 'Commands');
+    // Switch model scrolled away: the highlight is on the first row shown.
+    expect(rows[4], startsWith('▌Cost'));
+    await t.mouse(wheel(100));
+    rows = inside(box(t));
+    expect(rows.last, startsWith(' Pick a code block'));
+    expect(rows.where((r) => r.startsWith('▌')), hasLength(1));
+    await t.mouse(wheel(-100));
+    rows = inside(box(t));
+    expect(rows[2], 'Suggested');
+    expect(rows.where((r) => r.startsWith('▌')), hasLength(1));
+    await t.press('enter');
+    expect(log, hasLength(2));
+  });
+
+  testWidgets('a keymap moves the close key by its id, and the field says '
+      'so', (t) async {
+    final log = <String>[];
+    await t.pumpWidget(
+      Keymap(
+        data: KeymapData({
+          'select:cancel': [Chord.parse('ctrl+g')],
+        }),
+        child: Page(log, cancelId: 'select:cancel'),
+      ),
+      size: const Size(80, 24),
+    );
+    await t.press('ctrl+p');
+    expect(inside(box(t)).first, row('› Search commands', 'ctrl+g', 72));
+    await t.press('esc');
+    expect(log, isEmpty);
+    expect(t.screen.text, contains('Search commands'));
+    await t.press('ctrl+g');
+    expect(log, ['closed']);
+    expect(t.screen.text, isNot(contains('╭')));
+  });
+
+  testWidgets('a keymap that unbinds the close key hides esc', (t) async {
+    final log = <String>[];
+    await t.pumpWidget(
+      Keymap(
+        data: const KeymapData({'select:cancel': []}),
+        child: Page(log, cancelId: 'select:cancel'),
+      ),
+      size: const Size(80, 24),
+    );
+    await t.press('ctrl+p');
+    expect(inside(box(t)).first, '› Search commands');
   });
 }

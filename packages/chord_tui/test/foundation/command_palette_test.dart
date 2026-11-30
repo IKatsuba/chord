@@ -308,5 +308,46 @@ void main() {
         }
       });
     });
+
+    group('the wheel', () {
+      test('scrolls the view; the highlight follows into it', () {
+        final s = CommandPaletteState.initial(groups).scrolled(2, 6);
+        expect(s.first, 2);
+        expect(drawn(s, 6), [
+          '↑ 2',
+          '[Commands]',
+          '>Clear the session',
+          ' Cost',
+          ' Rename the session',
+          '↓ 3',
+        ]);
+        // Back up a row: Clear goes out of view below, so the highlight
+        // takes the last row still shown.
+        final back = s.scrolled(-1, 6);
+        expect(back.first, 1);
+        expect(back.selected!.label, 'New agent');
+        expect(back.scrolled(1, 6).selected!.label, 'Clear the session');
+      });
+
+      test('stops where the last row shows, and at the top', () {
+        var s = CommandPaletteState.initial(groups).scrolled(100, 6);
+        expect(drawn(s, 6).last, ' Search prompts');
+        expect(drawn(s, 6).where((l) => l.startsWith('>')), hasLength(1));
+        expect(identical(s.scrolled(1, 6), s), isTrue);
+        s = s.scrolled(-100, 6);
+        expect(s.first, 0);
+        expect(drawn(s, 6).first, '[Suggested]');
+        expect(drawn(s, 6).where((l) => l.startsWith('>')), hasLength(1));
+      });
+
+      test('a list that fits, no rows or no budget: unchanged', () {
+        final s = CommandPaletteState.initial(groups);
+        expect(identical(s.scrolled(3, 40), s), isTrue);
+        expect(identical(s.scrolled(0, 6), s), isTrue);
+        expect(identical(s.scrolled(3, 0), s), isTrue);
+        final none = s.withQuery('zzzq');
+        expect(identical(none.scrolled(3, 6), none), isTrue);
+      });
+    });
   });
 }

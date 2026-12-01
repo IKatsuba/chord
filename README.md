@@ -233,7 +233,8 @@ recorded.
 Claude Code, Codex, Gemini CLI, GitHub Copilot, Cursor, OpenCode, Cline, Qwen Code,
 Kimi Code, Kiro, Goose, Junie, Factory Droid, Auggie, Kilo, bob, Devin, fx,
 [Cursor Cloud Agents](docs/guide.md#cursor-cloud) and more: `chord agents`
-prints the full list, and any other ACP agent runs with `chord --agent-command "my-agent --acp"`.
+prints the full list. Any other ACP agent runs with
+`chord my-agent --agent-command "my-agent --acp"`.
 
 ## Contributing
 

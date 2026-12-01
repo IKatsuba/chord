@@ -183,7 +183,7 @@ import 'sign_in.dart';
 import 'start_failure.dart';
 import '../shortcuts/bindings.dart' as keymap_file show KeyContext, actions;
 import '../shortcuts/bindings.dart'
-    show Keybindings, defaultKeymap, hintKey, keysOf;
+    show Keybindings, defaultKeymap, hintKey, keysOf, paletteKeys, sequenceHint;
 import 'context.dart';
 import '../shortcuts/shortcuts.dart';
 import '../shortcuts/state.dart';
@@ -3311,10 +3311,38 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
         : null;
   }
 
-  /// The palette's key, where ctrl+p would open it now; the status line
-  /// keeps it alone where both hints do not fit.
+  /// The file's keys over the window's, where the palette's default key
+  /// gives way to a key the file binds in a context on screen. Under the
+  /// open palette it keeps its keys, so they close it.
+  KeymapData _keymapOn() {
+    final keymap = widget.launch.keymap;
+    if (keymap == null) return const KeymapData();
+    final context = _keyContext();
+    return context.palette ? keymap.data : keymap.dataOn(_contextsOn(context));
+  }
+
+  /// The contexts on screen, as under the palette while it is open.
+  Set<keymap_file.KeyContext> _contextsOn(keys.KeyContext context) =>
+      keys.contextsOn(
+        keys.KeyContext(
+          state: context.state,
+          history: context.history,
+          rows: context.rows,
+          selection: context.selection,
+          picking: context.picking,
+          canEdit: context.canEdit,
+          completing: context.completing,
+          listKeys: context.listKeys,
+        ),
+      );
+
+  /// The palette's key, where it would open it now; the status line keeps
+  /// it alone where both hints do not fit.
   String? _paletteHint() {
-    final key = _key('app:commandPalette');
+    final key = paletteKeys(
+      _keymap,
+      _contextsOn(_keyContext()),
+    ).map(sequenceHint).firstOrNull;
     // The line stands as it was while the palette is open, as drawn.
     return key == null ||
             !(_paletteOpen || keys.paletteAvailable(_keyContext()))
@@ -5185,7 +5213,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
               );
               // The file's keys over the window's: the window applies them
               // itself, so its own bindings keep who they are where it compares.
-              final keymap = widget.launch.keymap?.data ?? const KeymapData();
+              final keymap = _keymapOn();
               final written = [
                 ..._mentionBindings,
                 for (final binding in ordinaryBindings)

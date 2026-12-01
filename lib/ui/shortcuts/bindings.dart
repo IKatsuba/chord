@@ -184,14 +184,25 @@ final class Keybindings {
 
   /// The keys of each action the file changed, for the framework to move
   /// bindings by id; an action left as it was is not named.
-  KeymapData get data => KeymapData({
+  KeymapData get data => KeymapData(_changed());
+
+  /// [data] where the keys of the contexts [on] are on screen: the
+  /// palette's default keys the file gives another action in one of them
+  /// are not the palette's there.
+  KeymapData dataOn(Set<KeyContext> on) {
+    final kept = paletteKeys(this, on);
+    if (kept.length == keysOf(this, paletteAction).length) return data;
+    return KeymapData({
+      ..._changed(),
+      paletteAction: [for (final keys in kept) _chord(keys)],
+    });
+  }
+
+  Map<String, List<Chord>> _changed() => {
     for (final action in actions.keys)
       if (!isDefault(this, action))
-        action: [
-          for (final keys in keysOf(this, action))
-            Chord([for (final k in keys) k.combo]),
-        ],
-  });
+        action: [for (final keys in keysOf(this, action)) _chord(keys)],
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -356,6 +367,30 @@ final Keybindings defaultKeymap = Keybindings(
   ]),
 );
 
+Chord _chord(Sequence keys) => Chord([for (final k in keys) k.combo]);
+
+/// The command palette's action. Its default key gives way to a key the
+/// file binds to another action, in that action's context.
+const paletteAction = 'app:commandPalette';
+
+/// The palette's keys where the keys of the contexts [on] are on screen,
+/// less a default one the file binds to another action in one of them.
+List<Sequence> paletteKeys(Keybindings keymap, Set<KeyContext> on) => [
+  for (final keys in keysOf(keymap, paletteAction))
+    if (!keymap.bindings.any(
+      (b) =>
+          b.action != paletteAction &&
+          on.contains(b.context) &&
+          (_startsWith(b.keys, keys) || _startsWith(keys, b.keys)),
+    ))
+      keys,
+];
+
+/// Whether [b] is the palette's default binding, which gives way to the
+/// file's binding of its key in another context.
+bool _givesWay(KeyBinding b, Set<KeyBinding> fromFile) =>
+    b.action == paletteAction && !fromFile.contains(b);
+
 /// Whether [pressed] is one of [action]'s sequences.
 bool bound(Keybindings keymap, String action, Sequence? pressed) =>
     pressed != null &&
@@ -406,7 +441,8 @@ final _removed = [
 
 /// Reads a keybindings file's text over the defaults. Each binding in it
 /// replaces whatever its key did in its context, as in Claude Code, and
-/// `null` takes the key away. A binding that is wrong is a problem and is
+/// `null` takes the key away. The palette's default key gives way to
+/// one the file binds in another context. A binding that is wrong is a problem and is
 /// left out, and the rest of the file still counts; text that is not such
 /// a file counts for nothing.
 ({Keybindings keymap, List<String> problems}) readKeybindings(String text) {
@@ -527,6 +563,7 @@ final _removed = [
                   (b) =>
                       _overlap(b.context, context) &&
                       b.action != action &&
+                      !_givesWay(b, fromFile) &&
                       (_startsWith(b.keys, keys) || _startsWith(keys, b.keys)),
                 )
                 .firstOrNull;

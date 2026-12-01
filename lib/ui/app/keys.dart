@@ -101,6 +101,20 @@ final class KeyContext {
   final bool palette;
 }
 
+/// The keybindings file's contexts whose keys are on screen in [context],
+/// where the palette's default key gives way to the file's.
+Set<keymap.KeyContext> contextsOn(KeyContext context) => {
+  keymap.KeyContext.global,
+  keymap.KeyContext.scroll,
+  if (context.canEdit) keymap.KeyContext.chat,
+  if (context.completing) keymap.KeyContext.autocomplete,
+  if (context.state.shortcuts.help) keymap.KeyContext.help,
+  if (context.state.search != null) keymap.KeyContext.historySearch,
+  if (context.listKeys) keymap.KeyContext.agents,
+  if (context.picking) keymap.KeyContext.codeBlock,
+  if (context.selection == SelectionKind.shown) keymap.KeyContext.selection,
+};
+
 /// Whether ctrl+p opens the command palette now: from the prompt, while no
 /// request, picker, history search, code pick or list has the keys, as a
 /// list that runs things never covers a request.

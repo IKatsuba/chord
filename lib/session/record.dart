@@ -849,15 +849,28 @@ const _headerChunk = 4 * 1024;
 /// it is, and only a child's is read whole, as the directory holds every
 /// session's records, some of them large. A record that has gone, or whose
 /// first line is cut short, is not among them.
-Future<List<List<Object?>>> childPasts(String dir, String parentId) async {
+///
+/// Oldest opened first, so [taskPasts] and [runPasts], where a later
+/// record of one id replaces an earlier, keep the newest: a team lead
+/// cleared keeps its id in the record it opens next, the one live at the
+/// end. Between equal opening times the earlier file name comes last, as
+/// every record read takes it on a tie; names are random, and the
+/// directory's listing order is the filesystem's own. [list] stands in for
+/// that listing in tests.
+Future<List<List<Object?>>> childPasts(
+  String dir,
+  String parentId, {
+  Stream<FileSystemEntity> Function(String dir)? list,
+}) async {
   final List<FileSystemEntity> files;
   try {
-    files = await Directory(dir).list(followLinks: false).toList();
+    files = await (list?.call(dir) ?? Directory(dir).list(followLinks: false))
+        .toList();
   } on FileSystemException catch (error) {
     if (error.osError?.errorCode == 2) return [];
     rethrow;
   }
-  final children = <List<Object?>>[];
+  final children = <(num, String, List<Object?>)>[];
   for (final file in files) {
     if (file is! File || !file.path.endsWith('.jsonl')) continue;
     final header = await _readHeader(file);
@@ -877,9 +890,15 @@ Future<List<List<Object?>>> childPasts(String dir, String parentId) async {
       rethrow;
     }
     final entries = parseRecord(text);
-    if (entries.isNotEmpty) children.add(entries);
+    if (entries.isEmpty) continue;
+    final at = header['at'];
+    children.add((at is num ? at : 0, p.basename(file.path), entries));
   }
-  return children;
+  children.sort((a, b) {
+    final time = a.$1.compareTo(b.$1);
+    return time == 0 ? b.$2.compareTo(a.$2) : time;
+  });
+  return [for (final (_, _, entries) in children) entries];
 }
 
 /// [file]'s first line, read alone however long; none when the file has

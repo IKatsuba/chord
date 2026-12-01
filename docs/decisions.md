@@ -4749,6 +4749,26 @@ its rebindable action `app:commandPalette`; the default otherwise stays
 the same. CI showed the default taking Ctrl+P from file bindings for plan
 Note scrolling and prompt history.
 
+## CHD-652: record files are read in name order
+
+Every record read (the full scan, `--continue`'s targeted read, the resume
+picker and the read by session id) takes the earlier listed of two records
+whose times are equal, and took the records directory's listing order as
+it came. That order is the filesystem's own, so the same records could pick
+a different session per machine; CI on Linux and a Mac disagreed on a tie.
+The owner chose to sort the listing by file name in the one place every
+read gets it. Record names are random ids, so which record wins a tie is
+still arbitrary, but it is the same everywhere.
+
+A session's children, read by `childPasts` for replay, are ordered the same
+way but newest last, by the opening time in each record's header: a team
+lead cleared keeps its id in the record it opens next, so two records share
+it, and replay keeps the later one for the team's left-open count. The
+newer is the one that was live at the end; names are random, so name order
+alone would pick one at random. Between equal opening times the earlier
+file name wins, as in every other record read. Main agreed this rule on
+the team's proposal.
+
 ## CHD-641: highlighting's JSX tag check, patched (Q447)
 
 `highlighting` 0.9.0+11.8.0 ports highlight.js's JSX tag check in the

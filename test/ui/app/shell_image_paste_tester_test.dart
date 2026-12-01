@@ -6,12 +6,16 @@ import 'package:chord/cli.dart';
 import 'package:chord/images.dart';
 import 'package:chord/session/start_connection.dart';
 import 'package:chord/shell.dart';
+import 'package:chord/ui/app/state.dart';
 import 'package:chord/ui/app/window.dart';
+import 'package:chord/ui/app/window_fold.dart';
 import 'package:chord_tui/chord_tui.dart';
 import 'package:chord_tui/testing.dart';
 import 'package:test/test.dart';
 
 import '../../session/recording_start_test.dart' show connected;
+import 'editor_window_test.dart' show EditorTerminal, plainLaunch, settle;
+import 'front_routing_test.dart' as routing;
 
 const _pixel = (mediaType: 'image/png', data: 'cGl4', bytes: 3);
 const _launch = Launch(
@@ -194,6 +198,67 @@ void main() {
           expect(shellDraft, '/tmp/shot.png');
           expect(fixture.commands, ['/tmp/shot.png']);
           expect(fixture.prompts, isEmpty);
+        },
+      );
+
+      testWidgets(
+        'switched-away asking session rejects a late image after entering shell mode at $size',
+        (t) async {
+          final read = Completer<ImageRead>();
+          addTearDown(() {
+            if (!read.isCompleted) {
+              read.complete(const ImageReadFailed('test finished'));
+            }
+          });
+          final commands = <String>[];
+          ShellProcess run(String command, ShellOptions _) {
+            commands.add(command);
+            return _FinishedShell();
+          }
+
+          final terminal = EditorTerminal();
+          final w = await routing.window(t, size, terminal, runShell: run);
+          w.session.images = true;
+          var reads = 0;
+          await t.pumpWidget(
+            TranscriptWindow(
+              launch: plainLaunch,
+              connection: w.connection,
+              terminal: terminal,
+              runShell: run,
+              readClipboard: () {
+                reads++;
+                return read.future;
+              },
+            ),
+            size: size,
+          );
+          routing.show(w.connection, w.child);
+          await t.pump();
+          await t.press('ctrl+v');
+          expect(reads, 1);
+          routing.show(w.connection, mainKey);
+          await t.pump();
+          await t.type('front stays unchanged');
+          final fold = w.connection.fold;
+          // Only the asking session changes mode while it is hidden.
+          fold
+            ..dispatch(SessionActed(w.child, const BashModeAction(true)))
+            ..dispatch(SessionActed(w.child, const DraftEditedAction('ls', 2)));
+          expect(fold.stateOf(w.child)!.bash, isTrue);
+          expect(fold.front, mainKey);
+          read.complete(ImageReadDone(_pixel));
+          await settle(t);
+          final shellDraft = fold.stateOf(w.child)!.draft;
+          expect(fold.stateOf(mainKey)!.draft, 'front stays unchanged');
+          routing.show(w.connection, w.child);
+          await t.pump();
+          await t.press('enter');
+          expect(shellDraft, 'ls');
+          expect(commands, ['ls']);
+          expect(fold.stateOf(mainKey)!.draft, 'front stays unchanged');
+          expect(w.session.turns, isEmpty);
+          // Q450 owns held-image policy; only draft/command isolation is pinned.
         },
       );
 

@@ -491,7 +491,7 @@ void main() {
         contains(
           RegExp(
             r"--agent-command=<command> +Start this ACP agent command instead "
-            r"of chord's own; \[agent\] only names it\.",
+            r"of chord's own; \[agent\] must name it\.",
           ),
         ),
       );

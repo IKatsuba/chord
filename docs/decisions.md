@@ -4748,3 +4748,14 @@ the contexts where the file binds it. The palette stays reachable through
 its rebindable action `app:commandPalette`; the default otherwise stays
 the same. CI showed the default taking Ctrl+P from file bindings for plan
 Note scrolling and prompt history.
+
+## CHD-652: record files are read in name order
+
+Every record read (the full scan, `--continue`'s targeted read, the resume
+picker and the read by session id) takes the earlier listed of two records
+whose times are equal, and took the records directory's listing order as
+it came. That order is the filesystem's own, so the same records could pick
+a different session per machine; CI on Linux and a Mac disagreed on a tie.
+The owner chose to sort the listing by file name in the one place every
+read gets it. Record names are random ids, so which record wins a tie is
+still arbitrary, but it is the same everywhere.

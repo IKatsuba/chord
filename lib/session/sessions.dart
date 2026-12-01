@@ -137,13 +137,16 @@ void _scanWorker(List<Object?> initial) =>
     });
 
 /// Stream seam for deterministic scanner tests; production uses [readRecords].
+/// [list] stands in for the records directory's listing, in an order a
+/// filesystem might give.
 Future<List<SessionRecord>> scanRecords(
   String stateDir, {
   Stream<String> Function(String) lines = recordLines,
+  Stream<FileSystemEntity> Function(String directory)? list,
 }) async {
   final io = RecordWorkerIO();
   try {
-    return await _scanRecords(stateDir, lines, io);
+    return await _scanRecords(stateDir, lines, io, list);
   } finally {
     await io.close();
   }
@@ -152,9 +155,10 @@ Future<List<SessionRecord>> scanRecords(
 Future<List<SessionRecord>> _scanRecords(
   String stateDir,
   Stream<String> Function(String)? lines,
-  RecordWorkerIO io,
-) async {
-  final paths = await _recordPaths(stateDir, io);
+  RecordWorkerIO io, [
+  Stream<FileSystemEntity> Function(String directory)? list,
+]) async {
+  final paths = await _recordPaths(stateDir, io, list);
   final summaries = List<SessionRecord?>.filled(paths.length, null);
   var next = 0;
   Future<void> worker() async {
@@ -192,14 +196,20 @@ Future<List<SessionRecord>> _scanRecords(
   return List.unmodifiable(summaries.whereType<SessionRecord>());
 }
 
-// The records directory's .jsonl files, in listing order: every read
-// keeps this order, which breaks ties between equal times.
-Future<List<String>> _recordPaths(String stateDir, RecordWorkerIO io) async {
+/// The records' paths, sorted by name: every read takes the earlier of two
+/// records with equal times, and a directory's listing order is the
+/// filesystem's own, not by name on APFS or ext4 and newest first on tmpfs,
+/// so unsorted the same records could give a different pick per machine.
+Future<List<String>> _recordPaths(
+  String stateDir,
+  RecordWorkerIO io, [
+  Stream<FileSystemEntity> Function(String directory)? list,
+]) async {
   final entries = <FileSystemEntity>[];
   final directory = recordsDir(stateDir);
   try {
     await io.forEach(
-      Directory(directory).list(followLinks: false),
+      list?.call(directory) ?? Directory(directory).list(followLinks: false),
       (entry) async {
         entries.add(entry);
         if (entries.length % 64 == 0) await io.checkpoint(stage: 'scan');
@@ -215,7 +225,7 @@ Future<List<String>> _recordPaths(String stateDir, RecordWorkerIO io) async {
   return [
     for (final entry in entries)
       if (entry is File && p.extension(entry.path) == '.jsonl') entry.path,
-  ];
+  ]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
 }
 
 // A record's lines are found and tested as bytes: only the header and the

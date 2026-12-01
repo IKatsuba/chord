@@ -2468,6 +2468,9 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     if (target.key != connection.fold.front) {
       if (result case ImageReadDone(:final image)) {
         final asking = connection.fold.stateOf(target.key)!;
+        // A shell command takes no image: its draft went to shell mode
+        // while the clipboard was read.
+        if (asking.bash) return;
         final id = asking.imageCount + 1;
         final next = insertImage(asking.draft, asking.cursor, id);
         connection.fold
@@ -2487,6 +2490,9 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
         // Read again: the agent may have started, or failed to, meanwhile.
         final refusedNow = _imageRefusal();
         if (refusedNow != null) return _dispatch(refusedNow);
+        // Shell mode came on while the clipboard was read: a shell
+        // command takes no image.
+        if (widget.connection.app.value.bash) return;
         final id = _imageIds = _lastImageId + 1;
         final next = insertImage(_input.text, _input.cursor, id);
         _dispatch(ImagesAddedAction([pasted(image, id)]));
@@ -2521,7 +2527,10 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
         !connection.fold.isLive(target) ||
         target.key != connection.fold.front ||
         images.isEmpty ||
-        _input.text != draft) {
+        _input.text != draft ||
+        // Shell mode came on meanwhile with the same text: a shell
+        // command keeps its paths as typed.
+        connection.app.value.bash) {
       return;
     }
     _imageIds = math.max(_imageIds, base + images.length - 1);

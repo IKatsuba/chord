@@ -196,8 +196,6 @@ Future<List<SessionRecord>> _scanRecords(
   return List.unmodifiable(summaries.whereType<SessionRecord>());
 }
 
-// The records directory's .jsonl files, in listing order: every read
-// keeps this order, which breaks ties between equal times.
 /// The records' paths, sorted by name: every read takes the earlier of two
 /// records with equal times, and a directory's listing order is the
 /// filesystem's own, not by name on APFS or ext4 and newest first on tmpfs,

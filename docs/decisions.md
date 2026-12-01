@@ -4759,3 +4759,12 @@ a different session per machine; CI on Linux and a Mac disagreed on a tie.
 The owner chose to sort the listing by file name in the one place every
 read gets it. Record names are random ids, so which record wins a tie is
 still arbitrary, but it is the same everywhere.
+
+A session's children, read by `childPasts` for replay, are ordered the same
+way but newest last, by the opening time in each record's header: a team
+lead cleared keeps its id in the record it opens next, so two records share
+it, and replay keeps the later one for the team's left-open count. The
+newer is the one that was live at the end; names are random, so name order
+alone would pick one at random. Between equal opening times the earlier
+file name wins, as in every other record read. Main agreed this rule on
+the team's proposal.

@@ -4737,3 +4737,7 @@ list rows, the highlighted command stays; the pinned group name gives
 way first, then the upper count rule, the lower count rule and other
 commands. Q446, which hint stays beside a wait notice at 80 columns,
 remains open: built as option 2 for now, keeping `ctrl+p for commands`.
+
+Q446 is answered with option 1: beside a wait notice the status line keeps
+`? for shortcuts`; the Ctrl+P hint appears only on the plain line. Main,
+acting on the owner's delegation, also accepted the team's calls as built.

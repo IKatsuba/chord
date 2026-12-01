@@ -303,10 +303,11 @@ cannot run. Other rows run as their command or key would.
 The palette replaces `?` or slash completion, but cannot open while a
 request, picker, history search, code pick, agents list or background view
 has the keys.
-A request that takes the keys closes it. The status hint is
+A request that takes the keys closes it. On a plain status line the hint is
 `ctrl+p for commands · ? for shortcuts` where it fits, or
 `ctrl+p for commands` alone at 80 columns; the `?` hint needs an empty
-prompt. Hints name rebound keys; the palette hint hides when it cannot open.
+prompt. Beside a wait notice, the hint stays `? for shortcuts`.
+Hints name rebound keys; the palette hint hides when it cannot open.
 
 Without a drag selection, ctrl+c clears the draft. On an empty prompt it
 shows `Press ctrl+c again to quit`; a second press within two seconds quits.

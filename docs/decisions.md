@@ -4819,3 +4819,18 @@ nor compared on resume: a resumed session may rightly start with another
 command, one that carries some id of its own, and that should not be
 restricted. So `chord <name> --resume` and `--continue` take whatever
 command the call or the settings give for that name, as before.
+
+## CHD-644: no images in shell mode (Q449, Q450)
+
+Shell mode is a mode of the prompt, not a `!` kept in the draft, and a
+shell command takes no image: a path pasted into it stays as typed.
+
+- `!` enters shell mode only on an empty draft. Typed at the start of a
+  draft that already holds text, or a placeholder, it is a character of an
+  ordinary prompt. The owner kept this (Q449).
+- A clipboard image pasted in shell mode, by ctrl+v or an empty bracketed
+  paste, is ignored without a word. The owner kept this too (Q450).
+- A clipboard or pasted-path read that finishes after the draft went to
+  shell mode is dropped the same way: no `[Image #N]` in the command and
+  no image held. Before, the late result put its placeholder into the
+  shell command, and the shell ran it.

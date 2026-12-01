@@ -1,5 +1,13 @@
 import 'package:highlighting/highlighting.dart' as hl;
 import 'package:highlighting/languages/all.dart' as hl;
+// The JSX tag check and its argument types are not exported; the patch
+// below needs them (CHD-641).
+// ignore: implementation_imports
+import 'package:highlighting/src/callbacks.dart' as hl;
+// ignore: implementation_imports
+import 'package:highlighting/src/domain_regexp_match.dart' as hl;
+// ignore: implementation_imports
+import 'package:highlighting/src/response.dart' as hl;
 
 import '../terminal/style.dart';
 import '../widgets/theme_data.dart';
@@ -40,12 +48,15 @@ List<TextSpan> highlightLines(
   bool growing = false,
 }) {
   final id = language == null ? null : _resolve(language.toLowerCase());
-  if (id == null || tones == null) {
-    return List.unmodifiable([
-      for (final line in source.split('\n')) TextSpan(line),
-    ]);
+  if (id == null || tones == null) return _plain(source);
+  if (growing) {
+    return _failed[(source, id, tones)] ?? _streamed(source, id, tones);
   }
-  if (growing) return _streamed(source, id, tones);
+  return _whole(source, id, tones);
+}
+
+/// [highlightWhole], remembered.
+List<TextSpan> _whole(String source, String id, Tones tones) {
   final key = (source, id, tones);
   final known = _highlighted[key];
   if (known != null) return known;
@@ -57,11 +68,31 @@ List<TextSpan> highlightLines(
   return _highlighted[key] = lines;
 }
 
-/// [source] as grammar [id] in [tones], highlighted whole and remembered
-/// nowhere: what [highlightLines] gives once a source stops growing. Not
-/// exported; the tests compare against it.
-List<TextSpan> highlightWhole(String source, String id, Tones tones) =>
-    _split(_runs(hl.highlight.parse(source, languageId: id), tones));
+/// [source] as grammar [id] in [tones], highlighted whole: what
+/// [highlightLines] gives once a source stops growing. Plain lines when
+/// the package throws on it, remembered in [_failed]; otherwise remembered
+/// nowhere. Not exported; the tests compare against it.
+List<TextSpan> highlightWhole(String source, String id, Tones tones) {
+  _patchGrammars();
+  final hl.Result result;
+  try {
+    result = hl.highlight.parse(source, languageId: id);
+  } catch (_) {
+    // A grammar's callback can throw on text it did not expect; a code
+    // block drawn plain is better than a screen that fails to draw.
+    final plain = _plain(source);
+    if (_failed.length >= _remembered) _failed.remove(_failed.keys.first);
+    return _failed[(source, id, tones)] = plain;
+  }
+  return _split(_runs(result, tones));
+}
+
+/// The texts the package threw on, as plain lines, so a growing one that
+/// stays the same over frames is not tried again on each.
+final _failed = <(String, String, Tones), List<TextSpan>>{};
+
+List<TextSpan> _plain(String source) =>
+    List.unmodifiable([for (final line in source.split('\n')) TextSpan(line)]);
 
 /// The texts highlighted last: a screen draws again on every tick, and an
 /// edit's diff colours both whole files, so the same text is not
@@ -122,7 +153,7 @@ List<TextSpan> _streamed(String source, String id, Tones tones) {
     );
     if (result == null) {
       _streams.remove(stream);
-      return highlightWhole(source, id, tones);
+      return _whole(source, id, tones);
     }
     final added = _split(_runs(result, tones));
     stream
@@ -134,7 +165,7 @@ List<TextSpan> _streamed(String source, String id, Tones tones) {
       ? null
       : _continue(stream, source.substring(cut));
   if (cut < source.length && tail == null) {
-    return highlightWhole(source, id, tones);
+    return _whole(source, id, tones);
   }
   return List.unmodifiable([
     ...stream.lines,
@@ -145,18 +176,73 @@ List<TextSpan> _streamed(String source, String id, Tones tones) {
 }
 
 /// [text] highlighted from where [stream]'s prefix ended; null when the
-/// grammar failed on it, which the package reports by leaving no mode stack.
+/// grammar failed on it, which the package reports by leaving no mode stack
+/// or by throwing.
 hl.Result? _continue(_Stream stream, String text) {
-  // The package marks its continuation entry internal, but it is the one
-  // way to resume a grammar where an earlier text ended.
-  // ignore: invalid_use_of_internal_member
-  final result = hl.highlight.highlight(
-    stream.id,
-    text,
-    true,
-    continuation: stream.top,
-  );
+  _patchGrammars();
+  final hl.Result result;
+  try {
+    // The package marks its continuation entry internal, but it is the one
+    // way to resume a grammar where an earlier text ended.
+    // ignore: invalid_use_of_internal_member
+    result = hl.highlight.highlight(
+      stream.id,
+      text,
+      true,
+      continuation: stream.top,
+    );
+  } catch (_) {
+    return null;
+  }
   return result.top == null ? null : result;
+}
+
+/// Whether [_patchGrammars] has run.
+var _patched = false;
+
+/// Replaces the JSX tag check in the javascript and typescript grammars
+/// with [_jsxTag], once, before the package compiles them: compiling
+/// copies a mode's variants, and the check sits in one.
+///
+/// highlighting 0.9.0+11.8.0 ports highlight.js's check, which reads the
+/// character after a tag name, as `input[i]`; where highlight.js gets
+/// `undefined` past the end, Dart throws a RangeError, so `(<a` at the end
+/// of a text failed every highlight. The package has had no release since
+/// 2023 and the pin is `<0.9.1`; a release that fixes it lets this go
+/// (CHD-641, Q447 in docs/decisions.md).
+void _patchGrammars() {
+  if (_patched) return;
+  _patched = true;
+  for (final id in const ['javascript', 'typescript']) {
+    final language = hl.builtinLanguages[id];
+    if (language == null) continue;
+    final seen = Set<hl.Mode>.identity();
+    void walk(hl.Mode? mode) {
+      if (mode == null || !seen.add(mode)) return;
+      if (mode.onBegin ==
+          hl.language_javascript_contains_0_contains_0_variants_0_onBegin) {
+        mode.onBegin = _jsxTag;
+      }
+      mode.contains?.forEach(walk);
+      mode.variants?.forEach(walk);
+      mode.cachedVariants?.forEach(walk);
+      walk(mode.starts);
+    }
+
+    walk(language);
+    language.refs.values.forEach(walk);
+  }
+}
+
+/// The package's JSX tag check, with the end of the text as no next
+/// character: none of the check's cases holds then, so the tag stands, as
+/// it does in highlight.js.
+void _jsxTag(hl.DomainRegexMatch match, hl.Response response) {
+  if (match.index + match[0]!.length >= match.input.length) return;
+  hl.language_javascript_contains_0_contains_0_variants_0_onBegin(
+    match,
+    response,
+  );
 }
 
 /// Every grammar's name and alias to its id. The package's grammars are

@@ -4748,3 +4748,31 @@ the contexts where the file binds it. The palette stays reachable through
 its rebindable action `app:commandPalette`; the default otherwise stays
 the same. CI showed the default taking Ctrl+P from file bindings for plan
 Note scrolling and prompt history.
+
+## CHD-641: highlighting's JSX tag check, patched (Q447)
+
+`highlighting` 0.9.0+11.8.0 ports highlight.js's JSX tag check in the
+javascript and typescript grammars as `match.input[afterMatchIndex]`. Past
+the end of the text highlight.js reads `undefined`; Dart throws a
+RangeError. So a JavaScript or TypeScript text ending in a tag name, `(<a`
+at its smallest, failed to highlight, whole or streamed, and in HTML and
+templates that embed JavaScript; the code block or diff took the window to
+its drawing-failure screen. The package's last release and its
+repository's last commit are from May 2023, its main still has the bug, and
+an earlier pull request got no answer.
+
+The owner chose option 1 on Q447, with no upstream issue:
+
+- chord_tui replaces that check, on first use and before the package
+  compiles the grammars, with one that reads the end of the text as no next
+  character and otherwise calls the package's own check. The colours stay
+  as highlight.js 11.8.0 gives them. The patch reaches into the package's
+  `src/` and is tied to the `<0.9.1` pin (CTUI-141): a version that moves
+  or fixes the check means checking the patch again, or dropping it.
+- Any other throw from the package, whole or streamed, gives that text
+  plain lines, remembered as highlighted lines are, so it is not tried
+  again on every frame.
+
+Replacing the package (re_highlight has the same bug and needs Flutter),
+vendoring it, and padding the text with a line break were the other
+options.

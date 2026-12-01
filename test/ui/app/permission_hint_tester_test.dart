@@ -41,27 +41,28 @@ void main() {
               ),
               size: size,
             );
-            // Q446 open: built as option 2
-            final hint = size.width == 80
-                ? 'ctrl+p for commands'
-                : '? for shortcuts';
-            expect(t.screen.lines.last, contains(hint));
+            expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             expect(
               t.screen.lines.last,
               contains('permission asked between turns'),
             );
             await t.type('draft');
             expect(t.screen.lines.last, isNot(contains('? for shortcuts')));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await t.press('ctrl+u');
             expect(connection.app.value.draft, isEmpty);
-            expect(t.screen.lines.last, contains(hint));
+            expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await t.resize(Size.zero);
             await t.resize(const Size(1, 1));
             await t.resize(size);
-            expect(t.screen.lines.last, contains(hint));
+            expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await select(t, 'select me');
             expect(t.screen.lines.last, contains('ctrl + c to copy'));
             expect(t.screen.lines.last, isNot(contains('? for shortcuts')));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
           },
         );
       }

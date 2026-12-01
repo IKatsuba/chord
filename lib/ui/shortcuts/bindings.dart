@@ -442,9 +442,9 @@ final _removed = [
 /// Reads a keybindings file's text over the defaults. Each binding in it
 /// replaces whatever its key did in its context, as in Claude Code, and
 /// `null` takes the key away. The palette's default key gives way to
-/// one the file binds in another context. A binding that is wrong is a problem and is
-/// left out, and the rest of the file still counts; text that is not such
-/// a file counts for nothing.
+/// one the file binds in another context. A binding that is wrong is a
+/// problem and is left out, and the rest of the file still counts; text
+/// that is not such a file counts for nothing.
 ({Keybindings keymap, List<String> problems}) readKeybindings(String text) {
   final Object? input;
   try {

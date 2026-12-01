@@ -779,6 +779,7 @@ test/session/conversation_ask_test.dart chord ask lifecycle
 test/ui/app/  keys, commands, settings, copy and fake window
 test/ui/app/keys_palette_test.dart command palette availability
 test/ui/app/palette*_test.dart palette keys, draft and request ownership
+test/ui/app/palette_wait_hint_window_test.dart wait notice keeps shortcut hint
 test/ui/app/starting_commands_window_test.dart startup commands
 test/ui/app/chord_cursor_window_test.dart pending-chord cursor
 test/ui/app/prompt_selection_window_test.dart select-all, undo and redo
@@ -819,7 +820,7 @@ test/ui/prompt/prompt_modified_arrows_tester_test.dart history row boundaries
 test/ui/shortcuts/ catalog, panel geometry and state
 test/ui/splash/ startup frames, geometry, timing and lifecycle
 test/ui/status/ reported facts, working timers and drawing
-test/ui/status/palette_hint_test.dart command hint width and wait priority
+test/ui/status/palette_hint_test.dart command hint width
 test/ui/transcript/ entries, tool output, sources and code picking
 test/ui/transcript/transcript_switch_test.dart session switches
 test/ui/transcript/monitors_left_test.dart resumed monitor note

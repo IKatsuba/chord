@@ -154,10 +154,8 @@ void main() {
             await t.pump();
             final shellDraft = fixture.connection.app.value.draft;
             await t.press('enter');
-            expect(
-              (draft: shellDraft, commands: fixture.commands),
-              (draft: 'ls', commands: ['ls']),
-            );
+            expect(shellDraft, 'ls');
+            expect(fixture.commands, ['ls']);
             expect(fixture.prompts, isEmpty);
             // Q450 decides whether the image remains held; do not pin it here.
           },
@@ -193,10 +191,8 @@ void main() {
           await t.pump();
           final shellDraft = fixture.connection.app.value.draft;
           await t.press('enter');
-          expect(
-            (draft: shellDraft, commands: fixture.commands),
-            (draft: '/tmp/shot.png', commands: ['/tmp/shot.png']),
-          );
+          expect(shellDraft, '/tmp/shot.png');
+          expect(fixture.commands, ['/tmp/shot.png']);
           expect(fixture.prompts, isEmpty);
         },
       );

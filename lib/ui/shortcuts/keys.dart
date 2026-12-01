@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chord_tui/chord_tui.dart';
 
 import 'bindings.dart';
+import 'bindings.dart' as bindings show keysOf, isDefault;
 
 /// An editorial shortcut row and the real binding spellings it documents.
 final class Shortcut {
@@ -258,6 +259,12 @@ const shortcuts = [
   Shortcut('ctrl + c', 'to stop the turn and its form', ['ctrl+c']),
   // Vim's keys are vim's; the line names the command that turns them on.
   Shortcut('/vim', 'for vim mode', []),
+  Shortcut(
+    'ctrl + p',
+    'for commands',
+    ['ctrl+p'],
+    actions: ['app:commandPalette'],
+  ),
   Shortcut('?', 'for shortcuts', ['?'], actions: ['help:toggle']),
   Shortcut('any key', 'to quit the crash screen', []),
 ];
@@ -270,8 +277,25 @@ List<Shortcut> shortcutsFor([Keybindings? keymap]) {
   return [for (final shortcut in shortcuts) ...?_shortcut(map, shortcut)];
 }
 
+/// The contexts whose keys are on screen with the panel: the prompt's
+/// under it, and its own.
+const panelContexts = {
+  KeyContext.global,
+  KeyContext.scroll,
+  KeyContext.chat,
+  KeyContext.help,
+};
+
 List<Shortcut>? _shortcut(Keybindings keymap, Shortcut shortcut) {
   final actions = shortcut.actions;
+  // The palette's default key the file gives another action is not named.
+  List<Sequence> keysOf(Keybindings keymap, String action) =>
+      action == paletteAction
+      ? paletteKeys(keymap, panelContexts)
+      : bindings.keysOf(keymap, action);
+  bool isDefault(Keybindings keymap, String action) =>
+      bindings.isDefault(keymap, action) &&
+      keysOf(keymap, action).length == bindings.keysOf(keymap, action).length;
   if (actions.isEmpty ||
       [...actions, ?shortcut.after].every((a) => isDefault(keymap, a))) {
     return [shortcut];

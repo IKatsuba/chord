@@ -45,6 +45,7 @@ final class KeyContext {
     this.viewKeys = false,
     this.inDetail = false,
     this.notePages = false,
+    this.palette = false,
   });
   final AppState state;
   final prompt_history.History history;
@@ -95,7 +96,37 @@ final class KeyContext {
   /// The plan on screen has its `❯` on a Note taller than its room, which
   /// then takes the page keys.
   final bool notePages;
+
+  /// The command palette is open and has the keys.
+  final bool palette;
 }
+
+/// The keybindings file's contexts whose keys are on screen in [context],
+/// where the palette's default key gives way to the file's.
+Set<keymap.KeyContext> contextsOn(KeyContext context) => {
+  keymap.KeyContext.global,
+  keymap.KeyContext.scroll,
+  if (context.canEdit) keymap.KeyContext.chat,
+  if (context.completing) keymap.KeyContext.autocomplete,
+  if (context.state.shortcuts.help) keymap.KeyContext.help,
+  if (context.state.search != null) keymap.KeyContext.historySearch,
+  if (context.listKeys) keymap.KeyContext.agents,
+  if (context.picking) keymap.KeyContext.codeBlock,
+  if (context.selection == SelectionKind.shown) keymap.KeyContext.selection,
+};
+
+/// Whether ctrl+p opens the command palette now: from the prompt, while no
+/// request, picker, history search, code pick or list has the keys, as a
+/// list that runs things never covers a request.
+bool paletteAvailable(KeyContext context) =>
+    !context.palette &&
+    context.canEdit &&
+    !context.splash &&
+    !context.picking &&
+    !context.viewKeys &&
+    !context.state.closing &&
+    context.state.search == null &&
+    !inputHasKeys(context.state);
 
 /// Whether [key] pages the plan's Note rather than the transcript, as the
 /// original's keyCommand: only page up and down, while the plan has the
@@ -200,6 +231,11 @@ final class CopySelection extends Step {
 /// Starts or changes the current framework-issued code target.
 final class StartCodePick extends Step {
   const StartCodePick();
+}
+
+/// ctrl+p: the command palette over the window.
+final class OpenPalette extends Step {
+  const OpenPalette();
 }
 
 final class MoveCodePick extends Step {
@@ -385,6 +421,7 @@ const windowKeyDescriptions = {
   'ctrl+d': 'Quit on an empty draft',
   'ctrl+x a': 'Answer waiting request',
   'ctrl+x b': 'Pick a code block',
+  'ctrl+p': 'Open the command palette',
   'esc': 'Interrupt turn or stop command',
   '!': 'Enter bash mode',
   'backspace': 'Leave empty bash prompt',
@@ -585,6 +622,7 @@ String? windowAction(String key, KeyContext context) {
     'ctrl+shift+c' => 'selection:copy',
     'ctrl+x a' => 'session:attention',
     'ctrl+x b' => 'codeBlock:pick',
+    'ctrl+p' => 'app:commandPalette',
     // Esc leaving the splash is the splash's, and no file moves it.
     'esc' when context.splash => null,
     // The list's Esc goes back, and no file moves it.
@@ -721,6 +759,18 @@ List<Step> _keySteps(Chord press, KeyContext context) {
   // Esc is the splash's one way into the window early, and the window never
   // hears it; every other key goes to the window behind it, as typed there.
   if (context.splash && key == 'escape') return [const LeaveSplash()];
+  // The palette's own keys come first; the window's do nothing under it.
+  if (context.palette) return const [];
+  if (key == 'ctrl+p') {
+    return paletteAvailable(context)
+        ? [
+            if (state.shortcuts.help)
+              const Dispatch(ShortcutsChangedAction(HelpClosed())),
+            const CloseCompletions(),
+            const OpenPalette(),
+          ]
+        : const [];
+  }
   if (key == 'ctrl+x b') return [const StartCodePick()];
   if (context.picking) {
     final command = switch (key) {

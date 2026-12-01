@@ -50,6 +50,7 @@ import '../pickers/mcp.dart' show chordRow;
 import '../pickers/pickers.dart';
 import '../pickers/state.dart';
 import '../prompt/commands.dart';
+import '../palette/items.dart';
 import '../../session/conversation.dart';
 import '../../session/transcript/types.dart' as model;
 import '../dialogs/permission.dart';
@@ -182,7 +183,7 @@ import 'sign_in.dart';
 import 'start_failure.dart';
 import '../shortcuts/bindings.dart' as keymap_file show KeyContext, actions;
 import '../shortcuts/bindings.dart'
-    show Keybindings, defaultKeymap, hintKey, keysOf;
+    show Keybindings, defaultKeymap, hintKey, keysOf, paletteKeys, sequenceHint;
 import 'context.dart';
 import '../shortcuts/shortcuts.dart';
 import '../shortcuts/state.dart';
@@ -2108,6 +2109,16 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     // A key has the agent looked at, whether or not it draws.
     widget.connection.agents.keyed();
     _reportStatus();
+    // The palette's field takes what is typed; the window's keys wait. As
+    // in the history search, ctrl+c closes it (its own key, as Esc) and
+    // ctrl+d quits on an empty draft, never editing the field.
+    if (_paletteOpen) {
+      if (event.key == 'd' && event.ctrl && !event.alt && !event.shift) {
+        if (_input.text.isEmpty) _play([const keys.Quit()]);
+        return true;
+      }
+      return false;
+    }
     if (_vimKey(event)) return true;
     if (event.key == 'w' && event.ctrl && !event.alt && !event.shift) {
       final cut = keys.placeholderCutSteps(_keyContext());
@@ -3190,6 +3201,17 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       // never cut for the model beside it.
       final armed =
           _closeArmedLine(app) ?? (app.quitArmed ? ctrlCArmedLine() : null);
+      final waits = heldBack(app)
+          ? betweenNotice(
+              askedPermission(app.transcript.turn) == null
+                  ? 'input'
+                  : 'permission',
+              _key('session:attention'),
+            )
+          : _othersWaiting();
+      // A line with a wait stands as it did before the palette: the
+      // palette's hint only on the plain line.
+      final palette = waits == null;
       return StatusLine(
         facts: armed != null
             ? StatusFacts(notice: armed)
@@ -3227,7 +3249,10 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                     ? _summaryFocused()
                           ? summaryHint(width)
                           : agentsHint(width, _key('agents:close'))
-                    : _statusHint(app),
+                    : _statusHint(app, palette: palette),
+                shortHint: _listHasKeys() || !palette
+                    ? null
+                    : _statusShortHint(app),
                 bash: app.bash,
                 // The mark is the box's; a picked block's keys stand alone.
                 vim: _codePick.value != null
@@ -3248,20 +3273,13 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                         1
                     ? _key('chat:cycleMode')
                     : null,
-                waits: heldBack(app)
-                    ? betweenNotice(
-                        askedPermission(app.transcript.turn) == null
-                            ? 'input'
-                            : 'permission',
-                        _key('session:attention'),
-                      )
-                    : _othersWaiting(),
+                waits: waits,
               ),
       );
     },
   );
 
-  String? _statusHint(AppState app) {
+  String? _statusHint(AppState app, {bool palette = true}) {
     if ((_finderHidden && _mentions.finder != null) ||
         (_commandHidden && _commandShown)) {
       return 'not enough space';
@@ -3276,8 +3294,60 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       if (running != null) return running;
     }
     final help = _key('help:toggle');
-    if (_input.text.isEmpty && help != null) return '$help for shortcuts';
-    return null;
+    final hints = [
+      if (palette) ?_paletteHint(),
+      if (_input.text.isEmpty && help != null) '$help for shortcuts',
+    ];
+    return hints.isEmpty ? null : hints.join(' · ');
+  }
+
+  /// The palette's hint alone, where the status line's hint names both
+  /// keys and has no room for them.
+  String? _statusShortHint(AppState app) {
+    final palette = _paletteHint();
+    final hint = _statusHint(app);
+    return palette != null && hint != null && hint.startsWith('$palette · ')
+        ? palette
+        : null;
+  }
+
+  /// The file's keys over the window's, where the palette's default key
+  /// gives way to a key the file binds in a context on screen. Under the
+  /// open palette it keeps its keys, so they close it.
+  KeymapData _keymapOn() {
+    final keymap = widget.launch.keymap;
+    if (keymap == null) return const KeymapData();
+    final context = _keyContext();
+    return context.palette ? keymap.data : keymap.dataOn(_contextsOn(context));
+  }
+
+  /// The contexts on screen, as under the palette while it is open.
+  Set<keymap_file.KeyContext> _contextsOn(keys.KeyContext context) =>
+      keys.contextsOn(
+        keys.KeyContext(
+          state: context.state,
+          history: context.history,
+          rows: context.rows,
+          selection: context.selection,
+          picking: context.picking,
+          canEdit: context.canEdit,
+          completing: context.completing,
+          listKeys: context.listKeys,
+        ),
+      );
+
+  /// The palette's key, where it would open it now; the status line keeps
+  /// it alone where both hints do not fit.
+  String? _paletteHint() {
+    final key = paletteKeys(
+      _keymap,
+      _contextsOn(_keyContext()),
+    ).map(sequenceHint).firstOrNull;
+    // The line stands as it was while the palette is open, as drawn.
+    return key == null ||
+            !(_paletteOpen || keys.paletteAvailable(_keyContext()))
+        ? null
+        : '$key for commands';
   }
 
   keys.KeyContext _keyContext() => keys.KeyContext(
@@ -3314,7 +3384,97 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     viewKeys: _viewHasKeys(),
     inDetail: widget.connection.app.value.backgroundView?.detail != null,
     notePages: _planShown && _planPages,
+    palette: _paletteOpen,
   );
+
+  /// Whether the command palette is over the window, with the keys.
+  bool _paletteOpen = false;
+
+  /// Closes the palette when a request comes for the keys.
+  final _paletteControl = CommandPaletteController();
+
+  /// A permission, plan, question, form or link that takes the keys closes
+  /// the palette first, as Esc would: never a list that runs things over a
+  /// request, and it does not come back once the request is answered.
+  void _syncPalette() {
+    if (!_paletteOpen) return;
+    final app = widget.connection.app.value;
+    if (requestHasKeys(app) || inputHasKeys(app)) _paletteControl.close();
+  }
+
+  /// A context under the window's overlay, where the palette opens.
+  BuildContext? _pageContext;
+
+  /// ctrl+p: the palette of chord's commands, the agent's and the window's
+  /// keys, read as they are bound now; a row runs once it has closed and
+  /// the prompt has the focus back.
+  void _openPalette() {
+    final at = _pageContext;
+    if (_paletteOpen || at == null || !at.mounted) return;
+    final keyRows = CommandGroup.fromActions(at, label: '').commands;
+    final app = widget.connection.app.value;
+    final sections = paletteSections(
+      agentCommands: app.agent.commands,
+      agent: _frontRuntime,
+      draftEmpty: _input.text.isEmpty,
+      bindings: [
+        for (final c in keyRows) (description: c.label, keys: c.trailing!),
+      ],
+    );
+    void run(PaletteRun what) {
+      _paletteOpen = false;
+      if (!mounted || _exiting) return;
+      switch (what) {
+        case PaletteSubmit(:final text):
+          _paletteSubmit(text);
+        case PaletteFill(:final text):
+          if (_input.text.isNotEmpty) return;
+          _input.text = text;
+          _input.cursor = endOf(text);
+        case PaletteInvoke(:final description):
+          keyRows.where((c) => c.label == description).firstOrNull?.onInvoke();
+      }
+    }
+
+    setState(() => _paletteOpen = true);
+    showCommandPalette(
+      context: at,
+      cancelId: 'select:cancel',
+      toggleKey: 'ctrl+p',
+      toggleId: 'app:commandPalette',
+      closeKeys: const ['ctrl+c'],
+      controller: _paletteControl,
+      groups: [
+        for (final section in sections)
+          CommandGroup(
+            label: section.label,
+            commands: [
+              for (final item in section.items)
+                Command(
+                  label: item.title,
+                  trailing: item.trailing,
+                  enabled: item.enabled,
+                  disabledReason: needsEmptyPrompt,
+                  onInvoke: () => run(item.run),
+                ),
+            ],
+          ),
+      ],
+    ).then((_) {
+      if (mounted && _paletteOpen) setState(() => _paletteOpen = false);
+    });
+  }
+
+  /// A palette row's `/name`, sent as typed, with the draft left as it was.
+  void _paletteSubmit(String text) {
+    final draft = _input.text, cursor = _input.cursor;
+    _submit(text, keeping: draft);
+    if (draft.isNotEmpty && _input.text.isEmpty) {
+      _input.text = draft;
+      _input.cursor = cursor;
+    }
+    setState(() {});
+  }
 
   /// Whether the background view is on screen with the keys: open, not
   /// hidden by a request asked since, and no picker or panel over it.
@@ -3980,6 +4140,8 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
           _copySelection();
         case keys.StartCodePick():
           _startCodePick();
+        case keys.OpenPalette():
+          _openPalette();
         case keys.MoveCodePick(:final by):
           _moveCodePick(by);
         case keys.CopyCodePick():
@@ -5051,7 +5213,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
               );
               // The file's keys over the window's: the window applies them
               // itself, so its own bindings keep who they are where it compares.
-              final keymap = widget.launch.keymap?.data ?? const KeymapData();
+              final keymap = _keymapOn();
               final written = [
                 ..._mentionBindings,
                 for (final binding in ordinaryBindings)
@@ -5114,6 +5276,8 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                 onKeyCapture: (event) =>
                     _captureKey(event, bindings, boundCopy),
                 onPasteCapture: (text) {
+                  // A paste is the palette's field's while it is open.
+                  if (_paletteOpen) return false;
                   _clearInteractions();
                   final live = _keyContext();
                   // Normal mode takes no paste, as it types nothing.
@@ -5195,8 +5359,10 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
 
   Widget _page(BuildContext context) {
     _overlay = Overlay.of(context);
+    _pageContext = context;
     context.owner.afterLayout(() {
       if (mounted) {
+        _syncPalette();
         _syncSearch();
         _syncHelp();
         _syncSettings();

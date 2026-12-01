@@ -1,6 +1,7 @@
 /// The Flutter way, for the terminal.
 library;
 
+export 'src/foundation/command_palette.dart';
 export 'src/foundation/fold.dart';
 export 'src/foundation/geometry.dart';
 export 'src/foundation/notifier.dart';
@@ -58,6 +59,7 @@ export 'src/text/width.dart' hide ansiEscapeRanges;
 export 'src/widgets/basic.dart';
 export 'src/widgets/button.dart';
 export 'src/widgets/code.dart';
+export 'src/widgets/command_palette.dart';
 export 'src/widgets/diff.dart';
 export 'src/widgets/display_text.dart';
 export 'src/widgets/dialog.dart';

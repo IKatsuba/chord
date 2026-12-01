@@ -219,7 +219,7 @@ class _BoundaryScope extends InheritedWidget {
 /// inside [boundary], or all when it is null, less those on keys a boundary
 /// around them takes. Inner bindings shadow outer ones, as for keys; taken
 /// ones, which never get their key, shadow none.
-@visibleForTesting
+@internal
 List<Binding> listedBindings(FocusManager fm, FocusNode? boundary) {
   final path = fm.focusPath;
   final inside = boundary == null ? path.length : path.indexOf(boundary);

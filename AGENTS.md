@@ -97,6 +97,8 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart test test/foundation/playback_test.dart test/playback_example_test.dart
   dart test test/widgets/playback*_test.dart
   dart test test/widgets/key_help_boundary*_test.dart
+  dart test test/foundation/command_palette*_test.dart \
+    test/widgets/command_palette*_test.dart
   dart test test/widgets/display_text*_test.dart test/widgets/*button*_test.dart
   dart test test/widgets/link*_test.dart \
     test/widgets/can_request_focus*_test.dart
@@ -141,6 +143,7 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart run example/overlay_visibility.dart --passive # transparent follower
   dart run example/picker.dart        # numbered choices with a fuzzy filter
   dart run example/picker_preview.dart # highlight preview before acceptance
+  dart run example/command_palette.dart # grouped commands and live search
   dart run example/fold.dart          # folding output and aligned table columns
   dart run example/dialog.dart        # a framed question over the window
   dart run example/form.dart          # validated fields, choices and buttons
@@ -194,6 +197,8 @@ dart test test/ui/app/prompt_press_tester_test.dart
 dart test test/ui/prompt/prompt_arrows_test.dart \
   test/ui/prompt/prompt_modified_arrows_tester_test.dart
 dart test test/ui/app/help_command_tester_test.dart
+dart test test/ui/palette test/ui/app/keys_palette_test.dart \
+  test/ui/app/palette*_test.dart test/ui/status/palette_hint_test.dart
 dart test test/cli_once_test.dart test/cli_once_tester_test.dart
 dart test test/cli_acp_missing_value_tester_test.dart
 dart test test/session/replay_legacy_plan_tester_test.dart
@@ -413,6 +418,7 @@ lib/src/foundation/vim.dart pure vim normal-mode state and editing reducer
 lib/src/foundation/form.dart form fields, validation and navigation reducer
 lib/src/foundation/scroll_state.dart scroll reducer and retained list anchor
 lib/src/foundation/item_extents.dart measured item heights and versions
+lib/src/foundation/command_palette.dart grouped commands and search reducer
 lib/src/terminal/           styles, cell buffers, renderer and terminal services
 lib/src/terminal/terminal.dart terminal IO, services and user variables
 lib/src/terminal/clipboard_image.dart platform clipboard image reading
@@ -423,6 +429,7 @@ lib/src/text/selection_layout.dart selection shaping and part row lookup
 lib/src/input/              keys, chords, kitty alternates and SGR mouse input
 lib/src/rendering/          render boxes: layout and paint
 lib/src/widgets/            the widget tree, focus and actions, the widgets
+lib/src/widgets/command_palette.dart searchable commands and overlay host
 lib/src/widgets/keymap.dart runtime rebinding by action id
 lib/src/widgets/form.dart   validated form, buttons and keyboard input
 lib/src/widgets/scroll_controller.dart retained scroll and row anchors
@@ -462,9 +469,11 @@ test/fixtures/open_url_detached.dart app terminal with fake system openers
 test/terminal_mouse*_test.dart mouse ownership and terminal reuse
 test/fixtures/terminal_mouse*.dart isolated mouse-mode pty fixtures
 test/foundation/           text editing, scroll, fold, picker and table widths
+test/foundation/command_palette*_test.dart ranking and list row budgets
 test/foundation/text_editing_selection_test.dart selection and editing keys
 test/rendering/            item extents and clipping
 test/widgets/              layout, layers, focus, rich widgets and lifecycle
+test/widgets/command_palette*_test.dart search, keys, focus and lifecycle
 test/widgets/display_text*_test.dart glyphs, sizes, style and clipping
 test/widgets/*button*_test.dart action keys, dense faces and input lifetime
 test/widgets/link*_test.dart URI, action and terminal ownership
@@ -499,6 +508,7 @@ example/layers.dart         anchored layers over a streaming list
 example/overlay_visibility.dart layer visibility and transparent followers
 example/picker.dart         numbered choices with a fuzzy filter
 example/picker_preview.dart highlight preview before acceptance
+example/command_palette.dart grouped commands and live search
 example/fold.dart           folding output and aligned table columns
 example/dialog.dart         a framed question over the window
 example/form.dart           validated fields and field/option scrolling
@@ -652,6 +662,7 @@ lib/ui/dialogs/asker.dart named child request header
 lib/ui/dialogs/leave.dart request-to-agent-list key handoff
 lib/ui/header/ mark, wordmark, directory and resumed facts
 lib/ui/pickers/ agent, settings, resume, teams and MCP list
+lib/ui/palette/items.dart command palette groups, titles and row actions
 lib/ui/plan/  live checklist and finished plan records
 lib/ui/prompt/ input, images, history/search, queue and completion
 lib/ui/prompt/named_top.dart named child prompt border
@@ -766,6 +777,9 @@ test/session/agents_host_selected_test.dart choices and receipts
 test/session/team_selection_test.dart selection policy and checks
 test/session/conversation_ask_test.dart chord ask lifecycle
 test/ui/app/  keys, commands, settings, copy and fake window
+test/ui/app/keys_palette_test.dart command palette availability
+test/ui/app/palette*_test.dart palette keys, draft and request ownership
+test/ui/app/palette_wait_hint_window_test.dart wait notice keeps shortcut hint
 test/ui/app/starting_commands_window_test.dart startup commands
 test/ui/app/chord_cursor_window_test.dart pending-chord cursor
 test/ui/app/prompt_selection_window_test.dart select-all, undo and redo
@@ -798,6 +812,7 @@ test/ui/app/plan_note_keys_test.dart Note page-key ownership
 test/ui/dialogs/questions_note_reflow_tester_test.dart Note growth and shrink
 test/ui/header/ mark rows and colour boundaries
 test/ui/pickers/ agent, settings and resume choices
+test/ui/palette/items*_test.dart command groups, titles and draft guards
 test/ui/plan/ checklist selection, drawing and lifecycle
 test/ui/prompt/ editing, history, queue and command matching
 test/ui/prompt/prompt_arrows_test.dart modified-arrow history navigation
@@ -805,6 +820,7 @@ test/ui/prompt/prompt_modified_arrows_tester_test.dart history row boundaries
 test/ui/shortcuts/ catalog, panel geometry and state
 test/ui/splash/ startup frames, geometry, timing and lifecycle
 test/ui/status/ reported facts, working timers and drawing
+test/ui/status/palette_hint_test.dart command hint width
 test/ui/transcript/ entries, tool output, sources and code picking
 test/ui/transcript/transcript_switch_test.dart session switches
 test/ui/transcript/monitors_left_test.dart resumed monitor note
@@ -850,7 +866,7 @@ The app lives under `lib/`, with snake_case file names;
   `128 + signal number`. Supplied or non-tty input keeps flush-error reporting.
   The framework's `compile` tag checks demo SIGHUP when its pty closes.
   Services editor pty cases skip on Linux: after the editor returns,
-  dart:io can stall the window until the next key (CTUI-193).
+  dart:io can stall the window until the next key (CHD-647).
   `runExpect` returns after the driver's exit and at most two seconds of
   output draining, even if an orphan holds a stream open. Failed launches
   remove their temporary directory. Teardown kills surviving drivers and
@@ -911,8 +927,8 @@ The app lives under `lib/`, with snake_case file names;
 
 ## The board
 
-Tasks live on the board, project `CTUI`: `board status`, `board next`,
-`board show CTUI-n`. Every write takes `--actor` with your own name.
+Tasks live on the board, project `CHD`: `board status`, `board next`,
+`board show CHD-n`. Every write takes `--actor` with your own name.
 `board skill` prints the whole guide.
 
 ## Git

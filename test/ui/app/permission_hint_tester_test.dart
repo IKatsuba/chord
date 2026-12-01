@@ -15,7 +15,7 @@ void main() {
     for (final size in const [Size(80, 24), Size(120, 40)]) {
       for (final cycle in [false, true]) {
         testWidgets(
-          'draft and selection outrank shortcut hint, cycle=$cycle at $size',
+          'draft hides shortcut help and selection outranks hints, cycle=$cycle at $size',
           (t) async {
             final connection = StartConnection(command: 'unused', cwd: '.');
             addTearDown(connection.close);
@@ -42,22 +42,27 @@ void main() {
               size: size,
             );
             expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             expect(
               t.screen.lines.last,
               contains('permission asked between turns'),
             );
             await t.type('draft');
             expect(t.screen.lines.last, isNot(contains('? for shortcuts')));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await t.press('ctrl+u');
             expect(connection.app.value.draft, isEmpty);
             expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await t.resize(Size.zero);
             await t.resize(const Size(1, 1));
             await t.resize(size);
             expect(t.screen.lines.last, contains('? for shortcuts'));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
             await select(t, 'select me');
             expect(t.screen.lines.last, contains('ctrl + c to copy'));
             expect(t.screen.lines.last, isNot(contains('? for shortcuts')));
+            expect(t.screen.lines.last, isNot(contains('ctrl+p')));
           },
         );
       }

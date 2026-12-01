@@ -30,6 +30,7 @@ class TextInput extends StatefulWidget {
     this.placeholderStyle,
     this.prefixStyle,
     this.autofocus = false,
+    this.placeholderUnderCursor = false,
   });
 
   /// Holds the text and cursor; one of its own when null.
@@ -68,6 +69,10 @@ class TextInput extends StatefulWidget {
 
   /// Whether it asks for focus when first built.
   final bool autofocus;
+
+  /// Whether a focused empty field puts the cursor on the placeholder's
+  /// first letter, as a search field does, rather than in a cell before it.
+  final bool placeholderUnderCursor;
 
   @override
   State<TextInput> createState() => _TextInputState();
@@ -179,7 +184,7 @@ class _TextInputState extends State<TextInput> {
       if (widget.prefix != null)
         TextSpan(widget.prefix!, style: widget.prefixStyle ?? theme.dim),
       if (empty) ...[
-        if (focused) const TextSpan(' '),
+        if (focused && !widget.placeholderUnderCursor) const TextSpan(' '),
         TextSpan(widget.placeholder!, style: placeholder),
       ] else ...[
         TextSpan(c.beforeCursor),

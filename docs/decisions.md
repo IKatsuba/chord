@@ -4708,3 +4708,43 @@ option 1) over snapping the spacing per machine or a wterm issue: the
 browser test checks the cell wterm measures is 7 px within 1/64 and
 expects the columns that cell gives. Linux shows no box-line or glyph
 seams at DPR 1 and 2.
+
+## CHD-642: the command palette
+
+The owner chose option 1 on Q439–Q445:
+
+- Q439: fixed Suggested rows (Switch model, New agent, Resume a session,
+  Settings, Answer what waits on you), then chord's commands, the agent's
+  commands and the window's keys; typing gives one ranked list.
+- Q440: `?` lists keys, `/` completes the draft and Ctrl+P runs commands.
+  The status hint names both Ctrl+P and `?`, or just Ctrl+P at 80 columns.
+- Q441: open from the prompt and keep the draft, replacing `?` or slash
+  completion; requests, pickers, history search and code pick keep the keys.
+- Q442: chord_tui supplies `CommandPalette`, `showCommandPalette`,
+  `Command` and `CommandGroup.fromActions`; chord supplies its commands.
+- Q443: centre the box, its top at 12% of the window height, width at most
+  76 columns or the window less 8.
+- Q444: accept `app:commandPalette` in Global, Ctrl+P again to close,
+  short command titles, pinned group names, commands taking words filling
+  an empty prompt and disabled over a draft, the status hint wording and
+  a Ctrl+P row in the `?` panel.
+- Q445: below 40 columns or 12 rows, use the window width less 2 and keep
+  the field and at least three list rows where the window permits.
+
+The team chose Ctrl+C to close as in history search, and an arriving
+request that takes the keys to close the palette. With fewer than four
+list rows, the highlighted command stays; the pinned group name gives
+way first, then the upper count rule, the lower count rule and other
+commands. Q446, which hint stays beside a wait notice at 80 columns,
+remains open: built as option 2 for now, keeping `ctrl+p for commands`.
+
+Q446 is answered with option 1: beside a wait notice the status line keeps
+`? for shortcuts`; the Ctrl+P hint appears only on the plain line. Main,
+acting on the owner's delegation, also accepted the team's calls as built.
+
+Main, acting on the owner's delegation, decided that an explicit binding
+in the user's keybindings file wins over the palette's default Ctrl+P in
+the contexts where the file binds it. The palette stays reachable through
+its rebindable action `app:commandPalette`; the default otherwise stays
+the same. CI showed the default taking Ctrl+P from file bindings for plan
+Note scrolling and prompt history.

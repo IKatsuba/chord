@@ -189,6 +189,8 @@ git diff | chord -p "Review this" --output-format json
 
 Inside the window, completion lists, history search, `?` and command pickers
 float over the transcript above the prompt, keeping its height and scroll.
+Ctrl+P opens a searchable command palette and keeps the draft; Enter runs
+the highlighted row, and Esc, ctrl+c or ctrl+p closes it.
 The prompt, status and agents stay on their rows. `/model` shows the model's
 settings; ←/→ changes its effort, waiting for Enter. `/effort` picks an
 effort, `/fast` toggles fast mode where offered, and `/config` lists all
@@ -196,6 +198,7 @@ session settings except model and mode:
 
 | Key               | Does                                         |
 | ----------------- | -------------------------------------------- |
+| `ctrl+p`          | search and run commands or window actions   |
 | `?`               | every key, on an empty prompt                |
 | `/`               | slash commands, chord's and the agent's      |
 | `@`               | mention a file                               |

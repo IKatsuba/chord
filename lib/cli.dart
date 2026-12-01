@@ -85,7 +85,7 @@ final ArgParser chordParser = _withHelp()
     'agent-command',
     valueHelp: 'command',
     help:
-        "Start this ACP agent command instead of chord's own; [agent] only names it.",
+        "Start this ACP agent command instead of chord's own; [agent] must name it.",
   )
   ..addOption(
     'model',
@@ -164,7 +164,7 @@ final ArgParser acpParser = _withHelp()
     'agent-command',
     valueHelp: 'command',
     help:
-        "Start this ACP agent command instead of chord's own; [agent] only names it.",
+        "Start this ACP agent command instead of chord's own; [agent] must name it.",
   )
   ..addOption(
     'model',

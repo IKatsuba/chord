@@ -119,10 +119,9 @@ A project's `offeredAgents` is reported and ignored.
 
 The list changes only those menus: directly named agents, `open_agent`,
 teams, `chord agents`, `list_agents` and `@@` keep their usual behavior.
-Naming an agent, supplying `--agent-command`, or using `-p`, `--continue` or
-any `--resume` form skips the agent picker. It also stays out when stdin or
-stdout is not a terminal; those routes keep their usual default-agent and
-resume behavior.
+Naming an agent or using `-p`, `--continue` or any `--resume` form skips
+the agent picker. It also stays out when stdin or stdout is not a terminal;
+those routes keep their usual default-agent and resume behavior.
 
 Inside chord, `/resume` lists this agent's earlier sessions in this
 directory, newest first, with when each was last used and its title, or
@@ -197,9 +196,9 @@ and waiting for their agents to exit. chord prints a
 `chord <agent> --resume <id>` for main after a prompt or a successful
 resume, using chord's record id when its record has a valid session header,
 otherwise the agent's session id.
-It repeats `--agent-command` and `--no-mcp-servers` only when given as
-flags, as does `/resume`'s reopen command for another directory. Settings
-are read again from their files.
+The printed command repeats `--agent-command` and `--no-mcp-servers` only
+when given as flags, as does `/resume`'s reopen command for another
+directory. Settings are read again from their files.
 
 If chord fails while drawing the window, a crash screen shows the error
 and as much of its stack as fits. Any key gives the terminal back, prints
@@ -224,9 +223,9 @@ chord's own flags (`model`, `c`) is not read as an id.
 
 `chord -r <id>` uses the record's agent when none is named on the command
 line; an id with no record goes to the default agent. A named agent that
-differs from the record's is refused. With no agent named,
-`--agent-command` overrides the default agent alone, so a record for
-another agent is refused too.
+differs from the record's is refused. The start command is not stored in
+the record or compared on resume: the current flags or settings supply it,
+and it may differ from the earlier command.
 `--no-mcp-servers` applies on `--resume` or `--continue` only when given
 again; the record does not keep it.
 
@@ -716,13 +715,13 @@ Put `acp` first, then its flags:
 
 ```sh
 chord acp codex
-chord acp --agent-command "my-agent --acp" --model model-id --effort high --permission-mode plan
+chord acp my-agent --agent-command "my-agent --acp" \
+  --model model-id --effort high --permission-mode plan
 ```
 
-The agent comes from the argument, `--agent-command` or the startup
-settings. `--model` (`-m`), `--effort` and `--permission-mode` set starting
-values for each session. `chord --agent-command "my-agent --acp" acp`
-opens the window instead, with terminal queries on stdout.
+The agent comes from the argument or the startup settings; `--agent-command`
+changes how that named agent starts. `--model` (`-m`), `--effort` and
+`--permission-mode` set starting values for each session.
 Unknown options to `chord acp` exit 2 with empty stdout and a diagnostic
 on stderr, with or without `--agent-command`.
 
@@ -1130,7 +1129,7 @@ both.
 | ------------------------------ | ---------------------------------------------------- | ------------------- |
 | `agent`                        | the default agent and startup picker's initial highlight | `[agent]`           |
 | `offeredAgents`                | nonempty array of agent names offered by `Select agent` and `/new` completion, in order; user's file only |                     |
-| `agents.<name>.command`        | the command that starts that agent instead of chord's own   | `--agent-command` |
+| `agents.<name>.command`        | the command that starts that named agent instead of chord's own | `<name> --agent-command` |
 | `agents.<name>.model`          | the model each of its sessions starts on             | `-m, --model`       |
 | `agents.<name>.effort`         | the effort each of its sessions starts on            | `--effort`          |
 | `agents.<name>.permissionMode` | the mode each of its sessions starts in              | `--permission-mode` |
@@ -1894,8 +1893,9 @@ command. Other settings problems appear on stderr and in yellow at the
 transcript's top. `-p` takes `agent`, `command`, `effort`, `permissionMode`
 and the agent's `mcpServers` setting from the files, and says a refused
 effort or mode on stderr; `--model` is for the window. `--agent-command`,
-`--model`, `--effort` and `--permission-mode` speak for the main agent;
-children start on their own agent's settings or the values their caller gives.
+`--model`, `--effort` and `--permission-mode` apply to the named agent,
+including children and team members with that name. Other agents use
+their own settings or the values their caller gives.
 `--no-mcp-servers` reaches every session of the agent the command line
 starts, including `open_agent` children and team members with the same
 agent name. Other agents keep their MCP settings from the files.
@@ -1917,11 +1917,15 @@ agent says to install it, and exits before a session starts. chord downloads
 nothing for them: the registry also offers most of these as archives to
 unpack, but a CLI you installed and keep up to date is the one you already
 signed in to. Any other ACP agent starts with `agents.<name>.command` or
-`--agent-command`, which also replace the command chord knows for a name.
+`chord my-agent --agent-command "my-agent --acp"`; either can also replace a
+known agent's command. `--agent-command` requires an explicit name for the
+window, `-p` and `chord acp`; without one it exits 2 with a usage error.
+The name keys records, resume, `--continue`, children and settings
+`agents.<name>`.
 A settings command may be a string or a list such as `["my-agent", "--acp"]`:
 the program, then its arguments as written, including empty arguments.
 The program must be nonempty and every item a string. The last settings
-file to give a command decides; `--agent-command` overrides all.
+file to give a command decides; `--agent-command` overrides it for that name.
 A name your settings files alone give a command starts as `chord <name>`.
 `chord agents` lists each name, title (`from settings` for settings-only
 names), source (`built in`, `npx`, `uvx`, `own CLI · found`,

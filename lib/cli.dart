@@ -85,7 +85,7 @@ final ArgParser chordParser = _withHelp()
     'agent-command',
     valueHelp: 'command',
     help:
-        "Start this ACP agent command instead of chord's own; [agent] only names it.",
+        "Start this ACP agent command instead of chord's own; [agent] must name it.",
   )
   ..addOption(
     'model',
@@ -164,7 +164,7 @@ final ArgParser acpParser = _withHelp()
     'agent-command',
     valueHelp: 'command',
     help:
-        "Start this ACP agent command instead of chord's own; [agent] only names it.",
+        "Start this ACP agent command instead of chord's own; [agent] must name it.",
   )
   ..addOption(
     'model',
@@ -477,6 +477,14 @@ class CliOutcome {
 
 /// A call chord refuses as the original's Cliffy does: the help on stdout,
 /// the message on stderr between blank lines.
+/// Why `--agent-command` with no agent name is refused (CHD-643): the
+/// name is what records, resume, children and settings know the agent by,
+/// and without one chord would take the default agent's, Claude's, for a
+/// command that is not Claude.
+const unnamedCommandRefusal =
+    'Option "--agent-command" needs an agent name to go with it: '
+    'chord <name> --agent-command "..."';
+
 class _Refusal {
   _Refusal(this.message, this.help);
 
@@ -779,6 +787,11 @@ Future<CliOutcome> runCli(
     // and Cliffy looks for the long one in every word, `--` or not.
     stdout.writeln(args.contains('--version') ? 'chord $version' : version);
     return const CliOutcome(0);
+  }
+  if (command == null &&
+      rest.isEmpty &&
+      results.option('agent-command') != null) {
+    return refuse(_Refusal(unnamedCommandRefusal, chordHelp));
   }
   // As Cliffy checks them, in the order the options are declared.
   final print = results.option('print');
@@ -1336,6 +1349,10 @@ Future<CliOutcome> _acp(
     stderr.writeln(
       'chord: Too many arguments: ${results.rest.skip(1).join(' ')}',
     );
+    return const CliOutcome(2);
+  }
+  if (results.rest.isEmpty && results.option('agent-command') != null) {
+    stderr.writeln('chord: $unnamedCommandRefusal');
     return const CliOutcome(2);
   }
   final configDirectory = configHome(environment);

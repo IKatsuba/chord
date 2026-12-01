@@ -275,10 +275,10 @@ void main() {
   });
   for (final args in [
     ['claude', '--resume', 'known'],
-    ['--agent-command', 'memory', '--resume', 'known'],
+    ['my-agent', '--agent-command', 'memory', '--resume', 'known'],
   ]) {
     test(
-      'explicit agent or unnamed override keeps ownership refusal $args',
+      'explicit agent or named override keeps ownership refusal $args',
       () async {
         final err = StringBuffer();
         final outcome = await call(

@@ -4797,3 +4797,25 @@ The owner chose option 1 on Q447, with no upstream issue:
 Replacing the package (re_highlight has the same bug and needs Flutter),
 vendoring it, and padding the text with a line break were the other
 options.
+
+## CHD-643: `--agent-command` needs an agent name (Q448)
+
+`chord --agent-command "..."` with no agent name took the settings' agent
+or the default, Claude, and replaced only how it starts. Everything that
+knows an agent by its name then treated the command as Claude: the screens
+named it, its records were saved as Claude's so `--resume` and `--continue`
+handed sessions between it and the real Claude, every child, `/new` and
+team member on `claude` ran the command, and Claude's settings, cost rule
+and fast option applied to it.
+
+The owner chose option 1 on Q448: `--agent-command` without a positional
+agent name is a usage error, exit 2, before settings, records or a window
+are read or opened, for the window, `-p` and `chord acp` alike. The error
+names `chord <name> --agent-command "..."`. A named custom agent works as
+before: its records, resume, children and settings are keyed by its name.
+
+The owner also decided that the start command is not stored in a record
+nor compared on resume: a resumed session may rightly start with another
+command, one that carries some id of its own, and that should not be
+restricted. So `chord <name> --resume` and `--continue` take whatever
+command the call or the settings give for that name, as before.

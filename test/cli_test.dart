@@ -491,7 +491,7 @@ void main() {
         contains(
           RegExp(
             r"--agent-command=<command> +Start this ACP agent command instead "
-            r"of chord's own; \[agent\] only names it\.",
+            r"of chord's own; \[agent\] must name it\.",
           ),
         ),
       );
@@ -539,11 +539,15 @@ void main() {
       expect(call.stderr, isEmpty);
     });
 
-    test('with no name goes with the default agent', () async {
+    test('with no name is refused with a named-command example', () async {
       final call = await chord(['--agent-command', 'x --acp']);
 
-      expect(call.outcome.launch?.name, defaultAgent);
-      expect(call.outcome.launch?.agentCommand, 'x --acp');
+      expect(call.outcome.code, 2);
+      expect(call.outcome.launch, isNull);
+      expect(call.outcome.acp, isNull);
+      expect(call.stdout, '$chordHelp\n');
+      expect(call.stderr, contains('--agent-command'));
+      expect(call.stderr, contains('chord <name> --agent-command "..."'));
     });
 
     test('without it, launches carry no command', () async {

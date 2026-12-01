@@ -537,10 +537,38 @@ final _removed = [
       }
 
       // A key bound again to the action it has keeps its place.
-      if (bindings.any(
-        (b) =>
-            b.context == context && _equal(b.keys, keys) && b.action == action,
-      )) {
+      final same = bindings
+          .where(
+            (b) =>
+                b.context == context &&
+                _equal(b.keys, keys) &&
+                b.action == action,
+          )
+          .firstOrNull;
+      if (same != null) {
+        // The palette's default the file states is the file's, which gives
+        // way to none, unless a key the file bound first holds it.
+        if (_givesWay(same, fromFile)) {
+          final clash = bindings
+              .where(
+                (b) =>
+                    fromFile.contains(b) &&
+                    _overlap(b.context, context) &&
+                    b.action != action &&
+                    (_startsWith(b.keys, keys) || _startsWith(keys, b.keys)),
+              )
+              .firstOrNull;
+          if (clash != null) {
+            problems.add(
+              _equal(clash.keys, keys)
+                  ? '$name already bound to ${clash.action}, not to $action'
+                  : '$name overlaps ${sequenceHint(clash.keys)} '
+                        '(${clash.action}), not bound to $action',
+            );
+            continue;
+          }
+          fromFile.add(same);
+        }
         continue;
       }
 

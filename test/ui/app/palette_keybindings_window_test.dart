@@ -83,6 +83,44 @@ void main() {
     ]);
   });
 
+  // The palette's default the file states is the file's own: of it and a
+  // ctrl+p the file binds in Chat, the first holds, as for any key.
+  const restate = {
+    'context': 'Global',
+    'bindings': {'ctrl+p': 'app:commandPalette'},
+  };
+  const chat = {
+    'context': 'Chat',
+    'bindings': {'ctrl+p': 'history:previous'},
+  };
+  const all = {KeyContext.global, KeyContext.scroll, KeyContext.chat};
+
+  test('the default stated first holds ctrl+p against a later Chat one', () {
+    final read = readKeybindings(
+      jsonEncode({
+        'bindings': [restate, chat],
+      }),
+    );
+    expect(read.problems, [
+      'ctrl+p already bound to app:commandPalette, not to history:previous',
+    ]);
+    expect(keysOf(read.keymap, 'history:previous'), hasLength(1));
+    expect(paletteKeys(read.keymap, all), hasLength(1));
+  });
+
+  test('a Chat ctrl+p first holds against the default stated after', () {
+    final read = readKeybindings(
+      jsonEncode({
+        'bindings': [chat, restate],
+      }),
+    );
+    expect(read.problems, [
+      'ctrl+p already bound to history:previous, not to app:commandPalette',
+    ]);
+    expect(keysOf(read.keymap, 'history:previous'), hasLength(2));
+    expect(paletteKeys(read.keymap, all), isEmpty);
+  });
+
   group('palette and the keybindings file', skip: fakeAgentSkip, () {
     for (final size in const [Size(120, 40), Size(80, 24)]) {
       testWidgets("the file's ctrl+p walks history; the palette names no "
@@ -107,6 +145,16 @@ void main() {
           expect(t.screen.text, contains('? for shortcuts'));
           expect(t.screen.text, isNot(contains('p for commands')));
         }
+      });
+
+      testWidgets('the default stated first keeps ctrl+p over a later Chat '
+          'one: it opens the palette and the hint names it, at $size', (
+        t,
+      ) async {
+        await withFile(t, size, [restate, chat]);
+        expect(statusLine(t), contains('ctrl+p for commands'));
+        await t.press('ctrl+p');
+        expect(open(t), isTrue);
       });
 
       testWidgets('a Scroll ctrl+p pages; the palette yields, at $size', (

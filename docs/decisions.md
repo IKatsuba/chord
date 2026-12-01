@@ -4741,3 +4741,10 @@ remains open: built as option 2 for now, keeping `ctrl+p for commands`.
 Q446 is answered with option 1: beside a wait notice the status line keeps
 `? for shortcuts`; the Ctrl+P hint appears only on the plain line. Main,
 acting on the owner's delegation, also accepted the team's calls as built.
+
+Main, acting on the owner's delegation, decided that an explicit binding
+in the user's keybindings file wins over the palette's default Ctrl+P in
+the contexts where the file binds it. The palette stays reachable through
+its rebindable action `app:commandPalette`; the default otherwise stays
+the same. CI showed the default taking Ctrl+P from file bindings for plan
+Note scrolling and prompt history.

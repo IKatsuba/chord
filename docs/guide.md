@@ -292,8 +292,8 @@ without sending; Esc or ctrl+c restores the saved draft and cursor. Paste
 searches its first line with controls stripped. An attended request closes
 search.
 
-ctrl+p opens a command palette from the prompt, keeping the draft. It
-groups Suggested, chord's commands, the agent's commands and the window's
+By default, ctrl+p opens the palette from the prompt, keeping the draft.
+It groups Suggested, chord's commands, the agent's commands and the window's
 keys. Typing ranks matches by title and command or key; ↑/↓ moves the
 highlight, pgup/pgdn pages, and Enter runs the row. Esc, ctrl+c or ctrl+p
 closes without running. Commands that take words put `/name ` into an
@@ -1295,7 +1295,10 @@ here; chord never reads Claude Code's file itself.
 
 A key bound in a context replaces what it did there, `null` takes it away,
 and a chord is keys separated by spaces, each within 3 seconds of the one
-before. The actions are `chat:submit`, `chat:newline`, `chat:steer` (Tab),
+before. An explicit ctrl+p binding wins over the palette's default in
+the contexts where the file binds it. Bind `app:commandPalette` in `Global`
+to another key to reach the palette there.
+The actions are `chat:submit`, `chat:newline`, `chat:steer` (Tab),
 `chat:cancel`, `chat:cycleMode`, `chat:externalEditor`, `chat:imagePaste`,
 `history:previous`, `history:next` and `help:toggle` in `Chat`;
 `app:toggleTranscript`, `history:search`, chord's own `app:commandPalette`

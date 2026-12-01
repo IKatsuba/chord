@@ -45,16 +45,4 @@ void main() {
     );
     expect(text(plain, 80), startsWith('? for shortcuts  '));
   });
-
-  test('a wait keeps its whole words before both hints do', () {
-    final waiting = StatusFacts(
-      hint: both,
-      shortHint: short,
-      waits: betweenNotice('permission', 'ctrl+x a'),
-    );
-    final line = text(waiting, 80);
-    expect(line, contains('permission asked between turns'));
-    expect(line, endsWith(short));
-    expect(text(waiting, 120), endsWith(both));
-  });
 }

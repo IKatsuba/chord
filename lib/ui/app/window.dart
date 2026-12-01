@@ -3201,6 +3201,17 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
       // never cut for the model beside it.
       final armed =
           _closeArmedLine(app) ?? (app.quitArmed ? ctrlCArmedLine() : null);
+      final waits = heldBack(app)
+          ? betweenNotice(
+              askedPermission(app.transcript.turn) == null
+                  ? 'input'
+                  : 'permission',
+              _key('session:attention'),
+            )
+          : _othersWaiting();
+      // A line with a wait stands as it did before the palette: the
+      // palette's hint only on the plain line.
+      final palette = waits == null;
       return StatusLine(
         facts: armed != null
             ? StatusFacts(notice: armed)
@@ -3238,8 +3249,10 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                     ? _summaryFocused()
                           ? summaryHint(width)
                           : agentsHint(width, _key('agents:close'))
-                    : _statusHint(app),
-                shortHint: _listHasKeys() ? null : _statusShortHint(app),
+                    : _statusHint(app, palette: palette),
+                shortHint: _listHasKeys() || !palette
+                    ? null
+                    : _statusShortHint(app),
                 bash: app.bash,
                 // The mark is the box's; a picked block's keys stand alone.
                 vim: _codePick.value != null
@@ -3260,20 +3273,13 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
                         1
                     ? _key('chat:cycleMode')
                     : null,
-                waits: heldBack(app)
-                    ? betweenNotice(
-                        askedPermission(app.transcript.turn) == null
-                            ? 'input'
-                            : 'permission',
-                        _key('session:attention'),
-                      )
-                    : _othersWaiting(),
+                waits: waits,
               ),
       );
     },
   );
 
-  String? _statusHint(AppState app) {
+  String? _statusHint(AppState app, {bool palette = true}) {
     if ((_finderHidden && _mentions.finder != null) ||
         (_commandHidden && _commandShown)) {
       return 'not enough space';
@@ -3289,7 +3295,7 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     }
     final help = _key('help:toggle');
     final hints = [
-      ?_paletteHint(),
+      if (palette) ?_paletteHint(),
       if (_input.text.isEmpty && help != null) '$help for shortcuts',
     ];
     return hints.isEmpty ? null : hints.join(' · ');

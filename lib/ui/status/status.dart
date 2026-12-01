@@ -301,29 +301,22 @@ StatusLineView statusLine(StatusFacts facts, int width) {
   final waits = facts.waits;
   final sides = <({List<StatusPart> parts, bool cut})>[
     for (final base in bases)
-      if (waits != null && !noticed) ...[
+      if (waits != null && !noticed)
         for (final wide in [true, false])
-          // Both hints only beside the whole wait; the short hint comes
-          // before a shortened one.
-          if (wide ||
-              facts.shortHint == null ||
-              !base.parts.any((p) => p.text == facts.hint))
-            (
-              parts: [
-                ...waitsParts(waits, wide),
-                if (base.parts.isNotEmpty) ...[
-                  const StatusPart('·'),
-                  ...base.parts,
-                ],
+          (
+            parts: [
+              ...waitsParts(waits, wide),
+              if (base.parts.isNotEmpty) ...[
+                const StatusPart('·'),
+                ...base.parts,
               ],
-              cut:
-                  base.cut &&
-                  !wide &&
-                  !base.parts.any(
-                    (p) => p.text == facts.hint || p.text == facts.shortHint,
-                  ),
-            ),
-      ] else
+            ],
+            cut:
+                base.cut &&
+                !wide &&
+                !base.parts.any((p) => p.text == facts.hint),
+          )
+      else
         base,
   ];
   // Vim's mark, ahead of whatever else the line says, so the mode the

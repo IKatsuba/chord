@@ -58,11 +58,15 @@ void main() {
     // throw, so a key's callback is made to, through the package's own
     // public field, and put back after.
     late int calls;
+    // Which texts the callback throws on: every one unless a test says.
+    late bool Function(String input) throwsOn;
     setUp(() {
       calls = 0;
+      throwsOn = (_) => true;
       final key = hl.builtinLanguages['json']!.contains!.first;
       final before = key.onBegin;
-      key.onBegin = (_, _) {
+      key.onBegin = (match, _) {
+        if (!throwsOn(match.input)) return;
         calls++;
         throw StateError('a grammar callback failed');
       };
@@ -97,6 +101,23 @@ void main() {
         source,
       );
       expect(calls, tried);
+    });
+
+    test('resuming that throws on a text the whole takes gives the whole, '
+        'tried once per text', () {
+      // The growing text's last line, resumed alone, throws; the whole
+      // text, from its opening brace, does not.
+      throwsOn = (input) => !input.startsWith('{');
+      const source = '{\n  "kqz": 1';
+      final lines = highlightLines(source, 'json', _tones, growing: true);
+      expect(calls, 1);
+      expect(_runs(lines), _runs(highlightWhole(source, 'json', _tones)));
+      expect(
+        _runs(lines)[1].where((run) => run.$1.contains('kqz')).single.$2,
+        isNotNull,
+      );
+      expect(highlightLines(source, 'json', _tones, growing: true), lines);
+      expect(calls, 1);
     });
   });
 }

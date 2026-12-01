@@ -50,22 +50,36 @@ List<TextSpan> highlightLines(
   final id = language == null ? null : _resolve(language.toLowerCase());
   if (id == null || tones == null) return _plain(source);
   if (growing) {
-    return _failed[(source, id, tones)] ?? _streamed(source, id, tones);
+    final key = (source, id, tones);
+    final known = _failed[key];
+    if (known != null) return known;
+    try {
+      return _streamed(source, id, tones);
+    } catch (_) {
+      // The grammar threw where it resumed: the text highlighted whole
+      // instead, remembered, since an unchanged text would throw again.
+      return _remember(_failed, key, highlightWhole(source, id, tones));
+    }
   }
   return _whole(source, id, tones);
+}
+
+/// [lines] kept in [memory] under [key], the oldest let go past
+/// [_remembered].
+List<TextSpan> _remember(
+  Map<(String, String, Tones), List<TextSpan>> memory,
+  (String, String, Tones) key,
+  List<TextSpan> lines,
+) {
+  if (memory.length >= _remembered) memory.remove(memory.keys.first);
+  return memory[key] = lines;
 }
 
 /// [highlightWhole], remembered.
 List<TextSpan> _whole(String source, String id, Tones tones) {
   final key = (source, id, tones);
-  final known = _highlighted[key];
-  if (known != null) return known;
-
-  final lines = highlightWhole(source, id, tones);
-  if (_highlighted.length >= _remembered) {
-    _highlighted.remove(_highlighted.keys.first);
-  }
-  return _highlighted[key] = lines;
+  return _highlighted[key] ??
+      _remember(_highlighted, key, highlightWhole(source, id, tones));
 }
 
 /// [source] as grammar [id] in [tones], highlighted whole: what
@@ -80,14 +94,13 @@ List<TextSpan> highlightWhole(String source, String id, Tones tones) {
   } catch (_) {
     // A grammar's callback can throw on text it did not expect; a code
     // block drawn plain is better than a screen that fails to draw.
-    final plain = _plain(source);
-    if (_failed.length >= _remembered) _failed.remove(_failed.keys.first);
-    return _failed[(source, id, tones)] = plain;
+    return _remember(_failed, (source, id, tones), _plain(source));
   }
   return _split(_runs(result, tones));
 }
 
-/// The texts the package threw on, as plain lines, so a growing one that
+/// The texts the package threw on, as drawn instead: plain lines, or the
+/// text highlighted whole when only resuming it threw. A growing text that
 /// stays the same over frames is not tried again on each.
 final _failed = <(String, String, Tones), List<TextSpan>>{};
 
@@ -176,24 +189,19 @@ List<TextSpan> _streamed(String source, String id, Tones tones) {
 }
 
 /// [text] highlighted from where [stream]'s prefix ended; null when the
-/// grammar failed on it, which the package reports by leaving no mode stack
-/// or by throwing.
+/// grammar failed on it, which the package reports by leaving no mode
+/// stack. A throw is left to [highlightLines].
 hl.Result? _continue(_Stream stream, String text) {
   _patchGrammars();
-  final hl.Result result;
-  try {
-    // The package marks its continuation entry internal, but it is the one
-    // way to resume a grammar where an earlier text ended.
-    // ignore: invalid_use_of_internal_member
-    result = hl.highlight.highlight(
-      stream.id,
-      text,
-      true,
-      continuation: stream.top,
-    );
-  } catch (_) {
-    return null;
-  }
+  // The package marks its continuation entry internal, but it is the one
+  // way to resume a grammar where an earlier text ended.
+  // ignore: invalid_use_of_internal_member
+  final result = hl.highlight.highlight(
+    stream.id,
+    text,
+    true,
+    continuation: stream.top,
+  );
   return result.top == null ? null : result;
 }
 

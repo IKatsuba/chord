@@ -4769,9 +4769,10 @@ The owner chose option 1 on Q447, with no upstream issue:
   as highlight.js 11.8.0 gives them. The patch reaches into the package's
   `src/` and is tied to the `<0.9.1` pin (CTUI-141): a version that moves
   or fixes the check means checking the patch again, or dropping it.
-- Any other throw from the package, whole or streamed, gives that text
-  plain lines, remembered as highlighted lines are, so it is not tried
-  again on every frame.
+- Any other throw from the package gives that text plain lines; a throw
+  only where a streamed text resumes gives it highlighted whole instead.
+  Either is remembered for that text, so it is not tried again on every
+  frame.
 
 Replacing the package (re_highlight has the same bug and needs Flutter),
 vendoring it, and padding the text with a line break were the other

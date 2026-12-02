@@ -4834,3 +4834,19 @@ shell command takes no image: a path pasted into it stays as typed.
   shell mode is dropped the same way: no `[Image #N]` in the command and
   no image held. Before, the late result put its placeholder into the
   shell command, and the shell ran it.
+
+## CHD-653: lib/registry.dart has its own generator
+
+lib/registry.dart was frozen from the TypeScript app's `src/registry.ts`
+and had no generator in the Dart app. `tool/registry.dart` now writes it
+from the ACP Registry, as `bun dev registry` did: the npx and uvx agents in
+the registry's order, npx where both are offered, binary-only agents left
+out and named, and a package at no exact version refused rather than
+frozen. Its test reads a fixture registry, never the network, and checks
+that the committed file is what the tool writes for its own entries.
+
+An npm version is exact when `lib/node_semver.dart`'s `valid` gives it back
+unchanged. pub.dev has no PEP 440 package (a search for `pep440` finds
+none), so a uvx version is checked against PEP 440's normal form of a
+released version (`1.2.3`, `rc`, `.post`, `.dev`), no epoch or local part:
+a stricter check than the TypeScript app's, which refuses more, never less.

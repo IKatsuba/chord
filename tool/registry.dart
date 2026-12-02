@@ -11,7 +11,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chord/node_semver.dart' as semver;
-import 'package:chord/registry.dart' as before;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
@@ -49,51 +48,74 @@ Future<void> main() async {
 
 /// Writes lib/registry.dart under the repository [port] from [registry],
 /// fetched on [fetched], and says what moved; answers the exit code,
-/// saying on stderr why it is not 0.
+/// saying on stderr why it is not 0. The file is laid out by [dart]'s
+/// formatter in a scratch directory, which parses it, and replaces the old
+/// one only once that has passed, so a refusal or a failure leaves it as
+/// it was.
 Future<int> writeRegistry({
   required String port,
   required Object? registry,
   required String fetched,
+  String? dart,
 }) async {
   final List<Frozen> agents;
+  final List<String> left;
   try {
     agents = frozenAgents(registry);
+    left = binaryOnly(registry);
   } on FormatException catch (error) {
     stderr.writeln(error.message);
     return 1;
   }
-  for (final id in binaryOnly(registry)) {
-    stdout.writeln('$id: left out, binary only.');
-  }
-  final file = p.join(port, 'lib', 'registry.dart');
-  File(file).writeAsStringSync(registrySource(agents, fetched));
-  final format = await Process.run(Platform.resolvedExecutable, [
-    'format',
-    file,
-  ]);
-  if (format.exitCode != 0) {
-    stderr.write(format.stderr);
-    return 1;
-  }
-  final old = {
-    for (final agent in before.registryAgents)
-      agent.id: '${agent.package}@${agent.version}',
-  };
-  for (final agent in agents) {
-    final was = old.remove(agent.id);
-    final now = '${agent.package}@${agent.version}';
-    if (was == null) {
-      stdout.writeln('${agent.id}: added, $now.');
-    } else if (was != now) {
-      stdout.writeln('${agent.id}: $was -> $now.');
+  final scratch = Directory.systemTemp.createTempSync('registry-');
+  try {
+    final staged = File(p.join(scratch.path, 'registry.dart'))
+      ..writeAsStringSync(registrySource(agents, fetched));
+    final format = await Process.run(dart ?? Platform.resolvedExecutable, [
+      'format',
+      staged.path,
+    ]);
+    if (format.exitCode != 0) {
+      stderr
+        ..write(format.stdout)
+        ..write(format.stderr);
+      return 1;
     }
+    final file = File(p.join(port, 'lib', 'registry.dart'));
+    final old = file.existsSync() ? _pinsIn(file.readAsStringSync()) : {};
+    staged.copySync(file.path);
+    for (final id in left) {
+      stdout.writeln('$id: left out, binary only.');
+    }
+    for (final agent in agents) {
+      final was = old.remove(agent.id);
+      final now = '${agent.package}@${agent.version}';
+      if (was == null) {
+        stdout.writeln('${agent.id}: added, $now.');
+      } else if (was != now) {
+        stdout.writeln('${agent.id}: $was -> $now.');
+      }
+    }
+    for (final id in old.keys) {
+      stdout.writeln('$id: dropped.');
+    }
+    stdout.writeln('${agents.length} agents from $registryUrl, $fetched.');
+    return 0;
+  } finally {
+    scratch.deleteSync(recursive: true);
   }
-  for (final id in old.keys) {
-    stdout.writeln('$id: dropped.');
-  }
-  stdout.writeln('${agents.length} agents from $registryUrl, $fetched.');
-  return 0;
 }
+
+final _pinned = RegExp(
+  r"id: '([^']+)',[^)]*?package: '([^']+)',\s*version: '([^']+)'",
+);
+
+/// Each agent's `package@version` as the file written before has it, read
+/// from its text, not imported: a broken file must not stop the next run.
+Map<String, String> _pinsIn(String source) => {
+  for (final found in _pinned.allMatches(source))
+    found[1]!: '${found[2]}@${found[3]}',
+};
 
 /// The registry's agents that npx or uvx starts, in its order, npx where it
 /// offers both. A package at no exact version is refused rather than
@@ -130,9 +152,13 @@ List<Map<String, Object?>> _agents(Object? registry) {
     throw FormatException('${agent['id']}: no distribution.');
   }
   for (final runner in const ['npx', 'uvx']) {
+    if (!distribution.containsKey(runner)) continue;
     if (distribution[runner] case final Map<String, Object?> found) {
       return (runner, found);
     }
+    // A runner given wrongly is no reason to call the agent binary-only:
+    // that would drop it from chord without a word.
+    throw FormatException('${agent['id']}: $runner is not an object.');
   }
   return null;
 }
@@ -176,14 +202,25 @@ String _text(Map<String, Object?> json, String key) => switch (json[key]) {
 
 typedef _Exact = ({String package, String version});
 
-/// `name@version` or `@scope/name@version`, the version exact as npm's
-/// semver reads it.
+/// A name npm takes for a new package: lowercase and URL-safe, scoped or
+/// not, not starting with `.` or `_`, at most 214 characters, as npm's
+/// validate-npm-package-name rules it.
+final _npmName = RegExp(
+  r'^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$',
+);
+
+/// `name@version` or `@scope/name@version`: a registry package at a
+/// version exact as npm's semver reads it. A URL, a git or file path, an
+/// alias (`name@npm:other`) or a tag is none.
 _Exact? _npmExact(String spec) {
   final at = spec.lastIndexOf('@');
   if (at <= 0) return null;
+  final name = spec.substring(0, at);
   final version = spec.substring(at + 1);
-  return semver.valid(version) == version
-      ? (package: spec.substring(0, at), version: version)
+  return name.length <= 214 &&
+          _npmName.hasMatch(name) &&
+          semver.valid(version) == version
+      ? (package: name, version: version)
       : null;
 }
 
@@ -292,12 +329,25 @@ $entries
 ''';
 }
 
-/// [value] as a single-quoted Dart string.
+/// [value] as a single-quoted Dart string, every control character
+/// escaped.
 String _dart(String value) {
-  final escaped = value
-      .replaceAll(r'\', r'\\')
-      .replaceAll("'", r"\'")
-      .replaceAll(r'$', r'\$')
-      .replaceAll('\n', r'\n');
+  final escaped = StringBuffer();
+  for (final unit in value.runes) {
+    escaped.write(switch (unit) {
+      0x5c => r'\\',
+      0x27 => r"\'",
+      0x24 => r'\$',
+      0x0a => r'\n',
+      0x0d => r'\r',
+      0x09 => r'\t',
+      < 0x20 ||
+      0x7f ||
+      (>= 0x80 && < 0xa0) ||
+      0x2028 ||
+      0x2029 => '\\u{${unit.toRadixString(16)}}',
+      _ => String.fromCharCode(unit),
+    });
+  }
   return "'$escaped'";
 }

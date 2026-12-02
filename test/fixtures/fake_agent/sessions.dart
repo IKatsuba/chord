@@ -199,7 +199,8 @@ List<Map<String, Object?>> configOptions(String sessionId) {
       {
         'id': 'fast',
         'name': 'Fast',
-        'category': 'model_config',
+        // As claude-agent-acp 0.109.0 and codex-acp 2.7.0 on send it.
+        'category': 'speed',
         // Marked as chord's own adapters mark theirs, so `/fast` finds it.
         '_meta': {'chord/parameter': 'fast'},
         'type': 'select',

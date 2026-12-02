@@ -177,6 +177,29 @@ void main() {
       lessThanOrEqualTo(15),
     );
   });
+  test('the settings line lists a speed option as a model setting, beside '
+      'model_config ones, in the agent\'s order', () {
+    String? line(String category) => settingsLine(
+      options: [
+        ...options,
+        select('ultra', 'model_config', [
+          value('off', 'Off'),
+          value('on', 'On'),
+        ], current: 'off'),
+        select('fast', category, [
+          value('off', 'Off'),
+          value('on', 'On'),
+        ], current: 'off'),
+      ],
+      inUse: 'Large',
+      width: 200,
+    )?.text;
+    expect(line('speed'), 'Low effort  ←/→ to adjust · ultra  Off · fast  Off');
+    expect(
+      line('model_config'),
+      'Low effort  ←/→ to adjust · ultra  Off · fast  Off',
+    );
+  });
   for (final size in [const Size(120, 40), const Size(80, 24)]) {
     for (final theme in [
       ThemeData.dark(),

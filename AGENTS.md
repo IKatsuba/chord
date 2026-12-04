@@ -255,6 +255,7 @@ dart test test/tool/screenshots_test.dart test/tool/screenshots_tester_test.dart
 dart test test/tool/recordings*_test.dart
 dart test test/tool/genai_prices_test.dart \
   test/tool/currency_symbols_test.dart
+dart test test/tool/registry_test.dart # registry refresh, fixture JSON
 dart test test/fixtures/fake_agent
 # List one CI shard; paths are relative to the selected package:
 dart run tool/shards.dart --package=. --shard=1/3
@@ -275,6 +276,8 @@ dart run benchmark/picker.dart --count=2000
 dart run tool/genai_prices.dart \
   --package node_modules/@pydantic/genai-prices
 dart run tool/currency_symbols.dart # Node with ICU 78.1
+# lib/registry.dart from the ACP Registry, over the network:
+dart run tool/registry.dart
 dart run benchmark/record_scan.dart # generated records
 # Record scan flags: --files=N --big-count=N --big-mb=N --runs=N;
 # --dir=PATH reuses a completed set; --keep retains it.
@@ -702,6 +705,7 @@ tool/agents.dart nested work, launches and messages
 tool/children.dart open agents, their states and the list
 tool/genai_prices.dart pinned pricing from --package <dir>, read with Node
 tool/currency_symbols.dart pinned currency signs from Node's Intl
+tool/registry.dart lib/registry.dart from the ACP Registry, exact pins
 test/kept_test.dart future identity and cross-zone outcomes
 test/leave_zones_compile_test.dart failed-close SIGHUP/ACP exit
 test/acp/     in-memory, scripted-child and fake ACP tests
@@ -730,6 +734,7 @@ test/cli_acp_missing_value_tester_test.dart ACP missing option values
 test/cli_once*_test.dart repeated and combined CLI option refusals
 test/cli_acp_compile_test.dart native ACP stdio and exits
 test/registry_test.dart pinned registry and launch data
+test/tool/registry_test.dart registry refresh from a fixture registry
 test/fixtures/ Dart fake cache, harness, runtime catalog and pinned data
 test/fixtures/fake_agent/ scripted Dart ACP agent
 test/server/  MCP admission, role tools and runtime offers

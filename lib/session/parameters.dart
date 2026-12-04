@@ -43,11 +43,15 @@ PendingEffort? effortById(Object? options, String value) {
   return null;
 }
 
+/// The categories of the model's own settings: Claude's and Codex's
+/// adapters moved Fast mode from `model_config` to `speed` (Q455).
+const _modelSettings = {'model_config', 'speed'};
+
 /// Model settings in the order the agent offers them.
 List<AgentOption> modelConfigOptions(Object? options) {
   final ids = {
     for (final option in selects(options))
-      if (option['category'] == 'model_config') option['id'],
+      if (_modelSettings.contains(option['category'])) option['id'],
   };
   return optionsFromConfigOptions(
     options,

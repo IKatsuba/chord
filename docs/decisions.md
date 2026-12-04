@@ -4834,3 +4834,40 @@ shell command takes no image: a path pasted into it stays as typed.
   shell mode is dropped the same way: no `[Image #N]` in the command and
   no image held. Before, the late result put its placeholder into the
   shell command, and the shell ran it.
+
+## CHD-653: lib/registry.dart has its own generator
+
+lib/registry.dart was frozen from the TypeScript app's `src/registry.ts`
+and had no generator in the Dart app. `tool/registry.dart` now writes it
+from the ACP Registry, as `bun dev registry` did: the npx and uvx agents in
+the registry's order, npx where both are offered, binary-only agents left
+out and named, and a package at no exact version refused rather than
+frozen. Its test reads a fixture registry, never the network, and checks
+that the committed file is what the tool writes for its own entries.
+
+An npx package is `<name>@<version>`, scoped or not, and nothing else: a
+URL, a git or file path, an alias or a tag is refused. pub.dev has no
+package that reads npm specs or validates npm names (searches for
+npm-package-arg and validate-npm-package-name find none), so the name is
+checked against npm's rules for a new package by a pattern of our own. The
+version is exact when `lib/node_semver.dart`'s `valid` (chord's port of
+npm's semver) gives it back unchanged; pub_semver was tried and does not
+fit, as it takes `01.2.3`, which npm does not read as an exact version.
+pub.dev has no PEP 440 package either (`pep440`, `pep 440` find none), so
+a uvx version is checked against PEP 440's normal form of a released
+version (`1.2.3`, `rc`, `.post`, `.dev`), no epoch or local part.
+
+An npx or uvx entry that is there but not an object is an error, not a
+binary-only agent, which would drop the agent without a word. The file is
+built and laid out by `dart format` in a scratch directory, which parses
+it, and replaces lib/registry.dart only then; every control character in a
+string is escaped. The tool reads the old file as text for its report,
+never imports it, so a broken file cannot stop the next run.
+
+The adapters pinned here moved Fast mode to a `speed` config category
+(claude-agent-acp 0.109.0, codex-acp 2.7.0); the model's settings line
+listed only `model_config` options, so it would have lost "Fast mode
+Off". The owner chose, on Q455, that the line lists `speed` options too,
+beside `model_config` ones, in the agent's order. The Dart fake offers its
+Fast under `speed`; `model_config` stays a real input (Claude's ultracode,
+other agents, older pins) and keeps its tests.

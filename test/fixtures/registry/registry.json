@@ -1,0 +1,45 @@
+{
+  "version": "1.0.0",
+  "agents": [
+    {
+      "id": "scoped",
+      "name": "Scoped",
+      "repository": "https://example.com/scoped",
+      "distribution": {
+        "binary": {},
+        "npx": { "package": "@scope/scoped-acp@1.2.3" }
+      }
+    },
+    {
+      "id": "binary-only",
+      "name": "Binary Only",
+      "distribution": { "binary": {} }
+    },
+    {
+      "id": "both",
+      "name": "Both Runners",
+      "website": "https://example.com/both",
+      "distribution": {
+        "npx": { "package": "both@0.1.0", "args": ["acp", "--quiet"] },
+        "uvx": { "package": "both==0.1.0" }
+      }
+    },
+    {
+      "id": "py-eq",
+      "name": "Python ==",
+      "distribution": {
+        "uvx": {
+          "package": "py-eq==0.10.66",
+          "args": ["-x"],
+          "env": { "PY_MODEL": "it's $5" }
+        }
+      }
+    },
+    {
+      "id": "py-at",
+      "name": "Python @",
+      "distribution": { "uvx": { "package": "py-at@0.1.44rc1" } }
+    }
+  ],
+  "extensions": []
+}

@@ -47,6 +47,21 @@ final class KeyboardProtocolEvent extends InputEvent {
   String toString() => 'KeyboardProtocolEvent($flags)';
 }
 
+/// A terminal's reply to the primary device attributes query (DA1,
+/// `CSI c`): `CSI ? attributes c`, never a key. Every terminal answers
+/// DA1, and in the order asked, so this reply after another query means
+/// that query got no answer.
+final class DeviceAttributesEvent extends InputEvent {
+  /// A reply reporting [attributes].
+  const DeviceAttributesEvent(this.attributes);
+
+  /// The reported numbers: the terminal's class, then its features.
+  final List<int> attributes;
+
+  @override
+  String toString() => 'DeviceAttributesEvent(${attributes.join(';')})';
+}
+
 /// The kind of a terminal mouse report.
 enum MouseEventKind {
   /// One wheel step, without a simultaneous button press.

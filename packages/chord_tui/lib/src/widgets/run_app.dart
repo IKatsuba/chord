@@ -174,6 +174,8 @@ Future<void> runApp(
         }
         continue;
       }
+      // Nothing asks for device attributes yet; a reply is never keys.
+      if (e is DeviceAttributesEvent) continue;
       if (e is OscEvent) {
         // The answer to runApp's question; any other reply, or one too
         // late, is dropped: an app has no use for it, and it must never
@@ -196,6 +198,7 @@ Future<void> runApp(
           maybeHost!.handleMouse(e);
         case OscEvent():
         case KeyboardProtocolEvent():
+        case DeviceAttributesEvent():
           break;
       }
     }

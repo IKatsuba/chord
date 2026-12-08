@@ -60,7 +60,7 @@ Ctrl+O opens or closes the fold; Ctrl+Q quits. The same app is in [example/main.
 - **Keys and actions:** bindings, chords, grouped help, `KeyHelpBoundary` for embedded widgets and runtime rebinding; kitty keyboard support with legacy input.
 - **Rich widgets:** Markdown, highlighted code, numbered diffs, virtualised lists with bottom following, multiline editing with selection and movement by logical lines and displayed rows, fuzzy pickers, command palettes, folds, tables, dialogs, buttons, links, scrollbars, validated forms and recorded terminal playback.
 - **Terminal services:** themes, cursors, clipboard copy, external editing, notifications, terminal user variables, system link opening (PowerShell on Windows and supported WSL setups; only failure to start the opener is reported), captured mouse drags and semantic text selection.
-- **Rendering and tests:** changed cells are written per frame; widgets can be rendered and driven without a terminal.
+- **Rendering and tests:** changed cells are written per frame; the first frame waits only for the background answer, a device attributes (DA1) reply or 100 ms, without waiting for kitty keyboard support. Widgets can be rendered and driven without a terminal.
 
 `TextArea` binds OpenTUI's default editing keys, with descriptions for key help: character and word moves, word and line deletes, undo/redo and Shift selection. Super/Command+A selects all; Super/Command+Z and Super/Command+Shift+Z undo and redo. `TextArea.editingKeys` lists the bindings; pass keys in `unhandledKeys` to leave them to the app. Home/End are left out by default; pass an empty set to enable them.
 

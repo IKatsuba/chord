@@ -112,6 +112,8 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   # System Chrome; CHROME overrides its path:
   dart test -t browser --run-skipped
   dart test test/run_app_test.dart    # startup and drawing failure cleanup
+  dart test test/input_device_attributes*_test.dart # DA1 reply parsing
+  dart test test/run_app_device_attributes*_test.dart # startup wait and DA1
   dart test test/run_app_signal*_test.dart # signal exits and ignored fallback
   # driver drain, launch failure and identity
   dart test test/expect_*test.dart
@@ -448,6 +450,8 @@ test/main_example_test.dart package example folding and keys
 test/host_terminal*_test.dart host input, modes, restoration and reuse
 test/process_io_test.dart native failure reporting
 test/run_app_failure_tester_test.dart runApp cleanup failures
+test/input_device_attributes*_test.dart DA1 parsing and stream boundaries
+test/run_app_device_attributes*_test.dart startup wait and DA1 ownership
 test/run_app*wasm*test.dart Wasm builds and exit paths through Node
 test/web_terminal_browser_test.dart web input, resize, clipboard and reuse
 test/foundation/playback_test.dart timed frames, steps and looping

@@ -22,6 +22,8 @@ class _MouseTerminal extends Terminal {
       source.add('\x1b[<64;3;4M\x1b]11;#000000\x07');
     } else if (bytes == '\x1b[?u') {
       source.add('\x1b[?0u');
+    } else if (bytes == '\x1b[c') {
+      source.add('\x1b[?1;2c');
     } else if (!frame.isCompleted && bytes != '\x1b[>5u') {
       frame.complete();
     }

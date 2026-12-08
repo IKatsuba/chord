@@ -37,7 +37,7 @@ class FakeTerminal extends Terminal {
     if (data == '\x1b]11;?\x07') {
       askedAt = clock.elapsed;
       unawaited(_answer());
-    } else if (data.isNotEmpty && data != '\x1b[?u') {
+    } else if (data.isNotEmpty && data != '\x1b[?u' && data != '\x1b[c') {
       firstFrameAt ??= clock.elapsed;
     }
     written.write(data);
@@ -343,7 +343,7 @@ void main() {
         await running.timeout(const Duration(seconds: 2));
         expect(mounts, 0);
         expect(term.leaves, 1);
-        expect(term.written.toString(), '\x1b]11;?\x07\x1b[?u');
+        expect(term.written.toString(), '\x1b]11;?\x07\x1b[?u\x1b[c');
       },
     );
 
@@ -476,7 +476,10 @@ class _TesterTerminal extends FakeTerminal {
     super.write(data);
     if (data == '\x1b]11;?\x07') {
       if (!query.isCompleted) query.complete();
-    } else if (data.isNotEmpty && data != '\x1b[?u' && !frame.isCompleted) {
+    } else if (data.isNotEmpty &&
+        data != '\x1b[?u' &&
+        data != '\x1b[c' &&
+        !frame.isCompleted) {
       frame.complete();
     }
   }

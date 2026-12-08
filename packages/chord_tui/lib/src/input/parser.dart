@@ -13,6 +13,9 @@ const _oscCodeDigits = 9;
 // A bounded control fragment and decimal fields cannot pin an input stream.
 const _csiMax = 128;
 
+/// A DA1 reply's parameters, `?` and numbers each short enough to be an int.
+final _deviceAttributes = RegExp(r'^\?\d{1,9}(?:;\d{1,9})*$');
+
 /// Turns what the terminal sends into [InputEvent]s.
 ///
 /// Feed it text as it arrives; a sequence split between two reads is kept
@@ -424,6 +427,11 @@ class InputParser {
     if (params == '200' && fin == '~') {
       _paste = StringBuffer();
       return null;
+    }
+    if (fin == 'c' && _deviceAttributes.hasMatch(params)) {
+      return DeviceAttributesEvent([
+        for (final field in params.substring(1).split(';')) int.parse(field),
+      ]);
     }
     if (fin == 'u' && params.startsWith('?')) {
       final flags = _integer(params.substring(1));

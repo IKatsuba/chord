@@ -65,6 +65,26 @@ void main() {
     skip: skip,
   );
 
+  test('a failed libc lookup fails every step and leaves no descriptor '
+      'open', () async {
+    final seen = await _inPty('lookup');
+    expect(seen['SUCCEEDED'], isEmpty);
+    expect(seen['LEAKED'], '0');
+    // The tty itself was there to open all along.
+    expect(seen['SAVED'], 'true');
+  }, skip: skip);
+
+  test(
+    'a refused PENDIN settle fails the restore; a retry restores exactly',
+    () async {
+      final seen = await _inPty('settle');
+      expect(seen['REFUSED'], 'false');
+      expect(seen['RETRIED'], 'true');
+      expect(seen['EXACT'], 'true');
+    },
+    skip: Platform.isMacOS ? skip : 'The PENDIN settle is macOS-only',
+  );
+
   test('without a controlling terminal nothing is saved', () async {
     final dir = await Directory.systemTemp.createTemp('tty-modes-');
     addTearDown(() => dir.delete(recursive: true));

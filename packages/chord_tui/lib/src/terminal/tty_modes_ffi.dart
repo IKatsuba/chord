@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 
 /// The controlling terminal's attributes as `tcgetattr` gave them, kept as
 /// bytes so only [restoreTtyModes] reads them back.
@@ -110,20 +111,54 @@ typedef _Get = int Function(int, Pointer<Uint8>);
 typedef _SetC = Int32 Function(Int32, Int32, Pointer<Uint8>);
 typedef _Set = int Function(int, int, Pointer<Uint8>);
 
-final class _Libc {
-  _Libc() : _lib = DynamicLibrary.process();
+/// What tests change to reach the binding's failures; nothing else may.
+@visibleForTesting
+abstract final class TtyModesFaults {
+  /// libc symbols looked up as if libc had none of that name.
+  static Set<String> missing = {};
 
-  final DynamicLibrary _lib;
-  late final open = _lib.lookupFunction<_OpenC, _Open>('open');
-  late final close = _lib
-      .lookupFunction<Int32 Function(Int32), int Function(int)>('close');
-  late final tcgetattr = _lib.lookupFunction<_GetC, _Get>('tcgetattr');
-  late final tcsetattr = _lib.lookupFunction<_SetC, _Set>('tcsetattr');
-  late final ioctl = _lib
-      .lookupFunction<
-        Int32 Function(Int32, Uint64, VarArgs<(Pointer<Int32>,)>),
-        int Function(int, int, Pointer<Int32>)
-      >('ioctl');
+  /// The ioctl request the macOS settle makes; FIONREAD unless a test
+  /// gives one the tty refuses.
+  static int settleRequest = 0x4004667f;
+}
+
+DynamicLibrary _lookup(DynamicLibrary lib, String name) {
+  if (TtyModesFaults.missing.contains(name)) {
+    throw ArgumentError.value(name, 'name', 'is missing');
+  }
+  return lib;
+}
+
+// Every symbol is resolved when this is made, before any descriptor is
+// opened, so a failed lookup can leave none open.
+final class _Libc {
+  _Libc() : this._(DynamicLibrary.process());
+
+  _Libc._(DynamicLibrary lib)
+    : open = _lookup(lib, 'open').lookupFunction<_OpenC, _Open>('open'),
+      close = _lookup(
+        lib,
+        'close',
+      ).lookupFunction<Int32 Function(Int32), int Function(int)>('close'),
+      tcgetattr = _lookup(
+        lib,
+        'tcgetattr',
+      ).lookupFunction<_GetC, _Get>('tcgetattr'),
+      tcsetattr = _lookup(
+        lib,
+        'tcsetattr',
+      ).lookupFunction<_SetC, _Set>('tcsetattr'),
+      ioctl = _lookup(lib, 'ioctl')
+          .lookupFunction<
+            Int32 Function(Int32, Uint64, VarArgs<(Pointer<Int32>,)>),
+            int Function(int, int, Pointer<Int32>)
+          >('ioctl');
+
+  final _Open open;
+  final int Function(int) close;
+  final _Get tcgetattr;
+  final _Set tcsetattr;
+  final int Function(int, int, Pointer<Int32>) ioctl;
 }
 
 _Libc? _libc;
@@ -136,7 +171,7 @@ T? _withTty<T extends Object>(
   final layout = _layout;
   if (layout == null) return null;
   try {
-    final libc = _libc ??= _Libc();
+    final libc = TtyModesFaults.missing.isEmpty ? _libc ??= _Libc() : _Libc();
     return using((arena) {
       final fd = libc.open(
         '/dev/tty'.toNativeUtf8(allocator: arena),
@@ -197,21 +232,23 @@ bool makeTtyRaw(TtyModes from) =>
     false;
 
 /// Gives the controlling terminal back the attributes [saved] held; false
-/// when that failed.
+/// when that failed, the attributes then not exactly as saved.
 ///
 /// On macOS, when [saved] had PENDIN clear, it then asks the tty how much
 /// input waits (`FIONREAD`): XNU sets PENDIN on the way back to canonical
 /// input and keeps it through `tcsetattr`, and that ioctl clears it without
-/// taking a byte (CTUI-40).
+/// taking a byte (CTUI-40). That ioctl failing leaves PENDIN set: false.
 bool restoreTtyModes(TtyModes saved) =>
     _withTty((libc, layout, fd, buffer) {
       buffer.asTypedList(_termiosBytes).setAll(0, saved._bytes);
       if (libc.tcsetattr(fd, layout.setWhen, buffer) != 0) return false;
       final local = _flag(ByteData.sublistView(saved._bytes), layout, 3);
       if (layout.pendin != 0 && local & layout.pendin == 0) {
-        using(
-          (arena) => libc.ioctl(fd, 0x4004667f, arena<Int32>()),
-        ); // FIONREAD
+        final settled = using(
+          (arena) =>
+              libc.ioctl(fd, TtyModesFaults.settleRequest, arena<Int32>()),
+        );
+        if (settled != 0) return false;
       }
       return true;
     }) ??

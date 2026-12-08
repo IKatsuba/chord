@@ -4871,3 +4871,29 @@ Off". The owner chose, on Q455, that the line lists `speed` options too,
 beside `model_config` ones, in the agent's order. The Dart fake offers its
 Fast under `speed`; `model_config` stays a real input (Claude's ultracode,
 other agents, older pins) and keeps its tests.
+
+## CHD-655: the first frame waits for the background only, ended by DA1 (Q456)
+
+runApp asked for the background (OSC 11) and for kitty keyboard support
+(CSI ? u) and held the first frame until both answered or 100 ms each ran
+out. Terminal.app and tmux answer OSC 11 and not CSI ? u (WezTerm by
+default, GNOME Terminal, Konsole and xterm do the same by their docs), so
+every runApp there waited the full 100 ms, and `chord` on its start page
+path, which runs two apps, waited twice. Only the background reaches the
+first frame (it picks the dark or light palette); the keyboard answer is
+read by no widget and only decides whether runApp pushes kitty flags, which
+it already does when the answer comes after mount.
+
+The owner chose, on Q456, that the first frame waits for the background
+answer only, and that runApp sends DA1 (CSI c) after both questions, as the
+kitty protocol's documentation recommends: every terminal answers DA1, and
+replies come in order, so a DA1 reply with no OSC 11 before it means the
+background is not coming (fallback `COLORFGBG`, then dark), and a pending
+keyboard question is unsupported. 100 ms stays as the backstop for a
+terminal that answers neither. The reply is DeviceAttributesEvent and never
+a key. Drawing at once and recolouring on a late answer, and a shorter
+timeout, were the other options, not taken.
+
+Measured on macOS arm64 under `dart compile exe`, 120x40 pty, medians of
+15: chord's start page 142-144 ms before and 38-39 ms after when the
+terminal does not answer both questions; 47 and 39 ms when it does.

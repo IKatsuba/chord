@@ -112,6 +112,7 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   # System Chrome; CHROME overrides its path:
   dart test -t browser --run-skipped
   dart test test/run_app_test.dart    # startup and drawing failure cleanup
+  dart test test/tty_modes_test.dart # libc raw mode against stty, in a pty
   dart test test/input_device_attributes*_test.dart # DA1 reply parsing
   dart test test/run_app_device_attributes*_test.dart # startup wait and DA1
   dart test test/run_app_signal*_test.dart # signal exits and ignored fallback
@@ -414,6 +415,7 @@ lib/src/web/web_terminal.dart page terminal, clipboard, links and title
 lib/src/terminal/host_terminal.dart host callbacks, modes and restoration
 lib/src/terminal/process_*.dart native and web runApp exit/reporting
 lib/src/terminal/settle_input_*.dart native input settling and web stub
+lib/src/terminal/tty_modes_*.dart libc raw mode, restore and web stub
 lib/src/foundation/playback.dart recorded screens and playback reducer
 lib/src/widgets/playback.dart Playback, PlaybackController and PlaybackBar
 lib/src/widgets/key_help.dart KeyHelp and embedded KeyHelpBoundary
@@ -450,6 +452,7 @@ test/main_example_test.dart package example folding and keys
 test/host_terminal*_test.dart host input, modes, restoration and reuse
 test/process_io_test.dart native failure reporting
 test/run_app_failure_tester_test.dart runApp cleanup failures
+test/tty_modes_test.dart libc raw mode matches stty, exact restore
 test/input_device_attributes*_test.dart DA1 parsing and stream boundaries
 test/run_app_device_attributes*_test.dart startup wait and DA1 ownership
 test/run_app*wasm*test.dart Wasm builds and exit paths through Node

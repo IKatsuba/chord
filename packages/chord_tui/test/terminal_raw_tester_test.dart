@@ -53,46 +53,49 @@ exit 0
 }
 
 void main() {
-  group(
-    'tester: raw terminal restoration and fallback lifetime',
-    () {
-      for (final (columns, rows) in [(120, 40), (80, 24)]) {
-        for (final mode in ['keys', 'crash', 'editor', 'HUP', 'INT', 'TERM']) {
-          test('$mode restores seeded termios at ${columns}x$rows', () async {
-            final seen = await _run(mode, columns, rows);
-            expect(seen, contains('EXACT=true'));
-            if (mode == 'keys') {
-              expect(seen, [
-                'KEY=ctrl+c',
-                'KEY=ctrl+s',
-                'KEY=ctrl+q',
-                'EXACT=true',
-              ]);
-            } else if (mode == 'editor') {
-              expect(seen, ['LENT=true', 'EXACT=true']);
-            }
-          });
-        }
-      }
-      for (final shFails in [false, true]) {
-        test(
-          'two failed handoffs preserve first snapshot, sh fails: $shFails',
-          () async {
-            final seen = await _run('lifetime', 80, 24, shFails: shFails);
+  final hasPty =
+      (Platform.isMacOS || Platform.isLinux) &&
+      Process.runSync('sh', ['-c', 'command -v expect']).exitCode == 0 &&
+      Process.runSync('expect', [
+            '-c',
+            'spawn -noecho sh -c exit; expect eof; wait',
+          ]).exitCode ==
+          0;
+  final skip = hasPty ? false : 'A usable POSIX pty and expect are required';
+  group('tester: raw terminal restoration and fallback lifetime', () {
+    for (final (columns, rows) in [(120, 40), (80, 24)]) {
+      for (final mode in ['keys', 'crash', 'editor', 'HUP', 'INT', 'TERM']) {
+        test('$mode restores seeded termios at ${columns}x$rows', () async {
+          final seen = await _run(mode, columns, rows);
+          expect(seen, contains('EXACT=true'));
+          if (mode == 'keys') {
             expect(seen, [
-              'SAVES=1',
-              'SAME=true',
-              'RESTORES=3',
-              'ACTIONS=0',
-              'ERRORS=2',
+              'KEY=ctrl+c',
+              'KEY=ctrl+s',
+              'KEY=ctrl+q',
               'EXACT=true',
             ]);
-          },
-        );
+          } else if (mode == 'editor') {
+            expect(seen, ['LENT=true', 'EXACT=true']);
+          }
+        });
       }
-    },
-    skip: Platform.isMacOS || Platform.isLinux
-        ? false
-        : 'A POSIX tty is required',
-  );
+    }
+    for (final shFails in [false, true]) {
+      test(
+        'two failed handoffs preserve first snapshot, sh fails: $shFails',
+        () async {
+          final seen = await _run('lifetime', 80, 24, shFails: shFails);
+          expect(seen, [
+            'SAVES=1',
+            'SAME=true',
+            'RESTORES=3',
+            'ACTIONS=0',
+            'ERRORS=2',
+            'EXACT=true',
+          ]);
+        },
+      );
+    }
+  }, skip: skip);
 }

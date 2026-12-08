@@ -27,7 +27,15 @@ exit [lindex \$result 3]
 }
 
 void main() {
-  final supported = Platform.isMacOS || Platform.isLinux;
+  final hasPty =
+      (Platform.isMacOS || Platform.isLinux) &&
+      Process.runSync('sh', ['-c', 'command -v expect']).exitCode == 0 &&
+      Process.runSync('expect', [
+            '-c',
+            'spawn -noecho sh -c exit; expect eof; wait',
+          ]).exitCode ==
+          0;
+  final skip = hasPty ? false : 'A usable POSIX pty and expect are required';
   group('tester: termios snapshots and byte delivery', () {
     test(
       'nondefault snapshots match stty, survive reuse and failed calls',
@@ -56,5 +64,5 @@ void main() {
       expect(seen['RESTORED'], 'true');
       expect(seen['EXACT'], 'true');
     });
-  }, skip: supported ? false : 'The binding supports Darwin and Linux');
+  }, skip: skip);
 }

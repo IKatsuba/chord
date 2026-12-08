@@ -6,6 +6,7 @@ import '../foundation/geometry.dart';
 import 'clipboard_image.dart';
 import 'open_url.dart';
 import 'settle_input_stub.dart' if (dart.library.ffi) 'settle_input_ffi.dart';
+import 'tty_modes.dart';
 
 /// Whether an app currently owns its terminal or has lent it to a child.
 enum TerminalState {
@@ -361,6 +362,7 @@ class StdioTerminal extends Terminal {
   Future<void>? _closing;
   bool _closed = false;
 
+  TtyModes? _savedModes;
   String? _savedStty;
   bool _linefeedIsEnter = false;
 
@@ -654,10 +656,20 @@ class StdioTerminal extends Terminal {
     );
   });
 
+  // Raw mode through libc first: two `stty` spawns cost about 20 ms of
+  // startup and resume (CHD-656). `stty`, then Dart's own modes, remain for
+  // when libc cannot reach the tty.
   void _setRaw() {
+    _savedModes = null;
     _savedStty = null;
     _linefeedIsEnter = false;
     if (!Platform.isWindows) {
+      final binding = ttyModesBinding;
+      final modes = binding.save();
+      if (modes != null && binding.makeRaw(modes)) {
+        _savedModes = modes;
+        return;
+      }
       final saved = Process.runSync('sh', ['-c', 'stty -g < /dev/tty']);
       if (saved.exitCode == 0) {
         _savedStty = (saved.stdout as String).trim();
@@ -675,6 +687,12 @@ class StdioTerminal extends Terminal {
   }
 
   void _restore() {
+    final modes = _savedModes;
+    if (modes != null) {
+      // Restore settles macOS's PENDIN itself (CTUI-40). When it cannot,
+      // Dart's own modes at least give back line input and echo.
+      if (ttyModesBinding.restore(modes)) return;
+    }
     final saved = _savedStty;
     if (saved != null) {
       final restored = Process.runSync('sh', ['-c', 'stty $saved < /dev/tty']);

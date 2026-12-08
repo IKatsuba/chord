@@ -729,7 +729,11 @@ class StdioTerminal extends Terminal {
     }
     // `stty -g` saved what a failed restore left; the first enter's
     // attributes are still owed.
-    if (_restoreOwed && modes != null && ttyModesBinding.restore(modes)) {
+    if (_restoreOwed && modes != null) {
+      if (!ttyModesBinding.restore(modes)) {
+        _restoreLineModes();
+        throw StateError('The terminal attributes could not be restored.');
+      }
       _restoreOwed = false;
     }
   }

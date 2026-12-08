@@ -97,6 +97,22 @@ void main() {
     expect(seen['AFTER'], seen['BEFORE']);
   }, skip: skip);
 
+  test('an owed restore that fails after a stty resume is reported, and a '
+      'later one gives back the attributes from before the start', () async {
+    final (seen, spawned) = await _run('mixed');
+    const failed = 'The terminal attributes could not be restored.';
+    // Only the resume, whose libc raw failed, went through stty.
+    expect(spawned, [
+      'stty -g < /dev/tty',
+      'stty raw -echo < /dev/tty',
+      startsWith('stty '),
+    ]);
+    expect(seen['RESUMED'], seen['RAW']);
+    expect(seen['ERRORS'], 'lend: $failed|leave: $failed');
+    expect(seen['AFTER'], isNot(seen['BEFORE']));
+    expect(seen['AGAIN'], seen['BEFORE']);
+  }, skip: skip);
+
   test('a libc restore that keeps failing is reported each time and falls '
       'back to Dart\'s own modes', () async {
     final (seen, spawned) = await _run('restore');

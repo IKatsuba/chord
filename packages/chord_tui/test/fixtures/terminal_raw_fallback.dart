@@ -8,7 +8,10 @@ import 'package:chord_tui/src/terminal/tty_modes.dart';
 /// `args[0]` picks which libc steps fail: `none`, `raw` (saving works,
 /// setting raw does not), `all` (nothing can be saved), `restore` (giving
 /// the attributes back always fails) or `restore-once` (only the first
-/// time, at the handoff). A failed lend or leave is recorded, not thrown.
+/// time, at the handoff) or `mixed` (the first two restores and the
+/// second raw fail, so the resume falls back to `stty`; with it the
+/// terminal is entered and left once more). A failed lend or leave is
+/// recorded, not thrown.
 /// Only `/bin/sh`
 /// is used here, so a logging `sh` on PATH sees the terminal's own spawns.
 Future<void> main(List<String> args) async {
@@ -28,6 +31,14 @@ Future<void> main(List<String> args) async {
           failed = true;
           return false;
         },
+      );
+    case 'mixed':
+      var restores = 0;
+      var raws = 0;
+      const libc = TtyModesBinding();
+      ttyModesBinding = TtyModesBinding(
+        makeRaw: (modes) => ++raws != 2 && libc.makeRaw(modes),
+        restore: (modes) => ++restores > 2 && libc.restore(modes),
       );
   }
   String stty(String operands) {
@@ -59,6 +70,16 @@ Future<void> main(List<String> args) async {
     errors.add('leave: ${error.message}');
   }
   final after = stty('-g');
+  var again = after;
+  if (args[0] == 'mixed') {
+    terminal.enter();
+    try {
+      await terminal.leave();
+    } on StateError catch (error) {
+      errors.add('again: ${error.message}');
+    }
+    again = stty('-g');
+  }
   final flags = stty('-a').replaceAll('\n', ' ');
   // Last: `stty` back to ICANON leaves macOS's PENDIN set (CTUI-40).
   stty('raw -echo');
@@ -73,6 +94,7 @@ Future<void> main(List<String> args) async {
       'LENT=$lent',
       'RESUMED=$resumed',
       'AFTER=$after',
+      'AGAIN=$again',
       'LINEFEED=$linefeed',
       'ERRORS=${errors.join('|')}',
       'FLAGS=$flags',

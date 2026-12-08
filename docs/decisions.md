@@ -4915,9 +4915,16 @@ flag, output processing, signals, canonical input and echo off), and the
 saved bytes given back with `tcsetattr`, then FIONREAD on macOS when the
 saved state had PENDIN clear. Tests compare `stty -g` after each with what
 `stty raw -echo` gives. When libc cannot save or set raw, `StdioTerminal`
-falls back to the two `stty` spawns, then to Dart's own modes, as before;
-a libc restore that fails falls back to Dart's own modes. On Q458 the agent
-lookups on PATH before the start page stay as they are.
+falls back to the two `stty` spawns, then to Dart's own modes, as before.
+On Q458 the agent lookups on PATH before the start page stay as they are.
+
+A libc restore can fail, and there is no `stty -g` to fall back on: saving
+one at startup would bring the spawn back. The lead settled that the
+attributes libc saved at the first enter are kept for the terminal's whole
+life, and a resume after a failed restore never replaces them; a failed
+restore turns Dart's line input and echo back on as a best effort and is
+reported, and every later restore, at the next lend or the final leave,
+tries those first attributes again.
 
 Measured on macOS arm64 under `dart compile exe`, 120x40 pty that answers
 the startup questions, medians of 15 interleaved runs, before and after:

@@ -85,9 +85,24 @@ void main() {
     }, skip: skip);
   }
 
-  test('a failed libc restore falls back to Dart\'s own modes', () async {
+  test('a failed libc restore at the handoff is reported, and the final '
+      'leave gives back the attributes from before the start', () async {
+    final (seen, spawned) = await _run('restore-once');
+    expect(spawned, isEmpty);
+    const failed = 'The terminal attributes could not be restored.';
+    expect(seen['ERRORS'], 'lend: $failed');
+    // The resume made raw from the first enter's attributes, not from what
+    // the failed restore left.
+    expect(seen['RESUMED'], seen['RAW']);
+    expect(seen['AFTER'], seen['BEFORE']);
+  }, skip: skip);
+
+  test('a libc restore that keeps failing is reported each time and falls '
+      'back to Dart\'s own modes', () async {
     final (seen, spawned) = await _run('restore');
     expect(spawned, isEmpty);
+    const failed = 'The terminal attributes could not be restored.';
+    expect(seen['ERRORS'], 'lend: $failed|leave: $failed');
     expect(seen['ENTERED'], seen['RAW']);
     expect(seen['LINEFEED'], 'false');
     final flags = seen['FLAGS']!.split(RegExp(r'[\s;]+'));

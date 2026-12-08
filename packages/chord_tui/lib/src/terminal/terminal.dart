@@ -362,7 +362,14 @@ class StdioTerminal extends Terminal {
   Future<void>? _closing;
   bool _closed = false;
 
-  TtyModes? _savedModes;
+  // The tty's attributes from the first enter, kept for the terminal's
+  // life: a resume after a failed restore must not save the altered state
+  // in their place (CHD-656).
+  TtyModes? _ttyModes;
+  // Raw now came from [_ttyModes] through libc.
+  bool _libcRaw = false;
+  // A libc restore failed and [_ttyModes] is not yet given back.
+  bool _restoreOwed = false;
   String? _savedStty;
   bool _linefeedIsEnter = false;
 
@@ -660,14 +667,14 @@ class StdioTerminal extends Terminal {
   // startup and resume (CHD-656). `stty`, then Dart's own modes, remain for
   // when libc cannot reach the tty.
   void _setRaw() {
-    _savedModes = null;
+    _libcRaw = false;
     _savedStty = null;
     _linefeedIsEnter = false;
     if (!Platform.isWindows) {
       final binding = ttyModesBinding;
-      final modes = binding.save();
+      final modes = _ttyModes ??= binding.save();
       if (modes != null && binding.makeRaw(modes)) {
-        _savedModes = modes;
+        _libcRaw = true;
         return;
       }
       final saved = Process.runSync('sh', ['-c', 'stty -g < /dev/tty']);
@@ -687,11 +694,19 @@ class StdioTerminal extends Terminal {
   }
 
   void _restore() {
-    final modes = _savedModes;
-    if (modes != null) {
-      // Restore settles macOS's PENDIN itself (CTUI-40). When it cannot,
-      // Dart's own modes at least give back line input and echo.
-      if (ttyModesBinding.restore(modes)) return;
+    final modes = _ttyModes;
+    if (_libcRaw && modes != null) {
+      _libcRaw = false;
+      // Restore settles macOS's PENDIN itself (CTUI-40).
+      if (ttyModesBinding.restore(modes)) {
+        _restoreOwed = false;
+        return;
+      }
+      // Line input and echo at least, and every later restore tries the
+      // first enter's attributes again.
+      _restoreOwed = true;
+      _restoreLineModes();
+      throw StateError('The terminal attributes could not be restored.');
     }
     final saved = _savedStty;
     if (saved != null) {
@@ -709,8 +724,17 @@ class StdioTerminal extends Terminal {
           settlePendingInput();
         }
       }
-      return;
+    } else {
+      _restoreLineModes();
     }
+    // `stty -g` saved what a failed restore left; the first enter's
+    // attributes are still owed.
+    if (_restoreOwed && modes != null && ttyModesBinding.restore(modes)) {
+      _restoreOwed = false;
+    }
+  }
+
+  void _restoreLineModes() {
     try {
       stdin.lineMode = true;
       stdin.echoMode = true;

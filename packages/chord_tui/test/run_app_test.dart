@@ -37,7 +37,7 @@ class FakeTerminal extends Terminal {
     if (data == '\x1b]11;?\x07') {
       askedAt = clock.elapsed;
       unawaited(_answer());
-    } else if (data.isNotEmpty && data != '\x1b[?u') {
+    } else if (data.isNotEmpty && data != '\x1b[?u' && data != '\x1b[c') {
       firstFrameAt ??= clock.elapsed;
     }
     written.write(data);

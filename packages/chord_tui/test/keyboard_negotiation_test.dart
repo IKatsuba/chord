@@ -111,41 +111,42 @@ Future<void> _ready(_Terminal terminal) =>
     _until(() => terminal.writes.any((s) => s.contains('ready')));
 
 void main() {
-  test(
-    'fragmented supported reply shares startup budget and early input once',
-    () async {
-      final terminal = _Terminal();
-      final app = _App();
-      terminal.onWrite = (bytes) {
-        if (bytes == _query) {
-          scheduleMicrotask(() {
-            terminal.source.add('a\x1b[200~paste\x1b[201~\x1b[?');
-            unawaited(
-              Future<void>.delayed(const Duration(milliseconds: 40), () {
-                terminal.source.add('31ub');
-              }),
-            );
-          });
-        }
-      };
-      final run = runApp(app.widget, terminal: terminal, exitProcess: false);
-      await _ready(terminal);
-      expect(app.mounts, 1);
-      expect(app.keys, ['a', 'b']);
-      expect(app.pastes, ['paste']);
-      expect(terminal.writes.where((s) => s == _push), hasLength(1));
-      terminal.source.add('\x1b[?31u');
-      expect(terminal.writes.where((s) => s == _push), hasLength(1));
-      exitApp(app.context);
-      await run;
-      expect(terminal.writes.where((s) => s == _pop), hasLength(1));
-      expect(
-        terminal.writes.indexOf(_pop),
-        lessThan(terminal.writes.indexOf('leave')),
-      );
-      await terminal.close();
-    },
-  );
+  test('a supported reply split past the first frame still pushes once, early '
+      'input once', () async {
+    final terminal = _Terminal();
+    final app = _App();
+    terminal.onWrite = (bytes) {
+      if (bytes == _query) {
+        scheduleMicrotask(() {
+          terminal.source.add('a\x1b[200~paste\x1b[201~\x1b[?');
+          unawaited(
+            Future<void>.delayed(const Duration(milliseconds: 40), () {
+              terminal.source.add('31ub');
+            }),
+          );
+        });
+      }
+    };
+    final run = runApp(app.widget, terminal: terminal, exitProcess: false);
+    await _ready(terminal);
+    // The background answered: the frame did not wait for the keyboard.
+    expect(terminal.writes, isNot(contains(_push)));
+    await _until(() => terminal.writes.contains(_push));
+    expect(app.mounts, 1);
+    expect(app.keys, ['a', 'b']);
+    expect(app.pastes, ['paste']);
+    expect(terminal.writes.where((s) => s == _push), hasLength(1));
+    terminal.source.add('\x1b[?31u');
+    expect(terminal.writes.where((s) => s == _push), hasLength(1));
+    exitApp(app.context);
+    await run;
+    expect(terminal.writes.where((s) => s == _pop), hasLength(1));
+    expect(
+      terminal.writes.indexOf(_pop),
+      lessThan(terminal.writes.indexOf('leave')),
+    );
+    await terminal.close();
+  });
   test(
     'early picker input waits for layout focus and submits only once',
     () async {
@@ -192,7 +193,8 @@ void main() {
       final clock = Stopwatch()..start();
       final run = runApp(app.widget, terminal: terminal, exitProcess: false);
       await _ready(terminal);
-      expect(clock.elapsedMilliseconds, greaterThanOrEqualTo(90));
+      // The frame came on the background answer; the keyboard wait goes on.
+      await _until(() => clock.elapsedMilliseconds >= 120);
       terminal.source.add('\x1b[?1u\x1b[?1uz');
       expect(app.keys, ['z']);
       exitApp(app.context);
@@ -292,6 +294,8 @@ void main() {
           terminal.writes.indexOf('acquired'),
           lessThan(terminal.writes.lastIndexOf(_query)),
         );
+        // Resume asks the keyboard only; DA1 belongs to startup.
+        expect(terminal.writes.where((s) => s == '\x1b[c'), hasLength(1));
         expect(app.keys, isEmpty);
         exitApp(app.context);
         await run;

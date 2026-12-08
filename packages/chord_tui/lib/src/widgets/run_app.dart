@@ -29,6 +29,9 @@ const _askTimeout = Duration(milliseconds: 100);
 /// OSC 11 with `?`: asks the terminal for its background colour.
 const _askBackground = '\x1b]11;?\x07';
 const _askKeyboard = '\x1b[?u';
+// Primary device attributes (DA1): every terminal answers it, and in order,
+// so its reply first says the queries before it will not be answered.
+const _askAttributes = '\x1b[c';
 // Disambiguate escape codes and report alternate keys (1 | 4), as
 // OpenTUI pushes: a press names its key on the US layout too.
 const _pushKeyboard = '\x1b[>5u';
@@ -52,11 +55,15 @@ const _popKeyboard = '\x1b[<u';
 /// Changes are drawn at most once per frame, so a stream that updates
 /// state a thousand times a second still draws about sixty frames.
 ///
-/// Before the first frame it asks for the background (OSC 11) and kitty
-/// keyboard support concurrently, waiting at most 100 ms. A supported keyboard
-/// uses disambiguated keys until suspend/leave. Background falls back to
-/// `COLORFGBG`, then dark; [app] gets a
-/// [Theme] of [theme] if given, else the dark or light one for that
+/// At start it asks for the background (OSC 11), kitty keyboard support
+/// (`CSI ? u`) and the device attributes (DA1, `CSI c`). The first frame
+/// waits for the background only: until its answer, the DA1 reply (which
+/// every terminal sends after the answers it has), or 100 ms. The DA1 reply
+/// also ends the keyboard question as unsupported; a keyboard answer before
+/// it or the 100 ms, even after the first frame, turns on disambiguated keys
+/// until suspend/leave. On resume only the keyboard is asked, and nothing
+/// waits for it. Background falls back to `COLORFGBG`, then dark; [app] gets
+/// a [Theme] of [theme] if given, else the dark or light one for that
 /// background, and under `NO_COLOR` always [ThemeData.plain]. What was found
 /// is [Theme.backgroundOf] and [Theme.noColorOf]. [environment] is where
 /// those variables are read, the process's own by default.
@@ -85,10 +92,11 @@ Future<void> runApp(
   final env = environment ?? hostEnvironment;
   final noColor = (env['NO_COLOR'] ?? '').isNotEmpty;
   final answered = Completer<Brightness?>();
-  final keyboardReady = Completer<void>();
   Timer? keyboardTimer;
   bool keyboardAwaiting = false;
   bool keyboardPushed = false;
+  // Whether startup's DA1 is still unanswered; only that reply ends waits.
+  bool attributesAwaiting = false;
   bool inputStarted = false;
   // Keys that come while runApp waits for the answer, delivered once the
   // app is mounted; null from then on.
@@ -135,14 +143,13 @@ Future<void> runApp(
     if (!done.isCompleted) done.complete();
     maybeHost?.cancelPointerCapture();
     if (!answered.isCompleted) answered.complete(null);
-    if (!keyboardReady.isCompleted) keyboardReady.complete();
   }
 
   void stopKeyboard() {
     keyboardTimer?.cancel();
     keyboardTimer = null;
     keyboardAwaiting = false;
-    if (!keyboardReady.isCompleted) keyboardReady.complete();
+    attributesAwaiting = false;
     if (keyboardPushed) {
       keyboardPushed = false;
       term.write(_popKeyboard);
@@ -155,7 +162,6 @@ Future<void> runApp(
     keyboardTimer?.cancel();
     keyboardTimer = Timer(_askTimeout, () {
       keyboardAwaiting = false;
-      if (!keyboardReady.isCompleted) keyboardReady.complete();
     });
     term.write(_askKeyboard);
   }
@@ -170,12 +176,23 @@ Future<void> runApp(
           keyboardTimer = null;
           keyboardPushed = true;
           term.write(_pushKeyboard);
-          if (!keyboardReady.isCompleted) keyboardReady.complete();
         }
         continue;
       }
-      // Nothing asks for device attributes yet; a reply is never keys.
-      if (e is DeviceAttributesEvent) continue;
+      if (e is DeviceAttributesEvent) {
+        // Startup's DA1 answered after OSC 11 and CSI ? u: what has not
+        // answered by now is unsupported. Any other reply is dropped.
+        if (attributesAwaiting) {
+          attributesAwaiting = false;
+          if (!answered.isCompleted) answered.complete(null);
+          if (keyboardAwaiting) {
+            keyboardAwaiting = false;
+            keyboardTimer?.cancel();
+            keyboardTimer = null;
+          }
+        }
+        continue;
+      }
       if (e is OscEvent) {
         // The answer to runApp's question; any other reply, or one too
         // late, is dropped: an app has no use for it, and it must never
@@ -291,11 +308,12 @@ Future<void> runApp(
         inputStarted = true;
         term.write(_askBackground);
         askKeyboard();
+        attributesAwaiting = true;
+        term.write(_askAttributes);
         final asking = Timer(_askTimeout, () {
           if (!answered.isCompleted) answered.complete(null);
         });
         final fromTerminal = await answered.future;
-        await keyboardReady.future;
         asking.cancel();
         if (done.isCompleted) return;
         final background = resolveBackground(fromTerminal, env['COLORFGBG']);

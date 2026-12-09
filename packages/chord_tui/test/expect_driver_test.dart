@@ -201,11 +201,12 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('expect-identity-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final named = '${dir.path}/a) b (c';
-      File(
-        Process.runSync('sh', ['-c', 'command -v sleep']).stdout.trim(),
-      ).copySync(named);
+      // A script's process takes the script's name as its command and
+      // stays as it waits. A renamed copy of sleep would not do: a multi-call
+      // coreutils picks its program by name and exits at once (CHD-660).
+      File(named).writeAsStringSync('#!/bin/sh\nsleep 600 &\nwait\n');
       Process.runSync('chmod', ['+x', named]);
-      final run = runExpect(['-c', 'spawn -noecho {$named} 600; expect eof']);
+      final run = runExpect(['-c', 'spawn -noecho {$named}; expect eof']);
       run.ignore();
       final spawned = File('${lastExpectSpawns!.path}/spawned');
       var record = '';
@@ -232,6 +233,14 @@ void main() {
         }
       }
       expect(identity, recorded, reason: reason);
+      // The spawn runs under the odd name once it has exec'd.
+      var command = '';
+      for (var i = 0; i < 100 && command != 'a) b (c'; i++) {
+        if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 20));
+        final stat = File('/proc/$child/stat').readAsStringSync();
+        command = stat.substring(stat.indexOf('(') + 1, stat.lastIndexOf(')'));
+      }
+      expect(command, 'a) b (c');
     },
     skip: Platform.isLinux && hasExpect
         ? false

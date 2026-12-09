@@ -4924,7 +4924,10 @@ attributes libc saved at the first enter are kept for the terminal's whole
 life, and a resume after a failed restore never replaces them; a failed
 restore turns Dart's line input and echo back on as a best effort and is
 reported, and every later restore, at the next lend or the final leave,
-tries those first attributes again.
+tries those first attributes again. A restore that fails after the
+terminal hung up is not reported, as its flush failure is not (CTUI-73):
+on Linux the hung-up tty refuses the attributes, and the app must still
+exit 0.
 
 Measured on macOS arm64 under `dart compile exe`, 120x40 pty that answers
 the startup questions, medians of 15 interleaved runs, before and after:

@@ -592,7 +592,9 @@ class StdioTerminal extends Terminal {
       try {
         _restore();
       } catch (error, stack) {
-        failures.add((error, stack));
+        // A terminal that hung up has no attributes left to restore, and no
+        // one to tell (CTUI-73).
+        if (!_hungUp) failures.add((error, stack));
       }
     }
     _throwFailures(failures);

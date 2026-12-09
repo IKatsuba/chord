@@ -475,8 +475,8 @@ test/fixtures/run_app_signal*.dart isolated termination-signal fixtures
 test/expect_*test.dart       driver drain, launch failure and PID reuse guards
 test/fixtures/expect_driver.dart expect driver and spawned-program cleanup
 test/terminal_flush*_test.dart bounded output flush, mode restoration and reuse
-test/terminal_hangup*_test.dart SIGHUP exit and flush-error boundaries
-test/fixtures/terminal_hangup*.dart pty hangup and flush-failure fixtures
+test/terminal_hangup*_test.dart SIGHUP exit and flush/restore error boundaries
+test/fixtures/terminal_hangup*.dart pty hangup and flush/restore failures
 test/terminal_open_url*_test.dart platform and WSL link opening
 test/terminal_open_url_detached_test.dart detached opener and start failures
 test/fixtures/open_url_detached.dart app terminal with fake system openers
@@ -876,12 +876,13 @@ The app lives under `lib/`, with snake_case file names;
   compare libc with `stty` and cover fallbacks, restore retries, exit and
   editor handoffs. Errors from `StdioTerminal`'s own tty input count as a
   hangup; supplied and non-tty inputs still report errors. If its own tty
-  input ends and flushing fails,
-  that failure is suppressed: with `handleSignals`, `runApp` re-raises SIGHUP;
-  without it, it waits up to two seconds for the embedder's handler before
-  its usual exit.
+  input ends and flushing fails, the hangup is confirmed and flush and tty
+  restore failures are suppressed. With `handleSignals`, `runApp` re-raises
+  SIGHUP; without it, it waits up to two seconds for the embedder's handler
+  before its usual exit.
   Re-raised HUP, INT and TERM get 500 ms for delivery before fallback exit
-  `128 + signal number`. Supplied or non-tty input keeps flush-error reporting.
+  `128 + signal number`. Without a confirmed hangup, flush and tty restore
+  failures are reported, including with supplied or non-tty input.
   The framework's `compile` tag checks demo SIGHUP when its pty closes.
   Services editor pty cases skip on Linux: after the editor returns,
   dart:io can stall the window until the next key (CHD-647).
@@ -918,10 +919,11 @@ The app lives under `lib/`, with snake_case file names;
   elsewhere even with `--run-skipped`. Release commands,
   including `--dry-run`, authenticate npm and may submit to Apple: only the
   maintainer runs them; teams may inspect `--help`. CI runs on Ubuntu:
-  analyze both packages, format, actionlint, three shards per suite, both
-  compile tags with `expect`, and the npm shim with Node 22.13. It builds
-  linux-x64 natively and cross-compiles linux-arm64; `check` requires every
-  job to pass. Darwin builds belong to the maintainer's local release.
+  analyze both packages, format, actionlint, three shards per suite with
+  `expect` for untagged pty cases, both compile tags with `expect`, and the
+  npm shim with Node 22.13. It builds linux-x64 natively and cross-compiles
+  linux-arm64; `check` requires every job to pass. Darwin builds belong to
+  the maintainer's local release.
 - The site has VM tests for responsive pages, live chord fixtures, articles,
   generated source drift and all three recording sizes.
   Its `compile` tag builds the static folder; its `browser` tag drives

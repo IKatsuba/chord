@@ -54,6 +54,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: 3.13.5
+      - run: sudo apt-get update && sudo apt-get install -y expect
       - run: dart pub get
         working-directory: packages/chord_tui
       - run: dart pub get

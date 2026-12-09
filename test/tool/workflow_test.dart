@@ -104,13 +104,14 @@ void main() {
     expect(steps('static').last['uses'], 'docker://rhysd/actionlint:1.7.7');
   });
 
-  test("tests runs each package's shard of three through tool/shards.dart, "
-      'under pipefail', () {
+  test("tests installs expect and runs each package's shard of three through "
+      'tool/shards.dart, under pipefail', () {
     final tests = jobs['tests'] as YamlMap;
     final strategy = tests['strategy'] as YamlMap;
     expect(strategy['fail-fast'], isFalse);
     expect((strategy['matrix'] as YamlMap)['shard'], [1, 2, 3]);
     expect(runs('tests'), [
+      'sudo apt-get update && sudo apt-get install -y expect',
       'dart pub get @ packages/chord_tui',
       'dart pub get',
       r'dart run tool/shards.dart --package=. --shard=${{ matrix.shard }}/3 '
@@ -119,7 +120,7 @@ void main() {
           r'--shard=${{ matrix.shard }}/3 | (cd packages/chord_tui && xargs '
           'dart test)',
     ]);
-    for (final step in steps('tests').where((s) => s['run'] != null).skip(2)) {
+    for (final step in steps('tests').where((s) => s['run'] != null).skip(3)) {
       expect(step['shell'], 'bash', reason: 'bash runs it with pipefail');
     }
   });

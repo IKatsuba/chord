@@ -215,6 +215,22 @@ void main() {
         record = spawned.readAsStringSync().trim();
       }
       final [child, recorded] = record.split(' ').map(int.parse).toList();
+      // Read once the spawn runs under the odd name, so spawnIdentity parses
+      // a stat line whose command holds spaces and parentheses.
+      var command = '';
+      for (var i = 0; i < 100 && command != 'a) b (c'; i++) {
+        if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 20));
+        try {
+          final stat = File('/proc/$child/stat').readAsStringSync();
+          command = stat.substring(
+            stat.indexOf('(') + 1,
+            stat.lastIndexOf(')'),
+          );
+        } on FileSystemException {
+          // Gone: the identity check below says why.
+          break;
+        }
+      }
       final identity = spawnIdentity(child);
       var reason = '';
       if (identity != recorded) {
@@ -233,13 +249,6 @@ void main() {
         }
       }
       expect(identity, recorded, reason: reason);
-      // The spawn runs under the odd name once it has exec'd.
-      var command = '';
-      for (var i = 0; i < 100 && command != 'a) b (c'; i++) {
-        if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 20));
-        final stat = File('/proc/$child/stat').readAsStringSync();
-        command = stat.substring(stat.indexOf('(') + 1, stat.lastIndexOf(')'));
-      }
       expect(command, 'a) b (c');
     },
     skip: Platform.isLinux && hasExpect

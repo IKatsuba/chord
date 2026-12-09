@@ -4897,3 +4897,40 @@ timeout, were the other options, not taken.
 Measured on macOS arm64 under `dart compile exe`, 120x40 pty, medians of
 15: chord's start page 142-144 ms before and 38-39 ms after when the
 terminal does not answer both questions; 47 and 39 ms when it does.
+
+## CHD-656: raw mode through libc, `stty` as the fallback (Q457)
+
+This supersedes "Raw mode through `stty`" for how raw mode is taken; what
+it turns off is unchanged. Taking the terminal ran `sh -c 'stty -g'` and
+`sh -c 'stty raw -echo'` on `/dev/tty`, and giving it back one more: two
+spawns, about 19 ms, before every first frame and every resume from an
+editor, and about 9 ms at every exit. The Dart runtime's own start, about
+15 ms on an empty program, is the rest of the floor and cannot be cut.
+
+The owner chose, on Q457, the framework's own termios binding through
+`dart:ffi`, beside the FIONREAD one (CTUI-40): `tcgetattr` on `/dev/tty`
+saved as opaque bytes, raw set as each platform's `stty raw -echo` sets it
+(on macOS `cfmakeraw` with CS8, on Linux GNU coreutils' raw: every input
+flag, output processing, signals, canonical input and echo off), and the
+saved bytes given back with `tcsetattr`, then FIONREAD on macOS when the
+saved state had PENDIN clear. Tests compare `stty -g` after each with what
+`stty raw -echo` gives. When libc cannot save or set raw, `StdioTerminal`
+falls back to the two `stty` spawns, then to Dart's own modes, as before.
+On Q458 the agent lookups on PATH before the start page stay as they are.
+
+A libc restore can fail, and there is no `stty -g` to fall back on: saving
+one at startup would bring the spawn back. The lead settled that the
+attributes libc saved at the first enter are kept for the terminal's whole
+life, and a resume after a failed restore never replaces them; a failed
+restore turns Dart's line input and echo back on as a best effort and is
+reported, and every later restore, at the next lend or the final leave,
+tries those first attributes again. A restore that fails after the
+terminal hung up is not reported, as its flush failure is not (CTUI-73):
+on Linux the hung-up tty refuses the attributes, and the app must still
+exit 0.
+
+Measured on macOS arm64 under `dart compile exe`, 120x40 pty that answers
+the startup questions, medians of 15 interleaved runs, before and after:
+the first frame 36.9 to 17.1 ms for a one-screen app and 51.1 to 29.4 ms
+for chord's start page; from Ctrl+C to the process's exit 17.6 to 2.2 ms
+and 24.6 to 3.9 ms.

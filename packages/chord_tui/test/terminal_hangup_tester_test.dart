@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'fixtures/expect_driver.dart';
+
 void main() {
   final hasPty = !Platform.isWindows && File('/usr/bin/expect').existsSync();
   group('tester: hangup suppression requires own tty EOF', () {
@@ -69,6 +71,48 @@ exit [lindex \$result 3]
         expect(await process.exitCode, 0, reason: await err);
         expect(await out, contains('NARROW_PASS=$scenario'));
       });
+    }
+  });
+
+  group('tester: restore failures require a confirmed hangup', () {
+    for (final timeout in [false, true]) {
+      for (final (columns, rows) in [(80, 24), (120, 40)]) {
+        test('flush times out: $timeout, ${columns}x$rows', () async {
+          final dir = await Directory.systemTemp.createTemp('hangup-restore-');
+          addTearDown(() => dir.delete(recursive: true));
+          final output = '${dir.path}/seen';
+          final result = await runExpect([
+            '-c',
+            '''
+set timeout 20
+spawn -noecho ${Platform.resolvedExecutable} run test/fixtures/terminal_hangup_restore_tester.dart ${timeout ? 'timeout' : 'success'} $output
+stty rows $rows columns $columns < \$spawn_out(slave,name)
+expect {
+  RESTORE_READY {}
+  timeout {exit 90}
+  eof {exit 91}
+}
+close
+for {set i 0} {\$i < 100 && ![file exists $output]} {incr i} {
+  after 50
+}
+if {![file exists $output]} {exit 92}
+catch wait result
+exit [lindex \$result 3]
+''',
+          ]);
+          expect(
+            result.exitCode,
+            0,
+            reason: '${result.stdout}${result.stderr}',
+          );
+          expect(File(output).readAsLinesSync(), [
+            'RESTORES=1',
+            'HUNG_UP=$timeout',
+            'ERROR=${timeout ? 'null' : 'The terminal attributes could not be restored.'}',
+          ]);
+        }, skip: hasPty ? false : 'POSIX and expect are required');
+      }
     }
   });
 }

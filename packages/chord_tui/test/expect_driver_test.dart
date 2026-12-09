@@ -214,7 +214,24 @@ void main() {
         record = spawned.readAsStringSync().trim();
       }
       final [child, recorded] = record.split(' ').map(int.parse).toList();
-      expect(spawnIdentity(child), recorded);
+      final identity = spawnIdentity(child);
+      var reason = '';
+      if (identity != recorded) {
+        // A spawn that is gone ends the driver's `expect eof`; its output
+        // says why (CHD-660).
+        try {
+          final driver = await run.timeout(const Duration(seconds: 5));
+          reason =
+              'driver exit ${driver.exitCode}\n'
+              'stdout: ${driver.stdout}\n'
+              'stderr: ${driver.stderr}';
+        } on TimeoutException {
+          reason = 'the driver was still running';
+        } catch (error) {
+          reason = 'the driver failed: $error';
+        }
+      }
+      expect(identity, recorded, reason: reason);
     },
     skip: Platform.isLinux && hasExpect
         ? false

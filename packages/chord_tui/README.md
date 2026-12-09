@@ -68,6 +68,8 @@ Super/Command+Left/Right and Alt+A/Alt+E move to the displayed row's start/end. 
 
 `TextAreaController.selection` is a `TextSelection` in grapheme offsets; `selectedText` reads it and moves with `select: true` extend it. Typing, paste, character and word deletes replace it. Plain horizontal moves collapse it to an edge; vertical moves clear it before moving. `TextArea.selectionStyle` overrides `Theme.selection` over the text's own styles. No copy key is bound.
 
+On macOS and Linux, `StdioTerminal` sets raw mode through libc, falling back to `stty`, then Dart's input modes. It keeps the original terminal attributes across editor handoffs; a failed libc restore is retried at the next handoff or exit and reported unless its own tty input has ended and flushing also fails.
+
 `Terminal.setUserVariable(name, value)` sets an OSC 1337 user variable; `StdioTerminal` forwards it through tmux. Names must be nonempty and contain only ASCII letters, digits and underscores. `userVariableBytes` builds the sequence with a base64 UTF-8 value; `tmuxPassthrough` wraps bytes for tmux with `allow-passthrough` enabled.
 
 `FilledButton` and `OutlinedButton` take an `action` id from an ancestor `Actions`; `Actions.maybeBindingOf(context, id)` reads its current binding. Buttons show the rebound shortcut; `dense: true` puts it inside a one-row face. `Link` opens a URI or invokes an action. Set `canRequestFocus: false` on buttons and links when their containing list owns focus. `Box` and `DecoratedBox` accept `titleStyle` separately from their border style.

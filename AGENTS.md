@@ -112,6 +112,8 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   # System Chrome; CHROME overrides its path:
   dart test -t browser --run-skipped
   dart test test/run_app_test.dart    # startup and drawing failure cleanup
+  dart test test/tty_modes*_test.dart # libc raw mode and exact restore
+  dart test test/terminal_raw*_test.dart # raw mode, fallbacks and lifecycle
   dart test test/input_device_attributes*_test.dart # DA1 reply parsing
   dart test test/run_app_device_attributes*_test.dart # startup wait and DA1
   dart test test/run_app_signal*_test.dart # signal exits and ignored fallback
@@ -414,6 +416,7 @@ lib/src/web/web_terminal.dart page terminal, clipboard, links and title
 lib/src/terminal/host_terminal.dart host callbacks, modes and restoration
 lib/src/terminal/process_*.dart native and web runApp exit/reporting
 lib/src/terminal/settle_input_*.dart native input settling and web stub
+lib/src/terminal/tty_modes*.dart libc raw mode, restore, fallbacks and web stub
 lib/src/foundation/playback.dart recorded screens and playback reducer
 lib/src/widgets/playback.dart Playback, PlaybackController and PlaybackBar
 lib/src/widgets/key_help.dart KeyHelp and embedded KeyHelpBoundary
@@ -450,6 +453,10 @@ test/main_example_test.dart package example folding and keys
 test/host_terminal*_test.dart host input, modes, restoration and reuse
 test/process_io_test.dart native failure reporting
 test/run_app_failure_tester_test.dart runApp cleanup failures
+test/tty_modes*_test.dart libc raw mode matches stty, exact restore
+test/fixtures/tty_modes*.dart isolated termios and input fixtures
+test/terminal_raw*_test.dart raw mode, fallbacks and lifecycle restoration
+test/fixtures/terminal_raw*.dart isolated raw mode and fallback fixtures
 test/input_device_attributes*_test.dart DA1 parsing and stream boundaries
 test/run_app_device_attributes*_test.dart startup wait and DA1 ownership
 test/run_app*wasm*test.dart Wasm builds and exit paths through Node
@@ -468,8 +475,8 @@ test/fixtures/run_app_signal*.dart isolated termination-signal fixtures
 test/expect_*test.dart       driver drain, launch failure and PID reuse guards
 test/fixtures/expect_driver.dart expect driver and spawned-program cleanup
 test/terminal_flush*_test.dart bounded output flush, mode restoration and reuse
-test/terminal_hangup*_test.dart SIGHUP exit and flush-error boundaries
-test/fixtures/terminal_hangup*.dart pty hangup and flush-failure fixtures
+test/terminal_hangup*_test.dart SIGHUP exit and flush/restore error boundaries
+test/fixtures/terminal_hangup*.dart pty hangup and flush/restore failures
 test/terminal_open_url*_test.dart platform and WSL link opening
 test/terminal_open_url_detached_test.dart detached opener and start failures
 test/fixtures/open_url_detached.dart app terminal with fake system openers
@@ -864,15 +871,18 @@ The app lives under `lib/`, with snake_case file names;
   session teardown fixtures use cached kernel snapshots built once in
   `setUpAll`, under the runner's fixed 12-minute setup limit. Cases keep
   their runtime budgets; compilation does not consume them.
-- Terminal flush and hangup tests use POSIX ptys and `expect` to check
-  bounded release, mode restoration, reuse and SIGHUP exit. Errors from
-  `StdioTerminal`'s own tty input count as a hangup; supplied and non-tty
-  inputs still report errors. If its own tty input ends and flushing fails,
-  that failure is suppressed: with `handleSignals`, `runApp` re-raises SIGHUP;
-  without it, it waits up to two seconds for the embedder's handler before
-  its usual exit.
+- Raw-mode, flush and hangup tests use POSIX ptys and `expect` to check
+  bounded release, mode restoration, reuse and SIGHUP exit. Raw-mode cases
+  compare libc with `stty` and cover fallbacks, restore retries, exit and
+  editor handoffs. Errors from `StdioTerminal`'s own tty input count as a
+  hangup; supplied and non-tty inputs still report errors. If its own tty
+  input ends and flushing fails, the hangup is confirmed and flush and tty
+  restore failures are suppressed. With `handleSignals`, `runApp` re-raises
+  SIGHUP; without it, it waits up to two seconds for the embedder's handler
+  before its usual exit.
   Re-raised HUP, INT and TERM get 500 ms for delivery before fallback exit
-  `128 + signal number`. Supplied or non-tty input keeps flush-error reporting.
+  `128 + signal number`. Without a confirmed hangup, flush and tty restore
+  failures are reported, including with supplied or non-tty input.
   The framework's `compile` tag checks demo SIGHUP when its pty closes.
   Services editor pty cases skip on Linux: after the editor returns,
   dart:io can stall the window until the next key (CHD-647).
@@ -909,10 +919,11 @@ The app lives under `lib/`, with snake_case file names;
   elsewhere even with `--run-skipped`. Release commands,
   including `--dry-run`, authenticate npm and may submit to Apple: only the
   maintainer runs them; teams may inspect `--help`. CI runs on Ubuntu:
-  analyze both packages, format, actionlint, three shards per suite, both
-  compile tags with `expect`, and the npm shim with Node 22.13. It builds
-  linux-x64 natively and cross-compiles linux-arm64; `check` requires every
-  job to pass. Darwin builds belong to the maintainer's local release.
+  analyze both packages, format, actionlint, three shards per suite with
+  `expect` for untagged pty cases, both compile tags with `expect`, and the
+  npm shim with Node 22.13. It builds linux-x64 natively and cross-compiles
+  linux-arm64; `check` requires every job to pass. Darwin builds belong to
+  the maintainer's local release.
 - The site has VM tests for responsive pages, live chord fixtures, articles,
   generated source drift and all three recording sizes.
   Its `compile` tag builds the static folder; its `browser` tag drives

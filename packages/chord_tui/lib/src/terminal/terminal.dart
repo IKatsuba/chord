@@ -6,6 +6,7 @@ import '../foundation/geometry.dart';
 import 'clipboard_image.dart';
 import 'open_url.dart';
 import 'settle_input_stub.dart' if (dart.library.ffi) 'settle_input_ffi.dart';
+import 'tty_modes.dart';
 
 /// Whether an app currently owns its terminal or has lent it to a child.
 enum TerminalState {
@@ -361,6 +362,14 @@ class StdioTerminal extends Terminal {
   Future<void>? _closing;
   bool _closed = false;
 
+  // The tty's attributes from the first enter, kept for the terminal's
+  // life: a resume after a failed restore must not save the altered state
+  // in their place (CHD-656).
+  TtyModes? _ttyModes;
+  // Raw now came from [_ttyModes] through libc.
+  bool _libcRaw = false;
+  // A libc restore failed and [_ttyModes] is not yet given back.
+  bool _restoreOwed = false;
   String? _savedStty;
   bool _linefeedIsEnter = false;
 
@@ -583,7 +592,9 @@ class StdioTerminal extends Terminal {
       try {
         _restore();
       } catch (error, stack) {
-        failures.add((error, stack));
+        // A terminal that hung up has no attributes left to restore, and no
+        // one to tell (CTUI-73).
+        if (!_hungUp) failures.add((error, stack));
       }
     }
     _throwFailures(failures);
@@ -654,10 +665,20 @@ class StdioTerminal extends Terminal {
     );
   });
 
+  // Raw mode through libc first: two `stty` spawns cost about 20 ms of
+  // startup and resume (CHD-656). `stty`, then Dart's own modes, remain for
+  // when libc cannot reach the tty.
   void _setRaw() {
+    _libcRaw = false;
     _savedStty = null;
     _linefeedIsEnter = false;
     if (!Platform.isWindows) {
+      final binding = ttyModesBinding;
+      final modes = _ttyModes ??= binding.save();
+      if (modes != null && binding.makeRaw(modes)) {
+        _libcRaw = true;
+        return;
+      }
       final saved = Process.runSync('sh', ['-c', 'stty -g < /dev/tty']);
       if (saved.exitCode == 0) {
         _savedStty = (saved.stdout as String).trim();
@@ -675,6 +696,20 @@ class StdioTerminal extends Terminal {
   }
 
   void _restore() {
+    final modes = _ttyModes;
+    if (_libcRaw && modes != null) {
+      _libcRaw = false;
+      // Restore settles macOS's PENDIN itself (CTUI-40).
+      if (ttyModesBinding.restore(modes)) {
+        _restoreOwed = false;
+        return;
+      }
+      // Line input and echo at least, and every later restore tries the
+      // first enter's attributes again.
+      _restoreOwed = true;
+      _restoreLineModes();
+      throw StateError('The terminal attributes could not be restored.');
+    }
     final saved = _savedStty;
     if (saved != null) {
       final restored = Process.runSync('sh', ['-c', 'stty $saved < /dev/tty']);
@@ -691,8 +726,21 @@ class StdioTerminal extends Terminal {
           settlePendingInput();
         }
       }
-      return;
+    } else {
+      _restoreLineModes();
     }
+    // `stty -g` saved what a failed restore left; the first enter's
+    // attributes are still owed.
+    if (_restoreOwed && modes != null) {
+      if (!ttyModesBinding.restore(modes)) {
+        _restoreLineModes();
+        throw StateError('The terminal attributes could not be restored.');
+      }
+      _restoreOwed = false;
+    }
+  }
+
+  void _restoreLineModes() {
     try {
       stdin.lineMode = true;
       stdin.echoMode = true;

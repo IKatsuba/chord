@@ -6,6 +6,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/acp/connection.dart';
 import 'package:chord/cli.dart';
 import 'package:chord/session/agent_state.dart';
@@ -145,8 +147,17 @@ int _instructionRows(Size size) {
   return instructionLines(team, size.width - 4 - 5).length;
 }
 
-/// Lets a file read under way come back and the window draw it.
-Future<void> _read(WidgetTester t) async {
+/// Disk-backed cases wait for their own asserted result. Calls without a
+/// predicate belong to the unchanged, explicitly controlled-future cases.
+Future<void> _read(
+  WidgetTester t, {
+  bool Function()? done,
+  String? description,
+}) async {
+  if (done != null) {
+    await pumpUntil(done, tester: t, description: description!);
+    return;
+  }
   for (var i = 0; i < 20; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
     await t.pump();
@@ -225,76 +236,105 @@ void main() {
         );
       }
 
-      testWidgets('tiny resize records the CTUI-97 selection reset at $size', (
-        t,
-      ) async {
-        await _window(t, size);
-        await t.type('/team');
-        await t.press('enter');
-        await _read(t);
-        await t.press('down');
-        await settle(t);
-        expect(_screen(t), contains('❯ 2. triage'));
-        for (final room in [
-          const Size(0, 1),
-          const Size(1, 1),
-          const Size(30, 12),
-          size,
-        ]) {
-          await t.resize(room);
-        }
-        await settle(t);
-        expect(_screen(t), contains('fix triage'));
-        // CTUI-97: preserve today's remount reset and stale hint until
-        // the follow-up; the lead explicitly deferred this parity slip.
-        expect(_screen(t), contains('❯ 1. bugfix'));
-        await t.press('enter');
-        await settle(t);
-        expect(_pickerShown(t), isFalse);
-        expect(_screen(t), contains('/team run bugfix'));
-        expect(_screen(t), isNot(contains('/team run triage')));
-        expect(_rows(t), isNot(contains(' › /team')));
-      });
+      delayedIoWidgets(
+        'tiny resize records the CTUI-97 selection reset at $size',
+        (t, io) async {
+          await _window(t, size);
+          await t.type('/team');
+          await t.press('enter');
+          await _read(
+            t,
+            done: () => _pickerShown(t),
+            description: 'the team picker rows to load',
+          );
+          await t.press('down');
+          await pumpUntil(
+            () => _screen(t).contains('❯ 2. triage'),
+            tester: t,
+            description: 'the second team to be highlighted',
+          );
+          expect(_screen(t), contains('❯ 2. triage'));
+          for (final room in [
+            const Size(0, 1),
+            const Size(1, 1),
+            const Size(30, 12),
+            size,
+          ]) {
+            await t.resize(room);
+          }
+          await pumpUntil(
+            () => _screen(t).contains('fix triage'),
+            tester: t,
+            description: 'the restored team selection hint',
+          );
+          expect(_screen(t), contains('fix triage'));
+          // CTUI-97: preserve today's remount reset and stale hint until
+          // the follow-up; the lead explicitly deferred this parity slip.
+          expect(_screen(t), contains('❯ 1. bugfix'));
+          await t.press('enter');
+          await pumpUntil(
+            () => _screen(t).contains('/team run bugfix') && !_pickerShown(t),
+            tester: t,
+            description: 'the picked team run draft to replace the picker',
+          );
+          expect(_pickerShown(t), isFalse);
+          expect(_screen(t), contains('/team run bugfix'));
+          expect(_screen(t), isNot(contains('/team run triage')));
+          expect(_rows(t), isNot(contains(' › /team')));
+        },
+      );
     }
   });
 
   for (final size in const [Size(120, 40), Size(80, 24)]) {
-    testWidgets("/team show folds a body with a fence holding a blank line "
-        "and inline code holding __ as its Markdown draws them at $size", (
-      t,
-    ) async {
-      const body = '# Fenced\n\n```\nfirst\n\nthird\n```\n\nKeep `a__b` whole.';
-      final team = _bugfixFile.replaceFirst(
-        RegExp(r'\n---\n[\s\S]*$'),
-        '\n---\n\n$body\n',
-      );
-      await _window(t, size, more: {'fenced': team});
-      await t.type('/team show fenced');
-      await t.press('enter');
-      await _read(t);
-      final rows = _rows(t);
-      expect(rows, contains('      Fenced'));
-      // The fence is one block: its blank row does not end the preview's
-      // block, and its third line is not in the preview at all.
-      expect(rows.any((row) => row.contains('third')), isFalse);
-      expect(rows.any((row) => row.contains('a__b')), isFalse);
-      // Heading 1, the fence's box 5, the paragraph 1, a blank row between
-      // each: 9 rows; the instructions, a blank row and those, against a
-      // blank row and the preview.
-      final keep = size.height >= 30 ? 3 : 1;
-      final whole = _instructionRows(size) + 1 + 9;
-      expect(
-        rows,
-        contains('      … +${whole - 1 - keep} lines (ctrl+o to expand)'),
-      );
-      await t.press('ctrl+o');
-      await settle(t);
-      // Opened, the body whole: the fence's blank row kept inside its
-      // box, and a__b as written.
-      final opened = _rows(t);
-      expect(opened.any((row) => row.contains('third')), isTrue);
-      expect(opened.any((row) => row.contains('Keep a__b whole.')), isTrue);
-    });
+    delayedIoWidgets(
+      "/team show folds a body with a fence holding a blank line "
+      "and inline code holding __ as its Markdown draws them at $size",
+      (t, io) async {
+        const body =
+            '# Fenced\n\n```\nfirst\n\nthird\n```\n\nKeep `a__b` whole.';
+        final team = _bugfixFile.replaceFirst(
+          RegExp(r'\n---\n[\s\S]*$'),
+          '\n---\n\n$body\n',
+        );
+        await _window(t, size, more: {'fenced': team});
+        await t.type('/team show fenced');
+        await t.press('enter');
+        await _read(
+          t,
+          done: () => _rows(t).contains('      Fenced'),
+          description: 'the fenced team preview to load',
+        );
+        final rows = _rows(t);
+        expect(rows, contains('      Fenced'));
+        // The fence is one block: its blank row does not end the preview's
+        // block, and its third line is not in the preview at all.
+        expect(rows.any((row) => row.contains('third')), isFalse);
+        expect(rows.any((row) => row.contains('a__b')), isFalse);
+        // Heading 1, the fence's box 5, the paragraph 1, a blank row between
+        // each: 9 rows; the instructions, a blank row and those, against a
+        // blank row and the preview.
+        final keep = size.height >= 30 ? 3 : 1;
+        final whole = _instructionRows(size) + 1 + 9;
+        expect(
+          rows,
+          contains('      … +${whole - 1 - keep} lines (ctrl+o to expand)'),
+        );
+        await t.press('ctrl+o');
+        await pumpUntil(
+          () =>
+              _rows(t).any((row) => row.contains('third')) &&
+              _screen(t).contains('Keep a__b whole.'),
+          tester: t,
+          description: 'the unfolded team body to be drawn',
+        );
+        // Opened, the body whole: the fence's blank row kept inside its
+        // box, and a__b as written.
+        final opened = _rows(t);
+        expect(opened.any((row) => row.contains('third')), isTrue);
+        expect(opened.any((row) => row.contains('Keep a__b whole.')), isTrue);
+      },
+    );
 
     for (final (crossed, replaced) in [
       ('/clear', 'm'),
@@ -396,65 +436,93 @@ void main() {
       expect(_screen(t), contains('Describe, keep and run teams of agents'));
     });
 
-    testWidgets('/team lists the saved teams, a broken file with its problem, '
-        'and Enter puts a run of the highlighted team in the draft at '
-        '$size', (t) async {
-      await _window(t, size);
-      await t.type('/team');
-      await t.press('enter');
-      await _read(t);
-      final screen = _screen(t);
-      expect(screen, contains('Teams'));
-      expect(screen, contains('Saved for this project in .chord/teams.'));
-      expect(
-        _rows(
+    delayedIoWidgets(
+      '/team lists the saved teams, a broken file with its problem, '
+      'and Enter puts a run of the highlighted team in the draft at '
+      '$size',
+      (t, io) async {
+        await _window(t, size);
+        await t.type('/team');
+        await t.press('enter');
+        await _read(
           t,
-        ).where((row) => row.contains('. bugfix') || row.contains('. triage')),
-        _pickerRows(size),
-      );
-      expect(screen, contains('Enter to hand it a job'));
-      // The command stands while the picker is open.
-      expect(_rows(t), contains(' › /team'));
-      await t.press('enter');
-      await settle(t);
-      expect(_screen(t), isNot(contains('Teams ')));
-      expect(_screen(t), contains('/team run bugfix'));
-      // And goes with it, as the original's.
-      expect(_rows(t), isNot(contains(' › /team')));
-    });
+          done: () => _screen(t).contains('Enter to hand it a job'),
+          description: 'the saved team picker and its hint',
+        );
+        final screen = _screen(t);
+        expect(screen, contains('Teams'));
+        expect(screen, contains('Saved for this project in .chord/teams.'));
+        expect(
+          _rows(t).where(
+            (row) => row.contains('. bugfix') || row.contains('. triage'),
+          ),
+          _pickerRows(size),
+        );
+        expect(screen, contains('Enter to hand it a job'));
+        // The command stands while the picker is open.
+        expect(_rows(t), contains(' › /team'));
+        await t.press('enter');
+        await pumpUntil(
+          () => _screen(t).contains('/team run bugfix') && !_pickerShown(t),
+          tester: t,
+          description: 'the highlighted team run draft',
+        );
+        expect(_screen(t), isNot(contains('Teams ')));
+        expect(_screen(t), contains('/team run bugfix'));
+        // And goes with it, as the original's.
+        expect(_rows(t), isNot(contains(' › /team')));
+      },
+    );
 
-    testWidgets('Esc closes the teams picker at $size', (t) async {
+    delayedIoWidgets('Esc closes the teams picker at $size', (t, io) async {
       await _window(t, size);
       await t.type('/team');
       await t.press('enter');
-      await _read(t);
+      await _read(
+        t,
+        done: () => _screen(t).contains('Enter to hand it a job'),
+        description: 'the teams picker to finish loading before Esc',
+      );
       expect(_screen(t), contains('Enter to hand it a job'));
       await t.press('esc');
-      await settle(t);
+      // Esc closes synchronously; the read above has already finished.
       expect(_screen(t), isNot(contains('Enter to hand it a job')));
       expect(_rows(t), isNot(contains(' › /team')));
     });
 
-    testWidgets('/team show offers the teams it can run by name at $size', (
-      t,
-    ) async {
-      await _window(t, size);
-      await t.type('/team show ');
-      await _read(t);
-      await t.type('b');
-      await settle(t);
-      final screen = _screen(t);
-      expect(screen, contains('bugfix'));
-      expect(screen, isNot(contains('triage')));
-    });
+    delayedIoWidgets(
+      '/team show offers the teams it can run by name at $size',
+      (t, io) async {
+        await _window(t, size);
+        await t.type('/team show ');
+        await _read(
+          t,
+          done: () => _screen(t).contains('bugfix'),
+          description: 'the runnable bugfix team completion to load',
+        );
+        await t.type('b');
+        await pumpUntil(
+          () => _screen(t).contains('bugfix') && !_screen(t).contains('triage'),
+          tester: t,
+          description: 'the filtered bugfix completion',
+        );
+        final screen = _screen(t);
+        expect(screen, contains('bugfix'));
+        expect(screen, isNot(contains('triage')));
+      },
+    );
 
-    testWidgets("/team show draws a saved team: its file, its description, "
-        'its table and its body folded at $size', (t) async {
+    delayedIoWidgets("/team show draws a saved team: its file, its description, "
+        'its table and its body folded at $size', (t, io) async {
       await _window(t, size);
       await t.type('/team show bugfix');
       // The highlighted name runs the command on it.
       await t.press('enter');
-      await _read(t);
+      await _read(
+        t,
+        done: () => _rows(t).contains('   ⎿  bugfix · .chord/teams/bugfix.md'),
+        description: 'the saved bugfix team preview',
+      );
       final rows = _rows(t);
       expect(rows, contains(' › /team show bugfix'));
       expect(rows, contains('   ⎿  bugfix · .chord/teams/bugfix.md'));
@@ -486,20 +554,31 @@ void main() {
       expect((style.isBold, style.isUnderline), (true, true));
     });
 
-    testWidgets('/team refusals are said under the command at $size', (
+    delayedIoWidgets('/team refusals are said under the command at $size', (
       t,
+      io,
     ) async {
       await _window(t, size);
       await t.type('/team stop bugfix');
       await t.press('enter');
-      await _read(t);
+      await _read(
+        t,
+        done: () => _screen(t).contains('No run named bugfix is open'),
+        description: 'the missing team run refusal',
+      );
       expect(
         _screen(t),
         contains('No run named bugfix is open · the list under the prompt'),
       );
       await t.type('/team edit bugfix');
       await t.press('enter');
-      await _read(t);
+      await _read(
+        t,
+        done: () => _screen(
+          t,
+        ).contains('/team has no edit; it takes list, new, show, run or stop'),
+        description: 'the unsupported team edit refusal',
+      );
       // Under the typed line, as the original draws what /team says.
       expect(
         _rows(t),
@@ -509,7 +588,13 @@ void main() {
       );
       await t.type('/team show triage');
       await t.press('enter');
-      await _read(t);
+      await _read(
+        t,
+        done: () => _screen(
+          t,
+        ).contains('.chord/teams/triage.md is not a team chord can run:'),
+        description: 'the malformed team file refusal',
+      );
       expect(
         _screen(t),
         contains('.chord/teams/triage.md is not a team chord can run:'),

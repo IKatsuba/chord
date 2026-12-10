@@ -1,14 +1,14 @@
-import 'dart:async';
 import 'dart:io';
+
+import '../../fixtures/async_completion.dart';
 
 import 'package:chord/ui/app/window.dart';
 import 'package:chord/ui/prompt/prompt.dart' show endOf;
 import 'package:chord_tui/chord_tui.dart';
-import 'package:chord_tui/testing.dart';
 import 'package:test/test.dart';
 
 import 'editor_window_test.dart'
-    show EditorTerminal, connection, plainLaunch, settle, window;
+    show EditorTerminal, connection, plainLaunch, window;
 
 class _ControlledEditor extends EditorTerminal {
   _ControlledEditor({
@@ -17,7 +17,6 @@ class _ControlledEditor extends EditorTerminal {
     this.throwAfter = false,
   });
   final bool throwAfter;
-  final paths = <String>[];
 
   @override
   Future<int> runEditor(
@@ -25,7 +24,6 @@ class _ControlledEditor extends EditorTerminal {
     String? command,
     String? workingDirectory,
   }) async {
-    paths.add(path);
     final code = await super.runEditor(
       path,
       command: command,
@@ -39,10 +37,10 @@ class _ControlledEditor extends EditorTerminal {
 void main() {
   group('tester: editor ownership and cleanup boundaries', () {
     for (final size in const [Size(80, 24), Size(120, 40)]) {
-      testWidgets(
+      delayedIoWidgets(
         'duplicate open runs once and Unicode returns at grapheme end $size',
-        (t) async {
-          final release = Completer<void>();
+        (t, io) async {
+          final release = releaseOnTearDown();
           final terminal = _ControlledEditor(
             release: release.future,
             saved: '界👩‍💻é\n',
@@ -50,12 +48,19 @@ void main() {
           final c = await window(t, size, terminal);
           await t.type('draft');
           await t.press('ctrl+g');
-          await settle(t);
+          await pumpUntil(
+            () => terminal.drafts.length == 1,
+            tester: t,
+            description: 'the controlled editor to read the draft',
+          );
           await t.press('ctrl+g');
-          await settle(t);
           expect(terminal.drafts, ['draft\n']);
           release.complete();
-          await settle(t);
+          await pumpUntil(
+            () => c.app.value.draft == '界👩‍💻é',
+            tester: t,
+            description: 'the released Unicode editor result',
+          );
           expect(c.app.value.draft, '界👩‍💻é');
           expect(c.app.value.cursor, endOf('界👩‍💻é'));
           expect(terminal.paths, hasLength(1));
@@ -64,10 +69,10 @@ void main() {
       );
 
       for (final replace in ['terminal', 'connection']) {
-        testWidgets(
+        delayedIoWidgets(
           'late thrown failure after $replace replacement publishes nothing $size',
-          (t) async {
-            final release = Completer<void>();
+          (t, io) async {
+            final release = releaseOnTearDown();
             final firstTerminal = _ControlledEditor(
               release: release.future,
               throwAfter: true,
@@ -91,16 +96,20 @@ void main() {
             );
             await t.type('kept');
             await t.press('ctrl+g');
-            await settle(t);
+            await pumpUntil(
+              () => firstTerminal.paths.length == 1,
+              tester: t,
+              description: 'the first editor to open its scratch file',
+            );
             expect(firstTerminal.paths, hasLength(1));
             if (replace == 'terminal') {
               current.value = (connection: first, terminal: EditorTerminal());
             } else {
               current.value = (connection: second, terminal: firstTerminal);
             }
-            await settle(t);
+            await t.pump();
             release.complete();
-            await settle(t);
+            await editorFinished(t, io);
             expect(first.app.value.editorFailed, isNull);
             expect(second.app.value.editorFailed, isNull);
             expect(

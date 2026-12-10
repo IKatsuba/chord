@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/cli.dart';
 import 'package:chord/ui/app/state.dart';
 import 'package:chord/ui/app/window.dart';
@@ -42,9 +44,9 @@ void main() {
         },
       );
 
-      testWidgets(
+      delayedIoWidgets(
         'invalid settings refuse persistence while vim still toggles $size',
-        (t) async {
+        (t, io) async {
           final root = await Directory.systemTemp.createTemp(
             'vim-save-tester-',
           );
@@ -55,7 +57,11 @@ void main() {
           final c = await window(t, size, settingsFile: file.path);
           await t.type('/vim');
           await t.press('enter');
-          await settle(t);
+          await pumpUntil(
+            () => t.screen.text.contains('could not be saved'),
+            tester: t,
+            description: 'the vim settings save failure note',
+          );
           expect(c.app.value.vim?.mode, VimMode.insert);
           expect(t.screen.text, contains('could not be saved'));
           expect(await file.readAsString(), raw);
@@ -65,9 +71,9 @@ void main() {
         },
       );
 
-      testWidgets(
+      delayedIoWidgets(
         'editor return in normal mode stands on the last grapheme $size',
-        (t) async {
+        (t, io) async {
           final c = selectionConnection(const []);
           c.app.value = c.app.value.withVim(true);
           addTearDown(c.close);
@@ -90,7 +96,11 @@ void main() {
           await t.type('draft');
           await t.press('esc');
           await t.press('ctrl+g');
-          await settle(t);
+          await pumpUntil(
+            () => c.app.value.draft == '界🙂é' && c.app.value.cursor == 2,
+            tester: t,
+            description: 'the editor return at the last normal-mode grapheme',
+          );
           expect((c.app.value.draft, c.app.value.cursor), ('界🙂é', 2));
           expect(c.app.value.vim?.mode, VimMode.normal);
           await t.press('x');

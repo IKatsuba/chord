@@ -3,6 +3,8 @@
 // it to the settings file, and Esc goes back.
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/cli.dart';
 import 'package:chord/session/conversation.dart';
 import 'package:chord/session/start_connection.dart';
@@ -88,29 +90,39 @@ void main() {
       expect(t.screen.text, isNot(contains('Enter to keep')));
     });
 
-    testWidgets("Enter keeps the theme and saves it to the user's file, at "
-        '$size', (t) async {
-      final dir = await Directory.systemTemp.createTemp('chord-theme-');
-      addTearDown(() => dir.delete(recursive: true));
-      final file = p.join(dir.path, 'chord', 'settings.json');
-      final c = await window(t, size, settingsFile: file);
-      await t.type('/theme');
-      await t.press('enter');
-      await settle(t);
-      await t.press('down');
-      await t.press('down');
-      await t.press('enter');
-      await settle(t);
-      expect(c.app.value.theme, 'light');
-      expect(c.app.value.themePreview, isNull);
-      for (var i = 0; i < 20 && !File(file).existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await t.pump();
-      }
-      expect(await File(file).readAsString(), contains('"theme": "light"'));
-      await settle(t);
-      expect(t.screen.text, contains('Theme set to Light'));
-    });
+    delayedIoWidgets(
+      "Enter keeps the theme and saves it to the user's file, at "
+      '$size',
+      (t, io) async {
+        // Only delay the save's publication Future: the existing bounded
+        // atomic-file check stays unchanged, and the note arrives later.
+        io.delayReads = false;
+        final dir = await Directory.systemTemp.createTemp('chord-theme-');
+        addTearDown(() => dir.delete(recursive: true));
+        final file = p.join(dir.path, 'chord', 'settings.json');
+        final c = await window(t, size, settingsFile: file);
+        await t.type('/theme');
+        await t.press('enter');
+        await settle(t);
+        await t.press('down');
+        await t.press('down');
+        await t.press('enter');
+        await settle(t);
+        expect(c.app.value.theme, 'light');
+        expect(c.app.value.themePreview, isNull);
+        for (var i = 0; i < 20 && !File(file).existsSync(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await t.pump();
+        }
+        expect(await File(file).readAsString(), contains('"theme": "light"'));
+        await pumpUntil(
+          () => t.screen.text.contains('Theme set to Light'),
+          tester: t,
+          description: 'the saved theme note after file publication',
+        );
+        expect(t.screen.text, contains('Theme set to Light'));
+      },
+    );
 
     testWidgets("the window starts in the user's theme, at $size", (t) async {
       await window(t, size, theme: 'light-ansi');

@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/acp/connection.dart';
 import 'package:chord/cli.dart';
 import 'package:chord/session/leaving.dart';
@@ -23,6 +25,7 @@ class EditorTerminal extends Terminal {
   final int code;
   final Future<void>? release;
   final drafts = <String>[];
+  final paths = <String>[];
 
   @override
   Size get size => const Size(120, 40);
@@ -43,6 +46,7 @@ class EditorTerminal extends Terminal {
     String? command,
     String? workingDirectory,
   }) async {
+    paths.add(path);
     drafts.add(await File(path).readAsString());
     if (saved case final text?) await File(path).writeAsString(text);
     await release;
@@ -131,7 +135,8 @@ Future<StartConnection> window(
   return c;
 }
 
-/// Lets the editor's file work and the window's frame settle.
+/// Legacy frame drain for the unchanged controlled callers. IO completion
+/// tests below wait for their own result through [pumpUntil].
 Future<void> settle(WidgetTester t) async {
   for (var i = 0; i < 10; i++) {
     await t.pump(const Duration(milliseconds: 10));
@@ -140,24 +145,32 @@ Future<void> settle(WidgetTester t) async {
 
 void main() {
   for (final size in const [Size(120, 40), Size(80, 24)]) {
-    testWidgets('ctrl+g opens the draft and what the editor saves comes '
-        'back with the cursor at its end, at $size', (t) async {
+    delayedIoWidgets('ctrl+g opens the draft and what the editor saves comes '
+        'back with the cursor at its end, at $size', (t, io) async {
       final terminal = EditorTerminal(saved: 'edited\nsecond line\n');
       final c = await window(t, size, terminal);
       await t.type('draft');
       await t.press('ctrl+g');
-      await settle(t);
+      await pumpUntil(
+        () => c.app.value.draft == 'edited\nsecond line',
+        tester: t,
+        description: 'the editor text to return to the draft',
+      );
       expect(terminal.drafts, ['draft\n']);
       expect(c.app.value.draft, 'edited\nsecond line');
       expect(c.app.value.cursor, 'edited\nsecond line'.length);
     });
 
-    testWidgets('an editor that fails leaves the draft and says so until '
-        'the draft is touched, at $size', (t) async {
+    delayedIoWidgets('an editor that fails leaves the draft and says so until '
+        'the draft is touched, at $size', (t, io) async {
       final c = await window(t, size, EditorTerminal(saved: 'lost', code: 3));
       await t.type('kept');
       await t.press('ctrl+g');
-      await settle(t);
+      await pumpUntil(
+        () => c.app.value.editorFailed != null,
+        tester: t,
+        description: 'the failed editor status to reach the window',
+      );
       expect(c.app.value.draft, 'kept');
       String status() => t.screen.lines.lastWhere((l) => l.trim().isNotEmpty);
       expect(status(), contains('exited with code 3; the draft is unchanged'));
@@ -165,8 +178,8 @@ void main() {
       expect(status(), isNot(contains('the draft is unchanged')));
     });
 
-    testWidgets('the editor follows the file, and a list open keeps the '
-        'key it binds, at $size', (t) async {
+    delayedIoWidgets('the editor follows the file, and a list open keeps the '
+        'key it binds, at $size', (t, io) async {
       final terminal = EditorTerminal(saved: 'edited');
       final c = await window(
         t,
@@ -183,27 +196,45 @@ void main() {
           },
         ],
       );
+      // These key dispatches launch no IO; press already pumps their UI change.
       await t.press('ctrl+g');
-      await settle(t);
+      expect(
+        io.editorStarts,
+        0,
+        reason: 'Unbound Ctrl+G must not launch an editor',
+      );
       expect(terminal.drafts, isEmpty);
       // The command list open: its dismiss takes ctrl+e, not the editor.
       await t.type('/');
       expect(t.screen.text, contains('/config'));
       await t.press('ctrl+e');
-      await settle(t);
+      expect(
+        io.editorStarts,
+        0,
+        reason: 'Autocomplete dismissal must not also launch an editor',
+      );
       expect(terminal.drafts, isEmpty);
       expect(t.screen.text, isNot(contains('/config')));
       // Closed, ctrl+e is the editor's.
       await t.press('ctrl+e');
-      await settle(t);
+      expect(
+        io.editorStarts,
+        1,
+        reason: 'The rebound editor key must launch exactly one editor',
+      );
+      await pumpUntil(
+        () => c.app.value.draft == 'edited',
+        tester: t,
+        description: 'the rebound editor to return its text',
+      );
       expect(terminal.drafts, ['/\n']);
       expect(c.app.value.draft, 'edited');
     });
 
     for (final code in [0, 3]) {
-      testWidgets('an editor that ends after the window took another '
-          'session gives it nothing, exit $code, at $size', (t) async {
-        final release = Completer<void>();
+      delayedIoWidgets('an editor that ends after the window took another '
+          'session gives it nothing, exit $code, at $size', (t, io) async {
+        final release = releaseOnTearDown();
         final terminal = EditorTerminal(
           saved: 'late',
           code: code,
@@ -225,22 +256,26 @@ void main() {
         );
         await t.type('mine');
         await t.press('ctrl+g');
-        await settle(t);
+        await pumpUntil(
+          () => terminal.drafts.length == 1,
+          tester: t,
+          description: 'the editor to read the original session draft',
+        );
         expect(terminal.drafts, ['mine\n']);
         // The same window, given another session while the editor runs.
         current.value = second;
-        await settle(t);
+        await t.pump();
         release.complete();
-        await settle(t);
+        await editorFinished(t, io);
         expect(second.app.value.draft, isNot('late'));
         expect(second.app.value.editorFailed, isNull);
         expect(t.screen.text, isNot(contains('the draft is unchanged')));
       });
     }
 
-    testWidgets('an editor that ends after the window went publishes '
-        'nothing, at $size', (t) async {
-      final release = Completer<void>();
+    delayedIoWidgets('an editor that ends after the window went publishes '
+        'nothing, at $size', (t, io) async {
+      final release = releaseOnTearDown();
       final terminal = EditorTerminal(saved: 'late', release: release.future);
       final c = connection();
       await t.pumpWidget(
@@ -252,10 +287,14 @@ void main() {
         size: size,
       );
       await t.press('ctrl+g');
-      await settle(t);
+      await pumpUntil(
+        () => terminal.paths.length == 1,
+        tester: t,
+        description: 'the editor to open its scratch file',
+      );
       await t.pumpWidget(const SizedBox(), size: size);
       release.complete();
-      await settle(t);
+      await editorFinished(t, io);
       expect(c.app.value.draft, isNot('late'));
     });
   }

@@ -4962,5 +4962,12 @@ shape is kept beside its immutable source revision, so layout and the
 selection document asking for it in one frame shape it once for each
 theme they pass: layout paints with the app's theme and the selection
 document shapes plain, so the growing block is still shaped once for each.
-Each block and source keeps at most four shapes, and they live as long as
-the source does.
+Shapes are attached weakly to the source revision and to the parser node.
+An unchanged node carries across revisions, so its shapes do too. Each
+block and source keeps at most four sets of inputs; the cap counts entries,
+not the bytes they retain. Shapes no one asked for within two seconds are
+dropped: what is drawn is asked for every frame, so only what scrolled
+away, closed or was superseded goes. Without that, the cache kept the shape
+of every block ever drawn while the transcript held its source: late in a
+long reply, 273k selection glyphs were live where 36k had been, and the
+process grew from 83 to 118 MB.

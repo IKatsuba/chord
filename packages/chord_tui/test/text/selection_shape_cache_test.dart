@@ -152,4 +152,35 @@ void main() {
       isNot(_dump(shapeSelectionSource(source, width: 50, theme: theme))),
     );
   });
+
+  test('shapes no one asked for within two seconds are dropped', () {
+    final real = debugShapeClock;
+    addTearDown(() => debugShapeClock = real);
+    var now = 1000000;
+    debugShapeClock = () => now;
+    final theme = ThemeData.plain();
+    final old = _fresh(_reply(12), growing: false);
+    var before = debugMarkdownBlockShapes;
+    shapeSelectionSource(old, width: 50, theme: theme);
+    final all = debugMarkdownBlockShapes - before;
+    now += 1999;
+    shapeSelectionSource(_fresh(_reply(1)), width: 50, theme: theme);
+    before = debugMarkdownBlockShapes;
+    shapeSelectionSource(old, width: 50, theme: theme);
+    expect(debugMarkdownBlockShapes - before, 0, reason: 'still kept');
+    // Shapes for many sources over time: only the recent ones stay, so
+    // memory follows what is drawn, not how much was ever shaped.
+    for (var i = 0; i < 50; i++) {
+      now += 500;
+      shapeSelectionSource(
+        _fresh(_reply(12), growing: false),
+        width: 50,
+        theme: theme,
+      );
+    }
+    expect(debugKeptShapes, lessThanOrEqualTo(4 * (all + 1)));
+    before = debugMarkdownBlockShapes;
+    shapeSelectionSource(old, width: 50, theme: theme);
+    expect(debugMarkdownBlockShapes - before, all, reason: 'dropped');
+  });
 }

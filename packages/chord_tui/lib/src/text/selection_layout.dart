@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:characters/characters.dart';
 import 'package:meta/meta.dart';
 
@@ -261,8 +263,9 @@ SelectionLayout shapeSelectionSource(
       gaps == null &&
       (kind == SelectionSourceKind.markdown ||
           kind == SelectionSourceKind.group);
-  if (memo) {
-    for (final shape in _sourceShapes[source] ?? const <_SourceShape>[]) {
+  final kept = memo ? _keep(_sourceShapes, source) : null;
+  if (kept != null) {
+    for (final shape in kept.shapes.cast<_SourceShape>()) {
       if (shape.width == width &&
           identical(shape.theme, palette) &&
           shape.base == base &&
@@ -284,8 +287,8 @@ SelectionLayout shapeSelectionSource(
     selectedCodeBlock,
     gaps,
   );
-  if (memo) {
-    final shapes = _sourceShapes[source] ??= [];
+  if (kept != null) {
+    final shapes = kept.shapes;
     if (shapes.length == _shapesKept) shapes.removeAt(0);
     shapes.add(
       _SourceShape(
@@ -311,7 +314,58 @@ final _plainTheme = ThemeData.plain();
 /// selection document.
 const _shapesKept = 4;
 
-final _sourceShapes = Expando<List<_SourceShape>>('selection source shapes');
+/// How long shapes nobody asked for are kept, in milliseconds: what is
+/// drawn is asked for every frame, so only what scrolled away, closed or
+/// was superseded goes, and memory follows what is on screen rather than
+/// how long the transcript is.
+const _keepMs = 2000;
+
+final _sourceShapes = Expando<_Kept>('selection source shapes');
+
+/// The shapes kept beside one source revision or one parser node, and when
+/// they were last asked for.
+class _Kept {
+  _Kept(this.owner, this.home);
+  final Object owner;
+  final Expando<_Kept> home;
+  final shapes = <Object>[];
+  int used = 0;
+}
+
+/// Every [_Kept], the least recently asked for first.
+final _recent = LinkedHashSet<_Kept>.identity();
+
+final _clock = Stopwatch()..start();
+
+/// The milliseconds kept shapes are aged by; a test may set another clock.
+@visibleForTesting
+int Function() debugShapeClock = () => _clock.elapsedMilliseconds;
+
+/// How many shapes are kept now, sources and blocks together.
+@visibleForTesting
+int get debugKeptShapes =>
+    _recent.fold(0, (count, kept) => count + kept.shapes.length);
+
+/// [owner]'s kept shapes in [home], marked as asked for now; drops the
+/// shapes no one asked for within [_keepMs].
+_Kept _keep(Expando<_Kept> home, Object owner) {
+  final now = debugShapeClock();
+  var kept = home[owner];
+  if (kept == null) {
+    kept = _Kept(owner, home);
+    home[owner] = kept;
+  } else {
+    _recent.remove(kept);
+  }
+  kept.used = now;
+  _recent.add(kept);
+  while (now - _recent.first.used >= _keepMs) {
+    final old = _recent.first;
+    _recent.remove(old);
+    old.home[old.owner] = null;
+  }
+  return kept;
+}
 
 class _SourceShape {
   _SourceShape(
@@ -1109,7 +1163,7 @@ SelectionLayout _join(
   );
 }
 
-final _blockShapes = Expando<List<_BlockShape>>('markdown block shapes');
+final _blockShapes = Expando<_Kept>('markdown block shapes');
 
 /// A Markdown block's shape and every input it was made from.
 class _BlockShape {
@@ -1225,8 +1279,8 @@ class _MarkdownShape {
         node.block is MdCode &&
         (growing ?? selectionSourceGrowing(source)) &&
         identical(node, selectionSourceNodes(source).lastOrNull);
-    final shapes = _blockShapes[node] ??= [];
-    for (final shape in shapes) {
+    final shapes = _keep(_blockShapes, node).shapes;
+    for (final shape in shapes.cast<_BlockShape>()) {
       if (shape.width == width &&
           shape.quoted == quoted &&
           shape.growing == growingHere &&

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:characters/characters.dart';
@@ -263,7 +264,11 @@ SelectionLayout shapeSelectionSource(
       gaps == null &&
       (kind == SelectionSourceKind.markdown ||
           kind == SelectionSourceKind.group);
-  final kept = memo ? _keep(_sourceShapes, source) : null;
+  final kept = !memo
+      ? null
+      : _measuring > 0
+      ? _sourceShapes[source]
+      : _keep(_sourceShapes, source);
   if (kept != null) {
     for (final shape in kept.shapes.cast<_SourceShape>()) {
       if (shape.width == width &&
@@ -287,7 +292,7 @@ SelectionLayout shapeSelectionSource(
     selectedCodeBlock,
     gaps,
   );
-  if (kept != null) {
+  if (kept != null && _measuring == 0) {
     final shapes = kept.shapes;
     if (shapes.length == _shapesKept) shapes.removeAt(0);
     shapes.add(
@@ -349,11 +354,63 @@ int _realClock() => _clock.elapsedMilliseconds;
 
 int Function() _now = _realClock;
 
+/// How many [measureWithoutKeeping] calls are running.
+var _measuring = 0;
+
+/// Runs [measure], whose shapes are not kept: they size what is not drawn,
+/// such as a list's items measured out of sight, and a whole transcript
+/// measured again would otherwise be kept beside the few rows on screen.
+/// Shapes already kept are still used.
+@internal
+T measureWithoutKeeping<T>(T Function() measure) {
+  _measuring++;
+  try {
+    return measure();
+  } finally {
+    _measuring--;
+  }
+}
+
+/// The timer that drops kept shapes once they are [_keepMs] old, armed
+/// after a frame while anything is kept, so an app that goes idle lets them
+/// go without shaping anything again.
+Timer? _expiry;
+
+/// Arms [_expiry] for when the oldest kept shape is due, unless it is armed
+/// or nothing is kept. Called at the end of each frame: a program that only
+/// shapes, with no frames, keeps no timer that would hold it open.
+@internal
+void scheduleShapeExpiry() {
+  if (_expiry != null || _recent.isEmpty) return;
+  final armed = _now();
+  final due = (_recent.first.used + _keepMs - armed).clamp(0, _keepMs);
+  // In the root zone: housekeeping, not the app's work, so a test that
+  // checks the app left no timers pending does not see it.
+  _expiry = Zone.root.createTimer(Duration(milliseconds: due), () {
+    _expiry = null;
+    final now = _now();
+    _expire(now);
+    // The timer waited [due]; a test's clock may not have moved with it,
+    // so expiry counts that wait and never re-arms forever behind a clock
+    // that stands still.
+    if (armed + due > now) _expire(armed + due);
+    scheduleShapeExpiry();
+  });
+}
+
+/// Disarms [_expiry]; the next frame arms it again while anything is kept.
+@internal
+void cancelShapeExpiry() {
+  _expiry?.cancel();
+  _expiry = null;
+}
+
 /// Drops every kept shape and ages kept shapes by [clock] from now on, or
 /// by the real clock without one. With [keep], only the clock changes, so a
 /// test can see what a clock that moves back does to shapes kept before.
 @visibleForTesting
 void debugResetShapes({int Function()? clock, bool keep = false}) {
+  cancelShapeExpiry();
   if (!keep) {
     for (final use in _recent) {
       if (use.owner.target case final owner?) use.home[owner] = null;
@@ -389,13 +446,19 @@ _Kept _keep(Expando<_Kept> home, Object owner) {
   }
   kept.use.used = now;
   _recent.add(kept.use);
-  while (true) {
+  _expire(now);
+  return kept;
+}
+
+/// Drops the shapes no one asked for within [_keepMs] of [now], and any
+/// marked later than now by a clock that has since moved back.
+void _expire(int now) {
+  while (_recent.isNotEmpty) {
     final oldest = _recent.first;
     if (now - oldest.used < _keepMs && oldest.used <= now) break;
     _recent.remove(oldest);
     if (oldest.owner.target case final gone?) oldest.home[gone] = null;
   }
-  return kept;
 }
 
 class _SourceShape {
@@ -1310,7 +1373,9 @@ class _MarkdownShape {
         node.block is MdCode &&
         (growing ?? selectionSourceGrowing(source)) &&
         identical(node, selectionSourceNodes(source).lastOrNull);
-    final shapes = _keep(_blockShapes, node).shapes;
+    final shapes = _measuring > 0
+        ? _blockShapes[node]?.shapes ?? const <Object>[]
+        : _keep(_blockShapes, node).shapes;
     for (final shape in shapes.cast<_BlockShape>()) {
       if (shape.width == width &&
           shape.quoted == quoted &&
@@ -1338,6 +1403,7 @@ class _MarkdownShape {
       quoted: quoted,
       textBase: textBase,
     );
+    if (_measuring > 0) return layout;
     if (shapes.length == _shapesKept) shapes.removeAt(0);
     shapes.add(
       _BlockShape(

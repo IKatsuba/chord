@@ -4,6 +4,7 @@ import '../rendering/box.dart';
 import '../rendering/listener.dart';
 import '../terminal/buffer.dart';
 import '../terminal/terminal.dart';
+import '../text/selection_layout.dart';
 import 'focus_manager.dart';
 import 'exit_scope.dart';
 import 'framework.dart';
@@ -83,6 +84,7 @@ class AppHost {
       owner.doingLayoutOrPaint = false;
       owner.flushInputGeometryNotifications();
     }
+    scheduleShapeExpiry();
     return buffer;
   }
 
@@ -280,6 +282,8 @@ class AppHost {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    // An app that ended holds no timer open for shapes it no longer draws.
+    cancelShapeExpiry();
     try {
       cancelPointerCapture();
     } finally {

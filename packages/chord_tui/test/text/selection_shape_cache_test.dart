@@ -210,6 +210,66 @@ void main() {
     expect(debugMarkdownBlockShapes - before, all, reason: 'behind expired');
   });
 
+  test('shapes made to measure are not kept, and are the shapes drawn', () {
+    addTearDown(debugResetShapes);
+    debugResetShapes();
+    final theme = ThemeData.plain();
+    final source = _fresh(_reply(12), growing: false);
+    final measured = measureWithoutKeeping(
+      () => shapeSelectionSource(source, width: 50, theme: theme),
+    );
+    expect(debugKeptShapes, 0);
+    final drawn = shapeSelectionSource(source, width: 50, theme: theme);
+    expect(debugKeptShapes, greaterThan(0));
+    expect(_dump(measured), _dump(drawn));
+    // What is kept is still used while measuring.
+    final before = debugMarkdownBlockShapes;
+    expect(
+      measureWithoutKeeping(
+        () => shapeSelectionSource(source, width: 50, theme: theme),
+      ),
+      same(drawn),
+    );
+    expect(debugMarkdownBlockShapes - before, 0);
+  });
+
+  test('a long transcript measured once keeps what it draws, and nothing '
+      'once it idles past expiry', () async {
+    addTearDown(debugResetShapes);
+    debugResetShapes();
+    // 240 replies of three rows each; 24 rows show at most nine of them.
+    final replies = [
+      for (var i = 0; i < 240; i++)
+        SelectionSource.markdown(
+          id: i,
+          revision: 0,
+          text: '## Reply $i\n\nParagraph $i of the transcript.',
+        ),
+    ];
+    final one = AppHost(Markdown.fromSelectionSource(replies.first));
+    one.drawFrame(const Size(80, 24));
+    final each = debugKeptShapes;
+    expect(each, greaterThan(0));
+    one.dispose();
+    debugResetShapes();
+    // No item heights are given, so the list measures every reply out of
+    // sight in its first frame, as chord's transcript does when a turn
+    // ends; the shapes it keeps are those of the replies it draws.
+    final host = AppHost(
+      ListView.builder(
+        itemCount: replies.length,
+        itemBuilder: (context, i) => Markdown.fromSelectionSource(replies[i]),
+      ),
+    );
+    addTearDown(host.dispose);
+    final screen = host.drawFrame(const Size(80, 24));
+    expect(screen.lines.first, contains('Reply 0'));
+    expect(debugKeptShapes, inInclusiveRange(1, 10 * each));
+    // Idle: nothing is drawn or shaped again, and what is kept goes.
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    expect(debugKeptShapes, 0);
+  });
+
   test('a reset drops every kept shape', () {
     addTearDown(debugResetShapes);
     final source = _fresh(_reply(4), growing: false);

@@ -5,6 +5,7 @@ import '../foundation/geometry.dart';
 import '../foundation/item_extents.dart';
 import '../foundation/scroll_state.dart';
 import '../terminal/buffer.dart';
+import '../text/selection_layout.dart';
 import '../widgets/framework.dart';
 import '../widgets/scroll_controller.dart';
 import 'box.dart';
@@ -179,7 +180,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
         }
         int? previous = from == 0 ? null : _exactLast;
         for (var i = from; i < count; i++) {
-          final height = exact(i, width);
+          final height = measureWithoutKeeping(() => exact(i, width));
           if (height < 0) {
             throw ArgumentError.value(
               height,
@@ -211,7 +212,8 @@ class RenderListViewport extends RenderBox implements ScrollClient {
       }
       for (var i = 0; exact == null && i < count; i++) {
         if (extents.isKnown(i)) continue;
-        final box = manager.itemAt(i)..layout(item);
+        final box = manager.itemAt(i);
+        measureWithoutKeeping(() => box.layout(item));
         _recordMeasured(i, box.size.height);
         // Released at once, so measuring never holds every item mounted.
         manager.release(i);

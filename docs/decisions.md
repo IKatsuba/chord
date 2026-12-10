@@ -4968,13 +4968,27 @@ block and source keeps at most four sets of inputs; the cap counts entries,
 not the bytes they retain. Only the owner's `Expando` holds its shapes;
 the recency list beside them holds each owner weakly, so a source or node
 no one else holds goes with its shapes even if nothing is shaped again.
-Shapes no one asked for within two seconds are dropped at the next shaping
-after that, lazily: what is drawn is asked for every frame, so only what
-scrolled away, closed or was superseded goes, and an idle app keeps the
-last ones until it draws again. A shape marked later than the clock now
+Shapes no one asked for within two seconds are dropped: at the next
+shaping, and by a timer each frame arms while anything is kept, so an app
+that goes idle lets them go without shaping anything again. A program that
+only shapes, with no frames, arms no timer that would hold it open, and
+an app host that is disposed disarms it. The timer runs in the root zone:
+it is the cache's housekeeping, not the app's work, so tests that check an
+app left no timers pending do not see it. What
+is drawn is asked for every frame, so only what scrolled away, closed or
+was superseded goes. Shapes made while a list measures items out of sight,
+or while `itemExtentBuilder` measures, are not kept; shapes already kept
+are used. A shape marked later than the clock now
 reads, as after a test's fake clock, counts as expired, so such a clock
 cannot hold expiry back; tests set the clock and clear the kept shapes
 together through one hook. Without the expiry, the cache kept the shape
 of every block ever drawn while the transcript held its source: late in a
 long reply, 273k selection glyphs were live where 36k had been, and the
 process grew from 83 to 118 MB.
+
+CHD-658 found the lazy expiry and the measured shapes together holding a
+whole transcript: chord's transcript gives each item a version that
+changes when its turn ends, so the list measured every reply of the turn
+out of sight, and the window kept those shapes while idle. At 1000 replies
+through the Dart fake, the process's footprint was 367 MB against 90 MB
+before the cache, with 2.35M selection glyphs live after a full collection.

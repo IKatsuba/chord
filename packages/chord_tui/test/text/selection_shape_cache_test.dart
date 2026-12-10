@@ -247,6 +247,7 @@ void main() {
         ),
     ];
     final one = AppHost(Markdown.fromSelectionSource(replies.first));
+    addTearDown(one.dispose);
     one.drawFrame(const Size(80, 24));
     final each = debugKeptShapes;
     expect(each, greaterThan(0));
@@ -279,7 +280,9 @@ void main() {
         SelectionSource.markdown(id: 'idle', revision: 0, text: _reply(4)),
       ),
     );
+    addTearDown(idle.dispose);
     final other = AppHost(const SizedBox());
+    addTearDown(other.dispose);
     idle.drawFrame(const Size(80, 24));
     other.drawFrame(const Size(80, 24));
     expect(debugKeptShapes, greaterThan(0));
@@ -295,6 +298,30 @@ void main() {
     expect(debugShapeExpiryArmed, isFalse);
   });
 
+  test('a host that fails to mount or is disposed twice does not disarm '
+      'the timer another live host needs', () {
+    addTearDown(debugResetShapes);
+    debugResetShapes();
+    final live = AppHost(
+      Markdown.fromSelectionSource(
+        SelectionSource.markdown(id: 'live', revision: 0, text: _reply(4)),
+      ),
+    );
+    addTearDown(live.dispose);
+    live.drawFrame(const Size(80, 24));
+    expect(debugShapeExpiryArmed, isTrue);
+    expect(() => AppHost(const _Throws()), throwsStateError);
+    expect(debugShapeExpiryArmed, isTrue);
+    final twice = AppHost(const SizedBox());
+    addTearDown(twice.dispose);
+    twice
+      ..dispose()
+      ..dispose();
+    expect(debugShapeExpiryArmed, isTrue);
+    live.dispose();
+    expect(debugShapeExpiryArmed, isFalse);
+  });
+
   test('a reset drops every kept shape', () {
     addTearDown(debugResetShapes);
     final source = _fresh(_reply(4), growing: false);
@@ -306,4 +333,13 @@ void main() {
     shapeSelectionSource(source, width: 50);
     expect(debugMarkdownBlockShapes - before, greaterThan(0));
   });
+}
+
+/// A widget with no element, so an app host made of it fails to mount.
+class _Throws extends StatelessWidget {
+  const _Throws();
+  @override
+  StatelessElement createElement() => throw StateError('no element');
+  @override
+  Widget build(BuildContext context) => const SizedBox();
 }

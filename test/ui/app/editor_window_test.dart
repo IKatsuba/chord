@@ -198,15 +198,30 @@ void main() {
       );
       // These key dispatches launch no IO; press already pumps their UI change.
       await t.press('ctrl+g');
+      expect(
+        io.editorStarts,
+        0,
+        reason: 'Unbound Ctrl+G must not launch an editor',
+      );
       expect(terminal.drafts, isEmpty);
       // The command list open: its dismiss takes ctrl+e, not the editor.
       await t.type('/');
       expect(t.screen.text, contains('/config'));
       await t.press('ctrl+e');
+      expect(
+        io.editorStarts,
+        0,
+        reason: 'Autocomplete dismissal must not also launch an editor',
+      );
       expect(terminal.drafts, isEmpty);
       expect(t.screen.text, isNot(contains('/config')));
       // Closed, ctrl+e is the editor's.
       await t.press('ctrl+e');
+      expect(
+        io.editorStarts,
+        1,
+        reason: 'The rebound editor key must launch exactly one editor',
+      );
       await pumpUntil(
         () => c.app.value.draft == 'edited',
         tester: t,

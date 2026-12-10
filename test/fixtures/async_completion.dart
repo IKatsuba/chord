@@ -60,6 +60,9 @@ class DelayedIO {
   var editorDeletesCompleted = 0;
   final _editors = <Completer<void>>[];
 
+  /// Scratch-directory requests register before their first delayed await.
+  int get editorStarts => _editors.length;
+
   Future<void> drainEditors() => Future.wait(
     _editors.map((editor) => editor.future),
   ).timeout(const Duration(seconds: 5));

@@ -5045,3 +5045,35 @@ copy; chord refuses to start if the copy was already taken. Chord itself
 runs with the launcher's flags only, not the user's: those are for other
 programs. Homebrew installs the binary in `libexec/` and a POSIX shell
 launcher in `bin/`; the upgrade recognises either as Homebrew's.
+
+## CHD-659: binary size (Q462, Q463, Q464)
+
+Measured with `dart compile exe` on macOS arm64, Dart 3.13.5: chord is
+20.95 MB, about 5.7 MB of runtime, 3.8 MB of DWARF debug information and
+12.05 MB of AOT snapshot. Within the snapshot, chord's own `lib/` is
+3.74 MB, including 0.53 MB for the generated price table,
+`lib/session/price_data.dart`; `highlighting` is 2.61 MB, `chord_tui`
+0.88 MB, `mcp_dart` 0.69 MB and `json_schema` 0.23 MB. An empty Dart
+program is 5.77 MB. A bare chord_tui `runApp(Text)` is 9.71 MB, including
+2.58 MB of highlighting: `Text` reaches the highlighter.
+
+On Q462, the owner kept debug information in the binary. `-S` gives
+17.1 MB, saving 3.8 MB, but the crash screen then shows only the error
+message, with no frames, and stderr has raw addresses and a `build_id`.
+chord writes no crash file, so a pasted report would need decoding with
+`package:native_stack_traces` and the debug file for that version and
+target before it could be read. `--obfuscate` saves only another 49 KB.
+
+On Q463, the owner chose an upstream change to `package:highlighting`
+first, then a chosen list of grammars. The package's core imports every
+grammar and looks them up itself, so chord_tui cannot leave any out from
+outside it. A patched fork would be ours to maintain. A list saves
+2.2-2.4 MB in chord and in every chord_tui app: the TypeScript chord's
+37 common languages give a chord binary of 18.57 MB; adding 16 more gives
+18.78 MB. Languages left out are drawn as plain text. A PR adding
+`Highlight.registeredOnly()` is drafted; posting it is the owner's call,
+and chord can use it only after a release. chord pins 0.9.0.
+
+On Q464, the owner kept the price table as Dart. Compressing it would
+save about 0.45 MB, an estimate from 499 KB of source and 54 KB gzipped,
+at the cost of changing the generator and decoding on first use.

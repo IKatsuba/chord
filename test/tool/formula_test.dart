@@ -85,8 +85,10 @@ end
       final binary = p.join(dir.path, 'chord');
       File(binary).writeAsStringSync(
         '#!/bin/sh\n'
-        r'printf "%s|%s|%s" "${DART_VM_OPTIONS-none}" '
-        r'"${CHORD_LAUNCHER_DART_VM_OPTIONS-none}" "$*"'
+        r'printf "%s|%s|" "${DART_VM_OPTIONS-none}" '
+        r'"${CHORD_LAUNCHER_DART_VM_OPTIONS-none}"'
+        '\n'
+        r'printf "<%s>" "$@"'
         '\n',
       );
       launcher = p.join(dir.path, 'launcher');
@@ -98,7 +100,7 @@ end
     Future<String> seen(Map<String, String> env) async {
       final ran = await Process.run(
         launcher,
-        ['a', 'b c'],
+        ['a', 'b c', ''],
         environment: {'PATH': '/usr/bin:/bin', ...env},
         includeParentEnvironment: false,
       );
@@ -109,11 +111,11 @@ end
     const flags = '--new_gen_semi_max_size=16,--idle_timeout_micros=1000000';
 
     test("starts the binary with chord's VM flags, the user's saved", () async {
-      expect(await seen({}), '$flags|unset|a b c');
-      expect(await seen({'DART_VM_OPTIONS': ''}), '$flags|set:|a b c');
+      expect(await seen({}), '$flags|unset|<a><b c><>');
+      expect(await seen({'DART_VM_OPTIONS': ''}), '$flags|set:|<a><b c><>');
       expect(
         await seen({'DART_VM_OPTIONS': r'--a="b c" $d'}),
-        '$flags|set:--a="b c" \$d|a b c',
+        '$flags|set:--a="b c" \$d|<a><b c><>',
       );
     });
 

@@ -399,18 +399,38 @@ void scheduleShapeExpiry() {
 }
 
 /// Disarms [_expiry]; the next frame arms it again while anything is kept.
-@internal
-void cancelShapeExpiry() {
+void _cancelShapeExpiry() {
   _expiry?.cancel();
   _expiry = null;
 }
+
+/// How many app hosts are alive. [_expiry] serves them all, so only the
+/// last one's disposal disarms it: an idle host's shapes still expire when
+/// another host goes.
+var _hosts = 0;
+
+/// Counts an app host as alive, until [shapeHostDisposed].
+@internal
+void shapeHostCreated() => _hosts++;
+
+/// Counts an app host as gone; the last one disarms [_expiry], so an app
+/// that ended holds no timer open for shapes it no longer draws.
+@internal
+void shapeHostDisposed() {
+  if (_hosts > 0) _hosts--;
+  if (_hosts == 0) _cancelShapeExpiry();
+}
+
+/// Whether the timer that drops kept shapes is armed.
+@visibleForTesting
+bool get debugShapeExpiryArmed => _expiry != null;
 
 /// Drops every kept shape and ages kept shapes by [clock] from now on, or
 /// by the real clock without one. With [keep], only the clock changes, so a
 /// test can see what a clock that moves back does to shapes kept before.
 @visibleForTesting
 void debugResetShapes({int Function()? clock, bool keep = false}) {
-  cancelShapeExpiry();
+  _cancelShapeExpiry();
   if (!keep) {
     for (final use in _recent) {
       if (use.owner.target case final owner?) use.home[owner] = null;

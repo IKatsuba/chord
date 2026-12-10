@@ -270,6 +270,31 @@ void main() {
     expect(debugKeptShapes, 0);
   });
 
+  test('one host disposed leaves the shapes of another idle host to '
+      'expire, and the last disposal leaves no timer', () async {
+    addTearDown(debugResetShapes);
+    debugResetShapes();
+    final idle = AppHost(
+      Markdown.fromSelectionSource(
+        SelectionSource.markdown(id: 'idle', revision: 0, text: _reply(4)),
+      ),
+    );
+    final other = AppHost(const SizedBox());
+    idle.drawFrame(const Size(80, 24));
+    other.drawFrame(const Size(80, 24));
+    expect(debugKeptShapes, greaterThan(0));
+    other.dispose();
+    expect(debugShapeExpiryArmed, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    expect(debugKeptShapes, 0);
+    // Drawn again at a new width, then the last host goes: nothing is
+    // left armed.
+    idle.drawFrame(const Size(60, 24));
+    expect(debugShapeExpiryArmed, isTrue);
+    idle.dispose();
+    expect(debugShapeExpiryArmed, isFalse);
+  });
+
   test('a reset drops every kept shape', () {
     addTearDown(debugResetShapes);
     final source = _fresh(_reply(4), growing: false);

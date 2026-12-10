@@ -4972,7 +4972,8 @@ Shapes no one asked for within two seconds are dropped: at the next
 shaping, and by a timer each frame arms while anything is kept, so an app
 that goes idle lets them go without shaping anything again. A program that
 only shapes, with no frames, arms no timer that would hold it open, and
-an app host that is disposed disarms it. The timer runs in the root zone:
+the last live app host to be disposed disarms it: the timer serves every
+host, so one host going leaves another idle host's shapes to expire. The timer runs in the root zone:
 it is the cache's housekeeping, not the app's work, so tests that check an
 app left no timers pending do not see it. What
 is drawn is asked for every frame, so only what scrolled away, closed or

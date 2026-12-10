@@ -36,6 +36,7 @@ class AppHost {
         _disposed ? null : RenderObjectElement.firstRenderObject(_root);
     _root = app.createElement()..attachRootOwner(owner);
     _root.mount(null);
+    shapeHostCreated();
   }
 
   /// The owner that builds, lays out and dispatches for this app.
@@ -282,8 +283,7 @@ class AppHost {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    // An app that ended holds no timer open for shapes it no longer draws.
-    cancelShapeExpiry();
+    shapeHostDisposed();
     try {
       cancelPointerCapture();
     } finally {

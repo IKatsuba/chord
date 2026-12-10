@@ -75,6 +75,90 @@ void main() {
       debugResetShapes(clock: () => 0);
       addTearDown(debugResetShapes);
     });
+    test(
+      'cold and warm measurement preserves draw geometry without retaining variants',
+      () {
+        final source = _source(_text);
+        final theme = ThemeData.dark();
+        for (final width in [1, 17, 80, 120]) {
+          debugResetShapes(clock: () => 0);
+          final measured = measureWithoutKeeping(
+            () => shapeSelectionSource(source, width: width, theme: theme),
+          );
+          expect(debugKeptShapes, 0);
+          expect(debugShapeExpiryArmed, isFalse);
+          final drawn = shapeSelectionSource(
+            source,
+            width: width,
+            theme: theme,
+          );
+          expect(_projection(measured), _projection(drawn));
+          final kept = debugKeptShapes;
+          final before = debugMarkdownBlockShapes;
+          expect(
+            measureWithoutKeeping(
+              () => shapeSelectionSource(source, width: width, theme: theme),
+            ),
+            same(drawn),
+          );
+          expect(debugMarkdownBlockShapes, before);
+          for (final otherWidth in [3, 5, 9, 23, 31, 47]) {
+            measureWithoutKeeping(
+              () => shapeSelectionSource(
+                source,
+                width: otherWidth,
+                theme: theme,
+                base: Style.bold,
+              ),
+            );
+          }
+          expect(debugKeptShapes, kept);
+          expect(
+            shapeSelectionSource(source, width: width, theme: theme),
+            same(drawn),
+          );
+          expect(
+            debugShapeExpiryArmed,
+            isFalse,
+            reason: 'pure measurement and shaping must not arm a host timer',
+          );
+        }
+      },
+    );
+
+    test('measurement reads do not refresh idle retention', () {
+      var now = 0;
+      debugResetShapes(clock: () => now);
+      final source = _source(_text);
+      final drawn = shapeSelectionSource(source, width: 80);
+      now = 1999;
+      expect(
+        measureWithoutKeeping(() => shapeSelectionSource(source, width: 80)),
+        same(drawn),
+      );
+      now = 2000;
+      shapeSelectionSource(_source('expiry trigger'), width: 80);
+      final before = debugMarkdownBlockShapes;
+      final rebuilt = shapeSelectionSource(source, width: 80);
+      expect(rebuilt, isNot(same(drawn)));
+      expect(debugMarkdownBlockShapes, greaterThan(before));
+      expect(_projection(rebuilt), _projection(drawn));
+    });
+
+    test('nested failed measurement restores normal shape retention', () {
+      expect(
+        () => measureWithoutKeeping(
+          () => measureWithoutKeeping(() {
+            shapeSelectionSource(_source(_text), width: 80);
+            throw StateError('failed measurement');
+          }),
+        ),
+        throwsStateError,
+      );
+      expect(debugKeptShapes, 0);
+      shapeSelectionSource(_source(_text), width: 80);
+      expect(debugKeptShapes, greaterThan(0));
+    });
     test('evicted widths and palettes still reproduce a fresh shape', () {
       final source = _source(_text);
       final themes = [ThemeData.dark(), ThemeData.light(), ThemeData.plain()];

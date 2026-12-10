@@ -68,8 +68,10 @@ final _free = _libc
 /// the process's own environment, which children inherit. 0, or the errno.
 int libcSetenv(String name, String? value) {
   final cName = _cString(name);
-  final cValue = value == null ? null : _cString(value);
+  Pointer<Uint8>? cValue;
   try {
+    // Inside the try: a failed second allocation still frees the first.
+    if (value != null) cValue = _cString(value);
     final failed = cValue == null
         ? _unsetenv(cName) != 0
         : _setenv(cName, cValue, 1) != 0;

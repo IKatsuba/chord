@@ -4965,9 +4965,16 @@ document shapes plain, so the growing block is still shaped once for each.
 Shapes are attached weakly to the source revision and to the parser node.
 An unchanged node carries across revisions, so its shapes do too. Each
 block and source keeps at most four sets of inputs; the cap counts entries,
-not the bytes they retain. Shapes no one asked for within two seconds are
-dropped: what is drawn is asked for every frame, so only what scrolled
-away, closed or was superseded goes. Without that, the cache kept the shape
+not the bytes they retain. Only the owner's `Expando` holds its shapes;
+the recency list beside them holds each owner weakly, so a source or node
+no one else holds goes with its shapes even if nothing is shaped again.
+Shapes no one asked for within two seconds are dropped at the next shaping
+after that, lazily: what is drawn is asked for every frame, so only what
+scrolled away, closed or was superseded goes, and an idle app keeps the
+last ones until it draws again. A shape marked later than the clock now
+reads, as after a test's fake clock, counts as expired, so such a clock
+cannot hold expiry back; tests set the clock and clear the kept shapes
+together through one hook. Without the expiry, the cache kept the shape
 of every block ever drawn while the transcript held its source: late in a
 long reply, 273k selection glyphs were live where 36k had been, and the
 process grew from 83 to 118 MB.

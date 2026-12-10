@@ -322,47 +322,78 @@ const _keepMs = 2000;
 
 final _sourceShapes = Expando<_Kept>('selection source shapes');
 
-/// The shapes kept beside one source revision or one parser node, and when
-/// they were last asked for.
+/// The shapes kept beside one source revision or one parser node. Only the
+/// owner's [Expando] holds them, so they go with their owner.
 class _Kept {
-  _Kept(this.owner, this.home);
-  final Object owner;
-  final Expando<_Kept> home;
+  _Kept(Object owner, Expando<_Kept> home) : use = _Use(owner, home);
   final shapes = <Object>[];
+  final _Use use;
+}
+
+/// When a [_Kept] was last asked for. It holds its owner weakly, so a
+/// source or node no one else holds is collected with its shapes even if
+/// nothing is shaped again to expire them.
+class _Use {
+  _Use(Object owner, this.home) : owner = WeakReference(owner);
+  final WeakReference<Object> owner;
+  final Expando<_Kept> home;
   int used = 0;
 }
 
-/// Every [_Kept], the least recently asked for first.
-final _recent = LinkedHashSet<_Kept>.identity();
+/// Every [_Use], the least recently asked for first.
+final _recent = LinkedHashSet<_Use>.identity();
 
 final _clock = Stopwatch()..start();
 
-/// The milliseconds kept shapes are aged by; a test may set another clock.
+int _realClock() => _clock.elapsedMilliseconds;
+
+int Function() _now = _realClock;
+
+/// Drops every kept shape and ages kept shapes by [clock] from now on, or
+/// by the real clock without one. With [keep], only the clock changes, so a
+/// test can see what a clock that moves back does to shapes kept before.
 @visibleForTesting
-int Function() debugShapeClock = () => _clock.elapsedMilliseconds;
+void debugResetShapes({int Function()? clock, bool keep = false}) {
+  if (!keep) {
+    for (final use in _recent) {
+      if (use.owner.target case final owner?) use.home[owner] = null;
+    }
+    _recent.clear();
+  }
+  _now = clock ?? _realClock;
+}
 
 /// How many shapes are kept now, sources and blocks together.
 @visibleForTesting
-int get debugKeptShapes =>
-    _recent.fold(0, (count, kept) => count + kept.shapes.length);
+int get debugKeptShapes {
+  var count = 0;
+  for (final use in _recent) {
+    if (use.owner.target case final owner?) {
+      count += use.home[owner]?.shapes.length ?? 0;
+    }
+  }
+  return count;
+}
 
 /// [owner]'s kept shapes in [home], marked as asked for now; drops the
-/// shapes no one asked for within [_keepMs].
+/// shapes no one asked for within [_keepMs], and any marked later than now
+/// by a clock that has since moved back.
 _Kept _keep(Expando<_Kept> home, Object owner) {
-  final now = debugShapeClock();
+  final now = _now();
   var kept = home[owner];
   if (kept == null) {
     kept = _Kept(owner, home);
     home[owner] = kept;
   } else {
-    _recent.remove(kept);
+    _recent.remove(kept.use);
   }
-  kept.used = now;
-  _recent.add(kept);
-  while (now - _recent.first.used >= _keepMs) {
-    final old = _recent.first;
-    _recent.remove(old);
-    old.home[old.owner] = null;
+  kept.use.used = now;
+  _recent.add(kept.use);
+  while (true) {
+    final oldest = _recent.first;
+    if (now - oldest.used < _keepMs && oldest.used <= now) break;
+    _recent.remove(oldest);
+    if (oldest.owner.target case final gone?) oldest.home[gone] = null;
   }
   return kept;
 }

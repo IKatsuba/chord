@@ -154,10 +154,9 @@ void main() {
   });
 
   test('shapes no one asked for within two seconds are dropped', () {
-    final real = debugShapeClock;
-    addTearDown(() => debugShapeClock = real);
+    addTearDown(debugResetShapes);
     var now = 1000000;
-    debugShapeClock = () => now;
+    debugResetShapes(clock: () => now);
     final theme = ThemeData.plain();
     final old = _fresh(_reply(12), growing: false);
     var before = debugMarkdownBlockShapes;
@@ -182,5 +181,44 @@ void main() {
     before = debugMarkdownBlockShapes;
     shapeSelectionSource(old, width: 50, theme: theme);
     expect(debugMarkdownBlockShapes - before, all, reason: 'dropped');
+  });
+
+  test('shapes kept under a clock that later moves back still expire', () {
+    addTearDown(debugResetShapes);
+    var now = 1000000;
+    debugResetShapes(clock: () => now);
+    final theme = ThemeData.plain();
+    final ahead = _fresh(_reply(12), growing: false);
+    var before = debugMarkdownBlockShapes;
+    shapeSelectionSource(ahead, width: 50, theme: theme);
+    final all = debugMarkdownBlockShapes - before;
+    // A clock near zero, as the real one is after a test's fake one, with
+    // the shapes kept under the fake one left in place.
+    now = 0;
+    debugResetShapes(clock: () => now, keep: true);
+    final behind = _fresh(_reply(12), growing: false);
+    shapeSelectionSource(behind, width: 50, theme: theme);
+    expect(debugKeptShapes, lessThanOrEqualTo(all + 1), reason: 'only behind');
+    now = 1999;
+    before = debugMarkdownBlockShapes;
+    shapeSelectionSource(behind, width: 50, theme: theme);
+    expect(debugMarkdownBlockShapes - before, 0, reason: 'behind is kept');
+    now = 4000;
+    shapeSelectionSource(_fresh(_reply(1)), width: 50, theme: theme);
+    before = debugMarkdownBlockShapes;
+    shapeSelectionSource(behind, width: 50, theme: theme);
+    expect(debugMarkdownBlockShapes - before, all, reason: 'behind expired');
+  });
+
+  test('a reset drops every kept shape', () {
+    addTearDown(debugResetShapes);
+    final source = _fresh(_reply(4), growing: false);
+    shapeSelectionSource(source, width: 50);
+    expect(debugKeptShapes, greaterThan(0));
+    debugResetShapes();
+    expect(debugKeptShapes, 0);
+    final before = debugMarkdownBlockShapes;
+    shapeSelectionSource(source, width: 50);
+    expect(debugMarkdownBlockShapes - before, greaterThan(0));
   });
 }

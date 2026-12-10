@@ -239,6 +239,8 @@ dart test test/ui/teams
 dart test test/platform/resources_readers_test.dart
 dart test test/platform/group_exec_contract_test.dart
 dart test test/platform/process_libc_tester_test.dart
+dart test test/platform/launcher*_test.dart
+dart test test/platform/launcher*compile_test.dart --run-skipped
 dart test test/platform/platform_wasm_tester_compile_test.dart --run-skipped
 dart test test/platform/heap*_test.dart test/cli_heap_test.dart
 dart test test/cli_help_columns*_test.dart
@@ -250,7 +252,7 @@ dart test \
   test/channel_test.dart test/node_semver_test.dart
 dart test \
   test/cli_upgrade_test.dart test/upgrade_test.dart
-dart test test/upgrade_brew_test.dart
+dart test test/upgrade_brew*_test.dart
 dart test test/tool/release_test.dart test/tool/release
 dart test test/tool/release/x64_sdk*_test.dart
 dart test \
@@ -619,6 +621,7 @@ lib/headless.dart one-shot reply, diagnostics and JSON result
 lib/platform/ native process groups and launcher, with web stand-ins
 lib/platform/*_ffi.dart native launcher, libc and architecture bindings
 lib/platform/*_web.dart web stand-ins for those native bindings
+lib/platform/launcher.dart installed VM flags and child environment restoration
 lib/platform/signals.dart signal exits
 lib/platform/heap.dart SIGUSR2 memory reports and JIT heap snapshots
 lib/platform/resources.dart provider limits and reader ownership
@@ -705,7 +708,7 @@ lib/ui/transcript/agents/ nested blocks, trees and messages
 tool/         dev runner, screen fixtures and release tools
 tool/targets.dart macOS and Linux, arm64 and x64 targets
 tool/npm.dart platform packages and the Node shim
-tool/formula.dart stable Homebrew formula from archive checksums
+tool/formula.dart stable Homebrew formula, shell launcher and archive checksums
 tool/ci.dart native build/version or Linux cross-compile check
 tool/shards.dart each test file assigned to exactly one CI shard
 tool/screenshots.dart PNGs, logos and three-size recordings from the Dart fake
@@ -777,6 +780,9 @@ test/tool/recordings*_test.dart frame thinning, labels and step boundaries
 test/tool/workflow_test.dart CI jobs, SDK and read permissions
 .github/workflows/ci.yml Ubuntu checks, sharded suites and Linux builds
 test/platform/ launcher, process groups and signals, AOT included
+test/platform/launcher*_test.dart markers, child environments and AOT VM flags
+test/fixtures/launcher_environment_tester.dart child environment probe
+test/fixtures/vm_flags.dart compiled VM flag probe
 test/platform/group_exec_contract_test.dart launcher contract between versions
 test/platform/process_libc_tester_test.dart native process binding boundaries
 test/platform/platform_wasm_tester_compile_test.dart web platform seams
@@ -923,7 +929,9 @@ The app lives under `lib/`, with snake_case file names;
   need the system `expect`. Run the tag explicitly.
 - Upgrade tests use scripted managers and loopback registry servers. Release
   tests use recording runners; npm layout tests run the shim with Node when
-  available. The build compile test builds both Linux targets; its signed
+  available. Launcher tests check the user's environment reaches children;
+  the launcher's `compile` case checks VM flags in a native binary.
+  The build compile test builds both Linux targets; its signed
   Darwin case needs an arm64 Mac for `codesign` and execution, and skips
   elsewhere even with `--run-skipped`. Release commands,
   including `--dry-run`, authenticate npm and may submit to Apple: only the

@@ -46,6 +46,12 @@ Homebrew installs stable releases:
 brew install ikatsuba/tap/chord
 ```
 
+The npm and Homebrew launchers use a smaller young heap and collect idle
+memory sooner for chord alone. Your own `DART_VM_OPTIONS` still reaches
+agents, shell commands, MCP servers and the editor unchanged. Homebrew puts
+the binary in `libexec/` behind a shell launcher in `bin/`. To run without
+the launchers' VM flags, use a release archive's binary or a source build.
+
 `chord upgrade` uses `brew upgrade ikatsuba/tap/chord` for that install;
 `--force` reinstalls it. Homebrew refuses `--version` and `-l`.
 Downloaded binaries are replaced by a checked release archive;

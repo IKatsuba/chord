@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:chord/channel.dart';
 import 'package:chord/distribution.dart';
+import 'package:chord/platform/launcher.dart';
 import 'package:path/path.dart' as p;
 
 import 'release/archive.dart';
@@ -38,6 +39,21 @@ Map<String, String> parseSums(String text) {
   }
   return recorded;
 }
+
+/// The `chord` Homebrew puts on PATH: a POSIX shell script that starts the
+/// [binary] with chord's VM flags and the user's own `DART_VM_OPTIONS` saved
+/// beside them, which chord gives back before it starts anything (CHD-658).
+/// It holds no backslash or `#{`, as the formula's heredoc would read them.
+String brewLauncher(String binary) =>
+    '#!/bin/sh\n'
+    'if [ "\${$dartVmOptions+set}" = set ]; then\n'
+    '  $launcherMarker="$markerSet\$$dartVmOptions"\n'
+    'else\n'
+    '  $launcherMarker=$markerUnset\n'
+    'fi\n'
+    '$dartVmOptions="$launcherVmOptions"\n'
+    'export $launcherMarker $dartVmOptions\n'
+    'exec "$binary" "\$@"\n';
 
 /// The formula of [version] with the archives' [recorded] sums. Refuses a
 /// pre-release, as Homebrew carries stable releases only, and a target
@@ -74,7 +90,11 @@ String renderFormula(String version, Map<String, String> recorded) {
       '  end\n'
       '\n'
       '  def install\n'
-      '    bin.install "chord"\n'
+      '    libexec.install "chord"\n'
+      '    (bin/"chord").write <<~SH\n'
+      '${brewLauncher('#{libexec}/chord').split('\n').where((line) => line.isNotEmpty).map((line) => '      $line\n').join()}'
+      '    SH\n'
+      '    chmod 0755, bin/"chord"\n'
       '  end\n'
       '\n'
       '  test do\n'

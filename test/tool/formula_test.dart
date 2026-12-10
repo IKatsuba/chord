@@ -55,7 +55,19 @@ class Chord < Formula
   end
 
   def install
-    bin.install "chord"
+    libexec.install "chord"
+    (bin/"chord").write <<~SH
+      #!/bin/sh
+      if [ "\${DART_VM_OPTIONS+set}" = set ]; then
+        CHORD_LAUNCHER_DART_VM_OPTIONS="set:\$DART_VM_OPTIONS"
+      else
+        CHORD_LAUNCHER_DART_VM_OPTIONS=unset
+      fi
+      DART_VM_OPTIONS="--new_gen_semi_max_size=16,--idle_timeout_micros=1000000"
+      export CHORD_LAUNCHER_DART_VM_OPTIONS DART_VM_OPTIONS
+      exec "#{libexec}/chord" "\$@"
+    SH
+    chmod 0755, bin/"chord"
   end
 
   test do
@@ -63,6 +75,55 @@ class Chord < Formula
   end
 end
 ''');
+  });
+
+  group("the formula's launcher", () {
+    late Directory dir;
+    late String launcher;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('formula_launcher');
+      final binary = p.join(dir.path, 'chord');
+      File(binary).writeAsStringSync(
+        '#!/bin/sh\n'
+        r'printf "%s|%s|" "${DART_VM_OPTIONS-none}" '
+        r'"${CHORD_LAUNCHER_DART_VM_OPTIONS-none}"'
+        '\n'
+        r'printf "<%s>" "$@"'
+        '\n',
+      );
+      launcher = p.join(dir.path, 'launcher');
+      File(launcher).writeAsStringSync(brewLauncher(binary));
+      Process.runSync('chmod', ['755', binary, launcher]);
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    Future<String> seen(Map<String, String> env) async {
+      final ran = await Process.run(
+        launcher,
+        ['a', 'b c', ''],
+        environment: {'PATH': '/usr/bin:/bin', ...env},
+        includeParentEnvironment: false,
+      );
+      expect(ran.exitCode, 0, reason: '${ran.stderr}');
+      return ran.stdout as String;
+    }
+
+    const flags = '--new_gen_semi_max_size=16,--idle_timeout_micros=1000000';
+
+    test("starts the binary with chord's VM flags, the user's saved", () async {
+      expect(await seen({}), '$flags|unset|<a><b c><>');
+      expect(await seen({'DART_VM_OPTIONS': ''}), '$flags|set:|<a><b c><>');
+      expect(
+        await seen({'DART_VM_OPTIONS': r'--a="b c" $d'}),
+        '$flags|set:--a="b c" \$d|<a><b c><>',
+      );
+    });
+
+    test('holds nothing the heredoc would read', () {
+      final text = brewLauncher('/x/chord');
+      expect(text, isNot(contains(r'\')));
+      expect(text, isNot(contains('#{')));
+    });
   });
 
   test('a pre-release has no formula', () {

@@ -4934,3 +4934,20 @@ the startup questions, medians of 15 interleaved runs, before and after:
 the first frame 36.9 to 17.1 ms for a one-screen app and 51.1 to 29.4 ms
 for chord's start page; from Ctrl+C to the process's exit 17.6 to 2.2 ms
 and 24.6 to 3.9 ms.
+
+## CHD-657: streamed Markdown shapes only its changed block, and an appended list measures only its new rows (Q460)
+
+Measured before the change, under `dart compile exe` in a 120x40 pty:
+chord streaming a long Markdown reply through the Dart fake took about 25 %
+of a core early in the reply and 74 % at 20k characters, and a list of
+100k exact-height rows with a row appended every frame spent 1.6 ms of its
+2.3 ms frame in layout. The owner chose, on Q460, to cache selection shapes
+per Markdown block and to make exact extents append-aware.
+
+A list with `itemExtentBuilder` and an equal `itemExtentVersion` at the
+same width projects only the items a grown count adds: the revision
+already promises the measured items are unchanged. A smaller count, a new
+revision or a new width projects every item as before, and a null revision
+still projects every item on each rebuild, as its contract says. The links
+between rows with height grow geometrically instead of being allocated
+anew each frame.

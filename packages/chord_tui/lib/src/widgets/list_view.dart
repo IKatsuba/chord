@@ -56,6 +56,9 @@ class ListView extends StatefulWidget {
   /// A nonnull revision promises all exact-height inputs are unchanged.
   /// Change it for data, order or captured callback semantics; inline callback
   /// identity is ignored with an equal revision. Null recomputes on rebuild.
+  /// With an equal revision, a grown count projects only the new items, so
+  /// appending to a long list costs the appended rows; a smaller count
+  /// projects all.
   /// Only the current width/revision is cached; a cold width projects all items.
   final Object? itemExtentVersion;
 

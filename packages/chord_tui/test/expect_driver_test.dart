@@ -201,11 +201,12 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('expect-identity-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final named = '${dir.path}/a) b (c';
-      File(
-        Process.runSync('sh', ['-c', 'command -v sleep']).stdout.trim(),
-      ).copySync(named);
+      // A script's process takes the script's name as its command and
+      // stays as it waits. A renamed copy of sleep would not do: a multi-call
+      // coreutils picks its program by name and exits at once (CHD-660).
+      File(named).writeAsStringSync('#!/bin/sh\nsleep 600 &\nwait\n');
       Process.runSync('chmod', ['+x', named]);
-      final run = runExpect(['-c', 'spawn -noecho {$named} 600; expect eof']);
+      final run = runExpect(['-c', 'spawn -noecho {$named}; expect eof']);
       run.ignore();
       final spawned = File('${lastExpectSpawns!.path}/spawned');
       var record = '';
@@ -214,6 +215,22 @@ void main() {
         record = spawned.readAsStringSync().trim();
       }
       final [child, recorded] = record.split(' ').map(int.parse).toList();
+      // Read once the spawn runs under the odd name, so spawnIdentity parses
+      // a stat line whose command holds spaces and parentheses.
+      var command = '';
+      for (var i = 0; i < 100 && command != 'a) b (c'; i++) {
+        if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 20));
+        try {
+          final stat = File('/proc/$child/stat').readAsStringSync();
+          command = stat.substring(
+            stat.indexOf('(') + 1,
+            stat.lastIndexOf(')'),
+          );
+        } on FileSystemException {
+          // Gone: the identity check below says why.
+          break;
+        }
+      }
       final identity = spawnIdentity(child);
       var reason = '';
       if (identity != recorded) {
@@ -232,6 +249,7 @@ void main() {
         }
       }
       expect(identity, recorded, reason: reason);
+      expect(command, 'a) b (c');
     },
     skip: Platform.isLinux && hasExpect
         ? false

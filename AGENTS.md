@@ -90,6 +90,9 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart test test/foundation/text_editing_selection_test.dart
   dart test test/widgets/text_area_selection_test.dart
   dart test test/widgets/text_area_rows_tester_test.dart
+  dart test test/text/selection_shape_cache*_test.dart
+  dart test test/widgets/selection_shape_cache*_test.dart
+  dart test test/widgets/list_view_append*_test.dart
   dart test test/widgets/focus_test.dart \
     test/widgets/focus_reparent_tester_test.dart
   dart test test/host_terminal*_test.dart
@@ -433,7 +436,7 @@ lib/src/terminal/clipboard_image.dart platform clipboard image reading
 lib/src/terminal/open_url.dart platform and WSL system link opening
 lib/src/text/               widths, rich text, word wrap and fuzzy matching
 lib/src/text/wrap_ansi.dart  wrap-ansi layout for TextLayout.wrapAnsi
-lib/src/text/selection_layout.dart selection shaping and part row lookup
+lib/src/text/selection_layout.dart cached selection shaping and part row lookup
 lib/src/input/              keys, chords, kitty alternates and SGR mouse input
 lib/src/rendering/          render boxes: layout and paint
 lib/src/widgets/            the widget tree, focus and actions, the widgets
@@ -486,6 +489,7 @@ test/foundation/           text editing, scroll, fold, picker and table widths
 test/foundation/command_palette*_test.dart ranking and list row budgets
 test/foundation/text_editing_selection_test.dart selection and editing keys
 test/rendering/            item extents and clipping
+test/text/selection_shape_cache*_test.dart cached geometry and expiry
 test/widgets/              layout, layers, focus, rich widgets and lifecycle
 test/widgets/command_palette*_test.dart search, keys, focus and lifecycle
 test/widgets/display_text*_test.dart glyphs, sizes, style and clipping
@@ -499,6 +503,8 @@ test/widgets/focus_scope_dispatch*_test.dart scope keys and deferred requests
 test/widgets/text_area_selection_test.dart editor selection and key help
 test/widgets/focus_reparent_tester_test.dart focus across rebuilds and moves
 test/widgets/list_view_switch_test.dart retained heights across list switches
+test/widgets/list_view_append*_test.dart appended extents and invalidation
+test/widgets/selection_shape_cache*_test.dart selection and code hit lifecycle
 test/widgets/diff_wrap*_test.dart diff wrapping, measurement and selection
 test/widgets/markdown_code_frame*_test.dart code frames and character wrapping
 benchmark/                 list, Markdown, selection and picker benchmarks
@@ -862,6 +868,9 @@ The app lives under `lib/`, with snake_case file names;
 
 - A widget is tested through `package:chord_tui/testing.dart`: render at a
   size, press keys, check the screen. Widget tests need no terminal.
+  Selection cache tests compare cached and fresh geometry and use a controlled
+  clock for expiry. List append tests check retained extents and invalidation
+  by version, width and count changes.
 - Loaded runs count only while the host stays awake. On macOS, use
   `caffeinate -dimsu dart test` in the package being tested. A run interrupted
   by sleep, with cases lasting far past their timeouts, is void; rerun awake.

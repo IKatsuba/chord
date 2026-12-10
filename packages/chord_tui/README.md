@@ -74,6 +74,8 @@ On macOS and Linux, `StdioTerminal` sets raw mode through libc, falling back to 
 
 `FilledButton` and `OutlinedButton` take an `action` id from an ancestor `Actions`; `Actions.maybeBindingOf(context, id)` reads its current binding. Buttons show the rebound shortcut; `dense: true` puts it inside a one-row face. `Link` opens a URI or invokes an action. Set `canRequestFocus: false` on buttons and links when their containing list owns focus. `Box` and `DecoratedBox` accept `titleStyle` separately from their border style.
 
+`ListView.builder` accepts a pure `itemExtentBuilder` for exact item heights at the given width. With a stable non-null `itemExtentVersion` and unchanged width, appends measure only the new items. Change the version when existing data, order or captured height inputs change. A null version recomputes all heights on rebuild; a smaller count or a changed width or version also measures every item.
+
 `SingleChildScrollView` scrolls a live widget tree with a `ScrollController`; `Scrollbar` draws its position. `Scrollable.ensureVisible(context)` reveals a descendant, and `Scrollable.rowOf(context)` gives its content row. `scrollsOnWheel` defaults to true on the scroll view and false on `ListView`.
 
 `CommandPalette` searches named `CommandGroup`s of `Command`s by label and trailing key or command. `CommandGroup.fromActions` reads the focused bindings, including rebound keys. `showCommandPalette` opens it over an `Overlay`; Enter closes it and runs the highlighted command, Esc closes without running. A `CommandPaletteController` can close it from outside. [example/command_palette.dart](example/command_palette.dart) shows grouped commands and actions.

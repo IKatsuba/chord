@@ -239,8 +239,8 @@ dart test test/ui/teams
 dart test test/platform/resources_readers_test.dart
 dart test test/platform/group_exec_contract_test.dart
 dart test test/platform/process_libc_tester_test.dart
-dart test test/platform/launcher_test.dart
-dart test test/platform/launcher_compile_test.dart --run-skipped
+dart test test/platform/launcher*_test.dart
+dart test test/platform/launcher*compile_test.dart --run-skipped
 dart test test/platform/platform_wasm_tester_compile_test.dart --run-skipped
 dart test test/platform/heap*_test.dart test/cli_heap_test.dart
 dart test test/cli_help_columns*_test.dart
@@ -252,7 +252,7 @@ dart test \
   test/channel_test.dart test/node_semver_test.dart
 dart test \
   test/cli_upgrade_test.dart test/upgrade_test.dart
-dart test test/upgrade_brew_test.dart
+dart test test/upgrade_brew*_test.dart
 dart test test/tool/release_test.dart test/tool/release
 dart test test/tool/release/x64_sdk*_test.dart
 dart test \
@@ -780,8 +780,8 @@ test/tool/recordings*_test.dart frame thinning, labels and step boundaries
 test/tool/workflow_test.dart CI jobs, SDK and read permissions
 .github/workflows/ci.yml Ubuntu checks, sharded suites and Linux builds
 test/platform/ launcher, process groups and signals, AOT included
-test/platform/launcher_test.dart launcher markers and child environments
-test/platform/launcher_compile_test.dart installed VM flags in an AOT binary
+test/platform/launcher*_test.dart markers, child environments and AOT VM flags
+test/fixtures/launcher_environment_tester.dart child environment probe
 test/fixtures/vm_flags.dart compiled VM flag probe
 test/platform/group_exec_contract_test.dart launcher contract between versions
 test/platform/process_libc_tester_test.dart native process binding boundaries

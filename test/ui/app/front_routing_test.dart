@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/acp/connection.dart';
 import 'package:chord/session/conversation.dart';
 import 'package:chord/session/leaving.dart';
@@ -193,49 +195,70 @@ void main() {
       expect(fold.stateOf(w.child)!.draft, 'hidden 999');
     });
 
-    testWidgets("the editor's text goes to the agent that opened it, after "
-        'a switch, at $size', (t) async {
-      final release = Completer<void>();
-      final w = await window(
-        t,
-        size,
-        EditorTerminal(saved: 'edited', release: release.future),
-      );
-      final fold = w.connection.fold;
-      show(w.connection, w.child);
-      await t.pump();
-      await t.type('child draft');
-      await t.press('ctrl+g');
-      await settle(t);
-      show(w.connection, mainKey);
-      await t.pump();
-      await t.type('main draft');
-      release.complete();
-      await settle(t);
-      expect(fold.stateOf(w.child)!.draft, 'edited');
-      expect(fold.stateOf(mainKey)!.draft, 'main draft');
-      expect(fold.app.value.draft, 'main draft');
-    });
+    delayedIoWidgets(
+      "the editor's text goes to the agent that opened it, after "
+      'a switch, at $size',
+      (t, io) async {
+        final release = releaseOnTearDown();
+        final terminal = EditorTerminal(
+          saved: 'edited',
+          release: release.future,
+        );
+        final w = await window(t, size, terminal);
+        final fold = w.connection.fold;
+        show(w.connection, w.child);
+        await t.pump();
+        await t.type('child draft');
+        await t.press('ctrl+g');
+        await pumpUntil(
+          () => terminal.drafts.length == 1,
+          tester: t,
+          description: 'the child editor to read its original draft',
+        );
+        show(w.connection, mainKey);
+        await t.pump();
+        await t.type('main draft');
+        release.complete();
+        await pumpUntil(
+          () => fold.stateOf(w.child)!.draft == 'edited',
+          tester: t,
+          description: 'the edited text to return to the hidden child',
+        );
+        expect(fold.stateOf(w.child)!.draft, 'edited');
+        expect(fold.stateOf(mainKey)!.draft, 'main draft');
+        expect(fold.app.value.draft, 'main draft');
+      },
+    );
 
-    testWidgets("the editor's text after its agent's clear is dropped, at "
-        '$size', (t) async {
-      final release = Completer<void>();
-      final w = await window(
-        t,
-        size,
-        EditorTerminal(saved: 'edited', release: release.future),
-      );
+    delayedIoWidgets("the editor's text after its agent's clear is dropped, at "
+        '$size', (t, io) async {
+      final release = releaseOnTearDown();
+      final terminal = EditorTerminal(saved: 'edited', release: release.future);
+      final w = await window(t, size, terminal);
       final fold = w.connection.fold;
       show(w.connection, w.child);
       await t.pump();
       await t.type('before');
       await t.press('ctrl+g');
-      await settle(t);
+      await pumpUntil(
+        () => terminal.drafts.length == 1,
+        tester: t,
+        description: 'the old child editor to read its draft',
+      );
       // A new launch of the same agent.
-      w.connection.agents.conversationOf(w.child)!.clear().ignore();
-      await settle(t);
+      var cleared = false;
+      w.connection.agents
+          .conversationOf(w.child)!
+          .clear()
+          .then((_) => cleared = true)
+          .ignore();
+      await pumpUntil(
+        () => cleared,
+        tester: t,
+        description: 'the child clear to finish before the old editor returns',
+      );
       release.complete();
-      await settle(t);
+      await editorFinished(t, io);
       expect(fold.stateOf(w.child)!.draft, isNot('edited'));
     });
 
@@ -442,45 +465,57 @@ void main() {
       );
     });
 
-    testWidgets("a saved setting's note goes to the agent that asked, after "
-        'a switch, at $size', (t) async {
-      final dir = Directory.systemTemp.createTempSync('chord-routing-');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final w = await window(
-        t,
-        size,
-        EditorTerminal(),
-        settingsFile: '${dir.path}/settings.json',
-      );
-      final fold = w.connection.fold;
-      show(w.connection, w.child);
-      await t.pump();
-      await t.type('/vim');
-      await t.press('enter');
-      show(w.connection, mainKey);
-      await settle(t);
-      bool noted(int key) => fold
-          .stateOf(key)!
-          .transcript
-          .entries
-          .whereType<NotedEntry>()
-          .any((e) => e.command == 'vim');
-      expect(noted(w.child), isTrue);
-      expect(noted(mainKey), isFalse);
-    });
+    delayedIoWidgets(
+      "a saved setting's note goes to the agent that asked, after "
+      'a switch, at $size',
+      (t, io) async {
+        final dir = Directory.systemTemp.createTempSync('chord-routing-');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final w = await window(
+          t,
+          size,
+          EditorTerminal(),
+          settingsFile: '${dir.path}/settings.json',
+        );
+        final fold = w.connection.fold;
+        show(w.connection, w.child);
+        await t.pump();
+        await t.type('/vim');
+        await t.press('enter');
+        show(w.connection, mainKey);
+        bool noted(int key) => fold
+            .stateOf(key)!
+            .transcript
+            .entries
+            .whereType<NotedEntry>()
+            .any((e) => e.command == 'vim');
+        await pumpUntil(
+          () => noted(w.child),
+          tester: t,
+          description: 'the saved vim setting note in the asking child',
+        );
+        expect(noted(w.child), isTrue);
+        expect(noted(mainKey), isFalse);
+      },
+    );
 
-    testWidgets('an editor that fails to start after a switch leaves the '
-        'front alone, at $size', (t) async {
-      final release = Completer<void>();
-      final w = await window(t, size, _FailingEditor(release.future));
+    delayedIoWidgets('an editor that fails to start after a switch leaves the '
+        'front alone, at $size', (t, io) async {
+      final release = releaseOnTearDown();
+      final terminal = _FailingEditor(release.future);
+      final w = await window(t, size, terminal);
       show(w.connection, w.child);
       await t.pump();
       await t.press('ctrl+g');
-      await settle(t);
+      await pumpUntil(
+        () => terminal.paths.length == 1,
+        tester: t,
+        description: 'the failing editor to start before switching sessions',
+      );
       show(w.connection, mainKey);
       await t.pump();
       release.complete();
-      await settle(t);
+      await editorFinished(t, io);
       expect(w.connection.fold.app.value.editorFailed, isNull);
       expect(t.screen, isNot(shows('The editor did not start')));
     });
@@ -511,6 +546,7 @@ final class _FailingEditor extends EditorTerminal {
     String? command,
     String? workingDirectory,
   }) async {
+    paths.add(path);
     await _released;
     throw StateError('no editor');
   }

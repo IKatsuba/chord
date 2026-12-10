@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import '../../fixtures/async_completion.dart';
+
 import 'package:chord/cli.dart';
 import 'package:chord/session/conversation.dart';
 import 'package:chord/session/transcript/types.dart' as model;
@@ -74,9 +76,9 @@ void main() {
         },
       );
 
-      testWidgets(
+      delayedIoWidgets(
         'failed save keeps chosen theme live and preserves broken file $size',
-        (t) async {
+        (t, io) async {
           final root = await Directory.systemTemp.createTemp('theme-failure-');
           addTearDown(() => root.delete(recursive: true));
           final file = File('${root.path}/settings.json');
@@ -84,9 +86,17 @@ void main() {
           final c = await window(t, size, settingsFile: file.path);
           await t.type('/theme');
           await t.press('enter');
-          await settle(t);
+          await pumpUntil(
+            () => t.screen.text.contains('Enter to keep'),
+            tester: t,
+            description: 'the theme picker to open',
+          );
           await t.press('down down enter');
-          await settle(t);
+          await pumpUntil(
+            () => t.screen.text.contains('Could not save the theme'),
+            tester: t,
+            description: 'the failed theme save note',
+          );
           expect(c.app.value.theme, 'light');
           expect(c.app.value.themePreview, isNull);
           expect(await file.readAsString(), '{');

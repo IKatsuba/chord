@@ -163,6 +163,8 @@ void main() {
         ..writeAsStringSync(r'''#!/bin/sh
 case "$1" in
   args) printf '%s|' "$@"; exit 3 ;;
+  env) printf '%s|%s' "${DART_VM_OPTIONS-none}" \
+    "${CHORD_LAUNCHER_DART_VM_OPTIONS-none}" ;;
   hup) kill -HUP $$ ;;
   wait|silent)
     trap 'echo "got TERM"; exit 7' TERM
@@ -177,6 +179,27 @@ esac
     test('passes the arguments and leaves with the status', () async {
       final ran = await Process.run(node!, [shimPath, 'args', 'a b', '-c']);
       expect((ran.exitCode, ran.stdout), (3, 'args|a b|-c|'));
+    });
+
+    test("starts the binary with chord's VM flags, the user's saved", () async {
+      Future<String> seen(Map<String, String> env) async {
+        final ran = await Process.run(
+          node!,
+          [shimPath, 'env'],
+          environment: {'PATH': Platform.environment['PATH']!, ...env},
+          includeParentEnvironment: false,
+        );
+        expect(ran.exitCode, 0, reason: '${ran.stderr}');
+        return ran.stdout as String;
+      }
+
+      const flags = '--new_gen_semi_max_size=16,--idle_timeout_micros=1000000';
+      expect(await seen({}), '$flags|unset');
+      expect(await seen({'DART_VM_OPTIONS': ''}), '$flags|set:');
+      expect(
+        await seen({'DART_VM_OPTIONS': r'--a="b c" $d'}),
+        '$flags|set:--a="b c" \$d',
+      );
     });
 
     test("re-raises the binary's SIGHUP", () async {

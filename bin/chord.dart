@@ -6,6 +6,7 @@ import 'package:chord/acp/stdio.dart';
 import 'package:chord/acp_agent.dart';
 import 'package:chord/cli.dart';
 import 'package:chord/platform/group_exec.dart';
+import 'package:chord/platform/launcher.dart';
 import 'package:chord/platform/resource_fixture.dart' show resourceFixtureFlag;
 import 'package:chord/platform/resources.dart';
 import 'package:chord/session/leaving.dart';
@@ -22,6 +23,9 @@ import 'package:chord/ui/start.dart';
 import 'package:chord_tui/chord_tui.dart';
 
 Future<void> main(List<String> args) async {
+  // First of all: the user's DART_VM_OPTIONS back for every child, before
+  // Platform.environment keeps a copy with the launcher's flags.
+  restoreLauncherEnvironment();
   // Before anything of chord runs: this copy is an agent's launcher.
   if (args.isNotEmpty && args.first == groupExecFlag) groupExec(args);
 

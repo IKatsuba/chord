@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chord/distribution.dart';
+import 'package:chord/platform/launcher.dart';
 import 'package:path/path.dart' as p;
 
 import 'release/build.dart';
@@ -18,8 +19,9 @@ import 'targets.dart';
 /// Where the packages are laid out, from the root.
 final npmFolder = p.join('build', 'release', 'npm');
 
-/// The `chord` command npm installs, the original's shim as it is.
-const shim =
+/// The `chord` command npm installs: the original's shim, starting the
+/// binary with chord's VM flags (CHD-658).
+final shim =
     '''#!/usr/bin/env node
 // The `chord` command npm installs: it runs the binary of this machine's
 // platform package with the same arguments and stdio, and leaves as the
@@ -38,9 +40,17 @@ try {
   process.exit(1);
 }
 
+// chord's VM flags, with the user's own DART_VM_OPTIONS saved beside them;
+// chord gives that back before it starts anything, so no child carries the
+// flags.
+const env = { ...process.env };
+env.$launcherMarker =
+  env.$dartVmOptions === undefined ? "$markerUnset" : `$markerSet\${env.$dartVmOptions}`;
+env.$dartVmOptions = "$launcherVmOptions";
+
 // spawn, not spawnSync: a blocked event loop cannot forward a signal, and a
 // SIGTERM to this process alone would leave the binary running.
-const child = spawn(bin, process.argv.slice(2), { stdio: "inherit" });
+const child = spawn(bin, process.argv.slice(2), { stdio: "inherit", env });
 const forwarded = ["SIGINT", "SIGTERM", "SIGHUP"];
 for (const signal of forwarded) {
   process.on(signal, () => child.kill(signal));

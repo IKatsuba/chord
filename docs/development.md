@@ -66,6 +66,10 @@ pack and publish. Output in `build/release/` includes npm packages,
 `archives/chord-<os>-<cpu>.tar.gz` and `archives/SHA256SUMS`. A stable
 release also writes `build/release/chord.rb` for the maintainer to review
 and commit to `IKatsuba/homebrew-tap` after publishing the GitHub draft.
+The npm shim and the formula's launcher start the binary with chord's VM
+flags in `DART_VM_OPTIONS`, saving the user's own value, which chord gives
+back to everything it starts (CHD-658); the archives' binaries run without
+them.
 macOS packages use the signed and notarised bytes; archives omit extended
 attributes. Interrupted releases resume from `.release/chord/state.json`;
 rerun without `--bump`.

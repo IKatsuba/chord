@@ -4993,3 +4993,55 @@ changes when its turn ends, so the list measured every reply of the turn
 out of sight, and the window kept those shapes while idle. At 1000 replies
 through the Dart fake, the process's footprint was 367 MB against 90 MB
 before the cache, with 2.35M selection glyphs live after a full collection.
+
+## CHD-658: the launchers start chord with two VM flags, and children get the user's environment (Q461)
+
+CHD-658 measured chord's memory: the Dart VM grows its young heap up to
+32 MB per semispace under load and returns nothing until its idle GC, 61 s
+after the app goes idle. The owner chose, on Q461, both VM flags for the
+installed command. The npm shim and the Homebrew launcher start the binary
+with `DART_VM_OPTIONS` set to
+`--new_gen_semi_max_size=16,--idle_timeout_micros=1000000`. The values are
+the team's. The VM splits `DART_VM_OPTIONS` on commas: with spaces it
+reads the rest of the line as the first flag's value and ignores it with
+a warning, so a compile-tagged test checks that a built binary has both.
+Only the launchers set them; a release archive's binary or a source build
+runs with the VM's defaults.
+
+Measured under `dart compile exe` in a 120x40 pty, CPU as each run's
+user and system time from the kernel, footprint sampled every 0.1 s.
+chord streamed one 3000-chunk reply through the Dart fake after 40 replies
+of history; medians of two runs:
+
+| Flags | CPU, whole reply | CPU, 60-80 s in | Peak footprint | After idle |
+| --- | --- | --- | --- | --- |
+| none | 50.9 s | 7.6 s | 100 MB | 90 MB |
+| idle 1 s only | 50.7 s | 7.7 s | 99 MB | 65 MB |
+| young heap 16 MB, idle 1 s | 55.7 s | 8.4 s | 82 MB | 66 MB |
+| young heap 8 MB, idle 1 s | 62.5 s | 9.5 s | 70 MB | 60 MB |
+| young heap 4 MB, idle 1 s | 64.4 s | 9.7 s | 69 MB | 56 MB |
+| young heap 1 MB, idle 1 s | 68.4 s | 10.2 s | 125 MB | 55 MB |
+
+A smaller young heap costs CPU: each scavenge copies the survivors of a
+smaller space more often. The idle timeout costs nothing while chord
+works and gives the memory back about a second after it stops. 16 MB is
+the team's pick: it keeps the reply's CPU within a tenth of the defaults
+and takes 18 MB off the peak, while 8 MB takes 30 MB for a quarter more
+CPU. In the framework's benchmarks, 15 s of a streaming 10k-row list peak
+at 47 MB without flags and 32 MB with them, 21 MB a few seconds after the
+load stops; a 60 fps animation stays at 19 MB and goes to 14 MB.
+
+The flags are for chord alone. A user's own `DART_VM_OPTIONS` is for
+their Dart tools, and nothing chord starts may carry chord's flags:
+agents, shell commands, monitors, MCP servers, the editor. Each launcher
+saves what the user had in `CHORD_LAUNCHER_DART_VM_OPTIONS`, `unset` or
+`set:` and the value, and chord's first act in `main` gives it back with
+libc's `setenv` or `unsetenv` and drops the marker. The process's own
+environment is changed rather than every spawn's, so no way of starting a
+process can miss it, and a chord started from inside chord starts through
+its launcher afresh. It runs first because `Platform.environment` keeps
+the first copy it reads, and spawns given an environment build on that
+copy; chord refuses to start if the copy was already taken. Chord itself
+runs with the launcher's flags only, not the user's: those are for other
+programs. Homebrew installs the binary in `libexec/` and a POSIX shell
+launcher in `bin/`; the upgrade recognises either as Homebrew's.

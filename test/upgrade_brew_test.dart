@@ -68,13 +68,16 @@ void main() {
       cellar,
       '/usr/local/Cellar/chord/1.2.3/bin/chord',
       '/home/linuxbrew/.linuxbrew/Cellar/chord/1.2.3_1/bin/chord',
+      // The binary behind the formula's launcher (CHD-658).
+      '/opt/homebrew/Cellar/chord/0.54.0/libexec/chord',
     ]) {
       expect(homebrewFormulaOf(path), 'chord', reason: path);
     }
     for (final path in [
       '/opt/homebrew/Cellar/other/1.0.0/bin/chord',
       '/opt/homebrew/bin/chord',
-      '/opt/homebrew/Cellar/chord/0.54.0/libexec/chord',
+      '/opt/homebrew/Cellar/chord/0.54.0/libexec/other',
+      '/opt/homebrew/Cellar/chord/0.54.0/share/chord',
     ]) {
       expect(homebrewFormulaOf(path), isNull, reason: path);
     }

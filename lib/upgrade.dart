@@ -420,8 +420,9 @@ String unidentifiedText(
 /// The Homebrew formulae chord ships, stable releases only (Q371).
 const homebrewFormulae = [homebrewFormula];
 
+// libexec/ since CHD-658, behind the launcher in bin/; bin/ before it.
 final _cellar = RegExp(
-  '/Cellar/(${homebrewFormulae.join('|')})/[^/]+/bin/chord\$',
+  '/Cellar/(${homebrewFormulae.join('|')})/[^/]+/(?:bin|libexec)/chord\$',
 );
 
 /// The formula whose Cellar holds the binary at [realPath], under any

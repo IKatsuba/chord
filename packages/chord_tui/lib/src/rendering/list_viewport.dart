@@ -5,6 +5,7 @@ import '../foundation/geometry.dart';
 import '../foundation/item_extents.dart';
 import '../foundation/scroll_state.dart';
 import '../terminal/buffer.dart';
+import '../text/selection_layout.dart';
 import '../widgets/framework.dart';
 import '../widgets/scroll_controller.dart';
 import 'box.dart';
@@ -77,6 +78,9 @@ class RenderListViewport extends RenderBox implements ScrollClient {
   int? _exactWidth;
   int? _exactCount;
   Int64List _exactNext = Int64List(0);
+
+  // The last item with rows, which a grown count links to its first new one.
+  int? _exactLast;
 
   /// Updates the exact-height contract; null revisions invalidate on rebuild.
   /// Equal explicit revisions preserve geometry across inline callbacks.
@@ -165,10 +169,18 @@ class RenderListViewport extends RenderBox implements ScrollClient {
       final exact = _itemExtentBuilder;
       if (exact != null &&
           (_exactDirty || _exactWidth != width || _exactCount != count)) {
-        _exactNext = Int64List(count);
-        int? previous;
-        for (var i = 0; i < count; i++) {
-          final height = exact(i, width);
+        // An equal revision at the same width promises the measured items
+        // are unchanged, so a grown count measures only the new ones.
+        final from =
+            !_exactDirty && _exactWidth == width && count > (_exactCount ?? 0)
+            ? _exactCount!
+            : 0;
+        if (_exactNext.length < count) {
+          _exactNext = Int64List(count * 2)..setRange(0, from, _exactNext);
+        }
+        int? previous = from == 0 ? null : _exactLast;
+        for (var i = from; i < count; i++) {
+          final height = measureWithoutKeeping(() => exact(i, width));
           if (height < 0) {
             throw ArgumentError.value(
               height,
@@ -176,6 +188,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
               'Negative height for item $i',
             );
           }
+          _exactNext[i] = 0;
           if (height > 0) {
             if (previous != null) _exactNext[previous] = i;
             _exactNext[i] = count;
@@ -183,6 +196,8 @@ class RenderListViewport extends RenderBox implements ScrollClient {
           }
           extents.record(i, height, null);
         }
+        if (previous != null) _exactNext[previous] = count;
+        _exactLast = previous;
         _exactDirty = false;
         _exactWidth = width;
         _exactCount = count;
@@ -197,7 +212,8 @@ class RenderListViewport extends RenderBox implements ScrollClient {
       }
       for (var i = 0; exact == null && i < count; i++) {
         if (extents.isKnown(i)) continue;
-        final box = manager.itemAt(i)..layout(item);
+        final box = manager.itemAt(i);
+        measureWithoutKeeping(() => box.layout(item));
         _recordMeasured(i, box.size.height);
         // Released at once, so measuring never holds every item mounted.
         manager.release(i);

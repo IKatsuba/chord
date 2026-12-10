@@ -4,6 +4,7 @@ import '../rendering/box.dart';
 import '../rendering/listener.dart';
 import '../terminal/buffer.dart';
 import '../terminal/terminal.dart';
+import '../text/selection_layout.dart';
 import 'focus_manager.dart';
 import 'exit_scope.dart';
 import 'framework.dart';
@@ -35,6 +36,7 @@ class AppHost {
         _disposed ? null : RenderObjectElement.firstRenderObject(_root);
     _root = app.createElement()..attachRootOwner(owner);
     _root.mount(null);
+    shapeHostCreated();
   }
 
   /// The owner that builds, lays out and dispatches for this app.
@@ -83,6 +85,7 @@ class AppHost {
       owner.doingLayoutOrPaint = false;
       owner.flushInputGeometryNotifications();
     }
+    scheduleShapeExpiry();
     return buffer;
   }
 
@@ -280,6 +283,7 @@ class AppHost {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    shapeHostDisposed();
     try {
       cancelPointerCapture();
     } finally {

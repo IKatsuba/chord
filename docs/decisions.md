@@ -4934,3 +4934,62 @@ the startup questions, medians of 15 interleaved runs, before and after:
 the first frame 36.9 to 17.1 ms for a one-screen app and 51.1 to 29.4 ms
 for chord's start page; from Ctrl+C to the process's exit 17.6 to 2.2 ms
 and 24.6 to 3.9 ms.
+
+## CHD-657: streamed Markdown shapes only its changed block, and an appended list measures only its new rows (Q460)
+
+Measured before the change, under `dart compile exe` in a 120x40 pty:
+chord streaming a long Markdown reply through the Dart fake took about 25 %
+of a core early in the reply and 74 % at 20k characters, and a list of
+100k exact-height rows with a row appended every frame spent 1.6 ms of its
+2.3 ms frame in layout. The owner chose, on Q460, to cache selection shapes
+per Markdown block and to make exact extents append-aware.
+
+A list with `itemExtentBuilder` and an equal `itemExtentVersion` at the
+same width projects only the items a grown count adds: the revision
+already promises the measured items are unchanged. A smaller count, a new
+revision or a new width projects every item as before, and a null revision
+still projects every item on each rebuild, as its contract says. The links
+between rows with height grow geometrically instead of being allocated
+anew each frame.
+
+A Markdown selection shape is kept per block, beside the parser node the
+block keeps across revisions, with every input it was made from: width,
+theme, base and text styles, lineage, quoting, the selected code block,
+the source's code-control and quote settings, and whether it is a growing
+last code block. A changed or appended block gets a new node and is shaped
+anew; a new width or theme misses every entry. A whole Markdown or group
+shape is kept beside its immutable source revision, so layout and the
+selection document asking for it in one frame shape it once for each
+theme they pass: layout paints with the app's theme and the selection
+document shapes plain, so the growing block is still shaped once for each.
+Shapes are attached weakly to the source revision and to the parser node.
+An unchanged node carries across revisions, so its shapes do too. Each
+block and source keeps at most four sets of inputs; the cap counts entries,
+not the bytes they retain. Only the owner's `Expando` holds its shapes;
+the recency list beside them holds each owner weakly, so a source or node
+no one else holds goes with its shapes even if nothing is shaped again.
+Shapes no one asked for within two seconds are dropped: at the next
+shaping, and by a timer each frame arms while anything is kept, so an app
+that goes idle lets them go without shaping anything again. A program that
+only shapes, with no frames, arms no timer that would hold it open, and
+the last live app host to be disposed disarms it: the timer serves every
+host, so one host going leaves another idle host's shapes to expire. The timer runs in the root zone:
+it is the cache's housekeeping, not the app's work, so tests that check an
+app left no timers pending do not see it. What
+is drawn is asked for every frame, so only what scrolled away, closed or
+was superseded goes. Shapes made while a list measures items out of sight,
+or while `itemExtentBuilder` measures, are not kept; shapes already kept
+are used. A shape marked later than the clock now
+reads, as after a test's fake clock, counts as expired, so such a clock
+cannot hold expiry back; tests set the clock and clear the kept shapes
+together through one hook. Without the expiry, the cache kept the shape
+of every block ever drawn while the transcript held its source: late in a
+long reply, 273k selection glyphs were live where 36k had been, and the
+process grew from 83 to 118 MB.
+
+CHD-658 found the lazy expiry and the measured shapes together holding a
+whole transcript: chord's transcript gives each item a version that
+changes when its turn ends, so the list measured every reply of the turn
+out of sight, and the window kept those shapes while idle. At 1000 replies
+through the Dart fake, the process's footprint was 367 MB against 90 MB
+before the cache, with 2.35M selection glyphs live after a full collection.

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:characters/characters.dart';
 import 'package:meta/meta.dart';
 
@@ -252,11 +255,271 @@ SelectionLayout shapeSelectionSource(
   CodeBlockId? selectedCodeBlock,
   List<int>? gaps,
 }) {
-  final palette = theme ?? ThemeData.plain();
+  final palette = theme ?? _plainTheme;
+  final kind = selectionSourceKind(source);
+  // A source is immutable, so a shape asked again for it with the same
+  // inputs, as layout and the selection document both ask each frame, is
+  // the one already made. Gaps are an output; their callers shape afresh.
+  final memo =
+      gaps == null &&
+      (kind == SelectionSourceKind.markdown ||
+          kind == SelectionSourceKind.group);
+  final kept = !memo
+      ? null
+      : _measuring > 0
+      ? _sourceShapes[source]
+      : _keep(_sourceShapes, source);
+  if (kept != null) {
+    for (final shape in kept.shapes.cast<_SourceShape>()) {
+      if (shape.width == width &&
+          identical(shape.theme, palette) &&
+          shape.base == base &&
+          shape.language == language &&
+          shape.growing == growing &&
+          shape.selectedCodeBlock == selectedCodeBlock) {
+        return shape.layout;
+      }
+    }
+  }
+  final layout = _shape(
+    source,
+    kind,
+    width,
+    palette,
+    base,
+    language,
+    growing,
+    selectedCodeBlock,
+    gaps,
+  );
+  if (kept != null && _measuring == 0) {
+    final shapes = kept.shapes;
+    if (shapes.length == _shapesKept) shapes.removeAt(0);
+    shapes.add(
+      _SourceShape(
+        width,
+        palette,
+        base,
+        language,
+        growing,
+        selectedCodeBlock,
+        layout,
+      ),
+    );
+  }
+  return layout;
+}
+
+/// The palette an unthemed shape uses, one for all, so their shapes share
+/// cache entries.
+final _plainTheme = ThemeData.plain();
+
+/// How many shapes a source or a Markdown block keeps, one per set of
+/// inputs: a frame asks for a themed one to paint and a plain one for the
+/// selection document.
+const _shapesKept = 4;
+
+/// How long shapes nobody asked for are kept, in milliseconds: what is
+/// drawn is asked for every frame, so only what scrolled away, closed or
+/// was superseded goes, and memory follows what is on screen rather than
+/// how long the transcript is.
+const _keepMs = 2000;
+
+final _sourceShapes = Expando<_Kept>('selection source shapes');
+
+/// The shapes kept beside one source revision or one parser node. Only the
+/// owner's [Expando] holds them, so they go with their owner.
+class _Kept {
+  _Kept(Object owner, Expando<_Kept> home) : use = _Use(owner, home);
+  final shapes = <Object>[];
+  final _Use use;
+}
+
+/// When a [_Kept] was last asked for. It holds its owner weakly, so a
+/// source or node no one else holds is collected with its shapes even if
+/// nothing is shaped again to expire them.
+class _Use {
+  _Use(Object owner, this.home) : owner = WeakReference(owner);
+  final WeakReference<Object> owner;
+  final Expando<_Kept> home;
+  int used = 0;
+}
+
+/// Every [_Use], the least recently asked for first.
+final _recent = LinkedHashSet<_Use>.identity();
+
+final _clock = Stopwatch()..start();
+
+int _realClock() => _clock.elapsedMilliseconds;
+
+int Function() _now = _realClock;
+
+/// How many [measureWithoutKeeping] calls are running.
+var _measuring = 0;
+
+/// Runs [measure], whose shapes are not kept: they size what is not drawn,
+/// such as a list's items measured out of sight, and a whole transcript
+/// measured again would otherwise be kept beside the few rows on screen.
+/// Shapes already kept are still used.
+@internal
+T measureWithoutKeeping<T>(T Function() measure) {
+  _measuring++;
+  try {
+    return measure();
+  } finally {
+    _measuring--;
+  }
+}
+
+/// The timer that drops kept shapes once they are [_keepMs] old, armed
+/// after a frame while anything is kept, so an app that goes idle lets them
+/// go without shaping anything again.
+Timer? _expiry;
+
+/// Arms [_expiry] for when the oldest kept shape is due, unless it is armed
+/// or nothing is kept. Called at the end of each frame: a program that only
+/// shapes, with no frames, keeps no timer that would hold it open.
+@internal
+void scheduleShapeExpiry() {
+  if (_expiry != null || _recent.isEmpty) return;
+  final armed = _now();
+  final due = (_recent.first.used + _keepMs - armed).clamp(0, _keepMs);
+  // In the root zone: housekeeping, not the app's work, so a test that
+  // checks the app left no timers pending does not see it.
+  _expiry = Zone.root.createTimer(Duration(milliseconds: due), () {
+    _expiry = null;
+    final now = _now();
+    _expire(now);
+    // The timer waited [due]; a test's clock may not have moved with it,
+    // so expiry counts that wait and never re-arms forever behind a clock
+    // that stands still.
+    if (armed + due > now) _expire(armed + due);
+    scheduleShapeExpiry();
+  });
+}
+
+/// Disarms [_expiry]; the next frame arms it again while anything is kept.
+void _cancelShapeExpiry() {
+  _expiry?.cancel();
+  _expiry = null;
+}
+
+/// How many app hosts are alive. [_expiry] serves them all, so only the
+/// last one's disposal disarms it: an idle host's shapes still expire when
+/// another host goes.
+var _hosts = 0;
+
+/// Counts an app host as alive, until [shapeHostDisposed].
+@internal
+void shapeHostCreated() => _hosts++;
+
+/// Counts an app host as gone; the last one disarms [_expiry], so an app
+/// that ended holds no timer open for shapes it no longer draws.
+@internal
+void shapeHostDisposed() {
+  if (_hosts > 0) _hosts--;
+  if (_hosts == 0) _cancelShapeExpiry();
+}
+
+/// Whether the timer that drops kept shapes is armed.
+@visibleForTesting
+bool get debugShapeExpiryArmed => _expiry != null;
+
+/// Drops every kept shape and ages kept shapes by [clock] from now on, or
+/// by the real clock without one. With [keep], only the clock changes, so a
+/// test can see what a clock that moves back does to shapes kept before.
+@visibleForTesting
+void debugResetShapes({int Function()? clock, bool keep = false}) {
+  _cancelShapeExpiry();
+  if (!keep) {
+    for (final use in _recent) {
+      if (use.owner.target case final owner?) use.home[owner] = null;
+    }
+    _recent.clear();
+  }
+  _now = clock ?? _realClock;
+}
+
+/// How many shapes are kept now, sources and blocks together.
+@visibleForTesting
+int get debugKeptShapes {
+  var count = 0;
+  for (final use in _recent) {
+    if (use.owner.target case final owner?) {
+      count += use.home[owner]?.shapes.length ?? 0;
+    }
+  }
+  return count;
+}
+
+/// [owner]'s kept shapes in [home], marked as asked for now; drops the
+/// shapes no one asked for within [_keepMs], and any marked later than now
+/// by a clock that has since moved back.
+_Kept _keep(Expando<_Kept> home, Object owner) {
+  final now = _now();
+  var kept = home[owner];
+  if (kept == null) {
+    kept = _Kept(owner, home);
+    home[owner] = kept;
+  } else {
+    _recent.remove(kept.use);
+  }
+  kept.use.used = now;
+  _recent.add(kept.use);
+  _expire(now);
+  return kept;
+}
+
+/// Drops the shapes no one asked for within [_keepMs] of [now], and any
+/// marked later than now by a clock that has since moved back.
+void _expire(int now) {
+  while (_recent.isNotEmpty) {
+    final oldest = _recent.first;
+    if (now - oldest.used < _keepMs && oldest.used <= now) break;
+    _recent.remove(oldest);
+    if (oldest.owner.target case final gone?) oldest.home[gone] = null;
+  }
+}
+
+class _SourceShape {
+  _SourceShape(
+    this.width,
+    this.theme,
+    this.base,
+    this.language,
+    this.growing,
+    this.selectedCodeBlock,
+    this.layout,
+  );
+  final int width;
+  final ThemeData theme;
+  final Style base;
+  final String? language;
+  final bool? growing;
+  final CodeBlockId? selectedCodeBlock;
+  final SelectionLayout layout;
+}
+
+/// How many Markdown blocks were shaped rather than taken from the cache,
+/// so a test can tell what a change re-shaped.
+@visibleForTesting
+int debugMarkdownBlockShapes = 0;
+
+SelectionLayout _shape(
+  SelectionSource source,
+  SelectionSourceKind kind,
+  int width,
+  ThemeData palette,
+  Style base,
+  String? language,
+  bool? growing,
+  CodeBlockId? selectedCodeBlock,
+  List<int>? gaps,
+) {
   final geometry = selectionSourceGeometry(source);
   final nodes = selectionSourceNodes(source);
   final root = nodes.singleOrNull;
-  return switch (selectionSourceKind(source)) {
+  return switch (kind) {
     SelectionSourceKind.text => _text(
       selectionSourceSpan(source),
       root!.id,
@@ -1014,6 +1277,51 @@ SelectionLayout _join(
   );
 }
 
+final _blockShapes = Expando<_Kept>('markdown block shapes');
+
+/// A Markdown block's shape and every input it was made from.
+class _BlockShape {
+  _BlockShape({
+    required this.width,
+    required this.quoted,
+    required this.growing,
+    required this.theme,
+    required this.base,
+    required this.textBase,
+    required this.sourceId,
+    required this.selectedCodeBlock,
+    required this.copyCodeBlocks,
+    required this.quoteBars,
+    required this.runCodeBlockLanguages,
+    required this.lineage,
+    required this.layout,
+  });
+  final int width;
+  final bool quoted;
+  final bool growing;
+  final ThemeData theme;
+  final Style base;
+  final Style textBase;
+  final Object sourceId;
+  final CodeBlockId? selectedCodeBlock;
+  final bool copyCodeBlocks;
+  final bool quoteBars;
+  final Set<String> runCodeBlockLanguages;
+  final List<Object> lineage;
+  final SelectionLayout layout;
+}
+
+bool _sameSet(Set<String> a, Set<String> b) =>
+    identical(a, b) || (a.length == b.length && a.containsAll(b));
+
+bool _sameObjects(List<Object> a, List<Object> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 class _MarkdownShape {
   _MarkdownShape(
     this.source,
@@ -1069,7 +1377,75 @@ class _MarkdownShape {
     return _join(layouts);
   }
 
+  /// [node]'s shape, made once for each set of inputs: a parser keeps an
+  /// unchanged block's node across revisions, so a streamed reply re-shapes
+  /// only the blocks that changed or were added.
   SelectionLayout block(
+    SelectionSourceNode node,
+    int width,
+    List<Object> lineage, {
+    bool quoted = false,
+    required Style textBase,
+  }) {
+    final geometry = selectionSourceGeometry(source);
+    // Only a growing reply's last code block draws itself as growing.
+    final growingHere =
+        node.block is MdCode &&
+        (growing ?? selectionSourceGrowing(source)) &&
+        identical(node, selectionSourceNodes(source).lastOrNull);
+    final shapes = _measuring > 0
+        ? _blockShapes[node]?.shapes ?? const <Object>[]
+        : _keep(_blockShapes, node).shapes;
+    for (final shape in shapes.cast<_BlockShape>()) {
+      if (shape.width == width &&
+          shape.quoted == quoted &&
+          shape.growing == growingHere &&
+          identical(shape.theme, theme) &&
+          shape.base == base &&
+          shape.textBase == textBase &&
+          shape.sourceId == source.id &&
+          shape.selectedCodeBlock == selectedCodeBlock &&
+          shape.copyCodeBlocks == geometry.copyCodeBlocks &&
+          shape.quoteBars == geometry.quoteBars &&
+          _sameSet(
+            shape.runCodeBlockLanguages,
+            geometry.runCodeBlockLanguages,
+          ) &&
+          _sameObjects(shape.lineage, lineage)) {
+        return shape.layout;
+      }
+    }
+    debugMarkdownBlockShapes++;
+    final layout = _block(
+      node,
+      width,
+      lineage,
+      quoted: quoted,
+      textBase: textBase,
+    );
+    if (_measuring > 0) return layout;
+    if (shapes.length == _shapesKept) shapes.removeAt(0);
+    shapes.add(
+      _BlockShape(
+        width: width,
+        quoted: quoted,
+        growing: growingHere,
+        theme: theme,
+        base: base,
+        textBase: textBase,
+        sourceId: source.id,
+        selectedCodeBlock: selectedCodeBlock,
+        copyCodeBlocks: geometry.copyCodeBlocks,
+        quoteBars: geometry.quoteBars,
+        runCodeBlockLanguages: geometry.runCodeBlockLanguages,
+        lineage: List.of(lineage),
+        layout: layout,
+      ),
+    );
+    return layout;
+  }
+
+  SelectionLayout _block(
     SelectionSourceNode node,
     int width,
     List<Object> lineage, {

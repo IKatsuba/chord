@@ -4951,3 +4951,16 @@ revision or a new width projects every item as before, and a null revision
 still projects every item on each rebuild, as its contract says. The links
 between rows with height grow geometrically instead of being allocated
 anew each frame.
+
+A Markdown selection shape is kept per block, beside the parser node the
+block keeps across revisions, with every input it was made from: width,
+theme, base and text styles, lineage, quoting, the selected code block,
+the source's code-control and quote settings, and whether it is a growing
+last code block. A changed or appended block gets a new node and is shaped
+anew; a new width or theme misses every entry. A whole Markdown or group
+shape is kept beside its immutable source revision, so layout and the
+selection document asking for it in one frame shape it once for each
+theme they pass: layout paints with the app's theme and the selection
+document shapes plain, so the growing block is still shaped once for each.
+Each block and source keeps at most four shapes, and they live as long as
+the source does.

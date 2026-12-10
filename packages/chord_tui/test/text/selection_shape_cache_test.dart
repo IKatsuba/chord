@@ -1,0 +1,155 @@
+// A streamed Markdown source re-shapes only the blocks that changed, and a
+// shape asked again for one source is the one already made; each shape is
+// what a fresh source of the same text gives (CHD-657).
+import 'package:chord_tui/chord_tui.dart';
+import 'package:chord_tui/src/text/selection_layout.dart';
+import 'package:test/test.dart';
+
+String _reply(int blocks) {
+  final out = StringBuffer();
+  for (var n = 0; n < blocks; n++) {
+    out.write(switch (n % 4) {
+      0 => '## Part $n\n\n',
+      1 =>
+        'Paragraph $n reads `src/parse.dart` and says **why** the quote '
+            'at the end of a line is dropped, long enough to wrap twice.\n\n',
+      2 => '- item $n one\n- item $n two\n\n',
+      _ => '```dart\nfinal token$n = scanner.next();\n```\n\n',
+    });
+  }
+  return out.toString();
+}
+
+/// Everything a shape draws and selects, with opaque ids named by their
+/// order of appearance, so a fresh source's shape compares equal.
+String _dump(SelectionLayout layout) {
+  final names = Map<Object, int>.identity();
+  String name(Object? id) =>
+      id == null ? '-' : '${names.putIfAbsent(id, () => names.length)}';
+  final out = StringBuffer('width ${layout.width}\n');
+  for (final row in layout.rows) {
+    out.write(
+      'row ${name(row.sourceId)} ${row.start}-${row.end} '
+      '${row.hardBreak} ${row.softBreak} ${row.background} ${row.blankLane}:',
+    );
+    for (final g in row.glyphs) {
+      out.write(
+        ' ${g.x}|${g.glyph.text}|${g.glyph.style}|${name(g.sourceId)}|'
+        '${g.offset}',
+      );
+    }
+    out.writeln();
+  }
+  for (final f in layout.fragments) {
+    out.writeln(
+      'fragment ${name(f.id)} ${f.text} ${f.ranges} '
+      '${f.separatorBefore.codeUnits} ${f.lineage.map(name).toList()}',
+    );
+  }
+  out
+    ..writeln('hits ${layout.hitRects}')
+    ..writeln('code ${layout.codeBounds.values.toList()}')
+    ..writeln('copy ${layout.codeButtons.values.toList()}')
+    ..writeln('run ${layout.codeRunButtons.values.toList()}')
+    ..writeln('text ${layout.selectedText}');
+  return out.toString();
+}
+
+SelectionSource _fresh(String text, {bool growing = true}) =>
+    SelectionSource.markdown(
+      id: 'reply',
+      revision: 0,
+      text: text,
+      growing: growing,
+      copyCodeBlocks: true,
+      runCodeBlockLanguages: const {'dart'},
+    );
+
+void main() {
+  test('a streamed reply re-shapes only its changed blocks, as a fresh '
+      'source shapes them', () {
+    final theme = ThemeData.plain();
+    final whole = _reply(40);
+    var source = _fresh(whole.substring(0, whole.length ~/ 2));
+    shapeSelectionSource(source, width: 60, theme: theme);
+    for (var end = whole.length ~/ 2; end < whole.length; end += 23) {
+      source = SelectionSource.markdown(
+        id: 'reply',
+        revision: end,
+        text: whole.substring(0, end),
+        growing: true,
+        copyCodeBlocks: true,
+        runCodeBlockLanguages: const {'dart'},
+        previous: source,
+      );
+      final before = debugMarkdownBlockShapes;
+      final shape = shapeSelectionSource(source, width: 60, theme: theme);
+      // The growing block with the blocks nested in it, the one it just
+      // closed and a new one it began; never the 40 blocks of the reply.
+      expect(debugMarkdownBlockShapes - before, lessThanOrEqualTo(6));
+      expect(
+        _dump(shape),
+        _dump(
+          shapeSelectionSource(
+            _fresh(whole.substring(0, end)),
+            width: 60,
+            theme: theme,
+          ),
+        ),
+        reason: 'at $end',
+      );
+    }
+  });
+
+  test('a shape asked again for one source is the one made', () {
+    final source = _fresh(_reply(12));
+    final theme = ThemeData.plain();
+    var before = debugMarkdownBlockShapes;
+    final first = shapeSelectionSource(source, width: 50, theme: theme);
+    final all = debugMarkdownBlockShapes - before;
+    before = debugMarkdownBlockShapes;
+    expect(shapeSelectionSource(source, width: 50, theme: theme), same(first));
+    // The unthemed shape the selection document asks for is kept too.
+    final plain = shapeSelectionSource(source, width: 50);
+    expect(shapeSelectionSource(source, width: 50), same(plain));
+    expect(debugMarkdownBlockShapes - before, all);
+  });
+
+  test('a new width, theme or selected code block re-shapes every block', () {
+    final source = _fresh(_reply(12), growing: false);
+    final theme = ThemeData.plain();
+    var before = debugMarkdownBlockShapes;
+    shapeSelectionSource(source, width: 50, theme: theme);
+    final all = debugMarkdownBlockShapes - before;
+    before = debugMarkdownBlockShapes;
+    final narrow = shapeSelectionSource(source, width: 30, theme: theme);
+    expect(debugMarkdownBlockShapes - before, all);
+    expect(
+      _dump(narrow),
+      _dump(
+        shapeSelectionSource(
+          _fresh(_reply(12), growing: false),
+          width: 30,
+          theme: theme,
+        ),
+      ),
+    );
+    before = debugMarkdownBlockShapes;
+    final light = ThemeData.plain(brightness: Brightness.light);
+    shapeSelectionSource(source, width: 50, theme: light);
+    expect(debugMarkdownBlockShapes - before, all);
+    before = debugMarkdownBlockShapes;
+    final picked = source.codeBlocks.first.id;
+    final selected = shapeSelectionSource(
+      source,
+      width: 50,
+      theme: theme,
+      selectedCodeBlock: picked,
+    );
+    expect(debugMarkdownBlockShapes - before, all);
+    expect(
+      _dump(selected),
+      isNot(_dump(shapeSelectionSource(source, width: 50, theme: theme))),
+    );
+  });
+}

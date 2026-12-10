@@ -252,11 +252,106 @@ SelectionLayout shapeSelectionSource(
   CodeBlockId? selectedCodeBlock,
   List<int>? gaps,
 }) {
-  final palette = theme ?? ThemeData.plain();
+  final palette = theme ?? _plainTheme;
+  final kind = selectionSourceKind(source);
+  // A source is immutable, so a shape asked again for it with the same
+  // inputs, as layout and the selection document both ask each frame, is
+  // the one already made. Gaps are an output; their callers shape afresh.
+  final memo =
+      gaps == null &&
+      (kind == SelectionSourceKind.markdown ||
+          kind == SelectionSourceKind.group);
+  if (memo) {
+    for (final shape in _sourceShapes[source] ?? const <_SourceShape>[]) {
+      if (shape.width == width &&
+          identical(shape.theme, palette) &&
+          shape.base == base &&
+          shape.language == language &&
+          shape.growing == growing &&
+          shape.selectedCodeBlock == selectedCodeBlock) {
+        return shape.layout;
+      }
+    }
+  }
+  final layout = _shape(
+    source,
+    kind,
+    width,
+    palette,
+    base,
+    language,
+    growing,
+    selectedCodeBlock,
+    gaps,
+  );
+  if (memo) {
+    final shapes = _sourceShapes[source] ??= [];
+    if (shapes.length == _shapesKept) shapes.removeAt(0);
+    shapes.add(
+      _SourceShape(
+        width,
+        palette,
+        base,
+        language,
+        growing,
+        selectedCodeBlock,
+        layout,
+      ),
+    );
+  }
+  return layout;
+}
+
+/// The palette an unthemed shape uses, one for all, so their shapes share
+/// cache entries.
+final _plainTheme = ThemeData.plain();
+
+/// How many shapes a source or a Markdown block keeps, one per set of
+/// inputs: a frame asks for a themed one to paint and a plain one for the
+/// selection document.
+const _shapesKept = 4;
+
+final _sourceShapes = Expando<List<_SourceShape>>('selection source shapes');
+
+class _SourceShape {
+  _SourceShape(
+    this.width,
+    this.theme,
+    this.base,
+    this.language,
+    this.growing,
+    this.selectedCodeBlock,
+    this.layout,
+  );
+  final int width;
+  final ThemeData theme;
+  final Style base;
+  final String? language;
+  final bool? growing;
+  final CodeBlockId? selectedCodeBlock;
+  final SelectionLayout layout;
+}
+
+/// How many Markdown blocks were shaped rather than taken from the cache,
+/// so a test can tell what a change re-shaped.
+@visibleForTesting
+int debugMarkdownBlockShapes = 0;
+
+SelectionLayout _shape(
+  SelectionSource source,
+  SelectionSourceKind kind,
+  int width,
+  ThemeData palette,
+  Style base,
+  String? language,
+  bool? growing,
+  CodeBlockId? selectedCodeBlock,
+  List<int>? gaps,
+) {
   final geometry = selectionSourceGeometry(source);
   final nodes = selectionSourceNodes(source);
   final root = nodes.singleOrNull;
-  return switch (selectionSourceKind(source)) {
+  return switch (kind) {
     SelectionSourceKind.text => _text(
       selectionSourceSpan(source),
       root!.id,
@@ -1014,6 +1109,51 @@ SelectionLayout _join(
   );
 }
 
+final _blockShapes = Expando<List<_BlockShape>>('markdown block shapes');
+
+/// A Markdown block's shape and every input it was made from.
+class _BlockShape {
+  _BlockShape({
+    required this.width,
+    required this.quoted,
+    required this.growing,
+    required this.theme,
+    required this.base,
+    required this.textBase,
+    required this.sourceId,
+    required this.selectedCodeBlock,
+    required this.copyCodeBlocks,
+    required this.quoteBars,
+    required this.runCodeBlockLanguages,
+    required this.lineage,
+    required this.layout,
+  });
+  final int width;
+  final bool quoted;
+  final bool growing;
+  final ThemeData theme;
+  final Style base;
+  final Style textBase;
+  final Object sourceId;
+  final CodeBlockId? selectedCodeBlock;
+  final bool copyCodeBlocks;
+  final bool quoteBars;
+  final Set<String> runCodeBlockLanguages;
+  final List<Object> lineage;
+  final SelectionLayout layout;
+}
+
+bool _sameSet(Set<String> a, Set<String> b) =>
+    identical(a, b) || (a.length == b.length && a.containsAll(b));
+
+bool _sameObjects(List<Object> a, List<Object> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 class _MarkdownShape {
   _MarkdownShape(
     this.source,
@@ -1069,7 +1209,72 @@ class _MarkdownShape {
     return _join(layouts);
   }
 
+  /// [node]'s shape, made once for each set of inputs: a parser keeps an
+  /// unchanged block's node across revisions, so a streamed reply re-shapes
+  /// only the blocks that changed or were added.
   SelectionLayout block(
+    SelectionSourceNode node,
+    int width,
+    List<Object> lineage, {
+    bool quoted = false,
+    required Style textBase,
+  }) {
+    final geometry = selectionSourceGeometry(source);
+    // Only a growing reply's last code block draws itself as growing.
+    final growingHere =
+        node.block is MdCode &&
+        (growing ?? selectionSourceGrowing(source)) &&
+        identical(node, selectionSourceNodes(source).lastOrNull);
+    final shapes = _blockShapes[node] ??= [];
+    for (final shape in shapes) {
+      if (shape.width == width &&
+          shape.quoted == quoted &&
+          shape.growing == growingHere &&
+          identical(shape.theme, theme) &&
+          shape.base == base &&
+          shape.textBase == textBase &&
+          shape.sourceId == source.id &&
+          shape.selectedCodeBlock == selectedCodeBlock &&
+          shape.copyCodeBlocks == geometry.copyCodeBlocks &&
+          shape.quoteBars == geometry.quoteBars &&
+          _sameSet(
+            shape.runCodeBlockLanguages,
+            geometry.runCodeBlockLanguages,
+          ) &&
+          _sameObjects(shape.lineage, lineage)) {
+        return shape.layout;
+      }
+    }
+    debugMarkdownBlockShapes++;
+    final layout = _block(
+      node,
+      width,
+      lineage,
+      quoted: quoted,
+      textBase: textBase,
+    );
+    if (shapes.length == _shapesKept) shapes.removeAt(0);
+    shapes.add(
+      _BlockShape(
+        width: width,
+        quoted: quoted,
+        growing: growingHere,
+        theme: theme,
+        base: base,
+        textBase: textBase,
+        sourceId: source.id,
+        selectedCodeBlock: selectedCodeBlock,
+        copyCodeBlocks: geometry.copyCodeBlocks,
+        quoteBars: geometry.quoteBars,
+        runCodeBlockLanguages: geometry.runCodeBlockLanguages,
+        lineage: List.of(lineage),
+        layout: layout,
+      ),
+    );
+    return layout;
+  }
+
+  SelectionLayout _block(
     SelectionSourceNode node,
     int width,
     List<Object> lineage, {

@@ -5106,3 +5106,39 @@ against current geometry, and is the owner's question (Q471).
 It times whole frames and input handling, not build, layout and paint
 apart: splitting them would need a public timing API in chord_tui's
 `AppHost`, which this fix does not need.
+
+## CHD-664: runApp holds wheel reports until the frame and merges them across reads (Q471, Q472)
+
+This reverses CHD-633's rule that only reports from one read merge. A
+trackpad in Ghostty sends each report in its own read, so at 240 reports
+a second every report still dispatched on arrival. Each one rebuilt and
+laid out the tree to hit-test against current geometry, 106-137 settles
+a second, with the main isolate 84-92 % busy. The owner chose on Q471 to
+merge across reads, and on Q472 to go on until a fast swipe reaches
+60 frames a second.
+
+`runApp` now keeps wheel reports and schedules a frame. When the frame
+timer fires, the kept reports are merged by `coalesceWheel`'s rules (same
+cell, modifiers and direction) and dispatched, and then the frame is
+drawn. A report that arrives with no frame due goes through a zero-wait
+timer, so a slow wheel is not delayed; a fast one waits at most one frame
+interval. The merged report is hit-tested against the geometry current at
+its dispatch, just before the frame it causes, which is what the person
+sees then. The previous frame left that geometry settled, so routing needs
+no rebuild, and each frame pays one build and layout whatever the report
+rate. CHD-633's rule that a report is routed against current geometry
+stays. Runs that differ in cell, modifiers or direction are dispatched in
+order in the same frame. Any other input that arrives while reports are
+kept dispatches them first, including the early input replayed at
+startup and an escape-timeout flush, so input order is exact. Suspend and
+exit drop kept reports, as they drop the parser's pending input.
+
+Measured under `dart compile exe` with the launcher's VM flags in a
+120x40 pty, over a resumed 5830-entry session, at 240 reports a second
+one per read, medians of five interleaved runs: 43.5 to 58.2 frames a
+second, the p95 gap between frames 34.9 to 21.6 ms and the longest gap
+72.5 to 26.6 ms, a key typed while scrolling p95 53.2 to 27.9 ms. At
+120 a second, 57.3 to 59.3 frames a second. Input settles fell to
+11-17 a second and the main isolate to 45-62 % busy. What is left of a
+frame is mostly the transcript's per-layout `_content` and
+`SelectionScene.collect`, a few ms each.

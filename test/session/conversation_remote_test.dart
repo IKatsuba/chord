@@ -2,6 +2,7 @@
 // (CHD-663), on a scripted session under fake time: a remote turn is held
 // as chord's own (working, Esc stops it, the queue waits), ends on its
 // human-origin usage, and one sent during chord's turn draws under it.
+// Work after a turn a remote prompt came in waits on owner question Q468.
 import 'package:chord/session/conversation.dart';
 import 'package:chord/session/transcript/types.dart';
 import 'package:chord/ui/app/state.dart';
@@ -197,49 +198,6 @@ void main() {
     });
   });
 
-  test("a remote prompt during chord's turn that gets its own turn after "
-      "it: both human results arrive, each ends its own turn", () {
-    fakeAsync((async) {
-      final s = _idle(async);
-      s.conversation.send('fix it');
-      async.flushMicrotasks();
-      final from = s.events.length;
-      s.session.remote('Then run the tests', 'm1');
-      s.session.chunk('Done with yours.');
-      s.session.say(_human);
-      async.flushMicrotasks();
-      s.session.turns.last.answer();
-      async.flushMicrotasks();
-      expect(_cycles(s.events), isEmpty);
-
-      // Its work comes within the quiet, and is still a remote turn.
-      async.elapse(const Duration(milliseconds: 200));
-      s.session.chunk('The tests pass.');
-      async.flushMicrotasks();
-      final cycle = _cycles(s.events).single;
-      expect(_transcript(s).turn, isA<Working>());
-      s.conversation.send('next');
-      async.flushMicrotasks();
-      expect(s.session.turns, hasLength(2));
-
-      s.session.say(_human);
-      async.flushMicrotasks();
-      expect(s.session.turns, hasLength(3));
-      expect(_said(s.since(from)), [
-        'remote user_message_chunk turn-2',
-        'agent_message_chunk turn-2',
-        'usage_update turn-2',
-        'result turn-2 end_turn',
-        'cycle',
-        'agent_message_chunk $cycle',
-        'queued turn-3',
-        'usage_update $cycle',
-        'result $cycle end_turn',
-        'prompt turn-3',
-      ]);
-    });
-  });
-
   test("a remote prompt while chord's answered turn waits out its tail "
       'opens a remote turn; the queued prompt waits for it', () {
     fakeAsync((async) {
@@ -269,38 +227,6 @@ void main() {
         'usage_update $cycle',
         'result $cycle end_turn',
         'prompt turn-3',
-      ]);
-    });
-  });
-
-  test('a second remote prompt during a remote turn gets its own after', () {
-    fakeAsync((async) {
-      final s = _idle(async);
-      s.session.remote('One', 'm1');
-      s.session.chunk('First.');
-      s.session.remote('Two', 'm2');
-      s.session.say(_human);
-      async.flushMicrotasks();
-      s.session.chunk('Second.');
-      async.flushMicrotasks();
-
-      final cycles = _cycles(s.events);
-      expect(cycles, hasLength(2));
-      expect(_transcript(s).turn, isA<Working>());
-      s.session.say(_human);
-      async.flushMicrotasks();
-      expect(_transcript(s).turn, isA<Idle>());
-      expect(_said(s.events).skipWhile((e) => e != 'cycle'), [
-        'cycle',
-        'remote user_message_chunk ${cycles[0]}',
-        'agent_message_chunk ${cycles[0]}',
-        'remote user_message_chunk ${cycles[0]}',
-        'usage_update ${cycles[0]}',
-        'result ${cycles[0]} end_turn',
-        'cycle',
-        'agent_message_chunk ${cycles[1]}',
-        'usage_update ${cycles[1]}',
-        'result ${cycles[1]} end_turn',
       ]);
     });
   });

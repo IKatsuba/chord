@@ -156,6 +156,8 @@ void main() {
         expect(_prompts(connection), ['remoteprompt', 'Hello from the phone']);
         expect(t.screen, shows('Hello from the phone'));
         expect(t.screen, isNot(shows('I am here.')));
+        // The prompt typed meanwhile is back in the box, as after any Esc.
+        expect(t.screen, shows('› later'));
       });
     }
   });

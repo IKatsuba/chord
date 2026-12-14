@@ -172,4 +172,73 @@ void main() {
     ], before);
     expect(identical(before, after), isTrue);
   });
+
+  group('CHD-663 tester: remote prompt reduction', () {
+    test(
+      'a thousand chunks keep identity and leave earlier states immutable',
+      () {
+        final first = fold([_heard('c1', 'start', messageId: 'm1')]);
+        final initial = first.entries.single as UserEntry;
+        const chunk = '界👩‍💻e\u0301\u001b[31m\n';
+        final after = fold([
+          for (var i = 0; i < 1000; i++) _heard('c1', chunk, messageId: 'm1'),
+        ], first);
+        final entry = after.entries.single as UserEntry;
+        expect(entry.text, 'start${List.filled(1000, chunk).join()}');
+        expect(entry.identity, initial.identity);
+        expect(entry.messageId, 'm1');
+        expect(entry.from, isNull);
+        expect(initial.text, 'start');
+        expect(first.entries.single, same(initial));
+        expect(entry.heard, (text: entry.text, images: 0));
+      },
+    );
+
+    test('a reused message id on another turn cannot merge prompts', () {
+      final state = fold([
+        _heard('c1', 'first', messageId: 'same'),
+        _heard('c2', 'second', messageId: 'same'),
+        _heard('c2', ' tail', messageId: 'same'),
+      ]);
+      final entries = state.entries.cast<UserEntry>().toList();
+      expect(entries.map((entry) => entry.text), ['first', 'second tail']);
+      expect(entries.map((entry) => entry.turnId), ['c1', 'c2']);
+      expect(entries[0].identity, isNot(entries[1].identity));
+    });
+
+    test('ignored local and child echoes do not contaminate remote text', () {
+      final first = fold([_heard('c1', 'start', messageId: 'm1')]);
+      final after = fold([
+        _heard('c1', 'local echo', messageId: 'm1', remote: false),
+        _heard('c1', 'child echo', messageId: 'm1', subagentId: 'child'),
+        _heard('c1', ' tail', messageId: 'm1'),
+      ], first);
+      final prompts = after.entries.whereType<UserEntry>().toList();
+      expect(prompts, hasLength(1));
+      expect(prompts.single.text, 'start tail');
+      expect(prompts.single.identity, first.entries.single.identity);
+    });
+
+    test('mixed images keep identity and placeholders across later words', () {
+      final first = fold([block(image, 'mixed')]);
+      final after = fold([
+        block({'type': 'text', 'text': 'See [Image #1]'}, 'mixed'),
+        block(image, 'mixed'),
+        block({'type': 'text', 'text': ' now'}, 'mixed'),
+      ], first);
+      final entry = after.entries.single as UserEntry;
+      expect(entry.identity, first.entries.single.identity);
+      expect(entry.text, 'See [Image #1] now [Image #2]');
+      expect(entry.heard, (text: 'See [Image #1] now', images: 2));
+      expect((first.entries.single as UserEntry).text, '[Image #1]');
+      expect(entry.from, isNull);
+    });
+
+    test('empty text cannot make an entry or disturb an existing prompt', () {
+      final empty = fold([]);
+      expect(fold([_heard('c1', '', messageId: 'm1')], empty), same(empty));
+      final first = fold([_heard('c1', 'words', messageId: 'm1')]);
+      expect(fold([_heard('c1', '', messageId: 'm1')], first), same(first));
+    });
+  });
 }

@@ -78,6 +78,7 @@ final class UserEntry extends Entry {
     this.text, {
     this.from,
     this.messageId,
+    this.heard,
     super.identity,
   });
 
@@ -87,6 +88,10 @@ final class UserEntry extends Entry {
   /// The message its chunks share, for a prompt the agent reported as
   /// sent from elsewhere: the next chunk of it runs on into this one.
   final String? messageId;
+
+  /// What the chunks of such a prompt said so far, its images counted
+  /// apart, as [text] writes them in after the words.
+  final ({String text, int images})? heard;
 
   /// Who sent it, when another agent or chord did: a message, not the
   /// person's words.

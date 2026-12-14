@@ -117,17 +117,58 @@ void main() {
     );
   });
 
-  test('an image chunk alone draws no prompt', () {
-    final before = fold([const CycleStartedAction('c1', 100)]);
-    final after = fold([
+  UpdateAction block(Map<String, Object?> content, [String? id]) =>
       UpdateAction(
         'c1',
         acp.SessionUpdate.fromJson({
           'sessionUpdate': 'user_message_chunk',
-          'content': {'type': 'image', 'data': '', 'mimeType': 'image/png'},
+          'content': content,
+          'messageId': ?id,
         }),
         remote: true,
-      ),
+      );
+  const image = {'type': 'image', 'data': '', 'mimeType': 'image/png'};
+
+  test('an image-only prompt is drawn as a typed one with an image', () {
+    expect(_entries([block(image, 'm1')]), [
+      {'turnId': 'c1', 'kind': 'user', 'text': '[Image #1]'},
+    ]);
+  });
+
+  test('images follow the words, as replay writes a prompt with images', () {
+    expect(
+      _entries([
+        block(image, 'm1'),
+        block({'type': 'text', 'text': 'Look at'}, 'm1'),
+        block({'type': 'text', 'text': ' these'}, 'm1'),
+        block(image, 'm1'),
+      ]),
+      [
+        {
+          'turnId': 'c1',
+          'kind': 'user',
+          'text': 'Look at these [Image #1] [Image #2]',
+        },
+      ],
+    );
+  });
+
+  test('a resource gives its URI, audio its mark, another kind nothing', () {
+    expect(
+      _entries([
+        block({
+          'type': 'resource',
+          'resource': {'uri': 'file:///a.md', 'text': 'x'},
+        }, 'm1'),
+        block({'type': 'audio', 'data': '', 'mimeType': 'audio/wav'}, 'm1'),
+      ]),
+      [
+        {'turnId': 'c1', 'kind': 'user', 'text': 'file:///a.md[audio]'},
+      ],
+    );
+    final before = fold([const CycleStartedAction('c1', 100)]);
+    final after = fold([
+      block({'type': 'resource_link', 'uri': 'x', 'name': 'x'}),
     ], before);
     expect(identical(before, after), isTrue);
   });

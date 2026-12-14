@@ -11,10 +11,13 @@ import 'record.dart';
 import 'record_worker.dart';
 import 'sign_in.dart' show recordSignIn;
 import 'subagents.dart' show Heard;
+import 'transcript/messages.dart' show withImages;
 import 'transcript/reducer.dart' show applyUpdate;
 import 'transcript/types.dart';
 import 'turn_costs.dart';
 import 'monitors.dart' show monitorsPast;
+
+export 'transcript/messages.dart' show withImages;
 
 /// A selected file whose declared format is outside the interchange boundary.
 final class UnsupportedRecordVersion implements Exception {
@@ -832,16 +835,6 @@ TurnResult _result(RecordedResult result) => result.status == 'failed'
         signIn: recordSignIn(result.signIn),
       )
     : TurnAnswered(result.stopReason!, recordedStatus: result.status);
-
-/// Existing placeholders count as images already shown, including repeated ids.
-String withImages(String text, num images) {
-  final shown = RegExp(r'\[Image #\d+\]').allMatches(text).length;
-  final missing = (images - shown).truncate();
-  return [
-    if (text.isNotEmpty) text,
-    for (var i = 0; i < missing; i++) '[Image #${shown + i + 1}]',
-  ].join(' ');
-}
 
 /// [title] after [update], if it is a `session_info_update`: a title left
 /// out or blank is kept, and null takes it back.

@@ -5077,3 +5077,32 @@ and chord can use it only after a release. chord pins 0.9.0.
 On Q464, the owner kept the price table as Dart. Compressing it would
 save about 0.45 MB, an estimate from 499 KB of source and 54 KB gzipped,
 at the cost of changing the generator and decoding on first use.
+
+## CHD-664: the window works out its background items once per change
+
+The owner saw trackpad scrolling stutter and typed letters arrive late in
+a long resumed session in Ghostty. Measured under `dart compile exe` with
+the launcher's VM flags in a 120x40 pty, over generated sessions of 346,
+2890 and 5830 transcript entries resumed through the Dart fake: every
+build of the window worked out the background items about 185 times,
+once for each key binding, hint and status read of the key context, and
+each time walked the whole transcript. Build took 2.0, 11.2 and 23.8 ms;
+at 5830 entries a wheel report given its own read cost a 32 ms rebuild,
+the window drew 4 frames a second under a trackpad's 60-240 reports a
+second, and a key typed while scrolling took 313 ms to appear (p95
+613 ms). Layout, paint, the diff, the output write (at most 0.3 ms) and
+GC (scavenges of 0.2-1.5 ms) were not the cause.
+
+The background items are now kept until one of their inputs changes,
+and the key bindings read the key context once per build. Build is
+0.2 ms at every size; the long session draws 58-59 frames a second at
+60-120 wheel reports a second and 42 at 240 given one per read, and a key
+typed while scrolling appears in 16 ms (p95 23 ms). What is left at
+240 reports a second is a 4-5 ms settle per read; merging wheel reports
+across reads would change CHD-633's rule that each report is hit-tested
+against current geometry, and is the owner's question (Q471).
+
+`benchmark/window_frames.dart` repeats the measurement with no terminal.
+It times whole frames and input handling, not build, layout and paint
+apart: splitting them would need a public timing API in chord_tui's
+`AppHost`, which this fix does not need.

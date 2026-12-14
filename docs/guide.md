@@ -412,6 +412,15 @@ cutting. The picker and header keep the title read when opened. The
 conversation grows down from the header;
 once it fills the window the header scrolls away, and `home` brings it back.
 
+Prompts sent through Claude Code's Remote Control from the phone app or
+claude.ai/code appear like typed prompts, with their images, in order with
+the replies. Records keep them for resume and replay. When chord is idle,
+a remote prompt starts a turn with the working line; Esc stops it, and
+prompts typed meanwhile queue until it ends. During a running turn, a
+remote prompt appears in place. Queued prompts go when that turn ends;
+later work on the remote prompt shows the working line and Esc stops it,
+without holding the queue.
+
 Agent notices have their own dim title and wrapped description, with a
 `⏺` coloured for info, warning or error. They remain on resume and in
 ctrl+o. A notice outside a turn starts no working status or notification.
@@ -798,9 +807,10 @@ The window's `@` mentions still send `resource_link` blocks.
 
 chord sends `session/update`, calls `session/request_permission` for
 permissions and plan approvals, and relays `elicitation/create` and
-`elicitation/complete`. chord's own asks carry a title and content
-describing the choice. Errors and unknown choices refuse them. Ordinary
-permissions have no timeout.
+`elicitation/complete`. Remote Control prompts reach the client as
+`user_message_chunk` updates, live and on `session/load`.
+chord's own asks carry a title and content describing the choice. Errors
+and unknown choices refuse them. Ordinary permissions have no timeout.
 `--permission-mode` is a starting value; there is no
 `--dangerously-skip-permissions` here. A plan answer cannot carry the
 window's note on "keep planning"; send that as the next prompt.

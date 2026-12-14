@@ -3,13 +3,18 @@
 // as chord's own (working, Esc stops it, the queue waits), ends on its
 // human-origin usage, and one sent during chord's turn draws under it.
 // Work after a turn a remote prompt came in waits on owner question Q468.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:chord/session/conversation.dart';
+import 'package:chord/session/session.dart';
 import 'package:chord/session/transcript/types.dart';
 import 'package:chord/ui/app/state.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'conversation_fake.dart';
+import 'session_fake.dart';
 
 /// [events] by kind and turn, `remote` marking a remote prompt's chunk.
 List<String> _said(List<ConversationEvent> events) => [
@@ -241,4 +246,170 @@ void main() {
       expect(_said(s.since(from)), ['user_message_chunk turn-1']);
     });
   });
+
+  group('CHD-663 tester: idle remote lifecycle', () {
+    test('a thousand chunks open one cycle and keep one prompt', () {
+      fakeAsync((async) {
+        final s = _idle(async);
+        for (var i = 0; i < 1000; i++) {
+          s.session.remote('界👩‍💻e\u0301\u001b[31m', 'burst');
+        }
+        async.flushMicrotasks();
+        expect(_cycles(s.events), hasLength(1));
+        final prompt = _transcript(s).entries.whereType<UserEntry>().last;
+        expect(
+          prompt.text,
+          List.filled(1000, '界👩‍💻e\u0301\u001b[31m').join(),
+        );
+        expect(_transcript(s).turn, isA<Working>());
+        s.session.say(_human);
+        async.flushMicrotasks();
+        expect(_transcript(s).turn, isA<Idle>());
+        s.conversation.close();
+        async.elapse(const Duration(seconds: 5));
+        expect(async.nonPeriodicTimerCount, 0);
+      });
+    });
+
+    test(
+      'closing a remote conversation drops queued work and late updates',
+      () {
+        fakeAsync((async) {
+          final s = _idle(async);
+          s.session.remote('Hello', 'm1');
+          s.conversation.send('queued');
+          async.flushMicrotasks();
+          s.conversation.close();
+          async.flushMicrotasks();
+          final count = s.events.whereType<Transcribed>().length;
+          s.session.chunk('late reply');
+          s.session.say(_human);
+          async.elapse(const Duration(seconds: 30));
+          expect(s.events.whereType<Transcribed>(), hasLength(count));
+          expect(s.session.turns, hasLength(1));
+          expect(async.nonPeriodicTimerCount, 0);
+        });
+      },
+    );
+  });
+
+  group('CHD-663 tester: idle remote process fake', () {
+    test(
+      'queued typed work reaches the fake after remote completion',
+      () async {
+        final f = _TesterRemoteFake();
+        await f.ready;
+        f.conversation.send('remoteprompt');
+        await f.until(
+          () => f.actions.whereType<UpdateAction>().any((a) => a.remote),
+        );
+        final remoteId = f.actions
+            .whereType<CycleStartedAction>()
+            .single
+            .turnId;
+        f.conversation.send('text');
+        expect(f.events.whereType<Queued>(), hasLength(1));
+        expect(f.actions.whereType<PromptAction>(), hasLength(1));
+        await f.until(
+          () =>
+              f.actions.whereType<PromptAction>().any((a) => a.text == 'text'),
+        );
+        final resultAt = f.actions.indexWhere(
+          (a) => a is ResultAction && a.turnId == remoteId,
+        );
+        final typedAt = f.actions.indexWhere(
+          (a) => a is PromptAction && a.text == 'text',
+        );
+        expect(resultAt, greaterThan(0));
+        expect(typedAt, greaterThan(resultAt));
+        await f.until(() => f.actions.whereType<ResultAction>().length >= 3);
+      },
+    );
+
+    test(
+      'RPC cancel withdraws one session queue while another finishes',
+      () async {
+        final left = _TesterRemoteFake();
+        final right = _TesterRemoteFake();
+        await Future.wait([left.ready, right.ready]);
+        left.conversation.send('remoteprompt');
+        right.conversation.send('remoteprompt');
+        await Future.wait([
+          left.until(
+            () => left.actions.whereType<UpdateAction>().any((a) => a.remote),
+          ),
+          right.until(
+            () => right.actions.whereType<UpdateAction>().any((a) => a.remote),
+          ),
+        ]);
+        final id = left.actions.whereType<CycleStartedAction>().single.turnId;
+        left.conversation.send('withdraw me');
+        left.conversation.interrupt();
+        expect(left.events.whereType<QueueWithdrawn>(), hasLength(1));
+        expect(left.actions.whereType<CancelAction>().single.turnId, id);
+        await right.until(
+          () => right.actions.whereType<ResultAction>().length >= 2,
+        );
+        expect(right.actions.whereType<CancelAction>(), isEmpty);
+        expect(left.actions.whereType<PromptAction>(), hasLength(1));
+        final results = left.actions.whereType<ResultAction>().where(
+          (a) => a.turnId == id,
+        );
+        expect(results, hasLength(1));
+        expect((results.single.result as TurnAnswered).stopReason, 'cancelled');
+      },
+    );
+  }, skip: fakeAgentSkip);
+}
+
+final class _TesterRemoteFake {
+  _TesterRemoteFake() {
+    final dir = Directory.systemTemp.createTempSync('chord-remote-tester-');
+    conversation = Conversation(
+      ({required onTraffic, required cancellationToken}) => openSession(
+        agent: 'fake',
+        command: fakeAgentCommand(null, ['--adapter', 'claude']),
+        cwd: dir.path,
+        open: fakeSessionOpener(pids.add),
+        onTraffic: onTraffic,
+        cancellationToken: cancellationToken,
+      ),
+    );
+    conversation.listen((event) {
+      events.add(event);
+      for (final waiter in [..._waiters]) {
+        if (waiter.$1()) {
+          _waiters.remove(waiter);
+          waiter.$2.complete();
+        }
+      }
+    });
+    addTearDown(() async {
+      await conversation.close();
+      expect(
+        pids.where(
+          (pid) => Process.runSync('kill', ['-0', '$pid']).exitCode == 0,
+        ),
+        isEmpty,
+      );
+      dir.deleteSync(recursive: true);
+    });
+    conversation.start();
+  }
+
+  late final Conversation conversation;
+  final events = <ConversationEvent>[];
+  final pids = <int>[];
+  final _waiters = <(bool Function(), Completer<void>)>[];
+  List<TranscriptAction> get actions => [
+    for (final event in events)
+      if (event case Transcribed(:final action)) action,
+  ];
+  Future<void> get ready => until(() => events.any((e) => e is Connected));
+  Future<void> until(bool Function() holds) {
+    if (holds()) return Future.value();
+    final done = Completer<void>();
+    _waiters.add((holds, done));
+    return done.future.timeout(const Duration(seconds: 20));
+  }
 }

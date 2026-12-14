@@ -282,10 +282,12 @@ dart test test/tool/release/build_compile_test.dart \
 dart test test/leave_zones_compile_test.dart --run-skipped
 # The port's compiled launcher, window and ACP server smoke tests:
 dart test -t compile --run-skipped
-# ACP, picker and record benchmarks, no terminal:
+# ACP, picker, window and record benchmarks, no terminal:
 dart run benchmark/acp_updates.dart
 dart run benchmark/acp_server.dart
 dart run benchmark/picker.dart --count=2000
+dart run benchmark/window_frames.dart # resumed fake sessions, frames and input
+# Window flags: --turns=20,150,300 (default); --json for structured output.
 # Data generators use Node; install @pydantic/genai-prices 0.2.3 first:
 dart run tool/genai_prices.dart \
   --package node_modules/@pydantic/genai-prices
@@ -358,11 +360,13 @@ dart run tool/selection.dart --manual # explicit selection copy
 mkdir -p build
 dart compile exe bin/chord.dart -o build/chord
 ./build/chord agents
-# AOT session and record benchmarks, no terminal:
+# AOT session, window and record benchmarks, no terminal:
 dart compile exe benchmark/acp_updates.dart -o build/acp_updates
 ./build/acp_updates
 dart compile exe benchmark/acp_server.dart -o build/acp_server
 ./build/acp_server
+dart compile exe benchmark/window_frames.dart -o build/window_frames
+./build/window_frames
 dart compile exe benchmark/record_scan.dart -o build/record_scan
 ./build/record_scan
 ```
@@ -867,8 +871,9 @@ test/ui/transcript/transcript_switch_test.dart session switches
 test/ui/transcript/monitors_left_test.dart resumed monitor note
 test/ui/transcript/tools/settings*_test.dart rows and selection
 test/ui/transcript/tools/diff_fake_test.dart fake diff wrapping
-benchmark/    ACP/session folding, fake flood, resume picker and record scans
+benchmark/    ACP/session folding, fake flood, picker, window and record scans
 benchmark/acp_server.dart server load, framing and replay
+benchmark/window_frames.dart resumed fake sessions, whole frames and input
 benchmark/record_scan.dart generated record scans
 docs/images/                screenshots, logos and <shot>.<size>.rec.json
 docs/guide.md               flags, keys, settings and saved teams

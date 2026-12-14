@@ -3825,8 +3825,41 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
     final roster = connection.agents.agents;
     final main = roster.main;
     if (main == null) return const [];
-    BackgroundAgent? agentIn(int key, [({String name, int colour})? owner]) {
-      final state = connection.fold.stateOf(key);
+    final agents = [
+      (main.key, null),
+      for (final child in roster.children)
+        (child.key, (name: child.name, colour: child.colour)),
+    ];
+    final states = [
+      for (final (key, _) in agents) connection.fold.stateOf(key),
+    ];
+    final keep = connection.app.value.backgroundView?.detail;
+    // What the items are made from, compared by identity where it is a list
+    // or a transcript: those are replaced, never changed, when they change.
+    final inputs = <Object?>[
+      keep,
+      for (final (i, (key, owner)) in agents.indexed) ...[
+        key,
+        owner,
+        states[i]?.since,
+        states[i]?.monitors,
+        states[i]?.endedMonitors,
+        states[i]?.transcript,
+      ],
+    ];
+    // The window asks for its background many times a frame, through its
+    // key context and every binding, and each pass walks every agent's
+    // whole transcript (CHD-664); it is worked out again only when what it
+    // is made from changes.
+    if (_backgroundKept case (
+      final kept,
+      final items,
+    ) when _sameInputs(kept, inputs)) {
+      return items;
+    }
+    BackgroundAgent? agentIn(int i) {
+      final state = states[i];
+      final (key, owner) = agents[i];
       return state == null
           ? null
           : BackgroundAgent(
@@ -3840,11 +3873,23 @@ class _TranscriptWindowState extends State<TranscriptWindow> {
             );
     }
 
-    return backgroundItems([
-      ?agentIn(main.key),
-      for (final child in roster.children)
-        ?agentIn(child.key, (name: child.name, colour: child.colour)),
-    ], keep: connection.app.value.backgroundView?.detail);
+    final items = backgroundItems([
+      for (var i = 0; i < agents.length; i++) ?agentIn(i),
+    ], keep: keep);
+    _backgroundKept = (inputs, items);
+    return items;
+  }
+
+  /// The inputs [_background] last worked its items out from, and those
+  /// items.
+  (List<Object?>, List<BackgroundItem>)? _backgroundKept;
+
+  static bool _sameInputs(List<Object?> a, List<Object?> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i]) && a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   /// Whether the list of the window's agents has the keys: put there, still

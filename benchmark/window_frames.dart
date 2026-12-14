@@ -1,0 +1,380 @@
+/// Times chord's window over generated resumed sessions of 20, 150 and 300
+/// turns: whole frames, the wheel and key handlers (each settling a dirty
+/// tree first) and key-to-frame, at 120x40 and 80x24. No terminal: the
+/// window is an AppHost; the session is the Dart fake loading a generated
+/// record, with its state in a temporary XDG_STATE_HOME removed at exit.
+///
+///     dart run benchmark/window_frames.dart [--turns=20,150,300] [--json]
+///     dart compile exe benchmark/window_frames.dart -o build/window_frames
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:chord/cli.dart';
+import 'package:chord/platform/group_exec.dart';
+import 'package:chord/session/leaving.dart';
+import 'package:chord/session/sessions.dart';
+import 'package:chord/session/start_connection.dart';
+import 'package:chord/ui/app/window.dart';
+import 'package:chord/ui/start_state.dart';
+import 'package:chord_tui/chord_tui.dart';
+import 'package:path/path.dart' as p;
+
+import '../test/fixtures/fake.dart';
+import '../tool/dev.dart' show shellWord;
+
+const _launch = Launch(
+  name: 'fake',
+  agent: null,
+  agentCommand: 'fake',
+  version: '0.0.1',
+  directory: 'project',
+);
+const _sessionId = '6640a000-0000-4000-8000-000000000664';
+const _sizes = [Size(120, 40), Size(80, 24)];
+const _steps = 120;
+
+Future<void> main(List<String> args) async {
+  // A binary from `dart compile exe` starts the fake through a copy of
+  // itself, as chord's own binary does.
+  if (args.isNotEmpty && args.first == groupExecFlag) groupExec(args);
+  for (final arg in args) {
+    if (arg != '--json' && !arg.startsWith('--turns=')) {
+      stderr.writeln('Usage: window_frames [--turns=20,150,300] [--json]');
+      exit(64);
+    }
+  }
+  final turns = [
+    for (final word
+        in (args
+                .firstWhere(
+                  (a) => a.startsWith('--turns='),
+                  orElse: () => '--turns=20,150,300',
+                )
+                .substring(8))
+            .split(','))
+      int.parse(word),
+  ];
+  final json = args.contains('--json');
+  final results = <Map<String, Object?>>[];
+  for (final count in turns) {
+    results.add(await _measure(count));
+    if (!json) _print(results.last);
+  }
+  if (json) {
+    stdout.writeln(
+      const JsonEncoder.withIndent('  ').convert({
+        'runtime': _runtime,
+        'dart': Platform.version.split(' ').first,
+        'results': results,
+      }),
+    );
+  }
+}
+
+String get _runtime =>
+    Platform.executable.endsWith('dart') ||
+        Platform.script.path.endsWith('.dart')
+    ? 'jit'
+    : 'aot';
+
+Future<Map<String, Object?>> _measure(int turns) async {
+  final allocated = await Directory.systemTemp.createTemp('chord-frames-');
+  final root = await allocated.resolveSymbolicLinks();
+  final owner = Owned();
+  StartConnection? connection;
+  AppHost? host;
+  try {
+    final record = p.join(root, 'record.jsonl');
+    final entriesWritten = _writeRecord(record, turns, root);
+    connection = StartConnection(
+      command: fakeAgentCommand().map(shellWord).join(' '),
+      env: {'XDG_STATE_HOME': p.join(root, 'state')},
+      cwd: root,
+      agent: 'fake',
+      owner: owner,
+      resume: Resume(sessionId: _sessionId, cwd: root, record: record),
+    )..start();
+    final c = connection;
+    final loading = Stopwatch()..start();
+    host = AppHost(TranscriptWindow(launch: _launch, connection: c));
+    final h = host;
+    final first = Stopwatch()..start();
+    h.drawFrame(_sizes.first);
+    first.stop();
+    // Loaded once connected and the transcript has stopped growing.
+    var shown = -1, steady = 0;
+    while (steady < 10) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+      h.drawFrame(_sizes.first);
+      final now = c.app.value.transcript.entries.length;
+      final connected = c.app.value.start.phase == StartPhase.connected;
+      steady = connected && now == shown && now > 0 ? steady + 1 : 0;
+      shown = now;
+      if (loading.elapsed > const Duration(minutes: 3)) {
+        throw StateError('the session did not load within three minutes');
+      }
+    }
+    loading.stop();
+    final sizes = <String, Object?>{};
+    for (final size in _sizes) {
+      sizes['${size.width}x${size.height}'] = await _phases(h, size);
+    }
+    return {
+      'turns': turns,
+      'recordLines': entriesWritten,
+      'entries': c.app.value.transcript.entries.length,
+      'firstFrameMs': _ms(first.elapsedMicroseconds),
+      'loadedMs': loading.elapsedMilliseconds,
+      'rssMb': ProcessInfo.currentRss ~/ (1 << 20),
+      'sizes': sizes,
+    };
+  } finally {
+    host?.dispose();
+    await connection?.close();
+    await leave(from: owner);
+    await allocated.delete(recursive: true);
+  }
+}
+
+MouseEvent _wheel(Size size, int rows) => MouseEvent(
+  MouseEventKind.wheel,
+  position: Offset(size.width ~/ 2, size.height ~/ 3),
+  scrollDelta: Offset(0, rows),
+);
+
+int _time(void Function() body) {
+  final clock = Stopwatch()..start();
+  body();
+  return clock.elapsedMicroseconds;
+}
+
+Future<Map<String, Object?>> _phases(AppHost host, Size size) async {
+  host.drawFrame(size);
+  await Future<void>.delayed(Duration.zero);
+  // One report, then its frame: a wheel at the frame rate.
+  final handler = <int>[], frame = <int>[];
+  for (var i = 0; i < 2 * _steps; i++) {
+    final rows = i < _steps ? -1 : 1;
+    handler.add(_time(() => host.handleMouse(_wheel(size, rows))));
+    frame.add(_time(() => host.drawFrame(size)));
+    await Future<void>.delayed(Duration.zero);
+  }
+  // Two reports before a frame, as separate reads faster than frames come:
+  // the second settles the tree the first left dirty.
+  final dirty = <int>[];
+  for (var i = 0; i < _steps; i++) {
+    final rows = i.isEven ? -1 : 1;
+    host.handleMouse(_wheel(size, rows));
+    dirty.add(_time(() => host.handleMouse(_wheel(size, rows))));
+    host.drawFrame(size);
+    await Future<void>.delayed(Duration.zero);
+  }
+  // A typed letter and its frame, then the same right after a wheel report
+  // that left the tree dirty; each letter is taken back after.
+  final idle = <int>[], scrolling = <int>[];
+  for (var i = 0; i < _steps ~/ 2; i++) {
+    for (final (after, into) in [(false, idle), (true, scrolling)]) {
+      if (after) host.handleMouse(_wheel(size, i.isEven ? -1 : 1));
+      into.add(
+        _time(() {
+          host.handleKey(KeyCombo.parse('a').toEvent());
+          host.drawFrame(size);
+        }),
+      );
+      host.handleKey(KeyCombo.parse('backspace').toEvent());
+      host.drawFrame(size);
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+  return {
+    'wheelHandler': _stats(handler),
+    'frame': _stats(frame),
+    'dirtyWheelHandler': _stats(dirty),
+    'keyToFrameIdle': _stats(idle),
+    'keyToFrameAfterWheel': _stats(scrolling),
+  };
+}
+
+double _ms(int micros) => micros / 1000;
+
+Map<String, double> _stats(List<int> micros) {
+  final sorted = [...micros]..sort();
+  double at(double q) => _ms(
+    sorted[math.min(sorted.length - 1, ((sorted.length - 1) * q).round())],
+  );
+  return {'p50': at(.5), 'p95': at(.95), 'max': at(1)};
+}
+
+void _print(Map<String, Object?> result) {
+  stdout.writeln(
+    '${result['turns']} turns, ${result['entries']} entries ($_runtime): '
+    'first frame ${result['firstFrameMs']} ms, loaded in '
+    '${result['loadedMs']} ms, rss ${result['rssMb']} MB',
+  );
+  String row(Map<String, double> s) =>
+      'p50 ${s['p50']!.toStringAsFixed(2)}  p95 '
+      '${s['p95']!.toStringAsFixed(2)}  max ${s['max']!.toStringAsFixed(2)} ms';
+  for (final MapEntry(:key, :value) in (result['sizes'] as Map).entries) {
+    stdout.writeln('  $key');
+    for (final MapEntry(key: name, value: stats)
+        in (value as Map<String, Object?>).entries) {
+      stdout.writeln(
+        '    ${name.padRight(22)}${row(stats! as Map<String, double>)}',
+      );
+    }
+  }
+}
+
+/// Writes a record of [turns] turns, each a prompt, 4-13 shell or edit tool
+/// calls with their output or diff, and a Markdown reply with a list and a
+/// code block; returns its line count. Seeded: the same content every run,
+/// with only [cwd] differing.
+int _writeRecord(String path, int turns, String cwd) {
+  final random = math.Random(664);
+  const words = [
+    'the', 'list', 'layout', 'frame', 'scroll', 'wheel', 'render', 'buffer', //
+    'widget', 'state', 'reducer', 'session', 'transcript', 'measure', 'paint',
+    'terminal', 'cursor', 'selection', 'markdown', 'cache',
+  ];
+  String word() => words[random.nextInt(words.length)];
+  String sentence(int n) => [for (var i = 0; i < n; i++) word()].join(' ');
+  String code(int n) => [
+    for (var i = 0; i < n; i++)
+      "  final v$i = compute('${word()}', '${word()}'); // ${sentence(4)}",
+  ].join('\n');
+  final lines = <Object?>[
+    {
+      'type': 'session',
+      'version': 1,
+      'sessionId': _sessionId,
+      'agent': 'fake',
+      'cwd': cwd,
+      'at': 1765000000000,
+    },
+    {'type': 'opened', 'at': 1765000000000},
+  ];
+  for (var t = 0; t < turns; t++) {
+    final turnId = 't$t';
+    Map<String, Object?> update(Map<String, Object?> update) => {
+      'type': 'update',
+      'turnId': turnId,
+      'update': update,
+    };
+    Map<String, Object?> chunk(String text) => update({
+      'sessionUpdate': 'agent_message_chunk',
+      'content': {'type': 'text', 'text': text},
+    });
+    lines
+      ..add({
+        'type': 'prompt',
+        'turnId': turnId,
+        'prompt': 'Turn $t: ${sentence(12 + random.nextInt(30))}',
+        'images': 0,
+        'at': 1765000000 + t * 60,
+      })
+      ..add(chunk("I'll look at ${sentence(10)}.\n\n"));
+    for (var k = 0, tools = 4 + random.nextInt(10); k < tools; k++) {
+      final id = 'call-$t-$k';
+      if (random.nextInt(3) == 0) {
+        final file = '$cwd/lib/src/${word()}/${word()}.dart';
+        final old = code(10 + random.nextInt(30));
+        final changed = [
+          for (final line in old.split('\n'))
+            random.nextInt(4) == 0 ? '$line // changed' : line,
+        ].join('\n');
+        lines
+          ..add(
+            update({
+              'sessionUpdate': 'tool_call',
+              'toolCallId': id,
+              'title': 'Edit $file',
+              'kind': 'edit',
+              'status': 'pending',
+              'locations': [
+                {'path': file},
+              ],
+            }),
+          )
+          ..add(
+            update({
+              'sessionUpdate': 'tool_call_update',
+              'toolCallId': id,
+              'status': 'completed',
+              'content': [
+                {
+                  'type': 'diff',
+                  'path': file,
+                  'oldText': old,
+                  'newText': changed,
+                },
+              ],
+            }),
+          );
+      } else {
+        final command =
+            'rg -n ${word()} lib/ | head -${20 + random.nextInt(200)}';
+        final out = [
+          for (var i = 0, n = 5 + random.nextInt(120); i < n; i++)
+            'lib/src/${word()}.dart:${i * 7}: ${sentence(6 + random.nextInt(10))}',
+        ].join('\n');
+        lines
+          ..add(
+            update({
+              'sessionUpdate': 'tool_call',
+              'toolCallId': id,
+              'title': command,
+              'kind': 'execute',
+              'status': 'pending',
+              'rawInput': {'command': command},
+            }),
+          )
+          ..add(
+            update({
+              'sessionUpdate': 'tool_call_update',
+              'toolCallId': id,
+              'status': 'completed',
+              'rawOutput': {'output': out},
+              'content': [
+                {
+                  'type': 'content',
+                  'content': {'type': 'text', 'text': out},
+                },
+              ],
+            }),
+          );
+      }
+      if (random.nextBool()) {
+        lines.add(chunk('Next, ${sentence(8 + random.nextInt(20))}.\n\n'));
+      }
+    }
+    final reply = [
+      '## Result $t',
+      '',
+      sentence(40 + random.nextInt(80)),
+      '',
+      for (var i = 0, n = 3 + random.nextInt(6); i < n; i++)
+        '- **${word()}**: ${sentence(10 + random.nextInt(15))}',
+      '',
+      '```dart',
+      code(5 + random.nextInt(20)),
+      '```',
+      '',
+      sentence(30 + random.nextInt(60)),
+      '',
+    ].join('\n');
+    for (var i = 0; i < reply.length; i += 400) {
+      lines.add(chunk(reply.substring(i, math.min(reply.length, i + 400))));
+    }
+    lines.add({
+      'type': 'result',
+      'turnId': turnId,
+      'result': {'status': 'completed', 'stopReason': 'end_turn'},
+    });
+  }
+  File(path).writeAsStringSync('${lines.map(jsonEncode).join('\n')}\n');
+  return lines.length;
+}

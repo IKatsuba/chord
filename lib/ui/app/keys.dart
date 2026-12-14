@@ -451,23 +451,26 @@ List<Binding> windowBindings(
   List<Binding>? pickedBindings,
 }) {
   final picked = pickedBindings ?? codePickBindings(context, play);
-  final list = context().listKeys;
+  // Read once: working the context out is not free, and the keys, their
+  // descriptions and ids are all read from the same moment (CHD-664). A
+  // press still reads it as it is then.
+  final now = context();
+  final list = now.listKeys;
   return [
     for (final entry in windowKeyDescriptions.entries)
       // The view's own keys stand in for the window's of the same name.
-      if (!(context().viewKeys &&
-              backgroundKeyDescriptions.containsKey(entry.key)) &&
+      if (!(now.viewKeys && backgroundKeyDescriptions.containsKey(entry.key)) &&
           (entry.key != 'esc' || (picked.isEmpty && !list)))
         if (entry.key == 'ctrl+shift+c')
           selectionCopy ?? selectionCopyBinding(context, play)
         else
           Binding(
             entry.key,
-            _bindingDescription(entry.key, entry.value, context()),
+            _bindingDescription(entry.key, entry.value, now),
             () => play(keySteps(Chord.parse(entry.key), context())),
-            id: windowAction(entry.key, context()),
+            id: windowAction(entry.key, now),
           ),
-    if (context().state.search != null)
+    if (now.state.search != null)
       Binding(
         'enter',
         'Take search match',
@@ -484,7 +487,7 @@ List<Binding> windowBindings(
           () => play(keySteps(Chord.parse(key), context())),
           id: id,
         ),
-    if (context().viewKeys)
+    if (now.viewKeys)
       for (final MapEntry(:key, value: (id, does))
           in backgroundKeyDescriptions.entries)
         Binding(

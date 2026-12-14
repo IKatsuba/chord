@@ -2,7 +2,8 @@
 // (CHD-663), on a scripted session under fake time: a remote turn is held
 // as chord's own (working, Esc stops it, the queue waits), ends on its
 // human-origin usage, and one sent during chord's turn draws under it.
-// Work after a turn a remote prompt came in waits on owner question Q468.
+// Work after a turn a remote prompt came in is a cycle that holds no queue
+// (owner, Q468).
 import 'dart:async';
 import 'dart:io';
 
@@ -244,6 +245,149 @@ void main() {
       async.flushMicrotasks();
       expect(_cycles(s.events), isEmpty);
       expect(_said(s.since(from)), ['user_message_chunk turn-1']);
+    });
+  });
+
+  test("a remote prompt during chord's turn that gets its own turn after "
+      'it: both human results arrive; its work is a cycle, working and '
+      'ended by its own, which holds no typed prompt', () {
+    fakeAsync((async) {
+      final s = _idle(async);
+      s.conversation.send('fix it');
+      async.flushMicrotasks();
+      final from = s.events.length;
+      s.session.remote('Then run the tests', 'm1');
+      s.session.chunk('Done with yours.');
+      s.session.say(_human);
+      async.flushMicrotasks();
+      s.session.turns.last.answer();
+      async.flushMicrotasks();
+      expect(_cycles(s.events), isEmpty);
+
+      // Its work comes within the quiet, and is a cycle at once.
+      async.elapse(const Duration(milliseconds: 200));
+      s.session.chunk('The tests pass.');
+      async.flushMicrotasks();
+      final cycle = _cycles(s.events).single;
+      expect(_transcript(s).turn, isA<Working>());
+      s.session.say(_human);
+      async.flushMicrotasks();
+      expect(_transcript(s).turn, isA<Idle>());
+      expect(_said(s.since(from)), [
+        'remote user_message_chunk turn-2',
+        'agent_message_chunk turn-2',
+        'usage_update turn-2',
+        'result turn-2 end_turn',
+        'cycle',
+        'agent_message_chunk $cycle',
+        'usage_update $cycle',
+        'result $cycle end_turn',
+      ]);
+    });
+  });
+
+  test('a prompt typed while that cycle runs goes at once and takes it '
+      'over', () {
+    fakeAsync((async) {
+      final s = _idle(async);
+      s.conversation.send('fix it');
+      async.flushMicrotasks();
+      s.session.remote('Then run the tests', 'm1');
+      s.session.say(_human);
+      s.session.turns.last.answer();
+      async.flushMicrotasks();
+      s.session.chunk('The tests pass.');
+      async.flushMicrotasks();
+      expect(_cycles(s.events), hasLength(1));
+
+      s.conversation.send('next');
+      async.flushMicrotasks();
+      expect(s.session.turns, hasLength(3));
+      // Esc then stops chord's turn, not a cycle that is no more.
+      expect(_said(s.events).last, 'prompt turn-3');
+    });
+  });
+
+  test('Esc stops a cycle of work after a turn as it stops any cycle', () {
+    fakeAsync((async) {
+      final s = _idle(async);
+      s.conversation.send('fix it');
+      async.flushMicrotasks();
+      s.session.remote('Then run the tests', 'm1');
+      s.session.turns.last.answer();
+      async.flushMicrotasks();
+      s.session.chunk('Running them.');
+      async.flushMicrotasks();
+      final cycle = _cycles(s.events).single;
+      s.conversation.interrupt();
+      async.flushMicrotasks();
+      expect(s.session.cancels, 1);
+      expect(_said(s.events).last, 'result $cycle cancelled');
+    });
+  });
+
+  test('two prompts from the phone and a typed one queued (CHD-663 review '
+      'finding 1): the typed prompt goes when the first remote turn ends; '
+      "the second's work and human result fold under chord's turn, ending "
+      'nothing', () {
+    fakeAsync((async) {
+      final s = _idle(async);
+      s.session.remote('One', 'm1');
+      async.flushMicrotasks();
+      final first = _cycles(s.events).single;
+      s.conversation.send('typed');
+      s.session.remote('Two', 'm2');
+      s.session.chunk('First.');
+      async.flushMicrotasks();
+      expect(s.session.turns, hasLength(1));
+
+      s.session.say(_human);
+      async.flushMicrotasks();
+      expect(s.session.turns, hasLength(2));
+      final from = s.events.length;
+      s.session.chunk('Second.');
+      s.session.say(_human);
+      async.flushMicrotasks();
+      expect(_cycles(s.events), [first]);
+      expect(_transcript(s).turn, isA<Working>());
+      expect(_said(s.since(from)), [
+        'agent_message_chunk turn-2',
+        'usage_update turn-2',
+      ]);
+      s.session.turns.last.answer();
+      async.flushMicrotasks();
+      expect(_said(s.events).last, 'result turn-2 end_turn');
+    });
+  });
+
+  test("two prompts from the phone with nothing typed: the second's work "
+      'after the first ends is a cycle that holds no queue', () {
+    fakeAsync((async) {
+      final s = _idle(async);
+      s.session.remote('One', 'm1');
+      s.session.chunk('First.');
+      s.session.remote('Two', 'm2');
+      s.session.say(_human);
+      async.flushMicrotasks();
+      s.session.chunk('Second.');
+      async.flushMicrotasks();
+      final cycles = _cycles(s.events);
+      expect(cycles, hasLength(2));
+      expect(_transcript(s).turn, isA<Working>());
+      s.conversation.send('typed');
+      async.flushMicrotasks();
+      expect(s.session.turns, hasLength(2));
+      expect(_said(s.events).skipWhile((e) => e != 'cycle'), [
+        'cycle',
+        'remote user_message_chunk ${cycles[0]}',
+        'agent_message_chunk ${cycles[0]}',
+        'remote user_message_chunk ${cycles[0]}',
+        'usage_update ${cycles[0]}',
+        'result ${cycles[0]} end_turn',
+        'cycle',
+        'agent_message_chunk ${cycles[1]}',
+        'prompt turn-2',
+      ]);
     });
   });
 

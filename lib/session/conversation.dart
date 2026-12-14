@@ -656,6 +656,14 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
   /// queue waiting for it to end.
   var _remote = false;
 
+  /// The prompts sent from elsewhere while a turn ran, whose work may come
+  /// after it: the agent's next work with nothing running is a cycle at
+  /// once, which holds no queue (owner, Q468). chord's next turn clears it.
+  var _remoteOwed = 0;
+
+  /// The message the last chunk of a prompt sent from elsewhere was of.
+  String? _remoteMessage;
+
   /// The ids of the compactions the session on screen has opened.
   final _compactions = <String>{};
 
@@ -1144,7 +1152,14 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
         session.startsOwnCycles();
     _heardAt = now;
     if (remote) {
-      _remoteHeard(session);
+      _remoteHeard(session, update as acp.ContentChunk);
+    } else if (_remoteOwed > 0 &&
+        _cycle == null &&
+        _turn == null &&
+        _selfTurnId == null &&
+        cycleWork.contains(update.kind)) {
+      _remoteOwed--;
+      _openCycle(session);
     } else {
       _beginCycle(session, update, mark, quiet);
     }
@@ -1195,23 +1210,30 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
   bool _running() =>
       _selfTurnId != null || (_turn != null && _sealed != _turn!.id);
 
-  /// A chunk of a prompt sent from elsewhere: with nothing of chord's
-  /// running it starts a remote turn, or makes the agent's cycle running
-  /// one; during a turn it is drawn under that turn and changes nothing.
-  void _remoteHeard(Session session) {
-    if (_running()) return;
-    if (_cycle == null) {
-      _openRemote(session);
+  /// A chunk of a prompt sent from elsewhere. The first of a message with
+  /// nothing of chord's running starts a remote turn, or makes the agent's
+  /// cycle one; during a running turn, chord's or a remote one, it is drawn
+  /// under that turn, and the work it may get after it is owed.
+  void _remoteHeard(Session session, acp.ContentChunk chunk) {
+    final id = chunk.messageId;
+    final fresh = id == null || id != _remoteMessage;
+    _remoteMessage = id;
+    if (!fresh) return;
+    if (_running() || (_remote && _cycle != null)) {
+      _remoteOwed++;
+    } else if (_cycle == null) {
+      _openCycle(session, remote: true);
     } else {
       _remote = true;
     }
   }
 
-  /// Starts a remote turn, which takes over from an answered turn of
-  /// chord's still waiting out its tail.
-  void _openRemote(Session session) {
-    _settling?.abort();
-    _remote = true;
+  /// Starts a cycle for a prompt sent from elsewhere: a [remote] turn, held
+  /// as chord's own and taking over from an answered turn of chord's still
+  /// waiting out its tail, or one for work after a turn, which holds nothing.
+  void _openCycle(Session session, {bool remote = false}) {
+    if (remote) _settling?.abort();
+    _remote = remote;
     final turnId = const Uuid().v4();
     _cycle = turnId;
     _costs?.began(turnId);
@@ -2469,9 +2491,10 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
     _sealed = null;
     _selfTurnId = null;
     // A prompt takes the agent's own cycle over, its turn in the cycle's
-    // place.
+    // place; remote work still owed is folded under it now.
     _cycle = null;
     _remote = false;
+    _remoteOwed = 0;
     _openCalls.clear();
     _madeAt.clear();
     Turn? submitted;
@@ -3295,6 +3318,8 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
     _costs = null;
     _cycle = null;
     _remote = false;
+    _remoteOwed = 0;
+    _remoteMessage = null;
     _compactions.clear();
     _endedAt = 0;
     _turn = null;

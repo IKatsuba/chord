@@ -11,9 +11,10 @@ acp.SessionUpdate _usage([Map<String, Object?>? meta]) =>
     });
 
 void main() {
-  test("Claude's cycle ends on a usage update of an autonomous origin, and "
-      'no other', () {
+  test("Claude's cycle ends on a usage update of an autonomous origin or a "
+      'human one (a remote turn, CHD-663), and no other', () {
     for (final kind in [
+      'human',
       'task-notification',
       'peer',
       'coordinator',
@@ -29,12 +30,7 @@ void main() {
         CycleMark.end,
       );
     }
-    for (final kind in [
-      'human',
-      'channel',
-      'auto-continuation',
-      'unclassified',
-    ]) {
+    for (final kind in ['channel', 'auto-continuation', 'unclassified']) {
       expect(
         cycleMark(
           _usage({

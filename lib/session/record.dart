@@ -554,6 +554,7 @@ final class FileRecording implements Recording, ServedCapture {
           :final update,
           :final at,
           :final unasked,
+          :final remote,
           :final subagentId,
         ) =>
           {
@@ -563,6 +564,7 @@ final class FileRecording implements Recording, ServedCapture {
             'subagentId': ?subagentId,
             'at': ?at,
             if (unasked) 'unasked': true,
+            if (remote) 'remote': true,
           },
         CancelAction(:final turnId, :final at)
             when _admitted.contains(turnId) =>

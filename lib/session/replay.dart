@@ -543,13 +543,16 @@ final class _RecordProjection {
           recalled.add(acp.SessionUpdate.fromJson(update));
           if (!_opened) _beforeOpened.add(acp.SessionUpdate.fromJson(update));
         }
-        if (projection.action) {
+        // A prompt sent from elsewhere is drawn, as it was live.
+        final remote = json['remote'] == true && subagentId == null;
+        if (projection.action || remote) {
           actions.add(
             UpdateAction(
               turn,
               acp.SessionUpdate.fromJson(update),
               at: json['at'] is num ? json['at'] as num : null,
               unasked: json['unasked'] == true,
+              remote: remote,
               subagentId: subagentId as String?,
             ),
           );
@@ -966,6 +969,7 @@ List<Map<String, Object?>> historyEntries(List<TranscriptAction> actions) {
         :final update,
         :final at,
         :final unasked,
+        :final remote,
         :final subagentId,
       ):
         entries.add({
@@ -975,6 +979,7 @@ List<Map<String, Object?>> historyEntries(List<TranscriptAction> actions) {
           'subagentId': ?subagentId,
           'at': ?at,
           if (unasked) 'unasked': true,
+          if (remote) 'remote': true,
         });
       case SelfStartedAction(:final turnId):
         entries.add({'type': 'self_started', 'turnId': turnId});
@@ -1046,6 +1051,7 @@ Map<String, Object?> _actionJson(TranscriptAction action) => switch (action) {
     :final update,
     :final at,
     :final unasked,
+    :final remote,
     :final subagentId,
   ) =>
     {
@@ -1055,6 +1061,7 @@ Map<String, Object?> _actionJson(TranscriptAction action) => switch (action) {
       'subagentId': ?subagentId,
       'at': ?at,
       if (unasked) 'unasked': true,
+      if (remote) 'remote': true,
     },
   CancelAction(:final turnId, :final at) => {
     'type': 'cancel',
@@ -1166,6 +1173,7 @@ TranscriptAction _actionFromJson(Map<String, Object?> json) {
       acp.SessionUpdate.fromJson(json['update'] as Map<String, Object?>),
       at: json['at'] as num?,
       unasked: json['unasked'] == true,
+      remote: json['remote'] == true,
       subagentId: json['subagentId'] as String?,
     ),
     'cancel' => CancelAction(turn, json['at'] as num),

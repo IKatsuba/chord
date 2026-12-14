@@ -115,6 +115,7 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   # System Chrome; CHROME overrides its path:
   dart test -t browser --run-skipped
   dart test test/run_app_test.dart    # startup and drawing failure cleanup
+  dart test test/run_app_mouse*_test.dart # frame wheel merging and input order
   dart test test/tty_modes*_test.dart # libc raw mode and exact restore
   dart test test/terminal_raw*_test.dart # raw mode, fallbacks and lifecycle
   dart test test/input_device_attributes*_test.dart # DA1 reply parsing
@@ -212,6 +213,7 @@ dart test test/session/replay_legacy_plan_tester_test.dart
 dart test test/ui/app/starting_commands_window_test.dart
 dart test test/ui/app/chord_cursor_window_test.dart
 dart test test/ui/app/prompt_selection_window_test.dart
+dart test test/ui/app/wheel_window*_test.dart # long-window wheel and draft
 dart test test/ui/app/code_click_session_window_test.dart \
   test/ui/app/code_click_session_window_tester_test.dart
 dart test test/ui/app/textarea_held_window_test.dart
@@ -469,6 +471,7 @@ test/main_example_test.dart package example folding and keys
 test/host_terminal*_test.dart host input, modes, restoration and reuse
 test/process_io_test.dart native failure reporting
 test/run_app_failure_tester_test.dart runApp cleanup failures
+test/run_app_mouse*_test.dart frame wheel merging, input order and lifecycle
 test/tty_modes*_test.dart libc raw mode matches stty, exact restore
 test/fixtures/tty_modes*.dart isolated termios and input fixtures
 test/terminal_raw*_test.dart raw mode, fallbacks and lifecycle restoration
@@ -828,6 +831,7 @@ test/ui/app/palette_wait_hint_window_test.dart wait notice keeps shortcut hint
 test/ui/app/starting_commands_window_test.dart startup commands
 test/ui/app/chord_cursor_window_test.dart pending-chord cursor
 test/ui/app/prompt_selection_window_test.dart select-all, undo and redo
+test/ui/app/wheel_window*_test.dart long-window scrolling and draft preservation
 test/ui/app/code_click_session_window_test.dart session code copy/run clicks
 test/ui/app/code_click_session_window_tester_test.dart code click lifecycle
 test/ui/app/textarea_held_window_test.dart editor key reach and line edges

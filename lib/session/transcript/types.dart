@@ -73,10 +73,25 @@ final class ShellEntry extends Entry {
 
 /// The person's prompt, as it was sent.
 final class UserEntry extends Entry {
-  const UserEntry(super.turnId, this.text, {this.from, super.identity});
+  const UserEntry(
+    super.turnId,
+    this.text, {
+    this.from,
+    this.messageId,
+    this.heard,
+    super.identity,
+  });
 
   /// The prompt's text.
   final String text;
+
+  /// The message its chunks share, for a prompt the agent reported as
+  /// sent from elsewhere: the next chunk of it runs on into this one.
+  final String? messageId;
+
+  /// What the chunks of such a prompt said so far, its images counted
+  /// apart, as [text] writes them in after the words.
+  final ({String text, int images})? heard;
 
   /// Who sent it, when another agent or chord did: a message, not the
   /// person's words.
@@ -2020,11 +2035,17 @@ final class UpdateAction extends TranscriptAction {
     this.update, {
     this.at,
     this.unasked = false,
+    this.remote = false,
     this.subagentId,
   });
 
   /// The subagent whose session it came for; none for the session's own.
   final String? subagentId;
+
+  /// A `user_message_chunk` of a prompt the person sent from elsewhere, as
+  /// Claude's adapter reports one through Remote Control: drawn as a prompt.
+  /// Any other user chunk draws nothing.
+  final bool remote;
 
   /// A compaction's first update that came with no turn, cycle or settling
   /// under way: the compaction is unasked.

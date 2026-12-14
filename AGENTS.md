@@ -224,6 +224,11 @@ dart test test/session/conversation_monitors_starting_tester_test.dart
 dart test test/ui/background
 dart test test/session/record_stopping_test.dart
 dart test test/ui/app/program_status_window_test.dart
+dart test test/acp_remote_fake_test.dart
+dart test test/session/conversation_remote_test.dart \
+  test/session/transcript/remote_prompts_test.dart \
+  test/session/record_remote_test.dart
+dart test test/ui/app/remote_prompt_fake_test.dart
 dart test test/acp_monitors_fake_test.dart
 dart test test/session/session_fork_fake_test.dart
 dart test test/ui/app/fork_window_test.dart
@@ -307,6 +312,8 @@ dart run bin/chord.dart --help
 dart run bin/chord.dart --version
 dart run tool/dev.dart chord --fake # fake runtimes and limits
 dart run tool/dev.dart chord --fake --qa teams # fresh capture
+# Remote Control fake: type remoteprompt, remotemid or remoteafter.
+CHORD_FAKE_ADAPTER=claude dart run tool/dev.dart chord --fake
 # README and guide images; tmux and Chrome (CHROME overrides its path):
 dart run tool/screenshots.dart # all 12 images, Dart fake only
 dart run tool/screenshots.dart start logo # start page and both logos
@@ -731,6 +738,7 @@ test/leave_zones_compile_test.dart failed-close SIGHUP/ACP exit
 test/acp/     in-memory, scripted-child and fake ACP tests
 test/acp_*    server sessions, turns, settings and reopen tests
 test/acp_monitors_fake_test.dart monitor pushes and stop requests
+test/acp_remote_fake_test.dart Remote Control live relay and load
 test/acp_settings_tool_fake_test.dart shared settings approval
 test/settings_tool_test.dart reads, masking and planned changes
 test/settings_team_selection_test.dart team preference checks
@@ -757,6 +765,7 @@ test/registry_test.dart pinned registry and launch data
 test/tool/registry_test.dart registry refresh from a fixture registry
 test/fixtures/ Dart fake cache, harness, runtime catalog and pinned data
 test/fixtures/fake_agent/ scripted Dart ACP agent
+test/fixtures/fake_agent/scenarios/remote*.dart remote scenarios and tests
 test/server/  MCP admission, role tools and runtime offers
 test/server/settings_change_test.dart approval and file writes
 test/tool/children_test.dart scripted child fixture flags
@@ -789,6 +798,9 @@ test/platform/platform_wasm_tester_compile_test.dart web platform seams
 test/platform/heap*_test.dart heap signal ownership and complete file writes
 test/session/ session, conversation, transcript and fake scenarios
 test/session/opening_meta_test.dart Claude opening metadata
+test/session/conversation_remote_test.dart remote turns, queue and cancellation
+test/session/transcript/remote_prompts_test.dart remote prompt chunks and images
+test/session/record_remote_test.dart remote prompt records, replay and resume
 test/session/sessions_targeted_tester_test.dart targeted reads and handles
 test/session/replay_legacy_plan_tester_test.dart legacy plan replay
 test/session/monitors*_test.dart runs, boundaries and resume
@@ -806,6 +818,7 @@ test/session/team_selection_test.dart selection policy and checks
 test/session/conversation_ask_test.dart chord ask lifecycle
 test/ui/app/  keys, commands, settings, copy and fake window
 test/ui/app/keys_palette_test.dart command palette availability
+test/ui/app/remote_prompt_fake_test.dart remote prompts in the window
 test/ui/app/palette*_test.dart palette keys, draft and request ownership
 test/ui/app/palette_wait_hint_window_test.dart wait notice keeps shortcut hint
 test/ui/app/starting_commands_window_test.dart startup commands

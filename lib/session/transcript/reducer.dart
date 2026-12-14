@@ -139,6 +139,7 @@ Transcript _update(Transcript state, UpdateAction action) {
             action.turnId,
             action.update,
             unasked: action.unasked,
+            remote: action.remote,
             at: action.at,
           )
         : childUpdate(
@@ -170,9 +171,14 @@ Transcript applyUpdate(
   String turnId,
   acp.SessionUpdate update, {
   bool unasked = false,
+  bool remote = false,
   num? at,
 }) {
   switch (update.kind) {
+    case acp.SessionUpdateKind.userMessageChunk:
+      if (!remote) return state;
+      final chunk = update as acp.ContentChunk;
+      return remotePrompt(state, turnId, chunk.content, chunk.messageId);
     case 'subagent_update':
       return mergeSubagent(state, turnId, update, at);
     case 'session_message':

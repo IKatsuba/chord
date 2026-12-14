@@ -22,11 +22,17 @@ const _codebuddyStart = 'codebuddy.ai/unsolicitedTurn';
 /// The update codebuddy ends an unasked turn with, which ACP does not have.
 const _codebuddyEnd = 'session_end';
 
+/// The `_claude/origin` kind of a turn a person asked for: chord's own
+/// prompt or one sent from elsewhere through Remote Control. With no turn
+/// of chord's answering, a usage update of one ends the remote turn.
+const humanOrigin = 'human';
+
 /// What an update says of a cycle.
 enum CycleMark { start, end }
 
 /// What [update] says of a cycle: that one starts (codebuddy's marker) or
-/// ends (Claude's autonomous usage, codebuddy's `session_end`); null for
+/// ends (Claude's autonomous or human usage, codebuddy's `session_end`;
+/// a human one ends a cycle only with no turn of chord's running); null for
 /// every other update.
 CycleMark? cycleMark(acp.SessionUpdate update) {
   final kind = update.kind;
@@ -38,7 +44,8 @@ CycleMark? cycleMark(acp.SessionUpdate update) {
   if (kind == 'usage_update') {
     final origin = meta?['_claude/origin'];
     final of = origin is Map ? origin['kind'] : null;
-    return of is String && _autonomousOrigins.contains(of)
+    return of is String &&
+            (_autonomousOrigins.contains(of) || of == humanOrigin)
         ? CycleMark.end
         : null;
   }

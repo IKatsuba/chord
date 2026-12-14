@@ -66,6 +66,8 @@ then the picker.
 Edits arrive as whole, numbered, highlighted diffs, with long lines wrapped
 under their code. Copied replies join wrapped text; code outside quotes
 copies without its box. Blank lines between blocks stay.
+Claude Code Remote Control prompts from the phone or claude.ai/code appear
+like typed prompts, with their images, and stay on resume.
 
 <img src="docs/images/edit.png" alt="An Edit tool call drawn as a coloured diff" width="900">
 

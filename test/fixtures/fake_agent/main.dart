@@ -37,6 +37,7 @@ import 'scenarios/notices.dart';
 import 'scenarios/permissions.dart';
 import 'scenarios/plans.dart';
 import 'scenarios/resources.dart';
+import 'scenarios/remote.dart';
 import 'scenarios/review_permissions.dart';
 import 'scenarios/selected_teams.dart';
 import 'scenarios/settings.dart';
@@ -96,7 +97,8 @@ const scenarios = [
   'cutcallsback', 'cutcallsunfinished', 'cutcallsunfinishedv2', 'task',
   'chordcalls', 'codexchordcalls', 'codexmodels', 'leftform',
   'leftformgated', 'bigaskleft', 'claudecycle', 'claudecyclebare',
-  'claudecycleask', 'codebuddycycle', 'taskchild', 'taskchildhold',
+  'claudecycleask', 'codebuddycycle', 'remoteprompt', 'remotemid',
+  'remoteafter', 'taskchild', 'taskchildhold',
   'tasklong', 'taskclose', 'taskcost', 'tasktallname', 'tasktwo',
   'taskwait', 'agents', 'agentother', 'agentsquiet', 'agentsheld',
   'agentsheldgated', 'agentchild', 'agentclose', 'agentclear', 'agentlate',
@@ -144,6 +146,7 @@ final Map<String, Play> play = {
   ...teamPlays,
   ...selectedTeams,
   ...cycles,
+  ...remote,
   ...misbehaving,
   ...soak,
 };
@@ -580,6 +583,11 @@ Future<Map<String, Object?>> _playPrompt(
   try {
     _playing[sessionId] = turn;
     await (answered ?? Future<void>.value());
+    // Claude Code runs a prompt once the remote turn playing has ended.
+    if (remoteBusy[sessionId] case final busy?) {
+      await Future.any([busy, untilAborted(controller.signal)]);
+      controller.signal.throwIfAborted();
+    }
     // Claude's adapter runs a prompt only after its own compaction.
     await afterIdleCompaction(sessionId, controller.signal);
 
@@ -1173,8 +1181,13 @@ Map<String, NotificationSpec> _notifications() => {
     final sessionId = params['sessionId'] as String;
     // A Claude subagent's own id stops that one alone.
     claudeChildren[sessionId]?.call().ignore();
+    // A remote turn has no prompt of the client's; the interrupt stops it.
+    final remoteTurn = remoteTurns.remove(sessionId);
+    remoteTurn?.abort();
     final turn = _turns[sessionId];
-    if (turn == null && !claudeChildren.containsKey(sessionId)) {
+    if (turn == null &&
+        remoteTurn == null &&
+        !claudeChildren.containsKey(sessionId)) {
       strayCancels[sessionId] = (strayCancels[sessionId] ?? 0) + 1;
       if (sayCancels) {
         client.notify('session/update', {

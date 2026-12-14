@@ -161,4 +161,76 @@ void main() {
       });
     }
   });
+
+  group('CHD-663 tester: remote window lifecycle', skip: fakeAgentSkip, () {
+    for (final size in [const Size(120, 40), const Size(80, 24)]) {
+      testWidgets(
+        'remote updates preserve a draft through palette focus and resize at $size',
+        (t) async {
+          final connection = await _connected(t, size);
+          await t.type('remoteprompt');
+          await t.press('enter');
+          const draft = 'Keep 界👩‍💻e\u0301';
+          await t.paste(draft);
+          await t.press('ctrl+p');
+          await _until(
+            t,
+            () => _prompts(connection).contains('Hello from the phone'),
+          );
+          expect(_working(connection), isTrue);
+          expect(connection.app.value.draft, draft);
+          await t.resize(
+            size.width == 120 ? const Size(80, 24) : const Size(120, 40),
+          );
+          await t.press('ctrl+p');
+          expect(t.screen, shows('Hello from the phone'));
+          expect(connection.app.value.draft, draft);
+          await t.type('!');
+          expect(connection.app.value.draft, '$draft!');
+          await _until(
+            t,
+            () =>
+                _prompts(connection).contains('How are you?') &&
+                !_working(connection),
+          );
+          expect(connection.app.value.draft, '$draft!');
+          expect(connection.app.value.queue, isEmpty);
+          expect(_prompts(connection), [
+            'remoteprompt',
+            'Hello from the phone',
+            'How are you?',
+          ]);
+          await t.press('enter');
+          await _until(t, () => _prompts(connection).contains('$draft!'));
+          expect(_prompts(connection).last, '$draft!');
+        },
+      );
+
+      testWidgets(
+        'unmounting during a remote stream leaves replacement intact at $size',
+        (t) async {
+          final connection = await _connected(t, size);
+          await t.type('remoteprompt');
+          await t.press('enter');
+          await _until(
+            t,
+            () => _prompts(connection).contains('Hello from the phone'),
+          );
+          expect(_working(connection), isTrue);
+          await t.pumpWidget(Text('replacement'), size: size);
+          await _until(
+            t,
+            () =>
+                _prompts(connection).contains('How are you?') &&
+                !_working(connection),
+          );
+          expect(t.screen, shows('replacement'));
+          expect(t.screen, isNot(shows('How are you?')));
+          await connection.close();
+          await t.pump();
+          expect(t.screen, shows('replacement'));
+        },
+      );
+    }
+  });
 }

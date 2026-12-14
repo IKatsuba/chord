@@ -231,7 +231,8 @@ void _print(Map<String, Object?> result) {
 
 /// Writes a record of [turns] turns, each a prompt, 4-13 shell or edit tool
 /// calls with their output or diff, and a Markdown reply with a list and a
-/// code block; returns its line count. The same bytes every run.
+/// code block; returns its line count. Seeded: the same content every run,
+/// with only [cwd] differing.
 int _writeRecord(String path, int turns, String cwd) {
   final random = math.Random(664);
   const words = [

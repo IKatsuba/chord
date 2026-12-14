@@ -391,6 +391,94 @@ void main() {
     });
   });
 
+  group('CHD-663 tester: Q468 nonholding remote work', () {
+    test('a thousand chunks of one message owe only one later cycle', () {
+      fakeAsync((async) {
+        final s = _idle(async);
+        s.conversation.send('own');
+        async.flushMicrotasks();
+        for (var i = 0; i < 1000; i++) {
+          s.session.remote('x', 'one-message');
+        }
+        s.session.say(_human);
+        s.session.turns.last.answer();
+        async.flushMicrotasks();
+        s.session.chunk('separate work');
+        async.flushMicrotasks();
+        expect(_cycles(s.events), hasLength(1));
+        s.session.say(_human);
+        async.flushMicrotasks();
+        s.session.chunk('late tail');
+        async.flushMicrotasks();
+        expect(_cycles(s.events), hasLength(1));
+        s.conversation.send('next');
+        async.flushMicrotasks();
+        expect(s.session.turns, hasLength(3));
+        s.conversation.close();
+        async.elapse(const Duration(seconds: 5));
+        expect(async.nonPeriodicTimerCount, 0);
+      });
+    });
+
+    test('late remote usage cannot drain the queue behind a new own turn', () {
+      fakeAsync((async) {
+        final s = _idle(async);
+        s.conversation.send('own');
+        async.flushMicrotasks();
+        s.session.remote('phone', 'm1');
+        s.conversation.send('first queued');
+        s.conversation.send('second queued');
+        s.session.say(_human);
+        s.session.turns.last.answer();
+        async.elapse(const Duration(seconds: 2));
+        expect(s.session.turns, hasLength(3));
+        s.session.chunk('phone reply while the new prompt runs');
+        s.session.say(_human);
+        async.elapse(const Duration(seconds: 2));
+        expect(s.session.turns, hasLength(3));
+        expect(_transcript(s).turn, isA<Working>());
+        s.session.turns.last.answer();
+        async.elapse(const Duration(seconds: 2));
+        expect(s.session.turns, hasLength(4));
+        final prompts = s.events
+            .whereType<Transcribed>()
+            .map((e) => e.action)
+            .whereType<PromptAction>();
+        expect(prompts.map((p) => p.text), [
+          'build',
+          'own',
+          'first queued',
+          'second queued',
+        ]);
+        s.conversation.close();
+        async.elapse(const Duration(seconds: 5));
+        expect(async.nonPeriodicTimerCount, 0);
+      });
+    });
+  });
+
+  group('CHD-663 tester: Q468 process fake', () {
+    test('folded remote work does not leave a queue-holding cycle', () async {
+      final f = _TesterRemoteFake();
+      await f.ready;
+      f.conversation.send('remotemid');
+      await f.until(() => f.actions.whereType<ResultAction>().isNotEmpty);
+      final entries = f.events
+          .fold(AppState.starting, reduceApp)
+          .transcript
+          .entries;
+      expect(entries.whereType<UserEntry>().map((e) => e.text), [
+        'remotemid',
+        'Also check the tests',
+      ]);
+      expect(_cycles(f.events), isEmpty);
+      f.conversation.send('text');
+      await f.until(() => f.actions.whereType<ResultAction>().length == 2);
+      expect(_cycles(f.events), isEmpty);
+      expect(f.actions.whereType<PromptAction>().last.text, 'text');
+    });
+  }, skip: fakeAgentSkip);
+
   group('CHD-663 tester: idle remote lifecycle', () {
     test('a thousand chunks open one cycle and keep one prompt', () {
       fakeAsync((async) {

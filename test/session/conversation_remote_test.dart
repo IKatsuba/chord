@@ -458,6 +458,131 @@ void main() {
   });
 
   group('CHD-663 tester: Q468 process fake', () {
+    test(
+      'separate-after work shows working and a typed prompt takes it over',
+      () async {
+        final f = _TesterRemoteFake();
+        await f.ready;
+        f.conversation.send('remoteafter');
+        await f.until(
+          () => f.actions.whereType<UpdateAction>().any(
+            (a) =>
+                (a.update.toJson()['content'] as Map?)?['text'] ==
+                'The tests pass.',
+          ),
+        );
+        expect(_cycles(f.events), hasLength(1));
+        expect(
+          f.events.fold(AppState.starting, reduceApp).transcript.turn,
+          isA<Working>(),
+        );
+        f.conversation.send('text');
+        await f.until(() => f.actions.whereType<PromptAction>().length == 2);
+        expect(f.events.whereType<Queued>(), isEmpty);
+        final typed = f.actions.whereType<PromptAction>().last;
+        expect(typed.text, 'text');
+        await f.until(
+          () => f.actions.whereType<ResultAction>().any(
+            (a) => a.turnId == typed.turnId,
+          ),
+        );
+        final replies = f.events
+            .fold(AppState.starting, reduceApp)
+            .transcript
+            .entries
+            .whereType<AssistantEntry>()
+            .toList();
+        final phone = replies
+            .firstWhere((e) => e.text.text == 'The tests pass.')
+            .messageId;
+        expect(phone, isNotNull);
+        expect(
+          replies
+              .where((e) => e.messageId == phone)
+              .map((e) => e.text.text)
+              .join(),
+          'The tests pass. All 12 of them.',
+        );
+        expect(replies.last.messageId, isNot(phone));
+        expect(
+          replies.last.text.text,
+          'Hello, world. This reply came in chunks.',
+        );
+      },
+    );
+
+    test(
+      'cancel while the client waits for remote work stops both and permits another prompt',
+      () async {
+        final f = _TesterRemoteFake();
+        await f.ready;
+        f.conversation.send('remoteafter');
+        await f.until(
+          () => f.actions.whereType<UpdateAction>().any(
+            (a) =>
+                (a.update.toJson()['content'] as Map?)?['text'] ==
+                'The tests pass.',
+          ),
+        );
+        f.conversation.send('text');
+        await f.until(() => f.actions.whereType<PromptAction>().length == 2);
+        final typed = f.actions.whereType<PromptAction>().last;
+        f.conversation.interrupt();
+        await f.until(
+          () =>
+              f.actions
+                  .whereType<UpdateAction>()
+                  .where(
+                    (a) =>
+                        a.update.kind == 'usage_update' &&
+                        ((a.update.toJson()['_meta'] as Map?)?['_claude/origin']
+                                as Map?)?['kind'] ==
+                            'human',
+                  )
+                  .length >=
+              2,
+        );
+        await f.until(
+          () => f.actions.whereType<ResultAction>().any(
+            (a) => a.turnId == typed.turnId,
+          ),
+        );
+        final result = f.actions
+            .whereType<ResultAction>()
+            .where((a) => a.turnId == typed.turnId)
+            .single;
+        expect((result.result as TurnAnswered).stopReason, 'cancelled');
+        final replies = f.events
+            .fold(AppState.starting, reduceApp)
+            .transcript
+            .entries
+            .whereType<AssistantEntry>()
+            .map((e) => e.text.text);
+        expect(
+          replies.any((text) => text.contains('came in chunks.')),
+          isFalse,
+        );
+        f.conversation.send('text');
+        await f.until(() => f.actions.whereType<PromptAction>().length == 3);
+        final next = f.actions.whereType<PromptAction>().last.turnId;
+        await f.until(
+          () =>
+              f.actions.whereType<ResultAction>().any((a) => a.turnId == next),
+        );
+        expect(
+          f.events
+              .fold(AppState.starting, reduceApp)
+              .transcript
+              .entries
+              .whereType<AssistantEntry>()
+              .last
+              .text
+              .text,
+          'Hello, world. This reply came in chunks.',
+        );
+      },
+    );
+
     test('folded remote work does not leave a queue-holding cycle', () async {
       final f = _TesterRemoteFake();
       await f.ready;

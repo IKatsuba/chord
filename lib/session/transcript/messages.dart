@@ -11,6 +11,34 @@ import 'types.dart';
 String textOf(acp.ContentBlock content) =>
     content.type == 'text' ? content.text! : '';
 
+/// [state] with a chunk of a prompt sent from elsewhere: run on into the
+/// prompt before it when that one is the same message, else a new prompt,
+/// drawn as one typed in chord is.
+Transcript remotePrompt(
+  Transcript state,
+  String turnId,
+  acp.ContentBlock content,
+  String? messageId,
+) {
+  final text = textOf(content);
+  if (text.isEmpty) return state;
+  final last = state.entries.lastOrNull;
+  if (last is UserEntry &&
+      messageId != null &&
+      last.messageId == messageId &&
+      last.turnId == turnId) {
+    return state.withEntries(
+      lastReplaced(
+        state.entries,
+        UserEntry(turnId, last.text + text, messageId: messageId),
+      ),
+    );
+  }
+  return state.withEntries(
+    appended(state.entries, [UserEntry(turnId, text, messageId: messageId)]),
+  );
+}
+
 /// [state] with [content] run on into the last block of its kind, or as a
 /// new block; [thought] picks a thought over a reply.
 Transcript appendText(

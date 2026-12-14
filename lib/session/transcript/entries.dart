@@ -84,12 +84,14 @@ Entry _identified(Entry entry, EntryIdentity identity) => switch (entry) {
     run,
     identity: identity,
   ),
-  UserEntry(:final turnId, :final text, :final from) => UserEntry(
-    turnId,
-    text,
-    from: from,
-    identity: identity,
-  ),
+  UserEntry(:final turnId, :final text, :final from, :final messageId) =>
+    UserEntry(
+      turnId,
+      text,
+      from: from,
+      messageId: messageId,
+      identity: identity,
+    ),
   SelfStartedEntry(:final turnId, :final alone, :final from) =>
     SelfStartedEntry(turnId, alone: alone, from: from, identity: identity),
   AssistantEntry(:final turnId, :final text, :final messageId, :final planId) =>

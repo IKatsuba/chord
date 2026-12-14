@@ -159,4 +159,105 @@ void main() {
       expect(clock.nonPeriodicTimerCount, 0);
     });
   });
+
+  group('CHD-663 tester: remote protocol boundaries', () {
+    test('a burst preserves text chunks and separates subsequent messages', () {
+      fakeAsync((clock) {
+        final client = _Client();
+        final chunks = List.generate(
+          1000,
+          (i) => '$i 界👩‍💻e\u0301\u001b[31m\n',
+        );
+        remotePrompt(client.connection.client, 'remote', chunks);
+        clock.flushMicrotasks();
+        expect(client.updates, hasLength(1000));
+        expect([
+          for (final update in client.updates)
+            (update['content'] as Map)['text'],
+        ], chunks);
+        final firstId = client.updates.first['messageId'];
+        expect(firstId, isA<String>());
+        expect(client.updates.map((update) => update['messageId']).toSet(), {
+          firstId,
+        });
+        expect(
+          client.updates.every((update) => !update.containsKey('_meta')),
+          isTrue,
+        );
+        remotePrompt(client.connection.client, 'remote', ['next']);
+        clock.flushMicrotasks();
+        expect(client.updates.last['messageId'], isNot(firstId));
+        client.close();
+        clock.flushMicrotasks();
+        expect(clock.nonPeriodicTimerCount, 0);
+      });
+    });
+
+    test('cancelling one remote session leaves the other answering', () {
+      fakeAsync((clock) {
+        final left = _Client();
+        final right = _Client();
+        final first = Turn(
+          left.connection.client,
+          'tester-left',
+          Aborter().signal,
+        );
+        final second = Turn(
+          right.connection.client,
+          'tester-right',
+          Aborter().signal,
+        );
+        remote['remoteprompt']!(first);
+        remote['remoteprompt']!(second);
+        clock.elapse(Duration.zero);
+        first.end();
+        second.end();
+        clock.elapse(const Duration(milliseconds: 1500));
+        expect(remoteTurns.keys, containsAll(['tester-left', 'tester-right']));
+        remoteTurns['tester-left']!.abort();
+        clock.elapse(const Duration(milliseconds: 700));
+        expect(left.said, [
+          'agent_message_chunk:Remote Control is connected.',
+          'user_message_chunk:Hello',
+          'user_message_chunk: from the phone',
+          'usage_update:human',
+        ]);
+        expect(right.said, contains('agent_message_chunk: I am here.'));
+        expect(remoteTurns, isEmpty);
+        clock.elapse(const Duration(seconds: 5));
+        expect(left.said.last, 'usage_update:human');
+        expect(right.said.last, 'usage_update:human');
+        expect(costs['tester-left'], 0.025);
+        expect(costs['tester-right'], 0.025);
+        costs.remove('tester-left');
+        costs.remove('tester-right');
+        left.close();
+        right.close();
+        clock.flushMicrotasks();
+        expect(clock.nonPeriodicTimerCount, 0);
+      });
+    });
+
+    test('a separate remote answer waits for the client turn to end', () {
+      fakeAsync((clock) {
+        final client = _Client();
+        final turn = turnOf(client);
+        remote['remoteafter']!(turn);
+        clock.elapse(const Duration(hours: 1));
+        expect(client.said, hasLength(4));
+        expect(remoteTurns, isEmpty);
+        turn.end();
+        clock.flushMicrotasks();
+        remoteTurns['remote']!.abort();
+        clock.elapse(const Duration(seconds: 1));
+        expect(client.said, hasLength(5));
+        expect(client.said.last, 'usage_update:human');
+        expect(remoteTurns, isEmpty);
+        expect(costs['remote'], 0.025);
+        client.close();
+        clock.flushMicrotasks();
+        expect(clock.nonPeriodicTimerCount, 0);
+      });
+    });
+  });
 }

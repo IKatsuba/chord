@@ -159,6 +159,46 @@ void main() {
         // The prompt typed meanwhile is back in the box, as after any Esc.
         expect(t.screen, shows('› later'));
       });
+
+      testWidgets('a prompt typed as a phone prompt waits after chord\'s turn: '
+          'the phone reply streams under it, working, its own block, then '
+          'the typed reply, at $size', (t) async {
+        final connection = await _connected(t, size);
+        List<String> replies() => [
+          for (final entry in connection.app.value.transcript.entries)
+            if (entry is model.AssistantEntry) entry.text.text,
+        ];
+        await t.type('remoteafter');
+        await t.press('enter');
+        await _until(
+          t,
+          () =>
+              replies().any((r) => r.contains('Done with yours.')) &&
+              connection.app.value.transcript.turn is model.Idle,
+        );
+        await t.type('text');
+        await t.press('enter');
+        await _until(
+          t,
+          () => replies().any((r) => r.contains('The tests pass.')),
+        );
+        expect(_working(connection), isTrue);
+        await _until(
+          t,
+          () =>
+              replies().any((r) => r.contains('came in chunks.')) &&
+              connection.app.value.transcript.turn is model.Idle,
+        );
+        expect(_prompts(connection), [
+          'remoteafter',
+          'Then run the tests',
+          'text',
+        ]);
+        expect(replies().skip(replies().length - 2), [
+          'The tests pass. All 12 of them.',
+          'Hello, world. This reply came in chunks.',
+        ]);
+      });
     }
   });
 

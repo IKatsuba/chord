@@ -55,6 +55,7 @@ void main() {
   tearDown(() {
     costs.remove('remote');
     remoteTurns.clear();
+    remoteBusy.clear();
   });
 
   Turn turnOf(_Client client) =>
@@ -157,6 +158,37 @@ void main() {
       client.close();
       clock.flushMicrotasks();
       expect(clock.nonPeriodicTimerCount, 0);
+    });
+  });
+
+  test('a remote turn keeps the session busy until its usage, so a '
+      "client's prompt waits for it as in Claude Code", () {
+    fakeAsync((clock) {
+      final client = _Client();
+      final turn = turnOf(client);
+      remote['remoteafter']!(turn);
+      clock.elapse(Duration.zero);
+      // Busy from the play on: the prompt answered first may come next.
+      final busy = remoteBusy['remote'];
+      expect(busy, isNotNull);
+      var freed = false;
+      busy!.then((_) => freed = true);
+      clock.elapse(const Duration(seconds: 1));
+      turn.end();
+      clock.elapse(const Duration(milliseconds: 300));
+      expect(freed, isFalse);
+      clock.elapse(const Duration(seconds: 2));
+      expect(freed, isTrue);
+      expect(client.said.last, 'usage_update:human');
+      expect(remoteBusy, isEmpty);
+
+      remote['remoteprompt']!(turn);
+      clock.elapse(const Duration(milliseconds: 1600));
+      expect(remoteBusy['remote'], isNotNull);
+      clock.elapse(const Duration(seconds: 10));
+      expect(remoteBusy, isEmpty);
+      client.close();
+      clock.flushMicrotasks();
     });
   });
 

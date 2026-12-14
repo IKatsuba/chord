@@ -3,6 +3,8 @@
 // turn.ts.
 import 'dart:async';
 
+import 'package:uuid/uuid.dart';
+
 import 'options.dart';
 import 'rpc.dart';
 import 'signals.dart';
@@ -118,10 +120,14 @@ final class Turn {
     }
   }
 
+  /// The id the reply carries, as Claude's adapter gives every message one.
+  late final _replyId = const Uuid().v4();
+
   Future<void> say(List<String> chunks) async {
     for (final text in chunks) {
       await send({
         'sessionUpdate': 'agent_message_chunk',
+        if (adapter == 'claude') 'messageId': _replyId,
         'content': {'type': 'text', 'text': text},
       });
     }

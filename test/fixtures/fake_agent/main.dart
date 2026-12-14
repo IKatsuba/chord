@@ -583,6 +583,11 @@ Future<Map<String, Object?>> _playPrompt(
   try {
     _playing[sessionId] = turn;
     await (answered ?? Future<void>.value());
+    // Claude Code runs a prompt once the remote turn playing has ended.
+    if (remoteBusy[sessionId] case final busy?) {
+      await Future.any([busy, untilAborted(controller.signal)]);
+      controller.signal.throwIfAborted();
+    }
     // Claude's adapter runs a prompt only after its own compaction.
     await afterIdleCompaction(sessionId, controller.signal);
 

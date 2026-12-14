@@ -3,6 +3,8 @@
 // reports them: the prompt as user_message_chunks of one messageId with
 // no turn of the client's asking, the reply, then the result's usage
 // update of a human origin.
+import 'dart:async';
+
 import 'package:uuid/uuid.dart';
 
 import '../options.dart';
@@ -13,6 +15,23 @@ import 'cycles.dart' show quiet, sendTo, step;
 /// The remote turn running on each session, which `session/cancel` stops
 /// as the adapter's interrupt stops Claude Code's query.
 final remoteTurns = <String, Aborter>{};
+
+/// The remote turn each session plays, which a prompt of the client's
+/// waits for, as Claude Code runs one turn at a time: the client's prompt
+/// sent meanwhile runs after it (CHD-663).
+final remoteBusy = <String, Future<void>>{};
+
+/// Marks [sessionId] busy with a remote turn until the returned completer
+/// completes.
+Completer<void> _busy(String sessionId) {
+  final done = Completer<void>();
+  final future = done.future;
+  remoteBusy[sessionId] = future;
+  future.whenComplete(() {
+    if (identical(remoteBusy[sessionId], future)) remoteBusy.remove(sessionId);
+  });
+  return done;
+}
 
 /// What a turn of a human origin adds to the session's cost, in USD.
 const _remoteCost = 0.0125;
@@ -68,26 +87,33 @@ Future<void> _reply(
   }
 }
 
-/// One remote turn: [prompt], the reply in [reply], its human usage. A
-/// cancel ends it with the interrupted result's usage, as the adapter's.
+/// One remote turn: [prompt], if it was not sent before, the reply in
+/// [reply], its human usage; the session is [busy] until then, or from now.
+/// A cancel ends it with the interrupted result's usage, as the adapter's.
 Future<void> _remoteTurn(
   Client client,
   String sessionId,
-  List<String> prompt,
-  List<String> reply,
-) async {
+  List<String>? prompt,
+  List<String> reply, [
+  Completer<void>? busy,
+]) async {
+  final done = busy ?? _busy(sessionId);
   final stop = Aborter();
   remoteTurns[sessionId] = stop;
   try {
-    await remotePrompt(client, sessionId, prompt);
-    await _reply(client, sessionId, stop.signal, reply);
-    await pause(stop.signal, step);
-  } catch (_) {
-    if (!stop.signal.aborted) rethrow;
+    try {
+      if (prompt != null) await remotePrompt(client, sessionId, prompt);
+      await _reply(client, sessionId, stop.signal, reply);
+      await pause(stop.signal, step);
+    } catch (_) {
+      if (!stop.signal.aborted) rethrow;
+    } finally {
+      if (remoteTurns[sessionId] == stop) remoteTurns.remove(sessionId);
+    }
+    await sendTo(client, sessionId, humanUsage(sessionId));
   } finally {
-    if (remoteTurns[sessionId] == stop) remoteTurns.remove(sessionId);
+    if (!done.isCompleted) done.complete();
   }
-  await sendTo(client, sessionId, humanUsage(sessionId));
 }
 
 /// The two prompts the person sends from the phone, with their replies.
@@ -136,29 +162,21 @@ final Map<String, Play> remote = {
 
   // A prompt from the phone comes while the client's own turn runs and
   // gets its own turn after it: the client's result, then the remote
-  // turn's work and its own result.
+  // turn's work and its own result. A prompt the client sends meanwhile
+  // waits for that result, as in Claude Code.
   'remoteafter': (turn) async {
+    final busy = _busy(turn.sessionId);
     () async {
       try {
         await turn.over;
-        final stop = Aborter();
-        remoteTurns[turn.sessionId] = stop;
-        try {
-          await _reply(turn.client, turn.sessionId, stop.signal, [
-            'The tests pass.',
-            ' All 12 of them.',
-          ]);
-          await pause(stop.signal, step);
-        } catch (_) {
-          if (!stop.signal.aborted) rethrow;
-        } finally {
-          if (remoteTurns[turn.sessionId] == stop) {
-            remoteTurns.remove(turn.sessionId);
-          }
-        }
-        await sendTo(turn.client, turn.sessionId, humanUsage(turn.sessionId));
+        await _remoteTurn(turn.client, turn.sessionId, null, [
+          'The tests pass.',
+          ' All 12 of them.',
+        ], busy);
       } catch (_) {
         // The client went first.
+      } finally {
+        if (!busy.isCompleted) busy.complete();
       }
     }();
     await turn.say(['Working on your prompt.']);

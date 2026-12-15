@@ -1173,6 +1173,7 @@ class _TranscriptState extends State<Transcript> {
             idAt: (i) => ids[i]!,
             indexOfId: (id) => indices[id],
             sourceAt: sourceAt,
+            indexOfCodeBlock: (block) => indices[store.idOfCodeBlock(block)],
           );
     return Actions(
       bindings: [

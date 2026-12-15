@@ -83,7 +83,8 @@ class RenderSelectionContent extends RenderBox {
         growing: growing,
         selectedCodeBlock: selectedCodeBlock,
       );
-      _key = key;
+      // A measured shape has no fragments: it sizes, never paints.
+      _key = measuringWithoutKeeping ? null : key;
     }
     size = Size(projection.width, projection.height);
   }

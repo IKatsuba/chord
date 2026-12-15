@@ -261,7 +261,8 @@ class RenderParagraph extends RenderBox {
         width: constraints.maxWidth,
         base: style,
       );
-      _projectionKey = key;
+      // A measured shape has no fragments: it sizes, never paints.
+      _projectionKey = measuringWithoutKeeping ? null : key;
     }
     _layout = selectionLayout.textLayout!;
     size = Size(selectionLayout.width, selectionLayout.height);

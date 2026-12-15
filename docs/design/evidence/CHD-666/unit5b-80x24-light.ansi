@@ -1,0 +1,24 @@
+ [38;2;29;150;93m[48;2;27;145;91m▀[38;2;26;142;90m[49m▄[39m     [1mchord[0;2m v0.74.0[0m
+ [38;2;25;140;90m▀[38;2;24;137;89m[48;2;22;132;87m▀[38;2;23;134;88m[48;2;21;129;86m▀[38;2;21;127;85m[49m▄[39m   [2mfake · Fake Large with a 1M context window[0m
+ [38;2;20;125;85m▄[38;2;21;127;86m[48;2;19;121;85m▀[38;2;20;124;85m[48;2;18;117;85m▀[38;2;18;120;85m[49m▀[39m   [2m/tmp/chd664/proj[0m
+ [38;2;18;118;85m[48;2;16;111;86m▀[38;2;17;114;86m[49m▀[39m     [2m? for shortcuts · /help[0m
+        [2mresumed · 56 years ago · Turn 0: s...et widget widget widget transcript[0m
+
+ [2m›[0m Turn 0: scroll the scroll the the widget transcript scroll the cursor
+   transcript the cursor scroll widget cursor transcript the scroll scroll
+   transcript the cursor widget widget widget widget widget transcript
+
+ ⏺ I'll look at list scroll the cursor the cursor the transcript widget the.
+
+ [38;2;44;122;57m⏺[39m [1mEdit[0m(lib/src/scroll/transcript.dart)
+   [2m⎿[0m  [2mUpdated lib/src/scroll/transcript.dart with 34 additions and 34 removals[0m
+      [2m[48;2;253;226;226m 1[0m[48;2;253;226;226m [38;2;196;22;42m-[39m [38;2;31;35;40m  [38;2;122;69;208mfinal[38;2;31;35;40m v0 = compute([38;2;110;73;0m'the'[38;2;31;35;40m, [38;2;110;73;0m'transcript'[38;2;31;35;40m, [38;2;110;73;0m'scroll'[38;2;31;35;40m); [38;2;98;107;117m// the cursor[39m  [49m
+      [48;2;253;226;226m     [38;2;98;107;117mcursor transcript[39m                                                   [49m
+      [2m[48;2;253;226;226m 2[0m[48;2;253;226;226m [38;2;196;22;42m-[39m [38;2;31;35;40m  [38;2;122;69;208mfinal[38;2;31;35;40m v1 = compute([38;2;110;73;0m'widget'[38;2;31;35;40m, [38;2;110;73;0m'the'[38;2;31;35;40m, [38;2;110;73;0m'scroll'[38;2;31;35;40m); [38;2;98;107;117m// transcript[39m      [49m
+      [48;2;253;226;226m     [38;2;98;107;117mtranscript transcript cursor[39m                                        [49m
+ [2m── ↓ ~209932 lines below · end to jump to the bottom ─────────────────────────[0m
+
+[38;5;244m╭──────────────────────────────────────────────────────────────────────────────╮
+│[39m ›                                                                            [38;5;244m│
+╰──────────────────────────────────────────────────────────────────────────────╯
+[39m  [2mctrl+p for commands[0m      [2mFake Large with a 1M context window · medium effort[0m

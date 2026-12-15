@@ -1,0 +1,40 @@
+ █▄     [1mchord[0;2m v0.74.0[0m
+ ▀██▄   [2mfake · Fake Large with a 1M context window[0m
+ ▄██▀   [2m/tmp/chd664/proj[0m
+ █▀     [2m? for shortcuts · /help[0m
+        [2mresumed · 56 years ago · Turn 0: scroll the scroll the...e cursor widget widget widget widget widget transcript[0m
+
+ [2m›[0m Turn 0: scroll the scroll the the widget transcript scroll the cursor transcript the cursor scroll widget cursor
+   transcript the scroll scroll transcript the cursor widget widget widget widget widget transcript
+
+ ⏺ I'll look at list scroll the cursor the cursor the transcript widget the.
+
+ ⏺ [1mEdit[0m(lib/src/scroll/transcript.dart)
+   [2m⎿[0m  [2mUpdated lib/src/scroll/transcript.dart with 34 additions and 34 removals[0m
+      [2m 1[0m -   final v0 = compute('the', 'transcript', 'scroll'); // the cursor cursor transcript
+      [2m 2[0m -   final v1 = compute('widget', 'the', 'scroll'); // transcript transcript transcript cursor
+      [2m 3[0m -   final v2 = compute('widget', 'cursor', 'widget'); // cursor scroll transcript scroll
+      [2m 4[0m -   final v3 = compute('widget', 'scroll', 'transcript'); // cursor widget transcript widget
+      [2m 5[0m -   final v4 = compute('transcript', 'widget', 'cursor'); // transcript cursor cursor cursor
+      [2m 6[0m -   final v5 = compute('widget', 'the', 'widget'); // widget scroll scroll scroll
+      [2m 7[0m -   final v6 = compute('cursor', 'transcript', 'scroll'); // cursor widget transcript transcript
+      [2m 8[0m -   final v7 = compute('widget', 'widget', 'scroll'); // transcript transcript widget widget
+      [2m 9[0m -   final v8 = compute('scroll', 'measure', 'widget'); // widget transcript scroll widget
+      [2m10[0m -   final v9 = compute('widget', 'cursor', 'the'); // transcript scroll the cursor
+      [2m11[0m -   final v10 = compute('widget', 'transcript', 'transcript'); // scroll widget cursor cursor
+      [2m12[0m -   final v11 = compute('cursor', 'scroll', 'the'); // scroll widget cursor scroll
+      [2m13[0m -   final v12 = compute('transcript', 'the', 'transcript'); // cursor transcript the widget
+      [2m14[0m -   final v13 = compute('widget', 'cursor', 'the'); // transcript cursor transcript widget
+      [2m15[0m -   final v14 = compute('widget', 'cursor', 'scroll'); // widget cursor scroll transcript
+      [2m16[0m -   final v15 = compute('transcript', 'the', 'cursor'); // cursor widget the scroll
+      [2m17[0m -   final v16 = compute('cursor', 'cursor', 'transcript'); // scroll the transcript cursor
+      [2m18[0m -   final v17 = compute('widget', 'cursor', 'cursor'); // the cursor the scroll
+      [2m19[0m -   final v18 = compute('transcript', 'cursor', 'cursor'); // transcript transcript transcript the
+      [2m20[0m -   final v19 = compute('the', 'widget', 'the'); // the the widget widget
+      [2m21[0m -   final v20 = compute('the', 'the', 'scroll'); // transcript widget transcript scroll
+ [2m── ↓ ~180725 lines below · end to jump to the bottom ─────────────────────────────────────────────────────────────────[0m
+
+[2m╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│[0m ›                                                                                                                    [2m│
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[0m  [2mctrl+p for commands · ? for shortcuts[0m                            [2mFake Large with a 1M context window · medium effort[0m

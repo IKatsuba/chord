@@ -1,0 +1,24 @@
+ [38;2;190;250;218m[48;2;164;244;206m▀[38;2;150;241;199m[49m▄[39m     [1mchord[0;2m v0.74.0[0m
+ [38;2;139;238;193m▀[38;2;124;235;186m[48;2;99;229;173m▀[38;2;110;231;179m[48;2;85;225;167m▀[38;2;71;222;160m[49m▄[39m   [2mfake · Fake Large with a 1M context window[0m
+ [38;2;62;218;155m▄[38;2;73;222;161m[48;2;56;206;150m▀[38;2;61;216;155m[48;2;50;194;145m▀[38;2;55;204;149m[49m▀[39m   [2m/tmp/chd664/proj[0m
+ [38;2;51;196;146m[48;2;39;174;136m▀[38;2;45;184;141m[49m▀[39m     [2m? for shortcuts · /help[0m
+        [2mresumed · 56 years ago · Turn 0: s...et widget widget widget transcript[0m
+
+ [2m›[0m Turn 0: scroll the scroll the the widget transcript scroll the cursor
+   transcript the cursor scroll widget cursor transcript the scroll scroll
+   transcript the cursor widget widget widget widget widget transcript
+
+ ⏺ I'll look at list scroll the cursor the cursor the transcript widget the.
+
+ [38;2;78;186;101m⏺[39m [1mEdit[0m(lib/src/scroll/transcript.dart)
+   [2m⎿[0m  [2mUpdated lib/src/scroll/transcript.dart with 34 additions and 34 removals[0m
+      [2m[48;2;74;31;39m 1[0m[48;2;74;31;39m [38;2;255;142;142m-[39m [38;2;228;228;228m  [38;2;215;166;255mfinal[38;2;228;228;228m v0 = compute([38;2;242;211;138m'the'[38;2;228;228;228m, [38;2;242;211;138m'transcript'[38;2;228;228;228m, [38;2;242;211;138m'scroll'[38;2;228;228;228m); [38;2;143;150;160m// the cursor[39m  [49m
+      [48;2;74;31;39m     [38;2;143;150;160mcursor transcript[39m                                                   [49m
+      [2m[48;2;74;31;39m 2[0m[48;2;74;31;39m [38;2;255;142;142m-[39m [38;2;228;228;228m  [38;2;215;166;255mfinal[38;2;228;228;228m v1 = compute([38;2;242;211;138m'widget'[38;2;228;228;228m, [38;2;242;211;138m'the'[38;2;228;228;228m, [38;2;242;211;138m'scroll'[38;2;228;228;228m); [38;2;143;150;160m// transcript[39m      [49m
+      [48;2;74;31;39m     [38;2;143;150;160mtranscript transcript cursor[39m                                        [49m
+ [2m── ↓ ~221558 lines below · end to jump to the bottom ─────────────────────────[0m
+
+[38;5;244m╭──────────────────────────────────────────────────────────────────────────────╮
+│[39m ›                                                                            [38;5;244m│
+╰──────────────────────────────────────────────────────────────────────────────╯
+[39m  [2mctrl+p for commands[0m      [2mFake Large with a 1M context window · medium effort[0m

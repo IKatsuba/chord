@@ -122,7 +122,8 @@ Claude Code; see
 
 `chord --resume` opens a title page listing earlier sessions by the agent's
 title, or the first prompt if untitled. `/rename <title>` changes the
-session title; `/resume` opens the list. Quitting prints main's resume command.
+session title; `/resume` opens the list. Long sessions draw their tail without
+waiting to measure older history. Quitting prints main's resume command.
 
 <img src="docs/images/resume.png" alt="The chord --resume title page with the logo above a framed list of earlier Claude sessions" width="900">
 

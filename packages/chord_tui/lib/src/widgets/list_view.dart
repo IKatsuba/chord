@@ -62,6 +62,12 @@ class ListView extends StatefulWidget {
   /// Only the current width/revision is cached; a cold width projects all items.
   final Object? itemExtentVersion;
 
+  /// Whether [context] builds, or is inside, a list item built only to
+  /// measure its height out of sight; such an item is laid out once and
+  /// released, never drawn. An item builder gets the list as its context,
+  /// so it can ask too. False outside a list and for items in sight.
+  static bool isMeasuring(BuildContext context) => isMeasuringItem(context);
+
   @override
   State<ListView> createState() => _ListViewState();
 }

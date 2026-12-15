@@ -1,6 +1,8 @@
 import '../foundation/selection_delegate.dart';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
+
 import '../rendering/box.dart';
 import '../rendering/list_viewport.dart';
 import 'focus.dart';
@@ -94,6 +96,9 @@ class ListViewportElement extends RenderObjectElement
 
   final SplayTreeMap<int, Element> _items = SplayTreeMap();
 
+  // Set while an item built only to be measured is being built.
+  bool _measuring = false;
+
   ListViewport get _list => widget as ListViewport;
   RenderListViewport get _render => renderObject as RenderListViewport;
 
@@ -159,7 +164,8 @@ class ListViewportElement extends RenderObjectElement
     } catch (e, s) {
       item = buildError(e, s);
     }
-    return NoFocusRequests(child: item);
+    item = NoFocusRequests(child: item);
+    return _measuring ? _MeasuringScope(child: item) : item;
   }
 
   @override
@@ -170,6 +176,17 @@ class ListViewportElement extends RenderObjectElement
       _items[index] = e;
     }
     return RenderObjectElement.firstRenderObject(e)!;
+  }
+
+  @override
+  RenderBox measureItemAt(int index) {
+    if (_items.containsKey(index)) return itemAt(index);
+    _measuring = true;
+    try {
+      return itemAt(index);
+    } finally {
+      _measuring = false;
+    }
   }
 
   @override
@@ -199,4 +216,18 @@ class ListViewportElement extends RenderObjectElement
     _render.detachController();
     super.unmount();
   }
+}
+
+/// Whether [context] is a list building an item only to measure it, or is
+/// inside such an item; [ListView.isMeasuring] is the public way to ask.
+@internal
+bool isMeasuringItem(BuildContext context) =>
+    (context is ListViewportElement && context._measuring) ||
+    context.getInheritedWidgetOfExactType<_MeasuringScope>() != null;
+
+class _MeasuringScope extends InheritedWidget {
+  const _MeasuringScope({required super.child});
+
+  @override
+  bool updateShouldNotify(_MeasuringScope oldWidget) => false;
 }

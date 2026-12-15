@@ -27,6 +27,11 @@ abstract interface class ListChildManager {
   /// inside layout.
   RenderBox itemAt(int index);
 
+  /// The render box of item [index], built only to be measured: it is
+  /// released before the viewport places anything. Called only from inside
+  /// layout.
+  RenderBox measureItemAt(int index);
+
   /// Unmounts item [index]. Called only from inside layout.
   void release(int index);
 }
@@ -212,7 +217,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
       }
       for (var i = 0; exact == null && i < count; i++) {
         if (extents.isKnown(i)) continue;
-        final box = manager.itemAt(i);
+        final box = manager.measureItemAt(i);
         measureWithoutKeeping(() => box.layout(item));
         _recordMeasured(i, box.size.height);
         // Released at once, so measuring never holds every item mounted.

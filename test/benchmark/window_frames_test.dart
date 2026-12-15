@@ -45,7 +45,7 @@ void main() {
       expect(result['homeMeasured']! as int, greaterThan(0));
       final scroll = result['unmeasuredScroll']! as Map<String, double>;
       expect(scroll['max']!, greaterThanOrEqualTo(scroll['p50']!));
-      expect(result['unmeasuredScrollFps']! as double, greaterThan(0));
+      expect(result['unmeasuredScrollCapacityFps']! as double, greaterThan(0));
       expect(result['unmeasuredScrollMeasured']! as int, greaterThan(0));
       // Most of the history is never measured.
       expect(result['stillUnmeasured']! as int, greaterThan(0));

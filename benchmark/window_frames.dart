@@ -224,7 +224,8 @@ Future<Map<String, Object?>> _lazy(AppHost host, Size size) async {
   final home = <int>[], end = <int>[];
   final homeMeasured = measuredBy(() => _key(host, 'home', size), home);
   final endMeasured = measuredBy(() => _key(host, 'end', size), end);
-  // A trackpad's report at 60 a second, three rows each, and its frame.
+  // Wheel reports of three rows, each with its frame, back to back: the
+  // frames a second the work allows, not a paced trackpad's.
   final up = <int>[];
   var scrollMeasured = 0;
   for (var i = 0; i < 2 * _steps; i++) {
@@ -246,7 +247,7 @@ Future<Map<String, Object?>> _lazy(AppHost host, Size size) async {
     'endKeyToFrameMs': _ms(end.single),
     'endMeasured': endMeasured,
     'unmeasuredScroll': _stats(up),
-    'unmeasuredScrollFps': (1e6 / mean).roundToDouble(),
+    'unmeasuredScrollCapacityFps': (1e6 / mean).roundToDouble(),
     'unmeasuredScrollMeasured': scrollMeasured,
     'stillUnmeasured': _unknown(host),
   };
@@ -343,7 +344,7 @@ void _print(Map<String, Object?> result) {
   );
   stdout.writeln(
     '  scrolling up unmeasured: ${row(result['unmeasuredScroll']! as Map<String, double>)}, '
-    '${result['unmeasuredScrollFps']} fps, '
+    '${result['unmeasuredScrollCapacityFps']} frames/s of capacity, '
     '${result['unmeasuredScrollMeasured']} measured, '
     '${result['stillUnmeasured']} still unmeasured',
   );

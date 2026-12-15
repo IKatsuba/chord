@@ -10,7 +10,6 @@ import 'package:chord_tui/testing.dart';
 import 'package:test/test.dart';
 
 import '../../../benchmark/window_frames.dart' show writeRecord;
-import '../../fixtures/fake_harness.dart';
 import '../../fixtures/runtimes.dart';
 import '../app/selection_window_test.dart' show selectionLaunch;
 

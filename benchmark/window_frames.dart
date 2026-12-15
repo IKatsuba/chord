@@ -92,7 +92,7 @@ Future<Map<String, Object?>> measure(int turns) async {
   AppHost? host;
   try {
     final record = p.join(root, 'record.jsonl');
-    final entriesWritten = _writeRecord(record, turns, root);
+    final entriesWritten = writeRecord(record, turns, root);
     connection = StartConnection(
       command: fakeAgentCommand().map(shellWord).join(' '),
       env: {'XDG_STATE_HOME': p.join(root, 'state')},
@@ -252,7 +252,7 @@ void _print(Map<String, Object?> result) {
 /// calls with their output or diff, and a Markdown reply with a list and a
 /// code block; returns its line count. Seeded: the same content every run,
 /// with only [cwd] differing.
-int _writeRecord(String path, int turns, String cwd) {
+int writeRecord(String path, int turns, String cwd) {
   final random = math.Random(664);
   const words = [
     'the', 'list', 'layout', 'frame', 'scroll', 'wheel', 'render', 'buffer', //

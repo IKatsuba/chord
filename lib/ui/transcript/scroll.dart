@@ -25,10 +25,17 @@ int? rowsBelow(ScrollState scroll) =>
     : (scroll.content - scroll.top - (scroll.view - 1)).clamp(1, unbounded);
 
 /// The original below rule; the one-row widget clips it in a narrow room.
-List<Segment> indicator(ScrollState scroll, int width, String? bottomKey) {
+/// While part of the count is [estimated], it reads `~N` (Q475).
+List<Segment> indicator(
+  ScrollState scroll,
+  int width,
+  String? bottomKey, {
+  bool estimated = false,
+}) {
   final below = rowsBelow(scroll);
   if (below == null) return const [];
-  final count = '$below ${below == 1 ? 'line' : 'lines'} below';
+  final about = estimated ? '~' : '';
+  final count = '$about$below ${below == 1 ? 'line' : 'lines'} below';
   const news = '↓ new output';
   final words = scroll.news ? '$news · $count' : '↓ $count';
   final back = bottomKey == null ? '' : ' · $bottomKey to jump to the bottom';

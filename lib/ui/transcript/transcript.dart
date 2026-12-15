@@ -1337,7 +1337,10 @@ class _TranscriptState extends State<Transcript> {
                       bottom: 0,
                       height: 1,
                       child: SelectionContainer.disabled(
-                        child: Below(widget.controller.state),
+                        child: Below(
+                          widget.controller.state,
+                          estimated: widget.controller.rowsBelowEstimated,
+                        ),
                       ),
                     ),
                 ],
@@ -1354,10 +1357,13 @@ class _TranscriptState extends State<Transcript> {
 /// The styled one-row rule covering the transcript's last visible row.
 class Below extends StatelessWidget {
   /// A rule for the framework's measured scroll state.
-  const Below(this.scroll, {super.key});
+  const Below(this.scroll, {super.key, this.estimated = false});
 
   /// Current content, viewport, top, following and news facts.
   final ScrollState scroll;
+
+  /// Whether part of the count below is an estimate.
+  final bool estimated;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -1367,6 +1373,7 @@ class Below extends StatelessWidget {
         scroll,
         constraints.maxWidth,
         hintKeyOf(context, 'scroll:bottom'),
+        estimated: estimated,
       );
       return Text.rich(
         TextSpan(

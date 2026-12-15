@@ -47,6 +47,37 @@ void main() {
     );
     expect(rule(news, 40), '── ↓ new output · 32 lines below ${'─' * 7}');
   });
+  test('an estimated count reads ~N, in words and with news (Q475)', () {
+    String about(ScrollState scroll, int width) => indicator(
+      scroll,
+      width,
+      'end',
+      estimated: true,
+    ).map((s) => s.text).join();
+    expect(
+      about(back, 78),
+      '── ↓ ~32 lines below · end to jump to the bottom ${'─' * 29}',
+    );
+    expect(rule(back, 78), startsWith('── ↓ 32 lines below'));
+    expect(
+      about(const ScrollState(content: 90, view: 33, top: 57), 30),
+      '── ↓ ~1 line below ${'─' * 11}',
+    );
+    const news = ScrollState(content: 90, view: 33, top: 26, news: true);
+    final segments = indicator(news, 118, 'end', estimated: true);
+    expect(segments[1].text, '↓ new output');
+    expect(segments[1].accent, isTrue);
+    expect(
+      about(news, 118).substring(0, 65),
+      '── ↓ new output · ~32 lines below · end to jump to the bottom ───',
+    );
+    // A narrow room drops the key hint and keeps the tilde.
+    expect(about(back, 40), '── ↓ ~32 lines below ${'─' * 19}');
+    expect(
+      indicator(const ScrollState(following: true), 78, 'end', estimated: true),
+      isEmpty,
+    );
+  });
   test('a view scrolled back to bottom without a press keeps its rule', () {
     const bottom = ScrollState(content: 90, view: 33, top: 57);
     expect(rowsBelow(bottom), 1);

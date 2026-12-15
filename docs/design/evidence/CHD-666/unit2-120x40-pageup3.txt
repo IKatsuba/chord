@@ -1,0 +1,40 @@
+       5 +   final v4 = compute('cursor', 'cursor', 'transcript'); // widget scroll cursor cursor // changed
+       6 +   final v5 = compute('transcript', 'transcript', 'cursor'); // the cursor transcript cursor // changed
+       7 +   final v6 = compute('scroll', 'transcript', 'widget'); // widget the widget cursor // changed
+       8 +   final v7 = compute('widget', 'cursor', 'transcript'); // transcript transcript transcript cursor //
+           changed
+       9 +   final v8 = compute('cursor', 'transcript', 'transcript'); // transcript scroll widget the // changed
+      10 +   final v9 = compute('scroll', 'the', 'scroll'); // widget the widget transcript // changed
+      11 +   final v10 = compute('scroll', 'widget', 'the'); // cursor the scroll scroll // changed
+      12 +   final v11 = compute('transcript', 'widget', 'widget'); // cursor the cursor scroll // changed
+      13 +   final v12 = compute('cursor', 'transcript', 'widget'); // scroll widget cursor cursor // changed
+      14 +   final v13 = compute('scroll', 'the', 'scroll'); // scroll cursor transcript the // changed
+      15 +   final v14 = compute('transcript', 'cursor', 'transcript'); // the transcript transcript widget //
+           changed
+      16 +   final v15 = compute('scroll', 'cursor', 'scroll'); // widget transcript scroll the // changed
+      17 +   final v16 = compute('widget', 'cursor', 'the'); // cursor widget the scroll // changed
+      18 +   final v17 = compute('transcript', 'scroll', 'scroll'); // widget widget cursor cursor // changed
+      19 +   final v18 = compute('cursor', 'scroll', 'transcript'); // the cursor widget the // changed
+      20 +   final v19 = compute('widget', 'scroll', 'widget'); // transcript widget the transcript // changed
+      21 +   final v20 = compute('the', 'cursor', 'widget'); // widget transcript the transcript // changed
+      22 +   final v21 = compute('scroll', 'transcript', 'cursor'); // cursor widget widget scroll // changed
+      23 +   final v22 = compute('the', 'widget', 'widget'); // the the scroll transcript // changed
+      24 +   final v23 = compute('transcript', 'cursor', 'transcript'); // widget widget the the // changed
+      25 +   final v24 = compute('the', 'transcript', 'transcript'); // widget scroll the cursor // changed
+      26 +   final v25 = compute('scroll', 'transcript', 'cursor'); // widget scroll transcript scroll // changed
+      27 +   final v26 = compute('cursor', 'scroll', 'widget'); // widget transcript cursor widget // changed
+      28     final v27 = compute('transcript', 'widget', 'widget'); // cursor widget the cursor
+      29 -   final v28 = compute('the', 'cursor', 'the'); // cursor widget transcript the
+      30 -   final v29 = compute('the', 'widget', 'cursor'); // cursor cursor widget widget
+      29 +   final v28 = compute('the', 'cursor', 'the'); // cursor widget transcript the // changed
+      30 +   final v29 = compute('the', 'widget', 'cursor'); // cursor cursor widget widget // changed
+
+ ⏺ Next, the the cursor scroll cursor cursor scroll scroll scroll transcript transcript transcript.
+
+ ⏺ Edit(lib/src/widget/cursor.dart)
+ ── ↓ 100 lines below · end to jump to the bottom ─────────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort

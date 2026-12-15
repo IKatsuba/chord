@@ -5182,5 +5182,5 @@ Medians of three runs, at 346 / 2890 / 5830 entries: the first frame
 first frame rose from 625 to 846 ms at 5830 entries: with the old
 generation small, the same allocation crosses its threshold more often,
 in pauses of at most 4-10 ms. Every item is still laid out before the first
-frame; measuring only what is in sight first and the rest later is the
-owner's question (Q473).
+frame. On Q473 the owner chose to draw at once and measure the rest later;
+that is CHD-666.

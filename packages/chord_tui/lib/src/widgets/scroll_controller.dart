@@ -176,8 +176,7 @@ class ScrollController extends ChangeNotifier {
     final client = _requireClient();
     final row = client.itemTop(anchor.index) + anchor.rowsInto;
     final known =
-        anchor.index < itemExtents.length &&
-        itemExtents.isKnown(anchor.index);
+        anchor.index < itemExtents.length && itemExtents.isKnown(anchor.index);
     if (known || _notifying) {
       jumpTo(row);
       if (_state.following || _queued.isNotEmpty) return;

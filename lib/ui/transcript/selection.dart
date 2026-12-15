@@ -77,6 +77,7 @@ class TranscriptSources {
     int index, {
     required int width,
     bool expanded = false,
+    bool keep = true,
   }) => entryAt(
     transcript,
     index,
@@ -90,6 +91,7 @@ class TranscriptSources {
     agent: drawing.agent,
     chordServer: drawing.chordServer,
     agentColours: drawing.agentColours,
+    keep: keep,
   );
 
   /// Number of current roots retained; removed entries leave no cache history.
@@ -144,6 +146,7 @@ class TranscriptSources {
     String? agent,
     String? chordServer,
     Map<String, Color> agentColours = const {},
+    bool keep = true,
   }) {
     final entry = transcript.entries[index], turn = transcript.turn;
     return source(
@@ -170,6 +173,7 @@ class TranscriptSources {
       settingsStyles: settingsStyles,
       group: agentGroup(transcript.entries, index) ?? const [],
       waits: turn is model.AwaitingPermission ? turn.permissions : const [],
+      keep: keep,
     );
   }
 
@@ -196,6 +200,7 @@ class TranscriptSources {
     ),
     List<model.Subagent> group = const [],
     List<model.PermissionWait> waits = const [],
+    bool keep = true,
   }) {
     final revision = (
       entry,
@@ -242,7 +247,9 @@ class TranscriptSources {
       waits: waits,
       previous: old?.source,
     );
-    _entries[entry.identity] = (revision: revision, source: source);
+    // A source made for an item only measured out of sight goes with it;
+    // the kept one stays, so ids carry on when the item is drawn.
+    if (keep) _entries[entry.identity] = (revision: revision, source: source);
     return source;
   }
 }

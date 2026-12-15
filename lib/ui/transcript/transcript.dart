@@ -1116,7 +1116,7 @@ class _TranscriptState extends State<Transcript> {
             : (_sources ??= TranscriptSources(widget.selectionNamespace!)));
     store?.retain(entries);
     final itemWidth = (width - 2 * widget.bodyPadding).clamp(0, unbounded);
-    SelectionSource sourceAt(int index) {
+    SelectionSource sourceAt(int index, {bool keep = true}) {
       if (headerCount == 1 && index == 0) {
         return widget.headerSelectionSource ??
             (throw StateError('A selectable header needs its current source.'));
@@ -1154,6 +1154,7 @@ class _TranscriptState extends State<Transcript> {
         index - prefixCount,
         width: itemWidth,
         expanded: expanded,
+        keep: keep,
       );
     }
 
@@ -1274,7 +1275,12 @@ class _TranscriptState extends State<Transcript> {
                       }
                       final i = index - prefixCount;
                       final entry = entries[i];
-                      final source = store == null ? null : sourceAt(index);
+                      final source = store == null
+                          ? null
+                          : sourceAt(
+                              index,
+                              keep: !ListView.isMeasuring(context),
+                            );
                       // The spinner says it while it runs in the turn.
                       if (inSpinner(entry, turn)) return const SizedBox();
                       if (entry is model.SubagentEntry) {

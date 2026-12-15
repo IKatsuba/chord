@@ -5,11 +5,13 @@ import 'keys.dart';
 /// modifiers and a direction merged into one report carrying their summed
 /// [MouseEvent.scrollDelta].
 ///
-/// A terminal hands a fast wheel or trackpad flick over as many reports in
-/// one read. Routing each one needs current geometry, and every scroll step
-/// dirties the tree, so a batch would pay one build and layout per report;
-/// merged, it pays one. Reports that differ in cell, modifiers or direction,
-/// or that anything else separates, stay apart, so order is kept.
+/// A fast wheel or trackpad flick sends many reports, in one read or spread
+/// over many. Routing each one needs current geometry, and every scroll
+/// step dirties the tree, so they would pay one build and layout per
+/// report; merged, they pay one. runApp keeps a frame's reports and merges
+/// them here just before the frame. Reports that differ in cell, modifiers
+/// or direction, or that anything else separates, stay apart, so order is
+/// kept.
 List<InputEvent> coalesceWheel(List<InputEvent> events) {
   if (events.length < 2) return events;
   final merged = <InputEvent>[];

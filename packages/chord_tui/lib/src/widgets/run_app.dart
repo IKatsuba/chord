@@ -55,6 +55,16 @@ const _popKeyboard = '\x1b[<u';
 /// Changes are drawn at most once per frame, so a stream that updates
 /// state a thousand times a second still draws about sixty frames.
 ///
+/// Wheel reports are not dispatched as they arrive: they are kept until the
+/// next frame, then dispatched just before it is drawn, merged by
+/// [coalesceWheel] across reads, so a trackpad's stream of reports pays at
+/// most one build and layout per frame for its scrolling. A report that
+/// comes with no frame due is dispatched at once. Each merged report is
+/// hit-tested against the geometry current when it is dispatched. A key,
+/// paste, button or any other input that arrives while reports are kept
+/// dispatches them first, so input keeps its order. Suspend and exit drop
+/// kept reports, as they drop half-read input.
+///
 /// At start it asks for the background (OSC 11), kitty keyboard support
 /// (`CSI ? u`) and the device attributes (DA1, `CSI c`). The first frame
 /// waits for the background only: until its answer, the DA1 reply (which
@@ -108,6 +118,8 @@ Future<void> runApp(
   Timer? frameTimer;
   Timer? escapeTimer;
   var lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
+  // Wheel reports kept for the next frame, merged when dispatched.
+  var wheel = <InputEvent>[];
   AppHost? maybeHost;
   final subs = <StreamSubscription<Object?>>[];
   final signalSubs = <StreamSubscription<ProcessSignal>>[];
@@ -115,10 +127,30 @@ Future<void> runApp(
   Object? failure;
   StackTrace? failureStack;
 
+  void dispatchWheel() {
+    if (wheel.isEmpty) return;
+    final kept = wheel;
+    wheel = [];
+    for (final e in coalesceWheel(kept)) {
+      if (suspended || done.isCompleted) break;
+      maybeHost!.handleMouse(e as MouseEvent);
+    }
+  }
+
   void drawFrame() {
     frameTimer?.cancel();
-    frameTimer = null;
-    if (suspended || done.isCompleted || maybeHost == null) return;
+    if (suspended || done.isCompleted || maybeHost == null) {
+      frameTimer = null;
+      return;
+    }
+    // The kept wheel goes first, while the cancelled timer still stands for
+    // this frame, so the scroll it makes asks for no second one.
+    try {
+      dispatchWheel();
+    } finally {
+      frameTimer = null;
+    }
+    if (suspended || done.isCompleted) return;
     lastFrame = DateTime.now();
     final next = maybeHost!.drawFrame(term.size);
     term.write(diffBuffers(previous, next));
@@ -141,6 +173,7 @@ Future<void> runApp(
 
   void quit() {
     if (!done.isCompleted) done.complete();
+    wheel.clear();
     maybeHost?.cancelPointerCapture();
     if (!answered.isCompleted) answered.complete(null);
   }
@@ -167,7 +200,7 @@ Future<void> runApp(
   }
 
   void handle(List<InputEvent> events) {
-    for (final e in coalesceWheel(events)) {
+    for (final e in events) {
       if (suspended || done.isCompleted) break;
       if (e is KeyboardProtocolEvent) {
         if (keyboardAwaiting) {
@@ -206,6 +239,12 @@ Future<void> runApp(
         h.add(e);
         continue;
       }
+      if (e is MouseEvent && e.kind == MouseEventKind.wheel) {
+        wheel.add(e);
+        continue;
+      }
+      dispatchWheel();
+      if (suspended || done.isCompleted) break;
       switch (e) {
         case KeyEvent():
           maybeHost!.handleKey(e);
@@ -268,6 +307,7 @@ Future<void> runApp(
                 parser.reset();
                 maybeHost?.focusManager.cancelPendingChord();
                 held?.clear();
+                wheel.clear();
               } else if (state == TerminalState.active) {
                 parser = InputParser()
                   ..linefeedIsEnter =

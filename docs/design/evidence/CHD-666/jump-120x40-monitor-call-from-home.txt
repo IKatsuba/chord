@@ -1,0 +1,40 @@
+   - cursor: widget scroll scroll cursor the the widget cursor scroll scroll cursor cursor cursor the widget cursor
+
+   ┌─ dart ──────────────────────────────────────────────────────────────────────────────────────────[copy]─┐
+   │   final v0 = compute('cursor', 'widget', 'the'); // transcript transcript cursor widget                │
+   │   final v1 = compute('widget', 'scroll', 'the'); // widget the transcript scroll                       │
+   │   final v2 = compute('transcript', 'the', 'transcript'); // wheel widget transcript cursor             │
+   │   final v3 = compute('cursor', 'scroll', 'widget'); // scroll scroll the transcript                    │
+   │   final v4 = compute('widget', 'scroll', 'cursor'); // scroll scroll cursor transcript                 │
+   │   final v5 = compute('cursor', 'scroll', 'scroll'); // widget cursor the the                           │
+   │   final v6 = compute('cursor', 'the', 'transcript'); // widget cursor wheel transcript                 │
+   │   final v7 = compute('transcript', 'transcript', 'widget'); // transcript transcript cursor transcript │
+   │   final v8 = compute('widget', 'cursor', 'cursor'); // the cursor scroll scroll                        │
+   └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+   transcript cursor the the widget cursor the cursor the cursor cursor scroll scroll the scroll transcript scroll the
+   the transcript transcript transcript cursor the scroll transcript widget transcript widget scroll cursor the cursor
+   scroll widget transcript cursor transcript widget scroll scroll cursor transcript scroll scroll transcript
+   transcript widget transcript cursor widget cursor widget cursor widget transcript scroll widget transcript
+   transcript transcript scroll
+
+ › monitor
+
+ ⏺ Monitor(dev server errors)
+   ⎿  $ sleep 1; echo "ERROR [router] POST /login 500: Cannot read properties of undefined (reading 'trim')"; echo "
+      at validate (src/routes/login.tsx:41:22)"; sleep 600
+      m1 · times out after 10m
+
+ ⏺ I will hear from the dev server when it errs.
+
+ ← from dev server errors · monitor
+   ⎿  ERROR [router] POST /login 500: Cannot read properties of undefined (reading 'trim')
+          at validate (src/routes/login.tsx:41:22)
+
+ ── ↓ 1 line below · end to jump to the bottom ────────────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts          Fake Large with a 1M context window · medium effort · 1% context used
+    background  1 monitor running

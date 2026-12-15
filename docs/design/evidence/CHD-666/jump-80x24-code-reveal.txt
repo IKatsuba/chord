@@ -1,0 +1,24 @@
+   ┌─ dart ────────────────────────────────────────────────────────────[copy]─┐
+   │   final v0 = compute('cursor', 'scroll', 'the'); // scroll widget scroll │
+   │  the                                                                     │
+   │   final v1 = compute('transcript', 'cursor', 'cursor'); // widget widget │
+   │  widget the                                                              │
+   │   final v2 = compute('widget', 'transcript', 'cursor'); // transcript cu │
+   │ rsor scroll widget                                                       │
+   │   final v3 = compute('transcript', 'the', 'widget'); // the cursor widge │
+   │ t widget                                                                 │
+   │   final v4 = compute('widget', 'the', 'cursor'); // scroll transcript th │
+   │ e cursor                                                                 │
+   │   final v5 = compute('the', 'cursor', 'the'); // cursor scroll the the   │
+   │   final v6 = compute('transcript', 'transcript', 'widget'); // scroll sc │
+   │ roll scroll widget                                                       │
+   │   final v7 = compute('scroll', 'the', 'transcript'); // the the transcri │
+   │ pt the                                                                   │
+   │   final v8 = compute('cursor', 'the', 'the'); // the state transcript wi │
+ ── ↓ 533 lines below · end to jump to the bottom ─────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ↑ ↓ another block · c copy · esc done
+    background  1 monitor running

@@ -49,7 +49,7 @@ class ScrollController extends ChangeNotifier {
   /// Counts explicit scroll commands, including clamped ones, for projection.
   @internal
   int get explicitScrollEpoch => _explicitScrollEpoch;
-  final List<ScrollState Function(ScrollState)> _queued = [];
+  final List<_Command> _queued = [];
 
   /// The item at the view's top row while not following, kept across
   /// lists so one attached again comes back on the same item.
@@ -145,14 +145,15 @@ class ScrollController extends ChangeNotifier {
 
   /// Scrolls to the first row.
   void toTop() {
-    _step(ScrollStep.top);
+    checkNotDisposed();
+    _explicitScrollEpoch++;
     // The first row is item 0's, whatever the estimates above the view
     // said: pinned, layout places it exactly rather than walking rows.
-    final client = _client;
-    if (client == null || _state.following || _queued.isNotEmpty) return;
-    anchor = const ListAnchor(0, 0);
-    _anchorPinned = true;
-    client.scrollChanged();
+    _mutate(
+      (s) => reduceScrolled(s, ScrollStep.top, follow),
+      step: true,
+      pin: const ListAnchor(0, 0),
+    );
   }
 
   /// Scrolls to the end; with [Follow.bottom] follows again and clears news.
@@ -163,8 +164,7 @@ class ScrollController extends ChangeNotifier {
   void jumpTo(int offset) {
     checkNotDisposed();
     _explicitScrollEpoch++;
-    _anchorPinned = false;
-    _mutate((s) => reduceJump(s, offset, follow));
+    _mutate((s) => reduceJump(s, offset, follow), step: true);
   }
 
   /// Puts row [ListAnchor.rowsInto] of item [ListAnchor.index] at the top,
@@ -173,19 +173,19 @@ class ScrollController extends ChangeNotifier {
   /// not read back through rows that may be estimates, and the list keeps
   /// that row on top while it does not follow, as heights above it change.
   void jumpToAnchor(ListAnchor anchor) {
+    checkNotDisposed();
     final client = _requireClient();
     final row = client.itemTop(anchor.index) + anchor.rowsInto;
-    final known =
-        anchor.index < itemExtents.length && itemExtents.isKnown(anchor.index);
-    if (known || _notifying) {
-      jumpTo(row);
-      if (_state.following || _queued.isNotEmpty) return;
-    } else {
-      // The item's rows are an estimate, so its row may lie past the
-      // estimated end: stop following and let layout measure and clamp.
-      checkNotDisposed();
-      _explicitScrollEpoch++;
-      _mutate((s) {
+    _explicitScrollEpoch++;
+    if (anchor.index < itemExtents.length &&
+        itemExtents.isKnown(anchor.index)) {
+      _mutate((s) => reduceJump(s, row, follow), step: true);
+      return;
+    }
+    // The item's rows are an estimate, so its row may lie past the
+    // estimated end: stop following and let layout measure and clamp.
+    _mutate(
+      (s) {
         if (s.fits) return s;
         final top = row > s.bottomTop ? s.bottomTop : (row < 0 ? 0 : row);
         return ScrollState(
@@ -195,12 +195,10 @@ class ScrollController extends ChangeNotifier {
           news: s.following ? false : s.news,
           held: s.held,
         );
-      });
-      if (_state.following) return;
-    }
-    this.anchor = anchor;
-    _anchorPinned = true;
-    client.scrollChanged();
+      },
+      step: true,
+      pin: anchor,
+    );
   }
 
   /// Freezes the current offset and following until [release].
@@ -216,18 +214,40 @@ class ScrollController extends ChangeNotifier {
   void _step(ScrollStep step) {
     checkNotDisposed();
     _explicitScrollEpoch++;
-    _anchorPinned = false;
-    _mutate((s) => reduceScrolled(s, step, follow));
+    _mutate((s) => reduceScrolled(s, step, follow), step: true);
   }
 
-  void _mutate(ScrollState Function(ScrollState) reduce) {
+  // Applies [command] to [s]: a scroll command drops an earlier pinned
+  // anchor, and one with its own pins it while it leaves the view not
+  // following.
+  ScrollState _apply(ScrollState s, _Command command) {
+    final next = command.reduce(s);
+    if (command.step) _anchorPinned = false;
+    final pin = command.pin;
+    if (pin != null && _client != null && !next.following) {
+      anchor = pin;
+      _anchorPinned = true;
+    }
+    return next;
+  }
+
+  void _mutate(
+    ScrollState Function(ScrollState) reduce, {
+    bool step = false,
+    ListAnchor? pin,
+  }) {
     checkNotDisposed();
+    final command = (reduce: reduce, step: step, pin: pin);
     if (_notifying) {
-      _queued.add(reduce);
+      _queued.add(command);
       return;
     }
-    final next = reduce(_state);
-    if (next == _state) return;
+    final next = _apply(_state, command);
+    if (next == _state) {
+      // Pinned with the rows unchanged: the list still lays out again.
+      if (pin != null && _anchorPinned) _client?.scrollChanged();
+      return;
+    }
     _dropStaleAnchor(next);
     _state = next;
     _client?.scrollChanged();
@@ -268,11 +288,16 @@ class ScrollController extends ChangeNotifier {
         _renotify = false;
         if (_queued.isEmpty) continue;
         var next = _state;
-        for (final reduce in _queued) {
-          next = reduce(next);
+        var pinned = false;
+        for (final command in _queued) {
+          next = _apply(next, command);
+          if (command.pin != null && _anchorPinned) pinned = true;
         }
         _queued.clear();
-        if (next == _state) continue;
+        if (next == _state) {
+          if (pinned && _anchorPinned) _client?.scrollChanged();
+          continue;
+        }
         _dropStaleAnchor(next);
         _state = next;
         _client?.scrollChanged();
@@ -348,3 +373,11 @@ class ScrollController extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+/// A change to a controller's state: its reducer, whether it is a scroll
+/// command, and the anchor it pins.
+typedef _Command = ({
+  ScrollState Function(ScrollState) reduce,
+  bool step,
+  ListAnchor? pin,
+});

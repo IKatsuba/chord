@@ -229,6 +229,46 @@ void main() {
         expect(c.offset, 0);
       });
 
+      testWidgets('anchor and Home asked from a listener keep their rows', (
+        t,
+      ) async {
+        final c = ScrollController(follow: Follow.bottom);
+        final counter = Counter();
+        final texts = ValueNotifier([
+          for (var i = 0; i < count; i++)
+            i == 4900
+                ? [for (var r = 0; r < 300; r++) 'big.$r'].join('\n')
+                : i < 100
+                ? [for (var r = 0; r < 10; r++) '$i.$r'].join('\n')
+                : 'item $i',
+        ]);
+        await t.pumpWidget(lazyList(texts, c, counter), size: size);
+        // One-shot listeners, as an app that reacts to a scroll change.
+        void once(void Function() command) {
+          late void Function() listener;
+          listener = () {
+            c.removeListener(listener);
+            command();
+          };
+          c.addListener(listener);
+        }
+
+        once(() => c.jumpToAnchor(const ListAnchor(4900, 200)));
+        c.lineUp();
+        await t.pump();
+        expect(t.screen.lines.first, 'big.200');
+        expect(c.isFollowing, isFalse);
+
+        c.jumpToAnchor(const ListAnchor(50, 0));
+        await t.pump();
+        expect(t.screen.lines.first, '50.0');
+        once(c.toTop);
+        c.lineDown();
+        await t.pump();
+        expect(t.screen.lines.first, '0.0');
+        expect(c.offset, 0);
+      });
+
       testWidgets('an item cut at the top keeps its row as the items above '
           'are measured', (t) async {
         final c = ScrollController(follow: Follow.bottom);

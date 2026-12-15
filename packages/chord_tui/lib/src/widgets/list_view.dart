@@ -21,7 +21,11 @@ class ListView extends StatefulWidget {
     this.itemExtentVersion,
     this.selectionDelegate,
     this.scrollsOnWheel = false,
-  });
+    this.measureAll = false,
+  }) : assert(
+         !measureAll || itemExtentBuilder == null,
+         'Give measureAll or itemExtentBuilder, not both.',
+       );
 
   /// Where the view is, and the steps that move it.
   final ScrollController? controller;
@@ -52,6 +56,12 @@ class ListView extends StatefulWidget {
   /// Negative heights throw ArgumentError. A mounted row differing from its
   /// promised height throws StateError, including in compiled executables.
   final int Function(int index, int width)? itemExtentBuilder;
+
+  /// Measures every item before laying out, so every row count is exact,
+  /// with no estimates, at the cost of building each item once; for short
+  /// lists that read every item's rows. Use [itemExtentBuilder] instead
+  /// where heights can be given without building.
+  final bool measureAll;
 
   /// A nonnull revision promises all exact-height inputs are unchanged.
   /// Change it for data, order or captured callback semantics; inline callback
@@ -103,6 +113,7 @@ class _ListViewState extends State<ListView> {
       itemExtentBuilder: widget.itemExtentBuilder,
       itemExtentVersion: widget.itemExtentVersion,
       selectionDelegate: widget.selectionDelegate,
+      measureAll: widget.measureAll,
     );
     if (!widget.scrollsOnWheel) return list;
     return Listener(

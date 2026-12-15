@@ -100,6 +100,8 @@ void main() {
           controller: controller,
           itemCount: 60,
           itemVersion: (i) => i,
+          // Measured out of sight first, to compare with the drawn heights.
+          measureAll: true,
           itemBuilder: (context, i) => i.isEven
               ? Markdown('$i\n\n$reply')
               : Text('$i ${'words ' * (i * 3)}'),

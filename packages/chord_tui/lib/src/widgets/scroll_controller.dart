@@ -62,10 +62,30 @@ class ScrollController extends ChangeNotifier {
   @internal
   final ItemExtents itemExtents = ItemExtents();
 
+  bool _isEstimated = false;
+  bool _rowsBelowEstimated = false;
+  bool _anchorPinned = false;
+
+  /// Whether some item's rows are an estimate, as the list last laid out:
+  /// items the view has not come near count at the measured heights' mean,
+  /// so [contentRows], [offset], [rowsBelow], [itemTop] and [itemRows] are
+  /// approximate for them.
+  bool get isEstimated => _isEstimated;
+
+  /// Whether an item below the view's last row is an estimate, so
+  /// [rowsBelow] is approximate.
+  bool get rowsBelowEstimated => _rowsBelowEstimated;
+
+  /// Whether [anchor] was set by [jumpToAnchor] and is kept as it is until
+  /// the list lays out, rather than taken from the rows.
+  @internal
+  bool get anchorPinned => _anchorPinned;
+
   /// The follow rule's state, as the list last measured and the steps moved.
   ScrollState get state => _state;
 
-  /// Every item's rows at the list's width; zero until attached.
+  /// Every item's rows at the list's width; zero until attached. Items
+  /// not yet measured count at an estimate while [isEstimated].
   int get contentRows => _state.content;
 
   /// The rows the list has.
@@ -100,10 +120,12 @@ class ScrollController extends ChangeNotifier {
     return client.itemAtRow(row);
   }
 
-  /// Row of the item's first row in the content.
+  /// Row of the item's first row in the content; an estimate when an item
+  /// above it is not measured.
   int itemTop(int index) => _requireClient().itemTop(index);
 
-  /// Rows the item takes at the list's width.
+  /// Rows the item takes at the list's width; the estimate while it is not
+  /// measured.
   int itemRows(int index) => _requireClient().itemRows(index);
 
   ScrollClient _requireClient() =>
@@ -132,15 +154,23 @@ class ScrollController extends ChangeNotifier {
   void jumpTo(int offset) {
     checkNotDisposed();
     _explicitScrollEpoch++;
+    _anchorPinned = false;
     _mutate((s) => reduceJump(s, offset, follow));
   }
 
   /// Puts row [ListAnchor.rowsInto] of item [ListAnchor.index] at the top,
-  /// clamped, as [jumpTo] does: a row inside an item, such as a call's own
-  /// box in an entry, rather than the item's first. The list keeps that row
-  /// on top while it does not follow, as heights above it change.
-  void jumpToAnchor(ListAnchor anchor) =>
-      jumpTo(itemTop(anchor.index) + anchor.rowsInto);
+  /// clamped at the end: a row inside an item, such as a call's own box in
+  /// an entry, rather than the item's first. The anchor is kept exactly,
+  /// not read back through rows that may be estimates, and the list keeps
+  /// that row on top while it does not follow, as heights above it change.
+  void jumpToAnchor(ListAnchor anchor) {
+    final client = _requireClient();
+    jumpTo(client.itemTop(anchor.index) + anchor.rowsInto);
+    if (_state.following || _queued.isNotEmpty) return;
+    this.anchor = anchor;
+    _anchorPinned = true;
+    client.scrollChanged();
+  }
 
   /// Freezes the current offset and following until [release].
   void hold() => _mutate(reduceHeld);
@@ -155,6 +185,7 @@ class ScrollController extends ChangeNotifier {
   void _step(ScrollStep step) {
     checkNotDisposed();
     _explicitScrollEpoch++;
+    _anchorPinned = false;
     _mutate((s) => reduceScrolled(s, step, follow));
   }
 
@@ -256,6 +287,24 @@ class ScrollController extends ChangeNotifier {
     checkNotDisposed();
     if (next == _state) return false;
     _state = next;
+    _changedInLayout = true;
+    return true;
+  }
+
+  /// Records what layout found estimated, without notifying, and the
+  /// pinned anchor as used; returns whether it changed, which is notified
+  /// with the state's.
+  @internal
+  bool setEstimatedFromLayout({
+    required bool estimated,
+    required bool rowsBelow,
+  }) {
+    _anchorPinned = false;
+    if (estimated == _isEstimated && rowsBelow == _rowsBelowEstimated) {
+      return false;
+    }
+    _isEstimated = estimated;
+    _rowsBelowEstimated = rowsBelow;
     _changedInLayout = true;
     return true;
   }

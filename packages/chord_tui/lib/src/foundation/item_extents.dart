@@ -25,6 +25,10 @@ class ItemExtents {
   int _lastUnknown = -1;
   int _estimate = 1;
 
+  // Items whose height a version change dropped since the list last took
+  // them, so it can measure again those below its view.
+  final List<int> _versionDrops = [];
+
   // _tops[i] is the row item i starts at, valid for i <= _validTops.
   Int64List _tops = Int64List(1);
   int _validTops = 0;
@@ -74,6 +78,7 @@ class ItemExtents {
     _knownCount = 0;
     _unknownCount = _heights.length;
     _lastUnknown = _heights.length - 1;
+    _versionDrops.clear();
   }
 
   /// Drops every item and gives back the running sum's buffer, as the
@@ -128,8 +133,24 @@ class ItemExtents {
       if (_heights[i] == null) continue;
       final v = versionOf(i);
       final old = _versions[i];
-      if (!identical(v, old) && v != old) drop(i);
+      if (!identical(v, old) && v != old) {
+        drop(i);
+        _versionDrops.add(i);
+      }
     }
+  }
+
+  /// The items [checkVersions] dropped since the last call, in order, still
+  /// in the list and still unmeasured; forgets them.
+  @internal
+  List<int> takeVersionDrops() {
+    if (_versionDrops.isEmpty) return const [];
+    final taken = [
+      for (final i in _versionDrops)
+        if (i < _heights.length && _heights[i] == null) i,
+    ];
+    _versionDrops.clear();
+    return taken;
   }
 
   /// The rows an unmeasured item counts at: the known heights' mean,

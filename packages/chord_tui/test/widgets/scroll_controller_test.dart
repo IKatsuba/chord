@@ -618,8 +618,11 @@ void anchorTests() {
       await tester.resize(narrow);
       shown.value = c;
       await tester.pump();
-      expect(c.offset, 30);
-      expect(c.firstVisible, 5);
+      // Row 30 names an item through estimated heights at the new width,
+      // not the old anchor's item 40; it is drawn exactly from there.
+      expect(c.isEstimated, isTrue);
+      expect(c.firstVisible, inInclusiveRange(1, 30));
+      expect(c.offset, c.itemTop(c.firstVisible));
     });
 
     for (final follow in Follow.values) {

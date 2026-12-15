@@ -25,6 +25,7 @@ class ListViewport extends RenderObjectWidget {
     this.itemExtentBuilder,
     this.itemExtentVersion,
     this.selectionDelegate,
+    this.measureAll = false,
   });
 
   /// Where the view is.
@@ -32,6 +33,9 @@ class ListViewport extends RenderObjectWidget {
 
   /// How many items the list has.
   final int itemCount;
+
+  /// Measures every item before laying out, as `ListView.measureAll`.
+  final bool measureAll;
 
   /// Logical immutable sources for selection across unmounted history.
   final SelectionChildDelegate? selectionDelegate;
@@ -70,6 +74,7 @@ class ListViewport extends RenderObjectWidget {
     selectionDelegate: selectionDelegate,
     itemExtentBuilder: itemExtentBuilder,
     itemExtentVersion: itemExtentVersion,
+    measureAll: measureAll,
   );
 
   @override
@@ -83,7 +88,8 @@ class ListViewport extends RenderObjectWidget {
     }
     renderObject
       ..controller = controller
-      ..selectionDelegate = selectionDelegate;
+      ..selectionDelegate = selectionDelegate
+      ..measureAll = measureAll;
   }
 }
 

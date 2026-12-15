@@ -1,0 +1,40 @@
+   cursor cursor the widget transcript the widget transcript widget scroll scroll the widget transcript cursor
+   transcript scroll the widget scroll widget transcript widget scroll the widget scroll the widget the scroll cursor
+   cursor the transcript scroll transcript widget scroll cursor transcript cursor cursor widget cursor scroll cursor
+   scroll the widget transcript transcript transcript the widget
+
+   - scroll: scroll cursor transcript cursor the widget the widget cursor widget widget
+   - scroll: transcript widget widget cursor the transcript scroll widget widget widget scroll widget the cursor
+     transcript scroll scroll transcript the
+   - scroll: transcript cursor widget widget the the scroll scroll the widget transcript the scroll widget the widget
+     scroll widget widget widget
+   - cursor: transcript cursor transcript cursor cursor the scroll the widget the cursor transcript scroll cursor
+     transcript transcript
+   - widget: widget transcript transcript widget widget transcript transcript cursor transcript scroll transcript
+     widget cursor transcript the cursor widget widget scroll cursor widget transcript the the
+   - scroll: widget cursor cursor scroll transcript scroll transcript transcript cursor cursor transcript widget the
+     cursor widget
+   - cursor: widget scroll scroll cursor the the widget cursor scroll scroll cursor cursor cursor the widget cursor
+
+   ┌─ dart ──────────────────────────────────────────────────────────────────────────────────────────[copy]─┐
+   │   final v0 = compute('cursor', 'widget', 'the'); // transcript transcript cursor widget                │
+   │   final v1 = compute('widget', 'scroll', 'the'); // widget the transcript scroll                       │
+   │   final v2 = compute('transcript', 'the', 'transcript'); // wheel widget transcript cursor             │
+   │   final v3 = compute('cursor', 'scroll', 'widget'); // scroll scroll the transcript                    │
+   │   final v4 = compute('widget', 'scroll', 'cursor'); // scroll scroll cursor transcript                 │
+   │   final v5 = compute('cursor', 'scroll', 'scroll'); // widget cursor the the                           │
+   │   final v6 = compute('cursor', 'the', 'transcript'); // widget cursor wheel transcript                 │
+   │   final v7 = compute('transcript', 'transcript', 'widget'); // transcript transcript cursor transcript │
+   │   final v8 = compute('widget', 'cursor', 'cursor'); // the cursor scroll scroll                        │
+   └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+   transcript cursor the the widget cursor the cursor the cursor cursor scroll scroll the scroll transcript scroll the
+   the transcript transcript transcript cursor the scroll transcript widget transcript widget scroll cursor the cursor
+   scroll widget transcript cursor transcript widget scroll scroll cursor transcript scroll scroll transcript
+   transcript widget transcript cursor widget cursor widget cursor widget transcript scroll widget transcript
+   transcript transcript scroll
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ↑ ↓ another block · c copy · esc done

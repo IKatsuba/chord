@@ -1,0 +1,40 @@
+ ▀▄     chord v0.74.0
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd664/proj
+ ▀▀     ? for shortcuts · /help
+        resumed · 1 minute ago · Turn 0: scroll the scroll the...e cursor widget widget widget widget widget transcript
+
+ › Turn 0: scroll the scroll the the widget transcript scroll the cursor transcript the cursor scroll widget cursor
+   transcript the scroll scroll transcript the cursor widget widget widget widget widget transcript
+
+ ⏺ I'll look at list scroll the cursor the cursor the transcript widget the.
+
+ ⏺ Edit(lib/src/scroll/transcript.dart)
+   ⎿  Updated lib/src/scroll/transcript.dart with 34 additions and 34 removals
+       1 -   final v0 = compute('the', 'transcript', 'scroll'); // the cursor cursor transcript
+       2 -   final v1 = compute('widget', 'the', 'scroll'); // transcript transcript transcript cursor
+       3 -   final v2 = compute('widget', 'cursor', 'widget'); // cursor scroll transcript scroll
+       4 -   final v3 = compute('widget', 'scroll', 'transcript'); // cursor widget transcript widget
+       5 -   final v4 = compute('transcript', 'widget', 'cursor'); // transcript cursor cursor cursor
+       6 -   final v5 = compute('widget', 'the', 'widget'); // widget scroll scroll scroll
+       7 -   final v6 = compute('cursor', 'transcript', 'scroll'); // cursor widget transcript transcript
+       8 -   final v7 = compute('widget', 'widget', 'scroll'); // transcript transcript widget widget
+       9 -   final v8 = compute('scroll', 'measure', 'widget'); // widget transcript scroll widget
+      10 -   final v9 = compute('widget', 'cursor', 'the'); // transcript scroll the cursor
+      11 -   final v10 = compute('widget', 'transcript', 'transcript'); // scroll widget cursor cursor
+      12 -   final v11 = compute('cursor', 'scroll', 'the'); // scroll widget cursor scroll
+      13 -   final v12 = compute('transcript', 'the', 'transcript'); // cursor transcript the widget
+      14 -   final v13 = compute('widget', 'cursor', 'the'); // transcript cursor transcript widget
+      15 -   final v14 = compute('widget', 'cursor', 'scroll'); // widget cursor scroll transcript
+      16 -   final v15 = compute('transcript', 'the', 'cursor'); // cursor widget the scroll
+      17 -   final v16 = compute('cursor', 'cursor', 'transcript'); // scroll the transcript cursor
+      18 -   final v17 = compute('widget', 'cursor', 'cursor'); // the cursor the scroll
+      19 -   final v18 = compute('transcript', 'cursor', 'cursor'); // transcript transcript transcript the
+      20 -   final v19 = compute('the', 'widget', 'the'); // the the widget widget
+      21 -   final v20 = compute('the', 'the', 'scroll'); // transcript widget transcript scroll
+ ── ↓ ~99230 lines below · end to jump to the bottom ──────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts          Fake Large with a 1M context window · medium effort · 1% context used

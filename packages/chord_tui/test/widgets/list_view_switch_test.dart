@@ -20,6 +20,9 @@ class Session {
 
 /// The list of the picked session, keyed by it, so every switch builds a
 /// new viewport over that session's controller; [builds] counts items built.
+///
+/// It measures every item, so retention is checked over all of them; a
+/// lazy list's retention is in list_view_lazy_test.dart.
 class Switcher {
   Switcher({this.versioned = true});
 
@@ -40,6 +43,7 @@ class Switcher {
           controller: s.controller,
           itemCount: s.lines.value.length,
           itemVersion: versioned ? (i) => s.lines.value[i] : null,
+          measureAll: true,
           itemBuilder: (context, i) {
             builds++;
             return Text(s.lines.value[i]);
@@ -182,6 +186,7 @@ void main() {
       Widget view() => ListView.builder(
         controller: c,
         itemCount: 200,
+        measureAll: true,
         itemVersion: (i) => (i, i == 100 && grown),
         itemBuilder: (_, i) {
           builds++;
@@ -337,6 +342,7 @@ void main() {
         controller: s.controller,
         itemCount: count,
         itemVersion: (i) => s.lines.value[i],
+        measureAll: true,
         itemBuilder: (_, i) => Text(s.lines.value[i]),
       ),
       size: const Size(80, 24),

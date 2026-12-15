@@ -279,9 +279,11 @@ class _WorkLogState extends State<_WorkLog> {
     }
   }
 
+  // Both items measured: the rules and the line count read every row.
   Widget _list() => ListView.builder(
     controller: _scroll,
     itemCount: 2,
+    measureAll: true,
     itemBuilder: (context, index) => index == 0
         ? widget.task == null
               ? const SizedBox()

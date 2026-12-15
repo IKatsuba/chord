@@ -40,6 +40,12 @@ void main() {
         ),
         size: size,
       );
+      // The earlier entry lies past the one-row margin: bring it near so
+      // every row is measured.
+      scroll.toTop();
+      await tester.pump();
+      scroll.toBottom();
+      await tester.pump();
       final toolRows = scroll.itemRows(1);
       final content = scroll.contentRows;
       expect(toolRows, greaterThan(3));

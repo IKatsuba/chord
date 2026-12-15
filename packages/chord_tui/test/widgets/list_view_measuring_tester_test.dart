@@ -107,7 +107,7 @@ void main() {
           await t.pump();
           expect(calls.every((c) => c.$2 == 1000), isTrue);
           expect(calls.where((c) => c.$3).map((c) => c.$1).toSet(), {
-            for (var i = size.height; i < 100; i++) i,
+            for (var i = size.height; i < 2 * size.height - 2; i++) i,
           });
           expect(
             calls.where((c) => c.$1 < size.height).every((c) => !c.$3),

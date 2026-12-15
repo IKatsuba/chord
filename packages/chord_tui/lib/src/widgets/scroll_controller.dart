@@ -49,7 +49,7 @@ class ScrollController extends ChangeNotifier {
   /// Counts explicit scroll commands, including clamped ones, for projection.
   @internal
   int get explicitScrollEpoch => _explicitScrollEpoch;
-  final List<ScrollState Function(ScrollState)> _queued = [];
+  final List<_Command> _queued = [];
 
   /// The item at the view's top row while not following, kept across
   /// lists so one attached again comes back on the same item.
@@ -62,10 +62,41 @@ class ScrollController extends ChangeNotifier {
   @internal
   final ItemExtents itemExtents = ItemExtents();
 
+  bool _isEstimated = false;
+  bool _rowsBelowEstimated = false;
+  // An explicit jump's target, kept until the list lays out: a
+  // [ListAnchor], or [_end] for the last row.
+  Object? _target;
+
+  /// Whether some item's rows are an estimate, as the list last laid out:
+  /// items the view has not come near count at the measured heights' mean,
+  /// so [contentRows], [offset], [rowsBelow], [itemTop] and [itemRows] are
+  /// approximate for them.
+  bool get isEstimated => _isEstimated;
+
+  /// Whether an item below the view's last row is an estimate, so
+  /// [rowsBelow] is approximate.
+  bool get rowsBelowEstimated => _rowsBelowEstimated;
+
+  /// Whether an explicit jump's target waits for the list's layout, which
+  /// places it by item rather than by rows that may be estimates.
+  @internal
+  bool get isPinned => _target != null;
+
+  /// The item and row an explicit jump put on top, until layout places it.
+  @internal
+  ListAnchor? get pinnedAnchor =>
+      _target is ListAnchor ? _target as ListAnchor : null;
+
+  /// Whether an explicit jump to the last row waits for layout.
+  @internal
+  bool get pinnedEnd => identical(_target, _end);
+
   /// The follow rule's state, as the list last measured and the steps moved.
   ScrollState get state => _state;
 
-  /// Every item's rows at the list's width; zero until attached.
+  /// Every item's rows at the list's width; zero until attached. Items
+  /// not yet measured count at an estimate while [isEstimated].
   int get contentRows => _state.content;
 
   /// The rows the list has.
@@ -100,10 +131,12 @@ class ScrollController extends ChangeNotifier {
     return client.itemAtRow(row);
   }
 
-  /// Row of the item's first row in the content.
+  /// Row of the item's first row in the content; an estimate when an item
+  /// above it is not measured.
   int itemTop(int index) => _requireClient().itemTop(index);
 
-  /// Rows the item takes at the list's width.
+  /// Rows the item takes at the list's width; the estimate while it is not
+  /// measured.
   int itemRows(int index) => _requireClient().itemRows(index);
 
   ScrollClient _requireClient() =>
@@ -122,25 +155,54 @@ class ScrollController extends ChangeNotifier {
   void lineDown() => _step(ScrollStep.lineDown);
 
   /// Scrolls to the first row.
-  void toTop() => _step(ScrollStep.top);
+  void toTop() => _jump(
+    (s) => reduceScrolled(s, ScrollStep.top, follow),
+    const ListAnchor(0, 0),
+  );
 
   /// Scrolls to the end; with [Follow.bottom] follows again and clears news.
-  void toBottom() => _step(ScrollStep.bottom);
+  void toBottom() =>
+      _jump((s) => reduceScrolled(s, ScrollStep.bottom, follow), _end);
 
   /// Puts row [offset] at the top, clamped; a move off the end stops
   /// following.
   void jumpTo(int offset) {
     checkNotDisposed();
     _explicitScrollEpoch++;
-    _mutate((s) => reduceJump(s, offset, follow));
+    _mutate((s) => reduceJump(s, offset, follow), step: true);
   }
 
   /// Puts row [ListAnchor.rowsInto] of item [ListAnchor.index] at the top,
-  /// clamped, as [jumpTo] does: a row inside an item, such as a call's own
-  /// box in an entry, rather than the item's first. The list keeps that row
-  /// on top while it does not follow, as heights above it change.
-  void jumpToAnchor(ListAnchor anchor) =>
-      jumpTo(itemTop(anchor.index) + anchor.rowsInto);
+  /// clamped at the end: a row inside an item, such as a call's own box in
+  /// an entry, rather than the item's first. The list places the item
+  /// itself, never a row counted to it through heights that may be
+  /// estimates, and keeps that row on top while it does not follow, as
+  /// heights above it change. It never follows again by itself: a step
+  /// or [toBottom] does.
+  void jumpToAnchor(ListAnchor anchor) {
+    final client = _requireClient();
+    final row = client.itemTop(anchor.index) + anchor.rowsInto;
+    _jump((s) {
+      if (s.fits) return s;
+      final top = row > s.bottomTop ? s.bottomTop : (row < 0 ? 0 : row);
+      return ScrollState(
+        content: s.content,
+        view: s.view,
+        top: top,
+        news: s.following ? false : s.news,
+        held: s.held,
+      );
+    }, anchor);
+  }
+
+  // An explicit jump: [reduce] moves the rows provisionally, and [target]
+  // is what layout places, by the same path whether called at once or
+  // queued from a listener.
+  void _jump(ScrollState Function(ScrollState) reduce, Object target) {
+    checkNotDisposed();
+    _explicitScrollEpoch++;
+    _mutate(reduce, step: true, target: target);
+  }
 
   /// Freezes the current offset and following until [release].
   void hold() => _mutate(reduceHeld);
@@ -155,17 +217,40 @@ class ScrollController extends ChangeNotifier {
   void _step(ScrollStep step) {
     checkNotDisposed();
     _explicitScrollEpoch++;
-    _mutate((s) => reduceScrolled(s, step, follow));
+    _mutate((s) => reduceScrolled(s, step, follow), step: true);
   }
 
-  void _mutate(ScrollState Function(ScrollState) reduce) {
+  // Applies [command] to [s]: a scroll command drops an earlier jump's
+  // target, and a jump keeps its own while it leaves the view not
+  // following and a list is attached to place it.
+  ScrollState _apply(ScrollState s, _Command command) {
+    final next = command.reduce(s);
+    if (command.step) _target = null;
+    final target = command.target;
+    if (target != null && _client != null && !next.following) {
+      _target = target;
+      if (target is ListAnchor) anchor = target;
+    }
+    return next;
+  }
+
+  void _mutate(
+    ScrollState Function(ScrollState) reduce, {
+    bool step = false,
+    Object? target,
+  }) {
     checkNotDisposed();
+    final command = (reduce: reduce, step: step, target: target);
     if (_notifying) {
-      _queued.add(reduce);
+      _queued.add(command);
       return;
     }
-    final next = reduce(_state);
-    if (next == _state) return;
+    final next = _apply(_state, command);
+    if (next == _state) {
+      // A target with the rows unchanged: the list still lays out again.
+      if (target != null && _target != null) _client?.scrollChanged();
+      return;
+    }
     _dropStaleAnchor(next);
     _state = next;
     _client?.scrollChanged();
@@ -206,11 +291,16 @@ class ScrollController extends ChangeNotifier {
         _renotify = false;
         if (_queued.isEmpty) continue;
         var next = _state;
-        for (final reduce in _queued) {
-          next = reduce(next);
+        var jumped = false;
+        for (final command in _queued) {
+          next = _apply(next, command);
+          if (command.target != null) jumped = true;
         }
         _queued.clear();
-        if (next == _state) continue;
+        if (next == _state) {
+          if (jumped && _target != null) _client?.scrollChanged();
+          continue;
+        }
         _dropStaleAnchor(next);
         _state = next;
         _client?.scrollChanged();
@@ -260,6 +350,24 @@ class ScrollController extends ChangeNotifier {
     return true;
   }
 
+  /// Records what layout found estimated, without notifying, and the
+  /// jump's target as placed; returns whether it changed, which is notified
+  /// with the state's.
+  @internal
+  bool setEstimatedFromLayout({
+    required bool estimated,
+    required bool rowsBelow,
+  }) {
+    _target = null;
+    if (estimated == _isEstimated && rowsBelow == _rowsBelowEstimated) {
+      return false;
+    }
+    _isEstimated = estimated;
+    _rowsBelowEstimated = rowsBelow;
+    _changedInLayout = true;
+    return true;
+  }
+
   /// Notifies, after layout, when layout changed the state.
   @internal
   void notifyAfterLayout() {
@@ -268,3 +376,14 @@ class ScrollController extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+/// A change to a controller's state: its reducer, whether it is a scroll
+/// command, and the target of a jump.
+typedef _Command = ({
+  ScrollState Function(ScrollState) reduce,
+  bool step,
+  Object? target,
+});
+
+/// The target of a jump to the last row.
+const Object _end = Object();

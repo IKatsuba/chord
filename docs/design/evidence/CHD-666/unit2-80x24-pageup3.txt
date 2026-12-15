@@ -1,0 +1,24 @@
+           transcript widget // changed
+      25 +   final v24 = compute('the', 'transcript', 'the'); // scroll
+           scroll scroll cursor // changed
+      26 +   final v25 = compute('the', 'the', 'transcript'); // scroll the
+           cursor scroll // changed
+      27 +   final v26 = compute('widget', 'scroll', 'cursor'); // transcript
+           scroll scroll widget // changed
+      28 +   final v27 = compute('transcript', 'widget', 'scroll'); // widget
+           the transcript widget // changed
+
+ ⏺ Next, scroll the the cursor cursor cursor widget the scroll cursor cursor
+   transcript scroll cursor cursor scroll scroll cursor cursor transcript.
+
+   Result 299
+
+   transcript transcript scroll scroll the transcript transcript the cursor
+   transcript the cursor transcript the cursor scroll the cursor transcript
+   cursor scroll the the the transcript cursor the widget widget the scroll
+ ── ↓ 52 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort

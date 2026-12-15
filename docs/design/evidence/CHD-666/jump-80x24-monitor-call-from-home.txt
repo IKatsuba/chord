@@ -1,0 +1,24 @@
+   transcript transcript transcript scroll
+
+ › monitor
+
+ ⏺ Monitor(dev server errors)
+   ⎿  $ sleep 1; echo "ERROR [router] POST /login 500: Cannot read properties
+      of undefined (reading 'trim')"; echo "    at validate
+      (src/routes/login.tsx:41:22)"; sleep 600
+      m1 · times out after 10m
+
+ ⏺ I will hear from the dev server when it errs.
+
+ ← from dev server errors · monitor
+   ⎿  ERROR [router] POST /login 500: Cannot read properties of undefined
+      (reading 'trim')
+          at validate (src/routes/login.tsx:41:22)
+
+ ── ↓ 1 line below · end to jump to the bottom ────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands   Fake Large with a 1M context window · medium · 1% used
+    background  1 monitor running

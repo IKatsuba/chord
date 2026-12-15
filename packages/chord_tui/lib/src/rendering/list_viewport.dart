@@ -36,8 +36,12 @@ abstract interface class ListChildManager {
   void release(int index);
 }
 
-/// Lays out and paints only the items of a list that fall in its rows,
-/// after measuring every item whose height is unknown.
+/// Lays out and paints only the items of a list that fall in its rows.
+///
+/// Without an exact extent builder it measures only what it needs: the
+/// view, a page above and below it, the items a move of up to four pages
+/// passes, and items below the view whose version dropped, up to four
+/// pages of rows. Every other item counts at [ItemExtents.estimate].
 class RenderListViewport extends RenderBox implements ScrollClient {
   @override
   PaintCoverage describePaintCoverage(Rect localClip) =>
@@ -51,6 +55,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     this.selectionDelegate,
     int Function(int index, int width)? itemExtentBuilder,
     Object? itemExtentVersion,
+    this.measureAll = false,
   }) : _controller = controller,
        _itemExtentBuilder = itemExtentBuilder,
        _itemExtentVersion = itemExtentVersion {
@@ -62,6 +67,9 @@ class RenderListViewport extends RenderBox implements ScrollClient {
 
   /// Where layout's notifications go, after layout.
   final BuildOwner owner;
+
+  /// Measures every item before laying out, so no row is estimated.
+  bool measureAll;
 
   /// Immutable logical sources; measurement-only children never register.
   SelectionChildDelegate? selectionDelegate;
@@ -140,6 +148,17 @@ class RenderListViewport extends RenderBox implements ScrollClient {
 
   final List<(int, RenderBox)> _placed = [];
 
+  // Where the last layout put the view: its top row, the exact anchor of
+  // that row, and the width and page it was laid out at.
+  int _laidTop = 0;
+  ListAnchor? _laidAnchor;
+  int? _laidWidth;
+  int _laidPage = 1;
+
+  // A step since the last layout, as rows from [_laidAnchor], when it is
+  // short enough to measure every item it passes.
+  (ListAnchor, int)? _move;
+
   @override
   void visitChildren(void Function(RenderBox child) visitor) {
     for (final (_, box) in _placed) {
@@ -215,7 +234,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
         _recordMeasured(i, box.size.height);
         laidOut.add(i);
       }
-      for (var i = 0; exact == null && i < count; i++) {
+      for (var i = 0; exact == null && measureAll && i < count; i++) {
         if (extents.isKnown(i)) continue;
         final box = manager.measureItemAt(i);
         measureWithoutKeeping(() => box.layout(item));
@@ -226,22 +245,49 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     }
 
     final s = _controller.state;
-    final content = width > 0 ? extents.total : 0;
-    var anchor = _controller.anchor;
+    // An explicit jump's target is placed by item; one to the end from
+    // the last item up, as following is.
+    final pinned = _controller.isPinned;
+    final toEnd = _controller.pinnedEnd;
+    var anchor = toEnd ? null : _controller.anchor;
     if (anchor != null && count > 0 && anchor.index >= count) {
       anchor = ListAnchor(count - 1, 0);
     }
-    final top = anchor == null || count == 0 ? null : extents.topOf(anchor);
-    final next = reduceMeasured(
+    final lazy =
+        width > 0 && _itemExtentBuilder == null && !measureAll && count > 0;
+    // Rows taken at another width say nothing about this one.
+    if (_laidWidth != width) _move = null;
+    if (lazy) {
+      anchor = _fill(
+        BoxConstraints(minWidth: width, maxWidth: width),
+        count,
+        laidOut,
+        anchor,
+        tail: s.following || toEnd,
+        pinned: pinned,
+      );
+      extents.updateEstimate();
+    }
+    _move = null;
+    final content = width > 0 ? extents.total : 0;
+    final top = toEnd
+        ? content - size.height
+        : anchor == null || count == 0
+        ? null
+        : extents.topOf(anchor);
+    var next = reduceMeasured(
       s,
       content: content,
       view: size.height,
       top: top,
       follow: _controller.follow,
     );
-    if (_controller.setFromLayout(next)) {
-      owner.afterLayout(_controller.notifyAfterLayout);
+    // End follows again once the real end is placed; a jump to an item
+    // stays on it, clamped at the end, until a step or End moves it.
+    if (toEnd && !next.following && !next.fits && next.top >= next.bottomTop) {
+      next = reduceJump(next, next.bottomTop, _controller.follow);
     }
+    var changed = _controller.setFromLayout(next);
     _controller.anchor = next.following || content == 0
         ? null
         : extents.anchorAt(next.top);
@@ -269,6 +315,123 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     for (final i in List.of(manager.builtIndices)) {
       if (!visible.contains(i)) manager.release(i);
     }
+    _laidTop = next.offset;
+    _laidAnchor = content == 0 ? null : extents.anchorAt(next.offset);
+    _laidWidth = width;
+    _laidPage = next.pageRows;
+    final lastPlaced = _placed.isEmpty ? -1 : _placed.last.$1;
+    if (_controller.setEstimatedFromLayout(
+      estimated: lazy && extents.unknownCount > 0,
+      rowsBelow: lazy && lastPlaced >= 0 && extents.hasUnknownAfter(lastPlaced),
+    )) {
+      changed = true;
+    }
+    if (changed) owner.afterLayout(_controller.notifyAfterLayout);
+  }
+
+  // Measures what the view needs to be exact on screen and for the next
+  // step, and returns the anchor to place it from: the view, a page above
+  // and below it, a short move's passed items, and version drops below.
+  ListAnchor? _fill(
+    BoxConstraints item,
+    int count,
+    Set<int> laidOut,
+    ListAnchor? anchor, {
+    required bool tail,
+    required bool pinned,
+  }) {
+    final view = size.height;
+    final page = view - 2 > 1 ? view - 2 : 1;
+    int measure(int i, {bool keep = false}) {
+      final known = extents.heightOf(i);
+      if (known != null) return known;
+      if (keep) {
+        // In the view: built to stay, so placing it lays it out once.
+        final box = manager.itemAt(i)..layout(item);
+        _recordMeasured(i, box.size.height);
+        laidOut.add(i);
+        return box.size.height;
+      }
+      final box = manager.measureItemAt(i);
+      measureWithoutKeeping(() => box.layout(item));
+      final height = box.size.height;
+      _recordMeasured(i, height);
+      // Released at once, so measuring never holds items mounted.
+      manager.release(i);
+      return height;
+    }
+
+    var lastInView = count - 1;
+    if (tail) {
+      var rows = 0;
+      for (var i = count - 1; i >= 0 && rows < view + page; i--) {
+        rows += measure(i, keep: rows < view);
+      }
+    } else {
+      anchor ??= extents.anchorAt(_controller.state.top)!;
+      final move = _move;
+      if (move != null && !pinned && move.$1.index < count) {
+        anchor = _walk(move.$1, move.$2, count, measure);
+      }
+      final first = anchor.index;
+      final into = anchor.rowsInto > 0 ? anchor.rowsInto : 0;
+      var below = -into;
+      lastInView = first;
+      var i = first;
+      for (; i < count && below < view + page; i++) {
+        final start = below;
+        below += measure(i, keep: start < view);
+        if (start < view) lastInView = i;
+      }
+      if (i == count && below < view) {
+        // The content ends in the view, which the clamp moves up: fill it
+        // from above, so the clamp and the top row are exact.
+        lastInView = count - 1;
+        final short = view - below;
+        var above = into;
+        for (var j = first - 1; j >= 0 && above < short + page; j--) {
+          final start = above;
+          above += measure(j, keep: start < short);
+        }
+      } else {
+        var above = into;
+        for (var j = first - 1; j >= 0 && above < page; j--) {
+          above += measure(j);
+        }
+      }
+    }
+    // A version change below the view, such as a turn ending while scrolled
+    // up, is measured again nearest first, so the rows below stay exact.
+    var budget = 4 * page;
+    for (final i in extents.takeVersionDrops()) {
+      if (budget <= 0) break;
+      if (i <= lastInView) continue;
+      budget -= measure(i);
+    }
+    return anchor;
+  }
+
+  // The anchor [delta] rows from [from], measuring every item passed.
+  static ListAnchor _walk(
+    ListAnchor from,
+    int delta,
+    int count,
+    int Function(int i) measure,
+  ) {
+    var index = from.index;
+    var into = from.rowsInto + delta;
+    while (into < 0 && index > 0) {
+      index--;
+      into += measure(index);
+    }
+    if (into < 0) into = 0;
+    while (index < count - 1) {
+      final height = measure(index);
+      if (into < height) break;
+      into -= height;
+      index++;
+    }
+    return ListAnchor(index, into);
   }
 
   @override
@@ -284,7 +447,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
   int itemTop(int index) => extents.itemTop(index);
 
   @override
-  int itemRows(int index) => extents.heightOf(index) ?? 0;
+  int itemRows(int index) => extents.heightOf(index) ?? extents.estimate;
 
   @override
   int itemAtRow(int row) {
@@ -295,11 +458,21 @@ class RenderListViewport extends RenderBox implements ScrollClient {
   @override
   void scrollChanged() {
     // A step moved top in the reducer; the anchor follows it, read against
-    // the heights the step was taken over.
+    // the heights the step was taken over. A move of up to four pages from
+    // the last layout is also kept as rows from its exact anchor, so layout
+    // measures what it passes and lands where every height known would.
     final s = _controller.state;
-    _controller.anchor = s.following || extents.length == 0
-        ? null
-        : extents.anchorAt(s.top);
+    _move = null;
+    if (s.following || extents.length == 0) {
+      _controller.anchor = null;
+    } else if (!_controller.isPinned) {
+      final from = _laidAnchor;
+      final delta = s.top - _laidTop;
+      if (from != null && delta.abs() <= 4 * _laidPage) {
+        _move = (from, delta);
+      }
+      _controller.anchor = extents.anchorAt(s.top);
+    }
     owner.requestFrame();
   }
 }

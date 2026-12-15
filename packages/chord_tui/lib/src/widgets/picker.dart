@@ -644,6 +644,7 @@ class _PickerState<T> extends State<Picker<T>> {
                     ? (i, width) => _geometry.heightOf(i)
                     : null,
                 itemExtentVersion: _usesExact ? _geometry : null,
+                measureAll: !_usesExact,
                 itemBuilder: (context, i) => _row(context, i, scrolls),
               ),
               if (lines.first.edge == '↑')

@@ -5,6 +5,7 @@ import '../foundation/selection.dart';
 import '../foundation/selection_controller.dart';
 import '../foundation/selection_diagnostics.dart';
 import '../foundation/selection_geometry.dart';
+import '../foundation/scroll_state.dart';
 import '../foundation/selection_source.dart';
 import '../foundation/text_editing.dart';
 import '../input/keys.dart';
@@ -580,7 +581,9 @@ class _SelectionAreaState extends State<SelectionArea>
       final controller = viewport.controller;
       if (top < controller.offset ||
           bottom > controller.offset + viewport.size.height) {
-        controller.jumpTo(top);
+        // By anchor: the item's top may be an estimate out of sight, and
+        // the block's first row is the item's, not a row counted to it.
+        controller.jumpToAnchor(ListAnchor(slot.itemIndex!, bounds.top));
       }
       final remaining = (2 - (context.owner.inputLayoutPasses - firstPass))
           .clamp(0, 2);

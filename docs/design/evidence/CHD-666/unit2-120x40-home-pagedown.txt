@@ -1,0 +1,40 @@
+      21 -   final v20 = compute('the', 'the', 'scroll'); // transcript widget transcript scroll
+      22 -   final v21 = compute('transcript', 'scroll', 'the'); // widget cursor scroll the
+      23 -   final v22 = compute('the', 'cursor', 'widget'); // scroll the scroll scroll
+      24 -   final v23 = compute('the', 'widget', 'widget'); // the transcript widget widget
+      25 -   final v24 = compute('transcript', 'cursor', 'scroll'); // scroll transcript transcript the
+      26 -   final v25 = compute('cursor', 'transcript', 'widget'); // the widget widget widget
+      27 -   final v26 = compute('transcript', 'scroll', 'cursor'); // the scroll cursor scroll
+      28 -   final v27 = compute('cursor', 'widget', 'transcript'); // transcript scroll the the
+      29 -   final v28 = compute('widget', 'scroll', 'the'); // scroll the widget cursor
+      30 -   final v29 = compute('cursor', 'the', 'scroll'); // cursor scroll scroll scroll
+      31 -   final v30 = compute('transcript', 'widget', 'transcript'); // cursor scroll transcript the
+      32 -   final v31 = compute('widget', 'widget', 'cursor'); // widget cursor widget the
+      33 -   final v32 = compute('widget', 'widget', 'cursor'); // widget scroll widget the
+      34 -   final v33 = compute('cursor', 'cursor', 'the'); // cursor scroll scroll widget
+       1 +   final v0 = compute('the', 'transcript', 'scroll'); // the cursor cursor transcript // changed
+       2 +   final v1 = compute('widget', 'the', 'scroll'); // transcript transcript transcript cursor // changed
+       3 +   final v2 = compute('widget', 'cursor', 'widget'); // cursor scroll transcript scroll // changed
+       4 +   final v3 = compute('widget', 'scroll', 'transcript'); // cursor widget transcript widget // changed
+       5 +   final v4 = compute('transcript', 'widget', 'cursor'); // transcript cursor cursor cursor // changed
+       6 +   final v5 = compute('widget', 'the', 'widget'); // widget scroll scroll scroll // changed
+       7 +   final v6 = compute('cursor', 'transcript', 'scroll'); // cursor widget transcript transcript // changed
+       8 +   final v7 = compute('widget', 'widget', 'scroll'); // transcript transcript widget widget // changed
+       9 +   final v8 = compute('scroll', 'measure', 'widget'); // widget transcript scroll widget // changed
+      10 +   final v9 = compute('widget', 'cursor', 'the'); // transcript scroll the cursor // changed
+      11 +   final v10 = compute('widget', 'transcript', 'transcript'); // scroll widget cursor cursor // changed
+      12 +   final v11 = compute('cursor', 'scroll', 'the'); // scroll widget cursor scroll // changed
+      13 +   final v12 = compute('transcript', 'the', 'transcript'); // cursor transcript the widget // changed
+      14 +   final v13 = compute('widget', 'cursor', 'the'); // transcript cursor transcript widget // changed
+      15 +   final v14 = compute('widget', 'cursor', 'scroll'); // widget cursor scroll transcript // changed
+      16 +   final v15 = compute('transcript', 'the', 'cursor'); // cursor widget the scroll // changed
+      17 +   final v16 = compute('cursor', 'cursor', 'transcript'); // scroll the transcript cursor // changed
+      18 +   final v17 = compute('widget', 'cursor', 'cursor'); // the cursor the scroll // changed
+      19 +   final v18 = compute('transcript', 'cursor', 'cursor'); // transcript transcript transcript the //
+           changed
+ ── ↓ 169036 lines below · end to jump to the bottom ──────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort

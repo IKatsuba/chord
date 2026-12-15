@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:chord_tui/chord_tui.dart' show ScrollController;
 import 'package:chord_tui/src/foundation/scroll_state.dart';
 import 'package:chord_tui/src/rendering/list_viewport.dart';
@@ -26,9 +28,10 @@ void main() {
     expect(e.total, 6);
     e.length = 4;
     expect(e.isKnown(2), isFalse);
-    expect(e.total, 6);
+    // Unmeasured items count at the estimate, 1 until it is updated.
+    expect(e.total, 8);
     e.record(3, 5, 'v');
-    expect(e.total, 11);
+    expect(e.total, 12);
   });
 
   test('a version change drops one height', () {
@@ -37,7 +40,7 @@ void main() {
     e.record(0, 2, v);
     e.checkVersions((i) => i == 0 ? v : (i == 1 ? 'w' : 'v'));
     expect([e.isKnown(0), e.isKnown(1), e.isKnown(2)], [true, false, true]);
-    expect(e.total, 5);
+    expect(e.total, 6);
     // Equal versions that are not identical keep their height.
     e.record(1, 10, (1, 'entry'));
     e.checkVersions((i) => i == 1 ? (1, 'entry') : (i == 0 ? v : 'v'));
@@ -50,8 +53,97 @@ void main() {
     expect(e.total, 15);
     e.width = 40;
     expect([e.isKnown(0), e.isKnown(1), e.isKnown(2)], [false, false, false]);
-    expect(e.total, 0);
+    expect(e.total, 3);
     expect(e.length, 3);
+  });
+
+  group('estimates', () {
+    ItemExtents mixed() => ItemExtents()
+      ..width = 80
+      ..length = 5
+      ..record(0, 2, 'v')
+      ..record(1, 4, 'v')
+      ..record(2, 6, 'v');
+
+    test('unknown items count at the mean of the known heights', () {
+      final e = mixed();
+      expect(e.estimate, 1);
+      e.updateEstimate();
+      expect(e.estimate, 4);
+      expect(e.total, 20);
+      expect(e.itemTop(4), 16);
+      expect(e.heightOf(3), isNull);
+      expect(e.isKnown(3), isFalse);
+      expect(e.anchorAt(13), const ListAnchor(3, 1));
+    });
+
+    test("an unknown item's anchor keeps its rows into it", () {
+      final e = mixed()..updateEstimate();
+      expect(e.topOf(const ListAnchor(3, 7)), e.itemTop(3) + 7);
+      // A known one clamps as before.
+      expect(e.topOf(const ListAnchor(1, 7)), e.itemTop(1) + 3);
+    });
+
+    test('a record changes the counts at once and the estimate on update', () {
+      final e = mixed()..updateEstimate();
+      expect(e.unknownCount, 2);
+      e.record(3, 20, 'v');
+      expect(e.unknownCount, 1);
+      expect(e.estimate, 4);
+      expect(e.total, 36);
+      e.updateEstimate();
+      expect(e.estimate, 8);
+      expect(e.total, 40);
+      e.drop(0);
+      expect(e.unknownCount, 2);
+    });
+
+    test('the estimate is at least 1 and 1 with nothing known', () {
+      final e = ItemExtents()
+        ..width = 80
+        ..length = 3
+        ..record(0, 0, 'v')
+        ..updateEstimate();
+      expect(e.estimate, 1);
+      expect(e.total, 2);
+      e
+        ..width = 40
+        ..updateEstimate();
+      expect(e.estimate, 1);
+      expect(e.unknownCount, 3);
+    });
+
+    test('counts follow truncation, growth and clear', () {
+      final e = mixed();
+      e.length = 2;
+      expect(e.unknownCount, 0);
+      e.updateEstimate();
+      expect(e.estimate, 3);
+      e.length = 4;
+      expect(e.unknownCount, 2);
+      e.clear();
+      expect(e.unknownCount, 4);
+      e.updateEstimate();
+      expect(e.estimate, 1);
+    });
+
+    test('whether an item past an index is unknown', () {
+      final e = mixed();
+      expect(e.hasUnknownAfter(2), isTrue);
+      expect(e.hasUnknownAfter(4), isFalse);
+      e.record(4, 1, 'v');
+      expect(e.hasUnknownAfter(3), isFalse);
+      expect(e.hasUnknownAfter(2), isTrue);
+      e.record(3, 1, 'v');
+      expect(e.hasUnknownAfter(0), isFalse);
+      e.drop(1);
+      expect(e.hasUnknownAfter(0), isTrue);
+      expect(e.hasUnknownAfter(1), isFalse);
+      e.length = 7;
+      expect(e.hasUnknownAfter(5), isTrue);
+      e.length = 1;
+      expect(e.hasUnknownAfter(0), isFalse);
+    });
   });
 
   test("an anchor is the item a row falls in, with the original's data", () {
@@ -125,8 +217,8 @@ void main() {
         expect(e.total, 19);
         e.drop(0);
         e.drop(0);
-        expect(e.total, 17);
-        expect(e.itemTop(3), 13);
+        expect(e.total, 18);
+        expect(e.itemTop(3), 14);
         e.record(2, 0, 'next');
         e.record(0, 7, 'next');
         expect(e.total, 21);
@@ -148,9 +240,9 @@ void main() {
         e.length = 3;
         expect([for (var i = 0; i < 3; i++) e.heightOf(i)], [null, null, null]);
         e.record(2, 8, 'v');
-        expect(e.total, 8);
-        expect(e.anchorAt(0), const ListAnchor(2, 0));
-        expect(e.topOf(const ListAnchor(2, 100)), 7);
+        expect(e.total, 10);
+        expect(e.anchorAt(0), const ListAnchor(0, 0));
+        expect(e.topOf(const ListAnchor(2, 100)), 9);
       },
     );
 
@@ -163,15 +255,15 @@ void main() {
         expect(e.total, 15);
         e.checkVersions((i) => 'v');
         expect(e.heightOf(1), isNull);
-        expect(e.total, 5);
+        expect(e.total, 6);
         e.clear();
-        expect(e.total, 0);
+        expect(e.total, 3);
         expect(
           [for (var i = 0; i < 3; i++) e.isKnown(i)],
           [false, false, false],
         );
         e.record(0, 1, null);
-        expect(e.total, 1);
+        expect(e.total, 3);
       },
     );
 
@@ -195,14 +287,14 @@ void main() {
         final e = extents([1, 3]);
         expect(e.total, 4);
         e.width = 0;
-        expect(e.total, 0);
+        expect(e.total, 2);
         e.record(0, 0, 'v');
         e.width = 0;
         expect(e.isKnown(0), isTrue);
         e.width = 120;
         expect(e.isKnown(0), isFalse);
         e.record(1, 2, 'v');
-        expect(e.total, 2);
+        expect(e.total, 3);
       },
     );
   });
@@ -240,13 +332,108 @@ void main() {
           for (var i = 0; i < 1000; i++) {
             e.record(1, i, ('new', i));
           }
-          expect(e.itemTop(1), 0);
-          expect(e.total, 999);
-          expect(e.anchorAt(998), const ListAnchor(1, 998));
+          expect(e.itemTop(1), 1);
+          expect(e.total, 1000);
+          expect(e.anchorAt(998), const ListAnchor(1, 997));
           e.dispose();
           expect(e.topsCapacity, 1);
         }
       },
     );
+  });
+
+  group('tester CHD-666: estimated extent invariants', () {
+    test('a rounded mean invalidates an already read unknown prefix', () {
+      final e = ItemExtents()
+        ..length = 4
+        ..record(1, 2, 'v')
+        ..record(3, 3, 'v');
+      expect(e.total, 7);
+      e.updateEstimate();
+      expect(e.estimate, 3);
+      expect(e.total, 11);
+      expect(e.itemTop(1), 3);
+      expect(e.anchorAt(5), const ListAnchor(2, 0));
+      e.record(3, 2, 'v');
+      expect(e.estimate, 3);
+      e.updateEstimate();
+      expect(e.estimate, 2);
+      expect(e.total, 8);
+      expect(e.anchorAt(4), const ListAnchor(2, 0));
+    });
+
+    test('a thousand mutations agree with independent row expansion', () {
+      final random = Random(666);
+      final e = ItemExtents();
+      final heights = <int?>[];
+      var estimate = 1;
+      var width = 80;
+      e.width = width;
+      for (var step = 0; step < 1000; step++) {
+        switch (random.nextInt(7)) {
+          case 0:
+            final length = random.nextInt(40);
+            if (length < heights.length) {
+              heights.removeRange(length, heights.length);
+            } else {
+              heights.addAll(List<int?>.filled(length - heights.length, null));
+            }
+            e.length = length;
+          case 1:
+          case 2:
+            if (heights.isNotEmpty) {
+              final index = random.nextInt(heights.length);
+              final height = random.nextInt(12);
+              heights[index] = height;
+              e.record(index, height, step);
+            }
+          case 3:
+            if (heights.isNotEmpty) {
+              final index = random.nextInt(heights.length);
+              heights[index] = null;
+              e.drop(index);
+            }
+          case 4:
+            final known = heights.whereType<int>().toList();
+            estimate = known.isEmpty
+                ? 1
+                : max(
+                    1,
+                    (known.reduce((a, b) => a + b) / known.length).round(),
+                  );
+            e.updateEstimate();
+          case 5:
+            width = width == 80 ? 120 : 80;
+            e.width = width;
+            heights.fillRange(0, heights.length, null);
+          case 6:
+            e.clear();
+            heights.fillRange(0, heights.length, null);
+        }
+        expect(e.estimate, estimate, reason: 'estimate at step $step');
+        expect(e.unknownCount, heights.where((h) => h == null).length);
+        var top = 0;
+        final rows = <ListAnchor>[];
+        for (var i = 0; i < heights.length; i++) {
+          expect(e.itemTop(i), top, reason: 'prefix $i at step $step');
+          expect(e.heightOf(i), heights[i]);
+          expect(e.hasUnknownAfter(i), heights.skip(i + 1).contains(null));
+          final height = heights[i] ?? estimate;
+          for (var row = 0; row < height; row++) {
+            rows.add(ListAnchor(i, row));
+          }
+          expect(
+            e.topOf(ListAnchor(i, 20)),
+            top + (heights[i] == null ? 20 : max(0, min(20, height - 1))),
+          );
+          top += height;
+        }
+        expect(e.total, top, reason: 'total at step $step');
+        for (var row = 0; row < rows.length; row++) {
+          expect(e.anchorAt(row), rows[row], reason: 'row $row at step $step');
+        }
+        if (heights.isEmpty) expect(e.anchorAt(0), isNull);
+      }
+    });
   });
 }

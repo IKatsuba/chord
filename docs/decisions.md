@@ -5184,3 +5184,47 @@ generation small, the same allocation crosses its threshold more often,
 in pauses of at most 4-10 ms. Every item is still laid out before the first
 frame. On Q473 the owner chose to draw at once and measure the rest later;
 that is CHD-666.
+
+## CHD-666: a list measures only near its view and estimates the rest (Q473, Q474, Q475)
+
+After CHD-665 a resumed 5830-entry session still waited about 6 s for its
+first frame, because `RenderListViewport` measured every item of unknown
+height before drawing, and keys typed during startup waited with it. The
+design is `docs/design/CHD-666.md`. The owner accepted an approximate
+scrollbar until heights are known (Q473), chose to measure only near the
+view, never the whole history in the background, with Home and End exact
+(Q474), and chose `↓ ~N lines below`, the tilde only while part of the
+count is estimated (Q475).
+
+A list counts each unmeasured item at the mean of the measured heights.
+Each layout measures the view, a page above and a page below, and every
+item a move of up to four pages passes, so line, page and wheel steps land
+exactly and scrolling up from the tail leaves no estimate below. A longer
+move is a jump: Home, End, `jumpToAnchor` and the code picker's reveal
+place their item exactly and measure only their own page. Every explicit
+jump keeps one pinned target that layout places by item, whether it was
+asked for at once or from a scroll listener; a first fix per case kept
+opening the neighbouring case, so the target is one path. `jumpToAnchor`
+never resumes following by itself, so "go to its call" and the code reveal
+keep their place when the target is the last screen; End follows. An
+estimate is replaced only out of sight, so the view never moves by
+itself. Items below the view whose version dropped, as when a turn ends
+while scrolled up, are measured again in the next layout up to about four
+pages; only a longer turn leaves the tilde until the view comes down. Lists
+that read every row, pickers with their own rows and no
+`itemExtentBuilder` and the background work log, pass
+`ListView.builder(measureAll: true)` and measure everything as before;
+long resume and file pickers keep that cost.
+
+Measured under `dart compile exe` with the launcher's VM flags in a
+120x40 pty, over generated sessions of 346, 2890 and 5830 entries resumed
+through the Dart fake, medians of three interleaved runs, before and
+after: spawn to the first transcript frame 825 / 3220 / 6648 to
+169 / 223 / 404 ms, the frame itself about 20 ms at every length; keys
+typed during startup p95 289 / 2837 / 5869 to 16 / 18 / 19 ms; wheel at
+60 and 240 reports a second through unmeasured history held 59-60 frames a
+second; idle after the first frame measures nothing. Keys after the first
+frame, Home, End and footprint stayed as they were. After Home on a long
+history the estimated count below can be off by tens of percent and
+changes as pages are measured; an app-given height estimate would narrow
+it if it is wanted.

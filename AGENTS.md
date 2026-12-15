@@ -94,6 +94,11 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart test test/widgets/selection_shape_cache*_test.dart
   dart test test/widgets/list_view_append*_test.dart
   dart test test/widgets/list_view_measuring*_test.dart
+  dart test test/rendering/item_extents_test.dart
+  dart test test/widgets/list_view_lazy*_test.dart \
+    test/widgets/list_view_jump_test.dart
+  dart test test/widgets/selection_reveal_lazy*_test.dart
+  dart test test/benchmark/list_view_test.dart
   dart test test/text/selection_measure_test.dart \
     test/rendering/selection_measure_tester_test.dart
   dart test test/widgets/focus_test.dart \
@@ -173,7 +178,8 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart run example/terminal_services.dart --scripted-editor --editor-fails
   dart run example/mouse.dart         # captured pointer reports and wheel log
   dart run example/selection.dart     # semantic selection, no clipboard
-  dart run benchmark/list_view.dart   # list frames and cached switches, no IO
+  # List frames, cached switches, lazy first frame, Home/End and scroll:
+  dart run benchmark/list_view.dart
   dart run benchmark/markdown_stream.dart  # streamed Markdown, no terminal
   # selection work and retained-source counts
   dart run benchmark/selection.dart
@@ -228,6 +234,9 @@ dart test test/session/conversation_monitors_starting_test.dart
 dart test test/session/conversation_monitors_starting_tester_test.dart
 dart test test/ui/background
 dart test test/ui/transcript/measured*_test.dart
+dart test test/ui/transcript/estimated_rule_fake*_test.dart \
+  test/ui/transcript/below_background*_test.dart \
+  test/ui/transcript/scroll_test.dart
 dart test test/benchmark/window_frames*_test.dart
 dart test test/session/record_stopping_test.dart
 dart test test/ui/app/program_status_window_test.dart
@@ -293,8 +302,9 @@ dart test -t compile --run-skipped
 dart run benchmark/acp_updates.dart
 dart run benchmark/acp_server.dart
 dart run benchmark/picker.dart --count=2000
-dart run benchmark/window_frames.dart # resume, memory, frames and input
-# Window flags: --turns=20,150,300 (default); --json for structured output.
+# Resume, keys, Home/End, idle measuring, scroll capacity and memory:
+dart run benchmark/window_frames.dart --turns=20,150,300
+# --turns selects session sizes (default above); --json gives structured output.
 # Data generators use Node; install @pydantic/genai-prices 0.2.3 first:
 dart run tool/genai_prices.dart \
   --package node_modules/@pydantic/genai-prices
@@ -448,7 +458,7 @@ lib/src/foundation/text_editing.dart editing, selection and row movement
 lib/src/foundation/vim.dart pure vim normal-mode state and editing reducer
 lib/src/foundation/form.dart form fields, validation and navigation reducer
 lib/src/foundation/scroll_state.dart scroll reducer and retained list anchor
-lib/src/foundation/item_extents.dart measured item heights and versions
+lib/src/foundation/item_extents.dart measured heights, versions and estimates
 lib/src/foundation/command_palette.dart grouped commands and search reducer
 lib/src/terminal/           styles, cell buffers, renderer and terminal services
 lib/src/terminal/terminal.dart terminal IO, services and user variables
@@ -463,7 +473,7 @@ lib/src/widgets/            the widget tree, focus and actions, the widgets
 lib/src/widgets/command_palette.dart searchable commands and overlay host
 lib/src/widgets/keymap.dart runtime rebinding by action id
 lib/src/widgets/form.dart   validated form, buttons and keyboard input
-lib/src/widgets/scroll_controller.dart retained scroll and row anchors
+lib/src/widgets/scroll_controller.dart scroll anchors and estimated row counts
 lib/src/widgets/scroll_view.dart live widget scrolling and Scrollable
 lib/src/widgets/scrollbar.dart list and scroll view position thumb
 lib/src/widgets/button.dart FilledButton and OutlinedButton
@@ -510,6 +520,7 @@ test/foundation/           text editing, scroll, fold, picker and table widths
 test/foundation/command_palette*_test.dart ranking and list row budgets
 test/foundation/text_editing_selection_test.dart selection and editing keys
 test/rendering/            item extents and clipping
+test/rendering/item_extents_test.dart measured heights and estimated sums
 test/rendering/selection_measure_tester_test.dart measure then draw reuse
 test/text/selection_measure_test.dart measured rows and drawn heights
 test/text/selection_shape_cache*_test.dart cached geometry and expiry
@@ -528,11 +539,15 @@ test/widgets/focus_reparent_tester_test.dart focus across rebuilds and moves
 test/widgets/list_view_switch_test.dart retained heights across list switches
 test/widgets/list_view_append*_test.dart appended extents and invalidation
 test/widgets/list_view_measuring*_test.dart measurement scope and lifetime
+test/widgets/list_view_lazy*_test.dart view-only measuring and exact steps
+test/widgets/list_view_jump_test.dart exact jumps and scroll listeners
+test/widgets/selection_reveal_lazy*_test.dart code reveal past estimated rows
 test/widgets/selection_shape_cache*_test.dart selection and code hit lifecycle
 test/widgets/diff_wrap*_test.dart diff wrapping, measurement and selection
 test/widgets/markdown_code_frame*_test.dart code frames and character wrapping
+test/benchmark/list_view_test.dart lazy list benchmark metrics
 benchmark/                 list, Markdown, selection and picker benchmarks
-benchmark/list_view.dart    list frames, resize, streaming and cached switches
+benchmark/list_view.dart    frames, switches, lazy resume, Home/End and scroll
 example/main.dart           the package's runnable example
 example/playback.dart       recorded terminal, pause, steps and panning
 example/display_text.dart   block-glyph sizes and per-run colours
@@ -884,12 +899,14 @@ test/ui/transcript/measured_heights_test.dart measured and drawn item heights
 test/ui/transcript/measured_sources*_test.dart source retention and selection
 test/ui/transcript/measured_resume_tester_test.dart fake turns after resume
 test/ui/transcript/monitors_left_test.dart resumed monitor note
+test/ui/transcript/estimated_rule_fake*_test.dart estimated lines-below count
+test/ui/transcript/below_background*_test.dart lines-below rule background
 test/ui/transcript/tools/settings*_test.dart rows and selection
 test/ui/transcript/tools/diff_fake_test.dart fake diff wrapping
-test/benchmark/window_frames*_test.dart resume timing and memory metrics
+test/benchmark/window_frames*_test.dart resume, keys, idle and scroll metrics
 benchmark/    ACP/session folding, fake flood, picker, window and record scans
 benchmark/acp_server.dart server load, framing and replay
-benchmark/window_frames.dart resume timing, memory, whole frames and input
+benchmark/window_frames.dart resume, keys, idle, Home/End and scroll capacity
 benchmark/record_scan.dart generated record scans
 docs/images/                screenshots, logos and <shot>.<size>.rec.json
 docs/guide.md               flags, keys, settings and saved teams

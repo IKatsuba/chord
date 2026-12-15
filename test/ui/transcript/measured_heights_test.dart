@@ -72,25 +72,31 @@ void main() {
           size: size,
         );
         expect(transcript.entries.length, greaterThan(100));
-        // Only the items drawn got a source; every item was measured.
+        // Only the items drawn got a source; the margin below was measured.
         expect(sources.made, greaterThan(0));
         expect(sources.made, lessThanOrEqualTo(size.height));
-        // Each drawn item records its height again, with its source; a
-        // measured height that differed would change the total.
-        List<int> heights() => [
-          for (var i = 0; i < transcript.entries.length; i++)
-            controller.itemRows(i),
-        ];
-        final measured = controller.contentRows;
-        final each = heights();
-        expect(measured, greaterThan(size.height));
-        for (var row = 0; row < measured; row += size.height ~/ 2) {
-          controller.jumpTo(row);
-          await t.pump();
+        // An item is measured out of sight in the margin below before it is
+        // drawn; drawn, it records its height again, with its source. Page
+        // down to the end: a height, once known, never changes.
+        // ignore: invalid_use_of_internal_member
+        final extents = controller.itemExtents;
+        final seen = <int, int>{};
+        void check() {
+          for (var i = 0; i < transcript.entries.length; i++) {
+            final h = extents.heightOf(i);
+            if (h == null) continue;
+            expect(h, seen.putIfAbsent(i, () => h), reason: 'item $i');
+          }
         }
-        // Item by item, so opposite differences cannot cancel out.
-        expect(heights(), each);
-        expect(controller.contentRows, measured);
+
+        check();
+        while (controller.rowsBelow > 0) {
+          controller.pageDown();
+          await t.pump();
+          check();
+        }
+        expect(seen.length, transcript.entries.length);
+        expect(controller.isEstimated, isFalse);
         expect(sources.made, greaterThan(size.height));
       });
     }

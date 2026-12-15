@@ -68,6 +68,9 @@ void main() {
             await other.pump();
             expect(other.screen.buffer.lines, otherScreen);
             await first.close();
+            // Closing drops running versions. Settle that layout motion
+            // before checking that a later wheel cannot dispatch actions.
+            await t.pump();
             final closed = first.app.value;
             t.host.handleMouse(wheel(0, 0));
             expect(first.app.value, same(closed));

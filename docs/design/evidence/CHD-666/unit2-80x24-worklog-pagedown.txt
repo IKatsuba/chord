@@ -1,0 +1,12 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Background · m1, 1 of 1                                                      │
+│                                                                              │
+│ ── ↑ 3 lines above · pageup to scroll ────────────────────────────────────── │
+│   undefined (reading 'trim')"; echo "    at validate                         │
+│   (src/routes/login.tsx:41:22)"; sleep 600                                   │
+│ ← ERROR [router] POST /login 500: Cannot read properties of undefined        │
+│   (reading 'trim')                                                           │
+│       at validate (src/routes/login.tsx:41:22) · 12s ago                     │
+│                                                                              │
+│ Enter to go to its call · ↑ ↓ for the others · x to stop · Esc ← to go back  │
+╰──────────────────────────────────────────────────────────────────────────────╯

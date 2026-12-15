@@ -205,7 +205,10 @@ void main() {
           lines.value = ['item 0\nnow\nfour\nrows', ...lines.value.skip(1)];
           await tester.pump();
           expect(tester.screen.lines.first, 'item 100');
-          expect(c.offset, 103);
+          // Far above the view, the grown item is not measured again: the
+          // rows above are an estimate, and the anchor keeps the screen.
+          expect(c.offset, 100);
+          expect(c.isEstimated, isTrue);
           show(tester, 'anchor kept after an item above grew');
           expect(c.isFollowing, isFalse);
         },
@@ -253,7 +256,6 @@ void main() {
           'three row 2',
           'big row 0',
         ]);
-        expect(c.contentRows, 1 + 3 + rows + 20 + 1);
         expect((c.itemTop(2), c.itemRows(2)), (4, rows + 20));
         c.jumpTo(14);
         await tester.pump();
@@ -265,6 +267,9 @@ void main() {
         await tester.pump();
         expect(tester.screen.lines.last, 'end row 0');
         expect(tester.screen.lines.first, 'big row 21');
+        // At the end every item has been near the view.
+        expect(c.contentRows, 1 + 3 + rows + 20 + 1);
+        expect(c.isEstimated, isFalse);
       });
     });
   }
@@ -312,7 +317,9 @@ void main() {
     expect(tester.screen.lines.take(3), ['item 0', 'item 1', 'item 2']);
   });
 
-  testWidgets('views of 0 and 1 rows; 0 rows still measures', (tester) async {
+  testWidgets('views of 0 and 1 rows; 0 rows measures its margin', (
+    tester,
+  ) async {
     final probe = Probe();
     final c = ScrollController(follow: Follow.bottom);
     final room = ValueNotifier(0);
@@ -331,7 +338,8 @@ void main() {
       ),
     );
     expect(tester.screen.lines.first, 'below');
-    expect((c.contentRows, c.viewRows), (4, 0));
+    // The margin, a row, is the last item; the others count at 1 row.
+    expect((c.contentRows, c.viewRows), (3, 0));
     expect(probe.live, isEmpty);
     room.value = 1;
     await tester.pump();
@@ -416,28 +424,24 @@ void main() {
   });
 
   testWidgets('a steady frame builds at most the items in sight plus the '
-      'changed ones', (tester) async {
+      'changed ones near it', (tester) async {
     final probe = Probe();
     final lines = ValueNotifier(numbered(500));
     final c = ScrollController();
     await tester.pumpWidget(list(lines, c, probe), size: const Size(80, 10));
     probe.builds.clear();
     final next = List.of(lines.value);
+    next[12] = 'changed 12';
     next[300] = 'changed 300';
-    next[400] = 'changed 400';
     lines.value = next;
     await tester.pump();
-    expect(probe.totalBuilds, lessThanOrEqualTo(10 + 2));
-    expect(probe.builds.keys.toSet(), {
-      ...List.generate(10, (i) => i),
-      300,
-      400,
-    });
+    // 12, in the margin below, is measured again; 300 never was.
+    expect(probe.totalBuilds, lessThanOrEqualTo(10 + 1));
+    expect(probe.builds.keys.toSet(), {...List.generate(10, (i) => i), 12});
   });
 
-  testWidgets('without itemVersion a rebuild measures every item again', (
-    tester,
-  ) async {
+  testWidgets('without itemVersion a rebuild measures the view and margin '
+      'again', (tester) async {
     final probe = Probe();
     final lines = ValueNotifier(numbered(50));
     await tester.pumpWidget(
@@ -447,7 +451,8 @@ void main() {
     probe.builds.clear();
     lines.value = List.of(lines.value);
     await tester.pump();
-    expect(probe.builds.length, 50);
+    // Ten rows in sight and a page of eight below.
+    expect(probe.builds.length, 18);
   });
 
   testWidgets('a Follow.none list that grows past its room does not move', (

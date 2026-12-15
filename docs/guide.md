@@ -411,6 +411,9 @@ name before the title, or its first prompt if untitled. Titles wrap without
 cutting. The picker and header keep the title read when opened. The
 conversation grows down from the header;
 once it fills the window the header scrolls away, and `home` brings it back.
+The rule above the prompt reads `↓ ~N lines below` while part of the count
+is estimated, as after `home` jumps over unmeasured history. Scrolling up
+from the tail by lines, pages or the wheel keeps the count exact.
 
 Prompts sent through Claude Code's Remote Control from the phone app or
 claude.ai/code appear like typed prompts, with their images, in order with

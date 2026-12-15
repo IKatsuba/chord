@@ -176,19 +176,24 @@ void main() {
           ),
         ),
       );
-      scroll.jumpTo(scroll.itemTop(30) + 1);
+      // The tool is measured at the top, then left far below it.
+      scroll.toTop();
+      await t.pump();
+      expect(scroll.itemRows(0), 3);
+      scroll.jumpToAnchor(const ListAnchor(30, 1));
       await t.pump();
       final top = t.screen.lines.first;
-      final total = scroll.contentRows;
-      final offset = scroll.offset;
-      expect(scroll.itemRows(0), 3);
       state.value = state.value.withTurn(const model.Idle());
       await t.pump();
       expect(state.value.entries, same(entries));
-      expect(scroll.itemRows(0), 2);
-      expect(scroll.contentRows, total - 1);
-      expect(scroll.offset, offset - 1);
+      // Its height is dropped; out of sight above, it is not measured
+      // again until the view comes near, and the view stays put.
+      // ignore: invalid_use_of_internal_member
+      expect(scroll.itemExtents.isKnown(0), isFalse);
       expect(t.screen.lines.first, top);
+      scroll.toTop();
+      await t.pump();
+      expect(scroll.itemRows(0), 2);
     },
   );
   testWidgets(
@@ -233,15 +238,20 @@ void main() {
           ),
         ),
       );
-      scroll.jumpTo(scroll.itemTop(30) + 1);
+      scroll.toTop();
+      await t.pump();
+      final rows = scroll.itemRows(0);
+      scroll.jumpToAnchor(const ListAnchor(30, 1));
       await t.pump();
       final top = t.screen.lines.first;
-      final rows = scroll.itemRows(0), total = scroll.contentRows;
       paths.value = pathView('/elsewhere', null, real: (path) => path);
       await t.pump();
-      expect(scroll.itemRows(0), greaterThan(rows));
-      expect(scroll.contentRows, total + scroll.itemRows(0) - rows);
+      // ignore: invalid_use_of_internal_member
+      expect(scroll.itemExtents.isKnown(0), isFalse);
       expect(t.screen.lines.first, top);
+      scroll.toTop();
+      await t.pump();
+      expect(scroll.itemRows(0), greaterThan(rows));
     },
   );
   testWidgets('Below clips using the same middle mode at tiny widths', (

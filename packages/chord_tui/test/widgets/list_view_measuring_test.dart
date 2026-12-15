@@ -12,6 +12,9 @@ Widget list(Builds builds, {ScrollController? controller}) => ListView.builder(
   controller: controller,
   itemCount: count,
   itemVersion: (i) => i,
+  // Every item measured, as CHD-665 checked it; margin items of a lazy
+  // list are checked in list_view_lazy_test.dart.
+  measureAll: true,
   itemBuilder: (context, i) {
     final asked = ListView.isMeasuring(context);
     return Builder(
@@ -67,10 +70,12 @@ void main() {
           ListView.builder(
             itemCount: count,
             itemVersion: (i) => i,
+            measureAll: true,
             itemBuilder: (context, i) => SizedBox(
               height: 2,
               child: ListView.builder(
                 itemCount: 3,
+                measureAll: true,
                 itemBuilder: (context, j) {
                   (inner[i] ??= []).add(ListView.isMeasuring(context));
                   return Text('$i.$j');

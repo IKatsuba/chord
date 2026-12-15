@@ -105,8 +105,10 @@ void main() {
             void check() {
               expect(
                 visited.length,
-                sources.length,
-                reason: 'all off-screen items must be measured',
+                exact ? sources.length : inInclusiveRange(1, 2 * size.height),
+                reason: exact
+                    ? 'exact heights project all items'
+                    : 'lazy heights measure only the view and its margin',
               );
               final before = debugKeptShapes;
               final total = measureWithoutKeeping(
@@ -119,8 +121,9 @@ void main() {
               expect(scroll.contentRows, total);
               expect(
                 debugKeptShapes,
-                before,
-                reason: 'fresh measurement must not add or touch retention',
+                lessThanOrEqualTo(before),
+                reason:
+                    'measurement adds no retention; obsolete weak owners may be collected',
               );
               expect(
                 debugKeptShapes,

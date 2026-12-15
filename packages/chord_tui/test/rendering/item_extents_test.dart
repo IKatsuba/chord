@@ -26,9 +26,10 @@ void main() {
     expect(e.total, 6);
     e.length = 4;
     expect(e.isKnown(2), isFalse);
-    expect(e.total, 6);
+    // Unmeasured items count at the estimate, 1 until it is updated.
+    expect(e.total, 8);
     e.record(3, 5, 'v');
-    expect(e.total, 11);
+    expect(e.total, 12);
   });
 
   test('a version change drops one height', () {
@@ -37,7 +38,7 @@ void main() {
     e.record(0, 2, v);
     e.checkVersions((i) => i == 0 ? v : (i == 1 ? 'w' : 'v'));
     expect([e.isKnown(0), e.isKnown(1), e.isKnown(2)], [true, false, true]);
-    expect(e.total, 5);
+    expect(e.total, 6);
     // Equal versions that are not identical keep their height.
     e.record(1, 10, (1, 'entry'));
     e.checkVersions((i) => i == 1 ? (1, 'entry') : (i == 0 ? v : 'v'));
@@ -50,8 +51,97 @@ void main() {
     expect(e.total, 15);
     e.width = 40;
     expect([e.isKnown(0), e.isKnown(1), e.isKnown(2)], [false, false, false]);
-    expect(e.total, 0);
+    expect(e.total, 3);
     expect(e.length, 3);
+  });
+
+  group('estimates', () {
+    ItemExtents mixed() => ItemExtents()
+      ..width = 80
+      ..length = 5
+      ..record(0, 2, 'v')
+      ..record(1, 4, 'v')
+      ..record(2, 6, 'v');
+
+    test('unknown items count at the mean of the known heights', () {
+      final e = mixed();
+      expect(e.estimate, 1);
+      e.updateEstimate();
+      expect(e.estimate, 4);
+      expect(e.total, 20);
+      expect(e.itemTop(4), 16);
+      expect(e.heightOf(3), isNull);
+      expect(e.isKnown(3), isFalse);
+      expect(e.anchorAt(13), const ListAnchor(3, 1));
+    });
+
+    test("an unknown item's anchor keeps its rows into it", () {
+      final e = mixed()..updateEstimate();
+      expect(e.topOf(const ListAnchor(3, 7)), e.itemTop(3) + 7);
+      // A known one clamps as before.
+      expect(e.topOf(const ListAnchor(1, 7)), e.itemTop(1) + 3);
+    });
+
+    test('a record changes the counts at once and the estimate on update', () {
+      final e = mixed()..updateEstimate();
+      expect(e.unknownCount, 2);
+      e.record(3, 20, 'v');
+      expect(e.unknownCount, 1);
+      expect(e.estimate, 4);
+      expect(e.total, 36);
+      e.updateEstimate();
+      expect(e.estimate, 8);
+      expect(e.total, 40);
+      e.drop(0);
+      expect(e.unknownCount, 2);
+    });
+
+    test('the estimate is at least 1 and 1 with nothing known', () {
+      final e = ItemExtents()
+        ..width = 80
+        ..length = 3
+        ..record(0, 0, 'v')
+        ..updateEstimate();
+      expect(e.estimate, 1);
+      expect(e.total, 2);
+      e
+        ..width = 40
+        ..updateEstimate();
+      expect(e.estimate, 1);
+      expect(e.unknownCount, 3);
+    });
+
+    test('counts follow truncation, growth and clear', () {
+      final e = mixed();
+      e.length = 2;
+      expect(e.unknownCount, 0);
+      e.updateEstimate();
+      expect(e.estimate, 3);
+      e.length = 4;
+      expect(e.unknownCount, 2);
+      e.clear();
+      expect(e.unknownCount, 4);
+      e.updateEstimate();
+      expect(e.estimate, 1);
+    });
+
+    test('whether an item past an index is unknown', () {
+      final e = mixed();
+      expect(e.hasUnknownAfter(2), isTrue);
+      expect(e.hasUnknownAfter(4), isFalse);
+      e.record(4, 1, 'v');
+      expect(e.hasUnknownAfter(3), isFalse);
+      expect(e.hasUnknownAfter(2), isTrue);
+      e.record(3, 1, 'v');
+      expect(e.hasUnknownAfter(0), isFalse);
+      e.drop(1);
+      expect(e.hasUnknownAfter(0), isTrue);
+      expect(e.hasUnknownAfter(1), isFalse);
+      e.length = 7;
+      expect(e.hasUnknownAfter(5), isTrue);
+      e.length = 1;
+      expect(e.hasUnknownAfter(0), isFalse);
+    });
   });
 
   test("an anchor is the item a row falls in, with the original's data", () {

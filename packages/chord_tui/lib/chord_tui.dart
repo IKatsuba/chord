@@ -77,7 +77,7 @@ export 'src/widgets/layout_builder.dart';
 export 'src/widgets/list_view.dart';
 export 'src/widgets/link.dart';
 export 'src/widgets/listener.dart';
-export 'src/widgets/list_viewport.dart';
+export 'src/widgets/list_viewport.dart' hide isMeasuringItem;
 export 'src/widgets/markdown.dart';
 export 'src/widgets/picker.dart';
 export 'src/widgets/playback.dart' hide sliceColumns, playbackBarText;

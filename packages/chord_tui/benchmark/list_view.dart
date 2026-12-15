@@ -20,6 +20,11 @@
 /// and an attach at a new width measure every entry. It times the switch
 /// frames, and the round trip back to the scrolled-back session, which
 /// must land on the entry it left, a resize while away included.
+///
+/// The lazy run (CHD-666) opens a list of 100 000 entries none of which is
+/// measured yet, as a resumed session is: the first frame, Home, End, and
+/// frames scrolling up from the end through entries not yet measured, three
+/// rows a frame as a wheel would, each with the entries it measured.
 library;
 
 import 'package:chord_tui/chord_tui.dart';
@@ -135,6 +140,94 @@ void main() {
   host.dispose();
 
   switchFrames();
+  printLazy(lazyFrames());
+}
+
+/// One frame of the lazy run: its time and the entries it measured.
+typedef LazyFrame = ({Duration time, int measured});
+
+/// The lazy run's frames, by what drew them.
+typedef LazyRun = ({
+  LazyFrame first,
+  LazyFrame home,
+  LazyFrame end,
+  List<LazyFrame> scrollUp,
+  int entries,
+  bool estimated,
+});
+
+/// Opens [entries] unmeasured entries at [size] and times the first frame,
+/// Home, End and [scrollFrames] frames scrolling up three rows each.
+LazyRun lazyFrames({
+  int entries = 100000,
+  Size size = const Size(120, 40),
+  int scrollFrames = 200,
+}) {
+  var measured = 0;
+  final items = [for (var i = 0; i < entries; i++) entry(i)];
+  final scroll = ScrollController(follow: Follow.bottom);
+  final host = AppHost(
+    ListView.builder(
+      controller: scroll,
+      itemCount: entries,
+      itemVersion: (i) => items[i],
+      itemBuilder: (context, i) {
+        measured++;
+        return EntryView(items[i]);
+      },
+    ),
+  );
+  LazyFrame frame([void Function()? step]) {
+    measured = 0;
+    step?.call();
+    final took = time(() => host.drawFrame(size));
+    return (time: took, measured: measured);
+  }
+
+  final first = frame();
+  final estimated = scroll.isEstimated;
+  final home = frame(scroll.toTop);
+  final end = frame(scroll.toBottom);
+  final scrollUp = [
+    for (var f = 0; f < scrollFrames; f++)
+      frame(() {
+        for (var r = 0; r < 3; r++) {
+          scroll.lineUp();
+        }
+      }),
+  ];
+  host.dispose();
+  scroll.dispose();
+  return (
+    first: first,
+    home: home,
+    end: end,
+    scrollUp: scrollUp,
+    entries: entries,
+    estimated: estimated,
+  );
+}
+
+/// Prints [run]'s frame times and what each measured.
+void printLazy(LazyRun run) {
+  String measured(Iterable<LazyFrame> frames) {
+    final m = [for (final f in frames) f.measured]..sort();
+    return 'measured median ${m[m.length ~/ 2]}, max ${m.last}';
+  }
+
+  print('lazy: ${run.entries} entries none measured');
+  for (final (name, f) in [
+    ('first frame, lazy', run.first),
+    ('Home', run.home),
+    ('End', run.end),
+  ]) {
+    report(name, [f.time]);
+    print('  ${measured([f])}');
+  }
+  report('scrolling up 3 rows a frame, lazy', [
+    for (final f in run.scrollUp) f.time,
+  ]);
+  print('  ${measured(run.scrollUp)}');
 }
 
 /// Switching between two sessions' retained controllers; after each one's

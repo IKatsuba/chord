@@ -69,6 +69,18 @@ Object _projection(SelectionLayout layout) {
   ];
 }
 
+Object _geometry(SelectionLayout layout) => _projection(
+  SelectionLayout(
+    width: layout.width,
+    rows: layout.rows,
+    fragments: const [],
+    hitRects: layout.hitRects,
+    codeBounds: layout.codeBounds,
+    codeButtons: layout.codeButtons,
+    codeRunButtons: layout.codeRunButtons,
+  ),
+);
+
 void main() {
   group('tester CHD-657: shape cache exactness and invalidation', () {
     setUp(() {
@@ -92,7 +104,11 @@ void main() {
             width: width,
             theme: theme,
           );
-          expect(_projection(measured), _projection(drawn));
+          expect(_geometry(measured), _geometry(drawn));
+          expect(
+            measured.fragments.where((f) => f.text.trim().isNotEmpty),
+            isEmpty,
+          );
           final kept = debugKeptShapes;
           final before = debugMarkdownBlockShapes;
           expect(

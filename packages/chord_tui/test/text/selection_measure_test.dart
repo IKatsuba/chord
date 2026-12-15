@@ -108,11 +108,18 @@ void main() {
       );
       // Every item measured out of sight; each drawn one records its full
       // height again, so a measured height that differed would move this.
+      final extents = controller.itemExtents;
+      List<int?> heights() => [
+        for (var i = 0; i < extents.length; i++) extents.heightOf(i),
+      ];
       final measured = controller.contentRows;
+      final each = heights();
       for (var row = 0; row < measured; row += size.height ~/ 2) {
         controller.jumpTo(row);
         await t.pump();
       }
+      // Item by item, so opposite differences cannot cancel out.
+      expect(heights(), each);
       expect(controller.contentRows, measured);
     });
   }

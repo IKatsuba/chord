@@ -77,12 +77,19 @@ void main() {
         expect(sources.made, lessThanOrEqualTo(size.height));
         // Each drawn item records its height again, with its source; a
         // measured height that differed would change the total.
+        List<int> heights() => [
+          for (var i = 0; i < transcript.entries.length; i++)
+            controller.itemRows(i),
+        ];
         final measured = controller.contentRows;
+        final each = heights();
         expect(measured, greaterThan(size.height));
         for (var row = 0; row < measured; row += size.height ~/ 2) {
           controller.jumpTo(row);
           await t.pump();
         }
+        // Item by item, so opposite differences cannot cancel out.
+        expect(heights(), each);
         expect(controller.contentRows, measured);
         expect(sources.made, greaterThan(size.height));
       });

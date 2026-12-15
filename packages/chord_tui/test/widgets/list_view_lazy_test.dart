@@ -189,6 +189,46 @@ void main() {
         expect(c.rowsBelowEstimated, isTrue);
       });
 
+      testWidgets('jumpToAnchor near the end past the estimated end puts '
+          'its row on top', (t) async {
+        final c = ScrollController(follow: Follow.bottom);
+        final counter = Counter();
+        // One-row items, but item 4900 is 300 rows.
+        final texts = ValueNotifier([
+          for (var i = 0; i < count; i++)
+            i == 4900
+                ? [for (var r = 0; r < 300; r++) 'big.$r'].join('\n')
+                : 'item $i',
+        ]);
+        await t.pumpWidget(lazyList(texts, c, counter), size: size);
+        c.jumpToAnchor(const ListAnchor(4900, 200));
+        await t.pump();
+        expect(t.screen.lines.first, 'big.200');
+        expect(c.isFollowing, isFalse);
+      });
+
+      testWidgets('Home after an anchor near the start draws item 0 on row 0', (
+        t,
+      ) async {
+        final c = ScrollController(follow: Follow.bottom);
+        final counter = Counter();
+        // The tail sets an estimate of 1; items 0 to 99 are 10 rows.
+        final texts = ValueNotifier([
+          for (var i = 0; i < count; i++)
+            i < 100
+                ? [for (var r = 0; r < 10; r++) '$i.$r'].join('\n')
+                : '$i.0',
+        ]);
+        await t.pumpWidget(lazyList(texts, c, counter), size: size);
+        c.jumpToAnchor(const ListAnchor(50, 0));
+        await t.pump();
+        expect(t.screen.lines.first, '50.0');
+        c.toTop();
+        await t.pump();
+        expect(t.screen.lines.first, '0.0');
+        expect(c.offset, 0);
+      });
+
       testWidgets('an item cut at the top keeps its row as the items above '
           'are measured', (t) async {
         final c = ScrollController(follow: Follow.bottom);

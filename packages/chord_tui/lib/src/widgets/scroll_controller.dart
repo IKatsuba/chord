@@ -144,7 +144,16 @@ class ScrollController extends ChangeNotifier {
   void lineDown() => _step(ScrollStep.lineDown);
 
   /// Scrolls to the first row.
-  void toTop() => _step(ScrollStep.top);
+  void toTop() {
+    _step(ScrollStep.top);
+    // The first row is item 0's, whatever the estimates above the view
+    // said: pinned, layout places it exactly rather than walking rows.
+    final client = _client;
+    if (client == null || _state.following || _queued.isNotEmpty) return;
+    anchor = const ListAnchor(0, 0);
+    _anchorPinned = true;
+    client.scrollChanged();
+  }
 
   /// Scrolls to the end; with [Follow.bottom] follows again and clears news.
   void toBottom() => _step(ScrollStep.bottom);
@@ -165,8 +174,31 @@ class ScrollController extends ChangeNotifier {
   /// that row on top while it does not follow, as heights above it change.
   void jumpToAnchor(ListAnchor anchor) {
     final client = _requireClient();
-    jumpTo(client.itemTop(anchor.index) + anchor.rowsInto);
-    if (_state.following || _queued.isNotEmpty) return;
+    final row = client.itemTop(anchor.index) + anchor.rowsInto;
+    final known =
+        anchor.index < itemExtents.length &&
+        itemExtents.isKnown(anchor.index);
+    if (known || _notifying) {
+      jumpTo(row);
+      if (_state.following || _queued.isNotEmpty) return;
+    } else {
+      // The item's rows are an estimate, so its row may lie past the
+      // estimated end: stop following and let layout measure and clamp.
+      checkNotDisposed();
+      _explicitScrollEpoch++;
+      _mutate((s) {
+        if (s.fits) return s;
+        final top = row > s.bottomTop ? s.bottomTop : (row < 0 ? 0 : row);
+        return ScrollState(
+          content: s.content,
+          view: s.view,
+          top: top,
+          news: s.following ? false : s.news,
+          held: s.held,
+        );
+      });
+      if (_state.following) return;
+    }
     this.anchor = anchor;
     _anchorPinned = true;
     client.scrollChanged();

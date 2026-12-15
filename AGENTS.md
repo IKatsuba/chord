@@ -93,6 +93,9 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart test test/text/selection_shape_cache*_test.dart
   dart test test/widgets/selection_shape_cache*_test.dart
   dart test test/widgets/list_view_append*_test.dart
+  dart test test/widgets/list_view_measuring*_test.dart
+  dart test test/text/selection_measure_test.dart \
+    test/rendering/selection_measure_tester_test.dart
   dart test test/widgets/focus_test.dart \
     test/widgets/focus_reparent_tester_test.dart
   dart test test/host_terminal*_test.dart
@@ -224,6 +227,8 @@ dart test test/session/monitors_run_test.dart
 dart test test/session/conversation_monitors_starting_test.dart
 dart test test/session/conversation_monitors_starting_tester_test.dart
 dart test test/ui/background
+dart test test/ui/transcript/measured*_test.dart
+dart test test/benchmark/window_frames*_test.dart
 dart test test/session/record_stopping_test.dart
 dart test test/ui/app/program_status_window_test.dart
 dart test test/acp_remote_fake_test.dart
@@ -288,7 +293,7 @@ dart test -t compile --run-skipped
 dart run benchmark/acp_updates.dart
 dart run benchmark/acp_server.dart
 dart run benchmark/picker.dart --count=2000
-dart run benchmark/window_frames.dart # resumed fake sessions, frames and input
+dart run benchmark/window_frames.dart # resume, memory, frames and input
 # Window flags: --turns=20,150,300 (default); --json for structured output.
 # Data generators use Node; install @pydantic/genai-prices 0.2.3 first:
 dart run tool/genai_prices.dart \
@@ -505,6 +510,8 @@ test/foundation/           text editing, scroll, fold, picker and table widths
 test/foundation/command_palette*_test.dart ranking and list row budgets
 test/foundation/text_editing_selection_test.dart selection and editing keys
 test/rendering/            item extents and clipping
+test/rendering/selection_measure_tester_test.dart measure then draw reuse
+test/text/selection_measure_test.dart measured rows and drawn heights
 test/text/selection_shape_cache*_test.dart cached geometry and expiry
 test/widgets/              layout, layers, focus, rich widgets and lifecycle
 test/widgets/command_palette*_test.dart search, keys, focus and lifecycle
@@ -520,6 +527,7 @@ test/widgets/text_area_selection_test.dart editor selection and key help
 test/widgets/focus_reparent_tester_test.dart focus across rebuilds and moves
 test/widgets/list_view_switch_test.dart retained heights across list switches
 test/widgets/list_view_append*_test.dart appended extents and invalidation
+test/widgets/list_view_measuring*_test.dart measurement scope and lifetime
 test/widgets/selection_shape_cache*_test.dart selection and code hit lifecycle
 test/widgets/diff_wrap*_test.dart diff wrapping, measurement and selection
 test/widgets/markdown_code_frame*_test.dart code frames and character wrapping
@@ -872,12 +880,16 @@ test/ui/status/ reported facts, working timers and drawing
 test/ui/status/palette_hint_test.dart command hint width
 test/ui/transcript/ entries, tool output, sources and code picking
 test/ui/transcript/transcript_switch_test.dart session switches
+test/ui/transcript/measured_heights_test.dart measured and drawn item heights
+test/ui/transcript/measured_sources*_test.dart source retention and selection
+test/ui/transcript/measured_resume_tester_test.dart fake turns after resume
 test/ui/transcript/monitors_left_test.dart resumed monitor note
 test/ui/transcript/tools/settings*_test.dart rows and selection
 test/ui/transcript/tools/diff_fake_test.dart fake diff wrapping
+test/benchmark/window_frames*_test.dart resume timing and memory metrics
 benchmark/    ACP/session folding, fake flood, picker, window and record scans
 benchmark/acp_server.dart server load, framing and replay
-benchmark/window_frames.dart resumed fake sessions, whole frames and input
+benchmark/window_frames.dart resume timing, memory, whole frames and input
 benchmark/record_scan.dart generated record scans
 docs/images/                screenshots, logos and <shot>.<size>.rec.json
 docs/guide.md               flags, keys, settings and saved teams

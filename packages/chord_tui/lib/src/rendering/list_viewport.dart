@@ -245,7 +245,11 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     }
 
     final s = _controller.state;
-    var anchor = _controller.anchor;
+    // An explicit jump's target is placed by item; one to the end from
+    // the last item up, as following is.
+    final pinned = _controller.isPinned;
+    final toEnd = _controller.pinnedEnd;
+    var anchor = toEnd ? null : _controller.anchor;
     if (anchor != null && count > 0 && anchor.index >= count) {
       anchor = ListAnchor(count - 1, 0);
     }
@@ -259,19 +263,30 @@ class RenderListViewport extends RenderBox implements ScrollClient {
         count,
         laidOut,
         anchor,
+        tail: s.following || toEnd,
+        pinned: pinned,
       );
       extents.updateEstimate();
     }
     _move = null;
     final content = width > 0 ? extents.total : 0;
-    final top = anchor == null || count == 0 ? null : extents.topOf(anchor);
-    final next = reduceMeasured(
+    final top = toEnd
+        ? content - size.height
+        : anchor == null || count == 0
+        ? null
+        : extents.topOf(anchor);
+    var next = reduceMeasured(
       s,
       content: content,
       view: size.height,
       top: top,
       follow: _controller.follow,
     );
+    // End follows again once the real end is placed; a jump to an item
+    // stays on it, clamped at the end, until a step or End moves it.
+    if (toEnd && !next.following && !next.fits && next.top >= next.bottomTop) {
+      next = reduceJump(next, next.bottomTop, _controller.follow);
+    }
     var changed = _controller.setFromLayout(next);
     _controller.anchor = next.following || content == 0
         ? null
@@ -321,8 +336,10 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     BoxConstraints item,
     int count,
     Set<int> laidOut,
-    ListAnchor? anchor,
-  ) {
+    ListAnchor? anchor, {
+    required bool tail,
+    required bool pinned,
+  }) {
     final view = size.height;
     final page = view - 2 > 1 ? view - 2 : 1;
     int measure(int i, {bool keep = false}) {
@@ -345,7 +362,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     }
 
     var lastInView = count - 1;
-    if (_controller.state.following) {
+    if (tail) {
       var rows = 0;
       for (var i = count - 1; i >= 0 && rows < view + page; i--) {
         rows += measure(i, keep: rows < view);
@@ -353,7 +370,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     } else {
       anchor ??= extents.anchorAt(_controller.state.top)!;
       final move = _move;
-      if (move != null && !_controller.anchorPinned && move.$1.index < count) {
+      if (move != null && !pinned && move.$1.index < count) {
         anchor = _walk(move.$1, move.$2, count, measure);
       }
       final first = anchor.index;
@@ -448,7 +465,7 @@ class RenderListViewport extends RenderBox implements ScrollClient {
     _move = null;
     if (s.following || extents.length == 0) {
       _controller.anchor = null;
-    } else if (!_controller.anchorPinned) {
+    } else if (!_controller.isPinned) {
       final from = _laidAnchor;
       final delta = s.top - _laidTop;
       if (from != null && delta.abs() <= 4 * _laidPage) {

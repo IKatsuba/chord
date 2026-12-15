@@ -269,6 +269,30 @@ void main() {
         expect(c.offset, 0);
       });
 
+      testWidgets('jumpToAnchor to a known item across unmeasured rows lands '
+          'on it', (t) async {
+        final c = ScrollController(follow: Follow.bottom);
+        final counter = Counter();
+        final texts = ValueNotifier([
+          for (var i = 0; i < count; i++)
+            i < 100
+                ? [for (var r = 0; r < 10; r++) '$i.$r'].join('\n')
+                : '$i.0',
+        ]);
+        await t.pumpWidget(lazyList(texts, c, counter), size: size);
+        c.toTop();
+        await t.pump();
+        c.jumpToAnchor(const ListAnchor(20, 0));
+        await t.pump();
+        expect(t.screen.lines.first, '20.0');
+        // Items between the two pages are still estimates.
+        // ignore: invalid_use_of_internal_member
+        expect(c.itemExtents.isKnown(12), isFalse);
+        c.jumpToAnchor(const ListAnchor(3, 2));
+        await t.pump();
+        expect(t.screen.lines.first, '3.2');
+      });
+
       testWidgets('an item cut at the top keeps its row as the items above '
           'are measured', (t) async {
         final c = ScrollController(follow: Follow.bottom);

@@ -64,7 +64,9 @@ class ScrollController extends ChangeNotifier {
 
   bool _isEstimated = false;
   bool _rowsBelowEstimated = false;
-  bool _anchorPinned = false;
+  // An explicit jump's target, kept until the list lays out: a
+  // [ListAnchor], or [_end] for the last row.
+  Object? _target;
 
   /// Whether some item's rows are an estimate, as the list last laid out:
   /// items the view has not come near count at the measured heights' mean,
@@ -76,10 +78,19 @@ class ScrollController extends ChangeNotifier {
   /// [rowsBelow] is approximate.
   bool get rowsBelowEstimated => _rowsBelowEstimated;
 
-  /// Whether [anchor] was set by [jumpToAnchor] and is kept as it is until
-  /// the list lays out, rather than taken from the rows.
+  /// Whether an explicit jump's target waits for the list's layout, which
+  /// places it by item rather than by rows that may be estimates.
   @internal
-  bool get anchorPinned => _anchorPinned;
+  bool get isPinned => _target != null;
+
+  /// The item and row an explicit jump put on top, until layout places it.
+  @internal
+  ListAnchor? get pinnedAnchor =>
+      _target is ListAnchor ? _target as ListAnchor : null;
+
+  /// Whether an explicit jump to the last row waits for layout.
+  @internal
+  bool get pinnedEnd => identical(_target, _end);
 
   /// The follow rule's state, as the list last measured and the steps moved.
   ScrollState get state => _state;
@@ -144,20 +155,14 @@ class ScrollController extends ChangeNotifier {
   void lineDown() => _step(ScrollStep.lineDown);
 
   /// Scrolls to the first row.
-  void toTop() {
-    checkNotDisposed();
-    _explicitScrollEpoch++;
-    // The first row is item 0's, whatever the estimates above the view
-    // said: pinned, layout places it exactly rather than walking rows.
-    _mutate(
-      (s) => reduceScrolled(s, ScrollStep.top, follow),
-      step: true,
-      pin: const ListAnchor(0, 0),
-    );
-  }
+  void toTop() => _jump(
+    (s) => reduceScrolled(s, ScrollStep.top, follow),
+    const ListAnchor(0, 0),
+  );
 
   /// Scrolls to the end; with [Follow.bottom] follows again and clears news.
-  void toBottom() => _step(ScrollStep.bottom);
+  void toBottom() =>
+      _jump((s) => reduceScrolled(s, ScrollStep.bottom, follow), _end);
 
   /// Puts row [offset] at the top, clamped; a move off the end stops
   /// following.
@@ -169,36 +174,34 @@ class ScrollController extends ChangeNotifier {
 
   /// Puts row [ListAnchor.rowsInto] of item [ListAnchor.index] at the top,
   /// clamped at the end: a row inside an item, such as a call's own box in
-  /// an entry, rather than the item's first. The anchor is kept exactly,
-  /// not read back through rows that may be estimates, and the list keeps
-  /// that row on top while it does not follow, as heights above it change.
+  /// an entry, rather than the item's first. The list places the item
+  /// itself, never a row counted to it through heights that may be
+  /// estimates, and keeps that row on top while it does not follow, as
+  /// heights above it change. It follows again only when the item's row
+  /// turns out to be at the real end.
   void jumpToAnchor(ListAnchor anchor) {
-    checkNotDisposed();
     final client = _requireClient();
     final row = client.itemTop(anchor.index) + anchor.rowsInto;
+    _jump((s) {
+      if (s.fits) return s;
+      final top = row > s.bottomTop ? s.bottomTop : (row < 0 ? 0 : row);
+      return ScrollState(
+        content: s.content,
+        view: s.view,
+        top: top,
+        news: s.following ? false : s.news,
+        held: s.held,
+      );
+    }, anchor);
+  }
+
+  // An explicit jump: [reduce] moves the rows provisionally, and [target]
+  // is what layout places, by the same path whether called at once or
+  // queued from a listener.
+  void _jump(ScrollState Function(ScrollState) reduce, Object target) {
+    checkNotDisposed();
     _explicitScrollEpoch++;
-    if (anchor.index < itemExtents.length &&
-        itemExtents.isKnown(anchor.index)) {
-      _mutate((s) => reduceJump(s, row, follow), step: true);
-      return;
-    }
-    // The item's rows are an estimate, so its row may lie past the
-    // estimated end: stop following and let layout measure and clamp.
-    _mutate(
-      (s) {
-        if (s.fits) return s;
-        final top = row > s.bottomTop ? s.bottomTop : (row < 0 ? 0 : row);
-        return ScrollState(
-          content: s.content,
-          view: s.view,
-          top: top,
-          news: s.following ? false : s.news,
-          held: s.held,
-        );
-      },
-      step: true,
-      pin: anchor,
-    );
+    _mutate(reduce, step: true, target: target);
   }
 
   /// Freezes the current offset and following until [release].
@@ -217,16 +220,16 @@ class ScrollController extends ChangeNotifier {
     _mutate((s) => reduceScrolled(s, step, follow), step: true);
   }
 
-  // Applies [command] to [s]: a scroll command drops an earlier pinned
-  // anchor, and one with its own pins it while it leaves the view not
-  // following.
+  // Applies [command] to [s]: a scroll command drops an earlier jump's
+  // target, and a jump keeps its own while it leaves the view not
+  // following and a list is attached to place it.
   ScrollState _apply(ScrollState s, _Command command) {
     final next = command.reduce(s);
-    if (command.step) _anchorPinned = false;
-    final pin = command.pin;
-    if (pin != null && _client != null && !next.following) {
-      anchor = pin;
-      _anchorPinned = true;
+    if (command.step) _target = null;
+    final target = command.target;
+    if (target != null && _client != null && !next.following) {
+      _target = target;
+      if (target is ListAnchor) anchor = target;
     }
     return next;
   }
@@ -234,18 +237,18 @@ class ScrollController extends ChangeNotifier {
   void _mutate(
     ScrollState Function(ScrollState) reduce, {
     bool step = false,
-    ListAnchor? pin,
+    Object? target,
   }) {
     checkNotDisposed();
-    final command = (reduce: reduce, step: step, pin: pin);
+    final command = (reduce: reduce, step: step, target: target);
     if (_notifying) {
       _queued.add(command);
       return;
     }
     final next = _apply(_state, command);
     if (next == _state) {
-      // Pinned with the rows unchanged: the list still lays out again.
-      if (pin != null && _anchorPinned) _client?.scrollChanged();
+      // A target with the rows unchanged: the list still lays out again.
+      if (target != null && _target != null) _client?.scrollChanged();
       return;
     }
     _dropStaleAnchor(next);
@@ -288,14 +291,14 @@ class ScrollController extends ChangeNotifier {
         _renotify = false;
         if (_queued.isEmpty) continue;
         var next = _state;
-        var pinned = false;
+        var jumped = false;
         for (final command in _queued) {
           next = _apply(next, command);
-          if (command.pin != null && _anchorPinned) pinned = true;
+          if (command.target != null) jumped = true;
         }
         _queued.clear();
         if (next == _state) {
-          if (pinned && _anchorPinned) _client?.scrollChanged();
+          if (jumped && _target != null) _client?.scrollChanged();
           continue;
         }
         _dropStaleAnchor(next);
@@ -348,14 +351,14 @@ class ScrollController extends ChangeNotifier {
   }
 
   /// Records what layout found estimated, without notifying, and the
-  /// pinned anchor as used; returns whether it changed, which is notified
+  /// jump's target as placed; returns whether it changed, which is notified
   /// with the state's.
   @internal
   bool setEstimatedFromLayout({
     required bool estimated,
     required bool rowsBelow,
   }) {
-    _anchorPinned = false;
+    _target = null;
     if (estimated == _isEstimated && rowsBelow == _rowsBelowEstimated) {
       return false;
     }
@@ -375,9 +378,12 @@ class ScrollController extends ChangeNotifier {
 }
 
 /// A change to a controller's state: its reducer, whether it is a scroll
-/// command, and the anchor it pins.
+/// command, and the target of a jump.
 typedef _Command = ({
   ScrollState Function(ScrollState) reduce,
   bool step,
-  ListAnchor? pin,
+  Object? target,
 });
+
+/// The target of a jump to the last row.
+const Object _end = Object();

@@ -62,7 +62,7 @@ Future<void> main(List<String> args) async {
   final json = args.contains('--json');
   final results = <Map<String, Object?>>[];
   for (final count in turns) {
-    results.add(await _measure(count));
+    results.add(await measure(count));
     if (!json) _print(results.last);
   }
   if (json) {
@@ -82,7 +82,9 @@ String get _runtime =>
     ? 'jit'
     : 'aot';
 
-Future<Map<String, Object?>> _measure(int turns) async {
+/// Resumes a generated session of [turns] turns through the Dart fake and
+/// times it; the map is one entry of the JSON output.
+Future<Map<String, Object?>> measure(int turns) async {
   final allocated = await Directory.systemTemp.createTemp('chord-frames-');
   final root = await allocated.resolveSymbolicLinks();
   final owner = Owned();

@@ -61,8 +61,9 @@ void main() {
         ]) {
           scroll.jumpTo(100);
           await t.pump();
+          final settled = scroll.offset;
           await t.press(key);
-          expect(scroll.offset, 100 + delta, reason: key);
+          expect(scroll.offset, settled + delta, reason: key);
         }
         for (final key in ['home', 'shift+home']) {
           await t.press(key);
@@ -104,11 +105,14 @@ void main() {
             ),
             size: size,
           );
-          final firstRows = first.contentRows, secondRows = second.contentRows;
+          final secondRows = second.contentRows;
           firstFocus.requestFocus();
           await t.press('pageup');
           expect(first.isFollowing, isFalse);
           expect(second.isFollowing, isTrue);
+          first.toTop();
+          await t.pump();
+          final firstRows = first.contentRows;
           await t.press('ctrl+o');
           expect(first.contentRows, greaterThan(firstRows));
           expect(second.contentRows, secondRows);
@@ -117,8 +121,11 @@ void main() {
           await t.press('pageup');
           expect(first.offset, held);
           expect(second.isFollowing, isFalse);
+          second.toTop();
+          await t.pump();
+          final secondBeforeDetails = second.contentRows;
           await t.press('ctrl+o');
-          expect(second.contentRows, greaterThan(secondRows));
+          expect(second.contentRows, greaterThan(secondBeforeDetails));
           firstFocus.requestFocus();
           await t.press('end');
           expect(first.isFollowing, isTrue);
@@ -241,7 +248,7 @@ void main() {
           ),
         ),
       );
-      scroll.jumpTo(scroll.itemTop(50) + 1);
+      scroll.jumpToAnchor(const ListAnchor(50, 1));
       await t.pump();
       final top = t.screen.lines.first;
       for (final (turn, rows) in <(model.TurnState, int)>[
@@ -254,7 +261,16 @@ void main() {
         state.value = state.value.withTurn(turn);
         await t.pump();
         expect(state.value.entries, same(entries));
+        expect(t.screen.lines.first, top);
+        // Distant items may stay estimated; an unchanged height may still
+        // be cached across transitions with the same active-turn status.
+        // ignore: invalid_use_of_internal_member
+        expect(scroll.itemExtents.heightOf(0), anyOf(isNull, rows));
+        scroll.jumpToAnchor(const ListAnchor(0, 0));
+        await t.pump();
         expect(scroll.itemRows(0), rows);
+        scroll.jumpToAnchor(const ListAnchor(50, 1));
+        await t.pump();
         expect(t.screen.lines.first, top);
       }
     });

@@ -186,6 +186,7 @@ void main() {
       Widget view() => ListView.builder(
         controller: c,
         itemCount: 200,
+        measureAll: true,
         itemVersion: (i) => (i, i == 100 && grown),
         itemBuilder: (_, i) {
           builds++;

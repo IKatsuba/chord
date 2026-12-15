@@ -253,22 +253,30 @@ void main() {
           expect(sources.built.any((i) => i >= 80), isFalse);
           for (final target in [size, const Size(1, 1), const Size(80, 24)]) {
             await t.resize(target);
-            final before = [
-              for (var i = 0; i < transcript.entries.length; i++)
-                scroll.itemRows(i),
-            ];
-            for (var i = 80; i < transcript.entries.length; i++) {
-              scroll.jumpTo(scroll.itemTop(i));
-              await t.pump();
+            // Compare actual cached heights only: unvisited items are
+            // estimates until the view comes near them.
+            // ignore: invalid_use_of_internal_member
+            final extents = scroll.itemExtents;
+            final seen = <int, int>{};
+            void checkKnown() {
+              for (var i = 0; i < transcript.entries.length; i++) {
+                final rows = extents.heightOf(i);
+                if (rows == null) continue;
+                expect(
+                  rows,
+                  seen.putIfAbsent(i, () => rows),
+                  reason: 'item $i at width ${target.width}',
+                );
+              }
             }
-            expect(
-              [
-                for (var i = 0; i < transcript.entries.length; i++)
-                  scroll.itemRows(i),
-              ],
-              before,
-              reason: 'width ${target.width}',
-            );
+
+            checkKnown();
+            for (var i = 80; i < transcript.entries.length; i++) {
+              scroll.jumpToAnchor(ListAnchor(i, 0));
+              await t.pump();
+              checkKnown();
+              expect(extents.isKnown(i), isTrue);
+            }
           }
           expect(sources.built, containsAll([80, 81, 82, 83]));
           await t.pumpWidget(Text('removed'));

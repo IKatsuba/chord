@@ -177,8 +177,8 @@ class ScrollController extends ChangeNotifier {
   /// an entry, rather than the item's first. The list places the item
   /// itself, never a row counted to it through heights that may be
   /// estimates, and keeps that row on top while it does not follow, as
-  /// heights above it change. It follows again only when the item's row
-  /// turns out to be at the real end.
+  /// heights above it change. It never follows again by itself: a step
+  /// or [toBottom] does.
   void jumpToAnchor(ListAnchor anchor) {
     final client = _requireClient();
     final row = client.itemTop(anchor.index) + anchor.rowsInto;

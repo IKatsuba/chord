@@ -161,16 +161,20 @@ void main() {
 
     for (final queued in [false, true]) {
       final how = queued ? 'from a listener' : 'direct';
-      testWidgets('Home across unmeasured rows, $how, at $at', (t) async {
-        final w = Twin(Follow.bottom);
-        await t.pumpWidget(w.widget, size: size);
-        await w.both(t, (c) => c.jumpToAnchor(const ListAnchor(30, 0)));
-        await w.both(t, (c) => queued ? fromListener(c, c.toTop) : c.toTop());
-        final (left, right) = w.halves(t);
-        expect(left, right);
-        expect(left.first, '0.0');
-        expect(w.lazy.offset, 0);
-      });
+      for (final follow in Follow.values) {
+        testWidgets('Home across unmeasured rows, $follow, $how, at $at', (
+          t,
+        ) async {
+          final w = Twin(follow);
+          await t.pumpWidget(w.widget, size: size);
+          await w.both(t, (c) => c.jumpToAnchor(const ListAnchor(2030, 0)));
+          await w.both(t, (c) => queued ? fromListener(c, c.toTop) : c.toTop());
+          final (left, right) = w.halves(t);
+          expect(left, right);
+          expect(left.first, '0.0');
+          expect(w.lazy.offset, 0);
+        });
+      }
 
       for (final follow in Follow.values) {
         testWidgets('End across unmeasured rows, $follow, $how, at $at', (

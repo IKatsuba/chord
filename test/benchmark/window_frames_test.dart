@@ -28,4 +28,29 @@ void main() {
     skip: fakeAgentSkip,
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  test(
+    'a long resume reports keys after it, idle, Home, End and scrolling '
+    'through unmeasured history (CHD-666)',
+    () async {
+      final result = await measure(12);
+      expect(result['entries']! as int, greaterThan(100));
+      final keys = result['startupKeyToFrame']! as Map<String, double>;
+      expect(keys.keys, ['p50', 'p95', 'max']);
+      expect(keys['p50']!, greaterThan(0));
+      // Nothing is measured while nothing moves.
+      expect(result['idleMeasured'], 0);
+      expect(result['homeKeyToFrameMs']! as double, greaterThan(0));
+      expect(result['endKeyToFrameMs']! as double, greaterThan(0));
+      expect(result['homeMeasured']! as int, greaterThan(0));
+      final scroll = result['unmeasuredScroll']! as Map<String, double>;
+      expect(scroll['max']!, greaterThanOrEqualTo(scroll['p50']!));
+      expect(result['unmeasuredScrollFps']! as double, greaterThan(0));
+      expect(result['unmeasuredScrollMeasured']! as int, greaterThan(0));
+      // Most of the history is never measured.
+      expect(result['stillUnmeasured']! as int, greaterThan(0));
+    },
+    skip: fakeAgentSkip,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 }

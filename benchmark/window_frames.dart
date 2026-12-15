@@ -5,6 +5,12 @@
 /// window is an AppHost; the session is the Dart fake loading a generated
 /// record, with its state in a temporary XDG_STATE_HOME removed at exit.
 ///
+/// The transcript measures only near its view (CHD-666), so it also
+/// reports keys typed in the first seconds after the past is drawn, Home
+/// and End from the tail, the entries measured over a second of idle
+/// frames (none), and frames scrolling up from the end through history not
+/// yet measured, each with the entries it measured.
+///
 ///     dart run benchmark/window_frames.dart [--turns=20,150,300] [--json]
 ///     dart compile exe benchmark/window_frames.dart -o build/window_frames
 library;
@@ -111,7 +117,12 @@ Future<Map<String, Object?>> measure(int turns) async {
     // Loaded once connected and the transcript has stopped growing.
     var shown = -1, steady = 0;
     int? toTranscript, transcriptFrame, rssAtTranscript;
-    while (steady < 10) {
+    // A letter typed each 50 ms for the first two seconds after the past
+    // is drawn, and its frame; each is taken back after.
+    final startupKeys = <int>[];
+    final typing = Stopwatch();
+    while (steady < 10 ||
+        (typing.isRunning && typing.elapsed < const Duration(seconds: 2))) {
       await Future<void>.delayed(const Duration(milliseconds: 16));
       final had = c.app.value.transcript.entries.isNotEmpty;
       final frame = _time(() => h.drawFrame(_sizes.first));
@@ -120,6 +131,14 @@ Future<Map<String, Object?>> measure(int turns) async {
         toTranscript = loading.elapsedMicroseconds;
         transcriptFrame = frame;
         rssAtTranscript = ProcessInfo.currentRss;
+        typing.start();
+      }
+      if (typing.isRunning &&
+          typing.elapsed < const Duration(seconds: 2) &&
+          startupKeys.length * 50 <= typing.elapsedMilliseconds) {
+        startupKeys.add(_key(h, 'a', _sizes.first));
+        h.handleKey(KeyCombo.parse('backspace').toEvent());
+        h.drawFrame(_sizes.first);
       }
       final now = c.app.value.transcript.entries.length;
       final connected = c.app.value.start.phase == StartPhase.connected;
@@ -131,6 +150,7 @@ Future<Map<String, Object?>> measure(int turns) async {
     }
     loading.stop();
     final rssLoaded = ProcessInfo.currentRss;
+    final lazy = await _lazy(h, _sizes.first);
     final sizes = <String, Object?>{};
     for (final size in _sizes) {
       sizes['${size.width}x${size.height}'] = await _phases(h, size);
@@ -146,6 +166,8 @@ Future<Map<String, Object?>> measure(int turns) async {
       'loadedMs': loading.elapsedMilliseconds,
       'rssLoadedMb': rssLoaded ~/ (1 << 20),
       'rssMb': ProcessInfo.currentRss ~/ (1 << 20),
+      'startupKeyToFrame': _stats(startupKeys),
+      ...lazy,
       'sizes': sizes,
     };
   } finally {
@@ -154,6 +176,80 @@ Future<Map<String, Object?>> measure(int turns) async {
     await leave(from: owner);
     await allocated.delete(recursive: true);
   }
+}
+
+/// The transcript's list: the window's longest.
+RenderListViewport? _transcript(AppHost host) {
+  RenderListViewport? found;
+  void visit(Element e) {
+    if (e is RenderObjectElement) {
+      final box = e.renderObject;
+      if (box is RenderListViewport &&
+          (found == null || box.extents.length > found!.extents.length)) {
+        found = box;
+      }
+    }
+    e.visitChildren(visit);
+  }
+
+  visit(host.rootElement);
+  return found;
+}
+
+/// How many of the transcript's entries are not measured.
+int _unknown(AppHost host) => _transcript(host)?.extents.unknownCount ?? 0;
+
+/// Key [key] and its frame, in microseconds.
+int _key(AppHost host, String key, Size size) => _time(() {
+  host.handleKey(KeyCombo.parse(key).toEvent());
+  host.drawFrame(size);
+});
+
+/// Idle frames, Home and End, and scrolling up from the end through
+/// entries not yet measured, at [size], each with the entries it measured.
+Future<Map<String, Object?>> _lazy(AppHost host, Size size) async {
+  host.drawFrame(size);
+  var before = _unknown(host);
+  for (var i = 0; i < 60; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 16));
+    host.drawFrame(size);
+  }
+  final idleMeasured = before - _unknown(host);
+  int measuredBy(int Function() step, List<int> into) {
+    before = _unknown(host);
+    into.add(step());
+    return before - _unknown(host);
+  }
+
+  final home = <int>[], end = <int>[];
+  final homeMeasured = measuredBy(() => _key(host, 'home', size), home);
+  final endMeasured = measuredBy(() => _key(host, 'end', size), end);
+  // A trackpad's report at 60 a second, three rows each, and its frame.
+  final up = <int>[];
+  var scrollMeasured = 0;
+  for (var i = 0; i < 2 * _steps; i++) {
+    scrollMeasured += measuredBy(
+      () => _time(() {
+        host.handleMouse(_wheel(size, -3));
+        host.drawFrame(size);
+      }),
+      up,
+    );
+    await Future<void>.delayed(Duration.zero);
+  }
+  final mean = up.reduce((a, b) => a + b) / up.length;
+  _key(host, 'end', size);
+  return {
+    'idleMeasured': idleMeasured,
+    'homeKeyToFrameMs': _ms(home.single),
+    'homeMeasured': homeMeasured,
+    'endKeyToFrameMs': _ms(end.single),
+    'endMeasured': endMeasured,
+    'unmeasuredScroll': _stats(up),
+    'unmeasuredScrollFps': (1e6 / mean).roundToDouble(),
+    'unmeasuredScrollMeasured': scrollMeasured,
+    'stillUnmeasured': _unknown(host),
+  };
 }
 
 MouseEvent _wheel(Size size, int rows) => MouseEvent(
@@ -237,6 +333,20 @@ void _print(Map<String, Object?> result) {
   String row(Map<String, double> s) =>
       'p50 ${s['p50']!.toStringAsFixed(2)}  p95 '
       '${s['p95']!.toStringAsFixed(2)}  max ${s['max']!.toStringAsFixed(2)} ms';
+  stdout.writeln(
+    '  keys in the first 2 s: ${row(result['startupKeyToFrame']! as Map<String, double>)}',
+  );
+  stdout.writeln(
+    '  idle measured ${result['idleMeasured']}; Home '
+    '${result['homeKeyToFrameMs']} ms (${result['homeMeasured']} measured), '
+    'End ${result['endKeyToFrameMs']} ms (${result['endMeasured']} measured)',
+  );
+  stdout.writeln(
+    '  scrolling up unmeasured: ${row(result['unmeasuredScroll']! as Map<String, double>)}, '
+    '${result['unmeasuredScrollFps']} fps, '
+    '${result['unmeasuredScrollMeasured']} measured, '
+    '${result['stillUnmeasured']} still unmeasured',
+  );
   for (final MapEntry(:key, :value) in (result['sizes'] as Map).entries) {
     stdout.writeln('  $key');
     for (final MapEntry(key: name, value: stats)

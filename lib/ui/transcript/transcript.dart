@@ -1375,22 +1375,29 @@ class Below extends StatelessWidget {
         hintKeyOf(context, 'scroll:bottom'),
         estimated: estimated,
       );
-      return Text.rich(
-        TextSpan(
-          '',
-          children: [
-            for (final segment in segments)
-              TextSpan(
-                segment.text,
-                style: segment.accent
-                    ? theme.accent.merge(Style.bold)
-                    : theme.dim,
-              ),
-          ],
+      // No rule, as under a press held at the bottom: the row stays drawn.
+      if (segments.isEmpty) return const SizedBox();
+      // Its own background across the row, so a covered row's, such as a
+      // removed diff line's, never shows through.
+      return DecoratedBox(
+        background: Style.plain,
+        child: Text.rich(
+          TextSpan(
+            '',
+            children: [
+              for (final segment in segments)
+                TextSpan(
+                  segment.text,
+                  style: segment.accent
+                      ? theme.accent.merge(Style.bold)
+                      : theme.dim,
+                ),
+            ],
+          ),
+          softWrap: false,
+          maxLines: 1,
+          overflow: TextOverflow.middle,
         ),
-        softWrap: false,
-        maxLines: 1,
-        overflow: TextOverflow.middle,
       );
     },
   );

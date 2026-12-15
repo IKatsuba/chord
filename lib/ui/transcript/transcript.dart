@@ -1274,7 +1274,12 @@ class _TranscriptState extends State<Transcript> {
                       }
                       final i = index - prefixCount;
                       final entry = entries[i];
-                      final source = store == null ? null : sourceAt(index);
+                      // An item only measured out of sight is never selected:
+                      // it is drawn without a source, at the same height.
+                      final source =
+                          store == null || ListView.isMeasuring(context)
+                          ? null
+                          : sourceAt(index);
                       // The spinner says it while it runs in the turn.
                       if (inSpinner(entry, turn)) return const SizedBox();
                       if (entry is model.SubagentEntry) {

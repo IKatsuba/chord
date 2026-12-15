@@ -371,6 +371,11 @@ T measureWithoutKeeping<T>(T Function() measure) {
   }
 }
 
+/// Whether shapes made now are only measured: they have their rows but no
+/// fragments, so a render object does not keep one for painting.
+@internal
+bool get measuringWithoutKeeping => _measuring > 0;
+
 /// The timer that drops kept shapes once they are [_keepMs] old, armed
 /// after a frame while anything is kept, so an app that goes idle lets them
 /// go without shaping anything again.
@@ -664,6 +669,16 @@ SelectionLayout _projection(
   TextLayout? textLayout,
   List<(int, int)> dropped = const [],
 }) {
+  // Measuring wants rows alone: what selects and copies is never asked of
+  // an item measured out of sight, so it is not worked out.
+  if (_measuring > 0) {
+    return SelectionLayout(
+      width: width,
+      rows: rows,
+      textLayout: textLayout,
+      fragments: const [],
+    );
+  }
   final ranges = <(int, int)>[...dropped];
   final chars = text.characters.toList();
   for (final (i, row) in rows.indexed) {

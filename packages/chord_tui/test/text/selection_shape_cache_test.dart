@@ -55,6 +55,20 @@ String _dump(SelectionLayout layout) {
   return out.toString();
 }
 
+/// [_dump] without what selects and copies, which a measured shape leaves
+/// out.
+String _geometry(SelectionLayout layout) => _dump(
+  SelectionLayout(
+    width: layout.width,
+    rows: layout.rows,
+    fragments: const [],
+    hitRects: layout.hitRects,
+    codeBounds: layout.codeBounds,
+    codeButtons: layout.codeButtons,
+    codeRunButtons: layout.codeRunButtons,
+  ),
+);
+
 SelectionSource _fresh(String text, {bool growing = true}) =>
     SelectionSource.markdown(
       id: 'reply',
@@ -210,7 +224,7 @@ void main() {
     expect(debugMarkdownBlockShapes - before, all, reason: 'behind expired');
   });
 
-  test('shapes made to measure are not kept, and are the shapes drawn', () {
+  test('shapes made to measure are not kept, and have the rows drawn', () {
     addTearDown(debugResetShapes);
     debugResetShapes();
     final theme = ThemeData.plain();
@@ -221,7 +235,9 @@ void main() {
     expect(debugKeptShapes, 0);
     final drawn = shapeSelectionSource(source, width: 50, theme: theme);
     expect(debugKeptShapes, greaterThan(0));
-    expect(_dump(measured), _dump(drawn));
+    // The same rows, without the fragments only selection reads (CHD-665).
+    expect(_geometry(measured), _geometry(drawn));
+    expect(measured.fragments.where((f) => f.text.trim().isNotEmpty), isEmpty);
     // What is kept is still used while measuring.
     final before = debugMarkdownBlockShapes;
     expect(

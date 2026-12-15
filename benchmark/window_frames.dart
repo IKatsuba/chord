@@ -1,5 +1,6 @@
 /// Times chord's window over generated resumed sessions of 20, 150 and 300
-/// turns: whole frames, the wheel and key handlers (each settling a dirty
+/// turns: the resume to its first frame with the transcript, that frame and
+/// the memory after it, then whole frames, the wheel and key handlers (each settling a dirty
 /// tree first) and key-to-frame, at 120x40 and 80x24. No terminal: the
 /// window is an AppHost; the session is the Dart fake loading a generated
 /// record, with its state in a temporary XDG_STATE_HOME removed at exit.
@@ -61,7 +62,7 @@ Future<void> main(List<String> args) async {
   final json = args.contains('--json');
   final results = <Map<String, Object?>>[];
   for (final count in turns) {
-    results.add(await _measure(count));
+    results.add(await measure(count));
     if (!json) _print(results.last);
   }
   if (json) {
@@ -81,7 +82,9 @@ String get _runtime =>
     ? 'jit'
     : 'aot';
 
-Future<Map<String, Object?>> _measure(int turns) async {
+/// Resumes a generated session of [turns] turns through the Dart fake and
+/// times it; the map is one entry of the JSON output.
+Future<Map<String, Object?>> measure(int turns) async {
   final allocated = await Directory.systemTemp.createTemp('chord-frames-');
   final root = await allocated.resolveSymbolicLinks();
   final owner = Owned();
@@ -89,7 +92,7 @@ Future<Map<String, Object?>> _measure(int turns) async {
   AppHost? host;
   try {
     final record = p.join(root, 'record.jsonl');
-    final entriesWritten = _writeRecord(record, turns, root);
+    final entriesWritten = writeRecord(record, turns, root);
     connection = StartConnection(
       command: fakeAgentCommand().map(shellWord).join(' '),
       env: {'XDG_STATE_HOME': p.join(root, 'state')},
@@ -107,9 +110,17 @@ Future<Map<String, Object?>> _measure(int turns) async {
     first.stop();
     // Loaded once connected and the transcript has stopped growing.
     var shown = -1, steady = 0;
+    int? toTranscript, transcriptFrame, rssAtTranscript;
     while (steady < 10) {
       await Future<void>.delayed(const Duration(milliseconds: 16));
-      h.drawFrame(_sizes.first);
+      final had = c.app.value.transcript.entries.isNotEmpty;
+      final frame = _time(() => h.drawFrame(_sizes.first));
+      if (had && toTranscript == null) {
+        // The first frame to draw the resumed past, measuring it.
+        toTranscript = loading.elapsedMicroseconds;
+        transcriptFrame = frame;
+        rssAtTranscript = ProcessInfo.currentRss;
+      }
       final now = c.app.value.transcript.entries.length;
       final connected = c.app.value.start.phase == StartPhase.connected;
       steady = connected && now == shown && now > 0 ? steady + 1 : 0;
@@ -119,6 +130,7 @@ Future<Map<String, Object?>> _measure(int turns) async {
       }
     }
     loading.stop();
+    final rssLoaded = ProcessInfo.currentRss;
     final sizes = <String, Object?>{};
     for (final size in _sizes) {
       sizes['${size.width}x${size.height}'] = await _phases(h, size);
@@ -128,7 +140,11 @@ Future<Map<String, Object?>> _measure(int turns) async {
       'recordLines': entriesWritten,
       'entries': c.app.value.transcript.entries.length,
       'firstFrameMs': _ms(first.elapsedMicroseconds),
+      'toTranscriptFrameMs': _ms(toTranscript!),
+      'transcriptFrameMs': _ms(transcriptFrame!),
+      'rssAtTranscriptMb': rssAtTranscript! ~/ (1 << 20),
       'loadedMs': loading.elapsedMilliseconds,
+      'rssLoadedMb': rssLoaded ~/ (1 << 20),
       'rssMb': ProcessInfo.currentRss ~/ (1 << 20),
       'sizes': sizes,
     };
@@ -212,8 +228,11 @@ Map<String, double> _stats(List<int> micros) {
 void _print(Map<String, Object?> result) {
   stdout.writeln(
     '${result['turns']} turns, ${result['entries']} entries ($_runtime): '
-    'first frame ${result['firstFrameMs']} ms, loaded in '
-    '${result['loadedMs']} ms, rss ${result['rssMb']} MB',
+    'first frame ${result['firstFrameMs']} ms; transcript frame '
+    '${result['transcriptFrameMs']} ms, ${result['toTranscriptFrameMs']} ms '
+    'from start, rss ${result['rssAtTranscriptMb']} MB; loaded in '
+    '${result['loadedMs']} ms, rss ${result['rssLoadedMb']} MB; '
+    'after the phases rss ${result['rssMb']} MB',
   );
   String row(Map<String, double> s) =>
       'p50 ${s['p50']!.toStringAsFixed(2)}  p95 '
@@ -233,7 +252,7 @@ void _print(Map<String, Object?> result) {
 /// calls with their output or diff, and a Markdown reply with a list and a
 /// code block; returns its line count. Seeded: the same content every run,
 /// with only [cwd] differing.
-int _writeRecord(String path, int turns, String cwd) {
+int writeRecord(String path, int turns, String cwd) {
   final random = math.Random(664);
   const words = [
     'the', 'list', 'layout', 'frame', 'scroll', 'wheel', 'render', 'buffer', //

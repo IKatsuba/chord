@@ -5142,3 +5142,45 @@ second, the p95 gap between frames 34.9 to 21.6 ms and the longest gap
 11-17 a second and the main isolate to 45-62 % busy. What is left of a
 frame is mostly the transcript's per-layout `_content` and
 `SelectionScene.collect`, a few ms each.
+
+## CHD-665: a list item built only to be measured keeps nothing and shapes no selection
+
+Resuming a long session drew nothing for seconds. Measured under
+`dart compile exe` with the launcher's VM flags in a 120x40 pty, over
+generated sessions of 346, 2890 and 5830 transcript entries resumed through
+the Dart fake: the first frame took 0.84, 4.2 and 8.4 s, and 99.9 % of it
+was layout. The transcript gives the list no `itemExtentBuilder`, so
+`RenderListViewport` builds and measures every item before it draws, about
+1.45 ms an item. Reading and folding the record, the agent's startup and
+building the transcript took 0.15-0.39 s together. Keys typed after the
+first frame waited at most 38 ms. Keys typed during startup waited for the
+whole measure, up to 8.7 s, and then arrived in one burst.
+
+Each item measured out of sight also kept the selection source its build
+made, for as long as its entry lived: 563 MB of live old generation after
+the first frame at 5830 entries, a 659 MB footprint growing about 2.5 MB a
+second while typing.
+
+`ListView.isMeasuring(context)` tells a list item, and anything inside it,
+that it is being built only to be measured. The viewport asks the new
+`ListChildManager.measureItemAt` for such items. Adding a member to that
+exported interface breaks an implementer outside the package; the list
+element is the only one, and chord_tui is 0.x. While measuring, the
+transcript makes no selection source for the item, and so keeps none.
+Sources of items that were drawn are still kept after they scroll away,
+because a source made again would give the item's code blocks and Markdown
+nodes new ids, and a selected code block, the code picker's place or a
+held selection in them would point at ids that no longer exist. A
+selection shape made while measuring leaves out its selection fragments,
+since an item's height needs only its rows and glyphs; a measured shape is
+therefore never reused to draw. Heights measured this way equal the drawn
+ones.
+
+Medians of three runs, at 346 / 2890 / 5830 entries: the first frame
+842 / 4238 / 8430 to 725 / 3297 / 6273 ms, the footprint at the first frame
+105 / 367 / 659 to 55 / 74 / 100 MB and flat while typing. GC inside the
+first frame rose from 625 to 846 ms at 5830 entries: with the old
+generation small, the same allocation crosses its threshold more often,
+in pauses of at most 4-10 ms. Every item is still laid out before the first
+frame. On Q473 the owner chose to draw at once and measure the rest later;
+that is CHD-666.

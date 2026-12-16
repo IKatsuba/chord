@@ -5228,3 +5228,23 @@ frame, Home, End and footprint stayed as they were. After Home on a long
 history the estimated count below can be off by tens of percent and
 changes as pages are measured; an app-given height estimate would narrow
 it if it is wanted.
+
+## CHD-669: adapters at their latest release; /fast on codex's Speed (Q476, Q477)
+
+Every registry agent moved to its latest release on 2026-12-16;
+agoragentic left the ACP Registry and left chord's catalog with it.
+codex-acp 2.16.0 replaced its two-value `fast-mode` option with a Speed
+select of off, fast and ultrafast, listing only what the model offers.
+The owner chose (Q476) that `/fast` keeps toggling between off and fast;
+from ultrafast it sets off, and ultrafast is chosen only in the agent's
+options picker. A model offering no fast speed is refused as before.
+
+claude-agent-acp 0.117.0 holds a steer itself until the next tool
+boundary instead of cutting open calls, so chord's own hold of a steer
+to claude while calls are open is no longer needed for ordering. The
+owner chose (Q477) to keep it: the steer stays queued in chord, and Esc
+can take it back, until the calls end.
+
+claude-agent-acp still logs "Unexpected case" for Claude Code's
+`task_summary` and `post_turn_summary` messages at 0.118.0 (upstream
+issue #1532); it is a stderr line only, and chord has nothing to change.

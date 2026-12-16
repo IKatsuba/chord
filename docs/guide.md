@@ -383,10 +383,12 @@ that offer only legacy models have no settings line.
 `/effort` lists the model's efforts in the agent's order, `✔` on the one
 in use. Enter sets one; Esc closes. `/effort <id>` sets an exact value id,
 not a display name; an unknown id gets a note listing those offered.
-`/fast` toggles the agent's fast mode between its two values. It recognises
-Claude's and Codex's recorded fast options, or any agent's option marked
-`_meta["chord/parameter"]: "fast"`. When no effort or fast mode is offered,
-the command says so.
+`/fast` toggles fast mode on or off. On Codex, it switches Speed between
+Standard and Fast; from Ultrafast it sets Standard. Choose Ultrafast in
+`/config` under Speed where offered. A note reports fast mode on or off
+for the model. It recognises Claude's and Codex's recorded fast options, or
+any agent's option marked `_meta["chord/parameter"]: "fast"`. When no effort
+or fast mode is offered by the model, the command says so.
 
 `/config` lists every session setting except model and mode, including
 effort, fast mode and context size where offered. Enter on a setting lists

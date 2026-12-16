@@ -198,6 +198,8 @@ dart test test/registry_test.dart # pinned registry and launch data
 dart test test/headless_notice_tester_test.dart
 dart test test/notify_session_var_test.dart
 dart test test/session/sign_in_account_fake_test.dart
+dart test test/session/fast_speed_fake_test.dart
+dart test test/ui/app/fast_speed_window_tester_test.dart
 dart test test/ui/app/status_account_window_test.dart
 dart test test/ui/app/sign_in_account_window_test.dart
 dart test test/ui/app/session_var_window_test.dart
@@ -831,6 +833,7 @@ test/platform/platform_wasm_tester_compile_test.dart web platform seams
 test/platform/heap*_test.dart heap signal ownership and complete file writes
 test/session/ session, conversation, transcript and fake scenarios
 test/session/opening_meta_test.dart Claude opening metadata
+test/session/fast_speed_fake_test.dart Codex Speed toggling through the fake
 test/session/conversation_remote_test.dart remote turns, queue and cancellation
 test/session/transcript/remote_prompts_test.dart remote prompt chunks and images
 test/session/record_remote_test.dart remote prompt records, replay and resume
@@ -851,6 +854,7 @@ test/session/team_selection_test.dart selection policy and checks
 test/session/conversation_ask_test.dart chord ask lifecycle
 test/ui/app/  keys, commands, settings, copy and fake window
 test/ui/app/keys_palette_test.dart command palette availability
+test/ui/app/fast_speed_window_tester_test.dart Speed commands and model changes
 test/ui/app/remote_prompt_fake_test.dart remote prompts in the window
 test/ui/app/palette*_test.dart palette keys, draft and request ownership
 test/ui/app/palette_wait_hint_window_test.dart wait notice keeps shortcut hint

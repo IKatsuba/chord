@@ -98,6 +98,7 @@ source; the release bump updates it, `packages/chord_tui/pubspec.yaml`,
   dart test test/widgets/list_view_lazy*_test.dart \
     test/widgets/list_view_jump_test.dart
   dart test test/widgets/selection_reveal_lazy*_test.dart
+  dart test test/widgets/selection_reveal_index*_test.dart
   dart test test/benchmark/list_view_test.dart
   dart test test/text/selection_measure_test.dart \
     test/rendering/selection_measure_tester_test.dart
@@ -234,6 +235,7 @@ dart test test/session/conversation_monitors_starting_test.dart
 dart test test/session/conversation_monitors_starting_tester_test.dart
 dart test test/ui/background
 dart test test/ui/transcript/measured*_test.dart
+dart test test/ui/transcript/code_reveal_index*_test.dart
 dart test test/ui/transcript/estimated_rule_fake*_test.dart \
   test/ui/transcript/below_background*_test.dart \
   test/ui/transcript/scroll_test.dart
@@ -542,6 +544,7 @@ test/widgets/list_view_measuring*_test.dart measurement scope and lifetime
 test/widgets/list_view_lazy*_test.dart view-only measuring and exact steps
 test/widgets/list_view_jump_test.dart exact jumps and scroll listeners
 test/widgets/selection_reveal_lazy*_test.dart code reveal past estimated rows
+test/widgets/selection_reveal_index*_test.dart indexed reveal and fallback
 test/widgets/selection_shape_cache*_test.dart selection and code hit lifecycle
 test/widgets/diff_wrap*_test.dart diff wrapping, measurement and selection
 test/widgets/markdown_code_frame*_test.dart code frames and character wrapping
@@ -895,6 +898,7 @@ test/ui/status/ reported facts, working timers and drawing
 test/ui/status/palette_hint_test.dart command hint width
 test/ui/transcript/ entries, tool output, sources and code picking
 test/ui/transcript/transcript_switch_test.dart session switches
+test/ui/transcript/code_reveal_index*_test.dart code item identity and offsets
 test/ui/transcript/measured_heights_test.dart measured and drawn item heights
 test/ui/transcript/measured_sources*_test.dart source retention and selection
 test/ui/transcript/measured_resume_tester_test.dart fake turns after resume

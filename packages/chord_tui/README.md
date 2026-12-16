@@ -80,6 +80,8 @@ For exact heights everywhere, give a pure `itemExtentBuilder` or use `measureAll
 
 `ListView.isMeasuring(context)` is true for items built only to measure, then released without drawing. Skip drawing and selection work while keeping the same height; it is false for visible items and outside a list. Custom `ListChildManager` implementations provide `measureItemAt(index)` for these items.
 
+A `SelectionChildDelegate` can take an optional `indexOfCodeBlock` callback returning the logical item index for a code block. `SelectionController.revealCodeBlock` then shapes only that item to find the block; a missing, out-of-range or wrong hint falls back to searching the list.
+
 `SingleChildScrollView` scrolls a live widget tree with a `ScrollController`; `Scrollbar` draws its position. `Scrollable.ensureVisible(context)` reveals a descendant, and `Scrollable.rowOf(context)` gives its content row. `scrollsOnWheel` defaults to true on the scroll view and false on `ListView`. `runApp` merges adjacent wheel reports across reads when their cell, modifiers and direction match. A step waits at most one frame and uses the geometry current at dispatch. Other input dispatches kept reports first; suspend and exit drop them.
 
 `CommandPalette` searches named `CommandGroup`s of `Command`s by label and trailing key or command. `CommandGroup.fromActions` reads the focused bindings, including rebound keys. `showCommandPalette` opens it over an `Overlay`; Enter closes it and runs the highlighted command, Esc closes without running. A `CommandPaletteController` can close it from outside. [example/command_palette.dart](example/command_palette.dart) shows grouped commands and actions.

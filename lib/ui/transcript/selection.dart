@@ -123,6 +123,13 @@ class TranscriptSources {
     }
   }
 
+  /// The [id] of the entry holding [block], or null when it is not this
+  /// session's: the list's item for it, whatever rows come before.
+  Object? idOfCodeBlock(CodeBlockId block) => switch (_codeEntry(block)) {
+    final identity? => (namespace, identity),
+    null => null,
+  };
+
   /// Current entry position from this application's own source identity scheme.
   int? indexOfCodeBlock(CodeBlockId block) => _indices[_codeEntry(block)];
 

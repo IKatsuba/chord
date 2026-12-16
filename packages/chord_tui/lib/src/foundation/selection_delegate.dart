@@ -3,13 +3,19 @@ import 'selection_source.dart';
 /// Immutable logical identities and lazy immutable sources for a virtual list.
 class SelectionChildDelegate {
   /// Validates identity/lookup agreement without asking for offscreen sources.
+  ///
+  /// [indexOfCodeBlock] finds the item holding a code block, so revealing it
+  /// shapes only that item. A hint: a null, stale or wrong answer falls back
+  /// to searching every item.
   SelectionChildDelegate({
     required this.itemCount,
     required Object Function(int) idAt,
     required int? Function(Object) indexOfId,
     required SelectionSource Function(int) sourceAt,
     String Function(int)? separatorBefore,
+    int? Function(CodeBlockId)? indexOfCodeBlock,
   }) : _sourceAt = sourceAt,
+       _indexOfCodeBlock = indexOfCodeBlock,
        _separatorBefore = separatorBefore {
     if (itemCount < 0) throw ArgumentError.value(itemCount, 'itemCount');
     final ids = <Object>[];
@@ -34,12 +40,19 @@ class SelectionChildDelegate {
   late final Map<Object, int> _indices;
   final SelectionSource Function(int) _sourceAt;
   final String Function(int)? _separatorBefore;
+  final int? Function(CodeBlockId)? _indexOfCodeBlock;
 
   /// Frozen logical identity at [index].
   Object idAt(int index) => _ids[index];
 
   /// Current logical index of an identity, or null when absent.
   int? indexOfId(Object id) => _indices[id];
+
+  /// Logical index of the item holding [block], or null when unknown.
+  int? indexOfCodeBlock(CodeBlockId block) {
+    final index = _indexOfCodeBlock?.call(block);
+    return index != null && index >= 0 && index < itemCount ? index : null;
+  }
 
   /// Resolves only the requested source and validates its logical identity.
   SelectionSource sourceAt(int index) {

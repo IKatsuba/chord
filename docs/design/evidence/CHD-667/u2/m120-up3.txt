@@ -1,0 +1,40 @@
+   ┌─ dart ───────────────────────────────────────────────────────────────────────────────────────[copy]─┐
+   │   final v0 = compute('scroll', 'the', 'the'); // widget widget scroll widget                        │
+   │   final v1 = compute('the', 'transcript', 'the'); // scroll the the the                             │
+   │   final v2 = compute('scroll', 'transcript', 'widget'); // wheel cursor the widget                  │
+   │   final v3 = compute('the', 'cursor', 'widget'); // scroll the transcript cursor                    │
+   │   final v4 = compute('cursor', 'widget', 'scroll'); // the widget widget transcript                 │
+   │   final v5 = compute('scroll', 'widget', 'the'); // widget cursor scroll scroll                     │
+   │   final v6 = compute('the', 'widget', 'the'); // widget transcript cursor cursor                    │
+   │   final v7 = compute('widget', 'the', 'the'); // the cursor widget cursor                           │
+   │   final v8 = compute('transcript', 'cursor', 'cursor'); // cursor transcript scroll transcript      │
+   │   final v9 = compute('the', 'scroll', 'widget'); // transcript cursor the widget                    │
+   │   final v10 = compute('widget', 'widget', 'transcript'); // widget scroll widget cursor             │
+   │   final v11 = compute('the', 'cursor', 'wheel'); // transcript the the transcript                   │
+   │   final v12 = compute('transcript', 'scroll', 'scroll'); // widget the scroll scroll                │
+   │   final v13 = compute('scroll', 'transcript', 'cursor'); // widget scroll the cursor                │
+   │   final v14 = compute('the', 'the', 'transcript'); // transcript transcript transcript cursor       │
+   │   final v15 = compute('the', 'widget', 'transcript'); // scroll transcript widget cursor            │
+   │   final v16 = compute('scroll', 'scroll', 'the'); // transcript transcript transcript the           │
+   │   final v17 = compute('transcript', 'transcript', 'cursor'); // transcript widget cursor transcript │
+   │   final v18 = compute('cursor', 'scroll', 'widget'); // widget widget widget cursor                 │
+   │   final v19 = compute('scroll', 'cursor', 'scroll'); // the scroll widget cursor                    │
+   │   final v20 = compute('scroll', 'cursor', 'widget'); // scroll widget widget the                    │
+   └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+   the the the cursor the the transcript cursor the the widget scroll widget transcript transcript transcript widget
+   transcript scroll transcript transcript scroll cursor scroll cursor cursor the scroll the scroll
+
+ › Turn 297: widget scroll scroll widget the transcript scroll cursor cursor cursor transcript the the scroll
+
+ ⏺ I'll look at the scroll the transcript scroll widget transcript the cursor scroll.
+
+ ⏺ Edit(lib/src/scroll/scroll.dart)
+   ⎿  Updated lib/src/scroll/scroll.dart with 10 additions and 10 removals
+       1 -   final v0 = compute('cursor', 'scroll', 'cursor'); // transcript transcript cursor the
+ ── ↓ ~2626 lines below · end to jump to the bottom ───────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ↑ ↓ another block · c copy · esc done

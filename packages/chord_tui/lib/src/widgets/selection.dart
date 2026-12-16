@@ -563,13 +563,34 @@ class _SelectionAreaState extends State<SelectionArea>
   List<CodeBlockGeometry> selectionCodeBlocks() =>
       _sync() ? _scene!.codeBlocks : const [];
 
+  /// The slots their providers name for [id]: resolving one shapes one item,
+  /// where walking every slot shapes each item before the block.
+  Iterable<SelectionDocumentSlot> _indexedSlots(
+    SelectionScene scene,
+    CodeBlockId id,
+  ) sync* {
+    final asked = <RenderListViewport, int?>{};
+    for (final slot in scene.slots) {
+      final viewport = slot.viewport;
+      if (viewport == null) continue;
+      final index = asked.putIfAbsent(
+        viewport,
+        () => viewport.selectionDelegate?.indexOfCodeBlock(id),
+      );
+      if (index != null && index == slot.itemIndex) yield slot;
+    }
+  }
+
   @override
   bool revealSelectionCodeBlock(CodeBlockId id) {
     final firstPass = context.owner.inputLayoutPasses;
     if (!_sync()) return false;
     final scene = _scene!;
     final direct = scene.slots.where((slot) => slot.id == id.sourceId).toList();
-    for (final slot in direct.isNotEmpty ? direct : scene.slots) {
+    for (final slot
+        in direct.isNotEmpty
+            ? direct
+            : [..._indexedSlots(scene, id), ...scene.slots]) {
       final bounds = slot.layout.codeBounds[selectionCodeFragment(id)];
       if (bounds == null) continue;
       final viewport = slot.viewport;

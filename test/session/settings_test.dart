@@ -157,4 +157,22 @@ void main() {
       );
     },
   );
+  test('/fast moves a Speed select between off and fast, ultrafast to off, '
+      'and refuses one with no fast', () {
+    AgentOption speed(List<String> values, String current) => (
+      id: 'fast-mode',
+      name: 'Speed',
+      values: [for (final v in values) (value: v, name: v)],
+      current: current,
+    );
+    const all = ['off', 'fast', 'ultrafast'];
+    expect(fastToggled(speed(all, 'off'))?.value, 'fast');
+    expect(fastToggled(speed(all, 'fast'))?.value, 'off');
+    expect(fastToggled(speed(all, 'ultrafast'))?.value, 'off');
+    expect(fastToggled(speed(['off', 'fast'], 'off'))?.value, 'fast');
+    expect(fastToggled(speed(['off', 'ultrafast'], 'off')), isNull);
+    expect(fastToggled(speed(['off', 'ultrafast'], 'ultrafast')), isNull);
+    // claude-agent-acp's on/off select still toggles.
+    expect(fastToggled(speed(['off', 'on'], 'on'))?.value, 'off');
+  });
 }

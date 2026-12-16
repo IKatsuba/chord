@@ -806,6 +806,8 @@ Future<Map<String, Object?>> _setConfig(
       ? effortsOf(model)
       : configId == 'fast' && hasFast(model)
       ? fastValues
+      : configId == 'fast-mode'
+      ? speedsOf(model)
       : configId == 'permission' && dimcodePermission != null
       ? dimcodePermissions
       : const [];
@@ -825,6 +827,7 @@ Future<Map<String, Object?>> _setConfig(
     'mode' => modes,
     'permission' => permissions,
     'fast' => fasts,
+    'fast-mode' => speeds,
     _ => efforts,
   };
   chosen[sessionId] = configId == 'mode'

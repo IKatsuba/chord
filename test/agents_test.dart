@@ -44,11 +44,11 @@ void main() {
   test(
     "a registry agent says the package and version npx or uvx runs, one of chord's table none",
     () {
-      final agoragentic = registered('agoragentic-acp');
+      final auggie = registered('auggie');
 
       expect(
-        findAgent('agoragentic-acp')?.pinned,
-        '${agoragentic.package}@${agoragentic.version}',
+        findAgent('auggie')?.pinned,
+        '${auggie.package}@${auggie.version}',
       );
       expect(findAgent('zeroclaw')?.pinned, isNull);
     },

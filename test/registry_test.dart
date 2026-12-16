@@ -57,7 +57,6 @@ void main() {
       expect(
         {for (final agent in registryAgents) agent.id: agent.args},
         {
-          'agoragentic-acp': ['--acp'],
           'auggie': ['--acp'],
           'bob': ['acp'],
           'claude-acp': <String>[],

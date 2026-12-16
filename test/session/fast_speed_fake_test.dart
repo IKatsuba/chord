@@ -83,7 +83,7 @@ void main() {
       expect(_speed(events), 'fast');
       expect(_notes(events, from), [
         ('Setting Speed to Fast…', false),
-        ('Fast mode Fast for Fake Large with a 1M context window', false),
+        ('Fast mode on for Fake Large with a 1M context window', false),
       ]);
 
       from = events.length;
@@ -91,7 +91,7 @@ void main() {
       expect(_speed(events), 'off');
       expect(_notes(events, from), [
         ('Setting Speed to Standard…', false),
-        ('Fast mode Standard for Fake Large with a 1M context window', false),
+        ('Fast mode off for Fake Large with a 1M context window', false),
       ]);
 
       // Ultrafast is set only through the options picker, which sets the
@@ -103,7 +103,7 @@ void main() {
       expect(_speed(events), 'off');
       expect(_notes(events, from), [
         ('Setting Speed to Standard…', false),
-        ('Fast mode Standard for Fake Large with a 1M context window', false),
+        ('Fast mode off for Fake Large with a 1M context window', false),
       ]);
     },
     skip: skip,
@@ -127,7 +127,7 @@ void main() {
     expect(_speed(events), 'fast');
     expect(_notes(events, from), [
       ('Setting Speed to Fast…', false),
-      ('Fast mode Fast for Fake Small', false),
+      ('Fast mode on for Fake Small', false),
     ]);
   }, skip: skip);
 }

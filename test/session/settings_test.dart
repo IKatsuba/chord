@@ -175,4 +175,12 @@ void main() {
     // claude-agent-acp's on/off select still toggles.
     expect(fastToggled(speed(['off', 'on'], 'on'))?.value, 'off');
   });
+  test('/fast names the side a value is on, not its name', () {
+    for (final v in ['fast', 'on', 'true', 'yes']) {
+      expect(isFastSide(v), isTrue, reason: v);
+    }
+    for (final v in ['off', 'false', 'no']) {
+      expect(isFastSide(v), isFalse, reason: v);
+    }
+  });
 }

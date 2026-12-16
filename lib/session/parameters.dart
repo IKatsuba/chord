@@ -46,6 +46,10 @@ AgentOptionValue? fastToggled(AgentOption option) {
       : null;
 }
 
+/// Whether [value] of a fast select is its fast side: `/fast` says on or off,
+/// not the adapter's name for the value, so Ultrafast to Standard is off.
+bool isFastSide(String value) => !const {'off', 'false', 'no'}.contains(value);
+
 /// An effort as asked, kept across a model change until acceptance.
 typedef PendingEffort = ({String option, String value, String name});
 

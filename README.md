@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>One terminal for every coding agent.</strong><br>
-  Claude Code, Codex, Gemini CLI, Cursor, OpenCode and 32 more, in one
+  Claude Code, Codex, Gemini CLI, Cursor, OpenCode and 31 more, in one
   keyboard-driven window, side by side, working as a team.
 </p>
 

@@ -92,6 +92,10 @@ final modelParameters = _flag(
   'CHORD_FAKE_MODEL_PARAMETERS',
 );
 
+/// codex-acp 2.16.0's Speed select in place of the fast option, per model
+/// (CHD-669).
+final codexSpeed = _flag('--codex-speed', 'CHORD_FAKE_CODEX_SPEED');
+
 final noModes = _flag('--no-modes', 'CHORD_FAKE_NO_MODES');
 
 /// A stop of a Claude subagent alone is held until a test lets it go.

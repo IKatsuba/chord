@@ -389,8 +389,8 @@ void _completionTests(Size size) {
       'cursor              Cursor',
       'fx                  fx',
       'opencode            OpenCode',
-      'agoragentic-acp     Agoragentic',
       'auggie              Auggie CLI',
+      'bob                 Bob',
     ];
     // Taller, the registry's go on in the catalog's order.
     final more = [

@@ -1564,11 +1564,12 @@ final class Conversation implements Driven, TaskSession, MonitorsKeeper {
       } finally {
         _report(session);
       }
-      String current = other.name;
+      var current = other.value;
       for (final o in optionsFromConfigOptions(session.state.configOptions)) {
-        if (o.id == option.id) current = valueName(o, o.current);
+        if (o.id == option.id) current = o.current;
       }
-      note('Fast mode $current for $model', false);
+      final side = isFastSide(current) ? 'on' : 'off';
+      note('Fast mode $side for $model', false);
     },
   );
 

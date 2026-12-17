@@ -1,8 +1,8 @@
 // Prompts the person sends to a Claude session from elsewhere, through
-// Claude Code's Remote Control (CHD-663), as claude-agent-acp 0.114.0
-// reports them: the prompt as user_message_chunks of one messageId with
-// no turn of the client's asking, the reply, then the result's usage
-// update of a human origin.
+// Claude Code's Remote Control (CHD-663), as claude-agent-acp reports
+// them (recorded at 0.114.0): the prompt as user_message_chunks of one
+// messageId with no turn of the client's asking, the reply, then the
+// result's usage update of a human origin.
 import 'dart:async';
 
 import 'package:uuid/uuid.dart';

@@ -1,0 +1,40 @@
+ ▀▄     chord v0.75.0
+ ▀▀▀▄   codex · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd669-designer
+ ▀▀     ? for shortcuts · /help
+
+ › /fast
+   ⎿  Fast mode on for Fake Large with a 1M context window
+
+ › /fast
+   ⎿  Fast mode off for Fake Large with a 1M context window
+
+ › /config
+   ⎿  Speed set to Ultrafast
+
+ › /fast
+   ⎿  Fast mode off for Fake Large with a 1M context window
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort

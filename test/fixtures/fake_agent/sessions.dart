@@ -77,6 +77,21 @@ const fastValues = [
   {'value': 'on', 'name': 'On'},
 ];
 
+/// Each session's codex Speed, `off` until set; kept across a model that
+/// does not offer it, which shows Standard, as codex-acp 2.16.0 keeps it.
+final speeds = <String, String>{};
+
+/// The Speed values [model] offers with `--codex-speed`, as codex-acp 2.16.0
+/// lists them, empty when it offers none.
+List<Map<String, String>> speedsOf(String model) {
+  if (!codexSpeed) return const [];
+  return [
+    {'value': 'off', 'name': 'Standard'},
+    if (model != 'fake-standard') {'value': 'fast', 'name': 'Fast'},
+    if (model != 'fake-small') {'value': 'ultrafast', 'name': 'Ultrafast'},
+  ];
+}
+
 /// The models every session offers, the first in use until switched.
 final List<Map<String, String>> availableModels = tokensOnly
     ? [
@@ -89,6 +104,8 @@ final List<Map<String, String>> availableModels = tokensOnly
     : [
         {'value': 'fake-large', 'name': 'Fake Large with a 1M context window'},
         {'value': 'fake-small', 'name': 'Fake Small'},
+        // Ultrafast without Fast, with `--codex-speed`.
+        if (codexSpeed) {'value': 'fake-standard', 'name': 'Fake Standard'},
       ];
 
 final String firstModel = availableModels.isEmpty
@@ -206,6 +223,19 @@ List<Map<String, Object?>> configOptions(String sessionId) {
         'type': 'select',
         'currentValue': fasts[sessionId] ?? 'off',
         'options': fastValues,
+      },
+    if (speedsOf(model) case final offered when offered.isNotEmpty)
+      {
+        // As codex-acp 2.16.0 sends it: the old toggle's id, unmarked.
+        'id': 'fast-mode',
+        'name': 'Speed',
+        'category': 'speed',
+        'type': 'select',
+        'currentValue': switch (speeds[sessionId]) {
+          final speed? when offered.any((v) => v['value'] == speed) => speed,
+          _ => 'off',
+        },
+        'options': offered,
       },
     // dimcode's own option, with no category, as dimcode sends it (CHD-434).
     if (dimcodePermission != null)

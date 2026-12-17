@@ -418,7 +418,11 @@ abstract interface class Session {
   /// Whether the adapter advertises the running-turn steering extension.
   bool steers();
 
-  /// Whether steering cuts calls already open, as the original Claude adapter.
+  /// Whether chord holds a steer until the calls open when it is sent end.
+  ///
+  /// True for claude: claude-agent-acp 0.117.0 and later wait for the tool
+  /// boundary themselves, but chord keeps its hold so the steer stays queued
+  /// and Esc can take it back until then (Q477).
   bool cutsCallsOnSteer();
 
   /// Whether the agent runs cycles of its own once a turn has ended, which

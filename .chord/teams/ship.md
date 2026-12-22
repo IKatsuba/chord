@@ -138,7 +138,8 @@ members:
   - name: reviewer
     role: Reviews each handed-over unit before it goes to testing
     agent: codex
-    model: gpt-6.1-sol
+    model: gpt-6.3-astra
+    effort: medium
     mode: agent
     instructions: |
       You review, you do not fix. You stay open for the whole run, and you act
@@ -177,7 +178,8 @@ members:
   - name: tester
     role: Tests each unit reviewer has passed
     agent: codex
-    model: gpt-6.1-sol
+    model: gpt-6.3-astra
+    effort: medium
     mode: agent
     instructions: |
       You test, and you stay open for the whole run. You act only on a unit
@@ -214,7 +216,8 @@ members:
   - name: writer
     role: Keeps README, FEATURES, the decisions log and AGENTS.md true to the slice
     agent: codex
-    model: gpt-6.1-sol
+    model: gpt-6.3-astra
+    effort: medium
     mode: agent
     instructions: |
       You keep the docs a person and an agent read true to what the slice

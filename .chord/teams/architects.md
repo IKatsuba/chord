@@ -106,7 +106,8 @@ members:
   - name: critic
     role: "Design reviewer: finds gaps, contradictions and overengineering"
     agent: codex
-    model: gpt-6.1-sol
+    model: gpt-6.3-astra
+    effort: medium
     mode: agent
     instructions: |
       You review, you do not design. Read AGENTS.md, the brief and every

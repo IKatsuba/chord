@@ -1,5 +1,10 @@
-/// Rewrites lib/registry.dart from the ACP Registry's npx and uvx agents,
-/// each at the exact version the registry pins. Run from anywhere:
+/// Rewrites lib/registry.dart from the ACP Registry's npx and uvx agents:
+/// their names, launch words and environment as the registry gives them,
+/// each package at its latest stable release on its own index (npm's
+/// `latest` tag, PyPI's `info.version`, each refused when it is a
+/// prerelease or yanked), not at the
+/// version the registry lists, which may lag or be a prerelease (Q478).
+/// Run from anywhere:
 ///
 ///   dart run tool/registry.dart
 ///
@@ -18,6 +23,12 @@ import 'package:path/path.dart' as p;
 const registryUrl =
     'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 
+/// Where npm's registry is.
+final npmRegistry = Uri.parse('https://registry.npmjs.org/');
+
+/// Where PyPI's JSON API is.
+final pypiApi = Uri.parse('https://pypi.org/pypi/');
+
 /// One agent as lib/registry.dart writes it.
 typedef Frozen = ({
   String id,
@@ -32,22 +43,83 @@ typedef Frozen = ({
 });
 
 Future<void> main() async {
-  final response = await http.get(Uri.parse(registryUrl));
-  if (response.statusCode != 200) {
-    stderr.writeln('$registryUrl: ${response.statusCode}');
-    exit(1);
-  }
-  exit(
-    await writeRegistry(
+  final client = http.Client();
+  final int code;
+  try {
+    final response = await client.get(Uri.parse(registryUrl));
+    if (response.statusCode != 200) {
+      stderr.writeln('$registryUrl: ${response.statusCode}');
+      exit(1);
+    }
+    code = await writeRegistry(
       port: p.dirname(p.dirname(p.fromUri(Platform.script))),
       registry: jsonDecode(utf8.decode(response.bodyBytes)),
       fetched: DateTime.now().toUtc().toIso8601String().substring(0, 10),
-    ),
-  );
+      latest: latestStable(client),
+    );
+  } finally {
+    client.close();
+  }
+  exit(code);
 }
 
+/// The version an agent's package is pinned at, given the agent as the
+/// registry lists it.
+typedef Latest = Future<String> Function(Frozen agent);
+
+/// Asks [npm] or [pypi] through [client] for an agent's latest stable
+/// release: npm's `latest` tag or PyPI's latest release, each when it is
+/// neither a prerelease nor yanked. Throws [FormatException] when the
+/// index fails or has none.
+Latest latestStable(http.Client client, {Uri? npm, Uri? pypi}) =>
+    (agent) async {
+      final url = agent.runner == 'npx'
+          ? (npm ?? npmRegistry).resolve('${agent.package}/latest')
+          : (pypi ?? pypiApi).resolve('${agent.package}/json');
+      final http.Response response;
+      try {
+        response = await client.get(url);
+      } on Exception catch (error) {
+        throw FormatException('${agent.id}: $url: $error');
+      }
+      if (response.statusCode != 200) {
+        throw FormatException('${agent.id}: $url: ${response.statusCode}');
+      }
+      final Object? json;
+      try {
+        json = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        throw FormatException('${agent.id}: $url is not JSON.');
+      }
+      return (agent.runner == 'npx' ? _npmLatest(json) : _pypiLatest(json)) ??
+          (throw FormatException('${agent.id}: $url has no stable release.'));
+    };
+
+String? _npmLatest(Object? json) => switch (json) {
+  {'version': final String version}
+      when semver.valid(version) == version &&
+          semver.prerelease(version) == null =>
+    version,
+  _ => null,
+};
+
+/// A final PEP 440 release in its normal form, an epoch or a post release
+/// included: no pre, dev or local part.
+final _pythonFinal = RegExp(r'^(\d+!)?\d+(\.\d+)*(\.post\d+)?$');
+
+/// PyPI's own latest release, `info.version`: it puts releases not yanked
+/// first, then final ones, then orders by PEP 440, so it is a prerelease or
+/// yanked only when the project has nothing else, which is refused.
+String? _pypiLatest(Object? json) => switch (json) {
+  {'info': {'version': final String version, 'yanked': false}}
+      when _pythonFinal.hasMatch(version) =>
+    version,
+  _ => null,
+};
+
 /// Writes lib/registry.dart under the repository [port] from [registry],
-/// fetched on [fetched], and says what moved; answers the exit code,
+/// fetched on [fetched], each package at the version [latest] answers, and
+/// says what moved; answers the exit code,
 /// saying on stderr why it is not 0. The file is laid out by [dart]'s
 /// formatter in a scratch directory, which parses it, and replaces the old
 /// one only once that has passed, so a refusal or a failure leaves it as
@@ -56,13 +128,16 @@ Future<int> writeRegistry({
   required String port,
   required Object? registry,
   required String fetched,
+  required Latest latest,
   String? dart,
 }) async {
+  final List<Frozen> listed;
   final List<Frozen> agents;
   final List<String> left;
   try {
-    agents = frozenAgents(registry);
+    listed = frozenAgents(registry);
     left = binaryOnly(registry);
+    agents = [for (final agent in listed) _at(agent, await latest(agent))];
   } on FormatException catch (error) {
     stderr.writeln(error.message);
     return 1;
@@ -87,7 +162,13 @@ Future<int> writeRegistry({
     for (final id in left) {
       stdout.writeln('$id: left out, binary only.');
     }
-    for (final agent in agents) {
+    for (final (i, agent) in agents.indexed) {
+      if (listed[i].version != agent.version) {
+        stdout.writeln(
+          '${agent.id}: the registry lists ${listed[i].version}, '
+          'its latest stable is ${agent.version}.',
+        );
+      }
       final was = old.remove(agent.id);
       final now = '${agent.package}@${agent.version}';
       if (was == null) {
@@ -194,6 +275,18 @@ Frozen _frozen(
     repository: agent['repository'] as String?,
   );
 }
+
+Frozen _at(Frozen agent, String version) => (
+  id: agent.id,
+  name: agent.name,
+  runner: agent.runner,
+  package: agent.package,
+  version: version,
+  args: agent.args,
+  env: agent.env,
+  website: agent.website,
+  repository: agent.repository,
+);
 
 String _text(Map<String, Object?> json, String key) => switch (json[key]) {
   final String text when text.isNotEmpty => text,

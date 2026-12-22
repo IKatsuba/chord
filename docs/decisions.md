@@ -5248,3 +5248,29 @@ can take it back, until the calls end.
 claude-agent-acp still logs "Unexpected case" for Claude Code's
 `task_summary` and `post_turn_summary` messages at 0.118.0 (upstream
 issue #1532); it is a stderr line only, and chord has nothing to change.
+
+## CHD-670: every adapter at its latest stable release (Q478)
+
+The owner chose (Q478) that every agent chord launches runs its latest
+stable release, none at a preview. `tool/registry.dart` takes each
+agent's name, launch words and environment from the ACP Registry as
+before, but pins its package at the latest stable release on its own
+index: npm's `latest` tag, or PyPI's `info.version`, which PyPI orders
+not yanked first, then final, then by PEP 440; either is refused when it
+is a prerelease or yanked, which means the project has no stable
+release. The version the registry lists no longer decides, so a registry
+that lags or lists a prerelease cannot move a pin; resolution is
+automatic, with no list kept by hand. On 2026-12-22 that pinned grok at
+1.0.116 (the registry listed 1.0.118, an npm alpha) and seven agents
+past the registry's lagging versions.
+
+Qwen Code's registry entry dropped `--experimental-skills`: from 0.30.3
+the flag is hidden and ignored, as skills are on by default.
+
+claude-agent-acp 0.119.0 sends Claude's narration between tool calls as
+`agent_message_chunk`, part of the reply, and sends each thinking block
+whole once its signature arrives, no longer delta by delta. codex-acp
+2.16.1 sends the command Codex runs, shell wrapper included, as a
+command approval's `rawInput.command`, so chord's request shows
+`/bin/zsh -lc '…'` where it showed the bare command; titles still drop
+the wrapper.

@@ -79,7 +79,7 @@ void main() {
           'nova': ['acp'],
           'pi-acp': <String>[],
           'qoder': ['--acp'],
-          'qwen-code': ['--acp', '--experimental-skills'],
+          'qwen-code': ['--acp'],
           'sigit': <String>[],
         },
       );

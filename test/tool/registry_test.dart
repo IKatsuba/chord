@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chord/registry.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -10,6 +11,31 @@ import '../../tool/registry.dart';
 
 Object? _fixture() =>
     jsonDecode(File('test/fixtures/registry/registry.json').readAsStringSync());
+
+/// Each package at the version the registry lists.
+Future<String> _listed(Frozen agent) async => agent.version;
+
+/// A loopback package index answering [bodies] by request path, 404
+/// elsewhere, and the paths asked.
+Future<(Uri, List<String>)> _index(Map<String, Object?> bodies) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  final asked = <String>[];
+  server.listen((request) {
+    asked.add(request.uri.path);
+    final body = bodies[request.uri.path];
+    request.response
+      ..statusCode = body == null ? 404 : 200
+      ..write(body == null ? '' : jsonEncode(body))
+      ..close();
+  });
+  return (Uri.parse('http://127.0.0.1:${server.port}/'), asked);
+}
+
+/// PyPI's JSON for a project whose latest release is [version].
+Map<String, Object?> _pypi(String version, {bool yanked = false}) => {
+  'info': {'version': version, 'yanked': yanked},
+};
 
 void main() {
   test('npx and uvx agents in the registry order, npx where both are', () {
@@ -150,6 +176,7 @@ void main() {
         ],
       },
       fetched: '2026-12-02',
+      latest: _listed,
     );
     expect(code, 1);
     expect(
@@ -167,6 +194,7 @@ void main() {
       port: port,
       registry: _fixture(),
       fetched: '2026-12-02',
+      latest: _listed,
       dart: failing.path,
     );
     expect(code, 1);
@@ -197,6 +225,7 @@ void main() {
         ],
       },
       fetched: '2026-12-02',
+      latest: _listed,
     );
     expect(code, 0);
     final text = File(p.join(port, 'lib/registry.dart')).readAsStringSync();
@@ -225,6 +254,7 @@ void main() {
       port: port.path,
       registry: _fixture(),
       fetched: '2026-12-02',
+      latest: _listed,
     );
     expect(code, 0);
     final written = File(p.join(port.path, 'lib/registry.dart'));
@@ -249,6 +279,7 @@ void main() {
       port: port.path,
       registry: {'agents': 'none'},
       fetched: '2026-12-02',
+      latest: _listed,
     );
     expect(code, 1);
     expect(File(p.join(port.path, 'lib/registry.dart')).existsSync(), isFalse);
@@ -284,6 +315,7 @@ void main() {
         port: port.path,
         registry: registry,
         fetched: fetched,
+        latest: _listed,
       ),
       0,
     );
@@ -291,5 +323,149 @@ void main() {
       File(p.join(port.path, 'lib/registry.dart')).readAsStringSync(),
       File('lib/registry.dart').readAsStringSync(),
     );
+  });
+
+  group('latest stable release', () {
+    Frozen agent(String runner, String package, String version) => (
+      id: 'x',
+      name: 'X',
+      runner: runner,
+      package: package,
+      version: version,
+      args: const [],
+      env: const {},
+      website: null,
+      repository: null,
+    );
+
+    test("npm's latest tag is pinned past a registry that lags, a scoped "
+        'package asked by its whole name', () async {
+      final (url, asked) = await _index({
+        '/@scope/agent/latest': {'version': '2.0.0'},
+      });
+      final client = http.Client();
+      addTearDown(client.close);
+      expect(
+        await latestStable(client, npm: url)(
+          agent('npx', '@scope/agent', '1.2.3'),
+        ),
+        '2.0.0',
+      );
+      expect(asked, ['/@scope/agent/latest']);
+    });
+
+    test(
+      "npm's latest tag is pinned under a registry ahead on a prerelease",
+      () async {
+        final (url, _) = await _index({
+          '/agent/latest': {'version': '1.0.116'},
+        });
+        final client = http.Client();
+        addTearDown(client.close);
+        expect(
+          await latestStable(client, npm: url)(
+            agent('npx', 'agent', '1.0.118'),
+          ),
+          '1.0.116',
+        );
+      },
+    );
+
+    for (final body in <Object?>[
+      {'version': '1.1.0-alpha.1'},
+      {'version': 'latest'},
+      {'name': 'agent'},
+      null,
+    ]) {
+      test("npm's answer $body is refused, not pinned", () async {
+        final (url, _) = await _index({'/agent/latest': ?body});
+        final client = http.Client();
+        addTearDown(client.close);
+        await expectLater(
+          latestStable(client, npm: url)(agent('npx', 'agent', '1.0.0')),
+          throwsA(isA<FormatException>()),
+        );
+      });
+    }
+
+    for (final version in ['0.11.2', '0.11.2.post1', '1!1.0']) {
+      test("PyPI's latest release $version is pinned past a registry that "
+          'lags', () async {
+        final (url, asked) = await _index({'/py-agent/json': _pypi(version)});
+        final client = http.Client();
+        addTearDown(client.close);
+        expect(
+          await latestStable(client, pypi: url)(
+            agent('uvx', 'py-agent', '0.10.66'),
+          ),
+          version,
+        );
+        expect(asked, ['/py-agent/json']);
+      });
+    }
+
+    for (final (version, yanked) in [
+      ('1.0rc1', false),
+      ('1.0.dev2', false),
+      ('1.0a1', false),
+      ('1.0+local', false),
+      ('0.9', true),
+    ]) {
+      test("PyPI's latest release $version${yanked ? ', yanked,' : ''} is "
+          'refused: the project has no stable release', () async {
+        final (url, _) = await _index({
+          '/py-agent/json': _pypi(version, yanked: yanked),
+        });
+        final client = http.Client();
+        addTearDown(client.close);
+        await expectLater(
+          latestStable(client, pypi: url)(agent('uvx', 'py-agent', '0.9')),
+          throwsA(isA<FormatException>()),
+        );
+      });
+    }
+
+    test('the file holds each latest stable release, and an index that '
+        'fails leaves it as it was', () async {
+      final (npm, _) = await _index({
+        '/@scope/scoped-acp/latest': {'version': '1.3.0'},
+        '/both/latest': {'version': '0.1.0'},
+      });
+      final (pypi, _) = await _index({
+        '/py-eq/json': _pypi('0.11.2'),
+        '/py-at/json': _pypi('0.1.43'),
+      });
+      final client = http.Client();
+      addTearDown(client.close);
+      final port = portWith('// before\n');
+      final file = File(p.join(port, 'lib/registry.dart'));
+      final failing = await writeRegistry(
+        port: port,
+        registry: _fixture(),
+        fetched: '2026-12-22',
+        latest: latestStable(client, npm: npm, pypi: npm),
+      );
+      expect(failing, 1);
+      expect(file.readAsStringSync(), '// before\n');
+      final code = await writeRegistry(
+        port: port,
+        registry: _fixture(),
+        fetched: '2026-12-22',
+        latest: latestStable(client, npm: npm, pypi: pypi),
+      );
+      expect(code, 0);
+      final pins = [
+        for (final found in RegExp(
+          r"package: '([^']+)',\s*version: '([^']+)'",
+        ).allMatches(file.readAsStringSync()))
+          '${found[1]}@${found[2]}',
+      ];
+      expect(pins, [
+        '@scope/scoped-acp@1.3.0',
+        'both@0.1.0',
+        'py-eq@0.11.2',
+        'py-at@0.1.43',
+      ]);
+    });
   });
 }

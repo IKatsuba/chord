@@ -92,6 +92,47 @@ void main() {
     expect(File(out).existsSync(), isFalse);
   });
 
+  test(
+    'node finds the unit table under any minified name, up to the brace '
+    'that closes it at a line start',
+    () async {
+      installed(pinned);
+      // The shape of 0.4.1's bundle: the table follows a list, under a name
+      // the minifier picks, and more declarations follow it.
+      File(p.join(package, 'dist', 'index.js'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+const b = [
+  { id: "x", name: "X", models: [] }
+], ie = {
+  audio_seconds: {
+    dimensions: { family: "durations" },
+    per: 3600
+  },
+  input_tokens: {
+    per: 1e6
+  }
+}, z = "upgrade";
+class Z {}
+function Ce() {
+  return b;
+}
+export { Ce as waitForUpdate };
+''');
+      final code = await generatePrices(package: package, out: out);
+      expect(code, 0);
+      expect(
+        File(out).readAsStringSync(),
+        contains(
+          '{"units":{"audio_seconds":{"dimensions":{"family":"durations"},'
+          '"per":3600},"input_tokens":{"per":1000000}},'
+          '"providers":[{"id":"x","models":[]}]}',
+        ),
+      );
+    },
+    skip: Process.runSync('which', ['node']).exitCode == 0 ? false : 'no node',
+  );
+
   test('without --package it says how to run it', () {
     final run = Process.runSync(Platform.resolvedExecutable, [
       'run',

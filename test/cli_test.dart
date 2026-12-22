@@ -1,5 +1,6 @@
 import 'package:chord/agents.dart';
 import 'package:chord/cli.dart';
+import 'package:chord/registry.dart';
 import 'package:chord/version.dart';
 import 'package:test/test.dart';
 
@@ -124,7 +125,7 @@ void main() {
       expect(start.command, [
         'npx',
         '-y',
-        '@augmentcode/auggie@0.37.0',
+        '@augmentcode/auggie@${registryAgents.firstWhere((a) => a.id == 'auggie').version}',
         '--acp',
       ]);
       expect(start.env, same(agent.start.env));

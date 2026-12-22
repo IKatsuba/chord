@@ -264,10 +264,10 @@ art without a frame. Team and proposal fixtures live beside the tool in
 ## Pinned data
 
 The data generators use `node` on PATH. Install
-`@pydantic/genai-prices@0.2.3` in a scratch directory, then pass its package
+`@pydantic/genai-prices@0.4.1` in a scratch directory, then pass its package
 folder to `dart run tool/genai_prices.dart --package <dir>` to regenerate
 `lib/session/price_data.dart`. The package folder is required; a version
-other than 0.2.3 is refused.
+other than 0.4.1 is refused.
 
 `dart run tool/currency_symbols.dart` regenerates the currency signs and
 their recorded test fixture from Node's `Intl`. It requires ICU 78.1

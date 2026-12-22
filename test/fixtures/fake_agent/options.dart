@@ -96,6 +96,11 @@ final modelParameters = _flag(
 /// (CHD-669).
 final codexSpeed = _flag('--codex-speed', 'CHORD_FAKE_CODEX_SPEED');
 
+/// claude-agent-acp 0.119.1's model rows for Opus 5.6 and Sonnet 5.6, as a
+/// session there lists them, with each row's efforts and fast option
+/// (CHD-670).
+final claudeModels = _flag('--claude-models', 'CHORD_FAKE_CLAUDE_MODELS');
+
 final noModes = _flag('--no-modes', 'CHORD_FAKE_NO_MODES');
 
 /// A stop of a Claude subagent alone is held until a test lets it go.

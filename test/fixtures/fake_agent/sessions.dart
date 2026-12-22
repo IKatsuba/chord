@@ -74,15 +74,26 @@ const _astraEfforts = [
   {'value': 'persistent', 'name': 'Persistent'},
 ];
 
+/// The six efforts claude-agent-acp 0.119.1 lists for Opus 5.5, Opus 5.6
+/// and Sonnet 5.6 alike, `default` first (CHD-670).
+const _claudeEfforts = [
+  {'value': 'default', 'name': 'Default'},
+  ..._largeEfforts,
+];
+
 /// The efforts [model] offers.
 List<Map<String, String>> effortsOf(String model) {
+  if (claudeModels) return _claudeEfforts;
   if (model == astra) return _astraEfforts;
   if (!modelParameters) return availableEfforts;
   return model == firstModel ? _largeEfforts : availableEfforts.sublist(0, 2);
 }
 
 /// Whether [model] offers a fast option.
-bool hasFast(String model) => modelParameters && model == firstModel;
+/// With `--claude-models`, as claude-agent-acp 0.119.1 lists them: the
+/// `default` row, Opus 5.5, has it; Opus 5.6 and Sonnet 5.6 have none.
+bool hasFast(String model) =>
+    claudeModels ? model == 'default' : modelParameters && model == firstModel;
 
 const fastValues = [
   {'value': 'off', 'name': 'Off'},
@@ -106,7 +117,26 @@ List<Map<String, String>> speedsOf(String model) {
 }
 
 /// The models every session offers, the first in use until switched.
-final List<Map<String, String>> availableModels = tokensOnly
+final List<Map<String, String>> availableModels = claudeModels
+    ? [
+        // As claude-agent-acp 0.119.1 lists them, in its order (CHD-670).
+        {
+          'value': 'default',
+          'name': 'Default (recommended)',
+          'description': 'Opus 5.5',
+        },
+        {
+          'value': 'opus',
+          'name': 'Opus 5.6',
+          'description': 'For complex work and everyday tasks',
+        },
+        {
+          'value': 'sonnet',
+          'name': 'Sonnet 5.6',
+          'description': 'Most efficient for simpler tasks',
+        },
+      ]
+    : tokensOnly
     ? [
         {'value': 'gpt-5.3-codex', 'name': 'GPT-5.3 Codex'},
         {'value': 'claude-haiku-4-5', 'name': 'Claude Haiku 4.5'},
@@ -227,7 +257,18 @@ List<Map<String, Object?>> configOptions(String sessionId) {
         'currentValue': efforts[sessionId] ?? 'medium',
         'options': effortsOf(model),
       },
-    if (hasFast(model))
+    if (hasFast(model) && claudeModels)
+      {
+        // As claude-agent-acp 0.119.1 sends it, unmarked.
+        'id': 'fast',
+        'name': 'Fast mode',
+        'description': 'Faster responses on supported models',
+        'category': 'speed',
+        'type': 'select',
+        'currentValue': fasts[sessionId] ?? 'off',
+        'options': fastValues,
+      }
+    else if (hasFast(model))
       {
         'id': 'fast',
         'name': 'Fast',

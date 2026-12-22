@@ -5249,19 +5249,20 @@ claude-agent-acp still logs "Unexpected case" for Claude Code's
 `task_summary` and `post_turn_summary` messages at 0.118.0 (upstream
 issue #1532); it is a stderr line only, and chord has nothing to change.
 
-## CHD-670: adapters at their latest stable release; grok held
+## CHD-670: every adapter at its latest stable release (Q478)
 
-Every registry agent moved to the ACP Registry's pin of 2026-12-22,
-with claude-agent-acp at 0.119.0 and codex-acp at 2.16.1. The lead chose
-that chord follows the registry except where its pin is not a stable npm
-release; then the last stable registry pin stays. The registry pinned
-@xai-official/grok 1.0.118, which npm tags `alpha` (latest 1.0.116), so
-grok stays at 1.0.114 in `lib/registry.dart`. The file carries no comment
-for it, because the tool's own round-trip test holds the file to what the
-tool writes; a later refresh must keep the hold by hand until the registry
-pins a stable release. Where the registry lags npm, chord follows the
-registry, as in CHD-669; that is put to the owner as Q478 and this entry
-is to be settled by the answer.
+The owner chose (Q478) that every agent chord launches runs its latest
+stable release, none at a preview. `tool/registry.dart` takes each
+agent's name, launch words and environment from the ACP Registry as
+before, but pins its package at the latest stable release on its own
+index: npm's `latest` tag, refused when it is a prerelease, or PyPI's
+newest final release with a file not yanked. The version the registry
+lists no longer decides, so a registry that lags or lists a prerelease
+cannot move a pin; resolution is automatic, with no list kept by hand.
+On 2026-12-22 that pinned grok at 1.0.116 (the registry listed 1.0.118,
+an npm alpha) and seven agents past the registry's lagging versions.
+No pub.dev package orders PEP 440 versions, so the tool orders PyPI's
+final and post releases itself.
 
 Qwen Code's registry entry dropped `--experimental-skills`: from 0.30.3
 the flag is hidden and ignored, as skills are on by default.

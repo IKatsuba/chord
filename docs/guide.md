@@ -1922,10 +1922,10 @@ starts, including `open_agent` children and team members with the same
 agent name. Other agents keep their MCP settings from the files.
 
 `chord agents` lists the agents the [ACP Registry](https://agentclientprotocol.com/registry)
-offers through npx or uvx, with all pins refreshed together: `claude` and
-`codex` for Claude's and Codex's adapters, `kimi` for Kimi Code, the rest by
-registry id, including `bob` and `github-copilot-cli` (GitHub Copilot). It
-starts one as `npx -y <package>@<version>` or `uvx <package>@<version>`, so
+offers through npx or uvx: `claude` and `codex` for their adapters, `kimi`
+for Kimi Code, the rest by registry id. Pins refresh together to each
+package index's latest stable release and stay fixed until chord updates.
+It starts one as `npx -y <package>@<version>` or `uvx <package>@<version>`;
 `npx` or `uvx` must be on your `PATH`.
 
 Some agents ship their own CLI, which speaks ACP itself: `autohand`,

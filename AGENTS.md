@@ -309,11 +309,11 @@ dart run benchmark/picker.dart --count=2000
 # Resume, keys, Home/End, idle measuring, scroll capacity and memory:
 dart run benchmark/window_frames.dart --turns=20,150,300
 # --turns selects session sizes (default above); --json gives structured output.
-# Data generators use Node; install @pydantic/genai-prices 0.2.3 first:
+# Data generators use Node; install @pydantic/genai-prices 0.4.1 first:
 dart run tool/genai_prices.dart \
   --package node_modules/@pydantic/genai-prices
 dart run tool/currency_symbols.dart # Node with ICU 78.1
-# lib/registry.dart from the ACP Registry, over the network:
+# lib/registry.dart: ACP launch data, latest stable npm/PyPI pins:
 dart run tool/registry.dart
 dart run benchmark/record_scan.dart # generated records
 # Record scan flags: --files=N --big-count=N --big-mb=N --runs=N;
@@ -767,7 +767,7 @@ tool/agents.dart nested work, launches and messages
 tool/children.dart open agents, their states and the list
 tool/genai_prices.dart pinned pricing from --package <dir>, read with Node
 tool/currency_symbols.dart pinned currency signs from Node's Intl
-tool/registry.dart lib/registry.dart from the ACP Registry, exact pins
+tool/registry.dart ACP launch data, each pin at its index's latest stable
 test/kept_test.dart future identity and cross-zone outcomes
 test/leave_zones_compile_test.dart failed-close SIGHUP/ACP exit
 test/acp/     in-memory, scripted-child and fake ACP tests

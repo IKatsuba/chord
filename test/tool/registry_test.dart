@@ -32,10 +32,10 @@ Future<(Uri, List<String>)> _index(Map<String, Object?> bodies) async {
   return (Uri.parse('http://127.0.0.1:${server.port}/'), asked);
 }
 
-/// One PyPI release's files, yanked or not.
-List<Object?> _files({bool yanked = false}) => [
-  {'filename': 'x.whl', 'yanked': yanked},
-];
+/// PyPI's JSON for a project whose latest release is [version].
+Map<String, Object?> _pypi(String version, {bool yanked = false}) => {
+  'info': {'version': version, 'yanked': yanked},
+};
 
 void main() {
   test('npx and uvx agents in the registry order, npx where both are', () {
@@ -388,66 +388,42 @@ void main() {
       });
     }
 
-    test("PyPI's newest final release with a file not yanked is pinned, a "
-        'post release after its release', () async {
-      final (url, asked) = await _index({
-        '/py-agent/json': {
-          'info': {'version': '0.12.0'},
-          'releases': {
-            '0.9': _files(),
-            '0.10.66': _files(),
-            '0.11.2': _files(),
-            '0.11.2.post1': _files(),
-            '0.11.3rc1': _files(),
-            '0.11.4.dev2': _files(),
-            '0.12.0': _files(yanked: true),
-            '0.13': <Object?>[],
-          },
-        },
+    for (final version in ['0.11.2', '0.11.2.post1', '1!1.0']) {
+      test("PyPI's latest release $version is pinned past a registry that "
+          'lags', () async {
+        final (url, asked) = await _index({'/py-agent/json': _pypi(version)});
+        final client = http.Client();
+        addTearDown(client.close);
+        expect(
+          await latestStable(client, pypi: url)(
+            agent('uvx', 'py-agent', '0.10.66'),
+          ),
+          version,
+        );
+        expect(asked, ['/py-agent/json']);
       });
-      final client = http.Client();
-      addTearDown(client.close);
-      expect(
-        await latestStable(client, pypi: url)(
-          agent('uvx', 'py-agent', '0.10.66'),
-        ),
-        '0.11.2.post1',
-      );
-      expect(asked, ['/py-agent/json']);
-    });
+    }
 
-    test('a release number orders as numbers, padded with zeros', () async {
-      final (url, _) = await _index({
-        '/py-agent/json': {
-          'releases': {
-            '0.9.10': _files(),
-            '0.10': _files(),
-            '0.10.0.1': _files(),
-          },
-        },
+    for (final (version, yanked) in [
+      ('1.0rc1', false),
+      ('1.0.dev2', false),
+      ('1.0a1', false),
+      ('1.0+local', false),
+      ('0.9', true),
+    ]) {
+      test("PyPI's latest release $version${yanked ? ', yanked,' : ''} is "
+          'refused: the project has no stable release', () async {
+        final (url, _) = await _index({
+          '/py-agent/json': _pypi(version, yanked: yanked),
+        });
+        final client = http.Client();
+        addTearDown(client.close);
+        await expectLater(
+          latestStable(client, pypi: url)(agent('uvx', 'py-agent', '0.9')),
+          throwsA(isA<FormatException>()),
+        );
       });
-      final client = http.Client();
-      addTearDown(client.close);
-      expect(
-        await latestStable(client, pypi: url)(agent('uvx', 'py-agent', '0.9')),
-        '0.10.0.1',
-      );
-    });
-
-    test('a PyPI package with only prereleases and yanked releases is '
-        'refused', () async {
-      final (url, _) = await _index({
-        '/py-agent/json': {
-          'releases': {'1.0rc1': _files(), '0.9': _files(yanked: true)},
-        },
-      });
-      final client = http.Client();
-      addTearDown(client.close);
-      await expectLater(
-        latestStable(client, pypi: url)(agent('uvx', 'py-agent', '1.0rc1')),
-        throwsA(isA<FormatException>()),
-      );
-    });
+    }
 
     test('the file holds each latest stable release, and an index that '
         'fails leaves it as it was', () async {
@@ -456,12 +432,8 @@ void main() {
         '/both/latest': {'version': '0.1.0'},
       });
       final (pypi, _) = await _index({
-        '/py-eq/json': {
-          'releases': {'0.10.66': _files(), '0.11.2': _files()},
-        },
-        '/py-at/json': {
-          'releases': {'0.1.43': _files(), '0.1.44rc1': _files()},
-        },
+        '/py-eq/json': _pypi('0.11.2'),
+        '/py-at/json': _pypi('0.1.43'),
       });
       final client = http.Client();
       addTearDown(client.close);

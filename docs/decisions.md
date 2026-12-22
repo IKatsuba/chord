@@ -5255,14 +5255,14 @@ The owner chose (Q478) that every agent chord launches runs its latest
 stable release, none at a preview. `tool/registry.dart` takes each
 agent's name, launch words and environment from the ACP Registry as
 before, but pins its package at the latest stable release on its own
-index: npm's `latest` tag, refused when it is a prerelease, or PyPI's
-newest final release with a file not yanked. The version the registry
-lists no longer decides, so a registry that lags or lists a prerelease
-cannot move a pin; resolution is automatic, with no list kept by hand.
-On 2026-12-22 that pinned grok at 1.0.116 (the registry listed 1.0.118,
-an npm alpha) and seven agents past the registry's lagging versions.
-No pub.dev package orders PEP 440 versions, so the tool orders PyPI's
-final and post releases itself.
+index: npm's `latest` tag, or PyPI's `info.version`, which PyPI orders
+not yanked first, then final, then by PEP 440; either is refused when it
+is a prerelease or yanked, which means the project has no stable
+release. The version the registry lists no longer decides, so a registry
+that lags or lists a prerelease cannot move a pin; resolution is
+automatic, with no list kept by hand. On 2026-12-22 that pinned grok at
+1.0.116 (the registry listed 1.0.118, an npm alpha) and seven agents
+past the registry's lagging versions.
 
 Qwen Code's registry entry dropped `--experimental-skills`: from 0.30.3
 the flag is hidden and ignored, as skills are on by default.

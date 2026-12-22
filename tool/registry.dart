@@ -1,7 +1,8 @@
 /// Rewrites lib/registry.dart from the ACP Registry's npx and uvx agents:
 /// their names, launch words and environment as the registry gives them,
 /// each package at its latest stable release on its own index (npm's
-/// `latest` tag, PyPI's newest final release not yanked), not at the
+/// `latest` tag, PyPI's `info.version`, each refused when it is a
+/// prerelease or yanked), not at the
 /// version the registry lists, which may lag or be a prerelease (Q478).
 /// Run from anywhere:
 ///
@@ -67,8 +68,8 @@ Future<void> main() async {
 typedef Latest = Future<String> Function(Frozen agent);
 
 /// Asks [npm] or [pypi] through [client] for an agent's latest stable
-/// release: npm's `latest` tag when it is no prerelease, or PyPI's newest
-/// final release with a file not yanked. Throws [FormatException] when the
+/// release: npm's `latest` tag or PyPI's latest release, each when it is
+/// neither a prerelease nor yanked. Throws [FormatException] when the
 /// index fails or has none.
 Latest latestStable(http.Client client, {Uri? npm, Uri? pypi}) =>
     (agent) async {
@@ -102,38 +103,19 @@ String? _npmLatest(Object? json) => switch (json) {
   _ => null,
 };
 
-/// A final PEP 440 release in its normal form, a post release included:
-/// no epoch, no pre, dev or local part.
-final _pythonFinal = RegExp(r'^(\d+(?:\.\d+)*)(?:\.post(\d+))?$');
+/// A final PEP 440 release in its normal form, an epoch or a post release
+/// included: no pre, dev or local part.
+final _pythonFinal = RegExp(r'^(\d+!)?\d+(\.\d+)*(\.post\d+)?$');
 
-String? _pypiLatest(Object? json) {
-  if (json case {'releases': final Map<String, Object?> releases}) {
-    String? best;
-    for (final MapEntry(key: version, value: files) in releases.entries) {
-      final available =
-          files is List &&
-          files.any((file) => file is Map && file['yanked'] != true);
-      if (!available || !_pythonFinal.hasMatch(version)) continue;
-      if (best == null || _pythonCompare(version, best) > 0) best = version;
-    }
-    return best;
-  }
-  return null;
-}
-
-/// Orders two [_pythonFinal] versions as PEP 440 does: release numbers
-/// padded with zeros, then a post release after the release it follows.
-int _pythonCompare(String a, String b) {
-  final (x, y) = (_pythonFinal.firstMatch(a)!, _pythonFinal.firstMatch(b)!);
-  final (xs, ys) = (x[1]!.split('.'), y[1]!.split('.'));
-  for (var i = 0; i < xs.length || i < ys.length; i++) {
-    final order = BigInt.parse(
-      i < xs.length ? xs[i] : '0',
-    ).compareTo(BigInt.parse(i < ys.length ? ys[i] : '0'));
-    if (order != 0) return order;
-  }
-  return BigInt.parse(x[2] ?? '-1').compareTo(BigInt.parse(y[2] ?? '-1'));
-}
+/// PyPI's own latest release, `info.version`: it puts releases not yanked
+/// first, then final ones, then orders by PEP 440, so it is a prerelease or
+/// yanked only when the project has nothing else, which is refused.
+String? _pypiLatest(Object? json) => switch (json) {
+  {'info': {'version': final String version, 'yanked': false}}
+      when _pythonFinal.hasMatch(version) =>
+    version,
+  _ => null,
+};
 
 /// Writes lib/registry.dart under the repository [port] from [registry],
 /// fetched on [fetched], each package at the version [latest] answers, and

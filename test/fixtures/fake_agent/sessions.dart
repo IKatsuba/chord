@@ -63,8 +63,20 @@ const _largeEfforts = [
   {'value': 'max', 'name': 'Max'},
 ];
 
+/// GPT-6.3 Astra as codex-acp 2.16.1 lists it with `--codex-speed`:
+/// codex 0.178.0's default model, with Standard and Fast but no Ultrafast,
+/// and seven efforts, `persistent` the first of its kind (CHD-670).
+const astra = 'gpt-6.3-astra';
+
+const _astraEfforts = [
+  ..._largeEfforts,
+  {'value': 'ultra', 'name': 'Ultra'},
+  {'value': 'persistent', 'name': 'Persistent'},
+];
+
 /// The efforts [model] offers.
 List<Map<String, String>> effortsOf(String model) {
+  if (model == astra) return _astraEfforts;
   if (!modelParameters) return availableEfforts;
   return model == firstModel ? _largeEfforts : availableEfforts.sublist(0, 2);
 }
@@ -88,7 +100,8 @@ List<Map<String, String>> speedsOf(String model) {
   return [
     {'value': 'off', 'name': 'Standard'},
     if (model != 'fake-standard') {'value': 'fast', 'name': 'Fast'},
-    if (model != 'fake-small') {'value': 'ultrafast', 'name': 'Ultrafast'},
+    if (model != 'fake-small' && model != astra)
+      {'value': 'ultrafast', 'name': 'Ultrafast'},
   ];
 }
 
@@ -106,6 +119,8 @@ final List<Map<String, String>> availableModels = tokensOnly
         {'value': 'fake-small', 'name': 'Fake Small'},
         // Ultrafast without Fast, with `--codex-speed`.
         if (codexSpeed) {'value': 'fake-standard', 'name': 'Fake Standard'},
+        // codex-acp names it by its display name without the `GPT-`.
+        if (codexSpeed) {'value': astra, 'name': '6.3 Astra'},
       ];
 
 final String firstModel = availableModels.isEmpty

@@ -7,8 +7,10 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chord/session/agent_state.dart';
 import 'package:chord/session/config.dart';
 import 'package:chord/session/conversation.dart';
+import 'package:chord/session/efforts.dart';
 import 'package:chord/session/session.dart';
 import 'package:test/test.dart';
 
@@ -130,4 +132,49 @@ void main() {
       ('Fast mode on for Fake Small', false),
     ]);
   }, skip: skip);
+
+  test(
+    "GPT-6.3 Astra, as codex-acp 2.16.1 offers it: /fast toggles "
+    'Standard and Fast, and its efforts reach persistent (CHD-670)',
+    () async {
+      final (:conversation, :events) = await _up();
+      AgentState state() => [
+        for (final event in events)
+          if (event is Connected)
+            event.state
+          else if (event is AgentStateChanged)
+            event.state,
+      ].last;
+
+      await conversation.setModel('gpt-6.3-astra');
+      final speed = optionsFromConfigOptions(
+        state().configOptions,
+      ).firstWhere((option) => option.id == 'fast-mode');
+      expect([for (final v in speed.values) v.value], ['off', 'fast']);
+
+      var from = events.length;
+      await conversation.toggleFast('codex', 'fast-mode');
+      expect(_speed(events), 'fast');
+      expect(_notes(events, from), [
+        ('Setting Speed to Fast…', false),
+        ('Fast mode on for 6.3 Astra', false),
+      ]);
+      from = events.length;
+      await conversation.toggleFast('codex', 'fast-mode');
+      expect(_speed(events), 'off');
+      expect(_notes(events, from), [
+        ('Setting Speed to Standard…', false),
+        ('Fast mode off for 6.3 Astra', false),
+      ]);
+
+      final efforts = effortsFrom(state().configOptions)!;
+      expect(
+        [for (final e in efforts.available) e.name],
+        ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultra', 'Persistent'],
+      );
+      await conversation.setOption(efforts.option, 'persistent');
+      expect(effortsFrom(state().configOptions)!.current, 'persistent');
+    },
+    skip: skip,
+  );
 }

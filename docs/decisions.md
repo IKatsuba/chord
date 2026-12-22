@@ -5248,3 +5248,27 @@ can take it back, until the calls end.
 claude-agent-acp still logs "Unexpected case" for Claude Code's
 `task_summary` and `post_turn_summary` messages at 0.118.0 (upstream
 issue #1532); it is a stderr line only, and chord has nothing to change.
+
+## CHD-670: adapters at their latest stable release; grok held
+
+Every registry agent moved to the ACP Registry's pin of 2026-12-22,
+with claude-agent-acp at 0.119.0 and codex-acp at 2.16.1. The lead chose
+that chord follows the registry except where its pin is not a stable npm
+release; then the last stable registry pin stays. The registry pinned
+@xai-official/grok 1.0.118, which npm tags `alpha` (latest 1.0.116), so
+grok stays at 1.0.114 in `lib/registry.dart`. The file carries no comment
+for it, because the tool's own round-trip test holds the file to what the
+tool writes; a later refresh must keep the hold by hand until the registry
+pins a stable release. Where the registry lags npm, chord follows the
+registry, as in CHD-669.
+
+Qwen Code's registry entry dropped `--experimental-skills`: from 0.30.3
+the flag is hidden and ignored, as skills are on by default.
+
+claude-agent-acp 0.119.0 sends Claude's narration between tool calls as
+`agent_message_chunk`, part of the reply, and sends each thinking block
+whole once its signature arrives, no longer delta by delta. codex-acp
+2.16.1 sends the command Codex runs, shell wrapper included, as a
+command approval's `rawInput.command`, so chord's request shows
+`/bin/zsh -lc '…'` where it showed the bare command; titles still drop
+the wrapper.

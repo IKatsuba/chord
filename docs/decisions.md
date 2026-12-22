@@ -5260,7 +5260,8 @@ grok stays at 1.0.114 in `lib/registry.dart`. The file carries no comment
 for it, because the tool's own round-trip test holds the file to what the
 tool writes; a later refresh must keep the hold by hand until the registry
 pins a stable release. Where the registry lags npm, chord follows the
-registry, as in CHD-669.
+registry, as in CHD-669; that is put to the owner as Q478 and this entry
+is to be settled by the answer.
 
 Qwen Code's registry entry dropped `--experimental-skills`: from 0.30.3
 the flag is hidden and ignored, as skills are on by default.

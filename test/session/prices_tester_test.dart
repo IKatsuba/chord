@@ -3,6 +3,61 @@ import 'package:clock/clock.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('tester: Sonnet 5.6 full-window pricing', () {
+    for (final (input, expected) in [
+      (200000, 0.41),
+      (200001, 0.410002),
+      (1000000, 2.01),
+    ]) {
+      test('input and output rates stay flat at $input input tokens', () {
+        withClock(Clock.fixed(DateTime.utc(2026, 12, 22)), () {
+          expect(
+            turnCost('claude-sonnet-5-6', {
+              'inputTokens': input,
+              'outputTokens': 1000,
+            }),
+            closeTo(expected, 1e-12),
+          );
+        });
+      });
+    }
+
+    test('aliases retain context and separate cache rates', () {
+      withClock(Clock.fixed(DateTime.utc(2026, 12, 22)), () {
+        for (final model in [
+          'claude-sonnet-5-6',
+          'claude-sonnet-5-6[1m]',
+          'claude-sonnet-5-6-20261222',
+        ]) {
+          for (final tokens in [
+            {
+              'inputTokens': 100000,
+              'outputTokens': 1000,
+              'cachedReadTokens': 10000,
+              'cachedWriteTokens': 2000,
+              'totalTokens': 101000,
+            },
+            {
+              'inputTokens': 88000,
+              'outputTokens': 1000,
+              'cachedReadTokens': 10000,
+              'cachedWriteTokens': 2000,
+            },
+          ]) {
+            // $2 input, $10 output, $0.10 cache read and $2.50 cache write.
+            expect(
+              turnCost(model, tokens),
+              closeTo(0.192, 1e-12),
+              reason: model,
+            );
+          }
+          expect(contextWindow(model), 1000000, reason: model);
+          expect(turnCost(model, const {}), 0, reason: model);
+        }
+      });
+    });
+  });
+
   group('tester: refreshed model pricing boundaries', () {
     for (final (input, expected) in [(272000, 2.144), (272001, 4.268016)]) {
       test('Astra cache and output rates at $input input tokens', () {

@@ -113,6 +113,26 @@ void main() {
     });
   });
 
+  test("codex-acp 2.16.1's GPT-6.3 Astra and Claude Opus 5.6 cost as "
+      'genai-prices 0.4.1 prices them (CHD-670)', () {
+    withClock(Clock.fixed(DateTime.utc(2026, 12, 22)), () {
+      const small = {'inputTokens': 100000, 'outputTokens': 10000};
+      // $8 in and $40 out a million below 272k input, $16 and $60 above.
+      expect(turnCost('gpt-6.3-astra', small), closeTo(1.2, 1e-12));
+      expect(
+        turnCost('gpt-6.3-astra', {
+          'inputTokens': 300000,
+          'outputTokens': 1000,
+        }),
+        closeTo(4.86, 1e-12),
+      );
+      expect(contextWindow('gpt-6.3-astra'), 1050000);
+      // $4 in and $20 out a million.
+      expect(turnCost('claude-opus-5-6', small), closeTo(0.6, 1e-12));
+      expect(contextWindow('claude-opus-5-6'), 1000000);
+    });
+  });
+
   test('the context after a turn is what went in and came out, as priced', () {
     expect([for (final t in tokens) contextFrom(t)], _probe['contexts']);
   });

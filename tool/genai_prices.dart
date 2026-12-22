@@ -1,6 +1,6 @@
 /// Writes lib/session/price_data.dart from an installed copy of
 /// @pydantic/genai-prices at the version the port pins, read with Node.
-/// Install it anywhere (`npm install @pydantic/genai-prices@0.2.3` in a
+/// Install it anywhere (`npm install @pydantic/genai-prices@0.4.1` in a
 /// scratch directory), then, from anywhere, with that copy's folder:
 ///
 /// ```sh
@@ -18,11 +18,13 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-/// The version the original pins; the generator refuses any other.
-const pinned = '0.2.3';
+/// The version the port pins; the generator refuses any other.
+const pinned = '0.4.1';
 
 /// What Node runs: the package's providers, as `waitForUpdate` gives them,
-/// and its unit table, which the bundle keeps unexported as `ee`.
+/// and its unit table, which the bundle keeps unexported under a minified
+/// name that changes between releases: the object, first key
+/// `audio_seconds`, that follows a list, up to its closing brace.
 const _dump = r'''
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -30,9 +32,11 @@ const dir = process.argv[2];
 const mod = await import(pathToFileURL(`${dir}/dist/index.js`).href);
 const providers = await mod.waitForUpdate();
 const text = readFileSync(`${dir}/dist/index.js`, 'utf8');
-const start = text.indexOf('], ee = {') + 8;
-const end = text.indexOf('};\nclass te', start) + 1;
-if (start < 8 || end < 1) throw new Error('unit table not found');
+const found = /\], [A-Za-z_$][\w$]* = \{\n  audio_seconds:/.exec(text);
+if (!found) throw new Error('unit table not found');
+const start = found.index + found[0].indexOf('{');
+const end = text.indexOf('\n}', start) + 2;
+if (end < 2) throw new Error('unit table not closed');
 const units = (0, eval)('(' + text.slice(start, end) + ')');
 process.stdout.write(JSON.stringify({ units, providers }));
 ''';

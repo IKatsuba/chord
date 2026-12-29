@@ -1,0 +1,5 @@
+# A runner of GitHub's own, not self-hosted: actionlint 1.7.7 is older than
+# this label and takes names it does not know only from this list.
+self-hosted-runner:
+  labels:
+    - macos-26

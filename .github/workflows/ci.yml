@@ -31,7 +31,7 @@ jobs:
           - system: linux-arm64
             runner: ubuntu-24.04-arm
           - system: darwin-arm64
-            runner: macos-15
+            runner: macos-26
     steps:
       - uses: actions/checkout@v5
         with:

@@ -25,6 +25,9 @@ If signing fails, stop and report it. Never push or publish.
 
 - Write in English. Keep private paths, keys and machine names out of the
   tree. Comments explain why. Match the layout nearby. Blood has no formatter.
+- Write tools kept in the repository in Blood. Use Deno for temporary scripts
+  and scripts outside the repository. CHD-863 moves the remaining Deno tools
+  to Blood.
 - Try `std` and Blood's packages first. If one falls short, take the options
   to the owner before writing a workaround. Keep copyright and licence
   notices at the head of every file derived from another source.
@@ -39,7 +42,7 @@ If signing fails, stop and report it. Never push or publish.
 ## Build
 
 Run from the repository root with Blood 0.0.25 on an Apple silicon Mac.
-See `TARGETS` in `tool/release.ts` for the minimum system versions.
+See `targets()` in `tool/dev/targets.blood` for the minimum system versions.
 `build` and `pack` refuse binaries that require a newer system.
 
 - macOS 15 or later on arm64 and x64, with Blood's default processor
@@ -61,6 +64,24 @@ blood build chord.main -o build/chord
 blood build fake.main -o build/chord-fake
 blood check && blood lint             # when the unit is finished
 ```
+
+Run the project's `dev` CLI with `blood run dev.main -- <command>`.
+
+- `chord [--fake] [--qa [name]] [args...]` builds in `build/dev/` and runs
+  chord from source. Put these options before chord's own arguments.
+  `--fake` uses the scripted agent in `tool/live/agent.ts` (needs Deno)
+  and keeps state and settings in `/tmp/chord-fake.state` and
+  `/tmp/chord-fake.config`.
+  `--qa` recreates the working folder `/tmp/chord-qa` or
+  `/tmp/chord-qa.<name>` and its siblings with `.state` and `.config`
+  appended, even with `--fake`. An empty name disables `--qa`.
+  **Plain `--qa` starts a real agent and reads the provider's real limits.**
+  Teams use `--fake` and still need the wall for live checks.
+- `release chord` runs `build`, `notices`, `pack` and `formula` in order.
+  Select stages with `--only build,notices` or narrow the run with
+  `--from`, `--to` (both inclusive) and `--skip`. Both `--only` and `--skip`
+  take comma-separated names. Use `--without-npm` only with `pack`.
+  See `blood run dev.main -- release --help` and Tables and notices below.
 
 To build darwin-x64 on Apple silicon put Homebrew's `lld@21` on PATH.
 The binaries run under Rosetta.
@@ -156,8 +177,10 @@ The build and its test need `/usr/bin/unzip` and `wasm-ld`. Homebrew's
 `lld@21` provides `wasm-ld` on a Mac. On Ubuntu, install `lld` for `wasm-ld`
 and `unzip` separately.
 `site/tool/build.ts` pins wterm and JetBrains Mono by checksum and caches them
-in `build/site_cache/`. It replaces `build/site/`. Any other output folder
-must be new or empty. Build with the base the host serves, e.g.
+in `build/site_cache/`. It runs the `notices` stage and copies
+`build/release/NOTICES` to the site as `NOTICES.txt`. It replaces
+`build/site/`. Any other output folder must be new or empty.
+Build with the base the host serves, e.g.
 `--base=/docs/chord/`. Preview with the same base and folder. Serve files
 as they are, Wasm as `application/wasm`. For other paths under the base
 return `index.html` with status 200 if the last part has no extension,
@@ -206,7 +229,9 @@ A background job can inherit an ignored SIGINT.
 
 Put `@tag("clock")` before a test that bounds elapsed time from above or
 depends on what falls into one frame or window; a mere guard against hanging
-needs no tag. CI runs these alone, one at a time; plain `blood test` runs all.
+needs no tag. Both Linux jobs run these tests one at a time. GitHub's Mac
+skips them. Before a release run `BLOOD_JOBS=1 blood test --tag clock` by
+hand on a Mac with nothing else running. Plain `blood test` runs all.
 
 `blood test` has no `--target`. On Apple silicon it tests arm64 only.
 For Intel Macs check `app/host` with this probe and the live checks below.
@@ -288,7 +313,7 @@ Review it before replacing `PACKAGE/cases/NAME.txt`.
 
 The server and release tests write `build/cases/core/serving/server.txt`
 and `build/cases/release.txt` for `core/serving/server.txt` and
-`tool/release/release.txt` respectively.
+`tool/dev/cases/release.txt` respectively.
 Agent pins appear in `core/cases/agents.txt` and `app/cases/cli.txt`.
 Changing chord's version leaves the answers alone.
 
@@ -424,8 +449,7 @@ under `ported` in `tool/notices.json`. If a header changes, check the file
 and sum reported by the notices test before updating the sum there.
 
 ```sh
-deno test -A tool/notices_tests.ts tool/release_tests.ts \
-  tool/release_tester_tests.ts
+blood test tool/dev
 ```
 
 Make all four builds on one Apple silicon Mac with `lld@21` installed
@@ -434,10 +458,7 @@ and Docker running. Use the `linux_box` function above. Output goes in
 
 ```sh
 linux_box up &&
-deno run -A tool/release.ts build &&
-deno run -A tool/release.ts notices &&
-deno run -A tool/release.ts pack &&
-deno run -A tool/release.ts formula &&
+blood run dev.main -- release chord &&
 ruby -c build/release/chord.rb
 linux_box down
 ```
@@ -446,8 +467,9 @@ linux_box down
   libraries and minimum versions, the Mac signatures and identifiers,
   and the Linux loaders. It refuses a path under the builder's home or
   the Linux build user's home in any binary.
-- `notices` writes `NOTICES`. It refuses missing packages and discrepancies
-  with `tool/notices.json` in Blood's version, pins, licences or notices.
+- `notices` runs on any system and writes `NOTICES`. It refuses missing
+  packages and discrepancies with `tool/notices.json` in Blood's version,
+  pins, licences or notices.
 - `pack` repeats both checks, replaces the archives and npm folders and
   removes old npm tarballs and the formula. It requires macOS's bsdtar,
   the licence and this tree's README. Only `pack` runs npm, in isolation.
@@ -458,8 +480,11 @@ linux_box down
   `archives/SHA256SUMS`. Check the formula with `ruby -c` and the tests
   above. The only Homebrew command allowed is `brew --prefix lld@21`.
 
-Get separate reviewer approval before the Node control
-(`deno test -A tool/release_node_tests.ts`).
+Get separate reviewer approval before the Node control on a Mac.
+
+```sh
+blood build walling.main -o build/walling && build/walling
+```
 
 ## Changing chord
 
@@ -544,6 +569,7 @@ site/recording_page.blood one recording, its bar and buttons
 site/recordings/      ten sessions at three sizes each
 site/tool/            build, preview and browser checks
 site/web/             page and script for wterm and Wasm
+tool/dev/             run chord from source, build and pack releases
 tool/ending/          keeper exit fixture
 tool/fake/            chord with scripted agents and fixture limits
 tool/gating/          Linux gate probe
@@ -553,11 +579,11 @@ tool/linux/           Linux builds and test containers
 tool/live/            isolated runs, guards and captures
 tool/live/system.ts   system calls and checks for the live scripts
 tool/licences/        licence texts for ported code
-tool/notices.ts       checks and assembles NOTICES
+tool/notices.json     versions, pins and licences checked for NOTICES
 tool/recordings.ts    make the website recordings
 tool/recordings/      scenes, team and frame checks
-tool/release/         release entry and saved answers
-tool/release.ts       local build and packaging
+tool/release/         entry of the shipped binary
+tool/walling/         Node control for the npm launcher and wall
 docs/decisions.md     decisions and reasons
 docs/design/          historical designs
 packages/cursor-cloud-acp/ TypeScript ACP adapter

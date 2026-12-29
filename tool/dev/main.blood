@@ -1,15 +1,30 @@
-/// The project's own command line, run from the root.
+/// The project's own command line, run from the root: `blood run dev.main -- --help`.
 namespace dev
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } { provide { Programs.Live } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } { provide { Programs.Live } { did(std.os.args(), std.os.target() is .MacOs && std.os.host_cpu() is .Aarch64) } }
+
+/// Does what the words ask for, and gives the status it leaves with. `is_mac` says that this is a Mac with Apple silicon.
+fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     try {
-        release([.Notices], true)?
+        match asked(words) {
+            .Help { text } => std.sys.Stdio.write_out(text)?,
+            .Refuse { help, why } => {
+                std.sys.Stdio.write_out(help)?
+                std.sys.Stdio.eprintln("\n  error: $why\n")
+                return 2
+            },
+            .Vague { line } => return told(line),
+            .Release { stages, has_npm } => {
+                if !is_mac && stages.any({ stage => stage != Stage.Notices }) { return told("a release is made on a Mac with Apple silicon") }
+                release(stages, has_npm)?
+            },
+        }
         0
     } catch {
         Refused { why } => told(why),
         std.sys.IoError { kind, path } => told("$path: ${kind.message()}"),
     }
-} }
+}
 
 /// One line on stderr, and the status of a release that goes no further.
 priv fn told(why: str) -> u8 needs { std.sys.Stdio } {

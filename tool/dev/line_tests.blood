@@ -1,0 +1,96 @@
+/// The command line of docs/design/CHD-861.md, read with nothing run, and what is told and left with.
+namespace dev
+
+/// The words of a line, as a shell without quotes splits them.
+priv fn line(words: str) -> Vec<str> { if words.is_empty() { [] } else { words.split(" ") } }
+
+test "line: help is told for no words, for its option, and wherever that stands in a release before --" {
+    for words in ["", "--help", "-h", "--"] { assert asked(line(words)) == Asked.Help { text: top_help() } }
+    for words in ["release --help", "release -h", "release chord --only build --help", "release --help extra more", "release --only sign --help", "release --skip build --skip pack -h"] { assert asked(line(words)) == Asked.Help { text: release_help() } }
+    assert asked(line("release chord -- --help")) == Asked.Refuse { help: release_help(), why: "Too many arguments: --help" }
+}
+
+test "line: a release runs the stages that are left, in their own order" {
+    let cases = [
+        ("release chord", "build notices pack formula", true),
+        ("release chord --only build", "build", true),
+        ("release chord --only=formula,build", "build formula", true),
+        ("release chord --skip build,notices", "pack formula", true),
+        ("release --from notices chord --without-npm", "notices pack formula", false),
+        ("release chord --to pack", "build notices pack", true),
+        ("release chord --from notices --to pack --skip notices", "pack", true),
+        ("release chord --from pack --to pack", "pack", true),
+        ("release -- chord", "build notices pack formula", true),
+    ]
+    for (words, want, npm) in cases {
+        let .Release { stages, has_npm } = asked(line(words)) else { assert false; return }
+        assert std.text.join([stage.word() for stage in stages], " ") == want && has_npm == npm
+    }
+}
+
+const STAGES: str = "Expected values: \"build\", \"notices\", \"pack\", \"formula\""
+
+test "line: what cannot be read is refused, and the first fault in the page's order is told" {
+    for (words, want) in [
+        ("relase", "Unknown command \"relase\"."),
+        ("relase --foo", "Could not find an option named \"--foo\"."),
+        ("--foo", "Could not find an option named \"--foo\"."),
+        ("notices", "Unknown command \"notices\"."),
+    ] { assert asked(line(words)) == Asked.Refuse { help: top_help(), why: want.clone() } }
+    let none = "The options leave no stage to run."
+    for (words, want) in [
+        ("release chord --foo", "Could not find an option named \"--foo\"."),
+        ("release chord --foo --help", "Could not find an option named \"--foo\"."),
+        ("release chord --only", "Missing argument for \"--only\"."),
+        ("release chord --without-npm=yes", "Flag option \"--without-npm\" should not be given a value."),
+        ("release chord --skip build --skip pack", "Option \"--skip\" can only occur once, but was found several times."),
+        ("release chord --only=build --only=build --skip pack", "Option \"--only\" can only occur once, but was found several times."),
+        ("release chord --from build --to=pack --to pack", "Option \"--to\" can only occur once, but was found several times."),
+        ("release chord --only build --skip pack", "Option \"--only\" conflicts with option \"--skip\"."),
+        ("release chord --to pack --from sign --only build", "Option \"--only\" conflicts with option \"--from\"."),
+        ("release chord --only build --to pack", "Option \"--only\" conflicts with option \"--to\"."),
+        ("release chord --only sign", "Option \"--only\" must be of type \"stage\", but got \"sign\". $STAGES"),
+        ("release chord --only build,,pack", "Option \"--only\" must be of type \"stage\", but got \"\". $STAGES"),
+        ("release chord --only=", "Option \"--only\" must be of type \"stage\", but got \"\". $STAGES"),
+        ("release chord --from build,pack", "Option \"--from\" must be of type \"stage\", but got \"build,pack\". $STAGES"),
+        ("release chord --to a --from b --skip c", "Option \"--skip\" must be of type \"stage\", but got \"c\". $STAGES"),
+        // The value of an option is no second one.
+        ("release chord --skip --skip", "Option \"--skip\" must be of type \"stage\", but got \"--skip\". $STAGES"),
+        ("release a b --to sign", "Option \"--to\" must be of type \"stage\", but got \"sign\". $STAGES"),
+        ("release chord extra more", "Too many arguments: extra more"),
+        ("release cursor-cloud-acp extra", "Too many arguments: extra"),
+        ("release cursor-cloud-acp", "Argument \"package\" must be of type \"package\", but got \"cursor-cloud-acp\". Expected values: \"chord\""),
+        ("release cursor-cloud-acp --from pack --to build", "Argument \"package\" must be of type \"package\", but got \"cursor-cloud-acp\". Expected values: \"chord\""),
+        ("release chord --from pack --to build", none.clone()),
+        ("release chord --from pack --to build --without-npm", none.clone()),
+        ("release chord --skip build,notices,pack,formula", none.clone()),
+        ("release chord --only build --without-npm", "--without-npm leaves npm out of pack, and these options leave out pack."),
+        ("release chord --skip pack --without-npm", "--without-npm leaves npm out of pack, and these options leave out pack."),
+    ] { assert asked(line(words)) == Asked.Refuse { help: release_help(), why: want.clone() } }
+    for words in ["release", "release --without-npm", "release --from pack --to build", "release --only build --without-npm"] { assert asked(line(words)) == Asked.Vague { line: "not clear which package to release: blood run dev.main -- release <package> (chord)" } }
+}
+
+/// The status, stdout and stderr of these words, and how many programs were to be started: all of them say nothing.
+priv fn told_by(words: str, is_mac: bool) -> (u8, str, str, u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
+    provide { std.sys.Stdio.Capture, Saying(""), Recorder } {
+        let status = did(line(words), is_mac)
+        (status, std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?, Calls.all().len())
+    }
+}
+
+test "line: help and refusals have their streams and status, and start nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        assert told_by("release --help", false)? == (0, release_help(), "", 0)
+        assert told_by("relase", true)? == (2, top_help(), "\n  error: Unknown command \"relase\".\n\n", 0)
+        assert told_by("release chord --only sign", true)? == (2, release_help(), "\n  error: Option \"--only\" must be of type \"stage\", but got \"sign\". $STAGES\n\n", 0)
+        assert told_by("release", true)? == (1, "", "release: not clear which package to release: blood run dev.main -- release <package> (chord)\n", 0)
+        for words in ["release chord", "release chord --only pack", "release chord --only notices,formula", "release chord --to build"] { assert told_by(words, false)? == (1, "", "release: a release is made on a Mac with Apple silicon\n", 0) }
+        // NOTICES are made anywhere, and what goes wrong once a stage runs is one line.
+        assert told_by("release chord --only notices", false)? == (1, "", "release: blood does not say its version\n", 1)
+    }
+}
+
+test "line: the helps are as the page has them" {
+    assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options.\n")
+    assert release_help().contains("\nOptions:\n  -h, --help             Show this help.\n      --skip=<stages>    Leave these stages out (comma-separated).\n") && release_help().ends_with("    blood run dev.main -- release chord --from notices --without-npm\n")
+}

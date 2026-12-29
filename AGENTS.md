@@ -2,7 +2,9 @@
 
 This repository holds chord, a terminal app written in Blood, its website
 and the Cursor Cloud ACP adapter. Read `README.md` for the tour and
-`docs/guide.md` for commands and settings.
+`docs/guide.md` for commands and settings. For reference only, the Dart app,
+its framework chord_tui and its site are at the tag `dart-final`, and the
+TypeScript app is at `ts-final`.
 
 Chord is its own specification. What it does today is right. Its tests
 and saved screens hold that behaviour. Change them only when the behaviour

@@ -50,8 +50,8 @@ List the checks and results in your pull request.
 - Give every action a key and list it in the shortcuts panel.
 - Try Blood's `std` and packages first. If one falls short, discuss the
   options before writing a workaround.
-- Sign commits, use conventional prefixes (`feat:`, `fix:`, `docs:`,
-  `chore:`) and omit trailers.
+- Commit messages use conventional prefixes (`feat:`, `fix:`, `docs:`,
+  `chore:`) and carry no trailers.
 - Everything in the repository is in English and names no private path.
 
 `AGENTS.md` is how the code is written, for people and coding agents alike,

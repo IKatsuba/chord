@@ -12,7 +12,11 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open(whole(root, path), how)? }
     fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(whole(root, path), bytes)? }
     fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(whole(root, path))? }
-    fn remove_tree(path: str) fails { std.sys.IoError } { std.sys.Fs.remove_tree(whole(root, path))? }
+    /// While there is a file `stuck` no temporary folder of a build goes away.
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        if path.contains("chord-store-") && std.sys.Fs.exists("$root/stuck")? { fail std.sys.io(.Denied, path) }
+        std.sys.Fs.remove_tree(whole(root, path))?
+    }
     ..
 }
 
@@ -62,7 +66,7 @@ fn Run.lines(r: Run) -> Vec<str> { r.calls.map({ call => line_of(call) }) }
 
 /// Runs these stages in the tree at `box`/chord, where BLOOD_CPU is set.
 priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
-    let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?
+    let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?.set("DENO_NO_UPDATE_CHECK", "0")?.set("TMPDIR", "$box/tmp")?
     provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder } {
         let why = try {
             release(stages, has_npm)?
@@ -79,6 +83,7 @@ priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run nee
 priv fn made_in(box: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, Refused } {
     let at = Places { root: ".", version: "0.0.25", toolchain: "${std.sys.Env.var("HOME") ?? ""}/.blood/toolchains/v0.0.25", packages: packages_in()? }
     let _ = laid_out(at, box)?
+    std.sys.Fs.make_dir_all("$box/tmp")?
     for file in ["LICENSE", "README.md", "tool/notices.json"] { copied(file, "$box/chord/$file")? }
     for file in ["bin/ld64.lld", "npm/bin/node", "npm/bin/npm", "npm/bin/npm-cli.js"] {
         std.sys.Fs.make_dir_all(above("$box/opt/$file"))?
@@ -127,6 +132,11 @@ test "release: every stage starts its programs in order, and leaves the archives
             assert !std.sys.Fs.exists(builds[i].args[3])?
         }
         assert builds[0].args[3] != builds[1].args[3]
+        // Deno looks for no newer one of itself, and has all else of ours.
+        for call in got.calls { if call.program == "deno" {
+            let env = call.env ?? []
+            assert call.way == Way.Shown && env.filter({ each => each.starts_with("DENO_NO_UPDATE_CHECK=") }) == ["DENO_NO_UPDATE_CHECK=1"] && env.contains("BLOOD_CPU=native") && env.any({ each => each.starts_with("HOME=") })
+        } }
 
         let out = "$box/chord/build/release"
         let notices_text = std.sys.Fs.read_text("$out/NOTICES")?
@@ -177,6 +187,10 @@ test "release: what fails ends it, and nothing is started or packed behind it" {
             let its = run_in(box, ALL, false, broken)?
             assert its.why.starts_with(broken) && its.why.contains(" ended with 1") && its.calls.len() == count && line_of(its.calls[count - 1]).starts_with(broken)
         }
+        std.sys.write_text("$box/chord/stuck", "")?
+        let left = run_in(box, ALL, false, "")?
+        assert left.calls.len() == 1 && left.why.contains("chord-store-") && left.why.ends_with(": Permission denied")
+        std.sys.Fs.remove_tree("$box/chord/stuck")?
         assert run_in(box, [.Build], false, "")?.why == ""
         std.sys.write_text("$box/chord/LICENSE", " \n")?
         let empty = run_in(box, [.Pack], false, "")?

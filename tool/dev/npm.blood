@@ -119,7 +119,7 @@ fn tarballs(version: str) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Std
     let person = std.sys.Fs.resolve(std.sys.Env.var("HOME") ?? "")?
     let made = std.r#test.TempDir.with_prefix("chord-npm-")?
     let given = made.path().clone()
-    defer std.r#test.TempDir.close_quiet(move made)
+    defer std.r#test.TempDir.close(move made)?
     let box = std.sys.Fs.resolve(given)?
     let own = "$box/home"
     fill_box(box)?

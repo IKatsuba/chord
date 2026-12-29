@@ -30,7 +30,16 @@ test "checks: a Linux binary is refused for another library, loader or relocatio
     assert elf("linux-x64", loader, both, ["GLIBC_2.34", "GLIBC_ABI_DT_RELR"]) == "linux-x64 asks for GLIBC_ABI_DT_RELR"
     assert elf("linux-x64", loader, both, ["GLIBC_2.4", "GLIBC_2.35"]) == "linux-x64 asks for glibc 2.35, above 2.34"
     assert elf("linux-x64", loader, both, []) == "linux-x64 does not say which glibc it asks for"
-    assert !is_above("15.0", "15") && is_above("15.1", "15.0") && !is_above("14.4", "15.0") && !is_above("2.4", "2.34")
+    for odd in ["GLIBC_GLIBC_2.17", "GLIBC_2", "GLIBC_2.", "GLIBC_2.x", "GLIBC_", "glibc_2.17", "2.17"] { assert elf("linux-x64", loader, both, [odd.clone()]) == "linux-x64 asks for $odd" }
+    assert elf("linux-x64", loader, both, ["GLIBC_2.17", "GLIBC_2.18446744073709551616"]) == "linux-x64 asks for glibc 2.18446744073709551616, above 2.34"
+    assert elf("linux-x64", loader, both, ["GLIBC_0.0"]) == "0.0" && elf("linux-x64", loader, both, ["GLIBC_2.034", "GLIBC_2.4"]) == "2.034"
+    // Only what stands in the columns of the table is a version.
+    for row in ["0xZZ 0x00 02 GLIBC_2.17", "0x 0x00 02 GLIBC_2.17", "0x06 00 02 GLIBC_2.17", "0x06 0x00 0x2 GLIBC_2.17", "0x06  0x00 02 GLIBC_2.17", "0x06 0x00 02 GLIBC_2.17 "] {
+        let target = targets()[2]
+        let said = try { elf_needs(target, "ELF, interpreter $loader, x", "  NEEDED  libc.so.6\n  NEEDED  libm.so.6\n    $row\n")? } catch { Refused { why } => why.clone() }
+        assert said == "linux-x64 does not say which glibc it asks for"
+    }
+    assert !is_above("15.0", "15") && is_above("15.1", "15.0") && !is_above("14.4", "15.0") && !is_above("2.4", "2.34") && is_above("100.0", "99.9") && is_above("2.18446744073709551616", "2.34")
 }
 
 test "checks: a Mac's binary is built with Blood's defaults, whatever is set" {

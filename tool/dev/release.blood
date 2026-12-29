@@ -3,7 +3,7 @@
 namespace dev
 
 @derive(Copy, Eq, Show)
-pub enum Stage { Build, Notices, Pack, Formula }
+enum Stage { Build, Notices, Pack, Formula }
 
 /// What is told of a run as it goes on.
 fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
@@ -27,16 +27,26 @@ priv fn linker() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.
     dir
 }
 
+/// Our environment with this variable, and of the others those that are `kept`.
+priv fn env_with(name: str, value: str, kept: str -> bool) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = ["$name=$value"]
+    for (its, was) in std.sys.Env.vars() { if its != name && kept(its) { out.push("$its=$was") } }
+    out
+}
+
+/// Blood's own work, in a store made for this build alone and gone behind it: the usual one may hold what was built with other settings.
+priv fn compile(target: Target, binary: str, path: str) needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let store = std.r#test.TempDir.with_prefix("chord-store-")?
+    let db = store.path().clone()
+    defer std.r#test.TempDir.close(move store)?
+    ran(Call { program: "blood", args: ["build", "release.main", "--db", db, "--target", target.triple.clone(), "-o", binary.clone()], env: .Some(env_with("PATH", path) { name => is_kept(name) }), way: .Shown })?
+    ()
+}
+
 priv fn build_mac(target: Target, binary: str) needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
     let path = std.sys.Env.var("PATH") ?? ""
     if target.cpu == "x64" { path = "${linker()?}:$path" }
-    let env: Vec<str> = ["PATH=$path"]
-    for (name, value) in std.sys.Env.vars() { if name != "PATH" && is_kept(name) { env.push("$name=$value") } }
-    // A store made for this build alone: the usual one may hold what was built with other settings.
-    let store = std.r#test.TempDir.with_prefix("chord-store-")?
-    let db = store.path().clone()
-    defer std.r#test.TempDir.close_quiet(move store)
-    ran(Call { program: "blood", args: ["build", "release.main", "--db", db, "--target", target.triple.clone(), "-o", binary.clone()], env: .Some(move env), way: .Shown })?
+    compile(target, binary, path)?
     // Ad hoc: no identity is looked for in a keychain.
     said("codesign", ["--force", "--sign", "-", "--identifier", IDENTIFIER, binary.clone()])?
     ()
@@ -47,7 +57,7 @@ priv fn build() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os
         let binary = target.binary()
         fresh(above(binary))?
         if target.os is .Darwin { build_mac(target, binary)? } else {
-            ran(Call { program: "deno", args: ["run", "--no-remote", "--no-lock", "-A", "tool/linux/box.ts", if target.cpu == "x64" { "cross" } else { "build" }, "release.main"], way: .Shown })?
+            ran(Call { program: "deno", args: ["run", "--no-remote", "--no-lock", "-A", "tool/linux/box.ts", if target.cpu == "x64" { "cross" } else { "build" }, "release.main"], env: .Some(env_with("DENO_NO_UPDATE_CHECK", "1") { _ => true }), way: .Shown })?
             copy_as("build/${target.name()}/release", binary, 0o755)?
         }
         let least = checked(target, binary)?
@@ -120,7 +130,7 @@ priv fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Li
 }
 
 /// Runs these stages in their order, in the tree it is run in. The first refusal ends it.
-pub fn release(stages: [Stage], has_npm: bool) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn release(stages: [Stage], has_npm: bool) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let version = version_of(text_of("core/version.blood")?)?
     for stage in stages {
         match stage {

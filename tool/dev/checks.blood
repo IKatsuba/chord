@@ -19,19 +19,27 @@ fn libraries_of(said: str) -> Vec<str> {
     lines.slice(1, lines.len()).map({ line => line.trim().split(" (")[0].clone() }).filter({ line => !line.is_empty() })
 }
 
-/// Whether version `a` is above `b`, number by number.
+/// Whether version `a` is above `b`, number by number, however long these are.
 fn is_above(a: str, b: str) -> bool {
     let (x, y) = (a.split("."), b.split("."))
     for i in 0..std.num.max(x.len(), y.len()) {
         let (one, other) = (number_at(x, i), number_at(y, i))
-        if one != other { return one > other }
+        if one != other { return one.len() > other.len() || one.len() == other.len() && one > other }
     }
     false
 }
 
-priv fn number_at(parts: [str], i: u64) -> u64 { if i < parts.len() { std.num.parse_u64(parts[i]) ?? 0 } else { 0 } }
+/// The digits without the zeros before them; none for 0 and for a part that is not there.
+priv fn number_at(parts: [str], i: u64) -> str {
+    if i >= parts.len() { return "" }
+    let at: u64 = 0
+    while at < parts[i].len() && parts[i].byte(at) == '0' { at += 1 }
+    parts[i][at..].clone()
+}
 
 priv fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
+
+priv fn is_hex(s: str) -> bool { s.starts_with("0x") && s.len() > 2 && std.enc.is_lower_hex(s[2..]) }
 
 /// The highest glibc that a Linux binary asks for, or why it is refused: `kind` is what `file` says of it, `said` what Xcode's `objdump -p` does.
 fn elf_needs(target: Target, kind: str, said: str) -> str fails { Refused } {
@@ -40,21 +48,22 @@ fn elf_needs(target: Target, kind: str, said: str) -> str fails { Refused } {
     let loader = if parts.len() < 2 { "nothing" } else { parts[1].split(",")[0].split(" ")[0].clone() }
     if loader != target.loader { fail Refused { why: "$name is started by $loader, not ${target.loader}" } }
     let (libraries, versions): (Vec<str>, Vec<str>) = ([], [])
-    for line in said.lines() {
+    for line in said.split("\n") {
         let words = line.split_whitespace()
         if words.len() == 2 && words[0] == "NEEDED" { libraries.push(words[1].clone()) }
-        if words.len() == 4 && words[0].starts_with("0x") && words[1].starts_with("0x") && is_digits(words[2]) { versions.push(words[3].clone()) }
+        // Its columns are one space apart, as `0x069691b4 0x00 02 GLIBC_2.17`.
+        if words.len() == 4 && is_hex(words[0]) && is_hex(words[1]) && is_digits(words[2]) && line.trim_start() == std.text.join(words, " ") { versions.push(words[3].clone()) }
     }
     libraries.sort()
     if libraries != target.libraries { fail Refused { why: "$name needs ${if libraries.is_empty() { "no library" } else { std.text.join(libraries, ", ") }}, not ${std.text.join(target.libraries, ", ")}" } }
     if versions.is_empty() { fail Refused { why: "$name does not say which glibc it asks for" } }
     let glibc = ""
     for each in versions {
-        let its = each.replace("GLIBC_", "")
+        let its = if each.starts_with("GLIBC_") { each[6..].clone() } else { "" }
         let numbers = its.split(".")
         // GLIBC_ABI_DT_RELR among them: packed relocations, which only glibc 2.36 and later start.
-        if !each.starts_with("GLIBC_") || numbers.len() < 2 || !numbers.all({ one => is_digits(one) }) { fail Refused { why: "$name asks for $each" } }
-        if is_above(its, glibc) { glibc = move its }
+        if numbers.len() < 2 || !numbers.all({ one => is_digits(one) }) { fail Refused { why: "$name asks for $each" } }
+        if glibc.is_empty() || is_above(its, glibc) { glibc = move its }
     }
     if is_above(glibc, target.least) { fail Refused { why: "$name asks for glibc $glibc, above ${target.least}" } }
     glibc

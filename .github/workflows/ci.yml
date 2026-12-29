@@ -61,7 +61,11 @@ jobs:
           tool/notices_tests.ts tool/recordings_tests.ts
           tool/linux/machine_tests.ts
       - run: blood check
-      - run: blood test
+      - run: blood test --skip-tag clock
+      # These measure real time: one at a time, with nothing beside them.
+      - run: blood test --tag clock
+        env:
+          BLOOD_JOBS: 1
       - run: mkdir -p build && blood build release.main -o build/chord
       - name: chord --version
         shell: bash

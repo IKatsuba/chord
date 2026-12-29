@@ -204,6 +204,10 @@ sibling tests and callers. Run saved screen tests when the drawing changes.
 Before a merge run the whole suite once with `blood test` in the foreground.
 A background job can inherit an ignored SIGINT.
 
+Put `@tag("clock")` before a test that bounds elapsed time from above or
+depends on what falls into one frame or window; a mere guard against hanging
+needs no tag. CI runs these alone, one at a time; plain `blood test` runs all.
+
 `blood test` has no `--target`. On Apple silicon it tests arm64 only.
 For Intel Macs check `app/host` with this probe and the live checks below.
 The probe starts only `/bin/sleep` and signals only that child.

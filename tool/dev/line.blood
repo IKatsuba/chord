@@ -86,7 +86,8 @@ Examples:
 fn asked(words: Vec<str>) -> Asked {
     if words.is_empty() { return .Help { text: top_help() } }
     if words[0] == "release" { return asked_release(words.slice(1, words.len())) }
-    let read = chord.cli.read([help_option()], .None, words) catch { chord.cli.Wrong { message, .. } => return .Refuse { help: top_help(), why: message.clone() } }
+    // The words after an unknown one are not read: their options would be told of in its place.
+    let read = chord.cli.read([help_option()], .None, [words[0].clone()]) catch { chord.cli.Wrong { message, .. } => return .Refuse { help: top_help(), why: message.clone() } }
     if read.outer.has("help") || read.rest.is_empty() { return .Help { text: top_help() } }
     .Refuse { help: top_help(), why: "Unknown command \"${read.rest[0]}\"." }
 }

@@ -33,7 +33,10 @@ const STAGES: str = "Expected values: \"build\", \"notices\", \"pack\", \"formul
 test "line: what cannot be read is refused, and the first fault in the page's order is told" {
     for (words, want) in [
         ("relase", "Unknown command \"relase\"."),
-        ("relase --foo", "Could not find an option named \"--foo\"."),
+        ("relase chord --only build", "Unknown command \"relase\"."),
+        ("relase --help", "Unknown command \"relase\"."),
+        ("chord --qa x", "Unknown command \"chord\"."),
+        ("--foo relase", "Could not find an option named \"--foo\"."),
         ("--foo", "Could not find an option named \"--foo\"."),
         ("notices", "Unknown command \"notices\"."),
     ] { assert asked(line(words)) == Asked.Refuse { help: top_help(), why: want.clone() } }

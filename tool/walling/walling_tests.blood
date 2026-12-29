@@ -1,4 +1,4 @@
-/// What the probe goes by, without the node: how it counts what reaches its sockets, and how a program of its is ended.
+/// What the probe goes by, with nothing started: how it counts what reaches its sockets, and what it would start.
 namespace walling
 
 test "walling: what is dialled and sent is counted once, and nothing is waited for that did not come" {
@@ -23,17 +23,44 @@ test "walling: what is dialled and sent is counted once, and nothing is waited f
     }
 }
 
-priv fn sh(script: str) -> dev.Call { dev.Call { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", env: .Some(["GIVEN=a"]) } }
+service Calls { fn all() -> Vec<dev.Call> }
 
-test "walling: a program has its environment alone, gets its signal once it is ready, and is killed when it is late" {
-    provide { std.sys.Host, std.sys.ProcSys } {
-        let own = ran(sh("echo \"$$GIVEN $${HOME-none}\"; echo err >&2; exit 4"), 10)?
-        assert "${shown(own.status)} ${own.stdout} ${own.stderr}" == "4 a none\n err\n"
-        let told = ran(sh("trap 'echo got; exit 7' TERM; echo ready; while :; do sleep 0.05; done"), 10, 15)?
-        assert "${shown(told.status)} ${told.stdout}" == "7 ready\ngot\n"
-        for signal in [0i32, 15] {
-            let late = try ran(sh("trap '' TERM; echo ready; while :; do sleep 0.05; done"), 1, signal)
-            assert late is .Err(why) && why.kind is .TimedOut
-        }
+/// Starts nothing: it notes each call, says "said" and leaves with 5, or with 0 where `is_fine`.
+layer Recorder(is_fine: bool): dev.Programs, Calls {
+    let calls: std.sync.Shared<std.sync.Mutex<Vec<dev.Call>>> = std.sync.Shared.new_mutex<Vec<dev.Call>>([])
+    fn run(call: dev.Call) -> dev.Ended fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(calls) { mut all => all.push(call.clone()) }
+        dev.Ended { exit: .Code { code: if is_fine { 0 } else { 5 } }, out: "said" }
     }
+    fn all() -> Vec<dev.Call> { std.sync.Shared.with_mutex(calls) { mut all => all.clone() } }
+}
+
+test "walling: the shim and the probe are started by the runner alone, each with its time, its signal and its own environment" {
+    provide { std.sys.Host, std.os.Libc } { provide { std.sys.Stdio.Capture } {
+        let made = std.r#test.TempDir.with_prefix("chord-walling-")?
+        let path = made.path().clone()
+        defer std.r#test.TempDir.close(move made)?
+        let root = std.sys.Fs.resolve(path)?
+        let (box, person) = ("$root/box", "$root/person")
+        for dir in ["$box/home", person.clone()] { std.sys.Fs.make_dir_all(dir)? }
+        let node = "$box/app/node/bin/node"
+        provide { Recorder(false) } {
+            assert shim_in(box, Shimmed { binary: .Some("x"), args: ["a b", ""], env: ["B=c"], signal: 15 })? == "5\nsaid\n"
+            assert Calls.all() == [dev.Call { program: node.clone(), args: ["$box/app/place/node_modules/@chorded/chord/bin/chord.js", "a b", ""], cwd: "$box/home", env: .Some(["HOME=$box/home", "PATH=/usr/bin:/bin", "B=c"]), seconds: 10, signal: 15 }]
+        }
+        provide { Recorder(true) } {
+            let bad: u8 = 0
+            wall_in(mut bad, box, person)?
+            let behind = dev.Call { seconds: 20, ..dev.npm_call(box, person, "chord", ["pack"]) }
+            let all = Calls.all()
+            // Nobody has dialled, sent or written, and that is told.
+            assert bad == 1 && all.len() == 2 && all[1] == behind
+            assert all[0] == dev.Call { program: node.clone(), args: behind.args.slice(9, behind.args.len()), ..behind.clone() } && all[0].args[0] == "$box/app/npm/bin/npm-cli.js"
+        }
+        // As a whole it asks where node is, and goes no further with one that was not reviewed.
+        provide { Recorder(true) } {
+            assert all_probed() == 1
+            assert Calls.all().len() == 11 && Calls.all().all({ call => call == dev.Call { program: "/usr/bin/which", args: ["node"] } })
+        }
+    } }
 }

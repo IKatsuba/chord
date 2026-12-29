@@ -9,9 +9,10 @@ pub struct Refused { pub why: str }
 @derive(Copy, Eq, Show)
 pub enum Way { Heard, Shown, Handed }
 
-/// A program and how it is started; `env` is `NAME=value` each, all that it gets, or ours where there is none.
+/// A program and how it is started; `env` is `NAME=value` each, all that it gets, or ours where there is none. One that is `Heard` can be given
+/// `seconds`, after which it is killed with all that it started, and then a `signal` too, that it gets once it has said "ready".
 @derive(Eq, Show)
-pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", pub env: Option<Vec<str>> = .None, pub way: Way = .Heard }
+pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", pub env: Option<Vec<str>> = .None, pub way: Way = .Heard, pub seconds: u64 = 0, pub signal: i32 = 0 }
 
 /// How it ended, and what was heard of it.
 @derive(Eq, Show)
@@ -21,12 +22,22 @@ pub service Programs {
     fn run(call: Call) -> Ended fails { std.sys.IoError };
 }
 
-pub layer Programs.Live: Programs needs { std.sys.Process } {
+pub layer Programs.Live: Programs needs { std.sys.Process, std.sys.ProcSys } {
     fn run(call: Call) -> Ended fails { std.sys.IoError } {
         if call.way is .Heard {
-            let command = std.sys.Command { args: call.args.clone(), cwd: call.cwd.clone(), env: call.env.clone(), ..std.sys.command(call.program) }
-            let said = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: false })?.close()?
-            return Ended { exit: said.status, out: said.stdout.clone(), err: said.stderr.clone() }
+            let is_timed = call.seconds > 0
+            let command = std.sys.Command { args: call.args.clone(), cwd: call.cwd.clone(), env: call.env.clone(), timeout_ns: call.seconds * 1_000_000_000, ..std.sys.command(call.program) }
+            let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: is_timed, reset_sigpipe: is_timed })?
+            let out = std.bytes.Bytes.new()
+            if is_timed && call.signal != 0 {
+                let sent: Result<(), std.sys.IoError> = try { signalled(mut child, mut out, call.signal)? }
+                if sent is .Err(why) {
+                    std.sys.IoChild.abort(move child)
+                    fail why
+                }
+            }
+            let said = std.sys.IoChild.close(move child)?
+            return Ended { exit: said.status, out: "${std.text.from_utf8_lossy(out.view_of())}${said.stdout}", err: said.stderr.clone() }
         }
         let command = std.sys.RawCommand.new([std.bytes.Bytes.from_vec(std.bytes.of_str(call.program))])
         for arg in call.args { command.argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg))) }
@@ -34,6 +45,12 @@ pub layer Programs.Live: Programs needs { std.sys.Process } {
         if call.env is .Some(entries) { command.env = .Some(env_map(entries) catch { std.Malformed { .. } => fail std.sys.io(.Invalid, call.program) }) }
         Ended { exit: std.sys.run_raw_inherit(command, std.sys.SpawnOptions { stdin: if call.way is .Handed { .Inherit } else { .Null }, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })? }
     }
+}
+
+/// Waits for "ready" and sends the signal, while the number is the child's own, as nobody has waited for it; one that has shut its stdout gets nothing.
+priv fn signalled(mut child: std.sys.IoChild, mut out: std.bytes.Bytes, signal: i32) needs { std.sys.ProcSys } fails { std.sys.IoError } {
+    while !std.text.from_utf8_lossy(out.view_of()).contains("ready\n") { if std.sys.IoChild.read_stdout_some(mut child, mut out)? == 0 { return } }
+    let _ = std.sys.ProcSys.send_signal(child.pid().to_i32(), signal) catch { std.os.Errno { code } => fail std.sys.io_of(code, "kill") }
 }
 
 priv fn env_map(entries: [str]) -> std.sys.EnvMap fails { std.Malformed } {

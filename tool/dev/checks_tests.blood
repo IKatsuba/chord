@@ -5,6 +5,15 @@ test "checks: the version is core's, and what a binary needs is read whole" {
     provide { std.sys.Host } { assert version_of(text_of("core/version.blood")?)?.split(".").len() == 3 }
     for bad in ["// pub const VERSION: str = \"1.2.3\"", "pub const VERSION: str = \"\"", "pub const VERSION: str = \"1\" // \""] { assert why(try version_of(bad)) == "core/version.blood has no VERSION" }
     assert libraries_of("chord:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n\t/opt/x.dylib (compatibility version 1.0.0)\n") == ["/usr/lib/libSystem.B.dylib", "/opt/x.dylib"]
+    for (said, want) in [
+        ("chord:\n    minos 15.0\n      sdk 26.0\n", "15.0"),
+        ("minos 15.0", "15.0"),
+        ("    minos  15.0\n", "none"),
+        ("    minos\t15.0\n", "none"),
+        ("    minos 15.0 \n", "none"),
+        ("    minos 15.0 x\n    aminos 15.0\n", "none"),
+        ("    minos 15.0 \n    minos 16.0\n    minos 14.0\n", "16.0"),
+    ] { assert (least_of(said) ?? "none") == want }
     let bytes = std.bytes.of_str("a/Users//Users/me/x")
     assert holds(bytes, "/Users/me/") && !holds(bytes, "/Users/me/xy") && holds(bytes, "a") && !holds([], "a")
 }

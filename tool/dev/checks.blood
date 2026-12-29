@@ -19,6 +19,15 @@ fn libraries_of(said: str) -> Vec<str> {
     lines.slice(1, lines.len()).map({ line => line.trim().split(" (")[0].clone() }).filter({ line => !line.is_empty() })
 }
 
+/// The oldest macOS that `vtool -show-build` tells: the first line of just `minos`, one space and a word.
+fn least_of(said: str) -> Option<str> {
+    for line in said.lines() {
+        let words = line.split_whitespace()
+        if words.len() == 2 && line.trim_start() == "minos ${words[1]}" { return .Some(words[1].clone()) }
+    }
+    .None
+}
+
 /// Whether version `a` is above `b`, number by number, however long these are.
 fn is_above(a: str, b: str) -> bool {
     let (x, y) = (a.split("."), b.split("."))
@@ -48,9 +57,9 @@ fn elf_needs(target: Target, kind: str, said: str) -> str fails { Refused } {
     let loader = if parts.len() < 2 { "nothing" } else { parts[1].split(",")[0].split(" ")[0].clone() }
     if loader != target.loader { fail Refused { why: "$name is started by $loader, not ${target.loader}" } }
     let (libraries, versions): (Vec<str>, Vec<str>) = ([], [])
-    for line in said.split("\n") {
+    for line in said.lines() {
         let words = line.split_whitespace()
-        if words.len() == 2 && words[0] == "NEEDED" { libraries.push(words[1].clone()) }
+        if words.len() == 2 && words[0] == "NEEDED" && line.ends_with(words[1]) { libraries.push(words[1].clone()) }
         // Its columns are one space apart, as `0x069691b4 0x00 02 GLIBC_2.17`.
         if words.len() == 4 && is_hex(words[0]) && is_hex(words[1]) && is_digits(words[2]) && line.trim_start() == std.text.join(words, " ") { versions.push(words[3].clone()) }
     }
@@ -84,11 +93,7 @@ fn checked(target: Target, binary: str) -> str needs { Programs, std.sys.Env, st
     if !"${signed.out}\n${signed.err}".lines().contains("Identifier=$IDENTIFIER") { fail Refused { why: "$binary is not signed as $IDENTIFIER" } }
     let libraries = libraries_of(said("otool", ["-L", binary.clone()])?)
     if libraries != target.libraries { fail Refused { why: "$binary needs ${std.text.join(libraries, ", ")}, not the system's own library alone" } }
-    for line in said("vtool", ["-show-build", binary.clone()])?.lines() {
-        let words = line.split_whitespace()
-        if words.len() != 2 || words[0] != "minos" { continue }
-        if is_above(words[1], target.least) { fail Refused { why: "$binary asks for macOS ${words[1]}, above ${target.least}" } }
-        return words[1].clone()
-    }
-    fail Refused { why: "$binary does not say which macOS it asks for" }
+    let macos = least_of(said("vtool", ["-show-build", binary.clone()])?) ?? fail Refused { why: "$binary does not say which macOS it asks for" }
+    if is_above(macos, target.least) { fail Refused { why: "$binary asks for macOS $macos, above ${target.least}" } }
+    macos
 }

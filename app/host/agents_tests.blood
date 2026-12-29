@@ -576,8 +576,8 @@ test "agents: one batch until it is handled, the rest waits, and stdin goes on" 
         scope {
             let t = fork { serve(link, -1, Limits {}) }
             assert first(link) == .Up
-            // 4 MB of lines while main takes one batch and handles nothing for a second.
-            started(link, ["yes 0123456789012345678901234567890123456789012345678 | head -80000 & read l; echo \"$$l\" >&2; wait"])
+            // 4 MB of lines while main takes one batch and handles nothing for a second. Where chord was started with SIGPIPE ignored, `yes` says that `head` has gone.
+            started(link, ["yes 0123456789012345678901234567890123456789012345678 2>/dev/null | head -80000 & read l; echo \"$$l\" >&2; wait"])
             let kept = link.next()
             std.sys.Clock.sleep(std.time.millis(500))
             link.ask(.Write { proc: 1, line: "read all the same\n" })

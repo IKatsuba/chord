@@ -43,11 +43,10 @@ jobs:
           clang expect file lld locales-all lsof make openssl procps rsync
           strace tmux unzip xz-utils
       - uses: ./.github/actions/blood
-      # What the release's tools write and refuse, and whether NOTICES is whole.
-      # On a Mac, where releases are made: recordings_tests.ts loads the wall
-      # of the live scripts, which on Linux stands only in box.ts's container.
-      # release_node_tests.ts is not here: it starts the one node that was
-      # reviewed.
+      # The tools that stay in Deno. On a Mac: recordings_tests.ts loads the
+      # wall of the live scripts, which on Linux stands only in box.ts's
+      # container. The release's tools are tested by `blood test` below, but
+      # for tool/walling, which starts the one node that was reviewed.
       - if: matrix.system == 'darwin-arm64'
         uses: denoland/setup-deno@v2
         with:
@@ -57,13 +56,13 @@ jobs:
           DENO_NO_UPDATE_CHECK: 1
         run: >-
           deno test --no-remote --no-lock -A
-          tool/release_tests.ts tool/release_tester_tests.ts
-          tool/notices_tests.ts tool/recordings_tests.ts
-          tool/linux/machine_tests.ts
+          tool/recordings_tests.ts tool/linux/machine_tests.ts
       - run: blood check
       - run: blood test --skip-tag clock
-      # These measure real time: one at a time, with nothing beside them.
-      - run: blood test --tag clock
+      # These measure real time: one at a time, with nothing beside them. Not
+      # on GitHub's Mac, which stalls for tens of milliseconds by itself.
+      - if: runner.os == 'Linux'
+        run: blood test --tag clock
         env:
           BLOOD_JOBS: 1
       - run: mkdir -p build && blood build release.main -o build/chord

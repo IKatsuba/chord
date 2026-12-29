@@ -6,8 +6,6 @@
 // as a host has to (serving.ts). A host needs nothing else: application/wasm for .wasm, and index.html for a path without an extension.
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { type List, notices } from "../../tool/notices.ts";
-import { places } from "../../tool/release.ts";
 import { checkedBase, filesIn, serve } from "./serving.ts";
 
 export type Pinned = { name: string; url: string; algorithm: "sha512" | "sha256"; digest: string };
@@ -104,7 +102,8 @@ export async function build(base: string, out?: string) {
     for (const [from, to] of Object.entries(FONT_FILES)) copy(`${box}/font/${from}`, `${dir}/fonts/${to}`);
   } finally { Deno.removeSync(box, { recursive: true }); }
   // What the program is made of, as in a release of chord: it is part of that.
-  Deno.writeTextFileSync(`${dir}/NOTICES.txt`, notices(places(), JSON.parse(Deno.readTextFileSync("tool/notices.json")) as List));
+  run("blood", ["run", "dev.main", "--", "release", "chord", "--only", "notices"]);
+  copy("build/release/NOTICES", `${dir}/NOTICES.txt`);
   for (const file of filesIn("site/recordings")) copy(`site/recordings/${file}`, `${dir}/recordings/${file}`);
   copy("site/web/page.js", `${dir}/page.js`);
   Deno.writeTextFileSync(`${dir}/index.html`, pageFor(Deno.readTextFileSync("site/web/index.html"), base));

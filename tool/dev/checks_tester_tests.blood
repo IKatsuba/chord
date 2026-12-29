@@ -1,0 +1,42 @@
+namespace dev
+
+layer MacReport(report: str): Answers {
+    fn to(call: Call) -> Answer {
+        match call.program {
+            "file" => says("Mach-O 64-bit executable arm64"),
+            "codesign" => Answer { ended: Ended { err: "Identifier=dev.katsuba.chord\n" } },
+            "otool" => says("chord:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n"),
+            "vtool" => says(report),
+            _ => says(""),
+        }
+    }
+}
+
+test "checks: only a complete minos line identifies the minimum macOS" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-minos-")?
+        let file = "${dir.path()}/chord"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        put(file, "binary")?
+        let missing = "$file does not say which macOS it asks for"
+        for (report, want) in [
+            ("    minos 15.0\n", "15.0"),
+            ("    sdk 26.0\n", missing.clone()),
+            ("    minos 15.1\n", "$file asks for macOS 15.1, above 15.0"),
+            ("    minos  15.0\n", missing.clone()),
+            ("    minos 15.0 \n    minos 16.0\n", "$file asks for macOS 16.0, above 15.0"),
+        ] {
+            provide { MacReport(report), Recorder } {
+                let got = try { checked(targets()[0], file)? } catch { Refused { why } => why.clone(), _ => ? }
+                assert got == want
+            }
+        }
+    }
+}
+
+test "checks: trailing whitespace disqualifies a NEEDED row" {
+    let kind = "ELF, interpreter /lib/ld-linux-aarch64.so.1, stripped"
+    let report = "  NEEDED  libc.so.6 \n    0x069691b4 0x00 02 GLIBC_2.17\n"
+    let got = try { elf_needs(targets()[3], kind, report)? } catch { Refused { why } => why.clone() }
+    assert got == "linux-arm64 needs no library, not libc.so.6"
+}

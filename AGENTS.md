@@ -1,21 +1,23 @@
 # AGENTS.md
 
-These rules apply under `blood/`. Chord was ported from the Dart app outside
-this folder. Never touch that app or switch the outer repository's branch.
+This repository holds chord, a terminal app written in Blood, its website
+and the Cursor Cloud ACP adapter. Read `README.md` for the tour and
+`docs/guide.md` for commands and settings.
 
-The port is its own specification. What it does today is right. Its tests
+Chord is its own specification. What it does today is right. Its tests
 and saved screens hold that behaviour. Change them only when the behaviour
 changes on purpose. `docs/design/` is history. Keep adding decisions and
 their reasons to `docs/decisions.md`. Leave earlier entries intact.
 
-## Git
+## The board and Git
 
-This is a separate local repository with no remote. Work on a branch per
-task, `git switch -c <key> main`. Never work on main. Stage only your paths
-here. Make conventional commits without trailers. Use plain `git commit`
-and check for `gpgsig` in `git cat-file commit HEAD`. If signing fails, stop
-and report it. Never push or publish. Use `board show <key>` for the task
-and give every board write `--actor` with your own name.
+Use `board status`, `board next` and `board show CHD-n` for project CHD.
+Every write takes `--actor` with your own name. See `board skill`.
+
+Work on a branch per task, `git switch -c <key> main`. Never work on main.
+Stage only your paths. Make signed conventional commits without trailers.
+Use plain `git commit` and check for `gpgsig` in `git cat-file commit HEAD`.
+If signing fails, stop and report it. Never push or publish.
 
 ## Code
 
@@ -34,7 +36,7 @@ and give every board write `--actor` with your own name.
 
 ## Build
 
-Run from `blood/` with Blood 0.0.25 on an Apple silicon Mac.
+Run from the repository root with Blood 0.0.25 on an Apple silicon Mac.
 See `TARGETS` in `tool/release.ts` for the minimum system versions.
 `build` and `pack` refuse binaries that require a newer system.
 
@@ -44,7 +46,7 @@ See `TARGETS` in `tool/release.ts` for the minimum system versions.
   glibc 2.34 or later by symbol versions. Both binaries started on
   Ubuntu 22.04 (2.35) and Debian 12 (2.36). No musl build.
 
-**Always build with -o. Never overwrite the owner's binary, `blood/chord`.**
+**Always build with -o. Never overwrite the owner's binary, `chord`.**
 Throughout this file add `--no-remote --no-lock` after `deno run` or
 `deno test`. Disable Deno's update check too.
 
@@ -98,10 +100,10 @@ Stop if there is no match or more than one. Never run `blood cache prune`.
 
 ## Website
 
-`site/` is chord's website, a Blood package of its own. Leave the Dart site
-outside `blood/` untouched. One Wasm program lives between calls from the
-page. It draws through `cellkit.Hosted` and `tui`. The page's script carries
-bytes between wterm and the program and handles its browser requests.
+`site/` is chord's website, a Blood package of its own. One Wasm program
+lives between calls from the page. It draws through `cellkit.Hosted` and
+`tui`. The page's script carries bytes between wterm and the program and
+handles its browser requests.
 
 On `/install`, select a command with the arrows. Press c or Enter to copy
 it. With GitHub focused, Enter opens the link. Tap COPY to copy a command.
@@ -473,6 +475,18 @@ and again when opening a member.
 runs no local commands. `acp` speaks one JSON-RPC message per line on stdio.
 Keep diagnostics on stderr. Each open session has its own agent process.
 
+## Cursor Cloud ACP adapter
+
+The TypeScript adapter has its own npm release. See `scripts/AGENTS.md`.
+Run from the root with Bun. Only the owner releases.
+
+```sh
+bun install
+bun dev quality cursor-cloud-acp
+bun test ./tests/scripts ./lint
+bun dev release cursor-cloud-acp --help
+```
+
 ## Layout
 
 ```text
@@ -538,6 +552,9 @@ tool/release/         release entry and saved answers
 tool/release.ts       local build and packaging
 docs/decisions.md     decisions and reasons
 docs/design/          historical designs
-docs/upstream/        reports for Blood's authors
+packages/cursor-cloud-acp/ TypeScript ACP adapter
+scripts/              Bun workspace tooling
+tests/scripts/        tooling tests
+lint/                 lint rules and tests
 build/                local binaries and test output
 ```

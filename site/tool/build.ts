@@ -1,4 +1,4 @@
-// The site as a folder of files for any static host, and a look at it on this Mac. From the root:
+// The site as a folder of files for any static host, and a look at it on this machine. From the root:
 //   deno run -A site/tool/build.ts build [--base=/] [--out=DIR]
 //   deno run -A site/tool/build.ts serve [--base=/] [--port=8080] [--out=DIR]
 // `build` compiles the site to WebAssembly and lays wterm, the font, the recordings and their licences beside it. What it fetches is pinned by a
@@ -83,7 +83,7 @@ export function readied(out: string | undefined) {
   return dir;
 }
 
-/** Compiles the site's program to `file`. */
+/** Compiles the site's program to `file`, with the wasm-ld of Homebrew's lld@21 on a Mac that has it, else with the one on PATH. Blood says so where there is none. */
 export const compiled = (file: string) =>
   run("blood", ["build", "site", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "-o", file], { PATH: `${LLD}:${Deno.env.get("PATH")}` });
 
@@ -99,7 +99,8 @@ export async function build(base: string, out?: string) {
       for (const file of filesIn(`${box}/${name}/package`)) if (isShipped(file)) copy(`${box}/${name}/package/${file}`, `${dir}/wterm/${name}/${file}`);
     }
     Deno.mkdirSync(`${box}/font`);
-    run("/usr/bin/tar", ["-xf", await fetched(PINNED.font), "-C", `${box}/font`, ...Object.keys(FONT_FILES)]);
+    // A zip, which GNU tar does not read.
+    run("/usr/bin/unzip", ["-q", await fetched(PINNED.font), ...Object.keys(FONT_FILES), "-d", `${box}/font`]);
     for (const [from, to] of Object.entries(FONT_FILES)) copy(`${box}/font/${from}`, `${dir}/fonts/${to}`);
   } finally { Deno.removeSync(box, { recursive: true }); }
   // What the program is made of, as in a release of chord: it is part of that.

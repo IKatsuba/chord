@@ -80,6 +80,7 @@ test "notices: a change of Blood or of its packages is refused by its name" {
             list.packages[0].url = "https://github.com/other/blood.git"
         }?
         checks_change("ansi has a licence of its own that is not the one listed") { at, _ => put("${at.packages}/${first_hash(at)?}/LICENSE", "Mine\n")? }?
+        for want in ["the licence of ansi is empty", "ansi has a licence of its own that is not the one listed"] { checks_change(want) { at, _ => put("${at.packages}/${first_hash(at)?}/LICENSE", " \n")? }? }
         checks_change("ansi is not fetched") { at, _ => std.sys.Fs.remove_tree("${at.packages}/${first_hash(at)?}")? }?
         checks_change("Blood is 0.0.26, not 0.0.25 as listed") { at, _ => at.version = "0.0.26" }?
         checks_change("Blood's THIRD-PARTY-NOTICES.md is not the one listed") { at, _ => ended("${at.toolchain}/THIRD-PARTY-NOTICES.md", "more\n")? }?

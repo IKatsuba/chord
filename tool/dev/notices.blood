@@ -161,24 +161,21 @@ priv fn field(lines: [str], name: str) -> str {
 /// The check under way: all that is wrong so far, and the parts of NOTICES, each a title and its text.
 priv struct Check { root: str, wrong: Vec<str> = [], sections: Vec<(str, str)> = [] }
 
-/// The text of a file that has to be there and say something, and the sha256 of its bytes; none where it is not so.
+/// The text of a file that has to be there and say something, and the sha256 of its bytes; none where it is not there.
 priv fn text(mut c: Check, file: str, what: str) -> Option<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(bytes) = read(file)? else {
         c.wrong.push("$what is missing: $file")
         return .None
     }
     let its = std.text.from_utf8_lossy(bytes)
-    if its.trim().is_empty() {
-        c.wrong.push("$what is empty: $file")
-        return .None
-    }
+    if its.trim().is_empty() { c.wrong.push("$what is empty: $file") }
     .Some((its.trim_end(), sha256(bytes)))
 }
 
-/// The same as a part of NOTICES, refused as `other` where its sum is not `sum`.
+/// The same as a part of NOTICES, refused as `other` where it says something and its sum is not `sum`.
 priv fn licence(mut c: Check, title: str, file: str, what: str, sum: str, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if text(mut c, file, what)? is .Some((body, its)) {
-        if its != sum { c.wrong.push(other.clone()) }
+        if !body.is_empty() && its != sum { c.wrong.push(other.clone()) }
         c.sections.push((title.clone(), body.clone()))
     }
 }
@@ -238,7 +235,11 @@ priv fn packages(mut c: Check, at: Places, list: List) needs { std.sys.Fs } fail
         let own = ""
         for file in LICENCES { if own.is_empty() && read("$folder/$file")?.is_some() { own = "$folder/$file" } }
         if !own.is_empty() {
-            licence(mut c, "Blood's package $name, ${each.commit}", own, "the licence of $name", its.licence, "$name has a licence of its own that is not the one listed")?
+            if text(mut c, own, "the licence of $name")? is .Some((body, sum)) {
+                // Of an empty one both are said: it is there, and is not Blood's.
+                if sum != its.licence { c.wrong.push("$name has a licence of its own that is not the one listed") }
+                c.sections.push(("Blood's package $name, ${each.commit}", body.clone()))
+            }
         } else if its.licence != "blood" {
             c.wrong.push("$name has no licence of its own, but one is listed")
         } else if each.url != BLOOD || each.commit != list.blood.commit {

@@ -1,0 +1,38 @@
+/// chord built from this tree and started, with the terminal handed over to it.
+namespace dev
+
+const QA: str = "/tmp/chord-qa"
+const FAKE: str = "/tmp/chord-fake"
+
+/// Builds chord, or the one that knows the scripted agent alone, runs it and gives its status, or 128 and the number of the signal that ended it.
+fn run_chord(its: Chord) -> u8 needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let root = std.sys.Fs.resolve(".")?
+    let binary = "$root/build/dev/${if its.is_fake { "chord-fake" } else { "chord" }}"
+    std.sys.Fs.make_dir_all("build/dev")?
+    ran(Call { program: "blood", args: ["build", if its.is_fake { "fake.main" } else { "chord.main" }, "-o", binary.clone()] })?
+    let set: Vec<(str, str)> = []
+    if its.place is .Some(place) {
+        // State and settings are beside it, not in it, where chord would list them among its files.
+        for dir in [place.clone(), "$place.state", "$place.config"] { fresh(dir)? }
+        set = [("XDG_STATE_HOME", "$place.state"), ("XDG_CONFIG_HOME", "$place.config")]
+    } else if its.is_fake {
+        for dir in ["$FAKE.state", "$FAKE.config"] { std.sys.Fs.make_dir_all(dir)? }
+        set = [("XDG_STATE_HOME", "$FAKE.state"), ("XDG_CONFIG_HOME", "$FAKE.config")]
+    }
+    let args: Vec<str> = []
+    if its.is_fake {
+        let log = "${its.place ?? FAKE}.state/agent.log"
+        let agent: Vec<str> = ["deno", "run", "--no-remote", "--no-lock", "--allow-read", "--allow-write", "--allow-net=127.0.0.1", "$root/tool/live/agent.ts", log]
+        args = ["fake", "--agent-command", chord.cli.quoted(agent)]
+    }
+    if its.place is .Some(place) { args.append_cloned(["-C", place.clone()]) }
+    args.append_cloned(its.args)
+    let env: Vec<str> = ["$name=$value" for (name, value) in set]
+    for (name, value) in std.sys.Env.vars() { if !set.any({ each => each.0 == name }) { env.push("$name=$value") } }
+    let ended = Programs.run(Call { program: binary, args: move args, env: .Some(move env), way: .Handed })?
+    match ended.exit {
+        .Code { code } => code,
+        .Signal { number } => 128 + number,
+        .Unknown => 1,
+    }
+}

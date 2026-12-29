@@ -13,21 +13,25 @@ fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, std.sys.Env, std.s
                 std.sys.Stdio.eprintln("\n  error: $why\n")
                 return 2
             },
-            .Vague { line } => return told(line),
+            .Vague { line } => return told("release", line),
+            .Run { chord } => return run_chord(chord) catch {
+                Refused { why } => told("dev", why),
+                std.sys.IoError { kind, path } => told("dev", "$path: ${kind.message()}"),
+            },
             .Release { stages, has_npm } => {
-                if !is_mac && stages.any({ stage => stage != Stage.Notices }) { return told("a release is made on a Mac with Apple silicon") }
+                if !is_mac && stages.any({ stage => stage != Stage.Notices }) { return told("release", "a release is made on a Mac with Apple silicon") }
                 release(stages, has_npm)?
             },
         }
         0
     } catch {
-        Refused { why } => told(why),
-        std.sys.IoError { kind, path } => told("$path: ${kind.message()}"),
+        Refused { why } => told("release", why),
+        std.sys.IoError { kind, path } => told("release", "$path: ${kind.message()}"),
     }
 }
 
-/// One line on stderr, and the status of a release that goes no further.
-priv fn told(why: str) -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("release: $why")
+/// One line on stderr, and the status of what goes no further.
+priv fn told(who: str, why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("$who: $why")
     1
 }

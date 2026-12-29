@@ -35,7 +35,7 @@ test "line: what cannot be read is refused, and the first fault in the page's or
         ("relase", "Unknown command \"relase\"."),
         ("relase chord --only build", "Unknown command \"relase\"."),
         ("relase --help", "Unknown command \"relase\"."),
-        ("chord --qa x", "Unknown command \"chord\"."),
+        ("chords --qa x", "Unknown command \"chords\"."),
         ("--foo relase", "Could not find an option named \"--foo\"."),
         ("--foo", "Could not find an option named \"--foo\"."),
         ("notices", "Unknown command \"notices\"."),
@@ -94,6 +94,6 @@ test "line: help and refusals have their streams and status, and start nothing" 
 }
 
 test "line: the helps are as the page has them" {
-    assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options.\n")
+    assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options. What follows chord's own first\nword or option goes to chord, so chord --help is chord's help.\n") && top_help().contains("\n  release [package] [options]             Build and pack a release.\n  chord [--fake] [--qa [name]] [args...]  Run chord from source.\n")
     assert release_help().contains("\nOptions:\n  -h, --help             Show this help.\n      --skip=<stages>    Leave these stages out (comma-separated).\n") && release_help().ends_with("    blood run dev.main -- release chord --from notices --without-npm\n")
 }

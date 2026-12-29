@@ -1,7 +1,7 @@
 namespace dev
 
 /// The file with these bytes and rights, whatever the umask is.
-fn write_file(path: str, bytes: [u8], rights: u32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+pub fn write_file(path: str, bytes: [u8], rights: u32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Truncate)?
     defer std.sys.Fs.close(move fd)?
     std.sys.Fs.write_all(fd, bytes)?

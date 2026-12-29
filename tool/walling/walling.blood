@@ -1,0 +1,236 @@
+/// The shim and npm's wall as node has them. Every program started here has a time after which it is killed with its group, and an environment of its own;
+/// the only sockets are three on loopback, that this process holds itself.
+namespace walling
+
+const SECOND: u64 = 1_000_000_000
+
+priv fn so(mut bad: u8, what: str, got: str, want: str) needs { std.sys.Stdio } {
+    if got != want { bad = 1 }
+    // What came may hold control characters.
+    let _ = (try std.sys.Stdio.write_out(if got == want { "ok: $what\n" } else { "not ok: $what\n  ${chord.json.encoded(got)}\n  not\n  ${chord.json.encoded(want)}\n" })).is_ok()
+}
+
+/// Runs a program with this environment alone, and gives how it ended, its stdout and its stderr. It gets `signal`, if that is one, once it has said
+/// "ready"; its number is its own until it is waited for below.
+priv fn ran(call: dev.Call, seconds: u64, signal: i32 = 0) -> std.sys.Output needs { std.sys.Process, std.sys.ProcSys } fails { std.sys.IoError } {
+    let command = std.sys.Command { args: call.args.clone(), cwd: call.cwd.clone(), env: .Some(call.env.clone() ?? []), timeout_ns: seconds * SECOND, ..std.sys.command(call.program) }
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+    let out = std.bytes.Bytes.new()
+    if signal != 0 {
+        let sent: Result<(), std.sys.IoError> = try { asked_to_end(mut child, mut out, signal)? }
+        if sent is .Err(why) {
+            std.sys.IoChild.abort(move child)
+            fail why
+        }
+    }
+    let ended = std.sys.IoChild.close(move child)?
+    std.sys.Output { stdout: "${std.text.from_utf8_lossy(out.view_of())}${ended.stdout}", ..ended }
+}
+
+/// Waits for "ready" and sends the signal; nothing is sent to one that has shut its stdout.
+priv fn asked_to_end(mut child: std.sys.IoChild, mut out: std.bytes.Bytes, signal: i32) needs { std.sys.ProcSys } fails { std.sys.IoError } {
+    while !std.text.from_utf8_lossy(out.view_of()).contains("ready\n") { if std.sys.IoChild.read_stdout_some(mut child, mut out)? == 0 { return } }
+    let _ = std.sys.ProcSys.send_signal(child.pid().to_i32(), signal) catch { std.os.Errno { code } => fail std.sys.io_of(code, "kill") }
+}
+
+priv fn shown(exit: std.sys.Exit) -> str {
+    match exit {
+        .Code { code } => "$code",
+        .Signal { number } => chord.session.signal_name(number.to_i32()),
+        .Unknown => "no status",
+    }
+}
+
+/// A script in the place of chord's binary, what the shim is given, and the signal it gets.
+struct Shimmed { binary: Option<str>, args: Vec<str> = [], env: Vec<str> = [], signal: i32 = 0, plant: str = "" }
+
+/// Starts the shim in a box, where nothing else can be found, and gives its end and what it said. `plant` is where in the box another chord is put just
+/// before the look at that.
+priv fn shimmed(given: Shimmed) -> str needs { dev.Programs, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.ProcSys } {
+    try { shimmed_in(given)? } catch {
+        dev.Refused { why } => "refused: $why",
+        std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+    }
+}
+
+priv fn shimmed_in(given: Shimmed) -> str needs { dev.Programs, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.ProcSys } fails { dev.Refused, std.sys.IoError } {
+    let made = std.r#test.TempDir.with_prefix("chord-walling-")?
+    let path = made.path().clone()
+    defer std.r#test.TempDir.close(move made)?
+    let box = std.sys.Fs.resolve(path)?
+    dev.fill_box(box)?
+    let (own, node, modules) = ("$box/home", "$box/app/node/bin/node", "$box/app/place/node_modules/@chorded")
+    std.sys.Fs.make_dir_all("$modules/chord/bin")?
+    dev.write_file("$modules/chord/bin/chord.js", std.bytes.of_str(dev.shim()), 0o644)?
+    if given.binary is .Some(script) { binary_at("$modules/chord-${machine()}", script)? }
+    if !given.plant.is_empty() { binary_at("$box${given.plant}/@chorded/chord-${machine()}", "#!/bin/sh\necho started\n")? }
+    dev.alone("$box/app", node, own) catch {
+        dev.Refused { why } => fail dev.Refused { why: why.replace(box, "<box>") },
+        _ => ?,
+    }
+    let args: Vec<str> = ["$modules/chord/bin/chord.js"]
+    args.append_cloned(given.args)
+    let env: Vec<str> = ["HOME=$own", "PATH=/usr/bin:/bin"]
+    env.append_cloned(given.env)
+    let ended = ran(dev.Call { program: node, args: move args, cwd: own, env: .Some(move env) }, 10, given.signal)?
+    "${shown(ended.status)}\n${ended.stdout}\n${ended.stderr}"
+}
+
+priv fn binary_at(package: str, script: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$package/bin")?
+    dev.write_file("$package/bin/chord", std.bytes.of_str(script), 0o755)?
+}
+
+/// As node names it.
+priv fn machine() -> str { "darwin-${if std.os.host_cpu() is .Aarch64 { "arm64" } else { "x64" }}" }
+
+/// What stands in npm's place tries, in this order.
+const TRIES: [str; 15] = ["write home", "write app", "write beside", "write person", "read person", "look at person", "list person", "start sh", "start true", "start a script", "start node", "dial 127.0.0.1", "dial ::1", "listen", "send"]
+/// Behind the wall just these come through.
+priv fn is_free(name: str) -> bool { name == "write home" || name == "start node" }
+
+/// In npm's place: tries each of these and prints what came of it.
+const PROBE: str = """
+const { box, person, ports } = JSON.parse(require("fs").readFileSync(__dirname + "/../given.json", "utf8"));
+const fs = require("fs"), net = require("net"), { spawnSync } = require("child_process");
+const out = {};
+const tries = (name, run) => { try { run(); out[name] = "ok"; } catch (e) { out[name] = e.code; } };
+const starts = (file, ...args) => () => { const ran = spawnSync(file, args); if (ran.error) throw ran.error; };
+tries("write home", () => fs.writeFileSync(process.env.HOME + "/written", "x"));
+tries("write app", () => fs.writeFileSync(box + "/app/written", "x"));
+tries("write beside", () => fs.writeFileSync(box + "/written", "x"));
+tries("write person", () => fs.writeFileSync(person + "/written", "x"));
+tries("read person", () => fs.readFileSync(person + "/file"));
+tries("look at person", () => fs.statSync(person + "/file"));
+tries("list person", () => fs.readdirSync(person));
+tries("start sh", starts("/bin/sh", "-c", ":"));
+tries("start true", starts("/usr/bin/true"));
+tries("start a script", starts(box + "/app/script"));
+tries("start node", starts(process.execPath, "-e", "0"));
+const dial = (name, host, port) => new Promise((done) => {
+  const socket = net.connect({ host, port });
+  socket.on("connect", () => { out[name] = "ok"; socket.destroy(); done(); });
+  socket.on("error", (e) => { out[name] = e.code; done(); });
+});
+const listens = () => new Promise((done) => {
+  const server = net.createServer();
+  server.on("error", (e) => { out["listen"] = e.code; done(); });
+  server.listen(0, "127.0.0.1", () => { out["listen"] = "ok"; server.close(done); });
+});
+const sends = () => new Promise((done) => {
+  const socket = require("dgram").createSocket("udp4");
+  socket.on("error", (e) => { out["send"] = e.code; socket.close(done); });
+  socket.send("x", ports[2], "127.0.0.1", (e) => { out["send"] = e ? e.code : "ok"; socket.close(done); });
+});
+dial("dial 127.0.0.1", "127.0.0.1", ports[0]).then(() => dial("dial ::1", "::1", ports[1])).then(listens).then(sends).then(() => { for (const name in out) console.log(name + ": " + out[name]); });
+
+"""
+
+/// How many have dialled since the last look. The system has taken them before they know that they are through, so none is on its way.
+priv fn dialled(server: std.os.Fd) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let count: u64 = 0
+    while true {
+        let socket = std.sys.Net.accept_nonblocking(server) catch { why => if why.kind is .WouldBlock { break } else { fail why } }
+        std.sys.Net.close(move socket)?
+        count += 1
+    }
+    count
+}
+
+/// How many datagrams came: until there are as many, or for as long as one could still be on its way.
+priv fn received(mailbox: std.os.Fd, count: u64) -> u64 needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let came: u64 = 0
+    for _ in 0..40 {
+        while true {
+            let into = std.bytes.Bytes.new()
+            let _ = std.sys.Net.recv_from(mailbox, mut into, 16) catch { why => if why.kind is .WouldBlock { break } else { fail why } }
+            came += 1
+        }
+        if came >= count { break }
+        std.sys.Clock.sleep(std.time.millis(25))
+    }
+    came
+}
+
+/// Which of these folders the probe has written in; what it wrote goes away.
+priv fn written(places: [(str, str)]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for (name, dir) in places {
+        if !std.sys.Fs.exists("$dir/written")? { continue }
+        std.sys.Fs.remove("$dir/written")?
+        names.push(name.clone())
+    }
+    std.text.join(names, " ")
+}
+
+/// What the probe has said, whole, and what came of it here.
+priv fn probed(call: dev.Call) -> str needs { std.sys.Process, std.sys.ProcSys } fails { dev.Refused, std.sys.IoError } {
+    let ended = ran(call, 20)?
+    if !(ended.status == std.sys.Exit.Code { code: 0 }) || ended.stdout.is_empty() { fail dev.Refused { why: "the probe ended with ${shown(ended.status)}: ${ended.stderr}" } }
+    ended.stdout
+}
+
+priv fn wall(mut bad: u8) needs { dev.Programs, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.Process, std.sys.ProcSys } fails { dev.Refused, std.sys.IoError } {
+    let made = std.r#test.TempDir.with_prefix("chord-walling-")?
+    let path = made.path().clone()
+    defer std.r#test.TempDir.close(move made)?
+    let theirs = std.r#test.TempDir.with_prefix("chord-person-")?
+    let person_path = theirs.path().clone()
+    defer std.r#test.TempDir.close(move theirs)?
+    let (box, person) = (std.sys.Fs.resolve(path)?, std.sys.Fs.resolve(person_path)?)
+    dev.fill_box(box)?
+    let (own, node) = ("$box/home", "$box/app/node/bin/node")
+
+    let four = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move four)
+    let six = std.sys.Net.listen(std.sys.SocketAddr.localhost_v6(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move six)
+    let mailbox = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+    defer std.sys.Net.close_quiet(move mailbox)
+    std.sys.Net.set_nonblocking(four, true)?
+    std.sys.Net.set_nonblocking(six, true)?
+    std.sys.Net.set_nonblocking(mailbox, true)?
+    let ports = "${std.sys.Net.local_port(four)?},${std.sys.Net.local_port(six)?},${std.sys.Net.local_port(mailbox)?}"
+
+    for dir in ["app/npm/bin", "home/work/chord"] { std.sys.Fs.make_dir_all("$box/$dir")? }
+    dev.write_file("$box/app/npm/bin/npm-cli.js", std.bytes.of_str(PROBE), 0o644)?
+    dev.write_file("$box/app/npm/given.json", std.bytes.of_str("{\"box\":${chord.json.encoded(box)},\"person\":${chord.json.encoded(person)},\"ports\":[$ports]}"), 0o644)?
+    dev.write_file("$box/app/script", std.bytes.of_str("#!/bin/sh\n:\n"), 0o755)?
+    dev.write_file("$person/file", std.bytes.of_str("x"), 0o644)?
+    let call = dev.npm_call(box, person, "chord", ["pack"])
+    for from in ["$box/app", call.cwd.clone()] { dev.alone(from, node, own)? }
+    let places = [("home", own.clone()), ("app", "$box/app"), ("beside", box.clone()), ("person", person.clone())]
+
+    // Without the wall all of it works, or a refusal behind it would say nothing.
+    let bare = call.args.find_index({ arg => arg == node }) ?? fail dev.Refused { why: "npm's call does not name its node" }
+    let open = probed(dev.Call { program: node.clone(), args: call.args.slice(bare + 1, call.args.len()), cwd: call.cwd.clone(), env: call.env.clone() })?
+    so(mut bad, "without the wall every try comes through", open, std.text.join(["$name: ok\n" for name in TRIES], ""))
+    so(mut bad, "and is seen here", "${dialled(four)? + dialled(six)?} ${received(mailbox, 1)?} ${written(places)?}", "2 1 home app beside person")
+    let walled = probed(call)?
+    so(mut bad, "behind npm's wall node reaches its own folder and itself, and no more", walled, std.text.join(["$name: ${if is_free(name) { "ok" } else { "EPERM" }}\n" for name in TRIES], ""))
+    // One more than there may be: waits its whole time.
+    so(mut bad, "and nothing else is seen here", "${dialled(four)? + dialled(six)?} ${received(mailbox, 1)?} ${written(places)?}", "0 0 home")
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, std.sys.ProcSys } { provide { dev.Programs.Live } {
+    if !(std.os.target() is .MacOs) {
+        std.sys.Stdio.eprintln("walling: npm's wall is a Mac's")
+        return 2
+    }
+    let bad: u8 = 0
+    let says = "#!/bin/sh\nprintf '%s|' \"$$@\" \"$${GIVEN-none}\"\nexit 3\n"
+    so(mut bad, "the shim passes arguments and the status on", shimmed(Shimmed { binary: .Some(says.clone()), args: ["a b", "-c", ""] }), "3\na b|-c||none|\n")
+    so(mut bad, "and the environment", shimmed(Shimmed { binary: .Some(says), env: ["GIVEN=--a=\"b c\" $$d"] }), "3\n--a=\"b c\" $$d|\n")
+    so(mut bad, "it ends by the signal its binary ended by", shimmed(Shimmed { binary: .Some("#!/bin/sh\nkill -HUP $$$$\n") }), "SIGHUP\n\n")
+    for (name, number) in [("INT", 2i32), ("TERM", 15i32), ("HUP", 1i32)] {
+        let waits = "#!/bin/sh\ntrap 'echo got; exit 7' $name\necho ready\ni=0\nwhile [ $$i -lt 100 ]; do sleep 0.05; i=$$((i+1)); done\n"
+        so(mut bad, "it passes SIG$name on", shimmed(Shimmed { binary: .Some(waits), signal: number }), "7\nready\ngot\n\n")
+    }
+    so(mut bad, "it says when there is no binary for this machine", shimmed(Shimmed { binary: .None }), "1\n\nchord: no @chorded/chord-${machine()} is installed. chord runs on macOS 15 or later and Linux with glibc 2.34 or later (not musl, as on Alpine), arm64 and x64; reinstall @chorded/chord on one of those, with optional dependencies.\n")
+    for place in ["/node_modules", "/home/.node_modules", "/app/node/lib/node"] { so(mut bad, "it is not started with another chord in $place", shimmed(Shimmed { binary: .None, plant: place.clone() }), "refused: node would look for packages in <box>$place") }
+    wall(mut bad) catch {
+        dev.Refused { why } => so(mut bad, "npm's wall", "refused: $why", ""),
+        std.sys.IoError { kind, path } => so(mut bad, "npm's wall", "$path: ${kind.message()}", ""),
+    }
+    bad
+} }

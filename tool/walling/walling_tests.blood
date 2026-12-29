@@ -1,0 +1,39 @@
+/// What the probe goes by, without the node: how it counts what reaches its sockets, and how a program of its is ended.
+namespace walling
+
+test "walling: what is dialled and sent is counted once, and nothing is waited for that did not come" {
+    provide { std.sys.Host } {
+        for at in [std.sys.SocketAddr.localhost(0), std.sys.SocketAddr.localhost_v6(0)] {
+            let server = std.sys.Net.listen(at, std.sys.ListenOptions {})?
+            defer std.sys.Net.close_quiet(move server)
+            std.sys.Net.set_nonblocking(server, true)?
+            assert dialled(server)? == 0
+            let port = std.sys.Net.local_port(server)?
+            for _ in 0..2 { std.sys.Net.close(std.sys.Net.connect(if at.is_v4() { std.sys.SocketAddr.localhost(port) } else { std.sys.SocketAddr.localhost_v6(port) }, .None)?)? }
+            assert dialled(server)? == 2 && dialled(server)? == 0
+        }
+        let mailbox = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+        defer std.sys.Net.close_quiet(move mailbox)
+        std.sys.Net.set_nonblocking(mailbox, true)?
+        assert received(mailbox, 1)? == 0
+        let sender = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+        defer std.sys.Net.close_quiet(move sender)
+        assert std.sys.Net.send_to(sender, std.sys.SocketAddr.localhost(std.sys.Net.local_port(mailbox)?), std.bytes.of_str("x"))? == 1
+        assert received(mailbox, 1)? == 1
+    }
+}
+
+priv fn sh(script: str) -> dev.Call { dev.Call { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", env: .Some(["GIVEN=a"]) } }
+
+test "walling: a program has its environment alone, gets its signal once it is ready, and is killed when it is late" {
+    provide { std.sys.Host, std.sys.ProcSys } {
+        let own = ran(sh("echo \"$$GIVEN $${HOME-none}\"; echo err >&2; exit 4"), 10)?
+        assert "${shown(own.status)} ${own.stdout} ${own.stderr}" == "4 a none\n err\n"
+        let told = ran(sh("trap 'echo got; exit 7' TERM; echo ready; while :; do sleep 0.05; done"), 10, 15)?
+        assert "${shown(told.status)} ${told.stdout}" == "7 ready\ngot\n"
+        for signal in [0i32, 15] {
+            let late = try ran(sh("trap '' TERM; echo ready; while :; do sleep 0.05; done"), 1, signal)
+            assert late is .Err(why) && why.kind is .TimedOut
+        }
+    }
+}

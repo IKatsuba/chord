@@ -21,7 +21,7 @@ const WALL: str = """
 const CONFIG: [str; 4] = ["config", "ls", "-l", "--loglevel=silly"]
 
 /// Refuses where node would look for a package outside of what was made for it: above `from`, in the home, and beside the `node` itself.
-fn alone(from: str, node: str, home: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+pub fn alone(from: str, node: str, home: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let places: Vec<str> = ["$home/.node_modules", "$home/.node_libraries", "${above(above(node))}/lib/node"]
     let dir = std.sys.Fs.resolve(from)?
     while dir != "/" {
@@ -34,7 +34,7 @@ fn alone(from: str, node: str, home: str) needs { std.sys.Fs } fails { Refused, 
 
 /// What npm is started with, and nothing of the person's is in reach of it: `box` is a folder made for it: `app/node/bin/node`, `app/npm` and `home`,
 /// the one place that can be written.
-fn npm_call(box: str, home: str, name: str, does: [str]) -> Call {
+pub fn npm_call(box: str, home: str, name: str, does: [str]) -> Call {
     let (own, node) = ("$box/home", "$box/app/node/bin/node")
     let settings = [("prefix", "$own/prefix"), ("cache", "$own/cache"), ("userconfig", "$own/user.npmrc"), ("globalconfig", "$own/global.npmrc"), ("registry", "http://127.0.0.1:1/")]
     let args: Vec<str> = ["-D", "OWN=$own", "-D", "REAL=$home", "-D", "NODE=$node", "-p", WALL, node.clone(), "$box/app/npm/bin/npm-cli.js"]
@@ -102,7 +102,7 @@ priv fn copy_within(from: str, to: str, path: str, mut sums: Vec<str>) needs { s
 priv fn which(name: str) -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } { std.sys.Fs.resolve(said("/usr/bin/which", [name.clone()])?.trim())? }
 
 /// Fills `box`, an empty folder, for npm, or for another script in its place, with a copy of the reviewed node.
-fn fill_box(box: str) needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+pub fn fill_box(box: str) needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
     std.sys.Fs.make_dir_all("$box/app/node/bin")?
     for dir in ["work", "out", "tmp", "prefix", "cache"] { std.sys.Fs.make_dir_all("$box/home/$dir")? }
     for file in ["user.npmrc", "global.npmrc"] { write_file("$box/home/$file", [], 0o644)? }

@@ -114,7 +114,7 @@ priv fn blocks(os: System, version: str, sums: Map<str, str>) -> str fails { Ref
 }
 
 /// The `chord` that npm installs.
-fn shim() -> str {
+pub fn shim() -> str {
     """
 #!/usr/bin/env node
 // The `chord` command npm installs: it runs the binary of this machine's

@@ -1,4 +1,4 @@
-// Makes the recordings that the site shows, site/recordings/*.rec.json: each session of recordings/scenes.ts, played by chord at three sizes.   (from blood/)
+// Makes the recordings that the site shows, site/recordings/*.rec.json: each session of recordings/scenes.ts, played by chord at three sizes.   (from the root)
 //   deno run -A --no-remote --no-lock tool/recordings.ts [--build=FILE] [--out=DIR] [NAME...]
 // It builds `fake.main`, or takes FILE, and starts it only if tool/live/builds.ts has its SHA-256: else it says which line is missing and starts nothing.
 // EVERY AGENT IS tool/live/agent.ts, by --agent-command; `start` is given no agent, so none can start. Each run has a home of its own behind the wall

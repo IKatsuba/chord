@@ -1,4 +1,4 @@
-// Can the wall and the list fail, and does the wall stand in every launcher? No chord is started here, and no agent.   (from blood/)
+// Can the wall and the list fail, and does the wall stand in every launcher? No chord is started here, and no agent.   (from the root)
 //   WALL_ONLY=1 deno run -A tool/live/wall_try.ts DIR
 // 1. `prove` holds with the wall, on a pipe and in a terminal, and not without it, with a hole in it, without the program, nor where the sibling is missing or cannot be written by anybody.
 // 2. The list names each thing that is planted INSIDE a home where nothing may be, one at a time, and nothing else; and the one file that is to be written is passed.

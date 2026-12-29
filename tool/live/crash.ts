@@ -1,4 +1,4 @@
-// The port's window crashes, or is ended from outside, with a team at work and with or without an editor open: §2 and §3 of part A of docs/design/CHD-699.md.   (from blood/)
+// The port's window crashes, or is ended from outside, with a team at work and with or without an editor open: §2 and §3 of part A of docs/design/CHD-699.md.   (from the root)
 //   KEEP=FOLDER deno run -A --no-remote --no-lock tool/live/crash.ts DIR WAY...
 // DIR has bin/ours, a build of fake.main that builds.ts names. Each start is one of ./window.ts, behind the wall.
 // In the window are main, a lead and two members, and of each of the three a task and a monitor: seven agents, three groups. `trap` is a crash, a real bounds check that fails in the window: tool/fake/fake.blood has it where CHORD_FAKE_TRAP is 1 and somebody asks for the limits, and here the first member does so, once HOME/go is there, while all go on. `kill` is a death nobody can heed. No signal of a fault is sent: macOS keeps a report of each such death in the person's own folder.

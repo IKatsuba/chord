@@ -1,4 +1,4 @@
-// The Linux machines of the port, in Docker, from blood/:
+// The Linux machines of the port, in Docker, from the root:
 //   deno run -A tool/linux/box.ts up [x64]          makes the machine, or starts it again, and fetches the packages
 //   deno run -A tool/linux/box.ts sync [x64]        copies this tree in, with what is not committed; its build/ and .blood/ stay
 //   deno run -A tool/linux/box.ts run [x64] WORD... syncs, then runs the command in the copy
@@ -32,7 +32,7 @@ function machine(): { id: string; networks: string[] } | undefined {
   const [it] = JSON.parse(said("docker", ["container", "inspect", NAME]) || "[]");
   if (!it) return;
   const { Labels, User, WorkingDir } = it.Config, { Binds, Privileged, NetworkMode, VolumesFrom, PidMode } = it.HostConfig;
-  if (Labels?.[LABEL] !== cpu || User !== "dev" || WorkingDir !== "/home/dev/blood" || it.Mounts.length || Binds?.length || VolumesFrom?.length || Privileged || NetworkMode !== "bridge" || PidMode) refuse("this container is not one that box.ts made; it is left alone");
+  if (Labels?.[LABEL] !== cpu || User !== "dev" || WorkingDir !== "/home/dev/chord" || it.Mounts.length || Binds?.length || VolumesFrom?.length || Privileged || NetworkMode !== "bridge" || PidMode) refuse("this container is not one that box.ts made; it is left alone");
   return { id: it.Id, networks: Object.keys(it.NetworkSettings.Networks ?? {}) };
 }
 
@@ -98,7 +98,7 @@ switch (verb) {
     if (!said("docker", ["images", "-q", IMAGE]).trim()) await must("docker", ["build", "--platform", PLATFORM, "-t", IMAGE, HERE]);
     if (!living()) await must("docker", ["create", "--platform", PLATFORM, "--name", LIVE, "--label", `${LABEL}=${cpu}-live`, "--hostname", "box", "--init", "--cpus", "6", "--memory", "10g", "--user", "0",
       "--network", "none", "--ipc", "none", "--read-only", "--cap-drop", "ALL", ...RIGHTS.flatMap((r) => ["--cap-add", r]),
-      "--tmpfs", `/tmp:${TMP}`, "--mount", `type=bind,source=${Deno.realPathSync(ROOT)},target=/blood,readonly`, "--workdir", "/blood", IMAGE, "sleep", "infinity"]);
+      "--tmpfs", `/tmp:${TMP}`, "--mount", `type=bind,source=${Deno.realPathSync(ROOT)},target=/chord,readonly`, "--workdir", "/chord", IMAGE, "sleep", "infinity"]);
     const { id, running } = living()!, tty = Deno.stdin.isTerminal() && Deno.stdout.isTerminal() ? ["-it"] : [];
     if (!running) await must("docker", ["start", id]);
     Deno.exit(await did("docker", ["exec", ...tty, "-e", "HOME=/tmp", "-e", "DENO_DIR=/tmp/deno", id, "sh", "-c", 'umask 022; exec nice "$@"', "sh", ...rest]));
@@ -117,7 +117,7 @@ switch (verb) {
       // A store of its own: one holds what is built for one processor setting.
       await must("docker", ["exec", "-e", "BLOOD_CPU=generic", "-e", "BLOOD_NO_RELR=1", id, "sh", "-c", 'umask 022; mkdir -p "$1"; exec nice blood build --db "$2" --target "$3" -o "$4" "$5"', "sh",
         dir, `/tmp/store-generic-${made}`, `${made === "x64" ? "x86_64" : "aarch64"}-unknown-linux-gnu`, file, entry]);
-      await must("docker", ["cp", `${id}:/home/dev/blood/${file}`, ROOT + file]);
+      await must("docker", ["cp", `${id}:/home/dev/chord/${file}`, ROOT + file]);
     }
     break;
   }

@@ -1,4 +1,4 @@
-// What is left of the site's space after a run that goes well and one that does not, with a stand-in for ego-browser. From blood/:
+// What is left of the site's space after a run that goes well and one that does not, with a stand-in for ego-browser. From the root:
 // deno test -A site/tool/space_tests.ts
 import { deepStrictEqual as same, rejects, strictEqual as is } from "node:assert";
 import { type Page, withPage } from "./browser.ts";

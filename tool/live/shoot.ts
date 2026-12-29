@@ -1,4 +1,4 @@
-// Plays the scenes of shots.ts in windows of `fake.main`, and takes their screens.   (from blood/)
+// Plays the scenes of shots.ts in windows of `fake.main`, and takes their screens.   (from the root)
 //   deno run -A tool/live/shoot.ts DIR [NAME...]
 // A SESSION OF ANY RUNTIME IS ONE OF agent.ts. Every name that chord knows, and every command that it would start for one, is a stand-in that writes down that it ran, and a run with such a line has failed. The app is started only with --agent-command.
 // Nothing of the environment that this script has goes to a run: it may stand inside a chord itself.

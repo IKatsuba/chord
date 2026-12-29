@@ -1,5 +1,5 @@
 // What the shim does on node, and what the wall that tool/release.ts puts around `npm pack` keeps node from: `deno test -A tool/release_node_tests.ts`,
-// from blood/. A copy of the reviewed node is started with stand-ins for chord and for npm; neither of these is.
+// from the root. A copy of the reviewed node is started with stand-ins for chord and for npm; neither of these is.
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { dirname } from "node:path";

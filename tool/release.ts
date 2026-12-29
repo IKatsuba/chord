@@ -1,4 +1,4 @@
-// What a release of the port is made of, for all four systems and on this Mac alone: Linux in the container that tool/linux/box.ts makes, once its `up` has run. From blood/:
+// What a release of the port is made of, for all four systems and on this Mac alone: Linux in the container that tool/linux/box.ts makes, once its `up` has run. From the root:
 //   deno run -A tool/release.ts build | notices | pack [--without-npm] | formula
 // `build` makes the binaries, `notices` the NOTICES, `pack` the archives with their SHA256SUMS and the npm packages, `formula` Homebrew's formula from
 // those sums: all under build/release/, by the names of the Dart app's release. Nothing here signs in, publishes, notarises or tags. The one npm it
@@ -172,7 +172,7 @@ function archives() {
     const stage = `${OUT}/staging/${nameOf(target)}`;
     fresh(stage);
     Deno.copyFileSync(binaryOf(target), stage + "/chord");
-    Deno.copyFileSync("../LICENSE", stage + "/LICENSE");
+    Deno.copyFileSync("LICENSE", stage + "/LICENSE");
     Deno.copyFileSync(NOTICES, stage + "/NOTICES");
     Deno.chmodSync(stage + "/chord", 0o755);
     for (const name of ["LICENSE", "NOTICES"]) Deno.chmodSync(`${stage}/${name}`, 0o644);
@@ -263,14 +263,14 @@ function layOut(version: string) {
     Deno.mkdirSync(dir + "/bin", { recursive: true });
     Deno.copyFileSync(binaryOf(target), dir + "/bin/chord");
     Deno.chmodSync(dir + "/bin/chord", 0o755);
-    write(dir + "/LICENSE", needed("../LICENSE"));
+    write(dir + "/LICENSE", needed("LICENSE"));
     write(dir + "/NOTICES", needed(NOTICES));
     write(dir + "/package.json", manifest(platformManifest(target, version)));
   }
   const main = folderOf(PACKAGE);
   Deno.mkdirSync(main + "/bin", { recursive: true });
   write(main + "/README.md", needed("README.md"));
-  write(main + "/LICENSE", needed("../LICENSE"));
+  write(main + "/LICENSE", needed("LICENSE"));
   write(main + "/bin/chord.js", SHIM, 0o755);
   write(main + "/package.json", manifest(mainManifest(version)));
 }
@@ -401,7 +401,7 @@ function tarballs(version: string) {
 }
 
 function pack(version: string, has_npm: boolean) {
-  needed("../LICENSE");
+  needed("LICENSE");
   for (const target of TARGETS) checked(target);
   Deno.mkdirSync(OUT, { recursive: true });
   Deno.writeTextFileSync(NOTICES, collect());

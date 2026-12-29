@@ -1,4 +1,4 @@
-// The guard for the file that chord writes: is it the one that the person or the client said yes to, to the byte, and nothing else under the home of the run?   (from blood/)
+// The guard for the file that chord writes: is it the one that the person or the client said yes to, to the byte, and nothing else under the home of the run?   (from the root)
 //   deno run -A tool/live/guard_write.ts DIR
 // builds.ts says when the guards run; guard.ts, refuse.ts, acp_guard.ts and guard_monitor.ts go before this one. Every start here is behind the wall of wall.ts, as all are. The first fault ends it, and its home stays.
 // All that is under the home is listed three times: before the agent is told to propose, while the box or the client's ask waits, and after chord has gone. So a file that comes early is found, and so is one that went missing, a folder too many and a link.

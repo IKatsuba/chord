@@ -1,4 +1,4 @@
-// The control of identity.ts, with harmless programs of the system that this script starts itself, and signals to them alone. It starts no chord.   (from blood/)
+// The control of identity.ts, with harmless programs of the system that this script starts itself, and signals to them alone. It starts no chord.   (from the root)
 //   deno run --no-remote --no-lock --allow-ffi --allow-run=/bin/bash,/bin/ps,/bin/sleep,/usr/bin/expect tool/live/identity_check.ts
 import { childOf, idOf, type Known, lives, path, signal, who, windowOf } from "./identity.ts";
 import { linux } from "./system.ts";

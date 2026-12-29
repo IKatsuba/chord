@@ -1,4 +1,4 @@
-// Every name of an agent that chord knows, and every command that it would start for one, read from its own table, core/agents.blood.   (from blood/)
+// Every name of an agent that chord knows, and every command that it would start for one, read from its own table, core/agents.blood.   (from the root)
 const rows = Deno.readTextFileSync(`${import.meta.dirname}/../../core/agents.blood`).split("\n").filter((l) => l.startsWith("        KnownAgent { name: "));
 const all = rows.map((l) => { const m = l.match(/ name: "([^"]+)", .* argv: \["([^"]+)".* takes_mcp: (true|false),/); if (!m) throw new Error(`core/agents.blood: what is '${l}'?`); return { name: m[1], command: m[2], takes: m[3] === "true" }; });
 /** As /new takes them. */

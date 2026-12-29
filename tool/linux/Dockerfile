@@ -22,4 +22,4 @@ RUN set -eu; cd /tmp; \
   useradd -m -s /bin/bash dev
 ENV LANG=C.UTF-8 DENO_NO_UPDATE_CHECK=1 BLOOD_NO_UPDATE_CHECK=1
 USER dev
-WORKDIR /home/dev/blood
+WORKDIR /home/dev/chord

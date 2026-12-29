@@ -2,13 +2,13 @@
 namespace site
 
 priv const INSTALLING: str = "chord is one native binary for macOS and Linux, arm64 and x64. Pick a way and copy its command, with c or a tap on COPY."
-priv const FROM_SOURCE: str = "git clone https://github.com/IKatsuba/chord &&\ncd chord && dart pub get && mkdir -p build &&\ndart compile exe bin/chord.dart -o build/chord"
+priv const FROM_SOURCE: str = "git clone https://github.com/IKatsuba/chord &&\ncd chord && mkdir build && blood pkg fetch &&\nblood build chord.main -o build/chord"
 
 /// What can be selected, in its order: a name, its command as it is copied, and what is said under it.
 const PLACES: [(str, str, str); 4] = [
     ("HOMEBREW", "brew install ikatsuba/tap/chord", "macOS and Linux. chord upgrade brings later versions."),
     ("NPM", "npm i -g @chorded/chord", "macOS and Linux, with Node. bun, pnpm and yarn install it too. chord upgrade brings later versions."),
-    ("FROM SOURCE", FROM_SOURCE, "Needs git and Dart 3.12 or later. The binary is build/chord: put it on your PATH, or start it as ./build/chord."),
+    ("FROM SOURCE", FROM_SOURCE, "Needs git and Blood 0.0.25. The binary is build/chord: put it on your PATH, or start it as ./build/chord."),
     ("SHELL", "chord claude", "Starts Claude Code through npx, which comes with Node. Sign in to Claude Code as you normally would. chord alone asks which agent to start."),
 ]
 

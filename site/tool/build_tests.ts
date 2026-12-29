@@ -1,4 +1,4 @@
-// The build's own logic and what the server answers. From blood/: deno test -A site/tool/build_tests.ts
+// The build's own logic and what the server answers. From the root: deno test -A site/tool/build_tests.ts
 import { strictEqual as is, deepStrictEqual as same, rejects, throws } from "node:assert";
 import { compiled, fetched, isShipped, matches, pageFor, type Pinned, readied } from "./build.ts";
 import { addressOn, checkedBase, filesIn, serve, served, typeOf } from "./serving.ts";

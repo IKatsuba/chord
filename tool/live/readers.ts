@@ -1,4 +1,4 @@
-// Which of the two programs holds the real reader of the providers' limits, and which the fixtures? By their files alone: neither is run.   (from blood/)
+// Which of the two programs holds the real reader of the providers' limits, and which the fixtures? By their files alone: neither is run.   (from the root)
 //   deno run --allow-read tool/live/readers.ts FAKE SHIPPED
 // `fake.main` must hold the fixtures and no word of the real reader, `chord.main` all its words and none of the fixtures. A word looked for in one is found in the other, so that none is missed for being written otherwise.
 const real = [

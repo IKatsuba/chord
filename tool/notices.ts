@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-/** Where it all is: blood/ itself, Blood's toolchain and its version, and the packages it has fetched. */
+/** Where it all is: chord's root, Blood's toolchain and its version, and the packages it has fetched. */
 export type Places = { blood: string; toolchain: string; version: string; packages: string };
 
 /** `marked` is the sha256 of the marked comments that do not go into NOTICES: all, or for a file whose notice does those behind it. */

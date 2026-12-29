@@ -1,4 +1,4 @@
-// What leaving.ts takes for the same records after two ways. It starts no chord.   (from blood/)
+// What leaving.ts takes for the same records after two ways. It starts no chord.   (from the root)
 //   deno test -A tool/live/leaving_tests.ts
 import { records, same } from "./leaving.ts";
 import { unblocked } from "./system.ts";

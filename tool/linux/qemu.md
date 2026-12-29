@@ -31,7 +31,7 @@ tests 2.4 to 5.3 hours. Name single files where that is enough.
    `/guest/busybox`. `/guest/qa`, executable, is a bash script and the first
    process: it sets `PATH=/usr/local/bin:/usr/bin:/bin`, mounts devpts on
    `/dev/pts` and tmpfs on `/dev/shm`, brings `lo` up, runs
-   `su -s /bin/bash dev -c 'cd ~/blood; export BLOOD_NO_UPDATE_CHECK=1 DENO_NO_UPDATE_CHECK=1; blood check && blood test FILE'`,
+   `su -s /bin/bash dev -c 'cd ~/chord; export BLOOD_NO_UPDATE_CHECK=1 DENO_NO_UPDATE_CHECK=1; blood check && blood test FILE'`,
    prints how that ended, and runs `sync; /busybox poweroff -f`.
    Then `truncate -s 14G /disk; mke2fs -q -t ext4 -F -d /guest /disk`.
 5. **The run**, with VERSION for the kernel's:

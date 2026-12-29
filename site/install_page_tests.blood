@@ -33,7 +33,7 @@ test "install page: the cards stand side by side from 165 columns, and never two
     let wide = opened("/install", 165, 60)
     let rows = wide.rows_from("HOMEBREW", 8)
     assert rows[0].contains("NPM") && rows[0].contains("FROM SOURCE") && rows[1] == "    ${"─".repeat(48)}      ${"─".repeat(48)}      ${"─".repeat(48)}"
-    assert rows[2].ends_with("      $ git clone https://github.com/IKatsuba/chord &&") && rows[4].ends_with("  dart compile exe bin/chord.dart -o build/chord")
+    assert rows[2].ends_with("      $ git clone https://github.com/IKatsuba/chord &&") && rows[4].ends_with("  blood build chord.main -o build/chord")
     assert opened("/install", 205, 56).rows_from("HOMEBREW", 2)[1] == "    ${"─".repeat(62)}      ${"─".repeat(61)}      ${"─".repeat(61)}"
     let narrower = opened("/install", 164, 80)
     assert !narrower.rows_from("HOMEBREW", 1)[0].contains("NPM") && narrower.page.places.len() == 4
@@ -47,14 +47,14 @@ test "install page: a phone's cards, and a command with no room goes on in the n
         "  HOMEBREW                                  COPY  c", "  ${"─".repeat(50)}", "  $ brew install ikatsuba/tap/chord", "", "  macOS and Linux. chord upgrade brings later", "  versions.",
     ]
     assert s.rows_from("FROM SOURCE", 9)[2..] == [
-        "  $ git clone https://github.com/IKatsuba/chord &&", "    cd chord && dart pub get && mkdir -p build &&", "    dart compile exe bin/chord.dart -o build/chord", "",
-        "  Needs git and Dart 3.12 or later. The binary is", "  build/chord: put it on your PATH, or start it as", "  ./build/chord.",
+        "  $ git clone https://github.com/IKatsuba/chord &&", "    cd chord && mkdir build && blood pkg fetch &&", "    blood build chord.main -o build/chord", "",
+        "  Needs git and Blood 0.0.25. The binary is", "  build/chord: put it on your PATH, or start it as", "  ./build/chord.",
     ]
     assert s.rows_from("THEN /", 8) == [
         "  THEN / OPEN A SESSION", "", "    SHELL                                 COPY", "    # in your project's folder", "    chord claude", "", "", "  Starts Claude Code through npx, which comes with",
     ]
     assert opened("/install", 51, 90).rows_from("FROM SOURCE", 8)[2..] == [
-        "  $ git clone", "    https://github.com/IKatsuba/chord &&", "    cd chord && dart pub get && mkdir -p", "    build &&", "    dart compile exe bin/chord.dart", "    -o build/chord",
+        "  $ git clone", "    https://github.com/IKatsuba/chord &&", "    cd chord && mkdir build && blood pkg", "    fetch &&", "    blood build chord.main -o build/chord", "",
     ]
 }
 
@@ -96,7 +96,7 @@ test "install page: side by side down leads to what comes then, and up to the ca
 }
 
 test "install page: each command is copied as it is, by c, Enter and its button" {
-    let commands = ["brew install ikatsuba/tap/chord", "npm i -g @chorded/chord", "git clone https://github.com/IKatsuba/chord &&\ncd chord && dart pub get && mkdir -p build &&\ndart compile exe bin/chord.dart -o build/chord", "chord claude"]
+    let commands = ["brew install ikatsuba/tap/chord", "npm i -g @chorded/chord", "git clone https://github.com/IKatsuba/chord &&\ncd chord && mkdir build && blood pkg fetch &&\nblood build chord.main -o build/chord", "chord claude"]
     for cols in [55u64, 205] {
         let s = opened("/install", cols, 100)
         for i in 0..4 {

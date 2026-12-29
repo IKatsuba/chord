@@ -1,4 +1,4 @@
-// The built site in ego-browser. From blood/: deno test -A site/tool/browser_tests.ts
+// The built site in ego-browser. From the root: deno test -A site/tool/browser_tests.ts
 // It builds into a folder of its own, serves that on loopback and removes both.
 import { deepStrictEqual as same, match } from "node:assert";
 import { build } from "./build.ts";

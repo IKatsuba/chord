@@ -1,5 +1,5 @@
 // Ends chord between the start page and the window, where no loop listens: by a signal, a ctrl+c, a closed terminal.
-//   deno run -A tool/live/picker_gap.ts CHORD   (from blood/, CHORD whole; needs macOS's expect)
+//   deno run -A tool/live/picker_gap.ts CHORD   (from the root, CHORD whole; needs macOS's expect)
 // It is not behind the wall. It starts the shipped `chord.main`, as the guarded build refuses a start by name, with a fresh home and the stand-in for `npx`
 // alone on PATH: main only, never `/new` or `/fork`.
 // chord leads the session of a terminal of its own. Its stderr is a full pipe, so that it stops there at the line it has to say until the way out has been taken. PATH has

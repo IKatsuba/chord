@@ -1,5 +1,5 @@
 // What tool/recordings.ts makes of a screen, what it takes for a change, and what it never writes: `deno test -A tool/recordings_tests.ts`, from
-// blood/. No chord is started.
+// the root. No chord is started.
 import { alone, difference, fileOf, type Frame, isSame, lengthOf, type Recording, rowsOf, secrets, SIZES, told } from "./recordings/frames.ts";
 import { put, settled } from "./recordings.ts";
 import { scenes } from "./recordings/scenes.ts";

@@ -1,4 +1,4 @@
-// One window from its start to its resume, and what must have come of each step: by the screens, by what the agents heard, and by the records.   (from blood/)
+// One window from its start to its resume, and what must have come of each step: by the screens, by what the agents heard, and by the records.   (from the root)
 //   deno run -A --no-remote --no-lock tool/live/window_path.ts DIR
 // DIR has bin/ours, a build of fake.main that builds.ts names. shoot.ts plays the scene `whole` of window_shots.ts at 120x40 and at 80x24, behind the wall; it finds by itself what ran, stayed or was refused. The screens stay in DIR/ours, whole-NAME.SIZE.ansi.
 const [given, ...rest] = Deno.args;

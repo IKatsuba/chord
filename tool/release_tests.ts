@@ -1,5 +1,5 @@
 // What tool/release.ts writes, beside what is kept of it in release/release.txt: `deno test -A tool/release_tests.ts`,
-// from blood/. Neither node nor npm nor chord is started; what the shim and the wall do on node is in release_node_tests.ts.
+// from the root. Neither node nor npm nor chord is started; what the shim and the wall do on node is in release_node_tests.ts.
 import { alone, checked, CONFIG, copyAll, defaults, elfNeeds, formulaOf, holds, isAbove, librariesOf, mainManifest, npmCall, platformManifest, settingsIn, SHIM, sumsIn, TARGETS, tarArgs, tarballOf, versionOf } from "./release.ts";
 
 const same = (got: unknown, want: unknown) => {

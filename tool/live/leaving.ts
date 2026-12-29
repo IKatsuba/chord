@@ -1,4 +1,4 @@
-// The twelve ways to leave with a team at work, §23 of docs/design/CHD-696.md.   (from blood/)
+// The twelve ways to leave with a team at work, §23 of docs/design/CHD-696.md.   (from the root)
 //   deno run -A tool/live/leaving.ts DIR [WAY[*TIMES],WAY…]
 // DIR has bin/ours. Each start is one of ./window.ts, behind the wall and only of a build that is named for it. With KEEP=FOLDER each run leaves in FOLDER/WAY, or WAY.N where a way is done more than once, its log, its records and how it ended.
 // In the window are main, which says a word every 20 ms and is in front; a lead and two members, which do so too; and of each of the three a task, which does, and a monitor, which says nothing: seven agents, three groups of monitors.

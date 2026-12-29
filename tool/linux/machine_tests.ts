@@ -1,5 +1,5 @@
 // What box.ts takes for the machine of the live scripts, and what not.
-//   deno test --no-remote --no-lock tool/linux/machine_tests.ts   (from blood/)
+//   deno test --no-remote --no-lock tool/linux/machine_tests.ts   (from the root)
 import { strange } from "./machine.ts";
 /** As docker 29 says it of the one that `live` makes, without what is nobody's concern here. */
 const good = () => ({
@@ -7,12 +7,12 @@ const good = () => ({
   HostConfig: {
     Binds: null, NetworkMode: "none", PortBindings: {}, VolumesFrom: null, CapAdd: ["CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_KILL", "CAP_SETGID", "CAP_SETUID", "CAP_SYS_PTRACE"], CapDrop: ["ALL"], CgroupnsMode: "private", GroupAdd: null, IpcMode: "none", Cgroup: "", Links: null, PidMode: "", Privileged: false, ReadonlyRootfs: true, SecurityOpt: null, Tmpfs: { "/tmp": "exec,suid,mode=755" }, UTSMode: "", UsernsMode: "", Memory: 10737418240, NanoCpus: 6000000000, Devices: [], DeviceCgroupRules: null, DeviceRequests: null, MaskedPaths: ["/proc/kcore", "/proc/keys"], ReadonlyPaths: ["/proc/bus", "/proc/sys"], Init: true,
   },
-  Mounts: [{ Type: "bind", Source: "/port/blood", Destination: "/blood", Mode: "", RW: false, Propagation: "rprivate" }],
+  Mounts: [{ Type: "bind", Source: "/port/chord", Destination: "/chord", Mode: "", RW: false, Propagation: "rprivate" }],
   NetworkSettings: { Networks: { none: {} } },
 });
 const same = (a: unknown, b: unknown, of: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${of}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 // deno-lint-ignore no-explicit-any
-const but = (does: (it: any) => void) => { const it = good(); does(it); return strange(it, "arm64", "/port/blood"); };
+const but = (does: (it: any) => void) => { const it = good(); does(it); return strange(it, "arm64", "/port/chord"); };
 Deno.test("the one that `live` makes may be used", () => same(but(() => {}), [], "it"));
 const others: Record<string, Record<string, unknown[]>> = {
   HostConfig: {
@@ -38,4 +38,4 @@ Deno.test("not one that was given a network later, or that does not say which it
   for (const v of [undefined, null, {}, { bridge: {} }, []]) same(but((it) => { it.NetworkSettings.Networks = v; }), ["Networks"], JSON.stringify(v));
   for (const v of [undefined, null, {}]) same(but((it) => { it.NetworkSettings = v; }), ["Networks"], `all ${JSON.stringify(v)}`);
 });
-Deno.test("nothing said is no machine", () => { if (strange({}, "arm64", "/port/blood").length < 20) throw new Error("it is one"); });
+Deno.test("nothing said is no machine", () => { if (strange({}, "arm64", "/port/chord").length < 20) throw new Error("it is one"); });

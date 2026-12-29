@@ -1,4 +1,4 @@
-// The site as a folder of files for any static host, and a look at it on this Mac. From blood/:
+// The site as a folder of files for any static host, and a look at it on this Mac. From the root:
 //   deno run -A site/tool/build.ts build [--base=/] [--out=DIR]
 //   deno run -A site/tool/build.ts serve [--base=/] [--port=8080] [--out=DIR]
 // `build` compiles the site to WebAssembly and lays wterm, the font, the recordings and their licences beside it. What it fetches is pinned by a

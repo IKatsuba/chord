@@ -1,4 +1,4 @@
-// The guard for `chord acp`: is every agent that comes of open_agent, spawn_task, list_agents with a name, and `/new NAME` of the client the scripted one, and nothing else?   (from blood/)
+// The guard for `chord acp`: is every agent that comes of open_agent, spawn_task, list_agents with a name, and `/new NAME` of the client the scripted one, and nothing else?   (from the root)
 //   deno run -A tool/live/acp_guard.ts DIR
 // builds.ts says when the guards run; guard.ts and refuse.ts go before this one.
 // One name alone; then a child of A's that reads a name and gives it a task; then two whose command the settings give; then all names, six at a time, each by each way. The first fault ends it and leaves its home. There is no fork over this wire: session/fork must be refused, and start nobody.

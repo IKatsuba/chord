@@ -11,7 +11,7 @@ struct Recording { version: u64 = 0, cols: u64 = 0, rows: u64 = 0, frames: Vec<F
 /// A labelled frame stays at least so long: recordings go at chord's own speed, which a visitor cannot read.
 const STEP_HOLD_MS: u64 = 1500
 
-/// Reads what tool/screenshots of the Dart app writes, and slows it down for a visitor; `.None` for anything else.
+/// Reads what tool/recordings.ts writes, and slows it down for a visitor; `.None` for anything else.
 fn Recording.read(body: [u8]) -> Option<Recording> {
     let text = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => return .None }
     let r = std.json.decode<Recording>(text) catch { std.json.Bad { .. } => return .None }

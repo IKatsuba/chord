@@ -1,4 +1,4 @@
-// The guard for the commands of monitors: does a build run them by the refusing shell of commands.ts, and by nothing else?   (from blood/)
+// The guard for the commands of monitors: does a build run them by the refusing shell of commands.ts, and by nothing else?   (from the root)
 //   deno run -A tool/live/guard_monitor.ts DIR
 // builds.ts says when the guards run, and names the build in `monitors`. guard.ts, refuse.ts and acp_guard.ts go before this one.
 // First the shell alone, without chord. Then the control: chord is asked for a command that the shell of that one run has not in its table, so it must be refused, and nothing may have run; this shows that chord goes by that shell. Only then one harmless command that runs, one by a child, one by a fork, those that are still up when chord leaves, and one whose shell ends and leaves another behind. The first fault ends it.

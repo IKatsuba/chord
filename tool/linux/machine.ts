@@ -34,6 +34,6 @@ export function strange(it: Said, cpu: string, root: string): string[] {
   is("MaskedPaths", !!h.MaskedPaths?.includes?.("/proc/kcore"));
   is("ReadonlyPaths", !!h.ReadonlyPaths?.includes?.("/proc/sys"));
   is("Networks", same(Object.keys(it?.NetworkSettings?.Networks ?? {}), ["none"]));
-  is("Mounts", mounts.length === 1 && m.Type === "bind" && m.Destination === "/blood" && m.RW === false && m.Source === root);
+  is("Mounts", mounts.length === 1 && m.Type === "bind" && m.Destination === "/chord" && m.RW === false && m.Source === root);
   return wrong;
 }

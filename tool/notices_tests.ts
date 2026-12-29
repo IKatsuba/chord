@@ -1,4 +1,4 @@
-// Whether tool/notices.json says all there is, and whether a change that it does not know is refused: `deno test -A tool/notices_tests.ts`, from blood/.
+// Whether tool/notices.json says all there is, and whether a change that it does not know is refused: `deno test -A tool/notices_tests.ts`, from the root.
 // Each change is made in a copy. It needs what Blood has fetched, and starts `blood --version` and nothing else.
 import { dirname } from "node:path";
 import { comments, head, type List, locked, notices, OURS, type Places, sources } from "./notices.ts";

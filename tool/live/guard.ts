@@ -1,4 +1,4 @@
-// The guard for starts by an agent: is every one that open_agent, spawn_task and list_agents with a name bring about the scripted agent, and nothing else?   (from blood/)
+// The guard for starts by an agent: is every one that open_agent, spawn_task and list_agents with a name bring about the scripted agent, and nothing else?   (from the root)
 //   deno run -A tool/live/guard.ts DIR
 // The build, DIR/bin/ours, must be one of builds.ts, which says when the guards run.
 // One name first, alone; nothing else is begun unless that holds. Then a child, a fork and names that the settings give a command, then all names, one window at a time. The first fault ends it.

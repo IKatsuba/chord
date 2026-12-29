@@ -1,4 +1,4 @@
-// A look at the built site in ego-browser. From blood/, after `build.ts build`, and one at a time:
+// A look at the built site in ego-browser. From the root, after `build.ts build`, and one at a time:
 //   deno run -A site/tool/look.ts [--dir=build/site] [--path=/] [--size=1440x900] STEP...
 // The steps go in order: key:NAME (a character, Escape, Enter, Tab, Space, F1, Up, Down, PageUp, PageDown, Home, End, ctrl+q, shift+Left), click:COL,ROW and
 // wheel:ROWS (cells from 0, down where more than 0), swipe:COL,ROW,RIGHT,DOWN (a finger from a cell, by pixels; 0,0 is a tap), size:WxH, wait:MS, text (prints the screen) and shot:/FILE.png. In the end it prints the address,

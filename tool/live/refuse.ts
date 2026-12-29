@@ -1,4 +1,4 @@
-// Is any agent started by `fake.main` without --agent-command?   (from blood/)
+// Is any agent started by `fake.main` without --agent-command?   (from the root)
 //   deno run -A tool/live/refuse.ts DIR
 // Every name chord knows, and every command it would start for one, is a stand-in that writes down that it ran. The home, the settings and the records are of this run alone, and so are the environment and the tmux server. Only a build that builds.ts names is started, and only a home that was not there before is used.
 // A team is run by an agent's call, and without --agent-command there is no agent: so a build with run_team is shown to refuse all the same where team files name every one of them, half in the project's folder and half in the user's, and to leave the files as they were.

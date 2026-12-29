@@ -155,8 +155,9 @@ blood build chord.main -o build/chord
 ```
 
 The website runs chord screens and recordings in WebAssembly, drawn by
-wterm. Build and preview it with Deno and `wasm-ld`. On a Mac that is in
-Homebrew's `lld@21`. On Ubuntu install `lld` and skip the first line:
+wterm. Build and preview it with Deno, `unzip` and `wasm-ld`. On a Mac,
+Homebrew's `lld@21` provides `wasm-ld`. On Ubuntu, install `lld` and `unzip`
+and skip the first line below.
 
 ```sh
 export PATH="$(brew --prefix lld@21)/bin:$PATH"

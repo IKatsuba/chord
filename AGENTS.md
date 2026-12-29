@@ -152,8 +152,9 @@ The tool names the files it writes. It leaves a recording alone if only
 clocks and pulsing marks differ. Set the lengths in `site/flows.blood` to
 the times it reports. Check the recordings on the site.
 
-The build and its test need `unzip` and `wasm-ld`, on a Mac from Homebrew's
-`lld@21` and on Ubuntu from its `lld` package.
+The build and its test need `/usr/bin/unzip` and `wasm-ld`. Homebrew's
+`lld@21` provides `wasm-ld` on a Mac. On Ubuntu, install `lld` for `wasm-ld`
+and `unzip` separately.
 `site/tool/build.ts` pins wterm and JetBrains Mono by checksum and caches them
 in `build/site_cache/`. It replaces `build/site/`. Any other output folder
 must be new or empty. Build with the base the host serves, e.g.

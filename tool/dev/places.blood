@@ -1,0 +1,27 @@
+namespace dev
+
+/// The folder of this name's variable, without the slashes at its end; blood takes a plain absolute path alone.
+priv fn folder(name: str) -> str needs { std.sys.Env } fails { Refused } {
+    let path = std.sys.Env.var(name) ?? ""
+    let bare = path.clone()
+    while bare.ends_with("/") { bare = bare[..bare.len() - 1].clone() }
+    let is_plain = path.starts_with("/") && !path.starts_with("//") && !std.bytes.of_str(path).any({ c => c < ' ' || c == 0x7f }) && path.trim() == path && bare.trim() == bare && !path.split("/").any({ part => part == "." || part == ".." })
+    if !is_plain { fail Refused { why: "$name is no folder that blood takes: ${chord.json.encoded(path)}" } }
+    bare
+}
+
+/// Where Blood keeps the packages that it has fetched, for every checkout of this machine. As blood does, it passes over an XDG_CACHE_HOME that is not
+/// absolute, and refuses any other of these that is no plain absolute path.
+pub fn packages_in() -> str needs { std.sys.Env } fails { Refused } {
+    if std.sys.Env.var_non_empty("BLOOD_PKG_CACHE").is_some() { return folder("BLOOD_PKG_CACHE")? }
+    let cache = if std.sys.Env.var_non_empty("BLOOD_CACHE_DIR").is_some() { folder("BLOOD_CACHE_DIR")? } else if (std.sys.Env.var("XDG_CACHE_HOME") ?? "").starts_with("/") { "${folder("XDG_CACHE_HOME")?}/blood" } else { "${folder("HOME")?}/.cache/blood" }
+    "$cache/v1/pkgs"
+}
+
+/// Those of this machine, for the tree it is run in.
+pub fn Places.here() -> Places needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let words = said("blood", ["--version"])?.split_whitespace()
+    if words.len() < 2 || words[0] != "blood" { fail Refused { why: "blood does not say its version" } }
+    let version = words[1].clone()
+    Places { root: std.sys.Fs.resolve(".")?, toolchain: "${std.sys.Env.var("HOME") ?? ""}/.blood/toolchains/v$version", version: move version, packages: packages_in()? }
+}

@@ -1,0 +1,12 @@
+namespace dev
+
+/// The file with these bytes and rights, whatever the umask is.
+fn write_file(path: str, bytes: [u8], rights: u32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, bytes)?
+    std.os.fchmod(fd.borrow().raw_fd(), rights) catch { std.os.Errno { code } => fail std.sys.io_of(code, path) }
+}
+
+/// A text; what in it is no UTF-8 is replaced.
+fn text_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }

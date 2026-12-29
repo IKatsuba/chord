@@ -1,0 +1,29 @@
+/// What a program's end is told as. The one that is started is `/bin/sh`.
+namespace dev
+
+priv fn sh(script: str, way: Way = .Heard) -> Call { Call { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", env: .Some(["A=a b"]), way } }
+
+test "programs: one gets its words, folder and variables, no input, and both its streams are heard" {
+    provide { std.sys.Host, Programs.Live } {
+        let got = ran(sh("printf \"$$A|$$PWD|\"; cat; echo late >&2"))?
+        assert got == Ended { out: "a b|/|", err: "late\n" }
+        assert ran(sh("test \"$$A\" = \"a b\" && test \"$$PWD\" = / && ! read x", .Shown))? == Ended {}
+    }
+}
+
+test "programs: any other end is refused, by what it said unless that is a secret or was shown" {
+    provide { std.sys.Host, Programs.Live } {
+        let cases = [
+            (sh("echo out; echo err >&2; exit 3"), false, "/bin/sh -c echo out; echo err >&2; exit 3 ended with 3: err"),
+            (sh("echo out; exit 3"), false, "/bin/sh -c echo out; exit 3 ended with 3: out"),
+            (sh("echo TOKEN; exit 3"), true, "/bin/sh -c echo TOKEN; exit 3 ended with 3"),
+            (sh("exit 4", .Shown), false, "/bin/sh -c exit 4 ended with 4"),
+            (sh("kill -TERM $$$$"), true, "/bin/sh -c kill -TERM $$$$ ended with SIGTERM"),
+            (Call { program: "/nowhere/x" }, false, "/nowhere/x cannot be started: "),
+        ]
+        for (call, is_secret, want) in cases {
+            let said = try { "${ran(call, is_secret)?}" } catch { Refused { why } => why.clone() }
+            assert if want.ends_with(": ") { said.starts_with(want) } else { said == want }
+        }
+    }
+}

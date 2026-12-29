@@ -1,0 +1,151 @@
+/// Whether tool/notices.json says all there is, and whether a change that it does not know is refused: each is made in a copy. It needs what Blood has
+/// fetched, and starts `blood --version` and nothing else.
+namespace dev
+
+priv fn list() -> List needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } { std.json.decode(std.sys.Fs.read_text("tool/notices.json")?)? }
+
+test "notices: the list says all that is in the tree, and NOTICES has it in order" {
+    provide { std.sys.Host, Programs.Live } {
+        let text = notices(Places.here()?, list()?)?
+        let from: u64 = 0
+        for each in ["Blood 0.0.25: LICENSE", "Blood 0.0.25: THIRD-PARTY-NOTICES.md", "Blood 0.0.25: UNICODE-LICENSE.txt", "Blood's packages ansi, diff,", "The Dart SDK", "The Dart package args 2.7.0", "The Dart package markdown", "Kept in cells/graphemes.blood", "Kept in app/ui/mark.blood"] { from = text.find_from("${"-".repeat(78)}\n$each", from)? }
+        for each in ["Copyright (c) 2026 Anomaly", "Copyright 2013, the Dart project authors.", "UNICODE LICENSE V3", "Copyright (c) 2025 opentui", "Copyright (c) 2024, Serverpod"] { assert text.contains(each) }
+        let home = std.sys.Env.var("HOME") ?? "/"
+        assert !text.contains(home)
+    }
+}
+
+/// Nothing is flushed to the disk: these are many files, and gone in a moment.
+fn put(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(file, text)? }
+
+priv fn copied(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(to, std.sys.Fs.read(from)?)? }
+
+priv fn edited(file: str, from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, NotFound } {
+    let was = std.sys.Fs.read_text(file)?
+    let at = was.find(from)?
+    put(file, "${was[..at]}$to${was[at + from.len()..]}")?
+}
+
+priv fn begun(file: str, with: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { put(file, "$with${std.sys.Fs.read_text(file)?}")? }
+
+priv fn ended(file: str, with: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { put(file, "${std.sys.Fs.read_text(file)?}$with")? }
+
+/// Lays out a copy of all that is looked at in `box`.
+priv fn laid_out(at: Places, box: str) -> Places needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let here = Places { root: "$box/chord", toolchain: "$box/toolchain", version: at.version.clone(), packages: "$box/pkgs" }
+    for dir in [here.packages.clone(), "${here.root}/tool/licences", here.toolchain.clone()] { std.sys.Fs.make_dir_all(dir)? }
+    let made = ""
+    for dir in OURS {
+        for file in sources(".", dir)? {
+            let to = "${here.root}/$file"
+            let folder = std.path.parent(to) catch { NotFound { .. } => "$box" }
+            if folder != made { std.sys.Fs.make_dir_all(folder)? }
+            made = move folder
+            copied(file, to)?
+        }
+    }
+    copied("package.lock", "${here.root}/package.lock")?
+    for each in locked(std.sys.Fs.read_text("package.lock")?) {
+        std.sys.Fs.make_dir_all("${here.packages}/${each.hash}")?
+        copied("${at.packages}/${each.hash}/package.blood", "${here.packages}/${each.hash}/package.blood")?
+    }
+    for each in std.sys.Fs.list("tool/licences")? { copied("tool/licences/${each.name}", "${here.root}/tool/licences/${each.name}")? }
+    for file in TEXTS { copied("${at.toolchain}/$file", "${here.toolchain}/$file")? }
+    here
+}
+
+/// Whether a copy with one thing changed in it, or a changed list, is refused by `want`; with none it has to pass.
+priv fn checks_change(want: str, change: (mut Places, mut List) -> () from { change } fails E) needs { std.sys.Env, std.sys.Fs, Programs } fails { std.sys.IoError, std.Malformed, std.json.Bad, Refused, E } {
+    let dir = std.r#test.TempDir.with_prefix("chord-notices-")?
+    let box = dir.path().clone()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let here = laid_out(Places.here()?, box)?
+    let its = list()?
+    change(mut here, mut its)?
+    let said = try { let _ = notices(here, its)?; "" } catch { Refused { why } => why.clone(), std.sys.IoError { kind, path } => "$path: ${kind.message()}" }
+    if want.is_empty() { assert said == "" } else { assert said.contains(want) }
+}
+
+priv fn first_hash(at: Places) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { locked(std.sys.Fs.read_text("${at.root}/package.lock")?)[0].hash.clone() }
+
+test "notices: a change of Blood or of its packages is refused by its name" {
+    provide { std.sys.Host, Programs.Live } {
+        checks_change("") { _, _ => {} }?
+        checks_change("the Blood package new is not in the list") { at, _ => edited("${at.root}/package.lock", "    LockedDep {", "    LockedDep {\n      name: \"new\"\n      url: \"https://example.org/new.git\"\n      commit: \"1\"\n      hash: \"blake3:0\"\n    }\n    LockedDep {")? }?
+        checks_change("the Blood package gone is in the list and nowhere else") { _, list => list.packages.push(List.Package { name: "gone", url: "", commit: "", licence: "blood" }) }?
+        checks_change("ansi is at commit 527") { at, _ => edited("${at.root}/package.lock", "commit: \"427", "commit: \"527")? }?
+        checks_change("ansi is from https://github.com/other/blood.git") { at, _ => edited("${at.root}/package.lock", "anomalyco/blood.git", "other/blood.git")? }?
+        checks_change("ansi has no licence, and is not of Blood 0.0.25's own") { at, list =>
+            edited("${at.root}/package.lock", "anomalyco/blood.git", "other/blood.git")?
+            list.packages[0].url = "https://github.com/other/blood.git"
+        }?
+        checks_change("ansi has a licence of its own that is not the one listed") { at, _ => put("${at.packages}/${first_hash(at)?}/LICENSE", "Mine\n")? }?
+        checks_change("ansi is not fetched") { at, _ => std.sys.Fs.remove_tree("${at.packages}/${first_hash(at)?}")? }?
+        checks_change("Blood is 0.0.26, not 0.0.25 as listed") { at, _ => at.version = "0.0.26" }?
+        checks_change("Blood's THIRD-PARTY-NOTICES.md is not the one listed") { at, _ => ended("${at.toolchain}/THIRD-PARTY-NOTICES.md", "more\n")? }?
+        checks_change("Blood's UNICODE-LICENSE.txt is missing") { at, _ => std.sys.Fs.remove_tree("${at.toolchain}/UNICODE-LICENSE.txt")? }?
+    }
+}
+
+/// Where the copy keeps the licence of what app/cli/grammar.blood was ported from.
+const ARGS: str = "tool/licences/args-2.7.0.txt"
+
+test "notices: a change of what was ported is refused by its name" {
+    provide { std.sys.Host, Programs.Live } {
+        checks_change("the licence new.txt is not in the list") { at, _ => put("${at.root}/tool/licences/new.txt", "Mine\n")? }?
+        checks_change("the licence of The Dart package args 2.7.0 is missing") { at, _ => std.sys.Fs.remove_tree("${at.root}/$ARGS")? }?
+        checks_change("the licence of The Dart package args 2.7.0 is empty") { at, _ => put("${at.root}/$ARGS", " \n")? }?
+        checks_change("the licence of The Dart package args 2.7.0 is not the one listed") { at, _ => ended("${at.root}/$ARGS", "more\n")? }?
+        checks_change("The Dart package args 2.7.0 names app/cli/gone.blood, which is not there") { _, list => list.ported[1].ported = ["app/cli/gone.blood"] }?
+        checks_change("The Dart SDK names no file") { _, list => list.ported[0].ported = [] }?
+    }
+}
+
+test "notices: a change of the files that say something of licences is refused by its name" {
+    provide { std.sys.Host, Programs.Live } {
+        checks_change("the file core/new.blood is not in the list") { at, _ => put("${at.root}/core/new.blood", "// Copyright 2020 Somebody\nnamespace chord\n")? }?
+        checks_change("the file cellkit/gfm/new.blood is not in the list") { at, _ => put("${at.root}/cellkit/gfm/new.blood", "namespace cellkit\n\n  // SPDX-License-Identifier: MIT\n")? }?
+        checks_change("the file app/new.blood is not in the list") { at, _ => put("${at.root}/app/new.blood", "const A: str = \"//\" // ported from there\n")? }?
+        checks_change("the notice of core/ignore.blood is not the one listed") { at, _ => edited("${at.root}/core/ignore.blood", "2024, Serverpod", "2025, Serverpod")? }?
+        checks_change("the file core/ignore.blood is in the list and nowhere else") { at, _ => put("${at.root}/core/ignore.blood", "namespace chord\n")? }?
+        checks_change("core/ignore.blood has no notice at its head") { at, _ => begun("${at.root}/core/ignore.blood", "namespace chord\n")? }?
+        checks_change("core/prices.blood is covered by app/cli/run.blood, which keeps no notice") { _, list => list.files.insert("core/prices.blood", List.Kept { covered: .Some("app/cli/run.blood"), notice: .None, none: .None, marked: .None }) }?
+        checks_change("what app/cli/run.blood says beside its notice is not what is listed") { at, _ => begun("${at.root}/app/cli/run.blood", "// Copyright 2020 Somebody\n")? }?
+        checks_change("what core/prices.blood says beside its notice is not what is listed") { at, _ => begun("${at.root}/core/prices.blood", "// Copyright 2020 Somebody\n")? }?
+        checks_change("what core/ignore.blood says beside its notice is not what is listed") { at, _ => ended("${at.root}/core/ignore.blood", "\n// Copyright 2020 Somebody\n")? }?
+    }
+}
+
+test "notices: a comment is told from a string, and the head ends where the code's own words begin" {
+    assert comments("let a = \"http://x\" // one\n/// two\nlet b = '\"' // three\nlet c = \"\\\"//no\"\n") == "// one\n/// two\n// three"
+    assert head("// a\n//\n// b\n/// of it\ncode") == "a\n\nb"
+}
+
+test "notices: marks are found in any case, and two of them as whole words alone" {
+    for each in ["// COPYRIGHT", "// © me", "// a licence", "// License", "// All rights reserved", "// a port of it", "// it is ported", "// Derived from it"] { assert is_marked(each) }
+    for each in ["// report of it", "// port office", "// supported", "// transported", "// portedly"] { assert !is_marked(each) }
+}
+
+test "places: the fetched packages are where Blood's own variables put them" {
+    let cases: Vec<(Vec<(str, str)>, str)> = [
+        ([], "/h/.cache/blood/v1/pkgs"),
+        ([("XDG_CACHE_HOME", "/x")], "/x/blood/v1/pkgs"),
+        ([("XDG_CACHE_HOME", "/x"), ("BLOOD_CACHE_DIR", "/c")], "/c/v1/pkgs"),
+        ([("BLOOD_CACHE_DIR", "/c"), ("BLOOD_PKG_CACHE", "/p")], "/p"),
+        ([("XDG_CACHE_HOME", "")], "/h/.cache/blood/v1/pkgs"),
+        ([("XDG_CACHE_HOME", "relative")], "/h/.cache/blood/v1/pkgs"),
+        ([("BLOOD_CACHE_DIR", "/c/")], "/c/v1/pkgs"),
+    ]
+    for (more, want) in cases { assert packages_with(more)? == want }
+    let wrong = [("BLOOD_PKG_CACHE", "p"), ("BLOOD_PKG_CACHE", "./p"), ("BLOOD_CACHE_DIR", "c"), ("BLOOD_CACHE_DIR", "/c/../d"), ("BLOOD_CACHE_DIR", "//c"), ("BLOOD_CACHE_DIR", "/c "), ("BLOOD_CACHE_DIR", "/c\n"), ("XDG_CACHE_HOME", "/x/./y"), ("HOME", "h"), ("HOME", "")]
+    for (name, value) in wrong {
+        let said = try { packages_with([(name.clone(), value.clone())])? } catch { Refused { why } => why.clone(), std.Malformed { .. } => "not text" }
+        assert said.starts_with("$name is no folder that blood takes: ")
+    }
+}
+
+priv fn packages_with(more: Vec<(str, str)>) -> str fails { std.Malformed, Refused } {
+    let env = std.sys.EnvMap.empty().set("HOME", "/h")?
+    for (name, value) in more { env = (move env).set(name, value)? }
+    provide { std.sys.Env.Fixed(env) } { packages_in()? }
+}

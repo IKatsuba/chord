@@ -1,0 +1,18 @@
+/// The project's own command line, run from the root.
+namespace dev
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } { provide { Programs.Live } {
+    try {
+        write_notices()?
+        0
+    } catch {
+        Refused { why } => told(why),
+        std.sys.IoError { kind, path } => told("$path: ${kind.message()}"),
+    }
+} }
+
+/// One line on stderr, and the status of a release that goes no further.
+priv fn told(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("release: $why")
+    1
+}

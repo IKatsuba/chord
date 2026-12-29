@@ -1,0 +1,63 @@
+/// Every program that the tools start goes through `Programs`: a test has a recorder there, and starts nothing.
+namespace dev
+
+/// Why it goes no further, as the person is told.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+/// Where what a program says goes: to us, or to the person as it comes. `Handed` has the terminal whole, its input too; the others have no input.
+@derive(Copy, Eq, Show)
+pub enum Way { Heard, Shown, Handed }
+
+/// A program and how it is started; `env` is `NAME=value` each, all that it gets, or ours where there is none.
+@derive(Eq, Show)
+pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", pub env: Option<Vec<str>> = .None, pub way: Way = .Heard }
+
+/// How it ended, and what was heard of it.
+@derive(Eq, Show)
+pub struct Ended { pub exit: std.sys.Exit = .Code { code: 0 }, pub out: str = "", pub err: str = "" }
+
+pub service Programs {
+    fn run(call: Call) -> Ended fails { std.sys.IoError };
+}
+
+pub layer Programs.Live: Programs needs { std.sys.Process } {
+    fn run(call: Call) -> Ended fails { std.sys.IoError } {
+        if call.way is .Heard {
+            let command = std.sys.Command { args: call.args.clone(), cwd: call.cwd.clone(), env: call.env.clone(), ..std.sys.command(call.program) }
+            let said = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: false })?.close()?
+            return Ended { exit: said.status, out: said.stdout.clone(), err: said.stderr.clone() }
+        }
+        let command = std.sys.RawCommand.new([std.bytes.Bytes.from_vec(std.bytes.of_str(call.program))])
+        for arg in call.args { command.argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg))) }
+        command.cwd = call.cwd.clone()
+        if call.env is .Some(entries) { command.env = .Some(env_map(entries) catch { std.Malformed { .. } => fail std.sys.io(.Invalid, call.program) }) }
+        Ended { exit: std.sys.run_raw_inherit(command, std.sys.SpawnOptions { stdin: if call.way is .Handed { .Inherit } else { .Null }, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })? }
+    }
+}
+
+priv fn env_map(entries: [str]) -> std.sys.EnvMap fails { std.Malformed } {
+    let out = std.sys.EnvMap.empty()
+    for entry in entries {
+        let at = (try entry.find("=")).ok() ?? entry.len()
+        out = (move out).set(entry[..at], entry[std.num.min(at + 1, entry.len())..])?
+    }
+    out
+}
+
+/// Runs it, and refuses any end but status 0, telling what it said unless that is a `secret`.
+pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fails { Refused } {
+    let ended = Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } }
+    let how = match ended.exit {
+        .Code { code } => if code == 0 { return ended } else { "$code" },
+        .Signal { number } => chord.session.signal_name(number.to_i32()),
+        .Unknown => "no status",
+    }
+    let said = if ended.err.is_empty() { ended.out.trim() } else { ended.err.trim() }
+    let words: Vec<str> = [call.program.clone()]
+    words.append_cloned(call.args)
+    fail Refused { why: "${std.text.join(words, " ")} ended with $how${if is_secret || !(call.way is .Heard) { "" } else { ": $said" }}" }
+}
+
+/// What it says on stdout.
+pub fn said(program: str, args: Vec<str>) -> str needs { Programs } fails { Refused } { ran(Call { program: program.clone(), args: args.clone() })?.out }

@@ -1,4 +1,5 @@
 # The machine that chord's Linux build is made and tested on. tool/linux/box.ts builds and runs it.
+# Blood is also where its own installer would put it: the check of NOTICES reads the toolchain's licences there.
 # Trixie: Blood asks for clang 16 or later, and bookworm has 14. The two packages for amd64 are what an x64 build is linked with on arm64.
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,7 +20,8 @@ RUN set -eu; cd /tmp; \
   echo "$blood_sum  blood.tgz" | sha256sum -c; echo "$deno_sum  deno.zip" | sha256sum -c; \
   mkdir /opt/blood; tar -xzf blood.tgz -C /opt/blood; unzip -q deno.zip -d /usr/local/bin; rm blood.tgz deno.zip; \
   ln -s /opt/blood/blood /usr/local/bin/blood; \
-  useradd -m -s /bin/bash dev
+  useradd -m -s /bin/bash dev; \
+  install -d -o dev -g dev /home/dev/.blood /home/dev/.blood/toolchains; ln -s /opt/blood "/home/dev/.blood/toolchains/v$BLOOD"
 ENV LANG=C.UTF-8 DENO_NO_UPDATE_CHECK=1 BLOOD_NO_UPDATE_CHECK=1
 USER dev
 WORKDIR /home/dev/chord

@@ -748,7 +748,10 @@ test "loop: one who asks again once it is answered does not wait for a frame, ho
         assert a.asked > 10 * paces
         assert a.keys >= 15 && a.slowest_key < 60_000_000
         assert a.frames >= 10 && a.frames <= paces && a.longest_gap < 100_000_000
-        assert a.batches >= 10 && a.batches <= paces && a.drains <= paces
+        // Not once a frame but three times in two: where a batch holds up the frame that `taken` ran ahead of, it runs again right behind that one. After
+        // that it waits out a whole frame and runs with the next, so not behind two in a row. `paces` has its first run and its last in it.
+        let runs = paces * 3 / 2
+        assert a.batches >= 10 && a.batches <= runs && a.drains <= runs
     }
 }
 

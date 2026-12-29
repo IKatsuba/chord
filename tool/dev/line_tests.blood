@@ -75,7 +75,7 @@ test "line: what cannot be read is refused, and the first fault in the page's or
 
 /// The status, stdout and stderr of these words, and how many programs were to be started: all of them say nothing.
 priv fn told_by(words: str, is_mac: bool) -> (u8, str, str, u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
-    provide { std.sys.Stdio.Capture, Saying(""), Recorder } {
+    provide { std.sys.Stdio.Capture, Saying(""), Recorder, Owners.Live } {
         let status = did(line(words), is_mac)
         (status, std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?, Calls.all().len())
     }

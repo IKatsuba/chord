@@ -4,24 +4,68 @@ namespace dev
 const QA: str = "/tmp/chord-qa"
 const FAKE: str = "/tmp/chord-fake"
 
+/// Whose a file is, or a link itself where the path is one.
+service Owners { fn owner(path: str) -> u32 fails { std.sys.IoError } }
+
+layer Owners.Live: Owners needs { std.os.Libc } {
+    fn owner(path: str) -> u32 fails { std.sys.IoError } { std.sys.stat_uid(std.os.lstat(path) catch { std.os.Errno { code } => fail std.sys.io_of(code, path) }) }
+}
+
+/// What is at this path itself, no link followed; none if there is nothing.
+priv fn there(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
+    .Some(std.sys.Fs.stat(path) catch { why => if why.kind is .NotFound { return .None } else { fail why } })
+}
+
+/// Anybody can put something at a path of /tmp that is known beforehand, such as a link to where the person's own settings are. So what is there has to be
+/// a folder and ours. Gives its rights, or none if there is nothing.
+priv fn own_folder(dir: str) -> Option<u32> needs { Owners, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let .Some(found) = there(dir)? else { return .None }
+    if !(found.kind is .Dir) || Option.Some(Owners.owner(dir)?) != std.os.current_euid() { fail Refused { why: "$dir is no folder of yours: look at it and remove it first" } }
+    .Some(found.mode.to_u32() & 0o7777)
+}
+
+/// The folders of a capture, all of them ours or not there before any is removed, and each made anew for us alone.
+priv fn make_afresh(dirs: [str]) needs { Owners, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    for dir in dirs { let _ = own_folder(dir)? }
+    for dir in dirs {
+        std.sys.Fs.remove_tree(dir)?
+        // Fails where somebody else was quicker.
+        std.sys.Fs.create_dir_mode(dir, 0o700)?
+    }
+}
+
+/// The folders of `--fake`, kept from the run before if nobody else could have written in them.
+priv fn keep(dirs: [str], log: str) needs { Owners, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    for dir in dirs {
+        let .Some(rights) = own_folder(dir)? else {
+            std.sys.Fs.create_dir_mode(dir, 0o700)?
+            continue
+        }
+        if rights & 0o077 != 0 { fail Refused { why: "$dir is open to others: look at it and remove it first" } }
+    }
+    if there(log)? is .Some(found) { if !(found.kind is .File) || found.nlink > 1 { fail Refused { why: "$log is no file of its own: look at it and remove it first" } } }
+}
+
 /// Builds chord, or the one that knows the scripted agent alone, runs it and gives its status, or 128 and the number of the signal that ended it.
-fn run_chord(its: Chord) -> u8 needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
+fn run_chord(its: Chord) -> u8 needs { Programs, Owners, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
     let root = std.sys.Fs.resolve(".")?
     let binary = "$root/build/dev/${if its.is_fake { "chord-fake" } else { "chord" }}"
     std.sys.Fs.make_dir_all("build/dev")?
     ran(Call { program: "blood", args: ["build", if its.is_fake { "fake.main" } else { "chord.main" }, "-o", binary.clone()] })?
     let set: Vec<(str, str)> = []
+    let log = "${its.place ?? FAKE}.state/agent.log"
     if its.place is .Some(place) {
         // State and settings are beside it, not in it, where chord would list them among its files.
-        for dir in [place.clone(), "$place.state", "$place.config"] { fresh(dir)? }
+        make_afresh([place.clone(), "$place.state", "$place.config"])?
         set = [("XDG_STATE_HOME", "$place.state"), ("XDG_CONFIG_HOME", "$place.config")]
     } else if its.is_fake {
-        for dir in ["$FAKE.state", "$FAKE.config"] { std.sys.Fs.make_dir_all(dir)? }
+        keep(["$FAKE.state", "$FAKE.config"], log)?
         set = [("XDG_STATE_HOME", "$FAKE.state"), ("XDG_CONFIG_HOME", "$FAKE.config")]
     }
     let args: Vec<str> = []
     if its.is_fake {
-        let log = "${its.place ?? FAKE}.state/agent.log"
+        // The agent is started by Deno, which would ask for a newer one of itself.
+        set.push(("DENO_NO_UPDATE_CHECK", "1"))
         let agent: Vec<str> = ["deno", "run", "--no-remote", "--no-lock", "--allow-read", "--allow-write", "--allow-net=127.0.0.1", "$root/tool/live/agent.ts", log]
         args = ["fake", "--agent-command", chord.cli.quoted(agent)]
     }

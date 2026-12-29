@@ -44,11 +44,21 @@ layer Moved(root: str): std.sys.Fs needs { std.sys.Fs } {
     fn resolve(path: str) -> str fails { std.sys.IoError } { if path == "." { "/tree" } else { std.sys.Fs.resolve(moved(root, path))? } }
     fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(moved(root, path))? }
     fn remove_tree(path: str) fails { std.sys.IoError } { std.sys.Fs.remove_tree(moved(root, path))? }
+    fn create_dir_mode(path: str, mode: u32) fails { std.sys.IoError } { std.sys.Fs.create_dir_mode(moved(root, path), mode)? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(moved(root, path))? }
     fn exists(path: str) -> bool fails { std.sys.IoError } { std.sys.Fs.exists(moved(root, path))? }
     ..
 }
 
 priv fn moved(root: str, path: str) -> str { if path.starts_with(root) { path.clone() } else if path.starts_with("/") { "$root$path" } else { "$root/tree/$path" } }
+
+/// As the system has it, but that what is named so is somebody else's.
+layer Others(root: str, theirs: str): Owners needs { std.os.Libc } {
+    fn owner(path: str) -> u32 fails { std.sys.IoError } {
+        let its = provide { Owners.Live } { Owners.owner(moved(root, path))? }
+        if path == theirs { its + 1 } else { its }
+    }
+}
 
 /// The build goes well, and chord ends so.
 layer Ending(exit: std.sys.Exit): Answers { fn to(call: Call) -> Answer { if call.program == "blood" { says("") } else { Answer { ended: Ended { exit } } } } }
@@ -61,8 +71,11 @@ test "chord: it is built, and gets its place, its words, the terminal and folder
         let path = made.path().clone()
         defer std.r#test.TempDir.close(move made)?
         let root = std.sys.Fs.resolve(path)?
-        provide { Moved(root), Ending(.Code { code: 7 }), Recorder } {
-            for dir in ["/tmp/chord-qa.x", "/tmp/chord-qa.x.state", "/tmp/chord-fake.state"] { std.sys.Fs.make_dir_all("$dir/old")? }
+        let outside = std.sys.EnvPatch.new().set("DENO_NO_UPDATE_CHECK", "0")?
+        provide { std.sys.Env.Overlay(outside), Others(root, ""), Moved(root), Ending(.Code { code: 7 }), Recorder } {
+            for dir in ["/tmp/chord-qa.x", "/tmp/chord-qa.x.state"] { std.sys.Fs.make_dir_all("$dir/old")? }
+            std.sys.Fs.create_dir_mode("/tmp/chord-fake.state", 0o700)?
+            std.sys.Fs.make_dir_all("/tmp/chord-fake.state/old")?
             assert did(["chord", "--qa", "x", "-p", "a b"], false) == 7
             assert did(["chord", "--fake", "acp"], false) == 7
             assert did(["chord", "--qa", "--fake"], false) == 7
@@ -80,13 +93,17 @@ test "chord: it is built, and gets its place, its words, the terminal and folder
                 let own = env.filter({ each => each.starts_with("XDG_STATE_HOME=") || each.starts_with("XDG_CONFIG_HOME=") })
                 if !beside.is_empty() { assert own == ["XDG_STATE_HOME=$beside.state", "XDG_CONFIG_HOME=$beside.config"] }
                 assert env.any({ each => each.starts_with("PATH=") })
+                // Whatever it is outside; without the agent it is left as it is.
+                let checks = env.filter({ each => each.starts_with("DENO_NO_UPDATE_CHECK=") })
+                assert checks == [if program == "chord-fake" { "DENO_NO_UPDATE_CHECK=1" } else { "DENO_NO_UPDATE_CHECK=0" }]
             }
             // As chord splits it, the agent's line is its words again.
             assert chord.cli.argv_of(.Line { line: all[3].args[2].clone() })? == ["deno", "run", "--no-remote", "--no-lock", "--allow-read", "--allow-write", "--allow-net=127.0.0.1", "/tree/tool/live/agent.ts", "/tmp/chord-fake.state/agent.log"]
+            for dir in ["chord-qa.x", "chord-qa.x.state", "chord-qa.x.config", "chord-fake.state", "chord-fake.config"] { assert std.sys.Fs.stat("/tmp/$dir")?.mode.to_u32() & 0o7777 == 0o700 }
             // A capture's folders are made afresh, those of --fake alone are kept.
             assert !std.sys.Fs.exists("/tmp/chord-qa.x/old")? && !std.sys.Fs.exists("/tmp/chord-qa.x.state/old")? && std.sys.Fs.exists("/tmp/chord-qa.x")? && std.sys.Fs.exists("/tmp/chord-fake.state/old")?
         }
-        provide { Moved(root), Ending(.Signal { number: 15 }), Recorder } { assert did(["chord"], false) == 143 }
+        provide { Others(root, ""), Moved(root), Ending(.Signal { number: 15 }), Recorder } { assert did(["chord"], false) == 143 }
     }
 }
 
@@ -96,11 +113,62 @@ test "chord: one that cannot be built is not started, and no folder is cleared" 
         let path = made.path().clone()
         defer std.r#test.TempDir.close(move made)?
         let root = std.sys.Fs.resolve(path)?
-        provide { Moved(root), Mac("", "blood"), Recorder, std.sys.Stdio.Capture } {
+        provide { Others(root, ""), Moved(root), Mac("", "blood"), Recorder, std.sys.Stdio.Capture } {
             std.sys.Fs.make_dir_all("/tmp/chord-qa/old")?
             assert did(["chord", "--qa"], false) == 1
             assert Calls.all().len() == 1 && std.sys.Fs.exists("/tmp/chord-qa/old")?
             assert std.sys.Stdio.Capture.stderr_text()? == "dev: blood build chord.main -o /tree/build/dev/chord ended with 1: broken\n"
         }
+    }
+}
+
+priv fn opened_to_others(dir: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.open(dir, std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move fd)
+    std.os.fchmod(fd.borrow().raw_fd(), 0o750)?
+}
+
+/// What is told when `at` of /tmp is, before the run, a `kind` of what it may not be; empty if chord was started all the same, or what was led to is gone.
+priv fn refused_for(words: str, at: str, kind: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    let made = std.r#test.TempDir.with_prefix("chord-dev-")?
+    let path = made.path().clone()
+    defer std.r#test.TempDir.close(move made)?
+    let root = std.sys.Fs.resolve(path)?
+    let (tmp, own) = ("$root/tmp", "$root/person")
+    std.sys.Fs.make_dir_all(own)?
+    std.sys.write_text("$own/settings", "theirs")?
+    std.sys.Fs.make_dir_all(tmp)?
+    if at.contains("/") { std.sys.Fs.create_dir_mode("$tmp/${above(at)}", 0o700)? }
+    match kind {
+        "link" => std.sys.Fs.symlink(own, "$tmp/$at")?,
+        "file link" => std.sys.Fs.symlink("$own/settings", "$tmp/$at")?,
+        "hard link" => std.sys.Fs.link_os(std.path.OsPath.from_str("$own/settings"), std.path.OsPath.from_str("$tmp/$at"))?,
+        "lost link" => std.sys.Fs.symlink("$root/nowhere", "$tmp/$at")?,
+        "file" => std.sys.write_text("$tmp/$at", "x")?,
+        "open" => {
+            std.sys.Fs.create_dir_mode("$tmp/$at", 0o700)?
+            opened_to_others("$tmp/$at") catch { std.os.Errno { code } => fail std.sys.io_of(code, at) }
+        },
+        _ => std.sys.Fs.create_dir_mode("$tmp/$at", 0o700)?,
+    }
+    provide { Others(root, if kind == "theirs" { "/tmp/$at" } else { "" }), Moved(root), Ending(.Code { code: 0 }), Recorder, std.sys.Stdio.Capture } {
+        let all: Vec<str> = ["chord"]
+        all.append_cloned(words.split(" "))
+        let status = did(all, false)
+        // The build alone was started, and nothing was removed or written behind a link.
+        let is_whole = Calls.all().len() == 1 && std.sys.Fs.read_text("$own/settings")? == "theirs" && there("$tmp/$at")?.is_some()
+        if status == 1 && is_whole { std.sys.Stdio.Capture.stderr_text()? } else { "" }
+    }
+}
+
+test "chord: a folder of its own that is a link, a file, somebody else's or open to others is not used" {
+    provide { std.sys.Host, std.os.Libc } {
+        for kind in ["link", "lost link", "file", "theirs"] {
+            for (words, at) in [("--fake", "chord-fake.state"), ("--fake", "chord-fake.config"), ("--qa x", "chord-qa.x"), ("--qa x", "chord-qa.x.state"), ("--qa --fake", "chord-qa.config")] {
+                assert refused_for(words, at, kind)? == "dev: /tmp/$at is no folder of yours: look at it and remove it first\n"
+            }
+        }
+        for at in ["chord-fake.state", "chord-fake.config"] { assert refused_for("--fake", at, "open")? == "dev: /tmp/$at is open to others: look at it and remove it first\n" }
+        for kind in ["file link", "hard link", "lost link", "folder"] { assert refused_for("--fake", "chord-fake.state/agent.log", kind)? == "dev: /tmp/chord-fake.state/agent.log is no file of its own: look at it and remove it first\n" }
     }
 }

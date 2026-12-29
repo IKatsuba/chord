@@ -1,0 +1,21 @@
+namespace dev
+
+test "chord: explicit agent and directory options follow the runner's defaults and win" {
+    provide { std.sys.Host, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-options-")?
+        let path = made.path().clone()
+        defer std.r#test.TempDir.close(move made)?
+        let root = std.sys.Fs.resolve(path)?
+        std.sys.Fs.make_dir_all("$root/tmp")?
+        for option in ["-C", "--cwd"] {
+            provide { Others(root, ""), Moved(root), Ending(.Code { code: 2 }), Recorder } {
+                assert did(["chord", "--fake", "--qa", "sample", "--", "--agent-command", "scripted child", option.clone(), "/chosen place"], false) == 2
+                let calls = Calls.all()
+                assert calls.len() == 2
+                let parsed = chord.cli.read(chord.cli.chord_options(), .None, calls[1].args)?
+                assert parsed.outer.value("agent-command") == .Some("scripted child")
+                assert parsed.outer.value("cwd") == .Some("/chosen place")
+            }
+        }
+    }
+}

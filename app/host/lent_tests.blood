@@ -133,6 +133,7 @@ priv fn left_beside(home: str, signal: i32, is_stuck: bool) -> (Vec<str>, Vec<u6
     (move did, move ms, agent, program)
 }
 
+@tag("clock")
 test "lent: chord that is to leave stops its agents at once and waits for the program, however long that takes" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
@@ -330,6 +331,7 @@ test "lent: the program hears SIGINT, also where chord was started with it ignor
     }
 }
 
+@tag("clock")
 test "lent: a main that is stuck has its whole time from the program's end on" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
@@ -341,6 +343,7 @@ test "lent: a main that is stuck has its whole time from the program's end on" {
     }
 }
 
+@tag("clock")
 test "lent: one that was over before chord leaves, or never started, leaves the time as it is" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
@@ -386,6 +389,7 @@ test "lent: one that is no child of chord's any more gives the terminal back too
     }
 }
 
+@tag("clock")
 test "lent: while it cannot be told whether it is over it has the terminal, and chord does not end" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
@@ -421,6 +425,7 @@ test "lent: while it cannot be told whether it is over it has the terminal, and 
     }
 }
 
+@tag("clock")
 test "lent: a terminal that goes away under a program that stays leaves chord there until it ends" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("chord-lent-")?

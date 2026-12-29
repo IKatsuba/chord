@@ -212,6 +212,7 @@ priv fn interrupted(launch: chord.cli.Launch, after: i64) -> (u64, Vec<str>, u64
     (got, [what.clone() for (what, _) in acts], (acts[0].1 - from) / 1_000_000)
 }
 
+@tag("clock")
 test "print: a signal while the output waits for its reader ends chord by it, and nothing of that output is written after it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-print-")?
@@ -225,6 +226,7 @@ test "print: a signal while the output waits for its reader ends chord by it, an
     }
 }
 
+@tag("clock")
 test "print: an agent that ends with its stdin holds up the end by a signal no longer than it takes" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-print-")?
@@ -236,6 +238,7 @@ test "print: an agent that ends with its stdin holds up the end by a signal no l
     }
 }
 
+@tag("clock")
 test "print: a deaf agent is stopped before chord goes, by the steps of any stop" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-print-")?

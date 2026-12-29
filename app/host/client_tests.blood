@@ -132,6 +132,7 @@ test "client: while it does not read, no agent is read, but each is written to a
     }
 }
 
+@tag("clock")
 test "client: at a signal the agents hear main's last lines, and what the client leaves unread is dropped in time" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let w = wires()?
@@ -163,6 +164,7 @@ test "client: at a signal the agents hear main's last lines, and what the client
     }
 }
 
+@tag("clock")
 test "client: at a signal that main does not answer the agents are stopped all the same" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let w = wires()?
@@ -214,6 +216,7 @@ test "client: one that has gone is told of once, and the agents are read again" 
     }
 }
 
+@tag("clock")
 test "client: a stderr that nobody reads stops nothing, and holds up the end no longer than the last answers" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let w = wires()?

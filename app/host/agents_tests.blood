@@ -63,6 +63,7 @@ priv fn signal(n: i32) -> Option<Exit> { .Some(.Signal { number: n }) }
 /// Whether the process or group is still there; one that waits to be reaped counts.
 priv fn is_there(pid: i32) -> bool needs { Kernel } { (try Kernel.kill(pid, 0)).is_ok() }
 
+@tag("clock")
 test "agents: an end is the exit, with every line said before it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -114,6 +115,7 @@ test "agents: an end is the exit, with every line said before it" {
     }
 }
 
+@tag("clock")
 test "agents: a stop ends stdin, then the group by SIGTERM, then by SIGKILL" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -152,6 +154,7 @@ test "agents: a stop ends stdin, then the group by SIGTERM, then by SIGKILL" {
     }
 }
 
+@tag("clock")
 test "agents: one that reads limits is stopped faster, and past its bound nothing more is taken" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -238,6 +241,7 @@ test "agents: each call of a start made to fail in turn leaves nothing" {
     }
 }
 
+@tag("clock")
 test "agents: one that can be neither killed nor reaped does not hold up another" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -309,10 +313,12 @@ priv fn run_unsure(call: str, why: str) needs { Kernel, Ending, Faults, std.sys.
     assert seen[1].ms < 900
 }
 
+@tag("clock")
 test "agents: an exit that cannot be reaped is no success" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unsure("reap", "it cannot be reaped: Invalid argument") }
 }
 
+@tag("clock")
 test "agents: an exit that cannot be seen is told, and asked for again" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unsure("has_exited", "its exit cannot be seen: Invalid argument") }
 }
@@ -339,6 +345,7 @@ test "agents: once the queue of exits fails, those that run and those to come ar
     }
 }
 
+@tag("clock")
 test "agents: blank lines hold up nothing, and what an exit leaves in the pipe is read" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -371,6 +378,7 @@ test "agents: blank lines hold up nothing, and what an exit leaves in the pipe i
     }
 }
 
+@tag("clock")
 test "agents: a group that refuses a signal while its leader runs is not taken for empty" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -401,6 +409,7 @@ test "agents: a group that refuses a signal while its leader runs is not taken f
     }
 }
 
+@tag("clock")
 test "agents: a group that refuses a signal after its leader's exit is empty" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -504,6 +513,7 @@ test "agents: without a poller or a queue of exits the thread says so first" {
     }
 }
 
+@tag("clock")
 test "agents: a poller that fails later leaves no agent alone" {
     // The first registration is the queue of exits, the second and the fourth pipes of agents.
     for n in [2u64, 4] {
@@ -619,6 +629,7 @@ test "agents: one batch until it is handled, the rest waits, and stdin goes on" 
     }
 }
 
+@tag("clock")
 test "agents: a stdin nobody reads holds up nobody, a closed one ends the connection" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -745,6 +756,7 @@ priv fn waits_in_silence(waits: std.sync.Atomic<u64>) -> u64 needs { Kernel, End
     n
 }
 
+@tag("clock")
 test "agents: a silent agent wakes nobody" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)

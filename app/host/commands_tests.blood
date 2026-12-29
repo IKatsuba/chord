@@ -108,6 +108,7 @@ test "commands: the output, and the end as a shell has it" {
     }
 }
 
+@tag("clock")
 test "commands: a stop is SIGTERM to the group, SIGKILL two seconds later, and over when all are gone" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -153,6 +154,7 @@ test "commands: a stop is SIGTERM to the group, SIGKILL two seconds later, and o
     }
 }
 
+@tag("clock")
 test "commands: what one left behind lives on, no stop reaches it, chord's end does" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -184,6 +186,7 @@ test "commands: what one left behind lives on, no stop reaches it, chord's end d
     }
 }
 
+@tag("clock")
 test "commands: a flood holds up neither its stop nor another, and what waits for main is bounded" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -231,6 +234,7 @@ priv fn left(limits: Limits, dir: str, scripts: [str], ask: Link -> ()) -> (Vec<
     acts(from)
 }
 
+@tag("clock")
 test "commands: a quit stops them all, and waits for those that take their time" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -268,6 +272,7 @@ priv fn ends_soon(pid: i32) -> bool needs { Kernel, std.sys.Clock } {
     false
 }
 
+@tag("clock")
 test "commands: a stop goes on until the output has ended, whoever holds it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -321,6 +326,7 @@ priv fn quit_with(dir: str, script: str) -> u64 needs { Kernel, Ending, Endings,
     ms[0]
 }
 
+@tag("clock")
 test "commands: a quit does not wait for a pipe that a child of another session holds, but ends the group beside it" {
     for rest in ["exit 0", "exec sleep 8", "sleep 8 & exit 0"] {
         provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
@@ -332,6 +338,7 @@ test "commands: a quit does not wait for a pipe that a child of another session 
     }
 }
 
+@tag("clock")
 test "commands: a group that is deaf to SIGTERM gets SIGKILL at a quit, beside such a child too" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -343,6 +350,7 @@ test "commands: a group that is deaf to SIGTERM gets SIGKILL at a quit, beside s
     }
 }
 
+@tag("clock")
 test "commands: a signal and a lost terminal stop them too" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -372,6 +380,7 @@ test "commands: a signal and a lost terminal stop them too" {
     }
 }
 
+@tag("clock")
 test "commands: the cutoff kills one that has not ended, and it is no clean end" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -432,6 +441,7 @@ test "commands: once the queue of exits fails they are asked for" {
     }
 }
 
+@tag("clock")
 test "commands: a poller that fails leaves none alone" {
     // The first registration is the queue of exits, the others are pipes.
     for n in [2u64, 4] {
@@ -462,6 +472,7 @@ test "commands: a poller that fails leaves none alone" {
     }
 }
 
+@tag("clock")
 test "commands: a stop whose end cannot be seen is given up, and is no clean end" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
@@ -509,6 +520,7 @@ priv fn waits_beside_one(dir: str, waits: std.sync.Atomic<u64>) -> u64 needs { K
     n
 }
 
+@tag("clock")
 test "commands: a silent one wakes nobody" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-commands-")?

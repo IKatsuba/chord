@@ -165,6 +165,7 @@ priv fn heard_event(mut a: Heard, ev: terminal.Event, text: str, mut c: Cues) ->
     }
 }
 
+@tag("clock")
 test "loop: keys, a paste in pieces and an escape alone are heard, and nothing after the key that quits" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -182,6 +183,7 @@ test "loop: keys, a paste in pieces and an escape alone are heard, and nothing a
 const UP: str = "\u{1b}[<64;3;5M"
 const DOWN: str = "\u{1b}[<65;3;5M"
 
+@tag("clock")
 test "loop: reports of the wheel at one cell come as one, before the next frame or key" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { is_turning: true, ..Heard.new() }
@@ -207,6 +209,7 @@ test "loop: reports of the wheel at one cell come as one, before the next frame 
     }
 }
 
+@tag("clock")
 test "loop: a quit drops what the wheel did after it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -218,6 +221,7 @@ test "loop: a quit drops what the wheel did after it" {
     }
 }
 
+@tag("clock")
 test "loop: a button's press, moves and release come in their order among the wheel, keys and pastes, and draw where they say so" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -241,6 +245,7 @@ test "loop: what goes to the clipboard, in tmux and out of it" {
     assert clip_bytes(Clip { text: "copied", is_in_tmux: true }) == "\u{1b}Ptmux;\u{1b}\u{1b}]52;c;Y29waWVk\u{7}\u{1b}\\"
 }
 
+@tag("clock")
 test "loop: it does not come round while nothing happens" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -252,6 +257,7 @@ test "loop: it does not come round while nothing happens" {
     }
 }
 
+@tag("clock")
 test "loop: what the app waits for comes with no input, once, and steady input does not put it off" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -266,11 +272,13 @@ test "loop: what the app waits for comes with no input, once, and steady input d
         // One that is always over does not make the loop spin.
         let c = Heard.new()
         c.every = .Some(0)
+        let from = std.perf.now_ns()
         let _ = played(mut c, [.Tells(400, .Stop)], false)?
-        assert c.dues >= 5 && c.dues <= 26
+        assert c.dues >= 5 && c.dues <= (std.perf.now_ns() - from) / FRAME_NS + 2
     }
 }
 
+@tag("clock")
 test "loop: a flood is paced and comes in order, drawn or not" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         for is_loud in [true, false] {
@@ -304,6 +312,7 @@ test "loop: the title and the clipboard are written, and a lost terminal is told
     }
 }
 
+@tag("clock")
 test "loop: what a key changed is drawn at the next frame, however many messages change nothing" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard.new()
@@ -455,6 +464,7 @@ priv fn lent(mut a: Heard, steps: Vec<Happens>) -> (Option<Why>, u64) needs { st
     (why, left)
 }
 
+@tag("clock")
 test "loop: without the terminal it goes on with messages and what is due, until it is to take it again" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { turns: std.sync.Atomic.new(0), every: .Some(150) }
@@ -476,6 +486,7 @@ test "loop: what is due takes the terminal again as a message does" {
     }
 }
 
+@tag("clock")
 test "loop: without the terminal it rests while nothing comes, and a quit ends it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { turns: std.sync.Atomic.new(0) }
@@ -560,6 +571,7 @@ test "loop: input without an end after a loan is not all taken for what was type
     assert first >= 50 && first <= 52 && got[first].ends_with("2 | 2") && got[60] == "2"
 }
 
+@tag("clock")
 test "loop: the caret is a block from the first frame that shows one, in each stay, and the terminal's own again after it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         // Two stays, as before and after another program.
@@ -577,6 +589,7 @@ test "loop: the caret is a block from the first frame that shows one, in each st
     }
 }
 
+@tag("clock")
 test "loop: each frame leaves the terminal in its plain colours, as whoever kills the app leaves it so" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { is_dim: true, ..Heard.new() }
@@ -741,6 +754,7 @@ priv fn pressed(ms: u64) -> Pressed needs { std.sys.Host, std.os.Libc, std.sys.P
     a
 }
 
+@tag("clock")
 test "loop: one who asks again once it is answered does not wait for a frame, holds up no key and no frame, and speeds up nobody who waits for the pace" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = pressed(400)?
@@ -818,6 +832,7 @@ priv fn paced(n: u64, busy: i64, is_blank: bool = false, light: u64 = 0) -> Pace
 /// How often `part` is in `all`.
 priv fn count_in(all: str, part: str) -> u64 { all.split(part).len() - 1 }
 
+@tag("clock")
 test "loop: what one who waits for `taken` sends then is in the next frame, with the keys of that while, and never two are out" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let a = paced(21, 0)?
@@ -830,6 +845,7 @@ test "loop: what one who waits for `taken` sends then is in the next frame, with
     }
 }
 
+@tag("clock")
 test "loop: batches that take long are let go with the frame, not ahead of it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let a = paced(12, 5)?
@@ -839,6 +855,7 @@ test "loop: batches that take long are let go with the frame, not ahead of it" {
     }
 }
 
+@tag("clock")
 test "loop: a batch that holds a frame up is given back behind it, and those that take as long after it with their frames" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let is_seen = false
@@ -862,9 +879,9 @@ test "loop: a batch that holds a frame up is given back behind it, and those tha
     }
 }
 
-/// Frames that show `texts`, one after another, each asked for as the one before is drawn: by a message, a key or a tick. `at` is when each began, `ticks`
-/// when the app was due, in ms.
-priv struct Drawn { at: Vec<u64> = [], ticks: Vec<u64> = [] }
+/// Frames that show `texts`, one after another, each asked for as the one before is drawn: by a message, a key or a tick. `at` is when each began, `ends`
+/// when it was as good as over, `ticks` when the app was due, in ms.
+priv struct Drawn { at: Vec<u64> = [], ends: Vec<u64> = [], ticks: Vec<u64> = [] }
 
 priv fn drawn(texts: [str], by: str) -> Drawn needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } fails { std.sys.IoError, std.os.Errno } {
     let dir = std.r#test.TempDir.with_prefix("cellkit-loop-")?
@@ -882,6 +899,7 @@ priv fn drawn(texts: [str], by: str) -> Drawn needs { std.sys.Host, std.os.Libc,
         { a, _, _, _ =>
             a.at.push(std.perf.now_ns())
             std.sys.Clock.sleep(std.time.nanos(DRAWS_NS))
+            a.ends.push(std.perf.now_ns())
             // The key also ends the wait for a message.
             if by != "tick" || a.at.len() == texts.len() {
                 if by == "message" { let _ = rx.try_send(1) }
@@ -918,18 +936,20 @@ priv fn drawn(texts: [str], by: str) -> Drawn needs { std.sys.Host, std.os.Libc,
 /// more than the millisecond that a wait on Linux is rounded up to.
 priv const DRAWS_NS: u64 = 5_000_000
 
-/// Of each frame but the first whether it waited out the one before. That one did not may take a few rounds to see, on a machine that is held up.
+/// Of each frame but the first whether it waited out the one before, from the end of that one: its own length may be
+/// any on a machine that is held up. There it may also take a few rounds to see that one did not wait.
 priv fn waited(texts: [str], by: str) -> str needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } fails { std.sys.IoError, std.os.Errno } {
     let least: Vec<u64> = [std.u64.MAX for _ in 1..texts.len()]
     for _ in 0..5 {
         let a = drawn(texts, by)?
         // `due` keeps to its own pace, whatever the frames do.
         for i in 1..a.ticks.len() { assert a.ticks[i] - a.ticks[i - 1] >= FRAME_NS / 1_000_000 }
-        for i in 0..least.len() { least[i] = std.num.min(least[i], a.at[i + 1] - a.at[i]) }
+        for i in 0..least.len() { least[i] = std.num.min(least[i], a.at[i + 1] - a.ends[i]) }
     }
-    std.text.join([if each >= FRAME_NS + DRAWS_NS { "waits" } else { "free" } for each in least], " ")
+    std.text.join([if each >= FRAME_NS { "waits" } else { "free" } for each in least], " ")
 }
 
+@tag("clock")
 test "loop: a frame that wrote nothing does not hold up the next, whatever that is for, and a second one in a row does" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         for by in ["message", "key", "tick"] { assert waited(["a", "a", "b", "c"], by)? == "waits free waits" }
@@ -939,12 +959,14 @@ test "loop: a frame that wrote nothing does not hold up the next, whatever that 
     }
 }
 
+@tag("clock")
 test "loop: frames that write wait for each other as ever, whatever they are for" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         for by in ["message", "key", "tick"] { assert waited(["a", "b", "c", "d"], by)? == "waits waits waits" }
     }
 }
 
+@tag("clock")
 test "loop: batches that change nothing to be seen are let go on no faster than one a frame" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         for busy in [0i64, 5] {

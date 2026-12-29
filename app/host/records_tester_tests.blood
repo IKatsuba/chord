@@ -58,6 +58,7 @@ pub layer DelayedAppend(step: std.sync.Atomic<u64>): Disk needs { Disk, std.sys.
     ..
 }
 
+@tag("clock")
 test "leave: the deadline restores the terminal while the record writer is still in its write" {
     let normal = Limits {}
     assert normal.all == 15_000 * MS

@@ -93,6 +93,7 @@ test "loop: away and quit stop the drain before the next message and a failed wa
     }
 }
 
+@tag("clock")
 test "loop: repeated deadlines interrupt continuous input and never request an extra frame in silence" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { turns: std.sync.Atomic.new(0), every: .Some(40) }
@@ -107,6 +108,7 @@ test "loop: repeated deadlines interrupt continuous input and never request an e
     }
 }
 
+@tag("clock")
 test "loop: a backward drag splits wheel batches and a release can quit before a queued copy key" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let a = Heard { turns: std.sync.Atomic.new(0) }
@@ -333,6 +335,7 @@ test "loop: input ends while the second batch awaits its receipt and the next st
     }
 }
 
+@tag("clock")
 test "loop: a stalled last batch is given back once even when the quit also calls taken" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let first = paced(1, 40)?
@@ -368,6 +371,7 @@ test "loop: a thousand messages keep their order and a coincident timer leaves n
     for i in 0u64..1002 { assert seen[i] == i }
 }
 
+@tag("clock")
 test "loop: a visible change after an empty frame starts a fresh pair even when the next two frames are empty" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         for by in ["key", "message"] {
@@ -385,6 +389,7 @@ priv struct Bursts {
     finished: bool = false
 }
 
+@tag("clock")
 test "loop: a flood after an empty frame is handed back before waiting, with a key and one word before the next flood" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let dir = std.r#test.TempDir.with_prefix("loop-bursts-")?

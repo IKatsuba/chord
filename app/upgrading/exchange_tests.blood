@@ -216,6 +216,7 @@ priv layer Addresses(all: Vec<str>): http.HostLookup {
     fn resolve(_host: str) -> Vec<str> { all.clone() }
 }
 
+@tag("clock")
 test "exchange: an address that does not answer holds nothing up" {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         for (all, least) in [(["127.0.0.9", "127.0.0.1"], STAGGER), (["127.0.0.1", "127.0.0.9"], 0)] {

@@ -27,6 +27,7 @@ priv fn signalled(link: Link, signal: i32) needs { Endings } {
     link.wake()
 }
 
+@tag("clock")
 test "leave: a quit ends with 0 once main is done, and leaves the terminal to it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -52,6 +53,7 @@ test "leave: a quit ends with 0 once main is done, and leaves the terminal to it
     }
 }
 
+@tag("clock")
 test "leave: a failure of main's, or of its last writes, ends with 1" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -75,6 +77,7 @@ test "leave: a failure of main's, or of its last writes, ends with 1" {
     }
 }
 
+@tag("clock")
 test "leave: a flush that failed ends with 1" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -98,6 +101,7 @@ test "leave: a flush that failed ends with 1" {
     }
 }
 
+@tag("clock")
 test "leave: a main that never comes back is cut off, and the terminal put back" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -121,6 +125,7 @@ test "leave: a main that never comes back is cut off, and the terminal put back"
     }
 }
 
+@tag("clock")
 test "leave: a main stuck before its last word is cut off too, its agents with it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -148,6 +153,7 @@ test "leave: a main stuck before its last word is cut off too, its agents with i
     }
 }
 
+@tag("clock")
 test "leave: without a poller a TERM still decides at the cutoff" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         provide { Blinded(0) } {
@@ -170,6 +176,7 @@ test "leave: without a poller a TERM still decides at the cutoff" {
     }
 }
 
+@tag("clock")
 test "leave: the first signal decides, the date does not move" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -199,6 +206,7 @@ test "leave: the first signal decides, the date does not move" {
     }
 }
 
+@tag("clock")
 test "leave: a raise that does nothing is followed by the same number as a status" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -224,6 +232,7 @@ test "leave: a raise that does nothing is followed by the same number as a statu
     }
 }
 
+@tag("clock")
 test "leave: a lost terminal waits for its SIGHUP, and dies by it" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -249,6 +258,7 @@ test "leave: a lost terminal waits for its SIGHUP, and dies by it" {
     }
 }
 
+@tag("clock")
 test "leave: a lost terminal and a TERM: the signal decides" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -273,6 +283,7 @@ test "leave: a lost terminal and a TERM: the signal decides" {
     }
 }
 
+@tag("clock")
 test "leave: a lost terminal without a signal ends with 0 after the wait" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -296,6 +307,7 @@ test "leave: a lost terminal without a signal ends with 0 after the wait" {
     }
 }
 
+@tag("clock")
 test "leave: a cutoff inside the wait for SIGHUP is a forced end" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -321,6 +333,7 @@ test "leave: a cutoff inside the wait for SIGHUP is a forced end" {
     }
 }
 
+@tag("clock")
 test "leave: a signal while main flushes decides" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -347,6 +360,7 @@ test "leave: a signal while main flushes decides" {
     }
 }
 
+@tag("clock")
 test "leave: a signal while main flushes decides without a poller too" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         provide { Blinded(0) } {
@@ -520,6 +534,7 @@ test "leave: the same when it is the look for the exit that finds no child" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unreaped("unseen", "unknown: No child processes") }
 }
 
+@tag("clock")
 test "leave: a signal refused while chord leaves is a failure, though a later one is taken" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -569,6 +584,7 @@ test "leave: a trouble that was over before chord left is no failure" {
     }
 }
 
+@tag("clock")
 test "leave: signals without end do not move the date" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -588,6 +604,7 @@ test "leave: signals without end do not move the date" {
     }
 }
 
+@tag("clock")
 test "leave: what main asks without end does not move the date" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, Slow, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -607,6 +624,7 @@ test "leave: what main asks without end does not move the date" {
     }
 }
 
+@tag("clock")
 test "leave: a signal that comes with the last kill decides, though the first look is interrupted" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, Struck, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()
@@ -629,6 +647,7 @@ test "leave: a signal that comes with the last kill decides, though the first lo
     }
 }
 
+@tag("clock")
 test "leave: an end that cannot be confirmed ends with 1, and not before it is told" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()

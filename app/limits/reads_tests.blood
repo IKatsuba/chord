@@ -154,6 +154,7 @@ while read -r line; do case $$line in
 esac; done
 """
 
+@tag("clock")
 test "limits: the real reader on a stand-in of ours, its answer and its end when nobody waits any more, and on Linux its refusal" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-reader-")?

@@ -228,6 +228,7 @@ test "server thread: an answer to a call whose connection is gone goes to no oth
     }
 }
 
+@tag("clock")
 test "server thread: main leaves at once, whatever calls are open, whoever does not read and however much main has not heard" {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let at: u16 = 0
@@ -283,6 +284,7 @@ test "server thread: a large answer comes whole to a client that reads it late" 
     }
 }
 
+@tag("clock")
 test "server thread: main that leaves before the server listens waits for nothing" {
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let from = std.sys.Clock.now()

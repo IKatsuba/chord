@@ -44,6 +44,7 @@ test "opening: the link is one word, whatever is in it, and the program is apart
     }
 }
 
+@tag("clock")
 test "opening: chord does not wait for one that goes on, nor end it, and one that is not there says nothing" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-opening-")?

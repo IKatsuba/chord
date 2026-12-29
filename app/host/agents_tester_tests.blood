@@ -70,6 +70,7 @@ test "both pipes drain after the leader exits, even when the exit queue fails" {
     }
 }
 
+@tag("clock")
 test "a stop during drain sweeps the group without waiting out the drain" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let link = Link.open()

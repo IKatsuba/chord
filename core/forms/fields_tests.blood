@@ -30,6 +30,7 @@ test "which patterns are not read, and which are none" {
     for text in [r"^(?=.*\d).{8,}$", "(?<n>a)|(?<n>b)", r"^[\w.-]+@[\w-]+\.\w+$", "", "a{0,2000}", "(a{0,30}){30}", "(a{40}b{40}){20}"] { assert pattern_of(text) is .Read { .. } }
 }
 
+@tag("clock")
 test "a pattern that takes too long costs a form one wait, and other forms none" {
     provide { std.sys.Host } {
         let slow = r#"{"type":"string","maxLength":50,"pattern":"^(?!b)(a+)+$"}"#

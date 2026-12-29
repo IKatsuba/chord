@@ -70,6 +70,7 @@ priv fn pid_or_none(dir: str) -> i32 needs { std.sys.Fs, std.sys.Clock } {
 
 priv fn exited(code: i64) -> Option<chord.background.MonitorEnd> { .Some(.Exited { code }) }
 
+@tag("clock")
 test "watching: lines go in batches, and an end is the shell's own with those that had not gone" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
@@ -109,7 +110,9 @@ test "watching: lines go in batches, and an end is the shell's own with those th
         let all: Vec<str> = []
         for each in seen[3].batches { all.append_move(each.clone()) }
         all.append_move(seen[3].rest.lines.clone())
-        assert std.text.join(all, "") == "123456789" && seen[3].batches.len() >= 2 && seen[3].batches.len() <= 4
+        assert std.text.join(all, "") == "123456789" && seen[3].batches.len() >= 2
+        // One a window, for as long as it really ran.
+        assert seen[3].batches.len() <= seen[3].ms / chord.monitors.BATCH_MS + 2
         assert seen[4].refused == "/no/such/shell did not start" && !seen[4].has_begun
         assert seen[5].has_begun && seen[5].end == exited(127) && seen[6].end == exited(126)
         assert seen[7].refused == "/bin/sh did not start"
@@ -117,6 +120,7 @@ test "watching: lines go in batches, and an end is the shell's own with those th
     }
 }
 
+@tag("clock")
 test "watching: what the shell left is ended with it, and neither time nor a stop but a silent one changes its end any more" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
@@ -146,6 +150,7 @@ test "watching: what the shell left is ended with it, and neither time nor a sto
     }
 }
 
+@tag("clock")
 test "watching: the first that has it end is told, a silent stop is not, and what comes after is dropped" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
@@ -183,6 +188,7 @@ test "watching: the first that has it end is told, a silent stop is not, and wha
 /// Writes these over and over, deaf to SIGTERM, for eight seconds at most.
 priv fn writes(what: str) -> str { "trap '' TERM; x='$what'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do x=$$x$$x; done; SECONDS=0; while [ $$SECONDS -lt 8 ]; do printf \"$$x\"; done" }
 
+@tag("clock")
 test "watching: a flood has it end at once, holds up no other and does not grow" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
@@ -225,6 +231,7 @@ test "watching: of a line far too long the start is kept and the rest counted, a
     assert bar.cause.is_none() && bar.batch.lines.len() == 2 && bar.batch.lines[1] == "last\r"
 }
 
+@tag("clock")
 test "watching: chord's end ends them all without a word, and waits for one that is deaf" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
@@ -263,6 +270,7 @@ test "watching: chord's end ends them all without a word, and waits for one that
 /// Leaves the group with the pipe in hand and ends by itself, after three seconds at most.
 priv fn daemon(does: str) -> str { "echo before; perl -MPOSIX -e 'POSIX::setsid(); $$SIG{PIPE}=\"IGNORE\"; $$|=1; open F, \">pid\"; print F $$$$; close F; $does' & for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s pid ] && break; sleep 0.1; done; [ -s pid ] || exit 9;" }
 
+@tag("clock")
 test "watching: a daemon out of the group holds up no end, and what it says later reaches nobody" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-watching-")?

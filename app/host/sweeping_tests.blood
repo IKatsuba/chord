@@ -479,6 +479,7 @@ priv fn wakes_unheard(waits: std.sync.Atomic<u64>) -> u64 needs { Keep, Kernel, 
     turned
 }
 
+@tag("clock")
 test "sweeping: while the keeper reads nothing the thread does not turn for those it cannot tell of" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)

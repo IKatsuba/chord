@@ -162,16 +162,27 @@ test "watching: the first that has it end is told, a silent stop is not, and wha
         scope {
             let t = fork { serve(link, -1, Limits {}) }
             assert first(link) == .Up
-            let talks = "trap 'echo late; exit 0' TERM; sleep 0.45; echo half; for i in 1 2 3 4 5 6 7 8; do sleep 1 & wait; done"
-            for i in 1..=3u64 { link.ask(.Watch { proc: i, program: bare(box, talks), timeout_ms: if i == 3 { 1000 } else { 600_000 } }) }
+            for i in 1..=3u64 {
+                let talks = "trap 'echo late; exit 0' TERM; sleep 0.45; echo half; : >half$i; for i in 1 2 3 4 5 6 7 8; do sleep 1 & wait; done"
+                // The third's time leaves its word room to come late and still go as a batch before that time is over.
+                link.ask(.Watch { proc: i, program: bare(box, talks), timeout_ms: if i == 3 { 3000 } else { 600_000 } })
+            }
             // Its stop comes with its start.
             link.ask(.Watch { proc: 4, program: bare(box, "echo x; sleep 8"), timeout_ms: 600_000 })
             link.ask(.Stop { proc: 4 })
-            std.sys.Clock.sleep(std.time.millis(560))
-            for proc in [1u64, 2] {
-                link.ask(if proc == 1 { .Unwatch { proc } } else { .Stop { proc } })
-                link.ask(.Unwatch { proc })
-                link.ask(.Stop { proc })
+            // Each as soon as it has spoken, or after some three seconds: one may be far behind the other.
+            let left: Vec<u64> = [1, 2]
+            for round in 0..300 {
+                let ready = [proc for proc in left if round == 299 || ((try std.sys.Fs.exists("$box/half$proc")).ok() ?? false)]
+                left = [proc for proc in left if !ready.contains(proc)]
+                // By then the thread has read the word, and its batch is not yet due.
+                std.sys.Clock.sleep(std.time.millis(if ready.is_empty() { 10 } else { 60 }))
+                for proc in ready {
+                    link.ask(if proc == 1 { .Unwatch { proc } } else { .Stop { proc } })
+                    link.ask(.Unwatch { proc })
+                    link.ask(.Stop { proc })
+                }
+                if left.is_empty() { break }
             }
             seen = watched(link, 4)
             over(link)
@@ -180,7 +191,7 @@ test "watching: the first that has it end is told, a silent stop is not, and wha
         Link.close(move link)
         assert seen[0].end == .Some(.Stopped) && std.text.join(seen[0].rest.lines, "|") == "half" && seen[0].batches.is_empty()
         for i in [1u64, 3] { assert seen[i].has_begun && seen[i].end.is_none() && seen[i].rest.lines.is_empty() && seen[i].batches.is_empty() }
-        assert seen[2].end == .Some(.TimedOut { ms: 1000 }) && seen[2].batches.len() == 1 && seen[2].rest.lines.is_empty()
+        assert seen[2].end == .Some(.TimedOut { ms: 3000 }) && seen[2].batches.len() == 1 && seen[2].rest.lines.is_empty()
         assert is_clean_end()
     }
 }

@@ -76,7 +76,9 @@ Run the project's `dev` CLI with `blood run dev.main -- <command>`.
   `/tmp/chord-qa.<name>` and its siblings with `.state` and `.config`
   appended, even with `--fake`. An empty name disables `--qa`.
   **Plain `--qa` starts a real agent and reads the provider's real limits.**
-  Teams use `--fake` and still need the wall for live checks.
+  Teams use `--fake` and still need the wall for live checks. A later
+  `--agent-command` overrides the scripted agent. A later `-C` or `--cwd`
+  overrides the QA working folder.
 - `release chord` runs `build`, `notices`, `pack` and `formula` in order.
   Select stages with `--only build,notices` or narrow the run with
   `--from`, `--to` (both inclusive) and `--skip`. Both `--only` and `--skip`

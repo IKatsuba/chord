@@ -143,9 +143,11 @@ readable `/proc`. Linux with musl, including Alpine, is unsupported.
 chord starts agents through `npx`, `uvx` or their own CLI; sign in to
 Claude Code, Codex or Gemini as you normally would.
 
-From the Blood source tree on an Apple silicon Mac, build with Blood 0.0.25:
+Build from source on an Apple silicon Mac with Blood 0.0.25.
 
 ```sh
+git clone https://github.com/IKatsuba/chord.git
+cd chord
 blood pkg fetch
 mkdir -p build
 blood build chord.main -o build/chord
@@ -242,7 +244,7 @@ See [SECURITY.md](SECURITY.md).
 
 The screenshots show the Dart app. To record the Blood app for the website,
 use tmux and the scripted agent. Check the build checksum as described
-in the source tree's `AGENTS.md`.
+in [AGENTS.md](AGENTS.md#live-checks).
 
 ```sh
 DENO_NO_UPDATE_CHECK=1 deno run --no-remote --no-lock -A tool/recordings.ts

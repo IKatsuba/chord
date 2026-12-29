@@ -28,9 +28,9 @@ draws when a session starts. They share no code, no licence and no account.
 npm install -g @chorded/chord
 ```
 
-The npm package is a small shim around a prebuilt standalone binary for your
-platform (macOS and Linux; arm64 and x64). There is no Node build of chord.
-The macOS binaries are signed and notarised.
+The npm package launches a prebuilt arm64 or x64 binary. It needs macOS 15
+or later, or Linux with glibc 2.34 or later and a readable `/proc`.
+Linux with musl is unsupported.
 
 `chord upgrade` follows npm's `latest` tag on a stable build or the build's
 channel tag on a pre-release, through the package manager that installed it
@@ -46,24 +46,21 @@ Homebrew installs stable releases:
 brew install ikatsuba/tap/chord
 ```
 
-The npm and Homebrew launchers use a smaller young heap and collect idle
-memory sooner for chord alone. Your own `DART_VM_OPTIONS` still reaches
-agents, shell commands, MCP servers and the editor unchanged. Homebrew puts
-the binary in `libexec/` behind a shell launcher in `bin/`. To run without
-the launchers' VM flags, use a release archive's binary or a source build.
-
 `chord upgrade` uses `brew upgrade ikatsuba/tap/chord` for that install;
 `--force` reinstalls it. Homebrew refuses `--version` and `-l`.
 Downloaded binaries are replaced by a checked release archive;
 `chord upgrade` names npm, Homebrew and the archive rather than replacing
 itself. A source build gets pull-and-recompile instructions.
 
-Or build from source with [Dart](https://dart.dev) 3.12 or newer:
+Build from source on an Apple silicon Mac with
+[Blood](https://github.com/anomalyco/blood) 0.0.25.
 
 ```sh
-dart pub get
+git clone https://github.com/IKatsuba/chord.git
+cd chord
+blood pkg fetch
 mkdir -p build
-dart compile exe bin/chord.dart -o build/chord
+blood build chord.main -o build/chord
 ./build/chord
 ```
 
@@ -354,8 +351,7 @@ and are sent as held. The box shows them as `^L`, `^?` or `<85>`; the
 transcript's prompt echo and ctrl+r's match show no notation. A paste
 removes escape sequences; C1 CSI (0x9b) also takes the byte after it.
 An editor that exits with an error or is killed leaves the prompt as it
-was, and the status line says so. On Linux, the window may freeze after
-the editor returns until you press another key.
+was, and the status line says so.
 
 ctrl+v puts the image on the clipboard into the prompt as `[Image #1]`, at
 the cursor, and Enter sends it after the text. So does the terminal's own
@@ -1666,11 +1662,11 @@ says `No providers read.` An answer recorded in the old format shows only
 `Recorded in an older format; not shown.`, including with ctrl+o; its original
 JSON remains in the session record.
 
-Production readers try any installed version on `darwin-arm64`: Codex through
-its unmodified official PATH npm launcher or native binary, and native Claude
-Code through the stream-json requests used by Agent SDK 0.3.325's
-experimental usage getter, in a separate process group.
-The npm Codex launcher needs existing Node. Missing executables, unsupported
+Chord reads limits on Apple silicon and Intel Macs. On Linux, limits are
+unavailable. Codex needs its official native binary or its npm launcher
+with Node on PATH. Native Claude Code runs in a separate process group
+using the stream-json requests of Agent SDK 0.3.325's experimental usage
+getter. Missing executables, unsupported
 targets, custom ACP commands and failed or malformed reads return unavailable
 reasons. Chord installs no provider and adds no login or credential reader.
 Direct ACP remains supported on existing release targets.
@@ -2091,29 +2087,24 @@ to Cursor's name replaces it.
 
 ## Development
 
-[Developing chord](development.md) covers source builds, the scripted Dart
-agent, screen fixtures, benchmarks and maintainer release tooling.
-[Screenshots](development.md#screenshots) are captured with
-`dart run tool/screenshots.dart` through the scripted Dart agent.
-[AGENTS.md](../AGENTS.md) gives the binding rules and checks.
+See [Contributing](../CONTRIBUTING.md) for builds and pull requests.
+[AGENTS.md](../AGENTS.md#tests) covers saved answers, screens and isolated
+checks with scripted agents.
 
 ## Built on
 
-- [chord_tui](../packages/chord_tui/README.md) — the terminal interface,
-  written in Dart.
-- [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)
-  — the agents chord knows by name, pinned in `lib/registry.dart`, beside
-  `lib/clis.dart`'s agents started by their own CLI.
-- [json_rpc_2](https://pub.dev/packages/json_rpc_2) — ACP requests over
-  JSON-RPC, with chord's own serving dispatcher.
-- [args](https://pub.dev/packages/args) — the command line.
+- [Blood](https://github.com/anomalyco/blood) and its `tui` and `terminal`
+  packages power the terminal interface.
+- Chord starts agents from the [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)
+  and through their own CLIs.
 
 ## Licence
 
-chord's code is [MIT](../LICENSE). Release archives and npm packages carry
-`NOTICES` for the Dart SDK, dependencies and retained source notices.
+chord's code is [MIT](../LICENSE). Release archives and platform npm packages
+include `NOTICES` with licences for Blood, its packages and code ported from
+other projects.
 
 The Chorded name and the chevron mark, which chord draws at the top of a
-session (`lib/ui/header/mark_rows.dart`), are trademarks of Igor Katsuba.
+session ([app/ui/mark.txt](../app/ui/mark.txt)), are trademarks of Igor Katsuba.
 The MIT licence does not cover them: a fork may keep the code, but should
 take the mark out and draw its own. See [TRADEMARKS.md](../TRADEMARKS.md).

@@ -1,0 +1,45 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › say cost:4/EUR
+
+ ⏺ Done.
+
+ › /cost
+   ⎿  Total cost:   not reported by fake
+      Not counted:  1 turn
+      Tokens:       not reported by fake
+      Session time: 0s
+
+      This session           Cost   Tokens
+      main           not reported        —  1 turn not counted
+      before /clear        ~$3.08  207,360  2 sessions
+      Total                ~$3.08  207,360  part chord's estimate;
+                                            1 turn not counted;
+                                            fake not reported
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands   Model claude-opus-5-6 · high effort · 10% context used
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+7:1-2 - - dim
+8:3-17 - - dim
+9:6-18 - - dim
+10:6-13 - - dim
+11:6-19 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,62 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+╭────────────────────────────╮
+│ Select model               │
+│ Switch fake...his session. │
+│                            │
+│   ↑ 9.  model number 6     │
+│     10. model number 7     │
+│     11. model number 8     │
+│     12. model number 9     │
+│ ❯ ↓ 13. model number 10    │
+│     … +25 more             │
+│                            │
+│ Enter to switch · ←/→ for  │
+│ effort · Esc to close      │
+╰────────────────────────────╯
+
+╭────────────────────────────╮
+│ ›                          │
+╰────────────────────────────╯
+  ? for shortcuts   Opus 5.6
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-30 #b1b9f9
+2:0-1 #b1b9f9
+2:2-14 #b1b9f9 - bold
+2:29-30 #b1b9f9
+3:0-1 #b1b9f9
+3:2-28 - - dim
+3:29-30 #b1b9f9
+4:0-30 #b1b9f9
+5:0-1 #b1b9f9
+5:4-5 - - dim
+5:29-30 #b1b9f9
+6:0-1 #b1b9f9
+6:29-30 #b1b9f9
+7:0-1 #b1b9f9
+7:29-30 #b1b9f9
+8:0-1 #b1b9f9
+8:29-30 #b1b9f9
+9:0-3 #b1b9f9
+9:4-5 - - dim
+9:6-30 #b1b9f9
+10:0-1 #b1b9f9
+10:6-16 - - dim
+10:29-30 #b1b9f9
+11:0-30 #b1b9f9
+12:0-1 #b1b9f9
+12:2-27 - - dim
+12:29-30 #b1b9f9
+13:0-1 #b1b9f9
+13:2-23 - - dim
+13:29-30 #b1b9f9
+14:0-30 #b1b9f9
+16:0-30 p244
+17:0-1 p244
+17:29-30 p244
+18:0-30 p244
+19:2-28 - - dim

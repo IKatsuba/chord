@@ -1,0 +1,15 @@
+namespace chord.host
+
+test "pasting: only nonempty display variables select tools and a second ask starts fresh" {
+    for (x, wayland) in [(false, false), (true, false), (false, true), (true, true)] {
+        let env = Environment.of([if x { "DISPLAY=:3" } else { "DISPLAY=" }, if wayland { "WAYLAND_DISPLAY=wayland-0" } else { "WAYLAND_DISPLAY=" }, "OTHER_DISPLAY=:0"])
+        let first = env.asking()
+        let expected = if std.os.linux() { cellkit.clipboard.Asking.of(wayland, x) } else { cellkit.clipboard.Asking.of_mac() }
+        assert first == expected
+        let program = env.clipboard(first, "/work")
+        assert program.cwd == "/work"
+        assert program.argv.is_empty() == (std.os.linux() && !wayland && !x)
+        let _ = first.missing()
+        assert env.asking() == expected
+    }
+}

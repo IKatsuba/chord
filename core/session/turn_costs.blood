@@ -1,0 +1,172 @@
+// What each turn cost, found from what the session has cost so far as that moves. An agent gives a sum, counted from this opening of
+// the session or from its very start, so a turn's cost is what the sum moved by in it; only the first figure of an opening needs
+// to know which of the two it is.
+namespace chord.session
+
+/// `is_uncounted` where the agent gave a cost that cannot be told from what came before the turn, and there are no tokens to price it by:
+/// the turn is left out of the session's sum, and that is said.
+@derive(Eq, Show)
+pub struct TurnCost { pub cost: Option<Cost> = .None, pub is_uncounted: bool = false }
+
+/// What a turn took and cost, as its line in the record has it. `is_total` where the tokens are those of the whole session. `model` is what
+/// it ended on.
+@derive(Eq, Show)
+pub struct Figures { pub turn: str, pub tokens: Vec<(Tokens, chord.json.Number)> = [], pub is_total: bool = false, pub model: Option<str> = .None, pub cost: TurnCost = TurnCost {} }
+
+/// A turn or a cycle, until the next begins. `before` is what the session had cost by then.
+priv struct Costed {
+    turn: str
+    before: Option<Cost>
+    heard: u64
+    is_over: bool = false
+    /// None where its answer had no word of them.
+    tokens: Option<Vec<(Tokens, chord.json.Number)>> = .None
+    model: Option<str> = .None
+    /// Its cost as it was last told.
+    told: TurnCost = TurnCost {}
+}
+
+/// The costs of one opening of a session.
+struct TurnCosts {
+    counts: Option<CostCount> = .None
+    has_totals: bool = false
+    /// It goes on in a record that was there, whose last cost is `past`.
+    is_resumed: bool = false
+    past: Option<Cost> = .None
+    /// The last cost of this opening, and how many there were.
+    priv seen: Option<Cost> = .None
+    priv heard: u64 = 0
+    priv last: Option<Costed> = .None
+}
+
+fn TurnCosts.of(agent: str, is_resumed: bool, past: Option<Cost>) -> TurnCosts { TurnCosts { counts: cost_count(agent), has_totals: gives_totals(agent), is_resumed, past: past.clone() } }
+
+/// The turn or cycle that began last.
+fn TurnCosts.last_turn(c: TurnCosts) -> Option<str> { if c.last is .Some(last) { .Some(last.turn.clone()) } else { .None } }
+
+fn TurnCosts.began(mut c: TurnCosts, turn: str) { c.last = .Some(Costed { turn: turn.clone(), before: c.seen.clone(), heard: c.heard }) }
+
+/// What the session costs by now, said under `turn`: the figures of that turn where it was over and this moved them. `now` is in epoch
+/// milliseconds, here and below.
+fn TurnCosts.hear(mut c: TurnCosts, turn: str, cost: Cost, now: u64) -> Option<Figures> {
+    c.seen = .Some(cost.clone())
+    c.heard += 1
+    let is_tail = if c.last is .Some(last) { last.is_over && last.turn == turn } else { false }
+    if is_tail { c.figures(false, now) } else { .None }
+}
+
+/// A turn or cycle ended: its figures, always where its answer had tokens, else only where it cost something.
+fn TurnCosts.ended(mut c: TurnCosts, turn: str, tokens: Option<Vec<(Tokens, chord.json.Number)>>, model: Option<str>, now: u64) -> Option<Figures> {
+    if c.last_turn() != .Some(turn.clone()) { return if tokens is .Some(its) { .Some(Figures { turn: turn.clone(), tokens: its.clone(), is_total: c.has_totals }) } else { .None } }
+    if std.mem.replace(mut c.last, .None) is .Some(last) { c.last = .Some(Costed { is_over: true, tokens: tokens.clone(), model: model.clone(), ..last }) }
+    c.figures(tokens.is_some(), now)
+}
+
+priv fn TurnCosts.figures(mut c: TurnCosts, is_always: bool, now: u64) -> Option<Figures> {
+    let .Some(last) = c.last.clone() else { return .None }
+    let cost = if c.is_unpriced(last, now) { TurnCost { is_uncounted: true } } else { c.cost_of(last, now) }
+    if !is_always && cost.is_same(last.told) { return .None }
+    let figures = Figures { turn: last.turn.clone(), tokens: last.tokens.clone() ?? [], is_total: c.has_totals, model: last.model.clone(), cost: cost.clone() }
+    c.last = .Some(Costed { told: move cost, ..last })
+    .Some(move figures)
+}
+
+/// Whether the record would say the same of both.
+priv fn TurnCost.is_same(a: TurnCost, b: TurnCost) -> bool { chord.json.with_members(.None, a.fields()) == chord.json.with_members(.None, b.fields()) }
+
+/// The answers of this agent have the tokens of the session, it gives no cost, and its model has no price: the estimate leaves the turn out.
+priv fn TurnCosts.is_unpriced(c: TurnCosts, turn: Costed, now: u64) -> bool {
+    let (.Some(tokens), .Some(model)) = (turn.tokens.clone(), turn.model.clone()) else { return false }
+    if !c.has_totals { return false }
+    let has_not_moved = match (c.seen.clone(), turn.before.clone()) {
+        (.None, .None) => true,
+        (.Some(seen), .Some(before)) => seen.is_estimated && before.is_estimated && seen.currency == before.currency && seen.amount.value() == before.amount.value(),
+        _ => false,
+    }
+    has_not_moved && chord.prices.turn_cost(model, tokens, now.to_i64()).is_none()
+}
+
+/// What the last turn cost.
+priv fn TurnCosts.cost_of(c: TurnCosts, turn: Costed, now: u64) -> TurnCost {
+    let .Some(after) = c.seen.clone() else { return TurnCost {} }
+    // No cost came in it: it cost nothing that anybody said.
+    if c.heard == turn.heard { return TurnCost {} }
+    if turn.before.is_some() { return after.since(turn.before) }
+    // chord's own goes on from the record's, which it was given back.
+    if after.is_estimated { return after.since(if c.past is .Some(past) { if past.is_estimated && past.currency == after.currency { c.past.clone() } else { .None } } else { .None }) }
+    if !c.is_resumed || c.counts == .Some(.Opening) { return after.since(.None) }
+    if c.counts == .Some(.Session) { return after.since(if c.past is .Some(past) { if past.is_estimated { .None } else { c.past.clone() } } else { .None }) }
+    // Whether this is the turn's or the session's nobody knows: its tokens are priced, as for an agent that gives no cost.
+    let priced: Option<f64> = if turn.tokens is .Some(tokens) && turn.model is .Some(model) { chord.prices.turn_cost(model, tokens, now.to_i64()) } else { .None }
+    if priced is .Some(amount) { TurnCost { cost: .Some(Cost { amount: .Real { x: amount }, currency: chord.prices.CURRENCY.clone(), is_estimated: true }) } } else { TurnCost { is_uncounted: true } }
+}
+
+/// By how much a cost is more than the one before it, and never less than nothing. In another currency nobody can say.
+priv fn Cost.since(after: Cost, before: Option<Cost>) -> TurnCost {
+    let had: chord.json.Number = .Whole { n: 0 }
+    if before is .Some(cost) {
+        if cost.currency != after.currency { return TurnCost {} }
+        had = cost.amount
+    }
+    let grown = after.amount.minus(had)
+    TurnCost { cost: .Some(Cost { amount: if grown.value() > 0.0 { grown } else { .Whole { n: 0 } }, currency: after.currency.clone(), is_estimated: after.is_estimated }) }
+}
+
+priv fn TurnCost.fields(c: TurnCost) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if c.cost is .Some(cost) {
+        out.push(("cost", "{\"amount\":${cost.amount.shown()},\"currency\":${chord.json.encoded(cost.currency)}}"))
+        if cost.is_estimated { out.push(("estimated", "true")) }
+    }
+    if c.is_uncounted { out.push(("uncounted", "true")) }
+    out
+}
+
+/// The line of a record, where the turn is called `id`.
+fn Figures.line(f: Figures, id: str) -> str {
+    let fields: Vec<(str, str)> = [("turnId", chord.json.encoded(id)), ("usage", written_tokens(f.tokens))]
+    if f.is_total { fields.push(("total", "true")) }
+    if f.model is .Some(model) { fields.push(("model", chord.json.encoded(model))) }
+    for each in f.cost.fields() { fields.push(each.clone()) }
+    chord.record.line("usage", fields)
+}
+
+/// What such a line says; none where it has no tokens to read, not even an empty word of them.
+pub fn Figures.read(root: std.json.DocNode, turn: str) -> Option<Figures> {
+    let tokens = tokens_of(root)?
+    let cost: Option<Cost> = if root.get("cost") is .Some(its) { Cost.read(its, is_set_on(root, "estimated")) } else { .None }
+    .Some(Figures { turn: turn.clone(), tokens: move tokens, is_total: is_set_on(root, "total"), model: text_of(root, "model"), cost: TurnCost { cost: move cost, is_uncounted: is_set_on(root, "uncounted") } })
+}
+
+priv fn is_set_on(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+/// A turn's cost as the session keeps it, with the model it ended on.
+@derive(Eq, Show)
+pub struct SpentTurn { pub cost: TurnCost, pub model: Option<str> }
+
+/// What a session has spent.
+pub struct Spent {
+    /// By turn its tokens, where the agent said any.
+    pub turns: Map<str, Vec<(Tokens, chord.json.Number)>> = Map.new()
+    /// In their place the tokens of the whole session, where the agent gives those, and the model the last of them came on.
+    pub total: Option<Vec<(Tokens, chord.json.Number)>> = .None
+    pub total_model: Option<str> = .None
+    /// By turn its cost, where it had one or was not counted; none while no turn ever was.
+    pub costs: Option<Map<str, SpentTurn>> = .None
+}
+
+/// Takes in a turn's figures. Those of a turn that was there take the place of its own.
+pub fn Spent.add(mut s: Spent, figures: Figures) {
+    if !figures.tokens.is_empty() {
+        if figures.is_total {
+            s.total = .Some(figures.tokens.clone())
+            if figures.model.is_some() { s.total_model = figures.model.clone() }
+        } else { s.turns.insert(figures.turn.clone(), figures.tokens.clone()) }
+    }
+    let is_counted = figures.cost.cost.is_some() || figures.cost.is_uncounted
+    if s.costs.is_none() && !is_counted { return }
+    let costs = std.mem.replace(mut s.costs, .None) ?? Map.new()
+    let _ = costs.shift_remove(figures.turn)
+    if is_counted { costs.insert(figures.turn.clone(), SpentTurn { cost: figures.cost.clone(), model: figures.model.clone() }) }
+    s.costs = .Some(move costs)
+}

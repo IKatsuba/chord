@@ -1,0 +1,64 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /clear    Start a new session with an empty transcript
+  /config   Change the agent's settings for this session, such as effort
+  /context  Show how full the agent's context window is
+  /cost     Show the tokens and cost this session has spent
+  /effort   Change the agent's effort for this session
+  /exit     Quit chord
+  /fast     Turn the agent's fast mode on or off for this session
+  /fork     Fork the conversation into a new agent
+  /help     Show keyboard shortcuts
+  /mcp      Show the MCP servers chord passed to the agent
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › /                                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands                                                                           Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+5:1-2 - - dim
+9:1-2 - - dim
+13:1-2 - - dim
+17:1-2 - - dim
+21:1-2 - - dim
+24:1-119 - - dim
+25:2-56 #b1b9f9
+26:2-72 - - dim
+27:2-55 - - dim
+28:2-59 - - dim
+29:2-54 - - dim
+30:2-22 - - dim
+31:2-65 - - dim
+32:2-50 - - dim
+33:2-35 - - dim
+34:2-58 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

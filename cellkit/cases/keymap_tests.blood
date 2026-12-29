@@ -1,0 +1,117 @@
+namespace cellkit.cases
+
+/// What cellkit's keymap and bands say to each case.
+fn keymap(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let rest = line[2..].clone()
+        out.push(match line.byte(0) {
+            'K' => std.text.join([std.text.join([reading(r) for r in cellkit.readings(ev, layout_keys)], ",") for ev in keys_in(rest)], " "),
+            'S' => written(std.json.decode<str>(rest)?),
+            'P' => pressed(rest, false),
+            'T' => pressed(rest, true),
+            _ => band([number(n) for n in rest.split(" ")]),
+        })
+        out.push("\n")
+    }
+    out
+}
+
+/// The keys in a read, through the filter and the decoder as the loop has them.
+priv fn keys_in(hex: str) -> Vec<terminal.Event> {
+    let bytes: Vec<u8> = []
+    for i in 0..hex.len() / 2 { bytes.push(digit(hex.byte(2 * i)) * 16 + digit(hex.byte(2 * i + 1))) }
+    let f = cellkit.Filter {}
+    let s = terminal.input_stream()
+    let rx = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    f.feed(bytes, 1, mut rx, mut pastes)
+    f.feed([], 1_000_000_000, mut rx, mut pastes)
+    let out: Vec<terminal.Event> = []
+    loop {
+        let ev = terminal.decode(mut s, rx.view_of(), 1)
+        if ev is .None { return out }
+        if ev is .Key { .. } { out.push(ev) }
+    }
+}
+
+priv fn reading(r: cellkit.Reading) -> str {
+    "${match r.origin { .Bare => "bare:", .Typed => "", .Placed => "placed:" }}${stroke_name(r.stroke)}"
+}
+
+/// A stroke by its name, the modifiers as letters before it.
+priv fn stroke_name(s: cellkit.Stroke) -> str {
+    let out = ""
+    for i in 0..6 { if (s.mods >> i.to_u8()) & 1 != 0 { out.push("sacmht"[i..i + 1]) } }
+    "$out-${code_name(s.code)}"
+}
+
+priv fn code_name(c: u32) -> str {
+    if (c & cellkit.LITERAL) != 0 { hex(c & (std.u32.MAX ^ cellkit.LITERAL)) } else if c == 13 { "enter" } else if c == 9 { "tab" } else if c == 27 { "escape" } else if c == 127 { "backspace" } else if c == 32 { "space" } else if c >= 57348 && c <= 57357 {
+        ["insert", "delete", "left", "right", "up", "down", "pageup", "pagedown", "home", "end"][c.to_u64() - 57348].clone()
+    } else if c >= 57364 && c <= 57375 { "f${c - 57363}" } else { hex(c) }
+}
+
+priv fn written(text: str) -> str {
+    let keys = try { cellkit.sequence(text)? } catch { cellkit.BadKey { why } => return "none: ${std.json.encode(why)}" }
+    "${std.text.join([stroke_name(k) for k in keys], " ")} | ${cellkit.hint(keys)} | ${cellkit.panel(keys)}"
+}
+
+priv fn pressed(text: str, typing: bool) -> str {
+    let parts = text.split(" | ")
+    let map = cellkit.Keymap<u8, u64> { binds: [] }
+    // Those that cannot run now.
+    let off: Vec<u64> = []
+    let n: u64 = 0
+    for bind in parts[0].split(", ") {
+        if bind.is_empty() { continue }
+        if bind.byte(1) == '-' { off.push(n) }
+        let at = bind.find(" ") catch { std.NotFound => 0 }
+        let keys = cellkit.sequence(bind[at + 1..]) catch { cellkit.BadKey { .. } => [] }
+        map.binds.push(.{ context: bind.byte(0), keys, action: n })
+        n += 1
+    }
+    let live: Vec<u8> = [c.byte(0) for c in parts[1].split(" ")]
+    let held = cellkit.Held {}
+    let now: u64 = 0
+    let told: Vec<str> = []
+    for step in parts[2].split(" ") {
+        let at = step.find(":") catch { std.NotFound => 0 }
+        now += number(step[0..at])
+        for ev in keys_in(step[at + 1..]) {
+            // The bare reading is for the window to take.
+            let readings = [r for r in cellkit.readings(ev, layout_keys) if typing || r.origin != .Bare]
+            told.push(match map.press(mut held, readings, live, typing, now, { a => !off.contains(a) }) {
+                .Free => "free",
+                .Waiting => "...",
+                .Dropped => "dropped",
+                .Act(a) => "$a",
+            })
+        }
+    }
+    std.text.join(told, " ")
+}
+
+priv fn band(n: Vec<u64>) -> str {
+    let b = cellkit.band(n[0], n[1], n[2])
+    "${b.top} ${b.shown} ${b.above} ${b.below} ${b.hidden_below()} ${b.step(.Page, true)} ${b.step(.Page, false)} ${b.step(.Line, true)} ${b.step(.Line, false)} ${b.step(.Top, true)} ${b.step(.End, false)}"
+}
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed => 0, std.Overflow { .. } => 0 } }
+
+/// The keys at the places of the letters of a Russian keyboard, as an app gives them.
+priv fn layout_keys(c: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let at: u64 = 0
+    for ru in "ЁАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяё№".chars() {
+        if ru == c { out.push("~F<DULT:PBQRKVYJGHCNEA{WXIO}SM\">Zf,dult;pbqrkvyjghcnea[wxio]sm'.z`#".byte(at).to_u32()) }
+        at += 1
+    }
+    if c == 0x451 { out.push('\\') }
+    if c == 0x401 { out.push('|') }
+    out
+}
+
+test "keys, sequences and layouts" {
+    provide { std.sys.SystemFs } { check_answers("keymap", keymap(cases_of("keymap")?)?)? }
+}

@@ -1,0 +1,211 @@
+/// A change that an agent asks for with chord's `settings` tool: which keys it may name, what is refused before anybody is asked, and what the change
+/// would do. As in the Dart app's `lib/settings_tool.dart`; what is done to the file is in `saving.blood`.
+namespace chord.settings
+
+/// What a value has to be.
+priv enum Kind { OneOf { values: Vec<str> }, Flag, Text { most: Option<u64> }, TextOrNull { most: u64 }, Names }
+
+/// What a path names. A key is written, by a person's hand alone, a parent of keys, or none.
+priv enum Named { Key { kind: Kind, is_users: bool, is_now: bool, is_agent: bool }, Hand, Parent { leaves: Vec<str> }, Nothing }
+
+/// What the agent asks for; a `Set` whose value was left out has none.
+pub enum Wanted { Set { value: Option<str> }, Remove }
+
+/// A change that passed, before it is asked about.
+@derive(Eq, Show)
+pub struct Planned {
+    pub path: Vec<str>
+    /// As JSON, each none where nothing is there. `before` is what passed in the file, with no secret in it.
+    pub before: Option<str>
+    pub after: Option<str>
+    /// The person's file as it is shown, and the folder's where that has the key too.
+    pub file: str
+    pub shadow: Option<str>
+    pub is_now: bool
+    /// It is so already.
+    pub is_unchanged: bool
+}
+
+/// What the agent hears; `is_saved` is none while the person is asked.
+pub fn Planned.json(p: Planned, is_saved: Option<bool>) -> str {
+    let out: Vec<(str, str)> = [("path", texts_json(p.path))]
+    if p.before is .Some(its) { out.push(("before", its.clone())) }
+    if p.after is .Some(its) { out.push(("after", its.clone())) }
+    out.push(("file", chord.json.encoded(p.file)))
+    let saved: Option<bool> = if p.is_unchanged { .Some(false) } else { is_saved }
+    if saved is .Some(on) { out.push(("saved", if on { "true" } else { "false" })) }
+    if p.is_unchanged { out.push(("unchanged", "true")) }
+    out.push(("takesEffect", if p.is_now { "\"now\"" } else { "\"next start\"" }))
+    if p.shadow is .Some(file) { out.push(("shadowedBy", chord.json.encoded(file))) }
+    chord.json.with_members(.None, out)
+}
+
+/// The key as the box and its row name it.
+pub fn Planned.key(p: Planned) -> str { shown_keys(p.path) }
+
+/// What is done to it, as the box begins with it.
+pub fn Planned.does(p: Planned) -> str { if p.after.is_none() { "Remove" } else if p.before.is_none() { "Set" } else { "Change" } }
+
+pub fn Planned.question(p: Planned) -> str { "${p.does()} ${p.key()}?" }
+
+/// What a client is told of it that is to agree.
+pub fn Planned.detail(p: Planned) -> str { "In ${p.file}: ${p.before ?? "not set"} becomes ${p.after ?? "not set"}." }
+
+/// The first thing wrong that no file has to be read for. A remove has no value to check and defines nothing, so what a file has of an agent that is
+/// gone can go too. `known` are the agents by name.
+pub fn wrong_change(path: Vec<str>, wanted: Wanted, known: Vec<str>) -> Option<str> {
+    let shown = shown_keys(path)
+    let (kind, is_agent) = match named(path) {
+        .Nothing => return .Some(if path.is_empty() { "No setting" } else { "No setting $shown" }),
+        .Hand => return .Some("chord does not write $shown; edit the settings file by hand"),
+        .Parent { leaves } => return .Some("$shown is not one setting; name ${either(leaves)}"),
+        .Key { kind, is_agent, .. } => (kind.clone(), is_agent),
+    }
+    let .Set { value } = wanted else { return .None }
+    let names: Vec<str> = if path[0] == "agents" { [path[1].clone()] } else { [] }
+    let .Some(json) = value else { return .Some("$shown cannot be left out: ${kind.fault(.None) ?? ""}") }
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return .Some("$shown cannot be left out: ${kind.fault(.None) ?? ""}") }
+    if kind.fault(.Some(doc.root())) is .Some(why) { return .Some("$shown cannot be ${shown_json(chord.json.whole(doc.root()))}: $why") }
+    if kind is .Names { names.append_move(agent_names(doc.root()) ?? []) } else if is_agent { if doc.root().as_str() is .Some(name) { names.push(name) } }
+    for name in names { if !known.contains(name) { return .Some("chord knows no agent named ${shown_json(chord.json.encoded(name))}; list_agents names every one") } }
+    .None
+}
+
+/// What a change that passed `wrong_change` would do, from what the files hold now; or why it cannot be done. Nothing is written.
+pub fn planned(sources: Vec<Source>, user: Option<str>, place: Place, path: Vec<str>, wanted: Wanted) -> Planned fails { Refused } {
+    let .Some(file) = user else { fail Refused { why: NO_HOME.clone() } }
+    let .Key { is_users, is_now, .. } = named(path) else { fail Refused { why: "No setting ${shown_keys(path)}" } }
+    let place = Place { home: home_of(place), ..place.clone() }
+    let shown = shown_path(file, place)
+    let project = project_file(place.cwd)
+    for each in sources { if each.file == file && each.user {
+        match each.found {
+            .Unreadable { why } => fail Refused { why: not_saved(shown, why, place.home) },
+            .Text { text } => if unfit(text, path) is .Some(why) { fail Refused { why: not_saved(shown, why, place.home) } },
+            .Missing => {},
+        }
+    } }
+    let held: Option<str> = .None
+    let before: Option<str> = .None
+    let has_project = false
+    for each in load(sources, place).layers {
+        let own = value_at(chord.json.with_members(.None, members_of(each.settings)), path)
+        if each.file == file {
+            held = own.clone()
+            before = value_at(shown_settings(each.settings), path)
+        } else if each.file == project && own.is_some() { has_project = true }
+    }
+    let after: Option<str> = if wanted is .Set { value } { value.clone() } else { .None }
+    let is_unchanged = ordered(held) == ordered(after)
+    Planned { path: path.clone(), before: move before, after: move after, file: move shown, shadow: if has_project && !is_users { .Some(shown_path(project, place)) } else { .None }, is_now, is_unchanged }
+}
+
+/// Why a file was not written, with its name and without the person's home. `why` is a refusal's own words, or what `chord.host` says of a call of the
+/// system: of that the Dart app tells the system's words and the path alone.
+pub fn not_saved(shown_file: str, why: str, home: Option<str>) -> str {
+    let words = system_words(why) ?? why.clone()
+    "$shown_file was not saved: ${if home is .Some(its) { words.replace(its, "~") } else { words }}"
+}
+
+/// Of those words what the system said, else what was tried, without the path: why a team was not saved.
+pub fn reason(why: str) -> str {
+    let words = system_words(why) ?? return why.clone()
+    let at = words.find(", /") catch { NotFound { .. } => return words }
+    words[..at].clone()
+}
+
+/// `PathAccessException: Cannot open file, path = 'P' (OS Error: Permission denied, errno = 13)` as `Permission denied, P`.
+priv fn system_words(why: str) -> Option<str> {
+    let at = why.find(", path = '") catch { NotFound { .. } => return .None }
+    let does = why.find(": ") catch { NotFound { .. } => return .None }
+    let from = at + 10
+    let said = why[from..].clone()
+    let end = said.find("' (OS Error: ") catch { NotFound { .. } => return .Some("${why[does + 2..at]}, ${said[..said.floor_char_boundary(said.len().saturating_sub(1))]}") }
+    let words = said[end + 13..].clone()
+    let last = words.find(", errno = ") catch { NotFound { .. } => words.len() }
+    .Some("${words[..last]}, ${said[..end]}")
+}
+
+priv fn ordered(its: Option<str>) -> Option<str> { if its is .Some(json) { chord.json.ordered(json) } else { .None } }
+
+/// `a`, `a or b`, `a, b or c`.
+priv fn either(words: Vec<str>) -> str {
+    let n = words.len()
+    if n < 2 { std.text.join(words, "") } else { "${std.text.join(words.slice(0, n - 1), ", ")} or ${words[n - 1]}" }
+}
+
+/// What is wrong with a value, in the words of the Dart app's check; none is one that was left out.
+priv fn Kind.fault(k: Kind, value: Option<std.json.DocNode>) -> Option<str> {
+    let type = if value is .Some(v) { received(v) } else { "undefined" }
+    let text: Option<str> = if value is .Some(v) { v.as_str() } else { .None }
+    match k {
+        .OneOf { values } => {
+            if text is .Some(its) { if values.contains(its) { return .None } }
+            .Some("Invalid option: expected one of ${std.text.join(["\"$each\"" for each in values], "|")}")
+        },
+        .Flag => if type == "boolean" { .None } else { .Some("Invalid input: expected boolean, received $type") },
+        .Names => {
+            if value is .Some(v) { if agent_names(v).is_some() { return .None } }
+            .Some("expected a list of one or more agent names")
+        },
+        .Text { most } => text_fault(text, type, most),
+        .TextOrNull { most } => if type == "null" { .None } else { text_fault(text, type, .Some(most)) },
+    }
+}
+
+priv fn text_fault(text: Option<str>, type: str, most: Option<u64>) -> Option<str> {
+    let .Some(its) = text else { return .Some("Invalid input: expected string, received $type") }
+    if its.is_empty() { return .Some("Too small: expected string to have >=1 characters") }
+    if most is .Some(n) { if chord.json.units(its) > n { return .Some("Too big: expected string to have <=$n characters") } }
+    .None
+}
+
+/// A key is closed until it is named here.
+priv fn named(path: Vec<str>) -> Named {
+    if !can_be_path(path) { return .Nothing }
+    let n = path.len()
+    match path[0] {
+        "mcpServers" => .Hand,
+        "teamSelection" => team_key(path),
+        "agents" => {
+            if n == 1 { return .Parent { leaves: ["agents.<name>.model", "agents.<name>.effort"] } }
+            if n == 2 { return .Parent { leaves: ["${shown_keys(path)}.model", "${shown_keys(path)}.effort"] } }
+            match path[2] {
+                "command" | "permissionMode" | "mcpServers" => .Hand,
+                "model" | "effort" => if n == 3 { .Key { kind: .Text { most: .None }, is_users: false, is_now: false, is_agent: false } } else { .Nothing },
+                _ => .Nothing,
+            }
+        },
+        _ => {
+            if n > 1 { return .Nothing }
+            match path[0] {
+                "theme" => .Key { kind: .OneOf { values: THEMES.to_vec() }, is_users: true, is_now: true, is_agent: false },
+                "editorMode" => .Key { kind: .OneOf { values: EDITOR_MODES.to_vec() }, is_users: true, is_now: true, is_agent: false },
+                "mouse" | "copyOnSelect" => .Key { kind: .Flag, is_users: true, is_now: false, is_agent: false },
+                "offeredAgents" => .Key { kind: .Names, is_users: true, is_now: true, is_agent: true },
+                "preferredNotifChannel" => .Key { kind: .OneOf { values: NOTIF_CHANNELS.to_vec() }, is_users: false, is_now: false, is_agent: false },
+                "agent" => .Key { kind: .Text { most: .None }, is_users: false, is_now: false, is_agent: true },
+                _ => .Nothing,
+            }
+        },
+    }
+}
+
+priv fn team_key(path: Vec<str>) -> Named {
+    let n = path.len()
+    if n == 1 { return .Parent { leaves: ["teamSelection.intent", "teamSelection.prefer.agent", "teamSelection.prefer.model"] } }
+    match path[1] {
+        "constraints" => .Hand,
+        "intent" => if n == 2 { .Key { kind: .OneOf { values: TEAM_INTENTS.to_vec() }, is_users: false, is_now: true, is_agent: false } } else { .Nothing },
+        "prefer" => {
+            if n == 2 { return .Parent { leaves: ["teamSelection.prefer.agent", "teamSelection.prefer.model"] } }
+            if n > 3 { return .Nothing }
+            match path[2] {
+                "agent" => .Key { kind: .Text { most: .Some(REF_MAX) }, is_users: false, is_now: true, is_agent: true },
+                "model" => .Key { kind: .TextOrNull { most: REF_MAX }, is_users: false, is_now: true, is_agent: false },
+                _ => .Nothing,
+            }
+        },
+        _ => .Nothing,
+    }
+}

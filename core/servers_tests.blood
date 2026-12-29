@@ -1,0 +1,94 @@
+/// Reading the servers of a person's files. More are in `core/cases/servers.cases`.
+namespace chord.servers
+
+priv fn layer(file: str, text: str) -> chord.settings.Layer {
+    let (read, _) = chord.settings.parse(file, text)
+    move read
+}
+
+priv fn said(s: Servers) -> Vec<str> { [each.message.clone() for each in s.problems] }
+
+/// Whether an address counts, and what goes to the agent for it.
+priv fn sent(url: str) -> Option<str> {
+    let read = of_shared("f", .Text { text: "{\"mcpServers\":{\"a\":{\"type\":\"http\",\"url\":${chord.json.encoded(url)}}}}" })
+    if read.all.is_empty() {
+        assert said(read) == ["\"mcpServers.a.url\": invalid url; the server is ignored"]
+        return .None
+    }
+    let doc = chord.json.read(read.all[0].server) catch { std.json.Bad { .. } => return .None }
+    doc.root().get("url")?.as_str()
+}
+
+test "servers: an entry goes out with the fields of its transport alone, those it lacks empty" {
+    let read = of_shared("f", .Text { text: "{\"x\":1,\"mcpServers\":{\"local\":{\"command\":\"serve\",\"args\":[\"-y\"],\"env\":{\"A\":\"1\"},\"url\":\"u\",\"headers\":3,\"disabled\":true},\"far\":{\"type\":\"sse\",\"url\":\"https://a.invalid\",\"headers\":{\"H\":\"v\"},\"command\":3},\"bare\":{\"type\":\"stdio\",\"command\":\" \"}}}" })
+    assert read.problems.is_empty() && read.lost.is_empty()
+    assert read.all == [
+        Defined { name: "local", from: "f", server: "{\"name\":\"local\",\"command\":\"serve\",\"args\":[\"-y\"],\"env\":[{\"name\":\"A\",\"value\":\"1\"}]}" },
+        Defined { name: "far", from: "f", server: "{\"type\":\"sse\",\"name\":\"far\",\"url\":\"https://a.invalid\",\"headers\":[{\"name\":\"H\",\"value\":\"v\"}]}" },
+        Defined { name: "bare", from: "f", server: "{\"name\":\"bare\",\"command\":\" \",\"args\":[],\"env\":[]}" },
+    ]
+}
+
+test "servers: a faulty one costs itself, its first fault is said, and no value of env, headers, args or an address is" {
+    let read = of_shared("f", .Text { text: "{\"mcpServers\":{\" \":{},\"w\":\"SECRET\",\"t\":{\"type\":null,\"command\":\"c\"},\"u\":{\"url\":\"SECRET\"},\"n\":{},\"h\":{\"type\":\"http\",\"url\":\"https://a.invalid\",\"headers\":{\"K\":5}},\"i\":{\"type\":\"sse\",\"url\":\"ftp://SECRET\"},\"e\":{\"command\":\"c\",\"args\":[\"SECRET\",null],\"env\":7},\"v\":{\"command\":\"c\",\"env\":{\"A\":\"SECRET\",\"B\":[\"SECRET\"]}},\"ok\":{\"command\":\"c\"}}}" })
+    assert [each.name.clone() for each in read.all] == ["ok"]
+    assert said(read) == [
+        "\"mcpServers. \": a server needs a name; the server is ignored",
+        "\"mcpServers.w\": expected an object with a command or a url; the server is ignored",
+        "\"mcpServers.t.type\": null is not a transport ACP carries (stdio, http, sse); the server is ignored",
+        "\"mcpServers.u.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored",
+        "\"mcpServers.n.command\": missing; the server is ignored",
+        "\"mcpServers.h.headers.K\": invalid input: expected string, received number; the server is ignored",
+        "\"mcpServers.i.url\": invalid url; the server is ignored",
+        "\"mcpServers.e.args.1\": invalid input: expected string, received null; the server is ignored",
+        "\"mcpServers.v.env.B\": invalid input: expected string, received array; the server is ignored",
+    ]
+    assert read.lost == [Lost { from: "f", count: .Some(9) }]
+}
+
+test "servers: a file that is no object of servers is lost whole, and one that is not there says nothing" {
+    let texts: Vec<(str, str)> = [("{", "not valid JSON (Unexpected end of input)"), ("[1]", "not a JSON object"), ("{\"mcpServers\":null}", "\"mcpServers\": expected an object of servers by name")]
+    for (text, why) in texts {
+        let read = of_shared("f", .Text { text: text.clone() })
+        assert said(read) == ["$why; the file is ignored"] && read.lost == [Lost { from: "f", count: .None }] && read.all.is_empty()
+    }
+    let shut = of_shared("f", .Unreadable { why: "Permission denied" })
+    assert said(shut) == ["cannot be read (Permission denied); the file is ignored"] && shut.lost.len() == 1
+    for found in [chord.settings.Found.Missing, .Text { text: "{\"other\":[]}" }] {
+        let none = of_shared("f", found)
+        assert none.all.is_empty() && none.problems.is_empty() && none.lost.is_empty()
+    }
+}
+
+test "servers: the user's, then .mcp.json's, then the folder's, each whole in the place of the first of its name" {
+    let layers: Vec<chord.settings.Layer> = [
+        layer("/u", "{\"mcpServers\":{\"a\":{\"command\":\"u\",\"args\":[\"1\"]},\"b\":{\"command\":\"u\"},\"bad\":1}}"),
+        layer("/w/.chord/settings.json", "{\"mcpServers\":{\"b\":{\"type\":\"sse\"},\"d\":{\"command\":\"w\"},\"c\":{\"command\":\"w\"}}}"),
+    ]
+    let read = all_of(layers, "/w", .Text { text: "{\"mcpServers\":{\"c\":{\"command\":\"m\"},\"a\":{\"command\":\"m\"}}}" })
+    assert ["${each.name} ${each.from}" for each in read.all] == ["a /w/.mcp.json", "b /u", "c /w/.chord/settings.json", "d /w/.chord/settings.json"]
+    assert read.all[0].server == "{\"name\":\"a\",\"command\":\"m\",\"args\":[],\"env\":[]}"
+    assert read.lost == [Lost { from: "/u", count: .Some(1) }, Lost { from: "/w/.chord/settings.json", count: .Some(1) }]
+}
+
+test "servers: an address goes out as written but for blanks around it, tabs and line breaks" {
+    for url in ["https://example.com:65535", "http://0x7f.1", "http://4294967295", "http://1.2.3.4.", "http://[::1]:0", "http://ex%41mple.com", "HTTPS://EXAMPLE.COM/a b", "http://0x", "http://example.com:${"0".repeat(200)}65535"] { assert sent(url) == .Some(url.clone()) }
+    assert sent("\u{FEFF} HTTPS://exa\tmple.com/a\rb\nc \u{A0}") == .Some("HTTPS://example.com/abc")
+}
+
+test "servers: an address that a browser refuses is refused" {
+    for url in ["https://example.com:65536", "http://example.com:${"9".repeat(200)}", "http://999.1.1.1", "http://1.2.3.256", "http://1.2.3.4.5", "http://08.1.1.1", "http://1..2", "http://4294967296", "http://a b.com", "http://a%2Fb.com", "http://a%zzb.com", "http://a%00b.com", "http://%32%35%36.1", "http://a.0x", "http://[::1", "http:example.com", "https:/path", "https://", "ftp://example.com", "\u{85}http://a.com"] { assert sent(url).is_none() }
+}
+
+test "servers: the flag, then the last file to say it, then what chord knows of the agent keeps them all back" {
+    let layers: Vec<chord.settings.Layer> = [layer("/u", "{\"agents\":{\"x\":{\"mcpServers\":false},\"y\":{\"mcpServers\":true}}}"), layer("/w", "{\"agents\":{\"x\":{\"model\":\"m\"}}}")]
+    let shy: Option<chord.agents.KnownAgent> = .None
+    for each in chord.agents.known() { if each.name == "cursor-cloud" { shy = .Some(each.clone()) } }
+    // A cloud machine reaches neither chord's server nor the person's.
+    assert [each.name.clone() for each in chord.agents.known() if !each.takes_mcp] == ["cursor-cloud", "openclaw"]
+    assert barred("x", layers, true, .None) == .Some("--no-mcp-servers")
+    assert barred("x", layers, false, .None) == .Some("/u")
+    assert barred("y", layers, false, shy).is_none()
+    assert barred("z", layers, false, shy) == .Some("")
+    assert barred("z", layers, false, .None).is_none()
+}

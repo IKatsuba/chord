@@ -1,0 +1,29 @@
+# what chord draws; the first mark of the working line is the lit one
+   ⎿  Compaction failed: green reason
+      and a second line that is long
+      enough to go past the end of the
+      row in a window of any size that
+      is looked at here
+   ⎿  Compaction failed
+   ⎿  Compaction cancelled
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+0:3-4 - - dim
+0:6-37 #ff6b80
+1:6-36 #ff6b80
+2:6-38 #ff6b80
+3:6-38 #ff6b80
+4:6-23 #ff6b80
+5:3-4 - - dim
+5:6-23 #ff6b80
+6:3-4 - - dim
+6:6-26 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

@@ -1,0 +1,63 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   │
+   │     Report paths and line numbers, and write what you find to notes/
+   │     routing.md.
+   │
+   │     ⏺ Search(sessionUpdate in src)
+   │       ⎿  Found 14 files
+   │
+   │     ⏺ Read(src/acp/connection.ts)
+   │
+   │     ⏺ Write(notes/routing.md)
+   │
+   │     ⏺ Routing lives in src/acp/connection.ts.
+   │  ⎿  Done
+   ├─ Agent(Review the transcript reducer) · 1 tool use · 0s
+   │  ⎿  Review src/session/transcript/reducer.ts for updates it drops.
+   │
+   │     ⏺ Read(src/session/transcript/reducer.ts)
+ ── ↓ 17 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+    background  ? main's agent untracked
+--- styles
+0:3-4 p244
+1:3-4 p244
+2:3-4 p244
+3:3-4 p244
+4:3-4 p244
+4:9-10 #4eba65
+4:11-17 - - bold
+5:3-4 p244
+5:11-28 - - dim
+6:3-4 p244
+7:3-4 p244
+7:9-10 #4eba65
+7:11-15 - - bold
+8:3-4 p244
+9:3-4 p244
+9:9-10 #4eba65
+9:11-16 - - bold
+10:3-4 p244
+11:3-4 p244
+12:3-4 p244
+12:6-13 - - dim
+13:3-5 - - dim
+13:6-11 - - bold
+13:43-60 - - dim
+14:3-4 p244
+14:6-7 - - dim
+15:3-4 p244
+16:3-4 p244
+16:9-10 #4eba65
+16:11-15 - - bold
+17:1-79 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-40 - - dim

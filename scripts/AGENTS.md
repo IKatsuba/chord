@@ -1,8 +1,7 @@
 # Script rules
 
-These scripts are the TypeScript workspace's tooling, kept for
-`packages/cursor-cloud-acp` alone; chord itself is built and released by
-its Dart tools.
+These Bun scripts serve only `packages/cursor-cloud-acp`. Chord's build
+and packaging tools live in `tool/`.
 
 - `bun dev <command>` is the Cliffy CLI in `dev.ts`, with modules in
   `dev/`; declare its arguments there, not in each module. Its commands
@@ -43,9 +42,9 @@ its Dart tools.
   records progress in `.release/<package>/state.json`, gitignored. Rerun
   `bun dev release <package>` to continue. The state refuses `--bump` and
   `--dry-run` while unfinished. Completion removes state; abandon it by hand
-  with `rm -r .release/<package>`. The checkout-wide lock in git's common
-  directory, `chord-release.lock`, is shared with chord's Dart release, so
-  the two never run at once; it never goes stale. A lock left by SIGKILL, a
-  crash or reboot is refused with its pid and path, to remove by hand.
+  with `rm -r .release/<package>`. All worktrees share the adapter's
+  `chord-release.lock` in Git's common directory. It never expires. If a
+  crash, reboot or SIGKILL leaves it behind, the next run reports the pid
+  and path so you can remove it by hand.
 - Scripts run on Bun; no `npx`. The release runs npm on node through
   `dev/release/lib.ts`.

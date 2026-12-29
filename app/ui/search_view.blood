@@ -1,0 +1,144 @@
+/// The search of the prompts in the window, ctrl+r: docs/design/CHD-687.md, part B.
+namespace chord.ui
+
+/// An open search, and the box that shows what it found, or the draft where it found nothing. The draft is not touched.
+struct Searching {
+    of: chord.search.Search = .{}
+    /// What the box was made for: another find gets a new one, which begins at its top.
+    shown: Option<u64> = .None
+    box: cellkit.Area
+}
+
+/// Whether a search is open and nothing has the prompt's keys before it.
+fn Window.is_searching(w: Window) -> bool {
+    w.search.is_some() && !w.has_notice() && w.heard_by().is_none() && w.picker.is_none() && w.earlier.is_none() && w.teams.picker.is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed)
+}
+
+/// Whether it hears them too: under the shortcuts it does not.
+fn Window.hears_query(w: Window) -> bool { w.is_searching() && !w.is_help }
+
+/// Opens it, or goes on to the next older prompt.
+fn Window.search_on(mut w: Window) {
+    if w.is_help || w.heard_by().is_some() && !w.has_draft_beside() || w.is_behind() || (w.app.sessions[w.here()].phase is .Closing | .Closed) { return }
+    let .Some(s) = std.mem.replace(mut w.search, .None) else {
+        let box = cellkit.Area.new(w.draft.text())
+        box.place(w.draft.caret())
+        w.search = .Some(Searching { box: move box })
+        return
+    }
+    let next = s
+    next.of.older(w.history.prompts)
+    w.put_search(move next)
+}
+
+/// Closes it, the one way it ends. The keys were the query's till now, so a request in front has to be in view anew before a key answers it.
+fn Window.end_search(mut w: Window) {
+    if w.search.is_none() { return }
+    w.search = .None
+    w.clear_id = 0
+}
+
+/// Whether a press is the query's: what types, and the two keys that take from it, whatever is held with them.
+fn is_for_query(ev: terminal.Event, readings: [cellkit.Reading]) -> bool { types(ev) || readings.any({ r => r.origin == .Typed && (r.stroke.code == terminal.KEY_BACKSPACE || r.stroke.code == terminal.KEY_DELETE) }) }
+
+/// A press that no key of the window's is, while a search has the prompt's keys: one of the query's, or under the shortcuts, where there
+/// is nothing to type into, still `!` for the draft.
+fn Window.edit_query(mut w: Window, ev: terminal.Event, is_query: bool) {
+    let .Key { code, .. } = ev else { return }
+    if !is_query {
+        if types(ev) && code == '!' && w.is_help && !w.is_bash && w.draft.is_empty() { w.enter_bash("") }
+        return
+    }
+    if types(ev) {
+        let one = ""
+        std.text.push_scalar(mut one, code)
+        let _ = w.type_query(one)
+        return
+    }
+    let .Some(s) = w.search else { return }
+    w.look_for(s.of.shorter())
+}
+
+/// Types or pastes into the query; false where there is none that hears it.
+fn Window.type_query(mut w: Window, text: str) -> bool {
+    if !w.hears_query() { return false }
+    let .Some(s) = w.search else { return false }
+    if s.of.typed(text) is .Some(query) { w.look_for(query) }
+    true
+}
+
+priv fn Window.look_for(mut w: Window, query: str) {
+    let .Some(s) = std.mem.replace(mut w.search, .None) else { return }
+    let next = s
+    next.of.changed(w.history.prompts, query)
+    w.put_search(move next)
+}
+
+/// The search after a step, with a box for what it found.
+priv fn Window.put_search(mut w: Window, move s: Searching) {
+    let next = s
+    if next.of.found != next.shown {
+        next.shown = next.of.found
+        if next.of.shown(w.history.prompts) is .Some(text) { next.box = cellkit.Area.new(chord.history.recalled(text).text) } else {
+            next.box = cellkit.Area.new(w.draft.text())
+            next.box.place(w.draft.caret())
+        }
+    }
+    w.search = .Some(move next)
+}
+
+/// Puts what was found into the draft, for the person to send, and is done. With nothing found the draft stays as it was.
+fn Window.take_match(mut w: Window, now: chord.session.Now) {
+    if !w.hears_query() { return }
+    let found: Option<str> = if w.search is .Some(s) { s.of.shown(w.history.prompts) } else { .None }
+    w.end_search()
+    let .Some(text) = found else { return }
+    w.walk.end()
+    let shown = chord.history.recalled(text, w.history.images_of(text))
+    let was = (w.draft.text(), w.draft.caret())
+    w.is_bash = shown.is_bash
+    w.hold_again(shown.images)
+    w.draft.set(shown.text)
+    // As in a step of the walk, half a placeholder goes first, and the caret is at the end of what is left.
+    w.look_at_draft()
+    w.draft.place(w.draft.text().len())
+    w.stand()
+    if (w.draft.text(), w.draft.caret()) != was { w.touched() }
+    // Its command opens no list until the draft is another.
+    w.fit_offers()
+    w.is_put_away = true
+    w.look_for_files(now)
+    w.put_files_away(now)
+}
+
+/// Whether the prompt's box shows a command of the person's.
+fn Window.shows_bash(w: Window) -> bool {
+    if w.search is .Some(s) { if s.of.shown(w.history.prompts) is .Some(text) { return chord.history.recalled(text).is_bash } }
+    w.is_bash
+}
+
+/// How many of the rows over the prompt the search takes.
+fn Window.search_rows(w: Window) -> u64 { if w.search.is_some() { std.num.min(w.above, 2) } else { 0 } }
+
+/// Lays them out: a rule, and the query under it.
+fn Window.plate_search(mut w: Window, look: Look) {
+    let .Some(s) = w.search else { return }
+    let height = w.search_rows()
+    let top = w.above - height
+    let r = cellkit.Rows {}
+    if height > 0 {
+        r.row()
+        r.furniture(" ")
+        r.furniture(ruled("", w.cols.saturating_sub(2)), look.dim)
+    }
+    if height > 1 {
+        let line = cellkit.Styled.of(if s.of.has_failed { "no matching prompt:" } else { "search prompts:" }, look.dim)
+        line.push(" ${s.of.query}")
+        line.push(" ", tui.Style { reverse: true })
+        r.text(line, w.cols.saturating_sub(2), .of("  "), .{}, .{ wrap: .None, cut: .Middle })
+    }
+    w.plate(move r, 0, top, w.cols)
+}
+
+/// Draws the box's text at `(x, y)`, every place of it that has the query in reverse.
+fn Searching.paint(s: Searching, mut g: terminal.Grid, x: u64, y: u64) { s.box.paint(mut g, x, y, .{}, .{}, if s.of.found.is_some() { s.of.hits(s.box.text()) } else { [] }) }

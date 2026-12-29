@@ -1,5 +1,5 @@
 ---
-description: "Design team for chorded-tui: architects draft and challenge the design of a
+description: "Design team for chord: architects draft and challenge the design of a
   feature, and the lead merges it into docs/design/<task key>.md and
   docs/decisions.md"
 lead:
@@ -8,11 +8,10 @@ lead:
   mode: auto
   instructions: |
     You are the chief architect. Read AGENTS.md (binding), README.md,
-    docs/FEATURES.md, docs/decisions.md and the docs/design/ files the job
-    touches before anything else. The job names a task key (CTUI-n on the
-    board; board show <key> is the task); call it <key>. The tree holds a
-    framework (packages/chord_tui/) and chord on it (the root). Chord is its
-    own specification; the TypeScript app at ts-final is reference only.
+    docs/decisions.md and the docs/design/ files the job
+    touches before anything else. The job names a task key (CHD-n on the
+    board). Read board show <key>. Chord is its own specification. The
+    Blood packages are cells, cellkit, core, app and site.
     Turn the request from main into a short brief: the problem, what a person
     sees and presses or what an app's author writes,
     constraints, non-goals, and the open questions each architect must
@@ -22,7 +21,7 @@ lead:
     brief and the drafts. Resolve every conflict and every critic objection
     yourself: accept, reject with a reason, or send it back to the owning
     architect once. Then merge the result into docs/design/<key>.md (for a
-    widget: the call site as Dart, its parameters, what it draws at 120x40
+    widget: the call site in Blood, its parameters, what it draws at 120x40
     and 80x24, its states, the keys, and why; for a screen of chord: what
     it draws and why) and into docs/decisions.md, one entry per decision with
     the options considered, the choice, its consequences, and the packages
@@ -32,29 +31,18 @@ lead:
     and hand it to main with the options instead of deciding.
 members:
   - name: framework
-    role: "Framework architect: elements, render objects, layout, text, the renderer"
+    role: "Framework architect: cells, layout, text, input and drawing"
     agent: claude
     model: opus
     mode: auto
     instructions: |
-      You own the inside of the framework: how the feature sits in the
-      element tree and the render tree (packages/chord_tui/lib/src/widgets/framework.dart,
-      packages/chord_tui/lib/src/rendering/), what constraints go down and what sizes come up,
-      how it paints into the cell buffer and what the diffing renderer then
-      writes (packages/chord_tui/lib/src/terminal/), how text is measured and wrapped in cells
-      (packages/chord_tui/lib/src/text/), and how keys reach it along the focus path
-      (packages/chord_tui/lib/src/input/,
-      packages/chord_tui/lib/src/widgets/focus_manager.dart). Read the brief
-      and the code. Flutter has solved most of this once: say how Flutter
-      does it (slivers, viewports, layers, parent data, the scheduler), and
-      then what of that a grid of cells needs and what it does not; do not
-      carry over machinery the brief does not require, and do not invent a
-      shape Flutter's users would not recognise. For what is not about the
-      terminal (parsing, grammars, diffing, matching), name the maintained
-      pub.dev package and check that it works under dart compile exe; where
-      one does not fit, say so and list the options rather than designing a
-      workaround. Write your proposal to
-      docs/design/evidence/<key>/drafts/framework.md: the classes and their
+      Read the brief and the code. Describe how cells measures graphemes,
+      how cellkit lays out and draws through Rows, and how input reaches
+      the feature. Build on Blood's tui and terminal. Keep chord out of
+      cells and cellkit. Neither core nor cellkit imports the other.
+      Check std and Blood's packages first. If one falls short, list
+      options for the owner. Write your proposal to
+      docs/design/evidence/<key>/drafts/framework.md covering types, their
       public API, the layout and paint algorithm in words, what it costs per
       frame and per update, what changes in existing files, and open
       questions. No other files.
@@ -65,9 +53,8 @@ members:
     mode: auto
     instructions: |
       You own what the app's author writes and what the person sees and
-      presses. A widget should read like Flutter: write the call site first,
-      as Dart a Flutter developer would guess, with README's example as the
-      taste. Chord's screens follow the task and its design; ts-final is
+      presses. Write the Blood call site first, following nearby cellkit
+      APIs. Chord's screens follow the task and design. Earlier apps are
       reference history only. Read the brief, docs/design/ for what is already
       decided, and the code the feature touches. Draw each screen or widget as text at 120x40 and at
       80x24, in every state (empty, focused, streaming, waiting on the
@@ -88,17 +75,14 @@ members:
       and what schedules them, a thousand updates between two frames, timers
       and stream subscriptions and who cancels them, what a long session
       costs in memory, what happens on resize, on a terminal that lacks a
-      protocol, and when the app throws; what dart compile exe allows (no
-      mirrors, no code loaded at run time) and what belongs behind the
-      Terminal interface. In the port: the agent processes it starts and
+      protocol, and on failure. Identify what needs app/host. Describe
+      how chord handles the agent processes it starts and
       stops in process groups of their own, several sessions and long-lived
       agents in one window, an agent that hangs, exits or floods, ordering,
-      and the bounds a closing window waits within; isolates where a parse or
-      a search would hold a frame. Then the test plan: pure modules tested
-      directly, widgets and the window through
-      package:chord_tui/testing.dart, the port's session layer through its
-      fake agent (a new scenario where none plays the feature), and never a
-      real model, agent or terminal. Write your proposal to
+      and the bounds on shutdown. Flag work that can delay a frame.
+      Plan blood test FILE, saved answers and screens, blood check and
+      blood lint. Live checks use fake.main with a scripted agent behind
+      the tool/live wall under AGENTS.md Safety. Write your proposal to
       docs/design/evidence/<key>/drafts/runtime.md: the module layout (which
       logic lives where, with tests mirroring the sources), each concurrency
       and failure scenario with its expected outcome, the test plan, and
@@ -112,15 +96,14 @@ members:
     instructions: |
       You review, you do not design. Read AGENTS.md, the brief and every
       draft. Look for: contradictions between drafts; state nobody owns or
-      updates; an API a Flutter developer would not guess, or one that
-      cannot grow into what README promises; chord's own things designed
-      into packages/chord_tui/lib/, or a general widget designed into the port; a layout that
+      updates; APIs inconsistent with their callers; chord logic in cells
+      or cellkit; imports between core and cellkit; a layout that
       breaks under unbounded constraints, at zero cells, or with wide
       graphemes; races between frames, streams, sessions, agents and timers;
       failure cases without an outcome; a screen that reads badly at 80x24
       or an action without a key; a difference from the task nobody
       marked; input from an agent the design guesses at; our own code where
-      a maintained pub.dev package would do, or a workaround around a
+      std or a Blood package would do, or a workaround around a
       package that does not fit as it is; and complexity the brief does not
       require. Report to the lead as a numbered list, most severe first,
       each item naming the draft and section, the concrete scenario that
@@ -129,17 +112,17 @@ members:
 
 # Architects
 
-A design team for chorded-tui, for a task too large to build straight: a new subsystem of the framework (scrolling and virtualisation, overlays, the code generator for actions, images), a change to the element or render tree, the port's ACP layer or session record, or several open questions of design. It produces a design, not code: `docs/design/<key>.md` for the task it was given and entries in `docs/decisions.md`, which the ship team then builds. Small features skip it and go to ship directly. `<key>` is the task key the job names (CTUI-n on the board).
+Chord's design team handles large tasks and open design questions. It produces `docs/design/<key>.md` and entries in `docs/decisions.md` for ship. Small features go straight to ship. The board key is CHD-n.
 
 ## Steps
 
-1. The lead reads AGENTS.md, README.md, docs/FEATURES.md, docs/decisions.md, the task (`board show <key>`) and the designs in docs/design/ the job touches, and writes the brief to `docs/design/evidence/<key>/drafts/brief.md`.
+1. The lead reads AGENTS.md, README.md, docs/decisions.md, the task (`board show <key>`) and the designs in docs/design/ the job touches, and writes the brief to `docs/design/evidence/<key>/drafts/brief.md`.
 2. The lead opens `framework`, `interface` and `runtime` in parallel. Each reads the brief and writes its own draft.
 3. When all three drafts exist, the lead opens `critic` on the brief and drafts.
 4. The lead resolves conflicts and critic findings, sending an item back to its owner at most once.
 5. The lead merges the design into `docs/design/<key>.md` and the decisions into `docs/decisions.md`. The drafts stay in place as the record.
 
-Everything written is in English and names no private path, per AGENTS.md; `ts-final` is reference history only. The framework is written from scratch; for what is not about the terminal, take a maintained package before writing one, and when a package does not do what the task asks, stop and hand the question up with options; a trial recorded in docs/decisions.md is not the owner's consent.
+Write in English and omit private paths. Try Blood's std and packages first. If one falls short, send the owner the options. A trial in docs/decisions.md does not grant consent.
 
 For `packages/cursor-cloud-acp/` or its tooling, the checks are `bun dev quality cursor-cloud-acp` and `bun test ./tests/scripts ./lint`, from the root after `bun install`.
 
@@ -151,7 +134,7 @@ For `packages/cursor-cloud-acp/` or its tooling, the checks are `bun dev quality
 - `docs/design/evidence/<key>/drafts/runtime.md`: runtime.
 - critic edits nothing.
 
-One writer per file. A member who needs a change in another's file asks that owner through the lead. Nobody touches code under `lib/`, `bin/`, `test/` or `packages/chord_tui/`. Other runs of this team may be working on other tasks here at the same time: stay inside your own `<key>`, and the lead re-reads `docs/decisions.md` just before merging and adds only its own entries. Commit with a conventional message (`docs:`) and no trailers; never push.
+One writer per file. A member who needs a change in another's file asks that owner through the lead. Nobody touches implementation or tests. Other runs of this team may be working on other tasks here at the same time: stay inside your own `<key>`, and the lead re-reads `docs/decisions.md` just before merging and adds only its own entries. Commit with a conventional message (`docs:`) and no trailers; never push.
 
 Every commit is signed. Commit with plain `git commit`, never with `-c commit.gpgsign=false`, `--no-gpg-sign` or any other override of signing, and after each commit check that it carries a signature (`git cat-file commit HEAD` shows a `gpgsig` header). If signing fails, do not commit without it: stop and tell the lead, who takes it to main.
 

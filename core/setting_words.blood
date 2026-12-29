@@ -1,0 +1,99 @@
+/// What a call of `settings` says under its headline: a label and a value in each row, or what became of a change.
+namespace chord.words
+
+@derive(Copy, Eq, Show)
+pub enum SettingTone { Value, Dim, Warning, Success }
+
+/// A row before it has a width: the rest of a long `text` goes on under its beginning. The label is dim.
+@derive(Eq, Show)
+pub struct SettingRow { pub label: str, pub text: str, pub tone: SettingTone = .Value }
+
+/// Whether it read every key: that is the one that is folded, and its headline says by which key it opens.
+pub fn reads_every(call: chord.transcript.Served) -> bool {
+    call.tool == "settings" && !call.answer.is_empty() && is_read(call) && path_in(Fields.of(call.input)).is_empty()
+}
+
+/// None for a call that was refused or has no answer: that is drawn as any other of chord's.
+pub fn setting_rows(call: chord.transcript.Served, is_open: bool) -> Option<Vec<SettingRow>> {
+    if call.tool != "settings" || call.answer.is_empty() { return .None }
+    let doc = chord.json.read(call.answer) catch { std.json.Bad { .. } => return .None }
+    let answer = doc.root()
+    if !is_read(call) { return .Some(change_rows(answer)) }
+    if !reads_every(call) { return .Some([value_row("Effective  ", answer, "effective"), value_row("User       ", answer, "user"), value_row("Project    ", answer, "project")]) }
+    let out: Vec<SettingRow> = []
+    if is_open {
+        let whole = chord.settings.shown_json(chord.json.indented(answer, chord.json.LONGEST) ?? chord.json.whole(answer))
+        for line in whole.split("\n") {
+            let at: u64 = 0
+            while at < line.len() && line.byte(at) == ' ' { at += 1 }
+            out.push(SettingRow { label: line[..at].clone(), text: line[at..].clone() })
+        }
+        return .Some(out)
+    }
+    let (user, project) = call.files.clone() ?? ("", "")
+    out.push(SettingRow { label: "User     ", text: user.clone() })
+    out.push(SettingRow { label: "Project  ", text: project.clone() })
+    let n: u64 = 0
+    if answer.get("problems") is .Some(all) {
+        let it = all.elems()
+        while it.next(all) is .Some(_) { n += 1 }
+    }
+    if n > 0 { out.push(SettingRow { label: "", text: chord.words.counted(n, "problem"), tone: .Warning }) }
+    .Some(out)
+}
+
+priv fn is_read(call: chord.transcript.Served) -> bool { action_of(call) == "read" }
+
+priv fn action_of(call: chord.transcript.Served) -> str {
+    let .Some(doc) = Fields.of(call.input).doc else { return "" }
+    if doc.root().get("action") is .Some(its) { its.as_str() ?? "" } else { "" }
+}
+
+/// A set or a remove: what it changes, then what became of it.
+priv fn change_rows(answer: std.json.DocNode) -> Vec<SettingRow> {
+    let shadow: Vec<SettingRow> = []
+    if answer.get("shadowedBy") is .Some(by) { if by.as_str() is .Some(file) { shadow.push(SettingRow { label: "", text: "$file sets this too, and wins here", tone: .Warning }) } }
+    let out: Vec<SettingRow> = []
+    if is_so(answer, "unchanged", true) {
+        let held = if answer.get("before") is .Some(its) { "Already ${shown_value(its)}" } else { "Not set" }
+        out.push(SettingRow { label: "", text: "$held; nothing to change", tone: .Dim })
+        out.append_move(move shadow)
+        return out
+    }
+    out.push(value_row("Now    ", answer, "before"))
+    out.push(value_row("After  ", answer, "after"))
+    out.append_move(move shadow)
+    if is_so(answer, "saved", true) {
+        let when = if answer.get("takesEffect") is .Some(its) { its.as_str() ?? "" } else { "" }
+        let file = if answer.get("file") is .Some(its) { its.as_str() ?? "" } else { "" }
+        out.push(SettingRow { label: "", text: "Saved to $file · takes effect ${if when == "now" { "now" } else { "at the next start" }}", tone: .Success })
+    } else if is_so(answer, "saved", false) { out.push(SettingRow { label: "", text: "Not saved · the person will say what to change", tone: .Dim }) }
+    out
+}
+
+priv fn is_so(answer: std.json.DocNode, key: str, on: bool) -> bool { if answer.get(key) is .Some(its) { its.as_bool() == .Some(on) } else { false } }
+
+priv fn value_row(label: str, answer: std.json.DocNode, key: str) -> SettingRow { SettingRow { label: label.clone(), text: if answer.get(key) is .Some(its) { shown_value(its) } else { "not set" } } }
+
+priv fn shown_value(its: std.json.DocNode) -> str { chord.settings.shown_json(chord.json.whole(its)) }
+
+/// What the call did, behind its path; "" while it has no answer.
+fn setting_note(call: chord.transcript.Served) -> str {
+    if call.answer.is_empty() { return "" }
+    let .Some(doc) = Fields.of(call.answer).doc else { return "" }
+    let answer = doc.root()
+    if is_read(call) { " · read" } else if is_so(answer, "unchanged", true) { " · unchanged" } else if answer.get("after").is_none() { " · remove" } else if answer.get("before").is_none() { " · set" } else { " · change" }
+}
+
+/// The path of keys that a call was about, where each is a text.
+fn path_in(input: Fields) -> Vec<str> {
+    let is_path = true
+    let keys = input.rows("path") { each =>
+        let .Some(key) = each.as_str() else {
+            is_path = false
+            return ""
+        }
+        key
+    }
+    if is_path { keys } else { [] }
+}

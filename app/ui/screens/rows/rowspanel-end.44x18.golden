@@ -1,0 +1,38 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────
+  ── ↑ 11 lines above · pageup to scroll ───
+  enter for background, details, a call
+  ctrl + r to search prompts
+  tab enter to take a match
+  esc to cancel a search
+  pgup pgdn or wheel to scroll
+  shift + ↑ ↓ to scroll a line
+  home end for the top and the bottom
+  ctrl + c to copy
+  / @ @@ for commands, files or agents
+  ↑ ↓ to pick a completion
+  ── ↓ 24 lines below · pagedown to scroll ─
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:1-43 - - dim
+1:2-44 - - dim
+2:2-39 - - dim
+3:2-28 - - dim
+4:2-27 - - dim
+5:2-24 - - dim
+6:2-30 - - dim
+7:2-30 - - dim
+8:2-37 - - dim
+9:2-18 - - dim
+10:2-38 - - dim
+11:2-26 - - dim
+12:2-44 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

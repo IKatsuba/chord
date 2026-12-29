@@ -1,0 +1,59 @@
+namespace chord.ui
+
+test "held keys: every digit dropped after an answer starts its own guard on the next request" {
+    let choices: Vec<str> = []
+    for i in 1..10 { choices.push("{\"optionId\":\"pick$i\",\"name\":\"Pick $i\",\"kind\":\"allow_once\"}") }
+    let body = std.text.join(choices, ",")
+    for digit in 1..10 {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.asks(7, "First")
+        h.asks(8, "Second", "[$body]")
+        h.reads("2$digit")
+        assert h.answers() == "7 \"n\""
+        h.a.resize(1, 1)
+        // reads advances the clock by one millisecond.
+        h.pass(REST_MS - 2)
+        h.reads("$digit")
+        assert h.answers() == ""
+        h.pass(REST_MS - 2)
+        h.reads("$digit")
+        assert h.answers() == ""
+        h.pass(REST_MS - 1)
+        h.reads("$digit")
+        assert h.answers() == "8 \"pick$digit\""
+    }
+}
+
+test "held keys: keypad repeat after five seconds renews the guard for ordinary Enter" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.asks(7, "Run")
+    h.pass(5_000)
+    h.reads("\u{1b}[57414;1:2u")
+    assert h.answers() == ""
+    h.pass(REST_MS - 2)
+    h.reads("\r")
+    assert h.answers() == ""
+    h.reads("\u{1b}[1;1:2B")
+    assert h.lit() == "2. No"
+    h.pass(REST_MS - 2)
+    h.reads("\r")
+    assert h.answers() == "7 \"n\""
+}
+
+test "held keys: a ninth digit outside the choices cannot finish a rejection sequence until rested" {
+    let h = hand(80, 24)
+    let r = read_keys(r#"{"bindings":[{"context":"Confirmation","bindings":{"ctrl+k 9":"confirm:no"}}]}"#)
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), "")
+    h.reads("go\r9")
+    h.asks(7, "Run")
+    h.reads("\u{b}9")
+    assert h.answers() == "" && !h.w.held.keys.is_empty()
+    h.reads("\u{1b}[57;1:2u")
+    assert h.answers() == "" && !h.w.held.keys.is_empty()
+    h.pass(REST_MS - 1)
+    h.reads("9")
+    assert h.answers() == "7 \"n\"" && h.draft() == "9"
+}

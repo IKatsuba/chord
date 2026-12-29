@@ -1,0 +1,92 @@
+namespace chord.app.cases
+
+/// A program to start. `path` is its whole environment; only a case that `run`s is started, the
+/// others ask for the program's file.
+@derive(std.Json)
+priv struct Started { argv: Vec<str>, path: Option<str>, cwd: str, run: bool }
+
+priv const TOOL: str = "#!/bin/sh\necho \"$$0\" \"$$#\" \"$$(pwd)\" \"$$@\"\n"
+
+/// For each case the program's file, what it said, or why it did not start. The folder of the
+/// cases is called /root in both directions.
+fn starts(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, chord.host.Kernel, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError, std.os.Errno, std.json.Bad } {
+    let out = ""
+    let dir = std.r#test.TempDir.with_prefix("chord-cases-")?
+    let made = dir.path()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = std.sys.Fs.resolve(made)?
+    for name in ["a", "b", "c/tool", "d", "e", "f", "g", "h", "l", "s p", "shut", "w/sub"] { std.sys.Fs.make_dir_all("$root/$name")? }
+    for name in ["a/tool", "a/a tool", "a/é", "s p/tool", "shut/tool", "w/tool", "w/sub/tool"] { put("$root/$name", 0o755, TOOL)? }
+    let others: Vec<(str, u32, str)> = [("b/tool", 0o644, TOOL), ("g/tool", 0o001, TOOL), ("h/tool", 0o100, TOOL), ("a/bare", 0o755, "echo ran\n"), ("w/bare", 0o755, "echo ran\n"), ("a/lost", 0o755, "#!/no/such/shell\n"), ("a/empty", 0o755, ""), ("a/h1", 0o755, "#!\necho ran\n"), ("a/h2", 0o755, "#!/root\n")]
+    for (name, mode, text) in others { put("$root/$name", mode, text)? }
+    for (to, name) in [("/bin/sh", "a/mysh"), ("../a/tool", "e/tool"), ("../a/none", "f/tool"), ("tool", "l/tool")] { std.sys.Fs.symlink(to, "$root/$name")? }
+    // Held open: closed to everyone, it could not be opened again to be removed.
+    let shut = std.os.open("$root/shut", std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move shut)
+    std.os.fchmod(shut.borrow().raw_fd(), 0)?
+    for line in cases.lines() {
+        let given: Started = std.json.decode(line.replace("/root", root))?
+        let env: Vec<str> = if given.path is .Some(path) { ["PATH=$path"] } else { [] }
+        let program = chord.host.Program { argv: given.argv.clone(), env: move env, cwd: given.cwd.clone() }
+        let said = if given.run { provide { Stays } { ran(program) } } else {
+            try { "is ${chord.host.file_of(program)?}" } catch { std.os.Errno { code } => "cannot start ${given.argv[0]}: ${std.os.Errno { code }.message()}" }
+        }
+        out.push("${said.replace(root, "/root")}\n")
+    }
+    std.os.fchmod(shut.borrow().raw_fd(), 0o755)?
+    out
+}
+
+priv fn put(file: str, mode: u32, text: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let fd = std.os.open(file, std.os.O_CREAT | std.os.O_WRONLY, mode)?
+    let written = try std.sys.Fs.write_all(fd, text)
+    std.os.close_quiet(move fd)
+    written?
+}
+
+/// The thread's end is not this program's.
+priv layer Stays: chord.host.Ending {
+    fn heard(signals: i32) -> i32 { 0 }
+    fn put_back(modes: chord.host.Termios, _keeper: i32) {}
+    fn die(signal: i32) {}
+    fn exit(status: i32) {}
+}
+
+/// What it said until it ended.
+priv fn ran(program: chord.host.Program) -> str needs { chord.host.Kernel, chord.host.Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    let link = chord.host.Link.open()
+    let said = ""
+    scope {
+        let t = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+        link.ask(.Start { proc: 1, program: program.clone() })
+        let is_over = false
+        let lines: Vec<str> = []
+        while !is_over {
+            for told in link.next() {
+                match told {
+                    .Lines { lines: some, .. } => for line in some { lines.push(line.clone()) },
+                    .Refused { why, .. } => {
+                        said = why.clone()
+                        is_over = true
+                    },
+                    .Gone { .. } | .Stuck { .. } => {
+                        said = "ran ${std.json.encode(std.text.join(lines, "\n"))}"
+                        is_over = true
+                    },
+                    _ => (),
+                }
+            }
+            link.handled()
+        }
+        // Nothing is asked for any more, so nothing needs to be waited for.
+        link.ask(.Leave { why: .Quit })
+        link.ask(.Flushed { has_failed: false })
+        std.tasks.Task.join_ok(move t)
+    }
+    chord.host.Link.close(move link)
+    said
+}
+
+test "programs that are found, started or refused" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, std.tasks.Tasks = std.tasks.PoolTasks } { check_answers("starts", starts(cases_of("starts")?)?)? }
+}

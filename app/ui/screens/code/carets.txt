@@ -1,0 +1,100 @@
+codeasked-0.80x24 none
+codebetween-beside.80x24 5 21
+codebetween-letter.80x24 5 21
+codebetween-wheel.80x24 4 21
+codebusy-0.80x24 11 21
+codebutton-held.80x24 4 21
+codebutton-none.80x24 4 21
+codeclick-0.80x24 4 21
+codeclick-down.80x24 4 21
+codeclick-moved.80x24 4 21
+codeclick-shift.80x24 4 21
+codecovered-0.80x24 4 21
+codecovered-after.80x24 4 21
+codedraft-0.80x24 11 21
+codedraft-c.80x24 11 21
+codedraft-typed.80x24 12 21
+codeedge-click.80x40 64 37
+codeedge-down.120x40 4 37
+codeedge-up.80x40 4 37
+codeends-click.80x24 4 21
+codeends-down.80x24 4 21
+codeends-up.80x24 4 21
+codefollows-0.80x24 4 21
+codefollows-c.80x24 4 21
+codefollows-more.80x24 4 21
+codeframes-0.120x40 4 37
+codeframes-0.18x14 4 11
+codeframes-0.20x14 4 11
+codeframes-0.24x14 4 11
+codeframes-0.80x24 4 21
+codeframes-end.120x40 4 37
+codeframes-end.18x14 4 11
+codeframes-end.20x14 4 11
+codeframes-end.24x14 4 11
+codeframes-end.80x24 4 21
+codehint-0.16x14 4 11
+codehint-0.24x14 4 11
+codehint-0.30x14 4 11
+codehint-0.40x14 4 11
+codekeys-drag.80x24 4 21
+codekeys-help.80x24 4 21
+codekeys-page.80x24 4 21
+codekeys-r.80x24 4 21
+codeleader-0.40x12 none
+codeleader-0.80x24 none
+codelight-0.80x24 4 21
+codemoves-click.80x24 4 21
+codemoves-down.80x24 4 21
+codemoves-end.80x24 4 21
+codemoves-size.70x20 4 17
+codemoves-wheel.80x24 4 21
+codenone-0.80x24 4 21
+codeonto-click.80x24 4 21
+codeonto-drag.80x24 4 21
+codeonto-up.80x24 4 21
+codeopen-0.80x24 4 21
+codeover-down.80x24 4 21
+codeover-shown.80x24 4 21
+codeover-up.80x24 4 21
+codepages-0.80x24 none
+codepages-page.80x24 none
+codepages-up.80x24 none
+codepalette-0.80x24 12 3
+codepalette-enter.80x24 4 21
+codepanel-0.80x24 4 21
+codepanel-page.80x24 4 21
+codepanel-up.80x24 13 21
+codepick-0.80x24 4 21
+codepick-c.80x24 4 21
+codepick-down.80x24 4 21
+codepick-first.80x24 4 21
+codepick-stays.80x24 4 21
+codepick-up.80x24 4 21
+codeputs-0.80x24 4 21
+codeputs-both.80x24 4 21
+codeputs-copied.80x24 4 21
+codeputs-shown.80x24 4 21
+codequoted-0.80x24 4 21
+codequoted-c.80x24 4 21
+coderequest-0.80x24 none
+coderequest-esc.80x24 none
+coderequest-up.80x24 none
+codesame-0.80x24 4 21
+codestands-0.80x24 4 21
+codestands-more.80x24 4 21
+codetall-0.80x24 4 21
+codetall-c.80x24 4 21
+codeturn-0.80x24 4 21
+codeturn-esc.80x24 4 21
+codeup-0.120x40 4 37
+codeup-0.80x24 4 21
+codeup-esc.120x40 4 37
+codeup-esc.80x24 4 21
+codeup-first.120x40 4 37
+codeup-first.80x24 4 21
+codeup-up.120x40 4 37
+codeup-up.80x24 4 21
+codewidth-down.120x40 4 37
+codewidth-up.80x40 4 37
+codewidth-wide.120x40 4 37

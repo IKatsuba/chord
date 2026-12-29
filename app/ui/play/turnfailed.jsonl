@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Reading the tests."}}}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Request failed: the model is overloaded.","data":{"reason":"turn_failed"}}}

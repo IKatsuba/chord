@@ -1,0 +1,76 @@
+/// How a short window shares its rows, in numbers alone: the transcript gives way first, to none; then the list of agents, down to one row and the
+/// count of the others, and with it a plan's note and what is asked without the keys, each by its height; and once the list is that low, what a
+/// permission is about. docs/design/CHD-694.md, section 2.
+namespace chord.ui
+
+/// When a box above the prompt gives up rows.
+@derive(Copy, Eq, Show)
+pub enum Gives { Never, WithList, AfterList }
+
+/// What such a box takes with all the room it wants, and at the least.
+@derive(Copy, Eq, Show)
+pub struct Need { pub least: u64, pub whole: u64, pub gives: Gives }
+
+/// The rows of each. The list is drawn in `limit` rows, which may be more than it is given.
+@derive(Copy, Eq, Show)
+pub struct Room { pub transcript: u64 = 0, pub list: u64 = 0, pub limit: u64 = 0, pub box: u64 = 0 }
+
+/// Shares `rows`, less those that never give way. `whole` is what the list takes in the rows it may have at the most, `least` what it takes in one.
+/// Where even the least does not fit, all is at its least, and the window cuts it from below.
+pub fn room_of(rows: u64, fixed: u64, whole: u64, least: u64, need: Option<Need>) -> Room {
+    let left = rows.saturating_sub(fixed)
+    let floor = std.num.min(whole, least)
+    let limit = list_limit(rows)
+    let of = need ?? Need { least: 0, whole: 0, gives: .Never }
+    let open = shared(left, of, whole, floor, whole == floor)
+    let room = open
+    // A list that has come to its least stays there, and the permission gives way in its place. It is drawn whole again only where the transcript has rows.
+    if whole > floor && open.list <= floor {
+        let low = shared(left, of, whole, floor, true)
+        if low.transcript == 0 { room = low }
+    }
+    Room { limit: if whole == 0 { limit } else { std.num.clamp(room.list, 1, limit) }, ..room }
+}
+
+/// One layout of the two, the box over the list, as Yoga shrinks and rounds them.
+priv fn shared(left: u64, need: Need, whole: u64, floor: u64, is_low: bool) -> Room {
+    let list = if is_low { floor } else { whole }
+    if need.whole + list <= left { return Room { transcript: left - need.whole - list, list, box: need.whole } }
+    let over = (need.whole + list - left).to_f64()
+    let least = std.num.min(need.least, need.whole)
+    let box_gives = least < need.whole && match need.gives {
+        .Never => false,
+        .WithList => true,
+        .AfterList => is_low,
+    }
+    let list_gives = !is_low && whole > floor
+    let (box, rest) = (need.whole.to_f64(), list.to_f64())
+    if box_gives && list_gives {
+        let (part, other) = (over * box / (box + rest), over * rest / (box + rest))
+        // One that would go under its least stays there, and the other gives the rest.
+        let box_stays = box - part < least.to_f64()
+        let list_stays = rest - other < floor.to_f64()
+        if box_stays && !list_stays {
+            rest = std.num.max(rest - (over - (box - least.to_f64())), floor.to_f64())
+            box = least.to_f64()
+        } else if list_stays && !box_stays {
+            box = std.num.max(box - (over - (rest - floor.to_f64())), least.to_f64())
+            rest = floor.to_f64()
+        } else if box_stays {
+            box = least.to_f64()
+            rest = floor.to_f64()
+        } else {
+            box -= part
+            rest -= other
+        }
+    } else if box_gives { box = std.num.max(box - over, least.to_f64()) } else if list_gives { rest = std.num.max(rest - over, floor.to_f64()) }
+    // The edges are rounded where they fall.
+    let edge = nearest(box)
+    Room { list: nearest(box + rest) - edge, box: edge }
+}
+
+/// Whole within a hair, else the half goes up.
+priv fn nearest(x: f64) -> u64 {
+    let down = x.to_u64()
+    if x - down.to_f64() >= 0.5 { down + 1 } else { down }
+}

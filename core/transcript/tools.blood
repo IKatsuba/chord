@@ -1,0 +1,258 @@
+// A tool call, merged from its `tool_call` and every update to it.
+namespace chord.transcript
+
+/// The `_meta` keys chord's own enrichers file an MCP call and a Guardian review under.
+pub const MCP_KEY: str = "chord/mcp"
+pub const GUARDIAN_KEY: str = "chord/guardian"
+
+/// How much of a terminal's output is kept, in UTF-16 units: the last of it, as a running command's latest
+/// lines are the ones to see.
+pub const OUTPUT_LIMIT: u64 = 30000
+
+/// What an update says of a call, read whole before anything changes. None is what it leaves out, which stays.
+struct CallChange {
+    id: str
+    title: str
+    kind: str
+    status: Option<str>
+    locations: Option<Vec<Location>>
+    content: Option<Vec<Content>>
+    raw_input: Option<str>
+    raw_output: Option<str>
+    guardian: Option<str> = .None
+    mcp: Option<Mcp> = .None
+    is_cut: bool = false
+    folder: Option<Folder> = .None
+    whole: Option<Output> = .None
+    more: Option<Output> = .None
+    exit: Option<Exit> = .None
+}
+
+priv struct Folder { id: str, path: Option<str> }
+
+priv struct Output { id: str, data: str }
+
+priv struct Exit { id: str, code: Option<chord.json.Number>, signal: Option<str> }
+
+/// A `tool_call` is read as an update is: it may leave out anything but the id.
+fn call_change(update: std.json.DocNode) -> CallChange fails { Malformed } {
+    let change = CallChange {
+        id: text_in(update, "toolCallId")?,
+        title: maybe_text_in(update, "title")? ?? "",
+        kind: maybe_text_in(update, "kind")? ?? "",
+        status: maybe_text_in(update, "status")?,
+        locations: locations_in(update)?,
+        content: content_in(update)?,
+        raw_input: raw_in(update, "rawInput"),
+        raw_output: raw_in(update, "rawOutput"),
+    }
+    if update.get("_meta") is .Some(meta) { change.hear_meta(meta) }
+    change
+}
+
+/// The call a permission is asked about. What of it is not as chord reads it is left out: the person must still
+/// be able to answer. Its input is there only where it has no content, which says what it does without it.
+pub fn asked_call(asked: std.json.DocNode) -> ToolCall {
+    let call = ToolCall { id: word_in(asked, "toolCallId") ?? "", title: word_in(asked, "title") ?? "", kind: word_in(asked, "kind") ?? "" }
+    if (try locations_in(asked)).ok() is .Some(.Some(locations)) { call.locations = locations.clone() }
+    if (try content_in(asked)).ok() is .Some(.Some(content)) { call.content = content.clone() }
+    if call.content.is_empty() { call.raw_input = raw_in(asked, "rawInput") ?? "" }
+    call
+}
+
+/// `_meta` is the agents' own: what is not as chord reads it is left out, and the rest of the update stands.
+/// ACP v1 has no field for a terminal's output: those here are what Codex's and Claude's adapters send.
+priv fn CallChange.hear_meta(mut c: CallChange, meta: std.json.DocNode) {
+    c.guardian = word_in(meta, GUARDIAN_KEY)
+    if meta.get(MCP_KEY) is .Some(filed) { c.mcp = mcp_in(filed) }
+    if meta.get("claudeCode") is .Some(claude) { c.is_cut = (word_in(claude, "nonExecutionKind") ?? "") == "interrupted" }
+    if meta.get("terminal_info") is .Some(info) { c.folder = folder_in(info) }
+    if meta.get("terminal_output") is .Some(output) { c.whole = output_in(output) }
+    if meta.get("terminal_output_delta") is .Some(output) { c.more = output_in(output) }
+    if meta.get("terminal_exit") is .Some(exit) { c.exit = exit_in(exit) }
+}
+
+priv fn locations_in(update: std.json.DocNode) -> Option<Vec<Location>> fails { Malformed } {
+    let .Some(list) = maybe_list_in(update, "locations")? else { return .None }
+    let out: Vec<Location> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let line: Option<chord.json.Number> = if is_there(each, "line") { .Some(number_in(each, "line")?) } else { .None }
+        out.push(Location { path: text_in(each, "path")?, line })
+    }
+    .Some(out)
+}
+
+priv fn content_in(update: std.json.DocNode) -> Option<Vec<Content>> fails { Malformed } {
+    let .Some(list) = maybe_list_in(update, "content")? else { return .None }
+    let out: Vec<Content> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) { out.push(content_of(each)?) }
+    .Some(out)
+}
+
+priv fn content_of(item: std.json.DocNode) -> Content fails { Malformed } {
+    let kind = text_in(item, "type")?
+    if kind == "content" {
+        let block = object_in(item, "content")?
+        return if text_in(block, "type")? == "text" { .Text { text: text_in(block, "text")? } } else { .Block { json: chord.json.written(block) } }
+    }
+    if kind == "diff" { return .Diff { path: text_in(item, "path")?, old: maybe_text_in(item, "oldText")?, new: text_in(item, "newText")? } }
+    if kind == "terminal" { .Terminal { id: text_in(item, "terminalId")? } } else { .Other { json: chord.json.written(item) } }
+}
+
+/// A list under `key`; absent and null are none, anything else is malformed.
+fn maybe_list_in(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } fails { Malformed } {
+    let .Some(v) = n.get(key) else { return .None }
+    if v.is_null() { return .None }
+    if !v.is_array() { fail Malformed {} }
+    .Some(v)
+}
+
+priv fn is_there(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { !v.is_null() } else { false } }
+
+/// A value as JSON, null as nothing; none where the key is absent.
+priv fn raw_in(n: std.json.DocNode, key: str) -> Option<str> {
+    let .Some(v) = n.get(key) else { return .None }
+    .Some(if v.is_null() { "" } else { chord.json.written(v) })
+}
+
+fn word_in(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(v) { v.as_str() } else { .None } }
+
+priv fn mcp_in(filed: std.json.DocNode) -> Option<Mcp> {
+    let .Some(tool) = word_in(filed, "tool") else { return .None }
+    .Some(Mcp { server: word_in(filed, "server"), tool, input: raw_in(filed, "arguments") ?? "" })
+}
+
+priv fn folder_in(info: std.json.DocNode) -> Option<Folder> {
+    let .Some(id) = word_in(info, "terminal_id") else { return .None }
+    let path = word_in(info, "cwd")
+    if path.is_none() && info.get("cwd").is_some() { return .None }
+    .Some(Folder { id, path })
+}
+
+priv fn output_in(output: std.json.DocNode) -> Option<Output> {
+    let .Some(id) = word_in(output, "terminal_id") else { return .None }
+    let .Some(data) = word_in(output, "data") else { return .None }
+    .Some(Output { id, data })
+}
+
+priv fn exit_in(exit: std.json.DocNode) -> Option<Exit> {
+    let .Some(id) = word_in(exit, "terminal_id") else { return .None }
+    let code: Option<chord.json.Number> = if exit.get("exit_code") is .Some(v) { chord.json.number_of(v) } else { .None }
+    if code is .Some(.Real { x }) { if !std.f64.is_finite(x) { return .None } }
+    if code.is_none() && is_there(exit, "exit_code") { return .None }
+    let signal = word_in(exit, "signal")
+    if signal.is_none() && is_there(exit, "signal") { return .None }
+    .Some(Exit { id, code, signal })
+}
+
+/// Into the latest call of its id, wherever that is and in the turn it began in, or as a new one under `turn`.
+fn Transcript.merge_call(mut t: Transcript, turn: str, move change: CallChange) {
+    if t.is_replaced(change.id) { return }
+    let is_switch = change.kind == SWITCH
+    if t.places.calls.get_cloned(change.id) is .Some(at) {
+        if move t.take(at) is .Tool { call } {
+            call.merge(move change)
+            if is_switch { t.places.note_switch(at, t.entries[at].turn) }
+            t.put(at, .Tool { call: move call })
+        }
+        return t.tie_waiting(at)
+    }
+    let call = ToolCall { id: change.id.clone() }
+    call.merge(move change)
+    t.append(turn, .Tool { call: move call })
+    t.tie_waiting(t.entries.len() - 1)
+}
+
+priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
+    if !change.title.is_empty() { c.title = std.mem.replace(mut change.title, "") }
+    if !change.kind.is_empty() { c.kind = std.mem.replace(mut change.kind, "") }
+    if move change.status is .Some(status) { if is_forward(c.status, status) { c.status = .Some(move status) } }
+    if move change.locations is .Some(locations) { c.locations = move locations }
+    if move change.raw_input is .Some(json) { c.raw_input = move json }
+    if move change.raw_output is .Some(json) { c.raw_output = move json }
+    if move change.guardian is .Some(guardian) { c.guardian = .Some(move guardian) }
+    if move change.mcp is .Some(mcp) { c.mcp = .Some(move mcp) }
+    if change.is_cut { c.is_cut = true }
+    if move change.content is .Some(content) {
+        for each in content { if each is .Terminal { id } { let _ = c.terminal(id) } }
+        c.content = move content
+    }
+    // In this order: one update may carry the last of the output and the exit together.
+    if move change.folder is .Some(folder) {
+        let at = c.terminal(folder.id)
+        if move folder.path is .Some(path) { c.terminals[at].folder = .Some(move path) }
+    }
+    // Claude's adapter sends all of the output so. Droid and pi send a piece under this name, which then
+    // takes the place of what was there: one reading for every agent, as in the Dart app.
+    if change.whole is .Some(output) {
+        let at = c.terminal(output.id)
+        c.terminals[at].screen = cells.Screen.new()
+        c.terminals[at].screen.write(output.data, OUTPUT_LIMIT)
+    }
+    if change.more is .Some(output) {
+        let at = c.terminal(output.id)
+        c.terminals[at].screen.write(output.data, OUTPUT_LIMIT)
+    }
+    if change.exit is .Some(exit) {
+        let at = c.terminal(exit.id)
+        c.terminals[at].is_over = true
+        if exit.code.is_some() { c.terminals[at].exit_code = exit.code }
+        if exit.signal is .Some(signal) { c.terminals[at].signal = .Some(cells.left_by(signal)) }
+    }
+}
+
+/// Where the call's terminal `id` stands; one it did not have is there from now on.
+priv fn ToolCall.terminal(mut c: ToolCall, id: str) -> u64 {
+    if c.places.get_cloned(id) is .Some(at) { return at }
+    c.places.insert(id.clone(), c.terminals.len())
+    c.terminals.push(Terminal { id: id.clone(), screen: cells.Screen.new() })
+    c.terminals.len() - 1
+}
+
+/// Updates come late, twice, or before their call: a status chord knows only moves forward, and nothing
+/// but a word chord does not know moves a finished call.
+priv fn is_forward(now: Option<str>, next: str) -> bool {
+    let .Some(word) = now else { return true }
+    let from = rank(word)
+    let to = rank(next)
+    from == 0 || to == 0 || from != 3 && to >= from
+}
+
+/// 0 for a status chord does not know.
+priv fn rank(status: str) -> u64 {
+    if status == "pending" { 1 } else if status == "in_progress" { 2 } else if status == COMPLETED || status == "failed" { 3 } else { 0 }
+}
+
+/// The review a permission request carried stays on the call it is about.
+pub fn Transcript.reviewed(mut t: Transcript, call: str, move review: Review) {
+    let .Some(at) = t.places.calls.get_cloned(call) else { return }
+    if move t.take(at) is .Tool { call: found } {
+        found.review = .Some(move review)
+        t.put(at, .Tool { call: move found })
+    }
+}
+
+/// As `reviewed`, for a call of a subagent's, whose ids are its own.
+pub fn Transcript.reviewed_under(mut t: Transcript, agent: str, call: str, review: Review) {
+    let _ = t.change_agent(agent) { a =>
+        let before = a.work.version
+        a.work.reviewed(call, review.clone())
+        did_change(a.work.version > before)
+    }
+}
+
+/// How the person answered a permission request.
+pub fn Transcript.permitted(mut t: Transcript, turn: str, title: str, move option: Option<Choice>, move review: Option<Review>) {
+    t.above_line(turn) { t => t.append(turn, .Permission { title: title.clone(), option: option.clone(), review: review.clone() }) }
+}
+
+/// As `permitted`, for a subagent's request: a part of its work, or of the session's where it is not here.
+pub fn Transcript.permitted_under(mut t: Transcript, agent: str, turn: str, title: str, option: Option<Choice>, review: Option<Review>) {
+    if !t.has_agent(agent) { return t.permitted(turn, title, option.clone(), review.clone()) }
+    let _ = t.change_agent(agent) { a =>
+        a.work.permitted(turn, title, option.clone(), review.clone())
+        .Change
+    }
+}

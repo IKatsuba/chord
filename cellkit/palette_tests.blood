@@ -1,0 +1,102 @@
+namespace cellkit
+
+priv fn todo() -> Palette {
+    Palette.new([
+        EntryGroup { label: "Suggested", entries: [Entry { label: "Switch model", aside: "/model" }, Entry { label: "Settings", aside: "/config" }] },
+        EntryGroup { label: "Empty", entries: [] },
+        EntryGroup { label: "Commands", entries: [Entry { label: "Effort", aside: "/effort" }, Entry { label: "Fast mode", aside: "/fast" }, Entry { label: "Rename", aside: "/rename", refusal: "needs a blank" }] },
+        EntryGroup { label: "Keys", entries: [Entry { label: "Mode", aside: "tab" }] },
+    ])
+}
+
+/// Its rows between the frame's sides in a window of `cols` by `rows`, without the blanks at their ends; many blanks or dashes are two.
+priv fn palette_seen(mut p: Palette, cols: u64, rows: u64) -> Vec<str> {
+    let g = terminal.new_grid(cols, rows)
+    let box = palette_box(cols, rows)
+    p.fit(box)
+    let _ = p.paint(mut g, box, PaletteLook {}, "Search", "Nothing", "esc")
+    let out: Vec<str> = []
+    for y in box.y..rows {
+        let row = ""
+        for x in box.x..box.x + box.width { row.push(terminal.cell_text(g, x, y)) }
+        if row.starts_with("│") { out.push(squeezed(row.replace("│", "").trim_end())) }
+    }
+    out
+}
+
+priv fn squeezed(row: str) -> str {
+    let out = row.clone()
+    for (three, two) in [("   ", "  "), ("───", "──")] { while out.contains(three) { out = out.replace(three, two) } }
+    out
+}
+
+test "palette: an empty field shows the groups that have something, and a lit row takes its entry" {
+    let p = todo()
+    assert palette_seen(mut p, 40, 24) == [" › Search  esc", "", " Suggested", "▌ Switch model  /model", "  Settings  /config", "", " Commands", "  Effort  /effort", "  Fast mode  /fast", "  Rename  needs a blank", "", " Keys", "  Mode  tab"]
+    assert p.act(.Lit) == .Some((0, 0))
+    let _ = p.act(.Down)
+    let _ = p.act(.Down)
+    assert p.act(.Lit) == .Some((2, 0))
+    let _ = p.act(.Down)
+    let _ = p.act(.Down)
+    // It can be lit and not taken.
+    assert p.act(.Lit).is_none()
+    for _ in 0..3 { let _ = p.act(.Down) }
+    assert p.act(.Lit) == .Some((3, 0))
+    for _ in 0..9 { let _ = p.act(.Up) }
+    assert p.act(.Lit) == .Some((0, 0))
+}
+
+test "palette: what is typed is one list, best first, the first of it lit after every change" {
+    let p = todo()
+    let _ = p.act(.Down)
+    p.insert("mod")
+    let rows = palette_seen(mut p, 40, 24)
+    assert rows[2..].to_vec() == ["▌ Switch model  /model", "  Fast mode  /fast", "  Mode  tab"]
+    let _ = p.act(.Down)
+    p.edit(.Left)
+    assert p.act(.Lit) != p.first_place()
+    p.edit(.Back)
+    assert p.act(.Lit) == p.first_place()
+    // What is not to be had is found by its command, not by the reason.
+    p.edit(.ToStart)
+    p.edit(.ToEnd)
+    p.insert("/ren")
+    assert palette_seen(mut p, 40, 24)[2] == "▌ Rename  needs a blank"
+    p.insert("zz")
+    assert palette_seen(mut p, 40, 24)[2] == "  Nothing" && p.act(.Lit).is_none() && p.act(.Down).is_none()
+    p.edit(.Word)
+    assert p.query().is_empty() && palette_seen(mut p, 40, 24)[2] == " Suggested"
+}
+
+priv fn Palette.first_place(p: Palette) -> Option<(u64, u64)> { .Some(p.places[p.found[0].index]) }
+
+test "palette: in few rows it says how much is out of sight, and names give way to entries" {
+    let p = todo()
+    assert palette_seen(mut p, 40, 13) == [" › Search  esc", "", " Suggested", "▌ Switch model  /model", "  Settings  /config", " ── ↓ 4 more · pgdn ──"]
+    let _ = p.act(.PageDown)
+    assert palette_seen(mut p, 40, 13) == [" › Search  esc", "", " ── ↑ 2 more ──", " Commands", "▌ Effort  /effort", " ── ↓ 3 more · pgdn ──"]
+    p.scroll(30, false)
+    assert palette_seen(mut p, 40, 13)[2..].to_vec() == [" ── ↑ 5 more ──", " Keys", "▌ Mode  tab"]
+    // Three rows for the list.
+    let q = todo()
+    let _ = q.act(.Down)
+    assert palette_seen(mut q, 38, 10)[2..].to_vec() == ["  Switch model  /model", "▌ Settings  /config", " ── ↓ 4 more · pgdn ──"]
+}
+
+test "palette: the wheel lights what is nearest when the lit one leaves the sight" {
+    let p = todo()
+    let _ = palette_seen(mut p, 40, 13)
+    p.scroll(1, false)
+    assert p.act(.Lit) == .Some((0, 1))
+    p.scroll(1, true)
+    assert p.act(.Lit) == .Some((0, 1))
+}
+
+test "palette: its box is 76 cells at most and leaves the window's foot, in a narrow window nearly all" {
+    assert palette_box(120, 40) == PaletteBox { x: 22, y: 4, width: 76, most: 32 }
+    assert palette_box(80, 24) == PaletteBox { x: 4, y: 2, width: 72, most: 18 }
+    assert palette_box(39, 20) == PaletteBox { x: 1, y: 2, width: 37, most: 14 }
+    assert palette_box(20, 5) == PaletteBox { x: 1, y: 0, width: 18, most: 5 }
+    assert palette_box(1, 1).width == 0 && palette_box(0, 0) == PaletteBox {}
+}

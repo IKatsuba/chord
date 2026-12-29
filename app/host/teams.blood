@@ -1,0 +1,55 @@
+/// The team files of the person and of the project: looked for whenever they are needed, never watched.
+namespace chord.host
+
+/// Every team file by name, a project's in the place of the person's of the same name. One that is wrong is among them with its problem and
+/// hides no other. `user` is none without a home. A folder that is not there has none; one that cannot be read ends the look, as in the
+/// Dart app.
+pub fn find_teams(user: Option<str>, project: str, runtimes: Vec<str>) -> Vec<chord.teams.Found> needs { Disk, std.sys.Fs } fails { chord.teams.Unread } {
+    let own = teams_in(project)?
+    let persons = if user is .Some(folder) { teams_in(folder)? } else { [] }
+    let out: Vec<chord.teams.Found> = []
+    for name in own {
+        let file = chord.teams.file_in(project, name)
+        out.push(chord.teams.Found { name: name.clone(), held: team_at(file, name, runtimes), file: move file, is_project: true, hides: persons.contains(name) })
+    }
+    for name in persons {
+        if own.contains(name) { continue }
+        let file = chord.teams.file_in(user ?? "", name)
+        out.push(chord.teams.Found { name: name.clone(), held: team_at(file, name, runtimes), file: move file, is_project: false })
+    }
+    out.sort_by { a, b => if a.name < b.name { .Less } else if a.name == b.name { .Equal } else { .Greater } }
+    out
+}
+
+priv fn teams_in(folder: str) -> Vec<str> needs { Disk, std.sys.Fs } fails { chord.teams.Unread } {
+    let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { kind, .. } => if kind is .NotFound { return [] } else { fail chord.teams.Unread { folder: folder.clone(), why: Disk.words(code_of(kind)) } } }
+    let out: Vec<str> = []
+    for each in entries { if !(each.kind is .Dir) { if chord.teams.named_by(each.name) is .Some(name) { out.push(name.clone()) } } }
+    out
+}
+
+priv fn team_at(file: str, name: str, runtimes: Vec<str>) -> chord.teams.Held needs { Disk } {
+    let read = try {
+        let fd = Disk.open_start(file)?
+        let all = std.bytes.Bytes.new()
+        let piece: Vec<u8> = [0u8 for _ in 0..0x4000]
+        let taken = try {
+            loop {
+                let n = Disk.take(fd, mut piece)?
+                if n == 0 { break }
+                all.push_bytes(piece[..n])
+            }
+        }
+        // It was only read: nothing can be lost here.
+        let _ = (try Disk.shut(fd)).is_ok()
+        taken?
+        chord.json.text_of(all.view_of())
+    }
+    match read {
+        .Err(e) => .Broken { why: "cannot be read (${Disk.words(e.code)})" },
+        .Ok(text) => try { chord.teams.Held.Sound { team: chord.teams.parsed(name, text, runtimes)? } } catch { chord.teams.Problem { why } => .Broken { why: why.clone() } },
+    }
+}
+
+/// Puts a team in its file, whole or not at all. A link is replaced and the rights are a new file's, as in the Dart app.
+pub fn save_team(file: str, team: chord.teams.Team) needs { Disk, std.sys.Clock, std.sys.Process } fails { NotKept } { put_in_place(file, chord.json.plain(team.text()), .None)? }

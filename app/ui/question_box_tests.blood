@@ -1,0 +1,274 @@
+/// Questions that the person answers: what the box's keys do, what the agent gets, and that nothing typed is lost. How it looks is in
+/// `ask_shots_tests.blood`.
+namespace chord.ui
+
+/// Claude's adapter's: one of two options and a note, then several of three and a note.
+const OF_CLAUDE: str = r#"{"type":"object","properties":{"question_0":{"type":"string","title":"First","description":"Which one?","oneOf":[{"const":"A","title":"A"},{"const":"B","title":"B"}]},"question_0_custom":{"type":"string","title":"Other"},"question_1":{"type":"array","title":"Second","description":"Which ones?","items":{"anyOf":[{"const":"X","title":"X"},{"const":"Y","title":"Y"},{"const":"Z","title":"Z"}]}},"question_1_custom":{"type":"string","title":"Other"}}}"#
+
+/// Codex's: a text that has to be given and must not be seen.
+const OF_CODEX: str = r#"{"type":"object","required":["token"],"properties":{"token":{"type":"string","title":"The token?","description":"Token","_meta":{"codex":{"isOther":false,"isSecret":true}}}}}"#
+
+const SHIFT_TAB: str = "\u{1b}[Z"
+
+/// A window in a turn with the questions in front, seen.
+priv fn quizzed(schema: str = OF_CLAUDE) -> Hand {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pass(REST_MS)
+    h.sent.clear()
+    h.quizzes(7, schema)
+    h
+}
+
+fn Hand.quizzes(mut h: Hand, id: u64, schema: str = OF_CLAUDE) {
+    let of_codex = if schema.contains("isSecret") { ",\"_meta\":{\"codex\":{\"autoResolutionMs\":90000}}" } else { "" }
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"mode\":\"form\",\"message\":\"M\",\"requestedSchema\":$schema$of_codex}}"])
+}
+
+/// What the agent was sent back; each once.
+priv fn Hand.given(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for sent in std.mem.replace(mut h.sent, []) {
+        let line = sent.trim()
+        if (try line.find("\"result\":{\"action\"")).ok() is .Some(at) { out.push(line[at + 9..line.len() - 1].clone()) }
+    }
+    std.text.join(out, "; ")
+}
+
+test "questions: the answers go out by the agent's own fields, and what has none does not" {
+    let h = quizzed()
+    assert h.shows("asks you 2 questions") && h.shows("❯ 1. A")
+    h.reads("2")
+    h.reads("13 ")
+    h.reads("\r1")
+    // Three was ticked and taken off again: the blank is for the row that the digit went to.
+    assert h.given() == r#"{"action":"accept","content":{"question_0":"B","question_1":["X"]}}"#
+    h.quizzes(8)
+    h.reads("$SHIFT_TAB\t\t\r")
+    assert h.given() == r#"{"action":"accept","content":{}}"#
+}
+
+test "questions: skipped they are declined, and Esc cancels them at any step" {
+    for (keys, answer) in [("\t\t2", "decline"), ("\t\t$DOWN\r", "decline"), ("", "cancel"), ("$DOWN${DOWN}ab", "cancel"), ("\t\t", "cancel")] {
+        let h = quizzed()
+        h.reads(keys)
+        if answer == "cancel" { h.reads(ESC) }
+        assert h.given() == "{\"action\":\"$answer\"}" && !h.shows("asks you")
+    }
+}
+
+test "questions: nothing goes out while a required answer is missing" {
+    let h = quizzed(OF_CODEX)
+    h.reads("\r1")
+    assert h.given() == "" && h.shows("no answer yet, and") && h.shows("❯ 2. Skip these questions")
+    h.reads("$SHIFT_TAB  \r1")
+    assert h.given() == ""
+    h.reads("${SHIFT_TAB}x 1")
+    assert h.shows("•••••") && !h.shows("x 1")
+    h.reads("\r1")
+    assert h.given() == r#"{"action":"accept","content":{"token":"x 1"}}"#
+}
+
+test "questions: in the note digits and blanks are typed at its caret, which stays while the person looks elsewhere" {
+    let h = quizzed()
+    h.reads("$DOWN${DOWN}one 2")
+    h.reads("\u{1b}[1;3D\u{1b}[1;3DX")
+    assert h.shows("Note  Xone 2") && h.w.caret == .Some((11, 19))
+    h.reads("\t$DOWN$DOWN${DOWN}other$SHIFT_TAB$DOWN${DOWN}Y")
+    assert h.shows("Note  XYone 2")
+    // A paste is one line, wherever it goes.
+    h.pastes("a\r\nb")
+    assert h.shows("Note  XYa bone 2")
+    h.reads("\u{17}\u{7f}")
+    assert h.shows("Note  XYaone 2")
+    h.reads("\u{15}mine\r\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0_custom":"mine","question_1_custom":"other"}}"#
+}
+
+test "questions: the note keeps every key from the window, ctrl+c too, and a row above gives them back, as in the Dart app" {
+    let h = quizzed()
+    h.reads("$DOWN${DOWN}ab\u{3}\u{3}\u{f}\u{4}\u{1b}[5~?")
+    assert h.given() == "" && h.shows("Note  ab?") && !h.has_quit && h.w.armed_until == 0 && !h.w.is_help
+    h.reads("\u{1b}[A\u{3}")
+    assert h.given() == r#"{"action":"cancel"}"# && h.w.armed_until == 0
+}
+
+test "questions: Home and End over a note move the transcript and not its caret, as in the Dart app" {
+    let h = quizzed()
+    h.replies(std.text.join(["line $n" for n in 0u64..60], "\n\n"))
+    h.reads("$DOWN${DOWN}ab")
+    let caret = h.w.caret
+    assert h.w.transcript.follows() && caret.is_some()
+    for key in ["\u{1b}[5~", "\u{1b}[1;2H", "\u{1b}[1;2A"] {
+        h.reads(key)
+        assert h.w.transcript.follows()
+    }
+    h.reads("\u{1b}[H")
+    assert !h.w.transcript.follows() && h.shows("❯ Note  ab") && h.w.caret == caret
+    h.reads("c")
+    assert h.shows("❯ Note  abc")
+    h.reads("\u{1b}[F")
+    assert h.w.transcript.follows() && h.given() == ""
+}
+
+test "questions: the answers stand in line under a name with a tab" {
+    let h = quizzed(OF_CLAUDE.replace("First", "Red\\ttab"))
+    h.reads("1\t")
+    assert h.shows("│ Red    tab  A ")
+    assert h.shows("│ Second      no answer")
+}
+
+test "questions: a paste onto an option picks nothing" {
+    let h = quizzed()
+    h.pastes("2")
+    h.pastes("\r")
+    assert h.given() == "" && h.shows("❯ 1. A") && !h.shows("✔")
+}
+
+test "questions: the draft is hidden, takes no key, and is back with its caret" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("a draft\u{1b}[D\u{1b}[D")
+    let caret = h.w.caret
+    h.quizzes(7)
+    assert !h.shows("a draft") && h.w.caret.is_none()
+    h.reads("xyz\u{15}$DOWN${DOWN}ab\u{1}\u{17}")
+    h.pass(REST_MS)
+    h.reads(ESC)
+    assert h.shows("› a draft") && h.w.caret == caret
+}
+
+test "questions: before a frame has shown them the keys are the draft's, whole" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.sent.clear()
+    h.reads("abc")
+    h.is_still = true
+    h.quizzes(7)
+    h.is_still = false
+    h.reads("1")
+    assert h.draft() == "abc1" && h.given() == ""
+    h.reads("1")
+    assert h.draft() == "abc1" && h.shows("◉ Second")
+}
+
+test "questions: the rest of a read that answered them is dropped, and the next begin anew" {
+    let h = quizzed()
+    h.quizzes(8)
+    h.reads("1\r1\r1\r")
+    assert h.given() == r#"{"action":"accept","content":{"question_0":"A"}}"#
+    assert h.shows("❯ 1. A") && !h.shows("✔")
+    h.reads("2\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0":"B"}}"#
+}
+
+test "questions: what a permission covers comes back as it was left, and hears nothing meanwhile" {
+    let h = quizzed()
+    h.reads("2$SHIFT_TAB${DOWN}note")
+    h.asks(8, "Run")
+    h.reads("9x")
+    h.pass(1_000)
+    h.reads("1")
+    assert h.answers() == "8 \"y\"" && h.shows("❯ Note  note")
+    h.reads("s\r\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0":"B","question_0_custom":"notes"}}"# && h.w.replies.is_empty()
+}
+
+test "questions: what the editor left unread goes to the draft, drawn or not" {
+    for is_drawn in [true, false] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.sent.clear()
+        h.is_still = !is_drawn
+        h.quizzes(7)
+        h.is_still = false
+        h.finds_left("1z\n")
+        assert h.given() == "" && h.draft() == "1z\n" && h.shows("❯ 1. A")
+    }
+}
+
+test "questions: a ctrl+c that was the editor's stops no turn under them" {
+    for (wait, is_heard) in [(EDITORS_MS - 2, false), (EDITORS_MS - 1, true)] {
+        let h = quizzed()
+        h.w.interrupted_at = .Some(h.ms)
+        h.ms += wait
+        h.reads("\u{3}")
+        assert h.given().is_empty() == !is_heard
+    }
+}
+
+test "questions: under the shortcuts they hear nothing, and are there as they were" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.sent.clear()
+    h.reads("?")
+    h.quizzes(7)
+    assert h.w.is_help
+    h.reads("1\r")
+    h.pastes("cd")
+    h.reads(ESC)
+    assert !h.w.is_help && h.given() == "" && h.shows("❯ 1. A") && !h.shows("✔")
+}
+
+test "questions: neither vim nor a keybindings file changes their keys" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    let file = r#"{"bindings":[{"context":"Global","bindings":{"a":"app:toggleTranscript","1":"scroll:top","down":"scroll:top"}},{"context":"Chat","bindings":{"enter":"chat:newline"}}]}"#
+    h.w.rebind(read_keys(file).map.clone(), "")
+    h.pass(REST_MS)
+    h.w.vim = .Some(cellkit.Vim.new())
+    h.sent.clear()
+    h.quizzes(7)
+    h.reads("$DOWN${DOWN}a1\r\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0_custom":"a1"}}"#
+}
+
+test "questions: between turns they leave the prompt its keys until ctrl+x a" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.sent.clear()
+    h.quizzes(7)
+    assert h.shows("main asks you 2 questions · between turns") && h.shows("ctrl+x a to answer") && !h.shows("❯")
+    h.reads("1")
+    assert h.draft() == "1" && h.given() == ""
+    h.reads(ATTENTION)
+    h.reads("1\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0":"A"}}"# && h.draft() == "1"
+}
+
+test "questions: withdrawn they are answered no more" {
+    let h = quizzed()
+    h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+    let _ = h.given()
+    h.reads("\r")
+    assert h.given() == "" && !h.shows("asks you") && h.w.replies.is_empty()
+}
+
+test "questions: what is left of the agent's time is drawn anew each second, and nothing is sent when it is over" {
+    let h = quizzed(OF_CODEX)
+    assert h.shows("answers itself in 1:30")
+    h.pass(1_000)
+    assert h.shows("answers itself in 1:29")
+    assert next_second(4_000) == .Some(1_000) && next_second(3_500) == .Some(500) && next_second(3_001) == .Some(1) && next_second(0).is_none()
+    h.pass(100_000)
+    assert h.shows("answers itself in 0:00") && h.given() == ""
+}
+
+test "questions: at every size they are drawn, and what was typed stays" {
+    let h = quizzed()
+    h.reads("$DOWN${DOWN}a note")
+    for (cols, rows) in [(1u16, 1u16), (4, 3), (12, 40), (80, 8), (30, 5), (200, 60), (80, 24)] {
+        h.a.resize(cols, rows)
+        h.frame()
+    }
+    h.reads("s\r\r1")
+    assert h.given() == r#"{"action":"accept","content":{"question_0_custom":"a notes"}}"#
+}
+
+test "questions: folded between turns under a heading of two rows, the box leaves the prompt and the status line their rows" {
+    let h = hand(40, 16)
+    h.quizzes(7)
+    assert h.shows("between  │\n│ turns ") && h.shows("more lines") && h.shows("ctrl+x a to answer   ")
+    assert h.shows("● input") && h.shows("› ")
+}

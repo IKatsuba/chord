@@ -1,0 +1,40 @@
+namespace cells
+
+test "an Indic join needs a consonant in this cluster even after another conjunct" {
+    for pair in [("क", "्"), ("ক", "্"), ("ക", "്"), ("క", "్")] {
+        let (letter, linker) = pair
+        let joined = "$letter$linker$letter"
+        for before in ["", "a", "का", "क\u{200C}"] {
+            let left = "$before$linker"
+            let text = "$left$joined"
+            assert grapheme_end(text, 0) == left.len()
+            assert grapheme_end(text, left.len()) == text.len()
+        }
+        let text = "$joined$letter"
+        assert grapheme_end(text, 0) == joined.len()
+    }
+}
+
+test "a boundary after a flag pair starts a new pair even at a nonzero byte offset" {
+    let parts: Vec<str> = ["漢", "🇪🇸", "🇫🇷", "🇩", "👩🏽‍💻", "각", "\r\n", "e\u{301}"]
+    let text = std.text.join(parts, "")
+    let at: u64 = 0
+    for part in parts {
+        let end = grapheme_end(text, at)
+        assert text[at..end] == part
+        at = end
+    }
+    assert at == text.len()
+}
+
+test "reverse lookup from any byte respects regional indicator parity and resets after a separator" {
+    let run = ""
+    for _ in 0u64..33 { run.push("🇪") }
+    for prefix in ["", "🇸"] {
+        let first = "$prefix$run"
+        let text = "$first!$run"
+        for i in 0..first.len() { assert grapheme_start(text, i + 1) == i / 8 * 8 }
+        let start = first.len() + 1
+        for i in 0..run.len() { assert grapheme_start(text, start + i + 1) == start + i / 8 * 8 }
+    }
+}

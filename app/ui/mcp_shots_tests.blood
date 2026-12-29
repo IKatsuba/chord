@@ -1,0 +1,47 @@
+/// The shots of CHD-693: `/mcp`, and a fork that is opened again. No server is started: what the files name goes to a scripted agent.
+namespace chord.ui
+
+fn is_of_servers(group: str) -> bool { group is "mcp" | "fork" }
+
+/// What the call of a shot reads of its files, by the paths they have in steps.jsonl.
+struct Served {
+    servers: chord.servers.Servers
+    brought: chord.session.Brought
+    warned: Vec<str>
+}
+
+priv fn found_in(root: std.json.DocNode, name: str) -> chord.settings.Found {
+    if root.get("files") is .Some(files) { if files.get(name) is .Some(text) { return .Text { text: (text.as_str() ?? "").clone() } } }
+    .Missing
+}
+
+fn Served.of(root: std.json.DocNode) -> Served {
+    let place = chord.settings.Place { cwd: "$HOME/work", home: .Some(HOME), current: "$HOME/work" }
+    let loaded = chord.settings.load([.{ file: chord.settings.user_file("$HOME/config"), user: true, found: found_in(root, "config/chord/settings.json") }, .{ file: chord.settings.project_file(place.cwd), user: false, found: found_in(root, "work/.chord/settings.json") }], place)
+    let chord.servers.Servers { all, problems, lost } = chord.servers.all_of(loaded.layers, place.cwd, found_in(root, "work/.mcp.json"))
+    let faults = loaded.problems.clone()
+    faults.append_move(move problems)
+    Served {
+        warned: [p.note(place) for p in faults],
+        brought: .{ servers: all.map { each => each.server.clone() }, barred: chord.servers.barred("fake", loaded.layers, text_at(root, "args").contains("--no-mcp-servers"), .None) },
+        servers: .{ all: all.map { each => chord.servers.Defined { from: chord.settings.shown_path(each.from, place), ..each.clone() } }, lost: lost.map { each => chord.servers.Lost { from: chord.settings.shown_path(each.from, place), count: each.count } } },
+    }
+}
+
+/// The transports it says it takes: http and sse unless `takes` says otherwise.
+fn Saved.transports(s: Saved) -> str {
+    let takes = (s.does("takes") ?? "http.sse").split(".")
+    "\"mcpCapabilities\":{${std.text.join(["\"$each\":${takes.contains(each)}" for each in ["http", "sse", "acp"]], ",")}}"
+}
+
+test "shots: /mcp with every server a file can name, at every size, is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("mcp", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the other half of the shots of /mcp is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("mcp", { _ => true }, 1, 2)?) == "" }
+}
+
+test "shots: a fork that is opened again shows where it parted" {
+    provide { std.sys.Host } { assert told_of(differing("fork", { _ => true })?) == "" }
+}

@@ -1,0 +1,567 @@
+// What the agent asks and waits for: permissions, forms and links, plans. Nothing but the person's own choice allows, accepts or takes
+// anything, and each request has one answer.
+namespace chord.session
+
+fn Session.permission(mut s: Session, ask: u64, params: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    if chord.acp.wrong_permission(params) is .Some(why) { return s.refuse(ask, chord.acp.Fault.invalid_params(why), mut out) }
+    let .Some(p) = params else { return }
+    let .Some(call) = p.get("toolCall") else { return }
+    let .Some(options) = p.get("options") else { return }
+    let review: Option<chord.transcript.Review> = .None
+    let deadline_at: Option<f64> = .None
+    if p.get("_meta") is .Some(meta) {
+        if meta.get("chord/permission") is .Some(filed) {
+            review = review_in(filed)
+            deadline_at = deadline_in(filed)
+        }
+    }
+    s.peer.hold(ask)
+    let place = s.place()
+    if s.spec.who is .Nobody { allows } { if !(place is .Unheard) { return s.decide(ask, p, allows, now, mut out) } }
+    let is_shown = s.is_drawn(place)
+    let wait = Wait {
+        id: s.next_wait,
+        from: text_of(p, "sessionId") ?? "",
+        call: chord.transcript.asked_call(call),
+        options: choices(options),
+        review: move review,
+        deadline_at,
+        since: now,
+        place: move place,
+        is_shown,
+        params: if s.spec.for_client().is_some() { chord.json.written(p) } else { "" },
+        ask,
+    }
+    s.put_permission(move wait, now, mut out)
+}
+
+/// A permission waits from now on.
+fn Session.put_permission(mut s: Session, move wait: Wait, now: Now, mut out: Vec<Act>) {
+    s.next_wait += 1
+    if wait.place is .Between { .. } { s.hold() }
+    if wait.is_shown {
+        if !s.shows_wait() {
+            if s.transcript.turn is .Idle { s.transcript.held = s.stamp() }
+            // One in a turn waits as long as that runs, and goes on so once it is over. The person began no cycle of the agent's.
+            s.waiting_since = if s.transcript.turn is .Running { since, .. } { if wait.place is .InTurn { .. } { since } else { now.ms } } else { now.ms }
+        }
+        s.recount()
+        if wait.review is .Some(review) {
+            if wait.from == s.id { s.transcript.reviewed(wait.call.id, review.clone()) } else { s.transcript.reviewed_under(wait.from, wait.call.id, review) }
+        }
+    }
+    // A client is asked also where the window would draw no box.
+    if wait.is_shown || s.spec.for_client().is_some() && !(wait.place is .Unheard) { out.push(.Tell { news: .Asked { wait: wait.id } }) }
+    if !(wait.place is .Unheard) { s.mark(.Asked { wait: wait.id, ask: .Permission { title: if wait.call.title.is_empty() { .None } else { .Some(wait.call.title.clone()) } } }) }
+    s.waits.push(move wait)
+}
+
+/// chord asks the person itself, while a turn of chord's goes on: with none there is nobody it is asked for.
+fn Session.ask_own(mut s: Session, title: str, save: Save, now: Now, mut out: Vec<Act>) {
+    if !(s.spec.who is .Person) && s.spec.for_client().is_none() || !(s.phase is .Ready) || s.shut_at.is_some() || s.is_left || !s.has_id || s.turn.is_none() { return }
+    let options: Vec<chord.transcript.Choice> = [chord.transcript.Choice { id: each.id.clone(), name: each.name.clone(), kind: each.kind.clone() } for each in save.ways]
+    options.push(chord.transcript.Choice { id: save.no.clone(), name: "No, ${save.escape}", kind: "reject_once" })
+    let place = s.place()
+    let is_shown = s.is_drawn(place)
+    s.is_roused = true
+    // What a client is asked to agree to, which it can see nowhere else.
+    let params = if s.spec.for_client().is_some() {
+        let offered = options.map { each => "{\"optionId\":${chord.json.encoded(each.id)},\"name\":${chord.json.encoded(each.name)},\"kind\":${chord.json.encoded(each.kind)}}" }
+        "{\"sessionId\":${chord.json.encoded(s.id)},\"toolCall\":{\"toolCallId\":${chord.json.encoded(save.asked)},\"title\":${chord.json.encoded(title)},\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(save.detail)}}}]},\"options\":[${std.text.join(offered, ",")}]}"
+    } else { "" }
+    s.put_permission(Wait { id: s.next_wait, from: s.id.clone(), call: chord.transcript.ToolCall.new("", title), options: move options, review: .None, deadline_at: .None, since: now, place: move place, is_shown, params: move params, ask: NO_ASK, save: .Some(save.clone()) }, now, mut out)
+}
+
+/// No request of the agent's has this number, so the agent hears nothing of what is answered to it.
+priv const NO_ASK: u64 = 0
+
+/// A permission that no session asks for, to show its box alone.
+pub fn Wait.of_nobody(move call: chord.transcript.ToolCall, move options: Vec<chord.transcript.Choice>) -> Wait {
+    Wait { id: 1, from: "", call: move call, options: move options, review: .None, deadline_at: .None, since: Now { ms: 0, wall: 0 }, place: .InTurn { turn: "" }, is_shown: true, ask: NO_ASK }
+}
+
+/// Takes questions of chord's own back, as never answered.
+fn Session.drop_own(mut s: Session, now: Now, mut out: Vec<Act>, is_it: |Save| -> bool) { if s.take_own(mut out, { save => is_it(save) }) { s.release(now, mut out) } }
+
+/// The same where what waited for the answer goes on by itself. Whether there was one.
+fn Session.take_own(mut s: Session, mut out: Vec<Act>, is_it: |Save| -> bool) -> bool {
+    let has_gone = false
+    while s.take_wait({ w => if w.save is .Some(save) { is_it(save) } else { false } }) is .Some(wait) {
+        has_gone = true
+        s.up(.Settled { wait: wait.id }, mut out)
+        s.mark_settled(wait)
+    }
+    has_gone
+}
+
+/// A form or a link goes to the client as it is, and past the session: it holds nothing and no record has it. Who asks, the server looks at.
+fn Session.pass_form(mut s: Session, ask: u64, params: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    s.peer.hold(ask)
+    s.pass(Wait { id: s.next_wait, from: text_of(params, "sessionId") ?? "", call: chord.transcript.ToolCall.new("", ""), options: [], review: .None, deadline_at: .None, since: now, place: .Aside, is_shown: false, params: chord.json.written(params), of: .Form, ask }, mut out)
+}
+
+/// A form or a link for the person, an input from here on. One asked while no turn of chord's runs waits between turns, and holds the queue.
+/// One that is neither, or that comes when nobody could see it, is cancelled.
+fn Session.put_input(mut s: Session, ask: u64, params: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    let mode = text_of(params, "mode") ?? ""
+    if mode != "form" && mode != "url" || !s.has_id || s.phase is .Closing { return s.reply(ask, NO_FORM, mut out) }
+    s.peer.hold(ask)
+    let place = s.place()
+    let from = text_of(params, "sessionId") ?? ""
+    let is_between = place is .Between { .. }
+    let input = chord.transcript.Input.of(params, if is_between && !from.is_empty() && from != s.id { .Some(from.clone()) } else { .None })
+    let is_shown = s.is_drawn(place)
+    s.keep_input(s.stamp(), s.next_wait, input, is_between)
+    if is_shown { s.transcript.input_asked(input) }
+    s.put_asked(Wait { id: s.next_wait, from: move from, call: chord.transcript.ToolCall.new("", ""), options: [], review: .None, deadline_at: .None, since: now, place: move place, is_shown, params: if s.spec.for_client().is_some() { chord.json.written(params) } else { "" }, of: .Input { input: move input }, ask }, mut out)
+}
+
+/// An input waits from now on.
+priv fn Session.put_asked(mut s: Session, move wait: Wait, mut out: Vec<Act>) {
+    if wait.place is .Between { .. } { s.hold() }
+    // Dart tells of each, drawn or not.
+    if wait.of is .Input { input } { s.mark(.Asked { wait: wait.id, ask: .Input { message: input.message.clone(), is_link: input.kind is .Link { .. } } }) }
+    s.next_wait += 1
+    s.is_roused = true
+    if wait.is_shown || s.spec.for_client().is_some() { out.push(.Tell { news: .Asked { wait: wait.id } }) }
+    s.waits.push(move wait)
+}
+
+/// The task `id` asks, and the person is to answer it here: `its` is what its session has of it. `from` is "" there where no subagent of its own asks.
+fn Session.ask_for_task(mut s: Session, id: str, its: Wait, now: Now, mut out: Vec<Act>) {
+    let place = s.place()
+    let is_shown = s.is_drawn(place)
+    let wait = Wait { id: s.next_wait, from: if its.from.is_empty() { id.clone() } else { its.from.clone() }, since: now, place: move place, is_shown, ask: its.id, task: id.clone(), ..its.clone() }
+    if its.of is .Input { input } {
+        let asked = chord.transcript.Input { task: .Some(id.clone()), ..input.clone() }
+        s.keep_input(s.stamp(), s.next_wait, asked, false)
+        s.transcript.input_asked_under(id, asked)
+        wait.from = id.clone()
+        wait.is_shown = true
+        wait.of = .Input { input: move asked }
+        return s.put_asked(move wait, mut out)
+    }
+    s.put_permission(move wait, now, mut out)
+}
+
+/// The task waits for no answer to these any more.
+fn Session.let_go_of(mut s: Session, now: Now, mut out: Vec<Act>, is_it: |Wait| -> bool) {
+    let has_gone = false
+    while s.take_wait({ w => is_it(w) }) is .Some(wait) {
+        has_gone = true
+        s.lapse(wait, now)
+        s.up(.Settled { wait: wait.id }, mut out)
+        s.mark_settled(wait)
+    }
+    if has_gone { s.release(now, mut out) }
+}
+
+/// An agent's plan goes to the client as a permission, and to the person as itself. With nobody there, for another session, with no turn of
+/// chord's that still goes on, or about a call the turn has not told of, nobody is asked, and it is not taken.
+fn Session.planned(mut s: Session, ask: u64, method: str, params: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    let .Some(plan) = chord.acp.Plan.of(method, params) else { return s.reply(ask, chord.acp.NO_PLAN, mut out) }
+    let is_its = plan.session.is_none() || plan.session == .Some(s.id.clone())
+    let goes_on = if s.turn is .Some(turn) { turn.end.is_none() && !turn.is_sealed } else { false }
+    if s.spec.who is .Nobody { .. } || s.phase is .Closing || !is_its || !goes_on || !s.told_calls.contains(plan.call) { return s.reply(ask, chord.acp.NO_PLAN, mut out) }
+    s.peer.hold(ask)
+    let turn = s.stamp()
+    s.keep_plan(turn, s.next_wait, plan)
+    let is_shown = s.spec.who is .Person
+    if is_shown { s.transcript.plan_asked(plan) }
+    if s.spec.for_client().is_none() { return s.pass(Wait { id: s.next_wait, from: plan.session.clone() ?? "", call: chord.transcript.ToolCall.new("", ""), options: [], review: .None, deadline_at: .None, since: now, place: .InTurn { turn: move turn }, is_shown, of: .Plan { plan: move plan }, ask }, mut out) }
+    let options = plan.options().map { each => chord.transcript.Choice { id: each.0.clone(), name: each.1.clone(), kind: each.2.clone() } }
+    s.pass(Wait { id: s.next_wait, from: plan.session.clone() ?? "", call: chord.transcript.ToolCall.new(plan.call, plan.name ?? ""), options: move options, review: .None, deadline_at: .None, since: now, place: .InTurn { turn: move turn }, is_shown, params: plan.permission(s.id), of: .Plan { plan: move plan }, ask }, mut out)
+}
+
+priv fn Session.pass(mut s: Session, move wait: Wait, mut out: Vec<Act>) {
+    s.next_wait += 1
+    s.is_roused = true
+    out.push(.Tell { news: .Asked { wait: wait.id } })
+    s.waits.push(move wait)
+}
+
+/// The turn is asked to stop: nobody can take its plans any more. The agent hears that after the word to stop, with the other answers.
+fn Session.settle_plans(mut s: Session, mut out: Vec<Act>) {
+    for i in 0..s.waits.len() {
+        if !(s.waits[i].of is .Plan { .. }) { continue }
+        s.settle_plan(s.waits[i].clone(), .Cancelled)
+        s.waits[i].is_settled = true
+        s.up(.Settled { wait: s.waits[i].id }, mut out)
+    }
+}
+
+/// The turn is over, and the plans that are open are not taken.
+fn Session.cancel_plans(mut s: Session, now: Now, mut out: Vec<Act>) {
+    for each in std.mem.replace(mut s.waits, []) {
+        if each.of is .Plan { .. } {
+            let it = each.clone()
+            if !it.is_settled {
+                s.settle_plan(it, .Cancelled)
+                s.up(.Settled { wait: it.id }, mut out)
+                it.is_settled = true
+            }
+            s.dismiss(it, now, mut out)
+        } else { s.waits.push(each.clone()) }
+    }
+}
+
+/// The plan reads so where its call is drawn, and in the record.
+priv fn Session.settle_plan(mut s: Session, wait: Wait, answer: chord.acp.PlanAnswer) {
+    let .Plan { plan } = wait.of else { return }
+    if wait.is_shown { s.transcript.plan_settled(plan, answer) }
+    s.keep_plan_end(wait, answer)
+}
+
+/// An input reads so in the transcript, under the turn it was asked in, and in the record, which has a word of its own for one taken back.
+priv fn Session.settle_input(mut s: Session, wait: Wait, outcome: chord.transcript.Outcome, content: Option<chord.forms.Content>, is_withdrawn: bool = false) {
+    let .Input { input } = wait.of else { return }
+    let turn = wait.turn() ?? s.stamp()
+    if wait.is_shown { if wait.task.is_empty() { s.transcript.input_settled(turn, input, outcome, content) } else { s.transcript.input_settled_under(wait.task, turn, input, outcome, content) } }
+    let how = match outcome { .Accepted => "accepted", .Declined => "declined", .Cancelled => if is_withdrawn { "withdrawn" } else { "cancelled" }, .TimedOut => "timed_out" }
+    s.keep_input_end(turn, wait.id, input, how, content)
+}
+
+/// How an input or a plan ends without the person's word: never as a yes. Of a session that was left it stays open, on the screen and in
+/// the record.
+fn Session.lapse(mut s: Session, wait: Wait, now: Now) {
+    if s.is_left || wait.is_settled { return }
+    match wait.of {
+        .Input { input } => s.settle_input(wait, if input.has_run_out(now.ms - wait.since.ms) { .TimedOut } else { .Cancelled }, .None, true),
+        .Plan { .. } => s.settle_plan(wait, .Withdrawn),
+        .Permission | .Form => {},
+    }
+}
+
+/// The person's answer to an input.
+fn Session.answer_input(mut s: Session, id: u64, reply: Reply, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() && !s.is_put() { return }
+    let .Some(wait) = s.take_wait({ w => w.id == id && w.of is .Input { .. } }) else { return }
+    s.mark_settled(wait)
+    match reply {
+        .Accept { content } => s.settle_input(wait, .Accepted, content),
+        .Decline => s.settle_input(wait, .Declined, .None),
+        .Cancel => s.settle_input(wait, .Cancelled, .None),
+    }
+    if wait.task.is_empty() { s.reply(wait.ask, reply.json(), mut out) } else { out.push(.Tell { news: .Passed { task: wait.task.clone(), wait: wait.ask, answer: .Input { reply: reply.clone() } } }) }
+    s.release(now, mut out)
+}
+
+/// The person's answer to a plan.
+fn Session.answer_plan(mut s: Session, id: u64, answer: chord.acp.PlanAnswer, now: Now, mut out: Vec<Act>) {
+    let .Some(wait) = s.take_wait({ w => w.id == id && w.of is .Plan { .. } && !w.is_settled }) else { return }
+    s.settle_plan(wait, answer)
+    if wait.of is .Plan { plan } { s.reply(wait.ask, plan.respond(answer), mut out) }
+    s.release(now, mut out)
+}
+
+/// What the client said to a form or a link, in JSON: one of ACP's three answers as it came.
+fn Session.fill_in(mut s: Session, id: u64, answer: str, mut out: Vec<Act>) {
+    if s.take_wait({ w => w.id == id && w.of is .Form }) is .Some(wait) { s.reply(wait.ask, answer, mut out) }
+}
+
+/// The answer to a request that nobody decided on.
+priv fn Wait.no_answer(w: Wait) -> str {
+    match w.of {
+        .Permission => DISMISSED,
+        .Form | .Input { .. } => NO_FORM,
+        .Plan { .. } => chord.acp.NO_PLAN,
+    }
+}
+
+/// Answers a permission with nobody there: a yes only where the person's flag gives it, whichever session the agent asks in the name of,
+/// as a subagent may ask before it is announced. Not with a safety review filed beside the request, not even one chord cannot read.
+/// Once the turn is over the answer is `cancelled`, though what is told is, as in the Dart app, what it would have been before.
+priv fn Session.decide(mut s: Session, ask: u64, params: std.json.DocNode, allows: bool, now: Now, mut out: Vec<Act>) {
+    let options: Vec<chord.transcript.Choice> = if params.get("options") is .Some(all) { choices(all) } else { [] }
+    let yes: Option<chord.transcript.Choice> = if allows && !has_review(params) { of_kinds(options, "allow_once", "allow_always") } else { .None }
+    if params.get("toolCall") is .Some(call) { out.push(.Tell { news: .Decided { is_allowed: yes.is_some(), title: text_of(call, "title"), call: text_of(call, "toolCallId") ?? "" } }) }
+    let picked: Option<chord.transcript.Choice> = if yes.is_some() { yes.clone() } else { refusing(options) }
+    s.reply(ask, if s.is_leaving() { DISMISSED } else { outcome_of(picked) }, mut out)
+    s.release(now, mut out)
+}
+
+/// Whether nobody is there and the one turn is over: chord is about to let the agent go, though it may not have begun to.
+fn Session.is_leaving(s: Session) -> bool { s.spec.who is .Nobody { .. } && s.prompts > 0 && s.turn.is_none() }
+
+priv fn has_review(params: std.json.DocNode) -> bool {
+    let .Some(meta) = params.get("_meta") else { return false }
+    let .Some(filed) = meta.get("chord/permission") else { return false }
+    if filed.get("review") is .Some(review) { !review.is_null() } else { false }
+}
+
+priv fn Session.place(s: Session) -> Place {
+    if !s.has_id { return .Unheard }
+    if s.turn.is_some() { .InTurn { turn: s.stamp() } } else { .Between { turn: s.stamp() } }
+}
+
+/// Whether the Dart app draws a box for a request there: not while a turn is being cancelled, and not in an
+/// interrupted turn that the screen no longer shows, as a prompt from elsewhere ran beside it and is over; nor in one that the agent
+/// began itself while the turn it was to go into still runs.
+priv fn Session.is_drawn(s: Session, place: Place) -> bool {
+    match place {
+        .Unheard | .Aside => false,
+        .Between { .. } => true,
+        .InTurn { turn } => if s.transcript.turn is .Running { turn: running, .. } { running == turn } else { false },
+    }
+}
+
+priv fn choices(options: std.json.DocNode) -> Vec<chord.transcript.Choice> {
+    let out: Vec<chord.transcript.Choice> = []
+    let it = options.elems()
+    while it.next(options) is .Some(each) { out.push(chord.transcript.Choice { id: text_of(each, "optionId") ?? "", name: text_of(each, "name") ?? "", kind: text_of(each, "kind") ?? "" }) }
+    out
+}
+
+/// What the agent files beside its request. What of it is not sound is left out by itself.
+priv fn review_in(filed: std.json.DocNode) -> Option<chord.transcript.Review> {
+    let .Some(review) = filed.get("review") else { return .None }
+    let (.Some(outcome), .Some(reason)) = (text_of(review, "outcome"), text_of(review, "reason")) else { return .None }
+    if outcome != "caution" && outcome != "incomplete" && outcome != "failed" { return .None }
+    .Some(chord.transcript.Review { outcome: move outcome, reason: move reason })
+}
+
+priv fn deadline_in(filed: std.json.DocNode) -> Option<f64> {
+    let .Some(deadline) = filed.get("deadlineAt") else { return .None }
+    if !deadline.is_number() { return .None }
+    let at = deadline.as_f64() ?? -1.0
+    if at.is_finite() && at >= 0.0 { .Some(at) } else { .None }
+}
+
+/// The turn it was asked in, or after.
+priv fn Wait.turn(w: Wait) -> Option<str> {
+    match w.place {
+        .InTurn { turn } => .Some(turn.clone()),
+        .Between { turn } => .Some(turn.clone()),
+        .Unheard | .Aside => .None,
+    }
+}
+
+/// Whether a request holds the queue.
+pub fn Session.waits_between(s: Session) -> bool {
+    for w in s.waits { if w.place is .Between { .. } { return true } }
+    false
+}
+
+/// Whether `entry` is a compaction that no row tells of. With no turn running a request that is shown holds
+/// one open, though the working line then tells of the request alone.
+pub fn Session.hides(s: Session, entry: chord.transcript.Entry) -> bool {
+    if s.transcript.is_said_by_turn(entry) { return true }
+    let .Compaction { compaction } = entry.body else { return false }
+    s.transcript.turn is .Idle && compaction.is_under_way() && s.shows_wait() && (compaction.is_unasked || entry.turn == s.transcript.held)
+}
+
+/// Whether a request of its own agent's is open: what a task asks holds nothing back that is to go into the turn.
+fn Session.asks_itself(s: Session) -> bool { s.waits.any({ w => w.place.holds() && w.task.is_empty() }) }
+
+/// Every row of the queue says that it waits for an answer.
+priv fn Session.hold(mut s: Session) { for i in 0..s.queue.len() { if s.queue[i].stand is .Next { s.stand_as(i, .AfterAnswer) } } }
+
+/// The row says so from now on.
+fn Session.stand_as(mut s: Session, i: u64, stand: Stand) {
+    s.queue[i].stand = stand
+    s.mark_queued(s.queue[i].clone())
+}
+
+/// No row says so any more. As in the Dart app this happens at certain moments, with no request that holds the
+/// queue open, and not whenever the last such request is over: a row can go on saying it.
+fn Session.unhold(mut s: Session) { for i in 0..s.queue.len() { if s.queue[i].stand is .AfterAnswer { s.stand_as(i, .Next) } } }
+
+/// Whether the person sees a permission. An input or a plan changes nothing of how the turn is told.
+fn Session.shows_wait(s: Session) -> bool { s.waits.any({ w => w.is_shown && w.is_permission() }) }
+
+/// The request in front of the others: the first permission, but a plan before one that was asked after it; then the oldest plan, then the
+/// oldest input.
+pub fn Session.in_front(s: Session) -> Option<u64> {
+    let permission = s.first_shown({ w => w.is_permission() })
+    let plan = s.first_shown({ w => w.of is .Plan { .. } && !w.is_settled })
+    if plan is .Some(p) { if permission is .Some(first) { return .Some(std.num.min(p, first)) } }
+    if permission.is_some() { return permission }
+    if plan.is_some() { return plan }
+    s.first_shown({ w => w.of is .Input { .. } })
+}
+
+/// They are in the order they were asked in.
+priv fn Session.first_shown(s: Session, is_it: |Wait| -> bool) -> Option<u64> {
+    for i in 0..s.waits.len() { if s.waits[i].is_shown && is_it(s.waits[i]) { return .Some(i) } }
+    .None
+}
+
+/// A second request in a cycle that took over from a turn with one open: the Dart app goes on counting the
+/// seconds from that turn's start.
+priv fn Session.recount(mut s: Session) {
+    let is_second = s.shows_wait()
+    if s.cycle is .Some(cycle) {
+        if cycle.after is .Some(since) {
+            if is_second { s.transcript.counted_from(since) }
+            else { s.cycle = .Some(Cycle { id: cycle.id.clone(), is_remote: cycle.is_remote }) }
+        }
+    }
+}
+
+/// What a turn that is over leaves open waits between turns from now on.
+fn Session.leave_open(mut s: Session, turn: str) {
+    let has_left = false
+    for i in 0..s.waits.len() {
+        // A task's was asked under whatever ran, and outlives that.
+        let is_its = if s.waits[i].place is .InTurn { turn: asked } { asked == turn || !s.waits[i].task.is_empty() } else { false }
+        if is_its {
+            s.waits[i].place = .Between { turn: turn.clone() }
+            has_left = true
+        }
+    }
+    if has_left { s.hold() }
+}
+
+/// An option that was not offered is no answer: it dismisses the request. `None` picks what refuses it: once,
+/// else for good, else a dismissal. An id that the agent gave to a yes and to a no is never sent.
+fn Session.answer(mut s: Session, id: u64, option: Option<str>, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() && !s.is_put() { return }
+    let .Some(wait) = s.take_wait({ w => w.id == id && !(w.place is .Unheard) && w.of is .Permission | .Plan { .. } }) else { return }
+    s.mark_settled(wait)
+    if wait.of is .Plan { plan } {
+        let answer = plan.chosen(option)
+        s.settle_plan(wait, answer)
+        s.reply(wait.ask, plan.respond(answer), mut out)
+        return s.release(now, mut out)
+    }
+    let picked: Option<chord.transcript.Choice> = if option is .Some(chosen) { chosen_in(wait.options, chosen) } else { refusing(wait.options) }
+    // The row of the call says what was answered, so the transcript has no entry of it.
+    if wait.save is .Some(save) {
+        out.push(.Tell { news: .Picked { asked: save.asked.clone(), way: if picked is .Some(its) { if save.ways.any({ each => each.id == its.id }) { .Some(its.id.clone()) } else { .None } } else { .None } } })
+        return s.release(now, mut out)
+    }
+    if wait.is_shown {
+        // The person refused without choosing: the entry names no option.
+        let shown: Option<chord.transcript.Choice> = if option.is_some() { picked.clone() } else { .None }
+        let turn = wait.turn() ?? s.stamp()
+        if wait.from == s.id { s.transcript.permitted(turn, wait.call.title, move shown, wait.review.clone()) } else { s.transcript.permitted_under(wait.from, turn, wait.call.title, shown, wait.review) }
+    }
+    if wait.task.is_empty() { s.reply(wait.ask, outcome_of(picked), mut out) } else { out.push(.Tell { news: .Passed { task: wait.task.clone(), wait: wait.ask, answer: .Option { option: option.clone() } } }) }
+    s.release(now, mut out)
+}
+
+priv fn outcome_of(picked: Option<chord.transcript.Choice>) -> str { if picked is .Some(o) { "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":${chord.json.encoded(o.id)}}}" } else { DISMISSED } }
+
+priv fn chosen_in(options: Vec<chord.transcript.Choice>, id: str) -> Option<chord.transcript.Choice> {
+    let sides = sides_of(options)
+    first(options, { o => o.id == id && is_one_sided(sides, id) })
+}
+
+priv fn refusing(options: Vec<chord.transcript.Choice>) -> Option<chord.transcript.Choice> { of_kinds(options, "reject_once", "reject_always") }
+
+/// The first option of the one kind, else of the other, whose id says that alone.
+priv fn of_kinds(options: Vec<chord.transcript.Choice>, kind: str, other: str) -> Option<chord.transcript.Choice> {
+    let sides = sides_of(options)
+    if first(options, { o => o.kind == kind && is_one_sided(sides, o.id) }) is .Some(found) { return .Some(found) }
+    first(options, { o => o.kind == other && is_one_sided(sides, o.id) })
+}
+
+/// What an option does. `Mixed` is said of an id whose options do not all do the same.
+@derive(Copy, Eq)
+priv enum Side { Yes, No, Unsaid, Mixed }
+
+/// The side of every id, each option looked at once: a request can offer very many.
+priv fn sides_of(options: Vec<chord.transcript.Choice>) -> Map<str, Side> {
+    let out: Map<str, Side> = Map.new()
+    for each in options {
+        let its = side(each.kind)
+        let known = out.get_cloned(each.id) ?? its
+        out.insert(each.id.clone(), if known == its { its } else { .Mixed })
+    }
+    out
+}
+
+priv fn is_one_sided(sides: Map<str, Side>, id: str) -> bool { sides.get_cloned(id) != .Some(.Mixed) }
+
+priv fn side(kind: str) -> Side {
+    match kind {
+        "allow_once" | "allow_always" => .Yes,
+        "reject_once" | "reject_always" => .No,
+        _ => .Unsaid,
+    }
+}
+
+priv fn first(options: Vec<chord.transcript.Choice>, is_it: |chord.transcript.Choice| -> bool) -> Option<chord.transcript.Choice> {
+    for each in options { if is_it(each) { return .Some(each.clone()) } }
+    .None
+}
+
+/// The agent takes a request back; it is owed an answer all the same.
+fn Session.withdrawn(mut s: Session, ask: u64, now: Now, mut out: Vec<Act>) {
+    let taken = s.take_wait({ w => w.ask == ask && w.task.is_empty() })
+    s.reply(ask, if taken is .Some(wait) { wait.no_answer() } else { DISMISSED }, mut out)
+    if taken is .Some(wait) { if !(wait.place is .Unheard) {
+        s.lapse(wait, now)
+        s.up(.Settled { wait: wait.id }, mut out)
+        s.mark_settled(wait)
+        if wait.place.holds() { s.release(now, mut out) }
+    } }
+}
+
+priv fn Session.take_wait(mut s: Session, is_it: |Wait| -> bool) -> Option<Wait> {
+    for i in 0..s.waits.len() {
+        if is_it(s.waits[i]) {
+            let taken = s.waits.remove(i) catch { NotFound { .. } => return .None }
+            return .Some(move taken)
+        }
+    }
+    .None
+}
+
+/// Once no request is open what waited for the answers goes, after the agent has fallen silent. A second
+/// answer counts anew; a turn that settles sends the queue on itself.
+fn Session.release(mut s: Session, now: Now, mut out: Vec<Act>) {
+    s.is_roused = true
+    if s.asks_itself() { return }
+    if s.turn.is_some() { return s.tell_held() }
+    if s.waits_between() { return }
+    s.unhold()
+    if !s.has_queued() { return }
+    if s.quiet is .Some(quiet) { if quiet.after != .Answer { return } }
+    s.wait_quiet(.Answer, now)
+}
+
+/// The requests of this session and then of each subagent of its are dismissed. One in the name of a session
+/// nobody knows stays, as in the Dart app, and a permission is not drawn from now on where the turn on the screen is the one that
+/// is stopped.
+fn Session.withdraw_known(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.waits.is_empty() { return }
+    let waits = std.mem.replace(mut s.waits, [])
+    s.dismiss_from(waits, s.id.clone(), now, mut out)
+    for agent in s.agents.items() { s.dismiss_from(waits, agent, now, mut out) }
+    let is_hidden = s.transcript.turn is .Cancelling { .. }
+    for each in waits {
+        // Cursor's names no session.
+        if each.is_settled && each.from.is_empty() {
+            s.dismiss(each, now, mut out)
+            continue
+        }
+        if each.from == s.id || s.agents.contains(each.from) { continue }
+        let left = each.clone()
+        left.is_shown = left.is_shown && !(is_hidden && left.is_permission())
+        s.waits.push(move left)
+    }
+}
+
+priv fn Session.dismiss_from(mut s: Session, waits: Vec<Wait>, from: str, now: Now, mut out: Vec<Act>) { for each in waits { if each.from == from { s.dismiss(each, now, mut out) } } }
+
+priv fn Session.dismiss(mut s: Session, wait: Wait, now: Now, mut out: Vec<Act>) {
+    s.lapse(wait, now)
+    s.reply(wait.ask, wait.no_answer(), mut out)
+    if !(wait.place is .Unheard) && !wait.is_settled {
+        s.up(.Settled { wait: wait.id }, mut out)
+        s.mark_settled(wait)
+    }
+}
+
+/// The session was left and its agent is to stop. Behind a client the forms and plans have their answer only when it does, as in the Dart app.
+fn Session.withdraw_as_left(mut s: Session, mut out: Vec<Act>) {
+    if s.spec.for_client().is_none() { return s.withdraw_all(mut out) }
+    for each in std.mem.replace(mut s.waits, []) { if !each.is_permission() { s.waits.push(each.clone()) } else if each.task.is_empty() { s.reply(each.ask, DISMISSED, mut out) } }
+}
+
+fn Session.withdraw_all(mut s: Session, mut out: Vec<Act>) {
+    let waits = std.mem.replace(mut s.waits, [])
+    // Those of its tasks go with them.
+    for each in waits { if each.task.is_empty() { s.reply(each.ask, each.no_answer(), mut out) } }
+}

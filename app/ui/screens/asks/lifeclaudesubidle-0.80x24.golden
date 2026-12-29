@@ -1,0 +1,70 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ main asks you 2 questions · between turns                                    │
+│                                                                              │
+│ ← ◉ Language   ○ Checks   ○ Submit →                                         │
+│                                                                              │
+│ Which language should helper scripts use?                                    │
+│                                                                              │
+│   1. Deno (TypeScript) (Recommended)                                         │
+│      Runs from source with inline npm: and jsr: imports, no package manager  │
+│   2. Python                                                                  │
+│      Only where a library has no JS or TS equivalent                         │
+│   … 2 more lines                                                             │
+│                                                                              │
+│ ctrl+x a to answer                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ● input · ctrl+x a to answer · 1 agent still running  Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-80 #b1b9f9
+4:0-1 #b1b9f9
+4:2-27 #b1b9f9 - bold
+4:28-43 - - dim
+4:79-80 #b1b9f9
+5:0-80 #b1b9f9
+6:0-1 #b1b9f9
+6:4-5 #b1b9f9
+6:6-14 - - bold
+6:79-80 #b1b9f9
+7:0-80 #b1b9f9
+8:0-1 #b1b9f9
+8:2-43 - - bold
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:7-77 - - dim
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:7-54 - - dim
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:4-18 - - dim
+14:79-80 #b1b9f9
+15:0-80 #b1b9f9
+16:0-1 #b1b9f9
+16:2-20 - - dim
+16:79-80 #b1b9f9
+17:0-80 #b1b9f9
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-30 #ffc107
+22:31-78 - - dim
+23:4-36 - - dim

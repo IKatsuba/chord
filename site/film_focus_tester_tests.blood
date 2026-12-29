@@ -1,0 +1,28 @@
+namespace site
+
+test "home: a still replacing a focused recording gives the page back its keys" {
+    let s = opened("/", 100, 60)
+    s.fetched("edit.80x20.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":80,\"rows\":20,\"frames\":[{\"at\":0,\"rows\":[]},{\"at\":3000,\"rows\":[]}]}")))
+    s.fit(100, 60)
+    s.keys("w")?
+    assert s.focus == .Film && s.film.player.is_playing()
+    s.fit(45, 60, 200)
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[\"alone\"]}]}")))
+    s.fit(45, 60, 500)
+    s.keys("end tab shift+tab shift+right")?
+    assert s.focus == .Page && s.film.pan == 0 && s.wake(500).is_none()
+    assert s.screen().any({ row => row.contains("EDIT · STILL") })
+    s.keys("f1")?
+    assert !s.screen().any({ row => row.trim().starts_with("tab ") || row.trim().starts_with("shift+tab ") || row.contains("play/pause") || row.contains(" pan") })
+}
+
+test "home: losing focus leaves a stepped and panned frame alone until a tap resumes it" {
+    let s = opened("/", 45, 60)
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[]},{\"at\":1000,\"rows\":[]},{\"at\":3000,\"rows\":[]}]}")))
+    s.fit(45, 60)
+    s.keys("w l shift+right tab h shift+left")?
+    assert s.focus == .Page && s.film.player.at == 1000 && s.film.pan == 6
+    s.keys("end")?
+    s.tap("► EDIT")
+    assert s.focus == .Film && s.film.player.is_playing() && s.film.player.at == 1000 && s.film.pan == 6
+}

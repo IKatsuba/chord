@@ -1,0 +1,223 @@
+/// The table under `/cost` of what the sessions of the window have spent. Nothing in it is cut: a cell that does not fit wraps within itself.
+namespace chord.ui
+
+/// A session of the window: `is_own` while an agent has it. `name` is that of an agent beside main, "" for a session of main's. `tasks` are those it started.
+/// Those of one `run` of a team stand together and make one row, named by `team`.
+pub struct SpendPart { pub agent: str, pub figure: Option<chord.session.Figure> = .None, pub is_own: bool = false, pub name: str = "", pub run: str = "", pub team: str = "", pub tasks: Vec<chord.session.TaskFigure> = [] }
+
+/// Parts added up. `missing` are those without a cost, main's by its agent; `providers` those whose running totals came
+/// without one, once each.
+priv struct Summed { figure: chord.session.Figure = chord.session.Figure {}, missing: Vec<str> = [], providers: Vec<str> = [] }
+
+/// A row of a task `is_under` that of the session which started it.
+priv struct SpendRow { name: str, cost: str, tokens: str, notes: Vec<str> = [], is_under: bool = false }
+
+/// The widths of the columns. `note` is what is left beside the figures, or less than nothing.
+@derive(Copy)
+priv struct Widths { all: u64, name: u64, cost: u64, tokens: u64, note: i64 }
+
+/// The least a note has beside the figures. With less it goes below them.
+priv const NOTE_LEAST: i64 = 20
+priv const HEADING: str = "This session"
+/// Ahead of a row that is under another.
+priv const UNDER: str = "  "
+
+priv fn summed(parts: [SpendPart], has_tasks: bool = true) -> Summed {
+    let out = Summed {}
+    let costed: u64 = 0
+    let estimated: u64 = 0
+    let is_partly = false
+    for part in parts {
+        let f = part.figure.clone() ?? chord.session.Figure {}
+        if f.cost is .Some(cost) {
+            out.figure.cost = .Some(chord.json.Number.plus(out.figure.cost ?? .Whole { n: 0 }, cost))
+            costed += 1
+            if f.share == .All { estimated += 1 }
+            if f.share == .Part { is_partly = true }
+        } else if f.totals.is_some() { if !out.providers.contains(part.agent) { out.providers.push(part.agent.clone()) } } else { out.missing.push(if part.name.is_empty() { part.agent.clone() } else { part.name.clone() }) }
+        if f.tokens is .Some(n) { out.figure.tokens = .Some(chord.json.Number.plus(out.figure.tokens ?? .Whole { n: 0 }, n)) }
+        out.figure.uncounted += f.uncounted
+        if !has_tasks { continue }
+        for task in part.tasks {
+            if task.is_running { continue }
+            let cost: Option<chord.session.Cost> = if task.cost is .Some(cost) { if cost.currency == chord.prices.CURRENCY { .Some(cost.clone()) } else { .None } } else { .None }
+            if cost is .Some(cost) {
+                out.figure.cost = .Some(chord.json.Number.plus(out.figure.cost ?? .Whole { n: 0 }, cost.amount))
+                costed += 1
+                if cost.is_estimated { estimated += 1 }
+            } else { out.missing.push(task.name.clone()) }
+            if task.tokens is .Some(n) { out.figure.tokens = .Some(chord.json.Number.plus(out.figure.tokens ?? .Whole { n: 0 }, n)) }
+        }
+    }
+    out.figure.share = if is_partly && estimated < costed { .Part } else { chord.session.share(estimated, costed) }
+    out
+}
+
+priv fn cost_text(f: chord.session.Figure) -> str { if f.cost is .Some(cost) { "${if f.share == .None { "" } else { "~" }}${chord.amounts.dollars(cost)}" } else { "not reported" } }
+
+priv fn spend_row(name: str, f: chord.session.Figure, notes: Vec<str>) -> SpendRow {
+    SpendRow { name: name.clone(), cost: cost_text(f), tokens: if f.tokens is .Some(n) { chord.amounts.grouped(n) } else { "—" }, notes: notes.clone() }
+}
+
+/// The rows of the tasks a session started, which is named where the row above is not its. A cost in another currency is shown, and in no sum.
+priv fn task_rows(part: SpendPart, mut rows: Vec<SpendRow>) {
+    let kind = if part.run.is_empty() { "task agent" } else { "task agent of ${part.name}" }
+    for task in part.tasks {
+        let name = one_line(task.name)
+        if task.is_running {
+            rows.push(SpendRow { name, cost: "—", tokens: "—", notes: ["$kind, running: counted when it ends"], is_under: true })
+            continue
+        }
+        let notes: Vec<str> = ["$kind, ended"]
+        let cost = "not reported"
+        if task.cost is .Some(its) {
+            cost = "${if its.is_estimated { "~" } else { "" }}${chord.amounts.money(its)}"
+            if its.is_estimated { notes.push("chord's estimate from its models' prices") }
+        }
+        rows.push(SpendRow { name, cost, tokens: if task.tokens is .Some(n) { chord.amounts.grouped(n) } else { "—" }, notes, is_under: true })
+    }
+}
+
+/// The row of a team's run, and those of the tasks of all of it.
+priv fn run_rows(parts: [SpendPart], mut rows: Vec<SpendRow>) {
+    let is_own = parts.any { each => each.is_own }
+    let each = ["${part.name} ${cost_text(part.figure.clone() ?? chord.session.Figure {})}" for part in parts]
+    rows.push(spend_row(one_line(parts[0].team), summed(parts, false).figure, ["team run${if is_own { "" } else { ", ended" }}: ${std.text.join(each, " · ")}"]))
+    for part in parts { task_rows(part, mut rows) }
+}
+
+/// What the figure of the session that is there says beside itself. Models are by their ids here.
+priv fn notes_of(f: chord.session.Figure, agent: str) -> Vec<str> {
+    let notes: Vec<str> = []
+    let (none, unpriced): (str, Vec<str>) = if f.totals is .Some(totals) { ("$agent's provider reports no cost; ", totals.unpriced.clone()) } else { ("", []) }
+    let all = std.text.join(unpriced, " and ")
+    if f.share == .All {
+        notes.push("${none}chord's estimate from ${if unpriced.is_empty() && f.models.len() == 1 { "${f.models[0]}'s price" } else { "its models' prices" }}${if unpriced.is_empty() { "" } else { "; no price for $all" }}")
+    } else if f.totals is .Some(totals) && f.cost.is_none() {
+        notes.push("${none}no price for ${if unpriced.is_empty() { totals.model.clone() ?? "its model" } else { all }}")
+    } else if f.share == .Part { notes.push("part chord's estimate") }
+    if f.uncounted > 0 && f.totals.is_none() { notes.push("${turns_of(f.uncounted)} not counted") }
+    notes
+}
+
+/// What all of it comes to, and what is not in that.
+priv fn total_row(parts: [SpendPart]) -> SpendRow {
+    let all = summed(parts)
+    let notes: Vec<str> = match all.figure.share { .None => [], .Part => ["part chord's estimate"], .All => ["chord's estimate"] }
+    if all.figure.uncounted > 0 { notes.push("${turns_of(all.figure.uncounted)} not counted") }
+    for agent in all.missing { notes.push("$agent not reported") }
+    for agent in all.providers { notes.push("$agent's provider reports no cost") }
+    let count: u64 = 0
+    for part in parts { for task in part.tasks { if task.is_running { count += 1 } } }
+    if count > 0 { notes.push("$count running") }
+    spend_row("Total", all.figure, notes)
+}
+
+/// The table's lines in `width` cells. The figures are never moved: the name has a third at most, and the note what is left.
+fn spend_table(parts: [SpendPart], width: u64) -> Vec<str> {
+    let rows: Vec<SpendRow> = []
+    for part in parts { if part.is_own && part.name.is_empty() {
+        let f = part.figure.clone() ?? chord.session.Figure {}
+        rows.push(spend_row("main", f, notes_of(f, part.agent)))
+        task_rows(part, mut rows)
+    } }
+    let before = [part.clone() for part in parts if !part.is_own && part.name.is_empty()]
+    if !before.is_empty() { rows.push(spend_row("before /clear", summed(before, false).figure, if before.len() > 1 { ["${before.len()} sessions"] } else { [] })) }
+    for part in before { task_rows(part, mut rows) }
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if part.name.is_empty() { continue }
+        if !part.run.is_empty() {
+            if i > 0 && parts[i - 1].run == part.run { continue }
+            let end = i + 1
+            while end < parts.len() && parts[end].run == part.run { end += 1 }
+            run_rows(parts[i..end], mut rows)
+            continue
+        }
+        let f = part.figure.clone() ?? chord.session.Figure {}
+        let notes: Vec<str> = [if part.is_own { "agent" } else { "agent, closed" }]
+        notes.append_move(notes_of(f, part.agent))
+        rows.push(spend_row(one_line(part.name), f, notes))
+        task_rows(part, mut rows)
+    }
+    rows.push(total_row(parts))
+    let (name, cost, tokens) = (HEADING.len(), "Cost".len(), "Tokens".len())
+    for each in rows {
+        name = std.num.max(name, (if each.is_under { UNDER.len() } else { 0 }) + cellkit.width.cells(each.name))
+        cost = std.num.max(cost, cellkit.width.cells(each.cost))
+        tokens = std.num.max(tokens, cellkit.width.cells(each.tokens))
+    }
+    let figures = 4 + cost + tokens
+    name = std.num.min(name, std.num.min(std.num.max(HEADING.len(), width / 3), std.num.max(width.saturating_sub(figures), 1)))
+    let w = Widths { all: width, name, cost, tokens, note: width.to_i64() - name.to_i64() - figures.to_i64() - 2 }
+    let out = [w.line(HEADING, "Cost", "Tokens")]
+    for each in rows { w.put(mut out, each) }
+    out
+}
+
+priv fn Widths.line(w: Widths, name: str, cost: str, tokens: str) -> str { "${padded(name, w.name)}  ${ahead(cost, w.cost)}  ${ahead(tokens, w.tokens)}" }
+
+priv fn gap(text: str, cells: u64) -> str { " ".repeat(cells.saturating_sub(cellkit.width.cells(text))) }
+priv fn ahead(text: str, cells: u64) -> str { "${gap(text, cells)}$text" }
+
+priv fn Widths.put(w: Widths, mut out: Vec<str>, row: SpendRow) {
+    let ahead_of = if row.is_under { UNDER } else { "" }
+    let names = ["$ahead_of$line" for line in cellkit.width.wrapped(row.name, std.num.max(w.name.saturating_sub(ahead_of.len()), 1))]
+    let note = one_line(std.text.join(row.notes, "; "))
+    let first = w.line(names[0], row.cost, row.tokens)
+    if w.note < NOTE_LEAST {
+        // From the row's second line on, where the costs begin: under the name it would read as a row of its own.
+        let below: Vec<str> = if note.is_empty() { [] } else { note_lines(note, w.all.saturating_sub(w.name + 2)) }
+        out.push(chord.json.trimmed_end(first))
+        for i in 1..std.num.max(names.len(), 1 + below.len()) {
+            let name = names.get_cloned(i) ?? ""
+            out.push(chord.json.trimmed_end(if i <= below.len() { "${padded(name, w.name)}  ${below[i - 1]}" } else { name }))
+        }
+        return
+    }
+    let notes: Vec<str> = if note.is_empty() { [] } else { note_lines(note, w.note.to_u64()) }
+    for i in 0..std.num.max(names.len(), notes.len()) {
+        let shown = if i == 0 { std.mem.replace(mut first, "") } else { w.line(names.get_cloned(i) ?? "", "", "") }
+        if i < notes.len() { shown.push("  ${notes[i]}") }
+        out.push(chord.json.trimmed_end(shown))
+    }
+}
+
+/// A note in lines of `cells`: broken after a `; ` or a ` · ` where it can be, and within a part only where that is too long by itself.
+priv fn note_lines(note: str, cells: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    for part in note_parts(note) {
+        if lines.len() > 0 {
+            let both = "${lines[lines.len() - 1]} $part"
+            if cellkit.width.cells(both) <= cells {
+                lines[lines.len() - 1] = both
+                continue
+            }
+        }
+        lines.append_cloned(cellkit.width.wrapped(part, std.num.max(cells, 1)))
+    }
+    lines
+}
+
+/// A note cut at each blank after a `;` or a `·`.
+priv fn note_parts(note: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let is_open = false
+    for word in note.split(" ") {
+        if is_open { parts[parts.len() - 1].push(" $word") } else { parts.push(word.clone()) }
+        is_open = !word.ends_with(";") && !word.ends_with("·")
+    }
+    parts
+}
+
+/// Every run of white space one blank.
+fn one_line(text: str) -> str {
+    let out = ""
+    let is_after = false
+    for c in chord.json.trimmed(text).chars() {
+        let is_blank = cellkit.width.is_js_space(c)
+        if !is_blank { std.text.push_scalar(mut out, c) } else if !is_after { out.push(" ") }
+        is_after = is_blank
+    }
+    out
+}

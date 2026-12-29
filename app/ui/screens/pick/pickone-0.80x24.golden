@@ -1,0 +1,55 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+
+
+
+
+                            ▀▄
+                            ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+                            ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+                            ▀▀
+                            v0.78.0 · fake · ~/work
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ Resume a session                                                           │
+ │ Pick one of fake's earlier sessions to open.                               │
+ │                                                                            │
+ │ ❯ 1. 1 hour ago  an earlier prompt                                         │
+ │                                                                            │
+ │ Enter to resume · Ctrl+a for all directories · Esc to quit                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+--- styles
+5:28-29 #befada #a4f4ce
+5:29-30 #96f1c7
+6:28-29 #8beec1
+6:29-30 #7cebba #63e5ad
+6:30-31 #6ee7b3 #55e1a7
+6:31-32 #47dea0
+6:34-53 #3fdc9c
+7:28-29 #3eda9b
+7:29-30 #49dea1 #38ce96
+7:30-31 #3dd89b #32c291
+7:31-32 #37cc95
+7:34-53 #3fdc9c
+8:28-29 #33c492 #27ae88
+8:29-30 #2db88d
+9:28-51 - - dim
+11:1-79 #b1b9f9
+12:1-2 #b1b9f9
+12:3-19 #b1b9f9 - bold
+12:78-79 #b1b9f9
+13:1-2 #b1b9f9
+13:3-47 - - dim
+13:78-79 #b1b9f9
+14:1-79 #b1b9f9
+15:1-79 #b1b9f9
+16:1-79 #b1b9f9
+17:1-2 #b1b9f9
+17:3-61 - - dim
+17:78-79 #b1b9f9
+18:1-79 #b1b9f9

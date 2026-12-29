@@ -1,0 +1,321 @@
+case 1
+  ctrl+m cannot be rebound, ignored
+  ctrl+i cannot be rebound, ignored
+  help:dismiss belongs in Help, not Select; ignored
+  session:previous went with tabs: chord runs one session, ignored
+  "+": "" is not a modifier, ignored
+  modelPicker:increaseEffort belongs in ModelPicker, not Scroll; ignored
+  ctrl+m cannot be rebound, ignored
+  says keybindings.json: 7 problems · ctrl+m cannot be rebound, ignored
+  + Context.Scroll ctrl+p: scroll:pageUp
+  + Context.Scroll ctrl+t b: scroll:top
+  + Context.Chat ctrl+k ctrl+k: chat:imagePaste
+  + Context.Chat ctrl+x ctrl+c: chat:submit
+  chat:submit enter | enter | ctrl + x ctrl + c
+  chat:imagePaste ctrl+v | ctrl + v | ctrl + k ctrl + k
+  scroll:pageUp pageup | pgup | shift + pgup | ctrl + p
+  scroll:top home | home | shift + home | ctrl + t b
+  palette  |  | 
+case 2
+  k: the action is not a name or null, ignored
+  "": no key, ignored
+  tab already bound to chat:steer, not to codeBlock:pick
+  says keybindings.json: 3 problems · k: the action is not a name or null, ignored
+  - Context.Global ctrl+p: app:commandPalette
+  + Context.Global ctrl+p: codeBlock:pick
+  + Context.Global ctrl+t: history:search
+  history:search ctrl+r | ctrl + r | ctrl + t
+  app:commandPalette none | 
+  codeBlock:pick ctrl+x b | ctrl + x b | ctrl + p
+  palette  |  | 
+case 3
+  selection:copy belongs in Selection, not ModelPicker; ignored
+  shift+pagedown already bound to scroll:pageDown, not to modelPicker:increaseEffort
+  says keybindings.json: 2 problems · selection:copy belongs in Selection, not ModelPicker; ignored
+  - Context.Chat esc: chat:cancel
+  + Context.HistorySearch y: historySearch:next
+  + Context.Chat ctrl+k ctrl+k: help:toggle
+  + Context.Chat esc: history:previous
+  + Context.ModelPicker ctrl+t a: modelPicker:decreaseEffort
+  chat:cancel none | 
+  history:previous up | ↑ | esc
+  help:toggle ? | ? | ctrl + k ctrl + k
+  historySearch:next ctrl+r | ctrl + r | y
+  modelPicker:decreaseEffort left | ← | ctrl + t a
+case 4
+  unknown action "chat:nope", ignored
+  session:new went with tabs: chord runs one session, ignored
+  "ctrl+": "" is not a key, ignored
+  says keybindings.json: 3 problems · unknown action "chat:nope", ignored
+  - Context.Scroll shift+pagedown: scroll:pageDown
+  + Context.Help j: help:dismiss
+  + Context.Help ?: help:dismiss
+  + Context.Help k: help:dismiss
+  + Context.CodeBlock ф: codeBlock:prompt
+  + Context.Scroll shift+pagedown: scroll:pageUp
+  + Context.Agents a: agents:close
+  + Context.Agents ctrl+c a: agents:close
+  + Context.Agents ctrl+v: agents:close
+  help:dismiss esc | esc | j | ? | k
+  agents:close x | x | a | ctrl + c a | ctrl + v
+  codeBlock:prompt r | r | ф
+  scroll:pageUp pageup | pgup | shift + pgup | shift + pgdn
+  scroll:pageDown pagedown | pgdn
+case 5
+  not valid JSON (Unexpected end of input); the file is ignored
+  says keybindings.json: not valid JSON (Unexpected end of input); the file is ignored
+case 6
+  "wheelup": the wheel always scrolls the transcript and cannot be bound, ignored
+  says keybindings.json: "wheelup": the wheel always scrolls the transcript and cannot be bound, ignored
+case 7
+  ctrl+p overlaps ctrl+p a (autocomplete:next), not bound to app:commandPalette
+  says keybindings.json: ctrl+p overlaps ctrl+p a (autocomplete:next), not bound to app:commandPalette
+  + Context.Autocomplete ctrl+p a: autocomplete:next
+  autocomplete:next down | ↓ | ctrl + p a
+  palette ctrl+p | ctrl+p | 
+case 8
+  confirm:no belongs in Confirmation, not Global; ignored
+  left already bound to modelPicker:decreaseEffort, not to history:search
+  ctrl+j already bound to chat:newline, not to app:commandPalette
+  esc already bound to chat:cancel, not to codeBlock:pick
+  ctrl+a already bound to select:toggleScope, not to codeBlock:pick
+  says keybindings.json: 5 problems · confirm:no belongs in Confirmation, not Global; ignored
+  - Context.Global ctrl+x a: session:attention
+  + Context.Global ctrl+x a: app:commandPalette
+  + Context.Global ctrl+t b: app:toggleTranscript
+  + Context.Global �: app:commandPalette
+  + Context.Global a: history:search
+  + Context.Global alt+1: history:search
+  app:toggleTranscript ctrl+o | ctrl + o | ctrl + t b
+  history:search ctrl+r | ctrl + r | a | alt + 1
+  app:commandPalette ctrl+p | ctrl + p | ctrl + x a | �
+  session:attention none | 
+  palette ctrl+p, ctrl+x a, � | ctrl+p, ctrl+x a, � | ctrl+p, ctrl+x a, �
+case 9
+  has no "bindings" list; the file is ignored
+  says keybindings.json: has no "bindings" list; the file is ignored
+case 10
+  "ctl+o": "ctl" is not a modifier, ignored
+  "": no key, ignored
+  ctrl+c cannot be rebound, ignored
+  ctrl+t a is bound twice in Chat; chat:cancel kept
+  ctrl+d cannot be rebound, ignored
+  ctrl+m cannot be rebound, ignored
+  says keybindings.json: 6 problems · "ctl+o": "ctl" is not a modifier, ignored
+  + Context.Select ctrl+k ctrl+k: select:cancel
+  + Context.Chat ctrl+t a: chat:cancel
+  + Context.Chat k: history:previous
+  + Context.Chat ctrl+t b: history:previous
+  + Context.Chat ctrl+x ctrl+c: chat:externalEditor
+  + Context.ModelPicker 1: modelPicker:increaseEffort
+  chat:cancel esc | esc | ctrl + t a
+  chat:externalEditor ctrl+g | ctrl + g | ctrl + x ctrl + c
+  history:previous up | ↑ | k | ctrl + t b
+  select:cancel esc | esc | ctrl + k ctrl + k
+  modelPicker:increaseEffort right | → | 1
+case 11
+  tab already bound to chat:steer, not to scroll:top
+  enter already bound to chat:submit, not to scroll:lineDown
+  ctrl+k ctrl+k already bound to chat:externalEditor, not to scroll:pageDown
+  esc already bound to chat:cancel, not to scroll:pageUp
+  says keybindings.json: 4 problems · tab already bound to chat:steer, not to scroll:top
+  + Context.Chat ": chat:cancel
+  + Context.Chat ctrl+k ctrl+k: chat:externalEditor
+  + Context.Chat ctrl+t: help:toggle
+  + Context.Scroll k: scroll:bottom
+  chat:cancel esc | esc | "
+  chat:externalEditor ctrl+g | ctrl + g | ctrl + k ctrl + k
+  help:toggle ? | ? | ctrl + t
+  scroll:bottom end | end | shift + end | k
+case 12
+  a block with no "context", ignored
+  ctrl+m cannot be rebound, ignored
+  "ctrl+": "" is not a key, ignored
+  session:previous went with tabs: chord runs one session, ignored
+  says keybindings.json: 4 problems · a block with no "context", ignored
+  + Context.Chat j: chat:submit
+  + Context.Chat щ: chat:externalEditor
+  + Context.Global a: history:search
+  + Context.Global ctrl+k ctrl+k: codeBlock:pick
+  history:search ctrl+r | ctrl + r | a
+  chat:submit enter | enter | j
+  chat:externalEditor ctrl+g | ctrl + g | щ
+  codeBlock:pick ctrl+x b | ctrl + x b | ctrl + k ctrl + k
+case 13
+  ctrl+h cannot be rebound, ignored
+  scroll:lineUp belongs in Scroll, not Autocomplete; ignored
+  "f1": "f1" is not a key, ignored
+  says keybindings.json: 3 problems · ctrl+h cannot be rebound, ignored
+  + Context.Autocomplete a: autocomplete:next
+  autocomplete:next down | ↓ | a
+case 14
+  + Context.Chat cmd+k: chat:submit
+  chat:submit enter | enter | cmd + k
+case 15
+  not valid JSON (Unexpected character); the file is ignored
+  says keybindings.json: not valid JSON (Unexpected character); the file is ignored
+case 16
+  ctrl+p already bound to chat:steer, not to app:commandPalette
+  says keybindings.json: ctrl+p already bound to chat:steer, not to app:commandPalette
+  + Context.Chat ctrl+p: chat:steer
+  chat:steer tab | tab | ctrl + p
+  palette ctrl+p |  | 
+case 17
+  unknown action "xsession:goto1", ignored
+  says keybindings.json: unknown action "xsession:goto1", ignored
+case 18
+  ctrl+p is bound twice in Global; history:search kept
+  says keybindings.json: ctrl+p is bound twice in Global; history:search kept
+  - Context.Global ctrl+p: app:commandPalette
+  + Context.Global ctrl+p: history:search
+  history:search ctrl+r | ctrl + r | ctrl + p
+  app:commandPalette none | 
+  palette  |  | 
+case 19
+  chat:newline belongs in Chat, not Help; ignored
+  says keybindings.json: chat:newline belongs in Chat, not Help; ignored
+  - Context.Chat shift+tab: chat:cycleMode
+  + Context.Chat ctrl+x ctrl+c: chat:newline
+  + Context.Chat alt+b: chat:imagePaste
+  + Context.Chat : chat:submit
+  + Context.Chat shift+tab: chat:submit
+  + Context.Chat right: chat:steer
+  + Context.Help y: help:dismiss
+  + Context.CodeBlock ctrl+p: codeBlock:cancel
+  + Context.CodeBlock ctrl+enter: codeBlock:next
+  chat:submit enter | enter |  | shift + tab
+  chat:newline shift+enter | shift + enter | alt + enter | ctrl + j | ctrl + enter | ctrl + x ctrl + c
+  chat:steer tab | tab | →
+  chat:cycleMode none | 
+  chat:imagePaste ctrl+v | ctrl + v | alt + b
+  help:dismiss esc | esc | y
+  codeBlock:next down | ↓ | ctrl + enter
+  codeBlock:cancel esc | esc | ctrl + p
+case 20
+  - Context.Confirmation esc: confirm:no
+  + Context.Confirmation 1: confirm:no
+  + Context.Confirmation enter: confirm:no
+  + Context.Confirmation y: confirm:no
+  confirm:no 1 | 1 | enter | y
+case 21
+  ctrl+v already bound to chat:imagePaste, not to session:attention
+  ? already bound to help:toggle, not to session:attention
+  says keybindings.json: 2 problems · ctrl+v already bound to chat:imagePaste, not to session:attention
+  - Context.Global ctrl+x b: codeBlock:pick
+  + Context.Global ctrl+x b: session:attention
+  + Context.Global ctrl++: history:search
+  history:search ctrl+r | ctrl + r | ctrl + +
+  session:attention ctrl+x a | ctrl + x a | ctrl + x b
+  codeBlock:pick none | 
+case 22
+  ctrl+[ cannot be rebound, ignored
+  says keybindings.json: ctrl+[ cannot be rebound, ignored
+case 23
+  "x􍠀": "x􍠀" is not a key, ignored
+  says keybindings.json: "x􍠀": "x􍠀" is not a key, ignored
+case 24
+  ctrl+d cannot be rebound, ignored
+  says keybindings.json: ctrl+d cannot be rebound, ignored
+  + Context.ModelPicker esc: modelPicker:decreaseEffort
+  modelPicker:decreaseEffort left | ← | esc
+case 25
+  + Context.Autocomplete ctrl+t: autocomplete:accept
+  autocomplete:accept tab | tab | ctrl + t
+case 26
+  chat:steer belongs in Chat, not Help; ignored
+  ctrl+x b already bound to codeBlock:pick, not to chat:imagePaste
+  down already bound to history:next, not to scroll:pageUp
+  says keybindings.json: 3 problems · chat:steer belongs in Chat, not Help; ignored
+  - Context.Chat ctrl+g: chat:externalEditor
+  + Context.Chat ctrl+g: chat:submit
+  + Context.Scroll a: scroll:lineUp
+  + Context.Scroll j: scroll:bottom
+  + Context.Scroll ctrl+t: scroll:pageUp
+  + Context.Scroll y: scroll:pageUp
+  chat:submit enter | enter | ctrl + g
+  chat:externalEditor none | 
+  scroll:pageUp pageup | pgup | shift + pgup | ctrl + t | y
+  scroll:lineUp shift+up | shift + ↑ | a
+  scroll:bottom end | end | shift + end | j
+case 27
+  session:goto1 went with tabs: chord runs one session, ignored
+  says keybindings.json: session:goto1 went with tabs: chord runs one session, ignored
+case 28
+  ctrl+x a already bound to session:attention, not to chat:submit
+  says keybindings.json: ctrl+x a already bound to session:attention, not to chat:submit
+case 29
+  ctrl+p a overlaps ctrl+p (app:commandPalette), not bound to chat:steer
+  ctrl+p is bound twice in Global; app:commandPalette kept
+  says keybindings.json: 2 problems · ctrl+p a overlaps ctrl+p (app:commandPalette), not bound to chat:steer
+case 30
+  ctrl+c cannot be rebound, ignored
+  chat:cancel belongs in Chat, not Help; ignored
+  unknown action "chat:nope", ignored
+  says keybindings.json: 3 problems · ctrl+c cannot be rebound, ignored
+  + Context.Chat ctrl+c a: chat:cancel
+  + Context.Chat ctrl+k ctrl+k: chat:externalEditor
+  + Context.Help 1: help:dismiss
+  + Context.Chat k: history:next
+  + Context.Select é: select:toggleScope
+  + Context.Select j: select:toggleScope
+  + Context.Select ctrl+j: select:cancel
+  chat:cancel esc | esc | ctrl + c a
+  chat:externalEditor ctrl+g | ctrl + g | ctrl + k ctrl + k
+  history:next down | ↓ | k
+  help:dismiss esc | esc | 1
+  select:cancel esc | esc | ctrl + j
+  select:toggleScope ctrl+a | ctrl + a | é | j
+case 31
+  up already bound to autocomplete:previous, not to history:search
+  says keybindings.json: up already bound to autocomplete:previous, not to history:search
+  - Context.Chat up: history:previous
+  - Context.Chat down: history:next
+  history:previous none | 
+  history:next none | 
+case 32
+  - Context.Chat enter: chat:submit
+  - Context.Chat shift+enter: chat:newline
+  + Context.Chat 1: chat:cycleMode
+  + Context.Chat shift+enter: history:next
+  + Context.Chat enter: chat:steer
+  + Context.Chat ctrl+k ctrl+k: history:next
+  + Context.Agents c: agents:close
+  + Context.Confirmation ctrl+t: confirm:no
+  + Context.Confirmation y: confirm:no
+  + Context.Confirmation alt+b: confirm:no
+  chat:submit none | 
+  chat:newline alt+enter | alt + enter | ctrl + j | ctrl + enter
+  chat:steer tab | tab | enter
+  chat:cycleMode shift+tab | shift + tab | 1
+  history:next down | ↓ | shift + enter | ctrl + k ctrl + k
+  confirm:no esc | esc | ctrl + t | y | alt + b
+  agents:close x | x | c
+case 33
+  shift+tab already bound to chat:cycleMode, not to history:search
+  says keybindings.json: shift+tab already bound to chat:cycleMode, not to history:search
+  + Context.Global 1: app:toggleTranscript
+  + Context.Global щ: app:toggleTranscript
+  + Context.Global ctrl+t: session:attention
+  app:toggleTranscript ctrl+o | ctrl + o | 1 | щ
+  session:attention ctrl+x a | ctrl + x a | ctrl + t
+case 34
+case 35
+  ctrl+m cannot be rebound, ignored
+  says keybindings.json: ctrl+m cannot be rebound, ignored
+  + Context.Chat j: chat:cycleMode
+  + Context.Chat y: chat:imagePaste
+  + Context.Selection ctrl+c a: selection:copy
+  + Context.Selection ctrl+t b: selection:copy
+  chat:cycleMode shift+tab | shift + tab | j
+  chat:imagePaste ctrl+v | ctrl + v | y
+  selection:copy ctrl+shift+c | ctrl + shift + c | ctrl + c a | ctrl + t b
+case 36
+  ctrl+m cannot be rebound, ignored
+  ctrl+[ cannot be rebound, ignored
+  says keybindings.json: 2 problems · ctrl+m cannot be rebound, ignored
+  + Context.Global a: app:toggleTranscript
+  + Context.Chat 1: chat:newline
+  + Context.Chat ctrl+k ctrl+k: history:next
+  app:toggleTranscript ctrl+o | ctrl + o | a
+  chat:newline shift+enter | shift + enter | alt + enter | ctrl + j | ctrl + enter | 1
+  history:next down | ↓ | ctrl + k ctrl + k

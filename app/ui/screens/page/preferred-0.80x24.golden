@@ -1,0 +1,58 @@
+# what chord draws
+                            ▀▄
+                            ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+                            ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+                            ▀▀
+                                v0.78.0 · ~/work
+
+          Select agent
+
+            ↑ 2.  bob · Bob
+              3.  claude · Claude Agent
+              4.  cline · Cline
+              5.  codebuddy-code · Codebuddy Code
+              6.  codex · Codex
+              7.  cursor-cloud · Cursor Cloud Agents
+              8.  deepagents · DeepAgents
+              9.  dimcode · DimCode
+              10. dirac · Dirac
+              11. factory-droid · Factory Droid
+              12. fast-agent
+          ❯ ↓ 13. gemini · Gemini CLI
+              … +13 more
+
+          ↑↓ or j/k to move · Enter or 1–9 to select · Esc to cancel
+
+--- styles
+0:28-29 #befada #a4f4ce
+0:29-30 #96f1c7
+1:28-29 #8beec1
+1:29-30 #7cebba #63e5ad
+1:30-31 #6ee7b3 #55e1a7
+1:31-32 #47dea0
+1:34-53 #3fdc9c
+2:28-29 #3eda9b
+2:29-30 #49dea1 #38ce96
+2:30-31 #3dd89b #32c291
+2:31-32 #37cc95
+2:34-53 #3fdc9c
+3:28-29 #33c492 #27ae88
+3:29-30 #2db88d
+4:32-48 - - dim
+8:12-13 - - dim
+8:22-27 - - dim
+9:25-39 - - dim
+10:24-31 - - dim
+11:33-49 - - dim
+12:24-31 - - dim
+13:31-52 - - dim
+14:29-41 - - dim
+15:26-35 - - dim
+16:24-31 - - dim
+17:32-47 - - dim
+19:10-11 #b1b9f9
+19:12-13 - - dim
+19:14-24 #b1b9f9
+19:25-37 #b1b9f9 - dim
+20:14-24 - - dim
+22:10-68 - - dim

@@ -1,0 +1,85 @@
+namespace chord.ui
+
+/// Each of three agents has two prompts of the person's with a message
+/// between them. The order seen in one read must not decide whose they are.
+test "closes: combined clears and closes return only the person's prompts, ahead of the right draft" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let names = ["ann", "anna", "ann 2"]
+    for first in 0..3 {
+        for reverse in [false, true] {
+            let h = called(names, 120, 40)?
+            h.reads("main stays")
+            let expected: Vec<str> = []
+            let closed: Vec<bool> = []
+            for i in 0..3 {
+                h.goes_to(i + 2)
+                h.is(i + 2)
+                h.reads("busy$i\r")
+                h.reads("a$i\r")
+                let _ = h.w.app.want(h.w.number(), .Tell { prompt: .{ text: "drop$i", from: .Some(chord.transcript.main_sender()) } }, h.now())
+                h.reads("b$i\r")
+                let draft = if rng.below(2) == 0 { "" } else { "draft$i" }
+                if !draft.is_empty() { h.reads(draft) }
+                expected.push(if draft.is_empty() { "a$i\nb$i" } else { "a$i\nb$i\n$draft" })
+                closed.push(if i == 2 { rng.below(2) == 0 } else { i == 1 })
+            }
+            let front = 2 + rng.below(3)
+            h.goes_to(front)
+            let batch: Vec<chord.host.FromIo> = []
+            for n in 0..3 {
+                let i = (first + n * (if reverse { 2u64 } else { 1 })) % 3
+                let to = names[i]
+                let call: chord.serving.Call = if closed[i] { .CloseAgent { to: to.clone() } } else { .ClearAgent { to: to.clone() } }
+                batch.push(.Called { ask: n + 1, launch: h.w.app.launches[0], role: .Main, call: move call, input: "{\"to\":\"$to\"}" })
+            }
+            h.sent_to.clear()
+            let _ = h.hears(batch)
+            assert h.w.key == front && h.draft() == expected[front - 2]
+            for i in 0..3 {
+                let key = i + 2
+                h.goes_to(key)
+                assert h.w.app.teller.roster.is_closed(key) == closed[i]
+                assert h.draft() == expected[i] && h.w.draft.caret() == expected[i].len()
+                assert !h.shows("drop$i")
+                if closed[i] {
+                    h.reads("\r")
+                    assert h.draft() == expected[i] && h.shows("■ closed")
+                }
+            }
+            h.goes_to(1)
+            assert h.draft() == "main stays"
+            for (_, line) in h.sent_to { assert !line.contains("session/prompt") && !line.contains("_session/steering") }
+        }
+    }
+}
+
+test "closes: a queued prompt precedes a late editor or image even with another child closed in the same read" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for discard in [false, true] {
+        let h = called(["ann", "anna"])?
+        h.reads("main")
+        h.goes_to(2)
+        h.reads("start\ra\rleft \u{16}")
+        h.goes_to(3)
+        h.reads("start\rb\rright\u{7}")
+        assert h.w.asked_editor() == .Some("right")
+        let names: Vec<str> = if rng.below(2) == 0 { ["ann", "anna"] } else { ["anna", "ann"] }
+        let batch: Vec<chord.host.FromIo> = []
+        for name in names { batch.push(.Called { ask: batch.len() + 1, launch: h.w.app.launches[0], role: .Main, call: .CloseAgent { to: name.clone() }, input: "{}" }) }
+        let _ = h.hears(batch)
+        assert h.w.key == 3 && h.w.app.teller.roster.is_closed(2) && h.w.app.teller.roster.is_closed(3)
+        h.goes_to(2)
+        if discard {
+            h.w.focus_list(true)
+            h.reads("x")
+        }
+        h.sent_to.clear()
+        h.w.edited(.Some("edited"), "", h.now())
+        let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "QQ==" } }])
+        if !discard { assert h.draft() == "a\nleft [Image #1] " && h.w.held_ids() == [1] }
+        h.goes_to(3)
+        assert h.draft() == "b\nedited" && h.w.held_ids().is_empty()
+        h.goes_to(1)
+        assert h.draft() == "main" && h.w.held_ids().is_empty() && h.sent_to.is_empty()
+    }
+}

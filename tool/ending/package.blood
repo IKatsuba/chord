@@ -1,0 +1,10 @@
+/// The end of a keeper whose window was killed, alone and with no chord, for `tool/live/ending_tests.ts`: `blood build ending.main -o build/ending`.
+Package {
+    name: "ending"
+    version: "0.1.0"
+    entry: "ending.main"
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

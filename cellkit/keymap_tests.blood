@@ -1,0 +1,113 @@
+/// The keymap's rules that `cases/keymap.cases` does not reach: what is
+/// typed into a text, the bare reading, and the calls around a press. The table is a small one of its own.
+namespace cellkit
+
+@derive(Copy, Eq, Show)
+priv enum Place { Draft, List, Window }
+
+@derive(Copy, Eq, Show)
+priv enum Deed { Help, Send, Code, Find, Ask, Close }
+
+priv struct Hand { map: Keymap<Place, Deed>, held: Held = Held {}, now: u64 = 0, off: Vec<Deed> = [] }
+
+priv fn hand() -> Hand {
+    let map = Keymap<Place, Deed> { binds: [] }
+    for (context, keys, action) in [
+        (Place.Draft, "?", Deed.Help), (.Draft, "enter", .Send), (.Window, "ctrl+x b", .Code),
+        (.Window, "ctrl+x a", .Ask), (.Window, "[ a", .Find), (.List, "x", .Close), (.List, "enter", .Close),
+    ] { map.binds.push(Bind { context, keys: keys_of_text(keys), action }) }
+    Hand { map }
+}
+
+priv fn keys_of_text(text: str) -> Vec<Stroke> { sequence(text) catch { BadKey { .. } => [] } }
+
+/// What each key of a read did. The two characters in the place of `х` and `ч` stand for a layout.
+priv fn press(mut h: Hand, bytes: str, live: [Place], typing: bool) -> str fails { std.Malformed } {
+    let out: Vec<str> = []
+    let f = Filter {}
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    f.feed(bytes, 1, mut keys, mut pastes)
+    f.feed([], 1_000_000_000, mut keys, mut pastes)
+    let d = terminal.decoder()
+    let s = keys.to_str()?
+    let off = h.off.clone()
+    loop {
+        let ev = terminal.next_event(s, mut d, true)
+        if ev is .None { return std.text.join(out, " ") }
+        let what = readings(ev, { c => if c == 0x445 { ['['] } else if c == 0x447 { ['x'] } else { [] } })
+        out.push(std.text.show(h.map.press(mut h.held, what, live, typing, h.now, { a => !off.contains(a) })))
+    }
+}
+
+test "keymap: what is typed into a text is a key by its place only where that is all of a binding" {
+    let h = hand()
+    let live = [Place.Draft, .Window]
+    // The key of ? on a Russian layout, named by the terminal; that of [ begins a sequence, and is text.
+    assert press(mut h, "\u{1b}[44::47;2u", live, true)? == press(mut h, "?", live, true)?
+    assert press(mut h, "х", live, true)? == "Press.Free"
+    assert press(mut h, "х", live, false)? == "Press.Waiting"
+    assert h.held.let_go() && !h.held.let_go()
+    // With ctrl, and in a sequence, nothing is typed.
+    assert press(mut h, "\u{1b}[1095::120;5uх", live, true)? == "Press.Waiting Press.Dropped"
+    h.off.push(.Help)
+    assert press(mut h, "?", live, true)? == "Press.Free"
+}
+
+test "keymap: a character that is no letter is found without the shift that made it, and begins nothing so" {
+    let h = hand()
+    assert press(mut h, "\u{1b}[63;2u", [.Draft], true)? == press(mut h, "?", [.Draft], true)?
+    assert press(mut h, "\u{1b}[91;2u", [.Window], false)? == "Press.Free"
+}
+
+test "keymap: a held sequence lets go in time, by a key or by the clock" {
+    let h = hand()
+    let live = [Place.List, .Window]
+    assert press(mut h, "\u{18}a", live, false)? == "Press.Waiting Press.Act { action: Deed.Ask }"
+    let _ = press(mut h, "\u{18}", live, false)?
+    assert h.held.until == HOLD_MS && hint(h.held.keys) == "ctrl+x"
+    h.now = HOLD_MS - 1
+    assert !h.held.expire(h.now)
+    h.now = HOLD_MS
+    assert press(mut h, "a", live, false)? == "Press.Free"
+    assert h.held.keys.is_empty() && !h.held.expire(h.now)
+}
+
+test "keymap: a release and what is no key are no press, and end no sequence" {
+    let h = hand()
+    let live = [Place.Window]
+    assert press(mut h, "\u{18}\u{1b}[120;5:3u\u{1b}[57441;2u\u{1b}[Ib", live, false)? == "Press.Waiting Press.Free Press.Act { action: Deed.Code }"
+    assert readings(.Key { code: 'a', mods: 0, kind: terminal.KEY_RELEASE }, { _ => [] }).is_empty()
+}
+
+test "keymap: an action's keys are listed as bound, and those of what is left out are gone" {
+    let h = hand()
+    h.map.binds.push(Bind { context: .Draft, keys: keys_of_text("ctrl+shift+s"), action: .Send, given: true })
+    assert [hint(k) for k in h.map.keys_of(.Send)] == ["enter", "ctrl+shift+s"]
+    assert [panel(k) for k in h.map.keys_of(.Code)] == ["ctrl + x b"]
+    h.map.only { a => a != .Send }
+    assert h.map.keys_of(.Send).is_empty() && h.map.binds.len() == 6
+}
+
+test "keymap: a longer sequence further in keeps a key from a whole one further out, and does not begin by its place" {
+    let map = Keymap<Place, Deed> { binds: [] }
+    for (context, keys, action) in [(Place.Draft, "? a", Deed.Code), (.Window, "?", .Help)] {
+        map.binds.push(Bind { context, keys: keys_of_text(keys), action })
+    }
+    let h = Hand { map }
+    let live = [Place.Draft, .Window]
+    assert press(mut h, "\u{1b}[63;2u\u{1b}[44::47;2ua", live, true)? == "Press.Free Press.Free Press.Free"
+    assert press(mut h, "?a", live, true)? == "Press.Waiting Press.Act { action: Deed.Code }"
+    h.off = [.Code]
+    assert press(mut h, "\u{1b}[44::47;2u", live, true)? == "Press.Act { action: Deed.Help }"
+}
+
+test "keymap: a character is not the key that has its number" {
+    for (text, name) in [("\u{e008}", "up"), ("\u{1b}", "esc"), ("\u{7f}", "backspace")] {
+        let c = sequence(text)?
+        assert c != sequence(name)? && hint(c) == text && panel(c) == text
+    }
+    let h = hand()
+    h.map = Keymap<Place, Deed> { binds: [Bind { context: .Window, keys: keys_of_text("\u{e008}"), action: .Find }] }
+    assert press(mut h, "\u{1b}[A\u{e008}", [.Window], true)? == "Press.Free Press.Act { action: Deed.Find }"
+}

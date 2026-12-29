@@ -1,0 +1,61 @@
+// A compaction the agent ran, where its first update put it; each later one changes it there.
+namespace chord.transcript
+
+/// What an update leaves out stays; null clears it. The first may already be the last, as where an agent
+/// tells again of a compaction that is over.
+fn Transcript.compact(mut t: Transcript, turn: str, update: std.json.DocNode, is_unasked: bool) fails { Malformed } {
+    let id = text_in(update, "compactionId")?
+    let status = text_in(update, "status")?
+    let summary: Option<str> = if update.get("summary").is_some() { .Some(if maybe_list_in(update, "summary")? is .Some(blocks) { words_in(blocks)? } else { "" }) } else { .None }
+    let has_error = update.get("error").is_some()
+    let error = maybe_text_in(update, "error")?
+    if t.places.compactions.get_cloned(id) is .Some(at) {
+        if move t.take(at) is .Compaction { compaction } {
+            compaction.status = move status
+            if move summary is .Some(text) { compaction.summary = move text }
+            if has_error { compaction.error = move error }
+            t.put(at, .Compaction { compaction: move compaction })
+        }
+        return
+    }
+    t.append(turn, .Compaction { compaction: Compaction { id: move id, status: move status, summary: move summary ?? "", error: move error, is_unasked } })
+}
+
+/// Whether a compaction goes on in the turn that runs, so the working line says it and no entry of its is
+/// drawn. One the agent began on its own is of any turn: it holds the prompt back until it is done.
+pub fn Transcript.is_compacting(t: Transcript) -> bool {
+    for at in t.places.compactions.values_view() { if t.is_said_by_turn(t.entries[at]) { return true } }
+    false
+}
+
+/// Whether `entry` is such a compaction.
+pub fn Transcript.is_said_by_turn(t: Transcript, entry: Entry) -> bool {
+    let .Compaction { compaction } = entry.body else { return false }
+    if t.turn is .Idle || !compaction.is_under_way() { return false }
+    compaction.is_unasked || t.runs(entry.turn)
+}
+
+/// A status chord does not know is no ending.
+pub fn Compaction.is_under_way(c: Compaction) -> bool { c.status != "completed" && c.status != "failed" && c.status != "cancelled" }
+
+/// A piece of a summary; for a compaction that never began it is nothing.
+fn Transcript.sum_up(mut t: Transcript, update: std.json.DocNode) fails { Malformed } {
+    let id = text_in(update, "compactionId")?
+    let more = words_of(object_in(update, "content")?)?
+    if more.is_empty() { return }
+    let .Some(at) = t.places.compactions.get_cloned(id) else { return }
+    if move t.take(at) is .Compaction { compaction } {
+        compaction.summary.push(more)
+        t.put(at, .Compaction { compaction: move compaction })
+    }
+}
+
+priv fn words_in(blocks: std.json.DocNode) -> str fails { Malformed } {
+    let out = ""
+    let it = blocks.elems()
+    while it.next(blocks) is .Some(block) { out.push(words_of(block)?) }
+    out
+}
+
+/// A text block's words; nothing of any other.
+priv fn words_of(block: std.json.DocNode) -> str fails { Malformed } { if text_in(block, "type")? == "text" { text_in(block, "text")? } else { "" } }

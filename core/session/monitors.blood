@@ -1,0 +1,180 @@
+/// The monitors of a session: commands that its agent has beside its turns. What each prints comes to that agent alone, as messages; what is refused, and what
+/// one message carries, is `chord.monitors`'. docs/design/CHD-695.md, part B.
+namespace chord.session
+
+/// What the call is told whose session is let go, closed or without its agent by now.
+pub const CLOSED: str = "This session has closed"
+
+/// `mark` is that of the call which waits for it to start. One that ends was stopped by the person, and has yet to say its last lines.
+@derive(Copy, Eq)
+enum Watching { Starting { mark: u64 }, Running, Ending }
+
+/// `run` is this one's alone in the session, as nothing that comes late may be taken for another's. `queued` is its message that no turn has taken yet, by the
+/// turn that it will be, and what it carries.
+struct Run { run: u64, monitor: chord.background.Monitor, stands: Watching, queued: Option<(str, chord.monitors.Event)> = .None }
+
+/// `past` is what the record knows of those before it was opened again. The ids of `count` are given out beside them. `ends` are the words of those over. `version` is another one after each
+/// change that the person sees.
+struct Monitors { past: chord.monitors.Past = chord.monitors.Past {}, count: u64 = 0, made: u64 = 0, runs: Vec<Run> = [], ended: Vec<chord.background.Monitor> = [], ends: Vec<(str, str)> = [], version: u64 = 0 }
+
+/// Those that run, in the order of their start.
+pub fn Session.monitors(s: Session) -> Vec<chord.background.Monitor> { [each.monitor.clone() for each in s.monitors.runs if each.stands == .Running] }
+
+/// Those that ended since the session came up, as they ended.
+pub fn Session.ended_monitors(s: Session) -> Vec<chord.background.Monitor> { s.monitors.ended.clone() }
+
+/// Tells a client's server of all of them.
+priv fn Session.show_monitors(s: Session, mut out: Vec<Act>) {
+    if s.spec.for_client().is_none() { return }
+    s.up(.Watched { running: s.monitors().map { each => each.json() }, ended: s.monitors.ended.map { each => each.json() } }, mut out)
+}
+
+/// Another number after each change of either.
+pub fn Session.monitors_version(s: Session) -> u64 { s.monitors.version }
+
+/// How many count for the limit: those too that still start.
+pub fn Session.monitors_held(s: Session) -> u64 {
+    let held: u64 = 0
+    for each in s.monitors.runs { if each.stands != .Ending { held += 1 } }
+    held
+}
+
+/// Why the one of this id cannot be stopped; none where it runs.
+pub fn Session.no_stop(s: Session, id: str) -> Option<str> {
+    if s.monitors.runs.any({ each => each.stands == .Running && each.monitor.id == id }) { return .None }
+    let ended: Option<str> = .None
+    for (its, word) in s.monitors.ends { if its == id { ended = .Some(word.clone()) } }
+    if ended.is_none() { ended = s.monitors.past.end_of(id) }
+    if ended is .Some(word) { return .Some("$id already ended: $word") }
+    if s.monitors.past.left().any({ each => each.id == id }) { return .Some("$id was running when this session was left and was not restarted; monitor starts another") }
+    .Some("No running monitor $id of yours; list_monitors names them")
+}
+
+/// Starts one that `chord.monitors` did not refuse. Its id is taken at once, so that two do not share one.
+fn Session.watch(mut s: Session, asked: chord.monitors.Asked, mark: u64, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() { return out.push(.Tell { news: .MonitorRefused { mark, why: CLOSED } }) }
+    s.monitors.count += 1
+    s.monitors.made += 1
+    let id = "m${s.monitors.past.last() + s.monitors.count}"
+    let monitor = chord.background.Monitor { id: move id, description: chord.json.trimmed(asked.description), command: asked.command.clone(), started: now.ms, wall: now.wall, timeout_ms: asked.timeout() }
+    out.push(.Watch { run: s.monitors.made, command: monitor.command.clone(), timeout_ms: monitor.timeout_ms })
+    s.monitors.runs.push(Run { run: s.monitors.made, monitor: move monitor, stands: .Starting { mark } })
+}
+
+priv fn Monitors.at(m: Monitors, run: u64) -> Option<u64> {
+    for i in 0..m.runs.len() { if m.runs[i].run == run { return .Some(i) } }
+    .None
+}
+
+fn Session.watching(mut s: Session, run: u64, mut out: Vec<Act>) {
+    let .Some(i) = s.monitors.at(run) else { return }
+    let .Starting { mark } = s.monitors.runs[i].stands else { return }
+    let its = s.monitors.runs.remove(i) catch { NotFound { .. } => return }
+    out.push(.Tell { news: .MonitorStarted { mark, id: its.monitor.id.clone(), description: its.monitor.description.clone(), timeout_ms: its.monitor.timeout_ms } })
+    its.stands = .Running
+    s.monitors.version += 1
+    // Those that run are in the order in which they came to.
+    s.monitors.runs.push(move its)
+    s.show_monitors(mut out)
+}
+
+/// Its shell did not start. It gives its id back where no later one was taken.
+fn Session.not_watched(mut s: Session, run: u64, why: str, mut out: Vec<Act>) {
+    let .Some(i) = s.monitors.at(run) else { return }
+    let its = s.monitors.runs.remove(i) catch { NotFound { .. } => return }
+    let .Starting { mark } = its.stands else { return }
+    if chord.monitors.number(its.monitor.id) == s.monitors.past.last() + s.monitors.count { s.monitors.count -= 1 }
+    out.push(.Tell { news: .MonitorRefused { mark, why: "Could not start the command: $why" } })
+}
+
+/// Lines came: into its message that still waits, so that a busy one never fills the queue, or as a message of their own. That goes into no turn that runs.
+fn Session.heard_batch(mut s: Session, run: u64, event: chord.monitors.Event, now: Now, mut out: Vec<Act>) {
+    let .Some(i) = s.monitors.at(run) else { return }
+    s.monitors.runs[i].monitor.last = .Some(chord.background.Batch { lines: event.lines.clone(), at: now.ms, wall: now.wall })
+    // The person stopped it after its shell had ended: its agent never has these, as in the Dart app. The view shows them.
+    if s.monitors.runs[i].stands != .Running { return }
+    s.monitors.runs[i].monitor.events += 1
+    s.monitors.version += 1
+    let from = s.monitors.runs[i].monitor.sender(.None)
+    if s.monitors.runs[i].queued.clone() is .Some((turn, all)) {
+        all.add(event.lines, event.dropped)
+        if s.rewrite(turn, from, all.text()) {
+            s.monitors.runs[i].queued = .Some((turn, move all))
+            return s.show_monitors(mut out)
+        }
+    }
+    s.send(Prompt { text: event.text(), from: .Some(move from) }, now, mut out)
+    let turn = "message-${s.messages}"
+    s.monitors.runs[i].queued = if s.queue.any({ row => row.turn == turn }) { .Some((move turn, event.clone())) } else { .None }
+    s.show_monitors(mut out)
+}
+
+/// It is over, with all it started; `rest` are the lines that no batch had. One without an `end` was stopped without a word.
+fn Session.unwatched(mut s: Session, run: u64, end: Option<chord.background.MonitorEnd>, rest: chord.monitors.Event, now: Now, mut out: Vec<Act>) {
+    let .Some(i) = s.monitors.at(run) else { return }
+    let its = s.monitors.runs.remove(i) catch { NotFound { .. } => return }
+    let .Some(how) = end else { return }
+    if !rest.lines.is_empty() { its.monitor.last = .Some(chord.background.Batch { lines: rest.lines.clone(), at: now.ms, wall: now.wall }) }
+    s.monitors.ends.push((its.monitor.id.clone(), how.word()))
+    s.monitors.over(its.monitor, how, now)
+    s.show_monitors(mut out)
+    let from = its.monitor.sender(.Some(how.clone()))
+    let sentence = how.sentence(now.ms.saturating_sub(its.monitor.started))
+    if its.queued.clone() is .Some((turn, all)) {
+        all.add(rest.lines, rest.dropped)
+        if s.rewrite(turn, from, all.text(sentence)) { return }
+    }
+    s.send(Prompt { text: rest.text(sentence), from: .Some(move from) }, now, mut out)
+}
+
+/// Among those that ended, once: a stop puts it there, and what comes after that only has its last lines.
+priv fn Monitors.over(mut m: Monitors, monitor: chord.background.Monitor, how: chord.background.MonitorEnd, now: Now) {
+    m.version += 1
+    for i in 0..m.ended.len() {
+        if m.ended[i].id != monitor.id { continue }
+        if monitor.last.is_some() { m.ended[i].last = monitor.last.clone() }
+        return
+    }
+    m.ended.push(chord.background.Monitor { end: .Some((how.clone(), now.ms)), end_wall: now.wall, ..monitor.clone() })
+}
+
+/// Stops one: by its agent, whom the answer tells of it, or by the person, whose stop comes to the agent as its end does.
+fn Session.stop_monitor(mut s: Session, id: str, is_person: bool, now: Now, mut out: Vec<Act>) {
+    for i in 0..s.monitors.runs.len() {
+        if s.monitors.runs[i].stands != .Running || s.monitors.runs[i].monitor.id != id { continue }
+        let run = s.monitors.runs[i].run
+        s.monitors.over(s.monitors.runs[i].monitor.clone(), .Stopped, now)
+        if is_person { s.monitors.runs[i].stands = .Ending } else {
+            s.monitors.ends.push((id.clone(), chord.background.MonitorEnd.word(.Stopped)))
+            let _ = s.monitors.runs.try_remove(i)
+        }
+        s.show_monitors(mut out)
+        return out.push(.StopWatch { run, is_told: is_person })
+    }
+}
+
+/// Nobody is left to hear them: all end without a word, those too that still start. A client hears that none runs any more, but not of a session that it closes.
+fn Session.stop_monitors(mut s: Session, mut out: Vec<Act>) {
+    s.monitors.version += 1
+    let is_told = !s.monitors().is_empty() && (s.is_left || s.phase is .Gone { .. })
+    for each in std.mem.replace(mut s.monitors.runs, []) {
+        // One that the person stopped ends already.
+        if each.stands != .Ending { out.push(.StopWatch { run: each.run, is_told: false }) }
+        if each.stands is .Starting { mark } { out.push(.Tell { news: .MonitorRefused { mark, why: CLOSED } }) }
+    }
+    if is_told { s.show_monitors(mut out) }
+}
+
+/// Who a message of it is from.
+priv fn chord.background.Monitor.sender(m: chord.background.Monitor, end: Option<chord.background.MonitorEnd>) -> chord.transcript.Sender {
+    chord.transcript.Sender { name: m.description.clone(), monitor: .Some(chord.transcript.OfMonitor { id: m.id.clone(), end: end.clone() }) }
+}
+
+/// Gives a message that still waits other words, in its place; false once it has gone to the agent, or was taken back.
+priv fn Session.rewrite(mut s: Session, turn: str, from: chord.transcript.Sender, text: str) -> bool {
+    let .Some(i) = s.row_where({ row => row.turn == turn }) else { return false }
+    s.queue[i].prompt.text = text.clone()
+    s.queue[i].prompt.from = .Some(from.clone())
+    s.mark_queued(s.queue[i].clone())
+    true
+}

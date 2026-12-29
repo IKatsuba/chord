@@ -1,0 +1,189 @@
+/// How a session of an agent's looks to a client of `chord acp`: under the client's ids, and only what the client takes.
+namespace chord.client
+
+/// What the client said it takes, of what an agent must not send unasked.
+@derive(Copy, Eq, Show)
+pub struct Takes { pub subagents: bool = false, pub plan: bool = false, pub compaction: bool = false, pub notices: bool = false }
+
+/// From the `clientCapabilities` of `initialize`, checked.
+pub fn Takes.of(abilities: Option<std.json.DocNode>) -> Takes {
+    let .Some(all) = abilities else { return Takes {} }
+    let session = all.get("session")
+    Takes {
+        subagents: is_said(all, "subagents"),
+        plan: is_said(all, "plan"),
+        compaction: if session is .Some(s) { is_said(s, "compaction") } else { false },
+        notices: if session is .Some(s) { is_said(s, "notices") } else { false },
+    }
+}
+
+/// What a client may do with an agent that chord opened.
+priv const CANCEL: str = "{\"cancel\":{}}"
+
+/// Such an ability is an object, or null for none.
+priv fn is_said(all: std.json.DocNode, name: str) -> bool { if all.get(name) is .Some(its) { its.is_object() } else { false } }
+
+/// Whether an update of this kind may go to the client. The record keeps those that may not.
+priv fn Takes.lets(t: Takes, kind: str, is_subagents: bool) -> bool {
+    if is_subagents && !t.subagents { return false }
+    match kind {
+        "subagent_update" | "session_message" | "session_message_chunk" => t.subagents,
+        "plan_update" | "plan_removed" => t.plan,
+        "compaction_update" | "compaction_summary_chunk" => t.compaction,
+        "notice" => t.notices,
+        "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "plan" => true,
+        "available_commands_update" | "config_option_update" | "session_info_update" | "usage_update" => true,
+        _ => false,
+    }
+}
+
+/// An id free of those `taken`: agents count from 1 in each process, so that two of them give the same.
+pub fn free_id(taken: Vec<str>, id: str) -> str {
+    let out = id.clone()
+    let n: u64 = 2
+    while taken.contains(out) {
+        out = "$id~$n"
+        n += 1
+    }
+    out
+}
+
+/// A session's ids, the agent's and the client's, those of its subagents, and the configuration the client last had.
+pub struct Upstream { pub agents: str, pub clients: str, priv children: Map<str, str> = Map.new(), priv told: Option<str> = .None, priv is_nested: bool = false, priv has_commands: bool = false }
+
+pub fn Upstream.new(agents: str, clients: str) -> Upstream { Upstream { agents: agents.clone(), clients: clients.clone() } }
+
+/// The session of an agent beside main, which goes to a client that takes subagents alone.
+pub fn Upstream.beside(agents: str, clients: str) -> Upstream { Upstream { agents: agents.clone(), clients: clients.clone(), is_nested: true } }
+
+/// The client's id of the session or of a subagent it announced; any other as it is.
+pub fn Upstream.id_of(u: Upstream, id: str) -> str { if id == u.agents { u.clients.clone() } else { u.children.lookup(id) ?? id.clone() } }
+
+/// Whether an ask may name this id. Another would come to the client as it is, where it could be a session of its own.
+pub fn Upstream.knows(u: Upstream, id: str) -> bool { id == u.agents || u.children.contains(id) }
+
+/// The agent's id of the subagent the client names. Looked up, never taken apart, as an id may hold a `/`.
+pub fn Upstream.child(u: Upstream, clients: str) -> Option<str> {
+    for id in u.children.keys_view() { if u.children.lookup(id) == .Some(clients.clone()) { return .Some(id.clone()) } }
+    .None
+}
+
+/// The params of `session/update` for an update as chord read it, or none where the client does not get it. `subagent` is the agent's id of
+/// the one it is of, "" for the session itself. The agent's changes of configuration never go as they are: `change` tells of them.
+pub fn Upstream.mapped(mut u: Upstream, takes: Takes, update: std.json.DocNode, subagent: str) -> Option<str> {
+    let kind = text(update, "sessionUpdate")?
+    if kind is "config_option_update" | "current_mode_update" { return .None }
+    let is_subagents = !subagent.is_empty()
+    let clients = if is_subagents { u.id_of(subagent) } else { u.clients.clone() }
+    // Known from now on, also to a client that does not hear of it.
+    if kind == "subagent_update" { if text(update, "sessionId") is .Some(child) { if !u.children.contains(child) { u.children.insert(child.clone(), "$clients/$child") } } }
+    if !takes.lets(kind, is_subagents || u.is_nested) { return .None }
+    // Asked again: a subagent may have announced itself.
+    let its = if is_subagents { u.id_of(subagent) } else { clients }
+    // Main's alone takes chord's too: a subagent's and that of an agent beside main are their own.
+    if kind == "available_commands_update" && !is_subagents && !u.is_nested {
+        u.has_commands = true
+        return .Some("{\"sessionId\":${chord.json.encoded(its)},\"update\":${chord.json.with_members(.Some(update), [("availableCommands", with_own(update.get("availableCommands")))])}}")
+    }
+    .Some("{\"sessionId\":${chord.json.encoded(its)},\"update\":${u.rewritten(takes, kind, update)}}")
+}
+
+priv fn Upstream.rewritten(u: Upstream, takes: Takes, kind: str, update: std.json.DocNode) -> str {
+    match kind {
+        "tool_call" | "tool_call_update" => u.with_references(takes, update),
+        "subagent_update" => {
+            let sets: Vec<(str, str)> = []
+            if text(update, "sessionId") is .Some(child) { sets.push(("sessionId", chord.json.encoded(u.id_of(child)))) }
+            // It is chord that stops a task, whatever its agent can do.
+            if chord.transcript.is_task_update(update) { sets.push(("capabilities", CANCEL.clone())) }
+            if update.get("state") is .Some(state) { if text(state, "state") is .Some(word) { if acp_state(word) is .Some(its) {
+                sets.push(("state", its))
+                sets.push(("_meta", chord.json.with_members(update.get("_meta"), [("chord/agent", "{\"state\":${chord.json.encoded(word)}}")])))
+            } } }
+            chord.json.with_members(.Some(update), sets)
+        },
+        "session_message" => {
+            let sets: Vec<(str, str)> = []
+            for key in ["senderSessionId", "recipientSessionId"] { if text(update, key) is .Some(id) { sets.push((key.clone(), chord.json.encoded(u.id_of(id)))) } }
+            chord.json.with_members(.Some(update), sets)
+        },
+        _ => chord.json.written(update),
+    }
+}
+
+/// ACP's words for the draft ones of the adapters.
+priv fn acp_state(word: str) -> Option<str> {
+    match word {
+        "completed" => .Some("{\"state\":\"idle\",\"stopReason\":\"end_turn\"}"),
+        "failed" => .Some("{\"state\":\"idle\",\"stopReason\":\"error\"}"),
+        "cancelled" => .Some("{\"state\":\"idle\",\"stopReason\":\"cancelled\"}"),
+        "disconnected" => .Some("{\"state\":\"unknown\"}"),
+        _ => .None,
+    }
+}
+
+/// A call whose content points at subagents, under the client's ids. What points at one the session has not announced is left out, as is
+/// all of it for a client that takes no subagents.
+priv fn Upstream.with_references(u: Upstream, takes: Takes, update: std.json.DocNode) -> str {
+    let .Some(content) = update.get("content") else { return chord.json.written(update) }
+    if !content.is_array() { return chord.json.written(update) }
+    let kept: Vec<str> = []
+    let has_any = false
+    let it = content.elems()
+    while it.next(content) is .Some(item) {
+        if text(item, "type") != .Some("session") {
+            kept.push(chord.json.written(item))
+            continue
+        }
+        has_any = true
+        if !takes.subagents { continue }
+        if text(item, "sessionId") is .Some(id) { if u.children.lookup(id) is .Some(its) { kept.push(chord.json.with_members(.Some(item), [("sessionId", chord.json.encoded(its))])) } }
+    }
+    if !has_any { return chord.json.written(update) }
+    chord.json.with_members(.Some(update), [("content", "[${std.text.join(kept, ",")}]")])
+}
+
+/// The configuration that goes with an answer, from which `change` then goes on.
+pub fn Upstream.answered(mut u: Upstream, offer: chord.session.Offer) -> str {
+    let all = configuration(offer)
+    u.told = .Some(all.clone())
+    all
+}
+
+/// The params of `session/update` with the whole configuration, where it is not what the client last had: however the agent came to it, it
+/// looks the same.
+pub fn Upstream.change(mut u: Upstream, offer: chord.session.Offer) -> Option<str> {
+    let all = configuration(offer)
+    if u.told == .Some(all.clone()) { return .None }
+    u.told = .Some(all.clone())
+    .Some("{\"sessionId\":${chord.json.encoded(u.clients)},\"update\":{\"sessionUpdate\":\"config_option_update\",\"configOptions\":$all,\"_meta\":{\"chord/filled\":[\"configOptions\"]}}}")
+}
+
+/// The params of `session/update` with chord's own commands, where the agent has told of none yet. Once.
+pub fn Upstream.commands(mut u: Upstream) -> Option<str> {
+    if u.has_commands { return .None }
+    u.has_commands = true
+    .Some("{\"sessionId\":${chord.json.encoded(u.clients)},\"update\":{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":${with_own(.None)}}}")
+}
+
+/// An update that says what was sent to the agent, where no prompt of the client's did. `from` is who sent it, in JSON, or "".
+pub fn message(text: str, from: str) -> str {
+    let meta = if from.is_empty() { "" } else { ",\"_meta\":{\"chord/from\":$from}" }
+    "{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}$meta}"
+}
+
+/// The option the client chose of those `offered`. None for all else, and never a yes: a cancel, no answer, an id nobody offered.
+pub fn chosen(offered: Vec<str>, answer: Option<std.json.DocNode>) -> Option<str> {
+    let outcome = answer?.get("outcome")?
+    if text(outcome, "outcome") != .Some("selected") { return .None }
+    let id = text(outcome, "optionId")?
+    if offered.contains(id) { .Some(id) } else { .None }
+}
+
+/// The client's answer to a form or a link, as it came. All that is none of ACP's three is a cancel.
+pub fn filled_in(answer: Option<std.json.DocNode>) -> str {
+    if answer is .Some(its) { if its.is_object() { if text(its, "action") is .Some(action) { if action is "accept" | "decline" | "cancel" { return chord.json.written(its) } } } }
+    "{\"action\":\"cancel\"}"
+}
+
+fn text(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(v) { v.as_str() } else { .None } }

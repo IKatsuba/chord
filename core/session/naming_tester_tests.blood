@@ -1,0 +1,49 @@
+namespace chord.session
+
+test "rename: the pending title goes first and only the accepted answers reach the reopened record" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    let pending = r#"{"type":"renamed","title":"Stored","at":7,"pending":true}"#
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, pending]) })
+    assert t.gives(0, AGENT_OFFERS) == "session/resume 1"
+    assert t.gives(1, "{}").contains("session/set_title 2")
+    let k = Kept { t: move t }
+    k.give(.Want { want: .Rename { title: " \u{2003}Team\u{A0}\t  界😀\n" } })
+    k.give(.Want { want: .Rename { title: "Last" } })
+    assert k.text.is_empty() && k.t.s.renames.len() == 2
+    assert k.t.notes() == "rename-1 /rename Team 界😀 Renaming to Team 界😀… | rename-2 /rename Last Renaming to Last…"
+    k.says(r#"{"jsonrpc":"2.0","id":2,"result":{"title":"STORED"}}"#)
+    assert k.kinds() == "opened state renamed" && k.text.contains("\"title\":\"STORED\"") && !k.text.contains("pending")
+    assert k.t.s.naming is .Some(next) && next.title == "Team 界😀"
+    k.says(r#"{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"busy"}}"#)
+    assert k.t.s.title == .Some("STORED") && k.t.s.naming is .Some(last) && last.title == "Last"
+    k.says(r#"{"jsonrpc":"2.0","id":4,"result":{"title":"LAST"}}"#)
+    assert k.kinds() == "opened state renamed renamed" && k.text.contains("\"title\":\"LAST\"")
+    assert k.t.notes() == "rename-1 /rename Team 界😀 !Could not rename: fake refused it: busy | rename-2 /rename Last Renamed to LAST"
+}
+
+test "rename: a task refuses even a local name and a query cannot change its title" {
+    let t = earlier(.Some("/r"))
+    let task = chord.record.Earlier { path: "/r", session: "old", agent: "fake", cwd: "/w", used: 0.0, prompt: "task", is_task: true }
+    t.s.spec.resume = .Some(Resume { id: "old", record: .Some("/r"), was: .Some(task) })
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT]) })
+    let _ = t.gives(0, ONLY_LOADS)
+    assert t.gives(1, "{}") == "READY"
+    let k = Kept { t: move t }
+    for title in ["new", ""] {
+        k.give(.Want { want: .Rename { title: title.clone() } })
+        assert k.t.notes().ends_with("!main is a task; it keeps the title it was given.")
+        assert k.text.is_empty() && k.t.s.naming.is_none()
+    }
+}
+
+test "rename: a new session holds a long local title until the first prompt" {
+    let k = kept()
+    let title = "界e\u{301}😀".repeat(300)
+    k.give(.Want { want: .Rename { title: title.clone() } })
+    assert k.text.is_empty()
+    k.send()
+    assert k.kinds() == "session opened state renamed prompt"
+    assert k.text.contains("\"title\":\"$title\"")
+}

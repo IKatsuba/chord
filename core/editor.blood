@@ -1,0 +1,57 @@
+/// The draft in the person's editor: which editor, the file it gets, and what is said of one that does not end well.
+namespace chord.editor
+
+/// The editor as the person has set it. A variable that is blank counts as unset, as git reads them.
+pub fn command(visual: str, editor: str) -> str {
+    for value in [visual.clone(), editor.clone()] {
+        let set = chord.json.trimmed(value)
+        if !set.is_empty() { return set }
+    }
+    "vi"
+}
+
+/// The command's program without its folder and flags, for what is said of it. A quote stays: the words are the shell's to read.
+pub fn name_of(command: str) -> str {
+    let word = chord.json.trimmed(command)
+    let end: u64 = 0
+    while end < word.len() {
+        let c = std.text.decode_char(word, end)
+        if is_space(c.c) { break }
+        end += c.len
+    }
+    let from: u64 = 0
+    for i in 0..end { if word.byte(i) is '/' | '\\' { from = i + 1 } }
+    word[(if from == end { 0 } else { from })..end].clone()
+}
+
+/// JavaScript's `\s`, which leaves U+0085 out.
+priv fn is_space(c: u32) -> bool { c != 0x85 && chord.json.is_blank(c) }
+
+/// The draft as the file has it: a text file's lines end with a line feed, so the editor neither adds one nor says it is missing.
+pub fn file_of(draft: str) -> str { if draft.is_empty() { "" } else { "$draft\n" } }
+
+/// The file's text as a draft: its last line feed is the file's.
+pub fn draft_of(text: str) -> str {
+    if !text.ends_with("\n") { return text.clone() }
+    text[..text.len() - (if text.ends_with("\r\n") { 2 } else { 1 })].clone()
+}
+
+/// What is said of an editor that ended with `code`, which is as a shell's `$?`: 127 is its word for a command it did not find, and
+/// 128 + N for one that signal N stopped.
+pub fn failure(name: str, code: i32) -> str {
+    let how = if code == 127 {
+        "was not found"
+    } else if code > 128 && code <= 192 {
+        let signal = match code - 128 {
+            1 => "SIGHUP",
+            2 => "SIGINT",
+            3 => "SIGQUIT",
+            6 => "SIGABRT",
+            9 => "SIGKILL",
+            15 => "SIGTERM",
+            n => "signal $n",
+        }
+        "was stopped by $signal"
+    } else { "exited with code $code" }
+    "$name $how; the draft is unchanged"
+}

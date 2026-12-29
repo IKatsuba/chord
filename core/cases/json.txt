@@ -1,0 +1,48 @@
+read "é漢👩‍💻"
+refused Unexpected character
+read "\udfff\ud800"
+read with a number beyond a double
+refused Missing expected digit
+read "\udbff"
+read "\udc00"
+read "ab\u000bcd"
+read "ab\u000ecd"
+read "ab\u000fcd"
+read "ab\u001acd"
+read "ab\u001ccd"
+read "ab\u001dcd"
+read [null,true,"keyb"]
+refused Unexpected end of input
+refused Unrecognized string escape
+read "abcd"
+read "ab\tcd"
+read "ab\ncd"
+read "ab\rcd"
+read "ab\udbffcd"
+read "ab\udfffcd"
+read false
+refused Unterminated number literal
+refused Invalid unicode escape
+read [{"a":"key"}]
+refused Control character in string
+read "\u0000\u001f \\\""
+read {"a":"éx y","b":"keyx y"}
+read " "
+read "\u0002"
+read "\u0003"
+read "\u0004"
+read "\u0005"
+read "\u0006"
+read "\u0007"
+read "\u0010"
+read "\u0011"
+read "\u0012"
+read "\u0013"
+read "\u0014"
+read "\u0015"
+read {"c":"ë","a":{}}
+read 0
+read {}
+read []
+read -2
+read 1.5

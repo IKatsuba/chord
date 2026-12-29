@@ -1,0 +1,124 @@
+/// The status line at every width against those saved in `app/ui/screens/line`.
+namespace chord.ui
+
+const LINE_ROWS: str = "app/ui/screens/line"
+
+priv fn mode_of(id: str) -> Option<Part> { mode_part(chord.session.Mode { id: id.clone(), name: "" }, Look.of("dark", false)) }
+priv fn asks_by(key: str) -> Wanted { asked_between("permission", key, Look.of("dark", false)) }
+
+/// The line under a heading of rows.txt.
+priv fn status_named(name: str) -> Option<Status> {
+    let s = Status { model: "Opus 5.6", effort: "high", used: .Some(25), hint: "? for shortcuts" }
+    let long = "Sonnet 5.6 with a long context window"
+    match name {
+        "hint" => {},
+        "hint, no usage" => s.used = .None,
+        "draft" => s.hint = "",
+        "estimated" => s.is_estimated = true,
+        "mode" | "mode, no key" | "estimated, mode" => {
+            if name != "mode, no key" { s.cycle = "shift+tab" }
+            s.is_estimated = name == "estimated, mode"
+            s.used = percent_used(chord.transcript.Usage { used: .Whole { n: 170_000 }, size: .Whole { n: 200_000 } })
+            s.mode = mode_of("bypassPermissions")
+        },
+        "mode, long model" => {
+            s.model = long
+            s.cycle = "shift+tab"
+            s.mode = mode_of("acceptEdits")
+        },
+        "mode, model in wide letters" => {
+            s.model = "模型模型模型 模型模型模型模型"
+            s.cycle = "shift+tab"
+            s.mode = mode_of("plan")
+        },
+        "waits, hint" => s.waits = .Some(asks_by("ctrl+x a")),
+        "waits, draft" => {
+            s.hint = ""
+            s.waits = .Some(asks_by("ctrl+x a"))
+        },
+        "waits, mode" => {
+            s.cycle = "shift+tab"
+            s.model = long
+            s.mode = mode_of("plan")
+            s.waits = .Some(asks_by("ctrl+x a"))
+        },
+        "waits, no key" => {
+            s.used = .None
+            s.waits = .Some(asks_by(""))
+        },
+        "note" => {
+            s.cycle = "shift+tab"
+            s.mode = mode_of("plan")
+            s.note = "Nothing waits on you"
+        },
+        "note, waits" => {
+            s.used = .None
+            s.note = keys_notice("keybindings.json", ["unknown action \"chat:nothing\", ignored"])
+            s.is_wrong = true
+            s.waits = .Some(asks_by("ctrl+x a"))
+        },
+        "quit" => return .Some(Status { note: "Press ctrl+c again to quit" }),
+        _ => return .None,
+    }
+    .Some(move s)
+}
+
+priv fn drawn(s: Status, width: u64) -> str {
+    let row = s.row(Look.of("dark", false), width)
+    let g = terminal.new_grid(width, 1)
+    row.left.paint(mut g, 0, 0, 0, width - row.right_cells)
+    row.right.paint(mut g, 0, width - row.right_cells, 0, row.right_cells)
+    cellkit.golden(g).lines()[0].trim_end().clone()
+}
+
+test "status: the line is at every width as saved" {
+    provide { std.sys.Host } {
+        let (name, seen) = ("", 0u64)
+        for line in std.sys.Fs.read_text("$LINE_ROWS/rows.txt")?.lines() {
+            if line.starts_with("== ") {
+                name = line[3..].clone()
+                assert status_named(name).is_some()
+                continue
+            }
+            let bar = line.find("|") catch { NotFound { .. } => continue }
+            let .Some(s) = status_named(name) else { continue }
+            let width = std.num.parse_u64(line[..bar])?
+            assert "$name $width|${drawn(s, width)}" == "$name ${line.trim_end()}"
+            seen += 1
+        }
+        assert seen == 16 * 116
+    }
+}
+
+test "status: a held sequence is at every width as saved" {
+    provide { std.sys.Host } {
+        // Of the shorter list only the first.
+        let bound: Vec<(str, str)> = [("a", "session:attention"), ("k k", "confirm:no"), ("h", "help:toggle"), ("u", "scroll:pageUp"), ("l", "scroll:lineDown"), ("b", "scroll:bottom")]
+        let held = cellkit.sequence("ctrl+x")?
+        let (is_more, seen) = (false, 0u64)
+        for line in std.sys.Fs.read_text("$LINE_ROWS/held.txt")?.lines() {
+            if line.starts_with("== ") { is_more = line.starts_with("== more") }
+            let bar = line.find("|") catch { NotFound { .. } => continue }
+            let width = std.num.parse_u64(line[..bar])?
+            let follow: Vec<(str, str, str)> = []
+            for i in 0..(if is_more { bound.len() } else { 1 }) {
+                let (whole, short) = told(bound[i].1)
+                follow.push((bound[i].0.clone(), whole, short))
+            }
+            let g = terminal.new_grid(width, 1)
+            leader_row(held, follow, Look.of("dark", false), width).paint(mut g, 0, 0, 0, width)
+            assert "$width|${cellkit.golden(g).lines()[0].trim_end()}" == line.trim_end()
+            seen += 1
+        }
+        assert seen == 200
+    }
+}
+
+test "status: the context in use is 100 less the whole percents left, and nothing where the size is not known" {
+    let cases: Vec<(i64, i64, Option<u64>)> = [(0, 200_000, .Some(0)), (1, 200_000, .Some(1)), (50_000, 200_000, .Some(25)), (160_000, 200_000, .Some(80)), (160_001, 200_000, .Some(81)), (200_000, 200_000, .Some(100)), (300_000, 200_000, .Some(100)), (-5, 200_000, .Some(0)), (5, 0, .None), (5, -1, .None)]
+    for (used, size, want) in cases { assert percent_used(chord.transcript.Usage { used: .Whole { n: used }, size: .Whole { n: size } }) == want }
+    // Numbers that no agent gives do not trap.
+    for x in [1.0e300f64, -1.0e300, std.num.parse_f64("inf") ?? 1.0e308] {
+        for y in [1.0e300f64, 1.0, std.num.parse_f64("inf") ?? 1.0e308] { assert (percent_used(chord.transcript.Usage { used: .Real { x }, size: .Real { x: y } }) ?? 101) <= 100 }
+    }
+}

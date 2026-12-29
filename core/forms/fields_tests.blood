@@ -1,0 +1,76 @@
+/// What a form's fields take, in words. More is in `core/cases/fields.cases`.
+namespace chord.forms
+
+priv fn fields_in(properties: str) -> Fields fails { std.json.Bad } {
+    let doc = chord.json.read("{\"type\":\"object\",\"properties\":$properties}")?
+    fields_of(doc.root())
+}
+
+test "a field that is not sound leaves the whole form unchecked, and its words for a number stay" {
+    let sound = fields_in(r#"{"a":{"type":"string","minLength":3},"b":{"type":"integer","minimum":2}}"#)?
+    assert sound.problem(0, .Text { text: "ab" }) == .Some("At least 3 characters")
+    assert sound.number_problem(1, "1") == .Some("A whole number of 2 or more")
+    let not = fields_in(r#"{"a":{"type":"string","minLength":3},"b":{"type":"integer","minimum":2,"maximum":"9"}}"#)?
+    assert not.problem(0, .Text { text: "ab" }) == .None
+    assert not.number_problem(1, "1") == .None
+    assert not.number_problem(1, "1.5") == .Some("A whole number of 2 or more")
+}
+
+test "a rule that is not read here never keeps a person from answering, and the others still count" {
+    let all = fields_in(r#"{"a":{"type":"string","not":{},"allOf":[{"maxLength":0}],"format":"ipv4","minLength":2},"b":{"type":"string","pattern":"^(a)\\1$","maxLength":3}}"#)?
+    assert all.problem(0, .Text { text: "ab" }) == .None
+    assert all.problem(0, .Text { text: "a" }) == .Some("At least 2 characters")
+    assert all.problem(1, .Text { text: "abc" }) == .None
+    assert all.problem(1, .Text { text: "abcd" }) == .Some("At most 3 characters")
+}
+
+test "which patterns are not read, and which are none" {
+    for text in [r"^(a)\1$", r"(?<n>a)\k<n>", r"(?i:a)", r"[]", r"\p{Script=Greek}", r"(?<=a)b", r"^(?=a)b|c", r"\uD83D", "(a{0,60}){60}", "((a{30}){30}b){2}"] { assert pattern_of(text) is .Unread }
+    for text in ["(", "a)", "a**", "[b-a]", r"\a", "a{2,1}", "]", "(?<n>a)(?<n>b)", "(?>a)", r"\u{41", r"[\u{41"] { assert pattern_of(text) is .Refused }
+    for text in [r"^(?=.*\d).{8,}$", "(?<n>a)|(?<n>b)", r"^[\w.-]+@[\w-]+\.\w+$", "", "a{0,2000}", "(a{0,30}){30}", "(a{40}b{40}){20}"] { assert pattern_of(text) is .Read { .. } }
+}
+
+@tag("clock")
+test "a pattern that takes too long costs a form one wait, and other forms none" {
+    provide { std.sys.Host } {
+        let slow = r#"{"type":"string","maxLength":50,"pattern":"^(?!b)(a+)+$"}"#
+        let properties = ""
+        for i in 0..8 { properties.push("\"f$i\":$slow,") }
+        let all = fields_in("{$properties\"plain\":{\"type\":\"string\",\"pattern\":\"^(a+)+$\"}}")?
+        let text: Value = .Text { text: "${"a".repeat(40)}!" }
+        let from = std.perf.now_ns()
+        assert !all.has_waited && all.problem(0, text) == .None && all.has_waited
+        let first = std.perf.now_ns() - from
+        for i in 0..8 { assert all.problem(i, text) == .None }
+        // Nor does another text, though it would be quick to say; the other rules go on.
+        assert all.problem(0, .Text { text: "b" }) == .None
+        assert all.problem(0, .Text { text: "a".repeat(51) }) == .Some("At most 50 characters")
+        assert std.perf.now_ns() - from - first < first / 2
+        // One that never goes back is quick at anything, and still asked.
+        assert all.problem(8, text) == .Some("Must match ^(a+)+$")
+        let other = fields_in(r#"{"a":{"type":"string","pattern":"^(?=.*\\d).{3,}$"}}"#)?
+        assert other.problem(0, .Text { text: "abc" }) == .Some(r"Must match ^(?=.*\d).{3,}$")
+        assert other.problem(0, .Text { text: "ab1" }) == .None
+    }
+}
+
+test "what is wrong is told anew for another value, and for the same one without looking" {
+    let all = fields_in(r#"{"a":{"type":"string","minLength":2}}"#)?
+    let cases: Vec<(str, Option<str>)> = [("a", .Some("At least 2 characters")), ("ab", .None), ("a", .Some("At least 2 characters"))]
+    for (text, want) in cases {
+        let value: Value = .Text { text: text.clone() }
+        assert all.problem(0, value) == want
+        // Without its rules it can only have been kept.
+        let rules = all.all[0].schema.take()
+        assert all.problem(0, value) == want
+        all.all[0].schema = move rules
+    }
+}
+
+test "the host of a link is where it goes, not what it says before it" {
+    assert link_host("https://good.com@evil.com/") == .Some("evil.com")
+    assert link_host("https://xn--pple-43d.com") == .Some("xn--pple-43d.com")
+    assert link_host("https://\u{430}pple.com") == .Some("xn--pple-43d.com")
+    assert link_host("javascript:alert(1)") == .None
+    assert link_host("https://") == .None
+}

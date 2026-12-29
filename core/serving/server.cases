@@ -1,0 +1,995 @@
+case no token
+> c: POST {"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case token: the word alone
+> admit A, main
+> c: POST {"headers":{"authorization":"Bearer"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case first: OPTIONS
+> admit A, main
+> c: OPTIONS {"token":"A"}
+case first: HEAD
+> admit A, main
+> c: HEAD {"token":"A"}
+case a session that is not there
+> admit A, main
+> c: POST {"token":"A","session":"nowhere","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+> c: POST {"token":"A","session":"nowhere","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: GET {"token":"A","session":"nowhere"}
+> c: DELETE {"token":"A","session":"nowhere"}
+case a session of another token
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> admit B, child
+> c: POST {"token":"B","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+> c: DELETE {"token":"B","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a session with a token that nobody gave
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"nobody","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+> c: POST {"session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case a call that does something, by those who may not
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> admit B, main
+> d: POST {"token":"B","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> d: POST {"token":"nobody","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> d: POST {"session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> d: POST {"token":"A","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> revoke A
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> d: POST {"token":"B","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+case asks for version "2025-11-25"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2025-11-25", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"2025-11-25"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version "2025-06-18"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2025-06-18", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"2025-06-18"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version "2025-03-26"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2025-03-26", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"2025-03-26"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version "2024-11-05"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2024-11-05", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"2024-11-05"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version "2024-10-07"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2024-10-07","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2024-10-07", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"2024-10-07"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version "2026-07-28"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "2026-07-28", in a session
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","headers":{"mcp-protocol-version":"2026-07-28"},"body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+> c: POST {"token":"A","session":"S1","headers":{"mcp-protocol-version":"2026-07-28"},"body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions"}}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"mcp-protocol-version":"2026-07-28"}}
+> c: DELETE {"token":"A","session":"S1","headers":{"mcp-protocol-version":"2026-07-28"}}
+case asks for version "1999-01-01"
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"1999-01-01","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "1999-01-01", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":"1999-01-01"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case asks for version ""
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+case version header "", first
+> admit A, main
+> c: POST {"token":"A","headers":{"mcp-protocol-version":""},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case from: no host
+> admit A, main
+> c: POST {"token":"A","headers":{"host":null},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> d: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"host":null},"body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions"}}}
+case from elsewhere and without a token
+> c: POST {"headers":{"host":"evil.invalid"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case accepts nothing said
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":null},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":null},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":null,"content-type":null}}
+case accepts all
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"*/*"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"*/*"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"*/*","content-type":null}}
+case accepts JSON
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"application/json"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"application/json"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"application/json","content-type":null}}
+case accepts events
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"text/event-stream"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"text/event-stream"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"text/event-stream","content-type":null}}
+case accepts both the other way round
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"text/event-stream,application/json"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"text/event-stream,application/json"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"text/event-stream,application/json","content-type":null}}
+case accepts both by weight
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"application/json;q=0.9, text/event-stream;q=0.1"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"application/json;q=0.9, text/event-stream;q=0.1"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"application/json;q=0.9, text/event-stream;q=0.1","content-type":null}}
+case accepts in capitals
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"Application/JSON, Text/Event-Stream"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"Application/JSON, Text/Event-Stream"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"Application/JSON, Text/Event-Stream","content-type":null}}
+case accepts of each
+> admit A, main
+> d: POST {"token":"A","headers":{"accept":"application/*, text/*"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"accept":"application/*, text/*"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"accept":"application/*, text/*","content-type":null}}
+case sends nothing said
+> admit A, main
+> d: POST {"token":"A","headers":{"content-type":null},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"content-type":null},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"content-type":null}}
+case sends text
+> admit A, main
+> d: POST {"token":"A","headers":{"content-type":"text/plain"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"content-type":"text/plain"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"content-type":null}}
+case sends JSON in UTF-8
+> admit A, main
+> d: POST {"token":"A","headers":{"content-type":"application/json; charset=utf-8"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"content-type":"application/json; charset=utf-8"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"content-type":null}}
+case sends JSON in capitals
+> admit A, main
+> d: POST {"token":"A","headers":{"content-type":"APPLICATION/JSON"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"content-type":"APPLICATION/JSON"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"content-type":null}}
+case sends a JSON of its own
+> admit A, main
+> d: POST {"token":"A","headers":{"content-type":"application/vnd.x+json"},"body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> e: POST {"token":"A","session":"S1","headers":{"content-type":"application/vnd.x+json"},"body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"content-type":null}}
+case method PUT
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: PUT {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case method PATCH
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: PATCH {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case method OPTIONS
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: OPTIONS {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case method HEAD
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: HEAD {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case method QUERY
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: QUERY {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: a method that is not there
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"nothing/there"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: resources
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"resources/list"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: prompts
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"prompts/list"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: templates
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"resources/templates/list"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: the log level
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"logging/setLevel","params":{"level":"info"}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: a completion
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"x"},"argument":{"name":"a","value":"b"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: discovery
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"server/discover"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case message: tasks
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> d: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tasks/list"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case before the word that it is there
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}}
+case the tools of main
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case the tools of fork
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case the tools of child
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case the tools of task
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case the tools of lead
+> admit A, lead
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case the tools of member
+> admit A, member
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+case list_agents of main: {"agent":"fake"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{"agent":"fake"}}}}
+case list_agents of main: {"agent":"unread"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{"agent":"unread"}}}}
+case list_agents of main: {"agent":"broken"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{"agent":"broken"}}}}
+case list_agents of child: {}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{}}}}
+case list_sessions of main: {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}}
+case list_sessions of fork: {}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}}
+case open_agent of main: {"agent":"fake","prompt":"do it","name":"ann","model":"big","effort":"low"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"fake","prompt":"do it","name":"ann","model":"big","effort":"low"}}}}
+case open_agent of fork: {"agent":"fake","prompt":"do it"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"fake","prompt":"do it"}}}}
+case open_agent of child: {"agent":"fake","prompt":"do it"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"fake","prompt":"do it"}}}}
+case spawn_task of main: {"agent":"fake","prompt":"do it"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_task","arguments":{"agent":"fake","prompt":"do it"}}}}
+case spawn_task of child: {"agent":"fake","prompt":"do it","name":"job","model":"big","effort":"low"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_task","arguments":{"agent":"fake","prompt":"do it","name":"job","model":"big","effort":"low"}}}}
+case spawn_task of fork: {"agent":"fake","prompt":"do it"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_task","arguments":{"agent":"fake","prompt":"do it"}}}}
+case spawn_task of task: {"agent":"fake","prompt":"do it"}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_task","arguments":{"agent":"fake","prompt":"do it"}}}}
+case send_message of main: {"to":"ann","text":"hi"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"ann","text":"hi"}}}}
+case send_message of fork: {"to":"ann","text":"hi"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"ann","text":"hi"}}}}
+case send_message of main: {"to":"ann","text":"refused"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"ann","text":"refused"}}}}
+case send_message of child: {"text":"hi"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"text":"hi"}}}}
+case send_message of task: {"text":"hi"}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"text":"hi"}}}}
+case send_message of main: {"to":"ann","text":"a\nb \"c\" <d> é 漢 😀 \u0001  "}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"ann","text":"a\nb \"c\" <d> é 漢 😀 \u0001  "}}}}
+case close_agent of main: {"to":"broken"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"broken"}}}}
+case close_agent of fork: {"to":"ann"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+case close_agent of child: {"to":"job"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"job"}}}}
+case clear_agent of main: {"to":"dropped"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"dropped"}}}}
+case clear_agent of fork: {"to":"ann"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"ann"}}}}
+case clear_agent of child: {"to":"ann"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"ann"}}}}
+case settings of main: {"action":"read"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read"}}}}
+case settings of main: {"action":"read","path":[]}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read","path":[]}}}}
+case settings of main: {"action":"read","path":["theme"],"value":1,"other":1}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read","path":["theme"],"value":1,"other":1}}}}
+case settings of main: {"action":"read","path":["__proto__"]}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read","path":["__proto__"]}}}}
+case settings of fork: {"action":"read"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read"}}}}
+case settings of fork: {"action":"set","path":["theme"],"value":"dark"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"set","path":["theme"],"value":"dark"}}}}
+case settings of child: {"action":"read"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read"}}}}
+case settings of task: {"action":"read"}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":"read"}}}}
+case monitor of main: {"command":"x","description":"the log"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":"the log"}}}}
+case stop_monitor of main: {"id":"m1"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{"id":"m1"}}}}
+case list_monitors of main: {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_monitors","arguments":{}}}}
+case monitor of fork: {"command":"x","description":"the log"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":"the log"}}}}
+case stop_monitor of fork: {"id":"m1"}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{"id":"m1"}}}}
+case list_monitors of fork: {}
+> admit A, fork
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_monitors","arguments":{}}}}
+case monitor of child: {"command":"x","description":"the log"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":"the log"}}}}
+case stop_monitor of child: {"id":"m1"}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{"id":"m1"}}}}
+case list_monitors of child: {}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_monitors","arguments":{}}}}
+case monitor of task: {"command":"x","description":"the log"}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":"the log"}}}}
+case stop_monitor of task: {"id":"m1"}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{"id":"m1"}}}}
+case list_monitors of task: {}
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_monitors","arguments":{}}}}
+case monitor of main: {"command":"x","description":" a \"b\" ","timeout_ms":90000}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":" a \"b\" ","timeout_ms":90000}}}}
+case monitor of main: {"command":"x","description":"a","timeout_ms":1500,"other":1}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{"command":"x","description":"a","timeout_ms":1500,"other":1}}}}
+case wrong, 2025-11-25: list_agents without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents"}}}
+case wrong, 2025-11-25: list_sessions without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions"}}}
+case wrong, 2025-11-25: open_agent {"agent":"fake","prompt":"do it","mode":"plan"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"fake","prompt":"do it","mode":"plan"}}}}
+case wrong, 2025-11-25: list_monitors without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_monitors"}}}
+case wrong, 2025-11-25: propose_team without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_team"}}}
+case wrong, 2025-11-25: run_team {"team":"a","job":"j","selection":{"reason":" "}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":" "}}}}}
+case wrong, 2025-11-25: run_team {"team":"a","job":"j","selection":{"reason":"r","lead":{}}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"r","lead":{}}}}}}
+case wrong, 2025-11-25: run_team {"team":"a","job":"j","selection":{"reason":"r","members":{"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn":{}}}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"r","members":{"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn":{}}}}}}}
+case wrong, 2025-11-25: run_team {"team":"a","job":"j","selection":{"reason":"r","members":{"a":{"mode":"plan"},"b":{"mode":"plan"},"c":{"mode":"plan"},"d":{"mode":"plan"},"e":{"mode":"plan"},"f":{"mode":"plan"},"g":{"mode":"plan"},"h":{"mode":"plan"},"i":{"mode":"plan"}}}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"r","members":{"a":{"mode":"plan"},"b":{"mode":"plan"},"c":{"mode":"plan"},"d":{"mode":"plan"},"e":{"mode":"plan"},"f":{"mode":"plan"},"g":{"mode":"plan"},"h":{"mode":"plan"},"i":{"mode":"plan"}}}}}}}
+case wrong, 2025-11-25: run_team {"team":"a","job":"j","selection":{"reason":"r","lead":{"agent":"fake","model":"big","effort":"low","mode":"plan"},"members":{"tester":{"effort":"high"}}}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"r","lead":{"agent":"fake","model":"big","effort":"low","mode":"plan"},"members":{"tester":{"effort":"high"}}}}}}}
+case wrong, 2025-11-25: nothing {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nothing","arguments":{}}}}
+case wrong, 2025-11-25:  {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"","arguments":{}}}}
+case wrong, 2025-11-25: List_Agents {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"List_Agents","arguments":{}}}}
+case wrong, 2025-11-25: mcp__chord__list_agents {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mcp__chord__list_agents","arguments":{}}}}
+case wrong, 2025-06-18: open_agent {"agent":"fake"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"fake"}}}}
+case wrong, 2025-06-18: spawn_task {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_task","arguments":{}}}}
+case wrong, 2025-06-18: send_message {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{}}}}
+case wrong, 2025-06-18: close_agent {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"close_agent","arguments":{}}}}
+case wrong, 2025-06-18: clear_agent {"to":["ann"]}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":["ann"]}}}}
+case wrong, 2025-06-18: get_budgets {"agents":["",1]}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_budgets","arguments":{"agents":["",1]}}}}
+case wrong, 2025-06-18: settings without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings"}}}
+case wrong, 2025-06-18: settings {"action":1}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"settings","arguments":{"action":1}}}}
+case wrong, 2025-06-18: monitor {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"monitor","arguments":{}}}}
+case wrong, 2025-06-18: stop_monitor {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{}}}}
+case wrong, 2025-06-18: stop_monitor {"id":1}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"stop_monitor","arguments":{"id":1}}}}
+case wrong, 2025-06-18: propose_team {"name":"docs","description":"d","members":[{"name":"a","role":"r","agent":"fake","instructions":"i"}],"body":"b"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_team","arguments":{"name":"docs","description":"d","members":[{"name":"a","role":"r","agent":"fake","instructions":"i"}],"body":"b"}}}}
+case wrong, 2025-06-18: a child's send_message
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{}}}}
+case a call with no params
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call"}}
+case a call with no name
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}}
+case a call with a name that is a number
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":1,"arguments":{}}}}
+case a call with a name that is null
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":null}}}
+case a call as a notification
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case teams, propose_nothing of main: {}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_nothing","arguments":{}}}}
+case teams, list_teams of main: without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_teams"}}}
+case teams, run_team of main: {"job":"j","team":"plain"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"job":"j","team":"plain"}}}}
+case teams, run_team of main: without any
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team"}}}
+case teams, run_team of main: {"team":"a","job":"j","selection":{"reason":"Why.","lead":{"mode":"plan"}}}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"Why.","lead":{"mode":"plan"}}}}}}
+case teams, run_team of main: {"team":"a","job":"j","selection":{"reason":"Why.","lead":{"mode":"plan"}},"x":1}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a","job":"j","selection":{"reason":"Why.","lead":{"mode":"plan"}},"x":1}}}}
+case teams, open_agent of lead: {"member":"tester","prompt":"do it"}
+> admit A, lead
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"member":"tester","prompt":"do it"}}}}
+case teams, open_agent of lead: {"member":"tester","prompt":"x","agent":1,"model":"big"}
+> admit A, lead
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"member":"tester","prompt":"x","agent":1,"model":"big"}}}}
+case teams, open_agent of lead: without any
+> admit A, lead
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent"}}}
+case teams, wrong of main, 2025-06-18: {"team":"a"}
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_team","arguments":{"team":"a"}}}}
+case GET is held
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> g: GET {"token":"A","session":"S1","held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> see g
+> h: GET {"token":"A","session":"S1","held":true}
+> see g
+> hang up g
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> see h
+case GET from where it was
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> g: GET {"token":"A","session":"S1","held":true,"headers":{"last-event-id":"1"}}
+case GET, and DELETE
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> g: GET {"token":"A","session":"S1","held":true}
+> c: DELETE {"token":"A","session":"S1"}
+> see g
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> h: GET {"token":"A","session":"S1","held":true}
+case DELETE, and another session by the same token
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: DELETE {"token":"A","session":"S1"}
+> c: DELETE {"token":"A","session":"S1"}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S2","body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+case two sessions of one token
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: DELETE {"token":"A","session":"S1"}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> c: POST {"token":"A","session":"S2","body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> revoke A
+> c: POST {"token":"A","session":"S2","body":{"jsonrpc":"2.0","id":1,"method":"ping"}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+case a call waits, one that can be withdrawn: answered
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> let
+> see w
+case a call waits, one that can be withdrawn: hung up
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> hang up w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> let
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: hung up, and then cancelled
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> hang up w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":6}}}
+> let
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: hung up, and then DELETE
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> hang up w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+> c: DELETE {"token":"A","session":"S1"}
+> let
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: hung up, with GET held
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> g: GET {"token":"A","session":"S1","held":true}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> hang up w
+> let
+> see g
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: cancelled
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":6,"reason":"no"}}}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: cancelled by a word for its number
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"6"}}}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: another is cancelled
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":77}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled"}}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: cancelled in another session
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: POST {"token":"A","session":"S2","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":6}}}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: DELETE
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: DELETE {"token":"A","session":"S1"}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: DELETE of another session
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> c: DELETE {"token":"A","session":"S2"}
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: revoked
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> g: GET {"token":"A","session":"S1","held":true}
+> revoke A
+> see g
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: another is revoked
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> admit B, child
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> revoke B
+> see w
+> let
+> see w
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that can be withdrawn: another with its id
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> v: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}},"held":true}
+> let
+> see w
+> see v
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case a call waits, one that cannot: the server closes
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"held"}}},"held":true}
+> g: GET {"token":"A","session":"S1","held":true}
+> close
+> see w
+> see g
+> let
+case get_budgets that may be, {"agents":[]}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{"agents":[]}}},"held":true}
+> let
+> see w
+case get_budgets that may be, {"agents":["codex","nobody","codex"]}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{"agents":["codex","nobody","codex"]}}},"held":true}
+> let
+> see w
+case get_budgets that may be, {"agents":["😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"],"other":1}
+> admit A, child
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_budgets","arguments":{"agents":["😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"],"other":1}}},"held":true}
+> let
+> see w
+case get_budgets of a task
+> admit A, task
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_budgets","arguments":{}}}}
+case a call waits, another is answered meanwhile
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> w: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"held"}}},"held":true}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}}
+> v: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"clear_agent","arguments":{"to":"held"}}},"held":true}
+> see w
+> let
+> see v
+> see w
+case cancelled when it is answered already
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions"}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":99,"method":"ping"}}
+case sixty headers
+> admit A, main
+> c: POST {"token":"A","body":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+> c: POST {"token":"A","session":"S1","body":{"jsonrpc":"2.0","id":1,"method":"ping"},"headers":{"x-0":"1","x-1":"1","x-2":"1","x-3":"1","x-4":"1","x-5":"1","x-6":"1","x-7":"1","x-8":"1","x-9":"1","x-10":"1","x-11":"1","x-12":"1","x-13":"1","x-14":"1","x-15":"1","x-16":"1","x-17":"1","x-18":"1","x-19":"1","x-20":"1","x-21":"1","x-22":"1","x-23":"1","x-24":"1","x-25":"1","x-26":"1","x-27":"1","x-28":"1","x-29":"1","x-30":"1","x-31":"1","x-32":"1","x-33":"1","x-34":"1","x-35":"1","x-36":"1","x-37":"1","x-38":"1","x-39":"1","x-40":"1","x-41":"1","x-42":"1","x-43":"1","x-44":"1","x-45":"1","x-46":"1","x-47":"1","x-48":"1","x-49":"1","x-50":"1","x-51":"1","x-52":"1","x-53":"1","x-54":"1","x-55":"1","x-56":"1","x-57":"1","x-58":"1","x-59":"1"}}

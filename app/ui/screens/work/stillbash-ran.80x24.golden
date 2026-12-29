@@ -1,0 +1,49 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▀     ? for shortcuts · /help
+
+ › play:agent
+
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+   ⎿  Read(lib/a.dart)
+      Bash(dart test)
+      Agent(Inside)
+
+ ! ls
+   ⎿  (No output)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  1 agent still running                                 Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+6:3-5 - - dim
+6:6-27 - - bold
+7:3-17 - - dim
+9:6-17 - - dim
+11:1-2 #47e7a5
+11:3-8 - - bold
+12:3-4 - - dim
+12:6-10 - - bold
+13:6-10 #ff6b80 - bold
+13:10-21 #ff6b80
+14:6-11 - - bold
+16:1-2 #fd5db1
+17:3-17 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-36 - - dim

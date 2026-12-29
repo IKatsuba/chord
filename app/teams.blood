@@ -1,0 +1,153 @@
+/// `/team` as the person typed it or a client sent it: the teams and runs told, a team shown, a run begun and one named that is to stop. Whoever asks reads
+/// the words and says what comes of them. docs/design/CHD-696.md, 9.
+namespace chord.app
+
+/// What waits for the team files. `command` is what was typed, without its slash.
+pub enum TeamWant { List, Show { name: str }, Run { name: str, job: str, command: str } }
+
+/// One of them: the number of its look and the one that the asker has, main's session as it was asked, and whether that took prompts by then.
+struct TeamLook { number: u64, ask: u64, session: u64, was_there: bool, want: TeamWant }
+
+/// A team as `/team show` finds it, `file` as it is shown; with a `run` it is that one's, as it was read when it began.
+pub struct TeamShown { pub name: str, pub file: str, pub team: chord.teams.Team, pub run: Option<RunShown> = .None }
+
+/// Its name, its lead's key, when it began and on what, and its open members by name and key.
+pub struct RunShown { pub name: str, pub key: u64, pub since: u64, pub job: str, pub members: Vec<(str, u64)> }
+
+/// What came of it. `Recorded`: a run with a selection that is no longer open, by its receipt. `Closed`: main's session is no longer the one that it was asked in. `Unread`: a folder of teams is there and cannot be read.
+pub enum TeamSaid { Listed { listing: chord.teams.Listing }, Shown { shown: TeamShown }, Recorded { call: chord.transcript.Served }, Ran { team: str, lead: str, note: Option<str> }, Refused { why: str }, Unread { why: str }, Closed }
+
+pub struct TeamTold { pub ask: u64, pub session: u64, pub said: TeamSaid }
+
+/// Does what waits for the files: what comes of it is in `team_told` under `ask`, at the earliest at once.
+pub fn App.want_team(mut a: App, ask: u64, move want: TeamWant) {
+    let session = a.sessions[0].number
+    // The files of a run that is named are read no more: it goes on with what it began with.
+    if want is .Show { name } { if a.run_named(name) is .Some(run) { return a.show_team(ask, session, name, .Some(chord.teams.Listed { found: run.file.clone(), shown: a.shown_file(run.file) })) } }
+    // A team that is named like the id of such a run is not shown for it, as in the Dart app.
+    if want is .Show { name } { if a.sessions[0].transcript.told_run(name) is .Some(call) { return a.tell_team_asker(ask, session, .Recorded { call: move call }) } }
+    let number = a.look_at_teams()
+    a.team_looks.push(TeamLook { number, ask, session, was_there: a.sessions[0].takes_prompts(), want: move want })
+}
+
+/// The files are here that one of these waited for.
+fn App.saw_typed(mut a: App, number: u64, found: Option<Vec<chord.teams.Found>>, unread: chord.teams.Unread, now: chord.session.Now) {
+    for i in 0..a.team_looks.len() {
+        if a.team_looks[i].number != number { continue }
+        let look = a.team_looks.remove(i) catch { std.NotFound { .. } => return }
+        let (ask, session) = (look.ask, look.session)
+        if a.sessions[0].number != session || a.sessions[0].phase is .Closing | .Closed { return a.tell_team_asker(ask, session, .Closed) }
+        let .Some(teams) = found else { return a.tell_team_asker(ask, session, .Unread { why: "${a.shown_folder(unread.folder)} cannot be read (${unread.why})" }) }
+        match look.want {
+            .List => {
+                let listing = a.team_listing(teams)
+                a.tell_team_asker(ask, session, .Listed { listing: move listing })
+            },
+            .Show { name } => a.show_team(ask, session, name, a.listed_as(name, teams)),
+            .Run { name, job, command } => {
+                let said = a.run_typed(name, job, command, if look.was_there { .Person { session } } else { .Person { session: 0 } }, teams, now)
+                a.tell_team_asker(ask, session, move said)
+            },
+        }
+        return
+    }
+}
+
+priv fn App.tell_team_asker(mut a: App, ask: u64, session: u64, move said: TeamSaid) { a.team_told.push(TeamTold { ask, session, said: move said }) }
+
+/// A folder of teams as its files are shown.
+priv fn App.shown_folder(a: App, folder: str) -> str {
+    let here = a.shown_from()
+    if folder == chord.teams.project_folder(here.cwd) { chord.settings.shown_path(folder, here) } else { chord.settings.home_path(folder, here) }
+}
+
+priv fn App.listed_as(a: App, name: str, found: Vec<chord.teams.Found>) -> Option<chord.teams.Listed> {
+    for each in found { if each.name == name { return .Some(chord.teams.Listed { found: each.clone(), shown: a.shown_file(each) }) } }
+    .None
+}
+
+/// The team files, the runs that are open by now, and the two folders.
+priv fn App.team_listing(a: App, found: Vec<chord.teams.Found>) -> chord.teams.Listing {
+    let here = a.shown_from()
+    let user: Option<str> = if a.settings_file is .Some(file) { .Some(chord.settings.home_path(chord.teams.folder_beside(file), here)) } else { .None }
+    let teams: Vec<chord.teams.Listed> = []
+    for each in found { teams.push(chord.teams.Listed { found: each.clone(), shown: a.shown_file(each) }) }
+    let runs: Vec<chord.teams.Open> = []
+    for each in a.leads_open() { runs.push(chord.teams.Open { id: each.id.clone(), name: each.name.clone(), team: each.team.clone(), since: each.since }) }
+    chord.teams.Listing { teams: move teams, runs: move runs, project: chord.settings.shown_path(chord.teams.project_folder(here.cwd), here), user: move user }
+}
+
+/// An open lead as `/team` looks for it.
+priv struct LeadOpen { key: u64, id: str, name: str, team: str, since: u64 }
+
+/// The open leads, in the order in which they opened.
+priv fn App.leads_open(a: App) -> Vec<LeadOpen> {
+    let out: Vec<LeadOpen> = []
+    for each in a.teller.roster.agents {
+        let .Some(child) = each.child else { continue }
+        if child.is_lead() && !each.is_closed { out.push(LeadOpen { key: each.key, id: child.id.clone(), name: each.name.clone(), team: child.team.clone() ?? "", since: child.opened_at }) }
+    }
+    out
+}
+
+/// The run whose lead has this name or this id.
+priv fn App.run_named(a: App, name: str) -> Option<Run> {
+    for each in a.leads_open() { if each.id == name || each.name == name { return a.run_of(each.id) } }
+    .None
+}
+
+/// The id of the open run with a selection whose lead has this name or this id: a run that has only its team by that name is none.
+pub fn App.chosen_named(a: App, name: str) -> Option<str> {
+    let run = a.run_named(name)?
+    if a.chosen_at(run.lead).is_some() { .Some(run.lead.clone()) } else { .None }
+}
+
+priv fn App.run_of(a: App, lead: str) -> Option<Run> {
+    for each in a.teams { if each.lead == lead { return .Some(each.clone()) } }
+    .None
+}
+
+/// The first open run that has to do with the name is shown, by its team or its own, else the file. As in the Dart app that may be another run than the one of
+/// that very name.
+priv fn App.show_team(mut a: App, ask: u64, session: u64, name: str, listed: Option<chord.teams.Listed>) {
+    if chord.teams.refusal(name, listed) is .Some(why) { return a.tell_team_asker(ask, session, .Refused { why }) }
+    let .Some(its) = listed else { return }
+    let .Sound { team } = its.found.held else { return }
+    let shown = TeamShown { name: name.clone(), file: its.shown.clone(), team: team.clone() }
+    for each in a.leads_open() {
+        if each.team != name && each.id != name && each.name != name { continue }
+        let .Some(run) = a.run_of(each.id) else { break }
+        shown.name = each.team.clone()
+        shown.team = run.team.clone()
+        shown.run = .Some(RunShown { name: each.name.clone(), key: each.key, since: each.since, job: run.job.clone(), members: [(member.name.clone(), member.key) for member in a.teller.roster.members(each.id)] })
+        break
+    }
+    a.tell_team_asker(ask, session, .Shown { shown: move shown })
+}
+
+/// `/team run`: the run that `run_team` begins, with the person's words as the job. Main took no part in it and hears of it ahead of its next prompt.
+priv fn App.run_typed(mut a: App, name: str, job: str, command: str, by: Asker, found: Vec<chord.teams.Found>, now: chord.session.Now) -> TeamSaid {
+    if chord.teams.refusal(name, a.listed_as(name, found)) is .Some(why) { return .Refused { why } }
+    // The row is there at once: the list says which effort the lead is on, and its transcript what was refused.
+    let value: chord.serving.Value = match a.run_called(by, name, job, found, now) {
+        .Done { value: its } => its.clone(),
+        .Waits { awaits: .Start { value: its, .. } } => its.clone(),
+        _ => return .Closed,
+    }
+    match value {
+        .Started { name: lead, note, .. } => {
+            let call = chord.transcript.Served { tool: "run_team", input: "{\"team\":${chord.json.encoded(name)},\"job\":${chord.json.encoded(job)}}", answer: value.json() }
+            a.give(0, .Want { want: .NoteRan { command: command.clone(), call: move call, note: chord.teams.ran_note(name, lead, job) } }, now)
+            .Ran { team: name.clone(), lead: lead.clone(), note: note.clone() }
+        },
+        .Refused { why } => .Refused { why: why.clone() },
+        _ => .Closed,
+    }
+}
+
+/// `/team stop`: the key of the open lead of this very name, and the names of its open members. Whoever asks says it before `close_by_person`, of which main
+/// is told.
+pub fn App.run_to_stop(a: App, name: str) -> Option<(u64, Vec<str>)> {
+    for each in a.leads_open() { if each.name == name { return .Some((each.key, [member.name.clone() for member in a.teller.roster.members(each.id)])) } }
+    .None
+}

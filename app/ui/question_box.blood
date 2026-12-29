@@ -1,0 +1,375 @@
+/// The box of an agent's questions, as in the Dart app: one question at a time with its options and the person's own words, then what was
+/// answered, to send or to skip. It stands in the prompt's place as a form does.
+namespace chord.ui
+
+/// Questions as the person left them. What goes before them for a while loses nothing.
+struct Answers {
+    wait: u64
+    of: chord.forms.Answering
+    /// The note of each question, with its caret. Those that have none stay empty.
+    notes: Vec<cellkit.Area>
+}
+
+/// Its rows besides those of a step: its edges, the heading, the steps, the hint and the blank ones between.
+priv const QUESTION_CHROME: u64 = 8
+
+/// Under so much of the time that the agent waits, what is left of it is lit.
+priv const HURRY_MS: u64 = 30_000
+
+/// What stands before a note.
+const NOTE: str = "Note  "
+
+fn Answers.new(w: chord.session.Wait) -> Option<Answers> {
+    let .Input { input } = w.of else { return .None }
+    let .Form { schema, questions: .Some(questions) } = input.kind else { return .None }
+    let doc = chord.json.read(schema) catch { std.json.Bad { .. } => return .None }
+    .Some(Answers { wait: w.id, of: chord.forms.Answering.new(questions, doc.root()), notes: [cellkit.Area.new() for _ in questions.all] })
+}
+
+/// Types or pastes where the keys are; false where nothing takes text.
+fn Answers.insert(mut a: Answers, text: str) -> bool {
+    if !a.of.is_on_note() { return a.of.insert(text) }
+    a.notes[a.of.step].insert(chord.forms.in_one_line(text))
+    a.keep_note()
+    true
+}
+
+fn Answers.edit(mut a: Answers, edit: Edit) {
+    if !a.of.is_on_note() { return }
+    match edit {
+        .Go(by) => { let _ = a.notes[a.of.step].go(by) },
+        .Delete(by) => { let _ = a.notes[a.of.step].delete(by) },
+        .Undo | .Redo | .All => {},
+    }
+    a.keep_note()
+}
+
+fn Answers.press(mut a: Answers, key: chord.forms.AnswerKey) -> Option<chord.forms.AnswerEnd> {
+    if key == .Clear && a.of.is_on_note() {
+        a.notes[a.of.step].set("")
+        a.keep_note()
+        return .None
+    }
+    a.of.press(key)
+}
+
+priv fn Answers.keep_note(mut a: Answers) { a.of.put_own(a.notes[a.of.step].text()) }
+
+/// Where the keys are, as far as keys go.
+@derive(Copy, Eq)
+enum AnswerPlace {
+    /// On an option, and how many digits choose a row.
+    Option(u64)
+    /// On a text that is typed at its end.
+    Text
+    /// In a note. It keeps every key from the window, ctrl+c too, as in the Dart app.
+    Note
+    Last
+}
+
+fn Answers.place(a: Answers) -> AnswerPlace {
+    let .Some(q) = a.of.question() else { return .Last }
+    if a.of.is_on_note() { .Note } else if a.of.is_on_text() { .Text } else { .Option(q.digits()) }
+}
+
+fn answer_keys(place: AnswerPlace) -> Vec<(str, Action)> {
+    let out: Vec<(str, Action)> = [("escape", .Answer(.Cancel)), ("enter", .Answer(.Enter)), ("tab", .Answer(.After)), ("shift+tab", .Answer(.Before)),
+        ("left", .Answer(.Before)), ("right", .Answer(.After)), ("up", .Answer(.Up)), ("down", .Answer(.Down))]
+    match place {
+        .Option(n) => {
+            out.push(("space", .Answer(.Blank)))
+            for i in 1u64..=n { out.push(("$i", .Answer(.Digit(i)))) }
+        },
+        .Text => {
+            for key in ["backspace", "shift+backspace", "alt+backspace", "ctrl+backspace"] { out.push((key.clone(), .Answer(.Back))) }
+            out.push(("ctrl+u", .Answer(.Clear)))
+            out.push(("ctrl+w", .Answer(.Word)))
+        },
+        .Note => {
+            let own: Vec<(str, Action)> = [("backspace", .Note(.Delete(.Left))), ("shift+backspace", .Note(.Delete(.Left))),
+                ("ctrl+w", .Note(.Delete(.WordLeft))), ("alt+backspace", .Note(.Delete(.WordLeft))), ("ctrl+backspace", .Note(.Delete(.WordLeft))), ("ctrl+u", .Answer(.Clear)),
+                ("alt+left", .Note(.Go(.WordLeft))), ("alt+right", .Note(.Go(.WordRight))), ("cmd+left", .Note(.Go(.RowStart))), ("cmd+right", .Note(.Go(.RowEnd))),
+                ("shift+enter", .Answer(.Enter)), ("alt+enter", .Answer(.Enter)), ("ctrl+enter", .Answer(.Enter)),
+                ("shift+left", .Answer(.Before)), ("ctrl+left", .Answer(.Before)), ("shift+right", .Answer(.After)), ("ctrl+right", .Answer(.After))]
+            out.append_move(move own)
+        },
+        .Last => { for i in 1u64..=2 { out.push(("$i", .Answer(.Digit(i)))) } },
+    }
+    out
+}
+
+/// The questions in front that hear the keys, by their place in `answers`: nothing lies over them, and the person has seen them.
+fn Window.answering(w: Window) -> Option<u64> {
+    let i = w.heard_by()?
+    if w.is_covered() { return .None }
+    w.answers_of(w.app.sessions[w.here()].waits[i].id)
+}
+
+fn Window.answers_of(w: Window, wait: u64) -> Option<u64> {
+    for i in 0..w.replies.len() { if w.replies[i].wait == wait { return .Some(i) } }
+    .None
+}
+
+fn Window.answer_by(mut w: Window, key: chord.forms.AnswerKey, now: chord.session.Now) {
+    let .Some(at) = w.answering() else { return }
+    let .Some(end) = w.replies[at].press(key) else { return }
+    let reply: chord.session.Reply = match end {
+        .Sent { content } => .Accept { content: .Some(content) },
+        .Skipped => .Decline,
+        .Cancelled => .Cancel,
+        .Left => return w.leave_box(),
+    }
+    w.reply(w.replies[at].wait, move reply, now)
+}
+
+/// How long the agent still waits, in ms, where it answers for the person after a while.
+fn time_left(w: chord.session.Wait, now: u64) -> Option<u64> {
+    let .Input { input } = w.of else { return .None }
+    let .Form { questions: .Some(questions), .. } = input.kind else { return .None }
+    let most = questions.expires_in?.value()
+    // No agent waits for longer than this; a cast of a time that is longer would trap.
+    let ms: u64 = if most > 0.0 { std.num.min(most, 1.0e15).to_u64() } else { 0 }
+    .Some((w.since.ms + ms).saturating_sub(now))
+}
+
+/// In how many ms the seconds left are others.
+fn next_second(left: u64) -> Option<u64> { if left == 0 { .None } else { .Some((left - 1) % 1000 + 1) } }
+
+/// Minutes and seconds, rounded up.
+priv fn clock(ms: u64) -> str {
+    let seconds = (ms + 999) / 1000
+    "${seconds / 60}:${if seconds % 60 < 10 { "0" } else { "" }}${seconds % 60}"
+}
+
+/// The rows of a step, and to which row that the keys go through each belongs; none for the question itself and the blank ones.
+priv struct Step { rows: cellkit.Rows = cellkit.Rows {}, of: Vec<Option<u64>> = [], caret: Option<(u64, u64)> = .None }
+
+/// Says of the rows that came last to which it is they belong.
+priv fn Step.belong(mut s: Step, row: Option<u64>) { while s.of.len() < s.rows.len() { s.of.push(row) } }
+
+/// Lays the box out in `width` cells of a window of `rows`. With the keys it takes the rows it needs, a step scrolling in its own; without them
+/// it folds from below to its `room`.
+fn Ask.of_questions(who: Asker, w: chord.session.Wait, mut a: Answers, look: Look, width: u64, rows: u64, room: u64, grip: Grip, keys: Keys, now: u64) -> Ask {
+    let has_keys = grip.is_here()
+    let q = Ask { wait: w.id, has_keys, width }
+    // Counted in ten cells at the least, as in the Dart app.
+    let inner = std.num.max(width, 10)
+    let most = std.num.max(std.num.max(rows.saturating_sub(7), 12) - QUESTION_CHROME, 6)
+    if time_left(w, now) is .Some(left) {
+        let words = "answers itself in ${clock(left)}"
+        q.count_cells = std.num.min(cells.across(words), width)
+        q.count.text(cellkit.Styled.of(words, if left < HURRY_MS { look.warning } else { look.dim }), width, .{}, .{}, .{ wrap: .None })
+    }
+    let count = a.of.questions.all.len()
+    // What is left of the time takes its cells first, and the heading none then in a small window.
+    if q.count_cells == width { q.title.row() } else { q.title.text(heading(who, "asks you ${if count == 1 { "a question" } else { "$count questions" }}", look), width - q.count_cells) }
+    let more = q.title.len() - 1
+    q.band = cellkit.band(more, more, 0)
+    let all = cellkit.Rows {}
+    all.row()
+    in_a_row(mut all, steps(a.of, look), width)
+    all.row()
+    if a.of.question() is .Some(question) {
+        let step = a.lay(question, look, inner, most, has_keys)
+        // The rows of a note are one here, and always the last.
+        let taller = step.rows.len() - step.of.len()
+        let seen = in_view(step.of, if has_keys { .Some(a.of.row) } else { .None }, most.saturating_sub(taller))
+        if seen.top > 0 { in_a_row(mut all, cellkit.Styled.of(beyond("↑", seen.above), look.dim), width) }
+        if seen.end == step.of.len() { if step.caret is .Some((x, y)) { q.caret = .Some((x, all.len() + y - seen.top)) } } else { let _ = step.rows.keep(seen.end) }
+        step.rows.skip(seen.top)
+        all.nest(step.rows, .{})
+        if seen.end < step.of.len() { in_a_row(mut all, cellkit.Styled.of(beyond("↓", seen.below), look.dim), width) }
+    } else { last_step(mut all, a.of, who.called(), look, width, has_keys) }
+    q.foot = move all
+    if grip.is_held { q.fold(room.saturating_sub(AROUND), look) }
+    let hint = if grip.is_held { hint_of(w, false, keys) } else { a.of.hint(inner) }
+    if grip.is_lent() && !hint.is_empty() { hint = " " }
+    if hint.is_empty() { return q }
+    q.foot.row()
+    q.foot.text(cellkit.Styled.of(hint, look.dim), width, .{}, .{}, .{ wrap: .None })
+    q
+}
+
+/// One row, cut at the width.
+priv fn in_a_row(mut r: cellkit.Rows, text: cellkit.Styled, width: u64) { r.text(text.first_line(), width, .{}, .{}, .{ wrap: .None }) }
+
+priv fn beyond(way: str, count: u64) -> str { if count == 0 { "  $way" } else { "  $way $count more" } }
+
+/// The questions by name, each with a mark: the one in front, one whose answer can be sent, one that has none.
+priv fn steps(a: chord.forms.Answering, look: Look) -> cellkit.Styled {
+    let line = cellkit.Styled.of("← ")
+    let lit: tui.Style = .{ bold: true }
+    let count = a.questions.all.len()
+    for i in 0..count {
+        if a.questions.all[i].is_required { line.push("* ", look.warning) }
+        if i == a.step { line.push("◉", look.permission) } else if a.is_answered(i) && a.lack(i).is_none() { line.push("✔", look.success) } else { line.push("○") }
+        line.push(" ${chord.json.plain(a.questions.header(i))}", if i == a.step { lit } else { .{} })
+        line.push("   ")
+    }
+    if a.step == count { line.push("◉", look.permission) } else { line.push("○") }
+    line.push(" Submit", if a.step == count { lit } else { .{} })
+    line.push(" →")
+    line
+}
+
+/// All rows of a question, uncut, but for an option's description and the note, which leave room for what stands around them.
+priv fn Answers.lay(mut a: Answers, q: chord.forms.Question, look: Look, width: u64, most: u64, has_keys: bool) -> Step {
+    let s = Step {}
+    let its = a.of.answer(a.of.step)
+    s.rows.text(cellkit.Styled.of(chord.json.plain("${q.text}${if q.takes_many { " (pick any)" } else { "" }}"), .{ bold: true }), width, .{}, .{}, .{ wrap: .Kept })
+    s.rows.row()
+    s.belong(.None)
+    let rows = q.rows()
+    for i in 0..rows.len() {
+        let is_lit = has_keys && i == a.of.row
+        let tone = if is_lit { look.permission } else { tui.Style {} }
+        let line = cellkit.Styled.of(if is_lit { "❯ " } else { "  " }, look.permission)
+        match rows[i] {
+            .Option(at) => {
+                let is_picked = its.picks.contains(q.options[at].value)
+                line.push("${ticked(q, is_picked)}${at + 1}. ${chord.json.plain(q.options[at].title)}", tone)
+                if is_picked && !q.takes_many { line.push(" ✔", tone) }
+                in_a_row(mut s.rows, line, width)
+                if q.options[at].description is .Some(says) {
+                    let indent: u64 = if q.takes_many { 9 } else { 5 }
+                    let room = std.num.max(width.saturating_sub(indent), 10)
+                    let its_rows = cellkit.Rows {}
+                    its_rows.text(cellkit.Styled.of(chord.json.plain(says), look.dim), room, .{}, .{}, .{ wrap: .Kept })
+                    its_rows.keep_dots(most - 3, room)
+                    s.rows.nest(its_rows, cellkit.Styled.of(" ".repeat(indent)))
+                }
+            },
+            .Text => {
+                end_typed(mut line, q.shown(its.text), "", tui.Style {}, look, is_lit)
+                in_a_row(mut s.rows, line, width)
+            },
+            .Own => {
+                let .Some(own) = q.own else { continue }
+                if q.has_own_option() {
+                    line.push("${ticked(q, its.is_own_chosen)}${q.options.len() + 1}. ${if own.how == .Instead { "Your own answer" } else { "Other answer" }}: ", tone)
+                    end_typed(mut line, q.shown(its.own), "", tone, look, is_lit)
+                    in_a_row(mut s.rows, line, width)
+                } else {
+                    s.rows.row()
+                    s.belong(.None)
+                    line.push(NOTE, if is_lit { bold(tone) } else { .{} })
+                    let empty = chord.json.plain(own.placeholder ?? "your own answer (optional)")
+                    if q.has_note() {
+                        let from = s.rows.len()
+                        let caret = a.lay_note(mut s.rows, line, empty, std.num.max(width.saturating_sub(8), 1), most - 3)
+                        if is_lit { if caret is .Some((x, y)) { s.caret = .Some((x, from + y)) } }
+                        s.of.push(.Some(i))
+                        return s
+                    }
+                    end_typed(mut line, q.shown(its.own), empty, tui.Style {}, look, is_lit)
+                    if its.own.is_empty() { dotted(mut s.rows, line, if is_lit { width } else { width - 1 }) } else { in_a_row(mut s.rows, line, width) }
+                }
+            },
+        }
+        s.belong(.Some(i))
+    }
+    s
+}
+
+/// The same, with `…` where it is cut.
+priv fn dotted(mut r: cellkit.Rows, text: cellkit.Styled, width: u64) { r.text(text.first_line(), width, .{}, .{}, .{ wrap: .None, cut: .EndAsIs }) }
+
+/// The note in as many rows as it needs, `most` at most; gives the cell and the row of its caret.
+priv fn Answers.lay_note(mut a: Answers, mut r: cellkit.Rows, lead: cellkit.Styled, empty: str, width: u64, most: u64) -> Option<(u64, u64)> {
+    let at = a.of.step
+    let counted = cellkit.Rows {}
+    counted.text(cellkit.Styled.of("${a.notes[at].text()} "), width, .{}, .{}, .{ wrap: .Kept })
+    let height = a.notes[at].fit(width, std.num.min(counted.len(), std.num.max(most, 1)))
+    if a.notes[at].is_empty() {
+        let line = lead.clone()
+        // The grey of an empty text area in every theme, as in the Dart app.
+        line.push(empty, .{ foreground: tui.Color.hex(0x666666) })
+        dotted(mut r, line, width + 7)
+    } else {
+        let line = lead.clone()
+        for text in a.notes[at].seen() {
+            line.push(text)
+            in_a_row(mut r, line, width + 8)
+            line = cellkit.Styled.of(" ".repeat(8))
+        }
+    }
+    let (x, y) = a.notes[at].caret_cell()
+    if y < height { .Some((8 + x, y)) } else { .None }
+}
+
+priv fn ticked(q: chord.forms.Question, is_on: bool) -> str { if !q.takes_many { "" } else if is_on { "[✔] " } else { "[ ] " } }
+
+/// A text that is typed at its end, with the caret there while the keys are on it.
+priv fn end_typed(mut line: cellkit.Styled, text: str, empty: str, style: tui.Style, look: Look, is_lit: bool) {
+    line.push(text, style)
+    if is_lit {
+        let caret = style
+        caret.reverse = true
+        line.push(" ", caret)
+    }
+    if text.is_empty() && !empty.is_empty() { line.push("${if is_lit { " " } else { "" }}$empty", look.dim) }
+}
+
+/// The rows of a step that are in view, and how many of its own are out of it above and below.
+priv struct Seen { top: u64, end: u64, above: u64, below: u64 }
+
+/// Which of them fit: all, or the ones around the row that the keys are on, that one whole, with a row for what is out of sight on each side.
+priv fn in_view(rows: Vec<Option<u64>>, at: Option<u64>, room: u64) -> Seen {
+    let count = rows.len()
+    if count <= room { return Seen { top: 0, end: count, above: 0, below: 0 } }
+    let first: Option<u64> = .None
+    let last: u64 = 0
+    for i in 0..count {
+        if at.is_none() || rows[i] != at { continue }
+        if first.is_none() { first = .Some(i) }
+        last = i
+    }
+    let from = first ?? 0
+    let (top, end) = (0u64, room.saturating_sub(1))
+    if last >= end {
+        end = std.num.min(last + 1, count)
+        top = std.num.min(end.saturating_sub(room.saturating_sub(if end < count { 2 } else { 1 })), from)
+        // Never a description without its option above it.
+        while top < from && top > 0 && rows[top].is_some() && rows[top] == rows[top - 1] { top += 1 }
+    }
+    // Nor an option cut below: it counts as out of sight.
+    while end < count && end > top && rows[end].is_some() && rows[end] != at && rows[end] == rows[end - 1] { end -= 1 }
+    // One that is taller than the room is cut.
+    while end - top + (if top > 0 { 1 } else { 0 }) + (if end < count { 1 } else { 0 }) > room && end > top + 1 { end -= 1 }
+    Seen { top, end, above: out_of_sight(rows, 0, top, top, end), below: out_of_sight(rows, end, count, top, end) }
+}
+
+/// How many different rows there are from `from` to `to` that are not among those in view.
+priv fn out_of_sight(rows: Vec<Option<u64>>, from: u64, to: u64, top: u64, end: u64) -> u64 {
+    let out: Set<u64> = Set.new()
+    for i in from..to { if rows[i] is .Some(row) { let _ = out.insert(row) } }
+    for i in top..end { if rows[i] is .Some(row) { let _ = out.remove(row) } }
+    out.len()
+}
+
+/// What was answered to each, and the two choices.
+priv fn last_step(mut r: cellkit.Rows, a: chord.forms.Answering, agent: str, look: Look, width: u64, has_keys: bool) {
+    // A tab in a name takes its cells here, so that the answers stand in line.
+    let names = [chord.json.plain(a.questions.header(i)).replace("\t", " ".repeat(cellkit.Flow {}.tab)) for i in 0..a.questions.all.len()]
+    let widest: u64 = 0
+    for name in names { widest = std.num.max(widest, cells.across(cells.stripped(name))) }
+    for i in 0..names.len() {
+        let line = cellkit.Styled.of("${names[i]}${" ".repeat(widest + 2 - cells.across(cells.stripped(names[i])))}")
+        match a.lack(i) {
+            .Some(.Answer) => line.push("no answer yet, and $agent needs one", look.warning),
+            .Some(.Wrong(words)) => line.push(chord.json.plain(words), look.warning),
+            .None => if a.told(i) is .Some(text) { line.push(chord.json.plain(text)) } else { line.push("no answer", look.dim) },
+        }
+        in_a_row(mut r, line, width)
+    }
+    r.row()
+    let can_send = a.can_send()
+    let is_send = has_keys && can_send && a.row == 0
+    let is_skip = has_keys && !is_send
+    let send = cellkit.Styled.of(if is_send { "❯ " } else { "  " }, look.permission)
+    send.push("1. Send the answers", if !can_send { look.dim } else if is_send { look.permission } else { tui.Style {} })
+    in_a_row(mut r, send, width)
+    let skip = cellkit.Styled.of(if is_skip { "❯ " } else { "  " }, look.permission)
+    skip.push("2. Skip these questions", if is_skip { look.permission } else { tui.Style {} })
+    in_a_row(mut r, skip, width)
+}

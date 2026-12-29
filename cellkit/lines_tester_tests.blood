@@ -1,0 +1,12 @@
+namespace cellkit.width
+
+test "lines: an ellipsis leaves a whole combining sequence or family beside it" {
+    assert cut_end("é漢字", 2) == "é…"
+    assert cut_end("👨‍👩‍👧漢字", 3) == "👨‍👩‍👧…"
+    assert cut_end("👨‍👩‍👧漢字", 2) == "…"
+}
+
+test "lines: the separator stays with the wide word only when both fit" {
+    assert wrapped_parts("漢字 · next", 6) == ["漢字 ·", "next"]
+    assert wrapped_parts("漢字 · abc", 5) == ["漢字", "· abc"]
+}

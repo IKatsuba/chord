@@ -1,0 +1,67 @@
+namespace chord.ui
+
+test "MCP: a queued request takes attention before the panel, then a pending notice waits for the panel to close" {
+    let h = hand(80, 24)
+    h.asks(7, "Inspect", YES_NO)
+    h.sent.clear()
+    h.reads("/mcp ignored words\r")
+    assert h.w.is_mcp && !h.shows("Esc to close") && h.shows("ctrl+x a to answer")
+    h.reads(ATTENTION)
+    h.pass(1000)
+    assert h.shows("Inspect") && !h.shows("ctrl+x a to answer") && h.sent.is_empty()
+    h.w.app.watch(.Some("notices.json"))
+    let _ = h.w.app.notice.hear(1, true)
+    h.w.app.notice.answered(1, false)
+    h.frame()
+    h.reads(ESC)
+    assert h.sent.any({ line => line.contains("\"id\":7") && line.contains("\"optionId\":\"n\"") })
+    assert h.shows("Esc to close") && !h.w.has_notice()
+    h.reads(ESC)
+    h.frame()
+    assert h.w.has_notice() && !h.w.is_mcp
+}
+
+test "MCP: starting hides losses, then resize and ignored keys preserve the held row without revealing details" {
+    let text = r#"{"mcpServers":{"local":{"command":"helper","env":{"A":"hidden"}},"remote":{"type":"http","url":"https://host.invalid","headers":{"B":"hidden"}},"bad":false}}"#
+    let found = chord.servers.of_shared(".mcp.json", .Text { text })
+    let brought = chord.session.Brought { servers: [each.server.clone() for each in found.all] }
+    let h = opening_of(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: WORK, brought }, 80, 24, false, 8000)
+    h.w.servers = move found
+    h.reads("/mcp\r")
+    assert h.shows("fake is starting") && !h.shows("ignored") && !h.shows("helper")
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    for (cols, rows) in [(80u16, 24u16), (16, 9), (120, 40)] {
+        h.a.resize(cols, rows)
+        h.frame()
+        for key in ["\u{7}", "\u{1b}[Z", "\u{1b}[5~", "\u{1b}[<65;4;4M", "\u{1b}[<0;4;4M\u{1b}[<0;4;4m"] {
+            h.reads(key)
+            assert h.w.is_mcp && h.draft().is_empty() && !h.shows("hidden") && !h.shows("host.invalid")
+        }
+        if cols >= 80 {
+            assert h.shows("helper") && h.shows("not passed") && h.shows("1 server in .mcp.json was ignored")
+        }
+    }
+    h.reads(ESC)
+    assert h.prompts().is_empty() && !h.w.is_mcp
+}
+
+test "MCP: the palette keeps a draft through close and an empty prompt accepts both ways to quit" {
+    let h = hand(120, 40)
+    h.reads("draft 漢字")
+    h.reads("\u{10}")
+    h.reads("mcp serv\r")
+    assert h.w.is_mcp && h.w.caret.is_none()
+    h.reads(ESC)
+    assert h.draft() == "draft 漢字" && h.w.caret.is_some() && h.prompts().is_empty()
+    for twice in [false, true] {
+        let w = hand(80, 24)
+        w.reads("/mcp\r")
+        assert w.w.is_mcp && !w.has_quit
+        if twice {
+            w.reads(CTRL_C)
+            assert !w.has_quit
+            w.reads(CTRL_C)
+        } else { w.reads("\u{4}") }
+        assert w.has_quit && w.prompts().is_empty()
+    }
+}

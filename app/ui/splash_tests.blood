@@ -1,0 +1,177 @@
+/// The splash against its saved screens: `app/ui/screens/splash`. A golden says at which step of the
+/// circle it was taken, and in its text how many seconds in: the test's clock goes on to there.
+namespace chord.ui
+
+const SPLASHES: str = "app/ui/screens/splash"
+
+/// A window whose agent starts, under the splash.
+priv fn splashed(agent: str, file: str, is_plain: bool, is_light: bool, cols: u64, rows: u64) -> Hand {
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: agent.clone(), command: .Argv { argv: ["mine"] }, cwd: "$HOME/work" }, chord.session.Now { ms: 1_000, wall: 9_000 })
+    let h = Hand { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), w: Window.new(move app, .Some(HOME), is_plain, "", chord.session.Now { ms: 1_000, wall: 9_000 }) }
+    h.a.rt.set_theme(tui.Theme {})
+    h.w.open_splash()
+    if !file.is_empty() {
+        let read = read_keys(file)
+        h.w.rebind(read.map.clone(), keys_notice("keybindings.json", read.problems))
+    }
+    let cues = cellkit.Cues {}
+    if is_light { let _ = h.w.event(.Background { light: true, rgb: .Some(0xffffff) }, "", h.now(), mut cues) }
+    let _ = h.w.event(.DeviceAttrs, "", h.now(), mut cues)
+    h.frame()
+    h
+}
+
+/// The seconds that a splash's first line counts.
+priv fn seconds_of(golden: str) -> Option<u64> {
+    let at = golden.find("… ") catch { std.NotFound => return .None }
+    let words = golden[at + "… ".len()..].lines()[0].trim().split(" ")
+    let out: u64 = 0
+    for word in words {
+        let n = std.num.parse_u64(word[..word.len() - 1]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+        out += if word.ends_with("m") { n * 60 } else { n }
+    }
+    .Some(out)
+}
+
+/// Goes on to the least time from now at which the splash is at `step` and counts so many seconds; whether there is one.
+priv fn Hand.drifts_to(mut h: Hand, step: u64, seconds: Option<u64>) -> bool {
+    let from = h.w.splash_from ?? h.ms
+    for t in h.ms..h.ms + 70_000 {
+        let since = t - from
+        if since / DRIFT_MS % 8 != step { continue }
+        if seconds is .Some(s) { if since / 1_000 != s { continue } }
+        if t > h.ms { h.pass(t - h.ms) }
+        return true
+    }
+    false
+}
+
+/// Whether a later step takes the shot anew, at the same size: that one is the golden.
+priv fn is_taken_again(steps: std.json.DocNode, at: u64, snap: str, size: (u64, u64)) -> bool {
+    let now = size
+    for i in at + 1..steps.len() {
+        let .Some(step) = steps.at(i) else { continue }
+        if step.get("size") is .Some(t) {
+            let sides = (t.as_str() ?? "").split("x")
+            now = (std.num.parse_u64(sides[0]) ?? 0, std.num.parse_u64(sides[1]) ?? 0)
+        } else if text_at(step, "snap") == snap && now == size { return true }
+    }
+    false
+}
+
+/// Plays a line of steps.jsonl; what differs.
+priv fn splash_shoots(line: str, carets: Map<str, str>, cols: u64, rows: u64, mut seen: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return ["no JSON"] }
+    let root = doc.root()
+    let name = text_at(root, "name")
+    let how = text_at(root, "agent")
+    let agent = match name { "splashname" => "a-rather-long-name-of-an-agent-that-goes-on", "splashtitle" => "claude", "splashcommand" => "called", _ => "mine" }
+    let h = splashed(agent, text_at(root, "keys"), flag_of(root.get("plain")) ?? false, flag_of(root.get("light")) ?? false, cols, rows)
+    // It has said who it is; its session is what takes time.
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#])
+    if how == "asks" { h.asks(900, "Read notes.txt") }
+    let .Some(steps) = root.get("steps") else { return ["$name: no steps"] }
+    let size = (cols, rows)
+    for i in 0..steps.len() {
+        let .Some(step) = steps.at(i) else { continue }
+        if step.get("type") is .Some(t) { h.reads(t.as_str() ?? "") } else if step.get("wait") is .Some(ms) {
+            if (ms.as_u64() ?? 0) >= 1_800 && !(how is "hang") { h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#]) }
+        } else if step.get("until") is .Some(t) {
+            if t.as_str() is .Some("left ") {
+                if !h.has_quit { out.push("$name at ${size.0}x${size.1} has not quit") }
+                return out
+            }
+        } else if step.get("size") is .Some(t) {
+            let sides = (t.as_str() ?? "").split("x")
+            size = (std.num.parse_u64(sides[0]) ?? 0, std.num.parse_u64(sides[1]) ?? 0)
+            h.a.resize(size.0.to_u16(), size.1.to_u16())
+            h.frame()
+        } else {
+            let shot = "$name-${text_at(step, "snap")}.${size.0}x${size.1}"
+            let golden = try { std.sys.Fs.read_text("$SPLASHES/$shot.golden")? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => "not UTF-8" }
+            let _ = seen.insert(shot.clone())
+            if is_taken_again(steps, i, text_at(step, "snap"), size) { continue }
+            let head = golden.lines()[0].clone()
+            // A narrow one is cut before its seconds, and one without a mark has no step: those of the same moment at 80x24.
+            let wide = if size.0 >= 24 && head.contains("at step ") { golden.clone() } else { try { std.sys.Fs.read_text("$SPLASHES/$name-${text_at(step, "snap")}.80x24.golden")? } catch { std.sys.IoError { .. } => golden.clone(), std.Malformed { .. } => golden.clone() } }
+            let drawn = if head.contains("at step ") { head.clone() } else { wide.lines()[0].clone() }
+            if drawn.contains("at step ") {
+                if !h.drifts_to(std.num.parse_u64(drawn.split("at step ")[1].trim()) ?? 99, seconds_of(wide)) { out.push("$shot: no such moment") }
+            }
+            let why = unlike("splash/$shot", golden, h.screen())
+            if !why.is_empty() { out.push(why) }
+            let g = h.a.rt.grid
+            let caret = if g.cursor_visible { "${g.cursor_col} ${g.cursor_row}" } else { "none" }
+            if carets.lookup(shot) != .Some(caret.clone()) { out.push("$shot: the caret at $caret and not ${carets.lookup(shot) ?? "?"}") }
+        }
+    }
+    out
+}
+
+test "splash: esc in every form ends it and nothing else, and it does not come back" {
+    provide { std.sys.Host } {
+        for keys in ["\u{1b}", "\u{1b}\u{1b}", "\u{1b}[27;2u"] {
+            let h = splashed("mine", "", false, false, 80, 24)
+            assert h.screen().contains("Starting mine…")
+            assert !h.screen().contains("chord v")
+            h.reads(keys)
+            h.pass(100)
+            assert h.screen().contains("chord v")
+            assert !h.has_quit
+            h.pass(10_000)
+            assert h.screen().contains("chord v")
+        }
+        // With ctrl or alt it is another key.
+        let h = splashed("mine", "", false, false, 80, 24)
+        h.reads("\u{1b}[27;5u")
+        h.pass(100)
+        assert !h.screen().contains("chord v")
+    }
+}
+
+test "splash: it ends with the news of the session, so that a key before the next frame is the window's" {
+    for is_there in [true, false] {
+        let h = splashed("mine", "", false, false, 80, 24)
+        let lines: Vec<str> = [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#]
+        if is_there { lines.push(r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#) }
+        // No frame from here on.
+        let _ = h.w.hear([.Lines { proc: 1, lines: move lines }], h.now())
+        if !is_there { let _ = h.w.hear([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }], h.now()) }
+        h.takes(.Key { code: '?', mods: 0, kind: terminal.KEY_PRESS, key: '?' }, "?")
+        assert h.w.is_help
+        h.takes(.Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ESCAPE }, "")
+        assert !h.w.is_help
+        h.frame()
+        assert h.shows("chord v") && !h.shows("to leave a picker")
+    }
+}
+
+test "splash: every screen of a start is as saved, and of the window after it" {
+    provide { std.sys.Host } {
+        let carets: Map<str, str> = Map.new()
+        for line in std.sys.Fs.read_text("$SPLASHES/carets.txt")?.lines() {
+            let at = line.find(" ") ?? 0
+            carets.insert(line[..at].clone(), line[at + 1..].clone())
+        }
+        let out: Vec<str> = []
+        let seen: Set<str> = Set.new()
+        for line in std.sys.Fs.read_text("$SPLASHES/steps.jsonl")?.lines() {
+            let doc = chord.json.read(line)?
+            let name = text_at(doc.root(), "name")
+            let sizes: Vec<str> = []
+            for shot in carets.keys_view() {
+                let size = shot[(shot.find(".") ?? 0) + 1..].clone()
+                if shot.starts_with("$name-") && !sizes.contains(size) { sizes.push(size) }
+            }
+            if name == "resized" { sizes = ["120x40"] }
+            for size in sizes {
+                let sides = size.split("x")
+                for each in splash_shoots(line, carets, std.num.parse_u64(sides[0])?, std.num.parse_u64(sides[1])?, mut seen) { out.push(each.clone()) }
+            }
+        }
+        for shot in carets.keys_view() { if !seen.contains(shot) { out.push("$shot was not looked at") } }
+        assert told_of(out) == ""
+    }
+}

@@ -1,0 +1,81 @@
+namespace chord.session
+
+test "reopening: a past question cannot be answered and a fresh permission with the same id belongs to the new turn" {
+    let t = earlier(.Some("/r"))
+    let asked = "{\"type\":\"asked\",\"turnId\":\"turn-1\",\"wait\":{\"id\":\"4\",\"message\":\"Old?\",\"mode\":\"form\"}}"
+    assert t.want(.Open) == "recall /r"
+    assert t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, asked]) }) == "start fake; initialize 0"
+    assert t.gives(0, AGENT_OFFERS) == "session/resume 1"
+    assert t.gives(1, "{}") == "READY"
+    assert t.talk() == "> before" && t.s.waits.is_empty()
+    assert t.pick(1, "yes") == ""
+    assert t.send("now") == "session/prompt 2; taken turn-1"
+    assert t.asks_in("old", "4", "") == "ASKED 1"
+    assert t.pick(1, "no") == "reply 4 no"
+    assert t.pick(1, "yes") == "" && t.s.waits.is_empty()
+}
+
+test "reopening: a torn first line takes the loaded past while a valid unknown line keeps only an omission" {
+    for whole in [false, true] {
+        let t = earlier(.Some("/r"))
+        let text = if whole { "{\"type\":\"future\"}" } else { "{\"type\":" }
+        let _ = t.want(.Open)
+        let _ = t.give(.Recalled { past: past_of([text]) })
+        assert t.gives(0, ONLY_LOADS) == "session/load 1"
+        let _ = t.loads("old", "loaded")
+        assert t.gives(1, "{}") == "READY"
+        let _ = t.loads("old", "live")
+        let expected = if whole { "(omitted)|live" } else { "loaded|(omitted)|live" }
+        assert t.talk() == expected
+    }
+}
+
+test "reopening: a failed read can be retried and a refused pending title neither restarts nor blocks the reopened session" {
+    let t = earlier(.Some("/r"))
+    let renamed = "{\"type\":\"renamed\",\"title\":\"Mine\",\"at\":9,\"pending\":true}"
+    assert t.want(.Open) == "recall /r"
+    assert t.give(.NotRecalled { why: "read failed" }) == "FAILED read failed"
+    assert t.give(.Recalled { past: past_of([PAST_HEAD]) }) == ""
+    assert t.want(.Open) == "recall /r"
+    assert t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, renamed]) }) == "start fake; initialize 0"
+    assert t.give(.NotRecalled { why: "late" }) == ""
+    assert t.gives(0, AGENT_OFFERS) == "session/resume 1"
+    assert t.gives(1, "{}").contains("session/set_title 2")
+    assert t.refuses(2, "-1", "no") == ""
+    assert t.talk() == "> before"
+    assert t.send("again") == "session/prompt 3; taken turn-1"
+}
+
+test "reopening: the answer replaces old settings and only resume keeps a change sent before the answer" {
+    for resume in [true, false] {
+        let t = earlier(.Some("/r"))
+        let old = "{\"type\":\"state\",\"options\":{\"currentModeId\":\"stale\"},\"at\":5}"
+        let _ = t.want(.Open)
+        let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, old]) })
+        let method = if resume { "session/resume 1" } else { "session/load 1" }
+        assert t.gives(0, if resume { AGENT_OFFERS } else { ONLY_LOADS }) == method
+        let _ = t.update_in("old", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"plan\"}")
+        let _ = t.update_in("elsewhere", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"wrong\"}")
+        assert t.gives(1, "{$OLD}") == "READY"
+        let expected = if resume { "plan" } else { "default" }
+        assert t.s.mode == expected && t.talk() == "> before"
+        let _ = t.update_in("old", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"plan\"}")
+        assert t.s.mode == "plan"
+    }
+}
+
+test "reopening: temporary team rows vanish while a recorded run leaves only its lead among the agents left open" {
+    let ran = r#"{"type":"ran","turnId":"session","call":{"tool":"run_team","input":{"team":"docs","job":"Read"},"answer":{"id":"l2","name":"docs 2","agent":"codex","team":"docs"}}}"#
+    let t = earlier(.Some("/r"))
+    assert t.want(.Open) == "recall /r"
+    assert t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, ran]) }) == "start fake; initialize 0"
+    assert t.gives(0, AGENT_OFFERS) == "session/resume 1"
+    t.s.team_said("list", "team", "No teams yet.", false)
+    t.s.team_said("missing", "team show gone", "No team named gone · /team lists them", true)
+    assert t.s.transcript.entries.any { e => e.body is .TeamSaid { command: "team", has_failed: false, .. } }
+    assert t.s.transcript.entries.any { e => e.body is .TeamSaid { command: "team show gone", has_failed: true, .. } }
+    assert t.gives(1, "{}") == "READY" && t.talk() == "> before"
+    assert !t.s.transcript.entries.any({ e => e.body is .TeamSaid { .. } | .Ran { .. } })
+    let left = [agents.clone() for e in t.s.transcript.entries if e.body is .LeftOpen { agents }]
+    assert left == [[chord.transcript.Left { name: "docs 2", agent: "codex", team: .Some("docs") }]]
+}

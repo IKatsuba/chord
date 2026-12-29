@@ -1,0 +1,24 @@
+# what chord draws; the first mark of the working line is the lit one
+   "tool calls draw their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+1:3-37 - - dim
+3:1-2 #ff6b80
+3:3-7 - - bold
+4:3-4 - - dim
+4:6-33 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

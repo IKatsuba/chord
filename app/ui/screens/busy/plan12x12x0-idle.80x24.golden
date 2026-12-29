@@ -1,0 +1,67 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › plan:12.12.0 hold
+
+ ⏺ Plan
+   ⎿  ☒ Read the code that is there
+      ☒ Write down what is missing
+      ☒ Build the first part
+      ☒ Test it
+      ☒ Build the second part
+      ☒ Test that too
+      ☒ Bring the documents in line
+      ☒ Look at the screens
+      ☒ Ask for a review
+      ☒ Mend what it finds
+      ☒ Run everything once more
+      ☒ Hand it over
+   ⎿  Interrupted by user
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+5:1-7 - - dim
+6:3-7 - - dim
+6:8-35 - - dim+strike
+7:6-7 - - dim
+7:8-34 - - dim+strike
+8:6-7 - - dim
+8:8-28 - - dim+strike
+9:6-7 - - dim
+9:8-15 - - dim+strike
+10:6-7 - - dim
+10:8-29 - - dim+strike
+11:6-7 - - dim
+11:8-21 - - dim+strike
+12:6-7 - - dim
+12:8-35 - - dim+strike
+13:6-7 - - dim
+13:8-27 - - dim+strike
+14:6-7 - - dim
+14:8-24 - - dim+strike
+15:6-7 - - dim
+15:8-26 - - dim+strike
+16:6-7 - - dim
+16:8-32 - - dim+strike
+17:6-7 - - dim
+17:8-20 - - dim+strike
+18:3-4 - - dim
+18:6-25 #ff6b80
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-39 - - dim

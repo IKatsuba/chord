@@ -1,0 +1,24 @@
+namespace chord
+
+test "a finder batch between leaving and done cannot acknowledge either on its own" {
+    provide { std.sys.Clock.Live } {
+        let app = chord.app.App.new(chord.host.Environment {})
+        let link = chord.host.Link.open()
+        let h = chord.ui.hand(80, 24)
+        let now = h.now()
+        let s = Stage { window: h.w.clone() }
+        link.is_out.store(true, .Release)
+        assert s.take([.Leaving], now)
+        let _ = s.take([.Found { id: 99, names: [] }], now)
+        s.give_back(link)
+        assert !link.is_out.load(.Acquire)
+        link.is_out.store(true, .Release)
+        let _ = link.news.try_send([.NotListed { id: 99 }, .Matched { id: 100, number: 2, files: [] }])
+        let _ = link.news.try_send([.Done])
+        assert !drained(link, mut app)
+        assert link.is_out.load(.Acquire)
+        assert drained(link, mut app)
+        assert !link.is_out.load(.Acquire)
+        chord.host.Link.close(move link)
+    }
+}

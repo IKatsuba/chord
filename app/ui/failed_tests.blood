@@ -1,0 +1,103 @@
+/// A start that fails against its saved screens: `app/ui/screens/failed`.
+namespace chord.ui
+
+const FAILURES: str = "app/ui/screens/failed"
+
+/// What the shots' agent says on stderr, by the name of the shot.
+priv fn says(what: str) -> str {
+    let out = ""
+    match what {
+        "one" => out = "Error: no such module\n",
+        "few" => out = "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/nothing\nnpm error 404\nnpm error 404 'nothing@1.0.0' is not in this registry.\n",
+        "many" => for i in 1..61 { out.push("line $i of what went wrong\n") },
+        "one_more" => for i in 1..22 { out.push("line $i\n") },
+        "colours" => out = "\u{1b}[31mError:\u{1b}[39m \u{1b}[1mno\u{1b}[22m such \u{1b}[2mmodule\u{1b}[22m\n\ttabbed\n  indented\r\nover\rwritten\n\n\nafter blanks\n",
+        "long" => {
+            out = "Error: "
+            for _ in 0..12 { out.push("a long line that goes on ") }
+            out.push("\n")
+            for _ in 0..200 { out.push("x") }
+        },
+        "wide" => {
+            out = "ошибка: 界界界 👩‍💻 é\n"
+            for _ in 0..90 { out.push("界") }
+        },
+        _ => {},
+    }
+    out
+}
+
+priv fn words_said(text: str) -> chord.host.Words {
+    let l = chord.host.Listener {}
+    l.add(std.bytes.of_str(text))
+    l.words()
+}
+
+/// The window of a start that has failed as `how` says it.
+priv fn fails(name: str, how: str, cols: u64, rows: u64) -> Hand {
+    let agent = match name { "exitfew" => "claude", "zeroclaw" => "zeroclaw", "closed" => "shut", "nothere" => "nowhere", _ => "mine" }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let pinned = ""
+    if name == "exitfew" { for k in chord.agents.known() { if k.name == agent { pinned = k.pinned() } } }
+    let _ = app.open(chord.session.Spec { agent, command: .Argv { argv: ["mine"] }, cwd: "$HOME/work", pinned }, chord.session.Now { ms: 1_000, wall: 9_000 })
+    let h = Hand { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), w: Window.new(move app, .Some(HOME), false, "", chord.session.Now { ms: 1_000, wall: 9_000 }) }
+    h.a.rt.set_theme(tui.Theme {})
+    h.w.open_splash()
+    let cues = cellkit.Cues {}
+    let _ = h.w.event(.DeviceAttrs, "", h.now(), mut cues)
+    h.frame()
+    if name == "nothere" {
+        let _ = h.hears([.Refused { proc: 1, why: "cannot start /nonexistent/agent: No such file or directory" }])
+        return h
+    }
+    if name == "closed" {
+        let words = words_said("going\n")
+        let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: words.clone() }])
+        h.pass(500)
+        let _ = h.hears([.Gone { proc: 1, exit: .Signal { number: 15 }, words: move words }])
+        return h
+    }
+    let parts = how.split(":")
+    let words = words_said(says(parts.get_cloned(2) ?? ""))
+    let code = std.num.parse_i64(parts[1]) ?? 0
+    if parts[0] != "exit" { h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#]) }
+    if parts[0] == "refuse" {
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":$code,\"message\":\"No session today.\"}}"])
+        code = 0
+    }
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: code.to_i32() }, words: move words }])
+    h
+}
+
+test "a failed start: every screen is as saved, and Enter sends nothing after it" {
+    provide { std.sys.Host } {
+        let hows: Map<str, str> = Map.new()
+        for line in std.sys.Fs.read_text("$FAILURES/steps.jsonl")?.lines() {
+            let doc = chord.json.read(line)?
+            hows.insert(text_at(doc.root(), "name"), text_at(doc.root(), "agent"))
+        }
+        let out: Vec<str> = []
+        let n: u64 = 0
+        for line in std.sys.Fs.read_text("$FAILURES/carets.txt")?.lines() {
+            let shot = line.split(" ")[0].clone()
+            let caret = line[shot.len() + 1..].clone()
+            let name = shot.split("-")[0].clone()
+            let sides = shot.split(".")[1].split("x")
+            let h = fails(name, hows.lookup(name) ?? "", std.num.parse_u64(sides[0])?, std.num.parse_u64(sides[1])?)
+            if shot.contains("-sent.") {
+                h.reads("more")
+                h.reads("\r")
+                h.pass(700)
+                assert h.prompts().is_empty()
+            }
+            let golden = std.sys.Fs.read_text("$FAILURES/$shot.golden")?
+            n += 1
+            let why = unlike("failed/$shot", golden, h.screen())
+            if !why.is_empty() { out.push(why) }
+            let g = h.a.rt.grid
+            let at = if g.cursor_visible { "${g.cursor_col} ${g.cursor_row}" } else { "none" }
+            if at != caret { out.push("$shot: the caret at $at and not $caret") }
+        }
+        assert told_of(out) == "" && n == 64
+    }
+}

@@ -1,0 +1,167 @@
+/// Links opened by stand-ins for `open`, each the only program on its PATH: nothing of the person's is ever opened.
+namespace chord.host
+
+/// A folder with this `open` in it, and the program as chord starts it there.
+priv fn opening(box: str, name: str, script: str) -> Program needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Fs.make_dir_all("$box/$name")?
+    std.sys.write_text("$box/$name/open", "#!/bin/sh\n$script\n")?
+    let fd = std.os.into_raw(move std.os.open("$box/$name/open", std.os.O_RDONLY, 0)?)
+    std.os.fchmod(fd, 0o755)?
+    std.os.close_quiet(move std.os.from_raw(fd))
+    Environment.of(["PATH=$box/$name", "HOME=$box"]).opener(LINK, box)
+}
+
+/// What is in the file once all of it is there, or "" after some seconds.
+priv fn written(path: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..300 {
+        let text = (try std.sys.Fs.read_text(path)).ok() ?? ""
+        if text.ends_with("end\n") { return text }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    ""
+}
+
+const LINK: str = "https://link-test.invalid/a b?c=$$(date)&d=`e`;'\"*"
+
+test "opening: the link is one word, whatever is in it, and the program is apart from chord with nothing to read" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-opening-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let program = opening(box, "a", "read -r line; echo lost; echo lost >&2; exec > \"$$HOME/said\"; echo $$#; printf '%s\\n' \"$$1\" \"[$$line]\"; test $$$$ = `/bin/ps -o pgid= -p $$$$` && echo apart; echo end")?
+        let link = Link.open()
+        let said = ""
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            link.ask(.Browse { program: program.clone() })
+            said = written("$box/said")
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert said == "1\n$LINK\n[]\napart\nend\n"
+        assert all_gone() && Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "opening: chord does not wait for one that goes on, nor end it, and one that is not there says nothing" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-opening-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let slow = opening(box, "a", "echo end > \"$$HOME/begun\"; /bin/sleep 1; echo end > \"$$HOME/said\"")?
+        let failing = opening(box, "b", "exit 1")?
+        let none = Environment.of(["PATH=$box/none", "HOME=$box"]).opener(LINK, box)
+        let link = Link.open()
+        let begun = ""
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            for each in [none, failing, slow] { link.ask(.Browse { program: each.clone() }) }
+            begun = written("$box/begun")
+            from = std.perf.now_ns()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert begun == "end\n" && (std.perf.now_ns() - from) / MS < 700
+        assert !(std.sys.Fs.exists("$box/said")?)
+        assert written("$box/said") == "end\n"
+        assert all_gone() && Faults.account().open.is_empty()
+    }
+}
+
+test "opening: one that is over is reaped, and none starts once chord leaves" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-opening-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let io = Io { signals: -1, limits: Limits {} }
+        io.browse(opening(box, "a", "exit 3")?)
+        io.browse(opening(box, "b", "/bin/sleep 0.5")?)
+        assert io.openers.len() == 2
+        let last = io.openers[1]
+        for left in [1u64, 0] {
+            for _ in 0..300 {
+                io.reap_openers()
+                if io.openers.len() == left { break }
+                std.sys.Clock.sleep(std.time.millis(10))
+            }
+            assert io.openers == (if left == 1 { [last] } else { [] })
+        }
+        assert io.news.is_empty()
+        io.left_at = 1
+        io.browse(opening(box, "c", "exit 0")?)
+        assert io.openers.is_empty()
+    }
+}
+
+/// The files of a machine, all under a folder.
+priv fn machine(root: str, files: Vec<(str, str)>) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    for (file, text) in files {
+        std.sys.Fs.make_dir_all(std.path.parent("$root/$file") ?? "")?
+        std.sys.write_text("$root/$file", text)?
+        if !file.ends_with(".exe") { continue }
+        let fd = std.os.into_raw(move std.os.open("$root/$file", std.os.O_RDONLY, 0)?)
+        std.os.fchmod(fd, 0o755)?
+        std.os.close_quiet(move std.os.from_raw(fd))
+    }
+}
+
+priv const POWERSHELL: str = "c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+
+test "opening: on Linux a link goes to the desktop, and in WSL to Windows, but not from a container, over SSH, or where Windows cannot be reached" {
+    provide { std.sys.Host, std.os.Libc } {
+        let there = "mnt/$POWERSHELL"
+        let wsl = ("proc/version", "Linux version 5.15 (Microsoft@x.invalid)")
+        let cases: Vec<(Vec<(str, str)>, Vec<str>, str)> = [
+            ([("proc/version", "Linux version 6.8 (x.invalid)"), (there.clone(), "")], [], ""),
+            ([], [], ""),
+            ([wsl.clone(), (there.clone(), "")], [], "/$there"),
+            ([("proc/sys/kernel/osrelease", "5.15-microsoft-standard-WSL2\n"), (there.clone(), "")], ["SSH_TTY="], "/$there"),
+            ([("proc/sys/fs/binfmt_misc/WSLInterop", ""), (there.clone(), "")], [], "/$there"),
+            ([("run/WSL/1_interop", ""), (there.clone(), "")], [], "/$there"),
+            ([wsl.clone()], [], ""),
+            ([wsl.clone(), (there.clone(), "")], ["SSH_CONNECTION=a b"], ""),
+            ([wsl.clone(), (there.clone(), "")], ["SSH_CLIENT=a"], ""),
+            ([wsl.clone(), (there.clone(), "")], ["SSH_TTY=/dev/x"], ""),
+            ([wsl.clone(), (there.clone(), ""), ("run/.containerenv", "")], [], ""),
+            ([wsl.clone(), (there.clone(), ""), (".dockerenv", "")], [], ""),
+            ([wsl.clone(), (there.clone(), ""), ("proc/self/cgroup", "0::/docker/ab\n")], [], ""),
+            ([wsl.clone(), (there.clone(), ""), ("win/$POWERSHELL", ""), ("etc/wsl.conf", "[automount]\n#root = /no/\n root= /win # here\nroot = /mnt/\n")], [], "/win/$POWERSHELL"),
+            ([wsl.clone(), ("a b/$POWERSHELL", ""), ("etc/wsl.conf", "root = \"/a b/\" # x")], [], "/a b/$POWERSHELL"),
+            ([wsl.clone(), ("w#n/$POWERSHELL", ""), ("etc/wsl.conf", "root='/w#n'")], [], "/w#n/$POWERSHELL"),
+        ]
+        for (files, env, want) in cases {
+            let dir = std.r#test.TempDir.with_prefix("chord-opening-")?
+            let root = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            machine(root, files)?
+            assert Opener.of_linux(Environment.of(env.clone()), root) == if want.is_empty() { Opener.XdgOpen } else { .PowerShell { file: "$root$want" } }
+        }
+        // One that nobody may run.
+        let dir = std.r#test.TempDir.with_prefix("chord-opening-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        machine(root, [wsl.clone()])?
+        std.sys.Fs.make_dir_all("$root/mnt/c/Windows/System32/WindowsPowerShell/v1.0")?
+        std.sys.write_text("$root/$there", "")?
+        assert Opener.of_linux(Environment.of([]), root) == .XdgOpen
+    }
+}
+
+test "opening: the words of each opener" {
+    let e = Environment.of(["A=b"])
+    let xdg = Environment.of(["A=b"])
+    xdg.opens_by = .XdgOpen
+    assert e.opener(LINK, "/at").argv == ["open", LINK]
+    assert xdg.opener(LINK, "/at") == Program { argv: ["xdg-open", LINK], env: ["A=b"], cwd: "/at" }
+    let windows = Environment.of(["A=b"])
+    windows.opens_by = .PowerShell { file: "/mnt/$POWERSHELL" }
+    let its = windows.opener("https://a.invalid/?q='x’😀", "/at")
+    assert its.cwd == "/mnt/c/Windows/System32/WindowsPowerShell/v1.0" && its.argv.len() == 7
+    assert its.argv[..6] == ["/mnt/$POWERSHELL", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"][..]
+    // "$ProgressPreference = 'SilentlyContinue'; Start 'https://a.invalid/?q=''x’’😀'" in UTF-16LE, by Deno.
+    assert its.argv[6] == "JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQAgAD0AIAAnAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAJwA7ACAAUwB0AGEAcgB0ACAAJwBoAHQAdABwAHMAOgAvAC8AYQAuAGkAbgB2AGEAbABpAGQALwA/AHEAPQAnACcAeAAZIBkgPdgA3icA"
+}

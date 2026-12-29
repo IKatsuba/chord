@@ -1,0 +1,62 @@
+namespace cellkit
+
+priv fn code_tones() -> Tones {
+    Tones { keyword: toned(1), string: toned(2), number: toned(3), comment: toned(4), name: toned(5), meta: toned(6) }
+}
+
+test "colour boundaries leave wide clusters, tabs and escapes on the same rows as plain code" {
+    let source = "true\u{301}\t12\u{FE0F}\u{20E3}漢\t\"👩‍💻\"\n// 🇪🇸\n\u{1B}[31m42\u{1B}[0m\tfalse\n"
+    let base = tui.Style { bold: true }
+    let plain = Styled.of(source, base)
+    for label in ["json", "ts", "sh", "py", "c++", "rs", "sql", "diff", "unknown"] {
+        let s = highlighted(source, label_language(label), base, code_tones())
+        assert s.text == source
+        if label == "unknown" { assert s.spans == plain.spans }
+        for width in [0u64, 1, 2, 3, 4, 5, 6, 7, 8, 20, 74, 80, 116, 120] {
+            let flow = Flow { wrap: .Cell, tab: 2 }
+            let a = laid(s, width, flow)
+            let b = laid(plain, width, flow)
+            assert a.copy == b.copy && a.len() == b.len()
+            let g = terminal.new_grid(width, a.len())
+            let h = terminal.new_grid(width, b.len())
+            for y in 0..a.len() {
+                a.paint(mut g, y, 0, y, width)
+                b.paint(mut h, y, 0, y, width)
+                assert line_of(g, y) == line_of(h, y)
+            }
+            assert terminal.verify_invariants(g)
+        }
+    }
+}
+
+test "each cut through a coloured fence has fresh rows and colours after settled text" {
+    let look = Look { tones: code_tones() }
+    let source = "before\n\n~~~JSON\n{\"漢\":\t\"e\u{301}👩‍💻\", // 🇪🇸\u{2028}true\n\"x\":3}\n~~~\n\nafter"
+    for width in [0u64, 1, 5, 8, 20, 80, 120] {
+        let b = Body { width }
+        for i in 1u64..=source.len() {
+            if !source.is_char_boundary(i) { continue }
+            let cut = source[0..i].clone()
+            markdown(mut b, cut, look, true)
+            let whole = Body { width }
+            markdown(mut whole, cut, look)
+            assert b.rows.copy == whole.rows.copy && b.rows.rows == whole.rows.rows && b.rows.runs == whole.rows.runs
+        }
+        let screen = block_screen(b.rows, width)
+        markdown(mut b, source, look)
+        assert !b.tail.growing && screen == block_screen(b.rows, width)
+        if width >= 20 {
+            for colour in [2u8, 3, 4, 5] { assert b.rows.runs.any { run => run.style.foreground == toned(colour).foreground } }
+        }
+    }
+}
+
+test "a long digit suffix stays part of its word and a separate number still gets colour" {
+    let text = "word"
+    for _ in 0u64..32_768 { text.push("7") }
+    text.push(" 42")
+    let s = highlighted(text, .Json, tui.Style {}, code_tones())
+    assert s.text == text && s.spans.len() == 2
+    assert s.spans[0].end == text.len() - 2 && s.spans[0].style.foreground.is_default()
+    assert s.spans[1].style.foreground == toned(3).foreground
+}

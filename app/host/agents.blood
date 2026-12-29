@@ -1,0 +1,1219 @@
+/// The thread that owns every agent and every command of the person's: it starts them, writes to them, reads them, stops
+/// them and reaps them. A pid never leaves it, so no signal can go to a number that is not ours any more.
+namespace chord.host
+
+/// What main asks of the thread. An agent is known by the number main gives it, never given twice.
+pub enum ToIo {
+    Start { proc: u64, program: Program }
+    /// A program that reads a provider's limits: as an agent, but its stop goes on faster, and past `most` bytes of its output, unless that is 0,
+    /// nothing more is taken: `Closed` says `TooLong`.
+    Collect { proc: u64, program: Program, most: u64 }
+    /// A whole line, its LF too.
+    Write { proc: u64, line: str }
+    /// A command of the person's, which only their Enter starts.
+    Run { proc: u64, program: Program }
+    /// A command of an agent's that runs beside its turns, for so long at most: `Watching` or `Refused` answers, then `Batch` tells of its lines, and
+    /// `Unwatched` once that all of it is gone.
+    Watch { proc: u64, program: Program, timeout_ms: u64 }
+    /// The person has it end, which its agent is told; `Stop` ends it without a word.
+    Unwatch { proc: u64 }
+    /// A program that gets the terminal, which main has given back before; main takes it again after `Returned`.
+    Lend { proc: u64, program: Program }
+    /// The program that prints the clipboard's image, and what is asked after it: `Pasted` answers.
+    Paste { proc: u64, program: Program, asking: cellkit.clipboard.Asking }
+    /// The program that opens a link of the person's. Nothing answers.
+    Browse { program: Program }
+    /// An agent or a command.
+    Stop { proc: u64 }
+    /// The terminal's modes before main changes them, to put back if main cannot.
+    Terminal { modes: Termios }
+    /// Main's last word before it says `Flushed`: nothing starts any more and all that runs stops.
+    Leave { why: Why }
+    /// Main has the terminal again that it lent then, by the number of `Link.lends`.
+    Retaken { loan: u64 }
+    /// What the terminal is told of where chord stands, in bytes.
+    Stand { bytes: str }
+    /// Whole lines for the client, their LF too, and the same for stderr: only where the thread has a client.
+    Say { text: str }
+    Note { text: str }
+    /// Main has nothing left to do, and whether that went wrong. The thread ends the process.
+    Flushed { has_failed: bool }
+}
+
+/// What main asks of the thread that looks for files. Main gives the numbers, none twice.
+pub enum ToFinder {
+    /// The files of a folder, kept under `id` until `Forget`: `Listed` or `NotListed` answers.
+    List { id: u64, cwd: str }
+    /// Which of the files under `id` a query finds: `Matched` answers, unless another query comes first.
+    Match { id: u64, number: u64, query: str }
+    /// Nobody wants that folder any more: a walk that is not over ends, and tells nothing.
+    Forget { id: u64 }
+    /// Which of the names are files of the folder: `Found` answers.
+    Find { id: u64, names: Vec<str>, cwd: str }
+    /// The images in these files: `Images` answers.
+    Read { id: u64, paths: Vec<str> }
+    /// Main leaves: the thread ends.
+    Leave
+}
+
+/// What main asks of the thread that writes the records and looks through them.
+pub enum ToRecords {
+    /// The record of this session is that of an agent beside main, whose first session here was `first`. What fails to be written of it costs nothing of any
+    /// other agent's, and is told to nobody, or of itself alone where that `is_told`. It comes ahead of all else of the session.
+    Beside { session: u64, first: u64, is_told: bool = false }
+    /// What the new record of this session begins with. It comes ahead of its first `Append`, which has it too: should that not be
+    /// written, the next one brings it again.
+    Head { session: u64, text: str }
+    /// Whole lines for the end of this session's.
+    Append { session: u64, text: str }
+    /// Asks to hear, by `Flushed`, once all that this session has had to be written by now is, or could not be.
+    Flush { session: u64 }
+    /// Reads the record that this session goes on with, and writes on in it from then on: `Recalled` or `NotRecalled` answers. `is_for_client`
+    /// where a client loads the session, and is told all of it.
+    Recall { session: u64, path: str, is_for_client: bool = false }
+    /// Nobody wants to know any more.
+    StopRecall { session: u64 }
+    /// All earlier sessions: `Sessions` or `NoSessions` answers with the number, unless another look is asked for first. With `only` those of one,
+    /// by its agent's id.
+    Look { id: u64, only: Option<str> = .None }
+    /// Nobody wants that look any more: it ends, and tells nothing.
+    Forget { id: u64 }
+    /// Whole lines for the end of a record that no session has open: `Put` answers.
+    Put { id: u64, path: str, text: str }
+    /// One key of the person's settings file set or taken out, as `save_setting` does it: `Saved` answers.
+    Save { id: u64, file: Option<str>, path: Vec<str>, change: chord.settings.Change }
+    /// A team put into its file, whatever is there: `Saved` answers this too.
+    SaveTeam { id: u64, file: str, team: chord.teams.Team }
+    /// What is in the person's settings file and the folder's by now: `SawSettings` answers.
+    LookAtSettings { id: u64, user: Option<str>, project: str }
+    /// Which teams are in the person's folder, if there is one, and in the project's by now: `SawTeams` answers. `runtimes` are those that chord knows.
+    LookAtTeams { id: u64, user: Option<str>, project: str, runtimes: Vec<str> }
+    /// Asks whether a notice was dismissed on this machine: `Noticed` answers, with the number.
+    AskNotice { number: u64, file: str, name: str }
+    /// Puts a notice into the record of the dismissed ones: `NotDismissed` where that fails.
+    Dismiss { file: str, name: str }
+    /// Main leaves: the thread writes what waits, says `Kept` and ends.
+    Leave
+}
+
+/// How a process ended.
+@derive(Eq, Show)
+pub enum Exit {
+    Code { code: i32 }
+    Signal { number: i32 }
+    /// It is gone, and something else has taken its status.
+    Unknown { why: str }
+}
+
+/// Why nothing more is heard from an agent.
+@derive(Eq, Show, Copy)
+pub enum Shut {
+    /// Its stdout ended.
+    Ended
+    /// A line of it was too long, or more came than is taken.
+    TooLong
+    /// It does not read its stdin any more.
+    Deaf
+}
+
+/// What the threads tell main. The agents' first message is `Up` or `Failed`; each start is answered with one of `Refused`, `Gone`
+/// and `Stuck`, each run with one of `Refused` and `Ran`.
+@derive(Eq, Show)
+pub enum FromIo {
+    /// The thread works, and its waker is in the link.
+    Up
+    /// The thread cannot wait for anything to happen, from the start or from now on: chord leaves.
+    /// It looks a hundred times a second, which is enough to end what runs.
+    Failed
+    /// A signal came: chord leaves.
+    Leaving
+    /// After main's `Leave`: every start has had its answer, and nothing more is told.
+    Done
+    Lines { proc: u64, lines: Vec<str> }
+    /// The connection is over, the process maybe not. It is told once stderr has ended too, or half
+    /// a second later, so that the words are the last ones.
+    Closed { proc: u64, shut: Shut, words: Words }
+    /// A piece of a command's output, or of its stderr.
+    Printed { proc: u64, is_error: bool, text: str }
+    /// A command is over; `code` as a shell's `$?` has it, none for one that was stopped.
+    Ran { proc: u64, code: Option<i32>, is_stopped: bool }
+    /// Such a command of an agent's has begun.
+    Watching { proc: u64 }
+    Batch { proc: u64, event: chord.monitors.Event }
+    /// It is over, with the lines that had not gone out yet. No `end` where chord ended it without a word.
+    Unwatched { proc: u64, end: Option<chord.background.MonitorEnd>, rest: chord.monitors.Event }
+    /// What the clipboard has.
+    Pasted { proc: u64, clip: Clip }
+    /// The program that had the terminal is over; `code` as a shell's `$?` has it. None, and why, for one that did not start or whose
+    /// end cannot be told.
+    Returned { proc: u64, code: Option<i32>, why: str }
+    /// A SIGINT came while such a program had the terminal, and chord does not end by it; `at` is when, in the monotonic milliseconds of main's clock.
+    Interrupted { at: u64 }
+    /// It is reaped, and nothing is left of its group.
+    Gone { proc: u64, exit: Exit, words: Words }
+    /// It never ran, and nothing is left of it.
+    Refused { proc: u64, why: str }
+    /// Its end cannot be confirmed: killed, it is still there, or it cannot be killed or reaped.
+    /// The thread goes on trying.
+    Stuck { proc: u64, why: str, words: Words, pid: i32 = 0 }
+    /// Lines of the client's, without the blanks around them and not empty.
+    Heard { lines: Vec<str> }
+    /// The connection with the client is over, for one of the two ways.
+    Parted { how: Parting }
+    /// The first files of a folder.
+    Listed { id: u64, files: Vec<str> }
+    /// A folder in it cannot be read, or a file of rules.
+    NotListed { id: u64 }
+    Matched { id: u64, number: u64, files: Vec<str> }
+    Found { id: u64, names: Vec<str> }
+    /// The type and the base64 of the image in each of the files, or none.
+    Images { id: u64, found: Vec<Option<(str, str)>> }
+    /// The file a session's record is in: once it is first written, and again if that came to half a line and another is begun.
+    Named { session: u64, path: str }
+    /// Nothing waits any more of what was to be written into this session's record as that was asked for.
+    Flushed { session: u64 }
+    /// What the record of a session that is opened again says of its past, and why it cannot be read.
+    Recalled { session: u64, past: chord.record.Past }
+    NotRecalled { session: u64, why: str }
+    /// Something of this session's record could not be written, said the first time only: of all records, or of each where they are kept apart.
+    NotKept { session: u64, why: str }
+    /// The lines are in the record, or why not.
+    Put { id: u64, why: Option<str> }
+    /// The setting is in the file, or why not.
+    Saved { id: u64, why: Option<str> }
+    /// The person's first, where there is one to look for.
+    SawSettings { id: u64, sources: Vec<chord.settings.Source> }
+    /// None where a folder cannot be read: `unread` is that one then.
+    SawTeams { id: u64, found: Option<Vec<chord.teams.Found>>, unread: chord.teams.Unread = chord.teams.Unread {} }
+    Noticed { number: u64, is_dismissed: bool }
+    NotDismissed
+    /// What the records of earlier sessions say, in the order of the files' names.
+    Sessions { id: u64, found: Vec<chord.record.Earlier> }
+    /// The folder of the records cannot be read.
+    NoSessions { id: u64, why: str }
+    /// After main's `Leave`: nothing of the records waits any more.
+    Kept
+    /// chord's own server listens on this port of the loopback.
+    Serving { port: u16 }
+    /// It does not, from the start or from now on.
+    NotServing { why: str }
+    /// An agent calls a tool. Main asks `Callers` whether it still may, and answers with `ToServer.Served`.
+    Called { ask: u64, launch: u64, role: chord.serving.Role, call: chord.serving.Call, input: str }
+    /// A call was answered without main, and belongs in the transcript.
+    Answered { launch: u64, call: chord.serving.Call, input: str, value: chord.serving.Value }
+    /// Nobody wants the answer of such a call any more.
+    Withdrawn { ask: u64 }
+}
+
+/// Whether a batch is of one of the threads that do not wait for `Link.handled`: that which looks for files, that of the records and that of the server.
+pub fn is_of_finder(batch: [FromIo]) -> bool { batch.any({ told => told is .Listed { .. } | .NotListed { .. } | .Matched { .. } | .Found { .. } | .Images { .. } | .Named { .. } | .NotKept { .. } | .Flushed { .. } | .Sessions { .. } | .NoSessions { .. } | .Put { .. } | .Saved { .. } | .SawSettings { .. } | .SawTeams { .. } | .Noticed { .. } | .NotDismissed | .Recalled { .. } | .NotRecalled { .. } | .Kept | .Serving { .. } | .NotServing { .. } | .Called { .. } | .Answered { .. } | .Withdrawn { .. } }) }
+
+/// Lines held for main before an agent's stdout is no longer read, so that its pipe makes it wait.
+const HELD_MAX: u64 = 1_000_000
+/// How much is read of a process that has ended, whatever is held: what is left in its pipe always
+/// fits, and what it left behind cannot flood us.
+const LATE_MAX: u64 = 8_000_000
+
+const MS: u64 = 1_000_000
+/// A step of a stop: after the end of stdin, after SIGTERM, after SIGKILL.
+const STEP: u64 = 2000 * MS
+/// The same of one that reads limits.
+const COLLECTOR_STEP: u64 = 500 * MS
+/// How long the pipes of a process that has ended may stay open.
+const DRAIN: u64 = 1000 * MS
+/// How long the last words wait for the end of stderr.
+const SETTLE: u64 = 500 * MS
+/// How often is asked for what no event tells of, and again for a process that is stuck.
+const TURN: u64 = 10 * MS
+const STUCK_TURN: u64 = 1000 * MS
+/// How many signals are read in one go, so that a stream of them holds up nothing.
+const SIGNALS_MAX: u64 = 8
+
+const IN: u64 = 0
+const OUT: u64 = 1
+const ERR: u64 = 2
+const GATE_END: u64 = 3
+/// Tokens of no process: theirs are eight times their number and more. The client's are in `client.blood`.
+const KEEPER: u64 = 4
+const SIGNALS: u64 = 5
+const WAKE: u64 = 6
+const EXITS: u64 = 7
+
+/// What main and the threads share. Main sends `cmds` and wakes the agents' thread; that sends `news`,
+/// one batch at a time.
+pub struct Link {
+    cmds: std.sync.Channel<ToIo>
+    /// For the thread that looks for files.
+    finds: std.sync.Channel<ToFinder>
+    records: std.sync.Channel<ToRecords>
+    /// For the thread of chord's own server, which takes it out where a request is answered too; the bell is for before it listens.
+    serves: std.sync.Shared<std.sync.Mutex<Vec<ToServer>>>
+    bell: std.sync.Channel<()>
+    /// chord leaves: for a main that waits for something else than news, a write maybe.
+    is_leaving: std.sync.Atomic<bool>
+    /// The terminal is another program's: from before main gives it back until the thread hears that main has it again.
+    /// By a number of its own for each time, 0 for not at all; and how many there were.
+    loan: std.sync.Atomic<u64>
+    loans: std.sync.Atomic<u64>
+    pub news: std.sync.Channel<Vec<FromIo>>
+    wakers: std.sync.Channel<std.sys.Waker>
+    server_wakers: std.sync.Channel<std.sys.Waker>
+    /// A batch is on its way or not handled yet: the thread sets it, main clears it.
+    is_out: std.sync.Atomic<bool>
+    pub keeper: Keeper = Keeper {}
+}
+
+pub fn Link.open() -> Link {
+    Link { cmds: std.sync.Channel.new(0), finds: std.sync.Channel.new(0), records: std.sync.Channel.new(0), serves: std.sync.Shared.new_mutex<Vec<ToServer>>([]), bell: std.sync.Channel.new(1), is_leaving: std.sync.Atomic.new(false), loan: std.sync.Atomic.new(0), loans: std.sync.Atomic.new(0), news: std.sync.Channel.new(0), wakers: std.sync.Channel.new(1), server_wakers: std.sync.Channel.new(1), is_out: std.sync.Atomic.new(false) }
+}
+
+pub fn Link.close(move link: Link) {
+    let Link { cmds, finds, records, serves, bell, news, wakers, server_wakers, .. } = move link
+    std.sync.Channel.release(move cmds)
+    std.sync.Channel.release(move finds)
+    std.sync.Channel.release(move records)
+    std.sync.Shared.release_mutex(move serves)
+    std.sync.Channel.release(move bell)
+    std.sync.Channel.release(move news)
+    std.sync.Channel.close_drain(move wakers) { move w => std.sys.Waker.release(move w) }
+    std.sync.Channel.close_drain(move server_wakers) { move w => std.sys.Waker.release(move w) }
+}
+
+/// Asks the thread for something; it is awake at once, or within 10 ms if it is `Failed`.
+pub fn Link.ask(link: Link, move what: ToIo) {
+    let _ = link.cmds.try_send(move what)
+    link.wake()
+}
+
+/// The terminal is about to be another program's, for which `Lend` asks then. Until `retakes` a SIGINT does not end chord.
+pub fn Link.lends(link: Link) { link.loan.store(link.loans.fetch_add(1, .AcqRel) + 1, .Release) }
+
+fn Link.is_lent(link: Link) -> bool { link.loan.load(.Acquire) != 0 }
+
+/// Main has the terminal again. The word names the loan, as the next one may begin before the thread is done with this.
+pub fn Link.retakes(link: Link) { link.ask(.Retaken { loan: link.loan.load(.Acquire) }) }
+
+/// Asks the thread that looks for files for something.
+pub fn Link.find(link: Link, move what: ToFinder) { let _ = link.finds.try_send(move what) }
+
+/// Asks the thread of the records for something.
+pub fn Link.record(link: Link, move what: ToRecords) { let _ = link.records.try_send(move what) }
+
+/// Asks the thread of chord's own server for something. It has it before any request that comes after this.
+pub fn Link.serve(link: Link, move what: ToServer) {
+    std.sync.Shared.with_mutex(link.serves) { mut all => all.push(move what) }
+    let _ = link.bell.try_send(())
+    ring(link.server_wakers)
+}
+
+fn Link.wake(link: Link) { ring(link.wakers) }
+
+priv fn ring(wakers: std.sync.Channel<std.sys.Waker>) {
+    match move wakers.try_recv() {
+        .Ok(w) => {
+            w.wake()
+            keep(wakers, move w)
+        },
+        .Err(_) => (),
+    }
+}
+
+/// Has a thread be woken by what is asked of it.
+fn keep(wakers: std.sync.Channel<std.sys.Waker>, move waker: std.sys.Waker) {
+    match move wakers.try_send(move waker) {
+        .Ok(_) => (),
+        .Err(e) => match move e { .Full(w) => std.sys.Waker.release(move w), .Closed(w) => std.sys.Waker.release(move w) },
+    }
+}
+
+/// The next batch, waited for; it is to be given to `handled` when all of it is dealt with.
+pub fn Link.next(link: Link) -> Vec<FromIo> { link.news.recv() catch { std.sync.ChannelClosed { .. } => [] } }
+
+/// The same, waited for no longer than `ms`: empty when nothing came.
+pub fn Link.next_within(link: Link, ms: Option<u64>) -> Vec<FromIo> {
+    let .Some(ms) = ms else { return link.next() }
+    match move link.news.recv_timeout(ms * MS) { .Ok(batch) => move batch, .Err(_) => [] }
+}
+
+/// Whether chord leaves by the thread's word or main's: the batch that says so may still wait for the last one to be handled.
+pub fn Link.leaves(link: Link) -> bool { link.is_leaving.load(.Acquire) }
+
+/// Lets the thread send again. Only for a batch that came: otherwise two would be on their way.
+pub fn Link.handled(link: Link) {
+    link.is_out.store(false, .Release)
+    link.wake()
+}
+
+/// What the thread waits with. Any call of it that fails ends it for good, and the thread looks for
+/// itself instead: no agent is left alone over it.
+struct Eyes {
+    /// One, or none.
+    pollers: Vec<std.sys.Poller> = []
+}
+
+fn Eyes.are_shut(e: Eyes) -> bool { e.pollers.is_empty() }
+
+priv fn Eyes.close(mut e: Eyes) needs { std.sys.Poll } {
+    if e.are_shut() { return }
+    // One that cannot be closed is let go all the same: there is nothing else to do with it.
+    if (try std.sys.Poll.close(mut e.pollers[0])).is_err() {
+        e.pollers.clear()
+        return
+    }
+    e.pollers.clear()
+}
+
+priv fn Eyes.watch(mut e: Eyes, fd: i32, token: u64, flag: std.sys.InterestFlag) needs { std.sys.Poll } {
+    if e.are_shut() { return }
+    if (try std.sys.Poll.register(mut e.pollers[0], fd, std.sys.Token { raw: token }, std.sys.Interest.of(flag))).is_err() { e.close() }
+}
+
+/// The same for a descriptor chord was given, which may be of a kind nothing can wait for: that is no fault of the poller. False for it.
+fn Eyes.can_watch(mut e: Eyes, fd: i32, token: u64, flag: std.sys.InterestFlag) -> bool needs { std.sys.Poll } {
+    if e.are_shut() { return false }
+    (try std.sys.Poll.register(mut e.pollers[0], fd, std.sys.Token { raw: token }, std.sys.Interest.of(flag))).is_ok()
+}
+
+fn Eyes.leave(mut e: Eyes, fd: i32) needs { std.sys.Poll } {
+    if e.are_shut() { return }
+    if (try std.sys.Poll.deregister(mut e.pollers[0], fd)).is_err() { e.close() }
+}
+
+@derive(Copy, Eq)
+enum Stage { Running, Ended, Termed, Killed }
+
+/// One agent.
+struct Slot {
+    proc: u64
+    child: Child
+    /// The program that was asked for.
+    name: str = ""
+    gate: Gate = Gate {}
+    stage: Stage = .Running
+    /// How long each step of its stop takes, and how much of its output is taken, 0 for all; how much has come.
+    step: u64 = STEP
+    most: u64 = 0
+    came: u64 = 0
+    /// When the stop goes on.
+    due: u64 = 0
+    /// When SIGKILL was sent as a step of the stop; 0 before.
+    killed_at: u64 = 0
+    /// No event tells of its exit: it is asked for.
+    is_unwatched: bool = false
+    /// Since when asking for it has failed; 0 while it works.
+    blind_since: u64 = 0
+    /// When it is asked for again.
+    look_at: u64 = 0
+    /// When its exit was seen; 0 while it runs.
+    exited_at: u64 = 0
+    /// Its group was killed after that.
+    is_swept: bool = false
+    /// Whom it has left in its group, as the keeper knows it, and when that is looked at again.
+    left: Vec<Member> = []
+    left_at: u64 = 0
+    /// When it may be reaped or swept again.
+    ask_at: u64 = 0
+    /// How it ended. Once this is known its number is not ours.
+    exit: Option<Exit> = .None
+    /// Why it never counted as started, by the system's number.
+    refusal: Option<i32> = .None
+    /// Its group refused a signal while it ran, and has taken none since.
+    is_refused: bool = false
+    /// The last thing that went wrong with ending it.
+    trouble: str = ""
+    /// Main has had its one answer.
+    is_told: bool = false
+    /// A signal was refused, or its end could not be confirmed, whatever came after.
+    has_failed: bool = false
+
+    pending: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How much of `pending` is written.
+    at: u64 = 0
+    cutter: Cutter = Cutter {}
+    listener: Listener = Listener {}
+    lines: Vec<str> = []
+    /// The bytes of `lines`.
+    held: u64 = 0
+    /// The bytes read since its exit was seen.
+    late: u64 = 0
+    /// It is not read, as the client does not read.
+    is_held: bool = false
+    is_reading: bool = false
+    is_writing: bool = false
+    is_hearing: bool = false
+    shut: Option<Shut> = .None
+    shut_at: u64 = 0
+    is_shut_told: bool = false
+}
+
+/// Runs until it ends the process, and so never comes back but in tests. `signals` is the
+/// descriptor of the signals chord does not die of at once, or -1; nobody else may read it.
+/// Everything the thread can run out of for itself is taken before `Up`.
+pub fn serve(link: Link, signals: i32, limits: Limits) needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } { serve_to(link, signals, limits) { } }
+
+/// The same for a main that waits for something else than `Link.next`: `told` runs after each batch.
+pub fn serve_to(link: Link, signals: i32, limits: Limits, told: || -> ()) needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } {
+    Io.go(Io { signals, limits }, link) { told() }
+}
+
+/// The same with a client on these descriptors, chord's stdin, stdout and stderr. A signal has the agents stopped only at main's `Leave`,
+/// which it has `Limits.drain` for: they hear first that what they asked is cancelled. One of `ignored` cannot end chord, as it was ignored
+/// when chord started: it ends with the status a shell gives for that signal.
+pub fn serve_client(link: Link, signals: i32, limits: Limits, input: i32, out: i32, err: i32, ignored: [i32]) needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } {
+    Io.go(Io { signals, limits, clients: [Client.new(input, out, err)], ignored: ignored.to_vec() }, link) { }
+}
+
+priv fn Io.go(move io: Io, link: Link, told: || -> ()) needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } {
+    io.open(link)
+    while !io.has_ended { io.turn(link, told) }
+    io.close()
+}
+
+/// The thread's state.
+struct Io {
+    eyes: Eyes = Eyes {}
+    /// Tells of exits; -1 when there is none.
+    exits: i32 = -1
+    slots: Vec<Slot> = []
+    commands: Vec<Command> = []
+    lent: Vec<Lent> = []
+    /// Those that open links, until they are reaped.
+    openers: Vec<i32> = []
+    /// When the last of them was over; 0 before.
+    lent_at: u64 = 0
+    /// One, or none.
+    clients: Vec<Client> = []
+    /// What waits for main and belongs to no slot any more.
+    news: Vec<FromIo> = []
+    signals: i32
+    /// Those of them that do not end the process.
+    ignored: Vec<i32> = []
+    limits: Limits
+    /// When leaving began, never moved; 0 before.
+    left_at: u64 = 0
+    /// All that runs was asked to stop.
+    is_stopped: bool = false
+    /// The first signal decides how chord ends; 0 when none came.
+    signal: i32 = 0
+    /// Main's `Leave` has come.
+    has_word: bool = false
+    is_done_told: bool = false
+    /// When main said `Flushed`; 0 before.
+    flushed_at: u64 = 0
+    is_lost: bool = false
+    /// Something went wrong that the status tells of.
+    has_failed: bool = false
+    is_blind: bool = false
+    /// A batch went out that main may sleep through.
+    is_sent: bool = false
+    modes: Option<Termios> = .None
+    keeper: Keeper = Keeper {}
+    /// What it did not take yet.
+    unsaid: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How often it was asked whether it has signals for chord, and has answered; the loan that is over by then.
+    asks: u64 = 0
+    answers: u64 = 0
+    retaken: u64 = 0
+    /// It is gone, and that is still to be dealt with.
+    is_orphan: bool = false
+    has_ended: bool = false
+}
+
+priv fn Io.open(mut io: Io, link: Link) needs { Kernel, std.sys.Poll } {
+    io.keeper = link.keeper
+    try {
+        io.exits = Kernel.queue()?
+        Kernel.close_on_exec(io.exits)?
+    } catch { std.os.Errno { .. } => return }
+    let poller = std.sys.Poll.open() catch { std.sys.IoError { .. } => return }
+    io.eyes.pollers.push(move poller)
+    io.eyes.watch(io.exits, EXITS, .Readable)
+    if io.signals >= 0 { io.eyes.watch(io.signals, SIGNALS, .Readable) }
+    if io.keeper.fd >= 0 { io.eyes.watch(io.keeper.fd, KEEPER, .Readable) }
+    // It may be gone since before that: then nothing starts.
+    io.hear_keeper()
+    if io.eyes.are_shut() { return }
+    let made = try io.eyes.pollers[0].waker(std.sys.Token { raw: WAKE })
+    match move made {
+        .Ok(w) => {
+            keep(link.wakers, move w)
+            io.news.push(.Up)
+        },
+        .Err(_) => io.eyes.close(),
+    }
+}
+
+priv fn Io.close(mut io: Io) needs { Kernel, std.sys.Poll } {
+    for s in mut io.slots { s.shut_all(mut io.eyes) }
+    for c in mut io.commands { c.s.shut_all(mut io.eyes) }
+    io.eyes.close()
+    shut(io.exits)
+}
+
+/// Whether each start has had its answer.
+priv fn Io.has_answered(io: Io) -> bool {
+    for s in io.slots { if !s.is_told { return false } }
+    for c in io.commands { if !c.s.is_told { return false } }
+    io.lent.is_empty()
+}
+
+/// Stops them all, once; the date of the end counts from here.
+priv fn Io.leave(mut io: Io, now: u64) {
+    if io.left_at == 0 { io.left_at = now }
+    if io.is_stopped || !io.clients.is_empty() && !io.has_word && now < io.left_at + io.limits.drain { return }
+    io.is_stopped = true
+    for s in mut io.slots { s.stop() }
+    for c in mut io.commands { c.stop() }
+}
+
+/// Takes in the signals that came. They have chord leave, but for a SIGINT while the terminal is lent: Ctrl+C sends it to the editor and to
+/// chord at once, and is meant for the editor. In the Dart app the draft is lost with it; mended here (CHD-778). Once chord leaves nothing
+/// is let pass any more.
+priv fn Io.hear_signals(mut io: Io, link: Link, now: u64) needs { Ending } {
+    for _ in 0..SIGNALS_MAX {
+        let signal = Ending.heard(io.signals) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                return
+            },
+        }
+        if signal == 0 { return }
+        if signal == std.os.SIGINT && io.left_at == 0 && link.is_lent() {
+            io.news.push(.Interrupted { at: now / 1_000_000 })
+            continue
+        }
+        if io.signal == 0 { io.signal = signal }
+        if io.left_at == 0 { io.tell_end(link, .Leaving) }
+        io.leave(now)
+    }
+}
+
+/// When chord ends if nothing happens before. `is_forced`: whatever is missing.
+priv fn Io.end_at(io: Io) -> (u64, bool) {
+    // As the Dart app chord outlives what has the terminal: two programs would read it else.
+    if io.left_at == 0 || !io.lent.is_empty() { return (0xFFFF_FFFF_FFFF_FFFF, false) }
+    let last = std.num.max(io.left_at, io.lent_at) + io.limits.all
+    if io.flushed_at == 0 || !io.is_done_told { return (last, true) }
+    // A terminal that is gone sends its SIGHUP, but maybe not at once.
+    let at = io.flushed_at + (if io.is_lost && io.signal == 0 { io.limits.hangup } else { 0 })
+    for c in io.clients {
+        if c.is_behind() { at = std.num.max(at, io.left_at + io.limits.drain) }
+        if !c.err.is_empty() { at = std.num.max(at, io.flushed_at + io.limits.drain) }
+    }
+    if at < last { (at, false) } else { (last, true) }
+}
+
+/// Ends the process.
+priv fn Io.end(mut io: Io, link: Link, now: u64, is_forced: bool) needs { Kernel, Ending, std.sys.Clock } {
+    for s in mut io.slots {
+        if s.exit is .None {
+            s.signal(std.sys.SIGKILL)
+            // Its end is not confirmed, and nobody is left to confirm it.
+            io.has_failed = true
+        }
+    }
+    for c in mut io.commands {
+        if c.s.exit is .None { c.s.signal(std.sys.SIGKILL) }
+        // What one that is over left behind ends here, as is meant, unless it could not be killed.
+        if !c.s.is_told || c.s.has_failed { io.has_failed = true }
+    }
+    io.hear_signals(link, now)
+    if is_forced { if io.modes is .Some(modes) { Ending.put_back(modes, io.keeper.pid) } }
+    if io.signal != 0 {
+        if !io.ignored.contains(io.signal) {
+            Ending.die(io.signal)
+            std.sys.Clock.sleep(std.time.nanos(io.limits.raise))
+        }
+        Ending.exit(128 + io.signal)
+    } else { Ending.exit(if is_forced || io.has_failed { 1 } else { 0 }) }
+    io.has_ended = true
+}
+
+priv fn Io.at_of(io: Io, proc: u64) -> Option<u64> {
+    for i in 0..io.slots.len() { if io.slots[i].proc == proc { return .Some(i) } }
+    .None
+}
+
+/// Notices what makes chord leave without main's word.
+priv fn Io.look_out(mut io: Io, link: Link) needs { Ending } {
+    let now = std.perf.now_ns()
+    io.hear_signals(link, now)
+    if io.is_orphan {
+        io.is_orphan = false
+        // The shell has the terminal, or will in a moment, with modes of its own.
+        io.modes = .None
+        io.has_failed = true
+        if io.left_at == 0 { io.tell_end(link, .Failed) }
+        io.leave(now)
+    }
+    if io.retaken != 0 && io.asks == io.answers { io.take_back(link, std.mem.replace(mut io.retaken, 0)) }
+    if io.eyes.are_shut() && !io.is_blind {
+        io.is_blind = true
+        io.has_failed = true
+        io.tell_end(link, .Failed)
+        io.leave(now)
+    }
+}
+
+/// From here on a SIGINT is chord's again. One that came before, and was not read yet, was not.
+priv fn Io.take_back(mut io: Io, link: Link, loan: u64) needs { Ending } {
+    io.hear_signals(link, std.perf.now_ns())
+    // Unless it is lent once more by now.
+    let _ = link.loan.compare_exchange(loan, 0, .AcqRel, .Acquire)
+}
+
+priv fn Io.turn(mut io: Io, link: Link, told: || -> ()) needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } {
+    // Before each thing main asks: it may not know yet that nothing starts any more, and a start
+    // takes time. Commands without end do not move the date either.
+    loop {
+        io.look_out(link)
+        if io.left_at != 0 { link.is_leaving.store(true, .Release) }
+        let (at, _) = io.end_at()
+        if std.perf.now_ns() >= at { break }
+        match move link.cmds.try_recv() { .Ok(c) => io.obey(link, move c), .Err(_) => break }
+    }
+    let now = std.perf.now_ns()
+    if io.left_at != 0 { io.leave(now) }
+    io.turn_client(now)
+    io.hear_gates(now)
+    io.say_on()
+    // Every group has its signal before any process is waited for.
+    for s in mut io.slots {
+        s.write(mut io.eyes)
+        s.go_on(now)
+    }
+    for c in mut io.commands { c.go_on(now) }
+    let i: u64 = 0
+    while i < io.slots.len() {
+        let is_over = io.slots[i].is_over(now)
+        if !is_over { io.slots[i].tell(mut io.news, now) }
+        // Kept here, as the slot goes with its agent. One that was over before chord left is no
+        // failure of the end.
+        if io.left_at != 0 && io.slots[i].has_failed { io.has_failed = true }
+        if is_over { io.answer(i) } else { i += 1 }
+    }
+    io.turn_commands(now)
+    io.reap_openers()
+    let lent = io.lent.len()
+    io.turn_lent(now)
+    io.tell_left(now)
+    // A Ctrl+C that ended it may have come after the look above: main hears of it with the end, not after.
+    if io.lent.len() < lent { io.hear_signals(link, std.perf.now_ns()) }
+    if io.has_word && !io.is_done_told && io.has_answered() {
+        io.is_done_told = true
+        io.news.push(.Done)
+    }
+    if io.send(link) || io.is_sent { told() }
+    io.is_sent = false
+    let (at, is_forced) = io.end_at()
+    if now >= at {
+        io.end(link, now, is_forced)
+        return
+    }
+    let is_held = io.clients.any({ c => c.is_behind() })
+    for s in mut io.slots {
+        s.is_held = is_held
+        s.look_or_not(mut io.eyes)
+    }
+    for c in mut io.commands { c.s.look_or_not(mut io.eyes) }
+    // Said at once, not after the wait.
+    if !io.eyes.are_shut() || io.is_blind { io.wait(now) }
+}
+
+/// What the client says and hears. While chord leaves it has `Limits.drain` to take what is for it.
+priv fn Io.turn_client(mut io: Io, now: u64) needs { Kernel, std.sys.Poll } {
+    for c in mut io.clients {
+        if io.left_at != 0 && now >= io.left_at + io.limits.drain { c.cut(mut io.eyes) }
+        c.turn(mut io.eyes, mut io.news)
+    }
+}
+
+priv fn Io.obey(mut io: Io, link: Link, move c: ToIo) needs { Kernel, Ending, std.sys.Fs, std.sys.Poll } {
+    match move c {
+        .Start { proc, program } => io.begin(proc, program, STEP, 0),
+        .Collect { proc, program, most } => io.begin(proc, program, COLLECTOR_STEP, most),
+        .Write { proc, line } => if io.at_of(proc) is .Some(i) { if io.slots[i].stage == .Running && io.slots[i].child.stdin >= 0 { io.slots[i].pending.push_str(line) } },
+        .Run { proc, program } => io.run(proc, program),
+        .Watch { proc, program, timeout_ms } => io.watch(proc, program, timeout_ms),
+        .Unwatch { proc } => if io.command_at(proc) is .Some(i) { if !io.commands[i].watch.is_empty() { io.commands[i].unwatch(.Told { end: .Stopped }) } },
+        .Lend { proc, program } => {
+            if !link.is_lent() { link.lends() }
+            io.lend(proc, program)
+        },
+        .Retaken { loan } => if io.keeper.fd < 0 { io.take_back(link, loan) } else {
+            // The terminal has sent it the same ones, and it may still have some to hand on.
+            io.retaken = loan
+            io.asks += 1
+            io.say(.Ask)
+        },
+        .Paste { proc, program, asking } => io.paste(proc, program.clone(), asking.clone()),
+        .Browse { program } => io.browse(program),
+        .Stop { proc } => if io.at_of(proc) is .Some(i) { io.slots[i].stop() } else if io.command_at(proc) is .Some(i) { io.commands[i].stop() },
+        .Terminal { modes } => io.modes = .Some(modes),
+        .Stand { bytes } => io.say(.Stand { bytes }),
+        .Say { text } => for each in mut io.clients { each.out.add(text) },
+        .Note { text } => for each in mut io.clients { each.err.add(text) },
+        .Leave { why } => {
+            io.has_word = true
+            if why == .Loss { io.is_lost = true }
+            if why == .Failure { io.has_failed = true }
+            if why == .Unread && io.signal == 0 { io.signal = std.sys.SIGPIPE }
+            io.leave(std.perf.now_ns())
+        },
+        .Flushed { has_failed } => {
+            io.flushed_at = std.perf.now_ns()
+            if has_failed { io.has_failed = true }
+        },
+    }
+}
+
+/// Starts the program, or says that it is refused.
+fn Io.child_of(mut io: Io, proc: u64, program: Program, is_agent: bool) -> Option<Child> needs { Kernel, std.sys.Fs } {
+    let name = name_in(program)
+    if io.left_at != 0 || name.is_empty() {
+        io.news.push(.Refused { proc, why: "cannot start $name: ${if io.left_at != 0 { "chord is leaving" } else { "it has no name" }}" })
+        return .None
+    }
+    let child = io.launch(program, is_agent) catch {
+        std.os.Errno { code } => {
+            io.news.push(.Refused { proc, why: unstarted_words(name, code) })
+            return .None
+        },
+    }
+    .Some(child)
+}
+
+/// The gate of what was just started, from now on watched: its answer wakes the thread.
+fn Io.gate_of(mut io: Io, proc: u64, child: Child) -> Gate needs { std.sys.Poll } {
+    if child.gate >= 0 { io.eyes.watch(child.gate, proc * 8 + GATE_END, .Readable) }
+    Gate.of(child.gate)
+}
+
+fn name_in(program: Program) -> str { if program.argv.is_empty() { "" } else { program.argv[0].clone() } }
+
+priv fn Io.begin(mut io: Io, proc: u64, program: Program, step: u64, most: u64) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    let .Some(child) = io.child_of(proc, program, true) else { return }
+    let s = Slot { proc, child, step, most, name: name_in(program), gate: io.gate_of(proc, child) }
+    if io.exits < 0 { s.is_unwatched = true } else {
+        try { Kernel.watch(io.exits, child.pid)? } catch {
+            // Gone before it could be watched; it is still ours to reap.
+            std.os.Errno { code } => if code == std.os.ESRCH { s.exited_at = std.perf.now_ns() } else {
+                s.is_unwatched = true
+                s.refuse(code, false, mut io.eyes)
+            },
+        }
+    }
+    io.slots.push(move s)
+}
+
+/// The last of an agent that is over, unless main was told before that it would not end.
+priv fn Io.answer(mut io: Io, i: u64) needs { Kernel, std.sys.Poll } {
+    let s = io.slots.remove(i) catch { std.NotFound { .. } => return }
+    s.shut_all(mut io.eyes)
+    io.say(.Gone { group: s.child.pid })
+    if s.is_told { return }
+    if s.refusal is .Some(code) {
+        io.news.push(.Refused { proc: s.proc, why: unstarted_words(s.name, code) })
+        return
+    }
+    s.cutter.end(mut s.lines)
+    if !s.lines.is_empty() { io.news.push(.Lines { proc: s.proc, lines: s.lines.clone() }) }
+    let words = s.listener.words()
+    if !s.is_shut_told { io.news.push(.Closed { proc: s.proc, shut: s.shut ?? .Ended, words: words.clone() }) }
+    io.news.push(.Gone { proc: s.proc, exit: s.exit ?? .Unknown { why: "" }, words: move words })
+}
+
+/// Hands main the next batch; false while there is none, or main still has the last.
+priv fn Io.send(mut io: Io, link: Link) -> bool {
+    if link.is_out.load(.Acquire) { return false }
+    let batch = io.gathered()
+    if batch.is_empty() { return false }
+    link.is_out.store(true, .Release)
+    let _ = link.news.try_send(move batch)
+    true
+}
+
+/// Tells that chord leaves, before any agent is stopped for it, and with it what came by now. It does not wait for the last batch to be dealt with, so
+/// nothing that comes of the stopping, whichever thread tells of it, is ahead of it: main has the records closed by then, as the Dart app has.
+priv fn Io.tell_end(mut io: Io, link: Link, end: FromIo) {
+    io.news.push(end.clone())
+    link.is_leaving.store(true, .Release)
+    link.is_out.store(true, .Release)
+    let _ = link.news.try_send(io.gathered())
+    io.is_sent = true
+}
+
+/// What waits for main.
+priv fn Io.gathered(mut io: Io) -> Vec<FromIo> {
+    let batch: Vec<FromIo> = []
+    // An agent's lines come before what is said of it, which its slot held back until they were out.
+    for i in 0..io.slots.len() {
+        if io.slots[i].lines.is_empty() || io.slots[i].gate.is_shut() { continue }
+        batch.push(.Lines { proc: io.slots[i].proc, lines: std.mem.take(mut io.slots[i].lines) })
+        io.slots[i].held = 0
+    }
+    for c in mut io.commands { if !c.s.gate.is_shut() { c.give(mut batch) } }
+    batch.append_move(std.mem.take(mut io.news))
+    for c in mut io.clients { c.held = 0 }
+    batch
+}
+
+/// Sleeps until something happens or something is due, and takes in what happened.
+priv fn Io.wait(mut io: Io, now: u64) needs { Kernel, std.sys.Clock, std.sys.Poll } {
+    let evs: Vec<std.sys.PollEvent> = []
+    if !io.eyes.are_shut() {
+        let (end, _) = io.end_at()
+        let next = std.num.min(end, now + 3_600_000 * MS)
+        for s in io.slots { next = std.num.min(next, s.next(now)) }
+        for c in io.commands { next = std.num.min(next, c.next(now, io.left_at != 0)) }
+        for l in io.lent { next = std.num.min(next, l.next(now)) }
+        for c in io.clients { next = std.num.min(next, c.next(now)) }
+        if io.keeper.fd >= 0 && io.unsaid.is_empty() { for s in io.slots { next = std.num.min(next, s.next_left(now)) }; for c in io.commands { next = std.num.min(next, c.s.next_left(now)) } }
+        if !io.unsaid.is_empty() { next = std.num.min(next, now + STUCK_TURN) }
+        if io.left_at != 0 && !io.is_stopped { next = std.num.min(next, io.left_at + io.limits.drain) }
+        let left = std.num.max(next.saturating_sub(std.perf.now_ns()), 1)
+        if (try std.sys.Poll.wait(mut io.eyes.pollers[0], mut evs, .Some(left))).is_err() { io.eyes.close() }
+    }
+    if io.eyes.are_shut() {
+        std.sys.Clock.sleep(std.time.millis(10))
+        for s in mut io.slots { s.look(mut io.eyes) }
+        for c in mut io.commands { c.look(mut io.eyes) }
+        return
+    }
+    for e in evs {
+        if e.token.raw == EXITS { io.hear_exits() }
+        if e.token.raw == KEEPER { io.hear_keeper() }
+        if io.at_of(e.token.raw / 8) is .Some(i) {
+            match e.token.raw % 8 {
+                OUT => { let _ = io.slots[i].read(mut io.eyes) },
+                ERR => { let _ = io.slots[i].hear(mut io.eyes) },
+                _ => (),
+            }
+        } else if io.command_at(e.token.raw / 8) is .Some(i) && e.token.raw % 8 != GATE_END { let _ = io.commands[i].read(e.token.raw % 8 == ERR, mut io.eyes) }
+    }
+    for s in mut io.slots { if s.is_unwatched { s.look_for_exit() } }
+    for c in mut io.commands { if c.s.is_unwatched { c.s.look_for_exit() } }
+}
+
+/// Without the kernel's word every exit is asked for, of those to come too.
+priv fn Io.lose_exits(mut io: Io) needs { Kernel, std.sys.Poll } {
+    io.eyes.leave(io.exits)
+    shut(io.exits)
+    io.exits = -1
+    for s in mut io.slots { s.is_unwatched = true }
+    for c in mut io.commands { c.s.is_unwatched = true }
+    for l in mut io.lent { l.is_unwatched = true }
+}
+
+priv fn Io.hear_exits(mut io: Io) needs { Kernel, std.sys.Poll } {
+    loop {
+        let heard = try Kernel.ended(io.exits)
+        match heard {
+            .Ok(.Some(pid)) => {
+                // Asked again: the word may be of an earlier process of the same number, and it may
+                // come a moment before the process can be reaped.
+                for s in mut io.slots { if s.child.pid == pid && s.exit is .None { s.is_unwatched = true } }
+                for c in mut io.commands { if c.s.child.pid == pid && c.s.exit is .None { c.s.is_unwatched = true } }
+                for l in mut io.lent { if l.pid == pid { l.is_unwatched = true } }
+            },
+            .Ok(.None) => return,
+            .Err(e) => {
+                if e.code == std.os.EINTR { continue }
+                io.lose_exits()
+                return
+            },
+        }
+    }
+}
+
+// An agent.
+
+fn Slot.has_exited(s: Slot) -> bool { s.exited_at != 0 }
+
+/// Both pipes have ended, or have had their time.
+priv fn Slot.is_drained(s: Slot, now: u64) -> bool { s.child.stdout < 0 && s.child.stderr < 0 || now >= s.exited_at + DRAIN }
+
+priv fn Slot.stop(mut s: Slot) {
+    if s.stage != .Running { return }
+    s.stage = .Ended
+    s.due = std.perf.now_ns() + s.step
+}
+
+/// Signals the group. A signal that did not reach it is in `trouble` until one does.
+fn Slot.signal(mut s: Slot, signal: i32) needs { Kernel } {
+    let sent = try Kernel.kill(0 - s.child.pid, signal)
+    let .Err(e) = sent else {
+        s.is_refused = false
+        s.trouble = ""
+        return
+    }
+    // Its exit may not have been heard of yet, and then the refusal means something else.
+    if !s.has_exited() {
+        s.look_at = 0
+        s.look_for_exit()
+    }
+    if s.has_exited() {
+        // For a group of processes that all wait to be reaped macOS says EPERM. It says the same of
+        // one that has changed its user, which is not ours to signal and is left alone: this limit
+        // is agreed. A group that refused a signal while its leader ran is not taken for empty.
+        if e.code == std.os.ESRCH || (e.code == std.os.EPERM && !s.is_refused) {
+            s.is_refused = false
+            s.trouble = ""
+            return
+        }
+    } else {
+        s.is_refused = true
+        // The process alone, for what it is worth: what it has started is still not signalled.
+        let _ = (try Kernel.kill(s.child.pid, signal)).is_ok()
+    }
+    s.has_failed = true
+    s.trouble = "it cannot be killed: ${Kernel.message(e.code)}"
+}
+
+/// The next step of its end, when that is due.
+priv fn Slot.go_on(mut s: Slot, now: u64) needs { Kernel } {
+    if s.exit is .Some(_) { return }
+    if s.has_exited() {
+        // Before it is reaped, while the number is still ours. Asked to go, it takes what it has
+        // started with it at once, so that nothing holds the pipes.
+        if s.is_swept || now < s.ask_at || (s.stage == .Running && !s.is_drained(now)) { return }
+        s.signal(std.sys.SIGKILL)
+        s.is_swept = s.trouble == ""
+        if !s.is_swept { s.ask_at = now + (if s.is_told { STUCK_TURN } else { TURN }) }
+        return
+    }
+    if s.stage == .Running || now < s.due { return }
+    match s.stage {
+        .Ended => {
+            s.signal(std.os.SIGTERM)
+            s.stage = .Termed
+        },
+        _ => {
+            s.signal(std.sys.SIGKILL)
+            if s.stage != .Killed { s.killed_at = now }
+            s.stage = .Killed
+        },
+    }
+    s.due = now + (if s.is_told { STUCK_TURN } else { s.step })
+}
+
+/// The kernel knows no such child any more: how it ended stays unknown, and its number is not ours.
+priv fn Slot.lose(mut s: Slot, code: i32) needs { Kernel } {
+    s.has_failed = true
+    s.exit = .Some(.Unknown { why: Kernel.message(code) })
+}
+
+/// Whether it is reaped and has said all it will. Never waits.
+priv fn Slot.is_over(mut s: Slot, now: u64) -> bool needs { Kernel } {
+    if s.gate.is_shut() || !s.has_exited() || !s.is_drained(now) { return false }
+    if s.exit is .Some(_) { return true }
+    if !s.is_swept || now < s.ask_at { return false }
+    s.ask_at = now + (if s.is_told { STUCK_TURN } else { TURN })
+    s.reap()
+}
+
+/// Whether it is reaped now, and how it ended known.
+fn Slot.reap(mut s: Slot) -> bool needs { Kernel } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    let reaped = try Kernel.reap(s.child.pid, mut status)
+    match reaped {
+        .Ok(true) => s.exit = .Some(if status.value % 128 == 0 { .Code { code: status.value / 256 % 256 } } else { .Signal { number: status.value % 128 } }),
+        .Ok(false) => s.trouble = "",
+        .Err(e) => if e.code == std.os.ECHILD {
+            s.lose(e.code)
+        } else if e.code != std.os.EINTR { s.trouble = "it cannot be reaped: ${Kernel.message(e.code)}" },
+    }
+    s.exit.is_some()
+}
+
+/// Says that the connection is over, and that the end cannot be confirmed, each once.
+priv fn Slot.tell(mut s: Slot, mut news: Vec<FromIo>, now: u64) {
+    if s.gate.is_shut() { return }
+    let is_stuck = if s.has_exited() { now >= s.exited_at + DRAIN + STEP } else { s.stage == .Killed && now >= s.killed_at + s.step || s.blind_since != 0 && now >= s.blind_since + STEP }
+    if s.shut is .Some(shut) {
+        if s.refusal is .None && !s.is_shut_told && s.lines.is_empty() && (s.child.stderr < 0 || now >= s.shut_at + SETTLE || is_stuck) {
+            s.is_shut_told = true
+            news.push(.Closed { proc: s.proc, shut, words: s.listener.words() })
+        }
+    }
+    if s.is_told || !is_stuck { return }
+    s.is_told = true
+    s.has_failed = true
+    s.due = now + STUCK_TURN
+    news.push(.Stuck { proc: s.proc, why: if s.trouble == "" { "it is still there after SIGKILL" } else { s.trouble.clone() }, words: s.listener.words(), pid: s.child.pid })
+}
+
+/// When it wants to be looked at again, if nothing happens before.
+priv fn Slot.next(s: Slot, now: u64) -> u64 {
+    if s.gate.is_shut() { return s.next_of_gate(now) }
+    let at = now + 3_600_000 * MS
+    if s.has_exited() {
+        let is_free = s.is_drained(now) || (!s.is_swept && s.stage != .Running)
+        at = if is_free { s.ask_at } else { s.exited_at + DRAIN }
+        if !s.is_told { at = std.num.min(at, s.exited_at + DRAIN + STEP) }
+    } else {
+        if s.is_unwatched { at = std.num.max(s.look_at, now + 1) }
+        if s.blind_since != 0 && !s.is_told { at = std.num.min(at, s.blind_since + STEP) }
+        if s.stage != .Running { at = std.num.min(at, s.due) }
+    }
+    if s.shut is .Some(_) { if !s.is_shut_told && s.refusal is .None && s.lines.is_empty() { at = std.num.min(at, if s.child.stderr < 0 { now } else { s.shut_at + SETTLE }) } }
+    at
+}
+
+priv fn Slot.hang_up(mut s: Slot, why: Shut) {
+    if s.shut is .Some(_) { return }
+    s.shut = .Some(why)
+    s.shut_at = std.perf.now_ns()
+}
+
+fn Slot.shut_stdin(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if s.is_writing { eyes.leave(s.child.stdin) }
+    shut(s.child.stdin)
+    s.child.stdin = -1
+    s.is_writing = false
+    s.pending = std.bytes.Bytes.new()
+    s.at = 0
+}
+
+fn Slot.shut_stdout(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if s.is_reading { eyes.leave(s.child.stdout) }
+    shut(s.child.stdout)
+    s.child.stdout = -1
+    s.is_reading = false
+}
+
+fn Slot.shut_stderr(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if s.is_hearing { eyes.leave(s.child.stderr) }
+    shut(s.child.stderr)
+    s.child.stderr = -1
+    s.is_hearing = false
+}
+
+fn Slot.shut_all(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    s.shut_stdin(mut eyes)
+    s.shut_stdout(mut eyes)
+    s.shut_stderr(mut eyes)
+    s.gate.leave(mut eyes)
+}
+
+/// Writes what waits as far as there is room; an agent asked to go has its stdin ended after that.
+priv fn Slot.write(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if s.child.stdin < 0 { return }
+    while s.at < s.pending.len() {
+        let wrote = try Kernel.write(s.child.stdin, s.pending.view_of()[s.at..])
+        match wrote {
+            .Ok(0) => {
+                if !s.is_writing {
+                    s.is_writing = true
+                    eyes.watch(s.child.stdin, s.proc * 8 + IN, .Writable)
+                }
+                return
+            },
+            .Ok(n) => {
+                s.at += n
+                // What is written goes, or a line that always waits would keep all before it.
+                if s.at >= 65536 && s.at * 2 >= s.pending.len() {
+                    let rest = std.bytes.Bytes.new()
+                    rest.push_bytes(s.pending.view_of()[s.at..])
+                    s.pending = move rest
+                    s.at = 0
+                }
+            },
+            .Err(_) => {
+                s.shut_stdin(mut eyes)
+                s.hang_up(.Deaf)
+                return
+            },
+        }
+    }
+    s.pending.clear()
+    s.at = 0
+    if s.is_writing {
+        s.is_writing = false
+        eyes.leave(s.child.stdin)
+    }
+    if s.stage != .Running { s.shut_stdin(mut eyes) }
+}
+
+/// Whether there is room for more lines. An unfinished line counts, but alone it never stops the
+/// reading, or it could never end: main has nothing to take.
+/// Nor does one that runs have any while the client does not take what is for it.
+priv fn Slot.has_room(s: Slot) -> bool {
+    if s.has_exited() { s.late < LATE_MAX } else { !s.is_held && (s.held == 0 || s.held + s.cutter.waiting() < HELD_MAX) }
+}
+
+priv fn Slot.look_or_not(mut s: Slot, mut eyes: Eyes) needs { std.sys.Poll } {
+    if s.child.stderr >= 0 && !s.is_hearing {
+        s.is_hearing = true
+        eyes.watch(s.child.stderr, s.proc * 8 + ERR, .Readable)
+    }
+    let is_wanted = s.child.stdout >= 0 && s.has_room()
+    if is_wanted == s.is_reading { return }
+    s.is_reading = is_wanted
+    if is_wanted { eyes.watch(s.child.stdout, s.proc * 8 + OUT, .Readable) } else { eyes.leave(s.child.stdout) }
+}
+
+/// Takes in what waits on stdout, up to 64 KB; false when nothing did.
+priv fn Slot.read(mut s: Slot, mut eyes: Eyes) -> bool needs { Kernel, std.sys.Poll } {
+    if s.child.stdout < 0 { return false }
+    let bytes = std.bytes.Bytes.new()
+    let n = Kernel.read(s.child.stdout, mut bytes) catch { std.os.Errno { .. } => .Some(0u64) }
+    let .Some(came) = n else { return false }
+    if came == 0 {
+        s.cutter.end(mut s.lines)
+        s.shut_stdout(mut eyes)
+        s.hang_up(.Ended)
+        return true
+    }
+    s.came += came
+    if s.most != 0 && s.came > s.most {
+        s.shut_stdout(mut eyes)
+        s.hang_up(.TooLong)
+        return true
+    }
+    if s.has_exited() { s.late += came }
+    s.held += s.cutter.add(bytes.view_of(), mut s.lines)
+    if s.cutter.is_over {
+        s.shut_stdout(mut eyes)
+        s.hang_up(.TooLong)
+    }
+    true
+}
+
+/// The same for stderr.
+priv fn Slot.hear(mut s: Slot, mut eyes: Eyes) -> bool needs { Kernel, std.sys.Poll } {
+    if s.child.stderr < 0 { return false }
+    let bytes = std.bytes.Bytes.new()
+    let n = Kernel.read(s.child.stderr, mut bytes) catch { std.os.Errno { .. } => .Some(0u64) }
+    let .Some(came) = n else { return false }
+    if came == 0 { s.shut_stderr(mut eyes) } else { s.listener.add(bytes.view_of()) }
+    true
+}
+
+fn Slot.look_for_exit(mut s: Slot) needs { Kernel } {
+    let now = std.perf.now_ns()
+    if s.has_exited() || now < s.look_at { return }
+    s.look_at = now + (if s.is_told { STUCK_TURN } else { TURN })
+    let asked = try Kernel.exited(s.child.pid)
+    match asked {
+        .Ok(exit) => {
+            if s.blind_since != 0 { s.trouble = "" }
+            s.blind_since = 0
+            if exit is .Some(_) { s.exited_at = now }
+        },
+        .Err(e) => if e.code == std.os.ECHILD {
+            s.exited_at = now
+            s.lose(e.code)
+        } else if e.code != std.os.EINTR {
+            if s.blind_since == 0 { s.blind_since = now }
+            s.trouble = "its exit cannot be seen: ${Kernel.message(e.code)}"
+        },
+    }
+}
+
+/// Without the kernel's word: whether it has exited, and what it says.
+priv fn Slot.look(mut s: Slot, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    s.look_for_exit()
+    for _ in 0..16 { if !s.has_room() || !s.read(mut eyes) { break } }
+    for _ in 0..16 { if !s.hear(mut eyes) { break } }
+}

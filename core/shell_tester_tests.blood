@@ -1,0 +1,46 @@
+namespace chord.shell
+
+test "a cut on stderr leaves stdout its own 30000 units, even through half an emoji" {
+    let t = chord.transcript.Transcript.new()
+    t.shell_started("a", "echo a")
+    let prefix = ""
+    for _ in 0..2999 { prefix.push("0123456789") }
+    prefix.push("12345678")
+    t.shell_said("a", true, prefix)
+    t.shell_said("a", true, "😀")
+    if t.entries[0].body is .Shell { run } {
+        assert !run.is_cut && run.err_units == 30000
+    } else { assert false }
+    t.shell_said("a", true, "x")
+    t.shell_said("a", false, prefix)
+    t.shell_said("a", false, "a😀!")
+    t.shell_ended("a", .Some(0), false, .None)
+    let doc = chord.json.read("\"\\ud83d\"")?
+    let half = doc.root().as_str() ?? ""
+    assert !half.is_empty()
+    if t.entries[0].body is .Shell { run } {
+        assert run.is_cut && run.out_units == 30000 && run.err_units == 30000
+        assert run.err == "$prefix😀" && run.out == "${prefix}a$half"
+    } else { assert false }
+    assert context(t, ["a"]) == "<bash-input>echo a</bash-input>\n<bash-stdout>${prefix}a$half\n… output cut</bash-stdout><bash-stderr>$prefix😀</bash-stderr>"
+}
+
+test "held order survives late output and errors while a different command runs" {
+    let t = chord.transcript.Transcript.new()
+    t.shell_started("a", "echo a")
+    t.shell_said("a", false, "one  \r\nold\r\u{1b}[3")
+    t.shell_said("a", false, "2mnew\u{1b}[0m\t\n")
+    t.shell_ended("a", .Some(143), true, .None)
+    t.shell_started("b", "echo b")
+    t.shell_said("a", true, "late")
+    t.shell_ended("a", .Some(0), false, .None)
+    t.shell_ended("b", .None, true, .Some("missing"))
+    let a = "<bash-input>echo a</bash-input>\n<bash-stdout>one  \nnew</bash-stdout><bash-stderr></bash-stderr><bash-status>Stopped by the user</bash-status>"
+    let b = "<bash-input>echo b</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr><bash-status>Error: missing</bash-status>"
+    assert with_context(context(t, ["b", "gone", "a"]), " ask") == "$b\n$a\n\n ask"
+    assert with_context(context(t, ["gone"]), " ask") == " ask"
+}
+
+test "only one prompt at column zero comes off each script line" {
+    assert without_prompts("$ $ echo a\r\n $ echo b\n$\techo c\n$ \n") == "$ echo a\r\n $ echo b\n$\techo c\n\n"
+}

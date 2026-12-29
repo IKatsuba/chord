@@ -1,0 +1,88 @@
+// What each action does is in
+// `core/cases/transcript.cases`, versions included. Here is what values do not show.
+namespace chord.transcript
+
+priv fn said(mut t: Transcript, kind: str, text: str, message: str) needs { std.test.Asserts } fails { std.json.Bad } {
+    let id = if message.is_empty() { "" } else { ",\"messageId\":\"$message\"" }
+    let doc = chord.json.read("{\"sessionUpdate\":\"$kind\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}$id}")?
+    assert t.apply("t1", doc.root(), Came { is_remote: true })
+}
+
+test "a chunk raises the version of the block it joins, and of no other entry" {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "p" }, 100)
+    said(mut t, "agent_message_chunk", "Hello", "")?
+    let ids: Vec<u64> = []
+    for e in t.entries { ids.push(e.id) }
+    let version = t.version
+    said(mut t, "agent_message_chunk", ", world", "")?
+    assert t.entries.len() == 2
+    assert t.entries[0].id == ids[0] && t.entries[0].version == 0
+    assert t.entries[1].id == ids[1] && t.entries[1].version == 1
+    assert t.version == version + 1
+}
+
+test "what changes nothing leaves every version" {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "p" }, 100)
+    said(mut t, "agent_message_chunk", "Hello", "")?
+    let version = t.version
+    said(mut t, "agent_message_chunk", "", "")?
+    said(mut t, "something_new", "x", "")?
+    t.cancelled("t2", 150)
+    t.answered("t2", "end_turn")
+    assert t.version == version && t.entries[1].version == 0
+    assert t.turn == .Running { turn: "t1", since: 100 }
+}
+
+test "a character sent in two pieces is one, in a reply and in a prompt" {
+    let t = Transcript.new()
+    for kind in ["agent_message_chunk", "user_message_chunk"] {
+        for half in ["\"\\ud83d\"", "\"\\ude00!\""] {
+            let doc = chord.json.read("{\"sessionUpdate\":\"$kind\",\"messageId\":\"m\",\"content\":{\"type\":\"text\",\"text\":$half}}")?
+            assert t.apply("t1", doc.root(), Came { is_remote: true })
+        }
+    }
+    assert t.entries.len() == 2
+    assert (if t.entries[0].body is .Assistant { said } { chord.json.plain(said.text) == "😀!" } else { false })
+    assert (if t.entries[1].body is .User { prompt } { chord.json.plain(prompt.text) == "😀!" } else { false })
+}
+
+test "images are drawn after the words that do not show them" {
+    assert Prompt { text: "Look" }.drawn() == "Look"
+    assert Prompt { text: "", images: 2 }.drawn() == "[Image #1] [Image #2]"
+    assert Prompt { text: "See [Image #7]", images: 2 }.drawn() == "See [Image #7] [Image #2]"
+    assert Prompt { text: "[Image #] [Image #1", images: 1 }.drawn() == "[Image #] [Image #1 [Image #1]"
+}
+
+priv fn reply(t: Transcript) -> str { if t.entries[0].body is .Assistant { said } { said.text.clone() } else { "" } }
+
+test "a reply whose every chunk cuts a character only grows at its end" {
+    let t = Transcript.new()
+    let first = chord.json.read("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"\\ud83d\"}}")?
+    let next = chord.json.read("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"\\ude00\\ud83d\"}}")?
+    assert t.apply("t1", first.root(), Came {})
+    let was = reply(t)
+    let drawn = ""
+    for _ in 0..50 {
+        assert t.apply("t1", next.root(), Came {})
+        let now = reply(t)
+        assert now.starts_with(was) && now.len() == was.len() + 8
+        drawn.push("😀")
+        assert chord.json.plain(now) == "$drawn\u{FFFD}"
+        was = move now
+    }
+    assert t.entries.len() == 1
+}
+
+/// Folds 2000 of one chunk. The block's buffer doubles as it grows: anything allocated at every chunk
+/// goes past this.
+@budget(max_heap_allocs: 40, max_buffer_copies: 40)
+priv fn cut_flood(mut t: Transcript, chunk: std.json.DocNode) { for _ in 0..2000 { let _ = t.apply("t1", chunk, Came {}) } }
+
+test "a chunk that cuts a character costs no copy of the reply" {
+    let chunk = chord.json.read("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"\\ude00\\ud83d\"}}")?
+    let t = Transcript.new()
+    cut_flood(mut t, chunk.root())
+    assert reply(t).len() == 16000
+}

@@ -1,0 +1,236 @@
+/// The MCP servers of the person's files: each entry checked, made into what ACP sends, and those of one name merged. What is wrong is
+/// said without a value of `env`, `headers`, `args` or an address. docs/design/CHD-693.md, part B.
+namespace chord.servers
+
+/// A server chord passes on, as ACP has it in JSON, and the file it comes from.
+@derive(Eq)
+pub struct Defined { pub name: str, pub server: str, pub from: str }
+
+/// What a file lost: so many of its servers, or, as none, the whole file.
+@derive(Eq)
+pub struct Lost { pub from: str, pub count: Option<u64> }
+
+/// What was read of one file, or of several.
+pub struct Servers {
+    pub all: Vec<Defined> = []
+    pub problems: Vec<chord.settings.Problem> = []
+    pub lost: Vec<Lost> = []
+}
+
+/// The file other tools share, in the folder a session works in.
+pub fn shared_file(cwd: str) -> str { std.path.join(cwd, ".mcp.json") }
+
+/// All the servers of a session in a folder: the person's settings, then what was `found` for the folder's `.mcp.json`, then the
+/// folder's own settings. Of one name the last counts, whole and in the place of the first; one with a fault replaces nothing.
+pub fn all_of(layers: Vec<chord.settings.Layer>, cwd: str, found: chord.settings.Found) -> Servers {
+    let project = chord.settings.project_file(cwd)
+    let out = Servers {}
+    let places: Map<str, u64> = Map.new()
+    for layer in layers { if layer.file != project { out.add(mut places, of_layer(layer)) } }
+    out.add(mut places, of_shared(shared_file(cwd), found))
+    for layer in layers { if layer.file == project { out.add(mut places, of_layer(layer)) } }
+    out
+}
+
+priv fn Servers.add(mut s: Servers, mut places: Map<str, u64>, move more: Servers) {
+    let Servers { all, problems, lost } = move more
+    for each in all {
+        if places.get_cloned(each.name) is .Some(at) { s.all[at] = each.clone() } else {
+            places.insert(each.name.clone(), s.all.len())
+            s.all.push(each.clone())
+        }
+    }
+    s.problems.append_move(move problems)
+    s.lost.append_move(move lost)
+}
+
+priv fn of_layer(layer: chord.settings.Layer) -> Servers {
+    let entries: Vec<(str, str)> = []
+    layer.settings.mcp_servers.for_each { name, entry => entries.push((name.clone(), entry.clone())) }
+    checked(layer.file, entries)
+}
+
+/// The servers of a `.mcp.json`, whose other keys are other tools'. A text that is no object, or has no object of servers, costs the file.
+pub fn of_shared(file: str, found: chord.settings.Found) -> Servers {
+    let text = match found {
+        .Missing => return Servers {},
+        .Unreadable { why } => return whole_lost(chord.settings.unreadable(file, why)),
+        .Text { text } => text.clone(),
+    }
+    let doc = chord.json.of_file(text) catch { chord.json.NotJson { why } => return ignored(file, "not valid JSON ($why)") }
+    if !doc.root().is_object() { return ignored(file, "not a JSON object") }
+    let .Some(servers) = doc.root().get("mcpServers") else { return Servers {} }
+    if !servers.is_object() { return ignored(file, "\"mcpServers\": expected an object of servers by name") }
+    let members = chord.json.Members.of(servers)
+    let entries: Vec<(str, str)> = []
+    for i in 0..members.keys.len() { entries.push((members.keys[i].clone(), chord.json.written(members.value(i)))) }
+    checked(file, entries)
+}
+
+priv fn ignored(file: str, what: str) -> Servers { whole_lost(chord.settings.Problem { file: file.clone(), message: "$what; the file is ignored" }) }
+
+priv fn whole_lost(move problem: chord.settings.Problem) -> Servers {
+    let from = problem.file.clone()
+    Servers { problems: [move problem], lost: [Lost { from: move from, count: .None }] }
+}
+
+/// The first thing wrong with an entry, and where: the path within it, its dot before it.
+priv struct Wrong { at: str, what: str }
+
+priv fn checked(file: str, entries: Vec<(str, str)>) -> Servers {
+    let out = Servers {}
+    for (name, text) in entries {
+        let made = try made_of(name, text)
+        match made {
+            .Ok(server) => out.all.push(Defined { name: name.clone(), server: server.clone(), from: file.clone() }),
+            .Err(wrong) => out.problems.push(chord.settings.Problem { file: file.clone(), message: "\"mcpServers.$name${wrong.at}\": ${wrong.what}; the server is ignored" }),
+        }
+    }
+    if !out.problems.is_empty() { out.lost.push(Lost { from: file.clone(), count: .Some(out.problems.len()) }) }
+    out
+}
+
+/// An entry as ACP has it, with the fields of its transport alone.
+priv fn made_of(name: str, text: str) -> str fails { Wrong } {
+    if chord.json.trimmed(name).is_empty() { fail Wrong { at: "", what: "a server needs a name" } }
+    // The text comes from a value that was read.
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => fail Wrong { at: "", what: "expected an object with a command or a url" } }
+    let entry = doc.root()
+    if !entry.is_object() { fail Wrong { at: "", what: "expected an object with a command or a url" } }
+    let kind = ""
+    if entry.get("type") is .Some(type) {
+        kind = type.as_str() ?? ""
+        if !(kind is "stdio" | "http" | "sse") { fail Wrong { at: ".type", what: "${chord.json.whole(type)} is not a transport ACP carries (stdio, http, sse)" } }
+    } else if entry.get("url").is_some() && entry.get("command").is_none() { fail Wrong { at: ".type", what: "missing; a server with a url needs \"http\" or \"sse\"" } }
+    let named = "\"name\":${chord.json.encoded(name)}"
+    if kind == "http" || kind == "sse" {
+        let .Some(url) = web_address(needed(entry, "url")?) else { fail Wrong { at: ".url", what: "invalid url" } }
+        return "{\"type\":\"$kind\",$named,\"url\":${chord.json.encoded(url)},\"headers\":${pairs(entry, "headers")?}}"
+    }
+    let command = needed(entry, "command")?
+    if command.is_empty() { fail Wrong { at: ".command", what: "too small: expected string to have >=1 characters" } }
+    "{$named,\"command\":${chord.json.encoded(command)},\"args\":${args_of(entry)?},\"env\":${pairs(entry, "env")?}}"
+}
+
+/// An entry of a settings file with the fields of its transport alone, as they came; none where it is no server.
+pub fn fields_of(text: str) -> Option<str> {
+    if (try made_of("any", text)).is_err() { return .None }
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return .None }
+    let entry = doc.root()
+    let kind = if entry.get("type") is .Some(type) { type.as_str() ?? "" } else { "" }
+    let out: Vec<(str, str)> = []
+    let keys: Vec<str> = if kind is "http" | "sse" { ["type", "url", "headers"] } else { ["type", "command", "args", "env"] }
+    for key in keys { if entry.get(key) is .Some(value) { out.push((key.clone(), chord.json.written(value))) } }
+    .Some(chord.json.with_members(.None, out))
+}
+
+priv fn not_a(at: str, expected: str, value: std.json.DocNode) -> Wrong { Wrong { at: at.clone(), what: "invalid input: expected $expected, received ${chord.settings.received(value)}" } }
+
+priv fn needed(entry: std.json.DocNode, key: str) -> str fails { Wrong } {
+    let .Some(value) = entry.get(key) else { fail Wrong { at: ".$key", what: "missing" } }
+    let .Some(text) = value.as_str() else { fail not_a(".$key", "string", value) }
+    text
+}
+
+priv fn args_of(entry: std.json.DocNode) -> str fails { Wrong } {
+    let .Some(args) = entry.get("args") else { return "[]" }
+    if !args.is_array() { fail not_a(".args", "array", args) }
+    let out: Vec<str> = []
+    let it = args.elems()
+    while it.next(args) is .Some(each) {
+        let .Some(text) = each.as_str() else { fail not_a(".args.${out.len()}", "string", each) }
+        out.push(chord.json.encoded(text))
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// `env` or `headers` as ACP has them: a list of names and values.
+priv fn pairs(entry: std.json.DocNode, key: str) -> str fails { Wrong } {
+    let .Some(record) = entry.get(key) else { return "[]" }
+    if !record.is_object() { fail not_a(".$key", "record", record) }
+    let members = chord.json.Members.of(record)
+    let out: Vec<str> = []
+    for i in 0..members.keys.len() {
+        let .Some(value) = members.value(i).as_str() else { fail not_a(".$key.${members.keys[i]}", "string", members.value(i)) }
+        out.push("{\"name\":${chord.json.encoded(members.keys[i])},\"value\":${chord.json.encoded(value)}}")
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// What keeps every server from an agent: the flag, the settings file with the last word on it, or, as "", what chord knows of the agent.
+pub fn barred(agent: str, layers: Vec<chord.settings.Layer>, has_flag: bool, known: Option<chord.agents.KnownAgent>) -> Option<str> {
+    if has_flag { return .Some(chord.session.NO_SERVERS.clone()) }
+    for i in 1..=layers.len() {
+        let layer = layers[layers.len() - i]
+        if layer.settings.agents.get_view(agent) is .Some(its) { if its.mcp_servers is .Some(takes) { return if takes { .None } else { .Some(chord.json.as_held(layer.file)) } } }
+    }
+    if known is .Some(its) { if !its.takes_mcp { return .Some("") } }
+    .None
+}
+
+/// An address of the web without blanks around it and without tabs and line breaks, else as written; none for one that a browser refuses
+/// or that Dart cannot read. What a browser alone refuses is asked here, and as in the Dart app not all of it.
+priv fn web_address(text: str) -> Option<str> {
+    let trimmed = without_blanks(text)
+    let start = std.text.lower(trimmed[..trimmed.floor_char_boundary(std.num.min(8, trimmed.len()))])
+    if !start.starts_with("http://") && !start.starts_with("https://") { return .None }
+    let address = trimmed.replace("\t", "").replace("\n", "").replace("\r", "")
+    let link = chord.forms.link_of(address)?
+    let host = link.host?
+    if host.is_empty() || (link.port ?? 0) > 65535 { return .None }
+    // An address in brackets has been read as one.
+    if host.contains(":") { return .Some(address) }
+    let name = chord.forms.unescaped(host)?
+    for b in std.bytes.of_str(name) { if b <= 32 || b == 127 || "#/:<>?@[\\]^|%".contains(std.text.from_utf8_lossy([b])) { return .None } }
+    let labels = name.split(".")
+    if labels.len() > 1 && labels[labels.len() - 1].is_empty() { let _ = labels.pop() ?? "" }
+    if is_number(labels[labels.len() - 1]) && !is_ipv4(labels) { return .None }
+    .Some(address)
+}
+
+/// What JavaScript's `trim` leaves: U+0085 is no blank to it.
+priv fn without_blanks(text: str) -> str {
+    let (from, to) = (text.len(), 0u64)
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        if c.c == 0x85 || !chord.json.is_blank(c.c) {
+            from = std.num.min(from, at)
+            to = at + c.len
+        }
+        at += c.len
+    }
+    if from < to { text[from..to].clone() } else { "" }
+}
+
+/// Whether a name whose last part this is is an address of numbers.
+priv fn is_number(label: str) -> bool {
+    let is_digits = !label.is_empty()
+    for b in std.bytes.of_str(label) { if !std.text.is_ascii_digit(b) { is_digits = false } }
+    is_digits || part_of(label).is_some()
+}
+
+/// Up to four numbers, the last of which fills what the others leave of 32 bits.
+priv fn is_ipv4(labels: Vec<str>) -> bool {
+    if labels.len() > 4 { return false }
+    for i in 0..labels.len() {
+        let .Some(n) = part_of(labels[i]) else { return false }
+        if n >= (if i + 1 < labels.len() { 256 } else { 1u64 << (8 * (5 - labels.len())) }) { return false }
+    }
+    true
+}
+
+/// A number in tens, in sixteens behind `0x` or in eights behind a 0; one beyond 32 bits is no less than 2 to the 32nd.
+priv fn part_of(label: str) -> Option<u64> {
+    if label.is_empty() { return .None }
+    let is_hex = label.starts_with("0x") || label.starts_with("0X")
+    let base: u64 = if is_hex { 16 } else if label.len() > 1 && label.starts_with("0") { 8 } else { 10 }
+    let from: u64 = if is_hex { 2 } else if base == 8 { 1 } else { 0 }
+    let n: u64 = 0
+    for b in std.bytes.of_str(label[from..]) {
+        let digit = chord.forms.hex_of(b)?.to_u64()
+        if digit >= base { return .None }
+        n = std.num.min(n * base + digit, 1 << 32)
+    }
+    .Some(n)
+}

@@ -1,0 +1,72 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ › form:claudemany hold
+
+ ⏺ Asking(for your input)
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ fake asks you 4 questions                                                    │
+│                                                                              │
+│ ← ○ Language   ○ Checks   ◉ Third   ○ Fourth   ○ Submit →                    │
+│                                                                              │
+│   ↑ 9 more                                                                   │
+│   10. Option 10                                                              │
+│      What option 10 is for                                                   │
+│   11. Option 11                                                              │
+│      What option 11 is for                                                   │
+│   12. Option 12                                                              │
+│      What option 12 is for                                                   │
+│                                                                              │
+│ ❯ Note  Type your own answer, or add a note to the option you chose above …  │
+│                                                                              │
+│ Enter for the next · ↑ options · ←→ questions · Esc to cancel                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:1-2 - - dim
+2:3-9 - - bold
+4:1-2 #d2ffe4
+4:2-4 #0a7470
+4:5-28 #47e7a5
+4:29-33 - - dim
+6:0-80 #b1b9f9
+7:0-1 #b1b9f9
+7:2-27 #b1b9f9 - bold
+7:79-80 #b1b9f9
+8:0-80 #b1b9f9
+9:0-1 #b1b9f9
+9:28-29 #b1b9f9
+9:30-35 - - bold
+9:79-80 #b1b9f9
+10:0-80 #b1b9f9
+11:0-1 #b1b9f9
+11:4-12 - - dim
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:7-28 - - dim
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:7-28 - - dim
+15:79-80 #b1b9f9
+16:0-1 #b1b9f9
+16:79-80 #b1b9f9
+17:0-1 #b1b9f9
+17:7-28 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+19:0-3 #b1b9f9
+19:4-8 #b1b9f9 - bold
+19:10-77 #666666
+19:79-80 #b1b9f9
+20:0-80 #b1b9f9
+21:0-1 #b1b9f9
+21:2-63 - - dim
+21:79-80 #b1b9f9
+22:0-80 #b1b9f9
+23:2-78 - - dim

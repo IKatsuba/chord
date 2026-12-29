@@ -1,0 +1,43 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+╭──────────────────────╮
+│ Select model         │
+│ Switch f... session. │
+│                      │
+│ Enter to switch · ←/ │
+│ → effort · Esc to    │
+│ close                │
+╰──────────────────────╯
+
+╭──────────────────────╮
+│ ›                    │
+╰──────────────────────╯
+       Opus 5.6 · high
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-24 #b1b9f9
+2:0-1 #b1b9f9
+2:2-14 #b1b9f9 - bold
+2:23-24 #b1b9f9
+3:0-1 #b1b9f9
+3:2-22 - - dim
+3:23-24 #b1b9f9
+4:0-24 #b1b9f9
+5:0-1 #b1b9f9
+5:2-22 - - dim
+5:23-24 #b1b9f9
+6:0-1 #b1b9f9
+6:2-19 - - dim
+6:23-24 #b1b9f9
+7:0-1 #b1b9f9
+7:2-7 - - dim
+7:23-24 #b1b9f9
+8:0-24 #b1b9f9
+10:0-24 p244
+11:0-1 p244
+11:23-24 p244
+12:0-24 p244
+13:7-22 - - dim

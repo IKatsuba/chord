@@ -1,0 +1,23 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────
+  search...parser
+
+╭──────────────────╮
+│ ↑ ooked at here, │
+│    with parser a │
+│   t its end      │
+╰──────────────────╯
+--- styles
+0:1-19 - - dim
+1:2-8 - - dim
+1:17-18 - - reverse
+3:0-20 p244
+4:0-1 p244
+4:2-3 - - dim
+4:19-20 p244
+5:0-1 p244
+5:10-16 - - reverse
+5:19-20 p244
+6:0-1 p244
+6:19-20 p244
+7:0-20 p244

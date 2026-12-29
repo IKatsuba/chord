@@ -1,0 +1,3 @@
+/// A general terminal layer over Blood's `tui` and `terminal`: rows, lists, text areas and the
+/// loop. It knows nothing of chord or of agents.
+namespace cellkit

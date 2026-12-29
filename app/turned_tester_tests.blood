@@ -1,0 +1,112 @@
+/// CHD-696 §§17,20,21. A process can end while a required change is in flight.
+namespace chord.app
+
+priv fn Rig.mode_attempt(mut r: Rig, ask: u64) -> (str, u64) needs { std.test.Asserts } {
+    let choice = "{\"reason\":\"Only $ask\",\"lead\":{\"mode\":\"plan\"}}"
+    assert r.s.entries[0].app.chosen_run(ask, choice, [found("docs", team_of(["tester"]))]).is_empty()
+    let key = r.s.entries[0].app.keyed_last()
+    let id = r.s.entries[0].app.id_of(key)
+    let proc = r.s.entries[0].app.proc_at(key)
+    r.s.due(NOW)
+    let _ = r.heard()
+    (id, proc)
+}
+
+priv fn agent_updates(text: str, id: str) -> Vec<str> {
+    [line.clone() for line in text.lines() if line.contains("\"sessionUpdate\":\"subagent_update\"") && line.contains("\"sessionId\":\"a/$id\"")]
+}
+
+test "failed starts: two selected leads exiting in a required mode request keep separate actuals through their final client updates" {
+    for reverse in [false, true] {
+        let r = crew()
+        let _ = r.crew_opens(1, "a")
+        let attempts = [r.mode_attempt(21), r.mode_attempt(22)]
+        assert attempts[0].0 != attempts[1].0 && attempts[0].1 != attempts[1].1
+        let modes = mode_options("ask")
+        let options = CHOICES[..CHOICES.len() - 1].clone()
+        options.push(",")
+        options.push(modes[1..])
+        let first = choosing("l").replace(CHOICES, options)
+        for i in 0..2 {
+            let proc = attempts[i].1
+            let offer = if i == 0 { first.clone() } else { in_mode("default", "default plan") }
+            r.s.take([.Lines { proc, lines: [OVER_HTTP, offer] }], NOW)
+            let _ = r.heard()
+            let method = if i == 0 { "session/set_config_option" } else { "session/set_mode" }
+            assert r.agents.any({ line => line.starts_with("$proc {") && line.contains(method) && line.contains("plan") })
+        }
+        assert r.s.entries[0].app.chosen.len() == 2
+        for n in 0..2 {
+            let i = if reverse { 1 - n } else { n }
+            let (id, proc) = attempts[i]
+            let text = r.ends(proc)
+            let updates = agent_updates(text, id)
+            assert updates.len() == 2 && agent_updates(text, attempts[1 - i].0).is_empty()
+            let mode = if i == 0 { "ask" } else { "default" }
+            for j in 0..2 {
+                let line = updates[j]
+                assert line.contains("\"failed\":\"Bad state: Could not start in plan mode, selected for team docs: The agent exited")
+                assert line.contains("\"mode\":\"$mode\"") && line.contains("\"closed\":true") == (j == 1)
+                assert line.contains("\"capabilities\"") == (j == 0)
+                assert line.contains("\"model\":\"opus\",\"effort\":\"high\"") == (i == 0)
+            }
+            assert !text.contains("Only ") && !text.contains("receipt")
+            r.s.due(NOW)
+            let .Some(call) = r.s.entries[0].app.sessions[0].transcript.told_run(id) else { return assert false }
+            let .Some(receipt) = call.recorded() else { return assert false }
+            assert receipt.reason == "Only ${21 + i}" && receipt.roles[0].state == .Refused
+            let .Some(actual) = receipt.roles[0].actual else { return assert false }
+            assert actual.mode == .Some(mode) && actual.effort == if i == 0 { .Some("high") } else { .None }
+            assert r.s.entries[0].app.chosen_at(id).is_none() && r.s.entries[0].app.parted.is_empty()
+            assert r.s.entries[0].app.sessions.len() == 2 - n && r.s.entries[0].app.chosen.len() == 1 - n
+            let late = r.agent(proc, "\"id\":2,\"result\":{}")
+            assert agent_updates(late, id).is_empty() && agent_updates(r.heard(), id).is_empty()
+        }
+        assert !r.agents.any({ line => line.contains("session/prompt") })
+        assert r.s.entries[0].app.pending.is_empty()
+    }
+}
+
+test "failed starts: a fresh session, task and child settle only their own waiting calls before any process exits" {
+    for first in 0..3 {
+        let a = resting()
+        let _ = a.calls(10, opens_agent("codex", "old", "sonnet"))
+        let old = a.key_named("old")
+        let before = a.proc_at(old)
+        let _ = a.says(before, [OVER_HTTP, choosing("first").replace("\"currentValue\":\"opus\"", "\"currentValue\":\"sonnet\"")])
+        assert a.calls(11, .ClearAgent { to: "old" }).is_empty()
+        let fresh = a.proc_at(old)
+        assert fresh != before && a.is_clearing(old)
+        for id in [12u64, 13] {
+            assert a.calls(id, .SendMessage { to: .Some("old"), text: "pending $id" }).contains("queued")
+        }
+        assert a.calls(14, spawns("Work", "worker", "sonnet", "low")).is_empty()
+        let task = a.made
+        assert a.calls(15, opens_agent("codex", "child", "sonnet", "low")).is_empty()
+        let child = a.proc_at(a.key_named("child"))
+        let requests = [(fresh, 11u64, "old"), (task, 14, "worker"), (child, 15, "child")]
+        let _ = a.told()
+        for (proc, _, _) in requests {
+            assert a.says(proc, [OVER_HTTP, choosing("s$proc")]) == "$proc < session/new; $proc < session/set_config_option"
+        }
+        assert a.pending.len() == 3 && a.served_now().is_empty()
+        for j in 0..3 {
+            let (proc, ask, name) = requests[(j + first) % 3]
+            a.heard(.Lines { proc, lines: [option_back("{}")] }, AT)
+            let reply = a.served_now()
+            assert reply.starts_with("$ask {") && !reply.contains("; ") && a.pending.len() == 2 - j
+            if proc == fresh {
+                assert reply.contains("Could not clear old: Bad state: Could not start on sonnet")
+                assert reply.contains("2 queued messages from main were not delivered") && !a.is_clearing(old)
+            } else {
+                assert reply.contains("\"name\":\"$name\"") && reply.contains("\"effort\":\"high\"") && !reply.contains("\"error\"")
+            }
+            assert a.procs.contains(proc) && !a.out.any({ e => e is .Write { proc: target, .. } && target == proc })
+        }
+        for proc in [child, before, fresh, task] {
+            a.heard(.Lines { proc, lines: [option_back("{}")] }, AT)
+            a.went(proc)
+            assert a.served_now().is_empty()
+        }
+    }
+}

@@ -1,0 +1,23 @@
+namespace chord.record
+
+test "record: a line has its type first, then the fields as given, and ends in a newline" {
+    assert line("prompt", [("turnId", "\"t\""), ("at", "1.5"), ("prompt", chord.json.encoded("a\u{2028}\n"))]) == "{\"type\":\"prompt\",\"turnId\":\"t\",\"at\":1.5,\"prompt\":\"a\u{2028}\\n\"}\n"
+}
+
+test "record: a sound line says what it holds, one with a field missing says nothing, and an unknown type is known as such" {
+    let kinds: Vec<str> = []
+    for text in ["{\"type\":\"cancel\",\"turnId\":\"t\",\"at\":1}", "{\"type\":\"cancel\",\"turnId\":\"t\"}", "{\"type\":\"later\"}", "{\"type\":\"cancel\",\"turnId\":\"t\",\"at\":1e999}"] {
+        let doc = chord.json.read(text)?
+        kinds.push(match entry_of(doc.root()) { .Some(.Cancel { turn, .. }) => "cancel $turn", .Some(.Other { kind }) => "other $kind", .Some(_) => "another", .None => "nothing" })
+    }
+    assert std.text.join(kinds, ", ") == "cancel t, nothing, other later, nothing"
+}
+
+test "record: a prompt's line is what was typed, or the first command where nothing was" {
+    let run = "<bash-input>ls  -l</bash-input>\n<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>"
+    assert prompt_line("$run\n\n two\n lines ") == "two lines"
+    assert prompt_line(run) == "!ls -l"
+    assert prompt_line("<message from=\"chord\">\nnote\n</message>\n\nhello") == "hello"
+    assert prompt_line("<message from=\"main\">\ndo\nit\n</message>") == "do it"
+    assert title_line(" a\n\u{1b}b\u{85} ") == "a b"
+}

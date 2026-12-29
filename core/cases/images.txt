@@ -1,0 +1,24 @@
+paths 3 ["/shots/one.png","/shots/two shots.jpeg","/dir/界.gif"] "see [Image #5], [Image #6] and [Image #7]!" 5=d1 6=d2 7=d3
+change none none
+paths 2 ["/tmp/test home/img.png","/abc.jpg"] "show [Image #5] [Image #6]." 5=d1 6=d2
+bytes image/webp UklGRgECAwRXRUJQqg==
+at "see [Image #12] |this"
+parts ["see ","next",""] d1
+paths 4 ["/none.png","/two.JPG","/none.gif","/three.WeBp"] "/none.png [Image #5] /none.gif [Image #6]." 5=d2 6=d4
+parts ["👩‍💻 "," and [Image #2]",""] d2 d1
+paths 2 ["/a%zz b.png","/a/b.jpg"] "[Image #5] [Image #6] file:///%FF.gif /bad.png.zip" 5=d1 6=d2
+paths 1 ["/shots/Screenshot 2026-12-25 at 9.02.03 AM.png"] "[Image #5]" 5=d1
+paths 3 ["/shots/one.png","/none.jpg","/two.png"] "[Image #5] /no.txt /none.jpg [Image #6]." 5=d1 6=d3
+paths 0 [] "👩‍👩‍👧‍👦\"$HOME/a\rb.png\".  '~/shot.jpeg" 
+paths 2 ["/a%20b.png","/b.JpEG"] "[Image #5] /a.gif\\. [Image #6]?!" 5=d1 6=d2
+bytes image/jpeg /9j/AA==
+change ["~/x.png",""] none
+change none "one | two"
+paths 0 [] "'file://localhost/a b.PNG\". \"(/a\\\"?!" 
+parts ["","﻿",""] 
+at "界 [Image #3]| next"
+paths 1 ["/none.gif"] "'/none.gif',  ($HOME/a.txt)" 
+bytes none 
+bytes image/gif R0lGODlh
+at "é [Image #9] |"
+change none none

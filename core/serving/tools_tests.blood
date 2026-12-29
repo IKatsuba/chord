@@ -1,0 +1,134 @@
+/// What the server says is in server.txt, by server.cases: see server_tests.
+namespace chord.serving
+
+/// The bodies of a case's answers, from first to last.
+fn answers_of(all: str, name: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let is_it = false
+    for line in all.lines() {
+        if line.starts_with("case ") { is_it = line == "case $name" }
+        if !is_it || !line.starts_with("    \"") { continue }
+        out.push(std.json.decode(line.trim())?)
+    }
+    out
+}
+
+test "tools: what run_team says of a run with a selection stands beside the words too, also where it is refused, and of any other run in the words alone" {
+    let receipt = "{\"schemaVersion\":1}"
+    let started: Value = .Started { id: "a", name: "docs", runtime: "codex", model: .None, effort: .None, note: .None, mode: .None, team: .Some("docs") }
+    let chosen: Value = .Started { id: "a", name: "docs", runtime: "codex", model: .None, effort: .None, note: .None, mode: .None, team: .Some("docs"), receipt: .Some(receipt.clone()) }
+    for (value, is_error, is_beside) in [(started, false, false), (chosen, false, true), (Value.LaunchRefused { why: "No.", id: "a", receipt }, true, true)] {
+        let doc = chord.json.read(event_of(value.answer("s", "1").body))?
+        let .Some(result) = doc.root().get("result") else { return assert false }
+        assert (if result.get("isError") is .Some(its) { its.as_bool() ?? false } else { false }) == is_error
+        let beside: Option<str> = if result.get("structuredContent") is .Some(its) { .Some(chord.json.written(its)) } else { .None }
+        assert beside == (if is_beside { .Some(value.json()) } else { .None })
+        let .Some(content) = result.get("content") else { return assert false }
+        let .Some(first) = content.at(0) else { return assert false }
+        assert chord.json.ordered(if first.get("text") is .Some(its) { its.as_str() ?? "" } else { "" }) == chord.json.ordered(value.json())
+    }
+}
+
+/// The message in the one event of a body.
+fn event_of(body: str) -> str { body.replace("event: message\ndata: ", "").trim() }
+
+test "tools: each role is told of its tools, as the server answers it" {
+    let all = provide { std.sys.SystemFs } { std.sys.Fs.read_text("core/serving/server.txt")? }
+    for (name, role) in [("main", Role.Main), ("fork", Role.Fork), ("child", Role.Child), ("task", Role.Task), ("lead", Role.Lead), ("member", Role.Member)] {
+        let bodies = answers_of(all, "the tools of $name")?
+        let doc = chord.json.read(event_of(bodies[bodies.len() - 1]))?
+        let result = doc.root().get("result") ?? doc.root()
+        let .Some(rows) = result.get("tools") else { return assert false }
+        let told: Vec<str> = []
+        let it = rows.elems()
+        while it.next(rows) is .Some(row) {
+            told.push(chord.json.written(row))
+        }
+        assert listed(role) == "{\"tools\":[${std.text.join(told, ",")}]}"
+    }
+}
+
+test "tools: what a call must hold is what the server says of one that does not" {
+    let all = provide { std.sys.SystemFs } { std.sys.Fs.read_text("core/serving/server.txt")? }
+    let seen: u64 = 0
+    for line in all.lines() {
+        if !line.starts_with("case wrong, ") { continue }
+        let what = line["case wrong, 2025-11-25: ".len()..]
+        let at = what.find(" ") catch { NotFound { .. } => continue }
+        let .Some(tool) = tool_named(.Main, what[..at]) else { continue }
+        let rest = what[at + 1..]
+        if rest == "without any" || !rest.starts_with("{") { continue }
+        let doc = chord.json.read(rest)?
+        let bodies = answers_of(all, line[5..])?
+        let last = event_of(bodies[bodies.len() - 1])
+        // The older protocol has an error where the newer has a result that is one.
+        let end = if line.starts_with("case wrong, 2025-06-18: ") { "}}" } else { "}],\"isError\":true" }
+        if wrong(tool, .Main, .Some(doc.root())) is .Some(why) { assert last.contains("${chord.json.encoded(why)}$end") } else { assert !last.contains("Invalid arguments") }
+        seen += 1
+    }
+    assert seen > 15
+    assert wrong(.OpenAgent, .Main, .None) is .Some(why) && why.ends_with("Required property is missing: agent (at )")
+    assert wrong(.ListAgents, .Main, .None).is_none()
+    // To a child's send_message `to` is nothing it takes.
+    let doc = chord.json.read("{\"to\":1,\"text\":\"x\"}")?
+    assert wrong(.SendMessage, .Child, .Some(doc.root())).is_none() && wrong(.SendMessage, .Main, .Some(doc.root())).is_some()
+}
+
+test "tools: a run_team with a selection has nothing beside it that the tool does not take; without one that goes through and is not kept" {
+    let choices = "{\"reason\":\"Why.\",\"lead\":{\"mode\":\"plan\"}}"
+    for name in ["\"selection\"", "\"\\u0073election\""] {
+        for (input, has_more) in [("{\"team\":\"a\",\"job\":\"j\",$name:$choices}", false), ("{$name:$choices,\"job\":\"j\",\"x\":null,\"team\":\"a\"}", true), ("{$name:$choices,\"job\":\"j\",\"team\":\"a\",\"Team\":\"b\"}", true)] {
+            let doc = chord.json.read(input)?
+            assert wrong(.RunTeam, .Main, .Some(doc.root())).is_none()
+            let call = called(.RunTeam, .Main, .Some(doc.root()))
+            assert call == Call.RunTeam { team: "a", job: "j", has_selection: true, has_more }
+            assert answer_unasked(.Main, call) == if has_more { Option.Some(Value.Refused { why: "Invalid run selection. No run started." }) } else { .None }
+            // A fork has no teams to run at all.
+            assert answer_unasked(.Fork, call) == .Some(.Refused { why: NOT_FROM_A_FORK })
+            assert kept(.RunTeam, .Some(doc.root())) == "{\"team\":\"a\",\"job\":\"j\",\"selection\":$choices}"
+        }
+    }
+    let doc = chord.json.read("{\"Selection\":1,\"job\":\"selection\",\"team\":\"a\"}")?
+    let call = called(.RunTeam, .Main, .Some(doc.root()))
+    assert wrong(.RunTeam, .Main, .Some(doc.root())).is_none() && call == Call.RunTeam { team: "a", job: "selection", has_more: true } && answer_unasked(.Main, call).is_none()
+    assert kept(.RunTeam, .Some(doc.root())) == "{\"team\":\"a\",\"job\":\"selection\"}"
+}
+
+test "tools: of a key that is there twice the last is looked at, in the choices for one run too" {
+    for (choices, why) in [
+        ("{\"reason\":\"r\",\"members\":{\"a\":1,\"b\":{\"x\":1},\"a\":{}}}", "Boolean schema is false (at selection/members/b/x)"),
+        ("{\"reason\":\"r\",\"members\":{\"a\":{},\"b\":{\"x\":1},\"a\":1}}", "Value does not match schema type object (at selection/members/a)"),
+        ("{\"reason\":\"\",\"reason\":\"r\",\"lead\":{\"agent\":\"a\",\"agent\":\"\"}}", "String is shorter than 1 (at selection/lead/agent)"),
+    ] {
+        let doc = chord.json.read("{\"team\":\"a\",\"job\":\"j\",\"selection\":$choices}")?
+        assert wrong(.RunTeam, .Main, .Some(doc.root())) is .Some(said) && said.ends_with("Exception: $why")
+    }
+}
+
+test "tools: open_agent of a lead names a member, and nobody else's does" {
+    let doc = chord.json.read("{\"member\":\"tester\",\"prompt\":\"x\",\"agent\":\"fake\"}")?
+    let all = Option.Some(doc.root())
+    assert wrong(.OpenAgent, .Lead, all).is_none() && called(.OpenAgent, .Lead, all) == Call.OpenMember { member: "tester", prompt: "x" }
+    assert called(.OpenAgent, .Main, all) is .OpenAgent { .. }
+    assert called(.OpenAgent, .Lead, all).tool() == .OpenAgent && called(.RunTeam, .Main, all).tool() == .RunTeam
+    let job = chord.json.read("{\"agent\":\"fake\",\"prompt\":\"x\"}")?
+    assert wrong(.OpenAgent, .Lead, .Some(job.root())) is .Some(why) && why.ends_with("Required property is missing: member (at )")
+}
+
+test "tools: a name reaches only who has the tool" {
+    for name in ["list_teams", "run_team", "open_agent"] { assert tool_named(.Member, name).is_none() && tool_named(.Child, name).is_none() && tool_named(.Task, name).is_none() }
+    assert tool_named(.Lead, "run_team").is_none() && tool_named(.Lead, "list_teams").is_none() && tool_named(.Lead, "list_sessions").is_none() && tool_named(.Lead, "settings").is_none()
+    assert tool_named(.Lead, "open_agent") == .Some(.OpenAgent) && tool_named(.Lead, "clear_agent") == .Some(.ClearAgent) && tool_named(.Member, "clear_agent").is_none()
+    for role in [Role.Child, .Task, .Lead, .Member] { assert tool_named(role, "propose_team").is_none() }
+    for tool in tools_of(.Main) { assert tool_named(.Fork, tool.wire()) == .Some(tool) && tool_named(.Main, tool.wire()) == .Some(tool) }
+    for tool in [Tool.OpenAgent, .ClearAgent, .ListSessions] { assert tool_named(.Child, tool.wire()).is_none() && tool_named(.Task, tool.wire()).is_none() }
+    assert tool_named(.Task, "spawn_task").is_none() && tool_named(.Main, "List_Agents").is_none() && tool_named(.Main, "settings").is_some() && tool_named(.Child, "settings").is_none() && tool_named(.Task, "settings").is_none() && tool_named(.Task, "get_budgets").is_none() && tool_named(.Child, "get_budgets").is_some()
+}
+
+
+test "tools: what a clear lost is counted, and each who sent of it named once in the order they come" {
+    assert dropped([]).is_none()
+    assert dropped(["main"]) == .Some("1 queued message from main was not delivered.")
+    assert dropped(["main", "scan", "main"]) == .Some("3 queued messages from main and scan were not delivered.")
+    assert dropped(["a", "b", "c"]) == .Some("3 queued messages from a, b and c were not delivered.")
+}

@@ -1,0 +1,221 @@
+namespace chord.serving
+
+/// Only labels are used for credentials. The connection's number is deliberately
+/// independent of both the session and the JSON-RPC id.
+priv fn wire_event(number: u64, auth: str, session: str, message: str, method: str = "POST") -> Event {
+    let headers: Vec<(str, str)> = [("host", "127.0.0.1:8080"), ("accept", "text/event-stream, application/json"), ("content-type", "application/json")]
+    if !auth.is_empty() { headers.push(("authorization", auth.clone())) }
+    if !session.is_empty() { headers.push(("mcp-session-id", session.clone())) }
+    let body = std.bytes.Bytes.new()
+    body.push_str(message)
+    .Asked { ask: number, head: Head.of(method, headers), body: move body, fresh: "s$number" }
+}
+
+priv fn only_reply(out: Vec<Act>, expected: u64, status: u64) {
+    assert out.len() == 1
+    assert out[0] is .Answer { ask, answer } && ask == expected && answer.status == status
+}
+
+priv fn begin_session(mut s: Server, n: u64, label: str) {
+    let auth = "Bearer $label"
+    let got = s.step(wire_event(n, auth, "", HELLO))
+    only_reply(got, n, 200)
+    assert got[0] is .Answer { answer, .. } && answer.session == .Some("s$n")
+    only_reply(s.step(wire_event(n + 10, auth, "s$n", r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)), n + 10, 202)
+}
+
+priv const CANCEL_SEVEN: str = r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#
+priv const CLOSE_ANN: str = r#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"close_agent","arguments":{"to":"ann"}}}"#
+
+priv fn three_clients() -> Server {
+    let s = Server.new()
+    assert s.step(.Admit { launch: 90, role: .Main, token: "A" }).is_empty()
+    begin_session(mut s, 1, "A")
+    begin_session(mut s, 2, "A")
+    assert s.step(.Admit { launch: 91, role: .Child, token: "B" }).is_empty()
+    begin_session(mut s, 3, "B")
+    s
+}
+
+test "server: no unauthorized request dispatches, withdraws or closes a session" {
+    let s = three_clients()
+    let acts = s.step(wire_event(20, "Bearer A", "s1", CLOSE_ANN))
+    assert acts.len() == 1 && acts[0] is .Serve { ask: number, launch, .. } && number == 20 && launch == 90
+    let number: u64 = 20
+    for (auth, status) in [("", 401u64), ("Bearer", 401u64), ("Bearer ", 401u64), ("Bearer  A", 401u64), ("Basic A", 401u64), ("bearer A", 401u64), ("A", 401u64), ("Bearer Ax", 401u64), ("Bearer B", 403u64)] {
+        for (method, body) in [("POST", CLOSE_ANN), ("POST", CANCEL_SEVEN), ("DELETE", ""), ("GET", "")] {
+            number += 1
+            only_reply(s.step(wire_event(number, auth, "s1", body, method)), number, status)
+        }
+    }
+    let out = s.step(.Served { ask: 20, value: .Closed { name: "ann" } })
+    only_reply(out, 20, 200)
+    assert out[0] is .Answer { answer, .. } && answer.session == .Some("s1") && answer.body.contains("ann")
+    assert s.step(.Close).is_empty()
+}
+
+/// Each of three connections
+/// owns one request numbered 7. A suppressed result can still leave an empty stream.
+test "server: three sessions of two launches keep 19 of 24 answers on their own connections" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let delivered: u64 = 0
+    for mode in ["answer", "cancel", "other", "foreign", "delete", "revoke", "hang", "after"] {
+        let s = three_clients()
+        let calls: Vec<str> = [
+            r#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"open_agent","arguments":{"agent":"fake","prompt":"held","name":"alpha"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"clear_agent","arguments":{"to":"held"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"spawn_task","arguments":{"agent":"fake","prompt":"held","name":"gamma"}}}"#,
+        ]
+        let begin: Vec<u64> = [1, 2, 3]
+        while !begin.is_empty() {
+            let i = begin.remove(rng.below(begin.len()))?
+            let acts = s.step(wire_event(20 + i, if i == 3 { "Bearer B" } else { "Bearer A" }, "s$i", calls[i - 1]))
+            assert acts.len() == 1
+            let .Serve { ask, launch, role, call, .. } = acts[0] else { return assert false }
+            assert ask == 20 + i && launch == if i == 3 { 91 } else { 90 }
+            assert role == if i == 3 { Role.Child } else { Role.Main }
+            assert match i { 1 => call is .OpenAgent { .. }, 2 => call is .ClearAgent { .. }, _ => call is .SpawnTask { .. } }
+        }
+        only_reply(s.step(wire_event(30, "Bearer B", "s1", CLOSE_ANN)), 30, 403)
+        only_reply(s.step(wire_event(31, "Bearer A", "s3", CLOSE_ANN)), 31, 403)
+        let before: Vec<Act> = match mode {
+            "cancel" => s.step(wire_event(32, "Bearer A", "s1", CANCEL_SEVEN)),
+            "other" => s.step(wire_event(32, "Bearer A", "s1", CANCEL_SEVEN.replace("7", "8"))),
+            "foreign" => s.step(wire_event(32, "Bearer B", "s1", CANCEL_SEVEN)),
+            "delete" => s.step(wire_event(32, "Bearer A", "s1", "", "DELETE")),
+            "revoke" => s.step(.Revoke { launch: 90 }),
+            "hang" => s.step(.HungUp { ask: 21 }),
+            _ => [],
+        }
+        if mode is "cancel" | "other" { only_reply(before, 32, 202) }
+        if mode == "foreign" { only_reply(before, 32, 403) }
+        if mode is "delete" | "revoke" {
+            assert before.len() == 2
+            assert before.any({ act => act is .Answer { ask, answer } && ask == 21 && answer == ended("s1") })
+            if mode == "revoke" {
+                assert before.any({ act => act is .Answer { ask, answer } && ask == 22 && answer == ended("s2") })
+            } else { assert before.any({ act => act is .Answer { ask, answer } && ask == 32 && answer == left() }) }
+        }
+        if mode == "hang" { assert before.is_empty() }
+        let finish: Vec<u64> = [1, 2, 3]
+        while !finish.is_empty() {
+            let i = finish.remove(rng.below(finish.len()))?
+            let result = s.step(.Served { ask: 20 + i, value: .Refused { why: "own-$i" } })
+            let lost = (i == 1 && (mode is "cancel" | "hang" | "delete" | "revoke")) || (i == 2 && mode == "revoke")
+            if lost { assert result.is_empty() } else {
+                only_reply(result, 20 + i, 200)
+                assert result[0] is .Answer { answer, .. } && answer.session == .Some("s$i") && answer.body.contains("own-$i") && answer.body.contains("\"id\":7,")
+                delivered += 1
+            }
+            assert s.step(.Served { ask: 20 + i, value: .Refused { why: "late" } }).is_empty()
+        }
+        if mode == "after" { only_reply(s.step(wire_event(33, "Bearer A", "s1", CANCEL_SEVEN)), 33, 202) }
+        let left_over = s.step(.Close)
+        assert left_over.len() == if mode == "cancel" { 1 } else { 0 }
+        if mode == "cancel" { assert left_over[0] is .Answer { ask, answer } && ask == 21 && answer == ended("s1") }
+    }
+    assert delivered == 19
+}
+
+test "server: reusing an id after hangup or a change of launch never picks up the old answer" {
+    let s = three_clients()
+    assert s.step(wire_event(20, "Bearer A", "s1", "", "GET")).is_empty()
+    let actions = s.step(wire_event(21, "Bearer A", "s1", CLOSE_ANN))
+    assert actions.len() == 1 && actions[0] is .Serve { ask, .. } && ask == 21
+    assert s.step(.HungUp { ask: 21 }).is_empty()
+    let fresh = s.step(wire_event(22, "Bearer A", "s1", CLOSE_ANN))
+    assert fresh.len() == 1 && fresh[0] is .Serve { ask, launch, .. } && ask == 22 && launch == 90
+    assert s.step(.Served { ask: 21, value: .Closed { name: "old" } }).is_empty()
+    let out = s.step(.Served { ask: 22, value: .Closed { name: "current" } })
+    only_reply(out, 22, 200)
+    assert out[0] is .Answer { answer, .. } && answer.body.contains("current") && !answer.body.contains("old")
+    let next = s.step(wire_event(23, "Bearer A", "s2", CLOSE_ANN))
+    assert next.len() == 1 && next[0] is .Serve { launch, .. } && launch == 90
+    let ended_now = s.step(.Revoke { launch: 90 })
+    assert ended_now.len() == 2 && !s.is_admitted(90) && s.is_admitted(91)
+    assert ended_now.any({ a => a is .Answer { ask, answer } && ask == 20 && answer == ended("s1") })
+    assert ended_now.any({ a => a is .Answer { ask, answer } && ask == 23 && answer == ended("s2") })
+    assert s.step(.Admit { launch: 92, role: .Main, token: "C" }).is_empty()
+    begin_session(mut s, 4, "C")
+    only_reply(s.step(wire_event(24, "Bearer A", "s4", CLOSE_ANN)), 24, 401)
+    only_reply(s.step(wire_event(25, "Bearer C", "s2", CLOSE_ANN)), 25, 404)
+    only_reply(s.step(wire_event(26, "Bearer B", "s4", CLOSE_ANN)), 26, 403)
+    let current = s.step(wire_event(27, "Bearer C", "s4", CLOSE_ANN))
+    assert current.len() == 1 && current[0] is .Serve { launch, .. } && launch == 92
+    assert s.step(.Served { ask: 23, value: .Closed { name: "late" } }).is_empty()
+    assert s.step(wire_event(28, "Bearer B", "s3", "", "GET")).is_empty()
+    let last = s.step(.Close)
+    assert last.len() == 2
+    assert last.any({ a => a is .Answer { ask, answer } && ask == 27 && answer == ended("s4") })
+    assert last.any({ a => a is .Answer { ask, answer } && ask == 28 && answer == ended("s3") })
+    assert s.step(.Served { ask: 27, value: .Closed { name: "late" } }).is_empty()
+    assert !s.is_admitted(92) && !s.is_admitted(91) && s.step(.Close).is_empty()
+}
+
+test "server: a budget cancellation follows the session, a lost connection alone withdraws nothing" {
+    let get = r#"{"jsonrpc":"2.0","method":"tools/call","id":7,"params":{"name":"get_budgets","arguments":{"agents":["codex"]}}}"#
+    for lost in [false, true] {
+        let s = three_clients()
+        for (n, auth) in [(1u64, "Bearer A"), (2, "Bearer A"), (3, "Bearer B")] {
+            let out = s.step(wire_event(20 + n, auth, "s$n", get))
+            assert out.len() == 1 && out[0] is .Serve { ask, call, .. } && ask == 20 + n && call == Call.GetBudgets { agents: .Some(["codex"]) }
+        }
+        if lost { assert s.step(.HungUp { ask: 21 }).is_empty() }
+        let cancelled = s.step(wire_event(30, "Bearer A", "s1", CANCEL_SEVEN))
+        assert cancelled.len() == 2 && cancelled[0] is .Withdrawn { ask } && ask == 21
+        only_reply(s.step(wire_event(31, "Bearer A", "s1", CANCEL_SEVEN)), 31, 202)
+        let revoked = s.step(.Revoke { launch: 91 })
+        assert revoked.len() == 2 && revoked[0] is .Withdrawn { ask } && ask == 23
+        for n in [21u64, 23] { assert s.step(.Served { ask: n, value: .Refused { why: "late" } }).is_empty() }
+        let answer = s.step(.Served { ask: 22, value: .Refused { why: "only this session" } })
+        only_reply(answer, 22, 200)
+        assert answer[0] is .Answer { answer: reply, .. } && reply.session == .Some("s2") && reply.body.contains("only this session")
+        assert s.step(.HungUp { ask: 21 }).is_empty()
+        assert s.step(.Close).is_empty()
+    }
+}
+
+test "settings: a fork never reaches main's files, even for one key" {
+    let s = Server.new()
+    assert s.step(.Admit { launch: 90, role: .Fork, token: "A" }).is_empty()
+    begin_session(mut s, 1, "A")
+    for (n, input) in [(20u64, r#"{"action":"read"}"#), (21, r#"{"action":"read","path":["theme"]}"#)] {
+        let message = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"settings\",\"arguments\":$input}}"
+        let out = s.step(wire_event(n, "Bearer A", "s1", message))
+        assert out.len() == 2
+        assert out[0] is .Told { launch: 90, value: .Refused { why }, .. } && why == "This tool works only from main and its agents, not from a fork."
+        assert out[1] is .Answer { ask, answer } && ask == n && answer.body.contains("not from a fork.")
+    }
+}
+
+test "settings: only the session cancelling its own change withdraws a box" {
+    for action in ["set", "remove", "read"] {
+        let s = three_clients()
+        let input = if action == "set" { r#"{"action":"set","path":["theme"],"value":"light"}"# } else { "{\"action\":\"$action\",\"path\":[\"theme\"]}" }
+        let message = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"settings\",\"arguments\":$input}}"
+        for n in [1u64, 2] {
+            let out = s.step(wire_event(20 + n, "Bearer A", "s$n", message))
+            assert out.len() == 1 && out[0] is .Serve { ask, .. } && ask == 20 + n
+        }
+        let cancelled = s.step(wire_event(31, "Bearer A", "s1", CANCEL_SEVEN))
+        if action == "read" { only_reply(cancelled, 31, 202) }
+        else { assert cancelled.len() == 2 && cancelled[0] is .Withdrawn { ask: 21 } }
+        assert s.step(.Served { ask: 21, value: .Refused { why: "cancelled" } }).is_empty()
+        only_reply(s.step(.Served { ask: 22, value: .Refused { why: "still here" } }), 22, 200)
+    }
+}
+
+test "settings: set and remove never ask on behalf of a fork, child or task" {
+    for role in [Role.Fork, Role.Child, Role.Task] {
+        let s = Server.new()
+        assert s.step(.Admit { launch: 90, role, token: "A" }).is_empty()
+        begin_session(mut s, 1, "A")
+        for (n, input) in [(20u64, r#"{"action":"set","path":["theme"],"value":"light"}"#), (21, r#"{"action":"remove","path":["theme"]}"#)] {
+            let message = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"settings\",\"arguments\":$input}}"
+            let out = s.step(wire_event(n, "Bearer A", "s1", message))
+            assert !out.any({ each => each is .Serve { .. } })
+            let why = if role == .Fork { "not from a fork." } else { "Tool 'settings' not found" }
+            assert out.any({ each => each is .Answer { ask, answer } && ask == n && answer.body.contains(why) })
+        }
+    }
+}

@@ -1,0 +1,91 @@
+/// dimcode's notice over the prompt, as NoticeBox of the Dart app. docs/design/CHD-691.md, B.
+namespace chord.ui
+
+/// Whether it is there with the keys, which it has too where the window's edge cuts all of it away; but not where the transcript has no row.
+fn Window.has_notice(w: Window) -> bool { w.notice_room > 0 && w.is_due() }
+
+/// Whether it is to be there. A request, a picker and the view of the background go before it; the shortcuts do not, nor do a list of commands or files, the search and the
+/// palette. Without a row for it, what is typed is the prompt's, and what else the prompt can do waits.
+fn Window.is_due(w: Window) -> bool { w.app.notice.is_open() && w.background.is_none() && w.asked().is_none() && !w.has_open_picker() && !w.is_splash && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Lays it out over the `room` that the transcript has. The shortcuts under it get what is left.
+fn Window.fit_notice(mut w: Window) -> Framed {
+    // Out of sight it forgets which answer is lit.
+    if !w.has_notice() {
+        w.answers = cellkit.Choices {}
+        return Framed {}
+    }
+    w.answers.fit(2, 2)
+    let look = w.look.clone() ?? Look {}
+    let out = notice_box(w.answers, w.keys.leave, look, w.cols, w.notice_room, std.num.min(w.above, w.rows))
+    if w.is_help {
+        let (panel, rows) = Panel.of(w.keys.shortcuts, look, w.cols, w.rows, w.notice_room.saturating_sub(out.height), w.help_top, false)
+        w.help_top = panel.band.top
+        let height = panel.height
+        w.panel = Panel { y: w.above.saturating_sub(height), ..panel }
+        out.plate(move rows, 0, out.height, out.height + height, w.cols)
+        out.height += height
+    }
+    out
+}
+
+/// What a key does while it has the keys.
+fn Window.answer_notice(mut w: Window, action: Action, now: chord.session.Now) {
+    let what: cellkit.Choosing = match action { .ChoiceUp => .Up, .ChoiceDown => .Down, .Choose => .Lit, .Pick(n) => .Number(n), .Leave => return w.app.close_notice(false), _ => return w.act(action, .None, now) }
+    if w.answers.act(what) is .Some(i) { w.app.close_notice(i == 0) }
+}
+
+/// The rows of the box that are none of its paragraphs: its edges, the title, the answers and the blank row above them; and the hint with its
+/// own, where there is room for it.
+priv const NOTICE_LEAST: u64 = 6
+priv const NOTICE_HINT: u64 = 2
+
+/// The box with its frame, `cols` wide. Its paragraphs are cut from their end to what `room` leaves, and all of it to the `above` rows
+/// there are.
+priv fn notice_box(answers: cellkit.Choices, leave: str, look: Look, cols: u64, room: u64, above: u64) -> Framed {
+    let inside = std.num.max(cols.saturating_sub(4), 1)
+    let clip = cellkit.Flow { wrap: .None }
+    let title = cellkit.Rows {}
+    title.text(cellkit.Styled.of(chord.notices.TITLE, bold(look.permission)), inside, .{}, .{}, clip)
+    let body = cellkit.Rows {}
+    let parts: Vec<(u64, u64)> = []
+    for each in chord.notices.paragraphs() {
+        body.row()
+        let from = body.len()
+        for line in filled(each, inside) { body.text(cellkit.Styled.of(line, tui.Style {}), inside, .{}, .{}, clip) }
+        parts.push((from, body.len() - from))
+    }
+    let has_hint = room >= NOTICE_LEAST + NOTICE_HINT
+    let fixed = NOTICE_LEAST + (if has_hint { NOTICE_HINT } else { 0 })
+    let shown = cellkit.cut_rows(room.saturating_sub(fixed), body.len(), parts)
+    let hint = cellkit.Rows {}
+    let says: Vec<str> = ["Enter to pick", "1–2", "↑↓ to move"]
+    if !leave.is_empty() { says.push("${capital(leave)} to show it again next time") }
+    hint.text(cellkit.Styled.of(std.text.join(says, " · "), look.dim), inside, .{}, .{}, clip)
+
+    let out = Framed { width: cols, height: std.num.min(fixed + shown, above) }
+    let end = out.height.saturating_sub(1)
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    let width = cols.saturating_sub(4)
+    out.plate(move title, 2, 1, end, width)
+    out.plate(move body, 2, 2, std.num.min(2 + shown, end), width)
+    let choices = chord.notices.choices()
+    let labels: Vec<str> = [cellkit.numbered(i, 2, choices[i]) for i in 0..2]
+    out.plate(answers.rows(width, labels, .{ lit: look.permission, dim: look.dim, has_numbers: true, cut: .Clip }), 2, 3 + shown, end, width)
+    if has_hint { out.plate(move hint, 2, 6 + shown, end, width) }
+    out
+}
+
+/// A paragraph in lines of at most `width` cells, broken at its spaces alone: a path or a value that a person types is whole on its line, and
+/// one that is longer is cut where it is drawn.
+priv fn filled(text: str, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if !line.is_empty() && cells.across(line) + 1 + cells.across(word) > width { out.push(std.mem.replace(mut line, "")) }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    out.push(line)
+    out
+}

@@ -1,0 +1,28 @@
+namespace cellkit
+
+test "x anywhere in a held image keeps its whole marker for a counted put" {
+    let mark = "[Image #12]"
+    let head = "👩‍💻é "
+    let tail = "界\n"
+    let first = head.len()
+    let last = first + mark.len()
+    for at in first..last {
+        let v = Vim.new(.Normal)
+        let cut = v.step("$head$mark$tail", at, "x", { _, from, to =>
+            if from < last && to > first { (first, last) } else { (from, to) }
+        })
+        assert cut.text == .Some("$head$tail") && cut.caret == first
+        assert v.register == .Some(Register { text: mark.clone() })
+        assert vimmed(mut v, "$head$tail", first, "2P") == ("$head$mark$mark$tail", first + 2 * mark.len() - 1)
+    }
+}
+
+test "a character put over the byte limit consumes its count and preserves the wide register" {
+    let v = Vim.new(.Normal)
+    assert vimmed(mut v, "界a", 0, "x") == ("a", 0)
+    for key in ["p", "P"] {
+        assert vimmed(mut v, "a", 0, "89478486$key") == ("a", 0)
+        assert v.pending.is_empty() && v.register == .Some(Register { text: "界" })
+    }
+    assert vimmed(mut v, "a", 0, "p") == ("a界", 1)
+}

@@ -1,0 +1,38 @@
+namespace chord.host
+
+priv fn served_line(id: str, tool: str, team: str = "") -> str { "{\"type\":\"served\",\"turnId\":\"t\",\"call\":{\"tool\":\"$tool\",\"input\":{},\"answer\":{\"id\":\"$id\",\"name\":\"$id\",\"agent\":\"fake\"${if team.is_empty() { "" } else { ",\"team\":\"$team\"" }}}}}\n" }
+
+priv fn head_line(session: str, at: u64, more: str = "") -> str { "{\"type\":\"session\",\"version\":1,\"sessionId\":\"$session\",\"agent\":\"fake\",\"cwd\":\"/w\",\"at\":$at$more}\n" }
+
+/// Main's record and those beside it, read again: how many agents each run that was left had.
+priv fn left_counts(mains: str, beside: Vec<(str, str)>) -> Vec<str> needs { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("chord-left-")?
+    let folder = dir.path().clone()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    std.sys.write_text("$folder/main.jsonl", mains)?
+    for (name, text) in beside { std.sys.write_text("$folder/$name.jsonl", text)? }
+    let r = Recorder { folder: folder.clone() }
+    r.obey(.Recall { session: 1, path: "$folder/main.jsonl" })
+    let out: Vec<str> = []
+    while !r.recalls.is_empty() {
+        if r.recall() is .Some(.Recalled { past, .. }) { out = ["${each.name} ${each.team ?? "-"} ${each.agents}" for each in past.left()] }
+    }
+    out
+}
+
+test "recall: the agents of a team that was left running are counted in its lead's newest record" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let mains = "${head_line("s", 1)}${served_line("ann", "open_agent")}${served_line("docs", "run_team", "docs")}${served_line("ship", "run_team", "ship")}"
+        let lead = ",\"parent\":\"s\",\"name\":\"docs\",\"id\":\"docs\",\"team\":\"docs\""
+        let (one, two) = (served_line("m1", "open_agent"), served_line("m2", "open_agent"))
+        // Without a record of its own a run is its lead alone.
+        assert left_counts(mains, [])? == ["ann - 1", "docs docs 1", "ship ship 1"]
+        assert left_counts(mains, [("a", "${head_line("l", 5, lead)}$one$two")])? == ["ann - 1", "docs docs 3", "ship ship 1"]
+        // The one that a clear began counts, and of two of one time the first by name.
+        assert left_counts(mains, [("a", "${head_line("l", 5, lead)}$one$two"), ("b", "${head_line("l2", 6, lead)}$one")])?[1] == "docs docs 2"
+        assert left_counts(mains, [("a", "${head_line("l", 6, lead)}$one$two"), ("b", "${head_line("l2", 6, lead)}$one")])?[1] == "docs docs 3"
+        // Neither one of another session, nor a member's, nor one without a team.
+        for more in [lead.replace("\"s\"", "\"z\""), lead.replace("\"id\":\"docs\"", "\"id\":\"m1\""), lead.replace(",\"team\":\"docs\"", "")] { assert left_counts(mains, [("a", "${head_line("l", 5, more)}$one")])?[1] == "docs docs 1" }
+        assert left_counts(mains, [("a", "${head_line("l", 5, lead)}$one$two{\"type\":\"closed\",\"agent\":\"m1\"}\n")])?[1] == "docs docs 2"
+    }
+}

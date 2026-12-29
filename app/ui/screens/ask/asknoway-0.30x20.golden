@@ -1,0 +1,47 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › ask:noway
+
+ ⏺ No(way to say no)
+   ⎿  Waiting…
+
+ ››› Waiting for permission…
+
+╭────────────────────────────╮
+│ No way to say no           │
+│                            │
+│ Do you want to proceed?    │
+│ ❯ 1. Go on                 │
+│                            │
+│ Esc to reject              │
+╰────────────────────────────╯
+
+╭────────────────────────────╮
+│ ›                          │
+╰────────────────────────────╯
+  ? for shortcuts
+--- styles
+0:1-2 - - dim
+2:1-2 - - dim
+2:3-5 - - bold
+3:3-14 - - dim
+5:1-2 #d2ffe4
+5:2-4 #0a7470
+5:5-28 #47e7a5
+7:0-30 #b1b9f9
+8:0-1 #b1b9f9
+8:2-18 #b1b9f9 - bold
+8:29-30 #b1b9f9
+9:0-30 #b1b9f9
+10:0-1 #b1b9f9
+10:29-30 #b1b9f9
+11:0-30 #b1b9f9
+12:0-30 #b1b9f9
+13:0-1 #b1b9f9
+13:2-15 - - dim
+13:29-30 #b1b9f9
+14:0-30 #b1b9f9
+16:0-30 p244
+17:0-1 p244
+17:29-30 p244
+18:0-30 p244
+19:2-17 - - dim

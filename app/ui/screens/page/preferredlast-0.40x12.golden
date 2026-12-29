@@ -1,0 +1,24 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+    ↑ 13. devin · Devin · not on PATH
+      14. junie · Junie · not on PATH
+  ❯   15. kiro · Kiro · not on PATH
+      … +12 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+4:4-5 - - dim
+4:16-37 - - dim
+5:16-37 - - dim
+6:2-14 #b1b9f9
+6:15-35 #b1b9f9 - dim
+7:6-16 - - dim
+9:2-37 - - dim
+10:2-24 - - dim

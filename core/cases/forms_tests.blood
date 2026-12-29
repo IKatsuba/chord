@@ -1,0 +1,50 @@
+namespace chord.cases
+
+/// What each form is read as, and what goes back for the answers given to it.
+fn forms(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        if root.get("ask") is .Some(params) { form_asked(mut out, params, root) }
+        if root.get("read") is .Some(filed) { out.push("  ${if chord.forms.Questions.of(filed) is .Some(q) { q.json() } else { "-" }}\n") }
+    }
+    chord.json.plain(out)
+}
+
+priv fn form_asked(mut out: str, params: std.json.DocNode, given: std.json.DocNode) {
+    let line = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"elicitation/create\",\"params\":${chord.json.written(params)}}"
+    let peer = chord.acp.Peer.new()
+    let enricher = chord.session.Enricher.new()
+    let .Some(message) = chord.acp.message(line) else { return out.push("  no message\n") }
+    let .Instead { line: new } = enricher.hear(peer.hear(line, message.root()), message.root(), 0) else { return out.push("  as it came\n") }
+    let read = chord.json.read(new) catch { std.json.Bad { .. } => return out.push("  not JSON\n") }
+    let root = read.root()
+    let .Some(its) = root.get("params") else { return }
+    out.push("  ${if its.get("_meta") is .Some(meta) { chord.json.shown(meta, std.u64.MAX) } else { "-" }}\n")
+    let .Some(questions) = chord.forms.Questions.in_params(its) else { return out.push("  not read back\n") }
+    let answers: Map<str, chord.forms.Answer> = Map.new()
+    if given.get("answers") is .Some(all) {
+        let members = chord.json.Members.of(all)
+        for i in 0..members.keys.len() {
+            let each = members.value(i)
+            let picks: Vec<str> = []
+            if each.get("picks") is .Some(list) {
+                let it = list.elems()
+                while it.next(list) is .Some(value) { picks.push(value.as_str() ?? "") }
+            }
+            answers.insert(members.keys[i].clone(), chord.forms.Answer { picks: move picks, text: form_text(each, "text"), own: form_text(each, "own"), is_own_chosen: if each.get("chosen") is .Some(v) { v.as_bool() ?? false } else { false } })
+        }
+    }
+    let content = questions.content(answers)
+    out.push("  sent ${content.json()}\n  kept ${content.without(questions.hidden()).json()}\n")
+}
+
+priv fn form_text(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+test "forms by their schemas" {
+    provide { std.sys.SystemFs } { check_answers("forms", forms(cases_of("forms")?)?)? }
+}

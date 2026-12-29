@@ -1,0 +1,60 @@
+/// Which lines of a list are in sight where a row may take several and one of them is lit, in numbers alone. The first line in sight stays where it is
+/// as far as the lit row allows, and a row taller than the room is read by line.
+namespace cellkit
+
+/// `height` lines from the line `top` of all the rows: from line `from` of the row `first` to the last before the row `end`.
+@derive(Copy, Eq, Show)
+pub struct TallSight { pub top: u64, pub height: u64, pub first: u64, pub from: u64, pub end: u64 }
+
+priv fn sum(heights: [u64]) -> u64 {
+    let n: u64 = 0
+    for each in heights { n += each }
+    n
+}
+
+/// Without a `top` from before, the lit row stands last, or from its first line where it is taller than the room.
+pub fn tall_sight(heights: [u64], lit: u64, room: u64, top: Option<u64>) -> TallSight {
+    let total = sum(heights)
+    let height = std.num.min(total, room)
+    let first = sum(heights[..std.num.min(lit, heights.len())])
+    let end = first + (if lit < heights.len() { heights[lit] } else { 0 })
+    let is_tall = end - first > height
+    let at = top ?? (if is_tall { first } else { end.saturating_sub(height) })
+    at = if is_tall { std.num.min(std.num.max(at, first), end - height) } else { std.num.max(std.num.min(at, first), end.saturating_sub(height)) }
+    at = std.num.min(at, total - height)
+    let out = TallSight { top: at, height, first: 0, from: 0, end: heights.len() }
+    let start: u64 = 0
+    let is_in = false
+    for i in 0..heights.len() {
+        let next = start + heights[i]
+        if !is_in && next > at {
+            is_in = true
+            out.first = i
+            out.from = at - start
+        }
+        if start >= at + height {
+            out.end = i
+            break
+        }
+        start = next
+    }
+    out
+}
+
+/// The row that is lit after a step, and the line on top. A tall row is read to its end first. The next is brought into sight whole by the least
+/// way; a tall one from its first line, or on the way up from its last.
+pub fn tall_step(heights: [u64], lit: u64, is_down: bool, room: u64, top: Option<u64>) -> (u64, u64) requires lit < heights.len() {
+    let now = tall_sight(heights, lit, room, top)
+    let first = sum(heights[..lit])
+    let end = first + heights[lit]
+    if heights[lit] > now.height {
+        if is_down && now.top + now.height < end { return (lit, now.top + 1) }
+        if !is_down && now.top > first { return (lit, now.top - 1) }
+    }
+    if is_down && lit + 1 == heights.len() || !is_down && lit == 0 { return (lit, now.top) }
+    let next = if is_down { lit + 1 } else { lit - 1 }
+    let next_first = if is_down { end } else { first - heights[next] }
+    let next_end = next_first + heights[next]
+    let to = if heights[next] > now.height { if is_down { next_first } else { next_end - now.height } } else if next_first < now.top { next_first } else if next_end > now.top + now.height { next_end - now.height } else { now.top }
+    (next, to)
+}

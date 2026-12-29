@@ -1,0 +1,402 @@
+/// An agent's plan that the person takes or not: what each key says to it, that nothing but their own takes it, and that no note is lost. How it
+/// looks is in `ask_shots_tests.blood`.
+namespace chord.ui
+
+const NOTED: str = "$DOWN$DOWN$DOWN"
+
+/// The agent puts a plan with the number `id`, about a call it has just told of.
+fn Hand.puts_plan_now(mut h: Hand, id: u64, is_grok: bool = true) {
+    let call = "p$id"
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$call\",\"title\":\"Plan\",\"status\":\"in_progress\"}")
+    h.agent([if is_grok { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"x.ai/exit_plan_mode\",\"params\":{\"sessionId\":\"${h.session}\",\"toolCallId\":\"$call\",\"planContent\":\"# Do it\"}}" } else { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"cursor/create_plan\",\"params\":{\"toolCallId\":\"$call\",\"name\":\"N\",\"plan\":\"# Do it\",\"todos\":[]}}" }])
+}
+
+/// The same, in view for long enough.
+fn Hand.puts_plan(mut h: Hand, id: u64, is_grok: bool = true) {
+    h.puts_plan_now(id, is_grok)
+    if !h.is_still { h.pass(VIEW_MS) }
+}
+
+/// What the agent was sent back; each once.
+fn Hand.told(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for sent in std.mem.replace(mut h.sent, []) {
+        let line = sent.trim()
+        if (try line.find("\"result\":{\"outcome\"")).ok() is .Some(at) { out.push(line[at + 9..line.len() - 1].clone()) }
+    }
+    std.text.join(out, "; ")
+}
+
+/// A window in a turn, nothing typed for long.
+fn planned(file: str = "", is_vim: bool = false, cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = hand(cols, rows)
+    if !file.is_empty() {
+        let r = read_keys("{\"bindings\":$file}")
+        assert r.problems.is_empty()
+        h.w.rebind(r.map.clone(), "")
+    }
+    h.reads("go\r")
+    h.pass(REST_MS)
+    if is_vim { h.w.vim = .Some(cellkit.Vim.new()) }
+    h.sent.clear()
+    h
+}
+
+test "plan: each choice answers in the agent's own words, and Esc keeps planning" {
+    for (keys, grok, cursor) in [("\r", "approved", "accepted"), ("1", "approved", "accepted"), ("2", "revise", "rejected"), ("j\r", "revise", "rejected"), (ESC, "revise", "rejected"), ("$DOWN$DOWN$UP$UP$UP\r", "approved", "accepted")] {
+        for is_grok in [true, false] {
+            let h = planned()
+            h.puts_plan(7, is_grok)
+            h.reads(keys)
+            assert h.told() == "{\"outcome\":\"${if is_grok { grok } else { cursor }}\"}"
+            h.pass(1_000)
+            h.reads("\r1")
+            assert h.told() == "" && !h.shows("Approve Plan")
+        }
+    }
+    let h = planned()
+    h.puts_plan(7)
+    h.reads("3")
+    assert h.told() == r#"{"outcome":"abandoned"}"#
+    // Cursor has no third.
+    let two = planned()
+    two.puts_plan(7, false)
+    two.reads("3")
+    assert two.told() == "" && two.shows("Approve Plan")
+}
+
+test "plan: the heading breaks where it does not fit" {
+    let h = planned("", false, 8, 24)
+    h.puts_plan(7, false)
+    assert h.shows("│ Appr │\n│ ove  │\n│ Plan │\n│      │\n")
+    let wide = planned("", false, 16, 24)
+    wide.puts_plan(7, false)
+    assert wide.shows("│ Approve Plan │\n│              │\n")
+}
+
+test "plan: the note goes with keeping on planning alone, by Enter on it or by that choice, and Esc drops it" {
+    for (keys, answer) in [("\r", r#"{"outcome":"revise","feedback":"use 12 jk?!"}"#), ("${UP}2", r#"{"outcome":"revise","feedback":"use 12 jk?!"}"#), ("$UP$UP\r", r#"{"outcome":"revise","feedback":"use 12 jk?!"}"#), (ESC, r#"{"outcome":"revise"}"#), ("$UP$UP$UP\r", r#"{"outcome":"approved"}"#), ("${UP}3", r#"{"outcome":"abandoned"}"#)] {
+        let h = planned()
+        h.puts_plan(7)
+        h.reads("$NOTED use 12 jk?! ")
+        assert h.told() == "" && h.shows("❯ Note  use 12 jk?!") && !h.w.is_help
+        h.pass(REST_MS)
+        h.reads(keys)
+        assert h.told() == answer
+        // The next one has none of it.
+        h.puts_plan(8)
+        assert h.shows("Note  Tell fake what to change, sent with 2 (optional)") && h.lit() == "1. Yes, start implementing"
+    }
+}
+
+test "plan: the note is typed and cut at its end, and a paste in it is one line" {
+    let h = planned()
+    h.puts_plan(7)
+    // Beside the note nothing takes text.
+    h.pastes("lost")
+    h.reads("${NOTED}one two")
+    h.reads("\u{1b}[D\u{1b}[HX")
+    assert h.shows("Note  one twoX")
+    h.reads("\u{7f}\u{17}")
+    assert h.shows("Note  one ") && !h.shows("two")
+    h.pastes("a\r\n\t b")
+    assert h.shows("Note  one a b")
+    h.reads("\u{15}")
+    assert h.shows("Tell fake what to change")
+    h.reads("\u{7f}\u{17}é\u{7f}ok$DOWN\r")
+    assert h.told() == r#"{"outcome":"revise","feedback":"ok"}"# && h.draft() == ""
+}
+
+test "plan: Enter at the end of a note counts at once, but not one that is held" {
+    let h = planned()
+    h.puts_plan(7)
+    h.reads("${NOTED}no")
+    h.reads("\r")
+    assert h.told() == r#"{"outcome":"revise","feedback":"no"}"#
+    // Digits that repeat are text there.
+    let two = planned()
+    two.puts_plan(7)
+    two.reads("${NOTED}1122")
+    assert two.shows("Note  1122")
+    let held = planned()
+    held.reads("x\r")
+    held.puts_plan_now(7)
+    held.reads(NOTED)
+    held.pass(REST_MS - 3)
+    held.reads("\r")
+    assert held.told() == ""
+}
+
+test "plan: Enter or a digit counts once it has been in view for 300 ms" {
+    for (key, answer) in [("\r", r#"{"outcome":"approved"}"#), ("1", r#"{"outcome":"approved"}"#), ("2", r#"{"outcome":"revise"}"#), ("3", r#"{"outcome":"abandoned"}"#)] {
+        for wait in [VIEW_MS - 2, VIEW_MS - 1] {
+            let h = planned()
+            h.puts_plan_now(7)
+            h.pass(wait)
+            h.reads(key)
+            assert h.told() == (if wait == VIEW_MS - 1 { answer } else { "" })
+        }
+    }
+    // What moves and Esc wait for nothing.
+    let h = planned()
+    h.puts_plan_now(7)
+    h.reads("j")
+    assert h.lit() == "2. No, keep planning"
+    h.reads(ESC)
+    assert h.told() == r#"{"outcome":"revise"}"#
+}
+
+test "plan: none counts for 700 ms after text, nor the Enter of a text that fell on it, nor a held key" {
+    for wait in [REST_MS - 2, REST_MS - 1] {
+        let h = planned()
+        h.reads("wor")
+        h.puts_plan_now(7)
+        h.pass(wait)
+        h.reads("\r")
+        assert h.told().is_empty() == (wait == REST_MS - 2) && h.draft() == "wor"
+    }
+    for text in ["yes, go on", "1. yes", "5"] {
+        for pause in [100u64, REST_MS, 60_000] {
+            let h = planned()
+            h.puts_plan_now(7)
+            for c in text.chars() {
+                h.pass(99)
+                h.reads(std.text.from_scalar(c))
+            }
+            h.pass(pause)
+            h.reads("\r")
+            assert h.told() == "" && h.draft() == ""
+            h.pass(REST_MS)
+            h.reads("\r")
+            assert h.told() == r#"{"outcome":"approved"}"#
+        }
+    }
+    for wait in [REST_MS - 2, REST_MS - 1] {
+        let h = planned()
+        h.reads("go\r")
+        h.puts_plan_now(7)
+        h.pass(wait)
+        h.reads("\r")
+        assert h.told().is_empty() == (wait == REST_MS - 2)
+    }
+}
+
+test "plan: with vim no less, and no key of a file's answers it" {
+    let h = planned("", true)
+    h.reads(ESC)
+    h.puts_plan_now(7)
+    h.pass(VIEW_MS - 2)
+    h.reads("1")
+    assert h.told() == ""
+    h.reads("j")
+    assert h.lit() == "2. No, keep planning"
+    h.reads("\r")
+    assert h.told() == r#"{"outcome":"revise"}"#
+    // What a file gives No is a permission's alone, and Esc stays the plan's.
+    let own = planned(r#"[{"context":"Confirmation","bindings":{"x":"confirm:no"}}]"#)
+    own.puts_plan(7)
+    own.reads("x")
+    assert own.told() == ""
+    own.pass(1_000)
+    own.reads(ESC)
+    assert own.told() == r#"{"outcome":"revise"}"#
+}
+
+test "plan: of several each is in view for its time, and the rest of a read that answered one is dropped" {
+    let h = planned()
+    for id in 1..4 { h.puts_plan_now(id) }
+    h.pass(VIEW_MS)
+    h.reads("1\r1")
+    assert h.told() == r#"{"outcome":"approved"}"# && h.shows("Approve Plan") && h.lit() == "1. Yes, start implementing"
+    h.pass(VIEW_MS - 2)
+    h.reads("2")
+    assert h.told() == ""
+    h.pass(REST_MS)
+    h.reads("2")
+    assert h.told() == r#"{"outcome":"revise"}"#
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.told() == r#"{"outcome":"approved"}"# && !h.shows("Approve Plan")
+}
+
+test "plan: before a frame has shown it nothing reaches it, and what the editor left unread goes to the draft" {
+    let h = planned()
+    h.reads("abc")
+    h.pass(5_000)
+    h.is_still = true
+    h.puts_plan(7)
+    h.is_still = false
+    // They are the draft's still, whole.
+    h.reads("d\r")
+    assert h.told() == "" && h.w.app.sessions[0].queue.len() == 1 && h.draft() == ""
+    for is_drawn in [true, false] {
+        let left = planned()
+        left.is_still = !is_drawn
+        left.puts_plan(7)
+        left.is_still = false
+        left.finds_left("1z\n")
+        assert left.told() == "" && left.draft() == "1z\n" && left.shows("Approve Plan")
+    }
+}
+
+test "plan: under the shortcuts nothing answers it, and its note is there as it was" {
+    for is_before in [true, false] {
+        let h = planned()
+        if is_before { h.reads("?") }
+        h.puts_plan(7)
+        if !is_before { h.reads("$DOWN$DOWN?") }
+        assert h.w.is_help
+        h.pass(5_000)
+        for key in ["\r", "1", "2", "j", "x"] {
+            h.reads(key)
+            h.pass(1_000)
+        }
+        h.pastes("lost")
+        assert h.told() == ""
+        h.reads(ESC)
+        assert !h.w.is_help && h.told() == "" && h.lit() == (if is_before { "1. Yes, start implementing" } else { "3. No, and leave plan mode" })
+        h.pass(VIEW_MS - 2)
+        h.reads("2")
+        assert h.told() == ""
+        h.pass(REST_MS)
+        h.reads("\r")
+        assert h.told() == ""
+        h.pass(REST_MS)
+        h.reads("\r")
+        assert h.told() == (if is_before { r#"{"outcome":"approved"}"# } else { r#"{"outcome":"abandoned"}"# })
+    }
+}
+
+test "plan: ctrl+c stops its turn and takes it for nobody's yes, and touches no draft" {
+    for keys in ["", NOTED] {
+        let h = planned()
+        h.reads("my draft")
+        h.puts_plan(7)
+        h.reads("$keys\u{3}")
+        assert h.told() == chord.acp.NO_PLAN && h.draft() == "my draft" && !h.has_quit && h.w.armed_until == 0
+        h.reads("\r")
+        assert h.told() == ""
+    }
+    let cut = planned(r#"[{"context":"Chat","bindings":{"ctrl+q":"chat:cancel"}}]"#)
+    cut.puts_plan(7)
+    cut.reads("\u{11}")
+    assert cut.told() == chord.acp.NO_PLAN
+}
+
+test "plan: the prompt stays in sight with its draft, and takes nothing" {
+    let h = planned()
+    h.reads("my draft")
+    h.puts_plan(7)
+    h.pass(REST_MS)
+    h.reads("xyz")
+    h.pastes("pasted")
+    assert h.shows("› my draft") && h.shows("Approve Plan") && h.draft() == "my draft"
+    h.reads(ESC)
+    h.reads("!")
+    assert h.told() == r#"{"outcome":"revise"}"# && h.draft() == "my draft!"
+}
+
+test "plan: the page keys are the note's only while they are on it and it is higher than its room" {
+    let h = planned()
+    h.replies(std.text.join(["row $i" for i in 0..60], "\n\n"))
+    h.puts_plan(7)
+    h.reads("$NOTED\u{1b}[5~")
+    assert !h.w.transcript.follows()
+    h.reads("\u{1b}[F")
+    assert h.w.transcript.follows()
+    let long = std.text.join(["word" for _ in 0..200], " ")
+    h.pastes(long)
+    assert h.shows("lines above") && !h.shows("lines below") && h.shows("pageup to scroll")
+    h.reads("\u{1b}[5~")
+    assert h.w.transcript.follows() && h.shows("lines above") && h.shows("lines below")
+    h.reads("\u{1b}[5~\u{1b}[5~\u{1b}[5~")
+    assert !h.shows("lines above") && h.shows("lines below")
+    h.reads("\u{1b}[6~")
+    assert h.shows("lines above") && h.shows("lines below")
+    // The others are the transcript's, and so is a page once the keys have left the note.
+    h.reads("\u{1b}[H")
+    assert !h.w.transcript.follows()
+    h.reads("\u{1b}[F$UP")
+    assert h.w.transcript.follows() && !h.shows("pageup to scroll")
+    h.reads("\u{1b}[5~")
+    assert !h.w.transcript.follows()
+    // What is typed is in sight.
+    h.reads("$DOWN!")
+    assert h.shows("word!") && !h.shows("lines below · pagedown")
+}
+
+test "plan: a permission that was asked after it waits behind it, and the note stays" {
+    let h = planned()
+    h.puts_plan(7)
+    h.reads("${NOTED}mine")
+    h.asks_now(8, "Run it")
+    assert h.shows("Note  mine") && !h.shows("Do you want to proceed?\n")
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.told() == r#"{"outcome":"revise","feedback":"mine"}"# && h.shows("Run it")
+}
+
+test "plan: an open picker gives way to it and is back afterwards" {
+    let h = planned()
+    h.reads("/model\r")
+    h.puts_plan(7)
+    assert h.shows("Approve Plan") && !h.w.is_picking()
+    h.pass(REST_MS)
+    h.reads("2")
+    assert h.told() == r#"{"outcome":"revise"}"# && h.w.is_picking()
+}
+
+test "plan: a note breaks at its blanks, and the caret has a cell after it" {
+    let all: Vec<(str, u64, str)> = [("", 5, "|"), ("ab cd", 5, "ab cd||"), ("ab cd", 6, "ab cd|"), ("ab cd  ", 4, "ab|cd||"), ("ab  ", 9, "ab  |"), ("abcdefg", 3, "abc|def|g|"), ("ab cd ef", 5, "ab cd|ef|"), ("   ", 9, "   |"), ("日本語", 4, "日本|語|"), ("ab", 0, "a|b||")]
+    for (note, width, rows) in all {
+        assert "${std.text.join(note_rows(note, width), "|")}|" == rows
+    }
+}
+
+test "plan: at every size it is drawn, and its note stays whole" {
+    let h = planned()
+    h.puts_plan(7)
+    h.reads("${NOTED}a note that goes on for a while")
+    for cols in 1u16..=30 {
+        for rows in [1u16, 2, 3, 7, 12, 40] {
+            h.a.resize(cols, rows)
+            h.frame()
+        }
+    }
+    h.a.resize(80, 24)
+    h.frame()
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.told() == r#"{"outcome":"revise","feedback":"a note that goes on for a while"}"#
+}
+
+test "plan: once the keys leave the note, Enter and the digits wait as after any text, a paste too" {
+    for is_pasted in [false, true] {
+        for key in ["\r", "1", "3"] {
+            for wait in [REST_MS - 3, REST_MS - 2] {
+                let h = planned()
+                h.puts_plan(7)
+                h.reads(NOTED)
+                if is_pasted { h.pastes("no") } else { h.reads("no") }
+                h.reads("$UP$UP$UP")
+                h.pass(wait)
+                h.reads(key)
+                assert h.told().is_empty() == (wait == REST_MS - 3)
+            }
+        }
+    }
+}
+
+test "plan: a paste into the note that ends in a line break sends nothing by itself" {
+    for text in ["no\n", "no\r\n", "no\r", "\n"] {
+        let h = planned()
+        h.puts_plan(7)
+        h.reads(NOTED)
+        h.pass(REST_MS)
+        h.pastes(text)
+        h.pass(5_000)
+        assert h.told() == "" && h.shows("Approve Plan")
+        h.reads("\r")
+        assert h.told() == (if text == "\n" { r#"{"outcome":"revise"}"# } else { r#"{"outcome":"revise","feedback":"no"}"# })
+    }
+}

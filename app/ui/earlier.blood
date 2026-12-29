@@ -1,0 +1,193 @@
+/// The list of an agent's earlier sessions: on the page of `--resume`, before any agent runs, and over the prompt by `/resume`. As `ResumePicker` in lib/ui/pickers of the
+/// Dart app.
+namespace chord.ui
+
+pub struct EarlierList {
+    all: Vec<chord.record.Earlier>
+    agent: str
+    /// The folder whose sessions are listed first, and the home folder, as records name them.
+    cwd: str
+    home: Option<str>
+    is_everywhere: bool = false
+    /// It is the page's.
+    is_starting: bool
+    /// The sessions that agents of the window have now.
+    open: Vec<str> = []
+    /// The rows: the session's place in `all`, what stands before its label, and that. They stay as they were made: an age does not grow.
+    lines: Vec<EarlierLine> = []
+    /// The cells of what stands before the labels.
+    before: u64 = 0
+    list: cellkit.TallChoices = cellkit.TallChoices {}
+    /// How many rows each takes, by the cells it has and those in the frame: without the column of the arrows and with it.
+    loose: Measured = Measured {}
+    tight: Measured = Measured {}
+}
+
+priv struct EarlierLine { at: u64, before: str, label: str }
+
+priv struct Measured { cells: u64 = 0, inside: u64 = 0, rows: Vec<u64> = [], total: u64 = 0 }
+
+/// The sessions, the one used last first; `wall` is the time of the calendar that their ages are counted from.
+pub fn EarlierList.new(all: Vec<chord.record.Earlier>, agent: str, cwd: str, home: Option<str>, wall: u64, is_starting: bool = true, open: Vec<str> = []) -> EarlierList {
+    let l = EarlierList { all: all.clone(), agent: agent.clone(), cwd: cwd.clone(), home: home.clone(), is_starting, open: open.clone() }
+    l.open(wall)
+    l
+}
+
+/// Lists the sessions of all folders, or again those of one. The first is lit, and the ages are taken anew.
+fn EarlierList.turn(mut l: EarlierList, wall: u64) {
+    l.is_everywhere = !l.is_everywhere
+    l.open(wall)
+}
+
+priv fn EarlierList.open(mut l: EarlierList, wall: u64) {
+    let place = chord.settings.Place { cwd: "/", home: l.home.clone(), current: "/" }
+    let ages: Vec<str> = []
+    let folders: Vec<str> = []
+    let marks: Vec<str> = []
+    let its: Vec<u64> = []
+    for i in 0..l.all.len() {
+        let each = l.all[i]
+        if !l.is_everywhere && each.cwd != l.cwd { continue }
+        its.push(i)
+        ages.push(chord.record.ago(each.used, wall))
+        marks.push(if l.open.contains(each.session) { "open now" } else { "" })
+        if l.is_everywhere { folders.push(cut_path(chord.settings.home_path(each.cwd, place), 30)) }
+    }
+    let (age, folder, mark) = (widest(ages), widest(folders), widest(marks))
+    l.before = age + 2 + (if mark > 0 { mark + 2 } else { 0 }) + (if l.is_everywhere { folder + 2 } else { 0 })
+    l.lines = []
+    for n in 0..its.len() {
+        let before = "${padded(ages[n], age)}  "
+        if mark > 0 { before.push("${padded(marks[n], mark)}  ") }
+        if l.is_everywhere { before.push("${padded(folders[n], folder)}  ") }
+        l.lines.push(EarlierLine { at: its[n], before: move before, label: chord.json.plain(l.all[its[n]].label()) })
+    }
+    if its.is_empty() { l.before = 0 }
+    l.list = cellkit.TallChoices {}
+    l.loose = Measured {}
+    l.tight = Measured {}
+}
+
+fn widest(words: [str]) -> u64 {
+    let most: u64 = 0
+    for each in words { most = std.num.max(most, cellkit.width.cells(each)) }
+    most
+}
+
+fn padded(word: str, width: u64) -> str { "$word${" ".repeat(width.saturating_sub(cellkit.width.cells(word)))}" }
+
+fn EarlierList.is_empty(l: EarlierList) -> bool { l.lines.is_empty() }
+
+/// How many can be taken: none while there is no row for them.
+fn EarlierList.count(l: EarlierList) -> u64 { if l.list.hears(.Lit) { l.lines.len() } else { 0 } }
+
+/// Whether the labels hang beside what stands before them, in all rows alike: where at least half of the frame is left to them.
+priv fn EarlierList.hangs(l: EarlierList, cells: u64, inside: u64) -> bool { cells >= l.before && 2 * (cells - l.before) >= inside }
+
+/// The rows of a label. No cell at all is as one.
+priv fn EarlierList.label_rows(l: EarlierList, line: EarlierLine, cells: u64, inside: u64) -> Vec<str> { cellkit.width.wrapped(line.label, std.num.max(if l.hangs(cells, inside) { cells - l.before } else { cells }, 1)) }
+
+priv fn EarlierList.measure(l: EarlierList, cells: u64, inside: u64) -> Measured {
+    let m = Measured { cells, inside }
+    let hangs = l.hangs(cells, inside)
+    for line in l.lines {
+        let rows = l.label_rows(line, cells, inside).len() + (if hangs { 0 } else { 1 })
+        m.total += rows
+        m.rows.push(rows)
+    }
+    m
+}
+
+/// Measures the rows in a frame with `inside` cells, once for each width.
+priv fn EarlierList.measured(mut l: EarlierList, inside: u64) {
+    let count = l.lines.len()
+    let (loose, tight) = (cellkit.choice_cells(inside, count, false), cellkit.choice_cells(inside, count, true))
+    if l.loose.rows.len() != count || l.loose.cells != loose || l.loose.inside != inside { l.loose = l.measure(loose, inside) }
+    if l.tight.rows.len() != count || l.tight.cells != tight || l.tight.inside != inside { l.tight = l.measure(tight, inside) }
+}
+
+/// The rows all of them take in a frame of `width` cells, one for none.
+fn EarlierList.height(mut l: EarlierList, width: u64) -> u64 {
+    l.measured(std.num.max(width.saturating_sub(4), 1))
+    std.num.max(l.loose.total, 1)
+}
+
+/// Does what a key asks of the list; the session it takes, by its place among all.
+fn EarlierList.act(mut l: EarlierList, what: cellkit.Choosing) -> Option<u64> { if l.list.act(what) is .Some(i) { .Some(l.lines[i].at) } else { .None } }
+
+/// The list in its frame of `width` cells: `limit` rows of it at the most, in `room` rows for the whole frame. `turn` and `leave` are the keys that
+/// the hint names, "" for none.
+fn EarlierList.framed(mut l: EarlierList, turn: str, leave: str, look: Look, width: u64, limit: u64, room: u64) -> Framed {
+    let inside = std.num.max(width.saturating_sub(4), 1)
+    l.measured(inside)
+    let count = l.lines.len()
+    let listed = if count == 0 { 0 } else { cellkit.framed_rows(limit, room, count) }
+    let height = if count > listed { listed } else { std.num.min(if l.loose.total > listed { l.tight.total } else { l.loose.total }, listed) }
+    let title = cellkit.Rows {}
+    title.text(cellkit.Styled.of("Resume a session", bold(look.permission)), inside)
+    let foot = l.hint(turn, leave, look, inside, listed > 0)
+    let chrome = 3 + title.len() + foot.len()
+    let body = 1 + (if count == 0 { 2 } else if listed > 0 { 1 + height } else { 0 })
+    let parts: Vec<(u64, u64)> = [(0, 1)]
+    if count == 0 { parts.push((2, 1)) } else if listed > 0 { parts.push((2, height)) }
+    let shown = cellkit.cut_rows(room.saturating_sub(chrome), body, parts)
+    let has_list = listed > 0 && shown > 2
+    if !has_list { foot = l.hint(turn, leave, look, inside, false) }
+    let space = if has_list { std.num.min(height, shown - 2) } else { 0 }
+    let is_cut = count > space || l.loose.total > space
+    l.list.fit(if is_cut { l.tight.rows } else { l.loose.rows }, inside, space)
+
+    // In one with no cell inside the title and the hint have a row each, and are not seen.
+    let out = Framed { width, height: std.num.min((if width > 4 { 3 + title.len() + foot.len() } else { 5 }) + shown, room) }
+    let edge = if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }
+    out.plate(box_rows(width, out.height, edge), 0, 0, out.height, width)
+    let across = std.num.min(inside, width.saturating_sub(4))
+    let y = 1 + title.len()
+    let last = out.height.saturating_sub(1)
+    let end = std.num.min(y + shown, last)
+    out.plate(move title, 2, 1, std.num.min(y, last), across)
+    let words = cellkit.Rows {}
+    let about = if l.is_starting { "Pick one of ${l.agent}'s earlier sessions to open." } else { "${l.agent}'s earlier sessions in ${if l.is_everywhere { "every" } else { "this" }} directory." }
+    words.text(cellkit.Styled.of(chord.json.plain(about), look.dim), inside, .{}, .{}, .{ wrap: .None, cut: .Middle, dots: look.dim })
+    out.plate(move words, 2, y, end, across)
+    if count == 0 {
+        let none = cellkit.Rows {}
+        none.text(cellkit.Styled.of("No earlier sessions in this directory."), inside)
+        out.plate(move none, 2, y + 2, end, across)
+    } else if has_list {
+        let cells = if is_cut { l.tight.cells } else { l.loose.cells }
+        let (from, to) = l.list.in_sight()
+        let its: Vec<Vec<(u64, str)>> = [l.choice_rows(i, cells, inside) for i in from..to]
+        out.plate(l.list.rows(inside, .{ lit: look.permission, dim: look.dim }, its), 2, y + 2, end, across)
+    }
+    out.plate(move foot, 2, y + shown + 1, last, across)
+    out
+}
+
+priv fn EarlierList.hint(l: EarlierList, turn: str, leave: str, look: Look, inside: u64, has_list: bool) -> cellkit.Rows {
+    let parts: Vec<str> = []
+    if has_list { parts.push("Enter to resume") }
+    if !turn.is_empty() { parts.push("${capital(turn)} for ${l.other_scope()}") }
+    if !leave.is_empty() { parts.push("${capital(leave)} to ${if l.is_starting { "quit" } else { "close" }}") }
+    let r = cellkit.Rows {}
+    r.text(cellkit.Styled.of(std.text.join(parts, " · "), look.dim), inside)
+    r
+}
+
+/// What the key that turns the list goes to.
+fn EarlierList.other_scope(l: EarlierList) -> str { if l.is_everywhere { "this directory" } else { "all directories" } }
+
+/// Row `i` as `cellkit.TallChoices` draws it.
+priv fn EarlierList.choice_rows(l: EarlierList, i: u64, cells: u64, inside: u64) -> Vec<(u64, str)> {
+    let line = l.lines[i]
+    let labels = l.label_rows(line, cells, inside)
+    let out: Vec<(u64, str)> = []
+    if l.hangs(cells, inside) {
+        for n in 0..labels.len() { out.push(if n == 0 { (0, "${line.before}${labels[0]}") } else { (l.before, labels[n].clone()) }) }
+    } else {
+        out.push((0, line.before.trim_end().clone()))
+        for each in labels { out.push((0, each.clone())) }
+    }
+    out
+}

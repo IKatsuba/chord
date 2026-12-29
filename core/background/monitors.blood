@@ -1,0 +1,95 @@
+// A monitor as its row and its detail have it.
+namespace chord.background
+
+@derive(Copy, Eq, Show)
+pub enum FloodBy { Lines, Bytes }
+
+/// How a monitor ended. A signal is said by its name.
+@derive(Eq, Show)
+pub enum MonitorEnd { Exited { code: i64 }, Killed { signal: str }, TimedOut { ms: u64 }, Stopped, Flooded { by: FloodBy } }
+
+/// The last lines that it handed on, and when; `wall` is that by the calendar.
+@derive(Eq, Show)
+pub struct Batch { pub lines: Vec<str>, pub at: u64, pub wall: u64 = 0 }
+
+/// `id` is `m1`, `m2` and so on in its session. `wall` is when it started by the calendar, which is told as it was, however the clock was set since. `events` counts what it handed on; `end` says how it ended and when, and `end_wall` when by the calendar.
+@derive(Eq, Show)
+pub struct Monitor { pub id: str, pub description: str, pub command: str, pub started: u64, pub wall: u64 = 0, pub timeout_ms: u64, pub events: u64 = 0, pub last: Option<Batch> = .None, pub end: Option<(MonitorEnd, u64)> = .None, pub end_wall: u64 = 0 }
+
+/// As a client has it, its times by the calendar.
+pub fn Monitor.json(m: Monitor) -> str {
+    let out = "{\"id\":${chord.json.encoded(m.id)},\"description\":${chord.json.encoded(m.description)},\"command\":${chord.json.encoded(m.command)},\"startedAt\":${m.wall},\"timeoutMs\":${m.timeout_ms},\"events\":${m.events}"
+    if m.last is .Some(batch) { out.push(",\"lastEvent\":{\"lines\":[${std.text.join(batch.lines.map { each => chord.json.encoded(each) }, ",")}],\"at\":${batch.wall}}") }
+    if m.end is .Some((how, _)) { out.push(",\"end\":${how.json()},\"endedAt\":${m.end_wall}") }
+    out.push("}")
+    out
+}
+
+fn Monitor.number(m: Monitor) -> u64 { chord.monitors.number(m.id) }
+
+/// Exit 0 is done; a stop, or its own time that was up, stopped it.
+fn MonitorEnd.group(e: MonitorEnd) -> Group {
+    match e {
+        .Stopped | .TimedOut { .. } => .Stopped,
+        .Exited { code } => if code == 0 { .Done } else { .Failed },
+        .Killed { .. } | .Flooded { .. } => .Failed,
+    }
+}
+
+/// A stretch of time as it was asked for: `1m 30s`, and `10m` or `1h` where nothing is left over.
+pub fn stretch(ms: u64) -> str {
+    let words = chord.words.elapsed(ms)
+    if words.ends_with(" 0s") || words.ends_with(" 0m") { words[..words.len() - 3].clone() } else { words }
+}
+
+pub fn MonitorEnd.word(e: MonitorEnd) -> str {
+    match e {
+        .Exited { code } => "exit code $code",
+        .Killed { signal } => "killed by $signal",
+        .TimedOut { .. } => "timed out",
+        .Stopped => "stopped",
+        .Flooded { .. } => "flooded",
+    }
+}
+
+/// More than this in `FLOOD_MS` is not let through.
+pub const FLOOD_LINES: u64 = 1000
+pub const FLOOD_BYTES: u64 = 262_144
+pub const FLOOD_MS: u64 = 10_000
+
+/// What chord says of the end, after `ran` ms.
+pub fn MonitorEnd.sentence(e: MonitorEnd, ran: u64) -> str {
+    let after = chord.words.elapsed(ran)
+    match e {
+        .Exited { code } => "Exited with code $code${if code == 127 { " (command not found)" } else if code == 126 { " (not executable)" } else { "" }} after $after.",
+        .Killed { signal } => "Killed by $signal after $after.",
+        .TimedOut { ms } => "Timed out after ${stretch(ms)} (timeout_ms $ms); chord stopped it.",
+        .Stopped => "The person stopped it after $after.",
+        .Flooded { by } => "chord stopped it: ${if by == .Lines { "${chord.amounts.grouped(.Whole { n: FLOOD_LINES.to_i64() })} lines" } else { "${FLOOD_BYTES / 1024} KiB" }} in ${FLOOD_MS / 1000}s is more than a monitor may print. Filter its output (grep --line-buffered) and start it again.",
+    }
+}
+
+/// As a record and a client have it.
+pub fn MonitorEnd.json(e: MonitorEnd) -> str {
+    match e {
+        .Exited { code } => "{\"kind\":\"exit\",\"code\":$code}",
+        .Killed { signal } => "{\"kind\":\"signal\",\"signal\":${chord.json.encoded(signal)}}",
+        .TimedOut { ms } => "{\"kind\":\"timed_out\",\"timeoutMs\":$ms}",
+        .Stopped => "{\"kind\":\"stopped\"}",
+        .Flooded { by } => "{\"kind\":\"flooded\",\"by\":${if by == .Lines { "\"lines\"" } else { "\"bytes\"" }}}",
+    }
+}
+
+/// None for what is no end.
+pub fn MonitorEnd.read(end: std.json.DocNode) -> Option<MonitorEnd> {
+    match end.get("kind")?.as_str()? {
+        "exit" => .Some(.Exited { code: whole_of(end.get("code")?)? }),
+        "signal" => .Some(.Killed { signal: end.get("signal")?.as_str()? }),
+        "timed_out" => .Some(.TimedOut { ms: std.num.max(whole_of(end.get("timeoutMs")?)?, 0).to_u64() }),
+        "stopped" => .Some(.Stopped),
+        "flooded" => match end.get("by")?.as_str()? { "lines" => .Some(.Flooded { by: .Lines }), "bytes" => .Some(.Flooded { by: .Bytes }), _ => .None },
+        _ => .None,
+    }
+}
+
+priv fn whole_of(value: std.json.DocNode) -> Option<i64> { if chord.json.number_of(value)? is .Whole { n } { .Some(n) } else { .None } }

@@ -1,0 +1,30 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────╮
+│ fake asks you 4 questions            │
+│                                      │
+│ ← ◉ Language   ○ Checks   ○ Third    │
+│                                      │
+│   ↑                                  │
+│ ❯ 1. Deno (TypeScript) (Recommended) │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-40 #b1b9f9
+4:0-1 #b1b9f9
+4:2-27 #b1b9f9 - bold
+4:39-40 #b1b9f9
+5:0-40 #b1b9f9
+6:0-1 #b1b9f9
+6:4-5 #b1b9f9
+6:6-14 - - bold
+6:39-40 #b1b9f9
+7:0-40 #b1b9f9
+8:0-1 #b1b9f9
+8:4-5 - - dim
+8:39-40 #b1b9f9
+9:0-40 #b1b9f9

@@ -1,0 +1,86 @@
+namespace cellkit
+
+priv fn scrolled(view: u64, content: u64, top: u64 = 0) -> Scroll {
+    let s = Scroll { top }
+    s.fit(view, content)
+    s
+}
+
+test "scroll: every step, and none goes past the ends" {
+    let s = scrolled(10, 40)
+    let tops: Vec<u64> = []
+    for (by, is_up) in [(Step.Line, true), (.Line, false), (.Page, false), (.Line, true), (.End, false), (.Page, false), (.Page, true), (.Top, true)] {
+        s.step(by, is_up)
+        tops.push(s.top)
+    }
+    assert tops == [0, 1, 9, 8, 30, 30, 22, 0]
+    s.turn(4)
+    assert s.top == 4
+    s.turn(-9)
+    assert s.top == 0
+    s.turn(99)
+    assert s.top == 30
+    let low = scrolled(1, 5)
+    low.step(.Page, false)
+    assert low.top == 1
+}
+
+test "scroll: another size keeps the top row as far as it can" {
+    let s = scrolled(10, 40, 25)
+    s.fit(20, 40)
+    assert s.top == 20
+    s.fit(10, 60)
+    assert s.top == 20
+    s.fit(50, 40)
+    assert s.top == 0 && s.thumb() == .None
+}
+
+test "scroll: rows come into sight by the least way, more than have room from the first" {
+    let s = scrolled(10, 40, 10)
+    for (at, rows, top) in [(12u64, 3u64, 10u64), (19, 3, 12), (5, 2, 5), (8, 30, 8), (38, 2, 30)] {
+        s.reveal(at, rows)
+        assert s.top == top
+    }
+}
+
+test "scroll: the thumb is as long and as low as what is in sight" {
+    for (view, content, top, at, length) in [(10u64, 40u64, 0u64, 0u64, 3u64), (10, 40, 15, 4, 3), (10, 40, 30, 7, 3), (10, 1000, 500, 5, 1), (10, 11, 1, 1, 9)] {
+        assert scrolled(view, content, top).thumb() == .Some(Thumb { top: at, length })
+    }
+    assert scrolled(10, 10).thumb() == .None && scrolled(0, 10).thumb() == .None
+}
+
+test "scroll: a press beside the thumb is a page, and the thumb goes with the pointer that holds it" {
+    let s = scrolled(10, 40, 15)
+    assert s.press(0) && s.top == 7 && !s.drag(9)
+    assert s.press(9) && s.top == 15
+    // By the second of its rows, from row 4.
+    assert s.press(5) && s.top == 15
+    assert s.drag(6) && s.top == 21
+    assert s.drag(-3) && s.top == 0
+    assert s.drag(50) && s.top == 30
+    assert s.release() && !s.release() && !s.drag(0) && s.top == 30
+    let whole = scrolled(10, 10)
+    assert !whole.press(3)
+    // One that all rows come into sight of while it is held lets go.
+    s.press(8)
+    s.fit(40, 40)
+    assert !s.release()
+}
+
+test "scroll: what of each part is in sight, and the bar beside them" {
+    let sheet = Sheet {}
+    for (word, x, y, n) in [("left", 0u64, 0u64, 5u64), ("right", 6, 3, 5)] {
+        let r = Rows {}
+        for i in 0..n { r.text(Styled.of("$word $i"), 10) }
+        sheet.put(move r, x, y, 10)
+    }
+    assert sheet.height == 8
+    let s = scrolled(4, 8, 3)
+    let g = terminal.new_grid(16, 6)
+    s.paint(sheet, mut g, 1, 1)
+    s.paint_bar(mut g, 15, 1, tui.Style { foreground: tui.Color.hex(0x8a8478) })
+    let drawn = golden(g)
+    assert drawn.starts_with("\n left 3right 0\n left 4right 1\n       right 2 ┃\n       right 3 ┃\n\n")
+    assert drawn.contains("3:15-16 #8a8478")
+}

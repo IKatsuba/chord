@@ -1,0 +1,664 @@
+// Edited by hand, a line for each model; how they are written is said above them. The prices are those of
+// @pydantic/genai-prices 0.4.1: https://github.com/pydantic/genai-prices
+//
+// The MIT License (MIT)
+//
+// Copyright (c) Pydantic Services Inc. 2025 to present
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the
+// "Software"), to deal in the Software without restriction, including
+// without limitation the rights to use, copy, modify, merge, publish,
+// distribute, sublicense, and/or sell copies of the Software, and to permit
+// persons to whom the Software is furnished to do so, subject to the
+// following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+// FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+
+namespace chord.prices
+
+/// A line for each provider, `>name rule fallbacks`, and under it one for each of its models, `rule window prices`, `-` where there is none; prices.blood reads them where they lie
+/// and says how rules and conditions are written. A price is one for a million: `i` input, `o` output, `r` read from the cache, `w` written to it, `<200000=5` after it that above so many tokens in; `q` is for a thousand requests, and `+2` says that two more units have a price that no turn counts.
+priv const DATA: str = r#">anthropic *claude
+^claude-2|*claude-v2 200000 i8,o24
+^claude-3-5-haiku|^claude-3.5-haiku 200000 i0.8,w1,r0.08,o4,+2
+^claude-3-5-sonnet|^claude-3.5-sonnet 200000 i3,w3.75,r0.3,o15,+2
+^claude-3-7-sonnet|^claude-3.7-sonnet|^claude-sonnet-3.7|^claude-sonnet-3-7 200000 i3,w3.75,r0.3,o15,+2
+^claude-3-haiku 200000 i0.25,w0.3,r0.03,o1.25,+1
+^claude-3-opus 200000 i15,w18.75,r1.5,o75,+1
+^claude-3-sonnet 200000 i3,w3.75,r0.3,o15,+1
+=claude-fable-5|=claude-fable-5-######## 1000000 i10,w12.5,r1,o50,+2
+=claude-fable-5-1|=claude-fable-5-1-######## 1000000 i10,w12.5,r0.25,o50,+2
+=claude-fable-5-2|=claude-fable-5-2-######## 1000000 i8,w10,r0.2,o40,+2
+^claude-haiku-4-5|^claude-haiku-4.5|^claude-4-5-haiku|^claude-4.5-haiku 200000 i1,w1.25,r0.1,o5,+2
+=claude-haiku-5-5|=claude-haiku-5-5-########|^claude-haiku-5-5@|^claude-haiku-5.5|^claude-5-5-haiku|^claude-5.5-haiku 1000000 i0.1<100000=0.5,w0.125<100000=0.625,r0.01<100000=0.05,o0.5<100000=2.5,+2
+=claude-mythos-5-2|=claude-mythos-5-2-######## 1000000 i8,w10,r0.2,o40,+2
+^claude-opus-4-0|^claude-4-opus|=claude-opus-4|=claude-opus-4-20250514 200000 i15,w18.75,r1.5,o75,+2
+^claude-opus-4-1|^claude-opus-4.1 200000 i15,w18.75,r1.5,o75,+2
+^claude-opus-4-5|^claude-opus-4.5|^claude-4-5-opus|^claude-4.5-opus 200000 i5,w6.25,r0.5,o25,+2
+^claude-opus-4-6|^claude-opus-4.6|^claude-4-6-opus|^claude-4.6-opus 1000000 d20525:i5,w6.25,r0.5,o25,+2 i5<200000=10,w6.25<200000=12.5,r0.5<200000=1,o25<200000=37.5,+2
+^claude-opus-4-7|^claude-opus-4.7|^claude-4-7-opus|^claude-4.7-opus 1000000 i5,w6.25,r0.5,o25,+2
+^claude-opus-4-8|^claude-opus-4.8|^claude-4-8-opus|^claude-4.8-opus 1000000 i5,w6.25,r0.5,o25,+2
+=claude-opus-5|=claude-opus-5-latest|=claude-opus-5-########|=claude-opus-5@########|=claude-opus-5-####-##-##|^claude-opus-5.0|^claude-5-opus|^claude-5.0-opus 1000000 i5,w6.25,r0.5,o25,+2
+=claude-opus-5-5|=claude-opus-5-5-########|^claude-opus-5.5|^claude-5-5-opus|^claude-5.5-opus 1000000 i4,w5,r0.2,o20,+2
+=claude-opus-5-6|=claude-opus-5-6-########|^claude-opus-5-6@|^claude-opus-5.6|^claude-5-6-opus|^claude-5.6-opus 1000000 i4,w5,r0.2,o20,+2
+^claude-sonnet-4-2025|^claude-sonnet-4-0|^claude-sonnet-4@|=claude-sonnet-4|^claude-4-sonnet 200000 i3,w3.75,r0.3,o15,+2
+^claude-sonnet-4-5|^claude-sonnet-4.5 200000 i3<200000=6,w3.75<200000=7.5,r0.3<200000=0.6,o15<200000=22.5,+2
+^claude-sonnet-4-6|^claude-sonnet-4.6 1000000 d20525:i3,w3.75,r0.3,o15,+2 i3<200000=6,w3.75<200000=7.5,r0.3<200000=0.6,o15<200000=22.5,+2
+=claude-sonnet-5|=claude-sonnet-5-########|^claude-sonnet-5@|^claude-sonnet-5.0|^claude-5-sonnet|^claude-5.0-sonnet 1000000 i2,w2.5,r0.2,o10,+2
+=claude-sonnet-5-5|=claude-sonnet-5-5-########|^claude-sonnet-5-5@|^claude-sonnet-5.5|^claude-5-5-sonnet|^claude-5.5-sonnet 1000000 i2,w2.5,r0.1,o10,+2
+=claude-sonnet-5-6|=claude-sonnet-5-6-########|^claude-sonnet-5-6@|^claude-sonnet-5.6|^claude-5-6-sonnet|^claude-5.6-sonnet 1000000 i2,w2.5,r0.1,o10,+2
+=claude-v1 - i8,o24
+>cerebras *cerebras
+=gemma-4-31b|^cerebras/gemma-4-31b|^cerebras:gemma-4-31b 131072 i0.99,o1.49
+=gpt-oss-120b|^cerebras/gpt-oss-120b|^cerebras:gpt-oss-120b 131072 i0.35,o0.75
+=llama-3.3-70b|^cerebras/llama-3.3-70b|^cerebras:llama-3.3-70b 128000 i0.85,o1.2
+=llama3.1-8b|^cerebras/llama3.1-8b|^cerebras:llama3.1-8b 32768 i0.1,o0.1
+=qwen-3-32b|^cerebras/qwen-3-32b|^cerebras:qwen-3-32b 131072 i0.4,o0.8
+=qwen-3-coder-480b - 
+=qwen-3.8-27b|^cerebras/qwen-3.8-27b|^cerebras:qwen-3.8-27b 65536 i0.99,o1.49
+=zai-glm-4.7|^cerebras/zai-glm-4.7|^cerebras:zai-glm-4.7 131072 i2.25,o2.75
+>cloudflare ^@cf/
+=@cf/ai4bharat/indictrans2-en-indic-1b - i0.342,o0.342
+=@cf/aisingapore/gemma-sea-lion-v4-27b-it - i0.351,o0.555
+=@cf/baai/bge-base-en-v1.5 - i0.067
+=@cf/baai/bge-large-en-v1.5 - i0.204
+=@cf/baai/bge-m3 - i0.012
+=@cf/baai/bge-reranker-base - i0.003
+=@cf/baai/bge-small-en-v1.5 - i0.02
+=@cf/cloudflare/clairic|=clairic 65536 d20788:i0.24 i0.1
+=@cf/cloudflare/clairic-flash|=clairic-flash 65536 i0.1
+=@cf/cloudflare/clef|=clef 65536 i0.24
+=@cf/cloudflare/clef-2|=clef-2 65536 i0.24
+=@cf/cloudflare/clef-flash|=clef-flash 24576 d20745:i0.038 i0.09
+=@cf/cloudflare/clef-omni|=clef-omni 64000 i0.15
+=@cf/daily-co/phonellm-mini-alpha-2 - i0.06,o0.24
+=@cf/deepseek-ai/deepseek-r1-distill-qwen-32b - i0.497,o4.881
+=@cf/deepseek-ai/deepseek-v4-flash-0731 - i0.44,r0.014,o1.32
+=@cf/deepseek-ai/deepseek-v4-pro-0813 - i1.32,r0.044,o3.96
+=@cf/deepseek-ai/deepseek-v4.1-flash-1017 - i0.3,r0.006,o1.2
+=@cf/deepseek-ai/deepseek-v4.1-flash-1214 1048576 i0.3,r0.006,o1.2
+=@cf/google/embeddinggemma-2 - i0.0017
+=@cf/google/gemma-3-12b-it - i0.345,o0.556
+=@cf/google/gemma-4-26b-a4b-it 256000 i0.1,o0.3
+=@cf/huggingface/distilbert-sst-2-int8 - i0.026
+=@cf/ibm-granite/granite-4.0-h-micro - i0.017,o0.112
+=@cf/meta/llama-2-7b-chat-fp16 - i0.556,o6.667
+=@cf/meta/llama-3-8b-instruct - i0.282,o0.827
+=@cf/meta/llama-3-8b-instruct-awq - i0.123,o0.266
+=@cf/meta/llama-3.1-70b-instruct-fp8-fast - i0.293,o2.253
+=@cf/meta/llama-3.1-8b-instruct - i0.282,o0.827
+=@cf/meta/llama-3.1-8b-instruct-awq - i0.123,o0.266
+=@cf/meta/llama-3.1-8b-instruct-fp8 - i0.152,o0.287
+=@cf/meta/llama-3.1-8b-instruct-fp8-fast|=@cf/meta/llama-3.1-8b-instruct-fast - i0.045,o0.384
+=@cf/meta/llama-3.2-11b-vision-instruct - i0.049,o0.676
+=@cf/meta/llama-3.2-1b-instruct - i0.027,o0.201
+=@cf/meta/llama-3.2-3b-instruct - i0.051,o0.335
+=@cf/meta/llama-3.3-70b-instruct-fp8-fast 24000 i0.293,o2.253
+=@cf/meta/llama-4-scout-17b-16e-instruct - i0.27,o0.85
+=@cf/meta/llama-guard-3-8b - i0.484,o0.03
+=@cf/meta/m2m100-1.2b - i0.342,o0.342
+=@cf/mistral/mistral-7b-instruct-v0.1 - i0.11,o0.19
+=@cf/mistralai/mistral-small-3.1-24b-instruct - i0.351,o0.555
+=@cf/moondream/moondream3.1-9b-a2b - i0.3,o1
+=@cf/moonshotai/kimi-k2.5 - i0.6,r0.1,o3
+=@cf/moonshotai/kimi-k2.6 - i0.95,r0.16,o4
+=@cf/moonshotai/kimi-k2.7-code - i0.95,r0.19,o4
+=@cf/nvidia/nemotron-3-120b-a12b - i0.5,o1.5
+=@cf/openai/gpt-oss-120b 128000 i0.35,o0.75
+=@cf/openai/gpt-oss-20b 128000 i0.2,o0.3
+=@cf/pfnet/plamo-embedding-1b - i0.019
+=@cf/qwen/qwen2.5-coder-32b-instruct - i0.66,o1
+=@cf/qwen/qwen3-30b-a3b-fp8 - i0.051,o0.335
+=@cf/qwen/qwen3-embedding-0.6b - i0.012
+=@cf/qwen/qwen3.8-27b 262144 i0.45,o3.2
+=@cf/qwen/qwq-32b - i0.66,o1
+=@cf/thinkingmachines/inkling-2-small - i0.3,r0.1,o1
+=@cf/zai-org/glm-4.7-flash 131072 i0.06,o0.4
+=@cf/zai-org/glm-5.2 - i1.4,r0.26,o4.4
+=@cf/zai-org/glm-5.3 - i1.4,r0.26,o4.4
+=@cf/zai-org/glm-5.3-flash - i0.15,r0.03,o0.5
+>cohere ^command-
+*aya-expanse-32b 128000 i0.5,o1.5
+*aya-expanse-8b 8192 i0.5,o1.5
+=command - i1,o2
+=command-a|=command-a-03-2025 - i2.5,o10
+^command-light 4096 i0.3,o0.6
+=command-r|=command-r-03-2024 - i0.5,o1.5
+=command-r-08-2024 - i0.15,o0.6
+=command-r-plus|=command-r-plus-04-2024 - i3,o15
+=command-r-plus-08-2024 - i2.5,o10
+=command-r7b|=command-r7b-12-2024 - i0.0375,o0.15
+=embed-v4.0 128000 i0.12
+=embed-v5.0-fast 128000 i0.08
+=embed-v5.0-pro 128000 i0.12
+=rerank-v5.0-fast 32768 i0.02
+=rerank-v5.0-pro 32768 i0.05
+>cursor ^composer-
+=composer-2.5|=composer-2.5[fast=false] 200000 i0.5,r0.2,o2.5
+=composer-2.5-fast|=composer-2.5[fast=true] 200000 i3,r0.5,o15
+=grok-4.5|=grok-4.5[fast=false] 256000 i2,r0.5,o6
+=grok-4.5-fast|=grok-4.5[fast=true] 256000 i4,r1,o18
+=grok-4.6|=grok-4.6[fast=false] 256000 i2,r0.5,o6
+=grok-4.6-fast|=grok-4.6[fast=true] 256000 i4,r1,o12
+=grok-4.7|=grok-4.7[fast=false] 500000 i2<256000=4,r0.5<256000=1,o6<256000=12
+=grok-4.7-fast|=grok-4.7[fast=true] 500000 i4<256000=6,r1<256000=1.5,o12<256000=18
+>databricks ^databricks-|^system.ai.
+=databricks-bge-large-en|=system.ai.bge-large-en 512 i0.1
+=databricks-deepseek-v4-1-flash|=system.ai.deepseek-v4-1-flash - i0.3,r0.03,o1.2
+=databricks-deepseek-v4-flash-0731|=system.ai.deepseek-v4-flash-0731 - i0.14,r0.028,o0.28
+=databricks-deepseek-v4-pro-0813|=system.ai.deepseek-v4-pro-0813 - i1.32,r0.132,o3.96
+=databricks-gemma-3-12b|=system.ai.gemma-3-12b 128000 i0.15,o0.5
+=databricks-glm-5-2|=system.ai.glm-5-2 1000000 i1.4,r0.26,o4.4
+=databricks-glm-5-3|=system.ai.glm-5-3 1048576 i1.4,r0.26,o4.4
+=databricks-glm-5-3-flash|=system.ai.glm-5-3-flash 1048576 i0.15,r0.03,o0.5
+=databricks-gpt-oss-120b|=system.ai.gpt-oss-120b 128000 i0.15,o0.6
+=databricks-gpt-oss-20b|=system.ai.gpt-oss-20b 128000 i0.07,o0.3
+=databricks-gte-large-en|=system.ai.gte-large-en 8192 i0.13
+=databricks-inkling|=system.ai.inkling 1000000 i1,r0.17,o4.05
+=databricks-kimi-k2-7-code|=system.ai.kimi-k2-7-code - i0.95,r0.19,o4
+=databricks-kimi-k3|=system.ai.kimi-k3 1000000 i3,r0.3,o15
+=databricks-kimi-k3-1-pro|=system.ai.kimi-k3-1-pro 1048576 i2,r0.2,o10
+=databricks-llama-4-maverick|=system.ai.llama-4-maverick - i0.5,o1.5
+=databricks-meta-llama-3-1-8b-instruct|=system.ai.meta-llama-3-1-8b-instruct 128000 i0.15,o0.45
+=databricks-meta-llama-3-3-70b-instruct|=system.ai.meta-llama-3-3-70b-instruct 128000 i0.5,o1.5
+=databricks-qwen3-embedding-0-6b|=system.ai.qwen3-embedding-0-6b - i0.02
+=databricks-qwen3-next-80b-a3b-instruct|=system.ai.qwen3-next-80b-a3b-instruct - i0.15,o1.2
+=databricks-qwen35-122b-a10b|=system.ai.qwen35-122b-a10b 256000 i0.22,o2.2
+>deepseek ^deepseek
+^deepseek-chat|=deepseek-chat-v3-0324 64000 t1800-59400:i0.27,r0.07,o1.1 i0.135,r0.035,o0.55
+=deepseek-flash 1000000 t21600-36000:i0.3,r0.006,o1.2 t3600-14400:i0.3,r0.006,o1.2 i0.15,r0.003,o0.6
+=deepseek-reasoner|^deepseek-r1|=deepseek-r1-0528 64000 t1800-59400:i0.55,r0.14,o2.19 i0.135,r0.035,o0.55
+=deepseek-v3.1-terminus 128000 i0.27,r0.13,o0.95
+=deepseek-v3.2 128000 i0.2288,o0.3432
+=deepseek-v3.2-exp 128000 i0.27,o0.41
+^deepseek-v4-flash 1000000 t21600-36000:i0.3,r0.006,o1.2 t3600-14400:i0.3,r0.006,o1.2 d20706:i0.15,r0.003,o0.6 d20682:i0.22,r0.007,o0.66 i0.14,r0.0028,o0.28
+^deepseek-v4-pro 1000000 t21600-36000:i1.32,r0.044,o3.96 t3600-14400:i1.32,r0.044,o3.96 d20682:i0.66,r0.022,o1.98 i0.435,r0.003625,o0.87
+>elevenlabs ^eleven_
+=eleven_realtime_v1_max - i1.8,r0.18,o9,+1
+=eleven_realtime_v1_mini - i0.2,o6,+1
+>fireworks ^accounts/fireworks/
+=accounts/fireworks/models/deepseek-r1-0528 160000 i3,o8
+=accounts/fireworks/models/deepseek-v3-0324 160000 i0.9,o0.9
+=accounts/fireworks/models/deepseek-v3p2 163840 i0.56,r0.28,o1.68
+=accounts/fireworks/models/deepseek-v4-flash|=accounts/fireworks/models/deepseek-v4-flash-0731 1040000 i0.14,r0.028,o0.28
+=accounts/fireworks/models/deepseek-v4-pro 1048576 i1.74,r0.145,o3.48
+=accounts/fireworks/models/deepseek-v4p1-flash - i0.3,r0.006,o1.2
+=accounts/fireworks/models/deepseek-v4p1-flash-1017 - i0.3,r0.006,o1.2
+=accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex - i0.15,r0.003,o0.6
+=accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast - d20781:i1.2,r0.024,o4.8 i2.4,r0.048,o9.6
+=accounts/fireworks/routers/deepseek-v4p1-flash-1017-us - i0.45,r0.009,o1.8
+=accounts/fireworks/routers/deepseek-v4p1-flash-us - i0.45,r0.009,o1.8
+=accounts/fireworks/models/ember-1 - i3,r0.3,o15
+=accounts/fireworks/models/gemma-3-27b-it 131000 i0.1,o0.1
+=accounts/fireworks/models/glm-4p7 202752 i0.6,o2.2
+=accounts/fireworks/models/glm-5p1 - i1.4,r0.26,o4.4
+=accounts/fireworks/routers/glm-5p1-fast - i2.8,r0.52,o8.8
+=accounts/fireworks/models/glm-5p2 1040000 i1.4,r0.14,o4.4
+=accounts/fireworks/routers/glm-5p2-fast|=accounts/fireworks/routers/glm-5p2-fast-us 1040000 i2.1,r0.21,o6.6
+=accounts/fireworks/models/glm-5p3 - i1.4,r0.26,o4.4
+=accounts/fireworks/routers/glm-5p3-fast - i2.1,r0.39,o6.6
+=accounts/fireworks/models/glm-5p3-flash - i0.15,r0.03,o0.5
+=accounts/fireworks/routers/glm-5p3-flash-us - i0.225,r0.045,o0.75
+=accounts/fireworks/routers/glm-5p3-us - i2.1,r0.39,o6.6
+=accounts/fireworks/models/gpt-oss-120b 131072 d20745:i0.15,r0.015,o0.6 i0.15,r0.014,o0.6
+=accounts/fireworks/models/gpt-oss-20b 131072 i0.07,r0.035,o0.3
+=accounts/fireworks/models/hy4-flash - i0.07,r0.003,o0.281
+=accounts/fireworks/models/inkling 1040000 i1,r0.17,o4.05
+=accounts/fireworks/models/inkling-2-mini 1040000 i0.15,r0.015,o0.5
+=accounts/fireworks/models/inkling-2-small - i0.3,r0.03,o1
+=accounts/fireworks/models/kimi-k2p5 262144 i0.6,r0.1,o3
+=accounts/fireworks/models/kimi-k2p6 - i0.95,r0.16,o4
+=accounts/fireworks/routers/kimi-k2p6-fast 262144 i2,r0.3,o8
+=accounts/fireworks/models/kimi-k2p7-code 262144 i0.95,r0.19,o4
+=accounts/fireworks/routers/kimi-k2p7-code-fast 262144 i1.9,r0.38,o8
+=accounts/fireworks/models/kimi-k3 1040000 i3,r0.3,o15
+=accounts/fireworks/routers/kimi-k3-fast 1040000 i4.5,r0.45,o22.5
+=accounts/fireworks/routers/kimi-k3-us 1040000 d20697:i4.5,r0.45,o22.5 i3.3,r0.33,o16.5
+=accounts/fireworks/models/kimi-k3p1-pro - i2,r0.2,o10
+=accounts/fireworks/routers/kimi-k3p1-pro-us - i2.5,r0.25,o12.5
+=accounts/fireworks/models/llama-v3p1-8b-instruct 131000 i0.2,o0.2
+=accounts/fireworks/models/llama4-maverick-instruct-basic 1000000 i0.22,o0.88
+=accounts/fireworks/models/minimax-m2p1 204800 i0.3,o1.2
+=accounts/fireworks/models/minimax-m2p7 - i0.3,r0.06,o1.2
+=accounts/fireworks/models/minimax-m3 524288 i0.3,r0.06,o1.2
+=accounts/fireworks/models/muse-spark-open - i1.25,r0.15,o4.25
+=accounts/fireworks/models/nemotron-3-ultra-nvfp4 262000 i0.6,r0.12,o2.4
+=accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b - i0.05,r0.01,o0.2
+=accounts/fireworks/models/qwen2p5-vl-72b-instruct 128000 i0.9,o0.9
+=accounts/fireworks/models/qwen3-235b-a22b 128000 i0.22,o0.88
+=accounts/fireworks/models/qwen3p6-plus - i0.5,r0.1,o3
+=accounts/fireworks/models/qwen3p7-plus 262144 i0.4,r0.08,o1.6
+=accounts/fireworks/models/qwen3p8-max - i2,r0.25,o6
+=accounts/fireworks/models/qwen4-max - i1.5,r0.075,o4.5
+=accounts/fireworks/routers/ultramarine-1-flash-us|=accounts/fireworks/models/ultramarine-1-flash-us - d20760:i0.15,r0.03,o0.5 i0.225,r0.045,o0.75
+>google *gemini|^genie- anthropic
+*claude-3-5-haiku 200000 i0.8,w1,r0.08,o4
+*claude-3-5-sonnet 200000 i3,w3.75,r0.3,o15
+*claude-3-7-sonnet 200000 i3,w3.75,r0.3,o15
+*claude-3-haiku 200000 i0.25,w0.3,r0.03,o1.25
+*claude-3-opus 200000 i15,w18.75,r1.5,o75
+*claude-4-opus|*claude-opus-4@|*claude-opus-4-0|*claude-opus-4-1|=claude-opus-4 200000 i15,w18.75,r1.5,o75
+*claude-4-sonnet|*claude-sonnet-4-0|*claude-sonnet-4@|*claude-sonnet-4-2025|=claude-sonnet-4|=anthropic/claude-sonnet-4 200000 i3,w3.75,r0.3,o15
+$claude-fable-5|*claude-fable-5@ 1000000 i10,w12.5,r1,o50,+1
+$claude-fable-5-1|*claude-fable-5-1@ 1000000 i10,w12.5,r0.25,o50,+1
+$claude-fable-5-2|*claude-fable-5-2@ 1000000 i8,w10,r0.2,o40,+2
+*claude-haiku-4-5|*claude-haiku-4.5 200000 i1,w1.25,r0.1,o5,+1
+*claude-haiku-5-5|*claude-haiku-5.5|*claude-5-5-haiku|*claude-5.5-haiku 1000000 i0.1<100000=0.5,w0.125<100000=0.625,r0.01<100000=0.05,o0.5<100000=2.5,+1
+*claude-4-5-opus|*claude-opus-4-5|*claude-4.5-opus|*claude-opus-4.5 200000 i5,w6.25,r0.5,o25,+1
+*claude-4-6-opus|*claude-opus-4-6|*claude-4.6-opus|*claude-opus-4.6 1000000 d20525:i5,w6.25,r0.5,o25,+1 i5<200000=10,w6.25<200000=12.5,r0.5<200000=1,o25<200000=37.5
+*claude-4-7-opus|*claude-opus-4-7|*claude-4.7-opus|*claude-opus-4.7 1000000 i5,w6.25,r0.5,o25,+1
+*claude-4-8-opus|*claude-opus-4-8|*claude-4.8-opus|*claude-opus-4.8 1000000 i5,w6.25,r0.5,o25,+1
+*claude-5-opus|$claude-opus-5|*claude-opus-5@|*claude-5.0-opus|*claude-opus-5.0 1000000 i5,w6.25,r0.5,o25,+1
+*claude-5-5-opus|$claude-opus-5-5|*claude-opus-5-5@|*claude-5.5-opus|*claude-opus-5.5 1000000 i4,w5,r0.2,o20,+1
+*claude-opus-5-6|*claude-opus-5.6|*claude-5-6-opus|*claude-5.6-opus 1000000 i4,w5,r0.2,o20,+2
+*claude-sonnet-4-5|*claude-sonnet-4.5 200000 i3<200000=6,w3.75<200000=7.5,r0.3<200000=0.6,o15<200000=22.5,+1
+*claude-sonnet-4-6|*claude-sonnet-4.6 1000000 i3,w3.75,r0.3,o15,+1
+*claude-sonnet-5-5|*claude-sonnet-5.5|*claude-5-5-sonnet|*claude-5.5-sonnet 1000000 i2,w2.5,r0.1,o10,+1
+*claude-sonnet-5-6|*claude-sonnet-5.6|*claude-5-6-sonnet|*claude-5.6-sonnet 1000000 i2,w2.5,r0.1,o10,+2
+=codestral-2|$/codestral-2 - i0.3,o0.9
+=deepseek-v4.1-flash-1017-maas|$/deepseek-v4.1-flash-1017-maas - i0.3,r0.006,o1.2
+=deepseek-v4.1-flash-maas|$/deepseek-v4.1-flash-maas - i0.3,r0.03,o1.2
+=gemini-1.0-pro-vision-001 32768 i0.125,o0.375
+*gemini-1.5-flash 1000000 i0.075<128000=0.15,r0.01875<128000=0.0375,o0.3<128000=0.6
+*gemini-1.5-pro 1000000 i1.25<128000=2.5,o5<128000=10
+$gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-thinking|*gemini-2.0-flash-latest 1000000 i0.1,r0.025,o0.4,+3
+*gemini-2.0-flash-lite 1000000 i0.075,o0.3
+=gemini-2.5-flash|=gemini-2.5-flash-latest|=gemini-2.5-flash-preview-09-2025 1048576 d20788:i0.3,r0.03,o2.5,+3 i0.3,r0.03,o2.5,+3
+=gemini-2.5-flash-image|=gemini-2.5-flash-image-preview 1000000 i0.3,o2.5,+1
+=gemini-2.5-flash-lite|^gemini-2.5-flash-lite-preview&!$-tts&!*-tts- 1000000 i0.1,r0.01,o0.4,+3
+=gemini-2.5-flash-lite-preview-tts 8192 i0.5,o10
+*gemini-2.5-flash-preview-05-20|*gemini-2.5-flash-preview-04-17|=gemini-2.5-flash-preview-05-20:thinking|=gemini-2.5-flash-preview|=gemini-2.5-flash-preview:thinking - i0.15,o0.6,+1
+=gemini-2.5-flash-tts|=gemini-2.5-flash-preview-tts 8192 i0.5,o10
+^gemini-2.5-pro&!$-tts&!*-tts- - d20819:i1.5,r0.15,o7.5,+1 d20788:i0.75,r0.075,o3.75,+1 i1.25<200000=2.5,r0.125<200000=0.25,o10<200000=15,+1
+=gemini-2.5-pro-tts|=gemini-2.5-pro-preview-tts 8192 i1,o20
+=gemini-3-flash-preview|^gemini-3-flash-preview- 1000000 d20458:i0.5,r0.05,o3,+3 i0.5,r0.05,o3,+2
+=gemini-3-pro-image|^gemini-3-pro-image-preview 1000000 d20458:i2,o12,+2 i2,o12,+1
+^gemini-3-pro-preview|=gemini-3-pro-text-preview - d20458:i2<200000=4,r0.2<200000=0.4,o12<200000=18,+1 i2<200000=4,r0.2<200000=0.4,o12<200000=18
+=gemini-3.1-flash-image|^gemini-3.1-flash-image-preview 1000000 i0.5,o3,+2
+=gemini-3.1-flash-lite|^gemini-3.1-flash-lite-preview 1000000 i0.25,r0.025,o1.5,+3
+^gemini-3.1-flash-lite-image - i0.25,o1.5,+1
+^gemini-3.1-flash-live-preview - i0.75,o4.5,+5
+=gemini-3.1-flash-tts-preview - i1,o20
+^gemini-3.1-pro-preview|=gemini-pro-latest - i2<200000=4,r0.2<200000=0.4,o12<200000=18,+1
+=gemini-3.5-flash|^gemini-3.5-flash-preview|^gemini-3.5-flash-# 1000000 i1.5,r0.15,o9,+1
+^gemini-3.5-flash-lite|=gemini-flash-lite-latest 1000000 i0.3,r0.03,o2.5,+1
+=gemini-3.5-live-translate-preview - i3.5,o21
+=gemini-3.5-transcribe - i2,o12
+=gemini-3.5-transcribe-live - i3.5,o21
+^gemini-3.6-flash 1000000 d20819:i1.5,r0.15,o7.5,+1 i0.75,r0.075,o3.75,+1
+^gemini-3.7-flash 1000000 d20819:i1.5,r0.15,o7.5,+1 i0.75,r0.075,o3.75,+1
+^gemini-3.8-flash&!$-tts&!*-tts-|=gemini-flash-latest 1000000 d20819:i1.5,r0.15,o7.5,+1 i0.75,r0.075,o3.75,+1
+=gemini-3.8-flash-lite-tts - d20819:i1,o12 i0.5,o6
+=gemini-3.8-flash-tts - d20819:i1,o18 i0.5,o9
+^gemini-3.8-live 131072 i0.75,o4.5,+5
+=gemini-4-argon|^gemini-4-argon-preview|^gemini-4-argon-# 1048576 d20788:i4,r0.2,o20,+1 i2,r0.1,o10,+1
+=gemini-4-carbon|^gemini-4-carbon-preview|^gemini-4-carbon-# 1048576 d20788:i4,r0.2,o20,+1 i2,r0.1,o10,+1
+=gemini-4-hydrogen|^gemini-4-hydrogen-preview|^gemini-4-hydrogen-# 1048576 i1.5,r0.075,o7.5,+1
+=gemini-4-live 131072 i0.75,o4.5,+5
+=gemini-4-neon|^gemini-4-neon-preview|^gemini-4-neon-# 1048576 i3,r0.15,o15,+1
+=gemini-decision-1 262144 i0.1
+=gemini-decision-2 262144 i0.1
+=gemini-embedding-001 - i0.15
+=gemini-embedding-2|=gemini-embedding-2-preview 8192 i0.2,+3
+=gemini-flash-1.5 - i0.075<128000=0.15,r0.01875<128000=0.0375,o0.3<128000=0.6
+=gemini-flash-1.5-8b 1000000 i0.0375<128000=0.075,r0.01<128000=0.02,o0.15<128000=0.3
+=gemini-helium|^gemini-helium-preview|^gemini-helium-# 1048576 i1.5,r0.075,o7.5,+1
+^gemini-live-2.5-flash|^gemini-2.5-flash-native-audio-preview|=gemini-2.5-flash-native-audio-latest - i0.5,o2,+4
+=gemini-nano-banana-2.1 - i1.5,o7.5,+2
+=gemini-omni-1.1-flash - i1.5,o9,+1
+=gemini-omni-1.2-flash - i1.5,o9,+1
+^gemini-omni-flash-preview - i1.5,o9,+1
+=gemini-pro|=gemini-1.0-pro 32768 i0.125,o0.375
+=gemini-pro-1.5 2000000 i1.25<128000=2.5,r0.3125<128000=0.625,o5<128000=10
+=gemini-robotics-er-2-preview - d20819:i2,r0.2,o10,+1 i1,r0.1,o5,+1
+=gemini-robotics-er-2-streaming-preview - d20819:i2,o10,+1 i1,o5,+1
+=gemma-2-27b-it - i0.65,o0.65
+^gemma-3-|=gemma-3 - 
+^gemma-3n - 
+=gemma-4-26b-a4b-it 262144 
+=gemma-4-26b-a4b-it-maas 262144 i0.15,r0.015,o0.6
+=gemma-4-31b-it 262144 
+=genie-4 - i1.5,o9,+1
+=grok-4.20-non-reasoning|$/grok-4.20-non-reasoning - i1.25<200000=2.5,r0.2<200000=0.4,o2.5<200000=5
+=grok-4.3|$/grok-4.3 - i1.25<200000=2.5,r0.2<200000=0.4,o2.5<200000=5
+=grok-4.6|$/grok-4.6 - i2<200000=4,r0.5<200000=1,o6<200000=12
+=grok-4.7|$/grok-4.7 - i2<200000=4,r0.5<200000=1,o6<200000=12
+=llama-4-maverick-17b-128e-instruct-maas|$/llama-4-maverick-17b-128e-instruct-maas - i0.35,o1.15
+=llama-4-scout-17b-16e-instruct-maas|$/llama-4-scout-17b-16e-instruct-maas - i0.25,o0.7
+=mistral-medium-3|$/mistral-medium-3 - i0.4,o2
+=mistral-ocr-2505|$/mistral-ocr-2505 - +1
+=mistral-small-2503|$/mistral-small-2503 128000 i0.1,o0.3
+=muse-ember-1.0|$/muse-ember-1.0 1048576 i0.1<200000=0.3,r0.004<200000=0.012,o0.5<200000=1.5
+=muse-ember-1.1|$/muse-ember-1.1 1048576 i0.07,r0.002,o0.35
+=muse-spark-1.3|$/muse-spark-1.3 1048576 i1.25,r0.15,o4.25
+=muse-wonder-1.0|$/muse-wonder-1.0 1048576 i4,r0.2,o20
+=gpt-oss-120b-maas|$/gpt-oss-120b-maas - i0.09,o0.36
+=grok-4.20-reasoning|$/grok-4.20-reasoning - i1.25<200000=2.5,r0.2<200000=0.4,o2.5<200000=5
+=glm-5.2-maas|$/glm-5.2-maas 1000000 i1.4,r0.14,o4.4
+>meta ^muse-wonder-|^muse-spark-|^muse-ember-
+=muse-ember-1.0 - i0.1<200000=0.3,r0.004<200000=0.012,o0.5<200000=1.5,+1
+=muse-ember-1.1 1048576 i0.07,r0.002,o0.35,+1
+=muse-spark-1.1 1048576 i1.25,r0.15,o4.25,+1
+=muse-spark-1.2 1048576 i1.25,r0.15,o4.25,+1
+=muse-spark-1.2-contributor 1048576 i0.1,r0.002,o0.2,+1
+=muse-spark-1.3 1048576 i1.25,r0.15,o4.25,+1
+=muse-spark-1.3-contributor 1048576 i0.1,r0.002,o0.2,+1
+=muse-wonder-1.0 1048576 i4,r0.2,o20,+1
+>minimax ^minimax-m|=minimax-01|=m2-her
+=m2-her 64000 i0.3,o1.2
+=minimax-m2|=minimax-m2.1|=minimax-m2.5 204800 i0.3,w0.375,r0.03,o1.2
+*m2.1-highspeed 204800 i0.6,w0.375,r0.03,o2.4
+*m2.5-highspeed 204800 i0.6,w0.375,r0.03,o2.4
+=minimax-m2.7 204800 i0.3,w0.375,r0.06,o1.2
+*m2.7-highspeed 204800 i0.6,w0.375,r0.06,o2.4
+=minimax-m3.1-flash 1000000 i0.15,r0.015,o0.6
+=minimax-m4 1000000 i0.8,r0.05,o3.1
+=minimax-01 1000192 i0.2,o1.1
+=minimax-m1 - i0.4,o2.2
+=minimax-m3 1000000 i0.3<512000=0.6,r0.06<512000=0.12,o1.2<512000=2.4
+>mistral !*/&^mistral|!*/&^codestral|!*/&^devstral|!*/&^magistral|!*/&^ministral|!*/&^mixtral|!*/&^pixtral|!*/&^voxtral|!*/&^open-mistral|!*/&^open-mixtral|!*/&^labs-mistral|!*/&^labs-codestral|!*/&^labs-devstral|!*/&^labs-magistral|!*/&^labs-ministral|!*/&^labs-mixtral|!*/&^labs-pixtral|!*/&^labs-voxtral|!*/&^labs-open-mistral|!*/&^labs-open-mixtral
+=codestral-latest|=codestral-2501 256000 i0.3,o0.9
+=codestral-2508 256000 i0.3,r0.03,o0.9
+=codestral-embed-2505|=codestral-embed 8000 i0.15,r0.015
+=deepseek-v4-1-flash-1017 - i0.3,r0.007,o1.2
+=devstral-2512 262144 i0.4,r0.04,o2
+=devstral-small|=devstral-small-2505|=devstral-small-2507|=devstral-small-latest|=labs-devstral-small-2512 - i0.1,o0.3
+=devstral-small:free - 
+^magistral-medium - i2,o5
+^magistral-small- - i0.5,o1.5
+=ministral-14b-2512 262144 i0.2,r0.02,o0.2
+=ministral-3b - i0.04,o0.04
+=ministral-3b-2512 131072 i0.1,r0.01,o0.1
+=ministral-8b|=ministral-8b-2410 - i0.1,o0.1
+=ministral-8b-2512 262144 i0.15,r0.015,o0.15
+=ministral-8b-latest - d20424:i0.15,r0.015,o0.15 i0.1,o0.1
+=mistral-5-flash|=mistral-5-0-flash 1000000 i0.21,r0.025,o0.6
+=mistral-5-nano|=mistral-5-0-nano 1000000 i0.105,r0.0125,o0.3
+=mistral-7b|=open-mistral-7b - i0.25,o0.25
+=mistral-embed|=mistral-embed-2312 8192 i0.1,o0.1
+=mistral-large|=mistral-large-latest|=mistral-large-2407|=mistral-large-2411 - i2,o6
+=mistral-large-2512 262144 i0.5,r0.05,o1.5
+=mistral-large-4|=mistral-large-4-0 1048576 d20755:i0.7,r0.07,o2.1 d20746:i1.36,r0.14,o4.18 i0.68,r0.07,o2.09
+=mistral-medium-2312 - i2.7,o8.1
+=mistral-medium|=mistral-medium-2505|=mistral-medium-2508 - i0.4,r0.04,o2
+=mistral-medium-3.5|=mistral-medium-3-5|=mistral-medium-3|=mistral-medium-2604 262144 i1.5,r0.15,o7.5
+=mistral-medium-latest - d20620:i1.5,r0.15,o7.5 i0.4,r0.04,o2
+=mistral-nemo|=open-mistral-nemo - i0.15,o0.15
+=mistral-nemo:free - 
+=mistral-ocr-2503|=mistral-ocr-2503-completion - +1
+=mistral-ocr-2505|=mistral-ocr-2505-completion - +2
+=mistral-ocr-2512|=mistral-ocr-2512-completion 16384 +2
+=mistral-ocr-4-0|=mistral-ocr-4-0-completion 16384 +2
+=mistral-ocr-4|=mistral-ocr-4-completion|=mistral-ocr-4-1|=mistral-ocr-4-1-completion 16384 +2
+=mistral-ocr-latest|=mistral-ocr-latest-completion - d20627:+2 d20440:+2 d20230:+2 +1
+=mistral-saba|=mistral-saba-latest - i0.2,o0.6
+=mistral-small-24b-instruct-2501 - i0.05,o0.08
+=mistral-small-24b-instruct-2501:free - 
+=mistral-small-2603 262144 i0.15,r0.015,o0.6
+=mistral-small-3.1-24b-instruct - i0.351,o0.555
+=mistral-small-2506|=mistral-small-3.2-24b-instruct - i0.1,o0.3
+=mistral-small-latest - d20528:i0.15,r0.015,o0.6 i0.1,o0.3
+=mistral-tiny - i0.25,o0.25
+=open-mixtral-8x22b|=mixtral-8x22b-instruct - i2,o6
+^mixtral-8x7b|=open-mixtral-8x7b - i0.7,o0.7
+=pixtral-12b|=pixtral-12b-latest - i0.15,o0.15
+=pixtral-large-latest|=pixtral-large-2411 - i2,o6
+=voxtral-mini-latest|=voxtral-mini-2602 16384 +2
+=voxtral-mini-transcribe-3-0 - +2
+=voxtral-mini-transcribe-realtime-2602 - +2
+=voxtral-mini-transcribe-realtime-3-0 - +2
+=voxtral-small-24b-2507|=voxtral-small-2507|=voxtral-small-latest 32768 d20676:i0.1,r0.01,o0.4,+2 i0.1,r0.01,o0.3,+2
+=voxtral-small-transcribe-3-0 - +2
+=zai-glm-5-3 - i1.4,r0.14,o4.4
+=zai-glm-5-3-flash - i0.15,r0.03,o0.5
+=zai-glm-5-4 1000000 i1.4,r0.14,o4.4
+>moonshotai ^kimi|^moonshot
+=kimi-k2 - i0.57,o2.3
+=kimi-k2-0711-preview 131072 i0.6,r0.15,o2.5
+=kimi-k2-0905-preview 262144 i0.6,r0.15,o2.5
+=kimi-k2-thinking 262144 i0.6,r0.15,o2.5
+=kimi-k2-thinking-turbo 262144 i1.15,r0.15,o8
+^kimi-k2-turbo 262144 i1.15,r0.15,o8
+^kimi-k2.5 262144 i0.6,r0.1,o3
+^kimi-k2.6 262144 i0.95,r0.16,o4
+=kimi-k2.7-code 262144 i0.95,r0.19,o4
+=kimi-k2.7-code-highspeed 262144 i1.9,r0.38,o8
+=kimi-k3 1048576 i3,w3,r0.3,o15,+1
+=kimi-k3.1-pro 1048576 i2,w2,r0.2,o10,+1
+=kimi-k3.1-pro-highspeed 1048576 i4,w4,r0.2,o20,+1
+=moonshot-v1-128k|=moonshot-v1-128k-vision-preview 131072 i2,o5
+=moonshot-v1-32k|=moonshot-v1-32k-vision-preview 32768 i1,o3
+=moonshot-v1-8k|=moonshot-v1-8k-vision-preview 8192 i0.2,o2
+>openai ^gpt-|=whisper-1|^tts-1|^o1|^o3|^o4
+=ada|=text-ada-001 - i0.4,o0.4
+=babbage - i0.5,o0.5
+=babbage-002 - i0.4,o0.4
+=chatgpt-4o-latest 128000 i5,o15
+=chatgpt-image-latest - i5,r1.25,o10,+3
+=codex-mini|=codex-mini-latest 200000 i1.5,r0.375,o6
+^computer-use 8192 i3,o12
+=curie|=text-curie-001 - i2,o2
+=davinci|=text-davinci-001 - i20,o20
+=davinci-002 - i2,o2
+^ft:gpt-3.5-turbo - i3,o6
+^ft:gpt-4o-2024- - i3.75,o15
+^ft:gpt-4o-mini-2024- - i0.3,o1.2
+=gpt-3.5-turbo-0301|=gpt-3.5-0301 - i1.5,o2
+=gpt-3.5-turbo|=gpt-35-turbo|=gpt-3.5-turbo-0125 16385 i0.5,o1.5
+=gpt-3.5-turbo-0613 16385 i1.5,o2
+=gpt-3.5-turbo-1106 16385 i1,o2
+=gpt-3.5-turbo-16k|=gpt-3.5-turbo-16k-0613|=gpt-35-turbo-16k-0613|=gpt-35-turbo-16k 16385 i3,o4
+^gpt-3.5-turbo-instruct|=gpt-3.5-turbo-instruct-0914 16385 i1.5,o2
+=gpt-4|=gpt-4-0314|=gpt-4-0613|^ft:gpt-4-0 8192 i30,o60
+=gpt-4-32k|=gpt-4-32k-0314|=gpt-4-32k-0613 32000 i60,o120
+=gpt-4-turbo|=gpt-4-turbo-2024-04-09|=gpt-4-turbo-0125-preview|=gpt-4-0125-preview|=gpt-4-1106-preview|=gpt-4-turbo-preview 128000 i10,o30
+=gpt-4-vision-preview|=gpt-4-1106-vision-preview 128000 i10,o30
+=gpt-4.1|=gpt-4.1-2025-04-14 1000000 i2,r0.5,o8,+2
+=gpt-4.1-mini|=gpt-4.1-mini-2025-04-14 1000000 i0.4,r0.1,o1.6,+2
+=gpt-4.1-nano|=gpt-4.1-nano-2025-04-14 1000000 i0.1,r0.025,o0.4
+^gpt-4.5-preview - i75,r37.5,o150
+=gpt-4o|=gpt-4o-2024-08-06|=gpt-4o-2024-11-20 128000 i2.5,r1.25,o10,+2
+=gpt-4o-2024-05-13 128000 i5,o15,+2
+^gpt-4o-audio-preview 128000 i2.5,o10
+=gpt-4o-mini|=gpt-4o-mini-2024-07-18|=gpt-4o-mini-search-preview|=gpt-4o-mini-search-preview-2025-03-11 128000 i0.15,r0.075,o0.6,+2
+^gpt-4o-mini-2024-07-18.ft- - i0.3,o1.2
+^gpt-4o-mini-audio 128000 i0.15,o0.6
+^gpt-4o-mini-realtime 16000 i0.6,r0.3,o2.4,+3
+=gpt-4o-mini-transcribe 16000 i1.25,o5,+1
+=gpt-4o-mini-tts - i0.6,o12
+^gpt-4o-realtime 32000 i5,r2.5,o20,+3
+=gpt-4o-search-preview|=gpt-4o-search-preview-2025-03-11 128000 i2.5,o10
+=gpt-4o-transcribe|=gpt-4o-transcribe-diarize 16000 i2.5,o10,+1
+=gpt-4o:extended - i6,o18
+=gpt-5|=gpt-5-2025-08-07|=gpt-5-chat|=gpt-5-chat-latest|=gpt-5-codex 400000 i1.25,r0.125,o10,+2
+=gpt-5-image - i10,r1.25,o10
+=gpt-5-image-mini - i2.5,r0.25,o2
+=gpt-5-mini|=gpt-5-mini-2025-08-07 400000 i0.25,r0.025,o2,+2
+=gpt-5-nano|^gpt-5-nano- 400000 i0.05,r0.005,o0.4,+2
+=gpt-5-pro|=gpt-5-pro-2025-10-06 400000 i15,o120,+2
+=gpt-5-search-api - i1.25,r0.125,o10
+=gpt-5.1|=gpt-5.1-2025-11-13|=gpt-5.1-codex|=gpt-5.1-codex-max|=gpt-5.1-chat|=gpt-5.1-chat-latest|=gpt-5-1|=gpt-5-1-2025-11-13|=gpt-5-1-codex|=gpt-5-1-codex-max|=gpt-5-1-chat|=gpt-5-1-chat-latest 400000 i1.25,r0.125,o10,+2
+=gpt-5.1-codex-mini|=gpt-5.1-mini|=gpt-5-1-codex-mini|=gpt-5-1-mini 400000 i0.25,r0.025,o2
+=gpt-5.2|=gpt-5.2-2025-12-11|=gpt-5-2|=gpt-5-2-2025-12-11|=gpt-5.2-chat|=gpt-5.2-chat-latest|=gpt-5-2-chat|=gpt-5-2-chat-latest|=gpt-5.2-codex|=gpt-5-2-codex 400000 i1.75,r0.175,o14,+2
+=gpt-5.2-pro|=gpt-5.2-pro-2025-12-11|=gpt-5-2-pro-2025-12-11 400000 i21,o168,+2
+=gpt-5.3|=gpt-5-3|=gpt-5.3-chat|=gpt-5.3-chat-latest|=gpt-5-3-chat|=gpt-5-3-chat-latest 128000 i1.75,r0.175,o14
+=gpt-5.3-codex|=gpt-5-3-codex 400000 i1.75,r0.175,o14
+=gpt-5.4|=gpt-5.4-2026-03-05|=gpt-5-4|=gpt-5-4-2026-03-05 1050000 i2.5<272000=5,r0.25<272000=0.5,o15<272000=22.5,+2
+=gpt-5.4-image-2 - i8,r2,o15
+=gpt-5.4-mini|=gpt-5.4-mini-2026-03-17|=gpt-5-4-mini|=gpt-5-4-mini-2026-03-17 400000 i0.75,r0.075,o4.5,+2
+=gpt-5.4-nano|=gpt-5.4-nano-2026-03-17|=gpt-5-4-nano|=gpt-5-4-nano-2026-03-17 400000 i0.2,r0.02,o1.25,+2
+=gpt-5.4-pro|=gpt-5.4-pro-2026-03-05|=gpt-5-4-pro|=gpt-5-4-pro-2026-03-05 1050000 i30<272000=60,o180<272000=270,+2
+=gpt-5.5|=gpt-5.5-2026-04-23|=gpt-5.5-2026-04-24|=gpt-5-5|=gpt-5-5-2026-04-23|=gpt-5-5-2026-04-24|=gpt-5.5-chat|=gpt-5.5-chat-latest|=gpt-5-5-chat|=gpt-5-5-chat-latest|=gpt-5.5-codex|=gpt-5-5-codex 1000000 i5<272000=10,r0.5<272000=1,o30<272000=45,+2
+=gpt-5.5-cyber - d20745:i12.5,r1.25,o75 i12.5,o75
+=gpt-5.5-cyber-preview - i12.5,r1.25,o75
+=gpt-5.5-pro|=gpt-5.5-pro-2026-04-23|=gpt-5-5-pro|=gpt-5-5-pro-2026-04-23 1000000 i30<272000=60,o180<272000=270,+2
+=gpt-5.6-cyber - i12.5,w15.625,r1.25,o75
+=gpt-5.6-luna|=gpt-5-6-luna|=gpt-5.6-luna-####-##-##|=gpt-5-6-luna-####-##-## 1050000 d20664:i0.2<272000=0.4,w0.25<272000=0.5,r0.02<272000=0.04,o1.2<272000=1.8,+2 i1<272000=2,w1.25<272000=2.5,r0.1<272000=0.2,o6<272000=9,+2
+=gpt-5.6-sol|=gpt-5-6-sol|=gpt-5.6|=gpt-5-6|=gpt-5.6-sol-####-##-##|=gpt-5-6-sol-####-##-## 1050000 d20788:i5<272000=10,w6.25<272000=12.5,r0.5<272000=1,o30<272000=45,+2 d20686:i4<272000=8,w5<272000=10,r0.4<272000=0.8,o20<272000=30,+2 i5<272000=10,w6.25<272000=12.5,r0.5<272000=1,o30<272000=45,+2
+=gpt-5.6-terra|=gpt-5-6-terra|=gpt-5.6-terra-####-##-##|=gpt-5-6-terra-####-##-## 1050000 d20664:i2<272000=4,w2.5<272000=5,r0.2<272000=0.4,o12<272000=18,+2 i2.5<272000=5,w3.125<272000=6.25,r0.25<272000=0.5,o15<272000=22.5,+2
+=gpt-6-astra|=gpt-6-astra-####-##-## 1050000 i10<272000=20,w12.5<272000=25,r1<272000=2,o50<272000=75,+2
+=gpt-6-astra-healthcare - i10<272000=20,r1<272000=2,o50<272000=75
+=gpt-6-astra-law - i10<272000=20,r1<272000=2,o50<272000=75
+=gpt-6-cyber - d20781:i20<272000=40,w25,r2<272000=4,o100<272000=150 i20,w25,r2,o100
+=gpt-6-luna|=gpt-6-luna-####-##-## 1050000 i0.1<272000=0.2,w0.125<272000=0.25,r0.01<272000=0.02,o0.5<272000=0.75,+2
+=gpt-6-rosalind - d20781:i10<272000=20,w12.5<272000=25,r1<272000=2,o50<272000=75 i15<272000=30,w18.75<272000=37.5,r1.5<272000=3,o75<272000=112.5
+=gpt-6-sol|=gpt-6-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.2<272000=0.4,o10<272000=15,+2
+=gpt-6.1-sol|=gpt-6.1-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15,+2
+=gpt-6.1-sol-healthcare - i2<272000=4,r0.1<272000=0.2,o10<272000=15
+=gpt-6.1-terra|=gpt-6.1-terra-####-##-## 1050000 i1<272000=2,w1.25<272000=2.5,r0.05<272000=0.1,o5<272000=7.5,+2
+=gpt-6.2-astra|=gpt-6.2-astra-####-##-## 1050000 i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60,+2
+=gpt-6.2-astra-healthcare - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
+=gpt-6.2-astra-law - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
+=gpt-6.2-sol|=gpt-6.2-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15,+2
+=gpt-6.2-sol-healthcare - i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15
+=gpt-6.3-astra|=gpt-6.3-astra-####-##-##|=gpt-6.3-astra-######## 1050000 i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60,+2
+=gpt-audio|=gpt-audio-2025-08-28|=gpt-audio-1.5 128000 i2.5,o10,+2
+=gpt-audio-mini|=gpt-audio-mini-2025-10-06|=gpt-audio-mini-2025-12-15 128000 i0.6,o2.4,+2
+=gpt-chat-latest|=chat-latest - i5,r0.5,o30
+=gpt-image-1 - i5,r1.25,o40,+2
+=gpt-image-1-mini - i2,r0.2,o8,+2
+=gpt-image-1.5|=gpt-image-1.5-2025-12-16 - i5,r1.25,o10,+3
+=gpt-image-2|=gpt-image-2-2026-04-21 - i5,r1.25,o30,+2
+=gpt-image-2.5-flare|=gpt-image-2.5-flare-2026-09-08 - i5,r1.25,o30,+2
+=gpt-image-2.5-sunburst|=gpt-image-2.5-sunburst-2026-09-08 - i5,r1.25,o30,+2
+=gpt-live-1|=gpt-live-1.1 - +1
+=gpt-live-transcribe - +1
+=gpt-oss-120b 131072 i0.039,o0.18
+=gpt-oss-20b 131072 i0.029,o0.14
+=gpt-oss-safeguard-20b 131072 i0.075,r0.037,o0.3
+=gpt-realtime|=gpt-realtime-2025-08-28|=gpt-realtime-1.5 32000 i4,r0.4,o16,+5
+=gpt-realtime-2|=gpt-realtime-2.1 128000 i4,r0.4,o24,+5
+=gpt-realtime-mini|=gpt-realtime-2.1-mini|=gpt-realtime-mini-2025-12-15|=gpt-realtime-mini-2025-10-06 - i0.6,r0.06,o2.4,+5
+=gpt-realtime-translate - +1
+=gpt-realtime-whisper - +1
+=gpt-rosalind-discovery - i5,r0.5,o25
+=gpt-rosalind-research - i5,r0.5,o25
+=gpt-transcribe - +2
+*moderation - 
+=o1|=o1-2024-12-17 200000 i15,r7.5,o60
+=o1-mini|=o1-mini-2024-09-12 128000 i1.1,r0.55,o4.4
+=o1-preview|=o1-preview-2024-09-12 128000 i15,r7.5,o60
+=o1-pro|=o1-pro-2025-03-19 200000 i150,o600
+=o3|=o3-2025-04-16 200000 d20249:i2,r0.5,o8,+2 i10,r0.5,o40,+2
+=o3-deep-research|=o3-deep-research-2025-06-26 200000 i10,r2.5,o40,+2
+=o3-mini|=o3-mini-2025-01-31|=o3-mini-high 200000 i1.1,r0.55,o4.4
+=o3-pro|=o3-pro-2025-06-10 200000 i20,o80
+=o4-mini-2025-04-16|=o4-mini-high|=o4-mini 200000 i1.1,r0.275,o4.4,+2
+=o4-mini-deep-research|=o4-mini-deep-research-2025-06-26 200000 i2,r0.5,o8,+2
+=text-davinci-002 - i20,o20
+=text-davinci-003 - i20,o20
+=text-embedding-3-large 8192 i0.13
+=text-embedding-3-small 8192 i0.02
+=text-embedding-ada|=text-embedding-ada-002|=text-embedding-ada-002-v2 8192 i0.1
+=tts-1 - +1
+=tts-1-hd - +1
+=whisper-1 - +2
+>perplexity ^pplx-
+=guardian-1-decider|=perplexity/guardian-1-decider|=guardian-decider-latest|=perplexity/guardian-decider-latest 262144 i0.02
+=llama-3.1-sonar-large-128k-online - i1,o1
+=llama-3.1-sonar-small-128k-online - i0.2,o0.2
+=perplexity/deepseek-v4-pro-0813 - i1.32,r0.044,o3.96
+=perplexity/glm-5.3 - i1.4,r0.26,o4.4
+=perplexity/glm-5.3-flash - i0.15,r0.03,o0.5
+=perplexity/kimi-k3 - i3,r0.3,o15
+=perplexity/nemotron-3.5-super-120b-a12b - i0.2,r0.04,o0.5
+=perplexity/sonar - i0.25,r0.0625,o2.5,+1
+=pplx-decider-flash-v1.2 262144 i0.01
+=pplx-decider-flash-v1.3|=pplx-decider-flash-latest|=perplexity/pplx-decider-flash-latest 262144 i0.01
+=pplx-decider-v1-27b 262144 i0.02
+=pplx-decider-v1.1-27b 262144 i0.02
+=pplx-decider-v1.2 262144 i0.02
+=pplx-decider-v1.3|=pplx-decider-latest|=perplexity/pplx-decider-latest 262144 i0.02
+=pplx-embed-context-v1-0.6b - i0.008
+=pplx-embed-context-v1-4b - i0.05
+=pplx-embed-v1-0.6b - i0.004
+=pplx-embed-v1-4b - i0.03
+=pplx-embed-v2-context-0.6b 32768 i0.02,+1
+=pplx-embed-v2-context-9b 32768 i0.12,+1
+=r1-1776 - i2,o8
+=sonar 128000 i1,o1,q12
+=sonar-deep-research 128000 i2,o8,+3
+=sonar-pro 200000 i3,o15,q14
+=sonar-pro-search - i3,o15
+=sonar-reasoning - i1,o5,q12
+=sonar-reasoning-pro 128000 i2,o8,q14
+>typesafe ^jev-
+=jev-1.13.0|=jev-1.13|=jev-1.13-########|=typesafe/jev-1.13|=typesafe/jev-1.13-######## 32000 i0.042
+=jev-1.14.0|=jev-1.14|=jev-1.14-########|=typesafe/jev-1.14|=typesafe/jev-1.14-########|=jev-latest 32000 i0.042
+=jev-1.16.0|=jev-1.16|=jev-1.16-########|=typesafe/jev-1.16|=typesafe/jev-1.16-########|=jev-preview 32000 d20819:i0.042 i0.021
+>voyageai ^voyage-
+=voyage-01 - i0.1
+=voyage-02 - i0.1
+=voyage-2 - i0.1
+=voyage-3 - i0.06
+=voyage-3-large - i0.18
+=voyage-3-lite - i0.02
+=voyage-3.5 - i0.06
+=voyage-3.5-lite - i0.02
+=voyage-4 - i0.06
+=voyage-4-large - i0.12
+=voyage-4-lite - i0.02
+=voyage-code-2 - i0.12
+=voyage-code-3 - i0.18
+=voyage-code-4 - i0.12
+=voyage-context-3 - i0.18
+=voyage-context-4 - i0.12
+=voyage-finance-2 - i0.12
+=voyage-large-2 - i0.12
+=voyage-large-2-instruct - i0.12
+=voyage-law-2 - i0.12
+=voyage-lite-01 - i0.1
+=voyage-lite-01-instruct - i0.1
+=voyage-lite-02-instruct - i0.1
+=voyage-multilingual-2 - i0.12
+>x-ai *grok
+=grok-2-1212|=grok-2|=grok-2-latest 32768 i2,o10
+=grok-2-vision-1212|=grok-2-vision|=grok-2-vision-latest 32768 i2,o10
+=grok-3|=grok-3-latest|=grok-3-beta 131072 i3,r0.75,o15
+=grok-3-fast|=grok-3-fast-latest|=grok-3-fast-beta 131072 i5,r1.25,o25
+=grok-3-mini|=grok-3-mini-beta|=grok-3-mini-latest 131072 i0.3,r0.075,o0.5
+=grok-3-mini-fast|=grok-3-mini-fast-beta|=grok-3-mini-fast-latest 131072 i0.6,r0.15,o4
+=grok-4-0709|=grok-4|=grok-4-latest 256000 i3,r0.75,o15
+=grok-4-1-fast-non-reasoning|=grok-4-1-fast-non-reasoning-latest 2000000 i0.2,r0.05,o0.5
+=grok-4-1-fast|=grok-4-1-fast-reasoning|=grok-4-1-fast-reasoning-latest 2000000 i0.2,r0.05,o0.5
+=grok-4-fast-non-reasoning|=grok-4-fast-non-reasoning-latest 2000000 i0.2,r0.05,o0.5
+=grok-4-fast|=grok-4-fast-reasoning|=grok-4-fast-reasoning-latest 2000000 i0.2,r0.05,o0.5
+=grok-4.20|=grok-4.20-0309-reasoning|=grok-4.20-0309-non-reasoning 1000000 d20573:i1.25<199999=2.5,r0.2<199999=0.4,o2.5<199999=5 i2<199999=4,r0.2<199999=0.4,o6<199999=12
+=grok-4.20-multi-agent-0309|=grok-4.20-multi-agent|=grok-4.20-multi-agent-beta-0309|=grok-4.20-multi-agent-latest|=grok-4.20-multi-agent-beta-latest 1000000 d20573:i1.25<199999=2.5,r0.2<199999=0.4,o2.5<199999=5 i2<199999=4,r0.2<199999=0.4,o6<199999=12
+=grok-4.3|=grok-4.3-########|=x-ai/grok-4.3|=x-ai/grok-4.3-########|=grok-4.3-latest 1000000 i1.25<199999=2.5,r0.2<199999=0.4,o2.5<199999=5
+=grok-4.5|=grok-4.5-########|=x-ai/grok-4.5|=x-ai/grok-4.5-########|=grok-4.5-latest|=grok-latest 500000 i2<199999=4,r0.3<199999=0.6,o6<199999=12
+=grok-4.6|=grok-4.6-########|=x-ai/grok-4.6|=x-ai/grok-4.6-########|=grok-4.6-latest 500000 i2<199999=4,r0.5<199999=1,o6<199999=12
+=grok-4.7|=grok-4.7-########|=x-ai/grok-4.7|=x-ai/grok-4.7-########|=grok-4.7-latest 500000 i2<199999=4,r0.5<199999=1,o6<199999=12
+=grok-build-0.1 256000 i1<199999=2,r0.2<199999=0.4,o2<199999=4
+=grok-code-fast|=grok-code-fast-1|=grok-code-fast-1-0825 256000 i0.2,r0.02,o1.5
+=grok-voice-latest|=grok-voice-3.0 - d20670:+2 +2
+=grok-voice-think-fast-1.0 - +2
+=grok-voice-think-fast-2.0 - +2
+>zhipuai ^glm-
+=glm-4-air 128000 i0.069,r0.034,o0.069
+=glm-4-airx 8000 i1.379,o1.379
+=glm-4-assistant 128000 i0.69,o0.69
+=glm-4-flashx-250414 128000 i0.014,r0.007,o0.014
+=glm-4-long 1000000 i0.138,r0.069,o0.138
+=glm-4-plus 128000 i0.69,r0.345,o0.69
+=glm-4.5-air 128000 i0.11,r0.022,o0.276
+=glm-4.7 200000 i0.276,r0.055,o1.103
+=glm-4.7-flashx 200000 i0.069,r0.014,o0.414
+=glm-5 200000 i0.552,r0.138,o2.483
+=glm-5-turbo 200000 i0.69,r0.166,o3.034
+=glm-5.1|=glm-5.1-20260406 200000 i0.828,r0.179,o3.31
+=glm-5.2 1000000 i1.103,r0.276,o3.862
+=glm-5.3 1000000 i1.103,r0.276,o3.862
+=glm-5.3-flash 1000000 d20706:i0.11,r0.032,o0.386 i0.055,r0.016,o0.193
+=glm-5.4 1000000 i1.103,r0.276,o3.862
+"#

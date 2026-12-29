@@ -1,0 +1,50 @@
+namespace chord.ui
+
+priv fn Hand.tells_of_job(mut h: Hand, id: str, state: str) {
+    h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"Read\",\"state\":{\"state\":\"$state\"}}")
+}
+
+test "background row: resizing across the hint boundary keeps both owners and never arms a close" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew(["ann"], cols, rows)?
+        h.tells_of_job("a", "running")
+        h.is(2)
+        h.tells_of_job("a", "running")
+        h.reads("$DOWN$DOWN$DOWN")
+        for width in [87u64, 88, cols] {
+            h.resized(width, 24)
+            h.reads("xx")
+            assert h.w.key == 2 && h.w.closing.is_none() && h.w.has_list_keys()
+            assert h.shows("❯ background  main's agent and ann's agent running")
+            assert h.shows(if width < 88 { "↑ ↓ move · enter open · esc back" } else { "↑ ↓ to move · enter to open · esc to go back" })
+        }
+        h.is(1)
+        h.tells_of_job("a", "completed")
+        assert h.shows("❯ background  ann's agent running")
+        h.reads(UP)
+        assert h.shows("❯ ann")
+        h.reads(ESC)
+        h.reads("child draft")
+        assert h.w.key == 2 && h.draft() == "child draft"
+    }
+}
+
+test "background row: a new arrival cannot take the draft after the last item leaves" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew([], cols, rows)?
+        h.tells_of_job("a", "running")
+        h.reads(DOWN)
+        assert h.w.has_list_keys()
+        h.tells_of_job("a", "completed")
+        assert h.w.caret.is_some() && !h.w.has_list_keys()
+        h.reads("whole draft")
+        h.tells_of_job("b", "running")
+        assert h.draft() == "whole draft" && !h.w.has_list_keys()
+        // Down sets a draft aside. Only Down from an empty prompt enters the list.
+        h.reads(DOWN)
+        assert h.w.caret.is_some() && !h.w.has_list_keys() && h.draft().is_empty()
+        h.reads(UP)
+        assert h.shows("    background  main's agent running")
+        assert h.w.caret.is_some() && !h.w.has_list_keys() && h.draft() == "whole draft"
+    }
+}

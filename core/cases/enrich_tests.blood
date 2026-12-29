@@ -1,0 +1,58 @@
+namespace chord.cases
+
+/// What each conversation reads as once the enrichers had it; a message they leave alone is not printed.
+fn enrich(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let steps = chord.json.read(line)?
+        let root = steps.root()
+        let peer = chord.acp.Peer.new()
+        // One begins with the agent's name where its answers give the tokens of the whole session.
+        let enricher = chord.session.Enricher.of(if root.at(0) is .Some(first) { if first.get("agent") is .Some(name) { name.as_str() ?? "" } else { "" } } else { "" })
+        let at: u64 = 0
+        let it = root.elems()
+        while it.next(root) is .Some(step) {
+            if step.get("ask") is .Some(ask) {
+                let method = text_at(ask, 0)
+                let params = text_at(ask, 1)
+                let (call, _) = peer.call(method, params)
+                enricher.asked(call, method, params)
+            }
+            if step.get("in") is .Some(said) { reads(mut out, mut enricher, mut peer, at, chord.json.plain(said.as_str() ?? "")) }
+            at += 1
+        }
+    }
+    chord.json.plain(out)
+}
+
+/// 2026-12-24, 12:00 UTC: the clock of all cases.
+priv const NOON: u64 = 1_798_113_600_000
+
+priv fn text_at(list: std.json.DocNode, at: u64) -> str { if list.at(at) is .Some(n) { n.as_str() ?? "" } else { "" } }
+
+priv fn reads(mut out: str, mut enricher: chord.session.Enricher, mut peer: chord.acp.Peer, at: u64, line: str) {
+    let .Some(message) = chord.acp.message(line) else { return }
+    let filled = enricher.hear(peer.hear(line, message.root()), message.root(), NOON)
+    let came = rewritten(line)
+    match filled {
+        .Nothing => {},
+        .Instead { line: new } => {
+            let read = rewritten(new)
+            if read != came { out.push(" step $at\n  $read\n") }
+        },
+        .First { line: new } => out.push(" step $at\n  ${rewritten(new)}\n  as it came\n"),
+    }
+}
+
+/// The message as JSON.
+priv fn rewritten(line: str) -> str {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "not JSON: $line" }
+    chord.json.shown(doc.root(), std.u64.MAX)
+}
+
+test "what is added to an agent's updates" {
+    provide { std.sys.SystemFs } { check_answers("enrich", enrich(cases_of("enrich")?)?)? }
+}

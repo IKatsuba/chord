@@ -1,0 +1,2 @@
+"a/界 -x" ROOT/tmp/chord-prompt-X/prompt.md 700 "bar\n" not 界 exited with code 193; the draft is unchanged | left 0
+"ed" ROOT/tmp/chord-prompt-X/prompt.md 700 "!\n" not The editor did not start: FileSystemException: Failed to decode data using encoding 'utf-8', path = 'ROOT/tmp/chord-prompt-X/prompt.md' | left 0

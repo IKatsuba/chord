@@ -1,0 +1,153 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │ › m                                                                  esc │
+                      │                                                                          │
+                      │▌ Switch model                                                     /model │
+                      │  Fast mode                                                         /fast │
+                      │  MCP servers                                                        /mcp │
+                      │  Vim mode                                                           /vim │
+                      │  Answer data questions -- from quick lookups to full anal… /data:analyze │
+                      │  Initialize a new CLAUDE.md file with codebase documentation       /init │
+                      │  Cycle permission mode                                         shift+tab │
+                      │  Enter bash mode                                                       ! │
+                      │  Resume a session                                                /resume │
+                      │  Rename the session                                              /rename │
+                      │  Teams                                                             /team │
+                      │  Theme                                                            /theme │
+                      │  Free up context by summarizing the conversation so far         /compact │
+                      │  Run a prompt or slash command on a recurring interval             /loop │
+                      │  Complete a security review of the pending changes on…  /security-review │
+                      │  Review the changed code for reuse, simplification and effici… /simplify │
+                      │  Search prompts                                                   ctrl+r │
+                      │  Edit the prompt in $EDITOR                                       ctrl+g │
+                      │  Paste an image                                                   ctrl+v │
+                      │  Scroll to the top                                                  home │
+                      │  Scroll to the bottom                                                end │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+4:22-98 #b1b9f9
+5:22-25 #b1b9f9
+5:93-96 - - dim
+5:97-98 #b1b9f9
+6:22-98 #b1b9f9
+7:22-24 #b1b9f9
+7:25-37 #b1b9f9 - bold
+7:90-98 #b1b9f9
+8:22-23 #b1b9f9
+8:30-31 - - bold
+8:91-96 - - dim
+8:97-98 #b1b9f9
+9:22-23 #b1b9f9
+9:25-26 - - bold
+9:92-96 - - dim
+9:97-98 #b1b9f9
+10:22-23 #b1b9f9
+10:29-30 - - bold
+10:92-96 - - dim
+10:97-98 #b1b9f9
+11:22-23 #b1b9f9
+11:83-96 - - dim
+11:97-98 #b1b9f9
+12:22-23 #b1b9f9
+12:49-50 - - bold
+12:91-96 - - dim
+12:97-98 #b1b9f9
+13:22-23 #b1b9f9
+13:42-43 - - bold
+13:87-96 - - dim
+13:97-98 #b1b9f9
+14:22-23 #b1b9f9
+14:36-37 - - bold
+14:95-96 - - dim
+14:97-98 #b1b9f9
+15:22-23 #b1b9f9
+15:29-30 - - bold
+15:89-96 - - dim
+15:97-98 #b1b9f9
+16:22-23 #b1b9f9
+16:29-30 - - bold
+16:89-96 - - dim
+16:97-98 #b1b9f9
+17:22-23 #b1b9f9
+17:28-29 - - bold
+17:91-96 - - dim
+17:97-98 #b1b9f9
+18:22-23 #b1b9f9
+18:28-29 - - bold
+18:90-96 - - dim
+18:97-98 #b1b9f9
+19:22-23 #b1b9f9
+19:46-47 - - bold
+19:88-96 - - dim
+19:97-98 #b1b9f9
+20:22-23 #b1b9f9
+20:34-35 - - bold
+20:91-96 - - dim
+20:97-98 #b1b9f9
+21:22-23 #b1b9f9
+21:27-28 - - bold
+21:80-96 - - dim
+21:97-98 #b1b9f9
+22:22-23 #b1b9f9
+22:62-63 - - bold
+22:87-96 - - dim
+22:97-98 #b1b9f9
+23:22-23 #b1b9f9
+23:35-36 - - bold
+23:90-96 - - dim
+23:97-98 #b1b9f9
+24:22-23 #b1b9f9
+24:37-38 - - bold
+24:90-96 - - dim
+24:97-98 #b1b9f9
+25:22-23 #b1b9f9
+25:35-36 - - bold
+25:90-96 - - dim
+25:97-98 #b1b9f9
+26:22-23 #b1b9f9
+26:92-94 - - dim
+26:94-95 - - bold+dim
+26:95-96 - - dim
+26:97-98 #b1b9f9
+27:22-23 #b1b9f9
+27:44-45 - - bold
+27:93-96 - - dim
+27:97-98 #b1b9f9
+28:22-98 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

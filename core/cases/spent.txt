@@ -1,0 +1,209 @@
+case 1
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  usage 1 2
+  spent {"turns":{"history-turn-1":{"inputTokens":100000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":3,"currency":"USD"}}}
+ step 7
+  over turn-1 end_turn
+  turn idle
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":3,"currency":"USD"}}
+ step 8
+case 2
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[]}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  usage 1 2
+  spent {"turns":{"history-turn-1":{"inputTokens":100000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":5,"currency":"USD"}}}
+ step 7
+  over turn-1 end_turn
+  turn idle
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":3,"currency":"USD"}}
+ step 8
+case 3
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[]}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  usage 100000 1000000 estimated
+  spent {"turns":{},"total":{"inputTokens":100000},"model":"claude-opus-5-6","costs":{"history-turn-1":{"model":"claude-opus-5-6","cost":{"amount":0.4,"currency":"USD"},"estimated":true}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","model":"claude-opus-5-6","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 6
+  over turn-1 end_turn
+  turn idle
+  usage 150000 1000000 estimated
+  spent {"turns":{},"total":{"inputTokens":150000},"model":"claude-opus-5-6","costs":{"history-turn-1":{"model":"claude-opus-5-6","cost":{"amount":0.4,"currency":"USD"},"estimated":true},"turn-1":{"model":"claude-opus-5-6","cost":{"amount":0.20000000000000007,"currency":"USD"},"estimated":true}}}
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":150000,"size":1000000,"cost":{"amount":0.6000000000000001,"currency":"USD"},"_meta":{"chord/filled":["used","cost","size"]}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":150000},"total":true,"model":"claude-opus-5-6","cost":{"amount":0.20000000000000007,"currency":"USD"},"estimated":true}
+ step 7
+case 4
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  1 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  usage 1 2
+  spent {"turns":{"history-turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-uncounted-1-turn-1":{"model":null,"uncounted":true},"history-turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  2 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":4,"currency":"USD"}}}
+ step 7
+  over turn-1 end_turn
+  turn idle
+  spent {"turns":{"history-turn-1":{"inputTokens":50000},"turn-1":{"inputTokens":10000}},"total":null,"model":null,"costs":{"history-uncounted-1-turn-1":{"model":null,"uncounted":true},"history-turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":4,"currency":"USD"}}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":10000},"cost":{"amount":4,"currency":"USD"}}
+ step 8
+case 5
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 2
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 3
+  ready
+ step 4
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"session","version":1,"sessionId":"s","agent":"fake","cwd":"/w","at":5000}
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 5
+  stop
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":2,"currency":"USD"}}}
+ step 7
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":1},"cost":{"amount":2,"currency":"USD"}}
+ step 8
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":3,"currency":"USD"}}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":1},"cost":{"amount":3,"currency":"USD"}}
+case 6
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 2
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 3
+  ready
+ step 4
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"session","version":1,"sessionId":"s","agent":"claude","cwd":"/w","at":5000}
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 5
+  usage 1 2
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":8,"currency":"USD"}}}
+ step 6
+  gone ["bad"] 0
+  over turn-1 failed The agent exited: bad
+  1 {"turnId":"turn-1","kind":"error","message":"The agent exited: bad"}
+  turn idle
+  spent {"turns":{},"total":null,"model":null,"costs":{"turn-1":{"model":null,"cost":{"amount":8,"currency":"USD"}}}}
+  kept {"type":"disconnected","at":5000}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"failed","error":{"message":"The agent exited: bad"}}}
+  kept {"type":"usage","turnId":"turn-1","usage":{},"cost":{"amount":8,"currency":"USD"}}
+case 7
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"old","from":{"name":"ann","runtime":"claude","reachable":true}}
+  1 {"turnId":"history-message-5000-1","kind":"user","text":"new","from":{"name":"ann","runtime":"claude","reachable":true}}
+  usage 1 2
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"history-message-5000-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"history-message-5000-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"person"}]}}
+  taken
+  2 {"turnId":"turn-1","kind":"user","text":"person"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"person","images":0}
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":3,"currency":"USD"}}}
+ step 7
+  over turn-1 end_turn
+  turn idle
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"history-message-5000-1":{"inputTokens":50000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"history-message-5000-1":{"model":null,"cost":{"amount":3,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":3,"currency":"USD"}}
+ step 8

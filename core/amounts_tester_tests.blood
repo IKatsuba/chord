@@ -1,0 +1,22 @@
+namespace chord.amounts
+
+/// From Dart's formatCost and formatTokens, including values just below a half before scaling.
+test "amounts: the currency chooses the rounding at two and four places" {
+    let prices: Vec<(f64, str, str)> = [(0.615, "0.61", "0.62"), (0.01585, "0.0158", "0.0159"), (0.565, "0.56", "0.56")]
+    for (x, exact, scaled) in prices {
+        let amount = chord.json.Number.Real { x }
+        assert money(chord.session.Cost { amount, currency: "USD" }) == "$$$exact"
+        assert money(chord.session.Cost { amount, currency: "units" }) == "$exact units"
+        assert money(chord.session.Cost { amount, currency: "gbp" }) == "£$scaled"
+        assert money(chord.session.Cost { amount, currency: "ZZZ" }) == "ZZZ\u{A0}$scaled"
+    }
+}
+
+test "amounts: fractional counts drop trailing zeroes and a carry can add a group" {
+    assert grouped(.Real { x: 0.0045 }) == "0.005"
+    assert grouped(.Real { x: 0.0095 }) == "0.01"
+    assert grouped(.Real { x: 0.5025 }) == "0.502"
+    let amount = chord.json.Number.Real { x: 999999.9999 }
+    assert grouped(amount) == "1,000,000"
+    assert money(chord.session.Cost { amount, currency: "JPY" }) == "¥1,000,000.00"
+}

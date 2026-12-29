@@ -1,0 +1,86 @@
+namespace site
+
+test "tester: all recording paths keep APP current under a nested base" {
+    for name in ["agents", "codeblocks", "edit", "fork", "permission", "proposal", "resume", "start", "subagents", "team"] {
+        let path = "/docs/site/chord/$name"
+        let route = Route.parse(path_under("/docs/site", "$path/"))
+        assert route.section() == .Some(.App)
+        assert route.title() == "$name · chord"
+        assert route.pathname("/docs/site") == path
+        assert route.parent() == .App
+    }
+    assert Route.Home.section() == .None
+    assert Route.Install.section() == .Some(.Install)
+    assert Route.App.section() == .Some(.App)
+}
+
+test "tester: parcel lengths count bytes and preserve binary output and request order" {
+    let long = ""
+    for _ in 0..64 { long.push("🎻") }
+    let bytes = parcel([255, 0], [.Copy(long.clone()), .Open("x"), .Copy(""), .Fetch("a")])
+    let b = bytes.view_of()
+    assert b.len() == 285
+    assert b[0] == 'w' && b[1] == 2 && b[5] == 255 && b[6] == 0
+    assert b[7] == 'c' && b[8] == 0 && b[9] == 1 && b[10] == 0 && b[11] == 0
+    assert std.text.from_utf8_lossy(b[12..268]) == long
+    assert std.text.from_utf8_lossy(b[268..]) == "o\u{1}\0\0\0xc\0\0\0\0f\u{1}\0\0\0a"
+}
+
+test "tester: a pending Escape survives resize and pushes home only once from an unknown path" {
+    let p = Program.new("/docs/", "/docs/chord_tuition/example", 0, 0)
+    let _ = p.turn(cellkit.Now { ms: 0 })
+    assert p.host.grid().cols == 1 && p.host.grid().rows == 1
+    let _ = p.take()
+    p.type("\u{1b}")
+    assert p.turn(cellkit.Now { ms: 100 }) == .Some(30)
+    p.resize(120, 40)
+    assert p.turn(cellkit.Now { ms: 129 }) == .Some(1)
+    assert p.host.grid().cols == 120 && p.host.grid().rows == 40
+    assert p.site.asks.is_empty()
+    let _ = p.turn(cellkit.Now { ms: 130 })
+    assert p.site.asks == [Ask.Push("/docs/"), .Title("chord")]
+    let _ = p.take()
+    p.resize(80, 24)
+    p.type("\u{1b}")
+    let _ = p.turn(cellkit.Now { ms: 200 })
+    let _ = p.turn(cellkit.Now { ms: 230 })
+    assert p.host.grid().cols == 80 && p.host.grid().rows == 24
+    // Home first paints after the second resize. Escape there adds no history.
+    assert p.site.asks == [Ask.Fetch("edit.48x32.rec.json")]
+}
+
+test "tester: only a former path below the base replaces the current entry" {
+    let s = Site.new("/chord_tui/docs/", "/chord_tui/docs/chord_tui%2Fexample")
+    assert s.route == .Lost("/chord_tui%2Fexample")
+    assert s.asks == [Ask.Title("not found · chord")]
+    s.asks.clear()
+    s.went("/chord_tui/docs/chord_tui/example")
+    assert s.route == .Home
+    assert s.asks == [Ask.Replace("/chord_tui/docs/"), .Title("chord")]
+    s.asks.clear()
+    s.went("/chord_tui/docs/")
+    assert s.asks == [Ask.Title("chord")]
+    s.asks.clear()
+    s.went("/chord_tui/docs/chord_tuition/example")
+    assert s.route == .Lost("/chord_tuition/example")
+    assert s.asks == [Ask.Title("not found · chord")]
+}
+
+test "tester: queued copies survive resize in order and returning to install drops a pending reply" {
+    let p = Program.new("/docs/", "/docs/install", 120, 40)
+    let _ = p.turn(cellkit.Now { ms: 0 })
+    let _ = p.take()
+    p.site.to_clipboard(0)
+    p.site.to_clipboard(2)
+    p.resize(51, 24)
+    let _ = p.turn(cellkit.Now { ms: 10 })
+    assert p.site.asks == [Ask.Copy("brew install ikatsuba/tap/chord"), .Copy(PLACES[2].1.clone())]
+    let _ = p.take()
+    assert p.site.copied(false) && p.site.copying == .Some(Copying { place: 2, is_there: .Some(false) })
+    p.site.to_clipboard(2)
+    assert p.site.copying == .Some(Copying { place: 2 })
+    let _ = p.take()
+    p.went("/docs/chord_tui")
+    p.went("/docs/install")
+    assert !p.site.copied(true) && p.site.copying == .None
+}

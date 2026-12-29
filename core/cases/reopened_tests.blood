@@ -1,0 +1,46 @@
+namespace chord.cases
+
+/// What each step does of a session that is opened again: what `session` prints, and what goes into its record.
+fn reopened(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let steps = chord.json.read(line)?
+        let root = steps.root()
+        let run = Run { s: chord.session.Session.new(1, chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w" }) }
+        run.seen = Seen.of(run.s.transcript)
+        // All that was written.
+        let whole = ""
+        let at: u64 = 0
+        let it = root.elems()
+        while it.next(root) is .Some(step) {
+            out.push(" step $at\n")
+            at += 1
+            // chord starts anew, and opens what it left.
+            if step.get("again").is_some() {
+                let ms = run.ms
+                run = Run { s: chord.session.Session.new(1, chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w" }), ms, record: whole.clone() }
+                run.seen = Seen.of(run.s.transcript)
+                run.s.spec.resume = .Some(chord.session.Resume { id: word(step, "again"), record: .Some("/state/r.jsonl") })
+            }
+            run.take(step)
+            let told = ""
+            run.tell(mut told)
+            whole.push(run.kept)
+            for each in std.mem.replace(mut run.kept, "").lines() { told.push("  kept ${as_json(each)}\n") }
+            // The app gives where a fork parted an id of chance, and all part as the clock starts.
+            out.push(told.replace("\"forked-5000\"", "\"forked\""))
+        }
+    }
+    out
+}
+
+test "sessions that are opened again" {
+    provide { std.sys.SystemFs } { check_answers("reopened", reopened(cases_of("reopened")?)?)? }
+}
+
+test "what a session that is opened again has cost" {
+    provide { std.sys.SystemFs } { check_answers("spent", reopened(cases_of("spent")?)?)? }
+}

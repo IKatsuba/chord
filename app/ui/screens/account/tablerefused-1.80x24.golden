@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▀     ? for shortcuts · /help
+
+ › /cost
+   ⎿  fake has not reported what this session has used.
+      Session time: 0s
+
+      This session           Cost  Tokens
+      main           not reported       —
+      before /clear       $0.2500       —
+      Total               $0.2500       —  fake not reported
+
+ › /cost
+   ⎿  fake has not reported what this session has used.
+      Session time: 0s
+
+      This session           Cost  Tokens
+      main           not reported       —
+      before /clear       $0.2500       —
+      Total               $0.2500       —  fake not reported
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+3:3-4 - - dim
+4:6-19 - - dim
+11:1-2 - - dim
+12:3-4 - - dim
+13:6-19 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

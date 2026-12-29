@@ -1,0 +1,188 @@
+/// The search of the prompts by its keys: what goes to the query, what ends it, and what else has the keys. docs/design/CHD-687.md, part B; its
+/// screens are in steer_shots_tests.blood.
+namespace chord.ui
+
+const FIND: str = "\u{12}"
+
+/// Nothing runs, and `prompts` were sent, the last one last.
+priv fn asked_before(prompts: [str], blocks: str = "") -> Hand {
+    let h = hand(80, 24)
+    if !blocks.is_empty() { h.takes_file(blocks) }
+    let id: u64 = 2
+    for each in prompts {
+        h.reads(each)
+        h.reads("\r")
+        h.ends(id)
+        id += 1
+    }
+    h.sent.clear()
+    h
+}
+
+/// What stands on the search's row; "" with none open.
+priv fn Hand.query(h: Hand) -> str {
+    for line in h.screen().lines() { if line.starts_with("  search prompts:") || line.starts_with("  no matching prompt:") { return line.trim().clone() } }
+    ""
+}
+
+/// What the prompt's box shows on its first row.
+priv fn Hand.boxed(h: Hand) -> str {
+    for line in h.screen().lines() { if line.starts_with("│ › ") || line.starts_with("│ ! ") { return line.replace("│", "").trim().clone() } }
+    ""
+}
+
+test "search: a changed query looks from the newest, ctrl+r goes older, and enter takes what was found without sending it" {
+    let h = asked_before(["the parser", "something else", "the parser again"])
+    h.reads("a draft")
+    h.reads(FIND)
+    assert h.query() == "search prompts:" && h.boxed() == "› a draft"
+    h.reads("pars")
+    assert h.query() == "search prompts: pars" && h.boxed() == "› the parser again"
+    h.reads(FIND)
+    assert h.boxed() == "› the parser"
+    h.reads("e")
+    assert h.boxed() == "› the parser again"
+    h.reads("x")
+    assert h.query() == "no matching prompt: parsex" && h.boxed() == "› the parser again" && h.draft() == "a draft"
+    h.reads("\r")
+    assert h.query().is_empty() && h.draft() == "the parser again" && h.sent.is_empty()
+    h.reads("\r")
+    assert h.prompts() == ["the parser again"]
+}
+
+test "search: escape and ctrl+c give the draft back, and only the next one does its own work" {
+    let h = asked_before(["one"])
+    h.reads("a draft\u{1b}[D")
+    for key in [ESC, CTRL_C] {
+        h.reads(FIND)
+        h.reads("on")
+        assert h.boxed() == "› one"
+        h.reads(key)
+        assert h.query().is_empty() && h.draft() == "a draft" && h.w.draft.caret() == 6
+    }
+    h.reads(CTRL_C)
+    assert h.draft().is_empty() && !h.has_quit
+}
+
+test "search: what is typed or pasted is the query's, the first line of a paste, and no list or mode opens for it" {
+    let h = asked_before(["one"])
+    h.reads(FIND)
+    h.reads("!/@? ")
+    assert h.query() == "search prompts: !/@?" || h.query() == "no matching prompt: !/@?"
+    assert !h.w.is_bash && !h.w.is_help && h.draft().is_empty()
+    for _ in 0..9 { h.reads("\u{7f}") }
+    assert h.query() == "search prompts:"
+    h.pastes("o\tn\nsecond")
+    assert h.query() == "search prompts: on" && h.boxed() == "› one"
+    h.pastes("\nsecond")
+    assert h.query() == "search prompts: on"
+}
+
+test "search: a command taken is one in bash mode, and any other prompt ends the mode" {
+    let h = asked_before(["one"])
+    h.reads("!echo parser\r")
+    h.reads(FIND)
+    h.reads("!echo")
+    assert h.boxed() == "! echo parser"
+    h.reads("\t")
+    assert h.w.is_bash && h.draft() == "echo parser"
+    h.reads(FIND)
+    h.reads("one")
+    assert h.boxed() == "› one"
+    h.reads("\r")
+    assert !h.w.is_bash && h.draft() == "one"
+}
+
+test "search: a request of the turn ends it, with the sequence that had begun; one between turns leaves it the keys" {
+    let h = asked_before(["one"])
+    h.reads("go\r")
+    h.reads("a draft")
+    h.reads(FIND)
+    h.reads("on")
+    h.reads("\u{18}")
+    h.asks(9, "make it so")
+    assert h.query().is_empty() && h.draft() == "a draft" && h.w.held.keys.is_empty()
+    let quiet = asked_before(["one"])
+    quiet.reads(FIND)
+    quiet.reads("on")
+    quiet.asks(9, "make it so")
+    assert quiet.query() == "search prompts: on"
+    quiet.pass(1_000)
+    quiet.reads("e\r")
+    assert quiet.answers().is_empty() && quiet.draft() == "one"
+    quiet.reads(FIND)
+    quiet.reads(ATTENTION)
+    assert quiet.query().is_empty()
+}
+
+test "search: a turn that ends or begins, and the wheel, leave it as it is" {
+    let h = asked_before(["one"])
+    h.reads("go\r")
+    h.reads("next\r")
+    h.reads(FIND)
+    h.reads("on")
+    h.ends(3)
+    assert h.query() == "search prompts: on" && h.boxed() == "› one"
+    h.reads("\u{1b}[<64;5;5M")
+    assert h.query() == "search prompts: on"
+    // Escape ends the search first, and the turn goes on.
+    h.sent.clear()
+    h.reads(ESC)
+    assert h.query().is_empty() && h.sent.is_empty()
+}
+
+test "search: under the shortcuts ctrl+r does nothing, and an open search hears no key" {
+    let h = asked_before(["one"])
+    h.reads("?")
+    h.reads(FIND)
+    assert h.w.search.is_none() && h.w.is_help
+    h.reads(ESC)
+    h.reads(FIND)
+    h.reads("on")
+    h.w.is_help = true
+    h.frame()
+    h.reads("e")
+    h.w.is_help = false
+    h.frame()
+    assert h.query() == "search prompts: on"
+}
+
+test "search: with a picker behind the shortcuts `!` begins no command, and backspace ends none" {
+    let h = hand(80, 24)
+    h.reads("/model\r")
+    assert h.w.picker.is_some()
+    h.w.is_help = true
+    h.frame()
+    h.reads("!")
+    assert !h.w.is_bash && h.draft().is_empty()
+    h.w.is_bash = true
+    h.reads("\u{7f}")
+    assert h.w.is_bash
+}
+
+test "search: ctrl+c with something selected ends the search and copies nothing again" {
+    let h = asked_before(["one"])
+    h.replies("first words here")
+    h.drags("words", "here")
+    h.reads(FIND)
+    h.copied = ""
+    h.drags("first", "words")
+    h.copied = ""
+    assert h.w.has_selected() && h.w.search.is_some()
+    h.reads(CTRL_C)
+    assert h.w.search.is_none() && h.copied.is_empty() && h.w.has_selected()
+}
+
+test "search: a file gives its keys to others, and one that is nobody's does nothing in it" {
+    let h = asked_before(["one", "one more"], r#"{"context":"Global","bindings":{"ctrl+r":null,"ctrl+t":"history:search"}},{"context":"HistorySearch","bindings":{"tab":null,"ctrl+r":null,"ctrl+n":"historySearch:next","ctrl+y":"historySearch:accept"}}"#)
+    h.reads(FIND)
+    assert h.w.search.is_none()
+    h.reads("\u{14}")
+    h.reads("one")
+    h.reads("\t")
+    assert h.query() == "search prompts: one" && h.boxed() == "› one more"
+    h.reads("\u{e}")
+    assert h.boxed() == "› one"
+    h.reads("\u{19}")
+    assert h.query().is_empty() && h.draft() == "one"
+}

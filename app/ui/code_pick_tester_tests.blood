@@ -1,0 +1,47 @@
+namespace chord.ui
+
+test "code pick: a new exact match wins over a growing prefix with or without a frame" {
+    for drawn in [true, false] {
+        let h = hand(120, 40)
+        h.reads("go\r")
+        h.replies("    git status")
+        h.reads(PICK)
+        assert h.shows(HINT)
+        let more = " --short\n\n```sh\ngit status\n```"
+        if drawn {
+            h.replies(more)
+        } else {
+            let update = "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(more)}}}"
+            let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}"] }], h.now())
+        }
+        h.reads("c")
+        assert h.copied == "git status" && h.w.picked.is_none()
+    }
+}
+
+test "code pick: a quoted block survives a resize and a new reply chunk, and copies source without the frame" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.replies("> ```\n> 漢e\u{301}👩‍💻  \n> \n> next\n> ```")
+    h.reads("draft")
+    h.reads(PICK)
+    assert h.shows(HINT)
+    h.a.resize(80, 24)
+    h.frame()
+    h.replies("\n\n```\nnewer\n```")
+    h.reads("c")
+    assert h.copied == "漢e\u{301}👩‍💻  \n\nnext"
+    assert h.draft() == "draft" && !h.w.has_selected() && h.w.picked.is_none()
+}
+
+test "code pick: a pending request keeps its choice while a quoted block is copied" {
+    let h = abc(80, 24)
+    h.asks(7, "Run")
+    h.reads(DOWN)
+    h.sent.clear()
+    h.reads("${PICK}c")
+    assert h.copied == "code of c" && h.answers() == ""
+    assert h.w.chosen == 1 && h.w.picked.is_none()
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\""
+}

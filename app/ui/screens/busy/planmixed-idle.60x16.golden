@@ -1,0 +1,39 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › plan:mixed hold
+   ⎿  Interrupted by user
+
+  Plan · 7 of 12 done
+  ⎿  … 2 done
+     ☐ Build the first part
+     ☒ Test it
+     … +8 more
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+4:3-4 - - dim
+4:6-25 #ff6b80
+6:2-21 - - dim
+7:2-13 - - dim
+9:5-6 - - dim
+9:7-14 - - dim+strike
+10:5-14 - - dim
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

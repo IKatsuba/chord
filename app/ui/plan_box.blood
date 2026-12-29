@@ -1,0 +1,164 @@
+/// The box that an agent's plan is put to the person in, as in the Dart app: whose plan it is, what to do with it, and a note that goes with
+/// keeping on planning. It stands above the prompt, which stays in sight; the plan itself is in the transcript, under its call.
+namespace chord.ui
+
+/// What the person writes beside a plan, typed at its end.
+struct PlanNote {
+    wait: u64
+    text: str = ""
+    /// The row that the page keys went to; none follows the end. It is kept where the room for it changes, and counts only as far as the note goes.
+    top: Option<u64> = .None
+    /// Its rows in the room that the last frame had for them.
+    band: cellkit.Band = cellkit.Band {}
+}
+
+/// The rows of the box that stay, besides what wraps: its edges, the heading and the blank ones.
+priv const PLAN_CHROME: u64 = 6
+
+/// The place of `No, keep planning`, which the note goes with.
+const KEEP_PLANNING: u64 = 1
+
+fn PlanNote.insert(mut n: PlanNote, text: str) {
+    n.text.push(text)
+    n.top = .None
+}
+
+/// Takes away the last character, the last word or all of it.
+fn PlanNote.edit(mut n: PlanNote, edit: Edit) {
+    let was = n.text.len()
+    n.text = match edit {
+        .Delete(.WordLeft) => chord.forms.less_word(n.text),
+        .Delete(.LineStart) => "",
+        .Delete(_) => n.text[..n.text.floor_char_boundary(n.text.len().saturating_sub(1))].clone(),
+        .Go(_) | .Undo | .Redo | .All => n.text.clone(),
+    }
+    if n.text.len() != was { n.top = .None }
+}
+
+/// The next key of the same read goes on from here.
+fn PlanNote.page(mut n: PlanNote, is_up: bool) {
+    n.band = cellkit.band(n.band.total, n.band.room, n.band.step(.Page, is_up))
+    n.top = .Some(n.band.top)
+}
+
+/// What an option means, with what the person wrote.
+fn PlanNote.answer(n: PlanNote, plan: chord.acp.Plan, at: u64) -> chord.acp.PlanAnswer {
+    let options = plan.options()
+    if at >= options.len() { return .Cancelled }
+    match plan.chosen(.Some(options[at].0.clone())) {
+        .Kept { .. } => {
+            let words = chord.host.trimmed(n.text)
+            .Kept { note: if words.is_empty() { .None } else { .Some(words) } }
+        },
+        other => other,
+    }
+}
+
+/// The keys of the note, besides those that move and answer. Down goes on to the list of agents, where there is one.
+fn note_keys(has_list: bool) -> Vec<(str, Action)> {
+    let out: Vec<(str, Action)> = [("up", .ChoiceUp), ("enter", .Choose), ("ctrl+w", .Note(.Delete(.WordLeft))), ("ctrl+u", .Note(.Delete(.LineStart)))]
+    if has_list { out.push(("down", .ChoiceDown)) }
+    for key in ["backspace", "shift+backspace", "alt+backspace", "ctrl+backspace", "cmd+backspace"] { out.push((key.clone(), .Note(.Delete(.Left)))) }
+    out
+}
+
+/// The plan that the request in front puts.
+fn plan_in(s: chord.session.Session, asked: Option<u64>) -> Option<chord.acp.Plan> { if s.waits[asked?].of is .Plan { plan } { .Some(plan.clone()) } else { .None } }
+
+/// Whether the keys are on the note of the plan in front: nothing lies over it, and the person has seen it.
+fn Window.is_on_plan_note(w: Window) -> bool {
+    let .Some(i) = w.heard_by() else { return false }
+    w.app.sessions[w.here()].waits[i].of is .Plan { .. } && !w.is_covered() && w.plan_note.is_some() && w.chosen == choices(w.app.sessions[w.here()].waits[i])
+}
+
+/// Whether the page keys are the note's: only while the keys are on it and it is higher than its room.
+fn Window.pages_note(w: Window) -> bool { w.is_on_plan_note() && (if w.plan_note is .Some(n) { n.band.overflows() } else { false }) }
+
+/// The note in rows of `width` cells, which break at its blanks and leave none there. The blanks typed last stay, and there is a cell for the
+/// caret after them: a full row leaves it one of its own.
+fn note_rows(note: str, width: u64) -> Vec<str> {
+    if note.is_empty() { return [""] }
+    let room = std.num.max(width, 1)
+    let rows = cellkit.width.wrapped(note, room)
+    let last = "${rows.try_pop() ?? ""}${note[chord.json.trimmed_end(note).len()..]}"
+    if cells.across(last) < room { rows.push(move last) } else {
+        rows.push(chord.json.trimmed_end(last))
+        rows.push("")
+    }
+    rows
+}
+
+/// Text with each run of blanks as one.
+fn with_single_blanks(text: str) -> str {
+    let out = ""
+    let is_blank = false
+    for c in text.chars() {
+        let was = is_blank
+        is_blank = chord.json.is_blank(c)
+        if is_blank { if !was { out.push(" ") } } else { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+/// Lays the box out in `width` cells of a window of `rows`, of which `room` are left to it. Only the note gives way, down to one row.
+fn Ask.of_plan(agent: str, wait: u64, plan: chord.acp.Plan, mut n: PlanNote, look: Look, width: u64, rows: u64, room: u64, chosen: u64, grip: Grip, keys: Keys) -> Ask {
+    let has_keys = !grip.is_held
+    let q = Ask { wait, has_keys: grip.is_here(), width, over: 0 }
+    q.title.text(cellkit.Styled.of("Approve Plan", bold(look.permission)), width)
+    let more = q.title.len() - 1
+    q.band = cellkit.band(more, more, 0)
+    let options = plan.options()
+    let is_on_note = chosen >= options.len()
+    let has_plan = !chord.json.trimmed(plan.overview ?? "").is_empty() || !chord.json.trimmed(plan.plan ?? "").is_empty()
+    let all = cellkit.Rows {}
+    all.row()
+    all.text(cellkit.Styled.of("$agent ${if has_plan { "has a plan" } else { "has written no plan" }}. Do you want to proceed?"), width)
+    // Grok's first has words of its own here, and what a client is asked has not.
+    choice_rows(mut all, [if plan.is_grok && each.1 == options[0].1 { "Yes, start implementing" } else { each.1.clone() } for each in options], has_keys, chosen, look, width, .{ wrap: .None }, !grip.is_away)
+    all.row()
+    let hint = cellkit.Rows {}
+    hint.text(cellkit.Styled.of(if grip.is_away { " " } else if is_on_note { "Enter to keep planning with this note · ↑ to the options · Esc to keep planning" } else { "Enter to pick · 1–${options.len()} · ↑↓ to move · Esc to keep planning" }, look.dim), width)
+    // Its edges, the heading and the two blank rows after this.
+    let stays = PLAN_CHROME - 2 + more + all.len() + hint.len()
+    let most = std.num.max(std.num.min(rows / 2, room.saturating_sub(stays)), 1)
+    let inner = std.num.max(width.saturating_sub(8), 1)
+    n.lay(mut all, agent, is_on_note && has_keys, grip.is_away, inner, most, look, keys)
+    all.row()
+    all.nest(hint, .{})
+    q.foot = move all
+    q
+}
+
+priv fn PlanNote.lay(mut n: PlanNote, mut r: cellkit.Rows, agent: str, is_lit: bool, is_away: bool, width: u64, room: u64, look: Look, keys: Keys) {
+    let has_caret = is_lit && !is_away
+    let lead = cellkit.Styled.of(if has_caret { "❯ " } else { "  " }, look.permission)
+    lead.push(NOTE, if is_lit { bold(look.permission) } else { tui.Style {} })
+    let after = cellkit.Styled.of(" ".repeat(8))
+    let flow = cellkit.Flow { wrap: .None }
+    let lines = note_rows(n.text, width)
+    let whole = lines.len()
+    // One row has no room for a rule: what is out of sight is said beside it, in cells that the row leaves free.
+    let is_counted = room <= 1 && whole > 1
+    if is_counted { lines = note_rows(n.text, width.saturating_sub(count_room(whole) + 1)) }
+    n.band = cellkit.band(lines.len(), room, n.top ?? lines.len())
+    let band = n.band
+    if n.text.is_empty() {
+        let line = cellkit.Styled {}
+        if has_caret { line.push(" ", .{ reverse: true }); line.push(" ") } else if is_lit { line.push("  ") }
+        line.push("Tell $agent what to change, sent with ${KEEP_PLANNING + 1} (optional)", look.dim)
+        return r.text(line, if is_lit { width + 8 } else { width + 7 }, lead, after, .{ wrap: .None, cut: .EndAsIs })
+    }
+    if band.above { r.text(cellkit.Styled.of(rule("↑", band.top, "above", if is_lit { keys.page_up } else { "" }, width), look.dim), width + 8, lead, after, flow) }
+    for i in band.top..band.top + band.shown {
+        let line = cellkit.Styled.of(lines[i])
+        if has_caret && i + 1 == lines.len() { line.push(" ", .{ reverse: true }) }
+        if is_counted {
+            let words = count_of(band.top, band.hidden_below())
+            let used = cells.across(lines[i]) + (if has_caret && i + 1 == lines.len() { 1 } else { 0 })
+            line.push(" ".repeat(width.saturating_sub(used + cells.across(words))))
+            line.push(words, look.dim)
+        }
+        r.text(line, width + 8, if i == band.top && !band.above { lead } else { after }, after, flow)
+    }
+    if band.below { r.text(cellkit.Styled.of(rule("↓", band.hidden_below(), "below", if is_lit { keys.page_down } else { "" }, width), look.dim), width + 8, after, after, flow) }
+}

@@ -1,0 +1,43 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄
+ ▄▀▀▀
+ ▀▀
+
+ › pl
+   an
+   :
+   mi
+   xe
+   d
+   ho
+   ld
+
+ ›››
+  ⎿
+     ☐
+     ☒
+     ◐
+     ☒
+
+
+╭────╮
+╰────╯
+
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+4:1-2 - - dim
+14:2-3 - - dim
+16:5-6 - - dim
+17:5-6 - - bold
+18:5-6 - - dim
+21:0-6 p244
+22:0-6 p244

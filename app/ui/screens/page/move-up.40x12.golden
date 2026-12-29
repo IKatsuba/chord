@@ -1,0 +1,25 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+    ↑ 3.  claude · Claude Agent
+  ❯   4.  cline · Cline
+    ↓ 5.  codebuddy-co...odebuddy Code
+      … +22 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+4:4-5 - - dim
+4:17-31 - - dim
+5:2-15 #b1b9f9
+5:16-23 #b1b9f9 - dim
+6:4-5 - - dim
+6:25-38 - - dim
+7:6-16 - - dim
+9:2-37 - - dim
+10:2-24 - - dim

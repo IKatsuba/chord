@@ -1,0 +1,1076 @@
+case 1
+size 2..2 "ab"
+group 2..2 "ab"
+paste 3..3 "abc"
+paste 4..4 "abcd"
+group 4..4 "abcd"
+paste 5..5 "abcde"
+paste 6..6 "abcdef"
+key 4..4 "abcd"
+key 2..2 "ab"
+key 4..4 "abcd"
+group 4..4 "abcd"
+key 6..6 "abcdef"
+paste 7..7 "abcdefg"
+paste 8..8 "abcdefgh"
+key 7..7 "abcdefg"
+  0 above, 0 below, caret at 3, 1
+"abcd " 4x1 1x
+"efg  " 3x1 2x
+case 2
+size 10..10 "snake_case"
+key 10..10 "snake_case" edge
+key 10..10 "snake_case"
+key 10..10 "snake_case" edge
+key 10..10 "snake_case"
+paste 17..17 "snake_caseñandú"
+key 17..17 "snake_caseñandú" edge
+key 17..17 "snake_caseñandú"
+key 17..17 "snake_caseñandú"
+key 10..10 "snake_case"
+set 13..13 "f(g)\n漢字 \n"
+key 13..13 "f(g)\n漢字 \n"
+key 13..13 "f(g)\n漢字 \n"
+key 12..12 "f(g)\n漢字 \n"
+key 13..13 "f(g)\n漢字 \n"
+key 13..13 "f(g)\n漢字 \n" edge
+key 13..13 "f(g)\n漢字 \n"
+key 12..12 "f(g)\n漢字 \n"
+key 12..12 "f(g)\n漢字 \n"
+size 12..12 "f(g)\n漢字 \n"
+key 12..12 "f(g)\n漢字 \n"
+key 4..4 "f(g)\n漢字 \n"
+set 20..20 "漢字    \n🇪🇸 "
+key 3..3 "漢字    \n🇪🇸 "
+key 3..3 "漢字    \n🇪🇸 "
+  0 above, 0 below, caret at 2, 0
+"漢字          " 8x1 6x
+"🇪🇸            " 3x1 11x
+case 3
+size 18..18 "a界é👩‍💻"
+  4 above, 0 below, caret at 0, 0
+"  " 2x
+group 18..18 "a界é👩‍💻"
+  4 above, 0 below, caret at 0, 0
+"  " 2x
+whole 1..1 "a畀é👩‍💻"
+  1 above, 3 below, caret at 0, 0
+"  " 1x1 1x
+at 1..0 "a畀é👩‍💻"
+  0 above, 4 below, caret at 0, 0
+"a " 1x1/3 1x
+paste 8..8 "🇪🇸畀é👩‍💻"
+  1 above, 3 below, caret at 0, 0
+"  " 1x1 1x
+size 8..8 "🇪🇸畀é👩‍💻"
+  0 above, 1 below, caret at 2, 0
+whole 14..14 "🇪🇸畀é\n👩‍💻"
+  0 above, 2 below, caret at 5, 0
+size 14..14 "🇪🇸畀é\n👩‍💻"
+  0 above, 0 below, caret at 5, 0
+"🇪🇸畀é    " 5x1 4x
+"👩‍💻       " 2x1 7x
+key 18..18 "a界é👩‍💻"
+  0 above, 0 below, caret at 6, 0
+"a界é👩‍💻   " 6x1 3x
+key 14..14 "🇪🇸畀é\n👩‍💻"
+  0 above, 0 below, caret at 5, 0
+"🇪🇸畀é    " 5x1 4x
+"👩‍💻       " 2x1 7x
+key 18..18 "a界é👩‍💻"
+  0 above, 0 below, caret at 6, 0
+"a界é👩‍💻   " 6x1 3x
+whole 0..0 "a界é👩‍💻"
+  0 above, 0 below, caret at 0, 0
+"a界é👩‍💻   " 6x1 3x
+key 14..14 "🇪🇸畀é\n👩‍💻"
+  0 above, 0 below, caret at 5, 0
+"🇪🇸畀é    " 5x1 4x
+"👩‍💻       " 2x1 7x
+  0 above, 0 below, caret at 5, 0
+"🇪🇸畀é    " 5x1 4x
+"👩‍💻       " 2x1 7x
+case 4
+size 3..3 "abc"
+key 0..3 "abc"
+paste 26..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 0..0 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 0..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 3..3 "abc"
+key 26..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 26..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 26..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+key 0..0 ""
+key 26..26 "\u001b]8;;url\u0007👩‍💻\u001b]8;;\u0007"
+  0 above, 1 below, caret at 13, 0
+case 5
+size 20..20 "12345678901234567890"
+whole 0..0 "x"
+key 20..20 "12345678901234567890"
+whole 8..8 "abcdefghijklmnopq"
+key 13..13 "abcdefghijklmnopq"
+  0 above, 1 below, caret at 3, 2
+"abcde " 5x1 1x
+"fghij " 5x1 1x
+"klmno " 5x1 1x
+case 6
+size 7..7 "‌b界"
+key 7..7 "‌b界"
+paste 24..24 "‌b界💻界\u001b[31mᆨ"
+key 0..24 "‌b界💻界\u001b[31mᆨ"
+key 24..24 "‌b界💻界\u001b[31mᆨ"
+key 24..18 "‌b界💻界\u001b[31mᆨ"
+key 24..19 "‌b界💻界\u001b[31mᆨ"
+key 24..24 "‌b界💻界\u001b[31mᆨ"
+key 24..21 "‌b界💻界\u001b[31mᆨ"
+key 0..0 "ᆨ"
+key 0..0 "ᆨ" edge
+key 0..0 ""
+size 0..0 ""
+key 0..0 ""
+paste 15..15 "‌؀‍्​\t"
+size 15..15 "‌؀‍्​\t"
+key 15..15 "‌؀‍्​\t"
+paste 17..17 "‌؀‍्​\t\n\u0000"
+paste 35..35 "‌؀‍्​\t\n\u0000\u0000\n👩🏽््"
+key 18..18 "‌؀‍्​\t\n\u0000\u0000\n👩🏽््"
+paste 32..32 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩🏽््"
+paste 37..37 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩\n👩🏽््"
+paste 52..52 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽््"
+key 52..63 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽््"
+key 52..63 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽््"
+key 63..63 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽््"
+key 63..63 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽््"
+paste 84..84 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽\n\u001b[31mᅡ‌्््"
+key 84..69 "‌؀‍्​\t\n\u0000\u0000 \n\u0000🏽 ؀\n👩 \u0000👩💻 \n👩🏽\n\u001b[31mᅡ‌्््"
+  8 above, 0 below, caret at 0, 1
+"     " 5x
+"ᅡ‌्््    " 1x1/3 4x
+case 7
+size 1..1 "a"
+  0 above, 0 below, caret at 1, 0
+"a        " 1x1 8x
+group 1..1 "a"
+  0 above, 0 below, caret at 1, 0
+"a        " 1x1 8x
+paste 2..2 "ab"
+  0 above, 0 below, caret at 2, 0
+"ab       " 2x1 7x
+set 5..5 "draft"
+  0 above, 0 below, caret at 5, 0
+"draft    " 5x1 4x
+whole 1..1 "first"
+  0 above, 0 below, caret at 1, 0
+"first    " 5x1 4x
+paste 2..2 "f!irst"
+  0 above, 0 below, caret at 2, 0
+"f!irst   " 6x1 3x
+group 2..2 "f!irst"
+  0 above, 0 below, caret at 2, 0
+"f!irst   " 6x1 3x
+key 2..2 "f!irst"
+  0 above, 0 below, caret at 2, 0
+"f!irst   " 6x1 3x
+key 2..2 "f!irst"
+  0 above, 0 below, caret at 2, 0
+"f!irst   " 6x1 3x
+group 2..2 "f!irst"
+  0 above, 0 below, caret at 2, 0
+"f!irst   " 6x1 3x
+set 5..5 "draft"
+  0 above, 0 below, caret at 5, 0
+"draft    " 5x1 4x
+paste 6..6 "draft?"
+  0 above, 0 below, caret at 6, 0
+"draft?   " 6x1 3x
+paste 7..7 "draft?!"
+  0 above, 0 below, caret at 7, 0
+"draft?!  " 7x1 2x
+key 5..5 "draft"
+  0 above, 0 below, caret at 5, 0
+"draft    " 5x1 4x
+key 7..7 "draft?!"
+  0 above, 0 below, caret at 7, 0
+"draft?!  " 7x1 2x
+  0 above, 0 below, caret at 7, 0
+"draft?!  " 7x1 2x
+case 8
+size 3..3 "to "
+key 3..3 "to " edge
+key 3..3 "to " edge
+paste 4..4 "to \n"
+key 4..4 "to \n" edge
+key 4..4 "to \n" sent
+key 4..4 "to \n"
+key 3..3 "to "
+key 3..3 "to "
+key 0..0 "to "
+key 0..0 ""
+key 0..0 "" edge
+paste 3..3 "..."
+paste 7..7 "...世 "
+key 7..7 "...世 " edge
+key 7..7 "...世 " edge
+key 7..7 "...世 " edge
+paste 7..7 "...世 "
+key 7..7 "...世 " edge
+key 7..7 "...世 " edge
+key 8..8 "...世 \n"
+key 8..8 "...世 \n" edge
+key 8..8 "...世 \n"
+key 7..7 "...世 "
+at 7..7 "...世 "
+  0 above, 0 below, caret at 6, 0
+"...世    " 6x1 3x
+case 9
+size 27..27 "a ,世🇪🇸\nsnake_case \\"
+  1 above, 0 below, caret at 4, 1
+"snake_ca " 8x1 1x
+"se \\     " 4x1 5x
+group 27..27 "a ,世🇪🇸\nsnake_case \\"
+  1 above, 0 below, caret at 4, 1
+"snake_ca " 8x1 1x
+"se \\     " 4x1 5x
+key 27..27 "a ,世🇪🇸\nsnake_case \\"
+  1 above, 0 below, caret at 4, 1
+"snake_ca " 8x1 1x
+"se \\     " 4x1 5x
+key 27..27 "a ,世🇪🇸\nsnake_case \\"
+  1 above, 0 below, caret at 4, 1
+"snake_ca " 8x1 1x
+"se \\     " 4x1 5x
+whole 4..4 "\n\nto"
+  1 above, 0 below, caret at 2, 1
+"         " 9x
+"to       " 2x1 7x
+paste 7..7 "\n\ntoé"
+  1 above, 0 below, caret at 3, 1
+"         " 9x
+"toé      " 3x1 6x
+group 7..7 "\n\ntoé"
+  1 above, 0 below, caret at 3, 1
+"         " 9x
+"toé      " 3x1 6x
+key 7..1 "\n\ntoé"
+  1 above, 0 below, caret at 0, 0
+"         " 9x
+"toé      " 3x1/3 6x
+key 1..1 "\n\ntoé"
+  1 above, 0 below, caret at 0, 0
+"         " 9x
+"toé      " 3x1 6x
+key 1..0 "\n\ntoé"
+  0 above, 1 below, caret at 0, 0
+"         " 9x
+"         " 9x
+paste 27..27 "ñandú ñandú snake_case \ntoé"
+  1 above, 1 below, caret at 7, 1
+"ndú snak " 8x1 1x
+"e_case   " 7x1 2x
+key 27..26 "ñandú ñandú snake_case \ntoé"
+  1 above, 1 below, caret at 6, 1
+"ndú snak " 8x1 1x
+"e_case   " 6x1 1x1/3 2x
+at 28..28 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 0, 1
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+key 27..27 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 7, 0
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+group 27..27 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 7, 0
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+key 27..27 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 7, 0
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+key 27..27 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 7, 0
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+paste 41..41 "ñandú ñandú snake_case 🇪🇸éx.y\ntoé"
+  2 above, 1 below, caret at 6, 1
+"e_case   " 7x1 2x
+"🇪🇸éx.y   " 6x1 3x
+key 41..41 "ñandú ñandú snake_case 🇪🇸éx.y\ntoé" sent
+  2 above, 1 below, caret at 6, 1
+"e_case   " 7x1 2x
+"🇪🇸éx.y   " 6x1 3x
+key 41..41 "ñandú ñandú snake_case 🇪🇸éx.ytoé"
+  2 above, 1 below, caret at 6, 1
+"e_case   " 7x1 2x
+"🇪🇸éx.yto " 8x1 1x
+key 41..41 "ñandú ñandú snake_case 🇪🇸éx.ytoé"
+  2 above, 1 below, caret at 6, 1
+"e_case   " 7x1 2x
+"🇪🇸éx.yto " 8x1 1x
+key 27..27 "ñandú ñandú snake_case \ntoé"
+  2 above, 0 below, caret at 7, 0
+"e_case   " 7x1 2x
+"toé      " 3x1 6x
+key 19..19 "ñandú ñandú snake_case \ntoé"
+  1 above, 1 below, caret at 7, 0
+"ndú snak " 8x1 1x
+"e_case   " 7x1 2x
+key 0..0 "\n\ntoé"
+  0 above, 1 below, caret at 0, 0
+"         " 9x
+"         " 9x
+group 0..0 "\n\ntoé"
+  0 above, 1 below, caret at 0, 0
+"         " 9x
+"         " 9x
+  0 above, 1 below, caret at 0, 0
+"         " 9x
+"         " 9x
+case 10
+size 0..0 ""
+paste 8..8 "word é"
+paste 9..9 "word é\n"
+key 8..8 "word é\n"
+key 3..3 "word é\n"
+key 4..4 "wor\nd é\n"
+size 4..4 "wor\nd é\n"
+paste 4..4 "wor\nd é\n"
+key 4..4 "wor\n é\n"
+key 4..4 "wor\n é\n"
+key 5..5 "wor\n é\n"
+at 5..9 "wor\n é\n"
+key 5..8 "wor\n é\n"
+key 5..9 "wor\n é\n"
+set 14..14 "  f(g) , \nword"
+key 10..10 "  f(g) , \n"
+key 9..9 "  f(g) , "
+key 9..9 "  f(g) , " edge
+key 9..9 "  f(g) , "
+key 8..8 "  f(g) , "
+paste 8..8 "  f(g) , "
+key 8..8 "  f(g) , "
+size 8..8 "  f(g) , "
+key 7..7 "  f(g) , "
+paste 27..27 "  f(g) 世f(g) 漢字to \n\n , "
+  0 above, 0 below, caret at 1, 2
+"  f(g) 世f(g) 漢字to           " 21x1 10x
+"                               " 31x
+" ,                             " 3x1 28x
+case 11
+size 11..11 "क्\nकx"
+  0 above, 0 below, caret at 2, 1
+"क्                                                                                " 1x1 80x
+"कx                                                                               " 2x1 79x
+at 6..6 "क्\nकx"
+  0 above, 0 below, caret at 1, 0
+"क्                                                                                " 1x1 80x
+"कx                                                                               " 2x1 79x
+key 9..9 "क्कx"
+  0 above, 0 below, caret at 1, 0
+"क्कx                                                                               " 2x1 79x
+key 9..0 "क्कx"
+  0 above, 0 below, caret at 0, 0
+"क्कx                                                                               " 1x1/3 1x1 79x
+key 6..6 "क्\nकx"
+  0 above, 0 below, caret at 1, 0
+"क्                                                                                " 1x1 80x
+"कx                                                                               " 2x1 79x
+key 0..0 "क्कx"
+  0 above, 0 below, caret at 0, 0
+"क्कx                                                                               " 2x1 79x
+key 0..9 "क्कx"
+  0 above, 0 below, caret at 1, 0
+"क्कx                                                                               " 1x1/3 1x1 79x
+key 0..0 "x"
+  0 above, 0 below, caret at 0, 0
+"x                                                                                " 1x1 80x
+key 9..9 "क्कx"
+  0 above, 0 below, caret at 1, 0
+"क्कx                                                                               " 2x1 79x
+  0 above, 0 below, caret at 1, 0
+"क्कx                                                                               " 2x1 79x
+case 12
+size 3..3 "abc"
+  0 above, 1 below, caret at 3, 0
+key 0..3 "abc"
+  0 above, 1 below, caret at 3, 0
+paste 12..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+key 0..0 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 0, 0
+key 0..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+key 3..3 "abc"
+  0 above, 1 below, caret at 3, 0
+key 12..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+key 12..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+key 12..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+key 0..0 ""
+  0 above, 1 below, caret at 0, 0
+key 12..12 "\u001b[31mred\u001b[0m"
+  0 above, 1 below, caret at 10, 0
+  0 above, 1 below, caret at 10, 0
+case 13
+size 3..3 "ab!"
+  0 above, 0 below, caret at 3, 0
+"ab!      " 3x1 6x
+at 1..1 "ab!"
+  0 above, 0 below, caret at 1, 0
+"ab!      " 3x1 6x
+paste 4..4 "a؀b!"
+  0 above, 0 below, caret at 2, 0
+"a؀b!      " 3x1 6x
+key 4..1 "a؀b!"
+  0 above, 0 below, caret at 1, 0
+"a؀b!      " 1x1 1x1/3 1x1 6x
+key 1..1 "ab!"
+  0 above, 0 below, caret at 1, 0
+"ab!      " 3x1 6x
+key 1..1 "a؀b!"
+  0 above, 0 below, caret at 1, 0
+"a؀b!      " 3x1 6x
+key 0..0 "a؀b!"
+  0 above, 0 below, caret at 0, 0
+"a؀b!      " 3x1 6x
+key 0..0 "؀b!"
+  0 above, 0 below, caret at 0, 0
+"؀b!       " 2x1 7x
+key 0..0 "a؀b!"
+  0 above, 0 below, caret at 0, 0
+"a؀b!      " 3x1 6x
+key 0..0 "؀b!"
+  0 above, 0 below, caret at 0, 0
+"؀b!       " 2x1 7x
+  0 above, 0 below, caret at 0, 0
+"؀b!       " 2x1 7x
+case 14
+size 4..4 "👩"
+  0 above, 0 below, caret at 2, 0
+"👩   " 2x1 3x
+at 4..4 "👩"
+  0 above, 0 below, caret at 2, 0
+"👩   " 2x1 3x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"     " 5x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"     " 5x
+paste 3..3 "ः"
+  0 above, 0 below, caret at 1, 0
+"ः    " 1x1 4x
+key 0..3 "ः"
+  0 above, 0 below, caret at 1, 0
+"ः    " 1x1/3 4x
+key 0..3 "ः"
+  0 above, 0 below, caret at 1, 0
+"ः    " 1x1/3 4x
+at 3..3 "ः"
+  0 above, 0 below, caret at 1, 0
+"ः    " 1x1 4x
+paste 6..6 "ः️"
+  0 above, 0 below, caret at 2, 0
+"ः️   " 2x1 3x
+key 7..7 "ः️\n"
+  0 above, 0 below, caret at 0, 1
+"ः️   " 2x1 3x
+"     " 5x
+key 7..7 "ः️\n"
+  0 above, 0 below, caret at 0, 1
+"ः️   " 2x1 3x
+"     " 5x
+key 0..0 "ः️\n"
+  0 above, 0 below, caret at 0, 0
+"ः️   " 2x1 3x
+"     " 5x
+size 0..0 "ः️\n"
+  0 above, 2 below, caret at 0, 0
+key 7..7 "ः️\n"
+  0 above, 2 below, caret at 0, 1
+paste 28..28 "ः️\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 11, 1
+key 0..0 "ः️\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 0, 0
+key 0..0 "\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 0, 0
+key 0..0 "\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 0, 0
+key 1..1 "\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 0, 1
+key 18..18 "\nᅡ ️👩界\t🇸"
+  0 above, 2 below, caret at 9, 1
+paste 21..21 "\nᅡ ️👩界\t​🇸"
+  0 above, 2 below, caret at 9, 1
+key 22..22 "\nᅡ ️👩界\t​\n🇸"
+  0 above, 3 below, caret at 0, 2
+paste 37..37 "\nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 8, 2
+key 37..37 "\nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 8, 2
+key 37..29 "\nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 6, 2
+at 0..0 "\nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 0, 0
+paste 15..15 "́b\t\u001b[31m्‍\nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 10, 0
+paste 18..18 "́b\t\u001b[31m्‍ \nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 10, 0
+key 18..18 "́b\t\u001b[31m्‍ \nᅡ ️👩界\t​\nb\tᅡ🇪🇸"
+  0 above, 3 below, caret at 10, 0
+  0 above, 3 below, caret at 10, 0
+case 15
+size 7..7 "ᄀᆨ!"
+at 3..3 "ᄀᆨ!"
+paste 9..9 "각!"
+key 9..0 "각!"
+key 3..3 "ᄀᆨ!"
+key 0..0 "각!"
+key 0..0 "각!"
+key 0..0 "!"
+key 0..0 "각!"
+key 0..0 "!"
+  0 above, 1 below, caret at 0, 0
+case 16
+size 20..20 "...​a ᄀa\tf(g) "
+key 20..20 "...​a ᄀa\tf(g) "
+key 19..19 "...​a ᄀa\tf(g) "
+size 19..19 "...​a ᄀa\tf(g) "
+key 17..17 "...​a ᄀa\tf(g) "
+key 17..18 "...​a ᄀa\tf(g) "
+key 0..20 "...​a ᄀa\tf(g) "
+key 18..18 "...​a ᄀa\tf(g) "
+key 18..18 "...​a ᄀa\tf(g) "
+paste 21..21 "...​a ᄀa\tf(gx.y) "
+paste 37..37 "...​a ᄀa\tf(gx.ysnake_case word,) "
+key 37..39 "...​a ᄀa\tf(gx.ysnake_case word,) "
+key 37..37 "...​a ᄀa\tf(gx.ysnake_case word,) "
+key 37..37 "...​a ᄀa\tf(gx.ysnake_case word,) "
+at 30..30 "...​a ᄀa\tf(gx.ysnake_case word,) "
+key 21..21 "...​a ᄀa\tf(gx.y) "
+key 0..0 ""
+key 0..0 ""
+paste 2..2 "\n "
+key 0..0 "\n "
+key 0..0 "\n "
+key 0..0 ""
+whole 0..0 ""
+key 0..0 "\n "
+group 0..0 "\n "
+  0 above, 0 below, caret at 0, 0
+"   " 3x
+"   " 1x1 2x
+case 17
+size 0..0 ""
+at 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+group 0..0 ""
+key 0..0 ""
+key 1..1 "\n"
+group 1..1 "\n"
+key 0..0 ""
+whole 0..0 ""
+group 0..0 ""
+key 0..0 ""
+key 0..0 ""
+paste 19..19 "👨‍👩‍👧 "
+at 19..19 "👨‍👩‍👧 "
+paste 19..19 "👨‍👩‍👧 "
+whole 21..21 "ñandú,\tsnake_case  ,word"
+group 21..21 "ñandú,\tsnake_case  ,word"
+group 21..21 "ñandú,\tsnake_case  ,word"
+key 19..19 "👨‍👩‍👧 "
+key 18..18 "👨‍👩‍👧 "
+group 18..18 "👨‍👩‍👧 "
+whole 2..2 "  "
+group 2..2 "  "
+  0 above, 1 below, caret at 2, 0
+case 18
+size 2..2 "  "
+  0 above, 1 below, caret at 2, 0
+key 2..2 "  "
+  0 above, 1 below, caret at 2, 0
+whole 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+at 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+key 9..9 "snake_cas"
+  0 above, 1 below, caret at 9, 0
+key 9..9 "snake_cas"
+  0 above, 1 below, caret at 9, 0
+key 9..9 "snake_cas"
+  0 above, 1 below, caret at 9, 0
+key 9..9 "snake_cas"
+  0 above, 1 below, caret at 9, 0
+group 9..9 "snake_cas"
+  0 above, 1 below, caret at 9, 0
+key 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+paste 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+key 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+key 10..10 "snake_case"
+  0 above, 1 below, caret at 10, 0
+key 10..9 "snake_case"
+  0 above, 1 below, caret at 9, 0
+paste 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+group 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+group 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+key 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+key 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+whole 21..21 "é  ñandúsnake_caseto"
+  0 above, 1 below, caret at 17, 0
+paste 39..39 "é  ñandúsnake_casé é ,ñandú42eto"
+  0 above, 1 below, caret at 29, 0
+key 17..17 "snake_cas\n漢字 "
+  0 above, 2 below, caret at 5, 1
+whole 13..13 "é  éañandúsnake_caseto"
+  0 above, 1 below, caret at 8, 0
+key 13..14 "é  éañandúsnake_caseto"
+  0 above, 1 below, caret at 9, 0
+key 13..14 "é  éañandúsnake_caseto"
+  0 above, 1 below, caret at 9, 0
+  0 above, 1 below, caret at 9, 0
+case 19
+size 63..63 "  \\toa\n \\42...é x.y42x.y 漢字 42 snake_casex.ysnake_case..."
+  0 above, 58 below, caret at 0, 57
+at 63..27 "  \\toa\n \\42...é x.y42x.y 漢字 42 snake_casex.ysnake_case..."
+  0 above, 58 below, caret at 0, 25
+key 27..27 "  \\toa\n \\42...é x.y42x.y "
+  0 above, 26 below, caret at 0, 25
+key 27..27 "  \\toa\n \\42...é x.y42x.y "
+  0 above, 26 below, caret at 0, 25
+key 27..27 "  \\toa\n \\42...é x.y42x.y "
+  0 above, 26 below, caret at 0, 25
+key 0..27 "  \\toa\n \\42...é x.y42x.y "
+  0 above, 26 below, caret at 0, 25
+key 7..7 "  \\toa\n"
+  0 above, 8 below, caret at 0, 7
+key 7..7 "  \\toa\n"
+  0 above, 8 below, caret at 0, 7
+paste 8..8 "  \\toa\n\\"
+  0 above, 9 below, caret at 0, 8
+key 8..8 "  \\toa\n\\"
+  0 above, 9 below, caret at 0, 8
+key 8..8 "  \\toa\n\\"
+  0 above, 9 below, caret at 0, 8
+paste 11..11 "  \\toa\n\\\t \\"
+  0 above, 12 below, caret at 0, 11
+at 11..11 "  \\toa\n\\\t \\"
+  0 above, 12 below, caret at 0, 11
+key 11..11 "  \\toa\n\\\t \\"
+  0 above, 12 below, caret at 0, 11
+key 8..8 "  \\toa\n\\"
+  0 above, 9 below, caret at 0, 8
+key 7..7 "  \\toa\n"
+  0 above, 8 below, caret at 0, 7
+key 7..7 "  \\toa\n"
+  0 above, 8 below, caret at 0, 7
+key 6..6 "  \\toa\n"
+  0 above, 8 below, caret at 0, 6
+key 5..5 "  \\toa\n"
+  0 above, 8 below, caret at 0, 5
+key 5..5 "  \\toa\n"
+  0 above, 8 below, caret at 0, 5
+key 5..0 "  \\toa\n"
+  0 above, 8 below, caret at 0, 0
+key 5..0 "  \\toa\n"
+  0 above, 8 below, caret at 0, 0
+key 5..0 "  \\toa\n"
+  0 above, 8 below, caret at 0, 0
+key 5..0 "  \\toa\n"
+  0 above, 8 below, caret at 0, 0
+key 5..7 "  \\toa\n"
+  0 above, 8 below, caret at 0, 7
+  0 above, 8 below, caret at 0, 7
+case 20
+size 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+at 99..21 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 99..0 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+paste 99..0 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+size 99..0 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 0..0 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú" edge
+key 0..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+key 0..99 "👨‍👩‍👧a word\t世,x.ya\n\n a\\a世  漢字a漢字 🇪🇸snake_case\t 🇪🇸 \n x.yñandú"
+paste 10..10 "snake_case"
+paste 27..27 "snake_casesnake_case漢字 "
+size 27..27 "snake_casesnake_case漢字 "
+key 0..27 "snake_casesnake_case漢字 "
+key 0..0 "snake_casesnake_case漢字 "
+paste 1..1 "\nsnake_casesnake_case漢字 "
+key 2..2 "\nsnake_casesnake_case漢字 "
+key 0..0 "nake_casesnake_case漢字 "
+key 0..0 "nake_casesnake_case漢字 "
+key 2..2 "\nsnake_casesnake_case漢字 "
+key 2..1 "\nsnake_casesnake_case漢字 "
+key 0..0 "\nsnake_casesnake_case漢字 "
+  0 above, 8 below, caret at 0, 0
+"    " 4x
+"sna " 3x1 1x
+"ke_ " 3x1 1x
+case 21
+size 61..61 "\t 42to snake_case tosnake_case🇪🇸tof(g)   ñandú漢字 "
+  0 above, 0 below, caret at 6, 6
+"     42t " 8x1 1x
+"o snake_ " 8x1 1x
+"case tos " 8x1 1x
+"nake_cas " 8x1 1x
+"e🇪🇸tof(g " 8x1 1x
+")   ñand " 8x1 1x
+"ú漢字    " 6x1 3x
+key 61..61 "\t 42to snake_case tosnake_case🇪🇸tof(g)   ñandú漢字 "
+  0 above, 0 below, caret at 6, 6
+"     42t " 8x1 1x
+"o snake_ " 8x1 1x
+"case tos " 8x1 1x
+"nake_cas " 8x1 1x
+"e🇪🇸tof(g " 8x1 1x
+")   ñand " 8x1 1x
+"ú漢字    " 6x1 3x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"         " 9x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"         " 9x
+paste 7..7 "世 ,42"
+  0 above, 0 below, caret at 6, 0
+"世 ,42   " 6x1 3x
+key 7..5 "世 ,42"
+  0 above, 0 below, caret at 4, 0
+"世 ,42   " 4x1 2x1/3 3x
+paste 23..23 "世 ,👨‍👩‍👧"
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+key 23..23 "世 ,👨‍👩‍👧"
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+paste 23..23 "世 ,👨‍👩‍👧"
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+key 23..23 "世 ,👨‍👩‍👧"
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+key 23..23 "世 ,👨‍👩‍👧" edge
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+group 23..23 "世 ,👨‍👩‍👧"
+  0 above, 0 below, caret at 6, 0
+"世 ,👨‍👩‍👧   " 6x1 3x
+key 5..5 "世 ,42"
+  0 above, 0 below, caret at 4, 0
+"世 ,42   " 6x1 3x
+key 7..7 "世 ,42"
+  0 above, 0 below, caret at 6, 0
+"世 ,42   " 6x1 3x
+group 7..7 "世 ,42"
+  0 above, 0 below, caret at 6, 0
+"世 ,42   " 6x1 3x
+key 7..7 "世 ,42" edge
+  0 above, 0 below, caret at 6, 0
+"世 ,42   " 6x1 3x
+key 5..5 "世 ,"
+  0 above, 0 below, caret at 4, 0
+"世 ,     " 4x1 5x
+whole 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"         " 9x
+group 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"         " 9x
+size 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"    " 4x
+size 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+group 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+group 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+group 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+  0 above, 0 below, caret at 0, 0
+"                               " 31x
+case 22
+size 0..0 ""
+key 0..0 ""
+group 0..0 ""
+key 0..0 ""
+group 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+whole 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+group 0..0 ""
+key 0..0 ""
+group 0..0 ""
+key 0..0 ""
+set 28..28 "éx.y      ᅡ ​  \u0001 ... \\"
+key 28..28 "éx.y      ᅡ ​  \u0001 ... \\"
+paste 33..33 "éx.y      ᅡ ​  \u0001 ... \\\t ᄀ"
+key 33..33 "éx.y      ᅡ ​  \u0001 ... \\\t ᄀ"
+key 33..33 "éx.y      ᅡ ​  \u0001 ... \\\t ᄀ" edge
+key 33..33 "éx.y      ᅡ ​  \u0001 ... \\\t ᄀ"
+key 0..0 "éx.y      ᅡ ​  \u0001 ... \\\t ᄀ"
+  0 above, 7 below, caret at 0, 0
+"éx. " 3x1 1x
+"y   " 3x1 1x
+"    " 3x1 1x
+case 23
+size 84..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 84..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 84..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 0..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 0..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+size 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+key 84..84 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 "
+key 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+key 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+key 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+key 85..85 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n"
+paste 86..86 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n\n"
+paste 89..89 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n\nx.y"
+at 89..52 "tosnake_casea asnake_caseñandú42👨‍👩‍👧 🇪🇸to🇪🇸42  🇪🇸 \n\nx.y"
+set 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+key 0..0 ""
+  0 above, 1 below, caret at 0, 0
+case 24
+size 22..22 "\n 👨‍👩‍👧 \n"
+  0 above, 5 below, caret at 0, 4
+key 22..22 "\n 👨‍👩‍👧 \n"
+  0 above, 5 below, caret at 0, 4
+group 22..22 "\n 👨‍👩‍👧 \n"
+  0 above, 5 below, caret at 0, 4
+whole 18..18 "👨‍👩‍👧"
+  0 above, 2 below, caret at 0, 1
+paste 18..18 "👨‍👩‍👧"
+  0 above, 2 below, caret at 0, 1
+key 18..18 "👨‍👩‍👧"
+  0 above, 2 below, caret at 0, 1
+key 18..18 "👨‍👩‍👧"
+  0 above, 2 below, caret at 0, 1
+key 18..18 "👨‍👩‍👧"
+  0 above, 2 below, caret at 0, 1
+whole 1..1 ","
+  0 above, 1 below, caret at 1, 0
+key 1..1 ","
+  0 above, 1 below, caret at 1, 0
+whole 10..10 "🇪🇸 ,"
+  0 above, 3 below, caret at 0, 2
+key 10..0 "🇪🇸 ,"
+  0 above, 3 below, caret at 0, 0
+key 10..0 "🇪🇸 ,"
+  0 above, 3 below, caret at 0, 0
+whole 10..10 "🇪🇸 ,"
+  0 above, 3 below, caret at 0, 2
+key 22..22 "\n 👨‍👩‍👧 \n"
+  0 above, 5 below, caret at 0, 4
+key 22..22 "\n 👨‍👩‍👧 \n"
+  0 above, 5 below, caret at 0, 4
+whole 20..20 "\n\n👨‍👩‍👧42世a"
+  0 above, 6 below, caret at 0, 3
+key 20..20 "\n\n👨‍👩‍👧42世a"
+  0 above, 6 below, caret at 0, 3
+at 20..22 "\n\n👨‍👩‍👧42世a"
+  0 above, 6 below, caret at 0, 4
+key 20..22 "\n\n👨‍👩‍👧42世a"
+  0 above, 6 below, caret at 0, 4
+key 20..22 "\n\n👨‍👩‍👧42世a"
+  0 above, 6 below, caret at 0, 4
+whole 14..14 "snake_casetoa  👨‍👩‍👧\\"
+  0 above, 10 below, caret at 0, 7
+group 14..14 "snake_casetoa  👨‍👩‍👧\\"
+  0 above, 10 below, caret at 0, 7
+key 14..0 "snake_casetoa  👨‍👩‍👧\\"
+  0 above, 10 below, caret at 0, 0
+at 14..34 "snake_casetoa  👨‍👩‍👧\\"
+  0 above, 10 below, caret at 1, 9
+  0 above, 10 below, caret at 1, 9
+case 25
+size 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42" edge
+key 107..107 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42\n"
+key 107..107 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42\n"
+key 107..107 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42\n"
+key 105..105 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42\n"
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42" sent
+paste 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+paste 111..111 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42word "
+key 111..111 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42word " edge
+key 111..111 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42word " edge
+key 111..111 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42word "
+key 101..101 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42word "
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 106..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 105..105 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 104..104 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+at 38..38 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 38..32 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 0..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 0..106 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+key 0..0 "ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+paste 2..2 "  ᄀ\\ \n é \n🇪ñandú🇪🇸\t漢字 ᅡto\t \n\n \\ñandúaa \n   snake_case\\ ñandú\u001b[0m \n🇪🇸 漢字42"
+  0 above, 5 below, caret at 2, 0
+"  ᄀ\\    " 6x1 3x
+" é       " 3x1 6x
+"🇪ñandú  " 7x1 2x
+"🇪🇸    漢 " 8x1 1x
+"字 ᅡto   " 6x1 3x
+"         " 5x1 4x
+"         " 9x
+" \\ñandúa " 8x1 1x
+"a        " 2x1 7x
+"   snake " 8x1 1x
+case 26
+size 33..33 "word     ñandú🇪؀ éf(g)\n\n "
+key 33..33 "word     ñandú🇪؀ éf(g)\n\n "
+key 33..32 "word     ñandú🇪؀ éf(g)\n\n "
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n " edge
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n "
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n "
+paste 32..32 "word     ñandú🇪؀ éf(g)\n\n "
+key 31..31 "word     ñandú🇪؀ éf(g)\n "
+key 31..31 "word     ñandú🇪؀ éf(g)\n"
+key 31..31 "word     ñandú🇪؀ éf(g)\n"
+group 31..31 "word     ñandú🇪؀ éf(g)\n"
+paste 32..32 "word     ñandú🇪؀ éf(g)\n\n"
+key 31..31 "word     ñandú🇪؀ éf(g)\n\n"
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n\n"
+size 32..32 "word     ñandú🇪؀ éf(g)\n\n\n"
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n\n"
+group 32..32 "word     ñandú🇪؀ éf(g)\n\n\n"
+whole 2..2 "\\\t"
+at 2..2 "\\\t"
+key 32..32 "word     ñandú🇪؀ éf(g)\n\n\n"
+paste 36..36 "word     ñandú🇪؀ éf(g)\n\nx.y \n"
+key 37..37 "word     ñandú🇪؀ éf(g)\n\nx.y \n"
+whole 0..0 ""
+key 0..0 "" edge
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"      " 6x
+case 27
+size 33..33 "42to snake_case tosnake_case​to"
+  0 above, 0 below, caret at 4, 2
+"42to snake_ca " 13x1 1x
+"se tosnake_ca " 13x1 1x
+"seto          " 4x1 10x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"              " 14x
+key 0..0 ""
+  0 above, 0 below, caret at 0, 0
+"              " 14x
+paste 30..30 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 2, 1
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+key 30..30 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 2, 1
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+key 30..30 "\t ्f(g)...👨‍👩‍👧" edge
+  0 above, 0 below, caret at 2, 1
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+key 30..30 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 2, 1
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+at 30..30 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 2, 1
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+key 0..0 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 0, 0
+"     ्f(g)...  " 12x1 2x
+"👨‍👩‍👧            " 2x1 12x
+key 0..12 "\t ्f(g)...👨‍👩‍👧"
+  0 above, 0 below, caret at 0, 1
+"     ्f(g)...  " 12x1/3 2x
+"👨‍👩‍👧            " 2x1 12x
+paste 5..5 "f(g) 👨‍👩‍👧"
+  0 above, 0 below, caret at 5, 0
+"f(g) 👨‍👩‍👧       " 7x1 7x
+key 5..5 "f(g) 👨‍👩‍👧" edge
+  0 above, 0 below, caret at 5, 0
+"f(g) 👨‍👩‍👧       " 7x1 7x
+paste 5..5 "f(g) 👨‍👩‍👧"
+  0 above, 0 below, caret at 5, 0
+"f(g) 👨‍👩‍👧       " 7x1 7x
+key 5..4 "f(g) 👨‍👩‍👧"
+  0 above, 0 below, caret at 4, 0
+"f(g) 👨‍👩‍👧       " 4x1 1x1/3 2x1 7x
+key 0..23 "f(g) 👨‍👩‍👧"
+  0 above, 0 below, caret at 7, 0
+"f(g) 👨‍👩‍👧       " 7x1/3 7x
+key 23..23 "f(g) 👨‍👩‍👧" edge
+  0 above, 0 below, caret at 7, 0
+"f(g) 👨‍👩‍👧       " 7x1 7x
+size 23..23 "f(g) 👨‍👩‍👧"
+  1 above, 0 below, caret at 2, 0
+"👨‍👩‍👧    " 2x1 4x
+key 23..23 "f(g) 👨‍👩‍👧" edge
+  1 above, 0 below, caret at 2, 0
+"👨‍👩‍👧    " 2x1 4x
+key 5..5 "f(g) 👨‍👩‍👧"
+  1 above, 0 below, caret at 0, 0
+"👨‍👩‍👧    " 2x1 4x
+key 0..0 "f(g) 👨‍👩‍👧"
+  0 above, 1 below, caret at 0, 0
+"f(g)  " 5x1 1x
+paste 8..8 ",ñandúf(g) 👨‍👩‍👧"
+  1 above, 1 below, caret at 1, 0
+"úf(g) " 5x1 1x
+key 1..1 ",ñandúf(g) 👨‍👩‍👧"
+  0 above, 2 below, caret at 1, 0
+",ñand " 5x1 1x
+key 3..3 ",ñandúf(g) 👨‍👩‍👧"
+  0 above, 2 below, caret at 2, 0
+",ñand " 5x1 1x
+key 4..4 ",ñandúf(g) 👨‍👩‍👧"
+  0 above, 2 below, caret at 3, 0
+",ñand " 5x1 1x
+at 31..31 ",ñandúf(g) 👨‍👩‍👧"
+  2 above, 0 below, caret at 3, 0
+" 👨‍👩‍👧   " 3x1 3x
+  2 above, 0 below, caret at 3, 0
+" 👨‍👩‍👧   " 3x1 3x

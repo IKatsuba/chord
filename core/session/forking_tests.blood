@@ -1,0 +1,105 @@
+/// A session made of another, step by step.
+namespace chord.session
+
+const CAN_FORK: str = "{\"protocolVersion\":1,\"agentCapabilities\":{\"sessionCapabilities\":{\"fork\":{}}}}"
+
+/// Of the session of `source`, whose agent is called main, not opened yet.
+priv fn Stage.forked(t: Stage) -> Stage {
+    let f = staged()
+    f.s = t.s.fork_of(2, Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w", fork: .Some(Fork { id: t.s.id.clone(), from: "main" }) })
+    f
+}
+
+/// Its entries' numbers, none of them twice.
+priv fn Stage.has_own_places(t: Stage) -> bool {
+    let seen: Set<u64> = Set.new()
+    for each in t.s.transcript.entries { if !seen.insert(each.id) { return false } }
+    true
+}
+
+test "forking: an agent that offers it says so, and one that does not is never asked" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert !t.s.can_fork()
+    let _ = t.gives(0, CAN_FORK)
+    assert t.s.can_fork()
+    let plain = ready()
+    assert !plain.s.can_fork()
+    let f = plain.forked()
+    let _ = f.want(.Open)
+    assert f.gives(0, "{\"protocolVersion\":1}") == "stop"
+    assert f.exits(0, "") == "FAILED The agent does not offer session/fork."
+}
+
+test "forking: it shows what stood there, then where it parted, and from then on neither says anything in the other" {
+    let t = ready()
+    let _ = t.send("before")
+    let _ = t.chunk("yes")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.wait(QUIET_MS)
+    let f = t.forked()
+    assert f.want(.Open) == "start fake; initialize 0"
+    // The source goes on while its fork opens.
+    let _ = t.send("after")
+    assert f.gives(0, CAN_FORK) == "session/fork 1"
+    assert f.s.transcript.entries.len() == 2 && f.s.undated.is_none()
+    assert f.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    assert f.s.undated == .Some(f.now().wall)
+    f.s.dated("08:51")
+    assert f.talk() == "> before|yes" && f.s.transcript.entries[2].body is .Forked { from, clock } && from == "main" && clock == "08:51"
+    // Its turns are none of those that it shows.
+    assert f.send("on") == "session/prompt 2; taken turn-2"
+    let _ = f.chunk("mine")
+    assert f.talk() == "> before|yes|> on|mine" && f.has_own_places()
+    assert t.talk() == "> before|yes|> after"
+}
+
+test "forking: another session in its place is a new one" {
+    let t = ready()
+    let _ = t.send("before")
+    let f = staged()
+    f.s = t.forked().s.next(3, .None)
+    let _ = f.want(.Open)
+    assert f.gives(0, CAN_FORK) == "session/new 1" && f.gives(1, "{\"sessionId\":\"n\"}") == "READY" && f.s.transcript.entries.is_empty()
+}
+
+test "forking: its record begins with its first work, says where it parted and nothing of what was before" {
+    let t = ready()
+    let _ = t.send("before")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.wait(QUIET_MS)
+    let f = t.forked()
+    let kept = ""
+    for e in [Event.Want { want: .Open }, .Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":$CAN_FORK}" }, .Said { line: "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"f\"}}" }] {
+        for act in f.s.step(e.clone(), f.now()) { if act is .Keep { text } { kept.push(text) } }
+    }
+    assert kept == ""
+    for act in f.s.step(.Want { want: .Send { prompt: Prompt { text: "on" } } }, f.now()) { if act is .Keep { text } { kept.push(text) } }
+    let past = past_of(kept.lines().view_of())
+    let kinds: Vec<str> = []
+    for each in past.transcript().entries { kinds.push(match each.body { .Forked { from, .. } => "from $from", .User { prompt } => prompt.text.clone(), _ => "?" }) }
+    assert kinds == ["from main", "on"] && !past.is_partial
+}
+
+test "forking: a task that ran ends with it, there and at the one that is closed, which has its end yet to keep" {
+    let t = ready()
+    let _ = t.send("work")
+    let task = chord.transcript.Task { name: "Fix", agent: "fake" }
+    let _ = t.want(.HearTask { id: "k", told: .Stands { update: chord.transcript.task_update("k", .Running, task, .Some("Do it.")) } })
+    assert t.s.transcript.tasks_at_work() == 1
+    let r = staged()
+    r.s = t.s.remains(3, t.now())
+    assert r.s.transcript.tasks_at_work() == 0 && t.s.transcript.tasks_at_work() == 1
+    for each in r.s.transcript.entries { if each.body is .Subagent { agent } { assert agent.view().state == .Cancelled } }
+}
+
+test "forking: what stays of a closed one shows what it showed with its turn stopped, and sends and keeps nothing" {
+    let t = ready()
+    let _ = t.send("work")
+    let shown = t.s.transcript.entries.len()
+    let r = staged()
+    r.s = t.s.remains(3, t.now())
+    assert t.s.transcript.entries.len() == shown && r.s.transcript.entries.len() >= shown
+    assert !(r.s.transcript.turn is .Running { .. } | .Cancelling { .. }) && r.s.turn.is_none() && r.s.phase is .Failed { .. }
+    assert r.send("more") == "not taken more" && r.s.queue.is_empty() && !r.s.can_fork()
+}

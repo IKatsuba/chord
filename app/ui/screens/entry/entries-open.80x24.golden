@@ -1,0 +1,39 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+      Region        Europe
+
+ ⏺ Done.
+
+ › form:link say
+
+ ⏺ fake asked: Sign in to Example to continue
+   ⎿  Opened https://ask.invalid/oauth/authorize?client=abc&state=9f2c
+
+ ⏺ Done.
+
+ › form:claude say
+
+ ⏺ Asking(for your input)
+   ⎿  What it says of the answer.
+   ⎿  Language  Deno (TypeScript) (Recommended)
+      Checks    Types
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+4:1-2 - - dim
+7:3-4 - - dim
+7:6-70 #8cc8ff
+11:1-2 - - dim
+13:1-2 #4eba65
+13:3-9 - - bold
+14:3-33 - - dim
+15:3-4 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

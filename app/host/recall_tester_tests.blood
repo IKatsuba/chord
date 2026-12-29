@@ -1,0 +1,54 @@
+namespace chord.host
+
+test "recall: an error after a complete prompt loses that past alone and leaves the next session readable" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan_pasts([Past { text: "$SESSION_LINE\n$PAST_LINE" }, Past { code: 13 }, Past { text: NEXT_LINE }, Past {}])
+        let r = Recorder { folder: "/r" }
+        r.obey(.Recall { session: 8, path: "/r/first" })
+        r.obey(.Recall { session: 9, path: "/r/second" })
+        assert r.recall().is_none()
+        assert r.recall() is .Some(.NotRecalled { session: 8, why }) && why == "PathAccessException: read failed, path = '/r/first' (OS Error: words, errno = 13)"
+        assert r.recall().is_none()
+        assert r.recall() is .Some(.Recalled { session: 9, past }) && past.actions.len() == 2 && past.actions[0] is .Prompt { prompt, .. } && prompt.text == "next"
+        assert r.recalls.is_empty()
+    }
+    Link.close(move link)
+}
+
+test "recall: leaving during a read drops both pasts and the look but flushes the two original files" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan_pasts([Past { text: PAST_LINE, meanwhile: [line(1, "one"), line(2, "two"), .Leave] }])
+        link.record(.Look { id: 8 })
+        link.record(.Recall { session: 1, path: "/r/one" })
+        link.record(.Recall { session: 2, path: "/r/two" })
+        keep_records(link, "/r") {}
+        let told = all_told(link)
+        assert told.len() == 1 && told[0] is .Kept
+        assert Drives.asked() == ["0 one\n", "1 two\n"] && Drives.open() == 0
+    }
+    Link.close(move link)
+}
+
+test "recall: a prompt split inside a four byte character survives a read boundary and a final line without LF" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-split-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let prefix = "$SESSION_LINE\r\n{\"type\":\"prompt\",\"turnId\":\"turn-7\",\"at\":5,\"prompt\":\""
+        let file = "$folder/previous.jsonl"
+        let text = ""
+        while prefix.len() + text.len() < STEP_BYTES - 2 { text.push("x") }
+        text.push("😀界é")
+        std.sys.write_text(file, "$prefix$text\",\"images\":0}")?
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Recall { session: 5, path: file.clone() })
+        assert r.recall().is_none() && r.recalls[0].held.len() > 0
+        assert r.recall().is_none()
+        assert r.recall() is .Some(.Recalled { session: 5, past }) && !past.is_partial && past.actions.len() == 2 && past.actions[0] is .Prompt { prompt, .. } && prompt.text == text
+        r.obey(line(5, "tail"))
+        assert (try r.write()).is_ok() && r.named.is_empty()
+        assert std.sys.Fs.read_text(file)?.ends_with("}\ntail\n")
+    }
+}

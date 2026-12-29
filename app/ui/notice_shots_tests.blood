@@ -1,0 +1,97 @@
+/// The shots of CHD-691: dimcode's notice, over everything it can come to. No dimcode is there: its option is a scripted
+/// agent's.
+namespace chord.ui
+
+/// The record of the dismissed notices as a shot finds it.
+struct Notices {
+    text: str = ""
+    /// Neither read nor written.
+    is_shut: bool = false
+}
+
+/// From the shell's line that makes it.
+fn Notices.of(before: str) -> Notices {
+    if before.starts_with("mkdir ") || before.contains("chmod ") { return Notices { is_shut: true } }
+    let end = before.find("' > ") ?? 0
+    let from = if before.starts_with("echo '") { 6 } else { "printf '%s' '".len() }
+    if from <= end { Notices { text: before[from..end].clone().replace("\u{feff}", "").clone() } } else { Notices {} }
+}
+
+/// Does what the thread of the records is asked of it; false where that is nothing.
+fn Shot.notes(mut s: Shot) -> bool {
+    let told: Vec<chord.host.FromIo> = []
+    let is_asked = false
+    for each in s.h.w.app.records {
+        match each {
+            .AskNotice { number, name, .. } => told.push(.Noticed { number, is_dismissed: !s.notices.is_shut && chord.notices.dismissed(s.notices.text).contains(name) }),
+            .Dismiss { name, .. } => {
+                is_asked = true
+                if s.notices.is_shut { told.push(.NotDismissed) } else { s.notices.text = chord.notices.with_dismissed(s.notices.text, name) }
+            },
+            _ => {},
+        }
+    }
+    if told.is_empty() && !is_asked { return false }
+    s.h.w.app.records.retain { each => !(each is .AskNotice { .. } | .Dismiss { .. }) }
+    let _ = s.h.hears(told)
+    true
+}
+
+/// dimcode's option.
+fn permission_of(on: str) -> str { "{\"id\":\"permission\",\"name\":\"Permission\",\"type\":\"select\",\"currentValue\":\"$on\",\"options\":[${std.text.join(["{\"value\":\"$v\",\"name\":\"$v\"}" for v in ["read-only", "workspace-write", "full-access"]], ",")}]}" }
+
+/// The option goes there by itself.
+fn Shot.moves(mut s: Shot, what: str, rest: str) -> bool {
+    if what != "moves" || !s.settings.now.contains("permission") { return false }
+    s.settings.now.insert("permission", rest.clone())
+    s.pushes()
+    true
+}
+
+priv fn is_of_sizes(name: str) -> bool { name.starts_with("dimat") }
+
+/// Over what else is there.
+priv fn is_over(name: str) -> bool { name.starts_with("dimask") || name.starts_with("dimhelp") || name is "dimmodel" | "dimtheme" | "dimpalette" | "dimlist" | "dimsearch" | "dimpick" | "dimplan" | "dimqueue" | "dimworking" | "dimdraft" }
+
+test "shots: dimcode's notice is as saved at every size" {
+    provide { std.sys.Host } { assert told_of(differing("notice", { name => is_of_sizes(name) })?) == "" }
+}
+
+test "shots: the notice over a request, a picker, the shortcuts and the rest is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("notice", { name => is_over(name) })?) == "" }
+}
+
+test "shots: the notice's keys and its record do what they are for" {
+    provide { std.sys.Host } {
+        assert told_of(differing("notice", { name => !is_of_sizes(name) && !is_over(name) })?) == ""
+    }
+}
+
+test "a window without a row for the notice leaves the keys to the prompt, and shows it once there is one" {
+    let h = hand(80, 5)
+    let _ = h.w.app.notice.hear(1, true)
+    h.w.app.notice.answered(1, false)
+    h.frame()
+    h.reads("x")
+    h.reads("1")
+    h.reads("!")
+    h.reads("\u{10}")
+    assert h.w.app.notice.is_open()
+    assert h.w.draft.text() == "x1!"
+    assert h.w.seek.is_none()
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("Show it again next time")
+    h.reads("y")
+    assert h.w.draft.text() == "x1!"
+    h.a.resize(80, 5)
+    h.frame()
+    h.reads("z")
+    assert h.w.draft.text() == "x1!z"
+    // With one row it has them, though nothing of it can be read.
+    h.a.resize(80, 6)
+    h.frame()
+    h.reads("1")
+    assert !h.w.app.notice.is_open()
+    assert h.w.draft.text() == "x1!z"
+}

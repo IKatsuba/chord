@@ -1,0 +1,165 @@
+// The tasks that chord starts for an agent: subagents of chord's own, of which their updates say more than an agent's would.
+namespace chord.transcript
+
+/// What `_meta` of an update of a task says: who it is; and at its end what it spent, and who stopped it.
+priv const TASK_KEY: str = "chord/task"
+priv const SPENT_KEY: str = "chord/spent"
+priv const STOPPED_KEY: str = "chord/stopped"
+
+/// A task: its name, and the agent it runs on. The model and the effort are there where they were asked for, the effort only once it is up. `is_lost`
+/// where its record was gone as its owner's session was opened again: how much it did is not known.
+@derive(Eq, Show)
+pub struct Task { pub name: str, pub agent: str, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub is_lost: bool = false, pub spent: Option<TaskSpent> = .None, pub stopped: Option<TaskStop> = .None }
+
+/// As its agent told it.
+@derive(Eq, Show)
+pub struct TaskSpent { pub tokens: Option<Vec<(chord.session.Tokens, chord.json.Number)>> = .None, pub cost: Option<chord.session.Cost> = .None }
+
+/// Who stopped it: the person with x, or with Esc at its owner; or its owner, by the name that has.
+@derive(Eq, Show)
+pub enum TaskStop { X, Esc, Agent { name: str } }
+
+/// The update by which its owner's session hears of the task `id`: `prompt` with who it is, at its start; `state` never lost sight of.
+pub fn task_update(id: str, state: AgentState, task: Task, prompt: Option<str>) -> str {
+    let word = match state { .Running => "running", .Completed => COMPLETED, .Failed => "failed", .Cancelled => CANCELLED, .Disconnected | .Ended | .Untracked => "disconnected" }
+    let fields: Vec<(str, str)> = [("sessionUpdate", "\"subagent_update\""), ("sessionId", chord.json.encoded(id)), ("state", "{\"state\":\"$word\"}")]
+    let meta: Vec<(str, str)> = []
+    if prompt is .Some(text) {
+        fields.push(("title", chord.json.encoded(task.name)))
+        fields.push(("description", chord.json.encoded(text)))
+        let its: Vec<(str, str)> = [("name", chord.json.encoded(task.name)), ("runtime", chord.json.encoded(task.agent))]
+        if task.model is .Some(model) { its.push(("model", chord.json.encoded(model))) }
+        if task.effort is .Some(effort) { its.push(("effort", chord.json.encoded(effort))) }
+        meta.push((TASK_KEY, chord.json.with_members(.None, its)))
+    }
+    if task.spent is .Some(spent) { meta.push((SPENT_KEY, spent.json())) }
+    if task.stopped is .Some(by) { meta.push((STOPPED_KEY, match by { .X => "\"x\"", .Esc => "\"esc\"", .Agent { name } => "{\"agent\":${chord.json.encoded(name)}}" })) }
+    if !meta.is_empty() { fields.push(("_meta", chord.json.with_members(.None, meta))) }
+    chord.json.with_members(.None, fields)
+}
+
+priv fn TaskSpent.json(s: TaskSpent) -> str {
+    let fields: Vec<(str, str)> = []
+    if s.tokens is .Some(tokens) { fields.push(("tokens", chord.session.written_tokens(tokens))) }
+    if s.cost is .Some(cost) {
+        fields.push(("cost", "{\"amount\":${cost.amount.shown()},\"currency\":${chord.json.encoded(cost.currency)}}"))
+        if cost.is_estimated { fields.push(("estimated", "true")) }
+    }
+    chord.json.with_members(.None, fields)
+}
+
+/// Whether an update tells of the start of a task.
+pub fn is_task_update(update: std.json.DocNode) -> bool {
+    let .Some(meta) = update.get("_meta") else { return false }
+    let .Some(task) = meta.get(TASK_KEY) else { return false }
+    !task.is_null()
+}
+
+/// The update of a task whose record is gone: with that said of it. None where it is of no task.
+pub fn with_lost_work(update: std.json.DocNode) -> Option<str> {
+    let meta = update.get("_meta")?
+    let task = meta.get(TASK_KEY)?
+    if !task.is_object() { return .None }
+    let its = chord.json.with_members(.Some(task), [("workLost", "true")])
+    .Some(chord.json.with_members(.Some(update), [("_meta", chord.json.with_members(.Some(meta), [(TASK_KEY, move its)]))]))
+}
+
+/// The id of the task that an update says runs; none where it is of none.
+pub fn task_begun(update: std.json.DocNode) -> Option<str> {
+    if (word_in(update, "sessionUpdate") ?? "") != "subagent_update" { return .None }
+    let _ = Task.told(update.get("_meta")?)?
+    word_in(update, "sessionId")
+}
+
+/// Who an update says a task is. One of no name or no agent is none.
+priv fn Task.told(meta: std.json.DocNode) -> Option<Task> {
+    let task = meta.get(TASK_KEY)?
+    .Some(Task { name: word_in(task, "name")?, agent: word_in(task, "runtime")?, model: word_in(task, "model"), effort: word_in(task, "effort"), is_lost: if task.get("workLost") is .Some(is_so) { is_so.as_bool() ?? false } else { false } })
+}
+
+/// What an update says of a task: what it leaves out stays.
+fn Subagent.patch_task(mut a: Subagent, update: std.json.DocNode) {
+    let .Some(meta) = update.get("_meta") else { return }
+    if Task.told(meta) is .Some(told) {
+        let was = a.task.clone() ?? told.clone()
+        a.task = .Some(Task { name: told.name.clone(), agent: told.agent.clone(), model: if told.model.is_some() { told.model.clone() } else { was.model.clone() }, effort: if told.effort.is_some() { told.effort.clone() } else { was.effort.clone() }, is_lost: told.is_lost || was.is_lost, spent: was.spent, stopped: was.stopped })
+    }
+    let .Some(task) = a.task else { return }
+    let next = task.clone()
+    if spent_in(meta) is .Some(spent) { next.spent = .Some(spent.clone()) }
+    if stopped_in(meta) is .Some(by) { next.stopped = .Some(by.clone()) }
+    a.task = .Some(move next)
+}
+
+/// A record or an agent may have bent it: each part that does not read is left out by itself.
+priv fn spent_in(meta: std.json.DocNode) -> Option<TaskSpent> {
+    let spent = meta.get(SPENT_KEY)?
+    if !spent.is_object() { return .None }
+    let is_estimated = if spent.get("estimated") is .Some(is_so) { is_so.as_bool() ?? false } else { false }
+    let cost: Option<chord.session.Cost> = if spent.get("cost") is .Some(its) { chord.session.Cost.read(its, is_estimated) } else { .None }
+    let tokens: Option<Vec<(chord.session.Tokens, chord.json.Number)>> = .None
+    if spent.get("tokens") is .Some(its) { if its.is_object() {
+        let told = chord.session.tokens_read(its).filter({ each => if each.1 is .Whole { n } { n >= 0 } else { false } })
+        if !told.is_empty() { tokens = .Some(move told) }
+    } }
+    if cost.is_none() && tokens.is_none() { return .None }
+    .Some(TaskSpent { tokens: move tokens, cost: move cost })
+}
+
+priv fn stopped_in(meta: std.json.DocNode) -> Option<TaskStop> {
+    let by = meta.get(STOPPED_KEY)?
+    if by.is_object() { return .Some(.Agent { name: word_in(by, "agent")? }) }
+    match by.as_str()? { "x" => .Some(.X), "esc" => .Some(.Esc), _ => .None }
+}
+
+/// How many tasks of the session's run.
+pub fn Transcript.tasks_at_work(t: Transcript) -> u64 {
+    let n: u64 = 0
+    for at in t.places.children.values() { if t.entries[at].body is .Subagent { agent } { if agent.view().task.is_some() && agent.view().state == .Running { n += 1 } } }
+    n
+}
+
+/// Ends every task that runs, as by a stop.
+pub fn Transcript.cancel_tasks(mut t: Transcript, turn: str, at: u64) {
+    let going: Vec<(str, Task)> = []
+    for each in t.entries { if each.body is .Subagent { agent } { if agent.view().state == .Running { if agent.view().task is .Some(task) { going.push((agent.view().id.clone(), task.clone())) } } } }
+    for (id, task) in going {
+        let doc = chord.json.read(task_update(id, .Cancelled, task, .None)) catch { std.json.Bad { .. } => continue }
+        let _ = t.apply(turn, doc.root(), Came { at: .Some(at) })
+    }
+}
+
+/// The tasks that are over, by id and name.
+pub fn Transcript.ended_tasks(t: Transcript) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for each in t.entries { if each.body is .Subagent { agent } { if agent.view().state != .Running { if agent.view().task is .Some(task) { out.push((agent.view().id.clone(), task.name.clone())) } } } }
+    out
+}
+
+/// The last message that the agent wrote in a turn, "" for none.
+pub fn Transcript.last_word(t: Transcript, turn: str) -> str {
+    let i = t.entries.len()
+    while i > 0 {
+        i -= 1
+        if t.entries[i].turn == turn { if t.entries[i].body is .Assistant { said } { return chord.json.trimmed(said.text) } }
+    }
+    ""
+}
+
+/// Whether a task stands where the call `id` stood: then no update of that call draws anything.
+fn Transcript.is_replaced(t: Transcript, id: str) -> bool { t.replaced.contains(id) }
+
+/// The task `id` goes to where the call at `at` stood that started it, under that call's turn. False where it is not here.
+fn Transcript.replace_call(mut t: Transcript, at: u64, id: str) -> bool {
+    let .Some(from) = t.places.children.get_cloned(id) else { return false }
+    let call = if t.entries[at].body is .Tool { call } { call.id.clone() } else { return false }
+    let moved = t.entries.remove(from) catch { NotFound { .. } => return false }
+    let to = if from < at { at - 1 } else { at }
+    moved.turn = t.entries[to].turn.clone()
+    moved.version += 1
+    if moved.body is .Subagent { .. } { t.entries[to] = move moved }
+    let _ = t.replaced.insert(move call)
+    t.touch(std.num.min(from, to))
+    t.find_places()
+    true
+}

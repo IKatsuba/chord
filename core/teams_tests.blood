@@ -1,0 +1,44 @@
+/// Team files where Blood's YAML has its own words or its own mind. More are in `core/cases/teams.cases` and `yaml.cases`.
+namespace chord.teams
+
+priv fn problem_of(text: str) -> str { try { let _ = parsed("bugfix", text, ["claude", "codex"])?; "" } catch { Problem { why } => why.clone() } }
+
+/// A sound file, its members as they are given.
+priv fn file_with(members: str) -> str { "---\ndescription: d\nlead:\n  agent: claude\n$members\n---\nx\n" }
+
+const ONE: str = "members:\n  - name: a\n    role: r\n    agent: codex\n    instructions: |\n      i"
+
+test "teams: YAML that cannot be read is said in one line, with the line of the file" {
+    let wrong = file_with("$ONE\n    role: again")
+    assert problem_of(file_with(ONE)) == ""
+    for text in [wrong, "\u{FEFF}$wrong", wrong.replace("\n", "\r\n"), wrong.replace("\n", "\r")] { assert problem_of(text) == "the frontmatter is not valid YAML (duplicate mapping key, line 11)" }
+    assert problem_of("---\na: b: c\n---\nx") == "the frontmatter is not valid YAML (mapping values are not allowed in this context, line 2)"
+}
+
+test "teams: a flow list that goes on in the first column is refused, which Dart reads, and one that is indented is not" {
+    let one = "  {name: a, role: r, agent: codex, instructions: i},"
+    assert problem_of(file_with("members: [\n$one\n]")) == "the frontmatter is not valid YAML (flow continuation line not indented enough, line 7)"
+    assert problem_of(file_with("members: [\n$one\n ]")) == ""
+}
+
+test "teams: a list that holds itself ends in a problem, by itself and through others" {
+    for text in ["a: &x [*x]", "a: &x\n  b: *x", "a: &x\n  - b:\n      - *x", "&x [[*x]]"] { assert problem_of("---\n$text\n---\nx") == "the frontmatter is not valid YAML (a list or mapping cannot hold itself)" }
+    // Used twice beside each other it is no loop.
+    assert problem_of(file_with("members:\n  - &m {name: a, role: &r one, agent: codex, instructions: i}\n  - {name: b, role: *r, agent: codex, instructions: *r}")) == ""
+}
+
+test "teams: a block at the end of the YAML keeps its last line break, and the file gets none more" {
+    let text = file_with(ONE)
+    let team = parsed("bugfix", text, ["claude", "codex"])?
+    assert team.members[0].instructions == "i\n" && parsed("bugfix", team.text(), ["claude", "codex"])? == team
+    assert team.text() == "---\ndescription: d\nlead:\n  agent: claude\nmembers:\n  - name: a\n    role: r\n    agent: codex\n    instructions: |\n      i\n---\n\nx\n"
+}
+
+test "teams: names are listed as a person writes them" {
+    assert and_list([]) == "" && and_list(["a"]) == "a" && and_list(["a", "b"]) == "a and b" && and_list(["a", "b", "c"]) == "a, b, and c"
+}
+
+test "teams: a file is a team's by its ending" {
+    assert named_by("bugfix.md") == .Some("bugfix") && named_by("a.b.md") == .Some("a.b")
+    for other in [".md", "md", "bugfix.txt", "bugfix.MD", ""] { assert named_by(other).is_none() }
+}

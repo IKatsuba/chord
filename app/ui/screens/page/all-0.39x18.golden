@@ -1,0 +1,36 @@
+# what chord draws
+        chord v0.78.0 · ~/work
+
+  Select agent
+
+      1.  auggie · Auggie CLI
+      2.  bob · Bob
+  ❯   3.  claude · Claude Agent
+      4.  cline · Cline
+      5.  codebuddy-co...debuddy Code
+      6.  codex · Codex
+      7.  cursor-cloud...Cloud Agents
+      8.  deepagents · DeepAgents
+    ↓ 9.  dimcode · DimCode
+      … +16 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:8-13 - - bold
+0:14-30 - - dim
+4:17-29 - - dim
+5:14-19 - - dim
+6:2-16 #b1b9f9
+6:17-31 #b1b9f9 - dim
+7:16-23 - - dim
+8:25-37 - - dim
+9:16-23 - - dim
+10:25-37 - - dim
+11:21-33 - - dim
+12:4-5 - - dim
+12:18-27 - - dim
+13:6-16 - - dim
+15:2-37 - - dim
+16:2-24 - - dim

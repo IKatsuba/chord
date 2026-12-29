@@ -1,0 +1,13 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ! !x                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ! for bash mode                                       Opus 5.6 · high effort
+--- styles
+1:0-80 #fd5db1
+2:0-3 #fd5db1
+2:79-80 #fd5db1
+3:0-80 #fd5db1
+4:2-17 #fd5db1
+4:56-78 - - dim

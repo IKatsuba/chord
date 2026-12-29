@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › play:reads
+
+ ⏺ Read(1.txt)
+   ⎿  row 1 of 1
+
+ ⏺ Read(3.txt)
+   ⎿  row 1 of 3
+      row 2 of 3
+      row 3 of 3
+
+ ⏺ Read(4.txt)
+   ⎿  row 1 of 4
+      row 2 of 4
+      row 3 of 4
+      row 4 of 4
+
+ ⏺ Read(5.txt)
+   ⎿  row 1 of 5
+ ── ↓ 18 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:1-2 #4eba65
+2:3-7 - - bold
+3:3-16 - - dim
+5:1-2 #4eba65
+5:3-7 - - bold
+6:3-16 - - dim
+7:6-16 - - dim
+8:6-16 - - dim
+10:1-2 #4eba65
+10:3-7 - - bold
+11:3-16 - - dim
+12:6-16 - - dim
+13:6-16 - - dim
+14:6-16 - - dim
+16:1-2 #4eba65
+16:3-7 - - bold
+17:3-16 - - dim
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,69 @@
+namespace chord.transcript
+
+priv fn received(mut t: Transcript, line: str) -> bool fails { std.json.Bad } {
+    let doc = chord.json.read(line)?
+    t.apply("live", doc.root(), Came { is_remote: true })
+}
+
+test "a malformed tail leaves the earlier plan, usage, mode and notice intact" {
+    let t = Transcript.new()
+    assert received(mut t, r#"{"sessionUpdate":"plan","entries":[{"content":"keep","priority":"new","status":"pending"}]}"#)?
+    assert received(mut t, r#"{"sessionUpdate":"usage_update","used":0.5,"size":42}"#)?
+    assert received(mut t, r#"{"sessionUpdate":"current_mode_update","currentModeId":"m"}"#)?
+    assert received(mut t, r#"{"sessionUpdate":"notice","title":"keep","severity":"future"}"#)?
+    let before = t.version
+    let usage = t.usage
+    for line in [
+        r#"{"sessionUpdate":"plan","entries":[{"content":"lose","priority":"high","status":"completed"},{"content":"x","priority":"low","status":false}]}"#,
+        r#"{"sessionUpdate":"usage_update","used":99,"size":[]}"#,
+        r#"{"sessionUpdate":"current_mode_update","currentModeId":false}"#,
+        r#"{"sessionUpdate":"notice","title":null,"severity":"error"}"#,
+    ] {
+        assert !received(mut t, line)?
+        assert t.version == before && t.usage == usage && t.mode == .Some("m")
+        assert t.plan.len() == 1 && t.plan[0].content == "keep"
+        assert t.entries.len() == 1 && t.entries[0].version == 0
+    }
+    assert (if t.entries[0].body is .Notice { notice } { notice.severity == .Info } else { false })
+}
+
+test "ignored updates between halves preserve identity in thoughts, replies and remote prompts" {
+    let t = Transcript.new()
+    for kind in ["agent_thought_chunk", "agent_message_chunk", "user_message_chunk"] {
+        let start = "{\"sessionUpdate\":\"$kind\",\"messageId\":\"m\",\"content\":{\"type\":\"text\",\"text\":"
+        let at = t.entries.len()
+        assert received(mut t, "$start\"\\ud83d\"}}")?
+        let id = t.entries[at].id
+        let version = t.version
+        assert !received(mut t, "$start[]}}")?
+        assert received(mut t, r#"{"sessionUpdate":"future","content":false}"#)?
+        assert t.version == version
+        assert received(mut t, "$start\"\\ude00\"}}")?
+        assert t.entries.len() == at + 1 && t.entries[at].id == id
+        assert t.entries[at].version == 1 && t.version == version + 1
+        let text = match t.entries[at].body {
+            .Thought { said } => said.text.clone(),
+            .Assistant { said } => said.text.clone(),
+            .User { prompt } => prompt.text.clone(),
+            _ => "",
+        }
+        assert chord.json.plain(text) == "😀"
+    }
+}
+
+test "a late end cannot finish the cancelling cycle or take its completed plan" {
+    let t = Transcript.new()
+    t.cycle_started("live", 10)
+    assert received(mut t, r#"{"sessionUpdate":"plan","entries":[{"content":"x","priority":"low","status":"completed"}]}"#)?
+    t.cancelled("live", 15)
+    let version = t.version
+    t.cancelled("live", 20)
+    t.answered("old", "end_turn")
+    assert t.version == version && t.entries.is_empty() && t.plan.len() == 1
+    assert t.turn == .Cancelling { turn: "live", since: 10, at: 15 }
+    t.failed("live", Failure { message: "gone" })
+    assert t.turn == .Idle && t.plan.is_empty() && t.entries.len() == 2
+    assert t.entries[0].body is .FinishedPlan { .. }
+    assert t.entries[1].body is .Failed { .. }
+    assert t.entries[0].id != t.entries[1].id
+}

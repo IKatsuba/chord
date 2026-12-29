@@ -1,0 +1,252 @@
+case 1
+ step 0
+  asks
+ step 1
+  writes {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 2
+  asks
+ step 3
+  writes {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"􍠀"}}}
+ step 4
+ step 5
+case 2
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":{},"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Write"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}}}
+ step 1
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 2
+case 3
+ step 0
+  writes {"jsonrpc":"2.0","method":"a","id":0,"params":{"n":0}}
+ step 1
+  writes {"jsonrpc":"2.0","method":"b","id":1,"params":{"n":1}}
+ step 2
+  asks
+ step 3
+  asks
+ step 4
+  asks
+ step 5
+  call 1 gives true
+ step 6
+  writes {"jsonrpc":"2.0","id":1.0,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 7
+ step 8
+ step 9
+  writes {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"ok"}}}
+ step 10
+  writes {"jsonrpc":"2.0","id":"1","result":{"outcome":{"outcome":"cancelled"}}}
+ step 11
+ step 12
+ step 13
+  call 0 gives null
+case 4
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
+ step 1
+ step 2
+  writes {"jsonrpc":"2.0","id":"􍠀","error":{"code":-32601,"message":"\"Method not found\": $/cancel_request","data":{"method":"$/cancel_request"}}}
+ step 3
+ step 4
+  writes {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"n":0}}
+case 5
+ step 0
+  asks
+ step 1
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32602,"message":"Invalid params","data":"options[1].optionId must be a string"}}
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32602,"message":"Invalid params","data":"options[1].name must be a string"}}
+ step 3
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32602,"message":"Invalid params","data":"options[1].kind must be a string"}}
+ step 4
+  writes {"jsonrpc":"2.0","id":null,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 5
+case 6
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32602,"message":"Invalid params","data":"params must be an object"}}
+ step 1
+  writes {"jsonrpc":"2.0","id":"􍠀","result":{"action":"cancel"}}
+ step 2
+case 7
+ step 0
+  asks
+ step 1
+  asks
+ step 2
+  asks
+ step 3
+  writes {"jsonrpc":"2.0","id":0.25,"result":{"outcome":{"outcome":"selected","optionId":"ok"}}}
+ step 4
+  writes {"jsonrpc":"2.0","id":0.25,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 5
+ step 6
+  writes {"jsonrpc":"2.0","id":"0.25","result":{"outcome":{"outcome":"selected","optionId":"ok"}}}
+case 8
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":2,"id":{},"method":5,"params":{"requestId":1.0,"sessionId":"s","update":{"sessionUpdate":"x"}},"result":{"code":-1.0,"message":"m","data":1.5}}}}
+ step 1
+case 9
+ step 0
+  writes {"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"Invalid params","data":"options must be an array"}}
+case 10
+ step 0
+ step 1
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 2
+ step 3
+  call 0 fails -32000 "no" null
+case 11
+ step 0
+  writes {"jsonrpc":"2.0","method":"a","id":0,"params":{"n":0}}
+ step 1
+  writes {"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"\"Method not found\": m","data":{"method":"m"}}}
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"id":0,"method":"m","result":1}}}
+ step 3
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":0,"method":5}}}
+ step 4
+  call 0 gives 1
+case 12
+ step 0
+  asks
+ step 1
+  writes {"jsonrpc":"2.0","id":9216000000000000000.0,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 2
+ step 3
+ step 4
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 5
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"1.0","id":null,"method":"cursor/create_plan"}}}
+ step 6
+ step 7
+  asks
+case 13
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":2.0,"id":"\udc00","method":"session/update"}}}
+ step 1
+  asks
+case 14
+ step 0
+  asks
+ step 1
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"1.0","id":"a","method":"elicitation/create","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Write"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]},"result":null,"error":1000.0}}}
+ step 2
+  asks
+ step 3
+  writes {"jsonrpc":"2.0","id":"􍠀","result":{"outcome":{"outcome":"cancelled"}}}
+ step 4
+case 15
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":true,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Write"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}}}
+ step 1
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":2.0,"id":9216000000000000000.0,"method":"$/cancel_request","result":{"a":2},"later":{"a":2}}}}
+ step 3
+ step 4
+ step 5
+ step 6
+case 16
+ step 0
+ step 1
+ step 2
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 3
+ step 4
+  writes {"jsonrpc":"2.0","id":9216000000000000000,"result":{"action":"cancel"}}
+case 17
+ step 0
+ step 1
+  asks
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"result":{"outcome":{"outcome":"selected","optionId":"allow"}}}
+ step 3
+  writes {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"n":0}}
+ step 4
+ step 5
+ step 6
+  writes {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"n":1}}
+ step 7
+  writes {"jsonrpc":"2.0","id":1.5,"error":{"code":-32601,"message":"\"Method not found\": fs/x","data":{"method":"fs/x"}}}
+ step 8
+  asks
+case 18
+ step 0
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 1
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"1.0","method":"$/cancel_request"}}}
+ step 2
+  asks
+ step 3
+case 19
+ step 0
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":true,"method":"x"}}}
+ step 1
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":[1],"method":"x"}}}
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":{"a":1},"method":"x"}}}
+ step 3
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":Infinity,"method":"x"}}}
+case 20
+ step 0
+  writes {"jsonrpc":"2.0","method":"a","id":0,"params":{"n":0}}
+ step 1
+  writes {"jsonrpc":"2.0","method":"b","id":1,"params":{"n":1}}
+ step 2
+  writes {"jsonrpc":"2.0","method":"c","id":2,"params":{"n":2}}
+ step 3
+  writes {"jsonrpc":"2.0","method":"d","id":3,"params":{"n":3}}
+ step 4
+  call 0 fails -32600 "Invalid request" {"jsonrpc":"2.0","id":0,"error":{"code":1.5,"message":"x"}}
+ step 5
+  call 1 fails -32000 "x" null
+ step 6
+  call 2 fails 9223372036854775807 "x" null
+ step 7
+  call 3 fails 9223372036854775807 "x" null
+case 21
+ step 0
+  asks
+ step 1
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 2
+  writes {"jsonrpc":"2.0","id":1.0,"error":{"code":-32602,"message":"Invalid params","data":"toolCall.toolCallId must be a string"}}
+ step 3
+  writes {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"n":1}}
+ step 4
+ step 5
+ step 6
+case 22
+ step 0
+ step 1
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":"2.0","id":"a","method":5,"params":1000.0,"error":{"code":1}}}}
+ step 2
+  writes {"jsonrpc":"2.0","method":"session/new","id":0,"params":{"n":0}}
+ step 3
+  writes {"jsonrpc":"2.0","id":"1","error":{"code":-32602,"message":"Invalid params","data":"params must be an object"}}
+ step 4
+  asks
+ step 5
+ step 6
+case 23
+ step 0
+ step 1
+ step 2
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
+ step 3
+ step 4
+ step 5
+ step 6
+  writes {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request","data":{"jsonrpc":2,"id":"􍠀","method":"fs/x","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Write"},"options":[{"optionId":"a","kind":"k"}]},"result":1.0}}}
+case 24
+ step 0
+  asks
+ step 1
+ step 2
+  asks
+ step 3
+ step 4
+  writes {"jsonrpc":"2.0","id":9216000000000000000.0,"result":{"action":"cancel"}}
+ step 5
+  writes {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"n":0}}
+ step 6
+  asks

@@ -1,0 +1,60 @@
+namespace site
+
+test "page visibility: covering the options with F1 starts a fresh guard on return" {
+    for cols in [14u64, 55, 80] {
+        for gap in [299u64, 300] {
+            let s = opened("/chord", cols, 16)
+            s.keys("a")?
+            let (first, last) = s.live.ask.options()
+            let top = s.page.plates[1].spread.at + PLATE_TOP - 1 + first
+            s.scroll.go(top)
+            s.fit(cols, 16, 1000)
+            assert s.scroll.top == top && (last - first > s.scroll.view) == (cols == 14)
+            s.now = 2000
+            s.keys("f1")?
+            assert s.panel.is_some()
+            s.now = 9000
+            s.keys("escape")?
+            assert s.panel.is_none() && s.is_in(.Permission)
+            s.now += gap
+            s.keys("2")?
+            assert s.live.answer(.Permission) == if gap == 300 { .Some("Always allowed") } else { .None }
+        }
+    }
+}
+
+test "page entry: held Enter on START is measured from the latest repeat even after a resize" {
+    for gap in [699u64, 700] {
+        let s = opened("/chord", 205, 56)
+        s.keys("tab tab tab tab enter")?
+        s.now = 699
+        s.keys("enter")?
+        assert s.is_in(.Start) && s.live.answer(.Start).is_none()
+        s.fit(55, 31, 800)
+        s.now = 699 + gap
+        s.keys("enter")?
+        assert s.live.answer(.Start) == if gap == 700 { .Some("Picked claude") } else { .None }
+    }
+}
+
+test "page entry: a break and paste after Enter send to the right draft and survive loss of room" {
+    for keys in ["tab enter", "tab tab tab enter"] {
+        let s = opened("/chord", 55, 31)
+        s.keys("$keys shift+enter")?
+        let text = "界👩‍💻é"
+        assert s.event(.Paste { span: std.bytes.Span { off: 0, len: text.len().to_u32() } }, text, 1)
+        for size in [0u64, 1] {
+            s.fit(size, size, 2)
+            let g = terminal.new_grid(size, size)
+            s.paint(mut g)
+        }
+        s.fit(100, 40, 3)
+        s.keys("enter")?
+        if s.is_in(.Prompt) {
+            assert s.live.said == .Some("\n$text") && s.live.draft.draft.is_empty()
+        } else {
+            assert s.is_in(.Plan) && s.live.task == "\n$text" && s.live.said.is_none()
+        }
+        assert s.asks.is_empty()
+    }
+}

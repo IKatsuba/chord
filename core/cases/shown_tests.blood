@@ -1,0 +1,172 @@
+/// Everything a transcript holds, as text.
+namespace chord.cases
+
+priv const CUT: str = ",\"truncated\":true"
+
+/// What a transcript holds beside its entries, each part under its name.
+fn shown_parts(t: chord.transcript.Transcript) -> Vec<str> {
+    let turn = match t.turn {
+        .Idle => "idle",
+        .Running { turn, since } => "running ${q(turn)} $since",
+        .Cancelling { turn, since, at } => "cancelling ${q(turn)} $since $at",
+    }
+    let usage = if t.usage is .Some(u) { "${u.used.shown()} ${u.size.shown()}${if u.is_estimated { " estimated" } else { "" }}" } else { "none" }
+    let mode = if t.mode is .Some(m) { q(m) } else { "none" }
+    ["turn $turn", "plan ${steps(t.plan)}${if t.plan_id is .Some(id) { " by ${q(id)}" } else { "" }}", "usage $usage", "mode $mode"]
+}
+
+priv fn q(s: str) -> str { chord.json.encoded(s) }
+
+priv fn steps(plan: Vec<chord.transcript.PlanStep>) -> str {
+    let all: Vec<str> = []
+    for s in plan { all.push("[${q(s.content)},${q(s.priority)},${q(s.status)}]") }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// A field that may be missing, after the ones before it.
+priv fn maybe_field(name: str, value: Option<str>) -> str { if value is .Some(v) { ",\"$name\":${q(v)}" } else { "" } }
+
+/// What a refusal says of signing in, after everything else of it: what a record has, what is said of the account, and the plain lines.
+fn shown_signs(agent: str, sign_in: Option<chord.account.SignIn>) -> str {
+    let .Some(it) = sign_in else { return "" }
+    " signs in ${it.recorded()} ${if chord.account.reported(agent, it.account) is .Some(said) { q(said) } else { "null" }} [${std.text.join([q(line) for line in it.lines(agent)], ",")}]"
+}
+
+/// An entry, with all that it holds.
+fn shown_entry(e: chord.transcript.Entry) -> str {
+    let body = match e.body {
+        .User { prompt } => "\"user\",\"text\":${q(prompt.drawn())}${maybe_field("messageId", prompt.message)}${if prompt.from is .Some(from) { ",\"from\":${from.json()}" } else { "" }}",
+        .Assistant { said } => "\"assistant\",\"text\":${q(said.text)}${maybe_field("messageId", said.message)}${maybe_field("planId", said.plan)}",
+        .Thought { said } => "\"thought\",\"text\":${q(said.text)}${maybe_field("messageId", said.message)}",
+        .FinishedPlan { steps: done } => "\"plan\",\"entries\":${steps(done)}",
+        .Cancelled => "\"cancelled\"",
+        .Stopped { reason } => "\"stopped\",\"reason\":${q(reason)}",
+        .Failed { failure } => {
+            let code = if failure.code is .Some(c) { ",\"code\":$c" } else { "" }
+            "\"error\",\"message\":${q(failure.message)}$code"
+        },
+        .TeamSaid { command, text, has_failed } => "\"team_said\",\"command\":${q(command)},\"text\":${q(text)},\"failed\":$has_failed",
+        .TeamShown { command, shown } => "\"team_shown\",\"command\":${q(command)},\"team\":${q(shown.view().name)}",
+        .TeamRecorded { command, call } => "\"team_recorded\",\"command\":${q(command)},\"call\":${call.json()}",
+        .TeamListed { command } => "\"team_listed\",\"command\":${q(command)}",
+        .Noted { command, text, has_failed } => "\"noted\",\"command\":${q(command)},\"text\":${q(text)},\"failed\":$has_failed",
+        .Report { command, rows } => "\"report\",\"command\":${q(command)},\"rows\":[${std.text.join(["[${q(row.label)},${q(row.text)}]" for row in rows], ",")}]",
+        .Shell { run: r } => "\"shell\",\"command\":${q(r.command)},\"stdout\":${q(r.out)},\"stderr\":${q(r.err)},\"running\":${r.is_running}${if r.code is .Some(code) { ",\"code\":$code" } else { "" }}${mark("stopped", r.is_stopped)}${maybe_field("error", r.error)}${mark("truncated", r.is_cut)}",
+        .Warning { message } => "\"warning\",\"message\":${q(message)}",
+        .SelfStarted { is_alone, .. } => "\"self_started\",\"alone\":$is_alone",
+        .TeamPart { part } => "\"team_part\",\"team\":${q(part.team)},\"member\":${if part.member is .Some(name) { q(name) } else { "null" }}",
+        .Forked { from, .. } => "\"forked\",\"from\":${q(from)}",
+        .Opened { command, name, agent } => "\"opened\",\"command\":${q(command)},\"name\":${q(name)},\"agent\":${q(agent)}",
+        .Ran { command, call } => "\"ran\",\"command\":${q(command)},\"call\":${if call.served is .Some(its) { its.json() } else { "null" }}",
+        .MonitorsLeft { monitors } => "\"monitors_left\",\"monitors\":[${std.text.join([q("${each.id} (${each.description})") for each in monitors], ",")}]",
+        .LeftOpen { agents } => "\"left_open\",\"agents\":[${std.text.join([q("${each.name} (${each.agent})") for each in agents], ",")}]",
+        .Omitted => "\"history_omitted\"",
+        .Notice { notice } => {
+            let severity = match notice.severity { .Info => "info", .Warning => "warning", .Error => "error" }
+            "\"notice\",\"severity\":\"$severity\",\"title\":${q(notice.title)}${maybe_field("description", notice.description)}"
+        },
+        .Compaction { compaction: c } => "\"compaction\",\"compaction\":{\"id\":${q(c.id)},\"status\":${q(c.status)},\"summary\":${q(c.summary)}${maybe_field("error", c.error)}${mark("unasked", c.is_unasked)}}",
+        .Subagent { agent } => "\"subagent\",\"subagent\":${agent_fields(agent.view())}",
+        .AgentMessage { message: m } => "\"agent_message\",\"messageId\":${q(m.id)},\"direction\":\"${if m.is_to_agent { "to" } else { "from" }}\",\"agentId\":${q(m.agent)}${maybe_field("title", m.title)},\"text\":${q(m.text)}${mark("launch", m.is_task)}",
+        .ChildMessage { id, from, text, is_by_agent } => "\"message\",\"from\":${q(from)},\"text\":${q(text)},\"messageId\":${q(id)}${mark("byAgent", is_by_agent)}",
+        .AgentEnded { ended } => {
+            let end = match ended.state { .Completed => "done", .Failed => "failed", .Cancelled => "stopped", .Disconnected => "disconnected", .Ended => "ended", .Running | .Untracked => "NO END" }
+            "\"item_ended\",\"name\":${q(ended.name)},\"end\":\"$end\"${time_field("startedAt", ended.started)}${time_field("endedAt", ended.ended)}${maybe_field("error", ended.error)}${mark("byPerson", ended.is_by_person)}"
+        },
+        .Tool { call } => "\"tool\",\"call\":${call_fields(call)}",
+        .Permission { title, option, review } => {
+            let chosen = if option is .Some(o) { ",\"option\":{\"optionId\":${q(o.id)},\"name\":${q(o.name)},\"kind\":${q(o.kind)}}" } else { "" }
+            "\"permission\"${text_field("title", title)}$chosen${review_field(review)}"
+        },
+        .Input { asked, outcome, content } => {
+            let word = match outcome { .Accepted => "accepted", .Declined => "declined", .Cancelled => "cancelled", .TimedOut => "timedOut" }
+            let its = match asked.kind {
+                .Link { url } => "\"mode\":\"url\",\"url\":${q(url)}",
+                .Form { schema, questions } => "\"mode\":\"form\",\"schema\":${value(schema)}${if questions is .Some(all) { ",\"questions\":${all.json()}" } else { "" }}",
+            }
+            "\"elicitation\",\"wait\":{\"message\":${q(asked.message)}${maybe_field("toolCallId", asked.call)}${maybe_field("asker", asked.asker)},$its},\"outcome\":\"$word\"${if content is .Some(all) { ",\"content\":${all.json()}" } else { "" }}"
+        },
+    }
+    "{\"turnId\":${q(e.turn)},\"kind\":$body}"
+}
+
+priv fn mark(name: str, is_on: bool) -> str { if is_on { ",\"$name\":true" } else { "" } }
+
+priv fn time_field(name: str, at: Option<u64>) -> str { if at is .Some(n) { ",\"$name\":$n" } else { "" } }
+
+priv fn agent_fields(a: chord.transcript.Subagent) -> str {
+    let state = match a.state { .Running => "running", .Completed => "completed", .Failed => "failed", .Cancelled => "cancelled", .Disconnected => "disconnected", .Ended => "ended", .Untracked => "untracked" }
+    let waiting = if a.waiting is .Some(w) { ",\"waiting\":{${if w.since is .Some(n) { "\"since\":$n" } else { "" }}}" } else { "" }
+    let named = "${maybe_field("title", a.title)}${maybe_field("description", a.description)}${maybe_field("prompt", a.prompt)}${maybe_field("promptId", a.prompt_message)}${mark("addressed", a.is_addressed)}${mark("namedByTitle", a.is_named_by_title)}"
+    let stands = "\"state\":\"$state\"${mark("cancellable", a.can_cancel)}${mark("offeredCancel", a.could_cancel)}$waiting${maybe_field("error", a.error)}${time_field("startedAt", a.started)}${time_field("endedAt", a.ended)}"
+    let work: Vec<str> = []
+    for e in a.work.entries { work.push(shown_entry(e)) }
+    "{\"id\":${q(a.id)}$named,$stands,\"entries\":[${std.text.join(work, ",")}],\"plan\":${steps(a.work.plan)}${maybe_field("planId", a.work.plan_id)}${time_field("planAt", a.plan_at)}${mark("stopping", a.is_stopping)}}"
+}
+
+priv fn review_field(review: Option<chord.transcript.Review>) -> str {
+    if review is .Some(r) { ",\"review\":{\"outcome\":${q(r.outcome)},\"reason\":${q(r.reason)}}" } else { "" }
+}
+
+priv fn plan_field(asked: Option<chord.transcript.PlanAsked>) -> str {
+    let .Some(plan) = asked else { return "" }
+    ",\"plan\":{\"wait\":{${plan.plan.kept}}${if plan.answer is .Some(answer) { ",\"answer\":${answer.json()}" } else { "" }}}"
+}
+
+/// A field left out where it is empty.
+priv fn list_field(name: str, items: Vec<str>) -> str { if items.is_empty() { "" } else { ",\"$name\":[${std.text.join(items, ",")}]" } }
+
+/// A value kept as JSON.
+priv fn value(json: str) -> str {
+    if json.is_empty() { return "null" }
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return "BAD JSON" }
+    chord.json.whole(doc.root())
+}
+
+/// A number, one beyond a double as such a number may be written in JSON.
+priv fn number(n: chord.json.Number) -> str {
+    if n is .Real { x } { if !x.is_finite() { return if x > 0.0 { "1e999" } else { "-1e999" } } }
+    n.shown()
+}
+
+priv fn value_field(name: str, json: str) -> str { if json.is_empty() { "" } else { ",\"$name\":${value(json)}" } }
+
+priv fn text_field(name: str, text: str) -> str { if text.is_empty() { "" } else { ",\"$name\":${q(text)}" } }
+
+/// A call, with all that it holds.
+priv fn call_fields(c: chord.transcript.ToolCall) -> str {
+    let locations: Vec<str> = []
+    for each in c.locations {
+        let line = if each.line is .Some(n) { ",\"line\":${number(n)}" } else { "" }
+        locations.push("{\"path\":${q(each.path)}$line}")
+    }
+    let content: Vec<str> = []
+    for each in c.content {
+        content.push(match each {
+            .Text { text } => "[\"text\",${q(text)}]",
+            .Block { json } => "[\"block\",${value(json)}]",
+            .Diff { path, old, new } => "[\"diff\",${q(path)},${if old is .Some(o) { q(o) } else { "null" }},${q(new)}]",
+            .Terminal { id } => "[\"terminal\",${q(id)}]",
+            .Other { json } => "[\"other\",${value(json)}]",
+        })
+    }
+    let mcp = if c.mcp is .Some(m) { ",\"mcp\":{${if m.server is .Some(s) { "\"server\":${q(s)}," } else { "" }}\"tool\":${q(m.tool)},\"input\":${value(m.input)}}" } else { "" }
+    let terminals: Vec<str> = []
+    for each in c.terminals {
+        let code = if each.exit_code is .Some(n) { ",\"exitCode\":${number(n)}" } else { "" }
+        terminals.push("{\"id\":${q(each.id)},${screen(each.screen)}${maybe_field("cwd", each.folder)},\"exited\":${each.is_over}$code${maybe_field("signal", each.signal)}${if each.screen.is_cut { CUT } else { "" }}}")
+    }
+    "{\"id\":${q(c.id)}${text_field("title", c.title)}${text_field("kind", c.kind)}${maybe_field("status", c.status)}${list_field("locations", locations)}${list_field("content", content)}${value_field("rawInput", c.raw_input)}${value_field("rawOutput", c.raw_output)}${maybe_field("guardian", c.guardian)}$mcp${review_field(c.review)}${list_field("terminals", terminals)}${if c.served is .Some(served) { ",\"chord\":${served.json()}" } else { "" }}${mark("cut", c.is_cut)}${mark("asked", c.is_asked)}${plan_field(c.plan)}}"
+}
+
+/// A command's screen: its text, where the cursor stands and what escape it is within.
+fn screen(s: cells.Screen) -> str {
+    let cursor = if s.cursor is .Some(c) { ",\"cursor\":{\"row\":${c.row},\"column\":${c.column}}" } else { "" }
+    let escape = match s.escape {
+        .None => "",
+        .Some(.Started { has_intermediates }) => if has_intermediates { ",\"escape\":{\"kind\":\"escape\",\"intermediates\":true}" } else { ",\"escape\":{\"kind\":\"escape\"}" },
+        .Some(.Csi { params, is_ignored }) => ",\"escape\":{\"kind\":\"csi\",\"params\":${q(params)}${if is_ignored { ",\"ignored\":true" } else { "" }}}",
+        .Some(.String) => ",\"escape\":{\"kind\":\"string\"}",
+    }
+    "\"output\":${q(s.text())}$cursor$escape"
+}

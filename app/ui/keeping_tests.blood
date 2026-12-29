@@ -1,0 +1,39 @@
+/// What the window says of a setting it changed, by when the file is written.
+namespace chord.ui
+
+/// Keeps the light theme from the list, and what the thread of the records was asked for.
+priv fn lit(mut h: Hand) -> Vec<u64> {
+    h.reads("/theme\r")
+    h.reads("\u{1b}[B\u{1b}[B\r")
+    let asked: Vec<u64> = []
+    for each in std.mem.replace(mut h.w.app.records, []) { if each is .Save { id, .. } { asked.push(id) } }
+    asked
+}
+
+test "keeping: a theme is there at once and is told of once written, by its number, and only in the session that asked" {
+    let h = completing()
+    h.w.settings_file = .Some("/c/settings.json")
+    h.w.settings_shown = "~/settings.json"
+    let asked = lit(mut h)
+    assert asked.len() == 1 && h.w.theme == "light" && !h.shows("Theme set to")
+    let _ = h.hears([.Saved { id: asked[0] + 1, why: .None }])
+    assert !h.shows("Theme set to")
+    let _ = h.hears([.Saved { id: asked[0], why: .Some("no") }])
+    assert h.shows("⏺ Could not save the theme to ~/settings.json: no; it lasts until chord quits")
+    // The same one again is nothing to keep.
+    h.reads("/theme\r")
+    h.reads("\r")
+    assert h.w.app.records.is_empty() && h.w.keeping.is_empty()
+
+    let left = completing()
+    left.w.settings_file = .Some("/c/settings.json")
+    let late = lit(mut left)
+    left.reads("/clear\r")
+    let _ = left.hears([.Saved { id: late[0], why: .None }])
+    assert left.w.theme == "light" && left.w.keeping.is_empty() && !left.shows("Theme set to")
+}
+
+test "keeping: without a settings file it is said at once" {
+    let h = completing()
+    assert lit(mut h).is_empty() && h.shows("Theme set to Light")
+}

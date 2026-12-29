@@ -1,0 +1,55 @@
+namespace chord.host
+
+test "sessions: leaving mid-scan discards the look but flushes the write that came with Leave" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-scan-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let long = "x".repeat(3 * STEP_BYTES)
+        std.sys.write_text("$folder/a.jsonl", "$SESSION_LINE\n$long\n$NEXT_LINE")?
+        let link = Link.open()
+        provide { Driven(link.records) } {
+            // The first step lists the folder, the next reads 256 KiB. Replace this
+            // unfinished look, forget its old id and leave during the replacement.
+            Drives.plan([
+                Turn { meanwhile: [line(1, "two")] },
+                Turn { meanwhile: [.Look { id: 2 }, .Forget { id: 1 }, line(1, "three")] },
+                Turn { meanwhile: [line(1, "four")] },
+                Turn { meanwhile: [line(1, "last"), .Leave] },
+            ])
+            link.record(.Look { id: 1 })
+            link.record(line(1, "one"))
+            keep_records(link, folder) { }
+            assert Drives.asked() == ["0 one\n", "0 two\n", "0 three\n", "0 four\n", "0 last\n"]
+            assert Drives.open() == 0
+            assert all_told(link) == [.Kept]
+        }
+        Link.close(move link)
+    }
+}
+
+test "sessions: a new lookup drops completed rows and a partial line from the replaced lookup" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-replace-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let a = "$folder/a.jsonl"
+        let b = "$folder/b.jsonl"
+        std.sys.write_text(a, "$SESSION_LINE\n$PAST_LINE")?
+        let long = "x".repeat(STEP_BYTES + 1)
+        std.sys.write_text(b, "$SESSION_LINE\n$long\n$PAST_LINE")?
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Look { id: 1 })
+        for _ in 0..4 { assert r.look().is_none() }
+        assert r.look.found.len() == 1 && r.look.fd >= 0 && r.look.held.len() > 0
+        std.sys.Fs.remove(a)?
+        std.sys.write_text(b, "$SESSION_LINE\n$NEXT_LINE")?
+        r.obey(.Look { id: 2 })
+        r.obey(.Forget { id: 1 })
+        assert r.look.fd == -1 && r.look.found.is_empty() && r.look.held.len() == 0
+        assert r.look().is_none() && r.look().is_none()
+        let .Some(.Sessions { id: 2, found }) = r.look() else { return assert false }
+        assert found.len() == 1 && found[0].prompt == "next" && found[0].id() == "b"
+        assert r.look().is_none() && r.look.fd == -1
+    }
+}

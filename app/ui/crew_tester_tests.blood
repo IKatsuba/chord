@@ -1,0 +1,54 @@
+namespace chord.ui
+
+test "crew: idle and opened ages keep hours through three days, and stop ticking with the last child gone" {
+    let h = crew(["reader"], 120, 40)?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(259_200_000 - 2)
+    assert h.listed()[1].ends_with("◦ idle 71h") && h.screen().starts_with(" reader · codex · Its Model · opened by main 71h ago")
+    h.pass(1)
+    assert h.screen().starts_with(" reader · codex · Its Model · opened by main 72h ago")
+    // The turn ended a millisecond after the list clock started.
+    assert h.listed()[1].ends_with("◦ idle 71h")
+    h.pass(1000)
+    assert h.listed()[1].ends_with("◦ idle 72h")
+    h.w.app.close_beside(2, h.now())
+    h.w.settle(h.now())
+    h.frame()
+    assert h.w.counts_from.is_none() && h.listed().is_empty()
+}
+
+test "crew: the seventh colour repeats the first and closing an earlier row changes neither the header nor the remaining colours" {
+    let h = crew(["red", "oak", "elm", "ash", "ivy", "fir", "bay"], 120, 60)?
+    h.goes_to(8)
+    let grid = h.a.rt.grid
+    let lines = h.screen().lines()
+    let end = h.a.rt.rows.to_u64()
+    assert lines[end - 7].starts_with("    red ") && lines[end - 1].starts_with("    bay ")
+    let first = terminal.cell_style(grid, 4, end - 7).fg
+    assert first != terminal.cell_style(grid, 4, end - 6).fg
+    assert first == terminal.cell_style(grid, 4, end - 1).fg && first == terminal.cell_style(grid, 1, 0).fg
+    h.w.app.close_beside(2, h.now())
+    h.w.settle(h.now())
+    h.resized(80, 18)
+    assert h.names_listed() == "main oak +5"
+    h.resized(10, 4)
+    h.resized(120, 60)
+    assert h.names_listed() == "main oak elm ash ivy fir bay"
+    assert terminal.cell_style(h.a.rt.grid, 4, end - 1).fg == first && terminal.cell_style(h.a.rt.grid, 1, 0).fg == first
+    assert terminal.attr_has(terminal.cell_style(h.a.rt.grid, 4, end - 1).attr, terminal.ATTR_BOLD)
+    h.resized(80, 18)
+    assert h.names_listed() == "main oak +5"
+}
+
+test "room: the upper edge rounds up at half a row and only a permission gives after the list" {
+    for (gives, box, list) in [(Gives.WithList, 8u64, 4u64), (.AfterList, 10, 2), (.Never, 10, 2)] {
+        let need = Need { least: 5, whole: 10, gives }
+        assert room_of(36, 24, 6, 2, .Some(need)) == Room { box, list, limit: list }
+        let low = room_of(36, 30, 6, 2, .Some(need))
+        assert low.transcript == 0 && low.list == 2 && low.box == if gives == .Never { 10 } else { 5 }
+        assert room_of(36, 19, 6, 2, .Some(need)) == Room { transcript: 1, list: 6, limit: 6, box: 10 }
+    }
+}

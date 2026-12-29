@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄   fake
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › two
+
+ ⏺ Done.
+
+╭──────────────────────────────────────╮
+│ › two                                │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-12 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-14 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-2 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

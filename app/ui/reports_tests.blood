@@ -1,0 +1,114 @@
+/// `/cost`, `/context` and `/status` in the window: docs/design/CHD-689.md, part A. How they are drawn is in `screens/report` and `screens/table`.
+namespace chord.ui
+
+/// The answer to the prompt with this id, with what it took.
+priv fn Hand.ends_with(mut h: Hand, ask: u64, input: u64, output: u64) { h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$ask,\"result\":{\"stopReason\":\"end_turn\",\"usage\":{\"totalTokens\":${input + output},\"inputTokens\":$input,\"outputTokens\":$output}}}"]) }
+
+priv fn Hand.costs(mut h: Hand, amount: str) { h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":50000,\"size\":200000,\"cost\":{\"amount\":$amount,\"currency\":\"USD\"}}") }
+
+/// How many reports the open session has.
+priv fn Hand.reported(h: Hand) -> u64 { h.w.app.sessions[0].transcript.entries.filter({ each => each.body is .Report { .. } }).len() }
+
+test "reports: /cost and /context say what is known, run at once and tell the agent nothing" {
+    let h = hand(80, 40)
+    h.reads("/context\r")
+    h.reads("/cost\r")
+    assert h.shows("fake has not reported how full its context window is.") && h.shows("fake has not reported what this session has used.")
+    h.reads("one\r")
+    h.costs("1.5")
+    h.reads("/cost\r")
+    // The turn's own is told when it ends, and the prompt under way goes on.
+    assert h.shows("This turn:") && h.shows("counted when it ends") && h.w.app.sessions[0].queue.is_empty()
+    h.ends_with(2, 1_200, 34)
+    h.reads("/context\r")
+    h.reads("/cost\r")
+    assert h.shows("50,000 of 200,000 tokens (25%)") && h.shows("150,000 tokens (75%)") && h.shows("$$1.50") && h.shows("1,200")
+    assert h.prompts() == ["one"] && h.reported() == 5 && h.draft() == ""
+    assert h.w.history.prompts == ["/context", "/cost", "one", "/cost", "/context", "/cost"]
+}
+
+test "reports: after /clear /cost has a table of both sessions, and one that is opened again counts once" {
+    let h = hand(120, 40)
+    h.reads("one\r")
+    h.costs("2")
+    h.ends_with(2, 1_000, 100)
+    h.reads("/cost\r")
+    assert !h.shows("Total  ")
+    h.reads("/clear\r")
+    h.opens_next("t")
+    assert h.reported() == 0
+    h.reads("two\r")
+    h.costs("3")
+    h.ends_with(2, 2_000, 200)
+    h.reads("/cost\r")
+    assert h.shows("before /clear  $2.00") && h.shows("main           $3.00") && h.shows("Total          $5.00")
+    let each = h.w.app.spent()
+    assert each.len() == 2 && each[0].is_own && !each[1].is_own
+    // The first one has its place again: what it had spent then is not counted beside what it has.
+    h.reads("/resume\r")
+    let id: u64 = 0
+    for ask in std.mem.replace(mut h.w.app.records, []) { if ask is .Look { id: n } { id = n } }
+    let _ = h.hears([.Sessions { id, found: [chord.record.Earlier { path: "/r/s.jsonl", session: "s", agent: "fake", cwd: WORK, used: 1_000.0, prompt: "one" }] }])
+    h.reads("\r")
+    assert h.w.app.sessions[0].spec.resume.is_some()
+    let _ = h.hears([.Recalled { session: 3, past: chord.record.Past {} }])
+    h.proc = h.started
+    h.session = "s"
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+    let ids = [(one.id ?? "-").clone() for one in h.w.app.spent()]
+    assert std.text.join(ids, " ") == "s t"
+}
+
+test "reports: one in the middle of a reply parts it, and none of it can be selected" {
+    let h = hand(80, 40)
+    h.reads("one\r")
+    h.replies("The first half, ")
+    h.pass(200)
+    h.reads("/context\r")
+    h.replies("and the second.")
+    h.pass(200)
+    let replies = h.w.app.sessions[0].transcript.entries.filter { each => each.body is .Assistant { .. } }
+    assert replies.len() == 2 && h.shows("The first half,") && h.shows("and the second.")
+    h.drags("has not reported", "window is.")
+    assert h.copied == ""
+    h.drags("The first", "half,")
+    assert h.copied == "The first h"
+}
+
+test "status: it says what the session is on, runs at once, and has no account while there is no session" {
+    let h = opening(80, 40, WORK)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"status":{}}}}}"#])
+    h.reads("/status\r")
+    assert h.shows("Session:   starting…") && h.shows("Model:     not reported by fake") && !h.shows("Account:")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"Large"}]}}}"#])
+    h.reads("/status\r")
+    assert h.shows("Account:   checking…") && h.shows("Model:     Large") && h.shows("Session:   s\n") && h.shows("Title:     not given") && h.shows("Directory: $WORK")
+    h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"state":"authenticated","accounts":[{"label":"Max","email":"a@example.com"},{"label":"Key"}]}}"#])
+    // What is told already stays as it was.
+    assert h.shows("Account:   checking…") && !h.shows("Max")
+    h.reads("/status\r")
+    assert h.shows("Account:   Max · a@example.com\n\n") && h.shows("\n                 Key\n") && h.reported() == 3 && h.prompts().is_empty()
+}
+
+test "a refused sign-in says under its turn what the agent offers and what can be done, and none of it is selected" {
+    let h = opening(80, 30, WORK)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"authMethods":[{"name":"Log in","description":"Opens a page"},{"name":"API key"}]}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.agent([r#"{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"unauthenticated"}}"#])
+    h.reads("go\r")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Sign in first"}}"#])
+    assert h.shows(" ⏺ fake needs a sign-in: Sign in first\n   ⎿  fake reports that no account is signed in.\n      fake offers these sign-ins:\n        Log in · Opens a page\n        API key\n      chord does not sign agents in. Sign in with fake's own CLI in a terminal,")
+    assert !is_selectable(h.w.app.sessions[0].transcript.entries[1].body)
+    // Another code with the same words is a failure as any other.
+    h.reads("go\r")
+    h.agent([r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"Sign in now"}}"#])
+    assert h.shows(" ⏺ Sign in now")
+}
+
+test "a start that wants a sign-in says so in place of the agent's last words" {
+    let h = opening(80, 30, WORK)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"authMethods":[{"name":"Log in"}]}}"#, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Sign in first"}}"#])
+    let words = chord.host.Listener {}
+    words.add(std.bytes.of_str("last words\n"))
+    let _ = h.hears([.Gone { proc: h.proc, exit: .Code { code: 0 }, words: words.words() }])
+    assert h.shows(" ⏺ fake did not start: Sign in first\n   ⎿  fake offers this sign-in:\n        Log in\n      chord does not sign") && !h.shows("last words")
+}

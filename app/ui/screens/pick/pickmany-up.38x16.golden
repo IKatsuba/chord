@@ -1,0 +1,46 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+    chord v0.78.0 · fake · ~/work
+
+ ╭──────────────────────────────────╮
+ │ Resume a session                 │
+ │ Pick one of fa...ssions to open. │
+ │                                  │
+ │ ❯ ↑ 17. 12 hours ago             │
+ │         prompt number 16         │
+ │   ↓ 18. 13 hours ago             │
+ │     … +28 more                   │
+ │                                  │
+ │ Enter to resume · Ctrl+a for all │
+ │ directories · Esc to quit        │
+ ╰──────────────────────────────────╯
+
+
+--- styles
+0:4-9 - - bold
+0:10-33 - - dim
+2:1-37 #b1b9f9
+3:1-2 #b1b9f9
+3:3-19 #b1b9f9 - bold
+3:36-37 #b1b9f9
+4:1-2 #b1b9f9
+4:3-35 - - dim
+4:36-37 #b1b9f9
+5:1-37 #b1b9f9
+6:1-4 #b1b9f9
+6:5-6 - - dim
+6:7-37 #b1b9f9
+7:1-37 #b1b9f9
+8:1-2 #b1b9f9
+8:5-6 - - dim
+8:36-37 #b1b9f9
+9:1-2 #b1b9f9
+9:7-17 - - dim
+9:36-37 #b1b9f9
+10:1-37 #b1b9f9
+11:1-2 #b1b9f9
+11:3-35 - - dim
+11:36-37 #b1b9f9
+12:1-2 #b1b9f9
+12:3-28 - - dim
+12:36-37 #b1b9f9
+13:1-37 #b1b9f9

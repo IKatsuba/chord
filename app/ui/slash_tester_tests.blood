@@ -1,0 +1,17 @@
+namespace chord.ui
+
+test "help and exit stay local while the agent is busy and another prompt waits" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40), (40, 12)] {
+        let h = hand(cols, rows)
+        h.reads("/review changes\r")
+        assert h.prompts() == ["/review changes"]
+        h.reads("next\r")
+        h.reads("/help me\r")
+        assert h.w.is_help && h.draft().is_empty()
+        assert h.w.app.sessions[0].queue.len() == 1
+        assert h.w.app.sessions[0].queue[0].prompt.text == "next"
+        h.reads("/exit now\r")
+        assert h.has_quit && h.prompts().is_empty()
+        assert h.w.history.prompts == ["/review changes", "next", "/help me", "/exit now"]
+    }
+}

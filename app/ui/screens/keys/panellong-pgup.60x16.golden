@@ -1,0 +1,34 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────
+  ── ↑ 28 lines above · pageup to scroll ───────────────────
+  ctrl + o for verbose output
+  ctrl + c to clear input
+  ctrl + d or ctrl + c twice to quit
+  ctrl + x a for what waits on you
+  ctrl + x b to pick a code block
+  c r to copy or put in the prompt
+  1–9 to pick a choice
+  ↑ ↓ j k ← → to move or change a value
+  ── ↓ 9 lines below · pagedown to scroll ──────────────────
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-59 - - dim
+1:2-60 - - dim
+2:2-29 - - dim
+3:2-25 - - dim
+4:2-36 - - dim
+5:2-34 - - dim
+6:2-33 - - dim
+7:2-34 - - dim
+8:2-22 - - dim
+9:2-39 - - dim
+10:2-60 - - dim
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

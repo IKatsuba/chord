@@ -1,0 +1,54 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                        │
+│ Choose the colours that read best on this terminal.                          │
+│                                                                              │
+│     1. Auto (dark: the terminal did not say) ✔                               │
+│     2. Dark                                                                  │
+│     3. Light                                                                 │
+│ ❯ ↓ 4. Dark, colour-blind friendly                                           │
+│     … +3 more                                                                │
+│                                                                              │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-80 #b1b9f9
+2:0-1 #b1b9f9
+2:2-7 #b1b9f9 - bold
+2:79-80 #b1b9f9
+3:0-1 #b1b9f9
+3:2-53 - - dim
+3:79-80 #b1b9f9
+4:0-80 #b1b9f9
+5:0-1 #b1b9f9
+5:79-80 #b1b9f9
+6:0-1 #b1b9f9
+6:79-80 #b1b9f9
+7:0-1 #b1b9f9
+7:79-80 #b1b9f9
+8:0-3 #b1b9f9
+8:4-5 - - dim
+8:6-80 #b1b9f9
+9:0-1 #b1b9f9
+9:6-15 - - dim
+9:79-80 #b1b9f9
+10:0-80 #b1b9f9
+11:0-1 #b1b9f9
+11:2-56 - - dim
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+14:0-80 p244
+15:0-1 p244
+15:79-80 p244
+16:0-80 p244
+17:2-78 - - dim

@@ -1,0 +1,32 @@
+# what chord draws; the first mark of the working line is the lit one
+   line 284 of the long command
+   line 285 of the long command
+   line 286 of the long command
+   line 287 of the long command
+   line 288 of the long command
+   line 289 of the long command
+   line 290 of the long command
+   line 291 of the long command
+   line 292 of the long command
+   line 293 of the long command
+   line 294 of the long command
+   line 295 of the long command
+   line 296 of the long command
+   line 297 of the long command
+   line 298 of the long command
+   EOF)
+   ⎿  (no output)
+
+ ⏺ Four calls with long headlines.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+16:3-17 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,71 @@
+/// The files chord reads: opened here, understood in `core`.
+namespace chord.host
+
+/// Reads the person's settings file under `config_home`, then the project's in the directory
+/// chord works in, which wins.
+pub fn load_settings(config_home: Option<str>, place: chord.settings.Place) -> chord.settings.Loaded needs { std.sys.Fs, std.os.Libc } {
+    let sources: Vec<chord.settings.Source> = []
+    if config_home is .Some(dir) { sources.push(settings_source(chord.settings.user_file(dir), true)) }
+    sources.push(settings_source(chord.settings.project_file(place.cwd), false))
+    chord.settings.load(sources, place)
+}
+
+/// The MCP servers of a session in `cwd`: those of the settings that were read, and of the folder's `.mcp.json`, which is read here.
+pub fn load_servers(layers: Vec<chord.settings.Layer>, cwd: str) -> chord.servers.Servers needs { std.sys.Fs, std.os.Libc } {
+    chord.servers.all_of(layers, cwd, found_at(chord.servers.shared_file(cwd)))
+}
+
+priv fn settings_source(move file: str, user: bool) -> chord.settings.Source needs { std.sys.Fs, std.os.Libc } {
+    let found = found_at(file)
+    chord.settings.Source { file: move file, user, found: move found }
+}
+
+/// A file of the person's as it was found.
+pub fn found_at(file: str) -> chord.settings.Found needs { std.sys.Fs, std.os.Libc } {
+    let read = try std.sys.Fs.read(file)
+    match read {
+        .Ok(bytes) => .Text { text: chord.json.text_of(bytes) },
+        .Err(e) => if e.kind is .NotFound { .Missing } else { .Unreadable { why: e.kind.message() } },
+    }
+}
+
+/// The path with its links resolved, as it came where it leads nowhere.
+pub fn resolved(path: str) -> str needs { Paths } {
+    let buf: [u8; 4096] = [0; 4096]
+    let found = provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return path.clone() }
+        Paths.resolve(name, mut buf)
+    }
+    if found == 0 { return path.clone() }
+    let end: u64 = 0
+    while end < buf.len() && buf[end] != 0 { end += 1 }
+    std.text.from_utf8_slice(buf[..end]) catch { std.Malformed { .. } => path.clone() }
+}
+
+/// std resolves no links. The buffer is the PATH_MAX of Linux; macOS writes less.
+pub shareable extern service Paths {
+    @target(os = "linux", os = "macos")
+    fn resolve(path: std.ffi.CStr, mut into: [u8]) -> u64 = "realpath";
+}
+
+/// The command's file in the first directory of `path` that holds it as one someone may run. A
+/// relative directory starts at `cwd`, an empty one is `cwd`: an empty `path` is one empty directory.
+pub fn found_on_path(command: str, path: str, cwd: str) -> Option<str> needs { std.sys.Fs } {
+    for dir in path.split(":") {
+        let file = std.path.normalize(std.path.join(cwd, std.path.join(dir, command)))
+        if may_run(file) == .Some(true) { return .Some(file) }
+    }
+    .None
+}
+
+/// Whether `path` has the command; an empty one has none, as in the Dart app's list of agents.
+pub fn on_path(command: str, path: str, cwd: str) -> bool needs { std.sys.Fs } { !path.is_empty() && found_on_path(command, path, cwd).is_some() }
+
+/// Whether the file is one someone may run; nothing when it is not there.
+pub fn may_run(file: str) -> Option<bool> needs { std.sys.Fs } {
+    let read = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))
+    if read.ok() is .Some(st) { .Some(st.kind == .File && st.mode & 0o111 != 0) } else { .None }
+}
+
+/// Whether something is there to be opened; a link to nothing is not.
+pub fn exists(file: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))).is_ok() }

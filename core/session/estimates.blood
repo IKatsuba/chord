@@ -1,0 +1,107 @@
+// What a session costs and how large its context window is, where the agent does not say: worked out from the tokens of its turns
+// and what is known of its model.
+namespace chord.session
+
+/// What is known of what one session spends.
+struct Spending {
+    /// How full the context is, and how large, as the agent itself last said; 0 for a size it did not give.
+    context: Option<(chord.json.Number, chord.json.Number)> = .None
+    /// It gave a cost of its own: chord then gives none.
+    has_own_cost: bool = false
+    /// What the session cost so far, as chord worked it out.
+    estimate: Option<chord.json.Number> = .None
+    /// The tokens in its last answer, where those are of the whole session.
+    total: Vec<(Tokens, chord.json.Number)> = []
+}
+
+/// Takes in a `usage_update`, with what chord filled in named in it.
+fn Spending.hear(mut s: Spending, update: std.json.DocNode) {
+    let filled = filled_in(update.get("_meta"))
+    if !filled.contains("used") {
+        if number_at(update, "used") is .Some(used) { s.context = .Some((used, if filled.contains("size") { NOUGHT } else { number_at(update, "size") ?? NOUGHT })) }
+    }
+    let .Some(cost) = update.get("cost") else { return }
+    let .Some(amount) = number_at(cost, "amount") else { return }
+    if filled.contains("cost") { s.estimate = .Some(amount) } else { s.has_own_cost = true }
+}
+
+priv const NOUGHT: chord.json.Number = .Whole { n: 0 }
+
+priv fn number_at(n: std.json.DocNode, key: str) -> Option<chord.json.Number> { if n.get(key) is .Some(v) { chord.json.number_of(v) } else { .None } }
+
+/// The agent's `usage_update` with the cost it left out, as far as chord has one, and the window it left out. None where it stays as it came.
+fn Enricher.filled_usage(e: Enricher, session: str, update: std.json.DocNode) -> Option<str> fails { Odd } {
+    let has_cost = if update.get("cost") is .Some(cost) { !cost.is_null() } else { false }
+    let estimate: Option<chord.json.Number> = if e.spending.get_view(session) is .Some(its) { if has_cost || its.has_own_cost { .None } else { its.estimate } } else { .None }
+    let has_size = if number_at(update, "size") is .Some(size) { size.value() > 0.0 } else { false }
+    let window: Option<u64> = if has_size { .None } else { e.window(session)? }
+    let filled: Vec<str> = []
+    if estimate.is_some() { filled.push("cost") }
+    if window.is_some() { filled.push("size") }
+    if filled.is_empty() { return .None }
+    // Where they are new, `_meta` stands after the first of them.
+    let meta = marked(update.get("_meta"), filled, [])
+    let sets: Vec<(str, str)> = []
+    if estimate is .Some(amount) { sets.push(("cost", cost_json(amount))) }
+    if estimate.is_some() { sets.push(("_meta", meta.clone())) }
+    if window is .Some(size) { sets.push(("size", "$size")) }
+    if estimate.is_none() { sets.push(("_meta", move meta)) }
+    .Some(chord.json.with_members(.Some(update), sets))
+}
+
+priv fn cost_json(amount: chord.json.Number) -> str { "{\"amount\":${amount.shown()},\"currency\":\"${chord.prices.CURRENCY}\"}" }
+
+/// How large the context window of the session's model is, where that is known.
+priv fn Enricher.window(e: Enricher, session: str) -> Option<u64> fails { Odd } {
+    let .Some(model) = e.model(session)? else { return .None }
+    if model.is_empty() { .None } else { chord.prices.context_window(model) }
+}
+
+priv fn Enricher.model(e: Enricher, session: str) -> Option<str> fails { Odd } { if e.offers.get_view(session) is .Some(offer) { offer.current_model()? } else { .None } }
+
+/// The `usage_update` that goes ahead of the answer to a prompt, with what the session has cost by then; none where the agent gives
+/// costs of its own, or the turn cannot be priced. `now` is in epoch milliseconds.
+fn Enricher.cost_ahead(e: Enricher, asked: Call, root: std.json.DocNode, now: u64) -> Option<str> fails { Odd } {
+    if asked.method != "session/prompt" { return .None }
+    let .Some(session) = asked.session else { return .None }
+    let spent: Option<Vec<(Tokens, chord.json.Number)>> = if root.get("result") is .Some(result) { tokens_of(result) } else { .None }
+    let .Some(model) = e.model(session)? else { return .None }
+    let .Some(tokens) = spent else { return .None }
+    let its = e.spending.get_cloned(session) ?? Spending {}
+    if its.has_own_cost { return .None }
+    let .Some(cost) = chord.prices.turn_cost(model, if e.has_totals { grown_by(its.total, tokens) } else { tokens.clone() }, now.to_i64()) else { return .None }
+    let amount = (its.estimate ?? NOUGHT).plus(.Real { x: cost })
+    let filled: Vec<str> = if its.context.is_some() { ["cost"] } else { ["used", "cost"] }
+    let (used, size) = its.context ?? (chord.prices.context_from(tokens), NOUGHT)
+    let size_json = size.shown()
+    if !(size.value() > 0.0) { if e.window(session)? is .Some(window) {
+        size_json = "$window"
+        filled.push("size")
+    } }
+    let update = "{\"sessionUpdate\":\"usage_update\",\"used\":${used.shown()},\"size\":$size_json,\"cost\":${cost_json(amount)},\"_meta\":${marked(.None, filled, [])}}"
+    .Some("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":${chord.json.encoded(session)},\"update\":$update}}")
+}
+
+/// Remembers what is said of a session's spending.
+fn Enricher.remember_usage(mut e: Enricher, session: str, update: std.json.DocNode) {
+    let slot = e.spending.ensure_str(session, Spending {})
+    e.spending.with_value_mut(slot) { its => its.hear(update) }
+}
+
+/// Remembers the tokens of the whole session, where the agent gives those.
+fn Enricher.remember_total(mut e: Enricher, session: str, tokens: Vec<(Tokens, chord.json.Number)>) {
+    if !e.has_totals { return }
+    let slot = e.spending.ensure_str(session, Spending {})
+    e.spending.with_value_mut(slot) { its => its.total = tokens.clone() }
+}
+
+/// By how much a total grew since the last. One that fell, as it does when the agent counts afresh, grew by nothing.
+fn grown_by(last: Vec<(Tokens, chord.json.Number)>, now: Vec<(Tokens, chord.json.Number)>) -> Vec<(Tokens, chord.json.Number)> {
+    let out: Vec<(Tokens, chord.json.Number)> = []
+    for (which, n) in now {
+        let grown = n
+        for (each, had) in last { if each == which { grown = n.minus(had) } }
+        out.push((which, if grown.value() < 0.0 { NOUGHT } else { grown }))
+    }
+    out
+}

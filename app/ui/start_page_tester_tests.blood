@@ -1,0 +1,18 @@
+namespace chord.ui
+
+test "page: an early cancel prefix survives a resize and consumes even Ctrl+C as a wrong second key" {
+    let file = read_keys(r#"{"bindings":[{"context":"Select","bindings":{"enter q":"select:cancel"}}]}"#)
+    assert file.problems.is_empty()
+    let p = StartPage.new(["one", "two"], 0, [], "~", file.map, false, "", 1_000, "auto")
+    p.fit(120, 40)
+    let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER }
+    let stop = terminal.Event.Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 'c' }
+    let _ = p.event(enter, 1_010)
+    assert p.due(1_100)
+    p.fit(1, 1)
+    let _ = p.event(stop, 1_101)
+    assert p.answer.is_none() && p.early.is_empty()
+    p.fit(80, 24)
+    let _ = p.event(stop, 1_102)
+    assert p.answer == .Some(.Cancelled)
+}

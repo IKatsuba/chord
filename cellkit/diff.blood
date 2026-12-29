@@ -1,0 +1,197 @@
+/// The changes between two texts, line by line.
+namespace cellkit
+
+/// How a diff is drawn. With a fill, a row of that kind is tinted to its edge, its text in `tint_text` and its code in
+/// `tint_tones`; without one the whole line has the colour of its sign.
+@derive(Copy)
+pub struct DiffLook {
+    pub text: tui.Style = tui.Style {}
+    pub dim: tui.Style = tui.Style { dim: true }
+    pub added: tui.Style = tui.Style {}
+    pub removed: tui.Style = tui.Style {}
+    pub added_fill: tui.Color = tui.Color {}
+    pub removed_fill: tui.Color = tui.Color {}
+    pub tint_text: tui.Style = tui.Style {}
+    pub tones: Tones = Tones {}
+    pub tint_tones: Tones = Tones {}
+    /// Cells before the numbers, not tinted.
+    pub indent: u64 = 0
+    /// Cells the code leaves free on the right; the tint does not.
+    pub inset_right: u64 = 0
+    /// Long lines break at spaces alone and keep them all, instead of as `Wrap.Ansi` breaks them.
+    pub is_kept: bool = false
+}
+
+/// The lines a whole diff adds and removes, and how many of the lines to show its `most` hid.
+@derive(Copy, Eq)
+pub struct DiffCount { pub added: u64 = 0, pub removed: u64 = 0, pub left: u64 = 0 }
+
+@derive(Copy, Eq)
+priv enum Side { Both, Added, Removed, Gap }
+
+/// Line `at` of the old text if it is removed, else of the new.
+@derive(Copy)
+priv struct Changed { side: Side, at: u64 }
+
+/// What changed between two texts: known before it is drawn, and at any width the same.
+pub struct Changes {
+    pub count: DiffCount
+    priv was: str
+    priv now: str
+    priv chosen: Vec<Changed>
+}
+
+/// The changes from `old` to `new` with `context` unchanged lines around each, at most `most` lines before they wrap, 0
+/// for all; the `…` between two hunks counts as one. Another line ending, or none at the end, is no change.
+pub fn Changes.of(old: str, new: str, context: u64 = 3, most: u64 = 0) -> Changes {
+    let (chosen, count) = changes(old, new, context, most)
+    Changes { count, was: old.replace("\r\n", "\n"), now: new.replace("\r\n", "\n"), chosen }
+}
+
+/// Draws the changes, code in `lang`, in `width` cells: the line's number, its sign and the line, with `…` between two hunks.
+pub fn diff_rows(mut r: Rows, c: Changes, lang: syntax.Lang, width: u64, look: DiffLook = DiffLook {}) {
+    if c.chosen.is_empty() { return }
+    let last: u64 = 0
+    for x in c.chosen { last = std.num.max(last, x.at + 1) }
+    let digits = "$last".len()
+    let blank = Styled.of(blanks(look.indent + digits + 3))
+    // The new and the old lines, each in colours, in those for a tint and in none, once a row shows some.
+    let drawn: Vec<Option<Lines>> = [.None, .None, .None, .None, .None, .None]
+    let part = Part { from: off(r.copy.len()), row: off(r.rows.len()), gone: off(r.gone.len()), is_code: true }
+    let is_first = true
+    for x in c.chosen {
+        if x.side == .Gap {
+            r.row()
+            r.prefix(Styled.of(blanks(look.indent + digits + 1)))
+            r.furniture("…", merged(look.text, look.dim))
+            continue
+        }
+        if !is_first { r.copy.push("\n") }
+        is_first = false
+        let (sign, ink, fill) = match x.side { .Added => ("+", look.added, look.added_fill), .Removed => ("-", look.removed, look.removed_fill), _ => (" ", tui.Style {}, tui.Color {}) }
+        let is_tinted = !fill.is_default()
+        let own = merged(look.text, if is_tinted { look.tint_text } else { ink })
+        let lead = Styled {}
+        let number = "${x.at + 1}"
+        lead.push(blanks(look.indent))
+        lead.push("${blanks(digits - number.len())}$number", merged(look.text, look.dim))
+        lead.push(" ")
+        lead.push(sign, merged(own, ink))
+        lead.push(" ")
+        let is_plain = x.side != .Both && !is_tinted
+        let which: u64 = (if x.side == .Removed { 3u64 } else { 0 }) + if is_tinted { 1 } else if is_plain { 2 } else { 0 }
+        if drawn[which].is_none() {
+            let tones = if is_tinted { look.tint_tones } else { look.tones }
+            let known: syntax.Lang = if is_plain { .Plain } else { lang }
+            drawn[which] = .Some(if x.side == .Removed { Lines.of(highlighted(c.was, known, tui.Style {}, tones)) } else { Lines.of(highlighted(c.now, known, tui.Style {}, tones)) })
+        }
+        let line = if drawn[which] is .Some(all) { all.line(x.at, own) } else { Styled {} }
+        let room = width.saturating_sub(look.inset_right)
+        put_line(mut r, line, room, lead, blank, Flow { wrap: if look.is_kept { .Kept } else { .Ansi }, tab: 2, fill, fill_from: look.indent })
+    }
+    part.to = off(r.copy.len())
+    part.end = off(r.rows.len())
+    part.gone_end = off(r.gone.len())
+    r.parts.push(part)
+}
+
+/// The lines to show of the two texts as they were given, and what the whole diff counts.
+priv fn changes(was: str, now: str, context: u64, most: u64) -> (Vec<Changed>, DiffCount) {
+    let edits = edits_of(ended(was), ended(now))
+    let out: Vec<Changed> = []
+    let count = DiffCount {}
+    let total: u64 = 0
+    let taken: u64 = 0
+    let is_open = false
+    for i in 0..edits.len() {
+        let e = edits[i]
+        let (side, from, len) = match e.op { .Equal => (Side.Both, e.b_start, e.b_len), .Insert => (Side.Added, e.b_start, e.b_len), .Delete => (Side.Removed, e.a_start, e.a_len) }
+        // Stretches of the lines to show: of unchanged ones those near a change.
+        let parts: Vec<(u64, u64)> = []
+        let is_cut = false
+        if side != .Both { parts.push((from, from + len)) } else {
+            let is_last = i + 1 == edits.len()
+            let after = if is_open { std.num.min(len, context) } else { 0 }
+            let before = if is_last { 0 } else { std.num.min(len, context) }
+            if is_open && !is_last && len - after <= before { parts.push((from, from + len)) } else {
+                is_cut = is_open && !is_last
+                parts.push((from, from + after))
+                parts.push((from + len - before, from + len))
+            }
+        }
+        is_open = true
+        if side == .Added { count.added += len }
+        if side == .Removed { count.removed += len }
+        for p in 0..parts.len() {
+            if p == 1 && is_cut {
+                if most == 0 || out.len() < most { out.push(Changed { side: .Gap, at: 0 }) }
+            }
+            let (a, b) = parts[p]
+            total += b - a
+            for at in a..b {
+                if most > 0 && out.len() >= most { break }
+                out.push(Changed { side, at })
+                taken += 1
+            }
+        }
+    }
+    if !out.is_empty() && out[out.len() - 1].side == .Gap { out.truncate(out.len() - 1) }
+    if count.added + count.removed == 0 { return ([], DiffCount {}) }
+    count.left = total - taken
+    (out, count)
+}
+
+/// A text as its lines are matched. The last line feed comes first, so that a CR at the very end is one of a line's end.
+priv fn ended(text: str) -> str { (if text.is_empty() || text.ends_with("\n") { text.clone() } else { "$text\n" }).replace("\r\n", "\n") }
+
+/// The runs of lines that stay, go and come, in the order jsdiff has them, as the Dart app's package does. `diff` gives
+/// those only packed: a head of 16 bytes and 40 for each run.
+priv fn edits_of(was: str, now: str) -> Vec<diff.Edit> {
+    let out: Vec<u8> = Vec.filled(16 + 40 * 256, 0u8)
+    let size = diff.abi_lines(was, now, mut out).to_u64()
+    if size > out.len() {
+        out = Vec.filled(size, 0u8)
+        let _ = diff.abi_lines(was, now, mut out)
+    }
+    let edits: Vec<diff.Edit> = []
+    let at: u64 = 16
+    while at < size {
+        let op = match out[at] { 0 => diff.EditOp.Equal, 1 => diff.EditOp.Delete, _ => diff.EditOp.Insert }
+        edits.push(diff.Edit { op, a_start: std.bytes.load_u64_le(out, at + 8), a_len: std.bytes.load_u64_le(out, at + 16), b_start: std.bytes.load_u64_le(out, at + 24), b_len: std.bytes.load_u64_le(out, at + 32) })
+        at += 40
+    }
+    edits
+}
+
+priv fn blanks(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(" ") }
+    out
+}
+
+/// A text by its lines: where each starts, and the span it starts in.
+priv struct Lines { all: Styled, starts: Vec<(u64, u64)> }
+
+priv fn Lines.of(move all: Styled) -> Lines {
+    let starts: Vec<(u64, u64)> = [(0, 0)]
+    let span: u64 = 0
+    for i in 0..all.text.len() {
+        while all.spans[span].end <= i { span += 1 }
+        if all.text.byte(i) == '\n' { starts.push((i + 1, span)) }
+    }
+    Lines { all, starts }
+}
+
+/// Line `n` on `base`, without its end.
+priv fn Lines.line(l: Lines, n: u64, base: tui.Style) -> Styled {
+    let (from, span) = l.starts[n]
+    let to = if n + 1 < l.starts.len() { l.starts[n + 1].0 - 1 } else { l.all.text.len() }
+    let out = Styled {}
+    while from < to {
+        while l.all.spans[span].end <= from { span += 1 }
+        let end = std.num.min(l.all.spans[span].end, to)
+        out.push(l.all.text[from..end].clone(), merged(base, l.all.spans[span].style))
+        from = end
+    }
+    out
+}

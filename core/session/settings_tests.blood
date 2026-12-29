@@ -1,0 +1,520 @@
+/// What a session starts on, and the changes asked for in it.
+namespace chord.session
+
+const FROM: str = "set by --permission-mode"
+const OLD: str = "\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"Default\"},{\"id\":\"plan\",\"name\":\"Plan\"},{\"id\":7}]}"
+
+/// The options with this mode and effort.
+priv fn options(mode: str, effort: str) -> str {
+    "\"configOptions\":[7,{\"id\":\"m\",\"name\":\"Mode\",\"category\":\"mode\",\"type\":\"select\",\"currentValue\":\"$mode\",\"options\":[{\"value\":\"default\",\"name\":\"Default\"},{\"value\":\"plan\",\"name\":\"Plan\"}]},{\"id\":\"e\",\"name\":\"Effort\",\"type\":\"select\",\"currentValue\":\"$effort\",\"options\":[{\"group\":\"g\",\"options\":[{\"value\":\"lo\",\"name\":\"Low\"},{\"value\":\"hi\",\"name\":\"High\"}]},{\"value\":\"max\",\"name\":\"Max\"}]},{\"id\":\"b\",\"type\":\"boolean\",\"name\":\"B\"}]"
+}
+
+/// Asked to start in this mode, and answered so; with what that brought.
+priv fn put_on(mode: str, answer: str) -> (Stage, str) {
+    let t = staged()
+    t.s.spec.mode = .Some(Starting { id: mode.clone(), from: FROM.clone() })
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let came = t.gives(1, "{\"sessionId\":\"s\"${if answer.is_empty() { "" } else { ",$answer" }}}")
+    (move t, move came)
+}
+
+priv fn asked_old() -> Stage {
+    let (t, came) = put_on("plan", OLD)
+    assert came == "session/set_mode 2"
+    t
+}
+
+test "what a session can be set to is read from its answer and its updates (S1, S2)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"plan\"}")
+    let _ = t.update_in("x", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"other\"}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\",${options("default", "lo")}}")
+    assert t.s.mode == "plan"
+    assert t.s.modes.map { m => "${m.id}=${m.name}" } == ["default=Default", "plan=Plan"]
+    assert t.s.settings.map { x => "${x.id}=${x.value}/${x.choices.len()}" } == ["m=plan/2", "e=lo/3"]
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"config_option_update\",\"configOptions\":7}")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":7}")
+    assert t.s.mode == "plan" && t.s.settings.len() == 2
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"config_option_update\",${options("default", "max")}}")
+    assert t.s.mode == "default" && t.s.settings[1].value == "max"
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"config_option_update\",\"configOptions\":[]}")
+    assert t.s.mode.is_empty() && t.s.modes.is_empty() && t.s.settings.is_empty()
+}
+
+test "options in groups are laid flat in the agent's order (S1)" {
+    let doc = read(r#"[{"id":"o","name":"O","type":"select","currentValue":"b","options":[{"value":"a","name":"A"},{"group":"1","options":[{"value":"b","name":"B"},{"group":"2","options":[{"value":"c","name":"C"}]},{"value":"d","name":"D"}]},7,{"value":"x"},{"group":"3"},{"value":"e","name":"E"}]}]"#)
+    let o = Offer {}
+    let _ = o.take_options(.Some(doc.root()))
+    assert o.settings()[0].choices.map { c => c.value.clone() } == ["a", "b", "c", "d", "e"]
+}
+
+test "an option is set, and said in the agent's words (S3, S4)" {
+    let (t, _) = put_on("default", options("default", "lo"))
+    let acts = t.s.step(.Want { want: .SetOption { id: "e", value: "hi" } }, t.now())
+    assert (if acts[0] is .Write { line } { line.contains("\"method\":\"session/set_config_option\",\"id\":2,\"params\":{\"sessionId\":\"s\",\"configId\":\"e\",\"value\":\"hi\"}") } else { false })
+    assert t.want(.SetOption { id: "e", value: "max" }) == ""
+    assert t.send("go") == "session/prompt 3; taken turn-1"
+    assert t.gives(2, "{${options("default", "hi")}}") == "noted Effort set to High; session/set_config_option 4"
+    assert t.gives(4, "{${options("default", "lo")}}") == "noted Effort set to Low"
+    assert t.s.settings[1].value == "lo"
+    let _ = t.want(.SetOption { id: "m", value: "plan" })
+    assert t.gives(5, "{${options("plan", "lo")}}") == ""
+    assert t.s.mode == "plan"
+    let _ = t.want(.SetOption { id: "e", value: "hi" })
+    assert t.gives(6, "{\"configOptions\":[]}") == ""
+}
+
+test "an option that is refused stays, and the next change goes (S5)" {
+    let (t, _) = put_on("default", options("default", "lo"))
+    let _ = t.want(.SetOption { id: "e", value: "hi" })
+    let _ = t.want(.SetOption { id: "none", value: "v" })
+    let _ = t.want(.SetOption { id: "e", value: "odd" })
+    let _ = t.want(.SetOption { id: "m", value: "plan" })
+    assert t.refuses(2, "-1", "Busy") == "refused Could not set Effort to High: Busy; session/set_config_option 3"
+    assert t.refuses(3, "-1", "No") == "refused Could not set none to v: No; session/set_config_option 4"
+    assert t.gives(4, "null") == "refused Could not set Effort to odd: The agent answered session/set_config_option with null.; session/set_config_option 5"
+    assert t.refuses(5, "-1", "No") == "refused Could not set Mode to plan: No"
+    assert t.s.settings[1].value == "lo"
+}
+
+test "an option set too soon says so (S6)" {
+    let t = staged()
+    assert t.want(.SetOption { id: "e", value: "hi" }) == "refused The agent has not started yet."
+    let _ = t.want(.Open)
+    assert t.want(.SetOption { id: "e", value: "hi" }) == "refused The agent has not started yet."
+    let waits = asked_old()
+    assert waits.want(.SetOption { id: "e", value: "hi" }) == ""
+    assert waits.gives(2, "{}") == "READY; session/set_config_option 3"
+}
+
+test "changes the agent leaves behind fail with its last words (S7)" {
+    let (t, _) = put_on("default", options("default", "lo"))
+    let _ = t.want(.SetOption { id: "e", value: "hi" })
+    let _ = t.want(.SetOption { id: "e", value: "max" })
+    assert t.exits(1, "boom") == "refused Could not set Effort to High: The agent exited: boom; GONE [boom]; refused Could not set Effort to Max: The agent exited: boom"
+    assert t.want(.SetOption { id: "e", value: "hi" }) == "refused Could not set Effort to High: The agent exited: boom"
+    let (slow, _) = put_on("default", options("default", "lo"))
+    let _ = slow.want(.SetOption { id: "e", value: "hi" })
+    let _ = slow.shut()
+    assert slow.wait(499) == ""
+    assert slow.wait(1) == "refused Could not set Effort to High: The agent exited."
+    let _ = slow.wait(200)
+    let _ = slow.want(.SetOption { id: "e", value: "max" })
+    assert slow.wait(499) == ""
+    assert slow.wait(1) == "refused Could not set Effort to Max: The agent exited."
+}
+
+test "a change under way is told of before the agent's end and the turn's, those behind it after (S7, X2)" {
+    for ms in [0u64, 499, 501] {
+        let (t, _) = put_on("default", options("default", "lo"))
+        let _ = t.send("go")
+        let _ = t.want(.SetOption { id: "e", value: "hi" })
+        let _ = t.want(.SetOption { id: "e", value: "max" })
+        let _ = t.shut()
+        let before = t.wait(ms)
+        assert before == (if ms > 500 { "refused Could not set Effort to High: The agent exited." } else { "" })
+        let first = if ms > 500 { "Max" } else { "High" }
+        let after = if ms > 500 { "" } else { "; refused Could not set Effort to Max: The agent exited." }
+        assert t.exits(0, "") == "refused Could not set Effort to $first: The agent exited.; GONE; over turn-1 failed The agent exited.$after"
+    }
+}
+
+test "a command behind the change under way has its note before the turn's end where the agent is lost, and no other has" {
+    for (value, second) in [("high", "Could not set Effort to high: The agent exited."), ("no", "fake offers low, high effort for A.")] {
+        let t = on_a()
+        let _ = t.send("go")
+        let _ = t.want(.Choose { pick: Pick { model: .Some(Mode { id: "b", name: "B" }) }, command: "model" })
+        let _ = t.want(.SetEffort { value: value.clone(), command: "effort 1" })
+        let _ = t.want(.SetEffort { value: value.clone(), command: "effort 2" })
+        let told = t.exits(0, "")
+        assert t.notes().contains(second)
+        let at: Vec<u64> = [told.find("Could not switch to B") ?? 0, told.find(if value == "no" { "offers low" } else { "Setting Effort" }) ?? 0, told.find("GONE") ?? 0, told.find("over turn-1") ?? 0]
+        assert at[0] < at[1] && at[1] < at[2] && at[2] < at[3]
+        let order = [e.turn.clone() for e in t.s.transcript.entries]
+        assert std.text.join(order, " ") == "turn-1 choice-1 setting-2 turn-1 setting-3"
+    }
+}
+
+test "closing says nothing of a change (S8)" {
+    let (t, _) = put_on("default", options("default", "lo"))
+    let _ = t.want(.SetOption { id: "e", value: "hi" })
+    let _ = t.want(.SetOption { id: "e", value: "max" })
+    assert t.want(.Close) == "stop"
+    assert t.gives(2, "{}") == "" && t.want(.SetOption { id: "e", value: "hi" }) == ""
+    assert t.exits(0, "") == "CLOSED"
+    let (shut, _) = put_on("default", options("default", "lo"))
+    let _ = shut.want(.SetOption { id: "e", value: "hi" })
+    let _ = shut.shut()
+    assert shut.want(.Close) == "stop"
+    assert shut.wait(9000) == ""
+}
+
+test "the mode goes with session/new only to Claude's adapter that takes options (G2)" {
+    for (name, able, goes) in [(CLAUDE, "{}", true), (CLAUDE, "true", true), (CLAUDE, "\"x\"", true), (CLAUDE, "null", false), (CLAUDE, "false", false), (CLAUDE, "0", false), (CLAUDE, "\"\"", false), ("other", "{}", false)] {
+        let t = staged()
+        t.s.spec.mode = .Some(Starting { id: "plan", from: FROM.clone() })
+        let _ = t.want(.Open)
+        let acts = t.s.step(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"agentInfo\":{\"name\":\"$name\"},\"agentCapabilities\":{\"sessionCapabilities\":{\"options\":$able}}}}" }, t.now())
+        let line = if acts[0] is .Write { line: written } { written.clone() } else { "" }
+        assert line.contains("\"mcpServers\":[],\"configOptions\":[{\"configId\":\"mode\",\"value\":\"plan\"}],\"_meta\"") == goes
+        assert line.contains("configOptions") == goes
+    }
+}
+
+/// Asked to start on this model, effort and mode, "" for none, by an agent that answers so.
+priv fn put_all(model: str, effort: str, mode: str, answer: str) -> (Stage, str) {
+    let t = staged()
+    for (id, part) in [(model.clone(), 0u64), (effort.clone(), 1), (mode.clone(), 2)] {
+        if id.is_empty() { continue }
+        let want: Option<Starting> = .Some(Starting { id: id.clone(), from: if part == 0 { "" } else { FROM.clone() } })
+        match part { 0 => t.s.spec.model = move want, 1 => t.s.spec.effort = move want, _ => t.s.spec.mode = move want }
+    }
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let came = t.gives(1, "{\"sessionId\":\"s\",$answer}")
+    (move t, move came)
+}
+
+/// A model that is on `model`, with these efforts.
+priv fn modelled(model: str, efforts: [str]) -> str {
+    let some: Vec<str> = []
+    for each in efforts { some.push("{\"value\":\"$each\",\"name\":\"$each\"}") }
+    "\"configOptions\":[{\"id\":\"m\",\"category\":\"model\",\"type\":\"select\",\"name\":\"Model\",\"currentValue\":\"$model\",\"options\":[{\"value\":\"a\",\"name\":\"A\"},{\"value\":\"b\",\"name\":\"B\"}]},{\"id\":\"e\",\"category\":\"thought_level\",\"type\":\"select\",\"name\":\"Effort\",\"currentValue\":\"${efforts[0]}\",\"options\":[${std.text.join(some, ",")}]},{\"id\":\"mode\",\"type\":\"select\",\"name\":\"Mode\",\"currentValue\":\"default\",\"options\":[{\"value\":\"default\",\"name\":\"Default\"},{\"value\":\"plan\",\"name\":\"Plan\"}]}]"
+}
+
+test "the model is asked for first, then an effort of that model's, then the mode" {
+    let (t, came) = put_all("b", "max", "plan", modelled("a", ["low", "high"]))
+    assert came == "session/set_config_option 2"
+    assert t.gives(2, "{${modelled("b", ["low", "max"])}}") == "session/set_config_option 3"
+    assert t.gives(3, "{}") == "session/set_config_option 4"
+    assert t.gives(4, "{}") == "READY"
+    assert t.s.mode == "plan" && t.drawn() == "idle"
+    let (on, asked) = put_all("a", "low", "default", modelled("a", ["low"]))
+    assert asked == "READY" && on.drawn() == "idle"
+}
+
+test "each value that is refused is said on its own, and the next is asked for all the same" {
+    let (t, came) = put_all("b", "max", "yolo", modelled("a", ["low", "high"]))
+    assert came == "session/set_config_option 2"
+    assert t.refuses(2, "-1", "No") == "READY"
+    assert t.drawn() == "starting-1 failed Could not start on b: No | starting-2 failed Could not start on max effort, $FROM: the agent offers low, high | starting-3 failed Could not start in yolo mode, $FROM: the agent offers default, plan | idle"
+}
+
+test "a model is asked for where the agent lists none, an effort is not" {
+    let (t, came) = put_all("b", "max", "", "\"x\":1")
+    assert came == "session/set_model 2"
+    assert t.gives(2, "{}") == "READY"
+    assert t.drawn() == "starting-1 failed Could not start on max effort, $FROM: the agent offers no efforts | idle"
+    let (unlisted, told) = put_all("c", "", "", modelled("a", ["low"]))
+    assert told == "READY" && unlisted.drawn() == "starting-1 failed Could not start on c: the agent offers a, b | idle"
+    let (old, asked) = put_all("b", "", "", "\"models\":{\"currentModelId\":\"a\",\"availableModels\":[{\"modelId\":\"a\"},{\"modelId\":\"b\",\"name\":\"Bee\"}]}")
+    assert asked == "session/set_model 2" && old.gives(2, "{}") == "READY"
+    assert old.s.model == .Some("Bee")
+}
+
+test "an agent lost while its start is out leaves every value refused, then the changes" {
+    let (t, _) = put_all("b", "high", "plan", modelled("a", ["low", "high"]))
+    assert t.want(.SetOption { id: "e", value: "high" }) == ""
+    assert t.exits(1, "boom") == "READY; GONE [boom]; refused Could not set Effort to high: The agent exited: boom"
+    let gone = "The agent exited: boom"
+    assert t.drawn() == "starting-1 failed Could not start on b: $gone | starting-2 failed Could not start on high effort, $FROM: $gone | starting-3 failed Could not start in plan mode, $FROM: $gone | option-1 other | idle"
+    let (shut, _) = put_all("b", "high", "", modelled("a", ["low", "high"]))
+    let _ = shut.shut()
+    assert shut.wait(999) == "" && shut.wait(1) == "READY"
+}
+
+test "session/new names the model, the effort and the mode, in that order" {
+    let t = staged()
+    t.s.spec.mode = .Some(Starting { id: "plan", from: "" })
+    t.s.spec.effort = .Some(Starting { id: "high", from: "" })
+    t.s.spec.model = .Some(Starting { id: "b", from: "" })
+    let _ = t.want(.Open)
+    let acts = t.s.step(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"agentInfo\":{\"name\":\"$CLAUDE\"},\"agentCapabilities\":{\"sessionCapabilities\":{\"options\":{}}}}}" }, t.now())
+    assert (if acts[0] is .Write { line } { line.contains("\"configOptions\":[{\"configId\":\"model\",\"value\":\"b\"},{\"configId\":\"effort\",\"value\":\"high\"},{\"configId\":\"mode\",\"value\":\"plan\"}],\"_meta\"") } else { false })
+}
+
+fn Stage.notes(t: Stage) -> str {
+    let out: Vec<str> = []
+    for e in t.s.transcript.entries { if e.body is .Noted { command, text, has_failed } { out.push("${e.turn} /$command ${if has_failed { "!" } else { "" }}$text") } }
+    std.text.join(out, " | ")
+}
+
+/// Ready, on model a.
+priv fn on_a() -> Stage { put_all("", "", "", modelled("a", ["low", "high"])).0 }
+
+priv fn model_b() -> Mode { Mode { id: "b", name: "B" } }
+priv fn effort(value: str) -> Effort { Effort { option: "e", value: value.clone(), name: value.clone() } }
+
+test "a mode asked for waits as the pending one, and the session stays in its own till it is answered" {
+    let t = on_a()
+    assert t.want(.SetMode { id: "plan" }) == "session/set_config_option 2"
+    assert t.s.mode == "default" && t.s.pending_mode == .Some("plan")
+    let _ = t.want(.SetMode { id: "default" })
+    assert t.gives(2, "{}") == "session/set_config_option 3"
+    assert t.s.mode == "plan" && t.s.pending_mode == .Some("default")
+    assert t.refuses(3, "-1", "No") == ""
+    assert t.s.mode == "plan" && t.s.pending_mode.is_none()
+    assert t.drawn() == "mode-1 failed Could not switch to default mode: No | idle"
+    // The first of two of one id ends it, though the second is still out.
+    for _ in 0..2u64 { let _ = t.want(.SetMode { id: "default" }) }
+    let _ = t.gives(4, "{}")
+    assert t.s.pending_mode.is_none() && t.s.put.is_some()
+}
+
+test "a model and an effort picked at once are put one after the other, under one note" {
+    let t = on_a()
+    let _ = t.want(.SetMode { id: "plan" })
+    let _ = t.want(.Choose { pick: Pick { model: .Some(model_b()), effort: .Some(effort("high")) }, command: "model" })
+    assert t.notes() == "choice-1 /model Switching to B…"
+    let _ = t.gives(2, "{}")
+    assert t.gives(3, "{${modelled("b", ["low", "high"])}}") == "session/set_config_option 4"
+    assert t.notes() == "choice-1 /model Switching to B…"
+    let _ = t.gives(4, "{${modelled("b", ["high", "low"])}}")
+    assert t.notes() == "choice-1 /model Switched to B · high effort"
+}
+
+test "an effort the new model lacks is not sent, and a refused model takes it along" {
+    let t = on_a()
+    let _ = t.want(.Choose { pick: Pick { model: .Some(model_b()), effort: .Some(effort("high")) }, command: "model" })
+    let _ = t.gives(2, "{${modelled("b", ["max"])}}")
+    assert t.notes() == "choice-1 /model Switched to B; it offers no high effort, it is on max." && t.s.put.is_none()
+    let _ = t.want(.Choose { pick: Pick { model: .Some(model_b()), effort: .Some(effort("max")) }, command: "model" })
+    let _ = t.refuses(3, "-1", "No")
+    assert t.notes().ends_with("choice-2 /model !Could not switch to B: No") && t.s.put.is_none()
+    let _ = t.want(.Choose { pick: Pick { effort: .Some(effort("low")) }, command: "effort" })
+    assert t.notes().ends_with("/effort low effort was not sent: B no longer offers it; it is on max.")
+}
+
+test "an effort by its id is looked up when its turn comes" {
+    let t = on_a()
+    let _ = t.want(.SetModel { id: "b" })
+    let _ = t.want(.SetEffort { value: "high", command: "effort high" })
+    assert t.notes().is_empty()
+    let _ = t.gives(2, "{${modelled("b", ["low", "max"])}}")
+    assert t.notes() == "setting-1 /effort high fake offers low, max effort for B."
+    let _ = t.want(.SetEffort { value: "max", command: "effort max" })
+    assert t.notes().ends_with("Setting Effort to max…")
+    let _ = t.refuses(3, "-1", "No")
+    assert t.notes().ends_with("setting-2 /effort max !Could not set Effort to max: No")
+    let bare = ready()
+    let _ = bare.want(.SetEffort { value: "max", command: "effort max" })
+    assert bare.notes() == "setting-1 /effort max fake offers no effort."
+}
+
+priv fn fast_of(value: str, values: [str]) -> Setting { Setting { id: "f", name: "Speed", category: "", value: value.clone(), choices: [Choice { value: v.clone(), name: v.clone() } for v in values] } }
+
+/// Codex's setting, at `on`.
+priv fn speed(on: str) -> str { "\"configOptions\":[{\"id\":\"fast-mode\",\"type\":\"select\",\"name\":\"Speed\",\"currentValue\":\"$on\",\"options\":[{\"value\":\"off\",\"name\":\"Standard\"},{\"value\":\"fast\",\"name\":\"Fast\"}]}]" }
+
+test "fast goes between its two sides, and says where it is then" {
+    for (value, values, to) in [("on", "on off", "off"), ("off", "on off", "on"), ("off", "off fast ultrafast", "fast"), ("ultrafast", "off fast ultrafast", "off"), ("off", "off ultrafast", "none"), ("a", "a b c", "none"), ("gone", "a b", "none")] {
+        assert (if fast_of(value, values.split(" ")).toggled() is .Some(c) { c.value.clone() } else { "none" }) == to
+    }
+    let t = staged()
+    t.s.spec.agent = "codex"
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\",\"models\":{\"currentModelId\":\"g\",\"availableModels\":[]},${speed("off")}}")
+    assert t.want(.ToggleFast) == "noted Setting Speed to Fast…; session/set_config_option 2"
+    assert t.gives(2, "{${speed("fast")}}") == "noted Fast mode on for g"
+    let none = ready()
+    let _ = none.want(.ToggleFast)
+    assert none.notes() == "setting-1 /fast fake offers no fast mode for ."
+}
+
+/// The options of `modelled`, but the model's and the mode's ids are no text.
+priv fn odd_ids(id: str) -> str { modelled("a", ["low", "high"]).replace("\"id\":\"m\"", "\"id\":$id").replace("\"id\":\"mode\"", "\"category\":\"mode\",\"id\":$id") }
+
+test "an option for the model or the mode whose id is no text is refused with nothing sent, and the next goes on" {
+    let (t, came) = put_all("b", "high", "plan", odd_ids("7"))
+    assert came == "session/set_config_option 2"
+    assert t.drawn() == "starting-1 failed Could not start on b: The agent gave its model option the id 7, which is no text. | idle"
+    assert t.gives(2, "{}") == "READY"
+    assert t.drawn() == "starting-1 failed Could not start on b: The agent gave its model option the id 7, which is no text. | starting-2 failed Could not start in plan mode, $FROM: The agent gave its mode option the id 7, which is no text. | idle"
+    assert t.want(.SetMode { id: "plan" }) == "" && t.s.pending_mode.is_none()
+    assert t.drawn().ends_with("mode-1 failed Could not switch to plan mode: The agent gave its mode option the id 7, which is no text. | idle")
+    assert t.want(.Choose { pick: Pick { model: .Some(model_b()), effort: .Some(effort("high")) }, command: "model" }) == "noted Switching to B…; refused Could not switch to B: The agent gave its model option the id 7, which is no text."
+    // Where there is no id, the older way is left.
+    let (none, asked) = put_all("b", "", "", odd_ids("null"))
+    assert asked == "session/set_model 2" && none.gives(2, "{}") == "READY"
+}
+
+test "closing drops a change with its pending mode" {
+    let t = on_a()
+    let _ = t.want(.SetMode { id: "plan" })
+    let _ = t.want(.ToggleFast)
+    assert t.want(.Close) == "stop" && t.s.pending_mode.is_none() && t.drawn() == "idle"
+}
+
+test "a mode the session is on, or that is not offered, is not asked for (G3, G4, G5)" {
+    let (on, came) = put_on("plan", options("plan", "lo"))
+    assert came == "READY" && on.drawn() == "idle"
+    let (other, told) = put_on("yolo", options("plan", "lo"))
+    assert told == "READY"
+    assert other.drawn() == "starting-1 failed Could not start in yolo mode, $FROM: the agent offers default, plan | idle"
+    let (none, _) = put_on("plan", "")
+    assert none.drawn() == "starting-1 failed Could not start in plan mode, $FROM: the agent offers no modes | idle"
+}
+
+test "an offered mode is asked for, and the session is ready once it is answered (G6, G7, G8)" {
+    let (t, came) = put_on("plan", options("default", "lo"))
+    assert came == "session/set_config_option 2"
+    assert t.wait(3600000) == "" && t.s.phase is .Opening
+    assert t.send("x") == "not taken x"
+    assert t.gives(2, "{${options("plan", "lo")}}") == "READY"
+    assert t.s.mode == "plan" && t.drawn() == "idle"
+    let old = asked_old()
+    assert old.gives(2, "{}") == "READY"
+    assert old.s.mode == "plan" && old.drawn() == "idle"
+    let (left, _) = put_on("plan", options("default", "lo"))
+    assert left.gives(2, "{${options("default", "lo")}}") == "READY"
+    assert left.s.mode == "default" && left.drawn() == "idle"
+}
+
+test "a refused mode is said with the agent's reason, before what came meanwhile (G9, G10)" {
+    for (error, why) in [("{\"code\":1,\"message\":\"No\"}", "No"), ("{\"code\":1,\"message\":\"Internal\",\"data\":{\"details\":\" It holds. \"}}", "It holds."), ("{\"code\":1,\"message\":\"Internal\",\"data\":{\"details\":\"  \"}}", "Internal"), ("{\"code\":1,\"message\":\"Internal\",\"data\":7}", "Internal")] {
+        let t = asked_old()
+        assert t.chunk("meanwhile") == ""
+        let _ = t.update_in("s", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"default\"}")
+        assert t.drawn() == "idle"
+        assert t.say("{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":$error}") == "READY"
+        assert t.drawn() == "starting-1 failed Could not start in plan mode, $FROM: $why | session meanwhile | idle"
+        assert t.s.mode == "default"
+    }
+}
+
+test "a request while the mode is out is asked and answered (G11, G13)" {
+    let t = asked_old()
+    assert t.asks("9") == "ASKED 1"
+    assert t.want(.Interrupt) == ""
+    assert t.pick(1, "yes") == "reply 9 yes"
+    let open = asked_old()
+    let _ = open.asks("9")
+    assert open.gives(2, "{}") == "READY"
+    assert open.send("go") == "taken turn-1"
+    assert open.pick(1, "no") == "reply 9 no"
+    assert open.wait(1000) == "session/prompt 3"
+}
+
+test "closing or losing the agent while the mode is out (G14, G15, G16)" {
+    let closed = asked_old()
+    let _ = closed.asks("9")
+    let _ = closed.chunk("meanwhile")
+    assert closed.want(.Close) == "reply 9 cancelled; stop"
+    assert closed.exits(0, "") == "CLOSED" && closed.drawn() == "idle"
+    let gone = asked_old()
+    let _ = gone.chunk("meanwhile")
+    assert gone.exits(1, "boom") == "READY; GONE [boom]"
+    assert gone.drawn() == "starting-1 failed Could not start in plan mode, $FROM: The agent exited: boom | session meanwhile | idle"
+    let shut = asked_old()
+    let _ = shut.shut()
+    assert shut.wait(499) == ""
+    assert shut.wait(1) == "READY"
+    assert shut.wait(9000) == "" && shut.s.phase is .Ready
+    assert shut.exits(0, "") == "GONE"
+}
+
+test "the model is the option's by its name, else the older list's, else unknown" {
+    let model = r#"{"id":"MODEL","category":"CAT","name":"M","type":"select","currentValue":VALUE,"options":[{"value":"a","name":"Large"},{"value":"b","name":""}]}"#
+    let by_kind = model.replace("CAT", "model")
+    let old = r#""models":{"currentModelId":"CURRENT","availableModels":[{"modelId":"a","name":"Old A"},{"modelId":"b"}]}"#
+    let old_a = old.replace("CURRENT", "a")
+    for (answer, want) in [
+        ("\"configOptions\":[${by_kind.replace("VALUE", "\"a\"")}],${old.replace("CURRENT", "b")}", "Large"),
+        ("\"configOptions\":[${model.replace("MODEL", "model").replace("VALUE", "\"b\"")}]", "b"),
+        ("\"configOptions\":[${by_kind.replace("VALUE", "\"gone\"")}]", "gone"),
+        ("\"configOptions\":[${by_kind.replace("VALUE", "7")}],$old_a", "none"),
+        ("\"configOptions\":[${model.replace("VALUE", "\"a\"")}],$old_a", "Old A"),
+        // The first of a value counts, also where it has no name or one that is no text.
+        ("\"configOptions\":[${by_kind.replace("VALUE", "\"a\"").replace("\"name\":\"Large\"", "\"x\":1").replace("\"b\"", "\"a\"").replace("\"name\":\"\"", "\"name\":\"Later\"")}]", "a"),
+        ("\"configOptions\":[${by_kind.replace("VALUE", "\"b\"").replace("{\"value\":\"a\",\"name\":\"Large\"}", "{\"group\":1,\"options\":[{\"value\":\"b\",\"name\":7}]}").replace("\"name\":\"\"", "\"name\":\"Later\"")}]", "b"),
+        (old.replace("CURRENT", "b"), "b"), (old.replace("CURRENT", "c"), "c"),
+        (old_a.replace("{\"modelId\":\"b\"}", "{}"), "none"), ("\"models\":[]", "none"), ("\"x\":1", "none"),
+    ] {
+        let t = staged()
+        let _ = t.want(.Open)
+        let _ = t.gives(0, "{}")
+        let _ = t.gives(1, "{\"sessionId\":\"s\",$answer}")
+        assert (t.s.model.clone() ?? "none") == want
+    }
+}
+
+/// The mode reported, as `id name`, and the effort.
+priv fn reported(options: str, modes: str) -> (str, str) {
+    let o = Offer { options: options.clone(), modes: modes.clone() }
+    (if o.reported_mode() is .Some(mode) { "${mode.id} ${mode.name}" } else { "none" }, o.effort() ?? "none")
+}
+
+test "the mode reported is the option's, else the modes', with its name, and the effort goes by its category alone" {
+    let modes = r#"{"currentModeId":"plan","availableModes":[{"id":"plan","name":"Plan it"},{"id":"x"}]}"#
+    let select = r#"{"id":"mode","type":"select","currentValue":"ask","options":[{"group":"g","options":[{"value":"ask","name":"Ask first"}]}]}"#
+    let effort = r#"{"id":"e","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"high","name":"High"}]}"#
+    assert reported("[]", "") == ("none", "none")
+    assert reported("[]", modes) == ("plan Plan it", "none")
+    assert reported("[$select,$effort]", modes) == ("ask Ask first", "high")
+    assert reported("[${effort.replace("\"category\":\"thought_level\"", "\"category\":\"other\"").replace("\"e\"", "\"thought_level\"")}]", "").1 == "none"
+    assert reported("[${effort.replace("{\"value\":\"high\",\"name\":\"High\"}", "")}]", "").1 == "none"
+    // One that cannot be chosen, or has no name, is said all the same.
+    assert reported("[${select.replace("\"currentValue\":\"ask\"", "\"currentValue\":\"new\"")}]", modes).0 == "new "
+    assert reported("[]", modes.replace("\"currentModeId\":\"plan\"", "\"currentModeId\":\"x\"")).0 == "x "
+    assert reported("[]", r#"{"currentModeId":"alone"}"#).0 == "alone "
+}
+
+test "a mode that only an update has said is reported too, and the opening's gives way to it" {
+    let (t, _) = put_on("default", "\"sessionUpdate\":0")
+    let _ = t.update_in("s", r#"{"sessionUpdate":"current_mode_update","currentModeId":"plan"}"#)
+    assert (if t.s.reported_mode() is .Some(mode) { mode.id == "plan" && mode.name.is_empty() } else { false })
+}
+
+test "the next mode is the one after the pending one, else after the reported one, round and only in a session that is there" {
+    let t = on_a()
+    assert t.s.next_mode() == .Some("plan")
+    let _ = t.want(.SetMode { id: "plan" })
+    assert t.s.next_mode() == .Some("default")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"plan\"}")
+    let _ = t.gives(2, "{}")
+    assert t.s.next_mode() == .Some("default")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"nobody\"}")
+    assert t.s.next_mode() == .Some("default")
+    let _ = t.exits(0, "")
+    assert t.s.next_mode() == .Some("default")
+    // The start is still putting it on its mode.
+    assert asked_old().s.next_mode().is_none()
+    assert ready().s.next_mode().is_none()
+}
+
+priv fn offers(names: [str]) -> str {
+    let all = std.text.join([chord.json.with_members(.None, [("name", chord.json.encoded(name)), ("description", "\"Does it\"")]) for name in names], ",")
+    "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[$all]}"
+}
+
+/// The names of the commands that are not chord's.
+priv fn Stage.offered(t: Stage) -> str { std.text.join([each.name.clone() for each in t.s.commands if !each.is_own()], " ") }
+
+test "commands: the last list counts, one from before the session was there too, and a new start has none" {
+    let t = staged()
+    assert t.s.commands == chord.commands.own()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    let _ = t.update_in("s", offers(["early"]))
+    let _ = t.update_in("other", offers(["not_ours"]))
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    assert t.offered() == "early"
+    let _ = t.update_in("s", offers(["review", "compact"]))
+    let _ = t.update_in("other", offers(["not_ours"]))
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":{}}")
+    assert t.offered() == "compact review"
+    let _ = t.update_in("s", offers([]))
+    assert t.offered() == ""
+    let failed = staged()
+    let _ = failed.want(.Open)
+    let _ = failed.gives(0, "{\"protocolVersion\":1}")
+    let _ = failed.update_in("s", offers(["early"]))
+    let _ = failed.refuses(1, "-1", "No.")
+    let _ = failed.exits(0, "")
+    let _ = failed.want(.Open)
+    assert failed.offered() == ""
+}

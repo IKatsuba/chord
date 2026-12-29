@@ -1,0 +1,32 @@
+namespace chord.ui
+
+test "reopened fork: a drag spanning the divider copies both prompts and no divider, and ACP gets the prompts alone" {
+    let was = chord.record.Earlier { path: "/records/f.jsonl", session: "s", agent: "fake", cwd: WORK, used: 0.0, prompt: "before", name: .Some("deep") }
+    let h = opening_of(again_of(was), 80, 24, false, 119_000)
+    let reading = chord.record.Reading.new(true)
+    for line in [
+        r#"{"type":"prompt","turnId":"t","at":1,"prompt":"before","images":0}"#,
+        r#"{"type":"forked","turnId":"f","from":"fork","at":2}"#,
+        r#"{"type":"prompt","turnId":"u","at":3,"prompt":"after","images":0}"#,
+    ] { reading.line(line)? }
+    let past = chord.record.Reading.done(move reading)
+    assert !past.is_partial && past.raw.len() == 2
+    assert past.raw[0].update.contains("before") && past.raw[1].update.contains("after")
+    let _ = h.hears([.Recalled { session: 1, past: move past }])
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ])
+    for (cols, rows) in [(80u16, 24u16), (120, 40)] {
+        h.a.resize(cols, rows)
+        h.frame()
+        let (x, y) = at_text(h, "before")
+        let (_, mark) = at_text(h, "forked from fork")
+        let (a, b) = at_text(h, "after")
+        assert y < mark && mark < b && b < rows.to_u64()
+        assert !h.shows("Some saved history")
+        h.copied = ""
+        h.reads("${report(0, x, y)}${report(32, a + 4, b)}${report(0, a + 4, b, true)}")
+        assert h.copied.contains("before") && h.copied.contains("after") && !h.copied.contains("fork")
+    }
+}

@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ⏺ Done.
+
+ › say spent:22345/1678/190123/456/78/214680
+
+ ⏺ Done.
+
+ › /cost
+   ⎿  Total cost:    $0.1648 (chord's estimate)
+      Tokens in:     22,345
+      Tokens out:    1,678
+      Cache read:    190,123
+      Cache written: 456
+      Thinking:      78
+      Session time:  0s
+      dirac reports these as the session's running total; chord shows the last
+      it sent.
+      dirac's provider reports no cost, so chord priced these tokens at Model
+      claude-opus-5-6's price.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands  Model claude-opus-5-6 · high effort · ~22% context used
+--- styles
+3:1-2 - - dim
+7:1-2 - - dim
+8:3-17 - - dim
+9:6-16 - - dim
+10:6-17 - - dim
+11:6-17 - - dim
+12:6-20 - - dim
+13:6-15 - - dim
+14:6-19 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

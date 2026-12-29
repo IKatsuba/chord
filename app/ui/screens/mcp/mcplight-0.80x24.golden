@@ -1,0 +1,76 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ MCP servers                                                                  │
+│ chord's MCP servers for fake. ACP does not say whether fake connected to the │
+│ ones it was passed.                                                          │
+│                                                                              │
+│ Name     Transport  Command or URL  Defined in                               │
+│ notes    stdio      not passed      .mcp.json                                │
+│ tracker  http       not passed      .mcp.json                                │
+│ events   sse        not passed      .mcp.json                                │
+│                                                                              │
+│ notes, tracker and events were not passed: --no-mcp-servers on the command   │
+│ line held them back.                                                         │
+│                                                                              │
+│ 3 servers in .mcp.json were ignored; chord said why when it started.         │
+│                                                                              │
+│ Esc to close                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #1d965d #1b915b
+0:2-3 #1a8e5a
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #198c5a
+1:2-3 #188959 #168457
+1:3-4 #178658 #158156
+1:4-5 #157f55
+1:8-23 - - dim
+2:0-80 #4a5ae0
+3:0-1 #4a5ae0
+3:2-13 #4a5ae0 - bold
+3:79-80 #4a5ae0
+4:0-1 #4a5ae0
+4:2-78 - - dim
+4:79-80 #4a5ae0
+5:0-1 #4a5ae0
+5:2-21 - - dim
+5:79-80 #4a5ae0
+6:0-80 #4a5ae0
+7:0-1 #4a5ae0
+7:2-48 - - dim
+7:79-80 #4a5ae0
+8:0-1 #4a5ae0
+8:79-80 #4a5ae0
+9:0-1 #4a5ae0
+9:79-80 #4a5ae0
+10:0-1 #4a5ae0
+10:79-80 #4a5ae0
+11:0-80 #4a5ae0
+12:0-1 #4a5ae0
+12:2-76 - - dim
+12:79-80 #4a5ae0
+13:0-1 #4a5ae0
+13:2-22 - - dim
+13:79-80 #4a5ae0
+14:0-80 #4a5ae0
+15:0-1 #4a5ae0
+15:2-70 - - dim
+15:79-80 #4a5ae0
+16:0-80 #4a5ae0
+17:0-1 #4a5ae0
+17:2-14 - - dim
+17:79-80 #4a5ae0
+18:0-80 #4a5ae0
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

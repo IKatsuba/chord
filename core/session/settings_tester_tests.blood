@@ -1,0 +1,36 @@
+namespace chord.session
+
+test "early mode wins in the session while read-back uses the opening answer" {
+    let t = staged()
+    t.s.spec.mode = .Some(Starting { id: "plan", from: "" })
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let _ = t.update_in("s", r#"{"sessionUpdate":"current_mode_update","currentModeId":"default"}"#)
+    let answer = r#"{"sessionId":"s","modes":{"currentModeId":"plan","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]}}"#
+    assert t.gives(1, answer) == "session/set_mode 2"
+    assert t.s.mode == "default"
+    assert t.want(.SetOption { id: "detail", value: "more" }) == ""
+    assert t.gives(2, "{}") == "READY; session/set_config_option 3"
+    // The enricher knows the answer already said plan, so it synthesizes no mode update.
+    assert t.s.mode == "default" && t.drawn() == "idle"
+    assert t.refuses(3, "-1", "busy") == "refused Could not set detail to more: busy"
+    assert t.gives(3, "{}") == ""
+}
+
+test "an option deadline during a settle leaves the queued prompt on its own clock" {
+    let t = ready()
+    let _ = t.send("one")
+    assert t.want(.SetOption { id: "detail", value: "more" }) == "session/set_config_option 3"
+    assert t.send("two") == "taken turn-2"
+    assert t.stops(2, "end_turn") == ""
+    assert t.wait(250) == "" && t.shut() == ""
+    assert t.s.due(t.now()) == .Some(500)
+    assert t.wait(499) == ""
+    assert t.gives(3, "{}") == ""
+    assert t.wait(1) == "refused Could not set detail to more: The agent exited."
+    assert t.s.due(t.now()) == .Some(250)
+    assert t.wait(250) == "over turn-1 end_turn"
+    assert t.drawn().ends_with("turn-2 > two | running turn-2")
+    assert t.exits(1, "late") == "GONE [late]; over turn-2 failed The agent exited: late"
+    assert t.s.due(t.now()).is_none()
+}

@@ -1,0 +1,145 @@
+// What main hears from chord of its agents: the words, when they come, and what it is never told. docs/design/CHD-694.md, section B4.
+namespace chord.app
+
+/// Main at rest with ann, whose first turn is over, or which `works` still.
+priv fn main_with(works: bool = false) -> App {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.finishes(1, 2)
+    let _ = a.calls(1, opens_agent("claude"))
+    let _ = a.says(2, [OVER_HTTP, choosing("a")])
+    if !works { a.finishes(2, 2) }
+    let _ = a.told()
+    a
+}
+
+priv fn App.finishes(mut a: App, proc: u64, call: u64) {
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"stopReason\":\"end_turn\"}}"] }, AT)
+    a.due(at(9000))
+}
+
+priv fn App.fails(mut a: App, proc: u64, call: u64, message: str) { a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$call,\"error\":{\"code\":-32603,\"message\":${chord.json.encoded(message)}}}"] }, AT) }
+
+priv fn App.dies(mut a: App, proc: u64, tail: str = "", lines: Vec<str> = []) { a.heard(.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words { tail: tail.clone(), lines: lines.clone() } }, AT) }
+
+priv const REFUSES: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"No way in\"}}"
+priv const EXITED: str = "ann's agent exited. open_agent opens it again."
+
+test "told: an agent that went, with its last words, and a turn that failed, whoever wrote its prompt" {
+    let a = main_with(true)
+    a.fails(2, 2, " Too many requests. ")
+    assert a.messages(0) == "chord: ann's turn failed: Too many requests. It is still open; send_message reaches it."
+    // It is a turn of main's, in a frame.
+    assert a.told().contains("1 < session/prompt")
+    a.finishes(1, 3)
+    a.goes(a.teller.roster.agents[1].key, "mine")
+    a.fails(2, 3, "No")
+    assert a.messages(0).ends_with("; chord: ann's turn failed: No. It is still open; send_message reaches it.")
+    // The turn that it goes in is no news beside that it went; nor is any later one.
+    let b = main_with(true)
+    b.dies(2, "Out of memory.")
+    assert b.messages(0) == "chord: ann's agent exited: Out of memory. open_agent opens it again."
+    b.goes(b.teller.roster.agents[1].key, "more")
+    assert b.messages(0) == "chord: ann's agent exited: Out of memory. open_agent opens it again."
+}
+
+test "told: one that did not start, with all that is known of why" {
+    let a = caller()
+    let _ = a.calls(1, opens_agent("claude"))
+    let _ = a.says(2, [OVER_HTTP, REFUSES])
+    a.went(2)
+    assert a.messages(0) == "chord: ann (claude) did not start: it refused session/new: No way in. It takes no messages; open_agent starts another."
+    assert unstarted_words("z", "zeroclaw", "it exited with code 1 before answering initialize.", "zeroclaw@1", .Some(chord.session.Words { lines: ["a", " last words "] }), "Set a default agent: do so.", .None) == "z (zeroclaw) did not start: it exited with code 1 before answering initialize. chord ran zeroclaw@1, the version this chord pins. Its stderr ended: \"last words\". The person sets a default agent: do so. It takes no messages; open_agent starts another."
+    let ways = [chord.account.Way { name: .Some("Key"), description: .Some("an API key") }, chord.account.Way { name: .Some("Login") }]
+    assert unstarted_words("ann", "claude", "Sign in!", "", .Some(chord.session.Words {}), "", .Some(chord.account.SignIn { message: "Sign in!", ways: ways.to_vec() })) == "ann (claude) did not start: Sign in! It offers: Key (an API key), Login. chord does not sign agents in: the person signs in with claude's own CLI in a terminal, or sets its API key where it offers one. It takes no messages; open_agent starts another."
+}
+
+test "told: one that the person closed or cleared, with its model and id, and what the clear lost" {
+    for clears in [false, true] {
+        let a = main_with(true)
+        let (key, id) = (a.teller.roster.agents[1].key, a.id_at(1))
+        let _ = a.calls(3, .SendMessage { to: .Some("ann"), text: "more" })
+        a.records.clear()
+        if clears {
+            a.clear_by_person(key, AT)
+            // Not before it is there.
+            assert a.messages(0) == ""
+            let _ = a.up(3, "b")
+            assert a.messages(0) == "chord: The person cleared ann's context (claude · opus, id $id). It is open with a fresh session and knows nothing of earlier turns; your next message is its first. 1 queued message from main was not delivered."
+        } else {
+            a.close_by_person(key, AT)
+            assert a.messages(0) == "chord: The person closed ann (claude · opus, id $id). It takes no more messages; open_agent starts another."
+            assert a.records.any({ each => if each is .Append { session: 1, text } { text.contains("\"type\":\"closed\"") } else { false } })
+        }
+        assert a.wiped.is_empty()
+    }
+    // One that does not come back is told to the person, with all that was lost.
+    let b = main_with(true)
+    b.clear_by_person(b.teller.roster.agents[1].key, AT)
+    let _ = b.calls(3, .SendMessage { to: .Some("ann"), text: "late" })
+    let _ = b.says(3, [OVER_HTTP, REFUSES])
+    b.went(3)
+    assert b.messages(0) == "" && b.lost_by_clear(b.session_at(b.teller.roster.agents[1].key) ?? 0) == ". 1 queued message from main was not delivered." && b.wiped.is_empty()
+}
+
+test "told: a fork that the person clears leaves nothing to tell behind" {
+    let a = main_with()
+    let twig = a.fork_beside(MAIN, "twig", "f", AT)?
+    let _ = a.up(3, "f")
+    a.clear_by_person(twig, AT)
+    assert a.wiped.is_empty() && a.messages(0) == ""
+}
+
+test "told: nothing of a fork, of a turn that was stopped, of what main did itself, nor of those that go with its session" {
+    let a = main_with()
+    let twig = a.fork_beside(MAIN, "twig", "f", AT)?
+    let _ = a.up(3, "f")
+    a.goes(twig, "go")
+    a.fails(3, 2, "No")
+    a.dies(3)
+    a.close_by_person(twig, AT)
+    let key = a.teller.roster.agents[1].key
+    a.goes(key, "on")
+    let _ = a.want(a.session_at(key) ?? 0, .Interrupt, AT)
+    a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"cancelled\"}}"] }, AT)
+    let _ = a.calls(3, .CloseAgent { to: "ann" })
+    a.dies(2)
+    assert a.messages(0) == ""
+    let b = main_with(true)
+    b.clear(MAIN, AT)
+    b.fails(2, 2, "No")
+    b.dies(2)
+    let _ = b.up(3, "n")
+    assert b.messages(0) == "" && b.sessions[0].queue.is_empty()
+}
+
+test "told: it waits in main's queue, two as two, never goes into its turn, and is a failed turn each where main's agent is gone" {
+    let a = caller()
+    let _ = a.calls(1, opens_agent("claude"))
+    let _ = a.calls(2, opens_agent("codex", "bob"))
+    let _ = a.says(2, [OVER_HTTP, choosing("a")])
+    let _ = a.says(3, [OVER_HTTP, choosing("b")])
+    a.goes(MAIN, "go")
+    a.dies(2)
+    a.dies(3)
+    assert a.messages(0) == "waits $EXITED; waits bob's agent exited. open_agent opens it again."
+    a.finishes(1, 2)
+    assert a.messages(0) == "chord: $EXITED; waits bob's agent exited. open_agent opens it again."
+    let b = main_with()
+    b.dies(1)
+    b.dies(2)
+    assert b.messages(0) == "chord: $EXITED" && b.sessions[0].queue.is_empty()
+}
+
+test "told: /new goes ahead of the person's next prompt, one frame for each, and is gone with the session" {
+    let a = caller()
+    for (name, agent) in [("ann", "claude"), ("bob", "codex")] { let _ = a.want(1, .NoteOpened { command: "new", id: "i", name: name.clone(), agent: agent.clone() }, AT) }
+    assert a.messages(0) == ""
+    a.goes(MAIN, "go")
+    let sent = a.told()
+    assert sent.contains("1 < session/prompt") && a.sessions[0].ahead.is_empty()
+    assert a.sessions[0].transcript.entries.any({ each => if each.body is .User { prompt } { prompt.text == "go" } else { false } })
+    let _ = a.want(1, .NoteOpened { command: "new", id: "i", name: "cid", agent: "claude" }, AT)
+    a.clear(MAIN, AT)
+    assert a.sessions[0].ahead.is_empty()
+}

@@ -1,0 +1,75 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▀     ? for shortcuts · /help
+
+ › form:all say
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ fake asks for input                                                          │
+│ Set up the deploy target                                                     │
+│                                                                              │
+│     ↑ 2 more fields                                                          │
+│   ⚠ Replicas       27                                                        │
+│                    A whole number from 1 to 9                                │
+│   ⚠ Traffic share  2                                                         │
+│                    A number from 0 to 1                                      │
+│   ✔ Public         ☒ Yes                                                     │
+│ ❯ ✔ Region         United States                                             │
+│     Tags           not set                                                   │
+│                                                                              │
+│   Accept   Decline                                                           │
+│                                                                              │
+│ → or Space to choose · ↑↓ to move · Esc to cancel                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+4:1-2 #d2ffe4
+4:2-4 #0a7470
+4:5-28 #47e7a5
+4:29-33 - - dim
+6:0-80 #b1b9f9
+7:0-1 #b1b9f9
+7:2-21 #b1b9f9 - bold
+7:79-80 #b1b9f9
+8:0-1 #b1b9f9
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:6-21 - - dim
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:4-5 #ff6b80
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:21-47 #ff6b80
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:4-5 #ff6b80
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:21-41 #ff6b80
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:4-5 - - dim
+15:79-80 #b1b9f9
+16:0-3 #b1b9f9
+16:4-5 - - dim
+16:6-12 #b1b9f9 - bold
+16:79-80 #b1b9f9
+17:0-1 #b1b9f9
+17:21-28 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+19:0-1 #b1b9f9
+19:79-80 #b1b9f9
+20:0-80 #b1b9f9
+21:0-1 #b1b9f9
+21:2-51 - - dim
+21:79-80 #b1b9f9
+22:0-80 #b1b9f9
+23:2-78 - - dim

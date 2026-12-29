@@ -1,0 +1,354 @@
+// A port of the fuzzy search of chord_tui, lib/src/text/fzf.dart and `FzfPickerFilter`, which is one of fzf-for-js 0.5.2:
+// https://github.com/ajitid/fzf-for-js. Not as there: what a letter is and its small form are what `std` says, and
+// a letter in two parts, with its accent as a mark after it, is not the same as in one.
+//
+// Copyright (c) 2021 Ajit
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice,
+//    this list of conditions and the following disclaimer.
+// 2. Redistributions in binary form must reproduce the above copyright
+//    notice, this list of conditions and the following disclaimer in the
+//    documentation and/or other materials provided with the distribution.
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+namespace cellkit.fuzzy
+
+/// A label that a query matched: where it is among them, and the bytes at which its matched characters start.
+@derive(Eq, Show)
+pub struct Found { pub index: u64, pub at: Vec<u64> }
+
+/// The labels that have the query's letters in order, large or small, accents or none, the best first and equal ones as they
+/// came; all of them for an empty query. Beginnings of words and letters side by side count for more.
+pub fn find(query: str, labels: [str]) -> Vec<Found> {
+    if query.is_empty() { return [Found { index: i, at: [] } for i in 0..labels.len()] }
+    let pattern = pattern_of(query)
+    let found: Vec<(Found, i64)> = []
+    for i in 0..labels.len() {
+        if best(units(scalars(labels[i])), pattern) is .Some(hit) { found.push((Found { index: i, at: bytes_of(labels[i], hit.at) }, hit.score)) }
+    }
+    // Stable, so equal ones stay in order.
+    found.sort_by({ a, b => b.1.cmp(a.1) })
+    [each.0.clone() for each in found]
+}
+
+/// The same search in pieces, for labels so many that it would take longer than a moment. Every label matches an empty query.
+pub struct Search {
+    pattern: Vec<u32>
+    /// By their numbers, with the score and the length.
+    found: Vec<(u64, i64, u64)> = []
+}
+
+pub fn Search.new(query: str) -> Search { Search { pattern: pattern_of(query) } }
+
+/// Looks at the labels from `from` up to `to`, which are to come in order.
+pub fn Search.look(mut s: Search, labels: [str], from: u64, to: u64) {
+    for i in from..std.num.min(to, labels.len()) {
+        if s.pattern.is_empty() {
+            s.found.push((i, 0, 0))
+            continue
+        }
+        let text = units(scalars(labels[i]))
+        if best(text, s.pattern) is .Some(hit) { s.found.push((i, hit.score, text.len())) }
+    }
+}
+
+/// The numbers of the best labels, no more than `most`; of equal ones the shorter first, then as they came.
+pub fn Search.best(mut s: Search, most: u64) -> Vec<u64> {
+    s.found.sort_by({ a, b => if a.1 != b.1 { b.1.cmp(a.1) } else { a.2.cmp(b.2) } })
+    [s.found[i].0 for i in 0..std.num.min(most, s.found.len())]
+}
+
+priv fn pattern_of(query: str) -> Vec<u32> { [plain(u) for u in units([lower(c) for c in scalars(query)])] }
+
+/// How well a text matches, and at which of its units.
+priv struct Hit { score: i64, at: Vec<u64> }
+
+const HIT: i64 = 16
+const GAP: i64 = -3
+const GAP_ON: i64 = -1
+const BOUNDARY: i64 = 8
+const CAMEL: i64 = 7
+const BESIDE: i64 = 4
+/// Text times query past this is searched the quicker way, which does not look for the best place.
+const SLAB: u64 = 102_400
+
+// What a unit is. A small letter is 1, a capital 2, another letter 3, a number 4, all else 0.
+
+priv fn kind_of(u: u32) -> u32 {
+    if u >= 'a' && u <= 'z' { 1 } else if u >= 'A' && u <= 'Z' { 2 } else if u >= '0' && u <= '9' { 4 } else if u < 0x80 || is_half(u) { 0 } else {
+        let c = std.text.Char(u)
+        if std.text.upper_char(c) != c { 1 } else if std.text.lower_char(c) != c { 2 } else if std.text.is_alphabetic(c) { 3 } else if std.text.is_alphanumeric(c) { 4 } else { 0 }
+    }
+}
+
+/// Half of a character past U+FFFF, which is no letter by itself.
+priv fn is_half(u: u32) -> bool { u >= 0xD800 && u < 0xE000 }
+
+priv fn lower(u: u32) -> u32 { if is_half(u) { u } else { std.text.lower_char(std.text.Char(u)) } }
+
+/// The number of the range that holds `c`, 0 where none does.
+priv fn ranged(table: [u32], c: u32) -> u32 {
+    let low: u64 = 0
+    let high = table.len() / 2
+    while low < high {
+        let mid = (low + high) / 2
+        if c < table[mid * 2] { high = mid } else if c > table[mid * 2 + 1] / 256 { low = mid + 1 } else { return table[mid * 2 + 1] % 256 }
+    }
+    0
+}
+
+priv fn plain(u: u32) -> u32 {
+    let to = if u < 0xC0 || u > 0x2184 { 0 } else { ranged(ACCENTED, u) }
+    if to == 0 { u } else { to }
+}
+
+priv fn bonus_of(before: u32, kind: u32) -> i64 {
+    if before == 0 && kind != 0 { return BOUNDARY }
+    if before == 1 && kind == 2 || before != 4 && kind == 4 { return CAMEL }
+    if kind == 0 { BOUNDARY } else { 0 }
+}
+
+// Finding.
+
+priv fn index_of(text: [u32], u: u32, from: u64, to: u64) -> Option<u64> {
+    for i in from..to { if text[i] == u { return .Some(i) } }
+    .None
+}
+
+/// Where the first unit of the query may be at the earliest; none where the text cannot match. Only a text of ASCII says.
+priv fn first_place(text: [u32], pattern: [u32]) -> Option<u64> {
+    for u in text { if u >= 0x80 { return .Some(0) } }
+    for u in pattern { if u >= 0x80 { return .None } }
+    let first: u64 = 0
+    let at: u64 = 0
+    for i in 0..pattern.len() {
+        let u = pattern[i]
+        let hit = index_of(text, u, at, text.len())
+        if u >= 'a' && u <= 'z' { if index_of(text, u - 32, at, hit ?? text.len()) is .Some(capital) { hit = .Some(capital) } }
+        let .Some(place) = hit else { return .None }
+        if i == 0 && place > 0 { first = place - 1 }
+        at = place + 1
+    }
+    .Some(first)
+}
+
+/// The best place of the query in a text: FuzzyMatchV2 of fzf.
+priv fn best(text: [u32], pattern: [u32]) -> Option<Hit> {
+    let m = pattern.len()
+    let n = text.len()
+    if m > n { return .None }
+    if n * m > SLAB { return first(text, pattern) }
+    let .Some(from) = first_place(text, pattern) else { return .None }
+    // By place: the score and the length of the run of hits with the first unit alone, the bonus, and the unit as it is compared.
+    let h0: Vec<i64> = zeros(n)
+    let c0: Vec<i64> = zeros(n)
+    let bonuses: Vec<i64> = zeros(n)
+    let t: Vec<u32> = [u for u in text]
+    let firsts: Vec<u64> = []
+    let top: i64 = 0
+    let top_at: u64 = 0
+    let last: u64 = 0
+    let score_before: i64 = 0
+    let kind_before: u32 = 0
+    let in_gap = false
+    for col in from..n {
+        let kind = kind_of(t[col])
+        if kind == 2 { t[col] = lower(t[col]) }
+        t[col] = plain(t[col])
+        let bonus = bonus_of(kind_before, kind)
+        bonuses[col] = bonus
+        kind_before = kind
+        if t[col] == pattern[std.num.min(firsts.len(), m - 1)] {
+            if firsts.len() < m { firsts.push(col) }
+            last = col
+        }
+        if t[col] == pattern[0] {
+            let score = HIT + bonus * 2
+            h0[col] = score
+            c0[col] = 1
+            if m == 1 && score > top {
+                top = score
+                top_at = col
+                if bonus == BOUNDARY { break }
+            }
+            in_gap = false
+        } else {
+            h0[col] = std.num.max(score_before + (if in_gap { GAP_ON } else { GAP }), 0)
+            in_gap = true
+        }
+        score_before = h0[col]
+    }
+    if firsts.len() != m { return .None }
+    if m == 1 { return .Some(Hit { score: top, at: [top_at] }) }
+
+    let f0 = firsts[0]
+    let width = last - f0 + 1
+    let h: Vec<i64> = zeros(width * m)
+    let c: Vec<i64> = zeros(width * m)
+    for i in 0..width {
+        h[i] = h0[f0 + i]
+        c[i] = c0[f0 + i]
+    }
+    for p in 1..m {
+        let row = p * width
+        let is_gap = false
+        h[row + firsts[p] - f0 - 1] = 0
+        for col in firsts[p]..=last {
+            let at = row + col - f0
+            let hit: i64 = 0
+            let run: i64 = 0
+            let missed = h[at - 1] + (if is_gap { GAP_ON } else { GAP })
+            if pattern[p] == t[col] {
+                hit = h[at - 1 - width] + HIT
+                let bonus = bonuses[col]
+                run = c[at - 1 - width] + 1
+                if bonus == BOUNDARY { run = 1 } else if run > 1 { bonus = std.num.max(bonus, std.num.max(BESIDE, bonuses[col + 1 - run.to_u64()])) }
+                if hit + bonus < missed {
+                    hit += bonuses[col]
+                    run = 0
+                } else { hit += bonus }
+            }
+            c[at] = run
+            is_gap = hit < missed
+            let score = std.num.max(std.num.max(hit, missed), 0)
+            if p == m - 1 && score > top {
+                top = score
+                top_at = col
+            }
+            h[at] = score
+        }
+    }
+    let at: Vec<u64> = []
+    let i = m - 1
+    let j = top_at
+    let is_hit_first = true
+    loop {
+        let place = i * width + j - f0
+        let score = h[place]
+        let hit: i64 = if i > 0 && j >= firsts[i] { h[place - width - 1] } else { 0 }
+        let missed: i64 = if j > firsts[i] { h[place - 1] } else { 0 }
+        if score > hit && (score > missed || score == missed && is_hit_first) {
+            at.push(j)
+            if i == 0 { break }
+            i -= 1
+            // Of the row that was looked at, not of the next.
+            is_hit_first = c[place] > 1 || place + width + 1 < c.len() && c[place + width + 1] > 0
+        } else { is_hit_first = c[place] > 1 || place + width + 1 < c.len() && c[place + width + 1] > 0 }
+        j -= 1
+    }
+    at.reverse()
+    .Some(Hit { score: top, at: move at })
+}
+
+priv fn zeros(n: u64) -> Vec<i64> { [0 for _ in 0..n] }
+
+/// The first place of the query in a text, made as short as it goes from its end: FuzzyMatchV1 of fzf.
+priv fn first(text: [u32], pattern: [u32]) -> Option<Hit> {
+    if first_place(text, pattern).is_none() { return .None }
+    let start: u64 = 0
+    let end: u64 = 0
+    let p: u64 = 0
+    for i in 0..text.len() {
+        if plain(lower(text[i])) != pattern[p] { continue }
+        if p == 0 { start = i }
+        p += 1
+        if p == pattern.len() {
+            end = i + 1
+            break
+        }
+    }
+    if end == 0 { return .None }
+    // Back again it goes by the letters with their accents, as the original does.
+    let i = end
+    while i > start && p > 0 {
+        i -= 1
+        if lower(text[i]) == pattern[p - 1] {
+            p -= 1
+            if p == 0 { start = i }
+        }
+    }
+    let at: Vec<u64> = []
+    let score: i64 = 0
+    let run: u64 = 0
+    let run_bonus: i64 = 0
+    let in_gap = false
+    let before = if start > 0 { kind_of(text[start - 1]) } else { 0 }
+    for i in start..end {
+        let kind = kind_of(text[i])
+        if at.len() < pattern.len() && plain(lower(text[i])) == pattern[at.len()] {
+            let bonus = bonus_of(before, kind)
+            if run == 0 { run_bonus = bonus } else {
+                if bonus == BOUNDARY { run_bonus = bonus }
+                bonus = std.num.max(std.num.max(bonus, run_bonus), BESIDE)
+            }
+            score += HIT + (if at.is_empty() { bonus * 2 } else { bonus })
+            at.push(i)
+            in_gap = false
+            run += 1
+        } else {
+            score += if in_gap { GAP_ON } else { GAP }
+            in_gap = true
+            run = 0
+            run_bonus = 0
+        }
+        before = kind
+    }
+    .Some(Hit { score, at: move at })
+}
+
+// Texts.
+
+/// The bytes where the characters of `label` start that hold the units `at` of it.
+priv fn bytes_of(label: str, at: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let from: u64 = 0
+    let unit: u64 = 0
+    let next: u64 = 0
+    while from < label.len() && next < at.len() {
+        let one = std.text.decode_char(label, from)
+        unit += units(scalars(label[from..from + one.len])).len()
+        if at[next] < unit { out.push(from) }
+        while next < at.len() && at[next] < unit { next += 1 }
+        from += one.len
+    }
+    out
+}
+
+/// The characters of a text, one that stands for half of a pair as that half.
+priv fn scalars(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        let one: u32 = c
+        out.push(if one >= 0x10D800 && one < 0x10E000 { one - 0x100000 } else { one })
+    }
+    out
+}
+
+/// Characters as UTF-16 units.
+priv fn units(text: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text {
+        if c < 0x10000 { out.push(c) } else {
+            out.push(0xD800 + (c - 0x10000 >> 10))
+            out.push(0xDC00 + (c & 0x3FF))
+        }
+    }
+    out
+}

@@ -1,0 +1,64 @@
+namespace cellkit
+
+/// The rows of `text`, with a `|` where its width ends.
+priv fn lettered(text: str, size: Display) -> str {
+    let r = Rows {}
+    r.display(Styled.of(text), size)
+    let width = size.width(text)
+    let g = terminal.new_grid(width + 1, r.len())
+    let out = ""
+    for y in 0..r.len() {
+        r.paint(mut g, y, 0, y, width + 1)
+        for x in 0..=width { out.push(if x == width && terminal.cell_text(g, x, y) == " " { "|" } else { terminal.cell_text(g, x, y) }) }
+        out.push("\n")
+    }
+    out
+}
+
+test "display: a word is as large as it says, at each size" {
+    for (size, width, height) in [(Display.Half, 35u64, 4u64), (.Numeral, 70, 4), (.Large, 70, 7), (.Huge, 140, 14)] {
+        assert size.width("CHORD.") == width && size.height() == height
+        assert size.width("") == 0
+        let r = Rows {}
+        r.display(Styled.of("CHORD."), size)
+        assert r.len() == height && r.copy.is_empty()
+        // A letter that ends in its last column does so at the word's end.
+        assert lettered("ORD", size).contains("█|\n")
+    }
+}
+
+test "display: the dots of a glyph in full and half blocks" {
+    assert lettered("t1", .Half) == "▀▀█▀▀  ▄█  |\n  █     █  |\n  █     █  |\n  ▀    ▀▀▀ |\n"
+    assert lettered("T", .Large) == "██████████|\n${"    ██    |\n".repeat(6)}"
+    assert lettered("T", .Huge) == "${"${"█".repeat(20)}|\n".repeat(2)}${"        ████        |\n".repeat(12)}"
+}
+
+test "display: a character without a glyph is a box, one with a mark on it too" {
+    assert lettered("漢", .Half) == "█▀▀▀█|\n█   █|\n█   █|\n▀▀▀▀▀|\n"
+    assert lettered("é", .Half) == lettered("漢", .Half)
+    for (_, dots) in GLYPHS { assert dots.len() == 41 }
+}
+
+test "display: what is one character to the eye is one glyph, in the style that it starts in" {
+    let whole = "e\u{301}T"
+    assert Display.Half.width(whole) == 11 && lettered(whole, .Half) == lettered("éT", .Half)
+    let s = Styled.of("e", tui.Style { bold: true })
+    s.push("\u{301}T")
+    let r = Rows {}
+    r.display(s, .Half)
+    let g = terminal.new_grid(12, 1)
+    r.paint(mut g, 0, 0, 0, 12)
+    assert golden(g) == "█▀▀▀█ ▀▀█▀▀\n--- styles\n0:0-5 - - bold\n"
+}
+
+test "display: the gap before a letter has no look of its own" {
+    let marked = tui.Style { background: tui.Color.hex(0x47e7a5), underline: true }
+    let s = Styled.of("T", marked)
+    s.push("T", marked)
+    let r = Rows {}
+    r.display(s, .Large)
+    let g = terminal.new_grid(24, 7)
+    r.paint(mut g, 1, 0, 0, 24)
+    let plain = terminal.cell_style(g, 23, 0)
+    for x in 0..22 { assert (terminal.cell_style(g, x, 0) == plain) == (x == 10 || x == 11) }
+}

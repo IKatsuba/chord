@@ -1,0 +1,50 @@
+/// Small sets of cases, each with what the port answers. A new case is a line more in `NAME.cases`; see `check_answers`.
+namespace chord.app.cases
+
+/// Holds what the port makes of `app/cases/NAME.cases` against `NAME.txt`, line by line. Where it is another now, all that it says is put in `build/cases/app/NAME.txt`: if that is as it is to be, it takes the place of the old one. The version of chord is no part of an answer: it is another with each release.
+fn check_answers(name: str, said: str) needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let file = "app/cases/$name.txt"
+    let got = said.replace("Version: ${chord.VERSION}\n", "Version: <version>\n").replace("out chord ${chord.VERSION}\n", "out chord <version>\n").replace("out ${chord.VERSION}\n", "out <version>\n")
+        // The answers have the numbers of macOS.
+        .replace("errno = ${std.os.ELOOP})", "errno = 62)").replace("errno = ${std.os.ENAMETOOLONG})", "errno = 63)")
+    let want = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
+    if got == want { return }
+    std.sys.Fs.make_dir_all("build/cases/app")?
+    std.sys.write_text("build/cases/app/$name.txt", got)?
+    let ours = got.lines()
+    let lines = want.lines()
+    for i in 0..ours.len() { assert "$file:${i + 1} ${ours[i]}" == "$file:${i + 1} ${if i < lines.len() { lines[i].clone() } else { "nothing" }}" }
+    assert ours.len() == lines.len()
+}
+
+fn cases_of(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("app/cases/$name.cases")? }
+
+fn digit(c: u8) -> u8 { if c < 58 { c - 48 } else { c - 87 } }
+
+fn bytes(hex: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..hex.len() / 2 { out.push(digit(hex.byte(2 * i)) * 16 + digit(hex.byte(2 * i + 1))) }
+    out
+}
+
+fn word_of(it: std.json.DocNode, key: str) -> str { if it.get(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+fn quoted(s: str) -> str { chord.json.encoded(s) }
+
+fn quoted_or_null(s: Option<str>) -> str { if s is .Some(v) { chord.json.encoded(v) } else { "null" } }
+
+fn listed(texts: Vec<str>) -> str { "[${std.text.join(texts.map { each => chord.json.encoded(each) }, ",")}]" }
+
+fn say(mut out: str, line: str) {
+    out.push(chord.json.plain(line.replace("\n", "\\n")))
+    out.push("\n")
+}
+
+fn texts_of(root: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if root.get(key) is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(each) { out.push(each.as_str() ?? "") }
+    }
+    out
+}

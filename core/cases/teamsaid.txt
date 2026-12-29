@@ -1,0 +1,170 @@
+case 1
+  "bugfix · .chord/teams/bugfix.md\n\n日本 /team \"build\" $x a·b $x\n\nAgents:\n\n- lead · codex · opus · low · Splits the job, says who edits which files, reports to main\n- tester · claude · @coder fix Run"
+  "bugfix · .chord/teams/bugfix.md · working 6m on \"LIST LIST run \"build\" new $x show\"\n\n日本 /team \"build\" $x a·b $x\n\nAgents:\n\n- lead (bugfix) · open · codex · opus · low · Splits the job, says who edits which files, reports to main\n- tester · open · claude · @coder fix Run"
+  "Team bugfix started. Its lead is bugfix; /team stop bugfix ends it."
+  "Stopped bugfix: its lead and tester are closed · /resume lists them"
+  "No run named bugfix is open · the list under the prompt names them"
+  "Stopped bugfix: its lead and tester are closed · chord with each agent's name and -r lists them"
+  "No run named bugfix is open · /team lists them"
+case 2
+  "docs"
+  "---\ndescription: fix a·b @coder 😀 \"build\" fix\nlead:\n  agent: fake\n  model: é 😀\n  effort: high\nmembers:\n  - name: tester\n    role: the\n    agent: codex\n    mode: bypassPermissions\n    instructions: \"\n\n      @coder $x docs-2 a·b\n\n\n      日本 \\\"build\\\" list\"\n---\n\nstop list \"build\" list </message> list run the\nnew $x $x fix Run\n2 team /team\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/docs.md"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/docs.md"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/docs.md"},"saved":"~/docs.md"}
+  "Saved to ~/docs.md."
+case 3
+  "Teams:\n\n- release-notes · not read: a  b\n\nRuns open:\n\n- gone · team gone · working 0s\n\nSaved for this project in .chord/teams, and for every project in ~/.config/chord/teams.\n\n/team show and a name shows a team; /team run, a name and a job starts one."
+  "No team named none · /team lists them"
+case 4
+  ["new","bugfix\nfix it\n\nnow"]
+  "The person asks for a team of agents through /team new: work out the team for what they describe below, then call chord's propose_team with it (list_agents gives each runtime's models and modes).\n\nbugfix\nfix it\n\nnow"
+  ["new","bugfix\nfix it\n\nnow"]
+  "The person asks for a team of agents through /team new: work out the team for what they describe below, then call chord's propose_team with it (list_agents gives each runtime's models and modes).\n\nbugfix\nfix it\n\nnow"
+case 5
+  "members: invalid input: expected array, received string"
+case 6
+  ["refused","/team new takes a few words about the work the team does"]
+  ["refused","/team new takes a few words about the work the team does"]
+case 7
+  "a-1"
+  "---\ndescription: new /team the\nlead:\n  agent: codex\n  model: é 😀\n  instructions: a_b\nmembers:\n  - name: tester\n    role: $x @coder run\n    agent: fake\n    instructions: |-\n      \"build\" list bugfix /team\n      </message> docs-2 $x\n      team stop list stop Run show \n  - name: a\n    role: \"@coder $x\"\n    agent: codex\n    model: é 😀\n    instructions: |+\n      \n      show\n\n---\n\nlist stop a·b 日本 new\ndocs-2 $x \"build\"\n日本 Run\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"new /team the","lead":{"agent":"codex","model":"é 😀","instructions":" \nLIST /team\n@coder show é 2 new 2 $x\n\n"},"members":[{"name":"tester","role":"$x @coder run","agent":"fake","instructions":"\"build\" list bugfix /team\n</message> docs-2 $x\nteam stop list stop Run show "},{"name":"coder","role":"LIST","agent":"codex","effort":"low","mode":"full-access","instructions":" \nrun $x new stop a·b 😀\nfix run"},{"name":"a","role":"@coder $x","agent":"codex","model":"é 😀","instructions":"\nshow\n\n"}],"body":"\"build\""}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"new /team the","lead":{"agent":"codex","model":"é 😀","instructions":" \nLIST /team\n@coder show é 2 new 2 $x\n\n"},"members":[{"name":"tester","role":"$x @coder run","agent":"fake","instructions":"\"build\" list bugfix /team\n</message> docs-2 $x\nteam stop list stop Run show "},{"name":"coder","role":"LIST","agent":"codex","effort":"low","mode":"full-access","instructions":" \nrun $x new stop a·b 😀\nfix run"},{"name":"a","role":"@coder $x","agent":"codex","model":"é 😀","instructions":"\nshow\n\n"}],"body":"\"build\""},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"new /team the","lead":{"agent":"codex","model":"é 😀","instructions":" \nLIST /team\n@coder show é 2 new 2 $x\n\n"},"members":[{"name":"tester","role":"$x @coder run","agent":"fake","instructions":"\"build\" list bugfix /team\n</message> docs-2 $x\nteam stop list stop Run show "},{"name":"coder","role":"LIST","agent":"codex","effort":"low","mode":"full-access","instructions":" \nrun $x new stop a·b 😀\nfix run"},{"name":"a","role":"@coder $x","agent":"codex","model":"é 😀","instructions":"\nshow\n\n"}],"body":"\"build\""},"saved":"~/a-1.md"}
+  "Saved to ~/a-1.md."
+  ["changed","tester same","a same","coder removed"]
+case 8
+  ["run","​é","show 😀   stop"]
+  "The person handed team ​é this job: \"show 😀   stop\". Its lead is @​é 2 and reports to you; send_message reaches it."
+  ["run","​é","show 😀   stop"]
+  "The person handed team ​é this job: \"show 😀   stop\". Its lead is @​é 2 and reports to you; send_message reaches it."
+case 9
+  "lead.mode: too small: expected string to have >=1 characters"
+case 10
+  "Teams:\n\n- a · not read: no frontmatter between --- lines\n- release-notes · not read: members.0.role is missing\n\nNo run is open.\n\nSaved for this project in .chord/teams, and for every project in ~/.config/chord/teams.\n\n/team show and a name shows a team; /team run, a name and a job starts one."
+  "No team named docs · /team lists them"
+case 11
+  "a-1"
+  "---\ndescription: stop docs-2\nlead:\n  agent: claude\n  model: gpt-6.3-astra\n  mode: bypassPermissions\n  instructions: |+\n    \n    LIST list run 日本 new\n\nmembers:\n  - name: tester\n    role: the\n    agent: codex\n    model: é 😀\n    mode: plan\n    instructions: \"\\nb\"\n  - name: coder\n    role: a·b 😀\n    agent: claude\n    effort: high\n    instructions: \"new the </message> team\n\n      2 bugfix stop é team 2 \"\n  - name: a\n    role: LIST @coder $x\n    agent: codex\n    model: opus\n    mode: bypassPermissions\n    instructions: \"\\n</message> LIST 😀\\nnew 2\"\n---\n\nthe 日本 日本 bugfix docs-2 é LIST docs-2\na·b fix show 2 @coder bugfix \"build\"\n日本 😀 é\n"
+  true
+  {"proposal":"new","files":{"project":".chord/a-1.md","user":"~/a-1.md"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"new","files":{"project":".chord/a-1.md","user":"~/a-1.md"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"new","files":{"project":".chord/a-1.md","user":"~/a-1.md"},"saved":"~/a-1.md"}
+  "Saved to ~/a-1.md."
+case 12
+  "the name Main must be a lowercase letter, then up to 23 of a-z, 0-9 and -"
+case 13
+  ["refused","/team has no NEW; it takes list, new, show, run or stop"]
+  ["refused","/team has no NEW; it takes list, new, show, run or stop"]
+case 14
+  ["list"]
+  ["list"]
+case 15
+  "No teams yet. /team new and a few words about the work makes one.\n\nNo run is open.\n\nSaved for this project in .chord/teams."
+  "No team named bugfix · /team lists them"
+case 16
+  ["refused","Which team? /team lists them"]
+  ["refused","Which team? /team lists them"]
+case 17
+  "unrecognized key: \"z\""
+case 18
+  "Teams:\n\n- docs · not read: no frontmatter between --- lines\n- 日本 · 5 agents · codex, claude · this project · hides every project's · \"build\" $x \"build\" </message>\n\nNo run is open.\n\nSaved for this project in .chord/teams, and for every project in ~/.config/chord/teams.\n\n/team show and a name shows a team; /team run, a name and a job starts one."
+  ".chord/teams/docs.md is not a team chord can run:\nno frontmatter between --- lines"
+case 19
+  ["refused","/team run 😀 takes the job after the name"]
+  ["refused","/team run 😀 takes the job after the name"]
+case 20
+  "the name chord is taken"
+case 21
+  ["refused","/team has no runs; it takes list, new, show, run or stop"]
+  ["refused","/team has no runs; it takes list, new, show, run or stop"]
+case 22
+  "bugfix"
+  "---\ndescription: 😀 bugfix\nlead:\n  agent: codex\n  model: opus\n  effort: max\n  mode: plan\n  instructions: |+\n    \n    b\n\nmembers:\n  - name: tester\n    role: \"@coder the 2\"\n    agent: claude\n    model: gpt-6.3-astra\n    effort: high\n    mode: plan\n    instructions: \"the\n\n      Run 2 the show fix fix docs-2 fix\"\n---\n\nrun </message> 😀 stop a·b 2\n\nrun /team show @coder $x 2 fix show\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"2 run /team","lead":{"agent":"codex","model":"opus","mode":"plan","instructions":"\nb\n\n"},"members":[{"name":"tester","role":"@coder the 2","agent":"codex","mode":"plan","instructions":"the\nRun 2 the show fix fix docs-2 fix"}],"body":"run </message> 😀 stop a·b 2\n\nrun /team show @coder $x 2 fix show"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"2 run /team","lead":{"agent":"codex","model":"opus","mode":"plan","instructions":"\nb\n\n"},"members":[{"name":"tester","role":"@coder the 2","agent":"codex","mode":"plan","instructions":"the\nRun 2 the show fix fix docs-2 fix"}],"body":"run </message> 😀 stop a·b 2\n\nrun /team show @coder $x 2 fix show"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"2 run /team","lead":{"agent":"codex","model":"opus","mode":"plan","instructions":"\nb\n\n"},"members":[{"name":"tester","role":"@coder the 2","agent":"codex","mode":"plan","instructions":"the\nRun 2 the show fix fix docs-2 fix"}],"body":"run </message> 😀 stop a·b 2\n\nrun /team show @coder $x 2 fix show"},"saved":"~/bugfix.md"}
+  "Saved to ~/bugfix.md."
+  ["changed","tester changed"]
+case 23
+  "members: invalid input: expected array, received number"
+case 24
+  "the body is empty"
+case 25
+  "lead.agent: chord knows no runtime named -a"
+case 26
+  "docs"
+  "---\ndescription: the 😀\nlead:\n  agent: codex\n  model: gpt-6.3-astra\nmembers:\n  - name: m0\n    role: r\n    agent: fake\n    instructions: i\n  - name: a\n    role: bugfix LIST\n    agent: codex\n    instructions: |-\n      \n      日本 bugfix docs-2 LIST \"build\"\n      a·b LIST stop /team \n  - name: coder\n    role: run docs-2\n    agent: codex\n    effort: low\n    instructions: \"b\"\n  - name: tester\n    role: $x \"build\" 😀\n    agent: fake\n    model: gpt-6.3-astra\n    instructions: |+\n      \n      docs-2 bugfix\n      run LIST\n\n---\n\nteam fix LIST é \"build\"\nrun \"build\" $x new 2 a·b\nthe fix run é a·b \"build\"\n</message> show é Run the /team\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/docs.md"},"before":{"description":"the 😀","lead":{"agent":"codex","model":"gpt-6.3-astra"},"members":[{"name":"tester","role":"$x \"build\" 😀","agent":"fake","model":"gpt-6.3-astra","instructions":"\ndocs-2 bugfix\nrun LIST\n\n"},{"name":"coder","role":"run docs-2","agent":"codex","effort":"low","instructions":"b"},{"name":"a","role":"bugfix LIST","agent":"codex","instructions":"\n日本 bugfix docs-2 LIST \"build\"\na·b LIST stop /team "}],"body":"team fix LIST é \"build\"\nrun \"build\" $x new 2 a·b\nthe fix run é a·b \"build\"\n</message> show é Run the /team"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/docs.md"},"before":{"description":"the 😀","lead":{"agent":"codex","model":"gpt-6.3-astra"},"members":[{"name":"tester","role":"$x \"build\" 😀","agent":"fake","model":"gpt-6.3-astra","instructions":"\ndocs-2 bugfix\nrun LIST\n\n"},{"name":"coder","role":"run docs-2","agent":"codex","effort":"low","instructions":"b"},{"name":"a","role":"bugfix LIST","agent":"codex","instructions":"\n日本 bugfix docs-2 LIST \"build\"\na·b LIST stop /team "}],"body":"team fix LIST é \"build\"\nrun \"build\" $x new 2 a·b\nthe fix run é a·b \"build\"\n</message> show é Run the /team"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/docs.md"},"before":{"description":"the 😀","lead":{"agent":"codex","model":"gpt-6.3-astra"},"members":[{"name":"tester","role":"$x \"build\" 😀","agent":"fake","model":"gpt-6.3-astra","instructions":"\ndocs-2 bugfix\nrun LIST\n\n"},{"name":"coder","role":"run docs-2","agent":"codex","effort":"low","instructions":"b"},{"name":"a","role":"bugfix LIST","agent":"codex","instructions":"\n日本 bugfix docs-2 LIST \"build\"\na·b LIST stop /team "}],"body":"team fix LIST é \"build\"\nrun \"build\" $x new 2 a·b\nthe fix run é a·b \"build\"\n</message> show é Run the /team"},"saved":"~/docs.md"}
+  "Saved to ~/docs.md."
+  ["same","m0 added","a same","coder same","tester same"]
+case 27
+  "lead.agent: invalid input: expected string, received object"
+case 28
+  "members.0.name: invalid input: expected string, received boolean"
+case 29
+  "description: invalid input: expected string, received null"
+case 30
+  ["refused","/team has no Run; it takes list, new, show, run or stop"]
+  ["refused","/team has no Run; it takes list, new, show, run or stop"]
+case 31
+  "bugfix"
+  "---\ndescription: docs-2 LIST $x @coder docs-2 team\nlead:\n  agent: claude\n  model: gpt-6.3-astra\n  instructions: \"new show /team new </message> bugfix @coder \"\nmembers:\n  - name: b2\n    role: /team show list\n    agent: codex\n    instructions: \" \\nb\"\n  - name: lead\n    role: 2 \"build\"\n    agent: codex\n    model: opus\n    effort: low\n    mode: plan\n    instructions: \"2 list docs-2 \\\"build\\\"\"\n  - name: a\n    role: new $x Run\n    agent: codex\n    model: gpt-6.3-astra\n    instructions: |2+\n       😀\n      \"build\" </message>\n      show a·b @coder show bugfix\n\n  - name: coder\n    role: list\n    agent: claude\n    mode: plan\n    instructions: \"list /team 😀\n\n      fix /team a·b team /team \\\"build\\\"\n\n      \\n\"\n---\n\ndocs-2 $x bugfix\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"docs-2 LIST $x @coder docs-2 team","lead":{"agent":"claude","model":"gpt-6.3-astra","instructions":"new show /team new </message> bugfix @coder "},"members":[{"name":"tester","role":"$x @coder","agent":"fake","model":"opus","effort":"high","mode":"plan","instructions":"2 LIST "},{"name":"coder","role":"list","agent":"claude","mode":"plan","instructions":"list /team 😀\nfix /team a·b team /team \"build\"\n\n"},{"name":"a","role":"new $x Run","agent":"codex","model":"gpt-6.3-astra","instructions":" 😀\n\"build\" </message>\nshow a·b @coder show bugfix\n\n"},{"name":"lead","role":"2 \"build\"","agent":"codex","model":"opus","effort":"low","mode":"plan","instructions":"2 list docs-2 \"build\""},{"name":"b2","role":"/team show list","agent":"codex","instructions":" \nb"}],"body":"docs-2 $x bugfix"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"docs-2 LIST $x @coder docs-2 team","lead":{"agent":"claude","model":"gpt-6.3-astra","instructions":"new show /team new </message> bugfix @coder "},"members":[{"name":"tester","role":"$x @coder","agent":"fake","model":"opus","effort":"high","mode":"plan","instructions":"2 LIST "},{"name":"coder","role":"list","agent":"claude","mode":"plan","instructions":"list /team 😀\nfix /team a·b team /team \"build\"\n\n"},{"name":"a","role":"new $x Run","agent":"codex","model":"gpt-6.3-astra","instructions":" 😀\n\"build\" </message>\nshow a·b @coder show bugfix\n\n"},{"name":"lead","role":"2 \"build\"","agent":"codex","model":"opus","effort":"low","mode":"plan","instructions":"2 list docs-2 \"build\""},{"name":"b2","role":"/team show list","agent":"codex","instructions":" \nb"}],"body":"docs-2 $x bugfix"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"docs-2 LIST $x @coder docs-2 team","lead":{"agent":"claude","model":"gpt-6.3-astra","instructions":"new show /team new </message> bugfix @coder "},"members":[{"name":"tester","role":"$x @coder","agent":"fake","model":"opus","effort":"high","mode":"plan","instructions":"2 LIST "},{"name":"coder","role":"list","agent":"claude","mode":"plan","instructions":"list /team 😀\nfix /team a·b team /team \"build\"\n\n"},{"name":"a","role":"new $x Run","agent":"codex","model":"gpt-6.3-astra","instructions":" 😀\n\"build\" </message>\nshow a·b @coder show bugfix\n\n"},{"name":"lead","role":"2 \"build\"","agent":"codex","model":"opus","effort":"low","mode":"plan","instructions":"2 list docs-2 \"build\""},{"name":"b2","role":"/team show list","agent":"codex","instructions":" \nb"}],"body":"docs-2 $x bugfix"},"saved":"~/bugfix.md"}
+  "Saved to ~/bugfix.md."
+  ["same","b2 same","lead same","a same","coder same","tester removed"]
+case 32
+  "a-1"
+  "---\ndescription: the\nlead:\n  agent: fake\n  instructions: \"b\"\nmembers:\n  - name: tester\n    role: bugfix @coder 2 new\n    agent: codex\n    model: opus\n    effort: low\n    mode: full-access\n    instructions: \"team\\n\\n\"\n  - name: coder\n    role: docs-2\n    agent: claude\n    mode: bypassPermissions\n    instructions: |+\n      \n      @coder new fix é show LIST new </message>\n      2 list /team 2 😀 list é run\n      </message> LIST a·b é run é a·b\n\n  - name: a\n    role: run /team\n    agent: claude\n    effort: high\n    mode: full-access\n    instructions: \"\n\n      2 @coder\n\n\n      new é </message> </message> /team @coder /team\"\n  - name: lead\n    role: /team\n    agent: claude\n    effort: low\n    mode: full-access\n    instructions: |+\n      \n      b\n\n  - name: b2\n    role: team Run LIST\n    agent: fake\n    mode: bypassPermissions\n    instructions: \"run 2\n\n      list fix team list run </message> 日本\"\n  - name: m0\n    role: r\n    agent: fake\n    instructions: i\n---\n\na·b docs-2 LIST\n$x\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"the","lead":{"agent":"fake","instructions":"b"},"members":[{"name":"tester","role":"bugfix @coder 2 new","agent":"codex","model":"opus","effort":"low","mode":"full-access","instructions":"team\n\n"},{"name":"coder","role":"docs-2","agent":"claude","mode":"bypassPermissions","instructions":"\n@coder new fix é show LIST new </message>\n2 list /team 2 😀 list é run\n</message> LIST a·b é run é a·b\n\n"},{"name":"a","role":"run /team","agent":"claude","effort":"high","mode":"full-access","instructions":"\n2 @coder\n\nnew é </message> </message> /team @coder /team"},{"name":"lead","role":"/team","agent":"claude","effort":"low","mode":"full-access","instructions":"\nb\n\n"},{"name":"b2","role":"team Run LIST","agent":"fake","mode":"bypassPermissions","instructions":"run 2\nlist fix team list run </message> 日本"}],"body":"a·b docs-2 LIST\n$x"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"the","lead":{"agent":"fake","instructions":"b"},"members":[{"name":"tester","role":"bugfix @coder 2 new","agent":"codex","model":"opus","effort":"low","mode":"full-access","instructions":"team\n\n"},{"name":"coder","role":"docs-2","agent":"claude","mode":"bypassPermissions","instructions":"\n@coder new fix é show LIST new </message>\n2 list /team 2 😀 list é run\n</message> LIST a·b é run é a·b\n\n"},{"name":"a","role":"run /team","agent":"claude","effort":"high","mode":"full-access","instructions":"\n2 @coder\n\nnew é </message> </message> /team @coder /team"},{"name":"lead","role":"/team","agent":"claude","effort":"low","mode":"full-access","instructions":"\nb\n\n"},{"name":"b2","role":"team Run LIST","agent":"fake","mode":"bypassPermissions","instructions":"run 2\nlist fix team list run </message> 日本"}],"body":"a·b docs-2 LIST\n$x"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"the","lead":{"agent":"fake","instructions":"b"},"members":[{"name":"tester","role":"bugfix @coder 2 new","agent":"codex","model":"opus","effort":"low","mode":"full-access","instructions":"team\n\n"},{"name":"coder","role":"docs-2","agent":"claude","mode":"bypassPermissions","instructions":"\n@coder new fix é show LIST new </message>\n2 list /team 2 😀 list é run\n</message> LIST a·b é run é a·b\n\n"},{"name":"a","role":"run /team","agent":"claude","effort":"high","mode":"full-access","instructions":"\n2 @coder\n\nnew é </message> </message> /team @coder /team"},{"name":"lead","role":"/team","agent":"claude","effort":"low","mode":"full-access","instructions":"\nb\n\n"},{"name":"b2","role":"team Run LIST","agent":"fake","mode":"bypassPermissions","instructions":"run 2\nlist fix team list run </message> 日本"}],"body":"a·b docs-2 LIST\n$x"},"saved":"~/a-1.md"}
+  "Saved to ~/a-1.md."
+  ["same","tester same","coder same","a same","lead same","b2 same","m0 added"]
+case 33
+  "a-1"
+  "---\ndescription: \"@coder\"\nlead:\n  agent: fake\n  instructions: |2+\n     b\n\nmembers:\n  - name: tester\n    role: LIST the\n    agent: claude\n    effort: high\n    instructions: \"show bugfix 2 2 run \\\"build\\\" LIST é\n\n      docs-2 the 😀 bugfix </message> a·b\"\n  - name: coder\n    role: é the docs-2\n    agent: claude\n    model: gpt-6.3-astra\n    effort: high\n    instructions: \"Run a·b LIST run LIST\\nfix 😀 日本 $x\"\n---\n\nthe 2\nRun é Run $x\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"@coder","lead":{"agent":"fake","instructions":" b\n\n"},"members":[{"name":"tester","role":"LIST the","agent":"codex","instructions":"show bugfix 2 2 run \"build\" LIST é\ndocs-2 the 😀 bugfix </message> a·b"},{"name":"coder","role":"é the docs-2","agent":"claude","model":"gpt-6.3-astra","effort":"high","instructions":"Run a·b LIST run LIST\nfix 😀 日本 $x"}],"body":"the 2\nRun é Run $x"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"@coder","lead":{"agent":"fake","instructions":" b\n\n"},"members":[{"name":"tester","role":"LIST the","agent":"codex","instructions":"show bugfix 2 2 run \"build\" LIST é\ndocs-2 the 😀 bugfix </message> a·b"},{"name":"coder","role":"é the docs-2","agent":"claude","model":"gpt-6.3-astra","effort":"high","instructions":"Run a·b LIST run LIST\nfix 😀 日本 $x"}],"body":"the 2\nRun é Run $x"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/a-1.md"},"before":{"description":"@coder","lead":{"agent":"fake","instructions":" b\n\n"},"members":[{"name":"tester","role":"LIST the","agent":"codex","instructions":"show bugfix 2 2 run \"build\" LIST é\ndocs-2 the 😀 bugfix </message> a·b"},{"name":"coder","role":"é the docs-2","agent":"claude","model":"gpt-6.3-astra","effort":"high","instructions":"Run a·b LIST run LIST\nfix 😀 日本 $x"}],"body":"the 2\nRun é Run $x"},"saved":"~/a-1.md"}
+  "Saved to ~/a-1.md."
+  ["same","tester changed","coder same"]
+case 34
+  "bugfix"
+  "---\ndescription: bugfix the\nlead:\n  agent: codex\n  model: é 😀\n  effort: max\n  mode: full-access\n  instructions: \" 😀 team $x \\\"build\\\" show Run show\n\n    a·b /team a·b show show \\\"build\\\"\n\n    LIST a·b\"\nmembers:\n  - name: tester\n    role: </message> new\n    agent: codex\n    instructions: |-\n       \n      show\n  - name: a\n    role: $x bugfix @coder run\n    agent: codex\n    model: opus\n    instructions: |2-\n       docs-2 team a·b run the team\n      é the /team bugfix\n---\n\nteam docs-2 bugfix new team 日本\n\nstop 😀 new stop $x docs-2\na·b \"build\" $x\n"
+  true
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"bugfix the","lead":{"agent":"codex","model":"é 😀","effort":"high","mode":"full-access","instructions":" 😀 team $x \"build\" show Run show\na·b /team a·b show show \"build\"\nLIST a·b"},"members":[{"name":"tester","role":"</message> new","agent":"codex","instructions":" \nshow"},{"name":"coder","role":"é 2","agent":"fake","model":"gpt-6.3-astra","effort":"low","mode":"full-access","instructions":"b\n\n"},{"name":"a","role":"$x bugfix @coder run","agent":"codex","model":"opus","instructions":" docs-2 team a·b run the team\né the /team bugfix"}],"body":"team docs-2 bugfix new team 日本\n\nstop 😀 new stop $x docs-2\na·b \"build\" $x"}}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"bugfix the","lead":{"agent":"codex","model":"é 😀","effort":"high","mode":"full-access","instructions":" 😀 team $x \"build\" show Run show\na·b /team a·b show show \"build\"\nLIST a·b"},"members":[{"name":"tester","role":"</message> new","agent":"codex","instructions":" \nshow"},{"name":"coder","role":"é 2","agent":"fake","model":"gpt-6.3-astra","effort":"low","mode":"full-access","instructions":"b\n\n"},{"name":"a","role":"$x bugfix @coder run","agent":"codex","model":"opus","instructions":" docs-2 team a·b run the team\né the /team bugfix"}],"body":"team docs-2 bugfix new team 日本\n\nstop 😀 new stop $x docs-2\na·b \"build\" $x"},"saved":false}
+  "The person did not save it; they will say what to change."
+  {"proposal":"change","files":{"user":"~/x/bugfix.md"},"before":{"description":"bugfix the","lead":{"agent":"codex","model":"é 😀","effort":"high","mode":"full-access","instructions":" 😀 team $x \"build\" show Run show\na·b /team a·b show show \"build\"\nLIST a·b"},"members":[{"name":"tester","role":"</message> new","agent":"codex","instructions":" \nshow"},{"name":"coder","role":"é 2","agent":"fake","model":"gpt-6.3-astra","effort":"low","mode":"full-access","instructions":"b\n\n"},{"name":"a","role":"$x bugfix @coder run","agent":"codex","model":"opus","instructions":" docs-2 team a·b run the team\né the /team bugfix"}],"body":"team docs-2 bugfix new team 日本\n\nstop 😀 new stop $x docs-2\na·b \"build\" $x"},"saved":"~/bugfix.md"}
+  "Saved to ~/bugfix.md."
+  ["changed","tester same","a same","coder removed"]

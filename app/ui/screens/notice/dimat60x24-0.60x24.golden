@@ -1,0 +1,64 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────────────────────────╮
+│ dimcode can start other agents                           │
+│                                                          │
+│ With its permission option at full-access, dimcode may   │
+│ start other agent CLIs it finds on your PATH, such as    │
+│ claude, codex and cursor, as subagents of its own, with  │
+│ their approvals bypassed and on your own accounts. At    │
+│ workspace-write it asks you first, and once you allow    │
+│ it, the same holds. Nothing those agents do reaches      │
+│ chord's permission box.                                  │
+│                                                          │
+│ To turn a CLI off, set externalAgents.<type>.enabled to  │
+│ false in ~/.dimcode/v2/config.json (claude-code, codex,  │
+│                                                          │
+│ ❯ 1. Got it, don't show this again                       │
+│   2. Show it again next time                             │
+│                                                          │
+│ Enter to pick · 1–2 · ↑↓ to move · Esc to show it again  │
+╰──────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ? for shortcuts                   Opus 5.6 · high effort
+--- styles
+0:0-60 #b1b9f9
+1:0-1 #b1b9f9
+1:2-32 #b1b9f9 - bold
+1:59-60 #b1b9f9
+2:0-60 #b1b9f9
+3:0-1 #b1b9f9
+3:59-60 #b1b9f9
+4:0-1 #b1b9f9
+4:59-60 #b1b9f9
+5:0-1 #b1b9f9
+5:59-60 #b1b9f9
+6:0-1 #b1b9f9
+6:59-60 #b1b9f9
+7:0-1 #b1b9f9
+7:59-60 #b1b9f9
+8:0-1 #b1b9f9
+8:59-60 #b1b9f9
+9:0-1 #b1b9f9
+9:59-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-1 #b1b9f9
+12:59-60 #b1b9f9
+13:0-60 #b1b9f9
+14:0-60 #b1b9f9
+15:0-1 #b1b9f9
+15:59-60 #b1b9f9
+16:0-60 #b1b9f9
+17:0-1 #b1b9f9
+17:2-57 - - dim
+17:59-60 #b1b9f9
+18:0-60 #b1b9f9
+20:0-60 p244
+21:0-1 p244
+21:59-60 p244
+22:0-60 p244
+23:2-58 - - dim

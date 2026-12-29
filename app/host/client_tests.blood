@@ -1,0 +1,380 @@
+namespace chord.host
+
+/// A client's three pipes: `mine` are its ends.
+@derive(Copy)
+priv struct Wires { input: i32, out: i32, err: i32, my_input: i32, my_out: i32, my_err: i32 }
+
+priv fn wires() -> Wires needs { Kernel } fails { std.os.Errno } {
+    let (a, b, c) = (std.sys.PipePair { read: -1, write: -1 }, std.sys.PipePair { read: -1, write: -1 }, std.sys.PipePair { read: -1, write: -1 })
+    Kernel.pipe(mut a)?
+    Kernel.pipe(mut b)?
+    Kernel.pipe(mut c)?
+    // Without a signal to the test.
+    Kernel.quiet_on_epipe(b.write)?
+    // No agent holds an end of them.
+    for fd in [a.read, a.write, b.read, b.write, c.read, c.write] { Kernel.close_on_exec(fd)? }
+    Wires { input: a.read, my_input: a.write, my_out: b.read, out: b.write, my_err: c.read, err: c.write }
+}
+
+priv fn Wires.close(w: Wires) needs { Kernel } { for fd in [w.input, w.out, w.err, w.my_input, w.my_out, w.my_err] { shut(fd) } }
+
+priv fn Wires.types(w: Wires, text: str) needs { Kernel } { let _ = (try Kernel.write(w.my_input, std.bytes.of_str(text).view_of())).is_ok() }
+
+/// Reads until `n` bytes are there, no longer than 5 s.
+priv fn taken(fd: i32, n: u64) -> str needs { Kernel, std.sys.Clock } {
+    let all = std.bytes.Bytes.new()
+    let until = std.perf.now_ns() + 5000 * MS
+    while all.len() < n && std.perf.now_ns() < until {
+        if !(Kernel.has_more(fd) catch { std.os.Errno { .. } => false }) {
+            std.sys.Clock.sleep(std.time.millis(1))
+            continue
+        }
+        if (Kernel.read(fd, mut all) catch { std.os.Errno { .. } => .Some(0u64) }) is .Some(0) { break }
+    }
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+/// What is told until `last` is.
+priv fn news_until(link: Link, last: |FromIo| -> bool) -> Vec<FromIo> {
+    let all: Vec<FromIo> = []
+    loop {
+        let batch = link.next()
+        link.handled()
+        for told in batch { all.push(told.clone()) }
+        if batch.any({ told => last(told) }) { return all }
+    }
+}
+
+priv fn is_quiet(link: Link, ms: u64) -> bool { link.next_within(.Some(ms)).is_empty() }
+
+const QUICK: Limits = Limits { all: 1500 * MS, drain: 300 * MS, raise: 100 * MS }
+
+test "client: its lines come whole and in order, then its end once, and what is for it and for stderr goes out" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let heard: Vec<str> = []
+        let partings: u64 = 0
+        let (out, err) = ("", "")
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            for piece in ["{\"a\"", ":1}\r\n\n  \n", "zwei 🪕\nlast"] {
+                w.types(piece)
+                std.sys.Clock.sleep(std.time.millis(20))
+            }
+            shut(w.my_input)
+            for told in news_until(link, { told => told is .Parted { .. } }) {
+                match told {
+                    .Heard { lines } => {
+                        assert partings == 0
+                        for line in lines { heard.push(line.clone()) }
+                    },
+                    .Parted { how } => {
+                        assert how == .Ended
+                        partings += 1
+                    },
+                    _ => (),
+                }
+            }
+            assert is_quiet(link, 60)
+            link.ask(.Say { text: "one\n" })
+            link.ask(.Note { text: "chord: hm\n" })
+            link.ask(.Say { text: "two\n" })
+            out = taken(w.my_out, 8)
+            err = taken(w.my_err, 10)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        // They are chord's as it was given them, and open to its end.
+        assert Kernel.takes(w.out, 0)?
+        Wires { my_input: -1, ..w }.close()
+        assert heard == ["{\"a\":1}", "zwei 🪕", "last"] && partings == 1
+        assert out == "one\ntwo\n" && err == "chord: hm\n"
+        assert [what.clone() for (what, _) in Endings.acts()] == ["exit 0"]
+    }
+}
+
+test "client: while it does not read, no agent is read, but each is written to and stopped, and then it gets every byte" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let long = "x🪕".repeat(60_000)
+        let got = ""
+        let stopped: Vec<FromIo> = []
+        let after: Vec<FromIo> = []
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            link.ask(.Say { text: "$long\n" })
+            link.ask(.Start { proc: 1, program: sh("echo early; read l; echo \"$$l\" >&2; exec sleep 60") })
+            link.ask(.Start { proc: 2, program: sh("exec cat") })
+            link.ask(.Write { proc: 1, line: "heard\n" })
+            link.ask(.Write { proc: 2, line: "back\n" })
+            assert is_quiet(link, 300)
+            // It is heard all the same.
+            w.types("hello\n")
+            assert news_until(link) { told => told is .Heard { .. } } == [.Heard { lines: ["hello"] }]
+            link.ask(.Stop { proc: 1 })
+            stopped = news_until(link) { told => told is .Gone { proc: 1, .. } }
+            got = taken(w.my_out, long.len() + 1)
+            after = news_until(link) { told => told is .Lines { .. } }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        assert got == "$long\n"
+        assert stopped.any({ told => if told is .Gone { words, .. } { words.tail == "heard\n" } else { false } })
+        assert stopped.any({ told => told == .Lines { proc: 1, lines: ["early"] } })
+        assert after == [.Lines { proc: 2, lines: ["back"] }]
+    }
+}
+
+@tag("clock")
+test "client: at a signal the agents hear main's last lines, and what the client leaves unread is dropped in time" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let told: Vec<FromIo> = []
+        let from: u64 = 0
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            link.ask(.Say { text: "y".repeat(200_000) })
+            started(link, ["cat >&2"])
+            std.sys.Clock.sleep(std.time.millis(50))
+            from = std.perf.now_ns()
+            signalled(link, 15)
+            let _ = news_until(link) { each => each == .Leaving }
+            std.sys.Clock.sleep(std.time.millis(100))
+            link.ask(.Write { proc: 1, line: "cancelled\n" })
+            link.ask(.Leave { why: .Quit })
+            told = news_until(link) { each => each == .Done }
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        w.close()
+        assert told.any({ each => if each is .Gone { words, exit, .. } { words.tail == "cancelled\n" && exit == .Code { code: 0 } } else { false } })
+        assert did[0] == "die 15"
+        assert ms[0] >= 300 && ms[0] < 500
+    }
+}
+
+@tag("clock")
+test "client: at a signal that main does not answer the agents are stopped all the same" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let from: u64 = 0
+        let ms: u64 = 0
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            started(link, ["exec cat"])
+            std.sys.Clock.sleep(std.time.millis(50))
+            from = std.perf.now_ns()
+            signalled(link, 15)
+            let _ = news_until(link) { each => each is .Gone { .. } }
+            ms = (std.perf.now_ns() - from) / MS
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        let (did, ends) = acts(from)
+        assert ms >= 300 && ms < 500
+        assert did[0].starts_with("put back") || did[0] == "die 15"
+        assert ends[0] >= 1500 && ends[0] < 1800
+    }
+}
+
+test "client: one that has gone is told of once, and the agents are read again" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let told: Vec<FromIo> = []
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            link.ask(.Say { text: "y".repeat(200_000) })
+            started(link, ["echo on; exec cat"])
+            assert is_quiet(link, 100)
+            shut(w.my_out)
+            told = news_until(link) { each => each is .Lines { .. } }
+            link.ask(.Say { text: "more\n" })
+            assert is_quiet(link, 150)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        Wires { my_out: -1, ..w }.close()
+        assert told.filter({ each => each == .Parted { how: .Broken { code: std.os.EPIPE } } }).len() == 1
+        assert told.any({ each => each == .Lines { proc: 1, lines: ["on"] } })
+    }
+}
+
+@tag("clock")
+test "client: a stderr that nobody reads stops nothing, and holds up the end no longer than the last answers" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            link.ask(.Note { text: "y".repeat(200_000) })
+            started(link, ["echo on; exec cat"])
+            assert news_until(link) { each => each is .Lines { .. } } == [.Lines { proc: 1, lines: ["on"] }]
+            from = std.perf.now_ns()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        let (did, ms) = acts(from)
+        assert did == ["exit 0"]
+        assert ms[0] >= 300 && ms[0] < 500
+    }
+}
+
+test "client: a line too long ends the connection behind the lines before it, also where nothing can be waited for" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let w = wires()?
+        let c = Client.new(w.input, w.out, w.err)
+        c.cutter.most = 10
+        let eyes = Eyes {}
+        let news: Vec<FromIo> = []
+        c.turn(mut eyes, mut news)
+        assert news.is_empty() && c.next(5) == 5 + ASK_AGAIN
+        w.types("0123456789\nshort\n0123456789a")
+        c.turn(mut eyes, mut news)
+        assert news == [.Heard { lines: ["0123456789", "short"] }, .Parted { how: .TooLong }]
+        w.types("more\n")
+        c.turn(mut eyes, mut news)
+        assert news.len() == 2
+        w.close()
+    }
+}
+
+test "client: lines that main does not take are read no further than there is room for" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let w = wires()?
+        let c = Client.new(w.input, w.out, w.err)
+        let eyes = Eyes {}
+        let news: Vec<FromIo> = []
+        let line = "${"z".repeat(9_999)}\n"
+        for _ in 0..200 {
+            if Kernel.takes(w.my_input, 0)? { if !Kernel.has_more(w.input)? { w.types(line) } }
+            c.turn(mut eyes, mut news)
+        }
+        assert c.held == HELD_MAX && news.len() == 100
+        c.held = 0
+        c.turn(mut eyes, mut news)
+        assert news.len() == 101
+        w.close()
+    }
+}
+
+test "client: a signal that was ignored when chord started ends it all the same, with that signal's status" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, [1, 2]) }
+            assert first(link) == .Up
+            signalled(link, 1)
+            let _ = news_until(link) { each => each == .Leaving }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        assert [what.clone() for (what, _) in Endings.acts()] == ["exit 129"]
+    }
+}
+
+test "client: it dies of a signal that was not ignored when another was" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, w.input, w.out, w.err, [1, 2]) }
+            assert first(link) == .Up
+            signalled(link, 15)
+            let _ = news_until(link) { each => each == .Leaving }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        assert [what.clone() for (what, _) in Endings.acts()] == ["die 15", "exit 143"]
+    }
+}
+
+test "client: what waits on stdin before chord starts is all heard, a line longer than one read and more than there is room for" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-client")?
+        let path = "${folder.path()}/input"
+        defer std.r#test.TempDir.close_quiet(move folder)
+        // The first line alone takes four reads, and nothing comes behind the last.
+        std.sys.write_text(path, "${"a".repeat(200_000)}\n${"${"z".repeat(9_999)}\n".repeat(250)}last")?
+        let w = wires()?
+        let input = std.os.into_raw(move std.sys.Fs.open(path, .Read)?)
+        let link = Link.open()
+        let heard: Vec<u64> = []
+        let is_over = false
+        scope {
+            let t = fork { serve_client(link, -1, QUICK, input, w.out, w.err, []) }
+            assert first(link) == .Up
+            let until = std.perf.now_ns() + 5000 * MS
+            while !is_over && std.perf.now_ns() < until {
+                let batch = link.next_within(.Some(500))
+                for told in batch {
+                    if told is .Heard { lines } { for line in lines { heard.push(line.len()) } }
+                    if told is .Parted { how: .Ended } { is_over = true }
+                }
+                if !batch.is_empty() { link.handled() }
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        w.close()
+        shut(input)
+        assert is_over && heard.len() == 252
+        assert heard[0] == 200_000 && heard[1] == 9_999 && heard[251] == 4
+    }
+}
+
+test "client: an agent that cannot be ended is told with its pid, and after a signal the status is still the signal's" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let w = wires()?
+        let link = Link.open()
+        let told: Vec<FromIo> = []
+        let from = std.perf.now_ns()
+        scope {
+            let t = fork { serve_client(link, -1, Limits { drain: 300 * MS, raise: 100 * MS }, w.input, w.out, w.err, []) }
+            assert first(link) == .Up
+            started(link, ["trap '' TERM; echo on; exec sleep 60"])
+            let _ = news_until(link) { each => each is .Lines { .. } }
+            Faults.break_calls(["kill"])
+            signalled(link, 15)
+            let _ = news_until(link) { each => each == .Leaving }
+            link.ask(.Leave { why: .Quit })
+            told = news_until(link) { each => each == .Done }
+            Faults.break_calls([])
+            link.ask(.Flushed { has_failed: true })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let account = Faults.account()
+        let _ = all_gone()
+        w.close()
+        let (did, _) = acts(from)
+        assert told.any({ each => if each is .Stuck { pid, .. } { pid == account.pids[0] } else { false } })
+        assert did == ["die 15", "exit 143"]
+    }
+}

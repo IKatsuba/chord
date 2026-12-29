@@ -1,0 +1,46 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────╮
+│ Pick one                                                 │
+│                                                          │
+│ Do you want to proceed?                                  │
+│ ❯ 1. Choice number 1                                     │
+│   2. Choice number 2                                     │
+│   3. Choice number 3                                     │
+│   4. Choice number 4                                     │
+│   5. Choice number 5                                     │
+│   6. Choice number 6                                     │
+│   7. Choice number 7                                     │
+│   8. Choice number 8                                     │
+│   9. Choice number 9                                     │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-60 #b1b9f9
+4:0-1 #b1b9f9
+4:2-10 #b1b9f9 - bold
+4:59-60 #b1b9f9
+5:0-60 #b1b9f9
+6:0-1 #b1b9f9
+6:59-60 #b1b9f9
+7:0-60 #b1b9f9
+8:0-1 #b1b9f9
+8:59-60 #b1b9f9
+9:0-1 #b1b9f9
+9:59-60 #b1b9f9
+10:0-1 #b1b9f9
+10:59-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-1 #b1b9f9
+12:59-60 #b1b9f9
+13:0-1 #b1b9f9
+13:59-60 #b1b9f9
+14:0-1 #b1b9f9
+14:59-60 #b1b9f9
+15:0-1 #b1b9f9
+15:59-60 #b1b9f9

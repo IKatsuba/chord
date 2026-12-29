@@ -1,0 +1,28 @@
+# what chord draws; the first mark of the working line is the lit one
+   ⎿  Edit(x)
+      A(subagent whose title goes on fo
+      Agent(An own
+      +2 more tool uses (ctrl+o to expa
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  1 agent still running    Fake Large…
+    background  ? main's agent
+                untracked ·
+                main's agent running
+--- styles
+0:3-4 - - dim
+0:6-10 - - bold
+1:6-7 - - bold
+2:6-11 #ff6b80 - bold
+2:11-18 #ff6b80
+3:6-39 - - dim
+5:0-40 p244
+6:0-1 p244
+6:39-40 p244
+7:0-40 p244
+8:2-38 - - dim
+9:4-30 - - dim
+10:16-27 - - dim
+11:16-36 - - dim

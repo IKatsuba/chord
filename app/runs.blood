@@ -1,0 +1,162 @@
+/// The runs of teams: a lead that main opens with `run_team` or the person with `/team run`, the members that the lead opens, and whom each of them reaches. docs/design/CHD-696.md, 2 and 3.
+namespace chord.app
+
+/// A run while its lead is open, by chord's id for that. `team` is the file as it was read when the run began: a change of it since is for the next run.
+struct Run { lead: str, name: str, team: chord.teams.Team, file: chord.teams.Found, job: str }
+
+/// What an agent of a team is opened with beside its job. `lead` is the id of a member's lead, and `by` who asked for the run, nobody for a member. In a run
+/// with a selection a member has one too, and `chosen` is the number of the try, else 0.
+pub struct OfRun { pub team: str, pub lead: Option<str> = .None, pub mode: Option<str> = .None, pub part: chord.record.TeamPart, pub from: chord.transcript.Sender, pub by: Asker = .Nobody, pub chosen: u64 = 0 }
+
+/// Who asked for a run: main by a call of this launch of its agent, or the person while main had the session of this number; and for a member of a run with a selection its lead, by a
+/// call too.
+@derive(Copy, Eq, Show)
+pub enum Asker { Nobody, Call { launch: u64 }, Person { session: u64 }, Member { launch: u64 } }
+
+/// What a launch comes to that no longer stands.
+const NO_LAUNCH: str = "This launch was cancelled; no run started."
+const CLOSED_LEAD: str = "You are closed; you open no members"
+
+/// Whether what was asked for still stands: main's session is the one it was, and for a call its agent there.
+fn App.stands(a: App, by: Asker) -> bool {
+    match by {
+        .Nobody => true,
+        .Call { launch } => a.callers.may_call(launch) && a.launched(launch) == .Some(0),
+        .Member { launch } => a.callers.may_call(launch) && a.launched(launch).is_some() && a.sessions[0].takes_prompts(),
+        .Person { session } => a.sessions[0].number == session && a.sessions[0].takes_prompts(),
+    }
+}
+
+/// `run_team` once the files are read, of which `found` tells.
+fn App.run_called(mut a: App, by: Asker, team: str, job: str, found: Vec<chord.teams.Found>, now: chord.session.Now) -> Begun {
+    let at: Option<u64> = .None
+    for i in 0..found.len() { if found[i].name == team && at.is_none() { at = .Some(i) } }
+    let .Some(i) = at else { return refused("No team named $team · list_teams lists them") }
+    let file = match found[i].held {
+        .Sound { team: its } => its.clone(),
+        .Broken { why } => return refused("${a.shown_file(found[i])} is not a team chord can run: $why"),
+    }
+    if !a.stands(by) { return refused(NO_LAUNCH) }
+    if chord.roster.name_fault(team) is .Some(bad) { return refused("An agent name $bad") }
+    let lead = file.lead.clone()
+    if a.start_refusal(0, lead.agent, lead.model, "agent", lead.mode) is .Some(why) { return refused(why) }
+    if !a.teller.roster.has_room() { return refused(a.not_opened(lead.agent, .Full)) }
+    let name = a.teller.roster.run_name(team) catch { chord.roster.BadName { why } => return refused("An agent name $why") }
+    let part = file.lead_part(team, name, [each.name.clone() for each in a.runs(0)], a.works_in())
+    let id = a.new_id()
+    // Known before its first words go, which may be answered by opening a member.
+    a.teams.push(Run { lead: id.clone(), name: team.clone(), team: file, file: found[i].clone(), job: job.clone() })
+    let asked = chord.serving.Job { agent: lead.agent.clone(), prompt: job.clone(), model: lead.model.clone(), effort: lead.effort.clone() }
+    let of = OfRun { team: team.clone(), mode: lead.mode.clone(), part: move part, from: chord.transcript.main_sender(), by }
+    let key = a.open_beside(lead.agent, name, id, .None, now, .Some(move asked), .Some(move of)) catch { e => {
+        a.teams.retain { each => each.lead != id }
+        return refused(a.not_opened(lead.agent, e))
+    } }
+    a.opened_as(key, .Started { id, name, runtime: lead.agent.clone(), model: lead.model.clone(), effort: .None, note: .None, mode: lead.mode.clone(), team: .Some(team.clone()) }, lead.effort.is_some())
+}
+
+/// `open_agent` of the lead whose session is at `i`. Nothing is waited for in it: of two calls for one member the second finds it open.
+fn App.member_called(mut a: App, i: u64, member: str, prompt: str, now: chord.session.Now) -> Begun {
+    let .Some((lead, run)) = a.led_by(a.owners[i].key) else { return refused(CLOSED_LEAD) }
+    let .Some(its) = run.team.member(member) else { return refused("Team ${run.name} has no member $member; its members are ${chord.teams.and_list([each.name.clone() for each in run.team.members])}") }
+    if a.teller.roster.members(run.lead).any({ each => each.name == member }) { return refused("$member is open; send_message reaches it") }
+    if a.chosen_at(run.lead).is_some() { return a.choose_member(i, run, its, prompt, now) }
+    if a.start_refusal(i, its.agent, its.model, "agent", its.mode) is .Some(why) { return refused(why) }
+    let id = a.new_id()
+    let asked = chord.serving.Job { agent: its.agent.clone(), prompt: prompt.clone(), model: its.model.clone(), effort: its.effort.clone() }
+    let of = OfRun { team: run.name.clone(), lead: .Some(run.lead.clone()), mode: its.mode.clone(), part: run.team.member_part(run.name, its, lead, a.works_in()), from: chord.transcript.Sender { name: lead.clone(), is_reachable: true } }
+    let key = a.open_beside(its.agent, member, id, .None, now, .Some(move asked), .Some(move of)) catch {
+        NotOpened.Full => return refused(CLOSED_LEAD),
+        e => return refused(a.not_opened(its.agent, e)),
+    }
+    a.opened_as(key, .Started { id, name: member.clone(), runtime: its.agent.clone(), model: its.model.clone(), effort: .None, note: .None, mode: its.mode.clone() }, its.effort.is_some())
+}
+
+/// The answer, at once or, where an effort was asked for, once it is known what became of that.
+fn App.opened_as(a: App, key: u64, value: chord.serving.Value, has_effort: bool) -> Begun {
+    if !has_effort { return .Done { value: value.clone() } }
+    .Waits { awaits: .Start { key, value: value.clone() } }
+}
+
+/// The name of the open lead of this key, and its run.
+priv fn App.led_by(a: App, key: u64) -> Option<(str, Run)> {
+    let at = a.teller.roster.at(key)?
+    let child = a.teller.roster.agents[at].child.clone()?
+    let open = chord.roster.lead_at(a.teller.roster.agents, child.id)?
+    for each in a.teams { if each.lead == child.id { return .Some((a.teller.roster.agents[open].name.clone(), each.clone())) } }
+    .None
+}
+
+/// The keys of the open members of the agent of this key, in the list's order: none where it is no open lead.
+fn App.members_of(a: App, key: u64) -> Vec<u64> {
+    let .Some(child) = a.child_at(key).map({ move its => its.1 }) else { return [] }
+    if child.is_lead() { [each.key for each in a.teller.roster.members(child.id)] } else { [] }
+}
+
+/// Runs whose lead is no longer open are over.
+fn App.end_runs(mut a: App) {
+    let open = [each.id.clone() for each in a.runs(0)]
+    a.teams.retain { each => open.contains(each.lead) }
+}
+
+/// The file of a team as it is told: a project's from the folder chord works in, the person's from their home.
+fn App.shown_file(a: App, its: chord.teams.Found) -> str { if its.is_project { chord.settings.shown_path(its.file, a.shown_from()) } else { chord.settings.home_path(its.file, a.shown_from()) } }
+
+/// The folder the window works in, as a text.
+fn App.works_in(a: App) -> str { chord.json.as_held(a.sessions[0].spec.cwd) }
+
+/// The lead at `i` is up, or never will be, and what it was opened for no longer stands: it closes before it has its job, and nobody is told. False where it goes on.
+fn App.lets_go(mut a: App, i: u64, now: chord.session.Now) -> bool {
+    if a.owners[i].chosen != 0 { return a.held_to(i, now) }
+    let by = a.owners[i].by
+    if by == .Nobody || a.sessions[i].phase is .New | .Opening { return false }
+    a.owners[i].by = .Nobody
+    // One that closes already, as all do when chord leaves, is let go by whoever closes it.
+    if a.stands(by) || a.owners[i].key == 0 || a.owners[i].is_rest || a.sessions[i].phase is .Closing | .Closed { return false }
+    a.close_beside(a.owners[i].key, now)
+    a.settle_calls(now)
+    true
+}
+
+/// What `run_team` with an effort is told of a lead that was closed, or whose launch fell, before it had its job.
+fn App.lost_run(a: App, launch: u64, key: u64, id: str) -> Option<str> {
+    if a.stands(.Call { launch }) && a.current(key).is_some() && !a.teller.roster.is_closed(key) { return .None }
+    .Some("Team launch $id was cancelled before its first job; the attempted lead is closing.")
+}
+
+/// Whether the agent of this key is one of a team.
+fn App.is_of_team(a: App, key: u64) -> bool { a.teller.roster.agents.any({ each => each.key == key && if each.child is .Some(child) { child.team.is_some() } else { false } }) }
+
+/// `send_message` of a lead or a member; `i` is where its session is. What it says goes straight to whom it names.
+fn App.tell_team(mut a: App, i: u64, whom: str, text: str, mark: u64, now: chord.session.Now) -> chord.serving.Value {
+    let key = a.owners[i].key
+    let place = a.teller.roster.at(key)
+    let itself: Option<chord.roster.Child> = if place is .Some(at) { if a.teller.roster.is_closed(key) { .None } else { a.teller.roster.agents[at].child.clone() } } else { .None }
+    let .Some(child) = itself else { return .Refused { why: "You are closed; nothing more reaches anyone" } }
+    let is_lead = child.is_lead()
+    let id = child.lead.clone() ?? child.id
+    let .Some(lead) = chord.roster.lead_at(a.teller.roster.agents, id) else { return .Refused { why: "Your lead has closed; nothing more reaches it" } }
+    let from = chord.transcript.Sender { name: a.owners[i].name.clone(), runtime: .Some(a.sessions[i].spec.agent.clone()), is_reachable: true }
+    let all = a.teller.roster.recipients(key)
+    for each in all {
+        if each.id != .Some(whom.clone()) && each.name != whom { continue }
+        if each.id.is_none() {
+            if !a.takes_messages(each.key) { return .Refused { why: "main has closed" } }
+            return .Delivered { is_queued: a.passes(a.place(each.key), chord.session.Prompt { text: text.clone(), from: .Some(move from), mark }, now), to: .Some("main") }
+        }
+        // Its own members hear their lead by its name alone.
+        if is_lead && a.teller.roster.members(id).any({ member => member.key == each.key }) { from.runtime = .None }
+        return a.pass_on(each.key, each.name, chord.session.Prompt { text: text.clone(), from: .Some(move from), mark }, now)
+    }
+    let n = a.teller.roster.closed.len()
+    while n > 0 {
+        n -= 1
+        let gone = a.teller.roster.closed[n]
+        if gone.id != whom && gone.name != whom || gone.lead != .Some(id.clone()) && !(is_lead && gone.is_lead) { continue }
+        if gone.lead.is_none() { return .Refused { why: "${gone.name} is closed" } }
+        return .Refused { why: "${gone.name} is closed; ${if is_lead { "open_agent opens" } else { "${a.teller.roster.agents[lead].name} can open" }} it again" }
+    }
+    .Refused { why: "No agent $whom is open for you; you reach ${chord.teams.and_list([each.name.clone() for each in all])}" }
+}
+
+priv fn App.takes_messages(a: App, key: u64) -> bool { if a.current(key) is .Some(at) { a.sessions[at].takes_prompts() } else { false } }

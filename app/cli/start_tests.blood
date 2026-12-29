@@ -1,0 +1,359 @@
+namespace chord.cli
+
+/// What was said, a line each.
+priv fn lines_said(outcome: Outcome) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in outcome.said { match each { .Out { text } | .Err { text } => out.push(text.trim().clone()) } }
+    out
+}
+
+/// The commands of the MCP servers that a start of `words` has, and what keeps them from the agent.
+priv fn servers_of(files: [(str, str)], words: [str]) -> str needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc, std.test.Asserts } fails { std.sys.IoError } {
+    let .Some(launch) = launched(files, words)? else { return "no launch" }
+    let commands: Vec<str> = []
+    for each in launch.brought.servers {
+        let doc = chord.json.read(each) catch { std.json.Bad { .. } => return "no JSON" }
+        if doc.root().get("command") is .Some(its) { commands.push(its.as_str() ?? "") }
+    }
+    "${std.text.join(commands, " ")}${if launch.brought.barred is .Some(by) { ", not by \"$by\"" } else { "" }}"
+}
+
+/// The mode it starts in, and where that was set.
+priv fn started_in(files: [(str, str)], words: [str]) -> str needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc, std.test.Asserts } fails { std.sys.IoError } {
+    let .Some(launch) = launched(files, words)? else { return "no launch" }
+    told_of(launch.mode)
+}
+
+priv fn told_of(chosen: Option<chord.session.Starting>) -> str { if chosen is .Some(it) { "${it.id} ${it.from}" } else { "none" } }
+
+priv fn launched(files: [(str, str)], words: [str]) -> Option<Launch> needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc, std.test.Asserts } fails { std.sys.IoError } {
+    let outcome = outcome_of(files, words)?
+    assert outcome.said.is_empty()
+    outcome.launch.clone()
+}
+
+/// The folder that the files were in is written `~` in what is said.
+priv fn outcome_of(files: [(str, str)], words: [str]) -> Outcome needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("chord-start-")?
+    let root = dir.path()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    outcome_in(root, files, words)?
+}
+
+/// The same in a folder that outlives it. `/nowhere` of the files is a folder in it that is not there: a start looks for files in the
+/// one of its session, and finds none of the person's.
+priv fn outcome_in(root: str, files: [(str, str)], words: [str]) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/config/chord")?
+    std.sys.Fs.make_dir_all("$root/work/.chord")?
+    for (name, text) in files {
+        if name.ends_with("/there") { std.sys.Fs.make_dir_all("$root/${name[..name.len() - 6]}")?; continue }
+        std.sys.Fs.write("$root/$name", std.bytes.of_str(text.replace("/nowhere", "$root/nowhere")))?
+    }
+    let outcome = run(Caller { args: words.to_vec(), cwd: "$root/work", home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true })
+    let said: Vec<Said> = []
+    for each in outcome.said { said.push(match each { .Out { text } => .Out { text: text.replace(root, "~") }, .Err { text } => .Err { text: text.replace(root, "~") } }) }
+    outcome.said = move said
+    outcome
+}
+
+test "start: each mistake in the keybindings file is said on stderr, in the transcript and counted in the status line" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let words: Vec<str> = ["x", "--agent-command", "x"]
+        let wrong = "{\"bindings\":[{\"context\":\"Nope\",\"bindings\":{}},{\"context\":\"Chat\",\"bindings\":{\"ctrl+t\":\"chat:submit\",\"ctrl+c\":\"chat:cancel\"}}]}"
+        let outcome = outcome_of([("config/chord/settings.json", "{\"nope\":1}"), ("config/chord/keybindings.json", wrong.clone())], words)?
+        assert lines_said(outcome) == [
+            "chord: ~/config/chord/settings.json: unknown key \"nope\", ignored",
+            "chord: ~/config/chord/keybindings.json: unknown context \"Nope\", ignored",
+            "chord: ~/config/chord/keybindings.json: ctrl+c cannot be rebound, ignored",
+        ]
+        let .Some(launch) = outcome.launch else { assert false; return }
+        assert launch.warnings == [
+            "~/config/chord/settings.json: unknown key \"nope\", ignored",
+            "~/config/chord/keybindings.json: unknown context \"Nope\", ignored",
+            "~/config/chord/keybindings.json: ctrl+c cannot be rebound, ignored",
+        ]
+        assert launch.keys_failed == "keybindings.json: 2 problems · unknown context \"Nope\", ignored"
+        assert chord.ui.hint_key(launch.keys, "chat:submit") == .Some("enter")
+        assert launch.keys.keys_of(chord.ui.action_named("chat:submit") ?? 0).len() == 2
+        // A call that opens no window says nothing of the keys.
+        for more in ["-p", "--continue"] {
+            let all = words.clone()
+            all.push(more.clone())
+            assert lines_said(outcome_of([("config/chord/keybindings.json", wrong.clone())], all)?).all({ line => !line.contains("keybindings") })
+        }
+    }
+}
+
+test "start: a keybindings file that cannot be read leaves the keys as they are" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let words: Vec<str> = ["x", "--agent-command", "x"]
+        let none = outcome_of([], words)?
+        assert lines_said(none).is_empty()
+        let outcome = outcome_of([("config/chord/keybindings.json/there", "")], words)?
+        assert lines_said(outcome) == ["chord: ~/config/chord/keybindings.json: cannot be read (Is a directory); the file is ignored"]
+        let .Some(launch) = outcome.launch else { assert false; return }
+        assert launch.keys_failed == "keybindings.json: cannot be read (Is a directory); the file is ignored"
+        assert launch.keys.binds == chord.ui.default_keys().binds
+        let broken = outcome_of([("config/chord/keybindings.json", "{")], words)?
+        assert lines_said(broken).len() == 1
+        assert lines_said(broken)[0].starts_with("chord: ~/config/chord/keybindings.json: not valid JSON (")
+    }
+}
+
+test "start: the MCP servers of the files go with the start, and what keeps them from the agent" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let fixture: Vec<str> = ["x", "--agent-command", "x"]
+        let none: Vec<(str, str)> = []
+        let user = ("config/chord/settings.json", "{\"mcpServers\":{\"a\":{\"command\":\"user-a\"},\"b\":{\"command\":\"user-b\"}}}")
+        let shared = ("work/.mcp.json", "{\"mcpServers\":{\"b\":{\"command\":\"shared-b\"},\"c\":{\"command\":\"shared-c\"}}}")
+        let own = ("work/.chord/settings.json", "{\"mcpServers\":{\"c\":{\"command\":\"own-c\"}}}")
+        assert servers_of(none, fixture)? == ""
+        assert servers_of([user, shared.clone(), own], fixture)? == "user-a shared-b own-c"
+        assert servers_of([shared.clone()], ["x", "--agent-command", "x", "-p", "hi"])? == "shared-b shared-c"
+        assert servers_of([shared.clone()], ["x", "--agent-command", "x", "--no-mcp-servers"])? == "shared-b shared-c, not by \"--no-mcp-servers\""
+        assert servers_of([shared.clone()], ["openclaw", "--agent-command", "x"])? == "shared-b shared-c, not by \"\""
+        assert servers_of([shared.clone(), ("config/chord/settings.json", "{\"agents\":{\"openclaw\":{\"mcpServers\":true}}}")], ["openclaw", "--agent-command", "x"])? == "shared-b shared-c"
+    }
+}
+
+test "start: a fault in .mcp.json is said and shown after those of the settings, with -p only where the agent starts" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let files = [("work/.mcp.json", "[1]"), ("work/.chord/settings.json", "{\"nope\":1,\"agents\":{\"x\":{\"command\":5}}}")]
+        let lost = "chord: ~/work/.mcp.json: not a JSON object; the file is ignored"
+        let good = outcome_of(files, ["y", "--agent-command", "y"])?
+        let said = lines_said(good)
+        assert said.len() > 1 && said[said.len() - 1] == lost
+        let .Some(launch) = good.launch else { assert false; return }
+        assert launch.warnings.len() == said.len() && launch.warnings[said.len() - 1] == ".mcp.json: not a JSON object; the file is ignored"
+        assert lines_said(outcome_of(files, ["x"])?).contains(lost)
+        assert !lines_said(outcome_of(files, ["x", "-p", "hi"])?).contains(lost)
+        assert lines_said(outcome_of(files, ["y", "--agent-command", "y", "-p", "hi"])?).contains(lost)
+    }
+}
+
+/// Counts how often an `.mcp.json` is read.
+priv layer Shares(n: std.sync.Atomic<u64>): std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        if path.ends_with("/.mcp.json") { let _ = n.fetch_add(1, .AcqRel) }
+        std.sys.Fs.read(path)?
+    }
+    ..
+}
+
+priv fn shared(n: std.sync.Atomic<u64>, files: [(str, str)], words: [str]) -> Outcome needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } { provide { Shares(n) } { outcome_of(files, words)? } }
+
+test "start: with -p a command that is refused or not there is said before .mcp.json is read, for a window after it" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let refused = [("work/.chord/settings.json", "{\"agents\":{\"x\":{\"command\":5}}}")]
+        let none: Vec<(str, str)> = []
+        let calls: Vec<(Vec<str>, bool, bool, u64)> = [(["x", "-p", "hi"], true, false, 0u64), (["claude", "-p", "hi"], false, false, 0), (["y", "--agent-command", "y", "-p", "hi"], false, true, 1), (["x"], true, false, 1), (["claude"], false, false, 1)]
+        for (words, is_refused, is_started, opened) in calls {
+            let n = std.sync.Atomic<u64>.new(0)
+            let outcome = shared(n, if is_refused { refused[..] } else { none[..] }, words)?
+            assert outcome.launch.is_some() == is_started && n.load(.Acquire) == opened
+        }
+    }
+}
+
+test "start: the theme, the mouse and copying on select go with the start, `auto` and on where they are not set" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        for (text, theme, mouse) in [("{}", "auto", true), ("{\"theme\":\"light-ansi\",\"mouse\":true,\"copyOnSelect\":false}", "light-ansi", true), ("{\"mouse\":false,\"copyOnSelect\":true}", "auto", false)] {
+            let .Some(launch) = launched([("config/chord/settings.json", text.clone())], ["x", "--agent-command", "x"])? else { assert false; return }
+            assert launch.theme == theme && launch.mouse == mouse && launch.copies_on_select == !text.contains("Select\":false")
+        }
+    }
+}
+
+test "start: the model, the effort and the mode go with the start, each with where it was set" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let none: Vec<(str, str)> = []
+        let mine = "{\"agents\":{\"x\":{\"model\":\"m\",\"effort\":\"high\"},\"y\":{\"model\":\"n\"}}}"
+        let .Some(set) = launched([("config/chord/settings.json", mine.clone())], ["x", "--agent-command", "x"])? else { assert false; return }
+        assert told_of(set.model) == "m set in ~/config/chord/settings.json" && told_of(set.effort) == "high set in ~/config/chord/settings.json"
+        let .Some(given) = launched([("config/chord/settings.json", mine)], ["x", "--agent-command", "x", "--model", "n", "--effort", "low"])? else { assert false; return }
+        assert told_of(given.model) == "n set by --model" && told_of(given.effort) == "low set by --effort"
+        let mode = "{\"agents\":{\"x\":{\"permissionMode\":\"plan\"}}}"
+        assert started_in(none, ["x", "--agent-command", "x"])? == "none"
+        assert started_in([("work/.chord/settings.json", mode.clone())], ["x", "--agent-command", "x"])? == "plan set in .chord/settings.json"
+        assert started_in([("config/chord/settings.json", mode.clone())], ["x", "--agent-command", "x"])? == "plan set in ~/config/chord/settings.json"
+        assert started_in([("work/.chord/settings.json", mode)], ["x", "--agent-command", "x", "--permission-mode", "yolo"])? == "yolo set by --permission-mode"
+        // As the same id is held where the agent gives it.
+        assert started_in(none, ["x", "--agent-command", "x", "--permission-mode", "\u{10d800}"])? == "${chord.json.as_held("\u{10d800}")} set by --permission-mode"
+    }
+}
+
+test "start: with no agent named the person is asked, and the choice goes on as if it had been named" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let settings = "{\"nope\":1,\"agent\":\"y\",\"theme\":\"light\",\"mouse\":false,\"offeredAgents\":[\"y\",\"gone\",\"claude\"],\"agents\":{\"y\":{\"command\":\"why\",\"permissionMode\":\"plan\"}}}"
+        let files: Vec<(str, str)> = [("config/chord/settings.json", move settings), ("config/chord/keybindings.json", "{\"bindings\":[{\"context\":\"Nope\",\"bindings\":{}},{\"context\":\"Select\",\"bindings\":{\"q\":\"select:cancel\"}}]}")]
+        let asked = outcome_of(files, [])?
+        assert asked.launch.is_none() && asked.status == 0
+        assert lines_said(asked) == [
+            "chord: ~/config/chord/settings.json: unknown key \"nope\", ignored",
+            "chord: ~/config/chord/settings.json: \"offeredAgents\": no agent named gone, left out",
+        ]
+        let .Some(asking) = asked.asks else { assert false; return }
+        assert [c.label.clone() for c in asking.choices] == ["y", "claude\u{1B}[2m · Claude Agent\u{1B}[22m"]
+        assert asking.preferred == "y" && asking.unknown == ["gone"] && asking.folder == "~/work" && asking.theme == "light" && !asking.mouse
+        // The files are gone by now: nothing is read again.
+        let went = asking.picked("y")
+        assert lines_said(went).len() == 1 && lines_said(went)[0].ends_with("/config/chord/keybindings.json: unknown context \"Nope\", ignored")
+        let named = outcome_of(files, ["y"])?
+        let (.Some(a), .Some(b)) = (went.launch, named.launch) else { assert false; return }
+        assert a.name == b.name && a.command == b.command && a.env == b.env && a.theme == b.theme && a.mouse == b.mouse && a.keys.binds == b.keys.binds && a.keys_failed == b.keys_failed && a.warnings == b.warnings
+        // A command that is not there is told only then, and nothing of the keys.
+        let missing = asking.picked("claude")
+        // Of a command that is the person's own chord knows no version.
+        assert a.pinned.is_empty()
+        let .Some(own) = launched([], ["claude", "--agent-command", "x"])? else { assert false; return }
+        assert own.pinned.is_empty()
+        assert missing.launch.is_none() && missing.status == 1
+        assert lines_said(missing) == ["chord: claude runs \"npx\", which is not on PATH; npx comes with Node.js: https://nodejs.org/en/download"]
+    }
+}
+
+test "start: nobody is asked where the call says enough or there is no terminal" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let calls: Vec<Vec<str>> = [["x"], ["-p", "hi"], ["--continue"], ["--resume"], ["--resume", "a"], ["x", "--agent-command", "x"], ["agents"], ["--help"]]
+        for words in calls { assert outcome_of([], words)?.asks.is_none() }
+        let dir = std.r#test.TempDir.with_prefix("chord-start-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (stdin_tty, stdout_tty) in [(false, true), (true, false)] {
+            assert run(Caller { args: [], cwd: root.clone(), home: .None, xdg: .None, path: "", columns: .None, stdin_tty, stdout_tty }).asks.is_none()
+        }
+    }
+}
+
+/// A record of two lines and a prompt.
+priv fn a_record(session: str, agent: str, cwd: str) -> str { "{\"type\":\"session\",\"version\":1,\"sessionId\":\"$session\",\"agent\":\"$agent\",\"cwd\":\"$cwd\",\"at\":1}\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":2,\"prompt\":\"p\",\"images\":0}\n" }
+
+test "start: an agent chord does not know that the session's folder refuses no more starts nothing, where the Dart app falls" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let files: Vec<(str, str)> = [(".local/state/chord/records/there", ""), ("work/.chord/settings.json", "{\"agents\":{\"x\":{\"command\":7}}}"), (".local/state/chord/records/a1.jsonl", a_record("s", "x", "/nowhere"))]
+        let outcome = outcome_of(files, ["--resume", "a1"])?
+        assert outcome.launch.is_none() && outcome.status == 1
+        assert lines_said(outcome).len() == 2 && lines_said(outcome)[1].starts_with("chord: x not started: agents.x.command in ")
+    }
+}
+
+test "start: without a place for records it says so, and starts nothing" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let calls: Vec<Vec<str>> = [["x", "--agent-command", "x", "--continue"], ["x", "--agent-command", "x", "--resume", "a"], ["--resume", "a"]]
+        let dir = std.r#test.TempDir.with_prefix("chord-start-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for words in calls {
+            let outcome = run(Caller { args: words.clone(), cwd: root.clone(), home: .None, xdg: .None, path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true })
+            assert outcome.status == 1 && outcome.launch.is_none()
+            assert lines_said(outcome) == ["Bad state: HOME or XDG_STATE_HOME must be set to keep chord's state."]
+        }
+    }
+}
+
+/// Counts how often a record is opened.
+priv layer Opens(n: std.sync.Atomic<u64>): std.sys.Fs needs { std.sys.Fs } {
+    fn open(path: str, mode: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if path.ends_with(".jsonl") { let _ = n.fetch_add(1, .AcqRel) }
+        std.sys.Fs.open(path, mode)?
+    }
+    ..
+}
+
+priv fn counted(n: std.sync.Atomic<u64>, files: [(str, str)], words: [str]) -> Outcome needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } { provide { Opens(n) } { outcome_of(files, words)? } }
+
+test "start: a record is looked for once, whether its agent is named or not" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        // By its name it is read whole. By the session's id its first line tells which one is, and one that is not there has no other.
+        let calls: Vec<(Vec<str>, u64, str)> = [(["--resume", "r1"], 1, "s"), (["x", "--agent-command", "x", "--resume", "r1"], 1, "s"), (["--resume", "s"], 2, "s"), (["--resume", "gone"], 1, "gone")]
+        for (words, opened, session) in calls {
+            let n = std.sync.Atomic<u64>.new(0)
+            let files: Vec<(str, str)> = [(".local/state/chord/records/there", ""), (".local/state/chord/records/r1.jsonl", a_record("s", "x", "/nowhere")), ("config/chord/settings.json", "{\"agent\":\"x\",\"agents\":{\"x\":{\"command\":\"x\"}}}")]
+            let outcome = counted(n, files, words)?
+            assert n.load(.Acquire) == opened
+            let .Some(launch) = outcome.launch else { assert false; return }
+            let .Some(again) = launch.resume else { assert false; return }
+            assert launch.name == "x" && again.id == session && again.record.is_some() == (session == "s")
+        }
+    }
+}
+
+test "start: `--resume` alone asks for one of the agent's sessions, and the one picked starts in its folder" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let files: Vec<(str, str)> = [
+            (".local/state/chord/records/there", ""),
+            (".local/state/chord/records/r1.jsonl", a_record("here", "x", "/nowhere")),
+            (".local/state/chord/records/r2.jsonl", a_record("other", "y", "/nowhere")),
+            ("config/chord/settings.json", "{\"agent\":\"x\",\"theme\":\"light\",\"agents\":{\"x\":{\"command\":\"x\"}}}"),
+            ("config/chord/keybindings.json", "{\"bindings\":[{\"context\":\"Nope\",\"bindings\":{}}]}"),
+        ]
+        let dir = std.r#test.TempDir.with_prefix("chord-start-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let asked = outcome_in(root, files, ["--resume"])?
+        assert asked.launch.is_none() && asked.status == 0 && asked.said.is_empty()
+        let .Some(asking) = asked.asks else { assert false; return }
+        let .Some(its) = asking.earlier else { assert false; return }
+        assert [s.session.clone() for s in its.all] == ["here"] && its.agent == "x" && its.cwd.ends_with("/work") && asking.folder == "~/work" && asking.theme == "light"
+        let went = asking.taken(0)
+        // The keys' mistakes are said once the page is gone.
+        assert lines_said(went).len() == 1 && lines_said(went)[0].ends_with("unknown context \"Nope\", ignored")
+        let .Some(launch) = went.launch else { assert false; return }
+        let .Some(again) = launch.resume else { assert false; return }
+        assert launch.name == "x" && launch.cwd == "$root/nowhere" && again.id == "here" && (again.record ?? "").ends_with("/r1.jsonl")
+        let none = outcome_of(files, ["z", "--agent-command", "z", "--resume"])?
+        assert none.asks.is_none() && none.status == 2 && std.text.join(lines_said(none), " ").contains("No earlier z session to resume.")
+    }
+}
+
+test "acp: a client is served where there is a folder for the records, and a person at the terminal is told what this is" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-acp-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let caller = Caller { args: ["acp", "fx"], cwd: root.clone(), home: .Some(root.clone()), xdg: .None, path: "", columns: .None, stdin_tty: false, stdout_tty: false }
+        let piped = run(caller)
+        let .Some(serving) = piped.serves else { assert false; return }
+        assert piped.said.is_empty() && serving.agent == "fx" && serving.records == "$root/.local/state/chord/records"
+        caller.stdin_tty = true
+        let typed = run(caller)
+        assert typed.serves.is_some() && lines_said(typed) == ["chord: acp serves ACP on stdin and stdout, for a client that starts it.", "chord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window."]
+        caller.home = .None
+        caller.stdin_tty = false
+        let homeless = run(caller)
+        assert homeless.serves.is_none() && homeless.status == 1 && lines_said(homeless) == ["Bad state: HOME or XDG_STATE_HOME must be set to keep chord's state."]
+    }
+}
+
+test "acp: what a file is wrong with is said once, and what is read anew for a session" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-acp-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for each in ["a", "b"] {
+            std.sys.Fs.make_dir_all("$root/$each/.chord")?
+            std.sys.Fs.write("$root/$each/.chord/settings.json", b"{\"nope\":1}")?
+            std.sys.Fs.write("$root/$each/.mcp.json", b"{")?
+        }
+        let outcome = run(Caller { args: ["acp", "fx"], cwd: "$root/a", home: .Some(root.clone()), xdg: .None, path: "", columns: .None, stdin_tty: false, stdout_tty: false })
+        assert lines_said(outcome).len() == 1
+        let .Some(serves) = outcome.serves else { assert false; return }
+        let serving = serves.clone()
+        let lost = ": not valid JSON (Unexpected end of input); the file is ignored"
+        assert serving.place("$root/a").lines == ["chord: $root/a/.mcp.json$lost"]
+        assert serving.place("$root/b").lines == ["chord: $root/b/.chord/settings.json: unknown key \"nope\", ignored", "chord: $root/b/.mcp.json$lost"]
+        assert serving.place("$root/b").lines.is_empty() && serving.place("$root/a").lines.is_empty()
+        // Its own folder has the new `.mcp.json` with the settings of the start, any other both.
+        for each in ["a", "b"] {
+            std.sys.Fs.write("$root/$each/.mcp.json", b"{\"mcpServers\":{\"shared\":{\"command\":\"s\"}}}")?
+            std.sys.Fs.write("$root/$each/.chord/settings.json", b"{\"mcpServers\":{\"own\":{\"command\":\"o\"}}}")?
+        }
+        let own = serving.place("$root/a")
+        let other = serving.place("$root/b")
+        assert own.lines.is_empty() && other.lines.is_empty()
+        let .Ok(first) = own.spec else { assert false; return }
+        let .Ok(second) = other.spec else { assert false; return }
+        assert first.brought.servers.len() == 1 && second.brought.servers.len() == 2
+        assert second.brought.servers[0].contains("shared") && second.brought.servers[1].contains("own")
+    }
+}

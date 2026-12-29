@@ -1,0 +1,40 @@
+namespace chord.cases
+
+/// For each set of turns what each fills of the context window, and for each model its window and what each turn costs on it.
+fn prices(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let turns: Vec<Vec<(chord.session.Tokens, chord.json.Number)>> = []
+    for line in cases.lines() {
+        let read = chord.json.read(line)?
+        let root = read.root()
+        if root.get("tokens") is .Some(tokens) {
+            turns.clear()
+            let it = tokens.elems()
+            out.push("fills")
+            while it.next(tokens) is .Some(each) {
+                let turn = chord.session.tokens_of(chord.json.read("{\"usage\":${chord.json.written(each)}}")?.root()) ?? []
+                out.push(" ${chord.prices.context_from(turn).shown()}")
+                turns.push(move turn)
+            }
+            out.push("\n")
+            continue
+        }
+        let .Some(.Whole { n: at }) = chord.json.number_of(root.get("at") ?? root) else { continue }
+        let .Some(models) = root.get("models") else { continue }
+        let it = models.elems()
+        while it.next(models) is .Some(each) {
+            let model = each.as_str() ?? ""
+            let window = if chord.prices.context_window(model) is .Some(size) { "$size" } else { "-" }
+            out.push("${chord.json.encoded(model)} $window")
+            for turn in turns {
+                out.push(if chord.prices.turn_cost(model, turn, at) is .Some(cost) { " ${chord.json.Number.Real(cost).shown()}" } else { " -" })
+            }
+            out.push("\n")
+        }
+    }
+    chord.json.plain(out)
+}
+
+test "what a turn costs" {
+    provide { std.sys.SystemFs } { check_answers("prices", prices(cases_of("prices")?)?)? }
+}

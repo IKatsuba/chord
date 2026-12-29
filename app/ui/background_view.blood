@@ -1,0 +1,434 @@
+/// The view of the background in the window: over the prompt while it is open, with the keys, whichever agent is in front. What it lists and how that
+/// is laid out in lines is in `background.blood`; here it is opened and closed, hears its keys, and is drawn. docs/design/CHD-695.md, sections 3 to 6.
+namespace chord.ui
+
+/// The view while it is open, hidden by a request or not, and as the last layout left it.
+struct Backdrop {
+    of: chord.background.View
+    /// The detail and the hint that `detail_top`, `log_at` and `hint_top` are of: another is read from its first line, a log from its end.
+    detail: Option<chord.background.ItemRef> = .None
+    hint: Option<str> = .None
+    detail_top: u64 = 0
+    hint_top: u64 = 0
+    /// Where the log is read from, none while it follows its end.
+    log_at: Option<LogPlace> = .None
+    /// The log at the widths that the last layout asked for, so that one with nothing new is not laid out again.
+    logs: Vec<WorkLog> = []
+    /// What a key scrolls of each, and which has it.
+    detail_band: cellkit.Band = cellkit.Band {}
+    hint_band: cellkit.Band = cellkit.Band {}
+    log_band: Option<cellkit.Band> = .None
+    /// How many rows of the log are in sight, without the rules: what a page of it is, as in the Dart app.
+    log_page: u64 = 1
+    is_hint_tall: bool = false
+    /// Its rows inside the border, blank where the log's are.
+    rows: cellkit.Rows = cellkit.Rows {}
+    /// With the blank row over it; 0 while it is not in sight.
+    height: u64 = 0
+    y: u64 = 0
+    /// What the mark is on as the person sees it, or as their last key put it: x and Enter are for that one alone. None while it is hidden.
+    seen: Option<chord.background.ItemRef> = .None
+    /// How many stops were asked for, and the session whose agent was gone by the last, until what it said is known.
+    stops: u64 = 0
+    lost: Option<u64> = .None
+    /// Where the log's rows are in the window, which of `logs` it is, and the cells it has.
+    log_y: u64 = 0
+    log: u64 = 0
+    log_cells: u64 = 0
+}
+
+/// A row of a log, which stays that row at another width: of the task that stands on top, or of the work under it.
+@derive(Copy, Eq)
+struct LogPlace { is_work: bool, into: u64 }
+
+/// A log laid out, and all that this went by.
+struct WorkLog { at: chord.background.ItemRef, from: Vec<u64>, width: u64, given: Option<str>, rows: cellkit.Rows = cellkit.Rows {}, given_rows: u64 = 0, work: chord.ui.background.Work = chord.ui.background.Work { uses: 0 }, is_used: bool }
+
+/// The call that the transcript is to stand at once its agent is in front and laid out.
+struct Going { key: u64, entry: u64, of: str }
+
+/// What a key does in the view.
+@derive(Copy, Eq, Show)
+pub enum Viewing { Up, Down, Enter, Stop, Back, Leave, Page(cellkit.Step, bool) }
+
+/// The requests that the agent in front has open now, each by a number that no other session's has.
+priv fn Window.waiting(w: Window) -> Vec<u64> {
+    let s = w.app.sessions[w.here()]
+    [s.number * 0x1_0000_0000 + each.id for each in s.waits if each.is_shown && has_box(each)]
+}
+
+/// Whether the view is in sight: open, and hidden by nothing that was asked since.
+fn Window.shows_background(w: Window) -> bool { if w.background is .Some(b) { b.of.is_shown(w.waiting()) && !(w.app.sessions[w.here()].phase is .Closing | .Closed) } else { false } }
+
+/// Whether it has the keys, which an open picker keeps.
+fn Window.has_background_keys(w: Window) -> bool { !w.has_open_picker() && w.shows_background() }
+
+/// Whether the keys are neither the prompt's nor a request's, but the list's or the view's.
+fn Window.is_elsewhere(w: Window) -> bool { w.has_list_keys() || w.has_background_keys() }
+
+/// Opens it, over what waits for the person already.
+fn Window.open_background(mut w: Window) { if !w.running.is_empty() { w.background = .Some(Backdrop { of: chord.background.View.opened(w.waiting()), seen: .Some(w.running[0].at.clone()) }) } }
+
+/// The words under it: what became of a stop, or the keys.
+priv fn Window.background_words(w: Window, v: chord.background.View) -> str {
+    let leave = capital_or_none(w.keys.leave)
+    chord.ui.background.hint_words(w.running, v, chord.ui.background.Hints { stop: w.keys.close.clone(), close: if leave.is_empty() { "" } else { "$leave to close" }, back: if leave.is_empty() { "" } else { "$leave ← to go back" } })
+}
+
+priv fn capital_or_none(key: str) -> str { if key.is_empty() { "" } else { capital(key) } }
+
+/// What a key does while it has them.
+fn Window.view_key(mut w: Window, key: Viewing, now: chord.session.Now) {
+    let .Some(b) = w.background.take() else { return }
+    let next = b
+    let is_open = true
+    let is_seen = next.is_seen(w.running)
+    match key {
+        .Up | .Down => {
+            is_open = next.step(w.running, key == .Down, w.background_words(next.of), w.cols, w.rows, w.counted(now).ms)
+            next.see(w.running)
+        },
+        .Stop => if is_seen { w.stop_lit(mut next, now) },
+        .Enter => if !is_seen {} else if next.of.detail.is_some() {
+            if w.goes_to_call(next.of, now) { return }
+        } else if chord.background.lit(w.running, next.of.focus) is .Some(i) { next.of.open_detail(w.running[i].at) },
+        .Back => next.of.close_detail(),
+        // The keys go back to the row it was opened from.
+        .Leave => if next.of.detail.is_some() { next.of.close_detail() } else { is_open = false },
+        .Page(by, is_up) => next.page(by, is_up),
+    }
+    if is_open { w.background = .Some(move next) }
+    // An ended item is listed only while its detail is open, and with the last the keys go back to the prompt.
+    w.gather_running(now)
+    if w.is_listing && !w.has_list() { w.focus_list(false) }
+}
+
+/// The mark is where the person sees it, or put it, now.
+priv fn Backdrop.see(mut b: Backdrop, items: [chord.background.Item]) { b.seen = if chord.background.lit(items, b.of.focus) is .Some(i) { .Some(items[i].at.clone()) } else { .None } }
+
+/// Whether it is there still: it moves on from an item that ends, and that no frame may have shown yet.
+priv fn Backdrop.is_seen(b: Backdrop, items: [chord.background.Item]) -> bool { if chord.background.lit(items, b.of.focus) is .Some(i) { b.seen == .Some(items[i].at.clone()) } else { false } }
+
+/// Stops the item of the mark at once, where it is at work and not stopping already. The mark stays with it.
+priv fn Window.stop_lit(mut w: Window, mut b: Backdrop, now: chord.session.Now) {
+    let .Some(i) = chord.background.lit(w.running, b.of.focus) else { return }
+    let item = w.running[i].clone()
+    if item.status is .Over { .. } { return }
+    b.of.put(item.at)
+    let .Some(place) = w.app.current(item.at.key) else { return }
+    let session = w.app.sessions[place].number
+    match item.kind {
+        .Task => { let _ = w.app.stop_task_of(session, item.at.id, now) },
+        // Its agent is told of it as of any end.
+        .Monitor => { let _ = w.app.want(session, .StopMonitor { id: item.at.id.clone(), is_person: true }, now) },
+        .Agent => {
+            if item.status is .Running { is_stopping } { if is_stopping { return } }
+            b.stops += 1
+            b.lost = .None
+            b.of.stopping(item.at, b.stops)
+            if !item.can_stop { return b.of.not_stopped(b.stops, chord.background.NO_STOP) }
+            if !w.app.sessions[place].hears_stops() { b.lost = .Some(session) }
+            let _ = w.app.want(session, .StopSubagent { id: item.at.id.clone() }, now)
+        },
+    }
+}
+
+/// An agent went, with these words: a stop that it was not there to hear came to nothing.
+fn Window.lost_stop(mut w: Window, session: u64, words: chord.session.Words) {
+    let .Some(was) = w.background.take() else { return }
+    let b = was
+    if b.lost == .Some(session) {
+        b.lost = .None
+        b.of.not_stopped(b.stops, chord.background.could_not_stop(chord.session.gone_words(words)))
+    }
+    w.background = .Some(move b)
+}
+
+/// Goes to the item before or after; false where nothing is left to go to.
+priv fn Backdrop.step(mut b: Backdrop, items: [chord.background.Item], is_down: bool, said: str, cols: u64, rows: u64, now: u64) -> bool {
+    if b.of.detail is .Some(detail) {
+        match chord.background.step_detail(items, detail, is_down) {
+            .Some(.To { at }) => b.of.put(at),
+            .Some(.Close) => return false,
+            .None => {},
+        }
+        return true
+    }
+    let width = std.num.max(cols.saturating_sub(4), 1)
+    if chord.ui.background.step(items, b.of, is_down, width, chord.ui.background.row_limit(rows, chord.ui.background.hint_rows(said, width)), now) is .Some((at, top)) { b.of.put(at, .Some(top)) }
+    true
+}
+
+/// Pages the open log or detail, or the words of a stop that take all the room.
+priv fn Backdrop.page(mut b: Backdrop, by: cellkit.Step, is_up: bool) {
+    if b.of.detail.is_some() && !b.is_hint_tall {
+        if b.log_band is .Some(band) {
+            let top = chord.ui.background.log_step(cellkit.band(band.total, b.log_page, band.top), by, is_up)
+            b.log_at = if top is .Some(row) { .Some(b.logs[b.log].place(row)) } else { .None }
+            // The next key of the same read goes on from here, as below.
+            b.log_band = .Some(cellkit.band(band.total, band.room, top ?? band.total))
+            return
+        }
+        let band = b.detail_band
+        b.detail_band = cellkit.band(band.total, band.room, band.step(by, is_up))
+        b.detail_top = b.detail_band.top
+        return
+    }
+    let band = b.hint_band
+    b.hint_band = cellkit.band(band.total, band.room, band.step(by, is_up))
+    b.hint_top = b.hint_band.top
+}
+
+priv fn WorkLog.place(l: WorkLog, row: u64) -> LogPlace { if row < l.given_rows { LogPlace { is_work: false, into: row } } else { LogPlace { is_work: true, into: row - l.given_rows } } }
+
+/// The row that a place is now, past the last where there is none.
+priv fn WorkLog.top(l: WorkLog, at: Option<LogPlace>) -> u64 {
+    let .Some(p) = at else { return l.rows.len() }
+    if p.is_work { l.given_rows + std.num.min(p.into, (l.rows.len() - l.given_rows).saturating_sub(1)) } else { std.num.min(p.into, l.given_rows.saturating_sub(1)) }
+}
+
+/// The way down to a subagent: its place in the entries, or that of the one whose work it is in, and so on.
+fn way_down(t: chord.transcript.Transcript, id: str) -> Vec<u64> {
+    for i in 0..t.entries.len() { if t.entries[i].body is .Subagent { agent } {
+        let way: Vec<u64> = [i]
+        if agent.view().id == id { return way }
+        let below = way_down(agent.view().work, id)
+        if !below.is_empty() {
+            way.append_cloned(below)
+            return way
+        }
+    } }
+    []
+}
+
+/// The place of the entry that has the call which started a monitor, its own or one in a subagent's work.
+priv fn call_of(t: chord.transcript.Transcript, id: str) -> Option<u64> {
+    for i in 0..t.entries.len() {
+        match t.entries[i].body {
+            .Tool { call } => if chord.words.monitor_of(call) == .Some(id.clone()) { return .Some(i) },
+            .Subagent { agent } => if call_of(agent.view().work, id).is_some() { return .Some(i) },
+            _ => {},
+        }
+    }
+    .None
+}
+
+priv fn agent_at(t: chord.transcript.Transcript, way: [u64]) -> Option<chord.transcript.Subagent> {
+    let .Subagent { agent } = t.entries[way[0]].body else { return .None }
+    if way.len() == 1 { .Some(agent.view().to_owned()) } else { agent_at(agent.view().work, way[1..]) }
+}
+
+/// What the log of an item goes by beside its width; none where its work is not in the transcript, as that of a monitor.
+priv fn Window.log_from(w: Window, at: chord.background.ItemRef, way: [u64]) -> Vec<u64> {
+    let s = w.app.sessions[w.app.place(at.key)]
+    let from: Vec<u64> = [s.number, s.transcript.entries[way[0]].id, s.transcript.entries[way[0]].version, w.dress_number(), tints_sum(w.tints())]
+    for each in s.waits { from.push(each.id * 2 + (if each.is_shown { 1 } else { 0 })) }
+    from
+}
+
+/// The log of an item in `width` cells, from the last layout or made anew: which of `logs` it is.
+priv fn Backdrop.lay_log(mut b: Backdrop, w: Window, at: chord.background.ItemRef, way: [u64], from: Vec<u64>, given: Option<str>, width: u64, look: Look) -> u64 {
+    for i in 0..b.logs.len() { if b.logs[i].width == width && b.logs[i].at == at && b.logs[i].from == from && b.logs[i].given == given {
+        b.logs[i].is_used = true
+        return i
+    } }
+    let s = w.app.sessions[w.app.place(at.key)]
+    let l = WorkLog { at: at.clone(), from: from.clone(), width, given: given.clone(), is_used: true }
+    if agent_at(s.transcript, way) is .Some(agent) {
+        let task = cellkit.Rows {}
+        if given is .Some(text) { task.text(coloured(text), width, cellkit.Styled.of("› ", look.dim), cellkit.Styled.of("  ")) }
+        l.given_rows = task.len()
+        l.work = chord.ui.background.Work.of(agent)
+        l.rows = work_log(agent, given, s.waits, look, width, s.spec.agent, Detail { is_open: true, key: w.keys.expand.clone(), tints: w.tints(), is_log: true })
+    }
+    b.logs.push(move l)
+    b.logs.len() - 1
+}
+
+/// Lays it out for the window's size: what it has inside its border, and what a key scrolls.
+fn Window.fit_background(mut w: Window, look: Look, now: chord.session.Now) {
+    let is_shown = w.shows_background()
+    let ms = if is_shown { w.counted(now).ms } else { 0 }
+    let .Some(was) = w.background.take() else { return }
+    let b = was
+    b.height = 0
+    b.rows = cellkit.Rows {}
+    // Hidden it keeps its log, and where that is read from.
+    if is_shown { b.fit(w, look, ms) } else { b.seen = .None }
+    w.background = .Some(move b)
+}
+
+priv fn Backdrop.fit(mut b: Backdrop, w: Window, look: Look, now: u64) {
+    if b.of.detail != b.detail {
+        b.detail = b.of.detail.clone()
+        b.detail_top = 0
+        b.log_at = .None
+    }
+    if b.of.hint != b.hint {
+        b.hint = b.of.hint.clone()
+        b.hint_top = 0
+    }
+    b.see(w.running)
+    let width = std.num.max(w.cols.saturating_sub(4), 1)
+    let said = w.background_words(b.of)
+    let place = chord.ui.background.Place { columns: w.cols, rows: w.rows, now, detail_top: b.detail_top, hint_top: b.hint_top, page_up: w.keys.page_up.clone(), page_down: w.keys.page_down.clone() }
+    for each in mut b.logs { each.is_used = false }
+    let work: Option<chord.ui.background.Work> = .None
+    let used: u64 = 0
+    let cells = width
+    let f = chord.ui.background.frame(w.running, b.of, said, .None, place)
+    if b.of.detail is .Some(at) {
+        // A monitor has no work but what it printed.
+        let is_monitor = if chord.background.place_of(w.running, at) is .Some(i) { w.running[i].kind == .Monitor } else { false }
+        let way = if is_monitor { [] } else if w.app.current(at.key) is .Some(i) { way_down(w.app.sessions[i].transcript, at.id) } else { [] }
+        if !way.is_empty() {
+            let from = w.log_from(at, way)
+            // What was given is on top where the name does not say it, which goes by the width alone.
+            work = .Some(b.logs[b.lay_log(w, at, way, from, .None, width, look)].work.clone())
+            f = chord.ui.background.frame(w.running, b.of, said, work, place)
+            if f.log is .Some(log) {
+                let given = log.given.clone()
+                used = b.lay_log(w, at, way, from, given, width, look)
+                loop {
+                    place.log_lines = .Some(b.logs[used].rows.len())
+                    place.log_top = if b.log_at.is_some() { .Some(b.logs[used].top(b.log_at)) } else { .None }
+                    f = chord.ui.background.frame(w.running, b.of, said, work, place)
+                    let total = b.logs[used].rows.len()
+                    let shown = if f.log is .Some(now_log) { now_log.rows } else { 0 }
+                    // Beside one row stands how many there are, and the log is laid out in what that leaves; so it may take more, and the count be wider.
+                    let left = if shown <= 1 && total > 1 { std.num.max(width.saturating_sub(count_room(total) + 1), 1) } else { width }
+                    if left >= cells { break }
+                    cells = left
+                    used = b.lay_log(w, at, way, from, given, cells, look)
+                }
+            }
+        }
+    }
+    b.detail_band = f.detail
+    b.hint_band = f.hint_band
+    b.is_hint_tall = f.is_hint_tall
+    b.log = used
+    b.log_cells = cells
+    b.log_band = if f.log is .Some(log) { .Some(cellkit.band(b.logs[used].rows.len(), std.num.max(log.rows, 1), b.logs[used].top(b.log_at))) } else { .None }
+    if b.log_band is .Some(band) {
+        b.log_page = std.num.max(band.shown, 1)
+        // Once all of it is in sight it follows its end again.
+        if !band.overflows() { b.log_at = .None }
+    }
+    b.height = f.height
+    b.draw(f, w.running, look, width, w.keys)
+    let at = b.logs.len()
+    while at > 0 {
+        at -= 1
+        if b.logs[at].is_used { continue }
+        let _ = b.logs.try_remove(at)
+        if at < b.log { b.log -= 1 }
+    }
+}
+
+const CLIPPED: cellkit.Flow = .{ wrap: .None }
+
+/// Its rows inside the border.
+priv fn Backdrop.draw(mut b: Backdrop, f: chord.ui.background.Frame, items: [chord.background.Item], look: Look, width: u64, keys: Keys) {
+    let r = cellkit.Rows {}
+    let title = cellkit.Styled.of("Background", bold(.{ foreground: look.permission.foreground }))
+    title.push(f.note, look.dim)
+    r.label(title, width, .{}, .{}, CLIPPED)
+    r.row()
+    for line in f.body { r.label(line_of_view(line, items, look), width, .{}, .{}, CLIPPED) }
+    if f.log is .Some(log) { if b.log_band is .Some(band) {
+        b.log_y = r.len()
+        if log.rows == 1 && band.total > 1 {
+            let count = count_of(band.top, band.hidden_below())
+            let cells = cellkit.width.cells(count)
+            r.row()
+            r.furniture(" ".repeat(std.num.max(width.saturating_sub(cells), b.log_cells)))
+            r.furniture(count, look.dim)
+        } else {
+            if band.above && log.rows > 0 {
+                r.label(cellkit.Styled.of(rule("↑", band.top, "above", keys.page_up, width), look.dim), width, .{}, .{}, CLIPPED)
+                b.log_y += 1
+            }
+            for _ in 0..std.num.min(log.rows, band.shown) { r.row() }
+            if band.below && log.rows > 0 { r.label(cellkit.Styled.of(rule("↓", band.hidden_below(), "below", keys.page_down, width), look.dim), width, .{}, .{}, CLIPPED) }
+        }
+        // With no row for it only its count is seen.
+        if log.rows == 0 { b.log_cells = 0 }
+    } }
+    r.row()
+    for each in f.hint { r.label(cellkit.Styled.ansi(each, look.dim), width, .{}, .{}, CLIPPED) }
+    b.rows = move r
+}
+
+priv fn line_of_view(line: chord.ui.background.Line, items: [chord.background.Item], look: Look) -> cellkit.Styled {
+    let out = cellkit.Styled {}
+    for each in line.cells {
+        out.push(chord.json.plain(each.text), match each.role {
+            .Mark => tui.Style { foreground: look.permission.foreground },
+            .Name => tui.Style { bold: line.is_lit },
+            .Text => tui.Style {},
+            .State { group } => look.of_group(group),
+            .Owner => {
+                let style = look.agent(if items[line.item].owner is .Some(owner) { .Some(owner.colour) } else { .None })
+                if style == (tui.Style {}) { look.dim } else { style }
+            },
+            .Edge | .Kind | .Gap => look.dim,
+        })
+    }
+    out
+}
+
+/// The marks of its log that beat, and which of them are in sight.
+fn Backdrop.beats(b: Backdrop) -> Vec<(str, bool)> { if b.height == 0 { [] } else if b.log_band is .Some(band) { b.logs[b.log].rows.beating(band.top, if b.log_cells == 0 { 0 } else { band.shown }) } else { [] } }
+
+fn Window.paint_background(w: Window, mut g: terminal.Grid, look: Look) {
+    let .Some(b) = w.background else { return }
+    if b.height == 0 { return }
+    frame(mut g, b.y + 1, b.height - 1, .{ foreground: look.permission.foreground })
+    if g.cols <= 4 { return }
+    let width = w.cols.saturating_sub(4)
+    for i in 0..b.rows.len() { b.rows.paint(mut g, i, 2, b.y + 2 + i, width) }
+    let .Some(band) = b.log_band else { return }
+    if b.log_cells == 0 { return }
+    let rest = cellkit.Rest { of: w.resting.clone(), style: look.dim }
+    for i in 0..band.shown { b.logs[b.log].rows.paint_resting(mut g, band.top + i, 2, b.y + 2 + b.log_y + i, b.log_cells, rest) }
+}
+
+/// Goes to the call that began the item whose detail is open: its agent comes to the front with the keys at its prompt. False where the transcript
+/// has it no more.
+priv fn Window.goes_to_call(mut w: Window, v: chord.background.View, now: chord.session.Now) -> bool {
+    let i = chord.background.lit(w.running, v.focus) ?? return false
+    let at = w.running[i].at.clone()
+    let .Some(place) = w.app.current(at.key) else { return false }
+    let t = w.app.sessions[place].transcript
+    let is_monitor = w.running[i].kind == .Monitor
+    let found: Option<u64> = if is_monitor { call_of(t, at.id) } else { way_down(t, at.id).get_cloned(0) }
+    let .Some(entry) = found else { return false }
+    w.going = .Some(Going { key: at.key, entry: t.entries[entry].id, of: if is_monitor { monitor_name(at.id) } else { agent_name(at.id) } })
+    w.focus_list(false)
+    w.show(at.key, now)
+    true
+}
+
+/// Puts the row that draws the call on top of the transcript that was just laid out, which stays there; where it is not drawn, the first of what holds
+/// it. True where the view moved.
+fn Window.arrive(mut w: Window, items: Items, look: Look, width: u64) -> bool {
+    let .Some(to) = w.going.take() else { return false }
+    if to.key != w.key { return false }
+    let s = w.app.sessions[w.here()]
+    let at: Option<u64> = .None
+    for i in 0..items.places.len() { if items.places[i] < OWN { if s.transcript.entries[items.places[i]].id == to.entry { at = .Some(i) } } }
+    let .Some(found) = at else { return false }
+    let i = found
+    // A group is drawn by its first.
+    while i > 1 && items.stages[i] == .Hidden {
+        i -= 1
+        while i > 1 && (items.places[i] >= OWN || !(s.transcript.entries[items.places[i]].body is .Subagent { .. })) { i -= 1 }
+    }
+    let b = cellkit.Body { width }
+    items.draw(i, mut b, s, w.said, w.heading, w.keys, w.bases, look, width)
+    w.transcript.jump(i, b.rows.row_of(to.of) ?? 1)
+    if w.transcript.follows() { return false }
+    w.has_news = false
+    true
+}

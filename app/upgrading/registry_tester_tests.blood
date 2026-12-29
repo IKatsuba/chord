@@ -1,0 +1,35 @@
+namespace chord.upgrading
+
+test "registry: status takes priority over a malformed body and both success boundaries read the channel" {
+    let doc = r#"{"dist-tags":{"rc":"2.0.0-rc.3","latest":"1.0.0"},"versions":{"1.0.0":{},"2.0.0-rc.3":{}}}"#
+    for code in [200u16, 299] {
+        assert answered(.Some("rc"), code, doc)?.latest == "2.0.0-rc.3"
+        assert answered(.None, code, doc)?.latest == "1.0.0"
+    }
+    for code in [199u16, 300, 503] {
+        for tag in [Option.Some("rc"), .None] {
+            let got = try answered(tag, code, "{")
+            assert got.err() == .Some(chord.upgrade.status_fault(tag, code))
+        }
+    }
+}
+
+test "registry: UTF-8 BOM is removed but a literal private character stays distinct from a lone half" {
+    let data = std.bytes.of_str("\u{feff}{\"dist-tags\":{\"latest\":\"\u{10d800}\"},\"versions\":{\"\\ud800\":0,\"\u{10d800}\":1}}")
+    let answer = Answer { status: 200, headers: "Content-Type: APPLICATION/JSON; charset=\"UTF-8\"\r\n", body: move data }
+    let .Some(text) = text_of(answer) else { assert false; return }
+    let found = answered(.None, answer.status, text)?
+    assert found.latest == chord.json.as_held("\u{10d800}")
+    assert found.versions == [found.latest.clone(), "\u{10d800}"]
+}
+
+test "proxy: select again on a scheme change, including bracketed IPv6 and a lower-case bypass" {
+    let env = chord.host.Environment.of(["http_proxy=http://plain:80", "https_proxy=http://[2001:db8::1]:443", "NO_PROXY=one.test", "no_proxy=[::1], two.test"])
+    assert proxy_for("one.test", true, env)? == .Some(Proxy { host: "2001:db8::1", port: 443, login: .None })
+    assert proxy_for("one.test", false, env)? == .Some(Proxy { host: "plain", port: 80, login: .None })
+    for name in ["::1", "sub.two.test"] { assert proxy_for(name, true, env)?.is_none() }
+    for port in ["0", "65536", "99999999999999999999"] {
+        let got = try proxy_for("one.test", true, chord.host.Environment.of(["https_proxy=[::1]:$port"]))
+        assert got.is_err()
+    }
+}

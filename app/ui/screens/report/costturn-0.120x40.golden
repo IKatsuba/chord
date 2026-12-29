@@ -1,0 +1,75 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › say hold
+
+ ⏺ Done.
+
+ › /cost
+   ⎿  fake has not reported what this session has used.
+      This turn:    counted when it ends
+      Session time: 0s
+
+ › /context
+   ⎿  fake has not reported how full its context window is.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+9:1-2 - - dim
+10:3-4 - - dim
+11:6-16 - - dim
+12:6-19 - - dim
+14:1-2 - - dim
+15:3-4 - - dim
+34:1-2 #d2ffe4
+34:2-4 #0a7470
+34:5-13 #47e7a5
+34:14-37 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

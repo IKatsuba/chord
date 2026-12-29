@@ -1,0 +1,13 @@
+namespace chord.host
+
+test "recall: the last millisecond before a minute survives a thousand calendar cycles" {
+    provide { std.sys.Host } {
+        let cycles: i64 = 12_622_780_800_000_000
+        for offset in [cycles, -cycles] {
+            for n in [-60_001i64, -60_000, -1, 0, 59_999, 60_000] {
+                assert clock_at(.Whole { n: offset + n }) == clock_at(.Whole { n })
+            }
+        }
+        assert clock_at(.Real { x: -60_000.75 }) == clock_at(.Whole { n: -60_000 })
+    }
+}

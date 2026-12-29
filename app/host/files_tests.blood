@@ -1,0 +1,40 @@
+namespace chord.host
+
+test "settings files: missing is no problem, unreadable is, bad bytes are replaced" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-settings-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let place = chord.settings.Place { cwd: root.clone(), home: .None, current: "/" }
+        assert load_settings(.Some("$root/none"), place).problems.is_empty()
+        assert load_settings(.None, place).layers.is_empty()
+
+        // The user's file is a directory, the project's holds a byte that is no UTF-8.
+        std.sys.Fs.make_dir_all("$root/config/chord/settings.json")?
+        std.sys.Fs.make_dir_all("$root/.chord")?
+        std.sys.Fs.write("$root/.chord/settings.json", b"\xEF\xBB\xBF{\"agent\":\"a\xFFb\"}")?
+        let loaded = load_settings(.Some("$root/config"), place)
+        assert loaded.problems == [chord.settings.Problem { file: "$root/config/chord/settings.json", message: "cannot be read (Is a directory); the file is ignored" }]
+        assert loaded.settings.agent == .Some("a\u{FFFD}b")
+
+        // A file where the config directory should be is not a missing file.
+        std.sys.Fs.write("$root/file", b"")?
+        let through = load_settings(.Some("$root/file"), place)
+        assert through.problems[0].message == "cannot be read (Not a directory); the file is ignored"
+    }
+}
+
+test "a path is resolved through its links, and stays where it leads nowhere" {
+    provide { std.sys.Host, std.os.Libc, Paths } {
+        let dir = std.r#test.TempDir.with_prefix("chord-paths-")?
+        let root = resolved(dir.path())
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/there")?
+        let link = std.sys.command("/bin/ln")
+        link.args = ["-s", "$root/there", "$root/link"]
+        let _ = std.sys.run_bytes(link, 1024)?
+        assert resolved("$root/link") == "$root/there"
+        assert resolved("$root/link/none") == "$root/link/none"
+        assert resolved("a\0b") == "a\0b"
+    }
+}

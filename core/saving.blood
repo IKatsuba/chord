@@ -1,0 +1,124 @@
+/// One key set in a settings file, or taken out of it, with all the others kept: what the file then holds. Nothing here opens a file.
+namespace chord.settings
+
+/// What is done to the value at a path.
+pub enum Change {
+    /// The value's JSON.
+    Set { value: str }
+    /// Takes the objects away that it leaves empty, too.
+    Remove
+}
+
+/// Said where there is no file to write to.
+pub const NO_HOME: str = "No settings file without a home directory; nothing was saved"
+
+/// A change the file refuses, in the words a refusal ends with.
+pub struct Refused { pub why: str }
+
+/// The file's text with the change; none where there is nothing to remove, and so nothing to write. `text` is what the file holds, none
+/// where there is no file. A file nobody can read as settings is refused, never written over.
+///
+/// A fault of the Dart app is copied here (CHD-759): what the reader of JSON does not keep is changed unasked. A byte that is
+/// no UTF-8 becomes U+FFFD, of a key given twice the first goes, and a whole number past 64 bits is written as a double.
+pub fn edited(text: Option<str>, path: Vec<str>, change: Change) -> Option<str> fails { Refused } {
+    let held = text.clone() ?? "{}"
+    if unfit(held, path) is .Some(why) { fail Refused { why } }
+    let doc = chord.json.read(held) catch { std.json.Bad { .. } => fail Refused { why: "it is not valid JSON" } }
+    let root = doc.root()
+    let next = match change {
+        .Set { value } => set_in(.Some(root), path, 0, value),
+        .Remove => {
+            if !has(root, path, 0) { return .None }
+            without(root, path, 0) ?? "{}"
+        },
+    }
+    let changed = chord.json.read(next) catch { std.json.Bad { .. } => fail Refused { why: UNWRITABLE } }
+    let .Some(shown) = chord.json.indented(changed.root(), chord.json.LONGEST) else { fail Refused { why: UNWRITABLE } }
+    .Some("$shown\n")
+}
+
+/// Why nothing can be set or removed there in a file that holds `text`.
+fn unfit(text: str, path: Vec<str>) -> Option<str> {
+    if chord.json.fault(text).is_some() { return .Some("it is not valid JSON") }
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return .Some("it is not valid JSON") }
+    if !doc.root().is_object() { return .Some("it is not a JSON object") }
+    parent_fault(doc.root(), path, 0)
+}
+
+/// Where a number is beyond a double the Dart app says so in the words of an exception.
+priv const UNWRITABLE: str = "it holds what JSON cannot be written with"
+
+/// Whether a path can name a setting at all, whichever it is: the words refused reached an object's prototype in the app before the Dart one.
+pub fn can_be_path(path: Vec<str>) -> bool { !path.is_empty() && !path.any({ key => key is "__proto__" | "constructor" | "prototype" }) }
+
+/// The first object on the way that is none.
+priv fn parent_fault(n: std.json.DocNode, path: Vec<str>, depth: u64) -> Option<str> {
+    if depth + 1 >= path.len() { return .None }
+    let .Some(next) = n.get(path[depth]) else { return .None }
+    if next.is_object() { parent_fault(next, path, depth + 1) } else { .Some("its ${shown_keys(path.slice(0, depth + 1))} is not an object; edit it by hand") }
+}
+
+priv fn set_in(n: Option<std.json.DocNode>, path: Vec<str>, depth: u64, value: str) -> str {
+    let key = path[depth].clone()
+    if depth + 1 == path.len() { return chord.json.with_members(n, [(move key, value.clone())]) }
+    let under: Option<std.json.DocNode> = if n is .Some(object) { object.get(key) } else { .None }
+    let inner = set_in(under, path, depth + 1, value)
+    chord.json.with_members(n, [(move key, move inner)])
+}
+
+priv fn has(n: std.json.DocNode, path: Vec<str>, depth: u64) -> bool {
+    let .Some(value) = n.get(path[depth]) else { return false }
+    depth + 1 == path.len() || has(value, path, depth + 1)
+}
+
+/// The object without the value at the path; none where nothing is left in it.
+priv fn without(n: std.json.DocNode, path: Vec<str>, depth: u64) -> Option<str> {
+    let members = chord.json.Members.of(n)
+    let kept: Vec<str> = []
+    for i in 0..members.keys.len() {
+        let value = members.value(i)
+        let text = if members.keys[i] != path[depth] { chord.json.written(value) } else if depth + 1 == path.len() { continue } else if without(value, path, depth + 1) is .Some(left) { move left } else { continue }
+        kept.push("${chord.json.encoded(members.keys[i])}:$text")
+    }
+    if kept.is_empty() { .None } else { .Some("{${std.text.join(kept, ",")}}") }
+}
+
+/// The keys of a path with dots between them, one with anything unusual in it as JSON.
+pub fn shown_keys(path: Vec<str>) -> str { std.text.join([if is_plain(key) { key.clone() } else { shown_json(chord.json.encoded(key)) } for key in path], ".") }
+
+priv fn is_plain(key: str) -> bool {
+    for c in key.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') { return false } }
+    !key.is_empty()
+}
+
+/// JSON with what it leaves as it is but a terminal would act on escaped too. Its line breaks stay: in a text there is none.
+pub fn shown_json(json: str) -> str {
+    let out = ""
+    for c in json.chars() {
+        if c == '\n' || !is_unseen(c) { std.text.push_scalar(mut out, c) } else if c < 0x10000 { push_unit(mut out, c) } else {
+            push_unit(mut out, 0xD800 + (c - 0x10000 >> 10))
+            push_unit(mut out, 0xDC00 + (c - 0x10000 & 0x3FF))
+        }
+    }
+    out
+}
+
+priv fn push_unit(mut out: str, unit: u32) {
+    out.push("\\u")
+    for shift in [12u32, 8, 4, 0] {
+        let d = unit >> shift & 15
+        std.text.push_scalar(mut out, if d < 10 { d + 48 } else { d + 87 })
+    }
+}
+
+/// Unicode's controls and formats, and its separators of lines and paragraphs.
+priv fn is_unseen(c: u32) -> bool {
+    if c < 0x20 || c >= 0x7F && c < 0xA0 || c == 0x2028 || c == 0x2029 { return true }
+    for (from, to) in FORMATS { if c >= from && c <= to { return true } }
+    false
+}
+
+priv const FORMATS: [(u32, u32); 21] = [
+    (0xAD, 0xAD), (0x600, 0x605), (0x61C, 0x61C), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x890, 0x891), (0x8E2, 0x8E2), (0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x2064), (0x2066, 0x206F), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+]

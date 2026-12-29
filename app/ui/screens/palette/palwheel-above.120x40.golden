@@ -1,0 +1,162 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+ › say                │ › Search commands                                                    esc │
+                      │                                                                          │
+ ⏺ Done.              │ ── ↑ 34 more ─────────────────────────────────────────────────────────── │
+                      │ fake's commands                                                          │
+ › say                │▌ Does the task of number 16                                     /task-16 │
+                      │  Does the task of number 17                                     /task-17 │
+ ⏺ Done.              │  Does the task of number 18                                     /task-18 │
+                      │  Does the task of number 19                                     /task-19 │
+ › say                │  Does the task of number 20                                     /task-20 │
+                      │  Does the task of number 21                                     /task-21 │
+ ⏺ Done.              │  Does the task of number 22                                     /task-22 │
+                      │  Does the task of number 23                                     /task-23 │
+ › say                │  Does the task of number 24                                     /task-24 │
+                      │  Does the task of number 25                                     /task-25 │
+ ⏺ Done.              │  Does the task of number 26                                     /task-26 │
+                      │  Does the task of number 27                                     /task-27 │
+ › say                │  Does the task of number 28                                     /task-28 │
+                      │  Does the task of number 29                                     /task-29 │
+ ⏺ Done.              │  Does the task of number 30                                     /task-30 │
+                      │                                                                          │
+ › say                │ Keys                                                                     │
+                      │  Pick a code block                                              ctrl+x b │
+ ⏺ Done.              │  Search prompts                                                   ctrl+r │
+                      │  Edit the prompt in $EDITOR                                       ctrl+g │
+ › say                │  Paste an image                                                   ctrl+v │
+                      │  Toggle transcript details                                        ctrl+o │
+ ⏺ Done.              │  Cycle permission mode                                         shift+tab │
+                      │  Enter bash mode                                                       ! │
+ › say                │  Scroll to the top                                                  home │
+ ── ↓ 6 lines below · │  Scroll to the bottom                                                end │─────────────────────
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+4:22-98 #b1b9f9
+5:1-2 - - dim
+5:22-25 #b1b9f9
+5:26-96 - - dim
+5:97-98 #b1b9f9
+6:22-98 #b1b9f9
+7:22-23 #b1b9f9
+7:24-96 - - dim
+7:97-98 #b1b9f9
+8:22-23 #b1b9f9
+8:24-39 - - bold+dim
+8:97-98 #b1b9f9
+9:1-2 - - dim
+9:22-24 #b1b9f9
+9:25-51 #b1b9f9 - bold
+9:88-98 #b1b9f9
+10:22-23 #b1b9f9
+10:88-96 - - dim
+10:97-98 #b1b9f9
+11:22-23 #b1b9f9
+11:88-96 - - dim
+11:97-98 #b1b9f9
+12:22-23 #b1b9f9
+12:88-96 - - dim
+12:97-98 #b1b9f9
+13:1-2 - - dim
+13:22-23 #b1b9f9
+13:88-96 - - dim
+13:97-98 #b1b9f9
+14:22-23 #b1b9f9
+14:88-96 - - dim
+14:97-98 #b1b9f9
+15:22-23 #b1b9f9
+15:88-96 - - dim
+15:97-98 #b1b9f9
+16:22-23 #b1b9f9
+16:88-96 - - dim
+16:97-98 #b1b9f9
+17:1-2 - - dim
+17:22-23 #b1b9f9
+17:88-96 - - dim
+17:97-98 #b1b9f9
+18:22-23 #b1b9f9
+18:88-96 - - dim
+18:97-98 #b1b9f9
+19:22-23 #b1b9f9
+19:88-96 - - dim
+19:97-98 #b1b9f9
+20:22-23 #b1b9f9
+20:88-96 - - dim
+20:97-98 #b1b9f9
+21:1-2 - - dim
+21:22-23 #b1b9f9
+21:88-96 - - dim
+21:97-98 #b1b9f9
+22:22-23 #b1b9f9
+22:88-96 - - dim
+22:97-98 #b1b9f9
+23:22-23 #b1b9f9
+23:88-96 - - dim
+23:97-98 #b1b9f9
+24:22-98 #b1b9f9
+25:1-2 - - dim
+25:22-23 #b1b9f9
+25:24-28 - - bold+dim
+25:97-98 #b1b9f9
+26:22-23 #b1b9f9
+26:88-96 - - dim
+26:97-98 #b1b9f9
+27:22-23 #b1b9f9
+27:90-96 - - dim
+27:97-98 #b1b9f9
+28:22-23 #b1b9f9
+28:90-96 - - dim
+28:97-98 #b1b9f9
+29:1-2 - - dim
+29:22-23 #b1b9f9
+29:90-96 - - dim
+29:97-98 #b1b9f9
+30:22-23 #b1b9f9
+30:90-96 - - dim
+30:97-98 #b1b9f9
+31:22-23 #b1b9f9
+31:87-96 - - dim
+31:97-98 #b1b9f9
+32:22-23 #b1b9f9
+32:95-96 - - dim
+32:97-98 #b1b9f9
+33:1-2 - - dim
+33:22-23 #b1b9f9
+33:92-96 - - dim
+33:97-98 #b1b9f9
+34:1-21 - - dim
+34:22-23 #b1b9f9
+34:93-96 - - dim
+34:97-98 #b1b9f9
+34:98-119 - - dim
+35:22-98 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

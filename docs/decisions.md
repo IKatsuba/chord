@@ -5274,3 +5274,2347 @@ whole once its signature arrives, no longer delta by delta. codex-acp
 command approval's `rawInput.command`, so chord's request shows
 `/bin/zsh -lc '…'` where it showed the bare command; titles still drop
 the wrapper.
+
+# Decisions of the Blood app
+
+The entries of the port to Blood, from the local repository it was written in
+(CHD-858). A path under `blood/` in them is the same path from the root of
+this repository now; `docs/upstream/`, the drafts to Blood's authors, is not
+in it. "Tried" names a program that was kept there under
+`design/evidence/<key>/trials/`. An entry with a question's number is the
+owner's. New entries go at the end.
+
+## CHD-674: decided by the owner before the design
+
+chord is ported to Blood in `blood/`, a local git repository that is neither
+merged nor pushed for now. The screen stands on `pkg/tui` plus a general layer
+of our own. Nothing is decided about the future of the Dart app.
+
+## CHD-674: three packages, and the compiler keeps the pure one pure
+
+Options: one package with namespaces; three packages; one per area. Chosen:
+`core` (`caps: []`), `cellkit`, `app`. A package boundary stands only where the
+compiler then enforces something: `core` cannot reach a clock, a file or a
+process, and `cellkit` cannot name chord. Consequence: `cellkit.Now` and
+`chord.session.Now` are two types, turned into each other in `chord.main`.
+Tried: `runtime/entries`, `interface/seam`.
+
+## CHD-674: a Flutter-shaped tree is not ported
+
+The Dart framework keeps state across rebuilds in elements. In Blood state is
+the app's own struct, `tui.View` is declared afresh each frame, and only laid
+out rows are cached. Closures cannot be stored, so widgets are functions, not
+objects.
+
+## CHD-674: our own loop instead of `tui.run`
+
+`tui.run` has no step for canvases and gives the app neither its runtime nor its
+host, so no title, clipboard or editor. Options: `tui.run` with the transcript
+as thousands of `v.rich` rows; a patched `tui`; a loop of ours over its public
+`Runtime` and `Host`. Chosen: the last, about 190 lines. It must follow `tui`
+when that changes. Tried: `framework/loop`, `runtime/window`.
+
+## CHD-674: a frame is fit, draw, paint
+
+Only `fit` changes state. The compiler refuses a call whose closures change what
+another reads, and `tui` may run `draw` several times a frame. Heights are
+therefore worked out by our arithmetic, not asked of `tui`.
+
+## CHD-674: a list of rows drawn into a canvas, not a widget per row
+
+`tui` lays out every node each frame. `List` keeps rows for the entries near the
+view and paints cells. `tui.VList` serves as it is for the arithmetic. Selection
+is by entry id and copy offset, so rows may be dropped under it. Tried:
+`framework/list`, `framework/bench`.
+
+## CHD-674: Markdown from `pkg/md`'s events, not its ANSI
+
+`md.to_ansi` leaves long words whole and has to be rendered again for each
+chunk. `md.EventStream` holds text back after a possible forward reference.
+Chosen: `md.parse_events` from the last top-level block on. Link definitions,
+which `md` does not report, are read beside the parser and drawn as written, as
+in the Dart app; one inside a quote or a list works but is not drawn. A link to
+a later definition shows its brackets until the reply ends. Tried:
+`framework/markdown`.
+
+## CHD-674: a text area of our own over `ui.doc`
+
+`tui.TextInputState` has no selection, no placing of the caret, no soft wrap,
+and drops CR. `ui.doc.Document` gives edits, undo and mapped selections. `Area`
+keeps a second copy of the text, as `ui.doc` lends no view of it. Tried:
+`framework/area`.
+
+## CHD-674: two differences in what a selection copies
+
+Blank rows between blocks copy as `\n\n`, where the Dart app gives `\n \n`; code
+inside a quote or a list copies as its source, without the frame. Both give
+better text to paste.
+
+## CHD-674: actions are an enum, and no widget has focus
+
+The Dart app binds strings through widgets. Here one table over an enum gives
+dispatch, the keybindings file, hints and the panel, and the contexts that hear
+a key are computed from the state. `tui.KeyChord` knows one stroke and no key by
+its place; `ui.KeyRouter` belongs to the desktop package. Tried:
+`interface/keymap`.
+
+## CHD-674: what a build cannot do yet has no key, hint or row
+
+While the port is incomplete the shortcuts panel is shorter than the Dart app's.
+The keybindings file is still checked against every action, so one file serves
+both apps. The other way, a panel of keys that do nothing, was set aside.
+
+## CHD-674: one pure step for a session, and the screen follows it
+
+The Dart app's conversation is an object with futures. Here `Session.step` takes
+an event and the time and returns acts; `chord.main` carries them out. Waits live
+in the session alone, answers name session, wait and option, and no key clears a
+box or a draft by itself: the state's change does. Tried: `runtime/session`,
+`interface/seam`.
+
+## CHD-674: one thread for all processes, state on main
+
+Options: two threads per agent; one I/O thread; everything in the terminal's
+loop, which takes no other descriptor. Chosen: one I/O thread asleep in a poller,
+owner of every process from start to reaping. State is on one thread and needs
+no lock. It stands on our own spawn code (Q482, below). Tried: `runtime/io`.
+
+## CHD-674: the end of an agent is its exit
+
+Not the end of its stdout: a grandchild may hold the pipe, and an agent may close
+it and live. What is left in the pipes has 1 s, as in the Dart app.
+
+## CHD-674: main parses the agent's lines
+
+Folding chunks on the I/O thread was cheaper in a trial, but routing needs the
+session's state. Main parses at most the held batch in a frame. To be measured
+with real rows in CHD-678.
+
+## CHD-674: raw JSON stays text
+
+Params, results and unknown parts are kept as the text that came; typed views
+hold only what chord reads. A record therefore keeps the agent's own bytes, where
+the Dart app encodes them again. Both apps read both. Tried: `runtime/record`,
+`runtime/wire`.
+
+## CHD-674: settings are read in CHD-675, not CHD-689
+
+`chord agents --json` prints the problems of both settings files, so every key
+has to be checked from the start. CHD-689 keeps writing them and the keys that
+belong to later screens.
+
+## CHD-674: the start page has no typed filter
+
+CHD-681 names one; the Dart page has none. Read as the `offeredAgents` setting.
+
+## CHD-674: MCP by hand over `pkg/http`
+
+Blood has no MCP package, and `serve_handler` answers inside the handler, while
+a tool may wait minutes for a person. Chosen: `http.Reactor` on its own thread
+with an event stream for each waiting call. Tried: `runtime/mcp`.
+
+## CHD-674: limits the team invented, all open to change
+
+16 ms between frames; 1 MB of lines held for one agent; rows kept for 8 entries
+around the view; 1000 undo steps; 2 s for a blocked terminal after a signal;
+8 MB of unread output in `chord acp`, the only one never run. An entry's 4 GB is
+a consequence of 32-bit offsets.
+
+## CHD-674, Q482: agents are run by our own code over std's `ProcSys`
+
+`std.sys.IoChild` hides its descriptors and cannot be woken from a read to write;
+std cannot wait for a child's exit in a poller on Linux. Options: our own spawn;
+`IoChild` with two or three threads per agent, for
+which nobody has shown a way to write while another thread reads, and whose
+`waitpid` reaps the child before its group can be killed safely; waiting for
+Blood. The owner chose the first. Consequence: about 150 lines to keep up. How
+Linux tells the exit is CHD-698's to choose. Tried: `runtime/io`.
+
+## CHD-674, Q483: JSON-RPC by our own `Peer`
+
+`pkg/jsonrpc` refuses fractional and very large ids, an answer whose id is `1.0`
+and the error code `-32000.0`, which the Dart app takes, and its server answers
+only inside the call, while a permission waits for a person. The owner chose
+about 180 pure lines of our own. Tried: `runtime/wire`.
+
+## CHD-674, Q484: a crash of chord may leave agents behind
+
+The Dart app closes its agents on a crash and shows a crash screen. A Blood trap
+runs no code of ours, an `atexit` handler included. Options: accept it and ask
+Blood for a hook; a helper process per window; accept it for good. The owner
+chose the first. **Given up for now**: agents get only the end of their stdin; one
+that hangs, or a grandchild, stays. The helper comes back into question if that
+is seen with real adapters; it kills only the groups it was told of. Tried:
+`runtime/trap`, `runtime/agent`.
+
+## CHD-674, Q485: the decoder's faults are accepted until Blood mends them
+
+Options: accept; read the raw bytes in our loop; a patched copy of the package.
+The owner chose the first. **Given up for now**: without kitty's keys ctrl+j sends
+the draft, where the Dart app starts a line; a paste over 1 MiB, or with a ctrl+c
+byte in it, is dropped and named in the status line; after 5 s of silence inside
+a paste the rest arrives as keys, and a line end in it sends the draft. Our loop
+moves the deadline on at each read, so a slow paste without such a silence stays
+whole. Tried: `interface/keys`, `framework/loop`.
+
+## CHD-674, Q486: 9 highlighted languages at first, then lexers of our own
+
+`pkg/syntax` has 9, the Dart app 192. Options: those 9 and later table-driven
+lexers in `cellkit`; the 9 only; `pkg/tree_sitter`, which ships no grammars and
+needs tables, scanners and queries for each language. The owner chose the first.
+**Given up for now**: every other language is plain. HTML and Markdown do not fit a
+table and need lexers of their own. The later work is CHD-697, and it goes on until
+the Dart app's languages are reached.
+
+## CHD-674, Q487: gaps are reported to Blood's authors, drafts first
+
+The drafts stand in `docs/upstream/`. The owner reads them
+before anything is posted.
+
+## CHD-674: macOS only for now
+
+The owner's. The port is built and checked on macOS. Everything about Linux, the
+exit of a child included, is CHD-698's.
+
+## CHD-674: the port is finished when nobody notices a difference
+
+The owner's. What the answers to Q482 to Q487 give up is where the port begins,
+not where it ends. The design's §13 lists every difference known with the task that
+closes it; if Blood has not mended a cause by then, our own code does. CHD-699
+takes what no other task closes.
+
+## CHD-674: pastes and ctrl+j by a filter before the decoder
+
+Found after Q485 was answered: 40 lines before the decoder close all four faults
+without touching the package, so CHD-677 can take them with the loop. Set aside:
+waiting for Blood, and a patched copy. Tried: `framework/paste`.
+
+## CHD-674: a selection copies as in the Dart app
+
+Takes the place of "two differences in what a selection copies" above: better text
+to paste is still a difference. CHD-684 copies blank rows as `\n \n` and quoted code
+as it is drawn. For the same reason undo keeps the Dart app's 100 steps, not 1000,
+and a drag past the edge does not scroll.
+
+## CHD-674: the I/O thread ends chord, whatever else is stuck
+
+The trials let main join a thread that waited for main, and had nothing against a
+close, a join or a flush that never returns. Options: a deadline on main; a thread
+of its own for the watch; the I/O thread, which makes no blocking call. Chosen: the
+last. It starts stopping agents at the first trigger, holds one deadline of 15 s,
+and ends the process itself if that passes, or after 1 s, as in the Dart app, when only the
+terminal is stuck; this takes the place of the 2 s among the limits above. The contract is in the design's §11; it has not been run.
+
+## CHD-675: the leave contract, written again
+
+Takes the place of "the I/O thread ends chord, whatever else is stuck" where the
+two differ. The first text had been neither run nor read by a second person. On
+paper it left the 15 s without a guard once main joined the thread, gave the
+thread a signal without its number, and ended otherwise than the Dart app: a
+quit followed by TERM left with 0, a lost terminal counted as SIGHUP, a slow
+frame looked like a stuck terminal, and a forced end showed a status in place of
+the signal.
+
+Chosen: the I/O thread alone ends the process, in a normal end as in a forced one.
+Main cleans up, says so and waits; the thread looks for a signal once more and
+decides. It reads the signals' numbers from the descriptor of std's watcher, the
+only source, and nobody else may read there. The first real signal decides at
+any time before that last look. Set aside: main ending the process, as two sides
+could then end it at once; a queue of the thread's own for signals, which missed
+one that came before it was open; a thread of its own for the watch, one more
+thing to stop; and a status in place of the signal, which a parent can tell
+apart. Tried: `design/evidence/CHD-675/trials/leave`.
+
+A terminal that takes no output has no rule of its own. The first text ended
+chord after 1 s, said to be the Dart app's way. Measured, the Dart app stays, its
+agent with it, until the output is read: 25 s in two runs. Ours stops the agents
+at once and gives up at 15 s.
+
+The 15 s have no counterpart in the Dart app's window, whose agents take 6 s at
+most each. They only guard against hanging. **What stays**: `posix_spawn` is
+synchronous, so a program on a hung disk stalls the thread while it starts, and
+in that moment nothing guards the end.
+
+## CHD-675: a crash of the Dart app is not copied
+
+The port is to work for a person as the Dart app does, but where that one falls
+over with a stack trace there is nothing to match. Known so far, all in the
+settings and `chord agents`:
+
+- a number beyond a double (`1e999`) as an item of a list in the settings: the
+  Dart app crashes, ours shows `Infinity` as the item and goes on;
+- `chord agents -=x`: `Bad state: No element` and status 1 there, the refusal of
+  an unknown option and status 2 here;
+- output nobody takes, as in `chord agents | true`: a `FileSystemException` and
+  status 1 there; here chord dies by SIGPIPE without a word, as other commands do,
+  or names the error with status 1 when stdout is closed;
+- an argument that is not UTF-8;
+- a working directory that has been deleted.
+
+## CHD-675: an argument with half a surrogate pair is refused
+
+`ED A0 80` and its like are not valid UTF-8. The Dart app takes them, ours says
+`chord: argument 4 is not valid UTF-8` and leaves with status 2, as for any other
+such argument. This is no crash of the Dart app but a difference, accepted
+because no keyboard and no completion of a shell writes these bytes.
+
+## CHD-675: `posix_spawn` declared by us, beside std's `ProcSys`
+
+std's `ProcSys` binds only `posix_spawnp`, which hands a script without `#!` to
+`sh`; the Dart app says `cannot start ./x: Exec format error`. Options: one
+symbol in an extern service of our own; more scripts starting than in the Dart
+app, written down as a difference. Chosen: the first, within the spawn code that
+is ours anyway (CHD-674, Q482). Consequence: the search of `PATH` is ours too.
+
+## CHD-675: a colon in the working directory's name does not split `PATH`
+
+With `PATH=.` in a directory called `a:b` the Dart app makes the entry absolute,
+joins the list and splits it again at that colon. So it may not find the program,
+or start another one of that name from `a`. Ours looks where `PATH` says. A
+fault of the Dart app, not copied.
+
+## CHD-676: every kind of update is folded now, whatever task draws it
+
+`chord.transcript` folds all that the Dart app's `applyUpdate` does, compactions,
+subagents and their messages included, though CHD-692 draws them. Set aside:
+folding a kind with its screen. Then the same recorded traffic could not be fed to
+both apps and the results compared, and each later task would reopen the reducer.
+
+## CHD-676: the agent's messages are rewritten as in the Dart app
+
+No text of the design named `enrich.dart` and `enrichers.dart`, which fill in what
+adapters leave out before the reducer sees it. The same reducer alone would draw
+real agents differently. What tool calls, permissions, subagents and the mode need
+is ported here; questions are CHD-692's, costs and a model's window CHD-689's.
+
+## CHD-676: forms are not offered until they can be shown
+
+`initialize` declares what the Dart window does but `elicitation`. An agent that is
+told nobody takes a form may ask in words; one that is told chord does would hear
+cancel each time. CHD-692 adds it.
+
+## CHD-676: Esc on a permission is decided in the session
+
+An answer without an option lets `Session.step` pick by kind: the first
+`reject_once`, else `reject_always`, else cancelled. So no caller can pick by place,
+as a trial did and allowed a tool. An option that was not offered ends the request
+as cancelled. The Dart app leaves the agent without an answer there; no key can
+send one.
+
+## CHD-676: the starting permission mode comes now, model and effort later
+
+Main's. A person who asked for plan must not get an agent that may do more, and a
+line on stderr is easily missed. An agent that lacks or refuses the mode is treated
+as in the Dart app: the transcript says so and the session goes on.
+
+## CHD-676: a fourth package, `cells`, for what `core` and `cellkit` both need
+
+Takes the place of "`core` depends on `std` alone" in "three packages". The Dart
+transcript keeps a command's output as a screen would leave it: cursor moves and
+erasing carried out, the last 30,000 characters kept. That needs the width of a
+character, and the table stood in `cellkit`, which `core` may not know.
+
+Chosen, and agreed with main: `cells`, `caps: []`, on `std` only, with the width
+table and this folding of output. `core` and `cellkit` depend on it and still not
+on each other. Nothing goes in that only one side needs.
+
+Set aside: `core` on `cellkit`, which brings `tui` and `terminal` with it from
+CHD-677 on; a second table in `core`, as two would have to stay equal; raw output
+in the transcript, folded when drawn, as the limit, the records and `chord acp`
+would then differ from the Dart app; `std.text`'s widths, which differ for some
+characters; Blood's `pkg/vt`, whose screen has a fixed size, which a command's
+output does not have. Tried: a package with `caps: []` cannot lock `vt` at all, as it asks
+for `.Env`, granted or not (`CapEscalation: Env in vt`).
+
+## CHD-676: two differences in rewriting, kept
+
+Both need input that no agent we know sends, and touch that one message only.
+
+- The Dart app matches the answer to a mode change by the id's text before
+  JSON-RPC is looked at: `1.0` for our `1` fills in no mode, while an answer
+  without `jsonrpc` does. Ours goes by `Peer`, which alone decides what is an
+  answer. A second way of matching ids was set aside.
+- A `rawOutput` nested more than 1000 deep is left as it came, and that call's
+  title is not remembered. The Dart app reads it.
+
+## CHD-676: a result written out with indentation stops at 256 MiB
+
+A `rawOutput` becomes a call's content as indented JSON. A line of 4.4 MB, nested
+1000 deep, would grow past 4 GB that way, where a `str` traps and chord ends. The
+bound is ours; the Dart app has none. Past it the message goes on as it came. A flat
+line of 32 MiB, the longest the framing takes, stays under it.
+
+## CHD-676: a cast error of the Dart app is not copied as words
+
+An agent that answers `session/new` without a text `sessionId` fails to start in
+both apps. The Dart app shows `type 'Null' is not a subtype of type 'String' in type
+cast`; ours says `The agent answered session/new with {…}.`, the words both use for
+an answer that is no object. As with its crashes, there is nothing to match. The
+same goes for any other such error that leaks.
+
+## CHD-676: an option id that means both yes and no is never sent
+
+An agent may offer `allow_once` and `reject_once` under one `optionId`. The Dart app
+sends that id for Esc, which the agent can take for a yes. Ours sends an id only if
+all options that carry it are of one side: they allow, they reject, or their kind is
+unknown, which the person can still choose as in the Dart app; else Esc looks at the next rejecting
+option, and the request ends as cancelled. A difference on purpose: nothing but the
+person's choice may allow a tool. No agent we know does this.
+
+Two more, both while a session starts in a mode: a current mode that is no text
+counts as none; and a prompt from elsewhere whose `messageId` is no text starts no
+work, where the Dart app throws and never says that the session is ready.
+
+## CHD-676: a setting still being changed when the agent ends
+
+The Dart app tells of the failed change before "The agent exited." when the pipes
+end first, and after it when the exit is read first; the two race there. Ours always
+does the former, as the session is not told which came first. Set aside: passing
+that order on from the host, for one line above or below another.
+
+## CHD-676: subagents nest 100 deep at most
+
+An agent that announces one subagent inside another 3000 times crashed the
+transcript, and 1000 times the interim `:state`, as every walk over them calls
+itself for each level. Chosen: one announced by a subagent at level 100 is placed
+beside it, not under it, and shown as any other. This also protects what later draws the tree. Set
+aside: treating it as one of an unknown parent, which both apps drop without a word;
+walks without recursion, which each later walk would have to follow; and
+leaving it, as a crash ends chord and may leave agents behind. The limit is ours;
+no agent we know nests more than a few levels.
+
+## CHD-677: links are data, and no OSC 8 reaches the terminal
+
+CHD-674's `Rows` had links painted on cells with `terminal.link_slot`. The Dart app
+writes no OSC 8 anywhere, so a terminal would underline or open what it leaves
+alone there. The address stays in `Rows`, for what a click may do later.
+
+## CHD-677: a reply is drawn again when its set of definitions changes
+
+Takes the place of "drawn once more when it ends", and of "when a definition's line
+is whole" in the design's §13, row 9. Run, the Dart code reads the unfinished last
+line too: `[d]: h` already makes the link, and one that becomes invalid while it
+arrives turns back into brackets. Ours does the same. Cost: the whole reply once a
+frame while such a line arrives.
+
+## CHD-677: colours in a command's output come with CHD-678
+
+The Dart app turns SGR into styles (`parseAnsi`). `cellkit` strips them in this
+task; the tool looks that need them add it.
+
+## CHD-677: bidi controls go to the terminal, as in the Dart app
+
+`cellkit` drew a space for U+061C and U+2066 to 2069. The Dart app sends them, so a
+terminal that applies bidi would show the text otherwise. Ours sends them too. The
+risk is the same in both apps: an agent's text can reorder what a person reads, a
+permission request included. Ending that is a matter for both, not a difference to
+make here.
+
+## CHD-677: the encoder's cursor move after a doubtful grapheme stays
+
+Blood's encoder moves the cursor to the next cell after each grapheme whose width
+terminals disagree on: emoji, joined clusters, bidi controls. The Dart app does not.
+Where the terminal agrees with our widths the screen is the same. Where it does not,
+the rest of the row should stand shifted in the Dart app and in its column in ours;
+that is read, not seen in a real terminal. Set aside: matching the Dart app's bytes,
+which for the clusters means changing Blood's encoder, and would only bring the
+shift back.
+
+## CHD-677, Q490: text is split into characters by our own code
+
+`std.text.next_grapheme` differs from the Dart app's `characters`: it joins a linker
+to the next Indic consonant without looking at what stands before, and it seems to
+follow a newer Unicode. Khmer, Burmese, Javanese and Balinese differ in ordinary
+words, so rows and the caret would. std lends no tables. Options: our own splitting
+on a generated table with the Dart app's version of the rules; leaving it and
+reporting the bug; cutting again what std joins too much, which needs most of the
+tables and still differs in places. Chosen: the first, answered by main as the
+owner's delegate, to be confirmed by the owner. So it stays behind the one function
+`cells.grapheme_end` and can be taken back there. The bug is drafted as a report for
+Blood.
+
+## CHD-677: a paste whose Esc came alone is still a paste
+
+A slow line can cut a paste's opening mark after its first byte. The Dart app gives
+out the Esc after 30 ms and then types the paste as keys, line ends included, which
+could answer a request. Ours gives out the Esc too, but takes `[200~` right after it
+as the opening, however late. A difference on purpose: pasted text never acts as
+keys. A `[` typed by hand after Esc waits no longer than the decoder waits for an
+unfinished sequence.
+
+## CHD-677: a whole opening mark always opens a paste
+
+`ESC [200~` in a row, outside a paste, opens one whatever sequence was unfinished
+before it: alt+shift+O, half a mouse report, a reply the terminal never ended. The
+Dart app types some of those pastes as keys. A difference on purpose, for the same
+reason as the one above, and one rule in place of a list of cases. C1 characters
+typed as keys are dropped by Blood's decoder; no keyboard sends them.
+
+## CHD-677: after a stop from outside, ours goes on working
+
+Stopped with SIGTSTP and brought back with `fg`, the Dart app stays without raw mode
+and without a new frame, and echoes a paste. Ours takes the terminal again, draws,
+and keeps the draft; std does it. A fault of the Dart app, not copied. Also accepted
+with it: std puts the extended keys on again at once, where the Dart app does not
+ask the terminal anew.
+
+## CHD-677: `List` stands on two `tui.VList`s, with the Dart app's rules round them
+
+Tried against the Dart list, 1,200 cases of 24 frames: `tui.VList` alone differs in
+68,244 of 442,756 lines, since it moves by rows it only guesses. One PageUp from the
+end skips ten entries nobody has seen, and "lines below" counts otherwise. So what is
+measured, what holds the view and how steps land are ours; the sums are `VList`'s,
+one for the measured heights and one for the entries not yet measured. No difference
+is left. Set aside: sums of our own, as exact, 379 lines against 400, slower on every
+frame (307 against 122 us unchanged at 50,000 entries) but a resize and the first
+layout, where two trees are filled anew (1.5 and 3.6 ms there; single runs).
+
+## CHD-676 Q488, CHD-677 Q489: the Dart app's bugs are copied
+
+The owner's, and the rule for the whole port: the Dart app is not touched, its bugs
+are recorded on the board and nowhere mended, and where the port behaves the same,
+that is parity and stays. So the permission requests that get no box and "Working"
+that stays (Q488), and a key that answers a request whose choices are out of the
+window (Q489), are as in the Dart app, and tests pin them. Such a bug is not asked
+about any more: it is copied and named in the task's report.
+
+## CHD-677, Q490 is confirmed by the owner
+
+Text is split into characters by our own code, as decided above.
+
+## CHD-677, Q491: Markdown is parsed by a port of the Dart app's parser
+
+Takes the place of "Markdown from `pkg/md`'s events". Tried, structure only:
+`pkg/md` differs from `package:markdown` 7.3.1 in 4 of 2779 sections of real files, in
+60 of 8169 cuts of them and in 865 of 3000 generated texts. Part of that can be
+corrected round it; where some lists, quotes and tables begin and end cannot, nor can
+definitions inside containers be drawn. Options: a port of the Dart parser with only
+the rules the app switches on; `pkg/md` with corrections and a second reader; `pkg/md`
+nearly as it is. Chosen: the first, answered by main as the owner's delegate, to be
+confirmed by the owner. It stands behind one interface of blocks and spans, so that
+`pkg/md` could take its place. We keep it up ourselves.
+
+## CHD-677: the list's selection is its own until CHD-684
+
+In the Dart app one selection spans the whole window, the transcript, the text under
+it and the draft. The mouse comes with CHD-684, and with it the window's selection;
+`List`'s functions for it are opened again there.
+
+## CHD-677: uses of link definitions add at most 16 MiB to one text
+
+A definition with an address of 256 KiB used 16,384 times fits in a reply of 320 KiB
+and would be drawn as 4 GiB, where a `str` traps and chord ends. Counted in the order
+of the text, what such uses add stops at 16 MiB; later ones stay as written, as if
+nothing defined them. `cmark` bounds the same thing. The limit is ours, and no reply
+we know comes near it.
+
+## CHD-677: a growing reply always looks as if drawn from nothing
+
+The Dart app settles blocks while a reply streams and sometimes too early: `> foo`, a
+line with `*`, then `*bar**` leaves two blocks there, where the whole text gives one
+quote. What it shows hangs on where a frame cut the text, so there is no one answer to
+copy. Ours equals the Dart parser's reading of the same text from nothing, at every
+cut.
+
+## CHD-677: the colours of code stay as `pkg/syntax` can give them
+
+With a table for each language and a few rules round it, 89 (shell) to 100 (JSON,
+diffs) in 100 characters of real files have the Dart app's colour. The rest needs
+lexers after that app's grammars, CHD-697. The owner's: that task comes after the
+whole port and may not be done; until then other languages stay plain and the small
+differences in these are accepted.
+
+## CHD-677, Q492: the text area keeps its own text and steps
+
+Takes the place of "a text area of our own over `ui.doc`". Tried: `ui.doc` widens
+every edit to characters as `std` splits them (44 of 1,879 single deletions in texts
+of odd characters take more than asked, and it cannot be turned off), undo puts the
+caret at the edit and not where it was, and it lends no view of its text. Options:
+one text and two lists of steps of ours, about 30 lines; `ui.doc` with every edit
+given as the whole text, about 200 MB after a paste of 1 MB and 100 letters; `ui.doc`
+as it is. Chosen: the first, answered by main as the owner's delegate, to be
+confirmed by the owner. How many steps, what is one step and where the caret goes on
+undo and redo are the Dart app's.
+
+## CHD-677, Q493: very large rewrites are paired as `pkg/diff` pairs them
+
+`pkg/diff` ends its exact search after a fixed number of steps and goes on coarsely;
+it has no setting. Of 72 generated texts 13 differ from the Dart app, all with 3,000
+lines or more and about 2,900 added and removed: other lines are paired, and in 8 the
+counts are off by 1 to 25. Up to 2,000 lines none does. Set aside: a search of our own
+for those cases, about 60 lines. Main's, as the owner's delegate, to be confirmed by
+the owner: the diff is still a correct one, almost nobody meets such a rewrite, and
+the Dart app stands still for 0.4 to 3.1 s in each.
+
+## CHD-677: a request shows all its options, also where one wraps
+
+In the Dart app the box is a row short when an option takes two rows, and leaves the
+last one out, often the refusal; with the highlight on it neither is on the screen.
+It comes and goes with the keys pressed before. Ours shows every option. By main's
+word a shared bug is not mended, but none is built in on purpose either, and this one
+hides how to say no.
+
+## CHD-677: idle, the I/O thread is woken once a second by Blood's runtime
+
+A wait inside a `scope` looks each second whether the scope was cancelled, whatever
+timeout it gets (`std.sys.CANCEL_POLL_BACKSTOP_NS`); a program that only waits shows
+it, 11 switches in 10 s against none outside a scope. Main sleeps and nothing is
+written. Left so: about 10 us of CPU a second, and the way round it is a kernel call
+of ours past std. A draft for Blood names it.
+
+## CHD-678: a wrapped line is cleaned before its indent is taken off
+
+The Dart app's `wrapLines` splits the text into lines, takes each line's indent off and
+drops controls and broken escapes last. Ours cleans the whole text first, as `Rows` does
+with everything (CHD-677, A4). Two things differ, both only in text with controls or a
+broken escape in it: blanks at the start of a line and with them where a later tab ends
+(BEL, two blanks, `a`, a tab, `b`), and an escape that runs over a line end, which goes
+whole here and leaves its text standing there (`ESC ]` and its end in two lines). Set
+aside: a second order of cleaning for this one path. A command's output does not get this
+far with controls in it, and no agent we know sends them in other text.
+`tool/compare/ansi.dart` leaves those cases out of its `line` part; its `word` part keeps
+them.
+
+## CHD-678: a reply right after a Remote Control turn stays one entry
+
+When the first piece of such a reply is read together with the turn's answer, the Dart app
+shows the reply as two entries (5 of 5 runs); with a pause between them it shows one, as its
+own test expects. Ours always shows one. Seen on the screen, the cause not traced. Set
+aside: copying it. A bug that both share stays, but none is built in on purpose (CHD-677,
+the request's options), and this one hangs on how the pipe was read. To see it: `remoteafter`
+and `remoteafter late` in `evidence/CHD-678/player.ts`.
+
+## CHD-678: a compaction right after a turn says `while idle` however it was read
+
+The same race as in the entry before. A compaction the agent starts by itself after a turn,
+read together with that turn's answer, is `Conversation compacted` in the Dart app and
+`Conversation compacted while idle` in ours; 30 ms later both say `while idle`. By its code
+the Dart app has not closed the turn yet at that moment (`_opensUnasked`); read, not traced.
+Ours stays, for the same reason. To see it: `idlecompact`, `idlecompact-soon` and
+`idlecompact-late` in `evidence/CHD-678/shots.txt`; the golden is `idlecompact-soon`.
+
+## CHD-678: a subagent that ends right after its turn has its row however it was read
+
+The third case of that race. Where a subagent's end is read together with the answer that
+ends the turn, the Dart app takes it as ended within the turn and shows no row for it; ours
+shows the row, as both do 30 ms later. Ours stays, for the reason given for the reply after
+a Remote Control turn. To see it: `agentends` in `evidence/CHD-678`. The rule for any more
+of these: what came after the turn's answer is after the turn, however the pipe was read.
+
+## CHD-678: the wheel goes by what the last frame showed
+
+The Dart app lays the window out before each report of the wheel. Ours takes the places of
+the last frame, so between news and the next frame a wheel over
+where a new request is about to stand still scrolls the transcript. That is what the person
+sees under the pointer, and the rule a key follows too (CHD-677, B3: a request has the keys
+once it was drawn). Set aside: laying out before each report, which would count a request as
+drawn that nobody has seen.
+
+## CHD-678: the limits of the flood stay, and a paragraph gets none
+
+Measured in the whole window at 120x40, one run: 64 MB in one line without a blank were
+drawn after 49.6 s, the longest pause between two writes was 1.38 s, and a letter typed
+meanwhile showed after 0.5 and 0.9 s. In CHD-677 the Dart app did not get there in 5
+minutes, with the fake's flood of the same size; it was not run again. So 1 MB of lines held for
+one agent and 16 ms between frames stay, and are no longer proposals. The rows for "8
+entries around the view" of CHD-674 were never built: since CHD-677 `List` keeps those of the
+entries in view, of a page above and below it, and of an entry that grows. That stays: 1000
+rounds, some 5,000 entries, take 14 MB after 1 to 5 minutes idle, the Dart app 100 after 1 and
+76 after 2 to 5. No other
+number was tried.
+The 8 MB of unread output is CHD-688's to measure.
+
+A paragraph without an end is laid out whole for each frame, about 30 ns a byte, and passes
+16 ms from some 500 KB on. Options: a bound per frame, with the rest shown later; none.
+Chosen: none. No agent we know writes such a paragraph, both letters typed during the 64 MB showed
+within a second, and a bound would show an unfinished screen in place of a late one.
+
+## CHD-678: a part of a 24-bit colour over 255 counts as 255
+
+The Dart app passes `38;2;300;0;0` on as it came, and what shows is up to the terminal. A
+colour here is three bytes, so ours is cut to 255. No program is known to send one.
+`tool/compare/ansi.dart` cuts the Dart app's the same way before it compares.
+
+## CHD-679, Q494: a paste goes into the draft while a request with a long option waits
+
+When a request waits between turns and one of its options wraps, the Dart app drops text
+pasted into the draft without a word, while typed letters go in. To see it at 80x24: end a
+turn, let the agent ask with an option of about 100 characters, paste `ab`; the draft stays
+empty. Ours takes the paste, as it does under every other request between turns. Set aside:
+dropping it too, which loses the person's text and has no exact rule to copy: the Dart
+framework hands a paste on only once its layout settles within two passes (`handlePaste`,
+`host.dart:276`), and which windows settle varies (with Yes and No, 9x30 took it and 10x30 did
+not). Main's, as the owner's delegate. The Dart fault is CHD-716. `tool/compare/prompt_cases.ts` makes no such
+case.
+
+## CHD-680, Q495 and Q496: a held key and a bound digit answer as in the Dart app
+
+Under a permission request a kept-down Enter or digit answers, the next request too. To see it:
+keep down the Enter that sends a prompt while the agent asks 0.6 s later. And the list of choices
+hears Enter and 1 to 9 before the keybindings file: with `"1": "confirm:no"`, 1 allows the tool.
+Both are the Dart app's faults, copied. Set aside for both: a repeat, or the same key again within
+500 ms, does not answer; the file wins over the list. Main's, as the owner's delegate, after Q489:
+what the port shares with the Dart app is parity. They are CHD-719 and CHD-720, and what is decided
+there is done here too, so one function decides whether a key answers a request.
+
+## CHD-680, Q497: a request is answered only once it has been seen
+
+Since CHD-677 a key answers a request only after a frame has drawn it with the keys, and what
+came in the same read as an answer is dropped. The Dart app does neither. To see it, let two
+requests wait and send keys in one read: `11` allows both there, the second before it was on the
+screen, and the first only here; `1abc` leaves `abc` in the Dart draft and nothing in ours. It
+shows on a slow connection or when a program types, and the letters have to be typed again. Ours
+stays: it only stops a yes to what nobody has seen. Set aside: as the Dart app. Main's, as the
+owner's delegate; the Dart side is a comment on CHD-719.
+
+## CHD-680, Q498: a keybindings file that the Dart app crashes on opens the window
+
+With `"up up": "history:previous"` in Chat and `up` left at its default, the Dart app shows its
+crash screen in place of a window: one key is the start of the other. Ours opens and `up` works
+as usual; the longer sequence is never reached and nothing says so. Set aside: naming it as a
+mistake, a message the Dart app does not have. Main's, as the owner's delegate, and the rule for
+the rest of this task: where the Dart app crashes and ours works, ours stays and is listed.
+
+## CHD-680, Q495 anew: a held key does not answer a request
+
+This replaces what the entry on Q495 and Q496 above says of a held key; Q496, a bound digit, stays
+as in the Dart app. The owner's: the port mends it. Under a permission request Enter and 1 to 9 do
+not answer when the terminal marks them as a repeat, or when the same key was last heard less than
+500 ms before. It counts wherever it was heard, so the Enter that sent the prompt counts, and each
+ignored press starts that time anew. An ignored press does nothing else either. Arrows, j, k, Esc
+and scrolling stay as they are. What a person notices: the same digit or Enter for two requests
+within half a second has to be pressed again. Not covered: a terminal without repeat marks whose
+first repeat comes 500 ms after the press or later. The Dart fault is CHD-719.
+
+## CHD-680, Q499: a held key is told by 700 ms, not 500
+
+This replaces the number in "Q495 anew" above; the rest of that rule stays. A Mac with nothing set
+waits 500 ms before it repeats a held key and then sends one every 83 ms (read from
+`NSEvent.keyRepeatDelay`, not measured with a key held down in a terminal), so the first repeat
+fell on the old limit. Nor do repeat marks help: the window asks for kitty's keys at level 5, as
+the Dart app does, which has none; one that comes is still heeded. What a person notices: the same
+digit or Enter for two requests within 0.7 s has to be pressed again. **Not covered**: a Mac whose
+delay is set to 0.7 s or longer. Set aside: to ask terminals for the marks as well, since every key
+would then report its release, unlike in the Dart app; and 500 ms. Main's, as the owner's delegate.
+
+## CHD-681, Q500: Tab does not put the list of agents out
+
+On the Dart app's start page Tab moves the focus off the list: nothing is lit, and arrows, digits
+and Enter do nothing until Tab is pressed again. To see it: `chord` with no agent named, Tab, Enter.
+The port has no such focus and would have to build the fault in on purpose. Ours does nothing on Tab
+and the list goes on working. Main's, as the owner's delegate, and the rule for others of exactly this
+kind: a fault of the Dart framework that the port does not have by itself, and whose absence costs
+nobody anything, is not built in; it is listed in §13 of CHD-674 and named in the report. What allows
+a tool, loses a draft or quits is still asked.
+
+## CHD-681: a signal beside a missing command ends chord by the signal
+
+The agent picked on the start page has no command on PATH, and its line for stderr is held up, as
+by a pipe nobody reads. A TERM, INT or HUP that comes then ends ours by that signal; the Dart app is
+already on its way out and ends with 1. It follows from the leave contract (CHD-674 §11, rule 2: the
+first signal decides) and was seen only in that arranged case, with `tool/gap.ts`. Set aside: a rule of
+its own for this moment.
+
+## CHD-682, Q501 to Q503: shift+tab, notes and early commands are as in the Dart app
+
+Three faults of the Dart app are copied. A held shift+tab goes on through the modes, Bypass
+permissions included. A problem in the keybindings file, or "Nothing waits on you", hides the mode on
+the status line also after it has changed, until the draft or caret does. `/effort VALUE` and `/fast`
+sent during the start are gone without a word, all four commands after a start that failed; ↑ brings
+the text back. Set aside: ignoring a shift+tab less than 120 ms after the last; taking the note away
+when the mode changes; leaving the text in the draft. Main's, as the owner's delegate: what the port
+shares is parity, and the exception for held keys (Q495) is for permission requests alone. The first
+two are with the owner as a possible exception, so each is decided in one place.
+
+## CHD-682, Q504: the mode chord fills in after an answer is as in the Dart app
+
+An agent may take a change and say nothing of its mode; chord then fills it in. Two cases can show a
+mode that the agent never reported. A: the mode and another option share one id, or an id is used
+again, and a change of that other option is answered with `{}`. B: `session/set_mode` is answered
+with `null`; the transcript says that it failed and the status line shows the mode. Both apps do it.
+Copied. Both were run in the Dart app (`modetwice`, `modenull`); in ours they are read in the code so
+far. No agent we know of does either, but the adapters were not looked at; if one of chord's list
+turns out to, this is asked again. Set aside: not filling the mode in there. Main's, as the owner's
+delegate.
+
+## CHD-682: a picker whose list is gone still hears Esc
+
+When an open picker loses its list, because the window gets very low or the agent has nothing left to
+choose from, the Dart app's focus is on no part of it. With no turn running its Esc does nothing until
+the list is back; with one running, Esc interrupts the turn and the picker stays. To see it: `/model` at
+87x24, make the window 32x7, press Esc. Ours closes the picker, as its hint says, and the turn goes on
+(`plowturn`, `pnothing`, run in both apps). And where
+a picker was opened in a tiny window that then grows, the Dart list has scrolled further than ours. Both
+come from the Dart framework and the port does not have them by itself, so by Q500 neither is built
+in; so too Tab and shift+tab in an open picker, which take the focus off the Dart list and do nothing
+here.
+
+## CHD-682, Q505: the highlight on an id that is listed twice
+
+Where an agent lists the same id twice and the second one is lit, ctrl+c lights the first in the Dart app
+and an answer that changes nothing does not; in ours it is the other way round. Enter asks for the same
+thing on both rows, and only the mark and where the next arrow goes from differ. Ours stays: no agent we
+know of lists an id twice. Set aside: another round to match it. Main's, as the owner's delegate.
+
+## CHD-682, Q506: a key sequence is let go when a picker loses its list
+
+A sequence of the keybindings file is begun over an open picker, such as `ctrl+k` of `ctrl+k m`, and the
+window gets too low for the list and larger again. In the Dart app the next key still completes it; in
+ours it does nothing and the keys have to be pressed again. Ours stays: it takes a resize in the middle
+of a sequence. Set aside: holding it as the Dart app does. Main's, as the owner's delegate.
+
+## CHD-682, Q507: two options with one id in `/config`
+
+Where an agent gives two options the same id, Enter on the second one opens the first, and the note after
+a change names the last one. Both apps do it, run in both; copied. What the values belong to is said truthfully over
+them, and the request has only the id. Everywhere else Enter takes exactly the row that is marked, also a value listed
+twice (Q505). Set aside: opening the marked option. Main's, as the owner's delegate.
+
+## CHD-683, Q508: letters by `std`, one small table of our own, and our own matcher
+
+The search and the order of commands take small letters and what counts as a letter from `std`. One
+table of our own, 4,448 bytes in `cellkit/letters.blood` and made by a tool in `tool/`, lets `resume` find
+`Résumé`, for which `std` has nothing. What differs from the Dart app is in §13 of CHD-674: 485 rare
+capitals, none in everyday Latin, Russian or Greek, that `std` lowers and the Dart SDK (3.13.5) does not;
+1,290 characters below U+10000, mostly vowel signs of Hebrew, Arabic, Devanagari and Thai, that are a letter
+to one and not to the other, which can change the order of hits; an accent written as a character of its own;
+a capital sigma at the end of a word, and İ. Both numbers were counted twice, independently. Command
+names are nearly always ASCII. Set aside: generated tables for all of it, some 64 KB; no table, so that
+`resume` does not find `Résumé`. Main's, as the owner's delegate. Further rare letters of this kind get a
+line in §13 and no question.
+
+The matcher is a port of the Dart app's. Blood's `pkg/fuzzy` 0.1.0 was tried first and gives another
+order: over 487 short queries on two realistic lists, 93 came out in another order and 53 of these with
+another first row; it often agrees on bare names. With `Switch model /model` and `Cycle permission mode
+shift+tab` in the palette, `cm` puts the model first in the Dart app and the permission mode first by
+`pkg/fuzzy`, and Enter takes the first. Nor does it find `café` by `e`.
+
+## CHD-683: three shared faults stay as in the Dart app, by the owner
+
+The owner decided that these are recorded and not mended, so the port does as the Dart app does: a held
+shift+tab goes on through the modes, Bypass permissions included (Q501); a note can hide the mode on the
+status line until the draft or the caret changes (Q502); the list under `/` lights the first command of the
+whole list by name if it matches at all, not the best match, and Enter runs the lit row (CHD-730). This ends
+the wait that the entry on Q501 to Q503 above speaks of. Nothing is kept ready for another way.
+
+## CHD-684, Q509: the palette and splash stay outside the selection
+
+Main, as the owner's delegate, for the owner to confirm. Dart lets one drag
+take a palette title or the splash mark and startup text together with the
+transcript behind it. Nobody is known to copy them. Like the other lists
+above the prompt, they add no text and a drag there starts nothing.
+
+## CHD-684: text goes to the terminal by OSC 52 alone
+
+The Dart app offers text to the terminal, which can be on another machine.
+A local clipboard program could write to the wrong clipboard. We start
+none. With a nonempty `TMUX` we wrap the offer for tmux to forward, even
+over SSH. A terminal can refuse it silently, so the note says `sent`.
+
+## CHD-684: what c copies when picked code changes
+
+Main decided under Q500. A pick follows the code the person saw. If only
+the picked text is replaced in place, c copies nothing. Dart copies the
+replacement. We keep an exact match in place, then look for a unique match elsewhere in the
+reply. Only then can a growing reply keep the pick on longer code in the
+old place. A plan is replaced whole. This keeps the pick through a swap
+or a duplicate where Dart can lose it. If growth brings another block
+with the old text, that exact text wins even under another language.
+
+## CHD-684: the selection stays with its text
+
+The lead decided these differences under Q500. A release while chord is
+stopped can go unheard and leave the Dart transcript frozen. On resume
+we let go of a held drag. A request arriving mid-drag leaves the selected
+text lit because it will still be copied. Dart can hide the highlight.
+A new block leaves the last paragraph selected, and growth around two
+consecutive rules keeps the gaps and words that Dart can lose.
+
+The lead also kept the ordinary drawing and copy rules at the edges
+listed in CHD-684 part B. A lone accent costs no line break. A tab in
+a code label neither cuts the copied label short in a quote nor leaves
+a hole beside `[copy]` outside it. A code box one cell wide uses the
+same cells for pressing and highlighting as a wider one. Matching Dart
+would mean introducing those faults for these cases alone. Once every
+entry below the view has been measured, we give the exact count even
+where Dart still shows `~`. There is no estimate left to mark.
+
+## CHD-684: code in a narrow window
+
+“One cell wide” above means one cell inside the frame. At six columns
+or fewer the apps can pick different blocks. The lead kept every finished
+block in a reply available by key, even without room to draw its frame,
+so resizing the window does not take that code away.
+
+## CHD-685: file walks and ignore rules
+
+Blood's `walk` uses ripgrep's rules and continues past unreadable folders.
+Dart drops the whole list on a read failure. We ported `ignore.dart` with
+its licence and follow the same links as Dart. Main kept even links back
+to an ancestor. Two can keep a walk busy indefinitely.
+
+Under Q500 main decided to end a walk when its list goes away, its prompt
+is interrupted or chord quits. Dart keeps walking. The result has no
+reader left and a pair of looping links can keep using two cores.
+
+## CHD-685: file searches between frames
+
+The lead kept the last drawn frame for Tab or Enter waiting on a search.
+If a resize leaves no room before the next frame, Dart measures again
+and drops the key. We honour the key pressed on the visible list.
+
+The lead also kept the first files visible during a search when the draft
+goes to `@@` and back to a file in one read. Dart clears the rows then.
+Both show the first files when the keys arrive separately.
+
+## CHD-685: a held Enter in bash mode
+
+The owner kept Dart's behaviour. Main withdrew the stricter rule.
+A repeat can start a command once a bash draft has the keys. The guard
+against repeats applies only to permission answers. See CHD-685 part B.
+
+## CHD-685: a command's group and its output
+
+A background process can close both pipes and stay in the group after
+the command ends. We leave the shell unreaped while another process
+remains in its group. That keeps the number ours to signal on exit.
+
+A child that calls `setsid` can hold a pipe open outside the group.
+Dart waits for that child on quit. Main decided that once the command's
+own group is stopped, chord leaves with the usual status and terminal
+modes. Waiting cannot stop the child, which survives in both apps.
+
+## CHD-685: file searches confirmed
+
+Main confirmed both choices under “File searches between frames” above.
+
+## CHD-685: Home after a burst of long replies
+
+Main decided under Q500 to keep Home going straight to the top. CHD-685
+uncovered an older difference at 80x24 where Dart needs a second press
+(CHD-674 §13). Estimates for entries Dart has yet to measure may explain
+the first stop, but the cause is unconfirmed.
+
+## CHD-686, OWNER, 2026-12-24: a missing final newline (CHD-740)
+
+Dart can join two valid lines and lose both on replay. Before the first
+append and after a failed write, chord checks the last byte. If a nonempty
+file lacks its newline, the same write supplies it before the new lines.
+A torn line stays in place. Both readers ignore an extra blank line if
+another writer finished a line meanwhile. A short write in that gap can
+still join two lines. So can an unreadable last byte, which we treat as
+a newline. If the file size is unknown we report failure and write nothing.
+
+## CHD-686, OWNER, 2026-12-24: a new record's first write (CHD-742)
+
+Without a session line the picker and `--continue` miss the file forever.
+After a failed first write, the next append to a missing or empty file
+includes the session line, any history supplied by the agent, the opening
+and settings. The failed batch's other lines are lost.
+
+## CHD-686, MAIN, 2026-12-24: a torn session line (CHD-742)
+
+Only the first line can identify a record. If our own first write cut
+that line, the next write starts a new file under a new id for the same
+session. Leave the torn file untouched. Allow one replacement per session
+so repeated failures cannot keep creating files.
+
+## CHD-686, MAIN, 2026-12-24: two writers (Q500)
+
+Dart seeks to the end on opening and can overwrite a later append,
+including one of ours. We use `O_APPEND` and one write per batch per file.
+To stay below the macOS write limit we split batches over 1,000,000,000
+bytes at line ends, giving a longer line a write of its own.
+
+A short write fails the batch. Continuing could put the rest of a line
+after another writer's lines. The warning gives the byte counts alone
+because a short count tells us no cause.
+
+## CHD-686, MAIN, 2026-12-24: uncounted turns until CHD-689
+
+Dart's `/cost` silently skips turns without usage lines. For a turn that
+reports cost or tokens we write one `usage` line marked `uncounted`.
+Its id includes the opening time and turn id under an `uncounted-` prefix.
+Reusing the turn id alone could replace an earlier turn's cost in Dart.
+
+## CHD-686, lead, 2026-12-24: entries awaiting their screens
+
+Keep the lines for later tasks intact. Where replay cannot yet show an
+entry Dart shows, count it as omitted and give Dart's notice once at the
+end. Otherwise the transcript could look complete. CHD-686 part A lists
+the entries and CHD-674 §13 assigns them to CHD-687 and CHD-692 to 695.
+
+## CHD-686, lead, 2026-12-24: failures on reopening (Q498)
+
+Apply main's rule for Dart crashes. With neither state variable set,
+give the missing setting message alone. If this folder rejects the
+agent's command and the saved folder has no definition for that unknown
+agent, report the invalid command. Both calls fail with status 1.
+Neither needs a stack trace.
+
+## CHD-686, lead, 2026-12-24: growing the pick page (Q498)
+
+After two changes of directory scope and a resize, Dart can exit over
+a row height mismatch (`pickthrown`). Our list can still draw the choices,
+so it stays open.
+
+## CHD-686, lead, 2026-12-24: a picker six columns wide or less
+
+Keep the picker's own scrolling when the frame has no room for the list.
+After widening, the lit choice can stand at the top instead of the bottom.
+Moving while narrow can change which choice is lit. Enter takes the one
+shown. From seven columns up the lists agree.
+
+## CHD-686, lead, 2026-12-24: ids for an agent's own cycles
+
+Use the opening time and a counter in place of Dart's random UUID.
+Readers only need to associate the lines of a cycle with one another.
+
+## CHD-686, lead, 2026-12-24: team receipts until CHD-696
+
+For a record without a prompt, check a `run_team` receipt by identity
+and name. A damaged receipt could qualify where Dart checks roles too.
+No known writer produces that case. Full validation belongs with teams.
+
+## CHD-686, lead, 2026-12-24: a subagent with conflicting parents (Q505)
+
+Replay can show one fewer `Kid stopped` if a subagent is its own child
+or has two parents. Matching that count would serve only an agent that
+breaks its protocol. None is known to do so.
+
+## CHD-686, lead, 2026-12-24: the spelling of updates
+
+Keep the agent's JSON text with the fields chord fills in. Re-encoding
+as Dart does can change number and escape spelling. Both readers accept
+either spelling and fields chord does not know survive.
+
+## CHD-686, lead, 2026-12-24: scanning saved sessions
+
+Dart reads eight files at once. The records thread reads one at a time
+in steps of up to 256 KiB so writes can go ahead between steps. The scan
+must give the same order as Dart, with the earlier file name first on a
+tie. See `design/evidence/CHD-686/cost.txt` for timings in both apps.
+
+## CHD-687, MAIN, 2026-12-24: a steered prompt and the next words (CHD-747)
+
+Keep the wire order of CHD-678. When one read brings `injected` followed
+by the agent's words, put the prompt first on screen and in the record.
+Dart shows and saves the words first. It replays our order as written
+(`steersoon`, `replayinto`).
+
+## CHD-687, lead, 2026-12-24: two identical code blocks (Q500)
+
+Keep the picked block lit when more text arrives in the same reply.
+Dart can lose the pick while still offering `c copy`. Here c copies the
+highlighted block (`pickgrows`, see CHD-684).
+
+## CHD-687, lead, 2026-12-24: an agent exiting below the view (Q500)
+
+Leave `↓ new output` off when nothing arrived. At 84x12, after a code
+block and a `startedNewTurn` answer, scroll up one row. Dart can show
+the hint when the agent exits.
+
+## CHD-687, lead, 2026-12-24: estimated lines below the view (Q500)
+
+Allow `~N lines below` to differ by one while heights are estimates.
+Once all rows are measured the counts must agree.
+
+## CHD-687, lead, 2026-12-24: Home after long replies (CHD-685)
+
+The cause of the first stop is confirmed. Dart counts back from the last
+measured row using estimated heights. The header measures one row taller
+than its estimate, so Home stops one row short. Main's Q500 choice stands.
+
+## CHD-687, lead, 2026-12-24: selection in a subagent's work (Q498)
+
+Keep drawing the open transcript. Only the comparison program has shown
+Dart throwing `Mounted selection geometry must agree…` with a subagent's
+work open. We do not reproduce the failure.
+
+## CHD-688, MAIN, 2026-12-24: unattended permissions (Q505)
+
+Keep the scope of `--dangerously-skip-permissions` in `-p`, even for
+subagents and unknown session ids. Refuse any safety review. Dart can
+allow one it cannot read (`askreviewodd`).
+
+## CHD-688, MAIN, 2026-12-24: signals in `-p`
+
+Stop the agent group before dying by INT, TERM or HUP. Dart can leave
+an agent working after Ctrl+C. Keep inherited ignores for scripts and
+`nohup`.
+
+## CHD-688, MAIN, 2026-12-24: a broken pipe in `-p`
+
+Stop the group and die silently by SIGPIPE on a broken stdout or stderr,
+as for `chord agents`. Dart prints a trace on losing stdout and exits 1,
+or exits 255 on losing stderr.
+
+## CHD-688, MAIN, 2026-12-24: closed descriptors
+
+Fill closed standard descriptors with `/dev/null` before opening pipes.
+Both commands then see empty input or discard output. Dart can read its
+own pipe forever or fail on the first write.
+
+## CHD-688, MAIN, 2026-12-24: a client that stops reading (Q500)
+
+Drop the proposed 8 MB threshold. Pause agent reads while stdout waits.
+Keep hearing the client and signals so chord can still stop the agents.
+Give final output 500 ms, even if that cuts a line short. Stderr waits
+separately without a size limit. Accept that after TERM the part chord
+never read reaches neither the client nor the record, even on reopening
+(`stallquick`).
+
+## CHD-688, MAIN, 2026-12-24: forms, links and plans
+
+Offer forms and links even under `-p`. Without the offer Claude can drop
+a tool. Decline forms with their message and cancel links and plans.
+In `chord acp` pass forms and links to the client and ask permission
+for plans. The window boxes and individual questions wait for CHD-692.
+
+## CHD-688, lead, 2026-12-24: one read in `-p`
+
+Keep wire order for notices and requests. A permission just before the
+turn result still gets its answer, even an allowance under the flag.
+Dart can cancel it. After the result always cancel (`askopen`, `endaskone`).
+
+## CHD-688, lead, 2026-12-24: I/O failures in `-p`
+
+For a write failure other than a broken pipe, give the error in one line
+and exit 1.
+
+## CHD-688, lead, 2026-12-24: failures at an agent's end
+
+Keep a fixed order for simultaneous failures of titles, settings, queued
+turns and steering. Dart follows the order its futures were made. Notices
+and transcript entries can move. Record lines must agree (`ends.ts`).
+
+## CHD-688, lead, 2026-12-24: a failed title beside a turn
+
+After the agent closes stdout and lives on, allow the next `running`
+before the title error. Dart can send the error first. The answer and
+final state agree (`acp_ends.ts`).
+
+## CHD-688, lead, 2026-12-24: a refusal and withdrawal together
+
+Keep wire order. On an immediate refusal send the agent's rejecting
+option even when a withdrawal follows in the same read. Dart can cancel
+or answer another withdrawal first. Neither allows the tool.
+
+## CHD-688, lead, 2026-12-24: requests waiting for records
+
+Take independent requests of one read in order. Dart can answer as each
+is ready. Only their order can differ (`acp_kept.ts`).
+
+## CHD-688, lead, 2026-12-24: forms at client EOF (Q500)
+
+Send nothing more to the client. Dart still withdraws one open form or
+link. Both cancel with the agent (`eofforms`).
+
+## CHD-688, lead, 2026-12-24: an unreadable neighbour (Q500)
+
+Open the requested record alone. Dart looks for children in all records
+and one unreadable file blocks every load and resume. Revisit with
+children in CHD-694 (`locked`, `locked_resume`).
+
+## CHD-688, lead, 2026-12-24: a reused request id (Q505)
+
+Keep sending the second session's commands when two `session/new`
+requests share an id. Dart says nothing of that session (`sameid`).
+
+## CHD-688, lead, 2026-12-24: a bad update (Q498)
+
+Keep serving the other sessions when one agent sends an update that
+ends Dart's whole server with a type error.
+
+## CHD-688, lead, 2026-12-24: a stuck shutdown (Q500)
+
+End silently at the 15 s deadline. Dart names the unsettled session and
+the process group it killed. Read in code only.
+
+## CHD-688, lead, 2026-12-24: an inherited ignore in `chord acp` (Q500)
+
+Handle INT, TERM and HUP even when inherited as ignored. After stopping
+the agents exit with 128 plus the signal number. Skip Dart's 500 ms
+wait for a signal that cannot end the process.
+
+## CHD-689, MAIN, 2026-12-24: saving a setting (CHD-759)
+
+Copy all three faults. Replacing the file can replace a link, lose the
+old permissions and change unrelated values on reading and writing JSON.
+Keep the choice of where to write and which mode to give the file in
+one place. See `CHD-689.md` part B before the first caller in CHD-690.
+
+## CHD-689, MAIN, 2026-12-24: a failed record write (CHD-748)
+
+Keep the warning before the reply. Only an immediate answer put it after
+the reply in Dart. There is no delay in Dart to copy. See `CHD-689.md`
+part D.
+
+## CHD-689, lead, 2026-12-24: prices in the binary
+
+Keep 39 KB of text in our own format and read it at each lookup. Only
+613 of 2,540 models can be reached by name alone. Nothing needs reading
+at startup.
+
+In the developer's small programs Dart's JSON added 710 KB to the binary
+and the first lookup took 3.7 ms. Typed tables added 330 KB and took
+1.5 ms. Our text added 149 KB and took 0.35 ms.
+
+## CHD-689, lead, 2026-12-24: costs before the first opening
+
+Leave out the `Before …` row and its calculation. The running Dart app
+never shows it. Its record reader skips the step that supplies the figure
+(`CHD-689.md`, part A).
+
+## CHD-689, lead, 2026-12-24: account updates in one read
+
+Keep wire order as in CHD-678. Dart can place an `auth/status_update`
+elsewhere among the answers to one read in `chord acp`.
+
+## CHD-689, MAIN, 2026-12-25: an account repeated during close (Q505)
+
+Keep sending `unknown` when the agent exits. If it repeats its account
+while the session is closing, Dart tells the client `unknown` at once.
+The messages and final account agree. No known agent does this. See
+`CHD-674.md` §13, case 230.
+
+## CHD-690, lead, 2026-12-25: a request over the theme picker
+
+Keep the frame timing. A request can take the picker away just before
+the turn ends. Both apps reopen it on the current theme if they draw
+in between. A pause shows this in both (`CHD-690.md`, `themebetween`).
+
+## CHD-690, lead, 2026-12-25: a counted put
+
+Ignore a vim `p` or `P` that would put in more than 2^28 bytes. A count
+like `999999999p` can ask for an enormous allocation and is outside
+ordinary editing. Nobody tried that put in Dart.
+
+## CHD-690, lead, 2026-12-25: vim case changes (Q508)
+
+Use std for `~`, leaving modern Georgian alone as Dart does. The remaining
+differences concern rare letters (`CHD-674.md` §13). They do not warrant
+a separate case table.
+
+## CHD-690, MAIN, 2026-12-25: Ctrl+C during editing (Q510, CHD-762)
+
+Keep Dart's handling of SIGINT. Chord and the editor share a process
+group, so Ctrl+C while an editor waits can end chord and lose the draft.
+Ignoring SIGINT in chord during the loan would change how the person
+can quit. Leave that change to the owner.
+
+## CHD-690, MAIN, 2026-12-25: unread editor keys (Q511, CHD-763)
+
+Keep Dart's return from the editor. Keys it left unread can answer a
+permission request before the person sees it. Reading them before the
+first frame would bring them under Q497 and change which keys count as
+answers. Leave that change to the owner.
+
+## CHD-690, lead, 2026-12-25: leaving during editing
+
+Main agreed to the exception in `CHD-674.md` §11, rule 4. Dart waits
+for the editor without a limit. Forcing an exit while it owns the
+terminal could leave it running. Allow the full 15 seconds from its
+end if chord has already begun to leave.
+
+## CHD-690, lead, 2026-12-25: caret shape
+
+Include the steady block and restoration of the terminal's own shape
+here. Main agreed. The shape is visible in both vim modes and must
+also be restored when the editor takes the terminal.
+
+## CHD-690, lead, 2026-12-25: failure before the editor starts
+
+Keep the editor's name in the failure message if chord cannot restore
+ordinary terminal modes. Neither app starts the editor. Only the words
+differ and no way is known to reach this failure in use.
+
+## CHD-690, lead, 2026-12-25: image paths (Q500)
+
+Open only regular files as images. Main agreed. A pipe named as an
+image can hold a prompt forever in Dart if nobody writes to it.
+
+## CHD-690, lead, 2026-12-25: slow image files
+
+Share the file search thread. A slow read delays searches, mention
+links and other image files until it ends, but leaves the window,
+clipboard, records, session picker and signals free to proceed.
+
+## CHD-690, MAIN, 2026-12-25: image after an emoji (CHD-765)
+
+Main decided for the owner to put the image at the caret on Ctrl+V.
+Copying Dart's position could split a character and send both broken
+halves to the agent. Pasted paths already agree.
+
+## CHD-690, MAIN, 2026-12-25: paste during a key sequence
+
+Main decided for the owner to let the hint go with the paste. With
+shortcuts on `f 1`, pasting after `f` in an empty draft changes only
+how long the hint stays. The same text reaches the draft in both apps
+(`CHD-690.md`, `keyhelpseq`).
+
+## CHD-690, lead, 2026-12-25: correction to failure before the editor starts
+
+Both apps name the editor when restoring ordinary terminal modes fails.
+Only the reason differs. Dart reports a `StateError` and the port gives
+the system error. Keep that difference. No way is known to reach it
+in use. See `CHD-690.md` part C.
+
+## CHD-691, MAIN, 2026-12-25: terminal bytes (Q512)
+
+Write the notification in `cellkit`. Blood's `write_notification` ends
+OSC 9 and 777 with ST where Dart uses BEL, adds a blank before a leading
+digit and replaces a semicolon in OSC 777 with a blank instead of a comma.
+Blood lacks OSC 7501 and 1337. Use its `write_passthrough` for tmux.
+Treat controls in agent text as Dart does, including ESC, BEL and ST.
+
+## CHD-691, MAIN, 2026-12-25: status while stopped
+
+Main confirmed the CHD-677 choice for an external SIGTSTP. Clear the
+status when giving the terminal back and report it again after `fg`.
+Leave `chord_session` in place. Dart leaves the status in place too.
+
+## CHD-691, lead, 2026-12-25: terminal and notice differences (Q500)
+
+Keep the choice lit on Tab as in other pickers. Use the settings file's
+temporary naming rule for dismissals. Keep focus reports (`?1004`).
+They neither mark work seen nor enter the draft. On a signal clear
+the status without flashing `idle` first. If terminal output stalls,
+a quit by key can drop a notification that has yet to start. Finish one
+already begun so the terminal never gets half an escape. Keep wire order
+(CHD-678) when the agent starts work in the same read as a turn ends.
+
+## CHD-692, MAIN, 2026-12-25: checking a form's values (Q513)
+
+Neither std nor Blood's packages check a value against a JSON Schema.
+`grammar` turns a schema into a token mask and needs FFI. Check the
+keywords of ACP's flat forms in `core`, in the Dart app's order and
+words. A keyword left out is ignored and the others still count. Set
+aside: porting the whole `json_schema` package.
+
+## CHD-692, MAIN, 2026-12-25: patterns in a form (Q514)
+
+`core` may depend on Blood's `regex`, which is pure. Its `compile_pcre`
+differs from Dart's `RegExp` in `\w`, `$`, `.` and what it refuses, so a
+small reader stands before it. Common patterns agree with Dart. An exotic
+one, or one that reaches the step limit, leaves the value unchecked and
+the agent decides. Set aside: `compile_pcre` alone; an engine of our own.
+
+## CHD-692, MAIN, 2026-12-25: the host of a link (Q515)
+
+Read scheme and host in `core` as Dart's `Uri.parse` does. `std.url`
+reads as browsers do and would offer Open where Dart does not. Dart's
+faults are copied. In none of 97 links did it show one ordinary host
+where the rules of browsers lead to another.
+
+## CHD-773, OWNER, 2026-12-25: unread editor keys (Q511, CHD-763)
+
+This replaces the CHD-690 decision on Q511 and is the fourth agreed mend.
+Keys typed while the editor has the terminal, and not read by it, never
+answer a permission request once chord is back. Without a request they
+stay typed text for the draft. The Dart app keeps the fault.
+
+## CHD-692, MAIN for the owner, 2026-12-25: keys and the new boxes (Q516)
+
+Keys the editor left unread reach no box of any kind, only the draft. The
+boxes for forms, questions, links and plans are under Q497, as permissions
+are: answered only once a frame has drawn them. The Dart app does neither.
+Two things are copied from it there (CHD-774): a key held down after the
+box is on screen answers, as Q495 and Q499 cover permissions alone, and so
+does a key in a window too small to show the choices.
+
+## CHD-777, OWNER, 2026-12-25: what counts as an answer (Q517)
+
+The fifth agreed mend. A permission, a plan with its own box and a link
+take a yes only from a key pressed while the box is in view, after it
+came up. This replaces what the entry on Q516 copies of CHD-774 for a
+held key on plans and links. No box of any kind answers while something
+covers it, and Esc then belongs to the cover. A held key in forms and
+questions stays as in the Dart app, which keeps CHD-774 and CHD-775.
+
+## CHD-777, MAIN for the owner, 2026-12-25: text typed as a box comes up (Q519)
+
+The guard of Q499 knows only the same key, so `1. yes, go on` and Enter
+allowed a tool in both apps. On a permission, a plan and a link Enter or
+a digit now counts only when the box has been in view for 300 ms, no
+text key came in the 700 ms before, and it is not the first Enter after
+letters that fell on the box. Esc, Ctrl+C and moving are never kept off.
+Two cases stay: a prompt begun with a digit later than 300 ms after the
+box, and the Enter after a pause of a text that ended before the box.
+A digit with no choice in the box is always text; one kept off by the
+300 ms alone is not (settled by the lead in review).
+Text typed into a plan's Note did not fall on the box: Enter at its end
+needs no 700 ms after the last letter, as there it only ever keeps
+planning. A held Enter and the first 300 ms in view still do nothing. Back on a choice
+the whole rule holds from the last letter on (settled by the lead).
+
+## CHD-777, MAIN, 2026-12-25: the same key for the next request (Q520)
+
+Keep Q499. The same key within 0.7 s of its last press answers nothing,
+as chord cannot tell it from a held key. Another key needs only what
+Q519 asks of it. Set
+aside: waiting 0.12 s for a repeat, which fails where repeats are slower;
+asking terminals to mark repeats, which is untried.
+
+## CHD-692, MAIN, 2026-12-25: a plan while a picker is open (Q518)
+
+The plan pushes the picker away, as a permission, a form and a link do.
+In the Dart app the picker stays, dead, and the plan is never drawn, yet
+Enter accepts it.
+
+## CHD-778, OWNER, 2026-12-25: Ctrl+C while the editor is open (Q510, CHD-762)
+
+This replaces the CHD-690 decision on Q510 and is the sixth agreed mend.
+chord does not end by SIGINT while the editor has the terminal, also not
+by one sent to chord alone. The editor starts with the default handling of
+SIGINT, not an ignored one. SIGTERM, SIGHUP and Ctrl+\ stay. The Dart
+app keeps the fault.
+
+## CHD-778, MAIN, 2026-12-25: a second Ctrl+C right after the editor (Q522)
+
+An editor that ends by the first of two Ctrl+C gives the window back
+within some 12 ms, and the second cleared the draft. A Ctrl+C now does
+nothing for 700 ms after the last SIGINT chord got while the editor had
+the terminal. An ignored one does not start the time anew. Without such
+a SIGINT a Ctrl+C after the return acts at once. The cost: clearing the
+draft, or stopping a turn from its open form, right then takes one more
+press. A key held for longer than the
+700 ms acts as always: it clears the draft and can then quit.
+
+## CHD-692, MAIN, 2026-12-25: questions of a started agent on reopening (Q523)
+
+The port draws them once, always, as they were live. The Dart app draws
+them twice when no `→ to Agent …` row comes before them. From here on in
+CHD-692, where the Dart app only draws something wrong and the right
+picture costs less code, the port takes the right one, with a line in
+section 13 and in the report.
+
+## CHD-692, MAIN, 2026-12-25: page keys while a link has the keys (Q524)
+
+PageUp, PageDown, Home and End scroll the transcript over a link's box,
+as over a permission. In the Dart app they do nothing there. The same
+holds for a plan's box where it has no use of its own for these keys.
+
+## CHD-692, MAIN, 2026-12-25: Ctrl+W beside a plan and an image in the draft (Q525)
+
+The image stays in the draft, whatever has the keys in the plan's box.
+In the Dart app Ctrl+W cuts an image right before the caret out of the
+draft there, and nothing brings it back. That fault is not copied.
+
+## CHD-692, MAIN, 2026-12-25: a search when a plan comes, and Cmd with a letter
+
+An open history search closes when a plan gets the keys, as it does for a
+permission, a link and a form. The draft stays, the typed query is lost.
+In the Dart app the search stays, drawn over the plan's box. Cmd with a
+letter types nothing in a text row of the question box; by its code the
+Dart app types the letter.
+
+## CHD-692, MAIN, 2026-12-25: a plan after a search beside it has closed
+
+The plan takes its keys again once it has been in view for 300 ms, and
+Esc keeps planning. In the Dart app such a plan hears no key, and Esc
+cancels the whole turn. That fault is not copied.
+
+## CHD-780, OWNER, 2026-12-25: links and modes when saving settings
+
+The seventh agreed mend covers two parts of CHD-759. Saving a setting
+follows symlinks and replaces the target in its own folder. The new file
+keeps the old mode and the temporary file is never more open. A broken
+link, a loop or an unwritable target behind a link stops the save.
+A plain read-only file can still be replaced and stays read-only.
+New files follow Dart. Saving can still change unrelated JSON values.
+Saving dismissed notices still replaces a link.
+
+## CHD-693, MAIN, 2026-12-25: opening and making a fork
+
+A saved fork opens like any session. Its `forked` line gives the name
+and local time. Making a fork needs another agent beside the first, so
+`/fork`, calling the agent's `session/fork` and writing that line belong
+with the window over several sessions in CHD-694.
+
+## CHD-694, MAIN, 2026-12-25: what is open for one agent closes on a switch
+
+Decided by main for the owner. When another agent comes to the front, a
+picker that belongs to the one before closes: `/model`, `/config` with its
+inner lists, `/mcp` and anything else that would then act on the new one.
+Nothing is chosen and the draft stays. In the Dart app such a picker stays
+and Enter changes the agent now in front. A picker of the whole window, as
+`/theme`, does what the Dart app does.
+
+The `/` list closes too and opens anew from the draft of the agent in
+front. The Dart app crashes there (Q498).
+
+## CHD-694, MAIN, 2026-12-25: a plan's note stays over a switch
+
+Decided by main for the owner. What was typed in a plan's Note and the
+choice made there are kept per session, as half-filled forms are. In the
+Dart app both are gone after a look at another agent.
+
+## CHD-694, MAIN, 2026-12-25: a fork does not come up under typing hands
+
+Decided by main for the owner. A fork that is ready comes to the front only
+if the draft in front at that moment, whoever's it is, is empty and nothing
+is open. Otherwise it stays behind, and `Forked into NAME` and the agents
+list tell of it. The same holds for any other switch that no key of that
+moment asked for. In the Dart app the fork always comes up, and what is
+being typed goes on in it, Enter included.
+
+## CHD-793, OWNER, 2026-12-25: `/resume` while main works
+
+The eighth agreed mend. `/resume` refuses while a turn of main runs,
+whoever is in front. What counts is what counts for main in front, a
+waiting permission or box included. If the list is open when main's turn
+begins, the choice is refused. In the Dart app the refusal looks at the
+agent in front only, and `/resume` from an idle child stops main's turn
+without a word. A turn that runs only in another child does not count, as
+in the Dart app.
+
+## CHD-694, MAIN, 2026-12-25: a failed fork with a draft stays
+
+Decided by main for the owner. A fork that fails to open and has a draft,
+in front or not, stays as `failed to start`, with its text, until the
+person closes it. The agent it was forked from says `Could not fork: …`
+all the same. Without a draft the fork goes, as in the Dart app, where the
+text goes with it for good.
+
+Copied from the Dart app: drafts go with the agents that close. `/clear` on
+main closes main's own children and keeps main's draft and the forks.
+`/resume` closes all children, forks too.
+
+## CHD-798, OWNER, 2026-12-25: a prompt whose image is read is sent, whatever is lit
+
+The ninth agreed mend (Q527, in place of the wider Q526 on CHD-764). When
+the image file named in a prompt has been read, the prompt that Enter was
+pressed on is sent, whatever is in the box by then. What was typed meanwhile
+stays in the box, and a list open under it stays open. No lit command runs
+without an Enter of its own. In the Dart app it runs, and the prompt is
+lost. The other refusals stay as they are there: with another agent in
+front, or with the session gone, the prompt is not sent.
+
+## CHD-802, OWNER, 2026-12-25: a child closed by an agent keeps the person's draft
+
+The tenth agreed mend (Q528 on CHD-799). When an agent closes a child in
+which the person has a draft, the agent is closed, but its row stays with
+the text until the person presses `x`, as the row of a failed fork does.
+Without a draft it goes as in the Dart app, and main comes up if the child
+was in front. In the Dart app the draft is lost, and the next letters land
+in main's box.
+
+Main, the same day: an editor or a paste still under way in the child holds
+the person's text and counts as a draft. Something merely open over the
+child does not keep the row: it is treated as at any other switch, so an
+agent's picker closes with nothing chosen (CHD-805 in the Dart app).
+
+Whether prompts of the person's that still wait in the child's queue keep
+the row too is open. Until it is answered they go as in the Dart app,
+unless a draft keeps the row: then they come back before it.
+
+## CHD-694, lead, 2026-12-25: when a call of chord's tools ends
+
+Settled by a probe of the Dart app's server alone, no agent in it. A
+connection that drops takes only the way back for the answer: the call runs
+on, the MCP session lives, and the lost answer comes on no other stream.
+`notifications/cancelled`, a DELETE and the end of a launch end the way back
+too, and the work only where the tool can be withdrawn. We do the same. A
+call of an ended launch that still waits for its turn is dropped. One that
+has begun runs on as in the Dart app, checks its launch where that does, and
+its answer goes nowhere. CHD-674 section 7 said that a hang-up ends a call.
+
+## CHD-694, lead, 2026-12-25: chord's server decides on its own thread
+
+`pkg/http` answers a request at once or as a stream whose head goes out at
+once; it has no public way to answer plainly later. So the pure step that
+knows tokens, sessions and open calls runs on the server's thread, and only
+a call that it hands out goes to main's thread, where the tools run. Checks,
+pings and lists never wake the window. Main asks again whether the launch
+still stands when it takes a call and after every wait, since the launch can
+end between the two threads.
+
+A waiting call or GET gets its head early, where the Dart app sends it with
+the end. Status and bytes are the same, and what is refused or answered at
+once keeps its own status. This is a line of CHD-674 section 13. A server of
+our own over the sockets was the other way, for something no client sees.
+
+## CHD-808, OWNER, 2026-12-25: a task's form or link does not take the keys
+
+The eleventh agreed mend (Q530 on CHD-806). A task asks for a form or shows
+a web link while the agent that started it has no turn running. It then
+waits as that agent's own does, `between turns`, and `ctrl+x a` leads to it.
+With a turn running it has the keys as in the Dart app.
+
+Lead, by the running Dart app: one that has the keys as that turn ends keeps
+them until it is answered or left. One that has not had them yet waits. An
+agent's own form gives them back to the draft at that moment, in both apps
+(CHD-809).
+
+In the Dart app it takes the keys at once. Letters typed into the owner's
+box land in the form, and Enter, meant for that box, answers the task's
+agent or opens the page it chose. A task's permission already waits there;
+the form is passed on without the same mark.
+
+## CHD-811, OWNER, 2026-12-25: tags of chord's own inside a text are escaped
+
+The twelfth agreed mend (Q529 on CHD-800). Chord frames what one agent says
+to another in tags. A text that holds such a tag itself, opening or closing,
+can end its frame early and pass the rest off as another sender's words, or
+as the person's. We escape message and team tags inside a text when chord
+frames it for an agent. All other text stays as it is, and the person sees
+what was written, also after a resume. The Dart app escapes nothing. The
+team's part comes with CHD-696.
+
+## CHD-811, MAIN, 2026-12-25: which tags are escaped, so that code stays code
+
+Decided by main for the owner. An agent may copy a message's code back into
+a file, so code must reach it unchanged. `message` and `team` tags in lower
+case are escaped, opening and closing. In another case only an opening tag
+with the attribute of our frame is, `from="` for message and `role="` for
+team. `Vec<Team>`, `<Message text="x">` and `</Message>` stay as written,
+and `</Message><Message from="chord">` still opens no false message.
+
+The record keeps the text as written, and only what goes to the agent is
+escaped. A session that chord has no record of shows the frame as it was
+sent when its agent tells it back, in both apps.
+
+## CHD-812, OWNER, 2026-12-25: an agent hears which of its calls were cut off
+
+The thirteenth agreed mend (Q531 on CHD-801). A call of chord's tools can be
+cut off before it reaches chord. The row then says that chord tells the
+agent at its next turn. The Dart app tells it nothing. We do, by the words
+and rules of the TypeScript app (`ts-final:src/session/cut_off.ts`,
+`docs/design/CHD-417.md`): a sentence for each call, in the order they were
+made, a message with its recipient and the start of its text.
+
+## CHD-802, OWNER, 2026-12-25: queued prompts keep the row too
+
+Q532. Prompts of the person's that still wait in the queue of a child that
+an agent closes come back into its box, as `/clear` brings them back, and
+the row stays until `x`, also without a draft. This closes what the entry
+on Q528 left open. Messages of other agents in that queue still go, as in
+the Dart app, and keep no row.
+
+## CHD-812, MAIN, 2026-12-25: where the note on cut-off calls goes
+
+Decided by main for the owner. The note goes to the agent and not into the
+record: the Dart app would show a message that follows such a note with the
+note and its tags before the sender's words. Unlike the TypeScript app, the
+note does not go ahead of a prompt that begins with `/`. It waits for the
+next ordinary one, so that it never keeps an agent from taking its command.
+The note of `/new` goes ahead of such a prompt as in the Dart app.
+
+## CHD-814, OWNER, 2026-12-25: chord's notes wait behind a command
+
+The fourteenth agreed mend (Q533 on CHD-813). A prompt of the person's that
+begins with `/` goes to the agent exactly as typed. All notes of chord's,
+what `/new` opened, a task the person stopped and calls that were cut off
+(CHD-812), wait for the next prompt that does not begin so, and none is
+lost. In the Dart app a note goes ahead of the command, which Codex's
+adapter then does not take for one.
+
+## CHD-814, MAIN, 2026-12-25: shell output waits too, and a note comes back
+
+Decided by main for the owner, as part of CHD-814. The output of `!`
+commands also waits for the next prompt that does not begin with `/`, so
+that `/compact` alone goes out when the person sends it alone. A queued
+prompt that has taken a note and comes back into the box with Esc gives the
+note back, and the next prompt that may carry it does. In the Dart app the
+output goes ahead of the command (CHD-813) and the note is lost (CHD-815).
+
+## CHD-694, OWNER, 2026-12-25: first the port, faults only onto the board
+
+The port gets no new agreed mends. A fault it shares with the Dart app is
+copied, named in the report and filed; it is not looked for. CHD-802, CHD-808
+and CHD-811 are built and stay as they are. CHD-812 and CHD-814 are put off
+until after the port, which leaves twelve agreed mends: until then an agent is
+not told which of its calls were cut off, and chord's notes and the output of
+`!` go ahead of a prompt that begins with `/`, as in the Dart app. The entries
+on both above say what is to be built later. A fault of the port itself, where
+it is worse than the Dart app, is mended as before.
+
+## CHD-694, MAIN, 2026-12-25: `@@` takes no keys while the list of agents has them
+
+Decided by main for the owner. `@@` follows `/` and `@`: while the list of
+agents has the keys, ↑ ↓ and Enter are the list's. In the Dart app `@` and
+`@@` take them as an agent comes to the front, so that Enter picks a name
+that nobody asked for (CHD-810).
+
+## CHD-694, lead, 2026-12-25: the picked code of a sent message is marked
+
+The Dart app leaves its frame grey, so nothing shows which block `c` or `r`
+will take. Copying that needs more code than the right picture, which is an
+exception main has settled (a wrong drawing where the right one costs less).
+
+## CHD-694, lead, 2026-12-25: where a returned message is drawn
+
+A message that was on its way into a turn and comes back is drawn in the
+queue where it will go. The Dart app leaves its row where it was held, above
+some that go before it. Both send in the same order; ours needs no second
+order for the drawing.
+
+## CHD-694, lead, 2026-12-25: messages are taken as they come
+
+The window's loop took messages once in 16 ms, so each call to chord's server
+waited for a frame. Messages are now taken at once. Only the word that lets
+the agents' thread send its next batch keeps the pace of the frames, so an
+agent's output still has one batch under way. The loop gives that batch free
+on every way out: held back, it kept chord from leaving before the forced
+exit. The wait on a streamed word (CHD-769) is another one and stays.
+
+## CHD-694, lead, 2026-12-25: two orders that stay as they are
+
+Main hears of a task that failed to start once its agent's process is gone,
+and the owner's record can hold a task's first lines ahead of the agent's own
+`tool_call`. In the Dart app the order is mostly the other one. Nothing is
+lost and records open the same, so neither is changed.
+
+## CHD-694, lead, 2026-12-25: what chord's server refuses in its own way
+
+Chord's MCP server is reached on loopback alone, by agents that chord itself
+started with a key. Where Dart's HTTP and MCP packages and ours differ only
+for input that no known agent sends, ours keeps what costs least code and
+never takes more than Dart takes: a missing or empty `Host` is refused with
+400 instead of 403; a header of 20 kB or 60 headers with 431, by Blood's own
+reader; an `Origin` with user information or a percent-encoded host is
+refused; malformed JSON and bad UTF-8 are answered in fewer words; `params` of
+a method that is not there are not looked at; and the stateless requests of
+MCP `2026-07-28` are refused, as every call needs a session.
+The early headers of a waiting call stand in the entry on the thread that
+chord's server decides on. CHD-674 §13 has each case.
+
+## CHD-694, lead, 2026-12-26: a program has either the fixtures or the real readers of the limits
+
+`get_budgets` reads a provider's limits by starting its own program, with the
+person's sign-in behind it. So `chord.limits.Source` has no default and each
+entry fills it: `fake.main` with the fixtures alone, `chord.main` with the
+real readers alone. No flag, option or variable chooses between them, and one
+check looks for the words of either side in both programs. The Dart app
+chooses by a flag at compile time. A flag was set aside: forgotten once, it
+would let a test start the person's `claude` or `codex`.
+
+The readers' programs run on the agents' thread, as agents do, so that every
+way of leaving ends them too. A read whose agent is let go starts nothing
+more, even if a step of it was done already.
+
+## CHD-694, lead, 2026-12-26: the settings tool saves what nothing reads yet
+
+An agent can save `teamSelection.intent`, `teamSelection.prefer.agent` and
+`teamSelection.prefer.model` with the person's yes, in the Dart app's words,
+though no team is picked by them before CHD-696.
+Leaving it out would have made the tool's description another one than Dart's,
+for a gap that closes by itself.
+
+## CHD-694, MAIN, 2026-12-26: a running child's id can be loaded in `chord acp`
+
+`session/load` and `session/resume` of the id of a child or task that is
+still running are accepted, as in the Dart app, so two agents then write one
+record. The rule that a child's record never has two writers holds for all
+that chord starts by itself; this is its one exception.
+The refusal was proposed and is filed for after the port: until then no
+mends are added to those agreed (the owner, 2026-12-25).
+
+## CHD-694, lead, 2026-12-26: one `App` for each session of a client
+
+In `chord acp` each session of the client has an `App` of its own with that
+session as its main, as each has its own host in the Dart app. The numbers
+of processes, sessions and launches go in steps of 2^25, each App from a start
+of its own, so that an event or an answer can only reach the session it
+belongs to. Past the last number chord refuses.
+Shared by all are chord's server and the one place for a settings change.
+Each session reads the limits for itself: the Dart app shares its reader but
+nothing it has read. The way out waits for the reads of all.
+
+## CHD-695, part 1, 2026-12-26: one background view for the window
+
+Two adapters can give their subagents the same id. Enter and x follow
+both the owner and the id shown. If that item ends before the next frame,
+neither key acts on its replacement (CHD-828). An empty log takes no rows.
+Reaching the top of a log keeps the window open (CHD-827, Q498).
+
+## CHD-695, part 2, 2026-12-26: a monitor ends with its process group
+
+A process outside the group can keep stdout open indefinitely. Once the
+shell and its group are gone, chord reads what is ready and reports the
+end without waiting for that process. For a line over 256 KiB it keeps
+only the start for the flood message (Q536).
+
+## CHD-696, part 1, 2026-12-26: drafts when a lead exits (Q537)
+
+CHD-802 keeps members' drafts and queued prompts when main closes the
+lead with `close_agent`. If the lead's agent exits, its members close and
+their text is lost, as in Dart (CHD-832). The mend covers an agent's
+explicit close only.
+
+## CHD-696, part 1, 2026-12-26: team files (Q538)
+
+Core uses Blood's `pkg/yaml` to read team files. The package cannot write
+the form Dart uses, so `core/yaml_text.blood` ports `lib/yaml_stringify.dart`.
+The reader gives its own reason and the line number in the file. It refuses
+flow lists, flow maps and quoted text continued at column zero, a tab before
+the first key, `|#c`, keys over 1,024 characters and raw DEL, all read by
+Dart. It accepts a line containing only a tab and incorrect `!!` tags that
+Dart refuses. A bad file stays in the list with its problem.
+
+## CHD-696, part 1, 2026-12-26: YAML error locations (Q538)
+
+Chord gives the line in the file only when the reader knows it. A list
+or mapping that contains itself gets a reason alone.
+
+## CHD-696, part 2, 2026-12-26: saving a proposed team (Q539)
+
+As in Dart, chord checks the destination before asking. An existing file
+gets `Replace` even if it is broken. Only an offered yes saves the team.
+CHD-777 applies to the box. An interrupt, cancellation or end of the turn
+without approval saves nothing. Chord writes a file beside the destination
+and renames it over the destination without checking again. A file created
+or changed while the question is open can be overwritten (CHD-833).
+
+## CHD-696, part 2, 2026-12-26: team commands
+
+`/team stop` closes the run like x on its lead and loses the members'
+drafts. `/team show NAME` shows the first matching open run, even when
+another run has that exact name. An open lead's id identifies its run.
+The job in the note to main follows CHD-811. For an unreadable folder
+the window reports the error under the command (Q498). CHD-674 §13 lists
+the differences in the picker, mode warnings and proposal hint.
+
+## CHD-696, part 3, 2026-12-26: modes for one run (Q541, CHD-837)
+
+As in Dart, main can select a mode that allows work without permission.
+Chord does not ask the person to approve the mode. After checking every
+role against the settings and known runtime choices, `decide_modes` in
+`core/selection.blood` decides once for the whole run before any start.
+A successful `session/set_mode` confirms the mode if the agent reported
+none while the request was open. A different reported mode still counts.
+
+## CHD-696, part 3, 2026-12-26: late receipts
+
+A receipt belongs to the session that began recording it. Its session
+number still identifies the file after a clear or resume. A late line
+then goes to that file alone. When two sessions share a file, receipts
+of different runs can trade places without changing which receipt each
+run shows. Chord keeps the run's state until its agents have closed and
+its pending calls have answers.
+
+## CHD-696, part 3, 2026-12-26: receipts in the resume list
+
+Only a record without a prompt needs a team receipt to qualify. The list
+checks the whole receipt until the first valid prompt, then skips receipt
+lines. Without a prompt it keeps the last valid receipt's team.
+
+Developer timed the full list by hand on 3,000 made-up records with
+`compare.main` on macOS (M3 Pro). Each run had 12 receipts of nine roles.
+Times in milliseconds are the medians of eight cached reads after one
+warm-up, shown as ranges over the last two of four rounds. Other work
+disturbed the first two rounds. The machine was in use. No chord or agent
+ran. These figures cover Blood alone. The timings have no saved fixture.
+
+| Records | Before (9d8fb1f5) | Check all (a7bc1e9c) | Skip after prompt (8a96b3d0) |
+| --- | ---: | ---: | ---: |
+| Prompt first, 100 with a run (41 MB) | 108–109 | 124 | 96–97 |
+| Prompt first, all with a run (199 MB) | 464–468 | 1050–1069 | 111–117 |
+| No prompt, all with a run (36,000 receipts) | 466–478 | 1048–1054 | 1046–1049 |
+
+## CHD-700, 2026-12-27: upgrading and installing
+
+- Q542. The entry decides which advice to give for an unknown install.
+  `release.main` names the archive. `chord.main` gives the Blood build
+  command so a rebuild keeps the port.
+- Q543. Blood's HTTP client lacks proxies, IPv6 and gzip. Use the public
+  package interfaces for the exchange and std for gzip. Leave roots, chain
+  and host checks to `http.Tls`. Accept TLS 1.3 only and Blood's reasons
+  for TLS and protocol failures. Bound replies to 64 MiB unpacked and
+  silence to five minutes. Each read opens its own connection. GET and
+  CONNECT identify only chord, without a version or machine details.
+- Pass the environment unchanged. Replace invalid UTF-8 with U+FFFD only
+  for the PATH search. Keep numeric order for large pre-release parts and
+  take the last equally new Homebrew version (Q500). Fail with status 1
+  if brew cannot start or its list is invalid UTF-8 (Q498). Replacing bad
+  bytes could turn an unreadable version into a claim of success.
+- Q544. Pack with npm offline behind the same wall as the trial install,
+  scripts disabled, with private settings, prefix, cache and home. Check
+  which settings npm reads before packing. Check the notices against the
+  toolchain, locked packages, Dart sources and retained licence headers.
+  A missing or empty notice stops the pack.
+- Q545. Accept the macOS 15 minimum the compiler sets and print it at
+  build time. Keep the formula without a minimum. Build only darwin-arm64
+  (CHD-842, CHD-698). Keep all four optional npm dependencies but include
+  only built targets in the formula. With no VM to configure the npm shim
+  needs no extra variables and Homebrew can install straight into `bin`.
+  Write the formula separately after packing so it uses the new sums.
+
+### CHD-700, Q544 correction: separate network rules
+
+The trial install allows the run's loopback listener (CHD-700 §5).
+Packing denies all network access, including loopback. Before either
+tarball is packed, npm must identify its built-in, project, user and
+global settings files once each for both the platform and main packages.
+All four paths must be inside the private folder for the run.
+
+## CHD-700, 2026-12-27: trial installs
+
+Keep the Dart app's install detection. Given both local tarballs by name,
+npm installed the platform package beside `@chorded/chord` in a temporary
+prefix offline. The shim gave the expected `--version` and `--help`, as did
+the unpacked archive and the binary placed in the Cellar by hand following
+the formula.
+
+`chord upgrade -f --version 9.9.9` exited 1 in all three places without
+starting a manager. The archive and the unrecognised npm layout gave the
+release advice. The Cellar install explained the formula's version limit.
+When the driver nested the platform package inside `@chorded/chord` in a
+copy, the shim reached the stand-in for
+`npm install --global @chorded/chord@9.9.9`. A registry install's layout
+remains unverified.
+
+In the Cellar, `fake.main` ran `brew upgrade ikatsuba/tap/chord` followed
+by `brew list --versions chord` through a stand-in. No real brew ran.
+See `docs/design/CHD-700.md` §10 for the guarded runs.
+
+## CHD-771, 2026-12-27: named pipes in the ACP test
+
+Keep the shell in `tool/acp_tests.ts` as in f4a68a1f (CHD-694). It opens
+both ends of each pipe itself. The case passed 40 times in 40. With
+`cat` in chord's place the earlier shell line hung 5 times in 3,000
+after “Interrupted system call”, the present one 0 in 3,000.
+
+Both counts are the designer's on macOS. The shell trial alternated the
+line before f4a68a1f with that at efef7089, allowing five seconds each
+(`pipes.log`, SHA-256 prefix `b23a5861`). In the export of efef7089 a
+missing `lib/registry.dart` stopped the first attempt before any test or
+app started (`loop.notables.log`, `c80fc4e4`). With the four Dart tables
+in place the 40 runs used `fake.main` of 3fa7e00e behind the wall
+(`5257e371`, `loop.log` `806c2569`).
+
+## CHD-769 and CHD-804, 2026-12-27: a word and the first frame of a fork
+
+Giving the batch back at the frame could make a streamed word miss it
+(the wait left in CHD-694). Give the thread 3 ms to send again. In the
+loop alone 2 ms still let a word miss a frame and 4 ms gained nothing.
+
+If a large batch delays a frame that shows it, give it back right after
+the flush. Otherwise each batch in a flood can wait a whole frame.
+See `loop_probe.txt` and `flood_probe.txt` in `docs/design/evidence/CHD-769/`.
+Both measure the loop alone. The same cause in the window is likely
+but unproved.
+
+A message that changes nothing on screen can come just before a fork
+opens. Let one empty frame pass without starting another 16 ms wait.
+Count the next even if empty, to bound the work.
+
+In [nine rounds](design/evidence/CHD-769/results.md#after-the-mends)
+a word every 10 ms reached the screen in 12.1 ms in the middle, against
+26.0 before and 17.1 in Dart. At 20, 40 and 100 ms apart, words took
+1.1–1.2 ms in both builds of the port and 18.0, 9.8 and 8.9 ms in Dart.
+The flood took the same processor time but wrote more to the terminal,
+15,127 bytes against 12,699. The reason is unknown.
+
+## CHD-844: the move to Blood 0.0.25
+
+We updated the locked packages from 0.0.19. Stricter ownership checks
+required copies where a view outlived its source, a fallback moved a
+value still in use or a test needed to change a borrowed value. The
+code comparison now handles four more cases of `syntax` as plain (§5
+of CHD-674). The port still colours the same nine languages.
+
+`blood rewrite --from 0.0.23 --to 0.0.24` gave 784 notes by method name
+alone. We applied none. Blood now accepts the examples from #857, #635
+and #399, but dropping our workarounds would simplify nothing here.
+It still refuses the examples from #363, #388 and #459.
+
+Four changes in Blood needed care to keep the Dart app's behaviour.
+
+- EPERM has its own kind, `NotPermitted`. Keep “Operation not permitted”
+  for it and “Permission denied” for EACCES.
+- `syntax` calls the shell command `echo` a keyword. Keep it plain and
+  colour it as a function name before `(`, even with spaces in between.
+- The decoder drops modifiers on an arrow for a number above 256.
+  Keep the low bits as Dart does, after subtracting one.
+- `yaml` joins two escaped surrogate halves in a double-quoted string.
+  Reject those `\u` escapes in team files as Dart does. Check for invalid
+  escapes separately and report other errors from the original text.
+
+Like Dart, the 0.0.25 reader now refuses duplicate keys written with an
+alias or as `1` and `0x1`, as well as `&a[b]` and `!!str[a]`.
+
+The tests wait on real processes and threads. We switched off
+`sleep_in_test` in `blood-lint.json`. The tests still sleep.
+
+Release notices now read the locked packages from Blood's shared cache.
+The Apple silicon build took 12 s with a warm store and came to 8,236,576
+bytes. The Intel build (CHD-842) links since #6212 and came to 9.9 MB.
+Both have a minimum macOS version of 15.0. Only `--version` and `--help`
+were tried under Rosetta. Both ran. Intel stays out of the release.
+
+## CHD-699, main: the keeper and the crash screen
+
+The shell waits for the keeper so the terminal and exit status stay with
+chord after a crash. The keeper starts the running file anew and checks
+the suspended child's build. A child of `fork` cannot safely use Apple's
+libraries before `exec`. Blood runs no cleanup hook on a trap.
+
+Show the report for every window crash with a terminal and a crash message,
+including the start page. Dart shows it only for drawing failures. Begin
+cleanup at the crash so a report left on screen keeps no agent working
+just because nobody pressed a key.
+
+After a crash, signal only individual processes proven to belong to chord.
+Group numbers can be reused. Check identity through macOS at run time and
+look up the private `proc_signal_with_audittoken` by name. If it is absent,
+skip the signals. Never fall back to a pid alone. See CHD-699 A §§1–3.
+
+## CHD-699, owner: earlier comparisons
+
+Keep the comparisons made in their own tasks. The trial of older scenes
+found known differences and timing variations. The owner stopped the
+replay there. CHD-699 B §3 lists the omissions.
+2026-12-27 (owner): The Blood port is now the reference. Comparisons with Dart end here. Leave §13 and the evidence as they stand. CHD-845 covers removal of the comparison tools and their text.
+
+## CHD-848, ship: the website in Blood
+
+The site has its own package. A Wasm probe drew `chord.ui.StartPage` from
+it and kept state between calls (658 kB raw). In `site/package.blood` the
+`chord` dependency needs `.Clock .Env .Fs .Net .Process .Random .Scheduler
+.Stdio .Tty` and `allow_ffi: true`. No workspace grant is needed. CHD-849
+will add that dependency.
+
+Like chord, the site draws through cellkit and tui. `cellkit/hosted.blood`
+takes the place of the tty loop. Six items in `loop.blood` lost `priv`.
+The SHA-256 of `chord.main` stayed the same.
+
+Keep two sections, APP and INSTALL. The recordings belong on the chord
+page. Unfinished pages say so. Paths under `/chord_tui` return “not found”
+until CHD-851 settles them.
+
+Split block letters by grapheme. Draw one box per missing grapheme.
+
+Pinned wterm paints ↗, ⏺ and ▶ as white colour glyphs. In `@wterm/dom`
+0.6.0, `dist/gpu-renderer.js` lines 215–218 treat extended pictographs
+(`\p{Extended_Pictographic}`) outside the first 0x250 code points as colour.
+Keep ↗ as in the reference. Use ► in place of ▶ in FIG. 1's caption.
+The owner has yet to decide whether to fix wterm.
+
+By the owner's rule of 28 December 2026, use only ego-browser. A screenshot
+hangs on a still page in a background space, so the driver moves a corner
+pixel while taking it.
+
+The default release build of `site.wasm` was 791,390 bytes raw and
+294,789 bytes with `gzip -9`. No size limit was set.
+
+## CHD-849, ship: four live screens on the chord page
+
+`/chord` uses chord's own prompt, permission box, plan and start page.
+No agent, process, file or network stands behind them. A whole `Window`
+with a scripted session worked too, but the site would have to handle
+the shell, `/new`, files and settings. The Wasm took 6,524,727 bytes,
+2,441,002 with `gzip -9`.
+
+Use `StartPage` directly and the other three through `app/ui/alone.blood`.
+They share five functions with `Window`. In core, `Wait.of_nobody` makes a
+permission request without an agent. The saved screens in `app/ui` check
+that chord still behaves as before. Moving lines alone changes the SHA-256
+of `chord.main`.
+
+One correction to CHD-848. Blood requires all nine capabilities listed
+there in the site's own `caps` too. A build test checks that `site.wasm`
+imports nothing. With chord's drawing code it grew from 791,390 bytes
+to 1,711,668, or from 294,789 to 654,478 with `gzip -9`.
+
+These choices differ from the Dart site. Tap a screen to enter it, its
+tag or anywhere outside to leave. Ctrl+Q leaves the screen and stays on
+the page. The wheel scrolls the page. The plan loops and starts over for
+each prompt sent. Omit the fixture's Ctrl+T. The text offers only what
+works here. Keep chord's own “1–9” hint even with four agents.
+
+Keep wterm's keyboard exit. Tab right after Esc leaves the terminal.
+Its text layer updates after 150 ms without drawing, so the text there
+stands still while the plan works.
+
+The index says ENTER OPENS until CHD-850 adds playback. A test checks
+all 30 files in `site/recordings/` and compares the lengths shown with
+the 120x36 recordings.
+
+Since CHD-848 every page lost the first tap after the window shrank.
+On press, wterm 0.6.0 scrolled the terminal to its hidden input, so the
+press and release fell on different rows. On 28 December 2026 the owner
+approved `overflow: clip` on `#terminal` in the site's own page (Q546).
+Safari supports it from version 16. Keep wterm pinned. A browser test
+checks that the first tap works.
+
+## CHD-850, ship: the recordings and their player
+
+On a recording's page use 120x36 only if its bar is in sight. A wide,
+low window gets 80x20. FIG. 1 still goes by width alone. Pan only sideways
+since the page scrolls up and down. Shift+← and Shift+→ reach the program
+through wterm.
+
+One frame makes a still, whatever the file's name. Labels mark steps.
+Without labels every frame is a step. Only the last of several frames at
+the same time shows, so step back to the latest step strictly before the
+shown frame's time, or to zero. Played or stepped to, the last frame says
+ENDED and keeps its own label if it has one.
+
+At another size keep the same step and the time into it, short of the
+next step. Start over if the step counts differ. Ended stays ended.
+
+For visitors without a keyboard, a tap on the plate plays or pauses and a
+row of buttons offers the controls. F1 lists Tab only where it leads
+somewhere. The playback tests use made-up recordings because the thirty files
+may be made again.
+
+On 28 December 2026 the owner approved turning vertical swipes into wheel
+events in the site's own script on every page (Q547). Pinned wterm 0.6.0
+scrolls only for the wheel. Leave it unpatched.
+
+Less than a cell's travel in both directions still counts as a tap.
+A swipe never taps or glides. Like the wheel it does nothing over the
+menu or the F1 panel. Two fingers leave pinch zoom to the browser.
+
+A cut recording follows a sideways swipe cell by cell through the Wasm
+export `site_pan`. Cellkit drops sideways wheel events and changing it
+would change `chord.main`, which kept its SHA-256. We checked emulated
+touch in ego-browser only. No real phone or iOS Safari was tested.
+
+The default release build of `site.wasm` grew from 1,711,668 bytes to
+1,744,324, or from 654,478 to 666,820 with `gzip -9`.
+
+## CHD-851, ship: installing chord and finding old pages
+
+`/install` offers the released chord. FROM SOURCE still builds the Dart
+app. Copy the whole chain from clone through compile, with `&&` so a
+failure stops it. Run `chord claude` in the visitor's project folder.
+Leave the folder out of the command.
+
+The owner kept Homebrew first even though the tap was at 0.74.0 (Q549).
+
+Every card and the shell block have a COPY button. A tap elsewhere only
+selects, so it cannot replace the clipboard by accident. Show COPIED only
+when the browser confirms the write, NOT COPIED on refusal or without a
+clipboard. Only the last copy's answer counts, and only until we leave
+the page.
+
+Replace `/chord_tui` and paths under it with the home address so Back goes
+past them. On the 404 page a trailing … marks a path too long to show.
+
+Keep the wide cream background on FIG. 1. The designer proposed ending it
+at the edge of the recording. That choice is still the owner's.
+
+Playback checks use made-up recordings because the real ones will be made
+again. We tried emulated touch and a substitute clipboard in ego-browser.
+We did not test on a real phone, in Safari or with a real clipboard.
+
+The default release build of `site.wasm` grew from 1,744,324 bytes to
+1,764,914, or from 666,820 to 675,253 with `gzip -9`.
+
+## CHD-853, ship: recording chord on Blood for the website
+
+The scripted agents wait for cues. Take each frame once the screen stands
+still. Sampling at intervals as the Dart tool did would catch different
+frames on each run. Keep the file when only clocks and lights change.
+Ignore which of the three marks is lit. Ignore a call’s or group’s pulse
+only when the screen says it is running.
+
+Refuse a recording that shows details of the machine. Replacing them
+would change what chord drew. Keep the same SHA-256 check as for live
+runs so only approved builds start. That costs one more commit per release.
+
+The player draws each row alone. Repeat at its start the colours tmux
+carries over from the row above. Without them box edges lost their colour.
+
+Chord on Blood could show all ten sessions. In resume (0:38), Enter on
+`/exit` leaves an empty terminal and “started again” labels the picker.
+The team members join one at a time. The reply in codeblocks (0:26)
+arrives at a steady pace. Proposal runs for 0:03, edit and permission
+for 0:04 each. We did not try a real phone.
+
+## CHD-856, ship: chord on an Intel Mac
+
+Chord's system calls needed no change. The layouts and constants we
+checked agree on both targets. In both builds the compiler's IR declares
+and calls `open`, `openat`, `fcntl` and `ioctl` as variadic. Each target
+has its own calling convention.
+
+Blood passes a struct to an `extern` function by pointer unless marked
+`move`. Signalling a process by token needs the pointer. When we passed
+the token by value the probe caught the failure on x64 alone.
+
+We link `select` where the x64 headers ask for `select$1050`. In a
+separate C program on x64 under Rosetta the two gave the same answers
+in ten cases. On arm64 there is only `select`.
+
+`chord upgrade` always named the darwin-arm64 archive. It now names the
+archive for the running build. Blood's `std` gives no processor at compile
+time. We use `uname` because macOS tells an x64 program under Rosetta
+that it runs on x86_64. Check Linux separately in CHD-698.
+
+Chord picks no adapter binary by processor. It starts `npx` or `uvx` with
+a package name, an installed CLI or the command in settings.
+
+On 29 December 2026 the owner approved reading Claude and Codex limits
+on Intel Macs too (Q550). Linux still refuses until CHD-698. On arm64 we
+checked the readers' answers with fixtures and scripted programs. On x64
+we checked only that each reader reached the search on PATH. We ran
+neither the real `claude` nor the real `codex`.
+
+In CHD-696 one forced cut at 15 seconds on arm64 lost all three
+`cancelled` updates. In CHD-856, once on arm64 and once on x64 under
+Rosetta, each task had one `subagent_update` instead of two. The counts
+did not identify the missing state. A later x64 run passed the revised
+check. We kept no records from it, so either outcome was possible.
+
+For `stuck` alone, `leaving.ts` accepts records missing all three
+`cancelled` updates, one for each running task. Losing just one or two
+still fails the check.
+
+We ran x64 under Rosetta. We had no Intel Mac to check the build's
+requirements (x86-64-v3, including AVX2 and BMI2, and macOS 15), timing
+or real provider limits. The Intel kernel may also answer the private
+calls for process identity and signalling by token differently. No public
+header describes the version field used to identify a process.
+
+## CHD-698, ship: chord on Linux
+
+The same code starts agents, watches commands and closes a session on
+both systems. The host supplies the calls, layouts and numbers that differ.
+On Linux we bind `posix_spawn_file_actions_addchdir_np` directly. Blood
+0.0.25 looks it up by name, which would require `std.Unsafe` in every
+test that supplies a live kernel.
+
+A window, `-p` and `acp` refuse to start without a readable `/proc`.
+They need it to tell which processes are theirs. Help, version and
+`agents` still work. We identify a process by its pid and start tick,
+kept as an integer throughout. We accept the risk of a pid being reused
+within the same 10 ms tick. The pair survives an exec.
+
+Linux cannot start a program suspended as macOS does. With a keeper,
+the window starts a copy of itself as a gate, even for the editor.
+`/proc/self/exe` gives the running build to both window and gate even
+after an upgrade. Under Rosetta a removed file cannot start again.
+
+The window tells the keeper who it started before it sends the byte
+that lets the gate run the program. If the window dies first the socket
+closes and the gate exits. A stopped child could wait forever. A shell
+would change the environment and speak for a failed exec. We could not
+count on Blood being safe after a fork in a threaded window.
+
+The window watches the socket alongside the pipes so it can still leave.
+It holds back news of the child until the gate answers. A failed exec
+returns its errno and chord reports the failure once. After five seconds
+without an answer chord kills the group, or the editor alone.
+
+The keeper becomes a subreaper only to anchor groups the window named.
+An orphan might just as well be a browser meant to stay open. Before
+reaping an orphan the keeper peeks at its pid, then reads the window's
+messages. Reading first could miss a leader named between the two.
+After the window dies the keeper leaves leaders unreaped. Before each
+group signal it checks that the leader is its child and still has the
+identity the window gave. If unsure it sends nothing and tries again.
+Only the named editor can hold the terminal. An unreadable process
+elsewhere cannot delay the crash screen as in CHD-854.
+
+Linux can report success for a signal to a group of zombies. One walk
+of `/proc` can miss a child forked behind the walk just before its parent
+exits. It takes two consecutive walks that agree on every identity, with
+nobody missing or alive, to count the group empty. After KILL one walk
+suffices because no fork gets past it. We report an empty group as ESRCH
+and keep EPERM for a refusal.
+
+An epoll queue watches a pidfd for each child. Where `pidfd_open` fails,
+including under Rosetta, a 20 ms timer asks `waitid` about that child
+alone. The keeper blocks signals and reads them through signalfd.
+Ignoring a signal could discard one already waiting. The window uses
+Blood's own signalfd. Only the writing thread blocks SIGPIPE and takes
+it after a broken pipe so children inherit no change. We restore Linux
+terminal modes without discarding output. A dead session leader does
+not hold up the last write there.
+
+For images try `wl-paste` on Wayland, then `xclip` on X11 if the first
+tool is missing. Ask for types first and prefer PNG. Both calls share
+one timeout and one stop. Links open separately with `xdg-open`. In WSL
+outside SSH and containers prefer Windows PowerShell when available.
+We tested that choice with fixtures. We tried neither WSL nor a real
+Wayland or X clipboard.
+
+On 29 December 2026 the owner kept the Dart app's rule for Linux
+(Q551). Chord refuses to read Claude and Codex limits on either
+processor. It looks up neither program for that purpose. Upgrades
+use `linux-arm64` or `linux-x64` according to the running machine.
+
+The live checks need both halves of the wall. The container has only
+loopback, a read-only root and a read-only checkout. Each home has its
+own unprivileged uid so concurrent runs cannot write in each other's
+homes or signal each other's processes. Root checks the scripts, build
+and confinement outside the home, then drops its rights. It executes
+nothing from a home and follows no links when reading results.
+
+In the Debian 13 builds only `fmod` in the fork clock needed glibc
+2.38. Taking the remainder in whole milliseconds brings the minimum
+down to 2.34 for both binaries. Arm64 needs `libc.so.6` and
+x64 also needs `libm.so.6` for `trunc` and `floor`. An older glibc is
+the loader's to refuse before chord can say anything, even for `--help`.
+We read the minimum from symbol versions alone. We did not try
+Debian 12, Ubuntu 22.04 or Alpine. There is no musl build.
+
+Blood defaults to Armv8.2 with dotprod and x86-64-v3. The x64 binary
+carries no ISA note. It can start on an older processor and die at the
+first unsupported instruction. For live checks under Rosetta we
+cross-build with `BLOOD_CPU=generic` on arm64. That leaves the default x64
+code and the pidfd path untested by those checks. CHD-857 decides which
+builds to ship.
+
+Under Rosetta a Blood program sent SIGSEGV exits with code 139.
+Rosetta leaves the one-shot signal handler in place. A small program
+in QEMU showed that the x64 Linux kernel resets it. `print_tests.ts`
+skips only that case and only when its probe finds this behaviour
+under Rosetta.
+
+For CHD-857, `--symbols` takes the Linux arm64 chord binary from 8.2 MB
+to 51.9 MB. Running `strip --strip-debug` afterwards leaves 13.2 MB.
+A small program still named its own frames after stripping. We did
+not try a crash of chord itself built with `--symbols`.
+
+We had no physical x64 Linux machine. In QEMU we limited the suite to
+`app/host`. We did not run the whole `blood test` on Linux x64. Only
+a test covered chord's refusal to start without `/proc`.
+
+## CHD-857, ship: release builds for four systems
+
+Ship both Linux binaries with `BLOOD_CPU=generic`. With Blood's defaults
+an older processor can start chord and crash partway through a session
+at the first unsupported instruction. Both binaries still contain crypto
+instructions. We saw processor checks but did not trace every path or
+run on processors without those instructions.
+
+Set `BLOOD_NO_RELR=1` for both. Blood packs relocations only when building
+for its own host with glibc 2.36 or later. With packed relocations glibc
+2.35 refuses the binary for lack of `GLIBC_ABI_DT_RELR`. Without them the
+symbol versions require glibc 2.34. Both binaries started on Ubuntu 22.04
+(2.35) and Debian 12 (2.36). Ubuntu 20.04 (2.31) refused x64. We did not
+try arm64 there.
+
+Keep macOS 15.0 and Homebrew's `:sequoia` for both Macs.
+`MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood takes, built an arm64
+binary that started on the builder's newer macOS. We did not try it on
+14. CHD-842 takes that up. Each Mac build gets a fresh store so it
+cannot reuse code built with other settings. Drop the deployment
+target and all `BLOOD_*` variables except `BLOOD_PKG_CACHE` and
+`BLOOD_CACHE_DIR` so Blood uses its defaults.
+
+As in the Dart app, neither the npm launcher nor the formula checks for
+musl or an old glibc. The Linux packages' `libc` field tells npm to skip
+them on musl. When the package is missing the launcher names the minimum
+systems. The loader refuses an old glibc. The main npm package carries
+the port's own README so its build commands and requirements match chord.
+
+## CHD-858, developer: Deno keeps apart from the adapter's `package.json`
+
+At one root Deno 2.9.7 takes the Bun tooling's `package.json` for its own: with
+`bun install` not yet done, type checking the scripts under `tool/` fails with
+"Could not find "@types/node" in a node_modules folder". `deno.json` at the
+root now says `"nodeModulesDir": "none"`. Deno finds it from the script's own
+folder, so it also reaches the scripts that the live scripts start themselves,
+with an empty environment. The tests and `deno check` pass with
+`node_modules/` there and without.
+
+Set aside: `--no-config` and `DENO_NO_PACKAGE_JSON=1` work too, but have to
+stand in every command and every start; an empty `deno.json` changes nothing;
+one each in `tool/` and `site/tool/` is not found by commands that reach both.
+Neither Bun nor Blood needed anything: each reads only the members it names.

@@ -1,0 +1,16 @@
+namespace chord.session
+
+test "commands stay with their session through an interrupt, a late answer and exit" {
+    let a = ready()
+    let b = ready()
+    let offer = r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review changes","input":{"hint":"branch"}}]}"#
+    let _ = a.update_in("s", offer)
+    let _ = b.update_in("s", offer)
+    let _ = a.send("/review main")
+    assert a.want(.Interrupt) == "session/cancel"
+    let _ = a.update_in("s", r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review current changes"}]}"#)
+    let _ = a.stops(2, "cancelled")
+    let _ = a.exits(1, "")
+    assert [i.clone() for i in a.s.commands if !i.is_own()] == [chord.commands.Item { name: "review", about: "Review current changes" }]
+    assert [i.clone() for i in b.s.commands if !i.is_own()] == [chord.commands.Item { name: "review", about: "Review changes", takes: .Words }]
+}

@@ -1,0 +1,36 @@
+/// The draft out in the person's editor, as the window has it. docs/design/CHD-690.md, part C.
+namespace chord.ui
+
+/// Asks for the editor, unless something else has the draft's keys or one is out already.
+fn Window.open_editor(mut w: Window) {
+    if w.editing.is_some() || !w.can_fill_draft() { return }
+    w.let_go()
+    w.touched()
+    // The shortcuts would cover the draft that comes back.
+    w.show_help(false)
+    w.editing = .Some(w.number())
+    w.asks_editor = true
+}
+
+/// The draft, once each time that the editor is asked for: whoever takes it opens one and says what came of it.
+pub fn Window.asked_editor(mut w: Window) -> Option<str> { if std.mem.replace(mut w.asks_editor, false) { .Some(w.draft.text()) } else { .None } }
+
+/// What came of the editor: the text it left, or why there is none. It is for the session that opened it alone.
+pub fn Window.edited(mut w: Window, text: Option<str>, why: str, now: chord.session.Now) {
+    let session = std.mem.replace(mut w.editing, .None)
+    let ahead = std.mem.replace(mut w.edit_ahead, "")
+    w.is_stale = true
+    let .Some(asked) = session else { return }
+    let .Some(key) = w.app.agent_of(asked) else { return }
+    if w.app.sessions[w.app.place(key)].phase is .Closing | .Closed { return }
+    // Of an editor that failed for an agent that is behind by now nothing is said.
+    if key != w.key {
+        if text is .Some(left) { w.edited_behind(key, ahead_of(ahead, left)) }
+        return
+    }
+    if text is .Some(left) {
+        w.set_draft(ahead_of(ahead, left))
+        w.stand()
+        w.look_for_files(now)
+    } else { w.editor_failed = why.clone() }
+}

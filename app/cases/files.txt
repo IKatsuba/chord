@@ -1,0 +1,237 @@
+case 1
+ [".gitignore","b*"]
+ []
+ []
+ []
+ nothing
+ nothing
+ nothing
+ nothing
+ agent ["",""]
+case 2
+ ["q?","build/!x","build/-","docs/.github","docs/.gitignore","docs/abc","node_modules/q?"]
+ []
+ []
+ ["build/-"]
+ agent ["\n","a"]
+ nothing
+ file [" ","d"] [" @lib/a.md "," @lib/a.md "] [" @\"a b.md\" "," @\"a b.md\" "]
+ file ["﻿,﻿ ","mlib"] ["﻿,﻿ @lib/a.md ","﻿,﻿ @lib/a.md "] ["﻿,﻿ @\"a b.md\" ","﻿,﻿ @\"a b.md\" "]
+ file ["x y ","aA"] ["x y @lib/a.md \naax y","x y @lib/a.md "] ["x y @\"a b.md\" \naax y","x y @\"a b.md\" "]
+case 3
+ [".env",".gitignore","ab/main.dart","ab/a/.env","ab/a/.github","ab/a/.gitignore","ab/a/b","ab/a/[z]/.github","ab/a/[z]/.gitignore","ab/a/[z]/b*"]
+ ["ab/main.dart"]
+ []
+ ["ab/main.dart"]
+ nothing
+ nothing
+ nothing
+ nothing
+ nothing
+case 4
+ ["node_modules/ab","node_modules/é.txt","é/Я.md"]
+ []
+ []
+ []
+ nothing
+ file ["","djs"] ["@lib/a.md ","@lib/a.md "] ["@\"a b.md\" ","@\"a b.md\" "]
+ nothing
+ nothing
+ nothing
+case 5
+ [".gitignore","b*","lib","Main.md","README.md"]
+ []
+ []
+ []
+ nothing
+ file ["lib/a b\n","é"] ["lib/a b\n@lib/a.md ﻿😀\n","lib/a b\n@lib/a.md "] ["lib/a b\n@\"a b.md\" ﻿😀\n","lib/a b\n@\"a b.md\" "]
+ nothing
+ nothing
+ file ["@@﻿\n","/"] ["@@﻿\n@lib/a.md \nlib/a b","@@﻿\n@lib/a.md "] ["@@﻿\n@\"a b.md\" \nlib/a b","@@﻿\n@\"a b.md\" "]
+case 6
+ no list
+ nothing
+ agent ["\t",""]
+ agent ["\t﻿",""]
+ file ["x y@@@@,\n","mainmd"] ["x y@@@@,\n@lib/a.md ","x y@@@@,\n@lib/a.md "] ["x y@@@@,\n@\"a b.md\" ","x y@@@@,\n@\"a b.md\" "]
+ file ["é @@@ ",""] ["é @@@ @lib/a.md \nx y","é @@@ @lib/a.md "] ["é @@@ @\"a b.md\" \nx y","é @@@ @\"a b.md\" "]
+case 7
+ [".gitignore",".hid/a\nb","docs/a\\b",".hid/ab/a"]
+ []
+ [".hid/a\nb",".hid/ab/a",".gitignore"]
+ []
+ nothing
+ file ["\n","liblib"] ["\n@lib/a.md ","\n@lib/a.md "] ["\n@\"a b.md\" ","\n@\"a b.md\" "]
+ file ["\n","B"] ["\n@lib/a.md ","\n@lib/a.md "] ["\n@\"a b.md\" ","\n@\"a b.md\" "]
+ file ["",",@"] ["@lib/a.md ","@lib/a.md "] ["@\"a b.md\" ","@\"a b.md\" "]
+ file ["😀é\n",""] ["😀é\n@lib/a.md ","😀é\n@lib/a.md "] ["😀é\n@\"a b.md\" ","😀é\n@\"a b.md\" "]
+case 8
+ [".gitignore","a^","b*","lib/.env","lib/a.js"]
+ []
+ []
+ []
+ file [" ",""] [" @lib/a.md  alib/a b"," @lib/a.md "] [" @\"a b.md\"  alib/a b"," @\"a b.md\" "]
+ nothing
+ nothing
+ file ["","mdb"] ["@lib/a.md ﻿\n@","@lib/a.md "] ["@\"a b.md\" ﻿\n@","@\"a b.md\" "]
+ nothing
+case 9
+ [".env",".gitignore","[z]","a b.md","a/!x","docs/.env","docs/b","docs/lib","docs/Я.md"]
+ []
+ []
+ []
+ file ["","js"] ["@lib/a.md y😀","@lib/a.md "] ["@\"a b.md\" y😀","@\"a b.md\" "]
+ nothing
+ nothing
+ nothing
+ nothing
+case 10
+ ["build"]
+ []
+ []
+ []
+ file [" \tlib/a bé ","jsjs"] [" \tlib/a bé @lib/a.md y "," \tlib/a bé @lib/a.md "] [" \tlib/a bé @\"a b.md\" y "," \tlib/a bé @\"a b.md\" "]
+ nothing
+ nothing
+ file ["\n","B"] ["\n@lib/a.md ","\n@lib/a.md "] ["\n@\"a b.md\" ","\n@\"a b.md\" "]
+ nothing
+case 11
+ ["b.js","node_modules","[z]/main.dart","a/b"]
+ ["node_modules","[z]/main.dart"]
+ ["a/b","[z]/main.dart"]
+ ["b.js","node_modules","[z]/main.dart","a/b"]
+ nothing
+ nothing
+ file ["lib/a blib/a b  \n","libB"] ["lib/a blib/a b  \n@lib/a.md ","lib/a blib/a b  \n@lib/a.md "] ["lib/a blib/a b  \n@\"a b.md\" ","lib/a blib/a b  \n@\"a b.md\" "]
+ nothing
+ agent [" ","@😀"]
+case 12
+ [".gitignore","ab","abc","build","lib/!x","lib/.gitignore","lib/命令","x-y/b.js"]
+ []
+ [".gitignore","ab","abc","build","lib/!x","lib/.gitignore","lib/命令","x-y/b.js"]
+ []
+ file ["\n",""] ["\n@lib/a.md ","\n@lib/a.md "] ["\n@\"a b.md\" ","\n@\"a b.md\" "]
+ file [" x y😀😀 ","m"] [" x y😀😀 @lib/a.md "," x y😀😀 @lib/a.md "] [" x y😀😀 @\"a b.md\" "," x y😀😀 @\"a b.md\" "]
+ nothing
+ file ["","-"] ["@lib/a.md ","@lib/a.md "] ["@\"a b.md\" ","@\"a b.md\" "]
+ nothing
+case 13
+ ["build/#x","build/build","node_modules/Я.md"]
+ []
+ ["node_modules/Я.md"]
+ []
+ nothing
+ file ["x y\n","."] ["x y\n@lib/a.md y\"\" ","x y\n@lib/a.md "] ["x y\n@\"a b.md\" y\"\" ","x y\n@\"a b.md\" "]
+ nothing
+ nothing
+ agent ["  ",""]
+case 14
+ [".gitignore","b*","ab/.gitignore","ab/ab","ab/docs","ab/x]y"]
+ []
+ []
+ []
+ nothing
+ file [" ","-"] [" @lib/a.md  x y"," @lib/a.md "] [" @\"a b.md\"  x y"," @\"a b.md\" "]
+ file ["\n","-"] ["\n@lib/a.md ","\n@lib/a.md "] ["\n@\"a b.md\" ","\n@\"a b.md\" "]
+ nothing
+ file [" ",""] [" @lib/a.md "," @lib/a.md "] [" @\"a b.md\" "," @\"a b.md\" "]
+case 15
+ [".gitignore","Main.md","q?"]
+ []
+ [".gitignore","Main.md","q?"]
+ [".gitignore","Main.md","q?"]
+ file ["😀lib/a b, ","jsd"] ["😀lib/a b, @lib/a.md ","😀lib/a b, @lib/a.md "] ["😀lib/a b, @\"a b.md\" ","😀lib/a b, @\"a b.md\" "]
+ file ["/ ,é@@\n","Mjs"] ["/ ,é@@\n@lib/a.md ","/ ,é@@\n@lib/a.md "] ["/ ,é@@\n@\"a b.md\" ","/ ,é@@\n@\"a b.md\" "]
+ file ["é,x y ",""] ["é,x y @lib/a.md ","é,x y @lib/a.md "] ["é,x y @\"a b.md\" ","é,x y @\"a b.md\" "]
+ nothing
+ file [" @ ","md"] [" @ @lib/a.md \n😀\t "," @ @lib/a.md "] [" @ @\"a b.md\" \n😀\t "," @ @\"a b.md\" "]
+case 16
+ []
+ []
+ []
+ []
+ nothing
+ nothing
+ nothing
+ nothing
+ file ["@\t",""] ["@\t@lib/a.md ","@\t@lib/a.md "] ["@\t@\"a b.md\" ","@\t@\"a b.md\" "]
+case 17
+ [".env",".gitignore","x ","node_modules/.gitignore","node_modules/x]y"]
+ [".env",".gitignore","x ","node_modules/.gitignore","node_modules/x]y"]
+ []
+ []
+ file [" x ylib/a b ","mainmain"] [" x ylib/a b @lib/a.md "," x ylib/a b @lib/a.md "] [" x ylib/a b @\"a b.md\" "," x ylib/a b @\"a b.md\" "]
+ file [",lib/a b ","bmain"] [",lib/a b @lib/a.md ﻿\t aa",",lib/a b @lib/a.md "] [",lib/a b @\"a b.md\" ﻿\t aa",",lib/a b @\"a b.md\" "]
+ nothing
+ file ["\n","😀/"] ["\n@lib/a.md \n ","\n@lib/a.md "] ["\n@\"a b.md\" \n ","\n@\"a b.md\" "]
+ file ["","éé@/M"] ["@lib/a.md x y","@lib/a.md "] ["@\"a b.md\" x y","@\"a b.md\" "]
+case 18
+ []
+ []
+ []
+ []
+ nothing
+ file ["a@ a\n","mainmd"] ["a@ a\n@lib/a.md @@\"  \t","a@ a\n@lib/a.md "] ["a@ a\n@\"a b.md\" @@\"  \t","a@ a\n@\"a b.md\" "]
+ nothing
+ nothing
+ file ["\"\t@x y\n","bmd"] ["\"\t@x y\n@lib/a.md  lib/a ba,","\"\t@x y\n@lib/a.md "] ["\"\t@x y\n@\"a b.md\"  lib/a ba,","\"\t@x y\n@\"a b.md\" "]
+case 19
+ ["-",".gitignore","[z]","a b.md","a^","main.dart","README.md"]
+ ["-",".gitignore","[z]","a b.md","a^","main.dart","README.md"]
+ []
+ []
+ file ["","/@@@"] ["@lib/a.md ","@lib/a.md "] ["@\"a b.md\" ","@\"a b.md\" "]
+ nothing
+ nothing
+ nothing
+ file ["\" \n","libM"] ["\" \n@lib/a.md ","\" \n@lib/a.md "] ["\" \n@\"a b.md\" ","\" \n@\"a b.md\" "]
+case 20
+ [".gitignore","命令","[z]/#x","[z]/b*","[z]/q?"]
+ []
+ []
+ []
+ agent ["",""]
+ file ["\t\n","ajs"] ["\t\n@lib/a.md ","\t\n@lib/a.md "] ["\t\n@\"a b.md\" ","\t\n@\"a b.md\" "]
+ file ["/x y  ",""] ["/x y  @lib/a.md y","/x y  @lib/a.md "] ["/x y  @\"a b.md\" y","/x y  @\"a b.md\" "]
+ nothing
+ file ["@,\n","Blib"] ["@,\n@lib/a.md \n@a","@,\n@lib/a.md "] ["@,\n@\"a b.md\" \n@a","@,\n@\"a b.md\" "]
+case 21
+ []
+ []
+ []
+ []
+ nothing
+ nothing
+ file ["@@ ",".😀"] ["@@ @lib/a.md ","@@ @lib/a.md "] ["@@ @\"a b.md\" ","@@ @\"a b.md\" "]
+ file ["",""] ["@lib/a.md /","@lib/a.md "] ["@\"a b.md\" /","@\"a b.md\" "]
+ file ["  ",""] ["  @lib/a.md ","  @lib/a.md "] ["  @\"a b.md\" ","  @\"a b.md\" "]
+case 22
+ ["node_modules/.env","node_modules/.gitignore","a/.hid/.gitignore","a/.hid/a","a/.hid/docs"]
+ []
+ []
+ []
+ nothing
+ file [" ","jsM"] [" @lib/a.md "," @lib/a.md "] [" @\"a b.md\" "," @\"a b.md\" "]
+ file ["é \n",""] ["é \n@lib/a.md ","é \n@lib/a.md "] ["é \n@\"a b.md\" ","é \n@\"a b.md\" "]
+ nothing
+ agent ["@@ ",""]
+case 23
+ [".gitignore","node_modules/.gitignore","node_modules/a/x "]
+ [".gitignore","node_modules/.gitignore","node_modules/a/x "]
+ []
+ []
+ file ["é ",""] ["é @lib/a.md ","é @lib/a.md "] ["é @\"a b.md\" ","é @\"a b.md\" "]
+ nothing
+ file ["@@@😀\n",""] ["@@@😀\n@lib/a.md blib/a b@@","@@@😀\n@lib/a.md "] ["@@@😀\n@\"a b.md\" blib/a b@@","@@@😀\n@\"a b.md\" "]
+ nothing
+ file ["😀\n","mdmd"] ["😀\n@lib/a.md ","😀\n@lib/a.md "] ["😀\n@\"a b.md\" ","😀\n@\"a b.md\" "]
+case 24
+ []
+ []
+ []
+ []
+ nothing
+ nothing
+ nothing
+ file ["é😀\n","mdA"] ["é😀\n@lib/a.md ","é😀\n@lib/a.md "] ["é😀\n@\"a b.md\" ","é😀\n@\"a b.md\" "]
+ agent ["",""]

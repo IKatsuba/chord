@@ -1,0 +1,17 @@
+namespace chord.session
+
+test "a fork line alone suppresses agent history on load without an omission, a malformed sibling adds one omission" {
+    let line = r#"{"type":"forked","turnId":"f","from":"fork","at":1}"#
+    for bad in ["", "null", "[]", "false"] {
+        let t = earlier(.Some("/r"))
+        let lines: Vec<str> = [PAST_HEAD, line.clone()]
+        if !bad.is_empty() { lines.push("{\"type\":\"forked\",\"turnId\":\"g\",\"from\":$bad,\"at\":2}") }
+        let _ = t.want(.Open)
+        let _ = t.give(.Recalled { past: past_of(lines) })
+        assert t.gives(0, ONLY_LOADS) == "session/load 1"
+        let _ = t.loads("old", "source history")
+        assert t.gives(1, "{}") == "READY"
+        assert t.s.transcript.entries[0].body is .Forked { from, .. } && from == "fork"
+        assert t.talk() == (if bad.is_empty() { "" } else { "(omitted)" })
+    }
+}

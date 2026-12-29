@@ -1,0 +1,76 @@
+// Follows the string branch of shell-quote 1.12.0's `quote`.
+// https://github.com/ljharb/shell-quote/blob/v1.12.0/quote.js
+//
+// The MIT License
+//
+// Copyright (c) 2013 James Halliday (mail@substack.net)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+namespace chord.cli
+
+/// Words as one line a shell reads back as the same words, spelled as shell-quote 1.12.0 does.
+pub fn quoted(words: Vec<str>) -> str {
+    let out = ""
+    for word in words {
+        if !out.is_empty() { out.push(" ") }
+        out.push(quoted_word(word))
+    }
+    out
+}
+
+const SPECIAL: str = "#!\"$&'()*,:;<=>?@[\\]^`{|}~"
+
+priv fn quoted_word(s: str) -> str {
+    if s.is_empty() { return "''" }
+    let spaced = false
+    for c in s.chars() { if cellkit.width.is_js_space(c) { spaced = true } }
+    let single = s.contains("'")
+    if single && s.contains("!") { return "'${s.replace("'", "'\"'\"'")}'" }
+    if !single && (spaced || s.contains("\"") || s.contains("\\")) { return "'$s'" }
+    let out = ""
+    if single || spaced {
+        out.push("\"")
+        for c in s.chars() {
+            if c == '"' || c == '\\' || c == '$' || c == '`' { out.push("\\") }
+            std.text.push_scalar(mut out, c)
+        }
+        out.push("\"")
+        return out
+    }
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.decode_char(s, at)
+        // A drive's colon before another such character stays bare.
+        let is_drive = (c.c >= 'a' && c.c <= 'z' || c.c >= 'A' && c.c <= 'Z') && at + 2 < s.len() && s.byte(at + 1) == ':' && is_special(s.byte(at + 2))
+        if is_drive {
+            out.push(s[at..at + 2])
+            at += 2
+        }
+        let end = if is_drive { at + 1 } else { at + c.len }
+        if is_special(s.byte(at)) { out.push("\\") }
+        out.push(s[at..end])
+        at = end
+    }
+    out
+}
+
+priv fn is_special(c: u8) -> bool {
+    for i in 0..SPECIAL.len() { if SPECIAL.byte(i) == c { return true } }
+    false
+}

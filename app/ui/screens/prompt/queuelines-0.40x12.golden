@@ -1,0 +1,29 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › hold
+
+ ››› Working… (0s · esc to interrupt)
+ › first row …
+ › after blanks
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+4:1-2 #d2ffe4
+4:2-4 #0a7470
+4:5-13 #47e7a5
+4:14-37 - - dim
+5:1-14 - - dim
+6:1-15 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,49 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   ⎿  Conversation compacted (ctrl+t for history)
+   ⎿  Conversation compacted
+   ⎿  Conversation compacted
+   ⎿  Compaction failed
+
+ ✻ Compacting conversation…
+
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+   ⎿  Read(lib/a.dart)
+      Bash(dart test)
+      Agent(Inside)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  1 agent still running                                 Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+0:3-49 - - dim
+1:3-28 - - dim
+2:3-28 - - dim
+3:3-4 - - dim
+3:6-23 #ff6b80
+5:1-27 #47e7a5
+9:3-5 - - dim
+9:6-27 - - bold
+10:3-17 - - dim
+12:6-17 - - dim
+14:1-2 #47e7a5
+14:3-8 - - bold
+15:3-4 - - dim
+15:6-10 - - bold
+16:6-10 #ff6b80 - bold
+16:10-21 #ff6b80
+17:6-11 - - bold
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-36 - - dim

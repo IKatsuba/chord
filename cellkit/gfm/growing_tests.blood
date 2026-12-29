@@ -1,0 +1,59 @@
+namespace cellkit.gfm
+
+/// Whether the first `size` bytes of `text` are read as if they were all there ever was.
+priv fn is_fresh(mut g: Growing, text: str, size: u64) -> bool {
+    let cut = text[0..size].clone()
+    let _ = g.read(cut)
+    let fresh = parse(cut)
+    g.doc.nodes == fresh.nodes && g.doc.text == fresh.text
+}
+
+test "at each cut a growing text is what the text up to there is" {
+    for text in [
+        "1. a\n\n2. b\n\n3\n\n> c\n**d**\n\n--\n\ne\n---\n",
+        "See [it][d] and [d].\n\nMore.\n\n- a\n- b\n\n[d]: http://e.x \"T\"\n\n[D]: no\n\n[it]\n\n[it]: <u>\nend\n",
+        "a|b\r\n-|-\r\nc\r\n\r\n    d\r\n\r\n\r\n    e\r\n\r\n```sh\r\nf\r\n```\r\ng\r\n",
+        "> [a]: u\n> 'x\n\n[a]\n\n[a]: v\n[b]: w '\n\n[b] c\n\n漢 😀\n\n[b]",
+    ] {
+        let g = Growing.new()
+        for at in 1u64..=text.len() { if text.is_char_boundary(at) { assert is_fresh(mut g, text, at) } }
+        assert g.settled > 0
+    }
+}
+
+test "what is settled stays, until a definition changes or the text is another" {
+    let g = Growing.new()
+    assert g.read("a [d]\n\nb\n\nc\n")
+    assert g.settled == 4
+    assert g.read("a [d]\n\nb\n\nc\n\nd\n\n")
+    assert g.settled == 6
+    assert !g.read("a [d]\n\nb\n\nc\n\nd\n\n[d]: u")
+    assert g.read("a [d]\n\nb\n\nc\n\nd\n\n[d]: u\n\ne\n\nf\n")
+    assert !g.read("a")
+    assert g.doc.nodes.len() == 2
+}
+
+test "an address that was only in the open end is put there again" {
+    for text in ["[a]: u\n[b]: v\n\nx\n\n[a] [b] c\n\n- [b]\n- [a]\n\n[b]\n\nd [a]\n", "[a]: <>\n\n\n[a](url) [a]"] {
+        let g = Growing.new()
+        for at in 1u64..=text.len() { assert is_fresh(mut g, text, at) }
+        assert g.links.placed.len() <= 1
+    }
+}
+
+test "the room that addresses take is counted over the whole text" {
+    let url = ""
+    for _ in 0..256 * 1024u64 { url.push("u") }
+    let text = "[a]: $url\n\n"
+    let g = Growing.new()
+    for _ in 0..70u64 {
+        text.push("[a]\n\n")
+        let _ = g.read(text)
+    }
+    let fresh = parse(text)
+    assert g.doc.nodes == fresh.nodes
+    assert g.doc.text == fresh.text
+    let count: u64 = 0
+    for n in g.doc.nodes { if n.kind == .Link { count += 1 } }
+    assert count == 64
+}

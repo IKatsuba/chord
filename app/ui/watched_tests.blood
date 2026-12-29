@@ -1,0 +1,78 @@
+/// Monitors in the view of the background, by its keys and without a process.
+namespace chord.ui
+
+const ASKS: str = r#"{"sessionUpdate":"tool_call","toolCallId":"w","title":"mcp__chord__monitor","kind":"other","status":"completed","rawInput":{"command":"tail -f it","description":"the log"}}"#
+
+/// The call of `ASKS` as chord served it.
+priv fn asked() -> chord.transcript.Served { chord.transcript.Served { tool: "monitor", input: r#"{"command":"tail -f it","description":"the log"}"#, answer: r#"{"id":"m1","description":"the log","timeout_ms":600000}"# } }
+
+/// The agent `key` starts one: the process that the thread is to have for it.
+priv fn Hand.watches(mut h: Hand, key: u64, what: str) -> u64 {
+    let s = h.w.app.current(key) ?? 0
+    let number = h.w.app.sessions[s].number
+    let _ = h.w.app.want(number, .Monitor { asked: chord.monitors.Asked { command: "tail -f it", description: what.clone() }, mark: 1 }, h.now())
+    let proc = h.w.app.made
+    let _ = h.hears([.Watching { proc }])
+    h.frame()
+    proc
+}
+
+priv fn Hand.prints(mut h: Hand, proc: u64, text: str) {
+    let event = chord.monitors.Event {}
+    event.add([text.clone()])
+    let _ = h.hears([.Batch { proc, event }])
+}
+
+test "watched: x stops the monitor in sight, of the agent whose it is, and its row goes at once" {
+    let h = crew(["ann"], 80, 40)?
+    let mine = h.watches(1, "the log")
+    h.pass(1)
+    let hers = h.watches(2, "the build")
+    assert h.shows("background  2 monitors running")
+    h.reads("$DOWN$DOWN$DOWN\r$DOWN")
+    assert h.view()[0] == "Background · 2 in this session" && h.view()[3].starts_with("❯ the build") && h.view()[3].contains("no events")
+    h.prints(hers, "one")
+    assert h.view()[3].contains("1 event") && h.view()[2].contains("no events")
+    h.reads("x")
+    assert h.unwatched == [hers] && h.view()[0] == "Background · 1 in this session" && h.view()[2].starts_with("❯ the log") && h.shows("background  1 monitor running")
+    // A second one is for the other, which is in sight now.
+    h.reads("x")
+    assert h.unwatched == [hers, mine] && h.view().is_empty() && !h.shows("background  ") && h.shows("❯ ann")
+}
+
+test "watched: the details stay as it ends, with what the end brought, and Enter goes to its call" {
+    let h = crew([], 80, 40)?
+    h.reads("go\r")
+    h.tells(ASKS)
+    h.w.app.sessions[0].transcript.served(asked())
+    let proc = h.watches(1, "the log")
+    h.replies(std.text.join(["line $i\n" for i in 0..60u64], "\n"))
+    h.reads("$DOWN\r\r")
+    assert h.view()[0] == "Background · m1, 1 of 1" && h.view()[3..6] == ["running 0s · no events · started 0s ago · timeout 10m · main", "$$ tail -f it", "← no events yet"]
+    h.prints(proc, "first")
+    assert h.view()[3].contains(" · 1 event · ") && h.view()[5] == "← first · 0s ago"
+    let rest = chord.monitors.Event {}
+    rest.add(["last words"])
+    let _ = h.hears([.Unwatched { proc, end: .Some(.Exited { code: 1 }), rest }])
+    assert h.view()[0] == "Background · m1, 1 of 1 · ended" && h.view()[3].starts_with("✗ exit code 1 after 0s · 1 event · ") && h.view()[5..7] == ["← last words · 0s ago", "Exited with code 1 after 0s."] && !h.shows("x to stop")
+    h.reads("\r")
+    assert h.w.background.is_none() && h.screen().lines()[0].contains("Monitor(the log)") && !h.w.transcript.follows()
+}
+
+test "watched: the call is found in the work of a subagent too, and one that is there no more leads nowhere" {
+    let h = crew([], 80, 24)?
+    h.reads("go\r")
+    h.has_worker("a", "Fix the parser")
+    h.tells_in("a", ASKS)
+    h.w.app.sessions[0].transcript.served_under("a", asked())
+    let _ = h.watches(1, "the log")
+    h.replies(std.text.join(["line $i\n" for i in 0..60u64], "\n"))
+    h.reads("$DOWN\r")
+    assert h.view()[2].starts_with("❯ the log") && h.view()[3].starts_with("  Fix the parser")
+    h.reads("\r\r")
+    assert h.w.background.is_none() && h.screen().lines()[0].contains("Fix the parser")
+    let other = crew([], 80, 24)?
+    let _ = other.watches(1, "the log")
+    other.reads("$DOWN\r\r\r")
+    assert other.view()[0] == "Background · m1, 1 of 1"
+}

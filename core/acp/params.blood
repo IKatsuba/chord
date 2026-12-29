@@ -1,0 +1,477 @@
+/// The params of what a client asks `chord acp`, each method's read as the Dart app reads them: only the fields
+/// the method has, what may be missing filled in or left out, and otherwise refused in the same words.
+namespace chord.acp
+
+/// What a value has to be.
+priv enum Shape {
+    Text
+    Flag
+    Number
+    Whole { least: i64, most: i64 }
+    /// A number without a fraction.
+    Integer
+    /// Exactly this text.
+    Word { word: str }
+    /// A text, and a block's kind that chord does not take whole.
+    OtherKind
+    /// An object of anything.
+    Any
+    /// `null` is an empty one where `takes_null`; an element that does not fit is left out where `skips`.
+    List { item: Shape, takes_null: bool, skips: bool }
+    /// Fields it does not name are dropped, or stand after the others where `keeps_rest`.
+    Fields { fields: Vec<(str, Shape)>, keeps_rest: bool }
+    /// May be missing.
+    Maybe { inner: Shape, takes_null: bool }
+    /// `value`, in JSON, where it is missing.
+    Else { inner: Shape, value: str }
+    /// Where it does not fit, `fallback` in JSON or nothing: never a refusal.
+    Lenient { inner: Shape, fallback: Option<str> }
+    /// The first of them that fits.
+    OneOf { shapes: Vec<Shape> }
+    Both { left: Shape, right: Shape }
+}
+
+/// What was read: values in JSON.
+priv enum Read { Missing, Json { text: str }, Object { fields: Vec<(str, str)> } }
+
+/// Something wrong at `path`. One that `continues` does not end the reading of its value.
+priv struct Issue { path: Vec<str>, words: str, continues: bool = false }
+
+/// The params of a request or a notification `method` in JSON, or why they do not fit. None for a method that
+/// chord does not serve. No params are empty ones.
+pub fn checked(method: str, params: Option<std.json.DocNode>) -> Option<Result<str, Fault>> {
+    let shape = served(method)?
+    let path: Vec<str> = []
+    let issues: Vec<Issue> = []
+    let is_none = if params is .Some(p) { p.is_null() } else { true }
+    let got: Read = .Missing
+    if is_none {
+        let empty = chord.json.read("{}") catch { std.json.Bad { .. } => return .None }
+        got = shape.take(.Some(empty.root()), mut path, mut issues)
+    } else { got = shape.take(params, mut path, mut issues) }
+    if issues.is_empty() { return .Some(.Ok(got.text())) }
+    .Some(.Err(Fault { code: -32602, message: "Invalid params", data: tree(issues) }))
+}
+
+priv fn Read.text(r: Read) -> str {
+    match r {
+        .Missing => "null",
+        .Json { text } => text.clone(),
+        .Object { fields } => {
+            let out = "{"
+            for i in 0..fields.len() {
+                if i > 0 { out.push(",") }
+                out.push(chord.json.encoded(fields[i].0))
+                out.push(":")
+                out.push(fields[i].1)
+            }
+            out.push("}")
+            out
+        },
+    }
+}
+
+priv fn put(mut issues: Vec<Issue>, path: Vec<str>, words: str) { issues.push(Issue { path: path.clone(), words: words.clone() }) }
+
+priv fn expected(what: str, value: Option<std.json.DocNode>) -> str {
+    let had = match value {
+        .None => "undefined",
+        .Some(n) => match n.kind() { .Null => "null", .Bool => "boolean", .Number => "number", .Str => "string", .Array => "array", .Object => "object" },
+    }
+    "Invalid input: expected $what, received $had"
+}
+
+/// A number a double can hold.
+priv fn number_in(value: Option<std.json.DocNode>) -> Option<chord.json.Number> {
+    let n = chord.json.number_of(value?)?
+    if n.value().is_finite() { .Some(n) } else { .None }
+}
+
+priv fn is_integer(n: chord.json.Number) -> bool { match n { .Whole { .. } => true, .Real { x } => x == x.trunc() } }
+
+/// Reads `value`, found at `path`, and adds what is wrong with it to `issues`. What it gives then counts for nothing.
+priv fn Shape.take(s: Shape, value: Option<std.json.DocNode>, mut path: Vec<str>, mut issues: Vec<Issue>) -> Read {
+    match s {
+        .Text => if value is .Some(n) { if n.is_str() { return as_is(n) } },
+        .Flag => if value is .Some(n) { if n.is_bool() { return as_is(n) } },
+        .Any => if value is .Some(n) { if n.is_object() { return as_is(n) } },
+        .Number => if value is .Some(n) { if number_in(value).is_some() { return as_is(n) } },
+        .Integer => if value is .Some(n) {
+            if number_in(value) is .Some(x) {
+                if is_integer(x) { return as_is(n) }
+                issues.push(Issue { path: path.clone(), words: "Invalid input", continues: true })
+                return .Missing
+            }
+        },
+        .Whole { least, most } => if value is .Some(n) {
+            if number_in(value) is .Some(x) {
+                if !is_integer(x) { put(mut issues, path, "Invalid input: expected int, received number") } else if x.value() < least.to_f64() { put(mut issues, path, "Too small: expected number to be >=$least") } else if x.value() > most.to_f64() { put(mut issues, path, "Too big: expected number to be <=$most") }
+                return as_is(n)
+            }
+        },
+        .Word { word } => {
+            if value is .Some(n) { if n.is_str() && (n.as_str() ?? "") == word { return as_is(n) } }
+            put(mut issues, path, "Invalid input: expected \"$word\"")
+            return .Missing
+        },
+        .OtherKind => if value is .Some(n) {
+            if n.is_str() {
+                match n.as_str() ?? "" { "text" | "image" | "resource" | "resource_link" => issues.push(Issue { path: path.clone(), words: "Invalid input", continues: true }), _ => {} }
+                return as_is(n)
+            }
+        },
+        .List { item, takes_null, skips } => if value is .Some(n) {
+            if n.is_null() && takes_null { return .Json { text: "[]" } }
+            if n.is_array() { return elements(item, skips, n, mut path, mut issues) }
+        },
+        .Fields { fields, keeps_rest } => if value is .Some(n) { if n.is_object() { return members(fields, keeps_rest, n, mut path, mut issues) } },
+        .Maybe { inner, takes_null } => {
+            let .Some(n) = value else { return .Missing }
+            if n.is_null() && takes_null { return as_is(n) }
+            return inner.take(value, mut path, mut issues)
+        },
+        .Else { inner, value: other } => {
+            if value.is_none() { return .Json { text: other.clone() } }
+            return inner.take(value, mut path, mut issues)
+        },
+        .Lenient { inner, fallback } => {
+            let found: Vec<Issue> = []
+            let got = inner.take(value, mut path, mut found)
+            if found.is_empty() { return got }
+            return if fallback is .Some(text) { .Json { text: text.clone() } } else { .Missing }
+        },
+        .OneOf { shapes } => return first_of(shapes, value, mut path, mut issues),
+        .Both { left, right } => {
+            let a = left.take(value, mut path, mut issues)
+            let b = right.take(value, mut path, mut issues)
+            return merged(move a, move b)
+        },
+    }
+    put(mut issues, path, expected(s.name(), value))
+    .Missing
+}
+
+priv fn as_is(n: std.json.DocNode) -> Read { .Json { text: chord.json.written(n) } }
+
+priv fn Shape.name(s: Shape) -> str {
+    match s {
+        .Text | .OtherKind => "string",
+        .Flag => "boolean",
+        .Number | .Integer | .Whole { .. } => "number",
+        .Any => "record",
+        .List { .. } => "array",
+        _ => "object",
+    }
+}
+
+priv fn elements(item: Shape, skips: bool, n: std.json.DocNode, mut path: Vec<str>, mut issues: Vec<Issue>) -> Read {
+    let out = "["
+    let at: u64 = 0
+    let it = n.elems()
+    while it.next(n) is .Some(each) {
+        let found: Vec<Issue> = []
+        path.push("$at")
+        let got = item.take(.Some(each), mut path, mut found)
+        path.truncate(path.len() - 1)
+        at += 1
+        if found.is_empty() {
+            if out.len() > 1 { out.push(",") }
+            out.push(got.text())
+        } else if !skips { for f in found { issues.push(f.clone()) } }
+    }
+    out.push("]")
+    .Json { text: move out }
+}
+
+priv fn members(fields: Vec<(str, Shape)>, keeps_rest: bool, n: std.json.DocNode, mut path: Vec<str>, mut issues: Vec<Issue>) -> Read {
+    let out: Vec<(str, str)> = []
+    for f in fields {
+        path.push(f.0.clone())
+        let got = f.1.take(n.get(f.0), mut path, mut issues)
+        path.truncate(path.len() - 1)
+        if got is .Missing { continue }
+        out.push((f.0.clone(), got.text()))
+    }
+    if keeps_rest {
+        let all = chord.json.Members.of(n)
+        for i in 0..all.keys.len() {
+            let is_named = false
+            for f in fields { if f.0 == all.keys[i] { is_named = true } }
+            if !is_named { out.push((all.keys[i].clone(), chord.json.written(all.value(i)))) }
+        }
+    }
+    .Object { fields: move out }
+}
+
+/// None fits: what is wrong for the only one that read its value to the end, or else for all of them.
+priv fn first_of(shapes: Vec<Shape>, value: Option<std.json.DocNode>, mut path: Vec<str>, mut issues: Vec<Issue>) -> Read {
+    let all: Vec<Issue> = []
+    let ended: Vec<Issue> = []
+    let ends: u64 = 0
+    for shape in shapes {
+        let found: Vec<Issue> = []
+        let got = shape.take(value, mut path, mut found)
+        if found.is_empty() { return got }
+        let is_ended = true
+        for f in found { if !f.continues { is_ended = false } }
+        if is_ended {
+            ends += 1
+            ended = found.clone()
+        }
+        for f in found { all.push(Issue { path: f.path.clone(), words: f.words.clone() }) }
+    }
+    if ends == 1 { for f in ended { issues.push(f.clone()) } } else { for f in all { issues.push(f.clone()) } }
+    .Missing
+}
+
+/// The fields of both: a field of both stands where the first has it, with the second's value.
+priv fn merged(move a: Read, move b: Read) -> Read {
+    match (a, b) {
+        (.Object { fields: first }, .Object { fields: second }) => {
+            let out = first.clone()
+            for s in second {
+                let is_put = false
+                for i in 0..out.len() {
+                    if out[i].0 == s.0 {
+                        out[i] = s.clone()
+                        is_put = true
+                    }
+                }
+                if !is_put { out.push(s.clone()) }
+            }
+            .Object { fields: move out }
+        },
+        _ => .Missing,
+    }
+}
+
+/// What is wrong at one place, and below it.
+priv struct Place { key: str, words: Vec<str> = [], below: Vec<Place> = [] }
+
+/// All that is wrong as a tree by path, each place with its `_errors`.
+priv fn tree(issues: Vec<Issue>) -> str {
+    let root = Place { key: "" }
+    for each in issues { root.add(each.path, 0, each.words) }
+    let out = ""
+    root.write(mut out)
+    out
+}
+
+priv fn Place.add(mut p: Place, path: Vec<str>, at: u64, words: str) {
+    if at == path.len() { return p.words.push(words.clone()) }
+    let (found, is_there) = p.find(path[at])
+    if !is_there { p.below.insert(found, Place { key: path[at].clone() }) catch { NotFound { .. } => return } }
+    p.below[found].add(path, at + 1, words)
+}
+
+/// Where `key` is below a place or is to be put, and whether it is there. A list's elements stand in their order and
+/// may be many; what stands below an object is few.
+priv fn Place.find(p: Place, key: str) -> (u64, bool) {
+    if !is_index(key) {
+        for i in 0..p.below.len() { if p.below[i].key == key { return (i, true) } }
+        return (p.below.len(), false)
+    }
+    let low: u64 = 0
+    let high = p.below.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if p.below[middle].key == key { return (middle, true) }
+        if number_of_key(p.below[middle].key) < number_of_key(key) { low = middle + 1 } else { high = middle }
+    }
+    (low, false)
+}
+
+priv fn number_of_key(key: str) -> u64 { std.num.parse_u64(key) catch { std.Malformed { .. } => 0, std.Overflow => 0 } }
+
+priv fn is_index(key: str) -> bool { key.byte(0) >= '0' && key.byte(0) <= '9' }
+
+/// Elements stand before `_errors`, as JavaScript orders an object's keys.
+priv fn Place.write(p: Place, mut out: str) {
+    out.push("{")
+    for b in p.below {
+        if is_index(b.key) {
+            out.push("\"${b.key}\":")
+            b.write(mut out)
+            out.push(",")
+        }
+    }
+    out.push("\"_errors\":[")
+    for i in 0..p.words.len() {
+        if i > 0 { out.push(",") }
+        out.push(chord.json.encoded(p.words[i]))
+    }
+    out.push("]")
+    for b in p.below {
+        if !is_index(b.key) {
+            out.push(",\"${b.key}\":")
+            b.write(mut out)
+        }
+    }
+    out.push("}")
+}
+
+priv fn maybe(move inner: Shape) -> Shape { .Maybe { inner: move inner, takes_null: false } }
+
+/// It may be missing or `null`.
+priv fn nullish(move inner: Shape) -> Shape { .Maybe { inner: move inner, takes_null: true } }
+
+/// It may be missing or `null`, and anything that does not fit is as if it were missing.
+priv fn loose(move inner: Shape) -> Shape { .Lenient { inner: nullish(move inner), fallback: .None } }
+
+priv fn fields(move of: Vec<(str, Shape)>) -> Shape { .Fields { fields: move of, keeps_rest: false } }
+
+/// The fields, and every other one after them.
+priv fn open(move of: Vec<(str, Shape)>) -> Shape { .Fields { fields: move of, keeps_rest: true } }
+
+priv fn list(move item: Shape) -> Shape { .List { item: move item, takes_null: false, skips: false } }
+
+/// A list, `null` for an empty one.
+priv fn many(move item: Shape) -> Shape { .List { item: move item, takes_null: true, skips: false } }
+
+priv fn word(w: str) -> Shape { .Word { word: w.clone() } }
+
+/// `of`, and its `type` is `kind`.
+priv fn typed(kind: str, move of: Vec<(str, Shape)>) -> Shape { .Both { left: fields(move of), right: fields([("type", word(kind))]) } }
+
+priv fn meta() -> Shape { loose(.Any) }
+
+priv fn only_meta() -> Shape { fields([("_meta", meta())]) }
+
+/// A flag that is off unless it is on.
+priv fn switch() -> Shape { .Lenient { inner: .Else { inner: .Flag, value: "false" }, fallback: .Some("false") } }
+
+/// `inner`, or `value` where it is missing or does not fit.
+priv fn or_else(move inner: Shape, value: str) -> Shape { .Lenient { inner: .Else { inner: move inner, value: value.clone() }, fallback: .Some(value.clone()) } }
+
+const NO_FILES: str = "{\"readTextFile\":false,\"writeTextFile\":false}"
+const NO_SIGN_IN: str = "{\"terminal\":false}"
+
+priv fn abilities() -> Shape {
+    fields([
+        ("fs", or_else(fields([("readTextFile", switch()), ("writeTextFile", switch()), ("_meta", meta())]), NO_FILES)),
+        ("terminal", switch()),
+        ("session", loose(fields([("compaction", loose(.Any)), ("configOptions", loose(fields([("boolean", loose(only_meta())), ("_meta", meta())]))), ("notices", loose(.Any)), ("_meta", meta())]))),
+        ("subagents", loose(only_meta())),
+        ("plan", loose(only_meta())),
+        ("auth", or_else(fields([("terminal", switch()), ("_meta", meta())]), NO_SIGN_IN)),
+        ("elicitation", loose(fields([("form", loose(only_meta())), ("url", loose(only_meta())), ("_meta", meta())]))),
+        ("_meta", meta()),
+    ])
+}
+
+priv fn pairs() -> Shape { many(fields([("name", .Text), ("value", .Text), ("_meta", meta())])) }
+
+/// A server of the client's: by its `type`, and without one a command.
+priv fn server() -> Shape {
+    .OneOf { shapes: [
+        typed("http", [("name", .Text), ("url", .Text), ("headers", pairs()), ("_meta", meta())]),
+        typed("sse", [("name", .Text), ("url", .Text), ("headers", pairs()), ("_meta", meta())]),
+        typed("acp", [("name", .Text), ("serverId", .Text), ("_meta", meta())]),
+        fields([("name", .Text), ("command", .Text), ("args", many(.Text)), ("env", pairs()), ("_meta", meta())]),
+    ] }
+}
+
+/// A flag that says it is one, or a text.
+priv fn setting() -> Shape { .OneOf { shapes: [fields([("type", word("boolean")), ("value", .Flag)]), fields([("value", .Text)])] } }
+
+priv fn settings() -> Shape { maybe(many(.Both { left: setting(), right: fields([("configId", .Text), ("_meta", meta())]) })) }
+
+priv fn annotations() -> Shape {
+    loose(fields([
+        ("audience", loose(.List { item: .OneOf { shapes: [word("assistant"), word("user")] }, takes_null: false, skips: true })),
+        ("lastModified", loose(.Text)),
+        ("priority", loose(.Number)),
+        ("_meta", meta()),
+    ]))
+}
+
+priv fn block() -> Shape {
+    .OneOf { shapes: [
+        typed("text", [("annotations", annotations()), ("text", .Text), ("_meta", meta())]),
+        typed("image", [("annotations", annotations()), ("data", .Text), ("mimeType", .Text), ("uri", loose(.Text)), ("_meta", meta())]),
+        typed("audio", [("annotations", annotations()), ("data", .Text), ("mimeType", .Text), ("_meta", meta())]),
+        typed("resource_link", [
+            ("annotations", annotations()),
+            ("description", loose(.Text)),
+            ("mimeType", loose(.Text)),
+            ("name", .Text),
+            ("size", loose(.Integer)),
+            ("title", loose(.Text)),
+            ("uri", .Text),
+            ("_meta", meta()),
+        ]),
+        typed("resource", [
+            ("annotations", annotations()),
+            ("resource", .OneOf { shapes: [
+                fields([("mimeType", loose(.Text)), ("text", .Text), ("uri", .Text), ("_meta", meta())]),
+                fields([("blob", .Text), ("mimeType", loose(.Text)), ("uri", .Text), ("_meta", meta())]),
+            ] }),
+            ("_meta", meta()),
+        ]),
+    ] }
+}
+
+/// A block to steer with: whole where chord takes its kind, and any other for its kind, by which it is refused.
+priv fn steer_block() -> Shape {
+    .OneOf { shapes: [
+        open([("type", word("text")), ("text", .Text)]),
+        open([("type", word("image")), ("data", .Text), ("mimeType", .Text)]),
+        open([("type", word("resource")), ("resource", .OneOf { shapes: [
+            open([("uri", .Text), ("mimeType", nullish(.Text)), ("text", .Text)]),
+            open([("uri", .Text), ("mimeType", nullish(.Text)), ("blob", .Text)]),
+        ] })]),
+        open([("type", word("resource_link")), ("uri", .Text), ("name", .Text)]),
+        open([("type", .OtherKind)]),
+    ] }
+}
+
+priv fn system_prompt() -> Shape { nullish(fields([("mode", .OneOf { shapes: [word("append"), word("override"), .Text] }), ("content", list(block())), ("_meta", meta())])) }
+
+/// The params of a method that is served.
+priv fn served(method: str) -> Option<Shape> {
+    .Some(match method {
+        "initialize" => fields([
+            ("protocolVersion", .Whole { least: 0, most: 65535 }),
+            ("clientCapabilities", or_else(abilities(), "{\"fs\":$NO_FILES,\"terminal\":false,\"auth\":$NO_SIGN_IN}")),
+            ("clientInfo", loose(fields([("name", .Text), ("title", loose(.Text)), ("version", .Text), ("_meta", meta())]))),
+            ("_meta", meta()),
+        ]),
+        "session/new" => fields([
+            ("cwd", .Text),
+            ("additionalDirectories", maybe(many(.Text))),
+            ("mcpServers", many(server())),
+            ("systemPrompt", system_prompt()),
+            ("configOptions", settings()),
+            ("_meta", meta()),
+        ]),
+        "session/load" => fields([
+            ("mcpServers", many(server())),
+            ("cwd", .Text),
+            ("additionalDirectories", maybe(many(.Text))),
+            ("sessionId", .Text),
+            ("systemPrompt", system_prompt()),
+            ("configOptions", settings()),
+            ("_meta", meta()),
+        ]),
+        "session/resume" => fields([
+            ("sessionId", .Text),
+            ("cwd", .Text),
+            ("additionalDirectories", maybe(many(.Text))),
+            ("mcpServers", maybe(many(server()))),
+            ("systemPrompt", system_prompt()),
+            ("configOptions", settings()),
+            ("_meta", meta()),
+        ]),
+        "session/list" => fields([("cwd", nullish(.Text)), ("cursor", nullish(.Text)), ("archived", nullish(.OneOf { shapes: [word("exclude"), word("include"), word("only"), .Text] })), ("_meta", meta())]),
+        "session/close" | "session/cancel" => fields([("sessionId", .Text), ("_meta", meta())]),
+        "session/prompt" => fields([("sessionId", .Text), ("prompt", list(block())), ("_meta", meta())]),
+        "session/set_config_option" => .Both { left: setting(), right: fields([("sessionId", .Text), ("configId", .Text), ("_meta", meta())]) },
+        "session/set_mode" => fields([("sessionId", .Text), ("modeId", .Text), ("_meta", meta())]),
+        "session/set_title" => fields([("sessionId", .Text), ("title", .Text), ("_meta", meta())]),
+        "auth/status" => only_meta(),
+        "_chord/session/steer" | "_chord/agents/send" => fields([("sessionId", .Text), ("prompt", list(steer_block()))]),
+        "_chord/agents/close" => fields([("sessionId", .Text)]),
+        "_chord/monitors/stop" => fields([("sessionId", .Text), ("id", .Text)]),
+        _ => return .None,
+    })
+}

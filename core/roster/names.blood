@@ -1,0 +1,85 @@
+// What agents may be called, and what `/new` was asked.
+namespace chord.roster
+
+/// Why an agent cannot be called so, said after `An agent name`.
+pub struct BadName { pub why: str }
+
+pub fn name_fault(name: str) -> Option<str> {
+    for c in name.chars() {
+        if c == '"' { return .Some("must not contain the character \"") }
+        if c < 32 || c == 127 { return .Some("must not contain the control character U+00${"0123456789ABCDEF"[(c / 16).to_u64()..(c / 16).to_u64() + 1]}${"0123456789ABCDEF"[(c % 16).to_u64()..(c % 16).to_u64() + 1]}") }
+    }
+    .None
+}
+
+/// The name for one that opens: as it was asked for, or `otherwise` where it was not, with a number from the second on. No other open one has
+/// it, and none is called `main` or `chord`.
+pub fn Roster.name_for(r: Roster, asked: str, otherwise: str) -> str fails { BadName } {
+    let own = trimmed(asked)
+    let base = if own.is_empty() { otherwise.clone() } else { move own }
+    r.numbered(base, false)?
+}
+
+/// The name for the lead of a run of this team, so numbered, and past every run closed in this window.
+pub fn Roster.run_name(r: Roster, team: str) -> str fails { BadName } { r.numbered(team, true)? }
+
+priv fn Roster.numbered(r: Roster, base: str, is_run: bool) -> str fails { BadName } {
+    if name_fault(base) is .Some(why) { fail BadName { why: why.clone() } }
+    let name = base.clone()
+    let n: u64 = 1
+    while r.has_name(name) || is_run && r.runs.contains(name) {
+        n += 1
+        name = "$base $n"
+    }
+    name
+}
+
+/// Whether one that opens could not be called so.
+pub fn Roster.has_name(r: Roster, name: str) -> bool { name == "main" || name == "chord" || r.agents.any({ each => each.child.is_some() && each.name == name }) }
+
+/// What `/new` was asked, "" each for what was not given; or why it cannot be read.
+@derive(Eq, Show)
+pub enum Asked { New { agent: str, name: str }, Fault { why: str } }
+
+const USAGE: str = "/new [agent] --name <name>"
+const FLAG: str = "--name"
+
+/// The first word is an agent always, and the name all that follows `--name`.
+pub fn read_new(args: str) -> Asked {
+    let text = trimmed(args)
+    let first = word_of(text)
+    let agent: str = if first == FLAG { "" } else { move first }
+    let rest = trimmed(text[agent.len()..])
+    if rest.is_empty() { return .New { agent: move agent, name: "" } }
+    if word_of(rest) != FLAG { return .Fault { why: "/new takes an agent, then --name <name> · $USAGE" } }
+    let name = trimmed(rest[FLAG.len()..])
+    if name.is_empty() { return .Fault { why: "--name needs a name · $USAGE" } }
+    .New { agent: move agent, name: move name }
+}
+
+/// What JavaScript takes for a blank.
+fn is_space(c: u32) -> bool { c != 0x85 && chord.json.is_blank(c) }
+
+/// Its beginning up to a blank.
+priv fn word_of(text: str) -> str {
+    let end: u64 = 0
+    while end < text.len() {
+        let c = std.text.decode_char(text, end)
+        if is_space(c.c) { break }
+        end += c.len
+    }
+    text[..end].clone()
+}
+
+fn trimmed(text: str) -> str {
+    let (from, to, at) = (text.len(), 0u64, 0u64)
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        if !is_space(c.c) {
+            from = std.num.min(from, at)
+            to = at + c.len
+        }
+        at += c.len
+    }
+    if from < to { text[from..to].clone() } else { "" }
+}

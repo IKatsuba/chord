@@ -1,0 +1,174 @@
+/// chord's own MCP server without its sockets: which tokens it gave out, which sessions they opened, which calls and streams wait, and what goes
+/// back to whom. What happens comes in as an `Event`, what is to be done goes out as `Act`s; the thread that has the sockets decides nothing.
+///
+/// A token is that of one launch of a session of the window's, and dies with it. A call is served for the launch whose token it came with and for no
+/// other, whatever the request says.
+namespace chord.serving
+
+/// Who may call: a launch, by the window's number for it. It cannot be shown, as it holds a token.
+priv struct Admitted { launch: u64, token: str, role: Role }
+
+/// An MCP session, and the launch that opened it.
+priv struct Opened { id: str, launch: u64, version: str, is_ready: bool = false }
+
+/// A request without its answer: a call, by the id it is answered with, or a stream that nothing is ever said on. `heeds` where main hears that it was
+/// given up, which it may be after its connection `is_lost` too.
+priv struct Waiting { ask: u64, session: str, id: Option<str>, is_withdrawn: bool = false, heeds: bool = false, is_lost: bool = false }
+
+pub struct Server { priv admitted: Vec<Admitted> = [], priv opened: Vec<Opened> = [], priv waiting: Vec<Waiting> = [] }
+
+pub enum Event {
+    /// A launch may call from now on, with a token that nobody can guess and no other has.
+    Admit { launch: u64, role: Role, token: str }
+    /// A launch is over.
+    Revoke { launch: u64 }
+    /// A request, whole. `ask` is a number no other request had; `fresh` is the name of the session, should it open one, and as hard to guess as a token.
+    Asked { ask: u64, head: Head, body: std.bytes.Bytes, fresh: str }
+    /// A request's connection is gone. A call goes on: only the way back is lost.
+    HungUp { ask: u64 }
+    /// A call was served.
+    Served { ask: u64, value: Value }
+    /// chord leaves.
+    Close
+}
+
+pub enum Act {
+    Answer { ask: u64, answer: Answer }
+    /// A tool is called. `Served` tells what came of it.
+    Serve { ask: u64, launch: u64, role: Role, call: Call, input: str }
+    /// Nobody wants the answer of a call any more that `Serve` told of: its agent took it back, or its session is over.
+    Withdrawn { ask: u64 }
+    /// A call was answered here. It is told in its launch's transcript as one that was served.
+    Told { launch: u64, call: Call, input: str, value: Value }
+}
+
+pub fn Server.new() -> Server { Server {} }
+
+/// Whether a launch may call. A call that waited asks this again before it does anything.
+pub fn Server.is_admitted(s: Server, launch: u64) -> bool {
+    for each in s.admitted { if each.launch == launch { return true } }
+    false
+}
+
+/// Where the server is.
+pub fn address(port: u16) -> str { "http://127.0.0.1:$port/mcp" }
+
+/// What an agent is given to find the server by, as one of ACP's `mcpServers`. It holds a token: it goes to the agent and nowhere else.
+pub fn entry(name: str, port: u16, token: str) -> str {
+    "{\"type\":\"http\",\"name\":${chord.json.encoded(name)},\"url\":\"${address(port)}\",\"headers\":[{\"name\":\"Authorization\",\"value\":\"Bearer $token\"}]}"
+}
+
+pub fn Server.step(mut s: Server, move e: Event) -> Vec<Act> {
+    let out: Vec<Act> = []
+    match move e {
+        .Admit { launch, role, token } => s.admitted.push(Admitted { launch, token: move token, role }),
+        .Revoke { launch } => s.revoke(launch, mut out),
+        .Asked { ask, head, body, fresh } => s.asked(ask, head, body.view_of(), fresh, mut out),
+        .HungUp { ask } => {
+            for each in mut s.waiting { if each.ask == ask { each.is_lost = true } }
+            s.waiting.retain { each => each.ask != ask || each.heeds && !each.is_withdrawn }
+        },
+        .Served { ask, value } => s.served(ask, value, mut out),
+        .Close => {
+            for each in s.waiting { each.end(mut out) }
+            s.waiting.clear()
+            s.opened.clear()
+            s.admitted.clear()
+        },
+    }
+    out
+}
+
+priv fn Server.revoke(mut s: Server, launch: u64, mut out: Vec<Act>) {
+    s.admitted.retain { each => each.launch != launch }
+    for session in [each.id.clone() for each in s.opened if each.launch == launch] { s.end(session, mut out) }
+}
+
+/// A session is over, and so is every connection that waited in it. A call that was begun goes on, its answer to nobody.
+priv fn Server.end(mut s: Server, session: str, mut out: Vec<Act>) {
+    for each in s.waiting { if each.session == session { each.end(mut out) } }
+    s.waiting.retain { each => each.session != session }
+    s.opened.retain { each => each.id != session }
+}
+
+/// Its session is over.
+priv fn Waiting.end(w: Waiting, mut out: Vec<Act>) {
+    if w.heeds && !w.is_withdrawn { out.push(.Withdrawn { ask: w.ask }) }
+    if !w.is_lost { out.push(.Answer { ask: w.ask, answer: ended(w.session) }) }
+}
+
+priv fn Server.served(mut s: Server, ask: u64, value: Value, mut out: Vec<Act>) {
+    for i in 0..s.waiting.len() {
+        if s.waiting[i].ask != ask { continue }
+        let .Some(id) = s.waiting[i].id.clone() else { return }
+        // Its connection stays, without an answer, until it is hung up.
+        if s.waiting[i].is_withdrawn { return }
+        if !s.waiting[i].is_lost { out.push(.Answer { ask, answer: value.answer(s.waiting[i].session, id) }) }
+        s.waiting.retain { each => each.ask != ask }
+        return
+    }
+}
+
+priv fn Server.asked(mut s: Server, ask: u64, head: Head, body: [u8], fresh: str, mut out: Vec<Act>) {
+    let (launch, role) = s.caller(head) catch { NotFound { .. } => {
+        out.push(.Answer { ask, answer: refusal(401, "Unknown token") })
+        return
+    } }
+    let at: u64 = 0
+    let met: Option<Met> = .None
+    if head.session is .Some(id) {
+        while at < s.opened.len() && s.opened[at].id != id { at += 1 }
+        if at == s.opened.len() {
+            out.push(.Answer { ask, answer: refusal(404, "Session not found") })
+            return
+        }
+        // A token opens its own sessions alone, so that no agent speaks as another.
+        if s.opened[at].launch != launch {
+            out.push(.Answer { ask, answer: refusal(403, "Session opened with another token") })
+            return
+        }
+        met = .Some(Met { id: id.clone(), role, version: s.opened[at].version.clone(), is_ready: s.opened[at].is_ready })
+    }
+    let session = head.session.clone() ?? ""
+    match meant(head, body, met) {
+        .Said { answer } => out.push(.Answer { ask, answer: answer.clone() }),
+        .Hello { id, version } => {
+            s.opened.push(Opened { id: fresh.clone(), launch, version: version.clone() })
+            out.push(.Answer { ask, answer: welcome(fresh, id, version) })
+        },
+        .Ready => {
+            s.opened[at].is_ready = true
+            out.push(.Answer { ask, answer: heard() })
+        },
+        .Withdrawn { id } => {
+            for each in mut s.waiting {
+                if each.session != session || each.id != .Some(id.clone()) || each.is_withdrawn { continue }
+                each.is_withdrawn = true
+                if each.heeds { out.push(.Withdrawn { ask: each.ask }) }
+            }
+            s.waiting.retain { each => !each.is_lost || !each.is_withdrawn }
+            out.push(.Answer { ask, answer: heard() })
+        },
+        .Listens => s.waiting.push(Waiting { ask, session, id: .None }),
+        .Leaves => {
+            s.end(session, mut out)
+            out.push(.Answer { ask, answer: left() })
+        },
+        .Called { id, call, input } => {
+            if answer_unasked(role, call) is .Some(value) {
+                out.push(.Told { launch, call: call.clone(), input: input.clone(), value: value.clone() })
+                out.push(.Answer { ask, answer: value.answer(session, id) })
+                return
+            }
+            s.waiting.push(Waiting { ask, session, id: .Some(id.clone()), heeds: call.heeds() })
+            out.push(.Serve { ask, launch, role, call: call.clone(), input: input.clone() })
+        },
+    }
+}
+
+/// The launch a request comes from, by its token alone.
+priv fn Server.caller(s: Server, head: Head) -> (u64, Role) fails { NotFound } {
+    let .Some(token) = head.token else { fail NotFound {} }
+    for each in s.admitted { if each.token == token { return (each.launch, each.role) } }
+    fail NotFound {}
+}

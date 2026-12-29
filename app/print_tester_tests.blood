@@ -1,0 +1,110 @@
+namespace chord
+
+priv const MOMENT: chord.session.Now = chord.session.Now { ms: 7, wall: 7 }
+
+priv fn printing(is_json: bool) -> Once {
+    let launch = chord.cli.Launch { name: "test", command: .Argv { argv: ["fake"] }, pinned: "", env: [], cwd: "/", model: .None, effort: .None, mode: .None, theme: "auto", mouse: true, copies_on_select: true, keys: chord.ui.default_keys(), keys_failed: "", warnings: [] }
+    let o = Once.new(launch, chord.cli.Print { prompt: "read @notes", is_json, allows: true }, "", chord.host.Environment {}, MOMENT)
+    o.take([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }], MOMENT)
+    o
+}
+
+priv fn Once.output_of(o: Once, err: bool) -> str {
+    let out = ""
+    for item in o.texts { if item.is_error == err { out.push(item.text) } }
+    out
+}
+
+priv fn sent_by(id: str, update: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$id\",\"update\":$update}}"
+}
+
+test "print: the same read puts a permission on each side of a failure with distinct numeric and text ids" {
+    let o = printing(false)
+    let request = r#"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"Run"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"}]}}"#
+    let failure = r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"failed"}}"#
+    o.app.out.clear()
+    o.take([.Lines { proc: 1, lines: [request.clone(), failure, request.replace(":7,", ":\"7\",")] }], MOMENT)
+    assert o.output_of(true) == "chord: allowed Run.\nchord: allowed Run.\n"
+    let replies: Vec<str> = []
+    for item in o.app.out { if item is .Write { line, .. } { replies.push(line.trim()) } }
+    assert replies == [r#"{"jsonrpc":"2.0","id":7,"result":{"outcome":{"outcome":"selected","optionId":"y"}}}"#, r#"{"jsonrpc":"2.0","id":"7","result":{"outcome":{"outcome":"cancelled"}}}"#]
+    assert o.app.finds.is_empty() && o.app.records.is_empty()
+}
+
+test "print: a helper cannot supply the reply, notice or cost even when the main session ends in the same batch" {
+    let o = printing(true)
+    let announce = sent_by("s", r#"{"sessionUpdate":"subagent_update","sessionId":"a","title":"A"}"#)
+    let chunk = r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"one"}}"#
+    let cost = sent_by("a", r#"{"sessionUpdate":"usage_update","used":1,"size":4,"cost":{"amount":1,"currency":"USD"}}"#)
+    let note = sent_by("a", r#"{"sessionUpdate":"notice","title":"hidden"}"#)
+    let end = r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#
+    o.take([.Lines { proc: 1, lines: [announce, sent_by("a", chunk), note, cost, end, sent_by("s", chunk)] }], MOMENT)
+    assert o.texts.is_empty()
+    o.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], MOMENT)
+    assert o.output_of(false) == "{\"type\":\"result\",\"is_error\":false,\"result\":\"one\",\"session_id\":\"s\",\"stop_reason\":\"end_turn\"}\n"
+    assert o.output_of(true).is_empty()
+    assert o.is_over && !o.has_failed && o.app.records.is_empty() && o.app.finds.is_empty()
+}
+
+test "print: the warning stays between the two chunks in one read and off stdout" {
+    let o = Once.new(chord.cli.Launch { name: "dimcode", ..launched(["fake"]) }, chord.cli.Print { prompt: "go", is_json: false, allows: false }, "", chord.host.Environment {}, AT)
+    o.take([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }], AT)
+    o.take([.Lines { proc: 1, lines: [chunk_of("before"), option_moves("workspace-write"), chunk_of("after"), option_moves("read-only"), option_moves("full-access")] }], AT)
+    assert o.texts.len() == 3
+    assert !o.texts[0].is_error && o.texts[0].text == "before"
+    assert o.texts[1].is_error && o.texts[1].text == chord.notices.lines()
+    assert !o.texts[2].is_error && o.texts[2].text == "after"
+    assert !o.app.records.any({ e => e is .AskNotice { .. } | .Dismiss { .. } })
+}
+
+test "print: mixed requests in one read each get one answer even with permissions allowed" {
+    for is_json in [false, true] {
+        let o = printing(is_json)
+        o.app.out.clear()
+        o.take([.Lines { proc: 1, lines: [
+            r#"{"jsonrpc":"2.0","id":7,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Not the question","requestedSchema":{},"_meta":{"chord/questions":{"agent":"codex","questions":[{"id":"q0","text":"Which? 界","options":[]},{"id":"q1","text":"Where? 👩‍💻","secret":true,"options":[]}]}}}}"#,
+            r#"{"jsonrpc":"2.0","id":8,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Fill in","requestedSchema":{"type":"object"}}}"#,
+            r#"{"jsonrpc":"2.0","id":9,"method":"elicitation/create","params":{"sessionId":"s","mode":"url","message":"Sign in","url":"https://link-test.invalid/auth"}}"#,
+            r#"{"jsonrpc":"2.0","id":10,"method":"cursor/create_plan","params":{"toolCallId":"c","name":"N","overview":"O","plan":"P","todos":[]}}"#,
+            r#"{"jsonrpc":"2.0","id":11,"method":"x.ai/exit_plan_mode","params":{"sessionId":"s","toolCallId":"c","planContent":"P"}}"#,
+        ] }], MOMENT)
+        let expected = ""
+        for question in ["Which? 界", "Where? 👩‍💻", "Fill in"] {
+            expected.push("chord: test asked: $question — skipped (no one to answer under -p)\n")
+        }
+        assert o.output_of(true) == expected && o.output_of(false).is_empty()
+        let sent: Vec<str> = []
+        for act in o.app.out {
+            if act is .Write { line, .. } { sent.push(line.trim()) }
+            assert !(act is .Browse { .. })
+        }
+        assert sent == [
+            r#"{"jsonrpc":"2.0","id":7,"result":{"action":"decline"}}"#,
+            r#"{"jsonrpc":"2.0","id":8,"result":{"action":"decline"}}"#,
+            r#"{"jsonrpc":"2.0","id":9,"result":{"action":"cancel"}}"#,
+            r#"{"jsonrpc":"2.0","id":10,"result":{"outcome":"cancelled"}}"#,
+            r#"{"jsonrpc":"2.0","id":11,"result":{"outcome":"cancelled"}}"#,
+        ]
+        o.take([.Lines { proc: 1, lines: [
+            sent_by("s", r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished"}}"#),
+            OVER,
+        ] }], MOMENT)
+        o.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], MOMENT)
+        assert o.is_over && !o.has_failed && o.output_of(true) == expected
+        assert o.output_of(false) == (if is_json { "{\"type\":\"result\",\"is_error\":false,\"result\":\"Finished\",\"session_id\":\"s\",\"stop_reason\":\"end_turn\"}\n" } else { "Finished\n" })
+    }
+}
+
+test "print: a stuck start names the process and keeps the pin only at initialize" {
+    for step in [0u64, 1] {
+        let launch = chord.cli.Launch { name: "test", command: .Argv { argv: ["fake"] }, pinned: "test@1", env: [], cwd: "/", model: .None, effort: .None, mode: .None, theme: "auto", mouse: true, copies_on_select: true, keys: chord.ui.default_keys(), keys_failed: "", warnings: [] }
+        let o = Once.new(launch, chord.cli.Print { prompt: "go", is_json: true, allows: false }, "", chord.host.Environment {}, MOMENT)
+        if step == 1 { o.take([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#] }], MOMENT) }
+        let refused = "{\"jsonrpc\":\"2.0\",\"id\":$step,\"error\":{\"code\":-32603,\"message\":\"no\"}}"
+        o.take([.Lines { proc: 1, lines: [refused] }, .Stuck { proc: 1, pid: 123, why: "stale", words: chord.host.Words {} }], MOMENT)
+        let pin = if step == 0 { "chord: chord ran test@1, the version this chord pins.\n" } else { "" }
+        assert o.has_failed && o.is_over && o.output_of(false).is_empty()
+        assert o.output_of(true) == "chord: test did not start: Agent process 123 did not exit after SIGKILL.\n$pin"
+    }
+}

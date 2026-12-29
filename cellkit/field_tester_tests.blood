@@ -1,0 +1,35 @@
+namespace cellkit
+
+test "field: editing a tab between wide characters leaves the next character whole" {
+    let f = Field {}
+    f.insert("字\t👩‍💻")
+    f.act(.Left)
+    let g = terminal.new_grid(12, 1)
+    assert f.paint(mut g, 0, 0, 12, Styled.of("> "), Styled.of("")) == .Some(8)
+    f.act(.Back)
+    assert f.text() == "字👩‍💻"
+    assert f.paint(mut g, 0, 0, 12, Styled.of("> "), Styled.of("")) == .Some(4)
+    f.act(.Delete)
+    assert f.text() == "字"
+    f.act(.ToStart)
+    assert f.text().is_empty()
+}
+
+test "field: editing inside a pasted colour sequence keeps the wide text after it intact" {
+    let f = Field {}
+    f.insert("\u{1b}[31m字e\u{301}")
+    for _ in 0..3 { f.act(.Left) }
+    f.act(.Back)
+    f.insert("2")
+    assert f.text() == "\u{1b}[32m字e\u{301}"
+    for width in 0..16 {
+        let g = terminal.new_grid(width, 1)
+        let at = f.paint(mut g, 0, 0, width, Styled.of("> "), Styled.of(""))
+        assert at.is_none() || (at ?? width) < width
+    }
+    f.act(.Right)
+    f.act(.Delete)
+    assert f.text() == "\u{1b}[32me\u{301}"
+    f.act(.Delete)
+    assert f.text() == "\u{1b}[32m"
+}

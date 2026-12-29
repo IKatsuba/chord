@@ -1,0 +1,25 @@
+copyarmed-0.80x24 4 21
+copyarmed-ctrlc.80x24 4 21
+copychord-0.80x24 none
+copychord-ctrlc.80x24 4 21
+copyhint-0.80x24 4 21
+copyhint-copied.80x24 4 21
+copykinds-0.120x40 4 37
+copykinds-0.80x24 4 21
+copykinds-top.120x40 4 37
+copykinds-top.80x24 4 21
+copykinds-up.120x40 4 37
+copykinds-up.80x24 4 21
+copymanual-0.80x24 4 21
+copymanual-copied.80x24 4 21
+copyover-0.80x24 4 21
+copyover-ctrlc.80x24 4 21
+copysent-0.120x40 4 37
+copysent-0.40x12 4 9
+copysent-0.80x24 4 21
+copysent-ctrlc.120x40 4 37
+copysent-ctrlc.40x12 4 9
+copysent-ctrlc.80x24 4 21
+copyshortcuts-0.80x24 4 21
+copyshortcuts-more.80x24 4 21
+copytools-0.80x24 4 21

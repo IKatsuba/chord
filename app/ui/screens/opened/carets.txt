@@ -1,0 +1,33 @@
+headages-0.80x24 none
+headages-down.80x24 none
+headages-end.80x24 none
+headfuture-0.44x18 4 15
+headfuture-0.80x24 4 21
+headlongtitle-0.120x40 4 37
+headlongtitle-0.44x18 4 15
+headlongtitle-0.80x24 4 21
+headname-0.44x18 4 15
+headname-0.80x24 4 21
+headnametitle-0.44x18 4 15
+headnametitle-0.80x24 4 21
+headprompt-0.120x40 4 37
+headprompt-0.44x18 4 15
+headprompt-0.80x24 4 21
+headshell-0.44x18 4 15
+headshell-0.80x24 4 21
+headtitle-0.120x40 4 37
+headtitle-0.44x18 4 15
+headtitle-0.80x24 4 21
+headwide-0.44x18 4 15
+headwide-0.80x24 4 21
+lineelse-0.80x24 4 21
+pendingname-0.80x24 4 21
+pendingnotitle-0.80x24 4 21
+settings-0.80x24 4 21
+settings-up.80x24 4 21
+settingsasked-0.80x24 4 21
+viaload-0.80x24 4 21
+vianone-0.80x24 4 21
+viaresume-0.80x24 4 21
+viaunknown-0.80x24 4 21
+viaunknownonly-0.80x24 4 21

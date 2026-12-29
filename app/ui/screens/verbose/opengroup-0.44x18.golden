@@ -1,0 +1,49 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ⏺ Running 3 agents… (ctrl+o to expand)
+   ├─ Agent(Fix the parser) · 3 tool uses
+   │  ⎿  Agent(Inside)
+   ├─ Agent(Look at the tests, all of them,
+   │  and say which of them are slow and
+   │  why that is so) · 3 tool uses · 0s
+   │  ⎿  Done
+   └─ Agent(Not begun) · 0 tool uses
+      ⎿  Initializing…
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+    background  main's 2 agents running
+--- styles
+1:1-2 #47e7a5
+1:21-39 - - dim
+2:3-5 - - dim
+2:6-11 - - bold
+2:28-41 - - dim
+3:3-4 p244
+3:6-7 - - dim
+3:9-14 - - bold
+4:3-5 - - dim
+4:6-11 - - bold
+5:3-4 - - dim
+6:3-4 - - dim
+6:22-40 - - dim
+7:3-4 p244
+7:6-13 - - dim
+8:3-5 - - dim
+8:6-11 - - bold
+8:23-36 - - dim
+9:6-22 - - dim
+11:1-2 #d2ffe4
+11:2-4 #0a7470
+11:5-13 #47e7a5
+11:14-37 - - dim
+13:0-44 p244
+14:0-1 p244
+14:43-44 p244
+15:0-44 p244
+16:2-42 - - dim
+17:4-39 - - dim

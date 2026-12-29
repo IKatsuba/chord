@@ -1,0 +1,42 @@
+namespace chord.ui
+
+test "bindings: replacing all newline keys keeps the first hint and both panel sequences" {
+    let r = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"shift+enter":null,"alt+enter":null,"ctrl+j":null,"ctrl+enter":null,"ctrl+k   shift+up":"chat:newline","ctrl+k down":"chat:newline"}}]}"#)
+    assert r.problems.is_empty()
+    assert hint_key(r.map, "chat:newline") == .Some("ctrl+k shift+up")
+    let action = action_named("chat:newline") ?? 999
+    assert !is_default(r.map, action)
+    let keys = r.map.keys_of(action)
+    assert keys.len() == 2
+    assert panel(keys[0]) == "ctrl + k shift + ↑"
+    assert panel(keys[1]) == "ctrl + k ↓"
+}
+
+test "bindings: a confirmation prefix masks only the default palette key and only while active" {
+    let r = read_keys(r#"{"bindings":[{"context":"Global","bindings":{"alt+p":"app:commandPalette"}},{"context":"Confirmation","bindings":{"ctrl+p 1":"confirm:no","alt+p":"confirm:no"}},{"context":"Chat","bindings":{"ctrl+p 2":"chat:submit"}}]}"#)
+    assert r.problems.len() == 1
+    assert r.problems[0] == "alt+p already bound to app:commandPalette, not to confirm:no"
+    let idle = palette_keys(r.map, [.Global, .Scroll])
+    assert idle.len() == 2 && hint(idle[0]) == "ctrl+p" && hint(idle[1]) == "alt+p"
+    let asking = palette_keys(r.map, [.Global, .Scroll, .Confirmation])
+    assert asking.len() == 1 && hint(asking[0]) == "alt+p"
+}
+
+test "bindings: reserved removal, duplicate spelling and removed tabs leave later valid edits intact" {
+    let r = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"Ctrl+H":null,"ctrl+t":"history:previous","CTRL+T":"chat:cancel","alt+w":"session:goto9","down":null}},{"context":"Scroll","bindings":{"ctrl+t a":"scroll:bottom"}}]}"#)
+    assert r.problems.len() == 4
+    assert keys_notice("keys", r.problems) == "keys: 4 problems · ctrl+h cannot be rebound, ignored"
+    assert r.problems[1] == "ctrl+t is bound twice in Chat; history:previous kept"
+    assert r.problems[2] == "session:goto9 went with tabs: chord runs one session, ignored"
+    assert r.problems[3] == "ctrl+t a overlaps ctrl+t (history:previous), not bound to scroll:bottom"
+    assert hint_key(r.map, "history:next").is_none()
+    assert hint_key(r.map, "history:previous") == .Some("up")
+}
+
+test "bindings: freeing both branches lets attention own the prefix across contexts" {
+    let r = read_keys(r#"{"bindings":[{"context":"Global","bindings":{"ctrl+x a":null,"ctrl+x b":null,"ctrl+x":"session:attention"}},{"context":"Chat","bindings":{"ctrl+x a":"chat:submit"}}]}"#)
+    assert keys_notice("keys", r.problems) == "keys: ctrl+x a overlaps ctrl+x (session:attention), not bound to chat:submit"
+    assert hint_key(r.map, "session:attention") == .Some("ctrl+x")
+    assert hint_key(r.map, "codeBlock:pick").is_none()
+    assert is_default(r.map, action_named("chat:submit") ?? 999)
+}

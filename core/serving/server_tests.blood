@@ -1,0 +1,410 @@
+/// The requests of server.cases and what the server answers to them, in server.txt, and runs of the server's own
+/// that nobody wrote down.
+namespace chord.serving
+
+priv fn role_of(name: str) -> Role {
+    match name {
+        "fork" => .Fork,
+        "child" => .Child,
+        "task" => .Task,
+        "lead" => .Lead,
+        "member" => .Member,
+        _ => .Main,
+    }
+}
+
+priv fn text_at(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(v) { v.as_str() } else { .None } }
+
+/// The request of a line.
+priv fn request(method: str, ask: std.json.DocNode) -> (Head, Vec<u8>) {
+    let headers: Map<str, str> = []
+    headers.insert("host", "127.0.0.1:1234")
+    if text_at(ask, "token") is .Some(token) { headers.insert("authorization", "Bearer $token") }
+    if text_at(ask, "session") is .Some(session) { headers.insert("mcp-session-id", session) }
+    headers.insert("accept", "application/json, text/event-stream")
+    let body: Vec<u8> = []
+    let has = false
+    if ask.get("body") is .Some(its) {
+        body = std.bytes.of_str(chord.json.written(its))
+        has = true
+    }
+    if text_at(ask, "raw") is .Some(raw) {
+        body = std.bytes.of_str(raw)
+        has = true
+    }
+    if ask.get("bytes") is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(each) { body.push((each.as_u64() ?? 0).to_u8()) }
+        has = true
+    }
+    if has { headers.insert("content-type", "application/json") }
+    if ask.get("headers") is .Some(more) {
+        let it = more.fields()
+        while it.next(more) is .Some(field) {
+            let _ = headers.remove(field.key_str())
+            if field.value.as_str() is .Some(value) { headers.insert(field.key_str(), value.replace("PORT", "1234").replace("<token ", "").replace(">", "")) }
+        }
+    }
+    let all: Vec<(str, str)> = []
+    for key in headers.keys_view() { all.push((key.clone(), (headers.get_cloned(key) ?? "").trim().clone())) }
+    (Head.of(method, all), body)
+}
+
+const OPTIONS: str = r#"{"configOptions":[{"id":"m","category":"model","type":"select","currentValue":"big","options":[{"value":"big","name":"Big"},{"value":"small","name":"Small"}]},{"id":"e","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"id":"mode","category":"mode","type":"select","currentValue":"plan","options":[{"value":"plan","name":"Plan"}]}]}"#
+
+priv fn reading(name: str) -> Reading {
+    match name {
+        "fake" => {
+            let doc = chord.json.read(OPTIONS) ?? std.json.Doc.new()
+            .Read { offer: chord.session.Offer.of(.Some(doc.root())) }
+        },
+        "broken" => .Broken { why: "it broke" },
+        _ => .Unread,
+    }
+}
+
+/// What a window answers a call; none for one that waits or breaks.
+priv fn answered(call: Call, role: Role) -> Option<Value> {
+    let word = match call {
+        .OpenAgent { job } | .SpawnTask { job } => job.prompt.clone(),
+        .SendMessage { text, .. } => text.clone(),
+        .OpenMember { prompt, .. } => prompt.clone(),
+        .RunTeam { job, .. } => job.clone(),
+        .CloseAgent { to } | .ClearAgent { to } => to.clone(),
+        .Monitor { asked } => asked.command.clone(),
+        .StopMonitor { id } => id.clone(),
+        _ => "",
+    }
+    if word is "held" | "broken" { return .None }
+    if word == "refused" { return .Some(.Refused { why: "the window refuses it" }) }
+    .Some(match call {
+        .ListAgents { agent } => if agent is .Some(name) {
+            if name is "fake" | "broken" | "unread" { .Agents { rows: [(name.clone(), reading(name))] } } else { .NoRuntime { name: name.clone() } }
+        } else { .Agents { rows: [("fake", reading("fake")), ("broken", reading("broken")), ("unread", reading("unread"))] } },
+        // It waits always.
+        .GetBudgets { .. } => return .None,
+        .Settings { path, .. } => if chord.settings.no_read(path) is .Some(why) { .Refused { why } } else {
+            .Settings { told: chord.settings.told([chord.settings.Source { file: "/nowhere.invalid/.chord/settings.json", user: false, found: .Missing }], .None, chord.settings.Place { cwd: "/nowhere.invalid", home: .None, current: "/" }, path) }
+        },
+        .ListSessions => .Sessions { rows: [
+            SessionRow { id: .Some("one"), runtime: "fake", model: .Some("big"), is_callers: role == .Main, children: [ChildRow { id: "a1b2c3d4", name: "ann", runtime: "fake", model: .None }] },
+            SessionRow { id: .Some("two"), runtime: "fake", model: .None, is_callers: role == .Fork, children: [] },
+        ] },
+        .ListTeams => .Teams { found: [
+            chord.teams.Found { name: "bugfix", file: "/w/.chord/teams/bugfix.md", is_project: true, held: .Sound { team: chord.teams.Team {
+                description: "Finds \"it\"",
+                lead: chord.teams.Lead { agent: "fake", model: .Some("big"), effort: .Some("low"), mode: .Some("plan"), instructions: .Some("Lead.\nWell.") },
+                members: [
+                    chord.teams.Member { name: "tester", role: "tests", agent: "fake", model: .Some("small"), effort: .Some("high"), mode: .Some("auto"), instructions: "Test." },
+                    chord.teams.Member { name: "writer", role: "writes", agent: "other", instructions: "Write." },
+                ],
+                body: "# How\n\nTogether.",
+            } } },
+            chord.teams.Found { name: "docs", file: "/w/.chord/teams/docs.md", is_project: true, held: .Broken { why: "description is missing" } },
+            chord.teams.Found { name: "solo", file: "/w/.chord/teams/solo.md", is_project: true, held: .Sound { team: chord.teams.Team { description: "One", lead: chord.teams.Lead { agent: "fake" }, members: [chord.teams.Member { name: "m", role: "r", agent: "fake", instructions: "" }], body: "" } } },
+        ], runs: [TeamRun { team: "bugfix", name: "bugfix", id: "l1" }, TeamRun { team: "gone", name: "gone", id: "l2" }, TeamRun { team: "bugfix", name: "bugfix 2", id: "l3" }] },
+        .RunTeam { team, .. } => if team == "plain" { .Started { id: "l1", name: "plain", runtime: "fake", model: .None, effort: .None, note: .None, team: .Some("plain") } } else { .Started { id: "l1", name: "$team 2", runtime: "fake", model: .Some("big"), effort: .Some("low"), note: .Some("no \"high\""), mode: .Some("plan"), team: .Some(team.clone()) } },
+        .ProposeTeam => .Refused { why: "the window refuses it" },
+        .OpenMember { member, .. } => .Started { id: "m1", name: member.clone(), runtime: "fake", model: .Some("small"), effort: .Some("high"), note: .None, mode: .Some("auto") },
+        .SpawnTask { job } => .Started { id: "task-1", name: job.name.clone() ?? "job", runtime: job.agent.clone(), model: job.model.clone(), effort: job.effort.clone(), note: .None },
+        .OpenAgent { job } => .Started { id: "a1b2c3d4", name: job.name.clone() ?? job.agent.clone(), runtime: job.agent.clone(), model: job.model.clone(), effort: job.effort.clone(), note: .None },
+        .SendMessage { to, .. } => .Delivered { is_queued: to.is_some(), to: to.clone() },
+        .CloseAgent { to } => if to == "ended" { .Ended { name: to.clone() } } else { .Closed { name: to.clone() } },
+        .ClearAgent { to } => .Cleared { name: to.clone(), id: "a1b2c3d4", dropped: if to == "dropped" { .Some("1 queued message from main was not delivered.") } else { .None } },
+        .Monitor { asked } => .Watching { id: "m1", description: asked.description.clone(), timeout_ms: asked.timeout() },
+        .StopMonitor { id } => .Unwatched { id: id.clone(), description: "the log", events: if id == "m1" { 1 } else { 3 }, ran: 192_000 },
+        .ListMonitors => .Monitors { rows: if role == .Fork { [] } else { [
+            MonitorRow { monitor: chord.background.Monitor { id: "m1", description: "the log", command: "tail -f \"a\"", started: 0, timeout_ms: 600_000, events: 2, wall: 1_766_570_000_123 }, ran: 192_000 },
+            MonitorRow { monitor: chord.background.Monitor { id: "m2", description: "b", command: "x", started: 0, timeout_ms: 90_000, wall: 1_766_570_000_000 }, ran: 40_000 },
+        ] } },
+    })
+}
+
+/// The words with no time in them, nor the version.
+priv fn untimed(said: str) -> str { said.replace(chord.budgets.iso(1_766_570_000_123), "<time>").replace(chord.budgets.iso(1_766_570_000_000), "<time>").replace("\"version\":\"${chord.VERSION}\"", "\"version\":\"<version>\"") }
+
+/// An answer, as far as it is not the same for all: its status, its kind, what it allows and its session, and its body in a line of its own.
+priv fn printed(answer: Answer, is_head: bool) -> str {
+    let kind = match answer.kind { .Json => "json", .Text => "text", .Events => "events" }
+    "  ${answer.status} $kind${if answer.allow is .Some(all) { " allow $all" } else { "" }}${if answer.session is .Some(its) { " session $its" } else { "" }}\n${if is_head || answer.body.is_empty() { "" } else { "    ${chord.json.encoded(untimed(answer.body))}\n" }}"
+}
+
+/// A run, line by line: a connection by its name, with the request on it.
+priv struct Bench { server: Server, launches: Map<str, u64>, on: Map<str, u64>, got: Map<u64, str>, held: Vec<(u64, Role, Call)>, heads: Vec<u64>, shown: str = "", asks: u64 = 0, made: u64 = 0 }
+
+priv fn bench() -> Bench { Bench { server: Server.new(), launches: Map.new(), on: Map.new(), got: Map.new(), held: [], heads: [] } }
+
+priv fn Bench.take(mut b: Bench, move e: Event) {
+    for act in b.server.step(move e) {
+        match act {
+            .Answer { ask, answer } => {
+                if answer.body.contains("serverInfo") { b.made += 1 }
+                b.got.insert(ask, printed(answer, b.heads.contains(ask)))
+            },
+            // The window has no more to do with it, and says so.
+            .Withdrawn { ask } => {
+                b.held.retain { each => each.0 != ask }
+                b.shown = "\"asked\":\"budgets withdrawn\""
+                b.take(.Served { ask, value: .Refused { why: NO_LIMITS } })
+            },
+            .Told { input, .. } => b.shown = "\"input\":$input,\"error\":",
+            .Serve { ask, role, call, input, .. } => if answered(call, role) is .Some(value) {
+                b.shown = "\"input\":$input,${if value is .Refused { .. } { "\"error\":" } else { "\"answer\":${untimed(value.json())}" }}"
+                b.take(.Served { ask, value })
+            } else { b.held.push((ask, role, call.clone())) },
+        }
+    }
+}
+
+test "server: each kind of request, of refusal and of end is answered as it was, and every call that waits, whatever ends it" {
+    let b = bench()
+    let out = ""
+    let cases = provide { std.sys.SystemFs } { std.sys.Fs.read_text("core/serving/server.cases")? }
+    for line in cases.lines() {
+        out.push("$line\n")
+        if line.starts_with("case ") {
+            b = bench()
+            continue
+        }
+        let connection = ""
+        b.shown.clear()
+        if line.starts_with("> admit ") {
+            let words = line[8..].clone().split(", ")
+            b.launches.insert(words[0].clone(), b.launches.len())
+            b.take(.Admit { launch: b.launches.len() - 1, role: role_of(words[1]), token: words[0].clone() })
+        } else if line.starts_with("> revoke ") { b.take(.Revoke { launch: b.launches.get(line[9..])? }) } else if line == "> close" { b.take(.Close) } else if line == "> let" {
+            for (ask, role, call) in std.mem.replace(mut b.held, []) {
+                let value: Value = if call is .ClearAgent { to } { .Cleared { name: to.clone(), id: "a1b2c3d4", dropped: .None } } else { .Refused { why: NO_LIMITS } }
+                b.take(.Served { ask, value })
+            }
+        } else if line.starts_with("> hang up ") { b.take(.HungUp { ask: b.on.get(line[10..])? }) } else if line.starts_with("> see ") { connection = line[6..].clone() } else {
+            let brace = line.find(" {")?
+            let words = line[2..brace].clone().split(": ")
+            let doc = chord.json.read(line[brace + 1..])?
+            let (head, body) = request(words[1], doc.root())
+            b.asks += 1
+            connection = words[0].clone()
+            b.on.insert(connection.clone(), b.asks)
+            if words[1] == "HEAD" { b.heads.push(b.asks) }
+            let whole = std.bytes.Bytes.new()
+            whole.push_bytes(body)
+            b.take(.Asked { ask: b.asks, head: move head, body: move whole, fresh: "S${b.made + 1}" })
+        }
+        if !connection.is_empty() { out.push(b.got.remove(b.on.get(connection)?) ?? "  no answer yet\n") }
+        if !b.shown.is_empty() { out.push("  shown ${b.shown}\n") }
+    }
+    provide { std.sys.SystemFs } {
+        // Where it is another now, it is put beside: if it is as it is to be, it takes the place of the old one.
+        if out != std.sys.Fs.read_text("core/serving/server.txt")? {
+            std.sys.Fs.make_dir_all("build/cases/core/serving")?
+            std.sys.write_text("build/cases/core/serving/server.txt", out)?
+            let want = std.sys.Fs.read_text("core/serving/server.txt")?.lines()
+            for i in 0..out.lines().len() { assert "${i + 1} ${out.lines()[i]}" == "${i + 1} ${if i < want.len() { want[i].clone() } else { "nothing" }}" }
+            assert out.lines().len() == want.len()
+        }
+    }
+}
+
+test "answers: efforts stand by the model they were read on, or alone, and a start says what it is on" {
+    let doc = chord.json.read(OPTIONS.replace("\"category\":\"model\"", "\"category\":\"other\""))?
+    let alone = Value.Agents { rows: [("x", .Read { offer: chord.session.Offer.of(.Some(doc.root())) })] }
+    assert alone.json() == r#"{"agents":[{"name":"x","models":[],"modes":[{"id":"plan","name":"Plan"}],"currentMode":"plan","efforts":[{"id":"low","name":"Low"},{"id":"high","name":"High"}],"currentEffort":"low"}]}"#
+    let started = Value.Started { id: "a", name: "ann", runtime: "x", model: .None, effort: .Some("low"), note: .Some("no \"high\"") }
+    assert started.words() == "{\n  \"id\": \"a\",\n  \"name\": \"ann\",\n  \"agent\": \"x\",\n  \"effort\": \"low\",\n  \"note\": \"no \\\"high\\\"\"\n}"
+}
+
+/// What a run knows of its own: launches, sessions and calls, each as it should be.
+priv struct Launch { token: str, role: Role, is_over: bool = false }
+
+priv struct Line { id: str, launch: u64, is_ready: bool = false, is_over: bool = false }
+
+/// `is_open` while its connection waits for something; `is_served` once the tool has done its work.
+priv struct Asking { ask: u64, line: u64, id: Option<str>, is_open: bool = true, is_withdrawn: bool = false, is_served: bool = false }
+
+/// The header lines of a client that does all as it should.
+priv fn sound(token: str, session: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("host", "127.0.0.1:1"), ("accept", "application/json, text/event-stream"), ("content-type", "application/json")]
+    if !token.is_empty() { out.push(("authorization", "Bearer $token")) }
+    if !session.is_empty() { out.push(("mcp-session-id", session.clone())) }
+    out
+}
+
+priv fn asked(ask: u64, method: str, token: str, session: str, body: str) -> Event {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(body)
+    .Asked { ask, head: Head.of(method, sound(token, session)), body: move bytes, fresh: "fresh-$ask" }
+}
+
+const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#
+
+/// The answers among what was done, each with its request.
+priv fn answers_in(acts: Vec<Act>) -> Vec<(u64, Answer)> { [(ask, answer.clone()) for each in acts if each is .Answer { ask, answer }] }
+
+test "server: in any run a call is served for the launch whose token it has, or not at all, and each answer goes to the one who asked" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let s = Server.new()
+    let launches: Vec<Launch> = []
+    let sessions: Vec<Line> = []
+    let asks: Vec<Asking> = []
+    let roles: Vec<Role> = [.Main, .Fork, .Child, .Task]
+    for step in 1..=300 {
+        let kind = rng.below(20)
+        if launches.is_empty() || kind == 0 {
+            // An agent that is started again, or cleared, is a launch of its own.
+            let launch = launches.len()
+            let role = roles[rng.below(4)]
+            launches.push(Launch { token: "token-$launch-", role })
+            assert s.step(.Admit { launch, role, token: "token-$launch-" }).is_empty() && s.is_admitted(launch)
+            continue
+        }
+        // Mostly the last session and who opened it, so that much happens in one.
+        let line = if rng.below(3) > 0 && !sessions.is_empty() { sessions.len() - 1 } else { rng.below(sessions.len() + 1) }
+        let which = if line < sessions.len() && rng.below(5) > 0 { sessions[line].launch } else { rng.below(launches.len()) }
+        if kind == 1 && rng.below(3) == 0 {
+            let out = answers_in(s.step(.Revoke { launch: which }))
+            launches[which].is_over = true
+            let owed: u64 = 0
+            for each in mut asks {
+                if !each.is_open || sessions[each.line].launch != which { continue }
+                owed += 1
+                each.is_open = false
+                assert [answer.clone() for (ask, answer) in out if ask == each.ask] == [ended(sessions[each.line].id)]
+            }
+            for each in mut sessions { if each.launch == which { each.is_over = true } }
+            assert out.len() == owed && !s.is_admitted(which)
+            continue
+        }
+        if kind == 2 {
+            let open = [each.ask for each in asks if each.is_open]
+            let ask = if open.is_empty() { rng.below(step) } else { open[rng.below(open.len())] }
+            assert s.step(.HungUp { ask }).is_empty()
+            for each in mut asks { if each.ask == ask { each.is_open = false } }
+            continue
+        }
+        if kind < 6 {
+            // A tool has done its work, of a launch that is there or not.
+            let begun = [i for i in 0..asks.len() if asks[i].id.is_some() && !asks[i].is_served]
+            if begun.is_empty() { continue }
+            let i = begun[rng.below(begun.len())]
+            asks[i].is_served = true
+            let out = answers_in(s.step(.Served { ask: asks[i].ask, value: .Delivered { is_queued: false, to: .Some("its ${asks[i].ask}.") } }))
+            if asks[i].is_open && !asks[i].is_withdrawn {
+                assert out.len() == 1 && out[0].0 == asks[i].ask && out[0].1.session == .Some(sessions[asks[i].line].id.clone())
+                assert out[0].1.body.contains("\"id\":${asks[i].id.clone() ?? ""},") && out[0].1.body.contains("its ${asks[i].ask}.")
+                asks[i].is_open = false
+            } else { assert out.is_empty() }
+            continue
+        }
+        // Someone asks, with any token there ever was, one that never was, or none; in any session there ever was, in one that never was, or in none.
+        let is_known = rng.below(12) > 0
+        let token = if is_known { launches[which].token.clone() } else if rng.below(2) == 0 { "" } else { "token-$which" }
+        let is_let_in = is_known && !launches[which].is_over
+        let session = if line < sessions.len() { sessions[line].id.clone() } else if rng.below(2) == 0 { "" } else { "fresh-0" }
+        let is_in = is_let_in && line < sessions.len() && !sessions[line].is_over && sessions[line].launch == which
+        let why: u64 = if !is_let_in { 401 } else if line == sessions.len() { if session.is_empty() { 400 } else { 404 } } else if sessions[line].is_over { 404 } else { 403 }
+        if kind == 8 {
+            let out = answers_in(s.step(asked(step, "POST", token, "", HELLO)))
+            assert out.len() == 1 && out[0].0 == step && out[0].1.status == (if is_let_in { 200 } else { 401 })
+            if is_let_in { sessions.push(Line { id: "fresh-$step", launch: which }) }
+            continue
+        }
+        if kind == 9 && rng.below(3) == 0 {
+            let out = answers_in(s.step(asked(step, "DELETE", token, session, "")))
+            let open: Vec<u64> = [each.ask for each in asks if is_in && each.is_open && each.line == line]
+            assert out.len() == open.len() + 1 && out[open.len()].0 == step && out[open.len()].1.status == (if is_in { 200 } else { why })
+            for i in 0..open.len() { assert out[i].0 == open[i] && out[i].1 == ended(session) }
+            if is_in {
+                sessions[line].is_over = true
+                for each in mut asks { if each.line == line { each.is_open = false } }
+            }
+            continue
+        }
+        let id = if rng.below(3) > 0 { "${rng.below(2)}" } else { "\"${rng.below(2)}\"" }
+        if kind < 13 {
+            let is_ready = rng.below(2) == 0
+            let body = if is_ready { "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}" } else { "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$id}}" }
+            let out = answers_in(s.step(asked(step, "POST", token, session, body)))
+            assert out.len() == 1 && out[0].0 == step && out[0].1.status == (if is_in { 202 } else { why })
+            if !is_in { continue }
+            if is_ready { sessions[line].is_ready = true } else { for each in mut asks { if each.is_open && each.line == line && each.id == .Some(id.clone()) { each.is_withdrawn = true } } }
+            continue
+        }
+        if kind == 13 {
+            let acts = s.step(asked(step, "GET", token, session, ""))
+            if is_in {
+                assert acts.is_empty()
+                asks.push(Asking { ask: step, line, id: .None })
+            } else { assert answers_in(acts).len() == 1 && answers_in(acts)[0].1.status == why }
+            continue
+        }
+        // One that a fork may not, and none but main has all of; or one that all but a task have.
+        let is_closing = rng.below(3) == 0
+        let role = launches[which].role
+        let job = Job { agent: "a", prompt: "job $step" }
+        // Of a fork, each of the three that it may not.
+        let refused: Call = if role != .Fork { .ClearAgent { to: "job $step" } } else { match rng.below(3) {
+            0 => .OpenAgent { job: job.clone() },
+            1 => .CloseAgent { to: "job $step" },
+            _ => .ClearAgent { to: "job $step" },
+        } }
+        let its = match refused {
+            .OpenAgent { .. } => "\"open_agent\",\"arguments\":{\"agent\":\"a\",\"prompt\":\"job $step\"}",
+            .CloseAgent { .. } => "\"close_agent\",\"arguments\":{\"to\":\"job $step\"}",
+            _ => "\"clear_agent\",\"arguments\":{\"to\":\"job $step\"}",
+        }
+        let what = if is_closing { its } else { "\"spawn_task\",\"arguments\":{\"agent\":\"a\",\"prompt\":\"job $step\"}" }
+        let acts = s.step(asked(step, "POST", token, session, "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":$what}}"))
+        let is_served = is_in && sessions[line].is_ready
+        if is_served && role == .Fork && is_closing {
+            // Told in its transcript and answered, and nothing is handed out.
+            assert acts.len() == 2 && acts[0] is .Told { launch, call, value: .Refused { .. }, .. } && launch == which && call == refused
+            assert answers_in(acts).len() == 1 && answers_in(acts)[0].0 == step && answers_in(acts)[0].1.body.contains(NOT_FROM_A_FORK)
+            continue
+        }
+        assert acts.len() == 1
+        if is_served && (role == .Main || !is_closing && role != .Task) {
+            assert acts[0] is .Serve { ask, launch, role, call, .. } && ask == step && launch == which && role == launches[which].role && call == (if is_closing { refused } else { Call.SpawnTask { job } })
+            asks.push(Asking { ask: step, line, id: .Some(id) })
+        } else {
+            let out = answers_in(acts)
+            assert out.len() == 1 && out[0].0 == step && out[0].1.status == (if is_in { 200 } else { why })
+            for each in launches { assert !out[0].1.body.contains(each.token) }
+        }
+    }
+    let open: Vec<u64> = [each.ask for each in asks if each.is_open]
+    let out = answers_in(s.step(.Close))
+    assert [ask for (ask, _) in out] == open
+    for each in launches { assert answers_in(s.step(asked(1000, "POST", each.token, "", HELLO)))[0].1.status == 401 }
+}
+
+test "server: one id open in three sessions at once is withdrawn in the one alone" {
+    let s = Server.new()
+    let _ = s.step(.Admit { launch: 0, role: .Main, token: "a" })
+    let _ = s.step(.Admit { launch: 1, role: .Main, token: "b" })
+    for ask in 1..4 {
+        let token = if ask == 3 { "b" } else { "a" }
+        let _ = s.step(asked(ask, "POST", token, "", HELLO))
+        let _ = s.step(asked(ask + 10, "POST", token, "fresh-$ask", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"))
+        assert s.step(asked(ask + 20, "POST", token, "fresh-$ask", "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"clear_agent\",\"arguments\":{\"to\":\"ann\"}}}")).len() == 1
+    }
+    let _ = s.step(asked(30, "POST", "a", "fresh-2", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":7}}"))
+    let sent: Vec<u64> = []
+    for ask in 21..24 { for (its, _) in answers_in(s.step(.Served { ask, value: .Closed { name: "ann" } })) { sent.push(its) } }
+    assert sent == [21, 23]
+}
+
+test "server: a client that first asks a stateless server what it is, is told to begin a session, and can" {
+    let s = Server.new()
+    let _ = s.step(.Admit { launch: 0, role: .Main, token: "a" })
+    let head = sound("a", "")
+    head.push(("mcp-protocol-version", "2026-07-28"))
+    head.push(("mcp-method", "server/discover"))
+    let body = std.bytes.Bytes.new()
+    body.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#)
+    assert answers_in(s.step(.Asked { ask: 1, head: Head.of("POST", head), body: move body, fresh: "x" })) == [(1, refusal(400, "No session; initialize first"))]
+    assert answers_in(s.step(asked(2, "POST", "a", "", HELLO)))[0].1.status == 200
+}
+
+test "server: what an agent is given holds the name and the port it is told" {
+    assert entry("chord-2", 81, "t") == r#"{"type":"http","name":"chord-2","url":"http://127.0.0.1:81/mcp","headers":[{"name":"Authorization","value":"Bearer t"}]}"#
+}

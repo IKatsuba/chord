@@ -1,0 +1,33 @@
+namespace chord.session
+
+test "starting: a bad model and mode id leave the intervening effort on its own request" {
+    let t = staged()
+    t.s.spec.model = .Some(Starting { id: "b", from: "set by --model" })
+    t.s.spec.effort = .Some(Starting { id: "high", from: "set by --effort" })
+    t.s.spec.mode = .Some(Starting { id: "plan", from: "set by --permission-mode" })
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let answer = r#"{"sessionId":"s","configOptions":[{"name":"option","type":"select","id":false,"category":"model","currentValue":"a","options":[{"name":"choice","value":"a"},{"name":"choice","value":"b"}]},{"name":"option","type":"select","id":"level","category":"thought_level","currentValue":"low","options":[{"name":"choice","value":"low"},{"name":"choice","value":"high"}]},{"name":"option","type":"select","id":42,"category":"mode","currentValue":"default","options":[{"name":"choice","value":"default"},{"name":"choice","value":"plan"}]}]}"#
+    assert t.gives(1, answer) == "session/set_config_option 2"
+    assert t.wait(60000) == "" && t.s.phase is .Opening
+    assert t.refuses(2, "-1", "denied") == "READY"
+    assert t.drawn() == "starting-1 failed Could not start on b, set by --model: The agent gave its model option the id false, which is no text. | starting-2 failed Could not start on high effort, set by --effort: denied | starting-3 failed Could not start in plan mode, set by --permission-mode: The agent gave its mode option the id 42, which is no text. | idle"
+    assert t.s.mode == "default" && t.s.pending_mode.is_none()
+}
+
+test "starting: a late model answer after close cannot finish a different session" {
+    let a = staged()
+    let b = staged()
+    a.s.spec.model = .Some(Starting { id: "a", from: "" })
+    b.s.spec.model = .Some(Starting { id: "b", from: "" })
+    let _ = a.want(.Open)
+    let _ = b.want(.Open)
+    let _ = a.gives(0, "{}")
+    let _ = b.gives(0, "{}")
+    assert a.gives(1, r#"{"sessionId":"a"}"#) == "session/set_model 2"
+    assert b.gives(1, r#"{"sessionId":"b"}"#) == "session/set_model 2"
+    assert a.want(.Close) == "stop" && a.gives(2, "{}") == ""
+    assert a.exits(0, "") == "CLOSED"
+    assert b.s.phase is .Opening && b.refuses(2, "-1", "unavailable") == "READY"
+    assert b.drawn() == "starting-1 failed Could not start on b: unavailable | idle"
+}

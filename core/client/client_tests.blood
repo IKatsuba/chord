@@ -1,0 +1,75 @@
+namespace chord.client
+
+priv fn doc_of(text: str) -> std.json.Doc { chord.json.read(text) catch { std.json.Bad { .. } => std.json.Doc.new() } }
+
+priv fn Upstream.maps(mut u: Upstream, takes: Takes, update: str, subagent: str = "") -> str {
+    let doc = doc_of(update)
+    u.mapped(takes, doc.root(), subagent) ?? "-"
+}
+
+const ALL: Takes = Takes { subagents: true, plan: true, compaction: true, notices: true }
+
+test "a permission is answered with an option the client chose of those offered, and with nothing else" {
+    let offered = ["y", "n"]
+    let yes = doc_of("{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"y\"}}")
+    assert chosen(offered.to_vec(), .Some(yes.root())) == .Some("y")
+    assert chosen(["n"], .Some(yes.root())) == .None
+    assert chosen([], .Some(yes.root())) == .None
+    assert chosen(offered.to_vec(), .None) == .None
+    for odd in ["null", "{}", "{\"outcome\":\"selected\",\"optionId\":\"y\"}", "{\"outcome\":{\"optionId\":\"y\"}}", "{\"outcome\":{\"outcome\":\"cancelled\",\"optionId\":\"y\"}}", "{\"outcome\":{\"outcome\":\"selected\"}}", "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":[\"y\"]}}"] {
+        let doc = doc_of(odd)
+        assert chosen(offered.to_vec(), .Some(doc.root())) == .None
+    }
+}
+
+test "chord's /team and /new go ahead of main's own commands, once where main has told of none, and into no other list" {
+    let told = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"x\"},{\"name\":\"new\",\"description\":\"Hers\"},{\"name\":\"team\",\"description\":\"Its\"}],\"_meta\":{}}"
+    let u = Upstream.new("s", "s~2")
+    assert u.commands() == .Some("{\"sessionId\":\"s~2\",\"update\":{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[$TEAM,$NEW]}}") && u.commands().is_none()
+    let v = Upstream.new("s", "s~2")
+    assert v.maps(ALL, "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"k\"}") != "-"
+    assert v.maps(ALL, told, "k") == "{\"sessionId\":\"s~2/k\",\"update\":$told}"
+    assert v.maps(ALL, told) == "{\"sessionId\":\"s~2\",\"update\":{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[$TEAM,$NEW,{\"name\":\"x\"}],\"_meta\":{}}}"
+    assert v.commands().is_none()
+    let beside = Upstream.beside("s", "s/a")
+    assert beside.maps(ALL, told) == "{\"sessionId\":\"s/a\",\"update\":$told}"
+}
+
+test "a client that said nothing of subagents hears nothing of them, but they are known" {
+    let u = Upstream.new("s", "s~2")
+    assert u.maps(Takes {}, "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a/b\"}") == "-"
+    assert u.maps(Takes {}, "{\"sessionUpdate\":\"agent_message_chunk\"}", "a/b") == "-"
+    assert u.knows("a/b") && u.id_of("a/b") == "s~2/a/b" && u.child("s~2/a/b") == .Some("a/b")
+    assert !u.knows("other") && u.child("other") == .None
+    assert u.maps(ALL, "{\"sessionUpdate\":\"agent_message_chunk\"}", "a/b") == "{\"sessionId\":\"s~2/a/b\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\"}}"
+}
+
+test "a call never points the client at a session its own has not announced" {
+    let u = Upstream.new("s", "s")
+    let call = "{\"sessionUpdate\":\"tool_call\",\"content\":[{\"type\":\"session\",\"sessionId\":\"a\"},{\"type\":\"session\",\"sessionId\":\"other\"}]}"
+    assert u.maps(ALL, call).ends_with("\"content\":[]}}")
+    let _ = u.maps(ALL, "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\"}")
+    assert u.maps(ALL, call).ends_with("\"content\":[{\"type\":\"session\",\"sessionId\":\"s/a\"}]}}")
+}
+
+test "the configuration goes whole, and only where the client does not have it" {
+    let answer = doc_of("{\"configOptions\":[{\"type\":\"select\",\"id\":\"m\",\"name\":\"M\",\"category\":\"mode\",\"currentValue\":\"a\",\"options\":[{\"value\":\"a\",\"name\":\"A\"},{\"value\":\"b\",\"name\":\"B\"}]}]}")
+    let offer = chord.session.Offer.of(.Some(answer.root()))
+    let u = Upstream.new("s", "s")
+    let _ = u.answered(offer)
+    assert u.change(offer) == .None
+    offer.take_mode("b")?
+    assert (u.change(offer) ?? "").contains("\"currentValue\":\"b\"")
+    assert u.change(offer) == .None
+    assert u.maps(ALL, "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"a\"}") == "-"
+}
+
+test "a prompt that waited when its agent went is told so, and the one that ran waits for its end" {
+    let t = Turns.new()
+    for (ask, turn) in [(1u64, "a"), (2u64, "b")] { assert t.take(.Bound { ask, turn: turn.clone() }).is_empty() }
+    assert t.take(.Prompted { turn: "a", text: "go" }).is_empty()
+    assert t.take(.Disconnected) == [Say.Gone { ask: 2, turn: "b" }]
+    assert t.is_awaited() && t.of(1) == .Some("a")
+    assert t.take(.Ended { turn: "a" }) == [Say.Answer { ask: 1 }]
+    assert !t.is_awaited() && t.take(.Closing).is_empty()
+}

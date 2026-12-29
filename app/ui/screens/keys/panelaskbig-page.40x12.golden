@@ -1,0 +1,28 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+ ──────────────────────────────────────
+  ── ↑ 10 lines above ──────────────────
+  x to close an agent, stop background
+  enter for background, details, a call
+  ctrl + r to search prompts
+  tab enter to take a match
+  esc to cancel a search
+  pgup pgdn or wheel to scroll
+  shift + ↑ ↓ to scroll a line
+  home end for the top and the bottom
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+2:1-39 - - dim
+3:2-40 - - dim
+4:2-38 - - dim
+5:2-39 - - dim
+6:2-28 - - dim
+7:2-27 - - dim
+8:2-24 - - dim
+9:2-30 - - dim
+10:2-30 - - dim
+11:2-37 - - dim

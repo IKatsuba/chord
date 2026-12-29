@@ -1,0 +1,53 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+      ⏺ Plan
+        ⎿  ☒ One
+           ☐ Two
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+
+      ⏺ Agent(Inside)
+        ⎿  Done (1 tool use · 0s)
+
+      ⏺ It is well.
+
+        ┌─ sh ─[copy]─[run]─┐
+        │ ls -l             │
+        └───────────────────┘
+   ⎿  Failed (3 tool uses · 0s)
+      The build fails.
+      Second row
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+1:6-12 - - dim
+2:8-12 - - dim
+2:13-16 - - dim+strike
+3:11-16 - - dim
+5:6-7 #ff6b80
+5:8-12 - - bold
+6:8-9 - - dim
+6:11-30 #ff6b80
+8:6-7 #4eba65
+8:8-13 - - bold
+9:8-33 - - dim
+11:14-18 - - bold
+13:8-15 p244
+13:21-22 p244
+13:27-29 p244
+14:8-9 p244
+14:28-29 p244
+15:8-29 p244
+16:3-4 - - dim
+16:6-31 #ff6b80
+17:6-22 #ff6b80
+18:6-16 #ff6b80
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

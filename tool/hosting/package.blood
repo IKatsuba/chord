@@ -1,0 +1,11 @@
+/// What chord asks of the system itself, alone and with no chord, for `tool/live/hosting_tests.ts`: `blood build hosting.main -o build/hosting`. No test of
+/// `blood test` runs for another machine than this one, and this can be built for any.
+Package {
+    name: "hosting"
+    version: "0.1.0"
+    entry: "hosting.main"
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

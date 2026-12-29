@@ -1,0 +1,87 @@
+namespace chord.cli
+
+test "resume: neither a missing state location nor a piped picker starts an agent" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-no-state-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let caller = Caller { args: [], cwd: root.clone(), home: .None, state: .None, xdg: .Some(root.clone()), path: "", columns: .Some(1), stdin_tty: true, stdout_tty: true }
+        for option in ["--resume=s", "--continue"] {
+            caller.args = ["fake", "--agent-command", "fake", option.clone()]
+            let result = run(caller)
+            assert result.launch.is_none() && result.status == 1
+            assert result.said == [.Err { text: "Bad state: HOME or XDG_STATE_HOME must be set to keep chord's state.\n" }]
+        }
+        caller.args = ["--resume"]
+        for (input, output) in [(true, false), (false, true)] {
+            caller.stdin_tty = input
+            caller.stdout_tty = output
+            let result = run(caller)
+            assert result.status == 2 && result.launch.is_none()
+            assert result.said == [.Out { text: "${chord_help()}\n" }, .Err { text: "\n  error: --resume needs an id when not in a terminal\n\n" }]
+        }
+    }
+}
+
+test "resume: the record name wins over a matching session id and an explicit agent cannot bypass that name" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-names-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = "$root/state/chord/records"
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.make_dir_all("$root/work/.chord")?
+        std.sys.Fs.make_dir_all("$root/other/.chord")?
+        std.sys.write_text("$root/work/.chord/settings.json", "{\"agent\":\"x\",\"agents\":{\"x\":{\"command\":\"x\"},\"y\":{\"command\":\"y\"}}}")?
+        std.sys.write_text("$root/other/.chord/settings.json", "{\"agents\":{\"y\":{\"command\":\"there\",\"model\":\"old\",\"permissionMode\":\"plan\"}}}")?
+        std.sys.write_text("$folder/shared.jsonl", a_record("other-id", "y", "$root/other"))?
+        std.sys.write_text("$folder/local.jsonl", a_record("shared", "x", "$root/work"))?
+        let caller = Caller { args: ["--resume", "shared", "--model", "new"], cwd: "$root/work", home: .None, state: .Some("$root/state"), xdg: .Some("$root/config"), path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true }
+        let .Some(there) = run(caller).launch else { return assert false }
+        assert there.name == "y" && there.cwd == "$root/other"
+        assert there.resume is .Some(from) && from.record == .Some("$folder/shared.jsonl") && from.id == "other-id"
+        assert there.model is .Some(model) && model.id == "new"
+        assert there.mode is .Some(mode) && mode.id == "plan"
+        caller.args = ["x", "-r", "shared"]
+        let refused = run(caller)
+        assert refused.status == 2 && refused.launch.is_none()
+        assert refused.said[1] is .Err { text } && text.contains("Session shared belongs to another agent (y).")
+        caller.args = ["x", "-c"]
+        let .Some(here) = run(caller).launch else { return assert false }
+        assert here.resume is .Some(local) && local.id == "shared" && local.record == .Some("$folder/local.jsonl")
+        caller.args = ["x", "-r", "../shared"]
+        let .Some(miss) = run(caller).launch else { return assert false }
+        assert miss.resume is .Some(raw) && raw.record.is_none() && raw.id == "../shared"
+        std.sys.write_text("$root/other/.chord/settings.json", "{\"agents\":{\"y\":{\"command\":7}}}")?
+        caller.args = ["--resume", "shared"]
+        let bad = run(caller)
+        assert bad.status == 1 && bad.launch.is_none()
+        assert std.text.join(lines_said(bad), " ").contains("agents.y.command")
+    }
+}
+
+test "the pick page opens the listed record in its own folder even if a newer record appears before Enter" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pick-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let records = "$root/state/chord/records"
+        std.sys.Fs.make_dir_all(records)?
+        std.sys.Fs.make_dir_all("$root/work")?
+        std.sys.Fs.make_dir_all("$root/other/.chord")?
+        let settings = "$root/other/.chord/settings.json"
+        std.sys.write_text(settings, "{\"agents\":{\"x\":{\"model\":\"there\"}}}")?
+        std.sys.write_text("$records/r.jsonl", a_record("s", "x", "$root/other"))?
+        std.sys.write_text("$records/stranger.jsonl", a_record("s", "y", "$root/work"))?
+        let caller = Caller { args: ["x", "--agent-command", "script", "-r"], cwd: "$root/work", home: .Some(root.clone()), state: .Some("$root/state"), xdg: .Some("$root/config"), path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true }
+        let .Some(page) = run(caller).asks else { return assert false }
+        assert page.earlier is .Some(list) && list.all.len() == 1 && list.all[0].path == "$records/r.jsonl"
+        std.sys.write_text("$records/a.jsonl", a_record("s", "x", "$root/work").replace("\"at\":2", "\"at\":9"))?
+        let .Some(chosen) = page.taken(0).launch else { return assert false }
+        assert chosen.name == "x" && chosen.cwd == "$root/other" && chosen.agent_command == .Some("script")
+        assert chosen.model is .Some(model) && model.id == "there"
+        assert chosen.resume is .Some(old) && old.id == "s" && old.record == .Some("$records/r.jsonl")
+        let .Some(later) = run(caller).asks else { return assert false }
+        assert later.earlier is .Some(next) && next.all.len() == 1 && next.all[0].path == "$records/a.jsonl"
+    }
+}

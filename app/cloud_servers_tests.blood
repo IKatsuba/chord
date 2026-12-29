@@ -1,0 +1,132 @@
+/// cursor-cloud works on a machine that reaches neither chord's server nor the person's, so none is passed to it, whoever starts it. The
+/// settings are read as chord reads them, and every program is only noted, by the command of the call.
+namespace chord.app
+
+const CLOUD: str = "cursor-cloud"
+
+/// What chord finds in a folder of its own whose settings define two servers, one with a key, and `more` of an agent.
+priv fn cloud_call(root: str, args: Vec<str>, more: str) -> chord.cli.Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    for folder in ["config/chord", "work", "state/chord/records", "bin"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+    std.sys.write_text("$root/config/chord/settings.json", "{\"mcpServers\":{\"mine\":{\"type\":\"http\",\"url\":\"https://h.invalid\",\"headers\":{\"Authorization\":\"SECRET\"}},\"local\":{\"command\":\"l\"}},\"agents\":{\"cursor-cloud\":{$more}}}")?
+    let words = args.clone()
+    words.append_move(["--agent-command", "stand-in"])
+    chord.cli.run(chord.cli.Caller { args: move words, cwd: "$root/work", home: .Some(root.clone()), xdg: .Some("$root/config"), path: "$root/bin", columns: .Some(80), stdin_tty: true, stdout_tty: true, state: .Some("$root/state"), is_fake: true })
+}
+
+/// A window on `main`, on its way, whose server listens.
+priv fn cloud_window(launch: chord.cli.Launch, main: str) -> App fails { chord.cli.NoStart, std.NotFound } {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of(main, .Off)
+    let starts = launch.starts.clone() ?? { fail std.NotFound {} }
+    let spec = starts.of(main)?
+    spec.brought = launch.brought.clone()
+    a.starts = .Some(move starts)
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = a.open(move spec, AT)
+    a
+}
+
+/// The agent of `proc` says that it takes servers over HTTP, and opens sessions again by `session/resume` or by `session/load`: how its
+/// session is opened, and the names of the servers that it is given.
+priv fn App.cloud_opens(mut a: App, proc: u64, resumes: bool = true) -> str {
+    a.out.clear()
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":${cloud_can(resumes)}}"] }, AT)
+    let said = cloud_told(a.out, proc)
+    a.heard(.Lines { proc, lines: [created("s$proc")] }, AT)
+    said
+}
+
+priv fn cloud_can(resumes: bool) -> str { "{\"protocolVersion\":1,\"agentCapabilities\":{\"mcpCapabilities\":{\"http\":true},${if resumes { "\"sessionCapabilities\":{\"resume\":{}}" } else { "\"loadSession\":true" }}}}" }
+
+priv fn cloud_told(out: Vec<chord.host.ToIo>, proc: u64) -> str {
+    for each in out { if each is .Write { proc: its, line } { if its == proc && line.contains("\"mcpServers\":") {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "unread" }
+        let names: Vec<str> = []
+        let .Some(params) = doc.root().get("params") else { return "no params" }
+        let .Some(servers) = params.get("mcpServers") else { return "no servers" }
+        let it = servers.elems()
+        while it.next(servers) is .Some(server) { names.push(word(server, "name")) }
+        return "${word(doc.root(), "method")} [${std.text.join(names, " ")}]"
+    } } }
+    "nothing"
+}
+
+priv fn warnings_of(s: chord.session.Session) -> Vec<str> { [message.clone() for each in s.transcript.entries if each.body is .Warning { message }] }
+
+test "cursor-cloud: as main it is given no server, new or opened again, unless the settings say it takes them" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-cloud-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (more, given) in [("", ""), ("\"mcpServers\":true", "mine local chord"), ("\"mcpServers\":false", "")] {
+            let .Some(launch) = cloud_call(root, [CLOUD.clone()], more)?.launch else { return assert false }
+            for resumes in [true, false] {
+                let a = cloud_window(launch, CLOUD)?
+                assert a.cloud_opens(1, resumes) == "session/new [$given]"
+                if more.is_empty() { assert warnings_of(a.sessions[0]) == ["3 MCP servers were not passed to cursor-cloud, which takes none: chord (chord's own), mine, local. Without chord's own, cursor-cloud cannot start other agents or use chord's tools. /mcp lists them."] }
+                assert warnings_of(a.sessions[0]).is_empty() == !given.is_empty()
+                a.replace(.None, AT)
+                assert a.cloud_opens(2, resumes) == "session/new [$given]"
+                a.replace(.Some(chord.session.Resume { id: "old" }), AT)
+                assert a.cloud_opens(3, resumes) == "session/${if resumes { "resume" } else { "load" }} [$given]"
+            }
+        }
+    }
+}
+
+test "cursor-cloud: beside main it is given no server, by /new, by open_agent and as a task, and after a clear, where another agent is" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-cloud-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (name, more, given) in [(CLOUD, "", ""), (CLOUD, "\"mcpServers\":true", "mine local chord"), ("codex", "", "mine local chord")] {
+            let .Some(launch) = cloud_call(root, ["fx"], more)?.launch else { return assert false }
+            let a = cloud_window(launch, "fx")?
+            assert a.cloud_opens(1) == "session/new [mine local chord]"
+            let typed = a.open_typed("$name --name typed", "/new", AT)?
+            assert a.cloud_opens(2) == "session/new [$given]"
+            let _ = a.calls(1, opens_agent(name))
+            assert a.cloud_opens(3) == "session/new [$given]"
+            let _ = a.calls(2, .SpawnTask { job: chord.serving.Job { agent: name.clone(), prompt: "Look" } })
+            assert a.cloud_opens(4) == "session/new [$given]"
+            a.clear(typed.key, AT)
+            assert a.cloud_opens(5) == "session/new [$given]"
+        }
+    }
+}
+
+test "cursor-cloud: behind a client it is given no server, the client's among them, as main, new or opened again, and beside main" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-cloud-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (main, more, given) in [(CLOUD, "", ""), (CLOUD, "\"mcpServers\":true", "mine local theirs chord"), ("fx", "", "mine local theirs chord")] {
+            for method in ["session/new", "session/load", "session/resume"] {
+                let .Some(serving) = cloud_call(root, ["acp", main.clone()], more)?.serves else { return assert false }
+                let r = Rig { s: Server.new(main, chord.host.Environment {}) }
+                let _ = r.says(HELLO)
+                r.s.callers = chord.host.Callers.new(4321, [5; 32])
+                r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":{\"sessionId\":\"old\",\"cwd\":\"$root/work\",\"mcpServers\":[{\"name\":\"theirs\",\"type\":\"http\",\"url\":\"http://host.invalid\",\"headers\":[]}]}}", NOW)
+                for each in std.mem.replace(mut r.s.to_records, []) { if each is .Look { id, .. } { r.s.take([.Sessions { id, found: [] }], NOW) } }
+                for look in std.mem.replace(mut r.s.looks, []) {
+                    let placed = serving.place(look.cwd)
+                    r.s.placed(look.ask, placed.spec.clone(), NOW, placed.starts.clone())
+                }
+                assert r.s.entries.len() == 1
+                r.s.to_agents.clear()
+                r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":${cloud_can(method == "session/resume")}}"] }], NOW)
+                assert cloud_told(r.s.to_agents, 1) == "$method [$given]"
+                r.s.take([.Lines { proc: 1, lines: [created("old")] }], NOW)
+                if given.is_empty() { assert r.s.entries[0].app.sessions[0].held_back().len() == 4 }
+                // Beside main, which gets none of the client's.
+                let launch = r.s.entries[0].app.launches[0]
+                if main == "fx" && method == "session/new" {
+                    let _ = r.crew_calls(1, launch, opens_agent(CLOUD))
+                    r.s.to_agents.clear()
+                    r.s.take([.Lines { proc: SESSIONS_MAX + 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":${cloud_can(true)}}"] }], NOW)
+                    assert cloud_told(r.s.to_agents, SESSIONS_MAX + 1) == "session/new []"
+                }
+            }
+        }
+    }
+}

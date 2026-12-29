@@ -1,0 +1,59 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ ! true
+   ⎿  (No output)
+
+ ! exit 7
+   ⎿  Exit code 7
+
+ ! kill -9 $$
+   ⎿  Exit code 137
+
+ ! echo only >&2
+   ⎿  only
+
+ ! nosuchprogram
+   ⎿  /bin/sh: nosuchprogram: command not found
+      Exit code 127
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-23 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-14 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-2 #fd5db1
+5:3-17 - - dim
+7:1-2 #fd5db1
+8:3-4 - - dim
+8:6-17 #ff6b80
+10:1-2 #fd5db1
+11:3-4 - - dim
+11:6-19 #ff6b80
+13:1-2 #fd5db1
+14:3-4 - - dim
+14:6-10 #ff6b80
+16:1-2 #fd5db1
+17:3-4 - - dim
+17:6-47 #ff6b80
+18:6-19 #ff6b80
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,117 @@
+namespace site
+
+priv fn made(frames: str) -> Option<Recording> { Recording.read(std.bytes.of_str("{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[$frames]}")) }
+
+/// Frames at 0, 2000 and 3000 ms.
+priv fn resting() -> Player { Player.new(made("{\"at\":0,\"rows\":[\"a\"]},{\"at\":2000,\"rows\":[\"b\"]},{\"at\":3000,\"rows\":[\"c\"],\"label\":null}") ?? Recording {}) }
+
+test "recording: the three that are shipped are read, and slowed down" {
+    provide { std.sys.Host } {
+        for (cols, rows) in [(120u64, 36u64), (80, 20), (48, 32)] {
+            let .Some(r) = Recording.read(std.sys.Fs.read("site/recordings/edit.${cols}x$rows.rec.json")?) else { assert false; return }
+            assert r.cols == cols && r.rows == rows && r.frames.len() > 1
+            for f in r.frames { assert f.rows.len() == rows }
+            // Each step is held for 1.5 s at least, whatever the file has.
+            for i in 1..r.frames.len() { assert r.frames[i].at >= r.frames[i - 1].at + (if r.frames[i - 1].label.is_some() { 1500 } else { 0 }) }
+        }
+    }
+}
+
+test "recording: only a step that is too short holds what comes after it" {
+    let .Some(r) = made("{\"at\":100,\"rows\":[],\"label\":\"x\"},{\"at\":300,\"rows\":[]},{\"at\":400,\"rows\":[],\"label\":\"y\"},{\"at\":2500,\"rows\":[],\"label\":\"z\"}") else { assert false; return }
+    assert [f.at for f in r.frames] == [100, 1600, 1700, 3800]
+}
+
+test "recording: what is no recording is none" {
+    for body in ["", "{", "[]", "{\"version\":2,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[]}]}", "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[]}", "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":-1,\"rows\":[]}]}", "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[1]}]}"] {
+        assert Recording.read(std.bytes.of_str(body)).is_none()
+    }
+    assert Recording.read([0xFF, 0xFE]).is_none()
+}
+
+test "player: it rests on the last frame, plays to it, and stays there" {
+    let p = resting()
+    assert p.is_ended() && p.screen()[0] == "c" && p.wait(50).is_none() && !p.go_on(50)
+    p.restart(1000)
+    assert p.is_playing() && p.screen()[0] == "a" && p.wait(1000) == .Some(2000)
+    assert !p.go_on(1500) && p.wait(1500) == .Some(1500)
+    assert p.go_on(3000) && p.screen()[0] == "b" && p.wait(3000) == .Some(1000)
+    // Late by far: it is at its end, not past it.
+    assert p.go_on(99_000) && p.is_ended() && p.screen()[0] == "c" && p.at == 3000
+}
+
+test "player: a pause keeps the time played, and from the end it plays all over" {
+    let p = resting()
+    p.play(1000)
+    assert p.at == 0 && p.is_playing()
+    p.pause(2900)
+    assert !p.is_playing() && !p.is_ended() && p.at == 1900
+    p.play(10_000)
+    p.play(10_050)
+    assert p.wait(10_050) == .Some(50) && p.go_on(10_100) && p.screen()[0] == "b"
+    p.rest()
+    assert p.is_ended()
+}
+
+/// Steps at 500 and 2500 ms, with frames before, between and after them.
+priv fn stepped() -> Player {
+    Player.new(made("{\"at\":0,\"rows\":[\"a\"]},{\"at\":500,\"rows\":[\"b\"],\"label\":\"one\"},{\"at\":2200,\"rows\":[\"c\"]},{\"at\":2500,\"rows\":[\"d\"],\"label\":\"two\"},{\"at\":4500,\"rows\":[\"e\"]}") ?? Recording {})
+}
+
+test "player: the next step stops where it begins, and after the last one the end" {
+    let p = stepped()
+    p.restart(1000)
+    assert p.step() == (0, 2) && p.label().is_none()
+    p.next_step(1100)
+    assert !p.is_playing() && p.at == 500 && p.step() == (1, 2) && p.label() == .Some("one")
+    // It counts from the time that has gone by, not from the frame last drawn.
+    p.play(2000)
+    p.next_step(4100)
+    assert p.at == 4500 && p.is_ended() && p.screen()[0] == "e" && p.step() == (2, 2) && p.label() == .Some("two")
+    p.next_step(5000)
+    assert p.at == 4500 && p.is_ended()
+}
+
+test "player: the previous step is the latest before the frame shown, or the beginning" {
+    let p = stepped()
+    p.previous_step(0)
+    assert p.at == 2500 && !p.is_ended() && p.screen()[0] == "d"
+    p.play(0)
+    p.previous_step(100)
+    assert !p.is_playing() && p.at == 500
+    // From between two steps back to the first of them.
+    p.play(0)
+    p.previous_step(1800)
+    assert p.at == 500
+    p.previous_step(0)
+    assert p.at == 0 && p.screen()[0] == "a" && p.step() == (0, 2)
+    p.previous_step(0)
+    assert p.at == 0
+}
+
+test "player: without labels every frame is a step, and two that come at once hold nobody up" {
+    let p = Player.new(made("{\"at\":0,\"rows\":[\"a\"]},{\"at\":700,\"rows\":[\"b\"]},{\"at\":700,\"rows\":[\"c\"]},{\"at\":900,\"rows\":[\"d\"]}") ?? Recording {})
+    assert p.step() == (4, 4) && p.label().is_none()
+    p.previous_step(0)
+    assert p.at == 700 && p.screen()[0] == "c"
+    p.previous_step(0)
+    assert p.at == 0 && p.step() == (1, 4)
+    p.next_step(0)
+    p.next_step(0)
+    assert p.at == 900 && p.is_ended()
+}
+
+test "player: its clock wakes it on every second, and only where it is shown" {
+    let p = stepped()
+    p.restart(0)
+    assert p.wait(600) == .Some(1600) && p.go_on(600) && !p.go_on(1700)
+    p.has_clock = true
+    p.restart(0)
+    assert p.wait(0) == .Some(500) && p.wait(600) == .Some(400) && p.wait(2100) == .Some(100)
+    assert p.go_on(600) && !p.go_on(999) && p.go_on(1000) && p.wait(1000) == .Some(1000)
+}
+
+test "recording: one frame is still" {
+    let .Some(r) = made("{\"at\":300,\"rows\":[\"a\"],\"label\":\"x\"}") else { assert false; return }
+    assert r.is_still() && !stepped().recording.is_still()
+}

@@ -1,0 +1,583 @@
+/// `/new`, `/fork`, and `/clear` and `/resume` with agents beside main: as in the Dart app's new_test, fork_window_test and agents_host_fork_test, and
+/// where the two differ by a decision. docs/design/CHD-694.md, sections 1 and 4.
+namespace chord.ui
+
+priv const HELLO_FORKS: str = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#
+priv const BOTH_SIZES: [(u64, u64); 2] = [(120, 40), (80, 24)]
+priv const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#
+
+/// A window on main alone, whose agent can be forked and which opens others.
+priv fn alone(cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = opening(cols, rows, WORK)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    h.agent([HELLO_FORKS, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h
+}
+
+/// The agent that was started last is there, in the session `id`; or it refuses to be.
+priv fn Hand.comes_up(mut h: Hand, id: str, hello: str = HELLO) {
+    h.proc = h.started
+    h.agent([hello.clone(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$id\"}}"])
+}
+priv fn Hand.refuses(mut h: Hand, hello: str = HELLO) {
+    h.proc = h.started
+    h.agent([hello.clone(), r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"No way in."}}"#])
+    let _ = h.hears([.Gone { proc: h.proc, exit: .Code { code: 0 }, words: .{} }])
+}
+
+/// Who is there, the one in front in brackets.
+priv fn Hand.crowd(h: Hand) -> str {
+    let out: Vec<str> = []
+    for each in h.w.app.teller.roster.agents {
+        let name = if each.child.is_none() { "main" } else { each.name.clone() }
+        out.push(if each.key == h.w.key { "[$name]" } else { move name })
+    }
+    std.text.join(out, " ")
+}
+
+/// The screen as one line, so that no break of a line parts what is said.
+fn Hand.says(h: Hand, text: str) -> bool {
+    let all = std.text.join([line.trim().clone() for line in h.screen().split("\n--- styles")[0].lines()], " ")
+    while all.contains("  ") { all = all.replace("  ", " ") }
+    all.contains(text)
+}
+
+test "open agents: /new opens one beside main, in front before its agent has answered, and main's transcript has it wherever it was typed" {
+    for (cols, rows) in BOTH_SIZES {
+        let h = alone(cols, rows)
+        h.reads("/new codex --name bob\r")
+        assert h.crowd() == "main [bob]" && h.started == 2 && h.says("bob · codex · opened by main") && h.draft() == ""
+        h.comes_up("b")
+        h.reads("/new\r")
+        // By main's runtime, whose name is in use by none.
+        assert h.crowd() == "main bob [fake]" && h.started == 3
+        h.comes_up("f")
+        h.reads("/new fake --name two words of it\r")
+        assert h.crowd() == "main bob fake [two words of it]"
+        h.goes_to(2)
+        assert !h.shows("Open(")
+        h.goes_to(1)
+        assert h.says("› /new codex --name bob") && h.says("⏺ Open(bob) · codex") && h.says("⎿ opened with /new") && h.says("Open(two words of it) · fake")
+        assert h.w.history.prompts == ["/new codex --name bob", "/new", "/new fake --name two words of it"]
+    }
+}
+
+test "open agents: what refuses /new is said where it was typed, the first that holds, and nothing is opened" {
+    let h = alone(120, 40)
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("/fork x\r")
+    let was = h.started
+    for (typed, why) in [
+        ("/new codex bob", "/new takes an agent, then --name <name> · /new [agent] --name <name>"),
+        ("/new codex --name", "--name needs a name · /new [agent] --name <name>"),
+        ("/new --name a\"b", "An agent name must not contain the character \""),
+        ("/new nobody --name main", "The name main is taken in this window"),
+        ("/new nobody --name chord", "The name chord is taken in this window"),
+        ("/new --name ann", "The name ann is taken in this window"),
+        ("/new --name=x", "No agent named --name=x; chord knows fake, "),
+        ("/new nobody", "No agent named nobody; chord knows fake, "),
+    ] {
+        h.reads("$typed\r")
+        assert "$typed: ${h.crowd()} ${h.started}" == "$typed: main [ann] $was"
+        assert h.says("› $typed") && h.says(why)
+    }
+    h.goes_to(1)
+    assert !h.shows("nobody") && !h.shows("takes an agent")
+    // A name counts to the letter, and one that was not asked for is numbered.
+    h.reads("/new codex --name Ann\r")
+    h.reads("/new codex\r")
+    h.reads("/new codex\r")
+    assert h.crowd() == "main ann Ann codex [codex 2]"
+}
+
+test "open agents: main has eight at the most, forks not counted, and a name that is wrong is said before that" {
+    let h = alone(120, 40)
+    h.reads("/fork\r")
+    h.comes_up("f", HELLO_FORKS)
+    for i in 0u64..8 { h.reads("/new codex --name n$i\r") }
+    let all = h.crowd()
+    h.reads("/new codex\r")
+    assert h.crowd() == all && h.says("This session has 8 agents open; close_agent one first")
+    h.reads("/new codex --name n1\r")
+    assert h.crowd() == all && h.says("The name n1 is taken in this window")
+    h.goes_to(1)
+    h.reads("/fork\r")
+    assert h.w.app.teller.roster.agents.len() == 11
+}
+
+test "open agents: the draft of one that starts is kept, also where it does not come up, and main's agent need not be there still" {
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.reads("a thought\r")
+    assert h.draft() == "a thought" && h.prompts().is_empty()
+    h.refuses()
+    h.reads("\r")
+    assert h.crowd() == "main [ann]" && h.draft() == "a thought" && h.says("codex did not start: ") && h.says("No way in.")
+    h.goes_to(1)
+    assert h.says("Open(ann) · codex")
+    // An agent that has gone was there; one that never came up is no place to start from.
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: .{} }])
+    h.reads("/new codex\r")
+    assert h.crowd() == "main ann [codex]"
+    let lost = opening(80, 24, WORK)
+    lost.w.app.tell_of("fake", .Off)
+    lost.w.app.starts = .Some(chord.cli.scripted("agent"))
+    for typed in ["/new codex", "/fork"] {
+        lost.reads("$typed\r")
+        assert lost.w.app.teller.roster.agents.len() == 1 && lost.says("This session is closing; ${if typed == "/fork" { "nothing can fork from it" } else { "no agent can start from it" }}")
+    }
+}
+
+test "open agents: main's record has who was opened and who was closed by key, and no fork" {
+    let h = alone()
+    h.reads("go\r")
+    h.ends(2)
+    h.reads("/new codex --name ann\r")
+    h.reads("/new codex --name bob\r")
+    h.goes_to(1)
+    h.reads("/fork twig\r")
+    h.comes_up("t", HELLO_FORKS)
+    h.w.app.records.clear()
+    h.reads("$DOWN")
+    h.reads("x")
+    assert h.crowd() == "[main] ann bob"
+    let bob = h.w.app.teller.roster.agents[2].key
+    h.goes_to(bob)
+    h.reads("x")
+    let saved = ""
+    for each in h.w.app.records { if each is .Append { session, text } { if session == 1 { saved.push(text) } } }
+    assert saved.split("\"closed\"").len() == 2 && h.crowd() == "[main] ann"
+}
+
+/// What the list after `/new ` offers and which is lit.
+priv fn Hand.named_agents(h: Hand) -> str {
+    let lit = if h.w.lit() is .Some(item) { item.name.clone() } else { "" }
+    "$lit of ${h.w.offers.height()}"
+}
+
+priv fn a_listed(name: str, from: chord.agents.Runner, found: Option<bool> = .None, title: Option<str> = .None) -> chord.cli.Listed { chord.cli.Listed { name: name.clone(), title: title.clone(), start: name.clone(), from, found } }
+
+test "open agents: those that are sure to start are offered first, each with its note, and with offeredAgents its names alone" {
+    let all = [a_listed("cli", .Cli, .Some(true), .Some("A CLI")), a_listed("gone", .Cli, .Some(false), .Some("Gone")), a_listed("npx", .Npx, .None, .Some("An npx")), a_listed("uvx", .Uvx, .None, .Some("A uvx")), a_listed("mine", .Settings)]
+    let names = ["fake", "mine", "cli", "gone", "npx", "uvx"]
+    assert [("${each.name}: ${each.about}") for each in agents_offered(all, names, .None)] == ["fake: ", "mine: from settings", "cli: A CLI", "npx: An npx", "uvx: A uvx", "gone: Gone · not on PATH"]
+    assert [each.name.clone() for each in agents_offered(all, names, .Some(["uvx", "nobody", "gone", "uvx"]))] == ["uvx", "gone"]
+    assert agents_offered(all, names, .Some(["nobody"])).is_empty()
+}
+
+test "open agents: after /new and a blank the agents are listed, Tab takes one into the draft and Enter opens it" {
+    for (cols, rows) in BOTH_SIZES {
+        let h = alone(cols, rows)
+        h.w.agents = agents_offered([a_listed("codex", .Npx, .None, .Some("Codex")), a_listed("codex-two", .Settings), a_listed("claude", .Npx, .None, .Some("Claude Agent"))], ["fake", "codex", "codex-two", "claude"], .None)
+        h.reads("/new")
+        assert h.w.lit() is .Some(item) && item.name == "new" && h.says("/new Open a new agent beside main and go to it; --name names it")
+        h.reads(" ")
+        assert h.named_agents() == "fake of 4" && h.says("claude Claude Agent") && !h.shows("/claude")
+        h.reads("  cla")
+        assert h.named_agents() == "claude of 1"
+        h.reads("\t")
+        assert h.draft() == "/new claude " && h.named_agents() == " of 0" && h.started == 1
+        h.reads("--name c\r")
+        assert h.crowd() == "main [c]" && h.w.history.prompts == ["/new claude --name c"]
+        // A name in full is the first, though another stands before it.
+        h.reads("/new codex")
+        assert h.named_agents() == "codex of 2"
+        h.reads("\r")
+        assert h.crowd() == "main c [codex]"
+        h.reads("/new clau\r")
+        assert h.crowd() == "main c codex [claude]" && h.w.history.prompts[2] == "/new claude"
+        // After Esc the words go as they stand, and so they do where no agent fits.
+        for (typed, keys) in [("/new clau", ESC), ("/new zzz", "")] {
+            h.reads(typed)
+            if !keys.is_empty() { h.reads(keys) }
+            h.reads("\r")
+            assert h.crowd() == "main c codex [claude]" && h.says("No agent named ${typed[5..]}; chord knows")
+        }
+        h.reads("/new claude x")
+        assert h.named_agents() == " of 0"
+    }
+}
+
+test "open agents: a fork has the conversation at once, and comes to the front when it is ready, where nothing is open" {
+    for (cols, rows) in BOTH_SIZES {
+        let h = alone(cols, rows)
+        h.reads("before\r")
+        h.replies("the answer")
+        h.ends(2)
+        h.reads("/fork twig\r")
+        assert h.crowd() == "[main] twig" && h.started == 2 && !h.says("Forked into")
+        h.sent = []
+        h.comes_up("t", HELLO_FORKS)
+        assert h.sent.any({ line => line.contains("\"session/fork\"") && line.contains("\"sessionId\":\"s\"") })
+        assert h.crowd() == "main [twig]" && h.shows("the answer") && !h.says("Forked into") && !h.says("/fork twig")
+        h.reads("/fork twig\r")
+        h.comes_up("u", HELLO_FORKS)
+        h.reads("/fork\r")
+        h.comes_up("v", HELLO_FORKS)
+        h.reads("/fork\r")
+        h.comes_up("w", HELLO_FORKS)
+        assert h.crowd() == "main twig twig 2 fork [fork 2]" && h.says("fork 2 · fake · forked from fork")
+        h.goes_to(1)
+        assert h.says("› /fork twig ⎿ Forked into twig")
+        h.goes_to(2)
+        assert h.says("› /fork twig ⎿ Forked into twig 2")
+    }
+}
+
+/// What the person may have open when a fork is ready, by the keys that open it.
+priv const THINGS_OPEN: [(str, str); 12] = [("a draft", "half"), ("bash mode", "!"), ("the list of commands", "/"), ("the agents", "/new "), ("the shortcuts", "?"), ("the palette", CTRL_P), ("the search", "\u{12}"), ("the list's keys", DOWN), ("/mcp", "/mcp\r"), ("the themes", "/theme\r"), ("/resume read", "/resume\r"), ("a picker", "/model\r")]
+
+test "open agents: a fork that is ready stays behind whatever is open in front, whoever that is, and the source says so" {
+    for (what, keys) in THINGS_OPEN {
+        for is_other in [false, true] {
+            let h = alone()
+            h.w.agents = agents_offered([], ["fake"], .None)
+            h.reads("/new codex --name ann\r")
+            h.proc = h.started
+            h.agent([HELLO, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"a","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"M"},{"modelId":"n","name":"N"}]}}}"#])
+            h.goes_to(1)
+            // Main has no models to pick from here.
+            if what == "a picker" && !is_other { continue }
+            h.reads("/fork twig\r")
+            let twig = h.started
+            if is_other { h.goes_to(2) }
+            h.reads(keys)
+            let (front, draft) = (h.w.key, h.draft())
+            h.proc = twig
+            h.agent([HELLO_FORKS, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"#])
+            assert "$what $is_other: ${h.w.key} ${h.draft()}" == "$what $is_other: $front $draft"
+            assert h.w.app.sessions[0].transcript.entries.any({ each => each.body is .Noted { text, .. } && text == "Forked into twig" })
+        }
+    }
+    // With nothing open there it comes, whoever is in front.
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.goes_to(1)
+    h.reads("/fork twig\r")
+    let twig = h.started
+    h.goes_to(2)
+    h.proc = twig
+    h.agent([HELLO_FORKS, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"#])
+    assert h.crowd() == "main ann [twig]"
+}
+
+test "open agents: a fork that is ready stays behind a request that has the keys, also one that no frame has shown yet" {
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.goes_to(1)
+    h.reads("/fork twig\r")
+    h.goes_to(2)
+    h.reads("go\r")
+    let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"a\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Run it\"},\"options\":$YES_NO}}"
+    let _ = h.hears([.Lines { proc: 2, lines: [ask] }, .Lines { proc: 3, lines: [HELLO_FORKS] }])
+    h.frame()
+    let _ = h.hears([.Lines { proc: 3, lines: [r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"#] }])
+    assert h.crowd() == "main [ann] twig" && h.shows("Run it")
+}
+
+test "open agents: what refuses /fork is said where it was typed, and nothing is opened" {
+    let h = alone(120, 40)
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a", HELLO_FORKS)
+    h.reads("/fork\r")
+    assert h.says("/fork forks main or a fork") && h.crowd() == "main [ann]"
+    h.goes_to(1)
+    h.is(1)
+    h.reads("/fork a\"b\r")
+    assert h.says("An agent name must not contain the character \"")
+    h.reads("go\r")
+    h.reads("/fork\r")
+    assert h.says("main is working · /fork once its turn ends") && h.crowd() == "[main] ann"
+    h.ends(2)
+    h.reads("!ls\r")
+    h.reads("/fork x\r")
+    assert h.crowd() == "[main] ann" && h.started == 2
+    let old = crew([])?
+    old.reads("/fork\r")
+    assert old.says("This agent does not fork sessions") && old.started == 1
+}
+
+test "open agents: a fork that does not come up is told of at its source, and stays only for the draft that it has" {
+    for is_front in [false, true] {
+        for draft in ["", "a thought"] {
+            let h = alone(120, 40)
+            h.reads("/fork twig\r")
+            h.goes_to(2)
+            if !draft.is_empty() { h.reads(draft) }
+            if !is_front { h.goes_to(1) }
+            h.refuses(HELLO_FORKS)
+            assert h.crowd() == (if draft.is_empty() { "[main]" } else if is_front { "main [twig]" } else { "[main] twig" })
+            h.goes_to(1)
+            assert h.says("› /fork twig ⏺ Could not fork: No way in.")
+            if !draft.is_empty() {
+                h.goes_to(2)
+                h.reads("\r")
+                assert h.draft() == draft && h.says("fake did not start: ") && h.prompts().is_empty()
+                h.reads("$DOWN$DOWN")
+                h.reads("x")
+                assert h.crowd() == "[main]"
+            }
+        }
+    }
+    // One that goes without a word, and one that is closed before it is there.
+    let h = alone()
+    h.reads("/fork twig\r")
+    let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 1 }, words: .{} }])
+    assert h.crowd() == "[main]" && h.says("Could not fork: The agent exited.")
+    h.reads("/fork bud\r")
+    h.goes_to(h.w.app.teller.roster.agents[1].key)
+    h.reads("$DOWN")
+    h.reads("x")
+    assert h.crowd() == "[main]" && h.says("› /fork bud ⏺ Could not fork: it was closed before it started")
+}
+
+test "open agents: a fork that does not come up stays for a draft that Up or Down leads back to, and not for the prompts sent" {
+    // Up to `/fork twig`, which is erased.
+    let recalled = "$UP\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}\u{7F}"
+    // What is typed before the start fails, the key that then brings the text back, none where there is none.
+    for (typed, back) in [("a thought$DOWN", UP), ("a thought$recalled", DOWN), (recalled.clone(), "")] {
+        for is_front in [false, true] {
+            let h = alone(120, 40)
+            h.reads("/fork twig\r")
+            h.goes_to(2)
+            h.reads(typed)
+            assert h.draft() == ""
+            if !is_front { h.goes_to(1) }
+            h.refuses(HELLO_FORKS)
+            assert h.crowd() == (if back.is_empty() { "[main]" } else if is_front { "main [twig]" } else { "[main] twig" })
+            if back.is_empty() { continue }
+            h.goes_to(2)
+            h.reads(back)
+            assert h.draft() == "a thought"
+        }
+    }
+}
+
+test "open agents: where the source was cleared meanwhile the fork stays behind, and nothing is said" {
+    let h = alone()
+    h.reads("/fork twig\r")
+    h.reads("/clear\r")
+    let next = h.started
+    h.proc = 2
+    h.agent([HELLO_FORKS, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"#])
+    h.proc = next
+    assert h.crowd() == "[main] twig" && !h.says("Forked") && !h.says("Could not")
+}
+
+test "open agents: /clear on main closes its own agents and leaves the forks, with main's draft" {
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("ann's thought")
+    h.goes_to(1)
+    h.reads("/fork twig\r")
+    h.comes_up("t", HELLO_FORKS)
+    h.reads("twig's thought")
+    h.goes_to(1)
+    h.reads("mine\u{1b}[D")
+    h.reads("${CTRL_P}clear the\r")
+    assert h.crowd() == "[main] twig" && h.draft() == "mine"
+    h.goes_to(h.w.app.teller.roster.agents[1].key)
+    assert h.draft() == "twig's thought"
+}
+
+test "open agents: /clear of another than main begins that one anew, its place and its draft kept, and all others go on" {
+    let h = alone(120, 40)
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("/new codex --name bob\r")
+    h.goes_to(1)
+    h.reads("main works\r")
+    h.goes_to(2)
+    h.is(2)
+    h.reads("OLD WORDS\r")
+    h.reads("queued\r")
+    h.sent_to = []
+    h.reads("/clear\r")
+    assert h.crowd() == "main [ann] bob" && h.draft() == "queued" && !h.shows("OLD WORDS") && h.started == 4 && h.says("ann · codex · opened by main")
+    // Only that agent was told to stop.
+    assert h.sent_to.filter({ each => each.1.contains("session/cancel") }).map({ each => each.0 }) == [2]
+    h.reads("${CTRL_P}clear the\r")
+    assert h.says("Could not clear ann: it is being cleared already") && h.started == 4
+    h.refuses()
+    assert h.says("codex did not start: ") && h.says("Could not clear ann: ") && h.draft() == "queued"
+    // It can be tried again, as often as it takes.
+    h.reads("${CTRL_P}clear the\r")
+    assert h.started == 5 && !h.says("Could not clear")
+    h.comes_up("a2")
+    h.sent = []
+    h.reads("\r")
+    assert h.prompts() == ["queued"] && h.w.clearing.is_empty()
+    h.goes_to(1)
+    // Main hears of the clear that came to be, once its turn is over.
+    assert !h.says("Could not clear") && h.says("main works") && h.shows("← from chord: The person cleared ann's context")
+}
+
+test "open agents: a fork that is cleared while it starts is no fork that anybody waits for" {
+    let h = alone()
+    h.reads("/fork twig\r")
+    h.goes_to(2)
+    h.reads("/clear\r")
+    h.comes_up("t", HELLO_FORKS)
+    assert h.crowd() == "main [twig]"
+    h.goes_to(1)
+    assert !h.says("Forked") && !h.says("Could not") && h.w.forking.is_empty()
+}
+
+/// The list of `/resume` as it stands, typed in front.
+priv fn Hand.lists_earlier(mut h: Hand, more: [str]) {
+    h.reads("/resume\r")
+    let id = h.looked()
+    let all = found()
+    for each in more { all.push(chord.record.Earlier { path: "/r/$each.jsonl", session: each.clone(), agent: "fake", cwd: WORK, used: 7_000.0, prompt: "of $each" }) }
+    let _ = h.hears([.Sessions { id, found: move all }])
+}
+
+test "open agents: a session that is open beside main says so in the list of /resume, and is gone to when it is taken" {
+    for is_busy in [false, true] {
+        let h = alone()
+        h.reads("/new fake --name ann\r")
+        h.comes_up("a1")
+        h.goes_to(1)
+        h.lists_earlier(["a1"])
+        assert h.says("open now of a1") && h.says("the second") && !h.shows("the open one")
+        // Ahead of what refuses all else.
+        if is_busy {
+            let _ = h.w.app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, h.now())
+            h.w.settle(h.now())
+            h.frame()
+        }
+        h.reads("1")
+        assert h.crowd() == "main [ann]" && h.started == 2 && !h.says("turn is running")
+        // From there main's own is in the list, and nothing says that it is open; its own is not.
+        h.lists_earlier(["a1"])
+        if is_busy { assert h.says("main's turn is running.") } else { assert h.says("the open one") && !h.says("open now") && !h.says("of a1") }
+    }
+    let none = alone()
+    none.lists_earlier([])
+    assert !none.says("open now")
+}
+
+test "open agents: another session in main's place closes all others, forks too, and main is in front with its draft" {
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("lost with ann")
+    h.goes_to(1)
+    h.reads("/fork twig\r")
+    h.comes_up("t", HELLO_FORKS)
+    h.goes_to(1)
+    h.reads("mine")
+    h.goes_to(3)
+    h.lists_earlier([])
+    h.reads("1")
+    assert h.crowd() == "[main]" && h.draft() == "mine" && h.w.app.sessions[0].spec.resume is .Some(each) && each.id == "s"
+}
+
+test "open agents: a turn of main's refuses /resume whoever is in front, before the list is read and at the choice" {
+    let theirs = "main's turn is running. Wait for it to end, or pick main and press Esc to interrupt it, then /resume."
+    let own = "A turn is running. Wait for it to end, or press Esc to interrupt it, then /resume."
+    for is_asking in [false, true] {
+        for is_open in [false, true] {
+            let h = alone(120, 40)
+            h.reads("/new codex --name ann\r")
+            h.comes_up("a")
+            if is_open { h.lists_earlier([]) }
+            let _ = h.w.app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, h.now())
+            h.is(1)
+            if is_asking { h.asks(7, "Run it") } else { h.frame() }
+            if is_open { h.reads("1") } else { h.reads("/resume\r") }
+            assert h.crowd() == "main [ann]" && h.says("› /resume ⎿ $theirs") && h.started == 2 && !h.stopped.contains(1) && h.looked() == 0
+            // The one in front is named first, as before.
+            h.is(2)
+            h.reads("go\r")
+            h.reads("/resume\r")
+            assert h.says(own)
+            h.goes_to(1)
+            assert !h.says("/resume")
+        }
+    }
+    // A turn of another alone refuses nothing.
+    let h = alone()
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("go\r")
+    h.goes_to(1)
+    h.lists_earlier([])
+    h.reads("1")
+    assert h.crowd() == "[main]" && h.w.app.sessions[0].spec.resume.is_some()
+    // Without a key to interrupt.
+    let bare = alone(120, 40)
+    bare.takes_file(r#"{"context":"Chat","bindings":{"escape":null}}"#)
+    bare.reads("/new codex --name ann\r")
+    bare.comes_up("a")
+    let _ = bare.w.app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, bare.now())
+    bare.reads("/resume\r")
+    assert bare.says("main's turn is running. Wait for it to end, then /resume.")
+}
+
+test "open agents: /cost has each agent beside main by its name, a closed one still, and /context and /status are of the one in front" {
+    let h = alone(120, 40)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"usage_update","used":100,"size":1000,"cost":{"amount":1,"currency":"USD"}}"#)
+    h.ends(2)
+    h.reads("/new codex --name ann\r")
+    h.comes_up("a")
+    h.reads("go\r")
+    h.tells_in("a", r#"{"sessionUpdate":"usage_update","used":700,"size":1000,"cost":{"amount":2,"currency":"USD"}}"#)
+    h.ends(2)
+    h.reads("/context\r")
+    assert h.says("70%")
+    h.reads("/status\r")
+    assert h.says("codex")
+    h.reads("/cost\r")
+    assert h.says("ann $$2.00 — agent") && h.says("main $$1.00 —")
+    h.goes_to(1)
+    h.reads("/context\r")
+    assert h.says("10%") && !h.says("70%")
+    h.reads("$DOWN${DOWN}x")
+    assert h.crowd() == "[main]"
+    h.reads("/cost\r")
+    assert h.says("ann $$2.00 — agent, closed") && h.says("Total $$3.00")
+}
+
+test "open agents: the Enter that goes to an open session from the list of /resume is not that of the text that fell on its box" {
+    let h = alone()
+    h.reads("/new fake --name ann\r")
+    h.comes_up("a1")
+    h.reads("go\r")
+    h.asks(7, "Run it", YES_NO, "a1")
+    h.reads("no")
+    h.goes_to(1)
+    h.lists_earlier(["a1"])
+    h.sent = []
+    h.reads("\r")
+    assert h.crowd() == "main [ann]" && h.lit() == "1. Yes"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.sent.is_empty()
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.sent.len() == 1
+}
+
+// The loop lets the frame of the next answer, the fork's own, come at once because this one wrote nothing (CHD-804).
+test "open agents: what a fork's agent answers to initialize draws nothing, and the fork it then gives does" {
+    for cols in [80u64, 120] {
+        for is_in_front in [false, true] {
+            let h = can_open(cols)
+            h.reads("/fork branch\r")
+            h.is(h.started)
+            if is_in_front { h.goes_to(h.started) }
+            h.frame()
+            h.agent([HELLO_FORKS])
+            assert h.a.rt.last_len() == 0
+            h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"f"}}"#])
+            assert h.a.rt.last_len() > 0
+        }
+    }
+}

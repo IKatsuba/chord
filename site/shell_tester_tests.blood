@@ -1,0 +1,51 @@
+namespace site
+
+test "tester: a missing path stays on one row inside the margins without terminal controls" {
+    let path = "/gone/\u{1b}[31m漢e\u{301}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nextra"
+    let s = Site.new("/", path)
+    s.fit(55, 40)
+    let g = terminal.new_grid(55, 40)
+    s.paint(mut g)
+    let screen = cellkit.golden(g)
+    assert !screen.contains("\u{1b}") && !screen.contains("extra")
+    let rows = screen.split("\n")
+    let found = false
+    for y in 0..39 {
+        if rows[y].contains("PAGE NOT FOUND.") {
+            found = true
+            assert rows[y + 1].starts_with("  /gone/") && cellkit.width.cells(rows[y + 1]) <= 52
+            assert rows[y + 2] == ""
+        }
+    }
+    assert found
+}
+
+test "tester: paging the panel preserves the underlying scroll and Back closes the panel" {
+    let s = Site.new("/docs/", "/docs/chord")
+    s.fit(80, 12)
+    for name in ["down", "?", "pagedown", "escape"] {
+        let _ = s.press(cellkit.sequence(name)?)
+        s.fit(80, 12)
+    }
+    assert s.scroll.top == 1 && s.panel.is_none()
+    let _ = s.press(cellkit.sequence("?")?)
+    assert s.panel.is_some()
+    s.asks.clear()
+    s.went("/docs/install")
+    s.fit(55, 24)
+    assert s.panel.is_none() && s.scroll.top == 0 && s.route == .Install
+    assert s.asks == [Ask.Title("install · chord")]
+}
+
+test "tester: a missing path fits exactly after widening and Enter goes home under the base" {
+    let stem = "/${"a".repeat(46)}e\u{301}"
+    let path = "${stem}漢"
+    let s = Site.new("/docs/", "/docs$path")
+    s.fit(54, 40)
+    assert s.screen().contains("  $stem…")
+    s.fit(55, 40)
+    assert s.screen().contains("  $path")
+    assert s.asked() == [.Title("not found · chord")]
+    s.keys("enter")?
+    assert s.asked() == [.Push("/docs/"), .Title("chord")]
+}

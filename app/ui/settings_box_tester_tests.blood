@@ -1,0 +1,181 @@
+namespace chord.ui
+
+/// The writer has not run yet. Keep every line, including the pending row.
+priv fn Hand.propose_theme(mut h: Hand, ask: u64, file: str, held: str, is_drawn: bool = true, remove: bool = false) {
+    h.w.app.settings_file = .Some(file.clone())
+    h.is_still = true
+    let input = if remove { r#"{"action":"remove","path":["theme"]}"# } else { r#"{"action":"set","path":["theme"],"value":"light"}"# }
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"change-$ask\",\"title\":\"mcp__chord__settings\",\"status\":\"in_progress\",\"rawInput\":$input}")
+    let _ = h.hears([.Called { ask, launch: h.w.app.launches[0], role: .Main, call: .Settings { action: if remove { .Remove } else { .Set { value: .Some("\"light\"") } }, path: ["theme"] }, input }])
+    let looks = [(id, project.clone()) for each in h.w.app.records if each is .LookAtSettings { id, project, .. }]
+    assert looks.len() == 1
+    h.w.app.records.retain { each => !(each is .LookAtSettings { .. }) }
+    let _ = h.hears([.SawSettings { id: looks[0].0, sources: [
+        chord.settings.Source { file: file.clone(), user: true, found: .Text { text: held.clone() } },
+        chord.settings.Source { file: looks[0].1.clone(), user: false, found: .Missing },
+    ] }])
+    h.is_still = false
+    if is_drawn { h.frame() }
+}
+
+priv fn before_choice() -> Hand fails { chord.app.NotOpened } {
+    let h = called(["ann"])?
+    h.goes_to(chord.app.MAIN)
+    h.is(1)
+    h.reads("go\r")
+    h.pass(1000)
+    h.w.app.records.clear()
+    h
+}
+
+priv fn Hand.theme_writes(h: Hand) -> Vec<u64> {
+    [id for each in h.w.app.records if each is .Save { id, .. }]
+}
+
+priv const DARK_FILE: str = r#"{"theme":"dark"}"#
+
+test "settings choice: only a fresh key for a visible box can write, including after switching agents" {
+    for (key, repeat) in [("\r", "\u{1b}[13;1:2u"), ("1", "\u{1b}[49;1:2u")] {
+        for kind in ["blind", "early", "held", "repeat", "typed", "covered", "switch", "fresh"] {
+            let h = before_choice()?
+            h.propose_theme(1, "/config/settings.json", DARK_FILE, kind != "blind")
+            match kind {
+                "blind" => h.reads(key),
+                "early" => { h.pass(298); h.reads(key) },
+                "held" => { h.reads(key); h.pass(698); h.reads(key) },
+                "repeat" => { h.pass(1000); h.reads(repeat) },
+                "typed" => { h.pass(400); h.reads("abc"); h.pass(698); h.reads(key) },
+                "covered" => { h.reads("?"); assert h.w.is_help; h.pass(1000); h.reads(key) },
+                "switch" => { h.goes_to(2); h.pass(1000); h.goes_to(chord.app.MAIN); h.pass(298); h.reads(key) },
+                _ => { h.pass(299); h.reads(key) },
+            }
+            if kind != "fresh" {
+                assert "$kind: ${h.theme_writes().len()} ${h.answered()}" == "$kind: 0 "
+                if h.w.is_help { h.reads(ESC) }
+                h.pass(1000)
+                h.reads("1")
+            }
+            assert h.theme_writes().len() == 1 && h.answered().is_empty()
+        }
+    }
+}
+
+test "settings choice: letters belong to the box over a switch and editor leftovers belong to the draft" {
+    let h = before_choice()?
+    h.propose_theme(1, "/config/settings.json", DARK_FILE)
+    h.reads("word")
+    h.goes_to(2)
+    h.goes_to(chord.app.MAIN)
+    h.pass(1000)
+    h.reads("\r")
+    assert h.theme_writes().is_empty() && h.shows("Change theme?")
+    h.pass(700)
+    h.reads("\r")
+    assert h.theme_writes().len() == 1
+    for drawn in [false, true] {
+        let left = before_choice()?
+        left.reads("draft")
+        left.reads(CTRL_G)
+        assert left.w.asked_editor() == .Some("draft")
+        left.propose_theme(1, "/config/settings.json", DARK_FILE, drawn)
+        left.finds_left("1\r")
+        assert left.draft() == "draft1" && left.theme_writes().is_empty()
+        left.w.edited(.Some("returned"), "", left.now())
+        left.frame()
+        left.pass(1000)
+        left.reads("1")
+        assert left.theme_writes().len() == 1 && left.draft() == "returned"
+    }
+}
+
+test "settings choice: late approval after a withdrawal, clear, close or exit saves nothing" {
+    for end in ["withdrawn", "clear", "close", "exit"] {
+        let h = before_choice()?
+        h.propose_theme(1, "/config/settings.json", DARK_FILE)
+        h.pass(1000)
+        assert h.shows("Change theme?")
+        match end {
+            "withdrawn" => { let _ = h.hears([.Withdrawn { ask: 1 }]) },
+            "clear" => h.w.app.clear(chord.app.MAIN, h.now()),
+            "close" => h.w.app.close(h.now()),
+            _ => { let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }]) },
+        }
+        h.w.settle(h.now())
+        h.frame()
+        assert !h.shows("Change theme?") && h.w.app.pending.is_empty()
+        h.reads("1\r")
+        assert h.theme_writes().is_empty()
+    }
+}
+
+test "settings choice: refusing, withdrawing and cancelling after yes have distinct effects" {
+    for how in ["no", "escape", "cancel", "yes", "yes then cancel", "broken"] {
+        let h = before_choice()?
+        let file = "/config/settings.json"
+        h.propose_theme(1, file, DARK_FILE)
+        h.pass(1000)
+        match how {
+            "cancel" => { let _ = h.hears([.Withdrawn { ask: 1 }]) },
+            "escape" => h.reads(ESC),
+            "no" => h.reads("2"),
+            _ => h.reads("1"),
+        }
+        if how is "no" | "escape" | "cancel" {
+            assert h.theme_writes().is_empty()
+            continue
+        }
+        if how == "yes then cancel" { let _ = h.hears([.Withdrawn { ask: 1 }]) }
+        assert h.theme_writes().len() == 1 && h.w.theme != "light" && h.answered().is_empty()
+        assert h.w.app.records.any({ each => each is .Save { file: .Some(dest), path, change: .Set { value }, .. } && dest == file && path == ["theme"] && value == "\"light\"" })
+        let id = h.theme_writes()[0]
+        let why: Option<str> = if how == "broken" { .Some("not valid JSON") } else { .None }
+        let _ = h.hears([.Saved { id, why }])
+        if how == "broken" {
+            assert h.answered().contains("not valid JSON") && h.w.theme != "light"
+        } else {
+            assert h.answered().contains("\"saved\":true") && h.w.theme == "light"
+        }
+    }
+}
+
+test "settings choice: the change that holds the box keeps it through the write and reopens as one row" {
+    let h = before_choice()?
+    let file = "/config/settings.json"
+    h.propose_theme(1, file, DARK_FILE)
+    h.pass(1000)
+    h.propose_theme(2, file, DARK_FILE)
+    assert h.answered().contains("Another settings change") && h.theme_writes().is_empty()
+    h.reads("1")
+    assert h.theme_writes().len() == 1
+    let id = h.theme_writes()[0]
+    h.propose_theme(3, file, DARK_FILE)
+    assert h.answered().contains("Another settings change") && h.theme_writes().len() == 1
+    let _ = h.hears([.Saved { id, why: .None }])
+    assert h.answered().contains("\"saved\":true") && h.w.theme == "light"
+    let r = chord.record.Reading.new()
+    let rows: Vec<chord.transcript.Served> = []
+    for each in h.w.app.records {
+        if each is .Append { text, .. } { for line in text.lines() { r.line(line)? } }
+    }
+    let past = r.done()
+    for each in past.actions { if each is .Served { call, .. } { rows.push(call.clone()) } }
+    assert rows.len() == 4 && rows[0].is_pending && rows[0].asked.is_some()
+    assert rows[1].asked != rows[0].asked && rows[2].asked != rows[0].asked
+    assert rows[3].asked == rows[0].asked && !rows[3].is_pending && rows[3].answer.contains("\"saved\":true")
+    let t = past.transcript()
+    let calls = [call.clone() for entry in t.entries if entry.body is .Tool { call }]
+    assert calls.len() == 3 && calls[0].served == .Some(rows[3].clone())
+}
+
+test "settings choice: removing the theme takes effect only on a successful write" {
+    let h = before_choice()?
+    h.w.theme = "dark"
+    h.propose_theme(1, "/config/settings.json", DARK_FILE, true, true)
+    assert h.shows("Remove theme?") && h.theme_writes().is_empty()
+    h.pass(1000)
+    h.reads("1")
+    assert h.w.theme == "dark" && h.answered().is_empty()
+    assert h.w.app.records.any({ each => each is .Save { path, change: .Remove, .. } && path == ["theme"] })
+    let _ = h.hears([.Saved { id: h.theme_writes()[0], why: .None }])
+    assert h.w.theme == "auto" && h.answered().contains("\"saved\":true")
+}

@@ -1,0 +1,10 @@
+Package {
+    name: "release"
+    version: "0.1.0"
+    entry: "release.main"
+    deps: [
+        Dep { name: "chord_core", source: .Path { path: "../../core" } },
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

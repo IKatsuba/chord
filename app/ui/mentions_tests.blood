@@ -1,0 +1,115 @@
+/// The list of agents under `@@` by hand. As in the Dart app's agent_mentions tests, and where the two differ by CHD-810. docs/design/CHD-694.md, B6.
+namespace chord.ui
+
+test "mentions: main has its own that are open, in the order of the list, one of them main alone, and a fork nobody" {
+    let h = crew(["ann", "bob"])?
+    let _ = h.w.app.fork_beside(chord.app.MAIN, "twig", "f", h.now())?
+    h.w.settle(h.now())
+    h.reads("ask @@")
+    assert h.w.files.found == ["ann", "bob"] && h.shows("\n  ann\n") && !h.shows("No agents")
+    h.goes_to(2)
+    h.reads("@@")
+    assert h.w.files.found == ["main"]
+    h.goes_to(4)
+    h.reads("@@")
+    assert h.w.files.found.is_empty() && h.shows("No agents to mention")
+    let alone = hand(80, 24)
+    alone.reads("ask @@")
+    assert alone.shows("No agents to mention")
+    alone.reads("\r")
+    assert alone.prompts() == ["ask @@"]
+}
+
+test "mentions: Enter and Tab put the name, and the prompt goes to the agent in front as it was typed" {
+    for key in ["\r", "\t"] {
+        let h = crew(["ann", "bob"])?
+        h.reads("ask @@b")
+        assert h.w.files.found == ["bob"]
+        h.reads(key)
+        assert h.draft() == "ask @@bob " && h.sent_to.is_empty()
+        h.reads("it\r")
+        assert h.sent_to.len() == 1 && h.sent_to[0].0 == 1 && h.sent_to[0].1.contains("\"text\":\"ask @@bob it\"")
+    }
+    let h = crew(["ann", "bob"])?
+    h.reads("@@")
+    h.reads(DOWN)
+    h.reads("\r")
+    assert h.draft() == "@@bob "
+    h.reads("@@zz")
+    assert h.shows("No matching agents")
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.draft().is_empty()
+}
+
+test "mentions: one that opens or closes meanwhile changes the list, and another in front has its own" {
+    let h = crew(["ann", "bob"])?
+    h.reads("@@")
+    h.reads(DOWN)
+    let key = h.w.app.open_beside("codex", "cat", "c", .None, h.now())?
+    h.w.settle(h.now())
+    h.frame()
+    assert h.w.files.found == ["ann", "bob", "cat"] && h.w.files.lit == 0
+    h.w.app.close_beside(2, h.now())
+    h.w.settle(h.now())
+    h.frame()
+    assert h.w.files.found == ["bob", "cat"]
+    h.goes_to(key)
+    assert h.draft().is_empty() && !h.w.files.is_there()
+    h.goes_to(1)
+    assert h.draft() == "@@" && h.w.files.found == ["bob", "cat"]
+}
+
+test "mentions: while the list of agents has the keys that of names has none (CHD-810)" {
+    let h = crew(["ann", "bob"])?
+    h.reads("@@")
+    h.goes_to(2)
+    h.reads(DOWN)
+    assert h.w.has_list_keys()
+    h.reads(UP)
+    assert h.w.here() == 0 && h.w.has_list_keys() && h.w.files.is_there()
+    h.reads("\r")
+    assert h.draft() == "@@" && !h.w.has_list_keys() && h.sent_to.is_empty()
+    h.reads("\r")
+    assert h.draft() == "@@ann "
+}
+
+test "mentions: an agent that failed to start or has exited is among them, and Esc and a sign taken away end the list" {
+    let h = crew(["ann", "bob"])?
+    let _ = h.w.app.open_beside("codex", "new", "n", .None, h.now())?
+    h.w.settle(h.now())
+    h.is(2)
+    let _ = h.hears([.Closed { proc: h.proc, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: h.proc, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    assert h.w.app.sessions[1].shut_at.is_some()
+    h.is(1)
+    h.reads("@@")
+    assert h.w.files.found == ["ann", "bob", "new"]
+    h.reads("\u{7f}")
+    assert h.draft() == "@" && !h.w.files.is_agents()
+    h.reads("@")
+    assert h.w.files.is_agents()
+    h.reads("\u{1b}")
+    h.ms += REST_MS
+    h.frame()
+    assert h.draft() == "@@" && !h.w.files.is_there()
+}
+
+test "mentions: six names are shown, and the arrows bring the others" {
+    let h = crew(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"])?
+    h.reads("@@")
+    assert h.shows("\n  a6\n") && !h.shows("\n  a7\n")
+    for _ in 0..7 { h.reads(DOWN) }
+    assert h.shows("\n  a8\n") && !h.shows("\n  a1\n")
+    h.reads("\t")
+    assert h.draft() == "@@a8 "
+}
+
+test "mentions: a name is in the colour of its agent, and the lit one in that of what is picked" {
+    let h = crew(["ann", "bob"])?
+    h.reads("@@")
+    let look = h.w.look.clone() ?? Look {}
+    let colour = h.w.app.teller.roster.agents[2].child is .Some(child) && look.agent(.Some(child.colour)) == h.w.name_look(1, look)
+    assert colour
+    h.goes_to(2)
+    h.reads("@@")
+    assert h.w.name_look(0, look) == look.dim
+}

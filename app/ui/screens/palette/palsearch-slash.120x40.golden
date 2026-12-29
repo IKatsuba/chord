@@ -1,0 +1,142 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │ › /e                                                                 esc │
+                      │                                                                          │
+                      │▌ Effort                                                          /effort │
+                      │  Quit chord                                                        /exit │
+                      │  New agent                                                          /new │
+                      │  Resume a session                                                /resume │
+                      │  Rename the session                                              /rename │
+                      │  Teams                                                             /team │
+                      │  Review a pull request                                           /review │
+                      │  Complete a security review of the pending changes on…  /security-review │
+                      │  Clear the session                                                /clear │
+                      │  Theme                                                            /theme │
+                      │  Switch model                                                     /model │
+                      │  Context window                                                 /context │
+                      │  Answer data questions -- from quick lookups to full anal… /data:analyze │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+4:22-98 #b1b9f9
+5:22-25 #b1b9f9
+5:93-96 - - dim
+5:97-98 #b1b9f9
+6:22-98 #b1b9f9
+7:22-24 #b1b9f9
+7:25-91 #b1b9f9 - bold
+7:91-98 #b1b9f9
+8:22-23 #b1b9f9
+8:91-93 - - bold+dim
+8:93-96 - - dim
+8:97-98 #b1b9f9
+9:22-23 #b1b9f9
+9:92-93 - - bold+dim
+9:93-94 - - dim
+9:94-95 - - bold+dim
+9:95-96 - - dim
+9:97-98 #b1b9f9
+10:22-23 #b1b9f9
+10:89-90 - - bold+dim
+10:90-91 - - dim
+10:91-92 - - bold+dim
+10:92-96 - - dim
+10:97-98 #b1b9f9
+11:22-23 #b1b9f9
+11:89-90 - - bold+dim
+11:90-91 - - dim
+11:91-92 - - bold+dim
+11:92-96 - - dim
+11:97-98 #b1b9f9
+12:22-23 #b1b9f9
+12:91-92 - - bold+dim
+12:92-93 - - dim
+12:93-94 - - bold+dim
+12:94-96 - - dim
+12:97-98 #b1b9f9
+13:22-23 #b1b9f9
+13:89-90 - - bold+dim
+13:90-91 - - dim
+13:91-92 - - bold+dim
+13:92-96 - - dim
+13:97-98 #b1b9f9
+14:22-23 #b1b9f9
+14:80-81 - - bold+dim
+14:81-82 - - dim
+14:82-83 - - bold+dim
+14:83-96 - - dim
+14:97-98 #b1b9f9
+15:22-23 #b1b9f9
+15:90-91 - - bold+dim
+15:91-93 - - dim
+15:93-94 - - bold+dim
+15:94-96 - - dim
+15:97-98 #b1b9f9
+16:22-23 #b1b9f9
+16:90-91 - - bold+dim
+16:91-93 - - dim
+16:93-94 - - bold+dim
+16:94-96 - - dim
+16:97-98 #b1b9f9
+17:22-23 #b1b9f9
+17:90-91 - - bold+dim
+17:91-94 - - dim
+17:94-95 - - bold+dim
+17:95-96 - - dim
+17:97-98 #b1b9f9
+18:22-23 #b1b9f9
+18:88-89 - - bold+dim
+18:89-93 - - dim
+18:93-94 - - bold+dim
+18:94-96 - - dim
+18:97-98 #b1b9f9
+19:22-23 #b1b9f9
+19:83-84 - - bold+dim
+19:84-95 - - dim
+19:95-96 - - bold+dim
+19:97-98 #b1b9f9
+20:22-98 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

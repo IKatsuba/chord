@@ -1,0 +1,213 @@
+namespace chord.serving
+
+priv fn probe_header(version: str) -> Head {
+    Head.of("POST", [("host", "127.0.0.1:1234"), ("content-type", "application/json"), ("accept", "application/json, text/event-stream"), ("mcp-protocol-version", version.clone())])
+}
+
+priv fn probe(there: Met, message: str) -> Meant {
+    meant(probe_header(there.version), std.bytes.of_str(message), .Some(there.clone()))
+}
+
+priv const LEGACY: Vec<str> = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
+
+test "discovery without a session lets the same client fall back and call a tool" {
+    let discovery = r#"{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#
+    let .Said { answer } = meant(probe_header("2026-07-28"), std.bytes.of_str(discovery), .None) else { return assert false }
+    assert answer == Answer { status: 400, body: r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"No session; initialize first"},"id":null}"# }
+    for version in LEGACY {
+        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"VERSION","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#.replace("VERSION", version)
+        assert meant(probe_header(""), std.bytes.of_str(hello), .None) == Meant.Hello { id: "1", version: version.clone() }
+        let there = Met { id: "S1", role: .Main, version: version.clone(), is_ready: false }
+        let ask = r#"{"jsonrpc":"2.0","id":"7","method":"tools/call","params":{"name":"list_sessions","arguments":{}}}"#
+        assert probe(there, ask) is .Said { answer: early } && early.body.contains("Received tools/call before notifications/initialized.")
+        assert probe(there, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == .Ready
+        there.is_ready = true
+        assert probe(there, r#"{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}"#) is .Said { answer: pong } && pong.session == .Some("S1") && event_of(pong.body) == r#"{"jsonrpc":"2.0","id":2,"result":{}}"#
+        assert probe(there, ask) == Meant.Called { id: "\"7\"", call: .ListSessions, input: "{}" }
+    }
+}
+
+priv fn probe_call(there: Met, name: str, id: str, args: str) -> Meant {
+    probe(there, "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$args}}")
+}
+
+priv fn absent(there: Met, name: str, id: str) {
+    let .Said { answer } = probe_call(there, name, id, "{}") else { return assert false }
+    assert answer.kind == .Events && answer.status == 200 && answer.session == .Some(there.id.clone())
+    assert event_of(answer.body) == "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32602,\"message\":\"Tool '$name' not found\"}}"
+}
+
+test "all six roles see their exact ordered rows and can never call a tool outside the list" {
+    let all = provide { std.sys.SystemFs } { std.sys.Fs.read_text("core/serving/server.txt")? }
+    let full: Vec<str> = ["list_agents", "get_budgets", "list_sessions", "list_teams", "spawn_task", "open_agent", "run_team", "propose_team", "settings", "send_message", "close_agent", "clear_agent", "monitor", "stop_monitor", "list_monitors"]
+    for (name, role) in [("main", Role.Main), ("fork", Role.Fork), ("child", Role.Child), ("task", Role.Task), ("lead", Role.Lead), ("member", Role.Member)] {
+        let available = expected_names(role, full)
+        let bodies = answers_of(all, "the tools of $name")?
+        let doc = chord.json.read(event_of(bodies[bodies.len() - 1]))?
+        let .Some(result) = doc.root().get("result") else { return assert false }
+        let .Some(tools) = result.get("tools") else { return assert false }
+        let rows: Vec<str> = []
+        let names: Vec<str> = []
+        let it = tools.elems()
+        while it.next(tools) is .Some(row) {
+            let .Some(field) = row.get("name") else { return assert false }
+            let tool = field.as_str() ?? ""
+            names.push(tool.clone())
+            rows.push(chord.json.written(row))
+        }
+        assert names == available
+        let expected = "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"tools\":[${std.text.join(rows, ",")}]}}"
+        for version in LEGACY {
+            let there = Met { id: "own", role, version: version.clone(), is_ready: true }
+            assert probe(there, r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#) is .Said { answer } && answer.body == "event: message\ndata: $expected\n\n"
+            for tool in full { if !available.contains(tool) { absent(there, tool, "7") } }
+            if !available.contains("propose_team") { absent(there, "propose_team", "\"7\"") }
+        }
+    }
+}
+
+test "tools: a generated call retains the literal prompt, recipient and id only where the role permits them" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let labels: Vec<str> = ["ann", "é", "漢字 👋", "x\ny", "a \"quote\"", "a\\b"]
+    let ids: Vec<str> = ["0", "7", "\"7\""]
+    let passed: u64 = 0
+    let refused: u64 = 0
+    for role in [Role.Main, Role.Fork, Role.Child, Role.Task, Role.Lead, Role.Member] {
+        let own = role is .Main | .Fork
+        for version in LEGACY {
+            let there = Met { role, version: version.clone(), id: "client", is_ready: true }
+            for i in 0..7u64 {
+                let name = labels[rng.below(labels.len())]
+                let text = "$i ${labels[rng.below(labels.len())]} $seed"
+                let to = chord.json.encoded(name)
+                let prompt = chord.json.encoded(text)
+                let id = ids[rng.below(ids.len())]
+                let job = Job { agent: "fake", prompt: text.clone(), name: .Some(name.clone()) }
+                let args = "{\"agent\":\"fake\",\"prompt\":$prompt,\"name\":$to}"
+                let destination = "{\"to\":$to}"
+                let (tool, input, want, allowed): (str, str, Call, bool) = match i {
+                    0 => ("list_agents", "{\"agent\":\"fake\"}", .ListAgents { agent: .Some("fake") }, role != .Task),
+                    1 => ("list_sessions", "{}", .ListSessions, own),
+                    2 => ("spawn_task", args.clone(), .SpawnTask { job: job.clone() }, role != .Task),
+                    3 if role == .Lead => ("open_agent", "{\"member\":$to,\"prompt\":$prompt}", .OpenMember { member: name.clone(), prompt: text.clone() }, true),
+                    3 => ("open_agent", args.clone(), .OpenAgent { job: job.clone() }, own),
+                    4 => ("send_message", "{\"to\":$to,\"text\":$prompt}", .SendMessage { to: if own || role is .Lead | .Member { .Some(name.clone()) } else { .None }, text: text.clone() }, true),
+                    5 => ("close_agent", destination.clone(), .CloseAgent { to: name.clone() }, role != .Task),
+                    _ => ("clear_agent", destination.clone(), .ClearAgent { to: name.clone() }, own || role == .Lead),
+                }
+                let result = probe_call(there, tool, id, input)
+                if !allowed {
+                    assert result is .Said { answer } && answer.body.contains("Tool '$tool' not found")
+                    continue
+                }
+                assert result == Meant.Called { id: id.clone(), input: input.clone(), call: want.clone() }
+                if role == .Fork && i is 3 | 5 | 6 {
+                    assert answer_unasked(role, want) is .Some(.Refused { why }) && why == "This tool works only from main and its agents, not from a fork."
+                    refused += 1
+                } else {
+                    assert answer_unasked(role, want).is_none()
+                    passed += 1
+                }
+                if i == 4 {
+                    let bad = probe_call(there, tool, id, "{\"to\":$to,\"text\":null}")
+                    let .Said { answer } = bad else { return assert false }
+                    assert answer.body.contains("Value does not match schema type string (at text)")
+                    assert answer.body.contains("\"isError\":true") == (version == "2025-11-25")
+                    assert answer.body.contains("\"code\":-32602") == (version != "2025-11-25")
+                }
+            }
+        }
+    }
+    assert passed == 130 && refused == 15
+}
+
+priv fn expected_names(role: Role, full: Vec<str>) -> Vec<str> {
+    match role {
+        .Main | .Fork => full.clone(),
+        .Child => ["list_agents", "get_budgets", "spawn_task", "send_message", "close_agent", "monitor", "stop_monitor", "list_monitors"],
+        .Task => ["send_message"],
+        .Lead => ["list_agents", "get_budgets", "spawn_task", "open_agent", "send_message", "close_agent", "clear_agent", "monitor", "stop_monitor", "list_monitors"],
+        .Member => ["list_agents", "get_budgets", "spawn_task", "send_message", "close_agent", "monitor", "stop_monitor", "list_monitors"],
+    }
+}
+
+test "run_team: schema before fork, fork before extra fields, and only the three known fields reach the record" {
+    for version in LEGACY {
+        for role in [Role.Main, Role.Fork] {
+            let there = Met { role, version: version.clone(), id: "client", is_ready: true }
+            for key in ["selection", "\\u0073election"] {
+                for more in ["", ",\"extra\":1"] {
+                    let prefix = "{\"team\":\"docs\",\"job\":\"read\""
+                    let bad = "$prefix$more,\"$key\":null}"
+                    let .Said { answer } = probe_call(there, "run_team", "\"7\"", bad) else { return assert false }
+                    assert answer.body.contains("Value does not match schema type object (at selection)")
+                    assert answer.body.contains("\"isError\":true") == (version == "2025-11-25")
+                    assert answer.body.contains("\"code\":-32602") == (version != "2025-11-25")
+                    for selected in [true, false] {
+                        let given = if selected { ",\"$key\":{\"reason\":\"change\"}" } else { "" }
+                        let .Called { id, call, input } = probe_call(there, "run_team", "\"7\"", "$prefix$more$given}") else { return assert false }
+                        assert id == "\"7\"" && call == Call.RunTeam { team: "docs", job: "read", has_selection: selected, has_more: !more.is_empty() }
+                        assert input == if selected { "$prefix,\"selection\":{\"reason\":\"change\"}}" } else { "$prefix}" }
+                        let answer = answer_unasked(role, call)
+                        if role == .Fork {
+                            assert answer is .Some(.Refused { why }) && why == "This tool works only from main and its agents, not from a fork."
+                        } else if selected && !more.is_empty() {
+                            assert answer is .Some(.Refused { why }) && why == "Invalid run selection. No run started."
+                        } else {
+                            assert answer.is_none()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "run_team: schema counts code points, freezing counts UTF-16 units in reasons and in both kinds of role" {
+    let saved = chord.teams.Team {
+        description: "Docs", body: "Read.", lead: chord.teams.Lead { agent: "codex" },
+        members: [chord.teams.Member { name: "tester", role: "Test", agent: "codex", instructions: "Test." }],
+    }
+    let there = Met { role: .Main, version: "2025-11-25", id: "client", is_ready: true }
+    for (field, limit) in [("reason", 500u64), ("lead/model", 128), ("members/tester/model", 128)] {
+        for extra in 0..3 {
+            // One supplementary character adds a second UTF-16 unit.
+            let base = "a".repeat(limit - 2 + extra)
+            let value = "$base😀"
+            let choice = match field {
+                "reason" => "{\"reason\":\"$value\"}",
+                "lead/model" => "{\"reason\":\"r\",\"lead\":{\"model\":\"$value\"}}",
+                _ => "{\"reason\":\"r\",\"members\":{\"tester\":{\"model\":\"$value\"}}}",
+            }
+            let args = "{\"team\":\"docs\",\"job\":\"read\",\"selection\":$choice}"
+            let result = probe_call(there, "run_team", "7", args)
+            if extra == 2 {
+                let .Said { answer } = result else { return assert false }
+                assert answer.body.contains("String is longer than $limit (at selection/$field)")
+                continue
+            }
+            let .Called { call, input, .. } = result else { return assert false }
+            assert answer_unasked(.Main, call).is_none() && input == args
+            let doc = chord.json.read(input)?
+            let .Some(selection) = doc.root().get("selection") else { return assert false }
+            let checked = try chord.selection.freeze(saved, selection, chord.settings.TeamSelection {}, ["codex"], Map.new())
+            if extra == 0 { assert checked.is_ok() }
+            else {
+                let .Err(problem) = checked else { return assert false }
+                assert problem.why == "Invalid run selection. No run started."
+            }
+        }
+    }
+}
+
+test "proposal tools: a fork sees the same call but the answer never needs a box" {
+    for version in LEGACY {
+        for role in [Role.Main, Role.Fork] {
+            let there = Met { role, version: version.clone(), id: "client", is_ready: true }
+            let .Called { call, .. } = probe_call(there, "propose_team", "7", r#"{"name":"docs","description":"Read","lead":{"agent":"codex"},"members":[{"name":"reader","agent":"codex","role":"Read","instructions":"Read"}],"body":"Docs"}"#) else { return assert false }
+            assert call == .ProposeTeam
+            if role == .Main { assert answer_unasked(role, call).is_none() }
+            else { assert answer_unasked(role, call) is .Some(.Refused { why }) && why == "This tool works only from main and its agents, not from a fork." }
+        }
+    }
+}

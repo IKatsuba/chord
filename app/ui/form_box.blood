@@ -1,0 +1,202 @@
+/// The box of a form that the agent asks the person to fill in, as in the Dart app: who asks, what for, and the form itself, which has its own
+/// keys. It stands in the prompt's place as a link does.
+namespace chord.ui
+
+/// A form as the person left it. What goes before it for a while does not empty it.
+struct Filled { wait: u64, form: cellkit.Form, fields: chord.forms.Fields }
+
+/// Its rows besides those of its message and its fields: its edges, its heading, the blank ones around the fields, the buttons and the hint.
+priv const FORM_CHROME: u64 = 8
+
+priv fn schema_word(schema: str, key: str) -> str {
+    let doc = chord.json.read(schema) catch { std.json.Bad { .. } => return "" }
+    if doc.root().get(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+/// None for what has no fields to show. One that puts questions has another box.
+fn Filled.of(w: chord.session.Wait) -> Option<Filled> {
+    let .Input { input } = w.of else { return .None }
+    let .Form { schema, questions: .None } = input.kind else { return .None }
+    let doc = chord.json.read(schema) catch { std.json.Bad { .. } => return .None }
+    let fields = chord.forms.fields_of(doc.root())
+    let shapes: Vec<cellkit.FormField> = []
+    let values: Vec<Option<cellkit.FormValue>> = []
+    for each in fields.all {
+        shapes.push(.{ label: chord.json.plain(each.label), description: each.description.clone().map({ move text => chord.json.plain(text) }), is_required: each.is_required, kind: kind_of(each.kind) })
+        values.push(first_of(each))
+    }
+    let f = Filled { wait: w.id, form: cellkit.Form.new(shapes, values), fields: move fields }
+    for at in 0..shapes.len() { f.check(at) }
+    .Some(move f)
+}
+
+priv fn kind_of(kind: chord.forms.Kind) -> cellkit.FormKind {
+    match kind {
+        .Text => .Text,
+        .Number { is_whole, .. } => .Number { is_whole },
+        .Flag => .YesNo,
+        .Choice { options } => .One { options: titles(options) },
+        .Choices { options } => .Many { options: titles(options) },
+        .Unsupported => .Closed,
+    }
+}
+
+priv fn titles(options: Vec<chord.forms.Pick>) -> Vec<str> { [chord.json.plain(each.title) for each in options] }
+
+/// What a field holds at first. An option that the form does not have is none.
+priv fn first_of(field: chord.forms.Field) -> Option<cellkit.FormValue> {
+    match field.first {
+        .Some(.Text { text }) => {
+            let .Choice { options } = field.kind else { return .Some(.Text(text.clone())) }
+            for i in 0..options.len() { if options[i].value == text { return .Some(.One(i)) } }
+            .None
+        },
+        .Some(.Number { n }) => if n.value().is_finite() { .Some(.Text(chord.forms.short(n))) } else { .None },
+        .Some(.Flag { is_on }) => .Some(.Yes(is_on)),
+        .Some(.Texts { all }) => {
+            let .Choices { options } = field.kind else { return .None }
+            .Some(.Many([i for i in 0..options.len() if all.contains(options[i].value)]))
+        },
+        .None => .None,
+    }
+}
+
+/// What a field holds, as the agent is to get it; none for nothing, and for what is no number.
+priv fn Filled.value(f: Filled, at: u64) -> Option<chord.forms.Value> {
+    match (f.form.value(at)?, f.fields.all[at].kind) {
+        (.Text(text), .Number { .. }) => .Some(.Number { n: f.fields.number(at, text)? }),
+        (.Text(text), _) => .Some(.Text { text }),
+        (.Yes(is_on), _) => .Some(.Flag { is_on }),
+        (.One(i), .Choice { options }) => .Some(.Text { text: options[i].value.clone() }),
+        (.Many(places), .Choices { options }) => .Some(.Texts { all: [options[i].value.clone() for i in places] }),
+        _ => .None,
+    }
+}
+
+/// Tells the form what is wrong with what a field holds now.
+priv fn Filled.check(mut f: Filled, at: u64) {
+    let words: Option<str> = .None
+    if f.form.value(at) is .Some(value) {
+        if value is .Text(text) && f.fields.all[at].kind is .Number { .. } {
+            words = f.fields.number_problem(at, text)
+            if words.is_none() && f.value(at).is_none() { words = .Some("Not a number") }
+        } else if f.value(at) is .Some(its) { words = f.fields.problem(at, its) }
+    }
+    f.form.blame(at, words)
+}
+
+fn Filled.act(mut f: Filled, what: cellkit.Filling) -> Option<cellkit.FormEnd> {
+    let at = f.form.focused()
+    let end = f.form.act(what)
+    if at is .Some(i) { f.check(i) }
+    end
+}
+
+/// Types or pastes into the text in focus; false where there is none.
+fn Filled.insert(mut f: Filled, text: str) -> bool {
+    let .Some(at) = f.form.focused() else { return false }
+    let is_taken = f.form.insert(text)
+    if is_taken { f.check(at) }
+    is_taken
+}
+
+/// What it sends, the fields that hold something.
+fn Filled.content(f: Filled) -> chord.forms.Content {
+    let out = chord.forms.Content {}
+    for at in 0..f.fields.all.len() { if f.value(at) is .Some(value) { out.put(f.fields.all[at].name, move value) } }
+    out
+}
+
+/// The form in front that hears the keys, by its place in `forms`: nothing lies over it, and the person has seen it.
+fn Window.filling(w: Window) -> Option<u64> {
+    let i = w.heard_by()?
+    if w.is_covered() { return .None }
+    w.form_of(w.app.sessions[w.here()].waits[i].id)
+}
+
+fn Window.form_of(w: Window, wait: u64) -> Option<u64> {
+    for i in 0..w.forms.len() { if w.forms[i].wait == wait { return .Some(i) } }
+    .None
+}
+
+/// Opens the form or the questions in front, and lets those go that are settled.
+fn Window.keep_forms(mut w: Window) {
+    let left = [each.id for each in w.app.sessions[w.here()].waits]
+    w.forms.retain { each => left.contains(each.wait) }
+    w.replies.retain { each => left.contains(each.wait) }
+    if w.plan_note is .Some(n) { if !left.contains(n.wait) { w.plan_note = .None } }
+    let .Some(i) = w.asked() else { return }
+    let id = w.app.sessions[w.here()].waits[i].id
+    // A plan stays in front until it is answered.
+    if w.app.sessions[w.here()].waits[i].of is .Plan { .. } {
+        if !(w.plan_note is .Some(n) && n.wait == id) { w.plan_note = .Some(PlanNote { wait: id }) }
+        return
+    }
+    if w.form_of(id).is_some() || w.answers_of(id).is_some() { return }
+    if Filled.of(w.app.sessions[w.here()].waits[i]) is .Some(f) { w.forms.push(move f) }
+    if Answers.new(w.app.sessions[w.here()].waits[i]) is .Some(a) { w.replies.push(move a) }
+}
+
+/// Types or pastes into the text that has the keys in a form or in questions; false where there is none.
+fn Window.fill_text(mut w: Window, text: str) -> bool {
+    if w.filling() is .Some(at) { return w.forms[at].insert(text) }
+    if w.answering() is .Some(at) { return w.replies[at].insert(text) }
+    if !w.is_on_plan_note() { return false }
+    let .Some(n) = w.plan_note.take() else { return false }
+    n.insert(with_single_blanks(text))
+    w.plan_note = .Some(move n)
+    true
+}
+
+/// Whether a character that is typed goes into such a text.
+fn Window.takes_text(w: Window) -> bool {
+    if w.filling() is .Some(at) { return w.forms[at].form.place() == .Text }
+    if w.answering() is .Some(at) { let place = w.replies[at].place(); return place == .Text || place == .Note }
+    w.is_on_plan_note()
+}
+
+/// Does what a key of the form's asks, and answers with what the person made of it.
+fn Window.fill_in(mut w: Window, what: cellkit.Filling, now: chord.session.Now) {
+    let .Some(at) = w.filling() else { return }
+    let .Some(end) = w.forms[at].act(what) else { return }
+    let reply: chord.session.Reply = match end {
+        .Accepted => .Accept { content: .Some(w.forms[at].content()) },
+        .Declined => .Decline,
+        .Cancelled => .Cancel,
+        .Left => return w.leave_box(),
+    }
+    w.reply(w.forms[at].wait, move reply, now)
+}
+
+/// Lays the box out in `width` cells of a window of `rows`. With the keys it takes the rows it needs, and the fields scroll in what is left;
+/// without them it folds from below to its `room`.
+fn Ask.of_form(who: Asker, w: chord.session.Wait, form: cellkit.Form, look: Look, width: u64, rows: u64, room: u64, grip: Grip, keys: Keys) -> Ask {
+    let q = Ask { wait: w.id, has_keys: grip.is_here(), width }
+    let .Input { input } = w.of else { return q }
+    let .Form { schema, .. } = input.kind else { return q }
+    let (title, description) = (schema_word(schema, "title"), schema_word(schema, "description"))
+    q.title.text(heading(who, if title.is_empty() { "asks for input" } else { "asks for input · ${chord.json.plain(title)}" }, look).first_line(), width, .{}, .{}, .{ wrap: .None })
+    let most = std.num.max(rows.saturating_sub(7), FORM_CHROME + 4)
+    let fixed = FORM_CHROME + (if description.is_empty() { 0 } else { 1 })
+    // Counted in ten cells at the least, as in the Dart app.
+    let counted = cellkit.Rows {}
+    counted.text(coloured(input.message), std.num.max(width, 10))
+    let said = std.num.min(counted.len(), std.num.max((most - fixed).saturating_sub(3), 1))
+    let all = cellkit.Rows {}
+    all.text(coloured(input.message), width)
+    all.keep_dots(said, width)
+    if !description.is_empty() { all.text(coloured(description, look.dim).first_line(), width, .{}, .{}, .{ wrap: .None }) }
+    all.row()
+    let its = cellkit.FormLook { lit: look.permission, dim: look.dim, bad: look.error, good: look.success }
+    all.nest(form.rows(width, std.num.max((most - fixed).saturating_sub(said), 1), its, .{ accept: "Accept", decline: "Decline" }, grip.is_here()), .{})
+    // Those of its keys, which it does not name.
+    if grip.is_lent() { for _ in 0..2 { all.row() } }
+    q.foot = move all
+    if !grip.is_held { return q }
+    q.fold(room.saturating_sub(AROUND), look)
+    let hint = hint_of(w, false, keys)
+    if hint.is_empty() { return q }
+    q.foot.row()
+    q.foot.text(cellkit.Styled.of(hint, look.dim), width)
+    q
+}

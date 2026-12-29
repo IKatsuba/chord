@@ -1,0 +1,41 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your answer to the plan… (0s)
+  ⎿  … 2 done
+     ◐ Build the first part
+     ☐ Test it
+     … +5 more
+ › queued one
+ › queued two
+╭──────────────────────────────────────────────────────────╮
+│ Approve Plan                                             │
+│                                                          │
+│ fake has a plan. Do you want to proceed?                 │
+│ ❯ 1. Yes, accept the plan                                │
+│   2. No, keep planning                                   │
+│                                                          │
+│   Note  Tell fake what to change, sent with 2 (optiona…  │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-41 #47e7a5
+1:42-46 - - dim
+2:2-13 - - dim
+3:5-27 - - bold
+5:5-14 - - dim
+6:1-13 - - dim
+7:1-13 - - dim
+8:0-60 #b1b9f9
+9:0-1 #b1b9f9
+9:2-14 #b1b9f9 - bold
+9:59-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-60 #b1b9f9
+13:0-1 #b1b9f9
+13:59-60 #b1b9f9
+14:0-60 #b1b9f9
+15:0-1 #b1b9f9
+15:10-57 - - dim
+15:59-60 #b1b9f9

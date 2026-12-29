@@ -1,0 +1,136 @@
+/// Letters several rows high, from block characters: for a page's title or a large number.
+namespace cellkit
+
+/// How large they are, by the cells that a dot of a glyph takes.
+@derive(Copy, Eq, Show)
+pub enum Display {
+    /// Half a row by one cell: 4 rows, 6 cells a letter with the gap after it.
+    Half
+    /// Half a row by two cells: 4 rows, 12 cells a letter.
+    Numeral
+    /// A row by two cells: 7 rows, 12 cells a letter.
+    Large
+    /// Two rows by four cells: 14 rows, 24 cells a letter.
+    Huge
+}
+
+pub fn Display.height(d: Display) -> u64 {
+    match d {
+        .Half => 4,
+        .Numeral => 4,
+        .Large => 7,
+        .Huge => 14,
+    }
+}
+
+/// The cells of a dot from left to right.
+priv fn Display.dot(d: Display) -> u64 {
+    match d {
+        .Half => 1,
+        .Numeral => 2,
+        .Large => 2,
+        .Huge => 4,
+    }
+}
+
+/// The cells that `text` takes across, without a gap after its last letter.
+pub fn Display.width(d: Display, text: str) -> u64 {
+    let (n, at) = (0u64, 0u64)
+    while at < text.len() {
+        at = cells.grapheme_end(text, at)
+        n += 1
+    }
+    (n * 6).saturating_sub(1) * d.dot()
+}
+
+/// Adds the rows of `s` in letters of that size, each in the style that its character starts in. They only decorate: no selection takes them. Small letters
+/// are drawn as capitals, and a character without a glyph as an empty box. Nothing wraps.
+pub fn Rows.display(mut r: Rows, s: Styled, size: Display) {
+    let glyphs: Vec<(str, tui.Style)> = []
+    let (at, span) = (0u64, 0u64)
+    while at < s.text.len() {
+        while s.spans[span].end <= at { span += 1 }
+        let end = cells.grapheme_end(s.text, at)
+        glyphs.push((glyph(s.text[at..end]), s.spans[span].style))
+        at = end
+    }
+    let is_half = size == .Half || size == .Numeral
+    for y in 0..size.height() {
+        r.row()
+        for i in 0..glyphs.len() {
+            let (dots, style) = glyphs[i]
+            if i > 0 { r.furniture(" ".repeat(size.dot())) }
+            let row = ""
+            for x in 0..5 {
+                let (upper, lower) = if is_half { (is_dot(dots, x, 2 * y), is_dot(dots, x, 2 * y + 1)) } else {
+                    let is = is_dot(dots, x, y * 7 / size.height())
+                    (is, is)
+                }
+                row.push((if upper && lower { "█" } else if upper { "▀" } else if lower { "▄" } else { " " }).repeat(size.dot()))
+            }
+            r.furniture(row, style)
+        }
+    }
+}
+
+/// Row 7 is there for half blocks and empty.
+priv fn is_dot(dots: str, x: u64, y: u64) -> bool { y < 7 && dots.byte(y * 6 + x) == '#' }
+
+priv fn glyph(c: str) -> str {
+    let capital = std.text.ascii_upper_str(c)
+    for (of, dots) in GLYPHS { if of == capital { return dots.clone() } }
+    "#####/#...#/#...#/#...#/#...#/#...#/#####"
+}
+
+/// Each glyph's seven rows of five dots, `#` where one is drawn.
+priv const GLYPHS: [(str, str); 49] = [
+    ("A", ".###./#...#/#...#/#####/#...#/#...#/#...#"),
+    ("B", "####./#...#/#...#/####./#...#/#...#/####."),
+    ("C", ".####/#..../#..../#..../#..../#..../.####"),
+    ("D", "####./#...#/#...#/#...#/#...#/#...#/####."),
+    ("E", "#####/#..../#..../####./#..../#..../#####"),
+    ("F", "#####/#..../#..../####./#..../#..../#...."),
+    ("G", ".####/#..../#..../#.###/#...#/#...#/.####"),
+    ("H", "#...#/#...#/#...#/#####/#...#/#...#/#...#"),
+    ("I", "#####/..#../..#../..#../..#../..#../#####"),
+    ("J", "..###/...#./...#./...#./...#./#..#./.##.."),
+    ("K", "#...#/#..#./#.#../##.../#.#../#..#./#...#"),
+    ("L", "#..../#..../#..../#..../#..../#..../#####"),
+    ("M", "#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#"),
+    ("N", "#...#/#...#/##..#/#.#.#/#..##/#...#/#...#"),
+    ("O", ".###./#...#/#...#/#...#/#...#/#...#/.###."),
+    ("P", "####./#...#/#...#/####./#..../#..../#...."),
+    ("Q", ".###./#...#/#...#/#...#/#.#.#/#..#./.##.#"),
+    ("R", "####./#...#/#...#/####./#.#../#..#./#...#"),
+    ("S", ".####/#..../#..../.###./....#/....#/####."),
+    ("T", "#####/..#../..#../..#../..#../..#../..#.."),
+    ("U", "#...#/#...#/#...#/#...#/#...#/#...#/.###."),
+    ("V", "#...#/#...#/#...#/#...#/#...#/.#.#./..#.."),
+    ("W", "#...#/#...#/#...#/#.#.#/#.#.#/#.#.#/.#.#."),
+    ("X", "#...#/#...#/.#.#./..#../.#.#./#...#/#...#"),
+    ("Y", "#...#/#...#/.#.#./..#../..#../..#../..#.."),
+    ("Z", "#####/....#/...#./..#../.#.../#..../#####"),
+    ("0", ".###./#...#/#...#/#...#/#...#/#...#/.###."),
+    ("1", "..#../.##../..#../..#../..#../..#../.###."),
+    ("2", ".###./#...#/....#/...#./..#../.#.../#####"),
+    ("3", "####./....#/....#/.###./....#/....#/####."),
+    ("4", "...#./..##./.#.#./#..#./#####/...#./...#."),
+    ("5", "#####/#..../####./....#/....#/#...#/.###."),
+    ("6", "..##./.#.../#..../####./#...#/#...#/.###."),
+    ("7", "#####/....#/...#./..#../.#.../.#.../.#..."),
+    ("8", ".###./#...#/#...#/.###./#...#/#...#/.###."),
+    ("9", ".###./#...#/#...#/.####/....#/...#./.##.."),
+    (" ", "...../...../...../...../...../...../....."),
+    (".", "...../...../...../...../...../##.../##..."),
+    (",", "...../...../...../...../.##../..#../.#..."),
+    (":", "...../.##../.##../...../.##../.##../....."),
+    ("!", "..#../..#../..#../..#../..#../...../..#.."),
+    ("?", ".###./#...#/....#/...#./..#../...../..#.."),
+    ("-", "...../...../...../#####/...../...../....."),
+    ("_", "...../...../...../...../...../...../#####"),
+    ("/", "...../....#/...#./..#../.#.../#..../....."),
+    ("'", "..#../..#../.#.../...../...../...../....."),
+    ("+", "...../..#../..#../#####/..#../..#../....."),
+    ("&", ".##../#..#./#.#../.#.../#.#.#/#..#./.##.#"),
+    ("#", ".#.#./.#.#./#####/.#.#./#####/.#.#./.#.#."),
+]

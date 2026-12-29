@@ -1,0 +1,71 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd677/work
+ ▀▀     ? for shortcuts · /help
+
+ › crash
+
+ ⏺ Bash(bun dev test tests/parse)
+   ⎿  Killed
+
+ ⏺ The agent exited: fatal: out of memory reading tests/parse/fixtures/huge.json
+
+ › after it
+
+ ⏺ The agent exited: fatal: out of memory reading tests/parse/fixtures/huge.json
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                            Fake Large with a 1M context window
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-50 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-24 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+7:1-2 #4eba65
+7:3-7 - - bold
+8:3-12 - - dim
+10:1-80 #ff6b80
+12:1-2 - - dim
+14:1-80 #ff6b80
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

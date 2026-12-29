@@ -1,0 +1,49 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › die
+
+ ⏺ The agent exited.
+
+ › /effort low
+ ⏺ Could not set Effort to Low: The agent exited.
+
+ › /fast
+ ⏺ Could not set Fast mode to On: The agent exited.
+
+ › /effort nope
+   ⎿  fake offers low, medium, high, xhigh, max effort for Opus 5.6.
+
+ › hello
+
+ ⏺ The agent exited.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+5:1-20 #ff6b80
+7:1-2 - - dim
+8:1-49 #ff6b80
+10:1-2 - - dim
+11:1-51 #ff6b80
+13:1-2 - - dim
+14:3-68 - - dim
+16:1-2 - - dim
+18:1-20 #ff6b80
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

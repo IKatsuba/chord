@@ -1,0 +1,67 @@
+namespace chord.cli
+
+/// Every agent of the table, one that a settings file gives a command, one of the table whose command a file gives, and one nobody knows.
+priv fn all_names() -> Vec<str> {
+    let out: Vec<str> = [a.name.clone() for a in chord.agents.known()]
+    out.append_move(["mine", "nobody"])
+    out
+}
+
+/// A caller in `root/work` whose settings give `mine` and `codex` commands of their own, with every command on PATH where `path` has it.
+priv fn a_fake(root: str, args: Vec<str>) -> Caller needs { std.sys.Fs } fails { std.sys.IoError } {
+    for folder in ["config/chord", "work", "state/chord/records", "bin"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+    std.sys.write_text("$root/config/chord/settings.json", r#"{"agent":"codex","agents":{"mine":{"command":"mine --acp"},"codex":{"command":["codex-acp"]},"claude":{"model":"m"}}}"#)?
+    Caller { args: args.clone(), cwd: "$root/work", home: .Some(root.clone()), xdg: .Some("$root/config"), path: "$root/bin", columns: .Some(80), stdin_tty: true, stdout_tty: true, state: .Some("$root/state"), is_fake: true }
+}
+
+priv fn is_refused(outcome: Outcome, name: str) -> bool { outcome.status == 1 && outcome.launch.is_none() && outcome.asks.is_none() && outcome.said == [Said.Err { text: "chord: $name does not start: this chord starts only the fake agent, given with --agent-command\n" }] }
+
+test "fake: without --agent-command no name starts, whether typed, picked, opened again or set" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-fake-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in all_names() {
+            let calls: Vec<Vec<str>> = [[name.clone()], [name.clone(), "-p", "hi"], [name.clone(), "--continue"], [name.clone(), "--resume"], [name.clone(), "--resume", "r1"]]
+            for words in calls { assert is_refused(run(a_fake(root, words)?), name) }
+            std.sys.write_text("$root/state/chord/records/r1.jsonl", "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"$name\",\"cwd\":\"$root/work\",\"at\":1}\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":2,\"prompt\":\"p\",\"images\":0}\n")?
+            for id in ["r1", "s"] { assert is_refused(run(a_fake(root, ["--resume", id.clone()])?), name) }
+            std.sys.Fs.remove("$root/state/chord/records/r1.jsonl")?
+            let .Some(asking) = run(a_fake(root, [])?).asks else { assert false; return }
+            assert is_refused(asking.picked(name), name)
+        }
+        // The one that the settings name, where nobody is asked.
+        let unnamed: Vec<Vec<str>> = [["-p", "hi"], ["--continue"], ["--resume"]]
+        for words in unnamed { assert is_refused(run(a_fake(root, words)?), "codex") }
+    }
+}
+
+test "fake: with --agent-command every name starts that command, under its own name" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-fake-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in all_names() {
+            let .Some(launch) = run(a_fake(root, [name.clone(), "--agent-command", "stand-in x"])?).launch else { assert false; return }
+            assert launch.name == name && launch.command == .Line { line: "stand-in x" } && launch.env.is_empty() && launch.pinned.is_empty()
+        }
+    }
+}
+
+test "fake: a client of chord acp is refused each session without --agent-command, in every folder" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-fake-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in all_names() {
+            // One nobody knows is refused before anything is served.
+            if name == "nobody" { continue }
+            let .Some(serves) = run(a_fake(root, ["acp", name.clone()])?).serves else { assert false; return }
+            let serving = serves.clone()
+            for folder in ["$root/work", root.clone()] { assert serving.place(folder).spec is .Err(why) && why == fake_refusal(name) }
+            let .Some(given) = run(a_fake(root, ["acp", name.clone(), "--agent-command", "stand-in"])?).serves else { assert false; return }
+            let its = given.clone()
+            assert its.place("$root/work").spec is .Ok(spec) && spec.agent == name && spec.command == .Line { line: "stand-in" }
+        }
+    }
+}

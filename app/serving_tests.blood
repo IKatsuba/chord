@@ -1,0 +1,81 @@
+// Main's part of `chord acp` with threads that only told it something: what they said is there before it looks, in batches as they came.
+namespace chord
+
+/// What main asked of the threads: the programs it had started, the lines for the client, those for stderr, and how it left.
+priv struct Said { started: u64 = 0, admitted: u64 = 0, lines: str = "", noted: str = "", left: Option<chord.host.Why> = .None, has_failed: bool = false }
+
+/// A client that opens a session right away.
+priv fn opens_at_once(root: str) -> chord.host.FromIo { .Heard { lines: ["{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"cwd\":\"$root\",\"mcpServers\":[]}}"] } }
+
+/// Nobody asks for the limits here.
+priv layer NoLimits: chord.limits.Source {
+    fn begin(_agent: str, _cwd: str, _has_command: bool, _env: chord.host.Environment, _now: u64) -> chord.limits.Begun { .Never }
+    fn hear(mut _reader: chord.limits.Reader, _what: chord.limits.Heard, _now: u64) -> Vec<chord.limits.Deed> { [] }
+}
+
+priv fn talks() -> chord.host.FromIo { .Heard { lines: [] } }
+
+priv fn deaf() -> chord.host.FromIo { .NotServing { why: "taken" } }
+
+priv fn attended(told: Vec<Vec<chord.host.FromIo>>) -> Said needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.os.Libc } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("chord-serving-")?
+    let root = dir.path().clone()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let outcome = chord.cli.run(chord.cli.Caller { args: ["acp", "fake", "--agent-command", "stand-in"], cwd: root.clone(), home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false, is_fake: true })
+    let said = Said {}
+    let .Some(serving) = outcome.serves else { return said }
+    let link = chord.host.Link.open()
+    for batch in told { let _ = link.news.try_send(batch.map { each => if each is .Heard { .. } { opens_at_once(root) } else { each.clone() } }) }
+    for last in [chord.host.FromIo.Done, .Kept] { let _ = link.news.try_send([last.clone()]) }
+    provide { NoLimits } { attend(link, serving, []) }
+    loop {
+        match move link.cmds.try_recv() {
+            .Err(_) => break,
+            .Ok(what) => match move what {
+                .Start { .. } => said.started += 1,
+                .Say { text } => said.lines.push(text),
+                .Note { text } => said.noted.push(text),
+                .Leave { why } => said.left = .Some(why),
+                .Flushed { has_failed } => said.has_failed = has_failed,
+                _ => {},
+            },
+        }
+    }
+    said.admitted = std.sync.Shared.with_mutex(link.serves) { mut all => all.count({ each => each is .Admit { .. } }) }
+    chord.host.Link.close(move link)
+    said
+}
+
+test "serving: what a client said before the server listens is served once it does, also where its input has ended" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let cases: Vec<Vec<Vec<chord.host.FromIo>>> = [
+            [[.Serving { port: 4321 }], [talks(), .Parted { how: .Ended }]],
+            [[talks(), .Parted { how: .Ended }], [.Serving { port: 4321 }]],
+            [[talks()], [.Parted { how: .Ended }], [.Serving { port: 4321 }]],
+        ]
+        for told in cases {
+            let said = attended(told)?
+            assert said.started == 1 && said.admitted == 1 && said.left == .Some(chord.host.Why.Quit) && !said.has_failed
+            assert said.lines.contains("\"id\":1,\"result\"")
+        }
+    }
+}
+
+test "serving: nothing begins and the client hears nothing where the server cannot listen, or chord is told to leave first" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let cases: Vec<(Vec<Vec<chord.host.FromIo>>, chord.host.Why)> = [
+            ([[deaf()], [talks()]], .Failure),
+            ([[talks()], [deaf()]], .Failure),
+            ([[talks(), .Parted { how: .Ended }], [deaf()]], .Failure),
+            ([[talks(), .Leaving], [.Serving { port: 4321 }]], .Quit),
+            ([[talks(), .Parted { how: .Ended }], [.Leaving], [deaf()]], .Quit),
+            ([[talks(), .Failed], [.Serving { port: 4321 }]], .Failure),
+        ]
+        for (told, why) in cases {
+            let said = attended(told)?
+            assert said.started == 0 && said.admitted == 0 && said.lines.is_empty() && said.left == .Some(why)
+            let is_deaf = told[0].contains(deaf()) || told.len() > 1 && told[1].contains(deaf())
+            assert said.has_failed == is_deaf && said.noted == (if is_deaf { "chord: its MCP server cannot listen on 127.0.0.1 (taken)\n" } else { "" })
+        }
+    }
+}

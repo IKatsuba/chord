@@ -1,0 +1,574 @@
+/// Small sets of cases, each with what the port answers. A new case is a line more in `NAME.cases`; see `check_answers`.
+namespace chord.cases
+
+/// Holds what the port makes of `core/cases/NAME.cases` against `NAME.txt`, line by line. Where it is another now, all that it says is put in `build/cases/core/NAME.txt`: if that is as it is to be, it takes the place of the old one. The version of chord is no part of an answer: it is another with each release.
+fn check_answers(name: str, said: str) needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let file = "core/cases/$name.txt"
+    let got = said.replace("\"version\":\"${chord.VERSION}\"", "\"version\":\"<version>\"")
+    let want = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
+    if got == want { return }
+    std.sys.Fs.make_dir_all("build/cases/core")?
+    std.sys.write_text("build/cases/core/$name.txt", got)?
+    let ours = got.lines()
+    let lines = want.lines()
+    for i in 0..ours.len() { assert "$file:${i + 1} ${ours[i]}" == "$file:${i + 1} ${if i < lines.len() { lines[i].clone() } else { "nothing" }}" }
+    assert ours.len() == lines.len()
+}
+
+fn cases_of(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("core/cases/$name.cases")? }
+
+fn given_text(given: std.json.DocNode, key: str) -> str { if given.get(key) is .Some(held) { held.as_str() ?? "" } else { "" } }
+
+fn nullable(s: Option<str>) -> str { if s is .Some(text) { chord.json.encoded(text) } else { "null" } }
+
+fn elems_of(all: std.json.DocNode) -> Vec<std.json.DocNode> {
+    let out: Vec<std.json.DocNode> = []
+    let it = all.elems()
+    while it.next(all) is .Some(each) { out.push(each) }
+    out
+}
+
+/// What was told of a transcript so far.
+struct Seen { version: u64, entries: Vec<(u64, u64)>, under: Map<str, (str, u64)>, parts: Vec<str> }
+
+fn Seen.of(t: chord.transcript.Transcript) -> Seen {
+    let entries: Vec<(u64, u64)> = []
+    for e in t.entries { entries.push((e.id, e.version)) }
+    let under: Map<str, (str, u64)> = Map.new()
+    note_under(t, "", "", mut under)
+    Seen { version: t.version, entries: move entries, under: move under, parts: shown_parts(t) }
+}
+
+fn Seen.tell(s: Seen, t: chord.transcript.Transcript, mut out: str) -> Seen {
+    if t.version == s.version { out.push("  same\n") }
+    s.tell_changes(t, mut out)
+}
+
+fn Seen.tell_changes(s: Seen, t: chord.transcript.Transcript, mut out: str) -> Seen {
+    let now = Seen.of(t)
+    if t.entries.len() < s.entries.len() { out.push("  entries ${t.entries.len()}\n") }
+    for i in 0..now.entries.len() {
+        if i >= s.entries.len() || s.entries[i] != now.entries[i] { out.push("  $i ${shown_entry(t.entries[i])}\n") }
+    }
+    let changed = ""
+    for path in now.under.keys_view() { if now.under.get_cloned(path) != s.under.get_cloned(path) { changed.push(" $path") } }
+    if !changed.is_empty() { out.push("  under$changed\n") }
+    for i in 0..now.parts.len() { if now.parts[i] != s.parts[i] { out.push("  ${now.parts[i]}\n") } }
+    now
+}
+
+fn note_under(t: chord.transcript.Transcript, path: str, above: str, mut into: Map<str, (str, u64)>) {
+    for i in 0..t.entries.len() {
+        let e = t.entries.get_view(i) ?? continue
+        if !path.is_empty() { into.insert("$path$i", ("$above${e.id}", e.version)) }
+        if e.body is .Subagent { agent } { note_under(agent.view().work, "$path$i.", "$above${e.id}.", mut into) }
+    }
+}
+
+/// A session under a clock that starts at 5000.
+struct Run {
+    s: chord.session.Session
+    ms: u64 = 5000
+    lines: Vec<str> = []
+    told: Vec<str> = []
+    is_stopping: bool = false
+    is_shut: bool = false
+    is_gone: bool = false
+    is_closing: bool = false
+    /// Another session has taken the place of this one.
+    is_left: bool = false
+    /// What the agent said last before it went.
+    words: chord.session.Words = chord.session.Words {}
+    /// chord's requests by method, the last of each.
+    calls: Map<str, str> = Map.new()
+    /// The waits by title, the last of each.
+    waits: Map<str, u64> = Map.new()
+    /// The waits' titles, and how many changes a client asked for.
+    titles: Map<u64, str> = Map.new()
+    changes: u64 = 0
+    /// The messages of others by their marks, and which of them were answered for.
+    marks: Vec<str> = []
+    answered: Set<u64> = Set.new()
+    /// A value that the client brought was refused: the case is over, and its agent ends as soon as it is told to.
+    is_over: bool = false
+    /// The search that was asked for last.
+    search: u64 = 0
+    seen: Seen = Seen.of(chord.transcript.Transcript.new())
+    state: str = ""
+    account: str = "untold"
+    spent: str = "{\"turns\":{},\"total\":null,\"model\":null,\"costs\":{}}"
+    /// The session's record.
+    kept: str = ""
+    /// The text of the record that the session is opened from.
+    record: str = ""
+    /// By an entry's number, the line it had last: one that shows what it showed is not told again.
+    entries: Map<str, str> = Map.new()
+    tells: Vec<str> = []
+    /// The commands of the monitors, in the order they were asked for, and what is known of them.
+    watched: Vec<Watched> = []
+    monitors: str = ""
+    batches: u64 = 0
+    /// Those told to end in this step; the order among them is no matter.
+    unwatched: Vec<u64> = []
+}
+
+fn Run.now(r: Run) -> chord.session.Now { chord.session.Now { ms: r.ms, wall: r.ms } }
+
+fn Run.give(mut r: Run, move e: chord.session.Event) {
+    let is_recalling = false
+    let acts = r.s.step(move e, r.now())
+    for act in acts {
+        match act {
+            .Recall { .. } => is_recalling = true,
+            .StopRecall => {},
+            .Start { .. } => {
+                r.calls = Map.new()
+                r.entries = Map.new()
+                r.is_stopping = false
+                r.is_shut = false
+                r.is_gone = false
+            },
+            .Write { line } => r.lines.push(line.trim()),
+            .Stop => {
+                r.is_stopping = !r.is_gone
+                // Its start failed, though it has a session.
+                r.is_over = r.s.has_session() && r.s.phase is .Opening | .Failed { .. }
+            },
+            .Run { command } => r.told.push("run $command"),
+            .StopRun => r.told.push("stop run"),
+            .Watch { run, command, timeout_ms } => {
+                r.watched.push(Watched { until: r.ms + timeout_ms, timeout_ms })
+                r.told.push("watch $run $command")
+            },
+            .StopWatch { run, is_told } => r.unwatch(run - 1, if is_told { .Some(.Stopped) } else { .None }),
+            .Find { search, names } => {
+                r.search = search
+                r.told.push("find ${list(names)}")
+            },
+            .StopFind { .. } => {},
+            .Keep { text } => r.kept.push(text),
+            .Tell { news: .Went { mark, whither } } => {
+                if r.answered.insert(mark) { r.told.push("message ${if whither == .Queue { "queued" } else { "sent" }}") } else if whither == .Queue { r.told.push("late ${r.marks[mark - 1]}") }
+            },
+            .Tell { news: .NotTaken { prompt } } if prompt.from.is_some() => r.told.push("message refused"),
+            .Tell { news } => if r.news_line(news) is .Some(text) { r.told.push(move text) },
+        }
+    }
+    for w in r.s.waits {
+        // The last of a name, also when that is over and an older one is not.
+        if !r.titles.contains(w.id) { r.waits.insert(wait_name(w), w.id) }
+        r.titles.insert(w.id, wait_name(w))
+    }
+    if r.is_over && r.s.phase is .Opening { r.give(.Exited { exit: .Code { code: 0 }, words: chord.session.Words {} }) }
+    if is_recalling { r.give(recalled(r.record)) }
+}
+
+fn Run.has_client(r: Run) -> bool { r.s.spec.who is .Client { .. } }
+
+/// No client knows of a session before it is ready.
+fn Run.is_known(r: Run) -> bool { !r.has_client() || r.s.takes_prompts() }
+
+/// The number of the next change, where a client asks for it.
+fn Run.ask(mut r: Run) -> u64 {
+    if !r.has_client() { return 0 }
+    r.changes += 1
+    r.changes
+}
+
+fn Run.up_line(r: Run, up: chord.session.Up) -> str {
+    match up {
+        .Past { told } => "past ${told.len()}",
+        .Prompted { turn, text, is_into, .. } => "prompted $turn $text${if is_into { " into" } else { "" }}",
+        .ByAgent { turn } => "by agent $turn",
+        .Cancelled { turn } => "cancelled $turn",
+        .Settled { wait } => "settled ${r.titles.get_cloned(wait) ?? ""}",
+        .Warned { why } => "warned $why",
+        .Set { ask, fault } => "set $ask ${fault_line(fault)}",
+        .Followed { params } => "followed $params",
+        .Watched { running } => "watched ${running.len()}",
+        .Titled { ask, title, fault } => "titled $ask ${if fault.is_none() { title.clone() ?? "null" } else { fault_line(fault) }}",
+    }
+}
+
+fn Run.news_line(r: Run, news: chord.session.News) -> Option<str> {
+    match news {
+        // The transcript of both has it already.
+        .Up { up: .Cancelled { .. } } => .None,
+        // Seen by the line of all monitors, where there is no client either.
+        .Up { up: .Watched { .. } } => .None,
+        .Up { up } => .Some(r.up_line(up)),
+        .Ready => .Some(if r.has_client() { "ready images ${r.s.takes_images} resources ${r.s.takes_resources} held [${std.text.join(r.s.held_back(), ",")}]" } else { "ready" }),
+        .Asked { wait } => {
+            if !r.has_client() { return .None }
+            for each in r.s.waits { if each.id == wait { return .Some("asks ${each.params}") } }
+            .None
+        },
+        .Failed { why, sign_in, said, .. } => .Some("failed $why${shown_signs(r.s.spec.agent, sign_in)}${if r.s.spec.fork.is_some() { "\n  could not fork: $said" } else { "" }}"),
+        .Gone { words } => .Some("gone ${list(words.lines)} ${words.before}"),
+        .Taken { .. } => .Some("taken"),
+        .NotTaken { prompt } => .Some("not taken ${prompt.text}"),
+        .GivenBack { prompts } => .Some("back ${list(prompts.map { each => each.prompt.text.clone() })}"),
+        .NotSteered { is_refused } => .Some(if is_refused { "steer refused" } else { "not steered" }),
+        // The state says what is asked.
+        .Decided { .. } | .Skipped { .. } | .Relayed { .. } | .NotStarted { .. } | .Passed { .. } | .Picked { .. } => .None,
+        .TurnOver { turn, end, .. } => .Some("over $turn ${match end {
+            .Stopped { reason } => reason.clone(),
+            .Failed { failure } => "failed ${failure.message}${shown_signs(r.s.spec.agent, failure.sign_in)}",
+        }}"),
+        .Noted { text, has_failed } => .Some("${if has_failed { "refused" } else { "noted" }} $text"),
+        .Closed => .Some("closed"),
+        .Went { .. } => .None,
+        .MonitorStarted { id, description, timeout_ms, .. } => .Some("started $id $description $timeout_ms"),
+        .MonitorRefused { why, .. } => .Some("monitor refused: $why"),
+    }
+}
+
+/// Chord ends one; `why` is what its agent hears of.
+fn Run.unwatch(mut r: Run, i: u64, why: Option<chord.background.MonitorEnd>) {
+    if r.watched[i].is_over || r.watched[i].is_silent || r.watched[i].cause.is_some() || r.watched[i].exit.is_some() && why.is_some() { return }
+    r.watched[i].is_silent = why.is_none()
+    r.watched[i].cause = why.clone()
+    r.watched[i].goes_at = 0
+    r.unwatched.push(i + 1)
+}
+
+/// Which step of a monitor's this is; none where it is another's.
+fn Run.take_monitor(mut r: Run, step: std.json.DocNode) {
+    if step.get("monitor").is_some() {
+        let asked = chord.monitors.Asked { command: word(step, "monitor"), description: word(step, "description"), timeout_ms: if step.get("timeout") is .Some(ms) { chord.json.number_of(ms) } else { .None } }
+        return r.want(.Monitor { asked, mark: r.watched.len() + 1 })
+    }
+    if step.get("stopMonitor").is_some() {
+        let id = word(step, "stopMonitor")
+        let is_person = step.get("person").is_some()
+        if r.s.no_stop(id) is .Some(why) { return r.told.push("not stopped: $why") }
+        r.want(.StopMonitor { id: id.clone(), is_person })
+        return r.told.push("stopped $id")
+    }
+    let of = if step.get("begins").is_some() { "begins" } else if step.get("prints").is_some() { "prints" } else { "over" }
+    let run = if step.get(of) is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+    if run == 0 || run > r.watched.len() { return }
+    let i = run - 1
+    if of == "begins" {
+        if r.watched[i].has_begun { return }
+        r.watched[i].has_begun = true
+        if step.get("why").is_some() {
+            r.watched[i].is_over = true
+            return r.give(.NotWatched { run, why: word(step, "why") })
+        }
+        return r.give(.Watching { run })
+    }
+    if !r.watched[i].has_begun || r.watched[i].is_over { return }
+    if of == "prints" {
+        for raw in elems_of(step.get("lines") ?? return) {
+            if r.watched[i].is_silent || r.watched[i].cause.is_some() { return }
+            let line = raw.as_str() ?? ""
+            r.watched[i].batch.add([chord.monitors.line(line)])
+            if r.watched[i].flood.add(r.ms, line.len() + 1) is .Some(by) { r.unwatch(i, .Some(.Flooded { by })) } else if r.watched[i].goes_at == 0 {
+                r.watched[i].goes_at = r.ms + chord.monitors.BATCH_MS
+                r.batches += 1
+                r.watched[i].nth = r.batches
+            }
+        }
+        return
+    }
+    if !r.watched[i].is_silent && r.watched[i].cause.is_none() && r.watched[i].exit.is_none() { r.watched[i].exit = .Some(if step.get("signal").is_some() { .Killed { signal: word(step, "signal") } } else { .Exited { code: if step.get("code") is .Some(code) { code.as_i64() ?? 1 } else { 1 } } }) }
+    if step.get("shell").is_some() { return }
+    r.watched[i].is_over = true
+    r.watched[i].goes_at = 0
+    if r.watched[i].is_silent { return r.give(.Unwatched { run, end: .None, rest: chord.monitors.Event {} }) }
+    let end = if r.watched[i].cause.is_some() { r.watched[i].cause.clone() } else { r.watched[i].exit.clone() }
+    r.give(.Unwatched { run, end, rest: std.mem.replace(mut r.watched[i].batch, chord.monitors.Event {}) })
+}
+
+/// When the next of the monitors' is due, and whose.
+fn Run.next_watched(r: Run) -> Option<(u64, u64)> {
+    let next: Option<(u64, u64)> = .None
+    for i in 0..r.watched.len() {
+        let w = r.watched[i]
+        if w.is_over || w.is_silent || w.cause.is_some() { continue }
+        let at = if w.exit.is_some() { w.goes_at } else if w.goes_at == 0 { w.until } else { std.num.min(w.goes_at, w.until) }
+        if at == 0 { continue }
+        if next is .Some((before, j)) { if before < at || before == at && r.watched[j].nth < w.nth { continue } }
+        next = .Some((at, i))
+    }
+    next
+}
+
+fn Run.watched_due(mut r: Run, i: u64) {
+    if r.watched[i].goes_at != r.ms { return r.unwatch(i, .Some(.TimedOut { ms: r.watched[i].timeout_ms })) }
+    r.watched[i].goes_at = 0
+    let event = std.mem.replace(mut r.watched[i].batch, chord.monitors.Event {})
+    r.give(.Batch { run: i + 1, event })
+}
+
+fn Run.want(mut r: Run, move want: chord.session.Want) { r.give(.Want { want: move want }) }
+
+fn Run.take(mut r: Run, step: std.json.DocNode) {
+    if r.is_over { return }
+    if step.get("client") is .Some(client) {
+        r.s.spec.agent = "claude"
+        r.s.spec.who = .Client { takes_notices: client.as_bool() == .Some(true) }
+        r.s.spec.brought = chord.session.Brought { servers: each_of(step.get("servers")), barred: if step.get("noServers").is_some() { .Some("--no-mcp-servers") } else { .None }, entries: each_of(step.get("entries")) }
+    }
+    else if step.get("agent").is_some() { r.s.spec.agent = word(step, "agent") }
+    else if step.get("steerTurn").is_some() {
+        let turn = word(step, "steerTurn")
+        // One that is on its way already is not sent again.
+        let was = r.s.is_on_its_way(turn)
+        r.want(.SteerPrompt { turn: turn.clone() })
+        r.told.push(if !was && r.s.is_on_its_way(turn) { "steer sent" } else { "steer queued" })
+    }
+    else if step.get("retitle").is_some() { if r.is_known() { r.want(.Retitle { title: word(step, "retitle"), ask: r.ask() }) } }
+    else if step.get("mode").is_some() { r.s.spec.mode = .Some(chord.session.Starting { id: word(step, "mode"), from: word(step, "from"), is_required: is_true(step, "required") }) }
+    else if step.get("model").is_some() { r.s.spec.model = .Some(chord.session.Starting { id: word(step, "model"), from: word(step, "from"), is_required: is_true(step, "required") }) }
+    else if step.get("effort").is_some() { r.s.spec.effort = .Some(chord.session.Starting { id: word(step, "effort"), from: word(step, "from") }) }
+    else if step.get("resume").is_some() {
+        let has_record = step.get("record").is_some()
+        r.record = word(step, "record")
+        r.s.spec.resume = .Some(chord.session.Resume { id: word(step, "resume"), record: if has_record { .Some("/state/r.jsonl") } else { .None } })
+    }
+    else if step.get("fork").is_some() { r.s.spec.fork = .Some(chord.session.Fork { id: word(step, "fork"), from: word(step, "from") }) }
+    else if step.get("open").is_some() { r.want(.Open) }
+    else if step.get("in").is_some() { if !r.is_shut { r.give(.Said { line: chord.json.plain(word(step, "in")) }) } }
+    else if step.get("answer").is_some() {
+        if r.calls.get_cloned(word(step, "answer")) is .Some(id) {
+            let body = if step.get("with") is .Some(with) { chord.json.written(with) } else { "{}" }
+            let rest = if body == "{}" { "" } else { ",${body[1..body.len() - 1]}" }
+            if !r.is_shut { r.give(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":$id$rest}" }) }
+        }
+    } else if step.get("send").is_some() { r.want(.Send { prompt: chord.session.Prompt { text: word(step, "send"), turn: word(step, "turn"), parts: parts_of(step) } }) }
+    else if step.get("tell").is_some() {
+        r.marks.push(word(step, "tell"))
+        r.want(.Tell { prompt: chord.session.Prompt { text: word(step, "tell"), from: .Some(chord.transcript.Sender { name: word(step, "as"), runtime: .Some("claude"), is_reachable: true }), mark: r.marks.len() } })
+    }
+    else if step.get("monitor").is_some() || step.get("begins").is_some() || step.get("prints").is_some() || step.get("over").is_some() || step.get("stopMonitor").is_some() { r.take_monitor(step) }
+    else if step.get("run").is_some() { r.want(.Run { command: word(step, "run") }) }
+    else if step.get("stopRun").is_some() { r.want(.StopRun) }
+    else if step.get("printed").is_some() { r.give(.Printed { is_error: step.get("err").is_some(), text: word(step, "printed") }) }
+    else if step.get("ran") is .Some(code) { r.give(.Ran { code: if code.as_i64() is .Some(n) { .Some(n.to_i32()) } else { .None }, is_stopped: step.get("stopped").is_some(), error: if step.get("error").is_some() { .Some(word(step, "error")) } else { .None } }) }
+    else if step.get("found") is .Some(found) {
+        let names: Vec<str> = []
+        let it = found.elems()
+        while it.next(found) is .Some(name) { names.push((name.as_str() ?? "").clone()) }
+        r.give(.Found { search: r.search, names: move names })
+    }
+    else if step.get("interrupt").is_some() { r.want(.Interrupt) }
+    else if step.get("steer").is_some() { r.want(.Steer) }
+    else if step.get("cancel").is_some() { r.want(.CancelPrompt { turn: word(step, "cancel") }) }
+    else if step.get("pick").is_some() { if r.waits.get_cloned(word(step, "pick")) is .Some(wait) { r.want(.Answer { wait, option: .Some(word(step, "option")) }) } }
+    else if step.get("esc").is_some() { if r.waits.get_cloned(word(step, "esc")) is .Some(wait) { r.want(.Answer { wait, option: .None }) } }
+    else if step.get("fill").is_some() {
+        if r.waits.get_cloned(word(step, "fill")) is .Some(wait) { if step.get("reply") is .Some(reply) { r.want(.AnswerInput { wait, reply: match word(reply, "action") {
+            "accept" => .Accept { content: if reply.get("content") is .Some(content) { .Some(chord.forms.Content.of(content)) } else { .None } },
+            "decline" => .Decline,
+            _ => .Cancel,
+        } }) } }
+    }
+    else if step.get("judge").is_some() { if r.waits.get_cloned(word(step, "judge")) is .Some(wait) { if step.get("verdict") is .Some(answer) { r.want(.AnswerPlan { wait, answer: chord.acp.PlanAnswer.recorded(answer) }) } } }
+    else if step.get("set").is_some() { if r.is_known() { r.want(.SetOption { id: word(step, "set"), value: word(step, "value"), ask: r.ask() }) } }
+    else if step.get("to").is_some() { if r.is_known() { r.want(.SetMode { id: word(step, "to"), ask: r.ask() }) } }
+    else if step.get("use").is_some() { if r.is_known() { r.want(.SetModel { id: word(step, "use"), ask: r.ask() }) } }
+    else if step.get("choose") is .Some(pick) {
+        let model: Option<chord.session.Mode> = .None
+        if pick.get("model") is .Some(m) { model = .Some(chord.session.Mode { id: at_of(m, 0), name: at_of(m, 1) }) }
+        let effort: Option<chord.session.Effort> = .None
+        if pick.get("effort") is .Some(e) { effort = .Some(chord.session.Effort { option: at_of(e, 0), value: at_of(e, 1), name: at_of(e, 2) }) }
+        r.want(.Choose { pick: chord.session.Pick { model: move model, effort: move effort }, command: "model" })
+    }
+    else if step.get("effortTo").is_some() { r.want(.SetEffort { value: word(step, "effortTo"), command: "effort ${word(step, "effortTo")}" }) }
+    else if step.get("toggle").is_some() { r.want(.ToggleFast) }
+    else if step.get("clear").is_some() {
+        r.is_left = true
+        r.want(.Leave)
+    } else if step.get("close").is_some() {
+        r.is_closing = true
+        r.want(.Close)
+    } else if step.get("shut").is_some() { r.end(word(step, "shut")) }
+    else if step.get("exit").is_some() {
+        if r.is_gone { return }
+        r.end(word(step, "words"))
+        r.is_gone = true
+        let exit: chord.session.Exit = match word(step, "signal") {
+            "SIGTERM" => .Signal { number: 15 },
+            "SIGKILL" => .Signal { number: 9 },
+            _ => .Code { code: if step.get("exit") is .Some(code) { (code.as_i64() ?? 0).to_i32() } else { 0 } },
+        }
+        r.give(.Exited { exit, words: r.words.clone() })
+        // What a client's server leaves for after its own word on it comes at once.
+        if r.has_client() { r.wait(0) }
+    } else if step.get("wait") is .Some(ms) { r.wait(ms.as_u64() ?? 0) }
+}
+
+/// The end of its stdout, and what it had said on stderr.
+fn Run.end(mut r: Run, words: str) {
+    if r.is_shut { return }
+    r.is_shut = true
+    let lines: Vec<str> = []
+    for each in words.lines() { if !each.trim().is_empty() { lines.push(each.clone()) } }
+    r.words = chord.session.Words { tail: words.trim(), lines: move lines }
+    r.give(.Shut { words: r.words.clone() })
+}
+
+fn Run.wait(mut r: Run, ms: u64) {
+    let end = r.ms + ms
+    loop {
+        let its = if r.s.due(r.now()) is .Some(in_ms) { r.ms + in_ms } else { std.u64.MAX }
+        if r.next_watched() is .Some((at, i)) {
+            if at <= end && at <= its {
+                r.ms = at
+                r.watched_due(i)
+                continue
+            }
+        }
+        if its > end { break }
+        r.ms = its
+        r.give(.Clock)
+    }
+    r.ms = end
+}
+
+fn Run.tell(mut r: Run, mut out: str) {
+    for line in std.mem.replace(mut r.lines, []) {
+        out.push("  > $line\n")
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        if doc.root().get("method") is .Some(method) {
+            if doc.root().get("id") is .Some(id) { r.calls.insert(method.as_str() ?? "", chord.json.written(id)) }
+        }
+    }
+    if r.is_stopping {
+        r.is_stopping = false
+        out.push("  stop\n")
+    }
+    for each in std.mem.replace(mut r.told, []) { out.push("  ${chord.json.plain(each)}\n") }
+    r.unwatched.sort()
+    if !r.unwatched.is_empty() { out.push("  unwatch ${std.text.join(["$each" for each in std.mem.replace(mut r.unwatched, [])], " ")}\n") }
+    let changes = ""
+    r.seen = r.seen.tell_changes(r.s.transcript, mut changes)
+    for line in chord.json.plain(changes).lines() {
+        if line.is_empty() { continue }
+        let number = line.trim().split(" ")[0].clone()
+        if number.byte(0) >= '0' && number.byte(0) <= '9' {
+            if r.entries.get_cloned(number) == .Some(line.clone()) { continue }
+            r.entries.insert(move number, line.clone())
+        }
+        out.push("$line\n")
+    }
+    if !r.watched.is_empty() {
+        let all: Vec<str> = ["held ${r.s.monitors_held()}"]
+        for each in r.s.monitors() { all.push(described(each)) }
+        for each in r.s.ended_monitors() { all.push(described(each)) }
+        let monitors = chord.json.plain(std.text.join(all, "; "))
+        if monitors != r.monitors { out.push("  monitors $monitors\n") }
+        r.monitors = move monitors
+    }
+    if r.is_closing { return }
+    let account = if r.s.takes_prompts() { chord.json.plain(match r.s.account {
+        .Untold => "untold",
+        .Asked => "asked",
+        .Unanswered => "unanswered",
+        .Heard { status } => "heard $status ${list(chord.account.lines(status))}",
+    }) } else { r.account.clone() }
+    if account != r.account { out.push("  account $account\n") }
+    r.account = move account
+    let state = chord.json.plain(state_of(r.s))
+    if state != r.state { out.push("  state $state\n") }
+    r.state = move state
+    let spent = spent_of(r.s.spent)
+    if spent != r.spent { out.push("  spent $spent\n") }
+    r.spent = move spent
+}
+
+/// A monitor's command, as the thread of the agents has it. `goes_at` is when its batch goes, 0 without one, and `nth` the order of two at one time.
+struct Watched { until: u64, timeout_ms: u64, has_begun: bool = false, is_silent: bool = false, is_over: bool = false, cause: Option<chord.background.MonitorEnd> = .None, exit: Option<chord.background.MonitorEnd> = .None, flood: chord.monitors.Flood = chord.monitors.Flood.new(), batch: chord.monitors.Event = chord.monitors.Event {}, goes_at: u64 = 0, nth: u64 = 0 }
+
+fn list(texts: Vec<str>) -> str { "[${std.text.join(texts.map { each => chord.json.encoded(each) }, ",")}]" }
+
+/// What the steps call a request: a permission's title, a form's or a link's message, a plan's call.
+fn wait_name(w: chord.session.Wait) -> str {
+    match w.of {
+        .Input { input } => input.message.clone(),
+        .Plan { plan } => if w.call.title.is_empty() { plan.call.clone() } else { w.call.title.clone() },
+        .Permission | .Form => w.call.title.clone(),
+    }
+}
+
+/// What the host answers of a record with this text.
+fn recalled(text: str) -> chord.session.Event {
+    let reading = chord.record.Reading.new()
+    for line in text.split("\n") { reading.line(line) catch { chord.record.OtherVersion { version } => return .NotRecalled { why: "Unsupported session record version: $version." } } }
+    .Recalled { past: chord.record.Reading.done(move reading) }
+}
+
+fn fault_line(fault: Option<chord.acp.Fault>) -> str { if fault is .Some(f) { "${f.code} ${f.message} ${if f.data.is_empty() { "null" } else { f.data.clone() }}" } else { "ok" } }
+
+/// Each element of a list, in JSON.
+fn each_of(list: Option<std.json.DocNode>) -> Vec<str> {
+    let out: Vec<str> = []
+    if list is .Some(all) {
+        let it = all.elems()
+        while it.next(all) is .Some(each) { out.push(chord.json.written(each)) }
+    }
+    out
+}
+
+fn is_true(step: std.json.DocNode, key: str) -> bool { if step.get(key) is .Some(value) { value.as_bool() == .Some(true) } else { false } }
+
+fn parts_of(step: std.json.DocNode) -> chord.session.Parts {
+    let out = chord.session.Parts {}
+    let .Some(parts) = step.get("parts") else { return out }
+    if parts.get("images") is .Some(images) {
+        let it = images.elems()
+        while it.next(images) is .Some(each) { out.images.push(chord.session.Image { kind: word(each, "kind"), data: word(each, "data") }) }
+    }
+    out.resources = each_of(parts.get("resources"))
+    out.links = each_of(parts.get("links"))
+    out
+}
+
+fn at_of(list: std.json.DocNode, i: u64) -> str { if list.at(i) is .Some(each) { each.as_str() ?? "" } else { "" } }
+
+/// One monitor and what came of it.
+fn described(m: chord.background.Monitor) -> str {
+    let last = if m.last is .Some(batch) { " ${list(batch.lines)} at ${batch.at}" } else { "" }
+    let over = if m.end is .Some((how, at)) { ", ${how.word()} at $at" } else { "" }
+    "${m.id} ${m.description} ${m.command} from ${m.started} for ${m.timeout_ms}, ${m.events}$last$over"
+}
+
+fn state_of(s: chord.session.Session) -> str {
+    let is_known = s.takes_prompts()
+    let settings: Vec<str> = []
+    if is_known { for each in s.settings { if !each.is_main() { settings.push("${each.id}=${each.value}") } } }
+    let asks: Vec<str> = []
+    let inputs: Vec<str> = []
+    let plans: Vec<str> = []
+    for w in s.waits {
+        if !w.is_shown { continue }
+        match w.of {
+            .Input { .. } => inputs.push("${wait_name(w)}${if w.place is .Between { .. } { " (between turns)" } else { "" }}"),
+            .Plan { .. } => plans.push(wait_name(w)),
+            .Permission | .Form => asks.push(w.call.title.clone()),
+        }
+    }
+    let front = if inputs.is_empty() && plans.is_empty() { "" } else { ",\"inputs\":${list(inputs)},\"plans\":${list(plans)},\"front\":${if s.in_front() is .Some(i) { chord.json.encoded(wait_name(s.waits[i])) } else { "null" }}" }
+    "{\"mode\":${if is_known && !s.modes.is_empty() && !s.mode.is_empty() { chord.json.encoded(s.mode) } else { "null" }},\"pending\":${if s.pending_mode is .Some(mode) { chord.json.encoded(mode) } else { "null" }},\"settings\":${list(settings)},\"queue\":${list([each.clone() for each in s.queue if !(each.stand is .Unseen)].map { each => "${each.prompt.text}${match each.stand { .Next => "", .AfterAnswer | .Held { is_for_answer: true } => " (after your answer)", .Held { is_for_answer: false } => " (after the running calls)", .Taken => " (taken)", .Into => " (into the running turn)", .Unseen => "" }}" })},\"asks\":${list(asks)}$front}"
+}
+
+fn spent_of(s: chord.session.Spent) -> str {
+    let turns: Vec<str> = []
+    s.turns.for_each { turn, tokens => turns.push("${chord.json.encoded(turn)}:${chord.session.written_tokens(tokens)}") }
+    let costs: Vec<str> = []
+    if s.costs is .Some(all) {
+        all.for_each { turn, spent =>
+            let more = ""
+            if spent.cost.cost is .Some(cost) { more.push(",\"cost\":{\"amount\":${cost.amount.shown()},\"currency\":${chord.json.encoded(cost.currency)}}${if cost.is_estimated { ",\"estimated\":true" } else { "" }}") }
+            if spent.cost.is_uncounted { more.push(",\"uncounted\":true") }
+            costs.push("${chord.json.encoded(turn)}:{\"model\":${nullable(spent.model)}$more}")
+        }
+    }
+    "{\"turns\":{${std.text.join(turns, ",")}},\"total\":${if s.total is .Some(tokens) { chord.session.written_tokens(tokens) } else { "null" }},\"model\":${nullable(s.total_model)},\"costs\":{${std.text.join(costs, ",")}}}"
+}
+
+fn word_of(it: std.json.DocNode, key: str) -> str { if it.get(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+fn count_in(n: std.json.DocNode, name: str) -> u64 { if n.get(name) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }

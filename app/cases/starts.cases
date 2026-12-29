@@ -1,0 +1,30 @@
+{"argv":["/root/l/tool"],"path":"~:..","cwd":"/root/w/","run":false}
+{"argv":["mysh","-c","echo \"$0\" \"$#\" \"$(pwd)\""],"path":"/root/a:/bin","cwd":"/root/w","run":true}
+{"argv":["bare"],"path":"/root/a","cwd":"/root/w","run":true}
+{"argv":["./sub"],"path":"/bin","cwd":"/root/w","run":true}
+{"argv":["TOOL"],"path":"sub","cwd":"/root/d","run":false}
+{"argv":["/root/none"],"path":"/root/a/tool","cwd":"/root/w/sub","run":false}
+{"argv":["lost"],"path":"/root/a","cwd":"/root/w/sub","run":false}
+{"argv":["../shut/tool"],"path":"/root/a/","cwd":"/root/a","run":false}
+{"argv":["tool"],"path":"/root/e","cwd":"/root/w","run":false}
+{"argv":["tool/"],"path":"/root/h","cwd":"/root/w","run":false}
+{"argv":["sub/tool"],"path":"/root/f","cwd":"/root/w","run":false}
+{"argv":["é"],"path":"/root/b","cwd":"/root/a","run":false}
+{"argv":["/root/b/tool"],"path":"/root/l","cwd":"/root/w","run":false}
+{"argv":["/root/f/tool"],"path":"nowhere","cwd":"/root/s p","run":false}
+{"argv":["/root/a/tool/x"],"path":"/root/nowhere","cwd":"/root/w/","run":false}
+{"argv":["../h/tool"],"path":"/root/c","cwd":"/root/d","run":false}
+{"argv":["../s p/tool"],"path":"/root//a","cwd":"/root/none","run":false}
+{"argv":["/"],"path":"/root/g","cwd":"/root/w","run":false}
+{"argv":["sub/"],"path":":/root/g","cwd":"/root/w","run":false}
+{"argv":["tool"],"path":"/root/a:/bin","cwd":"/root/shut","run":true}
+{"argv":["sub//tool"],"path":" ","cwd":"/root/a","run":false}
+{"argv":["/root/c/tool"],"path":"","cwd":"/root/w/sub","run":false}
+{"argv":["../g/tool"],"path":"","cwd":"/root/w/","run":false}
+{"argv":["./"],"path":"","cwd":"/root/w","run":false}
+{"argv":["."],"path":"","cwd":"/root/w","run":false}
+{"argv":["~"],"path":"","cwd":"/root/w/","run":false}
+{"argv":[".."],"path":null,"cwd":"/root/a","run":false}
+{"argv":["./"],"path":"","cwd":"/root/none","run":false}
+{"argv":["sub/"],"path":"","cwd":"/root/a","run":false}
+{"argv":["./sub"],"path":"","cwd":"/root/d","run":false}

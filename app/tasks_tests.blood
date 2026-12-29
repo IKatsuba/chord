@@ -1,0 +1,257 @@
+// The tasks an agent starts by `spawn_task`: how they run, whom they tell, and what ends them. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+fn spawns(prompt: str, name: str = "", model: str = "", effort: str = "") -> chord.serving.Call {
+    .SpawnTask { job: chord.serving.Job { agent: "codex", prompt: prompt.clone(), name: if name.is_empty() { .None } else { .Some(name.clone()) }, model: if model.is_empty() { .None } else { .Some(model.clone()) }, effort: if effort.is_empty() { .None } else { .Some(effort.clone()) } } }
+}
+
+/// Main in its first turn, with a task called Fix that has its job.
+priv fn working() -> App {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let _ = a.calls(3, spawns("Fix it", "Fix"))
+    let _ = a.up(2, "t")
+    a.out.clear()
+    a
+}
+
+priv fn App.job_ends(mut a: App, proc: u64, reason: str = "end_turn") {
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"$reason\"}}"] }, AT)
+    a.due(at(9000))
+}
+
+priv fn updated(session: str, update: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":$update}}" }
+
+priv fn says_word(text: str) -> str { updated("t", "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}") }
+
+const TASK_ASKS: str = "{\"jsonrpc\":\"2.0\",\"id\":70,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"t\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Write\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}}"
+priv const PLAN_CALL: str = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"SESSION","update":{"sessionUpdate":"tool_call","toolCallId":"p","title":"Plan"}}}"#
+priv const PLAN_ASK: str = r#"{"jsonrpc":"2.0","id":80,"method":"cursor/create_plan","params":{"toolCallId":"p","name":"N","overview":"O","plan":"Go","todos":[]}}"#
+const TASK_FORM: str = "{\"jsonrpc\":\"2.0\",\"id\":71,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"t\",\"mode\":\"form\",\"message\":\"Name\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"branch\":{\"type\":\"string\"}}}}}"
+
+/// The blocks of tasks in a session: the name, how it stands, and who stopped it.
+fn App.blocks(a: App, i: u64) -> str {
+    let all: Vec<str> = []
+    for each in a.sessions[i].transcript.entries {
+        if each.body is .Subagent { agent } { if agent.view().task is .Some(task) {
+            let state = match agent.view().state { .Running => "running", .Completed => "completed", .Failed => "failed", .Cancelled => "cancelled", .Disconnected => "disconnected", _ => "?" }
+            all.push("${task.name} $state${match task.stopped { .Some(.X) => " x", .Some(.Esc) => " esc", .Some(.Agent { name }) => " by $name", .None => "" }}")
+        } }
+    }
+    std.text.join(all, "; ")
+}
+
+/// What the agent of `proc` was written since this was asked last, by `method`.
+priv fn App.written(mut a: App, proc: u64, what: str) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.out, []) { if each is .Write { proc: its, line } { if its == proc && line.contains(what) { all.push(line.clone()) } } }
+    std.text.join(all, "\n")
+}
+
+/// The kinds of the lines written for the session `number`.
+priv fn App.lines_of(a: App, number: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    for each in a.records { if each is .Append { session, text } { if session == number { for line in text.lines() { all.push(line.clone()) } } } }
+    all
+}
+
+test "tasks: one starts by its agent, in no list, and its work is drawn where it was asked for, but kept in its own record alone" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let said = a.calls(3, spawns("\n Fix it \nnow", "", "sonnet"))
+    let id = a.tasks[0].id.clone()
+    assert id.len() == 36 && said == "3 {\"id\":\"$id\",\"name\":\"Fix it\",\"agent\":\"codex\",\"model\":\"sonnet\"}"
+    assert a.teller.roster.agents.len() == 1 && a.blocks(0) == "Fix it running" && a.sessions[1].is_task()
+    let _ = a.up(2, "t")
+    a.out.clear()
+    a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"configOptions\":${CHOICES.replace("\"currentValue\":\"opus\"", "\"currentValue\":\"sonnet\"")}}}"] }, AT)
+    // The job as it is, in no frame.
+    assert a.written(2, "session/prompt").contains("\"text\":\"\\n Fix it \\nnow\"")
+    a.heard(.Lines { proc: 2, lines: [says_word("Done.")] }, AT)
+    let .Subagent { agent } = a.sessions[0].transcript.entries[1].body.clone() else { return assert false }
+    assert agent.view().work.last_word("turn-1") == "Done."
+    assert !a.lines_of(1).any({ line => line.contains("Done.") }) && a.lines_of(2).any({ line => line.contains("Done.") })
+    let head = a.lines_of(2)[0]
+    assert head.contains("\"type\":\"session\"") && head.contains("\"parent\":\"s\",\"name\":\"Fix it\",\"task\":\"$id\"}")
+}
+
+test "tasks: the report begins a turn of its owner's, once that has none, and the agent closes" {
+    let a = working()
+    a.heard(.Lines { proc: 2, lines: [says_word(" All green. ")] }, AT)
+    a.job_ends(2)
+    assert a.blocks(0) == "Fix completed" && a.messages(0) == "waits All green."
+    assert a.out.any({ each => each is .Stop { proc: 2 } }) && a.tasks[0].is_over
+    a.went(2)
+    assert a.sessions.len() == 1
+    a.out.clear()
+    a.job_ends(1)
+    assert a.written(1, "session/prompt").contains("<message from=\\\"Fix · codex · report\\\">\\nAll green.\\n</message>")
+}
+
+test "tasks: a turn with no word, a failed one, a lost agent and a failed start are told so" {
+    let a = working()
+    a.job_ends(2)
+    assert a.messages(0) == "waits (no report)"
+    let b = working()
+    b.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"Too many\"}}"] }, AT)
+    assert b.messages(0) == "waits Too many" && b.blocks(0) == "Fix failed"
+    let c = working()
+    c.went(2)
+    assert c.messages(0) == "waits codex exited" && c.blocks(0) == "Fix disconnected"
+    let d = caller()
+    d.goes(MAIN, "go")
+    let _ = d.calls(3, spawns("Fix it", "Fix"))
+    let _ = d.says(2, [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"No way in.\"}}"])
+    d.went(2)
+    assert d.messages(0) == "waits it refused session/new: No way in." && d.blocks(0) == "Fix failed" && d.sessions.len() == 1
+}
+
+test "tasks: an effort is waited for, and what it was refused is said to the agent and to the person" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    assert a.calls(3, spawns("Fix it", "Fix", "", "utmost")).is_empty()
+    let _ = a.up(2, "t")
+    let why = "Could not start on utmost effort, asked by spawn_task: the agent offers low, high"
+    assert a.served_now() == "3 {\"id\":\"${a.tasks[0].id}\",\"name\":\"Fix\",\"agent\":\"codex\",\"effort\":\"high\",\"note\":\"$why\"}"
+    assert a.sessions[0].transcript.entries.any({ each => if each.body is .Failed { failure } { failure.message == "Fix: $why" } else { false } })
+    let .Subagent { agent } = a.sessions[0].transcript.entries[1].body.clone() else { return assert false }
+    assert agent.view().task is .Some(task) && task.effort == .Some("high")
+}
+
+test "tasks: what one asks is asked at its owner, and only the person's answer there goes to it, once" {
+    for is_yes in [true, false] {
+        let a = working()
+        a.heard(.Lines { proc: 2, lines: [TASK_ASKS] }, AT)
+        let wait = a.sessions[0].waits[0].clone()
+        assert wait.task == a.tasks[0].id && wait.from == wait.task && wait.is_shown && wait.place is .InTurn { .. } && a.written(2, "").is_empty()
+        let _ = a.want(1, .Answer { wait: wait.id, option: if is_yes { .Some("yes") } else { .None } }, AT)
+        assert a.written(2, "\"id\":70").contains(if is_yes { "\"optionId\":\"yes\"" } else { "\"optionId\":\"no\"" })
+        let _ = a.want(1, .Answer { wait: wait.id, option: .Some("yes") }, AT)
+        assert a.written(2, "").is_empty() && a.written(1, "").is_empty() && a.sessions[0].waits.is_empty() && a.sessions[1].waits.is_empty()
+    }
+    let b = working()
+    b.heard(.Lines { proc: 2, lines: [TASK_FORM] }, AT)
+    let _ = b.want(1, .AnswerInput { wait: b.sessions[0].waits[0].id, reply: .Decline }, AT)
+    assert b.written(2, "\"id\":71").contains("\"action\":\"decline\"")
+    assert b.sessions[0].transcript.entries.any({ each => each.body is .Input { outcome: .Declined, .. } })
+    assert b.lines_of(1).any({ line => line.contains("\"type\":\"asked\"") && line.contains("\"message\":\"Name\",\"subagentId\":\"${b.tasks[0].id}\",\"mode\":\"form\"") && !line.contains("asker") })
+}
+
+test "tasks: the record of one ends as in the Dart app: with its result and no figures, or with the loss of its agent" {
+    let a = working()
+    a.heard(.Lines { proc: 2, lines: [updated("t", "{\"sessionUpdate\":\"usage_update\",\"used\":10,\"size\":100,\"cost\":{\"amount\":0.0125,\"currency\":\"USD\"}}")] }, AT)
+    a.job_ends(2)
+    a.went(2)
+    let kept = a.lines_of(2)
+    assert kept[kept.len() - 1].contains("\"type\":\"result\"") && !kept.any({ line => line.contains("\"type\":\"usage\"") })
+    let b = working()
+    b.went(2)
+    let left = b.lines_of(2)
+    assert left[left.len() - 1].contains("\"type\":\"disconnected\"") && !left.any({ line => line.contains("\"type\":\"result\"") })
+    // Its owner's has both.
+    let c = working()
+    c.went(1)
+    assert c.lines_of(1).any({ line => line.contains("\"type\":\"disconnected\"") }) && c.lines_of(1).any({ line => line.contains("\"type\":\"result\"") })
+}
+
+test "tasks: a plan of one is neither shown nor answered, nor takes the place of its owner's, and a stop ends the task" {
+    let a = working()
+    a.heard(.Lines { proc: 2, lines: [PLAN_CALL.replace("SESSION", "t"), PLAN_ASK] }, AT)
+    assert a.sessions[1].waits.len() == 1 && a.sessions[0].waits.is_empty() && !a.out.any({ each => each is .Write { .. } })
+    // Its owner's own, with the same number of its agent's, is the one that is answered.
+    a.heard(.Lines { proc: 1, lines: [PLAN_CALL.replace("SESSION", "s"), PLAN_ASK] }, AT)
+    assert a.sessions[0].waits.len() == 1 && a.sessions[0].waits[0].task.is_empty() && a.sessions[0].waits[0].id == a.sessions[1].waits[0].id
+    let _ = a.want(1, .AnswerPlan { wait: a.sessions[0].waits[0].id, answer: .Accepted }, AT)
+    assert !a.out.any({ each => each is .Write { proc: 2, .. } }) && a.written(1, "\"id\":80").contains("result") && a.sessions[1].waits.len() == 1
+    let _ = a.want(1, .Interrupt, AT)
+    assert a.written(2, "session/cancel").len() > 0
+    a.job_ends(2, "cancelled")
+    assert a.blocks(0) == "Fix cancelled esc" && a.tasks.all({ each => each.is_over })
+}
+
+test "tasks: with no turn of its owner's a request holds the queue there, till it is answered or the task takes it back or ends" {
+    for how in 0..3 {
+        let a = working()
+        a.heard(.Lines { proc: 2, lines: [TASK_ASKS] }, AT)
+        a.job_ends(1)
+        assert a.sessions[0].waits[0].place is .Between { .. }
+        a.goes(MAIN, "next")
+        assert a.sessions[0].queue.len() == 1 && a.sessions[0].queue[0].stand == .AfterAnswer
+        a.out.clear()
+        match how {
+            0 => { let _ = a.want(1, .Answer { wait: a.sessions[0].waits[0].id, option: .Some("yes") }, at(9000)) },
+            1 => a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":70}}"] }, at(9000)),
+            _ => a.went(2),
+        }
+        a.due(at(20000))
+        assert a.sessions[0].waits.is_empty() && a.written(1, "session/prompt").contains("next")
+    }
+}
+
+test "tasks: Esc at the owner stops all of them, in a turn and after it, without a report, and the person's next prompt says so" {
+    for is_after in [false, true] {
+        let a = working()
+        let _ = a.calls(4, spawns("Second"))
+        if is_after { a.job_ends(1) }
+        a.out.clear()
+        let _ = a.want(1, .Interrupt, AT)
+        // One that has nothing of its job yet is over at once.
+        assert a.blocks(0) == "Fix running; Second cancelled esc" && a.written(2, "session/cancel").len() > 0
+        a.job_ends(2, "cancelled")
+        assert a.blocks(0) == "Fix cancelled esc; Second cancelled esc" && a.messages(0) == ""
+        if !is_after { a.job_ends(1, "cancelled") }
+        a.out.clear()
+        a.goes(MAIN, "on")
+        let sent = a.written(1, "session/prompt")
+        for name in ["Second", "Fix"] { assert sent.contains("<message from=\\\"$name · codex\\\">\\nThe person stopped this task before it reported.\\n</message>\\n\\n") }
+    }
+}
+
+test "tasks: they go with their owner, and its fresh session hears nothing of them" {
+    for is_clear in [true, false] {
+        let a = working()
+        a.heard(.Lines { proc: 2, lines: [TASK_ASKS] }, AT)
+        a.records.clear()
+        a.out.clear()
+        if is_clear { a.clear(MAIN, AT) } else { a.close(AT) }
+        assert a.tasks.is_empty() && a.out.any({ each => each is .Stop { proc: 2 } })
+        assert a.written(2, "\"id\":70").contains("cancelled")
+        let last = a.lines_of(1).filter({ line => line.contains("subagent_update") })
+        assert last.len() == 1 && last[0].contains("\"state\":\"cancelled\"") && last[0].contains("\"turnId\":\"turn-1\"")
+        if is_clear { assert a.sessions[0].transcript.entries.is_empty() && a.sessions[0].waits.is_empty() && a.messages(0) == "" }
+    }
+}
+
+test "tasks: close_agent stops one of the caller's own, by its id or a name that only one has, and says of one over that it is" {
+    let a = working()
+    let _ = a.calls(4, spawns("Again", "Fix"))
+    let ids = "${a.tasks[0].id} and ${a.tasks[1].id}"
+    assert a.calls(5, .CloseAgent { to: "Fix" }) == "5 {\"error\":\"2 of your tasks are named Fix; close_agent one by its id: $ids\"}"
+    assert a.calls(6, .CloseAgent { to: a.tasks[1].id.clone() }) == "6 {\"closed\":\"Fix\"}" && a.blocks(0) == "Fix running; Fix cancelled by main"
+    assert a.calls(7, .CloseAgent { to: a.tasks[1].id.clone() }) == "7 {\"ended\":\"Fix\"}"
+    // Its agent may still finish: that is not told.
+    assert a.calls(8, .CloseAgent { to: a.tasks[0].id.clone() }) == "8 {\"closed\":\"Fix\"}"
+    a.job_ends(2)
+    assert a.blocks(0) == "Fix cancelled by main; Fix cancelled by main" && a.messages(0) == "" && a.sessions[0].ahead.is_empty()
+    assert a.calls(9, .CloseAgent { to: "nobody" }).contains("No agent nobody is open in this session")
+}
+
+test "tasks: one has a server with the tool that writes to its owner alone, and nothing after its end" {
+    let a = working()
+    let launch = a.launches[1]
+    assert launch != 0 && a.callers.may_call(launch)
+    let says: chord.serving.Call = .SendMessage { to: .None, text: "Half way" }
+    a.heard(.Called { ask: 4, launch, role: .Task, call: says.clone(), input: "{\"text\":\"Half way\"}" }, AT)
+    assert a.served_now() == "4 {\"delivered\":\"queued\"}" && a.messages(0) == "waits Half way"
+    a.job_ends(2)
+    a.heard(.Called { ask: 5, launch, role: .Task, call: says, input: "{}" }, AT)
+    assert a.served_now().contains(STALE)
+}
+
+test "tasks: one runs on without its owner's agent, and its report is a turn that fails" {
+    let a = working()
+    a.went(1)
+    assert a.blocks(0) == "Fix disconnected" && !a.tasks[0].is_over
+    a.job_ends(2)
+    assert a.blocks(0) == "Fix completed" && a.messages(0) == "Fix: (no report)"
+}

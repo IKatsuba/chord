@@ -1,0 +1,214 @@
+// Messages that agents send each other: what the call is answered, what its row says later, and what reaches whom. docs/design/CHD-694.md, section B2.
+namespace chord.app
+
+const STEERED: str = "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"mcpCapabilities\":{\"http\":true},\"sessionCapabilities\":{\"fork\":{}}},\"_meta\":{\"steering\":{\"supported\":true}}}}"
+
+/// Main, which has begun a record, with ann of the runtime `runtime` beside it: up, idle, and taking messages into its turn if `takes`.
+priv fn pair(takes: bool = false, runtime: str = "codex") -> App {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.heard(.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"] }, AT)
+    let _ = a.calls(1, opens_agent(runtime))
+    let _ = a.says(2, [if takes { STEERED } else { OVER_HTTP }, choosing("a")])
+    let _ = a.over(2, 2)
+    a
+}
+
+/// The turn that the prompt with the id `call` began is over.
+priv fn App.over(mut a: App, proc: u64, call: u64) -> str {
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"stopReason\":\"end_turn\"}}"] }, AT)
+    a.due(at(9000))
+    a.told()
+}
+
+priv fn to(whom: str, text: str) -> chord.serving.Call { .SendMessage { to: .Some(whom.clone()), text: text.clone() } }
+
+/// Ann calls: she has main alone to send to.
+priv fn App.ann_sends(mut a: App, ask: u64, text: str) -> str {
+    a.heard(.Called { ask, launch: 2, role: .Child, call: .SendMessage { to: .None, text: text.clone() }, input: "{\"text\":${chord.json.encoded(text)}}" }, AT)
+    a.served_now()
+}
+
+/// The messages in a session, each with who sent it, and then what waits there.
+fn App.messages(a: App, i: u64) -> str {
+    let all: Vec<str> = []
+    for each in a.sessions[i].transcript.entries {
+        if each.body is .User { prompt } { if prompt.from is .Some(from) { all.push("${from.name}: ${prompt.text}") } }
+        if each.body is .SelfStarted { from: .Some(from), .. } { all.push("on its own over ${from.name}'s") }
+    }
+    for each in a.sessions[i].queue { all.push("${if each.stand is .Unseen { "on its way" } else { "waits" }} ${each.prompt.text}") }
+    std.text.join(all, "; ")
+}
+
+const SENT: str = "{\"delivered\":\"sent\",\"to\":\"ann\"}"
+const QUEUED: str = "{\"delivered\":\"queued\",\"to\":\"ann\"}"
+
+test "sends: a message begins a turn of one that rests, by its name or id, and waits where it works and takes none into its turn" {
+    let a = pair()
+    assert a.calls(3, to("ann", "one")) == "3 $SENT"
+    assert a.told().contains("2 < session/prompt")
+    let id = if a.teller.roster.agents[1].child is .Some(child) { child.id.clone() } else { "" }
+    assert a.calls(4, to(id, "two")) == "4 $QUEUED" && a.calls(5, to("ann", "three")) == "5 $QUEUED"
+    assert a.messages(1) == "main: Look; main: one; waits two; waits three" && a.sent.is_empty()
+    // One turn for each.
+    assert a.over(2, 3).contains("2 < session/prompt") && a.messages(1) == "main: Look; main: one; main: two; waits three"
+    assert a.messages(0) == "" && a.front() == MAIN
+}
+
+test "sends: an agent's own goes to main, whoever is in front, and its answer names nobody" {
+    let a = pair()
+    let key = a.fork_beside(MAIN, "twig", "f", AT)?
+    a.show(key)
+    assert a.ann_sends(3, "Two tests fail.") == "3 {\"delivered\":\"sent\"}"
+    assert a.messages(0) == "ann: Two tests fail." && a.messages(2) == ""
+    let .User { prompt } = a.sessions[0].transcript.entries[a.sessions[0].transcript.entries.len() - 1].body.clone() else { return assert false }
+    assert prompt.from == .Some(chord.transcript.Sender { name: "ann", runtime: .Some("codex"), is_reachable: true })
+    assert a.ann_sends(4, "more") == "4 {\"delivered\":\"queued\"}"
+    // An agent that is gone takes it no less, and nobody reads it.
+    a.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    a.due(at(9000))
+    assert a.ann_sends(5, "still there?").contains("\"delivered\":\"sent\"")
+}
+
+/// The calls that main's record tells of, whether each waited.
+priv fn App.kept_calls(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) {
+        if each is .Append { session: 1, text } { for line in text.lines() { if line.contains("\"type\":\"served\"") { all.push(if line.contains("\"queued\":true") { "waited" } else { "went" }) } } }
+    }
+    std.text.join(all, " ")
+}
+
+test "sends: into the turn of one that takes that; where it does not get there it is the next turn, and the row of the call says so" {
+    for (outcome, kept, there) in [
+        ("{\"result\":{\"outcome\":\"injected\"}", "went", "main: Look; main: one; main: two"),
+        ("{\"result\":{\"outcome\":\"promptRequired\"}", "went waited", "main: Look; main: one; waits two"),
+        ("{\"error\":{\"code\":-32603,\"message\":\"no\"}", "went waited", "main: Look; main: one; waits two"),
+        ("{\"result\":{\"outcome\":\"startedNewTurn\"}", "went waited", "main: Look; main: one; on its own over main's; waits two"),
+    ] {
+        let a = pair(true)
+        let _ = a.calls(3, to("ann", "one"))
+        a.records.clear()
+        assert a.calls(4, to("ann", "two")) == "4 $SENT" && a.messages(1) == "main: Look; main: one; on its way two" && a.sent.len() == 1
+        a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":4,${outcome[1..]}}"] }, AT)
+        // The call was answered as the message set out, and is not answered again.
+        assert a.messages(1) == there && a.kept_calls() == kept && a.sent.is_empty() && a.served_now().is_empty()
+    }
+}
+
+test "sends: while it waits for the person a message waits for the answer, and goes into the turn after it" {
+    let a = pair(true)
+    let _ = a.calls(3, to("ann", "one"))
+    a.heard(.Lines { proc: 2, lines: [ASKED.replace("\"sessionId\":\"s\"", "\"sessionId\":\"a\"")] }, AT)
+    assert a.calls(4, to("ann", "two")) == "4 $QUEUED" && a.sessions[1].queue[0].stand is .AfterAnswer
+    let _ = a.told()
+    a.records.clear()
+    let _ = a.want(a.sessions[1].number, .Answer { wait: a.sessions[1].waits[0].id, option: .Some("yes") }, AT)
+    assert a.told().contains("2 < _session/steering")
+    // Its sender knows already that it waited.
+    a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"outcome\":\"injected\"}}"] }, AT)
+    assert a.messages(1) == "main: Look; main: one; main: two" && a.kept_calls().is_empty()
+}
+
+test "sends: Claude's agent gets none while its tools run: the call is answered at once, and its reader's queue says why it waits" {
+    let a = caller()
+    let _ = a.calls(1, opens_agent("claude"))
+    let _ = a.says(2, [STEERED.replace("\"agentCapabilities\"", "\"agentInfo\":{\"name\":\"@agentclientprotocol/claude-agent-acp\"},\"agentCapabilities\""), choosing("a")])
+    a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"Run\",\"status\":\"in_progress\"}}}"] }, AT)
+    let _ = a.told()
+    assert a.calls(3, to("ann", "two")) == "3 $SENT" && a.told().is_empty() && a.sessions[1].queue[0].stand is .Held { is_for_answer: false }
+    a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t\",\"status\":\"completed\"}}}"] }, AT)
+    assert a.told().contains("2 < _session/steering")
+}
+
+test "sends: a message on its way into the turn of one that is closed or cleared is let go of, and no late word of it tells of it" {
+    for is_held in [true, false] {
+        for clears in [true, false] {
+            let a = pair(true)
+            let _ = a.calls(3, to("ann", "one"))
+            if is_held {
+                // Held behind a tool of Claude's agent that runs.
+                a.sessions[1].is_claude = true
+                a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"Run\",\"status\":\"in_progress\"}}}"] }, AT)
+            }
+            for i in 0..3u64 { assert a.calls(4 + i, to("ann", "two")).ends_with(SENT) && a.sent.len() == i + 1 }
+            a.records.clear()
+            let key = a.teller.roster.agents[1].key
+            if clears { a.clear(key, AT) } else { a.close_beside(key, AT) }
+            assert a.sent.is_empty()
+            a.heard(.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"outcome\":\"promptRequired\"}}"] }, AT)
+            assert a.sent.is_empty() && a.kept_calls().is_empty() && a.served_now().is_empty()
+        }
+    }
+}
+
+test "sends: one that starts or is cleared gets all that was held for it in order, before anything else" {
+    for takes in [true, false] {
+        for clears in [false, true] {
+            let a = caller()
+            let _ = a.calls(1, opens_agent("codex"))
+            let proc: u64 = 2
+            if clears {
+                let _ = a.up(2, "a")
+                let _ = a.over(2, 2)
+                a.clear(a.teller.roster.agents[1].key, AT)
+                proc = 3
+            }
+            let i = a.place(a.teller.roster.agents[1].key)
+            assert a.calls(2, to("ann", "one")) == "2 $QUEUED" && a.calls(3, to("ann", "two")) == "3 $QUEUED"
+            assert a.sent.is_empty()
+            let _ = a.says(proc, [if takes { STEERED } else { OVER_HTTP }, choosing("b")])
+            let first = if clears { "main: one" } else { "main: Look" }
+            let rest = if clears { "two" } else { "one" }
+            let mark = if takes { "on its way" } else { "waits" }
+            let now = a.messages(a.place(a.teller.roster.agents[1].key))
+            assert now.starts_with("$first; $mark $rest") && i > 0
+            assert a.owners[a.place(a.teller.roster.agents[1].key)].early.is_empty()
+        }
+    }
+}
+
+test "sends: it is refused with why, and reaches nobody else, also where the name went to another" {
+    let a = pair()
+    let old = if a.teller.roster.agents[1].child is .Some(child) { child.id.clone() } else { "" }
+    assert a.calls(3, to("bob", "x")) == "3 {\"error\":\"No agent bob is open in this session; list_sessions names them\"}"
+    assert a.calls(3, to("main", "x")).contains("No agent main is open")
+    a.close_beside(a.teller.roster.agents[1].key, AT)
+    assert a.calls(4, to("ann", "x")) == "4 {\"error\":\"ann is closed; open_agent starts another\"}"
+    // Her own calls are over with her.
+    assert a.ann_sends(5, "x") == "5 {\"error\":\"Your session was cleared or closed; nothing more goes from it\"}"
+    let _ = a.calls(6, opens_agent("codex"))
+    let _ = a.up(3, "b")
+    let _ = a.over(3, 2)
+    assert a.calls(7, to("ann", "y")) == "7 $SENT" && a.calls(8, to(old, "z")) == "8 {\"error\":\"ann is closed; open_agent starts another\"}"
+    assert a.messages(0).is_empty() && a.messages(a.place(a.teller.roster.agents[1].key)) == "main: Look; main: y"
+    // After /clear main has closed none.
+    a.replace(.None, AT)
+    let _ = a.up(4, "n")
+    let launch = a.launches[0]
+    let _ = a.served_now()
+    assert a.calls(9, to("ann", "x"), launch).contains("No agent ann is open")
+}
+
+test "sends: a fork reaches nobody, nor is one reached, and an agent that did not start takes none" {
+    let a = pair()
+    let key = a.fork_beside(MAIN, "twig", "f", AT)?
+    let _ = a.says(3, [OVER_HTTP, choosing("b")])
+    let at = a.place(key)
+    for whom in ["ann", "main", "twig"] {
+        a.heard(.Called { ask: 3, launch: a.launches[at], role: .Fork, call: to(whom, "x"), input: "{}" }, AT)
+        assert a.served_now() == "3 {\"error\":\"No agent $whom is open in this session; list_sessions names them\"}"
+    }
+    assert a.calls(4, to("twig", "x")).contains("No agent twig is open")
+    let _ = a.calls(5, opens_agent("claude", "bob"))
+    a.heard(.Gone { proc: 4, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    let _ = a.served_now()
+    assert a.calls(6, to("bob", "x")) == "6 {\"error\":\"bob is closing; nothing reaches it\"}"
+    assert a.messages(0) == "chord: bob (claude) did not start: it exited with code 1 before answering initialize. It takes no messages; open_agent starts another." && a.messages(1) == "main: Look"
+}
+
+test "sends: one resumed is told that what it had open was closed then" {
+    let a = caller()
+    a.sessions[0].transcript.append("t", .LeftOpen { agents: [chord.transcript.Left { name: "ann", agent: "codex" }] })
+    assert a.calls(3, to("ann", "x")) == "3 {\"error\":\"ann was closed when this session was left; open_agent starts another\"}"
+}

@@ -1,0 +1,38 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      kept 3
+      kept 4
+      kept 5
+      kept 6
+      Killed by SIGKILL
+
+ ⏺ Bash(make three)
+   ⎿  a
+      b
+      c
+
+ ⏺ Bash(make empty)
+   ⎿  (No output)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:6-12 - - dim
+1:6-12 - - dim
+2:6-12 - - dim
+3:6-12 - - dim
+4:6-23 #ff6b80
+6:1-2 #4eba65
+6:3-7 - - bold
+7:3-7 - - dim
+8:6-7 - - dim
+9:6-7 - - dim
+11:1-2 #4eba65
+11:3-7 - - bold
+12:3-17 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

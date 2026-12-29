@@ -1,0 +1,109 @@
+/// The picker of `/team` in the window: when it opens, what hides it, and what its keys do.
+/// docs/design/CHD-696.md, 9 and 11.
+namespace chord.ui
+
+/// `/team` typed, and its folders read.
+priv fn Hand.lists_teams(mut h: Hand, teams: Vec<str>, command: str = "/team") {
+    h.reads("$command\r")
+    let _ = h.reads_teams(teams)
+}
+
+/// The row that stands as long as the picker is open.
+priv fn Hand.has_teams_row(h: Hand) -> bool { h.w.app.sessions[0].transcript.entries.any({ each => each.body is .TeamListed { .. } }) }
+
+test "teams picker: /team opens it over the prompt under its own row, and a team that is taken puts its command into the box" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew(["ann"], cols, rows)?
+        h.goes_to(2)
+        h.reads("/team list\r")
+        assert !h.w.has_teams() && !h.shows("talks to main")
+        let _ = h.reads_teams(["broken!", "bugfix", "docs"])
+        assert h.w.has_teams() && h.shows("│ Teams") && h.shows("❯ 1. broken  ✗ not read: no body") && h.shows("2. bugfix") && h.shows("sk main to fix broken")
+        // On one that is refused Enter does nothing, nor does what is typed.
+        h.reads("\rx")
+        assert h.w.has_teams() && h.draft() == ""
+        h.reads("$DOWN$DOWN$UP")
+        assert h.shows("❯ 2. bugfix") && h.shows("Enter to hand it a job") && h.shows("/team show <name>") == (cols == 120)
+        h.reads("\r")
+        assert !h.w.has_teams() && !h.shows("│ Teams") && h.draft() == "/team run bugfix " && h.w.key == 2 && h.w.app.teams.is_empty()
+        // Its row went with it.
+        h.goes_to(1)
+        assert !h.shows("› /team")
+        h.lists_teams(["docs"])
+        assert h.shows("› /team")
+        h.reads("1")
+        assert h.draft() == "/team run docs " && !h.has_teams_row()
+    }
+}
+
+test "teams picker: it says so where none is saved, and closes without a trace" {
+    let h = crew([])?
+    h.lists_teams([], "/team list")
+    assert h.shows("No teams yet. /team new and a few words about the work makes one.") && h.shows("› /team list") && h.shows("│ Esc to close")
+    let was = h.w.app.sessions[0].transcript.entries.len()
+    h.reads("\r1")
+    assert h.w.has_teams()
+    h.reads("\u{1b}")
+    assert !h.w.has_teams() && !h.shows("› /team") && h.w.app.sessions[0].transcript.entries.len() + 1 == was
+}
+
+test "teams picker: the last row counts the teams below alone, and the columns are laid anew in a window of another width" {
+    let h = crew([], 120, 40)?
+    h.lists_teams(["broken!", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"])
+    assert h.shows("… +4 more") && h.shows("2 agents · codex  this project")
+    h.reads(DOWN.repeat(10))
+    assert h.shows("❯ ↓ 11. k") && h.shows("… +2 more")
+    h.reads("$DOWN$DOWN")
+    assert h.shows("❯   13. m") && !h.shows("more")
+    h.resized(80, 40)
+    assert !h.shows("agents · ") && h.shows("2 agents  this project") && h.shows("❯   13. m")
+}
+
+test "teams picker: a request and the help hide it, and it is back behind them with its first row lit" {
+    let h = crew([])?
+    // Between turns a request waits for its key.
+    h.reads("go\r")
+    h.lists_teams(["bugfix", "docs"])
+    h.reads(DOWN)
+    assert h.shows("❯ 2. docs")
+    h.pass(REST_MS)
+    h.forms(9)
+    assert !h.w.has_teams() && !h.shows("│ Teams") && h.has_teams_row()
+    h.reads("\u{1b}")
+    assert h.w.has_teams() && h.shows("❯ 1. bugfix")
+    h.reads(DOWN)
+    h.w.show_help(true)
+    h.frame()
+    assert !h.w.has_teams() && !h.shows("│ Teams") && h.has_teams_row()
+    h.w.show_help(false)
+    h.frame()
+    assert h.w.has_teams() && h.shows("❯ 1. bugfix")
+}
+
+test "teams picker: the last /team counts, and none opens for a session that main has no more" {
+    let h = crew([])?
+    h.reads("/team\r")
+    let first = h.asked_teams()
+    h.reads("/team list\r")
+    let last = h.asked_teams()
+    for id in first { let _ = h.hears([.SawTeams { id, found: .Some([chord.app.found("bugfix", chord.app.team_of([]))]) }]) }
+    assert !h.w.has_teams() && !h.shows("› /team")
+    for id in last { let _ = h.hears([.SawTeams { id, found: .Some([chord.app.found("bugfix", chord.app.team_of([]))]) }]) }
+    assert h.w.has_teams() && h.shows("› /team list")
+    h.reads("\u{1b}")
+    h.reads("/team\r")
+    let gone = h.asked_teams()
+    h.reads("/clear\r")
+    for id in gone { let _ = h.hears([.SawTeams { id, found: .Some([chord.app.found("bugfix", chord.app.team_of([]))]) }]) }
+    assert !h.w.has_teams() && !h.shows("› /team")
+}
+
+test "teams picker: a run is told with the time it had when the list came" {
+    let h = crew([])?
+    h.reads("/team run docs Fix it\r")
+    let _ = h.reads_teams(["docs"])
+    h.lists_teams(["bugfix", "docs"])
+    assert h.shows("✻ working 0s")
+    h.pass(90_000)
+    assert h.shows("✻ working 0s")
+}

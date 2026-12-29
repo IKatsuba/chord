@@ -1,0 +1,90 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+
+      ∴ Thinking…
+        What is there to see?
+
+      ⏺ Read(lib/a.dart)
+        ⎿  row 1
+           row 2
+           row 3
+           row 4
+           row 5
+
+      ⏺ Plan
+        ⎿  ☒ One
+           ☐ Two
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+
+      ⏺ Agent(Inside)
+        ⎿  Done (1 tool use · 0s)
+
+      ⏺ It is well.
+
+        ┌─ sh ─[copy]─[run]─┐
+        │ ls -l             │
+        └───────────────────┘
+   ⎿  Done (3 tool uses · 0s)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  sent 33 chars to the terminal's clipboard
+--- styles
+2:3-5 - - dim
+2:6-27 - - bold
+3:3-17 - - dim
+5:6-17 - - dim
+7:1-2 #4eba65
+7:3-8 - - bold
+9:6-7 - - dim
+9:8-17 - - dim+italic
+10:8-29 - - dim+italic
+12:6-7 #4eba65
+12:8-12 - - bold
+13:8-16 - - dim
+14:11-16 - - dim
+15:11-12 - - dim
+15:12-14 - p66 dim
+15:14-15 - p66
+15:15-16 - p66 dim
+16:11-14 - p66 dim
+16:14-15 - p66
+16:15-16 - p66 dim
+17:11-14 - p66 dim
+17:14-15 - p66
+17:15-16 - p66 dim
+19:6-12 - - dim
+20:8-12 - - dim
+20:13-16 - p66 dim+strike
+21:11-12 - - dim
+21:13-16 - p66 dim
+23:6-7 #ff6b80
+23:8-12 - p66 bold
+23:12-16 - p66
+24:8-9 - - dim
+24:11-30 #ff6b80
+26:6-7 #4eba65
+26:8-13 - - bold
+27:8-33 - - dim
+29:14-18 - - bold
+31:8-15 p244
+31:21-22 p244
+31:27-29 p244
+32:8-9 p244
+32:28-29 p244
+33:8-29 p244
+34:3-29 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244

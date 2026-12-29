@@ -1,0 +1,26 @@
+namespace chord.host
+
+test "terminal modes: raw preserves the line discipline, unequal speeds and unrelated flag bits" {
+    let before = Termios { iflag: 0xFFFF, oflag: 0x4005, cflag: 0x12F, lflag: 0xFFFF, line: 7, cc: [42; 32], ispeed: 13, ospeed: 15 }
+    let raw = before.raw()
+    assert raw.line == 7 && raw.ispeed == 13 && raw.ospeed == 15
+    assert raw.oflag == 0x4004
+    if std.os.linux() {
+        assert raw.iflag == 0 && raw.cflag == 0x12F && raw.lflag == 0xFFF0
+        assert raw.cc[6] == 1 && raw.cc[5] == 0 && raw.cc[16] == 42 && raw.cc[17] == 42
+    } else {
+        assert raw.cc[16] == 1 && raw.cc[17] == 0 && raw.cc[6] == 42 && raw.cc[5] == 42
+    }
+    let again = raw.raw()
+    assert again.cc == raw.cc && again.iflag == raw.iflag && again.lflag == raw.lflag
+    assert again.cflag == raw.cflag && again.oflag == raw.oflag
+    assert before.cc == [42; 32]
+}
+
+test "terminal modes: Linux does not discard Darwin's transient bits when comparing flags" {
+    let was = Termios { iflag: 1, oflag: 1, lflag: 8 }
+    for bit in [0x0080_0000u64, 0x2000_0000] {
+        let has = Termios { lflag: was.lflag | bit, ..was }
+        assert has.is_left(was) == std.os.linux()
+    }
+}

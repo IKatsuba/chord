@@ -1,0 +1,38 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your answer
+╭────────────────────────────╮
+│ Approve Plan               │
+│                            │
+│ fake has a plan. Do you    │
+│ want to proceed?           │
+│   1. Yes, start implementi │
+│   2. No, keep planning     │
+│   3. No, and leave plan mo │
+│                            │
+│ ❯ Note    ↑ 55 lines above │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+2:0-30 #b1b9f9
+3:0-1 #b1b9f9
+3:2-14 #b1b9f9 - bold
+3:29-30 #b1b9f9
+4:0-30 #b1b9f9
+5:0-1 #b1b9f9
+5:29-30 #b1b9f9
+6:0-1 #b1b9f9
+6:29-30 #b1b9f9
+7:0-1 #b1b9f9
+7:29-30 #b1b9f9
+8:0-1 #b1b9f9
+8:29-30 #b1b9f9
+9:0-1 #b1b9f9
+9:29-30 #b1b9f9
+10:0-30 #b1b9f9
+11:0-3 #b1b9f9
+11:4-8 #b1b9f9 - bold
+11:10-11 - - reverse
+11:12-28 - - dim
+11:29-30 #b1b9f9

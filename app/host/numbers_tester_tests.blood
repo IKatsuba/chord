@@ -1,0 +1,57 @@
+namespace chord.host
+
+test "host numbers: wait status and socket family come from the platform's field" {
+    let info = std.sys.WaitSigInfo.zero()
+    info.word5 = 23
+    info.word6 = 91
+    let address = std.os.SockAddrIn { len: 1, family: 2, port: 0, addr: 0, zero: [0; 120] }
+    if std.os.linux() {
+        assert status_of(info) == 91
+        assert family_of(address) == 1
+    } else {
+        assert status_of(info) == 23
+        assert family_of(address) == 2
+    }
+}
+
+test "host numbers: signals kept unblocked include more than the crash exits" {
+    let linux = std.os.linux()
+    for n in 1..=31 {
+        let signal = n.to_i32()
+        let crash = match signal {
+            4 | 5 | 6 | 8 | 11 => true,
+            7 => linux,
+            10 => !linux,
+            _ => false,
+        }
+        let unblocked = crash || signal == 7 || signal == (if linux { 31 } else { 12 })
+        let found = false
+        for fault in FAULTS { if fault == signal { found = true } }
+        assert found == unblocked
+        assert is_fault(signal) == crash
+    }
+}
+
+test "host numbers: the keeper forwards suspend and leaves continue alone" {
+    assert HANDED[0] == 15 && HANDED[1] == 2 && HANDED[2] == 1
+    if std.os.linux() {
+        assert HANDED[3] == 20 && SIGCONT == 18 && SIGCHLD == 17
+        assert SPAWN_START_SUSPENDED == 0
+    } else {
+        assert HANDED[3] == 18 && SIGCONT == 19 && SIGCHLD == 20
+        assert SPAWN_START_SUSPENDED == 0x80
+    }
+}
+
+test "host numbers: Linux resolves a directory beyond the macOS path limit" {
+    if !std.os.linux() { assert PATH_MAX == 1024; return }
+    assert PATH_MAX == 4096
+    provide { std.sys.Host, std.os.Libc, Paths } {
+        let dir = std.r#test.TempDir.with_prefix("chord-depth-")?
+        let path = resolved(dir.path())
+        defer std.r#test.TempDir.close_quiet(move dir)
+        while path.len() <= 1024 { path.push("/abcdefghijklmnopqrstuvwxyz0123456789") }
+        std.sys.Fs.make_dir_all(path)?
+        assert resolved("$path/.") == path
+    }
+}

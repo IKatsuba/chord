@@ -1,0 +1,150 @@
+namespace chord.ui
+
+priv fn tester_keys(cols: u64, rows: u64, blocks: str) -> Hand needs { std.test.Asserts } {
+    let h = hand(cols, rows)
+    let r = read_keys("{\"bindings\":[$blocks]}")
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), keys_notice("keybindings.json", r.problems))
+    h.frame()
+    h
+}
+
+test "keys: default attention and the first digit in one read still belong to the draft until a frame" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24), (20, 5), (1, 1)] {
+        let h = tester_keys(cols, rows, r#"{"context":"Confirmation","bindings":{"escape":null,"z":"confirm:no"}}"#)
+        h.reads("go\r")
+        h.ends(2)
+        h.asks(7, "Run")
+        if cols >= 80 { assert h.shows("ctrl+x a to answer") }
+        h.reads("\u{18}a1")
+        assert h.answers() == "" && h.draft() == "1"
+        h.pastes("1\rz")
+        assert h.answers() == "" && h.draft() == "1"
+        h.reads("z1")
+        assert h.answers() == "7 \"n\"" && h.draft() == "1"
+    }
+}
+
+test "keys: a code pick prefix before List consumes the rest across resize and a paste" {
+    let h = tester_keys(80, 24, r#"{"context":"Global","bindings":{"1 2":"codeBlock:pick"}}"#)
+    h.reads("go\r")
+    h.asks(7, "Run")
+    h.asks(8, "Again")
+    h.reads("1")
+    assert !h.w.held.keys.is_empty() && h.answers() == ""
+    h.a.resize(1, 1)
+    h.pastes("2\r")
+    h.reads("2")
+    assert h.answers() == "" && h.w.held.keys.is_empty()
+    h.a.resize(120, 40)
+    h.pass(REST_MS)
+    h.reads("21\r")
+    assert h.answers() == "7 \"n\"" && h.draft() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "8 \"y\""
+}
+
+test "keys: moved history in both directions survives tiny rows and a longer duplicate arrow stays unreachable" {
+    let h = tester_keys(1, 1, r#"{"context":"Chat","bindings":{"up":null,"down":null,"ctrl+n":"history:previous","ctrl+t":"history:next"}}"#)
+    h.reads("go\rdraft")
+    h.reads("\u{1b}[1;5A\u{1b}[A\u{1b}[B")
+    assert h.draft() == "draft"
+    h.reads("\u{e}")
+    assert h.draft() == "go"
+    h.a.resize(80, 24)
+    h.reads("\u{1b}[1;5B\u{1b}[B")
+    assert h.draft() == "go"
+    h.reads("\u{14}")
+    assert h.draft() == "draft"
+    // Q498: Dart crashes on this file. The shorter key still works here.
+    let other = tester_keys(80, 24, r#"{"context":"Chat","bindings":{"up up":"history:previous"}}"#)
+    other.reads("go\r")
+    other.reads("\u{1b}[A")
+    assert other.draft() == "go" && other.w.held.keys.is_empty()
+}
+
+test "keys: new request hides a stale Escape prefix and a digit cannot finish it as an answer" {
+    let h = tester_keys(80, 24, r#"{"context":"Chat","bindings":{"escape":null,"escape 1":"history:previous"}}"#)
+    h.reads("go\r")
+    h.reads("\u{1b}")
+    assert h.shows("escape …")
+    h.asks(7, "Run")
+    assert !h.shows("escape …") && !h.shows("never mind")
+    h.reads("1")
+    assert h.answers() == "" && h.lit() == "1. Yes"
+    h.reads("2")
+    assert h.answers() == "7 \"n\""
+}
+
+test "keys: a binding warning survives a prefix timeout but a paste clears it for good" {
+    let h = hand(80, 24)
+    let r = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"ctrl+c":null,"ctrl+d":null}}]}"#)
+    h.w.rebind(r.map.clone(), keys_notice("keybindings.json", r.problems))
+    h.frame()
+    assert h.shows("keybindings.json: 2 problems")
+    h.reads("\u{18}")
+    h.pass(3_001)
+    assert h.shows("keybindings.json: 2 problems")
+    h.pastes("漢e\u{301}")
+    assert h.draft() == "漢e\u{301}" && !h.shows("keybindings.json")
+    h.reads("\u{3}")
+    assert h.draft() == "" && !h.shows("keybindings.json")
+}
+
+test "keys: a repeat queues the next mode under a permission and a release queues nothing" {
+    let h = opening(120, 40)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","modes":{"currentModeId":"plan","availableModes":[{"id":"plan","name":"Plan"},{"id":"auto","name":"Auto"},{"id":"default","name":"Default"}]}}}"#])
+    h.reads("go\rdraft")
+    h.asks(7, "Run")
+    let _ = std.mem.replace(mut h.sent, [])
+    h.reads("$ESC[9;2u$ESC[9;2:2u$ESC[9;2:3u")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"modeId\":\"auto\"")
+    assert h.w.app.sessions[0].pending_mode == .Some("default")
+    assert h.shows("plan mode on (shift+tab to cycle)") && h.draft() == "draft"
+    h.a.resize(20, 24)
+    h.frame()
+    assert h.shows("plan mode on") && !h.shows("to cycle")
+    h.agent([r#"{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"busy"}}"#])
+    assert h.sent.len() == 2 && h.sent[1].contains("\"modeId\":\"default\"")
+    h.agent([r#"{"jsonrpc":"2.0","id":4,"result":{}}"#])
+    assert h.sent.len() == 2 && h.answers().is_empty()
+    assert h.w.app.sessions[0].mode == "default" && h.w.app.sessions[0].pending_mode.is_none()
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("Could not switch to auto mode: busy") && h.draft() == "draft"
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\""
+}
+
+test "keys: a repeated Ctrl+G can refuse a request only when Chat has released it" {
+    for free in [true, false] {
+        let chat = if free { r#"{"context":"Chat","bindings":{"ctrl+g":null}},"# } else { "" }
+        let confirm = r#"{"context":"Confirmation","bindings":{"ctrl+g":"confirm:no"}}"#
+        let h = tester_keys(80, 24, "$chat$confirm")
+        h.reads("go\r")
+        h.asks(7, "Run", ALL)
+        h.pastes("\u{7}")
+        assert h.answers() == ""
+        h.reads("\u{1b}[103;5:2u")
+        assert h.answers() == if free { "7 \"n\"" } else { "" }
+        assert h.w.asked_editor().is_none() && h.pasted.is_empty()
+        if !free {
+            h.reads("\u{7}")
+            assert h.answers() == "" && h.w.asked_editor().is_none()
+            h.reads(ESC)
+            assert h.answers() == "7 \"n\""
+        }
+    }
+}
+
+test "keys: an image sequence remains available after pasting a draft" {
+    let h = viewer()
+    h.takes_file(r#"{"context":"Chat","bindings":{"f 1":"chat:imagePaste"}}"#)
+    h.reads("f")
+    assert h.shows("1 paste an image")
+    h.pastes("draft")
+    assert h.shows("1 paste an image")
+    h.reads("1")
+    assert h.draft() == "draft" && h.pasted.len() == 1
+}

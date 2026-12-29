@@ -1,0 +1,672 @@
+/// A session step by step: what it writes and tells, and when. The names in brackets are the rows of
+/// `docs/design/CHD-676.md`. Whole conversations are in `core/cases/session.cases`.
+namespace chord.session
+
+/// A session under a clock of the test's.
+struct Stage { s: Session, ms: u64 = 5000 }
+
+fn staged() -> Stage { Stage { s: Session.new(1, Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w" }) } }
+
+fn Stage.now(t: Stage) -> Now { Now { ms: t.ms, wall: t.ms + 1000000 } }
+
+/// What a step brought, in short words, one after another.
+fn Stage.give(mut t: Stage, move e: Event) -> str { words_of(t.s.step(move e, t.now())) }
+fn Stage.want(mut t: Stage, move w: Want) -> str { t.give(.Want { want: move w }) }
+fn Stage.send(mut t: Stage, text: str) -> str { t.want(.Send { prompt: Prompt { text: text.clone() } }) }
+fn Stage.say(mut t: Stage, line: str) -> str { t.give(.Said { line: line.clone() }) }
+fn Stage.pick(mut t: Stage, wait: u64, option: str) -> str { t.want(.Answer { wait, option: .Some(option.clone()) }) }
+fn Stage.escape(mut t: Stage, wait: u64) -> str { t.want(.Answer { wait, option: .None }) }
+fn Stage.gives(mut t: Stage, call: u64, result: str) -> str { t.say("{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":$result}") }
+fn Stage.refuses(mut t: Stage, call: u64, code: str, message: str) -> str { t.say("{\"jsonrpc\":\"2.0\",\"id\":$call,\"error\":{\"code\":$code,\"message\":\"$message\"}}") }
+fn Stage.stops(mut t: Stage, call: u64, reason: str) -> str { t.gives(call, "{\"stopReason\":\"$reason\"}") }
+fn Stage.update_in(mut t: Stage, session: str, update: str) -> str { t.say("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":$update}}") }
+fn Stage.chunk(mut t: Stage, text: str) -> str { t.update_in("s", "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}") }
+/// Whether a row of the queue says that it waits for an answer.
+fn Stage.holds(t: Stage) -> bool { t.rows().contains("*") }
+/// The queue's rows; one that says so has a star, one held for calls a plus, one on its way into the turn a tilde and, once that is said, an angle.
+fn Stage.rows(t: Stage) -> str { std.text.join(t.s.queue.map { each => "${each.prompt.text}${match each.stand { .Next => "", .AfterAnswer | .Held { is_for_answer: true } => "*", .Held { is_for_answer: false } => "+", .Taken => "~", .Into => ">", .Unseen => "^" }}" }, " ") }
+fn Stage.shut(mut t: Stage) -> str { t.give(.Shut { words: Words {} }) }
+fn Stage.exits(mut t: Stage, code: i32, tail: str) -> str { t.give(.Exited { exit: .Code { code }, words: Words { tail: tail.clone() } }) }
+
+const OPTIONS: str = "[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"never\",\"name\":\"Never\",\"kind\":\"reject_always\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]"
+
+/// A permission asked under the agent's id `id`, by `session`.
+fn Stage.asks_in(mut t: Stage, session: str, id: str, more: str) -> str {
+    t.say("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"t1\",\"title\":\"Run ${id.replace("\"", "")}\"},\"options\":$OPTIONS$more}}")
+}
+fn Stage.asks(mut t: Stage, id: str) -> str { t.asks_in("s", id, "") }
+
+/// Lets time pass, with the clocks the session asks for, and says what came of them.
+fn Stage.wait(mut t: Stage, ms: u64) -> str {
+    let end = t.ms + ms
+    let out: Vec<str> = []
+    while t.s.due(t.now()) is .Some(in_ms) {
+        if t.ms + in_ms > end { break }
+        t.ms += in_ms
+        let came = t.give(.Clock)
+        if !came.is_empty() { out.push(move came) }
+    }
+    t.ms = end
+    std.text.join(out, "; ")
+}
+
+/// Ready, in session `s`.
+fn ready() -> Stage {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    t
+}
+
+fn words_of(acts: Vec<Act>) -> str {
+    let out: Vec<str> = []
+    for act in acts {
+        out.push(match act {
+            .Start { spec } => "start ${spec.agent}",
+            .Write { line } => written_words(line),
+            .Stop => "stop",
+            .Tell { news } => news_words(news),
+            .Run { command } => "run $command",
+            .StopRun => "stop run",
+            .Watch { run, command, timeout_ms } => "watch $run $command $timeout_ms",
+            .StopWatch { run, is_told } => "stop watch $run${if is_told { " told" } else { "" }}",
+            .Find { search, names } => "find $search ${std.text.join(names, ",")}",
+            .StopFind { search } => "stop find $search",
+            // Of its own tests.
+            .Recall { path } => "recall $path",
+            .StopRecall => "stop recall",
+            .Keep { .. } => continue,
+        })
+    }
+    std.text.join(out, "; ")
+}
+
+/// `session/prompt 2`, or `reply` with the id and what follows it.
+fn written_words(line: str) -> str {
+    let doc = read(line)
+    let root = doc.root()
+    let id = if root.get("id") is .Some(n) { " ${chord.json.written(n)}" } else { "" }
+    if text_of(root, "method") is .Some(method) { return "$method$id" }
+    if root.get("error") is .Some(e) { return "refuse$id ${text_of(e, "message") ?? ""}" }
+    if root.get("result") is .Some(r) {
+        if r.get("outcome") is .Some(o) { return "reply$id ${if text_of(o, "optionId") is .Some(option) { option } else { text_of(o, "outcome") ?? (o.as_str() ?? "?").clone() }}" }
+        return "reply$id ${chord.json.written(r)}"
+    }
+    line.clone()
+}
+
+/// The text of an update, or what kind it is.
+fn relayed_words(update: str) -> str {
+    let doc = read(update)
+    if doc.root().get("content") is .Some(content) { if text_of(content, "text") is .Some(text) { return text } }
+    text_of(doc.root(), "sessionUpdate") ?? ""
+}
+
+fn news_words(news: News) -> str {
+    match news {
+        .Ready => "READY",
+        .Failed { why, words, way, .. } => "FAILED $why${if words is .Some(w) { tail_of(w) } else { "" }}${if way.is_empty() { "" } else { " ($way)" }}",
+        .Gone { words } => "GONE${tail_of(words)}",
+        .Taken { turn } => "taken $turn",
+        .NotTaken { prompt } => "not taken ${prompt.text}",
+        .GivenBack { prompts } => "back ${std.text.join(prompts.map { q => q.prompt.text.clone() }, ",")}",
+        .NotSteered { is_refused } => if is_refused { "STEER REFUSED" } else { "NOT STEERED" },
+        .Asked { wait } => "ASKED $wait",
+        .Skipped { message } => "SKIPPED $message",
+        .Decided { is_allowed, title, call } => "${if is_allowed { "ALLOWED" } else { "REFUSED" }} ${title ?? "none"} $call",
+        .Relayed { update, subagent } => "relay ${if subagent.is_empty() { "" } else { "$subagent " }}${relayed_words(update)}",
+        .NotStarted { why } => "NOT STARTED $why",
+        .TurnOver { turn, end, .. } => "over $turn ${end_words(end)}",
+        .Noted { text, has_failed } => "${if has_failed { "refused" } else { "noted" }} $text",
+        .Up { up } => up_words(up),
+        .Went { mark, whither } => "message $mark ${std.text.show(whither)}",
+        .Passed { task, wait, answer } => "passed $task $wait ${match answer { .Option { option } => if option is .Some(id) { id.clone() } else { "no" }, .Input { reply } => reply.json() }}",
+        .Picked { asked, way } => "picked $asked ${if way.is_some() { "yes" } else { "no" }}",
+        .MonitorStarted { mark, id, description, timeout_ms } => "monitor $mark $id $description $timeout_ms",
+        .MonitorRefused { mark, why } => "no monitor $mark $why",
+        .Closed => "CLOSED",
+    }
+}
+
+fn up_words(up: Up) -> str {
+    match up {
+        .Past { told, left } => "PAST ${std.text.join(told.map { each => "${each.subagent ?? ""}${each.update}" }, " ")}${std.text.join(left.map { each => " LEFT ${each.name} ${each.agent}" }, "")}",
+        .Prompted { turn, text, is_into } => "PROMPTED $turn $text${if is_into { " into" } else { "" }}",
+        .ByAgent { turn } => "BY AGENT $turn",
+        .Cancelled { turn } => "CANCELLED $turn",
+        .Settled { wait } => "SETTLED $wait",
+        .Warned { why } => "WARNED $why",
+        .Set { ask, fault } => "SET $ask${fault_words(fault)}",
+        .Followed { params } => "FOLLOWED $params",
+        .Watched { running, ended } => "WATCHED ${std.text.join(running, " ")} OVER ${std.text.join(ended, " ")}",
+        .Titled { ask, title, fault } => "TITLED $ask ${title ?? "none"}${fault_words(fault)}",
+    }
+}
+
+fn fault_words(fault: Option<chord.acp.Fault>) -> str { if fault is .Some(f) { " ${f.code} ${f.message}${if f.data.is_empty() { "" } else { " ${f.data}" }}" } else { "" } }
+
+fn tail_of(words: Words) -> str { if words.tail.is_empty() { "" } else { " [${words.tail}]" } }
+
+fn end_words(end: End) -> str {
+    match end {
+        .Stopped { reason } => reason.clone(),
+        .Failed { failure } => "failed ${failure.message}",
+    }
+}
+
+/// The entries, each under its turn, and where the turn stands.
+fn Stage.drawn(t: Stage) -> str { drawn_in(t.s.transcript) }
+
+fn agent_words(a: chord.transcript.Subagent) -> str { "agent ${a.id} ${if a.state is .Running { "running" } else { "over" }}${if a.work.entries.is_empty() { "" } else { " (${drawn_in(a.work)})" }}" }
+
+fn outcome_words(o: chord.transcript.Outcome) -> str { match o { .Accepted => "accepted", .Declined => "declined", .Cancelled => "cancelled", .TimedOut => "timed out" } }
+
+fn plan_words(p: Option<chord.transcript.PlanAsked>) -> str {
+    let .Some(plan) = p else { return "" }
+    let .Some(answer) = plan.answer else { return " plan waits" }
+    " plan ${answer.json()}"
+}
+
+fn drawn_in(t: chord.transcript.Transcript) -> str {
+    let out: Vec<str> = []
+    for e in t.entries {
+        let what: str = match e.body {
+            .User { prompt } => "> ${prompt.text}",
+            .Assistant { said } => said.text.clone(),
+            .Shell { run } => "! ${run.command}${if run.is_running { "…" } else { "" }}",
+            .Cancelled => "cancelled",
+            .Stopped { reason } => "stopped $reason",
+            .Failed { failure } => "failed ${failure.message}${if failure.code is .Some(code) { " ($code)" } else { "" }}",
+            .Permission { title, option, review } => "permission $title: ${if option is .Some(o) { o.id.clone() } else { "none" }}${if review is .Some(r) { " ${r.outcome}" } else { "" }}",
+            .Input { asked, outcome, content } => "input ${asked.message}: ${outcome_words(outcome)}${if content is .Some(c) { " ${c.json()}" } else { "" }}",
+            .Tool { call } => "tool ${call.id}${if call.review is .Some(r) { " ${r.outcome}" } else { "" }}${if call.is_asked { " asked" } else { "" }}${plan_words(call.plan)}",
+            .Subagent { agent } => agent_words(agent.view()),
+            _ => "other",
+        }
+        out.push("${e.turn} $what")
+    }
+    out.push(match t.turn { .Idle => "idle", .Running { turn, .. } => "running $turn", .Cancelling { turn, .. } => "cancelling $turn" })
+    std.text.join(out, " | ")
+}
+
+// Opening.
+
+test "a session opens with initialize and then session/new (O1, O2, O3)" {
+    let t = staged()
+    let acts = t.s.step(.Want { want: .Open }, t.now())
+    assert acts.len() == 2
+    assert acts[0] is .Start { .. }
+    let line = if acts[1] is .Write { line: written } { written.clone() } else { "" }
+    assert line == "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":0,\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"elicitation\":{\"form\":{},\"url\":{}},\"plan\":{},\"subagents\":{},\"session\":{\"compaction\":{},\"notices\":{}},\"_meta\":{\"terminal_output_delta\":true}},\"clientInfo\":{\"name\":\"chord\",\"version\":\"${chord.VERSION}\"}}}\n"
+    assert t.want(.Open) == ""
+    assert t.gives(0, "{\"protocolVersion\":7}") == "session/new 1"
+    assert t.s.protocol == "7"
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    assert t.s.protocol == "7"
+    assert t.s.id == "s" && t.s.phase is .Ready
+    assert t.want(.Open) == ""
+}
+
+test "only Claude's adapter by its exact name is told to make no suggestions (O3)" {
+    for (name, asks) in [(CLAUDE, true), ("$CLAUDE-x", false), ("other", false)] {
+        let t = staged()
+        let _ = t.want(.Open)
+        let acts = t.s.step(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"agentInfo\":{\"name\":\"$name\"}}}" }, t.now())
+        let meta = if asks { ",\"_meta\":{\"claudeCode\":{\"options\":{\"promptSuggestions\":false}}}" } else { "" }
+        assert (if acts[0] is .Write { line } { line.contains("\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]$meta}") } else { false })
+    }
+}
+
+test "updates before the id is known are kept, and only the session's own are drawn (O4, O5)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert t.chunk("a") == ""
+    let _ = t.gives(0, "{}")
+    assert t.chunk("b") == ""
+    let _ = t.update_in("other", "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"x\"}}")
+    assert t.drawn() == "idle"
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    assert t.drawn() == "session ab | idle"
+}
+
+test "nothing is taken before the session is ready, and there is no limit to that (O6, O7, I7)" {
+    let t = staged()
+    assert t.send("early") == "not taken early"
+    let _ = t.want(.Open)
+    assert t.send("early") == "not taken early"
+    assert t.want(.Interrupt) == ""
+    assert t.want(.CancelPrompt { turn: "turn-1" }) == ""
+    assert t.s.due(t.now()).is_none()
+    assert t.wait(3600000) == ""
+    assert t.s.phase is .Opening
+}
+
+test "a start that is refused stops the agent and is told once it is gone (O8, O11)" {
+    let cases = [
+        ("-32000", "Sign in first", "Sign in first"),
+        ("-32601", "no", "it refused initialize: no"),
+        ("-1", "bad", "it refused initialize: bad"),
+    ]
+    for (code, message, why) in cases {
+        let t = staged()
+        let _ = t.want(.Open)
+        assert t.refuses(0, code, message) == "stop"
+        assert t.s.phase is .Opening
+        assert t.asks("1") == "" && t.chunk("late") == "" && t.gives(0, "{}") == ""
+        assert t.say("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"fs/x\"}") == "" && t.s.waits.is_empty()
+        assert t.s.due(t.now()).is_none()
+        assert t.shut() == "" && t.wait(1000) == ""
+        assert t.exits(0, "words") == "FAILED $why"
+        assert t.drawn() == "idle"
+    }
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    assert t.refuses(1, "-32601", "no") == "stop"
+    assert t.exits(0, "") == "FAILED it does not serve ACP sessions: not an ACP agent, or not at this version."
+}
+
+test "an answer to the start that chord cannot read is a failed start (O8)" {
+    for (result, value) in [("null", "null"), ("[1, \"a\"]", "[1, a]"), ("\"x\"", "x"), ("true", "true")] {
+        let t = staged()
+        let _ = t.want(.Open)
+        assert t.gives(0, result) == "stop"
+        assert t.exits(0, "") == "FAILED The agent answered initialize with $value."
+    }
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    assert t.gives(1, "{\"sessionId\":7}") == "stop"
+    assert t.exits(0, "") == "FAILED The agent answered session/new with {sessionId: 7}."
+}
+
+test "an agent that goes away while it starts says how (O9)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert t.shut() == ""
+    t.ms += 100
+    assert t.s.due(t.now()) == .Some(400)
+    assert t.exits(3, "no key") == "FAILED it exited with code 3 before answering initialize. [no key]"
+
+    let killed = staged()
+    let _ = killed.want(.Open)
+    let _ = killed.gives(0, "{}")
+    assert killed.give(.Exited { exit: .Signal { number: 15 }, words: Words {} }) == "FAILED it was stopped by SIGTERM before answering session/new."
+
+    let silent = staged()
+    let _ = silent.want(.Open)
+    let _ = silent.shut()
+    assert silent.wait(499) == ""
+    assert silent.wait(1) == "stop"
+    assert silent.wait(9000) == ""
+    assert silent.exits(0, "at last") == "FAILED it closed its connection before answering initialize. [at last]"
+}
+
+test "where the agent of a failed start cannot be ended, that is what is said, and not why the start failed" {
+    // Refused at either step, or gone silent: with nothing of what the agent wrote.
+    for answered in [0u64, 1] {
+        let t = staged()
+        t.s.spec.pinned = "agent@1"
+        let _ = t.want(.Open)
+        if answered == 1 { let _ = t.gives(0, "{}") }
+        assert t.refuses(answered, "-32603", "no") == "stop"
+        assert t.give(.Exited { exit: .Stuck { pid: 77 }, words: Words { tail: "words" } }) == "FAILED Agent process 77 did not exit after SIGKILL."
+        assert t.s.phase is .Failed { .. } && t.give(.Exited { exit: .Code { code: 0 }, words: Words {} }) == ""
+        // What chord ran is named at the first step alone, and again once it is started anew.
+        assert t.s.pinned() == (if answered == 0 { "agent@1" } else { "" })
+        let _ = t.want(.Open)
+        assert t.s.pinned() == "agent@1"
+    }
+    let silent = staged()
+    let _ = silent.want(.Open)
+    let _ = silent.shut()
+    assert silent.wait(500) == "stop"
+    assert silent.give(.Exited { exit: .Stuck { pid: 78 }, words: Words {} }) == "FAILED Agent process 78 did not exit after SIGKILL."
+    // One that had started is gone, as any other.
+    let ready = ready()
+    assert ready.give(.Exited { exit: .Stuck { pid: 79 }, words: Words {} }) == "GONE"
+}
+
+test "zeroclaw refusing a session for want of an alias is told the way on, and nobody else" {
+    let cases: Vec<(str, u64, str, bool)> = [("zeroclaw", 1, "-32602", true), ("zeroclaw", 0, "-32602", false), ("zeroclaw", 1, "-32603", false), ("mine", 1, "-32602", false)]
+    for (agent, call, code, has_way) in cases {
+        let t = staged()
+        t.s.spec.agent = agent.clone()
+        let _ = t.want(.Open)
+        if call == 1 { let _ = t.gives(0, "{}") }
+        let _ = t.refuses(call, code, "no")
+        assert t.exits(0, "words").ends_with("(Set a default agent: [acp] default_agent = \"<alias>\" in ZeroClaw's config, or start it with zeroclaw acp --agent <alias>.)") == has_way
+    }
+}
+
+test "a command that cannot run fails at once (O10)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert t.give(.Refused { why: "no such file" }) == "FAILED no such file"
+    assert t.give(.Refused { why: "again" }) == ""
+}
+
+test "a second try knows nothing of the first (O12)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    let _ = t.chunk("first try")
+    assert t.asks("1") == ""
+    assert t.refuses(1, "-1", "bad") == "reply 1 cancelled; stop"
+    let _ = t.exits(0, "")
+    assert t.want(.Open) == "start fake; initialize 0"
+    assert t.s.protocol.is_empty()
+    assert t.s.waits.is_empty()
+    assert t.gives(0, "{}") == "session/new 1"
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    assert t.drawn() == "idle"
+    let _ = t.send("go")
+    assert t.asks("1") == "ASKED 2"
+    assert t.pick(2, "yes") == "reply 1 yes"
+}
+
+// Prompts and the queue.
+
+test "an idle prompt goes at once and is over with its answer (T1, T4)" {
+    let t = ready()
+    let acts = t.s.step(.Want { want: .Send { prompt: Prompt { text: "say \"hi\"" } } }, t.now())
+    assert words_of(acts) == "session/prompt 2; taken turn-1"
+    assert (if acts[0] is .Write { line } { line.contains("\"params\":{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"say \\\"hi\\\"\"}]}") } else { false })
+    let _ = t.chunk("Hi.")
+    assert t.drawn() == "turn-1 > say \"hi\" | turn-1 Hi. | running turn-1"
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.drawn() == "turn-1 > say \"hi\" | turn-1 Hi. | idle"
+    assert t.s.due(t.now()).is_none()
+}
+
+test "the next prompt waits for 1000 ms of quiet after the answer (T2, T5)" {
+    let t = ready()
+    let _ = t.send("first")
+    assert t.send("second") == "taken turn-2"
+    assert t.drawn() == "turn-1 > first | running turn-1"
+    assert t.stops(2, "end_turn") == ""
+    assert t.wait(999) == ""
+    assert t.drawn() == "turn-1 > first | running turn-1"
+    let _ = t.chunk("tail")
+    assert t.wait(999) == ""
+    assert t.wait(1) == "over turn-1 end_turn; session/prompt 3"
+    assert t.drawn() == "turn-1 > first | turn-1 tail | turn-2 > second | running turn-2"
+}
+
+test "an agent that never pauses is waited for 5000 ms (T13)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.stops(2, "end_turn")
+    for _ in 0..9 {
+        assert t.wait(500) == ""
+        let _ = t.chunk(".")
+    }
+    assert t.wait(499) == ""
+    assert t.wait(1) == "over turn-1 end_turn; session/prompt 3"
+    let _ = t.chunk("late")
+    assert t.drawn() == "turn-1 > first | turn-1 ......... | turn-2 > second | turn-2 late | running turn-2"
+}
+
+test "a prompt sent while the turn settles moves none of its limits (T14)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.wait(600)
+    assert t.send("third") == "taken turn-3"
+    assert t.wait(399) == ""
+    assert t.wait(1) == "over turn-1 end_turn; session/prompt 3"
+}
+
+test "any update of the session or a subagent's counts as heard, a stranger's does not (T3)" {
+    let agent = "{\"sessionUpdate\":\"subagent_update\",\"subagentId\":\"a\",\"sessionId\":\"a\",\"status\":\"running\"}"
+    for (from, update, counts) in [("s", "{\"sessionUpdate\":\"not_known\"}", true), ("a", "{\"sessionUpdate\":\"not_known\"}", true), ("x", "{\"sessionUpdate\":\"not_known\"}", false)] {
+        let t = ready()
+        let _ = t.send("first")
+        let _ = t.update_in("s", agent)
+        let _ = t.send("second")
+        let _ = t.stops(2, "end_turn")
+        let _ = t.wait(500)
+        let _ = t.update_in(from, update)
+        assert t.s.due(t.now()) == .Some(if counts { 1000 } else { 500 })
+    }
+}
+
+test "how a turn ends (T7, T8, T10)" {
+    let cases = [
+        ("\"result\":{\"stopReason\":\"cancelled\"}", "over turn-1 cancelled", "cancelled"),
+        ("\"result\":{\"stopReason\":\"max_tokens\"}", "over turn-1 max_tokens", "stopped max_tokens"),
+        ("\"error\":{\"code\":-7,\"message\":\"Overloaded\"}", "over turn-1 failed Overloaded", "failed Overloaded (-7)"),
+        ("\"result\":{\"stopReason\":7,\"b\":[]}", "over turn-1 failed The agent answered session/prompt with {stopReason: 7, b: []}.", "failed The agent answered session/prompt with {stopReason: 7, b: []}."),
+        ("\"result\":{}", "over turn-1 failed The agent answered session/prompt with {}.", "failed The agent answered session/prompt with {}."),
+        ("\"result\":null", "over turn-1 failed The agent answered session/prompt with null.", "failed The agent answered session/prompt with null."),
+        ("\"none\":1", "over turn-1 failed Invalid request", "failed Invalid request (-32600)"),
+    ]
+    for (answer, told, entry) in cases {
+        let t = ready()
+        let _ = t.send("go")
+        assert t.say("{\"jsonrpc\":\"2.0\",\"id\":2,$answer}") == told
+        assert t.drawn() == "turn-1 > go | turn-1 $entry | idle"
+        assert t.send("next") == "session/prompt 3; taken turn-2"
+    }
+}
+
+test "answers nobody waits for change nothing (T9)" {
+    let t = ready()
+    let _ = t.send("go")
+    assert t.stops(9, "end_turn") == "" && t.gives(0, "{}") == ""
+    let _ = t.stops(2, "end_turn")
+    let version = t.s.transcript.version
+    assert t.stops(2, "cancelled") == ""
+    assert t.s.transcript.version == version
+}
+
+test "what comes late goes under the turn that ran last (T11, T12)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.chunk("late")
+    assert t.drawn() == "turn-1 > go | turn-1 late | idle"
+    let _ = t.send("next")
+    let _ = t.chunk("later")
+    assert t.drawn() == "turn-1 > go | turn-1 late | turn-2 > next | turn-2 later | running turn-2"
+}
+
+test "a malformed update changes nothing" {
+    let t = ready()
+    let _ = t.send("go")
+    let version = t.s.transcript.version
+    for line in ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\"}", "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":[]}}", "{\"jsonrpc\":\"2.0\",\"method\":\"other\",\"params\":{}}"] { assert t.say(line) == "" }
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":7}")
+    assert t.s.transcript.version == version
+    for line in ["{\"torn", r#""\udbf6\u""#] { assert t.say(line) == "refuse null Parse error" }
+}
+
+// Interrupting.
+
+test "an interrupt gives the queue back and tells the agent, before it answers what waits (I1, I2, I3)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"subagentId\":\"a\",\"sessionId\":\"a\",\"status\":\"running\"}")
+    let _ = t.send("second")
+    let _ = t.send("third")
+    let _ = t.asks_in("a", "7", "")
+    let _ = t.asks("8")
+    let _ = t.asks("9")
+    assert t.want(.Interrupt) == "back second,third; session/cancel; reply 8 cancelled; reply 9 cancelled; reply 7 cancelled"
+    assert t.s.waits.is_empty()
+    assert t.drawn().ends_with("cancelling turn-1")
+    let version = t.s.transcript.version
+    assert t.want(.Interrupt) == "session/cancel"
+    assert t.s.transcript.version == version
+    assert t.wait(3600000) == ""
+    assert t.send("more") == "taken turn-4"
+    assert t.stops(2, "cancelled") == ""
+    assert t.wait(1000) == "over turn-1 cancelled; session/prompt 3"
+}
+
+test "an agent that ends as usual after all shows no cancel (I8)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.want(.Interrupt)
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.drawn() == "turn-1 > go | idle"
+}
+
+test "an interrupt while the turn settles ends it as it was answered (I5)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.asks("1")
+    let _ = t.send("second")
+    let _ = t.stops(2, "max_tokens")
+    assert t.want(.Interrupt) == "back second; over turn-1 max_tokens"
+    assert t.s.waits.len() == 1 && t.s.waits[0].place is .Between { .. }
+    let _ = t.send("third")
+    assert t.rows() == "third*"
+}
+
+test "an interrupt with nothing running writes nothing and leaves requests be (I6)" {
+    let t = ready()
+    assert t.want(.Interrupt) == ""
+    assert t.asks("1") == "ASKED 1"
+    assert t.send("held") == "taken turn-1"
+    assert t.want(.Interrupt) == "back held"
+    assert t.s.waits.len() == 1
+    let _ = t.send("again")
+    let _ = t.pick(1, "yes")
+    assert t.s.due(t.now()) == .Some(1000)
+    assert t.want(.Interrupt) == "back again"
+    assert t.s.due(t.now()).is_none()
+    assert t.send("now") == "session/prompt 2; taken turn-3"
+}
+
+test "one prompt is taken back alone (I9, I10, I11)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.send("third")
+    assert t.want(.CancelPrompt { turn: "turn-9" }) == ""
+    assert t.want(.CancelPrompt { turn: "turn-2" }) == "back second"
+    assert t.want(.CancelPrompt { turn: "turn-1" }) == "session/cancel"
+    let _ = t.stops(2, "cancelled")
+    assert t.want(.CancelPrompt { turn: "turn-1" }) == ""
+    let _ = t.send("last")
+    assert t.want(.CancelPrompt { turn: "turn-4" }) == "back last"
+    assert t.want(.CancelPrompt { turn: "turn-3" }) == "back third; over turn-1 cancelled"
+    assert t.send("fourth") == "session/prompt 3; taken turn-5"
+}
+
+// The agent's end, and closing.
+
+test "the connection over, nothing is written or read, and the turn waits for the process (X1, X2, X3)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"subagentId\":\"a\",\"sessionId\":\"a\",\"status\":\"running\"}")
+    let _ = t.asks("1")
+    assert t.shut() == ""
+    assert t.s.waits.is_empty()
+    assert t.chunk("late") == "" && t.stops(2, "end_turn") == "" && t.pick(1, "yes") == ""
+    assert t.s.phase is .Ready && t.s.due(t.now()).is_none()
+    assert t.want(.Interrupt) == ""
+    assert t.drawn() == "turn-1 > go | turn-1 agent a running | cancelling turn-1"
+    assert t.exits(1, "boom") == "GONE [boom]; over turn-1 failed The agent exited: boom"
+    assert t.drawn() == "turn-1 > go | turn-1 agent a over | turn-1 failed The agent exited: boom | idle"
+    assert t.exits(1, "boom") == ""
+}
+
+test "what was queued when the agent went fails one after another (X4, X8)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.send("third")
+    assert t.give(.Exited { exit: .Unknown, words: Words {} }) == "GONE"
+    assert t.wait(999) == ""
+    assert t.wait(1) == "over turn-1 failed The agent exited."
+    assert t.wait(999) == ""
+    assert t.wait(1) == "over turn-2 failed The agent exited.; over turn-3 failed The agent exited."
+    assert t.drawn() == "turn-1 > first | turn-1 failed The agent exited. | turn-2 > second | turn-2 failed The agent exited. | turn-3 > third | turn-3 failed The agent exited. | idle"
+}
+
+test "an agent that goes while its turn settles leaves the ending it gave (X5)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.stops(2, "max_tokens")
+    let _ = t.wait(400)
+    assert t.exits(0, "") == "GONE"
+    assert t.wait(599) == ""
+    assert t.wait(1) == "over turn-1 max_tokens; over turn-2 failed The agent exited."
+}
+
+test "an agent that goes while idle draws nothing, and the next prompt says so (X6, X7)" {
+    let t = ready()
+    assert t.exits(0, "bye") == "GONE [bye]"
+    assert t.drawn() == "idle"
+    assert t.s.takes_prompts()
+    assert t.send("go") == "taken turn-1; over turn-1 failed The agent exited: bye"
+    assert t.drawn() == "turn-1 > go | turn-1 failed The agent exited: bye | idle"
+}
+
+test "a prompt sent between the end of the connection and that of the process fails with the latter (X1, X2)" {
+    let t = ready()
+    let _ = t.shut()
+    assert t.send("go") == "taken turn-1"
+    assert t.drawn() == "turn-1 > go | running turn-1"
+    assert t.exits(0, "") == "GONE; over turn-1 failed The agent exited."
+}
+
+test "closing answers what waits and says no more (C1, C3, C4)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.asks("5")
+    let _ = t.asks_in("nobody", "6", "")
+    assert t.want(.Close) == "reply 5 cancelled; reply 6 cancelled; stop"
+    let before = t.drawn()
+    assert t.want(.Close) == "" && t.chunk("late") == "" && t.stops(2, "end_turn") == "" && t.want(.Interrupt) == "" && t.asks("7") == ""
+    assert t.send("late") == "not taken late"
+    assert t.shut() == "" && t.wait(9000) == ""
+    assert t.exits(0, "") == "CLOSED"
+    assert t.exits(0, "") == "" && t.want(.Open) == "" && t.want(.Close) == ""
+    assert t.drawn() == before
+}
+
+test "closing while it opens stops the agent once (C1)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert t.want(.Close) == "stop"
+    assert t.give(.Refused { why: "x" }) == "CLOSED"
+    let failing = staged()
+    let _ = failing.want(.Open)
+    assert failing.refuses(0, "-1", "bad") == "stop"
+    assert failing.want(.Close) == ""
+    assert failing.exits(0, "") == "CLOSED"
+}
+
+test "a session with no process closes at once (C2)" {
+    let fresh = staged()
+    assert fresh.want(.Close) == "CLOSED"
+    let gone = ready()
+    let _ = gone.exits(0, "")
+    assert gone.want(.Close) == "CLOSED"
+    let failed = staged()
+    let _ = failed.want(.Open)
+    let _ = failed.give(.Refused { why: "no" })
+    assert failed.want(.Close) == "CLOSED"
+}
+
+// A flood.
+
+@budget(max_heap_allocs: 60000, max_buffer_copies: 60000)
+priv fn hear_flood(mut t: Stage, line: str) { for _ in 0..1000 { let _ = t.s.step(.Said { line: line.clone() }, t.now()) } }
+
+test "a chunk costs the same however long the transcript and the queue are" {
+    let t = ready()
+    let _ = t.send("go")
+    for i in 0..3000 { let _ = t.update_in("s", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$i\",\"title\":\"Run\"}") }
+    for i in 0..300 { let _ = t.send("queued $i") }
+    hear_flood(mut t, "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"more\"}}}}")
+    assert t.s.transcript.entries.len() == 3002
+}

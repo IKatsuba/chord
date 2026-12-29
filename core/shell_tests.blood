@@ -1,0 +1,15 @@
+namespace chord.shell
+
+test "shell: what the agent is told of the commands is taken apart again, however they ended" {
+    let ends = ["", "Exit code 3", "Stopped by the user", "Error: cannot start x"]
+    let told: Vec<str> = []
+    for end in ends { told.push("<bash-input>ls</bash-input>\n<bash-stdout>out\n$CUT</bash-stdout><bash-stderr>err</bash-stderr>${if end.is_empty() { "" } else { "<bash-status>$end</bash-status>" }}") }
+    let (runs, rest) = split_context(with_context(std.text.join(told, "\n"), "\tgo <bash-input>"))
+    assert rest == "\tgo <bash-input>"
+    assert runs.len() == 4
+    for i in 0..4 {
+        assert (ending(runs[i]) ?? "") == ends[i]
+        assert runs[i].out == "out" && runs[i].is_cut && runs[i].err == "err"
+        assert envelope(runs[i]) == told[i]
+    }
+}

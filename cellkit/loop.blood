@@ -1,0 +1,660 @@
+/// The app's loop over `tui`: `tui.run` with a paint step, the input filter and what an app asks of the terminal.
+namespace cellkit
+
+/// The app's time. `ms` is monotonic and serves deadlines and elapsed time; `wall` is epoch
+/// milliseconds and serves what is saved or shown as a date.
+@derive(Copy, Eq)
+pub struct Now { pub ms: u64 = 0, pub wall: i64 = 0 }
+
+/// Text for the clipboard, up to 16 MiB: of a longer one nothing is written. In tmux it goes out so that tmux hands it to
+/// the terminal outside.
+pub struct Clip { pub text: str, pub is_in_tmux: bool = false }
+
+/// What a handler asks of the loop. It is carried out before the next frame.
+pub struct Cues {
+    /// Set by the loop before each handler.
+    pub now: Now = Now {}
+    /// Set by the loop for `event`: when a key or a paste was read that was typed while the terminal was lent, in ms. The person has seen
+    /// nothing of what the app shows by now.
+    pub left: Option<u64> = .None
+    pub redraw: bool = false
+    pub quit: bool = false
+    pub title: Option<str> = .None
+    /// Text for the clipboard, by OSC 52.
+    pub copy: Option<Clip> = .None
+    /// Bytes for the terminal as they are: `user_variable` makes some.
+    pub raw: str = ""
+    /// Gives the terminal back, calls `away` and goes on without it until `back`.
+    pub away: bool = false
+    /// Takes the terminal again. Only while it is given back.
+    pub back: bool = false
+    /// The status last reported in this stay, in bytes; and whether it is known by now how to take it off.
+    status: str = ""
+    is_undone: bool = false
+    /// Whether the terminal is lent, and the notifications that go into it all the same.
+    is_lent: bool = false
+    notes: str = ""
+}
+
+/// Tells the terminal a `notification`, in its turn among `raw`; at once while it is lent.
+pub fn Cues.notify(mut c: Cues, note: str) { if c.is_lent { c.notes.push(note) } else { c.raw.push(note) } }
+
+/// While the terminal is lent nothing else is kept of what one handler asked for: the next one begins afresh.
+priv fn Cues.forget(mut c: Cues) { if c.is_lent { c = Cues { now: c.now, is_lent: true, notes: std.mem.replace(mut c.notes, "") } } }
+
+/// Tells the terminal where the app stands, in its turn among `raw`. The loop takes it off whenever the terminal is no more the app's: before
+/// `away`, at a stop, and on every way out, also those that Blood's own cleanup alone takes part in. After a stop it tells it again; after
+/// `away` the app does, with `back`. False, and nothing is told, where the protocol does not take it.
+pub fn Cues.report(mut c: Cues, status: Status) -> bool {
+    let .Some(bytes) = status.bytes() else { return false }
+    c.restate(bytes)
+    true
+}
+
+/// The same for bytes of a status that were made before.
+pub fn Cues.restate(mut c: Cues, bytes: str) {
+    c.raw.push(bytes)
+    c.status = bytes.clone()
+}
+
+/// Reports of the wheel that came together at one cell: `rows` down, or up where negative.
+@derive(Copy, Eq)
+pub struct Wheel { pub x: u64, pub y: u64, pub mods: u8, pub rows: i64 }
+
+/// Why the loop ends.
+@derive(Copy, Eq)
+pub enum Why {
+    /// The app asked for it.
+    Quit,
+    /// The terminal went away, or could not be taken again.
+    Lost,
+    /// The loop could not wait for input any more.
+    Failed,
+}
+
+/// How `run` ended.
+@derive(Copy, Eq)
+pub enum End {
+    /// `code` is the errno of a loss or a failure, 0 where none is known; `closed` is 0 when the
+    /// terminal was put back, else an errno.
+    Left { why: Why, code: i32, closed: i32 },
+    /// There was no terminal to begin with; nothing ran.
+    NoTerminal,
+}
+
+/// The least time between two frames, as in the Dart app, counted from the end of the last flush. One that wrote nothing is free once: the frame after
+/// it does not wait for it, and counts whether it writes or not. A message that changes nothing a person can see would else hold up the one behind it,
+/// where the Dart app draws no frame for it at all.
+const FRAME_NS: u64 = 16_000_000
+
+/// How long before a frame may be drawn `taken` lets a producer go on that waits for it: what that has kept meanwhile is then in this frame, and not
+/// in the one after. It needs time to wake, to send, and to have it taken in here. For words said every 10 ms, from said to drawn, middle and
+/// slowest: 24 and 32 ms with none, 10 and 30 with 2 ms, where one came too late, 11 and 19 with 3, 12 and 20 with 4
+/// (measured for CHD-769). Where the messages since the last frame took as long as this or longer, the next would not be
+/// through in time and would hold the frame up: then `taken` runs with the frame. The first such batch does hold one up, or comes right after a free one,
+/// and is shown by a frame that `taken` did not run with: it runs behind that one, or each batch from there on would wait out a whole frame that shows
+/// nothing new. For 20 000 words without a pause that was 108 ms and not 80, in the loop alone (measured for CHD-769).
+priv const AHEAD_NS: u64 = 3_000_000
+
+/// Kitty's keys, as the Dart app asks for them: told apart where the old ones are not, with the place on a US
+/// layout. Text comes as text; with every key as a code a shifted digit would be read as the digit.
+priv const KEYS: u8 = 5
+
+/// The app's side.
+///
+/// - `on` takes a message, a widget's or `rx`'s; `event` has the first look at input, with
+///   the text of a paste; true keeps it from the widgets and draws a frame. `taken` runs once those of
+///   `rx` were taken, once for a frame, with it or a little ahead, and once more just before `leaving`: a producer that sends again only then is held to the pace of the frames. Where what it sent ahead of a frame then holds that frame up, `taken` runs again right behind it, for these: less than
+///   `FRAME_NS` after the time before. All others are heard at once.
+/// - There is a mouse where `config` has one: its buttons, its moves while one is held, by cells; never Blood's own,
+///   which reports every move. `event` alone hears of them, as `MOUSE_PRESS`, `MOUSE_DRAG` and `MOUSE_RELEASE`;
+///   true draws. After `MOUSE_LEAVE` nothing that was begun with a button goes on: the program was stopped, or `away`
+///   is next. It has no place, and comes whether a button is held or not.
+/// - `wheel` takes the wheel's reports, just before the next frame or before any key, paste or button that
+///   follows them; true draws.
+/// - `clock` is asked just before each wait how many milliseconds after `now` the app next has
+///   something to do by itself; `.None` sets no timeout. When they have passed `due` runs, before
+///   `fit`, and changes the state. Until then an earlier answer is not put off by a later one, so
+///   steady input cannot starve it: `due` checks for itself what has run out. It draws nothing
+///   unless it asks for it, and runs at most once in `FRAME_NS`, whatever `clock` answers.
+/// - `fit` changes state by the window's size alone; `draw` and `paint` read it.
+///
+/// - `away` runs once the terminal is given back whole, and lends it: to another program, say. Until `back` the loop goes on
+///   with `on` for `rx`, `taken`, `clock` and `due`. It reads no input, draws nothing, and drops what is asked of the terminal,
+///   but for a notification, which is written at once, and for what the handler that sets `back` asks. Then all is drawn anew.
+/// - `leaving` runs once on every way out but `.NoTerminal`, as soon as it is known and before `run` puts the
+///   terminal back, as that can block for ever: whoever is to end a stuck program is told here. A host that
+///   failed to read or write has put it back by itself by then, and so has a failed way to `away`. From a quit
+///   on no handler runs but `taken`; of what was asked for till then only bytes are still written, after `leaving`; messages
+///   not yet taken stay in `rx`.
+///
+/// `first` is what the app asks for before anything happens. As what is asked with `back` it is told before the first frame.
+///
+/// A producer pushes to `rx`, then wakes `wch`. Signals are the caller's, opened before this, and
+/// arrive as messages.
+pub fn run<S: std.Storable, Msg: std.Portable + std.Clone + std.Storable>(
+    mut state: S,
+    config: tui.RunConfig,
+    caps: terminal.Caps,
+    wch: terminal.WakeChannel,
+    rx: std.sync.Channel<Msg>,
+    fit: |mut S, u64, u64, Now| -> (),
+    draw: |S, mut tui.View<Msg>, Now| -> (),
+    paint: |S, tui.engine.Decl, tui.engine.Laid, mut terminal.Grid| -> (),
+    on: |mut S, move Msg, mut Cues| -> (),
+    event: |mut S, terminal.Event, str, mut Cues| -> bool,
+    wheel: |mut S, Wheel, mut Cues| -> bool,
+    taken: |mut S| -> (),
+    clock: |S, Now| -> Option<u64>,
+    due: |mut S, Now, mut Cues| -> (),
+    away: |mut S| -> (),
+    leaving: |mut S, Why| -> (),
+    move first: Cues = Cues {},
+) -> End needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Clock } {
+    let had = false
+    let cues = move first
+    let quiet = tui.RunConfig { mouse: false, ..config.clone() }
+    loop {
+        let rt: tui.Runtime<Msg> = tui.Runtime.new(80, 24, .Dark, caps, quiet)
+        // The screen keeps the terminal's own colours: the app names each one it wants.
+        rt.set_theme(tui.Theme {})
+        let h = tui.open_host(quiet)
+        if !h.is_tty() {
+            let code = h.status()
+            if had { taken(mut state); leaving(mut state, .Lost) }
+            let closed = terminal.Host.close(move h)
+            return if had { .Left { why: .Lost, code, closed } } else { .NoTerminal }
+        }
+        // Before the terminal answers what it was just asked.
+        let begun = Begun { waiting: if had { waiting() } else { 0 } }
+        had = true
+        let ws = h.size()
+        if ws.ws_col > 0 && ws.ws_row > 0 { rt.resize(ws.ws_col, ws.ws_row) }
+        // Each way out goes backwards: so the status goes after the mouse and before the rest, as in the Dart app.
+        let missed = cues.own_status(STDOUT)
+        if missed == 0 && config.mouse { missed = ask_mouse() }
+        let left = if missed == 0 { turn(mut rt, mut h, mut state, wch, rx, fit, draw, paint, on, event, wheel, taken, clock, due, leaving, move begun, std.mem.replace(mut cues, Cues {})) } else {
+            taken(mut state)
+            leaving(mut state, .Lost)
+            Stay.Leaves(.Lost, missed)
+        }
+        if left is .Away | .Leaves(.Quit, _) { wait_for_room() }
+        let closed = terminal.Host.close(move h)
+        match left {
+            .Leaves(why, code) => return .Left { why, code, closed },
+            .Away => {
+                if closed != 0 { taken(mut state); leaving(mut state, .Lost); return .Left { why: .Lost, code: closed, closed } }
+                away(mut state)
+                let (why, code) = apart(mut state, wch, rx, on, taken, clock, due, mut cues)
+                if why is .Some(why) { leaving(mut state, why); return .Left { why, code, closed: 0 } }
+            },
+        }
+    }
+}
+
+/// Turns on what the Dart app wants of the mouse: its buttons, its moves while one is held, and places in cells of
+/// any number. Blood turns each off on every way out, and on again after a stop. An errno, or 0.
+priv fn ask_mouse() -> i32 needs { std.os.Libc } {
+    for mode in ["1000", "1002", "1006"] {
+        let code = std.os.term_exit_step_for(STDOUT, 1, std.bytes.of_str("\u{1b}[?${mode}h"), std.bytes.of_str("\u{1b}[?${mode}l"))
+        if code != 0 { return code }
+    }
+    0
+}
+
+/// Has Blood take the status off on every way out and at a stop, once there is one. An errno, or 0.
+priv fn Cues.own_status(mut c: Cues, terminal: i32) -> i32 needs { std.os.Libc } {
+    if c.status.is_empty() || c.is_undone { return 0 }
+    c.is_undone = true
+    // Blood is not told how to put it back after a stop: by then it may be another.
+    std.os.term_exit_step_for(terminal, 1, [], std.bytes.of_str(NO_STATUS))
+}
+
+/// Waits until the terminal takes output again. Blood's own way out gives up after a moment and then leaves the
+/// terminal as it is; the Dart app waits. It may be for ever: whoever is to end a stuck program has been told by
+/// `leaving`.
+priv fn wait_for_room() needs { std.os.Libc } { while std.os.term_poll(STDOUT, POLLOUT, -1) == -std.os.EINTR { } }
+
+/// Goes on without the terminal until it is to be taken again, or tells why the loop ends, with an errno or 0.
+priv fn apart<S: std.Storable, Msg: std.Portable + std.Clone + std.Storable>(
+    mut state: S,
+    wch: terminal.WakeChannel,
+    rx: std.sync.Channel<Msg>,
+    on: |mut S, move Msg, mut Cues| -> (),
+    taken: |mut S| -> (),
+    clock: |S, Now| -> Option<u64>,
+    due: |mut S, Now, mut Cues| -> (),
+    mut cues: Cues,
+    // Another than stdout only in a test.
+    screen: i32 = STDOUT,
+) -> (Option<Why>, i32) needs { terminal.TermWakeCtlSys, std.os.Libc, std.sys.Clock } {
+    let t = Times {}
+    loop {
+        let now = std.perf.now_ns()
+        cues = Cues { now: both(now), is_lent: true, notes: std.mem.replace(mut cues.notes, "") }
+        take(mut state, mut t, now, rx, on, taken, due, mut cues)
+        // A terminal that is held up would hold the loop up too.
+        if !cues.notes.is_empty() && std.os.term_poll(screen, POLLOUT, 0) > 0 {
+            // One that is gone is found out by who has it now.
+            let _ = (try std.os.write_raw_all(screen, std.bytes.of_str(cues.notes))).is_ok()
+            cues.notes = ""
+        }
+        if cues.quit { taken(mut state); return (.Some(.Quit), 0) }
+        if cues.back {
+            cues.is_lent = false
+            let late = std.mem.replace(mut cues.notes, "")
+            late.push(cues.raw)
+            cues.raw = move late
+            return (.None, 0)
+        }
+        let from = std.perf.now_ns()
+        t.ask(clock(state, both(from)), from)
+        let until = sooner(sooner(t.own, t.next(rx.len() > 0, from)), if cues.notes.is_empty() { 0 } else { from + FRAME_NS })
+        let ready = wch.wait(-1, -1, if until == 0 { -1 } else { until.saturating_sub(std.perf.now_ns()).to_i64() })
+        if ready < 0 { taken(mut state); return (.Some(.Failed), 0 - ready) }
+    }
+}
+
+/// When `taken` may run again, and whether it is to; when the app is due, and when it was last; how long the messages since the last frame took.
+/// 0 for no time.
+struct Times { drain: u64 = 0, owes: bool = true, own: u64 = 0, served: u64 = 0, spent: u64 = 0 }
+
+/// When messages are to be taken, or `taken` to run; 0 for no time.
+priv fn Times.next(t: Times, has_more: bool, now: u64) -> u64 { if has_more { now } else if t.owes { t.drain } else { 0 } }
+
+/// Takes in what the app waits for by itself: `wait` ms from `from` on.
+fn Times.ask(mut t: Times, wait: Option<u64>, from: u64) {
+    t.own = match wait {
+        .Some(ms) => {
+            // Full milliseconds, as the app counts them.
+            let date = std.num.max((from / 1_000_000 + std.num.min(ms, FAR_MS)) * 1_000_000, t.served + FRAME_NS)
+            if t.own == 0 { date } else { std.num.min(t.own, date) }
+        },
+        .None => 0,
+    }
+}
+
+/// The messages that are there, and what is due.
+priv fn take<S: std.Storable, Msg: std.Portable + std.Clone + std.Storable>(
+    mut state: S,
+    mut t: Times,
+    now: u64,
+    rx: std.sync.Channel<Msg>,
+    on: |mut S, move Msg, mut Cues| -> (),
+    taken: |mut S| -> (),
+    due: |mut S, Now, mut Cues| -> (),
+    mut cues: Cues,
+) {
+    if !cues.is_over() {
+        // What is there now; what comes meanwhile waits for the next round.
+        let n = rx.len()
+        if n > 0 { t.owes = true }
+        for _ in 0..n {
+            if cues.is_over() { break }
+            cues.forget()
+            match move rx.try_recv() { .Ok(m) => on(mut state, move m, mut cues), .Err(_) => break }
+        }
+        if n > 0 { t.spent += std.perf.now_ns() - now }
+        // Whoever sends again only then is held to the pace of the frames; one who waits for an answer is not.
+        if t.owes && now >= t.drain {
+            taken(mut state)
+            t.owes = false
+            t.drain = now + FRAME_NS
+        }
+    }
+    if t.own != 0 && now >= t.own && !cues.is_over() {
+        let at = cues.now
+        cues.forget()
+        due(mut state, at, mut cues)
+        t.served = now
+        t.own = 0
+    }
+}
+
+/// Whether nothing more is handled in this stay.
+priv fn Cues.is_over(c: Cues) -> bool { c.quit || c.away || c.back }
+
+priv const STDIN: i32 = 0
+priv const STDOUT: i32 = 1
+priv const POLLOUT: i16 = 4
+
+@derive(Copy)
+priv enum Stay { Leaves(Why, i32), Away }
+
+/// One stay in the terminal.
+priv fn turn<S: std.Storable, Msg: std.Portable + std.Clone + std.Storable>(
+    mut rt: tui.Runtime<Msg>,
+    mut h: terminal.Host,
+    mut state: S,
+    wch: terminal.WakeChannel,
+    rx: std.sync.Channel<Msg>,
+    fit: |mut S, u64, u64, Now| -> (),
+    draw: |S, mut tui.View<Msg>, Now| -> (),
+    paint: |S, tui.engine.Decl, tui.engine.Laid, mut terminal.Grid| -> (),
+    on: |mut S, move Msg, mut Cues| -> (),
+    event: |mut S, terminal.Event, str, mut Cues| -> bool,
+    wheel: |mut S, Wheel, mut Cues| -> bool,
+    taken: |mut S| -> (),
+    clock: |S, Now| -> Option<u64>,
+    due: |mut S, Now, mut Cues| -> (),
+    leaving: |mut S, Why| -> (),
+    move begun: Begun = Begun {},
+    move cues: Cues = Cues {},
+    // Another than stdout only in a test.
+    screen: i32 = STDOUT,
+) -> Stay needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Clock } {
+    let scratch: [u8; 4096] = [0; 4096]
+    let events: Vec<terminal.Event> = []
+    let filter = Filter {}
+    // Blood's host has just asked.
+    let asked = Asked { until: h.now() + ASK_NS }
+    let pastes: Vec<str> = []
+    cues.redraw = true
+    // When a frame may be drawn. Messages that change nothing on the screen are paced too, but put off no frame.
+    let next: u64 = 0
+    // The last frame wrote nothing and did not count.
+    let is_free = false
+    let t = Times {}
+    // What the wheel did since the last frame.
+    let kept: Vec<Wheel> = []
+    let why = Why.Lost
+    let code: i32 = 0
+    let is_shaped = false
+    loop {
+        let now = h.now()
+        cues.now = both(now)
+        // It is here already.
+        cues.back = false
+        take(mut state, mut t, now, rx, on, taken, due, mut cues)
+        if now >= next { hand_over(mut state, mut kept, wheel, mut cues) }
+        if cues.quit { why = .Quit; break }
+        if !push_keys(mut rt, mut h, asked.has) || !serve(mut rt, mut h, mut cues, screen) { code = h.status(); break }
+        if cues.away {
+            let _ = event(mut state, LEAVE, "", mut cues)
+            return .Away
+        }
+        if cues.redraw { rt.mark_dirty(); cues.redraw = false }
+        if now >= next && rt.is_dirty() {
+            let at = cues.now
+            fit(mut state, rt.cols.to_u64(), rt.rows.to_u64(), at)
+            let _ = rt.render_with_canvas(now, { v => draw(state, mut v, at) }, { d, l, g => paint(state, d, l, mut g) })
+            // A block, as in the Dart app, from the first frame of this stay that shows a caret: another program may have left its own shape.
+            // Blood gives the terminal's back on every way out and at a stop, and sets it again after one.
+            if !is_shaped && rt.grid.cursor_visible {
+                rt.set_cursor_shape(.Block)
+                is_shaped = true
+            }
+            end_plain(mut rt)
+            if !rt.flush(mut h) { code = h.status(); break }
+            let then = h.now() + FRAME_NS
+            is_free = !is_free && rt.last_len() == 0
+            if !is_free { next = then }
+            // After a free one no frame waits that `taken` could be ahead of; the producer keeps its pace.
+            t.drain = if !is_free && t.spent < AHEAD_NS { then - AHEAD_NS } else { then }
+            // What came since `taken` ran ahead of this frame took so long that it is shown now: `taken` runs a second time around one frame, each time for
+            // other messages. Where nothing was shown, the producer keeps its pace.
+            if t.owes && t.spent >= AHEAD_NS && rt.last_len() > 0 {
+                taken(mut state)
+                t.owes = false
+            }
+            t.spent = 0
+        }
+        rt.compact_rx()
+        let from = h.now()
+        t.ask(clock(state, both(from)), from)
+        let frame = sooner(if rt.is_dirty() || !kept.is_empty() { next } else { 0 }, t.next(rx.len() > 0, from))
+        let ready = rt.poll_host(mut h, wch, rt.keys.wait_deadline(sooner(sooner(frame, t.own), filter.deadline)), mut scratch)
+        if ready < 0 {
+            // The end of the input is a loss; what is left is the wait itself.
+            if h.is_tty() { why = .Failed; code = 0 - ready } else { code = h.status() }
+            break
+        }
+        if !h.is_tty() { code = h.status(); break }
+        if (ready & (terminal.WAIT_RESUMED | terminal.WAIT_RESIZE)) != 0 { cues.redraw = true }
+        // What was begun before the program was stopped is not gone on with.
+        if (ready & terminal.WAIT_RESUMED) != 0 {
+            filter = Filter {}
+            begun.is_open = false
+            kept.clear()
+            cues.now = both(h.now())
+            let _ = event(mut state, LEAVE, "", mut cues)
+            asked = Asked { until: h.now() + ASK_NS, is_named: true }
+            cues.raw.push(cues.status)
+            if !h.write("\u{1b}[?u") { code = h.status(); break }
+        }
+        events.clear()
+        pastes.clear()
+        let at = h.now()
+        let left = read_keys(mut rt, h, mut filter, mut begun, (ready & terminal.WAIT_INPUT) != 0, at, mut events, mut pastes)
+        h.sync_input_deadline(rt.keys.deadline)
+        cues.now = both(at)
+        let pasted: u64 = 0
+        for i in 0..events.len() {
+            let ev = events[i]
+            cues.left = if i < left { .Some(begun.at / 1_000_000) } else { .None }
+            // What was typed after the key that quits is not for the app.
+            if cues.quit || cues.away { break }
+            hear_answer(mut asked, ev, at)
+            if keep(mut kept, ev) { continue }
+            if ev is .Mouse { .. } | .Key { .. } | .Paste { .. } { hand_over(mut state, mut kept, wheel, mut cues) }
+            if cues.quit || cues.away { break }
+            if ev is .Mouse { .. } {
+                if event(mut state, ev, "", mut cues) { cues.redraw = true }
+                continue
+            }
+            let text = ""
+            if ev is .Paste { .. } {
+                text = std.mem.replace(mut pastes[pasted], "")
+                pasted += 1
+            }
+            if event(mut state, ev, text, mut cues) { cues.redraw = true; continue }
+            if cues.quit || cues.away { break }
+            if rt.route_event(ev) is .Some(ix) {
+                if rt.msg_at(ix) is .Some(m) { on(mut state, move m, mut cues) }
+                cues.redraw = true
+            }
+        }
+        cues.left = .None
+    }
+    // The pace may have kept it back: whoever waits for it would wait for ever.
+    taken(mut state)
+    leaving(mut state, why)
+    // What was told before the end is still told. It can block for ever, as what follows can: only now, that is, and in a terminal that is there.
+    if why is .Quit && !serve(mut rt, mut h, mut Cues { raw: move cues.raw, status: move cues.status, is_undone: cues.is_undone }, screen) { code = h.status() }
+    .Leaves(why, code)
+}
+
+/// Ends a frame that writes in the terminal's plain colours, as the Dart app ends each: Blood leaves those of the last cell on, and whoever kills
+/// the app would leave them to the shell.
+fn end_plain<Msg>(mut rt: tui.Runtime<Msg>) {
+    if rt.last_len() == 0 { return }
+    rt.out.push_str("\u{1b}[0m")
+    rt.enc.pen_known = false
+}
+
+priv const LEAVE: terminal.Event = .Mouse { kind: terminal.MOUSE_LEAVE, button: 3, col: 0, row: 0, mods: 0 }
+
+/// Takes a report of the wheel into `kept`: into the last there, where they are of one cell, one way and with the same
+/// keys held. False for any other input. Sideways the wheel does nothing. A test that plays input for `run` does the same.
+pub fn keep(mut kept: Vec<Wheel>, ev: terminal.Event) -> bool {
+    let .Mouse { kind, col, row, mods, .. } = ev else { return false }
+    let rows: i64 = match kind {
+        terminal.MOUSE_SCROLL_UP => -1,
+        terminal.MOUSE_SCROLL_DOWN => 1,
+        terminal.MOUSE_SCROLL_LEFT | terminal.MOUSE_SCROLL_RIGHT => 0,
+        _ => return false,
+    }
+    if rows == 0 { return true }
+    let one = Wheel { x: col.to_u64(), y: row.to_u64(), mods, rows }
+    if !kept.is_empty() {
+        let last = kept[kept.len() - 1]
+        if last.x == one.x && last.y == one.y && last.mods == one.mods && (last.rows < 0) == (one.rows < 0) {
+            kept[kept.len() - 1].rows += one.rows
+            return true
+        }
+    }
+    kept.push(one)
+    true
+}
+
+/// Gives the app what the wheel did. What comes after one that quits is dropped.
+fn hand_over<S: std.Storable>(mut state: S, mut kept: Vec<Wheel>, wheel: |mut S, Wheel, mut Cues| -> bool, mut cues: Cues) {
+    for one in kept {
+        if cues.quit || cues.away { break }
+        if wheel(mut state, one, mut cues) { cues.redraw = true }
+    }
+    kept.clear()
+}
+
+/// What was typed while the terminal was lent, and read by nobody. A line that was not ended the terminal gives on with the next key only,
+/// which is how the Dart app gets it. Here the answer to what Blood's host asks would bring it at once, as keys nobody presses now: so it
+/// waits here for that key. What of the mouse is among it is dropped.
+struct Begun {
+    /// How many of its bytes are still to be read.
+    waiting: u64 = 0
+    /// The terminal held as much as it can, so whoever types may still have some of it: until when what follows is of it too, and at most.
+    until: u64 = 0
+    most: u64 = 0
+    /// When some of it was last read.
+    at: u64 = 0
+    /// The filter holds the beginning of a key or a paste of it.
+    is_open: bool = false
+    /// A line of it was ended: that comes at once.
+    is_ended: bool = false
+    events: Vec<terminal.Event> = []
+    pastes: Vec<str> = []
+}
+
+/// How many bytes the system keeps for a program that does not read (1024 on macOS, 4095 on Linux), with some to spare; how long the rest may take to follow, each part and in all.
+priv const FULL: u64 = if std.os.linux() { 4000 } else { 1000 }
+priv const FOLLOW_NS: u64 = 30_000_000
+priv const FOLLOWS_NS: u64 = 1_000_000_000
+
+/// How many bytes wait in the terminal.
+priv fn waiting() -> u64 needs { std.os.Libc } {
+    let n = std.os.SockValue { bytes: [0; 128] }
+    if (try std.os.Libc.ioctl(STDIN, std.os.FIONREAD, mut n)).is_err() { return 0 }
+    n.bytes[0].to_u64() + n.bytes[1].to_u64() * 256
+}
+
+/// How many of the bytes just read are of it.
+fn Begun.count(mut b: Begun, bytes: [u8], now: u64) -> u64 {
+    if bytes.is_empty() { return 0 }
+    let is_full = b.waiting >= FULL
+    // More can come between the count and the first read, and is in the same read then.
+    let own = if is_full || now < b.until { bytes.len() } else { std.num.min(b.waiting, bytes.len()) }
+    if own == 0 { return 0 }
+    b.waiting -= std.num.min(b.waiting, own)
+    if is_full && b.most == 0 { b.most = now + FOLLOWS_NS }
+    if b.most != 0 { b.until = std.num.min(now + FOLLOW_NS, b.most) }
+    b.at = now
+    for i in 0..own { if bytes[i] == '\n' { b.is_ended = true } }
+    own
+}
+
+/// Decodes what was read, through the filter; the host's own reports go past it. The decoder is given whole
+/// keys only, so it holds nothing back and `rx` has no more than what this read brought. The first of `events`, as many as it tells, were
+/// typed while the terminal was lent.
+priv fn read_keys<Msg>(mut rt: tui.Runtime<Msg>, h: terminal.Host, mut f: Filter, mut begun: Begun, has_input: bool, now: u64, mut events: Vec<terminal.Event>, mut pastes: Vec<str>) -> u64 {
+    let bytes: Vec<u8> = []
+    if has_input && !h.last_read_was_report() {
+        bytes = rt.rx.view_of().to_vec()
+        rt.rx.clear()
+    }
+    begun.read(mut f, bytes, now, mut events, mut pastes) { keys, events => rt.step_bytes(keys, now, mut events) }
+}
+
+fn Begun.read(mut b: Begun, mut f: Filter, bytes: [u8], now: u64, mut events: Vec<terminal.Event>, mut pastes: Vec<str>, decode: |[u8], mut Vec<terminal.Event>| -> ()) -> u64 {
+    let own = b.count(bytes, now)
+    let answers: Vec<terminal.Event> = []
+    if own > 0 || b.is_open {
+        let (keys, some) = (std.bytes.Bytes.new(), Vec.new<terminal.Event>())
+        f.feed(bytes[..own], now, mut keys, mut b.pastes)
+        decode(keys.view_of(), mut some)
+        for ev in some { if ev is .Key { .. } | .Paste { .. } { b.events.push(ev) } else if !(ev is .Mouse { .. }) { answers.push(ev) } }
+        b.is_open = f.is_begun()
+    }
+    let keys = std.bytes.Bytes.new()
+    let fresh: Vec<terminal.Event> = []
+    let new: Vec<str> = []
+    f.feed(bytes[own..], now, mut keys, mut new)
+    decode(keys.view_of(), mut fresh)
+    if b.is_open && !fresh.is_empty() {
+        // It ends what was begun, or shows that nothing comes of it.
+        b.is_open = false
+        let ev = fresh[0]
+        if ev is .Paste { .. } { b.pastes.push(std.mem.replace(mut new[0], "")) }
+        if ev is .Key { .. } | .Paste { .. } { b.events.push(ev) } else if !(ev is .Mouse { .. }) { answers.push(ev) }
+        fresh = fresh.slice(1, fresh.len())
+        if ev is .Paste { .. } { new = new.slice(1, new.len()) }
+    }
+    if b.is_open { b.is_open = f.is_begun() }
+    let count: u64 = 0
+    if b.is_ended || fresh.any({ ev => ev is .Key { .. } | .Paste { .. } | .Mouse { .. } }) {
+        count = b.events.len()
+        for ev in std.mem.replace(mut b.events, []) { events.push(ev) }
+        for text in std.mem.replace(mut b.pastes, []) { pastes.push(text.clone()) }
+    }
+    for ev in answers { events.push(ev) }
+    for ev in fresh { events.push(ev) }
+    for text in new { pastes.push(text.clone()) }
+    count
+}
+
+/// The earlier of two times, where 0 is none.
+fn sooner(a: u64, b: u64) -> u64 { if a == 0 || b != 0 && b < a { b } else { a } }
+
+/// The longest delay taken from the app, a day: more would overflow and means the same.
+priv const FAR_MS: u64 = 86_400_000
+
+priv fn both(ns: u64) -> Now needs { std.sys.Clock } { Now { ms: ns / 1_000_000, wall: std.sys.Clock.wall().ns / 1_000_000 } }
+
+/// Whether the terminal has kitty's keys. As in the Dart app only an answer in time counts, so that keys do not
+/// change in the middle of a session: before `until`, and at the start before the terminal has named itself, which
+/// it was asked for last.
+@derive(Copy)
+priv struct Asked {
+    /// 0 once an answer counts no more.
+    until: u64 = 0
+    is_named: bool = false
+    has: bool = false
+}
+
+/// How long an answer counts.
+priv const ASK_NS: u64 = 100_000_000
+
+priv fn hear_answer(mut a: Asked, ev: terminal.Event, now: u64) {
+    match ev {
+        .KittyFlags { .. } => { if now < a.until { a.has = true }; a.until = 0 },
+        .DeviceAttrs => if !a.is_named { a.is_named = true; a.until = 0 },
+        _ => {},
+    }
+}
+
+/// Turns on kitty's keys as soon as the terminal has them, not at the next frame.
+priv fn push_keys<Msg>(mut rt: tui.Runtime<Msg>, mut h: terminal.Host, has: bool) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    only_keys(mut rt.modes, has)
+    h.apply(mut rt.modes)
+}
+
+/// What else Blood would turn on where it can (the mouse by pixels, reports of the theme, widths by grapheme)
+/// stays off, as in the Dart app.
+priv fn only_keys(mut m: terminal.Modes, has: bool) {
+    m.kitty = KEYS
+    m.want = if has { m.want & MODE_KITTY } else { 0 }
+}
+
+/// `terminal`'s own bit, which it does not export.
+priv const MODE_KITTY: u8 = 1
+
+priv fn serve<Msg>(mut rt: tui.Runtime<Msg>, mut h: terminal.Host, mut c: Cues, screen: i32) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    if std.mem.replace(mut c.title, .None) is .Some(t) { rt.set_title(t) }
+    let out = std.bytes.Bytes.new()
+    if std.mem.replace(mut c.copy, .None) is .Some(clip) { out.push_bytes(clip_bytes(clip)) }
+    out.push_bytes(c.raw)
+    c.raw = ""
+    c.own_status(screen) == 0 && (out.len() == 0 || h.write(out.view_of()))
+}
+
+/// By OSC 52. Only tmux is told to hand it on, as in the Dart app, and also where Blood does not say so: over ssh.
+priv fn clip_bytes(c: Clip) -> str { terminal.clip_seq_for(c.text, if c.is_in_tmux { .Tmux } else { .None }) }

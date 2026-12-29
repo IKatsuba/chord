@@ -1,0 +1,59 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      out 3
+      out 4
+      out 5
+   ⎿  Conversation compacted
+      Summary
+
+      What was said before.
+
+      ┌─ sh ─[copy]─[run]─┐
+      │ ls                │
+      └───────────────────┘
+
+      │ quoted
+   ⎿  Conversation compacted
+   ⎿  Conversation compacted
+   ⎿  Compaction failed
+      Half of it
+
+ ✻ Compacting conversation…
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  sent 72 chars to the terminal's clipboard
+--- styles
+0:6-9 - p66 dim
+0:9-10 - p66
+0:10-11 - p66 dim
+1:6-9 - p66 dim
+1:9-10 - p66
+1:10-11 - p66 dim
+2:6-9 - p66 dim
+2:9-10 - p66
+2:10-11 - p66 dim
+3:3-28 - - dim
+4:6-13 - p66 bold
+6:6-15 - p66
+6:15-19 - p66 bold
+6:19-27 - p66
+8:6-13 p244
+8:19-20 p244
+8:25-27 p244
+9:6-7 p244
+9:8-10 - p66
+9:26-27 p244
+10:6-27 p244
+12:6-7 - - dim
+12:8-14 - p66 dim+italic
+13:3-28 - - dim
+14:3-28 - - dim
+15:3-4 - - dim
+15:6-23 #ff6b80
+16:6-14 - p66
+18:1-27 #47e7a5
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244

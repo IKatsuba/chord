@@ -1,0 +1,538 @@
+/// chord in a terminal: the start page and the window on main, the agents on their thread, and how main leaves by the
+/// contract in `chord.host`: it says so first, gives the terminal back, and waits for the thread to end chord.
+namespace chord
+
+/// Asks which agent to start where `called` does, starts it and stays until the person quits; the thread ends chord. Gives
+/// a status only where nothing was made.
+fn live(called: chord.cli.Outcome, keeper: chord.host.Keeper) -> u8 needs { chord.host.Keep, chord.limits.Source, chord.host.Kernel, chord.host.Ending, chord.host.Tty, chord.host.Paths, std.os.ExitCleanup, std.sys.ProcSys, std.sys.Process, std.sys.Signals, std.sys.Env, std.sys.Random, chord.host.Disk, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll, std.os.Libc, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+    let wake = terminal.WakeChannel.open()
+    let waker = wake.waker()
+    // Without one nothing is asked to be written.
+    let folder = records_folder() ?? ""
+    let status = linked(keeper, [.Term, .Int, .Hup]) { link, signals => scope {
+        let thread = fork { chord.host.serve_to(link, signals, chord.host.Limits {}) { let _ = waker.wake() } }
+        let finder = fork { chord.host.find_files(link) { let _ = waker.wake() } }
+        let server = fork { chord.host.serve_agents(link) { let _ = waker.wake() } }
+        let recorder = fork { chord.host.keep_records(link, folder) { let _ = waker.wake() } }
+        stay(link, wake, called)
+        std.tasks.Task.join_ok(move recorder)
+        std.tasks.Task.join_ok(move server)
+        std.tasks.Task.join_ok(move finder)
+        // It never ends but with chord.
+        std.tasks.Task.join_ok(move thread)
+    } }
+    terminal.WakeChannel.close(move wake)
+    status
+}
+
+/// Runs what goes on between main and its threads: with their link and the descriptor of `signals`, of which chord does not die at once,
+/// which only the agents' thread reads. The status is for where that thread did not end chord.
+fn linked(keeper: chord.host.Keeper, signals: Vec<std.sys.Signal>, body: |chord.host.Link, i32| -> ()) -> u8 needs { std.sys.Signals, std.sys.Stdio } {
+    let watching = try std.sys.Signals.open(signals)
+    match move watching {
+        .Err(e) => std.sys.Stdio.eprintln("chord: signals cannot be watched (${e.kind.message()})"),
+        .Ok(watcher) => {
+            let link = chord.host.Link.open()
+            link.keeper = keeper
+            body(link, if std.sys.Signals.poll_fd(watcher) is .Some(fd) { fd.raw_fd() } else { -1 })
+            chord.host.Link.close(move link)
+            let _ = (try std.sys.Signals.close(move watcher)).is_ok()
+        },
+    }
+    1
+}
+
+/// Whether the thread works, no signal has come and the keeper is there: its first word, without which nothing is started.
+fn is_up(link: chord.host.Link) -> bool {
+    let is_up = false
+    for told in link.next() { is_up = told == .Up || is_up && told != .Leaving && told != .Failed }
+    link.handled()
+    is_up
+}
+
+/// Has chord's own server listen, before anything that is to call it: who may; or why chord goes no further.
+fn admitting(link: chord.host.Link) -> Result<chord.host.Callers, Ended> needs { std.sys.Random, std.sys.Stdio } {
+    let key = chord.host.new_key() catch { std.os.Errno { code } => return .Err(unserved("no random bytes, errno $code")) }
+    link.serve(.Open)
+    loop {
+        let batch = link.next()
+        let end: Option<Ended> = if ends(batch) { .Some(Ended { why: .Quit, closed: 0, is_said: false }) } else { .None }
+        let port: Option<u16> = .None
+        for told in batch {
+            if told is .Serving { port: its } { port = .Some(its) }
+            if told is .NotServing { why } { end = .Some(unserved(why)) }
+        }
+        if !chord.host.is_of_finder(batch) { link.handled() }
+        if end is .Some(its) { return .Err(its.clone()) }
+        if port is .Some(its) { return .Ok(chord.host.Callers.new(its, key)) }
+    }
+}
+
+priv fn unserved(why: str) -> Ended needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("chord: its MCP server cannot listen on 127.0.0.1 ($why)")
+    Ended { why: .Quit, closed: 0, is_said: false, has_failed: true }
+}
+
+/// Main's part from the thread's first word to its own last.
+fn stay(link: chord.host.Link, wake: terminal.WakeChannel, called: chord.cli.Outcome) needs { chord.limits.Source, chord.host.Disk, chord.host.Tty, chord.host.Paths, std.os.ExitCleanup, std.sys.ProcSys, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let is_up = is_up(link)
+    let was = chord.host.Termios {}
+    let is_ours = false
+    // Nobody has said yet that chord leaves.
+    let is_mute = true
+    let why: chord.host.Why = if is_up { .Failure } else { .Quit }
+    let has_failed = false
+    // What was typed for the session, once the person has left it.
+    let again: Option<Typed> = .None
+    // The person's editor has the terminal still.
+    let editing: Option<chord.host.Editing> = .None
+    let app = chord.app.App.new(chord.host.Environment {})
+    if is_up {
+        is_ours = (try chord.host.Tty.get(STDIN, mut was)).is_ok()
+        if is_ours {
+            // The thread has them before they change.
+            link.ask(.Terminal { modes: was.clone() })
+            let end = if called.asks is .Some(asking) { paged(link, wake, asking, was, mut app) } else if called.launch is .Some(launch) { window(link, wake, launch, .None, was, mut app) } else { Option<Ended>.None }
+            if end is .Some(end) {
+                is_mute = !end.is_said
+                why = end.why
+                again = end.again.clone()
+                if end.shell is .Some(its) { was = its }
+                editing = end.editing.clone()
+                // A terminal that is gone cannot be given back, and that is no failure of chord's.
+                has_failed = end.has_failed || end.closed != 0 && why != .Loss
+            }
+        }
+    }
+    link.find(.Leave)
+    link.serve(.Leave)
+    if is_mute { link.ask(.Leave { why }) }
+    // Nor is the terminal touched before the editor is over, and what it wrote is dropped, as in the Dart app.
+    let is_done = if editing is .Some(out) { outlasted(link, mut app, out) } else { false }
+    if is_ours && (try chord.host.give_back(STDIN, was)).is_err() && why != .Loss { has_failed = true }
+    while !is_done { is_done = drained(link, mut app) }
+    // Its files are whole before chord ends, unless that takes longer than the thread of the agents waits.
+    link.record(.Leave)
+    let is_kept = false
+    while !is_kept {
+        let batch = link.next()
+        for told in batch { app.heard(told.clone(), now()) }
+        is_kept = batch.contains(.Kept)
+    }
+    if again is .Some(typed) { if reopened_by(app, typed) is .Some(line) { if (try std.sys.Stdio.write_out("$line\n")).is_err() { has_failed = true } } }
+    link.ask(.Flushed { has_failed })
+}
+
+/// How the session that was left is opened again: said of one that was prompted or was itself opened again. The record names it, where
+/// chord finds it by that name.
+fn reopened_by(app: chord.app.App, typed: Typed) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    let (agent, session, path) = app.resumable()?
+    let id = if path is .Some(at) { chord.host.resumable_id(at, agent, session) ?? session } else { session }
+    .Some("Resume this session with:\n${chord.json.plain(chord.cli.again(agent, id, typed.agent_command, typed.has_no_mcp))}")
+}
+
+/// What the person typed that opening the session again needs too.
+struct Typed { agent_command: Option<str> = .None, has_no_mcp: bool = false }
+
+/// Takes a batch that came while chord leaves; whether the thread is done with it. One of the finder's gives nothing back: the
+/// thread's own may still be on its way. An agent that ends may still say what its last turn cost, which goes into its record.
+fn drained(link: chord.host.Link, mut app: chord.app.App) -> bool needs { std.sys.Clock } {
+    let batch = link.next()
+    for told in batch { app.heard(told.clone(), now()) }
+    record(link, mut app)
+    if !chord.host.is_of_finder(batch) { link.handled() }
+    batch.any({ told => told == .Done })
+}
+
+/// The same until the editor is over; whether the thread is done by then too. The folder with the draft goes only where the editor ends
+/// before chord's agents, as with a signal to them all. After that it stays, as in the Dart app, which has ended by then.
+fn outlasted(link: chord.host.Link, mut app: chord.app.App, editing: chord.host.Editing) -> bool needs { chord.host.Disk, std.sys.Clock } {
+    let (is_over, is_done) = (false, false)
+    while !is_over {
+        let batch = link.next()
+        for told in batch {
+            if told is .Returned { code, why, .. } {
+                is_over = true
+                if app.has_agent() { let _ = (try chord.host.Editing.back(move editing.clone(), code, why)).is_ok() }
+            }
+            if told == .Done { is_done = true }
+            app.heard(told.clone(), now())
+        }
+        record(link, mut app)
+        if !chord.host.is_of_finder(batch) { link.handled() }
+    }
+    is_done
+}
+
+/// How the page or the window ended: why, and the errno of putting the terminal back.
+struct Ended {
+    why: chord.host.Why
+    closed: i32
+    /// The thread has main's `Leave` already.
+    is_said: bool = true
+    /// The status is to tell of it.
+    has_failed: bool = false
+    /// The person left a session, whose way back is then said.
+    again: Option<Typed> = .None
+    /// The editor that has the terminal still.
+    editing: Option<chord.host.Editing> = .None
+    /// The shell's modes, where that has the terminal already.
+    shell: Option<chord.host.Termios> = .None
+}
+
+/// The start page and, between two sessions of the terminal, what the choice comes to.
+priv fn paged(link: chord.host.Link, wake: terminal.WakeChannel, asking: chord.cli.Asking, was: chord.host.Termios, mut last: chord.app.App) -> Option<Ended> needs { chord.limits.Source, chord.host.Disk, chord.host.Tty, chord.host.Paths, std.sys.ProcSys, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let (end, picked) = page(link, wake, asking)
+    let .Some((at, before)) = picked else { return end }
+    // Not given back it takes no second session. A terminal that is gone is the likely reason, and its SIGHUP then ends chord.
+    if end is .Some(e) { if e.closed != 0 { return .Some(Ended { why: .Loss, closed: e.closed, is_said: false, has_failed: true }) } }
+    let outcome = asking.taken(at)
+    let status = deliver(outcome)
+    let modes = chord.host.Termios {}
+    let has_terminal = (try chord.host.Tty.get(STDIN, mut modes)).is_ok()
+    .Some(goes_on(link, wake, outcome, status, has_terminal, move before, was, mut last))
+}
+
+/// The window with what was picked on the page, or why there is none: `status` is what was said of it by then.
+priv fn goes_on(link: chord.host.Link, wake: terminal.WakeChannel, outcome: chord.cli.Outcome, status: u8, has_terminal: bool, move before: chord.ui.StartPage, was: chord.host.Termios, mut last: chord.app.App) -> Ended needs { chord.limits.Source, chord.host.Disk, chord.host.Tty, chord.host.Paths, std.sys.ProcSys, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    if halted(link, has_terminal, status) is .Some(why) { return why.clone() }
+    let .Some(launch) = outcome.launch else { return Ended { why: .Quit, closed: 0, is_said: false, has_failed: status != 0 } }
+    // There was a terminal a moment ago.
+    window(link, wake, launch, .Some(move before), was, mut last) ?? Ended { why: .Loss, closed: 0, is_said: false }
+}
+
+/// Why chord goes no further than the page: nothing has listened to the thread or the terminal since it went.
+fn halted(link: chord.host.Link, has_terminal: bool, status: u8) -> Option<Ended> {
+    let is_leaving = false
+    while true {
+        match move link.news.try_recv() {
+            .Ok(batch) => {
+                if ends(batch) { is_leaving = true }
+                link.handled()
+            },
+            .Err(_) => break,
+        }
+    }
+    if is_leaving { return .Some(Ended { why: .Quit, closed: 0, is_said: false }) }
+    if has_terminal { .None } else { .Some(Ended { why: .Loss, closed: 0, is_said: false, has_failed: status != 0 }) }
+}
+
+/// Whether the thread says that chord leaves.
+fn ends(batch: [chord.host.FromIo]) -> bool { batch.any({ told => told is .Leaving | .Failed }) }
+
+/// What the page keeps between the loop's turns.
+struct Asked {
+    page: chord.ui.StartPage
+    has_batch: bool = false
+    why: chord.host.Why = .Failure
+    shell: Option<chord.host.Termios> = .None
+}
+
+/// The page that asks: which agent, or which of an agent's sessions.
+priv fn asked(asking: chord.cli.Asking, is_plain: bool) -> chord.ui.StartPage needs { std.sys.Env, std.sys.Clock } {
+    let ground = std.sys.Env.var("COLORFGBG") ?? ""
+    if asking.earlier is .Some(its) { return chord.ui.StartPage.of_sessions(its.all, its.agent, its.cwd, its.home, asking.folder, asking.keymap(), is_plain, ground, now(), asking.theme) }
+    let labels: Vec<str> = [c.label.clone() for c in asking.choices]
+    chord.ui.StartPage.new(labels, chord.cli.lit_of(asking.choices, asking.preferred), asking.unknown, asking.folder, asking.keymap(), is_plain, ground, now().ms, asking.theme)
+}
+
+/// The page until its answer, or as the window ends; and the place of what was picked, with which chord goes on, and the page.
+priv fn page(link: chord.host.Link, wake: terminal.WakeChannel, asking: chord.cli.Asking) -> (Option<Ended>, Option<(u64, chord.ui.StartPage)>) needs { chord.host.Tty, std.sys.ProcSys, std.sys.Env, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let is_plain = has_no_color()
+    let at = Asked { page: asked(asking, is_plain) }
+    let end = cellkit.run(mut at, tui.RunConfig { mouse: asking.mouse }, caps_of(is_plain), wake, link.news,
+        { at, cols, rows, _ => at.page.fit(cols, rows) },
+        { _, v, _ => v.canvas("page", width: .Fill, height: .Fill) },
+        { at, d, l, g => paint_page(at.page, d, l, mut g) },
+        { at, move batch, cues => {
+            at.has_batch = true
+            if ends(batch) { cues.quit = true }
+        } },
+        { at, ev, _, cues => {
+            let is_changed = at.page.event(ev, cues.now.ms)
+            if at.page.answer.is_some() { cues.quit = true }
+            is_changed
+        } },
+        { _, _, _ => false },
+        { at => if at.has_batch { at.has_batch = false; link.handled() } },
+        { at, now => at.page.wake(now.ms) },
+        { at, now, cues => {
+            if at.page.due(now.ms) { cues.redraw = true }
+            if at.page.answer.is_some() { cues.quit = true }
+        } },
+        { _ => {} },
+        { at, why => {
+            at.why = match why { .Quit => .Quit, .Lost => .Loss, .Failed => .Failure }
+            at.shell = chord.host.taken_over(STDIN)
+            if !(why is .Quit && at.page.answer is .Some(.Picked(_))) { link.ask(.Leave { why: at.why }) }
+        } })
+    let .Left { why, closed, .. } = end else { return (.None, .None) }
+    let ended = Ended { why: at.why, closed, shell: at.shell }
+    if why is .Quit { if at.page.answer is .Some(.Picked(i)) { return (.Some(ended), .Some((i, at.page))) } }
+    (.Some(ended), .None)
+}
+
+priv fn has_no_color() -> bool needs { std.sys.Env } { !(std.sys.Env.var("NO_COLOR") ?? "").is_empty() }
+
+/// As in the Dart app the terminal gets the colours as they are, whatever it says it has.
+priv fn caps_of(is_plain: bool) -> terminal.Caps needs { std.sys.Env } {
+    let caps = terminal.caps_from_env()
+    if !is_plain { caps.color = .Truecolor }
+    caps
+}
+
+priv fn paint_page(p: chord.ui.StartPage, d: tui.engine.Decl, l: tui.engine.Laid, mut g: terminal.Grid) { tui.paint_each_canvas(d, l, mut g) { _, _, g => p.paint(mut g) } }
+
+/// What the loop keeps between its turns.
+struct Stage {
+    window: chord.ui.Window
+    /// A batch came and its thread waits to hear that it was dealt with.
+    has_batch: bool = false
+    why: chord.host.Why = .Failure
+    shell: Option<chord.host.Termios> = .None
+    /// A status that the keeper has not heard of.
+    stands: Option<str> = .None
+    /// The thread said that chord leaves: a signal, not the person.
+    is_told: bool = false
+    /// The draft that is out in the editor; whether the terminal is the editor's; and how it ended, until that is dealt with.
+    editing: Option<chord.host.Editing> = .None
+    is_lent: bool = false
+    came: Option<(Option<i32>, str)> = .None
+    /// The terminal could not be given to it, and is to be taken again.
+    is_kept: bool = false
+}
+
+/// The thread of the records is not held up as the agents' is: its word that a prompt is kept can overtake the one that chord leaves.
+fn Stage.hushes(mut at: Stage, batch: [chord.host.FromIo], link: chord.host.Link) { if link.leaves() && batch.any({ told => told is .Flushed { .. } }) { at.window.app.hush() } }
+
+/// Takes what the thread told; true when chord is to leave.
+fn Stage.take(mut at: Stage, batch: Vec<chord.host.FromIo>, now: chord.session.Now) -> bool {
+    if !chord.host.is_of_finder(batch) { at.has_batch = true }
+    if ends(batch) { at.is_told = true }
+    for told in batch { if told is .Returned { code, why, .. } { at.is_lent = false; at.came = .Some((code, why.clone())) } }
+    at.window.hear(batch, now)
+}
+
+/// Puts the draft in its file where the window has asked for the editor: true when it is to be run. chord's own folder is the editor's too.
+fn Stage.edits(mut at: Stage, now: chord.session.Now) -> bool needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let .Some(draft) = at.window.asked_editor() else { return false }
+    let opened = try chord.host.Editing.open(chord.host.Environment.now(), ".", draft)
+    match move opened {
+        .Ok(one) => { at.editing = .Some(move one); true },
+        .Err(e) => { at.window.edited(.None, e.why, now); false },
+    }
+}
+
+/// Gives the terminal back as the shell had it, whatever an editor before this one made of it, and has the editor run. In a terminal that
+/// is gone, or that keeps chord's modes, it would run for nobody, and chord would wait for it for ever: then it did not start.
+fn Stage.lend(mut at: Stage, link: chord.host.Link, was: chord.host.Termios, terminal: i32 = STDIN) needs { chord.host.Tty, std.os.Libc, std.sys.ProcSys } {
+    at.window.app.lent(true)
+    link.lends()
+    let given = try chord.host.give_back(terminal, was)
+    let .Some(out) = at.editing else { return }
+    if given is .Err(e) {
+        at.came = .Some((.None, e.message()))
+        at.is_kept = true
+        return
+    }
+    at.is_lent = true
+    link.ask(.Lend { proc: 0, program: out.program.clone() })
+}
+
+/// Hands on what the window's sessions want done, and what the reads of the providers' limits do. True where one of those was answered, which is drawn.
+fn Stage.sends(mut at: Stage, link: chord.host.Link, now: chord.session.Now) -> bool needs { chord.limits.Source, std.sys.Clock } {
+    if std.mem.replace(mut at.stands, .None) is .Some(bytes) { link.ask(.Stand { bytes: bytes.clone() }) }
+    at.window.app.turn_limits(now)
+    let is_read = !at.window.app.limits.done.is_empty()
+    if is_read { at.window.app.settle_calls(now) }
+    send(link, mut at.window.app)
+    is_read
+}
+
+/// Hands the loop what the terminal is told of the session.
+fn Stage.tells(mut at: Stage, mut cues: cellkit.Cues) {
+    at.window.app.report()
+    for tell in std.mem.replace(mut at.window.app.tells, []) { if tell_by(tell, at.window.is_in_tmux, mut cues) is .Some(bytes) { at.stands = .Some(bytes.clone()) } }
+}
+
+/// The variable of the terminal that has the session's id, as a launcher reads it.
+const SESSION: str = "chord_session"
+
+/// Gives the bytes of a status.
+fn tell_by(tell: chord.telling.Tell, is_in_tmux: bool, mut cues: cellkit.Cues) -> Option<str> {
+    match tell {
+        .Bell => cues.notify(cellkit.notification(.Bell, "", "", is_in_tmux)),
+        .Note { text, is_titled } => cues.notify(cellkit.notification(if is_titled { .Osc777 } else { .Osc9 }, "chord", text, is_in_tmux)),
+        .Session { id } => if cellkit.user_variable(SESSION, chord.json.plain(id), is_in_tmux) is .Some(bytes) { cues.raw.push(bytes) },
+        .Record { record } => {
+            let state: cellkit.State = match record.state {
+                .Blocked { by } => .Blocked(.Some(match by { .Permission => .Permission, .Question => .Question, .Auth => .Auth })),
+                .Error => .Error,
+                .Working => .Working,
+                .Done => .Done,
+                .Idle => .Idle,
+            }
+            let status = cellkit.Status { state, app: "chord", title: record.title.clone(), message: record.message.clone() }
+            if cues.report(status) { return status.bytes() }
+        },
+    }
+    .None
+}
+
+/// Has the loop take the terminal again, where it `is_back`, and tells it.
+fn Stage.returns(mut at: Stage, is_back: bool, mut cues: cellkit.Cues) {
+    if is_back {
+        cues.back = true
+        at.window.app.lent(false)
+    }
+    at.tells(mut cues)
+}
+
+/// Of a draft whose editor is over, or never began, nothing stays when chord leaves. While it runs its file is its own.
+fn Stage.put_away(mut at: Stage, now: chord.session.Now) needs { chord.host.Disk } {
+    if at.is_lent { return }
+    if at.came.is_none() { at.came = .Some((.None, "chord is leaving")) }
+    at.edited(now)
+}
+
+/// Takes what the editor left into the draft. The one place that says when: a turn after the terminal is chord's again, so after the first
+/// frame and after a line that was typed meanwhile and not read by the editor. So what that types is replaced here, a fault of the Dart app
+/// copied. It answers nothing that came meanwhile, which it does there (CHD-763, mended here): `Window.is_kept_off`.
+fn Stage.edited(mut at: Stage, now: chord.session.Now) needs { chord.host.Disk } {
+    let .Some((code, why)) = std.mem.replace(mut at.came, .None) else { return }
+    let .Some(out) = std.mem.replace(mut at.editing, .None) else { return }
+    let left = try chord.host.Editing.back(move out, code, why)
+    match left {
+        .Ok(text) => at.window.edited(.Some(text.clone()), "", now),
+        .Err(e) => at.window.edited(.None, e.why, now),
+    }
+}
+
+/// Lets the thread tell more. Only for a batch that came: without one its next would be on its way beside another.
+fn Stage.give_back(mut at: Stage, link: chord.host.Link) {
+    if !at.has_batch { return }
+    at.has_batch = false
+    link.handled()
+}
+
+/// Each folder, and what it is with its links resolved where that is another.
+priv fn with_resolved(folders: Vec<str>) -> Vec<str> needs { chord.host.Paths } {
+    let out: Vec<str> = []
+    for folder in folders { for each in [folder.clone(), chord.host.resolved(folder)] { if !out.contains(each) { out.push(each.clone()) } } }
+    out
+}
+
+/// Where the ids of the agents of a window begin; a random number where the system has none.
+fn seed() -> u64 needs { std.sys.Random, std.sys.Clock } {
+    let bytes = std.sys.Random.bytes(8) catch { std.os.Errno { .. } => return now().wall }
+    let out: u64 = 0
+    for each in bytes { out = out << 8 | each.to_u64() }
+    out
+}
+
+/// The window from its first frame until the person quits, a signal comes or the terminal is lost; none where
+/// there was no terminal to begin with. `before` is the page it comes after, `was` the terminal's modes before chord, and `last` gets the sessions as they are left. Whoever ends the agents has heard of it before the terminal is put back.
+priv fn window(link: chord.host.Link, wake: terminal.WakeChannel, launch: chord.cli.Launch, before: Option<chord.ui.StartPage>, was: chord.host.Termios, mut last: chord.app.App) -> Option<Ended> needs { chord.limits.Source, chord.host.Paths, chord.host.Disk, chord.host.Tty, std.sys.Fs, std.sys.ProcSys, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let callers = match move admitting(link) {
+        .Ok(callers) => move callers,
+        .Err(end) => return .Some(move end),
+    }
+    let env = chord.host.Environment.now()
+    env.opens_by = chord.host.Opener.here(env)
+    let app = chord.app.App.new(env)
+    app.callers = move callers
+    let is_in_tmux = !(std.sys.Env.var("TMUX") ?? "").is_empty()
+    app.watch(launch.settings_file.clone().map({ move file => chord.notices.file_beside(file) }))
+    app.tell_of(launch.name, chord.telling.channel(launch.notif_channel, std.sys.Env.var("TERM_PROGRAM") ?? "", std.sys.Env.var("TERM") ?? "", is_in_tmux))
+    app.starts = launch.starts.clone()
+    app.settings_file = launch.settings_file.clone()
+    let _ = app.open(chord.session.Spec { agent: launch.name.clone(), command: launch.command.clone(), env: launch.env.clone(), cwd: launch.cwd.clone(), model: launch.model.clone(), effort: launch.effort.clone(), mode: launch.mode.clone(), pinned: launch.pinned.clone(), resume: launch.resume.clone(), brought: launch.brought.clone() }, now())
+    if records_folder().is_none() { app.keep_none("Bad state: HOME or XDG_STATE_HOME must be set to keep chord's state.", now()) }
+    send(link, mut app)
+    let is_plain = has_no_color()
+    let at = Stage { window: chord.ui.Window.new(move app, std.sys.Env.var("HOME"), is_plain, std.sys.Env.var("COLORFGBG") ?? "", now(), launch.theme) }
+    at.window.copies_on_select = launch.copies_on_select
+    at.window.agent_command = launch.agent_command.clone()
+    at.window.has_no_mcp = launch.has_no_mcp
+    at.window.servers = launch.servers.clone()
+    at.window.listed = launch.agents.clone()
+    if launch.starts is .Some(starts) { at.window.agents = chord.ui.agents_offered(launch.agents, starts.names(), launch.offered_agents) }
+    at.window.app.seed = seed()
+    at.window.settings_file = launch.settings_file.clone()
+    at.window.settings_shown = launch.settings_shown.clone()
+    if launch.is_vim { at.window.start_vim() }
+    at.window.is_in_tmux = is_in_tmux
+    at.window.open_splash()
+    if before is .Some(page) { at.window.follow(page) }
+    at.window.rebind(launch.keys.clone(), launch.keys_failed)
+    at.window.warn(launch.warnings)
+    at.window.bases = chord.words.Bases { folders: with_resolved(at.window.bases.folders), homes: with_resolved(at.window.bases.homes) }
+    let first = cellkit.Cues {}
+    at.tells(mut first)
+    let end = cellkit.run(mut at, tui.RunConfig { mouse: launch.mouse }, caps_of(is_plain), wake, link.news,
+        { at, cols, rows, now => at.window.fit(cols, rows, chord.ui.time(now)) },
+        { _, v, _ => v.canvas("window", width: .Fill, height: .Fill) },
+        { at, d, l, g => paint(at.window, d, l, mut g) },
+        { at, move batch, cues => {
+            at.hushes(batch, link)
+            if at.take(batch, chord.ui.time(cues.now)) { cues.quit = true }
+            at.returns(at.came.is_some(), mut cues)
+            cues.redraw = true
+            let _ = at.sends(link, chord.ui.time(cues.now))
+        } },
+        { at, ev, text, cues => {
+            let is_changed = at.window.event(ev, text, chord.ui.time(cues.now), mut cues)
+            if at.edits(chord.ui.time(cues.now)) { cues.away = true }
+            at.tells(mut cues)
+            at.sends(link, chord.ui.time(cues.now)) || is_changed
+        } },
+        { at, wheel, _ => at.window.wheel(wheel) },
+        { at => at.give_back(link) },
+        { at, now => if at.came.is_some() { .Some(0) } else { at.window.wake(chord.ui.time(now)) } },
+        { at, now, cues => {
+            let is_back = std.mem.replace(mut at.is_kept, false)
+            if at.came.is_some() { link.retakes() }
+            at.edited(chord.ui.time(now))
+            if at.window.due(chord.ui.time(now)) { cues.redraw = true }
+            at.returns(is_back, mut cues)
+            if at.sends(link, chord.ui.time(now)) { cues.redraw = true }
+        } },
+        { at => at.lend(link, was) },
+        { at, why => {
+            at.why = match why { .Quit => .Quit, .Lost => .Loss, .Failed => .Failure }
+            at.shell = chord.host.taken_over(STDIN)
+            at.window.app.hush()
+            // Requests are answered and the agents asked to end before the thread hears that chord leaves.
+            at.window.close(now())
+            send(link, mut at.window.app)
+            link.ask(.Leave { why: at.why })
+        } }, move first)
+    at.put_away(now())
+    last = std.mem.replace(mut at.window.app, chord.app.App.new(chord.host.Environment {}))
+    match end {
+        .Left { closed, .. } => .Some(Ended { why: at.why, closed, shell: at.shell, editing: if at.is_lent { at.editing.clone() } else { .None }, again: if at.why == .Quit && !at.is_told { .Some(Typed { agent_command: launch.agent_command.clone(), has_no_mcp: launch.has_no_mcp }) } else { .None } }),
+        .NoTerminal => .None,
+    }
+}
+
+priv fn paint(w: chord.ui.Window, d: tui.engine.Decl, l: tui.engine.Laid, mut g: terminal.Grid) { tui.paint_each_canvas(d, l, mut g) { _, _, g => w.paint(mut g) } }
+
+/// Hands on what the sessions want done.
+fn send(link: chord.host.Link, mut app: chord.app.App) needs { std.sys.Clock } {
+    // Ahead of the program that it lets call.
+    for each in std.mem.take(mut app.callers.out) { link.serve(each.clone()) }
+    for (session, at) in std.mem.replace(mut app.undated, []) { app.date(session, chord.host.clock_at(.Whole { n: at.to_i64() })) }
+    for each in std.mem.replace(mut app.out, []) { link.ask(each.clone()) }
+    for each in std.mem.replace(mut app.finds, []) { link.find(each.clone()) }
+    record(link, mut app)
+}
+
+priv fn record(link: chord.host.Link, mut app: chord.app.App) { for each in std.mem.replace(mut app.records, []) { link.record(each.clone()) } }
+
+/// The folder of the records; none where the environment names neither.
+priv fn records_folder() -> Option<str> needs { std.sys.Env } {
+    let .Some(dir) = chord.settings.state_home(std.sys.Env.var("XDG_STATE_HOME"), std.sys.Env.var("HOME")) else { return .None }
+    .Some(chord.settings.records_folder(dir))
+}
+
+fn now() -> chord.session.Now needs { std.sys.Clock } { chord.session.Now { ms: std.sys.Clock.now() / 1_000_000, wall: std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() } }

@@ -1,0 +1,56 @@
+/// What the agent says it has spent: the tokens of a turn, in the answer to its prompt, and what the session costs so far.
+namespace chord.session
+
+/// `is_estimated` where the amount is no figure of the agent's own but one a chord filled in, as `_meta` says.
+@derive(Eq, Show)
+pub struct Cost { pub amount: chord.json.Number, pub currency: str, pub is_estimated: bool = false }
+
+/// What an update says of the session's cost. One that does not read as a cost is none.
+pub fn Cost.of(update: std.json.DocNode) -> Option<Cost> {
+    if (text_of(update, "sessionUpdate") ?? "") != "usage_update" { return .None }
+    Cost.read(update.get("cost")?, is_filled_in(update, "cost"))
+}
+
+/// An amount in a currency.
+pub fn Cost.read(cost: std.json.DocNode, is_estimated: bool) -> Option<Cost> {
+    let amount = chord.json.number_of(cost.get("amount")?)?
+    let currency = text_of(cost, "currency") ?? ""
+    if !(amount.value() >= 0.0 && amount.value().is_finite()) || currency.is_empty() { return .None }
+    .Some(Cost { amount, currency: move currency, is_estimated })
+}
+
+/// Whether chord filled in a field of an update, which the update's `_meta` then names.
+pub fn is_filled_in(update: std.json.DocNode, field: str) -> bool {
+    let .Some(meta) = update.get("_meta") else { return false }
+    let .Some(filled) = meta.get("chord/filled") else { return false }
+    if !filled.is_array() { return false }
+    let it = filled.elems()
+    while it.next(filled) is .Some(each) { if (each.as_str() ?? "") == field { return true } }
+    false
+}
+
+/// ACP's names of the tokens a turn takes, in its order.
+@derive(Copy, Eq, Show)
+pub enum Tokens { Input, Output, CachedRead, CachedWrite, Thought, Total }
+
+priv const TOKENS: [(Tokens, str); 6] = [(.Input, "inputTokens"), (.Output, "outputTokens"), (.CachedRead, "cachedReadTokens"), (.CachedWrite, "cachedWriteTokens"), (.Thought, "thoughtTokens"), (.Total, "totalTokens")]
+
+/// The tokens in the answer to a prompt; none where it has no word of them. One the agent did not count is not there, never zero.
+pub fn tokens_of(answer: std.json.DocNode) -> Option<Vec<(Tokens, chord.json.Number)>> {
+    let usage = answer.get("usage")?
+    if usage.is_object() { .Some(tokens_read(usage)) } else { .None }
+}
+
+/// Those that ACP has a name for, in its order.
+pub fn tokens_read(usage: std.json.DocNode) -> Vec<(Tokens, chord.json.Number)> {
+    let out: Vec<(Tokens, chord.json.Number)> = []
+    for (which, name) in TOKENS { if usage.get(name) is .Some(count) { if chord.json.number_of(count) is .Some(n) { out.push((which, n)) } } }
+    out
+}
+
+/// The tokens as ACP writes them.
+pub fn written_tokens(tokens: Vec<(Tokens, chord.json.Number)>) -> str {
+    let out: Vec<str> = []
+    for (which, n) in tokens { for (each, name) in TOKENS { if each == which { out.push("\"$name\":${n.shown()}") } } }
+    "{${std.text.join(out, ",")}}"
+}

@@ -1,0 +1,22 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ ⏺ I will ask it for the tests too.
+
+ → to Agent(Find the session layer)
+   ⎿  Now find the tests that cover it.
+
+ ⏺ Both found.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+3:3-5 - - dim
+3:6-35 - - bold
+4:3-39 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

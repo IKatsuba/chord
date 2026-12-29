@@ -1,0 +1,222 @@
+/// What chord's tools answer: the value, which a session's transcript shows too, and the words the model reads, as in the Dart app's
+/// `lib/server/tools.dart`.
+namespace chord.serving
+
+/// What is known of what a runtime offers.
+@derive(Eq, Show)
+pub enum Reading {
+    Unread
+    /// It was read in vain.
+    Broken { why: str }
+    Read { offer: chord.session.Offer }
+}
+
+/// A long-lived agent of a session's.
+@derive(Eq, Show)
+pub struct ChildRow { pub id: str, pub name: str, pub runtime: str, pub model: Option<str> }
+
+@derive(Eq, Show)
+pub struct SessionRow { pub id: Option<str>, pub runtime: str, pub model: Option<str>, pub is_callers: bool, pub children: Vec<ChildRow> }
+
+/// A run that is open: its team, and its lead's name and id.
+@derive(Eq, Show)
+pub struct TeamRun { pub team: str, pub name: str, pub id: str }
+
+@derive(Eq, Show)
+pub enum Value {
+    /// Runtimes by their names, with what each offers.
+    Agents { rows: Vec<(str, Reading)> }
+    /// A runtime was asked for that chord does not know.
+    NoRuntime { name: str }
+    Budgets { budgets: chord.budgets.Budgets }
+    Sessions { rows: Vec<SessionRow> }
+    /// The team files, each with its problem if it has one, and the runs that are open, in the order they are listed in.
+    Teams { found: Vec<chord.teams.Found>, runs: Vec<TeamRun> }
+    /// An agent or a task started, on `effort`; `note` says why it is not on the one asked for. An agent of a team has the `mode` of its file, a
+    /// lead its `team` too, and that of a run with a selection the `receipt`.
+    Started { id: str, name: str, runtime: str, model: Option<str>, effort: Option<str>, note: Option<str>, mode: Option<str> = .None, team: Option<str> = .None, receipt: Option<str> = .None }
+    /// A run with a selection whose lead was opened and did not get its job. Its `receipt`, and that of `Started`, is JSON.
+    LaunchRefused { why: str, id: str, receipt: str }
+    /// `to` is none where it went to the one that started the sender.
+    Delivered { is_queued: bool, to: Option<str> }
+    Closed { name: str }
+    /// A task that had already ended.
+    Ended { name: str }
+    /// `dropped` says which messages were lost with it.
+    Cleared { name: str, id: str, dropped: Option<str> }
+    /// What a read of the settings answers, and what its row says of the two files.
+    Settings { told: chord.settings.Told }
+    /// Of a change, asked about or not needed: what became of it, as JSON.
+    Changed { json: str }
+    /// What came of a team that was proposed, as JSON and as the agent reads it.
+    Proposed { json: str, words: str }
+    /// A monitor started.
+    Watching { id: str, description: str, timeout_ms: u64 }
+    /// A monitor stopped, after `ran` ms.
+    Unwatched { id: str, description: str, events: u64, ran: u64 }
+    Monitors { rows: Vec<MonitorRow> }
+    Refused { why: str }
+}
+
+/// A monitor that runs, and how long by now.
+@derive(Eq, Show)
+pub struct MonitorRow { pub monitor: chord.background.Monitor, pub ran: u64 }
+
+/// What `get_budgets` says where its caller gave it up.
+pub const NO_LIMITS: str = "The limits could not be read."
+
+/// What a fork is told of a tool that opens or closes agents.
+const NOT_FROM_A_FORK: str = "This tool works only from main and its agents, not from a fork."
+
+/// What a call is answered without the window being asked, if anything: a fork is offered the tools that open and close agents, but has none of its
+/// own, and that of the settings, which are main's to change. It is an answer as any other, so the fork's transcript shows it. A run with a selection takes nothing beside it that it does not know.
+pub fn answer_unasked(role: Role, call: Call) -> Option<Value> {
+    if role == .Fork && call is .OpenAgent { .. } | .RunTeam { .. } | .ProposeTeam | .Settings { .. } | .CloseAgent { .. } | .ClearAgent { .. } { return .Some(.Refused { why: NOT_FROM_A_FORK }) }
+    if call is .RunTeam { has_selection: true, has_more: true, .. } { return .Some(.Refused { why: chord.selection.INVALID }) }
+    .None
+}
+
+/// The value, as JSON on one line.
+pub fn Value.json(value: Value) -> str {
+    match value {
+        .Agents { rows } => {
+            let all = [agent_row(name, reading) for (name, reading) in rows]
+            "{\"agents\":[${std.text.join(all, ",")}]}"
+        },
+        .NoRuntime { name } => "{\"agents\":[${noted(name, "chord knows no runtime named $name; list_agents without an agent names every one")}]}",
+        .Budgets { budgets } => budgets.json(),
+        .Sessions { rows } => {
+            let all = [session_row(row) for row in rows]
+            "{\"sessions\":[${std.text.join(all, ",")}]}"
+        },
+        .Teams { found, runs } => {
+            let open = ["{\"team\":${text(each.team)},\"name\":${text(each.name)},\"id\":${text(each.id)}}" for each in runs]
+            let all = [team_row(each, runs) for each in found]
+            "{\"runs\":[${std.text.join(open, ",")}],\"teams\":[${std.text.join(all, ",")}]}"
+        },
+        .LaunchRefused { why, id, receipt } => "{\"error\":${text(why)},\"id\":${text(id)},\"receipt\":$receipt}",
+        .Started { id, name, runtime, model, effort, note, mode, team, receipt } => "{\"id\":${text(id)},\"name\":${text(name)},\"agent\":${text(runtime)}${member("model", model)}${member("mode", mode)}${member("team", team)}${member("effort", effort)}${member("note", note)}${if receipt is .Some(its) { ",\"receipt\":$its" } else { "" }}}",
+        .Delivered { is_queued, to } => "{\"delivered\":\"${if is_queued { "queued" } else { "sent" }}\"${member("to", to)}}",
+        .Closed { name } => "{\"closed\":${text(name)}}",
+        .Ended { name } => "{\"ended\":${text(name)}}",
+        .Cleared { name, id, dropped } => "{\"cleared\":${text(name)},\"id\":${text(id)}${member("dropped", dropped)}}",
+        .Settings { told } => told.json.clone(),
+        .Changed { json } | .Proposed { json, .. } => json.clone(),
+        .Watching { id, description, timeout_ms } => "{\"id\":${text(id)},\"description\":${text(description)},\"timeout_ms\":$timeout_ms}",
+        .Unwatched { id, description, events, ran } => "{\"id\":${text(id)},\"description\":${text(description)},\"events\":$events,\"ran_ms\":$ran}",
+        .Monitors { rows } => {
+            let all = ["{\"id\":${text(each.monitor.id)},\"description\":${text(each.monitor.description)},\"command\":${text(each.monitor.command)},\"started_at\":\"${chord.budgets.iso(each.monitor.wall.to_i64())}\",\"events\":${each.monitor.events},\"timeout_ms\":${each.monitor.timeout_ms}}" for each in rows]
+            "{\"monitors\":[${std.text.join(all, ",")}]}"
+        },
+        .Refused { why } => "{\"error\":${text(why)}}",
+    }
+}
+
+/// What the model reads.
+pub fn Value.words(value: Value) -> str {
+    match value {
+        .Ended { name } => "$name has already ended",
+        .Cleared { name, id, dropped } => "$name (id $id) has a fresh session; it knows nothing of earlier turns.${if dropped is .Some(which) { " $which" } else { "" }}",
+        .Refused { why } => why.clone(),
+        .Proposed { words, .. } => words.clone(),
+        .Watching { id, description, timeout_ms } => "Started monitor $id ($description); it times out in ${chord.background.stretch(timeout_ms)}. Its output does not come in this answer: each batch of lines (up to ${chord.monitors.EVENT_LINES}, gathered over ${chord.monitors.BATCH_MS} ms) reaches you later as a message from \"$description · monitor\", and so does its end. Keep working. stop_monitor with id \"$id\" stops it.",
+        .Unwatched { id, description, events, ran } => "Stopped $id ($description) after ${chord.words.elapsed(ran)} and ${events_said(events)}.",
+        .Monitors { rows } => {
+            if rows.is_empty() { return "No monitors running" }
+            // Of the time its first word alone.
+            let all = ["${each.monitor.id} ${each.monitor.description} (${chord.words.elapsed(each.ran).split(" ")[0]}, ${events_said(each.monitor.events)})" for each in rows]
+            "${rows.len()} running: ${std.text.join(all, ", ")}"
+        },
+        _ => {
+            let json = value.json()
+            let doc = chord.json.read(json) catch { std.json.Bad { .. } => return json }
+            chord.json.indented(doc.root(), std.u64.MAX) ?? json
+        },
+    }
+}
+
+priv fn events_said(n: u64) -> str { if n == 0 { "no events" } else { chord.words.counted(n, "event") } }
+
+/// `a, b and c`.
+pub fn all_of(names: Vec<str>) -> str {
+    if names.len() < 2 { return std.text.join(names, "") }
+    "${std.text.join(names.slice(0, names.len() - 1), ", ")} and ${names[names.len() - 1]}"
+}
+
+/// What a clear says of the messages it lost, by who sent them, each named once; none where none was.
+pub fn dropped(senders: Vec<str>) -> Option<str> {
+    if senders.is_empty() { return .None }
+    let names: Vec<str> = []
+    for each in senders { if !names.contains(each) { names.push(each.clone()) } }
+    let n = senders.len()
+    .Some("$n queued ${if n == 1 { "message" } else { "messages" }} from ${all_of(names)} ${if n == 1 { "was" } else { "were" }} not delivered.")
+}
+
+/// The value again, beside words that are not it, or "". That of a run with a selection stands there too, as the Dart app has it.
+priv fn Value.beside(value: Value) -> str { if value is .Closed { .. } | .Proposed { .. } | .Ended { .. } | .Cleared { .. } | .Watching { .. } | .Unwatched { .. } | .Monitors { .. } | .LaunchRefused { .. } | .Started { receipt: .Some(_), .. } { value.json() } else { "" } }
+
+/// The answer to the call `id` of a session.
+pub fn Value.answer(value: Value, session: str, id: str) -> Answer { served(session, id, value.words(), value is .Refused { .. } | .LaunchRefused { .. }, value.beside()) }
+
+priv fn text(s: str) -> str { chord.json.encoded(s) }
+
+/// A member behind others, if it is there.
+priv fn member(key: str, its: Option<str>) -> str { if its is .Some(s) { ",\"$key\":${text(s)}" } else { "" } }
+
+priv fn or_null(its: Option<str>) -> str { if its is .Some(s) { text(s) } else { "null" } }
+
+priv fn noted(name: str, note: str) -> str { "{\"name\":${text(name)},\"note\":${text(note)}}" }
+
+priv fn named(id: str, name: str) -> str { "{\"id\":${text(id)},\"name\":${text(name)}}" }
+
+priv fn agent_row(name: str, reading: Reading) -> str {
+    match reading {
+        .Unread => noted(name, "models and modes not read yet; list_agents with agent \"$name\" reads them"),
+        .Broken { why } => noted(name, "models and modes could not be read: $why"),
+        .Read { offer } => {
+            let models = offer.models()
+            let current: Option<str> = if models is .Some(its) { its.current.clone() } else { .None }
+            let efforts = offer.efforts()
+            let listed = ""
+            let known = ""
+            if efforts is .Some(its) {
+                let each = std.text.join([named(one.value, one.name) for one in its.available], ",")
+                known = ",\"efforts\":[$each]"
+                listed = text(its.current)
+            }
+            // Each model has efforts of its own: these are of the one they were read on. They stand alone only where no model is named.
+            let on_model = false
+            let rows: Vec<str> = []
+            if models is .Some(its) {
+                for model in its.available {
+                    let is_it = !known.is_empty() && current == .Some(model.id.clone())
+                    if is_it { on_model = true }
+                    rows.push("{\"id\":${text(model.id)},\"name\":${text(model.name)}${if is_it { "$known,\"effort\":$listed" } else { "" }}}")
+                }
+            }
+            let modes = offer.modes_offered()
+            let mode: Option<str> = (try offer.mode()).ok() ?? .None
+            let modes_said = if modes.is_empty() { "" } else { ",\"modes\":[${std.text.join([named(one.id, one.name) for one in modes], ",")}]${member("currentMode", mode)}" }
+            "{\"name\":${text(name)},\"models\":[${std.text.join(rows, ",")}]${member("current", current)}$modes_said${if known.is_empty() || on_model { "" } else { "$known,\"currentEffort\":$listed" }}}"
+        },
+    }
+}
+
+priv fn team_row(it: chord.teams.Found, runs: Vec<TeamRun>) -> str {
+    match it.held {
+        .Broken { why } => "{\"name\":${text(it.name)},\"problem\":${text("$why; it cannot run until its file is fixed")}}",
+        .Sound { team } => {
+            let lead = team.lead
+            let members = ["{\"name\":${text(each.name)},${team_agent(each.agent, each.model, each.effort, each.mode, .Some(each.instructions.clone()))},\"role\":${text(each.role)}}" for each in team.members]
+            let own = [text(each.name) for each in runs if each.team == it.name]
+            "{\"name\":${text(it.name)},\"description\":${text(team.description)},\"body\":${text(team.body)},\"lead\":{${team_agent(lead.agent, lead.model, lead.effort, lead.mode, lead.instructions)}},\"members\":[${std.text.join(members, ",")}],\"runs\":[${std.text.join(own, ",")}]}"
+        },
+    }
+}
+
+priv fn team_agent(agent: str, model: Option<str>, effort: Option<str>, mode: Option<str>, instructions: Option<str>) -> str { "\"agent\":${text(agent)}${member("model", model)}${member("effort", effort)}${member("mode", mode)}${member("instructions", instructions)}" }
+
+priv fn session_row(row: SessionRow) -> str {
+    let children = std.text.join(["{\"id\":${text(each.id)},\"name\":${text(each.name)},\"runtime\":${text(each.runtime)},\"model\":${or_null(each.model)}}" for each in row.children], ",")
+    "{\"id\":${or_null(row.id)},\"runtime\":${text(row.runtime)},\"model\":${or_null(row.model)}${if row.is_callers { ",\"you\":true" } else { "" }}${if children.is_empty() { "" } else { ",\"agents\":[$children]" }}}"
+}

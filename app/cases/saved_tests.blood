@@ -1,0 +1,105 @@
+namespace chord.app.cases
+
+/// What we leave of a settings file one key is saved in.
+fn saved(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, chord.host.Disk, std.sys.Clock, std.sys.Process } fails { std.json.Bad, std.sys.IoError, std.os.Errno } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        let dir = std.r#test.TempDir.with_prefix("chord-cases-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let doc = chord.json.read(line)?
+        let it = doc.root()
+        let folder = "$root/config/chord"
+        let file = "$folder/settings.json"
+        make_saved(it, root, folder, file)?
+        let is_file = it.get("hex").is_some() && word_of(it, "is").is_empty() && !(word_of(it, "dir") is "none" | "file")
+        let mode = if it.get("mode").is_some() { word_of(it, "mode") } else if is_file { "644" } else { "" }
+        let around = word_of(it, "dir")
+        let own: i32 = if mode.is_empty() { -1 } else { fd_of(file)? }
+        defer shut(own)
+        let above: i32 = if around is "" | "none" | "file" { -1 } else { fd_of(folder)? }
+        defer shut(above)
+        allow(own, mode)?
+        allow(above, around)?
+        let keys: Vec<str> = []
+        if it.get("path") is .Some(path) { for i in 0..path.len() { if path.at(i) is .Some(key) { keys.push(key.as_str() ?? "") } } }
+        let change: chord.settings.Change = if it.get("set") is .Some(value) { .Set { value: value.as_str() ?? "" } } else { .Remove }
+        let why = chord.host.save_setting(if it.get("home").is_some() { .None } else { .Some(file.clone()) }, keys, change)
+        out.push("case $n\n")
+        out.push(if why is .Some(words) { "not saved: ${chord.json.encoded(unnumbered(words).replace(root, "/root"))}\n" } else { "saved\n" })
+        allow(above, "755")?
+        for top in ["config", "else"] {
+            if !std.sys.Fs.exists("$root/$top")? { continue }
+            let all: Vec<str> = []
+            below("$root/$top", mut all)?
+            all.sort()
+            for each in all { left(mut out, each, root, own)? }
+        }
+    }
+    out
+}
+
+/// Rights are given and taken through what was opened before, as nothing opens a file without them. -1 is none.
+priv fn fd_of(path: str) -> i32 needs { std.os.Libc } fails { std.os.Errno } { std.os.into_raw(move std.os.open(path, std.os.O_RDONLY, 0)?) }
+
+priv fn allow(fd: i32, mode: str) needs { std.os.Libc } fails { std.os.Errno } {
+    if fd < 0 { return }
+    let bits: u32 = 0
+    for c in mode.chars() { bits = bits * 8 + (c - '0') }
+    std.os.fchmod(fd, bits)?
+}
+
+priv fn shut(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
+
+/// The time and the process in a name are any.
+priv fn unnumbered(words: str) -> str {
+    let parts = words.split(".tmp")
+    for i in 0..parts.len() - 1 {
+        let from = parts[i].len()
+        while from > 0 && (parts[i].byte(from - 1) == '.' || parts[i].byte(from - 1) >= '0' && parts[i].byte(from - 1) <= '9') { from -= 1 }
+        if from < parts[i].len() { parts[i] = "${parts[i][..from]}.N" }
+    }
+    std.text.join(parts, ".tmp")
+}
+
+priv fn make_saved(it: std.json.DocNode, root: str, folder: str, file: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Fs.make_dir_all("$root/config")?
+    let around = word_of(it, "dir")
+    if around == "none" { return }
+    if around == "file" { return std.sys.Fs.write(folder, std.bytes.of_str("no folder"))? }
+    std.sys.Fs.make_dir_all(folder)?
+    let held = bytes(word_of(it, "hex"))
+    match word_of(it, "is") {
+        "folder" => std.sys.Fs.make_dir_all(file)?,
+        "loop" => std.os.symlink(file, file)?,
+        "dangling" => std.os.symlink("$root/else/target.json", file)?,
+        _ => if it.get("hex").is_some() { std.sys.Fs.write(file, held)? },
+    }
+}
+
+priv fn below(at: str, mut all: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for each in std.sys.Fs.list(at)? {
+        all.push("$at/${each.name}")
+        if each.kind == .Dir { below("$at/${each.name}", mut all)? }
+    }
+}
+
+/// Its kind, its rights, and what is in it.
+priv fn left(mut out: str, path: str, root: str, own: i32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let name = path.replace(root, "/root")
+    let st = std.sys.Fs.stat(path)?
+    let mode = "${st.mode >> 6 & 7}${st.mode >> 3 & 7}${st.mode & 7}"
+    let shown = if mode == "000" { "0" } else { mode }
+    if st.kind == .Symlink { out.push("$name link\n") } else if st.kind == .Dir { out.push("$name folder $shown\n") } else {
+        if st.mode & 0o400 == 0 { allow(own, "600")? }
+        let text = ""
+        for b in std.sys.Fs.read(path)? { std.text.push_scalar(mut text, b.to_u32()) }
+        out.push("$name $shown ${chord.json.encoded(text)}\n")
+    }
+}
+
+test "settings that are saved" {
+    provide { std.sys.Host, std.os.Libc, chord.host.Disk.Live } { check_answers("saved", saved(cases_of("saved")?)?)? }
+}

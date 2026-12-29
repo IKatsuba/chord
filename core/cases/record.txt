@@ -1,0 +1,443 @@
+case 1
+ line "<bash-input>partial"
+ asides "<bash-input>printf 界</bash-input>\n<bash-stdout>é😀\n… output cut</bash-stdout><bash-stderr>… output cut</bash-stderr>\n\n<bash-input>partial"
+ ran "printf 界" "é😀" "… output cut" 0 false null true
+ rest "<bash-input>partial"
+case 2
+ version 2
+ left out
+ other "future"
+ {"type":"future","nested":{"k":true}}
+ opened 3
+ {"type":"opened","at":3}
+case 3
+ line "é😀"
+ asides "<team name=\"ship\" role=\"member\" member=\"qa\">\n界\n</team>\n<message from=\"x · y · failed\" monitor=\"m\">\né😀\n</message>"
+ message "é😀"
+ from {"name":"x","monitor":{"id":"m"}}
+ team "ship" "qa" "界"
+ rest "<team name=\"ship\" role=\"member\" member=\"qa\">\n界\n</team>\n<message from=\"x · y · failed\" monitor=\"m\">\né😀\n</message>"
+case 4
+ left out
+ left out
+ update "t" {"_meta":{"kept":[1,null]}} null unknown false false
+ {"type":"update","turnId":"t","update":{"_meta":{"kept":[1,null]}},"at":null,"subagentId":1}
+case 5
+ title "a   b 界"
+case 6
+ line "ignored"
+ asides ""
+ message "ignored"
+ from {"name":"chord"}
+ team none
+ rest "<message from=\"chord\">\nignored\n</message>\n\n<message from=\"chord\">\nignored\n</message>\n\n"
+case 7
+ closed "é"
+ {"type":"closed","agent":"é"}
+ ran " " {"tool":"spawn_task","input":{}}
+ {"type":"ran","turnId":" ","call":{"tool":"spawn_task","input":{}}}
+ opened 0
+ {"type":"opened","at":0,"later":{"b":1,"a":2.5}}
+ asked "" {"id":"f","message":"m","mode":"form"}
+ {"type":"asked","turnId":"","wait":{"id":"f","message":"m","mode":"form"}}
+ state
+ {"type":"state","model":"word é","options":{"model":"m","n":1.0}}
+case 8
+ disconnected 0
+ {"type":"disconnected","at":0}
+ result "" completed "end_turn"
+ {"type":"result","turnId":"","result":{"status":"completed","stopReason":"end_turn"}}
+ update " " {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}} 1000.0 "a" false true
+ {"type":"update","turnId":" ","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}},"subagentId":"a","at":1000.0,"remote":true}
+ forked "\u0000" "&quot;\\😀" 0
+ {"type":"forked","turnId":"\u0000","from":"&quot;\\😀","at":0}
+ renamed "漢  " -0.0 false
+ {"type":"renamed","title":"漢  ","at":-0.0}
+ plan_answered " · \n" "é\ude00" {"type":"accepted"}
+ {"type":"plan_answered","turnId":" · \n","id":"é\ude00","answer":{"type":"accepted"}}
+case 9
+ line "<bash-status>unfinished"
+ asides "<bash-input>printf 界</bash-input>\n<bash-stdout>é😀\n… output cut</bash-stdout><bash-stderr>… output cut</bash-stderr><bash-status>Exit code -2147483648</bash-status>\n\n<bash-input>printf 界</bash-input>\n<bash-stdout>é😀\n… output cut</bash-stdout><bash-stderr>… output cut</bash-stderr><bash-status>unfinished"
+ ran "printf 界" "é😀" "… output cut" -2147483648 false null true
+ ran "printf 界" "é😀" "… output cut" 0 false null true
+ rest "<bash-status>unfinished"
+case 10
+ renamed "�" 0 false
+ {"type":"renamed","title":"�","at":0}
+case 11
+ disconnected 1.5
+ {"type":"disconnected","at":1.5}
+ self_started "a" null
+ {"type":"self_started","turnId":"a"}
+ plan_asked "\ude00a&quot;" {"id":"p","agent":"cursor","toolCallId":"c","plan":"# P","name":"n","overview":"o","todos":[{"id":"1","content":"c","status":"pending"},{"id":"2","content":"c","status":"cancelled"}],"phases":[{"name":"x","todos":[]}]}
+ {"type":"plan_asked","turnId":"\ude00a&quot;","wait":{"id":"p","agent":"cursor","toolCallId":"c","plan":"# P","name":"n","overview":"o","todos":[{"id":"1","content":"c","status":"pending"},{"id":"2","content":"c","status":"cancelled"}],"phases":[{"name":"x","todos":[]}]}}
+ renamed "/ " -0.0 false
+ {"type":"renamed","title":"/ ","at":-0.0,"pending":false}
+case 12
+ cancel " 😀漢" 1000.0
+ {"type":"cancel","turnId":" 😀漢","at":1000.0}
+ asked "\ude00" {"id":"f","message":"m","mode":"form","schema":{"type":"object"}}
+ {"type":"asked","turnId":"\ude00","wait":{"id":"f","message":"m","mode":"form","schema":{"type":"object"}}}
+ usage "  "
+ {"type":"usage","turnId":"  ","usage":{},"cost":{}}
+ self_started "é    " {}
+ {"type":"self_started","turnId":"é    ","from":{}}
+case 13
+ line " \ude00"
+ asides "<message from=\"a &quot;b&quot; · claude · report\">\n \ude00\n</message>"
+ message " \ude00"
+ from {"name":"a \"b\"","runtime":"claude","note":"report"}
+ team none
+ rest "<message from=\"a &quot;b&quot; · claude · report\">\n \ude00\n</message>"
+case 14
+ session "\\😀 " "  /" "\u0000" 0 "" null "\ud83d · " "\ude00\u001b[1m " ""
+ {"type":"session","version":1,"sessionId":"\\😀 ","agent":"  /","cwd":"\u0000","at":0,"parent":"","task":"\ud83d · ","id":"\ude00\u001b[1m ","team":""}
+ closed "😀"
+ {"type":"closed","agent":"😀"}
+ session " \"" "é\u0000" "\u0000" 1.5 "" null " \ude00" "é\n" null
+ {"type":"session","version":1,"sessionId":" \"","agent":"é\u0000","cwd":"\u0000","at":1.5,"parent":"","task":" \ude00","id":"é\n","later":{"b":1,"a":2.5}}
+ served "/" {"tool":"send_message","input":{}} null
+ {"type":"served","turnId":"/","call":{"tool":"send_message","input":{}},"later":{"b":1,"a":2.5}}
+ result "a&quot;" failed "no" null
+ {"type":"result","turnId":"a&quot;","result":{"status":"failed","error":{"message":"no","code":null}}}
+case 15
+ renamed "\ud83d" 1.5 true
+ {"type":"renamed","title":"\ud83d","at":1.5,"pending":true}
+ prompt " · /" "\r\n😀" 1000.0 1766570000000 "   · "
+ {"type":"prompt","turnId":" · /","at":1766570000000,"prompt":"\r\n😀","images":1000.0,"into":"   · "}
+ other "later"
+ {"type":"later","at":-0.0}
+ prompt "a \n" "a" 1766570000000 1.5 "\\"
+ {"type":"prompt","turnId":"a \n","at":1.5,"prompt":"a","images":1766570000000,"into":"\\","from":{},"links":{"model":"m","n":1.0}}
+ ran "\\" {"tool":"settings","input":{}}
+ {"type":"ran","turnId":"\\","call":{"tool":"settings","input":{}}}
+case 16
+ line "<team name=\"ship\" role=\"lead\"> You lead. </team> <message from=\"main\"> 漢/ </message>"
+ asides "<team name=\"ship\" role=\"lead\">\nYou lead.\n</team>\n<message from=\"main\">\r\n漢/\n</message>"
+ rest "<team name=\"ship\" role=\"lead\">\nYou lead.\n</team>\n<message from=\"main\">\r\n漢/\n</message>"
+case 17
+ line "word "
+ asides "<bash-input> x  y </bash-input>\n<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr><bash-status>Stopped by the user</bash-status>\n<bash-input> x  y </bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr><bash-status>Exit code -9</bash-status>\n\nword "
+ ran " x  y " "out" "err" null true null false
+ ran " x  y " "" "" -9 false null false
+ rest "word "
+case 18
+ served " · 漢" {"tool":"list_sessions","input":{}} " "
+ {"type":"served","turnId":" · 漢","call":{"tool":"list_sessions","input":{}},"subagentId":" "}
+ state
+ {"type":"state","model":" \n&quot;","mode":"漢","options":{}}
+ answered "" "\t\u0000" {"type":"accepted","content":5}
+ {"type":"answered","turnId":"","id":"\t\u0000","answer":{"type":"accepted","content":5}}
+case 19
+ plan_asked "" {"id":"p","agent":"grok","toolCallId":"c","planContent":"x","plan":null}
+ {"type":"plan_asked","turnId":"","wait":{"id":"p","agent":"grok","toolCallId":"c","planContent":"x","plan":null}}
+ session "" "  " "&quot;" 1766570000000 null null null "&quot; \t" "\u001b[1m\n"
+ {"type":"session","version":1,"sessionId":"","agent":"  ","cwd":"&quot;","at":1766570000000,"id":"&quot; \t","team":"\u001b[1m\n"}
+ opened 0
+ {"type":"opened","at":0}
+ plan_asked "&quot;" {"id":"p","agent":"grok","toolCallId":"c","plan":"# P"}
+ {"type":"plan_asked","turnId":"&quot;","wait":{"id":"p","agent":"grok","toolCallId":"c","plan":"# P"}}
+case 20
+ update "" {"sessionUpdate":"now"} null null true true
+ {"type":"update","turnId":"","update":{"sessionUpdate":"now"},"unasked":true,"remote":true}
+case 21
+ line " · "
+ asides "<bash-input>echo </bash-input></bash-input>\n<bash-stdout>… output cut</bash-stdout><bash-stderr>err</bash-stderr><bash-status>Error: cannot start</bash-status>\n<bash-input>ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr><bash-stderr></bash-stderr><bash-status>Exit code 1\n</bash-status>\n\n · "
+ ran "echo </bash-input>" "… output cut" "err" null false "cannot start" false
+ ran "ls" "" "<bash-stderr>" null false "Exit code 1\n" false
+ rest " · "
+case 22
+ update " " {} 1000.0 "" false false
+ {"type":"update","turnId":" ","update":{},"subagentId":"","at":1000.0,"remote":false}
+ self_started "" {"model":"m","n":1.0}
+ {"type":"self_started","turnId":"","from":{"model":"m","n":1.0}}
+ renamed "" 0 false
+ {"type":"renamed","title":"","at":0,"later":{"b":1,"a":2.5}}
+ opened -0.0
+ {"type":"opened","at":-0.0}
+case 23
+ disconnected 1.2345678901234568e+29
+ {"type":"disconnected","at":1.2345678901234568e+29}
+ session "&quot;" "漢word \ud83d" "" 1000.0 null null "" null null
+ {"type":"session","version":1.0,"sessionId":"&quot;","agent":"漢word \ud83d","cwd":"","at":1000.0,"task":"","later":{"b":1,"a":2.5}}
+ stopping "\u0000" false
+ {"type":"stopping","subagentId":"\u0000","stopping":false}
+ prompt "\\" " · &quot;" 1000.0 1000.0 null
+ {"type":"prompt","turnId":"\\","at":1000.0,"prompt":" · &quot;","images":1000.0,"links":{}}
+ asked " " {"id":"f","message":"m","mode":"form"}
+ {"type":"asked","turnId":" ","wait":{"id":"f","message":"m","mode":"form"},"later":{"b":1,"a":2.5}}
+ other "later"
+ {"type":"later","at":0}
+case 24
+ update "&quot;\\" {} null "é😀\"" false true
+ {"type":"update","turnId":"&quot;\\","update":{},"subagentId":"é😀\"","remote":true}
+ cancel "" -0.0
+ {"type":"cancel","turnId":"","at":-0.0}
+ forked "😀  " "" 1.5
+ {"type":"forked","turnId":"😀  ","from":"","at":1.5,"later":{"b":1,"a":2.5}}
+ update "\u0000" {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}} null null true false
+ {"type":"update","turnId":"\u0000","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}},"unasked":true,"remote":false}
+ usage "\u0000"
+ {"type":"usage","turnId":"\u0000","usage":{"model":"m","n":1.0}}
+case 25
+ answered "word  " "\ud83d" {"type":"accepted"}
+ {"type":"answered","turnId":"word  ","id":"\ud83d","answer":{"type":"accepted"}}
+ asked "a · " {"id":"f","message":"m","mode":"url","url":"https://x"}
+ {"type":"asked","turnId":"a · ","wait":{"id":"f","message":"m","mode":"url","url":"https://x"},"later":{"b":1,"a":2.5}}
+ answered "\n\r\n" "  " {"type":"accepted","content":{"a":1}}
+ {"type":"answered","turnId":"\n\r\n","id":"  ","answer":{"type":"accepted","content":{"a":1}}}
+case 26
+ line "word </message> <message from=\"tail log\" monitor=\"m&quot;1\"> \u0000"
+ asides "<message from=\" · \">\nword  \n</message>\n\n<message from=\"tail log\" monitor=\"m&quot;1\">\n\u0000\n</message>"
+ message "word  \n</message>\n\n<message from=\"tail log\" monitor=\"m&quot;1\">\n\u0000"
+ from {"name":"","runtime":""}
+ team none
+ rest "<message from=\" · \">\nword  \n</message>\n\n<message from=\"tail log\" monitor=\"m&quot;1\">\n\u0000\n</message>"
+case 27
+ update "  " {"sessionUpdate":"now"} null null false true
+ {"type":"update","turnId":"  ","update":{"sessionUpdate":"now"},"remote":true}
+ answered "" "word    " {"type":"cancelled"}
+ {"type":"answered","turnId":"","id":"word    ","answer":{"type":"cancelled"}}
+ result "/" failed "no" null
+ {"type":"result","turnId":"/","result":{"status":"failed","error":{"message":"no","signIn":{"message":"m","ways":[]}}}}
+ plan_answered "\t﻿ " "" {"type":"withdrawn"}
+ {"type":"plan_answered","turnId":"\t﻿ ","id":"","answer":{"type":"withdrawn"}}
+case 28
+ ran "\ud83d\r\n" {"tool":"run_team","input":{}}
+ {"type":"ran","turnId":"\ud83d\r\n","call":{"tool":"run_team","input":{}}}
+ ran " · &quot;" {"tool":"list_monitors","input":{}}
+ {"type":"ran","turnId":" · &quot;","call":{"tool":"list_monitors","input":{}}}
+ ran "  " {"tool":"spawn_task","input":{"name":"n"},"answer":{"id":"1"},"task":"t","queued":true,"asked":"a","pending":true}
+ {"type":"ran","turnId":"  ","call":{"tool":"spawn_task","input":{"name":"n"},"answer":{"id":"1"},"task":"t","queued":true,"asked":"a","pending":true}}
+ left out
+ left out
+ left out
+ ran "s" {"tool":"settings","input":{}}
+ {"type":"ran","turnId":"s","call":{"tool":"settings","input":{}}}
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+ ran "\n" {"tool":"list_agents","input":{}}
+ {"type":"ran","turnId":"\n","call":{"tool":"list_agents","input":{}}}
+ ran "漢\t\t" {"tool":"get_budgets","input":{}}
+ {"type":"ran","turnId":"漢\t\t","call":{"tool":"get_budgets","input":{}}}
+ ran "word \n " {"tool":"list_sessions","input":{}}
+ {"type":"ran","turnId":"word \n ","call":{"tool":"list_sessions","input":{}},"later":{"b":1,"a":2.5}}
+ ran "" {"tool":"list_teams","input":{}}
+ {"type":"ran","turnId":"","call":{"tool":"list_teams","input":{}}}
+ ran "" {"tool":"spawn_task","input":{}}
+ {"type":"ran","turnId":"","call":{"tool":"spawn_task","input":{}}}
+ ran "&quot;" {"tool":"open_agent","input":{}}
+ {"type":"ran","turnId":"&quot;","call":{"tool":"open_agent","input":{}}}
+ ran "/ \"" {"tool":"run_team","input":{}}
+ {"type":"ran","turnId":"/ \"","call":{"tool":"run_team","input":{}}}
+ ran "😀\u0000" {"tool":"propose_team","input":{}}
+ {"type":"ran","turnId":"😀\u0000","call":{"tool":"propose_team","input":{}}}
+ ran "\u001b[1m" {"tool":"settings","input":{}}
+ {"type":"ran","turnId":"\u001b[1m","call":{"tool":"settings","input":{}},"later":{"b":1,"a":2.5}}
+ ran "" {"tool":"send_message","input":{}}
+ {"type":"ran","turnId":"","call":{"tool":"send_message","input":{}}}
+ ran "﻿" {"tool":"close_agent","input":{}}
+ {"type":"ran","turnId":"﻿","call":{"tool":"close_agent","input":{}}}
+ ran " " {"tool":"clear_agent","input":{}}
+ {"type":"ran","turnId":" ","call":{"tool":"clear_agent","input":{}},"later":{"b":1,"a":2.5}}
+ ran "" {"tool":"monitor","input":{}}
+ {"type":"ran","turnId":"","call":{"tool":"monitor","input":{}}}
+ ran "&quot;\r\n" {"tool":"stop_monitor","input":{}}
+ {"type":"ran","turnId":"&quot;\r\n","call":{"tool":"stop_monitor","input":{}}}
+ ran " · é\ude00" {"tool":"list_monitors","input":{}}
+ {"type":"ran","turnId":" · é\ude00","call":{"tool":"list_monitors","input":{}}}
+ ran "\\" {"tool":"spawn_task","input":{"name":"n"},"answer":{"id":"1"},"task":"t","queued":true,"asked":"a","pending":true}
+ {"type":"ran","turnId":"\\","call":{"tool":"spawn_task","input":{"name":"n"},"answer":{"id":"1"},"task":"t","queued":true,"asked":"a","pending":true}}
+ ran "" {"tool":"settings","input":{},"error":"no","settingsFiles":{"user":"u","project":"p"}}
+ {"type":"ran","turnId":"","call":{"tool":"settings","input":{},"error":"no","settingsFiles":{"user":"u","project":"p"}}}
+ left out
+ left out
+ left out
+ left out
+ left out
+ left out
+case 29
+ renamed "\u001b[1m" 1766570000000 false
+ {"type":"renamed","title":"\u001b[1m","at":1766570000000,"pending":false}
+ answered "\u001b[1m" "" {"type":"accepted"}
+ {"type":"answered","turnId":"\u001b[1m","id":"","answer":{"type":"accepted"}}
+ session "\r\n" "\"" "" -0.0 "﻿a" "\\\u0000" null "a😀" "é﻿é"
+ {"type":"session","version":1,"sessionId":"\r\n","agent":"\"","cwd":"","at":-0.0,"parent":"﻿a","name":"\\\u0000","id":"a😀","team":"é﻿é"}
+ usage "\\"
+ {"type":"usage","turnId":"\\","usage":{"model":"m","n":1.0}}
+ answered "a" "" {"type":"declined"}
+ {"type":"answered","turnId":"a","id":"","answer":{"type":"declined"}}
+ other "later"
+ {"type":"later","at":-0.0,"later":{"b":1,"a":2.5}}
+case 30
+ cancel "😀word " 1.2345678901234568e+29
+ {"type":"cancel","turnId":"😀word ","at":1.2345678901234568e+29}
+ disconnected 0
+ {"type":"disconnected","at":0}
+ update "\ud83d\ud83d" {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}} 1000.0 null false true
+ {"type":"update","turnId":"\ud83d\ud83d","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}},"at":1000.0,"remote":true}
+case 31
+ title "aword [1m漢 [1m漢"
+case 32
+ update "" {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}} null " &quot;\u0000" false false
+ {"type":"update","turnId":"","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}},"subagentId":" &quot;\u0000"}
+ session "\u0000éword " "\ude00" "" 1000.0 null null null null null
+ {"type":"session","version":1.0,"sessionId":"\u0000éword ","agent":"\ude00","cwd":"","at":1000.0}
+ session "\u001b[1m﻿" "" "漢 " 1000.0 null null null "\ude00 é" "漢😀\\"
+ {"type":"session","version":1,"sessionId":"\u001b[1m﻿","agent":"","cwd":"漢 ","at":1000.0,"id":"\ude00 é","team":"漢😀\\"}
+ self_started "&quot;" null
+ {"type":"self_started","turnId":"&quot;"}
+ usage "﻿"
+ {"type":"usage","turnId":"﻿","usage":{},"cost":{"model":"m","n":1.0}}
+case 33
+ prompt "\u0000\u0000\t" " " 0 1.5 null
+ {"type":"prompt","turnId":"\u0000\u0000\t","at":1.5,"prompt":" ","images":0,"from":{}}
+ renamed "\"😀" 1000.0 false
+ {"type":"renamed","title":"\"😀","at":1000.0,"later":{"b":1,"a":2.5}}
+ answered "\n﻿\\" "" {"type":"accepted"}
+ {"type":"answered","turnId":"\n﻿\\","id":"","answer":{"type":"accepted"}}
+case 34
+ self_started " " null
+ {"type":"self_started","turnId":" "}
+ forked "\n\nword " "\u0000" 1.5
+ {"type":"forked","turnId":"\n\nword ","from":"\u0000","at":1.5}
+ ran "é" {"tool":"get_budgets","input":{}}
+ {"type":"ran","turnId":"é","call":{"tool":"get_budgets","input":{}},"later":{"b":1,"a":2.5}}
+ session "\\\u0000" "" "\ud83d " 1.5 null "" "\u001b[1m😀" "\"" "a a"
+ {"type":"session","version":1,"sessionId":"\\\u0000","agent":"","cwd":"\ud83d ","at":1.5,"name":"","task":"\u001b[1m😀","id":"\"","team":"a a"}
+case 35
+ result "" cancelled "cancelled"
+ {"type":"result","turnId":"","result":{"status":"cancelled","stopReason":"cancelled"}}
+ update "&quot;\n" {} 0 "  " false false
+ {"type":"update","turnId":"&quot;\n","update":{},"subagentId":"  ","at":0,"unasked":false,"remote":false}
+ served "" {"tool":"stop_monitor","input":{}} ""
+ {"type":"served","turnId":"","call":{"tool":"stop_monitor","input":{}},"subagentId":"","later":{"b":1,"a":2.5}}
+ usage "é﻿"
+ {"type":"usage","turnId":"é﻿","usage":{"model":"m","n":1.0}}
+case 36
+ plan_answered " · " "\ude00" {"type":"cancelled"}
+ {"type":"plan_answered","turnId":" · ","id":"\ude00","answer":{"type":"cancelled"},"later":{"b":1,"a":2.5}}
+ asked "" {"id":"f","message":"m","mode":"form","schema":{"type":"object"}}
+ {"type":"asked","turnId":"","wait":{"id":"f","message":"m","mode":"form","schema":{"type":"object"}}}
+ update "\ud83d\\" {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}} null "&quot;é\n" false true
+ {"type":"update","turnId":"\ud83d\\","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi \ud83d "},"_meta":{"x":1.0,"y":[100.0,null]}},"subagentId":"&quot;é\n","remote":true}
+ closed "/  "
+ {"type":"closed","agent":"/  ","later":{"b":1,"a":2.5}}
+ plan_answered "é" "" {"type":"kept","note":"n"}
+ {"type":"plan_answered","turnId":"é","id":"","answer":{"type":"kept","note":"n"}}
+ closed "/"
+ {"type":"closed","agent":"/"}
+case 37
+ line "\ud83dword"
+ asides ""
+ message "\ud83dword "
+ from {"name":"chord"}
+ team none
+ rest "<message from=\"chord\">\n\ud83dword \n</message>\n\n<message from=\"chord\">\na\n</message>\n\n"
+case 38
+ opened -0.0
+ {"type":"opened","at":-0.0,"later":{"b":1,"a":2.5}}
+ plan_asked "word \t" {"id":"p","agent":"cursor","toolCallId":"c","plan":"","todos":[]}
+ {"type":"plan_asked","turnId":"word \t","wait":{"id":"p","agent":"cursor","toolCallId":"c","plan":"","todos":[]}}
+ opened 1000.0
+ {"type":"opened","at":1000.0,"later":{"b":1,"a":2.5}}
+ asked "﻿\u001b[1m" {"id":"f","message":"m","mode":"form"}
+ {"type":"asked","turnId":"﻿\u001b[1m","wait":{"id":"f","message":"m","mode":"form"}}
+ plan_asked "a" {"id":"p","agent":"cursor","toolCallId":"c","plan":"","todos":[]}
+ {"type":"plan_asked","turnId":"a","wait":{"id":"p","agent":"cursor","toolCallId":"c","plan":"","todos":[]}}
+case 39
+ forked "" "漢\n" -0.0
+ {"type":"forked","turnId":"","from":"漢\n","at":-0.0}
+ session "  \ud83d" "" "" 1.2345678901234568e+29 "" "/\\&quot;" "" "漢" null
+ {"type":"session","version":1,"sessionId":"  \ud83d","agent":"","cwd":"","at":1.2345678901234568e+29,"parent":"","name":"/\\&quot;","task":"","id":"漢"}
+case 40
+ session "﻿ " "" "\r\n\ud83d" 1000.0 null "\r\n\r\n\\" " " null null
+ {"type":"session","version":1.0,"sessionId":"﻿ ","agent":"","cwd":"\r\n\ud83d","at":1000.0,"name":"\r\n\r\n\\","task":" "}
+ answered "" "" {"type":"accepted"}
+ {"type":"answered","turnId":"","id":"","answer":{"type":"accepted"}}
+case 41
+ prompt "\"" "﻿/" 1.2345678901234568e+29 1766570000000 null
+ {"type":"prompt","turnId":"\"","at":1766570000000,"prompt":"﻿/","images":1.2345678901234568e+29}
+ opened 1.2345678901234568e+29
+ {"type":"opened","at":1.2345678901234568e+29}
+ cancel "  \"" -0.0
+ {"type":"cancel","turnId":"  \"","at":-0.0}
+ cancel "&quot;\"" 0
+ {"type":"cancel","turnId":"&quot;\"","at":0}
+case 42
+ update "" {} null null false true
+ {"type":"update","turnId":"","update":{},"remote":true}
+ served "" {"tool":"run_team","input":{}} ""
+ {"type":"served","turnId":"","call":{"tool":"run_team","input":{}},"subagentId":""}
+ closed "\u001b[1m"
+ {"type":"closed","agent":"\u001b[1m"}
+ result "&quot;\u001b[1mword " failed "no" null
+ {"type":"result","turnId":"&quot;\u001b[1mword ","result":{"status":"failed","error":{"message":"no","code":null}}}
+case 43
+ ran "word  \ude00" {"tool":"close_agent","input":{}}
+ {"type":"ran","turnId":"word  \ude00","call":{"tool":"close_agent","input":{}}}
+ session "" "\" \u0000" "  " 1.5 "\ud83d" "/word " null null null
+ {"type":"session","version":1,"sessionId":"","agent":"\" \u0000","cwd":"  ","at":1.5,"parent":"\ud83d","name":"/word "}
+ forked "\r\n" "😀" 1.2345678901234568e+29
+ {"type":"forked","turnId":"\r\n","from":"😀","at":1.2345678901234568e+29}
+ closed "a\t"
+ {"type":"closed","agent":"a\t"}
+ closed ""
+ {"type":"closed","agent":""}
+case 44
+ line "é/"
+ asides "<message from=\"x · codex · later\">\n é/\n</message>"
+ message " é/"
+ from {"name":"x","runtime":"codex"}
+ team none
+ rest "<message from=\"x · codex · later\">\n é/\n</message>"
+case 45
+ usage ""
+ {"type":"usage","turnId":"","usage":{"model":"m","n":1.0},"cost":{}}
+ renamed "😀" 0 false
+ {"type":"renamed","title":"😀","at":0}
+ closed ""
+ {"type":"closed","agent":""}
+ session "\u0000\ude00" "é" "😀 \\" 1000.0 null "\t" null " &quot;" null
+ {"type":"session","version":1,"sessionId":"\u0000\ude00","agent":"é","cwd":"😀 \\","at":1000.0,"name":"\t","id":" &quot;"}
+ served "a" {"tool":"send_message","input":{}} null
+ {"type":"served","turnId":"a","call":{"tool":"send_message","input":{}}}
+ closed "\u0000😀\ud83d"
+ {"type":"closed","agent":"\u0000😀\ud83d"}
+case 46
+ renamed "\u0000" 1.2345678901234568e+29 false
+ {"type":"renamed","title":"\u0000","at":1.2345678901234568e+29,"pending":false}
+case 47
+ opened 1000.0
+ {"type":"opened","at":1000.0}
+ asked "" {"id":"f","message":"m","mode":"form"}
+ {"type":"asked","turnId":"","wait":{"id":"f","message":"m","mode":"form"}}
+ answered " " " " {"type":"declined"}
+ {"type":"answered","turnId":" ","id":" ","answer":{"type":"declined"}}
+ closed " \u0000"
+ {"type":"closed","agent":" \u0000"}
+ result "" failed "no" null
+ {"type":"result","turnId":"","result":{"status":"failed","error":{"message":"no","code":null}}}
+ result "﻿\ud83d漢" failed "no" "-32000"
+ {"type":"result","turnId":"﻿\ud83d漢","result":{"status":"failed","error":{"message":"no","code":"-32000"}}}
+case 48
+ result " " failed "no" null
+ {"type":"result","turnId":" ","result":{"status":"failed","error":{"message":"no","code":null}}}
+ closed "&quot;\ud83d"
+ {"type":"closed","agent":"&quot;\ud83d","later":{"b":1,"a":2.5}}
+ closed ""
+ {"type":"closed","agent":""}
+ prompt " éa" "" 1000.0 0 "\r\n \ude00"
+ {"type":"prompt","turnId":" éa","at":0,"prompt":"","images":1000.0,"into":"\r\n \ude00","from":{"model":"m","n":1.0},"later":{"b":1,"a":2.5}}
+ plan_answered "\"é" "/\r\n&quot;" {"type":"kept","note":null}
+ {"type":"plan_answered","turnId":"\"é","id":"/\r\n&quot;","answer":{"type":"kept","note":null}}
+ cancel "  \r\né" 1000.0
+ {"type":"cancel","turnId":"  \r\né","at":1000.0,"later":{"b":1,"a":2.5}}

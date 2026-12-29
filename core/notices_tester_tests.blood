@@ -1,0 +1,20 @@
+namespace chord.notices
+
+test "notices: a failed dismissal never revives older reads or a risk already heard during the write" {
+    let n = Notice {}
+    assert n.hear(1, true) == .Some(1)
+    assert n.hear(2, true) == .Some(2)
+    n.answered(2, false)
+    assert n.is_open()
+    n.close(true)
+    assert n.hear(3, true).is_none()
+    n.not_kept()
+    n.answered(1, false)
+    assert !n.is_open() && n.hear(3, true).is_none()
+    n.gone(3)
+    let .Some(next) = n.hear(3, true) else { return assert false }
+    n.answered(next, false)
+    assert n.is_open()
+    n.close(false)
+    assert n.hear(3, true).is_none() && !n.is_open()
+}

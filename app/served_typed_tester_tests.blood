@@ -1,0 +1,210 @@
+namespace chord.app
+
+test "typed teams: closing one session and leaving with the other answers every command once despite late reads" {
+    for cut in [false, true] {
+        let r = crew()
+        let _ = r.crew_opens(1, "s")
+        let _ = r.crew_opens(2, "s")
+        let _ = r.heard()
+        let _ = r.pending_folders()
+        for id in 10..14u64 {
+            let session = if id % 2 == 0 { "s" } else { "s~2" }
+            assert r.team_prompt(id, "/team run docs job", session).is_empty()
+        }
+        let ids = r.pending_folders()
+        assert ids.len() == 4
+        let closed = r.calls(5, "session/close", "{\"sessionId\":\"s\"}")
+        closed.push(r.ends(1))
+        assert closed.split("This session has closed").len() == 3 && !closed.contains("s~2")
+        for id in [10u64, 12] { assert closed.split(end_of(id, "end_turn")).len() == 2 }
+        r.s.leave(true, NOW)
+        if cut { r.s.cut() }
+        let said = r.heard()
+        if cut { assert said.is_empty() } else {
+            assert said.lines().len() == 2
+            for id in [11u64, 13] { assert said.split(end_of(id, "cancelled")).len() == 2 }
+        }
+        r.s.cut()
+        for i in [3u64, 0, 1, 2, 0, 3] {
+            assert r.folder_reply(ids[i], .Some([found("docs", team_of(["reader"]))])).is_empty()
+            assert r.folder_reply(ids[i], .None).is_empty()
+        }
+        assert r.ends(2).is_empty() && r.team_prompt(15, "/team").is_empty()
+        assert !r.agents.any({ line => line.contains("session/prompt") })
+        assert !r.s.to_records.any({ each => each is .LookAtTeams { .. } | .SaveTeam { .. } })
+    }
+}
+
+/// Same team name in both sessions, different bodies so that swapping them is visible.
+priv fn Rig.ask_for_docs(mut r: Rig, ask: u64, launch: u64) -> u64 {
+    let input = r#"{"name":"docs","description":"Docs","lead":{"agent":"codex"},"members":[{"name":"reader","agent":"codex","role":"Read","instructions":"Read"}],"body":"JOB"}"#.replace("JOB", "job $ask")
+    r.s.take([.Called { ask, launch, role: .Main, call: .ProposeTeam, input }], NOW)
+    let ids = r.pending_folders()
+    assert ids.len() == 1
+    ids[0]
+}
+
+test "typed teams: reversed permissions and a withdrawn proposal can write only their own session's file" {
+    for withdrawn in [false, true] {
+        let (r, a, b) = two_working()
+        let _ = r.heard()
+        let _ = r.pending_folders()
+        let own = r.ask_for_docs(21, a)
+        let other = r.ask_for_docs(22, b)
+        assert own != other
+        let first = r.folder_reply(other, .Some([]))
+        let second = r.folder_reply(own, .Some([]))
+        assert first.contains("\"sessionId\":\"s~2\"") && first.contains("job 22") && !first.contains("job 21")
+        assert second.contains("\"sessionId\":\"s\"") && second.contains("job 21") && !second.contains("job 22")
+        if withdrawn {
+            r.s.take([.Withdrawn { ask: 22 }], NOW)
+            assert r.proposal_replies() == r#"22 {"error":"The person was not asked to the end; nothing was saved"}"#
+        }
+        let _ = r.choose_folder(1, "user")
+        let _ = r.choose_folder(0, "project")
+        let _ = r.choose_folder(1, "project")
+        let writes = [(id, file.clone(), team.body.clone()) for each in std.mem.take(mut r.s.to_records) if each is .SaveTeam { id, file, team }]
+        assert writes.len() == (if withdrawn { 1 } else { 2 })
+        assert writes[0].1 == "/h/.config/chord/teams/docs.md" && writes[0].2 == "job 21"
+        if !withdrawn {
+            assert writes[1].1 == "/w/.chord/teams/docs.md" && writes[1].2 == "job 22"
+            assert writes[0].0 != writes[1].0
+            r.s.take([.Saved { id: writes[1].0, why: .None }], NOW)
+            let answer = r.proposal_replies()
+            assert answer.starts_with("22 ") && answer.ends_with(r#""saved":".chord/teams/docs.md"}"#) && !answer.contains("21 ")
+        }
+        r.s.take([.Saved { id: writes[0].0, why: .None }], NOW)
+        let answer = r.proposal_replies()
+        assert answer.starts_with("21 ") && answer.ends_with(r#""saved":"/h/.config/chord/teams/docs.md"}"#) && !answer.contains("22 ")
+        let _ = r.choose_folder(0, "user")
+        r.s.take([.Saved { id: writes[0].0, why: .None }], NOW)
+        assert r.proposal_replies().is_empty() && !r.s.to_records.any({ each => each is .SaveTeam { .. } })
+    }
+}
+
+priv fn Rig.pending_folders(mut r: Rig) -> Vec<u64> {
+    [id for each in std.mem.take(mut r.s.to_records) if each is .LookAtTeams { id, .. }]
+}
+
+priv fn Rig.team_prompt(mut r: Rig, id: u64, text: str, session: str = "s") -> str {
+    r.calls(id, "session/prompt", "{\"sessionId\":\"$session\",\"prompt\":[{\"type\":\"text\",\"text\":\"$text\"}]}")
+}
+
+priv fn Rig.folder_reply(mut r: Rig, id: u64, found: Option<Vec<chord.teams.Found>>) -> str {
+    r.s.take([.SawTeams { id, found: found.clone() }], NOW)
+    r.heard()
+}
+
+priv fn Rig.choose_folder(mut r: Rig, id: u64, option: str) -> str {
+    r.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"$option\"}}}")
+}
+
+priv fn Rig.proposal_replies(mut r: Rig) -> str {
+    std.text.join(["$ask ${value.json()}" for each in std.mem.take(mut r.s.to_server) if each is .Served { ask, value }], "; ")
+}
+
+test "typed teams: signal answers outstanding requests in both sessions and late folder results add nothing before cut" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let _ = r.crew_opens(2, "s")
+    let _ = r.heard()
+    let _ = r.pending_folders()
+    assert r.team_prompt(7, "/team", "s~2").is_empty()
+    assert r.team_prompt(8, "/team run docs job").is_empty()
+    assert r.team_prompt(9, "/team show docs", "s~2").is_empty()
+    let ids = r.pending_folders()
+    assert ids.len() == 3
+    r.s.leave(true, NOW)
+    let said = r.heard()
+    assert said.lines().len() == 3
+    for id in 7..10u64 { assert said.split(end_of(id, "cancelled")).len() == 2 }
+    for id in ids {
+        assert r.folder_reply(id, .Some([found("docs", team_of(["reader"]))])).is_empty()
+        assert r.folder_reply(id, .None).is_empty()
+    }
+    assert r.ends(2).is_empty() && r.ends(1).is_empty()
+}
+
+/// CHD-696 §20. Two clients have the same session id upstream, the same
+/// team names, and opposite choices about which run has a selection.
+priv fn Rig.docs_for(mut r: Rig, at: u64, ask: u64, selected: bool) -> str needs { std.test.Asserts } {
+    let launch = r.s.entries[at].app.launches[0]
+    let job = "Job-$ask"
+    let extra = if selected { ",\"selection\":{\"reason\":\"Private-$ask\"}" } else { "" }
+    let input = "{\"team\":\"docs\",\"job\":\"$job\"$extra}"
+    r.s.entries[at].app.heard(.Called { ask, launch, role: .Main, call: .RunTeam { team: "docs", job }, input }, NOW)
+    let _ = r.s.entries[at].app.reads_teams([found("docs", team_of(["tester"]))])
+    if selected { assert r.s.entries[at].app.saw("{}", .Missing).is_empty() }
+    let key = r.s.entries[at].app.keyed_last()
+    let id = r.s.entries[at].app.id_of(key)
+    let proc = r.s.entries[at].app.proc_at(key)
+    assert key != 0 && !id.is_empty()
+    r.s.due(NOW)
+    r.crew_up(proc, "lead-$ask")
+    let said = r.heard()
+    assert !said.contains("Private-") && !said.contains("receipt")
+    id
+}
+
+priv fn own_team_answer(said: str, ask: u64, session: str, failed: bool) needs { std.test.Asserts } {
+    let lines = said.lines()
+    assert lines.len() == 2 && lines[1].trim() == end_of(ask, "end_turn")
+    assert lines[0].contains("\"method\":\"session/update\"") && lines[0].contains("\"sessionId\":\"$session\"")
+    assert lines[0].contains("\"failed\":true") == failed
+    assert !said.contains("Private-") && !said.contains("schemaVersion")
+}
+
+priv fn Rig.only_selected(mut r: Rig, ask: u64, session: str, name: str, id: str) needs { std.test.Asserts } {
+    let said = r.team_prompt(ask, "/team show $name", session)
+    own_team_answer(said, ask, session, true)
+    let words = "$name is a selected run, and only chord's window shows its receipt: chord -r with this session's id, then /team show $id there"
+    assert said.contains(chord.json.encoded(words)) && r.pending_folders().is_empty()
+}
+
+test "team show: docs and docs 2 have opposite selection status across clients while earlier reads finish in reverse" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let _ = r.crew_opens(2, "s")
+    let _ = r.heard()
+    let _ = r.pending_folders()
+    assert r.team_prompt(10, "/team show docs").is_empty()
+    assert r.team_prompt(11, "/team show docs", "s~2").is_empty()
+    let reads = r.pending_folders()
+    assert reads.len() == 2 && reads[0] != reads[1]
+    let one = r.docs_for(0, 20, false)
+    let two = r.docs_for(1, 21, true)
+    let three = r.docs_for(0, 22, true)
+    let four = r.docs_for(1, 23, false)
+    assert one != three && two != four
+    let _ = r.pending_folders()
+    // These are new requests for exact lead names, while both reads wait.
+    // Show takes one word (§9), even for a numbered run. Only its id
+    // names the second run. Stop below takes the whole name.
+    let first = r.team_prompt(30, "/team show docs 2", "s")
+    own_team_answer(first, 30, "s", false)
+    assert first.contains("Job-20") && !first.contains("Job-22")
+    r.only_selected(31, "s~2", "docs", two)
+    let again = r.team_prompt(35, "/team show docs 2", "s~2")
+    own_team_answer(again, 35, "s~2", true)
+    assert again.contains(chord.json.encoded(chord.client.selected_words("docs", two)))
+    r.only_selected(32, "s~2", two, two)
+    r.only_selected(33, "s", three, three)
+    for (ask, session, name, job) in [(34u64, "s", "docs", "Job-20"), (36, "s", one, "Job-20"), (37, "s~2", four, "Job-23")] {
+        let said = r.team_prompt(ask, "/team show $name", session)
+        own_team_answer(said, ask, session, false)
+        assert said.contains(job) && !said.contains("selected run")
+    }
+    // The older requests were for a file at the time, so neither is a
+    // selected-run refusal. Each now describes its own first open run.
+    for i in [1u64, 0] {
+        let said = r.folder_reply(reads[i], .Some([found("docs", team_of(["changed"]))]))
+        own_team_answer(said, 10 + i, if i == 0 { "s" } else { "s~2" }, false)
+        assert said.contains("lead (docs)") && said.contains("Job-${20 + i}") && said.contains("tester") && !said.contains("changed")
+        assert r.folder_reply(reads[i], .None).is_empty()
+    }
+    assert r.team_prompt(40, "/team stop docs 2").contains("Stopped docs 2")
+    assert r.team_prompt(41, "/team stop docs", "s~2").contains("Stopped docs")
+    r.only_selected(42, "s", three, three)
+    r.only_selected(43, "s~2", two, two)
+    assert !r.agents.any({ line => line.contains("/team show") || line.contains("selected run") })
+}

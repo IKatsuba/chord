@@ -1,0 +1,511 @@
+/// A form to fill in: a column of fields with their labels lined up, two buttons under them and a line that names the keys. It knows
+/// fields and not where they come from: what is wrong with a value is told to it.
+namespace cellkit
+
+/// What a field takes.
+pub enum FormKind {
+    Text
+    /// Only characters that a number can hold are taken.
+    Number { is_whole: bool }
+    YesNo
+    One { options: Vec<str> }
+    Many { options: Vec<str> }
+    /// Shown, and never set.
+    Closed
+}
+
+pub struct FormField {
+    pub label: str
+    /// Under the field while it is in focus.
+    pub description: Option<str> = .None
+    pub is_required: bool = false
+    pub kind: FormKind
+}
+
+/// What a field holds: what was typed, a number too, or the places of options, from 0 and in their order.
+@derive(Eq, Show)
+pub enum FormValue { Text(str), Yes(bool), One(u64), Many(Vec<u64>) }
+
+/// Where the focus is, as far as keys go.
+@derive(Copy, Eq, Show)
+pub enum FormPlace {
+    Text
+    YesNo
+    /// On a field with options, their list shut.
+    List
+    /// In the open list of a field that takes one, or several.
+    OpenOne
+    OpenMany
+    Closed
+    Accept
+    Decline
+}
+
+/// What a key does in a form.
+@derive(Copy, Eq, Show)
+pub enum Filling {
+    Previous
+    Next
+    Cancel
+    Type(Typing)
+    /// Turns yes or no over.
+    Turn
+    Unset
+    Open
+    Shut
+    Up
+    Down
+    /// Takes the lit option, or the one with this number, from 1.
+    Lit
+    Number(u64)
+    Tick
+    ToAccept
+    ToDecline
+    Accept
+    Decline
+    /// Down from the buttons.
+    Leave
+}
+
+/// What the person did with the form.
+@derive(Copy, Eq, Show)
+pub enum FormEnd { Accepted, Declined, Cancelled, Left }
+
+/// The keys of a place, for the caller to bind. In a text only the characters that come are typed, whatever key gave them.
+pub fn form_keys(place: FormPlace) -> Vec<(str, Filling)> {
+    let out: Vec<(str, Filling)> = match place {
+        .OpenOne | .OpenMany => [("up", .Up), ("k", .Up), ("down", .Down), ("j", .Down), ("left", .Shut), ("esc", .Shut)],
+        .Accept | .Decline => [("up", .Previous), ("shift+tab", .Previous), ("down", .Leave), ("tab", .Next), ("esc", .Cancel), ("left", .ToAccept), ("right", .ToDecline)],
+        _ => [("up", .Previous), ("shift+tab", .Previous), ("down", .Next), ("tab", .Next), ("esc", .Cancel), ("enter", .Next)],
+    }
+    let own: Vec<(str, Filling)> = match place {
+        .Text => [("left", .Type(.Left)), ("right", .Type(.Right)), ("home", .Type(.Start)), ("ctrl+a", .Type(.Start)), ("end", .Type(.End)), ("ctrl+e", .Type(.End)), ("backspace", .Type(.Back)),
+            ("delete", .Type(.Delete)), ("ctrl+u", .Type(.ToStart)), ("ctrl+k", .Type(.ToEnd)), ("ctrl+w", .Type(.Word))],
+        .YesNo => [("space", .Turn), ("backspace", .Unset), ("delete", .Unset)],
+        .List => [("right", .Open), ("space", .Open), ("backspace", .Unset), ("delete", .Unset)],
+        .OpenOne => [("enter", .Lit)],
+        .OpenMany => [("space", .Tick), ("enter", .Shut)],
+        .Closed => [],
+        .Accept => [("enter", .Accept)],
+        .Decline => [("enter", .Decline)],
+    }
+    out.append_move(move own)
+    if place == .OpenOne { for n in 1u64..=9 { out.push(("$n", .Number(n))) } }
+    out
+}
+
+/// The styles of a form: of what is in focus, of what is only said, of what is wrong or missing, and of the button that accepts.
+@derive(Copy)
+pub struct FormLook {
+    pub text: tui.Style = tui.Style {}
+    pub lit: tui.Style = tui.Style { bold: true }
+    pub dim: tui.Style = tui.Style { dim: true }
+    pub bad: tui.Style = tui.Style {}
+    pub good: tui.Style = tui.Style {}
+}
+
+/// What the buttons say.
+pub struct FormWords { pub accept: str = "Submit", pub decline: str = "Decline" }
+
+pub struct Form {
+    priv fields: Vec<FormField>
+    /// One for each field, as the two after it: what it holds, what is wrong with that, and whether this is shown.
+    priv values: Vec<Option<FormValue>>
+    priv problems: Vec<Option<str>>
+    priv is_shown: Vec<bool>
+    /// The field in focus. After the last come the buttons, the one that accepts first.
+    priv at: u64 = 0
+    /// What is typed in, while a text is in focus.
+    priv typing: Field = Field {}
+    /// The lit option of the open list.
+    priv lit: Option<u64> = .None
+    /// It was sent off with something wrong: from then on it says how much there is to fix.
+    priv is_refused: bool = false
+}
+
+/// A form as it opens, with a value or none for each field. A text of nothing or no option at all is none.
+pub fn Form.new(fields: Vec<FormField>, values: Vec<Option<FormValue>>) -> Form requires fields.len() == values.len() {
+    let f = Form { fields: fields.clone(), values: [if is_nothing(each) { .None } else { each.clone() } for each in values], problems: [.None for _ in fields], is_shown: [false for _ in fields] }
+    f.focus(0)
+    f
+}
+
+priv fn is_nothing(value: Option<FormValue>) -> bool {
+    match value {
+        .Some(.Text(text)) => text.is_empty(),
+        .Some(.Many(all)) => all.is_empty(),
+        _ => false,
+    }
+}
+
+pub fn Form.value(f: Form, at: u64) -> Option<FormValue> { f.values[at].clone() }
+
+/// The field in focus, from 0: the only one that keys change. None on the buttons.
+pub fn Form.focused(f: Form) -> Option<u64> { if f.at < f.fields.len() { .Some(f.at) } else { .None } }
+
+/// Says what is wrong with what a field holds: at first, and after each change of it. That a required one is unset the form sees itself.
+pub fn Form.blame(mut f: Form, at: u64, problem: Option<str>) { f.problems[at] = problem.clone() }
+
+pub fn Form.place(f: Form) -> FormPlace {
+    if f.at >= f.fields.len() { return if f.at == f.fields.len() { .Accept } else { .Decline } }
+    match f.fields[f.at].kind {
+        .Text | .Number { .. } => .Text,
+        .YesNo => .YesNo,
+        .One { .. } => if f.lit is .Some(_) { .OpenOne } else { .List },
+        .Many { .. } => if f.lit is .Some(_) { .OpenMany } else { .List },
+        .Closed => .Closed,
+    }
+}
+
+priv fn FormField.option(f: FormField, i: u64) -> str {
+    match f.kind {
+        .One { options } | .Many { options } => options[i].clone(),
+        _ => "",
+    }
+}
+
+priv fn Form.problem(f: Form, at: u64) -> Option<str> {
+    if f.values[at].is_none() { return if f.fields[at].is_required { .Some("Required") } else { .None } }
+    f.problems[at].clone()
+}
+
+/// Goes to a field or a button. In a text the caret is at its end each time.
+priv fn Form.focus(mut f: Form, at: u64) {
+    f.at = at
+    f.lit = .None
+    f.typing = Field {}
+    if f.focused() is .Some(i) { if f.values[i] is .Some(.Text(text)) { f.typing.insert(text) } }
+}
+
+/// The same for one that the person goes to: from then on what is wrong with the field left behind is shown. An empty one never turns
+/// red by that.
+priv fn Form.go(mut f: Form, at: u64) {
+    if f.focused() is .Some(left) { if f.values[left].is_some() && f.problem(left).is_some() { f.is_shown[left] = true } }
+    f.focus(at)
+}
+
+/// Whether a key does anything here. One it does not is another's.
+pub fn Form.hears(f: Form, what: Filling) -> bool { if what is .Number(n) { n >= 1 && n <= f.option_count() } else { true } }
+
+/// The options of the field in focus; none of one that has no list.
+priv fn Form.option_count(f: Form) -> u64 {
+    let .Some(at) = f.focused() else { return 0 }
+    match f.fields[at].kind {
+        .One { options } | .Many { options } => options.len(),
+        _ => 0,
+    }
+}
+
+/// Does what a key of `form_keys` asks; what comes of it that is not the form's to do.
+pub fn Form.act(mut f: Form, what: Filling) -> Option<FormEnd> {
+    let count = f.fields.len()
+    let place = f.place()
+    match what {
+        .Cancel => return .Some(.Cancelled),
+        .Leave => return .Some(.Left),
+        .Decline => return .Some(.Declined),
+        .Accept => return if f.is_right() { .Some(.Accepted) } else { .None },
+        .Previous => { if std.num.min(f.at, count) > 0 { f.go(std.num.min(f.at, count) - 1) } },
+        .Next => { if f.at < count { f.go(f.at + 1) } },
+        .ToAccept => { if f.at >= count { f.at = count } },
+        .ToDecline => { if f.at >= count { f.at = count + 1 } },
+        .Shut => { f.lit = .None },
+        .Type(typing) => { if place == .Text { f.typing.act(typing); f.take_typed() } },
+        .Turn => { if place == .YesNo { f.values[f.at] = .Some(.Yes(f.values[f.at] != .Some(.Yes(true)))) } },
+        .Unset => { if place == .YesNo || place == .List { f.values[f.at] = .None } },
+        .Open => {
+            if place == .List && f.option_count() > 0 {
+                f.lit = .Some(match f.values[f.at] {
+                    .Some(.One(i)) => i,
+                    .Some(.Many(all)) => all[0],
+                    _ => 0,
+                })
+            }
+        },
+        .Up => { if f.lit is .Some(i) { f.lit = .Some(i.saturating_sub(1)) } },
+        .Down => { if f.lit is .Some(i) { f.lit = .Some(std.num.min(i + 1, f.option_count() - 1)) } },
+        .Lit => { if f.lit is .Some(i) { f.pick(i) } },
+        .Number(n) => { if f.hears(what) { f.pick(n - 1) } },
+        .Tick => { if f.lit is .Some(i) { f.tick(i) } },
+    }
+    .None
+}
+
+priv fn Form.pick(mut f: Form, option: u64) {
+    if f.place() != .OpenOne { return }
+    f.values[f.at] = .Some(.One(option))
+    f.lit = .None
+}
+
+priv fn Form.tick(mut f: Form, option: u64) {
+    if f.place() != .OpenMany { return }
+    let ticked: Vec<u64> = if f.values[f.at] is .Some(.Many(all)) { all.clone() } else { [] }
+    if ticked.contains(option) { ticked.retain { i => i != option } } else { ticked.push(option) }
+    ticked.sort()
+    f.values[f.at] = if ticked.is_empty() { .None } else { .Some(.Many(move ticked)) }
+}
+
+/// Puts what was typed or pasted at the caret, a line break in it as a blank; whether a text is there to take it. For a number a text with
+/// anything else in it is dropped whole.
+pub fn Form.insert(mut f: Form, text: str) -> bool {
+    if f.place() != .Text { return false }
+    let typed = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    if f.fields[f.at].kind is .Number { is_whole } { if !std.bytes.of_str(typed).all({ b => std.text.is_ascii_digit(b) || b == '+' || b == '-' || b == '.' && !is_whole }) { return true } }
+    f.typing.insert(typed)
+    f.take_typed()
+    true
+}
+
+priv fn Form.take_typed(mut f: Form) {
+    let text = f.typing.text()
+    f.values[f.at] = if text.is_empty() { .None } else { .Some(.Text(move text)) }
+}
+
+/// Whether it can be sent off as it is. If not, all that is wrong is shown, and the focus goes to the first field with something.
+priv fn Form.is_right(mut f: Form) -> bool {
+    let first: Option<u64> = .None
+    for at in 0..f.fields.len() {
+        if f.problem(at).is_none() { continue }
+        f.is_shown[at] = true
+        if first.is_none() { first = .Some(at) }
+    }
+    let .Some(at) = first else { return true }
+    f.is_refused = true
+    f.focus(at)
+    false
+}
+
+/// A row of the fields.
+@derive(Copy, Eq)
+priv enum FormRow {
+    Field(u64)
+    /// What is wrong with a field, or what it is.
+    Note(u64)
+    /// An option of the open list.
+    Option(u64)
+    /// How many fields, or options, are out of sight above or below.
+    Fields { count: u64, is_up: bool }
+    Options { count: u64, is_up: bool }
+}
+
+/// What stands under a field, and whether it is a problem.
+priv fn Form.note(f: Form, at: u64) -> Option<(str, bool)> {
+    if f.is_shown[at] { if f.problem(at) is .Some(problem) { return .Some((problem, true)) } }
+    if at == f.at { if f.fields[at].description is .Some(text) { return .Some((text.clone(), false)) } }
+    .None
+}
+
+/// The rows of a field with its open list and what stands under it.
+priv fn Form.block_height(f: Form, at: u64) -> u64 { 1 + (if at == f.at && f.lit.is_some() { f.option_count() } else { 0 }) + (if f.note(at).is_some() { 1 } else { 0 }) }
+
+priv fn Form.push_block(f: Form, at: u64, mut out: Vec<FormRow>) {
+    out.push(.Field(at))
+    if at == f.at && f.lit.is_some() { for i in 0..f.option_count() { out.push(.Option(i)) } }
+    if f.note(at).is_some() { out.push(.Note(at)) }
+}
+
+/// The rows of the fields, `most` at most. They scroll by whole fields: from the first of them where the one in focus is in sight with all
+/// that hangs under it, or the first field while a button is. One that is taller than that stands alone, and is cut.
+priv fn Form.seen(f: Form, most: u64) -> Vec<FormRow> {
+    let count = f.fields.len()
+    let out: Vec<FormRow> = []
+    let heights = [f.block_height(at) for at in 0..count]
+    let all: u64 = 0
+    for h in heights { all += h }
+    if all <= most {
+        for at in 0..count { f.push_block(at, mut out) }
+        return out
+    }
+    if most == 0 { return out }
+    let held = f.focused() ?? 0
+    for top in 0..=held {
+        let rows: u64 = if top > 0 { 1 } else { 0 }
+        let end = top
+        while end < count {
+            let below: u64 = if end + 1 < count { 1 } else { 0 }
+            if rows + heights[end] + below > most { break }
+            rows += heights[end]
+            end += 1
+        }
+        if held >= end { continue }
+        if top > 0 { out.push(.Fields { count: top, is_up: true }) }
+        for at in top..end { f.push_block(at, mut out) }
+        if end < count { out.push(.Fields { count: count - end, is_up: false }) }
+        return out
+    }
+    f.cut_block(held, most)
+}
+
+/// One field alone in too few rows. They go to it, then to the lit option, to what says that there are fields above and below, to what
+/// stands under it, and the rest to the options around the lit one.
+priv fn Form.cut_block(f: Form, at: u64, most: u64) -> Vec<FormRow> {
+    let left = most - 1
+    let claim = [f.lit.is_some(), at > 0, at + 1 < f.fields.len(), f.note(at).is_some()]
+    for each in mut claim { if each && left > 0 { left -= 1 } else { each = false } }
+    let out: Vec<FormRow> = []
+    if claim[1] { out.push(.Fields { count: at, is_up: true }) }
+    out.push(.Field(at))
+    if claim[0] {
+        let count = f.option_count()
+        let lit = f.lit ?? 0
+        let (from, to, is_counted) = options_around(lit, count, left + 1)
+        if is_counted && from > 0 { out.push(.Options { count: from, is_up: true }) }
+        for i in from..to { out.push(.Option(i)) }
+        if is_counted && to < count { out.push(.Options { count: count - to, is_up: false }) }
+    }
+    if claim[3] { out.push(.Note(at)) }
+    if claim[2] { out.push(.Fields { count: f.fields.len() - at - 1, is_up: false }) }
+    out
+}
+
+/// The options in sight in `room` rows: from the first place where the lit one is among them, with the rows that count the others. Where
+/// not even one of those has room beside it, the lit one alone and nothing said.
+priv fn options_around(lit: u64, count: u64, room: u64) -> (u64, u64, bool) {
+    for from in 0..=lit {
+        let rows: u64 = if from > 0 { 1 } else { 0 }
+        let to = from
+        while to < count && rows + 1 + (if to + 1 < count { 1 } else { 0 }) <= room {
+            rows += 1
+            to += 1
+        }
+        if lit < to { return (from, to, true) }
+    }
+    (lit, lit + 1, false)
+}
+
+/// Its rows: the fields in at most `most`, the buttons and the line that names the keys, with a blank row between. Without the keys nothing
+/// is lit, there is no caret and no line; what was filled in stays.
+pub fn Form.rows(f: Form, width: u64, most: u64, look: FormLook, words: FormWords, has_keys: bool) -> Rows {
+    let r = Rows {}
+    let widest: u64 = 0
+    for field in f.fields { widest = std.num.max(widest, cells.across(cells.stripped(field.label))) }
+    let label_width = std.num.min(widest, width / 3)
+    let seen = f.seen(most)
+    for row in seen { f.push_row(mut r, row, width, label_width, look, has_keys) }
+    if !seen.is_empty() { r.row() }
+    f.push_buttons(mut r, width, look, words, has_keys)
+    if has_keys {
+        r.row()
+        one_row(mut r, Styled.of(f.hint(width, words), look.dim), width, 0)
+    }
+    r
+}
+
+/// One row, cut at the width, from cell `x`.
+priv fn one_row(mut r: Rows, text: Styled, width: u64, x: u64) { r.text(text.first_line(), width, Styled.of(" ".repeat(x)), .{}, .{ wrap: .None }) }
+
+priv fn Form.push_row(f: Form, mut r: Rows, row: FormRow, width: u64, label_width: u64, look: FormLook, has_keys: bool) {
+    let x = 4 + label_width + 2
+    match row {
+        .Field(at) => f.push_field(mut r, at, width, label_width, look, has_keys),
+        .Note(at) => if f.note(at) is .Some((text, is_problem)) { one_row(mut r, Styled.of(text, if is_problem { look.bad } else { look.dim }), width, x) },
+        .Option(i) => {
+            let is_lit = has_keys && f.lit == .Some(i)
+            let mark = match f.values[f.at] {
+                .Some(.Many(all)) => all.contains(i),
+                .Some(.One(one)) => one == i,
+                _ => false,
+            }
+            let label = f.fields[f.at].option(i)
+            let text = if f.place() == .OpenMany { "${if mark { "☒" } else { "☐" }} $label" } else { "${i + 1}. $label${if mark { " ✔" } else { "" }}" }
+            let line = Styled.of(if is_lit { "❯ " } else { "  " }, look.lit)
+            line.push(text, if is_lit { look.lit } else { look.text })
+            one_row(mut r, line, width, x)
+        },
+        .Fields { count, is_up } => one_row(mut r, Styled.of(more(count, "field", is_up), look.dim), width, 4),
+        .Options { count, is_up } => one_row(mut r, Styled.of(more(count, "option", is_up), look.dim), width, x + 2),
+    }
+}
+
+priv fn more(count: u64, what: str, is_up: bool) -> str { "${if is_up { "↑" } else { "↓" }} $count more $what${if count == 1 { "" } else { "s" }}" }
+
+priv fn Form.push_field(f: Form, mut r: Rows, at: u64, width: u64, label_width: u64, look: FormLook, has_keys: bool) {
+    let is_lit = has_keys && at == f.at
+    let problem = f.problem(at)
+    let is_bad = problem.is_some() && f.is_shown[at]
+    let line = Styled.of(if is_lit { "❯ " } else { "  " }, look.lit)
+    if is_bad { line.push("⚠ ", look.bad) } else if f.values[at].is_none() { line.push(if f.fields[at].is_required { "* " } else { "  " }, look.bad) } else { line.push(if problem.is_none() { "✔ " } else { "  " }, look.dim) }
+    let style = if is_bad { look.bad } else { look.lit }
+    style.bold = true
+    let (label, room) = fitted(f.fields[at].label, label_width + 2)
+    line.push(label, if is_lit { style } else { look.text })
+    line.push(" ".repeat(room), look.text)
+    f.push_value(mut line, at, look, has_keys)
+    one_row(mut r, line, width, 0)
+}
+
+/// What of a text `width` cells show, as `Rows.text` would, and how many of them it leaves free.
+priv fn fitted(text: str, width: u64) -> (str, u64) {
+    let r = Rows {}
+    one_row(mut r, Styled.of(text), width, 0)
+    let shown = r.copy.replace("\t", " ".repeat(Flow {}.tab))
+    let (at, room) = (0u64, width)
+    while at < shown.len() {
+        let end = cells.grapheme_end(shown, at)
+        let wide = cells.of(shown[at..end])
+        if wide > room { break }
+        room -= wide
+        at = end
+    }
+    (shown[..at].clone(), room)
+}
+
+priv fn Form.push_value(f: Form, mut line: Styled, at: u64, look: FormLook, has_keys: bool) {
+    if at == f.at && f.lit.is_some() { return line.push("▾", look.text) }
+    if at == f.at && f.place() == .Text {
+        let text = f.typing.text()
+        if !has_keys { return line.push(text, look.text) }
+        let caret = f.typing.caret
+        let end = if caret == text.len() { caret } else { cells.grapheme_end(text, caret) }
+        let under = look.text
+        under.reverse = true
+        line.push(text[..caret], look.text)
+        line.push(if caret == end { " " } else { text[caret..end] }, under)
+        return line.push(text[end..], look.text)
+    }
+    if f.fields[at].kind is .Closed { return line.push("can't be filled in here", look.dim) }
+    match f.values[at] {
+        .None => line.push("not set", look.dim),
+        .Some(.Text(text)) => line.push(text, look.text),
+        .Some(.Yes(is_on)) => line.push(if is_on { "☒ Yes" } else { "☐ No" }, look.text),
+        .Some(.One(i)) => line.push(f.fields[at].option(i), look.text),
+        .Some(.Many(all)) => line.push(std.text.join([f.fields[at].option(i) for i in all], ", "), look.text),
+    }
+}
+
+priv fn Form.push_buttons(f: Form, mut r: Rows, width: u64, look: FormLook, words: FormWords, has_keys: bool) {
+    let place = f.place()
+    let (is_accept, is_decline) = (has_keys && place == .Accept, has_keys && place == .Decline)
+    let good = look.good
+    good.bold = true
+    let line = Styled.of(if is_accept { "❯ " } else { "  " }, look.lit)
+    line.push(words.accept, if is_accept { good } else { look.text })
+    line.push(if is_decline { " ❯ " } else { "   " }, look.lit)
+    line.push(words.decline, if is_decline { look.bad } else { look.text })
+    if f.is_refused {
+        let count: u64 = 0
+        for at in 0..f.fields.len() { if f.problem(at).is_some() { count += 1 } }
+        if count > 0 { line.push("     $count field${if count == 1 { "" } else { "s" }} to fix", look.bad) }
+    }
+    one_row(mut r, line, width, 0)
+}
+
+/// The width from which the line that names the keys says more, where it has more to say.
+priv const WIDE: u64 = 100
+
+priv fn Form.hint(f: Form, width: u64, words: FormWords) -> str {
+    let is_wide = width >= WIDE
+    match f.place() {
+        .Accept => "←→ to switch · Enter to ${std.text.lower(words.accept)} · Esc to cancel",
+        .Decline => "←→ to switch · Enter to ${std.text.lower(words.decline)} · Esc to cancel",
+        .OpenMany => if is_wide { "↑↓ to move · Space to tick · Enter or ← to close the list · Esc to cancel" } else { "↑↓ · Space to tick · Enter or ← to close · Esc to cancel" },
+        .OpenOne => {
+            let digits = "1–${std.num.min(f.option_count(), 9)}"
+            if is_wide { "↑↓ to move · $digits or Enter to pick · ← to close the list · Esc to cancel" } else { "↑↓ · $digits or Enter to pick · ← to close · Esc to cancel" }
+        },
+        .YesNo => "Space to toggle · ↑↓ to move · Esc to cancel",
+        .List => "→ or Space to choose · ↑↓ to move · Esc to cancel",
+        .Closed => "↑↓ to move · Esc to cancel",
+        .Text => if is_wide { "Type to fill in · ↑↓ to move · Enter for the next · Esc to cancel" } else { "Type to fill in · ↑↓ to move · Esc to cancel" },
+    }
+}

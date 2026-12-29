@@ -1,0 +1,99 @@
+namespace chord.app
+
+test "monitors: crossing a wall minute does not advance the elapsed minute or change a start" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [FORKING, created("s")])
+    let _ = a.served_now()
+    let _ = a.want(a.sessions[0].number, .Monitor { asked: chord.monitors.Asked { command: "watch", description: "log" }, mark: 1 }, AT)
+    a.heard(.Watching { proc: a.made }, AT)
+    for (elapsed, wall, age) in [(59_000u64, 61_000u64, "59s"), (61_000, 59_000, "1m")] {
+        let now = chord.session.Now { ms: AT.ms + elapsed, wall: AT.wall + wall }
+        a.heard(.Called { ask: elapsed, launch: a.launches[0], role: .Main, call: .ListMonitors, input: "{}" }, now)
+        let .Served { value, .. } = a.callers.out[a.callers.out.len() - 1].clone() else { return assert false }
+        assert value.json().contains(chord.budgets.iso(AT.wall.to_i64()))
+        assert value.words() == "1 running: m1 log ($age, no events)"
+    }
+}
+
+test "monitors: after clear a late start and end cannot update the replacement m1" {
+    for already in [false, true] {
+        let a = with_main()
+        let request: chord.session.Want = .Monitor { asked: .{ command: "watch", description: "same" }, mark: 1 }
+        let _ = a.want(a.sessions[0].number, request.clone(), AT)
+        let old = a.made
+        if already { a.heard(.Watching { proc: old }, AT) }
+        a.clear(MAIN, AT)
+        let _ = a.says(a.procs[0], [INITIALIZED, CREATED])
+        let _ = a.want(a.sessions[0].number, request.clone(), AT)
+        let fresh = a.made
+        assert fresh != old
+        a.heard(.Watching { proc: fresh }, AT)
+        assert a.sessions[0].monitors()[0].id == "m1"
+        let version = a.sessions[0].monitors_version()
+        if !already { a.heard(.Watching { proc: old }, AT) }
+        let lines = chord.monitors.Event {}
+        lines.add(["old"])
+        a.heard(.Batch { proc: old, event: lines.clone() }, AT)
+        a.heard(.Unwatched { proc: old, end: .None, rest: lines }, AT)
+        assert a.sessions[0].monitors_version() == version && a.sessions[0].queue.is_empty()
+        assert a.sessions[0].transcript.entries.is_empty() && a.sessions[0].ended_monitors().is_empty()
+        let sent = chord.monitors.Event {}
+        sent.add(["fresh"])
+        a.heard(.Batch { proc: fresh, event: sent }, AT)
+        assert a.sessions[0].monitors_version() > version
+        assert a.sessions[0].monitors()[0].last is .Some(batch) && batch.lines == ["fresh"]
+    }
+}
+
+// Rotate the four outcomes over main, both children and a fork. The
+// process numbers and the m1s must still match when ends come in reverse.
+test "monitors: four busy owners keep their own batches and ends under the same id" {
+    for shift in 0..4u64 {
+        let a = with_main()
+        let (ann, _) = a.beside("ann", "a")?
+        let (bob, _) = a.beside("bob", "b")?
+        let (twig, _) = a.beside("twig", "t", .Some("main"))?
+        let keys = [MAIN, ann, bob, twig]
+        let procs: Vec<u64> = []
+        for key in keys {
+            a.goes(key, "busy")
+            let _ = a.want(a.session_at(key) ?? 0, .Monitor { asked: .{ command: "watch", description: "same" }, mark: key }, AT)
+            procs.push(a.made)
+            a.heard(.Watching { proc: a.made }, AT)
+            assert a.sessions[a.current(key) ?? 9].monitors()[0].id == "m1"
+        }
+        for word in ["first", "next"] {
+            for i in 0..4u64 {
+                let event = chord.monitors.Event {}
+                event.add(["$word $i"])
+                a.heard(.Batch { proc: procs[i], event }, AT)
+            }
+        }
+        let person = (shift + 2) % 4
+        let agent = (shift + 3) % 4
+        for i in [person, agent] {
+            let _ = a.want(a.session_at(keys[i]) ?? 0, .StopMonitor { id: "m1", is_person: i == person }, AT)
+        }
+        assert [proc for each in a.out if each is .Unwatch { proc }] == [procs[person]]
+        assert [proc for each in a.out if each is .Stop { proc }] == [procs[agent]]
+        let ends: Vec<Option<chord.background.MonitorEnd>> = [.Some(.Exited { code: 0 }), .Some(.Flooded { by: .Lines }), .Some(.Stopped), .None]
+        for j in [3u64, 2, 1, 0] {
+            let i = (j + shift) % 4
+            a.heard(.Unwatched { proc: procs[i], end: ends[j].clone(), rest: chord.monitors.Event {} }, AT)
+        }
+        for i in 0..4u64 {
+            let s = a.sessions[a.current(keys[i]) ?? 9]
+            assert s.queue.len() == 1 && s.monitors().is_empty()
+            let text = s.queue[0].prompt.text
+            let lines = "first $i\nnext $i"
+            if i == agent { assert text == lines }
+            else if i == person { assert text == "$lines\nThe person stopped it after 0s." }
+            else if i == shift { assert text == "$lines\nExited with code 0 after 0s." }
+            else { assert text.starts_with("$lines\nchord stopped it: 1,000 lines") }
+        }
+    }
+}

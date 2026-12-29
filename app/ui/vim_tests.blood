@@ -1,0 +1,120 @@
+/// Vim mode in the window, where the screens of CHD-690 do not show it.
+namespace chord.ui
+
+test "vim: a find is made again by ; and each key of one read counts" {
+    let h = completing()
+    h.w.start_vim()
+    h.reads("one two three four")
+    h.reads("\u{1b}")
+    h.reads("0f ;rZ")
+    assert h.draft() == "one twoZthree four" && h.w.is_normal()
+    h.reads("2x")
+    assert h.draft() == "one twohree four"
+}
+
+test "vim: Enter held on from a prompt that was sent does not answer the request it brings" {
+    let h = completing()
+    h.w.start_vim()
+    h.reads("go")
+    h.reads("\u{1b}")
+    h.reads("\r")
+    assert h.prompts() == ["go"]
+    h.asks(9, "Edit notes")
+    let _ = h.prompts()
+    h.reads("\r")
+    assert h.w.app.sessions[0].waits.len() == 1 && h.shows("Edit notes")
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.w.app.sessions[0].waits.is_empty()
+}
+
+test "vim: it is off, and nothing of it is heard, until it is turned on" {
+    let h = completing()
+    h.reads("ab")
+    h.reads("\u{1b}")
+    h.reads("x")
+    assert h.draft() == "abx" && !h.shows("INSERT") && !h.shows("NORMAL")
+    h.reads("\u{15}/vim\r")
+    assert h.shows("-- INSERT --") && h.shows("Vim mode on: Esc for normal mode, i to insert")
+}
+
+test "vim: a key that it has no name for leaves alone what waits for the next" {
+    for (keys, want) in [("r", "aZ"), ("f", "ab"), ("di", "ab")] {
+        let h = completing()
+        h.w.start_vim()
+        h.reads("ab")
+        h.reads("\u{1b}")
+        h.reads(keys)
+        let pending = if h.w.vim is .Some(v) { v.pending.clone() } else { "" }
+        // ctrl+w, Tab and Delete.
+        for each in ["\u{17}", "\t", "\u{1b}[3~"] {
+            h.reads(each)
+            assert h.draft() == "ab" && (if h.w.vim is .Some(v) { v.pending == pending } else { false })
+        }
+        if keys == "r" { h.reads("Z") }
+        assert h.draft() == want
+    }
+}
+
+test "vim: a command that was pasted cannot be taken back, nor what is typed after it, as in the Dart app" {
+    let h = completing()
+    h.w.start_vim()
+    h.pastes("!ls")
+    h.reads("b")
+    h.reads("\u{1b}")
+    h.reads("u")
+    assert h.w.is_bash && h.draft() == "lsb"
+}
+
+test "vim: what /vim says counts as new only with the next that is heard of the agent" {
+    let h = completing()
+    for i in 0..40 { h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m$i\",\"content\":{\"type\":\"text\",\"text\":\"row $i\"}}") }
+    h.reads("\u{1b}[H")
+    h.reads("/vim\r")
+    assert h.shows("lines below") && !h.shows("new output")
+    h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":50000,\"size\":200000}")
+    assert h.shows("new output")
+}
+
+test "vim: an agent that was let go makes nothing new by what it says at its end, the open one does" {
+    let h = hand(80, 24)
+    h.reads("/clear\r")
+    h.opens_next("t")
+    for i in 0..40 { h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m$i\",\"content\":{\"type\":\"text\",\"text\":\"row $i\"}}") }
+    h.reads("\u{1b}[H")
+    h.reads("/vim\r")
+    let _ = h.hears([.Lines { proc: 1, lines: ["{}"] }, .Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+    assert h.shows("lines below") && !h.shows("new output")
+    h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":50000,\"size\":200000}")
+    assert h.shows("new output")
+}
+
+test "vim: Esc that stops a command makes nothing new" {
+    let h = completing()
+    for i in 0..40 { h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m$i\",\"content\":{\"type\":\"text\",\"text\":\"row $i\"}}") }
+    h.pastes("!echo")
+    h.reads("\r")
+    h.reads("/vim\r")
+    h.reads("\u{1b}")
+    h.reads("\u{1b}[H")
+    h.reads("\u{1b}")
+    assert h.w.app.sessions[0].shell.is_some() && !h.stopped.is_empty()
+    assert h.shows("lines below") && !h.shows("new output")
+}
+
+test "vim: among the commands ↓ ends a count as any key of vim's does, and Esc then closes the list" {
+    let h = completing()
+    h.w.start_vim()
+    h.reads("/co")
+    h.reads("\u{1b}")
+    h.reads("\u{1b}")
+    h.w.is_put_away = false
+    h.frame()
+    assert h.w.has_offers()
+    h.reads("3")
+    assert if h.w.vim is .Some(v) { v.pending == "3" } else { false }
+    h.reads("\u{1b}[B")
+    assert if h.w.vim is .Some(v) { v.pending.is_empty() } else { false }
+    h.reads("\u{1b}")
+    assert !h.w.has_offers()
+}

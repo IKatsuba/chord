@@ -1,0 +1,55 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   …rk
+ ▀▀
+
+ ⏺ ~/
+   config/
+   chord/
+   keybindi
+   ngs.
+   json:
+   not
+   valid
+   JSON (
+   Unexpect
+   ed end
+   of
+   input);
+   the file
+   is
+   ignored
+
+╭──────────╮
+│ ›        │
+╰──────────╯
+  ke...red
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-11 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+3:1-5 #ffc107
+4:3-10 #ffc107
+5:3-9 #ffc107
+6:3-11 #ffc107
+7:3-7 #ffc107
+8:3-8 #ffc107
+9:3-6 #ffc107
+10:3-8 #ffc107
+11:3-9 #ffc107
+12:3-11 #ffc107
+13:3-9 #ffc107
+14:3-5 #ffc107
+15:3-10 #ffc107
+16:3-11 #ffc107
+17:3-5 #ffc107
+18:3-10 #ffc107
+20:0-12 p244
+21:0-1 p244
+21:11-12 p244
+22:0-12 p244
+23:2-4 #ffc107
+23:7-10 #ffc107

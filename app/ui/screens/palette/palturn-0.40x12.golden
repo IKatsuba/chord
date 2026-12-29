@@ -1,0 +1,46 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀ ╭──────────────────────────────╮
+    │ › Search commands        esc │
+ › h│                              │
+    │▌ Switch model         /model │
+ ›››│  New agent              /new │)
+ › n│ ── ↓ 33 more · pgdn ──────── │
+    ╰──────────────────────────────╯
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Opus 5.6 · high
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:4-36 #b1b9f9
+2:4-7 #b1b9f9
+2:8-34 - - dim
+2:35-36 #b1b9f9
+3:1-2 - - dim
+3:4-36 #b1b9f9
+4:4-6 #b1b9f9
+4:7-19 #b1b9f9 - bold
+4:28-36 #b1b9f9
+5:1-2 #d2ffe4
+5:2-4 #0a7470
+5:4-5 #b1b9f9
+5:30-34 - - dim
+5:35-36 #b1b9f9
+5:36-37 - - dim
+6:1-4 - - dim
+6:4-5 #b1b9f9
+6:6-34 - - dim
+6:35-36 #b1b9f9
+7:4-36 #b1b9f9
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

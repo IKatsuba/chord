@@ -1,0 +1,26 @@
+namespace chord.client
+
+test "team texts: two runs count against one file and each names only its open members" {
+    let team = chord.teams.Team {
+        description: "Docs"
+        lead: chord.teams.Lead { agent: "codex" }
+        members: [chord.teams.Member { name: "reader", agent: "codex", role: "Read", instructions: "private" }]
+        body: "private"
+    }
+    let file = ".chord/teams/docs.md"
+    let l = chord.teams.Listing {
+        project: ".chord/teams"
+        teams: [chord.teams.Listed { shown: file.clone(), found: chord.teams.Found { name: "docs", file: file.clone(), is_project: true, hides: true, held: .Sound { team: team.clone() } } }]
+        runs: [chord.teams.Open { name: "docs", team: "docs", id: "1", since: 0 }, chord.teams.Open { name: "docs 2", team: "docs", id: "2", since: 60000 }]
+    }
+    let said = teams_text(l, 120000)
+    assert said.contains("docs · 2 agents · codex · this project · hides every project's · 2 runs · Docs")
+    assert said.contains("Runs open:\n\n- docs · team docs · working 2m\n- docs 2 · team docs · working 1m\n")
+    for run in l.runs {
+        let open: Vec<str> = if run.id == "1" { ["reader"] } else { [] }
+        let text = run_text(ShownRun { name: run.name.clone(), file: file.clone(), job: "read\n  this", since: run.since, open }, team, 120000)
+        assert text.contains("on \"read this\"") && !text.contains("private")
+        assert text.contains("- reader · open · codex · Read") == (run.id == "1")
+        assert text.contains("- reader · not open · codex · Read") == (run.id == "2")
+    }
+}

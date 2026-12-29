@@ -1,0 +1,45 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      ☒ Build the first part
+      ☒ Test it
+      ☒ Build the second part
+      ☒ Test that too
+      ☒ Bring the documents in line
+      ☒ Look at the screens
+      ☒ Ask for a review
+      ☒ Mend what it finds
+      ☒ Run everything once more
+      ☒ Hand it over
+   ⎿  Interrupted by user
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:6-7 - - dim
+0:8-28 - - dim+strike
+1:6-7 - - dim
+1:8-15 - - dim+strike
+2:6-7 - - dim
+2:8-29 - - dim+strike
+3:6-7 - - dim
+3:8-21 - - dim+strike
+4:6-7 - - dim
+4:8-35 - - dim+strike
+5:6-7 - - dim
+5:8-27 - - dim+strike
+6:6-7 - - dim
+6:8-24 - - dim+strike
+7:6-7 - - dim
+7:8-26 - - dim+strike
+8:6-7 - - dim
+8:8-32 - - dim+strike
+9:6-7 - - dim
+9:8-20 - - dim+strike
+10:3-4 - - dim
+10:6-25 #ff6b80
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

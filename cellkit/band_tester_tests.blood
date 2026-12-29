@@ -1,0 +1,32 @@
+namespace cellkit
+
+test "resizing through zero and tiny bands keeps a reachable end and accounts for both rules" {
+    for total in 0u64..50 {
+        let top = total
+        for room in [40u64, 24, 3, 2, 1, 0, 1, 2, 3, 24, 40] {
+            let b = band(total, room, top)
+            let rules: u64 = (if b.above { 1 } else { 0 }) + (if b.below { 1 } else { 0 })
+            assert b.shown + rules == b.height() && b.height() == std.num.min(total, room)
+            assert b.overflows() == (total > room)
+            assert b.top + b.shown + b.hidden_below() == total
+            assert b.step(.Top, false) == 0
+            top = b.step(.End, true)
+            let last = band(total, room, top)
+            if room > 0 { assert last.hidden_below() == 0 }
+            assert last.step(.Line, false) == top && last.step(.Page, false) == top
+        }
+    }
+}
+
+test "paging down and up skips no row as the rules appear and disappear" {
+    for room in 1u64..12 {
+        for top in 0u64..35 {
+            let b = band(35, room, top)
+            let next = band(35, room, b.step(.Page, false))
+            let prev = band(35, room, b.step(.Page, true))
+            assert next.top <= b.top + b.shown && prev.top + prev.shown >= b.top
+            if b.hidden_below() > 0 { assert next.top > b.top }
+            if b.top > 0 { assert prev.top < b.top }
+        }
+    }
+}

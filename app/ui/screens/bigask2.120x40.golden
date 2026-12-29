@@ -1,0 +1,111 @@
+# what chord draws; the first mark of the working line is the lit one
+   "overwrite")
+   ⎿  Waiting…
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ mcp__files__write_file                                                                                               │
+│ ── ↑ 19 lines above · pageup to scroll ───────────────────────────────────────────────────────────────────────────── │
+│   - Change 11: the prompt keeps its draft                                                                            │
+│   - Change 12: a turn can be resumed                                                                                 │
+│   - Change 13: headlines wrap                                                                                        │
+│   - Change 14: the box scrolls                                                                                       │
+│   - Change 15: tests run in parallel                                                                                 │
+│   - Change 16: the prompt keeps its draft                                                                            │
+│   - Change 17: a turn can be resumed                                                                                 │
+│   - Change 18: headlines wrap                                                                                        │
+│   - Change 19: the box scrolls                                                                                       │
+│   - Change 20: tests run in parallel                                                                                 │
+│   - Change 21: the prompt keeps its draft                                                                            │
+│   - Change 22: a turn can be resumed                                                                                 │
+│   - Change 23: headlines wrap                                                                                        │
+│   - Change 24: the box scrolls                                                                                       │
+│   - Change 25: tests run in parallel                                                                                 │
+│   - Change 26: the prompt keeps its draft                                                                            │
+│   - Change 27: a turn can be resumed                                                                                 │
+│   - Change 28: headlines wrap                                                                                        │
+│ ── ↓ 4 lines below · pagedown to scroll ──────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Do you want to proceed?                                                                                              │
+│ ❯ 1. Yes                                                                                                             │
+│   2. Yes, and don't ask again for files - write_file commands                                                        │
+│   3. No, and tell Claude what to do differently                                                                      │
+│                                                                                                                      │
+│ Esc to reject                                                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                  Fake Large with a 1M context window
+--- styles
+1:3-14 - - dim
+3:1-2 #d2ffe4
+3:2-4 #0a7470
+3:5-28 #47e7a5
+3:29-33 - - dim
+5:0-120 #b1b9f9
+6:0-1 #b1b9f9
+6:2-24 #b1b9f9 - bold
+6:119-120 #b1b9f9
+7:0-1 #b1b9f9
+7:2-118 - - dim
+7:119-120 #b1b9f9
+8:0-1 #b1b9f9
+8:119-120 #b1b9f9
+9:0-1 #b1b9f9
+9:119-120 #b1b9f9
+10:0-1 #b1b9f9
+10:119-120 #b1b9f9
+11:0-1 #b1b9f9
+11:119-120 #b1b9f9
+12:0-1 #b1b9f9
+12:119-120 #b1b9f9
+13:0-1 #b1b9f9
+13:119-120 #b1b9f9
+14:0-1 #b1b9f9
+14:119-120 #b1b9f9
+15:0-1 #b1b9f9
+15:119-120 #b1b9f9
+16:0-1 #b1b9f9
+16:119-120 #b1b9f9
+17:0-1 #b1b9f9
+17:119-120 #b1b9f9
+18:0-1 #b1b9f9
+18:119-120 #b1b9f9
+19:0-1 #b1b9f9
+19:119-120 #b1b9f9
+20:0-1 #b1b9f9
+20:119-120 #b1b9f9
+21:0-1 #b1b9f9
+21:119-120 #b1b9f9
+22:0-1 #b1b9f9
+22:119-120 #b1b9f9
+23:0-1 #b1b9f9
+23:119-120 #b1b9f9
+24:0-1 #b1b9f9
+24:119-120 #b1b9f9
+25:0-1 #b1b9f9
+25:119-120 #b1b9f9
+26:0-1 #b1b9f9
+26:2-118 - - dim
+26:119-120 #b1b9f9
+27:0-120 #b1b9f9
+28:0-1 #b1b9f9
+28:119-120 #b1b9f9
+29:0-120 #b1b9f9
+30:0-1 #b1b9f9
+30:119-120 #b1b9f9
+31:0-1 #b1b9f9
+31:119-120 #b1b9f9
+32:0-120 #b1b9f9
+33:0-1 #b1b9f9
+33:2-15 - - dim
+33:119-120 #b1b9f9
+34:0-120 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

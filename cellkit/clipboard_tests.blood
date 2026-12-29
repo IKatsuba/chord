@@ -1,0 +1,63 @@
+namespace cellkit.clipboard
+
+priv fn printed(out: str) -> Held { held(.Some(0), std.bytes.of_str(out), []) }
+
+test "clipboard: the first whole image is taken, in either case, without a last odd digit" {
+    assert printed("«data PNGf89504e4F7»\n") == .Image { bytes: [0x89, 0x50, 0x4E, 0x4F] }
+    assert printed("«data PNGf12 «data PNGfzz» «data PNGf34» «data PNGf56»") == .Image { bytes: [0x34] }
+}
+
+test "clipboard: no image is one thing, and a tool that failed another" {
+    for out in ["", "text", "«data PNGf»", "«data PNGf8»", "«data PNGf89", "«data TIFF89»"] { assert printed(out) == .None }
+    assert held(.Some(1), [], std.bytes.of_str("execution error: (-1700)\n")) == .None
+    assert held(.Some(1), std.bytes.of_str("«data PNGf89»"), std.bytes.of_str("no\n")) == .Failed { why: "no\n" }
+    assert held(.None, [], []) == .Failed { why: "" }
+}
+
+priv fn run(move argv: Vec<str>) -> Next { .Run { argv: move argv } }
+priv fn is(move held: Held) -> Next { .Is { held: move held } }
+
+test "clipboard: on macOS one tool is asked once" {
+    let a = Asking.of_mac()
+    assert a.begin() == run(["osascript", "-e", "the clipboard as «class PNGf»"])
+    let without = a.clone()
+    assert without.missing() == is(.Unavailable { why: "osascript was not found" })
+    assert a.ended(.Some(0), std.bytes.of_str("«data PNGf89»"), []) == is(.Image { bytes: [0x89] })
+}
+
+test "clipboard: elsewhere a tool says first what there is, and is then asked for PNG, or for the first image" {
+    for (is_wayland, said_list, said_get) in [(true, "wl-paste --list-types", "wl-paste --type ?"), (false, "xclip -selection clipboard -t TARGETS -o", "xclip -selection clipboard -t ? -o")] {
+        let (list, get) = (said_list.split(" "), said_get.split(" "))
+        for (said, kind) in [("text/plain\nimage/gif\r\nimage/png\n", "image/png"), ("image/webp\nimage/jpeg", "image/webp")] {
+            let a = Asking.of(is_wayland, !is_wayland)
+            assert a.begin() == run(list.clone())
+            assert a.ended(.Some(0), std.bytes.of_str(said), []) == run(get.map({ w => if w == "?" { kind.clone() } else { w.clone() } }))
+            assert a.ended(.Some(0), [0xFF, 0x00], []) == is(.Image { bytes: [0xFF, 0x00] })
+            assert a.ended(.Some(0), [], []) == is(.None)
+            assert a.ended(.Some(1), [0xFF], std.bytes.of_str("no\n")) == is(.Failed { why: "no\n" })
+            assert a.ended(.None, [], []) == is(.Failed { why: "" })
+            assert a.missing() == is(.Failed { why: "${list[0]} was not found" })
+        }
+        // Whatever the tool says of a clipboard with nothing in it, that is what it has.
+        let nothing: Vec<(Option<i32>, str)> = [(.Some(1), "image/png\n"), (.None, "image/png\n"), (.Some(0), "text/plain\nx-image/png\n"), (.Some(0), "")]
+        for (code, said) in nothing {
+            let its = Asking.of(is_wayland, !is_wayland)
+            assert its.ended(code, std.bytes.of_str(said), []) == is(.None)
+        }
+    }
+}
+
+test "clipboard: a tool that is not there gives way to the next, and what was looked for is named" {
+    let a = Asking.of(true, true)
+    assert a.begin() is .Run { argv } && argv[0] == "wl-paste"
+    assert a.missing() is .Run { argv } && argv[0] == "xclip"
+    assert a.missing() == is(.Unavailable { why: "found neither wl-paste nor xclip" })
+    // One that is there and has nothing is an answer.
+    let its = Asking.of(true, true)
+    assert its.ended(.Some(1), [], []) == is(.None)
+    let its = Asking.of(true, false)
+    assert its.missing() == is(.Unavailable { why: "wl-paste was not found" })
+    let its = Asking.of(false, true)
+    assert its.missing() == is(.Unavailable { why: "xclip was not found" })
+    assert Asking.of(false, false).begin() == is(.Unavailable { why: "no Wayland or X display" })
+}

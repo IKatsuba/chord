@@ -1,0 +1,309 @@
+/// Picking blocks of code by key, by the bytes a terminal sends.
+namespace chord.ui
+
+const PICK: str = "\u{18}b"
+const HINT: str = "↑ ↓ another block · c copy · esc done"
+
+/// What of the screen is drawn in the accent, without blanks, but for the header and the working line.
+priv fn Hand.framed(h: Hand) -> str {
+    let .Some(look) = h.w.look else { return "" }
+    let want = tui.to_term_style(look.accent.foreground, look.accent.background, 0).fg
+    let out = ""
+    let lines = h.screen().lines()
+    for y in 0..h.a.rt.rows.to_u64() {
+        if lines[y].contains("›››") || lines[y].contains("▀") || lines[y].contains("▄") { continue }
+        for x in 0..h.a.rt.cols.to_u64() { if terminal.cell_style(h.a.rt.grid, x, y).fg == want { out.push(terminal.cell_text(h.a.rt.grid, x, y)) } }
+    }
+    out.replace("─", "").replace("│", "").replace(" ", "")
+}
+
+/// The label of the block that is lit.
+priv fn Hand.lit_block(h: Hand) -> str { h.framed().replace("┌", "").replace("┐", "").replace("└", "").replace("┘", "").replace("[copy]", "") }
+
+priv fn Hand.copies_once(mut h: Hand) -> str { std.mem.replace(mut h.copied, "") }
+
+priv fn fenced(label: str) -> str { "```$label\ncode of $label\n```" }
+
+/// A reply with blocks a, b and c, prose between them.
+priv fn abc(cols: u64 = 80, rows: u64 = 40) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("go\r")
+    h.replies("${fenced("a")}\n\nwords\n\n${fenced("b")}\n\n> ${fenced("c").replace("\n", "\n> ")}")
+    h
+}
+
+test "code pick: it starts with the last in view, goes from one to another and stays at the ends" {
+    let h = abc()
+    h.reads(PICK)
+    assert h.lit_block() == "c" && h.shows(HINT)
+    let seen = ""
+    for key in [DOWN, UP, UP, UP, DOWN] {
+        h.reads(key)
+        seen.push(h.lit_block())
+    }
+    assert seen == "cbaab"
+    assert h.framed().contains("[copy]")
+    h.reads("c")
+    assert h.copies_once() == "code of b" && h.w.picked.is_none() && h.lit_block() == "" && h.shows("sent 9 chars")
+    // Once done the keys are what they were.
+    h.reads("c")
+    assert h.draft() == "c" && h.copies_once() == ""
+}
+
+test "code pick: Esc only ends it, in a turn and under a request, which keeps its choice" {
+    let h = abc()
+    h.reads("draft")
+    h.asks(7, "Run")
+    h.reads(DOWN)
+    h.sent.clear()
+    h.reads(PICK)
+    h.reads(UP)
+    assert h.lit_block() == "b" && h.w.chosen == 1
+    h.reads(ESC)
+    assert h.w.picked.is_none() && h.answers() == "" && h.shows("Yes") && h.draft() == "draft"
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\""
+}
+
+test "code pick: any other key ends it and does its own, what scrolls and the first key of a sequence do not" {
+    for (keys, want) in [("x", "x"), ("s", "s"), ("\u{1b}[200~ab\u{1b}[201~", "ab")] {
+        let h = abc()
+        h.reads(PICK)
+        h.reads(keys)
+        assert h.w.picked.is_none() && h.draft() == want && !h.shows(HINT)
+    }
+    let h = abc(80, 14)
+    h.reads(PICK)
+    for keys in ["\u{1b}[5~", "\u{1b}[6~", "\u{1b}[1;2A", "\u{1b}[H", "\u{1b}[F", "\u{1b}[<64;5;5M", "\u{18}"] {
+        h.reads(keys)
+        assert h.w.picked.is_some()
+    }
+    assert h.shows("b a code block")
+    h.reads("b")
+    assert h.shows(HINT)
+    h.reads("?")
+    assert h.w.is_help && h.w.picked.is_none()
+    h.reads(PICK)
+    h.reads(CTRL_C)
+    assert h.w.picked.is_none() && h.copies_once() == "" && h.shows(ARMED)
+}
+
+test "code pick: a selection goes when it starts, and its copy ends it; a press alone does not" {
+    let h = abc()
+    let (x, y): (u64, u64) = (3, 3)
+    h.reads("\u{1b}[<0;$x;${y}M\u{1b}[<32;${x + 9};${y}M\u{1b}[<0;${x + 9};${y}m")
+    h.reads(PICK)
+    assert !h.w.has_selected() && h.w.picked.is_some()
+    h.w.copies_on_select = false
+    let row: u64 = 0
+    for line in h.screen().lines() {
+        if line.contains("words") { break }
+        row += 1
+    }
+    h.reads("\u{1b}[<0;4;${row + 1}M\u{1b}[<32;7;${row + 1}M")
+    h.reads("\u{1b}[<0;7;${row + 1}m")
+    assert h.w.has_selected() && h.shows(HINT)
+    h.reads(CTRL_C)
+    assert !h.copies_once().is_empty() && h.w.picked.is_none()
+}
+
+test "code pick: a block out of view is brought to its top, whole or not, and the view stays there" {
+    let h = hand(80, 16)
+    h.reads("go\r")
+    h.replies("${fenced("a")}\n\n${std.text.join(["row $i  " for i in 0..60], "\n")}\n\n```b\n${std.text.join(["line $i" for i in 0..40], "\n")}\n```")
+    h.reads(PICK)
+    // The last, of which only the end shows, is drawn from its first row on.
+    assert h.lit_block().starts_with("b") && h.screen().lines()[0].contains("┌─ b ")
+    h.reads(UP)
+    assert h.lit_block() == "a" && h.screen().lines()[0].contains("┌─ a ") && !h.w.transcript.follows()
+    h.replies("\n\nmore")
+    assert h.lit_block().starts_with("a") && h.screen().lines()[0].contains("┌─ a ")
+}
+
+test "code pick: a seen block of a message is one, none that is folded, and an unseen one is only of a reply" {
+    // One in view of a text that is no reply is among them, until it is out of view.
+    let m = hand(80, 24)
+    m.reads("go\r")
+    m.replies(fenced("a"))
+    m.w.app.sessions[0].transcript.entries.push(.{ id: 77, turn: "", version: 0, body: .ChildMessage { id: "m", from: "x", text: fenced("theirs"), is_by_agent: false } })
+    m.frame()
+    m.reads(PICK)
+    assert m.lit_block() == "theirs"
+    m.reads(DOWN)
+    assert m.lit_block() == "theirs"
+    m.replies(std.text.join(["row $i  " for i in 0..60], "\n"))
+    m.reads("\u{1b}[F")
+    m.reads(DOWN)
+    assert m.lit_block().starts_with("a")
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.replies(fenced("a"))
+    h.reads(PICK)
+    assert h.lit_block() == "a"
+    // While it still arrives it cannot be picked.
+    h.replies("\n\n```late\nx")
+    h.reads(DOWN)
+    assert h.lit_block() == "a"
+    h.replies("\n```")
+    h.reads(DOWN)
+    assert h.lit_block() == "late"
+}
+
+test "code pick: when the picked block goes the hint stays, c copies nothing, and an arrow goes to the last" {
+    for key in ["c", UP] {
+        let h = abc()
+        h.tells("{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p\",\"content\":\"```plan\\nx\\n```\"}}")
+        h.reads(PICK)
+        assert h.lit_block() == "plan"
+        h.tells("{\"sessionUpdate\":\"plan_removed\",\"planId\":\"p\"}")
+        assert h.lit_block() == "" && h.shows(HINT)
+        h.reads(key)
+        if key == "c" { assert h.copies_once() == "" && h.w.picked.is_none() } else { assert h.lit_block() == "c" }
+    }
+}
+
+test "code pick: with no block it says so for three seconds beside the facts" {
+    let h = hand(120, 24)
+    h.reads("go\r")
+    h.replies("words only")
+    h.reads(PICK)
+    assert h.shows("No code block to pick") && h.shows("Fake Large") && h.w.picked.is_none()
+    h.pass(COPIED_MS + 1)
+    assert !h.shows("No code block")
+}
+
+test "code pick: a file moves its keys and takes them away, and the hint tells of what is left" {
+    let h = abc()
+    h.takes_file(r#"{"context":"CodeBlock","bindings":{"c":null,"y":"codeBlock:copy","up":null,"ctrl+p":"codeBlock:previous"}},{"context":"Global","bindings":{"1 2":"codeBlock:pick"}}"#)
+    h.reads("1")
+    h.reads("2")
+    assert h.w.picked.is_some() && h.shows("ctrl + p ↓ another block · y copy · esc done")
+    h.reads("\u{10}")
+    assert h.lit_block() == "b" && h.w.seek.is_none()
+    h.reads("y")
+    assert h.copies_once() == "code of b"
+    h.reads(PICK)
+    h.reads("c")
+    assert h.w.picked.is_none() && h.draft() == "c"
+    let bare = abc()
+    bare.takes_file(r#"{"context":"CodeBlock","bindings":{"c":null,"up":null,"down":null,"escape":null}}"#)
+    bare.reads(PICK)
+    assert bare.shows("picking a code block")
+    bare.sent.clear()
+    bare.reads(ESC)
+    // Esc is no key of the window's then, as in the Dart app.
+    assert bare.w.picked.is_none() && bare.sent.is_empty()
+}
+
+test "code pick: the hint in few cells keeps whole items from the front" {
+    let k = Keys.of(default_keys())
+    let at = Moment { options: .None, can_steer: false, has_picked: true }
+    let want = [(100u64, HINT), (37, HINT), (36, "↑ ↓ block · c copy · esc done"), (29, "↑ ↓ block · c copy · esc done"), (28, "↑ ↓ block · c copy"), (17, "↑ ↓ block"), (8, "c copy"), (5, "esc"), (2, "e…")]
+    for (width, line) in want {
+        let g = terminal.new_grid(120, 1)
+        k.pick_row(at, false, width).paint(mut g, 0, 0, 0, width)
+        assert "$width ${cellkit.golden(g).lines()[0].trim_end()}" == "$width $line"
+    }
+}
+
+test "code pick: the palette's first key row picks" {
+    let h = abc()
+    h.reads("\u{10}")
+    h.reads("pick a code")
+    assert h.shows("Pick a code block") && h.shows("ctrl+x b")
+    h.reads("\r")
+    assert h.w.seek.is_none() && h.lit_block() == "c"
+}
+
+test "code pick: a key that pages the shortcuts or a request ends it, one that scrolls the transcript does not" {
+    let h = abc(80, 14)
+    h.reads("?")
+    h.reads(PICK)
+    h.reads("\u{1b}[6~")
+    assert h.w.panel.band.top > 0 && h.w.picked.is_none()
+    let r = abc(80, 24)
+    r.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Edit\",\"kind\":\"edit\",\"content\":[{\"type\":\"diff\",\"path\":\"/w/a\",\"oldText\":\"\",\"newText\":${chord.json.encoded(std.text.join(["line $i" for i in 0..60], "\n"))}}]},\"options\":$YES_NO}}"])
+    r.reads(PICK)
+    assert r.w.picked.is_some()
+    let top = r.w.ask.band.top
+    r.reads("\u{1b}[6~")
+    assert r.w.ask.band.top > top && r.w.picked.is_none()
+}
+
+/// A plan of the agent's, which replaces the one before.
+priv fn Hand.plans(mut h: Hand, text: str) { h.tells("{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p\",\"content\":${chord.json.encoded(text)}}}") }
+
+test "code pick: in a text that is replaced it goes with its own text, and no other block takes its place" {
+    // What comes, what is lit then, what c copies.
+    let cases = [
+        ("${fenced("a")}\n\n${fenced("x")}", "", ""),
+        ("words\n\n${fenced("a")}\n\n${fenced("b")}", "b", "code of b"),
+        ("${fenced("b")}\n\n${fenced("a")}", "b", "code of b"),
+        ("```b\ncode of b\nand more\n```", "", ""),
+        ("words", "", ""),
+    ]
+    for (text, lit, copied) in cases {
+        let h = hand(80, 40)
+        h.reads("go\r")
+        h.plans("${fenced("a")}\n\n${fenced("b")}")
+        h.reads(PICK)
+        assert h.lit_block() == "b"
+        h.plans(text)
+        assert "$text ${h.lit_block()}" == "$text $lit" && h.shows(HINT)
+        h.reads("c")
+        assert "$text ${h.copies_once()}" == "$text $copied"
+    }
+}
+
+test "code pick: c copies what was lit, also when its text was replaced with no frame in between" {
+    for (text, copied) in [(fenced("x"), ""), ("${fenced("x")}\n\n${fenced("a")}", "code of a")] {
+        let h = hand(80, 40)
+        h.reads("go\r")
+        h.plans(fenced("a"))
+        h.reads(PICK)
+        let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p\",\"content\":${chord.json.encoded(text)}}}}}"] }], h.now())
+        h.reads("c")
+        assert h.copies_once() == copied
+    }
+}
+
+test "code pick: one that still grows stays the same and is copied whole" {
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.replies("words\n\n    one")
+    h.reads(PICK)
+    h.replies("\n    two\n\nafter\n\n${fenced("b")}")
+    assert h.framed() == "┌[copy]┐└┘"
+    h.reads("c")
+    assert h.copies_once() == "one\ntwo"
+}
+
+test "code pick: of two blocks of a plan that change places, one the beginning of the other, the picked one is lit and copied" {
+    let (long, short) = ("```long\ngit status --short\n```", "```short\ngit status\n```")
+    for has_frame in [true, false] {
+        for (first, last, lit, copied) in [(long.clone(), short.clone(), "short", "git status"), (short.clone(), long.clone(), "long", "git status --short")] {
+            let h = hand(80, 40)
+            h.reads("go\r")
+            h.plans("$first\n\n$last")
+            h.reads(PICK)
+            assert h.lit_block() == lit
+            if has_frame {
+                h.plans("$last\n\n$first")
+                assert h.lit_block() == lit
+            } else {
+                let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p\",\"content\":${chord.json.encoded("$last\n\n$first")}}}}}"] }], h.now())
+            }
+            h.reads("c")
+            assert h.copies_once() == copied
+        }
+    }
+    // Nor does one that only begins alike take the place of the picked.
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.plans(short)
+    h.reads(PICK)
+    h.plans(long)
+    assert h.lit_block() == "" && h.shows(HINT)
+    h.reads("c")
+    assert h.copies_once() == ""
+}

@@ -1,0 +1,22 @@
+/// What `/team show` found, as its entry keeps it. docs/design/CHD-696.md, 9.
+namespace chord.transcript
+
+/// `file` is as it is shown. With a `run` the team is that one's, as its file was when it began.
+pub struct ShownTeam { pub name: str, pub file: str, pub team: chord.teams.Team, pub run: Option<ShownRun> = .None }
+
+/// How long it had `worked` by then, on what, and its lead and each member of the file.
+pub struct ShownRun { pub name: str, pub worked: u64, pub job: str, pub agents: Vec<ShownAgent> }
+
+/// An agent of the run. The state and the mark are those of the list of agents, with the sign that stands there first.
+@derive(Eq)
+pub struct ShownAgent {
+    /// `lead`, or a member's name in the file.
+    pub name: str
+    /// A member may be called `lead` too.
+    pub is_lead: bool = false
+    pub is_open: bool = true
+    pub state: Option<str> = .None
+    pub mark: Option<str> = .None
+    /// Its latest call or message in one line.
+    pub latest: Option<str> = .None
+}

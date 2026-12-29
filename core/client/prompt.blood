@@ -1,0 +1,32 @@
+/// A client's prompt as a session sends it.
+namespace chord.client
+
+/// Its text blocks a line each, and the rest beside it. Fails with why this agent cannot be given it.
+@derive(Eq, Show)
+pub struct Prompt { pub text: str, pub parts: chord.session.Parts }
+
+pub struct Refused { pub why: str }
+
+/// `blocks` are checked params; `agent` is the name the refusal has.
+pub fn prompt(blocks: std.json.DocNode, agent: str, takes_images: bool, takes_resources: bool) -> Prompt fails { Refused } {
+    let texts: Vec<str> = []
+    let parts = chord.session.Parts {}
+    let it = blocks.elems()
+    while it.next(blocks) is .Some(block) {
+        let kind = text(block, "type") ?? ""
+        match kind {
+            "text" => texts.push(text(block, "text") ?? ""),
+            "image" => {
+                if !takes_images { fail Refused { why: "$agent does not take images" } }
+                parts.images.push(chord.session.Image { kind: text(block, "mimeType") ?? "", data: text(block, "data") ?? "" })
+            },
+            "resource" => {
+                if !takes_resources { fail Refused { why: "$agent does not take embedded resources" } }
+                parts.resources.push(chord.json.written(block))
+            },
+            "resource_link" => parts.links.push(chord.json.written(block)),
+            _ => fail Refused { why: "A prompt cannot carry a $kind block." },
+        }
+    }
+    Prompt { text: std.text.join(texts, "\n"), parts }
+}

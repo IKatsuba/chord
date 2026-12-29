@@ -1,0 +1,30 @@
+namespace chord.upgrading
+
+priv fn way(host: str, is_secure: bool, vars: [str]) -> str {
+    let found = try proxy_for(host, is_secure, chord.host.Environment.of(vars.to_vec()))
+    match found { .Ok(.None) => "direct", .Ok(.Some(p)) => "${p.host} ${p.port} ${p.login ?? "-"}", .Err(e) => e.why.clone() }
+}
+
+test "proxy: the variables, their lower case first" {
+    let none: [str] = []
+    assert way("registry.npmjs.org", true, none) == "direct"
+    let table: Vec<(Vec<str>, str)> = [
+        (["https_proxy=http://one:81/x", "HTTPS_PROXY=two:82"], "one 81 -"),
+        (["HTTPS_PROXY= two "], "two 1080 -"),
+        // One that is set and empty hides the other.
+        (["https_proxy=", "HTTPS_PROXY=two:82"], "direct"),
+        (["http_proxy=one:81"], "direct"),
+        (["https_proxy=[::1]:81"], "::1 81 -"),
+        (["https_proxy=[::1]"], "::1 1080 -"),
+        (["https_proxy=u : p@one:81"], "one 81 u:p"),
+        (["https_proxy=u@one:81"], "Invalid proxy configuration PROXY u@one:81"),
+        (["https_proxy=:81"], "Invalid proxy configuration PROXY :81"),
+        (["https_proxy=one:x"], "Invalid proxy configuration PROXY one:x, invalid port 'x'"),
+        (["https_proxy=one:81", "no_proxy=other, npmjs.org"], "direct"),
+        (["https_proxy=one:81", "NO_PROXY=registry.npmjs.org"], "direct"),
+        (["https_proxy=one:81", "no_proxy=,npmjs.com", "NO_PROXY=npmjs.org"], "one 81 -"),
+    ]
+    for (vars, want) in table { assert way("registry.npmjs.org", true, vars) == want }
+    assert way("::1", false, ["http_proxy=one:81", "no_proxy=[::1]"]) == "direct"
+    assert way("::1", false, ["http_proxy=one:81"]) == "one 81 -"
+}

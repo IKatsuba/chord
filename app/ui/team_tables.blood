@@ -1,0 +1,539 @@
+/// A team as a table of its agents, as a proposal and `/team show` have it, before it has a colour. docs/design/CHD-696.md, 11.
+namespace chord.ui
+
+/// A cell of a row, and how many columns it takes.
+pub struct RowCell { pub text: str, pub span: u64 = 1 }
+
+/// The cells between two columns.
+priv const COLUMN_GAP: u64 = 2
+
+/// `cells` in columns of `widths`, in as many lines as the longest takes: @cliffy/table 1.3.1's way with columns of a set width and no border. A cell
+/// breaks at single spaces, and a word wider than its column is cut and carried on. The lines keep the blanks at their end.
+pub fn cell_lines(cells: [RowCell], widths: [u64]) -> Vec<str> {
+    let (starts, rooms, rest): (Vec<u64>, Vec<u64>, Vec<str>) = ([], [], [])
+    let column: u64 = 0
+    for each in cells {
+        let room = widths[column]
+        for i in 1..each.span { room += widths[column + i] + COLUMN_GAP }
+        starts.push(column)
+        rooms.push(room)
+        rest.push(each.text.clone())
+        column += each.span
+    }
+    let out: Vec<str> = []
+    loop {
+        let line = ""
+        let has_more = false
+        for i in 0..rest.len() {
+            let (now, next) = cell_line(rest[i], rooms[i])
+            line.push(now)
+            if starts[i] + 1 < widths.len() { line.push(" ".repeat(COLUMN_GAP)) }
+            if !next.is_empty() { has_more = true }
+            rest[i] = move next
+        }
+        out.push(move line)
+        if !has_more { return out }
+    }
+}
+
+/// The first line of a cell in `room` cells, padded up, and what is left of it.
+priv fn cell_line(text: str, room: u64) -> (str, str) {
+    if room == 0 { return ("", "") }
+    let most = std.num.min(room, cellkit.width.cells(text))
+    let words = fitting_words(text, most)
+    let is_cut = cellkit.width.cells(words) > most
+    if is_cut { words = fitting_graphemes(words, most) }
+    // The space or the line break it ended at goes.
+    let from = words.len() + (if is_cut { 0 } else { 1 })
+    let next = if from >= text.len() { "" } else { text[from..].clone() }
+    (padded(words, room), move next)
+}
+
+/// The words of the first line that fit, one at least.
+priv fn fitting_words(text: str, most: u64) -> str {
+    let out = ""
+    let first = true
+    for word in line_one(text).split(" ") {
+        if !first && cellkit.width.cells(out) + cellkit.width.cells(word) >= most { break }
+        if !first { out.push(" ") }
+        out.push(word)
+        first = false
+    }
+    out
+}
+
+priv fn line_one(text: str) -> str {
+    let at = text.find("\n") catch { NotFound => return text.clone() }
+    text[..at].clone()
+}
+
+/// The graphemes that fit, one at least.
+priv fn fitting_graphemes(text: str, most: u64) -> str {
+    let (at, used): (u64, u64) = (0, 0)
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        let wide = cellkit.width.cells(text[at..end])
+        if at > 0 && used + wide > most { break }
+        used += wide
+        at = end
+    }
+    text[..at].clone()
+}
+
+priv fn widest_in(rows: Vec<TeamRow>, its: |TeamRow| -> str) -> u64 {
+    let out: u64 = 0
+    for r in rows { out = std.num.max(out, cellkit.width.cells(its(r))) }
+    out
+}
+
+priv fn longest_word(rows: Vec<TeamRow>, its: |TeamRow| -> str) -> u64 {
+    let out: u64 = 0
+    for r in rows { for each in its(r).split(" ") { out = std.num.max(out, cellkit.width.cells(each)) } }
+    out
+}
+
+/// Where the grapheme at cell `cell` of a line begins; its end where it is shorter.
+priv fn at_cell(line: str, cell: u64) -> u64 {
+    let (at, used): (u64, u64) = (0, 0)
+    while at < line.len() && used < cell {
+        let end = cells.grapheme_end(line, at)
+        used += cellkit.width.cells(line[at..end])
+        at = end
+    }
+    at
+}
+
+/// Whether a mode lets an agent act without the person's yes.
+pub fn is_unasked(mode: str) -> bool { mode == "bypassPermissions" || mode == "full-access" }
+
+/// An agent of a team as its row says it, before it has a width.
+@derive(Eq, Show)
+pub struct TeamRow {
+    pub name: str
+    /// The agent's kind, and its model.
+    pub runtime: str
+    pub effort: str
+    pub mode: str
+    pub role: str
+    /// `Same` in a new team too.
+    pub change: chord.teams.Change = .Same
+    /// What it had before, where that changed.
+    pub old_effort: Option<str> = .None
+    pub old_mode: Option<str> = .None
+}
+
+/// Neither is set: the agent has its own.
+priv const UNSET: str = "—"
+
+/// What of an agent its row takes: its kind, model, effort and mode.
+priv struct Runs { agent: str, model: Option<str>, effort: Option<str>, mode: Option<str> }
+
+priv fn of_lead(l: chord.teams.Lead) -> Runs { Runs { agent: l.agent.clone(), model: l.model.clone(), effort: l.effort.clone(), mode: l.mode.clone() } }
+
+priv fn of_member(m: chord.teams.Member) -> Runs { Runs { agent: m.agent.clone(), model: m.model.clone(), effort: m.effort.clone(), mode: m.mode.clone() } }
+
+priv fn team_row(name: str, its: Runs, role: str, change: chord.teams.Change, old: Option<Runs> = .None) -> TeamRow {
+    let effort = its.effort.clone() ?? UNSET.clone()
+    let mode = its.mode.clone() ?? UNSET.clone()
+    let row = TeamRow { name: name.clone(), runtime: if its.model is .Some(model) { "${its.agent} · $model" } else { its.agent.clone() }, effort: effort.clone(), mode: mode.clone(), role: role.clone(), change }
+    if change != .Changed { return row }
+    let (old_effort, old_mode) = (UNSET.clone(), UNSET.clone())
+    if old is .Some(before) {
+        old_effort = before.effort.clone() ?? UNSET.clone()
+        old_mode = before.mode.clone() ?? UNSET.clone()
+    }
+    if old_effort != effort { row.old_effort = .Some(move old_effort) }
+    if old_mode != mode { row.old_mode = .Some(move old_mode) }
+    row
+}
+
+/// The rows of a team, the lead's first. Set against the one saved before each has its mark, and those that are gone stand last.
+pub fn team_agent_rows(team: chord.teams.Team, before: Option<chord.teams.Team>) -> Vec<TeamRow> {
+    let .Some(old) = before else {
+        let out: Vec<TeamRow> = [team_row("lead", of_lead(team.lead), chord.teams.LEAD_ROLE, .Same)]
+        for each in team.members { out.push(team_row(each.name, of_member(each), each.role, .Same)) }
+        return out
+    }
+    let out: Vec<TeamRow> = [team_row("lead", of_lead(team.lead), chord.teams.LEAD_ROLE, team.lead.change(old.lead), .Some(of_lead(old.lead)))]
+    for each in team.members { out.push(team_row(each.name, of_member(each), each.role, chord.teams.member_change(old, team, each.name), if old.member(each.name) is .Some(its) { .Some(of_member(its)) } else { .None })) }
+    for each in old.members { if team.member(each.name).is_none() { out.push(team_row(each.name, of_member(each), each.role, .Removed)) } }
+    out
+}
+
+/// A part of a line, from one byte to another; an empty one is nowhere.
+@derive(Copy, Eq, Show)
+pub struct Stretch { pub from: u64 = 0, pub to: u64 = 0 }
+
+pub fn Stretch.is_empty(p: Stretch) -> bool { p.from >= p.to }
+
+/// A line of a table: whose, and where the mode stands in it and what was there before.
+@derive(Eq, Show)
+pub struct TableLine {
+    pub text: str
+    pub row: u64
+    pub mode: Stretch = Stretch {}
+    pub old_mode: Stretch = Stretch {}
+    pub old_effort: Stretch = Stretch {}
+    /// It has a role that stands under its row.
+    pub is_role: bool = false
+}
+
+priv const WAS: str = " was "
+
+priv fn TeamRow.mode_cell(r: TeamRow) -> str { if r.old_mode is .Some(old) { "${r.mode}$WAS$old" } else { r.mode.clone() } }
+
+priv fn TeamRow.effort_cell(r: TeamRow, has_old: bool = true) -> str { if has_old && r.old_effort is .Some(old) { "${r.effort}$WAS$old" } else { r.effort.clone() } }
+
+priv fn TeamRow.mark(r: TeamRow) -> str { match r.change { .Same => " ", .Added => "+", .Changed => "~", .Removed => "-" } }
+
+/// A changed cell that does not fit gets the old value on a line of its own, so that neither is read for the other.
+priv fn parted_cell(cell: str, room: u64) -> str {
+    if cellkit.width.cells(cell) <= room { return cell.clone() }
+    let at = cell.find(WAS) catch { NotFound => return cell.clone() }
+    "${cell[..at]}\nwas ${cell[at + WAS.len()..]}"
+}
+
+/// The least a role gets before the model gives way.
+priv const LEAST_ROLE: u64 = 12
+
+/// The widths that the rows of a table ask for.
+@derive(Copy)
+priv struct Asked { names: u64, runtimes: u64, efforts: u64, modes: u64, roles: u64, has_efforts: bool, marks: u64 }
+
+/// The rows in columns of `width` cells together, with their marks where `is_marked`. The role gives way first, then what a changed effort was, then the
+/// model, all by wrapping; where that is not enough, and where it `is_open`, each role stands whole under its row, and the rest wraps.
+pub fn team_table(rows: Vec<TeamRow>, width: u64, is_marked: bool = false, is_open: bool = false) -> Vec<TableLine> {
+    if rows.is_empty() { return [] }
+    // A team whose agents set none has no column for them.
+    let has_efforts = rows.any { r => r.effort != UNSET || r.old_effort.is_some() }
+    let ask = Asked {
+        names: widest_in(rows) { r => r.name.clone() }
+        runtimes: widest_in(rows) { r => r.runtime.clone() }
+        efforts: if has_efforts { widest_in(rows) { r => r.effort_cell() } } else { 0 }
+        modes: widest_in(rows) { r => r.mode_cell() }
+        roles: widest_in(rows) { r => r.role.clone() }
+        has_efforts
+        marks: if is_marked { 1 + COLUMN_GAP } else { 0 }
+    }
+    if !is_open { if folded_table(rows, width, ask) is .Some(lines) { return lines } }
+    open_table(rows, width, ask)
+}
+
+/// The table with the roles in a column; none where they leave the others too little.
+priv fn folded_table(rows: Vec<TeamRow>, width: u64, ask: Asked) -> Option<Vec<TableLine>> {
+    let least = std.num.min(LEAST_ROLE, ask.roles)
+    let base = ask.marks + ask.names + COLUMN_GAP + ask.modes + COLUMN_GAP
+    // What an effort was stays only while the model stays whole: `~` already says that the row changed.
+    let has_old = width >= base + ask.efforts + COLUMN_GAP + ask.runtimes + COLUMN_GAP + least
+    let efforts = if !ask.has_efforts { 0 } else if has_old { ask.efforts } else { widest_in(rows) { r => r.effort_cell(false) } }
+    let fixed = base + (if ask.has_efforts { efforts + COLUMN_GAP } else { 0 })
+    let word = longest_word(rows) { r => r.runtime.clone() }
+    if width < fixed + COLUMN_GAP + word + least { return .None }
+    let shared = width - fixed - COLUMN_GAP
+    let role_room = std.num.max(shared.saturating_sub(ask.runtimes), least)
+    let runtimes = std.num.min(ask.runtimes, std.num.min(std.num.max(word, shared.saturating_sub(std.num.min(ask.roles, role_room))), shared - least))
+    let roles = std.num.max(1, std.num.min(ask.roles, shared - runtimes))
+    let effort_at = ask.marks + ask.names + COLUMN_GAP + runtimes + COLUMN_GAP
+    let mode_at = effort_at + (if ask.has_efforts { efforts + COLUMN_GAP } else { 0 })
+    let widths: Vec<u64> = []
+    if ask.marks > 0 { widths.push(1) }
+    widths.push(ask.names)
+    widths.push(runtimes)
+    if ask.has_efforts { widths.push(efforts) }
+    widths.push(ask.modes)
+    widths.push(roles)
+    let out: Vec<TableLine> = []
+    for i in 0..rows.len() {
+        let r = rows[i].clone()
+        let cells: Vec<RowCell> = []
+        if ask.marks > 0 { cells.push(RowCell { text: r.mark() }) }
+        cells.push(RowCell { text: r.name.clone() })
+        cells.push(RowCell { text: r.runtime.clone() })
+        if ask.has_efforts { cells.push(RowCell { text: r.effort_cell(has_old) }) }
+        cells.push(RowCell { text: r.mode_cell() })
+        cells.push(RowCell { text: r.role.clone() })
+        let first = true
+        for each in cell_lines(cells, widths) {
+            let line = TableLine { text: chord.json.trimmed_end(each), row: i }
+            if first {
+                let mode = at_cell(line.text, mode_at)
+                line.mode = Stretch { from: mode, to: mode + r.mode.len() }
+                if r.old_mode.is_some() { line.old_mode = Stretch { from: line.mode.to, to: mode + r.mode_cell().len() } }
+                let effort = at_cell(line.text, effort_at)
+                if ask.has_efforts { line.old_effort = part_of(effort + r.effort.len(), effort + r.effort_cell(has_old).len()) }
+            }
+            first = false
+            out.push(move line)
+        }
+    }
+    .Some(out)
+}
+
+priv fn part_of(from: u64, to: u64) -> Stretch { if from < to { Stretch { from, to } } else { Stretch {} } }
+
+/// The table with each role whole under its row, from the runtime's column to the right edge. The mode wraps first, then the effort, both at spaces alone,
+/// then the runtime, which is cut only where its longest word has no room.
+priv fn open_table(rows: Vec<TeamRow>, width: u64, ask: Asked) -> Vec<TableLine> {
+    let room = width.saturating_sub(ask.marks + ask.names + COLUMN_GAP)
+    let effort_asks = if ask.has_efforts { ask.efforts + COLUMN_GAP } else { 0 }
+    let modes = std.num.min(ask.modes, std.num.max(longest_word(rows) { r => r.mode_cell() }, room.saturating_sub(ask.runtimes + COLUMN_GAP + effort_asks)))
+    let efforts = if ask.has_efforts { std.num.min(ask.efforts, std.num.max(longest_word(rows) { r => r.effort_cell() }, room.saturating_sub(ask.runtimes + COLUMN_GAP + modes + COLUMN_GAP))) } else { 0 }
+    let runtimes = std.num.max(1, std.num.min(ask.runtimes, room.saturating_sub(modes + COLUMN_GAP + (if ask.has_efforts { efforts + COLUMN_GAP } else { 0 }))))
+    let effort_at = ask.marks + ask.names + COLUMN_GAP + runtimes + COLUMN_GAP
+    let mode_at = effort_at + (if ask.has_efforts { efforts + COLUMN_GAP } else { 0 })
+    let widths: Vec<u64> = []
+    if ask.marks > 0 { widths.push(1) }
+    widths.push(ask.names)
+    widths.push(runtimes)
+    if ask.has_efforts { widths.push(efforts) }
+    widths.push(modes)
+    // An empty column takes what is left, so that a role reaches the right edge; there is none where a mode, which is never cut, leaves less than nothing.
+    let has_filler = width >= mode_at + modes + COLUMN_GAP
+    if has_filler { widths.push(width - mode_at - modes - COLUMN_GAP) }
+    let ahead: u64 = if ask.marks > 0 { 2 } else { 1 }
+    let out: Vec<TableLine> = []
+    for i in 0..rows.len() {
+        let r = rows[i].clone()
+        let cells: Vec<RowCell> = []
+        if ask.marks > 0 { cells.push(RowCell { text: r.mark() }) }
+        cells.push(RowCell { text: r.name.clone() })
+        cells.push(RowCell { text: r.runtime.clone() })
+        if ask.has_efforts { cells.push(RowCell { text: parted_cell(r.effort_cell(), efforts) }) }
+        cells.push(RowCell { text: parted_cell(r.mode_cell(), modes) })
+        if has_filler { cells.push(RowCell { text: "" }) }
+        let (mode_read, effort_read): (u64, u64) = (0, 0)
+        let first = true
+        for each in cell_lines(cells, widths) {
+            let line = TableLine { text: chord.json.trimmed_end(each), row: i }
+            let old_mode = old_part(line.text, r.mode_cell(), r.mode, mode_at, .None, mut mode_read)
+            if r.old_mode.is_some() { line.old_mode = old_mode }
+            if first {
+                let mode = at_cell(line.text, mode_at)
+                line.mode = part_of(mode, std.num.min(mode + r.mode.len(), line.text.len()))
+            }
+            if r.old_effort.is_some() { line.old_effort = old_part(line.text, r.effort_cell(), r.effort, effort_at, .Some(efforts), mut effort_read) }
+            first = false
+            out.push(move line)
+        }
+        let under: Vec<RowCell> = []
+        for _ in 0..ahead { under.push(RowCell { text: "" }) }
+        under.push(RowCell { text: r.role.clone(), span: widths.len() - ahead })
+        for each in cell_lines(under, widths) { out.push(TableLine { text: chord.json.trimmed_end(each), row: i, is_role: true }) }
+    }
+    out
+}
+
+/// What of a line of a wrapped cell comes after its new value. `read` goes on through the cell, line by line.
+priv fn old_part(line: str, cell: str, value: str, start: u64, room: Option<u64>, mut read: u64) -> Stretch {
+    let from = at_cell(line, start)
+    let to = if room is .Some(most) { at_cell(line, start + most) } else { line.len() }
+    let part = chord.json.trimmed_end(line[from..to])
+    if part.is_empty() { return Stretch {} }
+    let at = cell.find_from(part, read) catch { NotFound => return Stretch {} }
+    read = at + part.len()
+    part_of(from + std.num.max(value.len(), at) - at, from + part.len())
+}
+
+/// The line under a proposal that the person answered.
+pub fn saved_line(name: str, kept: chord.teams.Kept) -> Option<str> {
+    match kept {
+        .Asked => .None,
+        .Not => .Some("Not saved · the person will say what to change"),
+        .In { file } => .Some("Saved to $file · /team run $name <job> hands it a job"),
+    }
+}
+
+/// Above the diff of a body that is to change: not `Updated`, as it is not written yet.
+pub fn body_change_line(name: str, added: u64, removed: u64) -> str { "$name.md's body · ${chord.words.counted(added, "addition")}, ${chord.words.counted(removed, "removal")}" }
+
+/// The instructions of a team's agents, each under its agent's name with an empty line above, not wrapped yet.
+pub fn instruction_lines(team: chord.teams.Team) -> Vec<str> {
+    let out: Vec<str> = []
+    if team.lead.instructions is .Some(text) { add_instructions(mut out, "lead", text) }
+    for each in team.members { add_instructions(mut out, each.name, each.instructions) }
+    out
+}
+
+priv fn add_instructions(mut out: Vec<str>, name: str, text: str) {
+    out.push("")
+    out.push("$name's instructions")
+    for each in chord.roster.trimmed(text).split("\n") { out.push(each.clone()) }
+}
+
+/// Over the table of a run: whose it is, its file, how long it has been at work on what, all of it.
+pub fn running_header(name: str, file: str, worked: u64, job: str, width: u64) -> Vec<str> {
+    cellkit.width.wrapped("$name · $file · working ${chord.words.briefly(worked)} on \"${chord.roster.trimmed(chord.teams.one_spaced(job))}\"", std.num.max(1, width))
+}
+
+/// Where a part stands among the lines of a row.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub line: u64, pub part: Stretch }
+
+/// The lines of an agent that runs, and where its state and its mark stand in them.
+@derive(Eq, Show)
+pub struct RunningRow { pub lines: Vec<str>, pub state: Spot, pub mark: Option<Spot> = .None }
+
+/// With less than this beside the row the latest goes under it.
+priv const BESIDE: u64 = 20
+
+priv fn state_words(a: chord.transcript.ShownAgent) -> str { if a.is_open { a.state.clone() ?? "idle" } else { "not opened" } }
+
+priv fn mark_words(a: chord.transcript.ShownAgent) -> Option<str> { if a.is_open { a.mark.clone() } else { .None } }
+
+/// The cells that columns take together.
+priv fn across_all(widths: [u64]) -> u64 {
+    let out: u64 = 0
+    for each in widths { out += each + COLUMN_GAP }
+    out - COLUMN_GAP
+}
+
+/// Each agent of a team that runs: its name, runtime and mode from the file, then its state, its mark and its latest. Nothing is cut. Where the row is too wide
+/// the runtime wraps in a third of the width, then the name; then the state and the mark go under the row, then the mode ahead of them.
+pub fn running_table(team: chord.teams.Team, agents: Vec<chord.transcript.ShownAgent>, width: u64) -> Vec<RunningRow> {
+    if agents.is_empty() { return [] }
+    let states: u64 = 0
+    for a in agents { states = std.num.max(states, cellkit.width.cells(state_words(a))) }
+    let all: Vec<Vec<str>> = []
+    let widths: Vec<u64> = [0, 0, 0, 0]
+    for a in agents {
+        let its: Option<Runs> = if a.is_lead { .Some(of_lead(team.lead)) } else if team.member(a.name) is .Some(m) { .Some(of_member(m)) } else { .None }
+        let (runtime, mode) = ("", UNSET.clone())
+        if its is .Some(runs) {
+            let parts: Vec<str> = [runs.agent.clone()]
+            if runs.model is .Some(model) { parts.push(model.clone()) }
+            if runs.effort is .Some(effort) { parts.push(effort.clone()) }
+            runtime = std.text.join(parts, " · ")
+            mode = runs.mode.clone() ?? UNSET.clone()
+        }
+        // The marks of all begin in one column.
+        let state = if mark_words(a) is .Some(mark) { "${padded(state_words(a), states)}  $mark" } else { state_words(a) }
+        let cells: Vec<str> = [a.name.clone(), move runtime, move mode, move state]
+        for i in 0..4 { widths[i] = std.num.max(widths[i], cellkit.width.cells(cells[i])) }
+        all.push(move cells)
+    }
+    let third = std.num.max(1, width / 3)
+    if across_all(widths) > width && widths[1] > third { widths[1] = third }
+    if across_all(widths) > width && widths[0] > third { widths[0] = third }
+    let kept: u64 = if across_all(widths) <= width { 4 } else if across_all(widths[..3]) <= width { 3 } else { 2 }
+    let room = if kept == 4 { width.saturating_sub(across_all(widths) + COLUMN_GAP) } else { 0 }
+    let look = RunningLook { width, kept, is_beside: room >= BESIDE, runtime_at: widths[0] + COLUMN_GAP, states, room }
+    [running_row(agents[i], all[i], widths, look) for i in 0..agents.len()]
+}
+
+/// How the rows of a running table are laid: how many columns stay in the row, and whether the latest stands beside it in `room` cells.
+@derive(Copy)
+priv struct RunningLook { width: u64, kept: u64, is_beside: bool, runtime_at: u64, states: u64, room: u64 }
+
+priv fn running_row(a: chord.transcript.ShownAgent, texts: Vec<str>, widths: Vec<u64>, look: RunningLook) -> RunningRow {
+    let own: Vec<str> = []
+    let cells: Vec<RowCell> = [RowCell { text: texts[i].clone() } for i in 0..look.kept]
+    for each in cell_lines(cells, widths[..look.kept]) { own.push(chord.json.trimmed_end(each)) }
+    let state = state_words(a)
+    let mark = mark_words(a)
+    let mark_len = if mark is .Some(m) { m.len() } else { 0 }
+    let state_spot = Spot { line: 0, part: Stretch {} }
+    let mark_spot = state_spot
+    let down: Vec<str> = []
+    if look.kept == 4 {
+        // It ends the first line.
+        let from = own[0].len().saturating_sub(texts[3].len())
+        state_spot.part = Stretch { from, to: from + state.len() }
+        mark_spot.part = Stretch { from: from + texts[3].len() - mark_len, to: from + texts[3].len() }
+    } else {
+        let parts: Vec<str> = []
+        if look.kept == 2 { parts.push(padded(texts[2], widths[2])) }
+        parts.push(if mark.is_some() { padded(state, look.states) } else { state.clone() })
+        if mark is .Some(m) { parts.push(m.clone()) }
+        for i in 0..parts.len() {
+            let from = look.runtime_at
+            let joined = if down.is_empty() { "" } else { "${down[down.len() - 1]}  ${parts[i]}" }
+            if !down.is_empty() && cellkit.width.cells(chord.json.trimmed_end(joined)) <= look.width {
+                from = joined.len() - parts[i].len()
+                down[down.len() - 1] = move joined
+            } else { down.push("${" ".repeat(look.runtime_at)}${parts[i]}") }
+            let line = own.len() + down.len() - 1
+            if i + look.kept == 3 { state_spot = Spot { line, part: Stretch { from, to: from + state.len() } } }
+            if i + 1 == parts.len() { mark_spot = Spot { line, part: Stretch { from, to: from + mark_len } } }
+        }
+    }
+    let latest_at = if look.is_beside { look.width - look.room } else { look.runtime_at }
+    let latest = chord.roster.trimmed(chord.teams.one_spaced(a.latest.clone() ?? ""))
+    let wrapped: Vec<str> = if latest.is_empty() { [] } else { cellkit.width.wrapped(latest, std.num.max(1, look.width.saturating_sub(latest_at))) }
+    let lines: Vec<str> = []
+    if look.is_beside {
+        for i in 0..std.num.max(own.len(), wrapped.len()) { lines.push(if i < wrapped.len() { "${padded(if i < own.len() { own[i].clone() } else { "" }, latest_at)}${wrapped[i]}" } else { own[i].clone() }) }
+    } else {
+        for each in own { lines.push(each.clone()) }
+        for each in down { lines.push(chord.json.trimmed_end(each)) }
+        for each in wrapped { lines.push("${" ".repeat(latest_at)}$each") }
+    }
+    RunningRow { lines: move lines, state: state_spot, mark: if mark.is_some() { .Some(mark_spot) } else { .None } }
+}
+
+/// Below so many columns of the window the picker of teams says less.
+priv const NARROW: u64 = 100
+
+/// `✻ working 6m` of one run, `✻ 2 runs` of more.
+priv fn running_words(since: Vec<u64>, now: u64) -> str {
+    match since.len() {
+        0 => "",
+        1 => "✻ working ${chord.words.briefly(now.saturating_sub(since[0]))}",
+        _ => "✻ ${since.len()} runs",
+    }
+}
+
+/// The rows of the picker of teams, in columns: name, size and runtimes, place, runs and description; of a file that is refused what is wrong with it, and
+/// its path where the descriptions stand.
+pub fn team_choices(l: chord.teams.Listing, now: u64, columns: u64) -> Vec<str> {
+    let is_narrow = columns < NARROW
+    let (names, sizes, places, runs, wrongs): (Vec<str>, Vec<str>, Vec<str>, Vec<str>, Vec<str>) = ([], [], [], [], [])
+    for each in l.teams {
+        let its = each.found
+        names.push(its.name.clone())
+        runs.push(running_words([run.since for run in l.runs if run.team == its.name], now))
+        match its.held {
+            .Sound { team } => {
+                let size = "${team.members.len() + 1} agents"
+                sizes.push(if is_narrow { move size } else { "$size · ${std.text.join(team.runtimes(), ", ")}" })
+                places.push(its.place())
+                wrongs.push("")
+            },
+            .Broken { why } => {
+                sizes.push("")
+                places.push("")
+                wrongs.push("✗ not read: $why")
+            },
+        }
+    }
+    let (name_cells, size_cells, place_cells, run_cells) = (widest(names), widest(sizes), widest(places), widest(runs))
+    // Where the descriptions begin: behind the columns, or behind a longer fault.
+    let ahead: u64 = 0
+    for each in [size_cells, place_cells, run_cells] { if each > 0 { ahead += each + COLUMN_GAP } }
+    if !is_narrow { for each in wrongs { if !each.is_empty() { ahead = std.num.max(ahead, cellkit.width.cells(each) + COLUMN_GAP) } } }
+    let out: Vec<str> = []
+    for i in 0..names.len() {
+        let name = padded(names[i], name_cells)
+        match l.teams[i].found.held {
+            .Broken { .. } => out.push(if is_narrow { "$name  ${wrongs[i]}" } else { "$name  ${padded(wrongs[i], ahead - COLUMN_GAP)}  ${l.teams[i].shown}" }),
+            .Sound { team } => {
+                let head = "${padded(sizes[i], size_cells)}  ${padded(places[i], place_cells)}${if run_cells > 0 { "  ${padded(runs[i], run_cells)}" } else { "" }}"
+                out.push("$name  ${padded(head, ahead - COLUMN_GAP)}  ${team.description}")
+            },
+        }
+    }
+    out
+}
+
+/// Under the picker's title.
+pub fn teams_where(l: chord.teams.Listing, columns: u64) -> str { if columns < NARROW && l.user is .Some(user) { "For this project in ${l.project}, for every project in $user." } else { l.saved_words() } }
+
+/// The hint for the team that is lit, without how to close. One that is refused takes no job.
+pub fn teams_hint(found: Option<chord.teams.Found>, columns: u64) -> Vec<str> {
+    let .Some(its) = found else { return [] }
+    let is_narrow = columns < NARROW
+    if its.held is .Broken { .. } { return [if is_narrow { "Ask main to fix ${its.name}" } else { "Fix the file, or ask main to fix ${its.name}" }] }
+    if is_narrow { ["Enter to hand it a job"] } else { ["Enter to hand it a job", "/team show <name>"] }
+}
+
+/// What Enter on a team leaves in the box; none on one that is refused.
+pub fn picked_draft(found: chord.teams.Found) -> Option<str> { if found.held is .Broken { .. } { .None } else { .Some("/team run ${found.name} ") } }

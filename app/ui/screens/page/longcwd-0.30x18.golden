@@ -1,0 +1,36 @@
+# what chord draws
+  chord v0.78.0 · …/example
+
+  Select agent
+
+      1.  auggie ...ggie CLI
+      2.  bob · Bob
+  ❯   3.  claude ...de Agent
+      4.  cline · Cline
+      5.  codebud...ddy Code
+      6.  codex · Codex
+      7.  cursor-...d Agents
+    ↓ 8.  deepage...epAgents
+      … +17 more
+
+  ↑↓ or j/k to move · Enter
+  or 1–9 to select · Esc to
+  cancel
+
+--- styles
+0:2-7 - - bold
+0:8-27 - - dim
+4:20-28 - - dim
+5:14-19 - - dim
+6:2-20 #b1b9f9
+6:20-28 #b1b9f9 - dim
+7:16-23 - - dim
+8:20-28 - - dim
+9:16-23 - - dim
+10:20-28 - - dim
+11:4-5 - - dim
+11:20-28 - - dim
+12:6-16 - - dim
+14:2-27 - - dim
+15:2-27 - - dim
+16:2-8 - - dim

@@ -1,0 +1,45 @@
+// A session that is made of another: it goes on from all that was said there, which the agent copies and chord shows.
+namespace chord.session
+
+/// One that begins with what `source` shows as it stands now. What it says itself has ids of its own beside those of the copy.
+pub fn Session.fork_of(source: Session, number: u64, move spec: Spec) -> Session {
+    let shown = source.transcript.clone()
+    // Nothing of the copy was drawn yet.
+    shown.touched = .Some(0)
+    Session { number, spec: move spec, transcript: move shown, turns: source.turns, messages: source.messages, selves: source.selves, cycles: source.cycles, shells: source.shells, notes: source.notes, refusals: source.refusals }
+}
+
+/// What stays of one whose agent is closed while the person has a text in its box: what it shows, with all that ran ended as by a stop. No agent
+/// is behind it, and nothing of it is kept in a record. `source` is to be closed, and hears how its tasks end.
+pub fn Session.remains(source: Session, number: u64, now: Now) -> Session {
+    let shown = source.transcript.clone()
+    let turn = if shown.turn is .Running { turn, .. } { turn.clone() } else if shown.turn is .Cancelling { turn, .. } { turn.clone() } else { "" }
+    if !turn.is_empty() {
+        shown.cancelled(turn, now.ms)
+        shown.answered(turn, "cancelled")
+    }
+    shown.cancel_tasks(source.stamp(), now.ms)
+    // Those that outlived their turn.
+    if shown.agents_at_work() > 0 { shown.disconnected(source.stamp(), .Some(now.ms)) }
+    if source.shell is .Some(run) { shown.shell_ended(run, .None, true, .None) }
+    Session { number, spec: source.spec.clone(), phase: .Failed { why: "", words: Words {} }, model: source.model.clone(), effort: source.effort.clone(), title: source.title.clone(), transcript: move shown, prompts: source.prompts, turns: source.turns, messages: source.messages, selves: source.selves, cycles: source.cycles, shells: source.shells, notes: source.notes, refusals: source.refusals }
+}
+
+/// Asks for the new session. The agent tells nothing of what was said before.
+fn Session.ask_fork(mut s: Session, id: str, meta: str, mut out: Vec<Act>) {
+    s.step_open = "session/fork"
+    if !s.forks { return s.unopened(StartFault { why: "The agent does not offer session/fork.", is_gone: false }, mut out) }
+    let servers = s.given.list()
+    s.call(.Create, "session/fork", "{\"sessionId\":${chord.json.encoded(id)},\"cwd\":${chord.json.encoded(chord.json.as_held(s.spec.cwd))},\"mcpServers\":$servers$meta}", mut out)
+}
+
+/// It is there: from here on it is another than its source, which the person reads under the copy, and who opens it again at its beginning.
+fn Session.part(mut s: Session, from: str, now: Now) {
+    let turn = "forked-${now.wall}"
+    s.transcript.append(turn, .Forked { from: from.clone(), clock: "" })
+    s.undated = .Some(now.wall)
+    s.keeper.add(chord.record.line("forked", [("turnId", chord.json.encoded(turn)), ("from", chord.json.encoded(from)), ("at", "${now.wall}")]))
+}
+
+/// Says at which time of day it parted, once whoever steps the session has read `undated` off a clock.
+pub fn Session.dated(mut s: Session, clock: str) { s.transcript.date(clock) }

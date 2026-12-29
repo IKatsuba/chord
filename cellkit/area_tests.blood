@@ -1,0 +1,127 @@
+namespace cellkit
+
+test "a hundred edits can be taken back, each letter one, and made again" {
+    let a = Area.new("x")
+    for _ in 0..101 { assert a.insert("a") }
+    let n: u64 = 0
+    while a.undo() { n += 1 }
+    assert n == 100
+    assert a.text() == "xa"
+    while a.redo() { n -= 1 }
+    assert n == 0
+    assert a.text().len() == 102
+    // An edit ends what could be made again; one that changes nothing does not.
+    assert a.undo()
+    a.place(0)
+    a.place(1, true)
+    assert !a.insert("x")
+    assert a.redo()
+    assert a.undo()
+    assert a.insert("b")
+    assert !a.redo()
+    a.set("y")
+    assert !a.undo()
+}
+
+test "taking back an edit puts the caret where it was before it, and making it again where it was then" {
+    let a = Area.new("ab c")
+    a.place(1)
+    assert a.delete(.Right)
+    assert a.text() == "a c"
+    a.place(3)
+    assert a.undo()
+    assert a.caret() == 1
+    assert a.redo()
+    assert a.caret() == 3
+    // Nothing is selected after it, also when nothing is taken back.
+    let b = Area.new("ab")
+    b.place(0, true)
+    assert !b.undo()
+    assert b.range().is_empty()
+}
+
+test "a row that is full has an empty one after it, and up and down keep their cell" {
+    let a = Area.new("漢字ab\nx\n漢字")
+    assert a.fit(4, 10) == 5
+    assert a.caret_cell() == (0, 4)
+    a.place(3)
+    assert a.go(.Down)
+    assert a.caret_cell() == (2, 1)
+    assert a.go(.Down)
+    assert a.caret_cell() == (1, 2)
+    assert a.go(.Down)
+    assert a.caret_cell() == (2, 3)
+    assert a.go(.Down)
+    assert !a.go(.Down)
+    assert a.fit(4, 2) == 2
+    assert a.beyond() == (3, 0)
+    // Nothing is shown, so nothing is at an edge.
+    assert a.fit(4, 0) == 0
+    assert a.go(.Down)
+}
+
+test "a long text without a break is edited at once" {
+    let han = ""
+    let flags = ""
+    for _ in 0..5000 {
+        han.push("漢")
+        flags.push("🇪🇸")
+    }
+    for text in [han, flags] {
+        let a = Area.new(text)
+        let _ = a.fit(80, 10)
+        for by in [Move.Left, .WordLeft, .WordRight, .RowStart, .RowEnd, .LineStart, .LineEnd, .Up, .Down] { let _ = a.go(by) }
+        assert a.insert("a")
+        assert a.delete(.WordLeft)
+        assert a.is_empty()
+    }
+}
+
+test "the rows of a draft are one text, without what takes no cell" {
+    let a = Area.new("ab\u{1}c defg\n\tx\n")
+    let _ = a.fit(5, 2)
+    let r = a.rows()
+    assert r.parts.len() == 1 && r.copy == "abc defg\n\tx\n" && r.len() == a.rows.len()
+}
+
+test "a group is one step back, wherever its edits are, and an empty one is none" {
+    let a = Area.new("one two")
+    a.place(3)
+    a.begin_group()
+    let _ = a.insert("x")
+    a.place(0)
+    let _ = a.insert("yy")
+    let _ = a.delete(.Right)
+    a.end_group()
+    assert a.text() == "yynex two"
+    a.begin_group()
+    a.end_group()
+    let _ = a.insert("z")
+    assert a.undo() && a.text() == "yynex two"
+    assert a.undo() && a.text() == "one two"
+    assert a.caret() == 3
+    assert !a.undo()
+    assert a.redo() && a.text() == "yynex two"
+}
+
+test "taking a step back ends the group" {
+    let a = Area.new("a")
+    a.begin_group()
+    let _ = a.insert("b")
+    let _ = a.undo()
+    let _ = a.insert("c")
+    let _ = a.insert("d")
+    assert a.undo() && a.text() == "ac"
+}
+
+test "a whole text put in is one edit, and the same text only moves the caret" {
+    let a = Area.new("aéb")
+    a.replace("aèb", 1)
+    assert a.text() == "aèb"
+    assert a.caret() == 1
+    a.replace("aèb", 3)
+    assert a.caret() == 3
+    assert a.undo() && a.text() == "aéb"
+    assert a.caret() == 4
+    assert !a.undo()
+}

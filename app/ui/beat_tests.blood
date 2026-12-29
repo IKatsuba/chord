@@ -1,0 +1,144 @@
+/// The marks of what runs: lit and dim in turn, each in its own time.
+namespace chord.ui
+
+/// The marks at the left of the window from the top: `*` lit, `.` dim, `=` one of something that does not run.
+priv fn Hand.marks(h: Hand) -> str {
+    let parts = h.screen().split("--- styles\n")
+    let out = ""
+    let rows = parts[0].lines()
+    for y in 0..rows.len() {
+        if !rows[y].starts_with(" ⏺") { continue }
+        let style = ""
+        for each in parts[1].lines() { if each.starts_with("$y:1-") { style = each.clone() } }
+        out.push(if style.ends_with(" - - dim") { "." } else if style.contains("#47e7a5") { "*" } else { "=" })
+    }
+    out
+}
+
+priv fn Hand.calls(mut h: Hand, id: str, status: str) { h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"Look at $id\",\"kind\":\"other\",\"status\":\"$status\"}") }
+
+priv fn Hand.works(mut h: Hand, id: str, state: str = "running") { h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"Look at $id\",\"state\":{\"state\":\"$state\"}}") }
+
+/// How long until the window has something to do.
+priv fn Hand.waits(h: Hand) -> Option<u64> { h.w.wake(h.now()) }
+
+test "beat: a mark is lit when it is first seen, then dim and lit by halves of a second, and each has its own time" {
+    let h = hand(60, 20)
+    h.reads("go\r")
+    h.calls("a", "in_progress")
+    assert h.marks() == "*"
+    h.pass(499)
+    assert h.marks() == "*"
+    h.pass(1)
+    assert h.marks() == "."
+    h.pass(200)
+    h.calls("b", "in_progress")
+    assert h.marks() == ".*"
+    h.pass(300)
+    assert h.marks() == "**"
+    h.pass(200)
+    assert h.marks() == "*."
+    // What it tells of itself does not begin it anew, and at its end it stands still.
+    h.calls("b", "in_progress")
+    assert h.marks() == "*."
+    h.calls("b", "completed")
+    h.calls("a", "failed")
+    let ended = h.marks()
+    assert ended == "=="
+    h.pass(500)
+    assert h.marks() == ended && h.w.beats.is_empty()
+}
+
+test "beat: a subagent left at work beats without a turn, and the window wakes for the mark's next change only" {
+    let h = hand(60, 20)
+    h.reads("go\r")
+    h.works("a")
+    h.ends(2)
+    h.pass(5_000)
+    let was = h.marks()
+    assert was is "*" | "."
+    let .Some(first) = h.waits() else { assert false; return }
+    assert first <= 500
+    h.pass(first)
+    assert h.marks() != was && h.waits() == .Some(500)
+    h.works("a", "completed")
+    assert h.w.beats.is_empty()
+    h.pass(20_000)
+    assert h.waits() is .None
+}
+
+test "beat: a mark out of sight wakes nothing, and begins anew when it is seen again" {
+    let h = hand(60, 15)
+    h.reads("go\r")
+    h.works("a")
+    h.ends(2)
+    h.replies(std.text.join(["row $i\n" for i in 0..40], "\n"))
+    h.pass(20_000)
+    assert h.marks() == "" && h.w.beats.is_empty() && h.waits() is .None
+    h.pass(250)
+    h.w.transcript.step(.Top, true)
+    h.frame()
+    assert h.marks() == "*"
+    h.pass(500)
+    assert h.marks() == "."
+}
+
+test "beat: a mark above the first row keeps its time while its entry is in sight, and wakes nothing" {
+    let h = hand(60, 15)
+    h.reads("go\r")
+    h.works("a")
+    h.ends(2)
+    h.replies(std.text.join(["row $i\n" for i in 0..40], "\n"))
+    h.w.transcript.step(.Top, true)
+    h.frame()
+    h.pass(300)
+    assert h.marks().starts_with("*")
+    while h.marks().starts_with("*") {
+        h.w.transcript.step(.Line, false)
+        h.frame()
+    }
+    assert h.w.beats.len() == 1 && h.waits() is .None
+    h.pass(300)
+    h.w.transcript.step(.Line, true)
+    h.frame()
+    assert h.marks().starts_with(".")
+}
+
+test "beat: only the mark changes" {
+    let h = hand(60, 20)
+    h.reads("go\r")
+    h.works("a")
+    h.ends(2)
+    h.pass(5_000)
+    let all: Vec<str> = []
+    for _ in 0..2 {
+        all.push(h.screen())
+        h.pass(500)
+    }
+    let a = all[0].lines()
+    let b = all[1].lines()
+    let differ: u64 = 0
+    assert a.len() == b.len()
+    for i in 0..a.len() { if a[i] != b[i] { differ += 1 } }
+    assert differ == 1
+}
+
+test "still running: the count is of every depth, and only between turns" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.works("a")
+    h.works("b")
+    assert !h.shows("still running")
+    h.tells_in("a", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"in\",\"title\":\"Inside\",\"state\":{\"state\":\"running\"}}")
+    h.ends(2)
+    assert h.shows("3 agents still running") && !h.shows("ctrl+p for commands")
+    h.works("b", "completed")
+    assert h.shows("2 agents still running")
+    h.reads("more\r")
+    assert !h.shows("still running")
+    h.ends(3)
+    assert h.shows("2 agents still running")
+    h.works("a", "completed")
+    h.tells_in("a", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"in\",\"title\":\"Inside\",\"state\":{\"state\":\"completed\"}}")
+    assert !h.shows("still running") && h.shows("ctrl+p for commands")
+}

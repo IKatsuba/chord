@@ -1,0 +1,1 @@
+{"ask":"diff","from":"s","call":{"title":"Write notes.txt","kind":"edit","locations":[{"path":"notes.txt"}],"content":[{"type":"diff","path":"notes.txt","newText":"notes\n"}]},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}

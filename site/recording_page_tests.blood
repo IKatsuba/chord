@@ -1,0 +1,256 @@
+/// A recording's page: what it shows in each state and window, and what its keys and taps do.
+namespace site
+
+/// Steps at 500 and 2500 ms, the end at 4000.
+priv const PLAYED: str = "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[\"first\"]},{\"at\":500,\"rows\":[\"second\"],\"label\":\"typed hello\"},{\"at\":2500,\"rows\":[\"third\"],\"label\":\"enter\"},{\"at\":4000,\"rows\":[\"last\"]}]}"
+priv const ONE: str = "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[\"alone\"]}]}"
+
+/// A page at 0 ms with that for its file.
+priv fn paged(name: str, cols: u64, rows: u64, body: str) -> Site {
+    let s = opened("/chord/$name", cols, rows)
+    s.answer(body)
+    s
+}
+
+priv fn Site.answer(mut s: Site, body: str) {
+    s.fetched(s.film.file.clone(), if body == "" { .None } else { .Some(std.bytes.of_str(body)) })
+    s.fit(s.cols, s.rows, s.now)
+}
+
+/// Lets time pass to `now`, as the page does.
+priv fn Site.pass(mut s: Site, now: u64) {
+    let _ = s.due(now)
+    s.fit(s.cols, s.rows, now)
+}
+
+/// The row that has the bar, and those under it.
+priv fn Site.under(s: Site) -> Vec<str> {
+    let .Some(plate) = s.page.plate else { return [] }
+    [row.trim().clone() for row in s.screen()[NAV_ROWS + plate.at + plate.rows + 1..]]
+}
+
+test "recording page: wide, the plate stands in the middle and the bar and buttons under its left edge" {
+    let s = paged("edit", 205, 56, PLAYED)
+    s.keys("right")?
+    let rows = s.screen()
+    let left = " ".repeat(41)
+    assert rows[6] == "    01 / THE APP / EDIT  an Edit tool call drawn as a coloured diff${" ".repeat(122)}STEP 1 OF 2"
+    assert rows[9] == "$left second" && s.page.plate == .Some(Spread { at: 4, rows: 38 })
+    assert rows[47] == "$left ❚❚  0:00 / 0:04 · TYPED HELLO"
+    assert rows[49] == "$left PLAY   space    STEP  ←    STEP  →    RESTART  r"
+    assert rows[51] == "$left PREVIOUS  p    NEXT  n    INDEX  esc"
+    // It lies on cream, a cell on every side.
+    let g = terminal.new_grid(205, 56)
+    s.paint(mut g)
+    let cream = tui.to_term_style(tui.Color {}, colour(CREAM), 0).bg
+    for (x, y, is_cream) in [(41u64, 8u64, true), (162, 45, true), (40, 8, false), (163, 45, false), (41, 9, true), (42, 9, false), (161, 44, false)] { assert (terminal.cell_style(g, x, y).bg == cream) == is_cream }
+}
+
+test "recording page: on a phone the caption stands under the kicker" {
+    let s = paged("team", 55, 60, PLAYED)
+    let rows = s.screen()
+    assert rows[6..9] == ["  01 / TEAM", "  an issue handed to a team: lead, coder, tester,", "  reviewer"]
+    s.pass(600)
+    assert s.screen()[6] == "  01 / TEAM${" ".repeat(30)}STEP 1 OF 2"
+    assert rows[45] == "   ►   0:00 / 0:04" && s.screen()[45] == "   ►   0:00 / 0:04 · TYPED HELLO"
+    assert rows[47] == "   PAUSE  space    STEP  ←    STEP  →    RESTART  r"
+    assert rows[49] == "   PREVIOUS  p    NEXT  n    INDEX  esc" && rows[59] == " escape index  ? keys"
+}
+
+test "recording page: it plays once by itself, its clock goes by seconds, and the bar says where it is" {
+    let s = paged("edit", 80, 60, PLAYED)
+    assert s.wake(0) == .Some(500)
+    for (now, bar, next) in [(500u64, "►   0:00 / 0:04 · TYPED HELLO", 500u64), (1000, "►   0:01 / 0:04 · TYPED HELLO", 1000), (2000, "►   0:02 / 0:04 · TYPED HELLO", 500), (2500, "►   0:02 / 0:04 · ENTER", 500)] {
+        s.pass(now)
+        assert s.under()[0] == bar && s.wake(now) == .Some(next)
+    }
+    s.keys("space")?
+    assert s.under()[0] == "❚❚  0:02 / 0:04 · ENTER" && s.under()[2].starts_with("PLAY   space") && s.wake(2500).is_none()
+    s.keys("space")?
+    s.pass(4000)
+    assert s.under()[0] == "■   0:04 / 0:04 · ENDED" && s.wake(4000).is_none()
+    s.keys("space")?
+    assert s.under()[0] == "►   0:00 / 0:04"
+    s.keys("l l l")?
+    assert s.under()[0] == "■   0:04 / 0:04 · ENDED"
+    s.keys("h")?
+    assert s.under()[0] == "❚❚  0:02 / 0:04 · ENTER"
+    s.keys("left left left r")?
+    assert s.under()[0] == "►   0:00 / 0:04" && s.wake(4000) == .Some(500)
+}
+
+test "recording page: where the last frame begins a step, the end names it" {
+    let s = paged("edit", 80, 60, "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[\"a\"]},{\"at\":500,\"rows\":[\"b\"],\"label\":\"enter\"}]}")
+    s.keys("right")?
+    assert s.under()[0] == "■   0:00 / 0:00 · ENDED · ENTER"
+}
+
+test "recording page: until it comes, or where it is still, the buttons stand where they will" {
+    let s = opened("/chord/edit", 80, 60)
+    let place = "PREVIOUS  p    NEXT  n    INDEX  esc"
+    let g = terminal.new_grid(80, 60)
+    s.paint(mut g)
+    // A cell of cream round the ground, as when it is there.
+    let cream = tui.to_term_style(tui.Color {}, colour(CREAM), 0).bg
+    assert [terminal.cell_style(g, x, 20).bg == cream for x in [14u64, 15, 62, 63]] == [true, false, false, true]
+    assert s.under()[0] == "LOADING…" && s.under()[2] == "" && s.under()[4] == place
+    assert s.screen()[59] == " p/n previous/next recording  escape index  ? keys"
+    s.answer(PLAYED)
+    assert s.under()[2].contains("RESTART") && s.under()[4] == place
+    assert s.screen()[59] == " space play/pause  left/right step  escape index  ? keys"
+    let still = paged("edit", 80, 60, ONE)
+    assert still.under()[0] == "STILL" && still.under()[2] == "" && still.under()[4] == place && still.wake(0).is_none()
+    assert !still.screen().any({ row => row.contains("STEP") }) && still.screen()[59] == " p/n previous/next recording  escape index  ? keys"
+    still.keys("space right left r h l")?
+    still.tap("alone")
+    assert still.under()[0] == "STILL" && still.route == .Recording("edit")
+}
+
+test "recording page: one that did not come says so, and r or its button asks again" {
+    for body in ["", "<html>"] {
+        for by_tap in [false, true] {
+            let s = paged("edit", 80, 60, body)
+            assert [row.trim().clone() for row in s.screen()[9..16]] == ["COULDN'T LOAD THIS RECORDING.", "It did not arrive, or could not be read.", "", "TRY AGAIN  r", "", "PREVIOUS  p    NEXT  n    INDEX  esc", ""]
+            assert s.screen()[59] == " r try again  escape index  ? keys"
+            s.asks.clear()
+            if by_tap { s.tap("TRY AGAIN") } else { s.keys("r")? }
+            assert s.asks == [Ask.Fetch("edit.48x32.rec.json")] && s.screen().any({ row => row.contains("LOADING…") })
+            s.answer(PLAYED)
+            assert s.wake(0) == .Some(500)
+        }
+    }
+}
+
+test "recording page: p and n go in the order of the index and stop at its ends" {
+    let s = opened("/chord/start", 80, 60)
+    assert s.under()[4] == "NEXT  n    INDEX  esc"
+    s.keys("p")?
+    assert s.route == .Recording("start") && s.asked() == []
+    for i in 1..FLOWS.len() {
+        s.keys("n")?
+        assert s.route == .Recording(FLOWS[i].0) && s.asked() == [.Push("/chord/${FLOWS[i].0}"), .Title("${FLOWS[i].0} · chord")]
+        if i == 1 { assert s.under()[4] == "PREVIOUS  p    NEXT  n    INDEX  esc" && s.screen()[48].contains("NEXT") }
+    }
+    s.keys("n")?
+    assert s.route == .Recording("fork") && s.under()[4] == "PREVIOUS  p               INDEX  esc"
+    s.tap("PREVIOUS")
+    assert s.route == .Recording("codeblocks") && s.film.file == "codeblocks.48x32.rec.json"
+}
+
+test "recording page: Escape, its button and Back lead to its row of the index, a section to the top" {
+    for by in ["escape", "tap", "back"] {
+        let s = opened("/chord/resume", 80, 30)
+        if by == "escape" { s.keys("escape")? } else if by == "tap" { s.keys("end")?; s.tap("INDEX") } else { s.went("/chord"); s.fit(80, 30) }
+        assert s.focus == .Index && s.screen().any({ row => row.contains("08  RESUME") && row.contains("ENTER PLAYS") })
+    }
+    let s = opened("/chord/resume", 80, 30)
+    s.keys("1")?
+    assert s.route == .App && s.focus == .Page && s.scroll.top == 0
+}
+
+test "recording page: a tap on the plate or a button does what its key does, a drag nothing" {
+    let s = paged("edit", 55, 60, PLAYED)
+    s.tap("first")
+    assert s.under()[0].starts_with("❚❚")
+    s.tap("STEP  →")
+    assert s.under()[0].ends_with("TYPED HELLO")
+    s.tap("STEP  ←")
+    assert s.under()[0] == "❚❚  0:00 / 0:04"
+    s.tap("PLAY")
+    assert s.under()[0].starts_with("►")
+    s.pass(3000)
+    s.tap("RESTART")
+    assert s.under()[0] == "►   0:00 / 0:04"
+    // From one cell to another of the plate, and of a button.
+    for (x, y, to) in [(5u64, 15u64, 18u64), (5, 46, 6)] {
+        assert s.point(terminal.MOUSE_PRESS, x, y)
+        let _ = s.point(terminal.MOUSE_DRAG, if y == 46 { to } else { x }, if y == 46 { y } else { to })
+        let _ = s.point(terminal.MOUSE_RELEASE, if y == 46 { to } else { x }, if y == 46 { y } else { to })
+        assert s.film.player.is_playing()
+    }
+    // A phone's row of keys steps.
+    s.tap(" → ")
+    assert s.under()[0].ends_with("TYPED HELLO")
+}
+
+test "recording page: cut by a narrow window, it is panned by keys and taps, and only there" {
+    let s = paged("edit", 45, 60, PLAYED)
+    let .Some(plate) = s.page.plate else { assert false; return }
+    let row = NAV_ROWS + plate.at + 1
+    assert s.screen()[row] == " first${" ".repeat(36)}›"
+    s.keys("shift+right")?
+    // Six columns are out of sight.
+    assert s.film.pan == 6 && s.screen()[row] == " ‹"
+    s.keys("right")?
+    assert s.film.pan == 6
+    s.tap("PAN  shift ←")
+    assert s.film.pan == 0
+    s.keys("?")?
+    assert s.screen().any({ r => r.trim() == "shift+left/shift+right  pan" })
+    s.keys("escape")?
+    s.fit(51, 60)
+    assert !s.screen().any({ r => r.contains("PAN") }) && s.screen()[row - 1] == " second"
+    s.keys("shift+right")?
+    assert s.film.pan == 0
+}
+
+test "recording page: a finger pans the plate that is cut cell by cell to its edges, and nothing else" {
+    let s = paged("edit", 45, 60, PLAYED)
+    let .Some(plate) = s.page.plate else { assert false; return }
+    let row = (NAV_ROWS + plate.at + 1).to_i64()
+    assert s.pan(9, row, 2) && s.film.pan == 2 && s.film.player.is_playing()
+    assert s.pan(9, row, 90) && s.film.pan == 6 && !s.pan(9, row, 1)
+    assert s.pan(9, row, -1) && s.film.pan == 5 && s.pan(9, row, -90) && s.film.pan == 0
+    for y in [-1i64, 0, NAV_ROWS.to_i64() + plate.at.to_i64() - 1, row + plate.rows.to_i64() - 1, 58, 99] { assert !s.pan(9, y, 2) }
+    // Its first and last column, then the scrollbar and what the window has past its cells.
+    assert s.pan(0, row, 1) && s.pan(43, row, 1)
+    for x in [-1i64, 44, 45] { assert !s.pan(x, row, 1) }
+    // The page has gone on under the finger's row.
+    s.fit(45, 30)
+    s.scroll.go(plate.at + 3)
+    assert s.pan(9, NAV_ROWS.to_i64(), 1) && !s.pan(9, NAV_ROWS.to_i64() - 1, 1)
+    s.keys("?")?
+    assert !s.pan(9, NAV_ROWS.to_i64(), 1)
+    s.keys("escape")?
+    s.fit(51, 60)
+    assert !s.pan(9, row, 2)
+}
+
+test "recording page: Tab goes to the nav's link and back, and Enter does nothing on the page" {
+    let s = paged("edit", 80, 60, PLAYED)
+    s.keys("enter")?
+    assert s.route == .Recording("edit") && s.asked() == []
+    s.keys("tab")?
+    assert s.focus == .Link && s.screen()[59] == " enter open  space play/pause  left/right step  escape index  ? keys"
+    s.keys("tab")?
+    assert s.focus == .Page
+}
+
+test "recording page: every key that is listed does something, in every state" {
+    for body in [PLAYED, ONE, ""] {
+        for cols in [45u64, 80] {
+            for e in paged("edit", cols, 60, body).entries() {
+                for (_, act) in e.keys {
+                    let s = paged("edit", cols, 14, body)
+                    if act is .Scroll(_, true) { s.keys("end")? }
+                    if act == .Pan(true) { s.keys("shift+right")? }
+                    if act is .Step(true) | .Restart { s.keys("right right")? }
+                    let was = ("${s.route}", s.screen(), s.asks.len(), s.film.player.is_playing())
+                    s.act(act)
+                    s.fit(cols, 14, s.now + 1)
+                    assert ("${s.route}", s.screen(), s.asks.len(), s.film.player.is_playing()) != was
+                }
+            }
+        }
+    }
+}
+
+test "recording page: a label of several lines stands on one, and the buttons keep their place" {
+    let s = paged("edit", 80, 60, "{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[\"a\"]},{\"at\":500,\"rows\":[\"b\"],\"label\":\"first\\nsecond\\r\\nthird\"},{\"at\":2500,\"rows\":[\"c\"],\"label\":\"${"long\\n".repeat(30)}\"}]}")
+    let place = s.under()[4]
+    s.keys("right")?
+    assert s.under()[0] == "❚❚  0:00 / 0:02 · FIRST SECOND THIRD" && s.under()[1] == "" && s.under()[2].starts_with("PLAY") && s.under()[4] == place
+    // At the end too, and cut where it is too long.
+    s.keys("right")?
+    assert s.under()[0].starts_with("■   0:02 / 0:02 · ENDED · LONG LONG") && s.under()[0].ends_with("…") && s.under()[2].starts_with("PLAY") && s.under()[4] == place
+}

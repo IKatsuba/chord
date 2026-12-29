@@ -1,0 +1,260 @@
+/// Which key does what: every action that the keybindings file may name, its default keys, and the file read over
+/// them, as lib/ui/shortcuts/bindings.dart. The table has the actions that the window cannot do yet too, as one file
+/// serves both apps.
+namespace chord.ui
+
+/// Where an action applies.
+@derive(Copy, Eq, Show)
+pub enum Context { Global, Chat, Autocomplete, Confirmation, Help, HistorySearch, Select, ModelPicker, Scroll, Agents, Selection, CodeBlock }
+
+const CONTEXTS: [(str, Context); 12] = [
+    ("Global", .Global), ("Chat", .Chat), ("Autocomplete", .Autocomplete), ("Confirmation", .Confirmation),
+    ("Help", .Help), ("HistorySearch", .HistorySearch), ("Select", .Select), ("ModelPicker", .ModelPicker),
+    ("Scroll", .Scroll), ("Agents", .Agents), ("Selection", .Selection), ("CodeBlock", .CodeBlock),
+]
+
+/// Every action with its keys as a file writes them, `, ` between two sequences.
+pub const NAMED: [(str, Context, str); 41] = [
+    ("app:toggleTranscript", .Global, "ctrl+o"),
+    ("history:search", .Global, "ctrl+r"),
+    ("app:commandPalette", .Global, "ctrl+p"),
+    ("session:attention", .Global, "ctrl+x a"),
+    ("chat:submit", .Chat, "enter"),
+    ("chat:newline", .Chat, "shift+enter, alt+enter, ctrl+j, ctrl+enter"),
+    ("chat:steer", .Chat, "tab"),
+    ("chat:cancel", .Chat, "escape"),
+    ("chat:cycleMode", .Chat, "shift+tab"),
+    ("chat:externalEditor", .Chat, "ctrl+g"),
+    ("chat:imagePaste", .Chat, "ctrl+v"),
+    ("history:previous", .Chat, "up"),
+    ("history:next", .Chat, "down"),
+    ("help:toggle", .Chat, "?"),
+    ("autocomplete:accept", .Autocomplete, "tab"),
+    ("autocomplete:dismiss", .Autocomplete, "escape"),
+    ("autocomplete:previous", .Autocomplete, "up"),
+    ("autocomplete:next", .Autocomplete, "down"),
+    ("confirm:no", .Confirmation, "escape"),
+    ("help:dismiss", .Help, "escape"),
+    ("historySearch:next", .HistorySearch, "ctrl+r"),
+    ("historySearch:accept", .HistorySearch, "tab, enter"),
+    ("historySearch:cancel", .HistorySearch, "escape"),
+    ("agents:close", .Agents, "x"),
+    ("codeBlock:pick", .Global, "ctrl+x b"),
+    ("codeBlock:copy", .CodeBlock, "c"),
+    ("codeBlock:prompt", .CodeBlock, "r"),
+    ("codeBlock:previous", .CodeBlock, "up"),
+    ("codeBlock:next", .CodeBlock, "down"),
+    ("codeBlock:cancel", .CodeBlock, "escape"),
+    ("select:cancel", .Select, "escape"),
+    ("select:toggleScope", .Select, "ctrl+a"),
+    ("modelPicker:decreaseEffort", .ModelPicker, "left"),
+    ("modelPicker:increaseEffort", .ModelPicker, "right"),
+    // Terminal.app keeps the bare ones for its own scrollback and passes them on only with shift.
+    ("scroll:pageUp", .Scroll, "pageup, shift+pageup"),
+    ("scroll:pageDown", .Scroll, "pagedown, shift+pagedown"),
+    ("scroll:lineUp", .Scroll, "shift+up"),
+    ("scroll:lineDown", .Scroll, "shift+down"),
+    ("scroll:top", .Scroll, "home, shift+home"),
+    ("scroll:bottom", .Scroll, "end, shift+end"),
+    ("selection:copy", .Selection, "ctrl+shift+c"),
+]
+
+/// The palette's: its default key gives way to one that the file binds to another action.
+const PALETTE: str = "app:commandPalette"
+
+/// Keys that no binding may take: the first two stop and quit, and the rest reach a program as Enter, Esc, Tab and Backspace.
+priv const RESERVED: [str; 6] = ["ctrl+c", "ctrl+d", "ctrl+m", "ctrl+[", "ctrl+i", "ctrl+h"]
+
+/// Every binding in the order they were bound, an action by its place in `NAMED`, and what is wrong in the file.
+pub struct ReadKeys { pub map: cellkit.Keymap<Context, u64>, pub problems: Vec<str> = [] }
+
+/// The keys with no file.
+pub fn default_keys() -> cellkit.Keymap<Context, u64> {
+    let map = cellkit.Keymap<Context, u64> { binds: [] }
+    let action: u64 = 0
+    for (_, context, keys) in NAMED {
+        for each in keys.split(", ") {
+            let strokes = cellkit.sequence(each) catch { cellkit.BadKey { .. } => continue }
+            map.binds.push(.{ context, keys: strokes, action })
+        }
+        action += 1
+    }
+    map
+}
+
+/// The place of an action in `NAMED`.
+pub fn action_named(name: str) -> Option<u64> {
+    let i: u64 = 0
+    for (known, _, _) in NAMED {
+        if known == name { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn context_named(name: str) -> Option<Context> {
+    for (known, context) in CONTEXTS { if known == name { return .Some(context) } }
+    .None
+}
+
+priv fn name_of(context: Context) -> str {
+    for (name, known) in CONTEXTS { if known == context { return name.clone() } }
+    ""
+}
+
+/// Whether one of the two begins the other, or is it.
+fn clash(a: [cellkit.Stroke], b: [cellkit.Stroke]) -> bool { cellkit.starts_with(a, b) || cellkit.starts_with(b, a) }
+
+/// Whether a key of one context can be pressed where one of the other is and neither gives way.
+priv fn overlap(a: Context, b: Context) -> bool { a == b || a is .Global | .Scroll || b is .Global | .Scroll }
+
+/// Whether an action went with tabs, which chord once had: a file that names one is told so.
+priv fn is_removed(name: str) -> bool {
+    let at = name.find("session:goto") catch { std.NotFound => return name is "session:new" | "session:next" | "session:previous" | "session:list" | "session:close" }
+    at == 0 && name.len() == 13 && name.byte(12) >= '1' && name.byte(12) <= '9'
+}
+
+/// The text of a keybindings file over the defaults. Each binding replaces what its key did in its context, and null takes
+/// the key away. A wrong one is a problem and is left out, and the rest still counts.
+pub fn read_keys(text: str) -> ReadKeys {
+    let r = ReadKeys { map: default_keys() }
+    let doc = chord.json.of_file(text) catch { chord.json.NotJson { why } => {
+        r.problems.push("not valid JSON ($why); the file is ignored")
+        return r
+    } }
+    let .Some(blocks) = doc.root().get("bindings") else { return r.without_list() }
+    if !blocks.is_array() { return r.without_list() }
+    let it = blocks.elems()
+    while it.next(blocks) is .Some(block) { r.read_block(block) }
+    r
+}
+
+priv fn ReadKeys.without_list(move r: ReadKeys) -> ReadKeys {
+    r.problems.push("has no \"bindings\" list; the file is ignored")
+    r
+}
+
+priv fn ReadKeys.read_block(mut r: ReadKeys, block: std.json.DocNode) {
+    let written: Option<str> = if block.get("context") is .Some(n) { n.as_str() } else { .None }
+    let .Some(name) = written else {
+        r.problems.push("a block with no \"context\", ignored")
+        return
+    }
+    let .Some(context) = context_named(name) else {
+        r.problems.push("unknown context \"$name\", ignored")
+        return
+    }
+    if block.get("bindings") is .Some(binds) {
+        if binds.is_object() {
+            let members = chord.json.Members.of(binds)
+            for i in 0..members.keys.len() { if r.bind(context, members.keys[i], members.value(i)) is .Some(problem) { r.problems.push(problem.clone()) } }
+            return
+        }
+    }
+    r.problems.push("$name: \"bindings\" is not an object, ignored")
+}
+
+/// A sequence of a file whose text is held as `chord.json` holds it. Half a character is a key of its own, which nothing types.
+priv fn keys_of(written: str) -> Vec<cellkit.Stroke> fails { cellkit.BadKey } {
+    let (text, halves) = chord.json.joined(written)
+    // Why it is none is said in the file's own words.
+    let keys = cellkit.sequence(text) catch { cellkit.BadKey { .. } => return cellkit.sequence(written)? }
+    let n: u64 = 0
+    for i in 0..keys.len() {
+        if !chord.json.is_held(keys[i].code) { continue }
+        if halves[n] { keys[i].code |= cellkit.LITERAL }
+        n += 1
+    }
+    keys
+}
+
+/// A sequence as a hint names it, held as the file's text is.
+priv fn held_hint(keys: [cellkit.Stroke]) -> str { std.text.join([held(k, cellkit.hint([k])) for k in keys], " ") }
+
+/// How a stroke is `spelled`, held.
+priv fn held(k: cellkit.Stroke, spelled: str) -> str { if chord.json.is_held(k.code) { chord.json.as_held(spelled) } else { spelled.clone() } }
+
+/// A sequence as a hint names it on the screen.
+pub fn hint(keys: [cellkit.Stroke]) -> str { chord.json.plain(held_hint(keys)) }
+
+/// A sequence as the panel names it.
+pub fn panel(keys: [cellkit.Stroke]) -> str { chord.json.plain(std.text.join([held(k, cellkit.panel([k])) for k in keys], " ")) }
+
+/// One binding of the file; what is wrong with it.
+priv fn ReadKeys.bind(mut r: ReadKeys, context: Context, written: str, value: std.json.DocNode) -> Option<str> {
+    let keys = keys_of(written) catch { cellkit.BadKey { why } => return .Some("\"$written\": $why, ignored") }
+    let key = held_hint(keys)
+    if RESERVED.any({ k => k == key }) { return .Some("$key cannot be rebound, ignored") }
+    let action: Option<u64> = .None
+    if !value.is_null() {
+        let .Some(name) = value.as_str() else { return .Some("$key: the action is not a name or null, ignored") }
+        if is_removed(name) { return .Some("$name went with tabs: chord runs one session, ignored") }
+        action = action_named(name)
+        let .Some(known) = action else { return .Some("unknown action \"$name\", ignored") }
+        if NAMED[known].1 != context { return .Some("$name belongs in ${name_of(NAMED[known].1)}, not ${name_of(context)}; ignored") }
+    }
+    // What the key has in this context already.
+    let has_other = false
+    let same: Option<u64> = .None
+    for i in 0..r.map.binds.len() {
+        let b = r.map.binds[i]
+        if b.context != context || b.keys != keys { continue }
+        if action == .Some(b.action) { same = .Some(i) } else {
+            // Two keys that the file spells apart and are one, or one in two blocks: the first holds.
+            if b.given { return .Some("$key is bound twice in ${name_of(context)}; ${NAMED[b.action].0} kept") }
+            has_other = true
+        }
+    }
+    let .Some(to) = action else {
+        r.map.binds.retain { b => b.context != context || b.keys != keys }
+        return .None
+    }
+    if same is .Some(i) {
+        // The palette's default that the file states is the file's, and gives way to none but what the file bound first.
+        if NAMED[to].0 == PALETTE && !r.map.binds[i].given {
+            if r.in_the_way(context, keys, to, true) is .Some(problem) { return .Some(problem) }
+            r.map.binds[i].given = true
+        }
+        return .None
+    }
+    // A key given a new action in its own context keeps its place beside the keys of the others, as the defaults have it.
+    if !has_other { if r.in_the_way(context, keys, to, false) is .Some(problem) { return .Some(problem) } }
+    r.map.binds.retain { b => b.context != context || b.keys != keys }
+    r.map.binds.push(.{ context, keys, action: to, given: true })
+    .None
+}
+
+/// What stands against giving `keys` to `action`: the first binding of another action that can be pressed with it and begins
+/// alike. `by_file` looks only at the file's own.
+priv fn ReadKeys.in_the_way(r: ReadKeys, context: Context, keys: [cellkit.Stroke], action: u64, by_file: bool) -> Option<str> {
+    for b in r.map.binds {
+        if b.action == action || !overlap(b.context, context) || !clash(b.keys, keys) { continue }
+        if !b.given && (by_file || NAMED[b.action].0 == PALETTE) { continue }
+        let key = held_hint(keys)
+        let name = NAMED[action].0
+        let other = NAMED[b.action].0
+        return .Some(if b.keys == keys { "$key already bound to $other, not to $name" } else { "$key overlaps ${held_hint(b.keys)} ($other), not bound to $name" })
+    }
+    .None
+}
+
+/// Whether an action has exactly its default keys.
+pub fn is_default(map: cellkit.Keymap<Context, u64>, action: u64) -> bool { map.keys_of(action) == default_keys().keys_of(action) }
+
+/// The palette's keys where those of the contexts `on` are heard, less a key that another action there takes.
+pub fn palette_keys(map: cellkit.Keymap<Context, u64>, on: [Context]) -> Vec<Vec<cellkit.Stroke>> {
+    let .Some(palette) = action_named(PALETTE) else { return [] }
+    [keys.clone() for keys in map.keys_of(palette) if !map.binds.any({ b => b.action != palette && on.any({ c => c == b.context }) && clash(b.keys, keys) })]
+}
+
+/// An action's first key as a hint names it, while it has one.
+pub fn hint_key(map: cellkit.Keymap<Context, u64>, name: str) -> Option<str> {
+    let keys = map.keys_of(action_named(name)?)
+    if keys.is_empty() { .None } else { .Some(hint(keys[0])) }
+}
+
+/// What the status line says of the file's problems. The count leads, so a narrow window cuts only detail; stderr has them all.
+pub fn keys_notice(file: str, problems: [str]) -> str {
+    if problems.is_empty() { return "" }
+    if problems.len() == 1 { "$file: ${problems[0]}" } else { "$file: ${problems.len()} problems · ${problems[0]}" }
+}

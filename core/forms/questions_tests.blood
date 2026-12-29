@@ -1,0 +1,29 @@
+/// What questions make of a form, in words. More is in `core/cases/forms.cases`.
+namespace chord.forms
+
+priv fn choice(id: str, move own: Option<Own>) -> Question { Question { id: id.clone(), text: "Which?", options: [Pick { value: "a", title: "A" }, Pick { value: "b", title: "B" }], own: move own } }
+
+priv fn sent(question: Question, answer: Answer) -> str {
+    let answers: Map<str, Answer> = Map.new()
+    answers.insert(question.id.clone(), answer.clone())
+    (Questions { asker: .Codex, all: [question.clone()] }).content(answers).json()
+}
+
+test "own words go beside a pick, in its place or as the option they stand for" {
+    let answer = Answer { picks: ["b"], own: " mine ", is_own_chosen: true }
+    assert sent(choice("q", .Some(Own { field: "n", how: .Beside })), answer) == "{\"q\":\"b\",\"n\":\"mine\"}"
+    assert sent(choice("q", .Some(Own { field: "n", how: .Instead })), answer) == "{\"n\":\"mine\"}"
+    assert sent(choice("q", .Some(Own { field: "n", how: .Value, value: .Some("other") })), answer) == "{\"q\":\"other\",\"n\":\"mine\"}"
+    assert sent(choice("q", .None), Answer {}) == "{}"
+}
+
+test "nothing given for a secret question is kept, the words beside it either" {
+    let q = Questions { asker: .Codex, all: [Question { id: "token", text: "T", secret: .Some(true), own: .Some(Own { field: "note", how: .Beside }) }, choice("q", .None)] }
+    let content = Content { fields: [("token", .Text { text: "sk" }), ("note", .Text { text: "n" }), ("q", .Text { text: "a" })] }
+    assert content.without(q.hidden()).json() == "{\"q\":\"a\"}"
+}
+
+test "a form with a field that has no place among the questions is no questions" {
+    let doc = chord.json.read(r#"{"mode":"form","message":"Which?","requestedSchema":{"properties":{"question_0":{"type":"string","oneOf":[{"const":"a"}]},"question_0_custom":{"type":"string","title":"Other"},"more":{"type":"string"}}}}"#)?
+    assert asked_in(doc.root()).is_none()
+}

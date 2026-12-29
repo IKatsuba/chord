@@ -1,0 +1,86 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ⏺ Read(5.txt)
+   ⎿╭──────────────────────────────────────────────────────────────────────╮
+    │ › Search commands                                                esc │
+    │                                                                      │
+    │ Suggested                                                            │
+    │▌ Switch model                                                 /model │
+ ⏺ R│  New agent                                                      /new │
+   ⎿│  Resume a session                                            /resume │
+    │  Settings                                                    /config │
+    │  Answer what waits on you                                   ctrl+x a │
+    │                                                                      │
+    │ Commands                                                             │
+ ⏺ B│  Clear the session                                            /clear │
+   ⎿│  Context window                                             /context │
+    │  Cost                                                          /cost │
+    │  Effort                                                      /effort │
+    │  Fast mode                                                     /fast │
+    │ ── ↓ 20 more · pgdn ──────────────────────────────────────────────── │
+    ╰──────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+1:1-2 #4eba65
+1:3-7 - - bold
+2:3-4 - - dim
+2:4-76 #b1b9f9
+3:4-7 #b1b9f9
+3:8-74 - - dim
+3:75-76 #b1b9f9
+4:4-76 #b1b9f9
+5:4-5 #b1b9f9
+5:6-15 - - bold+dim
+5:75-76 #b1b9f9
+6:4-6 #b1b9f9
+6:7-19 #b1b9f9 - bold
+6:68-76 #b1b9f9
+7:1-2 #ff6b80
+7:3-4 - - bold
+7:4-5 #b1b9f9
+7:70-74 - - dim
+7:75-76 #b1b9f9
+8:3-4 - - dim
+8:4-5 #b1b9f9
+8:67-74 - - dim
+8:75-76 #b1b9f9
+9:4-5 #b1b9f9
+9:67-74 - - dim
+9:75-76 #b1b9f9
+10:4-5 #b1b9f9
+10:66-74 - - dim
+10:75-76 #b1b9f9
+11:4-76 #b1b9f9
+12:4-5 #b1b9f9
+12:6-14 - - bold+dim
+12:75-76 #b1b9f9
+13:1-2 #4eba65
+13:3-4 - - bold
+13:4-5 #b1b9f9
+13:68-74 - - dim
+13:75-76 #b1b9f9
+14:3-4 - - dim
+14:4-5 #b1b9f9
+14:66-74 - - dim
+14:75-76 #b1b9f9
+15:4-5 #b1b9f9
+15:69-74 - - dim
+15:75-76 #b1b9f9
+16:4-5 #b1b9f9
+16:67-74 - - dim
+16:75-76 #b1b9f9
+17:4-5 #b1b9f9
+17:69-74 - - dim
+17:75-76 #b1b9f9
+18:4-5 #b1b9f9
+18:6-74 - - dim
+18:75-76 #b1b9f9
+19:4-76 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,44 @@
+namespace chord.headless
+
+priv fn specimen(raw: str) -> std.json.Doc {
+    chord.json.read(raw) catch { std.json.Bad { .. } => std.json.Doc.new() }
+}
+
+test "a plan taken back leaves its paragraph in JSON and its last printed newline on stdout" {
+    let reply = Reply.new()
+    let first = specimen(r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"界"}}"#)
+    let call = specimen(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Read"}"#)
+    let plan = specimen(r#"{"sessionUpdate":"plan_update","plan":{"type":"markdown","planId":"a","content":"👩‍💻\n"}}"#)
+    let gone = specimen(r#"{"sessionUpdate":"plan_removed","planId":"a"}"#)
+    let more = specimen(r#"{"sessionUpdate":"plan_update","plan":{"type":"markdown","planId":"a","content":"👩‍💻\né"}}"#)
+    assert reply.take(first.root()) == "界"
+    assert reply.take(call.root()) == ""
+    assert reply.take(plan.root()) == "\n\n👩‍💻\n"
+    assert reply.take(gone.root()) == ""
+    assert reply.text() == "界\n\n"
+    assert reply.end() == ""
+    assert reply.take(first.root()) == "界"
+    assert reply.take(more.root()) == "é"
+    assert reply.text() == "界\n\n👩‍💻\né界"
+    assert reply.end() == "\n"
+}
+
+test "empty usage survives cancellation and a zero cost needs an explicit estimate mark" {
+    let answer = specimen(r#"{"usage":{"other":3}}"#)
+    let update = specimen(r#"{"sessionUpdate":"usage_update","cost":{"amount":0,"currency":"EUR"},"_meta":{"chord/filled":["size"]}}"#)
+    let outcome = Outcome { session: "s", end: .Stopped { reason: "cancelled" }, tokens: chord.session.tokens_of(answer.root()), cost: chord.session.Cost.of(update.root()) }
+    assert outcome.json("partial") == r#"{"type":"result","is_error":true,"result":"partial","session_id":"s","stop_reason":"cancelled","usage":{},"cost":{"amount":0,"currency":"EUR"},"error":"The turn was cancelled."}"#
+}
+
+test "a notice drops terminal controls while permissions keep the exact title even when empty" {
+    let notice = specimen(r#"{"title":" \u001b]0;hidden\u0007界\n👩‍💻 é ","description":"\t\r\n"}"#)
+    assert notice_line(notice.root()) == .Some("chord: 界 👩‍💻 é\n")
+    assert allowed_line(.Some(""), "id") == "chord: allowed .\n"
+    assert refusal_line(.Some("a\nb"), "id") == "chord: refused a\nb: -p cannot ask for permission.\n"
+}
+
+test "a failed start keeps the singular cut and each blank stderr line without a pin or advice" {
+    let tail = chord.session.Words { lines: ["", "last"], before: 1 }
+    let more = chord.session.why_lines("", .Some(tail), "")
+    assert unstarted_lines("x", "gone", more) == "chord: x did not start: gone\nchord: The end of its stderr:\nchord:   … +1 line\nchord:   \nchord:   last\n"
+}

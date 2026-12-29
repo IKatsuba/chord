@@ -1,0 +1,339 @@
+// The session's record as it is written: which lines, in which order, and from when on. What goes into a line is `chord.record`'s,
+// and the file is the host's.
+namespace chord.session
+
+struct Keeper {
+    /// Whether the session is open, and nobody has let go of it.
+    is_open: bool = false
+    /// Whether its record was there before it.
+    is_reopened: bool = false
+    /// Whether work has begun. Till then its lines are held, and a session that was only looked at leaves none.
+    is_begun: bool = false
+    held: str = ""
+    /// What a new record begins with, for the host, until that has it: what stands as the session opens, and nothing that comes
+    /// after that.
+    head: str = ""
+    /// What is to be written now.
+    ready: str = ""
+    /// The time of this opening, which tells its turns from those of another.
+    at: u64 = 0
+    /// The last `state` line.
+    state: str = ""
+    /// The turns whose end is kept: those that were sent, and the agent's own cycles.
+    sent: Set<str> = Set.new()
+    /// The forms and links with a line that says they were asked. One that came before the session was open has none, and no end then either.
+    asked: Set<u64> = Set.new()
+    /// What its turns cost.
+    costs: TurnCosts = TurnCosts {}
+}
+
+fn Keeper.add(mut k: Keeper, line: str) { if k.is_open { if k.is_begun { k.ready.push(line) } else { k.held.push(line) } } }
+
+fn Keeper.begin(mut k: Keeper) {
+    if k.is_begun || !k.is_open { return }
+    k.is_begun = true
+    k.ready.push(std.mem.replace(mut k.held, ""))
+}
+
+/// The id a turn has in the record. A cycle's and that of a message are of this opening alone, where the Dart app has a random one; else what the turn
+/// cost would take the place of another's when the session is opened again.
+priv fn Keeper.id(k: Keeper, turn: str) -> str {
+    for kind in ["cycle-", "message-"] { if turn.starts_with(kind) { return "$kind${k.at}-${turn[kind.len()..]}" } }
+    turn.clone()
+}
+
+priv fn Keeper.turn(k: Keeper, turn: str) -> (str, str) { ("turnId", chord.json.encoded(k.id(turn))) }
+
+/// Nothing is kept of what comes now, but for what the last turn still says it cost.
+priv fn Keeper.let_go(mut k: Keeper) {
+    k.is_open = false
+    k.held = ""
+    k.sent = Set.new()
+    k.asked = Set.new()
+}
+
+/// The last cost a session's own updates tell of.
+fn last_cost(past: chord.record.Past) -> Option<Cost> {
+    let last: Option<Cost> = .None
+    for each in past.actions {
+        if each is .Update { update, subagent: .None, .. } {
+            if !update.contains("usage_update") { continue }
+            let doc = read(update)
+            if Cost.of(doc.root()) is .Some(cost) { last = .Some(move cost) }
+        }
+    }
+    last
+}
+
+/// The session is there. `history` are the lines of what the agent told of a session that chord has no record of, `cost` what it had
+/// cost before.
+fn Session.keep_open(mut s: Session, history: Vec<str>, now: Now, cost: Option<Cost> = .None) {
+    if s.spec.who is .Nobody { .. } { return }
+    let k = Keeper { is_open: true, is_reopened: s.record_path().is_some(), at: now.wall, costs: TurnCosts.of(s.spec.agent, s.record_path().is_some(), cost) }
+    let at = "${now.wall}"
+    if !k.is_reopened {
+        let fields: Vec<(str, str)> = [("version", "1"), ("sessionId", chord.json.encoded(s.id)), ("agent", chord.json.encoded(s.spec.agent)), ("cwd", chord.json.encoded(chord.json.as_held(s.spec.cwd))), ("at", at.clone())]
+        if s.spec.beside is .Some(its) {
+            if its.parent is .Some(id) { fields.push(("parent", chord.json.encoded(id))) }
+            fields.push(("name", chord.json.encoded(its.name)))
+            if its.task is .Some(id) { fields.push(("task", chord.json.encoded(id))) }
+            if its.id is .Some(id) { fields.push(("id", chord.json.encoded(id))) }
+            if its.team is .Some(team) { fields.push(("team", chord.json.encoded(team))) }
+        }
+        k.add(chord.record.line("session", fields))
+        for line in history { k.add(line) }
+    }
+    k.add(chord.record.line("opened", [("at", move at)]))
+    s.keeper = move k
+    s.keep_state()
+    if !s.keeper.is_reopened { s.keeper.head = s.keeper.held.clone() }
+}
+
+/// What the session is set to, where that is not what the record says already.
+fn Session.keep_state(mut s: Session) {
+    if !s.keeper.is_open { return }
+    let fields: Vec<(str, str)> = []
+    if s.offer.models() is .Some(models) { if models.current is .Some(id) { fields.push(("model", chord.json.encoded(id))) } }
+    let mode: Option<str> = s.offer.mode() catch { Odd { .. } => .None }
+    if mode is .Some(id) { fields.push(("mode", chord.json.encoded(id))) }
+    let options: Vec<(str, str)> = []
+    for each in s.settings { if !each.is_main() { options.push((each.id.clone(), chord.json.encoded(each.value))) } }
+    fields.push(("options", chord.json.with_members(.None, options)))
+    let line = chord.record.line("state", fields)
+    if line == s.keeper.state { return }
+    s.keeper.state = line.clone()
+    s.keeper.add(line)
+}
+
+/// The agent was sent a prompt: the record begins with it, if it has not. `links` are JSON, a comma ahead of each, and stand before those among its parts. One that went
+/// `into` a turn is no turn of its own.
+fn Session.keep_prompt(mut s: Session, turn: str, text: str, parts: Parts, links: str, into: Option<str>, now: Now, from: Option<chord.transcript.Sender>) {
+    if into.is_none() { s.keep_begun(turn) }
+    let fields: Vec<(str, str)> = [s.keeper.turn(turn), ("at", "${now.wall}"), ("prompt", chord.json.encoded(text)), ("images", "${parts.images.len()}")]
+    if into is .Some(other) { fields.push(("into", chord.json.encoded(s.keeper.id(other)))) }
+    if from is .Some(sender) { fields.push(("from", sender.json())) }
+    let all = links.clone()
+    for each in parts.links { all.push(",$each") }
+    if !all.is_empty() { fields.push(("links", "[${all[1..]}]")) }
+    let resources: Vec<str> = []
+    for each in parts.resources { if resource_of(each) is .Some(its) { resources.push(move its) } }
+    if !resources.is_empty() { fields.push(("resources", "[${std.text.join(resources, ",")}]")) }
+    s.keeper.add(chord.record.line("prompt", fields))
+}
+
+/// Where an embedded resource is from, without what is in it.
+priv fn resource_of(block: str) -> Option<str> {
+    let doc = read(block)
+    let its = doc.root().get("resource")?
+    let uri = text_of(its, "uri")?
+    let sets: Vec<(str, str)> = [("uri", chord.json.encoded(uri))]
+    if its.get("mimeType") is .Some(kind) { if !kind.is_null() { sets.push(("mimeType", chord.json.written(kind))) } }
+    .Some(chord.json.with_members(.None, sets))
+}
+
+/// Work began under this turn. A cycle of the agent's own has no line for it.
+fn Session.keep_begun(mut s: Session, turn: str) {
+    if !s.keeper.is_open { return }
+    let _ = s.keeper.sent.insert(turn.clone())
+    s.keeper.costs.began(turn)
+    s.keeper.begin()
+}
+
+/// The agent began a turn itself on a prompt that was to go into one.
+fn Session.keep_self_started(mut s: Session, turn: str, from: Option<chord.transcript.Sender>) {
+    let said: Vec<(str, str)> = [s.keeper.turn(turn)]
+    if from is .Some(sender) { said.push(("from", sender.json())) }
+    s.keeper.add(chord.record.line("self_started", said))
+}
+
+fn Session.keep_update(mut s: Session, turn: str, update: std.json.DocNode, came: chord.transcript.Came, subagent: Option<str>, now: Now) {
+    if !s.keeper.is_open { return }
+    let at: Option<chord.json.Number> = if (text_of(update, "sessionUpdate") ?? "") == "subagent_update" { .Some(.Whole { n: now.wall.to_i64() }) } else { .None }
+    s.keeper.add(chord.record.update_line(s.keeper.id(turn), chord.json.written(update), at, subagent, came.is_unasked, came.is_remote))
+    // A cost that comes after its turn's end, as Claude's can, is still its own.
+    if subagent.is_none() { if Cost.of(update) is .Some(cost) { if s.keeper.costs.hear(turn, cost, now.wall) is .Some(figures) { s.keep_spent(figures) } } }
+}
+
+/// An update that comes once the session was let go.
+fn Session.keep_last(mut s: Session, turn: str, update: str) { s.keeper.ready.push(chord.record.update_line(s.keeper.id(turn), update, .None, .None, false, false)) }
+
+/// What a turn took and cost goes into the record, and is what the session has spent. One that is told again takes the place of its own.
+priv fn Session.keep_spent(mut s: Session, figures: Figures) {
+    // Also when the session was let go: what its last turn cost is still kept. Not of a task, which is over with its turn: its owner's record says what it took.
+    if !s.is_task() { s.keeper.ready.push(figures.line(s.keeper.id(figures.turn))) }
+    s.spent.add(figures)
+}
+
+/// A turn is over: its figures, where there are any.
+fn Session.keep_figures(mut s: Session, turn: str, tokens: Option<Vec<(Tokens, chord.json.Number)>>, now: Now) {
+    let model = s.offer.current_model() catch { Odd { .. } => .None }
+    if s.keeper.costs.ended(turn, tokens, model, now.wall) is .Some(figures) { s.keep_spent(figures) }
+}
+
+/// The agent of a session that is closing is gone, and its last prompt has no answer.
+fn Session.keep_unanswered(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if !s.calls.any({ each => each.what is .Prompt }) { return }
+    if s.keeper.costs.last_turn() is .Some(turn) { s.keep_figures(turn, .None, now) }
+    // Ahead of the word that the session is closed.
+    s.keep_out(mut out)
+}
+
+/// Another agent was opened beside this one, whether that then starts or not.
+fn Session.keep_opened(mut s: Session, command: str, id: str, name: str, agent: str) {
+    let said = chord.json.encoded(agent)
+    s.keeper.add(chord.record.line("ran", [s.keeper.turn(s.stamp()), ("call", "{\"tool\":\"open_agent\",\"input\":{\"agent\":$said,\"typed\":\"/new\"},\"answer\":{\"id\":${chord.json.encoded(id)},\"name\":${chord.json.encoded(name)},\"agent\":$said}}")]))
+    let was = s.transcript.changes
+    s.transcript.append("opened-$id", .Opened { command: command.clone(), name: name.clone(), agent: agent.clone() })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// The person had a team begin a job, whether its lead then starts or not.
+fn Session.keep_ran(mut s: Session, command: str, call: chord.transcript.Served) {
+    s.keeper.add(chord.record.line("ran", [s.keeper.turn(s.stamp()), ("call", call.json())]))
+    let was = s.transcript.changes
+    s.ran += 1
+    let row = chord.transcript.ToolCall.new("ran-${s.ran}", "")
+    row.status = .Some("completed")
+    row.served = .Some(call.clone())
+    s.transcript.append("ran-${s.ran}", .Ran { command: command.clone(), call: move row })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// Nothing of it is kept before the session is there, or once it is closing. That its agent has gone does not matter.
+fn Session.keep_served(mut s: Session, call: chord.transcript.Served) {
+    if !s.takes_prompts() { return }
+    s.keeper.add(served_line(s.keeper.id(s.stamp()), call))
+    s.transcript.served(call)
+}
+
+/// The turn, as the record has it, that a line goes under which comes once the session is over. None where it has no record: before it was open, and once it is closing.
+pub fn Session.late_turn(s: Session) -> Option<str> { if s.keeper.is_begun && s.keeper.is_open { .Some(s.keeper.id(s.stamp())) } else { .None } }
+
+/// The line of a call in the record; `turn` is as that has it.
+pub fn served_line(turn: str, call: chord.transcript.Served) -> str { chord.record.line("served", [("turnId", chord.json.encoded(turn)), ("call", call.json())]) }
+
+/// The agent asks whether its plan is taken. The id is of this opening alone, as a record keeps those of the ones before.
+fn Session.keep_plan(mut s: Session, turn: str, wait: u64, plan: chord.acp.Plan) {
+    s.keeper.add(chord.record.line("plan_asked", [s.keeper.turn(turn), ("wait", "{\"id\":${s.keeper.plan_id(wait)},${plan.kept}}")]))
+}
+
+/// What became of it.
+fn Session.keep_plan_end(mut s: Session, wait: Wait, answer: chord.acp.PlanAnswer) {
+    let turn = if wait.place is .InTurn { turn } { turn.clone() } else { s.stamp() }
+    s.keeper.add(chord.record.line("plan_answered", [s.keeper.turn(turn), ("id", s.keeper.plan_id(wait.id)), ("answer", answer.json())]))
+}
+
+/// The agent asks the person for a form or a link, whether it is drawn or not.
+fn Session.keep_input(mut s: Session, turn: str, wait: u64, input: chord.transcript.Input, is_between: bool) {
+    if !s.keeper.is_open { return }
+    let _ = s.keeper.asked.insert(wait)
+    s.keeper.add(chord.record.line("asked", [s.keeper.turn(turn), ("wait", "{\"id\":${s.keeper.input_id(wait)},${input.json(is_between)}}")]))
+}
+
+/// What became of it. What was put into a form that chord could not read as questions stays out, as any of it could be a secret, and so
+/// does the answer to a question that says it is one.
+fn Session.keep_input_end(mut s: Session, turn: str, wait: u64, input: chord.transcript.Input, how: str, content: Option<chord.forms.Content>) {
+    if !s.keeper.asked.remove(wait) { return }
+    let kept: Option<chord.forms.Content> = match input.kind {
+        .Form { questions, .. } => if content is .Some(all) { questions.clone().map { move its => all.without(its.hidden()) } } else { .None },
+        .Link { .. } => content.clone(),
+    }
+    let given = if kept is .Some(all) { ",\"content\":${all.json()}" } else { "" }
+    s.keeper.add(chord.record.line("answered", [s.keeper.turn(turn), ("id", s.keeper.input_id(wait)), ("answer", "{\"type\":\"$how\"$given}")]))
+}
+
+priv fn Keeper.input_id(k: Keeper, wait: u64) -> str { "\"input-${k.at}-$wait\"" }
+
+priv fn Keeper.plan_id(k: Keeper, wait: u64) -> str { "\"plan-${k.at}-$wait\"" }
+
+fn Session.keep_cancel(mut s: Session, turn: str, now: Now) { if s.keeper.sent.contains(turn) { s.keeper.add(chord.record.line("cancel", [s.keeper.turn(turn), ("at", "${now.wall}")])) } }
+
+/// The session has another title. That begins a record that was there before.
+fn Session.keep_title(mut s: Session, title: str, now: Now) {
+    if s.keeper.is_reopened { s.keeper.begin() }
+    s.keeper.add(chord.record.line("renamed", [("title", chord.json.encoded(title)), ("at", "${now.wall}")]))
+}
+
+/// A turn is over; one that was never sent has no end either.
+fn Session.keep_end(mut s: Session, turn: str, end: End, tokens: Option<Vec<(Tokens, chord.json.Number)>>, now: Now) {
+    if !s.keeper.sent.remove(turn) { return }
+    // A task ends as its agent does, and the record with that.
+    if s.is_task() && s.phase is .Gone { .. } { return }
+    let result: chord.record.Result = match end {
+        .Stopped { reason } => .Answered { is_cancelled: reason == "cancelled", reason: reason.clone() },
+        .Failed { failure } => .Failed { message: failure.message.clone(), code: if failure.code is .Some(code) { .Some("$code") } else { .None }, sign_in: if failure.sign_in is .Some(it) { it.recorded() } else { "" } },
+    }
+    s.keeper.add(chord.record.result_line(s.keeper.id(turn), result))
+    s.keep_figures(turn, tokens, now)
+}
+
+/// What came to be written goes out as one piece.
+fn Session.keep_out(mut s: Session, mut out: Vec<Act>) { if !s.keeper.ready.is_empty() { out.push(.Keep { text: std.mem.replace(mut s.keeper.ready, "") }) } }
+
+/// What the session's new record begins with, before its first work: once, with the first `Keep`.
+pub fn Session.record_head(mut s: Session) -> str { if s.keeper.is_begun { std.mem.replace(mut s.keeper.head, "") } else { "" } }
+
+/// Whoever closes the session has let go of its record too.
+fn Session.keep_close(mut s: Session) { s.keeper.let_go() }
+
+/// The agent went away, and it had been ready.
+fn Session.keep_gone(mut s: Session, now: Now) { s.keeper.add(chord.record.line("disconnected", [("at", "${now.wall}")])) }
+
+/// A warning in the transcript, and in no record.
+fn Session.not_kept(mut s: Session, why: str, mut out: Vec<Act>) {
+    if s.phase is .Closing | .Closed { return }
+    let message = "Could not keep this session's record: $why"
+    s.up(.Warned { why: message.clone() }, mut out)
+    s.transcript.append("record", .Warning { message: move message })
+}
+
+/// What a session that is closing still says: what its last turn cost, into its own record, and its account. While its agent has
+/// not been told to end, what it asks is answered with a no: it might wait for that.
+fn Session.hear_last(mut s: Session, line: str, now: Now, mut out: Vec<Act>) {
+    let turn = s.keeper.costs.last_turn() ?? ""
+    let .Some(message) = chord.acp.message(line) else { return }
+    let heard = s.peer.hear(line, message.root())
+    let filled = s.enricher.hear(heard, message.root(), now.wall)
+    if filled is .First { line: before } {
+        let ahead = read(before)
+        s.take_last(.Told { method: "session/update" }, ahead.root(), turn, now, mut out)
+    }
+    let doc = read(if filled is .Instead { line: new } { new } else { line })
+    s.take_last(heard, doc.root(), turn, now, mut out)
+}
+
+/// One message of those, `root` as chord filled it in.
+priv fn Session.take_last(mut s: Session, heard: chord.acp.Heard, root: std.json.DocNode, turn: str, now: Now, mut out: Vec<Act>) {
+    match heard {
+        .Told { method } => {
+            if method == "elicitation/complete" { s.followed(root, mut out) }
+            if method == "auth/status_update" { return s.pushed_account(root, now, mut out) }
+            if method != "session/update" { return }
+            let .Some(params) = root.get("params") else { return }
+            let .Some(update) = update_of(params) else { return }
+            if (text_of(params, "sessionId") ?? "") != s.id { return }
+            // One who closed the session hears no more of it.
+            if !(s.spec.who is .Client { .. }) { s.relay(s.id, update, mut out, false) }
+            s.heard_at = .Some(now.ms)
+            let .Some(cost) = Cost.of(update) else { return }
+            if turn.is_empty() { return }
+            s.keep_last(turn, chord.json.written(update))
+            if s.keeper.costs.hear(turn, cost, now.wall) is .Some(figures) { s.keep_spent(figures) }
+        },
+        .Answered { call, fault } => {
+            let .Some(what) = s.called(call) else { return }
+            if what is .Title { return s.tell_untitled(mut out) }
+            if what is .Put {
+                let result = root.get("result")
+                let is_object = if result is .Some(r) { r.is_object() } else { false }
+                return s.tell_unset(if fault.is_some() || is_object { fault } else { .Some(internal(odd_answer(s.last_put, result))) }, mut out)
+            }
+            if !(what is .Prompt) { return }
+            s.heard_at = .Some(now.ms)
+            let tokens: Option<Vec<(Tokens, chord.json.Number)>> = if root.get("result") is .Some(answer) { if text_of(answer, "stopReason").is_some() && fault.is_none() { tokens_of(answer) } else { .None } } else { .None }
+            if !turn.is_empty() { s.keep_figures(turn, tokens, now) }
+        },
+        .Asked { ask, method } => if s.leave_by.is_some() { if method == "session/request_permission" { s.reply(ask, DISMISSED, mut out) } else { s.asked(ask, method, root, now, mut out) } },
+        _ => {},
+    }
+}

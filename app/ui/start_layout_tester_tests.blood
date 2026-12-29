@@ -1,0 +1,12 @@
+namespace chord.ui
+
+test "start page: growing into the full mark can hide the fifteenth choice and the note" {
+    let compact = start_place(59, 32, 15, 1, 2)
+    assert compact == StartPlace { art: .Compact, list: 15, top: 2, column: 57, note: true }
+    assert start_place(60, 31, 15, 1, 2) == StartPlace { art: .Compact, list: 15, top: 2, column: 58, note: true }
+    assert start_place(60, 32, 15, 1, 2) == StartPlace { art: .Full, list: 14, top: 0, column: 58, note: false }
+    // With fourteen choices the count row goes and one more terminal row brings the note back.
+    assert start_place(60, 32, 14, 1, 2) == StartPlace { art: .Full, list: 14, top: 1, column: 58, note: false }
+    assert start_place(60, 33, 14, 1, 2) == StartPlace { art: .Full, list: 14, top: 0, column: 58, note: true }
+    assert !start_place(60, 40, 15, 1, 2).note
+}

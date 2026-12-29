@@ -1,0 +1,74 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+╭──────────────────────────────────────╮
+│ MCP servers                          │
+│ chord's MCP servers for fake. ACP    │
+│ does not say whether fake connected  │
+│ to the ones it was passed.           │
+│                                      │
+│ Name       Transport  Command or   … │
+│ server-1   http       https://     … │
+│                       host-1.inva    │
+│                       lid/mcp        │
+│ server-2   stdio      notes-mcp    … │
+│                       --port 4001    │
+│ server-3   stdio      notes-mcp    … │
+│                       --port 4002    │
+│ … +27 more                           │
+│                                      │
+│ Esc to close                         │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ? for shortcuts      Opus 5.6 · high
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-40 #b1b9f9
+2:0-1 #b1b9f9
+2:2-13 #b1b9f9 - bold
+2:39-40 #b1b9f9
+3:0-1 #b1b9f9
+3:2-35 - - dim
+3:39-40 #b1b9f9
+4:0-1 #b1b9f9
+4:2-37 - - dim
+4:39-40 #b1b9f9
+5:0-1 #b1b9f9
+5:2-28 - - dim
+5:39-40 #b1b9f9
+6:0-40 #b1b9f9
+7:0-1 #b1b9f9
+7:2-38 - - dim
+7:39-40 #b1b9f9
+8:0-1 #b1b9f9
+8:39-40 #b1b9f9
+9:0-1 #b1b9f9
+9:39-40 #b1b9f9
+10:0-1 #b1b9f9
+10:39-40 #b1b9f9
+11:0-1 #b1b9f9
+11:39-40 #b1b9f9
+12:0-1 #b1b9f9
+12:39-40 #b1b9f9
+13:0-1 #b1b9f9
+13:39-40 #b1b9f9
+14:0-1 #b1b9f9
+14:39-40 #b1b9f9
+15:0-1 #b1b9f9
+15:2-12 - - dim
+15:39-40 #b1b9f9
+16:0-40 #b1b9f9
+17:0-1 #b1b9f9
+17:2-14 - - dim
+17:39-40 #b1b9f9
+18:0-40 #b1b9f9
+20:0-40 p244
+21:0-1 p244
+21:39-40 p244
+22:0-40 p244
+23:2-38 - - dim

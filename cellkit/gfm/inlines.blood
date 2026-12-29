@@ -1,0 +1,597 @@
+// Follows the inline syntaxes of `markdown` 7.3.1, as the Dart app switches them on:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+/// The pieces of a line of GitHub's Markdown, found as the Dart app's parser finds them, its faults too.
+///
+/// That parser looks again and again for what does not come: the end of a long word, a bracket that never closes. Here
+/// each such search leaves what it learned (`Known`), so that a line costs what its length asks. Nothing calls itself.
+namespace cellkit.gfm
+
+/// So many bytes the addresses of one text's definitions may take, counted again for each link to them. A short text
+/// can ask for any number: a long address, linked to over and over. The Dart app has no such bound, and falls over.
+pub const MOST_LINKED: u64 = 16 * 1024 * 1024
+
+/// Where the links go that are defined apart, by label, for the lines of one `Doc` in their order.
+///
+/// `spent` is what the links to them have taken of `MOST_LINKED`. After the first that does not fit, all stay as written.
+/// `placed` are those whose address was put into the `Doc`; `Growing` keeps those there that are not settled.
+pub struct Links { places: Map<str, u64> = Map.new(), defined: Vec<Defined> = [], spent: u64 = 0, placed: Vec<u64> = [] }
+
+/// An address, and where it stands in the `Doc` once a link there goes to it: the others point at the same text.
+priv struct Defined { url: str, at: Option<(u32, u32)> = .None }
+
+/// Adds one, unless its label has one. `url` as it is written.
+pub fn Links.define(mut l: Links, label: str, url: str) {
+    let key = folded(label)
+    if l.places.contains(key) { return }
+    l.places.insert(key, l.defined.len())
+    l.defined.push(Defined { url: cleaned(unescaped(url)) })
+}
+
+/// Adds the pieces of `text` to `d`, within the node that is open.
+pub fn inlines(mut d: cellkit.Doc, text: str, mut links: Links) { read(mut d, text, mut links, true) }
+
+/// Without `remembers` every search is made anew, as the Dart parser makes it: the answer must be the same.
+pub fn read(mut d: cellkit.Doc, text: str, mut links: Links, remembers: bool) {
+    let p = Line { known: Known { remembers } }
+    let len = text.len()
+    while p.at < len {
+        let at = p.at
+        match text.byte(at) {
+            ']' => p.bracket(text, mut links),
+            '~' => p.run(text),
+            '[' => p.bracket_opens(text, 1),
+            '\\' => if at + 1 < len && is_mark(text.byte(at + 1)) {
+                p.piece(text, 2, text[at + 1..at + 2])
+            } else if at + 1 < len && text.byte(at + 1) == '\n' { p.leaf(text, 2, .Break) } else { p.at += 1 },
+            '!' => if at + 1 < len && text.byte(at + 1) == '[' { p.bracket_opens(text, 2) } else { p.at += 1 },
+            '&' => if !p.entity(text) { p.at += 1 },
+            '<' => if !p.angled(text) { p.at += 1 },
+            ' ' => p.spaces(text),
+            '*' => p.run(text),
+            '`' => if !p.code(text) { p.at += 1 },
+            c => if !(is_local(c) && p.bare_link(text)) {
+                if c == '_' { p.run(text) } else if is_alnum(c) { p.word(text) } else { p.at += 1 }
+            },
+        }
+    }
+    p.words(text)
+    p.pair(0)
+    p.put_all(mut d, mut links)
+}
+
+/// What stands in the line, in order. `Run` is a run of `*`, `_` or `~`, which may open and close others.
+@derive(Copy, Eq)
+priv enum What { Words, Run, Open, Close, Leaf }
+
+/// Text at `from..to` of `Line.said`, or the address with number `defined`; for a `Run`, `from` is its number.
+@derive(Copy)
+priv struct Piece { what: What, kind: cellkit.Kind = .Text, from: u64 = 0, to: u64 = 0, defined: Option<u64> = .None }
+
+/// `size` of its characters are still free. `closes` pieces end before those, and those from `opens` on start after them.
+@derive(Copy)
+priv struct Run { char: u8, size: u64, can_open: bool, can_close: bool, closes: u64 = 0, opens: Option<u64> = .None, is_gone: bool = false }
+
+/// What a run opens, and the one it opened before, which is within it.
+@derive(Copy)
+priv struct Opened { kind: cellkit.Kind, next: Option<u64> }
+
+/// A `[` or `![` that is not closed: its piece, its place in `Line.live`, and where the text after it starts.
+@derive(Copy)
+priv struct Bracket { is_image: bool, piece: u64, live: u64, from: u64 }
+
+/// `start` is where the text not yet given to a piece begins.
+priv struct Line {
+    at: u64 = 0
+    start: u64 = 0
+    said: str = ""
+    pieces: Vec<Piece> = []
+    runs: Vec<Run> = []
+    opened: Vec<Opened> = []
+    /// The runs and brackets that may still take part, by number.
+    live: Vec<u64> = []
+    brackets: Vec<Bracket> = []
+    /// So many of the first brackets stand around a link, and a link holds no link.
+    cold: u64 = 0
+    /// An entity gave half of a character.
+    has_halves: bool = false
+    known: Known
+}
+
+/// The text up to here becomes a piece.
+priv fn Line.words(mut p: Line, text: str) {
+    if p.start < p.at { p.say(text[p.start..p.at]) }
+    p.start = p.at
+}
+
+priv fn Line.say(mut p: Line, text: str) {
+    let from = p.said.len()
+    p.said.push(text)
+    p.pieces.push(Piece { what: .Words, from, to: p.said.len() })
+}
+
+/// The next `size` bytes read as `said`.
+priv fn Line.piece(mut p: Line, text: str, size: u64, said: str) {
+    p.words(text)
+    p.say(said)
+    p.at += size
+    p.start = p.at
+}
+
+priv fn Line.leaf(mut p: Line, text: str, size: u64, kind: cellkit.Kind, said: str = "") {
+    p.words(text)
+    let from = p.said.len()
+    p.said.push(said)
+    p.pieces.push(Piece { what: .Leaf, kind, from, to: p.said.len() })
+    p.at += size
+    p.start = p.at
+}
+
+/// The next `size` bytes are a link that shows as `said`.
+priv fn Line.link(mut p: Line, text: str, size: u64, said: str, url: str) {
+    p.words(text)
+    let from = p.said.len()
+    p.said.push(url)
+    p.pieces.push(Piece { what: .Open, kind: .Link, from, to: p.said.len() })
+    p.say(said)
+    p.pieces.push(Piece { what: .Close })
+    p.at += size
+    p.start = p.at
+}
+
+/// A run of one character that may make emphasis.
+priv fn Line.run(mut p: Line, text: str) {
+    p.words(text)
+    let char = text.byte(p.at)
+    let end = p.at
+    while end < text.len() && text.byte(end) == char { end += 1 }
+    let before = beside(text, p.at, true)
+    let after = beside(text, end, false)
+    let is_left = after != .White && (after != .Mark || before != .Letter)
+    let is_right = before != .White && (before != .Mark || after != .Letter)
+    let is_free = char != '_'
+    p.live.push(p.runs.len())
+    p.pieces.push(Piece { what: .Run, from: p.runs.len() })
+    p.runs.push(Run { char, size: end - p.at, can_open: is_left && (!is_right || is_free || before == .Mark), can_close: is_right && (!is_left || is_free || after == .Mark) })
+    p.at = end
+    p.start = end
+}
+
+@derive(Copy, Eq)
+priv enum Beside { White, Mark, Letter }
+
+/// What stands at `at`, or before it. The package looks at one UTF-16 unit: past U+FFFF it knows no punctuation.
+priv fn beside(text: str, at: u64, is_before: bool) -> Beside {
+    let from = at
+    if is_before {
+        if at == 0 { return .White }
+        from = text.floor_char_boundary(at - 1)
+    } else if at == text.len() { return .White }
+    let c = std.text.decode_char(text, from).c
+    if c == ' ' || c == '\t' || c == '\n' || c == 0xC || c == '\r' || c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c == 0x205F || c == 0x3000 { return .White }
+    if is_punctuation(c) { .Mark } else { .Letter }
+}
+
+/// Pairs the runs from number `first` of `live` on, and takes them off it.
+///
+/// `floors` keeps, by character and by size, below which place no opener is looked for. The package does not lower it
+/// when the runs there go, so a later opener that comes to stand below it is passed over: so it is here.
+priv fn Line.pair(mut p: Line, first: u64) {
+    let floors: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let left: Vec<u64> = []
+    for n in first..p.live.len() {
+        let i = p.live[n]
+        let c = p.runs[i]
+        if c.is_gone { continue }
+        while c.can_close && c.size > 0 {
+            let floor = (if c.char == '*' { 0u64 } else if c.char == '_' { 3u64 } else { 6u64 }) + c.size % 3
+            let j = left.len()
+            let is_found = false
+            while j > floors[floor] && !is_found {
+                j -= 1
+                is_found = p.runs[left[j]].opens_for(c)
+            }
+            if !is_found {
+                floors[floor] = left.len()
+                break
+            }
+            let o = p.runs[left[j]]
+            let size: u64 = if o.size > 1 && c.size > 1 { 2 } else { 1 }
+            p.opened.push(Opened { kind: if c.char == '~' { .Struck } else if size == 2 { .Strong } else { .Emphasis }, next: o.opens })
+            p.runs[left[j]].opens = .Some(p.opened.len() - 1)
+            p.runs[left[j]].size -= size
+            c.size -= size
+            c.closes += 1
+            left.truncate(if o.size == size { j } else { j + 1 })
+        }
+        p.runs[i] = c
+        if c.size > 0 && (c.can_open || !c.can_close) { left.push(i) }
+    }
+    p.live.truncate(first)
+}
+
+priv fn Run.opens_for(o: Run, c: Run) -> bool {
+    if o.char != c.char || !o.can_open { return false }
+    if !(o.can_open && o.can_close || c.can_open && c.can_close) { return true }
+    (o.size + c.size) % 3 != 0 || o.size % 3 == 0 && c.size % 3 == 0
+}
+
+/// `[` or `![`.
+priv fn Line.bracket_opens(mut p: Line, text: str, size: u64) {
+    p.brackets.push(Bracket { is_image: size == 2, piece: 0, live: p.live.len(), from: p.at + size })
+    p.piece(text, size, text[p.at..p.at + size])
+    p.brackets[p.brackets.len() - 1].piece = p.pieces.len() - 1
+    p.live.push(p.runs.len())
+    p.runs.push(Run { char: '[', size, can_open: true, can_close: false })
+}
+
+/// `]`, and what follows it when it ends a link.
+priv fn Line.bracket(mut p: Line, text: str, mut links: Links) {
+    p.words(text)
+    if p.brackets.is_empty() { return p.piece(text, 1, "]") }
+    let last = p.brackets.len() - 1
+    let b = p.brackets[last]
+    p.brackets.truncate(last)
+    let is_cold = !b.is_image && last < p.cold
+    p.cold = std.num.min(p.cold, last)
+    if is_cold {
+        p.runs[p.live[b.live]].is_gone = true
+        return p.piece(text, 1, "]")
+    }
+    let found = p.target(text, mut links, b.from)
+    let .Some(to) = found else {
+        p.runs[p.live[b.live]].is_gone = true
+        // The bracket stays text, with what comes.
+        p.at = p.start + 1
+        return
+    }
+    p.pair(b.live + 1)
+    p.live.truncate(b.live)
+    if b.is_image {
+        p.pieces.truncate(b.piece)
+        p.pieces.push(Piece { what: .Leaf, kind: .Image, ..to })
+    } else {
+        p.pieces[b.piece] = Piece { what: .Open, kind: .Link, ..to }
+        p.pieces.push(Piece { what: .Close })
+        p.cold = last
+    }
+    p.at += 1
+    p.start = p.at
+}
+
+/// Where the link goes that opened before `from` and closes here, as a piece. `at` moves to its last character.
+priv fn Line.target(mut p: Line, text: str, mut links: Links, from: u64) -> Option<Piece> {
+    let close = p.at
+    let next = if close + 1 < text.len() { text.byte(close + 1) } else { ' ' }
+    if next == '(' {
+        if address(mut p.known, text, close + 1) is .Some(a) {
+            p.at = a.end
+            let since = p.said.len()
+            p.said.push(cleaned(unescaped(a.url)))
+            return .Some(Piece { what: .Open, from: since, to: p.said.len() })
+        }
+    }
+    if next == '[' {
+        if close + 2 < text.len() && text.byte(close + 2) == ']' {
+            p.at = close + 2
+            return links.at(text[from..close])
+        }
+        let .Some(a) = label(text, close + 2) else { return .None }
+        p.at = a.end
+        return links.at(a.url)
+    }
+    links.at(text[from..close])
+}
+
+priv fn Links.at(mut l: Links, label: str) -> Option<Piece> {
+    if l.defined.is_empty() || l.spent > MOST_LINKED || !is_label(label) { return .None }
+    let .Some(at) = l.places.lookup(folded(label)) else { return .None }
+    l.spent += l.defined[at].url.len()
+    if l.spent > MOST_LINKED { .None } else { .Some(Piece { what: .Open, defined: .Some(at) }) }
+}
+
+/// Adds a node with the address of definition `at`, which is put into the `Doc` once.
+priv fn Links.open(mut l: Links, mut d: cellkit.Doc, kind: cellkit.Kind, at: u64) -> u64 {
+    if l.defined[at].at is .Some((from, to)) {
+        let n = d.open(kind)
+        d.nodes[n].from = from
+        d.nodes[n].to = to
+        return n
+    }
+    let n = d.open(kind, l.defined[at].url)
+    l.defined[at].at = .Some((d.nodes[n].from, d.nodes[n].to))
+    l.placed.push(at)
+    n
+}
+
+/// Whether a definition can have this label: it holds no bracket without a backslash. Found at the first one, so that
+/// brackets in brackets are not read over and over.
+priv fn is_label(text: str) -> bool {
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '[' || c == ']' { return false }
+        at += if c == '\\' { 2 } else { 1 }
+    }
+    true
+}
+
+/// What a link says of where it goes, and where that ends.
+priv struct Address { url: str, end: u64 }
+
+/// The label from `from` up to its `]`.
+priv fn label(text: str, from: u64) -> Option<Address> {
+    let out = ""
+    let at = from
+    let since = from
+    while at < text.len() {
+        match text.byte(at) {
+            '[' => return .None,
+            ']' => {
+                out.push(text[since..at])
+                return if is_white(out) { .None } else { .Some(Address { url: out, end: at }) }
+            }
+            '\\' => {
+                if at + 1 < text.len() && (text.byte(at + 1) == '\\' || text.byte(at + 1) == ']') {
+                    out.push(text[since..at])
+                    since = at + 1
+                }
+                at += 2
+            }
+            _ => at += 1,
+        }
+    }
+    .None
+}
+
+/// `&amp;`, `&#38;` or `&#x26;`.
+priv fn Line.entity(mut p: Line, text: str) -> bool {
+    if p.at > 0 && text.byte(p.at - 1) == '`' { return false }
+    let .Some(e) = entity_at(text, p.at) else { return false }
+    let said = ""
+    for c in e.chars { said.push(as_text(c)) }
+    p.has_halves = p.has_halves || is_half(e.chars[0])
+    p.piece(text, e.size, said)
+    true
+}
+
+/// `<a@b.c>` or `<http://a.b>`. HTML is text, and nothing is looked for in it.
+priv fn Line.angled(mut p: Line, text: str) -> bool {
+    let tag = html_end(mut p.known, text, p.at)
+    if tag > 0 {
+        p.at = tag
+        return true
+    }
+    let from = p.at + 1
+    let end = mail_end(text, from)
+    if end > 0 {
+        p.link(text, end + 1 - p.at, text[from..end], encoded("mailto:${text[from..end]}"))
+        return true
+    }
+    let at = from
+    while at < text.len() && (is_letter(text.byte(at)) || at > from && (text.byte(at) == '-' || text.byte(at) == '+' || text.byte(at) == '.')) { at += 1 }
+    if at < from + 2 || at == text.len() || text.byte(at) != ':' { return false }
+    end = angle_end(mut p.known, text, at)
+    if end == text.len() || text.byte(end) != '>' { return false }
+    p.link(text, end + 1 - p.at, text[from..end], cleaned(text[from..end]))
+    true
+}
+
+/// Where the address that starts at `from` ends, at a `>`; 0 for none.
+priv fn mail_end(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && (is_alnum(text.byte(at)) || is_one(text.byte(at), ".!#$%&'*+/=?^_`{|}~-")) { at += 1 }
+    if at == from || at == text.len() || text.byte(at) != '@' { return 0 }
+    loop {
+        at += 1
+        let label = at
+        while at < text.len() && (is_alnum(text.byte(at)) || text.byte(at) == '-') { at += 1 }
+        if at == text.len() || at == label || at - label > 63 || text.byte(label) == '-' || text.byte(at - 1) == '-' { return 0 }
+        if text.byte(at) == '>' { return at }
+        if text.byte(at) != '.' { return 0 }
+    }
+}
+
+/// Two or more spaces and a line's end break it; one is dropped there.
+priv fn Line.spaces(mut p: Line, text: str) {
+    let end = spaces_end(mut p.known, text, p.at)
+    if end == text.len() || text.byte(end) != '\n' {
+        p.at += 1
+    } else if end - p.at > 1 { p.leaf(text, end + 1 - p.at, .Break) } else { p.piece(text, 1, "") }
+}
+
+/// A word before white space is passed whole: no address is looked for inside it.
+priv fn Line.word(mut p: Line, text: str) {
+    let end = word_end(mut p.known, text, p.at)
+    if end < text.len() && is_space(std.text.decode_char(text, end).c) { p.at = end } else { p.at += 1 }
+}
+
+priv fn Line.code(mut p: Line, text: str) -> bool {
+    if p.at > 0 && text.byte(p.at - 1) == '`' { return false }
+    let (from, to) = code(mut p.known, text, p.at)
+    if to == 0 { return false }
+    let code = text[from..to].clone()
+    let is_padded = (code.starts_with(" ") || code.starts_with("\n")) && (code.ends_with(" ") || code.ends_with("\n"))
+    if is_padded && !trimmed(code).is_empty() { code = code[1..code.len() - 1].clone() }
+    p.leaf(text, to + (from - p.at) - p.at, .CodeSpan, code.replace("\n", " "))
+    true
+}
+
+/// `https://a.b`, `www.a.b` or `a@b.c`.
+priv fn Line.bare_link(mut p: Line, text: str) -> bool {
+    let end = web_end(mut p.known, text, p.at)
+    if end > 0 {
+        if p.at > 0 && !is_one(text.byte(p.at - 1), "\n *_~(>") { return false }
+        p.web(text, end)
+        return true
+    }
+    end = post_end(mut p.known, text, p.at)
+    if end == 0 || end < text.len() && (text.byte(end) == '_' || text.byte(end) == '-') { return false }
+    p.link(text, end - p.at, text[p.at..end], encoded("mailto:${text[p.at..end]}"))
+    true
+}
+
+/// A bare web address up to `end`, without the brackets or the entity that end it and are not its own.
+priv fn Line.web(mut p: Line, text: str, end: u64) {
+    // How many UTF-16 units to leave off.
+    let over: u64 = 0
+    if text.byte(end - 1) == ')' {
+        let opens: u64 = 0
+        let closes: u64 = 0
+        let last: u64 = 0
+        for at in p.at..end {
+            let c = text.byte(at)
+            last = if c == ')' { last + 1 } else { 0 }
+            if c == '(' { opens += 1 }
+            if c == ')' { closes += 1 }
+        }
+        over = if opens == 0 { last } else { closes.saturating_sub(opens) }
+    } else if text.byte(end - 1) == ';' {
+        let at = end - 1
+        while text.byte(at - 1) >= 'a' && text.byte(at - 1) <= 'z' || is_digit(text.byte(at - 1)) { at -= 1 }
+        if at < end - 1 && text.byte(at - 1) == '&' { over = end - at + 1 }
+    }
+    let to = end
+    while over > 0 {
+        to = text.floor_char_boundary(to - 1)
+        let c = std.text.decode_char(text, to).c
+        if c < 0x10000 || is_half(c) {
+            over -= 1
+        } else if over > 1 { over -= 2 } else {
+            // The package cuts the character in two.
+            let said = "${text[p.at..to]}${as_text(0xD800 + (c - 0x10000 >> 10))}"
+            let url = web_url(said)
+            p.link(text, to - p.at, said, url)
+            p.piece(text, end_of(text, to) - to, as_text(0xDC00 + (c - 0x10000) % 0x400))
+            return
+        }
+    }
+    p.link(text, to - p.at, text[p.at..to], web_url(text[p.at..to]))
+}
+
+priv fn web_url(said: str) -> str { if said.starts_with("w") { encoded("http://$said") } else { encoded(said) } }
+
+/// What is put into a `Doc`: a run gives its ends, its text and its beginnings.
+@derive(Copy)
+priv struct Event { what: What, kind: cellkit.Kind = .Text, from: u64 = 0, to: u64 = 0, defined: Option<u64> = .None }
+
+priv fn Line.events(mut p: Line) -> Vec<Event> {
+    let out: Vec<Event> = []
+    for piece in p.pieces {
+        if piece.what != .Run {
+            if piece.what != .Words || piece.from < piece.to { out.push(Event { what: piece.what, kind: piece.kind, from: piece.from, to: piece.to, defined: piece.defined }) }
+            continue
+        }
+        let r = p.runs[piece.from]
+        for _ in 0..r.closes { out.push(Event { what: .Close }) }
+        if r.size > 0 {
+            let from = p.said.len()
+            let mark = if r.char == '*' { "*" } else if r.char == '_' { "_" } else { "~" }
+            for _ in 0..r.size { p.said.push(mark) }
+            out.push(Event { what: .Words, from, to: p.said.len() })
+        }
+        let next = r.opens
+        while next is .Some(at) {
+            out.push(Event { what: .Open, kind: p.opened[at].kind })
+            next = p.opened[at].next
+        }
+    }
+    out
+}
+
+/// White space at a line's end is dropped in each text by itself. The package joins neighbouring texts before that,
+/// but not within the last piece of a line, nor within the last piece of that, so there more of it is left.
+priv fn Line.put_all(mut p: Line, mut d: cellkit.Doc, mut links: Links) {
+    let events = p.events()
+    // Of each piece that opens, whether another comes after it in the same one.
+    let is_followed: Vec<bool> = [false for _ in 0..events.len()]
+    let opens: Vec<u64> = []
+    for i in 0..events.len() {
+        if events[i].what == .Open { opens.push(i) }
+        if events[i].what != .Close { continue }
+        let open = opens[opens.len() - 1]
+        opens.truncate(opens.len() - 1)
+        is_followed[open] = i + 1 < events.len() && events[i + 1].what != .Close
+    }
+    let within: Vec<(u64, bool)> = []
+    let is_joined = true
+    let i: u64 = 0
+    while i < events.len() {
+        let e = events[i]
+        i += 1
+        match e.what {
+            .Open => {
+                within.push((p.open(mut d, mut links, e), is_joined))
+                is_joined = is_joined && is_followed[i - 1]
+            }
+            .Close => {
+                let (at, was) = within[within.len() - 1]
+                within.truncate(within.len() - 1)
+                d.close(at)
+                is_joined = was
+            }
+            .Leaf => d.close(p.open(mut d, mut links, e)),
+            _ => {
+                let said = ""
+                let raw = p.said[e.from..e.to].clone()
+                while i < events.len() && events[i].what == .Words {
+                    if !is_joined {
+                        push_soft(mut said, raw)
+                        raw = ""
+                    }
+                    raw.push(p.said[events[i].from..events[i].to])
+                    i += 1
+                }
+                push_soft(mut said, raw)
+                d.put(.Text, if p.has_halves { rejoined(said) } else { said })
+            }
+        }
+    }
+}
+
+priv fn Line.open(p: Line, mut d: cellkit.Doc, mut links: Links, e: Event) -> u64 {
+    if e.defined is .Some(at) { links.open(mut d, e.kind, at) } else { d.open(e.kind, p.said[e.from..e.to]) }
+}
+
+/// Adds `text` with each line's end, and the white space around it, as a space.
+priv fn push_soft(mut out: str, text: str) {
+    let from: u64 = 0
+    for at in 0..text.len() {
+        if text.byte(at) != '\n' || at < from { continue }
+        let to = at
+        while to > from && is_blank(text.byte(to - 1)) { to -= 1 }
+        out.push(text[from..to])
+        out.push(" ")
+        from = at + 1
+        while from < text.len() && is_blank(text.byte(from)) { from += 1 }
+    }
+    out.push(text[from..text.len()])
+}

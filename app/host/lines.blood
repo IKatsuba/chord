@@ -1,0 +1,245 @@
+/// What an agent writes, cut up as it comes: its stdout into lines, its stderr into last words.
+namespace chord.host
+
+/// The longest line taken from an agent, without the CR that may stand before its LF: 32 MiB.
+pub const LINE_MAX: u64 = 33_554_432
+
+/// How much of stderr is kept as it came, how many of its last lines, and how much of one line, in
+/// UTF-16 units, as Dart counts characters.
+const TAIL_UNITS: u64 = 4096
+const LAST_LINES: u64 = 6
+const LINE_UNITS: u64 = 1024
+
+/// Bytes on their way to be lines, by the rules of the Dart app's `LineDecoder`.
+pub struct Cutter {
+    /// The longest line; a shorter one only in tests.
+    pub most: u64 = LINE_MAX
+    /// The line that has no end yet.
+    part: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// A line was too long: nothing more is taken.
+    pub is_over: bool = false
+}
+
+/// The bytes of the unfinished line.
+pub fn Cutter.waiting(c: Cutter) -> u64 { c.part.len() }
+
+/// Whether a line would be too long with `more` after what waits. The CR counts only when something
+/// other than an LF follows it, which may take another read to know.
+priv fn Cutter.is_too_long(c: Cutter, more: [u8]) -> bool {
+    let kept = c.part.len()
+    let is_cr = if more.len() > 0 { more[more.len() - 1] == '\r' } else { kept > 0 && c.part.view_of()[kept - 1] == '\r' }
+    kept + more.len() - (if is_cr { 1 } else { 0 }) > c.most
+}
+
+/// Takes the next bytes; the lines they end go to `out`. Gives how many bytes those lines had: a
+/// blank one goes nowhere and counts nothing.
+pub fn Cutter.add(mut c: Cutter, bytes: [u8], mut out: Vec<str>) -> u64 {
+    let given: u64 = 0
+    let from: u64 = 0
+    for i in 0..bytes.len() {
+        if c.is_over { return given }
+        if bytes[i] != '\n' { continue }
+        c.take(bytes[from..i])
+        if c.is_over { return given }
+        let size = c.part.len() + 1
+        if c.give(mut out) { given += size }
+        from = i + 1
+    }
+    if !c.is_over { c.take(bytes[from..]) }
+    given
+}
+
+priv fn Cutter.take(mut c: Cutter, bytes: [u8]) {
+    c.is_over = c.is_too_long(bytes)
+    if c.is_over { c.part = std.bytes.Bytes.new() } else { c.part.push_bytes(bytes) }
+}
+
+/// The input has ended: the line without an end counts too.
+pub fn Cutter.end(mut c: Cutter, mut out: Vec<str>) { let _ = c.give(mut out) }
+
+/// The waiting bytes as a line, without the blanks around it; a blank one is none, and gives false.
+priv fn Cutter.give(mut c: Cutter, mut out: Vec<str>) -> bool {
+    let all = c.part.view_of()
+    let end = if all.len() > 0 && all[all.len() - 1] == '\r' { all.len() - 1 } else { all.len() }
+    let line = trimmed(chord.json.text_of(all[..end]))
+    let is_line = !line.is_empty()
+    if is_line { out.push(move line) }
+    // A long line's room is given back, a usual one's is used again.
+    if all.len() > 1_000_000 { c.part = std.bytes.Bytes.new() } else { c.part.clear() }
+    is_line
+}
+
+priv fn is_blank(c: u32) -> bool { cellkit.width.is_js_space(c) || c == 0x85 }
+
+/// Without the blanks Dart's `trimRight` drops.
+pub fn trimmed_end(s: str) -> str {
+    let end = s.len()
+    while end > 0 {
+        let from = std.text.char_start_before(s, end)
+        if !is_blank(std.text.scalar_at(s, from)) { break }
+        end = from
+    }
+    s[..end].clone()
+}
+
+/// Without the blanks Dart's `trim` drops.
+pub fn trimmed(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let c = std.text.decode_char(s, from)
+        if !is_blank(c.c) { break }
+        from += c.len
+    }
+    trimmed_end(s[from..])
+}
+
+/// What an agent said last on stderr.
+@derive(Eq, Show)
+pub struct Words {
+    /// Its last 4096 characters, as they came.
+    pub tail: str = ""
+    /// Its last six lines that hold something, an unfinished one too, each cut after 1024 characters.
+    pub lines: Vec<str> = []
+    /// How many such lines came before them.
+    pub before: u64 = 0
+}
+
+/// Bytes as text, as Dart's decoder of a stream reads them: a character may come in pieces, a broken one is U+FFFD and a
+/// byte order mark at the start is dropped.
+pub struct Decoder {
+    /// The start of a character whose other bytes have not come.
+    part: std.bytes.Bytes = std.bytes.Bytes.new()
+    has_begun: bool = false
+}
+
+/// The text the next bytes make whole.
+pub fn Decoder.add(mut d: Decoder, bytes: [u8]) -> str {
+    d.part.push_bytes(bytes)
+    d.until(whole_until(d.part.view_of()))
+}
+
+/// What is left at the end: the character that never got whole.
+pub fn Decoder.rest(mut d: Decoder) -> str { d.until(d.part.len()) }
+
+priv fn Decoder.until(mut d: Decoder, end: u64) -> str {
+    if end == 0 { return "" }
+    let bytes = d.part.view_of()
+    let text = if d.has_begun { std.text.from_utf8_lossy(bytes[..end]) } else { chord.json.text_of(bytes[..end]) }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(bytes[end..])
+    d.part = move rest
+    d.has_begun = true
+    text
+}
+
+/// Stderr as it comes, as the Dart app's `StderrTail` keeps it: a line without an end costs no more
+/// than its first characters.
+pub struct Listener {
+    decoder: Decoder = Decoder {}
+    tail: str = ""
+    lines: Vec<str> = []
+    /// How many lines that hold something have ended.
+    ended: u64 = 0
+    open: str = ""
+    open_units: u64 = 0
+    is_cut: bool = false
+    is_filled: bool = false
+}
+
+/// Takes the next bytes.
+pub fn Listener.add(mut l: Listener, bytes: [u8]) {
+    let text = l.decoder.add(bytes)
+    if !text.is_empty() { l.hear(text) }
+}
+
+/// What was said until now, with the character that never got whole.
+pub fn Listener.words(l: Listener) -> Words {
+    let all = l.clone()
+    let rest = all.decoder.rest()
+    if !rest.is_empty() { all.hear(rest) }
+    if all.kept() is .Some(line) {
+        all.ended += 1
+        all.lines.push(move line)
+    }
+    let from = all.lines.len().saturating_sub(LAST_LINES)
+    let lines = all.lines.slice(from, all.lines.len())
+    Words { tail: all.tail.clone(), before: all.ended - lines.len(), lines: move lines }
+}
+
+priv fn Listener.hear(mut l: Listener, text: str) {
+    l.tail = last_units("${l.tail}$text", TAIL_UNITS)
+    let parts = text.split("\n")
+    for i in 0..parts.len() {
+        if i > 0 {
+            if l.kept() is .Some(line) {
+                l.ended += 1
+                l.lines.push(move line)
+                if l.lines.len() > LAST_LINES { l.lines = l.lines.slice(l.lines.len() - LAST_LINES, l.lines.len()) }
+            }
+            l.open = ""
+            l.open_units = 0
+            l.is_cut = false
+            l.is_filled = false
+        }
+        l.grow(parts[i])
+    }
+}
+
+priv fn Listener.grow(mut l: Listener, part: str) {
+    let at: u64 = 0
+    while at < part.len() {
+        if l.is_cut && l.is_filled { return }
+        let c = std.text.decode_char(part, at)
+        let next = part[at..at + c.len]
+        at += c.len
+        if !is_blank(c.c) { l.is_filled = true }
+        if l.is_cut { continue }
+        let wide = chord.json.units(next)
+        if l.open_units + wide <= LINE_UNITS {
+            l.open.push(next)
+            l.open_units += wide
+        } else {
+            // The first half of a pair still fits when one character has room.
+            if l.open_units < LINE_UNITS { l.open.push(chord.json.split_units(next)[0]) }
+            l.open_units = LINE_UNITS
+            l.is_cut = true
+        }
+    }
+}
+
+/// The line as it is kept, `…` where it was cut; none when it holds nothing.
+priv fn Listener.kept(l: Listener) -> Option<str> {
+    if !l.is_filled { return .None }
+    let text = if l.open.ends_with("\r") { l.open[..l.open.len() - 1].clone() } else { l.open.clone() }
+    .Some(if l.is_cut { "$text…" } else { trimmed_end(text) })
+}
+
+priv fn last_units(s: str, most: u64) -> str {
+    let from = s.len()
+    let n: u64 = 0
+    while from > 0 && n < most {
+        from = std.text.char_start_before(s, from)
+        n += chord.json.units(s[from..from + std.text.decode_char(s, from).len])
+    }
+    if n > most { chord.json.after_unit(s[from..]) } else { s[from..].clone() }
+}
+
+/// Where the bytes stop being whole characters: the start of one that more bytes may finish, or
+/// their end. What no byte can mend counts as whole, and is replaced.
+priv fn whole_until(b: [u8]) -> u64 {
+    let n = b.len()
+    for back in 1..=std.num.min(n, 3) {
+        let at = n - back
+        let c = b[at]
+        if c >= 0x80 && c < 0xC0 { continue }
+        let need: u64 = if c >= 0xC2 && c < 0xE0 { 2 } else if c >= 0xE0 && c < 0xF0 { 3 } else if c >= 0xF0 && c < 0xF5 { 4 } else { 1 }
+        if need <= back { return n }
+        if back > 1 {
+            let second = b[at + 1]
+            let is_bad = c == 0xE0 && second < 0xA0 || c == 0xED && second >= 0xA0 || c == 0xF0 && second < 0x90 || c == 0xF4 && second >= 0x90
+            if is_bad { return n }
+        }
+        return at
+    }
+    n
+}

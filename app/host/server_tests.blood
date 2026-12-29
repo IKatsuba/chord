@@ -1,0 +1,360 @@
+/// The server's thread over sockets of the loopback; the test is main. What the server answers to what is in `core/serving`; here is what the thread adds.
+namespace chord.host
+
+/// Opens the server; none where it cannot listen or says nothing.
+priv fn up(link: Link) -> Option<u16> needs { std.sys.Clock } {
+    link.serve(.Open)
+    let from = std.sys.Clock.now()
+    while std.sys.Clock.now() - from < PATIENCE_MS * MS {
+        for each in link.next_within(.Some(PATIENCE_MS)) {
+            if each is .Serving { port } { return .Some(port) }
+            if each is .NotServing { .. } { return .None }
+        }
+    }
+    .None
+}
+
+const PATIENCE_MS: u64 = 5000
+
+/// One end of a connection, by its number. One that failed says nothing, which no test takes for an answer.
+@derive(Copy)
+priv struct Wire { fd: i32 }
+
+priv fn dial(port: u16) -> Wire needs { std.sys.Net } {
+    let end = try std.sys.Net.connect(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(http.LOOPBACK), port), .None)
+    match move end {
+        .Ok(fd) => Wire { fd: std.os.into_raw(move fd) },
+        .Err(_) => Wire { fd: -1 },
+    }
+}
+
+priv fn Wire.hang_up(w: Wire) needs { std.sys.Net } { std.sys.Net.close_quiet(std.os.from_raw(w.fd)) }
+
+/// Whether more came; none does once the connection is over.
+priv fn Wire.more(w: Wire, mut got: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    let fd = std.os.from_raw(w.fd)
+    let count = std.sys.Net.recv(fd, mut got) catch { std.sys.IoError { .. } => 0u64 }
+    let _ = std.os.into_raw(move fd)
+    count > 0
+}
+
+/// A request as an agent sends it.
+priv fn Wire.put(w: Wire, token: str, session: str, body: str, method: str = "POST") needs { std.sys.Net } {
+    let its = if session.is_empty() { "" } else { "mcp-session-id: $session\r\n" }
+    let text = "$method /mcp HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer $token\r\n${its}accept: application/json, text/event-stream\r\ncontent-type: application/json\r\ncontent-length: ${body.len()}\r\n\r\n$body"
+    let fd = std.os.from_raw(w.fd)
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(text).view_of())
+    let _ = std.os.into_raw(move fd)
+}
+
+/// What comes until one of the ends, or until the connection is over.
+priv fn Wire.read(w: Wire, ends: Vec<str> = ["\r\n0\r\n\r\n", "content-length: 0\r\n\r\n"]) -> str needs { std.sys.Net } {
+    let got = std.bytes.Bytes.new()
+    loop {
+        let text = std.text.from_utf8_lossy(got.view_of())
+        if ends.any({ end => text.ends_with(end) }) || !w.more(mut got) { return text }
+    }
+}
+
+const HELLO: str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#
+const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+const PING: str = r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#
+const PONG: str = r#""id":9,"result":{}"#
+const CLOSES: str = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}"#
+
+/// A session opened on this connection, ready to be asked.
+priv fn Wire.opened(w: Wire, token: str) -> str needs { std.sys.Net } {
+    w.put(token, "", HELLO)
+    let said = w.read()
+    let at = said.find("mcp-session-id: ") ?? return "none: $said"
+    let session = said[at + 16..at + 52].clone()
+    w.put(token, session, READY)
+    let _ = w.read()
+    session
+}
+
+/// The numbers and the launches of the next calls, which may come in one batch or in several. Where they do not come the server is ended, and with it
+/// all that the test would wait for; the numbers are then nobody's.
+priv fn handed(link: Link, count: u64) -> Vec<(u64, u64)> needs { std.sys.Clock } {
+    let calls: Vec<(u64, u64)> = []
+    let from = std.sys.Clock.now()
+    while calls.len() < count {
+        for each in link.next_within(.Some(100)) { if each is .Called { ask, launch, .. } { calls.push((ask, launch)) } }
+        if calls.len() < count && std.sys.Clock.now() - from >= PATIENCE_MS * MS {
+            link.serve(.Leave)
+            while calls.len() < count { calls.push((0, 0)) }
+        }
+    }
+    calls
+}
+
+priv fn admitted(mut callers: Callers, link: Link) -> (u64, str) {
+    let its = callers.admit(.Main)
+    hands(mut callers, link)
+    its
+}
+
+/// As main does before it starts anything.
+priv fn hands(mut callers: Callers, link: Link) { for each in std.mem.take(mut callers.out) { link.serve(each.clone()) } }
+
+/// Beside a thread nothing can be asserted: what went wrong is kept, and asserted behind it.
+priv fn wants(mut wrong: Vec<str>, is_so: bool, what: str) { if !is_so { wrong.push(what.clone()) } }
+
+/// Runs a test's part as main, between the start of the thread and its end: what went wrong, and how long the end took.
+priv fn attended(body: |Link, u16, mut Callers, mut Vec<str>| -> ()) -> (Vec<str>, u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    let link = Link.open()
+    let key: [u8; 32] = [3; 32]
+    let callers = Callers.new(0, key)
+    let ms: u64 = 0
+    let wrong: Vec<str> = []
+    scope {
+        let t = fork { serve_agents(link) {} }
+        if up(link) is .Some(port) { body(link, port, mut callers, mut wrong) } else { wrong.push("it does not listen") }
+        let from = std.sys.Clock.now()
+        link.serve(.Leave)
+        std.tasks.Task.join_ok(move t)
+        ms = (std.sys.Clock.now() - from) / MS
+    }
+    Link.close(move link)
+    (wrong, ms)
+}
+
+test "server thread: the names it makes, of sessions and tokens, are v4 ids that tell nothing of each other" {
+    let key: [u8; 32] = [7; 32]
+    let (one, next) = (secret(key, 1), secret(key, 2))
+    for each in [one.clone(), next.clone()] {
+        let id = std.Uuid.parse(each)?
+        assert id.text() == each && (id.hi >> 12) & 15 == 4 && id.lo >> 62 == 2
+    }
+    for i in 0..5 { assert one.split("-")[i] != next.split("-")[i] }
+    let other: [u8; 32] = [8; 32]
+    assert secret(other, 1) != one
+}
+
+test "server thread: an agent is known from its first request on, however busy the thread is" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let refused: u64 = 0
+        let (wrong, _) = attended() { link, port, mut callers, mut _ =>
+            let (_, token) = admitted(mut callers, link)
+            let loud = std.sync.Atomic.new(true)
+            scope {
+                // Requests without a pause, so that the thread is mostly at one when a launch is let in.
+                let noise = [fork {
+                    let w = dial(port)
+                    while loud.load(.Acquire) {
+                        w.put(token, "", HELLO)
+                        let _ = w.read()
+                    }
+                    w.hang_up()
+                } for _ in 0..3]
+                let w = dial(port)
+                for _ in 0..2000 {
+                    let (_, its) = admitted(mut callers, link)
+                    w.put(its, "", HELLO)
+                    if !w.read().starts_with("HTTP/1.1 200 ") { refused += 1 }
+                }
+                loud.store(false, .Release)
+                for each in move noise { std.tasks.Task.join_ok(move each) }
+                w.hang_up()
+            }
+        }
+        assert wrong.is_empty()
+        assert refused == 0
+    }
+}
+
+test "server thread: a call that was handed out is not begun once its launch is over, and its connection ends without an answer" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
+            let (mine, token) = admitted(mut callers, link)
+            let (other, others) = admitted(mut callers, link)
+            let (a, b, get) = (dial(port), dial(port), dial(port))
+            let session = a.opened(token)
+            let its = b.opened(others)
+            get.put(token, session, "", "GET")
+            wants(mut wrong, get.read(["\r\n\r\n"]).starts_with("HTTP/1.1 200 OK\r\n"), "the GET has its head")
+            a.put(token, session, CLOSES)
+            b.put(others, its, CLOSES)
+            let calls = handed(link, 2)
+            callers.revoke(mine)
+            hands(mut callers, link)
+            for (_, launch) in calls { wants(mut wrong, callers.may_call(launch) == (launch == other), "who may call") }
+            // Late: nobody hears of it, least of all the other with its call of the same id.
+            for (ask, launch) in calls { if launch == mine { link.serve(.Served { ask, value: .Closed { name: "stray" } }) } }
+            let end = a.read()
+            wants(mut wrong, end.starts_with("HTTP/1.1 200 OK\r\n") && end.contains("content-type: text/event-stream") && end.ends_with("\r\n\r\n0\r\n\r\n"), "the call ends without an answer")
+            wants(mut wrong, get.read(["0\r\n\r\n"]) == "0\r\n\r\n", "the GET ends")
+            for (ask, launch) in calls { if launch == other { link.serve(.Served { ask, value: .Closed { name: "ann" } }) } }
+            let said = b.read()
+            wants(mut wrong, said.contains(r#""id":7,"#) && said.contains(r#"{"closed":"ann"}"#) && !said.contains("stray"), "the other has its own answer")
+            // Its token is nobody's.
+            let c = dial(port)
+            c.put(token, session, PING)
+            wants(mut wrong, c.read().starts_with("HTTP/1.1 401 "), "the token is known no more")
+            for each in [a, b, c, get] { each.hang_up() }
+        }
+        assert wrong.is_empty()
+    }
+}
+
+test "server thread: an answer to a call whose connection is gone goes to no other, whatever its id" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
+            let (_, token) = admitted(mut callers, link)
+            let w = dial(port)
+            let session = w.opened(token)
+            for n in 0..50 {
+                let gone = dial(port)
+                gone.put(token, session, CLOSES)
+                let (old, _) = handed(link, 1)[0]
+                // Sometimes main's answer is there first, sometimes the hang-up.
+                if n % 2 == 0 { link.serve(.Served { ask: old, value: .Closed { name: "stray" } }) }
+                gone.hang_up()
+                let next = dial(port)
+                next.put(token, session, CLOSES)
+                let (ask, _) = handed(link, 1)[0]
+                link.serve(.Served { ask: old, value: .Closed { name: "stray" } })
+                link.serve(.Served { ask, value: .Closed { name: "n$n" } })
+                link.serve(.Served { ask, value: .Closed { name: "twice" } })
+                let said = next.read()
+                wants(mut wrong, said.contains("{\"closed\":\"n$n\"}") && !said.contains("stray") && !said.contains("twice"), "its own answer alone")
+                next.hang_up()
+            }
+            w.put(token, session, PING)
+            wants(mut wrong, w.read().contains(PONG), "the session goes on")
+            w.hang_up()
+        }
+        assert wrong.is_empty()
+    }
+}
+
+@tag("clock")
+test "server thread: main leaves at once, whatever calls are open, whoever does not read and however much main has not heard" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let at: u16 = 0
+        let open: Vec<Wire> = []
+        let (wrong, ms) = attended() { link, port, mut callers, mut wrong =>
+            at = port
+            let (_, token) = admitted(mut callers, link)
+            let w = dial(port)
+            let session = w.opened(token)
+            let deaf = dial(port)
+            deaf.put(token, session, CLOSES)
+            let (ask, _) = handed(link, 1)[0]
+            // More than the two sockets hold.
+            link.serve(.Served { ask, value: .Closed { name: "x".repeat(8_000_000) } })
+            open = [w, deaf]
+            for _ in 0..40 {
+                let each = dial(port)
+                each.put(token, session, CLOSES)
+                open.push(each)
+            }
+            // It holds up no other.
+            w.put(token, session, PING)
+            wants(mut wrong, w.read().contains(PONG), "another is served")
+        }
+        assert wrong.is_empty()
+        for each in open { each.hang_up() }
+        assert ms < 1000
+        // Nobody listens there any more.
+        assert dial(at).fd == -1
+    }
+}
+
+test "server thread: a large answer comes whole to a client that reads it late" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
+            let (_, token) = admitted(mut callers, link)
+            let w = dial(port)
+            let session = w.opened(token)
+            w.put(token, session, CLOSES)
+            let (ask, _) = handed(link, 1)[0]
+            link.serve(.Served { ask, value: .Closed { name: "x".repeat(3_000_000) } })
+            // Once another is answered the thread has sent what the sockets take.
+            let other = dial(port)
+            let _ = other.opened(token)
+            other.hang_up()
+            let bytes = std.bytes.Bytes.new()
+            while w.more(mut bytes) {}
+            let said = std.text.from_utf8_lossy(bytes.view_of())
+            wants(mut wrong, said.ends_with("\"}}}\n\n\r\n0\r\n\r\n") && said.len() > 6_000_000, "it is whole")
+            w.hang_up()
+        }
+        assert wrong.is_empty()
+    }
+}
+
+@tag("clock")
+test "server thread: main that leaves before the server listens waits for nothing" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let from = std.sys.Clock.now()
+        for is_opened in [false, true] {
+            let link = Link.open()
+            scope {
+                let t = fork { serve_agents(link) {} }
+                if is_opened { link.serve(.Open) }
+                link.serve(.Leave)
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+        }
+        assert std.sys.Clock.now() - from < 1000 * MS
+    }
+}
+
+/// Only the launch's end keeps main from beginning a call. Even a withdrawn
+/// one has been handed out, but its result must never reach another id 7.
+test "server thread: the connection, session or launch ends before main takes the call" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
+            for how in ["cancel", "delete", "hang up", "revoke", "after start"] {
+                for late in [false, true] {
+                    let (mine, token) = admitted(mut callers, link)
+                    let (a, control, get, b) = (dial(port), dial(port), dial(port), dial(port))
+                    let one = a.opened(token)
+                    let two = b.opened(token)
+                    wants(mut wrong, one != two, "two sessions")
+                    get.put(token, one, "", "GET")
+                    wants(mut wrong, get.read(["\r\n\r\n"]).starts_with("HTTP/1.1 200 "), "listening")
+                    a.put(token, one, CLOSES)
+                    wants(mut wrong, a.read(["\r\n\r\n"]).starts_with("HTTP/1.1 200 "), "handed out")
+                    if how == "cancel" {
+                        control.put(token, one, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#)
+                        wants(mut wrong, control.read().starts_with("HTTP/1.1 202 "), "cancelled")
+                    }
+                    if how == "delete" {
+                        control.put(token, one, "", "DELETE")
+                        wants(mut wrong, control.read().starts_with("HTTP/1.1 200 "), "deleted")
+                    }
+                    if how == "hang up" { a.hang_up() }
+                    if how == "revoke" { callers.revoke(mine); hands(mut callers, link) }
+                    let calls = handed(link, 1)
+                    let (old, launch) = calls[0]
+                    wants(mut wrong, calls.len() == 1 && mine == launch && callers.may_call(launch) == (how != "revoke"), how)
+                    if how == "after start" { callers.revoke(mine); hands(mut callers, link) }
+                    let ended = how == "after start" || how == "revoke"
+                    let (next, key) = if ended { admitted(mut callers, link) } else { (mine, token.clone()) }
+                    let session = if ended { b.opened(key) } else if how == "delete" { two.clone() } else { one.clone() }
+                    b.put(key, session, CLOSES)
+                    let fresh = handed(link, 1)
+                    let (ask, owner) = fresh[0]
+                    wants(mut wrong, fresh.len() == 1 && owner == next && ask != old && callers.may_call(owner), "fresh call")
+                    if !late { link.serve(.Served { ask: old, value: .Closed { name: "stray" } }) }
+                    link.serve(.Served { ask, value: .Closed { name: "fresh" } })
+                    if late { link.serve(.Served { ask: old, value: .Closed { name: "stray" } }) }
+                    callers.revoke(next)
+                    hands(mut callers, link)
+                    let said = b.read()
+                    wants(mut wrong, said.contains(r#""id":7,"#) && said.contains(r#"{"closed":"fresh"}"#) && !said.contains("stray"), how)
+                    if how != "hang up" {
+                        wants(mut wrong, a.read(["0\r\n\r\n"]) == "0\r\n\r\n", "no stale answer")
+                        a.hang_up()
+                    }
+                    wants(mut wrong, get.read(["0\r\n\r\n"]) == "0\r\n\r\n", "nothing leaked to GET")
+                    for each in [control, get, b] { each.hang_up() }
+                }
+            }
+        }
+        assert wrong.is_empty()
+    }
+}

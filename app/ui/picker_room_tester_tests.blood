@@ -1,0 +1,61 @@
+namespace chord.ui
+
+priv fn tiny_picker(command: str) -> Hand {
+    let h = hand(80, 24)
+    h.takes_file(r#"{"context":"Select","bindings":{"ctrl+k q":"select:cancel"}}"#)
+    h.reads("$command\r")
+    if command == "/resume" {
+        let _ = h.hears([.Sessions { id: h.w.looking ?? 0, found: [chord.record.Earlier { path: "/r/a.jsonl", session: "a", agent: "fake", cwd: WORK, used: 1000.0, prompt: "old" }] }])
+    }
+    h
+}
+
+test "picker: losing its last row drops a held chord and Enter then submits only the draft" {
+    for command in ["/mcp", "/theme", "/resume"] {
+        let h = tiny_picker(command)
+        h.reads("\u{b}")
+        assert !h.w.held.keys.is_empty()
+        h.a.resize(80, 5)
+        h.frame()
+        assert h.w.held.keys.is_empty() && h.a.rt.grid.cursor_visible
+        h.reads("quiet")
+        h.reads(ESC)
+        assert h.w.has_open_picker() && h.draft() == "quiet"
+        h.reads("\r")
+        assert h.prompts() == ["quiet"] && h.draft().is_empty()
+        h.a.resize(80, 6)
+        h.frame()
+        assert h.w.is_picking() && !h.a.rt.grid.cursor_visible
+        h.reads("z")
+        assert h.draft().is_empty()
+        h.reads(ESC)
+        assert !h.w.has_open_picker() && h.prompts().is_empty()
+    }
+}
+
+test "MCP: Enter at six rows leaves the draft alone and the plan takes priority after resizing" {
+    let h = tiny_picker("/mcp")
+    h.a.resize(80, 5)
+    h.frame()
+    h.reads("go")
+    h.a.resize(80, 6)
+    h.frame()
+    h.reads("\r")
+    assert h.draft() == "go" && h.prompts().is_empty() && h.w.is_mcp
+    h.a.resize(80, 5)
+    h.frame()
+    h.reads("\r")
+    assert h.prompts() == ["go"]
+    h.a.resize(80, 24)
+    h.frame()
+    h.puts_plan(7)
+    assert h.shows("Approve Plan") && !h.shows("Esc to close")
+    h.reads("2")
+    assert h.told().is_empty() && h.shows("Approve Plan")
+    h.pass(REST_MS)
+    h.reads("2")
+    assert h.told() == r#"{"outcome":"revise"}"# && h.shows("Esc to close")
+    h.reads("?")
+    h.reads(ESC)
+    assert h.w.is_help && !h.w.is_mcp
+}

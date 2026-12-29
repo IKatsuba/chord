@@ -1,0 +1,176 @@
+/// `/mcp` in the window beside what else goes on there. How it is drawn is in `screens/mcp`.
+namespace chord.ui
+
+priv const CLOSES: str = "Esc to close"
+
+priv fn has_files(cols: u64 = 80, rows: u64 = 24, is_there: bool = true) -> Hand {
+    let h = if is_there { hand(cols, rows) } else { opening(cols, rows) }
+    h.w.servers.all = [
+        chord.servers.Defined { name: "notes", server: r#"{"name":"notes","command":"notes-mcp","args":["--dir","my notes"],"env":[{"name":"TOKEN","value":"SECRET"}]}"#, from: ".mcp.json" },
+        chord.servers.Defined { name: "events", server: r#"{"type":"sse","name":"events","url":"https://events.invalid/sse","headers":[{"name":"Authorization","value":"SECRET"}]}"#, from: ".chord/settings.json" },
+    ]
+    h
+}
+
+priv fn lists_them(cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = has_files(cols, rows)
+    h.reads("/mcp\r")
+    h
+}
+
+test "mcp: it lists the servers of the files over the prompt, their secrets left out, and esc closes it; the agent hears of nothing" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = lists_them(cols, rows)
+        assert h.shows("notes-mcp --dir \"my notes\"") && h.shows("https://events.invalid/sse") && h.shows(".chord/settings.json") && h.shows(CLOSES)
+        assert !h.shows("SECRET") && !h.shows("TOKEN") && !h.shows("Authorization")
+        assert h.w.caret.is_none() && h.w.history.prompts == ["/mcp"]
+        h.reads(ESC)
+        assert !h.shows("MCP servers") && h.w.caret.is_some() && h.prompts().is_empty()
+    }
+}
+
+test "mcp: what is typed over it is lost, also enter, the arrows and what picks in a list" {
+    let h = lists_them()
+    for keys in ["abc", "\r", DOWN, "1", "\u{1b}[6~", "\t", "\u{10}"] {
+        h.reads(keys)
+        assert h.shows(CLOSES) && h.w.seek.is_none()
+    }
+    h.reads(ESC)
+    assert !h.shows(CLOSES) && h.draft().is_empty() && h.prompts().is_empty()
+}
+
+test "mcp: esc leaves a turn that runs, the next one stops it" {
+    let h = has_files()
+    h.reads("go\r")
+    h.sent.clear()
+    h.reads("/mcp\r")
+    assert h.shows(CLOSES)
+    h.reads(ESC)
+    assert !h.shows(CLOSES) && !h.sent.any({ line => line.contains("session/cancel") })
+    h.reads(ESC)
+    assert h.sent.any({ line => line.contains("session/cancel") })
+}
+
+test "mcp: a request goes before it, and it is back once that is answered" {
+    let h = has_files()
+    h.reads("go\r")
+    h.reads("/mcp\r")
+    h.asks_now(7, "Say it")
+    h.pass(1000)
+    assert h.shows("Say it") && !h.shows(CLOSES)
+    h.sent.clear()
+    h.reads(ESC)
+    assert h.sent.any({ line => line.contains("\"id\":7") }) && h.shows(CLOSES)
+    h.reads(ESC)
+    assert !h.shows(CLOSES)
+}
+
+test "mcp: under the shortcuts it is out of sight and still the first that esc closes, a fault of the Dart app copied" {
+    let h = lists_them()
+    h.reads("?")
+    assert h.w.is_help && !h.shows("notes-mcp")
+    h.reads(ESC)
+    assert h.w.is_help && !h.w.is_mcp
+    h.reads(ESC)
+    assert !h.w.is_help && !h.shows("notes-mcp")
+}
+
+test "mcp: dimcode's notice waits behind it" {
+    let h = lists_them()
+    h.w.app.watch(.Some("notices.json"))
+    let _ = h.w.app.notice.hear(1, true)
+    h.w.app.notice.answered(1, false)
+    h.frame()
+    assert h.shows(CLOSES) && !h.w.has_notice()
+    h.reads(ESC)
+    h.frame()
+    assert !h.shows(CLOSES) && h.w.has_notice()
+}
+
+test "mcp: of an agent that is not there yet it says only that, and lists the servers once it is" {
+    let h = has_files(80, 24, false)
+    h.reads("/mcp\r")
+    assert h.shows("fake is starting: chord has not passed it MCP servers yet.") && !h.shows("notes-mcp")
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    assert h.shows("notes-mcp") && !h.shows("is starting")
+}
+
+test "mcp: in a window with no row for it the draft has the keys and the caret, and it is there again once there is one; the themes and the sessions too" {
+    for opens in ["/mcp\r", "/theme\r", "/resume\r"] {
+        for rows in [1u16, 3, 5] {
+            let h = has_files()
+            h.reads(opens)
+            let _ = h.hears([.Sessions { id: h.w.looking ?? 0, found: [chord.record.Earlier { path: "/r/a.jsonl", session: "a", agent: "fake", cwd: WORK, used: 1_000.0, prompt: "one" }] }])
+            assert !h.a.rt.grid.cursor_visible
+            h.a.resize(80, rows)
+            h.frame()
+            h.reads("abc")
+            h.reads(ESC)
+            assert h.draft() == "abc"
+            assert rows == 1 || h.a.rt.grid.cursor_visible
+            h.a.resize(80, 24)
+            h.frame()
+            assert h.w.has_open_picker() && !h.a.rt.grid.cursor_visible
+            h.reads("d")
+            assert h.draft() == "abc"
+        }
+    }
+}
+
+test "mcp: the palette opens it, and it takes a file's key for esc" {
+    let h = has_files()
+    h.reads("\u{10}")
+    h.reads("mcp serv\r")
+    assert h.shows(CLOSES) && h.w.seek.is_none()
+    let two = has_files()
+    two.takes_file(r#"{"context":"Select","bindings":{"q":"select:cancel","escape":null}}"#)
+    two.reads("/mcp\r")
+    assert two.shows("Q to close")
+    two.reads(ESC)
+    assert two.shows("Q to close")
+    two.reads("q")
+    assert !two.shows("Q to close")
+}
+
+/// A window whose server listens, and main of which can be forked, on its way; `takes` is what it says of MCP servers.
+priv fn has_own(takes: str) -> Hand {
+    let h = opening(200, 40)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    let key: [u8; 32] = [9; 32]
+    h.w.app.callers = chord.host.Callers.new(4321, key)
+    h.w.app.clear(chord.app.MAIN, h.now())
+    h.is_there(takes, "m")
+    h
+}
+
+priv fn Hand.is_there(mut h: Hand, takes: str, id: str) {
+    h.frame()
+    h.proc = h.started
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"mcpCapabilities\":$takes,\"sessionCapabilities\":{\"fork\":{}}}}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$id\"}}"])
+}
+
+test "mcp: chord's own server stands first, with the tools of the agent in front; a fork reads those of a child; its token is nowhere" {
+    let h = has_own("{\"http\":true}")
+    h.reads("/mcp\r")
+    let mains = "chord's server gives fake list_agents, get_budgets, list_sessions, list_teams, spawn_task, open_agent, run_team, propose_team, settings, send_message, close_agent, clear_agent, monitor,"
+    let rest = "│ stop_monitor and list_monitors. "
+    assert h.shows("chord  http       http://127.0.0.1:4321/mcp  chord itself") && h.shows(mains) && h.shows(rest)
+    assert !h.shows("Bearer") && !h.shows("Authorization")
+    h.reads(ESC)
+    for start in ["/new codex\r", "/fork\r"] {
+        h.goes_to(1)
+        h.reads(start)
+        h.is_there("{\"http\":true}", start.trim())
+        h.reads("/mcp\r")
+        assert h.shows("list_agents, get_budgets, spawn_task, close_agent for its own tasks, monitor, stop_monitor and list_monitors, and send_message to main only.") && !h.shows(mains)
+        h.reads(ESC)
+    }
+}
+
+test "mcp: an agent that chord's own server was not passed to is told of as it opens, and why it stands in the panel" {
+    let h = has_own("{}")
+    assert h.shows("1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it.")
+    h.reads("/mcp\r")
+    assert h.shows("chord  http       not passed") && h.shows("chord's server was not passed: fake does not take MCP servers over HTTP, so it cannot start other agents.")
+}

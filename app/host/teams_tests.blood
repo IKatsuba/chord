@@ -1,0 +1,78 @@
+/// The folders of team files on a real disk.
+namespace chord.host
+
+const SOUND: str = "---\ndescription: d\nlead:\n  agent: claude\nmembers:\n  - {name: m, role: r, agent: codex, instructions: i}\n---\nx\n"
+
+priv fn teams_told(found: Vec<chord.teams.Found>) -> str {
+    let out: Vec<str> = []
+    for each in found { out.push("${each.name}${if each.is_project { "" } else { "~" }}${if each.hides { "^" } else { "" }} ${match each.held { .Sound { team } => team.description.clone(), .Broken { why } => why.clone() }}") }
+    std.text.join(out, "\n")
+}
+
+test "teams: the project's hide the person's of the same name, and a file that is wrong hides no other" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-teams-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (user, project) = (chord.teams.user_folder("$root/config"), chord.teams.project_folder("$root/work"))
+        assert user == "$root/config/chord/teams" && project == "$root/work/.chord/teams"
+        assert find_teams(.Some(user.clone()), project, ["claude", "codex"])?.is_empty()
+        std.sys.Fs.make_dir_all(user)?
+        std.sys.Fs.make_dir_all("$project/dir.md")?
+        for name in ["b", "ab", "a-b", "a"] { std.sys.write_text("$project/$name.md", SOUND)? }
+        std.sys.write_text("$project/a.md", SOUND.replace("- {name", "[\n{name").replace("i}", "i}\n]"))?
+        std.sys.write_text("$project/notes.txt", SOUND)?
+        for name in ["a", "z", "locked"] { std.sys.write_text("$user/$name.md", SOUND.replace(": d", ": hers"))? }
+        let fd = Disk.open_start("$user/locked.md")?
+        Disk.allow(fd, 0)?
+        Disk.shut(fd)?
+        let found = find_teams(.Some(user.clone()), project, ["claude", "codex"])?
+        assert teams_told(found) == "a^ the frontmatter is not valid YAML (flow continuation line not indented enough, line 7)\na-b d\nab d\nb d\nlocked~ cannot be read (Permission denied)\nz~ hers"
+        assert found[0].file == "$project/a.md" && found[5].file == "$user/z.md"
+        // Read anew each time: what goes is gone, and the person's own comes forward.
+        Disk.remove("$project/a.md")?
+        assert teams_told(find_teams(.Some(user.clone()), project, ["claude", "codex"])?).starts_with("a~ hers\n")
+        assert teams_told(find_teams(.None, project, ["claude"])?) == std.text.join(["$name members.0.agent: chord knows no runtime named codex" for name in ["a-b", "ab", "b"]], "\n")
+    }
+}
+
+test "teams: the records' thread finds them when it is asked, and says of a folder that cannot be read only that" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-teams-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/p")?
+        std.sys.write_text("$root/p/a.md", SOUND)?
+        std.sys.write_text("$root/file", "x")?
+        let link = Link.open()
+        link.record(.LookAtTeams { id: 3, user: .Some("$root/none"), project: "$root/p", runtimes: ["claude", "codex"] })
+        link.record(.LookAtTeams { id: 4, user: .Some("$root/file"), project: "$root/p", runtimes: ["claude"] })
+        link.record(.Leave)
+        keep_records(link, root) {}
+        let told: Vec<FromIo> = []
+        loop { match move link.news.try_recv() { .Ok(batch) => told.append_cloned(batch), .Err(_) => break } }
+        Link.close(move link)
+        let seen = [(id, found.clone(), unread.clone()) for each in told if each is .SawTeams { id, found, unread }]
+        assert seen.len() == 2 && seen[0].0 == 3 && seen[1].0 == 4 && seen[1].1.is_none() && seen[1].2 == chord.teams.Unread { folder: "$root/file", why: "Not a directory" }
+        assert teams_told(seen[0].1.clone() ?? []) == "a d"
+    }
+}
+
+test "teams: a team is saved whole and read back the same, and a save that fails leaves the old one alone" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-teams-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = "$root/.chord/teams"
+        let file = chord.teams.file_in(folder, "bugfix")
+        let team = chord.teams.parsed("bugfix", SOUND, ["claude", "codex"])?
+        save_team(file, team)?
+        assert std.sys.Fs.read_text(file)? == team.text() && std.sys.Fs.list(folder)?.len() == 1
+        let .Sound { team: again } = find_teams(.None, folder, ["claude", "codex"])?[0].held else { return assert false }
+        assert again == team
+        for call in ["add", "shut", "rename"] {
+            let saved = try { provide { Failing(call) } { save_team(file, chord.teams.Team { description: "other", ..team.clone() })? } }
+            assert saved.is_err() && std.sys.Fs.read_text(file)? == team.text() && std.sys.Fs.list(folder)?.len() == 1
+        }
+    }
+}

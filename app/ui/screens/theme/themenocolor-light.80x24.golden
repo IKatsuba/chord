@@ -1,0 +1,64 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+   │ plain  │
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                        │
+│ NO_COLOR is set, so chord draws no colour.                                   │
+│                                                                              │
+│   1. Auto (dark: the terminal did not say) ✔                                 │
+│   2. Dark                                                                    │
+│ ❯ 3. Light                                                                   │
+│   4. Dark, colour-blind friendly                                             │
+│   5. Light, colour-blind friendly                                            │
+│   6. Dark, the terminal's 16 colours                                         │
+│   7. Light, the terminal's 16 colours                                        │
+│                                                                              │
+│  1   function greet(name) {                                                  │
+│  2 -   return "hello " + name;                                               │
+│  2 +   return `hello, ${name}`;                                              │
+│                                                                              │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:3-4 - - dim
+0:12-13 - - dim
+1:0-80 - - dim
+2:0-1 - - dim
+2:2-7 - - bold
+2:79-80 - - dim
+3:0-80 - - dim
+4:0-80 - - dim
+5:0-1 - - dim
+5:79-80 - - dim
+6:0-1 - - dim
+6:79-80 - - dim
+7:0-1 - - dim
+7:2-12 - - bold
+7:79-80 - - dim
+8:0-1 - - dim
+8:79-80 - - dim
+9:0-1 - - dim
+9:79-80 - - dim
+10:0-1 - - dim
+10:79-80 - - dim
+11:0-1 - - dim
+11:79-80 - - dim
+12:0-80 - - dim
+13:0-4 - - dim
+13:79-80 - - dim
+14:0-4 - - dim
+14:79-80 - - dim
+15:0-4 - - dim
+15:79-80 - - dim
+16:0-80 - - dim
+17:0-80 - - dim
+18:0-80 - - dim
+20:0-80 - - dim
+21:0-1 - - dim
+21:79-80 - - dim
+22:0-80 - - dim
+23:2-78 - - dim

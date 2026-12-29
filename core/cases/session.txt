@@ -1,0 +1,483 @@
+case 1
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["next"],"asks":[]}
+ step 5
+ step 6
+ step 7
+ step 8
+ step 9
+  > {"jsonrpc":"2.0","method":"session/prompt","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"next"}]}}
+  over turn-1 end_turn
+  1 {"turnId":"turn-2","kind":"user","text":"next"}
+  turn running "turn-2" 6999
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 10
+  over turn-2 end_turn
+  turn idle
+case 2
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+  > {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s"}}
+  turn cancelling "turn-1" 5000 5000
+ step 5
+  1 {"turnId":"cycle-1","kind":"user","text":"mobile","messageId":"m"}
+  turn running "cycle-1" 5000
+ step 6
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["away"]}
+ step 7
+  > {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s"}}
+ step 8
+  over cycle-1 end_turn
+  turn idle
+ step 9
+ step 10
+  over turn-1 cancelled
+  2 {"turnId":"turn-1","kind":"cancelled"}
+ step 11
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["next (after your answer)"],"asks":["away"]}
+ step 12
+  > {"jsonrpc":"2.0","id":10,"result":{"outcome":{"outcome":"cancelled"}}}
+ step 13
+ step 14
+  > {"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  3 {"turnId":"cycle-1","kind":"permission","title":"away"}
+  state {"mode":null,"pending":null,"settings":[],"queue":["next"],"asks":[]}
+ step 15
+  > {"jsonrpc":"2.0","method":"session/prompt","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"next"}]}}
+  4 {"turnId":"turn-2","kind":"user","text":"next"}
+  turn running "turn-2" 7000
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 16
+  over turn-2 end_turn
+  turn idle
+case 3
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+  > {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s"}}
+  turn cancelling "turn-1" 5000 5000
+ step 5
+  1 {"turnId":"cycle-1","kind":"user","text":"mobile","messageId":"m"}
+  turn running "cycle-1" 5000
+ step 6
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["cycle"]}
+ step 7
+  over turn-1 cancelled
+  2 {"turnId":"turn-1","kind":"cancelled"}
+ step 8
+  over cycle-1 end_turn
+  turn idle
+ step 9
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["cycle","idle"]}
+ step 10
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)"],"asks":["cycle","idle"]}
+ step 11
+  > {"jsonrpc":"2.0","id":10,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  3 {"turnId":"cycle-1","kind":"permission","title":"idle"}
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)"],"asks":["cycle"]}
+ step 12
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)","three"],"asks":["cycle"]}
+ step 13
+  > {"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"selected","optionId":"yes"}}}
+  4 {"turnId":"cycle-1","kind":"permission","title":"cycle","option":{"optionId":"yes","name":"YES","kind":"allow_once"}}
+  state {"mode":null,"pending":null,"settings":[],"queue":["two","three"],"asks":[]}
+ step 14
+ step 15
+  > {"jsonrpc":"2.0","method":"session/prompt","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"two"}]}}
+  5 {"turnId":"turn-2","kind":"user","text":"two"}
+  turn running "turn-2" 6000
+  state {"mode":null,"pending":null,"settings":[],"queue":["three"],"asks":[]}
+ step 16
+ step 17
+  > {"jsonrpc":"2.0","method":"session/prompt","id":4,"params":{"sessionId":"s","prompt":[{"type":"text","text":"three"}]}}
+  over turn-2 end_turn
+  6 {"turnId":"turn-3","kind":"user","text":"three"}
+  turn running "turn-3" 7000
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 18
+  over turn-3 end_turn
+  turn idle
+case 4
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+ step 5
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["old"]}
+ step 6
+  over turn-1 end_turn
+  turn idle
+ step 7
+ step 8
+  1 {"turnId":"cycle-1","kind":"user","text":"mobile","messageId":"m"}
+  turn running "cycle-1" 12050
+ step 9
+ step 10
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["old","new"]}
+ step 11
+  > {"jsonrpc":"2.0","id":10,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  2 {"turnId":"cycle-1","kind":"permission","title":"new"}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["old"]}
+ step 12
+ step 13
+  > {"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  3 {"turnId":"turn-1","kind":"permission","title":"old"}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 14
+  over cycle-1 end_turn
+  turn idle
+case 5
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 2
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/set_mode","id":2,"params":{"sessionId":"s","modeId":"plan"}}
+ step 4
+ step 5
+ step 6
+  ready
+  gone ["lost"] 0
+  refused Could not set effort to high: The agent exited: lost
+  0 {"turnId":"starting-1","kind":"error","message":"Could not start in plan mode, set in chord.json: The agent exited: lost"}
+  1 {"turnId":"session","kind":"assistant","text":"early"}
+  2 {"turnId":"option-1","kind":"noted","command":"config","text":"Could not set effort to high: The agent exited: lost","failed":true}
+  state {"mode":"default","pending":null,"settings":[],"queue":[],"asks":[]}
+ step 7
+case 6
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+  state {"mode":"default","pending":null,"settings":["effort=low"],"queue":[],"asks":[]}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"one"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"one"}
+  turn running "turn-1" 5000
+ step 4
+  taken
+  state {"mode":"default","pending":null,"settings":["effort=low"],"queue":["two"],"asks":[]}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/set_config_option","id":3,"params":{"sessionId":"s","configId":"effort","value":"high"}}
+ step 6
+ step 7
+ step 8
+ step 9
+ step 10
+  refused Could not set The effort to HIGH: The agent exited: lost
+  1 {"turnId":"option-1","kind":"noted","command":"config","text":"Could not set The effort to HIGH: The agent exited: lost","failed":true}
+ step 11
+  over turn-1 end_turn
+  2 {"turnId":"turn-2","kind":"user","text":"two"}
+  turn running "turn-2" 6000
+  state {"mode":"default","pending":null,"settings":["effort=low"],"queue":[],"asks":[]}
+ step 12
+  refused Could not set The model to b: The agent exited: lost
+  gone ["lost"] 0
+  over turn-2 failed The agent exited: lost
+  3 {"turnId":"option-2","kind":"noted","command":"config","text":"Could not set The model to b: The agent exited: lost","failed":true}
+  4 {"turnId":"turn-2","kind":"error","message":"The agent exited: lost"}
+  turn idle
+ step 13
+case 7
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"one"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"one"}
+  turn running "turn-1" 5000
+ step 4
+ step 5
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":["old"]}
+ step 6
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["two"],"asks":["old"]}
+ step 7
+ step 8
+  over turn-1 end_turn
+  1 {"turnId":"cycle-1","kind":"user","text":"phone","messageId":"m"}
+  turn running "cycle-1" 5700
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)"],"asks":["old"]}
+ step 9
+ step 10
+  turn running "cycle-1" 5000
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)"],"asks":["old","new"]}
+ step 11
+  > {"jsonrpc":"2.0","id":2,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  2 {"turnId":"cycle-1","kind":"permission","title":"new"}
+  state {"mode":null,"pending":null,"settings":[],"queue":["two (after your answer)"],"asks":["old"]}
+ step 12
+  > {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"no"}}}
+  3 {"turnId":"turn-1","kind":"permission","title":"old"}
+  state {"mode":null,"pending":null,"settings":[],"queue":["two"],"asks":[]}
+ step 13
+  over cycle-1 end_turn
+  turn idle
+  usage 1 2
+ step 14
+  > {"jsonrpc":"2.0","method":"session/prompt","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"two"}]}}
+  4 {"turnId":"turn-2","kind":"user","text":"two"}
+  turn running "turn-2" 7000
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 15
+  over turn-2 end_turn
+  turn idle
+case 8
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+ step 3
+  run echo A
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"","stderr":"","running":true}
+ step 4
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":true}
+ step 5
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":false,"code":0}
+ step 6
+  find ["x"]
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"@x"}
+  turn running "turn-1" 5000
+ step 7
+  run echo B
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"","stderr":"","running":true}
+ step 8
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"out @hidden B","stderr":"","running":true}
+ step 9
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"out @hidden B","stderr":"","running":false,"code":0}
+ step 10
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["queued @y"],"asks":[]}
+ step 11
+  run echo C
+  3 {"turnId":"shell-3","kind":"shell","command":"echo C","stdout":"","stderr":"","running":true}
+ step 12
+  3 {"turnId":"shell-3","kind":"shell","command":"echo C","stdout":"out @hidden C","stderr":"","running":true}
+ step 13
+  3 {"turnId":"shell-3","kind":"shell","command":"echo C","stdout":"out @hidden C","stderr":"","running":false,"code":0}
+ step 14
+  back ["queued @y"]
+  over turn-1 cancelled
+  4 {"turnId":"turn-1","kind":"cancelled"}
+  turn idle
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 15
+ step 16
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"<bash-input>echo B</bash-input>\n<bash-stdout>out @hidden B</bash-stdout><bash-stderr></bash-stderr>\n<bash-input>echo C</bash-input>\n<bash-stdout>out @hidden C</bash-stdout><bash-stderr></bash-stderr>\n\nall"}]}}
+  taken
+  5 {"turnId":"turn-3","kind":"user","text":"all"}
+  turn running "turn-3" 5000
+ step 17
+  over turn-3 end_turn
+  turn idle
+case 9
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"busy"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"busy"}
+  turn running "turn-1" 5000
+ step 4
+  run echo A
+  1 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"","stderr":"","running":true}
+ step 5
+  1 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":true}
+ step 6
+  1 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":false,"code":0}
+ step 7
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["@x @z @x @missing"],"asks":[]}
+ step 8
+  run echo B
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"","stderr":"","running":true}
+ step 9
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"out @hidden B","stderr":"","running":true}
+ step 10
+  2 {"turnId":"shell-2","kind":"shell","command":"echo B","stdout":"out @hidden B","stderr":"","running":false,"code":0}
+ step 11
+ step 12
+  over turn-1 end_turn
+  find ["x","z","x","missing"]
+  3 {"turnId":"turn-2","kind":"user","text":"@x @z @x @missing"}
+  turn running "turn-2" 6000
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 13
+  > {"jsonrpc":"2.0","method":"session/prompt","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"<bash-input>echo A</bash-input>\n<bash-stdout>out @hidden A</bash-stdout><bash-stderr></bash-stderr>\n\n@x @z @x @missing"},{"type":"resource_link","name":"x","uri":"file:///w/x"},{"type":"resource_link","name":"z","uri":"file:///w/z"}]}}
+ step 14
+  over turn-2 end_turn
+  turn idle
+ step 15
+  > {"jsonrpc":"2.0","method":"session/prompt","id":4,"params":{"sessionId":"s","prompt":[{"type":"text","text":"<bash-input>echo B</bash-input>\n<bash-stdout>out @hidden B</bash-stdout><bash-stderr></bash-stderr>\n\nlast"}]}}
+  taken
+  4 {"turnId":"turn-3","kind":"user","text":"last"}
+  turn running "turn-3" 6000
+ step 16
+  over turn-3 end_turn
+  turn idle
+case 10
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+ step 3
+  run echo A
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"","stderr":"","running":true}
+ step 4
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":true}
+ step 5
+  0 {"turnId":"shell-1","kind":"shell","command":"echo A","stdout":"out @hidden A","stderr":"","running":false,"code":0}
+ step 6
+  find ["a b#?%.md","é/🦊.txt"]
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"@\"a b#?%.md\" @\"é/🦊.txt\""}
+  turn running "turn-1" 5000
+ step 7
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"<bash-input>echo A</bash-input>\n<bash-stdout>out @hidden A</bash-stdout><bash-stderr></bash-stderr>\n\n@\"a b#?%.md\" @\"é/🦊.txt\""},{"type":"resource_link","name":"a b#?%.md","uri":"file:///w/a%20b%23%3F%25.md"},{"type":"resource_link","name":"é/🦊.txt","uri":"file:///w/%C3%A9/%F0%9F%A6%8A.txt"}]}}
+ step 8
+  over turn-1 end_turn
+  turn idle
+case 11
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["second"],"asks":[]}
+ step 5
+  > {"jsonrpc":"2.0","method":"_session/steering","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"second"}],"_meta":{"steering":{"idleBehavior":"promptRequired"}}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":["second (taken)"],"asks":[]}
+ step 6
+  over turn-1 end_turn
+  turn idle
+ step 7
+  > {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s"}}
+  1 {"turnId":"self-1","kind":"self_started","alone":true}
+  state {"mode":null,"pending":null,"settings":[],"queue":["second"],"asks":[]}
+ step 8
+ step 9
+  1 {"turnId":"self-1","kind":"assistant","text":"tail"}
+  2 {"turnId":"self-1","kind":"self_started","alone":false}
+ step 10
+ step 11
+  > {"jsonrpc":"2.0","method":"session/prompt","id":4,"params":{"sessionId":"s","prompt":[{"type":"text","text":"second"}]}}
+  3 {"turnId":"turn-2","kind":"user","text":"second"}
+  turn running "turn-2" 6999
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 12
+  over turn-2 end_turn
+  turn idle
+case 12
+ step 0
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+  > {"jsonrpc":"2.0","method":"session/new","id":1,"params":{"cwd":"/w","mcpServers":[]}}
+ step 2
+  ready
+ step 3
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"first"}]}}
+  taken
+  0 {"turnId":"turn-1","kind":"user","text":"first"}
+  turn running "turn-1" 5000
+ step 4
+  taken
+  state {"mode":null,"pending":null,"settings":[],"queue":["second"],"asks":[]}
+ step 5
+  > {"jsonrpc":"2.0","method":"_session/steering","id":3,"params":{"sessionId":"s","prompt":[{"type":"text","text":"second"}],"_meta":{"steering":{"idleBehavior":"promptRequired"}}}}
+  state {"mode":null,"pending":null,"settings":[],"queue":["second (taken)"],"asks":[]}
+ step 6
+  over turn-1 end_turn
+  turn idle
+ step 7
+  state {"mode":null,"pending":null,"settings":[],"queue":["second (into the running turn)"],"asks":[]}
+ step 8
+  1 {"turnId":"turn-1","kind":"user","text":"second"}
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 9
+  > {"jsonrpc":"2.0","method":"session/prompt","id":4,"params":{"sessionId":"s","prompt":[{"type":"text","text":"third"}]}}
+  taken
+  2 {"turnId":"turn-3","kind":"user","text":"third"}
+  turn running "turn-3" 5501
+ step 10
+  over turn-3 end_turn
+  turn idle

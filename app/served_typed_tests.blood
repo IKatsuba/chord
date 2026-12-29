@@ -1,0 +1,157 @@
+// `/team` of a client's while the team files are on their way, which the comparison with the Dart app cannot stop at, and the kinds of the options it is asked with.
+namespace chord.app
+
+priv fn Rig.types(mut r: Rig, id: u64, text: str, session: str = "s") -> str { r.calls(id, "session/prompt", "{\"sessionId\":\"$session\",\"prompt\":[{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}]}") }
+
+/// The looks at the team files that are asked for by now.
+priv fn Rig.team_asks(mut r: Rig) -> Vec<u64> { [id for each in std.mem.replace(mut r.s.to_records, []) if each is .LookAtTeams { id, .. }] }
+
+/// They are read, or cannot be.
+priv fn Rig.reads_files(mut r: Rig, id: u64, found: Option<Vec<chord.teams.Found>>) -> str {
+    r.s.take([.SawTeams { id, found: found.clone(), unread: chord.teams.Unread { folder: "/w/.chord/teams", why: "Permission denied" } }], NOW)
+    r.heard()
+}
+
+priv fn end_of(id: u64, reason: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"$reason\"}}" }
+
+test "typed: a client's /team waits for the files alone, and each gets the answer to its own" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let _ = r.crew_opens(2, "s")
+    let _ = r.heard()
+    let _ = r.team_asks()
+    assert r.types(3, "/team show docs").is_empty() && r.types(4, "/team show docs", "s~2").is_empty()
+    let asks = r.team_asks()
+    assert asks.len() == 2
+    let second = r.reads_files(asks[1], .Some([found("docs", team_of(["ann"]))]))
+    assert second.lines().len() == 2 && second.contains("\"sessionId\":\"s~2\"") && second.contains("- ann ·") && second.lines()[1].contains(end_of(4, "end_turn"))
+    let first = r.reads_files(asks[0], .Some([]))
+    assert first.lines().len() == 2 && first.contains("\"sessionId\":\"s\"") && first.contains("No team named docs") && first.contains("\"failed\":true") && first.contains(end_of(3, "end_turn"))
+    // Told again it is answered no more.
+    assert r.reads_files(asks[0], .Some([])).is_empty()
+    assert !r.agents.any({ each => each.contains("session/prompt") })
+}
+
+test "typed: a folder of teams that cannot be read is an error, in every form that reads it, and starts nobody" {
+    for text in ["/team", "/team show docs", "/team run docs go"] {
+        let r = crew()
+        let _ = r.crew_opens(1, "s")
+        let _ = r.heard()
+        let _ = r.team_asks()
+        let _ = r.types(3, text)
+        let said = r.reads_files(r.team_asks()[0], .None)
+        assert said.lines().len() == 1 && said.contains("\"id\":3,\"error\":{\"code\":-32603,\"message\":\"Internal error\",\"data\":{\"details\":\".chord/teams cannot be read (Permission denied)\"}}")
+        assert r.s.entries[0].app.sessions.len() == 1
+    }
+}
+
+test "typed: a session that is closed meanwhile says so, chord that goes says it is cancelled, and nobody is started" {
+    for text in ["/team", "/team show docs", "/team run docs go"] { for end in ["close", "gone", "leave", "end"] {
+        let r = crew()
+        let proc: u64 = 1
+        let _ = r.crew_opens(1, "s")
+        let _ = r.heard()
+        let _ = r.team_asks()
+        let _ = r.types(3, text)
+        let asks = r.team_asks()
+        let said = match end {
+            "close" => "${r.calls(9, "session/close", "{\"sessionId\":\"s\"}")}${r.ends(proc)}",
+            "gone" => r.ends(proc),
+            _ => {
+                r.s.leave(end == "leave", NOW)
+                r.heard()
+            },
+        }
+        said.push(r.reads_files(asks[0], .Some([found("docs", team_of(["ann"]))])))
+        let answers = said.lines().filter({ l => l.contains("\"id\":3,") })
+        if end == "end" { assert answers.is_empty() && !said.contains("agent_message_chunk") }
+        if end == "leave" { assert answers.len() == 1 && answers[0].contains(end_of(3, "cancelled")) && !said.contains("agent_message_chunk") }
+        if end == "close" || end == "gone" {
+            assert answers.len() == 1 && answers[0].contains(end_of(3, "end_turn")) && said.contains("This session has closed") && said.contains("\"failed\":true")
+        }
+        assert !r.s.entries.any({ each => each.app.sessions.len() > 1 }) && !r.s.resting.any({ each => each.sessions.len() > 1 })
+    } }
+}
+
+test "typed: a client is asked to save a team with a kind for each answer and no path but of the file that is replaced" {
+    let nobody: Vec<chord.teams.Found> = []
+    for (teams, options) in [
+        (nobody, "[{\"optionId\":\"project\",\"name\":\"Yes, for this project\",\"kind\":\"allow_once\"},{\"optionId\":\"user\",\"name\":\"Yes, for every project\",\"kind\":\"allow_always\"},{\"optionId\":\"change\",\"name\":\"No, tell fake what to change\",\"kind\":\"reject_once\"}]"),
+        ([found("docs", team_of(["ann"]))], "[{\"optionId\":\"replace\",\"name\":\"Yes, in .chord/teams/docs.md\",\"kind\":\"allow_once\"},{\"optionId\":\"change\",\"name\":\"No, tell fake what to change\",\"kind\":\"reject_once\"}]"),
+    ] {
+        let r = crew()
+        r.s.settings_file = .Some("/h/.config/chord/settings.json")
+        let launch = r.crew_opens(1, "s")
+        let _ = r.types(3, "go")
+        let _ = r.team_asks()
+        r.s.take([.Called { ask: 1, launch, role: .Main, call: .ProposeTeam, input: "{\"name\":\"docs\",\"description\":\"d\",\"lead\":{\"agent\":\"codex\",\"instructions\":\"x\"},\"members\":[{\"name\":\"ann\",\"role\":\"r\",\"agent\":\"codex\",\"instructions\":\"y\"}],\"body\":\"b\"}" }], NOW)
+        let said = r.reads_files(r.team_asks()[0], .Some(teams.clone()))
+        assert said.contains("\"method\":\"session/request_permission\"") && said.contains("\"title\":\"Team(docs)\"") && said.contains(options)
+    }
+}
+
+test "typed: a run with a selection is not shown to a client, open or over, and no agent hears that it was asked for" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let _ = r.s.entries[0].app.chosen_run(10, "{\"reason\":\"Why.\"}", [found("docs", team_of([]))])
+    r.s.due(NOW)
+    let lead = r.s.entries[0].app.key_named("docs")
+    let id = r.s.entries[0].app.id_at(1)
+    let heard = r.heard()
+    r.crew_up(1 + SESSIONS_MAX, "s")
+    heard.push(r.heard())
+    // What the client hears of the run is that of any other: nothing of a receipt.
+    assert lead != 0 && heard.contains("docs") && !heard.contains("receipt") && !heard.contains("Why.")
+    let _ = r.team_asks()
+    let ask: u64 = 20
+    for name in ["docs", id.clone()] {
+        ask += 1
+        let said = r.types(ask, "/team show $name")
+        let words = "$name is a selected run, and only chord's window shows its receipt: chord -r with this session's id, then /team show $id there"
+        assert said.lines().len() == 2 && said.contains(chord.json.encoded(words)) && said.contains("\"failed\":true") && said.contains(end_of(ask, "end_turn")) && r.team_asks().is_empty()
+    }
+    assert r.types(30, "/team stop docs").contains("Stopped docs")
+    let over = r.types(31, "/team show $id")
+    assert over.contains(chord.json.encoded("$id is a selected run, and only chord's window shows its receipt: chord -r with this session's id, then /team show $id there")) && over.contains("\"failed\":true") && r.team_asks().is_empty()
+    // Its name is the team's again.
+    let _ = r.types(32, "/team show docs")
+    assert r.reads_files(r.team_asks()[0], .Some([found("docs", team_of(["ann"]))])).contains("- ann ·")
+    assert !r.agents.any({ each => each.contains("team show") || each.contains("selected run") })
+}
+
+test "typed: whether a run with a selection is meant goes by its own name or id as it is asked, though another run of the team opened before it" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let docs: Vec<chord.teams.Found> = [found("docs", team_of([]))]
+    let _ = r.s.entries[0].app.heard(.Called { ask: 1, launch: 1, role: .Main, call: .OpenAgent { job: chord.serving.Job { agent: "fake", prompt: "Look", name: .Some("docs") } }, input: "{}" }, NOW)
+    let _ = r.s.entries[0].app.heard(.Called { ask: 2, launch: 1, role: .Main, call: .RunTeam { team: "docs", job: "First" }, input: "{}" }, NOW)
+    let _ = r.s.entries[0].app.reads_teams(docs)
+    let proc = r.s.entries[0].app.proc_at(r.s.entries[0].app.key_named("docs"))
+    let _ = r.s.entries[0].app.heard(.Called { ask: 3, launch: 1, role: .Main, call: .CloseAgent { to: "docs" }, input: "{}" }, NOW)
+    r.s.entries[0].app.went(proc)
+    r.s.due(NOW)
+    let _ = r.team_asks()
+    let _ = r.heard()
+    assert r.s.entries[0].app.key_named("docs") == 0 && r.s.entries[0].app.key_named("docs 2") != 0
+    // Asked while only the team has that name, it is told of the run that is found once the files are read, whatever opened since.
+    assert r.types(20, "/team show docs").is_empty()
+    let ask = r.team_asks()[0]
+    let _ = r.s.entries[0].app.chosen_run(10, "{\"reason\":\"Why.\"}", docs)
+    assert r.s.entries[0].app.key_named("docs") != 0
+    let id = r.s.entries[0].app.teams[1].lead.clone()
+    r.s.due(NOW)
+    let _ = r.team_asks()
+    let _ = r.heard()
+    let first = r.reads_files(ask, .Some(docs.clone()))
+    assert first.contains("lead (docs 2)") && first.contains("First") && !first.contains("selected run") && first.contains(end_of(20, "end_turn"))
+    for name in ["docs", id.clone()] {
+        let said = r.types(21, "/team show $name")
+        assert said.contains(chord.json.encoded(chord.client.selected_words(name, id))) && said.contains("\"failed\":true") && r.team_asks().is_empty()
+    }
+    let other = r.s.entries[0].app.teams[0].lead.clone()
+    assert r.types(22, "/team show $other").contains("lead (docs 2)")
+    let _ = r.types(23, "/team stop docs")
+    let _ = r.types(24, "/team show docs")
+    let left = r.reads_files(r.team_asks()[0], .Some(docs.clone()))
+    assert left.contains("lead (docs 2)") && !left.contains("selected run") && !left.contains("\"failed\":true")
+}

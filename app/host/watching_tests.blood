@@ -1,0 +1,334 @@
+/// Every command here is the shell's own words with `sleep` alone on its PATH, and in the tests of what leaves the group `perl` too, which does only that and
+/// then sleeps or writes to the pipe. Each runs in a folder of its own and ends by itself within ten seconds, should the host fail to end it.
+namespace chord.host
+
+@derive(Show)
+priv struct Watched {
+    has_begun: bool = false
+    batches: Vec<Vec<str>> = []
+    end: Option<chord.background.MonitorEnd> = .None
+    rest: chord.monitors.Event = chord.monitors.Event {}
+    refused: str = ""
+    /// It is a command of the person's that ran, no monitor.
+    has_run: bool = false
+    /// How long until it was over.
+    ms: u64 = 0
+}
+
+priv fn bare(dir: str, script: str) -> Program { Program { argv: ["/bin/sh", "-c", script.clone()], env: ["PATH=$dir/tools", "HOME=$dir"], cwd: dir.clone() } }
+
+priv fn boxes(dir: str, tools: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/tools")?
+    for each in tools { std.sys.Fs.symlink(each, "$dir/tools/${std.path.file_name(each) ?? ""}")? }
+}
+
+/// Takes batches until each of 1 to `n` is over, for ten seconds at most: what is not over by then says so in the assertions.
+priv fn watched(link: Link, n: u64) -> Vec<Watched> {
+    let from = std.perf.now_ns()
+    let all: Vec<Watched> = []
+    for _ in 0..n { all.push(Watched {}) }
+    let left = n
+    while left > 0 {
+        let ms = (std.perf.now_ns() - from) / MS
+        if ms >= 10_000 { break }
+        for told in link.next_within(.Some(10_000 - ms)) {
+            match told {
+                .Watching { proc } => all[proc - 1].has_begun = true,
+                .Batch { proc, event } => all[proc - 1].batches.push(event.lines.clone()),
+                .Unwatched { proc, end, rest } => {
+                    all[proc - 1].end = end.clone()
+                    all[proc - 1].rest = rest.clone()
+                    all[proc - 1].ms = (std.perf.now_ns() - from) / MS
+                    left -= 1
+                },
+                .Refused { proc, why } => {
+                    all[proc - 1].refused = why.clone()
+                    left -= 1
+                },
+                .Ran { proc, .. } => {
+                    all[proc - 1].has_run = true
+                    all[proc - 1].ms = (std.perf.now_ns() - from) / MS
+                    left -= 1
+                },
+                _ => (),
+            }
+        }
+        link.handled()
+    }
+    all
+}
+
+/// The pid that a daemon wrote down, 0 where it has not within three seconds: what is missing is said once the host has ended.
+priv fn pid_or_none(dir: str) -> i32 needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..300 {
+        let pid = std.num.parse_i64(std.sys.Fs.read_text("$dir/pid") ?? "") ?? 0
+        if pid > 1 { return pid.to_i32() }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    0
+}
+
+priv fn exited(code: i64) -> Option<chord.background.MonitorEnd> { .Some(.Exited { code }) }
+
+@tag("clock")
+test "watching: lines go in batches, and an end is the shell's own with those that had not gone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        boxes(box, ["/bin/sleep"])?
+        for (name, text) in [("odd", "#!/no/such/thing\n"), ("none", "\u{1}\u{2}")] {
+            let fd = std.os.open("$box/$name", std.os.O_CREAT | std.os.O_WRONLY, 0o755)?
+            let written = try std.sys.Fs.write_all(fd, text)
+            std.os.close_quiet(move fd)
+            written?
+        }
+        let link = Link.open()
+        let seen: Vec<Watched> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            let scripts = [
+                "echo one; echo two; echo err >&2; sleep 0.6; printf 'three\\r\\n\\033[1mfour'; exit 3",
+                "kill -KILL $$$$",
+                "read x; echo end",
+                // More than one window, which later lines do not put off.
+                "for i in 1 2 3 4 5 6 7 8 9; do echo $$i; sleep 0.06; done",
+            ]
+            for i in 0..4 { link.ask(.Watch { proc: i + 1, program: bare(box, scripts[i]), timeout_ms: 600_000 }) }
+            for (i, shell) in [(5u64, "/no/such/shell"), (6, "$box/odd"), (7, "$box/none")] { link.ask(.Watch { proc: i, program: Program { argv: [shell.clone(), "-c", "echo"], env: [], cwd: box.clone() }, timeout_ms: 1000 }) }
+            link.ask(.Watch { proc: 8, program: Program { argv: ["/bin/sh", "-c", "echo"], env: [], cwd: "/no/such/place" }, timeout_ms: 1000 })
+            seen = watched(link, 8)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].has_begun && seen[0].end == exited(3)
+        assert seen[0].batches.len() == 1 && std.text.join(seen[0].batches[0], "|") == "one|two" && std.text.join(seen[0].rest.lines, "|") == "three|four"
+        assert seen[1].end == .Some(.Killed { signal: "SIGKILL" })
+        assert std.text.join(seen[2].rest.lines, "|") == "end"
+        let all: Vec<str> = []
+        for each in seen[3].batches { all.append_move(each.clone()) }
+        all.append_move(seen[3].rest.lines.clone())
+        assert std.text.join(all, "") == "123456789" && seen[3].batches.len() >= 2
+        // One a window, for as long as it really ran.
+        assert seen[3].batches.len() <= seen[3].ms / chord.monitors.BATCH_MS + 2
+        assert seen[4].refused == "/no/such/shell did not start" && !seen[4].has_begun
+        assert seen[5].has_begun && seen[5].end == exited(127) && seen[6].end == exited(126)
+        assert seen[7].refused == "/bin/sh did not start"
+        assert is_clean_end()
+    }
+}
+
+@tag("clock")
+test "watching: what the shell left is ended with it, and neither time nor a stop but a silent one changes its end any more" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        boxes(box, ["/bin/sleep"])?
+        let link = Link.open()
+        let seen: Vec<Watched> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            let deaf = "(trap '' TERM; for i in 1 2 3 4 5 6 7 8; do sleep 1; done) & echo left; sleep 0.2; exit 7"
+            link.ask(.Watch { proc: 1, program: bare(box, "sleep 8 & echo left; exit 7"), timeout_ms: 600_000 })
+            for i in 2..=4u64 { link.ask(.Watch { proc: i, program: bare(box, deaf), timeout_ms: 1000 }) }
+            std.sys.Clock.sleep(std.time.millis(600))
+            link.ask(.Unwatch { proc: 3 })
+            link.ask(.Stop { proc: 4 })
+            seen = watched(link, 4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].end == exited(7) && seen[0].ms < 500
+        for i in 1..3 { assert seen[i].end == exited(7) && seen[i].ms >= 1000 && seen[i].ms < 3000 }
+        assert seen[3].end.is_none() && seen[3].rest == chord.monitors.Event {}
+        assert is_clean_end()
+    }
+}
+
+@tag("clock")
+test "watching: the first that has it end is told, a silent stop is not, and what comes after is dropped" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        boxes(box, ["/bin/sleep"])?
+        let link = Link.open()
+        let seen: Vec<Watched> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for i in 1..=3u64 {
+                let talks = "trap 'echo late; exit 0' TERM; sleep 0.45; echo half; : >half$i; for i in 1 2 3 4 5 6 7 8; do sleep 1 & wait; done"
+                // The third's time leaves its word room to come late and still go as a batch before that time is over.
+                link.ask(.Watch { proc: i, program: bare(box, talks), timeout_ms: if i == 3 { 3000 } else { 600_000 } })
+            }
+            // Its stop comes with its start.
+            link.ask(.Watch { proc: 4, program: bare(box, "echo x; sleep 8"), timeout_ms: 600_000 })
+            link.ask(.Stop { proc: 4 })
+            // Each as soon as it has spoken, or after some three seconds: one may be far behind the other.
+            let left: Vec<u64> = [1, 2]
+            for round in 0..300 {
+                let ready = [proc for proc in left if round == 299 || ((try std.sys.Fs.exists("$box/half$proc")).ok() ?? false)]
+                left = [proc for proc in left if !ready.contains(proc)]
+                // By then the thread has read the word, and its batch is not yet due.
+                std.sys.Clock.sleep(std.time.millis(if ready.is_empty() { 10 } else { 60 }))
+                for proc in ready {
+                    link.ask(if proc == 1 { .Unwatch { proc } } else { .Stop { proc } })
+                    link.ask(.Unwatch { proc })
+                    link.ask(.Stop { proc })
+                }
+                if left.is_empty() { break }
+            }
+            seen = watched(link, 4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].end == .Some(.Stopped) && std.text.join(seen[0].rest.lines, "|") == "half" && seen[0].batches.is_empty()
+        for i in [1u64, 3] { assert seen[i].has_begun && seen[i].end.is_none() && seen[i].rest.lines.is_empty() && seen[i].batches.is_empty() }
+        assert seen[2].end == .Some(.TimedOut { ms: 3000 }) && seen[2].batches.len() == 1 && seen[2].rest.lines.is_empty()
+        assert is_clean_end()
+    }
+}
+
+/// Writes these over and over, deaf to SIGTERM, for eight seconds at most.
+priv fn writes(what: str) -> str { "trap '' TERM; x='$what'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do x=$$x$$x; done; SECONDS=0; while [ $$SECONDS -lt 8 ]; do printf \"$$x\"; done" }
+
+@tag("clock")
+test "watching: a flood has it end at once, holds up no other and does not grow" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        boxes(box, ["/bin/sleep"])?
+        let link = Link.open()
+        let seen: Vec<Watched> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for (i, what) in [(1u64, "y\\n"), (2, "yyyyyyyy")] { link.ask(.Watch { proc: i, program: bare(box, writes(what)), timeout_ms: if i == 1 { 600_000 } else { 1000 } }) }
+            std.sys.Clock.sleep(std.time.millis(300))
+            link.ask(.Run { proc: 3, program: bare(box, "echo here") })
+            seen = watched(link, 3)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[2].has_run && seen[2].ms < 500
+        assert seen[0].end == .Some(.Flooded { by: .Lines }) && seen[0].rest.lines.len() == 100 && seen[0].rest.dropped == 901
+        // A line that never ends is no line, and no flood.
+        assert seen[1].end == .Some(.TimedOut { ms: 1000 }) && seen[1].rest == chord.monitors.Event {}
+        assert is_clean_end()
+    }
+}
+
+test "watching: of a line far too long the start is kept and the rest counted, and a CR is its end's alone before an LF" {
+    let w = Watch { timeout_ms: 1000, until: 0 }
+    let piece = "x".repeat(65_536)
+    for _ in 0..64 { w.hear(std.bytes.of_str(piece), 1) }
+    assert w.part.len() == LINE_KEPT && w.cause.is_none()
+    w.hear(std.bytes.of_str("\r\n"), 1)
+    assert w.cause == .Some(.Told { end: .Flooded { by: .Bytes } })
+    assert w.batch.lines[0].ends_with("x… (+4193304 characters)")
+    let bar = Watch { timeout_ms: 1000, until: 0 }
+    for _ in 0..1001 { bar.hear(std.bytes.of_str("x\r"), 1) }
+    bar.hear(std.bytes.of_str("done\r\nlast\r"), 1)
+    bar.hear([], 1)
+    assert bar.cause.is_none() && bar.batch.lines.len() == 2 && bar.batch.lines[1] == "last\r"
+}
+
+@tag("clock")
+test "watching: chord's end ends them all without a word, and waits for one that is deaf" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        boxes(box, ["/bin/sleep", "/usr/bin/perl"])?
+        let link = Link.open()
+        let from: u64 = 0
+        let seen: Vec<Watched> = []
+        let pid: i32 = 0
+        let is_left = false
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // One that left the group holds the pipe: the monitor goes by its group all the same.
+            link.ask(.Watch { proc: 1, program: bare(box, "$AWAY sleep 0.5; echo gone; exit 0"), timeout_ms: 600_000 })
+            pid = pid_or_none(box)
+            seen = watched(link, 1)
+            is_left = pid > 1 && is_there(pid)
+            link.ask(.Watch { proc: 2, program: bare(box, "trap '' TERM; for i in 1 2 3 4 5 6 7 8; do sleep 1; done"), timeout_ms: 600_000 })
+            link.ask(.Watch { proc: 3, program: bare(box, "sleep 8 & sleep 8"), timeout_ms: 600_000 })
+            std.sys.Clock.sleep(std.time.millis(300))
+            from = std.perf.now_ns()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_left && seen[0].end == exited(0) && std.text.join(seen[0].rest.lines, "") == "gone" && seen[0].ms < 1500
+        let (did, ms) = acts(from)
+        assert did == ["exit 0"] && ms[0] >= 1900 && ms[0] < 3000
+        assert is_clean_end()
+        assert ends_soon(pid)
+    }
+}
+
+/// Leaves the group with the pipe in hand and ends by itself, after three seconds at most.
+priv fn daemon(does: str) -> str { "echo before; perl -MPOSIX -e 'POSIX::setsid(); $$SIG{PIPE}=\"IGNORE\"; $$|=1; open F, \">pid\"; print F $$$$; close F; $does' & for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s pid ] && break; sleep 0.1; done; [ -s pid ] || exit 9;" }
+
+@tag("clock")
+test "watching: a daemon out of the group holds up no end, and what it says later reaches nobody" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-watching-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // Late, it speaks every one and a half seconds, well after the fourth has timed out. Loud, it writes a line that never ends, so that the pipe is always full.
+        let late = daemon("for (1..2) { select undef, undef, undef, 1.5; print \"late\\n\" }")
+        let loud = daemon("$$t=time; while (time-$$t<2) { print \"y\" x 60000 }")
+        let scripts = ["$late exit 5", "$late sleep 8", "$late sleep 8", "$late sleep 8", "$loud exit 6", "$loud sleep 8"]
+        for i in 1..=6u64 { boxes("$box/$i", ["/bin/sleep", "/usr/bin/perl"])? }
+        let link = Link.open()
+        let seen: Vec<Watched> = []
+        let pids: Vec<i32> = []
+        let later: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for i in 1..=6u64 { link.ask(.Watch { proc: i, program: bare("$box/$i", scripts[i - 1]), timeout_ms: if i == 4 { 1000 } else { 600_000 } }) }
+            for i in 1..=6u64 { pids.push(pid_or_none("$box/$i")) }
+            link.ask(.Unwatch { proc: 2 })
+            link.ask(.Stop { proc: 3 })
+            link.ask(.Unwatch { proc: 6 })
+            seen = watched(link, 6)
+            let from = std.perf.now_ns()
+            loop {
+                let ms = (std.perf.now_ns() - from) / MS
+                if ms >= 1500 { break }
+                later += link.next_within(.Some(1500 - ms)).len()
+                link.handled()
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert pids.all({ pid => pid > 1 })
+        for (i, end) in [(0u64, exited(5)), (1, .Some(.Stopped)), (3, .Some(.TimedOut { ms: 1000 })), (4, exited(6)), (5, .Some(.Stopped))] {
+            let lines: Vec<str> = []
+            for each in seen[i].batches { lines.append_move(each.clone()) }
+            lines.append_move(seen[i].rest.lines.clone())
+            assert seen[i].end == end && lines.len() >= 1 && lines[0] == "before"
+            // Of the loud one's the shell's end may have a line too, as much of it as was there by then.
+            assert if i == 4 { lines.len() <= 2 } else { lines.len() == 1 }
+        }
+        assert seen[2].has_begun && seen[2].end.is_none() && seen[2].rest.lines.is_empty()
+        for i in [0u64, 1, 2, 4, 5] { assert seen[i].ms < 1000 }
+        assert seen[3].ms < 1600 && later == 0
+        assert is_clean_end()
+        for pid in pids { assert ends_soon(pid) }
+    }
+}

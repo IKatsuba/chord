@@ -1,0 +1,110 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd678/work
+ ▀▀     ? for shortcuts · /help
+
+ › agentends soon
+
+ ⏺ 6 agents ended · 2 failed, 1 disconnected, 1 ended, 1 cancelled (ctrl+o to expand)
+   ├─ Agent(Agent done) · 0 tool uses · 0s
+   │  ⎿  Done
+   ├─ Agent(Agent failed) · 0 tool uses · 0s
+   │  ⎿  Failed
+   ├─ Agent(Agent cancelled) · 0 tool uses · 0s
+   │  ⎿  Cancelled
+   ├─ Agent(Agent cut) · 0 tool uses · 0s
+   │  ⎿  Ended
+   ├─ Agent(Agent lost) · 0 tool uses · 0s
+   │  ⎿  Disconnected
+   └─ Agent(A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever
+      the window: 漢字漢字 to its very end) · 0 tool uses · 0s
+      ⎿  Failed
+
+ ✓ Agent done · agent · done in 0s
+
+ ✗ The failed one
+
+ ■ Agent cancelled · agent · stopped after 0s
+
+ ■ The cut one
+
+ ✗ Agent lost · agent · disconnected after 0s
+
+ ✗ A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever the wind
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-50 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-24 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+7:1-2 #ff6b80
+7:67-85 - - dim
+8:3-5 - - dim
+8:6-11 - - bold
+8:24-42 - - dim
+9:3-4 p244
+9:6-13 - - dim
+10:3-5 - - dim
+10:6-11 - - bold
+10:26-44 - - dim
+11:3-4 p244
+11:6-7 - - dim
+11:9-15 #ff6b80
+12:3-5 - - dim
+12:6-11 - - bold
+12:29-47 - - dim
+13:3-4 p244
+13:6-18 - - dim
+14:3-5 - - dim
+14:6-11 - - bold
+14:23-41 - - dim
+15:3-4 p244
+15:6-14 - - dim
+16:3-5 - - dim
+16:6-11 - - bold
+16:24-42 - - dim
+17:3-4 p244
+17:6-7 - - dim
+17:9-21 #ff6b80
+18:3-5 - - dim
+18:6-11 - - bold
+19:44-62 - - dim
+20:6-7 - - dim
+20:9-15 #ff6b80
+22:1-2 #4eba65
+22:14-23 - - dim
+22:24-34 #4eba65
+24:1-2 #ff6b80
+26:1-2 - - dim
+26:19-45 - - dim
+28:1-2 - - dim
+30:1-2 #ff6b80
+30:14-23 - - dim
+30:24-45 #ff6b80
+32:1-2 #ff6b80
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

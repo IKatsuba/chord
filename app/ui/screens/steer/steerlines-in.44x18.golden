@@ -1,0 +1,30 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   second paragraph
+
+ › first of two rows
+   second of a prompt that is long enough
+   to be wrapped at every size that is
+   looked at here, and then some more
+
+ ⏺ Heard: first of two rows second of a
+   prompt that is long enough to be wrapped
+   at every size that is looked at here,
+   and then some more
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+2:1-2 - - dim
+12:1-2 #d2ffe4
+12:2-4 #0a7470
+12:5-13 #47e7a5
+12:14-37 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

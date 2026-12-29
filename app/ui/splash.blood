@@ -1,0 +1,59 @@
+/// The splash: while the first agent starts its mark drifts round a small circle, alone on the screen over the window, that
+/// hears the keys all the same.
+namespace chord.ui
+
+const DRIFT_MS: u64 = 300
+/// From when a start is slow: the seconds are counted then, and the keys named.
+const SLOW_MS: u64 = 5_000
+const SLOW_HINT: str = "esc for the window · ctrl+c to quit"
+
+/// The places round the circle: cells from the left of the box, and half rows down.
+const DRIFT: [(u64, u64); 8] = [(1, 0), (0, 1), (0, 2), (0, 3), (1, 4), (2, 3), (2, 2), (2, 1)]
+/// How far it goes across and down. Its box has room for that, so that nothing else ever moves.
+const DRIFT_COLS: u64 = 2
+const DRIFT_HALVES: u64 = 4
+
+/// The mark in its box at a step.
+priv fn Mark.drifted(m: Mark, step: u64) -> Mark {
+    let (left, down) = DRIFT[step % DRIFT.len()]
+    let across = m.across + DRIFT_COLS
+    let halves: Vec<u16> = []
+    for _ in 0..across * down { halves.push(0) }
+    for y in 0..m.halves.len() / m.across {
+        for x in 0..across { halves.push(if x >= left && x < left + m.across { m.halves[y * m.across + x - left] } else { 0 }) }
+    }
+    for _ in 0..across * (DRIFT_HALVES - down) { halves.push(0) }
+    Mark { across, halves: move halves }
+}
+
+/// What it shows so long after it appeared. `question` stands in the place of the first line.
+fn splash_plates(agent: str, since: u64, question: str, cols: u64, rows: u64) -> Vec<Plate> {
+    let dim: tui.Style = .{ dim: true }
+    let is_slow = since >= SLOW_MS
+    let lines = [
+        if !question.is_empty() { question.clone() } else if is_slow { "Starting $agent… ${chord.words.elapsed(since)}" } else { "Starting $agent…" },
+        if is_slow { SLOW_HINT.clone() } else { "" },
+    ]
+    let mark: Option<Mark> = if cols >= 24 && rows >= 16 { .Some(large_mark()) } else if cols >= 16 && rows >= 9 { .Some(small_mark()) } else { .None }
+    let out: Vec<Plate> = []
+    let y: u64 = 0
+    if mark is .Some(m) {
+        let box = m.drifted(since / DRIFT_MS)
+        let r = cellkit.Rows {}
+        for s in box.rows(Look { lit: dim }) { r.text(s, box.across, .{}, .{}, .{ wrap: .None }) }
+        let height = r.len()
+        y = rows.saturating_sub(height + 3) / 2
+        out.push(Plate { rows: move r, x: cols.saturating_sub(box.across) / 2, y, from: 0, height, width: box.across })
+        y += height + 1
+    } else { y = rows.saturating_sub(2) / 2 }
+    for line in lines {
+        let r = cellkit.Rows {}
+        r.text(cellkit.Styled.of(line, dim), cols, .{}, .{}, .{ wrap: .None })
+        out.push(Plate { rows: move r, x: cols.saturating_sub(cellkit.width.cells(line)) / 2, y, from: 0, height: 1, width: cols })
+        y += 1
+    }
+    out
+}
+
+/// In how many ms the mark goes on.
+fn drift_wake(since: u64) -> u64 { DRIFT_MS - since % DRIFT_MS }

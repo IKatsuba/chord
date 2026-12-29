@@ -1,0 +1,80 @@
+# what chord draws; the first mark of the working line is the lit one
+ › guardian
+
+ ⏺ Guardian(Review)
+   ⎿  Error: Status: Denied
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+ ⏺ Guardian(Review)
+   ⎿  Error: Status: Timed out
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+ ⏺ Guardian(Review)
+   ⎿  Error: Status: Aborted
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+   Guardian reviewing…
+
+ ⏺ Guardian(Review)
+   ⎿  Status: Approved
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+ ⏺ Guardian reviews opened.
+
+ ⏺ Guardian reviews finished.
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 - - dim
+2:1-2 #ff6b80
+2:3-11 - - bold
+3:3-4 - - dim
+3:6-27 #ff6b80
+4:6-31 #ff6b80
+5:6-15 #ff6b80
+6:6-25 #ff6b80
+7:6-44 #ff6b80
+9:1-2 #ff6b80
+9:3-11 - - bold
+10:3-4 - - dim
+10:6-30 #ff6b80
+11:6-31 #ff6b80
+12:6-15 #ff6b80
+13:6-25 #ff6b80
+14:6-44 #ff6b80
+16:1-2 #ff6b80
+16:3-11 - - bold
+17:3-4 - - dim
+17:6-28 #ff6b80
+18:6-31 #ff6b80
+19:6-15 #ff6b80
+20:6-25 #ff6b80
+21:6-44 #ff6b80
+23:3-22 - - dim
+25:1-2 #4eba65
+25:3-11 - - bold
+26:3-22 - - dim
+27:6-31 - - dim
+28:6-15 - - dim
+29:6-25 - - dim
+30:6-44 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

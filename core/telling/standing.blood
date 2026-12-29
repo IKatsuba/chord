@@ -1,0 +1,180 @@
+/// What the terminal is told of the window's agents: that one waits for the person, where they stand, and which session it is. All of it is
+/// pure: a session says what happens in it as `Moment`s, and `Teller` makes `Tell`s of them.
+namespace chord.telling
+
+/// What happens in an agent's session, as far as this goes by it. Each is told as it holds.
+pub enum Moment {
+    /// It was there before: under this id, with this title, and with this for its first prompt, as the agent was sent it.
+    Reopened { id: str, title: Option<str>, first: Option<str> }
+    /// It is ready.
+    Up
+    /// It did not come up.
+    Failed
+    /// Its agent went.
+    Gone
+    /// A prompt is in the transcript, and no longer in the queue: one from another agent or from chord, or the person's. `is_event`: lines of a monitor's that
+    /// runs on, whose turn is no news as it ends: a busy one would ring all day.
+    Prompted { turn: str, is_message: bool, is_event: bool = false }
+    /// The agent has it, and the record; `text` is what the agent was sent. The session has this id.
+    Sent { id: str, text: str }
+    /// It stands in the queue, whether or not it did before.
+    Queued { turn: str, is_message: bool }
+    /// What the person has in the queue came back.
+    Withdrawn
+    /// The agent began a turn itself.
+    Begun
+    /// The person asked for a stop.
+    Cancelled { turn: str }
+    Ended { turn: str, is_cancelled: bool, has_failed: bool }
+    /// Something is asked of the person, or is no more.
+    Asked { wait: u64, ask: Ask }
+    Settled { wait: u64 }
+    Titled { title: Option<str> }
+    /// Another session takes its place. What the person had in the queue came back with it, where they had something.
+    Left { has_withdrawn: bool }
+}
+
+/// What is asked of the person. An input is a form, or with `is_link` a link to open.
+@derive(Eq, Show)
+pub enum Ask { Permission { title: Option<str> }, Input { message: str, is_link: bool } }
+
+/// Why an agent begins to wait for the person.
+@derive(Eq, Show)
+pub enum Cause { Ended, Asks { ask: Ask } }
+
+/// The gravest first.
+@derive(Copy, Eq, Show)
+pub enum Failure { Gone, Start, Turn }
+
+/// What came of an agent while another was shown, and the first of it when. A failure outranks a reply, and that a message. `at` is when the
+/// first failure came, or the newest reply.
+@derive(Copy, Eq, Show)
+pub struct Unseen { pub since: u64, pub at: u64, pub of: News }
+@derive(Copy, Eq, Show)
+pub enum News { Failed { failure: Failure }, Replied, Message }
+
+/// Where an agent stands with the person. Times are milliseconds of one clock for the whole window.
+pub struct Standing {
+    /// Since when it asks for something, and what it is that its box shows.
+    pub asking: Option<(Ask, u64)> = .None
+    pub unseen: Option<Unseen> = .None
+    /// A turn ended or something failed, and no key was pressed since, nor did another turn begin.
+    pub ended: Option<Ending> = .None
+    /// When what runs began, and when the agent stopped last.
+    pub working: Option<u64> = .None
+    pub stopped: Option<u64> = .None
+    pub is_gone: bool = false
+    /// Nothing before that starts a wait.
+    is_up: bool = false
+    /// The turns that were asked to stop, those that a monitor's lines began, and those in the queue.
+    cancelled: Vec<str> = []
+    events: Vec<str> = []
+    queued: Vec<str> = []
+    /// What is open, oldest first.
+    open: Vec<(u64, Ask)> = []
+}
+
+@derive(Copy, Eq, Show)
+pub struct Ending { pub failure: Option<Failure> }
+
+/// Takes in what happened at `now`, and says whether the agent begins to wait for the person by it. `is_front` while it is the one shown.
+pub fn Standing.hear(mut s: Standing, moment: Moment, now: u64, is_front: bool = true) -> Option<Cause> {
+    let cause = s.cause_of(moment)
+    let is_going = moment is .Gone
+    let was_gone = s.is_gone
+    let is_failed = moment is .Failed
+    if cause is .Some(.Asks { ask }) { s.asking = .Some((ask.clone(), now)) } else if s.open.is_empty() { s.asking = .None } else if s.asking is .Some((_, since)) { s.asking = .Some((s.topmost().clone(), since)) }
+    // What is told of a turn is that it failed, though it is the agent that has gone.
+    let has_failed = is_failed || is_going || cause == .Some(.Ended) && moment is .Ended { has_failed: true, .. }
+    let has_ended = has_failed || cause == .Some(.Ended)
+    let failure = if is_going || was_gone { Failure.Gone } else if is_failed { Failure.Start } else { Failure.Turn }
+    if !is_front { s.miss(moment, has_failed, has_ended, failure, now) }
+    if moment is .Prompted { .. } | .Begun { s.ended = .None } else if has_ended {
+        let was: Option<Failure> = if s.ended is .Some(ending) { ending.failure } else { .None }
+        s.ended = .Some(Ending { failure: if has_failed { .Some(graver(was, failure)) } else { was } })
+    }
+    let was_working = s.working.is_some()
+    match moment {
+        .Prompted { .. } | .Begun => if !was_working { s.working = .Some(now) },
+        .Ended { .. } | .Failed => s.working = .None,
+        _ => {},
+    }
+    if was_working && s.working.is_none() || moment is .Up && s.stopped.is_none() { s.stopped = .Some(now) }
+    if is_going { s.is_gone = true }
+    if was_gone && moment is .Up {
+        // It is there again.
+        s.is_gone = false
+        if s.ended == .Some(Ending { failure: .Some(.Gone) }) { s.ended = .None }
+        if s.unseen is .Some(unseen) { if unseen.of is .Failed { failure: .Gone } { s.unseen = .None } }
+    }
+    cause
+}
+
+/// No news of an interrupted turn, nor where a queued prompt follows at once; and a second request while one is open is the same wait.
+priv fn Standing.cause_of(mut s: Standing, moment: Moment) -> Option<Cause> {
+    match moment {
+        .Up => s.is_up = true,
+        .Left { .. } => s = Standing {},
+        .Queued { turn, .. } => if !s.queued.contains(turn) { s.queued.push(turn.clone()) },
+        .Withdrawn => s.queued = [],
+        .Cancelled { turn } => if !s.cancelled.contains(turn) { s.cancelled.push(turn.clone()) },
+        .Prompted { turn, is_event, .. } => {
+            s.queued.retain { each => each != turn }
+            if is_event { s.events.push(turn.clone()) }
+        },
+        .Asked { wait, ask } => {
+            let was_asking = !s.open.is_empty()
+            s.open.push((wait, ask.clone()))
+            if s.is_up && !was_asking { return .Some(.Asks { ask: ask.clone() }) }
+        },
+        .Settled { wait } => s.open.retain { each => each.0 != wait },
+        .Ended { turn, is_cancelled, .. } => {
+            let was_cancelled = s.cancelled.contains(turn)
+            s.cancelled.retain { each => each != turn }
+            let was_event = s.events.contains(turn)
+            s.events.retain { each => each != turn }
+            if s.is_up && !was_cancelled && !was_event && !is_cancelled && s.queued.is_empty() { return .Some(.Ended) }
+        },
+        .Reopened { .. } | .Failed | .Gone | .Sent { .. } | .Begun | .Titled { .. } => {},
+    }
+    .None
+}
+
+/// Of what is open the one that has its box: the oldest permission, else the oldest there is.
+priv fn Standing.topmost(s: Standing) -> Ask {
+    for each in s.open { if each.1 is .Permission { .. } { return each.1.clone() } }
+    s.open[0].1.clone()
+}
+
+/// The person looks at another agent meanwhile.
+priv fn Standing.miss(mut s: Standing, moment: Moment, has_failed: bool, has_ended: bool, failure: Failure, now: u64) {
+    if moment is .Left { .. } { return }
+    let since = if s.unseen is .Some(unseen) { unseen.since } else { now }
+    let was: Option<News> = if s.unseen is .Some(unseen) { .Some(unseen.of) } else { .None }
+    let earlier: Option<Failure> = if was is .Some(.Failed { failure: was_of }) { .Some(was_of) } else { .None }
+    if has_ended {
+        let at = if earlier.is_some() && s.unseen is .Some(unseen) { unseen.at } else { now }
+        s.unseen = .Some(Unseen { since, at, of: if has_failed || earlier.is_some() { .Failed { failure: graver(earlier, failure) } } else { .Replied } })
+        return
+    }
+    let is_message = match moment {
+        .Prompted { is_message, .. } => is_message,
+        .Queued { is_message, .. } => is_message,
+        _ => false,
+    }
+    if is_message && (was.is_none() || was == .Some(.Message)) { s.unseen = .Some(Unseen { since, at: since, of: .Message }) }
+}
+
+priv fn graver(a: Option<Failure>, b: Failure) -> Failure {
+    if a is .Some(.Gone) || b is .Gone { return .Gone }
+    if a is .Some(.Start) || b is .Start { .Start } else { .Turn }
+}
+
+/// The person goes to it.
+pub fn Standing.shown(mut s: Standing) {
+    s.unseen = .None
+    s.ended = .None
+}
+
+/// The person pressed a key while it was shown.
+pub fn Standing.seen(mut s: Standing) { s.ended = .None }

@@ -1,0 +1,395 @@
+/// The calls of the system an agent's process is made of. Each may fail, and a test makes each
+/// fail in turn, so nothing of chord makes them but through here.
+namespace chord.host
+
+const EVFILT_READ: i16 = -1
+const EVFILT_PROC: i16 = -5
+const EVFILT_SIGNAL: i16 = -6
+const NOTE_EXIT: u32 = 0x8000_0000
+const IMMEDIATE: u32 = 1
+/// Darwin's: a write nobody reads fails for this descriptor without a signal to chord.
+const F_SETNOSIGPIPE: i32 = 73
+
+/// Where a process hears of signals: `queue` tells that one came, and of descriptors too; `signals` is read for them alone. On macOS both are one kqueue.
+@derive(Copy)
+struct Ears { queue: i32 = -1, signals: i32 = -1 }
+
+fn Ears.shut(e: Ears) needs { Kernel } {
+    shut(e.queue)
+    if e.signals != e.queue { shut(e.signals) }
+}
+
+/// What a queue of `Kernel.listen` tells of.
+@derive(Copy, Eq, Show)
+pub enum Came { Signal { number: i32 }, Readable { fd: i32 } }
+
+/// Of an exit the kernel tells through a kqueue on macOS and through a pidfd in an epoll on Linux: `queue`, `watch` and `ended` are all
+/// that knows of it.
+pub shareable service Kernel default Kernel.Live {
+    fn pipe(mut ends: std.sys.PipePair) fails { std.os.Errno }
+    fn close_on_exec(fd: i32) fails { std.os.Errno }
+    fn nonblocking(fd: i32) fails { std.os.Errno }
+    fn quiet_on_epipe(fd: i32) fails { std.os.Errno }
+    fn close(fd: i32)
+    /// Up to 64 KB more: `.None` when nothing waits, 0 at the end.
+    fn read(fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno }
+    /// How much of it was taken: 0 when there is no room now.
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno }
+    /// Whether a write would not wait, asked for up to `ms`: also once nobody is left to read.
+    fn takes(fd: i32, ms: i32) -> bool fails { std.os.Errno }
+    /// Whether a read would not wait: also at the end.
+    fn has_more(fd: i32) -> bool fails { std.os.Errno }
+    /// Waits, however long, until a read of one of the two would not wait, and says of which: of the first, if of both.
+    fn either(_first: i32, _second: i32) -> i32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+
+    fn actions_init(mut acts: std.sys.SpawnActions) fails { std.os.Errno }
+    fn actions_dup(mut acts: std.sys.SpawnActions, from: i32, to: i32) fails { std.os.Errno }
+    fn actions_dir(mut acts: std.sys.SpawnActions, dir: str) fails { std.os.Errno }
+    fn actions_destroy(mut acts: std.sys.SpawnActions)
+    fn attrs_init(mut attrs: std.sys.SpawnAttrs) fails { std.os.Errno }
+    fn attrs_defaults(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno }
+    fn attrs_mask(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno }
+    fn attrs_flags(mut attrs: std.sys.SpawnAttrs, flags: i16) fails { std.os.Errno }
+    fn attrs_destroy(mut attrs: std.sys.SpawnAttrs)
+    fn spawn(file: str, acts: std.sys.SpawnActions, attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno }
+    /// Both ends of a stream that goes both ways and that no program gets by itself, past stderr.
+    fn pair() -> Ends fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// Has this process become the program of that file, with these words and its own environment. Where it comes back it says why it could not.
+    fn become(_file: std.bytes.Bytes, _words: [std.bytes.Bytes]) -> i32 { std.os.ENOSYS }
+
+    /// A descriptor that turns readable when a watched process exits.
+    fn queue() -> i32 fails { std.os.Errno }
+    /// Fails with ESRCH when the process has exited already.
+    fn watch(queue: i32, pid: i32) fails { std.os.Errno }
+    /// One watched process that has exited, once each.
+    fn ended(queue: i32) -> Option<i32> fails { std.os.Errno }
+    /// Hears these signals from now on, also those that wait.
+    fn listen(_signals: [i32]) -> Ears fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// Has the queue tell when a read of `fd` would not wait.
+    fn hears(_queue: i32, _fd: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// The next thing that came, waited for so many nanoseconds, or for ever.
+    fn next(_queue: i32, _ns: Option<u64>) -> Option<Came> fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// The next signal of `Ears.signals`, or of what std watches signals with; 0 for none.
+    fn heard(_signals: i32) -> i32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// Drops a signal that came and was not taken yet; the next one is heard.
+    fn forget(_queue: i32, _signal: i32) {}
+    /// How the child has exited, leaving it to be reaped; none while it runs.
+    fn exited(pid: i32) -> Option<Exit> fails { std.os.Errno }
+    /// One child that has exited, whichever, leaving it to be reaped; none where none has.
+    fn any_exited() -> Option<i32> { .None }
+    /// Reaps the child if it has exited; false when not.
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno }
+    /// Waits until the child exits, however long it takes, and reaps it.
+    fn wait(_pid: i32) -> Exit fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    /// Of a group of which nobody is left but such as wait to be reaped macOS says EPERM, as of one that may not be signalled; Linux says ESRCH here,
+    /// also where the last have died of this very signal.
+    fn kill(pid: i32, signal: i32) fails { std.os.Errno }
+    fn look(_pid: i32) -> Sight { .Unknown }
+    /// The processes of a group, or all for 0; none where they cannot be told. Some may wait to be reaped.
+    fn listed(_group: i32) -> Option<Vec<i32>> { .None }
+    /// Whether the children of a dead child become this process's own, if it asks for that.
+    fn adopts() -> bool { false }
+    /// Whether that very process is a child of this one, alive or not reaped yet; none where that cannot be told.
+    fn is_adopted(_pid: i32, _id: u64) -> Option<bool> { .Some(false) }
+    /// Whether it can tell which processes are chord's own, of which `pid` is this one.
+    fn tells(_pid: i32) -> bool { false }
+    /// The group chord is in.
+    fn group() -> i32 { 0 }
+    /// The system's words for an error.
+    fn message(code: i32) -> str
+}
+
+/// std binds only `posix_spawnp`, which runs a file without `#!` by a shell of its own: the Dart app
+/// refuses such a program, and so does this.
+shareable extern service Spawn {
+    @target(os = "linux", os = "macos")
+    fn spawn(mut pid: std.sys.SpawnPid, file: std.ffi.CStr, acts: Option<std.sys.SpawnActions>, attrs: Option<std.sys.SpawnAttrs>, @ptr argv: [u64], @ptr env: [u64]) -> i32 = "posix_spawn";
+    /// glibc has it from 2.29. std's `actions_dir` looks for it by name, but Blood 0.0.25 then refuses on Linux each test that provides `Kernel.Live`.
+    @target(os = "linux")
+    fn change_dir(mut acts: std.sys.SpawnActions, dir: std.ffi.CStr) -> i32 = "posix_spawn_file_actions_addchdir_np";
+    /// std has no words for some of what a start fails with, a file of another format among them.
+    @target(os = "linux", os = "macos")
+    fn strerror(code: i32) -> std.ffi.CStr = "strerror";
+}
+
+/// Darwin's `struct proc_bsdinfo`.
+@repr(C)
+priv struct Facts { words: [u32; 34] }
+
+/// Darwin's `audit_token_t`: the pid is its sixth word, the version its last.
+@derive(Copy)
+@repr(C)
+priv struct Token { words: [u32; 8] }
+
+/// Who runs, and a signal that cannot reach another by mistake.
+shareable extern service Looks {
+    @target(os = "macos")
+    fn facts(pid: i32, flavour: i32, arg: u64, mut out: Facts, size: i32) -> i32 = "proc_pidinfo";
+    @target(os = "macos")
+    fn all(@ptr mut pids: [i32], size: i32) -> i32 = "proc_listallpids";
+    @target(os = "macos")
+    fn in_group(group: i32, @ptr mut pids: [i32], size: i32) -> i32 = "proc_listpgrppids";
+    @target(os = "linux", os = "macos")
+    fn group_of(pid: i32) -> i32 = "getpgid";
+}
+
+/// A function of the system that may not be there.
+shareable extern service Finds {
+    @target(os = "macos")
+    fn find(at: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    @indirect fn call(at: u64, token: Token, signal: i32) -> i32;
+}
+
+/// `fd_set`: a bit for each descriptor.
+@derive(Copy)
+@repr(C)
+priv struct FdSet { words: [u32; 32] }
+
+@derive(Copy)
+@repr(C)
+priv struct Timeval { seconds: i64, micros: i32, pad: i32 = 0 }
+
+shareable extern service Select {
+    @target(os = "linux", os = "macos")
+    fn select(count: i32, reads: Option<FdSet>, mut writes: FdSet, errors: Option<FdSet>, mut limit: Timeval) -> i32 fails { std.os.Errno } = "select";
+    @target(os = "linux", os = "macos")
+    fn select_read(count: i32, mut reads: FdSet, writes: Option<FdSet>, errors: Option<FdSet>, mut limit: Timeval) -> i32 fails { std.os.Errno } = "select";
+}
+
+/// The one descriptor. Beyond 1024 one has no bit, and is not one chord was started with.
+priv fn set_of(fd: i32) -> FdSet fails { std.os.Errno } {
+    if fd < 0 || fd >= 1024 { fail std.os.Errno { code: std.os.EBADF } }
+    let set = FdSet { words: [0; 32] }
+    set.words[fd.to_u64() / 32] = 1u32 << (fd.to_u32() % 32)
+    set
+}
+
+/// The texts as C has them: their addresses, and a null after the last.
+priv fn c_strings(texts: Vec<str>, more: Vec<Vec<u8>>) -> Vec<u64> needs { std.mem.Arena } fails { std.Malformed } {
+    let out: Vec<u64> = []
+    for text in texts { out.push(std.ffi.CStr.from_str(text)?.as_ptr()) }
+    for text in more { out.push(std.ffi.CStr.from_bytes(text.view_of())?.as_ptr()) }
+    out.push(0)
+    out
+}
+
+priv fn checked(code: i32) fails { std.os.Errno } { if code != 0 { fail std.os.Errno { code } } }
+
+/// A signal that cannot reach another process by mistake.
+pub service Strike {
+    /// Signals the process only if it is of that version still; whether it has the signal.
+    fn at(pid: i32, version: u32, signal: i32) -> bool
+}
+
+pub layer Strike.Live: Strike needs { std.Unsafe, Finds } {
+    fn at(pid: i32, version: u32, signal: i32) -> bool {
+        // Neither the kernel nor launchd is ever meant.
+        if pid <= 1 || std.os.linux() { return false }
+        // By its name: a macOS without it has nobody signalled.
+        let at = Finds.find(std.u64.MAX - 1, c"proc_signal_with_audittoken")
+        let token = Token { words: [0; 8] }
+        token.words[5] = pid.to_u32()
+        token.words[7] = version
+        at != 0 && Finds.call(at, token, signal) == 0
+    }
+}
+
+const ZOMBIE: u32 = 5
+
+/// The errno that a signal to the number would have, or to the group where it is below 0. None is sent.
+priv fn asked(pid: i32) -> i32 needs { std.sys.ProcSys } { if (try std.sys.ProcSys.send_signal(pid, 0)) is .Err(e) { e.code } else { 0 } }
+
+priv fn changes(queue: i32, ident: u64, filter: i16, flags: u16) needs { std.os.KqueueSys } fails { std.os.Errno } {
+    let out = std.os.Kevent64.zero()
+    let _ = std.os.KqueueSys.kevent64_one(queue, std.os.Kevent64 { ident, filter, flags, udata: 0 }, 1, mut out, 0, 0, .None)?
+}
+
+/// The next thing that a kqueue tells of.
+priv fn next_in(queue: i32, ns: Option<u64>) -> Option<Came> needs { std.os.KqueueSys } fails { std.os.Errno } {
+    let out = std.os.Kevent64.zero()
+    let is_now = ns == .Some(0)
+    let n = std.os.KqueueSys.kevent64_one(queue, std.os.Kevent64.zero(), 0, mut out, 1, if is_now { IMMEDIATE } else { 0 }, if is_now { .None } else { std.sys.poll_timespec(ns) })?
+    if n == 0 { return .None }
+    .Some(if out.filter == EVFILT_READ { .Readable { fd: out.ident.to_i32() } } else { .Signal { number: out.ident.to_i32() } })
+}
+
+/// The system itself.
+pub layer Kernel.Live: Kernel needs { std.os.Libc, std.os.FdAtSys, std.sys.ProcSys, std.os.KqueueSys, Spawn, Select, Keep, Looks, std.os.EpollSys, Linux } {
+    fn pipe(mut ends: std.sys.PipePair) fails { std.os.Errno } { let _ = std.sys.ProcSys.pipe(mut ends)? }
+    fn close_on_exec(fd: i32) fails { std.os.Errno } { std.sys.close_on_exec(fd)? }
+    fn nonblocking(fd: i32) fails { std.os.Errno } { std.os.fcntl_nonblocking(fd, true)? }
+    fn quiet_on_epipe(fd: i32) fails { std.os.Errno } { if !std.os.linux() { let _ = std.os.Libc.fcntl(fd, F_SETNOSIGPIPE, 1)? } }
+    fn close(fd: i32) { std.os.close_quiet(move std.os.from_raw(fd)) }
+    fn read(fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno } {
+        let buf: [u8; 65536] = [0; 65536]
+        try {
+            let n = std.os.FdAtSys.read(fd, mut buf)?.to_u64()
+            into.push_bytes(buf[..n])
+            .Some(n)
+        } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { .None } else { fail std.os.Errno { code } } }
+    }
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        try { (if std.os.linux() { write_quietly(fd, bytes)? } else { std.os.FdAtSys.write(fd, bytes)? }).to_u64() } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { 0 } else { fail std.os.Errno { code } } }
+    }
+    /// Not by `poll`, which on macOS never tells of a named pipe that its reader has gone.
+    fn takes(fd: i32, ms: i32) -> bool fails { std.os.Errno } {
+        let set = set_of(fd)?
+        let limit = Timeval { seconds: 0, micros: ms * 1000 }
+        Select.select(fd + 1, .None, mut set, .None, mut limit)? > 0
+    }
+    fn has_more(fd: i32) -> bool fails { std.os.Errno } {
+        let set = set_of(fd)?
+        let limit = Timeval { seconds: 0, micros: 0 }
+        Select.select_read(fd + 1, mut set, .None, .None, mut limit)? > 0
+    }
+    fn either(first: i32, second: i32) -> i32 fails { std.os.Errno } {
+        loop {
+            let (set, other) = (set_of(first)?, set_of(second)?)
+            for i in 0..32 { set.words[i] = set.words[i] | other.words[i] }
+            let limit = Timeval { seconds: 3600, micros: 0 }
+            let n = Select.select_read(std.num.max(first, second) + 1, mut set, .None, .None, mut limit) catch { std.os.Errno { code } => if code == std.os.EINTR { 0 } else { fail std.os.Errno { code } } }
+            if n > 0 { return if set.words[first.to_u64() / 32] >> (first.to_u32() % 32) & 1 == 1 { first } else { second } }
+        }
+    }
+    fn actions_init(mut acts: std.sys.SpawnActions) fails { std.os.Errno } { checked(std.sys.ProcSys.actions_init(mut acts))? }
+    fn actions_dup(mut acts: std.sys.SpawnActions, from: i32, to: i32) fails { std.os.Errno } { checked(std.sys.ProcSys.actions_dup(mut acts, from, to))? }
+    fn actions_dir(mut acts: std.sys.SpawnActions, dir: str) fails { std.os.Errno } {
+        if !std.os.linux() { return checked(std.sys.ProcSys.actions_dir(mut acts, dir)?)? }
+        let code = try { provide { std.mem.Arena } { Spawn.change_dir(mut acts, std.ffi.CStr.from_str(dir)?) } } catch { std.Malformed { .. } => std.os.EINVAL }
+        checked(code)?
+    }
+    fn actions_destroy(mut acts: std.sys.SpawnActions) { let _ = std.sys.ProcSys.actions_destroy(mut acts) }
+    fn attrs_init(mut attrs: std.sys.SpawnAttrs) fails { std.os.Errno } { checked(std.sys.ProcSys.attrs_init(mut attrs))? }
+    fn attrs_defaults(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno } { checked(std.sys.ProcSys.attrs_sigdefault(mut attrs, mut signals))? }
+    fn attrs_mask(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno } { checked(std.sys.ProcSys.attrs_sigmask(mut attrs, mut signals))? }
+    fn attrs_flags(mut attrs: std.sys.SpawnAttrs, flags: i16) fails { std.os.Errno } { checked(std.sys.ProcSys.attrs_flags(mut attrs, flags))? }
+    fn attrs_destroy(mut attrs: std.sys.SpawnAttrs) { let _ = std.sys.ProcSys.attrs_destroy(mut attrs) }
+    fn spawn(file: str, acts: std.sys.SpawnActions, attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno } {
+        let pid = std.sys.SpawnPid { value: 0 }
+        // A text with a NUL inside has no spelling in C.
+        let code = try { provide { std.mem.Arena } { Spawn.spawn(mut pid, std.ffi.CStr.from_str(file)?, .Some(acts), .Some(attrs), c_strings(program.argv, [])?, c_strings(program.env, program.raw_env)?) } } catch { std.Malformed { .. } => std.os.EINVAL }
+        checked(code)?
+        pid.value
+    }
+    fn pair() -> Ends fails { std.os.Errno } {
+        let low = std.sys.PipePair { read: -1, write: -1 }
+        let _ = Keep.socketpair(AF_UNIX, PAIR, 0, mut low)?
+        defer { for fd in [low.read, low.write] { std.os.close_quiet(move std.os.from_raw(fd)) } }
+        let read = std.os.Libc.fcntl(low.read, F_DUPFD_CLOEXEC, 3)?
+        errdefer std.os.close_quiet(move std.os.from_raw(read))
+        Ends { read, write: std.os.Libc.fcntl(low.write, F_DUPFD_CLOEXEC, 3)? }
+    }
+    fn become(file: std.bytes.Bytes, words: [std.bytes.Bytes]) -> i32 {
+        if !std.os.linux() { return std.os.ENOSYS }
+        try { provide { std.mem.Arena } { let _ = Linux.execv(std.ffi.CStr.from_bytes(file.view_of())?, c_strings([], [each.view_of().to_vec() for each in words])?)? }; 0 } catch { std.Malformed { .. } => std.os.EINVAL, std.os.Errno { code } => code }
+    }
+    fn queue() -> i32 fails { std.os.Errno } {
+        if std.os.linux() { std.os.EpollSys.epoll_create1(std.os.EPOLL_CLOEXEC)? } else { std.os.KqueueSys.kqueue()? }
+    }
+    fn watch(queue: i32, pid: i32) fails { std.os.Errno } {
+        if std.os.linux() { return watch_child(queue, pid, { => try pidfd(pid) }, { => try timer() })? }
+        let change = std.os.Kevent64 { ident: pid.to_u64(), filter: EVFILT_PROC, flags: std.os.EV_ADD | std.os.EV_ONESHOT, fflags: NOTE_EXIT, udata: 0 }
+        let out = std.os.Kevent64.zero()
+        let _ = std.os.KqueueSys.kevent64_one(queue, change, 1, mut out, 0, 0, .None)?
+    }
+    fn ended(queue: i32) -> Option<i32> fails { std.os.Errno } {
+        if std.os.linux() { return ended_child(queue, { pid => try runs(pid) })? }
+        let out = std.os.Kevent64.zero()
+        let n = std.os.KqueueSys.kevent64_one(queue, std.os.Kevent64.zero(), 0, mut out, 1, IMMEDIATE, .None)?
+        if n > 0 { .Some(out.ident.to_i32()) } else { .None }
+    }
+    fn listen(signals: [i32]) -> Ears fails { std.os.Errno } {
+        if std.os.linux() { return listens(signals)? }
+        let low = std.os.KqueueSys.kqueue()?
+        // Past stderr, where nothing of the window's own three is taken for it.
+        let raised = try std.os.Libc.fcntl(low, F_DUPFD_CLOEXEC, 3)
+        std.os.close_quiet(move std.os.from_raw(low))
+        let queue = raised?
+        errdefer std.os.close_quiet(move std.os.from_raw(queue))
+        for signal in signals { changes(queue, signal.to_u64(), EVFILT_SIGNAL, std.os.EV_ADD)? }
+        Ears { queue, signals: queue }
+    }
+    fn hears(queue: i32, fd: i32) fails { std.os.Errno } {
+        if std.os.linux() { return hears_on(queue, fd)? }
+        changes(queue, fd.to_u64(), EVFILT_READ, std.os.EV_ADD)?
+    }
+    fn next(queue: i32, ns: Option<u64>) -> Option<Came> fails { std.os.Errno } {
+        if std.os.linux() { next_of(queue, ns)? } else { next_in(queue, ns)? }
+    }
+    fn heard(signals: i32) -> i32 fails { std.os.Errno } {
+        if std.os.linux() { return signal_at(signals)? }
+        // The keeper's queue tells of more than signals.
+        loop { match next_in(signals, .Some(0))? { .Some(.Signal { number }) => return number, .Some(.Readable { .. }) => {}, .None => return 0 } }
+    }
+    fn forget(queue: i32, signal: i32) { if !std.os.linux() { for flags in [std.os.EV_DELETE, std.os.EV_ADD] { let _ = (try changes(queue, signal.to_u64(), EVFILT_SIGNAL, flags)).is_ok() } } }
+    fn exited(pid: i32) -> Option<Exit> fails { std.os.Errno } {
+        let info = std.sys.WaitSigInfo.zero()
+        let _ = std.sys.ProcSys.waitid(std.sys.P_PID, pid.to_u32(), mut info, std.sys.WEXITED | std.sys.WNOHANG | std.sys.WNOWAIT)?
+        if info.signo == 0 { return .None }
+        .Some(if info.code == std.sys.CLD_EXITED { .Code { code: status_of(info) & 0xFF } } else { .Signal { number: status_of(info) } })
+    }
+    fn any_exited() -> Option<i32> {
+        let info = std.sys.WaitSigInfo.zero()
+        let asked = try std.sys.ProcSys.waitid(std.sys.P_ALL, 0, mut info, std.sys.WEXITED | std.sys.WNOHANG | std.sys.WNOWAIT)
+        if asked.is_err() || info.signo == 0 { .None } else { .Some(pid_of(info)) }
+    }
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } { std.sys.ProcSys.wait(pid, mut status, std.sys.WNOHANG)? == pid }
+    fn wait(pid: i32) -> Exit fails { std.os.Errno } {
+        let status = std.sys.SpawnStatus { value: 0 }
+        loop {
+            let reaped = try std.sys.ProcSys.wait(pid, mut status, 0)
+            if reaped.err() is .Some(e) { if e.code == std.os.EINTR { continue } else { fail e } }
+            return if status.value % 128 == 0 { .Code { code: status.value / 256 % 256 } } else { .Signal { number: status.value % 128 } }
+        }
+    }
+    fn kill(pid: i32, signal: i32) fails { std.os.Errno } {
+        let _ = std.sys.ProcSys.send_signal(pid, signal)?
+        if std.os.linux() && pid < -1 { if is_left(signal == std.sys.SIGKILL, { => walked(0 - pid) }) { fail std.os.Errno { code: std.os.ESRCH } } }
+    }
+    fn look(pid: i32) -> Sight {
+        if std.os.linux() {
+            return match found(pid) {
+                .Row(row) => if row.has_ended() { .Gone } else { .Here(Alive { pid, id: row.id, group: row.group, leads_session: row.session == pid, is_still: row.state == 'T' }) },
+                .Gone => .Gone,
+                .Unknown => .Unknown,
+            }
+        }
+        let facts = Facts { words: [0; 34] }
+        let (first, group) = (mac_identity(pid), Looks.group_of(pid))
+        // Also of one that waits to be reaped; not of one that runs as another user, as sudo does.
+        let is_told = Looks.facts(pid, 3, 1, mut facts, 136) == 136
+        if is_told && facts.words[1] == ZOMBIE || !is_told && asked(pid) == std.os.ESRCH { return .Gone }
+        // The number may have gone to another meanwhile.
+        let (.Some(first), .Some(last)) = (first, mac_identity(pid)) else { return .Unknown }
+        if group < 0 || last.id != first.id { return .Unknown }
+        .Here(Alive { pid, id: first.id, parent: first.parent, version: first.version, group, is_told, leads_session: facts.words[0] & 0x20 != 0, is_still: facts.words[1] == 4 })
+    }
+    fn listed(group: i32) -> Option<Vec<i32>> {
+        if std.os.linux() {
+            let .Some(pids) = all_named() else { return .None }
+            return .Some(if group == 0 { move pids } else { pids.filter({ pid => Looks.group_of(pid) == group }) })
+        }
+        let room: u64 = 1024
+        loop {
+            let pids = Vec.filled<i32>(room, 0)
+            let size = (room * 4).to_i32()
+            let n = if group == 0 { Looks.all(mut pids, size) } else { Looks.in_group(group, mut pids, size) }
+            // 0 is an empty group and a failure alike.
+            if n <= 0 { return if group != 0 && asked(0 - group) == std.os.ESRCH { .Some([]) } else { .None } }
+            if n.to_u64() < room { return .Some(pids[..n.to_u64()].to_vec()) }
+            room *= 2
+        }
+    }
+    fn adopts() -> bool { std.os.linux() }
+    fn is_adopted(pid: i32, id: u64) -> Option<bool> {
+        if !std.os.linux() { return .Some(false) }
+        let info = std.sys.WaitSigInfo.zero()
+        let asked = try std.sys.ProcSys.waitid(std.sys.P_PID, pid.to_u32(), mut info, std.sys.WEXITED | std.sys.WNOHANG | std.sys.WNOWAIT)
+        if asked is .Err(e) { return if e.code == std.os.ECHILD { .Some(false) } else { .None } }
+        // After that: it is not reaped yet, so the number is its own.
+        if found(pid) is .Row(row) { .Some(row.id == id) } else { .None }
+    }
+    fn tells(pid: i32) -> bool { !std.os.linux() || tells_of("/proc/self/stat", pid) }
+    fn group() -> i32 { Looks.group_of(0) }
+    fn message(code: i32) -> str { Spawn.strerror(code).to_str() catch { std.Malformed { .. } => std.os.Errno { code }.message() } }
+}

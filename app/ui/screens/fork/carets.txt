@@ -1,0 +1,35 @@
+forkacross-0.80x24 4 21
+forkacross-down.80x24 4 21
+forkacross-off.80x24 4 21
+forkacross-on.80x24 4 21
+forkacross-up.80x24 4 21
+forkall-0.80x24 4 21
+forkall-open.80x24 4 21
+forkback-0.120x40 4 37
+forkback-0.80x24 4 21
+forkback-said.120x40 4 37
+forkback-said.80x24 4 21
+forkdeep-0.120x40 4 37
+forkdeep-0.80x24 4 21
+forkdrag-0.80x24 4 21
+forkdrag-sel.80x24 4 21
+forkdrag-up.80x24 4 21
+forkid-0.80x24 4 21
+forklast-0.80x24 4 21
+forklist-0.120x40 4 37
+forklist-0.80x24 4 21
+forklist-list.120x40 none
+forklist-list.80x24 none
+forklist-picked.120x40 4 37
+forklist-picked.80x24 4 21
+forkload-0.80x24 4 21
+forknone-0.80x24 4 21
+forknone-said.80x24 4 21
+forknonelist-0.80x24 4 21
+forknonelist-list.80x24 4 21
+forkodd-0.80x24 4 21
+forkwide-0.80x24 4 21
+forkwide-16x20.16x20 4 17
+forkwide-30x20.30x20 4 17
+forkwide-60x20.60x20 4 17
+forkwide-8x20.8x20 4 17

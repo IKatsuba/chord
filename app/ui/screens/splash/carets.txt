@@ -1,0 +1,212 @@
+asks-0.40x12 none
+asks-0.80x24 none
+asks-one.40x12 none
+asks-one.80x24 none
+asks-window.40x12 5 9
+asks-window.80x24 5 21
+chord-held.80x24 none
+chord-window.80x24 none
+ctrlddraft-0.80x24 none
+ctrlddraft-window.80x24 4 21
+drift-0.10x3 none
+drift-0.120x40 none
+drift-0.15x9 none
+drift-0.16x8 none
+drift-0.16x9 none
+drift-0.1x1 none
+drift-0.20x5 none
+drift-0.23x16 none
+drift-0.24x15 none
+drift-0.24x16 none
+drift-0.40x12 none
+drift-0.62x1 none
+drift-0.80x24 none
+drift-0.81x25 none
+drift-1.10x3 none
+drift-1.120x40 none
+drift-1.15x9 none
+drift-1.16x8 none
+drift-1.16x9 none
+drift-1.1x1 none
+drift-1.20x5 none
+drift-1.23x16 none
+drift-1.24x15 none
+drift-1.24x16 none
+drift-1.40x12 none
+drift-1.62x1 none
+drift-1.80x24 none
+drift-1.81x25 none
+drift-2.10x3 none
+drift-2.120x40 none
+drift-2.15x9 none
+drift-2.16x8 none
+drift-2.16x9 none
+drift-2.1x1 none
+drift-2.20x5 none
+drift-2.23x16 none
+drift-2.24x15 none
+drift-2.24x16 none
+drift-2.40x12 none
+drift-2.62x1 none
+drift-2.80x24 none
+drift-2.81x25 none
+drift-3.10x3 none
+drift-3.120x40 none
+drift-3.15x9 none
+drift-3.16x8 none
+drift-3.16x9 none
+drift-3.1x1 none
+drift-3.20x5 none
+drift-3.23x16 none
+drift-3.24x15 none
+drift-3.24x16 none
+drift-3.40x12 none
+drift-3.62x1 none
+drift-3.80x24 none
+drift-3.81x25 none
+drift-4.10x3 none
+drift-4.120x40 none
+drift-4.15x9 none
+drift-4.16x8 none
+drift-4.16x9 none
+drift-4.1x1 none
+drift-4.20x5 none
+drift-4.23x16 none
+drift-4.24x15 none
+drift-4.24x16 none
+drift-4.40x12 none
+drift-4.62x1 none
+drift-4.80x24 none
+drift-4.81x25 none
+drift-5.10x3 none
+drift-5.120x40 none
+drift-5.15x9 none
+drift-5.16x8 none
+drift-5.16x9 none
+drift-5.1x1 none
+drift-5.20x5 none
+drift-5.23x16 none
+drift-5.24x15 none
+drift-5.24x16 none
+drift-5.40x12 none
+drift-5.62x1 none
+drift-5.80x24 none
+drift-5.81x25 none
+drift-6.10x3 none
+drift-6.120x40 none
+drift-6.15x9 none
+drift-6.16x8 none
+drift-6.16x9 none
+drift-6.1x1 none
+drift-6.20x5 none
+drift-6.23x16 none
+drift-6.24x15 none
+drift-6.24x16 none
+drift-6.40x12 none
+drift-6.62x1 none
+drift-6.80x24 none
+drift-6.81x25 none
+drift-7.10x3 none
+drift-7.120x40 none
+drift-7.15x9 none
+drift-7.16x8 none
+drift-7.16x9 none
+drift-7.1x1 none
+drift-7.20x5 none
+drift-7.23x16 none
+drift-7.24x15 none
+drift-7.24x16 none
+drift-7.40x12 none
+drift-7.62x1 none
+drift-7.80x24 none
+drift-7.81x25 none
+drift-8.10x3 none
+drift-8.120x40 none
+drift-8.15x9 none
+drift-8.16x8 none
+drift-8.16x9 none
+drift-8.1x1 none
+drift-8.20x5 none
+drift-8.23x16 none
+drift-8.24x15 none
+drift-8.24x16 none
+drift-8.40x12 none
+drift-8.62x1 none
+drift-8.80x24 none
+drift-8.81x25 none
+esc-typed.120x40 9 37
+esc-typed.40x12 9 9
+esc-typed.80x24 9 21
+esc-up.120x40 9 37
+esc-up.40x12 9 9
+esc-up.80x24 9 21
+esc-window.120x40 4 37
+esc-window.40x12 4 9
+esc-window.80x24 4 21
+escmods-altesc.80x24 4 21
+escmods-shiftesc.80x24 4 21
+minute-0.80x24 none
+palette-splash.80x24 none
+palette-window.80x24 4 21
+resized-at.120x40 none
+resized-at.20x5 none
+resized-at.40x12 none
+resized-at.80x24 none
+shell-splash.80x24 none
+shell-window.80x24 5 21
+slow-5s.120x40 none
+slow-5s.16x9 none
+slow-5s.20x5 none
+slow-5s.40x12 none
+slow-5s.80x24 none
+slow-6s.120x40 none
+slow-6s.16x9 none
+slow-6s.20x5 none
+slow-6s.40x12 none
+slow-6s.80x24 none
+slow-armed.120x40 none
+slow-armed.16x9 none
+slow-armed.20x5 none
+slow-armed.40x12 none
+slow-armed.80x24 none
+slow-lapsed.120x40 none
+slow-lapsed.16x9 none
+slow-lapsed.20x5 none
+slow-lapsed.40x12 none
+slow-lapsed.80x24 none
+slow-window.120x40 4 37
+slow-window.16x9 4 6
+slow-window.20x5 4 2
+slow-window.40x12 4 9
+slow-window.80x24 4 21
+splashcommand-0.80x24 none
+splashkey-esc.80x24 4 21
+splashkey-q.80x24 none
+splashlight-0.80x24 none
+splashname-0.120x40 none
+splashname-0.40x12 none
+splashname-0.80x24 none
+splashplain-0.80x24 none
+splashtitle-0.80x24 none
+twice-armed.120x40 none
+twice-armed.40x12 none
+twice-armed.80x24 none
+twicedraft-after.80x24 none
+twicedraft-armed.80x24 none
+twicedraft-cleared.80x24 none
+twicedraft-window.80x24 5 21
+typed-paste.120x40 none
+typed-paste.40x12 none
+typed-paste.80x24 none
+typed-splash.120x40 none
+typed-splash.40x12 none
+typed-splash.80x24 none
+typed-window.120x40 6 37
+typed-window.40x12 6 9
+typed-window.80x24 6 21
+typedenter-splash.40x12 none
+typedenter-splash.80x24 none
+typedenter-window.40x12 9 9
+typedenter-window.80x24 9 21
+typedslash-panel.80x24 none
+typedslash-window.80x24 4 21

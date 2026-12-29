@@ -1,0 +1,164 @@
+/// The agents as `chord agents` lists them.
+namespace chord.cli
+
+/// A row of `chord agents`.
+pub struct Listed {
+    pub name: str
+    /// What the registry or the agent calls it; none for an agent only the settings files know.
+    pub title: Option<str>
+    /// What starts it, as a person would type it.
+    pub start: str
+    pub from: chord.agents.Runner
+    /// For the agent's own CLI, whether PATH has its command.
+    pub found: Option<bool>
+}
+
+/// The agent chord starts, and offers first, when nothing names one.
+pub const DEFAULT_AGENT: str = "claude"
+
+/// Every agent chord can start: the catalog's, those the settings give a command started that way,
+/// then the ones only the settings have. `path` is PATH, `cwd` where its relative directories start.
+pub fn listed(settings: chord.settings.Settings, path: str, cwd: str) -> Vec<Listed> needs { std.sys.Fs } {
+    let out: Vec<Listed> = []
+    let known: Map<str, bool> = Map.new()
+    for agent in chord.agents.known() {
+        known.insert(agent.name.clone(), true)
+        let given = command_of(settings, agent.name)
+        let title: Option<str> = .Some(agent.title.clone())
+        if given is .Some(start) { out.push(Listed { name: agent.name.clone(), title: move title, start: start.clone(), from: .Settings, found: .None }) } else {
+            let words = agent.env.clone()
+            words.append_move(agent.argv.clone())
+            let found: Option<bool> = if agent.runner == .Cli { .Some(chord.host.on_path(agent.argv[0], path, cwd)) } else { .None }
+            out.push(Listed { name: agent.name.clone(), title: move title, start: std.text.join(words, " "), from: agent.runner, found })
+        }
+    }
+    for name in settings.agents.keys_view() {
+        if known.contains(name) { continue }
+        if command_of(settings, name) is .Some(start) { out.push(Listed { name: name.clone(), title: .None, start: start.clone(), from: .Settings, found: .None }) }
+    }
+    out
+}
+
+/// The command the settings give an agent, as a line.
+fn command_of(settings: chord.settings.Settings, name: str) -> Option<str> {
+    let .Some(agent) = settings.agents.get_view(name) else { return .None }
+    match agent.command {
+        .None => .None,
+        .Some(.Line { line }) => .Some(line.clone()),
+        .Some(.Argv { argv }) => .Some(quoted(argv)),
+    }
+}
+
+/// An agent the start page offers. `label` may hold escape sequences.
+pub struct Choice { pub name: str, pub label: str }
+
+/// What the start page offers: the agents `offeredAgents` names, in its order and each once, also those PATH lacks. Without
+/// it all but those.
+fn offered(agents: Vec<Listed>, names: Option<Vec<str>>) -> Vec<Choice> {
+    let .Some(wanted) = names else { return [choice(a) for a in agents if a.found != .Some(false)] }
+    let place: Map<str, u64> = Map.new()
+    for i in 0..agents.len() { place.insert(agents[i].name.clone(), i) }
+    let out: Vec<Choice> = []
+    for name in wanted { if place.remove(name) is .Some(i) { out.push(choice(agents[i])) } }
+    out
+}
+
+/// Which choice is lit first: the preferred agent's, or the first.
+fn lit_of(choices: [Choice], preferred: str) -> u64 {
+    for i in 0..choices.len() { if choices[i].name == preferred { return i } }
+    0
+}
+
+priv fn choice(agent: Listed) -> Choice {
+    let notes: Vec<str> = []
+    if agent.title is .Some(title) { if title != agent.name { notes.push(title.clone()) } }
+    if agent.found == .Some(false) { notes.push("not on PATH") }
+    Choice { name: agent.name.clone(), label: if notes.is_empty() { agent.name.clone() } else { "${agent.name}\u{1B}[2m · ${std.text.join(notes, " · ")}\u{1B}[22m" } }
+}
+
+priv fn mark(agent: Listed) -> str {
+    match agent.from {
+        .Cli => if agent.found == .Some(true) { "own CLI · found" } else { "own CLI · not on PATH" },
+        .Npx => "npx",
+        .Uvx => "uvx",
+        .Settings => "settings",
+    }
+}
+
+/// The columns between two cells, and the least room a start gets: narrower than that the terminal
+/// breaks it.
+const GAP: u64 = 2
+const START_MIN: u64 = 20
+
+/// The list in columns: name, title, where the start comes from, and the start last, as it is the
+/// one that runs long. On a terminal of `columns` it is broken within its column; without one each
+/// agent is one line, for grep and awk.
+pub fn table(agents: Vec<Listed>, columns: Option<u64>) -> str {
+    let rows: Vec<Vec<str>> = []
+    let wide: Vec<u64> = [0, 0, 0]
+    for agent in agents {
+        let row: Vec<str> = [agent.name.clone(), agent.title.clone() ?? "from settings", mark(agent)]
+        for i in 0..3 { wide[i] = std.num.max(wide[i], cellkit.width.cells(row[i])) }
+        rows.push(move row)
+    }
+    let before = wide[0] + wide[1] + wide[2] + 3 * GAP
+    let lines: Vec<str> = []
+    for i in 0..rows.len() {
+        let starts: Vec<str> = if columns is .Some(n) { cellkit.width.wrapped(agents[i].start, std.num.max(n, before + START_MIN) - before) } else { [agents[i].start.clone()] }
+        for j in 0..starts.len() {
+            let line = ""
+            if j == 0 {
+                for k in 0..3 {
+                    line.push(rows[i][k])
+                    line.push(" ".repeat(wide[k] + GAP - cellkit.width.cells(rows[i][k])))
+                }
+            } else { line.push(" ".repeat(before)) }
+            line.push(starts[j])
+            lines.push(chord.host.trimmed_end(line))
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
+/// `chord agents --json`: what a client that offers a choice of agents reads. Its shape is
+/// promised, and `version` changes when a field's meaning does. The offered come first, in the
+/// start screen's order. No start command is given: it can hold tokens.
+pub fn agents_json(agents: Vec<Listed>, loaded: chord.settings.Loaded) -> str {
+    let refused: Map<str, bool> = Map.new()
+    for name in chord.settings.refused_agents(loaded.layers) { refused.insert(name.clone(), true) }
+    let place: Map<str, u64> = Map.new()
+    for i in 0..agents.len() { place.insert(agents[i].name.clone(), i) }
+
+    let shown: Vec<u64> = []
+    let is_shown: Vec<bool> = []
+    for _ in agents { is_shown.push(false) }
+    if loaded.settings.offered_agents is .Some(names) {
+        let seen: Map<str, bool> = Map.new()
+        for name in names {
+            if seen.contains(name) { continue }
+            seen.insert(name.clone(), true)
+            if place.get_cloned(name) is .Some(i) { if !refused.contains(name) { shown.push(i) } }
+        }
+    } else {
+        for i in 0..agents.len() { if agents[i].found != .Some(false) && !refused.contains(agents[i].name) { shown.push(i) } }
+    }
+    let entries: Vec<str> = []
+    for i in shown {
+        is_shown[i] = true
+        entries.push(entry(agents[i], true, true))
+    }
+    for i in 0..agents.len() { if !is_shown[i] { entries.push(entry(agents[i], false, !refused.contains(agents[i].name))) } }
+
+    let problems: Vec<str> = []
+    for p in loaded.problems { problems.push("{\"file\":${chord.json.encoded(p.file)},\"message\":${chord.json.encoded(p.message)}}") }
+    for name in unknown_names(loaded.settings.offered_agents ?? [], agents) { problems.push("{\"message\":${chord.json.encoded(chord.settings.unknown_offered(name))}}") }
+    let preferred = loaded.settings.agent.clone() ?? DEFAULT_AGENT.clone()
+    "{\"version\":1,\"preferred\":${chord.json.encoded(preferred)},\"agents\":[${std.text.join(entries, ",")}],\"problems\":[${std.text.join(problems, ",")}]}"
+}
+
+priv fn entry(agent: Listed, is_offered: bool, is_startable: bool) -> str {
+    let title = if agent.title is .Some(t) { chord.json.encoded(t) } else { "null" }
+    let via = match agent.from { .Npx => "npx", .Uvx => "uvx", .Cli => "cli", .Settings => "settings" }
+    let found = if agent.found is .Some(yes) { if yes { "true" } else { "false" } } else { "null" }
+    "{\"name\":${chord.json.encoded(agent.name)},\"title\":$title,\"via\":\"$via\",\"found\":$found,\"offered\":$is_offered,\"startable\":$is_startable}"
+}

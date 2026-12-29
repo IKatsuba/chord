@@ -1,0 +1,159 @@
+/// Vim mode in the window: which key is vim's there, and what the window makes of it. `cellkit.Vim` has the mode itself.
+/// docs/design/CHD-690.md, part B.
+namespace chord.ui
+
+/// Turns it on, in insert mode. What is typed from here to Esc is one step back.
+pub fn Window.start_vim(mut w: Window) {
+    w.vim = .Some(cellkit.Vim.new())
+    w.draft.begin_group()
+}
+
+fn Window.set_vim(mut w: Window, is_on: bool) {
+    if is_on == w.vim.is_some() { return }
+    if is_on { w.start_vim() } else {
+        w.vim = .None
+        w.draft.end_group()
+    }
+}
+
+/// `/vim`: on or off at once, whatever comes of the file.
+fn Window.toggle_vim(mut w: Window) {
+    let is_on = w.vim.is_none()
+    w.set_vim(is_on)
+    let said = if is_on { "Vim mode on: Esc for normal mode, i to insert" } else { "Vim mode off" }
+    w.keep("editorMode", if is_on { "\"vim\"" } else { "\"normal\"" }, Telling { command: "vim", done: said.clone(), failing: "$said, but it could not be saved to" })
+}
+
+/// Begins again in insert mode, of all it had only with the register: as a prompt or a command was sent.
+fn Window.renew_vim(mut w: Window) {
+    if !w.reset_vim() { return }
+    w.draft.end_group()
+    w.draft.begin_group()
+}
+
+/// The same for a session that takes the place of another, which leaves the draft and its steps back alone. False where it is off.
+fn Window.reset_vim(mut w: Window) -> bool {
+    let .Some(was) = w.vim else { return false }
+    let next = cellkit.Vim.new()
+    next.register = was.register.clone()
+    w.vim = .Some(move next)
+    true
+}
+
+fn Window.is_normal(w: Window) -> bool { if w.vim is .Some(v) { v.mode == .Normal } else { false } }
+
+/// Takes the caret onto a character in normal mode, after the history or the search put another text into the draft. After a completion
+/// only the next key does.
+fn Window.stand(mut w: Window) { if w.is_normal() { w.draft.stand() } }
+
+/// What the status line says of it, "" where it is off.
+fn Window.vim_mark(w: Window) -> str {
+    let .Some(v) = w.vim else { return "" }
+    match v.mode { .Insert => "-- INSERT --", .Normal => "-- NORMAL --" }
+}
+
+/// Whether the draft's keys are vim's. A picker, a search and a picked block have them as without vim, also under the shortcuts; and so has a
+/// request, of which nothing here ever hears.
+fn Window.has_vim(w: Window) -> bool {
+    w.vim.is_some() && !w.is_splash && !w.is_behind() && w.search.is_none() && w.picked.is_none() && w.heard_by().is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed)
+}
+
+/// Whether vim takes a press, ahead of the draft. In insert mode that is Esc alone. In normal mode all go to it that the window or the key that
+/// sends has not first, and what it does not know is dropped.
+fn Window.vim_key(mut w: Window, ev: terminal.Event, readings: [cellkit.Reading], now: chord.session.Now) -> bool {
+    if !w.has_vim() { return false }
+    let .Some(v) = w.vim.clone() else { return false }
+    if v.mode == .Normal {
+        // An image that came in normal mode leaves the caret behind the last character.
+        let was = w.draft.caret()
+        w.draft.stand()
+        if w.draft.caret() != was { w.touched() }
+    }
+    let is_escape = readings.any({ r => r.origin == .Typed && r.stroke == cellkit.Stroke { code: terminal.KEY_ESCAPE } })
+    let at = w.moment(.None)
+    if v.mode == .Insert {
+        // An open list and the shortcuts close first.
+        if !is_escape || at.has_offers || at.is_help { return false }
+        let caret = v.escape(w.draft.text(), w.draft.caret())
+        w.vim = .Some(move v)
+        w.draft.end_group()
+        if caret != w.draft.caret() {
+            w.draft.place(caret)
+            w.touched()
+        }
+        return true
+    }
+    if is_escape {
+        if v.pending.is_empty() { return false }
+        v.pending = ""
+        w.vim = .Some(move v)
+        return true
+    }
+    let _ = w.held.expire(now.ms)
+    if !w.held.keys.is_empty() { return false }
+    let own: Vec<cellkit.Stroke> = [b.keys[0] for b in w.keys.window(at) if !b.name.is_empty()]
+    // An open list has its own before vim, so ↓ among the files leaves a count that was begun alone. Among the commands ↑ and ↓ are vim's, and
+    // reach the list by it.
+    let of_list: Vec<str> = if w.files.is_there() { ["accept", "dismiss", "previous", "next"] } else { ["accept", "dismiss"] }
+    if at.has_offers { for name in of_list { for keys in keys_named(w.keys.file, "autocomplete:$name") { own.push(keys[0]) } } }
+    let typed: Vec<cellkit.Stroke> = [r.stroke for r in readings if r.origin != .Placed]
+    if typed.any({ s => own.contains(s) }) { return false }
+    if keys_named(w.keys.file, "chat:submit").any({ keys => typed.contains(keys[0]) }) { return false }
+    let key = typed_key(ev, readings)
+    // What it does not know, or would take only as the character it is not waiting for, is read by its place on a US layout: `р` is `h`, and
+    // `diц` is `diw`.
+    if !v.takes(key) || !v.takes_character() {
+        for r in readings {
+            if r.origin != .Placed { continue }
+            if own.contains(r.stroke) { return false }
+            let read = key_of(r.stroke)
+            if v.takes(read) {
+                key = read
+                break
+            }
+        }
+    }
+    if v.takes(key) { w.vim_step(move v, key, now) }
+    true
+}
+
+/// Does what the key says to the draft.
+priv fn Window.vim_step(mut w: Window, move v: cellkit.Vim, key: str, now: chord.session.Now) {
+    let was = (w.draft.text(), w.draft.caret())
+    let next = v
+    let held = w.held_ids()
+    let step = next.step(was.0, was.1, key, { text, from, to => chord.images.whole(text, from, to, held) })
+    let is_insert = next.mode == .Insert
+    w.vim = .Some(move next)
+    if step.is_undo {
+        let _ = w.draft.undo()
+        w.draft.stand()
+    }
+    if is_insert { w.draft.begin_group() }
+    if step.text is .Some(text) && text != was.0 { w.draft.replace(text, step.caret) } else if !step.is_undo && step.caret != was.1 { w.draft.place(step.caret) }
+    // What comes into an empty draft with `!` before it is a command, as if it was typed.
+    if !w.is_bash && was.0.is_empty() && w.draft.text().starts_with("!") {
+        w.enter_bash(w.draft.text()[1..].clone())
+        w.draft.stand()
+    }
+    if (w.draft.text(), w.draft.caret()) != was { w.touched() }
+    if step.edge is .Some(way) { w.act(if way is .Up { .Older } else { .Newer }, .None, now) }
+}
+
+priv const NAMED_KEYS: [(u32, str); 5] = [(terminal.KEY_LEFT, "left"), (terminal.KEY_RIGHT, "right"), (terminal.KEY_UP, "up"), (terminal.KEY_DOWN, "down"), (terminal.KEY_BACKSPACE, "backspace")]
+
+/// The key as vim names it, by what was typed; "" for one that is none of its.
+priv fn typed_key(ev: terminal.Event, readings: [cellkit.Reading]) -> str {
+    if ev is .Key { code, .. } { if types(ev) { return std.text.from_scalar(code) } }
+    for r in readings {
+        if r.origin != .Typed || r.stroke.mods != 0 { continue }
+        for (code, name) in NAMED_KEYS { if r.stroke.code == code { return name.clone() } }
+    }
+    ""
+}
+
+/// The same of a reading by its place: a letter with shift is its capital.
+priv fn key_of(s: cellkit.Stroke) -> str {
+    if (s.mods & ~terminal.MOD_SHIFT) != 0 || !is_text(s.code, s.code) { return "" }
+    std.text.from_scalar(if (s.mods & terminal.MOD_SHIFT) != 0 { std.text.upper_char(std.text.Char(s.code)) } else { s.code })
+}

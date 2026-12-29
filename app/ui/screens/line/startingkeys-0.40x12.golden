@@ -1,0 +1,36 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄   fake
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ ⏺ ~/config/chord/keybindings.json: not
+   valid JSON (Unexpected end of input)
+   ; the file is ignored
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  keybindings.json...e file is ignored
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-12 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-14 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-39 #ffc107
+5:3-39 #ffc107
+6:3-24 #ffc107
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-18 #ffc107
+11:21-38 #ffc107

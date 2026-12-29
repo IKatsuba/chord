@@ -1,0 +1,22 @@
+namespace chord
+
+test "live: a record replaced by another agent or session cannot be advertised on quit" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-replaced-")?
+        let path = "${dir.path()}/old.jsonl"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 1, wall: 1 }
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/", resume: .Some(chord.session.Resume { id: "-a b", record: .Some(path.clone()) }) }, at)
+        app.heard(.Recalled { session: 1, past: chord.record.Past {} }, at)
+        app.heard(.Lines { proc: 1, lines: [
+            "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+        ] }, at)
+        let typed = Typed { agent_command: .Some("fake 'a b'"), has_no_mcp: true }
+        for (agent, id) in [("fake", "other"), ("other", "-a b")] {
+            std.sys.write_text(path, "{\"type\":\"session\",\"version\":1,\"sessionId\":\"$id\",\"agent\":\"$agent\",\"cwd\":\"/\",\"at\":1}\n")?
+            assert reopened_by(app, typed) == .Some("Resume this session with:\nchord fake --agent-command 'fake '\\''a b'\\''' --no-mcp-servers --resume='-a b'")
+        }
+    }
+}

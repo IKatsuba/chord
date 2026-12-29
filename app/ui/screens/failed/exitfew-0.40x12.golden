@@ -1,0 +1,19 @@
+# what chord draws
+        npm error code E404
+        npm error 404 Not Found - GET
+        https://registry.npmjs.org/
+        nothing
+        npm error 404
+        npm error 404 'nothing@1.0.0'
+        is not in this registry.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

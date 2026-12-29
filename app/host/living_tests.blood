@@ -1,0 +1,58 @@
+/// An end of the process that a test lives through, with signals sent by hand.
+namespace chord.host
+
+struct Ended {
+    signals: Vec<i32> = []
+    /// Until when every look finds another signal.
+    flood_until: u64 = 0
+    /// What was done, and when.
+    acts: Vec<(str, u64)> = []
+}
+
+pub shareable service Endings {
+    /// A signal comes, or below 0 the look for one fails with that error. Wakes nobody.
+    fn raise(signal: i32)
+    /// SIGINT after SIGINT for three seconds, without an end for whoever reads until there is none.
+    fn flood()
+    fn acts() -> Vec<(str, u64)>
+}
+
+pub layer Living: Ending, Endings {
+    let state: std.sync.Shared<std.sync.Mutex<Ended>> = std.sync.Shared.new_mutex<Ended>(Ended {})
+    fn raise(signal: i32) { std.sync.Shared.with_mutex(state) { mut e => e.signals.push(signal) } }
+    fn flood() { std.sync.Shared.with_mutex(state) { mut e => e.flood_until = std.perf.now_ns() + 3000 * MS } }
+    fn acts() -> Vec<(str, u64)> { std.sync.Shared.with_mutex(state) { mut e => e.acts.clone() } }
+    fn heard(signals: i32) -> i32 fails { std.os.Errno } {
+        let signal: i32 = std.sync.Shared.with_mutex(state) { mut e => if std.perf.now_ns() < e.flood_until { 2 } else if e.signals.is_empty() { 0 } else { e.signals.remove(0) catch { std.NotFound { .. } => 0i32 } } }
+        if signal < 0 { fail std.os.Errno { code: 0 - signal } }
+        signal
+    }
+    fn put_back(modes: Termios, _keeper: i32) { std.sync.Shared.with_mutex(state) { mut e => e.acts.push(("put back ${modes.iflag}", std.perf.now_ns())) } }
+    fn recover(modes: Termios) { std.sync.Shared.with_mutex(state) { mut e => e.acts.push(("recover ${modes.iflag}", std.perf.now_ns())) } }
+    fn die(signal: i32) { std.sync.Shared.with_mutex(state) { mut e => e.acts.push(("die $signal", std.perf.now_ns())) } }
+    fn exit(status: i32) { std.sync.Shared.with_mutex(state) { mut e => e.acts.push(("exit $status", std.perf.now_ns())) } }
+}
+
+/// Each look for a signal takes a millisecond.
+pub layer Slow: Ending needs { Ending, std.sys.Clock } {
+    fn heard(signals: i32) -> i32 fails { std.os.Errno } {
+        std.sys.Clock.sleep(std.time.millis(1))
+        Ending.heard(signals)?
+    }
+    ..
+}
+
+/// Leaves as main does after a quit, whatever is told on the way.
+fn over(link: Link) {
+    link.ask(.Leave { why: .Quit })
+    until_done(link)
+    link.ask(.Flushed { has_failed: false })
+}
+
+fn until_done(link: Link) {
+    let is_done = false
+    while !is_done {
+        for told in link.next() { if told == .Done { is_done = true } }
+        link.handled()
+    }
+}

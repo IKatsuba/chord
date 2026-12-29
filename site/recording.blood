@@ -1,0 +1,167 @@
+/// A recorded terminal, and how far it has been played.
+namespace site
+
+/// A screen from `at` ms on: its rows with their own SGR sequences. One with a label begins a step.
+@derive(std.Json)
+struct Frame { at: u64, rows: Vec<str>, label: Option<str> = .None }
+
+@derive(std.Json)
+struct Recording { version: u64 = 0, cols: u64 = 0, rows: u64 = 0, frames: Vec<Frame> = [] }
+
+/// A labelled frame stays at least so long: recordings go at chord's own speed, which a visitor cannot read.
+const STEP_HOLD_MS: u64 = 1500
+
+/// Reads what tool/recordings.ts writes, and slows it down for a visitor; `.None` for anything else.
+fn Recording.read(body: [u8]) -> Option<Recording> {
+    let text = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => return .None }
+    let r = std.json.decode<Recording>(text) catch { std.json.Bad { .. } => return .None }
+    if r.version != 1 || r.frames.is_empty() { return .None }
+    r.pace()
+    .Some(r)
+}
+
+/// Every frame after a labelled one that is too short comes later by as much.
+priv fn Recording.pace(mut r: Recording) {
+    let shift: u64 = 0
+    for i in 0..r.frames.len() {
+        let was = r.frames[i].at
+        r.frames[i].at += shift
+        if r.frames[i].label.is_some() && i + 1 < r.frames.len() { shift += (was + STEP_HOLD_MS).saturating_sub(std.num.max(r.frames[i + 1].at, was)) }
+    }
+}
+
+/// Until its last frame comes, in ms.
+fn Recording.length(r: Recording) -> u64 { if r.frames.is_empty() { 0 } else { r.frames[r.frames.len() - 1].at } }
+
+/// The last frame that has come by `ms`.
+fn Recording.frame_at(r: Recording, ms: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..r.frames.len() { if r.frames[i].at <= ms { out = i } }
+    out
+}
+
+/// The frames that begin a step: the labelled ones, or every one where none is.
+priv fn Recording.steps(r: Recording) -> Vec<u64> {
+    let labelled: Vec<u64> = []
+    for i in 0..r.frames.len() { if r.frames[i].label.is_some() { labelled.push(i) } }
+    if labelled.is_empty() { [i for i in 0..r.frames.len()] } else { labelled }
+}
+
+/// When a step begins, from 1; before the first one it is the beginning.
+priv fn Recording.begin(r: Recording, step: u64) -> u64 { if step == 0 { 0 } else { r.frames[r.steps()[step - 1]].at } }
+
+/// One frame: there is nothing to play.
+fn Recording.is_still(r: Recording) -> bool { r.frames.len() == 1 }
+
+/// A recording that is played: `at` ms of it have gone by, and since the time `since` more do. With `has_clock` its seconds are
+/// shown too.
+struct Player { recording: Recording = Recording {}, at: u64 = 0, since: Option<u64> = .None, has_clock: bool = false }
+
+/// At rest on its last frame.
+fn Player.new(move recording: Recording) -> Player {
+    let at = recording.length()
+    Player { recording: move recording, at }
+}
+
+fn Player.position(p: Player, now: u64) -> u64 {
+    let gone = if p.since is .Some(since) { now.saturating_sub(since) } else { 0 }
+    std.num.min(p.at + gone, p.recording.length())
+}
+
+fn Player.is_playing(p: Player) -> bool { p.since.is_some() }
+
+/// At the end, whether it was played or not.
+fn Player.is_ended(p: Player) -> bool { p.since.is_none() && p.at == p.recording.length() }
+
+fn Player.restart(mut p: Player, now: u64) {
+    p.at = 0
+    p.since = .Some(now)
+}
+
+/// Plays on from where it stopped, from the end all over again.
+fn Player.play(mut p: Player, now: u64) { if p.is_ended() { p.restart(now) } else if p.since.is_none() { p.since = .Some(now) } }
+
+fn Player.pause(mut p: Player, now: u64) {
+    p.at = p.position(now)
+    p.since = .None
+}
+
+/// Stops it on its last frame.
+fn Player.rest(mut p: Player) {
+    p.at = p.recording.length()
+    p.since = .None
+}
+
+/// Stops where the next step begins, or at the end after the last one.
+fn Player.next_step(mut p: Player, now: u64) {
+    p.pause(now)
+    let shown = p.recording.frame_at(p.at)
+    for i in p.recording.steps() { if i > shown { p.at = p.recording.frames[i].at; return } }
+    p.rest()
+}
+
+/// Stops where the latest step before the frame shown begins, or at the beginning. It goes by time: of frames that come at once only the last shows.
+fn Player.previous_step(mut p: Player, now: u64) {
+    p.pause(now)
+    let shown = p.recording.frames[p.recording.frame_at(p.at)].at
+    p.at = 0
+    for i in p.recording.steps() { if p.recording.frames[i].at < shown { p.at = p.recording.frames[i].at } }
+}
+
+/// The step that the frame shown belongs to, from 1, and how many there are; 0 before the first.
+fn Player.step(p: Player) -> (u64, u64) {
+    let steps = p.recording.steps()
+    let shown = p.recording.frame_at(p.at)
+    (steps.filter { i => i <= shown }.len(), steps.len())
+}
+
+/// What that step is called.
+fn Player.label(p: Player) -> Option<str> {
+    let (step, _) = p.step()
+    if step == 0 { return .None }
+    p.recording.frames[p.recording.steps()[step - 1]].label.clone()
+}
+
+/// Takes in the time that has gone by, and stops at the end; true where another frame or second shows, or it has stopped.
+fn Player.go_on(mut p: Player, now: u64) -> bool {
+    if p.since.is_none() { return false }
+    let was = p.at
+    let at = p.position(now)
+    p.at = at
+    p.since = if at < p.recording.length() { .Some(now) } else { .None }
+    p.since.is_none() || p.recording.frame_at(at) != p.recording.frame_at(was) || p.has_clock && at / 1000 != was / 1000
+}
+
+/// In how many ms the next frame or second comes, while it plays.
+fn Player.wait(p: Player, now: u64) -> Option<u64> {
+    if p.since.is_none() { return .None }
+    let at = p.position(now)
+    for frame in p.recording.frames { if frame.at > at { return .Some(if p.has_clock { std.num.min(frame.at - at, 1000 - at % 1000) } else { frame.at - at }) } }
+    .Some(0)
+}
+
+/// The rows of the frame it stands on.
+fn Player.screen(p: Player) -> view Vec<str> from { p } { p.recording.frames[p.recording.frame_at(p.at)].rows }
+
+/// Where a player stands, for another recording of the same session to go on there.
+@derive(Copy)
+struct Place { step: u64, steps: u64, past: u64, is_playing: bool, is_ended: bool }
+
+fn Player.place(mut p: Player, now: u64) -> Place {
+    let _ = p.go_on(now)
+    let (step, steps) = p.step()
+    Place { step, steps, past: p.at.saturating_sub(p.recording.begin(step)), is_playing: p.is_playing(), is_ended: p.is_ended() }
+}
+
+/// Goes to the same step, as long after its beginning, but not into the next one. From the start where there are not as many steps.
+fn Player.resume(mut p: Player, from: Place, now: u64) {
+    p.rest()
+    if from.is_ended || p.recording.is_still() { return }
+    p.at = 0
+    if p.step().1 == from.steps {
+        let begin = p.recording.begin(from.step)
+        let end = if from.step < from.steps { p.recording.begin(from.step + 1) } else { p.recording.length() }
+        p.at = std.num.max(begin, std.num.min(begin + from.past, end.saturating_sub(1)))
+    }
+    if from.is_playing { p.since = .Some(now) }
+}

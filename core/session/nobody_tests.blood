@@ -1,0 +1,161 @@
+/// A session with nobody there, as `-p` has one: `docs/design/CHD-688.md`.
+namespace chord.session
+
+priv fn alone(allows: bool) -> Stage {
+    let t = staged()
+    t.s.spec.who = .Nobody { allows }
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    t
+}
+
+/// In its turn, whose prompt is request 2.
+priv fn asked(allows: bool) -> Stage {
+    let t = alone(allows)
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    let _ = t.send("go")
+    t
+}
+
+/// A permission for `Run 7`, with `options` as id and kind and with more in its params.
+priv fn Stage.asks_of(mut t: Stage, session: str, options: [(str, str)], more: str = "") -> str {
+    let all: Vec<str> = []
+    for (id, kind) in options { all.push("{\"optionId\":\"$id\",\"name\":\"N\",\"kind\":\"$kind\"}") }
+    t.say("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Run\"},\"options\":[${std.text.join(all, ",")}]$more}}")
+}
+
+const BOTH: [(str, str); 4] = [("always", "allow_always"), ("once", "allow_once"), ("never", "reject_always"), ("no", "reject_once")]
+
+test "a permission is refused, and its refusal told first" {
+    let t = asked(false)
+    assert t.asks_of("s", BOTH) == "REFUSED Run c; reply 7 no"
+    assert t.asks_of("s", [("never", "reject_always"), ("once", "allow_once")]) == "REFUSED Run c; reply 7 never"
+    assert t.asks_of("s", [("once", "allow_once")]) == "REFUSED Run c; reply 7 cancelled"
+    assert t.s.waits.is_empty()
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+}
+
+test "with the person's flag the agent's option to allow once is taken, else the one to allow always" {
+    let t = asked(true)
+    assert t.asks_of("s", BOTH) == "ALLOWED Run c; reply 7 once"
+    assert t.asks_of("s", [("no", "reject_once"), ("always", "allow_always")]) == "ALLOWED Run c; reply 7 always"
+    assert t.asks_of("s", [("no", "reject_once"), ("x", "allow")]) == "REFUSED Run c; reply 7 no"
+    // An id that says yes and no.
+    assert t.asks_of("s", [("a", "allow_once"), ("a", "reject_once")]) == "REFUSED Run c; reply 7 cancelled"
+    assert t.asks_of("s", [("a", "allow_once"), ("a", "reject_once"), ("b", "allow_always")]) == "ALLOWED Run c; reply 7 b"
+    assert t.asks_of("s", []) == "REFUSED Run c; reply 7 cancelled"
+}
+
+test "the flag allows nothing that a safety review is filed beside" {
+    let t = asked(true)
+    for review in ["{\"outcome\":\"caution\",\"reason\":\"r\"}", "{\"outcome\":\"failed\",\"reason\":\"\"}", "{\"outcome\":\"odd\",\"reason\":\"r\"}", "{\"outcome\":\"caution\"}", "{}", "\"r\"", "false"] {
+        assert t.asks_of("s", BOTH, ",\"_meta\":{\"chord/permission\":{\"review\":$review}}") == "REFUSED Run c; reply 7 no"
+    }
+    for meta in ["null", "{}", "{\"chord/permission\":{}}", "{\"chord/permission\":{\"review\":null,\"deadlineAt\":1}}"] {
+        assert t.asks_of("s", BOTH, ",\"_meta\":$meta") == "ALLOWED Run c; reply 7 once"
+    }
+}
+
+test "one in the name of a session that nobody announced is allowed by the flag, and refused without it" {
+    for (allows, answer) in [(true, "ALLOWED Run c; reply 7 once"), (false, "REFUSED Run c; reply 7 no")] {
+        let t = asked(allows)
+        assert t.asks_of("a", BOTH) == answer
+        let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\"}")
+        assert t.asks_of("a", BOTH) == answer
+    }
+}
+
+test "a refusal for a safety review that chord cannot read is said as any other" {
+    let t = asked(true)
+    let said = ""
+    for review in ["{\"outcome\":\"odd\",\"reason\":\"r\"}", "false"] {
+        let line = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"y\",\"name\":\"Y\",\"kind\":\"allow_once\"}],\"_meta\":{\"chord/permission\":{\"review\":$review}}}}"
+        for act in t.s.step(.Said { line }, t.now()) { if act is .Tell { news: .Decided { is_allowed: false, title, call } } { said.push(chord.headless.refusal_line(title, call)) } }
+    }
+    assert said == "chord: refused Run: -p cannot ask for permission.\nchord: refused Run: -p cannot ask for permission.\n"
+}
+
+test "a request from before the session waits, unheard, and is dismissed at the end" {
+    let t = alone(true)
+    assert t.asks_of("s", BOTH) == ""
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    let _ = t.send("go")
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.want(.Close) == "reply 7 cancelled; stop"
+}
+
+test "one asked while the session is put on its mode is answered at once, and what was not taken is told" {
+    let t = alone(true)
+    t.s.spec.effort = .Some(Starting { id: "high", from: "set by --effort" })
+    t.s.spec.mode = .Some(Starting { id: "plan", from: "set by --permission-mode" })
+    assert t.gives(1, "{\"sessionId\":\"s\",\"modes\":{\"currentModeId\":\"ask\",\"availableModes\":[{\"id\":\"ask\",\"name\":\"Ask\"},{\"id\":\"plan\",\"name\":\"Plan\"}]}}") == "NOT STARTED start on high effort, set by --effort: the agent offers no efforts; session/set_mode 2"
+    assert t.asks_of("s", BOTH) == "ALLOWED Run c; reply 7 once"
+    assert t.chunk("early") == ""
+    assert t.refuses(2, "-32603", "not now") == "NOT STARTED start in plan mode, set by --permission-mode: not now; relay early; READY"
+    assert t.send("go") == "session/prompt 3; taken turn-1"
+}
+
+test "each update is told of, a subagent's too, until the agent is gone" {
+    let t = alone(false)
+    assert t.chunk("before") == ""
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "relay before; READY"
+    let _ = t.send("go")
+    assert t.chunk("one") == "relay one"
+    assert t.update_in("a", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"T\"}") == ""
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\"}")
+    assert t.update_in("a", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"T\"}") == "relay a tool_call"
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.want(.Close) == "stop"
+    assert t.chunk("last") == "relay last"
+    assert t.exits(143, "") == "CLOSED"
+    assert t.chunk("late") == ""
+}
+
+test "the tokens of the answer are there, and those of a failed turn are not" {
+    let t = asked(false)
+    let _ = t.gives(2, "{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":3,\"totalTokens\":5}}")
+    let counts: Vec<(Tokens, chord.json.Number)> = [(Tokens.Input, chord.json.Number.Whole { n: 3 }), (Tokens.Total, chord.json.Number.Whole { n: 5 })]
+    assert t.s.tokens == .Some(move counts)
+    let _ = t.send("again")
+    let _ = t.gives(3, "{\"usage\":{\"inputTokens\":3}}")
+    assert t.s.tokens.is_none()
+}
+
+test "no record is kept, and an @ in the prompt looks for no file" {
+    let t = alone(false)
+    let kept: u64 = 0
+    let written = ""
+    let events: Vec<Event> = [.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}" }, .Want { want: .Send { prompt: Prompt { text: "read @a.txt" } } }, .Said { line: "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":1,\"currency\":\"USD\"}}}}" }, .Said { line: "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\",\"usage\":{}}}" }, .Want { want: .Close }, .Said { line: "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":2,\"currency\":\"USD\"}}}}" }, .Exited { exit: .Code { code: 0 }, words: Words {} }]
+    for e in events {
+        for act in t.s.step(e.clone(), t.now()) {
+            if act is .Keep { .. } | .Find { .. } { kept += 1 }
+            if act is .Write { line } { written.push(line) }
+        }
+    }
+    assert kept == 0
+    assert written.contains("\"prompt\":[{\"type\":\"text\",\"text\":\"read @a.txt\"}]")
+}
+
+priv fn Stage.elicits(mut t: Stage, params: str) -> str { t.say("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":$params}") }
+
+test "a form is declined and told of, and a link and what is neither are cancelled without a word" {
+    let form = "{\"sessionId\":\"s\",\"mode\":\"form\",\"message\":\"Which?\",\"requestedSchema\":{}}"
+    let t = alone(true)
+    assert t.elicits(form) == "reply 7 {\"action\":\"cancel\"}"
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    let _ = t.send("go")
+    assert t.elicits(form) == "SKIPPED Which?; reply 7 {\"action\":\"decline\"}"
+    assert t.elicits("{\"mode\":\"form\"}") == "SKIPPED ; reply 7 {\"action\":\"decline\"}"
+    assert t.elicits("{\"mode\":\"url\",\"message\":\"Look\",\"url\":\"https://example.com\"}") == "reply 7 {\"action\":\"cancel\"}"
+    for odd in ["{\"mode\":\"other\",\"message\":\"m\"}", "[]", "{}"] { assert t.elicits(odd) == "reply 7 {\"action\":\"cancel\"}" }
+}
+
+test "forms and links are offered to the agent, whoever is there" {
+    for who in [Who.Nobody { allows: false }, Who.Person] {
+        let t = staged()
+        t.s.spec.who = who
+        let sent = ""
+        for act in t.s.step(.Want { want: .Open }, t.now()) { if act is .Write { line } { sent.push(line) } }
+        assert sent.contains("\"clientCapabilities\":{\"elicitation\":{\"form\":{},\"url\":{}},\"plan\":{},")
+    }
+}

@@ -1,0 +1,234 @@
+/// The draft out in an editor, where no shot of the Dart app has it.
+namespace chord.ui
+
+const CTRL_G: str = "\u{7}"
+
+test "editor: it is asked for once, with the draft of that moment, and not again while one is out" {
+    let h = hand(80, 24)
+    h.reads("one")
+    assert h.w.asked_editor().is_none()
+    h.reads("$CTRL_G more")
+    assert h.w.asked_editor() == .Some("one") && h.w.asked_editor().is_none()
+    h.reads(CTRL_G)
+    assert h.w.asked_editor().is_none()
+    h.w.edited(.Some("two"), "", h.now())
+    assert h.draft() == "two"
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("two")
+}
+
+test "editor: what it leaves is for the session that opened it, and for none that is being left" {
+    for is_replaced in [true, false] {
+        let h = hand(80, 24)
+        h.reads("one$CTRL_G")
+        assert h.w.asked_editor().is_some()
+        if is_replaced { h.w.editing = .Some(99) } else { h.w.app.close(h.now()) }
+        h.w.edited(.Some("two"), "", h.now())
+        assert h.draft() == "one" && h.w.editing.is_none()
+        h.w.editing = .Some(if is_replaced { 99 } else { h.w.app.sessions[0].number })
+        h.w.edited(.None, "why", h.now())
+        assert h.w.editor_failed == ""
+    }
+}
+
+test "editor: why it did not work is said until the draft or its caret changes, or another opens" {
+    for key in ["x", "\u{1b}[D", CTRL_G] {
+        let h = hand(80, 24)
+        h.reads("one$CTRL_G")
+        let _ = h.w.asked_editor()
+        h.w.edited(.None, "editor exited with code 1; the draft is unchanged", h.now())
+        h.frame()
+        assert h.shows("editor exited with code 1") && h.draft() == "one"
+        h.reads(key)
+        assert !h.shows("editor exited with code 1")
+    }
+}
+
+/// A window whose editor is out with `one` while its agent asks: before the draft comes back, and drawn or not.
+priv fn asked_meanwhile(is_drawn: bool, bindings: str = "", is_normal: bool = false) -> Hand {
+    let h = hand(80, 24)
+    if !bindings.is_empty() { h.w.rebind(read_keys("{\"bindings\":$bindings}").map.clone(), "") }
+    if is_normal { h.w.start_vim() }
+    h.reads("go\r")
+    h.reads("one")
+    if is_normal { h.reads("\u{1b}") }
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("one")
+    h.sent.clear()
+    h.is_still = !is_drawn
+    h.asks(7, "Run")
+    h.is_still = false
+    h
+}
+
+test "left over: what was typed while the editor had the terminal answers no request, drawn or not, and is typed into the draft" {
+    let own = r#"[{"context":"Confirmation","bindings":{"a":"confirm:yes","ctrl+k 1":"confirm:yes","ctrl+k":"confirm:no"}}]"#
+    let cases: Vec<(str, str)> = [("1", "one1"), ("1\n", "one1\n"), ("\n", "one\n"), ("\r", "one"), ("\r\r\r", "one"), ("2", "one2"), (" ", "one "), ("a", "onea"), ("\u{1b}", "one"), ("\u{3}", "one"), ("\u{4}", "one"), ("\u{b}1", "one1"), ("\u{1b}[B\r", "one"), ("\u{18}a1", "onea1"), ("\u{1b}[200~1\r\u{1b}[201~", "one1\n"), ("\u{7f}\u{15}", "one"), ("\u{1b}[13;1:2u", "one")]
+    for bindings in ["", own] {
+        for is_drawn in [true, false] {
+            for (keys, want) in cases {
+                let h = asked_meanwhile(is_drawn, bindings)
+                h.finds_left(keys)
+                assert h.answers() == "" && h.draft() == want && !h.has_quit && h.w.asked_editor().is_none()
+                assert h.w.app.sessions[0].waits.len() == 1 && h.w.chosen == 0
+                h.w.edited(.Some("two"), "", h.now())
+                h.frame()
+                // The box is on screen now, and hears what is typed.
+                assert h.draft() == "two" && h.shows("Run")
+                h.pass(700)
+                h.reads("1")
+                assert h.answers() == "7 \"y\"" && h.draft() == "two"
+            }
+        }
+    }
+}
+
+test "left over: vim's normal mode types none of it and does none of it to the draft" {
+    for keys in ["1", "1\n", "\r", "dd", "x", "\u{1b}[200~1\u{1b}[201~", "\u{1b}"] {
+        let h = asked_meanwhile(false, "", true)
+        h.finds_left(keys)
+        assert h.answers() == "" && h.draft() == "one" && h.w.is_normal()
+        h.pass(700)
+        h.reads("1")
+        assert h.answers() == "7 \"y\""
+    }
+}
+
+test "left over: a digit that came with the next key does not take that key with it, nor the other way round" {
+    let h = asked_meanwhile(true)
+    h.w.edited(.Some("two"), "", h.now())
+    h.frame()
+    h.pass(5_000)
+    // In one read, as the terminal gives them.
+    let cues = cellkit.Cues { left: .Some(h.ms - 5_000) }
+    let _ = h.w.event(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, "", h.now(), mut cues)
+    assert h.draft() == "two1"
+    h.reads("1")
+    assert h.answers() == "7 \"y\"" && h.draft() == "two1"
+}
+
+test "left over: without a request it is typed, and what it began is not gone on with" {
+    // `ctrl+x` waits for the `a` that gives a request the keys.
+    let h = hand(80, 24)
+    h.reads("one")
+    h.finds_left("\u{18}")
+    assert h.w.held.keys.is_empty()
+    h.reads("a")
+    assert h.draft() == "onea"
+    h.finds_left("2\n")
+    assert h.draft() == "onea2\n"
+    // In the read that a key of now ends, before any frame.
+    let cues = cellkit.Cues { left: .Some(h.ms) }
+    let _ = h.w.event(.Key { code: 'x', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 'x' }, "", h.now(), mut cues)
+    assert !h.w.held.keys.is_empty()
+    h.reads("a")
+    assert h.draft() == "onea2\na"
+    let v = hand(80, 24)
+    v.w.start_vim()
+    v.reads("one two")
+    v.reads("\u{1b}")
+    v.reads("0")
+    v.finds_left("d")
+    v.reads("w")
+    assert v.draft() == "one two" && v.w.is_normal()
+    // A whole command is one.
+    v.finds_left("dw")
+    assert v.draft() == "one "
+}
+
+test "editor: a Ctrl+C that it left unread clears no draft and is neither the first nor the second press to quit, and the next one is as ever (CHD-778)" {
+    for key in [CTRL_C, "\u{1b}[99;5u"] {
+        let h = hand(80, 24)
+        h.reads("a draft")
+        h.finds_left(key)
+        assert h.draft() == "a draft" && h.w.armed_until == 0 && !h.has_quit
+        // What came with it is typed.
+        h.finds_left("x${key}y")
+        assert h.draft() == "a draftxy"
+        h.reads(CTRL_C)
+        assert h.draft() == "" && h.w.armed_until == 0
+        h.finds_left(key)
+        assert h.w.armed_until == 0
+        h.reads(CTRL_C)
+        let until = h.w.armed_until
+        assert until != 0 && !h.has_quit
+        h.finds_left(key)
+        assert h.w.armed_until == until && !h.has_quit
+        h.reads(CTRL_C)
+        assert h.has_quit
+    }
+}
+
+/// A window that is back from an editor, where a SIGINT came `ago` ms before the next press. Without a frame, which takes no time here.
+fn Hand.interrupted(mut h: Hand, ago: u64) { let _ = h.hears([.Interrupted { at: h.ms + 1 - ago }]) }
+
+test "editor: a Ctrl+C less than 700 ms after the last SIGINT in the editor does nothing, and from then on all it does" {
+    for key in [CTRL_C, "\u{1b}[99;5u"] {
+        for (ago, is_heard) in [(0u64, false), (699, false), (700, true), (60_000, true)] {
+            let h = hand(80, 24)
+            h.pass(100_000)
+            h.reads("a draft")
+            h.interrupted(ago)
+            h.reads(key)
+            assert h.draft() == (if is_heard { "" } else { "a draft" }) && h.w.armed_until == 0
+            // Without a draft it is the first of the two that quit.
+            let empty = hand(80, 24)
+            empty.pass(100_000)
+            empty.interrupted(ago)
+            empty.reads(key)
+            assert (empty.w.armed_until != 0) == is_heard && !empty.has_quit
+        }
+    }
+    // Nothing was meant for the editor where none came.
+    let h = hand(80, 24)
+    h.reads("a draft$CTRL_G")
+    let _ = h.w.asked_editor()
+    h.w.edited(.Some("back"), "", h.now())
+    h.reads(CTRL_C)
+    assert h.draft() == ""
+}
+
+test "editor: the time runs from the SIGINT alone, whatever was pressed since, and the last of several counts" {
+    let h = hand(80, 24)
+    h.reads("a draft")
+    h.pass(5_000)
+    let from = h.ms
+    let _ = h.hears([.Interrupted { at: from - 500 }, .Interrupted { at: from }])
+    h.pass(300)
+    h.reads(CTRL_C)
+    h.pass(from + 698 - h.ms)
+    h.reads(CTRL_C)
+    assert h.ms == from + 699 && h.draft() == "a draft"
+    h.reads(CTRL_C)
+    assert h.draft() == ""
+    // Any other key does what it does.
+    let _ = h.hears([.Interrupted { at: h.ms }])
+    h.reads("x")
+    assert h.draft() == "x"
+}
+
+test "editor: in a turn and over a request such a Ctrl+C does nothing either, and one after it arms the quit" {
+    for has_box in [false, true] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.pass(5_000)
+        if has_box { h.asks(7, "Run") }
+        h.sent.clear()
+        h.interrupted(699)
+        h.reads(CTRL_C)
+        assert h.sent.is_empty() && h.w.app.sessions[0].waits.len() == (if has_box { 1u64 } else { 0 })
+        assert h.w.armed_until == 0
+        h.reads(CTRL_C)
+        assert h.w.armed_until != 0 && !h.has_quit
+    }
+}
+
+test "editor: a quit armed before it is not completed by such a Ctrl+C, nor taken back" {
+    let h = hand(80, 24)
+    h.pass(5_000)
+    h.reads(CTRL_C)
+    let until = h.w.armed_until
+    h.interrupted(100)
+    h.reads(CTRL_C)
+    assert until != 0 && h.w.armed_until == until && !h.has_quit
+}

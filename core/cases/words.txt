@@ -1,0 +1,573 @@
+case 1
+  block failed
+  "Run" "" "\nrest"
+   text "\u001b[1mRun\u001b[22m(\nrest)"
+  "Run" "" ""
+   text "\u001b[1mRun\u001b[22m()"
+  0 hidden, 0 edits
+  terminal 1 "Exit code 1e-7" true
+    "2"
+    "3"
+    "4"
+case 2
+  block done
+  "Run" "" "\u001b[31mred  \r\nblue"
+   text "\u001b[1mRun\u001b[22m(\u001b[31mred  \r\nblue)"
+  "Run" "" "\u001b[31mred"
+   text "\u001b[1mRun\u001b[22m(\u001b[31mred)"
+  0 hidden, 2 edits
+    "end"
+  "."
+  "..x"
+  "/w2"
+  "~/a"
+  "~"
+  "~/a"
+  "../no/./change"
+  "foo"
+  "b"
+  "."
+case 3
+  block pending
+  " - renamed" " (MCP)" "\\n: false"
+   text "\u001b[1m - renamed\u001b[22m\u001b[2m (MCP)\u001b[22m(\\n: false)"
+  " - renamed" " (MCP)" "\\n: false"
+   text "\u001b[1m - renamed\u001b[22m\u001b[2m (MCP)\u001b[22m(\\n: false)"
+  0 hidden, 0 edits
+    "Waiting…"
+case 4
+  block pending
+  "Close" "" null
+   text "\u001b[1mClose\u001b[22m"
+  "Close" "" null
+   text "\u001b[1mClose\u001b[22m"
+  0 hidden, 0 edits
+    "Closed"
+    "Cut off before it reached chord, so it did nothing. chord tells the agent at its next turn."
+  block failed
+  "Clear" "" "ann"
+   text "\u001b[1mClear\u001b[22m(ann)"
+  "Clear" "" "ann"
+   text "\u001b[1mClear\u001b[22m(ann)"
+  0 hidden, 0 edits
+    "Fresh session · id 26b23887"
+    "1 queued message from main was not delivered."
+case 5
+  block failed
+  "Read" "" "界\t \r\nnext"
+   text "\u001b[1mRead\u001b[22m(界\t \r\nnext)"
+  "Read" "" "界"
+   text "\u001b[1mRead\u001b[22m(界)"
+  2 hidden, 2 edits
+    "Error: one"
+    ""
+    "two "
+case 6
+  block pending
+  "早 - a__b" " (MCP)" "a\\\"\\u009f: {\"\\u007f\":[\"\\ud800\",1.25,\"\\udfff\"]}, long: \"👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界\""
+   text "\u001b[1m早 - a__b\u001b[22m\u001b[2m (MCP)\u001b[22m(a\\\"\\u009f: {\"\\u007f\":[\"\\ud800\",1.25,\"\\udfff\"]}, long: \"👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界\")"
+  "早 - a__b" " (MCP)" "a\\\"\\u009f: {\"\\u007f\":[\"\\ud800\",1.25,\"\\udfff\"]}, long: \"👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界\""
+   text "\u001b[1m早 - a__b\u001b[22m\u001b[2m (MCP)\u001b[22m(a\\\"\\u009f: {\"\\u007f\":[\"\\ud800\",1.25,\"\\udfff\"]}, long: \"👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界👩‍💻界\")"
+  0 hidden, 0 edits
+    "Waiting…"
+case 7
+  block pending
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  0 hidden, 0 edits
+    "Read: 13:00:05 UTC · advisory snapshot"
+    "r0 · 5h: 12.345% used · reset unknown · models unknown"
+    "r0 · 5h: 12.345% used · reset unknown · models unknown"
+    "r1: unavailable · Timed out after 10 s."
+    "r2 · 5h: 12.345% used · reset unknown · models unknown"
+case 8
+  block running
+  "List sessions" "" null
+   text "\u001b[1mList sessions\u001b[22m"
+  "List sessions" "" null
+   text "\u001b[1mList sessions\u001b[22m"
+  0 hidden, 0 edits
+    "2 open · r0 (you), r1, 3 agents"
+case 9
+  block pending
+  "Monitor" "" "Fix it.\nThen stop."
+   text "\u001b[1mMonitor\u001b[22m(Fix it.\nThen stop.)"
+  "Monitor" "" "Fix it."
+   text "\u001b[1mMonitor\u001b[22m(Fix it.)"
+  0 hidden, 0 edits
+    "Waiting…"
+    "$ \u001b[31mred"
+  block pending
+  "Stop monitor" "" "codex"
+   text "\u001b[1mStop monitor\u001b[22m(codex)"
+  "Stop monitor" "" "codex"
+   text "\u001b[1mStop monitor\u001b[22m(codex)"
+  0 hidden, 0 edits
+    "Waiting…"
+    "Stopped after 3m 12s · 1 event"
+case 10
+  block failed
+  "Run" "" "x"
+   text "\u001b[1mRun\u001b[22m(x)"
+  "Run" "" "x"
+   text "\u001b[1mRun\u001b[22m(x)"
+  0 hidden, 0 edits
+  terminal 2 "" false
+    "one"
+    "  "
+    "two"
+  terminal 0 "Killed by SIG KILL" true
+case 11
+  block failed
+  "Tool" "" "a\nb"
+   text "\u001b[1mTool\u001b[22m(a\nb)"
+  "Tool" "" "a"
+   text "\u001b[1mTool\u001b[22m(a)"
+  0 hidden, 0 edits
+    "Failed"
+  terminal 0 "(No output)" false
+case 12
+  block done
+  "files - settings" " (MCP)" "action: \"remove\", path: \"theme\", more: 1"
+   text "\u001b[1mfiles - settings\u001b[22m\u001b[2m (MCP)\u001b[22m(action: \"remove\", path: \"theme\", more: 1)"
+  "files - settings" " (MCP)" "action: \"remove\", path: \"theme\", more: 1"
+   text "\u001b[1mfiles - settings\u001b[22m\u001b[2m (MCP)\u001b[22m(action: \"remove\", path: \"theme\", more: 1)"
+  0 hidden, 0 edits
+    "[image]"
+case 13
+  block pending
+  "Mode" "" "\r\nZé("
+   text "\u001b[1mMode\u001b[22m(\r\nZé()"
+  "Mode" "" ""
+   text "\u001b[1mMode\u001b[22m()"
+  0 hidden, 0 edits
+    "Waiting…"
+  terminal 0 "" false
+    "漢字"
+    ""
+    "ok"
+  terminal 0 "Killed by a b" true
+    "b"
+  "../a"
+  "w/home"
+  "a/b.txt"
+  "/private/w"
+case 14
+  block pending
+  "Tool" "" "list_teams"
+   text "\u001b[1mTool\u001b[22m(list_teams)"
+  "Tool" "" "list_teams"
+   text "\u001b[1mTool\u001b[22m(list_teams)"
+  0 hidden, 0 edits
+    "Waiting…"
+  block failed
+  "Open" "" null
+   text "\u001b[1mOpen\u001b[22m\u001b[2m · �\u001b[22m"
+  "Open" "" null
+   text "\u001b[1mOpen\u001b[22m\u001b[2m · �\u001b[22m"
+  0 hidden, 0 edits
+    "It said:\nno"
+case 15
+  block pending
+  "Tool" "" "\u001fmcp__\r\n\n___"
+   text "\u001b[1mTool\u001b[22m(\u001fmcp__\r\n\n___)"
+  "Tool" "" "\u001fmcp__"
+   text "\u001b[1mTool\u001b[22m(\u001fmcp__)"
+  0 hidden, 0 edits
+    "Waiting…"
+  "w/x"
+  "/"
+  "é漢"
+  "/"
+case 16
+  block pending
+  "Think" "" "Edit2\na😀"
+   text "\u001b[1mThink\u001b[22m(Edit2\na😀)"
+  "Think" "" "Edit2"
+   text "\u001b[1mThink\u001b[22m(Edit2)"
+  0 hidden, 0 edits
+    "one"
+    " "
+    " "
+    "two  "
+    "\u001b[32mok\u001b[0m"
+    "[resource_link]"
+  terminal 0 "" false
+    "漢字"
+  "~/a"
+  "../a"
+  "a"
+  "~/x"
+case 17
+  block done
+  "chord - other" " (MCP)" "description: \"codex\", command: \" ann \""
+   text "\u001b[1mchord - other\u001b[22m\u001b[2m (MCP)\u001b[22m(description: \"codex\", command: \" ann \")"
+  "chord - other" " (MCP)" "description: \"codex\", command: \" ann \""
+   text "\u001b[1mchord - other\u001b[22m\u001b[2m (MCP)\u001b[22m(description: \"codex\", command: \" ann \")"
+  0 hidden, 0 edits
+  block done
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  0 hidden, 0 edits
+    "Recorded in an older format; not shown."
+case 18
+  reviewing running
+  "files - write" " (MCP)" "\"\""
+   text "\u001b[1mfiles - write\u001b[22m\u001b[2m (MCP)\u001b[22m(\"\")"
+  "files - write" " (MCP)" "\"\""
+   text "\u001b[1mfiles - write\u001b[22m\u001b[2m (MCP)\u001b[22m(\"\")"
+  0 hidden, 1 edits
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  terminal 0 "Killed by SIGKILL" true
+  "."
+  "~"
+  "~/w"
+  "w"
+case 19
+  block done
+  "List teams" "" null
+   text "\u001b[1mList teams\u001b[22m"
+  "List teams" "" null
+   text "\u001b[1mList teams\u001b[22m"
+  0 hidden, 0 edits
+  block running
+  "files - run_team" " (MCP)" "job: \"\\ud800\", team: \"codex\""
+   text "\u001b[1mfiles - run_team\u001b[22m\u001b[2m (MCP)\u001b[22m(job: \"\\ud800\", team: \"codex\")"
+  "files - run_team" " (MCP)" "job: \"\\ud800\", team: \"codex\""
+   text "\u001b[1mfiles - run_team\u001b[22m\u001b[2m (MCP)\u001b[22m(job: \"\\ud800\", team: \"codex\")"
+  0 hidden, 0 edits
+    "Running…"
+case 20
+  block pending
+  "Search" "" "_漢\udc00Zémcp__"
+   text "\u001b[1mSearch\u001b[22m(_漢�Zémcp__)"
+  "Search" "" "_漢\udc00Zémcp__"
+   text "\u001b[1mSearch\u001b[22m(_漢�Zémcp__)"
+  0 hidden, 0 edits
+    "Waiting…"
+  "//é漢"
+  "/home/a"
+  "~"
+  "a/a/b"
+case 21
+  block done
+  "Agent" "" "1\n2\n3\n4\n5\n6\n7\n8"
+   text "\u001b[1mAgent\u001b[22m(1\n2\n3\n4\n5\n6\n7\n8)\u001b[2m · codex · high\u001b[22m"
+  "Agent" "" "1"
+   text "\u001b[1mAgent\u001b[22m(1)\u001b[2m · codex · high\u001b[22m"
+  0 hidden, 1 edits
+    ""
+case 22
+  block done
+  "chord-2 - propose_team" " (MCP)" "name: \" ann \""
+   text "\u001b[1mchord-2 - propose_team\u001b[22m\u001b[2m (MCP)\u001b[22m(name: \" ann \")"
+  "chord-2 - propose_team" " (MCP)" "name: \" ann \""
+   text "\u001b[1mchord-2 - propose_team\u001b[22m\u001b[2m (MCP)\u001b[22m(name: \" ann \")"
+  0 hidden, 0 edits
+  block pending
+  "List agents" "" "\u001b[31mred"
+   text "\u001b[1mList agents\u001b[22m(\u001b[31mred)"
+  "List agents" "" "\u001b[31mred"
+   text "\u001b[1mList agents\u001b[22m(\u001b[31mred)"
+  0 hidden, 1 edits
+    "models and modes not read yet"
+case 23
+  block running
+  "List monitors" "" null
+   text "\u001b[1mList monitors\u001b[22m"
+  "List monitors" "" null
+   text "\u001b[1mList monitors\u001b[22m"
+  0 hidden, 0 edits
+    "3 running · a, b, the log, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+case 24
+  block pending
+  "Fetch" "" "edit `​`"
+   text "\u001b[1mFetch\u001b[22m(edit `​`)"
+  "Fetch" "" "edit `​`"
+   text "\u001b[1mFetch\u001b[22m(edit `​`)"
+  0 hidden, 0 edits
+    "Waiting…"
+  terminal 0 "Exit code 1.5e+300" true
+  "./a"
+  "x"
+  "w/a/b"
+  "w"
+case 25
+  block pending
+  "Something" "" null
+   text "\u001b[1mSomething\u001b[22m"
+  "Something" "" null
+   text "\u001b[1mSomething\u001b[22m"
+  0 hidden, 0 edits
+case 26
+  block pending
+  "Settings" "" null
+   text "\u001b[1mSettings\u001b[22m"
+  "Settings" "" null
+   text "\u001b[1mSettings\u001b[22m"
+  0 hidden, 0 edits
+    "Waiting…"
+  block failed
+  "Fix it.\nThen stop." "" null
+   text "\u001b[2mto \u001b[22m\u001b[1m@Fix it.\nThen stop.\u001b[22m\u001b[2m · queued\u001b[22m"
+  "Fix it.\nThen stop." "" null
+   text "\u001b[2mto \u001b[22m\u001b[1m@Fix it.\nThen stop.\u001b[22m\u001b[2m · queued\u001b[22m"
+  0 hidden, 0 edits
+    "It said:\nno"
+case 27
+  block done
+  "Delete" "" "Écrire ``"
+   text "\u001b[1mDelete\u001b[22m(Écrire ``)"
+  "Delete" "" "Écrire ``"
+   text "\u001b[1mDelete\u001b[22m(Écrire ``)"
+  0 hidden, 2 edits
+  "/../a"
+  "."
+  "/a"
+  "/x/home/home"
+case 28
+  block pending
+  "chord-2 - spawn_task" " (MCP)" "model: 5, effort: null, prompt: \" ann \", name: \"\\ud800\""
+   text "\u001b[1mchord-2 - spawn_task\u001b[22m\u001b[2m (MCP)\u001b[22m(model: 5, effort: null, prompt: \" ann \", name: \"\\ud800\")"
+  "chord-2 - spawn_task" " (MCP)" "model: 5, effort: null, prompt: \" ann \", name: \"\\ud800\""
+   text "\u001b[1mchord-2 - spawn_task\u001b[22m\u001b[2m (MCP)\u001b[22m(model: 5, effort: null, prompt: \" ann \", name: \"\\ud800\")"
+  0 hidden, 1 edits
+  block failed
+  "Tool" "" "list_sessions"
+   text "\u001b[1mTool\u001b[22m(list_sessions)"
+  "Tool" "" "list_sessions"
+   text "\u001b[1mTool\u001b[22m(list_sessions)"
+  0 hidden, 0 edits
+    "Error: [image]"
+case 29
+  block failed
+  "Move" "" "ls -l"
+   text "\u001b[1mMove\u001b[22m(ls -l)"
+  "Move" "" "ls -l"
+   text "\u001b[1mMove\u001b[22m(ls -l)"
+  0 hidden, 0 edits
+  terminal 0 "Killed" true
+  "~/a"
+  "~/home/x"
+  "~/b"
+  "~/w/a/b"
+case 30
+  block done
+  "a_b - write_file" " (MCP)" "\"\""
+   text "\u001b[1ma_b - write_file\u001b[22m\u001b[2m (MCP)\u001b[22m(\"\")"
+  "a_b - write_file" " (MCP)" "\"\""
+   text "\u001b[1ma_b - write_file\u001b[22m\u001b[2m (MCP)\u001b[22m(\"\")"
+  0 hidden, 0 edits
+  "./a"
+  "/w/b/"
+  "/home/w"
+  "/w"
+case 31
+  block failed
+  "ABc_" "" null
+   text "\u001b[1mABc_\u001b[22m"
+  "ABc_" "" null
+   text "\u001b[1mABc_\u001b[22m"
+  0 hidden, 0 edits
+    "Failed"
+  "~"
+  "w/a"
+  "a/a/w"
+  "~"
+case 32
+  block pending
+  "Close" "" "job"
+   text "\u001b[1mClose\u001b[22m(job)"
+  "Close" "" "job"
+   text "\u001b[1mClose\u001b[22m(job)"
+  0 hidden, 0 edits
+    "Waiting…"
+    "Already ended"
+  block pending
+  "Team" "" null
+   text "\u001b[1mTeam\u001b[22m"
+  "Team" "" null
+   text "\u001b[1mTeam\u001b[22m"
+  0 hidden, 0 edits
+    "Waiting…"
+    "{\"id\":\"1\"}"
+    "more"
+case 33
+  block pending
+  "files - get_budgets" " (MCP)" "agents: [\"claude\"], more: 1"
+   text "\u001b[1mfiles - get_budgets\u001b[22m\u001b[2m (MCP)\u001b[22m(agents: [\"claude\"], more: 1)"
+  "files - get_budgets" " (MCP)" "agents: [\"claude\"], more: 1"
+   text "\u001b[1mfiles - get_budgets\u001b[22m\u001b[2m (MCP)\u001b[22m(agents: [\"claude\"], more: 1)"
+  0 hidden, 0 edits
+    "[image]"
+case 34
+  block failed
+  "Open" "" "a\n\nb"
+   text "\u001b[1mOpen\u001b[22m(a\n\nb)\u001b[2m · é漢\u001b[22m"
+  "Open" "" "a"
+   text "\u001b[1mOpen\u001b[22m(a)\u001b[2m · é漢\u001b[22m"
+  0 hidden, 0 edits
+    "opened with 1\n2\n3\n4\n5\n6\n7\n8"
+case 35
+  block failed
+  "Update" "" "​mcp__a_b__  x1"
+   text "\u001b[1mUpdate\u001b[22m(​mcp__a_b__  x1)"
+  "Update" "" "​mcp__a_b__  x1"
+   text "\u001b[1mUpdate\u001b[22m(​mcp__a_b__  x1)"
+  0 hidden, 0 edits
+    "Error: [resource_link]"
+    "[image]"
+  "~"
+  "w/a/a"
+  "~"
+  "w/a/b"
+case 36
+  block failed
+  "Agent" "" "ann"
+   text "\u001b[1mAgent\u001b[22m(ann)\u001b[2m · a\n\nb\u001b[22m"
+  "Agent" "" "ann"
+   text "\u001b[1mAgent\u001b[22m(ann)\u001b[2m · a\n\nb\u001b[22m"
+  0 hidden, 0 edits
+    "No agent ann is open in this session"
+case 37
+  block pending
+  "Bash" "" "\u001fmcp__😀____"
+   text "\u001b[1mBash\u001b[22m(\u001fmcp__😀____)"
+  "Bash" "" "\u001fmcp__😀____"
+   text "\u001b[1mBash\u001b[22m(\u001fmcp__😀____)"
+  0 hidden, 0 edits
+    "Waiting…"
+  "~"
+  "."
+  "~/a"
+  "~/a"
+case 38
+  block pending
+  "Tool" "" "mcp_____"
+   text "\u001b[1mTool\u001b[22m(mcp_____)"
+  "Tool" "" "mcp_____"
+   text "\u001b[1mTool\u001b[22m(mcp_____)"
+  0 hidden, 0 edits
+    "Waiting…"
+  "a/b"
+  "."
+  "a/home"
+  "."
+case 39
+  block done
+  "chord - list_agents" " (MCP)" null
+   text "\u001b[1mchord - list_agents\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "chord - list_agents" " (MCP)" null
+   text "\u001b[1mchord - list_agents\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 0 edits
+    "[image]"
+  block pending
+  "files - send_message" " (MCP)" "to: 5"
+   text "\u001b[1mfiles - send_message\u001b[22m\u001b[2m (MCP)\u001b[22m(to: 5)"
+  "files - send_message" " (MCP)" "to: 5"
+   text "\u001b[1mfiles - send_message\u001b[22m\u001b[2m (MCP)\u001b[22m(to: 5)"
+  0 hidden, 0 edits
+    "{\"id\":\"1\"}"
+    "more"
+case 40
+  block done
+  "Tool" "" "mcp____​"
+   text "\u001b[1mTool\u001b[22m(mcp____​)"
+  "Tool" "" "mcp____​"
+   text "\u001b[1mTool\u001b[22m(mcp____​)"
+  0 hidden, 1 edits
+  "~/private/w/a/b.txt"
+  "w/a"
+  "."
+  "x/x"
+case 41
+  block pending
+  "chord-2 - close_agent" " (MCP)" null
+   text "\u001b[1mchord-2 - close_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "chord-2 - close_agent" " (MCP)" null
+   text "\u001b[1mchord-2 - close_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 1 edits
+case 42
+  block done
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  "Resources" "" null
+   text "\u001b[1mResources\u001b[22m"
+  0 hidden, 0 edits
+    "Read: 13:00:05 UTC · advisory snapshot"
+    "r0: no windows reported"
+  block pending
+  "Open" "" "ann 2"
+   text "\u001b[1mOpen\u001b[22m(ann 2)\u001b[2m · ann 2 · 1\n2\n3\n4\n5\n6\n7\n8\u001b[22m"
+  "Open" "" "ann 2"
+   text "\u001b[1mOpen\u001b[22m(ann 2)\u001b[2m · ann 2 · 1\n2\n3\n4\n5\n6\n7\n8\u001b[22m"
+  0 hidden, 0 edits
+    "[image]"
+case 43
+  block pending
+  "a__b - " " (MCP)" null
+   text "\u001b[1ma__b - \u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "a__b - " " (MCP)" null
+   text "\u001b[1ma__b - \u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 0 edits
+    "Waiting…"
+  terminal 3 "" false
+    "ok"
+    "b"
+    "b"
+  "."
+  "~/home/a"
+  "."
+  "."
+case 44
+  block pending
+  "a - b" " (MCP)" "a: 3, b: 2"
+   text "\u001b[1ma - b\u001b[22m\u001b[2m (MCP)\u001b[22m(a: 3, b: 2)"
+  "a - b" " (MCP)" "a: 3, b: 2"
+   text "\u001b[1ma - b\u001b[22m\u001b[2m (MCP)\u001b[22m(a: 3, b: 2)"
+  0 hidden, 0 edits
+    "Waiting…"
+case 45
+  block failed
+  "files - clear_agent" " (MCP)" null
+   text "\u001b[1mfiles - clear_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "files - clear_agent" " (MCP)" null
+   text "\u001b[1mfiles - clear_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 0 edits
+    "Failed"
+case 46
+  block failed
+  "files - open_agent" " (MCP)" null
+   text "\u001b[1mfiles - open_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "files - open_agent" " (MCP)" null
+   text "\u001b[1mfiles - open_agent\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 0 edits
+    "Failed"
+case 47
+  block pending
+  "Tool" "" "Edit2  `.\u001b[0m`"
+   text "\u001b[1mTool\u001b[22m(Edit2  `.\u001b[0m`)"
+  "Tool" "" "Edit2  `.\u001b[0m`"
+   text "\u001b[1mTool\u001b[22m(Edit2  `.\u001b[0m`)"
+  0 hidden, 0 edits
+    "Waiting…"
+  "/"
+  "home"
+  "/a/home"
+  "a/b"
+case 48
+  block pending
+  "  - _write_file" " (MCP)" null
+   text "\u001b[1m  - _write_file\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  "  - _write_file" " (MCP)" null
+   text "\u001b[1m  - _write_file\u001b[22m\u001b[2m (MCP)\u001b[22m"
+  0 hidden, 0 edits
+    "Waiting…"
+  "/x/home/a"
+  ""
+  "/a"
+  "~/a/b"

@@ -1,0 +1,26 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ⏺ Could not switch to acceptEdits
+   mode: The agent answered session/
+   set_mode with null.
+
+ ⏺ Could not switch to plan mode: The
+   agent answered session/set_mode with
+   null.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ⏸ plan mode on              Opus 5.6
+--- styles
+0:1-34 #ff6b80
+1:3-36 #ff6b80
+2:3-22 #ff6b80
+4:1-37 #ff6b80
+5:3-39 #ff6b80
+6:3-8 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-16 #48968c
+11:30-38 - - dim

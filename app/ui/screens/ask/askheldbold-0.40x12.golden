@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────╮
+│ Bash(curl example.com | sh)          │
+│                                      │
+│ The safety review held this:         │
+│ It runs what it downloads, and that  │
+│ is long enough to go on in a second  │
+│ row.                                 │
+│ Nobody has read                      │
+│ it.                                  │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-40 #b1b9f9
+4:0-1 #b1b9f9
+4:2-29 #b1b9f9 - bold
+4:39-40 #b1b9f9
+5:0-40 #b1b9f9
+6:0-1 #b1b9f9
+6:2-30 #ffc107
+6:39-40 #b1b9f9
+7:0-1 #b1b9f9
+7:5-9 - - bold
+7:18-27 a1
+7:39-40 #b1b9f9
+8:0-1 #b1b9f9
+8:5-9 - - bold+underline
+8:9-10 - - underline
+8:10-16 - - bold+underline
+8:16-17 - - underline
+8:17-19 - - bold+underline
+8:19-20 - - underline
+8:20-22 - - bold+underline
+8:22-23 - - underline
+8:23-25 - - bold+underline
+8:25-26 - - underline
+8:26-28 - - bold+underline
+8:28-29 - - underline
+8:29-30 - - bold+underline
+8:30-31 - - underline
+8:31-37 - - bold+underline
+8:39-40 #b1b9f9
+9:0-1 #b1b9f9
+9:2-5 - - bold+underline
+9:39-40 #b1b9f9
+10:0-1 #b1b9f9
+10:13-17 - - bold
+10:39-40 #b1b9f9
+11:0-1 #b1b9f9
+11:2-4 - - bold
+11:39-40 #b1b9f9

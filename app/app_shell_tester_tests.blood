@@ -1,0 +1,36 @@
+namespace chord.app
+
+test "two sessions keep their own commands across an agent exit and a late shell reply" {
+    let a = App.new(chord.host.Environment {})
+    let now = chord.session.Now { ms: 1, wall: 1 }
+    for id in [1u64, 2] {
+        assert a.open(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w$id" }, now) == id
+    }
+    a.out = []
+    for id in [1u64, 2] {
+        assert a.want(id, .Run { command: "echo $id" }, now)
+        if a.out[id - 1] is .Run { proc, program } {
+            assert proc == id + 2 && program.cwd == "/w$id"
+        } else { assert false }
+    }
+    a.out = []
+    a.heard(.Gone { proc: 1, exit: .Code { code: 9 }, words: chord.host.Words {} }, now)
+    assert a.out.is_empty()
+    a.heard(.Refused { proc: 4, why: "missing" }, now)
+    assert a.want(2, .Run { command: "echo again" }, now)
+    a.heard(.Printed { proc: 4, is_error: false, text: "late" }, now)
+    a.heard(.Ran { proc: 4, code: .Some(0), is_stopped: false }, now)
+    a.heard(.Printed { proc: 3, is_error: false, text: "one" }, now)
+    a.heard(.Ran { proc: 3, code: .Some(7), is_stopped: false }, now)
+    assert a.sessions[0].shell.is_none() && a.sessions[1].shell.is_some()
+    assert a.want(2, .StopRun, now)
+    assert a.out.len() == 2
+    if a.out[1] is .Stop { proc } { assert proc == 5 } else { assert false }
+    a.heard(.Ran { proc: 5, code: .None, is_stopped: true }, now)
+    let runs: Vec<chord.transcript.ShellRun> = []
+    for s in a.sessions { for e in s.transcript.entries { if e.body is .Shell { run } { runs.push(run.clone()) } } }
+    assert runs.len() == 3
+    assert runs[0].out == "one" && runs[0].code == .Some(7)
+    assert runs[1].error == .Some("missing")
+    assert runs[2].out.is_empty() && runs[2].is_stopped
+}

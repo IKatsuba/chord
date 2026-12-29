@@ -1,0 +1,69 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   paragraph 13
+
+   paragraph 14
+
+   paragraph 15
+
+   paragraph 16
+
+   paragraph 17
+
+   paragraph 18
+
+   paragraph 19
+
+   paragraph 20
+
+   paragraph 21
+
+   paragraph 22
+
+   paragraph 23
+
+   paragraph 24
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /clear    Start a new session with an empty transcript
+  /compact  Free up context
+  /config   Change the agent's settings for this session, such as effort
+  /context  Show how full the agent's context window is
+  /cost     Show the tokens and cost this session has spent
+  /effort   Change the agent's effort for this session
+  /exit     Quit chord
+  /fast     Turn the agent's fast mode on or off for this session
+  /fork     Fork the conversation into a new agent
+  /help     Show keyboard shortcuts
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › /                                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  sent 254 chars to the terminal's clipboard
+--- styles
+2:3-15 - p66
+4:3-15 - p66
+6:3-15 - p66
+8:3-15 - p66
+10:3-15 - p66
+12:3-15 - p66
+14:3-15 - p66
+16:3-15 - p66
+18:3-15 - p66
+20:3-15 - p66
+22:3-15 - p66
+24:1-119 - - dim
+25:2-56 #b1b9f9
+26:2-27 - - dim
+27:2-72 - - dim
+28:2-55 - - dim
+29:2-59 - - dim
+30:2-54 - - dim
+31:2-22 - - dim
+32:2-65 - - dim
+33:2-50 - - dim
+34:2-35 - - dim
+36:0-120 p244
+37:0-1 p244
+37:4-5 - p66
+37:119-120 p244
+38:0-120 p244

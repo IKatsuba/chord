@@ -1,0 +1,729 @@
+namespace chord.host
+
+/// What the thread did at the end, and how long after `from` each came.
+priv fn acts(from: u64) -> (Vec<str>, Vec<u64>) needs { Endings } {
+    let (done, ms): (Vec<str>, Vec<u64>) = ([], [])
+    for (what, at) in Endings.acts() {
+        done.push(what.clone())
+        ms.push((at - from) / MS)
+    }
+    (move done, move ms)
+}
+
+/// Short times: everything 1500 ms, the SIGHUP 600 ms.
+const SHORT: Limits = Limits { all: 1500 * MS, hangup: 600 * MS, raise: 100 * MS }
+
+priv fn told(link: Link, want: FromIo) -> bool {
+    loop {
+        let is_here = false
+        for each in link.next() { if each == want { is_here = true } }
+        link.handled()
+        if is_here { return true }
+    }
+}
+
+priv fn signalled(link: Link, signal: i32) needs { Endings } {
+    Endings.raise(signal)
+    link.wake()
+}
+
+@tag("clock")
+test "leave: a quit ends with 0 once main is done, and leaves the terminal to it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Terminal { modes: Termios { iflag: 7 } })
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            std.sys.Clock.sleep(std.time.millis(200))
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 0"]
+        assert ms[0] >= 200 && ms[0] < 400
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a failure of main's, or of its last writes, ends with 1" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Failure })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 1"]
+        assert ms[0] >= 0 && ms[0] < 200
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a flush that failed ends with 1" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: true })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 1"]
+        assert ms[0] >= 0 && ms[0] < 200
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a main that never comes back is cut off, and the terminal put back" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Terminal { modes: Termios { iflag: 7 } })
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["put back 7", "exit 1"]
+        assert ms[1] >= 1500 && ms[1] < 1700
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a main stuck before its last word is cut off too, its agents with it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: sh("trap '' TERM; while :; do echo y; done") })
+            // Says nothing, so that only the signal of the end can end it.
+            link.ask(.Start { proc: 2, program: sh("trap '' TERM; while :; do sleep 0.1; done") })
+            std.sys.Clock.sleep(std.time.millis(100))
+            from = std.perf.now_ns()
+            signalled(link, 15)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] >= 1500 && ms[0] < 1700
+        assert Faults.account().pids.len() == 2
+        for pid in Faults.account().pids { assert !is_there(0 - pid) }
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: without a poller a TERM still decides at the cutoff" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        provide { Blinded(0) } {
+            let link = Link.open()
+            let from: u64 = 0
+            scope {
+                let t = fork { serve(link, -1, SHORT) }
+                assert first(link) == .Failed
+                from = std.perf.now_ns()
+                std.sys.Clock.sleep(std.time.millis(200))
+                signalled(link, 15)
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+            let (did, ms) = acts(from)
+            assert did == ["die 15", "exit 143"]
+            assert ms[0] >= 1200 && ms[0] < 1700
+            assert Faults.account().open.is_empty()
+        }
+    }
+}
+
+@tag("clock")
+test "leave: the first signal decides, the date does not move" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits { raise: 100 * MS }) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: sh("trap '' TERM; while :; do sleep 1; done") })
+            std.sys.Clock.sleep(std.time.millis(200))
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            std.sys.Clock.sleep(std.time.millis(500))
+            signalled(link, 15)
+            std.sys.Clock.sleep(std.time.millis(300))
+            signalled(link, 2)
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] >= 3900 && ms[0] < 4800
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a raise that does nothing is followed by the same number as a status" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            signalled(link, 1)
+            assert told(link, .Leaving)
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 1", "exit 129"]
+        assert ms[1] >= 100 && ms[1] < 400
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a lost terminal waits for its SIGHUP, and dies by it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Loss })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.sys.Clock.sleep(std.time.millis(200))
+            signalled(link, 1)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 1", "exit 129"]
+        assert ms[0] >= 200 && ms[0] < 400
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a lost terminal and a TERM: the signal decides" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Loss })
+            signalled(link, 15)
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] >= 0 && ms[0] < 200
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a lost terminal without a signal ends with 0 after the wait" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Loss })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 0"]
+        assert ms[0] >= 600 && ms[0] < 800
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a cutoff inside the wait for SIGHUP is a forced end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Terminal { modes: Termios { iflag: 7 } })
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Loss })
+            assert told(link, .Done)
+            std.sys.Clock.sleep(std.time.millis(1200))
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["put back 7", "exit 1"]
+        assert ms[1] >= 1500 && ms[1] < 1700
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a signal while main flushes decides" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            std.sys.Clock.sleep(std.time.millis(200))
+            signalled(link, 2)
+            std.sys.Clock.sleep(std.time.millis(200))
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 2", "exit 130"]
+        assert ms[0] >= 400 && ms[0] < 600
+        assert Faults.account().open.is_empty()
+    }
+}
+
+@tag("clock")
+test "leave: a signal while main flushes decides without a poller too" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        provide { Blinded(0) } {
+            let link = Link.open()
+            let from: u64 = 0
+            scope {
+                let t = fork { serve(link, -1, SHORT) }
+                assert first(link) == .Failed
+                from = std.perf.now_ns()
+                link.ask(.Leave { why: .Quit })
+                assert told(link, .Done)
+                std.sys.Clock.sleep(std.time.millis(200))
+                signalled(link, 2)
+                std.sys.Clock.sleep(std.time.millis(200))
+                link.ask(.Flushed { has_failed: false })
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+            let (did, ms) = acts(from)
+            assert did == ["die 2", "exit 130"]
+            assert ms[0] >= 400 && ms[0] < 600
+            assert Faults.account().open.is_empty()
+        }
+    }
+}
+
+test "leave: a signal from before the thread is told with Up" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        Endings.raise(15)
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            from = std.perf.now_ns()
+            assert link.next() == [.Up, .Leaving]
+            link.handled()
+            link.ask(.Leave { why: .Quit })
+            assert told(link, .Done)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 15", "exit 143"]
+        assert Faults.account().open.is_empty()
+    }
+}
+
+priv fn run_held(step: std.sync.Atomic<u64>) needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let from: u64 = 0
+    let seen: Vec<Seen> = []
+    provide { Held(step) } { scope {
+        let t = fork { serve(link, -1, SHORT) }
+        assert first(link) == .Up
+        link.ask(.Start { proc: 1, program: sh("exec cat") })
+        reached(step, 1)
+        from = std.perf.now_ns()
+        Endings.raise(15)
+        link.ask(.Start { proc: 2, program: sh("exit 0") })
+        step.store(2, .Release)
+        seen = heard(link, 2)
+        link.ask(.Leave { why: .Quit })
+        until_done(link)
+        link.ask(.Flushed { has_failed: false })
+        std.tasks.Task.join_ok(move t)
+    } }
+    Link.close(move link)
+    let is_clean = all_gone()
+    let (did, ms) = acts(from)
+    assert is_clean
+    assert seen[0].exit == code(0)
+    assert seen[1].refused == "cannot start sh: chord is leaving"
+    assert did == ["die 15", "exit 143"]
+    assert Faults.account().pids.len() == 1
+    assert Faults.account().open.is_empty()
+}
+
+test "leave: a signal during a start refuses the next, though both were asked for before" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_held(std.sync.Atomic.new(0)) }
+}
+
+priv fn run_dimmed(step: std.sync.Atomic<u64>) needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let from: u64 = 0
+    let news: Vec<FromIo> = []
+    provide { Dimmed(step) } { scope {
+        let t = fork { serve(link, -1, SHORT) }
+        assert first(link) == .Up
+        step.store(1, .Release)
+        link.wake()
+        reached(step, 2)
+        from = std.perf.now_ns()
+        link.ask(.Start { proc: 1, program: sh("exit 0") })
+        step.store(3, .Release)
+        while news.len() < 2 {
+            news.append_move(link.next())
+            link.handled()
+        }
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    } }
+    Link.close(move link)
+    let is_clean = all_gone()
+    let (did, ms) = acts(from)
+    assert is_clean
+    assert news == [.Failed, .Refused { proc: 1, why: "cannot start sh: chord is leaving" }]
+    assert did == ["exit 1"]
+    assert Faults.account().pids.is_empty()
+    assert Faults.account().open.is_empty()
+}
+
+test "leave: a start asked for while the poller fails is refused" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_dimmed(std.sync.Atomic.new(0)) }
+}
+
+/// An agent whose reaping fails while chord leaves, until `wait` is over; then all is well again.
+priv fn run_unreaped(call: str, want: str) needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let from: u64 = 0
+    let told_of = ""
+    scope {
+        let t = fork { serve(link, -1, Limits {}) }
+        assert first(link) == .Up
+        link.ask(.Start { proc: 1, program: sh("exec cat") })
+        std.sys.Clock.sleep(std.time.millis(100))
+        Faults.break_calls([call.clone()])
+        from = std.perf.now_ns()
+        link.ask(.Leave { why: .Quit })
+        let is_done = false
+        while !is_done {
+            for each in link.next() {
+                match each {
+                    .Stuck { why, .. } => told_of = "stuck: $why",
+                    .Gone { exit, .. } => if exit is .Unknown { why } { told_of = "unknown: $why" },
+                    .Done => is_done = true,
+                    _ => {},
+                }
+            }
+            link.handled()
+        }
+        Faults.break_calls([])
+        // The slot goes before the flush.
+        all_reaped(1)
+        std.sys.Clock.sleep(std.time.millis(50))
+        link.ask(.Flushed { has_failed: false })
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    let is_clean = all_gone()
+    let (did, ms) = acts(from)
+    assert is_clean
+    assert told_of == want
+    assert did == ["exit 1"]
+    let a = Faults.account()
+    assert a.late_kills == 0
+    assert a.open.is_empty()
+}
+
+test "leave: an end told as not confirmed is a failure, though it is confirmed before the flush" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unreaped("reap", "stuck: it cannot be reaped: Invalid argument") }
+}
+
+test "leave: an exit nobody can tell of any more is a failure, and its number is let alone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unreaped("lost", "unknown: No child processes") }
+}
+
+test "leave: the same when it is the look for the exit that finds no child" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unreaped("unseen", "unknown: No child processes") }
+}
+
+@tag("clock")
+test "leave: a signal refused while chord leaves is a failure, though a later one is taken" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: sh("(trap '' TERM; while :; do sleep 0.1; done) & while :; do sleep 0.1; done") })
+            std.sys.Clock.sleep(std.time.millis(100))
+            Faults.break_calls(["group"])
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            std.sys.Clock.sleep(std.time.millis(2300))
+            Faults.break_calls([])
+            until_done(link)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 1"]
+        assert ms[0] >= 2300 && ms[0] < 3000
+    }
+}
+
+test "leave: a trouble that was over before chord left is no failure" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            Faults.break_calls(["lost"])
+            link.ask(.Start { proc: 1, program: sh("exit 0") })
+            let _ = heard(link, 1)
+            from = std.perf.now_ns()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["exit 0"]
+    }
+}
+
+@tag("clock")
+test "leave: signals without end do not move the date" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            Endings.flood()
+            link.wake()
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        assert did == ["die 2", "exit 130"]
+        assert ms[0] >= 1500 && ms[0] < 1700
+    }
+}
+
+@tag("clock")
+test "leave: what main asks without end does not move the date" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, Slow, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            Endings.raise(15)
+            for _ in 0..3000 { link.ask(.Stop { proc: 1 }) }
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] >= 1500 && ms[0] < 1700
+    }
+}
+
+@tag("clock")
+test "leave: a signal that comes with the last kill decides, though the first look is interrupted" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, Struck, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: sh("trap '' TERM; while :; do sleep 0.1; done") })
+            std.sys.Clock.sleep(std.time.millis(100))
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert is_clean
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] >= 1500 && ms[0] < 1700
+    }
+}
+
+@tag("clock")
+test "leave: an end that cannot be confirmed ends with 1, and not before it is told" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: sh("exec sleep 1000") })
+            std.sys.Clock.sleep(std.time.millis(100))
+            Faults.break_calls(["kill"])
+            from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            link.ask(.Flushed { has_failed: false })
+            assert told(link, .Done)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        // Still there, as chord was told; now it goes.
+        let is_clean = all_gone()
+        let (did, ms) = acts(from)
+        assert !is_clean
+        assert did == ["exit 1"]
+        assert ms[0] >= 5900 && ms[0] < 6900
+        assert Faults.account().open.is_empty()
+    }
+}
+
+priv fn run_heeded(step: std.sync.Atomic<u64>) needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let (told, after): (Vec<FromIo>, Vec<FromIo>) = ([], [])
+    let (is_known, is_quiet) = (false, false)
+    // Without these it would be shown of nothing: `reached` gives up after a while.
+    let (is_read, is_reaped) = (false, false)
+    provide { Heeded(step) } { scope {
+        let t = fork { serve(link, -1, Limits {}) }
+        assert first(link) == .Up
+        // It ends as its stdin does, and says so.
+        link.ask(.Start { proc: 1, program: sh("echo one; read a; echo two; read b; echo last") })
+        assert link.next() == [.Lines { proc: 1, lines: ["one"] }]
+        // That batch is not given back yet: what comes now waits with the thread.
+        link.ask(.Write { proc: 1, line: "go\n" })
+        reached(step, 1)
+        is_read = step.load(.Acquire) >= 1
+        signalled(link, 15)
+        told = link.next_within(.Some(10_000))
+        is_known = link.leaves()
+        // The agent is over by then, and main has still not heard of it.
+        reached(step, 2)
+        is_reaped = step.load(.Acquire) >= 2
+        is_quiet = link.next_within(.Some(0)).is_empty()
+        link.handled()
+        while !after.any({ each => each is .Gone { .. } }) {
+            after.append_move(link.next())
+            link.handled()
+        }
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    } }
+    Link.close(move link)
+    assert all_gone()
+    assert is_read && is_reaped
+    assert is_known && told == [.Lines { proc: 1, lines: ["two"] }, .Leaving]
+    assert is_quiet && after[0] == .Lines { proc: 1, lines: ["last"] }
+    assert Faults.account().open.is_empty()
+}
+
+test "leave: that chord leaves is told before any agent is stopped, with what came till then, and waits for no batch that main still has" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_heeded(std.sync.Atomic.new(0)) }
+}
+
+/// The numbers are those of `stty -g`, before `stty raw -echo` and after it, on a terminal that nobody has set up.
+test "leave: a terminal is made raw as stty makes it, and its characters and speeds are left alone" {
+    let was = if std.os.linux() { Termios { iflag: 0x500, oflag: 0x5, cflag: 0xBF, lflag: 0x8A3B, line: 0, ispeed: 15, ospeed: 15 } } else { Termios { iflag: 0x2B02, oflag: 0x3, cflag: 0x4B00, lflag: 0x5CB, ispeed: 9600, ospeed: 9600 } }
+    for i in 0..32 { was.cc[i] = i.to_u8() + 1 }
+    let raw = was.raw()
+    assert (raw.iflag, raw.oflag, raw.cflag, raw.lflag) == (if std.os.linux() { (0u64, 0x4u64, 0xBFu64, 0x8A30u64) } else { (0x801u64, 0x2u64, 0x4B00u64, 0x41u64) })
+    assert (raw.cc[VMIN], raw.cc[VTIME]) == (1, 0) && raw.ispeed == was.ispeed && raw.ospeed == was.ospeed
+    for i in 0..32 { assert i == VMIN || i == VTIME || raw.cc[i] == was.cc[i] }
+}

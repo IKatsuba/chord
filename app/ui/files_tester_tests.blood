@@ -1,0 +1,149 @@
+namespace chord.ui
+
+priv fn Hand.list_request(mut h: Hand) -> u64 {
+    for each in std.mem.replace(mut h.w.app.finds, []) {
+        if each is .List { id, .. } { return id }
+    }
+    0
+}
+
+priv fn Hand.search_request(mut h: Hand) -> u64 {
+    let last: u64 = 0
+    for each in std.mem.replace(mut h.w.app.finds, []) {
+        if each is .Match { number, .. } { last = number }
+    }
+    last
+}
+
+test "Esc before the first list leaves the walk alone and a failed refresh keeps the last list" {
+    let h = hand(80, 24)
+    h.reads("@")
+    let first = h.list_request()
+    assert first != 0
+    h.reads(ESC)
+    assert h.w.app.finds.is_empty()
+    let _ = h.hears([.NotListed { id: first }])
+    h.reads("\t")
+    assert h.draft() == "@" && !h.w.is_finding()
+    h.reads("$CTRL_C@")
+    let next = h.list_request()
+    assert next > first
+    h.reads(ESC)
+    let _ = h.hears([.Listed { id: next, files: ["a b.md"] }])
+    assert h.shows("a b.md") && h.w.is_finding()
+    h.reads("$CTRL_C@")
+    let again = h.list_request()
+    assert again > next
+    let _ = h.hears([.NotListed { id: again }])
+    assert h.shows("a b.md") && h.w.is_finding()
+    h.reads("\t")
+    assert h.draft() == "@\"a b.md\" " && h.prompts().is_empty()
+}
+
+test "editing, moving the caret or dismissing the list cancels both waiting keys" {
+    for key in ["\r", "\t"] {
+        for edit in ["b", "\u{1b}[D", ESC] {
+            let h = hand(120, 40)
+            h.reads("@")
+            let id = h.list_request()
+            let _ = h.hears([.Listed { id, files: ["a.txt", "ab.txt"] }])
+            h.reads("a")
+            let number = h.search_request()
+            assert number != 0
+            h.reads(key)
+            assert h.draft() == "@a"
+            h.reads(edit)
+            let next = h.search_request()
+            let _ = h.hears([.Matched { id, number, files: ["a.txt"] }])
+            if edit == "b" {
+                assert next > number
+                let _ = h.hears([.Matched { id, number: next, files: ["ab.txt"] }])
+                assert h.draft() == "@ab" && h.shows("ab.txt")
+            } else {
+                assert h.draft() == "@a"
+                if edit == ESC { assert !h.w.is_finding() } else { assert h.w.draft.caret() == 1 }
+            }
+            assert h.prompts().is_empty() && h.w.app.sessions[0].prompts == 0
+        }
+    }
+}
+
+test "a pending Enter or Tab is forgotten when no list row fits, even after room returns" {
+    for key in ["\r", "\t"] {
+        for restore in [true, false] {
+            let h = hand(80, 24)
+            h.reads("@")
+            let id = h.list_request()
+            let _ = h.hears([.Listed { id, files: ["a.txt"] }])
+            h.reads("a")
+            let number = h.search_request()
+            assert number != 0
+            h.reads(key)
+            h.a.resize(80, 6)
+            h.frame()
+            assert !h.w.is_finding() && h.shows("not enough space")
+            if restore { h.a.resize(80, 24); h.frame() }
+            let _ = h.hears([.Matched { id, number, files: ["a.txt"] }])
+            if !restore { h.a.resize(80, 24); h.frame() }
+            assert h.draft() == "@a" && h.shows("a.txt") && h.w.is_finding()
+            h.reads(key)
+            assert h.draft() == "@a.txt " && h.prompts().is_empty()
+        }
+    }
+}
+
+test "no match after the list loses its room sends nothing on the earlier Enter" {
+    let h = hand(80, 24)
+    h.reads("@")
+    let id = h.list_request()
+    let _ = h.hears([.Listed { id, files: ["a.txt"] }])
+    h.reads("z")
+    let number = h.search_request()
+    assert number != 0
+    h.reads("\r")
+    h.a.resize(80, 6)
+    h.frame()
+    assert !h.w.is_finding()
+    let _ = h.hears([.Matched { id, number, files: [] }])
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.draft() == "@z" && h.w.app.sessions[0].prompts == 0
+    assert h.w.app.finds.is_empty() && !h.w.is_finding()
+    h.reads("\r")
+    assert h.w.app.sessions[0].prompts == 1
+}
+
+test "a path clipped through its wide characters is inserted whole after a resize" {
+    let h = hand(80, 24)
+    h.reads("@")
+    let id = h.list_request()
+    let path = "漢👩‍💻e\u{301} file.md"
+    let _ = h.hears([.Listed { id, files: [path.clone()] }])
+    for width in 1..=24 {
+        h.a.resize(width.to_u16(), 24)
+        h.frame()
+        assert terminal.verify_invariants(h.a.rt.grid)
+    }
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.shows(path)
+    h.reads("\t")
+    assert h.draft() == "@\"$path\" " && h.prompts().is_empty()
+}
+
+test "run: Enter inserts the chosen file while a shell block is picked" {
+    let h = hand(80, 24)
+    h.replies("~~~sh\necho ok\n~~~")
+    h.reads("@")
+    let id = h.list_request()
+    assert id != 0
+    let _ = h.hears([.Listed { id, files: ["a.txt", "b.txt"] }])
+    h.reads(DOWN)
+    assert h.w.files.lit == 1
+    h.reads(PICK)
+    assert h.w.picked.is_some() && h.w.is_finding()
+    h.reads("\r")
+    assert h.draft() == "@b.txt " && !h.w.is_bash
+    assert h.w.picked.is_none() && !h.w.is_finding()
+    assert h.ran.is_empty() && h.prompts().is_empty()
+}

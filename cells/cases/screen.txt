@@ -1,0 +1,306 @@
+"output":"a","escape":{"kind":"csi","params":"31"}
+"output":"abcdef","cursor":{"row":0,"column":6}
+"output":"؀💻b؀"
+"output":"؀D❤􍠽é","truncated":true
+"output":"hello ","cursor":{"row":0,"column":6},"escape":{"kind":"string"},"truncated":true
+"output":"      ","cursor":{"row":0,"column":6},"truncated":true
+"output":"      ","cursor":{"row":0,"column":6},"truncated":true
+"output":"  💻️􍠽","cursor":{"row":0,"column":3},"truncated":true
+"output":"Task test den"
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 failed\n"
+"output":"","escape":{"kind":"escape"}
+"output":"","escape":{"kind":"escape","intermediates":true}
+"output":""
+"output":"v"
+"output":"vi"
+"output":"vis"
+"output":"visi"
+"output":"visib"
+"output":"visibl"
+"output":"visible"
+"output":"a"
+"output":"ab"
+"output":"ab\n"
+"output":"ab\nl"
+"output":"ab\nlo"
+"output":"ab\nlon"
+"output":"ab\nlong"
+"output":"ab\nlong "
+"output":"ab\nlong l"
+"output":"long li","truncated":true
+"output":"long lin","truncated":true
+"output":"long line","truncated":true
+"output":"long line","escape":{"kind":"escape"},"truncated":true
+"output":"long line","escape":{"kind":"csi","params":""},"truncated":true
+"output":"long line","cursor":{"row":0,"column":9},"truncated":true
+"output":"ong lineX","cursor":{"row":0,"column":9},"truncated":true
+"output":"􍠽🇸"
+"output":"􍠽🇸","cursor":{"row":0,"column":8},"escape":{"kind":"escape"}
+"output":"􍠽🇸     ؀","cursor":{"row":0,"column":9}
+"output":"􍠽🇸     ؀?","cursor":{"row":0,"column":9}
+"output":"􍠽🇸     ؀?DZ  é􍸀􍸀","cursor":{"row":0,"column":16}
+"output":"􍠽🇸     ؀?DZ  é􍸀􍸀🇺","cursor":{"row":0,"column":0},"escape":{"kind":"csi","params":""}
+"output":"a"
+"output":"ab"
+"output":"abc"
+"output":"abcd"
+"output":"abcde"
+"output":"abcdef"
+"output":"abcdef","cursor":{"row":0,"column":0}
+"output":"Xbcdef","cursor":{"row":0,"column":1}
+"output":"XYcdef","cursor":{"row":0,"column":2}
+"output":"XYcdef","cursor":{"row":0,"column":0}
+"output":"XYcdef\n"
+"output":"see her"
+"output":"see here."
+"output":"l"
+"output":"lo"
+"output":"loa"
+"output":"load"
+"output":"loadi"
+"output":"loadin"
+"output":"loading"
+"output":"loading…"
+"output":"loading…","escape":{"kind":"escape"}
+"output":"loading…","escape":{"kind":"csi","params":""}
+"output":"loading…","escape":{"kind":"csi","params":"2"}
+"output":"","cursor":{"row":0,"column":8}
+"output":"","cursor":{"row":0,"column":0}
+"output":"o","cursor":{"row":0,"column":1}
+"output":"ok","cursor":{"row":0,"column":2}
+"output":"c"
+"output":"ca"
+"output":"caf"
+"output":"cafe"
+"output":"café"
+"output":"café","cursor":{"row":0,"column":0}
+"output":"Café","cursor":{"row":0,"column":1}
+"output":"get 3/3\ndone\n"
+"output":"🇺🇸􍠼cd","cursor":{"row":0,"column":2}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬🇧    z","cursor":{"row":0,"column":9}
+"output":"hello ","cursor":{"row":0,"column":6}
+"output":"hello ","cursor":{"row":0,"column":6},"truncated":true
+"output":"ello ;","cursor":{"row":0,"column":6},"truncated":true
+"output":"llo ;️","cursor":{"row":0,"column":6},"truncated":true
+"output":"a","escape":{"kind":"csi","params":"","ignored":true}
+"output":"abc"
+"output":"a       b\n界      c\nab"
+"output":"a       b\n界      c\nabcdefgh        d","cursor":{"row":0,"column":17}
+"output":"two","cursor":{"row":0,"column":3},"truncated":true
+"output":"twox","cursor":{"row":0,"column":4},"truncated":true
+"output":"y","truncated":true
+"output":"    界","cursor":{"row":0,"column":6}
+"output":"   界́؀","cursor":{"row":0,"column":6},"truncated":true
+"output":"","truncated":true
+"output":"👩‍💻;","truncated":true
+"output":"    1","cursor":{"row":0,"column":0},"escape":{"kind":"csi","params":""},"truncated":true
+"output":"ab!def","cursor":{"row":0,"column":3},"escape":{"kind":"csi","params":""}
+"output":"<b!d?f","cursor":{"row":0,"column":1}
+"output":"ab"
+"output":"abx"
+"output":"abx\ny"
+"output":"ab"
+"output":"abmore"
+"output":"؀"
+"output":"؀􍯶"
+"output":"؀􍯶􍰀"
+"output":"؀􍯶􍰀́"
+"output":"؀􍯶􍰀́X"
+"output":"؀􍯶􍰀́X؀"
+"output":"؀􍯶􍰀́X؀","cursor":{"row":0,"column":0}
+"output":"􍯶X؀","cursor":{"row":0,"column":1}
+"output":"􍯶􍰽X؀","cursor":{"row":0,"column":1}
+"output":"T"
+"output":"Ta"
+"output":"Tas"
+"output":"Task"
+"output":"Task "
+"output":"Task t"
+"output":"Task te"
+"output":"Task tes"
+"output":"Task test"
+"output":"Task test "
+"output":"Task test d"
+"output":"Task test de"
+"output":"Task test den"
+"output":"Task test deno"
+"output":"Task test deno "
+"output":"Task test deno t"
+"output":"Task test deno te"
+"output":"Task test deno tes"
+"output":"Task test deno test"
+"output":"Task test deno test\n"
+"output":"Task test deno test\nr"
+"output":"Task test deno test\nru"
+"output":"Task test deno test\nrun"
+"output":"Task test deno test\nrunn"
+"output":"Task test deno test\nrunni"
+"output":"Task test deno test\nrunnin"
+"output":"Task test deno test\nrunning"
+"output":"Task test deno test\nrunning "
+"output":"Task test deno test\nrunning 3"
+"output":"Task test deno test\nrunning 3 "
+"output":"Task test deno test\nrunning 3 t"
+"output":"Task test deno test\nrunning 3 te"
+"output":"Task test deno test\nrunning 3 tes"
+"output":"Task test deno test\nrunning 3 test"
+"output":"Task test deno test\nrunning 3 tests"
+"output":"Task test deno test\nrunning 3 tests\n"
+"output":"Task test deno test\nrunning 3 tests\n1"
+"output":"Task test deno test\nrunning 3 tests\n1/"
+"output":"Task test deno test\nrunning 3 tests\n1/3"
+"output":"Task test deno test\nrunning 3 tests\n1/3","cursor":{"row":0,"column":0}
+"output":"Task test deno test\nrunning 3 tests\n2/3","cursor":{"row":0,"column":1}
+"output":"Task test deno test\nrunning 3 tests\n2/3","cursor":{"row":0,"column":2}
+"output":"Task test deno test\nrunning 3 tests\n2/3","cursor":{"row":0,"column":3}
+"output":"Task test deno test\nrunning 3 tests\n2/3","cursor":{"row":0,"column":0}
+"output":"Task test deno test\nrunning 3 tests\n3/3","cursor":{"row":0,"column":1}
+"output":"Task test deno test\nrunning 3 tests\n3/3","cursor":{"row":0,"column":2}
+"output":"Task test deno test\nrunning 3 tests\n3/3","cursor":{"row":0,"column":3}
+"output":"Task test deno test\nrunning 3 tests\n3/3\n"
+"output":"Task test deno test\nrunning 3 tests\n3/3\n","escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\n","escape":{"kind":"csi","params":""}
+"output":"Task test deno test\nrunning 3 tests\n3/3\n","escape":{"kind":"csi","params":"3"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\n","escape":{"kind":"csi","params":"32"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\n","cursor":{"row":0,"column":0}
+"output":"Task test deno test\nrunning 3 tests\n3/3\no","cursor":{"row":0,"column":1}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok","cursor":{"row":0,"column":2}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok","cursor":{"row":0,"column":2},"escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok","cursor":{"row":0,"column":2},"escape":{"kind":"csi","params":""}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok","cursor":{"row":0,"column":2},"escape":{"kind":"csi","params":"0"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok","cursor":{"row":0,"column":2}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok ","cursor":{"row":0,"column":3}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok |","cursor":{"row":0,"column":4}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | ","cursor":{"row":0,"column":5}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2","cursor":{"row":0,"column":6}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 ","cursor":{"row":0,"column":7}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 p","cursor":{"row":0,"column":8}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 pa","cursor":{"row":0,"column":9}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 pas","cursor":{"row":0,"column":10}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 pass","cursor":{"row":0,"column":11}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passe","cursor":{"row":0,"column":12}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed","cursor":{"row":0,"column":13}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n"
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n"
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"csi","params":""}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"csi","params":"3"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","escape":{"kind":"csi","params":"31"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\n","cursor":{"row":0,"column":0}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nF","cursor":{"row":0,"column":1}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFA","cursor":{"row":0,"column":2}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAI","cursor":{"row":0,"column":3}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAIL","cursor":{"row":0,"column":4}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILE","cursor":{"row":0,"column":5}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"csi","params":""}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"csi","params":"0"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"string"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6},"escape":{"kind":"escape"}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED","cursor":{"row":0,"column":6}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED ","cursor":{"row":0,"column":7}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED |","cursor":{"row":0,"column":8}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | ","cursor":{"row":0,"column":9}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1","cursor":{"row":0,"column":10}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 ","cursor":{"row":0,"column":11}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 f","cursor":{"row":0,"column":12}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 fa","cursor":{"row":0,"column":13}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 fai","cursor":{"row":0,"column":14}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 fail","cursor":{"row":0,"column":15}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 faile","cursor":{"row":0,"column":16}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 failed","cursor":{"row":0,"column":17}
+"output":"Task test deno test\nrunning 3 tests\n3/3\nok | 2 passed\nFAILED | 1 failed\n"
+"output":"aXc\n"
+"output":"؀􍠽X"
+"output":"؀􍠽Xx"
+"output":"done\n","truncated":true
+"output":"界界abc"
+"output":"界界abcx"
+"output":"界界abcx\ny"
+"output":"ok","escape":{"kind":"escape"}
+"output":"okore"
+"output":""
+"output":"Dhello 🇸","cursor":{"row":0,"column":9}
+"output":"a red b!","cursor":{"row":0,"column":8}
+"output":"abc","cursor":{"row":0,"column":0}
+"output":"more","cursor":{"row":0,"column":4}
+"output":"a bcd","cursor":{"row":0,"column":5}
+"output":"a"
+"output":"ab"
+"output":"abc"
+"output":"abcd"
+"output":"abcd","cursor":{"row":0,"column":0}
+"output":"􍠼bcd","cursor":{"row":0,"column":1}
+"output":"🇺cd","cursor":{"row":0,"column":2}
+"output":"🇺􍠼cd","cursor":{"row":0,"column":2}
+"output":"🇺🇸cd","cursor":{"row":0,"column":2}
+"output":"🇺🇸􍠼cd","cursor":{"row":0,"column":2}
+"output":"🇺🇸🇬","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬􍠼","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬🇧","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬🇧Z","cursor":{"row":0,"column":5}
+"output":"🇺🇸🇬🇧Z\n"
+"output":"🇺🇸🇬🇧Z\n􍠼"
+"output":"🇺🇸🇬🇧Z\n🇺"
+"output":"🇺🇸🇬🇧Z\n🇺􍠼"
+"output":"🇺🇸🇬🇧Z\n🇺🇸"
+"output":"🇺🇸🇬🇧Z\n🇺🇸","escape":{"kind":"escape"}
+"output":"🇺🇸🇬🇧Z\n🇺🇸","escape":{"kind":"csi","params":""}
+"output":"🇺🇸🇬🇧Z\n🇺🇸","cursor":{"row":0,"column":2}
+"output":"🇺🇸🇬🇧Z\n🇺🇸􍠼","cursor":{"row":0,"column":2}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬􍠼","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬🇧","cursor":{"row":0,"column":4}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬🇧","cursor":{"row":0,"column":8}
+"output":"🇺🇸🇬🇧Z\n🇺🇸🇬🇧    z","cursor":{"row":0,"column":9}
+"output":"a       b\n界      c\nabcde"
+"output":"a       b\n界      c\nabcdefgh        d","cursor":{"row":0,"column":17}
+"output":"x"
+"output":"x界"
+"output":"x界","cursor":{"row":0,"column":0}
+"output":"􍠽界","cursor":{"row":0,"column":1}
+"output":"👩 ","cursor":{"row":0,"column":2}
+"output":"👩‍ ","cursor":{"row":0,"column":2}
+"output":"👩‍􍠽 ","cursor":{"row":0,"column":2}
+"output":"👩‍💻 ","cursor":{"row":0,"column":2}
+"output":"👩‍💻Z","cursor":{"row":0,"column":3}
+"output":"abcde"
+"output":"ZX","cursor":{"row":0,"column":1}

@@ -1,0 +1,178 @@
+/// The gate of chord as the system has it: this program stands as its own. All that it starts ends by itself within three seconds, and it signals
+/// nobody but its window, that is itself, in a process of its own, and a child of its own that is late all the same.
+namespace gating
+
+const KILL: i32 = 9
+/// What a program says of itself that a gate could have changed: its signals and rights, its limits, its descriptors, words and environment.
+const SAYS: str = "grep -vE '^(Pid|Tgid|PPid|NSpid|NStgid|NSpgid|NSsid|Vm|Rss|.*ctxt|Hugetlb|Threads|FDSize|Cpus_|Mems_|untag)' /proc/self/status; cat /proc/self/limits; ls /proc/self/fd; cat /proc/$$$$/fd/3; tr '\\0' '|' </proc/$$$$/cmdline; tr '\\0' '|' </proc/$$$$/environ | od -c; pwd; ps -o ni= -p $$$$ 2>/dev/null; readlink /proc/$$$$/exe"
+
+priv fn so(mut bad: u8, what: str, is: bool, why: str = "") needs { std.sys.Stdio } {
+    if !is { bad = 1 }
+    let _ = (try std.sys.Stdio.write_out("${if is { "ok" } else { "not ok" }}: $what${if is { "" } else { " $why" }}\n")).is_ok()
+}
+
+priv fn sh(script: str, dir: str) -> chord.host.Program { chord.host.Program { argv: ["sh", "-c", script.clone(), "two words", ""], env: ["PATH=/usr/bin:/bin", "A=é"], raw_env: [b"B=\xff\xfe".to_vec()], cwd: dir.clone() } }
+
+/// All that comes until the end, for three seconds at most.
+priv fn heard(fd: i32) -> str needs { chord.host.Kernel, std.sys.Clock } {
+    let came = std.bytes.Bytes.new()
+    let until = std.perf.now_ns() + 3_000_000_000
+    while std.perf.now_ns() < until {
+        match (try chord.host.Kernel.read(fd, mut came)) {
+            .Ok(.Some(0)) | .Err(_) => return std.text.from_utf8_lossy(came.view_of()),
+            .Ok(.None) => std.sys.Clock.sleep(std.time.millis(5)),
+            _ => {},
+        }
+    }
+    "${std.text.from_utf8_lossy(came.view_of())} and no end"
+}
+
+priv fn shut_all(c: chord.host.Child) needs { chord.host.Kernel } { for fd in [c.stdin, c.stdout, c.stderr, c.gate] { chord.host.shut(fd) } }
+
+/// Lets its gate go on. Where that fails the gate is shut, by which it ends, or it would wait for its byte as long as we wait for it.
+priv fn chord.host.Child.is_let_go(mut c: chord.host.Child) -> bool needs { chord.host.Kernel } {
+    if c.goes_on() { return true }
+    chord.host.shut(std.mem.replace(mut c.gate, -1))
+    false
+}
+
+/// How it ended, waited for four seconds at most; one that has not is killed, while its number is ours, and "late".
+priv fn ended(c: chord.host.Child) -> str needs { chord.host.Kernel, std.sys.Clock } fails { std.os.Errno } {
+    let until = std.perf.now_ns() + 4_000_000_000
+    while std.perf.now_ns() < until {
+        if chord.host.Kernel.exited(c.pid)?.is_some() { return "${chord.host.Kernel.wait(c.pid)?}" }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    chord.host.Kernel.kill(c.pid, KILL)?
+    "late ${chord.host.Kernel.wait(c.pid)?}"
+}
+
+/// No byte gets to a gate.
+layer Mute: chord.host.Kernel needs { chord.host.Kernel } {
+    fn write(_fd: i32, _bytes: [u8]) -> u64 fails { std.os.Errno } { 0 }
+    ..
+}
+
+/// What a program prints, to stderr too, started apart or here, through a gate or not.
+priv fn printed(script: str, dir: str, is_gated: bool) -> str needs { chord.host.Kernel, std.sys.Fs, std.sys.Clock } fails { std.os.Errno } {
+    let c = chord.host.start(sh(script, dir), .Apart, is_gated)?
+    let is_on = !is_gated || c.is_let_go()
+    let out = "${heard(c.stdout)}${heard(c.stderr)}"
+    let end = ended(c)?
+    shut_all(c)
+    "$is_on $end\n$out"
+}
+
+/// What the gate says of a file that no `exec` takes, and the status it has.
+priv fn failure(file: str, dir: str) -> str needs { chord.host.Kernel, std.sys.Fs, std.sys.Clock } fails { std.os.Errno } {
+    let c = chord.host.start(chord.host.Program { argv: [file.clone()], env: [], cwd: dir.clone() }, .Apart, true)?
+    let _ = c.is_let_go()
+    let _ = heard(c.stdout)
+    let g = chord.host.Gate { fd: c.gate, until: std.perf.now_ns() + 1_000_000_000 }
+    let said = std.bytes.Bytes.new()
+    let _ = (try chord.host.Kernel.read(g.fd, mut said)).is_ok()
+    let end = ended(c)?
+    shut_all(c)
+    "${if said.len() == 4 { said.view_of()[0].to_u64() } else { 0 }} $end"
+}
+
+priv fn script(dir: str, name: str, text: str) needs { chord.host.Kernel, std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    let fd = std.os.into_raw(std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$dir/$name"), .ReadWriteCreateTrunc, 0o755)?)
+    defer chord.host.shut(fd)
+    if chord.host.Kernel.write(fd, std.bytes.of_str(text))? != text.len() { fail std.os.Errno { code: std.os.EIO } }
+}
+
+/// A window with six programs behind gates, of which it lets three go, and that is killed then. Each writes its name once it runs, and again a second
+/// later. The gates share its stderr, as an editor's does.
+priv fn window(dir: str) needs { chord.host.Kernel, std.sys.Fs, std.sys.Process } fails { std.os.Errno } {
+    let all: Vec<chord.host.Child> = []
+    for i in 0..6 { all.push(chord.host.start_here(sh("echo ran > ran$i; sleep 1; echo on > on$i", dir), -1, true)?) }
+    for i in 0..6 { if i % 2 == 0 { let _ = all[i].goes_on() } }
+    chord.host.Kernel.kill(std.sys.Process.pid().to_i32(), KILL)?
+}
+
+/// Whether anybody still has these words, but for this process.
+priv fn is_anybody(words: str) -> bool needs { chord.host.Kernel, std.sys.Fs, std.sys.Process } {
+    let own = std.sys.Process.pid().to_i32()
+    for pid in chord.host.Kernel.listed(0) ?? [] {
+        if pid == own { continue }
+        let read = try std.sys.Fs.read("/proc/$pid/cmdline")
+        if read.ok() is .Some(bytes) { if std.text.from_utf8_lossy(bytes).contains(words) { return true } }
+    }
+    false
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } fails { std.os.Errno, std.sys.IoError } { provide { std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.Kernel.Live } {
+    if chord.host.stands_as_gate(std.os.args_bytes()) is .Some(status) { return status }
+    let args = std.os.args()
+    if args.is_empty() || !std.os.linux() { return 2 }
+    if args[0] == "--gate" {
+        let _ = std.sys.Stdio.write_out("a person's\n")?
+        return 9
+    }
+    let dir = args[0]
+    if args.len() > 1 {
+        window(dir)?
+        return 3
+    }
+    let bad: u8 = 0
+    // Descriptor 3 is the person's here, as that of `make` is.
+    script(dir, "three", "given\n")?
+    let three = std.os.into_raw(std.sys.Fs.open("$dir/three", .Read)?)
+    // By way of another, as it may be 3 itself, and closed at a start then.
+    let is_given = chord.host.Keep.duplicate(three, 9)? == 9
+    chord.host.shut(three)
+    is_given = is_given && chord.host.Keep.duplicate(9, 3)? == 3
+    chord.host.shut(9)
+
+    let (plain, gated) = (printed("$SAYS", dir, false)?, printed("$SAYS", dir, true)?)
+    let (a, b) = (plain.split("\n"), gated.split("\n"))
+    let other = ""
+    for i in 0..std.num.max(a.len(), b.len()) { if (a.get_cloned(i) ?? "none") != (b.get_cloned(i) ?? "none") { other.push("\n  ${a.get_cloned(i) ?? "none"}\n  ${b.get_cloned(i) ?? "none"}") } }
+    so(mut bad, "a program finds all behind a gate as without one", is_given && plain == gated && plain.contains("SigIgn") && plain.contains("Max open files") && plain.contains("given") && plain.contains("377"), if other.is_empty() { plain } else { other })
+
+    let c = chord.host.start_here(sh("grep -q given /proc/$$$$/fd/3", dir), -1, true)?
+    let is_on = c.is_let_go()
+    let came = ended(c)?
+    shut_all(c)
+    let zero: chord.host.Exit = .Code { code: 0 }
+    so(mut bad, "so does an editor, by the person's descriptor 3", is_on && came == "$zero", came)
+
+    let c = chord.host.start(sh("echo ran > unheard", dir), .Apart, true)?
+    let is_on = provide { Mute } { c.is_let_go() }
+    let came = ended(c)?
+    shut_all(c)
+    let one: chord.host.Exit = .Code { code: 1 }
+    so(mut bad, "a gate that cannot be let go ends, and nothing ran", !is_on && came == "$one" && !std.sys.Fs.exists("$dir/unheard")?, came)
+
+    script(dir, "lost", "#!/nowhere/sh\n")?
+    script(dir, "shut", "#!/etc/passwd\n")?
+    script(dir, "none", "words\n")?
+    for (name, code) in [("lost", std.os.ENOENT), ("shut", std.os.EACCES), ("none", 8)] {
+        let said = failure("$dir/$name", dir)?
+        let end: chord.host.Exit = .Code { code: 127 }
+        so(mut bad, "the gate says why it cannot be $name", said == "$code $end", said)
+    }
+
+    let own = std.os.self_path()?
+    let c = chord.host.start(chord.host.Program { argv: [own.clone(), dir.clone(), "window"], env: ["PATH=/usr/bin:/bin"], cwd: "/" }, .Apart)?
+    let words = "${heard(c.stdout)}${heard(c.stderr)}"
+    let end = ended(c)?
+    shut_all(c)
+    let killed: chord.host.Exit = .Signal { number: KILL }
+    so(mut bad, "a window is killed, and no gate says a word of it", end == "$killed" && words == "", "$end $words")
+    std.sys.Clock.sleep(std.time.millis(1500))
+    let marks = std.text.join([if std.sys.Fs.exists("$dir/on$i")? { "on" } else if std.sys.Fs.exists("$dir/ran$i")? { "ran" } else { "never" } for i in 0u64..6], " ")
+    so(mut bad, "what it had let go goes on, and nothing else ran", marks == "on never on never on never", marks)
+    so(mut bad, "and no gate is left", !is_anybody("--gate") && !is_anybody("echo ran > ran"))
+
+    // The words of a person, with nothing behind the number, and with a socket whose maker is somebody else and lives.
+    let says = printed("'$own' --gate 7 /bin/echo echo no; echo $$?", "/", false)?
+    so(mut bad, "without a socket the word is a person's", says.contains("a person's\n9"), says)
+    let pair = chord.host.Kernel.pair()?
+    let open = chord.host.Keep.duplicate(pair.write, 7)?
+    let foreign = printed("'$own' --gate 7 /bin/echo echo no; echo $$?", "/", false)?
+    so(mut bad, "with somebody else's too", open == 7 && foreign.contains("a person's\n9"), foreign)
+    for fd in [pair.read, pair.write, open] { chord.host.shut(fd) }
+    bad
+} } }

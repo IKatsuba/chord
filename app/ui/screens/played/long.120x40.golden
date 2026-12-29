@@ -1,0 +1,164 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd678/work
+ ▀▀     ? for shortcuts · /help
+
+ › longresults
+
+ ⏺ notes - export_notes (MCP)
+   ⎿  {"status":"completed","result":"# Long MCP result\n\nEvery note in the vault, exported with its tags, its links
+      and the date it was last changed, so the agent can read them without opening each file.\n\nEnd of the long
+      result.","logs":[]}
+
+ ⏺ Bash(bun dev compile --all)
+   ⎿  Building chord for darwin-arm64, linux-x64, linux-arm64, windows-x64 and darwin-x64 with bun build --compile,
+      the native library embedded for each target, and the binaries laid out under dist/.
+      Done.
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+      1 - export const greeting = 'Hello';
+      1 + export const greeting = 'Hello, and welcome to chord, the terminal ' +
+      2 +   'client for coding agents that speak the Agent Client Protocol, ' + 'run from source';
+
+ ⏺ Run(bun dev test)
+   ⎿  error: tests/parse/tokenize_test.ts:42 expected the closing quote of a string at the end of a line to be kept,
+      but the token ended one character early and the quote was read as the start of the next one
+      Exit code 1
+
+ ⏺ Four long results.
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-50 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-24 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+7:1-2 #4eba65
+7:3-23 - - bold
+7:24-29 - - dim
+8:3-117 - - dim
+9:6-112 - - dim
+10:6-25 - - dim
+12:1-2 #4eba65
+12:3-7 - - bold
+13:3-115 - - dim
+14:6-89 - - dim
+15:6-11 - - dim
+17:1-2 #4eba65
+17:3-7 - - bold
+18:3-60 - - dim
+19:6-7 - #4a1f27 dim
+19:7-8 - #4a1f27
+19:8-9 #ff8e8e #4a1f27
+19:9-10 - #4a1f27
+19:10-16 #d7a6ff #4a1f27
+19:16-17 - #4a1f27
+19:17-22 #d7a6ff #4a1f27
+19:22-23 - #4a1f27
+19:23-31 #e4e4e4 #4a1f27
+19:31-32 - #4a1f27
+19:32-33 #e4e4e4 #4a1f27
+19:33-34 - #4a1f27
+19:34-41 #f2d38a #4a1f27
+19:41-42 #e4e4e4 #4a1f27
+19:42-119 - #4a1f27
+20:6-7 - #1f3b24 dim
+20:7-8 - #1f3b24
+20:8-9 #86e08a #1f3b24
+20:9-10 - #1f3b24
+20:10-16 #d7a6ff #1f3b24
+20:16-17 - #1f3b24
+20:17-22 #d7a6ff #1f3b24
+20:22-23 - #1f3b24
+20:23-31 #e4e4e4 #1f3b24
+20:31-32 - #1f3b24
+20:32-33 #e4e4e4 #1f3b24
+20:33-34 - #1f3b24
+20:34-41 #f2d38a #1f3b24
+20:41-42 - #1f3b24
+20:42-45 #f2d38a #1f3b24
+20:45-46 - #1f3b24
+20:46-53 #f2d38a #1f3b24
+20:53-54 - #1f3b24
+20:54-56 #f2d38a #1f3b24
+20:56-57 - #1f3b24
+20:57-63 #f2d38a #1f3b24
+20:63-64 - #1f3b24
+20:64-67 #f2d38a #1f3b24
+20:67-68 - #1f3b24
+20:68-76 #f2d38a #1f3b24
+20:76-77 - #1f3b24
+20:77-78 #f2d38a #1f3b24
+20:78-79 - #1f3b24
+20:79-80 #e4e4e4 #1f3b24
+20:80-119 - #1f3b24
+21:6-7 - #1f3b24 dim
+21:7-8 - #1f3b24
+21:8-9 #86e08a #1f3b24
+21:9-12 - #1f3b24
+21:12-19 #f2d38a #1f3b24
+21:19-20 - #1f3b24
+21:20-23 #f2d38a #1f3b24
+21:23-24 - #1f3b24
+21:24-30 #f2d38a #1f3b24
+21:30-31 - #1f3b24
+21:31-37 #f2d38a #1f3b24
+21:37-38 - #1f3b24
+21:38-42 #f2d38a #1f3b24
+21:42-43 - #1f3b24
+21:43-48 #f2d38a #1f3b24
+21:48-49 - #1f3b24
+21:49-52 #f2d38a #1f3b24
+21:52-53 - #1f3b24
+21:53-58 #f2d38a #1f3b24
+21:58-59 - #1f3b24
+21:59-65 #f2d38a #1f3b24
+21:65-66 - #1f3b24
+21:66-75 #f2d38a #1f3b24
+21:75-76 - #1f3b24
+21:76-77 #f2d38a #1f3b24
+21:77-78 - #1f3b24
+21:78-79 #e4e4e4 #1f3b24
+21:79-80 - #1f3b24
+21:80-84 #f2d38a #1f3b24
+21:84-85 - #1f3b24
+21:85-89 #f2d38a #1f3b24
+21:89-90 - #1f3b24
+21:90-97 #f2d38a #1f3b24
+21:97-98 #e4e4e4 #1f3b24
+21:98-119 - #1f3b24
+23:1-2 #ff6b80
+23:3-6 - - bold
+24:3-116 - - dim
+25:6-97 - - dim
+26:6-17 #ff6b80
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

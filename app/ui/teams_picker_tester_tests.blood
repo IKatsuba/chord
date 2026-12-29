@@ -1,0 +1,44 @@
+/// The key after a question or help belongs to the row lit now. CHD-696 §11.
+namespace chord.ui
+
+test "teams picker: returning from a broken row lets Enter take the sound first team" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        for help in [false, true] {
+            let h = crew([], cols, rows)?
+            h.reads("go\r")
+            h.reads("/team\r")
+            let ids = [id for each in h.w.app.records if each is .LookAtTeams { id, .. }]
+            assert ids.len() == 1
+            h.w.app.records.retain { each => !(each is .LookAtTeams { .. }) }
+            let good = chord.app.found("alpha", chord.app.team_of(["tester"]))
+            let bad = chord.app.found("broken", chord.app.team_of(["tester"]))
+            bad.held = .Broken { why: "no body" }
+            let _ = h.hears([.SawTeams { id: ids[0], found: .Some([good, bad]) }])
+            h.reads(DOWN)
+            assert h.shows("❯ 2. broken") && h.shows("sk main to fix broken")
+            h.reads("\r")
+            assert h.w.has_teams() && h.draft() == ""
+            if help {
+                h.w.show_help(true)
+                h.frame()
+            } else {
+                h.pass(REST_MS)
+                h.forms(9)
+            }
+            assert !h.w.has_teams() && !h.shows("│ Teams")
+            assert h.w.app.sessions[0].transcript.entries.any({ each => each.body is .TeamListed { .. } })
+            h.resized(200 - cols, 64 - rows)
+            if help {
+                h.w.show_help(false)
+                h.frame()
+            } else {
+                h.reads("\u{1b}")
+            }
+            assert h.w.has_teams() && h.shows("❯ 1. alpha")
+            assert h.shows("Enter to hand it a job") && !h.shows("sk main to fix broken")
+            h.reads("\r")
+            assert h.draft() == "/team run alpha " && h.w.app.teams.is_empty() && !h.w.has_teams()
+            assert !h.w.app.sessions[0].transcript.entries.any({ each => each.body is .TeamListed { .. } })
+        }
+    }
+}

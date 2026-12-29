@@ -1,0 +1,111 @@
+// The turn itself: a prompt starts it, a cancel may be asked for, the agent's answer ends it.
+namespace chord.transcript
+
+const COMPLETED: str = "completed"
+const CANCELLED: str = "cancelled"
+
+/// A turn starts on the person's prompt, drawn as its first entry.
+pub fn Transcript.prompted(mut t: Transcript, turn: str, move prompt: Prompt, at: u64) {
+    t.append(turn, .User { prompt: move prompt })
+    t.turn = .Running { turn: turn.clone(), since: at }
+}
+
+/// Work the agent began on its own: it runs as a turn does, with no prompt to draw.
+pub fn Transcript.cycle_started(mut t: Transcript, turn: str, at: u64) {
+    t.turn = .Running { turn: turn.clone(), since: at }
+    t.version += 1
+}
+
+/// A turn that the agent began itself, and that was stopped at once. What it still says goes above this line.
+pub fn Transcript.self_started(mut t: Transcript, turn: str, from: Option<Sender> = .None) {
+    let n = t.entries.len()
+    t.append(turn, .SelfStarted { is_alone: n == 0 || t.entries[n - 1].turn != turn, from: from.clone() })
+}
+
+/// Changes the transcript under `turn`, with the line of a turn that the agent began itself kept as its last entry.
+pub fn Transcript.above_line<T>(mut t: Transcript, turn: str, change: |mut Transcript| -> T) -> T {
+    let n = t.entries.len()
+    if n == 0 || t.entries[n - 1].turn != turn || !(t.entries[n - 1].body is .SelfStarted { .. }) { return change(mut t) }
+    let line = t.entries.pop() catch { NotFound { .. } => return change(mut t) }
+    let out = change(mut t)
+    let at = t.entries.len()
+    let is_alone = at == 0 || t.entries[at - 1].turn != turn
+    if line.body is .SelfStarted { is_alone: was, from } {
+        if was != is_alone {
+            line.body = .SelfStarted { is_alone, from: from.clone() }
+            line.version += 1
+        }
+    }
+    if at != n - 1 { t.touch(at) }
+    t.entries.push(move line)
+    out
+}
+
+/// What runs is counted from another time.
+pub fn Transcript.counted_from(mut t: Transcript, at: u64) {
+    let turn = if t.turn is .Running { turn, .. } { turn.clone() } else { return }
+    t.turn = .Running { turn: move turn, since: at }
+    t.version += 1
+}
+
+/// A stop was asked for. Any other turn, or one asked already, stays as it is.
+pub fn Transcript.cancelled(mut t: Transcript, turn: str, at: u64) {
+    let since = match t.turn {
+        .Running { turn: running, since } => if running == turn { since } else { return },
+        .Idle | .Cancelling { .. } => return,
+    }
+    t.turn = .Cancelling { turn: turn.clone(), since, at }
+    t.version += 1
+}
+
+/// The agent answered the prompt with `reason`.
+pub fn Transcript.answered(mut t: Transcript, turn: str, reason: str) { t.closed_as(turn, reason == CANCELLED, reason) }
+
+/// The same of a turn that a record keeps: it says itself whether the turn was cancelled, and an old one's reason may say otherwise.
+pub fn Transcript.closed_as(mut t: Transcript, turn: str, is_cancelled: bool, reason: str) { t.above_line(turn) { t => t.ended_as(turn, is_cancelled, reason) } }
+
+priv fn Transcript.ended_as(mut t: Transcript, turn: str, is_cancelled: bool, reason: str) {
+    let ending: Option<Body> = if is_cancelled { .Some(.Cancelled) } else if reason == "end_turn" { .None } else { .Some(.Stopped { reason: reason.clone() }) }
+    // What it started stops with it, but for what can be cancelled alone: that may live on, and tells its
+    // own end. After a turn that ended on its own all of it may.
+    if is_cancelled && t.runs(turn) { t.cancel_agents(if t.turn is .Cancelling { at, .. } { .Some(at) } else { .None }) }
+    t.over(turn, move ending)
+}
+
+/// The prompt failed: the agent refused it, or went away.
+pub fn Transcript.failed(mut t: Transcript, turn: str, move failure: Failure) { t.above_line(turn) { t => t.over(turn, .Some(.Failed { failure: failure.clone() })) } }
+
+/// What a command says, in the place of what it said before under this id.
+pub fn Transcript.noted(mut t: Transcript, id: str, command: str, text: str, has_failed: bool) {
+    let body: Body = .Noted { command: command.clone(), text: text.clone(), has_failed }
+    // One still under way is among the last.
+    let at = t.entries.len()
+    while at > 0 {
+        at -= 1
+        if t.entries[at].turn == id && t.entries[at].body is .Noted { .. } { return t.put(at, move body) }
+    }
+    t.append(id, move body)
+}
+
+/// Draws a turn's ending. Only the turn that runs becomes idle by it, and leaves its finished plan as an
+/// entry before the ending; a plan with work left stays for the next turn.
+priv fn Transcript.over(mut t: Transcript, turn: str, move ending: Option<Body>) {
+    if t.runs(turn) {
+        if !t.plan.is_empty() && t.plan.all({ step => step.status == COMPLETED }) {
+            let steps = std.mem.replace(mut t.plan, [])
+            t.append(turn, .FinishedPlan { steps: move steps })
+        }
+        t.turn = .Idle
+        t.held = turn.clone()
+        t.version += 1
+    }
+    if move ending is .Some(body) { t.append(turn, move body) }
+}
+
+fn Transcript.runs(t: Transcript, turn: str) -> bool {
+    match t.turn {
+        .Idle => false,
+        .Running { turn: running, .. } => running == turn,
+        .Cancelling { turn: running, .. } => running == turn,
+    }
+}

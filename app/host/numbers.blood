@@ -1,0 +1,43 @@
+/// The numbers of the system that macOS and Linux do not share, each once; std's own where it has one.
+namespace chord.host
+
+const SIGTSTP: i32 = std.os.SIGTSTP
+const SIGCONT: i32 = std.os.SIGCONT
+const SIGCHLD: i32 = std.os.SIGCHLD
+const SIGBUS: i32 = if std.os.linux() { 7 } else { 10 }
+const SIGSYS: i32 = if std.os.linux() { 31 } else { 12 }
+/// The signals the keeper hands on.
+const HANDED: [i32; 4] = [15, 2, 1, SIGTSTP]
+/// Those that a fault of this process sends it (ILL, TRAP, ABRT, FPE, SEGV, EMT where there is one, BUS, SYS): held back they would hang it.
+const FAULTS: [i32; 8] = [4, 5, 6, 8, 11, 7, SIGBUS, SIGSYS]
+const SIG_SETMASK: i32 = if std.os.linux() { 2 } else { 3 }
+
+const SOL_SOCKET: i32 = std.os.SOL_SOCKET
+const SO_TYPE: i32 = if std.os.linux() { 3 } else { 0x1008 }
+/// The option that names the process behind a Unix socket: LOCAL_PEERPID, or the first word of SO_PEERCRED.
+const PEER_LEVEL: i32 = if std.os.linux() { SOL_SOCKET } else { 0 }
+const PEER_PID: i32 = if std.os.linux() { 17 } else { 2 }
+const F_DUPFD_CLOEXEC: i32 = if std.os.linux() { 1030 } else { 67 }
+
+/// A socket that no program gets by itself: on Linux it is one from the start.
+const PAIR: i32 = if std.os.linux() { SOCK_STREAM | 0x80000 } else { SOCK_STREAM }
+const ETIMEDOUT: i32 = std.os.ETIMEDOUT
+const ECONNRESET: i32 = std.os.ECONNRESET
+
+const TCOFLUSH: i32 = if std.os.linux() { 1 } else { 2 }
+/// The process is made stopped, before its first instruction. Linux has no such thing, and SETSID in the same bit.
+const SPAWN_START_SUSPENDED: i16 = if std.os.linux() { 0 } else { 0x80 }
+/// The longest path the system takes.
+const PATH_MAX: u64 = if std.os.linux() { 4096 } else { 1024 }
+
+/// Those by which a program of Blood's ends that crashed otherwise than by a trap: ILL, TRAP, ABRT, FPE, SEGV, BUS.
+fn is_fault(signal: i32) -> bool { match signal { 4 | 5 | 6 | 8 | 11 => true, _ => signal == SIGBUS } }
+
+/// The family of an address: macOS has its length in the byte before, where Linux has the family itself.
+fn family_of(addr: std.os.SockAddrIn) -> i32 { if std.os.linux() { addr.len.to_i32() } else { addr.family.to_i32() } }
+
+/// Which child `waitid` tells of.
+fn pid_of(info: std.sys.WaitSigInfo) -> i32 { if std.os.linux() { info.word4 } else { info.word3 } }
+
+/// What `waitid` says a child ended with.
+fn status_of(info: std.sys.WaitSigInfo) -> i32 { if std.os.linux() { info.word6 } else { info.word5 } }

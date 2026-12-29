@@ -1,0 +1,329 @@
+/// When Enter or a digit answers a request (CHD-777): docs/design/CHD-692.md, "When Enter or a digit counts".
+namespace chord.ui
+
+/// A window in a turn, nothing typed for long.
+priv fn working(file: str = "", is_vim: bool = false) -> Hand {
+    let h = hand(80, 24)
+    if !file.is_empty() {
+        let r = read_keys(file)
+        assert r.problems.is_empty()
+        h.w.rebind(r.map.clone(), "")
+    }
+    h.reads("go\r")
+    h.pass(REST_MS)
+    if is_vim { h.w.vim = .Some(cellkit.Vim.new()) }
+    let _ = h.answers()
+    h
+}
+
+test "answers: Enter or a digit, whatever it says, counts once the request has been in view for 300 ms" {
+    for (key, option) in [("\r", "y"), ("1", "y"), ("2", "n")] {
+        let soon = working()
+        soon.asks_now(7, "Run")
+        soon.pass(VIEW_MS - 2)
+        soon.reads(key)
+        assert soon.answers() == ""
+        // The same key is held as long as it is heard, another is not.
+        soon.pass(REST_MS - 2)
+        soon.reads(key)
+        assert soon.answers() == ""
+        let h = working()
+        h.asks_now(7, "Run")
+        h.pass(VIEW_MS - 1)
+        h.reads(key)
+        assert h.answers() == "7 \"$option\""
+    }
+}
+
+test "answers: a digit that came too soon is no text, and another key counts on time" {
+    for (digit, answer) in [("1", "7 \"y\""), ("5", "")] {
+        let at = working()
+        at.asks_now(7, "Run")
+        at.pass(99)
+        at.reads(digit)
+        at.pass(349)
+        at.reads("\r")
+        assert "$digit ${at.answers()}" == "$digit $answer"
+    }
+    let h = working()
+    h.asks_now(7, "Run")
+    h.reads("2")
+    h.pass(VIEW_MS - 2)
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+}
+
+test "answers: moving, Esc and a key of a file's for No wait for nothing" {
+    let h = working()
+    h.asks_now(7, "Run")
+    h.reads("j")
+    assert h.lit() == "2. No"
+    h.reads("\u{1b}[A\u{1b}[B")
+    assert h.lit() == "2. No"
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\""
+    let own = working(r#"{"bindings":[{"context":"Confirmation","bindings":{"x":"confirm:no","ctrl+k 1":"confirm:no"}}]}"#)
+    own.asks_now(7, "Run")
+    own.reads("x")
+    assert own.answers() == "7 \"n\""
+    own.asks_now(8, "Run")
+    own.reads("\u{b}")
+    own.reads("1")
+    assert own.answers() == "8 \"n\""
+}
+
+test "answers: none for 700 ms after text, in the draft or on the request, and the draft stays whole" {
+    for (key, option) in [("\r", "y"), ("1", "y"), ("2", "n")] {
+        for wait in [REST_MS - 2, REST_MS - 1] {
+            let h = working()
+            h.reads("wor")
+            h.asks_now(7, "Run")
+            h.pass(wait)
+            h.reads(key)
+            assert h.answers() == (if wait == REST_MS - 1 { "7 \"$option\"" } else { "" }) && h.draft() == "wor"
+        }
+    }
+    // A blank is text, and so is a digit among it, which goes on with it.
+    let h = working()
+    h.asks_now(7, "Run")
+    h.pass(1_000)
+    h.reads(" ")
+    for digit in ["1", "2", "1", "2"] {
+        h.pass(REST_MS - 2)
+        h.reads(digit)
+    }
+    assert h.answers() == "" && h.draft() == ""
+    h.pass(REST_MS - 1)
+    h.reads("1")
+    assert h.answers() == "7 \"y\""
+}
+
+test "answers: what is typed across a request says nothing to it, however slowly its Enter comes" {
+    for text in ["yes, go on", "1. yes, 2 is not", "jjk", "is ok", "123"] {
+        for pause in [100u64, REST_MS, 60_000] {
+            let h = working()
+            h.reads("so ")
+            h.asks_now(7, "Run")
+            for c in text.chars() {
+                h.pass(99)
+                h.reads(std.text.from_scalar(c))
+            }
+            h.pass(pause)
+            h.reads("\r")
+            assert "$text $pause ${h.answers()} ${h.draft()}" == "$text $pause  so "
+            // The next is the person's.
+            h.pass(REST_MS)
+            h.reads("\r")
+            assert h.answers().starts_with("7 ") && h.draft() == "so "
+        }
+    }
+}
+
+test "answers: j and k that move the lit option are no text, but in a word they are" {
+    let h = working()
+    h.asks_now(7, "Run")
+    h.pass(1_000)
+    h.reads("j")
+    h.reads("k")
+    h.reads("j")
+    h.reads("\r")
+    assert h.answers() == "7 \"n\""
+    let word = working()
+    word.reads("o")
+    word.asks_now(7, "Run")
+    word.pass(REST_MS - 2)
+    word.reads("k")
+    word.pass(REST_MS - 2)
+    word.reads("1")
+    assert word.answers() == ""
+    word.pass(REST_MS)
+    word.reads("\r")
+    assert word.answers() == ""
+}
+
+test "answers: a digit past the last option is text, however soon it comes" {
+    for (digit, options, answer) in [("5", 2u64, ""), ("0", 2, ""), ("3", 2, ""), ("3", 3, "7 \"o1\""), ("9", 9, "7 \"o1\"")] {
+        let of = std.text.join(["{\"optionId\":\"o$i\",\"name\":\"Option $i\",\"kind\":\"allow_once\"}" for i in 1..=options], ",")
+        for pause in [350u64, REST_MS, 60_000] {
+            let h = working()
+            h.asks_now(7, "Run", "[$of]")
+            h.pass(99)
+            h.reads(digit)
+            assert h.answers() == ""
+            h.pass(pause)
+            h.reads("\r")
+            assert "$digit $options $pause ${h.answers()}" == "$digit $options $pause $answer"
+        }
+    }
+    let h = working()
+    h.asks_now(7, "Run")
+    h.pass(1_000)
+    h.reads("5")
+    h.reads("1")
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == ""
+}
+
+test "answers: a digit past the last option is text also when the draft has just had the same one" {
+    for (digit, answer) in [("5", ""), ("0", ""), ("1", "7 \"y\"")] {
+        for before in [1u64, 500, REST_MS - 102] {
+            for pause in [350u64, REST_MS, 60_000] {
+                let h = working()
+                h.reads(digit)
+                h.pass(before)
+                h.asks_now(7, "Run")
+                h.pass(100)
+                h.reads(digit)
+                assert h.answers() == ""
+                h.pass(pause)
+                h.reads("\r")
+                // The 1 goes on with the draft's text, and its Enter is that text's.
+                assert "$digit $before $pause ${h.answers()} ${h.draft()}" == "$digit $before $pause  $digit"
+                h.pass(REST_MS)
+                h.reads("\r")
+                assert h.answers() == "7 \"y\""
+            }
+        }
+        // With the same digit longer ago than text counts, an option's own came too soon and is no text; another is.
+        let h = working()
+        h.reads(digit)
+        h.pass(REST_MS)
+        h.asks_now(7, "Run")
+        h.pass(100)
+        h.reads(digit)
+        h.pass(60_000)
+        h.reads("\r")
+        assert h.answers() == answer && h.draft() == digit
+    }
+}
+
+test "answers: of several in a row each is in view for 300 ms, and what answered one is no text on the next" {
+    let h = working()
+    for id in 1..5 { h.asks_now(id, "Run $id") }
+    h.pass(VIEW_MS)
+    h.reads("1")
+    assert h.answers() == "1 \"y\""
+    h.pass(VIEW_MS - 2)
+    h.reads("2")
+    assert h.answers() == ""
+    h.reads("\r")
+    assert h.answers() == "2 \"y\""
+    h.pass(VIEW_MS - 1)
+    // Heard while it came too soon, so it is still held; Q499.
+    h.reads("2")
+    assert h.answers() == ""
+    h.pass(100)
+    h.reads("1")
+    assert h.answers() == "3 \"y\""
+    h.pass(REST_MS - 2)
+    h.reads("1")
+    assert h.answers() == ""
+    h.pass(REST_MS - 1)
+    h.reads("1")
+    assert h.answers() == "4 \"y\""
+}
+
+test "answers: text on one request that is withdrawn has its Enter still before it on the next, one that is answered has not" {
+    for is_answered in [false, true] {
+        let h = working()
+        h.asks_now(7, "First")
+        h.asks_now(8, "Second")
+        h.reads("ab")
+        h.pass(REST_MS)
+        if is_answered {
+            h.reads("1")
+            assert h.answers() == "7 \"y\""
+        } else { h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#]) }
+        let _ = h.answers()
+        h.pass(REST_MS)
+        h.reads("\r")
+        assert h.answers() == (if is_answered { "8 \"y\"" } else { "" })
+    }
+}
+
+test "answers: letters of the read that answered are text on the next request" {
+    let h = working()
+    h.asks_now(7, "First")
+    h.asks_now(8, "Second")
+    h.pass(VIEW_MS)
+    h.reads("1 yes")
+    assert h.answers() == "7 \"y\""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "" && h.draft() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "8 \"y\""
+}
+
+test "answers: a request between turns is in view before it has the keys" {
+    let h = between(80, 24)
+    h.reads("\u{18}")
+    h.reads("a")
+    h.reads("\r")
+    assert h.answers() == "5 \"allow\""
+}
+
+test "answers: the 300 ms begin again when the shortcuts go away" {
+    let h = working()
+    h.asks_now(7, "Run")
+    h.pass(5_000)
+    h.reads("?")
+    h.pass(5_000)
+    // In one read with the Esc there was no frame without them.
+    h.reads("\u{1b}[27u1")
+    assert !h.w.is_help && h.answers() == ""
+    h.pass(VIEW_MS - 2)
+    h.reads("2")
+    assert h.answers() == ""
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+}
+
+test "answers: a digit that found the request covered is no text" {
+    let h = working()
+    h.asks_now(7, "Run")
+    h.reads("?")
+    h.reads("2")
+    h.reads(ESC)
+    h.pass(VIEW_MS)
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+}
+
+test "answers: in vim's normal mode no less, and what was typed in it counts as text" {
+    let h = working("", true)
+    h.reads(ESC)
+    h.asks_now(7, "Run")
+    h.pass(VIEW_MS - 2)
+    h.reads("1")
+    assert h.answers() == ""
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+    h.reads("3")
+    h.asks_now(8, "Run")
+    h.pass(REST_MS - 2)
+    h.reads("2")
+    assert h.answers() == ""
+    h.pass(REST_MS)
+    h.reads("x")
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "8 \"y\""
+}
+
+test "answers: a window waits for none of it" {
+    let h = working()
+    h.asks_now(7, "Run")
+    h.reads("x")
+    let was = h.screen()
+    let at = h.w.wake(h.now())
+    h.has_looked()
+    assert h.w.wake(h.now()) == at
+    h.pass(1)
+    assert h.screen() == was
+}

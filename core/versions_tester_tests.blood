@@ -1,0 +1,30 @@
+namespace chord.versions
+
+test "versions: the limit counts build text and a three-byte space as one unit" {
+    let edge = "\u{3000}v1.2.3+${"0".repeat(248)}"
+    assert valid(edge) == .Some("1.2.3")
+    assert valid("$edge ").is_none()
+    for part in ["9007199254740992", "18446744073709551616"] {
+        assert valid("1.$part.0").is_none()
+        assert valid("1.0.$part").is_none()
+    }
+    assert valid("1.0.0-01a+000") == .Some("1.0.0-01a")
+}
+
+test "versions: counters beyond signed and unsigned words still sort by value before words" {
+    let ids = ["9223372036854775807", "9223372036854775808", "10000000000000000000", "18446744073709551616", "2a"]
+    for i in 1..ids.len() {
+        let .Some(a) = parsed("1.0.0-next.${ids[i - 1]}") else { assert false; return }
+        let .Some(b) = parsed("1.0.0-next.${ids[i]}") else { assert false; return }
+        assert compare(a, b) == .Less && compare(b, a) == .Greater
+    }
+}
+
+test "versions: a range after repeated v is refused but one with a leading zero is a tag" {
+    assert channel_of("1.2.3-vvv01.0")? == .Some("vvv01")
+    assert channel_of("1.2.3-v9007199254740991.1")? == .Some("v9007199254740991")
+    for tag in ["vvvx", "vvv1", "v9007199254740990"] {
+        let result = try channel_of("1.2.3-$tag.0")
+        assert result.is_err()
+    }
+}

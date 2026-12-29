@@ -1,0 +1,703 @@
+/// What each key does in the window: the keybindings file's keys laid over the window's own, as the Dart app lays them.
+namespace chord.ui
+
+/// What this window can do. A task that builds more of the Dart app's adds them here and in `doing`.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Submit
+    Newline
+    /// A step of the walk through the prompts sent, from any row of the draft.
+    Older
+    Newer
+    /// Up or Down with cmd: a step of the walk from the draft's edge.
+    Climb(cellkit.Stroke)
+    Cancel
+    /// Gives the keys to a request that came between turns.
+    Attention
+    Reject
+    ChoiceUp
+    ChoiceDown
+    Choose
+    /// The option of this number, from 1.
+    Pick(u64)
+    PageUp
+    PageDown
+    LineUp
+    LineDown
+    Top
+    Bottom
+    /// Leaves the open picker, or goes back in it.
+    Leave
+    /// Lists the earlier sessions of all folders, or again those of one.
+    Scope
+    /// Moves the effort beside the models.
+    LessEffort
+    MoreEffort
+    /// Puts an empty draft in bash mode.
+    Bash
+    /// Asks the agent for its next mode.
+    CycleMode
+    /// Opens the shortcuts or closes them. Only an empty draft gives way to it.
+    Help
+    /// Closes them.
+    Dismiss
+    /// Lights another command of the list over the prompt, puts the lit one into the draft, or puts the list away.
+    OfferUp
+    OfferDown
+    Complete
+    CloseOffers
+    /// Opens the command palette; and what a key asks of its list.
+    Palette
+    Seek(cellkit.Seeking)
+    /// Copies what is selected and puts it away.
+    Copy
+    /// Picks a block of code; goes on to the one before or after, copies it, puts it into the draft, or is done with it.
+    PickCode
+    CodeUp
+    CodeDown
+    CopyCode
+    PromptCode
+    LeaveCode
+    /// Goes up or down in the list of agents, leaves it, or closes the one in front.
+    ListUp
+    ListDown
+    LeaveList
+    CloseAgent
+    /// Opens the view of the background; and what a key does in it.
+    OpenBackground
+    View(Viewing)
+    /// Sends the oldest queued prompt into the turn that runs.
+    Steer
+    /// Opens the search of the prompts or goes on to an older one; puts what it found into the draft; or is done with it.
+    Search
+    TakeMatch
+    LeaveSearch
+    /// Opens all that the transcript folds, or folds it again.
+    Verbose
+    /// Opens the draft in the person's editor.
+    Editor
+    PasteImage
+    /// What the form that has the keys does with one.
+    Fill(cellkit.Filling)
+    /// What the questions that have the keys do with one, and what their note does.
+    Answer(chord.forms.AnswerKey)
+    Note(Edit)
+    /// An action that the port has no part for yet: the key that a file gives it is taken all the same.
+    Unbuilt
+}
+
+/// Who hears a key, the first that has it: the copy of what is selected, the pick of a code block and the keys of the picked one, which the Dart app looks for before all else; the
+/// options of the request that has the keys or the choices of the open picker, or the draft; what else the picker hears; then
+/// the window.
+@derive(Copy, Eq, Show)
+pub enum Place { First, List, Prompt, Picker, Window }
+
+/// The picker that has the keys: whether a choice of it is there to take, how many there are, and whether an effort can be
+/// moved beside them or the list be turned.
+@derive(Copy, Eq)
+struct Picking { count: u64, has_effort: bool, has_scope: bool = false }
+
+/// What the keys go by besides the file.
+@derive(Eq)
+struct Moment {
+    /// How many options the request has that hears the keys; none while the draft has them.
+    options: Option<u64>
+    /// It is no permission: what a file gives No is none of its keys.
+    is_input: bool = false
+    /// Where the focus is in the form that hears the keys, and how many options its field has.
+    form: Option<cellkit.FormPlace> = .None
+    /// The same in questions.
+    answers: Option<AnswerPlace> = .None
+    /// They are on the note of a plan.
+    is_on_note: bool = false
+    /// Something in the queue can go into the turn that runs.
+    can_steer: bool
+    /// The shortcuts are open: Esc closes them, and what the file binds in `Help` goes before what else has those keys.
+    is_help: bool = false
+    /// dimcode's notice has the keys, of those of a picked block's too.
+    has_notice: bool = false
+    /// The list of commands is there: what the file binds in `Autocomplete` goes before what else has those keys in the window.
+    has_offers: bool = false
+    /// It has a row too, and its keys go before the prompt's.
+    is_completing: bool = false
+    /// That is the list of files, which has Enter too, whatever the file gives it.
+    is_finding: bool = false
+    /// Something stands in the draft.
+    has_draft: bool = false
+    /// The window has room for the draft's text.
+    has_rows: bool = true
+    picking: Option<Picking> = .None
+    /// The command palette is open.
+    is_seeking: bool = false
+    /// A search of the prompts is open and has the prompt's keys.
+    is_searching: bool = false
+    /// Something is selected: only then the key that copies it is one, and goes before all others.
+    has_selected: bool = false
+    /// A block of code is picked: its keys go before all others too.
+    has_picked: bool = false
+    /// The list of agents has the keys: its own, and of the window's those that move, open or pick in the transcript. All else does nothing.
+    is_listing: bool = false
+    /// The view of the background has the keys. Of the window's own only those that go to a request, or pick a block of code, are heard then.
+    is_viewing: bool = false
+    /// The mark is on the row of the background, which Enter opens.
+    is_on_running: bool = false
+    /// There is such a list.
+    has_list: bool = false
+}
+
+/// The context of the file that is open over the prompt.
+priv fn Moment.over(m: Moment) -> Option<Context> { if m.is_help { .Some(.Help) } else if m.has_offers { .Some(.Autocomplete) } else { .None } }
+
+/// Whether what is typed goes into the draft.
+priv fn Moment.is_drafts(m: Moment) -> bool { m.options.is_none() && m.picking.is_none() && !m.is_searching && !m.is_listing && !m.is_viewing }
+
+/// The window's own keys in the Dart app's order, each with the action that a file may move, "" for none. Esc's and
+/// tab's depend on the moment.
+const WINDOW: [(str, str); 27] = [
+    ("tab", ""), ("shift+tab", "chat:cycleMode"), ("ctrl+shift+c", "selection:copy"), ("ctrl+c", ""), ("ctrl+d", ""),
+    ("ctrl+x a", "session:attention"), ("ctrl+x b", "codeBlock:pick"), ("ctrl+p", "app:commandPalette"), ("escape", ""),
+    ("!", ""), ("backspace", ""), ("shift+backspace", ""),
+    ("ctrl+o", "app:toggleTranscript"), ("ctrl+r", "history:search"), ("ctrl+g", "chat:externalEditor"), ("ctrl+v", "chat:imagePaste"), ("?", "help:toggle"),
+    ("pageup", "scroll:pageUp"), ("shift+pageup", "scroll:pageUp"), ("pagedown", "scroll:pageDown"), ("shift+pagedown", "scroll:pageDown"),
+    ("shift+up", "scroll:lineUp"), ("shift+down", "scroll:lineDown"), ("home", "scroll:top"), ("shift+home", "scroll:top"), ("end", "scroll:bottom"), ("shift+end", "scroll:bottom"),
+]
+
+/// The keys of a picked block of code.
+priv const PICKED: [(str, str); 5] = [("up", "codeBlock:previous"), ("down", "codeBlock:next"), ("c", "codeBlock:copy"), ("r", "codeBlock:prompt"), ("escape", "codeBlock:cancel")]
+
+/// The keys of the list of agents. A file moves the last alone.
+priv const CREW_KEYS: [(str, str, Action); 7] = [("up", "", .ListUp), ("k", "", .ListUp), ("down", "", .ListDown), ("j", "", .ListDown), ("enter", "", .LeaveList), ("esc", "", .LeaveList), ("x", "agents:close", .CloseAgent)]
+
+/// The keys of the view of the background. A file moves the last alone.
+priv const VIEW_KEYS: [(str, str, Action); 12] = [
+    ("up", "", .View(.Up)), ("k", "", .View(.Up)), ("down", "", .View(.Down)), ("j", "", .View(.Down)), ("enter", "", .View(.Enter)), ("left", "", .View(.Back)), ("esc", "", .View(.Leave)),
+    ("pageup", "", .View(.Page(.Page, true))), ("pagedown", "", .View(.Page(.Page, false))), ("home", "", .View(.Page(.Top, true))), ("end", "", .View(.Page(.End, false))),
+    ("x", "agents:close", .View(.Stop)),
+]
+
+/// The keys that break the line in the Dart app's text area itself.
+const BREAKS: [str; 4] = ["ctrl+j", "ctrl+enter", "shift+enter", "alt+enter"]
+
+/// What an action of a file is to this window.
+priv fn doing(name: str) -> Action {
+    match name {
+        "session:attention" => .Attention, "chat:cancel" => .Cancel, "confirm:no" => .Reject,
+        "scroll:pageUp" => .PageUp, "scroll:pageDown" => .PageDown, "scroll:lineUp" => .LineUp, "scroll:lineDown" => .LineDown,
+        "scroll:top" => .Top, "scroll:bottom" => .Bottom, "chat:cycleMode" => .CycleMode, "select:cancel" => .Leave, "select:toggleScope" => .Scope, "modelPicker:decreaseEffort" => .LessEffort, "modelPicker:increaseEffort" => .MoreEffort, "help:toggle" => .Help, "help:dismiss" => .Dismiss,
+        "autocomplete:accept" => .Complete, "autocomplete:dismiss" => .CloseOffers, "app:commandPalette" => .Palette, "selection:copy" => .Copy,
+        "codeBlock:pick" => .PickCode, "codeBlock:previous" => .CodeUp, "codeBlock:next" => .CodeDown, "codeBlock:copy" => .CopyCode, "codeBlock:prompt" => .PromptCode, "codeBlock:cancel" => .LeaveCode, "chat:steer" => .Steer,
+        "history:search" | "historySearch:next" => .Search, "historySearch:accept" => .TakeMatch, "historySearch:cancel" => .LeaveSearch, "app:toggleTranscript" => .Verbose, "chat:externalEditor" => .Editor,
+        "chat:imagePaste" => .PasteImage, "agents:close" => .CloseAgent,
+        _ => .Unbuilt,
+    }
+}
+
+/// What a sequence of the window's says of itself after its first keys: whole and short.
+priv fn told(name: str) -> (str, str) {
+    match name {
+        "session:attention" => ("the one that waits", "waits"),
+        "codeBlock:pick" => ("a code block", "block"),
+        "codeBlock:copy" | "codeBlock:prompt" => ("copy or put in the prompt", "copy or put in the prompt"),
+        // The Dart app has no words for these.
+        "codeBlock:previous" | "codeBlock:next" | "codeBlock:cancel" | "historySearch:next" => (name.clone(), name.clone()),
+        "chat:cancel" => ("interrupt or stop a command", "interrupt or stop a command"),
+        "chat:steer" => ("send the oldest queued now", "send the oldest queued now"),
+        "history:search" => ("search prompts", "search prompts"),
+        "chat:externalEditor" => ("edit in $$EDITOR", "edit in $$EDITOR"),
+        "chat:imagePaste" => ("paste an image", "paste an image"),
+        "app:toggleTranscript" => ("verbose output", "verbose output"),
+        "historySearch:accept" => ("take a match", "take a match"),
+        "historySearch:cancel" => ("cancel a search", "cancel a search"),
+        "chat:cycleMode" => ("cycle modes", "cycle modes"),
+        "help:toggle" => ("shortcuts", "shortcuts"),
+        "help:dismiss" | "select:cancel" => ("leave a picker or shortcuts", "leave a picker or shortcuts"),
+        "select:toggleScope" => ("show all directories", "show all directories"),
+        "modelPicker:decreaseEffort" | "modelPicker:increaseEffort" => ("move or change a value", "move or change a value"),
+        "app:commandPalette" => ("commands", "commands"),
+        "autocomplete:accept" => ("complete a command", "complete a command"),
+        "autocomplete:dismiss" => ("close completions", "close completions"),
+        "confirm:no" => ("reject a permission", "reject a permission"),
+        "agents:close" => ("close an agent", "close an agent"),
+        "selection:copy" => ("copy a selection", "copy a selection"),
+        "scroll:pageUp" | "scroll:pageDown" => ("scroll", "scroll"),
+        "scroll:lineUp" | "scroll:lineDown" => ("scroll a line", "scroll a line"),
+        _ => ("the top and the bottom", "the top and the bottom"),
+    }
+}
+
+/// A key of the window's with the action it has by the file's name, if any. `is_moved` when the file put it there.
+struct WindowKey { name: str, keys: Vec<cellkit.Stroke>, is_moved: bool = false }
+
+/// The file's keys, and what of them is asked at every key.
+struct Keys {
+    file: cellkit.Keymap<Context, u64>
+    /// For each action of `NAMED`: whether the file changed its keys.
+    moved: Vec<bool>
+    /// The keys that the hints name, "" where nothing is bound.
+    interrupt: str
+    reject: str
+    attend: str
+    bottom: str
+    page_up: str
+    page_down: str
+    help: str
+    cycle: str
+    expand: str
+    leave: str
+    close: str
+    /// The key that closes the palette, as its box names it.
+    closing: str
+    /// Those that move the effort, as the panel names them: `←/→`.
+    adjust: str
+    /// The rows of the shortcuts.
+    shortcuts: Vec<str>
+    /// Up and Down walk through the prompts at the draft's edges.
+    is_up_older: bool
+    is_down_newer: bool
+}
+
+fn Keys.of(move file: cellkit.Keymap<Context, u64>) -> Keys {
+    Keys {
+        moved: [!is_default(file, i) for i in 0..NAMED.len()],
+        interrupt: hint_key(file, "chat:cancel") ?? "", reject: hint_key(file, "confirm:no") ?? "",
+        attend: hint_key(file, "session:attention") ?? "", bottom: hint_key(file, "scroll:bottom") ?? "", page_up: hint_key(file, "scroll:pageUp") ?? "", page_down: hint_key(file, "scroll:pageDown") ?? "", help: hint_key(file, "help:toggle") ?? "", cycle: hint_key(file, "chat:cycleMode") ?? "",
+        expand: hint_key(file, "app:toggleTranscript") ?? "",
+        leave: hint_key(file, "select:cancel") ?? "", close: hint_key(file, "agents:close") ?? "", closing: closing_key(file),
+        adjust: effort_keys(file), shortcuts: shortcuts(file),
+        is_up_older: keys_named(file, "history:previous").any({ k => is_bare(k, terminal.KEY_UP) }),
+        is_down_newer: keys_named(file, "history:next").any({ k => is_bare(k, terminal.KEY_DOWN) }),
+        file: move file,
+    }
+}
+
+priv const SCOPE: str = "select:toggleScope"
+
+priv const EFFORT_KEYS: [str; 2] = ["modelPicker:decreaseEffort", "modelPicker:increaseEffort"]
+
+/// The first key of each, for the hints.
+priv fn effort_keys(file: cellkit.Keymap<Context, u64>) -> str {
+    let out: Vec<str> = []
+    for name in EFFORT_KEYS { if keys_named(file, name).get_cloned(0) is .Some(keys) { out.push(panel(keys)) } }
+    std.text.join(out, "/")
+}
+
+fn keys_named(file: cellkit.Keymap<Context, u64>, name: str) -> Vec<Vec<cellkit.Stroke>> { if action_named(name) is .Some(a) { file.keys_of(a) } else { [] } }
+
+priv fn is_bare(keys: [cellkit.Stroke], code: u32) -> bool { keys.len() == 1 && keys[0] == cellkit.Stroke { code } }
+
+/// The first key that leaves a picker, spelled as the Dart app's framework does once a file has changed them.
+priv fn closing_key(file: cellkit.Keymap<Context, u64>) -> str {
+    if !is_moved(file, "select:cancel") { return "esc" }
+    let keys = keys_named(file, "select:cancel")
+    if keys.is_empty() { "" } else { combos(keys[0]) }
+}
+
+/// The window's keys at a moment. The keys that a file gives an action stand where the action's first one stood. One that
+/// begins as a key does that the file left alone, or as one before it, is given to nobody: a fault of the Dart app copied.
+fn Keys.window(k: Keys, at: Moment) -> Vec<WindowKey> {
+    let own: Vec<WindowKey> = []
+    let given: Vec<Option<Vec<Vec<cellkit.Stroke>>>> = []
+    // The keys of a picked block stand after the window's, and Esc is theirs alone. The list of files keeps the arrows and Esc: what goes by
+    // them unless a file says otherwise is then nowhere, as in the Dart app.
+    let all: Vec<(str, str)> = [(key.clone(), name.clone()) for (key, name) in WINDOW if !(at.is_viewing && key is "escape" | "pageup" | "pagedown" | "home" | "end") && !((at.is_listing || at.has_picked && !at.is_finding && !at.has_notice) && key == "escape")]
+    if at.is_searching { all.push(("enter", "historySearch:accept")) }
+    let first_picked = all.len()
+    if at.has_picked { for (key, name) in PICKED { if !((at.is_finding || at.has_notice) && key is "up" | "down" | "escape") { all.push((key.clone(), name.clone())) } } }
+    if at.is_listing { for (key, name, _) in CREW_KEYS { all.push((key.clone(), name.clone())) } }
+    if at.is_viewing { for (key, name, _) in VIEW_KEYS { all.push((key.clone(), name.clone())) } }
+    for i in 0..all.len() {
+        let (key, action) = all[i]
+        let name = if i >= first_picked { action } else if key == "escape" { if at.is_help { "help:dismiss" } else if at.is_searching { "historySearch:cancel" } else if at.has_offers { "autocomplete:dismiss" } else if at.options.is_some() && !at.is_input { "confirm:no" } else { "chat:cancel" } } else if key == "tab" && at.is_searching { "historySearch:accept" } else if key == "ctrl+r" && at.is_searching { "historySearch:next" } else if key == "tab" && at.has_offers { "autocomplete:accept" } else if key == "tab" && at.can_steer { "chat:steer" } else { action }
+        own.push(.{ name: name.clone(), keys: cellkit.sequence(key) catch { cellkit.BadKey { .. } => [] } })
+        given.push(k.given(name, at))
+    }
+    let out: Vec<WindowKey> = []
+    let placed: Set<str> = Set.new()
+    let over = at.over()
+    for i in 0..own.len() {
+        if over.is_some() && !(own[i].name is "help:dismiss" | "autocomplete:accept" | "autocomplete:dismiss" | "selection:copy" | "codeBlock:previous" | "codeBlock:next" | "codeBlock:copy" | "codeBlock:prompt" | "codeBlock:cancel") && k.file.binds.any({ b => over == .Some(b.context) && b.keys == own[i].keys }) { continue }
+        if given[i] is .Some(keys) {
+            if placed.insert(own[i].name.clone()) { for each in keys { out.push(.{ name: own[i].name.clone(), keys: each.clone(), is_moved: true }) } }
+            continue
+        }
+        // The window's own work on a key gives way to an action that the file puts on it.
+        if own[i].name.is_empty() && given.any({ g => if g is .Some(keys) { keys.any({ each => each == own[i].keys }) } else { false } }) { continue }
+        out.push(own[i].clone())
+    }
+    unclashed(out)
+}
+
+/// The keys of the open picker's own, before the window's.
+priv fn Keys.picker(k: Keys, at: Moment) -> Vec<WindowKey> {
+    let .Some(picking) = at.picking else { return [] }
+    let out: Vec<WindowKey> = []
+    for (key, name) in [("ctrl+a", SCOPE), ("escape", "select:cancel"), ("left", EFFORT_KEYS[0]), ("right", EFFORT_KEYS[1])] {
+        if name == SCOPE && !picking.has_scope || !(name is "select:cancel" | "select:toggleScope") && !(picking.has_effort && picking.count > 0) { continue }
+        if k.given(name, at) is .Some(keys) { for each in keys { out.push(.{ name: name.clone(), keys: each.clone(), is_moved: true }) } } else { out.push(.{ name: name.clone(), keys: cellkit.sequence(key) catch { cellkit.BadKey { .. } => [] } }) }
+    }
+    unclashed(out)
+}
+
+/// The keys of the open palette's list and those that close it. Its own key is also that which has given way outside.
+priv fn Keys.palette(k: Keys) -> Vec<WindowKey> {
+    let out: Vec<WindowKey> = [.{ name: "", keys: cellkit.sequence(key) catch { cellkit.BadKey { .. } => [] } } for (key, _) in cellkit.palette_keys()]
+    for (key, name) in [("escape", "select:cancel"), ("ctrl+c", ""), ("ctrl+p", PALETTE)] {
+        if !name.is_empty() && is_moved(k.file, name) { for keys in keys_named(k.file, name) { out.push(.{ name: name.clone(), keys: keys.clone(), is_moved: true }) } } else { out.push(.{ name: name.clone(), keys: cellkit.sequence(key) catch { cellkit.BadKey { .. } => [] } }) }
+    }
+    unclashed(out)
+}
+
+/// Without the keys that a file gives and that begin as one which it left alone does, or as one before them.
+priv fn unclashed(out: [WindowKey]) -> Vec<WindowKey> {
+    let held: Vec<Vec<cellkit.Stroke>> = [b.keys.clone() for b in out if !b.is_moved]
+    let kept: Vec<WindowKey> = []
+    for b in out {
+        if b.is_moved {
+            if held.any({ h => clash(h, b.keys) }) { continue }
+            held.push(b.keys.clone())
+        }
+        kept.push(b.clone())
+    }
+    kept
+}
+
+/// The keys that a file gives an action, where it changed them.
+priv fn Keys.given(k: Keys, name: str, at: Moment) -> Option<Vec<Vec<cellkit.Stroke>>> {
+    let action = action_named(name)?
+    if name == PALETTE {
+        let keys = k.opens(at)
+        return if k.moved[action] || keys.len() != k.file.keys_of(action).len() { .Some(keys) } else { .None }
+    }
+    if k.moved[action] { .Some(k.file.keys_of(action)) } else { .None }
+}
+
+/// The keys that open the palette at a moment, less those that another action has which is heard then.
+fn Keys.opens(k: Keys, at: Moment) -> Vec<Vec<cellkit.Stroke>> {
+    let on: Vec<Context> = [.Global, .Scroll]
+    if at.is_drafts() { on.push(.Chat) }
+    if at.over() is .Some(over) { on.push(over) }
+    if at.is_searching { on.push(.HistorySearch) }
+    if at.has_selected { on.push(.Selection) }
+    if at.has_picked { on.push(.CodeBlock) }
+    if at.is_listing { on.push(.Agents) }
+    palette_keys(k.file, on)
+}
+
+/// Which key does what at a moment.
+fn Keys.table(k: Keys, at: Moment) -> cellkit.Keymap<Place, Action> {
+    let map = cellkit.Keymap<Place, Action> { binds: [] }
+    if at.is_seeking {
+        for b in k.palette() {
+            let action = Action.Leave
+            for (key, what) in cellkit.palette_keys() { if b.name.is_empty() && hint(b.keys) == key { action = .Seek(what) } }
+            map.binds.push(.{ context: .List, keys: b.keys.clone(), action })
+        }
+        // They do nothing under it, but a sequence among them is still one.
+        for b in k.window(at) { map.binds.push(.{ context: .Window, keys: b.keys.clone(), action: .Unbuilt }) }
+        return map
+    }
+    if at.options is .Some(n) {
+        // Before any key of the file's but `First`, which can neither move these nor take them away, as in the Dart app.
+        if at.is_on_note { for (key, action) in note_keys(at.has_list) { bind(mut map, .List, action, key) } } else if n > 0 { for (key, action) in [("up", Action.ChoiceUp), ("k", .ChoiceUp), ("down", .ChoiceDown), ("j", .ChoiceDown), ("enter", .Choose)] { bind(mut map, .List, action, key) } }
+        if !at.is_on_note { for i in 1..std.num.min(n, 9) + 1 { bind(mut map, .List, .Pick(i), "$i") } }
+        if at.form is .Some(place) { for (key, what) in cellkit.form_keys(place) { bind(mut map, .List, .Fill(what), key) } } else if at.answers is .Some(place) { for (key, action) in answer_keys(place) { bind(mut map, .List, action, key) } } else { bind(mut map, .List, if at.is_help { .Dismiss } else { .Reject }, "escape") }
+    }
+    if at.picking is .Some(picking) {
+        // What the file gives the picker takes the place of a choice's key, also while it can do nothing.
+        let taken: Vec<cellkit.Stroke> = []
+        let names: Vec<str> = if picking.has_scope { ["select:cancel", SCOPE] } else { ["select:cancel", EFFORT_KEYS[0], EFFORT_KEYS[1]] }
+        for name in names { for keys in keys_named(k.file, name) { taken.push(keys[0]) } }
+        for (key, what) in cellkit.choice_keys() {
+            let action: Action = match what { .Up => .ChoiceUp, .Down => .ChoiceDown, .Lit => .Choose, .Number(n) => .Pick(n) }
+            let is_there = if what is .Number(n) { n <= picking.count } else { picking.count > 0 }
+            let keys = cellkit.sequence(key) catch { cellkit.BadKey { .. } => continue }
+            if is_there && !taken.contains(keys[0]) { map.binds.push(.{ context: .List, keys: move keys, action }) }
+        }
+        for b in k.picker(at) { map.binds.push(.{ context: .Picker, keys: b.keys.clone(), action: doing(b.name) }) }
+    }
+    let own = k.window(at)
+    let over = at.over()
+    if at.is_finding { bind(mut map, .Prompt, .Submit, "enter") }
+    if at.is_drafts() {
+        for (name, action) in [("chat:submit", Action.Submit), ("chat:newline", .Newline), ("history:previous", .Older), ("history:next", .Newer)] {
+            for keys in keys_named(k.file, name) {
+                if (at.is_help || at.is_completing) && k.file.binds.any({ b => over == .Some(b.context) && clash(b.keys, keys) }) { continue }
+                // The draft does these two by itself, a row on before a step of the walk.
+                if action == .Older && is_bare(keys, terminal.KEY_UP) || action == .Newer && is_bare(keys, terminal.KEY_DOWN) { continue }
+                // Nor do its own line breaks: one that is also a window action's is that action's.
+                if action == .Newline && BREAKS.any({ b => b == hint(keys) }) && own.any({ b => !b.name.is_empty() && b.keys == keys }) { continue }
+                map.binds.push(.{ context: .Prompt, keys: keys.clone(), action })
+            }
+        }
+        if at.is_completing {
+            for (name, action) in [("autocomplete:previous", Action.OfferUp), ("autocomplete:next", .OfferDown)] { for keys in keys_named(k.file, name) { map.binds.push(.{ context: .Prompt, keys: keys.clone(), action }) } }
+        }
+        for (code, action, walks) in [(terminal.KEY_UP, Action.Older, k.is_up_older), (terminal.KEY_DOWN, .Newer, k.is_down_newer)] {
+            if !walks || at.is_completing { continue }
+            // Another action's key that begins with the arrow takes it from the draft's text, and leaves it the walk alone.
+            let bare = cellkit.Stroke { code }
+            if map.binds.any({ b => b.keys[0] == bare }) || own.any({ b => !b.name.is_empty() && b.keys[0] == bare }) { map.binds.push(.{ context: .Prompt, keys: [bare], action }) }
+            let with_cmd = cellkit.Stroke { code, mods: terminal.MOD_SUPER }
+            if !map.binds.any({ b => b.keys.len() == 1 && b.keys[0] == with_cmd }) { map.binds.push(.{ context: .Prompt, keys: [with_cmd], action: .Climb(with_cmd) }) }
+        }
+    }
+    // With a block picked the action has no name, and what the file says of it counts for nothing: the press puts the block away,
+    // and then does tab's own work. A fault of the Dart app copied. Not from the list of agents, where tab is nobody's key.
+    if at.has_picked && !at.is_listing && !at.is_viewing { if own.any({ b => b.name.is_empty() && !b.is_moved && hint(b.keys) == "tab" }) { bind(mut map, .Window, .Steer, "tab") } }
+    if at.is_viewing {
+        for b in own {
+            let action = Action.Unbuilt
+            if b.name.is_empty() {
+                for (key, name, what) in VIEW_KEYS { if name.is_empty() && key == hint(b.keys) { action = what } }
+                if action == .Unbuilt { continue }
+            } else {
+                let its = doing(b.name)
+                if its == .CloseAgent { action = .View(.Stop) } else if its is .Attention | .PickCode | .CodeUp | .CodeDown | .CopyCode | .PromptCode | .LeaveCode || its == .Copy && at.has_selected { action = its }
+            }
+            map.binds.push(.{ context: if b.name.starts_with("codeBlock:") || action == .Copy { .First } else if action is .View(_) { .List } else { .Window }, keys: b.keys.clone(), action })
+        }
+        return map
+    }
+    if at.is_listing {
+        for b in own {
+            let action = Action.Unbuilt
+            if b.name.is_empty() {
+                // Tab, Backspace and their like are none of its keys.
+                for (key, name, what) in CREW_KEYS { if name.is_empty() && key == hint(b.keys) { action = if at.is_on_running && key == "enter" { .OpenBackground } else { what } } }
+                if action == .Unbuilt { continue }
+            } else {
+                let its = doing(b.name)
+                if its is .CloseAgent | .Attention | .PickCode | .CodeUp | .CodeDown | .CopyCode | .PromptCode | .LeaveCode | .Verbose | .PageUp | .PageDown | .LineUp | .LineDown | .Top | .Bottom || its == .Copy && at.has_selected { action = its }
+            }
+            map.binds.push(.{ context: if b.name.starts_with("codeBlock:") || action == .Copy { .First } else if action is .ListUp | .ListDown | .LeaveList | .CloseAgent | .OpenBackground { .List } else { .Window }, keys: b.keys.clone(), action })
+        }
+        return map
+    }
+    for b in own {
+        // Tab and shift+tab do nothing while a picker is open, whatever a file gives them: the Dart app's framework takes them
+        // for itself there (Q500).
+        if b.name.is_empty() || at.is_input && b.name == "chat:cancel" && !b.is_moved || at.picking.is_some() && b.keys[0].code == terminal.KEY_TAB && (b.keys[0].mods & ~terminal.MOD_SHIFT) == 0 { continue }
+        let action = if b.name == "selection:copy" && !at.has_selected { Action.Unbuilt } else { doing(b.name) }
+        // The default key of what is not built types as if it had none.
+        if action == .Unbuilt && !b.is_moved || action == .Help && (at.is_drafts() && is_drafts(b.keys[0], at) || at.is_searching && at.has_draft && b.keys.len() == 1) { continue }
+        map.binds.push(.{ context: if b.name.starts_with("codeBlock:") || action == .Copy { .First } else { .Window }, keys: b.keys.clone(), action })
+    }
+    map
+}
+
+/// Whether the draft keeps a key from the shortcuts, as it does from no other action of the window's: what it does with these
+/// five at any time, the arrows where it is seen, and with something in it what types and an arrow with other keys than shift and cmd.
+priv fn is_drafts(k: cellkit.Stroke, at: Moment) -> bool {
+    let is_arrow = k.code == terminal.KEY_UP || k.code == terminal.KEY_DOWN
+    let is_shifted = (k.mods & terminal.MOD_SHIFT) != 0
+    if k.mods == 0 && is_arrow { return at.has_rows }
+    if (k.mods & ~terminal.MOD_SHIFT) == terminal.MOD_SUPER && (k.code == 'z' || k.code == 'a' && !is_shifted) { return true }
+    if !at.has_draft { return false }
+    if is_arrow { return !is_shifted && (k.mods & terminal.MOD_SUPER) == 0 }
+    (k.mods & ~terminal.MOD_SHIFT) == 0 && k.code >= 32 && k.code != 127 && (k.code < 0xE000 || k.code > 0xF8FF)
+}
+
+priv fn bind(mut map: cellkit.Keymap<Place, Action>, context: Place, action: Action, key: str) {
+    let keys = cellkit.sequence(key) catch { cellkit.BadKey { .. } => return }
+    map.binds.push(.{ context, keys: move keys, action })
+}
+
+/// What a press does. `is_asked` says that a request or a picker has the keys and not the draft, `is_text` that it types a
+/// character, `is_query` that it is one of a search's query, `is_filled_in` that it is one of a form's text: then only what goes before those has
+/// it. `is_noted` says that a note has the keys, which leaves the window none of the others but Home and End, as in the Dart app.
+fn pressed(map: cellkit.Keymap<Place, Action>, mut held: cellkit.Held, readings: [cellkit.Reading], is_asked: bool, is_text: bool, now: u64, is_query: bool = false, is_filled_in: bool = false, is_noted: bool = false) -> cellkit.Press<Action> {
+    let live: Vec<Place> = if is_asked { [.First, .List, .Picker, .Window] } else { [.First, .Prompt, .Window] }
+    let _ = held.expire(now)
+    if !held.keys.is_empty() { return map.press(mut held, readings, live, !is_asked, now, { _ => true }) }
+    // A form's text takes a character before the window does, whatever it is.
+    if is_filled_in || is_noted {
+        let typed: Vec<cellkit.Reading> = [r for r in readings if r.origin != .Placed]
+        let is_end = typed.any({ r => r.stroke.mods == 0 && (r.stroke.code == terminal.KEY_HOME || r.stroke.code == terminal.KEY_END) })
+        let on: Vec<Place> = if is_filled_in { [.First] } else if is_end { [.First, .List, .Window] } else { [.First, .List] }
+        return map.press(mut held, typed, on, false, now, { _ => true })
+    }
+    // The window looks at a key before the draft or the options do, at the character that a shift made.
+    for (origin, first) in [(cellkit.Origin.Bare, true), (.Typed, false), (.Placed, true), (.Placed, false)] {
+        let is_late = origin == .Placed && !first
+        if is_query && origin == .Placed { continue }
+        // A letter that the draft takes is typed, whatever stands in its place on a US layout, but for a key of the window's.
+        if is_late && is_text && !is_asked { continue }
+        if origin == .Placed && first && !is_text { continue }
+        let some: Vec<cellkit.Reading> = [r for r in readings if r.origin == origin]
+        let on: Vec<Place> = if is_query && origin == .Typed { [.First] } else if origin == .Bare { if is_asked { [.First, .Picker, .Window] } else { [.First, .Window, .Prompt] } } else if origin == .Placed && first { [.First, .Picker, .Window] } else if is_asked { [.First, .List, .Picker, .Window] } else { [.First, .Prompt, .Window] }
+        let did = map.press(mut held, some, on, origin == .Placed && first, now, { _ => true })
+        if !(did is .Free) { return did }
+    }
+    .Free
+}
+
+/// What an action says to a request.
+@derive(Copy, Eq, Show)
+enum Reply {
+    Reject
+    /// The option at this place.
+    Option(u64)
+}
+
+/// Whether a key's action answers a request, and how. No action that a keybindings file can name gives an option. A key
+/// that `Heard.hears` tells is held down never gets here.
+fn reply_of(action: Action, chosen: u64, options: u64) -> Option<Reply> {
+    let at = match action { .Reject => return .Some(.Reject), .Choose => chosen, .Pick(n) => n - 1, _ => return .None }
+    if at < options { .Some(.Option(at)) } else { .None }
+}
+
+/// How long Enter or a digit has not been heard when it does something under a request: less is one that is still held. A
+/// Mac with nothing set repeats a key for the first time after 500 ms, which the limit has to be longer than.
+const REST_MS: u64 = 700
+
+/// How long after a SIGINT that came while the editor had the terminal a Ctrl+C is still one of those meant for the editor (CHD-778).
+const EDITORS_MS: u64 = 700
+
+/// Enter and 1 to 9, by when each was heard last, whatever it did and whatever was held with it.
+struct Heard { at: Vec<(u32, u64)> = [] }
+
+/// Hears a press; whether it is one of them and still held down: marked as a repeat, or heard a short time ago. Under a
+/// request such a press does nothing at all, which the Dart app lets answer it (CHD-719).
+fn Heard.hears(mut h: Heard, readings: [cellkit.Reading], is_repeat: bool, now: u64) -> bool {
+    let codes: Vec<u32> = [r.stroke.code for r in readings if r.stroke.code == terminal.KEY_ENTER || r.stroke.code >= '1' && r.stroke.code <= '9']
+    let is_held = is_repeat && !codes.is_empty() || h.at.any { each => codes.contains(each.0) && now.saturating_sub(each.1) < REST_MS }
+    h.at.retain { each => !codes.contains(each.0) }
+    for code in codes { h.at.push((code, now)) }
+    is_held
+}
+
+/// How long a request has been in view with nothing over it before Enter or a digit answers it: one that comes sooner was meant for what was
+/// there before (CHD-777).
+const VIEW_MS: u64 = 300
+
+/// What was typed as text, in the draft or anywhere else.
+struct Typed {
+    /// When the last of it was.
+    at: Option<u64> = .None
+    /// It fell on a request, where it is lost: the Enter that comes next, however late, is still that text's.
+    has_fallen: bool = false
+}
+
+/// Whether text was typed so short a time ago that a digit, or a letter that does something, is part of it.
+fn Typed.is_going(t: Typed, now: u64) -> bool { if t.at is .Some(at) { now.saturating_sub(at) < REST_MS } else { false } }
+
+/// Takes a press that is text.
+fn Typed.takes(mut t: Typed, has_fallen: bool, now: u64) {
+    t.at = .Some(now)
+    t.has_fallen = has_fallen
+}
+
+/// A press as a request's guard sees it.
+struct Struck {
+    /// It has been held down since before.
+    is_held: bool = false
+    /// Another program had the terminal when it was typed.
+    is_left: bool = false
+    is_enter: bool = false
+    is_ctrl_c: bool = false
+    /// The digit of an option that the request in front has, also where the layout types something else in its place. Any other is text.
+    is_digit: bool = false
+}
+
+/// Whether a press that may answer a request does nothing yet; `from` is since when the request is in view, none where it is not. See
+/// `Window.is_kept_off`.
+fn is_too_soon(press: Struck, held: cellkit.Held, typed: Typed, from: Option<u64>, now: u64) -> bool {
+    if press.is_held { return true }
+    if !press.is_enter && !press.is_digit || !held.keys.is_empty() && now < held.until { return false }
+    let .Some(at) = from else { return true }
+    now.saturating_sub(at) < VIEW_MS || typed.is_going(now) || press.is_enter && typed.has_fallen
+}
+
+/// The option above or below the lit one of `n`, round the ends.
+fn next_choice(lit: u64, n: u64, is_up: bool) -> u64 { (lit + (if is_up { n - 1 } else { 1 })) % n }
+
+/// What can follow a held sequence, by the first key of each action: the key, and what it does in full and in short. A block
+/// of code and the request that waits come first. The shortcuts are told with a draft too, that they do not open over.
+fn Keys.following(k: Keys, held: [cellkit.Stroke], at: Moment) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    let seen: Set<str> = Set.new()
+    let all = if at.is_seeking { k.palette() } else { k.picker(at) }
+    for b in k.window(at) { if !all.any({ each => each.keys == b.keys }) { all.push(b.clone()) } }
+    for first in ["codeBlock:pick", "session:attention", ""] {
+        for b in all {
+            if (if first.is_empty() { b.name is "codeBlock:pick" | "session:attention" } else { b.name != first }) || b.name.is_empty() || doing(b.name) == .Unbuilt { continue }
+            if b.keys.len() == held.len() || !cellkit.starts_with(b.keys, held) || !seen.insert(b.name.clone()) { continue }
+            let (whole, short) = told(b.name)
+            out.push((combos(b.keys[held.len()..]), whole, short))
+        }
+    }
+    out
+}
+
+/// Whether `held` begins a sequence that picks a block, or one of the picked block's.
+fn Keys.begins_pick(k: Keys, held: [cellkit.Stroke], at: Moment) -> bool { k.window(at).any { b => b.name.starts_with("codeBlock:") && cellkit.starts_with(b.keys, held) } }
+
+/// Whether anything can follow `held`, told by `following` or not.
+fn Keys.goes_on(k: Keys, held: [cellkit.Stroke], at: Moment) -> bool { k.table(at).binds.any { b => b.keys.len() > held.len() && cellkit.starts_with(b.keys, held) } }
+
+/// A sequence as the Dart app's framework spells it.
+fn combos(keys: [cellkit.Stroke]) -> str {
+    let out: Vec<str> = []
+    for k in keys {
+        let text = hint([k])
+        if (k.mods & terminal.MOD_SUPER) != 0 { text = text.replace("cmd+", "super+") }
+        if k.code == terminal.KEY_ESCAPE { text = "${text[..text.len() - 3]}escape" }
+        out.push(text)
+    }
+    std.text.join(out, " ")
+}
+
+/// What a key does in the draft beside typing.
+@derive(Copy, Eq, Show)
+pub enum Edit { Go(cellkit.Move), Delete(cellkit.Move), Undo, Redo, All }
+
+/// Does it in a draft; whether that changed its text.
+fn Edit.apply(edit: Edit, mut draft: cellkit.Area) -> bool {
+    match edit {
+        .Go(by) => { let _ = draft.go(by); false }
+        .Delete(by) => draft.delete(by),
+        .Undo | .Redo => {
+            // Typed and taken out in one group, nothing changes by it.
+            let was = draft.text()
+            (if edit is .Undo { draft.undo() } else { draft.redo() }) && draft.text() != was
+        },
+        .All => {
+            draft.place(0)
+            draft.place(std.u64.MAX, true)
+            false
+        },
+    }
+}
+
+/// Whether Enter with the caret at `at` breaks the line, for the backslash before it.
+fn ends_in_break(text: str, at: u64) -> bool { at > 0 && text.byte(at - 1) == '\\' && cells.grapheme_start(text, at) == at - 1 }
+
+/// The keys that the Dart app's prompt leaves to its text area, but for Up and Down, which `Window.climbs` has. The area knows more of them, that never reach it there.
+const EDITS: [(str, Edit); 21] = [
+    ("left", .Go(.Left)), ("right", .Go(.Right)),
+    ("alt+left", .Go(.WordLeft)), ("alt+b", .Go(.WordLeft)), ("alt+right", .Go(.WordRight)), ("alt+f", .Go(.WordRight)),
+    ("cmd+left", .Go(.RowStart)), ("cmd+right", .Go(.RowEnd)), ("ctrl+a", .Go(.LineStart)), ("ctrl+e", .Go(.LineEnd)),
+    ("backspace", .Delete(.Left)), ("delete", .Delete(.Right)), ("ctrl+w", .Delete(.WordLeft)), ("alt+backspace", .Delete(.WordLeft)),
+    ("ctrl+u", .Delete(.LineStart)), ("ctrl+k", .Delete(.LineEnd)),
+    ("ctrl+z", .Undo), ("cmd+z", .Undo), ("ctrl+y", .Redo), ("shift+cmd+z", .Redo), ("cmd+a", .All),
+]
+
+/// The draft's keys, less those that the file binds where the draft has the keys, also while the action can do nothing. The
+/// last three are never taken so: the Dart app does not look for them.
+fn edits(file: cellkit.Keymap<Context, u64>) -> Vec<(cellkit.Stroke, Edit)> {
+    let out: Vec<(cellkit.Stroke, Edit)> = []
+    for (key, edit) in EDITS {
+        let strokes = cellkit.sequence(key) catch { cellkit.BadKey { .. } => continue }
+        let is_kept = key is "cmd+z" | "shift+cmd+z" | "cmd+a"
+        if !is_kept && file.binds.any({ b => b.context is .Chat | .Global | .Scroll && b.keys == strokes }) { continue }
+        out.push((strokes[0], edit))
+    }
+    out
+}
+
+/// Whether the press may mean `letter` with ctrl.
+fn is_ctrl(readings: [cellkit.Reading], letter: u32) -> bool {
+    let wanted = cellkit.Stroke { code: letter, mods: terminal.MOD_CTRL }
+    for r in readings { if r.stroke == wanted { return true } }
+    false
+}

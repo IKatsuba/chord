@@ -1,0 +1,535 @@
+/// The keys of the list of agents, as in the Dart app's agents_keys_test, agents_keys_state_test and prompt_press_tester_test; those between a box and
+/// the list are with the boxes.
+namespace chord.ui
+
+priv const SIZES: [(u64, u64); 2] = [(120, 40), (80, 24)]
+priv const D_CLOSES: str = r#"{"context":"Agents","bindings":{"d":"agents:close","x":null}}"#
+
+/// The row under the prompt's box.
+fn Hand.said_below(h: Hand) -> str {
+    let out = ""
+    let is_next = false
+    for line in h.screen().split("\n--- styles")[0].lines() {
+        if is_next { out = line.trim().clone() }
+        is_next = line.starts_with("╰")
+    }
+    out
+}
+
+/// All rows under the prompt's box.
+priv fn Hand.under_box(h: Hand) -> Vec<str> {
+    let out: Vec<str> = []
+    let is_under = false
+    for line in h.screen().split("\n--- styles")[0].lines() {
+        if is_under { out.push(line.clone()) }
+        if line.starts_with("╰") { is_under = true }
+    }
+    out
+}
+
+/// Whose row the list's mark stands before, "" while the list has not got the keys.
+priv fn Hand.marked(h: Hand) -> str {
+    for line in h.screen().split("\n--- styles")[0].lines() { if line.starts_with("  ❯ ") { return line.replace("  ❯ ", "").split(" ")[0].clone() } }
+    ""
+}
+
+priv fn listed_hint(cols: u64, key: str = "x") -> str { if cols == 120 { "↑ ↓ to pick · enter to write to it · $key to close · esc to go back" } else { "↑ ↓ pick · enter write · $key close · esc back" } }
+
+/// A turn of the agent `key`, begun from behind.
+priv fn Hand.toils(mut h: Hand, key: u64) {
+    let _ = h.w.app.want(h.w.app.session_at(key) ?? 0, .Send { prompt: chord.session.Prompt { text: "go" } }, h.now())
+    h.w.settle(h.now())
+    h.frame()
+}
+
+/// The names of all that are there.
+priv fn Hand.crew_names(h: Hand) -> str { std.text.join([if each.child.is_none() { "main" } else { each.name.clone() } for each in h.w.app.teller.roster.agents], " ") }
+
+test "crew keys: down from a draft goes into the list, the draft kept, and up from main comes back to it" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser", "docs"], cols, rows)?
+        h.reads("half a thought")
+        h.reads(DOWN)
+        assert h.draft() == "" && !h.w.is_listing && h.marked() == ""
+        h.reads(DOWN)
+        assert h.w.has_list_keys() && h.marked() == "main" && h.said_below().starts_with(listed_hint(cols)) && h.w.caret.is_none()
+        // A stray key types nothing, and neither does a paste.
+        h.reads("q")
+        h.pastes("pasted")
+        assert h.draft() == "" && h.w.has_list_keys()
+        h.reads(UP)
+        assert !h.w.is_listing && h.marked() == "" && h.draft() == "" && h.w.caret.is_some()
+        h.reads(UP)
+        assert h.draft() == "half a thought"
+    }
+    // With nobody beside main there is no list, and a walk goes on.
+    let alone = crew([])?
+    alone.reads(DOWN)
+    assert !alone.w.is_listing
+    let h = crew(["ann"])?
+    h.reads("one\r")
+    h.reads("$UP$DOWN")
+    assert h.draft() == "" && !h.w.is_listing
+}
+
+test "crew keys: the shortcuts close as the list gets the keys, and an empty bash mode stays" {
+    let h = crew(["ann"], 120, 40)?
+    h.reads("?")
+    assert h.w.is_help && h.shows("↑ ↓ for prompts, agents, background") && h.shows("x to close an agent, stop background") && h.shows("enter for background, details, a call") && h.shows("ctrl + x a for what waits on you")
+    h.reads(DOWN)
+    assert h.w.has_list_keys() && !h.w.is_help && !h.shows("to close an agent")
+    h.reads(ESC)
+    h.reads("!")
+    h.reads(DOWN)
+    assert h.w.has_list_keys() && h.w.is_bash && h.said_below().starts_with("! for bash mode") && !h.said_below().contains("↑ ↓")
+}
+
+test "crew keys: up, down, j and k bring the next agent to the front at once, whose name is on the prompt's box" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser", "docs"], cols, rows)?
+        h.reads(DOWN)
+        for (key, name, front) in [(DOWN, "parser", 2u64), ("j", "docs", 3), (DOWN, "docs", 3), ("k", "parser", 2), (UP, "main", 1)] {
+            h.reads(key)
+            assert h.marked() == name && h.w.key == front && h.w.has_list_keys()
+            assert h.shows("╭─ $name ─") == (name != "main") && h.shows("╭─ ") == (name != "main")
+        }
+        h.reads("k")
+        assert !h.w.is_listing
+    }
+    // By their place on another layout too: о and л are j and k.
+    let h = crew(["parser"])?
+    h.reads(DOWN)
+    h.reads("о")
+    assert h.w.key == 2
+    h.reads("л")
+    assert h.w.key == 1 && h.w.has_list_keys()
+}
+
+test "crew keys: enter and esc give the keys to the agent in front, and that esc stops no turn" {
+    for key in ["\r", ESC] {
+        let h = crew(["parser"])?
+        h.toils(2)
+        h.reads("$DOWN$DOWN")
+        h.sent_to = []
+        h.reads(key)
+        assert !h.w.is_listing && h.w.key == 2 && h.marked() == "" && !h.said_below().contains("pick")
+        assert !h.sent_to.any({ each => each.1.contains("session/cancel") })
+        h.reads("for the parser")
+        assert h.draft() == "for the parser"
+        h.goes_to(1)
+        assert h.draft() == ""
+        h.goes_to(2)
+        h.reads(ESC)
+        assert h.sent_to.any({ each => each.0 == 2 && each.1.contains("session/cancel") })
+    }
+}
+
+test "crew keys: x closes an idle agent at once, and a busy one by a second press that nothing came between" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser", "docs"], cols, rows)?
+        h.reads("$DOWN$DOWN")
+        h.reads("x")
+        assert h.crew_names() == "main docs" && h.w.key == 1 && h.w.has_list_keys() && h.w.closing.is_none()
+        h.toils(3)
+        h.reads(DOWN)
+        h.reads("x")
+        assert h.said_below() == "docs is working · x again to stop it and close" && h.crew_names() == "main docs"
+        for other in [" ", "q", "\u{1b}[D", "\u{7f}", "\t", "\u{1b}[Z", "\u{12}", "\u{7}", "!", ATTENTION, "\u{1b}[5~", "\u{f}"] {
+            h.reads(other)
+            assert h.w.closing.is_none() && h.w.has_list_keys() && h.w.key == 3 && h.draft() == "" && !h.w.is_bash
+            h.reads("x")
+            assert h.crew_names() == "main docs" && h.said_below().ends_with("x again to stop it and close")
+        }
+        h.reads("x")
+        assert h.crew_names() == "main" && h.w.key == 1 && !h.w.is_listing
+    }
+}
+
+test "crew keys: the second x has two seconds, and is a first one again where the agent has come to rest" {
+    let h = crew(["parser"])?
+    h.toils(2)
+    h.reads("$DOWN$DOWN")
+    h.reads("x")
+    assert h.w.wake(h.now()) is .Some(ms) && ms <= 2_000
+    h.pass(1_999)
+    assert h.w.closing.is_some()
+    h.pass(1)
+    assert h.w.closing.is_none() && h.said_below().starts_with(listed_hint(80))
+    h.reads("x")
+    h.is(2)
+    h.ends(2)
+    assert h.said_below().starts_with(listed_hint(80)) && h.crew_names() == "main parser"
+}
+
+test "crew keys: x says what the agent is busy with, the most pressing first" {
+    let h = crew(["ann"], 120, 40)?
+    let line = " · x again to stop it and close"
+    h.goes_to(2)
+    h.reads("go\r")
+    h.is(2)
+    h.reads("$DOWN")
+    h.reads("x")
+    assert h.said_below() == "ann is working$line"
+    h.reads(ESC)
+    h.reads("one\r")
+    h.reads("${DOWN}x")
+    assert h.said_below() == "ann has 1 prompt queued$line"
+    h.reads(ESC)
+    h.reads("two\r")
+    h.reads("${DOWN}x")
+    assert h.said_below() == "ann has 2 prompts queued$line"
+    h.forms(5)
+    assert h.said_below() == "ann asks for input$line"
+    h.asks(6, "Run it")
+    assert h.said_below() == "ann waits for your permission$line"
+    let shell = crew(["ann"], 120, 40)?
+    shell.goes_to(2)
+    shell.reads("!sleep 9\r")
+    shell.reads("${DOWN}x")
+    assert shell.said_below() == "ann is working$line"
+}
+
+test "crew keys: main never closes, which the line says until another comes to the front or a draft is touched" {
+    let h = crew(["ann"], 120, 40)?
+    h.reads("${DOWN}x")
+    assert h.crew_names() == "main ann" && h.said_below().starts_with("main is the session · ctrl+d quits") && h.said_below().contains("Fake Large")
+    h.reads("q")
+    assert h.said_below().starts_with("main is the session")
+    h.reads(DOWN)
+    assert h.said_below().starts_with(listed_hint(120))
+    h.reads("$UP")
+    h.reads("x")
+    h.reads(UP)
+    h.reads("a")
+    assert !h.shows("main is the session")
+}
+
+test "crew keys: ctrl+c quits by two and leaves the draft, the turn and what is selected; ctrl+d quits at once" {
+    let h = crew(["ann"])?
+    h.toils(2)
+    h.goes_to(2)
+    h.reads(DOWN)
+    h.sent_to = []
+    // A draft may stand in the one that the list goes to.
+    h.w.set_draft("kept")
+    h.frame()
+    h.reads("x")
+    h.reads("\u{3}")
+    assert h.said_below() == ARMED && h.w.closing.is_none() && h.draft() == "kept" && !h.has_quit && h.w.has_list_keys()
+    h.reads("q")
+    assert h.said_below() == ARMED
+    h.reads("\u{3}")
+    assert h.has_quit && !h.sent_to.any({ each => each.1.contains("session/cancel") })
+    let other = crew(["ann"])?
+    other.reads(DOWN)
+    other.w.set_draft("kept")
+    other.reads("\u{4}")
+    assert other.has_quit
+}
+
+test "crew keys: a file moves the key that closes, in the hint, the line and the shortcuts, or takes it away" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser"], cols, rows)?
+        h.takes_file(D_CLOSES)
+        h.toils(2)
+        h.reads(DOWN)
+        assert h.said_below().starts_with(listed_hint(cols, "d"))
+        h.reads("${DOWN}d")
+        assert h.said_below() == "parser is working · d again to stop it and close"
+        h.reads("x")
+        assert h.w.closing.is_none()
+        h.reads("dd")
+        assert h.crew_names() == "main"
+    }
+    let h = crew(["parser"], 120, 40)?
+    h.takes_file(r#"{"context":"Agents","bindings":{"x":null}}"#)
+    h.reads("?")
+    assert !h.shows("to close an agent")
+    h.reads(DOWN)
+    assert h.said_below().starts_with("↑ ↓ to pick · enter to write to it · esc to go back")
+    h.reads("${DOWN}x")
+    assert h.crew_names() == "main parser"
+}
+
+test "crew keys: ctrl+x a goes to who asks the longest and on to the next, says so where nobody does, and leaves the list its keys" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser", "docs"], cols, rows)?
+        for (key, id) in [(3u64, 7u64), (2, 8)] {
+            h.toils(key)
+            h.is(key)
+            h.asks(id, "Run")
+            h.pass(5)
+        }
+        assert h.said_below().starts_with("● 2 agents wait · ctrl+x a")
+        h.reads(ATTENTION)
+        assert h.w.key == 3 && h.shows("╭─ docs ─") && !h.w.is_listing
+        assert h.said_below().starts_with("● parser needs your permission")
+        h.reads(ATTENTION)
+        assert h.w.key == 2
+        h.goes_to(1)
+        h.reads(DOWN)
+        h.reads(ATTENTION)
+        assert h.w.key == 3 && h.w.has_list_keys() && h.marked() == "docs"
+    }
+    let h = crew(["parser"])?
+    h.reads(ATTENTION)
+    assert h.said_below().starts_with("Nothing waits on you") && h.w.key == 1
+    h.reads("a")
+    assert !h.shows("Nothing waits on you")
+}
+
+test "crew keys: ctrl+x a first gives the keys to what the one in front asks between turns, out of the list too" {
+    let h = crew(["parser"], 120, 40)?
+    h.asks(7, "Run it")
+    assert h.said_below().starts_with("● permission asked between turns · ctrl+x a to answer · ? for shortcuts")
+    h.reads(DOWN)
+    assert h.w.has_list_keys() && h.said_below().starts_with("● permission asked between turns · ctrl+x a to answer  ")
+    h.reads(ATTENTION)
+    assert !h.w.is_listing && h.lit() == "1. Yes"
+}
+
+test "crew keys: with the keys in the list a box stands as it was, marks nothing and names no key, and hears none" {
+    let h = crew(["parser"], 120, 40)?
+    h.toils(2)
+    h.reads(DOWN)
+    h.is(2)
+    h.asks(7, "Run it")
+    h.reads(DOWN)
+    let y = h.w.ask_y
+    assert h.shows("1. Yes") && h.lit() == "" && !h.shows("to reject")
+    h.sent_to = []
+    for key in ["1", "\t", " ", "2"] { h.reads(key) }
+    assert h.sent_to.is_empty() && h.w.has_list_keys()
+    h.reads("\r")
+    assert h.w.ask_y == y && h.lit() == "1. Yes" && h.shows("to reject")
+    // The Enter that gave it the keys is none for it, and the next one waits till it was seen.
+    h.reads("\r")
+    assert h.sent_to.is_empty()
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 2
+}
+
+test "crew keys: a press on the prompt's box takes the keys back, but not one on the row with its name, nor a release" {
+    for (cols, rows) in SIZES {
+        for key in [1u64, 2] {
+            let h = crew(["parser"], cols, rows)?
+            h.goes_to(key)
+            let top = h.w.draft_y - 1
+            for (x, y, gives) in [(0u64, top, key == 1), (cols - 1, top, key == 1), (0, top + 1, true), (cols - 1, top + 1, true), (4, top + 2, true), (2, top + 1, true), (4, top + 4, false), (4, 1, false)] {
+                for button in [0u64, 1, 2] {
+                    h.reads(DOWN)
+                    assert h.w.has_list_keys()
+                    let at = "${x + 1};${y + 1}"
+                    h.reads("\u{1b}[<$button;${at}m")
+                    assert h.w.has_list_keys()
+                    h.reads("\u{1b}[<$button;${at}M\u{1b}[<$button;${at}m")
+                    assert h.w.has_list_keys() != gives && h.w.key == key
+                    if !gives { h.reads(ESC) }
+                }
+            }
+            h.reads("界🙂e\u{301}")
+            assert h.draft() == "界🙂e\u{301}"
+        }
+    }
+}
+
+test "crew keys: an agent whose row is taller than the list is read by line before the next comes" {
+    for (cols, rows) in SIZES {
+        let h = crew(["parser", "docs", "界🙂".repeat(240)], cols, rows)?
+        h.reads("$DOWN$DOWN$DOWN$DOWN")
+        assert h.w.key == 4
+        let from: u64 = if h.w.reading is .Some(at) { at.top } else { 0 }
+        for line in 1u64..=4 {
+            h.reads(DOWN)
+            assert h.w.key == 4 && h.w.reading is .Some(at) && at.top == from + line
+        }
+        assert h.screen().contains("\n  ↑ ") && h.screen().contains("\n  ↓ ")
+        h.reads(UP)
+        assert h.w.key == 4 && h.w.reading is .Some(at) && at.top == from + 3
+        h.reads(UP)
+        assert h.w.key == 3
+    }
+}
+
+test "crew keys: the list has as many rows with the keys as without them, also where the one picked is taller" {
+    let h = crew(["a name of several words that goes on and on and on for more rows than the list has", "bob"], 80, 24)?
+    h.goes_to(3)
+    let before = h.under_box()
+    h.reads("$DOWN$UP")
+    let below = h.under_box()
+    assert h.w.has_list_keys() && below.len() == before.len()
+    assert below.len() == 3 && below[1].trim().starts_with("❯ a name of several words") && below[2].trim().starts_with("↓ that goes on and on and")
+}
+
+/// A window on three, the first of which has two blocks of code and is in front; the list has the keys and the last block is picked.
+priv fn picked_in_list() -> Hand fails { chord.app.NotOpened } {
+    let h = crew(["ann", "bob"], 120, 40)?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("go\r")
+    h.replies("```sh\nls\n```\n\n```sh\npwd\n```")
+    h.reads("half")
+    h.reads("$DOWN$DOWN")
+    h.reads("\u{18}b")
+    assert h.w.has_list_keys() && h.w.picked.is_some() && h.w.key == 2
+    h
+}
+
+test "crew keys: with a block of code picked from the list the arrows, c and esc are the block's, and the list still has the keys" {
+    let h = picked_in_list()?
+    h.reads(UP)
+    assert h.w.picked is .Some(p) && p.text.contains("ls") && h.w.key == 2 && h.w.has_list_keys()
+    h.reads("c")
+    assert h.copied.contains("ls") && !h.copied.contains("pwd") && h.w.key == 2
+    if h.w.picked.is_none() { h.reads("\u{18}b") }
+    h.reads(DOWN)
+    assert h.w.key == 2 && h.w.picked is .Some(p) && p.text.contains("pwd")
+    h.sent = []
+    h.reads(ESC)
+    assert h.w.picked.is_none() && h.w.has_list_keys() && h.w.key == 2 && h.sent.is_empty()
+    // The next one is the list's again.
+    h.reads(ESC)
+    h.reads(UP)
+    assert !h.w.has_list_keys() && h.w.key == 2 && h.draft() == "half" && h.sent.is_empty()
+}
+
+test "crew keys: any other key puts a block that is picked from the list away, and does what it does there" {
+    for key in ["q", "\t", " ", "\u{7f}"] {
+        let h = picked_in_list()?
+        h.sent = []
+        h.reads(key)
+        assert h.w.picked.is_none() && h.w.has_list_keys() && h.w.key == 2 && h.sent.is_empty()
+        h.reads(ESC)
+        assert h.draft() == ""
+        h.reads(UP)
+        assert h.draft() == "half"
+    }
+    // Then the arrows are the list's again.
+    for key in ["\u{f}", CTRL_C] {
+        let h = picked_in_list()?
+        h.reads(key)
+        assert h.w.picked.is_none() && h.w.has_list_keys() && h.w.key == 2
+        h.reads(DOWN)
+        assert h.w.key == 3 && h.w.has_list_keys()
+    }
+    // What scrolls leaves it picked, as from the prompt, and the arrows are the block's still.
+    for key in ["\u{1b}[5~", "\u{1b}[6~", "\u{1b}[H", "\u{1b}[F", "\u{1b}[1;2A", "\u{1b}[1;2B"] {
+        let h = picked_in_list()?
+        h.reads(key)
+        assert h.w.picked.is_some() && h.w.has_list_keys()
+        h.reads(UP)
+        assert h.w.picked is .Some(p) && p.text.contains("ls") && h.w.key == 2 && h.w.has_list_keys()
+        h.reads(ESC)
+        assert h.w.picked.is_none() && h.w.has_list_keys()
+    }
+    let next = picked_in_list()?
+    next.reads("j")
+    assert next.w.picked.is_none() && next.w.has_list_keys() && next.w.key == 3
+    // A busy one by the second press, and one at rest at once.
+    let busy = picked_in_list()?
+    busy.reads("x")
+    assert busy.w.picked.is_none() && busy.crew_names() == "main ann bob" && busy.said_below().contains("x again to stop it and close")
+    busy.reads("x")
+    assert busy.crew_names() == "main bob"
+    let idle = picked_in_list()?
+    idle.ends(2)
+    idle.reads("x")
+    assert idle.w.picked.is_none() && idle.crew_names() == "main bob"
+}
+
+test "crew keys: that there is no block of code to pick is said until another agent comes to the front" {
+    let h = crew(["ann"])?
+    h.reads("\u{18}b")
+    assert h.said_below().starts_with("No code block to pick")
+    h.goes_to(2)
+    assert !h.shows("No code block to pick")
+    h.goes_to(1)
+    assert !h.shows("No code block to pick")
+}
+
+test "crew keys: a picker, the palette and the search do not open from the list, and what moves or opens the transcript does its work" {
+    let h = crew(["ann"], 80, 24)?
+    h.reads("go\r")
+    for i in 0..60u64 { h.replies("row $i  \n") }
+    h.reads(DOWN)
+    for key in ["\u{10}", "\u{12}", "\u{7}", "\u{16}", "?", "/", "@", "\u{1b}[Z", "\u{15}"] { h.reads(key) }
+    assert h.w.has_list_keys() && h.w.seek.is_none() && h.w.search.is_none() && !h.w.is_help && h.draft() == "" && h.pasted.is_empty()
+    h.reads("\u{1b}[5~")
+    assert !h.w.transcript.follows()
+    h.reads("\u{1b}[F")
+    assert h.w.transcript.follows()
+    h.reads("\u{f}")
+    assert h.w.is_open && h.w.has_list_keys()
+    h.reads("\u{18}b")
+    assert h.said_below().starts_with("No code block to pick")
+}
+
+/// What the line says of agents that want the person: `NAME WHAT` each, the second of them not in front.
+priv fn wanted_of(all: [(str, str)], key: str = "ctrl+x a") -> str {
+    let r = chord.roster.Roster.of("fake")
+    let _ = r.open("front", chord.roster.Child { id: "f", runtime: "codex" })
+    for (name, _) in all { if name != "main" { let _ = r.open(name, chord.roster.Child { id: name.clone(), runtime: "codex" }) } }
+    r.pick(2)
+    for (name, what) in all { for i in 0..r.agents.len() {
+        if i != 0 && r.agents[i].name != name || i == 0 && name != "main" { continue }
+        match what {
+            "permission" => r.agents[i].standing.asking = .Some((.Permission { title: .None }, 1)),
+            "input" => r.agents[i].standing.asking = .Some((.Input { message: "", is_link: false }, 1)),
+            "reply" => r.agents[i].standing.unseen = .Some(chord.telling.Unseen { since: 1, at: 1, of: .Replied }),
+            _ => r.agents[i].standing.unseen = .Some(chord.telling.Unseen { since: 1, at: 1, of: .Failed { failure: match what { "gone" => .Gone, "start" => .Start, _ => .Turn } } }),
+        }
+    } }
+    if others_wanted(r, key, Look {}, { _ => "" }) is .Some(wanted) { wanted.text.clone() } else { "" }
+}
+
+test "crew keys: of the agents not in front one that asks is named and more are counted, before those that failed, and a reply is not told" {
+    assert wanted_of([("docs", "permission")]) == "● docs needs your permission"
+    assert wanted_of([("docs", "input")]) == "● docs asks for input"
+    assert wanted_of([("main", "permission")]) == "● main needs your permission"
+    assert wanted_of([("docs", "permission"), ("main", "input")]) == "● 2 agents wait"
+    assert wanted_of([("parser", "gone"), ("docs", "permission")]) == "● docs needs your permission"
+    assert wanted_of([("parser", "gone")]) == "✗ parser exited"
+    assert wanted_of([("docs", "turn")]) == "✗ docs's turn failed"
+    assert wanted_of([("docs", "start")]) == "✗ docs failed to start"
+    assert wanted_of([("a", "turn"), ("b", "gone"), ("c", "turn")]) == "✗ 1 exited · 2 turns failed"
+    assert wanted_of([("a", "start"), ("b", "turn")]) == "✗ 1 failed to start · 1 turn failed"
+    assert wanted_of([("docs", "reply")]) == "" && wanted_of([]) == ""
+}
+
+test "crew keys: the prompt's box of an agent beside main has its colour and its name, bash mode's before it, and dim edges without colours" {
+    let h = crew(["ann"])?
+    h.goes_to(2)
+    let look = h.w.look.clone() ?? Look {}
+    assert h.w.edge(look) == (look.agents[0], .Some("ann"))
+    h.reads("!")
+    assert h.w.edge(look) == (look.bash, .Some("ann"))
+    assert h.w.edge(Look {}) == (tui.Style {}, .Some("ann"))
+    h.reads("\u{7f}")
+    assert h.w.edge(Look {}) == (.{ dim: true }, .Some("ann"))
+    // While the prompts are searched it has no name.
+    h.reads("\u{12}")
+    assert h.w.edge(look) == (look.border, .None) && !h.shows("╭─ ann")
+    for (name, width, row) in [("ann", 12u64, "╭─ ann ────╮"), ("a longer name of some words", 30, "╭─ a longer name of some words"), ("日本語", 12, "╭─ 日本語 ─╮"), ("日本語", 10, "╭─ 日本語 ")] {
+        let r = named_top(name, width, .{})
+        let g = terminal.new_grid(width, 1)
+        r.paint(mut g, 0, 0, 0, width)
+        assert cellkit.golden(g).lines()[0].trim_end() == row.trim_end()
+    }
+    assert named_top("ann", 1, .{}).len() == 0
+}
+
+test "crew keys: the list of commands stands without its keys while the list of agents has them, and under a box it does not" {
+    let h = crew(["parser"], 120, 40)?
+    h.reads("go\r")
+    h.reads("/")
+    assert h.shows("/clear")
+    h.w.focus_list(true)
+    h.frame()
+    assert h.w.has_list_keys() && h.shows("/clear")
+    h.reads("\r")
+    assert !h.w.is_listing && h.draft() == "/" && !h.has_quit
+    h.w.focus_list(true)
+    h.asks(7, "Run it")
+    assert !h.shows("/clear")
+}

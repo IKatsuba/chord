@@ -1,0 +1,86 @@
+namespace chord.app
+
+test "an offline title that fails leaves a queued list with the old title and its own reply" {
+    let r = rig()
+    let old = chord.record.Earlier { path: "/records/a", session: "a", agent: "fake", cwd: "/w", used: 1000.0, prompt: "first", title: .Some("Old") }
+    assert r.calls(30, "session/set_title", r#"{"sessionId":"a","title":"New"}"#) == ""
+    assert r.calls(31, "session/list", "{}") == ""
+    let .Some(.Look { id, only: .Some("a") }) = (try r.s.to_records.pop()).ok() else { return assert false }
+    r.s.take([.Sessions { id, found: [old.clone()] }], NOW)
+    let .Some(.Look { id: list, only: .None }) = (try r.s.to_records.pop()).ok() else { return assert false }
+    let .Some(.Put { id: write, .. }) = (try r.s.to_records.pop()).ok() else { return assert false }
+    assert r.heard() == ""
+    r.s.take([.Put { id: write, why: .Some("FileSystemException: full") }, .Sessions { id: list, found: [old] }], NOW)
+    let lines = r.heard().lines()
+    assert lines.len() == 2
+    assert lines[0].contains("\"id\":30,\"error\"") && lines[0].contains("\"details\":\"full\"")
+    assert lines[1].contains("\"id\":31,\"result\"") && lines[1].contains("\"title\":\"Old\"") && !lines[1].contains("New")
+}
+
+test "two simultaneous loads release each past in order with the matching answer even when the second finishes first" {
+    let r = rig()
+    for (proc, name) in [(1u64, "a"), (2u64, "b")] {
+        assert r.calls(proc, "session/load", "{\"sessionId\":\"$name\",\"cwd\":\"/w\",\"mcpServers\":[]}") == ""
+        r.s.take([.Sessions { id: r.s.asked_records, found: [] }], NOW)
+        for look in std.mem.replace(mut r.s.looks, []) {
+            r.s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW)
+        }
+        assert r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}") == ""
+        for word in ["first", "last"] {
+            assert r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"$name\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$name-$word\"}}}") == ""
+        }
+    }
+    for (proc, name) in [(2u64, "b"), (1u64, "a")] {
+        let lines = r.agent(proc, "\"id\":1,\"result\":{}").lines()
+        assert lines.len() == 4 && lines[0].contains("$name-first") && lines[1].contains("$name-last")
+        assert lines[2].contains("\"id\":$proc,\"result\"")
+        assert lines[3].contains("\"sessionId\":\"$name\"") && lines[3].contains("available_commands_update") && lines[3].contains("\"name\":\"new\"")
+    }
+}
+
+priv fn Rig.claim_kid(mut r: Rig, method: str) {
+    let params = r#"{"sessionId":"kid","cwd":"/w","mcpServers":[]}"#
+    assert r.calls(2, method, params).is_empty()
+    assert r.calls(7, "session/load", params).contains("Session kid is already open here.")
+    r.s.take([.Sessions { id: r.s.asked_records, found: [] }], NOW)
+    for look in std.mem.take(mut r.s.looks) {
+        r.s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW)
+    }
+    let _ = r.agent(2, r#""id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}"#)
+    assert r.agent(2, r#""id":1,"result":{}"#).contains("\"id\":2,\"result\"")
+    assert r.calls(8, "session/resume", params).contains("Session kid is already open here.")
+}
+
+test "earlier: the live agent, an explicit claim and a new session all say kid but only the chosen turn is cancelled" {
+    for method in ["session/load", "session/resume"] { for task in [true, false] { for cancelled in [1u64, 2] {
+        let r = crew()
+        let main = r.crew_opens(1, "s")
+        let _ = r.calls(11, "session/prompt", r#"{"sessionId":"s","prompt":[{"type":"text","text":"hold"}]}"#)
+        let _ = r.crew_calls(1, main, if task { spawns("Scan", "job") } else { opens_agent("codex", "ann") })
+        let original = SESSIONS_MAX + 1
+        r.crew_up(original, "kid")
+        let _ = r.heard()
+        let suffix = if task { r.s.entries[0].app.tasks[0].id.clone() } else { r.s.entries[0].app.id_at(1).clone() }
+        r.claim_kid(method)
+        let _ = r.crew_opens(3, "kid")
+        assert r.heard().contains("\"sessionId\":\"kid~2\"")
+        let ids = ["s/$suffix", "kid", "kid~2"]
+        let procs = [original, 2, 3]
+        for i in [1u64, 2] {
+            let _ = r.calls(11 + i, "session/prompt", "{\"sessionId\":\"${ids[i]}\",\"prompt\":[{\"type\":\"text\",\"text\":\"hold\"}]}")
+        }
+        r.agents.clear()
+        for i in 0..3u64 {
+            let asked = r.agent(procs[i], FORM_ASK.replace("\"sessionId\":\"s\"", "\"sessionId\":\"kid\""))
+            assert asked.contains("\"method\":\"elicitation/create\",\"id\":$i,")
+            assert asked.contains("\"sessionId\":\"${ids[i]}\"")
+        }
+        let _ = r.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"${ids[cancelled]}\"}}")
+        for i in [2u64, 1, 0] {
+            let body = "{\"action\":\"accept\",\"content\":{\"a\":\"for-$i\"}}"
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$i,\"result\":$body}")
+            assert r.answers(procs[i], 7) == [if i == cancelled { UNFILLED.clone() } else { body.clone() }]
+        }
+        assert r.answers(1, 7).is_empty()
+    } } }
+}

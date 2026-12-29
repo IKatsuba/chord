@@ -1,0 +1,137 @@
+// Follows the block syntaxes of `markdown` 7.3.1, as the Dart app switches them on and adds to them:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+namespace cellkit.gfm
+
+/// A block that others are being put in, up to block `end`. `run` is the paragraph that text without one of its own
+/// goes to, `after` whether what came last is a block, for the space the package puts before a paragraph after it. `tail` is
+/// the last piece of `run` if it is text, which more text joins.
+@derive(Copy)
+priv struct Holder { end: u64, node: u64, is_top: bool = false, is_item: bool = false, is_tight: bool = false, is_task: bool = false, run: Option<u64> = .None, tail: Option<u64> = .None, after: bool = false }
+
+/// Puts all blocks into `d`, the text in them read as lines. How many nodes, how much text, how much of
+/// `Links.spent` and how many of `Links.placed` there were before block `mark`, one that is in no other, comes back.
+priv fn put_all(r: Reader, mut d: cellkit.Doc, mut links: Links, mark: u64) -> (u64, u64, u64, u64) {
+    let marked = (d.nodes.len(), d.text.len(), links.spent, links.placed.len())
+    let stack: Vec<Holder> = [Holder { end: r.blocks.len(), node: 0, is_top: true }]
+    let i: u64 = 0
+    loop {
+        if i == mark && stack.len() == 1 { marked = (d.nodes.len(), d.text.len(), links.spent, links.placed.len()) }
+        while i == stack[stack.len() - 1].end {
+            let h = stack[stack.len() - 1]
+            stack.truncate(stack.len() - 1)
+            if h.run is .Some(at) { d.close(at) }
+            if h.is_top { return marked }
+            d.close(h.node)
+            if i == mark && stack.len() == 1 { marked = (d.nodes.len(), d.text.len(), links.spent, links.placed.len()) }
+        }
+        let top = stack.len() - 1
+        let b = r.blocks[i]
+        let said = r.said[b.from..b.to].clone()
+        i += 1
+        if b.block == .Raw && stack[top].is_top {
+            let node = d.open(.Paragraph)
+            let is_first = true
+            for line in said.split("\n") {
+                if !is_first { d.put(.Break) }
+                d.put(.Text, line)
+                is_first = false
+            }
+            d.close(node)
+            continue
+        }
+        if b.block == .Raw || b.block == .Words && stack[top].is_tight {
+            let is_open = stack[top].run.is_some()
+            let node = stack[top].run ?? d.open(.Paragraph)
+            if b.block == .Raw {
+                let text = ""
+                push_soft(mut text, "\n$said${if stack[top].is_item { "\n" } else { "" }}")
+                stack[top].tail = join(mut d, stack[top].tail, text)
+                stack[top].after = false
+            } else {
+                let is_spaced = stack[top].after && !stack[top].is_task
+                if is_spaced { stack[top].tail = join(mut d, stack[top].tail, " ") }
+                let from = d.nodes.len()
+                inlines(mut d, said, mut links)
+                stack[top].tail = joined(mut d, stack[top].tail, from)
+                stack[top].after = !is_spaced
+            }
+            // A paragraph with nothing in it leaves nothing.
+            if !is_open && d.nodes.len() == node + 1 { d.nodes.truncate(node) } else { stack[top].run = .Some(node) }
+            continue
+        }
+        if stack[top].run is .Some(at) { d.close(at) }
+        stack[top].run = .None
+        stack[top].tail = .None
+        stack[top].after = true
+        match b.block {
+            .Kind(kind) => {
+                let is_text = kind is .Code(_) || kind == .Definition
+                let node = d.open(kind, if is_text { said } else { "" })
+                if !is_text && !said.is_empty() { inlines(mut d, said, mut links) }
+                let is_task = kind is .Item(t) && t != .None
+                let is_tight = b.is_tight || kind is .Item(_) && stack[top].is_tight
+                stack.push(Holder { end: b.end, node, is_item: kind is .Item(_), is_tight, is_task })
+            }
+            .Text => d.put(.Text, said),
+            _ => {
+                let node = d.open(.Paragraph)
+                inlines(mut d, said, mut links)
+                d.close(node)
+            }
+        }
+    }
+}
+
+/// Adds `text` to the piece `tail`, the last one, or as a piece.
+priv fn join(mut d: cellkit.Doc, tail: Option<u64>, text: str) -> Option<u64> {
+    let from = d.nodes.len()
+    d.put(.Text, text)
+    joined(mut d, tail, from)
+}
+
+/// Makes the pieces from `from` on go on from `tail`: two texts are one. The last of them comes back if it is text.
+priv fn joined(mut d: cellkit.Doc, tail: Option<u64>, from: u64) -> Option<u64> {
+    if from == d.nodes.len() { return tail }
+    let start = from
+    if tail is .Some(at) {
+        if d.nodes[from].kind == .Text {
+            // The text of the one stands right after the other's.
+            d.nodes[at].to = d.nodes[from].to
+            for i in from + 1..d.nodes.len() { d.nodes[i - 1] = cellkit.Node { end: d.nodes[i].end - 1, ..d.nodes[i] } }
+            d.nodes.truncate(d.nodes.len() - 1)
+            start = at
+        }
+    }
+    let i = start
+    while d.nodes[i].end.to_u64() < d.nodes.len() { i = d.nodes[i].end.to_u64() }
+    if d.nodes[i].kind == .Text { .Some(i) } else { .None }
+}

@@ -1,0 +1,288 @@
+/// What `chord upgrade` knows and says: `distribution.dart` of the Dart app, and all of its `upgrade.dart` that touches nothing. The flow is `chord.upgrading`'s.
+namespace chord.upgrade
+
+/// The npm package a person installs.
+pub const PACKAGE: str = "@chorded/chord"
+const REPOSITORY: str = "IKatsuba/chord"
+const TAP: str = "ikatsuba/tap"
+/// The one Homebrew formula, of stable releases only.
+pub const FORMULA: str = "chord"
+/// How a chord built from source is built anew (Q542).
+const SOURCE_BUILD: str = "blood build chord.main -o <path of your chord>"
+
+/// What a call asks for. `to` is a version or `latest`. All texts here are held as `chord.json` holds them: one from outside goes in by its `as_held`,
+/// and `plain` stands where a line is written and a command started, not before two are compared.
+@derive(Eq, Show)
+pub struct Request { pub is_list: bool = false, pub to: str = "latest", pub is_forced: bool = false, pub is_verbose: bool = false }
+
+/// A package manager chord upgrades itself through, in the order they are named in.
+@derive(Copy, Eq, Show)
+pub enum Manager { Npm, Bun, Pnpm, Yarn }
+
+const MANAGERS: [Manager; 4] = [.Npm, .Bun, .Pnpm, .Yarn]
+
+pub fn Manager.name(m: Manager) -> str { match m { .Npm => "npm", .Bun => "bun", .Pnpm => "pnpm", .Yarn => "yarn" } }
+
+/// The manager that installed the binary at a real path. None for a copy, a build from source, a local install, npx and bunx: a guess would
+/// install a second chord. Every row ends in a platform's package, so a Node or a Bun that sits in a global node_modules is none.
+pub fn manager_of(path: str) -> Option<Manager> {
+    let parts = path.split("/")
+    // Caches, not installs, though they may stand in a folder that looks like one.
+    if holds(parts, ["_npx", "*", "node_modules", "@chorded"]) || holds(parts, ["bunx-*", "node_modules", "@chorded"]) { return .None }
+    if holds(parts, ["install", "global", "node_modules", "@chorded"]) { return .Some(.Bun) }
+    // global/5 before pnpm 11, global/v11/<hash> from it on.
+    if holds_linked(parts, ["global", "*", "node_modules", ".pnpm"]) || holds_linked(parts, ["global", "*", "*", "node_modules", ".pnpm"]) { return .Some(.Pnpm) }
+    if holds(parts, ["yarn", "global", "node_modules", "@chorded"]) { return .Some(.Yarn) }
+    if holds(parts, ["lib", "node_modules", "@chorded", "chord", "node_modules", "@chorded"]) { return .Some(.Npm) }
+    .None
+}
+
+/// Whether these stand in the path one after the other, a platform's package behind them.
+priv fn holds(parts: [str], row: [str]) -> bool { stands(parts, row, "chord-") }
+
+/// The same, the package named as pnpm names its folder.
+priv fn holds_linked(parts: [str], row: [str]) -> bool { stands(parts, row, "@chorded+chord-") }
+
+/// Of a part of `row` that ends in `*` something must stand there. The path's first part has no `/` before it, and is none.
+priv fn stands(parts: [str], row: [str], package: str) -> bool {
+    for from in 1..parts.len() {
+        if from + row.len() >= parts.len() { return false }
+        let is_row = true
+        for i in 0..row.len() {
+            if !is_same(parts[from + i], row[i]) { is_row = false }
+        }
+        if is_row && (parts[from + row.len()].starts_with("${package}darwin-") || parts[from + row.len()].starts_with("${package}linux-")) { return true }
+    }
+    false
+}
+
+priv fn is_same(part: str, want: str) -> bool { if want.ends_with("*") { part.len() >= want.len() && part.starts_with(want[..want.len() - 1]) } else { part == want } }
+
+/// Whether Homebrew's Cellar holds the binary at a real path, under any prefix.
+pub fn is_homebrew(path: str) -> bool {
+    let parts = path.split("/")
+    let n = parts.len()
+    n > 5 && parts[n - 5] == "Cellar" && parts[n - 4] == FORMULA && !parts[n - 3].is_empty() && (parts[n - 2] == "bin" || parts[n - 2] == "libexec") && parts[n - 1] == "chord"
+}
+
+/// The manager's own global install. The version is always named: `bun add -g` of `@*` leaves an installed one alone and ends well.
+pub fn install_argv(manager: Manager, version: str) -> Vec<str> {
+    let spec = "$PACKAGE@$version"
+    match manager {
+        .Npm => ["npm", "install", "--global", spec],
+        .Bun => ["bun", "add", "--global", spec],
+        .Pnpm => ["pnpm", "add", "--global", spec],
+        .Yarn => ["yarn", "global", "add", spec],
+    }
+}
+
+/// Homebrew's upgrade of the formula, or with `is_forced` its install anew.
+pub fn homebrew_argv(is_forced: bool) -> Vec<str> { ["brew", if is_forced { "reinstall" } else { "upgrade" }, "$TAP/$FORMULA"] }
+
+pub fn homebrew_list_argv() -> Vec<str> { ["brew", "list", "--versions", FORMULA.clone()] }
+
+/// How a command ended that did not do what it was for.
+@derive(Eq, Show)
+pub enum Ending { Exited { status: i32 }, Killed { signal: str }, NotFound, NotStarted { why: str } }
+
+/// It as a sentence, but for `NotFound`, which says more where it is known who was looked for.
+pub fn Ending.line(e: Ending, argv: Vec<str>) -> str {
+    match e {
+        .Exited { status } => "${std.text.join(argv, " ")} exited with status $status.",
+        .Killed { signal } => "${std.text.join(argv, " ")} was killed by $signal.",
+        .NotFound => "${argv[0]} is not on PATH.",
+        .NotStarted { why } => "${argv[0]}: $why",
+    }
+}
+
+/// Why the install did not happen, where a person is told what to do about it.
+pub fn install_fault(e: Ending, argv: Vec<str>) -> str {
+    let name = argv[0]
+    if e is .NotFound { "$name is not on PATH. Install $name, or upgrade chord with the manager that installed it." } else { e.line(argv) }
+}
+
+/// The versions there are, the one published last first, and the one `latest` stands for.
+@derive(Eq, Show)
+pub struct Versions { pub latest: str, pub versions: Vec<str> }
+
+/// Why the registry was not read, as the whole sentence.
+@derive(Eq, Show)
+pub struct NotRead { pub line: str }
+
+pub fn not_read(why: str) -> NotRead { NotRead { line: "chord could not read the versions of $PACKAGE from the npm registry: $why" } }
+
+/// The tag a running chord follows: its channel's, or none for npm's `latest`.
+pub fn tag_of(running: str) -> Option<str> fails { NotRead } { chord.versions.channel_of(running) catch { chord.versions.BadVersion { why } => fail not_read(why) } }
+
+/// Why an answer of another status than 200 to 299 is none.
+pub fn status_fault(channel: Option<str>, status: u16) -> NotRead {
+    not_read(if channel.is_none() { "couldn't fetch the latest version - try again after sometime" } else { "the registry answered $status" })
+}
+
+const NOT_A_DOCUMENT: str = "the registry's answer is not a package document"
+
+/// The versions of npm's document of the package, for one who follows the tag of `channel`.
+pub fn read_document(text: str, channel: Option<str>) -> Versions fails { NotRead } {
+    let (tags, versions) = parts_of(text) ?? fail not_read(NOT_A_DOCUMENT)
+    let tag = channel ?? "latest"
+    for (name, latest) in tags { if name == tag { return Versions { latest: latest.clone(), versions: move versions } } }
+    // npm's own document always has `latest`.
+    fail not_read(if channel is .Some(name) { "it has no tag $name, the channel this chord is on" } else { NOT_A_DOCUMENT })
+}
+
+/// Its tags, and its versions from the last one on. None for any other text, and for one with a tag that is no text, whichever it is.
+priv fn parts_of(text: str) -> Option<(Vec<(str, str)>, Vec<str>)> {
+    if chord.json.fault(text).is_some() { return .None }
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return .None }
+    if !doc.root().is_object() { return .None }
+    let all = chord.json.Members.of(doc.root())
+    let (tags, versions): (Option<Vec<(str, str)>>, Option<Vec<str>>) = (.None, .None)
+    for i in 0..all.keys.len() {
+        if !(all.keys[i] == "dist-tags" || all.keys[i] == "versions") || !all.value(i).is_object() { continue }
+        let own = chord.json.Members.of(all.value(i))
+        if all.keys[i] == "versions" {
+            let names = [key.clone() for key in own.keys]
+            names.reverse()
+            versions = .Some(move names)
+            continue
+        }
+        let found: Vec<(str, str)> = []
+        for at in 0..own.keys.len() { found.push((own.keys[at].clone(), own.value(at).as_str()?)) }
+        tags = .Some(move found)
+    }
+    .Some((tags?, versions?))
+}
+
+/// The most versions that are one to a line, and the columns of more.
+const MOST_LINES: u64 = 25
+const COLUMNS: u64 = 8
+
+/// The versions as `-l` prints them, "" for none: the newest first, what is no version last, the running one marked. More than 25 stand in
+/// eight columns filled downwards, every cell as wide as its column's widest, the last one's too.
+pub fn listed(versions: Vec<str>, running: str) -> str {
+    let all = [(version.clone(), chord.versions.parsed(version)) for version in versions]
+    all.sort_by { a, b => newest_first(a, b) }
+    let cells = [if version == running { "* $version" } else { "  $version" } for (version, _) in all]
+    if cells.len() <= MOST_LINES { return std.text.join(cells, "\n") }
+    let height = (cells.len() + COLUMNS - 1) / COLUMNS
+    let lines: Vec<str> = []
+    for row in 0..height {
+        let line = ""
+        for column in 0..COLUMNS {
+            let width: u64 = 0
+            for i in column * height..std.num.min((column + 1) * height, cells.len()) { width = std.num.max(width, chord.json.units(cells[i])) }
+            let at = column * height + row
+            let cell = if at < cells.len() { cells[at].clone() } else { "" }
+            if column > 0 { line.push(" ") }
+            line.push(cell)
+            line.push(" ".repeat(width - chord.json.units(cell)))
+        }
+        lines.push(move line)
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn newest_first(a: (str, Option<semver.Version>), b: (str, Option<semver.Version>)) -> std.Ordering {
+    match (a.1, b.1) {
+        (.Some(x), .Some(y)) => chord.versions.compare(y, x),
+        (.Some(_), .None) => .Less,
+        (.None, .Some(_)) => .Greater,
+        (.None, .None) => chord.commands.by_units(a.0, b.0),
+    }
+}
+
+/// Whether there is anything to do: to go on, to stop with nothing done, or that there is no such version.
+@derive(Eq, Show)
+pub enum Need { Behind, Nothing { line: str }, Unknown { line: str } }
+
+pub fn need(found: Versions, running: str, asked: str) -> Need {
+    let latest = found.latest
+    let target = if asked == "latest" { latest } else { asked }
+    if !target.is_empty() && !found.versions.contains(target) {
+        return .Unknown { line: "The provided version $target is not found.${hint(target, found)}\n\n    Visit ${page("")} for available releases or run again with the -l or --list-versions command." }
+    }
+    if !latest.is_empty() && latest == running && latest == target { return .Nothing { line: newest(running) } }
+    if !target.is_empty() && running == target { return .Nothing { line: "You're already using version $running of chord." } }
+    .Behind
+}
+
+pub fn newest(running: str) -> str { "You're already using the latest available version $running of chord." }
+
+priv fn hint(target: str, found: Versions) -> str {
+    let other = if target.starts_with("v") { target[1..].clone() } else { "v$target" }
+    if found.versions.contains(other) { return " Did you mean $other?" }
+    if !found.latest.is_empty() && found.latest != target { " The latest version is ${found.latest}." } else { "" }
+}
+
+/// Where npm shows the package, or one version of it.
+priv fn page(version: str) -> str { "https://npmjs.org/package/$PACKAGE${if version.is_empty() { "" } else { "/v/$version" }}" }
+
+pub fn upgraded(running: str, to: str) -> str { "Successfully upgraded chord from version $running to $to! (https://npmjs.org/package/$PACKAGE/v/$to)" }
+
+pub fn failed(running: str, to: str) -> str { "Failed to upgrade chord from version $running to $to." }
+
+pub fn still_running(running: str) -> str { "A chord already running keeps $running until it is started again." }
+
+/// Why chord does not upgrade the binary at a path no manager is known for, and how a person does. The sentence of a build from source never
+/// names the running path.
+pub fn unidentified(path: str, version: str, machine: str) -> str {
+    let lines = [std.text.join(install_argv(manager, version), " ") for manager in MANAGERS]
+    "chord cannot tell which package manager installed $path. If one did, upgrade with it: ${std.text.join(lines, ", ")}. Homebrew upgrades with ${std.text.join(homebrew_argv(false), " ")}. A release binary is replaced by ${archive(machine, version)}. A build from source upgrades with git pull and $SOURCE_BUILD."
+}
+
+/// The same for a binary of a release: chord does not replace itself.
+pub fn released(machine: str, version: str) -> str {
+    "Install chord through npm (npm install -g $PACKAGE) or Homebrew (brew install $TAP/$FORMULA) and upgrade it there, or replace this binary by ${archive(machine, version)}."
+}
+
+priv fn archive(machine: str, version: str) -> str { "chord-$machine.tar.gz from https://github.com/$REPOSITORY/releases/tag/v$version, checked against its SHA256SUMS" }
+
+/// Homebrew has one version, its formula's; for a list, where the others are.
+pub fn homebrew_only(is_list: bool, version: str) -> str {
+    let head = "Homebrew installs only the version its formula names: ${std.text.join(homebrew_argv(false), " ")}."
+    if is_list { "$head For the versions there are, run npm view $PACKAGE versions or see https://github.com/$REPOSITORY/releases." } else { "$head For another version, install chord with npm (npm install --global $PACKAGE@$version) or from https://github.com/$REPOSITORY/releases." }
+}
+
+/// The version that `brew list --versions` says is installed, the newest where there are several; or why it says none.
+@derive(Eq, Show)
+pub enum Installed { Is { version: str }, Unsaid { why: str } }
+
+pub fn installed(list: str) -> Installed {
+    for line in list.split("\n") {
+        let row = chord.json.trimmed(line)
+        let words = words_of(row)
+        // Only the formula's own row.
+        if words[0] != FORMULA { continue }
+        let best: Option<(str, semver.Version)> = .None
+        for word in words.slice(1, words.len()) {
+            let .Some(v) = chord.versions.parsed(word) else { continue }
+            let is_older = if best is .Some(b) { chord.versions.compare(v, b.1) is .Less } else { false }
+            if !is_older { best = .Some((word.clone(), move v)) }
+        }
+        return if best is .Some(b) { .Is { version: b.0.clone() } } else { .Unsaid { why: "brew listed \"$row\", which names no version" } }
+    }
+    .Unsaid { why: "brew lists no $FORMULA" }
+}
+
+/// The words of a row between JavaScript's blanks.
+priv fn words_of(row: str) -> Vec<str> {
+    let words: Vec<str> = [""]
+    let was_blank = false
+    for c in row.chars() {
+        let is_blank = chord.roster.is_space(c)
+        if is_blank && !was_blank { words.push("") }
+        if !is_blank { std.text.push_scalar(mut words[words.len() - 1], c) }
+        was_blank = is_blank
+    }
+    words
+}
+
+/// brew has ended well, and what it installed is not known: the upgrade may have happened.
+pub fn unobserved(why: str) -> str {
+    "${std.text.join(homebrew_argv(false), " ")} finished, but chord could not tell which version is installed now: $why. Run ${std.text.join(homebrew_list_argv(), " ")}."
+}
+
+/// What Homebrew's list is where it is no text.
+pub const NOT_UTF8: str = "brew's answer is not UTF-8"
+
+pub fn homebrew_upgraded(running: str, to: str) -> str { "Successfully upgraded chord from version $running to $to! (https://github.com/$REPOSITORY/releases/tag/v$to)" }

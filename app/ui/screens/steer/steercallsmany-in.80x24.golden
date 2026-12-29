@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › text:short open:a open:b wait:3000 close:a wait:1500 close:b hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ ⏺ Bash(make all)
+
+ ⏺ Read(notes.txt)
+
+ › first in the queue
+
+ › second in the queue
+
+ ⏺ Heard: first in the queue
+
+ ⏺ Heard: second in the queue
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+6:1-2 #4eba65
+6:3-7 - - bold
+8:1-2 #4eba65
+8:3-7 - - bold
+10:1-2 - - dim
+12:1-2 - - dim
+18:1-2 #d2ffe4
+18:2-4 #0a7470
+18:5-13 #47e7a5
+18:14-37 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,51 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › play:guardian
+
+ ⏺ Guardian(Review)
+   ⎿  Error: Status: Denied
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+ ⏺ Guardian(Review)
+   ⎿  Error: Status: Timed out
+      Action: exec printf ready
+      Risk: low
+      Authorization: high
+      Rationale: A scripted Guardian review.
+
+ ⏺ Guardian(Review)
+ ── ↓ 18 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+3:1-2 #ff6b80
+3:3-11 - - bold
+4:3-4 - - dim
+4:6-27 #ff6b80
+5:6-31 #ff6b80
+6:6-15 #ff6b80
+7:6-25 #ff6b80
+8:6-44 #ff6b80
+10:1-2 #ff6b80
+10:3-11 - - bold
+11:3-4 - - dim
+11:6-30 #ff6b80
+12:6-31 #ff6b80
+13:6-15 #ff6b80
+14:6-25 #ff6b80
+15:6-44 #ff6b80
+17:1-2 #ff6b80
+17:3-11 - - bold
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

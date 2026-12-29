@@ -1,0 +1,80 @@
+namespace chord.history
+
+test "history: the prompts, then the drafts set aside, then the draft it began on, each as it was left" {
+    let h = History {}
+    let w = Walk {}
+    assert w.older(h, "", 0) == .None && w.newer(h, "", 0) == .None
+    for each in ["one", "two", "two"] { h.record(mut w, each) }
+    assert h.prompts == ["one", "two"]
+    assert w.newer(h, "aside", 2) == .Some(Shown { text: "" })
+    assert w.older(h, "now", 1) == .Some(Shown { text: "aside", caret: .Some(2) })
+    assert !w.is_free(h, "aside")
+    assert w.older(h, "aside!", 6) == .Some(Shown { text: "two" })
+    assert w.is_free(h, "two") && !w.is_free(h, "two!")
+    assert w.older(h, "two!", 4) == .Some(Shown { text: "one" })
+    assert w.older(h, "one", 3) == .None && w.is_free(h, "one")
+    // What was made of a prompt is gone; what was made of a kept draft is not.
+    assert w.newer(h, "one", 3) == .Some(Shown { text: "two" })
+    assert w.newer(h, "two", 3) == .Some(Shown { text: "aside!", caret: .Some(6) })
+    assert w.newer(h, "aside!", 0) == .Some(Shown { text: "now" })
+    assert w.at == .None && w.kept == [Kept { text: "aside!", caret: 0 }]
+}
+
+test "history: a kept draft goes with what is sent or cleared, a place among the prompts only with what is sent" {
+    let h = History { prompts: ["one"] }
+    let w = Walk { kept: [Kept { text: "a", caret: 0 }, Kept { text: "a", caret: 1 }] }
+    let _ = w.older(h, "", 0)
+    w.leave()
+    assert w.kept == [Kept { text: "a", caret: 0 }] && w.at == .None
+    let _ = w.older(h, "", 0)
+    let _ = w.older(h, "a", 0)
+    w.leave()
+    assert w.kept.len() == 1 && w.at == .Some(.Sent(0))
+    h.record(mut w, "one")
+    assert h.prompts.len() == 1 && w.at == .None
+}
+
+test "history: a prompt sent to another agent moves no walk, and a place past the kept drafts is the draft's" {
+    let h = History { prompts: ["one"] }
+    let w = Walk { kept: [Kept { text: "a", caret: 0 }, Kept { text: "b", caret: 0 }] }
+    let _ = w.older(h, "mine", 4)
+    let other = Walk {}
+    h.record(mut other, "two")
+    assert w.older(h, "b", 0) == .Some(Shown { text: "a", caret: .Some(0) })
+    let _ = w.newer(h, "a", 0)
+    let _ = w.kept.try_remove(1)
+    assert w.newer(h, "b", 0) == .Some(Shown { text: "mine" }) && w.at == .None
+}
+
+test "history: a walk holds what was set aside or walked away from, not what is shown nor what was sent" {
+    let h = History { prompts: ["one"] }
+    let w = Walk {}
+    let _ = w.older(h, "", 0)
+    assert !w.holds()
+    let _ = w.newer(h, "one", 3)
+    let _ = w.newer(h, "aside", 5)
+    assert w.holds()
+    // It is in the draft now, whatever becomes of it there.
+    let _ = w.older(h, "", 0)
+    assert !w.holds()
+    let _ = w.newer(h, "", 0)
+    assert !w.holds()
+    let _ = w.older(h, "mine", 4)
+    assert w.holds()
+}
+
+test "history: a command is kept with its sign, comes back as one, and leaves the draft's own mode as it was" {
+    let h = History { prompts: ["say"] }
+    let w = Walk {}
+    h.record(mut w, typed("ls", true))
+    h.record(mut w, typed("ls", true))
+    assert h.prompts == ["say", "!ls"]
+    let _ = w.newer(h, "aside", 5, true)
+    assert w.older(h, "!half", 2, false) == .Some(Shown { text: "aside", caret: .Some(5), is_bash: true })
+    assert w.older(h, "aside", 1, true) == .Some(Shown { text: "ls", is_bash: true })
+    assert w.is_free(h, "ls", true) && !w.is_free(h, "ls") && w.older(h, "ls", 2, true) == .Some(Shown { text: "say" })
+    let _ = w.newer(h, "say", 0)
+    assert w.newer(h, "ls", 0, true) == .Some(Shown { text: "aside", caret: .Some(1), is_bash: true })
+    // An ordinary draft that begins with the sign comes back as a command, as in the Dart app.
+    assert w.newer(h, "aside", 1, true) == .Some(Shown { text: "half", is_bash: true })
+}

@@ -1,0 +1,301 @@
+// Several agents in one window, without a process: what each says and does stays its own.
+namespace chord.app
+
+/// Main of `fake`, up as the session `s`, with a terminal that is told.
+fn with_main() -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Osc9)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [INITIALIZED, CREATED])
+    let _ = a.tells_of()
+    a
+}
+
+fn created(id: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$id\"}}" }
+
+/// Of an agent that forks its sessions.
+const FORKING: str = "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"sessionCapabilities\":{\"fork\":{}}}}}"
+
+/// Opens one beside main, whose agent then gives it the session `id`: its key and its process. A fork is one of the agent called `forked_from`.
+fn App.beside(mut a: App, name: str, id: str, forked_from: Option<str> = .None) -> (u64, u64) fails { NotOpened } {
+    let key: u64 = 0
+    if forked_from is .Some(from) {
+        let source = MAIN
+        for each in a.teller.roster.agents { if each.key != MAIN && each.name == from { source = each.key } }
+        key = a.fork_beside(source, name, "0000000${a.numbered}", AT)?
+    } else { key = a.open_beside("codex", name, "0000000${a.numbered}", .None, AT)? }
+    let proc = a.made
+    let _ = a.says(proc, [FORKING, created(id)])
+    (key, proc)
+}
+
+fn App.goes(mut a: App, key: u64, text: str) { let _ = a.want(a.session_at(key) ?? 0, .Send { prompt: chord.session.Prompt { text: text.clone() } }, AT) }
+
+/// The first line of each record that began, as far as it tells who it is of.
+priv fn App.heads(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) { if each is .Head { session, text } {
+        let line = text.lines()[0].clone()
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => { out.push("BAD"); continue } }
+        let its = chord.json.Members.of(doc.root())
+        let all: Vec<str> = []
+        for i in 0..its.keys.len() { if !(its.keys[i] is "type" | "version" | "cwd" | "at") { all.push("${its.keys[i]}=${its.value(i).as_str() ?? "?"}") } }
+        out.push("$session ${std.text.join(all, " ")}")
+    } }
+    out
+}
+
+test "beside: without a start nothing opens, and one that is refused leaves nothing behind" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.told()
+    assert (try a.open_beside("fake", "fake", "1", .None, AT)) is .Err(e) && e == NotOpened.NoStart { why: .Unknown }
+    assert a.told() == "" && a.sessions.len() == 1 && a.teller.roster.agents.len() == 1
+}
+
+test "beside: an agent has a process, a session and a key of its own, and eight fit beside main with any forks" {
+    let a = with_main()
+    let (one, its) = a.beside("one", "s1")?
+    assert one == 2 && its == 2 && a.session_at(2) == .Some(2) && a.agent_of(2) == .Some(2) && a.agent_of(1) == .Some(1)
+    assert a.teller.roster.front == MAIN && a.sessions[0].number == 1
+    let _ = a.told()
+    a.goes(one, "go")
+    assert a.told() == "2 < session/prompt; 2: taken turn-1"
+    assert a.sessions[0].transcript.entries.is_empty()
+    for n in 2..9u64 { let _ = a.beside("n$n", "s$n")? }
+    let was = a.made
+    assert (try a.open_beside("codex", "more", "x", .None, AT)) is .Err(e) && e == NotOpened.Full && a.made == was && a.sessions.len() == 9
+    let _ = a.beside("fork", "f", .Some("main"))?
+    assert a.sessions.len() == 10
+}
+
+test "beside: a notification names the agent that wants the person, and what a closed one says comes to nobody" {
+    let a = with_main()
+    let (one, proc) = a.beside("one", "s1")?
+    let _ = a.tells_of()
+    a.goes(one, "go")
+    let _ = a.tells_of()
+    let _ = a.says(proc, [OVER])
+    assert a.tells_of().contains("[one is waiting for your input]")
+    a.goes(one, "again")
+    let _ = a.tells_of()
+    let _ = a.says(proc, [ASKED.replace("\"s\"", "\"s1\"")])
+    assert a.tells_of().contains("[one ")
+    let _ = a.told()
+    a.close_beside(one, AT)
+    // Its turn is called off and the question answered before it ends.
+    assert a.told().starts_with("2 < ") && a.agent_of(2).is_none() && a.session_at(one).is_none()
+    let _ = a.tells_of()
+    let _ = a.says(proc, ["{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"cancelled\"}}", ASKED.replace("\"s\"", "\"s1\"")])
+    assert a.tells_of() == "" && a.has_agent() && a.sessions.len() == 2
+    a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.sessions.len() == 1 && a.owners.len() == 1 && a.tells_of() == ""
+    // Main is closed by nobody but chord.
+    a.close_beside(MAIN, AT)
+    assert a.session_at(MAIN) == .Some(1)
+}
+
+test "beside: the record of a child names main's session, that of a fork no parent, and a cleared one keeps its name and id" {
+    let a = with_main()
+    let (child, _) = a.beside("one", "s1")?
+    let (fork, _) = a.beside("fork", "f1", .Some("main"))?
+    a.goes(child, "go")
+    a.goes(fork, "go")
+    assert a.heads() == ["2 sessionId=s1 agent=codex parent=s name=one id=00000001", "3 sessionId=f1 agent=fake name=fork"]
+    a.clear(child, AT)
+    a.clear(fork, AT)
+    assert a.session_at(child) == .Some(4) && a.session_at(fork) == .Some(5) && a.agent_of(2).is_none()
+    let _ = a.says(4, [INITIALIZED, created("s2")])
+    let _ = a.says(5, [INITIALIZED, created("f2")])
+    a.goes(child, "on")
+    a.goes(fork, "on")
+    assert a.heads() == ["4 sessionId=s2 agent=codex parent=s name=one id=00000001", "5 sessionId=f2 agent=fake name=fork"]
+}
+
+test "beside: one that opens before main is up has no parent in its record" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    let _ = a.open(spec("agent"), AT)
+    let (child, _) = a.beside("one", "s1")?
+    a.goes(child, "go")
+    assert a.heads() == ["2 sessionId=s1 agent=codex name=one id=00000001"]
+}
+
+test "beside: a new session of main's closes its own agents ahead of it and leaves the forks, another one opened closes those too" {
+    for opens in [false, true] {
+        let a = with_main()
+        let (child, _) = a.beside("one", "s1")?
+        let (fork, _) = a.beside("fork", "f1", .Some("main"))?
+        a.teller.roster.pick(child)
+        let _ = a.told()
+        a.replace(if opens { .Some(chord.session.Resume { id: "old" }) } else { .None }, AT)
+        let said = a.told()
+        assert said.starts_with(if opens { "stop 2; stop 3; " } else { "stop 2; " }) && !said.contains(if opens { "2 <" } else { "3" })
+        assert a.session_at(child).is_none() && a.session_at(fork).is_some() == !opens && a.teller.roster.front == MAIN
+        assert a.session_at(MAIN) == .Some(4) && a.sessions[0].number == 4
+    }
+}
+
+test "beside: a child's clear leaves main and the others as they are, and its queue comes back" {
+    let a = with_main()
+    let (child, proc) = a.beside("one", "s1")?
+    a.goes(child, "go")
+    a.goes(child, "next")
+    let _ = a.told()
+    a.clear(child, AT)
+    assert a.told() == "2 < session/cancel; start 3 agent CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 3 < initialize; 2: back next"
+    assert a.sessions[0].number == 1 && a.sessions[1].number == 3 && a.teller.roster.agents.len() == 2
+    // The old one's answer is the old one's.
+    let _ = a.says(proc, ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"cancelled\"}}"])
+    assert a.sessions[1].transcript.entries.is_empty()
+}
+
+test "beside: a child closed right after its clear keeps no agent running, the one of before its clear neither" {
+    let a = with_main()
+    let (child, _) = a.beside("one", "s1")?
+    let (other, _) = a.beside("two", "s2")?
+    a.goes(child, "go")
+    a.goes(other, "go")
+    a.clear(child, AT)
+    a.clear(other, AT)
+    let _ = a.told()
+    // The first of both still ends its turn, and is waited for no longer. The other's is.
+    a.close_beside(child, AT)
+    let said = a.told()
+    assert said.contains("stop 2") && said.contains("stop 4") && !said.contains("stop 3") && !said.contains("stop 5")
+}
+
+/// What the one that writes the records is told of whose they are, as "session of first".
+priv fn App.shares(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.take(mut a.records) { match each {
+        .Beside { session, first, .. } => out.push("$session of $first"),
+        .Head { session, .. } | .Append { session, .. } | .Recall { session, .. } => if out.is_empty() || out[out.len() - 1] != "$session" { out.push("$session") },
+        _ => {},
+    } }
+    out
+}
+
+test "beside: the writer hears of each session of another agent whose it is, ahead of its lines, and of main's nothing" {
+    let a = with_main()
+    let (child, _) = a.beside("one", "s1")?
+    a.goes(child, "go")
+    assert a.shares() == ["2 of 2", "2"]
+    a.clear(child, AT)
+    a.clear(MAIN, AT)
+    let shares = a.shares()
+    shares.retain { each => each.contains("of") }
+    assert shares == ["3 of 2"]
+    let (_, _) = a.beside("two", "s2")?
+    assert a.shares() == ["5 of 5"]
+}
+
+test "beside: a late word that main's record was not kept is said in main's session, also once its own is gone" {
+    let a = with_main()
+    a.goes(MAIN, "go")
+    a.replace(.None, AT)
+    a.heard(.NotKept { session: 1, why: "disk full" }, AT)
+    assert a.sessions[0].number == 2 && a.sessions[0].transcript.entries.any({ one => one.body is .Warning { .. } })
+}
+
+const COST: str = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s1\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":7,\"currency\":\"USD\"}}}}"
+
+test "beside: what an agent beside main cost counts under its name, also once it is closed and by what it says as it ends" {
+    let a = with_main()
+    let (child, proc) = a.beside("one", "s1")?
+    a.goes(child, "go")
+    let names = [(each.name.clone(), each.is_own) for each in a.spent()]
+    assert names == [("", true), ("one", true)]
+    a.close_beside(child, AT)
+    let _ = a.says(proc, [COST, OVER])
+    let before = a.spent()
+    assert before.len() == 2 && !before[1].is_own && before[1].name == "one" && before[1].figure.is_some()
+    a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    let after = a.spent()
+    assert a.sessions.len() == 1 && after.len() == 2 && after[1].name == "one" && after[1].figure.is_some() && after[1].id == .Some("s1")
+}
+
+test "beside: dimcode's notice is due for it beside another agent too" {
+    let a = with_main()
+    a.watch(.Some("/n"))
+    let _ = a.open_beside("dimcode", "dim", "1", .None, AT)?
+    let _ = a.says(a.made, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"d\",\"configOptions\":${permission_at("full-access")}}}"])
+    assert a.asked_notices() == "ask 1 /n"
+}
+
+test "beside: chord that leaves ends every agent, those that were let go too" {
+    let a = with_main()
+    let (one, _) = a.beside("one", "s1")?
+    let _ = a.beside("fork", "f1", .Some("main"))?
+    a.goes(one, "go")
+    a.clear(one, AT)
+    let _ = a.told()
+    a.close(AT)
+    let said = a.told()
+    for proc in 1..5u64 { assert said.contains("stop $proc") }
+    for proc in 1..5u64 { a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT) }
+    assert !a.has_agent()
+}
+
+test "beside: a fork goes on from what its source shows then, asks its own agent for it and is told its time of day once" {
+    let a = with_main()
+    a.goes(MAIN, "before")
+    let _ = a.says(1, [OVER])
+    let _ = a.told()
+    let key = a.fork_beside(MAIN, "twig", "1", AT)?
+    assert a.told() == "start 2 agent CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 2 < initialize" && a.front() == MAIN
+    a.goes(MAIN, "after")
+    let _ = a.told()
+    assert a.says(2, [FORKING]) == "2 < session/fork"
+    assert a.undated.is_empty()
+    assert a.says(2, [created("f1")]) == "2: ready"
+    let (number, at) = a.undated[0]
+    assert a.undated.len() == 1 && number == 2 && at == AT.wall
+    a.date(2, "08:51")
+    let its = a.sessions[a.place(key)].transcript.entries
+    assert its.len() == 2 && its[0].body is .User { prompt } && prompt.text == "before"
+    assert its[1].body is .Forked { from, clock } && from == "main" && clock == "08:51"
+    // A fork of a fork names that, by its agent's id for it.
+    let _ = a.fork_beside(key, "leaf", "2", AT)?
+    let _ = a.says(3, [FORKING, created("f2")])
+    assert a.sessions.len() == 3 && a.sessions[2].spec.fork is .Some(from) && from.id == "f1" && from.from == "twig"
+    assert a.teller.roster.agents[2].child is .Some(child) && child.forked_from == .Some("twig") && child.runtime == "fake"
+    assert a.sessions[2].transcript.entries.len() == 3
+}
+
+test "beside: a fork that its agent refuses says why alone too, and the source goes on" {
+    let a = with_main()
+    let key = a.fork_beside(MAIN, "twig", "1", AT)?
+    let _ = a.says(2, [FORKING, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32002,\"message\":\"Resource not found: s\"}}"])
+    a.heard(.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    let whys: Vec<str> = []
+    for each in a.news { if each.news is .Failed { why, said, .. } { whys.push("${each.session} $why $said") } }
+    assert whys == ["2 it refused session/fork: Resource not found: s Resource not found: s"]
+    assert a.session_at(key) == .Some(2) && a.sessions[0].takes_prompts() && a.sessions[0].transcript.entries.is_empty()
+}
+
+test "beside: a fork that is cleared opens anew, and one whose source was cleared meanwhile still shows what that had" {
+    let a = with_main()
+    a.goes(MAIN, "before")
+    let _ = a.says(1, [OVER])
+    let key = a.fork_beside(MAIN, "twig", "1", AT)?
+    a.clear(MAIN, AT)
+    let _ = a.says(2, [FORKING, created("f1")])
+    assert a.sessions[a.place(key)].transcript.entries.len() == 2 && a.sessions[0].transcript.entries.is_empty()
+    a.clear(key, AT)
+    let _ = a.told()
+    assert a.says(a.made, [FORKING]) == "${a.made} < session/new"
+    assert a.sessions[a.place(key)].transcript.entries.is_empty()
+}
+
+test "beside: of an agent that is gone nothing is forked, main neither" {
+    let a = with_main()
+    let (one, _) = a.beside("one", "s1")?
+    a.close_beside(one, AT)
+    let was = a.made
+    assert (try a.fork_beside(one, "twig", "2", AT)) is .Err(e) && e == NotOpened.NoSource && a.made == was && a.teller.roster.agents.len() == 1
+    assert (try a.open_beside("codex", "twig", "2", .Some(one), AT)) is .Err(why) && why == NotOpened.NoSource && a.made == was
+}

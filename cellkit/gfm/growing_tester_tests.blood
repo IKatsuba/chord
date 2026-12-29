@@ -1,0 +1,42 @@
+namespace cellkit.gfm
+
+test "rereading the tail spends its references once and refunds a shortcut that becomes an inline link" {
+    let url = ""
+    for _ in 0u64..65_536 { url.push("u") }
+    let text = "[a]: $url\n[z]: <>\n[b]: b\n\n"
+    for _ in 0u64..255 { text.push("[a] ") }
+    text.push("\n\nsettled\n\n\n")
+    let g = Growing.new()
+    let _ = g.read(text)
+    assert g.spent == 255 * 65_536
+    for (more, count) in [("[a]", 256u64), ("", 256), ("(v)", 256), (" ![i][a]", 257), (" [z]", 258), (" [b]", 258), ("\n\n\n\n[z]", 258)] {
+        text.push(more)
+        assert g.read(text)
+        let total: u64 = 0
+        for n in g.doc.nodes { if n.kind == .Link || n.kind == .Image { total += 1 } }
+        assert total == count
+        let fresh = parse(text)
+        assert g.doc.nodes == fresh.nodes && g.doc.text == fresh.text
+    }
+    assert g.spent > MOST_LINKED
+    assert !g.read("[a]: new\n\n[a]") && g.links.spent == 3
+}
+
+test "the first definition in a container redraws settled references and a duplicate keeps them" {
+    for prefix in ["> ", "- ", "1. "] {
+        let g = Growing.new()
+        let text = "[d]\n\nnext\n\nmore\n\n"
+        assert g.read(text) && g.settled > 0
+        text.push("${prefix}[D]: first")
+        assert !g.read(text)
+        let link = g.doc.nodes[1]
+        assert link.kind == .Link && g.doc.text[link.from.to_u64()..link.to.to_u64()] == "first"
+        text.push("\n\nseparate\n\nmore\n\n")
+        assert g.read(text) && g.defined == 1
+        text.push("[d]: ignored\n\n[d]\n\n")
+        assert g.read(text)
+        let fresh = parse(text)
+        assert g.doc.nodes == fresh.nodes && g.doc.text == fresh.text
+        assert g.doc.nodes[1] == link
+    }
+}

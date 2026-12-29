@@ -1,0 +1,45 @@
+namespace chord.acp
+
+priv fn client_params(method: str, raw: str) -> Option<Result<str, Fault>> fails { std.json.Bad } {
+    let doc = chord.json.read(raw)?
+    checked(method, .Some(doc.root()))
+}
+
+test "params: the largest protocol version defaults to no access and the next is refused" {
+    assert client_params("initialize", r#"{"protocolVersion":65535}"#)? == .Some(.Ok(r#"{"protocolVersion":65535,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"auth":{"terminal":false}}}"#))
+    assert client_params("initialize", r#"{"protocolVersion":65536}"#)? == .Some(.Err(Fault { code: -32602, message: "Invalid params", data: r#"{"_errors":[],"protocolVersion":{"_errors":["Too big: expected number to be <=65535"]}}"# }))
+}
+
+test "params: a missing server list on resume stays absent and null becomes an empty list" {
+    assert client_params("session/resume", r#"{"cwd":"x","sessionId":"z"}"#)? == .Some(.Ok(r#"{"sessionId":"z","cwd":"x"}"#))
+    assert client_params("session/resume", r#"{"cwd":"x","sessionId":"z","mcpServers":null}"#)? == .Some(.Ok(r#"{"sessionId":"z","cwd":"x","mcpServers":[]}"#))
+    assert client_params("session/list", r#"{"cursor":null,"cwd":null,"_meta":{"z":1},"other":false}"#)? == .Some(.Ok(r#"{"cwd":null,"cursor":null,"_meta":{"z":1}}"#))
+}
+
+test "params: an untyped boolean setting reports both union alternatives in order" {
+    let raw = r#"{"sessionId":"s","configId":"x","value":false}"#
+    let data = r#"{"_errors":[],"type":{"_errors":["Invalid input: expected \"boolean\""]},"value":{"_errors":["Invalid input: expected string, received boolean"]}}"#
+    assert client_params("session/set_config_option", raw)? == .Some(.Err(Fault { code: -32602, message: "Invalid params", data }))
+}
+
+test "params: deferred client methods have no schema even for invalid input" {
+    for method in ["_chord/agents/list", "session/fork"] {
+        assert client_params(method, "false")?.is_none()
+    }
+}
+
+test "params: auth status keeps object metadata alone and refuses a boolean request" {
+    assert client_params("auth/status", r#"{"_meta":{"x":1},"other":false}"#)? == .Some(.Ok(r#"{"_meta":{"x":1}}"#))
+    assert client_params("auth/status", r#"{"_meta":7}"#)? == .Some(.Ok("{}"))
+    let data = r#"{"_errors":["Invalid input: expected object, received boolean"]}"#
+    assert client_params("auth/status", "false")? == .Some(.Err(Fault { code: -32602, message: "Invalid params", data }))
+}
+
+test "params: stopping a monitor takes its session and id as text" {
+    let stop = "_chord/monitors/stop"
+    assert client_params(stop, r#"{"id":"m1","sessionId":"s/ann","extra":false}"#)? == .Some(.Ok(r#"{"sessionId":"s/ann","id":"m1"}"#))
+    let bad_id = r#"{"_errors":[],"id":{"_errors":["Invalid input: expected string, received number"]}}"#
+    let bad_session = r#"{"_errors":[],"sessionId":{"_errors":["Invalid input: expected string, received number"]}}"#
+    assert client_params(stop, r#"{"sessionId":"s","id":1}"#)? == .Some(.Err(Fault { code: -32602, message: "Invalid params", data: bad_id }))
+    assert client_params(stop, r#"{"sessionId":1,"id":"m1"}"#)? == .Some(.Err(Fault { code: -32602, message: "Invalid params", data: bad_session }))
+}

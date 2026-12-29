@@ -1,0 +1,374 @@
+auggie
+  title Auggie CLI
+  runner npx
+  word npx
+  word -y
+  word @augmentcode/auggie@1.3.1
+  word --acp
+  env AUGMENT_DISABLE_AUTO_UPDATE=1
+  install https://www.augmentcode.com/
+  pinned @augmentcode/auggie@1.3.1
+  servers true
+  fast null
+bob
+  title Bob
+  runner npx
+  word npx
+  word -y
+  word @ibm/bob@2.2.0
+  word acp
+  install https://bob.ibm.com
+  pinned @ibm/bob@2.2.0
+  servers true
+  fast null
+claude
+  title Claude Agent
+  runner npx
+  word npx
+  word -y
+  word @agentclientprotocol/claude-agent-acp@0.119.1
+  install https://github.com/agentclientprotocol/claude-agent-acp
+  pinned @agentclientprotocol/claude-agent-acp@0.119.1
+  servers true
+  fast fast
+cline
+  title Cline
+  runner npx
+  word npx
+  word -y
+  word cline@3.0.77
+  word --acp
+  install https://cline.bot/cli
+  pinned cline@3.0.77
+  servers true
+  fast null
+codebuddy-code
+  title Codebuddy Code
+  runner npx
+  word npx
+  word -y
+  word @tencent-ai/codebuddy-code@2.191.3
+  word --acp
+  install https://www.codebuddy.cn/cli/
+  pinned @tencent-ai/codebuddy-code@2.191.3
+  servers true
+  fast null
+codex
+  title Codex
+  runner npx
+  word npx
+  word -y
+  word @agentclientprotocol/codex-acp@2.16.1
+  install https://github.com/agentclientprotocol/codex-acp
+  pinned @agentclientprotocol/codex-acp@2.16.1
+  servers true
+  fast fast-mode
+cursor-cloud
+  title Cursor Cloud Agents
+  runner npx
+  word npx
+  word -y
+  word @chorded/cursor-cloud-acp@0.2.0
+  install https://github.com/IKatsuba/chord/tree/main/packages/cursor-cloud-acp
+  pinned @chorded/cursor-cloud-acp@0.2.0
+  servers false
+  fast null
+deepagents
+  title DeepAgents
+  runner npx
+  word npx
+  word -y
+  word deepagents-acp@0.1.47
+  install https://docs.langchain.com/oss/javascript/deepagents/overview
+  pinned deepagents-acp@0.1.47
+  servers true
+  fast null
+dimcode
+  title DimCode
+  runner npx
+  word npx
+  word -y
+  word dimcode@0.5.50
+  word acp
+  install https://dimagent.cn/
+  pinned dimcode@0.5.50
+  servers true
+  fast null
+dirac
+  title Dirac
+  runner npx
+  word npx
+  word -y
+  word dirac-cli@0.6.7
+  word --acp
+  install https://dirac.run
+  pinned dirac-cli@0.6.7
+  servers true
+  fast null
+factory-droid
+  title Factory Droid
+  runner npx
+  word npx
+  word -y
+  word droid@1.39.0
+  word exec
+  word --output-format
+  word acp-daemon
+  env DROID_DISABLE_AUTO_UPDATE=true
+  env FACTORY_DROID_AUTO_UPDATE_ENABLED=false
+  install https://factory.ai/product/cli
+  pinned droid@1.39.0
+  servers true
+  fast null
+fast-agent
+  title fast-agent
+  runner uvx
+  word uvx
+  word fast-agent-acp@0.11.2
+  word -x
+  env FAST_AGENT_MODEL=codexplan
+  install https://fast-agent.ai
+  pinned fast-agent-acp@0.11.2
+  servers true
+  fast null
+gemini
+  title Gemini CLI
+  runner npx
+  word npx
+  word -y
+  word @google/gemini-cli@0.74.1
+  word --acp
+  install https://geminicli.com
+  pinned @google/gemini-cli@0.74.1
+  servers true
+  fast null
+github-copilot-cli
+  title GitHub Copilot
+  runner npx
+  word npx
+  word -y
+  word @github/copilot@1.0.129
+  word --acp
+  install https://github.com/features/copilot/cli/
+  pinned @github/copilot@1.0.129
+  servers true
+  fast null
+glm-acp-agent
+  title GLM Agent
+  runner npx
+  word npx
+  word -y
+  word glm-acp-agent@1.21.1
+  install https://github.com/stefandevo/glm-acp-agent
+  pinned glm-acp-agent@1.21.1
+  servers true
+  fast null
+grok-build
+  title Grok Build
+  runner npx
+  word npx
+  word -y
+  word @xai-official/grok@1.0.116
+  word agent
+  word stdio
+  install https://x.ai/cli
+  pinned @xai-official/grok@1.0.116
+  servers true
+  fast null
+kilo
+  title Kilo
+  runner npx
+  word npx
+  word -y
+  word @kilocode/cli@7.10.0
+  word acp
+  install https://kilo.ai/
+  pinned @kilocode/cli@7.10.0
+  servers true
+  fast null
+kimi
+  title Kimi Code
+  runner npx
+  word npx
+  word -y
+  word @moonshot-ai/kimi-code@2.10.2
+  word acp
+  install https://moonshotai.github.io/kimi-code/
+  pinned @moonshot-ai/kimi-code@2.10.2
+  servers true
+  fast null
+minimax-code
+  title MiniMax Code
+  runner npx
+  word npx
+  word -y
+  word @minimax-ai/code-acp@0.9.2
+  word acp
+  install https://agent.minimax.io
+  pinned @minimax-ai/code-acp@0.9.2
+  servers true
+  fast null
+minion-code
+  title Minion Code
+  runner uvx
+  word uvx
+  word minion-code@0.1.45
+  word acp
+  install https://github.com/femto/minion-code
+  pinned minion-code@0.1.45
+  servers true
+  fast null
+nova
+  title Nova
+  runner npx
+  word npx
+  word -y
+  word @compass-ai/nova@1.1.71
+  word acp
+  install https://www.compassap.ai/portfolio/nova.html
+  pinned @compass-ai/nova@1.1.71
+  servers true
+  fast null
+pi-acp
+  title pi ACP
+  runner npx
+  word npx
+  word -y
+  word pi-acp@0.0.36
+  install https://github.com/svkozak/pi-acp
+  pinned pi-acp@0.0.36
+  servers true
+  fast null
+qoder
+  title Qoder CLI
+  runner npx
+  word npx
+  word -y
+  word @qoder-ai/qodercli@1.2.2
+  word --acp
+  install https://qoder.com
+  pinned @qoder-ai/qodercli@1.2.2
+  servers true
+  fast null
+qwen-code
+  title Qwen Code
+  runner npx
+  word npx
+  word -y
+  word @qwen-code/qwen-code@0.31.0
+  word --acp
+  install https://qwenlm.github.io/qwen-code-docs/en/users/overview
+  pinned @qwen-code/qwen-code@0.31.0
+  servers true
+  fast null
+sigit
+  title siGit Code
+  runner npx
+  word npx
+  word -y
+  word @smbcloud/sigit@1.7.12
+  install https://github.com/getsigit/sigit
+  pinned @smbcloud/sigit@1.7.12
+  servers true
+  fast null
+autohand
+  title Autohand Code
+  runner cli
+  word autohand
+  word --acp
+  install https://github.com/autohandai/code-cli#installation
+  pinned null
+  servers true
+  fast null
+cursor
+  title Cursor
+  runner cli
+  word agent
+  word acp
+  install https://cursor.com/docs/cli/installation
+  pinned null
+  servers true
+  fast null
+devin
+  title Devin
+  runner cli
+  word devin
+  word acp
+  install https://docs.devin.ai/cli
+  pinned null
+  servers true
+  fast null
+fx
+  title fx
+  runner cli
+  word fx
+  word acp
+  install https://github.com/vercel-labs/fx
+  pinned null
+  servers true
+  fast null
+goose
+  title goose
+  runner cli
+  word goose
+  word acp
+  install https://goose-docs.ai/docs/getting-started/installation
+  pinned null
+  servers true
+  fast null
+junie
+  title Junie
+  runner cli
+  word junie
+  word --acp
+  word true
+  install https://junie.jetbrains.com/docs/junie-cli.html
+  pinned null
+  servers true
+  fast null
+kiro
+  title Kiro
+  runner cli
+  word kiro-cli
+  word acp
+  word --agent-engine=v3
+  install https://kiro.dev/docs/getting-started/installation/
+  pinned null
+  servers true
+  fast null
+openclaw
+  title OpenClaw
+  runner cli
+  word openclaw
+  word acp
+  install https://docs.openclaw.ai/install
+  pinned null
+  servers false
+  fast null
+opencode
+  title OpenCode
+  runner cli
+  word opencode
+  word acp
+  install https://opencode.ai/docs/
+  pinned null
+  servers true
+  fast null
+poolside
+  title Poolside
+  runner cli
+  word pool
+  word acp
+  install https://github.com/poolsideai/pool
+  pinned null
+  servers true
+  fast null
+zeroclaw
+  title ZeroClaw
+  runner cli
+  word zeroclaw
+  word acp
+  install https://github.com/zeroclaw-labs/zeroclaw
+  pinned null
+  servers true
+  fast null

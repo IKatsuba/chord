@@ -1,0 +1,66 @@
+namespace chord.host
+
+test "gating: an unread release resets the socket, but a partial errno is never a start" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty } {
+        for count in 0u64..4 {
+            let ends = Kernel.pair()?
+            Kernel.nonblocking(ends.read)?
+            let (gate, eyes) = (Gate.of(ends.read), Eyes {})
+            assert Kernel.write(ends.read, [1])? == 1
+            if count > 0 {
+                assert Kernel.write(ends.write, b"\x08\x00\x00"[..count])? == count
+                assert gate.hear(0, mut eyes) == .None && gate.is_shut()
+            }
+            // The other end goes away without reading the release byte.
+            shut(ends.write)
+            let result = gate.hear(gate.until, mut eyes)
+            if count == 0 { assert result == .None }
+            else { assert result == .Some(Unstarted { code: ECONNRESET, ends: false }) }
+            assert !gate.is_shut() && gate.hear(gate.until, mut eyes) == .None
+        }
+        assert Faults.account().open.is_empty() && Faults.account().strays == 0
+    }
+}
+
+priv shareable service GateAttempts {
+    fn record(bytes: [u8]) -> u64
+    fn seen() -> Vec<Vec<u8>>
+}
+
+priv layer RememberGate: GateAttempts {
+    let calls: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> = std.sync.Shared.new_mutex<Vec<Vec<u8>>>([])
+    fn record(bytes: [u8]) -> u64 {
+        std.sync.Shared.with_mutex(calls) { mut all => all.push(bytes.to_vec()); all.len() }
+    }
+    fn seen() -> Vec<Vec<u8>> { std.sync.Shared.with_mutex(calls) { mut all => all.clone() } }
+}
+
+priv layer InterruptedGate: Kernel needs { Kernel, GateAttempts } {
+    fn become(_file: std.bytes.Bytes, _words: [std.bytes.Bytes]) -> i32 { 0x04030201 }
+    fn write(_fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        // Kernel.write reports EINTR as zero bytes accepted.
+        match GateAttempts.record(bytes) {
+            1 | 3 => 0,
+            2 => 1,
+            4 => bytes.len(),
+            _ => fail std.os.Errno { code: std.os.EIO },
+        }
+    }
+    ..
+}
+
+test "gating: the gate retries only the unwritten suffix of its errno after interruptions" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let ends = Kernel.pair()?
+        defer shut(ends.read)
+        assert Kernel.write(ends.write, [1])? == 1
+        shut(ends.write)
+        let args = [std.bytes.Bytes.from_vec(std.bytes.of_str(s)) for s in ["--gate", "${ends.read}", "/missing", "missing"]]
+        provide { RememberGate, InterruptedGate } {
+            assert stands_as_gate(args) == .Some(127)
+            assert GateAttempts.seen() == [[1, 2, 3, 4], [1, 2, 3, 4], [2, 3, 4], [2, 3, 4]]
+        }
+    }
+}

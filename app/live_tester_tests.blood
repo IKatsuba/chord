@@ -1,0 +1,67 @@
+namespace chord
+
+test "a batch queued before the drain hook stays outstanding until the window takes it" {
+    let link = chord.host.Link.open()
+    let h = chord.ui.hand(80, 24)
+    let now = h.now()
+    let s = Stage { window: h.w.clone() }
+    for i in 0u64..3 {
+        link.is_out.store(true, .Release)
+        let batch: Vec<chord.host.FromIo> = if i == 2 { [.Leaving, .Done] } else { [.Stuck { proc: 99, why: "late $i", words: chord.host.Words {} }] }
+        let _ = link.news.try_send(move batch)
+        s.give_back(link)
+        assert link.is_out.load(.Acquire) && link.news.len() == 1
+        assert s.take(link.next(), now) == (i == 2)
+        assert link.is_out.load(.Acquire) && link.news.len() == 0
+        s.give_back(link)
+        assert !link.is_out.load(.Acquire)
+    }
+    chord.host.Link.close(move link)
+}
+
+test "live: a failed terminal restore followed by shutdown never lends or keeps a draft file" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, std.sys.ProcSys, chord.host.Spawn, chord.host.Disk.Live, chord.host.TtySys, chord.host.Tty.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 10, wall: 10 }
+        let s = lent_stage(root)?
+        s.is_lent = false
+        let folder = folder_of(s)
+        std.sys.Fs.make_dir_all("$folder/backup")?
+        std.sys.write_text("$folder/backup/one", "old")?
+        let link = chord.host.Link.open()
+        s.lend(link, chord.host.Termios {}, -1)
+        let pending = link.cmds.len()
+        chord.host.Link.close(move link)
+        assert pending == 0 && !s.is_lent && s.is_kept
+        // Shutdown beats the first frame back. No editor got the file.
+        s.put_away(at)
+        s.put_away(at)
+        assert std.sys.Fs.list(root)?.is_empty()
+        assert s.window.draft.text() == "one" && s.window.editor_failed.contains("did not start")
+        assert s.editing.is_none() && s.came.is_none()
+    }
+}
+
+test "live: an agent exit and an editor return in either order preserve the edited draft" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 10, wall: 10 }
+        for first in [true, false] {
+            let s = lent_stage(root)?
+            let folder = folder_of(s)
+            std.sys.write_text("$folder/prompt.md", "界é\r\n")?
+            let gone: chord.host.FromIo = .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }
+            let back: chord.host.FromIo = .Returned { proc: 0, code: .Some(0), why: "" }
+            let batch: Vec<chord.host.FromIo> = if first { [gone, back] } else { [back, gone] }
+            assert !s.take(batch, at)
+            assert !s.is_lent && s.window.draft.text() == "one"
+            s.edited(at)
+            assert s.window.draft.text() == "界é" && s.window.draft.caret() == "界é".len()
+            assert std.sys.Fs.list(root)?.is_empty()
+        }
+    }
+}

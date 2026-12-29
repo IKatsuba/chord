@@ -1,0 +1,34 @@
+# what chord draws
+                             chord v0.78.0 · ~/work
+
+          Select agent
+
+            ↑ 13. gemini · Gemini CLI
+              14. github-copilot-cli · GitHub Copilot
+              15. glm-acp-agent · GLM Agent
+              16. grok-build · Grok Build
+              17. kilo · Kilo
+              18. kimi · Kimi Code
+              19. minimax-code · MiniMax Code
+          ❯ ↓ 20. minion-code · Minion Code
+              … +17 more
+
+          ↑↓ or j/k to move · Enter or 1–9 to select · Esc to cancel
+
+--- styles
+0:29-34 - - bold
+0:35-51 - - dim
+4:12-13 - - dim
+4:25-37 - - dim
+5:37-53 - - dim
+6:32-43 - - dim
+7:29-41 - - dim
+8:23-29 - - dim
+9:23-34 - - dim
+10:31-45 - - dim
+11:10-11 #b1b9f9
+11:12-13 - - dim
+11:14-29 #b1b9f9
+11:30-43 #b1b9f9 - dim
+12:14-24 - - dim
+14:10-68 - - dim

@@ -1,0 +1,59 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+  ⎿  … 2 done
+     ◐ Build the first part
+     ☐ Test it
+     ☐ Build the second part
+     ☐ Test that too
+     … +3 more
+ › queued one
+ › queued two
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ fake asks you to open a link                                                 │
+│ Sign in to Example to continue                                               │
+│                                                                              │
+│   https://ask.invalid/oauth/authorize?client=abc&state=9f2c                  │
+│   Opens ask.invalid                                                          │
+│                                                                              │
+│ ❯ 1. Open in the browser                                                     │
+│   2. Decline                                                                 │
+│                                                                              │
+│ Enter to choose · Esc to cancel                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+2:2-13 - - dim
+3:5-27 - - bold
+7:5-14 - - dim
+8:1-13 - - dim
+9:1-13 - - dim
+11:0-80 #b1b9f9
+12:0-1 #b1b9f9
+12:2-30 #b1b9f9 - bold
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-80 #b1b9f9
+15:0-1 #b1b9f9
+15:4-61 #8cc8ff
+15:79-80 #b1b9f9
+16:0-1 #b1b9f9
+16:4-9 - - dim
+16:10-21 - - bold+dim
+16:79-80 #b1b9f9
+17:0-80 #b1b9f9
+18:0-80 #b1b9f9
+19:0-1 #b1b9f9
+19:79-80 #b1b9f9
+20:0-80 #b1b9f9
+21:0-1 #b1b9f9
+21:2-33 - - dim
+21:79-80 #b1b9f9
+22:0-80 #b1b9f9
+23:2-78 - - dim

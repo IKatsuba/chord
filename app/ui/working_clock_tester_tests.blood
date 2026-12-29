@@ -1,0 +1,72 @@
+namespace chord.ui
+
+// The two key reads each take a millisecond. Answer on the intended
+// boundary, so that both seconds of a deadline can be checked exactly.
+priv fn Hand.answer_after(mut h: Hand, ms: u64) {
+    h.pass(ms - 202)
+    h.reads(ATTENTION)
+    h.pass(200)
+    h.reads("\r")
+}
+
+test "a request outlives the turn across a second boundary and the queued prompt starts its own clock" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pass(2_750)
+    h.asks(9, "One")
+    h.pass(1_249)
+    h.ends(2)
+    assert h.shows("Waiting for permission… (3s)")
+    h.pass(1)
+    assert h.shows("Waiting for permission… (4s)")
+    h.pass(1_000)
+    h.reads("next\r")
+    h.pass(1_199)
+    assert h.prompts() == ["go"] && h.shows("Waiting for permission… (6s)")
+    h.answer_after(300)
+    h.pass(1_000)
+    assert h.prompts() == ["next"] && h.shows("Working… (0s · esc to interrupt)")
+    h.pass(2_000)
+    h.asks(11, "Three")
+    assert h.shows("Waiting for permission… (2s)")
+}
+
+test "the first of two requests leaves the same clock after its turn and between turns" {
+    for during in [true, false] {
+        let h = hand(120, 40)
+        h.reads("go\r")
+        if !during { h.ends(2) }
+        h.pass(if during { 2_000 } else { 3_000 })
+        h.asks(9, "One")
+        h.pass(2_250)
+        h.asks(10, "Two")
+        h.pass(500)
+        if during { h.ends(2) }
+        h.answer_after(500)
+        assert h.shows(if during { "Waiting for permission… (5s)" } else { "Waiting for permission… (3s)" })
+        h.pass(1_000)
+        assert h.shows(if during { "Waiting for permission… (6s)" } else { "Waiting for permission… (4s)" })
+        h.answer_after(500)
+        assert !h.shows("Waiting for permission…")
+    }
+}
+
+test "a deadline behind another request takes over with its own elapsed and remaining seconds" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pass(2_000)
+    h.asks(9, "One")
+    h.pass(1_000)
+    let deadline = h.now().wall + 10_000
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c10\",\"title\":\"Two\"},\"options\":$YES_NO,\"_meta\":{\"chord/permission\":{\"deadlineAt\":$deadline}}}}"])
+    h.pass(500)
+    h.ends(2)
+    assert h.shows("Waiting for permission… (3s)")
+    h.answer_after(1_500)
+    assert h.shows("Waiting for permission… (2s · denied in 8s)")
+    h.pass(1_000)
+    assert h.shows("Waiting for permission… (3s · denied in 7s)")
+    h.a.resize(120, 40)
+    h.pass(1_000)
+    assert h.shows("Waiting for permission… (4s · denied in 6s)")
+}

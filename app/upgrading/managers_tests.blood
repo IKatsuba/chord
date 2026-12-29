@@ -1,0 +1,69 @@
+/// Managers that are scripts of the test, each the only program on its PATH.
+namespace chord.upgrading
+
+/// A folder with this script in it as `npm`, of this mode; and an environment whose PATH is that folder.
+priv fn boxed(box: str, name: str, script: str, mode: u32 = 0o755) -> chord.host.Environment needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Fs.make_dir_all("$box/$name")?
+    std.sys.write_text("$box/$name/npm", "#!/bin/sh\n$script\n")?
+    let fd = std.os.into_raw(move std.os.open("$box/$name/npm", std.os.O_RDONLY, 0)?)
+    std.os.fchmod(fd, mode)?
+    std.os.close_quiet(move std.os.from_raw(fd))
+    chord.host.Environment.of(["PATH=$box/$name", "BOX=$box"])
+}
+
+/// How it ended, "" for well.
+priv fn how(env: chord.host.Environment) -> str needs { Managers } {
+    let ran = try Managers.inherit(["npm", "a b", "$$x"], env)
+    if ran.err() is .Some(e) { e.how.line(["npm"]) } else { "" }
+}
+
+test "managers: found, started where chord is, and how each ended" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live } { provide { OnPath } {
+        let dir = std.r#test.TempDir.with_prefix("chord-managers-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // In chord's own group: the terminal's Ctrl+C is for both.
+        assert how(boxed(box, "well", "printf '%s\\n' \"$$#\" \"$$1\" \"$$2\" > $$BOX/said; /bin/ps -o pgid= -p $$$$ | /usr/bin/tr -d ' ' >> $$BOX/said; /bin/ps -o pgid= -p $$PPID | /usr/bin/tr -d ' ' >> $$BOX/said")?) == ""
+        let said = std.sys.Fs.read_text("$box/said")?.lines()
+        assert said.slice(0, 3) == ["2", "a b", "$$x"]
+        assert said.len() == 5 && said[3] == said[4]
+        assert how(boxed(box, "status", "exit 7")?) == "npm exited with status 7."
+        assert how(boxed(box, "term", "kill -TERM $$$$")?) == "npm was killed by SIGTERM."
+        assert how(boxed(box, "int", "kill -INT $$$$")?) == "npm was killed by SIGINT."
+        // Ignored in it, as in a child of the Dart app.
+        assert how(boxed(box, "pipe", "kill -PIPE $$$$; exit 9")?) == "npm exited with status 9."
+        assert how(chord.host.Environment.of(["PATH=$box/none"])) == "npm is not on PATH."
+        let _ = boxed(box, "closed", "exit 0", 0o644)?
+        assert how(chord.host.Environment.of(["PATH=$box/closed"])) == "npm: Permission denied"
+        // One that may not be run is passed over.
+        assert how(chord.host.Environment.of(["PATH=$box/closed:$box/status"])) == "npm exited with status 7."
+    } }
+}
+
+test "managers: without a PATH the folder chord was started in is not looked in, with an empty one it is" {
+    provide { std.sys.MemFs, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live } {
+        std.sys.Fs.make_dir_all("/usr/bin")?
+        // Files of this folder that stands in for the disk may not be run, which is told only of one that was found.
+        for each in ["npm", "/usr/bin/bun"] { std.sys.write_text(each, "")? }
+        let table: Vec<(str, Vec<str>, bool)> = [("npm", [], false), ("npm", ["PATH="], true), ("npm", ["PATH=/x:"], true), ("bun", [], true), ("bun", ["PATH="], false)]
+        for (name, vars, is_found) in table {
+            let found = try manager_at([name.clone()], chord.host.Environment.of(vars.clone()))
+            assert found.err() is .Some(e) && e.how == (if is_found { .NotStarted { why: "Permission denied" } } else { .NotFound })
+        }
+    }
+}
+
+test "managers: what one says unheard" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live } { provide { OnPath } {
+        let dir = std.r#test.TempDir.with_prefix("chord-managers-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // More than a pipe holds, on both.
+        let out = Managers.capture(["npm"], boxed(box, "long", "i=0; while [ $$i -lt 3000 ]; do echo 'a line of forty letters, more or less....'; echo 'a line of forty letters, more or less....' >&2; i=$$((i+1)); done")?)?
+        assert out.len() == 126_000
+        let failed = try Managers.capture(["npm"], boxed(box, "failed", "echo x; kill -PIPE $$$$; exit 4")?)
+        assert failed.err() is .Some(e) && e.how == .Exited { status: 4 }
+        // What is no text is told of before the status.
+        assert Managers.capture(["npm"], boxed(box, "bytes", "printf '\\377'; exit 4")?)?.view_of()[0] == 0xFF
+    } }
+}

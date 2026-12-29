@@ -1,0 +1,377 @@
+/// FIG. 1: which recording is asked for, what is shown until it comes, and how it plays.
+namespace site
+
+priv const FILM: str = "{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[\"first \\u001b[31mred\\u001b[0m\"]},{\"at\":61000,\"rows\":[\"second\"]},{\"at\":63000,\"rows\":[\"last\",\"${"0123456789".repeat(5)}\"]}]}"
+
+priv fn home(cols: u64) -> Site {
+    let s = Site.new("/", "/")
+    s.fit(cols, 60)
+    s
+}
+
+/// Home with its recording there.
+priv fn played(cols: u64) -> Site {
+    let s = home(cols)
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str(FILM)))
+    s.fit(cols, 60, 1000)
+    s
+}
+
+priv fn Site.key(mut s: Site, name: str, now: u64) fails { cellkit.BadKey } {
+    s.now = now
+    let _ = s.press(cellkit.sequence(name)?)
+    s.fit(s.cols, s.rows, now)
+}
+
+/// The plate's rows as they are on the page.
+priv fn Site.plate(s: Site) -> Vec<str> {
+    let .Some(plate) = s.page.plate else { return [] }
+    let g = terminal.new_grid(s.cols, plate.rows)
+    let all = cellkit.Scroll {}
+    all.fit(plate.rows, s.page.at)
+    all.go(plate.at)
+    all.paint(s.page.sheet, mut g, 0, 0)
+    let rows = cellkit.golden(g).split("\n")
+    rows.truncate(plate.rows)
+    rows
+}
+
+/// The caption without the step that stands at the end of its row.
+priv fn Site.caption(s: Site) -> str { s.plate()[1].trim().split("  ")[0].clone() }
+
+priv fn Site.files(s: Site) -> Vec<str> {
+    let out: Vec<str> = []
+    for ask in s.asks { if ask is .Fetch(file) { out.push(file.clone()) } }
+    out
+}
+
+test "film: the file goes by the window's width, and is asked for once" {
+    for (cols, file) in [(40u64, "48x32"), (55, "48x32"), (90, "48x32"), (91, "80x20"), (130, "80x20"), (131, "120x36"), (205, "120x36")] {
+        let s = home(cols)
+        s.fit(cols, 40)
+        assert s.files() == ["edit.$file.rec.json"]
+    }
+    // No other page asks for it.
+    let s = Site.new("/", "/chord")
+    s.fit(80, 40)
+    assert s.files() == []
+}
+
+test "film: an answer that comes late is dropped, and the one for the new width is taken" {
+    let s = home(131)
+    s.fit(55, 60)
+    assert s.files() == ["edit.120x36.rec.json", "edit.48x32.rec.json"]
+    s.fetched("edit.120x36.rec.json", .Some(std.bytes.of_str(FILM)))
+    s.fit(55, 60)
+    assert s.caption() == "► EDIT · LOADING…"
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str(FILM)))
+    s.fit(55, 60)
+    assert s.caption() == "► EDIT · 1:03 · TAP PLAYS"
+    s.fetched("edit.48x32.rec.json", .None)
+    s.fit(55, 60)
+    assert s.film.is_ready()
+}
+
+test "film: back at a width whose file is still on its way, that one answer is waited for, and a w with it" {
+    for is_there in [true, false] {
+        let s = home(131)
+        s.fit(55, 60)
+        s.fit(131, 60)
+        assert s.files() == ["edit.120x36.rec.json", "edit.48x32.rec.json"]
+        s.key("w", 100)?
+        s.fetched("edit.48x32.rec.json", .None)
+        s.fit(131, 60, 200)
+        assert s.caption() == "► EDIT · LOADING…" && s.film.is_wanted
+        s.fetched("edit.120x36.rec.json", if is_there { .Some(std.bytes.of_str(FILM)) } else { .None })
+        s.fit(131, 60, 300)
+        assert s.caption() == (if is_there { "► EDIT · 1:03 · SPACE PAUSES" } else { "► EDIT · COULDN'T LOAD · W TRIES AGAIN" })
+        // The other one is not on its way any more.
+        s.fit(55, 60, 400)
+        assert s.files().len() == 3 && s.caption() == "► EDIT · LOADING…"
+    }
+}
+
+test "film: one that cannot be had says so, and is asked for again when home is opened again" {
+    for body in [Option<Vec<u8>>.None, .Some(std.bytes.of_str("<html>"))] {
+        let s = home(80)
+        s.fetched("edit.48x32.rec.json", if body is .Some(b) { .Some(b.view_of()) } else { .None })
+        s.fit(80, 60)
+        assert s.caption() == "► EDIT · COULDN'T LOAD · W TRIES AGAIN" && s.plate().len() == 5
+        s.key("i", 20)?
+        s.key("escape", 30)?
+        assert s.files().len() == 2 && s.caption() == "► EDIT · LOADING…" && !s.film.is_wanted
+    }
+}
+
+test "film: w plays it from the start and brings the caption to the top; it ends on its last frame" {
+    let s = played(80)
+    assert s.plate()[3].trim() == "last" && s.wake(1000).is_none()
+    s.key("w", 2000)?
+    let .Some(plate) = s.page.plate else { assert false; return }
+    assert s.scroll.top == std.num.min(plate.at, s.page.at - s.room()) && s.focus == .Film
+    assert s.caption() == "► EDIT · 1:03 · SPACE PAUSES" && s.plate()[3].trim() == "first red"
+    assert s.wake(2000) == .Some(61_000) && !s.due(3000) && s.due(63_000)
+    s.fit(80, 60, 63_000)
+    assert s.plate()[3].trim() == "second" && s.wake(63_000) == .Some(2000)
+    assert s.due(65_000) && s.wake(65_000).is_none()
+    s.fit(80, 60, 65_000)
+    assert s.caption() == "► EDIT · 1:03 · W PLAYS" && s.plate()[3].trim() == "last"
+}
+
+test "film: Space stops it and goes on, r starts over, and both are listed only while it has the focus" {
+    let s = played(80)
+    assert !s.help().text.contains("space")
+    s.key("w", 0)?
+    assert s.help().text.starts_with(" space play/pause  r restart  i install  w watch  1/2 go")
+    s.key("space", 61_500)?
+    assert s.caption() == "► EDIT · 1:03 · SPACE PLAYS" && s.plate()[3].trim() == "second" && s.wake(90_000).is_none()
+    s.key("space", 90_000)?
+    assert s.caption().ends_with("SPACE PAUSES") && s.wake(90_000) == .Some(1500)
+    s.key("r", 90_100)?
+    assert s.plate()[3].trim() == "first red" && s.wake(90_100) == .Some(61_000)
+    // Nothing is cut: there is nothing to pan.
+    s.key("shift+right", 90_100)?
+    assert s.plate()[3].trim() == "first red" && s.film.player.is_playing() && s.film.pan == 0
+    // Tab: the nav's link, the page, the recording again.
+    s.key("tab", 90_200)?
+    assert s.focus == .Link && !s.help().text.contains("space") && s.caption().ends_with("W PLAYS")
+    s.key("tab", 90_200)?
+    assert s.focus == .Page
+    s.scroll.go(0)
+    s.key("tab", 90_200)?
+    assert s.focus == .Film && s.scroll.top > 0
+    s.key("shift+tab", 90_200)?
+    assert s.focus == .Page
+}
+
+test "film: w pressed too early plays it once it is there, for the width that is then shown" {
+    let s = home(80)
+    s.fit(80, 30)
+    s.key("w", 100)?
+    assert s.caption() == "► EDIT · LOADING…" && s.scroll.top > 0
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str(FILM)))
+    s.fit(80, 30, 5000)
+    assert s.focus == .Film && s.wake(5000) == .Some(61_000) && s.caption().ends_with("SPACE PAUSES")
+    // Another width takes another recording. Until it is there no key is offered for it.
+    s.fit(100, 30, 6000)
+    assert s.focus == .Film && s.caption() == "► EDIT · LOADING…" && s.wake(6000).is_none() && !s.help().text.contains("space")
+    s.fetched("edit.80x20.rec.json", .None)
+    s.fit(100, 30, 6100)
+    assert s.focus == .Page
+}
+
+test "film: leaving home stops it, and it is not fetched anew" {
+    let s = played(80)
+    s.key("w", 0)?
+    s.key("2", 100)?
+    assert s.wake(100).is_none()
+    s.key("escape", 200)?
+    assert s.files().len() == 1 && s.caption().ends_with("W PLAYS") && s.focus == .Page
+}
+
+test "film: the plate stands between the margins, and on a very narrow window goes over them and is cut" {
+    let s = played(80)
+    assert s.plate()[1].starts_with("     ► EDIT")
+    assert s.plate()[4] == "     ${"0123456789".repeat(5)[..48]}"
+    let tight = played(45)
+    assert tight.plate()[1].starts_with(" ► EDIT") && tight.plate()[4] == " ${"0123456789".repeat(5)[..41]}›"
+    let g = terminal.new_grid(80, 200)
+    let all = cellkit.Scroll {}
+    all.fit(200, s.page.at)
+    all.paint(s.page.sheet, mut g, 0, 0)
+    let .Some(plate) = s.page.plate else { assert false; return }
+    // Cream around it, the ground under it.
+    let (cream, ink) = (terminal.cell_style(g, 4, plate.at + 3), terminal.cell_style(g, 5, plate.at + 3))
+    assert cream == tui.to_term_style(tui.Color {}, colour(CREAM), 0) && ink.bg == tui.to_term_style(tui.Color {}, colour(INK), 0).bg
+}
+
+/// Steps at 1000 and 5000 ms, or at 3000 and 4000, or only one.
+priv fn two_steps(kind: u64) -> Vec<u8> {
+    let frames = match kind {
+        0 => "{\"at\":0,\"rows\":[\"a\"]},{\"at\":1000,\"rows\":[\"b\"],\"label\":\"x\"},{\"at\":5000,\"rows\":[\"c\"],\"label\":\"y\"},{\"at\":9000,\"rows\":[\"d\"]}",
+        1 => "{\"at\":0,\"rows\":[\"a\"]},{\"at\":2000,\"rows\":[\"b\"],\"label\":\"x\"},{\"at\":4000,\"rows\":[\"c\"],\"label\":\"y\"},{\"at\":6000,\"rows\":[\"d\"]}",
+        _ => "{\"at\":0,\"rows\":[\"a\"]},{\"at\":2000,\"rows\":[\"b\"],\"label\":\"x\"},{\"at\":6000,\"rows\":[\"d\"]}",
+    }
+    std.bytes.of_str("{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[$frames]}")
+}
+
+test "film: in another size it goes on at the same step, as long after its beginning, but not into the next" {
+    // How far the first is played, whether it goes on, and where the other one stands: the time it takes to come is not played.
+    for (played, is_playing, kind, at) in [(500u64, true, 1u64, 500u64), (2500, true, 1, 3500), (4900, true, 1, 3999), (4900, false, 1, 3999), (5500, false, 1, 4500), (8900, true, 1, 5999), (9000, false, 1, 6000), (5500, true, 2, 0), (5500, false, 2, 0), (9000, false, 2, 6000)] {
+        let s = home(80)
+        s.fetched("edit.48x32.rec.json", .Some(two_steps(0).view_of()))
+        s.fit(80, 60, 0)
+        s.key("w", 0)?
+        if is_playing { s.now = played } else if played == 9000 { assert s.due(9000) } else { s.key("space", played)? }
+        s.fit(100, 60, played)
+        // A height alone, or a second change on the way, leaves it as it was.
+        s.fit(100, 50, played + 50)
+        s.fetched("edit.80x20.rec.json", .Some(two_steps(kind).view_of()))
+        s.fit(100, 50, 20_000)
+        assert s.film.player.at == at && s.film.player.is_playing() == is_playing && s.focus == .Film
+        if is_playing { assert s.film.player.position(20_100) == std.num.min(at + 100, 6000) }
+    }
+}
+
+test "film: w while the other size is on its way plays that from its start" {
+    let s = home(80)
+    s.fetched("edit.48x32.rec.json", .Some(two_steps(0).view_of()))
+    s.fit(80, 60, 0)
+    s.fit(100, 60, 0)
+    s.key("w", 10)?
+    s.fetched("edit.80x20.rec.json", .Some(two_steps(1).view_of()))
+    s.fit(100, 60, 500)
+    assert s.film.player.at == 0 && s.film.player.is_playing()
+}
+
+test "film: on its page the largest size needs room for its bar too, and one that failed is asked for again to play" {
+    for (cols, view, file) in [(131u64, 44u64, "120x36"), (131, 43, "80x20"), (130, 90, "80x20"), (91, 10, "80x20"), (90, 90, "48x32")] {
+        let f = Film {}
+        f.open("fork", true)
+        assert f.fit(cols, view, 0) == .Some("fork.$file.rec.json") && f.fit(cols, view, 0).is_none()
+    }
+    let f = Film {}
+    f.open("fork", true)
+    let _ = f.fit(55, 40, 0)
+    f.fetched("fork.48x32.rec.json", .None)
+    assert f.state == .Failed && f.fit(55, 40, 0).is_none()
+    f.retry()
+    assert f.fit(55, 40, 0) == .Some("fork.48x32.rec.json") && f.state == .Loading && f.is_wanted
+    // Another one takes its place. The answer to the first is dropped, but it is not on its way any more.
+    f.open("team", true)
+    assert f.fit(55, 40, 0) == .Some("team.48x32.rec.json")
+    f.fetched("fork.48x32.rec.json", .Some(two_steps(0).view_of()))
+    assert f.state == .Loading && f.asked == ["team.48x32.rec.json"]
+}
+
+/// What is shown of a line of 48 cells in a window of `cols` columns, after so many pans to the right.
+priv fn cut(line: str, cols: u64, pans: u64) -> str {
+    let f = Film {}
+    f.open("fork", true)
+    let _ = f.fit(cols, 40, 0)
+    f.fetched("fork.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[\"$line\"]}]}")))
+    for _ in 0..pans { f.pan_on(false) }
+    let l = Leaf.new(cols)
+    l.recorded(f, 0, 0)
+    let g = terminal.new_grid(f.shown, 1)
+    let all = cellkit.Scroll {}
+    all.fit(1, 1)
+    all.paint(l.sheet, mut g, 0, 0)
+    cellkit.golden(g).split("\n")[0].clone()
+}
+
+test "film: a cut one goes by halves to its edges, and marks where more of it lies" {
+    let line = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV"
+    assert cut(line, 51, 1) == line
+    assert cut(line, 23, 0) == "abcdefghijklmnopqrs›"
+    assert cut(line, 23, 1) == "‹lmnopqrstuvwxyzABC›"
+    assert cut(line, 23, 2) == "‹vwxyzABCDEFGHIJKLM›"
+    assert cut(line, 23, 3) == "‹DEFGHIJKLMNOPQRSTUV"
+    assert cut(line, 23, 9) == cut(line, 23, 3)
+    // Of a wide character that an edge or a mark cuts a blank stays.
+    let wide = "a${"漢".repeat(23)}b"
+    assert cut(wide, 23, 0) == "a${"漢".repeat(9)}›"
+    assert cut(wide, 24, 0) == "a${"漢".repeat(9)} ›"
+    assert cut(wide, 23, 1) == "‹${"漢".repeat(9)}›"
+    assert cut(wide, 25, 1) == "‹ ${"漢".repeat(9)} ›"
+}
+
+test "film: a window that widens takes back what lay beyond its edge" {
+    let f = Film {}
+    f.open("fork", true)
+    let _ = f.fit(23, 40, 0)
+    f.fetched("fork.48x32.rec.json", .Some(std.bytes.of_str(FILM)))
+    f.pan_on(false)
+    f.pan_on(false)
+    f.pan_on(false)
+    assert f.pan == 28 && f.is_cut()
+    let _ = f.fit(43, 40, 0)
+    assert f.pan == 8
+    f.pan_on(true)
+    assert f.pan == 0
+    let _ = f.fit(51, 40, 0)
+    assert !f.is_cut()
+}
+
+test "film: one that rested on home begins at its start on its page, in another size too" {
+    let f = Film {}
+    f.open("edit", false)
+    let _ = f.fit(131, 43, 0)
+    f.fetched("edit.120x36.rec.json", .Some(two_steps(0).view_of()))
+    f.open("edit", true)
+    assert f.fit(131, 43, 0) == .Some("edit.80x20.rec.json") && f.place.is_none() && f.is_wanted
+}
+
+test "film: w or a tap asks again for one that did not come, and plays it when it is there" {
+    for cols in [55u64, 80] {
+        for by_tap in [false, true] {
+            let s = home(cols)
+            s.fetched("edit.48x32.rec.json", .None)
+            s.fit(cols, 60)
+            assert s.caption() == "► EDIT · COULDN'T LOAD · ${if cols == 55 { "TAP" } else { "W" }} TRIES AGAIN"
+            if by_tap { s.keys("end")?; s.tap("COULDN'T LOAD") } else { s.key("w", 0)? }
+            assert s.files().len() == 2 && s.caption() == "► EDIT · LOADING…"
+            s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str(FILM)))
+            s.fit(cols, 60, 500)
+            assert s.focus == .Film && s.film.player.is_playing()
+        }
+    }
+}
+
+test "film: its buttons stand under the plate, show their keys with the focus, and each gives it" {
+    let s = home(80)
+    s.fetched("edit.48x32.rec.json", .Some(two_steps(0).view_of()))
+    s.fit(80, 60, 1000)
+    s.keys("end")?
+    assert s.screen().any({ row => row.starts_with("     PLAY            STEP  ←    STEP  →    RESTART   ") })
+    s.tap("PLAY  ")
+    assert s.focus == .Film && s.caption() == "► EDIT · 0:09 · SPACE PAUSES"
+    assert s.screen().any({ row => row.starts_with("     PAUSE  space    STEP  ←    STEP  →    RESTART  r") })
+    s.tap("STEP  →")
+    assert s.caption() == "► EDIT · 0:09 · SPACE PLAYS" && s.plate()[1].ends_with("STEP 1 OF 2") && cellkit.width.cells(s.plate()[1]) == 74
+    s.keys("l")?
+    assert s.plate()[1].ends_with("STEP 2 OF 2")
+    s.keys("left")?
+    assert s.plate()[1].ends_with("STEP 1 OF 2") && s.help().text.starts_with(" space play/pause  r restart  i install")
+    s.keys("tab")?
+    assert s.plate()[1].trim() == "► EDIT · 0:09 · W PLAYS"
+    // The plate does what Space does: it goes on where it stood.
+    s.tap("► EDIT")
+    assert s.focus == .Film && s.film.player.is_playing() && s.film.player.at == 1000
+    s.keys("?")?
+    assert s.screen().any({ row => row.trim() == "left/right/h/l  step" }) && !s.screen().any({ row => row.contains("pan") })
+}
+
+test "film: on a phone the caption speaks of taps, and a cut one is panned" {
+    let s = home(45)
+    s.fetched("edit.48x32.rec.json", .Some(two_steps(0).view_of()))
+    s.fit(45, 60, 0)
+    assert s.caption() == "► EDIT · 0:09 · TAP PLAYS"
+    s.keys("end")?
+    s.tap("► EDIT")
+    assert s.caption() == "► EDIT · 0:09 · TAP PAUSES"
+    s.tap("► EDIT")
+    assert s.caption() == "► EDIT · 0:09 · TAP PLAYS"
+    s.keys("tab")?
+    s.keys("end")?
+    assert s.focus != .Film && s.screen().any({ row => row.contains("PAN        ←    ") })
+    s.tap("► EDIT")
+    s.tap("► EDIT")
+    s.keys("shift+right")?
+    assert s.film.pan == 6 && s.plate()[3].starts_with(" ‹")
+    s.tap("PAN  shift ←")
+    assert s.film.pan == 0
+}
+
+test "film: one that is still has neither time nor buttons, and w only brings it into sight" {
+    let s = home(80)
+    s.fit(80, 40)
+    s.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[\"alone\"]}]}")))
+    s.fit(80, 40, 0)
+    assert s.caption() == "► EDIT · STILL" && s.wake(0).is_none()
+    s.key("w", 10)?
+    assert s.focus == .Page && s.scroll.top > 0 && s.wake(10).is_none()
+    assert !s.screen().any({ row => row.contains("RESTART") })
+    s.keys("tab tab")?
+    assert s.focus == .Page
+}

@@ -1,0 +1,78 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ MCP servers                                              │
+│ chord's MCP servers for fake. ACP does not say whether   │
+│ fake connected to the ones it was passed.                │
+│                                                          │
+│ Name                              Transport  Command   … │
+│ mine                              stdio      mine      … │
+│ … +4 more                                                │
+│                                                          │
+│ Esc to close                                             │
+╰──────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ? for shortcuts                   Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+14:0-60 #b1b9f9
+15:0-1 #b1b9f9
+15:2-13 #b1b9f9 - bold
+15:59-60 #b1b9f9
+16:0-1 #b1b9f9
+16:2-56 - - dim
+16:59-60 #b1b9f9
+17:0-1 #b1b9f9
+17:2-43 - - dim
+17:59-60 #b1b9f9
+18:0-60 #b1b9f9
+19:0-1 #b1b9f9
+19:2-58 - - dim
+19:59-60 #b1b9f9
+20:0-1 #b1b9f9
+20:59-60 #b1b9f9
+21:0-1 #b1b9f9
+21:2-11 - - dim
+21:59-60 #b1b9f9
+22:0-60 #b1b9f9
+23:0-1 #b1b9f9
+23:2-14 - - dim
+23:59-60 #b1b9f9
+24:0-60 #b1b9f9
+26:0-60 p244
+27:0-1 p244
+27:59-60 p244
+28:0-60 p244
+29:2-58 - - dim

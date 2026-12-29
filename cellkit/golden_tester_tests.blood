@@ -1,0 +1,18 @@
+namespace cellkit
+
+test "golden measures a selected emoji and combined text by cell even at the last column" {
+    let g = terminal.new_grid(6, 2)
+    let r = laid(Styled.of("e\u{301} 漢👩‍💻", bold()), 6)
+    r.paint(mut g, 0, 0, 0, 6, range: Range { from: 7, to: r.copy.len() })
+    r.paint(mut g, 0, 0, 1, 5)
+    assert golden(g) == "e\u{301} 漢👩‍💻\ne\u{301} 漢\n--- styles\n0:0-4 - - bold\n0:4-6 - - bold+reverse\n1:0-4 - - bold\n"
+    assert terminal.verify_invariants(g)
+}
+
+test "golden keeps the original reverse style of a clipped flag without toggling it for selection" {
+    let g = terminal.new_grid(1, 1)
+    let r = laid(Styled.of("🇪🇸", tui.Style { reverse: true }), 1)
+    r.paint(mut g, 0, 0, 0, 1, range: Range { from: 0, to: r.copy.len() })
+    assert golden(g) == "\n--- styles\n0:0-1 - - reverse\n"
+    assert golden(terminal.new_grid(0, 0)) == "--- styles\n"
+}

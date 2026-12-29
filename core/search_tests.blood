@@ -1,0 +1,61 @@
+namespace chord.search
+
+priv fn looked(prompts: [str], query: str) -> Search {
+    let s = Search {}
+    s.changed(prompts, query)
+    s
+}
+
+test "the newest prompt with the words is found, and each text once, where it was last" {
+    let prompts: Vec<str> = ["parse a", "fix", "parse b", "parse a", "Parse c"]
+    let s = looked(prompts, "parse")
+    assert s == Search { query: "parse", found: .Some(3) }
+    s.older(prompts)
+    assert s.found == .Some(2)
+    s.older(prompts)
+    assert s == Search { query: "parse", found: .Some(2), has_failed: true }
+    assert s.label() == "no matching prompt:"
+    s.older(prompts)
+    assert s.found == .Some(2)
+}
+
+test "another query looks from the newest, and one that is nowhere keeps what was found" {
+    let prompts: Vec<str> = ["ab", "a", "ab c"]
+    let s = looked(prompts, "a")
+    s.older(prompts)
+    assert s.shown(prompts) == .Some("a")
+    s.changed(prompts, "ab")
+    assert s.shown(prompts) == .Some("ab c")
+    s.changed(prompts, "abx")
+    assert s == Search { query: "abx", found: .Some(2), has_failed: true }
+    s.changed(prompts, "")
+    assert s == Search {}
+    s.older(prompts)
+    assert s == Search {}
+    assert looked(prompts, "x").shown(prompts).is_none()
+}
+
+test "after a miss the older one is looked for from what was found before it" {
+    let prompts: Vec<str> = ["xy", "a", "x"]
+    let s = looked(prompts, "x")
+    s.changed(prompts, "xy")
+    assert s.found == .Some(0)
+    let missed = Search { query: "a", found: .Some(2), has_failed: true }
+    missed.older(prompts)
+    assert missed == Search { query: "a", found: .Some(1) }
+}
+
+test "the first line of what is typed or pasted is taken, without control characters; one that is empty changes nothing" {
+    let s = Search { query: "a" }
+    for (text, want) in [("b", "ab"), ("p\tq\rnext", "apq"), ("é\u{9f}\u{7f}!\nz", "aé!"), (" ", "a ")] { assert s.typed(text) == .Some(want.clone()) }
+    for text in ["", "\n", "\r\nb", "\u{1b}"] { assert s.typed(text).is_none() }
+}
+
+test "backspace takes a code point" {
+    for (query, want) in [("ab", "a"), ("é", ""), ("", ""), ("👩‍👧", "👩‍")] { assert (Search { query: query.clone() }).shorter() == want }
+}
+
+test "hits stand beside each other, never one over another" {
+    assert (Search { query: "aa" }).hits("aaa and aaaa") == [(0, 2), (8, 10), (10, 12)]
+    assert (Search {}).hits("a").is_empty()
+}

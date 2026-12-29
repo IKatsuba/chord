@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › first
+
+ ⏺ Done.
+
+ › second one
+
+ ⏺ Done.
+
+ › second one
+
+ ⏺ Done.
+
+ › third
+   of two lines
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › third                                                                      │
+│   of two lines                                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+6:1-2 - - dim
+10:1-2 - - dim
+14:1-2 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-21 - - dim

@@ -1,0 +1,98 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Reply { text: str }
+
+/// The blocks of each text, as our own parser reads them.
+fn markdown(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Reply = std.json.decode(line)?
+        let blocks = ""
+        show_doc(mut blocks, cellkit.gfm.parse_with(given.text, 0))
+        out.push(blocks)
+        // Line by line at every depth it is the same, but takes too long for a text made to be slow.
+        if given.text.len() > 10_000 { continue }
+        let slow = ""
+        show_doc(mut slow, cellkit.gfm.parse_with(given.text, std.u64.MAX))
+        if slow != blocks { out.push("line by line\n$slow") }
+        // As it grows, it is at each cut what the text up to there is.
+        for most in [1u64, 9] {
+            let g = cellkit.gfm.Growing.new()
+            let end: u64 = 0
+            while end < given.text.len() {
+                end = grown_to(given.text, end, most)
+                let cut = given.text[0..end].clone()
+                let _ = g.read(cut)
+                let fresh = cellkit.gfm.parse(cut)
+                if g.doc.nodes != fresh.nodes || g.doc.text != fresh.text {
+                    out.push("grown to $end by $most\n")
+                    show_doc(mut out, g.doc)
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The end of the next chunk of `text`: 1 to `most` characters.
+priv fn grown_to(text: str, end: u64, most: u64) -> u64 {
+    let to = end
+    for _ in 0..1 + end * 7 % most { if to < text.len() { to += std.text.decode_char(text, to).len } }
+    to
+}
+
+priv fn is_cell(d: cellkit.Doc, i: u64) -> bool { i < d.nodes.len() && d.nodes[i].kind is .Cell(_) }
+
+priv fn show_doc(mut out: str, d: cellkit.Doc) {
+    // Empty cells at a row's end are not shown.
+    let shown: Vec<bool> = [true for _ in 0..d.nodes.len()]
+    let i = d.nodes.len()
+    while i > 0 {
+        i -= 1
+        if is_cell(d, i) && d.nodes[i].end.to_u64() == i + 1 { shown[i] = is_cell(d, i + 1) && shown[i + 1] }
+    }
+    let ends: Vec<u64> = []
+    for i in 0..d.nodes.len() {
+        while ends.len() > 0 && ends[ends.len() - 1] <= i { ends.truncate(ends.len() - 1) }
+        let n = d.nodes[i]
+        if shown[i] {
+            for _ in 0..std.num.min(ends.len(), 200) { out.push(" ") }
+            out.push("${name_of(n.kind)} ${std.json.encode(d.text[n.from.to_u64()..n.to.to_u64()].clone())}\n")
+        }
+        ends.push(n.end.to_u64())
+    }
+}
+
+priv fn name_of(kind: cellkit.Kind) -> str {
+    match kind {
+        .Paragraph => "p",
+        .Heading(level) => "h$level",
+        .Code(is_closed) => if is_closed { "code" } else { "open" },
+        .Rule => "hr",
+        .Quote => "quote",
+        .Bullets(is_loose) => if is_loose { "ul loose" } else { "ul" },
+        .Numbers(first, is_loose) => if is_loose { "ol $first loose" } else { "ol $first" },
+        .Item(task) => match task { .None => "li", .Open => "li open", .Done => "li done" },
+        .Table => "table",
+        .Row => "tr",
+        .Cell(align) => match align { .Left => "td", .Center => "td center", .Right => "td right" },
+        .Definition => "def",
+        .Text => "text",
+        .Strong => "strong",
+        .Emphasis => "emphasis",
+        .Struck => "strikethrough",
+        .CodeSpan => "span",
+        .Link => "link",
+        .Image => "image",
+        .Break => "br",
+    }
+}
+
+test "the parts of Markdown" {
+    provide { std.sys.SystemFs } { check_answers("markdown", markdown(cases_of("markdown")?)?)? }
+}

@@ -1,0 +1,264 @@
+namespace chord.ui
+
+test "editor: a request arriving during a resize owns the keys when the edited draft comes back" {
+    for (cols, rows) in [(80u16, 24u16), (120, 40)] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.reads("one$CTRL_G$CTRL_G\r")
+        assert h.w.asked_editor() == .Some("one") && h.prompts() == ["go"]
+        h.is_still = true
+        h.replies("while away")
+        h.asks(7, "Write report")
+        h.a.resize(24, 8)
+        h.a.resize(cols, rows)
+        h.is_still = false
+        h.w.edited(.Some("界👩‍💻é"), "", h.now())
+        h.pass(900)
+        assert h.shows("Write report") && h.draft() == "界👩‍💻é"
+        h.reads(CTRL_G)
+        assert h.w.asked_editor().is_none() && h.answers().is_empty()
+        h.pass(300)
+        h.reads("1")
+        assert h.answers() == "7 \"y\"" && h.draft() == "界👩‍💻é"
+        assert h.w.draft.caret() == h.draft().len()
+    }
+}
+
+/// The editor owns the terminal while the agent asks. Only a fresh key may answer when the box is shown.
+priv fn editing_draft(normal_mode: bool, rebound: bool) -> Hand {
+    let h = hand(80, 24)
+    if rebound {
+        let keys = read_keys(r#"{"bindings":[{"context":"Confirmation","bindings":{"z":"confirm:no"}}]}"#)
+        assert keys.problems.is_empty()
+        h.w.rebind(keys.map.clone(), "")
+    }
+    h.w.start_vim()
+    h.reads("go\r")
+    h.reads("one")
+    if normal_mode { h.reads(ESC) }
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("one") && h.w.is_normal() == normal_mode
+    h.sent.clear()
+    h
+}
+
+/// Buffer the keys in the shot's editor. An unterminated line only comes back with the next key.
+priv fn waiting_editor(normal_mode: bool, rebound: bool, asked_first: bool, keys: str) -> Shot {
+    let editor = Editor { is_set: true, file: .Some("one\n"), does: "echo \"after\n界👩‍💻é\"" }
+    let s = Shot { h: editing_draft(normal_mode, rebound), offer: "", says: Map.new(), editor: move editor }
+    if asked_first { s.h.asks(8, "Approve") }
+    s.editor.typed.push(keys)
+    s.h.ms += 40
+    if !asked_first {
+        s.h.is_still = true
+        s.h.asks(8, "Approve")
+        s.h.is_still = false
+    }
+    s.is_edited()
+    s.h.pass(900)
+    assert s.h.answers().is_empty() && s.h.w.app.sessions[0].waits.len() == 1
+    assert s.h.shows("Approve") && s.h.draft() == "after\n界👩‍💻é" && s.h.w.is_normal() == normal_mode
+    s
+}
+
+test "editor: unread lines cannot answer a request made before or after typing in vim" {
+    for normal_mode in [false, true] {
+        for rebound in [false, true] {
+            for asked_first in [true, false] {
+                for keys in ["1\n", "\n", "z\n"] {
+                    let s = waiting_editor(normal_mode, rebound, asked_first, keys)
+                    assert s.editor.late.is_empty()
+                    s.h.reads(if rebound { "z" } else { "1" })
+                    assert s.h.answers() == if rebound { "8 \"n\"" } else { "8 \"y\"" }
+                    assert s.h.w.app.sessions[0].waits.is_empty() && s.h.draft() == "after\n界👩‍💻é"
+                }
+            }
+        }
+    }
+}
+
+test "editor: a delayed digit and a fresh answer share a read after the returned draft is visible" {
+    for normal_mode in [false, true] {
+        for rebound in [false, true] {
+            for asked_first in [true, false] {
+                let s = waiting_editor(normal_mode, rebound, asked_first, "1")
+                assert s.editor.late == "1"
+                let h = s.h
+                let cues = cellkit.Cues { left: .Some(h.ms - 900) }
+                let _ = h.w.event(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, "", h.now(), mut cues)
+                h.sends()
+                assert h.answers().is_empty() && h.w.app.sessions[0].waits.len() == 1
+                let key = if rebound { 'z' } else { '2' }
+                h.takes(.Key { code: key, mods: 0, kind: terminal.KEY_PRESS, key }, "")
+                h.frame()
+                assert h.answers() == "8 \"n\"" && h.w.app.sessions[0].waits.is_empty()
+                assert h.draft() == if normal_mode { "after\n界👩‍💻é" } else { "after\n界👩‍💻é1" }
+            }
+        }
+    }
+}
+
+test "editor: a full queue with a confirmation at its tail leaves the request open and the edited text whole" {
+    let text = "x".repeat(1_001)
+    for normal_mode in [false, true] {
+        let h = editing_draft(normal_mode, true)
+        h.asks(8, "Approve")
+        h.finds_left("${text}1z\n")
+        assert h.answers().is_empty() && h.w.app.sessions[0].waits.len() == 1
+        assert h.draft() == if normal_mode { "one" } else { "one${text}1z\n" }
+        h.w.edited(.Some("after"), "", h.now())
+        h.pass(900)
+        assert h.shows("Approve") && h.draft() == "after"
+        h.reads("z")
+        assert h.answers() == "8 \"n\"" && h.draft() == "after"
+    }
+}
+
+test "editor: without a request unread text reaches the old draft before replacement" {
+    for keys in ["1", "1\n", "\n", "a"] {
+        let h = editing_draft(false, true)
+        h.finds_left(keys)
+        assert h.draft() == "one$keys" && h.answers().is_empty()
+        h.w.edited(.Some("after"), "", h.now())
+        h.frame()
+        assert h.draft() == "after"
+    }
+}
+
+test "editor: a failed exit keeps the selected draft through a turn end and a successful retry resets undo" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.reads("one界")
+    h.reads("\u{1b}[97;9u")
+    let range = h.w.draft.range()
+    assert range.from == 0 && range.to == "one界".len()
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("one界")
+    h.w.edited(.None, "editor exited with code 1; the draft is unchanged", h.now())
+    h.ends(2)
+    assert h.shows("editor exited with code 1") && h.w.draft.caret() == range.to
+    assert h.w.draft.range().from == 0 && h.w.draft.range().to == range.to
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("one界") && h.w.editor_failed.is_empty()
+    h.w.edited(.Some("one界"), "", h.now())
+    h.frame()
+    assert h.w.draft.range().from == range.to && h.w.draft.caret() == range.to
+    h.reads("\u{1a}")
+    assert h.draft() == "one界"
+}
+
+test "editor: pending replacement in vim crosses the editor and undo stops at the returned draft" {
+    let h = hand(80, 24)
+    h.w.start_vim()
+    h.reads("old")
+    h.reads(ESC)
+    h.reads("r$CTRL_G")
+    assert h.w.asked_editor() == .Some("old")
+    h.w.edited(.Some("next 👩‍💻"), "", h.now())
+    h.frame()
+    assert h.w.is_normal() && h.w.draft.caret() == "next ".len()
+    h.reads("界")
+    assert h.draft() == "next 界"
+    h.reads("uu")
+    assert h.draft() == "next 👩‍💻"
+}
+
+test "editor: queued work starts while an empty draft is away and a returned bang is text" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("queued\r")
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("") && h.prompts() == ["go"]
+    h.is_still = true
+    h.ends(2)
+    h.ms += 1_000
+    let _ = h.w.due(h.now())
+    h.sends()
+    assert h.prompts() == ["queued"] && h.w.editing.is_some()
+    h.is_still = false
+    h.w.edited(.Some("!echo text"), "", h.now())
+    h.ends(3)
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.prompts() == ["!echo text"] && h.ran.is_empty()
+}
+
+test "editor: a missing editor preserves bash mode and its caret until a retry" {
+    let h = hand(120, 40)
+    h.reads("!echo one\u{1b}[D$CTRL_G")
+    assert h.w.asked_editor() == .Some("echo one")
+    h.w.edited(.None, chord.editor.failure("missing", 127), h.now())
+    h.frame()
+    assert h.shows("missing was not found") && h.w.is_bash && h.draft() == "echo one"
+    assert h.w.draft.caret() == 7 && h.ran.is_empty()
+    h.reads(CTRL_G)
+    assert h.w.asked_editor() == .Some("echo one")
+    h.w.edited(.Some("echo two"), "", h.now())
+    assert h.w.is_bash && h.w.draft.caret() == 8
+    h.reads("\r")
+    assert h.ran.len() == 1 && h.prompts().is_empty()
+}
+
+test "editor: after SIGINT even a third Ctrl+C leaves the draft alone until exactly 700 ms (CHD-778)" {
+    for key in [CTRL_C, "\u{1b}[99;5u"] {
+        let h = hand(80, 24)
+        h.reads("界é$CTRL_G")
+        assert h.w.asked_editor() == .Some("界é")
+        let _ = h.hears([.Interrupted { at: h.ms }])
+        h.w.edited(.Some("returned"), "", h.now())
+        h.frame()
+        h.pass(11)
+        h.reads(key)
+        assert h.draft() == "returned" && h.w.armed_until == 0
+        h.pass(686)
+        h.reads(key)
+        assert h.draft() == "returned" && h.w.armed_until == 0
+        h.reads(key)
+        assert h.draft() == "" && h.w.armed_until == 0 && !h.has_quit
+    }
+}
+
+test "editor: a turn with or without a request gets the ordinary quit keys as soon as the SIGINT guard ends (CHD-778)" {
+    for box in [false, true] {
+        for interrupted in [false, true] {
+            let h = hand(120, 40)
+            h.reads("go\r")
+            h.reads("edit$CTRL_G")
+            assert h.w.asked_editor() == .Some("edit")
+            h.is_still = true
+            if box { h.asks_now(7, "Write report") }
+            h.is_still = false
+            if interrupted { let _ = h.hears([.Interrupted { at: h.ms }]) }
+            h.w.edited(.Some(""), "", h.now())
+            h.frame()
+            if interrupted {
+                h.pass(698)
+                h.reads(CTRL_C)
+                assert !h.sent.any({ line => line.contains("session/cancel") })
+                assert h.w.armed_until == 0 && !h.has_quit && h.answers().is_empty()
+            }
+            h.reads(CTRL_C)
+            assert !h.sent.any({ line => line.contains("session/cancel") })
+            assert h.w.armed_until > h.ms && !h.has_quit && h.answers().is_empty()
+            assert h.w.asked().is_some() == box
+            h.reads(CTRL_C)
+            assert h.has_quit && h.answers().is_empty()
+        }
+    }
+}
+
+test "editor: two SIGINTs in one batch count from the last signal even when the editor returns late (CHD-778)" {
+    let h = hand(80, 24)
+    h.reads("draft$CTRL_G")
+    assert h.w.asked_editor() == .Some("draft")
+    let first = h.ms
+    h.pass(900)
+    let _ = h.hears([.Interrupted { at: first }, .Interrupted { at: first + 500 }])
+    h.w.edited(.Some("back"), "", h.now())
+    h.frame()
+    h.pass(298)
+    h.reads(CTRL_C)
+    assert h.draft() == "back" && h.w.armed_until == 0
+    h.reads(CTRL_C)
+    assert h.draft() == "" && h.w.armed_until == 0 && !h.has_quit
+}

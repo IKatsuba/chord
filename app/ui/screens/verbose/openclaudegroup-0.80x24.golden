@@ -1,0 +1,62 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ → to Agent(Run the tests)
+   ⎿  Run bun test and report what fails.
+
+ → to Agent(Watch the build)
+   ⎿  Watch the build and say when it breaks.
+
+ ⏺ 4 agents ended · 1 failed, 1 untracked, 1 cancelled (ctrl+o to expand)
+   ├─ Agent(Find the session layer) · 3 tool uses · 0s
+   │  ⎿  Done
+   ├─ Agent(Review the transcript reducer) · 1 tool use · 0s
+   │  ⎿  Failed
+   │     API Error: 529 Overloaded
+   ├─ Agent(Run the tests) · 1 tool use · 0s
+   │  ⎿  Cancelled
+   └─ Agent(Watch the build) · 1 tool use · 0s
+      ⎿  Untracked
+
+ ⏺ Each agent has ended.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+    background  ? main's agent untracked
+--- styles
+0:3-5 - - dim
+0:6-26 - - bold
+1:3-41 - - dim
+3:3-5 - - dim
+3:6-28 - - bold
+4:3-45 - - dim
+6:1-2 #ff6b80
+6:55-73 - - dim
+7:3-5 - - dim
+7:6-11 - - bold
+7:36-54 - - dim
+8:3-4 p244
+8:6-13 - - dim
+9:3-5 - - dim
+9:6-11 - - bold
+9:43-60 - - dim
+10:3-4 p244
+10:6-7 - - dim
+10:9-15 #ff6b80
+11:3-4 p244
+11:9-34 #ff6b80
+12:3-5 - - dim
+12:6-11 - - bold
+12:27-44 - - dim
+13:3-4 p244
+13:6-18 - - dim
+14:3-5 - - dim
+14:6-11 - - bold
+14:29-46 - - dim
+15:6-18 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-40 - - dim

@@ -1,0 +1,179 @@
+/// The client of `chord acp`, as the thread of the agents has it: chord's stdin, stdout and stderr. The thread alone reads and writes them, so
+/// that a client which does not read holds up its agents and nothing else: no signal, no stop, and nothing the client says.
+///
+/// They stay as chord was given them, since others may have them too: none is made non-blocking. Each is asked first whether it would wait.
+namespace chord.host
+
+/// Why nothing more is heard of the client, or said to it.
+@derive(Eq, Show)
+pub enum Parting {
+    /// Its input ended. What cannot be read is the same.
+    Ended
+    /// A line of it was too long.
+    TooLong
+    /// What is for it cannot be written.
+    Broken { code: i32 }
+}
+
+/// Tokens of the client's, beside those of `agents.blood`.
+const FROM_CLIENT: u64 = 1
+const TO_CLIENT: u64 = 2
+const TO_PERSON: u64 = 3
+
+/// How much is written in one go before the thread looks at the rest again.
+const GO: u64 = 256 * 1024
+/// How often a descriptor is asked again that nothing can be waited for with.
+const ASK_AGAIN: u64 = 20 * MS
+/// The same while one is waited for: of a named pipe whose reader has gone no event comes.
+const DOUBT: u64 = 100 * MS
+
+/// What waits to be written to one descriptor.
+struct Outlet {
+    fd: i32
+    token: u64
+    pending: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How much of `pending` is written.
+    at: u64 = 0
+    is_watched: bool = false
+    /// Nothing can wait for it.
+    is_unwatchable: bool = false
+    /// Nothing more goes there.
+    is_shut: bool = false
+}
+
+fn Outlet.is_empty(o: Outlet) -> bool { o.pending.is_empty() }
+
+fn Outlet.add(mut o: Outlet, text: str) { if !o.is_shut { o.pending.push_str(text) } }
+
+/// Writes as much as is taken, up to `GO`. Fails once, and then nothing more goes there.
+priv fn Outlet.write(mut o: Outlet, mut eyes: Eyes) needs { Kernel, std.sys.Poll } fails { std.os.Errno } {
+    let end = std.num.min(o.at + GO, o.pending.len())
+    while o.at < end {
+        let wrote = try {
+            if !Kernel.takes(o.fd, 0)? { Option<u64>.None } else { Option<u64>.Some(Kernel.write(o.fd, o.pending.view_of()[o.at..std.num.min(o.at + PIECE, o.pending.len())])?) }
+        }
+        match wrote {
+            .Ok(.Some(n)) => o.at += n,
+            .Ok(.None) => {
+                o.trim()
+                if !o.is_watched && !o.is_unwatchable {
+                    o.is_watched = eyes.can_watch(o.fd, o.token, .Writable)
+                    o.is_unwatchable = !o.is_watched
+                }
+                return
+            },
+            .Err(e) => {
+                if e.code == std.os.EINTR { return }
+                o.shut(mut eyes)
+                fail std.os.Errno { code: e.code }
+            },
+        }
+    }
+    o.trim()
+    o.unwatch(mut eyes)
+}
+
+/// What is written goes, once that is worth the copy.
+priv fn Outlet.trim(mut o: Outlet) {
+    if o.at == o.pending.len() {
+        // The room of much is given back.
+        if o.at > 1_000_000 { o.pending = std.bytes.Bytes.new() } else { o.pending.clear() }
+        o.at = 0
+    } else if o.at >= 65536 && o.at * 2 >= o.pending.len() {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(o.pending.view_of()[o.at..])
+        o.pending = move rest
+        o.at = 0
+    }
+}
+
+priv fn Outlet.unwatch(mut o: Outlet, mut eyes: Eyes) needs { std.sys.Poll } {
+    if o.is_watched { eyes.leave(o.fd) }
+    o.is_watched = false
+}
+
+/// What waits is dropped.
+priv fn Outlet.shut(mut o: Outlet, mut eyes: Eyes) needs { std.sys.Poll } {
+    o.is_shut = true
+    o.pending = std.bytes.Bytes.new()
+    o.at = 0
+    o.unwatch(mut eyes)
+}
+
+/// When it is to be asked again.
+priv fn Outlet.next(o: Outlet, now: u64) -> u64 { if o.is_empty() { now + 3_600_000 * MS } else if o.is_watched { now + DOUBT } else if o.is_unwatchable { now + ASK_AGAIN } else { now } }
+
+/// The three of them.
+struct Client {
+    input: i32
+    out: Outlet
+    err: Outlet
+    cutter: Cutter = Cutter {}
+    /// The bytes of the lines main has not taken yet.
+    held: u64 = 0
+    is_watched: bool = false
+    is_unwatchable: bool = false
+    /// Nothing more is read.
+    is_shut: bool = false
+}
+
+fn Client.new(input: i32, out: i32, err: i32) -> Client { Client { input, out: Outlet { fd: out, token: TO_CLIENT }, err: Outlet { fd: err, token: TO_PERSON } } }
+
+/// Whether the agents have to wait for it. Only what is for the client counts: a stderr nobody reads stops nothing.
+fn Client.is_behind(c: Client) -> bool { !c.out.is_empty() }
+
+/// Reads and writes what there is without waiting for it.
+fn Client.turn(mut c: Client, mut eyes: Eyes, mut news: Vec<FromIo>) needs { Kernel, std.sys.Poll } {
+    c.hear(mut eyes, mut news)
+    // First: what is said of a session is there before the answer that opens it. A failure has nobody left to be told to.
+    let _ = (try c.err.write(mut eyes)).is_ok()
+    if (try c.out.write(mut eyes)).err() is .Some(e) { news.push(.Parted { how: .Broken { code: e.code } }) }
+}
+
+/// Takes in what waits on stdin, up to 64 KB.
+priv fn Client.hear(mut c: Client, mut eyes: Eyes, mut news: Vec<FromIo>) needs { Kernel, std.sys.Poll } {
+    if c.is_shut { return }
+    if c.held >= HELD_MAX { return c.unwatch(mut eyes) }
+    let bytes = std.bytes.Bytes.new()
+    let came = try {
+        if !Kernel.has_more(c.input)? {
+            if !c.is_watched && !c.is_unwatchable {
+                c.is_watched = eyes.can_watch(c.input, FROM_CLIENT, .Readable)
+                c.is_unwatchable = !c.is_watched
+            }
+            return
+        }
+        Kernel.read(c.input, mut bytes)?
+    } catch { std.os.Errno { code } => if code == std.os.EINTR { .None } else { .Some(0) } }
+    let .Some(n) = came else { return }
+    let lines: Vec<str> = []
+    if n == 0 { c.cutter.end(mut lines) } else { c.held += c.cutter.add(bytes.view_of(), mut lines) }
+    if !lines.is_empty() { news.push(.Heard { lines: move lines }) }
+    if n > 0 && !c.cutter.is_over { return }
+    news.push(.Parted { how: if n == 0 { .Ended } else { .TooLong } })
+    c.stop_reading(mut eyes)
+}
+
+priv fn Client.unwatch(mut c: Client, mut eyes: Eyes) needs { std.sys.Poll } {
+    if c.is_watched { eyes.leave(c.input) }
+    c.is_watched = false
+}
+
+priv fn Client.stop_reading(mut c: Client, mut eyes: Eyes) needs { std.sys.Poll } {
+    c.is_shut = true
+    c.unwatch(mut eyes)
+}
+
+/// Nothing more is said to it, and nothing heard of it.
+fn Client.cut(mut c: Client, mut eyes: Eyes) needs { std.sys.Poll } {
+    c.stop_reading(mut eyes)
+    c.out.shut(mut eyes)
+}
+
+/// When it wants to be looked at again, if nothing happens before.
+fn Client.next(c: Client, now: u64) -> u64 {
+    let at = std.num.min(c.out.next(now), c.err.next(now))
+    if c.is_shut || c.is_watched || c.held >= HELD_MAX { return at }
+    // Nothing tells of what waits on stdin until it is watched, and it is watched once there is no more to read.
+    std.num.min(at, if c.is_unwatchable { now + ASK_AGAIN } else { now })
+}

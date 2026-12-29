@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+  ⎿  … 2 done
+     ◐ Build the first part
+     ☐ Test it
+     … +2 more
+
+╭──────────────────────────────────────────────────────────╮
+│ Write src/big.txt                       ↓ 61 lines below │
+│                                                          │
+│ Do you want to proceed?                                  │
+│ ❯ 1. Yes                                                 │
+│   2. Yes, and don't ask again for this session           │
+│   3. No                                                  │
+│                                                          │
+│ Esc to reject                                            │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+2:2-13 - - dim
+3:5-27 - - bold
+5:5-14 - - dim
+7:0-60 #b1b9f9
+8:0-1 #b1b9f9
+8:2-19 #b1b9f9 - bold
+8:42-58 - - dim
+8:59-60 #b1b9f9
+9:0-60 #b1b9f9
+10:0-1 #b1b9f9
+10:59-60 #b1b9f9
+11:0-60 #b1b9f9
+12:0-1 #b1b9f9
+12:59-60 #b1b9f9
+13:0-1 #b1b9f9
+13:59-60 #b1b9f9
+14:0-60 #b1b9f9
+15:0-1 #b1b9f9
+15:2-15 - - dim
+15:59-60 #b1b9f9

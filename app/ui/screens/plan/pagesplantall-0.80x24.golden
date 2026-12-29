@@ -1,0 +1,70 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                 │
+│                                                                              │
+│ fake has a plan. Do you want to proceed?                                     │
+│   1. Yes, start implementing                                                 │
+│   2. No, keep planning                                                       │
+│   3. No, and leave plan mode                                                 │
+│                                                                              │
+│ ❯ Note  ── ↑ 21 lines above · pageup to scroll ───────────────────────────── │
+│         goes on and on, a note that goes on and on, a note that goes on and  │
+│         on, a note that goes on and on, a note that goes on and on, a note   │
+│         that goes on and on, a note that goes on and on, a note that goes on │
+│         and on, a note that goes on and on, a note that goes on and on,      │
+│                                                                              │
+│ Enter to keep planning with this note · ↑ to the options · Esc to keep       │
+│ planning                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-41 #47e7a5
+1:42-46 - - dim
+2:0-80 #b1b9f9
+3:0-1 #b1b9f9
+3:2-14 #b1b9f9 - bold
+3:79-80 #b1b9f9
+4:0-80 #b1b9f9
+5:0-1 #b1b9f9
+5:79-80 #b1b9f9
+6:0-1 #b1b9f9
+6:79-80 #b1b9f9
+7:0-1 #b1b9f9
+7:79-80 #b1b9f9
+8:0-1 #b1b9f9
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-3 #b1b9f9
+10:4-8 #b1b9f9 - bold
+10:10-78 - - dim
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:74-75 - - reverse
+14:79-80 #b1b9f9
+15:0-80 #b1b9f9
+16:0-1 #b1b9f9
+16:2-72 - - dim
+16:79-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-10 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

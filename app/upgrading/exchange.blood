@@ -1,0 +1,281 @@
+/// One GET, as Dart's `HttpClient` makes it: gzip taken, redirects followed, a proxy gone through, every address of a host tried. `pkg/http`'s own
+/// client has none of these (Q543), so its parts are put together here. TLS is the package's alone. Nothing here knows of chord.
+namespace chord.upgrading
+
+/// How much is taken of an answer, unpacked too, and how long it may stay away.
+const MOST: u64 = 67_108_864
+const SILENCE: u64 = 300_000_000_000
+const SILENT: str = "nothing came for 5 minutes"
+const TOO_LARGE: str = "the answer is larger than 64 MiB"
+
+/// When the next address of a host is tried beside one that does not answer, as in Dart.
+const STAGGER: u64 = 250_000_000
+const MOST_REDIRECTS: u64 = 5
+
+/// Why there is no answer, as the end of the sentence that says so.
+struct Unread { why: str }
+
+/// `login` is the user and the password as HTTP takes them, none where the variable has none.
+@derive(Eq, Show)
+struct Proxy { host: str, port: u16, login: Option<str> }
+
+struct Answer { status: u16, headers: str, body: Vec<u8> }
+
+/// `agent` is who asks; `way` says through which proxy a host is reached. Follows redirects, also to another host or from https to http, as the Dart app does.
+fn fetched(address: str, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+    let url = http.parse_url(address) catch { http.BadUrl { .. } => fail Unread { why: "bad url $address" } }
+    let seen: Vec<str> = []
+    loop {
+        let answer = asked(url, agent, way)?
+        if !http.is_redirect(answer.status) { return unpacked(move answer)? }
+        if seen.len() == MOST_REDIRECTS { fail Unread { why: "Redirect limit exceeded" } }
+        let .Some(place) = field(answer.headers, "location") else { fail Unread { why: "Server response has no Location header for redirect" } }
+        if seen.contains(place) { fail Unread { why: "Redirect loop detected" } }
+        url = http.resolve_location(url, place) catch { e => fail Unread { why: std.text.show(e) } }
+        seen.push(place)
+    }
+}
+
+/// The value of a header by its lower-case name.
+fn field(headers: str, name: str) -> Option<str> {
+    for line in headers.split("\r\n") {
+        let at = line.find(":") catch { NotFound { .. } => continue }
+        if std.text.lower(line[..at]) == name { return .Some(line[at + 1..].trim()) }
+    }
+    .None
+}
+
+/// One request on a connection of its own.
+priv fn asked(url: http.Url, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+    let is_secure = url.scheme is .Https
+    let host = bare(url.host)
+    let proxy = way(host, is_secure)?
+    let name = if url.port == http.default_port(url.scheme) { url.host.clone() } else { "${url.host}:${url.port}" }
+    let login = ""
+    if proxy is .Some(p) { if p.login is .Some(who) { login = "proxy-authorization: Basic ${std.enc.base64_str(who, .Standard)}\r\n" } }
+    let fd = dial(if proxy is .Some(p) { p.host } else { host }, if proxy is .Some(p) { p.port } else { url.port })?
+    let ask = "user-agent: $agent\r\naccept-encoding: gzip\r\nconnection: close\r\nhost: $name\r\n"
+    if is_secure {
+        if proxy.is_some() {
+            let place = "${url.host}:${url.port}"
+            let answer = plainly(fd, "CONNECT $place HTTP/1.1\r\nuser-agent: $agent\r\nhost: $place\r\n$login\r\n", true)
+            let why = match answer { .Ok(a) => if a.status == 200 { "" } else { "Proxy failed to establish tunnel (${a.status})" }, .Err(e) => e.why.clone() }
+            if !why.is_empty() {
+                hang_up(fd)
+                fail Unread { why }
+            }
+        }
+        return secretly(fd, host, "GET ${url.target} HTTP/1.1\r\n$ask\r\n")?
+    }
+    let answer = plainly(fd, "GET ${if proxy.is_some() { "http://$name" } else { "" }}${url.target} HTTP/1.1\r\n$ask$login\r\n", false)
+    hang_up(fd)
+    answer?
+}
+
+/// The request and its answer on the connection as it is, which stays open; with `is_head` no more of the answer than its head.
+priv fn plainly(fd: i32, request: str, is_head: bool) -> std.Result<Answer, Unread> needs { std.sys.Net, std.sys.Poll } {
+    let socket = std.os.from_raw(fd)
+    let got = try {
+        std.sys.Net.send(socket, request) catch { e => fail told(e) }
+        let reading = Reading { is_head }
+        loop {
+            wait_for(fd, .Readable)?
+            let n = std.sys.Net.recv_upto(socket, mut reading.rx, 65_536) catch { e => fail told(e) }
+            if reading.take(n == 0)? is .Some(answer) { break answer.clone() }
+        }
+    }
+    let _ = std.os.into_raw(move socket)
+    got
+}
+
+/// The same under TLS. The package checks the chain up to the system's roots and that the certificate is `host`'s. The connection is closed.
+priv fn secretly(fd: i32, host: str, request: str) -> Answer needs { http.Tls, std.sys.Net } fails { Unread } {
+    let opened = http.Tls.connect(fd.to_u64(), http.TlsConnectConfig { server_name: host.clone(), alpn_h2: false, timeout_ms: SILENCE / 1_000_000 }) catch {
+        e => {
+            hang_up(fd)
+            fail Unread { why: reason(e) }
+        },
+    }
+    let http.TlsOpened { stream, .. } = move opened
+    let got = try {
+        let words = std.bytes.of_str(request)
+        let sent: u64 = 0
+        // The empty write at the end sends what is still queued.
+        loop {
+            let n = http.Tls.write_some_within(stream, words[sent..], .Some(SILENCE)) catch { e => fail Unread { why: reason(e) } }
+            let is_last = sent == request.len()
+            sent += n ?? fail Unread { why: SILENT }
+            if is_last { break }
+        }
+        let reading = Reading {}
+        loop {
+            let came = http.Tls.read_within(stream, 65_536, .Some(SILENCE)) catch { e => fail Unread { why: reason(e) } }
+            let .Some(bytes) = came else { fail Unread { why: SILENT } }
+            reading.rx.push_bytes(bytes)
+            if reading.take(bytes.is_empty())? is .Some(answer) { break answer.clone() }
+        }
+    }
+    http.Tls.close(move stream)
+    got?
+}
+
+priv fn reason(e: http.ClientError) -> str {
+    match e {
+        .Request { kind: .Tls { detail, .. }, .. } => detail.clone(),
+        .Request { kind: .Timeout { .. }, .. } => SILENT.clone(),
+        _ => std.text.show(e),
+    }
+}
+
+/// Waits until the connection can be read, or written: at its end too.
+priv fn wait_for(fd: i32, what: std.sys.InterestFlag) needs { std.sys.Poll } fails { Unread } {
+    let poller = std.sys.Poll.open() catch { e => fail told(e) }
+    let events: Vec<std.sys.PollEvent> = []
+    let waited = try {
+        std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(what))?
+        // chord handles no signal here, so no wait ends before its time.
+        std.sys.Poll.wait(mut poller, mut events, .Some(SILENCE))?
+    }
+    let _ = try std.sys.Poll.close(mut poller)
+    match waited { .Ok(n) => if n == 0 { fail Unread { why: SILENT } }, .Err(e) => fail told(e) }
+}
+
+priv fn hang_up(fd: i32) needs { std.sys.Net } { let _ = try std.sys.Net.close(move std.os.from_raw(fd)) }
+
+priv fn told(e: std.sys.IoError) -> Unread { Unread { why: e.kind.message() } }
+
+/// An answer as it comes in: `rx` is all of it, and its own framing says where it ends.
+struct Reading {
+    /// Only the head is wanted, as of a proxy that has opened a tunnel.
+    is_head: bool = false
+    rx: std.bytes.Bytes = std.bytes.Bytes.new()
+    head: Option<http.ReplyHead> = .None
+    chunks: http.ChunkedDecoder = http.ChunkedDecoder.new()
+    /// How much of the body the chunks have been taken out of, and what was in them.
+    fed: u64 = 0
+    body: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// The answer once it is whole. `is_over`: nothing follows what is in `rx`.
+fn Reading.take(mut r: Reading, is_over: bool) -> Option<Answer> fails { Unread } {
+    while r.head.is_none() {
+        let .Some(end) = head_end(r.rx) else {
+            if r.rx.len() > http.MAX_REPLY_HEAD { fail Unread { why: NO_HTTP } }
+            if is_over { fail Unread { why: "Connection closed before full header was received" } }
+            return .None
+        }
+        let head = http.parse_reply_head(r.rx.view_of()[..end], r.is_head) catch { http.BadReply { .. } => fail Unread { why: NO_HTTP } }
+        // What a server says before its answer is none.
+        if head.status >= 200 { r.head = .Some(move head) } else { r.rx.consume(end) }
+    }
+    let .Some(head) = r.head else { return .None }
+    let body = r.rx.view_of()[head.body_start..]
+    // A body in chunks has their sizes in it beside the letters.
+    if body.len() > (if head.framing is .Chunked { MOST + MOST / 8 } else { MOST }) { fail Unread { why: TOO_LARGE } }
+    let whole: Option<Vec<u8>> = match head.framing {
+        .Empty => .Some([]),
+        .Sized { len } => {
+            if len > MOST { fail Unread { why: TOO_LARGE } }
+            if body.len() >= len { .Some(body[..len].to_vec()) } else { .None }
+        },
+        .UntilClose => if r.is_head { .Some([]) } else if is_over { .Some(body.to_vec()) } else { .None },
+        .Chunked => {
+            r.fed += r.chunks.feed_bounded(body[r.fed..], mut r.body, MOST) catch {
+                http.BadReply { .. } => fail Unread { why: NO_HTTP },
+                http.BodyTooLarge { .. } => fail Unread { why: TOO_LARGE },
+            }
+            if r.chunks.is_done() { .Some(r.body.view_of().to_vec()) } else { .None }
+        },
+    }
+    if whole is .Some(body) { return .Some(Answer { status: head.status, headers: head.headers.clone(), body: body.clone() }) }
+    if is_over { fail Unread { why: "Connection closed while receiving data" } }
+    .None
+}
+
+const NO_HTTP: str = "the answer is no HTTP"
+
+/// Where the head ends, its blank line counted; none before it has come.
+priv fn head_end(rx: std.bytes.Bytes) -> Option<u64> {
+    let bytes = rx.view_of()
+    for i in 3..bytes.len() { if bytes[i] == '\n' && bytes[i - 1] == '\r' && bytes[i - 2] == '\n' && bytes[i - 3] == '\r' { return .Some(i + 1) } }
+    .None
+}
+
+fn unpacked(move answer: Answer) -> Answer fails { Unread } {
+    if field(answer.headers, "content-encoding") != .Some("gzip") { return answer }
+    let unpacker = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: MOST })
+    let out: Vec<u8> = []
+    try {
+        let _ = unpacker.push_bounded(answer.body, 0, mut out)?
+        let _ = unpacker.finish(mut out)?
+    } catch { e => fail Unread { why: if e is .OutputTooLarge { TOO_LARGE } else { "the answer cannot be unpacked" } } }
+    answer.body = move out
+    answer
+}
+
+/// A host without the brackets an address of IPv6 stands in.
+fn bare(host: str) -> str { if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() } }
+
+/// Connects to the first address that answers. Each has a quarter of a second before the next is tried beside it, so that a dead one holds nothing up.
+priv fn dial(host: str, port: u16) -> i32 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+    let addresses = http.HostLookup.resolve(host) catch { _ => fail Unread { why: "Failed host lookup: '$host'" } }
+    let poller = std.sys.Poll.open() catch { e => fail told(e) }
+    let open: Vec<i32> = []
+    let got = try race(addresses, port, mut poller, mut open)
+    let _ = try std.sys.Poll.close(mut poller)
+    for fd in open { if got.is_err() || got is .Ok(won) && won != fd { hang_up(fd) } }
+    got?
+}
+
+/// The first of them to be connected; `open` has all that were tried and not closed yet.
+priv fn race(addresses: Vec<str>, port: u16, mut poller: std.sys.Poller, mut open: Vec<i32>) -> i32 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+    let next: u64 = 0
+    let due: u64 = 0
+    let fault = Unread { why: "Failed host lookup" }
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        let now = std.sys.Clock.now()
+        if next < addresses.len() && (open.is_empty() || now >= due) {
+            next += 1
+            let ip = std.sys.IpAddr.parse(addresses[next - 1]) catch { std.Malformed { .. } => continue }
+            let started = try std.sys.Net.connect_start(std.sys.SocketAddr.from_ip(ip, port))
+            due = now + STAGGER
+            match move started {
+                .Ok(.Connected { fd }) => {
+                    open.push(std.os.into_raw(move fd))
+                    return settled(open[open.len() - 1])?
+                },
+                .Ok(.InProgress { fd }) => {
+                    open.push(std.os.into_raw(move fd))
+                    let raw = open[open.len() - 1]
+                    std.sys.Poll.register(mut poller, raw, std.sys.Token { raw: raw.to_u64() }, std.sys.Interest.of(.Writable)) catch { e => fail told(e) }
+                },
+                .Err(e) => { fault = told(e) },
+            }
+            continue
+        }
+        if open.is_empty() { fail fault }
+        let _ = std.sys.Poll.wait(mut poller, mut events, if next < addresses.len() { .Some(due - now) } else { .None }) catch { e => fail told(e) }
+        for event in events {
+            let raw = event.token.raw.to_i32()
+            let done = try settled(raw)
+            if done is .Ok(_) { return raw }
+            if done.err() is .Some(e) { fault = Unread { why: e.why.clone() } }
+            open = [fd for fd in open if fd != raw]
+            hang_up(raw)
+            due = now
+        }
+    }
+}
+
+/// The connection, waited for from here on; or why there is none.
+priv fn settled(raw: i32) -> i32 needs { std.sys.Net } fails { Unread } {
+    let socket = std.os.from_raw(raw)
+    let done = try {
+        std.sys.Net.connect_finish(socket)?
+        std.sys.Net.set_nonblocking(socket, false)?
+    }
+    let _ = std.os.into_raw(move socket)
+    if done.err() is .Some(e) { fail told(e) }
+    raw
+}

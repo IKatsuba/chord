@@ -1,0 +1,44 @@
+/// The agent's plan while it is worked on: under the working line, or by itself between turns.
+namespace chord.ui
+
+/// The steps that a plan shows in `limit` rows: how many done ones fold before them, which stand, and how many fold after.
+priv fn folds(steps: Vec<chord.transcript.PlanStep>, limit: u64) -> (u64, u64, u64) {
+    let n = steps.len()
+    if n <= limit { return (0, n, 0) }
+    let done: u64 = 0
+    while done < n && steps[done].status == "completed" { done += 1 }
+    let folded = std.num.min(done, n - limit + 1)
+    // One alone would take the row that it saves.
+    if folded <= 1 { folded = 0 }
+    let room = if folded > 0 { limit - 1 } else { limit }
+    if n - folded <= room { (folded, n - folded, 0) } else { (folded, room - 1, n - folded - (room - 1)) }
+}
+
+/// The plan in a window of `rows`, from two cells in to its right edge. `is_running`: the working line stands over it.
+fn checklist(steps: Vec<chord.transcript.PlanStep>, is_running: bool, look: Look, width: u64, rows: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    if steps.is_empty() { return r }
+    let plain = cellkit.Flow { wrap: .None, cut: .Middle, dots: look.dim }
+    if !is_running {
+        r.row()
+        let done = steps.filter({ s => s.status == "completed" }).len()
+        r.label(cellkit.Styled.of("Plan · $done of ${steps.len()} done", look.dim), width, .{}, .{}, plain)
+    }
+    let (before, shown, after) = folds(steps, std.num.max(rows / 4, 3))
+    let begun = r.len()
+    if before > 0 { r.label(cellkit.Styled.of("… $before done", look.dim), width, cellkit.Styled.of("⎿  ", look.dim), .{}, plain) }
+    for s in steps[before..before + shown] {
+        let lead = cellkit.Styled.of(if r.len() == begun { "⎿  " } else { "   " }, look.dim)
+        let style: tui.Style = match s.status { "completed" => look.dim, "in_progress" => tui.Style { bold: is_running }, _ => tui.Style {} }
+        let mark = match s.status { "completed" => "☒ ", "in_progress" => "◐ ", "pending" => "☐ ", _ => "" }
+        if mark.is_empty() {
+            r.label(cellkit.Styled {}, width, lead, .{}, plain)
+            continue
+        }
+        lead.push(mark, style)
+        style.strike = s.status == "completed"
+        r.text(coloured(s.content, style).first_line(), width, lead, .{}, .{ wrap: .None, cut: .Middle, dots: style })
+    }
+    if after > 0 { r.label(cellkit.Styled.of("… +$after more", look.dim), width, cellkit.Styled.of(if r.len() == begun { "⎿  " } else { "   " }, look.dim), .{}, plain) }
+    r
+}

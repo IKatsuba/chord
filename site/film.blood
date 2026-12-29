@@ -1,0 +1,196 @@
+/// FIG. 1 on the first page: a recorded session in a cream plate.
+namespace site
+
+/// The sizes that the session was recorded at, the largest first.
+const SIZES: [(u64, u64); 3] = [(120, 36), (80, 20), (48, 32)]
+
+@derive(Copy, Eq, Show)
+enum State { Loading, Failed, Ready }
+
+/// The rows of a recording's page over and under what is recorded, down to its bar.
+const AROUND: u64 = 8
+
+/// The recording that is shown, in the size for the window, from the time that it is asked for.
+struct Film {
+    name: str = ""
+    /// It has a page of its own: it plays as soon as it is there, its clock is shown, and its bar is to be in sight.
+    is_page: bool = false
+    /// Its file, "" before it was ever laid out.
+    file: str = ""
+    cols: u64 = 0
+    rows: u64 = 0
+    state: State = .Loading
+    /// Without frames until the state is `Ready`.
+    player: Player = Player {}
+    /// It is to play from its start as soon as it is there.
+    is_wanted: bool = false
+    /// Where it stood in another size, to go on there as soon as it is there.
+    place: Option<Place> = .None
+    /// How many of its columns have room, and the first of them.
+    shown: u64 = 0
+    pan: u64 = 0
+    /// The files on their way, for any page and size. An answer names only its file, so none is asked for again before it is here.
+    asked: Vec<str> = []
+}
+
+/// Shows another recording, or the same one anew. One that could not be had is asked for again.
+fn Film.open(mut f: Film, name: str, is_page: bool) {
+    f.leave()
+    if name != f.name { f = Film { name: name.clone(), asked: std.mem.replace(mut f.asked, []) } }
+    f.is_page = is_page
+    f.player.has_clock = is_page
+    f.is_wanted = is_page
+    f.pan = 0
+}
+
+/// Takes the largest size that fits in a window of `cols` columns with a cell of the plate on each side, or the smallest; on its page the largest
+/// only where `view` rows have room for it and its bar. The file to ask for, where that is another one and not on its way.
+fn Film.fit(mut f: Film, cols: u64, view: u64, now: u64) -> Option<str> {
+    let content = Leaf.new(cols).content
+    let (wide, high) = SIZES[2]
+    if SIZES[1].0 + 2 <= content { wide = SIZES[1].0; high = SIZES[1].1 }
+    if SIZES[0].0 + 2 <= content && (!f.is_page || SIZES[0].1 + AROUND <= view) { wide = SIZES[0].0; high = SIZES[0].1 }
+    f.shown = std.num.min(cols.saturating_sub(3), wide)
+    f.pan = std.num.min(f.pan, wide - f.shown)
+    let file = "${f.name}.${wide}x$high.rec.json"
+    if file == f.file { return .None }
+    // One that was just opened begins at its start, wherever it was left.
+    if f.is_ready() && !f.is_wanted { f.place = .Some(f.player.place(now)) }
+    f.file = file.clone()
+    f.cols = wide
+    f.rows = high
+    f.state = .Loading
+    f.player = Player {}
+    if f.asked.contains(file) { return .None }
+    f.asked.push(file.clone())
+    .Some(file)
+}
+
+/// An answer for another file than the one that is shown is dropped.
+fn Film.fetched(mut f: Film, file: str, body: Option<[u8]>) {
+    f.asked = std.mem.replace(mut f.asked, []).filter { each => each != file }
+    if file != f.file || f.state != .Loading { return }
+    let read: Option<Recording> = if body is .Some(bytes) { Recording.read(bytes) } else { .None }
+    f.state = if read.is_some() { .Ready } else { .Failed }
+    if read is .Some(r) { f.player = Player { has_clock: f.is_page, ..Player.new(r.clone()) } } else {
+        f.place = .None
+        f.is_wanted = f.is_wanted || f.is_page
+    }
+}
+
+/// Asks for one that could not be had again, to play it when it comes.
+fn Film.retry(mut f: Film) {
+    if f.state != .Failed { return }
+    f.file = ""
+    f.is_wanted = true
+}
+
+/// It is there on its page: it plays, once.
+fn Film.start(mut f: Film, now: u64) {
+    f.is_wanted = false
+    if f.is_moving() { f.player.restart(now) }
+}
+
+/// Goes half of what is shown to the left or the right, or to the edge.
+fn Film.pan_on(mut f: Film, is_left: bool) {
+    let step = std.num.max(f.shown / 2, 1).to_i64()
+    f.pan_by(if is_left { -step } else { step })
+}
+
+/// Goes so many columns to the right, or to the left where negative, up to the edge.
+fn Film.pan_by(mut f: Film, cols: i64) { f.pan = std.num.clamp(f.pan.to_i64() + cols, 0, (f.cols - f.shown).to_i64()).to_u64() }
+
+fn Film.is_cut(f: Film) -> bool { f.is_ready() && f.shown < f.cols }
+
+/// Whether there is anything to play.
+fn Film.is_moving(f: Film) -> bool { f.is_ready() && !f.player.recording.is_still() }
+
+fn Film.is_ready(f: Film) -> bool { f.state == .Ready }
+
+/// Nobody looks at it any more. One that could not be had is asked for again the next time.
+fn Film.leave(mut f: Film) {
+    f.is_wanted = false
+    f.place = .None
+    f.player.rest()
+    if f.state == .Failed { f.file = "" }
+}
+
+/// FIG. 1's caption. Its keys work only with the focus, but for w.
+priv fn Film.words(f: Film, has_focus: bool, is_phone: bool) -> str {
+    let what = match f.state {
+        .Loading => return "LOADING…",
+        .Failed => return "COULDN'T LOAD · ${if is_phone { "TAP" } else { "W" }} TRIES AGAIN",
+        .Ready => {
+            if !f.is_moving() { return "STILL" }
+            let does = if f.player.is_playing() { "PAUSES" } else { "PLAYS" }
+            if is_phone { "TAP $does" } else if has_focus && !f.player.is_ended() { "SPACE $does" } else { "W PLAYS" }
+        },
+    }
+    "${clock(f.player.recording.length())} · $what"
+}
+
+/// FIG. 1's plate, with its caption. It goes over the margins where it is wider than what stands between them. `width` is the page's.
+fn Leaf.plate(mut l: Leaf, f: Film, width: u64, has_focus: bool) {
+    let is_wide = f.cols + 2 > l.content
+    let across = if is_wide { width } else { l.content }
+    let x = if is_wide { 0 } else { l.margin }
+    let cream = colour(CREAM)
+    let rows = cellkit.Rows {}
+    rows.row(cream)
+    rows.row(cream)
+    let face = tui.Style { foreground: colour(INK), bold: true }
+    let caption = " ► ${std.text.ascii_upper_str(f.name)} · ${f.words(has_focus, l.margin == 2)}"
+    rows.furniture(caption, face)
+    let step = if has_focus { f.step() } else { "" }
+    let taken = cellkit.width.cells(caption) + cellkit.width.cells(step) + 1
+    if !step.is_empty() && taken < across { rows.furniture("${" ".repeat(across - taken)}$step", face) }
+    rows.row(cream)
+    let inside = l.at + rows.len()
+    for _ in 0..(if f.is_ready() { f.rows } else { 1 }) { rows.row(cream) }
+    rows.row(cream)
+    let plate = Spread { at: l.at, rows: rows.len() }
+    l.plate = .Some(plate)
+    l.at += plate.rows
+    l.sheet.put(move rows, x, plate.at, across)
+    if f.state == .Failed || f.is_moving() { l.taps.push(Tap { x, y: plate.at, width: across, height: plate.rows, act: if f.is_ready() { .Pause } else { .Watch }, is_button: true }) }
+    if f.is_ready() { l.recorded(f, x + 1, inside) }
+}
+
+/// What is recorded, from its place in the page: dim marks stand where more of it lies to the left or the right.
+fn Leaf.recorded(mut l: Leaf, f: Film, x: u64, at: u64) {
+    if f.shown == 0 { return }
+    let (is_left, is_right) = (f.pan > 0, f.pan + f.shown < f.cols)
+    // Nothing is drawn under a mark: it may be half of a wide character.
+    let from: u64 = if is_left { 1 } else { 0 }
+    let width = f.shown.saturating_sub(from + (if is_right { 1 } else { 0 }))
+    let screen = cellkit.Rows {}
+    let shown = f.player.screen()
+    for y in 0..f.rows {
+        screen.row(colour(INK))
+        if y < shown.len() { screen.prefix(crop(cellkit.Styled.ansi(shown[y]).first_line(), f.pan + from, width)) }
+    }
+    l.sheet.put(move screen, x + from, at, width)
+    for (is_there, mark, column) in [(is_left, "‹", 0u64), (is_right, "›", f.shown - 1)] {
+        if !is_there { continue }
+        let marks = cellkit.Rows {}
+        for _ in 0..f.rows { marks.row(colour(INK)); marks.furniture(mark, tui.Style { dim: true }) }
+        l.sheet.put(move marks, x + column, at, 1)
+    }
+}
+
+/// The cells of a line from `from` on, `width` of them. Of a wide character that an edge cuts a blank stays.
+priv fn crop(s: cellkit.Styled, from: u64, width: u64) -> cellkit.Styled {
+    let out = cellkit.Styled {}
+    let (at, x) = (0u64, 0u64)
+    for span in s.spans {
+        while at < span.end {
+            if x >= from + width { return out }
+            let end = cells.grapheme_end(s.text, at)
+            let past = x + cells.of(s.text[at..end])
+            if x >= from && past <= from + width { out.push(s.text[at..end], span.style) } else if past > from { out.push(" ", span.style) }
+            at = end
+            x = past
+        }
+    }
+    out
+}

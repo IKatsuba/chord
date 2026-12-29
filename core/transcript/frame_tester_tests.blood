@@ -1,0 +1,32 @@
+namespace chord.transcript
+
+/// Construct the text and expected wire form together from fragments whose
+/// meaning is fixed before they are joined. No parsing of the result.
+test "frame: whitespace, quoting and case in a stream of ordinary text and frame tags" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let spaces = [" ", "\n", "\r", "\t", "\u{b}", "\u{c}", "\u{85}", "\u{a0}", "\u{1680}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}", "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200a}", "\u{200b}", "\u{200c}", "\u{200d}", "\u{2028}", "\u{2029}", "\u{202f}", "\u{205f}", "\u{2060}", "\u{3000}", "\u{feff}"]
+    for gap in spaces {
+        for (lower, mixed, attr) in [("team", "TeAM", "RoLe"), ("message", "MeSSage", "FrOm")] {
+            let other = spaces[rng.below(spaces.len())]
+            let tags: Vec<(str, bool)> = [
+                ("$gap/$other$lower$gap>", true), ("$lower/>", true), ("$gap$lower$other/>", true),
+                ("$lower$other$attr='x'>", true), ("$gap$lower && b", false), ("$lower-list>", false),
+                ("$mixed$other$attr$gap=$other'x'>", true), ("$mixed value=\">\" $attr='x'>", true),
+                ("$mixed text=\"$attr='x'\">", false), ("$mixed text='$attr=\"x\"'>", false),
+                ("$mixed data-$attr='x'>", false), ("$mixed> $attr='x'", false), ("/$mixed>", false),
+                ("$mixed/>", false), ("div>&lt;message &amp; 漢字 e\u{301}", false),
+            ]
+            let written = ""
+            let wire = ""
+            while !tags.is_empty() {
+                let (tag, framed) = tags.remove(rng.below(tags.len()))?
+                written.push("<$tag ")
+                wire.push(if framed { "&lt;$tag " } else { "<$tag " })
+            }
+            assert escaped(written) == wire && escaped(wire) == wire
+            for tail in ["/$lower", "$lower", "$mixed text=\"x> $attr='lead'", "$mixed $attr=\""] {
+                assert escaped("$written<$tail") == "$wire&lt;$tail"
+            }
+        }
+    }
+}

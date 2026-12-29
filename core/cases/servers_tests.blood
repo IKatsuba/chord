@@ -1,0 +1,49 @@
+namespace chord.cases
+
+/// The MCP servers of each case's files, what is wrong with them, and which of them the agent is given.
+fn servers(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let place = chord.settings.Place { cwd: "/root/work", home: .Some("/root"), current: "/" }
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let it = doc.root()
+        if it.get("urls") is .Some(urls) {
+            let entries: Vec<str> = []
+            let each = urls.elems()
+            while each.next(urls) is .Some(url) { entries.push("\"${entries.len()}\":{\"type\":\"sse\",\"url\":${chord.json.written(url)}}") }
+            let read = chord.servers.of_shared("f", .Text { text: "{\"mcpServers\":{${std.text.join(entries, ",")}}}" })
+            for one in read.all { out.push("  ${one.server}\n") }
+            for one in read.problems { out.push("  ${chord.json.encoded(one.message)}\n") }
+            continue
+        }
+        let texts: Vec<Option<str>> = []
+        if it.get("files") is .Some(files) {
+            let each = files.elems()
+            while each.next(files) is .Some(text) { texts.push(text.as_str()) }
+        }
+        let loaded = chord.settings.load([source(chord.settings.user_file("/root/config"), true, texts[0]), source(chord.settings.project_file("/root/work"), false, texts[2])], place)
+        let read = chord.servers.all_of(loaded.layers, "/root/work", source("", false, texts[1]).found)
+        for each in read.all { out.push("  ${each.from} ${each.server}\n") }
+        for each in read.problems { out.push("  ${each.file} ${chord.json.encoded(each.message)}\n") }
+        for each in read.lost { out.push("  lost ${each.from} ${if each.count is .Some(count) { "$count" } else { "all" }}\n") }
+        let agent = if it.get("agent") is .Some(name) { name.as_str() ?? "" } else { "fake" }
+        let known: Option<chord.agents.KnownAgent> = .None
+        for each in chord.agents.known() { if each.name == agent { known = .Some(each.clone()) } }
+        let barred = chord.servers.barred(agent, loaded.layers, it.get("flag").is_some(), known)
+        let info = chord.json.read("{\"agentCapabilities\":{\"mcpCapabilities\":${if it.get("takes") is .Some(takes) { chord.json.written(takes) } else { "{}" }}}}")?
+        for has_own in [false, true] {
+            let given = chord.session.Given.of([each.server.clone() for each in read.all], barred, info.root(), if has_own { .Some(chord.session.Door.new(4321, "TOKEN")) } else { .None })
+            let said = given.held_line(agent)
+            out.push("  given ${given.list()}\n  held [${std.text.join(given.held_back(agent), ",")}]\n  said ${if said.is_empty() { "null" } else { chord.json.encoded(said) }}\n")
+            if has_own { out.push("  own ${if given.own is .Some((name, _)) { name.clone() } else { "null" }}\n") }
+        }
+    }
+    out
+}
+
+test "MCP servers of the settings" {
+    provide { std.sys.SystemFs } { check_answers("servers", servers(cases_of("servers")?)?)? }
+}

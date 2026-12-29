@@ -1,0 +1,24 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › /fast
+   ⎿  Fast mode on for Opus 5.6
+
+ › /effort low
+   ⎿  fake offers no effort for Haiku
+      5.5.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands        Haiku 5.5
+--- styles
+1:1-2 - - dim
+2:3-31 - - dim
+4:1-2 - - dim
+5:3-37 - - dim
+6:6-10 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

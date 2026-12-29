@@ -1,0 +1,100 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ █▄     chord v0.78.0
+ ▀██▄   fake · Opus 5.6
+ ▄██╭──────────────────────────────────────────────────────────────────────╮
+ █▀ │ › mo                                                             esc │
+    │                                                                      │
+    │▌ Switch model                                                 /model │
+    │  Fast mode                                                     /fast │
+    │  Vim mode                                                       /vim │
+    │  Cycle permission mode                                     shift+tab │
+    │  Enter bash mode                                                   ! │
+    │  Run a prompt or slash command on a recurring interval         /loop │
+    │  Initialize a new CLAUDE.md file with codebase documentation   /init │
+    │  Answer data questions -- from quick lookups to full…  /data:analyze │
+    │  Complete a security review of the pending changes… /security-review │
+    │  Resume a session                                            /resume │
+    │  Review the changed code for reuse, simplification and ef… /simplify │
+    │  Rename the session                                          /rename │
+    │  Edit the prompt in $EDITOR                                   ctrl+g │
+    │  Free up context by summarizing the conversation so far     /compact │
+    ╰──────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:8-13 - - bold
+0:14-21 - - dim
+1:8-23 - - dim
+2:4-76 - - bold
+3:4-7 - - bold
+3:71-74 - - dim
+3:75-76 - - bold
+4:4-76 - - bold
+5:4-76 - - bold
+6:4-5 - - bold
+6:12-14 - - bold
+6:69-74 - - dim
+6:75-76 - - bold
+7:4-5 - - bold
+7:11-13 - - bold
+7:70-74 - - dim
+7:75-76 - - bold
+8:4-5 - - bold
+8:24-26 - - bold
+8:65-74 - - dim
+8:75-76 - - bold
+9:4-5 - - bold
+9:18-20 - - bold
+9:73-74 - - dim
+9:75-76 - - bold
+10:4-5 - - bold
+10:16-17 - - bold
+10:20-21 - - bold
+10:69-74 - - dim
+10:75-76 - - bold
+11:4-5 - - bold
+11:31-32 - - bold
+11:45-46 - - bold
+11:69-74 - - dim
+11:75-76 - - bold
+12:4-5 - - bold
+12:61-74 - - dim
+12:75-76 - - bold
+13:4-5 - - bold
+13:9-10 - - bold
+13:34-35 - - bold
+13:58-74 - - dim
+13:75-76 - - bold
+14:4-5 - - bold
+14:11-12 - - bold
+14:21-22 - - bold
+14:67-74 - - dim
+14:75-76 - - bold
+15:4-5 - - bold
+15:44-45 - - bold
+15:54-55 - - bold
+15:65-74 - - dim
+15:75-76 - - bold
+16:4-5 - - bold
+16:11-12 - - bold
+16:23-24 - - bold
+16:67-74 - - dim
+16:75-76 - - bold
+17:4-5 - - bold
+17:19-20 - - bold
+17:31-32 - - bold
+17:68-74 - - dim
+17:75-76 - - bold
+18:4-5 - - bold
+18:28-29 - - bold
+18:43-44 - - bold
+18:66-74 - - dim
+18:75-76 - - bold
+19:4-76 - - bold
+20:0-80 - - dim
+21:0-1 - - dim
+21:79-80 - - dim
+22:0-80 - - dim
+23:2-78 - - dim

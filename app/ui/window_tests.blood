@@ -1,0 +1,1857 @@
+/// The window at work: keys as a terminal sends them, news as the thread tells it, and what then stands in the cells.
+namespace chord.ui
+
+/// A window over one agent, with a clock of its own.
+struct Hand {
+    /// The id of the agent's session, its process, and the one started last.
+    session: str = "s"
+    proc: u64 = 1
+    started: u64 = 1
+    a: tui.TestApp<u64>
+    w: Window
+    filter: cellkit.Filter = cellkit.Filter {}
+    ms: u64 = 1_000
+    /// The person's clock when `ms` was 0.
+    wall: u64 = 8_000
+    has_quit: bool = false
+    /// What the agent was sent, a line each.
+    sent: Vec<str> = []
+    /// The same of every agent, with its process.
+    sent_to: Vec<(u64, str)> = []
+    /// The commands that were to be run, and the processes that were to be stopped.
+    ran: Vec<(u64, str)> = []
+    stopped: Vec<u64> = []
+    /// The processes of monitors that were told to end.
+    unwatched: Vec<u64> = []
+    /// The readings of the clipboard that were asked for.
+    pasted: Vec<u64> = []
+    /// The programs that were to open a link, their words apart.
+    opened: Vec<str> = []
+    /// What last went to the clipboard, and whether for tmux.
+    copied: str = ""
+    is_wrapped: bool = false
+    /// How long nothing follows an Esc that stands alone until it is one.
+    alone: u64 = 200
+    /// What is heard is followed by more before a frame.
+    is_still: bool = false
+    /// The marks of what runs stay lit, as in the saved screens.
+    is_lit: bool = false
+    /// What is read was typed while an editor had the terminal.
+    is_left: bool = false
+}
+
+const HOME: str = "/home/x"
+
+/// The window as it opens, its agent not ready yet.
+/// Where the Dart app ran for its goldens.
+const WORK: str = "/tmp/chd677/work"
+
+fn opening(cols: u64, rows: u64, cwd: str = WORK, mode: Option<chord.session.Starting> = .None, is_plain: bool = false) -> Hand { opening_of(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: cwd.clone(), mode: mode.clone() }, cols, rows, is_plain, 8_000) }
+
+/// The same for any session; `wall` is the person's clock when the test's was 0.
+fn opening_of(move spec: chord.session.Spec, cols: u64, rows: u64, is_plain: bool, wall: u64) -> Hand {
+    let app = chord.app.App.new(chord.host.Environment {})
+    let now = chord.session.Now { ms: 1_000, wall: wall + 1_000 }
+    let _ = app.open(move spec, now)
+    // Main has its place in the list of agents, as in the window that a person opens.
+    app.tell_of("fake", .Off)
+    let h = Hand { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), w: Window.new(move app, .Some(HOME), is_plain, "", now), wall }
+    h.a.rt.set_theme(tui.Theme {})
+    let cues = cellkit.Cues {}
+    let _ = h.w.event(.DeviceAttrs, "", h.now(), mut cues)
+    h.frame()
+    h
+}
+
+fn hand(cols: u64, rows: u64, cwd: str = WORK) -> Hand {
+    let h = opening(cols, rows, cwd)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"large","availableModels":[{"modelId":"large","name":"Fake Large with a 1M context window"}]}}}"#])
+    h
+}
+
+fn Hand.now(h: Hand) -> chord.session.Now { chord.session.Now { ms: h.ms, wall: h.wall + h.ms } }
+
+/// What the loop does after each of its steps: sends what is to be sent, and draws.
+fn Hand.frame(mut h: Hand) {
+    h.sends()
+    h.w.fit(h.a.rt.cols.to_u64(), h.a.rt.rows.to_u64(), h.now())
+    if h.is_lit { h.w.resting.clear() }
+    let _ = h.a.rt.render_with_canvas(h.ms * 1_000_000, { v => v.canvas("window", width: .Fill, height: .Fill) }, { d, l, g => tui.paint_each_canvas(d, l, mut g) { _, _, g => h.w.paint(mut g) } })
+}
+
+fn Hand.sends(mut h: Hand) {
+    for each in std.mem.replace(mut h.w.app.out, []) {
+        match each {
+            .Write { proc, line } => {
+                h.sent_to.push((proc, line.clone()))
+                h.sent.push(line.clone())
+            },
+            .Run { proc, program } => h.ran.push((proc, program.argv[program.argv.len() - 1].clone())),
+            .Stop { proc } => h.stopped.push(proc),
+            .Unwatch { proc } => h.unwatched.push(proc),
+            .Start { proc, .. } => h.started = proc,
+            .Paste { proc, .. } => h.pasted.push(proc),
+            .Browse { program } => h.opened.push(std.text.join(program.argv, "|")),
+            _ => {},
+        }
+    }
+}
+
+/// What the finder is asked for the prompts, without what the list under `@` asks.
+fn Hand.finds(h: Hand) -> Vec<chord.host.ToFinder> { h.w.app.finds.filter({ each => match each { .List { id, .. } => id < LIST, .Match { id, .. } => id < LIST, .Forget { id } => id < LIST, _ => true } }) }
+
+/// The time goes on, with what then comes due.
+fn Hand.pass(mut h: Hand, ms: u64) {
+    h.ms += ms
+    let _ = h.w.due(h.now())
+    h.frame()
+}
+
+/// One read of the terminal, a ms after the last, and the frame after it.
+fn Hand.reads(mut h: Hand, bytes: str) {
+    h.ms += 1
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    h.filter.feed(bytes, h.ms * 1_000_000, mut keys, mut pastes)
+    if keys.is_empty() && pastes.is_empty() {
+        // Nothing follows an Esc that stands alone.
+        h.ms += h.alone
+        h.filter.feed([], h.ms * 1_000_000, mut keys, mut pastes)
+    }
+    let events: Vec<terminal.Event> = []
+    h.a.rt.compact_rx()
+    h.a.rt.step_bytes(keys.view_of(), h.ms * 1_000_000, mut events)
+    let n: u64 = 0
+    let kept: Vec<cellkit.Wheel> = []
+    for ev in events {
+        if h.has_quit || h.w.asks_editor { break }
+        let text = ""
+        if ev is .Paste { .. } { text = pastes[n].clone(); n += 1 }
+        // As the loop does.
+        if cellkit.keep(mut kept, ev) { continue }
+        if ev is .Mouse { .. } | .Key { .. } | .Paste { .. } { h.turns(mut kept) }
+        h.takes(ev, text)
+    }
+    h.turns(mut kept)
+    h.frame()
+}
+
+/// What the editor left unread in the terminal, and the first frame after it.
+fn Hand.finds_left(mut h: Hand, bytes: str) {
+    h.is_left = true
+    h.reads(bytes)
+    h.is_left = false
+}
+
+priv fn Hand.turns(mut h: Hand, mut kept: Vec<cellkit.Wheel>) {
+    for one in kept { let _ = h.w.wheel(one) }
+    kept.clear()
+}
+
+fn Hand.takes(mut h: Hand, ev: terminal.Event, text: str) {
+    let cues = cellkit.Cues { left: if h.is_left { .Some(h.ms) } else { .None } }
+    let _ = h.w.event(ev, text, h.now(), mut cues)
+    h.sends()
+    if cues.quit { h.has_quit = true }
+    if cues.copy is .Some(clip) {
+        h.copied = clip.text.clone()
+        h.is_wrapped = clip.is_in_tmux
+    }
+}
+
+fn Hand.pastes(mut h: Hand, text: str) { h.reads("\u{1b}[200~$text\u{1b}[201~") }
+
+fn Hand.hears(mut h: Hand, batch: Vec<chord.host.FromIo>) -> bool {
+    let is_over = h.w.hear(batch, h.now())
+    if !h.is_still { h.frame() }
+    is_over
+}
+
+fn Hand.agent(mut h: Hand, lines: [str]) {
+    let all: Vec<str> = []
+    for each in lines { all.push(each.clone()) }
+    let _ = h.hears([.Lines { proc: h.proc, lines: move all }])
+}
+
+/// Something the agent tells of its session; and one of its subagents' sessions.
+fn Hand.tells(mut h: Hand, update: str) { h.tells_in(h.session, update) }
+fn Hand.tells_in(mut h: Hand, session: str, update: str) { h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":$update}}"]) }
+fn Hand.replies(mut h: Hand, text: str) { h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}") }
+
+const YES_NO: str = r#"[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}]"#
+
+/// A request with the number `id`, about the call `c<id>`.
+fn Hand.asks(mut h: Hand, id: u64, title: str, options: str = YES_NO, session: str = "s") {
+    h.asks_now(id, title, options, session)
+    h.has_looked()
+}
+
+/// The person has looked at the request in front for as long as it takes, and typed nothing meanwhile.
+fn Hand.has_looked(mut h: Hand) {
+    h.w.clear_from = 0
+    h.w.typed = Typed {}
+}
+
+/// The same just now, for what a key does that comes too soon.
+fn Hand.asks_now(mut h: Hand, id: u64, title: str, options: str = YES_NO, session: str = "s") {
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"c$id\",\"title\":${chord.json.encoded(title)}},\"options\":$options}}"])
+}
+
+/// The turn that runs ends; `ask` is the number of its prompt.
+fn Hand.ends(mut h: Hand, ask: u64) { h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$ask,\"result\":{\"stopReason\":\"end_turn\"}}"]) }
+
+/// What the agent was answered to its requests, as `id option`, or `id -` for a refusal; each once.
+fn Hand.answers(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        if doc.root().get("method") is .Some(_) { continue }
+        let id = if doc.root().get("id") is .Some(v) { v.as_u64() ?? 999 } else { 999 }
+        let at = line.find("\"optionId\":") catch { std.NotFound {} => line.len() }
+        out.push("$id ${if at == line.len() { "-" } else { up_to_brace(line, at + 11) }}")
+    }
+    std.text.join(out, "; ")
+}
+
+priv fn up_to_brace(line: str, from: u64) -> str {
+    let to = from
+    while to < line.len() && line.byte(to) != '}' { to += 1 }
+    line[from..to].clone()
+}
+
+/// The prompts it was sent; each once.
+fn Hand.prompts(mut h: Hand) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) {
+        if !line.contains("\"session/prompt\"") { continue }
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        let .Some(params) = doc.root().get("params") else { continue }
+        let .Some(blocks) = params.get("prompt") else { continue }
+        for i in 0..blocks.len() { if blocks.at(i) is .Some(b) { if b.get("text") is .Some(t) { out.push((t.as_str() ?? "?").clone()) } } }
+    }
+    out
+}
+
+fn Hand.screen(h: Hand) -> str { cellkit.golden(h.a.rt.grid) }
+
+/// What is typed.
+fn Hand.draft(h: Hand) -> str { h.w.draft.text() }
+
+fn Hand.shows(h: Hand, text: str) -> bool { h.screen().contains(text) }
+
+/// The box's keys are there to press: `❯` stands before an option.
+fn Hand.lit(h: Hand) -> str {
+    for line in h.screen().lines() { if line.starts_with("│ ❯ ") { return line.replace("│", "").replace("❯", "").trim().clone() } }
+    ""
+}
+
+const ESC: str = "\u{1b}"
+const CTRL_C: str = "\u{3}"
+const CTRL_D: str = "\u{4}"
+const ATTENTION: str = "\u{18}a"
+
+/// What differs from the saved screen; "" where nothing does. The first mark of the working line is the lit one.
+fn Hand.differs(h: Hand, name: str) -> str needs { std.sys.Fs } {
+    let golden = try { std.sys.Fs.read_text("app/ui/screens/$name.golden")? } catch { std.sys.IoError { .. } => return "no golden $name", std.Malformed { .. } => return "bad golden $name" }
+    unlike(name, golden, first_lit(h.screen()))
+}
+
+const WRITE: str = r#"{"toolCallId":"write-1","title":"Write notes.txt","kind":"edit","status":"pending","locations":[{"path":"notes.txt"}],"content":[{"type":"diff","path":"notes.txt","newText":"notes\n"}],"rawInput":{"file_path":"notes.txt","content":"notes\n"}}"#
+const WRITE_OPTIONS: str = r#"[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"always","name":"Always allow","kind":"allow_always"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]"#
+
+/// The fake agent's `permission`, up to its question.
+priv fn writes(cols: u64, rows: u64) -> Hand {
+    let h = hand(cols, rows, "/tmp/chord-qa.chd674-$cols")
+    h.reads("permission\r")
+    // Enter that is held answers nothing.
+    h.pass(REST_MS)
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"write-1","title":"Write notes.txt","kind":"edit","status":"pending","locations":[{"path":"notes.txt"}]}"#)
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":$WRITE,\"options\":$WRITE_OPTIONS}}"])
+    h.has_looked()
+    h
+}
+
+/// Its `mainbetween`, up to its question.
+priv fn between(cols: u64, rows: u64) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("mainbetween\r")
+    h.replies("I will write the report once the build is done.")
+    h.ends(2)
+    h.pass(1_000)
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"write-2","title":"Write notes/report.md","kind":"edit","status":"pending"}"#)
+    h.agent([r#"{"jsonrpc":"2.0","id":5,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"write-2","title":"Write notes/report.md"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}"#])
+    h.has_looked()
+    h
+}
+
+/// Its `crash`, up to its end.
+priv fn crashes(cols: u64, rows: u64) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("crash\r")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"e","title":"`bun dev test tests/parse`","kind":"execute","status":"in_progress"}"#)
+    h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"e","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Killed"}}]}"#)
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words { tail: TAIL, lines: [TAIL] } }])
+    h
+}
+
+/// A turn over text of `n` rows, with two prompts queued behind it.
+priv fn reading(cols: u64, rows: u64, n: u64) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("go\r")
+    for i in 1..n + 1 { h.replies(if i == n { "row $i" } else { "row $i  \n" }) }
+    h
+}
+
+const TAIL: str = "fatal: out of memory reading tests/parse/fixtures/huge.json"
+
+priv fn failed(cols: u64, rows: u64) -> Hand {
+    let h = opening(cols, rows)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"session/new requires `agentAlias` (alias of a configured [agents.<alias>] entry)"}}"#])
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+    h
+}
+
+/// The window in the state a golden is named for.
+priv fn state(name: str, cols: u64, rows: u64) -> Hand needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    match name {
+        "failed" => failed(cols, rows),
+        "failed-draft" => {
+            let h = failed(cols, rows)
+            h.reads("unsent")
+            h.reads("\r")
+            h
+        },
+        "gone" => crashes(cols, rows),
+        "gone-prompt" => {
+            let h = crashes(cols, rows)
+            h.reads("after it\r")
+            h
+        },
+        "between" => between(cols, rows),
+        "between-taken" => {
+            let h = between(cols, rows)
+            h.reads("typed")
+            h.reads(ATTENTION)
+            h.pass(1_000)
+            h
+        },
+        "permission" => writes(cols, rows),
+        "streaming" | "interrupted" => {
+            let h = hand(cols, rows, "/tmp/chord-qa.chd674v-$cols")
+            h.reads("long\r")
+            h.replies("1. Line 1 of 200, streamed one at a time.")
+            h.replies("\n2. Line 2 of 200, streamed one at a time.")
+            h.pass(if name == "streaming" { 2_000 } else { 2_300 })
+            if name == "interrupted" {
+                h.replies("\n3. Line 3 of 200, streamed one at a time.")
+                h.reads(ESC)
+                h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+            }
+            h
+        },
+        "queued" => {
+            let h = hand(cols, rows)
+            h.reads("slow\r")
+            h.replies("Working")
+            h.reads("and then this\r")
+            h.pass(1_000)
+            h
+        },
+        "bigask" | "bigask2" => {
+            let h = hand(cols, rows)
+            h.reads("bigask\r")
+            h.pass(REST_MS)
+            let lines = std.sys.Fs.read_text("app/ui/screens/bigask.jsonl")?
+            h.agent(lines.lines())
+            h.has_looked()
+            if name == "bigask2" { h.reads("\u{1b}[6~") }
+            h
+        },
+        "multiline" => {
+            let h = hand(cols, rows)
+            h.reads("one\ntwo")
+            h
+        },
+        "quit" => {
+            let h = hand(cols, rows)
+            h.reads(CTRL_C)
+            h
+        },
+        "scrolled" => {
+            // As many rows as the Dart app's had, so that as many are below.
+            let h = reading(cols, rows, 40)
+            h.reads("markdown\r")
+            h.reads("markdown\r")
+            h.reads("\u{1b}[5~")
+            h.pass(9_000)
+            h
+        },
+        _ => hand(cols, rows, "/tmp/chord-qa.chd674-$cols"),
+    }
+}
+
+const STATES: [str; 16] = ["idle", "failed", "failed-draft", "gone", "gone-prompt", "between", "between-taken", "streaming", "interrupted", "permission", "queued", "bigask", "bigask2", "multiline", "quit", "scrolled"]
+
+test "window: each state is the saved screen, cell by cell and style by style" {
+    provide { std.sys.Host } {
+        let out: Vec<str> = []
+        for name in STATES {
+            for (cols, rows) in [(120u64, 40u64), (80, 24)] { out.push(state(name, cols, rows)?.differs("$name.${cols}x$rows")) }
+        }
+        // As long after the question as when they were saved.
+        for (cols, rows, ms) in [(40u64, 12u64, 1_000u64), (24, 8, 1_000), (20, 5, 2_000), (10, 3, 3_000), (1, 1, 3_000)] {
+            let h = writes(80, 24)
+            h.pass(ms)
+            h.a.resize(cols.to_u16(), rows.to_u16())
+            h.frame()
+            out.push(h.differs("permission.${cols}x$rows"))
+        }
+        out.retain { each => !each.is_empty() }
+        assert std.text.join(out, "\n") == ""
+    }
+}
+
+test "window: every state stands at every size, takes every key and is the same again at 80x24" {
+    provide { std.sys.Host } {
+        for name in STATES {
+            let h = state(name, 80, 24)?
+            let before = h.screen()
+            for (cols, rows) in [(120u64, 40u64), (40, 12), (24, 8), (20, 5), (10, 3), (2, 2), (1, 1), (7, 30), (300, 1)] {
+                h.a.resize(cols.to_u16(), rows.to_u16())
+                h.frame()
+                assert !h.screen().is_empty()
+            }
+            h.a.resize(80, 24)
+            h.frame()
+            // A view that was cut to the end stays where it is.
+            if name != "scrolled" { assert h.screen() == before }
+            // Nothing traps in one cell, and what the keys do is done.
+            h.a.resize(1, 1)
+            for key in ["\u{1b}[5~", "\u{1b}[6~", "\u{1b}[1;2A", "\u{1b}[H", "\u{1b}[F", "\u{1b}[B", "x", "漢", "\n", "\u{7f}", ATTENTION, "9", ESC, CTRL_C] { h.reads(key) }
+            assert !h.has_quit
+        }
+    }
+}
+
+test "window: Enter sends what is typed, trimmed, and a blank draft sends nothing" {
+    let h = hand(80, 24)
+    for blank in ["", " ", "\t \u{a0}\n"] {
+        if !blank.is_empty() { h.pastes(blank) }
+        h.reads("\r")
+        assert h.prompts().is_empty() && h.draft() == blank
+        while !h.draft().is_empty() { h.reads("\u{7f}") }
+    }
+    h.reads("  two words \r")
+    assert h.prompts() == ["two words"] && h.draft() == ""
+    // After a backslash it makes a new line, and so do the other three.
+    let other = hand(80, 24)
+    other.reads("a\\\r")
+    other.reads("b\n")
+    other.reads("c\u{1b}\r")
+    other.reads("d\u{1b}[13;2ue\u{1b}[13;5uf\r")
+    assert other.prompts() == ["a\nb\nc\nd\ne\nf"]
+}
+
+test "window: Backspace takes a whole character, and a control is never typed" {
+    for (text, left) in [("a👨‍👩‍👧", "a"), ("ae\u{301}", "a"), ("a🇫🇷🇩🇪", "a🇫🇷"), ("a漢", "a"), ("a\n", "a"), ("a❤️", "a")] {
+        let h = hand(80, 24)
+        for c in text.chars() {
+            let one = ""
+            std.text.push_scalar(mut one, c)
+            h.reads(one)
+        }
+        assert h.draft() == text
+        h.reads("\u{7f}")
+        assert h.draft() == left
+    }
+    let h = hand(80, 24)
+    h.reads("\u{7f}a\u{0}\u{1c}\u{85}b")
+    assert h.draft() == "ab"
+}
+
+test "window: a private-use character is typed and pasted, though its number is also a key's" {
+    let h = hand(80, 24)
+    // Every number the decoder gives a key of its own, as text.
+    let all = ""
+    for code in [terminal.KEY_UP, terminal.KEY_DOWN, terminal.KEY_HOME, terminal.KEY_END, terminal.KEY_PAGE_UP, terminal.KEY_BACKSPACE, terminal.KEY_ENTER, terminal.KEY_ESCAPE] {
+        if code < 0xE000 || code > 0xF8FF { continue }
+        let one = ""
+        std.text.push_scalar(mut one, code)
+        h.reads(one)
+        all.push(one)
+    }
+    assert !all.is_empty() && h.draft() == all
+    h.pastes(all)
+    assert h.draft() == "$all$all"
+    // And under a request it answers nothing.
+    h.reads(CTRL_C)
+    h.reads("go\r")
+    h.asks(7, "Run")
+    h.pass(REST_MS)
+    h.reads(all)
+    h.reads("\r")
+    assert h.answers() == ""
+    h.has_looked()
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+}
+
+test "window: a line that began with a colon is a prompt like any other" {
+    let h = hand(80, 24)
+    let ask: u64 = 1
+    for line in [":quit", ":answer 1 y", "/nobody"] {
+        ask += 1
+        h.reads("$line\r")
+        assert h.prompts() == [line.clone()] && !h.has_quit
+        h.ends(ask)
+        h.pass(1_000)
+    }
+}
+
+test "window: what an agent says never acts on the terminal, wherever it is shown" {
+    let foul = "a\u{1b}[31mred\u{7}\tT\r\u{1b}]0;title\u{7}\u{9b}2Jx\u{7f}\u{85}é漢\u{1b}[2J\u{1b}Pq\u{1b}\\"
+    let encoded = chord.json.encoded(foul)
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies(foul)
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":$encoded}")
+    h.asks(7, foul, "[{\"optionId\":$encoded,\"name\":$encoded,\"kind\":\"allow_once\"}]")
+    let dead = opening(80, 24)
+    let _ = dead.hears([.Refused { proc: 1, why: foul.clone() }])
+    let gone = hand(80, 24)
+    gone.reads("go\r")
+    let _ = gone.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words { tail: foul.clone(), lines: [foul.clone()] } }])
+    let stuck = hand(80, 24)
+    let _ = stuck.hears([.Stuck { proc: 1, why: foul.clone(), words: chord.host.Words {} }])
+    for each in [h, dead, gone, stuck] {
+        let screen = each.screen()
+        assert screen.contains("é漢") && !screen.contains("[31m") && !screen.contains("title")
+        for c in screen.chars() { assert c == '\n' || c >= 0x20 && c < 0x7F || c >= 0xA0 }
+    }
+}
+
+test "window: a title of several lines stays inside its box" {
+    let h = hand(40, 24)
+    h.reads("go\r")
+    h.asks(7, "first line\nsecond line that is much too long for a window of forty cells\n\nlast")
+    let from: u64 = 0
+    let rows = h.screen().lines()
+    while !rows[from].starts_with("╭") { from += 1 }
+    let to = from
+    while !rows[to].starts_with("╰") { to += 1 }
+    for y in from + 1..to { assert rows[y].starts_with("│ ") && rows[y].ends_with(" │") && cells.across(rows[y]) == 40 }
+    assert rows[from + 1].contains("first line") && h.shows("│ last  ")
+}
+
+test "window: an answer names the option by its id, whatever that looks like" {
+    let options = r#"[{"optionId":"a b","name":"One","kind":"allow_once"},{"optionId":"","name":"Two","kind":"allow_once"},{"optionId":"yes","name":"Three","kind":"allow_once"},{"optionId":"\ud800","name":"Four","kind":"reject_once"}]"#
+    for (keys, want) in [("1", "\"a b\""), ("\r", "\"a b\""), ("2", "\"\""), ("j\r", "\"\""), ("3", "\"yes\""), ("jj\r", "\"yes\""), ("k\r", "\"\\ud800\""), ("4", "\"\\ud800\""), ("jjjj\r", "\"a b\"")] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.asks(7, "Run", options)
+        h.pass(REST_MS)
+        for i in 0..keys.len() { h.reads(keys[i..i + 1]) }
+        assert h.answers() == "7 $want"
+    }
+    // A number there is none of does nothing.
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.asks(7, "Run")
+    for key in ["3", "9", "0", "x", "\t", " "] { h.reads(key) }
+    assert h.answers() == "" && h.draft() == "" && h.lit() == "1. Yes"
+}
+
+test "window: Esc refuses the request with the keys, and then interrupts" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    // With the option that refuses where the agent offered one.
+    h.asks(7, "Run")
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\""
+    h.asks(8, "Run", r#"[{"optionId":"y","name":"Yes","kind":"allow_once"}]"#)
+    h.reads(ESC)
+    assert h.answers() == "8 -"
+    h.reads(ESC)
+    assert h.sent.len() == 1 && h.sent[0].contains("session/cancel")
+}
+
+test "window: Esc refuses a request that comes while a prompt's files are looked for, and only then ends the turn" {
+    let h = hand(80, 24)
+    h.reads("see @a.txt\r")
+    assert h.finds().len() == 1
+    h.asks(7, "Run")
+    h.reads(ESC)
+    assert h.answers() == "7 \"n\"" && h.finds().len() == 1
+    h.reads(ESC)
+    // The agent never had the prompt.
+    assert h.sent.is_empty() && h.finds().len() == 2 && h.finds()[1] is .Forget { .. }
+    assert h.w.app.sessions[0].waits.is_empty() && h.shows("Interrupted by user")
+}
+
+test "window: a prompt behind a request asked between turns looks for no files, and Esc only gives it back" {
+    let h = hand(80, 24)
+    h.asks(7, "Run")
+    h.reads("see @a.txt\r")
+    assert h.finds().is_empty() && h.shows("after your answer")
+    h.reads(ESC)
+    assert h.answers() == "" && h.draft() == "see @a.txt" && h.w.app.sessions[0].waits.len() == 1 && h.shows("proceed")
+}
+
+test "window: a request nobody is shown has no box, no key and no mention (CHD-676/Q488)" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.asks(8, "Hidden")
+    h.w.app.sessions[0].waits[0].is_shown = false
+    h.frame()
+    assert !h.shows("Hidden") && !h.shows("proceed") && h.shows("››› Working…")
+    h.asks(9, "Ours")
+    let _ = h.answers()
+    h.reads(ESC)
+    assert h.answers() == "9 \"n\""
+    assert h.shows("››› Working…") && !h.shows("proceed")
+    // The keys are the draft's.
+    h.reads("1")
+    assert h.draft() == "1" && h.answers() == ""
+}
+
+test "window: a request of a subagent past the deepest level is shown, and each key answers it once" {
+    for (key, want) in [("1", "7 \"y\""), (ESC, "7 \"n\""), (CTRL_C, "")] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        for i in 1..102u64 { h.tells_in(if i == 1 { "s" } else { "a${i - 1}" }, "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a$i\"}") }
+        h.asks(7, "Deep", YES_NO, "a101")
+        assert h.shows("Deep") && h.lit() == "1. Yes"
+        h.reads(key)
+        h.reads(key)
+        assert h.answers() == want
+        assert h.has_quit == (key == CTRL_C)
+    }
+}
+
+test "window: three fast keys answer one request, and nothing of that read goes further" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.asks(7, "First")
+    h.asks(8, "Second")
+    h.reads("111")
+    assert h.answers() == "7 \"y\"" && h.draft() == "" && h.shows("Second")
+    // All three were heard: the next is one that is held.
+    h.pass(REST_MS - 2)
+    h.reads("1")
+    assert h.answers() == "" && h.draft() == ""
+    h.pass(REST_MS)
+    h.reads("1")
+    assert h.answers() == "8 \"y\"" && h.draft() == ""
+    h.reads("1")
+    assert h.draft() == "1"
+}
+
+test "window: a key pressed before the box was drawn is the draft's, and a request withdrawn hears none" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    // Told, but no frame yet.
+    let _ = h.w.hear([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Run"},"options":[{"optionId":"y","name":"Y","kind":"allow_once"}]}}"#] }], h.now())
+    h.reads("1")
+    assert h.draft() == "1" && h.answers() == "" && h.shows("Run")
+    h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+    let _ = h.answers()
+    assert !h.shows("proceed")
+    h.reads("2")
+    assert h.draft() == "12" && h.answers() == ""
+}
+
+test "window: the choice belongs to one request and starts at the first option of the next" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.asks(7, "First")
+    h.asks(8, "Second")
+    assert h.lit() == "1. Yes"
+    h.reads("\u{1b}[B")
+    assert h.lit() == "2. No"
+    h.reads("\u{1b}[B")
+    assert h.lit() == "1. Yes"
+    h.reads("\u{1b}[A")
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "7 \"n\"" && h.lit() == "1. Yes"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "8 \"y\""
+}
+
+test "window: a paste is no key: dropped under a request, and between turns the draft's" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.asks(7, "Run")
+    for text in ["1", "\r", ESC, "1\r\n", "y"] { h.pastes(text) }
+    assert h.answers() == "" && h.draft() == "" && h.shows("proceed")
+    let b = between(80, 24)
+    b.pastes("1\r\n2\r3")
+    assert b.answers() == "" && b.draft() == "1\n2\n3"
+}
+
+test "window: a request between turns has the keys only once ctrl+x a gave them, by its id" {
+    let h = between(80, 24)
+    for key in ["1", "\u{7f}", "\u{1b}[B"] { h.reads(key) }
+    assert h.answers() == "" && h.lit() == ""
+    h.reads("\u{18}")
+    assert h.shows("ctrl+x …  b a code block · a the one that waits · esc never mind")
+    h.reads("a")
+    assert h.lit() == "1. Allow" && !h.shows("ctrl+x a to answer")
+    // Not by a digit of what was typed beside it.
+    h.reads("2")
+    assert h.answers() == ""
+    h.pass(REST_MS)
+    h.reads("2")
+    assert h.answers() == "5 \"deny\""
+    // The next one waits for its own.
+    h.agent([r#"{"jsonrpc":"2.0","id":6,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"w3","title":"Another"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}"#])
+    h.reads("1")
+    assert h.answers() == "" && h.draft() == "1" && h.shows("Another") && h.lit() == ""
+}
+
+test "window: ctrl+x a with nothing waiting says so until the draft is touched" {
+    let h = hand(80, 24)
+    h.reads(ATTENTION)
+    assert h.shows("  Nothing waits on you") && h.draft() == ""
+    h.reads("a")
+    assert !h.shows("Nothing waits") && h.draft() == "a"
+}
+
+test "window: a held sequence ends after three seconds, by Esc, or by a key that does its own work" {
+    let h = hand(80, 24)
+    h.reads("a\u{18}")
+    assert h.w.wake(h.now()) == .Some(3_000)
+    h.pass(2_999)
+    assert h.shows("ctrl+x …")
+    h.pass(1)
+    assert !h.shows("ctrl+x …")
+    h.reads("\u{18}b")
+    assert h.draft() == "a" && !h.shows("ctrl+x …")
+    h.reads("\u{18}")
+    h.reads(ESC)
+    assert h.draft() == "a" && !h.shows("ctrl+x …")
+    h.reads("\u{18}\u{3}")
+    assert h.draft() == "" && !h.has_quit && !h.shows("ctrl+x …")
+}
+
+test "window: ctrl+c clears a draft, then arms for exactly two seconds" {
+    let h = hand(80, 24)
+    h.reads("a")
+    h.reads(CTRL_C)
+    assert h.draft() == "" && !h.shows("Press ctrl+c again")
+    h.reads(CTRL_C)
+    assert h.shows("  Press ctrl+c again to quit") && h.w.wake(h.now()) == .Some(2_000)
+    h.pass(1_999)
+    assert h.shows("Press ctrl+c again")
+    h.pass(1)
+    assert !h.shows("Press ctrl+c again") && h.w.wake(h.now()).is_none()
+    h.reads(CTRL_C)
+    assert !h.has_quit
+    // Keys in between leave it armed; a draft takes the next one.
+    h.reads("\u{1b}[5~")
+    h.reads("b")
+    h.reads(CTRL_C)
+    assert !h.has_quit && h.draft() == "" && !h.shows("Press ctrl+c again")
+    h.reads(CTRL_C)
+    h.ms += 1_998
+    h.reads(CTRL_C)
+    assert h.has_quit
+}
+
+test "window: ctrl+c and ctrl+d under a request never answer it" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("draft")
+    h.asks(7, "Run")
+    h.reads(CTRL_D)
+    assert !h.has_quit
+    h.reads(CTRL_C)
+    assert h.draft() == "" && !h.has_quit
+    h.reads(CTRL_C)
+    h.reads(CTRL_C)
+    assert h.has_quit && h.answers() == ""
+    let other = hand(80, 24)
+    other.reads(" ")
+    other.reads(CTRL_D)
+    assert !other.has_quit && other.draft() == " "
+    other.reads("\u{7f}")
+    other.reads("${CTRL_D}x")
+    assert other.has_quit && other.draft() == ""
+}
+
+test "window: a failed start keeps what is typed and starts nothing" {
+    let h = failed(80, 24)
+    h.reads("again\r")
+    h.reads("\r")
+    assert h.draft() == "again" && h.w.app.out.is_empty() && h.prompts().is_empty()
+    let early = opening(80, 24)
+    early.reads("early\r")
+    assert early.draft() == "early" && early.shows("Starting fake…")
+    early.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    assert early.draft() == "early" && !early.shows("Starting")
+    early.reads("\r")
+    assert early.prompts() == ["early"]
+    // The Enter that did nothing has taken a number, as in the Dart app.
+    assert early.w.app.sessions[0].transcript.turn is .Running { turn: "turn-2", .. }
+}
+
+test "window: the last lines of stderr stand below a failed start, also where its reason has them" {
+    let h = opening(80, 24)
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words { tail: "b", lines: ["set A_KEY", "b"] } }])
+    assert h.shows("⎿  The end of its stderr:") && h.shows("        set A_KEY\n        b")
+    let told = opening(80, 24)
+    let _ = told.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words { tail: "code 1", lines: ["code 1"], before: 1 } }])
+    assert told.shows("⎿  The end of its stderr:\n        … +1 line\n        code 1")
+}
+
+test "window: interrupting gives queued prompts back before what is typed" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("one\r")
+    h.reads("two\r")
+    h.reads("three")
+    assert h.shows("\n › one\n › two\n")
+    h.reads(ESC)
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    assert h.draft() == "one\ntwo\nthree" && !h.shows("\n › one\n › two\n")
+    // The caret is at the end.
+    h.reads("!")
+    assert h.draft() == "one\ntwo\nthree!"
+}
+
+test "window: a prompt that is queued moves no view, and goes to the end when its turn starts" {
+    let h = reading(80, 24, 40)
+    h.reads("\u{1b}[5~")
+    let top = h.screen().lines()[0].clone()
+    h.reads("later\r")
+    assert h.draft() == "" && h.shows("\n › later\n") && h.screen().lines()[0] == top
+    assert h.shows("── ↓ ") && !h.shows("new output")
+    h.ends(2)
+    h.pass(1_000)
+    assert h.prompts() == ["go", "later"] && !h.shows("below") && h.shows(" › later\n")
+    // What else came with the key that sent it is heard after it.
+    h.ends(3)
+    h.pass(1_000)
+    h.reads("last\r\u{1b}[5~")
+    assert h.prompts() == ["last"] && h.shows("── ↓ ") && !h.shows("new output")
+}
+
+test "window: an arrow stands for the draft's rows above those shown" {
+    let h = hand(80, 24)
+    for i in 1..9u64 { h.pastes("d$i\n") }
+    assert h.shows("│ ↑ d2 ") && !h.shows("›")
+    h.reads("\u{7f}")
+    assert h.shows("│ › d1 ") && !h.shows("↑")
+}
+
+test "window: more queued prompts than there is room for are counted" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    for i in 1..8u64 { h.reads("p$i\r") }
+    assert h.shows("\n › p3\n › … +4 more\n") && !h.shows("› p4")
+}
+
+test "window: what a setting's change gave stands after what was last then" {
+    let h = opening(80, 24)
+    let options = r#""configOptions":[{"id":"e","name":"Effort","type":"select","currentValue":"lo","options":[{"value":"lo","name":"Low"},{"value":"hi","name":"High"}]}]"#
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",$options}}"])
+    h.reads("go\r")
+    h.replies("before")
+    for ask in [3u64, 4] {
+        assert h.w.app.want(1, .SetOption { id: "e", value: "hi" }, h.now())
+        h.sends()
+        h.agent([if ask == 3 { "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{${options.replace("\"currentValue\":\"lo\"", "\"currentValue\":\"hi\"")}}}" } else { r#"{"jsonrpc":"2.0","id":4,"error":{"code":1,"message":"No"}}"# }])
+    }
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"after\"}")
+    assert h.shows(" ⏺ before\n\n › /config\n   ⎿  Effort set to High\n\n › /config\n ⏺ Could not set Effort to High: No\n\n ⏺ Tool(after)\n")
+    assert h.shows("13:1-35 #ff6b80")
+}
+
+test "window: an agent that does not end is told of in the transcript" {
+    let h = hand(80, 24)
+    assert !h.hears([.Stuck { proc: 1, why: "it lives", words: chord.host.Words {} }])
+    assert h.shows(" ⏺ The agent did not end: it lives\n")
+    assert h.hears([.Leaving]) && h.hears([.Failed])
+}
+
+test "window: it wakes for what moves, and idle for nothing" {
+    let h = hand(80, 24)
+    assert h.w.wake(h.now()).is_none()
+    h.reads("go\r")
+    let first = h.w.wake(h.now()) ?? 0
+    assert first > 0 && first <= 1_000
+    // The marks move meanwhile.
+    assert first == 140
+    let began = h.ms
+    while !h.shows("(1s · esc to interrupt)") { h.pass(h.w.wake(h.now()) ?? 0) }
+    assert h.ms - began == 1_000 && h.w.wake(h.now()) == .Some(120)
+    h.ends(2)
+    h.pass(1_000)
+    assert h.w.wake(h.now()).is_none() && !h.shows("›››")
+}
+
+test "window: time is told in seconds, then minutes and hours, and what is left before a request goes" {
+    for (ms, said) in [(0u64, "0s"), (999, "0s"), (59_999, "59s"), (60_000, "1m 0s"), (3_599_999, "59m 59s"), (3_600_000, "1h 0m"), (90_060_000, "25h 1m")] { assert chord.words.elapsed(ms) == said }
+}
+
+test "window: a cancelled turn or how full the context is are no new output" {
+    let h = reading(80, 24, 40)
+    h.reads("go\r")
+    h.reads("\u{1b}[5~")
+    assert h.shows("lines below") && !h.shows("new output")
+    h.reads("\u{1b}")
+    assert h.w.app.sessions[0].transcript.turn is .Cancelling
+    h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":9000,\"size\":200000}")
+    assert h.shows("lines below") && !h.shows("new output")
+    h.replies("more")
+    assert h.shows("↓ new output")
+}
+
+test "window: new output while the view is up is told of, and where it stands stays" {
+    let h = reading(80, 24, 40)
+    h.reads("\u{1b}[5~")
+    let top = h.screen().lines()[0].clone()
+    assert h.shows("── ↓ 16 lines below · end to jump to the bottom ─")
+    h.replies("  \nmore")
+    assert h.screen().lines()[0] == top && h.shows("── ↓ new output · 17 lines below · end to jump to the bottom ─")
+    // Narrower, the same row is on top.
+    h.a.resize(40, 24)
+    h.frame()
+    assert h.screen().lines()[0] == top
+    h.reads("\u{1b}[F")
+    assert h.shows("more\n") && !h.shows("lines below")
+    h.reads("\u{1b}[H")
+    assert h.shows(" › go\n")
+    // A prompt that is sent goes to the end.
+    h.reads("next\r")
+    h.ends(2)
+    h.pass(1_000)
+    assert !h.shows("lines below") && h.shows(" › next\n")
+}
+
+test "window: keys that read the transcript read a request that overflows instead" {
+    provide { std.sys.Host } {
+        let h = state("bigask", 80, 24)?
+        let first = h.screen()
+        for (key, back) in [("\u{1b}[6~", "\u{1b}[5~"), ("\u{1b}[1;2B", "\u{1b}[1;2A"), ("\u{1b}[F", "\u{1b}[H"), ("\u{1b}[6;2~", "\u{1b}[5;2~")] {
+            h.reads(key)
+            assert h.screen() != first
+            h.reads(back)
+            assert h.screen() == first
+        }
+        assert h.answers() == ""
+    }
+}
+
+test "window: keys of one read scroll a request as far as each in a read of its own" {
+    provide { std.sys.SystemFs } {
+        for (cols, rows) in [(80u64, 24u64), (120, 40), (40, 12)] {
+            for keys in [["\u{1b}[6~", "\u{1b}[6~"], ["\u{1b}[6~", "\u{1b}[5~"], ["\u{1b}[F", "\u{1b}[5~"], ["\u{1b}[F", "\u{1b}[H"], ["\u{1b}[1;2B", "\u{1b}[1;2B"], ["\u{1b}[6~", "\u{1b}[1;2A"]] {
+                let one = state("bigask", cols, rows)?
+                let each = state("bigask", cols, rows)?
+                one.reads(std.text.join([k.clone() for k in keys], ""))
+                for k in keys { each.reads(k) }
+                assert one.w.ask.band == each.w.ask.band && one.screen() == each.screen()
+            }
+        }
+        let h = state("bigask", 80, 24)?
+        h.reads("\u{1b}[6~\u{1b}[6~")
+        assert h.w.ask.band.top == 9
+    }
+}
+
+priv fn accent(w: Window) -> Option<tui.Style> { if w.look is .Some(l) { .Some(l.accent) } else { .None } }
+
+/// So many notches down, or up where negative, at a cell; whether the window asked for a frame.
+/// Which cells of the working line's marks are lit.
+priv fn Hand.lit_marks(h: Hand) -> str {
+    let parts = h.screen().split("--- styles\n")
+    let rows = parts[0].split("\n")
+    for y in 0..rows.len() {
+        if !rows[y].starts_with(" ››› ") { continue }
+        for line in parts[1].lines() { if line.starts_with("$y:") && line.ends_with("#d2ffe4") { return line.split(":")[1].split(" ")[0].clone() } }
+        return "none"
+    }
+    "no line"
+}
+
+test "the marks before the working line are lit one after the other, 140 ms each, from when the line comes" {
+    let h = hand(80, 24)
+    h.pass(77)
+    h.reads("go\r")
+    // The window says itself when the next is due.
+    let seen: Vec<str> = []
+    let from = h.ms
+    while seen.len() < 9 {
+        seen.push("${h.ms - from}:${h.lit_marks()}")
+        let was = h.lit_marks()
+        while h.lit_marks() == was {
+            let due = h.w.wake(h.now()) ?? 0
+            assert due > 0 && due <= 140
+            h.pass(due)
+        }
+    }
+    assert std.text.join(seen, " ") == "0:1-2 140:2-3 280:3-4 420:none 560:1-2 700:2-3 840:3-4 980:none 1120:1-2"
+    h.pass(50)
+    // They go on through a request, and through a cancel.
+    assert h.lit_marks() == "2-3"
+    h.asks(9, "Run")
+    assert h.shows("Waiting for permission…") && h.lit_marks() == "2-3"
+    h.pass(140)
+    assert h.lit_marks() == "3-4"
+    // An Esc by itself takes the time it takes to be told from a sequence.
+    h.reads("\u{1b}")
+    h.reads("\u{1b}")
+    assert h.shows("Interrupting…")
+    assert h.lit_marks() == ["1-2", "2-3", "3-4", "none"][(h.ms - from) / 140 % 4]
+    // The next turn begins with the first.
+    h.ends(2)
+    assert h.lit_marks() == "no line"
+    h.pass(200)
+    h.reads("on\r")
+    assert h.lit_marks() == "1-2"
+    h.pass(139)
+    assert h.lit_marks() == "1-2"
+    h.pass(1)
+    assert h.lit_marks() == "2-3"
+}
+
+priv fn Hand.wheels(mut h: Hand, x: u64, y: u64, rows: i64, mods: u8 = 0) -> bool {
+    let is_changed = h.w.wheel(cellkit.Wheel { x, y, mods, rows })
+    h.frame()
+    is_changed
+}
+
+test "window: the wheel scrolls the transcript a row for each notch, wherever it is, and changes nothing else" {
+    let h = reading(80, 24, 40)
+    h.reads("draft")
+    let bottom = h.screen()
+    // Down from the end there is nothing.
+    assert !h.wheels(0, 0, 3) && h.screen() == bottom
+    // Over the draft too, and whatever key is held.
+    let cells: Vec<(u64, u64)> = [(3, 2), (4, 21), (79, 23)]
+    for (x, y) in cells { assert h.wheels(x, y, -1, terminal.MOD_CTRL) }
+    assert h.shows("── ↓ 4 lines below · end to jump to the bottom ─") && h.draft() == "draft"
+    let by_keys = reading(80, 24, 40)
+    by_keys.reads("draft")
+    for _ in 0..3 { by_keys.reads("\u{1b}[1;2A") }
+    assert h.screen() == by_keys.screen()
+    // Outside the window nobody hears it.
+    assert !h.wheels(80, 2, -1) && !h.wheels(3, 24, -1)
+    // Many at once stop at the top, and at the end the view follows again.
+    assert h.wheels(3, 2, -500) && !h.wheels(3, 2, -1) && h.shows(" ▀▄ ")
+    h.replies("  \nmore")
+    assert h.shows("↓ new output")
+    assert h.wheels(3, 2, 500) && h.screen().contains("more") && !h.shows("── ↓")
+    assert h.w.transcript.follows() && !h.w.has_news
+    // A ctrl+c that waits for its second goes on waiting.
+    h.reads("\u{3}\u{3}")
+    assert h.shows("Press ctrl+c again to quit")
+    let _ = h.wheels(3, 2, -1)
+    assert h.shows("Press ctrl+c again to quit")
+}
+
+test "window: over the rows of a request that overflows the wheel scrolls them, and over all else the transcript" {
+    provide { std.sys.Host } {
+        let h = state("bigask", 80, 24)?
+        let rows = h.w.ask.band
+        assert rows.overflows() && rows.top == 0
+        let first: u64 = 0
+        for y in 0..24 { if first == 0 && h.w.ask.has_at(10, y, h.w.ask_y) { first = y } }
+        assert first > 0 && h.w.ask.has_at(10, first + rows.shown - 1, h.w.ask_y) && !h.w.ask.has_at(10, first + rows.shown, h.w.ask_y)
+        // At its top it keeps what leads no further.
+        let was = h.screen()
+        assert !h.wheels(10, first, -1) && h.screen() == was
+        assert h.wheels(10, first, 2) && h.w.ask.band.top == 2 && h.shows("── ↑ 2 lines above")
+        let by_keys = state("bigask", 80, 24)?
+        by_keys.reads("\u{1b}[1;2B\u{1b}[1;2B")
+        assert h.screen() == by_keys.screen()
+        assert h.wheels(10, first + 1, 5_000) && !h.wheels(10, first + 1, 1) && !h.w.ask.band.below
+        // Beside those rows, on the box's own and on what it asks, the transcript goes.
+        let top = h.w.ask.band.top
+        let beside: Vec<(u64, u64)> = [(0, first + 1), (79, first + 1), (10, h.w.ask_y + 1), (10, h.w.ask_y + h.w.ask.height() - 2)]
+        for (x, y) in beside {
+            let above = h.w.transcript.hidden().above
+            let _ = h.wheels(x, y, -1)
+            assert h.w.ask.band.top == top && (h.w.transcript.hidden().above + 1 == above || above == 0)
+        }
+        assert h.answers().is_empty()
+    }
+}
+
+test "window: each report of the wheel finds the request as the one before it left it, or gone" {
+    provide { std.sys.Host } {
+        let h = state("bigask", 80, 24)?
+        // The transcript under it has rows to go to.
+        let above = h.w.transcript.hidden().above
+        let first = h.w.ask_y
+        while !h.w.ask.has_at(10, first, h.w.ask_y) { first += 1 }
+        // The first step brings the rule above onto that row, so the second is the transcript's.
+        h.reads("\u{1b}[<65;11;${first + 1}M\u{1b}[<64;11;${first + 1}M")
+        assert h.w.ask.band.top == 1 && h.w.transcript.hidden().above + 1 == above
+        for (key, has_keys) in [("1", true), ("", true), ("", false)] {
+            let one = state("bigask", 80, 24)?
+            if !has_keys {
+                // Between turns it waits for ctrl+x a.
+                one.w.app.sessions[0].waits[0].place = .Between { turn: "" }
+                one.frame()
+                assert !one.w.ask.has_keys
+            }
+            let y = one.w.ask_y
+            while !one.w.ask.has_at(10, y, one.w.ask_y) { y += 1 }
+            let above = one.w.transcript.hidden().above
+            if key.is_empty() {
+                let id = one.w.app.sessions[0].waits[0].id
+                one.w.app.sessions[0].waits.clear()
+                assert one.w.ask.wait == id
+            } else {
+                let cues = cellkit.Cues {}
+                let _ = one.w.event(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, "", one.now(), mut cues)
+            }
+            assert one.w.asked().is_none()
+            // No frame has come since.
+            assert one.w.wheel(cellkit.Wheel { x: 10, y, mods: 0, rows: -1 }) && one.w.transcript.hidden().above + 1 == above
+        }
+    }
+}
+
+test "window: over a request that fits the wheel scrolls the transcript, and one without the keys scrolls all the same" {
+    let h = reading(80, 24, 40)
+    h.asks(7, "Run it")
+    let y = h.w.ask_y + 3
+    assert !h.w.ask.band.overflows() && h.wheels(10, y, -2) && !h.w.transcript.follows()
+    let b = between(80, 24)
+    let fields: Vec<str> = []
+    for i in 0..40 { fields.push("\"f$i\":$i") }
+    b.w.app.sessions[0].waits[0].call.raw_input = "{${std.text.join(fields, ",")}}"
+    b.w.ask = Ask {}
+    b.frame()
+    assert b.w.ask.band.overflows() && b.w.ask.band.shown > 1 && !b.w.ask.has_keys
+    // Below who asks and the title.
+    assert b.wheels(10, b.w.ask_y + 4, 1) && b.w.ask.band.top == 1
+}
+
+test "window: in a narrow window the rule below is cut in its middle" {
+    let h = reading(18, 24, 40)
+    let _ = h.wheels(1, 1, -3)
+    assert h.shows("\n ── ↓ 4... below")
+}
+
+test "window: the ground decides the colours, asked first, then by COLORFGBG, and NO_COLOR has none" {
+    let now = chord.session.Now { ms: 0, wall: 0 }
+    let cues = cellkit.Cues {}
+    let cases: Vec<(str, Option<u32>, bool)> = [("", .Some(0xFFFFFF), true), ("0;15", .Some(0), false), ("0;15", .None, true), ("15;0", .None, false)]
+    for (guess, answer, is_light) in cases {
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, now)
+        let w = Window.new(move app, .None, false, guess, now)
+        assert w.wake(now) == .Some(100)
+        if answer is .Some(rgb) { let _ = w.event(.Background { light: false, rgb: .Some(rgb) }, "", now, mut cues) } else { let _ = w.due(chord.session.Now { ms: 100, wall: 0 }) }
+        assert accent(w) == .Some(Look.of(if is_light { "light" } else { "dark" }, false).accent)
+        // Said once, it stays.
+        let _ = w.event(.Background { light: true, rgb: .Some(0x808080) }, "", now, mut cues)
+        assert accent(w) == .Some(Look.of(if is_light { "light" } else { "dark" }, false).accent)
+        assert w.wake(now).is_none()
+    }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, now)
+    let w = Window.new(move app, .None, true, "", now)
+    let _ = w.event(.DeviceAttrs, "", now, mut cues)
+    assert accent(w) == .Some(Look {}.accent)
+}
+
+test "window: a named theme waits for the ground and does not go by it, and NO_COLOR goes before it" {
+    let now = chord.session.Now { ms: 0, wall: 0 }
+    for (theme, is_plain) in [("light-ansi", false), ("dark-daltonized", false), ("light", true)] {
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, now)
+        let w = Window.new(move app, .None, is_plain, "", now, theme)
+        assert w.look.is_none()
+        let cues = cellkit.Cues {}
+        let _ = w.event(.Background { light: false, rgb: .Some(0) }, "", now, mut cues)
+        assert accent(w) == .Some(Look.of(theme, is_plain).accent)
+    }
+}
+
+test "window: the draft is edited where the caret is, by the keys that the Dart app's prompt leaves to it" {
+    // From `one two` over `three`, with the caret at its end: the keys, the text then, and the text after an `X`.
+    for (keys, text, typed) in [
+        ("\u{1b}[D\u{1b}[D", "one two\nthree", "one two\nthrXee"),
+        ("\u{1b}[A", "one two\nthree", "one tXwo\nthree"),
+        ("\u{1b}[A\u{1b}[B", "one two\nthree", "one two\nthreeX"),
+        ("\u{1}", "one two\nthree", "one two\nXthree"),
+        ("\u{1}\u{5}", "one two\nthree", "one two\nthreeX"),
+        // Back over the first word of a line is the end of the line before.
+        ("\u{1b}b", "one two\nthree", "one twoX\nthree"),
+        ("\u{1b}[1;3D\u{1b}[1;3D\u{1b}f", "one two\nthree", "one two\nXthree"),
+        ("\u{17}", "one two", "one twoX"),
+        ("\u{15}", "one two\n", "one two\nX"),
+        ("\u{1}\u{b}", "one two\n", "one two\nX"),
+        ("\u{1}\u{1b}[3~", "one two\nhree", "one two\nXhree"),
+        ("\u{17}\u{1a}", "one two\nthree", "one two\nthreeX"),
+        ("\u{17}\u{1a}\u{19}", "one two", "one twoX"),
+        ("\u{1b}[97;9u", "one two\nthree", "X"),
+        // The text area knows these too, but in the prompt they do nothing.
+        ("\u{1b}[1;2D", "one two\nthree", "one two\nthreeX"),
+        ("\u{1b}[1;5D", "one two\nthree", "one two\nthreeX"),
+        ("\u{2}", "one two\nthree", "one two\nthreeX"),
+        ("\u{1b}[127;2u", "one two\nthree", "one two\nthreeX"),
+        ("\u{4}", "one two\nthree", "one two\nthreeX"),
+        // Nor do the keys of another layout by their place: ctrl+ц is not ctrl+w.
+        ("\u{1b}[1094::119;5u", "one two\nthree", "one two\nthreeX"),
+        // Past the first row there is nothing before it.
+        ("\u{1b}[A\u{1b}[A", "one two\nthree", "one tXwo\nthree"),
+    ] {
+        let h = hand(80, 24)
+        h.pastes("one two\nthree")
+        h.reads(keys)
+        assert h.draft() == text
+        h.reads("X")
+        assert h.draft() == typed
+    }
+}
+
+const UP: str = "\u{1b}[A"
+const DOWN: str = "\u{1b}[B"
+
+test "window: Up and Down past the draft's rows walk through the prompts sent and what was set aside" {
+    let h = hand(80, 24)
+    h.reads(UP)
+    assert h.draft() == ""
+    h.reads("one\r")
+    h.pastes("two\nrows")
+    h.reads("\r")
+    // It is set aside with its caret, and nothing says so.
+    let empty = h.screen()
+    h.reads("aside\u{1b}[D\u{1b}[D")
+    h.reads(DOWN)
+    assert h.draft() == "" && h.screen() == empty
+    h.reads(DOWN)
+    assert h.draft() == ""
+    h.reads("${UP}X")
+    assert h.draft() == "asiXde"
+    // Edited it is still the same one, and a prompt nobody edits goes on from any row.
+    h.reads(UP)
+    assert h.draft() == "two\nrows"
+    h.reads(UP)
+    assert h.draft() == "one"
+    h.reads(UP)
+    assert h.draft() == "one"
+    h.reads(DOWN)
+    h.reads("\u{1b}[D")
+    h.reads(DOWN)
+    assert h.draft() == "asiXde"
+    h.reads("Y")
+    assert h.draft() == "asiXYde"
+    h.reads(DOWN)
+    assert h.draft() == ""
+    // An edited prompt has rows of its own again, and is lost once it is left.
+    h.reads(UP)
+    h.reads("${UP}!")
+    h.reads("${UP}?")
+    assert h.draft() == "two?\nrows!"
+    h.reads("${DOWN}${DOWN}")
+    assert h.draft() == "asiXYde"
+    h.reads(UP)
+    assert h.draft() == "two\nrows"
+}
+
+test "window: Up and Down with cmd, ctrl, alt, hyper or meta go no row on, and from an edge are the same steps" {
+    // As kitty numbers them: a bit each, and one more.
+    for mods in [9u64, 5, 3, 17, 33, 7, 21] {
+        let h = hand(80, 24)
+        h.reads("sent\r")
+        h.pastes("a\nb\nc")
+        h.reads("${UP}\u{1b}[1;${mods}A\u{1b}[1;${mods}B")
+        assert h.draft() == "a\nb\nc" && h.w.draft.caret() == 3
+        h.reads("${UP}\u{1b}[1;${mods}A")
+        assert h.draft() == "sent"
+        h.reads("\u{1b}[1;${mods}B")
+        assert h.draft() == "a\nb\nc"
+        h.reads("\u{1b}[1;${mods}B")
+        assert h.draft() == ""
+    }
+    // Cmd with another is a step over a prompt alone; shift scrolls, and with another does nothing.
+    let h = hand(80, 24)
+    h.reads("sent\r")
+    for keys in ["\u{1b}[1;13A", "\u{1b}[1;2A", "\u{1b}[1;6A", "\u{1b}[1;10A"] {
+        h.reads(keys)
+        assert h.draft() == ""
+    }
+    h.reads("${UP}\u{1b}[1;13B")
+    assert h.draft() == ""
+}
+
+test "window: what is sent or cleared goes from what was set aside, and is not to be undone" {
+    let h = hand(80, 24)
+    h.reads("later")
+    h.reads(DOWN)
+    h.reads("now\r")
+    h.reads("${UP}\r")
+    assert h.prompts() == ["now"] && h.draft() == ""
+    // It waits behind the turn, and Up finds it once.
+    h.reads(UP)
+    assert h.draft() == "later"
+    h.reads(UP)
+    assert h.draft() == "now"
+    h.reads("\u{1a}")
+    assert h.draft() == "now"
+    h.reads(CTRL_C)
+    // On a prompt the walk stands where it stood.
+    h.reads(DOWN)
+    assert h.draft() == "later"
+    h.reads(DOWN)
+    h.reads("drop${DOWN}")
+    h.reads(UP)
+    h.reads(CTRL_C)
+    h.reads(UP)
+    assert h.draft() == "later"
+}
+
+test "window: only what the session took is a prompt sent, and what an interrupt gives back is no step" {
+    let h = opening(80, 24)
+    h.reads("early\r")
+    h.reads(CTRL_C)
+    h.reads(UP)
+    assert h.draft() == ""
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.reads("go\r")
+    h.reads("queued\r")
+    h.reads("typed")
+    h.reads(ESC)
+    assert h.draft() == "queued\ntyped"
+    h.reads("${UP}${UP}")
+    assert h.draft() == "queued"
+    h.reads(DOWN)
+    assert h.draft() == "queued\ntyped"
+    // Sent to an agent that is gone, what was set aside goes and stays, as in the Dart app.
+    let gone = crashes(80, 24)
+    gone.reads("kept${DOWN}")
+    gone.reads("${UP}\r")
+    gone.reads(UP)
+    assert gone.draft() == "kept" && gone.w.walk.kept.len() == 1 && gone.w.history.prompts == ["crash", "kept"]
+}
+
+test "window: a held sequence and a request keep Up and Down from the walk" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("draft\u{18}")
+    h.reads(DOWN)
+    assert h.draft() == "draft"
+    h.asks(7, "Run")
+    h.reads(DOWN)
+    assert h.draft() == "draft" && h.lit().contains("No")
+    h.reads(ESC)
+    h.reads(DOWN)
+    assert h.draft() == ""
+    // Between turns the draft has the keys until ctrl+x a gives them away.
+    let other = between(80, 24)
+    other.reads(UP)
+    assert other.draft() == "mainbetween"
+    other.reads(ATTENTION)
+    other.reads(DOWN)
+    assert other.draft() == "mainbetween"
+}
+
+test "window: a note goes with a step that shows another draft, and stays as one is set aside" {
+    let h = hand(80, 24)
+    h.reads("a")
+    h.reads(ATTENTION)
+    h.reads(DOWN)
+    assert h.draft() == "" && h.shows("Nothing waits on you")
+    h.reads(UP)
+    assert h.draft() == "a" && !h.shows("Nothing waits on you")
+}
+
+test "window: a paste goes in at the caret, a backslash before it makes a new line, and nothing sent comes back" {
+    let h = hand(80, 24)
+    h.reads("ad\u{1b}[D")
+    h.pastes("b\r\nc")
+    assert h.draft() == "ab\ncd"
+    h.reads("\\\r")
+    assert h.w.caret == .Some((4, 21))
+    assert h.draft() == "ab\nc\nd"
+    h.reads("\r")
+    assert h.prompts() == ["ab\nc\nd"] && h.draft() == ""
+    h.reads("\u{1a}")
+    assert h.draft() == ""
+}
+
+test "window: arrows stand for the draft's rows out of sight above and below" {
+    let h = hand(80, 24)
+    for i in 1..10u64 { h.pastes("d$i${if i < 9 { "\n" } else { "" }}") }
+    assert h.shows("│ ↑ d2 ") && h.shows("│   d9 ")
+    for _ in 0..8 { h.reads("\u{1b}[A") }
+    assert h.shows("│ › d1 ") && h.shows("│ ↓ d8 ") && !h.shows("↑")
+    h.reads("\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[A\u{1b}[A")
+    assert h.shows("│ ↑ d2 ") && h.shows("│   d9 ")
+}
+
+test "window: a note on the status line goes as the caret moves" {
+    let h = hand(80, 24)
+    h.reads("ab")
+    h.reads(ATTENTION)
+    // Nowhere to go: it stays.
+    h.reads("\u{1b}[C")
+    assert h.shows("Nothing waits on you")
+    h.reads("\u{1b}[D")
+    assert !h.shows("Nothing waits on you")
+}
+
+test "window: a reply is Markdown, the same cut anywhere, and its mark stands with no text to show" {
+    let text = "# Head\n\n- one\n- `two`\n\n```sh\nls\n```\n\nEnd *it*"
+    let whole = hand(80, 24)
+    whole.reads("go\r")
+    whole.replies(text)
+    let parts = hand(80, 24)
+    parts.reads("go\r")
+    for i in 0..text.len() { parts.replies(text[i..i + 1]) }
+    assert parts.screen() == whole.screen()
+    assert whole.shows(" ⏺ Head\n\n   - one\n   - two\n\n   ┌")
+    parts.ends(2)
+    whole.ends(2)
+    assert parts.screen() == whole.screen() && whole.shows("   End it\n")
+    let none = hand(80, 24)
+    none.reads("go\r")
+    none.replies("![x](y)")
+    assert none.shows("\n ⏺\n")
+    // An escape sequence goes before the text is read, one that comes in two parts too.
+    let cut = hand(80, 24)
+    cut.reads("go\r")
+    cut.replies("\u{1b}[3")
+    cut.replies("1m# Head")
+    assert cut.shows(" ⏺ Head\n")
+}
+
+test "window: a request names each path only where it changes several files" {
+    let one = r#"{"type":"diff","path":"a.ts","oldText":"let x = 1;\nsame\n","newText":"let x = 2;\nsame\n"}"#
+    for (content, wanted) in [
+        ("[$one]", "Edit\n\n  1 - let x = 1;\n  1 + let x = 2;\n  2   same\n"),
+        ("[$one,{\"type\":\"diff\",\"path\":\"b\",\"newText\":\"n\"}]", "Edit\n\na.ts\n  1 - let x = 1;\n  1 + let x = 2;\n  2   same\nb\n  1 + n\n"),
+    ] {
+        let h = hand(80, 40)
+        h.reads("go\r")
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Edit\",\"content\":$content},\"options\":$YES_NO}}"])
+        let rows = ""
+        for line in h.screen().lines() { if line.starts_with("│ ") && line.ends_with(" │") { rows.push("${line.replace("│ ", "").replace(" │", "").trim_end()}\n") } }
+        assert rows.contains(wanted)
+        // The keyword in its colour, on the tint.
+        assert h.shows("#d7a6ff #4a1f27") && h.shows("#d7a6ff #1f3b24")
+    }
+}
+
+test "window: how much is below is a guess after another width, and with no width the view is at the end again" {
+    let h = hand(120, 24)
+    for turn in 0..30u64 {
+        h.reads("p$turn\r")
+        h.replies("a\n\nb\n\nc")
+        h.ends(2 + turn)
+        h.pass(1_000)
+    }
+    h.reads("\u{1b}[5~")
+    assert h.shows("── ↓ 1") && !h.shows("~")
+    h.reads("\u{1b}[H")
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("── ↓ ~")
+    h.a.resize(2, 24)
+    h.frame()
+    h.a.resize(80, 24)
+    h.frame()
+    assert !h.shows("lines below")
+}
+
+test "window: a long change in a small room is laid out once, not in every frame" {
+    let lines = ""
+    for i in 0..4000 { lines.push("many lines $i\\n") }
+    // In 12 rows the title gives a part of its row to the count.
+    for rows in [12u64, 40] {
+        let h = hand(80, rows)
+        h.reads("go\r")
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Edit\",\"content\":[{\"type\":\"diff\",\"path\":\"a.txt\",\"newText\":\"$lines\"}]},\"options\":$YES_NO}}"])
+        assert h.shows("below")
+        let before = std.perf.heap_bytes()
+        h.w.fit(80, rows, h.now())
+        assert std.perf.heap_bytes() - before < 100_000
+    }
+}
+
+test "window: the header keeps the first model the agent named, and names none before" {
+    let h = opening(80, 24)
+    assert h.shows(" ▀▀▀▄   fake\n")
+    let options = r#""configOptions":[{"id":"model","name":"Model","type":"select","currentValue":"a","options":[{"value":"a","name":"Large"},{"value":"b","name":"Small"}]}]"#
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",$options}}"])
+    assert h.shows(" ▀▀▀▄   fake · Large\n")
+    h.tells("{\"sessionUpdate\":\"config_option_update\",${options.replace("\"currentValue\":\"a\"", "\"currentValue\":\"b\"")}}")
+    assert h.w.app.sessions[0].model == .Some("Small") && h.shows(" ▀▀▀▄   fake · Large\n")
+}
+
+test "window: a thought is one row however long it grows, dim and its words italic" {
+    let h = hand(80, 24)
+    h.reads("think\r")
+    for part in ["Considering", " the question.\n\n", "And more."] { h.tells("{\"sessionUpdate\":\"agent_thought_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(part)}}}") }
+    h.replies("Here is the answer.")
+    assert h.shows(" › think\n\n ∴ Thinking…\n\n ⏺ Here is the answer.\n")
+    assert h.shows("\n7:1-2 - - dim\n7:3-12 - - dim+italic\n")
+}
+
+test "window: a new line for a backslash is not to be undone, and what is typed after it is" {
+    let h = hand(80, 24)
+    h.reads("one\\")
+    h.reads("\r")
+    assert h.draft() == "one\n"
+    h.reads("\u{1a}")
+    assert h.draft() == "one\n"
+    h.reads("x")
+    h.reads("\u{1a}")
+    assert h.draft() == "one\n"
+}
+
+test "window: with no room for the draft Up and Down walk from any of its rows" {
+    let h = hand(6, 24)
+    h.reads("sent\r")
+    h.pastes("a\nb\nc")
+    h.reads(UP)
+    assert h.draft() == "sent"
+    h.reads(DOWN)
+    assert h.draft() == "a\nb\nc"
+}
+
+test "window: a queued prompt keeps the colours it was pasted with" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pastes("$ESC[31mred$ESC[0m and on")
+    h.reads("\r")
+    assert h.shows("\n › red and on\n")
+    let y: u64 = 0
+    for line in h.screen().lines() {
+        if line == " › red and on" { break }
+        y += 1
+    }
+    let row = h.screen().lines().filter { l => l.starts_with("$y:") }
+    assert row == ["$y:1-2 - - dim", "$y:3-6 a1 - dim", "$y:7-13 - - dim"]
+}
+
+test "window: ctrl+c that asks for another takes a note's place" {
+    let h = hand(80, 24)
+    h.reads(ATTENTION)
+    h.reads(CTRL_C)
+    h.pass(5_000)
+    assert !h.shows("Nothing waits on you") && !h.shows("again to")
+}
+
+test "window: one column has no room for a box" {
+    let h = hand(1, 24)
+    h.asks(7, "Run")
+    assert !h.shows("╭") && !h.shows("│") && !h.shows("╰")
+    h.a.resize(2, 24)
+    h.frame()
+    assert h.shows("╭╮") && h.shows("││")
+}
+
+test "window: the caret is not drawn beside a full row that ends before a character of no width" {
+    let h = hand(9, 24)
+    h.pastes("abc\u{7}d")
+    h.reads("\u{1}")
+    assert h.w.caret == .Some((4, 20))
+    h.reads("\u{1b}[C\u{1b}[C")
+    assert h.w.caret == .Some((6, 20))
+    h.reads("\u{1b}[C")
+    assert h.draft() == "abc\u{7}d" && h.w.caret is .None
+    h.reads("\u{1b}[C")
+    assert h.w.caret is .Some(_)
+}
+
+test "window: a request in four columns takes a blank row for each of its texts and leaves the draft in sight" {
+    let h = hand(80, 24)
+    h.asks(7, "Run")
+    h.a.resize(5, 24)
+    h.frame()
+    assert h.shows("│ m │") && !h.shows("╰")
+    h.a.resize(4, 24)
+    h.frame()
+    assert h.shows("\n╭──╮\n${"│  │\n".repeat(8)}╰──╯\n\n╭──╮\n╰──╯\n")
+}
+
+test "window: a paste goes into the draft beside a request between turns whose option wraps" {
+    // The Dart app drops it (CHD-716).
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    let long = "Allow everything that this tool will ever ask for in this folder and in all of the folders below it, always"
+    h.asks(7, "Run", "[{\"optionId\":\"y\",\"name\":\"$long\",\"kind\":\"allow_always\"},{\"optionId\":\"n\",\"name\":\"No\",\"kind\":\"reject_once\"}]")
+    assert h.shows("between turns") && h.shows("2. No") && !h.shows(long)
+    h.pastes("ab")
+    assert h.draft() == "ab" && h.shows("│ › ab ")
+    assert h.answers() == ""
+}
+
+test "a command is no prompt: the agent gets the change alone, once the session is there" {
+    let h = opening(80, 24)
+    h.reads("/effort high\r")
+    h.reads("/fast\r")
+    assert h.draft().is_empty() && !h.shows("Effort")
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","configOptions":[{"id":"e","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}}"#])
+    let _ = std.mem.replace(mut h.sent, [])
+    h.reads(" /effort  high \r")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"session/set_config_option\"") && h.sent[0].contains("\"configId\":\"e\",\"value\":\"high\"")
+    assert h.w.history.prompts == ["/effort high", "/fast", "/effort high"]
+    h.reads("/efforts high\r")
+    assert h.prompts() == ["/efforts high"]
+    h.w.close(h.now())
+    h.reads("/effort low\r")
+    assert h.draft() == "/effort low" && h.sent.is_empty()
+}
+
+/// A window with a session that offers a model, an effort and a style.
+priv fn offering() -> Hand {
+    let h = opening(80, 24)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":[${option_of("m", "Model", "model", "a")},${option_of("e", "Effort", "thought_level", "a")},${option_of("t", "Style", "other", "a")}]}}"])
+    let _ = std.mem.replace(mut h.sent, [])
+    h
+}
+
+priv fn option_of(id: str, name: str, category: str, value: str) -> str {
+    "{\"id\":\"$id\",\"name\":\"$name\",\"category\":\"$category\",\"type\":\"select\",\"currentValue\":\"$value\",\"options\":[{\"value\":\"a\",\"name\":\"$name A\"},{\"value\":\"b\",\"name\":\"$name B\"}]}"
+}
+
+test "a picker asks the agent only for what is chosen, and for nothing that is in use already" {
+    let h = offering()
+    h.reads("/model\r")
+    assert h.shows("Select model") && h.sent.is_empty()
+    // Moving and adjusting ask for nothing, and Esc forgets both.
+    h.reads("j")
+    h.reads("l")
+    h.reads("\u{1b}")
+    h.pass(100)
+    assert !h.shows("Select model") && h.sent.is_empty()
+    h.reads("/model\r")
+    h.reads("\r")
+    assert !h.shows("Select model") && h.sent.is_empty()
+    h.reads("/model\r")
+    h.reads("2")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"configId\":\"m\",\"value\":\"b\"")
+}
+
+test "the second level of /config asks for the option it is open for" {
+    let h = offering()
+    h.reads("/config\r")
+    h.reads("2")
+    assert h.shows("Set Style") && h.sent.is_empty()
+    h.reads("2")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"configId\":\"t\",\"value\":\"b\"")
+}
+
+test "a picker lets nothing into the draft: no letter, no paste, and what is typed after it is the draft's" {
+    let h = offering()
+    h.reads("/model\r")
+    h.reads("x")
+    h.pastes("pasted")
+    assert h.draft().is_empty() && h.shows("Select model")
+    h.reads("\u{1b}")
+    h.pass(100)
+    h.reads("x")
+    assert h.draft() == "x"
+}
+
+test "a request takes the keys from an open picker, and its answer picks nothing" {
+    let h = offering()
+    h.reads("go\r")
+    h.reads("/model\r")
+    let _ = std.mem.replace(mut h.sent, [])
+    h.asks(7, "Run")
+    h.frame()
+    h.reads("2")
+    assert !h.answers().is_empty()
+    assert !h.sent.any({ line => line.contains("set_config_option") })
+}
+
+/// A window whose session offers these options.
+priv fn offering_these(options: Vec<str>, cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let all = std.text.join(options, ",")
+    let h = opening(cols, rows)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":[$all]}}"])
+    let _ = std.mem.replace(mut h.sent, [])
+    h
+}
+
+test "an option with an empty id is one like any other in /config" {
+    let h = offering_these([option_of("a", "First", "other", "a"), option_of("", "Second", "other", "a")])
+    h.reads("/config\r")
+    assert h.shows("❯ 1. First") && h.shows("  2. Second")
+    h.reads("2")
+    assert h.shows("Set Second") && h.shows("Esc to go back")
+    h.reads("\u{1b}")
+    h.pass(100)
+    // Its own list and that of all options are one to the Dart app: the choice `a` that was lit is now the option `a`.
+    assert h.shows("❯ 1. First") && h.shows("Esc to close")
+}
+
+test "a model listed twice has the number of its first place, and a digit takes its own" {
+    let b = "{\"value\":\"b\",\"name\":\"B\"}"
+    let h = offering_these(["{\"id\":\"m\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"a\",\"options\":[{\"value\":\"a\",\"name\":\"A\"},$b,$b]}"])
+    h.reads("/model\r")
+    assert h.shows("❯ 1. A ✔") && h.shows("  2. B") && !h.shows("3.")
+    h.reads("3")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"value\":\"b\"")
+}
+
+test "what is told beside the model is known by its id, also where the select of that category cannot be set" {
+    let nameless = r#"{"id":"x","category":"speed","type":"select","currentValue":"a","options":[{"value":"a","name":"A"}]}"#
+    let h = offering_these([option_of("m", "Model", "model", "a"), nameless, option_of("x", "Tone", "other", "a")])
+    h.reads("/model\r")
+    assert h.shows("Tone  Tone A") && !h.shows("/config for all settings")
+}
+
+test "a line under the models that is cut keeps the space before its end" {
+    let h = offering_these([option_of("m", "Model", "model", "a"), "{\"id\":\"f\",\"name\":\"speed\",\"category\":\"speed\",\"type\":\"select\",\"currentValue\":\"a\",\"options\":[{\"value\":\"a\",\"name\":\"\\u001b[31mred\\u001b[39m value\"}]}"], 17, 24)
+    h.reads("/model\r")
+    assert h.shows("│ speed red … │") || h.shows("speed red va…")
+}
+
+test "a picker with one row to stand in only clears it, and has the keys" {
+    let h = offering_these([option_of("m", "Model", "model", "a")], 40, 6)
+    h.reads("/model\r")
+    assert h.screen().starts_with("\n") && !h.shows("╭──────────────────────────────────────╮\n\n")
+    h.reads("x")
+    assert h.draft().is_empty()
+    h.reads("\u{1b}")
+    h.pass(100)
+    h.reads("x")
+    assert h.draft() == "x"
+}
+
+test "a value listed twice is walked through, and lit in its first place again once something changes" {
+    let values = "[{\"value\":\"a\",\"name\":\"A\"},{\"value\":\"b\",\"name\":\"B\"},{\"value\":\"b\",\"name\":\"B\"},{\"value\":\"c\",\"name\":\"C\"}]"
+    for (command, category) in [("/effort", "thought_level"), ("/config", "other")] {
+        for (is_told, taken) in [(false, "c"), (true, "b")] {
+            let options = "[{\"id\":\"e\",\"name\":\"Effort\",\"category\":\"$category\",\"type\":\"select\",\"currentValue\":\"a\",\"options\":$values}"
+            let h = offering_these([options[1..].clone()])
+            h.reads("$command\r")
+            if command == "/config" { h.reads("1") }
+            h.reads("j")
+            h.reads("j")
+            if is_told { h.tells("{\"sessionUpdate\":\"config_option_update\",\"configOptions\":$options,${option_of("t", "Style", "other", "b")}]}") }
+            h.frame()
+            h.reads("j")
+            h.pass(1000)
+            h.reads("\r")
+            assert h.sent.len() == 1 && h.sent[0].contains("\"value\":\"$taken\"")
+        }
+    }
+}
+
+/// A model that is there twice between others, and how much it thinks.
+priv fn models_twice() -> str { "{\"id\":\"m\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"a\",\"options\":[{\"value\":\"a\",\"name\":\"A\"},{\"value\":\"b\",\"name\":\"B\"},{\"value\":\"b\",\"name\":\"Again\"},{\"value\":\"c\",\"name\":\"C\"}]}" }
+
+test "moving the effort lights the first of a model listed twice" {
+    for (key, taken) in [("", "c"), ("l", "b")] {
+        let h = offering_these([models_twice(), option_of("e", "Effort", "thought_level", "a")])
+        h.reads("/model\r")
+        h.reads("jj")
+        assert h.shows("❯ 2. Again")
+        if !key.is_empty() { h.reads("\u{1b}[C") }
+        h.reads("j")
+        h.pass(1000)
+        h.reads("\r")
+        assert h.sent[0].contains("\"value\":\"$taken\"")
+    }
+}
+
+test "what is lit stays lit through a window with no row for the picker, also where its command is typed there" {
+    for command in ["", "/model\r"] {
+        let h = offering_these([models_twice()])
+        h.reads("/model\r")
+        h.reads("j")
+        h.a.resize(80, 4)
+        h.frame()
+        h.reads(command)
+        h.a.resize(80, 24)
+        h.frame()
+        assert h.shows("❯ 2. B") && h.draft().is_empty()
+    }
+}
+
+test "window: the header waits for the model that the start asks for" {
+    let options = r#""configOptions":[{"id":"model","category":"model","name":"Model","type":"select","currentValue":"a","options":[{"value":"a","name":"Large"},{"value":"b","name":"Small"}]}]"#
+    let h = opening(80, 24)
+    h.w.app.sessions[0].spec.model = .Some(chord.session.Starting { id: "b", from: "set by --model" })
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",$options}}"])
+    assert h.w.app.sessions[0].model == .Some("Large") && h.shows(" ▀▀▀▄   fake\n")
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{${options.replace("\"currentValue\":\"a\"", "\"currentValue\":\"b\"")}}}"])
+    assert h.shows(" ▀▀▀▄   fake · Small\n")
+}
+
+/// The time that the working line says, "" without one.
+priv fn Hand.waited(h: Hand) -> str {
+    for row in h.screen().split("\n") { if row.starts_with(" ››› Waiting for permission… (") { return row[row.find("(") ?? 0..].clone().split(")")[0][1..].clone() } }
+    ""
+}
+
+/// Takes the first request that waits between turns, and allows it.
+priv fn Hand.allows(mut h: Hand) {
+    h.reads(ATTENTION)
+    h.pass(200)
+    h.reads("\r")
+    h.pass(1_000)
+}
+
+test "the time of the working line is that of the wait and of no request in it: a turn hands its start on, and an answer changes nothing" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pass(2_000)
+    h.asks(9, "One")
+    assert h.waited() == "2s"
+    h.pass(1_500)
+    h.asks(10, "Two")
+    h.ends(2)
+    assert h.waited() == "3s"
+    h.pass(1_000)
+    assert h.waited() == "4s"
+    h.allows()
+    assert h.waited() == "5s"
+    // A prompt goes once nothing waits, and the next wait is of its turn.
+    h.allows()
+    assert h.waited() == ""
+    h.pass(3_000)
+    h.reads("on\r")
+    h.pass(1_100)
+    h.asks(11, "Three")
+    assert h.waited() == "1s"
+}
+
+test "with no turn running the wait begins with the first request, and begins anew once all are answered" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(5_000)
+    h.asks(9, "One")
+    assert h.waited() == "0s"
+    h.pass(2_000)
+    h.asks(10, "Two")
+    h.pass(1_000)
+    assert h.waited() == "3s"
+    h.allows()
+    assert h.waited() == "4s"
+    h.allows()
+    h.pass(1_000)
+    h.asks(11, "Three")
+    assert h.waited() == "0s"
+}
+
+test "a request in work that the agent began itself waits from when it came, as nobody began that work" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(5_000)
+    h.replies("More.")
+    h.pass(2_000)
+    h.asks(9, "One")
+    assert h.waited() == "0s"
+    h.pass(1_000)
+    assert h.waited() == "1s"
+    h.allows()
+    assert h.waited() == ""
+}

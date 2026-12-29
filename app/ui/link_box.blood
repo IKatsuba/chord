@@ -1,0 +1,169 @@
+/// The box of a link that the agent asks the person to open, as in the Dart app: who asks, what for, the link whole and the host it goes to, and
+/// the choices. It is an `Ask` of which nothing scrolls.
+namespace chord.ui
+
+/// The rows of a box besides those over its hint: the blank one, its edges, a blank one and the hint.
+priv const AROUND: u64 = 5
+
+/// How many choices a request has. One that is no link of the web can only be declined.
+fn choices(w: chord.session.Wait) -> u64 {
+    match w.of {
+        .Input { input } => if input.kind is .Link { url } { if chord.forms.link_host(url).is_some() { 2 } else { 1 } } else { 0 },
+        .Plan { plan } => plan.options().len(),
+        .Permission | .Form => w.options.len(),
+    }
+}
+
+/// Whether a request stands in the prompt's place while it has the keys.
+fn is_in_place(w: chord.session.Wait) -> bool { w.of is .Input { .. } }
+
+/// Whether it has a box. The others are turned down as they come.
+fn has_box(w: chord.session.Wait) -> bool { match w.of { .Permission | .Input { .. } | .Plan { .. } => true, .Form => false } }
+
+/// Who asks in the heading of a box: the session's agent, or the one beside main that is in front, by its name in its colour.
+struct Asker {
+    runtime: str
+    name: Option<str> = .None
+    colour: Option<u64> = .None
+    /// The run that it is a member of, "" for any other.
+    run: str = ""
+    /// The way down to the task or subagent that asks, where one does.
+    way: Vec<chord.words.Headline> = []
+    /// Its request waits for the key that gives it the keys, and says so.
+    is_between: bool = false
+}
+
+/// What it is called.
+fn Asker.called(a: Asker) -> str { if a.name is .Some(name) { if a.run.is_empty() { name.clone() } else { "$name · ${a.run}" } } else { a.runtime.clone() } }
+
+/// The name of the one beside main, bold and in its colour over `base`, and a member's run dim.
+fn Asker.put(a: Asker, mut line: cellkit.Styled, base: tui.Style, look: Look) -> bool {
+    let .Some(name) = a.name else { return false }
+    let style = bold(base)
+    let (own, plain) = (look.agent(a.colour).foreground, tui.Color {})
+    if own != plain { style.foreground = own }
+    line.push(chord.json.plain(name), style)
+    if !a.run.is_empty() { line.push(" · ${chord.json.plain(a.run)}", .{ foreground: base.foreground, dim: true }) }
+    true
+}
+
+/// Puts the way down to it; false where there is none.
+fn Asker.put_way(a: Asker, mut line: cellkit.Styled, look: Look) -> bool {
+    for i in 0..a.way.len() {
+        let each = a.way[i]
+        if i > 0 { line.push(" › ", look.accent) }
+        line.push(each.name.clone(), bold(look.accent))
+        if each.arg is .Some(title) { line.push("(${chord.json.plain(title)})", look.accent) }
+        if !each.note.is_empty() { line.push(chord.json.plain(each.note), look.accent) }
+    }
+    !a.way.is_empty()
+}
+
+/// The way down to the subagent `id`, that included; none when it is not there.
+fn way_to(t: chord.transcript.Transcript, id: str) -> Vec<chord.words.Headline> {
+    if !t.has_agent(id) { return [] }
+    for e in t.entries {
+        let .Subagent { agent } = e.body else { continue }
+        let a = agent.view()
+        let below = if a.id == id { [] } else { way_to(a.work, id) }
+        if a.id != id && below.is_empty() { continue }
+        let out: Vec<chord.words.Headline> = [chord.words.of_agent(a, true)]
+        out.append_move(move below)
+        return out
+    }
+    []
+}
+
+/// The task that asks what stands in front in a session, as its box names it; "" where the agent itself does, or a subagent.
+fn task_asking(s: chord.session.Session) -> str {
+    let .Some(i) = s.in_front() else { return "" }
+    if s.waits[i].task.is_empty() || s.waits[i].from != s.waits[i].task { return "" }
+    std.text.join(["${each.name}${if each.arg is .Some(title) { "(${chord.json.plain(title)})" } else { "" }}${chord.json.plain(each.note)}" for each in way_to(s.transcript, s.waits[i].from)], " › ")
+}
+
+/// Whether it is a form, a link or questions of a task. Unlike in the Dart app one with no turn of its owner's waits as its owner's own would (CHD-808).
+fn is_task_input(w: chord.session.Wait) -> bool { !w.task.is_empty() && w.of is .Input { .. } }
+
+/// Who asks the request `i`. As in the Dart app no form names a subagent that is no task.
+fn Window.asker(w: Window, i: u64) -> Asker {
+    let s = w.app.sessions[w.here()]
+    let out = w.agent_in_front()
+    out.is_between = w.waits_apart(s.waits[i])
+    if s.waits[i].from != s.id && (s.waits[i].is_permission() || !s.waits[i].task.is_empty()) { out.way = way_to(s.transcript, s.waits[i].from) }
+    out
+}
+
+priv fn Window.agent_in_front(w: Window) -> Asker {
+    let runtime = w.app.sessions[w.here()].spec.agent.clone()
+    let .Some(at) = w.app.teller.roster.at(w.key) else { return Asker { runtime } }
+    let each = w.app.teller.roster.agents[at]
+    let .Some(child) = each.child else { return Asker { runtime } }
+    Asker { runtime, name: .Some(each.name.clone()), colour: .Some(child.colour), run: w.run_name() }
+}
+
+/// Who asks, and what it says.
+fn heading(who: Asker, says: str, look: Look) -> cellkit.Styled {
+    let is_between = who.is_between
+    let line = cellkit.Styled {}
+    let base = bold(look.permission)
+    if !who.put_way(mut line, look) && !who.put(mut line, base, look) { line.push(if is_between { "main" } else { who.runtime }, base) }
+    line.push(" $says", base)
+    if is_between { line.push(" · between turns", look.dim) }
+    line
+}
+
+/// Lays the box out in `width` cells. Without the keys it folds from below to the `room` it has, and with them it never does: the window cuts it.
+fn Ask.of_link(who: Asker, w: chord.session.Wait, look: Look, width: u64, room: u64, chosen: u64, grip: Grip, keys: Keys) -> Ask {
+    let q = Ask { wait: w.id, has_keys: grip.is_here(), width }
+    let .Input { input } = w.of else { return q }
+    let .Link { url } = input.kind else { return q }
+    q.title.text(heading(who, "asks you to open a link", look), width, .{}, .{}, .{ wrap: .None })
+    let all = cellkit.Rows {}
+    all.text(coloured(input.message), width)
+    all.row()
+    let in_two = cellkit.Styled.of("  ")
+    all.text(styled(url, look.markdown.link), width, in_two, in_two)
+    let host = chord.forms.link_host(url)
+    if host is .Some(name) {
+        let line = cellkit.Styled.of("Opens ", look.dim)
+        line.push(chord.json.plain(name), bold(look.dim))
+        all.text(line, width, in_two, in_two)
+    } else { all.text(cellkit.Styled.of("Not a web link", look.error), width, in_two, in_two) }
+    all.row()
+    choice_rows(mut all, if host.is_some() { ["Open in the browser", "Decline"] } else { ["Decline"] }, grip.is_here(), chosen, look, width, .{ wrap: .None, cut: .End })
+    q.foot = move all
+    if grip.is_held { q.fold(room.saturating_sub(AROUND), look) }
+    q.foot.row()
+    q.foot.text(cellkit.Styled.of(if grip.is_lent() { " " } else if !grip.is_held { "Enter to choose · Esc to cancel" } else { hint_of(w, false, keys) }, look.dim), width)
+    q
+}
+
+/// The numbered choices, the lit one with a mark, as rows of `flow`. A name keeps the colours it asks for.
+fn choice_rows(mut r: cellkit.Rows, names: Vec<str>, has_keys: bool, chosen: u64, look: Look, width: u64, flow: cellkit.Flow = .{}, is_marked: bool = true) {
+    for i in 0..names.len() {
+        let is_lit = has_keys && i == chosen
+        let style = if is_lit { look.permission } else { tui.Style {} }
+        r.text(coloured("${i + 1}. ${names[i]}", style), width, cellkit.Styled.of(if is_lit && is_marked { "❯ " } else { "  " }, style), cellkit.Styled.of("  "), flow)
+    }
+}
+
+/// Leaves as many of the title and the rows below it as there is room for, one at the least, the last of which counts those that went. A heading
+/// of more rows than one is one in that number, as in the Dart app.
+fn Ask.fold(mut q: Ask, room: u64, look: Look) {
+    let all = 1 + q.foot.len()
+    if all <= room { return }
+    let shown = room.saturating_sub(1)
+    let more = cellkit.Rows {}
+    let gone = all - shown
+    let line = cellkit.Styled.of("  … $gone more ${lines_word(gone)}", look.dim)
+    let _ = q.foot.keep(shown.saturating_sub(q.title.len()))
+    if shown == 0 {
+        more.text(line, q.width, .{}, .{}, .{ wrap: .None })
+        q.title = move more
+    } else {
+        let _ = q.title.keep(shown)
+        q.foot.text(line, q.width, .{}, .{}, .{ wrap: .None })
+    }
+    let above = q.title.len() - 1
+    q.band = cellkit.band(above, above, 0)
+}

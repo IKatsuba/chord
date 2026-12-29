@@ -1,0 +1,53 @@
+namespace chord.client
+
+test "a withdrawal and an injected steer leave the running request bound through disconnect" {
+    let t = Turns.new()
+    for (ask, turn) in [(7u64, "queued"), (4u64, "running"), (8u64, "later")] {
+        assert t.take(.Bound { ask, turn: turn.clone() }).is_empty()
+    }
+    assert t.take(.Prompted { turn: "running", text: "go" }).is_empty()
+    assert t.take(.Steered { turn: "insert" }).is_empty()
+    assert t.take(.Prompted { turn: "insert", text: "more", into: true }).is_empty()
+    assert t.take(.Withdrawn { turns: ["queued"] }) == [Say.Cancelled { ask: 7 }]
+    assert t.take(.Disconnected) == [Say.Gone { ask: 8, turn: "later" }]
+    assert t.take(.Ended { turn: "queued" }).is_empty()
+    assert t.is_awaited() && t.of(4) == .Some("running")
+    assert t.take(.Ended { turn: "running" }) == [Say.Answer { ask: 4 }]
+    assert !t.is_awaited() && t.take(.Closing).is_empty()
+}
+
+test "nested ids with slashes are session local even when announcements were hidden" {
+    let a = Upstream.new("s", "s~2")
+    let b = Upstream.new("s", "s")
+    let first = chord.json.read(r#"{"sessionUpdate":"subagent_update","sessionId":"x/y"}"#)?
+    let next = chord.json.read(r#"{"sessionUpdate":"subagent_update","sessionId":"z/w"}"#)?
+    assert a.mapped(Takes {}, first.root(), "").is_none()
+    assert a.mapped(Takes {}, next.root(), "x/y").is_none()
+    assert a.child("s~2/x/y/z/w") == .Some("z/w")
+    assert b.child("s~2/x/y/z/w").is_none()
+    let call = chord.json.read(r#"{"sessionUpdate":"tool_call_update","content":[{"type":"session","sessionId":"z/w","extra":1},{"type":"session","sessionId":"missing"}]}"#)?
+    let takes = Takes { subagents: true }
+    assert a.mapped(takes, call.root(), "x/y") == .Some(r#"{"sessionId":"s~2/x/y","update":{"sessionUpdate":"tool_call_update","content":[{"type":"session","sessionId":"s~2/x/y/z/w","extra":1}]}}"#)
+    assert b.mapped(takes, call.root(), "") == .Some(r#"{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","content":[]}}"#)
+}
+
+test "an offered id is exact text and a selection is local to the request" {
+    let selected = chord.json.read(r#"{"outcome":{"outcome":"selected","optionId":"é"}}"#)?
+    assert chosen(["é", "é "], .Some(selected.root())).is_none()
+    assert chosen(["é"], .Some(selected.root())) == .Some("é")
+    assert chosen(["no"], .Some(selected.root())).is_none()
+}
+
+test "the first unsupported block decides the refusal even after supported text" {
+    let blocks = chord.json.read(r#"[{"type":"text","text":"go"},{"type":"image","mimeType":"image/png","data":"eA=="},{"type":"audio","mimeType":"audio/wav","data":"eA=="}]"#)?
+    for (images, why) in [(false, "mine does not take images"), (true, "A prompt cannot carry a audio block.")] {
+        let rejected = ""
+        let _ = prompt(blocks.root(), "mine", images, true) catch {
+            Refused { why: reason } => {
+                rejected = reason.clone()
+                Prompt { text: "", parts: chord.session.Parts {} }
+            },
+        }
+        assert rejected == why
+    }
+}

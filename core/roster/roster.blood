@@ -1,0 +1,192 @@
+// The agents of the window: main, those opened beside it, a team's lead with its members behind it, and the forks; which of them is
+// shown, and in what order those come that want the person.
+namespace chord.roster
+
+/// As many as main may have open beside it: a lead is one of them, its members and the forks are none.
+pub const MOST: u64 = 8
+
+/// Of an agent that is not main.
+pub struct Child {
+    /// chord's own for it, as its record has it.
+    pub id: str
+    pub runtime: str
+    /// The name of what it was forked from.
+    pub forked_from: Option<str> = .None
+    pub opened_at: u64 = 0
+    /// The model it was asked to be on, said until its session says one.
+    pub model: Option<str> = .None
+    /// The mode a team gave it, as the model.
+    pub mode: Option<str> = .None
+    /// Its place among the theme's colours of agents: the closing of one changes no other's.
+    pub colour: u64 = 0
+    /// The team it is of, by the name of its file: of a lead and of its members.
+    pub team: Option<str> = .None
+    /// Of a member, the id of its lead.
+    pub lead: Option<str> = .None
+    /// Of a member, the name of its lead, which it keeps once that is closed.
+    pub run: Option<str> = .None
+}
+
+pub fn Child.is_lead(c: Child) -> bool { c.team.is_some() && c.lead.is_none() }
+
+/// Whether main opened it: neither a member nor a fork.
+pub fn Child.is_mains(c: Child) -> bool { c.lead.is_none() && c.forked_from.is_none() }
+
+/// One that was closed, by what a message to it is answered.
+@derive(Eq, Show)
+pub struct Gone { pub id: str, pub name: str, pub lead: Option<str> = .None, pub is_lead: bool = false }
+
+/// `key` is never given twice, also where another has the name by then. `name` is what a notification calls it.
+/// One that `is_closed` has its row alone, for the person's text in its box: no agent finds it.
+pub struct Agent { pub key: u64, pub name: str, pub child: Option<Child> = .None, pub standing: chord.telling.Standing = chord.telling.Standing {}, pub is_closed: bool = false }
+
+/// Where an agent stands among those that want the person: one that asks before one with news, then the one that is so the longest.
+@derive(Copy, Eq)
+struct Rank { is_news: bool, since: u64, key: u64 }
+
+pub struct Roster {
+    /// Main first, then its own in the order they opened, each lead with its members behind it, then the forks.
+    pub agents: Vec<Agent> = []
+    /// The key of the one shown.
+    pub front: u64 = 0
+    /// How many have opened, main aside, and the key given last.
+    opened: u64 = 0
+    keyed: u64 = 0
+    /// Where `attend` went last and its rank by then, until another is picked: what it saw there may have no rank any more, and the next
+    /// goes on from it.
+    attended: Option<Rank> = .None
+    /// Those closed since main's session began, but for forks.
+    pub closed: Vec<Gone> = []
+    /// The names of the runs closed while the window is open: none is given again, so that one in an old message means the run it meant.
+    runs: Vec<str> = []
+    /// How many were closed, forks too, however that came about. An agent that exits is not.
+    pub closes: u64 = 0
+}
+
+/// With main, which stays under its key whatever session it has.
+pub fn Roster.of(name: str) -> Roster { Roster { agents: [Agent { key: 1, name: name.clone() }], front: 1, keyed: 1 } }
+
+pub fn Roster.main_key(r: Roster) -> u64 { if r.agents.is_empty() { 0 } else { r.agents[0].key } }
+
+pub fn Roster.at(r: Roster, key: u64) -> Option<u64> {
+    for i in 0..r.agents.len() { if r.agents[i].key == key { return .Some(i) } }
+    .None
+}
+
+pub fn Roster.has_room(r: Roster) -> bool {
+    let own: u64 = 0
+    for each in r.agents { if each.child is .Some(child) { if child.is_mains() && !each.is_closed { own += 1 } } }
+    own < MOST
+}
+
+/// Its key; none where main has as many as it may, or where a member's lead is not there. What is shown stays.
+pub fn Roster.open(mut r: Roster, name: str, move child: Child) -> Option<u64> {
+    if r.agents.is_empty() || child.is_mains() && !r.has_room() { return .None }
+    let at = r.agents.len()
+    if child.lead is .Some(lead) {
+        while at > 0 && !r.agents[at - 1].is_of_run(lead) { at -= 1 }
+        if at == 0 { return .None }
+        for each in r.agents { if each.child is .Some(its) { if its.is_lead() && its.id == lead { child.run = .Some(each.name.clone()) } } }
+    } else if child.forked_from.is_none() { while r.agents[at - 1].is_fork() { at -= 1 } }
+    child.colour = r.opened
+    r.opened += 1
+    r.keyed += 1
+    // `at` is no more than there are.
+    r.agents.insert(at, Agent { key: r.keyed, name: name.clone(), child: .Some(move child) }) catch { std.NotFound { .. } => return .None }
+    .Some(r.keyed)
+}
+
+/// The key of a member's lead, also while only the row of that is left.
+pub fn Roster.key_of_lead(r: Roster, member: Child) -> Option<u64> {
+    let id = member.lead.clone()?
+    for each in r.agents { if each.child is .Some(child) { if child.is_lead() && child.id == id { return .Some(each.key) } } }
+    .None
+}
+
+/// Whether it is the lead of this id or a member of its.
+priv fn Agent.is_of_run(a: Agent, lead: str) -> bool { if a.child is .Some(child) { child.id == lead || child.lead == .Some(lead.clone()) } else { false } }
+
+priv fn Agent.is_fork(a: Agent) -> bool { if a.child is .Some(child) { child.forked_from.is_some() } else { false } }
+
+/// Closes one that is not main, but for its row.
+pub fn Roster.shut(mut r: Roster, key: u64) {
+    let .Some(i) = r.at(key) else { return }
+    if i == 0 || r.agents[i].is_closed { return }
+    r.agents[i].is_closed = true
+    r.closes += 1
+    r.agents[i].standing = chord.telling.Standing {}
+    if r.agents[i].child is .Some(child) { if child.forked_from.is_none() {
+        r.closed.push(Gone { id: child.id.clone(), name: r.agents[i].name.clone(), lead: child.lead.clone(), is_lead: child.is_lead() })
+        if child.is_lead() { r.runs.push(r.agents[i].name.clone()) }
+    } }
+}
+
+pub fn Roster.is_closed(r: Roster, key: u64) -> bool { r.agents.any({ each => each.key == key && each.is_closed }) }
+
+/// Takes one out that is not main; main is shown where it was.
+pub fn Roster.close(mut r: Roster, key: u64) {
+    if key == r.main_key() { return }
+    r.shut(key)
+    r.agents.retain { each => each.key != key }
+    if r.front == key { r.front = r.main_key() }
+    if r.attended is .Some(rank) { if rank.key == key { r.attended = .None } }
+}
+
+/// Shows an agent, whose news are then seen.
+pub fn Roster.pick(mut r: Roster, key: u64) {
+    let .Some(i) = r.at(key) else { return }
+    r.front = key
+    r.attended = .None
+    r.agents[i].standing.shown()
+}
+
+/// Shows the next one down the list, or up; the last stays the last. False where that is above main.
+pub fn Roster.move_by(mut r: Roster, is_down: bool) -> bool {
+    let .Some(i) = r.at(r.front) else { return true }
+    if i == 0 && !is_down { return false }
+    r.pick(r.agents[if is_down { std.num.min(i + 1, r.agents.len() - 1) } else { i - 1 }].key)
+    true
+}
+
+/// A message between agents wants nobody.
+priv fn Agent.rank(a: Agent) -> Option<Rank> {
+    if a.standing.asking is .Some((_, since)) { return .Some(Rank { is_news: false, since, key: a.key }) }
+    let .Some(unseen) = a.standing.unseen else { return .None }
+    if unseen.of is .Message { .None } else { .Some(Rank { is_news: true, since: unseen.since, key: a.key }) }
+}
+
+priv fn Rank.is_before(a: Rank, b: Rank) -> bool {
+    if a.is_news != b.is_news { return b.is_news }
+    a.since < b.since || a.since == b.since && a.key < b.key
+}
+
+/// Those that want the person, in the order in which they do.
+priv fn Roster.ranked(r: Roster) -> Vec<Rank> {
+    let out: Vec<Rank> = []
+    for each in r.agents { if each.rank() is .Some(rank) { out.push(rank) } }
+    out.sort_by { a, b => if a.is_before(b) { .Less } else { .Greater } }
+    out
+}
+
+/// Their keys.
+pub fn Roster.wanting(r: Roster) -> Vec<u64> { [each.key for each in r.ranked()] }
+
+/// Shows the one that wants the person next after the one shown, and after the last the first again: pressed again it comes to each. From
+/// one picked by hand it goes to the longest that asks. False where no other wants the person.
+pub fn Roster.attend(mut r: Roster) -> bool {
+    let from = r.attended
+    let ranked = r.ranked()
+    let others = ranked.filter({ each => each.key != r.front })
+    if others.is_empty() { return false }
+    let next = others[0]
+    // `pick` forgets it, so it is of the one shown.
+    if from.is_none() { for each in ranked { if each.key == r.front { from = .Some(each) } } }
+    if r.attended.is_none() && !next.is_news { from = .None }
+    if from is .Some(last) { for each in others { if last.is_before(each) {
+        next = each
+        break
+    } } }
+    r.pick(next.key)
+    r.attended = .Some(next)
+    true
+}

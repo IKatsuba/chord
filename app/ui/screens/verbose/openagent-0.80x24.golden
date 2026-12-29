@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › play:agent hold
+
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+   ⎿  Read(lib/a.dart)
+      Bash(dart test)
+      Agent(Inside)
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+7:3-5 - - dim
+7:6-27 - - bold
+8:3-17 - - dim
+10:6-17 - - dim
+12:1-2 #47e7a5
+12:3-8 - - bold
+13:3-4 - - dim
+13:6-10 - - bold
+14:6-10 #ff6b80 - bold
+14:10-21 #ff6b80
+15:6-11 - - bold
+17:1-2 #d2ffe4
+17:2-4 #0a7470
+17:5-13 #47e7a5
+17:14-37 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-36 - - dim

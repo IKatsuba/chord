@@ -1,0 +1,82 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › say
+
+ ⏺ D╭──────────────────────────────────────────────────────────────────────╮
+    │ › Search commands                                                esc │
+ › s│                                                                      │
+    │ ── ↑ 48 more ─────────────────────────────────────────────────────── │
+ ⏺ D│ fake's commands                                                      │
+    │▌ Does the task of number 30                                 /task-30 │
+ › s│                                                                      │
+    │ Keys                                                                 │
+ ⏺ D│  Pick a code block                                          ctrl+x b │
+    │  Search prompts                                               ctrl+r │
+ › s│  Edit the prompt in $EDITOR                                   ctrl+g │
+    │  Paste an image                                               ctrl+v │
+ ⏺ D│  Toggle transcript details                                    ctrl+o │
+    │  Cycle permission mode                                     shift+tab │
+ › s│  Enter bash mode                                                   ! │
+    │  Scroll to the top                                              home │
+ ⏺ D│  Scroll to the bottom                                            end │
+    ╰──────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:4-76 #b1b9f9
+3:4-7 #b1b9f9
+3:8-74 - - dim
+3:75-76 #b1b9f9
+4:1-2 - - dim
+4:4-76 #b1b9f9
+5:4-5 #b1b9f9
+5:6-74 - - dim
+5:75-76 #b1b9f9
+6:4-5 #b1b9f9
+6:6-21 - - bold+dim
+6:75-76 #b1b9f9
+7:4-6 #b1b9f9
+7:7-33 #b1b9f9 - bold
+7:66-76 #b1b9f9
+8:1-2 - - dim
+8:4-76 #b1b9f9
+9:4-5 #b1b9f9
+9:6-10 - - bold+dim
+9:75-76 #b1b9f9
+10:4-5 #b1b9f9
+10:66-74 - - dim
+10:75-76 #b1b9f9
+11:4-5 #b1b9f9
+11:68-74 - - dim
+11:75-76 #b1b9f9
+12:1-2 - - dim
+12:4-5 #b1b9f9
+12:68-74 - - dim
+12:75-76 #b1b9f9
+13:4-5 #b1b9f9
+13:68-74 - - dim
+13:75-76 #b1b9f9
+14:4-5 #b1b9f9
+14:68-74 - - dim
+14:75-76 #b1b9f9
+15:4-5 #b1b9f9
+15:65-74 - - dim
+15:75-76 #b1b9f9
+16:1-2 - - dim
+16:4-5 #b1b9f9
+16:73-74 - - dim
+16:75-76 #b1b9f9
+17:4-5 #b1b9f9
+17:70-74 - - dim
+17:75-76 #b1b9f9
+18:4-5 #b1b9f9
+18:71-74 - - dim
+18:75-76 #b1b9f9
+19:4-76 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

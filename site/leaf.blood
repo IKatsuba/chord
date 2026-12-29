@@ -1,0 +1,128 @@
+/// A page as it is laid out for a width, and the small pages.
+namespace site
+
+/// The widest that running text gets.
+const PARAGRAPH: u64 = 90
+
+/// Some of its rows.
+@derive(Copy, Eq)
+struct Spread { at: u64, rows: u64 }
+
+/// A page from its top down. It is as wide as the window without the scrollbar's column.
+struct Leaf {
+    sheet: cellkit.Sheet = cellkit.Sheet {}
+    taps: Vec<Tap> = []
+    /// The row that comes next.
+    at: u64 = 0
+    margin: u64
+    /// The cells between the margins.
+    content: u64
+    /// The recording's plate: its first row and how many it takes.
+    plate: Option<Spread> = .None
+    /// chord's page has these: the plates of the live screens, and the rows of the index.
+    plates: Vec<Plate> = []
+    flows: Vec<Spread> = []
+    /// The places of the install page.
+    places: Vec<Spread> = []
+}
+
+/// For a window of `cols` columns.
+fn Leaf.new(cols: u64) -> Leaf {
+    let margin: u64 = if cols < NARROW { 2 } else { 4 }
+    Leaf { margin, content: std.num.max(cols.saturating_sub(1 + 2 * margin), 1) }
+}
+
+fn Leaf.gap(mut l: Leaf, rows: u64 = 1) { l.at += rows }
+
+/// Puts rows `x` cells after the margin.
+fn Leaf.put(mut l: Leaf, move rows: cellkit.Rows, x: u64 = 0) {
+    let at = l.at
+    l.at += rows.len()
+    l.sheet.put(move rows, l.margin + x, at, l.content.saturating_sub(x))
+}
+
+/// Puts rows from the window's edge, over the margins.
+fn Leaf.wide(mut l: Leaf, move rows: cellkit.Rows, width: u64) {
+    let at = l.at
+    l.at += rows.len()
+    l.sheet.put(move rows, 0, at, width)
+}
+
+/// One row, cut where it is too long.
+fn Leaf.say(mut l: Leaf, text: str, style: tui.Style = tui.Style {}) {
+    let rows = cellkit.Rows {}
+    rows.text(cellkit.Styled.of(text, style).first_line(), l.content, .{}, .{}, .{ wrap: .None })
+    l.put(move rows)
+}
+
+fn Leaf.paragraph(mut l: Leaf, text: str, x: u64 = 0) {
+    let rows = cellkit.Rows {}
+    rows.text(cellkit.Styled.of(text), std.num.min(l.content - x, PARAGRAPH))
+    l.put(move rows, x)
+}
+
+fn Leaf.line(mut l: Leaf, line: Line, x: u64 = 0) {
+    for tap in line.taps { l.taps.push(Tap { x: l.margin + x + tap.x, y: l.at, ..tap }) }
+    let rows = cellkit.Rows {}
+    line.end(mut rows)
+    l.put(move rows, x)
+}
+
+/// How a word and its full stop are drawn in `width` cells: as large as they go, of the large sizes also in two lines, the first the longer.
+fn giant(word: str, width: u64) -> (cellkit.Display, Vec<str>) {
+    let half = word.len() / 2 + 1
+    let whole: Vec<str> = ["$word."]
+    let halves: Vec<str> = [word[..half].clone(), "${word[half..]}."]
+    for (size, lines) in [(cellkit.Display.Huge, whole.clone()), (.Large, whole.clone()), (.Large, halves.clone()), (.Half, move whole)] {
+        if lines.all({ line => size.width(line) <= width }) { return (size, lines.clone()) }
+    }
+    (.Half, move halves)
+}
+
+/// The word in capitals, one letter a byte.
+fn Leaf.giant(mut l: Leaf, word: str) {
+    let (size, lines) = giant(word, l.content)
+    for i in 0..lines.len() {
+        if i > 0 { l.gap() }
+        let line = lines[i].clone()
+        let text = cellkit.Styled.of(line[..line.len() - 1])
+        text.push(line[line.len() - 1..], if line.ends_with(".") { accent() } else { tui.Style {} })
+        let rows = cellkit.Rows {}
+        rows.display(text, size)
+        l.put(move rows)
+    }
+}
+
+fn Site.leaf(s: Site, cols: u64, heights: Vec<u64>) -> Leaf {
+    let l = Leaf.new(cols)
+    l.gap(2)
+    match s.route {
+        .Home => l.home(cols, s.film, s.focus == .Film),
+        .App => l.chord(s, cols, heights),
+        .Recording(name) => l.recording(s.film, name, cols),
+        .Install => l.install(s),
+        .Lost(path) => l.lost(path),
+    }
+    l
+}
+
+priv fn Leaf.lost(mut l: Leaf, path: str) {
+    let size = if cellkit.Display.Huge.width("404") <= l.content { cellkit.Display.Huge } else { cellkit.Display.Large }
+    let rows = cellkit.Rows {}
+    rows.display(cellkit.Styled.of("404", accent()), size)
+    l.put(move rows)
+    l.gap()
+    l.say("PAGE NOT FOUND.", strong())
+    // A path that has no room does not look like the whole of it.
+    let asked = cellkit.Rows {}
+    asked.text(cellkit.Styled.of(path).first_line(), l.content, .{}, .{}, .{ wrap: .None, cut: .End })
+    l.put(move asked)
+    l.way_home()
+}
+
+priv fn Leaf.way_home(mut l: Leaf) {
+    l.gap(2)
+    let line = Line {}
+    line.button("HOME", "enter", .Home, true)
+    l.line(line)
+}

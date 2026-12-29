@@ -1,0 +1,203 @@
+/// A team in the window: its rows in the list and who its agents are called. docs/design/CHD-696.md, 6.
+namespace chord.ui
+
+priv fn Hand.moves(mut h: Hand, keys: str) {
+    h.w.focus_list(true)
+    h.reads(keys)
+    h.frame()
+}
+
+test "teams: members stand under their lead, and a team whose agent is not in front folds where the list is too long" {
+    let h = team()?
+    for line in ["  docs    team · codex", "  ├─ ann  codex", "  └─ bob  codex", "  eve     codex"] { assert h.shows(line) }
+    // At 24 rows the list has four, and there are five.
+    h.resized(100, 24)
+    assert h.shows("team · codex · 3 agents") && !h.shows("├─") && !h.shows("bob")
+    h.moves("\x1b[B")
+    assert h.w.key == 2 && h.shows("├─ ann") && !h.shows("3 agents")
+    h.reads("\x1b[B")
+    assert h.w.key == 3
+    // The one that is left folds, and the way back to it goes over its lead.
+    h.reads("\x1b[B")
+    h.reads("\x1b[B")
+    assert h.w.key == 5 && h.shows("3 agents") && !h.shows("├─")
+    h.reads("\x1b[A")
+    assert h.w.key == 2 && h.shows("├─ ann")
+}
+
+test "teams: a folded team says what the most pressing of its agents does, by whose name" {
+    let h = team()?
+    h.goes_to(4)
+    h.reads("go\r")
+    h.goes_to(1)
+    h.resized(100, 24)
+    assert h.shows("3 agents") && h.shows("✻ bob: working ")
+}
+
+test "teams: a member is named with its run on its prompt, in its first row and in a notification, and in a sentence only beside a namesake" {
+    let h = team()?
+    h.goes_to(2)
+    assert h.shows("╭─ docs ──") && h.shows("docs · team · codex") && h.shows("opened by @main ")
+    h.goes_to(3)
+    assert h.shows("╭─ ann · docs ──") && h.shows("· docs's member · opened by @docs ")
+    h.goes_to(5)
+    assert h.shows("╭─ eve ──") && h.shows("opened by main ")
+    let agents = h.w.app.teller.roster.agents
+    assert chord.roster.notified_name(agents, 2) == "ann (docs)" && chord.roster.told_name(agents, 2) == "ann"
+}
+
+priv fn part(text: str, member: Option<str>) -> chord.transcript.Body { .TeamPart { part: chord.record.TeamPart { team: "docs", member: member.clone(), text: text.clone() } } }
+
+test "teams: what a lead or member was told of its team is one dim row, and under it once that is open; the row cannot be selected, what is under it can" {
+    let look = Look {}
+    // The first row is the gap above.
+    let shut = entry_drawn(part("one", .Some("ann")), look, 80, "codex", false, [], "ctrl+o")
+    assert shut.rows.len() == 2 && shut.copied(80).is_empty()
+    let open = entry_drawn(part("one\ntwo three", .None), look, 80, "codex", true, [], "ctrl+o")
+    assert open.rows.len() == 4 && open.copied(80) == "one\ntwo three"
+    let h = team()?
+    h.goes_to(3)
+    h.w.app.sessions[h.w.here()].transcript.append("t", part("one\ntwo", .Some("ann")))
+    h.w.app.sessions[h.w.here()].transcript.append("t", part("one", .None))
+    h.frame()
+    assert h.shows("⏺ docs's instructions for ann · 2 lines (ctrl+o to expand)") && h.shows("⏺ docs's instructions for the lead · 1 line (ctrl+o to expand)") && !h.shows("  two")
+    h.reads("\x0f")
+    assert h.shows("⏺ docs's instructions for ann · 2 lines") && !h.shows("to expand") && h.shows("  two")
+}
+
+test "teams: @@ offers each agent those it reaches, main no member, a lead its members, a member its lead and the others" {
+    let h = team()?
+    let reached: Vec<(u64, Vec<str>)> = [(1, ["docs", "eve"]), (2, ["main", "ann", "bob"]), (3, ["docs", "bob"]), (4, ["docs", "ann"]), (5, ["main"])]
+    for (key, names) in reached {
+        h.goes_to(key)
+        h.reads("@@")
+        assert h.w.files.found == names
+    }
+}
+
+/// One of the agents of the test below: what is typed for it, the number of its next prompt, and whether it works.
+struct Typing { draft: str = "", call: u64 = 2, works: bool = false }
+
+test "teams: over two runs with members of the same names each draft, prompt and answer is the front agent's alone, whatever comes meanwhile" {
+    let (prompts, answers, changes): (u64, u64, u64) = (0, 0, 0)
+    for seed in 1..=6u64 {
+        let h = team()?
+        h.joins("docs 2", .Some(of_docs(.None, "docs 2")), "id-2")?
+        for name in ["ann", "bob"] { h.joins(name, .Some(of_docs(.Some("id-2"), name)), "id-2-$name")? }
+        assert [each.name.clone() for each in h.w.app.teller.roster.agents if each.name == "ann" || each.name == "bob"].len() == 4
+        h.sent_to = []
+        let all: Vec<Typing> = [Typing {} for _ in 0..8u64]
+        let front: u64 = 1
+        h.goes_to(1)
+        let n = seed * 7919
+        for step in 0..90u64 {
+            n = (n * 48271) % 2147483647
+            let whom = 1 + n / 8 % 8
+            let mine = front - 1
+            let due = ""
+            match n % 8 {
+                0 | 1 | 2 => {
+                    h.reads("w$step.")
+                    all[mine].draft.push("w$step.")
+                },
+                3 | 4 => {
+                    h.goes_to(whom)
+                    changes += 1
+                    front = whom
+                },
+                5 => if !all[mine].draft.is_empty() && !all[mine].works {
+                    due = "$front ${all[mine].draft}"
+                    h.reads("\r")
+                    all[mine].draft = ""
+                    all[mine].works = true
+                    prompts += 1
+                },
+                6 => if all[whom - 1].works {
+                    h.is(whom)
+                    h.ends(all[whom - 1].call)
+                    all[whom - 1].call += 1
+                    all[whom - 1].works = false
+                },
+                // It asks behind the front, which hears nothing of it, and is answered once it is there itself.
+                _ => if all[whom - 1].works {
+                    h.is(whom)
+                    h.asks_now(100 + step, "Q$step", YES_NO, "s")
+                    if whom != front {
+                        assert h.draft() == all[mine].draft && !h.sent_to.any({ each => each.1.contains("\"result\"") })
+                        h.goes_to(whom)
+                        front = whom
+                    }
+                    h.pass(REST_MS)
+                    h.reads("1")
+                    assert ["$proc ${line.contains("\"id\":${100 + step},")}" for (proc, line) in h.sent_to if line.contains("\"result\"")] == ["$whom true"]
+                    answers += 1
+                },
+            }
+            assert h.sent_each() == due && h.w.key == front && h.draft() == all[front - 1].draft
+        }
+        for key in 1..=8u64 {
+            h.goes_to(key)
+            assert h.draft() == all[key - 1].draft
+        }
+    }
+    assert prompts >= 20 && answers >= 10 && changes >= 100
+}
+
+test "teams: a name that two members have is drawn in the colour of the one that is last in the list" {
+    let tints: Vec<Tint> = [Tint { name: "ann", colour: 1 }, Tint { name: "bob", colour: 2 }, Tint { name: "ann", colour: 5 }]
+    assert tint_of(tints, "ann") == .Some(5) && tint_of(tints, "bob") == .Some(2) && tint_of(tints, "eve").is_none()
+}
+
+test "teams: what stays of a member is named with its run also without its lead's row" {
+    let h = team()?
+    h.goes_to(4)
+    h.reads("for bob")
+    h.goes_to(1)
+    assert h.calls_tool(.CloseAgent { to: "docs" }) == "{\"closed\":\"docs\"}"
+    h.goes_to(4)
+    assert h.draft() == "for bob" && !h.w.app.teller.roster.agents.any({ each => each.name == "docs" }) && h.shows("╭─ bob · docs ──") && h.shows("· docs's member · ")
+}
+
+test "teams: a background task of a member is its by its name alone, in its colour" {
+    let h = team()?
+    h.goes_to(3)
+    h.is(3)
+    h.reads("go\r")
+    h.has_worker("w", "Look around")
+    assert h.w.running.len() == 1 && h.w.running[0].owner is .Some(owner) && owner.name == "ann" && owner.colour == 1
+}
+
+priv fn Hand.has_spent(mut h: Hand, key: u64, dollars: str) {
+    h.goes_to(key)
+    h.is(key)
+    h.reads("go\r")
+    h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":$dollars,\"currency\":\"USD\"}}")
+    // The third request of each: it was set up and opened by the first two.
+    h.ends(2)
+}
+
+test "teams: /cost has one row for a run, with what is closed of it, behind main's other agents, and one that is over behind all" {
+    let h = team()?
+    h.has_spent(2, "0.12")
+    h.has_spent(3, "0.03")
+    h.goes_to(1)
+    h.is(1)
+    h.reads("/cost\r")
+    assert h.shows("docs               $0.1500       —  team run: lead $0.1200 · ann $0.0300 · bob not reported")
+    // The agent of these tests gives every session one id.
+    for key in 2u64..=5 { h.w.app.sessions[h.w.app.place(key)].id = "s$key" }
+    assert h.calls_tool(.CloseAgent { to: "docs" }) == "{\"closed\":\"docs\"}"
+    assert [each.name.clone() for each in h.w.app.spent()] == ["", "eve", "lead", "ann", "bob"]
+    for proc in [4u64, 3, 2] { let _ = h.hears([.Gone { proc, exit: .Code { code: 0 }, words: .{} }]) }
+    // Inside a run that is over the order is not settled, as in the Dart app.
+    let names = [each.name.clone() for each in h.w.app.spent()]
+    assert names.slice(0, 2) == ["", "eve"] && names.len() == 5
+    h.reads("/cost\r")
+    // Its row alone, over the lines that it takes: the report before it has the same figures.
+    let screen = h.screen()
+    let start = screen.find("team run, ended: ") ?? screen.len()
+    let end = screen.find_from("Total", start) ?? screen.len()
+    let row = ""
+    for each in screen[start..end].lines() { row.push("${each.trim()} ") }
+    for each in ["bob not reported", "ann $0.0300", "lead $0.1200"] { assert row.contains(each) }
+}

@@ -1,0 +1,83 @@
+namespace chord.ui
+
+/// Use the fixture clock and a rebound rejection without bypassing the guard.
+priv fn guard_window(normal: bool) -> Hand {
+    let h = hand(80, 24)
+    let r = read_keys(r#"{"bindings":[{"context":"Confirmation","bindings":{"z":"confirm:no","ctrl+k 2":"confirm:no"}}]}"#)
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), "")
+    h.w.start_vim()
+    h.reads("go\r")
+    if normal { h.reads(ESC) }
+    h.pass(1_000)
+    assert h.w.is_normal() == normal
+    h
+}
+
+/// Each read advances the clock by one millisecond.
+test "permission clock: vim and rebound keys keep the exact visibility and repeat limits across two requests" {
+    for normal in [true, false] {
+        for key in ["1", "\r"] {
+            for gap in [299u64, 300] {
+                let h = guard_window(normal)
+                h.asks_now(7, "First")
+                h.pass(gap - 1)
+                h.reads(key)
+                assert h.answers() == if gap == 300 { "7 \"y\"" } else { "" }
+            }
+            for gap in [699u64, 700] {
+                let h = guard_window(normal)
+                h.asks_now(7, "First")
+                h.asks_now(8, "Second")
+                h.pass(299)
+                h.reads(key)
+                assert h.answers() == "7 \"y\"" && h.shows("Second")
+                h.pass(gap - 1)
+                h.reads(key)
+                assert h.answers() == if gap == 700 { "8 \"y\"" } else { "" }
+            }
+        }
+        let h = guard_window(normal)
+        h.asks_now(7, "Run")
+        h.reads("z")
+        assert h.answers() == "7 \"n\""
+        h.asks_now(8, "Run again")
+        h.reads("\u{b}2")
+        assert h.answers() == "8 \"n\""
+    }
+}
+
+test "permission clock: a second 5 with no matching option consumes the first Enter in either vim mode" {
+    for normal in [true, false] {
+        for gap in [699u64, 700] {
+            let h = guard_window(normal)
+            h.reads("5")
+            let draft = h.draft()
+            h.asks_now(7, "Run")
+            h.pass(gap - 1)
+            h.reads("5")
+            assert h.answers().is_empty() && h.draft() == draft
+            h.pass(699)
+            h.reads("\r")
+            assert h.answers().is_empty() && h.shows("Run")
+            h.pass(699)
+            h.reads("\r")
+            assert h.answers() == "7 \"y\"" && h.draft() == draft
+        }
+    }
+}
+
+test "permission clock: a draft digit guards a different option for exactly 700 ms in both vim modes" {
+    for normal in [true, false] {
+        for gap in [699u64, 700] {
+            let h = guard_window(normal)
+            h.reads("5")
+            let draft = h.draft()
+            h.asks_now(7, "Run")
+            h.pass(gap - 1)
+            h.reads("2")
+            assert h.answers() == if gap == 700 { "7 \"n\"" } else { "" }
+            assert h.draft() == draft
+        }
+    }
+}

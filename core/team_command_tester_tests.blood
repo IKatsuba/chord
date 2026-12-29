@@ -1,0 +1,15 @@
+namespace chord.teams
+
+test "typed teams: separators belong to the command while the job retains its own spacing and tags" {
+    let places = chord.client.places()
+    let job = "測試  👩‍💻\n\"</message>\"\t<team>e\u{301}</team>"
+    for gap in [" ", "\t ", "\r\n", "\u{A0}", "\u{2028}", "\u{FEFF}", "\u{3000}"] {
+        assert read_command("${gap}run${gap}docs$gap$job$gap", places) == .Run { name: "docs", job: job.clone() }
+        assert read_command("new$gap$job$gap", places) == .New { words: job.clone() }
+        assert read_command("stop${gap}docs$gap${gap}2$gap", places) == .Stop { name: "docs 2" }
+        assert read_command("show${gap}docs${gap}2", places) == .Show { name: "docs" }
+        assert read_command("list$gap$job", places) == .List
+    }
+    assert ran_note("docs", "docs 2", job) == "The person handed team docs this job: \"$job\". Its lead is @docs 2 and reports to you; send_message reaches it."
+    assert stopped_words("docs 2", ["reader"], places) == "Stopped docs 2: its lead and reader are closed · chord with each agent's name and -r lists them"
+}

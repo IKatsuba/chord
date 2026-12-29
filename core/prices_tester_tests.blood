@@ -1,0 +1,40 @@
+namespace chord.prices
+
+// Dart's turnCost and contextFrom on 2026-12-24.
+const TEST_DAY: i64 = 1_798_070_400_000
+
+test "the total can include either the cache or thoughts in the ordinary counts independently" {
+    let costs = ["0.000529", "0.0006889999999999999", "0.000629", "0.000789"]
+    let totals: Vec<i64> = [110, 118, 135, 143]
+    for i in 0..totals.len() {
+        let n = totals[i]
+        let counts: Vec<(chord.session.Tokens, chord.json.Number)> = [
+            (.Input, .Whole { n: 100 }), (.Output, .Whole { n: 10 }),
+            (.CachedRead, .Whole { n: 20 }), (.CachedWrite, .Whole { n: 5 }),
+            (.Thought, .Whole { n: 8 }), (.Total, .Whole { n }),
+        ]
+        assert context_from(counts).shown() == "$n"
+        let cost = turn_cost("openrouter/claude-opus-5-6[1m]", counts, TEST_DAY) ?? -1.0
+        assert "$cost" == costs[i]
+    }
+}
+
+test "one extra cached token crosses the tier while fresh input stays at nine" {
+    let counts: Vec<(chord.session.Tokens, chord.json.Number)> = [
+        (.Input, .Whole { n: 9 }), (.Output, .Whole { n: 7 }), (.CachedRead, .Whole { n: 271991 }),
+    ]
+    assert turn_cost("gpt-6.3-astra", counts, TEST_DAY) == .Some(0.10914840000000002)
+    counts[2] = (.CachedRead, .Whole { n: 271992 })
+    assert turn_cost("gpt-6.3-astra", counts, TEST_DAY) == .Some(0.2181576)
+}
+
+test "a middle path component alone does not give a model its price or window" {
+    let name = "openrouter/claude-opus-5-6/high"
+    assert context_window(name) == .None
+    assert turn_cost(name, [(.Input, .Whole { n: 1 })], TEST_DAY) == .None
+}
+
+test "whole context sums wrap as Dart integers and fractional sums stay real" {
+    assert context_from([(.Input, .Whole { n: 9223372036854775807 }), (.Output, .Whole { n: 1 })]).shown() == "-9223372036854775808"
+    assert context_from([(.Input, .Whole { n: 1 }), (.Thought, .Real { x: 0.5 })]).shown() == "1.5"
+}

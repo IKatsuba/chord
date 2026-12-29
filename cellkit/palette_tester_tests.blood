@@ -1,0 +1,28 @@
+namespace cellkit
+
+test "palette: search across both columns keeps identical entries distinct through a resize" {
+    let p = Palette.new([
+        EntryGroup { label: "Suggested", entries: [Entry { label: "Switch model", aside: "/model" }] },
+        EntryGroup { label: "Agent", entries: [
+            Entry { label: "Review changes", aside: "/review", refusal: "needs an empty prompt" },
+            Entry { label: "Review changes", aside: "/review" },
+        ] },
+    ])
+    p.fit(palette_box(120, 40))
+    p.insert("rev/re")
+    assert p.act(.Lit).is_none()
+    let _ = p.act(.Down)
+    for (w, h) in [(39u64, 11u64), (40, 12), (80, 24)] {
+        p.fit(palette_box(w, h))
+        p.edit(.Start)
+        p.edit(.End)
+        assert p.act(.Lit) == .Some((1, 1))
+    }
+    p.edit(.Back)
+    assert p.act(.Lit).is_none()
+    p.edit(.ToStart)
+    p.insert("Suggested")
+    assert p.act(.Lit).is_none()
+    p.edit(.Word)
+    assert p.act(.Lit) == .Some((0, 0))
+}

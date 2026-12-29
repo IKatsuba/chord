@@ -1,0 +1,20 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Working… (0s · esc
+ › prompt 1
+ › … +4 more
+
+╭──────────────────────╮
+│ › prompt 5           │
+╰──────────────────────╯
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-13 #47e7a5
+1:14-23 - - dim
+2:1-11 - - dim
+3:1-12 - - dim
+5:0-24 p244
+6:0-1 p244
+6:23-24 p244
+7:0-24 p244

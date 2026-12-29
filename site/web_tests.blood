@@ -1,0 +1,28 @@
+/// The calls of the page, natively: a program is kept behind its number, and its bytes go into memory of the page's.
+namespace site
+
+test "web: a program behind its number is typed to, turned and emptied" {
+    let at = site_new("/", "/install", 80, 24)
+    assert site_turn(at, 5.0, 1000.0) == -1.0
+    let first = [0u8; 4096]
+    let n = site_waiting(at).to_u64()
+    assert n > 0 && n <= 4096
+    site_take(at, mut first)
+    assert first[0] == 'w' && site_waiting(at) == 0
+    site_type(at, "\u{1b}")
+    assert site_turn(at, 100.7, 1100.0) == 30.0
+    let _ = site_turn(at, 130.0, 1130.0)
+    let all = [0u8; 4096]
+    let n = site_waiting(at).to_u64()
+    site_take(at, mut all)
+    assert std.text.from_utf8_lossy(all[..n]).contains("p\u{1}\0\0\0/t")
+    site_went(at, "/nowhere")
+    site_resize(at, 40, 10)
+    site_fetched(at, "edit.json", [], false)
+    // No copy was asked for.
+    site_copied(at, true)
+    let _ = site_turn(at, 200.0, 1200.0)
+    let n = site_waiting(at).to_u64()
+    site_take(at, mut all)
+    assert std.text.from_utf8_lossy(all[..n]).contains("not found · chord")
+}

@@ -1,0 +1,85 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › say
+
+ ⏺ D╭──────────────────────────────────────────────────────────────────────╮
+    │ › top                                                            esc │
+ › s│                                                                      │
+    │▌ Scroll to the top                                              home │
+ ⏺ D│  Answer data questions -- from quick lookups to full…  /data:analyze │
+    │  Toggle transcript details                                    ctrl+o │
+ › s│  Edit the prompt in $EDITOR                                   ctrl+g │
+    │  Complete a security review of the pending changes… /security-review │
+ ⏺ D│  Run a prompt or slash command on a recurring interval         /loop │
+    │  Free up context by summarizing the conversation so far     /compact │
+ › s│  Review the changed code for reuse, simplification and ef… /simplify │
+    ╰──────────────────────────────────────────────────────────────────────╯
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:4-76 #b1b9f9
+3:4-7 #b1b9f9
+3:71-74 - - dim
+3:75-76 #b1b9f9
+4:1-2 - - dim
+4:4-76 #b1b9f9
+5:4-6 #b1b9f9
+5:7-24 #b1b9f9 - bold
+5:70-76 #b1b9f9
+6:4-5 #b1b9f9
+6:61-74 - - dim
+6:75-76 #b1b9f9
+7:4-5 #b1b9f9
+7:7-9 - - bold
+7:22-23 - - bold
+7:68-74 - - dim
+7:75-76 #b1b9f9
+8:1-2 - - dim
+8:4-5 #b1b9f9
+8:12-13 - - bold
+8:18-19 - - bold
+8:20-21 - - bold
+8:68-74 - - dim
+8:75-76 #b1b9f9
+9:4-5 #b1b9f9
+9:24-25 - - bold
+9:34-35 - - bold
+9:41-42 - - bold
+9:58-74 - - dim
+9:75-76 #b1b9f9
+10:4-5 #b1b9f9
+10:54-55 - - bold
+10:69-71 - - dim
+10:71-72 - - bold+dim
+10:72-73 - - dim
+10:73-74 - - bold+dim
+10:75-76 #b1b9f9
+11:4-5 #b1b9f9
+11:38-39 - - bold
+11:43-44 - - bold
+11:66-70 - - dim
+11:70-71 - - bold+dim
+11:71-74 - - dim
+11:75-76 #b1b9f9
+12:1-2 - - dim
+12:4-5 #b1b9f9
+12:14-15 - - bold
+12:32-33 - - bold
+12:45-46 - - bold
+12:65-74 - - dim
+12:75-76 #b1b9f9
+13:4-76 #b1b9f9
+16:1-2 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,479 @@
+/// A text of several lines to write in. Its places are bytes of the text, always between two graphemes.
+namespace cellkit
+
+/// One row of it: `text[from..to]`. The next row goes on with the line where it starts at this one's `to`.
+@derive(Copy, Eq)
+pub struct AreaRow { pub from: u64, pub to: u64 }
+
+/// Where the caret goes, or up to where something is deleted. A row is what is drawn; a line ends at a line feed.
+@derive(Copy, Eq, Show)
+pub enum Move { Left, Right, Up, Down, WordLeft, WordRight, RowStart, RowEnd, LineStart, LineEnd, Start, End }
+
+/// An edit that can be taken back: at `at` went `gone` and came `came`, and the caret goes to `caret`.
+priv struct Edit { at: u64, gone: str, came: str, caret: u64 }
+
+/// Edits that can be taken back.
+priv const EDITS: u64 = 100
+
+pub struct Area {
+    priv text: str = ""
+    priv caret: u64 = 0
+    /// The end of the selection that stays; at the caret nothing is selected.
+    priv anchor: u64 = 0
+    /// The cell Up and Down keep to while they follow each other.
+    priv goal: Option<u64> = .None
+    priv undone: Vec<Edit> = []
+    priv done: Vec<Edit> = []
+    /// Whether edits are one step back until the group ends, and whether it has one.
+    priv is_group: bool = false
+    priv has_step: bool = false
+    priv width: u64 = 0
+    priv most: u64 = 0
+    priv top: u64 = 0
+    /// The rows of the text at this width, unless it has changed since.
+    priv rows: Vec<AreaRow> = []
+    priv is_laid: bool = false
+}
+
+pub fn Area.new(text: str = "") -> Area {
+    let a = Area {}
+    a.set(text)
+    a
+}
+
+/// Another text, the caret at its end. No edit before it can be taken back. A group that has begun goes on, and if there was an
+/// edit in it, what follows in it cannot be taken back either, as in the Dart app.
+pub fn Area.set(mut a: Area, text: str) {
+    a.text = fed(text)
+    a.caret = a.text.len()
+    a.anchor = a.caret
+    a.goal = .None
+    a.done.clear()
+    a.undone.clear()
+    a.is_laid = false
+}
+
+/// `text` with a line feed for each CR LF and CR. Nothing else goes: an escape sequence that is pasted is sent.
+priv fn fed(text: str) -> str { if text.contains("\r") { text.replace("\r\n", "\n").replace("\r", "\n") } else { text.clone() } }
+
+pub fn Area.text(a: Area) -> str { a.text.clone() }
+
+pub fn Area.is_empty(a: Area) -> bool { a.text.is_empty() }
+
+pub fn Area.caret(a: Area) -> u64 { a.caret }
+
+/// What is selected.
+pub fn Area.range(a: Area) -> Range { Range { from: std.num.min(a.anchor, a.caret), to: std.num.max(a.anchor, a.caret) } }
+
+/// Puts the caret at `at`, or before the grapheme that holds it. With `select` the other end of the selection stays.
+pub fn Area.place(mut a: Area, at: u64, select: bool = false) {
+    a.goal = .None
+    a.caret = if at >= a.text.len() { a.text.len() } else { cells.grapheme_start(a.text, at + 1) }
+    if !select { a.anchor = a.caret }
+}
+
+/// Puts `with` for `text[from..to]`, the caret after it, and nothing is selected.
+priv fn Area.splice(mut a: Area, from: u64, to: u64, with: str) {
+    a.text = "${a.text[..from]}$with${a.text[to..]}"
+    // What came can join what stands beside it.
+    let at = from + with.len()
+    a.caret = if at == 0 { 0 } else { cells.grapheme_end(a.text, cells.grapheme_start(a.text, at)) }
+    a.anchor = a.caret
+    a.goal = .None
+    a.is_laid = false
+}
+
+/// An edit of the person's; false when it changes nothing.
+priv fn Area.edit(mut a: Area, from: u64, to: u64, with: str) -> bool {
+    let gone = a.text[from..to].clone()
+    let is_same = gone == with
+    if !is_same {
+        if !a.is_group || !a.has_step {
+            if a.done.len() == EDITS { let _ = a.done.try_remove(0) }
+            a.done.push(Edit { at: from, gone, came: with.clone(), caret: a.caret })
+        } else if (try a.done.pop()).ok() is .Some(e) { a.done.push(e.then(a.text, from, to, with)) }
+        a.has_step = a.is_group
+        a.undone.clear()
+    }
+    a.splice(from, to, with)
+    !is_same
+}
+
+/// This edit and one after it as one: that one put `with` for `text[from..to]`, where `text` is what this one left.
+priv fn Edit.then(e: Edit, text: str, from: u64, to: u64, with: str) -> Edit {
+    let end = e.at + e.came.len()
+    let (first, last) = (std.num.min(e.at, from), std.num.max(end, to))
+    Edit { at: first, gone: "${text[first..e.at]}${e.gone}${text[end..last]}", came: "${text[first..from]}$with${text[to..last]}", caret: e.caret }
+}
+
+/// Edits from here on are one step back, up to `end_group`, `undo` or `redo`.
+pub fn Area.begin_group(mut a: Area) {
+    a.is_group = true
+    a.has_step = false
+}
+
+pub fn Area.end_group(mut a: Area) { a.is_group = false }
+
+/// Another text with the caret at `caret`, as one edit that can be taken back. The view does not move before the next key or frame, so of
+/// several texts put in one after another only the last one moves it, as in the Dart app.
+pub fn Area.replace(mut a: Area, text: str, caret: u64) {
+    let now = fed(text)
+    if now != a.text {
+        let most = std.num.min(now.len(), a.text.len())
+        let from: u64 = 0
+        while from < most && now.byte(from) == a.text.byte(from) { from += 1 }
+        from = a.text.floor_char_boundary(from)
+        let kept: u64 = 0
+        while kept < most - from && now.byte(now.len() - 1 - kept) == a.text.byte(a.text.len() - 1 - kept) { kept += 1 }
+        while !a.text.is_char_boundary(a.text.len() - kept) { kept -= 1 }
+        let _ = a.edit(from, a.text.len() - kept, now[from..now.len() - kept].clone())
+    }
+    a.place(caret)
+}
+
+/// Puts `text` in the place of what is selected.
+pub fn Area.insert(mut a: Area, text: str) -> bool {
+    a.settle()
+    a.goal = .None
+    let came = fed(text)
+    if came.is_empty() { return false }
+    let r = a.range()
+    a.edit(r.from, r.to, came)
+}
+
+/// A line feed at the caret. What was selected stays, and is not selected any more.
+pub fn Area.newline(mut a: Area) {
+    a.anchor = a.caret
+    let _ = a.insert("\n")
+}
+
+/// Makes a line feed of a `\` right before the caret; false, and nothing changes, when there is none.
+pub fn Area.continue_line(mut a: Area) -> bool {
+    a.settle()
+    a.goal = .None
+    if a.caret == 0 || a.text.byte(a.caret - 1) != '\\' || cells.grapheme_start(a.text, a.caret) != a.caret - 1 { return false }
+    a.edit(a.caret - 1, a.caret, "\n")
+}
+
+/// Deletes what is selected, else from the caret to where `by` leads. To `LineStart` and `LineEnd` it is from the caret
+/// whatever is selected; to `LineEnd` the line feed stays.
+pub fn Area.delete(mut a: Area, by: Move) -> bool {
+    a.settle()
+    a.goal = .None
+    let r = a.range()
+    if by == .LineEnd { r = Range { from: a.caret, to: line_end(a.text, a.caret) } } else if by == .LineStart || r.is_empty() {
+        let to = a.target(by)
+        r = Range { from: std.num.min(a.caret, to), to: std.num.max(a.caret, to) }
+    }
+    !r.is_empty() && a.edit(r.from, r.to, "")
+}
+
+/// Deletes the caret's line and its line feed; of the last line the one before it.
+pub fn Area.delete_line(mut a: Area) -> bool {
+    a.settle()
+    a.goal = .None
+    a.anchor = a.caret
+    let from = line_start(a.text, a.caret)
+    let to = line_end(a.text, a.caret)
+    if to < a.text.len() { to += 1 } else if from > 0 { from -= 1 }
+    from < to && a.edit(from, to, "")
+}
+
+/// Takes the last edit back, the caret where it was before it. Nothing is selected after it, also when there is none.
+pub fn Area.undo(mut a: Area) -> bool {
+    a.settle()
+    a.goal = .None
+    a.anchor = a.caret
+    a.is_group = false
+    let .Some(e) = (try a.done.pop()).ok() else { return false }
+    let now = a.caret
+    a.splice(e.at, e.at + e.came.len(), e.gone)
+    a.place(e.caret)
+    a.undone.push(Edit { at: e.at, gone: e.gone, came: e.came, caret: now })
+    true
+}
+
+/// Makes the last edit taken back again, the caret where it was when it was taken back.
+pub fn Area.redo(mut a: Area) -> bool {
+    a.settle()
+    a.goal = .None
+    a.anchor = a.caret
+    a.is_group = false
+    let .Some(e) = (try a.undone.pop()).ok() else { return false }
+    let now = a.caret
+    a.splice(e.at, e.at + e.gone.len(), e.came)
+    a.place(e.caret)
+    a.done.push(Edit { at: e.at, gone: e.gone, came: e.came, caret: now })
+    true
+}
+
+/// Moves the caret; with `select` the other end of the selection stays. Without, and with something selected, it goes to
+/// the selection's start or end, and only Up and Down go on from the caret. False when Up or Down has no row to go to.
+pub fn Area.go(mut a: Area, by: Move, select: bool = false) -> bool {
+    a.settle()
+    if by == .Up || by == .Down { return a.climb(by == .Up, select) }
+    a.goal = .None
+    let r = a.range()
+    let is_back = by == .Left || by == .WordLeft || by == .RowStart || by == .LineStart || by == .Start
+    a.caret = if select || r.is_empty() { a.target(by) } else if is_back { r.from } else { r.to }
+    if !select { a.anchor = a.caret }
+    true
+}
+
+/// Whether the caret is on the first row, or the last: Up, or Down, has no row to go to.
+pub fn Area.is_at_edge(mut a: Area, is_up: bool) -> bool {
+    a.settle()
+    let row = row_of(a.rows, a.caret)
+    if is_up { row == 0 } else { row + 1 == a.rows.len() }
+}
+
+priv fn Area.climb(mut a: Area, is_up: bool, select: bool) -> bool {
+    // Nothing is shown, so nothing is at an edge.
+    if a.height() == 0 { return true }
+    let row = row_of(a.rows, a.caret)
+    if if is_up { row == 0 } else { row + 1 == a.rows.len() } {
+        if !select && a.anchor != a.caret {
+            a.anchor = a.caret
+            a.goal = .None
+        }
+        return false
+    }
+    let goal = a.goal ?? cells_between(a.text, a.rows[row].from, a.caret)
+    a.caret = a.at_cell(if is_up { row - 1 } else { row + 1 }, goal)
+    a.goal = .Some(goal)
+    if !select { a.anchor = a.caret }
+    true
+}
+
+/// Where `by` leads from the caret.
+priv fn Area.target(a: Area, by: Move) -> u64 {
+    let p = a.caret
+    match by {
+        .Left => if p == 0 { 0 } else { cells.grapheme_start(a.text, p) },
+        .Right => if p == a.text.len() { p } else { cells.grapheme_end(a.text, p) },
+        .WordLeft => word_left(a.text, p),
+        .WordRight => word_right(a.text, p),
+        // With no row drawn the line stands for it.
+        .RowStart => if a.height() == 0 { line_start(a.text, p) } else { a.rows[row_of(a.rows, p)].from },
+        .RowEnd => if a.height() == 0 { line_end(a.text, p) } else { a.last_place(row_of(a.rows, p)) },
+        .LineStart => { let at = line_start(a.text, p); if at == p && p > 0 { p - 1 } else { at } }
+        .LineEnd => { let at = line_end(a.text, p); if at == p && p < a.text.len() { p + 1 } else { at } }
+        .Start => 0,
+        .End => a.text.len(),
+        .Up | .Down => p,
+    }
+}
+
+/// The last place on row `row`: before its last grapheme when the line goes on, as its end is the next row's start.
+priv fn Area.last_place(a: Area, row: u64) -> u64 {
+    let r = a.rows[row]
+    if row + 1 < a.rows.len() && a.rows[row + 1].from == r.to { cells.grapheme_start(a.text, r.to) } else { r.to }
+}
+
+/// The place on row `row` nearest to `cell`, before the grapheme that covers it.
+priv fn Area.at_cell(a: Area, row: u64, cell: u64) -> u64 {
+    let last = a.last_place(row)
+    let at = a.rows[row].from
+    let taken: u64 = 0
+    while at < last {
+        let end = cells.grapheme_end(a.text, at)
+        taken += cells_of(a.text, at, end)
+        if taken > cell { break }
+        at = end
+    }
+    at
+}
+
+priv fn line_start(text: str, from: u64) -> u64 {
+    let at = from
+    while at > 0 && text.byte(at - 1) != '\n' { at -= 1 }
+    at
+}
+
+priv fn line_end(text: str, from: u64) -> u64 { text.find_from("\n", from) ?? text.len() }
+
+/// Whether the grapheme parts words: one of ASCII that is no letter, digit or `_`.
+priv fn is_parting_words(text: str, from: u64, to: u64) -> bool {
+    let c = text.byte(from)
+    to - from == 1 && !(c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
+}
+
+/// A grapheme back and on to the start of its word; from a line's start, and when it gets there, to the end of the line before.
+priv fn word_left(text: str, from: u64) -> u64 {
+    if from == 0 { return 0 }
+    let line = line_start(text, from)
+    if line == from { return from - 1 }
+    let word = line
+    let at = line
+    loop {
+        let end = cells.grapheme_end(text, at)
+        if end >= from { break }
+        if is_parting_words(text, at, end) { word = end }
+        at = end
+    }
+    if word == line && line > 0 { line - 1 } else { word }
+}
+
+/// A grapheme on, then to the end of the word there and past the one that parts it from the next. After a line feed it stops.
+priv fn word_right(text: str, from: u64) -> u64 {
+    if from == text.len() { return from }
+    let at = cells.grapheme_end(text, from)
+    if text.byte(from) == '\n' { return at }
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        if is_parting_words(text, at, end) { return end }
+        at = end
+    }
+    at
+}
+
+/// The cells of one grapheme; a tab takes four.
+priv fn cells_of(text: str, from: u64, to: u64) -> u64 { if text.byte(from) == '\t' { 4 } else { cells.of(text[from..to]) } }
+
+priv fn cells_between(text: str, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    let at = from
+    while at < to {
+        let end = cells.grapheme_end(text, at)
+        n += cells_of(text, at, end)
+        at = end
+    }
+    n
+}
+
+/// The rows of `text`: a line goes on in the next where another grapheme does not fit, one wider than a row alone on its own.
+/// A line that fills its last row has an empty one after it, for the caret. In no width a line is one row.
+priv fn area_rows(text: str, width: u64) -> Vec<AreaRow> {
+    let rows: Vec<AreaRow> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    let taken: u64 = 0
+    loop {
+        if at == text.len() || text.byte(at) == '\n' {
+            rows.push(AreaRow { from, to: at })
+            if width > 0 && taken >= width { rows.push(AreaRow { from: at, to: at }) }
+            if at == text.len() { return rows }
+            at += 1
+            from = at
+            taken = 0
+            continue
+        }
+        let end = cells.grapheme_end(text, at)
+        let wide = cells_of(text, at, end)
+        if width > 0 && taken + wide > width && at > from {
+            rows.push(AreaRow { from, to: at })
+            from = at
+            taken = 0
+        }
+        taken += wide
+        at = end
+    }
+}
+
+/// The row the caret is drawn on when it is at `at`: where a line goes on, the later one.
+priv fn row_of(rows: [AreaRow], at: u64) -> u64 {
+    let i = rows.len() - 1
+    while rows[i].from > at { i -= 1 }
+    i
+}
+
+/// Lays the text out anew, and moves the view only as far as shows the caret. The Dart app does so before every key, so a
+/// key that takes the caret out of the view and one that brings it back move the view here too.
+priv fn Area.settle(mut a: Area) {
+    if !a.is_laid {
+        a.rows = area_rows(a.text, a.width)
+        a.is_laid = true
+    }
+    let height = a.height()
+    let row = row_of(a.rows, a.caret)
+    a.top = std.num.min(a.top, a.rows.len() - height)
+    if row < a.top { a.top = row }
+    if height > 0 && row >= a.top + height { a.top = row + 1 - height }
+}
+
+/// Lays it out in `width` cells and at most `most` rows, and gives the rows it takes. To be called after every change, before
+/// it is drawn.
+pub fn Area.fit(mut a: Area, width: u64, most: u64) -> u64 {
+    // A change made since the last time moves the view in the old room first, as in the Dart app.
+    a.settle()
+    if width != a.width {
+        a.width = width
+        a.goal = .None
+        a.is_laid = false
+    }
+    a.most = most
+    a.settle()
+    a.height()
+}
+
+/// The rows it takes.
+pub fn Area.height(a: Area) -> u64 { if a.width == 0 { 0 } else { std.num.min(a.rows.len(), a.most) } }
+
+/// The rows above those shown, and below them.
+pub fn Area.beyond(a: Area) -> (u64, u64) { (a.top, a.rows.len() - a.top - a.height()) }
+
+/// The cell and the row of the caret, from the first row shown.
+pub fn Area.caret_cell(a: Area) -> (u64, u64) {
+    let row = row_of(a.rows, a.caret)
+    (cells_between(a.text, a.rows[row].from, a.caret), row - a.top)
+}
+
+/// The text of each row shown.
+pub fn Area.seen(a: Area) -> Vec<str> { [a.text[a.rows[i].from..a.rows[i].to].clone() for i in a.top..a.top + a.height()] }
+
+/// The whole text as rows and one part, for a selection that goes over more than this; `beyond` says which show. What
+/// takes no cell is not in it, so it is neither counted nor copied.
+pub fn Area.rows(a: Area, style: tui.Style = tui.Style {}) -> Rows {
+    let r = Rows {}
+    for i in 0..a.rows.len() {
+        let row = a.rows[i]
+        if i > 0 && a.rows[i - 1].to < row.from { r.copy.push("\n") }
+        let text = cells.stripped(a.text[row.from..row.to].clone())
+        let line = ""
+        let at: u64 = 0
+        while at < text.len() {
+            let next = cells.grapheme_end(text, at)
+            if text.byte(at) == '\t' || cells.of(text[at..next]) > 0 { line.push(text[at..next]) }
+            at = next
+        }
+        put_line(mut r, Styled.of(line, style), a.width, Styled {}, Styled {}, Flow { wrap: .None })
+    }
+    r.parts.push(Part { to: off(r.copy.len()), end: off(r.rows.len()), gone_end: off(r.gone.len()) })
+    r
+}
+
+/// The first place from `at` on that is between two graphemes.
+priv fn Area.edge(a: Area, at: u64) -> u64 { if at == 0 { 0 } else { cells.grapheme_end(a.text, cells.grapheme_start(a.text, at)) } }
+
+/// Draws the rows shown at `(x, y)`, what is selected on `ink`, or in reverse where that is unset, and `marks`, one after another, in
+/// reverse: a grapheme goes by its first byte. An escape sequence in the
+/// text is not drawn, yet its characters have their cells: what follows it on the row stands left of where the caret has it.
+pub fn Area.paint(a: Area, mut g: terminal.Grid, x: u64, y: u64, style: tui.Style = tui.Style {}, ink: tui.Color = tui.Color {}, marks: Vec<(u64, u64)> = []) {
+    let r = Rows {}
+    let picked = a.range()
+    for i in 0..a.height() {
+        let row = a.rows[a.top + i]
+        let from = std.num.clamp(picked.from, row.from, row.to)
+        let to = std.num.clamp(picked.to, row.from, row.to)
+        let line = Styled {}
+        if marks.is_empty() {
+            line.push(a.text[row.from..from], style)
+            line.push(a.text[from..to], picked_style(style, ink))
+            line.push(a.text[to..row.to], style)
+        } else {
+            let at = row.from
+            for (first, end) in marks {
+                if end <= at || first >= row.to { continue }
+                let left = std.num.max(a.edge(first), at)
+                let right = std.num.min(a.edge(end), row.to)
+                if left >= right { continue }
+                line.push(a.text[at..left], style)
+                line.push(a.text[left..right], picked_style(style, tui.Color {}))
+                at = right
+            }
+            line.push(a.text[at..row.to], style)
+        }
+        put_line(mut r, line, a.width, Styled {}, Styled {}, Flow { wrap: .None })
+        r.paint(mut g, i, x, y + i, a.width)
+    }
+}

@@ -1,0 +1,134 @@
+// What the records say of the end when chord leaves with a team at work, and that agents which end over it, in whatever order and however early, add
+// nothing to them: as the Dart app closes every session before it stops any agent. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+/// Main, the lead docs, its member tester and the child ann, each in a turn with a task of its own at work, and one word said by each: eight agents. Each of the four has a command watched. `names` are those of the sessions by number, `agents` the processes with the ids of their sessions.
+struct AtWork { a: App, names: Vec<(u64, str)> = [], agents: Vec<(u64, str)> = [], watched: Vec<u64> = [] }
+
+fn at_work() -> AtWork {
+    let a = resting()
+    let docs = a.with_run("docs", ["tester"])
+    let tester = a.member(docs, "tester")
+    let _ = a.calls(90, opens_agent("codex"))
+    let ann = a.keyed_last()
+    a.rests(ann)
+    let w = AtWork { a: move a }
+    for (key, name) in [(MAIN, "main"), (docs, "docs"), (tester, "tester"), (ann, "ann")] {
+        let proc = w.a.proc_at(key)
+        w.a.goes(key, "go")
+        w.agents.push((proc, if key == MAIN { "s" } else { "s$proc" }))
+        w.names.push((w.a.session_at(key) ?? 0, name.clone()))
+        let _ = w.a.calls_as(key, 60 + key, spawns("Fix it", "task of $name"))
+        let its = w.a.made
+        let _ = w.a.up(its, "t$its")
+        w.agents.push((its, "t$its"))
+        w.names.push((w.a.tasks[w.a.tasks.len() - 1].number, "task of $name"))
+        w.watched.push(w.a.monitor(key, "tail"))
+    }
+    w.a.records.clear()
+    w.a.out.clear()
+    for (proc, id) in w.agents.clone() { w.a.heard(said_by(proc, id, "w1"), AT) }
+    w
+}
+
+fn said_by(proc: u64, session: str, text: str) -> chord.host.FromIo { .Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}}"] } }
+
+/// What an agent does that is told to end: it says a word more and what it cost, answers its turn as cancelled, and is gone.
+fn ending(proc: u64, session: str) -> Vec<chord.host.FromIo> {
+    let cost = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":7,\"currency\":\"USD\"}}}}"
+    let over = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"cancelled\"}}"
+    [said_by(proc, session, "late"), .Lines { proc, lines: [cost, over, over.replace("\"id\":2", "\"id\":3")] }, .Closed { proc, shut: .Ended, words: chord.host.Words {} }, .Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }]
+}
+
+/// And of the commands.
+fn unwatched(all: Vec<u64>) -> Vec<chord.host.FromIo> { all.map { proc => chord.host.FromIo.Unwatched { proc, end: .Some(.Stopped), rest: chord.monitors.Event {} } } }
+
+/// The lines that were written, by whose they are: of an update what it is, and of one of a task how that stands, who stopped it and whether it has a time.
+fn AtWork.kept(w: AtWork) -> str {
+    let out: Vec<str> = []
+    for (number, name) in w.names {
+        let all: Vec<str> = []
+        for each in w.a.records { if each is .Append { session, text } { if session == number { for line in text.lines() { all.push(kind_of(line)) } } } }
+        out.push("$name: ${std.text.join(all, ", ")}")
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn kind_of(line: str) -> str {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "no JSON" }
+    let root = doc.root()
+    let kind = word_at(root, "type") ?? "?"
+    let .Some(update) = root.get("update") else { return kind }
+    match word_at(update, "sessionUpdate") ?? "" {
+        "agent_message_chunk" => if update.get("content") is .Some(content) { word_at(content, "text") ?? "?" } else { "?" },
+        "subagent_update" => {
+            let state = if update.get("state") is .Some(its) { word_at(its, "state") ?? "?" } else { "?" }
+            "task $state${if line.contains("chord/stopped") { " by someone" } else { "" }}${if root.get("at").is_some() { " at" } else { "" }}"
+        },
+        other => other.clone(),
+    }
+}
+
+/// The word that came before, what the last turn still says it cost, and once of whoever has a task that this is cancelled: no more.
+const LEFT: str = "main: w1, task cancelled, usage_update, usage\ntask of main: w1, usage_update\ndocs: w1, task cancelled, usage_update, usage\ntask of docs: w1, usage_update\ntester: w1, task cancelled, usage_update, usage\ntask of tester: w1, usage_update\nann: w1, task cancelled, usage_update, usage\ntask of ann: w1, usage_update"
+
+/// The agents' ends in the orders that matter: each of them first, and all of them at once.
+fn orders(agents: Vec<(u64, str)>) -> Vec<Vec<(u64, str)>> {
+    let out: Vec<Vec<(u64, str)>> = []
+    for i in 0..agents.len() {
+        let its = agents.slice(i, agents.len())
+        for each in agents.slice(0, i) { its.push(each.clone()) }
+        out.push(move its)
+    }
+    out
+}
+
+test "leaving: agents that end once all is closed add only what their last turn cost, whoever is first" {
+    let n = at_work().agents.len()
+    assert n == 8
+    for first in 0..n {
+        let w = at_work()
+        w.a.close(AT)
+        for (proc, id) in orders(w.agents)[first] { for told in ending(proc, id) { w.a.heard(told.clone(), AT) } }
+        for told in unwatched(w.watched) { w.a.heard(told.clone(), AT) }
+        assert w.kept() == LEFT
+        // Again, as by the window's word and the loop's, it changes nothing.
+        w.a.close(AT)
+        assert w.kept() == LEFT && !w.a.has_agent()
+    }
+}
+
+test "leaving: an agent that was gone before is said to be, by its own record and its caller's, and nobody else is" {
+    let w = at_work()
+    let (proc, _) = w.agents[4]
+    w.a.went(proc)
+    w.a.close(AT)
+    for (its, id) in w.agents { for told in ending(its, id) { w.a.heard(told.clone(), AT) } }
+    let kept = w.kept()
+    assert kept.contains("\ntester: w1, disconnected, result")
+    assert kept.split("disconnected").len() == 2 && kept.split("result").len() == 2
+    assert kept.contains("main: w1, task cancelled, usage_update, usage\ntask of main: w1, usage_update\ndocs: w1, task cancelled, usage_update, usage\ntask of docs: w1, usage_update\n")
+}
+
+test "leaving: with a client the records say no more, whether it is a signal or the client that ends it" {
+    for answers in [true, false] {
+        let r = crew()
+        let launch = r.crew_opens(1, "s")
+        let .Some(upstream) = r.s.entries[0].upstream.clone() else { return assert false }
+        let id = upstream.clients
+        r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"$id\",\"prompt\":[{\"type\":\"text\",\"text\":\"go\"}]}}", NOW)
+        let _ = r.crew_calls(1, launch, opens_agent("codex", "ann"))
+        let ann = r.s.entries[0].app.procs[1]
+        r.crew_up(ann, "a")
+        let _ = r.crew_calls(2, launch, spawns("Fix it", "Fix"))
+        let task = r.s.entries[0].app.procs[2]
+        r.crew_up(task, "t")
+        r.s.to_records.clear()
+        r.s.leave(answers, NOW)
+        for (proc, its) in [(task, "t"), (r.s.entries[0].app.procs[0], "s"), (ann, "a")] { for told in ending(proc, its) { r.s.take([told.clone()], NOW) } }
+        let kinds: Vec<str> = []
+        for each in r.s.to_records { if each is .Append { text, .. } { for line in text.lines() { kinds.push(kind_of(line)) } } }
+        for kind in ["disconnected", "cancel", "result", "late", "task disconnected", "task cancelled by someone"] { assert !kinds.contains(kind) }
+        assert kinds.contains("task cancelled") && kinds.contains("usage_update")
+    }
+}

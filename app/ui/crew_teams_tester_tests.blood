@@ -1,0 +1,100 @@
+namespace chord.ui
+
+// New keys and ids matter even when the file, the agent and the member name are the same.
+priv fn Hand.add_to_docs(mut h: Hand, name: str, id: str, lead: Option<str>) -> u64 fails { chord.app.NotOpened } {
+    let key = h.w.app.open_beside("codex", name, id, .None, h.now(), .None, .Some(of_docs(lead, name)))?
+    h.w.settle(h.now())
+    h.frame()
+    h.opens_next("s")
+    key
+}
+
+test "team list: a retained row and a reopened member with the same name have separate drafts and only the open one is offered" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = team()?
+        h.resized(cols, rows)
+        let (launch, _) = h.w.app.callers.admit(.Lead)
+        h.w.app.launches[h.w.app.place(2)] = launch
+        h.goes_to(3)
+        h.reads("first\rqueued\rold draft")
+        h.goes_to(4)
+        h.reads("ask @@")
+        assert h.w.files.found == ["docs", "ann"]
+        let _ = h.hears([.Called { ask: 9, launch, role: .Lead, call: .CloseAgent { to: "ann" }, input: "{}" }])
+        assert h.answered() == "{\"closed\":\"ann\"}" && h.w.files.found == ["docs"]
+        let fresh = h.add_to_docs("ann", "again", .Some("id-docs"))?
+        assert fresh != 3 && h.w.files.found == ["docs", "ann"]
+        assert [each.key for each in h.w.app.teller.roster.recipients(4)] == [2, fresh]
+        h.goes_to(fresh)
+        assert h.draft().is_empty()
+        h.reads("new draft")
+        h.goes_to(3)
+        assert h.draft() == "queued\nold draft"
+        h.sent_to.clear()
+        h.reads("\r")
+        assert h.sent_each().is_empty()
+        h.w.focus_list(true)
+        h.reads("x")
+        assert h.w.app.teller.roster.at(3).is_none()
+        h.goes_to(fresh)
+        assert h.draft() == "new draft"
+        h.w.focus_list(false)
+        h.reads("\r")
+        assert h.sent_each() == "$fresh new draft"
+    }
+}
+
+test "team list: two folded runs unfold separately and completion follows the selected run through a resize" {
+    let h = team()?
+    let lead = h.add_to_docs("docs 2", "second", .None)?
+    let ann = h.add_to_docs("ann", "second-ann", .Some("second"))?
+    let bob = h.add_to_docs("bob", "second-bob", .Some("second"))?
+    h.goes_to(1)
+    h.resized(80, 24)
+    assert h.screen().split("3 agents").len() == 3 && !h.shows("├─")
+    h.reads(DOWN)
+    for key in [2u64, 3, 4, 5, lead, ann, bob] {
+        h.reads(DOWN)
+        assert h.w.key == key
+    }
+    h.reads(UP)
+    assert h.w.key == ann
+    h.reads("\r")
+    h.reads("ask @@")
+    assert h.w.files.found == ["docs 2", "bob"]
+    h.resized(120, 40)
+    assert h.w.key == ann && h.draft() == "ask @@" && h.w.files.found == ["docs 2", "bob"]
+    h.reads("\t")
+    assert h.draft() == "ask @@\"docs 2\" "
+    h.goes_to(2)
+    h.reads("@@")
+    assert h.w.files.found == ["main", "ann", "bob", "docs 2"]
+    h.goes_to(3)
+    h.reads("@@")
+    assert h.w.files.found == ["docs", "bob"]
+    h.goes_to(1)
+    h.reads("@@")
+    assert h.w.files.found == ["docs", "eve", "docs 2"]
+}
+
+test "team list: a folded run shows the oldest equal request then the next before returning to work" {
+    let h = team()?
+    for key in [4u64, 3] {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("go\r")
+        h.asks_now(17, "Q-$key")
+        h.pass(1100)
+    }
+    h.goes_to(1)
+    h.resized(80, 24)
+    assert h.shows("bob: permission ") && !h.shows("ann: permission ")
+    for key in [4u64, 3] {
+        h.goes_to(key)
+        h.pass(REST_MS)
+        h.reads("1")
+        h.goes_to(1)
+        if key == 4 { assert h.shows("ann: permission ") }
+    }
+    assert h.shows("bob: working ") && !h.shows("permission ")
+}

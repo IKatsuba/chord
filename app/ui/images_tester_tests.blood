@@ -1,0 +1,163 @@
+namespace chord.ui
+
+/// Read the request itself so a missing, repeated or reordered image cannot hide in the text.
+priv fn image_blocks(h: Hand) -> Vec<str> fails { std.json.Bad } {
+    let parts: Vec<str> = []
+    for line in h.sent {
+        let doc = chord.json.read(line)?
+        let .Some(method) = doc.root().get("method") else { continue }
+        if method.as_str() != .Some("session/prompt") { continue }
+        let .Some(params) = doc.root().get("params") else { continue }
+        let .Some(blocks) = params.get("prompt") else { continue }
+        parts.push("prompt ${blocks.len()}")
+        for i in 0..blocks.len() {
+            let .Some(b) = blocks.at(i) else { continue }
+            for key in ["type", "text", "mimeType", "data"] {
+                if b.get(key) is .Some(value) { parts.push((value.as_str() ?? "?").clone()) }
+            }
+        }
+    }
+    parts
+}
+
+priv fn image_record(mut h: Hand) -> str {
+    let text = ""
+    for entry in std.mem.replace(mut h.w.app.records, []) {
+        match entry {
+            .Head { text: part, .. } | .Append { text: part, .. } => text.push(part),
+            _ => {},
+        }
+    }
+    text
+}
+
+priv fn send_image(mut h: Hand, data: str) needs { std.test.Asserts } {
+    let reads = std.mem.replace(mut h.pasted, [])
+    assert reads.len() == 1
+    let _ = h.hears([.Pasted { proc: reads[0], clip: .Image { kind: "image/png", data: data.clone() } }])
+}
+
+test "images: a replay keeps the two labels but the next prompt carries only the new first image" {
+    let h = viewer()
+    let _ = image_record(mut h)
+    for data in ["QQ==", "Qg=="] {
+        h.reads("\u{16}")
+        send_image(mut h, data)
+    }
+    h.reads("\r")
+    let label = "[Image #1] [Image #2]"
+    assert image_blocks(h)? == ["prompt 3", "text", label.clone(), "image", "image/png", "QQ==", "image", "image/png", "Qg=="]
+    let text = image_record(mut h)
+    assert text.contains("\"images\":2") && !text.contains("QQ==") && !text.contains("Qg==") && !text.contains("image/png")
+    let reading = chord.record.Reading.new()
+    for line in text.lines() { reading.line(line)? }
+    let prior = chord.record.Earlier { path: "/r/p.jsonl", session: "s", agent: "fake", cwd: WORK, used: 0.0, prompt: label.clone() }
+    let resume = chord.session.Resume { id: "s", record: .Some("/r/p.jsonl"), was: .Some(move prior) }
+    let spec = chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: WORK, resume: .Some(move resume) }
+    let next = opening_of(move spec, 120, 40, false, 8_000)
+    let _ = next.hears([.Recalled { session: 1, past: chord.record.Reading.done(move reading) }])
+    next.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+    assert next.shows("› $label") && image_blocks(next)?.is_empty()
+    let _ = image_record(mut next)
+    // Up leaves the draft empty. Retyping both labels cannot bring the old bytes back.
+    next.reads("\u{1b}[A")
+    assert next.draft().is_empty()
+    next.reads(label)
+    assert next.draft() == label
+    next.reads("\u{16}")
+    send_image(mut next, "Qw==")
+    next.reads("\r")
+    assert image_blocks(next)? == ["prompt 2", "text", "$label [Image #1]", "image", "image/png", "Qw=="]
+    let saved = image_record(mut next)
+    assert saved.contains("\"images\":1") && !saved.contains("image/png") && !saved.contains("Qw==")
+}
+
+test "images: the palette ignores an agent command during a file read and queues it on the next press" {
+    let h = viewer()
+    h.tells(LISTED)
+    h.reads("see /a.png\r")
+    let reads = std.mem.replace(mut h.w.app.finds, [])
+    assert reads.len() == 1
+    let .Read { id, paths } = reads[0].clone() else { return assert false }
+    assert paths == ["/a.png"]
+    for waiting in [true, false] {
+        h.reads("\u{10}init")
+        assert h.shows("Make a guide")
+        h.reads("\r")
+        if waiting {
+            assert h.draft() == "see /a.png" && h.w.history.prompts.is_empty()
+            assert image_blocks(h)?.is_empty() && h.w.app.sessions[0].queue.is_empty()
+            let _ = h.hears([.Images { id, found: [.Some(("image/gif", "R0lGODlh"))] }])
+            assert image_blocks(h)? == ["prompt 2", "text", "see [Image #1]", "image", "image/gif", "R0lGODlh"]
+            assert h.w.app.sessions[0].queue.is_empty()
+        } else {
+            assert h.w.app.sessions[0].queue.len() == 1
+            h.ends(2)
+            h.pass(1_000)
+            assert image_blocks(h)? == ["prompt 2", "text", "see [Image #1]", "image", "image/gif", "R0lGODlh", "prompt 1", "text", "/init"]
+        }
+    }
+}
+
+test "images: Esc before the first list lets the mention complete without dropping the image" {
+    let h = viewer()
+    h.reads("\u{16}")
+    send_image(mut h, "QQ==")
+    h.reads("@")
+    let walks = std.mem.replace(mut h.w.app.finds, [])
+    assert walks.len() == 1
+    let .List { id, .. } = walks[0].clone() else { return assert false }
+    assert id > 0
+    h.reads(ESC)
+    assert h.w.app.finds.is_empty() && !h.w.is_finding()
+    let _ = h.hears([.Listed { id, files: ["notes.md"] }])
+    assert h.shows("notes.md") && h.w.is_finding()
+    h.reads("\t")
+    assert h.draft() == "[Image #1] @notes.md "
+    h.reads("\r")
+    let requests = std.mem.replace(mut h.w.app.finds, [])
+    for each in requests {
+        if each is .Find { id: query, names, .. } {
+            assert names == ["notes.md"]
+            let _ = h.hears([.Found { id: query, names: [] }])
+        }
+    }
+    assert image_blocks(h)? == ["prompt 2", "text", "[Image #1] @notes.md", "image", "image/png", "QQ=="]
+}
+
+test "images: two clipboard replies in reverse order use the current caret and survive two visits to the editor" {
+    let h = viewer()
+    h.reads("\u{16}\u{16}")
+    let pending = std.mem.replace(mut h.pasted, [])
+    assert pending.len() == 2 && pending[0] != pending[1]
+    h.reads("first")
+    let _ = h.hears([.Pasted { proc: pending[1], clip: .Image { kind: "image/png", data: "Qg==" } }])
+    assert h.draft() == "first [Image #1] "
+    h.reads("\u{1}")
+    let _ = h.hears([.Pasted { proc: pending[0], clip: .Image { kind: "image/jpeg", data: "QQ==" } }])
+    assert h.draft() == "[Image #2] first [Image #1] "
+    h.reads("\u{7}")
+    assert h.w.asked_editor() == .Some("[Image #2] first [Image #1] ")
+    h.w.edited(.Some("none"), "", h.now())
+    h.reads("\u{7}")
+    assert h.w.asked_editor() == .Some("none")
+    h.w.edited(.Some("[Image #2] [Image #1] [Image #2]"), "", h.now())
+    h.reads("\r")
+    assert image_blocks(h)? == ["prompt 3", "text", "[Image #2] [Image #1] [Image #2]", "image", "image/jpeg", "QQ==", "image", "image/png", "Qg=="]
+}
+
+/// CHD-690 §13: these cases stay out of the Dart comparisons. Dart uses the
+/// grapheme count as a UTF-16 offset and can split an emoji or the last word.
+test "images: Ctrl+V after emoji keeps the whole word and inserts at the caret" {
+    for text in ["🙂 look", "🙂", "🙂🙂 look at this"] {
+        let h = viewer()
+        h.reads(text)
+        h.reads("\u{16}")
+        send_image(mut h, "QQ==")
+        let expected = "$text [Image #1]"
+        assert h.draft() == "$expected "
+        assert h.w.draft.caret() == h.draft().len()
+        h.reads("\r")
+        assert image_blocks(h)? == ["prompt 2", "text", expected.clone(), "image", "image/png", "QQ=="]
+    }
+}

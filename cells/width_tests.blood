@@ -1,0 +1,50 @@
+namespace cells
+
+test "a grapheme takes the cells the Dart app gives it" {
+    let widths: [(str, u64); 11] = [("", 0), ("a", 1), ("\n", 0), ("é", 1), ("e\u{301}", 1), ("\u{301}", 0), ("界", 2), ("👩‍💻", 2), ("❤️", 2), ("❤", 1), ("\u{10D83D}", 1)]
+    for each in widths {
+        assert of(each.0) == each.1
+    }
+}
+
+test "a line takes the cells of its graphemes, a lone half of a pair on its own" {
+    assert across("") == 0
+    assert across("a界👩‍💻b") == 6
+    assert across("a\u{10D83D}\u{301}") == 2
+}
+
+test "a linker joins the consonant after it only to a consonant before it" {
+    let texts: [(str, u64); 4] = [("क\u{94D}क", 1), ("a\u{94D}क", 2), ("\u{94D}क", 2), ("क\u{93E}\u{94D}क", 2)]
+    for each in texts { assert across(each.0) == each.1 }
+}
+
+test "halves of a pair are one character, alone they join with nothing" {
+    let pair: str = "\u{10D83D}\u{10DE00}"
+    assert grapheme_end("$pair\u{301}a", 0) == 10
+    assert grapheme_end("\u{10D83D}\u{301}", 0) == 4 && grapheme_end("a\u{301}\u{10DE00}", 0) == 3
+}
+
+test "a step back is one forward, from any place of any text" {
+    let odd = ["a", "\r", "\n", "\u{915}", "\u{94D}", "\u{200D}", "\u{1F468}", "\u{FE0F}", "\u{1F1E6}", "\u{600}", "\u{301}", "\u{903}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{AC00}", "\u{10D83D}", "\u{10DE00}"]
+    let wrong: Vec<str> = []
+    let first = ["a", "\u{915}", "\u{1F468}", "\u{1F1E6}", "\u{600}", "\u{1100}", "\u{10D83D}"]
+    let last = ["a", "\u{915}", "\u{1F468}", "\u{1F1E6}", "\u{AC00}", "\u{10DE00}"]
+    for a in first { for b in odd { for c in odd { for d in last {
+        let text = "$a$b$c$d"
+        let from: u64 = 0
+        while from < text.len() {
+            let end = grapheme_end(text, from)
+            if grapheme_start(text, end) != from || end > from + 1 && grapheme_start(text, end - 1) != from { wrong.push(text.clone()) }
+            from = end
+        }
+    } } } }
+    assert wrong.is_empty()
+}
+
+test "a character told without the table is what the table says" {
+    // Those of Hangul are not in it.
+    for i in 0..0x30000 {
+        let c = i.to_u32()
+        assert c >= 0xAC00 && c < 0xD7A4 || kind_of(c) == kind_in(c)
+    }
+}

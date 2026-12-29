@@ -1,0 +1,503 @@
+/// Runs with a selection: what is refused with nothing started, how the lead and its members are held to what was chosen for them, and where the receipt is told.
+/// docs/design/CHD-696.md, 15 to 18. The words of the checks themselves are in core/selection_tests.blood.
+namespace chord.app
+
+priv const REASON: str = "{\"reason\":\"Why.\"}"
+
+/// Main asks for a run of docs with this selection, and the teams are read.
+priv fn App.chooses(mut a: App, ask: u64, selection: str, teams: Vec<chord.teams.Found>) -> str {
+    a.heard(.Called { ask, launch: 1, role: .Main, call: .RunTeam { team: "docs", job: "Fix it" }, input: "{\"team\":\"docs\",\"job\":\"Fix it\",\"selection\":$selection}" }, AT)
+    a.reads_teams(teams)
+}
+
+/// The settings that were asked for last are this, for the person and no project.
+priv fn App.settles(mut a: App, user: str = "{}") -> str {
+    let said = a.saw(user, .Missing)
+    a.records.retain { each => !(each is .LookAtSettings { .. }) }
+    said
+}
+
+/// Both of it.
+fn App.chosen_run(mut a: App, ask: u64, selection: str, teams: Vec<chord.teams.Found>) -> str { "${a.chooses(ask, selection, teams)}${a.settles()}" }
+
+/// What the records were given since of a run: the session, each role's name and state with its note, and `!` ahead of what is told as an error. And who was said to be closed.
+priv fn App.receipts(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) {
+        let .Append { session, text } = each else { continue }
+        for line in text.lines() {
+            let doc = chord.session.read(line)
+            let root = doc.root()
+            if word_at(root, "type") == .Some("closed") { out.push("$session closed ${word_at(root, "agent") ?? ""}") }
+            if word_at(root, "type") != .Some("served") { continue }
+            let .Some(call) = root.get("call") else { continue }
+            let .Some(answer) = call.get("answer") else { continue }
+            let .Some(receipt) = answer.get("receipt") else { continue }
+            if chord.selection.recorded(word_at(call, "asked") ?? "", answer).is_none() { out.push("UNSOUND") }
+            let said = "$session${if answer.get("team").is_some() { "" } else { " answer" }}${if word_at(call, "error").is_some() { " !" } else { "" }}"
+            let .Some(roles) = receipt.get("roles") else { continue }
+            let it = roles.elems()
+            while it.next(roles) is .Some(role) { said.push(" ${word_at(role, "name") ?? ""}=${word_at(role, "state") ?? ""}${if word_at(role, "note") is .Some(note) { "($note)" } else { "" }}") }
+            let .Some(warnings) = receipt.get("warnings") else { continue }
+            let all = warnings.elems()
+            while all.next(warnings) is .Some(_) { said.push(" warned") }
+            out.push(move said)
+        }
+    }
+    out
+}
+
+priv fn docs(members: Vec<str>, effort: str = "", mode: str = "", model: str = "") -> Vec<chord.teams.Found> { [found("docs", team_of(members, effort, mode, model))] }
+
+priv const LET_GO: str = "Cancelled before its first job; the attempted agent is closing."
+
+test "chosen: the lead has its job once it came up on what was chosen, the answer waits for that, and both records have the receipt" {
+    let a = resting()
+    assert a.chooses(1, REASON, docs(["tester"])) == ""
+    assert a.teams.is_empty() && a.settles() == ""
+    let lead = a.key_named("docs")
+    let id = a.id_at(1)
+    assert a.receipts() == ["1 lead=planned tester=planned"]
+    let proc = a.proc_at(lead)
+    a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("l")] }, AT)
+    let said = a.served_now()
+    assert said.starts_with("1 {\"id\":\"$id\",\"name\":\"docs\",\"agent\":\"codex\",\"team\":\"docs\",\"effort\":\"high\",\"receipt\":{\"schemaVersion\":1,\"runId\":\"$id\",")
+    assert said.contains("\"actual\":{\"agent\":\"codex\",\"model\":\"opus\",\"mode\":null,\"effort\":\"high\"}")
+    // Main's own first, then the lead's; the tool's answer goes to main's alone, and ties to the same row.
+    let its = a.session_at(lead) ?? 0
+    let kept = a.receipts()
+    assert kept == ["1 lead=confirmed tester=planned", "$its lead=confirmed tester=planned", "1 lead=confirmed tester=planned"]
+    assert a.sessions[0].transcript.untied.len() == 1 && a.prompts_out().len() == 1
+    let entries = a.sessions[a.current(lead) ?? 0].transcript.entries
+    assert entries.any({ each => each.body is .User { prompt } && prompt.text == "Fix it" })
+}
+
+test "chosen: what the lead came up on is not what was chosen, or it never came up: it closes without its job, and main is told by the answer alone" {
+    for (way, note) in [("model", "Initialization failed before the first job; the attempted agent is closing."), ("refuses", "Initialization failed before the first job; the attempted agent is closing."), ("closed", LET_GO), ("main went", LET_GO)] {
+        let a = resting()
+        let _ = a.chosen_run(1, "{\"reason\":\"Why.\",\"lead\":{\"model\":\"tiny\"}}", docs(["tester"]))
+        let lead = a.key_named("docs")
+        let proc = a.proc_at(lead)
+        let id = a.id_at(1)
+        let was = a.messages(0)
+        let _ = a.receipts()
+        if way == "model" { a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("l")] }, AT) }
+        if way == "refuses" { a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"No way in.\"}}"] }, AT) }
+        if way == "closed" { a.close_beside(lead, AT) }
+        if way == "main went" {
+            a.went(1)
+            a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("l")] }, AT)
+        }
+        // That it never came up is told once its process is gone.
+        if way == "refuses" { a.went(proc) }
+        let reason: str = if way == "model" { "lead.model: the runtime did not confirm the requested model tiny." } else { note.clone() }
+        let kept = a.receipts()
+        let line = "lead=refused($reason) tester=planned"
+        assert kept[0] == "1 ! $line" && kept.all({ each => each == "1 ! $line" || each == "1 answer ! $line" })
+        assert kept.len() == (if way == "model" { 3 } else if way == "main went" { 1 } else { 2 })
+        assert a.prompts_out().is_empty() && a.key_named("docs") == 0 && a.teams.is_empty() && a.messages(0) == was
+        let said = a.served_now()
+        assert way == "main went" || said.starts_with("1 {\"error\":\"Team launch $id was refused before its first job; the attempted lead is closing.\",\"id\":\"$id\",\"receipt\":{")
+        a.went(proc)
+        a.sweep()
+        assert a.chosen.is_empty()
+    }
+}
+
+test "chosen: nothing is started, and no receipt is told, for what a check refuses, in Dart's order" {
+    let broken = chord.teams.Found { name: "docs", file: "/w/.chord/teams/docs.md", is_project: true, held: .Broken { why: "no body" } }
+    let policy = "{\"teamSelection\":{\"constraints\":{\"agents\":[\"claude\"]}}}"
+    let all: Vec<(Vec<chord.teams.Found>, str, str, str)> = [
+        ([], REASON, "{}", "No team named docs · list_teams lists them"),
+        ([move broken], "{}", "{", "The saved team is invalid. No run started."),
+        (docs(["tester"]), "{}", "{", "Team selection settings could not be validated. Correct the settings before selecting a team."),
+        (docs(["tester"]), "{\"reason\":\" \"}", policy.clone(), "Invalid run selection. No run started."),
+        (docs(["tester"]), REASON, policy, "lead.agent: the choice is outside the configured allowlist. No run started. Choose a supported configuration."),
+    ]
+    for (teams, selection, user, why) in all {
+        let a = resting()
+        let made = a.made
+        let said = a.chooses(1, selection, teams)
+        if said.is_empty() { said = a.settles(user) }
+        assert said == "1 {\"error\":\"$why\"}"
+        assert a.made == made && a.receipts().is_empty() && a.teams.is_empty() && a.chosen.is_empty() && a.out.is_empty()
+    }
+}
+
+test "chosen: a runtime whose settings refuse its command starts nothing and has no receipt, and every role that has it is named" {
+    let codex = "{\"agent\":\"codex\"}"
+    let claude = "{\"agent\":\"claude\",\"model\":\"m\",\"mode\":\"plan\"}"
+    for (selection, roles) in [("{\"reason\":\"Why.\",\"members\":{\"tester\":$claude}}", "lead"), ("{\"reason\":\"Why.\",\"lead\":$claude}", "tester"), ("{\"reason\":\"Why.\",\"lead\":$codex}", "lead, tester")] {
+        let a = resting()
+        let .Some(starts) = a.starts.clone() else { return assert false }
+        starts.is_fake = false
+        let refused: Map<str, str> = Map.new()
+        refused.insert("codex", "no")
+        starts.there.layers = [chord.settings.Layer { file: "/home/me/chord/settings.json", settings: chord.settings.Settings {}, refused: move refused }]
+        a.starts = .Some(move starts)
+        let made = a.made
+        assert a.chosen_run(1, selection, docs(["tester"])) == "1 {\"error\":\"$roles.agent: The selected runtime configuration is unavailable. No run started.\"}"
+        assert a.made == made && a.receipts().is_empty() && a.out.is_empty() && a.chosen.is_empty() && a.teller.roster.agents.len() == 1
+    }
+}
+
+test "chosen: a launch that fell while the files were read starts nothing, and a fault of the settings is told all the same" {
+    for (user, why) in [("{}", "This launch was cancelled; no run started."), ("{", "Team selection settings could not be validated. Correct the settings before selecting a team.")] {
+        let a = resting()
+        let _ = a.chooses(1, REASON, docs(["tester"]))
+        a.went(1)
+        let made = a.made
+        assert a.settles(user) == "1 {\"error\":\"$why\"}" && a.made == made && a.chosen.is_empty()
+    }
+}
+
+/// A run of docs whose lead has its job, on this selection: the lead's key.
+priv fn App.with_chosen(mut a: App, selection: str = REASON) -> u64 {
+    let _ = a.chosen_run(1, selection, docs(["tester"]))
+    let lead = a.key_named("docs")
+    a.rests(lead)
+    let _ = a.served_now()
+    let _ = a.receipts()
+    lead
+}
+
+test "chosen: a member is held to the settings of the moment and to its role, is refused with a receipt, and may be opened again" {
+    let a = resting()
+    let lead = a.with_chosen()
+    let its = a.session_at(lead) ?? 0
+    assert a.opens_member(lead, "tester") == ""
+    assert a.settles("{") == "50 {\"error\":\"Team selection settings could not be validated. Correct the settings before selecting a team.\"}"
+    let refused = "lead=confirmed tester=refused(Team selection settings could not be validated. Correct the settings before selecting a team.)"
+    assert a.receipts() == ["1 $refused", "$its $refused"] && a.key_named("tester") == 0
+    // Again, and two at once: the second finds it open, which is no fault of the role.
+    assert a.opens_member(lead, "tester", 51) == ""
+    let first = a.looked
+    assert a.opens_member(lead, "tester", 52) == ""
+    assert a.settles() == ""
+    a.looked = first
+    let _ = a.settles()
+    let tester = a.key_named("tester")
+    let proc = a.proc_at(tester)
+    a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("t")] }, AT)
+    let said = a.served_now()
+    assert said.starts_with("52 {\"id\":\"") && said.contains("\"name\":\"tester\",\"agent\":\"codex\",\"effort\":\"high\"}") && !said.contains("receipt")
+    assert a.receipts() == ["1 lead=confirmed tester=confirmed", "$its lead=confirmed tester=confirmed"]
+    assert a.prompts_out().len() == 1
+}
+
+test "chosen: a member that cannot start on what was chosen is refused with nothing started, and its lead goes on" {
+    let a = resting()
+    let lead = a.with_chosen("{\"reason\":\"Why.\",\"members\":{\"tester\":{\"model\":\"tiny\"}}}")
+    let its = a.session_at(lead) ?? 0
+    // What the runtime offers is known by its lead.
+    let made = a.made
+    let why = "tester cannot be admitted on the selected configuration; no first job was delivered."
+    assert a.opens_member(lead, "tester") == "50 {\"error\":\"$why\"}" && a.made == made
+    assert a.receipts() == ["1 lead=confirmed tester=refused($why)", "$its lead=confirmed tester=refused($why)"] && a.key_named("docs") == lead
+}
+
+test "chosen: a member that comes up on another mode closes without its job, and its lead goes on" {
+    let a = resting()
+    let lead = a.with_chosen("{\"reason\":\"Why.\",\"members\":{\"tester\":{\"mode\":\"plan\"}}}")
+    let its = a.session_at(lead) ?? 0
+    let _ = a.opens_member(lead, "tester")
+    let _ = a.settles()
+    let proc = a.proc_at(a.key_named("tester"))
+    a.heard(.Lines { proc, lines: [OVER_HTTP, in_mode("ask", "ask plan auto"), tells_mode("auto"), "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"] }, AT)
+    let line = "lead=confirmed tester=refused(tester.mode: the runtime did not confirm the requested mode plan.)"
+    assert a.receipts() == ["1 $line", "$its $line", "1 $line", "$its $line"]
+    assert a.served_now() == "50 {\"error\":\"tester was refused before its first job; the attempted member is closing.\"}"
+    assert a.prompts_out().is_empty() && a.key_named("tester") == 0 && a.key_named("docs") == lead
+}
+
+test "chosen: a member closed as it starts is refused, and one whose lead closes goes ahead of it" {
+    for by_lead in [true, false] {
+        let a = resting()
+        let lead = a.with_chosen()
+        let its = a.session_at(lead) ?? 0
+        let id = a.id_at(1)
+        let _ = a.opens_member(lead, "tester")
+        let _ = a.settles()
+        let line = "lead=confirmed tester=refused($LET_GO)"
+        if by_lead {
+            assert a.calls_as(lead, 60, .CloseAgent { to: "tester" }).contains("50 {\"error\":\"tester was refused before its first job; the attempted member is closing.\"}")
+            let kept = a.receipts()
+            assert kept[0] == "1 $line" && kept[1] == "$its $line" && kept[2].starts_with("$its closed ")
+        } else {
+            let _ = a.calls(60, .CloseAgent { to: "docs" })
+            assert a.receipts() == ["1 $line", "$its $line", "1 closed $id"]
+        }
+    }
+}
+
+/// Else the run would count as left open where the record is opened again: what is told of it and that it is closed go into the record in this order, as in the Dart app.
+test "chosen: a lead closed as it starts is refused ahead of the line that says it is closed, by main and by the person" {
+    for by_main in [true, false] {
+        let a = resting()
+        let _ = a.chosen_run(1, REASON, docs(["tester"]))
+        let id = a.id_at(1)
+        let _ = a.receipts()
+        if by_main { let _ = a.calls(2, .CloseAgent { to: "docs" }) } else { a.close_by_person(a.key_named("docs"), AT) }
+        let line = "! lead=refused($LET_GO) tester=planned"
+        assert a.receipts() == ["1 $line", "1 closed $id", "1 answer $line"]
+    }
+}
+
+test "chosen: an agent that does not end is warned of behind the line that says it is closed, once in the receipt" {
+    let a = resting()
+    let lead = a.with_chosen()
+    let id = a.id_at(1)
+    let proc = a.proc_at(lead)
+    let its = a.session_at(lead) ?? 0
+    let _ = a.calls(2, .CloseAgent { to: "docs" })
+    a.heard(.Stuck { proc, why: "it is still there after SIGKILL", words: chord.host.Words {} }, AT)
+    assert a.receipts() == ["1 closed $id", "1 lead=confirmed tester=planned warned", "$its lead=confirmed tester=planned warned"]
+    assert a.chosen.is_empty()
+}
+
+test "chosen: chord leaves while the lead starts, or main begins anew: the receipt goes into the record that main had" {
+    for leaves in [true, false] {
+        let a = resting()
+        let _ = a.chosen_run(1, REASON, docs(["tester"]))
+        let _ = a.receipts()
+        if leaves { a.close(AT) } else { a.replace(.None, AT) }
+        let kept = a.receipts()
+        assert kept == ["1 ! lead=refused($LET_GO) tester=planned"]
+    }
+}
+
+/// The answers of the tools that the records were given since, each as `SESSION TOOL`, without the receipts told of a run on its way.
+priv fn App.answers_kept(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) {
+        let .Append { session, text } = each else { continue }
+        for line in text.lines() {
+            let doc = chord.session.read(line)
+            if word_at(doc.root(), "type") != .Some("served") { continue }
+            let .Some(call) = doc.root().get("call") else { continue }
+            let is_receipt = if call.get("answer") is .Some(answer) { answer.get("team").is_some() && answer.get("receipt").is_some() } else { false }
+            if !is_receipt { out.push("$session ${word_at(call, "tool") ?? ""}") }
+        }
+    }
+    out
+}
+
+test "chosen: what an agent waits for of its own agents is told in no record, once it was cleared or closed with them, and its launch is over first" {
+    // Main, with a lead or an agent that starts: it is cleared, or goes on to another session.
+    for way in ["selection", "effort", "agent"] {
+        for resumes in [false, true] {
+            let a = resting()
+            match way {
+                "selection" => { let _ = a.chosen_run(3, REASON, docs(["tester"])) },
+                "effort" => { let _ = a.asks_run(3, "docs", docs(["tester"], "low")) },
+                _ => { let _ = a.calls(3, opens_agent("codex", "ann", "", "low")) },
+            }
+            assert a.pending.len() == 1
+            let _ = a.answers_kept()
+            a.callers.out.clear()
+            a.replace(if resumes { .Some(chord.session.Resume { id: "old", record: .None }) } else { .None }, AT)
+            assert a.pending.is_empty() && a.answers_kept().is_empty()
+            assert a.callers.out[0] is .Revoke { launch: 1 }
+        }
+    }
+    // A lead, with a member that starts: it is closed by main, or by the person.
+    for has_choices in [true, false] {
+        for by_main in [true, false] {
+            let a = resting()
+            let lead: u64 = 0
+            if has_choices { lead = a.with_chosen() } else {
+                // The member alone has an effort, which its answer waits for.
+                let team = team_of(["tester"], "low")
+                team.lead.effort = .None
+                let _ = a.asks_run(3, "docs", [found("docs", team)])
+                lead = a.key_named("docs")
+                a.rests(lead)
+            }
+            let _ = a.opens_member(lead, "tester")
+            if has_choices { let _ = a.settles() }
+            assert a.pending.len() == 1
+            let _ = a.answers_kept()
+            a.callers.out.clear()
+            if by_main { let _ = a.calls_as(MAIN, 60, .CloseAgent { to: "docs" }) } else { a.close_by_person(lead, AT) }
+            assert a.pending.is_empty()
+            let said = a.answers_kept()
+            assert said == (if by_main { ["1 close_agent"] } else { [] })
+        }
+    }
+}
+
+test "chosen: one that is cleared as it starts drops its job, and its call waits until it is closed or its process ends" {
+    for closes in [true, false] {
+        let a = resting()
+        let _ = a.chosen_run(1, REASON, docs(["tester"]))
+        let lead = a.key_named("docs")
+        a.clear(lead, AT)
+        let _ = a.up(a.proc_at(lead), "l")
+        assert a.served_now() == "" && a.prompts_out().is_empty() && a.receipts() == ["1 lead=planned tester=planned"]
+        if closes { a.close_beside(lead, AT) } else { a.went(a.proc_at(lead)) }
+        assert a.served_now().starts_with("1 {\"error\":\"Team launch ")
+        let kept = a.receipts()
+        if !closes {
+            // Main hears that it ended. Cleared once more it works as any other agent.
+            assert a.prompts_out().len() == 1
+            a.clear(lead, AT)
+            let proc = a.proc_at(lead)
+            assert a.calls(9, .SendMessage { to: .Some("docs"), text: "Hello" }) == "9 {\"delivered\":\"queued\",\"to\":\"docs\"}"
+            a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("m")] }, AT)
+            assert a.prompts_out().len() == 1
+        }
+        assert kept[0] == "1 ! lead=refused(${if closes { LET_GO } else { "Startup ended before the first job; the attempted agent is closing." }}) tester=planned"
+    }
+}
+
+/// The agent's answer to `session/new`, in the mode `on`, with those it has.
+priv fn in_mode(on: str, has: str) -> str {
+    let all = ["{\"id\":\"$each\",\"name\":\"$each\"}" for each in has.split(" ") if !each.is_empty()]
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"l\"${if all.is_empty() { "" } else { ",\"modes\":{\"currentModeId\":\"$on\",\"availableModes\":[${std.text.join(all, ",")}]}" }}}}"
+}
+priv fn mode_options(on: str) -> str { "[{\"id\":\"how\",\"name\":\"Mode\",\"category\":\"mode\",\"type\":\"select\",\"currentValue\":\"$on\",\"options\":[{\"value\":\"ask\",\"name\":\"Ask\"},{\"value\":\"plan\",\"name\":\"Plan\"},{\"value\":\"auto\",\"name\":\"Auto\"}]}]" }
+
+/// The answer to `session/new` of an agent that has its mode as an option.
+priv fn mode_option(on: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"l\",\"configOptions\":${mode_options(on)}}}" }
+
+priv fn option_back(result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":$result}" }
+
+priv fn tells_mode(id: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"l\",\"update\":{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"$id\"}}}" }
+
+test "chosen: a mode that was chosen is asked for, and is confirmed where the agent takes it, whether or not it tells of it" {
+    let taken = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"
+    let fault = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-1,\"message\":\"no\"}}"
+    let note = "lead.mode: the runtime did not confirm the requested mode plan."
+    let all: Vec<(str, Vec<str>, str)> = [
+        ("in it already", [in_mode("plan", "ask plan")], "confirmed"),
+        ("tells, then answers", [in_mode("ask", "ask plan"), tells_mode("plan"), taken.clone()], "confirmed"),
+        ("answers alone", [in_mode("ask", "ask plan"), taken.clone()], "confirmed"),
+        ("tells another", [in_mode("ask", "ask plan auto"), tells_mode("auto"), taken.clone()], "refused($note)"),
+        ("has none", [in_mode("", "")], "refused($note)"),
+        ("has not this one", [in_mode("ask", "ask auto")], "refused($note)"),
+        ("refuses", [in_mode("ask", "ask plan"), fault.clone()], "refused($note)"),
+        // By an option, which the agent has to answer with all of them: where it leaves them out, chord fills in the one that was asked for.
+        ("option, in it already", [mode_option("plan")], "confirmed"),
+        ("option, told", [mode_option("ask"), option_back("{\"configOptions\":${mode_options("plan")}}")], "confirmed"),
+        ("option, nothing said", [mode_option("ask"), option_back("{}")], "confirmed"),
+        ("option, none said", [mode_option("ask"), option_back("{\"configOptions\":[]}")], "confirmed"),
+        ("option, told another", [mode_option("ask"), option_back("{\"configOptions\":${mode_options("auto")}}")], "refused($note)"),
+        ("option, refuses", [mode_option("ask"), move fault], "refused($note)"),
+    ]
+    for (way, lines, state) in all {
+        let a = resting()
+        let _ = a.chosen_run(1, "{\"reason\":\"Why.\",\"lead\":{\"mode\":\"plan\"}}", docs([]))
+        let _ = a.receipts()
+        let proc = a.proc_at(a.key_named("docs"))
+        a.heard(.Lines { proc, lines: [OVER_HTTP] }, AT)
+        for each in lines { a.heard(.Lines { proc, lines: [each.clone()] }, AT) }
+        // What is asked is of the option where there is one.
+        let asked = [line.clone() for each in a.out if each is .Write { line, .. } && line.contains("set_")]
+        assert asked.len() == (if way.contains("already") || way.starts_with("has") { 0 } else { 1 }) && asked.all({ line => line.contains(if way.starts_with("option") { "session/set_config_option" } else { "session/set_mode" }) })
+        let kept = a.receipts()
+        assert kept[0] == "1 ${if state == "confirmed" { "" } else { "! " }}lead=$state"
+        assert a.prompts_out().len() == (if state == "confirmed" { 1 } else { 0 })
+    }
+    // Never answered: nothing is settled, whether or not the launch still stands, until the lead closes.
+    let a = resting()
+    let _ = a.chosen_run(1, "{\"reason\":\"Why.\",\"lead\":{\"mode\":\"plan\"}}", docs([]))
+    let lead = a.key_named("docs")
+    let proc = a.proc_at(lead)
+    a.heard(.Lines { proc, lines: [OVER_HTTP, in_mode("ask", "ask plan")] }, AT)
+    a.due(chord.session.Now { ms: 900_000, wall: 908_000 })
+    assert a.served_now() == "" && a.prompts_out().is_empty()
+    a.close_beside(lead, AT)
+    assert a.served_now().contains("was refused before its first job")
+}
+
+test "chosen: a lead or a member that will not go to what was chosen is refused at once, with what it is on, and nothing more comes as it ends but the warning that it may be there" {
+    let fault = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-1,\"message\":\"no\"}}"
+    for is_lead in [true, false] {
+        for then in ["ends", "is closed", "is stuck"] {
+            let a = resting()
+            let lead: u64 = 0
+            if is_lead { let _ = a.chosen_run(1, "{\"reason\":\"Why.\",\"lead\":{\"mode\":\"plan\"}}", docs(["tester"])) } else {
+                lead = a.with_chosen("{\"reason\":\"Why.\",\"members\":{\"tester\":{\"mode\":\"plan\"}}}")
+                let _ = a.opens_member(lead, "tester")
+                let _ = a.settles()
+            }
+            let name = if is_lead { "docs" } else { "tester" }
+            let its = a.session_at(lead) ?? 0
+            let proc = a.proc_at(a.key_named(name))
+            let _ = a.receipts()
+            a.heard(.Lines { proc, lines: [OVER_HTTP, in_mode("ask", "ask plan"), fault.clone()] }, AT)
+            let reason = "refused($name.mode: the runtime did not confirm the requested mode plan.)".replace("docs.mode", "lead.mode")
+            let line = if is_lead { "! lead=$reason tester=planned" } else { "lead=confirmed tester=$reason" }
+            // The process is there still, and has been asked to end once.
+            let ends = [each.clone() for each in a.out if each is .Stop { proc: of } && of == proc]
+            assert ends.len() == 1 && a.procs.contains(proc) && a.key_named(name) == 0
+            let said = a.served_now()
+            assert said.contains("was refused before its first job") && !is_lead || said.contains("\"actual\":{\"agent\":\"codex\",\"model\":null,\"mode\":\"ask\",\"effort\":null}")
+            let kept = a.receipts()
+            assert kept == (if is_lead { ["1 $line", "1 $line", "1 answer $line"] } else { ["1 $line", "$its $line", "1 $line", "$its $line"] })
+            // Whoever closes it now is told that it is none of theirs any more, and changes nothing of why.
+            if then == "is closed" { assert (if is_lead { a.calls(70, .CloseAgent { to: "docs" }) } else { a.calls_as(lead, 70, .CloseAgent { to: "tester" }) }).starts_with("70 {\"error\":") }
+            if then == "is stuck" { a.heard(.Stuck { proc, why: "it is still there after SIGKILL", words: chord.host.Words {} }, AT) }
+            a.went(proc)
+            let after = a.receipts()
+            assert a.served_now() == "" && a.prompts_out().is_empty()
+            assert after == (if then != "is stuck" { [] } else if is_lead { ["1 $line warned"] } else { ["1 $line warned", "$its $line warned"] })
+            assert a.chosen.is_empty() == is_lead
+        }
+    }
+}
+
+test "chosen: runs that ended in every way are forgotten though the rows of their agents stay" {
+    let a = resting()
+    a.leaves_rows = true
+    let rows: Vec<u64> = []
+    for turn in 0..12 {
+        let _ = a.chosen_run(100 + turn, REASON, docs(["tester"]))
+        let lead = a.keyed_last()
+        let procs: Vec<u64> = [a.proc_at(lead)]
+        rows.push(lead)
+        // Every third is closed as it starts, every third with a member that starts, and the others with one that works.
+        if turn % 3 != 0 {
+            a.rests(lead)
+            let _ = a.opens_member(lead, "tester", 200 + turn)
+            let _ = a.settles()
+            let member = a.keyed_last()
+            procs.push(a.proc_at(member))
+            rows.push(member)
+            if turn % 3 == 2 { a.rests(member) }
+        }
+        let _ = a.receipts()
+        let _ = a.calls(300 + turn, .CloseAgent { to: a.id_of(lead) })
+        // Half of them do not end before they are given up.
+        assert a.chosen.len() == 1
+        for proc in procs { if turn % 2 == 0 { a.went(proc) } else {
+            assert a.chosen.len() == 1
+            a.heard(.Stuck { proc, why: "it is still there after SIGKILL", words: chord.host.Words {} }, AT)
+        } }
+        let warned = a.receipts().filter { each => each.ends_with(" warned") }
+        assert warned.is_empty() == (turn % 2 == 0)
+        assert a.chosen.is_empty() && a.teams.is_empty()
+    }
+    for key in rows { assert a.current(key).is_some() && a.owners[a.current(key) ?? 0].is_rest }
+}
+
+test "chosen: a call as an agent sends it comes through the server to a lead on what was chosen, and one with something beside it starts nobody" {
+    for (more, is_begun) in [("", true), (",\"note\":1", false)] {
+        let a = resting()
+        let sent = chord.json.read("{ \"job\": \"Fix it\", \"s\\u0065lection\": { \"lead\": { \"model\": \"sonnet\" }, \"reason\": \"Why.\" }, \"team\": \"docs\"$more }")?
+        let arguments = Option.Some(sent.root())
+        let .Some(tool) = chord.serving.tool_named(.Main, "run_team") else { return assert false }
+        assert chord.serving.wrong(tool, .Main, arguments).is_none()
+        let call = chord.serving.called(tool, .Main, arguments)
+        let refusal = chord.serving.answer_unasked(.Main, call)
+        assert refusal.is_none() == is_begun
+        if !is_begun {
+            assert refusal == .Some(.Refused { why: "Invalid run selection. No run started." })
+            continue
+        }
+        a.heard(.Called { ask: 1, launch: 1, role: .Main, call, input: chord.serving.kept(tool, arguments) }, AT)
+        let _ = a.reads_teams(docs(["tester"]))
+        assert a.settles() == "" && a.teams.len() == 1
+        assert a.key_named("docs") != 0 && a.teams[0].team.lead.model == .Some("sonnet") && a.receipts() == ["1 lead=planned tester=planned"]
+    }
+}

@@ -1,0 +1,866 @@
+/// chord's sessions and what carries out what they ask for, with the time and what came as arguments: nothing
+/// here touches a terminal, a process or a clock.
+namespace chord.app
+
+pub struct App {
+    /// The first is main's. Behind it are those of the other agents, and those that were let go and end there.
+    pub sessions: Vec<chord.session.Session> = []
+    /// Whose each of them is.
+    owners: Vec<Owner> = []
+    /// How agents start beside main. None can be opened without it.
+    pub starts: Option<chord.cli.Starts> = .None
+    /// For the thread, in order. The loop sends them and leaves it empty.
+    pub out: Vec<chord.host.ToIo> = []
+    /// For the one that looks for files, in the same way.
+    pub finds: Vec<chord.host.ToFinder> = []
+    /// For the one that writes the records, in the same way.
+    pub records: Vec<chord.host.ToRecords> = []
+    /// What the sessions said, in order.
+    pub news: Vec<Heard> = []
+    /// Of the agents that were closed what each could be set to, for a client that has yet to hear their last news: their sessions may be gone by then.
+    parted: Vec<(u64, chord.session.Offer)> = []
+    /// The agents that are read, and what came of those before.
+    readings: Vec<Reading> = []
+    /// The tasks of the sessions that are there, those too that are over.
+    tasks: Vec<TaskRun> = []
+    pub offered: Vec<Offered> = []
+    /// What each runtime offered last, as far as somebody asked; and the calls of tools that have no answer yet.
+    known: Map<str, chord.session.Offer> = Map.new()
+    pending: Vec<Pending> = []
+    /// The reads of the providers' limits.
+    limits: Limits = Limits {}
+    /// The person's settings file, none without a home; and the number of the last look at the files.
+    pub settings_file: Option<str> = .None
+    looked: u64 = 0
+    /// The settings that were changed by a call, for the window to take up.
+    pub changed: Vec<Changed> = []
+    /// Whether another session of the client's has the place for the box of a change.
+    is_box_elsewhere: bool = false
+    /// The messages on their way into a turn, whose senders hear where they came to; the last mark given out, and where that message is by now.
+    sent: Vec<Sent> = []
+    marked: u64 = 0
+    whither: Vec<chord.session.Whither> = []
+    /// The agents that a call cleared, by key, each with the session it had: the window begins those anew.
+    pub cleared: Vec<(u64, u64)> = []
+    /// Whether an agent that a call closes leaves its row for now, and those that did: whoever has the boxes says at once whether it stays.
+    pub leaves_rows: bool = false
+    /// The clears by the person's key that have not come to an end.
+    wiped: Vec<Wiped> = []
+    pub remains: Vec<Remains> = []
+    /// What the ids of the agents beside main are made of, and how many there have been.
+    pub seed: u64 = 0
+    opened: u64 = 0
+    /// chord's own, which every agent gets.
+    env: chord.host.Environment = chord.host.Environment {}
+    /// The process each session has now, 0 without one; the last number given out.
+    procs: Vec<u64> = []
+    /// The same of the person's command of each.
+    shells: Vec<u64> = []
+    /// Who may call chord's own server, where it listens, and by which of its launches each session does, 0 for none.
+    pub callers: chord.host.Callers = chord.host.Callers.shut()
+    launches: Vec<u64> = []
+    /// What each session looks for files by now: main's number of it, 0 without one, and the session's.
+    searches: Vec<(u64, u64)> = []
+    /// The forks that parted from their source just now, by their session's number, and when: whoever has a clock tells `date` of each before
+    /// anything is drawn.
+    pub undated: Vec<(u64, u64)> = []
+    /// Which of a client's sessions this is, from none on, and in which steps it numbers its processes, sessions, looks at files and reads of limits: behind
+    /// a client every number is of one App alone, whichever is there by then. The window has them all.
+    index: u64 = 0
+    stride: u64 = 1
+    made: u64 = 0
+    /// The number given last to a session.
+    numbered: u64 = 0
+    /// The file of each session's record, by the session's number, as far as one is begun. Whatever names a record asks here:
+    /// another may have taken the place of the first.
+    files: Map<u64, str> = Map.new()
+    /// What those had spent that are over: main's as each was let go, where what the turn that was cut off then cost comes too late for it, a
+    /// fault of the Dart app copied, though the record has it; and those of the others once their agent was gone, as there.
+    left: Vec<SessionSpent> = []
+    /// Why there is no place for records, where that is so.
+    keeps_none: Option<str> = .None
+    /// The agents, and what the terminal is told of them: nothing before `tell_of`. And what it has yet to be told, in order.
+    pub teller: chord.telling.Teller = chord.telling.Teller { channel: .Off }
+    pub tells: Vec<chord.telling.Tell> = []
+    /// dimcode's notice, and where the dismissed ones are written down.
+    pub notice: chord.notices.Notice = chord.notices.Notice {}
+    notices_file: Option<str> = .None
+    watches: bool = false
+    /// The monitors that the thread has, those too that are to end.
+    monitors: Vec<MonitorProc> = []
+    /// The runs of teams that are open.
+    teams: Vec<Run> = []
+    /// Those with a selection, until nothing more comes of them; and the last number of a try to open an agent for one.
+    chosen: Vec<Chosen> = []
+    tried: u64 = 0
+    /// The looks at the team files that `/team` waits for, and what it came to, for whoever asked.
+    team_looks: Vec<TeamLook> = []
+    pub team_told: Vec<TeamTold> = []
+}
+
+/// The process of a monitor, and whose it is: the session by its number, and that one's own number of it.
+@derive(Copy)
+struct MonitorProc { proc: u64, session: u64, run: u64 }
+
+/// What a session of the window has spent. `id` is the agent's for it, where it ever was open; `name` is that of an agent beside main, "" for main's; `is_own` where
+/// it is the session that its agent has now; `tasks` those it started. Of a lead or a member `run` is the lead's id and `team` the name of the team's file; the lead
+/// is called `lead`.
+pub struct SessionSpent { pub agent: str, pub id: Option<str>, pub figure: Option<chord.session.Figure>, pub is_own: bool, pub name: str = "", pub run: str = "", pub team: str = "", pub tasks: Vec<chord.session.TaskFigure> = [] }
+
+/// Whose a session is: the agent of this key, 0 once that has let it go, for a client's and for one of `asides`. `name` is what an agent beside main is called, "" for
+/// main, `first` the number of its first session, and `early` what it is told once it is there. `is_anew`: the agent had another
+/// session before this one. `is_rest`: it is what stays of one that was closed. `part` is what a lead or a member is told of its team, and `by` who asked
+/// for a lead, until that has its job. `run` is the id of its lead, a lead's its own. `was` is the key that it had, once its agent is closed.
+/// `chosen` is the number of the try by which an agent of a run with a selection was opened, else 0.
+struct Owner { key: u64 = 0, chosen: u64 = 0, was: u64 = 0, run: str = "", name: str = "", first: u64 = 0, is_aside: bool = false, is_anew: bool = false, is_rest: bool = false, early: Vec<chord.session.Prompt> = [], part: Option<chord.record.TeamPart> = .None, by: Asker = .Nobody }
+
+/// The row of a closed agent: the number that its session had and the one it has, what of the person's waited in the queue, and what the agent is called whose
+/// call it was.
+pub struct Remains { pub key: u64, pub was: u64, pub number: u64, pub prompts: Vec<chord.session.Queued>, pub by: str }
+
+/// Why no agent opens beside main: it cannot start, main has as many as it may, or the one to be forked is gone.
+@derive(Eq, Show)
+pub enum NotOpened { NoStart { why: chord.cli.NoStart }, Full, NoSource }
+
+/// `session` is the one's number that says it.
+/// `is_ahead`: only the tasks of that one are over by it yet.
+pub struct Heard { pub session: u64, pub news: chord.session.News, pub is_ahead: bool = false }
+
+pub fn App.new(env: chord.host.Environment) -> App { App { env: env.clone() } }
+
+/// How many sessions a client may have opened in all, and so the step between two numbers of one.
+pub const SESSIONS_MAX: u64 = 1 << 25
+/// Behind a client nothing new is begun from this number on. The thread counts in eighths of the range, and no session comes near.
+priv const NUMBERS_MAX: u64 = 1 << 60
+
+/// The one of a client's session, the `index`th, whose agents call the server of `callers`. `seed` is of all of them.
+fn App.of_client(env: chord.host.Environment, index: u64, callers: chord.host.Callers, seed: u64) -> App {
+    App { env: env.clone(), index, stride: SESSIONS_MAX, callers: callers.of_one(index, SESSIONS_MAX), seed: mixed(seed, index + 1) }
+}
+
+/// The number that comes after this one, 0 before the first.
+fn App.after(a: App, last: u64) -> u64 { if last == 0 { a.index + 1 } else { last + a.stride } }
+
+/// Which App of a client's gave this number.
+fn index_of(number: u64) -> Option<u64> { if number == 0 { .None } else { .Some((number - 1) % SESSIONS_MAX) } }
+
+/// Whether its numbers have come to their end.
+fn App.is_used_up(a: App) -> bool { [a.made, a.numbered, a.looked, a.limits.last].any({ n => n >= NUMBERS_MAX }) }
+
+/// Whether nothing of it runs or is on its way any more.
+fn App.is_at_rest(a: App) -> bool {
+    a.procs.all({ n => n == 0 }) && a.shells.all({ n => n == 0 }) && a.searches.all({ each => each.0 == 0 }) && a.launches.all({ n => n == 0 }) && a.pending.is_empty() && a.team_looks.is_empty() && a.readings.is_empty() && a.limits.is_empty() && a.monitors.is_empty()
+}
+
+/// From now on there are agents, main first, and the terminal is told of them: at first that there is none that could be opened again.
+pub fn App.tell_of(mut a: App, agent: str, channel: chord.telling.Channel) {
+    a.teller = chord.telling.Teller { channel, roster: chord.roster.Roster.of(agent) }
+    a.report()
+}
+
+/// Main's key.
+pub const MAIN: u64 = 1
+
+/// The key of the agent that is shown.
+pub fn App.front(a: App) -> u64 { if a.teller.roster.front == 0 { MAIN } else { a.teller.roster.front } }
+
+/// Shows an agent, whose news are then seen.
+pub fn App.show(mut a: App, key: u64) {
+    a.teller.roster.pick(key)
+    a.report()
+}
+
+/// Shows the next agent that wants the person, as `Roster.attend`. False where no other does.
+pub fn App.attend(mut a: App) -> bool {
+    let has_gone = a.teller.roster.attend()
+    if has_gone { a.report() }
+    has_gone
+}
+
+/// Where the session of an agent is among all; main's where there is no such agent any more.
+pub fn App.place(a: App, key: u64) -> u64 { a.current(key) ?? 0 }
+
+/// Where the session is that an agent has now.
+fn App.current(a: App, key: u64) -> Option<u64> {
+    if key == 0 { return .None }
+    for i in 0..a.owners.len() { if a.owners[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// The number of that session.
+pub fn App.session_at(a: App, key: u64) -> Option<u64> { if a.current(key) is .Some(i) { .Some(a.sessions[i].number) } else { .None } }
+
+/// The agent whose session this is now; none for one that was let go, whose words are nobody's any more.
+pub fn App.agent_of(a: App, session: u64) -> Option<u64> {
+    let i = a.at(session)?
+    if a.owners[i].key == 0 { .None } else { .Some(a.owners[i].key) }
+}
+
+/// Tells what is still to be told, as after each event and each key.
+pub fn App.report(mut a: App) { a.keep_tells(a.teller.report()) }
+
+/// A key was pressed, whatever it does.
+pub fn App.keyed(mut a: App) { a.keep_tells(a.teller.keyed()) }
+
+/// The terminal is another program's from now on, or chord's again.
+pub fn App.lent(mut a: App, is_away: bool) { if is_away { a.teller.lend() } else { a.keep_tells(a.teller.back()) } }
+
+priv fn App.keep_tells(mut a: App, tells: Vec<chord.telling.Tell>) { for each in tells { a.tells.push(each.clone()) } }
+
+/// The sessions are heard for dimcode's notice from now on, for a person who can answer it. `file` is the record of the dismissed ones.
+pub fn App.watch(mut a: App, file: Option<str>) {
+    a.watches = true
+    a.notices_file = file.clone()
+}
+
+/// Closes the notice until it is due again, or `for_good`.
+pub fn App.close_notice(mut a: App, for_good: bool) {
+    a.notice.close(for_good)
+    if for_good { if a.notices_file is .Some(file) { a.records.push(.Dismiss { file: file.clone(), name: chord.notices.DIMCODE.clone() }) } }
+}
+
+/// Hears whether a session is at risk now, where what it offers has changed: no other agent is looked at.
+priv fn App.look_at_risk(mut a: App, i: u64) {
+    if !a.watches || a.sessions[i].spec.agent != "dimcode" { return }
+    let number = a.sessions[i].number
+    if a.sessions[i].is_left || a.sessions[i].phase is .Closing | .Closed { return a.notice.gone(number) }
+    if a.sessions[i].up_at.is_none() { return }
+    let .Some(asked) = a.notice.hear(number, chord.notices.is_at_risk("dimcode", a.sessions[i].offer)) else { return }
+    if a.notices_file is .Some(file) { a.records.push(.AskNotice { number: asked, file: file.clone(), name: chord.notices.DIMCODE.clone() }) } else { a.notice.answered(asked, false) }
+}
+
+/// chord leaves: nothing that happens from now on is told.
+pub fn App.hush(mut a: App) { a.teller.leave() }
+
+/// Lets the teller hear what happened in a session. Of one that was let go nothing more is told.
+priv fn App.tell(mut a: App, i: u64, now: chord.session.Now) {
+    let key = a.owners[i].key
+    for moment in a.sessions[i].take_moments() {
+        if key == 0 { continue }
+        // What was just sent is in the record once all before it is.
+        if key == MAIN && moment is .Sent { .. } && a.teller.waits_for_record() { a.records.push(.Flush { session: a.sessions[i].number }) }
+        a.keep_tells(a.teller.hear(key, moment, now.ms))
+    }
+}
+
+/// Makes a session and opens it: its number. The first is main's.
+pub fn App.open(mut a: App, move spec: chord.session.Spec, now: chord.session.Now) -> u64 {
+    let is_main = a.sessions.is_empty()
+    a.numbered = a.after(a.numbered)
+    a.add(chord.session.Session.new(a.numbered, move spec), Owner { key: if is_main { MAIN } else { 0 } }, now)
+}
+
+/// The session has the number given last.
+fn App.add(mut a: App, move session: chord.session.Session, move owner: Owner, now: chord.session.Now) -> u64 {
+    let number = session.number
+    a.sessions.push(move session)
+    if !owner.name.is_empty() {
+        owner.first = number
+        a.records.push(.Beside { session: number, first: number })
+    }
+    a.owners.push(move owner)
+    a.procs.push(0)
+    a.shells.push(0)
+    a.launches.push(0)
+    a.searches.push((0, 0))
+    a.give(a.sessions.len() - 1, .Want { want: .Open }, now)
+    number
+}
+
+/// Opens one that goes on from the session which the agent of this key has now, by the same runtime. Nothing here asks whether that agent can be forked or
+/// works: one that does not offer it fails to start.
+pub fn App.fork_beside(mut a: App, source: u64, name: str, id: str, now: chord.session.Now) -> u64 fails { NotOpened } {
+    let .Some(at) = a.current(source) else { fail .NoSource }
+    a.open_beside(a.sessions[at].spec.agent.clone(), name, id, .Some(source), now)?
+}
+
+/// Opens an agent of `runtime` beside main, which starts at once: its key. This is the only way to one. `id` is chord's own for it.
+/// With a `source`, an agent's key, it is a fork of that: nobody's, and it shows at once what is there now. What is in front stays. `job` is what main has it
+/// begin with, on the model asked for or not at all, and `of` where it is of a team: a lead, or a member, whose lead has it begin.
+pub fn App.open_beside(mut a: App, runtime: str, name: str, id: str, source: Option<u64>, now: chord.session.Now, move job: Option<chord.serving.Job> = .None, move of: Option<OfRun> = .None) -> u64 fails { NotOpened } {
+    let spec = a.spec_of(runtime)?
+    let place: Option<u64> = if source is .Some(of) { a.current(of) } else { .None }
+    if source.is_some() && place.is_none() { fail .NoSource }
+    let from: Option<str> = if place is .Some(at) { .Some(if a.owners[at].name.is_empty() { "main" } else { a.owners[at].name.clone() }) } else { .None }
+    let .Some(key) = a.teller.roster.open(name, chord.roster.Child { id: id.clone(), runtime: runtime.clone(), forked_from: from.clone(), opened_at: now.wall, model: if job is .Some(its) { its.model.clone() } else { .None }, mode: if of is .Some(run) { run.mode.clone() } else { .None }, team: if of is .Some(run) { .Some(run.team.clone()) } else { .None }, lead: if of is .Some(run) { run.lead.clone() } else { .None } }) else { fail .Full }
+    let early: Vec<chord.session.Prompt> = []
+    if job is .Some(its) {
+        let by: str = if of is .Some(run) { "${if run.chosen == 0 { "set by" } else { "selected for" }} team ${run.team}" } else { "asked by open_agent" }
+        if its.model is .Some(model) { spec.model = .Some(chord.session.Starting { id: model.clone(), from: by.clone(), is_required: true }) }
+        if its.effort is .Some(effort) { spec.effort = .Some(chord.session.Starting { id: effort.clone(), from: by.clone() }) }
+        if of is .Some(run) { if run.mode is .Some(mode) { spec.mode = .Some(chord.session.Starting { id: mode.clone(), from: by.clone(), is_required: true }) } }
+        early.push(chord.session.Prompt { text: its.prompt.clone(), from: .Some(if of is .Some(run) { run.from.clone() } else { chord.transcript.main_sender() }), team: if of is .Some(run) { .Some(run.part.clone()) } else { .None } })
+    }
+    spec.beside = .Some(chord.session.Beside { name: name.clone(), id: if source.is_some() { .None } else { .Some(id.clone()) }, team: if of is .Some(run) { if run.lead.is_none() { .Some(run.team.clone()) } else { .None } } else { .None } })
+    a.numbered = a.after(a.numbered)
+    let session = if place is .Some(at) {
+        spec.fork = .Some(chord.session.Fork { id: a.sessions[at].id.clone(), from: from ?? "" })
+        a.sessions[at].fork_of(a.numbered, move spec)
+    } else { chord.session.Session.new(a.numbered, move spec) }
+    let _ = a.add(move session, Owner { key, name: name.clone(), early: move early, part: if of is .Some(run) { .Some(run.part.clone()) } else { .None }, by: if of is .Some(run) { run.by } else { .Nobody }, chosen: if of is .Some(run) { run.chosen } else { 0 }, run: if of is .Some(run) { run.lead.clone() ?? id.clone() } else { "" } }, now)
+    key
+}
+
+/// Closes an agent beside main at once, its turn called off first. It is out of the list from now on, and gone from here once its process is. The members of a
+/// lead go ahead of it, but for the rows of those that were closed already.
+pub fn App.close_beside(mut a: App, key: u64, now: chord.session.Now) {
+    if key == MAIN { return }
+    a.falls(key, now)
+    for each in a.members_of(key) { a.close_beside(each, now) }
+    let .Some(i) = a.current(key) else { return }
+    a.forget_sent(i)
+    if a.teller.roster.at(key) is .Some(at) { if a.teller.roster.agents[at].standing.working.is_some() { a.give(i, .Want { want: .StopToClose }, now) } }
+    a.owners[i].key = 0
+    a.owners[i].was = key
+    a.wiped.retain { each => each.key != key }
+    a.teller.roster.close(key)
+    a.end_runs()
+    a.report()
+    let told = a.news.len()
+    if a.stride > 1 { a.parted.push((a.sessions[i].number, a.sessions[i].offer.clone())) }
+    a.close_past(i, now)
+    a.give(i, .Want { want: .Close }, now)
+    // A client hears no more of it than what it did before.
+    if a.stride > 1 {
+        let number = a.sessions[i].number
+        let after = std.mem.replace(mut a.news, [])
+        for k in 0..after.len() { if k < told || after[k].session != number { a.news.push(after[k].clone()) } }
+    }
+    a.sweep()
+}
+
+/// The sessions that this agent had before it was cleared are waited for no longer.
+priv fn App.close_past(mut a: App, i: u64, now: chord.session.Now) {
+    let first = a.owners[i].first
+    let past = [a.sessions[k].number for k in 0..a.sessions.len() if k != i && a.sessions[k].is_left && !a.owners[k].is_aside && !a.owners[k].name.is_empty() && a.owners[k].first == first]
+    for each in past { let _ = a.want(each, .Close, now) }
+}
+
+/// The same, but its row stays with what it showed, until `close_beside`, and so do those of its members. For the agents it is closed.
+fn App.shut_beside(mut a: App, key: u64, by: str, now: chord.session.Now) {
+    a.falls(key, now)
+    for each in a.members_of(key) { a.shut_beside(each, by, now) }
+    let .Some(i) = a.current(key) else { return }
+    a.forget_sent(i)
+    let works = if a.teller.roster.at(key) is .Some(at) { a.teller.roster.agents[at].standing.working.is_some() } else { false }
+    let was = a.sessions[i].number
+    let prompts = a.sessions[i].take_unsent()
+    a.numbered = a.after(a.numbered)
+    let next = a.sessions[i].remains(a.numbered, now)
+    let last = a.put_in_place(i, move next)
+    a.owners[i].is_rest = true
+    a.owners[last].was = key
+    a.teller.roster.shut(key)
+    a.end_runs()
+    a.report()
+    a.remains.push(Remains { key, was, number: a.numbered, prompts: move prompts, by: by.clone() })
+    if works { a.give(last, .Want { want: .StopToClose }, now) }
+    a.close_past(last, now)
+    a.give(last, .Want { want: .Close }, now)
+    a.sweep()
+}
+
+/// Puts another session in the place of main's, with a process of its own: `resume` is opened, or a new one. The one before it is
+/// let go, and gone from here once its process is. Main's own agents go ahead of it, and the forks too where another session is opened.
+pub fn App.replace(mut a: App, resume: Option<chord.session.Resume>, now: chord.session.Now) {
+    if a.sessions.is_empty() { return }
+    a.end_launch(0)
+    let going: Vec<u64> = []
+    for each in a.teller.roster.agents { if each.child is .Some(child) { if resume.is_some() || child.forked_from.is_none() { going.push(each.key) } } }
+    for key in going { a.close_beside(key, now) }
+    a.teller.roster.closed = []
+    let _ = a.renew(0, resume, now)
+}
+
+/// Gives an agent a new session, as `/clear` does: main as `replace`, another under its key, name and id, with a record of its own.
+pub fn App.clear(mut a: App, key: u64, now: chord.session.Now) {
+    if key == MAIN { return a.replace(.None, now) }
+    if a.current(key) is .Some(i) { a.renew(i, .None, now) }
+}
+
+/// Whether an agent beside main is on its way to another session, whoever cleared it.
+pub fn App.is_clearing(a: App, key: u64) -> bool {
+    let .Some(i) = a.current(key) else { return false }
+    a.owners[i].is_anew && a.sessions[i].phase is .New | .Opening
+}
+
+/// The new session is where the one before it was, and that goes behind all others.
+priv fn App.renew(mut a: App, i: u64, resume: Option<chord.session.Resume>, now: chord.session.Now) {
+    a.forget_sent(i)
+    a.numbered = a.after(a.numbered)
+    let next = a.sessions[i].next(a.numbered, resume)
+    let has_withdrawn = a.sessions[i].queue.any({ each => each.is_mine() })
+    let owner = a.owners[i].clone()
+    let last = a.put_in_place(i, move next)
+    a.owners[i].is_anew = true
+    a.sessions[i].first_part = a.owners[i].part.clone()
+    if !owner.name.is_empty() { a.records.push(.Beside { session: a.numbered, first: owner.first }) }
+    a.give(last, .Want { want: .Leave }, now)
+    if owner.name.is_empty() { a.left.push(spent_by(a.sessions[last], owner, false)) }
+    a.keep_tells(a.teller.hear(owner.key, .Left { has_withdrawn }, now.ms))
+    a.give(i, .Want { want: .Open }, now)
+    a.sweep()
+}
+
+/// Puts a session where another was, which goes behind all others as nobody's: its place there.
+priv fn App.put_in_place(mut a: App, i: u64, move next: chord.session.Session) -> u64 {
+    let owner = a.owners[i].clone()
+    a.sessions.push(std.mem.replace(mut a.sessions[i], move next))
+    a.owners.push(Owner { key: 0, early: [], ..owner.clone() })
+    a.owners[i].early = []
+    a.owners[i].is_anew = false
+    a.owners[i].by = .Nobody
+    a.procs.push(std.mem.replace(mut a.procs[i], 0))
+    a.shells.push(std.mem.replace(mut a.shells[i], 0))
+    a.launches.push(std.mem.replace(mut a.launches[i], 0))
+    a.searches.push(std.mem.replace(mut a.searches[i], (0, 0)))
+    a.sessions.len() - 1
+}
+
+priv fn spent_by(s: chord.session.Session, owner: Owner, is_own: bool) -> SessionSpent {
+    let out = SessionSpent { agent: s.spec.agent.clone(), id: if s.up_at.is_some() { .Some(s.id.clone()) } else { .None }, figure: s.spent.figure(), is_own, name: owner.name.clone(), run: owner.run.clone(), tasks: s.task_figures() }
+    if owner.part is .Some(part) {
+        out.team = part.team.clone()
+        if part.member.is_none() { out.name = "lead" }
+    }
+    out
+}
+
+/// What the sessions of the window have spent: main's, those of the agents beside it as they stand in the list, the runs of teams that are open, each with what is
+/// over of it, and then those that are over or were let go, the runs among them last. Each once: where it is open, else where it was left last.
+pub fn App.spent(a: App) -> Vec<SessionSpent> {
+    if a.sessions.is_empty() { return [] }
+    let out: Vec<SessionSpent> = [spent_by(a.sessions[0], a.owners[0], true)]
+    for each in a.teller.roster.agents { if each.key != MAIN && !each.is_closed { if a.current(each.key) is .Some(i) { out.push(spent_by(a.sessions[i], a.owners[i], true)) } } }
+    let open = [each.id.clone() for each in out]
+    let over = [each.clone() for each in a.left]
+    // One beside main goes on counting until its agent is gone: as the Dart app has them, those of closed agents by their keys, then those that were cleared.
+    let closing = [(if a.owners[i].was == 0 { std.u64.MAX } else { a.owners[i].was }, i) for i in 1..a.sessions.len() if a.owners[i].key == 0 && !a.owners[i].name.is_empty()]
+    closing.sort_by { x, y => if x.0 < y.0 || x.0 == y.0 && x.1 < y.1 { .Less } else { .Greater } }
+    for (_, i) in closing { over.push(spent_by(a.sessions[i], a.owners[i], false)) }
+    for i in 0..over.len() {
+        let id = over[i].id
+        if id.is_some() && (open.contains(id) || over[i + 1..].any({ later => later.id == id })) { continue }
+        out.push(over[i].clone())
+    }
+    by_run(out)
+}
+
+/// The parts of each run together, where the Dart app has them.
+priv fn by_run(all: Vec<SessionSpent>) -> Vec<SessionSpent> {
+    let open: Vec<str> = []
+    let over: Vec<str> = []
+    for each in all { if !each.run.is_empty() && !open.contains(each.run) && !over.contains(each.run) { if each.is_own { open.push(each.run.clone()) } else { over.push(each.run.clone()) } } }
+    let out = [each.clone() for each in all if each.is_own && each.run.is_empty()]
+    for run in open { for each in all { if each.run == run { out.push(each.clone()) } } }
+    for each in all { if !each.is_own && each.run.is_empty() { out.push(each.clone()) } }
+    for run in over { for each in all { if each.run == run { out.push(each.clone()) } } }
+    out
+}
+
+/// Forgets those that were let go and of which nothing runs any more.
+fn App.sweep(mut a: App) {
+    let i = a.sessions.len()
+    while i > 1 {
+        i -= 1
+        let is_over = a.sessions[i].is_left || a.owners[i].is_aside || !a.owners[i].name.is_empty() && a.owners[i].key == 0
+        if !is_over || !(a.sessions[i].phase is .Closed) || a.procs[i] != 0 || a.shells[i] != 0 || a.has_monitor(a.sessions[i].number) { continue }
+        if !a.owners[i].name.is_empty() && !a.owners[i].is_rest { a.left.push(spent_by(a.sessions[i], a.owners[i], false)) }
+        a.drop(i)
+    }
+    a.forget_chosen()
+}
+
+priv fn App.drop(mut a: App, i: u64) {
+    let _ = a.sessions.remove(i) catch { std.NotFound { .. } => return }
+    let _ = a.owners.remove(i) catch { std.NotFound { .. } => return }
+    let _ = a.procs.remove(i) catch { std.NotFound { .. } => return }
+    let _ = a.shells.remove(i) catch { std.NotFound { .. } => return }
+    let _ = a.launches.remove(i) catch { std.NotFound { .. } => return }
+    let _ = a.searches.remove(i) catch { std.NotFound { .. } => return }
+}
+
+/// A session by its number.
+pub fn App.session(a: App, number: u64) -> Option<view chord.session.Session> {
+    let .Some(i) = a.at(number) else { return .None }
+    a.sessions.get_view(i)
+}
+
+/// What a session can be set to, also of one that was just closed.
+fn App.offer_of(a: App, number: u64) -> Option<chord.session.Offer> {
+    if a.session(number) is .Some(its) { return .Some(its.offer.clone()) }
+    for (session, offer) in a.parted { if session == number { return .Some(offer.clone()) } }
+    .None
+}
+
+/// Where a session is, by its number.
+fn App.at(a: App, session: u64) -> Option<u64> {
+    for i in 0..a.sessions.len() { if a.sessions[i].number == session { return .Some(i) } }
+    .None
+}
+
+/// False when there is no such session.
+pub fn App.want(mut a: App, session: u64, move want: chord.session.Want, now: chord.session.Now) -> bool {
+    let .Some(i) = a.at(session) else { return false }
+    a.give(i, .Want { want: move want }, now)
+    true
+}
+
+/// Has the clipboard read for the first session, by a program in the folder of chord as in the Dart app: the number that `Pasted` comes with.
+pub fn App.paste(mut a: App) -> u64 {
+    a.made = a.after(a.made)
+    let asking = a.env.asking()
+    a.out.push(.Paste { proc: a.made, program: a.env.clipboard(asking, "."), asking })
+    a.made
+}
+
+/// Has the person's browser open a link, which goes on without chord. As in the Dart app nothing says whether it did.
+pub fn App.browse(mut a: App, url: str) { a.out.push(.Browse { program: a.env.opener(url, ".") }) }
+
+/// Has files read that may be images: the number that `Images` comes with, which is none of the other searches'.
+pub fn App.read(mut a: App, move paths: Vec<str>) -> u64 {
+    a.made = a.after(a.made)
+    a.finds.push(.Read { id: a.made, paths: move paths })
+    a.made
+}
+
+/// What the thread tells of a process goes to the session that has it now, and nowhere if none has.
+pub fn App.heard(mut a: App, move told: chord.host.FromIo, now: chord.session.Now) {
+    if a.limits.takes(told) { return }
+    match move told {
+        .Lines { proc, lines } => {
+            let .Some(i) = a.having(proc) else { return }
+            for line in lines { a.give(i, .Said { line: line.clone() }, now) }
+        },
+        .Closed { proc, words, .. } => if a.having(proc) is .Some(i) { a.give(i, .Shut { words: words_of(words) }, now) },
+        .Gone { proc, exit, words } => a.ended(proc, .Exited { exit: exit_of(exit), words: words_of(words) }, now),
+        // The thread goes on trying to end it; the session has nothing more of it.
+        .Stuck { proc, words, pid, .. } => {
+            if a.having(proc) is .Some(i) { a.not_gone(a.owners[i].clone(), now) }
+            a.ended(proc, .Exited { exit: .Stuck { pid }, words: words_of(words) }, now)
+        },
+        .Refused { proc, why } => if a.monitored(proc) is .Some(m) { a.unmonitored(m, .NotWatched { run: m.run, why: chord.json.as_held(why) }, now) } else if a.running(proc) is .Some(_) { a.ran(proc, .Ran { code: .None, is_stopped: false, error: .Some(chord.json.as_held(why)) }, now) } else { a.ended(proc, .Refused { why: chord.json.as_held(why) }, now) },
+        .Printed { proc, is_error, text } => if a.running(proc) is .Some(i) { a.give(i, .Printed { is_error, text: chord.json.as_held(text) }, now) },
+        .Ran { proc, code, is_stopped } => a.ran(proc, .Ran { code, is_stopped }, now),
+        .Found { id, names } => {
+            for i in 0..a.searches.len() {
+                if a.searches[i].0 != id { continue }
+                let search = a.searches[i].1
+                a.searches[i] = (0, 0)
+                return a.give(i, .Found { search, names: names.map { each => chord.json.as_held(each) } }, now)
+            }
+        },
+        .Named { session, path } => {
+            let _ = a.files.insert(session, path.clone())
+        },
+        .Noticed { number, is_dismissed } => a.notice.answered(number, is_dismissed),
+        .NotDismissed => a.notice.not_kept(),
+        .Flushed { session } => if a.at(session) == .Some(0) { a.keep_tells(a.teller.kept()) },
+        .Recalled { session, past } => if a.at(session) is .Some(i) { a.give(i, .Recalled { past: move past }, now) },
+        .NotRecalled { session, why } => if a.at(session) is .Some(i) { a.give(i, .NotRecalled { why: chord.json.as_held(why) }, now) },
+        // The window says it in main's session, of one of main's as the Dart app: of another agent's nothing comes. A client hears of main's alone, a fault of the
+        // Dart app copied.
+        .NotKept { session, why } => {
+            if a.sessions.any({ s => s.spec.who is .Client { .. } }) { return if a.at(session) is .Some(i) { if a.owners[i].name.is_empty() && !a.owners[i].is_aside { a.give(i, .NotKept { why: chord.json.as_held(why) }, now) } } }
+            if a.task_of(session).is_none() { return a.not_kept(why, now) }
+            if a.at(session) is .Some(i) { a.give(i, .NotKept { why: chord.json.as_held(why) }, now) }
+        },
+        .Called { ask, launch, call, input, .. } => a.called(ask, launch, call, input, now),
+        .Answered { launch, call, input, value } => a.note_served(launch, call, input, value, now),
+        .Withdrawn { ask } => a.withdrawn(ask, now),
+        .SawSettings { id, sources } => a.saw_settings(id, sources, now),
+        .SawTeams { id, found, unread } => a.saw_teams(id, found, unread, now),
+        .Saved { id, why } => a.own_saved(id, why, now),
+        .Watching { proc } => if a.monitored(proc) is .Some(m) { if a.at(m.session) is .Some(i) { a.give(i, .Watching { run: m.run }, now) } },
+        .Batch { proc, event } => if a.monitored(proc) is .Some(m) { if a.at(m.session) is .Some(i) { a.give(i, .Batch { run: m.run, event: held_event(event) }, now) } },
+        .Unwatched { proc, end, rest } => if a.monitored(proc) is .Some(m) { a.unmonitored(m, .Unwatched { run: m.run, end, rest: held_event(rest) }, now) },
+        // The lists are the window's, and what the editor came to.
+        .Listed { .. } | .NotListed { .. } | .Matched { .. } | .Images { .. } | .Pasted { .. } | .Up | .Failed | .Leaving | .Done | .Sessions { .. } | .NoSessions { .. } | .Put { .. } | .Kept | .Serving { .. } | .NotServing { .. } | .Heard { .. } | .Parted { .. } | .Returned { .. } | .Interrupted { .. } => {},
+    }
+}
+
+/// No session has a record, and why.
+pub fn App.keep_none(mut a: App, why: str, now: chord.session.Now) {
+    a.keeps_none = .Some(why.clone())
+    a.not_kept(why, now)
+}
+
+/// Why there is no place for records, where that is so.
+pub fn App.no_records(a: App) -> Option<str> { a.keeps_none.clone() }
+
+/// Said in main's session that is there by now, whichever's it was.
+pub fn App.not_kept(mut a: App, why: str, now: chord.session.Now) { if !a.sessions.is_empty() { a.give(0, .NotKept { why: chord.json.as_held(why) }, now) } }
+
+/// Gives `Clock` to every session whose time is up.
+pub fn App.due(mut a: App, now: chord.session.Now) {
+    // A lead that is found gone takes its members along, and what is over by then is forgotten.
+    for i in 0..a.sessions.len() { if i < a.sessions.len() { if a.sessions[i].due(now) == .Some(0) { a.give(i, .Clock, now) } } }
+    a.give_up_reading(now)
+    a.settle_calls(now)
+}
+
+/// The time of day at which a session of `undated` parted from its source.
+pub fn App.date(mut a: App, session: u64, clock: str) { if a.at(session) is .Some(i) { a.sessions[i].dated(clock) } }
+
+/// Milliseconds until something wants `due`, none where nothing waits for a time. The reads of the limits are not among it: `due` does nothing for them, and
+/// whoever calls `turn_limits` asks `limits_wake` too.
+pub fn App.wake(a: App, now: chord.session.Now) -> Option<u64> {
+    let least: Option<u64> = .None
+    for s in a.sessions { if s.due(now) is .Some(ms) { least = .Some(std.num.min(ms, least ?? ms)) } }
+    for each in a.readings { let ms = each.until.saturating_sub(now.ms); least = .Some(std.num.min(ms, least ?? ms)) }
+    least
+}
+
+/// The session that opens again main's last, by its agent, its id and the file of its record: once a prompt was sent in
+/// it, or it was itself opened again.
+pub fn App.resumable(a: App) -> Option<(str, str, Option<str>)> {
+    if a.sessions.is_empty() { return .None }
+    let s = a.sessions[0]
+    if !s.is_resumable { return .None }
+    .Some((s.spec.agent.clone(), s.id.clone(), a.files.get_cloned(s.number)))
+}
+
+/// Everything closes: what waits for an answer is dismissed, and every agent is asked to end.
+pub fn App.close(mut a: App, now: chord.session.Now) {
+    for i in 0..a.sessions.len() {
+        a.give(i, .Want { want: .Close }, now)
+        if a.owners[i].key != 0 { a.falls(a.owners[i].key, now) }
+    }
+}
+
+/// Whether any agent of it still runs, or a monitor of one: a session is closed only once those are gone.
+pub fn App.has_agent(a: App) -> bool { a.procs.any({ proc => proc != 0 }) || !a.monitors.is_empty() }
+
+priv fn App.has_monitor(a: App, session: u64) -> bool { a.monitors.any({ each => each.session == session }) }
+
+/// The session whose agent this is.
+pub fn App.session_of(a: App, proc: u64) -> Option<u64> { if a.having(proc) is .Some(i) { .Some(a.sessions[i].number) } else { .None } }
+
+priv fn App.monitored(a: App, proc: u64) -> Option<MonitorProc> {
+    for each in a.monitors { if each.proc == proc { return .Some(each) } }
+    .None
+}
+
+/// The process is gone, and nothing of its comes any more.
+priv fn App.unmonitored(mut a: App, m: MonitorProc, move e: chord.session.Event, now: chord.session.Now) {
+    a.monitors.retain { each => each.proc != m.proc }
+    if a.at(m.session) is .Some(i) { a.give(i, move e, now) }
+    a.sweep()
+}
+
+priv fn held_event(event: chord.monitors.Event) -> chord.monitors.Event {
+    let held = event.clone()
+    held.lines = event.lines.map { each => chord.json.as_held(each) }
+    held
+}
+
+priv fn App.having(a: App, proc: u64) -> Option<u64> {
+    for i in 0..a.procs.len() { if a.procs[i] == proc { return .Some(i) } }
+    .None
+}
+
+priv fn App.running(a: App, proc: u64) -> Option<u64> {
+    for i in 0..a.shells.len() { if a.shells[i] == proc { return .Some(i) } }
+    .None
+}
+
+priv fn App.ran(mut a: App, proc: u64, move e: chord.session.Event, now: chord.session.Now) {
+    let .Some(i) = a.running(proc) else { return }
+    a.shells[i] = 0
+    a.give(i, move e, now)
+    a.sweep()
+}
+
+priv fn App.ended(mut a: App, proc: u64, move e: chord.session.Event, now: chord.session.Now) {
+    let .Some(i) = a.having(proc) else { return }
+    a.procs[i] = 0
+    a.give(i, move e, now)
+    a.sweep()
+}
+
+/// The session of whoever started it, as the record of an agent beside main names it once that begins: main's, and of a member its lead's; and that of a task the
+/// session it works for.
+priv fn App.name_parent(mut a: App, i: u64) {
+    if a.task_of(a.sessions[i].number) is .Some(k) {
+        if a.at(a.tasks[k].owner) is .Some(at) { if a.sessions[i].spec.beside is .Some(its) { a.sessions[i].spec.beside = .Some(chord.session.Beside { parent: .Some(a.sessions[at].id.clone()), ..its.clone() }) } }
+        return
+    }
+    let .Some(row) = a.teller.roster.at(a.owners[i].key) else { return }
+    let .Some(child) = a.teller.roster.agents[row].child else { return }
+    let parent: Option<str> = if a.parent_at(child) is .Some(at) { if a.sessions[at].up_at.is_some() { .Some(a.sessions[at].id.clone()) } else { .None } } else { .None }
+    if a.sessions[i].spec.beside is .Some(its) { if its.id.is_some() && its.parent != parent { a.sessions[i].spec.beside = .Some(chord.session.Beside { parent: move parent, ..its.clone() }) } }
+}
+
+/// Lets a session take an event, and does what it then asks for.
+fn App.give(mut a: App, i: u64, move e: chord.session.Event, now: chord.session.Now) {
+    let refused: Option<str> = .None
+    if a.sessions[i].phase is .Opening { a.name_parent(i) }
+    let number = a.sessions[i].number
+    let is_stopped = e is .Want { want: .Interrupt | .StopToClose } && !(a.sessions[i].phase is .Closing | .Closed)
+    let is_left = e is .Want { want: .Leave | .Close }
+    let said: Vec<chord.session.News> = []
+    let answers: Vec<(str, u64, chord.session.Passed)> = []
+    let picked: Vec<(str, Option<str>)> = []
+    let watched: Vec<(u64, chord.serving.Value)> = []
+    let is_child = a.owners[i].key != 0 && a.owners[i].key != MAIN
+    // That another's agent went, and what it does once a turn has failed, a client hears after what main is told of it, as in the Dart app.
+    let later: Vec<chord.session.News> = []
+    let is_later = false
+    // All but the prompts given back, where it is stopped: its tasks end first, as in the Dart app.
+    let after_tasks: Vec<Heard> = []
+    for act in a.sessions[i].step(move e, now) {
+        match act {
+            .Start { spec } => refused = a.start(i, spec),
+            // Its record is the one it goes on with, also where that cannot be read.
+            .Recall { path } => {
+                let _ = a.files.insert(a.sessions[i].number, path.clone())
+                a.records.push(.Recall { session: a.sessions[i].number, path: path.clone(), is_for_client: a.sessions[i].is_loaded_by_client() })
+            },
+            .StopRecall => a.records.push(.StopRecall { session: a.sessions[i].number }),
+            .Write { line } => if a.procs[i] != 0 { a.out.push(.Write { proc: a.procs[i], line: line.clone() }) },
+            .Run { command } => {
+                a.made = a.after(a.made)
+                a.shells[i] = a.made
+                a.out.push(.Run { proc: a.made, program: a.env.command(chord.json.plain(command), a.sessions[i].spec.cwd) })
+            },
+            .StopRun => if a.shells[i] != 0 { a.out.push(.Stop { proc: a.shells[i] }) },
+            .Watch { run, command, timeout_ms } => {
+                a.made = a.after(a.made)
+                a.monitors.push(MonitorProc { proc: a.made, session: number, run })
+                // In the folder of the window, whichever agent asked.
+                a.out.push(.Watch { proc: a.made, program: a.env.command(chord.json.plain(command), a.sessions[0].spec.cwd), timeout_ms })
+            },
+            .StopWatch { run, is_told } => for each in a.monitors { if each.session == number && each.run == run { a.out.push(if is_told { .Unwatch { proc: each.proc } } else { .Stop { proc: each.proc } }) } },
+            .Find { search, names } => {
+                a.made = a.after(a.made)
+                a.searches[i] = (a.made, search)
+                a.finds.push(.Find { id: a.made, names: names.map { each => chord.json.plain(each) }, cwd: a.sessions[i].spec.cwd.clone() })
+            },
+            .StopFind { .. } => if a.searches[i].0 != 0 {
+                a.finds.push(.Forget { id: a.searches[i].0 })
+                a.searches[i] = (0, 0)
+            },
+            .Stop => if a.procs[i] != 0 { a.out.push(.Stop { proc: a.procs[i] }) },
+            .Keep { text } => if a.keeps_none.is_none() {
+                let head = a.sessions[i].record_head()
+                if !head.is_empty() { a.records.push(.Head { session: a.sessions[i].number, text: move head }) }
+                a.records.push(.Append { session: a.sessions[i].number, text: text.clone() })
+            },
+            .Tell { news: .Went { mark, whither } } => a.told_where(mark, whither, now),
+            .Tell { news: .Passed { task, wait, answer } } => answers.push((task.clone(), wait, answer.clone())),
+            .Tell { news: .MonitorStarted { mark, id, description, timeout_ms } } => watched.push((mark, .Watching { id: id.clone(), description: description.clone(), timeout_ms })),
+            .Tell { news: .MonitorRefused { mark, why } } => watched.push((mark, .Refused { why: why.clone() })),
+            .Tell { news: .Picked { asked, way } } => picked.push((asked.clone(), way.clone())),
+            .Tell { news } => if a.owners[i].is_aside { said.push(news.clone()) } else {
+                if is_child { said.push(news.clone()) }
+                if is_child && a.stride > 1 && (news is .Gone { .. } || is_later) {
+                    if !is_later { a.news.push(Heard { session: a.sessions[i].number, news: news.clone(), is_ahead: true }) }
+                    is_later = true
+                    later.push(news.clone())
+                } else {
+                    is_later = is_child && news is .TurnOver { end: .Failed { .. }, .. }
+                    let heard = Heard { session: a.sessions[i].number, news: news.clone() }
+                    if is_stopped && a.stride > 1 && !(news is .GivenBack { .. }) { after_tasks.push(move heard) } else { a.news.push(move heard) }
+                }
+            },
+        }
+    }
+    a.look_at_launch(i)
+    if a.sessions[i].undated is .Some(at) {
+        a.sessions[i].undated = .None
+        a.undated.push((a.sessions[i].number, at))
+    }
+    a.tell(i, now)
+    // Of one that is only read nobody is warned, as nobody works with it. A task is one that works.
+    if !a.is_read(a.sessions[i].number) { a.look_at_risk(i) }
+    if refused is .Some(why) { return a.give(i, .Refused { why: why.clone() }, now) }
+    if is_stopped {
+        a.stop_tasks(number, now)
+        for each in after_tasks { a.news.push(each.clone()) }
+    }
+    if a.lets_go(i, now) { return }
+    if a.owners[i].is_aside { a.hear_task(i, said, now) } else if is_child {
+        a.hear_child(i, said, now)
+        for each in later { a.news.push(Heard { session: number, news: each.clone() }) }
+    }
+    let .Some(i) = a.at(number) else { return a.settle_calls(now) }
+    for (id, wait, answer) in answers { a.pass_answer(id, wait, answer, now) }
+    for (asked, way) in picked { a.own_answered(asked, way, now) }
+    for (ask, value) in watched { a.monitor_told(ask, value.clone(), now) }
+    if is_left { a.end_tasks(number, now) }
+    if !a.send_early(i, now) && a.owners[i].is_aside { a.look_at_aside(i, now) }
+    a.settle_calls(now)
+}
+
+/// Gives an agent what waited for it to be there; of one that never will be nothing is kept. False where nothing went.
+priv fn App.send_early(mut a: App, i: u64, now: chord.session.Now) -> bool {
+    if a.owners[i].early.is_empty() || a.is_held(i) { return false }
+    if a.sessions[i].phase is .Failed { .. } | .Closing | .Closed { a.owners[i].early = [] }
+    if !a.sessions[i].takes_prompts() { return false }
+    let number = a.sessions[i].number
+    // The first begins a turn, which the others go into where the agent takes that.
+    let is_first = true
+    for each in std.mem.replace(mut a.owners[i].early, []) {
+        let _ = a.want(number, if is_first { .Send { prompt: each.clone() } } else { .Tell { prompt: each.clone() } }, now)
+        is_first = false
+    }
+    true
+}
+
+/// Starts a process for a session under a number of its own; or why its command cannot be run.
+priv fn App.start(mut a: App, i: u64, spec: chord.session.Spec) -> Option<str> {
+    let read = try chord.cli.argv_of(spec.command)
+    match move read {
+        .Err(e) => {
+            a.procs[i] = 0
+            .Some(e.why.clone())
+        },
+        .Ok(argv) => {
+            a.made = a.after(a.made)
+            a.procs[i] = a.made
+            a.admit(i)
+            let (env, raw_env) = a.env.for_agent(spec.env)
+            a.out.push(.Start { proc: a.made, program: chord.host.Program { argv: move argv, env: move env, raw_env: move raw_env, cwd: spec.cwd.clone() } })
+            .None
+        },
+    }
+}
+
+/// Lets the agent that is about to start call chord's server, and has its session tell it the way. One that is only read is told of none.
+priv fn App.admit(mut a: App, i: u64) {
+    let is_task = a.task_of(a.sessions[i].number).is_some()
+    if a.callers.port == 0 || a.owners[i].is_aside && !is_task { return }
+    let role: chord.serving.Role = if is_task { .Task } else if a.owners[i].name.is_empty() { .Main } else { .Child }
+    if a.teller.roster.at(a.owners[i].key) is .Some(at) { if a.teller.roster.agents[at].child is .Some(child) { role = if child.forked_from.is_some() { .Fork } else if child.is_lead() { .Lead } else if child.lead.is_some() { .Member } else { .Child } } }
+    let (launch, token) = a.callers.admit(role)
+    a.launches[i] = launch
+    a.sessions[i].door = .Some(chord.session.Door.new(a.callers.port, token))
+}
+
+/// A launch is over once its session is let go or closes, did not start or lost its agent, though the program may live a while yet.
+priv fn App.look_at_launch(mut a: App, i: u64) {
+    if a.procs[i] != 0 && !a.sessions[i].is_left && !(a.sessions[i].phase is .Failed { .. } | .Gone { .. } | .Closing | .Closed) { return }
+    a.end_launch(i)
+}
+
+/// None of its calls is begun, answered or noted from here on. Whoever is closed or cleared with agents of its own is ended so ahead of them: what it waited
+/// for of theirs is nobody's any more.
+fn App.end_launch(mut a: App, i: u64) {
+    if a.launches[i] == 0 { return }
+    a.callers.revoke(a.launches[i])
+    // The server says so of its calls too, but later: until then a read of theirs would go on and start programs.
+    for each in a.pending.clone() { if each.launch == a.launches[i] { if each.awaits is .Limits { number } { a.drop_limits(number) } } }
+    a.launches[i] = 0
+}
+
+priv fn words_of(words: chord.host.Words) -> chord.session.Words {
+    chord.session.Words { tail: chord.json.as_held(chord.host.trimmed(words.tail)), lines: words.lines.map { each => chord.json.as_held(each) }, before: words.before }
+}
+
+priv fn exit_of(exit: chord.host.Exit) -> chord.session.Exit {
+    match exit {
+        .Code { code } => .Code { code },
+        .Signal { number } => .Signal { number },
+        .Unknown { .. } => .Unknown,
+    }
+}

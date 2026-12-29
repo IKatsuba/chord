@@ -1,0 +1,44 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › the parser again
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › text:short plan:3.1.1 hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ ››› Working… (0s · esc to interrupt)
+  ⎿  ☒ Read the code that is there
+     ◐ Write down what is missing
+ ──────────────────────────────────────────────────────────────────────────────
+  search prompts: parser
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › queued parser                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+8:1-2 - - dim
+14:1-2 #d2ffe4
+14:2-4 #0a7470
+14:5-13 #47e7a5
+14:14-37 - - dim
+15:2-6 - - dim
+15:7-34 - - dim+strike
+16:5-33 - - bold
+17:1-79 - - dim
+18:2-17 - - dim
+18:24-25 - - reverse
+20:0-80 p244
+21:0-1 p244
+21:11-17 - - reverse
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

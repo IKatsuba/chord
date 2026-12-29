@@ -1,0 +1,490 @@
+/// The end of a dead window's groups: with processes that are made up, and with some that the test starts itself.
+namespace chord.host
+
+struct Town {
+    rows: Vec<Alive> = []
+    /// What is there from the next listing on.
+    then: Option<Vec<Alive>> = .None
+    failing: u64 = 0
+    /// The next look at this one says nothing.
+    hidden: i32 = 0
+    /// No look says anything.
+    is_blind: bool = false
+    /// The next signal finds a new version.
+    is_renewed: bool = false
+    /// Those that a SIGTERM does not end.
+    deaf: Vec<i32> = []
+    struck: Vec<(i32, i32)> = []
+}
+
+pub shareable service Towns {
+    fn set(town: Town)
+    fn struck() -> Vec<(i32, i32)>
+    fn seen(pid: i32) -> Sight
+    fn named(group: i32) -> Option<Vec<i32>>
+    fn hit(pid: i32, version: u32, signal: i32) -> bool
+}
+
+layer Mapped: Towns {
+    let state: std.sync.Shared<std.sync.Mutex<Town>> = std.sync.Shared.new_mutex<Town>(Town {})
+    fn set(town: Town) { std.sync.Shared.with_mutex(state) { mut t => t = town.clone() } }
+    fn struck() -> Vec<(i32, i32)> { std.sync.Shared.with_mutex(state) { mut t => t.struck.clone() } }
+    fn seen(pid: i32) -> Sight { std.sync.Shared.with_mutex(state) { mut t =>
+        let found: Sight = .Gone
+        for each in t.rows { if each.pid == pid { found = .Here(each) } }
+        if t.hidden == pid { t.hidden = 0; found = .Unknown }
+        if t.is_blind { .Unknown } else { found }
+    } }
+    fn named(group: i32) -> Option<Vec<i32>> { std.sync.Shared.with_mutex(state) { mut t =>
+        if t.failing > 0 { t.failing -= 1; Option<Vec<i32>>.None } else {
+            let pids = t.rows.filter({ each => group == 0 || each.group == group }).map({ each => each.pid })
+            if group != 0 { if std.mem.replace(mut t.then, .None) is .Some(rows) { t.rows = rows.clone() } }
+            .Some(pids)
+        }
+    } }
+    fn hit(pid: i32, version: u32, signal: i32) -> bool { std.sync.Shared.with_mutex(state) { mut t =>
+        if std.mem.replace(mut t.is_renewed, false) { for each in mut t.rows { each.version += 1 } }
+        let is_it = t.rows.any({ each => each.pid == pid && each.version == version })
+        if is_it {
+            t.struck.push((pid, signal))
+            if signal == std.sys.SIGKILL || !t.deaf.contains(pid) { t.rows = t.rows.filter({ each => each.pid != pid }) }
+        }
+        is_it
+    } }
+}
+
+layer Made: Kernel needs { Kernel, Towns } {
+    fn group() -> i32 { 50 }
+    /// The way of macOS, on either system.
+    fn adopts() -> bool { false }
+    fn look(pid: i32) -> Sight { Towns.seen(pid) }
+    fn listed(group: i32) -> Option<Vec<i32>> { Towns.named(group) }
+    ..
+}
+
+layer Told: Strike needs { Towns } { fn at(pid: i32, version: u32, signal: i32) -> bool { Towns.hit(pid, version, signal) } }
+
+const DIED: u64 = 1_000_000_000
+
+/// A process of group 100, and the group as the window told of it.
+priv fn one(pid: i32, id: u64, parent: u64 = 1) -> Alive { Alive { pid, id, parent, version: 1, group: 100 } }
+
+priv fn dead(ours: Vec<Member>, is_agent: bool = false) -> Sweep { Sweep { window: 7, died_at: DIED, groups: [Group { number: 100, is_agent, ours: ours.clone() }] } }
+
+test "sweeping: an agent has two seconds, then SIGTERM and SIGKILL, a command SIGTERM at once" {
+    let steps: Vec<(i32, bool)> = [step_at(true, at * MS) for at in [0u64, 1999, 2000, 3999, 4000, 5999, 6000]]
+    assert steps == [(0, false), (0, false), (15, false), (15, false), (9, false), (9, false), (9, true)]
+    let short: Vec<(i32, bool)> = [step_at(false, at * MS) for at in [0u64, 1999, 2000, 3999, 4000]]
+    assert short == [(15, false), (15, false), (9, false), (9, false), (9, true)]
+}
+
+test "sweeping: whoever has a told number now is not ours, nor is its group" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        // The leader's number, and that of a member.
+        Towns.set(Town { rows: [one(100, 91), one(101, 92), one(102, 93, 91)] })
+        let s = dead([Member { pid: 100, id: 11 }, Member { pid: 101, id: 12 }])
+        assert !s.turn(DIED)
+        assert Towns.struck().is_empty()
+    }
+}
+
+test "sweeping: one that is ours proves the group, and all of it ends" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        // The leader is gone; 102 was never told of, and does not hear SIGTERM.
+        Towns.set(Town { rows: [one(101, 12), one(102, 13), Alive { pid: 200, id: 14, group: 200 }], deaf: [102] })
+        let s = dead([Member { pid: 100, id: 11 }, Member { pid: 101, id: 12 }])
+        assert s.turn(DIED)
+        assert s.turn(DIED + 100 * MS)
+        assert Towns.struck() == [(101, 15), (102, 15)]
+        assert s.turn(DIED + STEP)
+        assert Towns.struck()[2..] == [(102, 9)]
+        assert !s.turn(DIED + STEP + 1)
+    }
+}
+
+test "sweeping: a group that empties between the looks proves nothing" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        Towns.set(Town { rows: [one(101, 12), one(102, 13)], then: .Some([one(102, 99)]) })
+        let s = dead([Member { pid: 101, id: 12 }])
+        let _ = s.turn(DIED)
+        assert Towns.struck().is_empty()
+        assert !s.turn(DIED + 1)
+        assert Towns.struck().is_empty()
+    }
+}
+
+test "sweeping: without one that lives the children of the told ones are ours, and only they" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        Towns.set(Town { rows: [one(102, 13, 11), one(103, 14, 1)], deaf: [102] })
+        let s = dead([Member { pid: 100, id: 11 }])
+        let _ = s.turn(DIED)
+        assert Towns.struck() == [(102, 15)]
+    }
+}
+
+test "sweeping: a new version and a failed look are tried again, and kill nobody" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        // An agent that somebody had stopped before is told of, and has its time.
+        Towns.set(Town { rows: [Alive { pid: 100, id: 11, parent: 7, version: 1, group: 100, leads_session: true, is_still: true }] })
+        let stopped = dead([Member { pid: 100, id: 11 }], true)
+        assert stopped.turn(DIED)
+        assert Towns.struck().is_empty()
+        Towns.set(Town { rows: [one(101, 12)], is_renewed: true, failing: 2 })
+        let s = dead([Member { pid: 101, id: 12 }])
+        // The look for starts that were not told of fails, then that of the group; then the version is new.
+        for n in 0u64..2 {
+            assert s.turn(DIED + n)
+            assert Towns.struck().is_empty()
+        }
+        assert s.turn(DIED + 2)
+        assert Towns.struck() == [(101, 15)]
+        // It ends also where no look ever succeeds.
+        Towns.set(Town { failing: 1000 })
+        let blind = dead([Member { pid: 101, id: 12 }])
+        assert blind.turn(DIED + 3 * STEP - 1)
+        assert !blind.turn(DIED + 3 * STEP)
+    }
+}
+
+test "sweeping: a start that was not told of ends at once, a running one and an editor do not" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        let still = Alive { pid: 300, id: 30, parent: 7, group: 300, leads_session: true, is_still: true }
+        let opener = Alive { pid: 301, id: 31, parent: 7, group: 301, leads_session: true }
+        let edits = Alive { pid: 302, id: 32, parent: 7, group: 302, leads_session: true, is_still: true }
+        let other = Alive { pid: 303, id: 33, parent: 8, group: 303, leads_session: true, is_still: true }
+        Towns.set(Town { rows: [still, opener, edits, other] })
+        let s = Sweep { window: 7, died_at: DIED, groups: [], editor: .Some(edits.member()) }
+        assert !s.turn(DIED)
+        assert Towns.struck() == [(300, 9)]
+        assert !s.is_free()
+        Towns.set(Town { rows: [still, opener] })
+        assert s.is_free()
+        // One that could not be looked at, and one that was refused, are tried again.
+        for (hidden, is_renewed) in [(300i32, false), (0i32, true)] {
+            Towns.set(Town { rows: [still, opener], hidden, is_renewed })
+            let again = Sweep { window: 7, died_at: DIED, groups: [] }
+            assert again.turn(DIED)
+            assert Towns.struck().is_empty() && !again.is_free()
+            assert !again.turn(DIED + 1)
+            assert Towns.struck() == [(300, 9)] && again.is_free()
+        }
+        // An editor that cannot be looked at may live.
+        Towns.set(Town { hidden: 302 })
+        assert !s.is_free()
+        assert s.is_free()
+        // One in chord's own group is an editor that was not told of.
+        Towns.set(Town { rows: [Alive { pid: 304, id: 34, parent: 7, group: 50 }] })
+        let quiet = Sweep { window: 7, died_at: DIED, groups: [] }
+        assert !quiet.turn(DIED)
+        assert quiet.editor == .Some(Member { pid: 304, id: 34 }) && Towns.struck().is_empty()
+    }
+}
+
+test "sweeping: an editor of before does not hide the one that is there now" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        let now = Alive { pid: 304, id: 34, parent: 7, group: 50 }
+        for (hidden, failing) in [(304i32, 0u64), (0i32, 1u64)] {
+            Towns.set(Town { rows: [now], hidden, failing })
+            let s = Sweep { window: 7, died_at: DIED, groups: [], editor: .Some(Member { pid: 302, id: 32 }) }
+            assert s.turn(DIED)
+            assert !s.is_free() && !s.is_held()
+            let _ = s.turn(DIED + 1)
+            assert s.editor == .Some(now.member()) && s.is_held() && !s.is_free()
+            Towns.set(Town {})
+            assert s.is_free()
+        }
+    }
+}
+
+test "sweeping: after the last step a refused start is let be, and an editor still found" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        let still = Alive { pid: 300, id: 30, parent: 7, group: 300, leads_session: true, is_still: true }
+        let edits = Alive { pid: 304, id: 34, parent: 7, group: 50 }
+        Towns.set(Town { rows: [still, edits], hidden: 304, is_renewed: true })
+        let s = Sweep { window: 7, died_at: DIED, groups: [] }
+        assert s.turn(DIED + 3 * STEP - 1)
+        assert s.unseen == .Some([300, 304]) && Towns.struck().is_empty()
+        assert !s.turn(DIED + 3 * STEP)
+        assert Towns.struck().is_empty() && s.has_searched() && s.is_held()
+    }
+}
+
+/// The end of a window that left a trap's words, with the group and the editor there are; what the keeper did, and how often it had the screen.
+priv fn fallen(town: Town, signal: i32, died: str) -> (Vec<str>, u64) needs { Keep, Kernel, std.os.Libc, std.os.KqueueSys, std.os.FdAtSys, std.sys.ProcSys, std.sys.Clock, Towns, Strike } {
+    let times: u64 = 0
+    provide { Living } {
+        Towns.set(town)
+        if signal != 0 { Endings.raise(signal) }
+        let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: .Code { code: 101 }, window: 7, editor: .Some(Member { pid: 302, id: 32 }), modes: .Some(Termios {}), is_err_terminal: true }
+        k.text.push_str(died)
+        k.finish() { _, _, _, _ => { times += 1; 0i32 } }
+        ([what.clone() for (what, _) in Endings.acts()], times)
+    }
+}
+
+test "sweeping: while a crash waits for the editor a signal ends the keeper, and the terminal is left alone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Mapped, Made, Told } {
+        let edits = Alive { pid: 302, id: 32, parent: 7, group: 50 }
+        assert fallen(Town { rows: [edits] }, std.os.SIGTERM, "blood trap: overflow\n") == (["die 15", "exit 143"], 0)
+        // One that no look ever tells of.
+        assert fallen(Town { rows: [edits], is_blind: true }, 1, "blood trap: overflow\n") == (["die 1", "exit 129"], 0)
+        // It is gone: the screen comes, and the signal is the screen's.
+        assert fallen(Town {}, std.os.SIGTERM, "blood trap: x\n") == (["exit 1"], 1)
+    }
+}
+
+layer Drains(count: std.sync.Atomic<u64>): Ending needs { Ending } {
+    fn drain() { let _ = count.fetch_add(1, .AcqRel) }
+    ..
+}
+
+/// Takes every write, or none.
+layer Hears(fails_to: bool): Kernel needs { Kernel } {
+    fn takes(fd: i32, ms: i32) -> bool fails { std.os.Errno } { true }
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } { if fails_to { fail std.os.Errno { code: std.os.EIO } } else { bytes.len() } }
+    ..
+}
+
+struct Fallen { exit: Exit, has_editor: bool = false, text: str = "", is_err_terminal: bool = true, fails_to: bool = false, want: u64 }
+
+priv fn finish_counted(count: std.sync.Atomic<u64>, f: Fallen) needs { Kernel, std.os.KqueueSys, std.sys.ProcSys, std.sys.Clock, Strike } {
+    provide { Living, Hears(f.fails_to) } { provide { Drains(count) } {
+        let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: f.exit.clone(), window: 7, modes: .Some(Termios {}), is_err_terminal: f.is_err_terminal }
+        k.text.push_str(f.text)
+        k.finish() { _, _, _, _ => 0i32 }
+    } }
+}
+
+test "sweeping: the keeper has what it wrote read before it ends, but touches no terminal that an editor may have" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Mapped, Made, Told } {
+        let edits = Alive { pid: 302, id: 32, parent: 7, group: 50 }
+        let cases: Vec<Fallen> = [
+            Fallen { exit: .Signal { number: 9 }, want: 1 },
+            Fallen { exit: .Code { code: 101 }, want: 1 },
+            Fallen { exit: .Signal { number: 9 }, has_editor: true, want: 0 },
+            // The text goes to a file, the terminal is the editor's.
+            Fallen { exit: .Signal { number: 9 }, has_editor: true, text: "words\n", is_err_terminal: false, want: 0 },
+            Fallen { exit: .Signal { number: 9 }, has_editor: true, text: "words\n", is_err_terminal: false, fails_to: true, want: 0 },
+            // What was written before is there to be read, also where the text cannot be.
+            Fallen { exit: .Signal { number: 9 }, text: "words\n", fails_to: true, want: 1 },
+            Fallen { exit: .Code { code: 0 }, text: "words\n", want: 1 },
+            Fallen { exit: .Code { code: 0 }, text: "words\n", is_err_terminal: false, want: 0 },
+            Fallen { exit: .Code { code: 0 }, want: 0 },
+            Fallen { exit: .Signal { number: 15 }, want: 0 },
+        ]
+        let got: Vec<u64> = []
+        for f in cases {
+            Towns.set(Town { rows: if f.has_editor { [edits] } else { [] } })
+            let count: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+            finish_counted(count, f)
+            got.push(count.load(.Acquire))
+        }
+        assert got == cases.map({ f => f.want })
+    }
+}
+
+/// Of macOS, by `Strike`.
+test "sweeping: a real group ends, with one that hears no SIGTERM, and the process beside it stays" {
+    if std.os.linux() { return }
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Finds, Strike.Live, Faulty } {
+        let (ours, beside) = (start(Program { argv: ["sh", "-c", "trap '' TERM; sleep 10 & sleep 10"], env: ["PATH=/bin:/usr/bin"], cwd: "/" })?, start(Program { argv: ["sleep", "10"], env: ["PATH=/bin"], cwd: "/" })?)
+        // What the test starts ends by itself in any case.
+        for _ in 0..1000 { if (members_of(ours.pid) ?? []).len() < 3 { std.sys.Clock.sleep(std.time.millis(5)) } }
+        let .Some(leader) = seen(ours.pid) else { assert false; return }
+        // As if the window had died long enough ago for the last step to be near.
+        let s = Sweep { window: 0xFFFF_FFFF_FFFF, died_at: std.perf.now_ns() - STEP + 200 * MS, groups: [Group { number: ours.pid, is_agent: false, ours: [leader.member()] }] }
+        assert s.turn(std.perf.now_ns())
+        assert (members_of(ours.pid) ?? []).len() == 3
+        while s.turn(std.perf.now_ns()) { std.sys.Clock.sleep(std.time.millis(10)) }
+        // Also with its leader still to be reaped.
+        assert s.groups[0].is_over
+        assert Kernel.wait(ours.pid)? == .Signal { number: std.sys.SIGKILL }
+        assert members_of(ours.pid) == .Some([])
+        let .Some(it) = seen(beside.pid) else { assert false; return }
+        assert it.group == beside.pid
+        // A wrong version reaches nobody.
+        assert !Strike.at(it.pid, it.version + 1, std.sys.SIGKILL)
+        // Signal 0 asks and sends nothing.
+        for pid in [-1i32, 0, 1] { assert !Strike.at(pid, 0, 0) }
+        assert Strike.at(it.pid, it.version, std.os.SIGTERM)
+        assert Kernel.wait(beside.pid)? == .Signal { number: std.os.SIGTERM }
+        for c in [ours, beside] { for fd in [c.stdin, c.stdout, c.stderr] { shut(fd) } }
+    } }
+}
+
+/// The next words of the window.
+priv fn next_words(fd: i32) -> Vec<Word> needs { Kernel, std.sys.Clock } {
+    let came = std.bytes.Bytes.new()
+    for _ in 0..500 {
+        let _ = (try Kernel.read(fd, mut came)).is_ok()
+        if came.len() > 0 { return words_in(mut came) }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    []
+}
+
+/// Nothing holds a program on Linux where a keeper made by hand has no gate: it must outlast the look at it.
+test "sweeping: the keeper hears of a start before it runs, of whom it leaves, and that all are gone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = Keep.socketpair(AF_UNIX, SOCK_STREAM, 0, mut ends)?
+        let (mine, theirs) = (ends.read, ends.write)
+        for fd in [mine, theirs] { Kernel.close_on_exec(fd)?; Kernel.nonblocking(fd)? }
+        let link = Link.open()
+        link.keeper = Keeper { fd: theirs, pid: 1 }
+        let words: Vec<Word> = []
+        let ran = ""
+        scope {
+            let t = fork { serve(link, -1, Limits { raise: 0 }) }
+            assert first(link) == .Up
+            link.ask(.Run { proc: 1, program: Program { argv: ["sh", "-c", "sleep 0.3; sleep 1 >/dev/null 2>&1 & echo ran"], env: ["PATH=/bin:/usr/bin"], cwd: "/" } })
+            words.append_move(next_words(mine))
+            let until = std.perf.now_ns() + 10_000 * MS
+            while !ran.contains("over") && std.perf.now_ns() < until {
+                let batch = link.next_within(.Some(200))
+                if batch.is_empty() { continue }
+                for told in batch {
+                    if told is .Printed { text, .. } { ran.push(text) }
+                    if told is .Ran { .. } { ran.push("over") }
+                    if told is .Refused { why, .. } { ran.push("$why: over") }
+                }
+                link.handled()
+            }
+            for _ in 0..6 { if !words.any({ w => w is .Gone { .. } }) { words.append_move(next_words(mine)) } }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert ran == "ran\nover"
+        let pid = Faults.account().pids[0]
+        assert words[0] is .Began { group, id, is_agent } && group == pid && id != 0 && !is_agent
+        // On Linux the keeper adopts them, and needs no list.
+        if std.os.linux() { assert words.len() == 2 } else { assert words[1] is .Left { group, members } && group == pid && members.len() == 1 && members[0].pid != pid }
+        assert words[words.len() - 1] == .Gone { group: pid }
+        assert all_gone()
+        shut(mine)
+        shut(theirs)
+    }
+}
+
+test "sweeping: a start that the keeper cannot be told of is refused, and nothing is left of it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty } {
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = Keep.socketpair(AF_UNIX, SOCK_STREAM, 0, mut ends)?
+        for fd in [ends.read, ends.write] { Kernel.close_on_exec(fd)?; Kernel.nonblocking(fd)? }
+        while Kernel.write(ends.write, b"xxxxxxxxxxxxxxxx")? > 0 {}
+        let io = Io { signals: -1, limits: Limits {}, keeper: Keeper { fd: ends.write, pid: 1 } }
+        let started = try io.launch(Program { argv: ["sleep", "10"], env: ["PATH=/bin"], cwd: "/" }, true)
+        assert started is .Err(e) && e.code == std.os.EAGAIN
+        let account = Faults.account()
+        assert account.pids.len() == 1 && account.open.is_empty()
+        assert (try Kernel.wait(account.pids[0])).is_err()
+        for fd in [ends.read, ends.write] { shut(fd) }
+    }
+}
+
+test "sweeping: what the window told is taken in, and which ends leave its programs behind" {
+    let k = Keeping { pid: 0, queue: -1, socket: -1 }
+    for word in [Word.Began { group: 5, id: 50, is_agent: true }, .Began { group: 6, id: 60, is_agent: false }, .Began { group: 0, id: 1, is_agent: false }, .Left { group: 6, members: [Member { pid: 61, id: 0xFFFF_FFFF_FFFF_FFFF }] }, .Gone { group: 5 }, .Lent { it: Member { pid: 9, id: 90 } }] {
+        let came = std.bytes.Bytes.new()
+        came.push_str(word.line())
+        let read = words_in(mut came)
+        assert read == [word.clone()]
+        k.learn(read[0])
+    }
+    assert k.groups.len() == 1 && k.groups[0].number == 6 && k.groups[0].ours.len() == 2
+    assert k.groups[0].ours[1].id == 0xFFFF_FFFF_FFFF_FFFF && k.editor == .Some(Member { pid: 9, id: 90 })
+    for code in [0i32, 1, 143] { assert !is_crash(.Code { code }) }
+    for number in [1i32, 2, 13, 15] { assert !is_crash(.Signal { number }) }
+    assert is_crash(.Code { code: 101 })
+    for number in [3i32, 6, 9, 11, 30] { assert is_crash(.Signal { number }) }
+}
+
+/// Of macOS, by `Strike`: the leader stands still until it is known, so that nothing of it can outlive the test.
+test "sweeping: a killed window has what a leader left in its group ended, and the terminal given back, before the keeper ends" {
+    if std.os.linux() { return }
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Finds, Strike.Live, Living } {
+        for is_killed in [true, false] {
+            let acts: Vec<str> = if is_killed { ["recover 7", "die 9", "exit 137"] } else { ["exit 0"] }
+            let c = start(Program { argv: ["sh", "-c", "sleep 10 & exit 0"], env: ["PATH=/bin"], cwd: "/" }, .Still)?
+            // It is looked at before it can end.
+            let looked = seen(c.pid)
+            let goes_on = looked.is_some() && (try Kernel.kill(c.pid, SIGCONT)).is_ok()
+            if !goes_on {
+                // It would stand still for ever.
+                let _ = (try Kernel.kill(c.pid, std.sys.SIGKILL)).is_ok()
+                let _ = (try Kernel.wait(c.pid)).is_ok()
+                for fd in [c.stdin, c.stdout, c.stderr] { shut(fd) }
+            }
+            assert goes_on
+            let .Some(leader) = looked else { return }
+            for _ in 0..1000 { if Kernel.exited(c.pid)?.is_some() { break }; std.sys.Clock.sleep(std.time.millis(5)) }
+            let members = members_of(c.pid) ?? []
+            assert members.len() == 1
+            assert Kernel.wait(c.pid)? == .Code { code: 0 }
+            let k = kept("${greeted()}${if is_killed { "kill -KILL $$$$" } else { "exit 0" }}", build_of_sh()?)?
+            k.modes = .Some(Termios { iflag: 7 })
+            k.learn(.Began { group: c.pid, id: leader.id, is_agent: false })
+            k.learn(.Left { group: c.pid, members: members.clone() })
+            let before = Endings.acts().len()
+            assert ran(mut k)[before..] == acts.view_of()
+            let is_there = seen(members[0].pid) is .Some(it) && it.id == members[0].id
+            assert is_there != is_killed
+            // The one that stays after an ordinary end is the test's own.
+            if seen(members[0].pid) is .Some(it) { if it.id == members[0].id { assert Strike.at(it.pid, it.version, std.sys.SIGKILL) } }
+            for fd in [c.stdin, c.stdout, c.stderr] { shut(fd) }
+        }
+    } }
+}
+
+test "sweeping: a window's modes are told from those before it, also where these were raw or without echo" {
+    let was = Termios { iflag: 0x2B02, oflag: 0x3, cflag: 0x4B00, lflag: 0x5CB }
+    let quiet = was
+    quiet.lflag = was.lflag & ~0x108
+    for each in [was.clone(), quiet] {
+        assert each.raw().is_left(each)
+        assert !each.is_left(each)
+        // The kernel sets this one by itself.
+        let back = each
+        back.lflag = back.lflag | PENDIN
+        assert !back.is_left(each)
+    }
+    assert was.raw().is_left(was.raw())
+}
+
+/// How often the thread wakes in 300 ms with a shell over, its pipe held open, and a keeper that takes nothing.
+priv fn wakes_unheard(waits: std.sync.Atomic<u64>) -> u64 needs { Keep, Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.os.Errno } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    let _ = Keep.socketpair(AF_UNIX, SOCK_STREAM, 0, mut ends)?
+    for fd in [ends.read, ends.write] { Kernel.close_on_exec(fd)?; Kernel.nonblocking(fd)? }
+    let link = Link.open()
+    link.keeper = Keeper { fd: ends.write, pid: 1 }
+    let turned: u64 = 0
+    provide { Counted(waits) } { scope {
+        let t = fork { serve(link, -1, Limits { raise: 0 }) }
+        assert first(link) == .Up
+        link.ask(.Run { proc: 1, program: Program { argv: ["sh", "-c", "sleep 1 & sleep 0.3"], env: ["PATH=/bin:/usr/bin"], cwd: "/" } })
+        assert next_words(ends.read)[0] is .Began { .. }
+        while (try Kernel.write(ends.write, b"xxxxxxxxxxxxxxxx")) == .Ok(16) {}
+        link.ask(.Stand { bytes: "s" })
+        std.sys.Clock.sleep(std.time.millis(400))
+        let before = waits.load(.Acquire)
+        std.sys.Clock.sleep(std.time.millis(300))
+        turned = waits.load(.Acquire) - before
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    } }
+    Link.close(move link)
+    for fd in [ends.read, ends.write] { shut(fd) }
+    turned
+}
+
+@tag("clock")
+test "sweeping: while the keeper reads nothing the thread does not turn for those it cannot tell of" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+        let turned = wakes_unheard(waits)?
+        assert turned < 20
+        assert all_gone()
+    }
+}

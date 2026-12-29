@@ -1,0 +1,51 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   or
+
+   ┌─ bash ────[copy]─[run]─┐
+   │ echo four >> ~/ran.txt │
+   └────────────────────────┘
+
+   or
+
+   ┌─ ts ─[copy]─┐
+   │ five()      │
+   └─────────────┘
+
+ ! echo one >> ~/ran.txt
+     $ two
+   echo three
+   ⎿  three
+      /bin/sh: line 1: $: command not found
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ! echo one >> ~/ran.txt                                                      │
+│     $ two                                                                    │
+│   echo three                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ! for bash mode                                       Opus 5.6 · high effort
+--- styles
+2:3-15 p244
+2:21-22 p244
+2:27-29 p244
+3:3-4 p244
+3:28-29 p244
+4:3-29 p244
+8:3-10 p244
+8:16-18 p244
+9:3-4 p244
+9:5-9 #8cc8ff
+9:17-18 p244
+10:3-18 p244
+12:1-2 #fd5db1
+15:3-4 - - dim
+16:6-43 #ff6b80
+18:0-80 #fd5db1
+19:0-3 #fd5db1
+19:79-80 #fd5db1
+20:0-1 #fd5db1
+20:79-80 #fd5db1
+21:0-1 #fd5db1
+21:79-80 #fd5db1
+22:0-80 #fd5db1
+23:2-17 #fd5db1
+23:56-78 - - dim

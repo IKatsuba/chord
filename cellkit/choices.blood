@@ -1,0 +1,135 @@
+/// A numbered list to choose from: a row for each choice, one of them lit, seen through the rows there are for it.
+namespace cellkit
+
+/// What a key asks of the list.
+@derive(Copy, Eq, Show)
+pub enum Choosing {
+    Up
+    Down
+    /// Takes the lit one.
+    Lit
+    /// Takes the one with this number, from 1.
+    Number(u64)
+}
+
+/// The keys of a list, for the caller to bind where the list has them.
+pub fn choice_keys() -> Vec<(str, Choosing)> {
+    let out: Vec<(str, Choosing)> = [("up", .Up), ("k", .Up), ("down", .Down), ("j", .Down), ("enter", .Lit)]
+    for n in 1u64..=9 { out.push(("$n", .Number(n))) }
+    out
+}
+
+/// The styles of a list: of the rest, of the lit choice, and of what says that there is more.
+@derive(Copy)
+pub struct ChoiceLook {
+    pub text: tui.Style = tui.Style {}
+    pub lit: tui.Style = tui.Style { bold: true }
+    pub dim: tui.Style = tui.Style { dim: true }
+    /// The labels begin with their numbers, by `numbered`: for a list whose numbers are not the places, or count where a label is cut inside.
+    pub has_numbers: bool = false
+    /// What stands for the rest of a label that is too long.
+    pub cut: Cut = .Middle
+}
+
+pub struct Choices {
+    /// The lit one, from 0.
+    pub lit: u64 = 0
+    /// The row under them counts only those below, and is there only while some are.
+    pub counts_below_alone: bool = false
+    count: u64 = 0
+    /// The rows it may take, and the first choice in sight.
+    room: u64 = 0
+    top: u64 = 0
+}
+
+/// Sets how many choices there are and the most rows they may take, and brings the lit one into sight by the least
+/// scrolling. Before the first frame and whenever either changes.
+pub fn Choices.fit(mut c: Choices, count: u64, room: u64) {
+    c.count = count
+    c.room = room
+    c.lit = std.num.min(c.lit, count.saturating_sub(1))
+    c.show()
+}
+
+/// Whether a row under them says how many are out of sight, unless it would be the only one.
+priv fn Choices.has_more(c: Choices) -> bool { c.count > c.room && c.room > 1 && !(c.counts_below_alone && c.top + c.room >= c.count) }
+
+/// The choices in sight.
+priv fn Choices.shown(c: Choices) -> u64 { if c.has_more() { c.room - 1 } else { std.num.min(c.count, c.room) } }
+
+priv fn Choices.show(mut c: Choices) {
+    if c.height() == 0 { return }
+    let was = c.top
+    if c.counts_below_alone { c.top = c.top_for(was, c.height()) }
+    c.top = c.top_for(was, c.shown())
+}
+
+/// The first in sight where `shown` are and `top` was the first.
+priv fn Choices.top_for(c: Choices, top: u64, shown: u64) -> u64 { std.num.min(std.num.max(std.num.min(top, c.lit), (c.lit + 1).saturating_sub(shown)), c.count - shown) }
+
+/// The rows it takes.
+pub fn Choices.height(c: Choices) -> u64 { std.num.min(c.count, c.room) }
+
+/// Whether a key does anything here. One it does not is another's.
+pub fn Choices.hears(c: Choices, what: Choosing) -> bool { c.height() > 0 && (if what is .Number(n) { n >= 1 && n <= c.count } else { true }) }
+
+/// Does what a key asks; the choice it takes, from 0, if it takes one. The lit one stops at both ends.
+pub fn Choices.act(mut c: Choices, what: Choosing) -> Option<u64> {
+    if !c.hears(what) { return .None }
+    match what {
+        .Lit => return .Some(c.lit),
+        .Number(n) => return .Some(n - 1),
+        .Up => { c.lit = c.lit.saturating_sub(1) },
+        .Down => { c.lit = std.num.min(c.lit + 1, c.count - 1) },
+    }
+    c.show()
+    .None
+}
+
+/// Draws it from `(x, y)`: see `Choices.rows`.
+pub fn Choices.paint(c: Choices, mut g: terminal.Grid, x: u64, y: u64, width: u64, labels: [str], look: ChoiceLook) {
+    let r = c.rows(width, labels, look)
+    for i in 0..r.len() { r.paint(mut g, i, x, y + i, width) }
+}
+
+/// Its rows, for a caller that has less room than the list was fitted to and draws only the first of them.
+/// `labels` may hold colours as a command writes them; each has one row, cut as the look says.
+pub fn Choices.rows(c: Choices, width: u64, labels: [str], look: ChoiceLook) -> Rows {
+    let shown = c.shown()
+    let is_cut = c.count > c.room
+    let r = Rows {}
+    for i in c.top..c.top + shown {
+        let style = if i == c.lit { look.lit } else { look.text }
+        let lead = Styled.of(if i == c.lit { "❯ " } else { "  " }, look.lit)
+        if is_cut { lead.push(if i == c.top && i > 0 { "↑ " } else if i + 1 == c.top + shown && i + 1 < c.count { "↓ " } else { "  " }, look.dim) }
+        if !look.has_numbers { lead.push(numbered(i, c.count, ""), style) }
+        r.text(Styled.ansi(labels[i], style).first_line(), width, lead, .{}, .{ wrap: .None, cut: look.cut, dots: style })
+    }
+    if c.has_more() { r.text(Styled.of("    … +${c.count - shown - (if c.counts_below_alone { c.top } else { 0 })} more", look.dim), width, .{}, .{}, .{ wrap: .None }) }
+    r
+}
+
+/// A choice's text after the number of place `at`, from 0, as wide as the last one's of `count`.
+pub fn numbered(at: u64, count: u64, text: str) -> str {
+    let number = "${at + 1}."
+    "$number${" ".repeat("$count.".len() + 1 - number.len())}$text"
+}
+
+/// How many choices of `count` have a row in a frame with `room` rows to stand in, at most `limit`. Seven are the
+/// frame's own: its border, a title, a line under it, a hint and the blank rows between. Where not all have one, a
+/// row more says so, which `Choices.fit` is to be given as well.
+pub fn framed_rows(limit: u64, room: u64, count: u64) -> u64 {
+    let rows = std.num.min(limit, room.saturating_sub(7))
+    if count > rows { std.num.min(limit, room.saturating_sub(8)) } else { rows }
+}
+
+/// How many of `height` rows to draw in `room`, so that the last one drawn is in one of `parts` and no gap between
+/// two of them is left at the end. A part is its first row and how many it has.
+pub fn cut_rows(room: u64, height: u64, parts: [(u64, u64)]) -> u64 {
+    if height <= room { return height }
+    let most: u64 = 0
+    for (first, rows) in parts {
+        if rows > 0 && first < room { most = std.num.max(most, std.num.min(room, first + rows)) }
+    }
+    most
+}

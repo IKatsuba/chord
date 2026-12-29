@@ -1,0 +1,22 @@
+namespace chord.app
+
+test "served: identical accounts across three sessions stay quiet until the oldest remaining one changes" {
+    let r = rig()
+    let _ = r.opens(1, "one")
+    let _ = r.opens(2, "two")
+    let _ = r.opens(3, "three")
+    let one = r#"{"state":"authenticated","accounts":[{"label":"A","active":true}]}"#
+    let same = r#"{"accounts":[{"active":true,"label":"A"}],"state":"authenticated"}"#
+    let last = r#"{"state":"authenticated","accounts":[{"label":"C","active":true}]}"#
+    assert r.agent(1, "\"method\":\"auth/status_update\",\"params\":$one").contains(one)
+    assert r.agent(2, "\"method\":\"auth/status_update\",\"params\":$same") == ""
+    assert r.agent(3, "\"method\":\"auth/status_update\",\"params\":$last") == ""
+    assert !r.calls(10, "session/close", r#"{"sessionId":"one"}"#).contains("auth/status_update")
+    assert !r.ends(1).contains("auth/status_update")
+    assert r.calls(11, "auth/status", "{}").contains("\"label\":\"A\"")
+    let closing = r.calls(12, "session/close", r#"{"sessionId":"two"}"#)
+    let gone = r.ends(2)
+    assert "$closing$gone".split("auth/status_update").len() == 2 && gone.contains(last)
+    assert r.calls(13, "auth/status", "{}").contains(last)
+    assert r.ends(3).contains("\"state\":\"unknown\"")
+}

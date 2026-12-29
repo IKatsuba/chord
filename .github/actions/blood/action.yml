@@ -1,0 +1,29 @@
+# Blood 0.0.25 from its GitHub release, by the sums of its SHA256SUMS.txt,
+# where its own installer would put it: tool/notices.ts reads the toolchain's
+# licences there. Then the packages that package.lock pins.
+name: blood
+description: Installs the pinned Blood and fetches the packages
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: 0.0.25
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) kind=linux-x86_64 sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
+          Linux-ARM64) kind=linux-arm64 sum=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
+          macOS-ARM64) kind=macos-arm64 sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
+          *) echo "no Blood for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        archive="$RUNNER_TEMP/blood.tar.gz"
+        curl -fsSL --retry 3 -o "$archive" \
+          "https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-$kind.tar.gz"
+        echo "$sum  $archive" | shasum -a 256 -c
+        toolchain="$HOME/.blood/toolchains/v$VERSION"
+        mkdir -p "$toolchain"
+        tar -xzf "$archive" -C "$toolchain"
+        echo "$toolchain" >> "$GITHUB_PATH"
+        echo BLOOD_NO_UPDATE_CHECK=1 >> "$GITHUB_ENV"
+    - shell: bash
+      run: blood -V && blood pkg fetch

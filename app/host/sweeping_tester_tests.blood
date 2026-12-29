@@ -1,0 +1,136 @@
+namespace chord.host
+
+test "sweeping: a command and an agent have separate deadlines even when the command number is reused" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told } {
+        let command = Alive { pid: 101, id: 11, group: 101 }
+        let agent = Alive { pid: 202, id: 22, group: 202 }
+        Towns.set(Town { rows: [command, agent], deaf: [101, 202] })
+        let s = Sweep { window: 7, died_at: DIED, groups: [
+            Group { number: 101, is_agent: false, ours: [command.member()] },
+            Group { number: 202, is_agent: true, ours: [agent.member()] },
+        ] }
+        assert s.turn(DIED) && s.turn(DIED + STEP - 1)
+        assert Towns.struck() == [(101, 15)]
+        // The old command has gone. Even its group number now belongs to somebody else.
+        Towns.set(Town { rows: [Alive { pid: 101, id: 99, group: 101 }, agent], deaf: [101, 202] })
+        assert s.turn(DIED + STEP) && s.turn(DIED + 2 * STEP - 1)
+        assert Towns.struck() == [(202, 15)]
+        assert s.turn(DIED + 2 * STEP)
+        assert !s.turn(DIED + 2 * STEP + 1)
+        assert Towns.struck() == [(202, 15), (202, 9)]
+    }
+}
+
+/// Records writes instead of touching the test runner's stderr.
+priv shareable service Reported {
+    fn written() -> str
+    fn add(part: str)
+}
+
+priv layer RecordedCrash: Reported {
+    let report: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    fn written() -> str { std.sync.Shared.with_mutex(report) { mut text => text.clone() } }
+    fn add(part: str) { std.sync.Shared.with_mutex(report) { mut text => text.push(part) } }
+}
+
+priv layer CaptureCrash: Kernel needs { Kernel, Reported } {
+    fn takes(fd: i32, _ms: i32) -> bool fails { std.os.Errno } { fd == 2 }
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        if fd == 2 { Reported.add(std.text.from_utf8_lossy(bytes)) }
+        bytes.len()
+    }
+    ..
+}
+
+test "sweeping: while the editor may have the terminal only redirected stderr gets the report" {
+    for terminal_err in [true, false] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told, Living, RecordedCrash, CaptureCrash } {
+            Towns.set(Town { rows: [Alive { pid: 302, id: 32, parent: 7, group: 50 }], hidden: 302 })
+            Endings.raise(std.os.SIGTERM)
+            let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: .Code { code: 101 }, window: 7, modes: .Some(Termios {}), is_err_terminal: terminal_err }
+            k.text.push_str("blood trap: x\n")
+            let shown = false
+            k.finish() { _, _, _, _ => { shown = true; 0i32 } }
+            assert !shown
+            let acts = [what.clone() for (what, _) in Endings.acts()]
+            assert acts == ["die 15", "exit 143"]
+            assert Reported.written() == (if terminal_err { "" } else { "blood trap: x\n" })
+        }
+    }
+}
+
+test "sweeping: the crash page gets the last whole status even when a later one is torn" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told, Living, RecordedCrash, CaptureCrash } {
+        let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: .Code { code: 101 }, window: 7, modes: .Some(Termios {}) }
+        let status = "\u{1b}]7501;state=working\u{1b}\\"
+        let bytes = std.bytes.Bytes.new()
+        for value in ["old", status.clone(), "torn"] { bytes.push_str(Word.Stand { bytes: value.clone() }.line()) }
+        let came = std.bytes.Bytes.new()
+        for byte in bytes.view_of()[..bytes.len() - 1] {
+            came.push_byte(byte)
+            for word in words_in(mut came) { k.learn(word) }
+        }
+        let report = "blood trap: x\nbacktrace:\n  #0 here\n"
+        k.text.push_str(report)
+        let pages: Vec<(str, str)> = []
+        k.finish() { text, stood, _, _ => { pages.push((text.clone(), stood.clone())); 0i32 } }
+        assert pages == [(report.clone(), status.clone())]
+        assert Reported.written() == report
+        assert [what.clone() for (what, _) in Endings.acts()] == ["exit 1"]
+    }
+}
+
+test "sweeping: a fault with a terminal needs a crash line, and an ordinary exit never shows a page" {
+    let report = "blood trap: overflow\n"
+    let quoted = "an agent wrote blood trap: overflow\n"
+    let cases: Vec<(i32, str, u64, Vec<str>)> = [
+        (11i32, report.clone(), 1u64, ["exit 1"]),
+        (11, quoted, 0, ["recover 7", "die 11", "exit 139"]),
+        (0, report.clone(), 0, ["exit 0"]),
+    ]
+    for (number, text, pages, want) in cases {
+        // Both the window's exit and the keeper's response are values. No signal is sent.
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told, Living, RecordedCrash, CaptureCrash } {
+            let exit: Exit = if number == 0 { .Code { code: 0 } } else { .Signal { number } }
+            let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit, window: 7, has_words: true, modes: .Some(Termios { iflag: 7 }) }
+            k.text.push_str(text)
+            let shown: Vec<str> = []
+            k.finish() { words, _, _, _ => { shown.push(words.clone()); 0i32 } }
+            assert shown.len() == pages && (pages == 0 || shown[0] == report)
+            assert Reported.written() == text
+            assert [what.clone() for (what, _) in Endings.acts()] == want
+        }
+    }
+}
+
+/// Three bytes reach stderr before it fails. Record the drain and exit in the same order as the writes.
+priv layer PartialReport: Kernel needs { Kernel, Reported } {
+    fn takes(fd: i32, _ms: i32) -> bool fails { std.os.Errno } { fd == 2 }
+    fn write(_fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        if Reported.written().is_empty() {
+            Reported.add(std.text.from_utf8_lossy(bytes[..3]))
+            return 3
+        }
+        Reported.add(" failed")
+        fail std.os.Errno { code: std.os.EIO }
+    }
+    ..
+}
+
+priv layer ReportEnd: Ending needs { Ending, Reported } {
+    fn drain() { Reported.add(" drain") }
+    fn exit(status: i32) { Reported.add(" exit $status") }
+    ..
+}
+
+test "sweeping: a partial report that fails drains before exit only when the terminal is free" {
+    for editor in [false, true] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Mapped, Made, Told, Living, RecordedCrash, PartialReport, ReportEnd } {
+            if editor { Towns.set(Town { rows: [Alive { pid: 302, id: 32, parent: 7, group: 50 }] }) }
+            let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: .Signal { number: 9 }, window: 7, is_err_terminal: false }
+            k.text.push_str("abcdef")
+            k.finish() { _, _, _, _ => 0i32 }
+            assert Reported.written() == (if editor { "abc failed exit 137" } else { "abc failed drain exit 137" })
+        }
+    }
+}

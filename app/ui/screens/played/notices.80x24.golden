@@ -1,0 +1,43 @@
+# what chord draws; the first mark of the working line is the lit one
+ › notice
+
+ ⏺ Running the lexer suite with coverage now.
+
+ ⏺ Fast mode turned off
+   Rate limit for fast mode reached; it comes back after the limit resets.
+
+ ⏺ Done.
+
+ › noticelong
+
+ ⏺ MCP server "files" failed to start
+   Its tools are unavailable in this session: the server exited before it
+   answered initialize, with status 1.
+   Check its command and environment in .mcp.json, then start a new session;
+   the server wrote nothing to stderr that names a reason, so this is all that
+   is known.
+
+ ⏺ Carrying on without it.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 - - dim
+4:1-2 #ffc107
+4:3-23 - - dim
+5:3-74 - - dim
+9:1-2 - - dim
+11:1-2 #ff6b80
+11:3-37 - - dim
+12:3-73 - - dim
+13:3-38 - - dim
+14:3-76 - - dim
+15:3-78 - - dim
+16:3-12 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,97 @@
+namespace chord.cases
+
+/// What each step tells the terminal, in each case.
+fn standing(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let steps = chord.json.read(line)?
+        let root = steps.root()
+        let it = root.elems()
+        let .Some(head) = it.next(root) else { continue }
+        let named = word(head, "channel")
+        let t = chord.telling.Teller {
+            channel: chord.telling.channel(if named.is_empty() { .None } else { .Some(move named) }, word(head, "program"), word(head, "term"), is_so(head, "tmux")),
+            roster: chord.roster.Roster.of(word(head, "name")),
+        }
+        let now: u64 = 1000
+        while it.next(root) is .Some(step) {
+            now += if step.get("ms") is .Some(ms) { ms.as_u64() ?? 0 } else { 0 }
+            out.push(" ${word(step, "do")}\n")
+            for each in stood(mut t, step, now) { out.push("  ${tell_line(each)}\n") }
+        }
+    }
+    out
+}
+
+priv fn is_so(n: std.json.DocNode, name: str) -> bool { if n.get(name) is .Some(is_so) { is_so.as_bool() == .Some(true) } else { false } }
+
+priv fn maybe_word(n: std.json.DocNode, name: str) -> Option<str> { if n.get(name) is .Some(text) { if text.is_str() { .Some(word(n, name)) } else { .None } } else { .None } }
+
+priv fn stood(mut t: chord.telling.Teller, step: std.json.DocNode, now: u64) -> Vec<chord.telling.Tell> {
+    let key = 1 + if step.get("of") is .Some(of) { of.as_u64() ?? 0 } else { 0 }
+    let turn = word(step, "turn")
+    let is_message = is_so(step, "message")
+    let wait = if step.get("wait") is .Some(wait) { wait.as_u64() ?? 0 } else { 0 }
+    let moment: chord.telling.Moment = match word(step, "do") {
+        "up" => .Up,
+        "reopened" => .Reopened { id: word(step, "id"), title: maybe_word(step, "title"), first: maybe_word(step, "first") },
+        "failed" => .Failed,
+        "gone" => .Gone,
+        "prompted" => .Prompted { turn: move turn, is_message },
+        "sent" => .Sent { id: word(step, "id"), text: word(step, "text") },
+        "begun" => .Begun,
+        "cancelled" => .Cancelled { turn: move turn },
+        "ended" => .Ended { turn: move turn, is_cancelled: word(step, "how") == "cancelled", has_failed: word(step, "how") == "failed" },
+        "asked" => .Asked { wait, ask: if maybe_word(step, "message") is .Some(message) { .Input { message: message.clone(), is_link: is_so(step, "link") } } else { .Permission { title: maybe_word(step, "title") } } },
+        "settled" => .Settled { wait },
+        "queued" => .Queued { turn: move turn, is_message },
+        "withdrawn" => .Withdrawn,
+        "titled" => .Titled { title: maybe_word(step, "title") },
+        "left" => .Left { has_withdrawn: is_so(step, "withdrawn") },
+        "opens" => {
+            t.roster.agents.push(chord.roster.Agent { key: t.roster.agents.len() + 1, name: word(step, "name") })
+            return []
+        },
+        "shown" => {
+            t.roster.front = key
+            return []
+        },
+        "key" => return t.keyed(),
+        "kept" => return t.kept(),
+        "lend" => {
+            t.lend()
+            return []
+        },
+        "back" => return t.back(),
+        "leave" => {
+            t.leave()
+            return []
+        },
+        _ => return t.report(),
+    }
+    t.hear(key, moment, now)
+}
+
+priv fn tell_line(tell: chord.telling.Tell) -> str {
+    match tell {
+        .Bell => "note bell \"\" \"\"",
+        .Note { text, is_titled } => "note ${if is_titled { "osc777 \"chord\"" } else { "osc9 \"\"" }} ${chord.json.encoded(text)}",
+        .Session { id } => "session ${chord.json.encoded(id)}",
+        .Record { record } => "record ${match record.state {
+            .Blocked { by: .Permission } => "blocked permission",
+            .Blocked { by: .Question } => "blocked question",
+            .Blocked { by: .Auth } => "blocked auth",
+            .Error => "error null",
+            .Working => "working null",
+            .Done => "done null",
+            .Idle => "idle null",
+        }} ${chord.json.encoded(record.title)} ${chord.json.encoded(record.message)}",
+    }
+}
+
+test "what is told of agents" {
+    provide { std.sys.SystemFs } { check_answers("standing", standing(cases_of("standing")?)?)? }
+}

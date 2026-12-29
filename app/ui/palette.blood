@@ -1,0 +1,192 @@
+/// The command palette over the window: what it lists, and what its rows do. docs/design/CHD-683.md, part B.
+namespace chord.ui
+
+/// What a row does once the palette has closed.
+enum SeekRun {
+    /// Sends it, `/NAME`, as if it had been typed.
+    Send(str)
+    /// Puts it into the empty draft, `/NAME `, for the words it takes.
+    Fill(str)
+    /// Does what a key of the window's does.
+    Press(Action)
+}
+
+/// The open palette, and of each of its rows, by its group, what it does.
+struct Seek { list: cellkit.Palette, runs: Vec<Vec<SeekRun>> }
+
+/// chord's own that stand first, in this order.
+const SUGGESTED: [str; 4] = ["model", "new", "resume", "config"]
+
+/// The window's keys that are rows of their own: those that do something from anywhere. `!` stands for itself, as no file
+/// has a name for what it does.
+const PALETTE_KEYS: [(str, str); 9] = [("codeBlock:pick", "Pick a code block"), ("history:search", "Search prompts"), ("chat:externalEditor", "Edit the prompt in $$EDITOR"), ("chat:imagePaste", "Paste an image"), ("app:toggleTranscript", "Toggle transcript details"), ("chat:cycleMode", "Cycle permission mode"), (BASH, "Enter bash mode"), ("scroll:top", "Scroll to the top"), ("scroll:bottom", "Scroll to the bottom")]
+
+priv const BASH: str = "!"
+
+priv const NEEDS_EMPTY: str = "needs an empty prompt"
+
+/// The rows of one group on their way into the palette.
+priv struct SeekRows { entries: Vec<cellkit.Entry> = [], runs: Vec<SeekRun> = [] }
+
+priv fn SeekRows.push(mut r: SeekRows, label: str, aside: str, refusal: str, move run: SeekRun) {
+    r.entries.push(.{ label: label.clone(), aside: aside.clone(), refusal: refusal.clone() })
+    r.runs.push(move run)
+}
+
+/// A command: one that takes words cannot be had with a draft.
+priv fn SeekRows.command(mut r: SeekRows, item: chord.commands.Item, label: str, has_draft: bool) {
+    let name = "/${item.name}"
+    let takes_words = item.takes == .Words
+    r.push(label, chord.json.plain(name), if takes_words && has_draft { NEEDS_EMPTY } else { "" }, if takes_words { .Fill("$name ") } else { .Send(name.clone()) })
+}
+
+/// A key that the window has, by its action's name; without a key it is no row. False then.
+priv fn SeekRows.key(mut r: SeekRows, keys: [WindowKey], name: str, label: str) -> bool {
+    for each in keys {
+        if each.name != name && !(name == BASH && each.name.is_empty() && combos(each.keys) == BASH) { continue }
+        r.push(label, combos(each.keys), "", .Press(if name == BASH { .Bash } else { doing(name) }))
+        return true
+    }
+    false
+}
+
+/// The palette for the window as it is: `keys` are those it hears now, `commands` chord's and the agent's.
+fn Seek.of(commands: Vec<chord.commands.Item>, agent: str, has_draft: bool, keys: Vec<WindowKey>) -> Seek {
+    let own: Vec<chord.commands.Item> = chord.commands.own()
+    let first = SeekRows {}
+    for name in SUGGESTED { for each in own { if each.name == name { first.command(each, each.title, has_draft) } } }
+    let _ = first.key(keys, "session:attention", "Answer what waits on you")
+
+    let rest = SeekRows {}
+    own.sort_by({ a, b => chord.commands.order(a.title, b.title) })
+    for each in own {
+        if SUGGESTED.any({ name => name == each.name }) { continue }
+        // Its key does the same, and is the one to learn.
+        if each.name == "help" && rest.key(keys, "help:toggle", each.title) { continue }
+        rest.command(each, each.title, has_draft)
+    }
+
+    let theirs = SeekRows {}
+    for each in commands {
+        if each.is_own() || each.takes == .Odd { continue }
+        theirs.command(each, chord.json.plain(if each.about.is_empty() { "/${each.name}" } else { each.about }), has_draft)
+    }
+
+    let bound = SeekRows {}
+    for (name, label) in PALETTE_KEYS { let _ = bound.key(keys, name, label) }
+
+    let groups: Vec<cellkit.EntryGroup> = []
+    let runs: Vec<Vec<SeekRun>> = []
+    for (label, rows) in [("Suggested", first), ("Commands", rest), ("${chord.json.plain(agent)}'s commands", theirs), ("Keys", bound)] {
+        if rows.entries.is_empty() { continue }
+        groups.push(.{ label: label.clone(), entries: rows.entries.clone() })
+        runs.push(rows.runs.clone())
+    }
+    Seek { list: cellkit.Palette.new(groups), runs: move runs }
+}
+
+/// Whether the palette would open now: from the prompt, and never over what has the keys instead of it.
+fn Window.may_seek(w: Window) -> bool {
+    if w.is_splash || w.seek.is_some() || w.search.is_some() || w.is_behind() || w.has_background_keys() || (w.app.sessions[w.here()].phase is .Closing | .Closed) { return false }
+    if w.asked() is .Some(i) { !w.gives_keys(i) } else { true }
+}
+
+/// Opens it over the prompt: the shortcuts close, and a list of commands is put away as Esc does.
+fn Window.open_palette(mut w: Window, now: chord.session.Now) {
+    if !w.may_seek() { return }
+    let at = w.moment(.None)
+    // A key that the prompt takes first is none of the window's now.
+    let first = w.keys.table(at)
+    let keys = w.keys.window(at)
+    keys.retain { k => !first.binds.any({ b => b.context == .Prompt && b.keys == k.keys }) }
+    w.seek = .Some(Seek.of(w.app.sessions[w.here()].commands, w.app.sessions[w.here()].spec.agent, !w.draft.is_empty(), keys))
+    if w.is_help { w.show_help(false) }
+    w.is_put_away = true
+    w.put_files_away(now)
+}
+
+/// Closes it. A sequence that was begun over it does not go on under it.
+fn Window.close_palette(mut w: Window) {
+    w.seek = .None
+    let _ = w.held.let_go()
+}
+
+/// A key while the palette is open: its field's before the list's. The window's own do nothing, but a sequence of theirs is held.
+fn Window.seek_key(mut w: Window, ev: terminal.Event, readings: [cellkit.Reading], now: chord.session.Now, mut cues: cellkit.Cues) {
+    // The prompt's, never the field's.
+    if is_ctrl(readings, 'd') {
+        if w.draft.is_empty() { cues.quit = true }
+        return
+    }
+    let .Some(seek) = w.seek.clone() else { return }
+    let _ = w.held.expire(now.ms)
+    if w.held.keys.is_empty() && seek.takes(ev, readings) {
+        w.has_typed = true
+        w.seek = .Some(move seek)
+        return
+    }
+    let some: Vec<cellkit.Reading> = [r for r in readings if r.origin != .Bare]
+    let .Act(action) = w.keys.table(w.moment(.None)).press(mut w.held, some, [.List, .Window], false, now.ms, { _ => true }) else { return }
+    if action == .Leave { return w.close_palette() }
+    let .Seek(what) = action else { return }
+    let taken = seek.list.act(what)
+    w.seek = .Some(seek.clone())
+    let .Some((group, place)) = taken else { return }
+    w.close_palette()
+    match seek.runs[group][place].clone() {
+        .Send(text) => w.send_beside(text, now),
+        .Fill(text) => if w.draft.is_empty() { w.set_draft(chord.json.plain(text)) },
+        .Press(action) => w.act(action, .None, now),
+    }
+}
+
+/// What the field does with a press as it was typed; false where that is nothing.
+priv fn Seek.takes(mut s: Seek, ev: terminal.Event, readings: [cellkit.Reading]) -> bool {
+    for r in readings {
+        if r.origin != .Typed { continue }
+        for (key, what) in cellkit.field_keys() {
+            if (cellkit.sequence(key) catch { cellkit.BadKey { .. } => continue })[0] != r.stroke { continue }
+            s.list.edit(what)
+            return true
+        }
+    }
+    let .Key { code, .. } = ev else { return false }
+    if !types(ev) { return false }
+    let one = ""
+    std.text.push_scalar(mut one, code)
+    s.list.insert(one)
+    true
+}
+
+/// Puts a paste into its field; false while it is not open.
+fn Window.seek_paste(mut w: Window, text: str) -> bool {
+    let .Some(seek) = w.seek.clone() else { return false }
+    seek.list.insert(text)
+    w.seek = .Some(move seek)
+    true
+}
+
+/// Turns its list if the wheel is over it; false where it is not.
+fn Window.seek_wheel(mut w: Window, x: u64, y: u64, rows: u64, is_up: bool) -> bool {
+    let .Some(seek) = w.seek.clone() else { return false }
+    let box = cellkit.palette_box(w.cols, w.rows)
+    if x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + seek.list.height(box) { return false }
+    seek.list.scroll(rows, is_up)
+    w.seek = .Some(move seek)
+    true
+}
+
+/// Draws it over all else, with its caret.
+fn Window.paint_palette(w: Window, mut g: terminal.Grid, look: Look) {
+    let .Some(seek) = w.seek else { return }
+    let caret = seek.list.paint(mut g, cellkit.palette_box(w.cols, w.rows), .{ lit: look.permission, dim: look.dim }, "Search commands", "No command matches", w.keys.closing)
+    if w.has_notice() { return }
+    if caret is .Some(at) { if at.0 < g.cols && at.1 < g.rows { terminal.set_cursor(mut g, at.0, at.1, true) } }
+}
+
+/// What the status line says of its key, while that opens it or it is open; "" else.
+fn Window.palette_hint(w: Window) -> str {
+    if w.seek.is_none() && !w.may_seek() { return "" }
+    let keys = w.keys.opens(w.moment(.None))
+    if keys.is_empty() { "" } else { "${hint(keys[0])} for commands" }
+}

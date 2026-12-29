@@ -1,0 +1,100 @@
+/// `[run]` and its key: a script of the transcript in the draft, which only the person's Enter runs.
+namespace chord.ui
+
+const SCRIPT: str = "```sh\n$ echo a\n  $ b\necho c\n```\n\n```ts\nx\n```"
+
+/// A press and a release where the last `[run]` of the screen is.
+priv fn Hand.clicks_run(mut h: Hand) {
+    let rows = h.screen().lines()
+    for y in 0..rows.len() {
+        let .Ok(at) = try rows[y].find("[run]") else { continue }
+        let x = cells.across(rows[y][..at])
+        h.reads("\u{1b}[<0;${x + 2};${y + 1}M\u{1b}[<0;${x + 2};${y + 1}m")
+        return
+    }
+    assert false
+}
+
+test "run: a click and the key put the script into an empty draft, and nothing runs before Enter" {
+    for by_key in [false, true] {
+        let h = hand(80, 24)
+        h.replies(SCRIPT)
+        if by_key { h.reads("\u{18}b\u{1b}[Ar") } else { h.clicks_run() }
+        assert h.w.is_bash && h.draft() == "echo a\n  $ b\necho c" && h.w.draft.caret() == h.draft().len()
+        assert h.ran.is_empty() && h.w.picked.is_none()
+        h.reads("\r")
+        assert h.ran.len() == 1 && h.ran[0].1 == "echo a\n  $ b\necho c"
+    }
+}
+
+test "run: a draft stays as it is, and the line says why for a while" {
+    let h = hand(80, 24)
+    h.replies(SCRIPT)
+    h.reads("x")
+    h.clicks_run()
+    assert h.draft() == "x" && !h.w.is_bash && h.ran.is_empty() && h.shows("The prompt holds a draft · ctrl+c clears it")
+    assert (h.w.wake(h.now()) ?? 9_999) <= 3_000
+    h.pass(3_000)
+    assert !h.shows("The prompt holds a draft")
+    h.reads("\u{18}b\u{1b}[Ar")
+    assert h.draft() == "x" && h.w.picked.is_none() && h.shows("The prompt holds a draft")
+}
+
+test "run: the key does nothing to a block that is no shell's, which stays picked" {
+    let h = hand(80, 24)
+    h.replies(SCRIPT)
+    h.reads("\u{18}b")
+    assert !h.shows("put in the prompt")
+    h.reads("r")
+    assert h.w.picked.is_some() && h.draft() == "" && !h.w.is_bash
+    h.reads("\u{1b}[A")
+    assert h.shows("r put in the prompt")
+}
+
+test "run: a release elsewhere, or on what came in its place, does nothing" {
+    let h = hand(80, 24)
+    h.replies(SCRIPT)
+    let rows = h.screen().lines()
+    let y: u64 = 0
+    while !rows[y].contains("[run]") { y += 1 }
+    let x = cells.across(rows[y][..rows[y].find("[run]") ?? 0]) + 2
+    h.reads("\u{1b}[<0;$x;${y + 1}M")
+    h.reads("\u{1b}[<0;${x + 1};${y + 1}m")
+    assert h.draft() == "" && !h.w.is_bash
+    h.reads("\u{1b}[<0;$x;${y + 1}M")
+    h.replies("\nand more")
+    h.reads("\u{1b}[<0;$x;${y + 1}m")
+    assert h.draft() == "" && !h.w.is_bash
+    // The bar between the two buttons is nobody's.
+    h.reads("\u{1b}[<0;${x - 2};${y + 1}M\u{1b}[<0;${x - 2};${y + 1}m")
+    assert h.draft() == "" && !h.w.is_bash && h.copied == ""
+}
+
+test "run: the key is the file's, but not one that another action has by default" {
+    for (key, hint) in [("ctrl+y", "ctrl + y put in the prompt"), ("ctrl+r", "")] {
+        let h = hand(80, 24)
+        let read = read_keys("{\"bindings\":[{\"context\":\"CodeBlock\",\"bindings\":{\"r\":null,\"$key\":\"codeBlock:prompt\"}}]}")
+        h.w.rebind(read.map.clone(), "")
+        h.replies(SCRIPT)
+        h.reads("\u{18}b\u{1b}[A")
+        assert h.shows("put in the prompt") == !hint.is_empty() && h.shows(hint)
+        h.reads(if key == "ctrl+y" { "\u{19}" } else { "\u{12}" })
+        assert h.w.is_bash == !hint.is_empty()
+    }
+}
+
+test "shots: [run] in the frames, its click, its key and the note are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("run", { _ => true })?) == "" }
+}
+
+test "run: the hint follows a plan that is written anew in another language" {
+    for (was, is) in [("sh", "ts"), ("ts", "sh")] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        for label in [was.clone(), is.clone()] {
+            h.tells("{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p\",\"content\":\"```$label\\nx\\n```\"}}")
+            if label == was { h.reads("\u{18}b") }
+            assert h.w.picked.is_some() && h.shows("r put in the prompt") == (label == "sh")
+        }
+    }
+}

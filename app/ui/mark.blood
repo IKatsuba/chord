@@ -1,0 +1,145 @@
+// The letters of `FULL_WORD` and `SHORT_WORD` are rows of OpenTUI core 0.8.4's block and tiny fonts.
+// MIT License
+//
+// Copyright (c) 2025 opentui
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+/// Chorded's mark in two sizes, and its name in letters as tall.
+namespace chord.ui
+
+/// How the mark is coloured: in a gradient of its own, or all of it as the working line's lit mark is.
+@derive(Copy, Eq)
+pub enum Shades { One, Dark, Light }
+
+/// A mark in half rows of `across` cells: how far along its gradient each half cell is, in ten thousandths, 0 where nothing is.
+struct Mark { across: u64, halves: Vec<u16> }
+
+const SMALL_MARK: [u16; 32] = [
+    745, 0, 0, 0,
+    1710, 2234, 0, 0,
+    2674, 3199, 3723, 0,
+    0, 4164, 4688, 5213,
+    0, 5129, 5653, 6178,
+    5569, 6093, 6618, 0,
+    6534, 7058, 0, 0,
+    7498, 0, 0, 0,
+]
+
+const LARGE_MARK: [u16; 144] = [
+    372, 635, 0, 0, 0, 0, 0, 0, 0,
+    855, 1117, 1379, 0, 0, 0, 0, 0, 0,
+    1337, 1599, 1862, 2124, 0, 0, 0, 0, 0,
+    1820, 2082, 2344, 2606, 2869, 0, 0, 0, 0,
+    2302, 2564, 2827, 3089, 3351, 3613, 0, 0, 0,
+    2784, 3047, 3309, 3571, 3833, 4096, 4358, 0, 0,
+    0, 3529, 3791, 4054, 4316, 4578, 4840, 5103, 0,
+    0, 0, 4274, 4536, 4798, 5061, 5323, 5585, 5847,
+    0, 0, 4756, 5018, 5281, 5543, 5805, 6068, 6330,
+    0, 4976, 5239, 5501, 5763, 6025, 6288, 6550, 0,
+    5196, 5459, 5721, 5983, 6246, 6508, 6770, 0, 0,
+    5679, 5941, 6203, 6466, 6728, 6990, 0, 0, 0,
+    6161, 6424, 6686, 6948, 7210, 0, 0, 0, 0,
+    6644, 6906, 7168, 7430, 0, 0, 0, 0, 0,
+    7126, 7388, 7651, 0, 0, 0, 0, 0, 0,
+    7608, 7871, 0, 0, 0, 0, 0, 0, 0,
+]
+
+const FULL_WORD: [str; 6] = [
+    " ██████╗ ██╗  ██╗  ██████╗  ██████╗  ██████╗ ",
+    "██╔════╝ ██║  ██║ ██╔═══██╗ ██╔══██╗ ██╔══██╗",
+    "██║      ███████║ ██║   ██║ ██████╔╝ ██║  ██║",
+    "██║      ██╔══██║ ██║   ██║ ██╔══██╗ ██║  ██║",
+    "╚██████╗ ██║  ██║ ╚██████╔╝ ██║  ██║ ██████╔╝",
+    " ╚═════╝ ╚═╝  ╚═╝  ╚═════╝  ╚═╝  ╚═╝ ╚═════╝ ",
+]
+
+const SHORT_WORD: [str; 2] = [
+    "█▀▀ █ █ █▀█ █▀█ █▀▄",
+    "█▄▄ █▀█ █▄█ █▀▄ █▄▀",
+]
+
+/// The mark beside a header, four rows high.
+pub fn small_mark() -> Mark { Mark { across: 4, halves: SMALL_MARK.to_vec() } }
+
+/// The mark of the start page and the splash, eight rows high.
+pub fn large_mark() -> Mark { Mark { across: 9, halves: LARGE_MARK.to_vec() } }
+
+/// Where the gradient's middle colour is.
+const MIDDLE: u32 = 5500
+const WHOLE: u32 = 10000
+
+/// The gradient's colour at `at`, between two of its three stops.
+priv fn shade(stops: [u32; 3], at: u32) -> u32 {
+    let (from, to, part, whole) = if at <= MIDDLE { (stops[0], stops[1], at, MIDDLE) } else { (stops[1], stops[2], at - MIDDLE, WHOLE - MIDDLE) }
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let (a, b) = ((from >> shift) & 255, (to >> shift) & 255)
+        out = out * 256 + ((a * (whole - part) + b * part) * 2 + whole) / (whole * 2)
+    }
+    out
+}
+
+/// A mark's style at `at`: a stop of its gradient, or its one colour.
+priv fn toned(look: Look, at: u32) -> tui.Style {
+    match look.mark {
+        .One => look.lit,
+        .Dark => ink(shade([0xd2ffe4, 0x3fdc9c, 0x0a7470], at)),
+        .Light => ink(shade([0x1e9a5e, 0x147d55, 0x0a5e57], at)),
+    }
+}
+
+/// The mark's rows, two half rows in each.
+pub fn Mark.rows(m: Mark, look: Look) -> Vec<cellkit.Styled> {
+    let out: Vec<cellkit.Styled> = []
+    for y in 0..m.halves.len() / (m.across * 2) {
+        let s = cellkit.Styled {}
+        for x in 0..m.across {
+            let (upper, lower) = (m.halves[y * 2 * m.across + x].to_u32(), m.halves[(y * 2 + 1) * m.across + x].to_u32())
+            if upper == 0 && lower == 0 { s.push(" "); continue }
+            let style = toned(look, if upper == 0 { lower } else { upper })
+            if upper == 0 { s.push("▄", style) } else if lower == 0 { s.push("▀", style) } else {
+                let under = toned(look, lower)
+                if under == style { s.push("█", style) } else { s.push("▀", .{ foreground: style.foreground, background: under.foreground }) }
+            }
+        }
+        out.push(move s)
+    }
+    out
+}
+
+/// The name in letters of six rows, or of two; one plain row where there are no colours. The shadow of the tall letters is darker.
+pub fn word_rows(is_full: bool, look: Look) -> Vec<cellkit.Styled> {
+    if look.mark == .One && look.lit.foreground.is_default() { return [cellkit.Styled.of("chord", .{ bold: true })] }
+    let (solid, shadow) = (toned(look, MIDDLE), toned(look, WHOLE))
+    let out: Vec<cellkit.Styled> = []
+    let rows = if is_full { FULL_WORD.to_vec() } else { SHORT_WORD.to_vec() }
+    for row in rows {
+        let s = cellkit.Styled {}
+        let at: u64 = 0
+        while at < row.len() {
+            let end = cells.grapheme_end(row, at)
+            let letter = row[at..end]
+            s.push(letter, if letter == "█" || !is_full { solid } else { shadow })
+            at = end
+        }
+        out.push(move s)
+    }
+    out
+}

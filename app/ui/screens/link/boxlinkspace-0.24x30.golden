@@ -1,0 +1,85 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for ... /help
+
+ › form:linkspace hold
+
+
+
+
+
+
+ ››› Waiting for your i
+
+╭──────────────────────╮
+│ fake asks you to ope │
+│ Sign in to Example   │
+│ to continue          │
+│                      │
+│     https://ask.     │
+│   invalid/a b        │
+│   Opens ask.invalid  │
+│                      │
+│ ❯ 1. Open in the br… │
+│   2. Decline         │
+│                      │
+│ Enter to choose ·    │
+│ Esc to cancel        │
+╰──────────────────────╯
+       Opus 5.6 · high
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-23 - - dim
+5:1-2 - - dim
+12:1-2 #d2ffe4
+12:2-4 #0a7470
+12:5-23 #47e7a5
+14:0-24 #b1b9f9
+15:0-1 #b1b9f9
+15:2-22 #b1b9f9 - bold
+15:23-24 #b1b9f9
+16:0-1 #b1b9f9
+16:23-24 #b1b9f9
+17:0-1 #b1b9f9
+17:23-24 #b1b9f9
+18:0-24 #b1b9f9
+19:0-1 #b1b9f9
+19:6-18 #8cc8ff
+19:23-24 #b1b9f9
+20:0-1 #b1b9f9
+20:4-15 #8cc8ff
+20:23-24 #b1b9f9
+21:0-1 #b1b9f9
+21:4-9 - - dim
+21:10-21 - - bold+dim
+21:23-24 #b1b9f9
+22:0-24 #b1b9f9
+23:0-24 #b1b9f9
+24:0-1 #b1b9f9
+24:23-24 #b1b9f9
+25:0-24 #b1b9f9
+26:0-1 #b1b9f9
+26:2-19 - - dim
+26:23-24 #b1b9f9
+27:0-1 #b1b9f9
+27:2-15 - - dim
+27:23-24 #b1b9f9
+28:0-24 #b1b9f9
+29:7-22 - - dim

@@ -1,0 +1,80 @@
+namespace cellkit
+
+priv fn drawn_diff(old: str, new: str, width: u64, context: u64 = 3, most: u64 = 0) -> (str, DiffCount) {
+    let r = Rows {}
+    let c = Changes.of(old, new, context, most)
+    diff_rows(mut r, c, .Plain, width)
+    let g = terminal.new_grid(40, r.len())
+    for y in 0..r.len() { r.paint(mut g, y, 0, y, 40) }
+    (std.text.join([line_of(g, y).trim_end().clone() for y in 0..r.len()], "\n"), c.count)
+}
+
+test "a diff has numbers, signs and a gap between two hunks" {
+    let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj"
+    let new = "A\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n"
+    let (rows, count) = drawn_diff(old, new, 40, 1)
+    assert rows == " 1 - a\n 1 + A\n 2   b\n   …\n10   j\n11 + k"
+    assert count == DiffCount { added: 2, removed: 1 }
+    // The gap is one of `most`, never the last, and no line that is hidden.
+    for (most, shown, left) in [(4u64, "1 - a\n1 + A\n2   b", 2u64), (3, "1 - a\n1 + A\n2   b", 2), (1, "1 - a", 4)] {
+        let (few, counted) = drawn_diff(old, new, 40, 1, most)
+        assert few == shown
+        assert counted == DiffCount { added: 2, removed: 1, left }
+    }
+}
+
+test "with all the context there is, a diff is the whole text once" {
+    let r = Rows {}
+    diff_rows(mut r, Changes.of("a\nb\nc", "A\nb\nC", std.u64.MAX), .Plain, 20)
+    assert r.copy == "a\nA\nb\nc\nC"
+}
+
+test "line endings are no change" {
+    let r = Rows {}
+    for (old, new) in [("a\r\nb\r\n", "a\nb"), ("", ""), ("a", "a\n"), ("a", "a\r")] {
+        let c = Changes.of(old, new)
+        assert c.count == DiffCount {}
+        diff_rows(mut r, c, .Plain, 20)
+    }
+    assert r.len() == 0
+    // One CR belongs to a line's end, not two.
+    assert Changes.of("a\r\r\n", "a").count == DiffCount { added: 1, removed: 1 }
+    assert r.parts.is_empty()
+}
+
+test "a diff is one text to copy, whole where it wraps, without numbers, signs and gaps" {
+    let r = Rows {}
+    r.text(Styled.of("above"), 20)
+    diff_rows(mut r, Changes.of("  one two\nb\nc\nd", "  one  three\nb\nc\nD", 0), .Plain, 9, DiffLook { indent: 1 })
+    assert r.parts.len() == 2
+    let p = r.parts[1]
+    assert r.copy[p.from.to_u64()..p.to.to_u64()] == "  one two\n  one  three\nd\nD"
+    assert p.row == 1
+    assert p.end.to_u64() == r.len()
+}
+
+test "the tint starts after the indent and fills wrapped rows" {
+    let green = tui.Color.palette(2)
+    let r = Rows {}
+    diff_rows(mut r, Changes.of("", "one two three"), .Plain, 12, DiffLook { added_fill: green, indent: 2 })
+    assert r.len() == 3
+    for row in r.rows {
+        assert row.fill == green
+        assert row.fill_from == 2
+    }
+}
+
+test "kept blanks start the next row, and a word wider than a row goes on from where it stands" {
+    let r = Rows {}
+    diff_rows(mut r, Changes.of("", "  one two    three\nab cdefghijkl"), .Plain, 13, DiffLook { is_kept: true })
+    let g = terminal.new_grid(13, r.len())
+    for y in 0..r.len() { r.paint(mut g, y, 0, y, 13) }
+    assert [line_of(g, y).trim_end().clone() for y in 0..r.len()] == ["1 +   one two", "        three", "2 + ab cdefgh", "    ijkl"]
+    assert r.copied(13) == "  one two    three\nab cdefghijkl"
+}
+
+test "of a changed line all is copied, the blanks too that its rows have no place for" {
+    let r = Rows {}
+    diff_rows(mut r, Changes.of("", "one two   \n          deep  end\n"), .Plain, 11)
+    assert r.copied(11) == "one two   \n          deep  end"
+}

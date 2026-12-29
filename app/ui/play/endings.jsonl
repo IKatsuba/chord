@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"notice","severity":"info","title":"For your information"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"notice","severity":"warning","title":"A \u001b[31mred\u001b[0m warning\nof two lines","description":"\n\nfirst\n \n\t\nsecond \u001b[1mbold\u001b[0m\n\n"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"notice","severity":"error","title":"An error whose title goes on for so long that it has to break somewhere, even in a wide window, and then a little more"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"compaction_update","compactionId":"c1","status":"failed","error":"  \u001b[32mgreen\u001b[0m reason\nand a second line that is long enough to go past the end of the row in a window of any size that is looked at here  "}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"compaction_update","compactionId":"c2","status":"failed","error":"  "}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"compaction_update","compactionId":"c3","status":"cancelled"}}}
+{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}

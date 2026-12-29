@@ -1,0 +1,151 @@
+namespace chord.record
+
+test "recorded status alone cancels a child at the first cancel time, even when the reason disagrees" {
+    for status in ["completed", "cancelled"] {
+        for reason in ["end_turn", "cancelled"] {
+            let r = Reading.new()
+            r.line("{\"type\":\"prompt\",\"turnId\":\"t\",\"at\":1,\"images\":0,\"prompt\":\"go\"}")?
+            r.line("{\"type\":\"update\",\"turnId\":\"t\",\"at\":3,\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\",\"title\":\"A\"}}")?
+            for at in ["8", "12"] { r.line("{\"type\":\"cancel\",\"turnId\":\"t\",\"at\":$at}")? }
+            r.line("{\"type\":\"result\",\"turnId\":\"t\",\"result\":{\"status\":\"$status\",\"stopReason\":\"$reason\"}}")?
+            let t = r.done().transcript()
+            assert t.turn == .Idle
+            if t.entries[1].body is .Subagent { agent } {
+                if status == "cancelled" {
+                    assert agent.view().ended == .Some(8) && agent.view().state == .Cancelled
+                    assert t.entries[2].body is .Cancelled
+                } else {
+                    assert agent.view().ended.is_none() && agent.view().state == .Running
+                    if reason == "cancelled" { assert t.entries[2].body is .Stopped { .. } } else { assert t.entries.len() == 2 }
+                }
+            } else { assert false }
+        }
+    }
+}
+
+test "a live answer still takes cancellation from its reason" {
+    for reason in ["end_turn", "cancelled", "max_tokens"] {
+        let t = chord.transcript.Transcript.new()
+        t.cycle_started("t", 1)
+        t.cancelled("t", 4)
+        t.answered("t", reason)
+        assert t.turn == .Idle
+        if reason == "end_turn" { assert t.entries.is_empty() } else if reason == "cancelled" {
+            assert t.entries[0].body is .Cancelled
+        } else { assert t.entries[0].body is .Stopped { .. } }
+    }
+}
+
+test "a past keeps the agent's update text verbatim and never creates permission answers" {
+    let update = "{ \"sessionUpdate\": \"tool_call\", \"toolCallId\":\"a\", \"title\":\"Read\", \"_meta\":{\"n\":1e3} }"
+    let past = past_told([Told { update: update.clone(), subagent: .None }], 5)
+    let lines = past.lines()
+    assert lines.len() == 2 && lines[0].contains(update)
+    let r = Reading.new()
+    for each in lines { r.line(each)? }
+    r.line("{\"type\":\"permission\",\"turnId\":\"history-1\",\"option\":\"allow\"}")?
+    let read = r.done()
+    assert read.is_partial
+    let t = read.transcript()
+    assert t.turn == .Idle && t.entries.len() == 1
+    assert !(t.entries[0].body is .Permission { .. })
+}
+
+test "replay keeps the outcome of each input and only accepted content in the transcript" {
+    let ends: Vec<(str, chord.transcript.Outcome)> = [("accepted", .Accepted), ("declined", .Declined), ("timed_out", .TimedOut), ("cancelled", .Cancelled), ("withdrawn", .Cancelled)]
+    let values = r#"{"name":"Zoë","n":1.5,"all":["a","界"],"flag":true}"#
+    for (name, want) in ends {
+        let r = Reading.new()
+        r.line(r#"{"type":"prompt","turnId":"t","at":1,"images":0,"prompt":"go"}"#)?
+        r.line(r#"{"type":"asked","turnId":"t","wait":{"id":"a","mode":"form","message":"Choose","schema":{},"between":true}}"#)?
+        let extra = if want == .Accepted { ",\"content\":$values" } else { "" }
+        r.line("{\"type\":\"answered\",\"turnId\":\"t\",\"id\":\"a\",\"answer\":{\"type\":\"$name\"$extra}}")?
+        let past = r.done()
+        assert !past.is_partial
+        let t = past.transcript()
+        assert t.entries.len() == 2 && t.turn == .Idle
+        if t.entries[1].body is .Input { asked, outcome, content } {
+            assert asked.message == "Choose" && outcome == want
+            if content is .Some(given) { assert want == .Accepted && given.json() == values } else { assert want != .Accepted }
+        } else { assert false }
+    }
+}
+
+test "replay: equal questions from the session and a child keep their own answers exactly once (Q523)" {
+    let update = "{\"type\":\"update\",\"turnId\":\"turn-1\",\"at\":6,"
+    let ask = "{\"type\":\"asked\",\"turnId\":\"turn-1\",\"wait\":{"
+    let question = r#""message":"Which?","mode":"form","toolCallId":"c","schema":{},"questions":{"agent":"codex","questions":[{"id":"q","text":"Which?","options":[]}]}}}"#
+    for message in [false, true] {
+        let r = Reading.new()
+        r.line(HEAD)?
+        r.line(TYPED)?
+        r.line("$update\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\",\"title\":\"A\",\"state\":{\"state\":\"running\"}}}")?
+        if message { r.line("$update\"update\":{\"sessionUpdate\":\"session_message\",\"messageId\":\"m\",\"recipientSessionId\":\"a\",\"content\":[{\"type\":\"text\",\"text\":\"Go\"}]}}")? }
+        r.line("$update\"subagentId\":\"a\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"Ask\"}}")?
+        r.line("$ask\"id\":\"child\",\"subagentId\":\"a\",$question")?
+        r.line("$ask\"id\":\"main\",$question")?
+        r.line(r#"{"type":"answered","turnId":"turn-1","id":"main","answer":{"type":"declined"}}"#)?
+        r.line(r#"{"type":"answered","turnId":"turn-1","id":"child","answer":{"type":"accepted","content":{"q":"yes"}}}"#)?
+        let t = r.done().transcript()
+        let (outer, inner) = (0u64, 0u64)
+        for e in t.entries {
+            if e.body is .Input { outcome, .. } {
+                assert outcome == .Declined
+                outer += 1
+            }
+            if e.body is .Subagent { agent } {
+                for part in agent.view().work.entries {
+                    if part.body is .Input { outcome, content, .. } {
+                        assert outcome == .Accepted && content is .Some(given) && given.json() == r#"{"q":"yes"}"#
+                        inner += 1
+                    }
+                }
+            }
+        }
+        assert outer == 1 && inner == 1
+    }
+}
+
+test "budgets: the normalized windows reopen on the same tool in either record order without account details" {
+    let account = chord.json.read(r#"{"account":{"type":"chatgpt","email":"unused@example.invalid"}}"#)?
+    let limits = chord.json.read(r#"{"rateLimitsByLimitId":null,"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":0}}}"#)?
+    let usage = chord.json.read(r#"{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":12.345,"resets_at":"2024-02-29T00:30:00.789123+01:00"}},"account":"unused"}"#)?
+    let json = chord.budgets.Budgets { read_at: "2026-10-28T13:00:05.120Z", providers: [chord.budgets.claude(usage.root()), chord.budgets.codex(account.root(), .Some(limits.root()))] }.json()
+    assert !json.contains("unused") && json.contains("2024-02-28T23:30:00.789Z")
+    let shown = r#"{"type":"update","turnId":"turn-1","at":6,"update":{"sessionUpdate":"tool_call","toolCallId":"c","title":"mcp__chord__get_budgets","rawInput":{}}}"#
+    let saved = r#"{"type":"served","turnId":"turn-1","call":{"tool":"get_budgets","input":{},"answer":ANSWER}}"#.replace("ANSWER", json)
+    for first in [false, true] {
+        let r = Reading.new()
+        r.line(HEAD)?
+        r.line(TYPED)?
+        r.line(if first { saved } else { shown })?
+        r.line(if first { shown } else { saved })?
+        let past = r.done()
+        assert !past.is_partial
+        let t = past.transcript()
+        assert t.entries.len() == 2
+        let .Tool { call } = t.entries[1].body else { return assert false }
+        let .Some(own) = call.served else { return assert false }
+        assert own.tool == "get_budgets" && own.answer == json
+        assert chord.budgets.lines(own.answer) == ["Read: 13:00:05 UTC · advisory snapshot", "claude · 5h: 12.345% used · reset 2024-02-28 23:30 UTC · models unknown", "codex · 5h: 0% used · reset 1970-01-01 00:00 UTC · models unknown"]
+    }
+}
+
+test "left open: each run has a count but only the first surviving run contributes its team's command" {
+    for close_first in [false, true] {
+        let r = Reading.new()
+        let first = RAN.replace("docs 2", "docs").replace("r1", "r0").replace("\"served\"", "\"ran\"")
+        let other = RAN.replace("docs 2", "build").replace("docs", "build").replace("r1", "r2")
+        for line in [HEAD, TYPED, first, OPENED_ONE, other, RAN] { r.line(line)? }
+        if close_first { r.line(r#"{"type":"closed","agent":"r0"}"#)? } else { r.count("r0", 1) }
+        r.count("r2", 0)
+        r.count("r1", 2)
+        assert r.uncounted().is_none()
+        let past = r.done()
+        assert !past.is_partial
+        let rows = [chord.transcript.left_open(agents) for entry in past.transcript().entries if entry.body is .LeftOpen { agents }]
+        let before = if close_first { "" } else { "team docs (2 agents), " }
+        let commands = if close_first { "/team run build and /team run docs" } else { "/team run docs and /team run build" }
+        assert rows == ["${before}ann (fake), team build (1 agent), and team docs 2 (3 agents) were open when this session was left and are not reopened · /resume lists them · $commands start the teams again"]
+    }
+}

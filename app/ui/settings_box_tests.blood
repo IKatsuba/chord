@@ -1,0 +1,159 @@
+/// The box in which chord asks whether an agent's change of the settings is saved, and what the window takes up of it. docs/design/CHD-694.md, C4.
+namespace chord.ui
+
+priv const FILE: str = "/home/fake/settings.json"
+
+/// Main at work, with a call of `settings` that its agent told of; `held` is what the person's file has.
+priv fn change_asked(path: str, value: str, held: str = "{\"theme\":\"dark\"}", cols: u64 = 80, rows: u64 = 24) -> Hand fails { chord.app.NotOpened } {
+    let h = called(["ann"], cols, rows)?
+    h.w.app.settings_file = .Some(FILE.clone())
+    h.goes_to(chord.app.MAIN)
+    h.is(1)
+    h.reads("go\r")
+    h.asks_change(1, path, value, held)
+    h
+}
+
+/// The agent calls the tool, and the files are read for it. "" for a value removes the key.
+priv fn Hand.asks_change(mut h: Hand, ask: u64, path: str, value: str, held: str) {
+    let input = if value.is_empty() { "{\"action\":\"remove\",\"path\":[\"$path\"]}" } else { "{\"action\":\"set\",\"path\":[\"$path\"],\"value\":$value}" }
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$ask\",\"title\":\"mcp__chord__settings\",\"status\":\"in_progress\",\"rawInput\":$input}")
+    let action: chord.serving.Action = if value.is_empty() { .Remove } else { .Set { value: .Some(value.clone()) } }
+    let _ = h.hears([.Called { ask, launch: h.w.app.launches[0], role: .Main, call: .Settings { action: move action, path: [path.clone()] }, input: move input }])
+    for each in std.mem.replace(mut h.w.app.records, []) {
+        if each is .LookAtSettings { id, project, .. } { let _ = h.hears([.SawSettings { id, sources: [chord.settings.Source { file: FILE.clone(), user: true, found: .Text { text: held.clone() } }, chord.settings.Source { file: project.clone(), user: false, found: .Missing }] }]) }
+    }
+    h.frame()
+}
+
+/// What is to be written, each as its path and its value; it is written.
+priv fn Hand.writes(mut h: Hand, why: Option<str> = .None) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut h.w.app.records, []) {
+        if each is .Save { id, path, change, file } {
+            assert file == .Some(FILE.clone())
+            all.push("${std.text.join(path, ".")}=${match change { .Set { value } => value.clone(), .Remove => "" }}")
+            let _ = h.hears([.Saved { id, why: why.clone() }])
+        }
+    }
+    h.frame()
+    std.text.join(all, " ")
+}
+
+test "settings: chord's own box asks, Enter saves, the row says so and the agent hears it once it is written" {
+    let h = change_asked("theme", "\"light\"")?
+    assert h.shows("Settings(theme) · change\n   ⎿  Now    \"dark\"\n      After  \"light\"\n") && h.shows("Waiting for you…")
+    assert h.shows("│ Change theme?") && h.shows("│ ❯ 1. Yes, in $FILE") && h.shows("│   2. No, tell fake what to change") && h.shows("│ Esc to tell fake what to change")
+    assert h.answered() == "" && h.writes() == ""
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.answered() == "" && !h.shows("Change theme?") && !h.shows("Saved to")
+    assert h.writes() == "theme=\"light\"" && h.shows("Saved to $FILE · takes effect now")
+    assert h.answered() == "{\"path\":[\"theme\"],\"before\":\"dark\",\"after\":\"light\",\"file\":\"$FILE\",\"saved\":true,\"takesEffect\":\"now\"}"
+    assert !h.shows("Allowed") && !h.shows("Theme set to") && h.w.theme == "light" && h.shows("Working…")
+}
+
+test "settings: Esc and the second choice write nothing, and nothing that is held, typed before or too early says yes" {
+    let ways: Vec<Vec<str>> = [["\u{1b}"], ["2"], [DOWN, "\r"]]
+    for keys in ways {
+        let h = change_asked("theme", "\"light\"")?
+        // Too soon, and the Enter that follows the digit lost so is the digit's.
+        h.reads("\r")
+        if keys[0] != DOWN { h.reads("1") }
+        assert h.shows("Change theme?") && h.writes() == "" && h.answered() == ""
+        h.pass(1_000)
+        for key in keys { h.reads(key) }
+        assert !h.shows("Change theme?") && h.shows("Not saved · the person will say what to change") && h.writes() == ""
+        assert h.answered().contains("\"saved\":false") && !h.shows("Rejected")
+    }
+}
+
+test "settings: a box that goes without an answer writes nothing, says so in the row and answers the agent" {
+    for how in ["interrupted", "over", "withdrawn", "cleared", "gone"] {
+        let h = change_asked("theme", "\"light\"")?
+        let _ = h.answered()
+        match how {
+            "interrupted" => { let _ = h.w.app.want(chord.app.MAIN, .Interrupt, h.now()) },
+            "over" => h.ends(2),
+            "withdrawn" => { let _ = h.hears([.Withdrawn { ask: 1 }]) },
+            "cleared" => { let _ = h.w.app.clear_by_person(chord.app.MAIN, h.now()) },
+            _ => { let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }]) },
+        }
+        h.w.settle(h.now())
+        h.frame()
+        assert "$how ${h.shows("Change theme?")}" == "$how false" && h.w.app.pending.is_empty()
+        assert "$how ${h.answered()}" == "$how {\"error\":\"The person was not asked to the end; nothing was saved\"}"
+        if how is "interrupted" | "over" | "withdrawn" { assert h.shows("Settings(theme)\n   ⎿  The person was not asked to the end; nothing was saved") }
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.writes() == ""
+    }
+}
+
+test "settings: one change waits at a time, also while the first is written, and what is so already asks nothing" {
+    let h = change_asked("theme", "\"light\"")?
+    h.asks_change(2, "mouse", "true", "{}")
+    assert h.answered().contains("Another settings change is waiting on the person") && h.shows("Change theme?")
+    h.asks_change(3, "theme", "\"dark\"", "{\"theme\":\"dark\"}")
+    assert h.answered().contains("\"unchanged\":true") && h.shows("· unchanged")
+    h.pass(1_000)
+    h.reads("\r")
+    let written = std.mem.replace(mut h.w.app.records, [])
+    h.asks_change(4, "mouse", "true", "{}")
+    assert h.answered().contains("Another settings change")
+    h.w.app.records = move written
+    assert h.writes(.Some("PathAccessException: Cannot open file, path = '$FILE' (OS Error: Permission denied, errno = 13)")) == "theme=\"light\""
+    assert h.answered() == "{\"error\":\"$FILE was not saved: Permission denied, $FILE\"}" && h.w.theme != "light"
+    h.asks_change(5, "mouse", "true", "{}")
+    assert h.shows("Set mouse?")
+}
+
+test "settings: with another agent in front the box waits in main and hears none of its keys" {
+    let h = called(["ann"])?
+    h.w.app.settings_file = .Some(FILE.clone())
+    h.goes_to(chord.app.MAIN)
+    h.is(1)
+    h.reads("go\r")
+    h.goes_to(2)
+    h.is(1)
+    h.asks_change(1, "theme", "\"light\"", "{\"theme\":\"dark\"}")
+    h.pass(1_000)
+    assert !h.shows("Change theme?")
+    h.reads("1")
+    h.reads("\r")
+    assert h.writes() == "" && h.answered() == ""
+    h.goes_to(chord.app.MAIN)
+    assert h.shows("Change theme?")
+    h.reads("\r")
+    assert h.writes() == ""
+    h.pass(1_000)
+    h.reads("1")
+    assert h.writes() == "theme=\"light\""
+}
+
+test "settings: a change that is taller than the transcript says by which key it is read, and the key moves the transcript" {
+    let names = std.text.join(["\"claude\"" for _ in 0..200], ",")
+    let h = change_asked("offeredAgents", "[$names]", "{}")?
+    assert h.shows("pageup to read the whole change") && !h.shows("Now    not set")
+    for _ in 0..40 { if !h.shows("Now    not set") { h.reads("\u{1b}[5~") } }
+    assert h.shows("Now    not set") && h.shows("Set offeredAgents?")
+    let h = change_asked("offeredAgents", "[\"claude\"]", "{}")?
+    assert !h.shows("to read the whole change")
+}
+
+test "settings: vim's mode and the agents behind /new are taken up at once, and removed they are as without the key" {
+    for (path, value) in [("editorMode", "\"vim\""), ("editorMode", ""), ("offeredAgents", "[\"codex\"]"), ("offeredAgents", "")] {
+        let h = called(["ann"])?
+        h.w.app.settings_file = .Some(FILE.clone())
+        if value.is_empty() && path == "editorMode" { h.w.start_vim() }
+        h.w.listed = [chord.cli.Listed { name: "codex", title: .None, start: "agent", from: .Settings, found: .None }, chord.cli.Listed { name: "claude", title: .None, start: "agent", from: .Settings, found: .None }]
+        h.goes_to(chord.app.MAIN)
+        h.is(1)
+        h.reads("go\r")
+        h.asks_change(1, path, value, if value.is_empty() { "{\"editorMode\":\"vim\",\"offeredAgents\":[\"codex\"]}" } else { "{}" })
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.writes() == "$path=$value" && h.answered().contains("\"saved\":true")
+        if path == "editorMode" { assert h.w.vim.is_some() != value.is_empty() } else { assert (h.w.agents.len() == 1) != value.is_empty() }
+    }
+}

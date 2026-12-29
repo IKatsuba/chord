@@ -1,0 +1,288 @@
+/// The page that asks which agent to start, or which session to open again, before there is an agent: what it shows and what its keys do. Nothing here touches
+/// the terminal or a clock.
+namespace chord.ui
+
+/// How the page was left. A session is picked by its place among all that the list was given.
+@derive(Copy, Eq, Show)
+pub enum Answer { Cancelled, Picked(u64) }
+
+@derive(Copy, Eq)
+priv enum PageKey {
+    Cancel
+    /// From one folder's sessions to those of all, and back.
+    Turn
+    List(cellkit.Choosing)
+}
+
+/// `First` has what the file may move, and hears a key before the list.
+@derive(Copy, Eq)
+priv enum PageLayer { First, List }
+
+pub struct StartPage {
+    /// A choice's row, colours in it, in the list's order.
+    labels: Vec<str>
+    /// The names in `offeredAgents` that no agent has.
+    unknown: Vec<str>
+    folder: str
+    theme: str
+    is_plain: bool
+    guess: bool
+    /// Nothing is drawn before the ground is known.
+    look: Option<Look> = .None
+    ground_by: u64
+    keys: cellkit.Keymap<PageLayer, PageKey>
+    hint: str
+    held: cellkit.Held = cellkit.Held {}
+    /// When Enter and the digits were heard: the window after the page goes on with it, that a key still down answers nothing.
+    heard: Heard = Heard {}
+    /// The keys from before the first frame that shows the page, which hears them right after it.
+    early: Vec<terminal.Event> = []
+    is_seen: bool = false
+    choices: cellkit.Choices = cellkit.Choices {}
+    /// The sessions it asks for instead of an agent, whose name stands on the page then. `wall_ahead` is what the calendar's clock is ahead of the page's.
+    sessions: Option<EarlierList> = .None
+    agent: str = ""
+    turn_key: str = ""
+    leave_key: str = ""
+    wall_ahead: u64 = 0
+    /// The first answer; no later one counts.
+    pub answer: Option<Answer> = .None
+    plates: Vec<Plate> = []
+    list_x: u64 = 0
+    list_y: u64 = 0
+    list_width: u64 = 0
+    /// The size it was laid out for last.
+    cols: u64 = 0
+    rows: u64 = 0
+}
+
+/// `lit` is the choice lit first, `colorfgbg` that variable's value, `theme` the setting's.
+pub fn StartPage.new(labels: [str], lit: u64, unknown: [str], folder: str, file: cellkit.Keymap<Context, u64>, is_plain: bool, colorfgbg: str, now: u64, theme: str) -> StartPage {
+    let parts: Vec<str> = []
+    if !labels.is_empty() { parts = ["↑↓ or j/k to move", "Enter or 1–9 to select"] }
+    if hint_key(file, "select:cancel") is .Some(key) { parts.push("${capital(key)} to cancel") }
+    StartPage {
+        labels: labels.to_vec(), unknown: unknown.to_vec(), folder: folder.clone(), theme: theme.clone(), is_plain, guess: names_light(colorfgbg), ground_by: now + GROUND_MS,
+        keys: page_keys(file, !labels.is_empty()), hint: std.text.join(parts, " · "), choices: cellkit.Choices { lit },
+    }
+}
+
+/// The page of `--resume`: the agent's earlier sessions, the one used last first. `cwd` and `home` are the folders as records name them.
+pub fn StartPage.of_sessions(all: Vec<chord.record.Earlier>, agent: str, cwd: str, home: Option<str>, folder: str, file: cellkit.Keymap<Context, u64>, is_plain: bool, colorfgbg: str, now: chord.session.Now, theme: str) -> StartPage {
+    let (turn_key, leave_key) = (hint_key(file, "select:toggleScope") ?? "", hint_key(file, "select:cancel") ?? "")
+    StartPage {
+        labels: [], unknown: [], folder: folder.clone(), theme: theme.clone(), is_plain, guess: names_light(colorfgbg), ground_by: now.ms + GROUND_MS,
+        keys: session_keys(file), hint: "", agent: agent.clone(), turn_key: move turn_key, leave_key: move leave_key,
+        sessions: .Some(EarlierList.new(all, agent, cwd, home, now.wall)), wall_ahead: now.wall.saturating_sub(now.ms),
+    }
+}
+
+priv fn session_keys(file: cellkit.Keymap<Context, u64>) -> cellkit.Keymap<PageLayer, PageKey> {
+    let map = cellkit.Keymap<PageLayer, PageKey> { binds: [] }
+    let leaves = [[cellkit.Stroke { code: 'c', mods: terminal.MOD_CTRL }], [cellkit.Stroke { code: 'd', mods: terminal.MOD_CTRL }]]
+    let given: Vec<Vec<cellkit.Stroke>> = []
+    for (name, action) in [("select:toggleScope", PageKey.Turn), ("select:cancel", PageKey.Cancel)] {
+        for keys in keys_named(file, name) {
+            given.push(keys.clone())
+            if !leaves.any({ leave => clash(keys, leave) }) { map.binds.push(.{ context: .First, keys: keys.clone(), action }) }
+        }
+    }
+    for leave in leaves { map.binds.push(.{ context: .First, keys: leave.to_vec(), action: .Cancel }) }
+    list_keys(mut map, given)
+    map
+}
+
+/// The keys of the list but those that `given` begins with.
+priv fn list_keys(mut map: cellkit.Keymap<PageLayer, PageKey>, given: [Vec<cellkit.Stroke>]) {
+    for (key, what) in cellkit.choice_keys() {
+        let keys = cellkit.sequence(key) catch { cellkit.BadKey { .. } => continue }
+        if !given.any({ g => g[0] == keys[0] }) { map.binds.push(.{ context: .List, keys: move keys, action: .List(what) }) }
+    }
+}
+
+/// A sequence of the file's that begins as ctrl+c does is given to nobody, as in the window; its first key is lost to the list all the same.
+priv fn page_keys(file: cellkit.Keymap<Context, u64>, has_list: bool) -> cellkit.Keymap<PageLayer, PageKey> {
+    let map = cellkit.Keymap<PageLayer, PageKey> { binds: [] }
+    let interrupt = cellkit.Stroke { code: 'c', mods: terminal.MOD_CTRL }
+    let given = keys_named(file, "select:cancel")
+    for keys in given { if !clash(keys, [interrupt]) { map.binds.push(.{ context: .First, keys: keys.clone(), action: .Cancel }) } }
+    map.binds.push(.{ context: .First, keys: [interrupt], action: .Cancel })
+    if has_list { list_keys(mut map, given) }
+    map
+}
+
+priv fn StartPage.settle_ground(mut p: StartPage, is_light: bool) {
+    p.look = .Some(Look.of(if p.theme != "auto" { p.theme } else if is_light { "light" } else { "dark" }, p.is_plain))
+}
+
+/// Takes a key or what the terminal says of its ground; true when the page changes.
+pub fn StartPage.event(mut p: StartPage, ev: terminal.Event, now: u64) -> bool {
+    if ev is .Key { kind, .. } {
+        let _ = p.heard.hears(cellkit.readings(ev, layout_keys), kind == terminal.KEY_REPEAT, now)
+        if !p.is_seen {
+            p.early.push(ev)
+            return false
+        }
+        // The early ones may change what is seen where this one does not.
+        let is_changed = p.catch_up(now)
+        return p.take(ev, now) || is_changed
+    }
+    p.take(ev, now)
+}
+
+/// Hears the early keys, in their order; true when the page changes.
+priv fn StartPage.catch_up(mut p: StartPage, now: u64) -> bool {
+    let is_changed = false
+    for ev in std.mem.replace(mut p.early, []) { if p.take(ev, now) { is_changed = true } }
+    is_changed
+}
+
+priv fn StartPage.take(mut p: StartPage, ev: terminal.Event, now: u64) -> bool {
+    if p.answer.is_some() { return false }
+    match ev {
+        .Background { rgb: .Some(ground), .. } => {
+            if p.look.is_some() { return false }
+            p.settle_ground(is_light(ground))
+            true
+        },
+        // Asked for last: a terminal that has not told its ground by now never will.
+        .DeviceAttrs => {
+            if p.look.is_some() { return false }
+            p.settle_ground(p.guess)
+            true
+        },
+        .Key { .. } => {
+            // The character under a shift is the window's own reading, which this page lacks in the Dart app: shift+2 is not 2.
+            let readings = [r for r in cellkit.readings(ev, layout_keys) if r.origin != .Bare]
+            let .Act(what) = p.keys.press(mut p.held, readings, [.First, .List], false, now, { _ => true }) else { return false }
+            match what {
+                .Cancel => p.answer = .Some(.Cancelled),
+                .Turn | .List(_) => if std.mem.replace(mut p.sessions, .None) is .Some(found) {
+                    let list = found
+                    if what is .List(which) { if list.act(which) is .Some(i) { p.answer = .Some(.Picked(i)) } } else { list.turn(now + p.wall_ahead) }
+                    p.sessions = .Some(move list)
+                } else if what is .List(which) { if p.choices.act(which) is .Some(i) { p.answer = .Some(.Picked(i)) } },
+            }
+            // The next key of the same read may be for the list that is there now.
+            if what is .Turn { p.fit(p.cols, p.rows) }
+            true
+        },
+        _ => false,
+    }
+}
+
+/// In how many ms the page has something to do by itself.
+pub fn StartPage.wake(p: StartPage, now: u64) -> Option<u64> {
+    if p.is_seen && !p.early.is_empty() { return .Some(0) }
+    let least: Option<u64> = if p.look.is_none() { .Some(p.ground_by.saturating_sub(now)) } else { .None }
+    if !p.held.keys.is_empty() { least = sooner(least, p.held.until.saturating_sub(now)) }
+    least
+}
+
+/// Does it; true when the page changes.
+pub fn StartPage.due(mut p: StartPage, now: u64) -> bool {
+    let _ = p.held.expire(now)
+    if p.look.is_none() && now >= p.ground_by {
+        p.settle_ground(p.guess)
+        return true
+    }
+    p.is_seen && p.catch_up(now)
+}
+
+priv fn StartPage.plate(mut p: StartPage, move rows: cellkit.Rows, x: u64, y: u64, width: u64) -> u64 {
+    let height = rows.len()
+    p.plates.push(Plate { rows: move rows, x, y, from: 0, height, width })
+    y + height
+}
+
+/// Lays the page out for the frame that follows. Before the ground is known too, when that frame is empty.
+pub fn StartPage.fit(mut p: StartPage, cols: u64, rows: u64) {
+    p.cols = cols
+    p.rows = rows
+    p.plates.clear()
+    p.is_seen = p.look.is_some()
+    let look = p.look.clone() ?? Look {}
+    if std.mem.replace(mut p.sessions, .None) is .Some(found) {
+        let list = found
+        p.fit_sessions(mut list, look, cols, rows)
+        p.sessions = .Some(move list)
+        return
+    }
+    let count = p.labels.len()
+    let column = start_column(cols)
+    let width = column.saturating_sub(2)
+    let has_none_known = count == 0 && !p.unknown.is_empty()
+    let at = start_place(cols, rows, if has_none_known { 2 } else { std.num.max(count, 1) }, hint_rows(p.hint, width), if count > 0 && !p.unknown.is_empty() { 2 } else { 0 })
+    let y = p.head(at.art, at.top, cols, look)
+    if at.art != .None { y += 1 }
+    let x = cols.saturating_sub(column) / 2 + 1
+    let r = cellkit.Rows {}
+    r.text(cellkit.Styled.of("Select agent"), width)
+    y = p.plate(move r, x, y, width) + 1
+    p.list_x = x
+    p.list_y = y
+    p.list_width = width
+    p.choices.fit(count, at.list + (if count > at.list { 1 } else { 0 }))
+    y += p.choices.height()
+    let below = cellkit.Rows {}
+    if count == 0 {
+        below.text(cellkit.Styled.of("No agents available", look.dim), width)
+        if has_none_known { below.text(cellkit.Styled.of("offeredAgents in settings.json names no agent chord knows.", look.dim), width, .{}, .{}, .{ wrap: .None, cut: .Middle, dots: look.dim }) }
+    }
+    below.row()
+    below.text(cellkit.Styled.of(p.hint, look.dim), width)
+    if at.note {
+        below.row()
+        below.text(cellkit.Styled.of(chord.json.plain(unknown_note(p.unknown, width)), look.dim), width, .{}, .{}, .{ wrap: .None, cut: .Middle, dots: look.dim })
+    }
+    let _ = p.plate(move below, x, y, width)
+}
+
+priv fn StartPage.fit_sessions(mut p: StartPage, mut list: EarlierList, look: Look, cols: u64, rows: u64) {
+    let width = start_column(cols, true)
+    // By chord's own keys, whatever the file's are: a fault of the Dart app copied.
+    let hint = "${if list.is_empty() { "" } else { "Enter to resume · " }}Ctrl+a for ${list.other_scope()} · Esc to quit"
+    let at = start_place(cols, rows, list.height(width), hint_rows(hint, width.saturating_sub(4)), 0, true)
+    let y = p.head(at.art, at.top, cols, look) + 1
+    // The window's end cuts the frame, and not the list in it.
+    let frame = list.framed(p.turn_key, p.leave_key, look, width, at.list, std.u64.MAX)
+    for each in frame.plates { p.plates.push(Plate { x: cols.saturating_sub(width) / 2 + each.x, y: y + each.y, ..each.clone() }) }
+}
+
+/// The mark, the name, the version and the folder from row `y`; the row under them.
+priv fn StartPage.head(mut p: StartPage, art: Art, y: u64, cols: u64, look: Look) -> u64 {
+    if art == .None { return y }
+    let width = std.num.max(cols.saturating_sub(2), 1)
+    if art == .Line {
+        let s = cellkit.Styled.of("chord", .{ bold: true })
+        s.push(" ${version_line(chord.VERSION, p.folder, width.saturating_sub(6), p.agent)}", look.dim)
+        return p.centred(s, y, cols, width, .{})
+    }
+    let is_full = art == .Full
+    let (mark, word) = (if is_full { large_mark() } else { small_mark() }, word_rows(is_full, look))
+    let gap: u64 = if is_full { 3 } else { 2 }
+    let letters: u64 = if word.len() == 1 { 5 } else if is_full { 45 } else { 19 }
+    let left = 1 + (width.saturating_sub(mark.across + gap + letters) + 1) / 2
+    let (m, w) = (cellkit.Rows {}, cellkit.Rows {})
+    for s in mark.rows(look) { m.text(s, mark.across, .{}, .{}, .{ wrap: .None }) }
+    for s in word { w.text(s, letters, .{}, .{}, .{ wrap: .None }) }
+    let top = y + (m.len() - w.len() + 1) / 2
+    let _ = p.plate(move w, left + mark.across + gap, top, letters)
+    let end = p.plate(move m, left, y, mark.across)
+    if is_full { end = p.centred(cellkit.Styled.of(TAGLINE), end + 1, cols, width, .{}) }
+    p.centred(cellkit.Styled.of(version_line(chord.VERSION, p.folder, width, p.agent), look.dim), end, cols, width, look.dim)
+}
+
+/// One row in the middle of the page, cut inside to `width`; the row under it.
+priv fn StartPage.centred(mut p: StartPage, s: cellkit.Styled, y: u64, cols: u64, width: u64, dots: tui.Style) -> u64 {
+    let r = cellkit.Rows {}
+    r.text(s, width, .{}, .{}, .{ wrap: .None, cut: .Middle, dots })
+    let across = std.num.min(cellkit.width.cells(s.text), width)
+    p.plate(move r, cols.saturating_sub(width) / 2 + (width - across) / 2, y, across)
+}
+
+pub fn StartPage.paint(p: StartPage, mut g: terminal.Grid) {
+    let .Some(look) = p.look else { return }
+    for each in p.plates { for i in 0..each.height { if each.y + i < g.rows { each.rows.paint(mut g, i, each.x, each.y + i, each.width) } } }
+    p.choices.paint(mut g, p.list_x, p.list_y, p.list_width, p.labels, .{ lit: look.permission, dim: look.dim })
+}

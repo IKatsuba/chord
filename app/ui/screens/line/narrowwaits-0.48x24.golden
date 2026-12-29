@@ -1,0 +1,74 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   ⎿  Waiting…
+      Updated notes.txt with 1 addition and 0
+      removals
+      1 + notes
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────╮
+│ main asks · between turns                    │
+│ Write notes.txt                              │
+│                                              │
+│   1 + notes                                  │
+│                                              │
+│ Do you want to proceed?                      │
+│   1. Allow                                   │
+│   2. Deny                                    │
+│                                              │
+│ ctrl+x a to answer                           │
+╰──────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────╮
+│ ›                                            │
+╰──────────────────────────────────────────────╯
+  ● permission · ctrl+x a to answer   25% used
+--- styles
+0:3-14 - - dim
+1:6-45 - - dim
+2:6-14 - - dim
+3:6-7 - #1f3b24 dim
+3:7-8 - #1f3b24
+3:8-9 #86e08a #1f3b24
+3:9-10 - #1f3b24
+3:10-15 #e4e4e4 #1f3b24
+3:15-47 - #1f3b24
+5:1-2 #d2ffe4
+5:2-4 #0a7470
+5:5-28 #47e7a5
+5:29-33 - - dim
+7:0-48 #b1b9f9
+8:0-1 #b1b9f9
+8:2-6 - - bold
+8:12-27 - - dim
+8:47-48 #b1b9f9
+9:0-1 #b1b9f9
+9:2-17 #b1b9f9 - bold
+9:47-48 #b1b9f9
+10:0-48 #b1b9f9
+11:0-1 #b1b9f9
+11:4-5 - #1f3b24 dim
+11:5-6 - #1f3b24
+11:6-7 #86e08a #1f3b24
+11:7-8 - #1f3b24
+11:8-13 #e4e4e4 #1f3b24
+11:13-46 - #1f3b24
+11:47-48 #b1b9f9
+12:0-48 #b1b9f9
+13:0-1 #b1b9f9
+13:47-48 #b1b9f9
+14:0-1 #b1b9f9
+14:47-48 #b1b9f9
+15:0-1 #b1b9f9
+15:47-48 #b1b9f9
+16:0-48 #b1b9f9
+17:0-1 #b1b9f9
+17:2-20 - - dim
+17:47-48 #b1b9f9
+18:0-48 #b1b9f9
+20:0-48 p244
+21:0-1 p244
+21:47-48 p244
+22:0-48 p244
+23:2-35 #ffc107
+23:38-46 - - dim

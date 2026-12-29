@@ -1,0 +1,53 @@
+/// What the box's own screens do not say of the answers.
+namespace chord.forms
+
+priv fn one(own: Option<With>, takes_many: bool = false) -> Answering fails { std.json.Bad } {
+    let options: Vec<Pick> = [Pick { value: "a", title: "A" }, Pick { value: "b", title: "B" }]
+    let q = Question { id: "q", text: "Which?", takes_many, options: move options, own: own.map({ move how => Own { field: "n", how, value: .Some("other") } }) }
+    let doc = chord.json.read(r#"{"properties":{"q":{"type":"string"},"n":{"type":"string","maxLength":3}}}"#)?
+    Answering.new(Questions { asker: .Droid, all: [move q] }, doc.root())
+}
+
+priv fn sends(a: Answering) -> str { a.questions.content(a.answers).json() }
+
+test "one's own answer and a pick are one choice, and it is picked again by its number" {
+    let a = one(.Some(.Value))?
+    let _ = a.press(.Digit(3))
+    assert sends(a) == "{}" && a.insert("so")
+    assert sends(a) == r#"{"q":"other","n":"so"}"#
+    let _ = a.press(.Up)
+    let _ = a.press(.Blank)
+    assert sends(a) == r#"{"q":"b"}"#
+    let _ = a.press(.Digit(3))
+    assert sends(a) == r#"{"q":"other","n":"so"}"# && a.told(0) == .Some("so")
+    let _ = a.press(.Clear)
+    assert sends(a) == "{}"
+}
+
+test "dimcode gets the person's own answer or the picks and never both" {
+    let a = one(.Some(.Instead), true)?
+    let _ = a.press(.Digit(1))
+    let _ = a.press(.Digit(2))
+    let _ = a.press(.Digit(3))
+    assert sends(a) == r#"{"q":["a","b"]}"# && a.insert("so") && sends(a) == r#"{"n":"so"}"# && a.told(0) == .Some("so")
+    let _ = a.press(.Up)
+    let _ = a.press(.Blank)
+    assert sends(a) == r#"{"q":["b"]}"#
+}
+
+test "what the form's schema refuses keeps the answers from going, at the question it belongs to" {
+    let a = one(.Some(.Value))?
+    let _ = a.press(.Digit(3))
+    let _ = a.insert("long")
+    assert !a.can_send() && a.lack(0) is .Some(.Wrong(_))
+    let _ = a.press(.After)
+    assert a.press(.Digit(1)).is_none() && a.press(.Enter) == .Some(.Skipped)
+    let _ = a.press(.Before)
+    let _ = a.press(.Back)
+    let _ = a.press(.After)
+    assert a.press(.Enter) == .Some(.Sent { content: Content { fields: [("q", .Text { text: "other" }), ("n", .Text { text: "lon" })] } })
+}
+
+test "a text loses its last word with the blanks behind it, or its last character" {
+    for (text, want) in [("one two ", "one "), ("one", ""), ("  ", ""), ("", ""), ("a\u{3000}é", "a\u{3000}")] { assert less_word(text) == want }
+}

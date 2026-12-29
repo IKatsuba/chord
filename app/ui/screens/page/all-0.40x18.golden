@@ -1,0 +1,45 @@
+# what chord draws
+        ▀▄
+        ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+        ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+        ▀▀
+            v0.78.0 · ~/work
+
+  Select agent
+
+      1.  auggie · Auggie CLI
+      2.  bob · Bob
+  ❯   3.  claude · Claude Agent
+      4.  cline · Cline
+    ↓ 5.  codebuddy-co...odebuddy Code
+      … +20 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:8-9 #befada #a4f4ce
+0:9-10 #96f1c7
+1:8-9 #8beec1
+1:9-10 #7cebba #63e5ad
+1:10-11 #6ee7b3 #55e1a7
+1:11-12 #47dea0
+1:14-33 #3fdc9c
+2:8-9 #3eda9b
+2:9-10 #49dea1 #38ce96
+2:10-11 #3dd89b #32c291
+2:11-12 #37cc95
+2:14-33 #3fdc9c
+3:8-9 #33c492 #27ae88
+3:9-10 #2db88d
+4:12-28 - - dim
+8:17-29 - - dim
+9:14-19 - - dim
+10:2-16 #b1b9f9
+10:17-31 #b1b9f9 - dim
+11:16-23 - - dim
+12:4-5 - - dim
+12:25-38 - - dim
+13:6-16 - - dim
+15:2-37 - - dim
+16:2-24 - - dim

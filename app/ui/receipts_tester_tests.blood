@@ -1,0 +1,120 @@
+/// CHD-696 §§19 and 21. The window sees a live composition or a recorded receipt.
+namespace chord.ui
+
+test "team show by id: a selected run shows its planned team while open, and its historical receipt after close" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = called([], cols, rows)?
+        let choice = r#"{"reason":"Choose both","lead":{"model":"opus"},"members":{"tester":{"agent":"claude","model":"sonnet","mode":"plan"}}}"#
+        let input = "{\"team\":\"docs\",\"job\":\"Work\",\"selection\":$choice}"
+        let _ = h.hears([.Called { ask: 31, launch: h.w.app.launches[0], role: .Main, call: .RunTeam { team: "docs", job: "Work" }, input }])
+        // The file has two codex roles with no model or mode.
+        assert h.reads_teams(["docs"]) == 1
+        let looks = [id for each in h.w.app.records if each is .LookAtSettings { id, .. }]
+        assert looks.len() == 1
+        let _ = h.hears([.SawSettings { id: looks[0], sources: [] }])
+        assert h.answered() == ""
+        h.is(2)
+        h.agent([
+            r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"lead","models":{"currentModelId":"opus","availableModels":[{"modelId":"opus","name":"Opus"}]}}}"#,
+        ])
+        let answer = h.answered()
+        let .Some(child) = h.w.app.teller.roster.agents[1].child else { return assert false }
+        let id = child.id.clone()
+        assert answer.contains("\"runId\":\"$id\"") && answer.contains("\"state\":\"confirmed\"")
+        h.is(1)
+        h.reads("/team show $id\r")
+        let entries = h.w.app.sessions[0].transcript.entries
+        let .TeamShown { shown, .. } = entries[entries.len() - 1].body else { return assert false }
+        assert shown.view().team.lead.agent == "codex" && shown.view().team.lead.model == .Some("opus")
+        assert shown.view().team.members[0].agent == "claude" && shown.view().team.members[0].model == .Some("sonnet") && shown.view().team.members[0].mode == .Some("plan")
+        // The untied receipt below the table fills the small window.
+        if cols == 80 { h.reads("\x1b[5~") }
+        assert h.shows("codex · opus") && h.shows("claude · sonnet") && !h.shows("historical observation")
+        if cols == 80 { h.reads("\x1b[6~") }
+        assert h.calls_tool(.CloseAgent { to: id.clone() }).contains("\"closed\"")
+        h.reads("/team show $id\r")
+        let after = h.w.app.sessions[0].transcript.entries
+        let .TeamRecorded { call, .. } = after[after.len() - 1].body else { return assert false }
+        assert call.asked == .Some(id)
+        // The two-role receipt is longer than a short window, with the untied one below it.
+        h.resized(120, 70)
+        assert h.says("current state unknown · historical observation")
+        assert h.shows("Reason: Choose both") && h.shows("Actual at recording: confirmed")
+    }
+}
+
+test "recorded receipts: replay replaces the first in place, leaves plain calls out and keeps later entries above both" {
+    let was = chord.record.Earlier { path: "/records/s.jsonl", session: "s", agent: "fake", cwd: WORK, used: 0.0, prompt: "before" }
+    let h = opening_of(again_of(was), 120, 70, false, 119_000)
+    let reading = chord.record.Reading.new()
+    reading.line(r#"{"type":"prompt","turnId":"t","at":1,"prompt":"before","images":0}"#)?
+    let plain = chord.transcript.Served { answer: "{}", ..chord.transcript.run_call("plain") }
+    for call in [chord.transcript.run_call("first"), chord.transcript.run_call("second"), plain, chord.transcript.run_call("first", "refused", "", "Late refusal")] {
+        reading.line(chord.session.served_line("t", call).trim())?
+    }
+    reading.line(r#"{"type":"prompt","turnId":"u","at":3,"prompt":"last prompt","images":0}"#)?
+    let _ = h.hears([.Recalled { session: 1, past: reading.done() }])
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ])
+    for key in ["", "\x0f", "\x0f"] {
+        if !key.is_empty() { h.reads(key) }
+        let text = h.screen().split("\n--- styles")[0]
+        assert text.split("Recorded Team receipt").len() == 3 && text.split("historical observation").len() == 3
+        assert !text.contains("Job of plain.") && !text.contains("ctrl+o for saved")
+        let parts = text.split("Recorded Team receipt")
+        assert parts[0].contains("last prompt") && parts[1].contains("Job of first.") && parts[1].contains("Recorded failure: Late refusal")
+        assert parts[2].contains("Job of second.") && parts[2].contains("Actual at recording: not opened") && !parts[2].contains("Late refusal")
+    }
+}
+
+test "receipt detail: ctrl+o exposes changes in field order and never adds selection lines to an ordinary run" {
+    let h = crew([], 120, 40)?
+    let run = chord.transcript.run_call("r1")
+    run.answer = run.answer.replace(r#""planned":{"agent":"fake"}"#, r#""planned":{"agent":"claude","model":"sonnet","effort":"low","mode":"plan"}"#)
+    let selected = chord.transcript.ToolCall.new("c1", "run_team")
+    selected.served = .Some(move run)
+    h.w.app.sessions[0].transcript.append("t", .Tool { call: move selected })
+    let plain = chord.transcript.ToolCall.new("c2", "run_team")
+    plain.served = .Some(chord.transcript.Served { answer: r#"{"id":"r2","name":"docs"}"#, ..chord.transcript.run_call("r2") })
+    h.w.app.sessions[0].transcript.append("t", .Tool { call: move plain })
+    h.frame()
+    for opened in [false, true, false] {
+        let text = h.screen().split("\n--- styles")[0]
+        assert text.split("Selection: agent-selected").len() == 2 && text.contains("Job of r2.")
+        assert h.says("Job of r1. Selection: agent-selected · this run Reason: Why.")
+        assert h.shows("lead (lead): claude · model sonnet · effort low · mode plan")
+        assert h.shows("ctrl+o for saved definition and changes") != opened
+        assert h.shows("Run: r1 · saved definition: docs (project)") == opened
+        assert h.shows("lead saved: fake") == opened && h.shows("Changes from saved: agent, model, effort, mode") == opened
+        assert !h.shows("Run: r2") && !h.shows("Recorded Team receipt")
+        h.reads("\x0f")
+    }
+}
+
+test "recorded receipt: job lines take their own prefix colours and a failure needs an error" {
+    for failed in [false, true] {
+        let h = crew([], 120, 40)?
+        let call = chord.transcript.run_call("job", "planned", "", if failed { "denied" } else { "" })
+        call.input = r#"{"team":"docs","job":"Read one\nRead: two\nBilling: three\nRun: four\nRecorded failure: five\nReading six"}"#
+        h.w.app.sessions[0].transcript.served(call)
+        h.frame()
+        let .Some(look) = h.w.look else { return assert false }
+        let (normal, row) = at_text(h, "Reading six")
+        assert row < 40
+        let ordinary = terminal.cell_style(h.a.rt.grid, normal, row)
+        for word in ["Recorded by Chord", "Recorded: time unknown", "Read one", "Read: two", "Billing: three", "Run: four"] {
+            let (x, y) = at_text(h, word)
+            assert y < 40 && terminal.cell_style(h.a.rt.grid, x, y).fg == tui.to_term_style(look.dim.foreground, look.dim.background, 0).fg
+        }
+        let (x, y) = at_text(h, "Recorded failure: five")
+        assert y < 40 && terminal.cell_style(h.a.rt.grid, x, y).fg == if failed { tui.to_term_style(look.error.foreground, look.error.background, 0).fg } else { ordinary.fg }
+        assert h.shows("Recorded failure: denied") == failed
+        for width in [1u64, 9, 40, 80, 120] {
+            h.resized(width, 24)
+            assert terminal.verify_invariants(h.a.rt.grid)
+        }
+    }
+}

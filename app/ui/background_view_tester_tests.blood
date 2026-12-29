@@ -1,0 +1,112 @@
+namespace chord.ui
+
+/// Both processes use "a" for the work of their own adapter.
+priv fn shared_jobs(cols: u64, rows: u64) -> Hand fails { chord.app.NotOpened } {
+    let h = crew(["ann"], cols, rows)?
+    h.has_stoppable("a", "Parent")
+    h.is(2)
+    h.has_stoppable("a", "Child")
+    h.reads("$DOWN$DOWN$DOWN\r")
+    assert h.w.key == 2 && h.w.has_background_keys() && h.shows("❯ Parent")
+    h.sent_to.clear()
+    h
+}
+
+priv fn Hand.cancelled_by(h: Hand) -> Vec<u64> {
+    let procs: Vec<u64> = []
+    for (proc, line) in h.sent_to {
+        if line.contains("\"session/cancel\"") {
+            assert line.contains("\"sessionId\":\"a\"")
+            procs.push(proc)
+        }
+    }
+    procs
+}
+
+test "background: the same id under another owner is not a target until the new row has been drawn" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        for first in [1u64, 2] {
+            let h = shared_jobs(cols, rows)?
+            if first == 2 { h.reads(DOWN) }
+            assert h.shows(if first == 1 { "❯ Parent" } else { "❯ Child" })
+            let end = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"a","state":{"state":"idle","stopReason":"end_turn"}}}}"#
+            let _ = h.w.hear([.Lines { proc: first, lines: [end] }], h.now())
+            h.w.settle(h.now())
+            assert h.w.running.len() == 1 && h.w.running[0].at.key == 3 - first
+            // No frame since the end. Dart can stop the first row here (CHD-695).
+            let cues = cellkit.Cues {}
+            let _ = h.w.event(.Key { code: 120, mods: 0, kind: terminal.KEY_PRESS, key: 120 }, "", h.now(), mut cues)
+            h.sends()
+            assert h.cancelled_by().is_empty()
+            h.frame()
+            assert h.shows(if first == 1 { "❯ Child" } else { "❯ Parent" })
+            h.reads("xx")
+            assert h.cancelled_by() == [3 - first] && h.shows("■ stopping")
+        }
+    }
+}
+
+test "background: details return to the right owner after a resize and a request" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = shared_jobs(cols, rows)?
+        h.reads("\r")
+        assert h.shows("Background · 1 of 2")
+        h.asks_now(19, "Review this")
+        assert !h.w.has_background_keys() && h.shows("Review this")
+        h.resized(87, 24)
+        // Between turns the request waits for the attention chord.
+        assert h.shows("ctrl+x a")
+        h.reads(ATTENTION)
+        assert h.lit() == "1. Yes"
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.answers() == "19 \"y\"" && h.shows("Background · 1 of 2")
+        h.resized(cols, rows)
+        h.reads("\r")
+        assert h.w.background.is_none() && h.w.key == 1 && h.w.caret.is_some()
+        assert h.cancelled_by().is_empty()
+    }
+}
+
+priv fn Hand.log_call(mut h: Hand, id: str) {
+    h.tells_in("a", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"Look at $id\",\"kind\":\"other\",\"status\":\"completed\"}")
+}
+
+priv fn Hand.in_log(h: Hand, text: str) -> bool {
+    h.screen().split("╭")[1].split("╰")[0].contains(text)
+}
+
+test "background: narrow subagent logs reach the first row by page or Home and follow new calls after End" {
+    for cols in [40u64, 34] {
+        for key in [PAGE_UP, "\u{1b}[H"] {
+            let h = crew([], cols, 24)?
+            h.reads("go\r")
+            h.has_worker("a", "Fix the parser")
+            for i in 0..12 { h.log_call("f$i") }
+            h.reads("$DOWN\r\r")
+            assert h.in_log("f11)")
+            h.reads(key)
+            assert !h.in_log("f11)")
+            if key == PAGE_UP {
+                let .Some(page) = h.w.background else { assert false; return }
+                let .Some(middle) = page.log_band else { assert false; return }
+                assert middle.top > 0
+                for _ in 0..50 { h.reads(PAGE_UP) }
+            }
+            // Only one row fits at the top. It is the blank before the first headline.
+            let .Some(b) = h.w.background else { assert false; return }
+            let .Some(band) = b.log_band else { assert false; return }
+            assert band.top == 0 && !band.above && band.hidden_below() > 0
+            h.log_call("f12")
+            assert !h.in_log("2)")
+            h.reads(PAGE_DOWN)
+            assert h.in_log("⏺ Lo")
+            h.reads("\u{1b}[F")
+            assert h.in_log("2)")
+            h.log_call("f13")
+            assert h.in_log("3)") && !h.in_log("lines below")
+            let .Some(end) = h.w.background else { assert false; return }
+            assert end.log_at.is_none()
+        }
+    }
+}

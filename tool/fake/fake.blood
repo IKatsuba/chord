@@ -1,0 +1,83 @@
+/// chord as `chord.main` is, but for the agents' names: each starts what `--agent-command` says, and nothing without it; for the providers' limits,
+/// which are made up here; and for `chord upgrade`, which knows a registry on this machine and package managers of one folder, or none.
+namespace fake
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } { provide { std.Unsafe } { provide { chord.Live, Fixtures, Loopback, Within } { chord.entered(true, false) } } }
+
+/// Limits as a capture wants them. It looks for no program and has none to start. The variable picks among its four states, whatever else it says is `normal`.
+/// With CHORD_FAKE_TRAP=1 the first question crashes the window instead: a scripted agent has it happen by `get_budgets`, when it wants.
+pub layer Fixtures: chord.limits.Source needs { std.sys.Env, std.sys.Clock } {
+    fn begin(agent: str, _cwd: str, _has_command: bool, _env: chord.host.Environment, _now: u64) -> chord.limits.Begun {
+        if std.sys.Env.var("CHORD_FAKE_TRAP") == .Some("1") { return past_the_end(agent) }
+        state(std.sys.Env.var("CHORD_FAKE_RESOURCE_CASE") ?? "", agent, std.sys.Clock.wall().ns / 1_000_000)
+    }
+    fn hear(mut _reader: chord.limits.Reader, _what: chord.limits.Heard, _now: u64) -> Vec<chord.limits.Deed> { [] }
+}
+
+/// Never comes back: a trap as a fault of chord's would be one.
+priv fn past_the_end(agent: str) -> chord.limits.Begun {
+    let none: Vec<chord.budgets.Provider> = []
+    .Is { its: none[agent.len()].clone() }
+}
+
+/// What the state says of a provider at `wall`, in milliseconds since 1970.
+fn state(name: str, agent: str, wall: i64) -> chord.limits.Begun {
+    if name == "timeout" { return .Never }
+    if name == "unavailable" { return .Is { its: chord.budgets.not_read(agent, "Scripted unavailable provider.") } }
+    let windows: Vec<chord.budgets.Window> = [chord.budgets.Window { name: "five_hour", used: .Some(.Real { x: 12.345 }), seconds: .Some(.Whole { n: 18000 }), resets: .Some(chord.budgets.iso(wall + 3_600_000)) }]
+    if name == "partial" { windows.push(chord.budgets.Window { name: "seven_day", seconds: .Some(.Whole { n: 604800 }) }) }
+    .Is { its: chord.budgets.Provider { agent: agent.clone(), found: .Windows { windows: move windows } } }
+}
+
+/// The registry at the address of the variable, which must be this machine's; without one nothing is asked. Beyond the address it is `Npm`.
+pub layer Loopback: chord.upgrading.Registry needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    fn read(running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } {
+        let base = std.sys.Env.var("CHORD_FAKE_REGISTRY") ?? ""
+        if !is_of_this_machine(base) { fail chord.upgrade.not_read("CHORD_FAKE_REGISTRY is no http://127.0.0.1:PORT/") }
+        let more: Vec<Vec<u8>> = []
+        if std.sys.Env.var("CHORD_FAKE_ROOTS") is .Some(file) { more.push(std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail chord.upgrade.not_read("CHORD_FAKE_ROOTS cannot be read") }) }
+        provide { std.sys.TlsRoots = AndMore(more) } { chord.upgrading.read_at(base, running)? }
+    }
+}
+
+/// Exactly `http://127.0.0.1:PORT/`, or the same with https, with a port there can be.
+fn is_of_this_machine(base: str) -> bool {
+    let start = if base.starts_with("https:") { "https://127.0.0.1:" } else { "http://127.0.0.1:" }
+    if !base.starts_with(start) || !base.ends_with("/") || base.len() < start.len() + 2 || base.len() > start.len() + 6 { return false }
+    let port = base[start.len()..base.len() - 1]
+    for i in 0..port.len() { if !std.text.is_ascii_digit(port.byte(i)) { return false } }
+    port.byte(0) != '0' && (std.num.parse_u64(port) ?? 0) <= 65535
+}
+
+/// The system's roots, and beside them these certificates, as DER.
+layer AndMore(more: Vec<Vec<u8>>): std.sys.TlsRoots needs { std.sys.TlsRoots } {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } {
+        let own = std.sys.TlsRoots.system_roots()?
+        match own {
+            .Der { certs, ca_only, denied } => {
+                certs.append_move(more.clone())
+                .Der { certs: move certs, ca_only, denied: move denied }
+            },
+            other => other,
+        }
+    }
+}
+
+/// The managers in the folder of the variable, and none without it. A link out of the folder is no way out.
+pub layer Within: chord.upgrading.Managers needs { std.sys.Env, std.sys.Fs, std.sys.Process, chord.host.Kernel } {
+    fn inherit(argv: Vec<str>, env: chord.host.Environment) fails { chord.upgrading.Ended } { chord.upgrading.inherit_at(held(argv, env)?, argv, env)? }
+    fn capture(argv: Vec<str>, env: chord.host.Environment) -> std.bytes.Bytes fails { chord.upgrading.Ended } { chord.upgrading.capture_at(held(argv, env)?, argv, env)? }
+}
+
+/// The file the PATH gives, as chord finds it, if it is in the folder.
+fn held(argv: Vec<str>, env: chord.host.Environment) -> str needs { std.sys.Env, std.sys.Fs, chord.host.Kernel } fails { chord.upgrading.Ended } {
+    let given = std.sys.Env.var("CHORD_FAKE_MANAGERS") ?? ""
+    if !given.starts_with("/") { fail refused("CHORD_FAKE_MANAGERS names no folder") }
+    let file = chord.upgrading.manager_at(argv, env)?
+    let folder = std.sys.Fs.resolve(given) catch { std.sys.IoError { .. } => fail refused("CHORD_FAKE_MANAGERS names no folder") }
+    let real = std.sys.Fs.resolve(file) catch { std.sys.IoError { .. } => fail refused("${argv[0]} cannot be resolved") }
+    if folder == "/" || !real.starts_with("$folder/") { fail refused("${argv[0]} is outside CHORD_FAKE_MANAGERS") }
+    real
+}
+
+priv fn refused(why: str) -> chord.upgrading.Ended { chord.upgrading.Ended { how: .NotStarted { why: why.clone() } } }

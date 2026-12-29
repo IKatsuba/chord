@@ -1,0 +1,13 @@
+{"account":"active","says":{"state":"authenticated","accounts":[{"label":"Claude Max","email":"person@example.com","organization":"Example"},{"label":"API key","description":"from the environment","active":true}]}}
+{"account":"bare","says":{"state":"authenticated"}}
+{"account":"free","says":{"state":"not_required"}}
+{"account":"long","says":{"state":"authenticated","accounts":[{"label":"ChatGPT Enterprise with a long name","description":"signed in through the browser on this computer","name":"Person With A Long Name","email":"person.with.a.long.address@example.com","organization":"An Example Organization With Many Words"},{"label":"API key","description":"from the environment"}]}}
+{"account":"odd","says":{"state":"authenticated","accounts":[{"label":"\u001b[31mRed\u001b[0m  plan\nnext","email":"漢字@example.com"}]}}
+{"account":"one","says":{"state":"authenticated","accounts":[{"label":"Claude Max","email":"person@example.com","organization":"Example"}]}}
+{"account":"out","says":{"state":"unauthenticated"}}
+{"account":"strange","says":{"state":"someday"}}
+{"account":"two","says":{"state":"authenticated","accounts":[{"label":"Claude Max","email":"person@example.com","organization":"Example"},{"label":"API key","description":"from the environment"}]}}
+{"account":"unknown","says":{"state":"unknown"}}
+{"ways":"long","says":[{"id":"login","name":"Log in with the browser of this computer","description":"Opens a page on which you sign in to your account and then come back here to go on with the work"},{"id":"key","name":"API key"},{"id":"x","name":" ","description":"Only a description"},{"id":"y","name":""}]}
+{"ways":"one","says":[{"id":"login","name":"Log in with the browser","description":"Opens a page to sign in"}]}
+{"ways":"two","says":[{"id":"login","name":"Log in with the browser","description":"Opens a page to sign in"},{"id":"key","name":"API key"}]}

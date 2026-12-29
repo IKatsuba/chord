@@ -1,0 +1,7 @@
+namespace chord.forms
+
+test "Ctrl+W crosses a long word of mixed scalar widths and preserves each preceding blank" {
+    let word = "a界👩‍💻é".repeat(8192)
+    assert less_word("前  \u{3000}$word   ") == "前  \u{3000}"
+    assert less_word(word).is_empty()
+}

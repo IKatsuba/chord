@@ -1,0 +1,68 @@
+/// A drawn screen as text, to compare with a golden.
+namespace cellkit
+
+/// The rows without the spaces at their ends, then `--- styles` and every run of one look, as
+/// `row:from-to text ground marks`. A plain space ends no run, as its colour cannot be seen.
+pub fn golden(g: terminal.Grid) -> str {
+    let out = ""
+    for y in 0..g.rows {
+        let row = ""
+        for x in 0..g.cols { row.push(terminal.cell_text(g, x, y)) }
+        out.push(row.trim_end())
+        out.push("\n")
+    }
+    out.push("--- styles\n")
+    for y in 0..g.rows {
+        let looks: Vec<Option<str>> = []
+        for x in 0..g.cols {
+            // The second cell of a wide glyph looks as its first.
+            looks.push(if x > 0 && terminal.cell_text(g, x, y).is_empty() { looks[x - 1].clone() } else { look(g, x, y) })
+        }
+        let x: u64 = 0
+        while x < g.cols {
+            let run = looks[x].clone()
+            let words = run.clone() ?? ""
+            if words.is_empty() { x += 1; continue }
+            let end = x + 1
+            for at in x + 1..g.cols {
+                if looks[at] == run { end = at + 1 } else if looks[at].is_some() { break }
+            }
+            out.push("$y:$x-$end $words\n")
+            x = end
+        }
+    }
+    out
+}
+
+/// A cell's look, empty for a plain character and `.None` for a plain space.
+priv fn look(g: terminal.Grid, x: u64, y: u64) -> Option<str> {
+    let st = terminal.cell_style(g, x, y)
+    let is_space = terminal.cell_text(g, x, y) == " "
+    let marks: Vec<str> = []
+    for (flag, name, is_seen) in [
+        (terminal.ATTR_BOLD, "bold", false), (terminal.ATTR_DIM, "dim", false), (terminal.ATTR_ITALIC, "italic", false),
+        (terminal.ATTR_UNDERLINE, "underline", true), (terminal.ATTR_REVERSE, "reverse", true), (terminal.ATTR_STRIKE, "strike", true),
+    ] {
+        if terminal.attr_has(st.attr, flag) && (is_seen || !is_space) { marks.push(name.clone()) }
+    }
+    let ground = ink(st.bg)
+    if is_space && ground == "-" && (marks.is_empty() || marks == ["strike"]) { return .None }
+    let words: Vec<str> = [if is_space { "-" } else { ink(st.fg) }, ground]
+    if !marks.is_empty() { words.push(std.text.join(marks, "+")) }
+    while !words.is_empty() && words[words.len() - 1] == "-" { let _ = words.try_pop() }
+    .Some(std.text.join(words, " "))
+}
+
+priv fn ink(c: terminal.Color) -> str {
+    match c {
+        .Default => "-",
+        .Ansi(i) => "a${i.to_u64()}",
+        .Palette(i) => "p${i.to_u64()}",
+        .Rgb { r, g, b } => {
+            let out = std.bytes.Bytes.new()
+            out.push_str("#")
+            for v in [r, g, b] { out.push_hex(v.to_u64(), 2, .Lower) }
+            std.bytes.Bytes.into_str_lossy(move out)
+        },
+    }
+}

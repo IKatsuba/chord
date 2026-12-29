@@ -1,0 +1,144 @@
+// What a client hears of the monitors of its sessions' agents, and what it may stop. No command is run: what the thread would tell is told here.
+namespace chord.app
+
+/// What the client is told of monitors, `WHOSE running | ended`, and its answers.
+priv fn Rig.watched(mut r: Rig) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in r.heard().trim().split("\n") {
+        if line.is_empty() { continue }
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => { out.push("?"); continue } }
+        let root = doc.root()
+        if root.get("error") is .Some(fault) { out.push("${written(fault, "code")} ${word(fault, "message")}") }
+        if root.get("result") is .Some(value) { out.push(chord.json.written(value)) }
+        if word(root, "method") != "_chord/monitors/changed" { continue }
+        let Option.Some(params) = root.get("params") else { continue }
+        out.push("${word(params, "sessionId")} ${briefs(params, "running")}| ${briefs(params, "ended")}".trim().clone())
+    }
+    out
+}
+
+priv fn written(node: std.json.DocNode, name: str) -> str { if node.get(name) is .Some(its) { chord.json.written(its) } else { "?" } }
+
+/// Each by its id, with its events and how it ended.
+priv fn briefs(params: std.json.DocNode, which: str) -> str {
+    let out = ""
+    let Option.Some(all) = params.get(which) else { return "?" }
+    let it = all.elems()
+    while it.next(all) is .Some(each) {
+        out.push("${word(each, "id")}:${written(each, "events")}${if each.get("end") is .Some(end) { ":${word(end, "kind")}" } else { "" }} ")
+    }
+    out
+}
+
+/// The process of a monitor that the agent of this launch started, which runs.
+priv fn Rig.watches(mut r: Rig, launch: u64) -> u64 {
+    let _ = r.crew_calls(90, launch, .Monitor { asked: chord.monitors.Asked { command: "log it", description: "the log" } })
+    let made: u64 = 0
+    for each in r.s.to_agents { if each is .Watch { proc, .. } { made = proc } }
+    r.s.take([.Watching { proc: made }], NOW)
+    made
+}
+
+/// How often a process was told to stop, with or without a word of its end.
+priv fn Rig.stops(r: Rig, proc: u64) -> u64 {
+    let n: u64 = 0
+    for each in r.s.to_agents { match each { .Unwatch { proc: its } if its == proc => n += 1, .Stop { proc: its } if its == proc => n += 1, _ => {} } }
+    n
+}
+
+priv fn printed(proc: u64, text: str) -> chord.host.FromIo {
+    let event = chord.monitors.Event {}
+    event.add([text.clone()])
+    .Batch { proc, event: move event }
+}
+
+/// `with_ann`, her agent up, and the launches of main and of her.
+priv fn with_two() -> (Rig, str, u64, u64) {
+    let (r, id) = with_ann()
+    r.crew_up(beside_proc(1), "x")
+    let (main, ann) = (r.s.entries[0].app.launches[0], r.s.entries[0].app.launches[1])
+    let _ = r.heard()
+    (move r, id, main, ann)
+}
+
+test "watched: a start, a batch and an end are told as of the agent they are of, though both have an m1" {
+    let (r, id, main, ann) = with_two()
+    let mine = r.watches(main)
+    assert r.watched() == ["a m1:0 |"]
+    let hers = r.watches(ann)
+    assert r.watched() == ["$id m1:0 |"]
+    r.s.take([printed(hers, "one")], NOW)
+    assert r.watched() == ["$id m1:1 |"]
+    r.s.take([.Unwatched { proc: mine, end: .Some(.Exited { code: 2 }), rest: chord.monitors.Event {} }], NOW)
+    assert r.watched() == ["a | m1:0:exit"]
+    // Nothing is told of a process that is gone.
+    r.s.take([printed(mine, "late")], NOW)
+    assert r.watched().is_empty()
+}
+
+test "watched: a client stops the monitor of the session it names and no other, and hears of that before its answer" {
+    let (r, id, main, ann) = with_two()
+    let (mine, hers) = (r.watches(main), r.watches(ann))
+    r.s.out.clear()
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"_chord/monitors/stop\",\"params\":{\"sessionId\":\"$id\",\"id\":\"m1\"}}", NOW)
+    assert r.stops(mine) == 0 && r.stops(hers) == 1
+    let said = r.watched()
+    assert said.len() == 2 && said[0] == "$id | m1:0:stopped" && said[1].contains("\"id\":\"m1\"")
+    for (session, monitor, why) in [(id, "m1", "-32002 m1 already ended: stopped"), ("a", "m2", "-32002 No running monitor m2 of yours; list_monitors names them"), ("b", "m1", "-32002 Resource not found"), ("a/nobody", "m1", "-32002 Resource not found")] {
+        r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"_chord/monitors/stop\",\"params\":{\"sessionId\":\"$session\",\"id\":\"$monitor\"}}", NOW)
+        assert r.stops(mine) == 0
+        assert r.watched() == [why.clone()]
+    }
+}
+
+test "watched: one session's client name reaches no monitor of another session" {
+    let r = crew()
+    let (one, two) = (r.crew_opens(1, "a"), r.crew_opens(2, "a"))
+    let (mine, others) = (r.watches(one), r.watches(two))
+    r.s.out.clear()
+    let name = r.s.clients(1)
+    assert name != "a"
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"_chord/monitors/stop\",\"params\":{\"sessionId\":\"$name\",\"id\":\"m1\"}}", NOW)
+    assert r.stops(mine) == 0 && r.stops(others) == 1
+    assert r.watched()[0] == "$name | m1:0:stopped"
+}
+
+test "watched: a cleared agent's monitors and those of one that exits are told as over, those of one that is closed are not, and all stop" {
+    for how in ["clear", "exit", "close", "main closed"] {
+        let (r, id, main, ann) = with_two()
+        let proc = r.watches(ann)
+        r.s.out.clear()
+        match how {
+            "clear" => { let _ = r.crew_calls(5, main, .ClearAgent { to: "ann" }); r.s.due(NOW) },
+            "exit" => r.s.take([.Gone { proc: beside_proc(1), exit: .Code { code: 1 }, words: chord.host.Words {} }], NOW),
+            "close" => { let _ = r.crew_calls(5, main, .CloseAgent { to: "ann" }) },
+            _ => r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/close\",\"params\":{\"sessionId\":\"a\"}}", NOW),
+        }
+        assert r.stops(proc) == 1
+        let told = [each.clone() for each in r.watched() if each.starts_with("$id ")]
+        assert "$how ${std.text.join(told, "; ")}" == "$how ${if how == "clear" || how == "exit" { "$id |" } else { "" }}"
+    }
+}
+
+test "watched: when main's is stopped the one of the same id goes on with its child, until the session is closed" {
+    let (r, id, main, ann) = with_two()
+    let (mine, hers) = (r.watches(main), r.watches(ann))
+    let _ = r.watched()
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"_chord/monitors/stop\",\"params\":{\"sessionId\":\"a\",\"id\":\"m1\"}}", NOW)
+    assert r.stops(mine) == 1 && r.stops(hers) == 0
+    assert r.watched()[0] == "a | m1:0:stopped"
+    r.agents.clear()
+    r.s.take([printed(mine, "stale"), .Unwatched { proc: mine, end: .Some(.Exited { code: 0 }), rest: chord.monitors.Event {} }, printed(hers, "still here")], NOW)
+    assert r.watched() == ["$id m1:1 |"]
+    // Her first turn ends, and she is given it.
+    r.s.take([.Lines { proc: beside_proc(1), lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"] }], NOW)
+    r.s.due(chord.session.Now { ms: 3000, wall: 3000 })
+    let _ = r.heard()
+    let batch = [line.clone() for line in r.agents if line.contains("monitor=")]
+    assert batch.len() == 1 && batch[0].starts_with("${beside_proc(1)} ") && batch[0].contains("still here")
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"session/close\",\"params\":{\"sessionId\":\"a\"}}", NOW)
+    assert r.stops(hers) == 1
+    let _ = r.watched()
+    r.s.take([printed(hers, "too late")], NOW)
+    assert r.watched().is_empty()
+}

@@ -1,0 +1,119 @@
+/// A text of one row to write in, as a search.
+namespace cellkit
+
+/// What a key does in a field.
+@derive(Copy, Eq, Show)
+pub enum Typing {
+    Left
+    Right
+    Start
+    End
+    /// Deletes the character before the caret, or after it.
+    Back
+    Delete
+    /// Deletes back to the blank before the word.
+    Word
+    /// Deletes all before the caret, or after it.
+    ToStart
+    ToEnd
+    Newline
+}
+
+/// The keys of a field, for the caller to bind where it is typed in.
+pub fn field_keys() -> Vec<(str, Typing)> {
+    [("left", .Left), ("ctrl+b", .Left), ("right", .Right), ("ctrl+f", .Right), ("home", .Start), ("ctrl+a", .Start), ("end", .End), ("ctrl+e", .End),
+        ("backspace", .Back), ("shift+backspace", .Back), ("delete", .Delete), ("ctrl+d", .Delete), ("ctrl+w", .Word), ("alt+backspace", .Word), ("ctrl+u", .ToStart),
+        ("ctrl+k", .ToEnd), ("alt+enter", .Newline), ("shift+enter", .Newline)]
+}
+
+pub struct Field {
+    priv text: str = ""
+    /// A byte of the text, between two graphemes.
+    priv caret: u64 = 0
+}
+
+pub fn Field.text(f: Field) -> str { f.text.clone() }
+
+/// Puts `text` at the caret.
+pub fn Field.insert(mut f: Field, text: str) { f.splice(f.caret, f.caret, text) }
+
+priv fn Field.splice(mut f: Field, from: u64, to: u64, with: str) {
+    f.text = "${f.text[..from]}$with${f.text[to..]}"
+    // What came can join what stands beside it.
+    let at = from + with.len()
+    f.caret = if at == 0 { 0 } else { cells.grapheme_end(f.text, cells.grapheme_start(f.text, at)) }
+}
+
+pub fn Field.act(mut f: Field, what: Typing) {
+    let at = f.caret
+    let end = f.text.len()
+    let before = if at == 0 { 0 } else { cells.grapheme_start(f.text, at) }
+    let after = if at == end { end } else { cells.grapheme_end(f.text, at) }
+    match what {
+        .Left => { f.caret = before }
+        .Right => { f.caret = after }
+        .Start => { f.caret = 0 }
+        .End => { f.caret = end }
+        .Back => f.splice(before, at, ""),
+        .Delete => f.splice(at, after, ""),
+        .Word => f.splice(f.word_start(), at, ""),
+        .ToStart => f.splice(0, at, ""),
+        .ToEnd => f.splice(at, end, ""),
+        .Newline => f.insert("\n"),
+    }
+}
+
+/// Back over blanks, then over what is none.
+priv fn Field.word_start(f: Field) -> u64 {
+    let at = f.caret
+    let in_word = false
+    while at > 0 {
+        let from = cells.grapheme_start(f.text, at)
+        let is_blank = f.text[from..at].trim().is_empty()
+        if is_blank && in_word { return at }
+        in_word = !is_blank
+        at = from
+    }
+    0
+}
+
+/// Draws it at `(x, y)` after `lead`, or `hint` where it is empty, and gives the cell of the caret from `x`. A text wider than
+/// the row breaks as text does and only its first row is seen; a caret past that has no cell.
+pub fn Field.paint(f: Field, mut g: terminal.Grid, x: u64, y: u64, width: u64, lead: Styled, hint: Styled, style: tui.Style = tui.Style {}) -> Option<u64> {
+    if width == 0 { return .None }
+    let line = lead.clone()
+    if f.text.is_empty() { for i in 0..hint.spans.len() { line.push(hint.text[(if i == 0 { 0 } else { hint.spans[i - 1].end })..hint.spans[i].end], hint.spans[i].style) } } else {
+        line.push(f.text[..f.caret], style)
+        // The caret has a cell of its own after a line.
+        if f.caret == f.text.len() || f.text.byte(f.caret) == 0x0A { line.push(" ", style) }
+        line.push(f.text[f.caret..], style)
+    }
+    let r = Rows {}
+    r.text(line, width)
+    r.paint(mut g, 0, x, y, width)
+    // Laid out alone, what stands before the caret tells where it is in the text that the rows keep.
+    let before = Rows {}
+    before.text(Styled.of(line.text[..lead.text.len() + f.caret]), width, .{}, .{}, .{ wrap: .None })
+    // Of an escape sequence that it cuts it keeps what the whole text does not show: then it is not the end of a character there.
+    let cell = r.first_row_cell(r.copy.floor_char_boundary(std.num.min(before.copy.len(), r.copy.len())))
+    if (cell ?? width) < width { cell } else { .None }
+}
+
+/// The cell of byte `at` of `copy`, where it is on the first row.
+priv fn Rows.first_row_cell(r: Rows, at: u64) -> Option<u64> {
+    let end = if r.rows.len() > 1 { r.rows[1].first.to_u64() } else { r.runs.len() }
+    let cell: u64 = 0
+    for run in r.runs[0..end] {
+        let (from, to) = (run.from.to_u64(), run.to.to_u64())
+        let is_here = from <= at && at < to
+        // A tab shows blanks in its place.
+        if run.at < run.end {
+            if is_here { return .Some(cell) }
+            cell += (run.end - run.at).to_u64()
+        } else {
+            if is_here { return .Some(cell + cells.across(r.copy[from..at])) }
+            cell += cells.across(r.copy[from..to])
+        }
+    }
+    .None
+}

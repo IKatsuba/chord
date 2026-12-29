@@ -1,0 +1,37 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ █▄     chord v0.78.0
+ ▀██▄   fake · Opus 5.6
+ ▄██▀   ~/work
+ █▀     ? for shortcuts · /help
+
+ › /effort low
+ ⏺ Could not set Effort to Low: No low today.
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:8-13 - - bold
+0:14-21 - - dim
+1:8-23 - - dim
+2:8-14 - - dim
+3:8-31 - - dim
+5:1-2 - - dim
+20:0-80 - - dim
+21:0-1 - - dim
+21:79-80 - - dim
+22:0-80 - - dim
+23:2-78 - - dim

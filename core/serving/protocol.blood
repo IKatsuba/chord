@@ -1,0 +1,350 @@
+/// What one HTTP request to chord's own MCP server means, once its token and its session are known, and the answers to it: MCP over Streamable HTTP, as
+/// far as chord's tools go. The checks, their order and their words are those of the package mcp_dart 2.4.4;
+/// server.txt has what is answered to the requests of server.cases.
+namespace chord.serving
+
+/// The newest version that a session can be in, and what one that asks for another is given.
+const NEWEST: str = "2025-11-25"
+/// One whose requests stand alone, without a session. No session of ours can be in it, but the Dart app's server names it as one it knows.
+const STATELESS: str = "2026-07-28"
+const VERSIONS: Vec<str> = [NEWEST, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
+
+const NOT_TAKEN: i64 = -32000
+const NO_VERSION: i64 = -32022
+const INVALID_REQUEST: i64 = -32600
+const NO_METHOD: i64 = -32601
+const INVALID_PARAMS: i64 = -32602
+const UNREADABLE: i64 = -32700
+
+/// What a request says before its body; a header that is not there is none. It cannot be shown, as it holds a token.
+pub struct Head {
+    pub method: str = "POST"
+    /// The token behind `Bearer `.
+    pub token: Option<str> = .None
+    pub session: Option<str> = .None
+    priv host: str = ""
+    priv origin: str = ""
+    priv version: str = ""
+    priv accepts: Vec<str> = []
+    priv kind: str = ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Json, Text, Events }
+
+/// An answer, whole.
+@derive(Eq, Show)
+pub struct Answer {
+    pub status: u64 = 200
+    pub kind: Kind = .Json
+    /// The methods that are taken, where this one is not.
+    pub allow: Option<str> = .None
+    /// The session it is of, where it says so.
+    pub session: Option<str> = .None
+    pub body: str = ""
+}
+
+/// The session a request came in.
+@derive(Eq, Show)
+pub struct Met {
+    pub id: str
+    pub role: Role
+    pub version: str
+    /// Whether its client has said that it is there; until then it may ask nothing.
+    pub is_ready: bool
+}
+
+/// What a request means. An id is JSON as it is answered with, by which two of them are the same or not.
+@derive(Eq, Show)
+pub enum Meant {
+    /// Nothing but its answer.
+    Said { answer: Answer }
+    /// A session is to be opened, in this version; `welcome` is its answer.
+    Hello { id: str, version: str }
+    /// The client is there. `heard` is the answer, as for the next.
+    Ready
+    Withdrawn { id: str }
+    /// The client waits for what the server says of itself, which is never anything.
+    Listens
+    /// The session is over; `left` is the answer.
+    Leaves
+    /// A call, with what it was given, as JSON. Its answer comes in its time.
+    Called { id: str, call: Call, input: str }
+}
+
+/// The head of a request, by its headers with their names in small letters.
+pub fn Head.of(method: str, headers: Vec<(str, str)>) -> Head {
+    let head = Head { method: method.clone() }
+    for (name, value) in headers {
+        match name {
+            "authorization" => if value.starts_with("Bearer ") && value.len() > 7 { head.token = .Some(value[7..].clone()) },
+            "mcp-session-id" => head.session = .Some(value.clone()),
+            "host" => head.host = small(value.trim()),
+            "origin" => head.origin = small(value.trim()),
+            "mcp-protocol-version" => head.version = value.trim().clone(),
+            "accept" => for each in value.split(",") { head.accepts.push(kind_of(each)) },
+            "content-type" => head.kind = kind_of(value),
+            _ => {},
+        }
+    }
+    head
+}
+
+priv fn small(text: str) -> str { std.text.ascii_lower_str(text) }
+
+/// A media type without its parameters.
+priv fn kind_of(value: str) -> str { small((value.split(";").get_cloned(0) ?? "").trim()) }
+
+/// Why a request has no session to go on in: one of the server's own refusals, which stand before all of `meant`.
+pub fn refusal(status: u64, why: str) -> Answer {
+    Answer { status, body: "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":$NOT_TAKEN,\"message\":${chord.json.encoded(why)}},\"id\":null}" }
+}
+
+/// What a request means that came in the session `met`, or, with none, as the first of one.
+pub fn meant(head: Head, body: [u8], met: Option<Met>) -> Meant {
+    let why = unread(body)
+    let doc = if why is .None { chord.json.read(chord.json.text_of(body)) ?? std.json.Doc.new() } else { std.json.Doc.new() }
+    let root: Option<std.json.DocNode> = if why is .None { .Some(doc.root()) } else { .None }
+    let id: Option<str> = if root is .Some(r) && head.method == "POST" { id_in(r, "id") } else { .None }
+    if met is .None && !(head.method == "POST" && is_hello(root)) { return said(refusal(400, "No session; initialize first")) }
+    if !head.is_from_here() { return said(Answer { status: 403, kind: .Text, body: "Forbidden: blocked by DNS rebinding protection" }) }
+    if !head.version.is_empty() && head.version != STATELESS && !VERSIONS.contains(head.version) {
+        let known = std.text.join([chord.json.encoded(each) for each in VERSIONS], ",")
+        let data = "{\"requested\":${chord.json.encoded(head.version)},\"supported\":[\"$STATELESS\",$known]}"
+        return said(Answer { status: 400, body: failed(id, NO_VERSION, "Unsupported protocol version", data) })
+    }
+    if head.method != "POST" { return head.beside() }
+    // Only the body of a first request was read by then.
+    let early: Option<str> = if met.is_none() { id.clone() } else { .None }
+    if !head.accepts.contains("application/json") || !head.accepts.contains("text/event-stream") {
+        return said(Answer { status: 406, body: failed(early, NOT_TAKEN, "Not Acceptable: Client must accept both application/json and text/event-stream", "") })
+    }
+    if head.kind != "application/json" { return said(Answer { status: 415, body: failed(early, NOT_TAKEN, "Unsupported Media Type: Content-Type must be application/json", "") }) }
+    let .Some(r) = root else { return bad(.None, UNREADABLE, "Parse error", why ?? "Unexpected character") }
+    if r.is_array() { return bad(.None, INVALID_REQUEST, "Invalid Request: Batch JSON-RPC payloads are not supported", "") }
+    if !r.is_object() { return bad(.None, INVALID_REQUEST, "Invalid Request: POST body must contain a JSON-RPC message object", "") }
+    let is_request = id.is_some() && is_text(r.get("jsonrpc"), "2.0") && r.get("method") is .Some(name) && name.is_str() && r.get("result").is_none() && r.get("error").is_none()
+    if head.version == STATELESS && is_request { return bad(id, INVALID_PARAMS, "Missing required request metadata: io.modelcontextprotocol/protocolVersion", "") }
+    if fault_of(r) is .Some(why) { return bad(id, if is_request { INVALID_PARAMS } else { INVALID_REQUEST }, if is_request { "Invalid params" } else { "Invalid Request" }, why) }
+    let method = if r.get("method") is .Some(name) { name.as_str() ?? "" } else { "" }
+    let .Some(its) = id else {
+        if method == "notifications/initialized" { return .Ready }
+        if method == "notifications/cancelled" { if r.get("params") is .Some(params) { if id_in(params, "requestId") is .Some(other) { return .Withdrawn { id: other } } } }
+        return said(heard())
+    }
+    // An answer, to nothing: the server asks nothing of its clients.
+    if !is_request { return said(heard()) }
+    let .Some(there) = met else { return .Hello { id: its, version: version_for(r) } }
+    there.asked(its, method, r.get("params"))
+}
+
+priv fn said(move answer: Answer) -> Meant { .Said { answer } }
+
+priv fn bad(id: Option<str>, code: i64, message: str, why: str) -> Meant { said(Answer { status: 400, body: failed(id, code, message, if why.is_empty() { "" } else { chord.json.encoded("FormatException: $why") }) }) }
+
+/// A request in a session, sound as one.
+priv fn Met.asked(met: Met, id: str, method: str, params: Option<std.json.DocNode>) -> Meant {
+    if method == "initialize" { return bad(.Some(id.clone()), INVALID_REQUEST, "Invalid Request: Server already initialized", "") }
+    if method == "ping" { return said(met.result(id, "{}")) }
+    if !met.is_ready { return said(met.failure(id, INVALID_REQUEST, "Received $method before notifications/initialized.")) }
+    match method {
+        "tools/list" => said(met.result(id, listed(met.role))),
+        "tools/call" => met.called(id, params),
+        "tasks/list" | "tasks/get" | "tasks/cancel" | "tasks/result" => said(met.failure(id, NO_METHOD, "$method requires the legacy tasks capability under MCP 2025-11-25; io.modelcontextprotocol/tasks does not enable legacy tasks.")),
+        _ => said(met.failure(id, NO_METHOD, "Method not found: $method")),
+    }
+}
+
+priv fn Met.called(met: Met, id: str, params: Option<std.json.DocNode>) -> Meant {
+    let name: Option<str> = if params is .Some(p) { if p.get("name") is .Some(n) { n.as_str() } else { .None } } else { .None }
+    let given: Option<std.json.DocNode> = if params is .Some(p) { p.get("arguments") } else { .None }
+    let is_null = if given is .Some(all) { all.is_null() } else { false }
+    let arguments: Option<std.json.DocNode> = if is_null { .None } else { given }
+    let is_odd = if arguments is .Some(all) { !all.is_object() } else { false }
+    let .Some(its) = name else { return said(met.failure(id, INVALID_PARAMS, "Failed to parse params for request tools/call")) }
+    if is_odd { return said(met.failure(id, INVALID_PARAMS, "Failed to parse params for request tools/call")) }
+    let .Some(tool) = tool_named(met.role, its) else { return said(met.failure(id, INVALID_PARAMS, "Tool '$its' not found")) }
+    if wrong(tool, met.role, arguments) is .Some(why) {
+        // Since that version the model is told of it, and may mend its call.
+        return said(if met.version == NEWEST { met.result(id, content(why, true, "")) } else { met.failure(id, INVALID_PARAMS, why) })
+    }
+    .Called { id: id.clone(), call: called(tool, met.role, arguments), input: kept(tool, arguments) }
+}
+
+/// The answer to a call that was served: what it says for the model, whether it failed, and the value beside the words, as JSON, or "".
+pub fn served(session: str, id: str, words: str, is_error: bool, value: str) -> Answer { event(session, id, "\"result\":${content(words, is_error, value)}") }
+
+/// The answer that opens a session.
+pub fn welcome(session: str, id: str, version: str) -> Answer {
+    event(session, id, "\"result\":{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"chord\",\"version\":\"${chord.VERSION}\"}}")
+}
+
+/// The answer to what asks nothing.
+pub fn heard() -> Answer { Answer { status: 202, kind: .Text } }
+
+/// The answer to one who leaves.
+pub fn left() -> Answer { Answer { kind: .Text } }
+
+/// How a connection ends that waited for an answer which will not come.
+pub fn ended(session: str) -> Answer { Answer { kind: .Events, session: .Some(session.clone()) } }
+
+priv fn Met.result(met: Met, id: str, result: str) -> Answer { event(met.id, id, "\"result\":$result") }
+
+priv fn Met.failure(met: Met, id: str, code: i64, message: str) -> Answer { event(met.id, id, "\"error\":{\"code\":$code,\"message\":${chord.json.encoded(message)}}") }
+
+priv fn event(session: str, id: str, rest: str) -> Answer { Answer { kind: .Events, session: .Some(session.clone()), body: "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":$id,$rest}\n\n" } }
+
+priv fn content(words: str, is_error: bool, value: str) -> str {
+    let beside = if value.is_empty() { "" } else { ",\"structuredContent\":$value" }
+    "{\"content\":[{\"type\":\"text\",\"text\":${chord.json.encoded(words)}}]${if is_error { ",\"isError\":true" } else { "" }}$beside}"
+}
+
+/// An error in the way of a request; `data` is JSON, or "".
+priv fn failed(id: Option<str>, code: i64, message: str, data: str) -> str {
+    let its = if id is .Some(known) { "\"id\":$known," } else { "" }
+    "{\"jsonrpc\":\"2.0\",$its\"error\":{\"code\":$code,\"message\":${chord.json.encoded(message)}${if data.is_empty() { "" } else { ",\"data\":$data" }}}}"
+}
+
+/// What a request without a message means.
+priv fn Head.beside(head: Head) -> Meant {
+    if head.version == STATELESS { return said(Answer { status: 405, allow: .Some("POST"), body: failed(.None, NOT_TAKEN, "Method not allowed for stateless MCP requests.", "") }) }
+    match head.method {
+        "GET" => if head.accepts.contains("text/event-stream") { .Listens } else { said(Answer { status: 406, body: failed(.None, NOT_TAKEN, "Not Acceptable: Client must accept text/event-stream", "") }) },
+        "DELETE" => .Leaves,
+        _ => said(Answer { status: 405, allow: .Some("GET, POST, DELETE"), body: failed(.None, NOT_TAKEN, "Method not allowed.", "") }),
+    }
+}
+
+/// Whether a request names this machine as where it goes, and as where it comes from if it says that: a page from elsewhere whose name was made to
+/// lead here says its own.
+priv fn Head.is_from_here(head: Head) -> bool {
+    if !is_here(without_port(head.host)) { return false }
+    if head.origin.is_empty() { return true }
+    let at = head.origin.find("//") catch { NotFound { .. } => return false }
+    if at > 0 && head.origin.byte(at - 1) != ':' { return false }
+    let rest = head.origin[at + 2..]
+    let end = rest.len()
+    for i in 0..rest.len() {
+        if rest.byte(i) == '/' || rest.byte(i) == '?' || rest.byte(i) == '#' {
+            end = i
+            break
+        }
+    }
+    // With a name before it, or a port that is none, it is no origin of a browser's.
+    let host = without_port(rest[..end])
+    let port = rest[host_end(rest[..end])..end]
+    for i in 1..port.len() { if port.byte(i) < '0' || port.byte(i) > '9' { return false } }
+    is_here(host)
+}
+
+priv fn is_here(host: str) -> bool { host == "localhost" || host == "127.0.0.1" || host == "::1" }
+
+/// A host without its port and its brackets.
+priv fn without_port(host: str) -> str {
+    if host.starts_with("[") {
+        let end = host.find("]") catch { NotFound { .. } => return host.clone() }
+        return host[1..end]
+    }
+    host[..host_end(host)]
+}
+
+/// Where a host ends and its port begins. One with several colons and no brackets has no port.
+priv fn host_end(host: str) -> u64 {
+    if host.starts_with("[") { return (host.find("]") catch { NotFound { .. } => return host.len() }) + 1 }
+    let at = host.find(":") catch { NotFound { .. } => return host.len() }
+    if host[at + 1..].contains(":") { host.len() } else { at }
+}
+
+/// Whether a first request opens a session.
+priv fn is_hello(root: Option<std.json.DocNode>) -> bool {
+    let .Some(r) = root else { return false }
+    if !r.is_object() || !is_text(r.get("jsonrpc"), "2.0") || !is_text(r.get("method"), "initialize") { return false }
+    let .Some(id) = r.get("id") else { return false }
+    if !id.is_str() && !(chord.json.number_of(id) is .Some(.Whole { .. })) { return false }
+    let .Some(params) = r.get("params") else { return false }
+    let .Some(client) = params.get("clientInfo") else { return false }
+    let .Some(can) = params.get("capabilities") else { return false }
+    can.is_object() && is_any_text(params.get("protocolVersion")) && is_any_text(client.get("name")) && is_any_text(client.get("version"))
+}
+
+/// The version a session is in: the one asked for, if it can be.
+priv fn version_for(root: std.json.DocNode) -> str {
+    if root.get("params") is .Some(params) { if params.get("protocolVersion") is .Some(v) {
+        let asked = v.as_str() ?? ""
+        if VERSIONS.contains(asked) { return asked }
+    } }
+    NEWEST
+}
+
+priv fn is_text(n: Option<std.json.DocNode>, what: str) -> bool { if n is .Some(its) { if its.as_str() is .Some(text) { text == what } else { false } } else { false } }
+
+priv fn is_any_text(n: Option<std.json.DocNode>) -> bool { if n is .Some(its) { its.is_str() } else { false } }
+
+/// An id: a text, or a whole number however it is written.
+priv fn id_in(root: std.json.DocNode, key: str) -> Option<str> {
+    let .Some(id) = root.get(key) else { return .None }
+    if id.as_str() is .Some(text) { return .Some(chord.json.encoded(text)) }
+    match chord.json.number_of(id) {
+        .Some(.Whole { n }) => .Some("$n"),
+        .Some(.Real { x }) => if x == x.trunc() && x > -9.0e18 && x < 9.0e18 { .Some("${x.to_i64()}") } else { .None },
+        .None => .None,
+    }
+}
+
+/// What the Dart app's server says of an id that is none.
+priv fn wrong_id(root: std.json.DocNode, key: str) -> Option<str> {
+    if id_in(root, key).is_some() { return .None }
+    let is_null = if root.get(key) is .Some(id) { id.is_null() } else { true }
+    .Some(if is_null { "Invalid $key: expected string or integer, got Null" } else { "$key must be an integer" })
+}
+
+/// The requests that the Dart app's server knows, and takes from nobody without an id.
+const REQUESTS: Vec<str> = [
+    "server/discover", "initialize", "ping", "resources/list", "resources/read", "resources/templates/list", "resources/subscribe", "resources/unsubscribe", "subscriptions/listen", "prompts/list",
+    "prompts/get", "elicitation/create", "tools/list", "tools/call", "logging/setLevel", "sampling/createMessage", "completion/complete", "roots/list", "tasks/list", "tasks/cancel", "tasks/get",
+    "tasks/result", "tasks/update",
+]
+
+/// What is wrong with a message, in the Dart app's server's words. It also looks into what the methods take that no server without them is asked for;
+/// here such a request is told that there is no such method.
+priv fn fault_of(root: std.json.DocNode) -> Option<str> {
+    if !is_text(root.get("jsonrpc"), "2.0") { return .Some("Invalid JSON-RPC version: ${if root.get("jsonrpc") is .Some(v) { chord.json.bare(v) } else { "null" }}") }
+    let has_result = root.get("result").is_some()
+    let has_error = root.get("error").is_some()
+    if has_result && has_error { return .Some("Invalid JSON-RPC response: result and error are mutually exclusive") }
+    let .Some(m) = root.get("method") else {
+        if !has_result && !has_error { return .Some("Invalid JSON-RPC message format: ${chord.json.bare(root)}") }
+        return if has_result { wrong_id(root, "id") } else { .None }
+    }
+    if has_result || has_error { return .Some("Invalid JSON-RPC message: method cannot be combined with result or error") }
+    let .Some(method) = m.as_str() else { return .Some("Invalid method: expected string, got ${type_of(m)}") }
+    let has_id = root.get("id").is_some()
+    if !has_id && REQUESTS.contains(method) { return .Some("JSON-RPC request method \"$method\" requires an id") }
+    let params = root.get("params")
+    if params is .Some(its) { if !its.is_object() { return .Some("${if has_id { "JsonRpcRequest" } else { "JsonRpcNotification" }}.params must be a JSON object") } }
+    if has_id {
+        if wrong_id(root, "id") is .Some(why) { return .Some(why) }
+        if params.is_some() { return .None }
+        return if method == "tools/call" { .Some("JsonRpcCallToolRequest.params is required") } else if method == "server/discover" { .Some("JsonRpcServerDiscoverRequest.params must be a JSON object") } else { .None }
+    }
+    if method != "notifications/cancelled" { return .None }
+    if params is .Some(its) { wrong_id(its, "requestId") } else { .Some("Missing params for cancelled notification") }
+}
+
+/// A value's type as Dart names it.
+priv fn type_of(n: std.json.DocNode) -> str {
+    match n.kind() {
+        .Null => "Null",
+        .Bool => "bool",
+        .Str => "String",
+        .Number => if chord.json.number_of(n) is .Some(.Whole { .. }) { "int" } else { "double" },
+        .Array => "List<dynamic>",
+        .Object => "_Map<String, dynamic>",
+    }
+}
+
+/// Why a body is no JSON, but not where, which the Dart app shows with the text around it. Of bytes that are no UTF-8 the Dart app has several words, by what is wrong with them; here there is one.
+priv fn unread(body: [u8]) -> Option<str> {
+    std.bytes.validate_utf8(body) catch { std.Malformed { at, .. } => return .Some("Invalid UTF-8 byte (at offset $at)") }
+    chord.json.fault(chord.json.text_of(body))
+}

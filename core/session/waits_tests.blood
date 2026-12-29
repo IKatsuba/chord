@@ -1,0 +1,265 @@
+/// The agent's permission requests. Whatever else happens, an option that allows goes out only when it was picked.
+namespace chord.session
+
+test "a request is answered once, with the option the person chose (P1, P3, P6a)" {
+    let t = ready()
+    let _ = t.send("go")
+    assert t.asks("4") == "ASKED 1"
+    assert t.drawn() == "turn-1 > go | running turn-1"
+    assert t.s.waits[0].is_shown && t.s.waits[0].call.title == "Run 4" && t.s.waits[0].options.len() == 3
+    assert t.pick(1, "yes") == "reply 4 yes"
+    assert t.drawn() == "turn-1 > go | turn-1 permission Run 4: yes | running turn-1"
+    assert t.pick(1, "yes") == "" && t.pick(7, "yes") == "" && t.escape(1) == ""
+}
+
+test "Esc refuses once, else for good, else dismisses, and the entry names no option (P4)" {
+    let cases = [
+        ("[{\"optionId\":\"a\",\"name\":\"A\",\"kind\":\"allow_once\"},{\"optionId\":\"r\",\"name\":\"R\",\"kind\":\"reject_always\"},{\"optionId\":\"n\",\"name\":\"N\",\"kind\":\"reject_once\"}]", "n"),
+        ("[{\"optionId\":\"a\",\"name\":\"A\",\"kind\":\"allow_once\"},{\"optionId\":\"r\",\"name\":\"R\",\"kind\":\"reject_always\"}]", "r"),
+        ("[{\"optionId\":\"a\",\"name\":\"No\",\"kind\":\"allow_once\"},{\"optionId\":\"o\",\"name\":\"Reject\",\"kind\":\"other\"}]", "cancelled"),
+        ("[]", "cancelled"),
+    ]
+    for (options, answer) in cases {
+        let t = ready()
+        let _ = t.send("go")
+        let _ = t.say("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\"},\"options\":$options}}")
+        assert t.escape(1) == "reply 1 $answer"
+        assert t.drawn() == "turn-1 > go | turn-1 permission Run: none | running turn-1"
+    }
+}
+
+priv fn own(asked: str) -> Want { .AskOwn { title: "Settings(theme)", save: Save { question: "Change theme?", ways: [Way { id: "yes", name: "Yes, in ~/s.json" }], escape: "tell fake", asked: asked.clone() } } }
+
+test "a question of chord's own is answered to chord alone, and only its yes is one" {
+    for (option, word) in [("yes", "yes"), ("no", "no"), ("yess", "no"), ("", "no")] {
+        let t = ready()
+        let _ = t.send("go")
+        assert t.want(own("a")) == "ASKED 1" && t.s.waits[0].options[0].name == "Yes, in ~/s.json" && t.s.waits[0].options[1].name == "No, tell fake"
+        assert (if option.is_empty() { t.escape(1) } else { t.pick(1, option) }) == "picked a $word"
+        assert t.s.waits.is_empty() && t.drawn() == "turn-1 > go | running turn-1" && t.pick(1, "yes") == ""
+    }
+}
+
+test "a question of chord's own is asked in a turn alone, and goes unanswered with it" {
+    let t = ready()
+    assert t.want(own("a")) == "" && t.s.waits.is_empty()
+    for how in ["interrupt", "dropped", "another dropped", "over", "exit"] {
+        let t = ready()
+        let _ = t.send("go")
+        let _ = t.want(own("a"))
+        let said = match how {
+            "interrupt" => t.want(.Interrupt),
+            "dropped" => t.want(.DropOwn { asked: "a" }),
+            "another dropped" => t.want(.DropOwn { asked: "b" }),
+            "over" => "${t.stops(2, "end_turn")} ${t.wait(1000)}",
+            _ => "${t.shut()} ${t.exits(1, "")}",
+        }
+        assert "$how ${t.s.waits.len()}" == "$how ${if how == "another dropped" { "1" } else { "0" }}" && !said.contains("picked") && !said.contains("reply")
+    }
+}
+
+test "what is queued waits for quiet once more where a question of chord's own ends with its turn" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.want(own("a"))
+    let _ = t.send("next")
+    let _ = t.stops(2, "end_turn")
+    assert t.wait(1000) == "over turn-1 end_turn"
+    assert t.wait(999) == "" && t.wait(1) == "session/prompt 3"
+}
+
+test "an option that was not offered allows nothing (P6)" {
+    let t = ready()
+    let _ = t.asks("1")
+    let _ = t.send("held")
+    assert t.pick(1, "yess") == "reply 1 cancelled"
+    assert t.drawn() == "session permission Run 1: none | idle"
+    assert t.wait(1000) == "session/prompt 2"
+}
+
+/// Options of these ids and kinds.
+priv fn offering(options: Vec<(str, str)>) -> str {
+    let out: Vec<str> = []
+    for (id, kind) in options { out.push("{\"optionId\":\"$id\",\"name\":\"N\",\"kind\":\"$kind\"}") }
+    "[${std.text.join(out, ",")}]"
+}
+
+test "an id that means both yes and no is never sent, by Esc or by choice (P4, P6)" {
+    let cases: Vec<(Vec<(str, str)>, str, str)> = [
+        ([("x", "allow_once"), ("x", "reject_once")], "cancelled", "cancelled"),
+        ([("x", "reject_once"), ("x", "allow_always"), ("n", "reject_always")], "n", "cancelled"),
+        ([("x", "reject_once"), ("x", "other"), ("n", "reject_once")], "n", "cancelled"),
+        ([("x", "reject_once"), ("x", "reject_always")], "x", "x"),
+        ([("x", "allow_once"), ("x", "other")], "cancelled", "cancelled"),
+        ([("x", "allow_once"), ("x", "allow_always")], "cancelled", "x"),
+        ([("x", "other")], "cancelled", "x"),
+    ]
+    for (options, escaped, picked) in cases {
+        let t = ready()
+        let ask = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":${offering(options)}}}"
+        let _ = t.say(ask)
+        assert t.escape(1) == "reply 1 $escaped"
+        let _ = t.say(ask)
+        assert t.pick(2, "x") == "reply 1 $picked"
+        let shown = if picked == "x" { "x" } else { "none" }
+        assert t.drawn() == "session permission : none | session permission : $shown | idle"
+        assert t.pick(2, "x") == "" && t.escape(1) == ""
+    }
+}
+
+test "wrong params are refused with the reason, and nobody is asked (P2)" {
+    let t = ready()
+    let _ = t.send("go")
+    assert t.say("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{},\"options\":[]}}") == "refuse 1 Invalid params"
+    assert t.s.waits.is_empty()
+}
+
+test "a request with something malformed in its call is still asked, without that part (P2a)" {
+    let call = chord.json.read(r#"{"toolCallId":"t","title":"","kind":7,"locations":[{"path":"/a"},7],"content":[{"type":"content","content":{"type":"text","text":"x"}},{"type":7}],"rawInput":{"a":1}}"#)?
+    let read_as = chord.transcript.asked_call(call.root())
+    assert read_as.title.is_empty() && read_as.kind.is_empty()
+    assert read_as.locations.is_empty() && read_as.content.is_empty()
+    assert read_as.raw_input == "{\"a\":1}"
+    let sound = chord.json.read(r#"{"toolCallId":"t","title":"T","kind":"edit","locations":[{"path":"/a"}],"content":[{"type":"content","content":{"type":"text","text":"x"}}],"rawInput":{"a":1}}"#)?
+    let whole = chord.transcript.asked_call(sound.root())
+    assert whole.title == "T" && whole.kind == "edit" && whole.locations.len() == 1 && whole.content.len() == 1
+    assert whole.raw_input.is_empty()
+}
+
+test "a review marks the call and the answer; a deadline does nothing by itself (P2b, P2c)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t1\",\"title\":\"Run\"}")
+    let _ = t.asks_in("s", "1", ",\"_meta\":{\"chord/permission\":{\"review\":{\"outcome\":\"caution\",\"reason\":\"why\"},\"deadlineAt\":1.5}}")
+    assert t.s.waits[0].deadline_at == .Some(1.5)
+    assert t.s.due(t.now()).is_none()
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 caution | running turn-1"
+    let _ = t.pick(1, "no")
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 caution | turn-1 permission Run 1: no caution | running turn-1"
+}
+
+test "a review and a deadline are each read alone (P2b)" {
+    let cases = [
+        ("{\"review\":{\"outcome\":\"fine\",\"reason\":\"r\"},\"deadlineAt\":0}", false, true),
+        ("{\"review\":{\"outcome\":\"failed\",\"reason\":\"r\"},\"deadlineAt\":-1}", true, false),
+        ("{\"review\":{\"outcome\":\"incomplete\",\"reason\":7},\"deadlineAt\":\"1\"}", false, false),
+        ("{\"review\":{\"outcome\":\"incomplete\",\"reason\":\"r\"},\"deadlineAt\":1e999}", true, false),
+        ("7", false, false),
+    ]
+    for (filed, has_review, has_deadline) in cases {
+        let t = ready()
+        let _ = t.asks_in("s", "1", ",\"_meta\":{\"chord/permission\":$filed}")
+        assert t.s.waits[0].review.is_some() == has_review
+        assert t.s.waits[0].deadline_at.is_some() == has_deadline
+    }
+}
+
+test "a request left open by its turn holds the queue until it is answered and the agent quiet (P5, P11)" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.asks("1")
+    let _ = t.asks("2")
+    assert t.holds() == false
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.send("second") == "taken turn-2"
+    assert t.holds()
+    assert t.wait(60000) == ""
+    assert t.pick(1, "yes") == "reply 1 yes"
+    assert t.wait(60000) == ""
+    assert t.pick(2, "no") == "reply 2 no"
+    assert t.drawn() == "turn-1 > first | turn-1 permission Run 1: yes | turn-1 permission Run 2: no | idle"
+    let _ = t.wait(700)
+    let _ = t.chunk("goes on")
+    assert t.wait(999) == ""
+    assert t.wait(1) == "session/prompt 3"
+}
+
+test "answered with nothing queued, the next prompt goes at once (P5)" {
+    let t = ready()
+    let _ = t.asks("1")
+    let _ = t.escape(1)
+    assert t.s.due(t.now()).is_none()
+    assert t.send("go") == "session/prompt 2; taken turn-1"
+}
+
+test "a request while the turn is being stopped is not shown and holds the queue after (P7, CHD-676/Q488)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.want(.Interrupt)
+    assert t.asks("1") == ""
+    assert t.s.waits[0].is_shown == false
+    assert t.send("next") == "taken turn-2"
+    let _ = t.stops(2, "cancelled")
+    assert t.wait(600000) == "over turn-1 cancelled"
+    assert t.holds()
+    assert t.want(.Close) == "reply 1 cancelled; stop"
+}
+
+test "an interrupt does not answer a request of a session nobody knows (P8, CHD-676/Q488)" {
+    let t = ready()
+    let _ = t.send("go")
+    assert t.asks_in("x", "1", "") == "ASKED 1"
+    assert t.want(.Interrupt) == "session/cancel"
+    assert t.s.waits.len() == 1 && !t.s.waits[0].is_shown
+    assert t.stops(2, "cancelled") == "over turn-1 cancelled"
+    assert t.send("next") == "taken turn-2"
+    assert t.wait(60000) == ""
+}
+
+test "a request the agent takes back is answered cancelled and leaves no entry (P9)" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.asks("1")
+    let _ = t.asks("1")
+    let back = "{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":1}}"
+    assert t.say("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":2}}") == ""
+    assert t.say(back) == "reply 1 cancelled"
+    assert t.s.waits.len() == 1 && t.s.waits[0].id == 1
+    assert t.pick(2, "yes") == ""
+    assert t.pick(1, "yes") == "reply 1 yes"
+    assert t.say(back) == ""
+    assert t.drawn() == "turn-1 > go | turn-1 permission Run 1: yes | running turn-1"
+}
+
+test "two requests are answered in any order (P10)" {
+    let t = ready()
+    let _ = t.send("go")
+    assert t.asks("1") == "ASKED 1" && t.asks("\"1\"") == "ASKED 2"
+    assert t.pick(2, "no") == "reply \"1\" no"
+    assert t.pick(1, "yes") == "reply 1 yes"
+}
+
+test "a request from before the session is ready is never seen and holds nothing (P12, CHD-676/Q488)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    assert t.asks("1") == ""
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    assert t.s.waits.len() == 1 && !t.s.waits[0].is_shown
+    assert t.pick(1, "yes") == ""
+    assert t.send("go") == "session/prompt 2; taken turn-1"
+    let _ = t.asks("2")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.send("after")
+    assert t.pick(2, "yes") == "reply 2 yes"
+    assert t.wait(1000) == "session/prompt 3"
+    assert t.want(.Interrupt) == "session/cancel; reply 1 cancelled"
+}
+
+test "a subagent's request is answered among its work" {
+    let t = ready()
+    let _ = t.send("go")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"subagentId\":\"a\",\"sessionId\":\"a\",\"status\":\"running\"}")
+    assert t.asks_in("a", "1", "") == "ASKED 1"
+    assert t.s.waits[0].from == "a"
+    assert t.pick(1, "yes") == "reply 1 yes"
+    assert t.drawn() == "turn-1 > go | turn-1 agent a running (turn-1 permission Run 1: yes | idle) | running turn-1"
+}
+
+test "what nothing here shows yet is refused at once (P13, P14, P15)" {
+    let t = ready()
+    for (method, answer) in [("elicitation/create", "reply 1 {\"action\":\"cancel\"}"), ("cursor/create_plan", "reply 1 cancelled"), ("x.ai/exit_plan_mode", "reply 1 cancelled"), ("fs/read_text_file", "refuse 1 \"Method not found\": fs/read_text_file")] {
+        assert t.say("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":{}}") == answer
+    }
+    assert t.s.waits.is_empty()
+}

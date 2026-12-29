@@ -1,0 +1,55 @@
+#!/usr/bin/expect -f
+# bridge.exp ROWS COLS COMMAND... : a terminal of its own for one app, and nothing else; window.ts, which alone can run it, does the rest.
+# In, a line each: `send HEX`, `size ROWS COLS`, `hold` (nobody reads the terminal any more), `read` (again), `close` (the terminal is gone), `watch` (say when the app is over).
+# Out, a line each, times in microseconds: `p PID`, `o TIME HEX` a piece of output, `s TIME` what was asked to be sent is, `c TIME` the terminal is closed, `x TIME WAIT` the app is over, and what `wait` says of it.
+# When its input ends the terminal is closed, and the app with it; one that outlives that by 25 s is killed, being ours: nobody has waited for it.
+log_user 0
+match_max 1000000
+remove_nulls 0
+proc us {} { clock microseconds }
+proc say {line} { puts $line; flush stdout }
+if {![info exists env(HOME)] || ![info exists env(CREW)] || $env(CREW) ne "$env(HOME)/made-by-window" || ![file exists $env(CREW)]} { puts stderr "bridge.exp: not a home of a run: use window.ts"; exit 9 }
+set stty_init "rows [lindex $argv 0] cols [lindex $argv 1]"
+eval spawn -noecho [lrange $argv 2 end]
+set app $spawn_id
+set pid [exp_pid]
+fconfigure $app -encoding binary -translation binary
+say "p $pid"
+set is_open 1
+proc heard {text} { binary scan $text H* hex; say "o [us] $hex" }
+proc listen {} { global app; expect_background -i $app -re {.+} { heard $expect_out(buffer) } eof {} }
+# What has ended has nobody who listens any more.
+proc deaf {} { global app; catch {expect_background -i $app} }
+proc shut {} { global app is_open; if {$is_open} { set is_open 0; deaf; catch {close -i $app}; say "c [us]" } }
+# Its number stays its own till `wait` is called, and this calls it only in `ended`, after which nothing is sent to it from here. Whoever else signals it goes by what the kernel tells of it, see `self` in window.ts.
+# It is over once `ps` says so. One that nobody has waited for is there till then, so an answer without it is a fault of `ps`, and no end.
+proc is_over {} { global pid; expr {![catch {exec /bin/ps -o stat= -p $pid} stat] && [string index [string trim $stat] 0] eq "Z"} }
+proc watch {} {
+  global app
+  if {![is_over]} { after 10 watch; return }
+  set at [us]
+  # What it wrote last may still be on its way.
+  after 100 [list ended $at]
+}
+proc ended {at} { global app; say "x $at [lrange [wait -i $app] 2 end]"; exit 0 }
+proc last {n} { global pid; if {[is_over]} { exit 1 }; if {$n == 0} { catch {exec /bin/kill -KILL $pid}; exit 1 }; after 100 [list last [expr {$n - 1}]] }
+proc told {} {
+  global app is_open spawn_out
+  if {[gets stdin line] < 0} {
+    if {[eof stdin]} { fileevent stdin readable {}; shut; last 250 }
+    return
+  }
+  switch [lindex $line 0] {
+    send { if {$is_open} { set at [us]; send -i $app -- [binary format H* [lindex $line 1]]; say "s $at" } }
+    size { stty rows [lindex $line 1] columns [lindex $line 2] < $spawn_out(slave,name) }
+    hold { deaf }
+    read { listen }
+    close { shut }
+    watch { watch }
+  }
+}
+trap { shut; last 250 } {SIGTERM SIGINT SIGHUP}
+fconfigure stdin -blocking 0
+fileevent stdin readable told
+listen
+vwait forever

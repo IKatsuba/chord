@@ -1,0 +1,1368 @@
+case 1
+  +1 -1 left 0
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"  false\n\t世 x"
+kept 0
+" " 1x
+" " 1x
+"  false\n\t世 x"
+case 2
+  +1 -1 left 1
+width 17
+"1   function      " 1x2d 1x 1x1 1x 8x11 6x
+"    greet(name) { " 4x 5x15 8x1 1x
+"2 -   return      " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 5x/6 1x
+"    \"hello \" +    " 4x/6 8x22/6 2x7/6 3x/6 1x
+"    name;         " 4x/6 5x7/6 8x/6 1x
+"2 +   return      " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 5x/5 1x
+"    `hello,       " 4x/5 7x22/5 6x/5 1x
+"    ${name}`;     " 4x/5 8x22/5 1x7/5 4x/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+kept 17
+"1   function      " 1x2d 1x 1x1 1x 8x11 1x1 5x
+"    greet(name) { " 4x 5x15 8x1 1x
+"2 -   return      " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 1x7/6 4x/6 1x
+"    \"hello \" +    " 4x/6 8x22/6 3x7/6 2x/6 1x
+"    name;         " 4x/6 5x7/6 8x/6 1x
+"2 +   return      " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 1x7/5 4x/5 1x
+"    `hello,       " 4x/5 8x22/5 5x/5 1x
+"    ${name}`;     " 4x/5 8x22/5 1x7/5 4x/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+width 28
+"1   function greet(name) {   " 1x2d 1x 1x1 1x 8x11 1x1 5x15 8x1 3x
+"2 -   return \"hello \" +      " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 1x7/6 8x22/6 2x7/6 5x/6 1x
+"    name;                    " 4x/6 5x7/6 19x/6 1x
+"2 +   return `hello,         " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 1x7/5 7x22/5 8x/5 1x
+"    ${name}`;                " 4x/5 8x22/5 1x7/5 15x/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+kept 28
+"1   function greet(name) {   " 1x2d 1x 1x1 1x 8x11 1x1 5x15 8x1 3x
+"2 -   return \"hello \" +      " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 1x7/6 8x22/6 3x7/6 4x/6 1x
+"    name;                    " 4x/6 5x7/6 19x/6 1x
+"2 +   return `hello,         " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 1x7/5 8x22/5 7x/5 1x
+"    ${name}`;                " 4x/5 8x22/5 1x7/5 15x/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+width 30
+"1   function greet(name) {     " 1x2d 1x 1x1 1x 8x11 1x1 5x15 8x1 5x
+"2 -   return \"hello \" + name;  " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 1x7/6 8x22/6 8x7/6 1x/6 1x
+"2 +   return `hello, ${name}`; " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 1x7/5 16x22/5 1x7/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+kept 30
+"1   function greet(name) {     " 1x2d 1x 1x1 1x 8x11 1x1 5x15 8x1 5x
+"2 -   return \"hello \" + name;  " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 6x21/6 1x7/6 8x22/6 8x7/6 1x/6 1x
+"2 +   return `hello, ${name}`; " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x21/5 1x7/5 16x22/5 1x7/5 1x
+"function greet(name) {\n  return \"hello \" + name;\n  return `hello, ${name}`;"
+case 3
+  +1 -1 left 0
+width 7
+"1 - a   " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+"    b   " 4x/6 1x7/6 2x/6 1x
+"1 + a   " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 2x/5 1x
+"    👩‍💻  " 4x/5 2x7/5 1x/5 1x
+"    界é " 4x/5 3x7/5 1x
+"a  b\na 👩‍💻\t界é "
+kept 7
+"1 - a   " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 1x
+"    b   " 4x/6 1x7/6 2x/6 1x
+"1 + a   " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x/5 1x
+"    👩‍💻  " 4x/5 3x7/5 1x
+"        " 4x/5 1x7/5 2x/5 1x
+"    界é " 4x/5 3x7/5 1x
+"        " 4x/5 1x7/5 2x/5 1x
+"a  b\na 👩‍💻\t界é "
+width 8
+"1 - a  b " 1x2/6d 1x/6 1x4/6 1x/6 4x7/6 1x
+"1 + a 👩‍💻 " 1x2/5d 1x/5 1x3/5 1x/5 4x7/5 1x
+"    界é  " 4x/5 3x7/5 1x/5 1x
+"a  b\na 👩‍💻\t界é "
+kept 8
+"1 - a  b " 1x2/6d 1x/6 1x4/6 1x/6 4x7/6 1x
+"1 + a 👩‍💻 " 1x2/5d 1x/5 1x3/5 1x/5 4x7/5 1x
+"         " 4x/5 2x7/5 2x/5 1x
+"    界é  " 4x/5 4x7/5 1x
+"a  b\na 👩‍💻\t界é "
+case 4
+  +1 -1 left 0
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"false\ntrue"
+kept 0
+" " 1x
+" " 1x
+"false\ntrue"
+width 1
+"5 " 1x2d 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"5 " 1x2d 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"false\ntrue"
+kept 1
+"5 " 1x2d 1x
+"5 " 1x2d 1x
+"false\ntrue"
+width 7
+"5 - f   " 1x2d 1x 1x4 1x 1x4 3x
+"    a   " 4x 1x4 3x
+"    l   " 4x 1x4 3x
+"    s   " 4x 1x4 3x
+"    e   " 4x 1x4 3x
+"5 + t   " 1x2d 1x 1x3 1x 1x3 3x
+"    r   " 4x 1x3 3x
+"    u   " 4x 1x3 3x
+"    e   " 4x 1x3 3x
+"false\ntrue"
+kept 7
+"5 - f   " 1x2d 1x 1x4 1x 1x4 3x
+"    a   " 4x 1x4 3x
+"    l   " 4x 1x4 3x
+"    s   " 4x 1x4 3x
+"    e   " 4x 1x4 3x
+"5 + t   " 1x2d 1x 1x3 1x 1x3 3x
+"    r   " 4x 1x3 3x
+"    u   " 4x 1x3 3x
+"    e   " 4x 1x3 3x
+"false\ntrue"
+width 9
+"5 - fal   " 1x2d 1x 1x4 1x 3x4 3x
+"    se    " 4x 2x4 4x
+"5 + tru   " 1x2d 1x 1x3 1x 3x3 3x
+"    e     " 4x 1x3 5x
+"false\ntrue"
+kept 9
+"5 - fal   " 1x2d 1x 1x4 1x 3x4 3x
+"    se    " 4x 2x4 4x
+"5 + tru   " 1x2d 1x 1x3 1x 3x3 3x
+"    e     " 4x 1x3 5x
+"false\ntrue"
+width 20
+"5 - false            " 1x2d 1x 1x4 1x 5x4 12x
+"5 + true             " 1x2d 1x 1x3 1x 4x3 13x
+"false\ntrue"
+kept 20
+"5 - false            " 1x2d 1x 1x4 1x 5x4 12x
+"5 + true             " 1x2d 1x 1x3 1x 4x3 13x
+"false\ntrue"
+width 80
+"5 - false                                                                        " 1x2d 1x 1x4 1x 5x4 72x
+"5 + true                                                                         " 1x2d 1x 1x3 1x 4x3 73x
+"false\ntrue"
+kept 80
+"5 - false                                                                        " 1x2d 1x 1x4 1x 5x4 72x
+"5 + true                                                                         " 1x2d 1x 1x3 1x 4x3 73x
+"false\ntrue"
+case 5
+  +2 -2 left 2
+width 4
+" 1 - " 2x2/6d 1x/6 1x4/6 1x
+" 1 + " 2x2/5d 1x/5 1x3/5 1x
+"     " 4x/5 1x
+" 2   " 2x2d 1x 1x1 1x
+"   … " 3x 1x2d 1x
+"12   " 2x2d 1x 1x1 1x
+"x\nxy\na\na"
+kept 4
+" 1 - " 2x2/6d 1x/6 1x4/6 1x
+" 1 + " 2x2/5d 1x/5 1x3/5 1x
+" 2   " 2x2d 1x 1x1 1x
+"   … " 3x 1x2d 1x
+"12   " 2x2d 1x 1x1 1x
+"x\nxy\na\na"
+width 8
+" 1 - x   " 2x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+" 1 + xy  " 2x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x/5 1x
+" 2   a   " 2x2d 1x 1x1 1x 1x1 3x
+"   …     " 3x 1x2d 5x
+"12   a   " 2x2d 1x 1x1 1x 1x1 3x
+"x\nxy\na\na"
+kept 8
+" 1 - x   " 2x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+" 1 + xy  " 2x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x/5 1x
+" 2   a   " 2x2d 1x 1x1 1x 1x1 3x
+"   …     " 3x 1x2d 5x
+"12   a   " 2x2d 1x 1x1 1x 1x1 3x
+"x\nxy\na\na"
+width 20
+" 1 - x               " 2x2/6d 1x/6 1x4/6 1x/6 1x7/6 14x/6 1x
+" 1 + xy              " 2x2/5d 1x/5 1x3/5 1x/5 2x7/5 13x/5 1x
+" 2   a               " 2x2d 1x 1x1 1x 1x1 15x
+"   …                 " 3x 1x2d 17x
+"12   a               " 2x2d 1x 1x1 1x 1x1 15x
+"x\nxy\na\na"
+kept 20
+" 1 - x               " 2x2/6d 1x/6 1x4/6 1x/6 1x7/6 14x/6 1x
+" 1 + xy              " 2x2/5d 1x/5 1x3/5 1x/5 2x7/5 13x/5 1x
+" 2   a               " 2x2d 1x 1x1 1x 1x1 15x
+"   …                 " 3x 1x2d 17x
+"12   a               " 2x2d 1x 1x1 1x 1x1 15x
+"x\nxy\na\na"
+case 6
+  +4 -2 left 0
+width 80
+"1                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"2 -     let word = another(word, 漢字, 'x');                                     " 1x2d 1x 1x4 1x 40x4 37x
+"3 - one two three four five six                                                  " 1x2d 1x 1x4 1x 27x4 50x
+"2                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"3 + ab                                                                           " 1x2d 1x 1x3 1x 2x3 75x
+"4 + 👨‍👩‍👧 é x                                                                       " 1x2d 1x 1x3 1x 6x3 71x
+"5 +   if a { return b }                                                          " 1x2d 1x 1x3 1x 19x3 58x
+"6 + ab                                                                           " 1x2d 1x 1x3 1x 2x3 75x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+kept 80
+"1                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"2 -     let word = another(word, 漢字, 'x');                                     " 1x2d 1x 1x4 1x 40x4 37x
+"3 - one two three four five six                                                  " 1x2d 1x 1x4 1x 27x4 50x
+"2                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"3 + ab                                                                           " 1x2d 1x 1x3 1x 2x3 75x
+"4 + 👨‍👩‍👧 é x                                                                       " 1x2d 1x 1x3 1x 6x3 71x
+"5 +   if a { return b }                                                          " 1x2d 1x 1x3 1x 21x3 56x
+"6 + ab                                                                           " 1x2d 1x 1x3 1x 2x3 75x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+width 13
+"1             " 1x2d 1x 1x1 1x 6x1 4x
+"2 -     let   " 1x2d 1x 1x4 1x 7x4 3x
+"    wor       " 4x 3x4 7x
+"    d =       " 4x 3x4 7x
+"    ano       " 4x 3x4 7x
+"    the       " 4x 3x4 7x
+"    r(w       " 4x 3x4 7x
+"    ord       " 4x 3x4 7x
+"    ,         " 4x 1x4 9x
+"    漢        " 4x 2x4 8x
+"    字,       " 4x 3x4 7x
+"    'x'       " 4x 3x4 7x
+"    );        " 4x 2x4 8x
+"3 - one two   " 1x2d 1x 1x4 1x 7x4 3x
+"    three     " 4x 5x4 5x
+"    four      " 4x 4x4 6x
+"    five      " 4x 4x4 6x
+"    six       " 4x 3x4 7x
+"2             " 1x2d 1x 1x1 1x 6x1 4x
+"3 + ab        " 1x2d 1x 1x3 1x 2x3 8x
+"4 + 👨‍👩‍👧 é x    " 1x2d 1x 1x3 1x 6x3 4x
+"5 +   if a    " 1x2d 1x 1x3 1x 6x3 4x
+"    { ret     " 4x 5x3 5x
+"    urn b     " 4x 5x3 5x
+"    }         " 4x 1x3 9x
+"6 + ab        " 1x2d 1x 1x3 1x 2x3 8x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+kept 13
+"1             " 1x2d 1x 1x1 1x 7x1 3x
+"              " 4x 1x1 9x
+"2 -     let   " 1x2d 1x 1x4 1x 7x4 3x
+"     word =   " 4x 7x4 3x
+"     anothe   " 4x 7x4 3x
+"    r(word,   " 4x 7x4 3x
+"     漢字,    " 4x 7x4 3x
+"    'x');     " 4x 5x4 5x
+"3 - one two   " 1x2d 1x 1x4 1x 7x4 3x
+"     three    " 4x 7x4 3x
+"    four      " 4x 5x4 5x
+"    five      " 4x 5x4 5x
+"    six       " 4x 3x4 7x
+"2             " 1x2d 1x 1x1 1x 7x1 3x
+"              " 4x 1x1 9x
+"3 + ab        " 1x2d 1x 1x3 1x 2x3 8x
+"4 + 👨‍👩‍👧 é x    " 1x2d 1x 1x3 1x 6x3 4x
+"5 +   if a    " 1x2d 1x 1x3 1x 7x3 3x
+"    {         " 4x 2x3 8x
+"    return    " 4x 7x3 3x
+"    b }       " 4x 5x3 5x
+"6 + ab        " 1x2d 1x 1x3 1x 2x3 8x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+width 1
+"1 " 1x2d 1x
+"2 " 1x2d 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"3 " 1x2d 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"2 " 1x2d 1x
+"3 " 1x2d 1x
+"  " 2x
+"4 " 1x2d 1x
+"  " 2x
+"  " 2x
+"5 " 1x2d 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"6 " 1x2d 1x
+"  " 2x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+kept 1
+"1 " 1x2d 1x
+"2 " 1x2d 1x
+"3 " 1x2d 1x
+"2 " 1x2d 1x
+"3 " 1x2d 1x
+"4 " 1x2d 1x
+"5 " 1x2d 1x
+"6 " 1x2d 1x
+"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \nab\n👨‍👩‍👧 é x\n\tif a { return b }  \nab"
+case 7
+  +1 -1 left 0
+width 20
+"5 -   false          " 1x2/6d 1x/6 1x4/6 1x/6 7x24/6 9x/6 1x
+"5 +   🇪🇸 x           " 1x2/5d 1x/5 1x3/5 1x/5 6x24/5 10x/5 1x
+"  false\n\t🇪🇸 x"
+kept 20
+"5 -   false          " 1x2/6d 1x/6 1x4/6 1x/6 7x24/6 9x/6 1x
+"5 +   🇪🇸 x           " 1x2/5d 1x/5 1x3/5 1x/5 6x24/5 10x/5 1x
+"  false\n\t🇪🇸 x"
+case 8
+  +2 -0 left 0
+width 80
+"1                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"2 + wwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                               " 1x2/5d 1x/5 1x3/5 1x/5 30x7/5 46x/5 1x
+"3 +   x                                                                          " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 73x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+kept 80
+"1                                                                                " 1x2d 1x 1x1 1x 8x1 69x
+"2 + wwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                               " 1x2/5d 1x/5 1x3/5 1x/5 30x7/5 46x/5 1x
+"3 +   x                                                                          " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 73x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+width 13
+"1             " 1x2d 1x 1x1 1x 6x1 4x
+"2 + wwwwwww   " 1x2/5d 1x/5 1x3/5 1x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    ww        " 4x/5 2x7/5 7x/5 1x
+"3 +   x       " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 6x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+kept 13
+"1             " 1x2d 1x 1x1 1x 7x1 3x
+"              " 4x 1x1 9x
+"2 + wwwwwww   " 1x2/5d 1x/5 1x3/5 1x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    wwwwwww   " 4x/5 7x7/5 2x/5 1x
+"    ww        " 4x/5 2x7/5 7x/5 1x
+"3 +   x       " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 6x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+width 9
+"1         " 1x2d 1x 1x1 1x 2x1 4x
+"2 + www   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"3 +   x   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+kept 9
+"1         " 1x2d 1x 1x1 1x 3x1 3x
+"          " 4x 3x1 3x
+"          " 4x 2x1 4x
+"2 + www   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"    www   " 4x/5 3x7/5 2x/5 1x
+"3 +   x   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x"
+case 9
+  +0 -2 left 2
+width 80
+"1   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"+ added"
+kept 80
+"1   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"+ added"
+width 13
+"1   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"+ added"
+kept 13
+"1   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"+ added"
+width 6
+"1   +  " 1x2d 1x 1x1 1x 1x1 2x
+"    ad " 4x 2x1 1x
+"    de " 4x 2x1 1x
+"    d  " 4x 1x1 2x
+"+ added"
+kept 6
+"1   +  " 1x2d 1x 1x1 1x 2x1 1x
+"    ad " 4x 2x1 1x
+"    de " 4x 2x1 1x
+"    d  " 4x 1x1 2x
+"+ added"
+case 10
+  +1 -0 left 0
+width 0
+" " 1x
+""
+kept 0
+" " 1x
+""
+width 5
+"1 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+""
+kept 5
+"1 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+""
+width 12
+"1 +          " 1x2/5d 1x/5 1x3/5 9x/5 1x
+""
+kept 12
+"1 +          " 1x2/5d 1x/5 1x3/5 9x/5 1x
+""
+case 11
+  +1 -1 left 0
+width 5
+"5 - f " 1x2d 1x 1x4 1x 1x4 1x
+"    a " 4x 1x4 1x
+"    l " 4x 1x4 1x
+"    s " 4x 1x4 1x
+"    e " 4x 1x4 1x
+"5 + r " 1x2d 1x 1x3 1x 1x3 1x
+"    e " 4x 1x3 1x
+"    d " 4x 1x3 1x
+"    x " 4x 1x3 1x
+"  false\n\tred x"
+kept 5
+"5 -   " 1x2d 1x 1x4 3x
+"5 +   " 1x2d 1x 1x3 3x
+"  false\n\tred x"
+case 12
+  +1 -1 left 0
+width 7
+"5 -   f " 1x2d 1x 1x4 1x 3x4 1x
+"    a   " 4x 1x4 3x
+"    l   " 4x 1x4 3x
+"    s   " 4x 1x4 3x
+"    e   " 4x 1x4 3x
+"5 +     " 1x2d 1x 1x3 1x 3x3 1x
+"    x   " 4x 1x3 3x
+"  false\n\t👩‍💻 x"
+kept 7
+"5 -   f " 1x2d 1x 1x4 1x 3x4 1x
+"    als " 4x 3x4 1x
+"    e   " 4x 1x4 3x
+"5 +     " 1x2d 1x 1x3 1x 2x3 2x
+"    👩‍💻  " 4x 3x3 1x
+"    x   " 4x 1x3 3x
+"  false\n\t👩‍💻 x"
+case 13
+  +1 -1 left 0
+width 120
+"5 -   false                                                                                                              " 1x2/6d 1x/6 1x4/6 1x/6 7x24/6 109x/6 1x
+"5 +   ❤️ x                                                                                                               " 1x2/5d 1x/5 1x3/5 1x/5 6x24/5 110x/5 1x
+"  false\n\t❤️ x"
+kept 120
+"5 -   false                                                                                                              " 1x2/6d 1x/6 1x4/6 1x/6 7x24/6 109x/6 1x
+"5 +   ❤️ x                                                                                                               " 1x2/5d 1x/5 1x3/5 1x/5 6x24/5 110x/5 1x
+"  false\n\t❤️ x"
+case 14
+  +2 -0 left 1
+width 40
+"1 + + added                              " 1x2d 1x 1x3 1x 7x3 30x
+"+ added"
+kept 40
+"1 + + added                              " 1x2d 1x 1x3 1x 7x3 30x
+"+ added"
+width 13
+"1 + + added   " 1x2d 1x 1x3 1x 7x3 3x
+"+ added"
+kept 13
+"1 + + added   " 1x2d 1x 1x3 1x 7x3 3x
+"+ added"
+width 9
+"1 + +     " 1x2d 1x 1x3 1x 1x3 5x
+"    add   " 4x 3x3 3x
+"    ed    " 4x 2x3 4x
+"+ added"
+kept 9
+"1 + + a   " 1x2d 1x 1x3 1x 3x3 3x
+"    dde   " 4x 3x3 3x
+"    d     " 4x 1x3 5x
+"+ added"
+case 15
+  +8 -3 left 14
+width 40
+"1 +   x                                  " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 33x/5 1x
+"2 + wwwwwwwwwwwwwwwwwwwwwwwwwwwwww       " 1x2/5d 1x/5 1x3/5 1x/5 30x7/5 6x/5 1x
+"3   red text                             " 1x2d 1x 1x1 1x 8x1 29x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+kept 40
+"1 +   x                                  " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 33x/5 1x
+"2 + wwwwwwwwwwwwwwwwwwwwwwwwwwwwww       " 1x2/5d 1x/5 1x3/5 1x/5 30x7/5 6x/5 1x
+"3   red text                             " 1x2d 1x 1x1 1x 8x1 29x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+width 13
+"1 +   x       " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 6x/5 1x
+"2 + wwwwwwwww " 1x2/5d 1x/5 1x3/5 1x/5 9x7/5 1x
+"    wwwwwwwww " 4x/5 9x7/5 1x
+"    wwwwwwwww " 4x/5 9x7/5 1x
+"    www       " 4x/5 3x7/5 6x/5 1x
+"3   red text  " 1x2d 1x 1x1 1x 8x1 2x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+kept 13
+"1 +   x       " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 6x/5 1x
+"2 + wwwwwwwww " 1x2/5d 1x/5 1x3/5 1x/5 9x7/5 1x
+"    wwwwwwwww " 4x/5 9x7/5 1x
+"    wwwwwwwww " 4x/5 9x7/5 1x
+"    www       " 4x/5 3x7/5 6x/5 1x
+"3   red text  " 1x2d 1x 1x1 1x 8x1 2x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+width 7
+"1 +   x " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 1x
+"2 + www " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"3   red " 1x2d 1x 1x1 1x 3x1 1x
+"    tex " 4x 3x1 1x
+"    t   " 4x 1x1 3x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+kept 7
+"1 +   x " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 1x
+"2 + www " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"    www " 4x/5 3x7/5 1x
+"3   red " 1x2d 1x 1x1 1x 3x1 1x
+"     te " 4x 3x1 1x
+"    xt  " 4x 2x1 2x
+"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nred text"
+case 16
+  +1 -1 left 0
+width 20
+"5 -   false          " 1x2d 1x 1x4 1x 7x4 10x
+"5 +    x             " 1x2d 1x 1x3 1x 4x3 13x
+"  false\n\t x"
+kept 20
+"5 -   false          " 1x2d 1x 1x4 1x 7x4 10x
+"5 +    x             " 1x2d 1x 1x3 1x 4x3 13x
+"  false\n\t x"
+case 17
+  +3 -2 left 0
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"a\nb\n§\n👩‍💻\n"
+kept 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"a\nb\n§\n👩‍💻\n"
+width 1
+"1 " 1x2/6d 1x
+"2 " 1x2/6d 1x
+"1 " 1x2/5d 1x
+"2 " 1x2/5d 1x
+"3 " 1x2/5d 1x
+"a\nb\n§\n👩‍💻\n"
+kept 1
+"1 " 1x2/6d 1x
+"2 " 1x2/6d 1x
+"1 " 1x2/5d 1x
+"2 " 1x2/5d 1x
+"3 " 1x2/5d 1x
+"a\nb\n§\n👩‍💻\n"
+width 2
+"1  " 1x2/6d 1x/6 1x
+"2  " 1x2/6d 1x/6 1x
+"1  " 1x2/5d 1x/5 1x
+"2  " 1x2/5d 1x/5 1x
+"3  " 1x2/5d 1x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 2
+"1  " 1x2/6d 1x/6 1x
+"2  " 1x2/6d 1x/6 1x
+"1  " 1x2/5d 1x/5 1x
+"2  " 1x2/5d 1x/5 1x
+"3  " 1x2/5d 1x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 3
+"1 - " 1x2/6d 1x/6 1x4/6 1x
+"2 - " 1x2/6d 1x/6 1x4/6 1x
+"1 + " 1x2/5d 1x/5 1x3/5 1x
+"2 + " 1x2/5d 1x/5 1x3/5 1x
+"3 + " 1x2/5d 1x/5 1x3/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 3
+"1 - " 1x2/6d 1x/6 1x4/6 1x
+"2 - " 1x2/6d 1x/6 1x4/6 1x
+"1 + " 1x2/5d 1x/5 1x3/5 1x
+"2 + " 1x2/5d 1x/5 1x3/5 1x
+"3 + " 1x2/5d 1x/5 1x3/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 4
+"1 -  " 1x2/6d 1x/6 1x4/6 1x/6 1x
+"2 -  " 1x2/6d 1x/6 1x4/6 1x/6 1x
+"1 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"2 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"3 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 4
+"1 -  " 1x2/6d 1x/6 1x4/6 1x/6 1x
+"2 -  " 1x2/6d 1x/6 1x4/6 1x/6 1x
+"1 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"2 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"3 +  " 1x2/5d 1x/5 1x3/5 1x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 5
+"1 - a " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 1x
+"2 - b " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 1x
+"1 + § " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x
+"2 +   " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x
+"3 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 5
+"1 -   " 1x2/6d 1x/6 1x4/6 2x/6 1x
+"2 -   " 1x2/6d 1x/6 1x4/6 2x/6 1x
+"1 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+"2 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+"3 +   " 1x2/5d 1x/5 1x3/5 2x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 6
+"1 - a  " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 1x/6 1x
+"2 - b  " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 1x/6 1x
+"1 + §  " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x/5 1x
+"2 + 👩‍💻 " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x
+"3 +    " 1x2/5d 1x/5 1x3/5 3x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 6
+"1 -    " 1x2/6d 1x/6 1x4/6 3x/6 1x
+"2 -    " 1x2/6d 1x/6 1x4/6 3x/6 1x
+"1 +    " 1x2/5d 1x/5 1x3/5 3x/5 1x
+"2 +    " 1x2/5d 1x/5 1x3/5 3x/5 1x
+"3 +    " 1x2/5d 1x/5 1x3/5 3x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 7
+"1 - a   " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+"2 - b   " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+"1 + §   " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 2x/5 1x
+"2 + 👩‍💻  " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x/5 1x
+"3 +     " 1x2/5d 1x/5 1x3/5 4x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 7
+"1 - a   " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+"2 - b   " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 2x/6 1x
+"1 + §   " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 2x/5 1x
+"2 + 👩‍💻  " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 1x/5 1x
+"3 +     " 1x2/5d 1x/5 1x3/5 4x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 8
+"1 - a    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 3x/6 1x
+"2 - b    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 3x/6 1x
+"1 + §    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 3x/5 1x
+"2 + 👩‍💻   " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 2x/5 1x
+"3 +      " 1x2/5d 1x/5 1x3/5 5x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 8
+"1 - a    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 3x/6 1x
+"2 - b    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 3x/6 1x
+"1 + §    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 3x/5 1x
+"2 + 👩‍💻   " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 2x/5 1x
+"3 +      " 1x2/5d 1x/5 1x3/5 5x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 9
+"1 - a     " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 4x/6 1x
+"2 - b     " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 4x/6 1x
+"1 + §     " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 4x/5 1x
+"2 + 👩‍💻    " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 3x/5 1x
+"3 +       " 1x2/5d 1x/5 1x3/5 6x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 9
+"1 - a     " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 4x/6 1x
+"2 - b     " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 4x/6 1x
+"1 + §     " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 4x/5 1x
+"2 + 👩‍💻    " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 3x/5 1x
+"3 +       " 1x2/5d 1x/5 1x3/5 6x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 10
+"1 - a      " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 5x/6 1x
+"2 - b      " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 5x/6 1x
+"1 + §      " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 5x/5 1x
+"2 + 👩‍💻     " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 4x/5 1x
+"3 +        " 1x2/5d 1x/5 1x3/5 7x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 10
+"1 - a      " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 5x/6 1x
+"2 - b      " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 5x/6 1x
+"1 + §      " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 5x/5 1x
+"2 + 👩‍💻     " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 4x/5 1x
+"3 +        " 1x2/5d 1x/5 1x3/5 7x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 11
+"1 - a       " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 6x/6 1x
+"2 - b       " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 6x/6 1x
+"1 + §       " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 6x/5 1x
+"2 + 👩‍💻      " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 5x/5 1x
+"3 +         " 1x2/5d 1x/5 1x3/5 8x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 11
+"1 - a       " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 6x/6 1x
+"2 - b       " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 6x/6 1x
+"1 + §       " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 6x/5 1x
+"2 + 👩‍💻      " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 5x/5 1x
+"3 +         " 1x2/5d 1x/5 1x3/5 8x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 12
+"1 - a        " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 7x/6 1x
+"2 - b        " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 7x/6 1x
+"1 + §        " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 7x/5 1x
+"2 + 👩‍💻       " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x/5 1x
+"3 +          " 1x2/5d 1x/5 1x3/5 9x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 12
+"1 - a        " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 7x/6 1x
+"2 - b        " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 7x/6 1x
+"1 + §        " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 7x/5 1x
+"2 + 👩‍💻       " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x/5 1x
+"3 +          " 1x2/5d 1x/5 1x3/5 9x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 18
+"1 - a              " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 13x/6 1x
+"2 - b              " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 13x/6 1x
+"1 + §              " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 13x/5 1x
+"2 + 👩‍💻             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 12x/5 1x
+"3 +                " 1x2/5d 1x/5 1x3/5 15x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 18
+"1 - a              " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 13x/6 1x
+"2 - b              " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 13x/6 1x
+"1 + §              " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 13x/5 1x
+"2 + 👩‍💻             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 12x/5 1x
+"3 +                " 1x2/5d 1x/5 1x3/5 15x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 80
+"1 - a                                                                            " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 75x/6 1x
+"2 - b                                                                            " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 75x/6 1x
+"1 + §                                                                            " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 75x/5 1x
+"2 + 👩‍💻                                                                           " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 74x/5 1x
+"3 +                                                                              " 1x2/5d 1x/5 1x3/5 77x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 80
+"1 - a                                                                            " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 75x/6 1x
+"2 - b                                                                            " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 75x/6 1x
+"1 + §                                                                            " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 75x/5 1x
+"2 + 👩‍💻                                                                           " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 74x/5 1x
+"3 +                                                                              " 1x2/5d 1x/5 1x3/5 77x/5 1x
+"a\nb\n§\n👩‍💻\n"
+width 120
+"1 - a                                                                                                                    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 115x/6 1x
+"2 - b                                                                                                                    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 115x/6 1x
+"1 + §                                                                                                                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 115x/5 1x
+"2 + 👩‍💻                                                                                                                   " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 114x/5 1x
+"3 +                                                                                                                      " 1x2/5d 1x/5 1x3/5 117x/5 1x
+"a\nb\n§\n👩‍💻\n"
+kept 120
+"1 - a                                                                                                                    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 115x/6 1x
+"2 - b                                                                                                                    " 1x2/6d 1x/6 1x4/6 1x/6 1x7/6 115x/6 1x
+"1 + §                                                                                                                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 115x/5 1x
+"2 + 👩‍💻                                                                                                                   " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 114x/5 1x
+"3 +                                                                                                                      " 1x2/5d 1x/5 1x3/5 117x/5 1x
+"a\nb\n§\n👩‍💻\n"
+case 18
+  +2 -2 left 0
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+"a\nb\n  1\t👋🏽\n\t2"
+width 1
+"1 " 1x2d 1x
+"2 " 1x2d 1x
+"1 " 1x2d 1x
+"  " 2x
+"2 " 1x2d 1x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 1
+"1 " 1x2d 1x
+"2 " 1x2d 1x
+"1 " 1x2d 1x
+"2 " 1x2d 1x
+"a\nb\n  1\t👋🏽\n\t2"
+width 2
+"1  " 1x2d 2x
+"2  " 1x2d 2x
+"1  " 1x2d 2x
+"   " 3x
+"2  " 1x2d 2x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 2
+"1  " 1x2d 2x
+"2  " 1x2d 2x
+"1  " 1x2d 2x
+"2  " 1x2d 2x
+"a\nb\n  1\t👋🏽\n\t2"
+width 3
+"1 - " 1x2d 1x 1x4 1x
+"2 - " 1x2d 1x 1x4 1x
+"1 + " 1x2d 1x 1x3 1x
+"    " 4x
+"2 + " 1x2d 1x 1x3 1x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 3
+"1 - " 1x2d 1x 1x4 1x
+"2 - " 1x2d 1x 1x4 1x
+"1 + " 1x2d 1x 1x3 1x
+"2 + " 1x2d 1x 1x3 1x
+"a\nb\n  1\t👋🏽\n\t2"
+width 4
+"1 -  " 1x2d 1x 1x4 2x
+"2 -  " 1x2d 1x 1x4 2x
+"1 +  " 1x2d 1x 1x3 2x
+"     " 5x
+"2 +  " 1x2d 1x 1x3 2x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 4
+"1 -  " 1x2d 1x 1x4 2x
+"2 -  " 1x2d 1x 1x4 2x
+"1 +  " 1x2d 1x 1x3 2x
+"2 +  " 1x2d 1x 1x3 2x
+"a\nb\n  1\t👋🏽\n\t2"
+width 5
+"1 - a " 1x2d 1x 1x4 1x 1x4 1x
+"2 - b " 1x2d 1x 1x4 1x 1x4 1x
+"1 + 1 " 1x2d 1x 1x3 1x 1x3 1x
+"      " 4x 1x3 1x
+"2 + 2 " 1x2d 1x 1x3 1x 1x3 1x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 5
+"1 -   " 1x2d 1x 1x4 3x
+"2 -   " 1x2d 1x 1x4 3x
+"1 +   " 1x2d 1x 1x3 3x
+"2 +   " 1x2d 1x 1x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+width 6
+"1 - a  " 1x2d 1x 1x4 1x 1x4 2x
+"2 - b  " 1x2d 1x 1x4 1x 1x4 2x
+"1 + 1  " 1x2d 1x 1x3 1x 1x3 2x
+"    👋🏽 " 4x 2x3 1x
+"2 + 2  " 1x2d 1x 1x3 1x 1x3 2x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 6
+"1 -    " 1x2d 1x 1x4 4x
+"2 -    " 1x2d 1x 1x4 4x
+"1 +    " 1x2d 1x 1x3 4x
+"2 +    " 1x2d 1x 1x3 4x
+"a\nb\n  1\t👋🏽\n\t2"
+width 7
+"1 - a   " 1x2d 1x 1x4 1x 1x4 3x
+"2 - b   " 1x2d 1x 1x4 1x 1x4 3x
+"1 + 1   " 1x2d 1x 1x3 1x 1x3 3x
+"    👋🏽  " 4x 2x3 2x
+"2 + 2   " 1x2d 1x 1x3 1x 1x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 7
+"1 - a   " 1x2d 1x 1x4 1x 1x4 3x
+"2 - b   " 1x2d 1x 1x4 1x 1x4 3x
+"1 +     " 1x2d 1x 1x3 1x 1x3 3x
+"        " 4x 1x3 3x
+"    1   " 4x 1x3 3x
+"        " 4x 1x3 3x
+"        " 4x 1x3 3x
+"    👋🏽  " 4x 2x3 2x
+"2 +     " 1x2d 1x 1x3 1x 1x3 3x
+"        " 4x 1x3 3x
+"    2   " 4x 1x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+width 8
+"1 - a    " 1x2d 1x 1x4 1x 1x4 4x
+"2 - b    " 1x2d 1x 1x4 1x 1x4 4x
+"1 +  1   " 1x2d 1x 1x3 1x 2x3 3x
+"    👋🏽   " 4x 2x3 3x
+"2 +  2   " 1x2d 1x 1x3 1x 2x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 8
+"1 - a    " 1x2d 1x 1x4 1x 1x4 4x
+"2 - b    " 1x2d 1x 1x4 1x 1x4 4x
+"1 +      " 1x2d 1x 1x3 1x 2x3 3x
+"    1    " 4x 2x3 3x
+"         " 4x 1x3 4x
+"    👋🏽   " 4x 2x3 3x
+"2 +      " 1x2d 1x 1x3 1x 2x3 3x
+"    2    " 4x 1x3 4x
+"a\nb\n  1\t👋🏽\n\t2"
+width 9
+"1 - a     " 1x2d 1x 1x4 1x 1x4 5x
+"2 - b     " 1x2d 1x 1x4 1x 1x4 5x
+"1 +   1   " 1x2d 1x 1x3 1x 3x3 3x
+"    👋🏽    " 4x 2x3 4x
+"2 +   2   " 1x2d 1x 1x3 1x 3x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 9
+"1 - a     " 1x2d 1x 1x4 1x 1x4 5x
+"2 - b     " 1x2d 1x 1x4 1x 1x4 5x
+"1 +   1   " 1x2d 1x 1x3 1x 3x3 3x
+"          " 4x 2x3 4x
+"    👋🏽    " 4x 2x3 4x
+"2 +   2   " 1x2d 1x 1x3 1x 3x3 3x
+"a\nb\n  1\t👋🏽\n\t2"
+width 10
+"1 - a      " 1x2d 1x 1x4 1x 1x4 6x
+"2 - b      " 1x2d 1x 1x4 1x 1x4 6x
+"1 +   1    " 1x2d 1x 1x3 1x 3x3 4x
+"    👋🏽     " 4x 2x3 5x
+"2 +   2    " 1x2d 1x 1x3 1x 3x3 4x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 10
+"1 - a      " 1x2d 1x 1x4 1x 1x4 6x
+"2 - b      " 1x2d 1x 1x4 1x 1x4 6x
+"1 +   1    " 1x2d 1x 1x3 1x 4x3 3x
+"     👋🏽    " 4x 3x3 4x
+"2 +   2    " 1x2d 1x 1x3 1x 3x3 4x
+"a\nb\n  1\t👋🏽\n\t2"
+width 11
+"1 - a       " 1x2d 1x 1x4 1x 1x4 7x
+"2 - b       " 1x2d 1x 1x4 1x 1x4 7x
+"1 +   1     " 1x2d 1x 1x3 1x 3x3 5x
+"    👋🏽      " 4x 2x3 6x
+"2 +   2     " 1x2d 1x 1x3 1x 3x3 5x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 11
+"1 - a       " 1x2d 1x 1x4 1x 1x4 7x
+"2 - b       " 1x2d 1x 1x4 1x 1x4 7x
+"1 +   1     " 1x2d 1x 1x3 1x 5x3 3x
+"    👋🏽      " 4x 2x3 6x
+"2 +   2     " 1x2d 1x 1x3 1x 3x3 5x
+"a\nb\n  1\t👋🏽\n\t2"
+width 12
+"1 - a        " 1x2d 1x 1x4 1x 1x4 8x
+"2 - b        " 1x2d 1x 1x4 1x 1x4 8x
+"1 +   1      " 1x2d 1x 1x3 1x 3x3 6x
+"    👋🏽       " 4x 2x3 7x
+"2 +   2      " 1x2d 1x 1x3 1x 3x3 6x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 12
+"1 - a        " 1x2d 1x 1x4 1x 1x4 8x
+"2 - b        " 1x2d 1x 1x4 1x 1x4 8x
+"1 +   1      " 1x2d 1x 1x3 1x 5x3 4x
+"    👋🏽       " 4x 2x3 7x
+"2 +   2      " 1x2d 1x 1x3 1x 3x3 6x
+"a\nb\n  1\t👋🏽\n\t2"
+width 18
+"1 - a              " 1x2d 1x 1x4 1x 1x4 14x
+"2 - b              " 1x2d 1x 1x4 1x 1x4 14x
+"1 +   1  👋🏽        " 1x2d 1x 1x3 1x 7x3 8x
+"2 +   2            " 1x2d 1x 1x3 1x 3x3 12x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 18
+"1 - a              " 1x2d 1x 1x4 1x 1x4 14x
+"2 - b              " 1x2d 1x 1x4 1x 1x4 14x
+"1 +   1  👋🏽        " 1x2d 1x 1x3 1x 7x3 8x
+"2 +   2            " 1x2d 1x 1x3 1x 3x3 12x
+"a\nb\n  1\t👋🏽\n\t2"
+width 80
+"1 - a                                                                            " 1x2d 1x 1x4 1x 1x4 76x
+"2 - b                                                                            " 1x2d 1x 1x4 1x 1x4 76x
+"1 +   1  👋🏽                                                                      " 1x2d 1x 1x3 1x 7x3 70x
+"2 +   2                                                                          " 1x2d 1x 1x3 1x 3x3 74x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 80
+"1 - a                                                                            " 1x2d 1x 1x4 1x 1x4 76x
+"2 - b                                                                            " 1x2d 1x 1x4 1x 1x4 76x
+"1 +   1  👋🏽                                                                      " 1x2d 1x 1x3 1x 7x3 70x
+"2 +   2                                                                          " 1x2d 1x 1x3 1x 3x3 74x
+"a\nb\n  1\t👋🏽\n\t2"
+width 120
+"1 - a                                                                                                                    " 1x2d 1x 1x4 1x 1x4 116x
+"2 - b                                                                                                                    " 1x2d 1x 1x4 1x 1x4 116x
+"1 +   1  👋🏽                                                                                                              " 1x2d 1x 1x3 1x 7x3 110x
+"2 +   2                                                                                                                  " 1x2d 1x 1x3 1x 3x3 114x
+"a\nb\n  1\t👋🏽\n\t2"
+kept 120
+"1 - a                                                                                                                    " 1x2d 1x 1x4 1x 1x4 116x
+"2 - b                                                                                                                    " 1x2d 1x 1x4 1x 1x4 116x
+"1 +   1  👋🏽                                                                                                              " 1x2d 1x 1x3 1x 7x3 110x
+"2 +   2                                                                                                                  " 1x2d 1x 1x3 1x 3x3 114x
+"a\nb\n  1\t👋🏽\n\t2"
+case 19
+  +2 -5 left 0
+width 80
+"1   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"2                                                                                " 1x2d 1x 1x1 78x
+"3 -  same                                                                        " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 71x/6 1x
+"3 + --- a/x                                                                      " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 69x/5 1x
+"4 + --- a/x                                                                      " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 69x/5 1x
+"5   - gone                                                                       " 1x2d 1x 1x1 1x 6x1 71x
+"6   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"6 - + added                                                                      " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 69x/6 1x
+"7 -  same                                                                        " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 71x/6 1x
+"8 - - gone                                                                       " 1x2/6d 1x/6 1x4/6 1x/6 6x7/6 70x/6 1x
+"9 - + added                                                                      " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 69x/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+kept 80
+"1   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"2                                                                                " 1x2d 1x 1x1 78x
+"3 -  same                                                                        " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 71x/6 1x
+"3 + --- a/x                                                                      " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 69x/5 1x
+"4 + --- a/x                                                                      " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 69x/5 1x
+"5   - gone                                                                       " 1x2d 1x 1x1 1x 6x1 71x
+"6   + added                                                                      " 1x2d 1x 1x1 1x 7x1 70x
+"6 - + added                                                                      " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 69x/6 1x
+"7 -  same                                                                        " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 71x/6 1x
+"8 - - gone                                                                       " 1x2/6d 1x/6 1x4/6 1x/6 6x7/6 70x/6 1x
+"9 - + added                                                                      " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 69x/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+width 13
+"1   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"2             " 1x2d 1x 1x1 11x
+"3 -  same     " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 4x/6 1x
+"3 + --- a/x   " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 2x/5 1x
+"4 + --- a/x   " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 2x/5 1x
+"5   - gone    " 1x2d 1x 1x1 1x 6x1 4x
+"6   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"6 - + added   " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 2x/6 1x
+"7 -  same     " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 4x/6 1x
+"8 - - gone    " 1x2/6d 1x/6 1x4/6 1x/6 6x7/6 3x/6 1x
+"9 - + added   " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 2x/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+kept 13
+"1   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"2             " 1x2d 1x 1x1 11x
+"3 -  same     " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 4x/6 1x
+"3 + --- a/x   " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 2x/5 1x
+"4 + --- a/x   " 1x2/5d 1x/5 1x3/5 1x/5 7x24/5 2x/5 1x
+"5   - gone    " 1x2d 1x 1x1 1x 6x1 4x
+"6   + added   " 1x2d 1x 1x1 1x 7x1 3x
+"6 - + added   " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 2x/6 1x
+"7 -  same     " 1x2/6d 1x/6 1x4/6 1x/6 5x7/6 4x/6 1x
+"8 - - gone    " 1x2/6d 1x/6 1x4/6 1x/6 6x7/6 3x/6 1x
+"9 - + added   " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 2x/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+width 3
+"1   " 1x2d 1x 1x1 1x
+"    " 4x
+"    " 4x
+"    " 4x
+"    " 4x
+"    " 4x
+"2   " 1x2d 1x 1x1 1x
+"3 - " 1x2/6d 1x/6 1x4/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"3 + " 1x2/5d 1x/5 1x3/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"4 + " 1x2/5d 1x/5 1x3/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"    " 3x/5 1x
+"5   " 1x2d 1x 1x1 1x
+"    " 4x
+"    " 4x
+"    " 4x
+"    " 4x
+"6   " 1x2d 1x 1x1 1x
+"    " 4x
+"    " 4x
+"    " 4x
+"    " 4x
+"    " 4x
+"6 - " 1x2/6d 1x/6 1x4/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"7 - " 1x2/6d 1x/6 1x4/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"8 - " 1x2/6d 1x/6 1x4/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"9 - " 1x2/6d 1x/6 1x4/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"    " 3x/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+kept 3
+"1   " 1x2d 1x 1x1 1x
+"2   " 1x2d 1x 1x1 1x
+"3 - " 1x2/6d 1x/6 1x4/6 1x
+"3 + " 1x2/5d 1x/5 1x3/5 1x
+"4 + " 1x2/5d 1x/5 1x3/5 1x
+"5   " 1x2d 1x 1x1 1x
+"6   " 1x2d 1x 1x1 1x
+"6 - " 1x2/6d 1x/6 1x4/6 1x
+"7 - " 1x2/6d 1x/6 1x4/6 1x
+"8 - " 1x2/6d 1x/6 1x4/6 1x
+"9 - " 1x2/6d 1x/6 1x4/6 1x
+"+ added\n\n same\n--- a/x\n--- a/x\n- gone\n+ added\n+ added\n same\n- gone\n+ added"
+case 20
+  +2 -0 left 0
+width 40
+"1 +   // why                             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x24/5 28x/5 1x
+"2 + x                                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 35x/5 1x
+"3   /* a                                 " 1x2d 1x 1x1 1x 4x14 33x
+"  // why\nx\n/* a"
+kept 40
+"1 +   // why                             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x24/5 28x/5 1x
+"2 + x                                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 35x/5 1x
+"3   /* a                                 " 1x2d 1x 1x1 1x 4x14 33x
+"  // why\nx\n/* a"
+width 24
+"1 +   // why             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x24/5 12x/5 1x
+"2 + x                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 19x/5 1x
+"3   /* a                 " 1x2d 1x 1x1 1x 4x14 17x
+"  // why\nx\n/* a"
+kept 24
+"1 +   // why             " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 6x24/5 12x/5 1x
+"2 + x                    " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 19x/5 1x
+"3   /* a                 " 1x2d 1x 1x1 1x 4x14 17x
+"  // why\nx\n/* a"
+width 5
+"1 + / " 1x2/5d 1x/5 1x3/5 1x/5 1x24/5 1x
+"    / " 4x/5 1x24/5 1x
+"    w " 4x/5 1x24/5 1x
+"    h " 4x/5 1x24/5 1x
+"    y " 4x/5 1x24/5 1x
+"2 + x " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x
+"3   / " 1x2d 1x 1x1 1x 1x14 1x
+"    * " 4x 1x14 1x
+"    a " 4x 1x14 1x
+"  // why\nx\n/* a"
+kept 5
+"1 +   " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x
+"      " 4x/5 1x7/5 1x
+"    / " 4x/5 1x24/5 1x
+"    / " 4x/5 1x24/5 1x
+"      " 4x/5 1x24/5 1x
+"    w " 4x/5 1x24/5 1x
+"    h " 4x/5 1x24/5 1x
+"    y " 4x/5 1x24/5 1x
+"2 + x " 1x2/5d 1x/5 1x3/5 1x/5 1x7/5 1x
+"3   / " 1x2d 1x 1x1 1x 1x14 1x
+"    * " 4x 1x14 1x
+"      " 4x 1x14 1x
+"    a " 4x 1x14 1x
+"  // why\nx\n/* a"
+case 21
+  +3 -3 left 0
+width 80
+"1 -                                                                              " 1x2/6d 1x/6 1x4/6 1x/6 8x7/6 68x/6 1x
+"1     x                                                                          " 1x2d 1x 1x1 1x 3x1 74x
+"3 -   x                                                                          " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 73x/6 1x
+"2   ab                                                                           " 1x2d 1x 1x1 1x 2x1 75x
+"5 -   x                                                                          " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 73x/6 1x
+"3 +   if a { return b }                                                          " 1x2/5d 1x/5 1x3/5 1x/5 19x7/5 57x/5 1x
+"4 + 👨‍👩‍👧 é x                                                                       " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 70x/5 1x
+"5 +   if a { return b }                                                          " 1x2/5d 1x/5 1x3/5 1x/5 19x7/5 57x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "
+kept 80
+"1 -                                                                              " 1x2/6d 1x/6 1x4/6 1x/6 8x7/6 68x/6 1x
+"1     x                                                                          " 1x2d 1x 1x1 1x 3x1 74x
+"3 -   x                                                                          " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 73x/6 1x
+"2   ab                                                                           " 1x2d 1x 1x1 1x 2x1 75x
+"5 -   x                                                                          " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 73x/6 1x
+"3 +   if a { return b }                                                          " 1x2/5d 1x/5 1x3/5 1x/5 21x7/5 55x/5 1x
+"4 + 👨‍👩‍👧 é x                                                                       " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 70x/5 1x
+"5 +   if a { return b }                                                          " 1x2/5d 1x/5 1x3/5 1x/5 21x7/5 55x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "
+width 13
+"1 -           " 1x2/6d 1x/6 1x4/6 1x/6 6x7/6 3x/6 1x
+"1     x       " 1x2d 1x 1x1 1x 3x1 7x
+"3 -   x       " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 6x/6 1x
+"2   ab        " 1x2d 1x 1x1 1x 2x1 8x
+"5 -   x       " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 6x/6 1x
+"3 +   if a    " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 3x/5 1x
+"    { ret     " 4x/5 5x7/5 4x/5 1x
+"    urn b     " 4x/5 5x7/5 4x/5 1x
+"    }         " 4x/5 1x7/5 8x/5 1x
+"4 + 👨‍👩‍👧 é x    " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 3x/5 1x
+"5 +   if a    " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 3x/5 1x
+"    { ret     " 4x/5 5x7/5 4x/5 1x
+"    urn b     " 4x/5 5x7/5 4x/5 1x
+"    }         " 4x/5 1x7/5 8x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "
+kept 13
+"1 -           " 1x2/6d 1x/6 1x4/6 1x/6 7x7/6 2x/6 1x
+"              " 4x/6 1x7/6 8x/6 1x
+"1     x       " 1x2d 1x 1x1 1x 3x1 7x
+"3 -   x       " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 6x/6 1x
+"2   ab        " 1x2d 1x 1x1 1x 2x1 8x
+"5 -   x       " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 6x/6 1x
+"3 +   if a    " 1x2/5d 1x/5 1x3/5 1x/5 7x7/5 2x/5 1x
+"    {         " 4x/5 2x7/5 7x/5 1x
+"    return    " 4x/5 7x7/5 2x/5 1x
+"    b }       " 4x/5 5x7/5 4x/5 1x
+"4 + 👨‍👩‍👧 é x    " 1x2/5d 1x/5 1x3/5 1x/5 6x7/5 3x/5 1x
+"5 +   if a    " 1x2/5d 1x/5 1x3/5 1x/5 7x7/5 2x/5 1x
+"    {         " 4x/5 2x7/5 7x/5 1x
+"    return    " 4x/5 7x7/5 2x/5 1x
+"    b }       " 4x/5 5x7/5 4x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "
+width 9
+"1 -       " 1x2/6d 1x/6 1x4/6 1x/6 2x7/6 3x/6 1x
+"1     x   " 1x2d 1x 1x1 1x 3x1 3x
+"3 -   x   " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 2x/6 1x
+"2   ab    " 1x2d 1x 1x1 1x 2x1 4x
+"5 -   x   " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 2x/6 1x
+"3 +   i   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"    f     " 4x/5 1x7/5 4x/5 1x
+"    a     " 4x/5 1x7/5 4x/5 1x
+"    {     " 4x/5 1x7/5 4x/5 1x
+"    r     " 4x/5 1x7/5 4x/5 1x
+"    e     " 4x/5 1x7/5 4x/5 1x
+"    t     " 4x/5 1x7/5 4x/5 1x
+"    u     " 4x/5 1x7/5 4x/5 1x
+"    r     " 4x/5 1x7/5 4x/5 1x
+"    n     " 4x/5 1x7/5 4x/5 1x
+"    b     " 4x/5 1x7/5 4x/5 1x
+"    }     " 4x/5 1x7/5 4x/5 1x
+"4 + 👨‍👩‍👧    " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 3x/5 1x
+"    é x   " 4x/5 3x7/5 2x/5 1x
+"5 +   i   " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"    f     " 4x/5 1x7/5 4x/5 1x
+"    a     " 4x/5 1x7/5 4x/5 1x
+"    {     " 4x/5 1x7/5 4x/5 1x
+"    r     " 4x/5 1x7/5 4x/5 1x
+"    e     " 4x/5 1x7/5 4x/5 1x
+"    t     " 4x/5 1x7/5 4x/5 1x
+"    u     " 4x/5 1x7/5 4x/5 1x
+"    r     " 4x/5 1x7/5 4x/5 1x
+"    n     " 4x/5 1x7/5 4x/5 1x
+"    b     " 4x/5 1x7/5 4x/5 1x
+"    }     " 4x/5 1x7/5 4x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "
+kept 9
+"1 -       " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 2x/6 1x
+"          " 4x/6 3x7/6 2x/6 1x
+"          " 4x/6 2x7/6 3x/6 1x
+"1     x   " 1x2d 1x 1x1 1x 3x1 3x
+"3 -   x   " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 2x/6 1x
+"2   ab    " 1x2d 1x 1x1 1x 2x1 4x
+"5 -   x   " 1x2/6d 1x/6 1x4/6 1x/6 3x7/6 2x/6 1x
+"3 +       " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 3x/5 1x
+"    if    " 4x/5 3x7/5 2x/5 1x
+"    a {   " 4x/5 3x7/5 2x/5 1x
+"     re   " 4x/5 3x7/5 2x/5 1x
+"    tur   " 4x/5 3x7/5 2x/5 1x
+"    n b   " 4x/5 3x7/5 2x/5 1x
+"     }    " 4x/5 3x7/5 2x/5 1x
+"          " 4x/5 1x7/5 4x/5 1x
+"4 + 👨‍👩‍👧    " 1x2/5d 1x/5 1x3/5 1x/5 3x7/5 2x/5 1x
+"    é x   " 4x/5 3x7/5 2x/5 1x
+"5 +       " 1x2/5d 1x/5 1x3/5 1x/5 2x7/5 3x/5 1x
+"    if    " 4x/5 3x7/5 2x/5 1x
+"    a {   " 4x/5 3x7/5 2x/5 1x
+"     re   " 4x/5 3x7/5 2x/5 1x
+"    tur   " 4x/5 3x7/5 2x/5 1x
+"    n b   " 4x/5 3x7/5 2x/5 1x
+"     }    " 4x/5 3x7/5 2x/5 1x
+"          " 4x/5 1x7/5 4x/5 1x
+"        \n  x\n  x\nab\n  x\n\tif a { return b }  \n👨‍👩‍👧 é x\n\tif a { return b }  "

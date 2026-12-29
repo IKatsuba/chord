@@ -1,0 +1,150 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │ › Search commands                                                    esc │
+                      │                                                                          │
+                      │ Suggested                                                                │
+                      │  Switch model                                                     /model │
+                      │  New agent                                                          /new │
+                      │  Resume a session                                                /resume │
+                      │  Settings                                                        /config │
+                      │  Answer what waits on you                                       ctrl+x a │
+                      │                                                                          │
+                      │ Commands                                                                 │
+                      │  Clear the session                                                /clear │
+                      │  Context window                                                 /context │
+                      │  Cost                                                              /cost │
+                      │  Effort                                                          /effort │
+                      │  Fast mode                                                         /fast │
+                      │  Fork the conversation                                             /fork │
+                      │  MCP servers                                                        /mcp │
+                      │▌ Quit chord                                                        /exit │
+                      │  Rename the session                                              /rename │
+                      │  Shortcuts                                                             ? │
+                      │  Status                                                          /status │
+                      │  Teams                                                             /team │
+                      │  Theme                                                            /theme │
+                      │  Vim mode                                                           /vim │
+                      │                                                                          │
+                      │ fake's commands                                                          │
+                      │  Does the task of number 1                                      /task-01 │
+                      │  Does the task of number 2                                      /task-02 │
+                      │  Does the task of number 3                                      /task-03 │
+                      │ ── ↓ 36 more · pgdn ──────────────────────────────────────────────────── │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+4:22-98 #b1b9f9
+5:22-25 #b1b9f9
+5:26-96 - - dim
+5:97-98 #b1b9f9
+6:22-98 #b1b9f9
+7:22-23 #b1b9f9
+7:24-33 - - bold+dim
+7:97-98 #b1b9f9
+8:22-23 #b1b9f9
+8:90-96 - - dim
+8:97-98 #b1b9f9
+9:22-23 #b1b9f9
+9:92-96 - - dim
+9:97-98 #b1b9f9
+10:22-23 #b1b9f9
+10:89-96 - - dim
+10:97-98 #b1b9f9
+11:22-23 #b1b9f9
+11:89-96 - - dim
+11:97-98 #b1b9f9
+12:22-23 #b1b9f9
+12:88-96 - - dim
+12:97-98 #b1b9f9
+13:22-98 #b1b9f9
+14:22-23 #b1b9f9
+14:24-32 - - bold+dim
+14:97-98 #b1b9f9
+15:22-23 #b1b9f9
+15:90-96 - - dim
+15:97-98 #b1b9f9
+16:22-23 #b1b9f9
+16:88-96 - - dim
+16:97-98 #b1b9f9
+17:22-23 #b1b9f9
+17:91-96 - - dim
+17:97-98 #b1b9f9
+18:22-23 #b1b9f9
+18:89-96 - - dim
+18:97-98 #b1b9f9
+19:22-23 #b1b9f9
+19:91-96 - - dim
+19:97-98 #b1b9f9
+20:22-23 #b1b9f9
+20:91-96 - - dim
+20:97-98 #b1b9f9
+21:22-23 #b1b9f9
+21:92-96 - - dim
+21:97-98 #b1b9f9
+22:22-24 #b1b9f9
+22:25-35 #b1b9f9 - bold
+22:91-98 #b1b9f9
+23:22-23 #b1b9f9
+23:89-96 - - dim
+23:97-98 #b1b9f9
+24:22-23 #b1b9f9
+24:95-96 - - dim
+24:97-98 #b1b9f9
+25:22-23 #b1b9f9
+25:89-96 - - dim
+25:97-98 #b1b9f9
+26:22-23 #b1b9f9
+26:91-96 - - dim
+26:97-98 #b1b9f9
+27:22-23 #b1b9f9
+27:90-96 - - dim
+27:97-98 #b1b9f9
+28:22-23 #b1b9f9
+28:92-96 - - dim
+28:97-98 #b1b9f9
+29:22-98 #b1b9f9
+30:22-23 #b1b9f9
+30:24-39 - - bold+dim
+30:97-98 #b1b9f9
+31:22-23 #b1b9f9
+31:88-96 - - dim
+31:97-98 #b1b9f9
+32:22-23 #b1b9f9
+32:88-96 - - dim
+32:97-98 #b1b9f9
+33:22-23 #b1b9f9
+33:88-96 - - dim
+33:97-98 #b1b9f9
+34:22-23 #b1b9f9
+34:24-96 - - dim
+34:97-98 #b1b9f9
+35:22-98 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

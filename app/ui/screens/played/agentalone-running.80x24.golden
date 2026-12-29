@@ -1,0 +1,51 @@
+# what chord draws; the first mark of the working line is the lit one
+        The build still fails.
+      and a second line of why
+
+ ⏺ After told.
+
+ ⏺ Agent
+   ⎿  Untracked (0 tool uses · 0s)
+
+ ⏺ After untold.
+
+ ⏺ Agent(A subagent whose title goes on for much longer than any row can hold,
+   so that it breaks or is cut, whatever the window: 漢字漢字 to its very end)
+   ⎿  Edit(x)
+      A(subagent whose title goes on for much longer than any row can hold, so
+      Agent(An own
+      +2 more tool uses (ctrl+o to expand)
+
+ ››› Working… (1s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+    background  ? main's agent untracked · main's agent running
+--- styles
+0:8-11 #ff6b80
+0:12-17 a1
+0:18-30 #ff6b80
+1:6-30 #ff6b80
+5:1-2 - - dim
+5:3-8 - - bold
+6:3-34 - - dim
+10:1-2 #47e7a5
+10:3-8 - - bold
+12:3-4 - - dim
+12:6-10 - - bold
+13:6-7 - - bold
+14:6-11 #ff6b80 - bold
+14:11-18 #ff6b80
+15:6-42 - - dim
+17:1-2 #d2ffe4
+17:2-4 #0a7470
+17:5-13 #47e7a5
+17:14-37 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-63 - - dim

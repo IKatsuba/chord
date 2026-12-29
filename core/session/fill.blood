@@ -1,0 +1,234 @@
+// The parts of the chain, over one message. Each fills in only what the agent left out.
+namespace chord.session
+
+/// What an update becomes. None where it stays as it came.
+fn Enricher.filled_update(e: Enricher, session: str, update: std.json.DocNode) -> Option<str> fails { Odd } {
+    let kind = text_of(update, "sessionUpdate") ?? ""
+    if kind == "tool_call" || kind == "tool_call_update" { return e.filled_tool(session, update, kind == "tool_call")? }
+    if kind == "usage_update" { return e.filled_usage(session, update)? }
+    let is_claude = e.adapter == CLAUDE
+    if kind == "subagent_spawned" || kind == "subagent_state_update" {
+        if text_of(update, "subagentSessionId") is .Some(id) { return .Some(subagent_shape(update, kind, id, is_claude)) }
+    }
+    if kind == "subagent_update" && is_claude {
+        let meta = chord.json.with_members(update.get("_meta"), [(chord.transcript.NAMED_BY_TITLE_KEY, "true")])
+        return .Some(chord.json.with_members(.Some(update), [("_meta", move meta)]))
+    }
+    .None
+}
+
+/// A subagent as ACP's `subagent_update` tells of it, from the draft of it that the adapters sent before: what
+/// it says that ACP has no field for goes under `_meta`, so nothing is lost.
+priv fn subagent_shape(draft: std.json.DocNode, kind: str, id: str, is_claude: bool) -> str {
+    let update: Vec<(str, str)> = [("sessionUpdate", "\"subagent_update\""), ("sessionId", chord.json.encoded(id))]
+    let rest: Vec<(str, str)> = [("sessionUpdate", chord.json.encoded(kind))]
+    let members = chord.json.Members.of(draft)
+    for i in 0..members.keys.len() {
+        let key = members.keys[i].clone()
+        let value = members.value(i)
+        let json = chord.json.written(value)
+        if key == "sessionUpdate" || key == "subagentSessionId" || key == "_meta" { continue }
+        if key == "name" && value.is_str() { update.push(("title", move json)) }
+        else if key == "task" && value.is_str() { update.push(("description", move json)) }
+        else if key == "capabilities" && value.is_object() { update.push((move key, move json)) }
+        else if key == "state" && value.is_str() { update.push((move key, "{\"state\":$json}")) }
+        else { rest.push((move key, move json)) }
+    }
+    let meta: Vec<(str, str)> = [(DRAFT_KEY, chord.json.with_members(.None, rest))]
+    if is_claude { meta.push((chord.transcript.NAMED_BY_TITLE_KEY, "true")) }
+    update.push(("_meta", chord.json.with_members(draft.get("_meta"), meta)))
+    chord.json.with_members(.None, update)
+}
+
+/// What a permission's request becomes: the call it asks about under the title and kind the session knows.
+fn Enricher.permission(e: Enricher, root: std.json.DocNode) -> Option<str> {
+    let .Some(params) = root.get("params") else { return .None }
+    let .Some(session) = text_of(params, "sessionId") else { return .None }
+    let .Some(call) = params.get("toolCall") else { return .None }
+    if !call.is_object() { return .None }
+    let sets: Vec<(str, str)> = []
+    let filled: Vec<str> = []
+    e.carry(session, call, mut sets, mut filled)
+    if filled.is_empty() { return .None }
+    sets.push(("_meta", marked(call.get("_meta"), filled, [])))
+    .Some(in_params(root, "toolCall", chord.json.with_members(.Some(call), sets)))
+}
+
+/// What a form becomes: with the questions that an adapter laid out in it beside it. None where there are none, or where somebody has filed them.
+fn with_questions(root: std.json.DocNode) -> Option<str> {
+    let params = root.get("params")?
+    let meta = params.get("_meta")
+    if meta is .Some(m) { if m.get(chord.forms.QUESTIONS_KEY) is .Some(filed) { if !filed.is_null() { return .None } } }
+    let asked = chord.forms.asked_in(params)?
+    let filed = read(chord.json.with_members(meta, [(chord.forms.QUESTIONS_KEY, asked.json())]))
+    .Some(in_params(root, "_meta", marked(.Some(filed.root()), [chord.forms.QUESTIONS_KEY], [])))
+}
+
+/// The title and kind the call had when the agent gave them, where it leaves them out now.
+priv fn Enricher.carry(e: Enricher, session: str, call: std.json.DocNode, mut sets: Vec<(str, str)>, mut filled: Vec<str>) {
+    let .Some(id) = text_of(call, "toolCallId") else { return }
+    if e.tools.get_view(session) is .Some(calls) {
+        if calls.get_view(id) is .Some(known) {
+            if is_missing(call, "title") && !known.title.is_empty() {
+                sets.push(("title", chord.json.encoded(known.title)))
+                filled.push("title")
+            }
+            if is_missing(call, "kind") && !known.kind.is_empty() {
+                sets.push(("kind", chord.json.encoded(known.kind)))
+                filled.push("kind")
+            }
+        }
+    }
+}
+
+priv fn is_missing(n: std.json.DocNode, key: str) -> bool {
+    let .Some(v) = n.get(key) else { return true }
+    v.is_null() || v.is_str() && (v.as_str() ?? "").is_empty()
+}
+
+priv fn Enricher.has_own_content(e: Enricher, session: str, update: std.json.DocNode) -> bool {
+    let .Some(id) = text_of(update, "toolCallId") else { return false }
+    if e.tools.get_view(session) is .Some(calls) { if calls.get_view(id) is .Some(known) { return known.has_own } }
+    false
+}
+
+/// What an update of a tool call becomes: with its title and kind, with Codex's MCP call and the standing of
+/// its Guardian review filed under `_meta`, and with a result that came only as `rawOutput` as its content.
+priv fn Enricher.filled_tool(e: Enricher, session: str, update: std.json.DocNode, is_opening: bool) -> Option<str> fails { Odd } {
+    let sets: Vec<(str, str)> = []
+    let filled: Vec<str> = []
+    let filed: Vec<(str, str)> = []
+    if !is_opening { e.carry(session, update, mut sets, mut filled) }
+    if mcp_call(update) is .Some(call) {
+        filled.push(chord.transcript.MCP_KEY.clone())
+        filed.push((chord.transcript.MCP_KEY, call.clone()))
+    }
+    if guardian_status(update, is_opening) is .Some(status) {
+        filled.push(chord.transcript.GUARDIAN_KEY.clone())
+        filed.push((chord.transcript.GUARDIAN_KEY, chord.json.encoded(status)))
+    }
+    // A key that is new stands where the first part that needs it put it.
+    let had_meta = !filled.is_empty()
+    if had_meta { sets.push(("_meta", "")) }
+    let output = if e.has_own_content(session, update) { output_of(update, true)? } else { output_of(update, false)? }
+    if !output.text.is_empty() {
+        sets.push(("content", "[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(output.text)}}}]"))
+        filled.push("content")
+    }
+    if output.has_failed {
+        sets.push(("status", "\"failed\""))
+        filled.push("status")
+    }
+    if filled.is_empty() { return .None }
+    let meta = marked(update.get("_meta"), filled, filed)
+    if had_meta { for i in 0..sets.len() { if sets[i].0 == "_meta" { sets[i].1 = meta.clone() } } } else { sets.push(("_meta", move meta)) }
+    .Some(chord.json.with_members(.Some(update), sets))
+}
+
+/// The MCP call codex-acp wraps in `rawInput`, for `_meta`; the `rawInput` stays.
+priv fn mcp_call(update: std.json.DocNode) -> Option<str> {
+    let .Some(meta) = update.get("_meta") else { return .None }
+    let is_marked = if meta.get("is_mcp_tool_call") is .Some(v) { v.as_bool() ?? false } else { false }
+    if !is_marked || meta.get(chord.transcript.MCP_KEY).is_some() { return .None }
+    let .Some(raw) = update.get("rawInput") else { return .None }
+    let .Some(server) = text_of(raw, "server") else { return .None }
+    let .Some(tool) = text_of(raw, "tool") else { return .None }
+    let input = if raw.get("arguments") is .Some(v) { ",\"arguments\":${chord.json.written(v)}" } else { "" }
+    .Some("{\"server\":${chord.json.encoded(server)},\"tool\":${chord.json.encoded(tool)}$input}")
+}
+
+const REVIEW: str = "guardian_assessment:"
+
+/// An update with the standing of a Guardian review filed in it, as those of an old record may lack it. None where it tells of none.
+pub fn with_review(update: std.json.DocNode) -> Option<str> {
+    let kind = text_of(update, "sessionUpdate") ?? ""
+    if kind != "tool_call" && kind != "tool_call_update" { return .None }
+    let status = guardian_status(update, kind == "tool_call")?
+    let meta = marked(update.get("_meta"), [chord.transcript.GUARDIAN_KEY.clone()], [(chord.transcript.GUARDIAN_KEY, chord.json.encoded(status))])
+    .Some(chord.json.with_members(.Some(update), [("_meta", move meta)]))
+}
+
+/// The standing of a Guardian review codex-acp tells of as a call of its own; never its rendered text.
+priv fn guardian_status(update: std.json.DocNode, is_opening: bool) -> Option<str> {
+    let .Some(id) = text_of(update, "toolCallId") else { return .None }
+    if !id.starts_with(REVIEW) || id.len() == REVIEW.len() { return .None }
+    let .Some(raw) = update.get(if is_opening { "rawInput" } else { "rawOutput" }) else { return .None }
+    if raw.get("review") is .Some(review) { text_of(review, "status") } else { .None }
+}
+
+priv struct Output { text: str = "", has_failed: bool = false }
+
+/// The text of a `rawOutput` that no content of the agent's stands beside, now or, as `has_own` says, before:
+/// a string itself; of an object its named outputs; of anything else its JSON.
+priv fn output_of(update: std.json.DocNode, has_own: bool) -> Output fails { Odd } {
+    let none = Output {}
+    if update.get("content") is .Some(content) {
+        if content.is_null() { if has_own { return none } } else if !content.is_array() || content.len() > 0 { return none }
+    } else if has_own { return none }
+    let .Some(raw) = update.get("rawOutput") else { return none }
+    if raw.is_null() { return none }
+    if raw.as_str() is .Some(text) { return Output { text: text.clone() } }
+    // Codex may say that a read went well before it sends the file.
+    if raw.is_object() && chord.json.Members.of(raw).keys.len() == 1 && (if raw.get("exit_code") is .Some(code) { is_zero(code) } else { false }) { return none }
+    let has_named = false
+    let parts: Vec<str> = []
+    for key in ["stdout", "stderr", "output", "result"] {
+        let .Some(part) = text_of(raw, key) else { continue }
+        has_named = true
+        let said = if part.ends_with("\n") { part[..part.len() - 1].clone() } else { part.clone() }
+        if !said.is_empty() { parts.push(move said) }
+    }
+    if !has_named {
+        let .Some(json) = chord.json.indented(raw, chord.json.LONGEST) else { fail Odd {} }
+        return Output { text: move json }
+    }
+    let is_bad = if raw.get("exitCode") is .Some(code) { code.is_number() && !is_zero(code) } else { false }
+    Output { text: std.text.join(parts, "\n"), has_failed: is_bad && (text_of(update, "status") ?? "") == "completed" }
+}
+
+priv fn is_zero(n: std.json.DocNode) -> bool { n.is_number() && (n.as_f64() ?? 1.0) == 0.0 }
+
+/// `_meta` with the fields chord filled in named beside those named before, and with what it files there.
+priv fn marked(meta: Option<std.json.DocNode>, fields: Vec<str>, filed: Vec<(str, str)>) -> str {
+    let named = filled_in(meta)
+    for each in fields { if !named.contains(each) { named.push(each.clone()) } }
+    let names: Vec<str> = []
+    for each in named { names.push(chord.json.encoded(each)) }
+    let sets: Vec<(str, str)> = [(FILLED_KEY, "[${std.text.join(names, ",")}]")]
+    for each in filed { sets.push(each.clone()) }
+    chord.json.with_members(meta, sets)
+}
+
+/// The fields a `_meta` names as filled in by chord.
+fn filled_in(meta: Option<std.json.DocNode>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(m) = meta else { return out }
+    let .Some(list) = m.get(FILLED_KEY) else { return out }
+    if !list.is_array() { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if each.as_str() is .Some(field) { out.push(move field) } }
+    out
+}
+
+/// An agent may take a mode and answer nothing about it. Where it told of no mode while the request was open,
+/// chord says what was asked for; the agent's own word always wins.
+fn Enricher.mode_back(e: Enricher, asked: Call, root: std.json.DocNode) -> Filled fails { Odd } {
+    if asked.has_report { return .Nothing }
+    let .Some(session) = asked.session else { return .Nothing }
+    if e.offers.get_view(session) is .Some(offer) {
+        if asked.method == "session/set_mode" {
+            let .Some(mode) = asked.mode else { return .Nothing }
+            if offer.mode()? == .Some(mode.clone()) { return .Nothing }
+            let update = "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":${chord.json.encoded(mode)},\"_meta\":{\"$FILLED_KEY\":[\"currentModeId\"]}}"
+            return .First { line: "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":${chord.json.encoded(session)},\"update\":$update}}" }
+        }
+        let .Some(key) = offer.mode_option()? else { return .Nothing }
+        let .Some(value) = asked.value else { return .Nothing }
+        if asked.method != "session/set_config_option" || asked.option != .Some(key.clone()) { return .Nothing }
+        let .Some(result) = root.get("result") else { return .Nothing }
+        if result.get("configOptions") is .Some(options) { if options.is_array() && options.len() > 0 { return .Nothing } }
+        let new = chord.json.with_members(.Some(result), [("configOptions", offer.with(key, value)?), ("_meta", marked(result.get("_meta"), ["configOptions"], []))])
+        return .Instead { line: chord.json.with_members(.Some(root), [("result", move new)]) }
+    }
+    .Nothing
+}

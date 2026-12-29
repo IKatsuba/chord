@@ -1,0 +1,26 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+    ↑ 7.  cursor-cloud... Cloud Agents
+      8.  deepagents · DeepAgents
+  ❯ ↓ 9.  dimcode · DimCode
+      … +22 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+4:4-5 - - dim
+4:26-38 - - dim
+5:21-33 - - dim
+6:2-3 #b1b9f9
+6:4-5 - - dim
+6:6-17 #b1b9f9
+6:18-27 #b1b9f9 - dim
+7:6-16 - - dim
+9:2-37 - - dim
+10:2-24 - - dim

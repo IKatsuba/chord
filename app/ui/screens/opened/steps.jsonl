@@ -1,0 +1,22 @@
+{"name":"headtitle","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r1"},"steps":[{"snap":"0"}]}
+{"name":"headprompt","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r2"},"steps":[{"snap":"0"}]}
+{"name":"headlongtitle","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r3"},"steps":[{"snap":"0"}]}
+{"name":"headwide","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r4"},"steps":[{"snap":"0"}]}
+{"name":"headname","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r5"},"steps":[{"snap":"0"}]}
+{"name":"headnametitle","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r6"},"steps":[{"snap":"0"}]}
+{"name":"headshell","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r7"},"steps":[{"snap":"0"}]}
+{"name":"headfuture","how":"load+resume+title","args":"--resume a1","keys":"","records":{"a1":"r8"},"steps":[{"snap":"0"}]}
+{"name":"headages","how":"load+resume+title","args":"--resume","keys":"","records":{"b00":"r9","b01":"r10","b02":"r11","b03":"r12","b04":"r13","b05":"r14","b06":"r15","b07":"r16","b08":"r17","b09":"r18","b10":"r19","b11":"r20","b12":"r21","b13":"r22","b14":"r23","b15":"r24"},"steps":[{"snap":"0"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"snap":"down"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"type":"\u001b[B"},{"snap":"end"}]}
+{"name":"viaresume","how":"load+resume+title","args":"--resume old","keys":"","records":{"r1":"r25"},"steps":[{"snap":"0"}]}
+{"name":"viaload","how":"load","args":"--resume old","keys":"","records":{"r1":"r25"},"steps":[{"snap":"0"}]}
+{"name":"vianone","how":"none","args":"--resume old","keys":"","records":{"r1":"r25"},"steps":[{"snap":"0"}]}
+{"name":"viaunknown","how":"load+resume+past:many","args":"--resume other","keys":"","steps":[{"snap":"0"},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"\u0004"},{"wait":1200},{"snap":"left"}]}
+{"name":"viaunknownonly","how":"resume","args":"--resume other","keys":"","steps":[{"snap":"0"},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"\u0004"},{"wait":1200},{"snap":"left"}]}
+{"name":"settings","how":"load+resume+title","args":"--resume old","keys":"","records":{"r1":"r26"},"steps":[{"snap":"0"},{"type":"\u001b[A"},{"snap":"up"},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450}]}
+{"name":"settingsasked","how":"load+resume+title","args":"--resume old --model haiku --permission-mode plan","keys":"","records":{"r1":"r25"},"steps":[{"snap":"0"}]}
+{"name":"pendingname","how":"load+resume+title","args":"--resume old","keys":"","records":{"r1":"r27"},"steps":[{"snap":"0"},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"\u0004"},{"wait":1200},{"snap":"left"}]}
+{"name":"pendingnotitle","how":"load+resume","args":"--resume old","keys":"","records":{"r1":"r27"},"steps":[{"snap":"0"},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"\u0004"},{"wait":1200},{"snap":"left"}]}
+{"name":"shellback","how":"load+resume+title","keys":"","steps":[{"type":"!echo one"},{"type":"\r"},{"wait":500},{"type":"say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"\u0004"},{"wait":1200}]}
+{"name":"lineelse","how":"load+resume+title","args":"--resume a4","keys":"","records":{"a1":"r28","a2":"r2","a3":"r1","a4":"r29","a5":"r4","a6":"r7","a7":"r30","a8":"r31","a9":"r32"},"steps":[{"snap":"0"},{"type":"\u0004"},{"wait":1200},{"snap":"left"}]}
+{"name":"linefolder","how":"load+resume+title","args":"--resume s-gone","keys":"","records":{"a1":"r33"},"steps":[{"wait":1200},{"snap":"left"}]}
+{"name":"linerefuse","how":"load+resume+refuse:No_such_session","args":"--resume a1","keys":"","records":{"a1":"r28","a2":"r2","a3":"r1","a4":"r29","a5":"r4","a6":"r7","a7":"r30","a8":"r31","a9":"r32"},"steps":[{"wait":1200},{"snap":"left"}]}

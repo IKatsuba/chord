@@ -1,0 +1,47 @@
+namespace chord.json
+
+test "plain distinguishes held halves after a long prefix from other scalars starting with F4" {
+    let prefix = ""
+    for _ in 0..4095 { prefix.push("a") }
+    prefix.push("e\u{301}漢👩‍💻")
+    assert plain(prefix) == prefix
+    let high = held("\"\\ud800\"")?
+    let low = held("\"\\udc00\"")?
+    let last_high = held("\"\\udbff\"")?
+    let last_low = held("\"\\udfff\"")?
+    for c in ["\u{100000}", "\u{10D7FF}", "\u{10D800}", "\u{10DFFF}", "\u{10E000}", "\u{10FFFF}"] {
+        let middle = as_held(c)
+        assert plain("$prefix$high$middle$low") == "$prefix\u{FFFD}$c\u{FFFD}"
+        assert plain("$middle$low$high$low$last_high$last_low$high") == "$c\u{FFFD}\u{10000}\u{10FFFF}\u{FFFD}"
+    }
+}
+
+/// The comparison shows just the first 60 UTF-16 units. Check the entire
+/// encoded string here, including the last escape and the closing quote.
+test "encoded: each escape and F4 scalar at both ends and twice between long runs" {
+    assert encoded("") == "\"\""
+    let run = "A+/09=".repeat(1024)
+    let stops = ["\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+        "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f",
+        "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017",
+        "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
+        "\\\"", "\\\\", "\\ud800", "\\udbff", "\\udc00", "\\udfff",
+        "\u{2028}", "\u{2029}", "漢👩‍💻", "\u{10000}", "\u{fffff}", "\u{100000}", "\u{10d7ff}", "\u{10e000}", "\u{10ffff}"]
+    for escaped in stops {
+        let c = held("\"$escaped\"")?
+        let input = "$c$run$c$c$run$c"
+        assert encoded(input) == "\"$escaped$run$escaped$escaped$run$escaped\""
+    }
+}
+
+test "encoded: held pairs rejoin beside escapes without confusing real private scalars with lone halves" {
+    let high = held("\"\\udbff\"")?
+    let low = held("\"\\udfff\"")?
+    let run = "界".repeat(2048)
+    assert encoded("$low$run$high$low$run$high") == "\"\\udfff$run\u{10ffff}$run\\udbff\""
+    for c in ["\u{10d800}", "\u{10dfff}"] {
+        let input = as_held("$c$run$c$c$run$c")
+        assert held(encoded(input))? == input
+        assert plain(held(encoded(input))?) == "$c$run$c$c$run$c"
+    }
+}

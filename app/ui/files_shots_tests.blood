@@ -1,0 +1,33 @@
+/// The shots of CHD-685's list of files, and the finder they have: it knows the files that steps.jsonl gives a shot. No test
+/// walks a folder.
+namespace chord.ui
+
+/// Answers what the finder was asked, at once; whether it was asked anything.
+fn Shot.finds(mut s: Shot) -> bool {
+    let asked = std.mem.replace(mut s.h.w.app.finds, [])
+    let told: Vec<chord.host.FromIo> = []
+    for each in asked {
+        match each {
+            .List { id, .. } => told.push(.Listed { id, files: s.files.slice(0, std.num.min(s.files.len(), 100)) }),
+            .Match { id, number, query } => {
+                let search = cellkit.fuzzy.Search.new(query)
+                search.look(s.files, 0, s.files.len())
+                told.push(.Matched { id, number, files: [s.files[n].clone() for n in search.best(100)] })
+            },
+            .Find { id, names, .. } => told.push(.Found { id, names: names.filter { name => s.files.contains(name) } }),
+            .Read { id, paths } => if paths.contains("$HOME/slow.png") { s.clip.piped = .Some(id) } else { told.push(.Images { id, found: paths.map { path => image_there(path) } }) },
+            .Forget { .. } | .Leave => {},
+        }
+    }
+    if told.is_empty() { return false }
+    let _ = s.h.hears(told)
+    true
+}
+
+test "shots: the list of files under @ shows, moves, fills in and goes at every size" {
+    provide { std.sys.Host } { assert told_of(differing("files", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the list of files is the same in the other half of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("files", { _ => true }, 1, 2)?) == "" }
+}

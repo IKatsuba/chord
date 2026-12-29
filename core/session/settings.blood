@@ -1,0 +1,381 @@
+// What a session can be set to: its mode, its model and its options, and the changes asked for.
+namespace chord.session
+
+/// A change that waits for its turn. `note` is the id of what the transcript says of it, "" until the session takes it.
+enum Change {
+    Mode { id: str, ask: u64 = 0 }
+    Model { id: str, ask: u64 = 0 }
+    Option { id: str, value: str, ask: u64 = 0 }
+    /// `in_use` is the model's name when it was picked.
+    Pick { note: str = "", command: str, pick: Pick, in_use: str = "" }
+    Effort { note: str = "", command: str, value: str }
+    Fast { note: str = "" }
+}
+
+fn Change.ask(c: Change) -> u64 { match c { .Mode { ask, .. } | .Model { ask, .. } | .Option { ask, .. } => ask, _ => 0 } }
+
+/// The change whose value is out, with what will be said of it.
+enum Doing {
+    Mode { id: str }
+    Model { id: str }
+    Option { note: str, id: str, name: str, shown: str }
+    PickModel { note: str, command: str, pick: Pick, in_use: str }
+    /// `option` is the name of the effort's.
+    PickEffort { note: str, command: str, pick: Pick, in_use: str, option: str }
+    Fast { note: str, option: str, value: str, what: str, model: str }
+}
+
+/// What an update of the session's own says of its mode and options holds as soon as it comes.
+fn Session.take_facts(mut s: Session, update: std.json.DocNode) {
+    match text_of(update, "sessionUpdate") ?? "" {
+        "config_option_update" => { let _ = s.offer.take_options(update.get("configOptions")) },
+        "current_mode_update" => {
+            let .Some(mode) = text_of(update, "currentModeId") else { return }
+            s.offer.take_mode(mode) catch { Odd { .. } => return }
+        },
+        "available_commands_update" => {
+            let .Some(list) = update.get("availableCommands") else { return }
+            if list.is_array() { s.commands = chord.commands.items(list) }
+            return
+        },
+        _ => return,
+    }
+    s.read_offer()
+}
+
+fn Session.read_offer(mut s: Session) { s.show_offer(s.offer.clone()) }
+
+fn Session.show_offer(mut s: Session, offer: Offer) {
+    let mode: Option<str> = offer.mode() catch { Odd { .. } => .None }
+    s.mode = mode ?? ""
+    s.modes = offer.modes_offered()
+    s.settings = offer.settings()
+    s.model = offer.model()
+    s.effort = offer.effort()
+    s.reported = offer.reported_mode()
+}
+
+/// The mode as the status line says it: the one reported, though none is to choose from, or else the last update's.
+pub fn Session.reported_mode(s: Session) -> Option<Mode> {
+    if s.reported is .Some(mode) { return .Some(mode.clone()) }
+    let id = s.transcript.mode.clone()?
+    let name = s.offer.mode_name(id)
+    .Some(Mode { id: move id, name: move name })
+}
+
+// Putting the session on a value: one request at a time, for the start first and then for each change.
+
+const SET_OPTION: str = "session/set_config_option"
+
+/// What a value is put on. A mode and a model go through their option where the agent has one, and the older way else.
+enum Goal { Mode, Model, Option { id: str } }
+
+/// The request that is out; `since` when it was asked for.
+struct Put { goal: Goal, method: str, value: str, since: u64 }
+
+/// Why the agent did not take a value. `details` is its own reason, which Claude's adapter has under a message that says
+/// nothing. `fault` is the whole of what it said, where it said something.
+struct Refusal { message: str, details: str, fault: Option<chord.acp.Fault> = .None }
+
+/// As it goes to whoever asked for the change.
+priv fn Refusal.told(r: Refusal) -> chord.acp.Fault { r.fault.clone() ?? internal(r.details) }
+
+const INTERNAL_ERROR: i64 = -32603
+
+/// A refusal in chord's words.
+fn internal(why: str) -> chord.acp.Fault { chord.acp.Fault { code: INTERNAL_ERROR, message: why.clone() } }
+
+fn Refusal.of(message: str) -> Refusal { Refusal { message: message.clone(), details: message.clone() } }
+
+/// Asks the agent for it. With the process gone it is refused at once; between the end of the connection and that of the
+/// process it waits to fail with the latter's words.
+fn Session.put(mut s: Session, goal: Goal, value: str, now: Now, mut out: Vec<Act>) {
+    // One whose id is no text can be set in no way, and nothing is sent.
+    let option: Option<str> = match goal {
+        .Mode => s.offer.mode_option() catch { Odd { .. } => return s.put_over(.Some(Refusal.of(s.offer.odd_option("mode"))), now, mut out) },
+        .Model => s.offer.model_option() catch { Odd { .. } => return s.put_over(.Some(Refusal.of(s.offer.odd_option("model"))), now, mut out) },
+        .Option { id } => .Some(id.clone()),
+    }
+    if s.lost is .Some(why) { return s.put_over(.Some(Refusal.of(why)), now, mut out) }
+    let (method, key, its) = if option is .Some(id) { (SET_OPTION, "configId", id.clone()) } else if goal is .Model { ("session/set_model", "modelId", "") } else { ("session/set_mode", "modeId", "") }
+    let sent = chord.json.encoded(value)
+    let params = if option.is_some() { "\"$key\":${chord.json.encoded(its)},\"value\":$sent" } else { "\"$key\":$sent" }
+    s.is_title_behind = false
+    s.put = .Some(Put { goal: goal.clone(), method: method.clone(), value: value.clone(), since: now.ms })
+    if s.shut_at.is_none() { s.call(.Put, method, "{\"sessionId\":${chord.json.encoded(s.id)},$params}", mut out) }
+}
+
+/// Asks for a value that the client brought, in the client's words.
+fn Session.put_entry(mut s: Session, entry: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    if s.lost is .Some(why) { return s.put_over(.Some(Refusal.of(why)), now, mut out) }
+    s.is_title_behind = false
+    s.put = .Some(Put { goal: .Option { id: "" }, method: SET_OPTION.clone(), value: "", since: now.ms })
+    if s.shut_at.is_none() { s.call(.Put, SET_OPTION, chord.json.with_members(.Some(entry), [("sessionId", chord.json.encoded(s.id))]), mut out) }
+}
+
+fn Session.put_answered(mut s: Session, fault: Option<chord.acp.Fault>, result: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    let .Some(asked) = std.mem.replace(mut s.put, .None) else { return }
+    let answer: Option<std.json.DocNode> = if result is .Some(r) { if r.is_object() { result } else { .None } } else { .None }
+    let refusal: Option<Refusal> = .None
+    if fault is .Some(f) { refusal = .Some(Refusal { message: f.message.clone(), details: details_of(f), fault: .Some(f.clone()) }) } else if answer is .Some(object) {
+        if asked.method == SET_OPTION { let _ = s.offer.take_options(object.get("configOptions")) }
+        // The older way acknowledges a model with no word of it later.
+        else if asked.goal is .Model { s.offer.take_model(asked.value) }
+        s.read_offer()
+        s.keep_state()
+    } else { refusal = .Some(Refusal.of(odd_answer(asked.method, result))) }
+    s.put_over(refusal, now, mut out)
+    s.go_on(now, mut out)
+}
+
+/// The agent will not answer what is out.
+fn Session.fail_put(mut s: Session, why: str, now: Now, mut out: Vec<Act>) {
+    if s.put.is_none() { return }
+    s.put = .None
+    s.put_over(.Some(Refusal.of(why)), now, mut out)
+}
+
+priv fn Session.put_over(mut s: Session, refusal: Option<Refusal>, now: Now, mut out: Vec<Act>) {
+    if s.is_put() { return s.start_put(refusal, mut out) }
+    let ask = std.mem.replace(mut s.doing_for, 0)
+    s.change_put(refusal, now, mut out)
+    if ask != 0 { s.up(.Set { ask, fault: if refusal is .Some(r) { .Some(r.told()) } else { .None } }, mut out) }
+}
+
+/// Whoever closes the session asks for none of the changes any more. As in the Dart app those that waited count as done.
+fn Session.drop_changes(mut s: Session) {
+    for i in 0..s.changes.len() {
+        let ask = s.changes[s.changes.len() - 1 - i].ask()
+        if ask != 0 { s.unended.push(.Set { ask, fault: .None }) }
+    }
+    s.changes = []
+}
+
+/// Goes on to what is to be put next: what is left of the start, the session's being ready, and then the changes. The first of
+/// those goes ahead of a title.
+fn Session.go_on(mut s: Session, now: Now, mut out: Vec<Act>) {
+    s.put_next(now, mut out)
+    if s.phase is .Ready { s.next_title(now, mut out) }
+}
+
+priv fn Session.put_next(mut s: Session, now: Now, mut out: Vec<Act>) {
+    while s.put.is_none() {
+        if s.is_put() { if !s.next_start(now, mut out) { s.opened(now, mut out) } }
+        // Once the agent is lost the changes wait for that to be told.
+        else if s.changes.is_empty() || !(s.phase is .Gone { .. } || s.phase is .Ready && s.lost.is_none()) { return }
+        else {
+            let .Some(next) = s.next_change() else { return }
+            s.begin_change(next, now, mut out)
+        }
+    }
+}
+
+/// Begins the next change if it is one that says so in a note of its own.
+fn Session.begin_command(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.changes.is_empty() || !(s.changes[0] is .Effort { .. } | .Fast { .. }) { return }
+    let .Some(next) = s.next_change() else { return }
+    s.begin_change(next, now, mut out)
+}
+
+priv fn Session.next_change(mut s: Session) -> Option<Change> {
+    let next = s.changes.remove(0) catch { NotFound { .. } => return .None }
+    .Some(move next)
+}
+
+/// The agent's reason for a refusal: Claude's adapter has it in the details, under a message that says nothing.
+priv fn details_of(fault: chord.acp.Fault) -> str {
+    let data = read(fault.data)
+    let details = if fault.data.is_empty() { "" } else { chord.json.trimmed(text_of(data.root(), "details") ?? "") }
+    if details.is_empty() { fault.message.clone() } else { details }
+}
+
+/// Ready, and what came meanwhile is folded after what the start says.
+priv fn Session.opened(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let past = std.mem.replace(mut s.past, chord.record.Past {})
+    let is_again = s.spec.resume.is_some()
+    let held = s.given.held_line(s.spec.agent)
+    if !held.is_empty() {
+        s.up(.Warned { why: held.clone() }, mut out)
+        s.transcript.append(s.stamp(), .Warning { message: move held })
+    }
+    s.title = past.title.clone()
+    s.told_title = s.title.clone()
+    if is_again { s.mark(.Reopened { id: s.id.clone(), title: s.title.clone(), first: past.first() }) }
+    if is_again {
+        s.is_resumable = true
+        s.play_past(past)
+    }
+    s.keep_open(if is_again && s.record_path().is_none() { past.lines() } else { [] }, now, last_cost(past))
+    s.phase = .Ready
+    // A change that waited goes by what the agent answered, not yet by what it told before that answer.
+    if is_again && s.lost.is_none() { if s.next_change() is .Some(first) { s.begin_change(first, now, mut out) } }
+    let early = std.mem.replace(mut s.early, [])
+    for each in early {
+        let doc = read(each.update)
+        if is_again && each.session == s.id { s.take_facts(doc.root()) }
+        s.updated(each.session, doc.root(), now, mut out)
+    }
+    if s.spec.fork is .Some(from) { s.part(from.from, now) }
+    s.up_at = .Some(now.ms)
+    // The agent has yet to be told of a title it was given while no agent had the session open.
+    if past.pending_title is .Some(title) { if s.takes_titles { s.renames.push(Naming { title: title.clone() }) } }
+    if is_again { s.up(.Past { told: std.mem.replace(mut past.raw, []), left: past.left() }, mut out) }
+    s.mark(.Up)
+    out.push(.Tell { news: .Ready })
+    s.monitors.past = past.monitors.clone()
+    let left = past.monitors.left()
+    // As a turn of its own. The person reads of them after the past.
+    if !left.is_empty() && !(s.spec.who is .Nobody { .. }) { s.send(Prompt { text: chord.monitors.left_note(left), from: .Some(chord.transcript.chord_sender()) }, now, mut out) }
+}
+
+// Changes.
+
+const NOT_STARTED: str = "The agent has not started yet."
+
+/// Takes a change the person asks for. It waits for those before it, and for the start.
+fn Session.want_change(mut s: Session, move change: Change, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing || s.phase is .Closed { return }
+    if !s.takes_prompts() && !s.is_put() {
+        if change.ask() != 0 { s.up(.Set { ask: change.ask(), fault: .Some(internal(NOT_STARTED)) }, mut out) }
+        return out.push(noted(NOT_STARTED, true))
+    }
+    match change {
+        .Mode { id, .. } => s.pending_mode = .Some(id.clone()),
+        // Said at once, though others may go before it.
+        .Pick { pick, command, .. } => {
+            let id = s.next_note("choice")
+            s.note(id, command, s.offer.pending_text(pick), false, mut out)
+            change = .Pick { note: id, command: command.clone(), pick: pick.clone(), in_use: s.offer.model_in_use() }
+        },
+        .Effort { value, command, .. } => change = .Effort { note: s.next_note("setting"), value: value.clone(), command: command.clone() },
+        .Fast { .. } => change = .Fast { note: s.next_note("setting") },
+        .Model { .. } | .Option { .. } => {},
+    }
+    s.changes.push(move change)
+    s.go_on(now, mut out)
+}
+
+/// The mode after the one asked for last while that is under way, else after the one the agent reports; round in the
+/// agent's order, and the first after one that it does not offer. None with fewer than two, or before the session is there.
+pub fn Session.next_mode(s: Session) -> Option<str> {
+    if s.modes.len() < 2 || !s.takes_prompts() { return .None }
+    let reported: Option<str> = s.offer.mode() catch { Odd { .. } => .None }
+    let from = if s.pending_mode.is_some() { s.pending_mode.clone() } else { reported }
+    for i in 0..s.modes.len() { if from == .Some(s.modes[i].id.clone()) { return .Some(s.modes[(i + 1) % s.modes.len()].id.clone()) } }
+    .Some(s.modes[0].id.clone())
+}
+
+fn noted(text: str, has_failed: bool) -> Act { .Tell { news: .Noted { text: text.clone(), has_failed } } }
+
+fn Session.next_note(mut s: Session, kind: str) -> str {
+    s.notes += 1
+    "$kind-${s.notes}"
+}
+
+/// Writes a command's note, or writes it anew.
+fn Session.note(mut s: Session, id: str, command: str, text: str, has_failed: bool, mut out: Vec<Act>) {
+    s.transcript.noted(id, command, text, has_failed)
+    out.push(noted(text, has_failed))
+}
+
+/// Its names, and what the agent offers, are those of now: an answer or an update may have changed them since it was
+/// asked for.
+priv fn Session.begin_change(mut s: Session, change: Change, now: Now, mut out: Vec<Act>) {
+    s.doing_for = change.ask()
+    match change {
+        .Mode { id, .. } => {
+            s.doing = .Some(.Mode { id: id.clone() })
+            s.put(.Mode, id, now, mut out)
+        },
+        .Model { id, .. } => {
+            s.doing = .Some(.Model { id: id.clone() })
+            s.put(.Model, id, now, mut out)
+        },
+        .Option { id, value, .. } => {
+            let shown = value.clone()
+            for each in s.settings { if each.id == id && !each.is_main() { shown = each.name_of(value) } }
+            s.doing = .Some(.Option { note: s.next_note("option"), id: id.clone(), name: s.offer.option_name(id), shown: move shown })
+            s.put(.Option { id: id.clone() }, value, now, mut out)
+        },
+        .Pick { note, command, pick, in_use } => s.begin_pick(note, command, pick, in_use, now, mut out),
+        .Effort { note, command, value } => {
+            let model = s.offer.model_in_use()
+            let agent = s.spec.agent.clone()
+            let .Some(efforts) = s.offer.efforts() else { return s.note(note, command, no_effort(agent, model), false, mut out) }
+            let .Some(effort) = s.offer.effort_by_id(value) else { return s.note(note, command, "$agent offers ${std.text.join(efforts.available.map { e => e.value.clone() }, ", ")} effort for $model.", false, mut out) }
+            let pick = Pick { effort: .Some(move effort) }
+            s.note(note, command, s.offer.pending_text(pick), false, mut out)
+            s.begin_pick(note, command, pick, model, now, mut out)
+        },
+        .Fast { note } => {
+            let model = s.offer.model_in_use()
+            let option = s.offer.fast(recorded_fast(s.spec.agent))
+            let to: Option<Choice> = if option is .Some(its) { its.toggled() } else { .None }
+            let (.Some(its), .Some(other)) = (option, to) else { return s.note(note, "fast", "${s.spec.agent} offers no fast mode for $model.", false, mut out) }
+            let what = "${its.name} to ${other.name}"
+            s.note(note, "fast", "Setting $what…", false, mut out)
+            s.doing = .Some(.Fast { note: note.clone(), option: its.id.clone(), value: other.value.clone(), what: move what, model: move model })
+            s.put(.Option { id: its.id.clone() }, other.value, now, mut out)
+        },
+    }
+}
+
+priv fn recorded_fast(agent: str) -> Option<str> {
+    for each in chord.agents.known() { if each.name == agent { return each.fast_option.clone() } }
+    .None
+}
+
+priv fn Session.begin_pick(mut s: Session, note: str, command: str, pick: Pick, in_use: str, now: Now, mut out: Vec<Act>) {
+    if pick.model is .Some(model) {
+        s.doing = .Some(.PickModel { note: note.clone(), command: command.clone(), pick: pick.clone(), in_use: in_use.clone() })
+        s.put(.Model, model.id, now, mut out)
+    } else { s.pick_effort(note, command, pick, in_use, now, mut out) }
+}
+
+/// The effort of a pick, once its model is in use, against what the agent offers for that.
+priv fn Session.pick_effort(mut s: Session, note: str, command: str, pick: Pick, in_use: str, now: Now, mut out: Vec<Act>) {
+    let .Some(effort) = pick.effort else { return s.note(note, command, s.offer.pick_text(pick, .Unmoved, in_use), false, mut out) }
+    let .Some(option) = s.offer.effort_step(pick) else { return s.note(note, command, s.offer.pick_text(pick, .NotOffered, in_use), false, mut out) }
+    s.doing = .Some(.PickEffort { note: note.clone(), command: command.clone(), pick: pick.clone(), in_use: in_use.clone(), option: s.offer.option_name(option) })
+    s.put(.Option { id: move option }, effort.value, now, mut out)
+}
+
+/// What was put for the change under way is taken or refused.
+priv fn Session.change_put(mut s: Session, refusal: Option<Refusal>, now: Now, mut out: Vec<Act>) {
+    let .Some(doing) = std.mem.replace(mut s.doing, .None) else { return }
+    let why: Option<str> = if refusal is .Some(r) { .Some(r.message.clone()) } else { .None }
+    match doing {
+        .Mode { id } => {
+            if why is .Some(text) { s.unswitched("mode", "$id mode", text) }
+            // A mode asked for after this one still waits.
+            if s.pending_mode == .Some(id.clone()) { s.pending_mode = .None }
+        },
+        .Model { id } => if why is .Some(text) { s.unswitched("model", id, text) },
+        .Option { note, id, name, shown } => {
+            if why is .Some(text) { return s.note(note, "config", "Could not set $name to $shown: $text", true, mut out) }
+            let set: Vec<str> = []
+            for each in s.settings { if each.id == id && !each.is_main() { set.push("${each.name} set to ${each.name_of(each.value)}") } }
+            for text in set { s.note(note, "config", text, false, mut out) }
+        },
+        .PickModel { note, command, pick, in_use } => {
+            if why is .Some(text) { return s.note(note, command, "Could not switch to ${if pick.model is .Some(model) { model.name.clone() } else { "" }}: $text", true, mut out) }
+            s.pick_effort(note, command, pick, in_use, now, mut out)
+        },
+        .PickEffort { note, command, pick, in_use, option } => {
+            let has_failed = why.is_some()
+            let went: Went = if why is .Some(text) { .Refused { option: option.clone(), why: text.clone() } } else { .Set }
+            s.note(note, command, s.offer.pick_text(pick, went, in_use), has_failed, mut out)
+        },
+        .Fast { note, option, value, what, model } => {
+            if why is .Some(text) { return s.note(note, "fast", "Could not set $what: $text", true, mut out) }
+            let on = value.clone()
+            for each in s.settings { if each.id == option && !each.is_main() { on = each.value.clone() } }
+            s.note(note, "fast", "Fast mode ${if is_fast_side(on) { "on" } else { "off" }} for $model", false, mut out)
+        },
+    }
+}
+
+priv fn Session.unswitched(mut s: Session, kind: str, to: str, why: str) {
+    let id = s.next_note(kind)
+    s.transcript.failed(id, chord.transcript.Failure { message: "Could not switch to $to: $why" })
+}

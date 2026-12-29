@@ -1,0 +1,18 @@
+# what chord draws
+  Select agent
+
+  ❯ ↑ 19. minimax...Max Code
+      … +24 more
+
+  ↑↓ or j/k to move · Enter
+  or 1–9 to select · Esc to
+  cancel
+--- styles
+2:2-3 #b1b9f9
+2:4-5 - - dim
+2:6-20 #b1b9f9
+2:20-28 #b1b9f9 - dim
+3:6-16 - - dim
+5:2-27 - - dim
+6:2-27 - - dim
+7:2-8 - - dim

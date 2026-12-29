@@ -1,0 +1,95 @@
+namespace chord.cases
+
+/// For each case the problems, the merged settings and what three calls would start.
+fn settings(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let place = chord.settings.Place { cwd: "/root/work", home: .Some("/root"), current: "/" }
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let texts: Vec<Option<str>> = std.json.decode(line)?
+        let loaded = chord.settings.load([
+            source(chord.settings.user_file("/root/config"), true, texts[0]),
+            source(chord.settings.project_file("/root/work"), false, texts[1]),
+        ], place)
+        for p in loaded.problems {
+            say(mut out, p.line())
+            // Both ways out, as they part at a lone half.
+            say(mut out, "  json ${chord.json.encoded(p.message)}")
+        }
+        describe(mut out, loaded.settings)
+        startups(mut out, loaded, place)
+    }
+    out
+}
+
+priv fn source(file: str, user: bool, text: Option<str>) -> chord.settings.Source {
+    let found: chord.settings.Found = if text is .Some(held) { .Text { text: chord.json.text_of(held) } } else { .Missing }
+    chord.settings.Source { file: file.clone(), user, found: move found }
+}
+
+fn say(mut out: str, line: str) {
+    out.push(chord.json.plain(line.replace("\n", "\\n")))
+    out.push("\n")
+}
+
+priv fn maybe(mut out: str, name: str, value: Option<str>) { if value is .Some(v) { say(mut out, "  $name $v") } }
+
+priv fn flag(b: Option<bool>) -> Option<str> { if b is .Some(on) { .Some(if on { "true" } else { "false" }) } else { .None } }
+
+priv fn command(c: Option<chord.settings.Command>) -> str {
+    match c {
+        .None => "-",
+        .Some(.Line { line }) => "line $line",
+        .Some(.Argv { argv }) => "argv ${std.text.join(argv, "|")}",
+    }
+}
+
+priv fn describe(mut out: str, s: chord.settings.Settings) {
+    maybe(mut out, "agent", s.agent)
+    s.agents.for_each { name, a =>
+        say(mut out, "  agents $name ${command(a.command)} ${a.model ?? "-"} ${a.effort ?? "-"} ${a.permission_mode ?? "-"} ${flag(a.mcp_servers) ?? "-"}")
+    }
+    let t = s.team_selection
+    maybe(mut out, "intent", t.intent)
+    maybe(mut out, "prefer agent", t.prefer_agent)
+    if t.prefer_model is .Some(model) { say(mut out, "  prefer model ${model ?? "null"}") }
+    if t.agents is .Some(agents) { say(mut out, "  allow agents ${std.text.join(agents, "|")}") }
+    t.models.for_each { runtime, ids => say(mut out, "  allow models $runtime ${std.text.join(ids, "|")}") }
+    t.modes.for_each { runtime, ids => say(mut out, "  allow modes $runtime ${std.text.join(ids, "|")}") }
+    s.mcp_servers.for_each { name, server =>
+        let read = try chord.json.read(server)
+        match read {
+            .Ok(doc) => say(mut out, "  server $name ${chord.json.shown(doc.root(), 60)}"),
+            .Err(_) => say(mut out, "  server $name is not JSON"),
+        }
+    }
+    maybe(mut out, "notif", s.notif_channel)
+    maybe(mut out, "theme", s.theme)
+    maybe(mut out, "editor", s.editor_mode)
+    maybe(mut out, "mouse", flag(s.mouse))
+    maybe(mut out, "copy", flag(s.copy_on_select))
+    if s.offered_agents is .Some(names) { say(mut out, "  offered ${std.text.join(names, "|")}") }
+}
+
+priv fn sourced(s: Option<chord.settings.Sourced>) -> str { if s is .Some(set) { "${set.id} from ${set.from}" } else { "-" } }
+
+priv fn startups(mut out: str, loaded: chord.settings.Loaded, place: chord.settings.Place) {
+    let refused = chord.settings.refused_agents(loaded.layers)
+    if !refused.is_empty() { say(mut out, "  refused ${std.text.join(refused, "|")}") }
+    let calls = [
+        chord.settings.Flags {},
+        chord.settings.Flags { agent: .Some("codex") },
+        chord.settings.Flags { agent: .Some("codex"), agent_command: .Some("c"), model: .Some("m"), effort: .Some("e") },
+    ]
+    for flags in calls {
+        let start = chord.settings.resolve(flags, loaded, "claude")
+        say(mut out, "  start ${start.agent} ${command(start.command)} ${sourced(start.model)} ${sourced(start.effort)} ${sourced(start.permission_mode)}")
+        if start.refused is .Some(refusal) { say(mut out, "  ${chord.settings.refusal_line(start.agent, refusal, place)}") }
+    }
+}
+
+test "settings files: what is wrong, what they come to and what starts" {
+    provide { std.sys.SystemFs } { check_answers("settings", settings(cases_of("settings")?)?)? }
+}

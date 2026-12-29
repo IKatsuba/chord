@@ -1,0 +1,150 @@
+askcodex-0.120x40 none
+askcodex-0.80x24 none
+askcodex-open.120x40 4 37
+askcodex-open.80x24 4 21
+askcodex-ready.120x40 none
+askcodex-ready.80x24 none
+askcodex-refused.120x40 none
+askcodex-refused.80x24 none
+askcodex-secret.120x40 none
+askcodex-secret.80x24 none
+askcodex-sent.120x40 4 37
+askcodex-sent.80x24 4 21
+askcodex-submit.120x40 none
+askcodex-submit.80x24 none
+askcodex-typed.120x40 none
+askcodex-typed.80x24 none
+askdimcode-back.80x24 none
+askdimcode-own.80x24 none
+askdimcode-picked.80x24 none
+askdimcode-sent.80x24 4 21
+askdimcode-typed.80x24 none
+askdroid-other.120x40 none
+askdroid-other.80x24 none
+askdroid-sent.120x40 4 37
+askdroid-sent.80x24 4 21
+askdroid-submit.120x40 none
+askdroid-submit.80x24 none
+askdroid-text.120x40 none
+askdroid-text.80x24 none
+askdroid-ticks.120x40 none
+askdroid-ticks.80x24 none
+askdroid-typed.120x40 none
+askdroid-typed.80x24 none
+askmany-11.120x40 none
+askmany-11.60x14 none
+askmany-11.80x24 none
+askmany-6.120x40 none
+askmany-6.60x14 none
+askmany-6.80x24 none
+askmany-long.120x40 30 35
+askmany-long.60x14 42 12
+askmany-long.80x24 70 19
+askmany-note.120x40 10 35
+askmany-note.60x14 10 12
+askmany-note.80x24 10 19
+askmany-third.120x40 none
+askmany-third.60x14 none
+askmany-third.80x24 none
+asknote-0.120x40 109 35
+asknote-0.80x24 41 19
+asknote-again.120x40 102 35
+asknote-again.80x24 34 19
+asknote-next.120x40 none
+asknote-next.80x24 none
+asknote-paste.120x40 13 35
+asknote-paste.80x24 13 19
+asknote-step.120x40 none
+asknote-step.80x24 none
+asknote-u.120x40 10 35
+asknote-u.80x24 10 19
+asknote-w.120x40 102 35
+asknote-w.80x24 34 19
+asknote-words.120x40 103 35
+asknote-words.80x24 35 19
+askopencode-own.80x24 10 19
+askopencode-sent.80x24 4 21
+askopencode-submit.80x24 none
+askskip-edge.80x24 none
+askskip-open.80x24 4 21
+askskip-skipped.80x24 4 21
+askskip-submit.80x24 none
+askwalk-0.120x40 none
+askwalk-0.80x24 none
+askwalk-first.120x40 none
+askwalk-first.80x24 none
+askwalk-left.120x40 none
+askwalk-left.80x24 none
+askwalk-note.120x40 10 35
+askwalk-note.80x24 10 19
+askwalk-open.120x40 4 37
+askwalk-open.80x24 4 21
+askwalk-picked.120x40 none
+askwalk-picked.80x24 none
+askwalk-sent.120x40 4 37
+askwalk-sent.80x24 4 21
+askwalk-skip.120x40 none
+askwalk-skip.80x24 none
+askwalk-submit.120x40 none
+askwalk-submit.80x24 none
+askwalk-tab.120x40 none
+askwalk-tab.80x24 none
+askwalk-ticks.120x40 none
+askwalk-ticks.80x24 none
+askwalk-two.120x40 none
+askwalk-two.80x24 none
+askwalk-typed.120x40 14 35
+askwalk-typed.80x24 14 19
+askwalk-up.120x40 none
+askwalk-up.80x24 none
+boxclaude-0.120x40 none
+boxclaude-0.24x30 none
+boxclaude-0.40x10 none
+boxclaude-0.60x14 none
+boxclaude-0.80x24 none
+boxclaudemany-0.120x40 none
+boxclaudemany-0.24x30 none
+boxclaudemany-0.40x10 none
+boxclaudemany-0.60x14 none
+boxclaudemany-0.80x24 none
+boxclaudeone-0.120x40 none
+boxclaudeone-0.24x30 none
+boxclaudeone-0.40x10 none
+boxclaudeone-0.60x14 none
+boxclaudeone-0.80x24 none
+boxcodex-0.120x40 none
+boxcodex-0.24x30 none
+boxcodex-0.40x10 none
+boxcodex-0.60x14 none
+boxcodex-0.80x24 none
+boxdimcode-0.120x40 none
+boxdimcode-0.24x30 none
+boxdimcode-0.40x10 none
+boxdimcode-0.60x14 none
+boxdimcode-0.80x24 none
+boxdroid-0.120x40 none
+boxdroid-0.24x30 none
+boxdroid-0.40x10 none
+boxdroid-0.60x14 none
+boxdroid-0.80x24 none
+boxopencode-0.120x40 none
+boxopencode-0.24x30 none
+boxopencode-0.40x10 none
+boxopencode-0.60x14 none
+boxopencode-0.80x24 none
+keepclaude-0.80x24 none
+keepclaude-back.80x24 22 19
+keepclaude-before.80x24 none
+lifeclaudeidle-0.80x24 4 21
+lifeclaudeidle-again.80x24 none
+lifeclaudeidle-attended.80x24 none
+lifeclaudeidle-draft.80x24 11 21
+lifeclaudeidle-esc.80x24 11 21
+lifeclaudesub-0.80x24 none
+lifeclaudesub-esc.80x24 4 20
+lifeclaudesub-open.80x24 4 20
+lifeclaudesubidle-0.80x24 4 20
+lifeclaudesubidle-attended.80x24 none
+lifeclaudesubidle-esc.80x24 4 20
+lifeclaudeunder-0.80x24 none
+lifeclaudeunder-back.80x24 none

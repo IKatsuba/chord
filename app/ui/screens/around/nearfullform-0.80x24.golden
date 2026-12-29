@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › plan:9.2.1 wait:1900 form:one say
+
+ ››› Waiting for your input… (0s)
+  ⎿  … 2 done
+     ◐ Build the first part
+     ☐ Test it
+     ☐ Build the second part
+     ☐ Test that too
+     … +3 more
+ › queued one
+ › queued two
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ fake asks for input                                                          │
+│ Name the branch                                                              │
+│                                                                              │
+│ ❯   Branch                                                                   │
+│                                                                              │
+│   Accept   Decline                                                           │
+│                                                                              │
+│ Type to fill in · ↑↓ to move · Esc to cancel                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+3:1-2 #d2ffe4
+3:2-4 #0a7470
+3:5-28 #47e7a5
+3:29-33 - - dim
+4:2-13 - - dim
+5:5-27 - - bold
+9:5-14 - - dim
+10:1-13 - - dim
+11:1-13 - - dim
+13:0-80 #b1b9f9
+14:0-1 #b1b9f9
+14:2-21 #b1b9f9 - bold
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-3 #b1b9f9
+17:6-12 #b1b9f9 - bold
+17:14-15 - - reverse
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+19:0-1 #b1b9f9
+19:79-80 #b1b9f9
+20:0-80 #b1b9f9
+21:0-1 #b1b9f9
+21:2-46 - - dim
+21:79-80 #b1b9f9
+22:0-80 #b1b9f9
+23:2-78 - - dim

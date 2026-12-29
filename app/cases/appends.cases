@@ -1,0 +1,7 @@
+{"what":"a read-only folder still permits appending an existing file","record":"state/records/r.jsonl","steps":[["append","old"],["mode","state/records",320],["append","new"],["mode","state/records",448]]}
+{"what":"no way through the folder above","record":"state/chord/records/r.jsonl","steps":[["folder","state/chord"],["mode","state",0],["append","a"],["mode","state",448]]}
+{"what":"the record is for reading only","record":"records/r.jsonl","steps":[["folder","records"],["file","records/r.jsonl","{}\n"],["mode","records/r.jsonl",256],["append","a"]]}
+{"what":"a link that leads to itself in place of a folder","record":"chord/records/r.jsonl","steps":[["folder","chord"],["link","chord/records","records"],["append","a"]]}
+{"what":"a link to a folder","record":"chord/records/r.jsonl","steps":[["folder","chord"],["folder","there"],["link","chord/records","../there"],["append","a"]]}
+{"what":"a folder named as the record","record":"records/r.jsonl","steps":[["folder","records/r.jsonl"],["append","a"]]}
+{"what":"a folder's name is too long","record":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/r.jsonl","steps":[["append","a"]]}

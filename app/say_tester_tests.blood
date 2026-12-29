@@ -1,0 +1,16 @@
+namespace chord
+
+test "argv rejects encoded surrogate halves even after the option terminator" {
+    for half in [b"\xED\xA0\x80", b"\xED\xBF\xBF"] {
+        let given: Vec<std.bytes.Bytes> = []
+        for word in ["agents", "--json", "--"] {
+            let bytes = std.bytes.Bytes.new()
+            bytes.push_str(word)
+            given.push(move bytes)
+        }
+        let bad = std.bytes.Bytes.new()
+        bad.push_bytes(half)
+        given.push(move bad)
+        assert words(given) == .Err(4)
+    }
+}

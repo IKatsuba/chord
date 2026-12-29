@@ -1,0 +1,17 @@
+namespace chord.client
+
+/// The words after `/new` in a prompt of these blocks, with a `+` where there was more beside it; "-" where it is none.
+priv fn new_typed(blocks: Vec<str>) -> str {
+    let doc = doc_of("[${std.text.join(blocks, ",")}]")
+    let its = typed_in(doc.root())
+    if its is .Some(typed) { "${if typed.name == "new" { "" } else { "${typed.name}:" }}${typed.args}${if typed.is_alone { "" } else { "+" }}" } else { "-" }
+}
+
+priv fn text_block(words: str) -> str { "{\"type\":\"text\",\"text\":${chord.json.encoded(words)}}" }
+
+test "a prompt is /new or /team only where its first text is that word, and is then the agent's no more" {
+    for (words, args) in [("/new", ""), (" \n/new ", ""), ("/new claude", "claude"), ("/new\tclaude --name a b\n", "claude --name a b"), ("\u{feff}/new\u{2003}x", "x"), ("/newt", "-"), ("/ new", "-"), ("a /new", "-"), ("/NEW", "-"), ("//new", "-"), ("/new\u{85}x", "-"), ("/team", "team:"), (" /team\trun a\n b ", "team:run a\n b"), ("/teams", "-"), ("/Team", "-"), ("/team/new", "-"), ("\u{85}/new", "-"), ("", "-")] { assert new_typed([text_block(words)]) == args }
+    let image = "{\"type\":\"image\",\"data\":\"\",\"mimeType\":\"image/png\"}"
+    assert new_typed([text_block("/new a"), image.clone()]) == "a+" && new_typed([image.clone(), text_block("/new")]) == "+"
+    assert new_typed([text_block("go"), text_block("/new")]) == "-" && new_typed([image]) == "-" && new_typed([]) == "-"
+}

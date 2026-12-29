@@ -1,0 +1,275 @@
+/// `/mcp` in the window: the MCP servers that chord passed to the agent, and those it did not, in a frame over the transcript, as McpPanel
+/// of the Dart app. docs/design/CHD-693.md, part C, and CHD-694.md, part B7, for chord's own server.
+namespace chord.ui
+
+/// Between the columns.
+priv const GAP: u64 = 2
+/// The most cells of a name.
+priv const NAME_MOST: u64 = 32
+/// The cells that a long path leaves to the command or address, which wraps in them.
+priv const TARGET_LEAST: u64 = 16
+/// The rows of the window that are no server's: the frame's own and the prompt's.
+priv const MCP_AROUND: u64 = 16
+priv const LISTED_LEAST: u64 = 3
+
+/// What stands of a server, or of the headings, in the four columns.
+priv struct McpRow { name: str, transport: str, target: str, from: str }
+
+/// Whether it is there with the keys, which it has too where the window has no row for it, and under the shortcuts. Any request goes before
+/// it, one left between turns too, and it is back once that is answered.
+fn Window.has_mcp(w: Window) -> bool { w.is_mcp && w.asked().is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Lays it out; not under the shortcuts, which stand in its place.
+fn Window.fit_mcp(w: Window) -> Framed {
+    if !w.has_mcp() || w.is_help { return Framed {} }
+    let s = w.app.sessions[w.here()]
+    // Of a session that is not there nothing is known to be held back, also after a failed start: a fault of the Dart app copied.
+    let given = if s.up_at.is_some() { s.given.clone() } else { chord.session.Given {} }
+    // A fork reads what holds of a child, though it has main's tools: a fault of the Dart app copied.
+    let own: Option<chord.serving.Role> = if w.app.callers.port == 0 { .None } else if w.app.front() == chord.app.MAIN { .Some(.Main) } else { .Some(.Child) }
+    mcp_body(w.servers, given, own, s.spec.agent, w.is_starting(), w.cols, w.rows).framed(w.keys.leave, w.look.clone() ?? Look {}, w.cols, w.notice_room, std.num.min(w.above, w.rows))
+}
+
+/// In a window of `cols` and `rows`. `own` says whose tools chord's own server gives, where there is one.
+priv fn mcp_body(servers: chord.servers.Servers, given: chord.session.Given, own: Option<chord.serving.Role>, agent: str, is_starting: bool, cols: u64, rows: u64) -> McpBody {
+    if is_starting { McpBody.starting(agent) } else { McpBody.of(servers, given, own, agent, std.num.max(cols.saturating_sub(4), 1), std.num.max(rows.saturating_sub(MCP_AROUND), LISTED_LEAST)) }
+}
+
+/// The panel alone at the foot of a grid.
+pub fn paint_mcp(mut g: terminal.Grid, servers: chord.servers.Servers, given: chord.session.Given, own: Option<chord.serving.Role>, agent: str, is_starting: bool, look: Look, room: u64) {
+    let f = mcp_body(servers, given, own, agent, is_starting, g.cols, g.rows).framed("esc", look, g.cols, room, g.rows)
+    let top = g.rows - f.height
+    for p in f.plates { for y in 0..p.height { p.rows.paint(mut g, p.from + y, p.x, top + p.y + y, p.width) } }
+}
+
+/// What a key does while it has the keys.
+fn Window.leave_mcp(mut w: Window, action: Action, now: chord.session.Now) { if action == .Leave { w.is_mcp = false } else { w.act(action, .None, now) } }
+
+/// What stands under the title: the sentences and, after the first of them, the rows of the table, the headings first.
+struct McpBody {
+    says: str
+    table: Vec<str> = []
+    /// The servers that are listed no more.
+    more: u64 = 0
+    /// Those after the table, each with a blank row before it if so.
+    notes: Vec<(str, bool)> = []
+}
+
+fn McpBody.starting(agent: str) -> McpBody { McpBody { says: "$agent is starting: chord has not passed it MCP servers yet." } }
+
+/// In `width` cells, with `most` rows of servers.
+fn McpBody.of(servers: chord.servers.Servers, given: chord.session.Given, own: Option<chord.serving.Role>, agent: str, width: u64, most: u64) -> McpBody {
+    let lost = lost_note(servers.lost)
+    let b = McpBody { says: "chord's MCP servers for $agent. ACP does not say whether $agent connected to the ones it was passed." }
+    let is_none = servers.all.is_empty() && own.is_none()
+    if is_none {
+        b.says = if lost.is_empty() { "No MCP servers were passed to $agent: none are defined in .mcp.json or in chord's settings files." } else { "No MCP servers were passed to $agent." }
+    } else {
+        let rows = mcp_table(servers.all, given, own.is_some(), width)
+        // Of the headings only the first row, where they wrap.
+        b.table = [rows[0][0].clone()]
+        let (used, total) = (0u64, 0u64)
+        for each in rows[1..] { total += each.len() }
+        for i in 1..rows.len() {
+            // The first is there however high it is, and a row is kept to count the others.
+            if total > most && i > 1 && used + rows[i].len() > most - 1 {
+                b.more = rows.len() - i
+                break
+            }
+            used += rows[i].len()
+            for each in rows[i] { b.table.push(each.clone()) }
+        }
+    }
+    if own is .Some(role) { b.notes.push((own_note(given, role, agent), true)) }
+    let held = held_note(given, agent)
+    if !held.is_empty() { b.notes.push((held, true)) }
+    if !lost.is_empty() { b.notes.push((lost, !is_none)) }
+    b
+}
+
+/// The frame over the prompt, `cols` wide. Its body is cut from its end to what `room` leaves, and all of it to the `above` rows there are.
+fn McpBody.framed(b: McpBody, leave: str, look: Look, cols: u64, room: u64, above: u64) -> Framed {
+    let inside = std.num.max(cols.saturating_sub(4), 1)
+    let clip = cellkit.Flow { wrap: .None }
+    let title = cellkit.Rows {}
+    title.text(cellkit.Styled.of("MCP servers", bold(look.permission)), inside)
+    let foot = cellkit.Rows {}
+    if !leave.is_empty() { foot.text(cellkit.Styled.of("${capital(leave)} to close", look.dim), inside) }
+
+    let body = cellkit.Rows {}
+    body.text(styled(b.says, look.dim), inside)
+    let parts: Vec<(u64, u64)> = [(0, body.len())]
+    if !b.table.is_empty() {
+        body.row()
+        let from = body.len()
+        // Of a name with a line break its first line stands there.
+        for i in 0..b.table.len() { body.text(styled(b.table[i], if i == 0 { look.dim } else { tui.Style {} }).first_line(), inside, .{}, .{}, clip) }
+        if b.more > 0 { body.text(cellkit.Styled.of("… +${b.more} more", look.dim), inside, .{}, .{}, clip) }
+        parts.push((from, body.len() - from))
+    }
+    for (text, has_gap) in b.notes {
+        if has_gap { body.row() }
+        let from = body.len()
+        body.text(styled(text, look.dim), inside)
+        parts.push((from, body.len() - from))
+    }
+    let below = if foot.len() > 0 { 1 + foot.len() } else { 0 }
+    // The title counts as one row also where it wraps, as in the Dart app.
+    let shown = cellkit.cut_rows(room.saturating_sub(3 + below), body.len(), parts)
+
+    let out = Framed { width: cols, height: std.num.min(2 + title.len() + shown + below, above) }
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    let end = out.height.saturating_sub(1)
+    let at = 1 + title.len()
+    let width = cols.saturating_sub(4)
+    out.plate(move title, 2, 1, end, width)
+    out.plate(move body, 2, at, std.num.min(at + shown, end), width)
+    out.plate(move foot, 2, at + shown + 1, end, width)
+    out
+}
+
+/// The headings and then each server, chord's own first where it `has_own`, all in as many rows as its command or address takes. The path has its cells first: it is one of three
+/// files, and cut it would tell none of them.
+priv fn mcp_table(servers: Vec<chord.servers.Defined>, given: chord.session.Given, has_own: bool, width: u64) -> Vec<Vec<str>> {
+    let all: Vec<McpRow> = [McpRow { name: "Name", transport: "Transport", target: "Command or URL", from: "Defined in" }]
+    if has_own {
+        let (name, address) = given.own.clone() ?? ("chord", "not passed")
+        all.push(McpRow { name, transport: "http", target: address, from: "chord itself" })
+    }
+    for each in servers { all.push(mcp_row(each, given.held.any({ held => !held.is_own && held.name == each.name }))) }
+    let (name, transport, target, from) = (0u64, 0u64, 0u64, 0u64)
+    for each in all {
+        name = std.num.max(name, cellkit.width.cells(each.name))
+        transport = std.num.max(transport, cellkit.width.cells(each.transport))
+        target = std.num.max(target, cellkit.width.cells(each.target))
+        from = std.num.max(from, cellkit.width.cells(each.from))
+    }
+    name = std.num.min(name, NAME_MOST)
+    let room = width.saturating_sub(name + transport + 3 * GAP)
+    from = std.num.max(std.num.min(from, room.saturating_sub(std.num.min(target, TARGET_LEAST))), 1)
+    let targets: Vec<Vec<str>> = [target_rows(each.target, std.num.max(room.saturating_sub(from), 1)) for each in all]
+    // What wraps may leave some of the room.
+    target = 0
+    for each in targets { for row in each { target = std.num.max(target, cellkit.width.cells(row)) } }
+    let out: Vec<Vec<str>> = []
+    for i in 0..all.len() {
+        let rows: Vec<str> = []
+        for n in 0..targets[i].len() {
+            let first = if n == 0 { "${padded(cut_line(all[i].name, name), name)}  ${padded(all[i].transport, transport)}" } else { " ".repeat(name + GAP + transport) }
+            rows.push(without_end("$first  ${if n == 0 { "${padded(targets[i][n], target)}  ${cut_path(all[i].from, from)}" } else { targets[i][n].clone() }}"))
+        }
+        out.push(move rows)
+    }
+    out
+}
+
+/// Without the blanks at its end.
+priv fn without_end(line: str) -> str { chord.json.trimmed(".$line")[1..].clone() }
+
+/// Nothing of `env` or `headers`; but arguments and the address are whole, a key in them too: a fault of the Dart app copied.
+priv fn mcp_row(server: chord.servers.Defined, is_held: bool) -> McpRow {
+    let row = McpRow { name: chord.json.plain(server.name), transport: "stdio", target: "", from: chord.json.plain(server.from) }
+    // It was made of a value that was read.
+    let doc = chord.json.read(server.server) catch { std.json.Bad { .. } => return row }
+    let its = doc.root()
+    if its.get("type") is .Some(type) { row.transport = type.as_str() ?? "" }
+    row.target = if is_held { "not passed" } else if its.get("url") is .Some(url) { chord.json.plain(url.as_str() ?? "") } else {
+        let words: Vec<str> = []
+        if its.get("command") is .Some(command) { words.push(shell_word(command.as_str() ?? "")) }
+        if its.get("args") is .Some(args) {
+            let it = args.elems()
+            while it.next(args) is .Some(each) { words.push(shell_word(each.as_str() ?? "")) }
+        }
+        chord.json.plain(std.text.join(words, " "))
+    }
+    row
+}
+
+/// An empty one or one with a blank in it in quotes.
+priv fn shell_word(word: str) -> str {
+    for c in word.chars() { if chord.json.is_blank(c) && c != 0x85 { return chord.json.encoded(word) } }
+    if word.is_empty() { "\"\"" } else { word.clone() }
+}
+
+/// A command or an address in rows of `width` cells, broken at blanks and after a `/`; what is longer than a row is cut through.
+priv fn target_rows(text: str, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    let words = text.split(" ")
+    for i in 0..words.len() {
+        let pieces = after_slashes(words[i])
+        for n in 0..pieces.len() {
+            let joined = if line.is_empty() { pieces[n].clone() } else { "$line${if i > 0 && n == 0 { " " } else { "" }}${pieces[n]}" }
+            if line.is_empty() || cellkit.width.cells(joined) <= width { line = move joined } else { out.push(std.mem.replace(mut line, pieces[n].clone())) }
+            while cellkit.width.cells(line) > width {
+                let end = head_end(line, width)
+                out.push(line[..end].clone())
+                line = line[end..].clone()
+            }
+        }
+    }
+    out.push(move line)
+    out
+}
+
+/// The word in pieces that end after each `/`.
+priv fn after_slashes(word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 1..word.len() { if word.byte(i - 1) == b"/"[0] {
+        out.push(word[from..i].clone())
+        from = i
+    } }
+    out.push(word[from..].clone())
+    out
+}
+
+/// Where the first `width` cells of a line end, which are one character at the least.
+priv fn head_end(line: str, width: u64) -> u64 {
+    let (at, used) = (0u64, 0u64)
+    while at < line.len() {
+        let end = cells.grapheme_end(line, at)
+        used += cells.of(line[at..end])
+        if used > width && at > 0 { break }
+        at = end
+    }
+    at
+}
+
+/// What chord's own server gives an agent of this role, or why it was not passed. Of an agent that did not start nobody knows what it takes, and it is said to
+/// take none over HTTP: a fault of the Dart app copied.
+priv fn own_note(given: chord.session.Given, role: chord.serving.Role, agent: str) -> str {
+    if given.own.is_none() {
+        let is_held = given.held.any({ each => each.is_own })
+        if is_held && given.barred == .Some(chord.session.NO_SERVERS.clone()) { return "chord's server was not passed: ${chord.session.NO_SERVERS} on the command line held it back, so $agent cannot start other agents." }
+        return "chord's server was not passed: $agent ${if is_held && given.takes.is_empty() { "takes no MCP servers" } else { "does not take MCP servers over HTTP" }}, so it cannot start other agents."
+    }
+    let tools = chord.serving.tools_of(role)
+    if role == .Main { return "chord's server gives $agent ${chord.serving.all_of(tools.map { each => each.wire() })}." }
+    let its: Vec<str> = []
+    for each in tools { if each != .SendMessage { its.push(if each == .CloseAgent { "close_agent for its own tasks" } else { each.wire() }) } }
+    "chord's server gives $agent ${chord.serving.all_of(its)}, and send_message to main only."
+}
+
+/// Which of the files' the agent was not given, and why, or "".
+priv fn held_note(given: chord.session.Given, agent: str) -> str {
+    let names: Vec<str> = []
+    for each in given.held { if !each.is_own { names.push(each.name.clone()) } }
+    if names.is_empty() { return "" }
+    let is_one = names.len() == 1
+    let head = "${chord.serving.all_of(names)} ${if is_one { "was" } else { "were" }} not passed:"
+    if given.barred == .Some(chord.session.NO_SERVERS.clone()) { return "$head ${chord.session.NO_SERVERS} on the command line held ${if is_one { "it" } else { "them" }} back." }
+    if given.takes.is_empty() { return "$head $agent takes no MCP servers. agents.$agent.mcpServers in your settings changes that." }
+    "$head $agent takes MCP servers over ${chord.session.taken_words(given.takes)} only."
+}
+
+/// What the files lost, or "". Unlike the line before it, it has a comma before its last `and`, as in the Dart app.
+priv fn lost_note(lost: Vec<chord.servers.Lost>) -> str {
+    if lost.is_empty() { return "" }
+    let each: Vec<str> = lost.map { its => match its.count {
+        .None => "${its.from} was ignored",
+        .Some(n) => if n == 1 { "1 server in ${its.from} was ignored" } else { "$n servers in ${its.from} were ignored" },
+    } }
+    let all = if each.len() < 3 { chord.serving.all_of(each) } else { "${std.text.join(each.slice(0, each.len() - 1), ", ")}, and ${each[each.len() - 1]}" }
+    "$all; chord said why when it started."
+}

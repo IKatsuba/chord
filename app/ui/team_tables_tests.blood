@@ -1,0 +1,88 @@
+/// The tables of a team.
+namespace chord.ui
+
+priv fn a_team() -> chord.teams.Team {
+    chord.teams.Team {
+        description: "Mends"
+        lead: chord.teams.Lead { agent: "claude", model: .Some("opus") }
+        members: [chord.teams.Member { name: "tester", role: "Runs the tests and reads them", agent: "codex", mode: .Some("full-access"), instructions: "Run them.\nAll." }]
+        body: "b"
+    }
+}
+
+priv fn texts_of(all: Vec<TableLine>) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in all { out.push(each.text.clone()) }
+    out
+}
+
+test "teams: a cell breaks at spaces, and a word that is too wide is cut and carried on" {
+    assert cell_lines([RowCell { text: "one two" }, RowCell { text: "abcdef" }], [4, 4]) == ["one   abcd", "two   ef  "]
+    assert cell_lines([RowCell { text: "" }, RowCell { text: "a b c", span: 2 }], [1, 1, 1]) == ["   a b   ", "   c     "]
+}
+
+test "teams: a table has a column of efforts only where an agent has one" {
+    let team = a_team()
+    assert texts_of(team_table(team_agent_rows(team, .None), 120))[1] == "tester  codex          full-access  Runs the tests and reads them"
+    team.lead.effort = .Some("high")
+    assert texts_of(team_table(team_agent_rows(team, .None), 120))[1] == "tester  codex          —     full-access  Runs the tests and reads them"
+}
+
+test "teams: narrow, the role wraps; opened, it stands whole under its agent" {
+    let rows = team_agent_rows(a_team(), .None)
+    let role = team_table(rows, 50).filter { each => each.row == 1 }
+    assert texts_of(role) == ["tester  codex          full-access  Runs the tests", "                                    and reads them"]
+    let open = team_table(rows, 50, false, true).filter { each => each.row == 1 }
+    assert texts_of(open) == ["tester  codex          full-access", "        Runs the tests and reads them"] && open[1].is_role && !open[0].is_role
+}
+
+test "teams: a change is marked, and says the mode there was behind the new one" {
+    let old = a_team()
+    let now = a_team()
+    now.members[0].mode = .Some("plan")
+    now.members.push(chord.teams.Member { name: "coder", role: "Writes", agent: "codex", instructions: "i" })
+    let lines = team_table(team_agent_rows(now, .Some(old.clone())), 120, true)
+    assert lines[1].text == "~  tester  codex          plan was full-access  Runs the tests and reads them"
+    let (mode, was) = (lines[1].mode, lines[1].old_mode)
+    assert lines[1].text[mode.from..mode.to] == "plan" && lines[1].text[was.from..was.to] == " was full-access"
+    assert lines[0].text.starts_with("   lead") && lines[2].text.starts_with("+  coder")
+    assert team_table(team_agent_rows(old, .Some(now)), 120, true)[2].text.starts_with("-  coder")
+}
+
+test "teams: a mode has its own place behind a model of wide characters and of emoji, where the Dart app colours other letters" {
+    let team = a_team()
+    team.lead.mode = .Some("full-access")
+    for model in ["日本日本", "👩‍💻"] {
+        team.lead.model = .Some(model.clone())
+        for is_open in [false, true] {
+            let line = team_table(team_agent_rows(team, .None), 100, false, is_open)[0].clone()
+            assert line.text[line.mode.from..line.mode.to] == "full-access"
+        }
+    }
+}
+
+test "teams: the latest of an agent that runs stands beside its row, or under it" {
+    let agents: Vec<chord.transcript.ShownAgent> = [chord.transcript.ShownAgent { name: "lead", is_lead: true, state: .Some("✻ working 6m"), latest: .Some("Edit(src/a.ts)") }, chord.transcript.ShownAgent { name: "tester", is_open: false }]
+    let wide = running_table(a_team(), agents, 80)
+    assert wide[0].lines == ["lead    claude · opus  —            ✻ working 6m  Edit(src/a.ts)"] && wide[1].lines == ["tester  codex          full-access  not opened"]
+    assert running_table(a_team(), agents, 60)[0].lines == ["lead    claude · opus  —            ✻ working 6m", "        Edit(src/a.ts)"]
+    let narrow = running_table(a_team(), agents, 40)
+    assert narrow[0].lines == ["lead    claude · opus  —", "        ✻ working 6m", "        Edit(src/a.ts)"]
+    let state = narrow[0].state
+    assert state.line == 1 && narrow[0].lines[1][state.part.from..state.part.to] == "✻ working 6m"
+}
+
+test "teams: the picker lines up the teams, and a refused file has its path where the descriptions stand" {
+    let l = chord.teams.Listing {
+        teams: [
+            chord.teams.Listed { found: chord.teams.Found { name: "bugfix", file: "/x/bugfix.md", is_project: true, held: .Sound { team: a_team() } }, shown: ".chord/teams/bugfix.md" }
+            chord.teams.Listed { found: chord.teams.Found { name: "b", file: "/x/b.md", is_project: false, held: .Broken { why: "body is missing" } }, shown: "~/b.md" }
+        ]
+        runs: [chord.teams.Open { id: "1", name: "bugfix", team: "bugfix", since: 0 }]
+        project: ".chord/teams"
+        user: .Some("~")
+    }
+    assert team_choices(l, 360_000, 120) == ["bugfix  2 agents · claude, codex  this project  ✻ working 6m  Mends", "b       ✗ not read: body is missing                           ~/b.md"]
+    assert team_choices(l, 360_000, 99) == ["bugfix  2 agents  this project  ✻ working 6m  Mends", "b       ✗ not read: body is missing"]
+    assert teams_hint(.Some(l.teams[1].found.clone()), 99) == ["Ask main to fix b"] && picked_draft(l.teams[1].found).is_none() && picked_draft(l.teams[0].found) == .Some("/team run bugfix ")
+}

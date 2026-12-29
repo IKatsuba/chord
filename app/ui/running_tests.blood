@@ -1,0 +1,100 @@
+/// The row of the background under the prompt, on the screen and by its keys.
+namespace chord.ui
+
+priv const WINDOWS: [(u64, u64); 2] = [(120, 40), (80, 24)]
+
+/// A subagent of the agent in front, told of or told of again.
+priv fn Hand.has_agent(mut h: Hand, id: str, title: str, state: str = "running") { h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"$title\",\"state\":{\"state\":\"$state\"}}") }
+
+/// The last row that has something on it.
+priv fn Hand.last_row(h: Hand) -> str {
+    let out = ""
+    for line in h.screen().split("\n--- styles")[0].lines() { if !line.trim().is_empty() { out = line.clone() } }
+    out
+}
+
+test "background: its row is the last of the window, a stop for the keys, and Esc and Up lead back to the prompt" {
+    for (cols, rows) in WINDOWS {
+        let h = crew([], cols, rows)?
+        assert !h.shows("background")
+        h.has_agent("a", "Fix the parser")
+        h.has_agent("b", "Look around", "requires_action")
+        assert h.last_row() == "    background  ● main's agent asking · main's agent running"
+        h.reads(DOWN)
+        assert h.last_row() == "  ❯ background  ● main's agent asking · main's agent running" && h.w.has_list_keys() && h.w.caret.is_none()
+        assert h.shows(if cols == 120 { "↑ ↓ to move · enter to open · esc to go back" } else { "↑ ↓ move · enter open · esc back" })
+        // Down stays, and nothing typed lands anywhere.
+        h.reads("${DOWN}xq?")
+        h.pastes("pasted")
+        assert h.w.has_list_keys() && h.draft() == "" && !h.w.is_help
+        for back in [UP, ESC] {
+            h.reads(back)
+            assert !h.w.is_listing && h.last_row().starts_with("    background") && h.w.caret.is_some()
+            h.reads(DOWN)
+        }
+        assert h.w.has_list_keys()
+        // With what ran last the keys go back to the prompt.
+        h.has_agent("a", "Fix the parser", "completed")
+        assert h.w.has_list_keys()
+        h.has_agent("b", "Look around", "completed")
+        assert !h.w.is_listing && !h.shows("background  ") && h.w.caret.is_some()
+    }
+}
+
+test "background: under the list it is the stop past the last agent, and leaves in front who is there" {
+    for (cols, rows) in WINDOWS {
+        let h = crew(["ann", "bob"], cols, rows)?
+        h.has_agent("a", "Fix the parser")
+        h.goes_to(2)
+        h.is(2)
+        h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"x\",\"title\":\"Ask around\",\"state\":{\"state\":\"running\"}}")
+        assert h.last_row() == "    background  main's agent and ann's agent running"
+        h.reads("$DOWN$DOWN")
+        assert h.w.key == 3 && !h.w.lights_running()
+        h.reads(DOWN)
+        assert h.w.key == 3 && h.last_row().starts_with("  ❯ background") && !h.shows("❯ bob") && h.shows("╭─ bob ─")
+        // It is no agent that would close.
+        h.reads("${DOWN}xx")
+        assert h.w.key == 3 && h.w.app.teller.roster.agents.len() == 3 && h.last_row().starts_with("  ❯ background")
+        h.reads(UP)
+        assert h.w.key == 3 && h.shows("❯ bob") && h.last_row().starts_with("    background")
+        // Another in front by any other way, and the mark is on it as the keys come back.
+        h.reads(DOWN)
+        h.reads(ESC)
+        h.reads(DOWN)
+        assert h.w.key == 3 && h.shows("❯ bob")
+    }
+}
+
+test "background: the mark goes back to the agent in front as the last of it ends, and the list keeps the keys" {
+    let h = crew(["ann"])?
+    h.has_agent("a", "Fix the parser")
+    h.reads("$DOWN$DOWN$DOWN")
+    assert h.w.key == 2 && h.w.lights_running()
+    h.is(1)
+    h.has_agent("a", "Fix the parser", "completed")
+    assert h.w.has_list_keys() && !h.w.lights_running() && h.shows("❯ ann")
+}
+
+test "background: a low window takes the rows of the transcript for it, and its lines break between the groups" {
+    let h = crew([], 34, 16)?
+    h.has_agent("a", "Fix the parser")
+    h.has_agent("b", "Look around", "requires_action")
+    assert h.shows("    background  ● main's agent") && h.shows("                asking ·") && h.shows("                main's agent")
+    assert h.last_row() == "                running"
+}
+
+test "background: what runs is gathered again only when something changed" {
+    let h = crew(["ann"])?
+    h.has_agent("a", "Fix the parser")
+    let from = h.w.running_from.clone()
+    h.reads("a draft")
+    h.pass(5_000)
+    assert h.w.running_from == from && h.w.running.len() == 1
+    h.w.running[0].name = "kept as it was"
+    h.frame()
+    assert h.w.running[0].name == "kept as it was"
+    h.is(1)
+    h.has_agent("b", "Another")
+    assert h.w.running.len() == 2 && h.w.running[0].name == "Fix the parser"
+}

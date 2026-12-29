@@ -1,0 +1,405 @@
+/// The registry's exchange, with servers of the test on 127.0.0.1 alone.
+namespace chord.upgrading
+
+/// A root made for these tests, and certificates it signed for `127.0.0.1` and for `other.test`, all three good for a hundred years. The root's key is gone;
+/// the certificates' is thirty-two sevens.
+const ROOT: str = "3082015b3082010da003020102021468d208bb7e82b18b543a891567bb49d094dc7bbc300506032b6570301a3118301606035504030c0f63686f7264207465737420726f6f743020170d3236313232373037313230335a180f32313236313230333037313230335a301a3118301606035504030c0f63686f7264207465737420726f6f74302a300506032b6570032100dca63cdd29cf39907f370349a6135a0a1ec91e83449219af61a1193a1406e0b1a3633061301d0603551d0e0416041430a54f3df92cbdc08066cbe306477df699a76ddf301f0603551d2304183016801430a54f3df92cbdc08066cbe306477df699a76ddf300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020204300506032b657003410088d25636964ff82ffe0da4efa225d281140208b5eed2d1ceea9fd9d426462ea057e40c14db4492a92a2dba3dbf462b2fe7e5bd145bb29a955f7d145d3825ae05"
+const RIGHT: str = "308201323081e5a003020102021419d61afd2f1685adf39036ffb97b37f26c323964300506032b6570301a3118301606035504030c0f63686f7264207465737420726f6f743020170d3236313232373037313332305a180f32313236313230333037313332305a30153113301106035504030c0a63686f72642074657374302a300506032b6570032100ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22ca340303e300f0603551d110408300687047f00000130090603551d1304023000300b0603551d0f04040302078030130603551d25040c300a06082b06010505070301300506032b65700341008a6150fffeb40c173452b9177e3d3da76f5a1b09a408cb16770ab71cbd7d5915a62c8e64cd98789311ffa3f22f97ed62327d15de3c90f1570ff18a0aa6166505"
+const WRONG: str = "308201383081eba003020102021419d61afd2f1685adf39036ffb97b37f26c323965300506032b6570301a3118301606035504030c0f63686f7264207465737420726f6f743020170d3236313232373037313332305a180f32313236313230333037313332305a30153113301106035504030c0a63686f72642074657374302a300506032b6570032100ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22ca346304430150603551d11040e300c820a6f746865722e7465737430090603551d1304023000300b0603551d0f04040302078030130603551d25040c300a06082b06010505070301300506032b6570034100da9f95dc2570cff95b6364a611e1cb79d6771ec747701f3fee0d9c6622d06a4f39c15281bcf03a605d3b9acd137ca00b49a55eed1aa99f236591b1ea73384501"
+
+/// Answers one connection each, and returns what was asked.
+priv fn serves(listener: std.os.Fd, answers: Vec<str>) -> Vec<str> needs { std.sys.Net, std.sys.Poll } {
+    let asked: Vec<str> = []
+    for answer in answers {
+        let peer = came(listener) catch { std.sys.IoError { .. } => return asked }
+        asked.push(request_of(peer))
+        let _ = try std.sys.Net.send(peer, answer)
+        let _ = try std.sys.Net.close(move peer)
+    }
+    asked
+}
+
+/// Whether something comes to be read there, or its end. A test whose client goes elsewhere must fail and not hang, so nothing here waits longer
+/// than five seconds.
+priv fn comes(fd: std.os.Fd) -> bool needs { std.sys.Poll } {
+    let poller = std.sys.Poll.open() catch { std.sys.IoError { .. } => return false }
+    let events: Vec<std.sys.PollEvent> = []
+    let waited = try {
+        std.sys.Poll.register(mut poller, fd.borrow().raw_fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        std.sys.Poll.wait(mut poller, mut events, .Some(LONGEST))?
+    }
+    let _ = try std.sys.Poll.close(mut poller)
+    waited is .Ok(n) && n > 0
+}
+
+const LONGEST: u64 = 5_000_000_000
+
+/// The next client.
+priv fn came(listener: std.os.Fd) -> std.os.Fd needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    if !comes(listener) { fail std.sys.IoError { kind: .TimedOut, path: "" } }
+    std.sys.Net.accept(listener)?
+}
+
+/// Addresses alone. No name is looked up, so none of these tests asks a server for one.
+priv layer Literal: http.HostLookup {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        if http.parse_ip(bare(host)) is .None { fail http.FetchError.NoAddress { host: host.clone() } }
+        [bare(host)]
+    }
+}
+
+priv fn request_of(peer: std.os.Fd) -> str needs { std.sys.Net, std.sys.Poll } {
+    let got = std.bytes.Bytes.new()
+    loop {
+        let n = if comes(peer) { std.sys.Net.recv_upto(peer, mut got, 4096) catch { std.sys.IoError { .. } => 0 } } else { 0 }
+        let text = std.text.from_utf8_lossy(got.view_of())
+        if n == 0 || text.ends_with("\r\n\r\n") { return text }
+    }
+}
+
+/// What a GET of `address` comes to, whose PORT is that of a server with these answers; and what the server was asked, PORT for its own again.
+priv fn got(address: str, vars: [str], answers: Vec<str>) -> (str, Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer { let _ = try std.sys.Net.close(move listener) }
+    let port = std.text.show(std.sys.Net.local_port(listener)?)
+    let env = chord.host.Environment.of([pair.replace("PORT", port) for pair in vars])
+    let ready = [answer.replace("PORT", port) for answer in answers]
+    let result = ""
+    let asked: Vec<str> = []
+    scope {
+        let t = fork { serves(listener, ready) }
+        result = provide { Literal, http.tls.Live } { outcome(address.replace("PORT", port), env) }
+        asked = std.tasks.Task.join_ok(move t)
+    }
+    (move result, [each.replace(port, "PORT") for each in asked])
+}
+
+priv fn outcome(address: str, env: chord.host.Environment) -> str needs { http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let answer = try fetched(address, AGENT) { host, is_secure => try proxy_for(host, is_secure, env) }
+    match answer { .Ok(a) => "${a.status} ${text_of(a) ?? "no text"}", .Err(e) => e.why.clone() }
+}
+
+priv fn why_of<T>(got: std.Result<T, Unread>) -> str { if got is .Err(e) { e.why.clone() } else { "read" } }
+
+const HI: str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi"
+
+test "exchange: an answer whole at any split, by its own framing" {
+    for (text, want) in [
+        (HI, "hi"),
+        ("HTTP/1.1 103 Early\r\nlink: x\r\n\r\n$HI", "hi"),
+        ("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n1\r\nh\r\n1;x\r\ni\r\n0\r\n\r\n", "hi"),
+        ("HTTP/1.1 200 OK\r\n\r\nhi", "hi"),
+        ("HTTP/1.1 304 No\r\n\r\n", ""),
+    ] {
+        for at in 0..text.len() {
+            let reading = Reading {}
+            reading.rx.push_str(text[..at])
+            let early = reading.take(false)?
+            assert early.is_none()
+            reading.rx.push_str(text[at..])
+            let .Some(answer) = reading.take(true)? else { assert false; return }
+            assert text_of(answer) == .Some(want.clone())
+        }
+    }
+    for (text, why) in [("", "Connection closed before full header was received"), ("HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nhi", "Connection closed while receiving data"), ("SSH-2.0\r\n\r\n", "the answer is no HTTP"), ("HTTP/1.1 200 OK\r\ncontent-length: 67108865\r\n\r\n", "the answer is larger than 64 MiB")] {
+        let reading = Reading {}
+        reading.rx.push_str(text)
+        assert why_of(try reading.take(true)) == why
+    }
+}
+
+test "exchange: 64 MiB and not a byte more, whatever ends the body" {
+    let much: Vec<u8> = [120 for _ in 0..MOST]
+    let size = "4000000"
+    for (head, last) in [("", ""), ("transfer-encoding: chunked\r\n", "\r\n0\r\n\r\n"), ("content-length: $MOST\r\n", "")] {
+        let reading = Reading {}
+        reading.rx.push_str("HTTP/1.1 200 OK\r\n$head\r\n${if last.is_empty() { "" } else { "$size\r\n" }}")
+        reading.rx.push_bytes(much)
+        reading.rx.push_str(last)
+        let .Some(answer) = reading.take(true)? else { assert false; return }
+        assert answer.body.len() == MOST
+    }
+    for (head, more) in [("", "x"), ("transfer-encoding: chunked\r\n", "\r\n1\r\nx\r\n0\r\n\r\n"), ("content-length: ${MOST + 1}\r\n", "x")] {
+        let reading = Reading {}
+        reading.rx.push_str("HTTP/1.1 200 OK\r\n$head\r\n${if head.starts_with("transfer") { "$size\r\n" } else { "" }}")
+        reading.rx.push_bytes(much)
+        reading.rx.push_str(more)
+        assert why_of(try reading.take(true)) == "the answer is larger than 64 MiB"
+    }
+}
+
+test "exchange: unpacked no further than 64 MiB" {
+    let packed = "content-encoding: gzip\r\n"
+    assert unpacked(Answer { status: 200, headers: packed.clone(), body: std.compress.gzip.compress("hi") })?.body == b"hi".to_vec()
+    assert why_of(try unpacked(Answer { status: 200, headers: packed.clone(), body: b"hi".to_vec() })) == "the answer cannot be unpacked"
+    let much: Vec<u8> = [0 for _ in 0..MOST + 1]
+    assert why_of(try unpacked(Answer { status: 200, headers: packed.clone(), body: std.compress.gzip.compress(much) })) == "the answer is larger than 64 MiB"
+}
+
+test "exchange: redirects, five and no sixth" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.Net = Simulated } {
+        let hop = "HTTP/1.1 302 Found\r\nlocation: /AT\r\ncontent-length: 0\r\n\r\n"
+        let hops = [hop.replace("AT", "$i") for i in 1..=5]
+        hops.push(HI.clone())
+        let (said, asked) = got("http://127.0.0.1:PORT/a", [], hops)?
+        assert said == "200 hi"
+        assert [each.lines()[0].clone() for each in asked] == ["GET /a HTTP/1.1", "GET /1 HTTP/1.1", "GET /2 HTTP/1.1", "GET /3 HTTP/1.1", "GET /4 HTTP/1.1", "GET /5 HTTP/1.1"]
+        assert asked[0] == "GET /a HTTP/1.1\r\nuser-agent: chord\r\naccept-encoding: gzip\r\nconnection: close\r\nhost: 127.0.0.1:PORT\r\n\r\n"
+        let (limit, _) = got("http://127.0.0.1:PORT/a", [], [hop.replace("AT", "$i") for i in 1..=6])?
+        assert limit == "Redirect limit exceeded"
+        let (turning, _) = got("http://127.0.0.1:PORT/a", [], [hop.replace("AT", "b"), hop.replace("AT", "b")])?
+        assert turning == "Redirect loop detected"
+        let (nowhere, _) = got("http://127.0.0.1:PORT/a", [], ["HTTP/1.1 301 x\r\ncontent-length: 0\r\n\r\n"])?
+        assert nowhere == "Server response has no Location header for redirect"
+    } }
+}
+
+test "exchange: a proxy gets the whole address, or is asked for a tunnel" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.Net = Simulated } {
+        let (said, asked) = got("http://nowhere.invalid/a", ["http_proxy=u:p@127.0.0.1:PORT"], [HI.clone()])?
+        assert said == "200 hi"
+        assert asked == ["GET http://nowhere.invalid/a HTTP/1.1\r\nuser-agent: chord\r\naccept-encoding: gzip\r\nconnection: close\r\nhost: nowhere.invalid\r\nproxy-authorization: Basic dTpw\r\n\r\n"]
+        let (refused, tunnel) = got("https://nowhere.invalid/a", ["https_proxy=127.0.0.1:PORT"], ["HTTP/1.1 403 No\r\ncontent-length: 9\r\n\r\n"])?
+        assert refused == "Proxy failed to establish tunnel (403)"
+        assert tunnel == ["CONNECT nowhere.invalid:443 HTTP/1.1\r\nuser-agent: chord\r\nhost: nowhere.invalid:443\r\n\r\n"]
+    } }
+}
+
+test "exchange: nobody there" {
+    provide { std.sys.Host } { provide { std.sys.Net = Simulated } { provide { Literal, http.tls.Live } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let bound = try std.sys.Net.local_port(listener)
+        std.sys.Net.close(move listener)?
+        let port = bound?
+        assert outcome("http://127.0.0.1:$port/", chord.host.Environment.of([])) == "Connection refused"
+    } } }
+}
+
+/// Addresses that lead no further than this machine: `127.0.0.1` and `2001:db8::1` are it, `127.0.0.9` never answers, and every other refuses. No socket
+/// of IPv6 is opened.
+priv layer Simulated: std.sys.Net needs { std.sys.Net } {
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        let port = addr.port()
+        let own = std.sys.SocketAddr.localhost(port)
+        if addr == own || addr == six(1, port) { return std.sys.Net.connect_start(own)? }
+        if addr != std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0x7F000009), port) { fail std.sys.IoError { kind: .Other { code: std.os.ECONNREFUSED }, path: "" } }
+        // A socket that listens is never ready to be written to.
+        .InProgress { fd: std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})? }
+    }
+    // No other way out; the rest as it is.
+    fn socket(family: std.sys.IpFamily, kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.socket(family, kind)? }
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.listen(addr, options)? }
+    fn accept(listener: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(listener)? }
+    fn accept_nonblocking(listener: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(listener)? }
+    fn connect(_addr: std.sys.SocketAddr, _timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { fail std.sys.IoError { kind: .Denied, path: "" } }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.connect_finish(fd)? }
+    fn set_nonblocking(fd: std.os.Fd, on: bool) fails { std.sys.IoError } { std.sys.Net.set_nonblocking(fd, on)? }
+    fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
+    fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { std.sys.Net.send(fd, bytes)? }
+    fn send_from(fd: std.os.Fd, tx: std.bytes.Bytes, r#from: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.send_from(fd, tx, r#from)? }
+    fn send_vectored2(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_vectored2(fd, a, b)? }
+    fn try_sendfile_os(fd: std.os.Fd, file: std.sys.NativeFileFd, offset: u64, len: u64) -> Option<u64> fails { std.sys.IoError } { std.sys.Net.try_sendfile_os(fd, file, offset, len)? }
+    fn recv_upto(fd: std.os.Fd, mut into: std.bytes.Bytes, max_bytes: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.recv_upto(fd, mut into, max_bytes)? }
+    fn readable(fd: std.os.Fd) -> u64 fails { std.sys.IoError } { std.sys.Net.readable(fd)? }
+    fn shutdown_write(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.shutdown_write(fd)? }
+    fn bind(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } { std.sys.Net.bind(fd, addr)? }
+    fn send_to(_fd: std.os.Fd, _addr: std.sys.SocketAddr, _bytes: [u8]) -> u64 fails { std.sys.IoError } { fail std.sys.IoError { kind: .Denied, path: "" } }
+    fn recv_from(fd: std.os.Fd, mut into: std.bytes.Bytes, max: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { std.sys.Net.recv_from(fd, mut into, max)? }
+    fn local_addrs() -> Vec<std.sys.Ipv4Addr> fails { std.sys.IoError } { std.sys.Net.local_addrs()? }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.close(move fd)? }
+    fn native_fd(fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { std.sys.Net.native_fd(fd) }
+}
+
+priv fn six(last: u16, port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.from_ip(std.sys.IpAddr.parse("2001:db8::$last") ?? std.sys.IpAddr.V4(std.sys.Ipv4Addr.from_bits(0)), port) }
+
+priv layer Addresses(all: Vec<str>): http.HostLookup {
+    fn resolve(_host: str) -> Vec<str> { all.clone() }
+}
+
+@tag("clock")
+test "exchange: an address that does not answer holds nothing up" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for (all, least) in [(["127.0.0.9", "127.0.0.1"], STAGGER), (["127.0.0.1", "127.0.0.9"], 0)] {
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+            defer { let _ = try std.sys.Net.close(move listener) }
+            let port = std.sys.Net.local_port(listener)?
+            let began = std.sys.Clock.now()
+            scope {
+                let t = fork { serves(listener, [HI.clone()]) }
+                assert provide { Addresses(all.to_vec()), http.tls.Live } { provide { std.sys.Net = Simulated } { outcome("http://two.test:$port/", chord.host.Environment.of([])) } } == "200 hi"
+                assert std.tasks.Task.join_ok(move t).len() == 1
+            }
+            let took = std.sys.Clock.now() - began
+            assert took >= least && took < 20 * STAGGER
+        }
+    }
+}
+
+test "exchange: IPv6, in the address, as the proxy's and through its tunnel, and the next address after one that refuses" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.Net = Simulated } {
+        let rest = "HTTP/1.1\r\nuser-agent: chord\r\naccept-encoding: gzip\r\nconnection: close\r\n"
+        let (direct, asked) = got("http://[2001:db8::1]:PORT/a", [], [HI.clone()])?
+        assert direct == "200 hi" && asked == ["GET /a ${rest}host: [2001:db8::1]:PORT\r\n\r\n"]
+        let (through, passed) = got("http://nowhere.invalid/a", ["http_proxy=http://[2001:db8::1]:PORT/"], [HI.clone()])?
+        assert through == "200 hi" && passed == ["GET http://nowhere.invalid/a ${rest}host: nowhere.invalid\r\n\r\n"]
+        let (tunnel, opened) = got("https://[2001:db8::7]/a", ["https_proxy=[2001:db8::1]:PORT"], ["HTTP/1.1 403 No\r\n\r\n"])?
+        assert tunnel == "Proxy failed to establish tunnel (403)" && opened == ["CONNECT [2001:db8::7]:443 HTTP/1.1\r\nuser-agent: chord\r\nhost: [2001:db8::7]:443\r\n\r\n"]
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer { let _ = try std.sys.Net.close(move listener) }
+        let port = std.sys.Net.local_port(listener)?
+        let began = std.sys.Clock.now()
+        scope {
+            let t = fork { serves(listener, [HI.clone()]) }
+            assert provide { Addresses(["2001:db8::2", "2001:db8::1"]), http.tls.Live } { outcome("http://two.test:$port/", chord.host.Environment.of([])) } == "200 hi"
+            assert std.tasks.Task.join_ok(move t).len() == 1
+        }
+        // A refusal is not waited out.
+        assert std.sys.Clock.now() - began < STAGGER
+        assert provide { Addresses(["2001:db8::2"]), http.tls.Live } { outcome("http://two.test:$port/", chord.host.Environment.of([])) } == "Connection refused"
+    } }
+}
+
+/// Five minutes pass at once, and nothing has come. Any other wait is what it is.
+priv layer Hushed: std.sys.Poll needs { std.sys.Poll } {
+    fn open() -> std.sys.Poller fails { std.sys.IoError } { std.sys.Poll.open()? }
+    fn register(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } { std.sys.Poll.register(mut p, fd, token, interest)? }
+    fn modify(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } { std.sys.Poll.modify(mut p, fd, token, interest)? }
+    fn deregister(mut p: std.sys.Poller, fd: i32) fails { std.sys.IoError } { std.sys.Poll.deregister(mut p, fd)? }
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        if timeout_ns != .Some(300_000_000_000) { return std.sys.Poll.wait(mut p, mut out, timeout_ns)? }
+        // What has come is read first.
+        std.sys.Poll.wait(mut p, mut out, .Some(200_000_000))?
+    }
+    fn close(mut p: std.sys.Poller) fails { std.sys.IoError } { std.sys.Poll.close(mut p)? }
+    fn batch_capacity() -> u64 { std.sys.Poll.batch_capacity() }
+}
+
+/// The same of a connection under TLS that was agreed on: nothing comes in the time it is given.
+priv layer Mute: http.Tls needs { std.sys.Net } {
+    let cap: http.TlsMintCap = http.TlsIssuer.next()
+    fn connect(fd: u64, _config: http.TlsConnectConfig) -> http.TlsOpened { http.TlsOpened { stream: http.TlsStream.mint(cap, fd.to_u32(), 0), alpn: .Http11 } }
+    fn connect_start(_fd: u64, _config: http.TlsConnectConfig) -> http.TlsStream { http.TlsStream.mint(cap, 0, 0) }
+    fn handshake_within(_s: http.TlsStream, _timeout: Option<u64>) -> Option<http.TlsAlpn> { .None }
+    fn read_within(_s: http.TlsStream, _most: u64, timeout: Option<u64>) -> Option<Vec<u8>> { if timeout == .Some(300_000_000_000) { .None } else { .Some([]) } }
+    fn write_some_within(_s: http.TlsStream, data: [u8], _timeout: Option<u64>) -> Option<u64> { .Some(data.len()) }
+    fn peer_info(_s: http.TlsStream) -> http.TlsPeerInfo { http.TlsPeerInfo { server_name: "", alpn: .Http11 } }
+    fn close(move s: http.TlsStream) { if http.TlsStream.unpack(cap, move s) is .Some((fd, _)) { hang_up(fd.to_i32()) } }
+}
+
+test "exchange: five minutes without a byte are the end, before the answer, in it, at the proxy and under TLS" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.Poll = Hushed, std.sys.Net = Simulated } { provide { Literal, Mute } {
+        for begun in ["", "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nh"] { for (scheme, vars) in [("http", ""), ("https", "https_proxy=127.0.0.1:PORT"), ("https", "")] {
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+            defer { let _ = try std.sys.Net.close(move listener) }
+            let port = std.text.show(std.sys.Net.local_port(listener)?)
+            let env = chord.host.Environment.of([vars.replace("PORT", port)])
+            scope {
+                let t = fork { holds_on(listener, begun) }
+                let why = outcome("$scheme://127.0.0.1:$port/", env)
+                // The tunnel is open once the head is there.
+                assert why == "nothing came for 5 minutes"
+                std.tasks.Task.join_ok(move t)
+            }
+        } }
+    } } }
+}
+
+/// Sends this, and then nothing until the client has gone.
+priv fn holds_on(listener: std.os.Fd, begun: str) needs { std.sys.Net, std.sys.Poll } {
+    let peer = came(listener) catch { std.sys.IoError { .. } => return }
+    let _ = try std.sys.Net.send(peer, begun)
+    let got = std.bytes.Bytes.new()
+    loop { if !comes(peer) || (std.sys.Net.recv_upto(peer, mut got, 4096) catch { std.sys.IoError { .. } => 0 }) == 0 { break } }
+    let _ = try std.sys.Net.close(move peer)
+}
+
+/// How a client comes to the server under TLS.
+@derive(Copy, Eq, Show)
+priv enum Way { Directly, Tunnelled, Redirected }
+
+/// One answer under TLS, by the certificate, after what the way there takes.
+priv fn serves_secretly(listener: std.os.Fd, certificate: str, way: Way, answer: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.Malformed, tls.ServerConfigError } {
+    if way is .Redirected { let _ = serves(listener, ["HTTP/1.1 302 Found\r\nlocation: https://127.0.0.1:${std.sys.Net.local_port(listener)?}/\r\ncontent-length: 0\r\n\r\n"]) }
+    let key: [u8; 32] = [7; 32]
+    let server = tls.TlsServer.from_config(tls.ServerConfig { identities: [tls.ServerIdentity { chain: [std.enc.hex_decode_vec(certificate)?], key: tls.ServerKey.ed25519(key), names: ["server.test"] }], fallback: .Some(0) })?
+    defer tls.TlsServer.close(move server)
+    let peer = came(listener)?
+    let ready = try {
+        if way is .Tunnelled {
+            let _ = request_of(peer)
+            std.sys.Net.send(peer, "HTTP/1.1 200 Go\r\n\r\n")?
+        }
+        std.sys.Net.set_nonblocking(peer, true)?
+    }
+    if ready.err() is .Some(e) {
+        std.sys.Net.close(move peer)?
+        fail e
+    }
+    // A client that refuses the certificate ends it here.
+    let stream = shaken(server, move peer) catch { Unread { .. } => return }
+    let plain = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + LONGEST
+    loop {
+        let (next, flow) = (move stream).read(mut plain)
+        stream = move next
+        if std.text.from_utf8_lossy(plain.view_of()).ends_with("\r\n\r\n") || flow is .Failed { .. } || flow is .Ended || std.sys.Clock.now() > until { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    let (last, _) = (move stream).write(answer)
+    let _ = (move last).shutdown_write().close()
+}
+
+priv fn shaken(server: tls.TlsServer, move peer: std.os.Fd) -> tls.io.Stream needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    let shaking = tls.io.Handshake.server_manual(server, move peer, [9; 32])
+    let until = std.sys.Clock.now() + LONGEST
+    loop {
+        match (move shaking).advance() catch { e => fail Unread { why: std.text.show(e) } } {
+            .Open { stream } => return stream,
+            .Waiting { hs } => {
+                if std.sys.Clock.now() > until {
+                    (move hs).close()
+                    fail Unread { why: "" }
+                }
+                shaking = move hs
+                std.sys.Clock.sleep(std.time.millis(1))
+            },
+        }
+    }
+}
+
+/// `after`: answers without TLS that follow; PORT in `answer` is the server's.
+priv fn got_secretly(certificate: str, is_known: bool, way: Way, answer: str = HI, after: Vec<str> = []) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, http.HostLookup, http.Tls, std.sys.TlsRoots.TestControl, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer { let _ = try std.sys.Net.close(move listener) }
+    let port = std.text.show(std.sys.Net.local_port(listener)?)
+    let told = answer.replace("PORT", port)
+    std.sys.TlsRoots.Test.set_der(if is_known { [std.enc.hex_decode_vec(ROOT)?] } else { [] })
+    let result = ""
+    scope {
+        let t = fork {
+            let ran: Option<()> = try serves_secretly(listener, certificate, way, told)
+            assert ran.is_some()
+            let _ = serves(listener, after)
+        }
+        let vars: Vec<str> = if way is .Tunnelled { ["https_proxy=127.0.0.1:$port"] } else { [] }
+        result = outcome("${if way is .Redirected { "http" } else { "https" }}://127.0.0.1:$port/", chord.host.Environment.of(vars))
+        std.tasks.Task.join_ok(move t)
+    }
+    result
+}
+
+test "exchange: under TLS the certificate must be known and the host's own, whatever the way there" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.TlsRoots.Test, std.sys.Net = Simulated } { provide { Literal, http.tls.Live } {
+        for way in [Way.Directly, Way.Tunnelled, Way.Redirected] {
+            assert got_secretly(RIGHT, true, way)? == "200 hi"
+            assert got_secretly(RIGHT, false, way)?.contains("UnknownIssuer")
+            assert got_secretly(WRONG, true, way)?.contains("NameMismatch")
+        }
+    } } }
+}
+
+test "exchange: a redirect out of TLS is followed, as in Dart" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.TlsRoots.Test, std.sys.Net = Simulated } { provide { Literal, http.tls.Live } {
+        assert got_secretly(RIGHT, true, .Directly, "HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:PORT/b\r\ncontent-length: 0\r\n\r\n", [HI.clone()])? == "200 hi"
+    } } }
+}

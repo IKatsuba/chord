@@ -1,0 +1,200 @@
+/// The install page: three ways to get chord and what comes after, each with a command to copy.
+namespace site
+
+priv const INSTALLING: str = "chord is one native binary for macOS and Linux, arm64 and x64. Pick a way and copy its command, with c or a tap on COPY."
+priv const FROM_SOURCE: str = "git clone https://github.com/IKatsuba/chord &&\ncd chord && mkdir build && blood pkg fetch &&\nblood build chord.main -o build/chord"
+
+/// What can be selected, in its order: a name, its command as it is copied, and what is said under it.
+const PLACES: [(str, str, str); 4] = [
+    ("HOMEBREW", "brew install ikatsuba/tap/chord", "macOS and Linux. chord upgrade brings later versions."),
+    ("NPM", "npm i -g @chorded/chord", "macOS and Linux, with Node. bun, pnpm and yarn install it too. chord upgrade brings later versions."),
+    ("FROM SOURCE", FROM_SOURCE, "Needs git and Blood 0.0.25. The binary is build/chord: put it on your PATH, or start it as ./build/chord."),
+    ("SHELL", "chord claude", "Starts Claude Code through npx, which comes with Node. Sign in to Claude Code as you normally would. chord alone asks which agent to start."),
+]
+
+/// The last place: what is done once chord is there. The ones before it are cards.
+const THEN: u64 = 3
+
+/// The longest row of a command after its `$ `: narrower cards do not stand side by side.
+priv const CARD: u64 = 48
+priv const CARDS_APART: u64 = 6
+
+fn are_cards_beside(content: u64) -> bool { content >= THEN * CARD + (THEN - 1) * CARDS_APART }
+
+/// How long the button says what became of a copy, in ms.
+const SAID_MS: u64 = 2000
+
+/// The last copy that the page shown asked for.
+@derive(Copy, Eq, Show)
+struct Copying {
+    place: u64
+    /// Whether the clipboard took it, once the browser has said so.
+    is_there: Option<bool> = .None
+    /// When that is said no more. It counts from the frame that says it first.
+    until: Option<u64> = .None
+}
+
+/// Asks for a place's command on the clipboard. What became of the copy before is said no more.
+fn Site.to_clipboard(mut s: Site, place: u64) {
+    s.asks.push(.Copy(PLACES[place].1.clone()))
+    s.copying = .Some(Copying { place })
+}
+
+/// The clipboard took the last text that was asked for, or did not. After the page that asked is left that is of no interest. True where it is news.
+pub fn Site.copied(mut s: Site, is_there: bool) -> bool {
+    let .Some(last) = s.copying else { return false }
+    if last.is_there.is_some() { return false }
+    s.copying = .Some(Copying { is_there: .Some(is_there), ..last })
+    true
+}
+
+/// In how many ms the button is to be as before.
+fn Site.until_said(s: Site, now: u64) -> Option<u64> {
+    if s.copying is .Some(last) { if last.until is .Some(until) { return .Some(until.saturating_sub(now)) } }
+    .None
+}
+
+/// Selects a place and brings it into sight. The one that is selected stays as it is.
+fn Site.select(mut s: Site, place: u64) {
+    if place == s.place { return }
+    if place == THEN { s.card = s.place }
+    s.place = place
+    s.brings = .Some(.Near)
+}
+
+/// The keys of the page. The arrows go through the places, and up and down scroll where they lead to none.
+fn Site.install_entries(s: Site, mut out: Vec<Entry>) {
+    let keys: Vec<(str, Act)> = [("c", .Take(s.place))]
+    if s.focus != .Link { keys.push(("enter", .Take(s.place))) }
+    out.push(Entry { keys: move keys, words: "copy", in_row: 1 })
+    let before = s.place.saturating_sub(1)
+    let after = std.num.min(s.place + 1, THEN)
+    let is_beside = are_cards_beside(Leaf.new(s.cols).content)
+    out.push(Entry { keys: [("left", .Select(before)), ("right", .Select(after))], words: "select", in_row: if is_beside { 2 } else { 0 } })
+    let up = if is_beside { if s.place == THEN { Act.Select(s.card) } else { Act.Scroll(.Line, true) } } else if s.place == 0 { Act.Scroll(.Line, true) } else { Act.Select(before) }
+    let down = if s.place == THEN { Act.Scroll(.Line, false) } else { Act.Select(if is_beside { THEN } else { after }) }
+    out.push(Entry { keys: [("up", up), ("down", down)], words: "select, or scroll", in_help: "select", in_row: if is_beside { 0 } else { 2 } })
+}
+
+fn Leaf.install(mut l: Leaf, s: Site) {
+    l.say("02 / INSTALL", strong_accent())
+    l.gap()
+    l.giant("INSTALL")
+    l.gap()
+    l.paragraph(INSTALLING)
+    l.gap()
+    if are_cards_beside(l.content) {
+        let room = l.content - (THEN - 1) * CARDS_APART
+        let (top, below, x) = (l.at, l.at, 0u64)
+        for i in 0..THEN {
+            // What is left over goes to the first ones, a cell each.
+            let width = room / THEN + (if i < room % THEN { 1 } else { 0 })
+            l.at = top
+            l.card(s, i, x, width)
+            below = std.num.max(below, l.at)
+            x += width + CARDS_APART
+        }
+        l.at = below
+        l.gap(2)
+    } else { for i in 0..THEN { l.card(s, i, 0, l.content); l.gap(2) } }
+    l.then(s)
+    l.gap()
+}
+
+/// A command with its rows broken for `width` cells, between words alone. A `&&` stays with the word before it and an `-o` with the one after: alone
+/// in a row they read as commands of their own.
+fn broken(command: str, width: u64) -> str {
+    let rows: Vec<str> = []
+    for line in command.split("\n") {
+        let row = ""
+        let part = ""
+        for word in line.split(" ") {
+            if part.is_empty() || word == "&&" || part.ends_with("-o") { if !part.is_empty() { part.push(" ") }; part.push(word); continue }
+            put_part(mut rows, mut row, part, width)
+            part = word.clone()
+        }
+        put_part(mut rows, mut row, part, width)
+        rows.push(move row)
+    }
+    std.text.join(rows, "\n")
+}
+
+/// Adds words to `row`, or where they have no room there begins the next with them.
+priv fn put_part(mut rows: Vec<str>, mut row: str, part: str, width: u64) {
+    if row.is_empty() { row = part.clone(); return }
+    if cellkit.width.cells(row) + 1 + cellkit.width.cells(part) > width { rows.push(std.mem.replace(mut row, part.clone())); return }
+    row.push(" ")
+    row.push(part)
+}
+
+priv fn Leaf.card(mut l: Leaf, s: Site, i: u64, x: u64, width: u64) {
+    let (_, command, text) = PLACES[i]
+    let top = l.at
+    let head = cellkit.Rows {}
+    head.display(cellkit.Styled.of("0${i + 1}", accent()), .Numeral)
+    head.row()
+    l.put(move head, x)
+    l.line(s.place_head(i, width), x)
+    let rows = cellkit.Rows {}
+    rows.row()
+    rows.furniture("─".repeat(width), if i == s.place { accent() } else { rule() })
+    rows.text(cellkit.Styled.of(broken(command, width.saturating_sub(2)), accent()), width, cellkit.Styled.of("$ ", muted()), cellkit.Styled.of("  "), .{ wrap: .Ansi })
+    rows.row()
+    // At spaces alone, for a path stays whole.
+    rows.text(cellkit.Styled.of(text, muted()), width, .{}, .{}, .{ wrap: .Ansi })
+    l.put(move rows, x)
+    l.place(i, top, x, width, Spread { at: top, rows: l.at - top })
+}
+
+/// What comes once chord is there, on a ground of its own.
+priv fn Leaf.then(mut l: Leaf, s: Site) {
+    let top = l.at
+    l.say("THEN / OPEN A SESSION", strong_accent())
+    let block = l.at
+    let ground = colour(RAISED)
+    let inner = l.content.saturating_sub(4)
+    let head = s.place_head(THEN, inner)
+    for tap in head.taps { l.taps.push(Tap { x: l.margin + 2 + tap.x, y: block + 1, ..tap }) }
+    let rows = cellkit.Rows {}
+    rows.row(ground)
+    let line = Line {}
+    line.push("  ")
+    line.join(head, 0)
+    line.end(mut rows, ground)
+    let pad = cellkit.Styled.of("  ")
+    let within = std.num.max(l.content.saturating_sub(2), 1)
+    rows.text(cellkit.Styled.of("# in your project's folder", muted()), within, pad, pad, .{ wrap: .Ansi, fill: ground })
+    rows.text(cellkit.Styled.of(broken(PLACES[THEN].1, within.saturating_sub(2)), accent()), within, pad, pad, .{ wrap: .Ansi, fill: ground })
+    rows.row(ground)
+    let height = rows.len()
+    l.put(move rows)
+    l.gap()
+    let under = cellkit.Rows {}
+    under.text(cellkit.Styled.of(PLACES[THEN].2, muted()), std.num.min(l.content, PARAGRAPH))
+    l.put(move under)
+    l.place(THEN, top, 0, l.content, Spread { at: block, rows: height })
+}
+
+/// Notes that a place stands from row `top` to here. A tap on its `face` selects it, but for its button, which was there first.
+priv fn Leaf.place(mut l: Leaf, i: u64, top: u64, x: u64, width: u64, face: Spread) {
+    l.taps.push(Tap { x: l.margin + x, y: face.at, width, height: face.rows, act: .Select(i), is_button: true })
+    l.places.push(Spread { at: top, rows: l.at - top })
+}
+
+/// A place's name and, at the right end of `width` cells, its button.
+priv fn Site.place_head(s: Site, i: u64, width: u64) -> Line {
+    let is_selected = i == s.place
+    let l = Line {}
+    l.push(PLACES[i].0, if is_selected { button_face(true) } else { strong() })
+    let answer: Option<bool> = .None
+    if s.copying is .Some(last) { if last.place == i { answer = last.is_there } }
+    let button = Line {}
+    match answer {
+        .Some(true) => button.push(" COPIED  ", button_face(is_selected)),
+        .Some(false) => button.push(" NOT COPIED ", tui.Style { foreground: colour(INK), background: colour(CREAM), bold: true }),
+        .None => button.push(if is_selected { " COPY  c " } else { " COPY    " }, button_face(is_selected)),
+    }
+    button.tap(0, .Take(i), true)
+    l.join(button, width.saturating_sub(l.width + button.width))
+    l
+}

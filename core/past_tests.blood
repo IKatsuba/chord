@@ -1,0 +1,239 @@
+namespace chord.record
+
+priv fn read_all(lines: [str]) -> Past fails { OtherVersion } {
+    let r = Reading.new()
+    for each in lines { r.line(each)? }
+    r.done()
+}
+
+const HEAD: str = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"fake\",\"cwd\":\"/x\",\"at\":1}"
+const TYPED: str = "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":5,\"prompt\":\"say\",\"images\":0}"
+const SAID: str = "{\"type\":\"update\",\"turnId\":\"turn-1\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"hi\"}}}"
+
+test "a turn that was cut off comes back as finished, and nothing runs" {
+    let past = read_all([HEAD, "{\"type\":\"opened\",\"at\":1}", TYPED, SAID])?
+    assert past.has_lines && !past.is_partial
+    let t = past.transcript()
+    assert t.entries.len() == 2 && t.turn == .Idle
+    assert t.entries[1].turn == "history-turn-1"
+    let lines = past.lines()
+    assert lines[2].contains("\"stopReason\":\"end_turn\"")
+}
+
+test "a cost that was counted, or was not, shows nothing and leaves nothing out" {
+    let past = read_all([HEAD, TYPED, "{\"type\":\"usage\",\"turnId\":\"uncounted-1-turn-1\",\"usage\":{},\"uncounted\":true}"])?
+    assert !past.is_partial && past.transcript().entries.len() == 1
+}
+
+test "a message of another agent's is there with who sent it, and so is what was said in its turn" {
+    let past = read_all([HEAD, "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":5,\"prompt\":\"<message from=\\\"helper\\\">\\nLook.\\n</message>\",\"images\":0,\"from\":{\"name\":\"helper\"}}", SAID])?
+    let t = past.transcript()
+    assert !past.is_partial && t.entries.len() == 2
+    let .User { prompt } = t.entries[0].body.clone() else { assert false
+        return }
+    assert prompt.text == "Look." && prompt.from == .Some(chord.transcript.Sender { name: "helper", runtime: .None, note: .None, is_reachable: false })
+}
+
+test "a turn that the agent began with a message says whose it was, and one with nobody in it is left out" {
+    let line = "{\"type\":\"self_started\",\"turnId\":\"self-1\",\"from\":{\"name\":\"ann\",\"runtime\":\"claude\",\"reachable\":true}}"
+    let past = read_all([HEAD, TYPED, line.clone()])?
+    let t = past.transcript()
+    assert t.entries[t.entries.len() - 1].body is .SelfStarted { from: .Some(from), .. } && from.name == "ann" && !past.is_partial
+    assert read_all([HEAD, TYPED, line.replace("\"name\"", "\"nam\"")])?.is_partial
+}
+
+priv fn typed_open(id: str, name: str) -> str { "{\"type\":\"ran\",\"turnId\":\"turn-1\",\"call\":{\"tool\":\"open_agent\",\"input\":{\"agent\":\"codex\",\"typed\":\"/new\"},\"answer\":{\"id\":\"$id\",\"name\":\"$name\",\"agent\":\"codex\"}}}" }
+
+priv fn closed_line(id: str) -> str { "{\"type\":\"closed\",\"agent\":\"$id\"}" }
+
+/// What is said of those left open, "" for nothing, and whether anything else is left out.
+priv fn left_said(lines: Vec<str>) -> (str, bool) {
+    let past = read_all(lines) catch { OtherVersion { .. } => return ("another version", false) }
+    let said = ""
+    for each in past.transcript().entries { if each.body is .LeftOpen { agents } { said = chord.transcript.left_open(agents) } }
+    (move said, past.is_partial)
+}
+
+test "those that were opened are named at the end, in their order, unless they were closed, and count as nothing left out" {
+    let (a, b, c) = (typed_open("a", "ann"), typed_open("b", "bob"), typed_open("c", "cid"))
+    assert left_said([HEAD, TYPED, a.clone()]) == ("ann (codex) was open when this session was left and is not reopened · /resume lists it", false)
+    assert left_said([HEAD, TYPED, a.clone(), b.clone()]) == ("ann (codex) and bob (codex) were open when this session was left and are not reopened · /resume lists them", false)
+    assert left_said([HEAD, TYPED, a.clone(), b.clone(), c.clone()]).0.starts_with("ann (codex), bob (codex), and cid (codex) were open")
+    assert left_said([HEAD, TYPED, a.clone(), b.clone(), closed_line("a"), c.clone(), a.clone()]).0.starts_with("bob (codex), cid (codex), and ann (codex) were open")
+    assert left_said([HEAD, TYPED, a.clone(), closed_line("a")]) == ("", false)
+    // By a tool too.
+    assert left_said([HEAD, TYPED, a.replace("\"ran\"", "\"served\""), b]) == ("ann (codex) and bob (codex) were open when this session was left and are not reopened · /resume lists them", false)
+    let last = read_all([HEAD, TYPED, a, SAID])?.transcript()
+    assert last.entries[last.entries.len() - 1].body is .LeftOpen { .. }
+}
+
+test "a rename waits until one that does not follows it" {
+    let waits = "{\"type\":\"renamed\",\"title\":\"A\",\"at\":1,\"pending\":true}"
+    let past = read_all([HEAD, waits.clone()])?
+    assert past.title == .Some("A") && past.pending_title == .Some("A")
+    let told = read_all([HEAD, waits, "{\"type\":\"renamed\",\"title\":\"A\",\"at\":2}"])?
+    assert told.title == .Some("A") && told.pending_title == .None
+}
+
+test "a record of another version is not read" {
+    let r = Reading.new()
+    let said = ""
+    r.line("{\"type\":\"session\",\"version\":2}") catch { OtherVersion { version } => said = version.clone() }
+    assert said == "2"
+}
+
+test "a past the agent told begins a new record as if chord had been there" {
+    let told: Vec<Told> = []
+    for piece in ["Wh", "y"] { told.push(Told { update: "{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$piece\"}}", subagent: .None }) }
+    told.push(Told { update: "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"So\"}}", subagent: .None })
+    let lines = past_told(told, 7).lines()
+    assert lines.len() == 3
+    assert lines[0] == "{\"type\":\"prompt\",\"turnId\":\"history-1\",\"at\":7,\"prompt\":\"Why\",\"images\":0}\n"
+    assert lines[2] == "{\"type\":\"result\",\"turnId\":\"history-1\",\"result\":{\"status\":\"completed\",\"stopReason\":\"end_turn\"}}\n"
+}
+
+test "an old turn that was completed with the reason cancelled is stopped, not cancelled" {
+    let past = read_all([HEAD, TYPED, "{\"type\":\"result\",\"turnId\":\"turn-1\",\"result\":{\"status\":\"completed\",\"stopReason\":\"cancelled\"}}"])?
+    let t = past.transcript()
+    assert t.entries.len() == 2 && t.entries[1].body is .Stopped { .. }
+}
+
+test "a client is told all of a record as updates, also what chord does not show, where that is wanted" {
+    let lines = [
+        HEAD,
+        "{\"type\":\"prompt\",\"turnId\":\"t\",\"at\":5,\"prompt\":\"look\",\"images\":1}",
+        "{\"type\":\"prompt\",\"turnId\":\"t2\",\"at\":6,\"prompt\":\"<message from=\\\"mia · codex\\\">\\nhi\\n</message>\",\"images\":0}",
+        "{\"type\":\"update\",\"turnId\":\"t2\",\"update\":{\"sessionUpdate\":\"new_kind\",\"x\":[1.50]}}",
+        "{\"type\":\"update\",\"turnId\":\"t2\",\"subagentId\":\"a\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[]}}",
+        "{\"type\":\"update\",\"turnId\":\"t2\",\"subagentId\":7,\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[]}}",
+        "{\"type\":\"renamed\",\"title\":\"A\",\"at\":7}",
+        "no line",
+    ]
+    for wanted in [true, false] {
+        let r = Reading.new(wanted)
+        for each in lines { r.line(each)? }
+        let raw = r.done().raw
+        if !wanted {
+            assert raw.is_empty()
+            continue
+        }
+        assert raw.map({ each => "${each.subagent ?? "-"} ${each.update}" }) == [
+            "- {\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"look [Image #1]\"}}",
+            "- {\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"hi\"},\"_meta\":{\"chord/from\":{\"name\":\"mia\",\"runtime\":\"codex\"}}}",
+            "- {\"sessionUpdate\":\"new_kind\",\"x\":[1.50]}",
+            "a {\"sessionUpdate\":\"plan\",\"entries\":[]}",
+            "- {\"sessionUpdate\":\"session_info_update\",\"title\":\"A\"}",
+        ]
+    }
+}
+
+test "when a session was used is said as Dart says a time" {
+    for (used, said) in [(0.0f64, "1970-01-01T00:00:00.000Z"), (1767225599999.9, "2025-12-31T23:59:59.999Z"), (-1.0, "1969-12-31T23:59:59.999Z"), (253402300800000.0, "+010000-01-01T00:00:00.000Z"), (-62198755200000.0, "-0001-01-01T00:00:00.000Z")] {
+        assert Earlier { path: "", session: "", agent: "", cwd: "", used, prompt: "" }.used_at() == .Some(said.clone())
+    }
+    assert Earlier { path: "", session: "", agent: "", cwd: "", used: 8640000000000001.0, prompt: "" }.used_at() == .None
+}
+
+/// Unlike the Dart app, which draws them in the session once more where no message to the subagent stands before them.
+test "questions a subagent asked out of its own call are drawn once, among its work" {
+    let update = "{\"type\":\"update\",\"turnId\":\"turn-1\",\"at\":6,"
+    let agent = "$update\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\",\"title\":\"A\",\"state\":{\"state\":\"running\"}}}"
+    let call = "$update\"subagentId\":\"a\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"Ask\"}}"
+    let asked = "{\"type\":\"asked\",\"turnId\":\"turn-1\",\"wait\":{\"id\":\"e1\",\"message\":\"Which?\",\"toolCallId\":\"c\",\"subagentId\":\"a\",\"mode\":\"form\",\"schema\":{},\"questions\":{\"agent\":\"codex\",\"questions\":[{\"id\":\"q\",\"text\":\"Which?\",\"options\":[]}]}}}"
+    let answered = "{\"type\":\"answered\",\"turnId\":\"turn-1\",\"id\":\"e1\",\"answer\":{\"type\":\"declined\"}}"
+    let message = "$update\"update\":{\"sessionUpdate\":\"session_message\",\"messageId\":\"m\",\"recipientSessionId\":\"a\",\"content\":[{\"type\":\"text\",\"text\":\"Go\"}]}}"
+    for is_told in [false, true] {
+        let lines: Vec<str> = [HEAD, TYPED, agent.clone()]
+        if is_told { lines.push(message.clone()) }
+        for each in [call.clone(), asked.clone(), answered.clone()] { lines.push(each.clone()) }
+        let t = read_all(lines)?.transcript()
+        let (outside, inside) = (0u64, 0u64)
+        for entry in t.entries {
+            if entry.body is .Input { .. } { outside += 1 }
+            if entry.body is .Subagent { agent: it } { for each in it.view().work.entries { if each.body is .Input { .. } { inside += 1 } } }
+        }
+        assert t.entries.len() == (if is_told { 3 } else { 2 }) && outside == 0 && inside == 1
+    }
+}
+
+test "where a fork parted stands as often and where the record has it, also within a reply, and in the turn's place" {
+    let parted = "{\"type\":\"forked\",\"turnId\":\"forked-1\",\"from\":\"main\",\"at\":5}"
+    let past = read_all([HEAD, parted.clone(), TYPED, SAID, "{\"type\":\"forked\",\"turnId\":\"forked-2\",\"from\":\"\",\"at\":6.5}", SAID])?
+    assert !past.is_partial
+    let kinds: Vec<str> = []
+    for each in past.transcript().entries { kinds.push(match each.body { .Forked { from, .. } => "fork $from", .User { .. } => "typed", .Assistant { said } => said.text.clone(), _ => "?" }) }
+    assert kinds == ["fork main", "typed", "hi", "fork ", "hi"]
+    // One alone is a past too.
+    let alone = read_all([HEAD, parted])?
+    assert alone.has_lines && !alone.is_partial && alone.transcript().entries.len() == 1
+}
+
+test "a line of a fork that lacks something is left out, and that is said" {
+    for bad in ["{\"type\":\"forked\",\"turnId\":\"f\",\"from\":5,\"at\":5}", "{\"type\":\"forked\",\"turnId\":\"f\",\"from\":\"main\",\"at\":\"x\"}", "{\"type\":\"forked\",\"from\":\"main\",\"at\":5}"] {
+        let past = read_all([HEAD, bad.clone(), TYPED])?
+        assert past.is_partial && past.transcript().entries.len() == 1
+    }
+}
+
+/// A call of a monitor's tool as a record has it.
+priv fn monitor_call(tool: str, input: str, answer: str) -> str { "{\"type\":\"served\",\"turnId\":\"turn-1\",\"call\":{\"tool\":\"$tool\",\"input\":$input,\"answer\":$answer}}" }
+
+priv fn begun(id: str, what: str) -> str { monitor_call("monitor", "{\"command\":\"tail\",\"description\":\"$what\"}", "{\"id\":\"$id\",\"description\":\"$what\",\"timeout_ms\":600000}") }
+
+test "monitors: a past ends with those that ran as it was left, and goes on from the highest number" {
+    let ended = chord.transcript.Sender { name: "the log", monitor: .Some(chord.transcript.OfMonitor { id: "m2", end: .Some(.Exited { code: 1 }) }) }
+    let told = "{\"type\":\"prompt\",\"turnId\":\"turn-2\",\"at\":6,\"prompt\":${chord.json.encoded(ended.wrap("Exited with code 1."))},\"images\":0,\"from\":${ended.json()}}"
+    let past = read_all([HEAD, TYPED, begun("m1", "build errors"), begun("m2", "the log"), begun("m3", "the server"), monitor_call("stop_monitor", "{\"id\":\"m3\"}", "{\"id\":\"m3\",\"description\":\"the server\",\"events\":0,\"ran_ms\":5}"), told])?
+    assert !past.is_partial && past.monitors.last() == 3
+    let t = past.transcript()
+    let last = t.entries[t.entries.len() - 1]
+    assert last.body is .MonitorsLeft { monitors } && chord.monitors.left_line(monitors) == "build errors was running when this session was left and is not restarted"
+    // Its end stands before it, as what it is and not as a prompt of the person's.
+    let from: Option<chord.transcript.Sender> = .Some(move ended)
+    assert t.entries.any { e => e.body is .User { prompt } && prompt.from == from && prompt.text == "Exited with code 1." }
+}
+
+test "monitors: whom a message is of is read as it was kept, whatever its end" {
+    let ends: Vec<Option<chord.background.MonitorEnd>> = [.None, .Some(.Exited { code: 0 }), .Some(.Exited { code: 137 }), .Some(.Killed { signal: "SIGKILL" }), .Some(.TimedOut { ms: 600_000 }), .Some(.Stopped), .Some(.Flooded { by: .Lines }), .Some(.Flooded { by: .Bytes })]
+    for end in ends {
+        let its = chord.transcript.Sender { name: "a \"b\" · c", monitor: .Some(chord.transcript.OfMonitor { id: "m12", end: end.clone() }) }
+        let doc = chord.json.read(its.json())?
+        assert chord.transcript.Sender.read(doc.root()) == .Some(its)
+    }
+}
+
+const RAN: str = "{\"type\":\"served\",\"turnId\":\"turn-1\",\"call\":{\"tool\":\"run_team\",\"input\":{},\"answer\":{\"id\":\"r1\",\"name\":\"docs 2\",\"agent\":\"codex\",\"team\":\"docs\"}}}"
+const OPENED_ONE: str = "{\"type\":\"served\",\"turnId\":\"turn-1\",\"call\":{\"tool\":\"open_agent\",\"input\":{},\"answer\":{\"id\":\"a1\",\"name\":\"ann\",\"agent\":\"fake\"}}}"
+
+test "a team that was left running is one of those left open, with as many agents as were counted" {
+    let r = Reading.new()
+    for each in [HEAD, TYPED, OPENED_ONE, RAN] { r.line(each)? }
+    assert r.uncounted() == .Some("r1")
+    r.count("r1", 2)
+    assert r.uncounted().is_none()
+    let past = r.done()
+    assert !past.is_partial && past.left() == [chord.transcript.Left { name: "ann", agent: "fake" }, chord.transcript.Left { name: "docs 2", agent: "codex", team: .Some("docs"), agents: 3 }]
+    // One that was closed is not asked for.
+    let closed = Reading.new()
+    for each in [HEAD, TYPED, RAN, "{\"type\":\"closed\",\"agent\":\"r1\"}"] { closed.line(each)? }
+    assert closed.uncounted().is_none() && closed.done().left().is_empty()
+}
+
+test "the agents a record has open are counted by its own lines" {
+    let o = Opened.new()
+    for each in [HEAD, RAN, OPENED_ONE, OPENED_ONE.replace("\"served\"", "\"ran\"").replace("a1", "a2"), OPENED_ONE.replace("open_agent", "spawn_task").replace("a1", "a3"), OPENED_ONE.replace("\"name\":\"ann\",", "").replace("a1", "a4"), "{\"type\":\"closed\",\"agent\":\"a1\"}", "{\"type\":\"closed\",\"agent\":\"zz\"}", "nothing"] { o.line(each) }
+    assert o.len() == 2
+}
+
+test "a team's part stands before the message it came with, and before the person's words it is a part of them" {
+    let told = "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":5,\"prompt\":\"<team name=\\\"docs\\\" role=\\\"member\\\" member=\\\"tester\\\">\\nWork.\\n</team>\\nWORDS\",\"images\":0FROM}"
+    let past = read_all([HEAD, told.replace("WORDS", "<message from=\\\"docs\\\">\\nTest it\\n</message>").replace("FROM", ",\"from\":{\"name\":\"docs\"}"), SAID])?
+    let entries = past.transcript().entries
+    assert !past.is_partial && past.first() == .Some("Test it") && entries.len() == 3
+    assert entries[0].body is .TeamPart { part } && part == TeamPart { team: "docs", member: .Some("tester"), text: "Work." }
+    assert entries[1].body is .User { prompt } && prompt.text == "Test it" && prompt.from is .Some(from) && from.name == "docs"
+    // As in the Dart app, a fault: live they were shown alone.
+    let typed = read_all([HEAD, told.replace("WORDS", "Mine").replace("FROM", "")])?
+    let alone = typed.transcript().entries
+    assert alone.len() == 1 && alone[0].body is .User { prompt: own } && own.text == "<team name=\"docs\" role=\"member\" member=\"tester\">\nWork.\n</team>\nMine"
+}

@@ -1,0 +1,12 @@
+/// chord for tests and captures, by the command `blood build fake.main -o build/chord-fake`. It differs from chord in two things alone: an agent's
+/// name starts the command of `--agent-command`, or nothing; and the providers' limits are fixtures. Nothing of chord depends on it.
+Package {
+    name: "fake"
+    version: "0.1.0"
+    entry: "fake.main"
+    deps: [
+        Dep { name: "chord_core", source: .Path { path: "../../core" } },
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

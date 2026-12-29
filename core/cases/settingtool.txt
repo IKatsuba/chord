@@ -1,0 +1,341 @@
+case 1
+  remove agents.env.model
+  {"tool":"settings","input":{"action":"remove","path":["agents","env","model"]},"answer":{"path":["agents","env","model"],"file":"~/config/chord/settings.json","saved":false,"unchanged":true,"takesEffect":"next start"}}
+  Settings "agents.env.model" " · unchanged"
+    dim "" "Not set; nothing to change"
+case 2
+  refused "theme cannot be \"claude\": Invalid option: expected one of \"auto\"|\"dark\"|\"light\"|\"dark-daltonized\"|\"light-daltonized\"|\"dark-ansi\"|\"light-ansi\""
+case 3
+  {"tool":"settings","input":{"action":"read","path":["mcpServers","linear","token"]},"answer":{"problems":[{"file":"~/config/chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · not there"}}
+  Settings "mcpServers.linear.token" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 4
+  set teamSelection.prefer.model
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","takesEffect":"now","shadowedBy":".chord/settings.json"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+    warning "" ".chord/settings.json sets this too, and wins here"
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","saved":true,"takesEffect":"now","shadowedBy":".chord/settings.json"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+    warning "" ".chord/settings.json sets this too, and wins here"
+    success "" "Saved to ~/config/chord/settings.json · takes effect now"
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","saved":false,"takesEffect":"now","shadowedBy":".chord/settings.json"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+    warning "" ".chord/settings.json sets this too, and wins here"
+    dim "" "Not saved · the person will say what to change"
+case 5
+  refused "chord does not write mcpServers.web.url; edit the settings file by hand"
+case 6
+  refused "chord knows no agent named \"env\"; list_agents names every one"
+case 7
+  {"tool":"settings","input":{"action":"read","path":["mcpServers"]},"answer":{"project":{"linear":{"command":"***","args":["***","***","***"],"env":{"TOKEN":"***","":"***"}},"web":{"type":"http","url":"***","headers":{"Authorization":"***"}},"sse":{"type":"sse","url":"***"},"stdio":{"type":"stdio","command":"***"},"a.b":{"command":"***","args":[]}," ":{"command":"***"},"env":{"command":"***","env":{}},"both":{"command":"***"}},"effective":{"linear":{"command":"***","args":["***","***","***"],"env":{"TOKEN":"***","":"***"}},"web":{"type":"http","url":"***","headers":{"Authorization":"***"}},"sse":{"type":"sse","url":"***"},"stdio":{"type":"stdio","command":"***"},"a.b":{"command":"***","args":[]}," ":{"command":"***"},"env":{"command":"***","env":{}},"both":{"command":"***"}},"problems":[{"file":".chord/settings.json","message":"2 keys ignored"},{"file":".chord/settings.json","message":"5 keys only the user's file may set; ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · not there","project":".chord/settings.json · 5 keys"}}
+  Settings "mcpServers" " · read" stays
+    text "Effective  " "{\"linear\":{\"command\":\"***\",\"args\":[\"***\",\"***\",\"***\"],\"env\":{\"TOKEN\":\"***\",\"\":\"***\"}},\"web\":{\"type\":\"http\",\"url\":\"***\",\"headers\":{\"Authorization\":\"***\"}},\"sse\":{\"type\":\"sse\",\"url\":\"***\"},\"stdio\":{\"type\":\"stdio\",\"command\":\"***\"},\"a.b\":{\"command\":\"***\",\"args\":[]},\" \":{\"command\":\"***\"},\"env\":{\"command\":\"***\",\"env\":{}},\"both\":{\"command\":\"***\"}}"
+    text "User       " "not set"
+    text "Project    " "{\"linear\":{\"command\":\"***\",\"args\":[\"***\",\"***\",\"***\"],\"env\":{\"TOKEN\":\"***\",\"\":\"***\"}},\"web\":{\"type\":\"http\",\"url\":\"***\",\"headers\":{\"Authorization\":\"***\"}},\"sse\":{\"type\":\"sse\",\"url\":\"***\"},\"stdio\":{\"type\":\"stdio\",\"command\":\"***\"},\"a.b\":{\"command\":\"***\",\"args\":[]},\" \":{\"command\":\"***\"},\"env\":{\"command\":\"***\",\"env\":{}},\"both\":{\"command\":\"***\"}}"
+case 8
+  refused "mouse cannot be \"claude\": Invalid input: expected boolean, received string"
+case 9
+  {"tool":"settings","input":{"action":"read","path":["__proto__"]},"error":"No setting __proto__"}
+  Settings "__proto__" "" stays
+case 10
+  refused "preferredNotifChannel cannot be \"claude\": Invalid option: expected one of \"auto\"|\"bell\"|\"osc9\"|\"osc777\"|\"off\""
+case 11
+  refused "~/config/chord/settings.json was not saved: it is not valid JSON"
+case 12
+  refused "editorMode cannot be \"claude\": Invalid option: expected one of \"normal\"|\"vim\""
+case 13
+  change teamSelection.intent
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","intent"],"value":"prefer"},"answer":{"path":["teamSelection","intent"],"before":"prefer","after":"prefer","file":"~/config/chord/settings.json","saved":false,"unchanged":true,"takesEffect":"now"}}
+  Settings "teamSelection.intent" " · unchanged"
+    dim "" "Already \"prefer\"; nothing to change"
+case 14
+  refused "offeredAgents cannot be \"claude\": expected a list of one or more agent names"
+case 15
+  refused "agents.codex is not one setting; name agents.codex.model or agents.codex.effort"
+case 16
+  refused "chord does not write teamSelection.constraints.models; edit the settings file by hand"
+case 17
+  {"tool":"settings","input":{"action":"read"},"answer":{"user":{},"project":{},"effective":{},"problems":[{"file":".chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 0 keys","project":".chord/settings.json · 0 keys"}}
+  Settings null " · read" folds
+    text "User     " "~/config/chord/settings.json · 0 keys"
+    text "Project  " ".chord/settings.json · 0 keys"
+    warning "" "1 problem"
+    text "" "{"
+    text "  " "\"user\": {},"
+    text "  " "\"project\": {},"
+    text "  " "\"effective\": {},"
+    text "  " "\"problems\": ["
+    text "    " "{"
+    text "      " "\"file\": \".chord/settings.json\","
+    text "      " "\"message\": \"1 key ignored\""
+    text "    " "}"
+    text "  " "]"
+    text "" "}"
+case 18
+  refused "agents.nope.effort cannot be \"\": Too small: expected string to have >=1 characters"
+case 19
+  {"tool":"settings","input":{"action":"read","path":["prototype","‮"]},"error":"No setting prototype.\"\\u202e\""}
+  Settings "prototype.\"\\u202e\"" "" stays
+case 20
+  remove agent
+  {"tool":"settings","input":{"action":"remove","path":["agent"]},"answer":{"path":["agent"],"file":"~/config/chord/settings.json","saved":false,"unchanged":true,"takesEffect":"next start"}}
+  Settings "agent" " · unchanged"
+    dim "" "Not set; nothing to change"
+case 21
+  refused "No setting \"a b\".\"é\".\"\\ud800\".\"\\u2028\".\"\\ud834\\udd73\""
+case 22
+  refused "~/config/chord/settings.json was not saved: its agents is not an object; edit it by hand"
+case 23
+  {"tool":"settings","input":{"action":"read","path":["copyOnSelect"]},"answer":{"problems":[]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · not there"}}
+  Settings "copyOnSelect" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 24
+  refused "teamSelection.intent cannot be left out: Invalid option: expected one of \"balanced\"|\"prefer\"|\"economy\"|\"fixed\""
+case 25
+  refused "No setting toString"
+case 26
+  refused "No setting agents.constructor"
+case 27
+  refused "No setting agents.claude.modle"
+case 28
+  refused "~/config/chord/settings.json was not saved: Is a directory, ~/config/chord/settings.json"
+case 29
+  {"tool":"settings","input":{"action":"read","path":["mcpServers","bad args"]},"answer":{"problems":[]},"settingsFiles":{"user":"~/config/chord/settings.json · 0 keys","project":".chord/settings.json · 0 keys"}}
+  Settings "mcpServers.\"bad args\"" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 30
+  refused "chord does not write agents.claude.permissionMode; edit the settings file by hand"
+case 31
+  {"tool":"settings","input":{"action":"read","path":["teamSelection"]},"answer":{"user":{"constraints":{"modes":{}}},"effective":{"constraints":{"modes":{}}},"problems":[{"file":"~/config/chord/settings.json","message":"3 keys ignored"},{"file":".chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · 0 keys"}}
+  Settings "teamSelection" " · read" stays
+    text "Effective  " "{\"constraints\":{\"modes\":{}}}"
+    text "User       " "{\"constraints\":{\"modes\":{}}}"
+    text "Project    " "not set"
+case 32
+  set preferredNotifChannel
+  {"tool":"settings","input":{"action":"set","path":["preferredNotifChannel"],"value":"bell"},"answer":{"path":["preferredNotifChannel"],"after":"bell","file":"~/config/chord/settings.json","takesEffect":"next start"}}
+  Settings "preferredNotifChannel" " · set"
+    text "Now    " "not set"
+    text "After  " "\"bell\""
+  {"tool":"settings","input":{"action":"set","path":["preferredNotifChannel"],"value":"bell"},"answer":{"path":["preferredNotifChannel"],"after":"bell","file":"~/config/chord/settings.json","saved":true,"takesEffect":"next start"}}
+  Settings "preferredNotifChannel" " · set"
+    text "Now    " "not set"
+    text "After  " "\"bell\""
+    success "" "Saved to ~/config/chord/settings.json · takes effect at the next start"
+  {"tool":"settings","input":{"action":"set","path":["preferredNotifChannel"],"value":"bell"},"answer":{"path":["preferredNotifChannel"],"after":"bell","file":"~/config/chord/settings.json","saved":false,"takesEffect":"next start"}}
+  Settings "preferredNotifChannel" " · set"
+    text "Now    " "not set"
+    text "After  " "\"bell\""
+    dim "" "Not saved · the person will say what to change"
+case 33
+  {"tool":"settings","input":{"action":"read","path":["mcpServers","linear","env","TOKEN"]},"answer":{"problems":[{"file":"~/config/chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · not there"}}
+  Settings "mcpServers.linear.env.TOKEN" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 34
+  remove agent
+  {"tool":"settings","input":{"action":"remove","path":["agent"]},"answer":{"path":["agent"],"before":"claude","file":"~/config/chord/settings.json","takesEffect":"next start"}}
+  Settings "agent" " · remove"
+    text "Now    " "\"claude\""
+    text "After  " "not set"
+  {"tool":"settings","input":{"action":"remove","path":["agent"]},"answer":{"path":["agent"],"before":"claude","file":"~/config/chord/settings.json","saved":true,"takesEffect":"next start"}}
+  Settings "agent" " · remove"
+    text "Now    " "\"claude\""
+    text "After  " "not set"
+    success "" "Saved to ~/config/chord/settings.json · takes effect at the next start"
+  {"tool":"settings","input":{"action":"remove","path":["agent"]},"answer":{"path":["agent"],"before":"claude","file":"~/config/chord/settings.json","saved":false,"takesEffect":"next start"}}
+  Settings "agent" " · remove"
+    text "Now    " "\"claude\""
+    text "After  " "not set"
+    dim "" "Not saved · the person will say what to change"
+case 35
+  {"tool":"settings","input":{"action":"read","path":["agents","a.b","command","0"]},"answer":{"problems":[{"file":"~/config/chord/settings.json","message":"1 key ignored"},{"file":".chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 0 keys","project":".chord/settings.json · 0 keys"}}
+  Settings "agents.\"a.b\".command.0" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 36
+  {"tool":"settings","input":{"action":"read","path":["mcpServers","web","headers"]},"answer":{"problems":[{"file":"~/config/chord/settings.json","message":"1 key ignored"},{"file":".chord/settings.json","message":"1 key ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · 1 key"}}
+  Settings "mcpServers.web.headers" " · read" stays
+    text "Effective  " "not set"
+    text "User       " "not set"
+    text "Project    " "not set"
+case 37
+  set agents.claude.model
+  {"tool":"settings","input":{"action":"set","path":["agents","claude","model"],"value":"m"},"answer":{"path":["agents","claude","model"],"after":"m","file":"~/config/chord/settings.json","takesEffect":"next start"}}
+  Settings "agents.claude.model" " · set"
+    text "Now    " "not set"
+    text "After  " "\"m\""
+  {"tool":"settings","input":{"action":"set","path":["agents","claude","model"],"value":"m"},"answer":{"path":["agents","claude","model"],"after":"m","file":"~/config/chord/settings.json","saved":true,"takesEffect":"next start"}}
+  Settings "agents.claude.model" " · set"
+    text "Now    " "not set"
+    text "After  " "\"m\""
+    success "" "Saved to ~/config/chord/settings.json · takes effect at the next start"
+  {"tool":"settings","input":{"action":"set","path":["agents","claude","model"],"value":"m"},"answer":{"path":["agents","claude","model"],"after":"m","file":"~/config/chord/settings.json","saved":false,"takesEffect":"next start"}}
+  Settings "agents.claude.model" " · set"
+    text "Now    " "not set"
+    text "After  " "\"m\""
+    dim "" "Not saved · the person will say what to change"
+case 38
+  set teamSelection.intent
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","intent"],"value":"prefer"},"answer":{"path":["teamSelection","intent"],"after":"prefer","file":"~/config/chord/settings.json","takesEffect":"now"}}
+  Settings "teamSelection.intent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"prefer\""
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","intent"],"value":"prefer"},"answer":{"path":["teamSelection","intent"],"after":"prefer","file":"~/config/chord/settings.json","saved":true,"takesEffect":"now"}}
+  Settings "teamSelection.intent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"prefer\""
+    success "" "Saved to ~/config/chord/settings.json · takes effect now"
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","intent"],"value":"prefer"},"answer":{"path":["teamSelection","intent"],"after":"prefer","file":"~/config/chord/settings.json","saved":false,"takesEffect":"now"}}
+  Settings "teamSelection.intent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"prefer\""
+    dim "" "Not saved · the person will say what to change"
+case 39
+  set offeredAgents
+  {"tool":"settings","input":{"action":"set","path":["offeredAgents"],"value":["claude","codex"]},"answer":{"path":["offeredAgents"],"after":["claude","codex"],"file":"~/config/chord/settings.json","takesEffect":"now"}}
+  Settings "offeredAgents" " · set"
+    text "Now    " "not set"
+    text "After  " "[\"claude\",\"codex\"]"
+  {"tool":"settings","input":{"action":"set","path":["offeredAgents"],"value":["claude","codex"]},"answer":{"path":["offeredAgents"],"after":["claude","codex"],"file":"~/config/chord/settings.json","saved":true,"takesEffect":"now"}}
+  Settings "offeredAgents" " · set"
+    text "Now    " "not set"
+    text "After  " "[\"claude\",\"codex\"]"
+    success "" "Saved to ~/config/chord/settings.json · takes effect now"
+  {"tool":"settings","input":{"action":"set","path":["offeredAgents"],"value":["claude","codex"]},"answer":{"path":["offeredAgents"],"after":["claude","codex"],"file":"~/config/chord/settings.json","saved":false,"takesEffect":"now"}}
+  Settings "offeredAgents" " · set"
+    text "Now    " "not set"
+    text "After  " "[\"claude\",\"codex\"]"
+    dim "" "Not saved · the person will say what to change"
+case 40
+  set teamSelection.prefer.model
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","saved":true,"takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+    success "" "Saved to ~/config/chord/settings.json · takes effect now"
+  {"tool":"settings","input":{"action":"set","path":["teamSelection","prefer","model"],"value":null},"answer":{"path":["teamSelection","prefer","model"],"after":null,"file":"~/config/chord/settings.json","saved":false,"takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · set"
+    text "Now    " "not set"
+    text "After  " "null"
+    dim "" "Not saved · the person will say what to change"
+case 41
+  remove agents.claude.model
+  {"tool":"settings","input":{"action":"remove","path":["agents","claude","model"]},"answer":{"path":["agents","claude","model"],"before":"m","file":"~/config/chord/settings.json","takesEffect":"next start"}}
+  Settings "agents.claude.model" " · remove"
+    text "Now    " "\"m\""
+    text "After  " "not set"
+  {"tool":"settings","input":{"action":"remove","path":["agents","claude","model"]},"answer":{"path":["agents","claude","model"],"before":"m","file":"~/config/chord/settings.json","saved":true,"takesEffect":"next start"}}
+  Settings "agents.claude.model" " · remove"
+    text "Now    " "\"m\""
+    text "After  " "not set"
+    success "" "Saved to ~/config/chord/settings.json · takes effect at the next start"
+  {"tool":"settings","input":{"action":"remove","path":["agents","claude","model"]},"answer":{"path":["agents","claude","model"],"before":"m","file":"~/config/chord/settings.json","saved":false,"takesEffect":"next start"}}
+  Settings "agents.claude.model" " · remove"
+    text "Now    " "\"m\""
+    text "After  " "not set"
+    dim "" "Not saved · the person will say what to change"
+case 42
+  {"tool":"settings","input":{"action":"read"},"answer":{"user":null,"project":{"agents":{"mine":{}}},"effective":{"agents":{"mine":{}}},"problems":[{"file":"~/config/chord/settings.json","message":"not valid JSON; ignored"},{"file":".chord/settings.json","message":"2 keys ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · not valid JSON","project":".chord/settings.json · 1 key"}}
+  Settings null " · read" folds
+    text "User     " "~/config/chord/settings.json · not valid JSON"
+    text "Project  " ".chord/settings.json · 1 key"
+    warning "" "2 problems"
+    text "" "{"
+    text "  " "\"user\": null,"
+    text "  " "\"project\": {"
+    text "    " "\"agents\": {"
+    text "      " "\"mine\": {}"
+    text "    " "}"
+    text "  " "},"
+    text "  " "\"effective\": {"
+    text "    " "\"agents\": {"
+    text "      " "\"mine\": {}"
+    text "    " "}"
+    text "  " "},"
+    text "  " "\"problems\": ["
+    text "    " "{"
+    text "      " "\"file\": \"~/config/chord/settings.json\","
+    text "      " "\"message\": \"not valid JSON; ignored\""
+    text "    " "},"
+    text "    " "{"
+    text "      " "\"file\": \".chord/settings.json\","
+    text "      " "\"message\": \"2 keys ignored\""
+    text "    " "}"
+    text "  " "]"
+    text "" "}"
+case 43
+  remove teamSelection.prefer.model
+  {"tool":"settings","input":{"action":"remove","path":["teamSelection","prefer","model"]},"answer":{"path":["teamSelection","prefer","model"],"before":null,"file":"~/config/chord/settings.json","takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · remove"
+    text "Now    " "null"
+    text "After  " "not set"
+  {"tool":"settings","input":{"action":"remove","path":["teamSelection","prefer","model"]},"answer":{"path":["teamSelection","prefer","model"],"before":null,"file":"~/config/chord/settings.json","saved":true,"takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · remove"
+    text "Now    " "null"
+    text "After  " "not set"
+    success "" "Saved to ~/config/chord/settings.json · takes effect now"
+  {"tool":"settings","input":{"action":"remove","path":["teamSelection","prefer","model"]},"answer":{"path":["teamSelection","prefer","model"],"before":null,"file":"~/config/chord/settings.json","saved":false,"takesEffect":"now"}}
+  Settings "teamSelection.prefer.model" " · remove"
+    text "Now    " "null"
+    text "After  " "not set"
+    dim "" "Not saved · the person will say what to change"
+case 44
+  {"tool":"settings","input":{"action":"read","path":["agents"]},"answer":{"user":{"codex":{"command":"***","model":"m","effort":"high","permissionMode":"p","mcpServers":false},"a.b":{"command":["***","***","***"]},"env":{"model":"***"},"none":{},"​":{"model":"‮\u0007\ud800é😀"}},"effective":{"codex":{"command":"***","model":"m","effort":"high","permissionMode":"p","mcpServers":false},"a.b":{"command":["***","***","***"]},"env":{"model":"***"},"none":{},"​":{"model":"‮\u0007\ud800é😀"}},"problems":[{"file":"~/config/chord/settings.json","message":"2 keys ignored"}]},"settingsFiles":{"user":"~/config/chord/settings.json · 10 keys","project":".chord/settings.json · not there"}}
+  Settings "agents" " · read" stays
+    text "Effective  " "{\"codex\":{\"command\":\"***\",\"model\":\"m\",\"effort\":\"high\",\"permissionMode\":\"p\",\"mcpServers\":false},\"a.b\":{\"command\":[\"***\",\"***\",\"***\"]},\"env\":{\"model\":\"***\"},\"none\":{},\"\\u200b\":{\"model\":\"\\u202e\\u0007\\ud800é😀\"}}"
+    text "User       " "{\"codex\":{\"command\":\"***\",\"model\":\"m\",\"effort\":\"high\",\"permissionMode\":\"p\",\"mcpServers\":false},\"a.b\":{\"command\":[\"***\",\"***\",\"***\"]},\"env\":{\"model\":\"***\"},\"none\":{},\"\\u200b\":{\"model\":\"\\u202e\\u0007\\ud800é😀\"}}"
+    text "Project    " "not set"
+case 45
+  set agent
+  {"tool":"settings","input":{"action":"set","path":["agent"],"value":"claude"},"answer":{"path":["agent"],"after":"claude","file":"~/config/chord/settings.json","takesEffect":"next start","shadowedBy":".chord/settings.json"}}
+  Settings "agent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"claude\""
+    warning "" ".chord/settings.json sets this too, and wins here"
+  {"tool":"settings","input":{"action":"set","path":["agent"],"value":"claude"},"answer":{"path":["agent"],"after":"claude","file":"~/config/chord/settings.json","saved":true,"takesEffect":"next start","shadowedBy":".chord/settings.json"}}
+  Settings "agent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"claude\""
+    warning "" ".chord/settings.json sets this too, and wins here"
+    success "" "Saved to ~/config/chord/settings.json · takes effect at the next start"
+  {"tool":"settings","input":{"action":"set","path":["agent"],"value":"claude"},"answer":{"path":["agent"],"after":"claude","file":"~/config/chord/settings.json","saved":false,"takesEffect":"next start","shadowedBy":".chord/settings.json"}}
+  Settings "agent" " · set"
+    text "Now    " "not set"
+    text "After  " "\"claude\""
+    warning "" ".chord/settings.json sets this too, and wins here"
+    dim "" "Not saved · the person will say what to change"
+case 46
+  remove teamSelection.intent
+  {"tool":"settings","input":{"action":"remove","path":["teamSelection","intent"]},"answer":{"path":["teamSelection","intent"],"file":"~/config/chord/settings.json","saved":false,"unchanged":true,"takesEffect":"now"}}
+  Settings "teamSelection.intent" " · unchanged"
+    dim "" "Not set; nothing to change"
+case 47
+  {"tool":"settings","input":{"action":"read","path":["agents"]},"answer":{"user":{},"effective":{},"problems":[]},"settingsFiles":{"user":"~/config/chord/settings.json · 1 key","project":".chord/settings.json · 1 key"}}
+  Settings "agents" " · read" stays
+    text "Effective  " "{}"
+    text "User       " "{}"
+    text "Project    " "not set"
+case 48
+  change agent
+  {"tool":"settings","input":{"action":"set","path":["agent"],"value":"claude"},"answer":{"path":["agent"],"before":"claude","after":"claude","file":"~/config/chord/settings.json","saved":false,"unchanged":true,"takesEffect":"next start"}}
+  Settings "agent" " · unchanged"
+    dim "" "Already \"claude\"; nothing to change"

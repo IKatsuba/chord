@@ -1,0 +1,380 @@
+/// What the providers' usage limits are: as an answer of `get_budgets` has them, and as each provider's own words come to that. Plain windows alone are
+/// taken, never whose account it is. As the Dart app's `session/budgets.dart` and `session/resource_normalization.dart`.
+namespace chord.budgets
+
+/// One window as its provider names it; none is what it did not say.
+@derive(Eq, Show)
+pub struct Window { pub name: str, pub used: Option<chord.json.Number> = .None, pub seconds: Option<chord.json.Number> = .None, pub resets: Option<str> = .None, pub models: Option<Vec<str>> = .None }
+
+/// A provider's windows, or why they were not read.
+@derive(Eq, Show)
+pub enum Found { Windows { windows: Vec<Window> }, Not { why: str } }
+
+@derive(Eq, Show)
+pub struct Provider { pub agent: str, pub found: Found }
+
+@derive(Eq, Show)
+pub struct Budgets { pub read_at: str, pub providers: Vec<Provider> }
+
+/// Those that chord has a reader for, in the order they are read in where none are named.
+pub const PROVIDERS: [str; 2] = ["claude", "codex"]
+
+pub fn has_reader(agent: str) -> bool { PROVIDERS.any({ each => each == agent }) }
+
+/// What is said of any other.
+pub const NO_READER: str = "No limits reader for this runtime."
+
+pub fn not_read(agent: str, why: str) -> Provider { Provider { agent: agent.clone(), found: .Not { why: why.clone() } } }
+
+fn read(agent: str, move windows: Vec<Window>) -> Provider { Provider { agent: agent.clone(), found: .Windows { windows: move windows } } }
+
+priv fn or_null(text: Option<str>) -> str { if text is .Some(its) { chord.json.encoded(its) } else { "null" } }
+priv fn number_or_null(number: Option<chord.json.Number>) -> str { if number is .Some(its) { its.shown() } else { "null" } }
+
+priv fn Window.json(w: Window) -> str {
+    let models = "null"
+    if w.models is .Some(all) { models = "[${std.text.join([chord.json.encoded(each) for each in all], ",")}]" }
+    "{\"name\":${chord.json.encoded(w.name)},\"usedPercent\":${number_or_null(w.used)},\"windowSeconds\":${number_or_null(w.seconds)},\"resetsAt\":${or_null(w.resets)},\"models\":$models}"
+}
+
+/// As the answer has it.
+pub fn Budgets.json(b: Budgets) -> str {
+    let rows: Vec<str> = []
+    for each in b.providers {
+        let found = match each.found {
+            .Windows { windows } => {
+                let all = [window.json() for window in windows]
+                "\"windows\":[${std.text.join(all, ",")}]"
+            },
+            .Not { why } => "\"unavailable\":${chord.json.encoded(why)}",
+        }
+        rows.push("{\"agent\":${chord.json.encoded(each.agent)},$found}")
+    }
+    "{\"readAt\":${chord.json.encoded(b.read_at)},\"providers\":[${std.text.join(rows, ",")}]}"
+}
+
+// The answer read again, from a record maybe of an older format.
+
+/// An object's members by their keys.
+priv struct Object { members: chord.json.Members }
+
+priv fn object(n: std.json.DocNode) -> Option<Object> { if n.is_object() { .Some(Object { members: chord.json.Members.of(n) }) } else { .None } }
+
+priv fn Object.get(o: Object, key: str) -> Option<std.json.DocNode> {
+    for i in 0..o.members.keys.len() { if o.members.keys[i] == key { return .Some(o.members.value(i)) } }
+    .None
+}
+
+priv fn Object.has(o: Object, key: str) -> bool { o.members.keys.contains(key) }
+
+/// Whether it has these keys and no other.
+priv fn Object.is_of(o: Object, keys: [str]) -> bool { o.members.keys.len() == keys.len() && keys.all({ key => o.has(key) }) }
+
+/// A text of 1 to `most` UTF-16 units.
+priv fn text_of(n: std.json.DocNode, most: u64) -> Option<str> {
+    let text = n.as_str()?
+    if text.is_empty() || chord.json.units(text) > most { .None } else { .Some(text) }
+}
+
+priv const NAME_MAX: u64 = 128
+
+/// A number for which `is_so`, or none for null; fails for anything else.
+priv fn number_in(n: std.json.DocNode, is_so: |f64| -> bool) -> Option<chord.json.Number> fails { NotFound } {
+    if n.is_null() { return .None }
+    let .Some(number) = chord.json.number_of(n) else { fail NotFound {} }
+    if !is_so(number.value()) { fail NotFound {} }
+    .Some(number)
+}
+
+priv fn percent(n: std.json.DocNode) -> Option<chord.json.Number> fails { NotFound } { number_in(n) { x => x >= 0.0 && x <= 100.0 }? }
+
+priv fn window_of(n: std.json.DocNode) -> Option<Window> {
+    let o = object(n)?
+    if !o.is_of(["name", "usedPercent", "windowSeconds", "resetsAt", "models"]) { return .None }
+    let name = text_of(o.get("name")?, NAME_MAX)?
+    let (used, seconds) = try { (percent(o.get("usedPercent") ?? n)?, number_in(o.get("windowSeconds") ?? n) { x => std.f64.is_finite(x) && x > 0.0 }?) } catch { NotFound { .. } => return .None }
+    let resets: Option<str> = .None
+    let at = o.get("resetsAt")?
+    if !at.is_null() {
+        let text = at.as_str()?
+        if time_in(text, false).is_none() { return .None }
+        resets = .Some(move text)
+    }
+    let models: Option<Vec<str>> = .None
+    let its = o.get("models")?
+    if !its.is_null() {
+        if !its.is_array() { return .None }
+        let all: Vec<str> = []
+        let it = its.elems()
+        while it.next(its) is .Some(each) { all.push(text_of(each, NAME_MAX)?) }
+        if all.len() > 128 { return .None }
+        models = .Some(move all)
+    }
+    .Some(Window { name, used, seconds, resets, models })
+}
+
+priv fn provider_of(n: std.json.DocNode) -> Option<Provider> {
+    let o = object(n)?
+    let agent = text_of(o.get("agent")?, NAME_MAX)?
+    if o.is_of(["agent", "windows"]) {
+        let all = o.get("windows")?
+        if !all.is_array() { return .None }
+        let windows: Vec<Window> = []
+        let it = all.elems()
+        while it.next(all) is .Some(each) { windows.push(window_of(each)?) }
+        return if windows.len() > 256 { .None } else { .Some(read(agent, move windows)) }
+    }
+    if !o.is_of(["agent", "unavailable"]) { return .None }
+    .Some(not_read(agent, text_of(o.get("unavailable")?, 500)?))
+}
+
+/// None where it is no such answer.
+pub fn Budgets.read(json: str) -> Option<Budgets> {
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return .None }
+    let o = object(doc.root())?
+    if !o.is_of(["readAt", "providers"]) { return .None }
+    let read_at = o.get("readAt")?.as_str()?
+    let all = o.get("providers")?
+    if time_in(read_at, false).is_none() || !all.is_array() { return .None }
+    let providers: Vec<Provider> = []
+    let it = all.elems()
+    while it.next(all) is .Some(each) { providers.push(provider_of(each)?) }
+    if providers.len() > 128 { .None } else { .Some(Budgets { read_at, providers: move providers }) }
+}
+
+// Times.
+
+priv const DAY_MS: i64 = 86_400_000
+
+/// The last millisecond that JavaScript's `Date` knows, from 1970 on.
+priv const LAST_MS: i64 = 8_640_000_000_000_000
+
+priv fn digits(n: i64, width: u64) -> str {
+    let text = "$n"
+    while text.len() < width { text = "0$text" }
+    text
+}
+
+/// Milliseconds since 1970 as JavaScript's `toISOString` writes them.
+pub fn iso(ms: i64) -> str {
+    let days = ms / DAY_MS
+    let left = ms % DAY_MS
+    if left < 0 {
+        days -= 1
+        left += DAY_MS
+    }
+    let day = std.time.civil_from_days(days)
+    "${digits(day.year.to_i64(), 4)}-${digits(day.month.to_i64(), 2)}-${digits(day.day.to_i64(), 2)}T${digits(left / 3_600_000, 2)}:${digits(left / 60_000 % 60, 2)}:${digits(left / 1000 % 60, 2)}.${digits(left % 1000, 3)}Z"
+}
+
+/// The two digits of a text at `at`, up to `most`.
+priv fn pair(text: str, at: u64, most: i64) -> Option<i64> {
+    if at + 2 > text.len() { return .None }
+    let (a, b) = (text.byte(at), text.byte(at + 1))
+    if a < '0' || a > '9' || b < '0' || b > '9' { return .None }
+    let n = (a - '0').to_i64() * 10 + (b - '0').to_i64()
+    if n > most { .None } else { .Some(n) }
+}
+
+priv fn is_at(text: str, at: u64, what: u8) -> bool { at < text.len() && text.byte(at) == what }
+
+/// Whether it is a time of a day that there is, with its seconds, and at Z.
+pub fn is_time(text: str) -> bool { time_in(text, false).is_some() }
+
+/// The milliseconds of `2026-10-28T13:00:00.123Z`: a day that there is, with its seconds and any fraction. An offset such as `+02:00` in place of
+/// the Z only where `takes_offset`.
+priv fn time_in(text: str, takes_offset: bool) -> Option<i64> {
+    let year = pair(text, 0, 99)? * 100 + pair(text, 2, 99)?
+    let (month, day) = (pair(text, 5, 12)?, pair(text, 8, 31)?)
+    let (hour, minute, second) = (pair(text, 11, 23)?, pair(text, 14, 59)?, pair(text, 17, 59)?)
+    if !is_at(text, 4, '-') || !is_at(text, 7, '-') || !is_at(text, 10, 'T') || !is_at(text, 13, ':') || !is_at(text, 16, ':') || month == 0 || day == 0 { return .None }
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let most: i64 = if month == 2 { if is_leap { 29 } else { 28 } } else if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+    if day > most { return .None }
+    let at: u64 = 19
+    let ms: i64 = 0
+    if is_at(text, at, '.') {
+        at += 1
+        let from = at
+        while at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' {
+            if at - from < 3 { ms = ms * 10 + (text.byte(at) - '0').to_i64() }
+            at += 1
+        }
+        if at == from { return .None }
+        for _ in at - from..3 { ms *= 10 }
+    }
+    let ahead: i64 = 0
+    if is_at(text, at, 'Z') { at += 1 } else {
+        if !takes_offset || !is_at(text, at, '+') && !is_at(text, at, '-') || !is_at(text, at + 3, ':') { return .None }
+        ahead = pair(text, at + 1, 23)? * 60 + pair(text, at + 4, 59)?
+        if text.byte(at) == '-' { ahead = 0 - ahead }
+        at += 6
+    }
+    if at != text.len() { return .None }
+    .Some(std.time.days_from_civil(std.time.Date { year: year.to_i32(), month: std.time.Month(month.to_u8()), day: std.time.Day(day.to_u8()) }) * DAY_MS + ((hour * 60 + minute - ahead) * 60 + second) * 1000 + ms)
+}
+
+// Codex.
+
+/// The largest whole number that JavaScript has exactly.
+priv const SAFE_MAX: f64 = 9007199254740991.0
+
+/// One of its windows; one that is not as documented is there with nothing known of it.
+priv fn codex_window(name: str, raw: std.json.DocNode) -> Window {
+    let its: Option<Window> = try {
+        let .Some(o) = object(raw) else { fail NotFound {} }
+        let (some_used, some_minutes, some_resets) = (o.get("usedPercent"), o.get("windowDurationMins"), o.get("resetsAt"))
+        let .Some(used) = some_used else { fail NotFound {} }
+        let .Some(minutes) = some_minutes else { fail NotFound {} }
+        let .Some(resets) = some_resets else { fail NotFound {} }
+        let part = percent(used)?
+        let span = number_in(minutes) { x => x > 0.0 && x <= SAFE_MAX / 60.0 }?
+        let at = number_in(resets) { x => x >= 0.0 && x <= SAFE_MAX && x == std.f64.floor(x) }?
+        let seconds: Option<chord.json.Number> = .None
+        if span is .Some(of) { seconds = .Some(match of { .Whole { n } => .Whole { n: n * 60 }, .Real { x } => .Real { x: x * 60.0 } }) }
+        let when: Option<str> = .None
+        if at is .Some(second) { let ms = (second.value() * 1000.0).to_i64(); if ms <= LAST_MS { when = .Some(iso(ms)) } }
+        .Some(Window { name: name.clone(), used: part, seconds, resets: when })
+    } catch { NotFound { .. } => .None }
+    its ?? Window { name: name.clone() }
+}
+
+/// What its account and, for a ChatGPT subscription, its limits come to: the first and the second window of each bucket. Where there is a map of
+/// buckets, an empty one too, the single one of old is not looked at.
+pub fn codex(account: std.json.DocNode, limits: Option<std.json.DocNode>) -> Provider {
+    if !is_chatgpt(account) { return not_read("codex", "Subscription account metadata is unavailable or unsupported.") }
+    if limits is .Some(its) { codex_limits(its) } else { not_read("codex", MALFORMED) }
+}
+
+priv const MALFORMED: str = "Malformed rate-limit snapshot."
+
+/// The same of an account that has limits.
+pub fn codex_limits(limits: std.json.DocNode) -> Provider {
+    let malformed = not_read("codex", MALFORMED)
+    let .Some(all) = object(limits) else { return malformed }
+    let .Some(map) = all.get("rateLimitsByLimitId") else { return malformed }
+    let windows: Vec<Window> = []
+    if map.is_null() {
+        let .Some(one) = all.get("rateLimits") else { return malformed }
+        if !add_bucket("", one, mut windows) { return malformed }
+        return read("codex", move windows)
+    }
+    if !map.is_object() { return malformed }
+    let members = chord.json.Members.of(map)
+    if members.keys.len() > 64 { return not_read("codex", "The quota map exceeds the supported bound.") }
+    for i in 0..members.keys.len() { if !add_bucket("${members.keys[i]}.", members.value(i), mut windows) { return malformed } }
+    read("codex", move windows)
+}
+
+/// The windows of a bucket, their names behind `ahead`; false for one that is none.
+priv fn add_bucket(ahead: str, its: std.json.DocNode, mut windows: Vec<Window>) -> bool {
+    let .Some(bucket) = object(its) else { return false }
+    for kind in ["primary", "secondary"] { if bucket.get(kind) is .Some(raw) { if !raw.is_null() { windows.push(codex_window("$ahead$kind", raw)) } } }
+    true
+}
+
+/// Whether the account is one that has such limits.
+pub fn is_chatgpt(account: std.json.DocNode) -> bool {
+    let .Some(whole) = object(account) else { return false }
+    let .Some(inner) = whole.get("account") else { return false }
+    let .Some(its) = object(inner) else { return false }
+    if its.get("type") is .Some(kind) { kind.as_str() == .Some("chatgpt") } else { false }
+}
+
+// Claude.
+
+/// How much of a window is used and when it begins anew; none where it is not as documented.
+priv fn claude_window(raw: std.json.DocNode) -> Option<(Option<chord.json.Number>, Option<str>)> {
+    let o = object(raw)?
+    let (utilization, resets) = (o.get("utilization")?, o.get("resets_at")?)
+    let used = percent(utilization) catch { NotFound { .. } => return .None }
+    if resets.is_null() { return .Some((used, .None)) }
+    .Some((used, .Some(iso(time_in(resets.as_str()?, true)?))))
+}
+
+priv fn claude_row(name: str, raw: std.json.DocNode, seconds: i64, models: Option<Vec<str>>) -> Window {
+    if claude_window(raw) is .Some((used, resets)) { Window { name: name.clone(), used, seconds: .Some(.Whole { n: seconds }), resets: resets.clone(), models: models.clone() } } else { Window { name: name.clone() } }
+}
+
+/// The windows of single models, each with its name; none where one of them is not as documented.
+priv fn scoped(raw: std.json.DocNode) -> Option<Vec<Window>> {
+    if !raw.is_array() { return .None }
+    let out: Vec<Window> = []
+    let it = raw.elems()
+    while it.next(raw) is .Some(each) {
+        let name = text_of(object(each)?.get("display_name")?, NAME_MAX)?
+        if claude_window(each).is_none() { return .None }
+        out.push(claude_row("model_scoped", each, WEEK, .Some([name])))
+    }
+    if out.len() > 123 { .None } else { .Some(move out) }
+}
+
+priv const WEEK: i64 = 604800
+
+/// What its usage comes to.
+pub fn claude(usage: std.json.DocNode) -> Provider {
+    let malformed = not_read("claude", "Malformed experimental usage snapshot.")
+    let .Some(all) = object(usage) else { return malformed }
+    let .Some(is_there) = all.get("rate_limits_available") else { return malformed }
+    let .Some(is_available) = is_there.as_bool() else { return malformed }
+    let .Some(limits) = all.get("rate_limits") else { return malformed }
+    if !limits.is_null() && !limits.is_object() { return malformed }
+    if !is_available || limits.is_null() { return not_read("claude", "Subscription limits unavailable: unsupported authentication source or missing profile scope.") }
+    let windows: Vec<Window> = []
+    let .Some(o) = object(limits) else { return malformed }
+    for name in ["five_hour", "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet"] {
+        if o.get(name) is .Some(raw) { if !raw.is_null() { windows.push(claude_row(name, raw, if name == "five_hour" { 18000 } else { WEEK }, .None)) } }
+    }
+    if o.get("model_scoped") is .Some(raw) {
+        if scoped(raw) is .Some(more) { windows.append_move(more.clone()) } else if !raw.is_null() { windows.push(Window { name: "model_scoped" }) }
+    }
+    read("claude", move windows)
+}
+
+// The rows of the report.
+
+/// A number as JavaScript writes it: without a point where it is whole.
+priv fn plain(number: chord.json.Number) -> str {
+    match number {
+        .Whole { n } => "$n",
+        // Beyond 64 bits Dart stops at the last whole number.
+        .Real { x } => if x != std.f64.floor(x) { number.shown() } else if x >= 9.2e18 { "${std.i64.MAX}" } else { "${x.to_i64()}" },
+    }
+}
+
+/// A span in the largest unit it is whole in: `5h`, `7d`, `90m`.
+priv fn span(seconds: chord.json.Number) -> str {
+    let x = seconds.value()
+    if x == std.f64.floor(x) && x < 9e18 {
+        let n = x.to_i64()
+        let units: Vec<(str, i64)> = [("d", 86_400), ("h", 3600), ("m", 60)]
+        for (unit, size) in units { if n % size == 0 { return "${n / size}$unit" } }
+    }
+    "${plain(seconds)}s"
+}
+
+/// The time of day in UTC, with its date where that is not the day it was read on.
+priv fn time_said(at: str, read_at: str) -> str { "${if at[..10] == read_at[..10] { "" } else { "${at[..10]} " }}${at[11..16]} UTC" }
+
+/// The lines under a call of `get_budgets` by its answer: when it was read, then each window, or why a provider was not read.
+pub fn lines(answer: str) -> Vec<str> {
+    let .Some(its) = Budgets.read(answer) else { return ["Recorded in an older format; not shown."] }
+    let out: Vec<str> = ["Read: ${its.read_at[11..19]} UTC · advisory snapshot"]
+    if its.providers.is_empty() { out.push("No providers read.") }
+    for each in its.providers {
+        match each.found {
+            .Not { why } => out.push("${each.agent}: unavailable · $why"),
+            .Windows { windows } => {
+                if windows.is_empty() { out.push("${each.agent}: no windows reported") }
+                for w in windows {
+                    let label = if w.seconds is .Some(seconds) { span(seconds) } else { w.name.clone() }
+                    let used = if w.used is .Some(part) { "${plain(part)}% used" } else { "usage unknown" }
+                    let resets = if w.resets is .Some(at) { time_said(at, its.read_at) } else { "unknown" }
+                    let models = if w.models is .Some(all) { if all.is_empty() { "none" } else { std.text.join(all, ", ") } } else { "unknown" }
+                    out.push("${each.agent} · $label: $used · reset $resets · models $models")
+                }
+            },
+        }
+    }
+    out
+}

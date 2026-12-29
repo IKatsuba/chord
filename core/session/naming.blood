@@ -1,0 +1,111 @@
+// The session's title: what the person calls it, and what its agent makes of that.
+namespace chord.session
+
+/// A title for the session. Its `note` stands under `command`, and is "" for one that nothing is said of. `ask` is whose end `Up.Titled` tells, 0 for none.
+/// `since` is when the agent was asked.
+struct Naming { note: str = "", command: str = "", title: str, ask: u64 = 0, since: u64 = 0 }
+
+/// Gives it the title that was typed, or says how that is done. One goes to the agent at a time; the next waits for its answer.
+fn Session.rename(mut s: Session, typed: str, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing || s.phase is .Closed { return }
+    let title = chord.json.trimmed(chord.record.one_line(typed))
+    let command = if title.is_empty() { "rename" } else { "rename $title" }
+    let note = s.next_note("rename")
+    // The window's own agent is called so.
+    if s.phase is .Gone { .. } { return s.name_note(note, command, "main has exited; its session cannot be renamed.", true, mut out) }
+    if !(s.phase is .Ready) { return s.name_note(note, command, "The session is not open yet; rename it once it is.", true, mut out) }
+    if s.spec.resume is .Some(from) { if from.was is .Some(was) { if was.is_task { return s.name_note(note, command, "main is a task; it keeps the title it was given.", true, mut out) } } }
+    if title.is_empty() {
+        let now_is = if s.title is .Some(its) { ". Now: ${shown_title(its)}" } else { "" }
+        return s.name_note(note, command, "Name the session: /rename <title>$now_is", false, mut out)
+    }
+    s.name_note(note, command, "Renaming to ${shown_title(title)}…", false, mut out)
+    s.renames.push(Naming { note: move note, command: move command, title: move title })
+    s.next_title(now, mut out)
+}
+
+fn Session.retitle(mut s: Session, title: str, ask: u64, now: Now, mut out: Vec<Act>) {
+    let next = Naming { title: title.clone(), ask }
+    if !s.takes_prompts() { return s.unnamed(next, NOT_STARTED, .None, mut out) }
+    s.renames.push(move next)
+    s.next_title(now, mut out)
+}
+
+priv fn shown_title(title: str) -> str { chord.record.title_line(cells.stripped(title)) }
+
+/// Tells the agent the next title, if it keeps titles; else the title is chord's alone.
+fn Session.next_title(mut s: Session, now: Now, mut out: Vec<Act>) {
+    while s.naming.is_none() && !s.renames.is_empty() {
+        let next = s.renames.remove(0) catch { NotFound { .. } => return }
+        if !s.takes_titles { s.named(next, next.title, now, mut out) }
+        else if s.lost is .Some(why) { s.unnamed(next, why, .None, mut out) }
+        else {
+            let title = next.title.clone()
+            next.since = now.ms
+            s.is_title_behind = s.put.is_some()
+            s.naming = .Some(move next)
+            s.call(.Title, "session/set_title", "{\"sessionId\":${chord.json.encoded(s.id)},\"title\":${chord.json.encoded(title)}}", mut out)
+        }
+    }
+}
+
+/// The agent's answer to the one that is out: the title it has kept.
+fn Session.titled(mut s: Session, fault: Option<chord.acp.Fault>, result: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    let .Some(asked) = std.mem.replace(mut s.naming, .None) else { return }
+    let kept: Option<str> = if result is .Some(answer) { text_of(answer, "title") } else { .None }
+    if fault is .Some(f) { s.unnamed(asked, f.message, fault, mut out) }
+    else if kept is .Some(title) { s.named(asked, title, now, mut out) }
+    else {
+        let odd = odd_answer("session/set_title", result)
+        s.unnamed(asked, "FormatException: $odd", .Some(internal(odd)), mut out)
+    }
+    s.next_title(now, mut out)
+}
+
+/// Whoever closes the session gives it no title any more.
+fn Session.drop_titles(mut s: Session) {
+    for i in 0..s.renames.len() {
+        let ask = s.renames[s.renames.len() - 1 - i].ask
+        if ask != 0 { s.unended.push(.Titled { ask, title: .None, fault: .None }) }
+    }
+    s.renames = []
+    if std.mem.replace(mut s.naming, .None) is .Some(asked) { if asked.ask != 0 { s.unended.push(.Titled { ask: asked.ask, title: .None, fault: .None }) } }
+}
+
+/// The one that is out, where a client asked for it: that is told ahead of the agent's end.
+fn Session.fail_asked_title(mut s: Session, why: str, mut out: Vec<Act>) {
+    let is_asked = if s.naming is .Some(asked) { asked.ask != 0 } else { false }
+    if !is_asked { return }
+    if std.mem.replace(mut s.naming, .None) is .Some(asked) { s.unnamed(asked, why, .None, mut out) }
+}
+
+/// Whether the agent was asked for a title, and that before the change that is out. What the end of the connection leaves
+/// without an answer fails in the order it was asked.
+fn Session.title_is_first(s: Session) -> bool { s.naming.is_some() && !(s.is_title_behind && s.put.is_some()) }
+
+/// The agent will answer none of them.
+fn Session.fail_titles(mut s: Session, why: str, now: Now, mut out: Vec<Act>) {
+    if std.mem.replace(mut s.naming, .None) is .Some(asked) { s.unnamed(asked, why, .None, mut out) }
+    s.next_title(now, mut out)
+}
+
+priv fn Session.named(mut s: Session, asked: Naming, title: str, now: Now, mut out: Vec<Act>) {
+    s.title = .Some(title.clone())
+    s.keep_title(title, now)
+    if asked.ask != 0 { s.up(.Titled { ask: asked.ask, title: .Some(title.clone()), fault: .None }, mut out) }
+    if asked.note.is_empty() { return }
+    let where = if s.takes_titles { "" } else { " in chord only: ${s.spec.agent} takes no title, and its own may replace it" }
+    s.name_note(asked.note, asked.command, "Renamed to ${shown_title(title)}$where", false, mut out)
+}
+
+/// `fault` is the agent's own.
+priv fn Session.unnamed(mut s: Session, asked: Naming, why: str, fault: Option<chord.acp.Fault>, mut out: Vec<Act>) {
+    if asked.ask != 0 { s.up(.Titled { ask: asked.ask, title: .None, fault: .Some(fault.clone() ?? internal(why)) }, mut out) }
+    if !asked.note.is_empty() { s.name_note(asked.note, asked.command, "Could not rename: ${s.spec.agent} refused it: ${shown_title(why)}", true, mut out) }
+}
+
+/// Writes a note on the name, which is of chord's own keeping, or writes it anew.
+priv fn Session.name_note(mut s: Session, id: str, command: str, text: str, has_failed: bool, mut out: Vec<Act>) {
+    s.noted(id, command, text, has_failed)
+    out.push(noted(text, has_failed))
+}

@@ -1,0 +1,86 @@
+namespace chord.ui
+
+priv fn two_docs() -> Hand fails { chord.app.NotOpened } {
+    let h = team()?
+    h.joins("docs 2", .Some(of_docs(.None, "docs 2")), "second")?
+    for name in ["ann", "bob"] { h.joins(name, .Some(of_docs(.Some("second"), name)), "second-$name")? }
+    h.sent_to = []
+    h
+}
+
+test "team boxes: simultaneous permissions of namesakes keep their own answers and drafts through a resize" {
+    for first in [3u64, 7] {
+        let h = two_docs()?
+        for key in [3u64, 7] {
+            h.goes_to(key)
+            h.reads("work-$key\rdraft-$key")
+            assert h.sent_each() == "$key work-$key"
+        }
+        h.goes_to(1)
+        h.reads("main draft")
+        for key in [3u64, 7] {
+            h.is(key)
+            h.asks_now(17, "Request-$key")
+        }
+        assert h.draft() == "main draft" && h.sent_to.is_empty()
+        for key in [first, 10 - first] {
+            h.goes_to(key)
+            if key == first { h.resized(80, 24) } else { h.resized(120, 40) }
+            h.pass(REST_MS)
+            let run = if key == 3 { "docs" } else { "docs 2" }
+            assert h.shows("ann · $run asks") && h.shows("Request-$key") && !h.shows("Request-${10 - key}")
+            h.reads(if key == 3 { "1" } else { "2" })
+            assert h.sent_to.len() == 1 && h.sent_to[0].0 == key && h.sent_to[0].1.contains("\"id\":17,")
+            let option = if key == 3 { "y" } else { "n" }
+            assert h.sent_to[0].1.contains("\"optionId\":\"$option\"")
+            h.sent_to = []
+            assert h.draft() == "draft-$key"
+        }
+        h.goes_to(1)
+        assert h.draft() == "main draft"
+    }
+}
+
+test "team cost: an ended run and a live one of the same team each have their own row and total" {
+    let h = two_docs()?
+    h.resized(120, 40)
+    for key in 2u64..=8 { h.w.app.sessions[h.w.app.place(key)].id = "s$key" }
+    for (key, amount) in [(2u64, "0.12"), (3, "0.03"), (6, "0.40"), (7, "0.08")] {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("work\r")
+        h.tells_in("s$key", "{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":$amount,\"currency\":\"USD\"}}")
+        h.ends(2)
+    }
+    h.goes_to(1)
+    h.is(1)
+    assert h.calls_tool(.CloseAgent { to: "docs" }) == "{\"closed\":\"docs\"}"
+    for proc in [3u64, 2, 4] { let _ = h.hears([.Gone { proc, exit: .Code { code: 0 }, words: .{} }]) }
+    h.reads("/cost\r")
+    let rows = [line.trim().clone() for line in h.screen().lines() if line.contains("team run")]
+    assert rows.len() == 2
+    assert rows[0].starts_with("docs ") && rows[0].contains("$0.4800") && rows[0].contains("team run: lead $0.4000 · ann $0.0800")
+    assert rows[1].starts_with("docs ") && rows[1].contains("$0.1500") && rows[1].contains("team run, ended:")
+    for each in ["lead $0.1200", "ann $0.0300", "bob not reported"] { assert rows[1].contains(each) }
+}
+
+test "team records: resume offers each child of the main runtime and skips the others" {
+    for same in [false, true] {
+        let h = hand(120, 40)
+        let records: Vec<chord.record.Earlier> = [once("s", WORK, 1000, "original")]
+        records.push(chord.record.Earlier { name: .Some("docs"), parent: .Some("s"), agent: if same { "fake" } else { "codex" }, ..once("lead", WORK, 2000, "organise") })
+        for name in ["tester", "reader"] {
+            records.push(chord.record.Earlier { name: .Some(name.clone()), parent: .Some("lead"), agent: if same { "fake" } else { "claude" }, ..once(name, WORK, 3000, "job-$name") })
+        }
+        h.reads("/resume\r")
+        let id = h.looked()
+        assert id != 0
+        let _ = h.hears([.Sessions { id, found: move records }])
+        if same {
+            assert h.shows("docs · organise") && h.shows("tester · job-tester") && h.shows("reader · job-reader")
+        } else {
+            assert h.shows("No earlier fake session to resume, here or in any other directory.")
+        }
+        assert !h.shows("original") && h.started == 1 && h.stopped.is_empty()
+    }
+}

@@ -1,0 +1,39 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › /rename Look at how the records of a
+   session are read and written, then say
+   in a few sentences what could be lost
+   when two windows write to one of them
+   andtabs 漢字
+   ⎿  Renamed to Look at how the records of
+      a session are read and written, then
+      say in a few sentences what could be
+      lost when two windows write to one of
+      them andtabs 漢字
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+8:3-43 - - dim
+9:6-42 - - dim
+10:6-42 - - dim
+11:6-43 - - dim
+12:6-23 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

@@ -1,0 +1,56 @@
+namespace cellkit
+
+test "tester: a one-row bar has no travel and a zero-row bar cannot be grabbed" {
+    let s = Scroll {}
+    s.fit(0, 4)
+    assert !s.press(0) && !s.drag(1) && !s.release()
+    s.fit(1, 4)
+    s.step(.End, false)
+    assert s.top == 3 && s.thumb() == .Some(Thumb { top: 0, length: 1 })
+    assert s.press(0) && s.drag(2) && s.top == 0 && s.release()
+    s.reveal(2, 1)
+    assert s.top == 2
+    s.turn(-1)
+    assert s.top == 1
+}
+
+test "tester: dragging after resize uses the new track and release ends the grab" {
+    let s = Scroll {}
+    s.fit(24, 80)
+    assert s.press(1)
+    s.fit(40, 80)
+    assert s.drag(11) && s.top == 20
+    assert s.thumb() == .Some(Thumb { top: 10, length: 20 })
+    assert s.release() && !s.drag(39)
+    s.reveal(59, 1)
+    assert s.top == 20
+    s.reveal(59, 2)
+    assert s.top == 21
+    s.step(.Page, true)
+    assert s.top == 0
+}
+
+test "tester: each sheet part clips to its own width and later parts cover only their cells" {
+    let sheet = Sheet {}
+    for (word, x, y, width) in [
+        ("below", 0u64, 5u64, 5u64), ("above", 0, 0, 5),
+        ("abcdef", 0, 3, 4), ("XYZ", 1, 3, 1), ("123", 5, 3, 2),
+        ("hidden", 0, 3, 0),
+    ] {
+        let r = Rows {}
+        r.text(Styled.of(word), 10)
+        sheet.put(move r, x, y, width)
+    }
+    assert sheet.height == 6
+    let s = Scroll {}
+    s.fit(1, sheet.height)
+    s.go(3)
+    let g = terminal.new_grid(10, 3)
+    s.paint(sheet, mut g, 1, 1)
+    assert golden(g) == "\n aXcd 12\n\n--- styles\n"
+    s.fit(2, sheet.height)
+    s.step(.End, false)
+    let end = terminal.new_grid(10, 3)
+    s.paint(sheet, mut end, 1, 0)
+    assert golden(end) == "\n below\n\n--- styles\n"
+}

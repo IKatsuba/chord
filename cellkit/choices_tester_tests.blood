@@ -1,0 +1,63 @@
+namespace cellkit
+
+test "choices: after a burst and a resize a digit takes its absolute number without moving the highlight" {
+    let labels: Vec<str> = ["界e\u{301}👩🏿‍💻$n" for n in 1u64..=101]
+    let c = Choices {}
+    c.fit(labels.len(), 24)
+    for _ in 0..1000 { let _ = c.act(.Down) }
+    c.fit(labels.len(), 2)
+    let g = terminal.new_grid(80, 24)
+    c.paint(mut g, 4, 1, 0, labels, ChoiceLook {})
+    assert golden(g) == golden(terminal.new_grid(80, 24))
+    c.paint(mut g, 4, 1, 24, labels, ChoiceLook {})
+    assert golden(g).contains("    ❯ ↑ 101. 界e\u{301}👩🏿‍💻101\n        … +100 more\n")
+    for n in 1u64..=9 { assert c.act(.Number(n)) == .Some(n - 1) }
+    assert c.act(.Number(0)).is_none() && c.act(.Lit) == .Some(100)
+    c.fit(labels.len(), 40)
+    let wide = terminal.new_grid(120, 40)
+    c.paint(mut wide, 0, 0, 120, labels, ChoiceLook {})
+    assert golden(wide).contains("❯   101. 界e\u{301}👩🏿‍💻101\n    … +62 more\n")
+}
+
+test "choices: the last free row changes hands only when the count exceeds the frame" {
+    for n in 0u64..=40 {
+        let room = n + 7
+        assert framed_rows(0, room, n + 1) == 0
+        assert framed_rows(std.u64.MAX, room, n) == n
+        assert framed_rows(std.u64.MAX, room, n + 1) == n.saturating_sub(1)
+        assert framed_rows(n, room + 1, n + 1) == n
+    }
+    assert framed_rows(6, std.u64.MAX, 100) == 6
+}
+
+test "choices: empty parts in leading and trailing gaps never extend a clipped body" {
+    // The occupied rows are 2, 3, 4 and 8. The whole body includes a final gap.
+    let parts: Vec<(u64, u64)> = [(8, 1), (6, 0), (3, 2), (0, 0), (2, 2), (9, 0)]
+    assert [cut_rows(room, 11, parts) for room in 0u64..=12] == [0, 0, 0, 3, 4, 5, 5, 5, 5, 9, 9, 11, 11]
+    assert cut_rows(1, 1, []) == 1 && cut_rows(0, 0, []) == 0
+}
+
+test "choices: clipping a scrolled list does not move it or discard styles on the next frame" {
+    let labels: Vec<str> = ["\u{1B}[31m界e\u{301}👩🏿‍💻$n\u{1B}[0m\nextra" for n in 1u64..=12]
+    let c = Choices {}
+    c.fit(12, 5)
+    for _ in 0..8 { let _ = c.act(.Down) }
+    for width in [0u64, 1, 80, 120] {
+        let full = terminal.new_grid(120, 40)
+        c.paint(mut full, 0, 0, width, labels, ChoiceLook {})
+        let r = c.rows(width, labels, ChoiceLook {})
+        assert r.keep(2) == 3 && r.keep(2) == 0
+        let g = terminal.new_grid(80, 24)
+        for i in 0..r.len() { r.paint(mut g, i, 0, i, std.num.min(80, width)) }
+        if width >= 80 {
+            let text = golden(g)
+            assert text.starts_with("  ↑ 6.  界e\u{301}👩🏿‍💻6\n    7.  界e\u{301}👩🏿‍💻7\n")
+            assert !text.contains("❯") && !text.contains("extra") && !text.contains("more")
+        }
+        assert r.keep(0) == 2 && r.len() == 0 && c.act(.Lit) == .Some(8)
+        let again = terminal.new_grid(120, 40)
+        let fresh = c.rows(width, labels, ChoiceLook {})
+        for i in 0..fresh.len() { fresh.paint(mut again, i, 0, i, width) }
+        assert golden(again) == golden(full)
+    }
+}

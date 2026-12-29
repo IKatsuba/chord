@@ -1,0 +1,151 @@
+/// Tab in the window: the oldest queued prompt goes into the turn that runs, and what is said where it does not. docs/design/CHD-687.md, part A.
+namespace chord.ui
+
+const REFUSED: str = "Not taken into the running turn · it stays queued"
+const NO_STEER: str = "This agent does not take messages into a running turn · it stays queued"
+
+/// A turn runs, and `queue` waits, each line a prompt.
+priv fn steered(queue: [str], takes: bool = true, bindings: str = "") -> Hand {
+    let h = opening(80, 24)
+    if !bindings.is_empty() {
+        let r = read_keys("{\"bindings\":$bindings}")
+        h.w.rebind(r.map.clone(), "")
+    }
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1${if takes { ",\"_meta\":{\"steering\":{\"supported\":true}}" } else { "" }}}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"])
+    h.reads("go\r")
+    for each in queue { h.reads("$each\r") }
+    h.sent.clear()
+    h
+}
+
+/// The texts of the steers that went out since the last time.
+priv fn Hand.steers(mut h: Hand) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) {
+        if !line.contains("\"_session/steering\"") { continue }
+        out.push(line.split("\"text\":\"")[1].split("\"")[0].clone())
+    }
+    out
+}
+
+priv fn Hand.takes_steer(mut h: Hand, id: u64, outcome: str = "injected") { h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"outcome\":\"$outcome\"}}"]) }
+
+test "steer: tab sends the oldest queued prompt into the turn, one a press, and leaves the draft as it is" {
+    let h = steered(["one", "two"])
+    h.reads("a draft")
+    h.reads("\t")
+    assert h.steers() == ["one"] && h.draft() == "a draft" && h.shows("› one")
+    h.pass(500)
+    assert h.shows("› into the running turn: one")
+    h.reads("\t")
+    assert h.steers().is_empty()
+    h.takes_steer(3)
+    assert h.steers() == ["two"] && !h.shows("into the running turn: one") && h.shows("Working…")
+    h.takes_steer(4)
+    h.reads("\t")
+    assert h.steers().is_empty() && h.draft() == "a draft"
+}
+
+test "steer: tab with a block picked puts the block away and steers, but from the list of agents it sends nothing" {
+    for is_listing in [false, true] {
+        let h = steered(["one"])
+        h.w.app.tell_of("fake", .Off)
+        h.w.app.starts = .Some(chord.cli.scripted("agent"))
+        let _ = h.w.app.open_beside("codex", "ann", "id-ann", .None, h.now())?
+        h.replies("```sh\nls\n```")
+        if is_listing { h.reads(DOWN) }
+        h.reads("\u{18}b")
+        assert h.w.has_list_keys() == is_listing && h.w.picked.is_some()
+        let queue = h.w.app.sessions[0].queue.len()
+        h.reads("\t")
+        let sent = h.steers()
+        assert sent == (if is_listing { Vec<str>.new() } else { ["one"] }) && h.w.has_list_keys() == is_listing
+        if is_listing { assert h.w.app.sessions[0].queue.len() == queue && h.w.app.sessions[0].queue.all({ q => q.stand is .Next }) }
+    }
+}
+
+test "steer: a refusal is said for three seconds, a second one from anew, and nothing else takes it away" {
+    let h = steered(["one"])
+    h.reads("\t")
+    h.takes_steer(3, "promptRequired")
+    assert h.shows(REFUSED) && h.shows("› one")
+    h.reads("x")
+    h.pass(2990)
+    assert h.shows(REFUSED)
+    h.pass(20)
+    assert !h.shows(REFUSED) && h.shows("for commands")
+    let other = steered(["one"], false)
+    other.reads("\t")
+    assert other.shows(NO_STEER) && other.steers().is_empty()
+    other.pass(2000)
+    other.reads("\t")
+    other.pass(2000)
+    assert other.shows(NO_STEER)
+    other.reads(ESC)
+    assert other.shows(NO_STEER) && other.draft() == "one"
+    other.pass(1000)
+    assert !other.shows(NO_STEER)
+}
+
+test "steer: a new session takes the refusal away" {
+    let h = steered(["one"])
+    h.reads("\t")
+    h.takes_steer(3, "promptRequired")
+    assert h.shows(REFUSED)
+    h.reads("/clear\r")
+    assert !h.shows(REFUSED) && h.started == 2
+}
+
+test "steer: no turn, no queue, bash mode, the shortcuts and a request leave tab without work, and it types nothing" {
+    let idle = steered([])
+    idle.reads("\t")
+    assert idle.steers().is_empty() && idle.draft() == ""
+    let h = steered(["one"])
+    h.reads("!")
+    h.reads("\t")
+    assert h.steers().is_empty() && h.draft() == ""
+    h.reads("\u{7f}")
+    h.reads("?")
+    h.reads("\t")
+    assert h.steers().is_empty() && h.w.is_help
+    h.reads(ESC)
+    h.asks(7, "Run")
+    h.reads("\t")
+    assert h.steers().is_empty()
+    h.pass(1000)
+    h.reads("1")
+    h.pass(1000)
+    h.reads("\t")
+    assert h.steers() == ["one"]
+}
+
+test "steer: a file moves it, and with a block of code picked tab has it whatever the file says" {
+    let moved = r#"[{"context":"Chat","bindings":{"ctrl+t":"chat:steer"}},{"context":"Chat","bindings":{"tab":null}}]"#
+    let h = steered(["one"], true, moved)
+    h.reads("\t")
+    assert h.steers().is_empty()
+    h.reads("\u{14}")
+    assert h.steers() == ["one"]
+    // A fault of the Dart app copied.
+    for (keys, sent) in [("\t", "one"), ("\u{14}", "")] {
+        let g = steered(["one"], true, moved)
+        g.replies("```a\ncode\n```")
+        g.reads("\u{18}b")
+        assert g.w.picked.is_some()
+        g.reads(keys)
+        assert g.w.picked.is_none() && std.text.join(g.steers(), " ") == sent
+    }
+}
+
+test "steer: the line of a turn that the agent began with it is one row, apart where it stands alone, and is in no copy" {
+    let h = steered(["one"])
+    h.reads("\t")
+    h.ends(2)
+    h.takes_steer(3, "startedNewTurn")
+    assert h.shows("\n ⏺ Interrupted · the agent started this on its own; your message goes as the n…\n")
+    h.replies("I begin.")
+    assert h.shows("\n ⏺ I begin.\n   ⎿  Interrupted · the agent started this on its own; your message goes as th…\n")
+    assert h.shows("› one") && !h.shows("Working…")
+    h.drags("begin", "› one")
+    assert h.copied.contains("begin.") && !h.copied.contains("Interrupted")
+}

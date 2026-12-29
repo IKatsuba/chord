@@ -1,0 +1,73 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+   │ plain  │
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                        │
+│ Choose the colours that read best on this terminal.                          │
+│                                                                              │
+│   1. Auto (dark: the terminal did not say) ✔                                 │
+│   2. Dark                                                                    │
+│   3. Light                                                                   │
+│   4. Dark, colour-blind friendly                                             │
+│   5. Light, colour-blind friendly                                            │
+│   6. Dark, the terminal's 16 colours                                         │
+│ ❯ 7. Light, the terminal's 16 colours                                        │
+│                                                                              │
+│  1   function greet(name) {                                                  │
+│  2 -   return "hello " + name;                                               │
+│  2 +   return `hello, ${name}`;                                              │
+│                                                                              │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:3-4 p244
+0:12-13 p244
+1:0-80 a4
+2:0-1 a4
+2:2-7 a4 - bold
+2:79-80 a4
+3:0-1 a4
+3:2-53 - - dim
+3:79-80 a4
+4:0-80 a4
+5:0-1 a4
+5:79-80 a4
+6:0-1 a4
+6:79-80 a4
+7:0-1 a4
+7:79-80 a4
+8:0-1 a4
+8:79-80 a4
+9:0-1 a4
+9:79-80 a4
+10:0-1 a4
+10:79-80 a4
+11:0-80 a4
+12:0-80 a4
+13:0-1 a4
+13:3-4 - - dim
+13:7-15 a5
+13:16-21 a4
+13:79-80 a4
+14:0-1 a4
+14:3-4 - - dim
+14:5-32 a1
+14:79-80 a4
+15:0-1 a4
+15:3-4 - - dim
+15:5-33 a2
+15:79-80 a4
+16:0-80 a4
+17:0-1 a4
+17:2-56 - - dim
+17:79-80 a4
+18:0-80 a4
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,197 @@
+/// The record of a session that is opened again, read from its beginning to its end, a piece at a time. The work of a task it started is in a record
+/// of the task's own, and is read where the task begins. Of a team that was left running the record of its lead tells how many were open.
+namespace chord.host
+
+struct Recall {
+    session: u64
+    path: str
+    is_for_client: bool = false
+    /// -1 until it is open.
+    fd: i32 = -1
+    held: Lines = Lines {}
+    piece: Vec<u8> = []
+    /// Nothing more comes of the file.
+    has_end: bool = false
+    /// The records beside it that are to be looked at yet for whose they are, once a task or a team needs that; and those of its tasks by the task, and of the
+    /// leads by chord's id for each, with when each began.
+    beside: Option<Vec<str>> = .None
+    tasks: Map<str, (f64, str)> = Map.new()
+    leads: Map<str, (f64, str)> = Map.new()
+    /// The record beside it that is read now, and whose it is: a task's, with the turn it began in, or a lead's.
+    other_fd: i32 = -1
+    other_lines: Lines = Lines {}
+    task: str = ""
+    turn: str = ""
+    lead: str = ""
+    opened: chord.record.Opened = chord.record.Opened.new()
+    reading: chord.record.Reading = chord.record.Reading.new(false)
+}
+
+/// What was read: from `start` on it is not taken yet, and up to `seen` there is no line's end in that.
+struct Lines { held: std.bytes.Bytes = std.bytes.Bytes.new(), start: u64 = 0, seen: u64 = 0 }
+
+priv fn Lines.push(mut l: Lines, piece: [u8]) {
+    l.held.consume(l.start)
+    l.seen -= l.start
+    l.start = 0
+    l.held.push_bytes(piece)
+}
+
+/// Where the next whole line ends, or what is left once there `is_end`. It stays until `drop`.
+priv fn Lines.next(mut l: Lines, is_end: bool) -> Option<u64> {
+    l.seen = std.bytes.find_byte(l.held.view_of(), l.seen, l.held.len(), '\n')
+    if l.seen < l.held.len() || is_end && l.len() > 0 { .Some(l.seen) } else { .None }
+}
+
+/// How much is not taken yet.
+fn Lines.len(l: Lines) -> u64 { l.held.len() - l.start }
+
+priv fn Lines.text(l: Lines, end: u64) -> str { chord.json.text_of(l.held.view_range(l.start, end)) }
+
+priv fn Lines.drop(mut l: Lines, end: u64) {
+    l.start = std.num.min(end + 1, l.held.len())
+    l.seen = l.start
+}
+
+/// Reads a piece of it; what main is told, once it is over. A file that is not there says nothing of a past, and is no fault.
+fn Recall.step(mut r: Recall) -> Option<FromIo> needs { Disk, std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    if r.fd < 0 {
+        r.fd = Disk.open_start(r.path) catch { std.os.Errno { code } => return .Some(if code == std.os.ENOENT { r.done() } else { r.failed(not_kept("Cannot open file", r.path, code).why) }) }
+        r.reading = chord.record.Reading.new(r.is_for_client)
+        r.piece = [0u8 for _ in 0..STEP_BYTES]
+    }
+    if r.is_looking() { r.look_beside() } else if r.other_fd >= 0 { r.read_other() } else if !r.has_end {
+        let n = Disk.take(r.fd, mut r.piece) catch { std.os.Errno { code } => return .Some(r.failed(not_kept("read failed", r.path, code).why)) }
+        r.held.push(r.piece[..n])
+        r.has_end = n == 0
+    }
+    r.take_lines() catch { chord.record.OtherVersion { version } => return .Some(r.failed("Unsupported session record version: $version.")) }
+    if r.has_end && !r.is_looking() && r.other_fd < 0 && !r.next_lead() { .Some(r.done()) } else { .None }
+}
+
+fn Recall.close(mut r: Recall) needs { std.os.Libc } {
+    for fd in [r.fd, r.other_fd] { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
+    r.fd = -1
+    r.other_fd = -1
+}
+
+priv fn Recall.done(mut r: Recall) -> FromIo needs { std.os.Libc, std.sys.Clock } {
+    r.close()
+    let reading = std.mem.replace(mut r.reading, chord.record.Reading.new())
+    let past = chord.record.Reading.done(move reading)
+    for i in 0..past.actions.len() { if past.actions[i].clone() is .Forked { turn, from, at, .. } { past.actions[i] = .Forked { turn, from, at, clock: clock_at(at) } } }
+    .Recalled { session: r.session, past: move past }
+}
+/// 400 years, after which the calendar and with it a zone's rules are the same again.
+priv const AROUND_MS: i64 = 12_622_780_800_000
+/// What std's times reach, some 292 years to both sides of 1970.
+priv const MOST_MS: i64 = 9_223_372_036_000
+
+/// The whole milliseconds of it. What no i64 holds, or is no number, is no time either: that of 1970 is as good as any.
+priv fn whole_ms(at: chord.json.Number) -> i64 {
+    match at {
+        .Whole { n } => n,
+        .Real { x } => if x > -9.2e18 && x < 9.2e18 { x.to_i64() } else { 0 },
+    }
+}
+
+/// The time of day on this machine at so many milliseconds since 1970: `08:51`. In a zone that says nothing it is that of UTC, as in the Dart app.
+pub fn clock_at(at: chord.json.Number) -> str needs { std.sys.Clock } {
+    // In whole numbers: `%` of two f64 is `fmod`, and alone would have the Linux build ask for glibc 2.38.
+    let ms = whole_ms(at) % AROUND_MS
+    if ms > MOST_MS { ms -= AROUND_MS }
+    if ms < -MOST_MS { ms += AROUND_MS }
+    let t = std.time.Timestamp { ns: ms * 1_000_000 }
+    let there = std.time.local(t) catch { std.sys.IoError { .. } => std.time.at_offset(t, 0) }
+    std.time.format_civil(there, "%H:%M")
+}
+
+priv fn Recall.failed(mut r: Recall, why: str) -> FromIo needs { std.os.Libc } {
+    r.close()
+    .NotRecalled { session: r.session, why: why.clone() }
+}
+
+/// Takes the whole lines out of what is held, up to one that needs another file.
+priv fn Recall.take_lines(mut r: Recall) needs { Disk, std.sys.Fs, std.os.Libc } fails { chord.record.OtherVersion } {
+    while !r.is_looking() && r.other_fd < 0 {
+        let .Some(end) = r.held.next(r.has_end) else { break }
+        let text = r.held.text(end)
+        if r.reading.task_begun(text) is .Some((id, turn)) {
+            if r.beside.is_none() {
+                r.list_beside()
+                continue
+            }
+            r.other_fd = open_of(r.tasks, id)
+            r.reading.task_line(id, text, r.other_fd >= 0)
+            r.task = id.clone()
+            r.turn = turn.clone()
+        } else { r.reading.line(text)? }
+        r.held.drop(end)
+    }
+}
+
+/// The record of this id, open; -1 where there is none.
+priv fn open_of(records: Map<str, (f64, str)>, id: str) -> i32 needs { Disk } {
+    if records.get_cloned(id) is .Some((_, path)) { Disk.open_start(path) catch { std.os.Errno { .. } => -1i32 } } else { -1i32 }
+}
+
+/// Goes on with the record of a team that was left running, once all of this one is read; false where none is left.
+priv fn Recall.next_lead(mut r: Recall) -> bool needs { Disk, std.sys.Fs } {
+    while r.reading.uncounted() is .Some(id) {
+        if r.beside.is_none() {
+            r.list_beside()
+            return true
+        }
+        r.other_fd = open_of(r.leads, id)
+        if r.other_fd >= 0 {
+            r.task = ""
+            r.lead = id.clone()
+            return true
+        }
+        r.reading.count(id, 0)
+    }
+    false
+}
+
+priv fn Recall.is_looking(r: Recall) -> bool { if r.beside is .Some(paths) { !paths.is_empty() } else { false } }
+
+priv fn Recall.list_beside(mut r: Recall) needs { Disk, std.sys.Fs } {
+    let folder = std.path.parent(r.path) catch { NotFound { .. } => "." }
+    let paths = records_in(folder) catch { NotRead { .. } => [] }
+    // The last is taken first.
+    paths.reverse()
+    r.beside = .Some(move paths)
+}
+
+/// Looks at the first line of the next record beside this one. Of two of one task or one lead the later counts, and of two of one time the first by name.
+priv fn Recall.look_beside(mut r: Recall) needs { std.sys.Fs, std.os.Libc } {
+    let .Some(paths) = std.mem.replace(mut r.beside, .None) else { return }
+    if paths.try_pop() is .Some(path) { if header_at(path) is .Some(head) { if head.parent == .Some(r.reading.owner()) {
+        if head.task is .Some(id) { keep_later(mut r.tasks, id, head.at, path) }
+        if head.team.is_some() { if head.id is .Some(id) { keep_later(mut r.leads, id, head.at, path) } }
+    } } }
+    r.beside = .Some(move paths)
+}
+
+priv fn keep_later(mut records: Map<str, (f64, str)>, id: str, at: f64, path: str) {
+    let is_later = if records.get_cloned(id) is .Some((before, _)) { at > before } else { true }
+    if is_later { records.insert(id.clone(), (at, path.clone())) }
+}
+
+/// Reads a piece of the task's or the lead's own record. What cannot be read of it is as if it were not there.
+priv fn Recall.read_other(mut r: Recall) needs { Disk, std.os.Libc } {
+    let n = Disk.take(r.other_fd, mut r.piece) catch { std.os.Errno { .. } => 0u64 }
+    r.other_lines.push(r.piece[..n])
+    while r.other_lines.next(n == 0) is .Some(end) {
+        let text = r.other_lines.text(end)
+        if r.task.is_empty() { r.opened.line(text) } else { r.reading.line_of_task(r.task, r.turn, text) }
+        r.other_lines.drop(end)
+    }
+    if n > 0 { return }
+    std.os.close_quiet(move std.os.from_raw(r.other_fd))
+    r.other_fd = -1
+    r.other_lines = Lines {}
+    if !r.task.is_empty() { return }
+    let opened = std.mem.replace(mut r.opened, chord.record.Opened.new())
+    r.reading.count(r.lead, opened.len())
+}

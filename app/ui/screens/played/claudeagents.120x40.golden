@@ -1,0 +1,99 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd678/work
+ ▀▀     ? for shortcuts · /help
+
+ › claudesubagents
+
+ ⏺ I will send four agents.
+
+ → to Agent(Find the session layer)
+   ⎿  Find where chord hands each session/update to its listeners and say which file owns the routing.
+
+      Report paths and line numbers, and write what you find to notes/routing.md.
+
+ → to Agent(Review the transcript reducer)
+   ⎿  Review src/session/transcript/reducer.ts for updates it drops.
+
+ → to Agent(Run the tests)
+   ⎿  Run bun test and report what fails.
+
+ → to Agent(Watch the build)
+   ⎿  Watch the build and say when it breaks.
+
+ ⏺ 4 agents ended · 1 failed, 1 untracked, 1 cancelled (ctrl+o to expand)
+   ├─ Agent(Find the session layer) · 3 tool uses · 0s
+   │  ⎿  Done
+   ├─ Agent(Review the transcript reducer) · 1 tool use · 0s
+   │  ⎿  Failed
+   │     API Error: 529 Overloaded
+   ├─ Agent(Run the tests) · 1 tool use · 0s
+   │  ⎿  Cancelled
+   └─ Agent(Watch the build) · 1 tool use · 0s
+      ⎿  Untracked
+
+ ⏺ Each agent has ended.
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+    background  ? main's agent untracked
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-50 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-24 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-2 - - dim
+8:3-5 - - dim
+8:6-35 - - bold
+9:3-102 - - dim
+11:6-81 - - dim
+13:3-5 - - dim
+13:6-42 - - bold
+14:3-68 - - dim
+16:3-5 - - dim
+16:6-26 - - bold
+17:3-41 - - dim
+19:3-5 - - dim
+19:6-28 - - bold
+20:3-45 - - dim
+22:1-2 #ff6b80
+22:55-73 - - dim
+23:3-5 - - dim
+23:6-11 - - bold
+23:36-54 - - dim
+24:3-4 p244
+24:6-13 - - dim
+25:3-5 - - dim
+25:6-11 - - bold
+25:43-60 - - dim
+26:3-4 p244
+26:6-7 - - dim
+26:9-15 #ff6b80
+27:3-4 p244
+27:9-34 #ff6b80
+28:3-5 - - dim
+28:6-11 - - bold
+28:27-44 - - dim
+29:3-4 p244
+29:6-18 - - dim
+30:3-5 - - dim
+30:6-11 - - bold
+30:29-46 - - dim
+31:6-18 - - dim
+35:0-120 p244
+36:0-1 p244
+36:119-120 p244
+37:0-120 p244
+38:2-118 - - dim
+39:4-40 - - dim

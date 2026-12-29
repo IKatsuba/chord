@@ -1,0 +1,285 @@
+/// Where a row of text may end: after a blank, after punctuation, beside a CJK character. The rules are
+/// OpenTUI 0.8.4's (`packages/native/src/utf8.zig`), as the Dart app has them.
+namespace cellkit
+
+/// What a grapheme does at the end of a row, by its first character.
+@derive(Copy, Eq)
+priv enum Break {
+    None
+    /// A row may end after it, and it is dropped there.
+    Blank
+    /// A row may end after it, and it stays.
+    Punctuation
+}
+
+priv fn break_of(c: u32) -> Break {
+    if c < 0x80 {
+        return match c {
+            ' ' | '\t' => .Blank,
+            '-' | '/' | '\\' | '.' | ',' | ';' | ':' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}' => .Punctuation,
+            _ => .None,
+        }
+    }
+    if c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200B || c == 0x202F || c == 0x205F || c == 0x3000 { return .Blank }
+    if c == 0xAD || c == 0x2010 || c == 0x3001 || c == 0x3002 || c == 0xFF01 || c == 0xFF0C || c == 0xFF1A || c == 0xFF1F { return .Punctuation }
+    .None
+}
+
+/// Whether a row may end between two graphemes of which neither is a break: both CJK, or one CJK and
+/// the other a letter or a digit of ASCII.
+priv fn breaks_between(a: u32, b: u32) -> bool {
+    if a < 0x80 && b < 0x80 { return false }
+    let (left, right) = (is_cjk(a), is_cjk(b))
+    // Sound marks and the middle dot stay with the kana before them.
+    if left && right { return b != 0x3099 && b != 0x309A && b != 0x30A0 && b != 0x30FB }
+    left && is_word(b) || right && is_word(a)
+}
+
+priv fn is_word(c: u32) -> bool { c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' }
+
+priv fn is_cjk(c: u32) -> bool {
+    if c < 0x1100 { return false }
+    let han = c >= 0x3400 && c <= 0x4DBF || c >= 0x4E00 && c <= 0x9FFF || c >= 0xF900 && c <= 0xFAFF || c >= 0x20000 && c <= 0x2A6DF || c >= 0x2A700 && c <= 0x2EE5D || c >= 0x2F800 && c <= 0x2FA1F
+    let kana = c >= 0x3040 && c <= 0x30FF || c >= 0x31F0 && c <= 0x31FF || c >= 0xFF66 && c <= 0xFF9D
+    let hangul = c <= 0x11FF || c >= 0x3130 && c <= 0x318F || c >= 0xA960 && c <= 0xA97F || c >= 0xAC00 && c <= 0xD7FF
+    han || kana || hangul
+}
+
+/// The room of the row that `rows` would take next.
+priv fn room_at(rows: Vec<cellkit.width.Piece>, first: u64, others: u64) -> u64 { if rows.is_empty() { first } else { others } }
+
+/// Rows filled to the edge: nothing dropped, a grapheme that does not fit moved whole.
+priv fn break_cells(line: [cellkit.width.Unit], first: u64, others: u64, mut rows: Vec<cellkit.width.Piece>) {
+    let from: u64 = 0
+    let used: u64 = 0
+    for i in 0..line.len() {
+        let wide = line[i].cells.to_u64()
+        if used > 0 && used + wide > room_at(rows, first, others) {
+            rows.push(cellkit.width.Piece { from, to: i })
+            from = i
+            used = 0
+        }
+        used += wide
+    }
+    rows.push(cellkit.width.Piece { from, to: line.len() })
+}
+
+/// Rows that end at a space or a tab, none dropped. A word wider than a row goes on where the last one stopped.
+priv fn break_kept(line: [cellkit.width.Unit], first: u64, others: u64, mut rows: Vec<cellkit.width.Piece>) {
+    if cellkit.width.cells_in(line, 0, line.len()) <= first { return rows.push(cellkit.width.Piece { from: 0, to: line.len() }) }
+    if first == 0 { return rows.push(cellkit.width.Piece { from: 0, to: 0 }) }
+    let (from, used, i) = (0u64, 0u64, 0u64)
+    while i < line.len() {
+        let to = i + 1
+        while !line[i].is_space() && to < line.len() && !line[to].is_space() { to += 1 }
+        let wide = cellkit.width.cells_in(line, i, to)
+        let room = room_at(rows, first, others)
+        if from < i && used + wide > room && wide <= room {
+            rows.push(cellkit.width.Piece { from, to: i })
+            from = i
+            used = 0
+        }
+        for k in i..to {
+            let cells = line[k].cells.to_u64()
+            if from < k && used + cells > room_at(rows, first, others) {
+                rows.push(cellkit.width.Piece { from, to: k })
+                from = k
+                used = 0
+            }
+            used += cells
+        }
+        i = to
+    }
+    rows.push(cellkit.width.Piece { from, to: line.len() })
+}
+
+/// Rows that end where a word does, the blanks there dropped.
+priv fn break_words(line: [cellkit.width.Unit], first: u64, others: u64, mut rows: Vec<cellkit.width.Piece>) {
+    if cellkit.width.cells_in(line, 0, line.len()) <= first {
+        rows.push(cellkit.width.Piece { from: 0, to: line.len() })
+        return
+    }
+    let from: u64 = 0
+    let used: u64 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let room = room_at(rows, first, others)
+        if room == 0 {
+            // Nothing can stand here. A later row may have room; if none has, one empty row is all.
+            rows.push(cellkit.width.Piece { from: i, to: i })
+            if others == 0 { return }
+            continue
+        }
+        if break_of(line[i].c) == .Blank {
+            let wide = line[i].cells.to_u64()
+            if used + wide <= room {
+                used += wide
+                i += 1
+                continue
+            }
+            end_row(line, from, i, mut rows)
+            while i < line.len() && break_of(line[i].c) == .Blank { i += 1 }
+            from = i
+            used = 0
+            continue
+        }
+        let to = word_end(line, i)
+        let wide = cellkit.width.cells_in(line, i, to)
+        if used + wide <= room {
+            used += wide
+            i = to
+            continue
+        }
+        // A word wider than a row starts one of its own too, and is cut where that is full.
+        if from < i {
+            end_row(line, from, i, mut rows)
+            from = i
+            used = 0
+        }
+        while i < to {
+            let cells = line[i].cells.to_u64()
+            if from < i && used + cells > room_at(rows, first, others) {
+                end_row(line, from, i, mut rows)
+                from = i
+                used = 0
+            }
+            used += cells
+            i += 1
+        }
+    }
+    if from < line.len() || rows.is_empty() { end_row(line, from, line.len(), mut rows) }
+}
+
+priv fn word_end(line: [cellkit.width.Unit], at: u64) -> u64 {
+    let i = at + 1
+    while i < line.len() && break_of(line[i].c) != .Blank {
+        if break_of(line[i - 1].c) == .Punctuation || breaks_between(line[i - 1].c, line[i].c) { break }
+        i += 1
+    }
+    i
+}
+
+/// Rows of Markdown text, as the Dart app's `wrapMarkdownLine` has them. A blank run too wide for its row goes, and a
+/// grapheme wider than the row has an empty one before it. `is_cell`: only at spaces and tabs, a word wider than
+/// the row past its edge, and a short word that leads to the next, as `the`, goes down with it. `is_rest`: something of
+/// the line stood before these.
+priv fn break_marked(line: [cellkit.width.Unit], room: u64, is_cell: bool, is_rest: bool, mut rows: Vec<cellkit.width.Piece>) {
+    if room == 0 { return rows.push(cellkit.width.Piece { from: 0, to: 0 }) }
+    if !is_rest && cellkit.width.cells_in(line, 0, line.len()) <= room { return rows.push(cellkit.width.Piece { from: 0, to: line.len() }) }
+    // The row being filled is `from..at`.
+    let (from, at, used) = (0u64, 0u64, 0u64)
+    while at < line.len() {
+        let is_space = is_white(line[at], is_cell)
+        let to = marked_end(line, at, is_cell)
+        let wide = cellkit.width.cells_in(line, at, to)
+        if !is_space && from < at && used + wide > room {
+            let down = at
+            if is_cell && is_white(line[at - 1], true) { down = led_from(line, from, white_from(line, from, at, true)) ?? at }
+            if down < at && white_from(line, from, down, is_cell) == from { down = at }
+            rows.push(cellkit.width.Piece { from, to: white_from(line, from, down, is_cell) })
+            from = down
+            used = cellkit.width.cells_in(line, down, at)
+        }
+        if is_cell || used + wide <= room {
+            used += wide
+        } else if is_space {
+            if from < at { rows.push(cellkit.width.Piece { from, to: white_from(line, from, at, is_cell) }) }
+            from = to
+            used = 0
+        } else {
+            for i in at..to {
+                let cells = line[i].cells.to_u64()
+                // The empty row before a first one that is too wide is among those that are there.
+                if used + cells > room && !(is_rest && i == 0) {
+                    rows.push(cellkit.width.Piece { from, to: white_from(line, from, i, is_cell) })
+                    from = i
+                    used = 0
+                }
+                used += cells
+            }
+        }
+        at = to
+    }
+    if from < line.len() || rows.is_empty() { rows.push(cellkit.width.Piece { from, to: white_from(line, from, line.len(), is_cell) }) }
+}
+
+priv fn is_white(u: cellkit.width.Unit, is_cell: bool) -> bool { if is_cell { u.is_space() } else { break_of(u.c) == .Blank } }
+
+/// Where the blanks that end `line[from..to]` start.
+priv fn white_from(line: [cellkit.width.Unit], from: u64, to: u64, is_cell: bool) -> u64 {
+    let end = to
+    while end > from && is_white(line[end - 1], is_cell) { end -= 1 }
+    end
+}
+
+/// Past the word or the blanks that start at `at`.
+priv fn marked_end(line: [cellkit.width.Unit], at: u64, is_cell: bool) -> u64 {
+    let is_space = is_white(line[at], is_cell)
+    let i = at + 1
+    while i < line.len() && is_white(line[i], is_cell) == is_space {
+        if !is_cell && (break_of(line[i - 1].c) == .Punctuation || breaks_between(line[i - 1].c, line[i].c)) { break }
+        i += 1
+    }
+    i
+}
+
+/// Where the short words start that end `line[from..to]` and lead to the next: `the`, `of`, `in the`.
+priv fn led_from(line: [cellkit.width.Unit], from: u64, to: u64) -> Option<u64> {
+    let last = word_from(line, from, to)
+    let is_article = spells(line, last, to, ["a", "an", "the"])
+    if is_article {
+        let gap = last
+        while gap > from && line[gap - 1].is_blank() { gap -= 1 }
+        let first = word_from(line, from, gap)
+        if gap < last && spells(line, first, gap, ["with", "in", "on", "of", "to", "for"]) { return .Some(first) }
+    }
+    if is_article || spells(line, last, to, ["to", "of", "with", "and", "or", "in", "on", "for"]) { .Some(last) } else { .None }
+}
+
+/// Where the ASCII word that ends at `to` starts; one of more than 4 letters is none of ours.
+priv fn word_from(line: [cellkit.width.Unit], from: u64, to: u64) -> u64 {
+    let at = to
+    while at > from && to - at < 5 && line[at - 1].to - line[at - 1].from == 1 && is_word(line[at - 1].c) { at -= 1 }
+    at
+}
+
+priv fn spells(line: [cellkit.width.Unit], from: u64, to: u64, words: [str]) -> bool {
+    for word in words {
+        if word.len() != to - from { continue }
+        let is_same = true
+        for i in 0..word.len() { if line[from + i].c | 0x20 != word.byte(i).to_u32() { is_same = false } }
+        if is_same { return true }
+    }
+    false
+}
+
+priv fn end_row(line: [cellkit.width.Unit], from: u64, to: u64, mut rows: Vec<cellkit.width.Piece>) {
+    let end = to
+    while end > from && break_of(line[end - 1].c) == .Blank { end -= 1 }
+    rows.push(cellkit.width.Piece { from, to: end })
+}
+
+/// The indent stays on the first row, as much of it as leaves a cell; the rest breaks as
+/// `cellkit.width.wrapped` does. The units the rows are made of come back.
+priv fn break_ansi(line: [cellkit.width.Unit], room: u64, mut rows: Vec<cellkit.width.Piece>) -> Vec<cellkit.width.Unit> {
+    let text: u64 = 0
+    while text < line.len() && line[text].is_blank() { text += 1 }
+    let indent = text
+    let taken = cellkit.width.cells_in(line, 0, indent)
+    while indent > 0 && taken + 1 > room {
+        indent -= 1
+        taken -= line[indent].cells.to_u64()
+    }
+    let left = room - taken
+    let rest: Vec<cellkit.width.Piece> = []
+    let laid = cellkit.width.broken(line[text..line.len()], if left == 0 { 1 } else { left }, mut rest)
+    let out: Vec<cellkit.width.Unit> = []
+    for u in line[0..indent] { out.push(u) }
+    let from: u64 = 0
+    for p in rest {
+        for i in p.from..p.to { out.push(laid[i]) }
+        rows.push(cellkit.width.Piece { from, to: out.len() })
+        from = out.len()
+    }
+    out
+}

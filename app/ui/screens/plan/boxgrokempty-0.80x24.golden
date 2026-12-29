@@ -1,0 +1,60 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ › put:grokempty hold
+
+ ⏺ Plan
+   ⎿  Waiting…
+      fake has written no plan.
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                 │
+│                                                                              │
+│ fake has written no plan. Do you want to proceed?                            │
+│ ❯ 1. Yes, start implementing                                                 │
+│   2. No, keep planning                                                       │
+│   3. No, and leave plan mode                                                 │
+│                                                                              │
+│   Note  Tell fake what to change, sent with 2 (optional)                     │
+│                                                                              │
+│ Enter to pick · 1–3 · ↑↓ to move · Esc to keep planning                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:1-2 - - dim
+2:3-7 - - bold
+3:3-14 - - dim
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-41 #47e7a5
+6:42-46 - - dim
+7:0-80 #b1b9f9
+8:0-1 #b1b9f9
+8:2-14 #b1b9f9 - bold
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:79-80 #b1b9f9
+11:0-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-80 #b1b9f9
+15:0-1 #b1b9f9
+15:10-58 - - dim
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-57 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

@@ -1,0 +1,29 @@
+namespace chord.host
+
+test "a CR accepted provisionally is counted when the next byte is not LF" {
+    let c = Cutter { most: 4 }
+    let lines: Vec<str> = []
+    assert c.add("1\n🪕\r", mut lines) == 2
+    assert c.waiting() == 5
+    assert c.add("", mut lines) == 0
+    assert !c.is_over
+    assert c.add("\r\n2\n", mut lines) == 0
+    assert c.is_over
+    assert c.waiting() == 0
+    assert c.add("3\n", mut lines) == 0
+    assert lines == ["1"]
+}
+
+test "an incomplete stderr snapshot does not consume the next part of the character" {
+    let listener = Listener {}
+    listener.add(b"\xef\xbb")
+    listener.add(b"\xbf1\n2\n3\n4\n5\n6\n7\n \t\r\n\xf0\x9f")
+    let early = listener.words()
+    assert early.lines == ["3", "4", "5", "6", "7", "�"]
+    assert early.before == 2
+    listener.add(b"\xaa\x95")
+    let final_words = listener.words()
+    assert final_words.lines == ["3", "4", "5", "6", "7", "🪕"]
+    assert final_words.tail == "1\n2\n3\n4\n5\n6\n7\n \t\r\n🪕"
+    assert final_words.before == 2
+}

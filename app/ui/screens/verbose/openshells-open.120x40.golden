@@ -1,0 +1,82 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › play:shells
+
+ ⏺ Bash(make short)
+   ⎿  one
+      two
+      three
+
+ ⏺ Bash(make long)
+   ⎿  out 1
+      out 2
+      out 3
+      out 4
+      out 5
+      out 6
+      out 7
+      out 8
+      out 9
+      Exit code 2
+
+ ⏺ Bash(make cut)
+   ⎿  kept 1
+      kept 2
+      kept 3
+      kept 4
+      kept 5
+      kept 6
+      Killed by SIGKILL
+
+ ⏺ Bash(make three)
+   ⎿  a
+      b
+      c
+
+ ⏺ Bash(make empty)
+   ⎿  (No output)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:1-2 #4eba65
+2:3-7 - - bold
+3:3-9 - - dim
+4:6-9 - - dim
+5:6-11 - - dim
+7:1-2 #4eba65
+7:3-7 - - bold
+8:3-11 - - dim
+9:6-11 - - dim
+10:6-11 - - dim
+11:6-11 - - dim
+12:6-11 - - dim
+13:6-11 - - dim
+14:6-11 - - dim
+15:6-11 - - dim
+16:6-11 - - dim
+17:6-17 #ff6b80
+19:1-2 #4eba65
+19:3-7 - - bold
+20:3-12 - - dim
+21:6-12 - - dim
+22:6-12 - - dim
+23:6-12 - - dim
+24:6-12 - - dim
+25:6-12 - - dim
+26:6-23 #ff6b80
+28:1-2 #4eba65
+28:3-7 - - bold
+29:3-7 - - dim
+30:6-7 - - dim
+31:6-7 - - dim
+33:1-2 #4eba65
+33:3-7 - - bold
+34:3-17 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

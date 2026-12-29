@@ -1,0 +1,72 @@
+namespace chord.ui
+
+priv fn waiting_for_ground(theme: str, guess: str, plain: bool = false) -> Window {
+    let now = chord.session.Now { ms: 500, wall: 0 }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, now)
+    Window.new(move app, .None, plain, guess, now, theme)
+}
+
+test "auto uses the RGB threshold even when the light flag and COLORFGBG disagree" {
+    let now = chord.session.Now { ms: 599, wall: 0 }
+    for (rgb, light) in [(0x808080u32, false), (0x808081, true), (0x00FF00, true), (0xFF00FF, false)] {
+        let w = waiting_for_ground("auto", if light { "15;0" } else { "0;15" })
+        let cues = cellkit.Cues {}
+        assert !w.event(.Background { light, rgb: .None }, "", now, mut cues)
+        assert w.look.is_none() && w.wake(now) == .Some(1)
+        assert w.event(.Background { light: !light, rgb: .Some(rgb) }, "", now, mut cues)
+        assert !w.event(.DeviceAttrs, "", now, mut cues)
+        let .Some(l) = w.look else { assert false; return }
+        assert l.accent == Look.of(if light { "light" } else { "dark" }, false).accent
+    }
+}
+
+test "all named themes wait to the deadline and a late answer cannot override them or NO_COLOR" {
+    for name in ["light", "dark", "light-ansi", "dark-ansi", "light-daltonized", "dark-daltonized"] {
+        for plain in [false, true] {
+            let w = waiting_for_ground(name, if name.starts_with("light") { "15;0" } else { "0;7" }, plain)
+            let cues = cellkit.Cues {}
+            let _ = w.due(chord.session.Now { ms: 599, wall: 0 })
+            assert w.look.is_none()
+            let now = chord.session.Now { ms: 600, wall: 0 }
+            let _ = w.due(now)
+            assert !w.event(.Background { light: true, rgb: .Some(0xFFFFFF) }, "", now, mut cues)
+            let .Some(l) = w.look else { assert false; return }
+            let want = Look.of(name, plain)
+            assert l.diff.added_fill == want.diff.added_fill && l.diff.removed == want.diff.removed
+            assert l.markdown.tones.keyword == want.markdown.tones.keyword
+            assert l.lit == want.lit && l.unlit == want.unlit && w.wake(now).is_none()
+        }
+    }
+}
+
+test "device attributes settle auto by the final trimmed field before the deadline" {
+    let now = chord.session.Now { ms: 501, wall: 0 }
+    for (guess, name) in [("0;8; 7 ", "light"), ("7;015", "dark"), ("15;", "dark"), ("15", "light")] {
+        let w = waiting_for_ground("auto", guess)
+        let cues = cellkit.Cues {}
+        assert w.event(.DeviceAttrs, "", now, mut cues)
+        assert !w.event(.Background { light: false, rgb: .Some(0) }, "", now, mut cues)
+        let .Some(l) = w.look else { assert false; return }
+        assert l.accent == Look.of(name, false).accent
+    }
+}
+
+test "the working marks and draft return unchanged after resizing through every width" {
+    let h = Hand { a: tui.TestApp.new<u64>(120, 40), w: waiting_for_ground("light-ansi", "15;0") }
+    h.a.rt.set_theme(tui.Theme {})
+    h.pass(1)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.reads("go\r")
+    h.reads("界👩‍💻e\u{301}")
+    let before = h.screen()
+    assert before.contains("››› Working") && before.contains("界👩‍💻e\u{301}")
+    for width in 1..=200 {
+        h.a.resize(width.to_u16(), 24)
+        h.frame()
+        assert terminal.verify_invariants(h.a.rt.grid)
+    }
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.screen() == before
+}

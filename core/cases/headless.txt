@@ -1,0 +1,306 @@
+case 1
+ sent "code\n"
+ out "\n- step"
+ end "\n"
+ json {"type":"result","is_error":false,"result":"\n- step","session_id":"é\"\ud800","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":12,"total_tokens":1.5e-7}}
+ failure null
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\nchord: The end of its stderr:\nchord:   … +1 line\n"
+case 2
+ sent ""
+ out "two words😀"
+ err "chord: \ude00\n"
+ end "\n"
+ json {"type":"result","is_error":false,"result":"two words😀","session_id":"s1","stop_reason":"end_turn","usage":{"input_tokens":0.5,"cache_creation_input_tokens":12},"cost":{"amount":0,"currency":"EUR"}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: two words\n"
+case 3
+ sent "Explain"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"é\"\ud800","stop_reason":"max_tokens","total_cost_usd":12,"error":"The agent stopped: max_tokens."}
+ failure "The agent stopped: max_tokens."
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 4
+ sent "😀\n\ud83d"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"é\"\ud800","stop_reason":"cancelled","usage":{},"error":"The turn was cancelled."}
+ failure "The turn was cancelled."
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: The end of its stderr:\nchord:   … +2 lines\nchord:    Done.\n"
+case 5
+ sent "Explain\ncode\n"
+ err "chord: \n"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"s1","error":"  \ud83d"}
+ failure "  \ud83d"
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \nchord: The end of its stderr:\nchord:   \ud83dtwo words\nchord:     \u001b]0;t\u0007\ude00\n"
+case 6
+ sent "\u001b[0m\t"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"cache_read_input_tokens":0,"thought_tokens":1e+21}}
+ failure null
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 7
+ sent "code\n"
+ err "chord: : \ude00漢\n"
+ out " "
+ err "chord: \n"
+ end "\n"
+ json {"type":"result","is_error":true,"result":" ","session_id":"s1","cost":{"amount":12,"currency":"EUR"},"error":"\u001b[0mtwo words\ud83d"}
+ failure "\u001b[0mtwo words\ud83d"
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \"漢\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\nchord: The end of its stderr:\nchord:   … +1 line\nchord:   \ttwo words\n"
+case 8
+ sent "code\n"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"s1","total_cost_usd":1e+21,"cost_estimated":true,"error":"\r\n"}
+ failure "\r\n"
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \nchord: The end of its stderr:\nchord:   … +1 line\nchord:   two wordsDone.\nchord:   \nchord:   \"\n"
+case 9
+ sent "Explain\n\n\n\n\n\\"
+ out "atwo words😀"
+ end "\n"
+ json {"type":"result","is_error":false,"result":"atwo words😀","session_id":"","stop_reason":"end_turn","usage":{"cache_creation_input_tokens":-3}}
+ failure null
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: \n"
+case 10
+ sent "\u001b[0m"
+ err "chord: \ude00\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"output_tokens":1.5e-7}}
+ failure null
+ refused "chord: refused 😀aDone.: -p cannot ask for permission.\n"
+ allowed "chord: allowed 😀aDone..\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 11
+ sent "code\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"cache_read_input_tokens":-3,"total_tokens":0.5}}
+ failure null
+ refused "chord: refused c1: -p cannot ask for permission.\n"
+ allowed "chord: allowed c1.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: The end of its stderr:\nchord:   … +2 lines\nchord:    \n\n\n\u001b]0;t\u0007\nchord:   \nDone.\u001b[0m\nchord:   \"a\n\n"
+case 12
+ sent "😀"
+ err "chord: two wordstwo words\ude00\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"é\"\ud800","stop_reason":"end_turn","usage":{"cache_read_input_tokens":-3,"total_tokens":1e+21}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \nchord: The end of its stderr:\nchord:   two words\n\n\nchord:   \n\n"
+case 13
+ sent "Explain"
+ err "chord: : \ud83d \n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"thought_tokens":0.5,"total_tokens":12}}
+ failure null
+ refused "chord: refused \t\ud83dDone.: -p cannot ask for permission.\n"
+ allowed "chord: allowed \t\ud83dDone..\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 14
+ sent "Explain"
+ out "\n- step"
+ out "two words"
+ end "\n"
+ json {"type":"result","is_error":false,"result":"\n- steptwo words","session_id":"s1","stop_reason":"end_turn","usage":{}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 15
+ sent "漢\u001b]0;t\u0007\ud83d"
+ out "two wordsa"
+ out "\n- step"
+ end "\n"
+ json {"type":"result","is_error":true,"result":"two wordsa\n- step","session_id":"s1","stop_reason":"cancelled","error":"The turn was cancelled."}
+ failure "The turn was cancelled."
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 16
+ sent "code\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"cache_read_input_tokens":1e+21}}
+ failure null
+ refused "chord: refused c1: -p cannot ask for permission.\n"
+ allowed "chord: allowed c1.\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 17
+ sent ""
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"output_tokens":1.5e-7,"cache_read_input_tokens":1e+21}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \n"
+case 18
+ sent "\ude00"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"output_tokens":12345678901234}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start:  \n"
+case 19
+ sent "Explain"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"","stop_reason":"end_turn","usage":{"total_tokens":0.5}}
+ failure null
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: \"\n"
+case 20
+ sent "Explain\ncode\n"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"","total_cost_usd":1e+21,"error":"\u001b[31m"}
+ failure "\u001b[31m"
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 21
+ sent "\n\u001b[0m"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"input_tokens":0,"thought_tokens":0.5}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 22
+ sent ""
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"s1","total_cost_usd":0.5,"cost_estimated":true,"error":"  \ud83d"}
+ failure "  \ud83d"
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 23
+ sent ""
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"","stop_reason":"end_turn","usage":{"input_tokens":0,"output_tokens":-3}}
+ failure null
+ refused "chord: refused \\\r\n: -p cannot ask for permission.\n"
+ allowed "chord: allowed \\\r\n.\n"
+ unstarted "chord: codex did not start: \ude00\u001b[0ma\nchord: The end of its stderr:\nchord:   … +1 line\n"
+case 24
+ sent ""
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"é\"\ud800","stop_reason":"end_turn","usage":{"output_tokens":12345678901234,"cache_read_input_tokens":12}}
+ failure null
+ refused "chord: refused c1: -p cannot ask for permission.\n"
+ allowed "chord: allowed c1.\n"
+ unstarted "chord: codex did not start: \n"
+case 25
+ sent "Explain"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"é\"\ud800","stop_reason":"a\nb","usage":{"input_tokens":0.5,"total_tokens":0},"error":"The agent stopped: a\nb."}
+ failure "The agent stopped: a\nb."
+ refused "chord: refused \tDone.two words: -p cannot ask for permission.\n"
+ allowed "chord: allowed \tDone.two words.\n"
+ unstarted "chord: codex did not start: it said no.\n"
+case 26
+ sent "code\n"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"","stop_reason":"max_tokens","usage":{"input_tokens":1.5e-7},"error":"The agent stopped: max_tokens."}
+ failure "The agent stopped: max_tokens."
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\nchord: The end of its stderr:\nchord:   … +2 lines\nchord:   \nchord:   \u001b[31m\n"
+case 27
+ sent ""
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"s1","stop_reason":"a\nb","usage":{"cache_read_input_tokens":0,"thought_tokens":12345678901234},"error":"The agent stopped: a\nb."}
+ failure "The agent stopped: a\nb."
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\nchord: The end of its stderr:\n"
+case 28
+ sent ""
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"","stop_reason":"a\nb","usage":{"cache_read_input_tokens":0},"error":"The agent stopped: a\nb."}
+ failure "The agent stopped: a\nb."
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 29
+ sent "Explain"
+ err "chord: two words\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"s1","stop_reason":"end_turn","usage":{"thought_tokens":1e+21,"total_tokens":1}}
+ failure null
+ refused "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+ allowed "chord: allowed Write notes.txt.\n"
+ unstarted "chord: codex did not start: \n"
+case 30
+ sent ""
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"","stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":1,"cache_creation_input_tokens":1,"thought_tokens":1.5e-7}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start:  \n"
+case 31
+ sent ""
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"é\"\ud800","stop_reason":"end_turn","usage":{"output_tokens":1,"cache_read_input_tokens":12,"cache_creation_input_tokens":1,"total_tokens":12}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\nchord: The end of its stderr:\nchord:   \n"
+case 32
+ sent "\u001b[0m"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"","stop_reason":"end_turn","total_cost_usd":0,"cost_estimated":true}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start:   \n"
+case 33
+ sent "Explain\n \u001b[0m\u001b[31m"
+ end ""
+ json {"type":"result","is_error":false,"result":"","session_id":"","stop_reason":"end_turn","usage":{"input_tokens":1e+21,"output_tokens":12345678901234,"cache_creation_input_tokens":12345678901234}}
+ failure null
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: \n Done.\n"
+case 34
+ sent "é\t"
+ end ""
+ json {"type":"result","is_error":true,"result":"","session_id":"é\"\ud800","stop_reason":"","usage":{"cache_read_input_tokens":1.5e-7,"thought_tokens":1},"error":"The agent stopped: ."}
+ failure "The agent stopped: ."
+ refused "chord: refused c1: -p cannot ask for permission.\n"
+ allowed "chord: allowed c1.\n"
+ unstarted "chord: codex did not start: it said no.\nchord: The end of its stderr:\nchord:   … +2 lines\n"
+case 35
+ sent "Explain"
+ out "\""
+ end "\n"
+ json {"type":"result","is_error":true,"result":"\"","session_id":"s1","stop_reason":"max_tokens","total_cost_usd":1,"cost_estimated":true,"error":"The agent stopped: max_tokens."}
+ failure "The agent stopped: max_tokens."
+ refused "chord: refused : -p cannot ask for permission.\n"
+ allowed "chord: allowed .\n"
+ unstarted "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"
+case 36
+ sent ""
+ out "\ude00\n\n"
+ end ""
+ json {"type":"result","is_error":false,"result":"\ude00\n\n","session_id":"é\"\ud800","stop_reason":"end_turn","usage":{"input_tokens":0.5,"output_tokens":0.5,"cache_read_input_tokens":12345678901234}}
+ failure null
+ refused "chord: refused c1: -p cannot ask for permission.\n"
+ allowed "chord: allowed c1.\n"
+ unstarted "chord: codex did not start: Done.\nchord: chord ran codex-acp@1.2.3, the version this chord pins.\n"

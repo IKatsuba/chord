@@ -1,0 +1,55 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+
+      ⏺ Agent(Inside)
+        ⎿  Done (1 tool use · 0s)
+
+      ⏺ It is well.
+
+        ┌─ sh ─[copy]─[run]─┐
+        │ ls -l             │
+        └───────────────────┘
+
+      ⏺ Bash(make it so)
+        ⎿  Waiting…
+        ⎿  Rejected make it so
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+1:6-7 #ff6b80
+1:8-12 - - bold
+2:8-9 - - dim
+2:11-30 #ff6b80
+4:6-7 #4eba65
+4:8-13 - - bold
+5:8-33 - - dim
+7:14-18 - - bold
+9:8-15 p244
+9:21-22 p244
+9:27-29 p244
+10:8-9 p244
+10:28-29 p244
+11:8-29 p244
+13:6-7 - - dim
+13:8-12 - - bold
+14:8-19 - - dim
+15:8-9 - - dim
+15:11-30 #ff6b80
+17:1-2 #d2ffe4
+17:2-4 #0a7470
+17:5-13 #47e7a5
+17:14-37 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-36 - - dim

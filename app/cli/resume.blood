@@ -1,0 +1,156 @@
+namespace chord.cli
+
+/// Whether a session is to be opened again, and which: `--resume` and `--continue`, which take a
+/// value in ways the other options do not.
+@derive(Eq)
+pub enum Resume { Absent, Pick, Continuing, Id { id: str } }
+
+/// A command line without its resume words, which `read` then takes.
+pub struct Adapted {
+    pub resume: Resume
+    pub words: Vec<str>
+    /// Words that look like options and are not, by the word that stands for each.
+    literals: Vec<(str, str)>
+}
+
+/// The word a person typed for one that `read` gave as an argument.
+pub fn Adapted.typed(a: Adapted, word: str) -> str { typed_word(a.literals, word) }
+
+priv fn typed_word(literals: Vec<(str, str)>, word: str) -> str {
+    for (token, given) in literals { if token == word { return given.clone() } }
+    word.clone()
+}
+
+/// A word that no one typed, to stand for `word` where it must not be read as an option.
+priv fn stand_in(mut literals: Vec<(str, str)>, kind: str, words: Vec<str>, word: str) -> str {
+    let token = "__chord_${kind}_${literals.len()}__"
+    while words.contains(token) { token.push("_") }
+    literals.push((token.clone(), word.clone()))
+    token
+}
+
+/// Whether the word is the name of an option, with or without dashes: `--resume` never takes one
+/// as its id.
+priv fn names_option(word: str) -> bool {
+    let at: u64 = 0
+    while at < word.len() && word.byte(at) == '-' { at += 1 }
+    let options = chord_options()
+    named(options, word[at..]).is_some() || short(options, word[at..]).is_some()
+}
+
+/// Whether the next word is the value of this one.
+priv fn takes_next(word: str) -> bool {
+    for o in chord_options() { if !o.is_flag() && (word == "--${o.name}" || !o.abbr.is_empty() && word == "-${o.abbr}") { return true } }
+    false
+}
+
+priv fn twice(typed: str) -> str { "Option \"$typed\" can only occur once, but was found several times." }
+
+priv fn refused(move message: str) -> Wrong { Wrong { message: move message, name: "" } }
+
+/// Whether a cluster such as `-rV` starts with a flag that needs no value.
+priv fn starts_flags(word: str) -> bool {
+    word.len() > 2 && word.starts_with("-") && !word.starts_with("--") && (word.byte(1) == 'r' || word.byte(1) == 'c' || word.byte(1) == 'h' || word.byte(1) == 'V')
+}
+
+/// Takes the resume words out, leaving the values of other options and all after `--` alone; fails
+/// with what is wrong with them.
+pub fn adapt(argv: Vec<str>) -> Adapted fails { Wrong } {
+    let resume: Resume = .Absent
+    let continuing = false
+    let alone: Option<str> = .None
+    let alone_twice: Option<str> = .None
+    // Still to be read, the next word last.
+    let left = argv.clone()
+    left.reverse()
+    let out: Vec<str> = []
+    let literals: Vec<(str, str)> = []
+    while !left.is_empty() {
+        let word = left.pop() ?? ""
+        if word == "--" {
+            out.push(move word)
+            left.reverse()
+            out.append_move(std.mem.take(mut left))
+            break
+        }
+        if takes_next(word) {
+            out.push(move word)
+            if !left.is_empty() { out.push(left.pop() ?? "") }
+            continue
+        }
+        if starts_flags(word) && (word.contains("r") || word.contains("c")) && !word.contains("=") {
+            let letters = chord.json.split_units(word[1..])
+            for i in 0..letters.len() { left.push("-${letters[letters.len() - 1 - i]}") }
+            word = left.pop() ?? ""
+        }
+        if word == "--continue" || word == "-c" {
+            if continuing { fail refused(twice(word)) }
+            continuing = true
+            out.push(move word)
+            continue
+        }
+        if !(word == "--resume" || word == "-r" || word.starts_with("--resume=") || word.starts_with("-r=")) {
+            let canonical = if word == "--help" || word == "-h" { "--help" } else if word == "--version" || word == "-V" { "--version" } else { "" }
+            if !canonical.is_empty() {
+                if alone == .Some(canonical.clone()) && alone_twice.is_none() { alone_twice = .Some(word.clone()) }
+                if alone.is_none() { alone = .Some(canonical.clone()) }
+            }
+            out.push(move word)
+            continue
+        }
+        if resume != .Absent { fail refused(twice(if word.starts_with("--") { "--resume" } else { "-r" })) }
+        let (_, value) = halves(word)
+        if value is .Some(id) {
+            resume = if id.is_empty() { .Absent } else if names_option(id) { .Pick } else { .Id { id: id.clone() } }
+            continue
+        }
+        resume = .Pick
+        if left.is_empty() { continue }
+        let next = left[left.len() - 1].clone()
+        if next == "--" || names_option(next) { continue }
+        if !next.starts_with("-") {
+            left.truncate(left.len() - 1)
+            resume = if next.is_empty() { .Absent } else { .Id { id: move next } }
+        } else {
+            let (name, _) = halves(next)
+            if !names_option(name) && !starts_flags(next) {
+                // An unknown word with a dash is the agent's name here.
+                left.truncate(left.len() - 1)
+                out.push(stand_in(mut literals, "resume_positional", argv, next))
+            }
+        }
+    }
+    if continuing && resume != .Absent { fail refused("Option \"--continue\" conflicts with option \"--resume\".") }
+    if continuing { resume = .Continuing }
+    if resume != .Absent {
+        if alone_twice is .Some(typed) { fail refused(twice(typed)) }
+        if alone is .Some(name) { fail refused(not_alone(name)) }
+    }
+    Adapted { resume: move resume, words: move out, literals: move literals }
+}
+
+/// The command that opens a session again. Of what was typed for it only an agent's command and `--no-mcp-servers` are said again.
+pub fn again(agent: str, id: str, agent_command: Option<str>, has_no_mcp: bool) -> str {
+    let words: Vec<str> = ["chord", shell_word(agent)]
+    if agent_command is .Some(line) {
+        words.push("--agent-command")
+        words.push(shell_word(line))
+    }
+    if has_no_mcp { words.push("--no-mcp-servers") }
+    if id.starts_with("-") { words.push("--resume=${shell_word(id)}") } else {
+        words.push("--resume")
+        words.push(shell_word(id))
+    }
+    std.text.join(words, " ")
+}
+
+/// A word that a shell reads back as it is.
+priv fn shell_word(word: str) -> str {
+    let is_plain = !word.is_empty()
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        let is_letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        if !is_letter && !(c == '_' || c == '@' || c == '%' || c == '+' || c == '=' || c == ':' || c == ',' || c == '.' || c == '/' || c == '-') { is_plain = false }
+    }
+    if is_plain { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
+}

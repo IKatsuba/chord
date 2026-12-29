@@ -1,0 +1,218 @@
+/// What a person types after `/`: chord's own commands and the agent's, as the Dart app reads and lists them.
+namespace chord.commands
+
+/// A command of chord's own. The agent never hears of one.
+@derive(Eq)
+pub enum Command {
+    Model
+    /// Opens an agent beside main; `args` as `chord.roster.read_new` takes them.
+    New { args: str }
+    /// Goes on from the conversation in another agent, `name` "" for none.
+    Fork { name: str }
+    /// `value` is the effort's id, "" where none was typed.
+    Effort { value: str }
+    Config
+    Context
+    Cost
+    Fast
+    Help
+    /// Shows the MCP servers of the session.
+    Mcp
+    Exit
+    /// Opens the list of earlier sessions.
+    Resume
+    Clear
+    /// `title` is what was typed, "" for none.
+    Rename { title: str }
+    Status
+    /// Teams and their runs; `args` as `chord.teams.read_command` takes them.
+    Team { args: str }
+    /// Opens the list of themes.
+    Theme
+    /// Turns vim mode on or off.
+    Vim
+}
+
+/// `/NAME VALUE` as it was typed, whoever's it is; the value "" where there is none.
+@derive(Eq)
+pub struct Typed { pub name: str, pub value: str }
+
+/// What a draft says if it is a command: `/`, a name up to the next blank, and all that is left without the blanks around it.
+pub fn typed(draft: str) -> Option<Typed> {
+    let text = chord.json.trimmed(draft)
+    if !text.starts_with("/") { return .None }
+    let at: u64 = 1
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        // U+0085 is dropped around a text in Dart, but parts no words there.
+        if chord.json.is_blank(c.c) && c.c != 0x85 { break }
+        at += c.len
+    }
+    if at == 1 { return .None }
+    .Some(Typed { name: text[1..at].clone(), value: chord.json.trimmed(text[at..]) })
+}
+
+/// How the history and the note say it: `/effort low`, whatever stood between the two.
+pub fn Typed.shown(t: Typed) -> str { if t.value.is_empty() { "/${t.name}" } else { "/${t.name} ${t.value}" } }
+
+/// The command it names, to the letter; none for one of the agent's. A value that a command has no use for is passed over.
+pub fn command(t: Typed) -> Option<Command> {
+    match t.name {
+        "model" => .Some(.Model),
+        "new" => .Some(.New { args: t.value.clone() }),
+        "fork" => .Some(.Fork { name: t.value.clone() }),
+        "effort" => .Some(.Effort { value: t.value.clone() }),
+        "config" => .Some(.Config),
+        "context" => .Some(.Context),
+        "cost" => .Some(.Cost),
+        "fast" => .Some(.Fast),
+        "help" => .Some(.Help),
+        "mcp" => .Some(.Mcp),
+        "exit" => .Some(.Exit),
+        "resume" => .Some(.Resume),
+        "clear" => .Some(.Clear),
+        "status" => .Some(.Status),
+        "team" => .Some(.Team { args: t.value.clone() }),
+        "theme" => .Some(.Theme),
+        "vim" => .Some(.Vim),
+        "rename" => .Some(.Rename { title: t.value.clone() }),
+        _ => .None,
+    }
+}
+
+/// What the command palette does with the words a command takes: it has none, they are to be typed after it, or the agent
+/// says of them what makes no sense, and then the palette has no such command.
+@derive(Copy, Eq, Show)
+pub enum Takes { Nothing, Words, Odd }
+
+/// A command as it is offered. `about` is one line, "" where the agent says nothing of it; `title` is what the palette calls one of
+/// chord's own, "" for one of the agent's.
+@derive(Eq)
+pub struct Item { pub name: str, pub about: str, pub title: str = "", pub takes: Takes = .Nothing }
+
+pub fn Item.is_own(i: Item) -> bool { !i.title.is_empty() }
+
+/// The commands of chord's own that are built, by name. Another comes in with a row here, an arm of `command` and one of the
+/// window's `run`. Until then its name is no name of chord's: the agent may have one of that name, and gets what is typed.
+pub fn own() -> Vec<Item> {
+    [
+        Item { name: "clear", about: "Start a new session with an empty transcript", title: "Clear the session" },
+        Item { name: "config", about: "Change the agent's settings for this session, such as effort", title: "Settings" },
+        Item { name: "context", about: "Show how full the agent's context window is", title: "Context window" },
+        Item { name: "cost", about: "Show the tokens and cost this session has spent", title: "Cost" },
+        Item { name: "effort", about: "Change the agent's effort for this session", title: "Effort" },
+        Item { name: "exit", about: "Quit chord", title: "Quit chord" },
+        Item { name: "fast", about: "Turn the agent's fast mode on or off for this session", title: "Fast mode" },
+        Item { name: "fork", about: "Fork the conversation into a new agent", title: "Fork the conversation", takes: .Words },
+        Item { name: "help", about: "Show keyboard shortcuts", title: "Shortcuts" },
+        Item { name: "mcp", about: "Show the MCP servers chord passed to the agent", title: "MCP servers" },
+        Item { name: "model", about: "Switch the agent's model", title: "Switch model" },
+        Item { name: "new", about: "Open a new agent beside main and go to it; --name names it", title: "New agent", takes: .Words },
+        Item { name: "rename", about: "Rename this session; the agent's own title may replace it", title: "Rename the session", takes: .Words },
+        Item { name: "resume", about: "Resume an earlier session, here or from another directory", title: "Resume a session" },
+        Item { name: "status", about: "Show the agent, model, mode, session and directory", title: "Status" },
+        Item { name: "team", about: "Describe, keep and run teams of agents", title: "Teams", takes: .Words },
+        Item { name: "theme", about: "Choose chord's colours for a dark or light terminal", title: "Theme" },
+        Item { name: "vim", about: "Turn vim mode for the prompt on or off", title: "Vim mode" },
+    ]
+}
+
+/// chord's commands and those of an agent's `availableCommands`, by name. One of the agent's is left out where chord has one of
+/// its name, and where its name or description is no text.
+pub fn items(list: std.json.DocNode) -> Vec<Item> {
+    let out = own()
+    let names = Set.new()
+    for each in out { let _ = names.insert(each.name.clone()) }
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let (.Some(name), .Some(says)) = (text_of(each, "name"), text_of(each, "description")) else { continue }
+        if names.contains(name) { continue }
+        let about = chord.json.trimmed(chord.json.trimmed(says).split("\n")[0])
+        out.push(Item { name: move name, about: move about, takes: takes(each) })
+    }
+    out.sort_by({ a, b => order(a.name, b.name) })
+    out
+}
+
+priv fn takes(command: std.json.DocNode) -> Takes {
+    let .Some(input) = command.get("input") else { return .Nothing }
+    if input.is_null() { return .Nothing }
+    if !input.is_object() { return .Odd }
+    let .Some(hint) = input.get("hint") else { return .Nothing }
+    if hint.is_null() { .Nothing } else if hint.as_str().is_some() { .Words } else { .Odd }
+}
+
+priv fn text_of(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(v) { v.as_str() } else { .None } }
+
+/// The order of names: that of their small letters, and among the same ones that of the names, by UTF-16 units.
+pub fn order(a: str, b: str) -> std.Ordering {
+    let folded = by_units(std.text.lower(a), std.text.lower(b))
+    if folded is .Equal { by_units(a, b) } else { folded }
+}
+
+/// Bytes go in the order of characters. That is another one than that of units only where both are past U+D7FF.
+pub fn by_units(a: str, b: str) -> std.Ordering {
+    let at: u64 = 0
+    while at < a.len() && at < b.len() {
+        let (x, y) = (std.text.decode_char(a, at), std.text.decode_char(b, at))
+        if x.c != y.c {
+            let one: u32 = x.c
+            let other: u32 = y.c
+            let (first, second) = (chord.json.first_unit(one), chord.json.first_unit(other))
+            return if first == second { by_halves(a[at..], b[at..]) } else { first.cmp(second) }
+        }
+        at += x.len
+    }
+    a.len().cmp(b.len())
+}
+
+/// The same unit by unit: a lone half may stand against a character that starts with it.
+priv fn by_halves(a: str, b: str) -> std.Ordering {
+    let (x, y) = (chord.json.split_units(a), chord.json.split_units(b))
+    for i in 0..std.num.min(x.len(), y.len()) {
+        let one = chord.json.first_unit(std.text.decode_char(x[i], 0).c)
+        let other = chord.json.first_unit(std.text.decode_char(y[i], 0).c)
+        if one != other { return one.cmp(other) }
+    }
+    x.len().cmp(y.len())
+}
+
+/// The name being typed: what stands after the `/` of a draft that has no white space.
+pub fn query(draft: str) -> Option<str> {
+    if !draft.starts_with("/") { return .None }
+    for c in draft.chars() { if chord.json.is_blank(c) && c != 0x85 { return .None } }
+    .Some(draft[1..].clone())
+}
+
+/// The agent being named after `/new ` and nothing else; none once a second word or line begins.
+pub fn agent_query(draft: str) -> Option<str> {
+    if !draft.starts_with("/new ") { return .None }
+    let at: u64 = 5
+    while at < draft.len() && draft.byte(at) == 32 { at += 1 }
+    for c in draft[at..].chars() { if chord.json.is_blank(c) && c != 0x85 { return .None } }
+    .Some(draft[at..].clone())
+}
+
+/// A name being typed after a form of `/team` that takes one.
+pub struct TeamQuery { pub form: str, pub name: str }
+
+/// The team being named after `/team show ` or `/team run `, none once a second word begins; or the run after `/team stop `, whose name goes on to the
+/// end of the line, as it may be `bugfix 2`.
+pub fn team_query(draft: str) -> Option<TeamQuery> {
+    let form = after_blanks(draft, "/team")?
+    for each in ["show", "run", "stop"] {
+        let Option.Some(name) = after_blanks(form, each) else { continue }
+        if name.contains("\n") { return .None }
+        if each != "stop" { for c in name.chars() { if chord.json.is_blank(c) && c != 0x85 { return .None } } }
+        return .Some(TeamQuery { form: each.clone(), name: move name })
+    }
+    .None
+}
+
+/// What stands behind a word and one space or more.
+priv fn after_blanks(text: str, word: str) -> Option<str> {
+    if !text.starts_with("$word ") { return .None }
+    let at = word.len()
+    while at < text.len() && text.byte(at) == 32 { at += 1 }
+    .Some(text[at..].clone())
+}

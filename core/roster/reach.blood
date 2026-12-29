@@ -1,0 +1,62 @@
+// Who reaches whom, and what an agent is called where others have its name.
+namespace chord.roster
+
+/// One that `send_message` reaches, by its name or its id; main has none.
+@derive(Eq, Show)
+pub struct Recipient { pub key: u64, pub name: str, pub id: Option<str> = .None }
+
+/// Whom the agent of this key reaches, in the order in which a name is looked for: main its own, a lead main, its members and the other
+/// leads, a member its lead and the others of its run, any other main. A fork reaches nobody, and nobody a fork or one that is closed.
+pub fn Roster.recipients(r: Roster, from: u64) -> Vec<Recipient> {
+    let out: Vec<Recipient> = []
+    let .Some(at) = r.at(from) else { return out }
+    if r.agents[at].is_closed { return out }
+    let .Some(its) = r.agents[at].child.clone() else {
+        for each in r.agents { if each.child is .Some(child) { if child.is_mains() && !each.is_closed { out.push(each.recipient()) } } }
+        return out
+    }
+    if its.forked_from.is_some() { return out }
+    if its.lead is .Some(id) {
+        let .Some(lead) = lead_at(r.agents, id) else { return out }
+        out.push(r.agents[lead].recipient())
+        r.push_members(id, from, mut out)
+        return out
+    }
+    out.push(Recipient { key: r.main_key(), name: "main" })
+    if !its.is_lead() { return out }
+    r.push_members(its.id, from, mut out)
+    for each in r.agents { if each.child is .Some(child) { if child.is_lead() && !each.is_closed && each.key != from { out.push(each.recipient()) } } }
+    out
+}
+
+/// The open members of the lead of this id, in their order.
+pub fn Roster.members(r: Roster, lead: str) -> Vec<Recipient> {
+    let out: Vec<Recipient> = []
+    r.push_members(lead, 0, mut out)
+    out
+}
+
+priv fn Roster.push_members(r: Roster, lead: str, but: u64, mut out: Vec<Recipient>) {
+    for each in r.agents { if each.child is .Some(child) { if child.lead == .Some(lead.clone()) && !each.is_closed && each.key != but { out.push(each.recipient()) } } }
+}
+
+priv fn Agent.recipient(a: Agent) -> Recipient { Recipient { key: a.key, name: a.name.clone(), id: if a.child is .Some(child) { .Some(child.id.clone()) } else { .None } } }
+
+/// Where the open lead of this id is.
+pub fn lead_at(agents: Vec<Agent>, id: str) -> Option<u64> {
+    for i in 0..agents.len() { if agents[i].child is .Some(child) { if child.is_lead() && child.id == id && !agents[i].is_closed { return .Some(i) } } }
+    .None
+}
+
+/// The run that the agent at `i` is a member of, by its lead's name.
+pub fn run_of(agents: Vec<Agent>, i: u64) -> Option<str> { if agents[i].child is .Some(child) { child.run.clone() } else { .None } }
+
+/// What the agent at `i` is called in a sentence: a member with its run while another open one has its name.
+pub fn told_name(agents: Vec<Agent>, i: u64) -> str {
+    let (key, name) = (agents[i].key, agents[i].name.clone())
+    if run_of(agents, i) is .Some(run) { if agents.any({ each => each.child.is_some() && !each.is_closed && each.key != key && each.name == name }) { return "$name · $run" } }
+    name
+}
+
+/// What a notification calls the agent at `i`: a member with its run, as the person may be looking anywhere.
+pub fn notified_name(agents: Vec<Agent>, i: u64) -> str { if run_of(agents, i) is .Some(run) { "${agents[i].name} ($run)" } else { agents[i].name.clone() } }

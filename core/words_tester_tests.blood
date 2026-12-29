@@ -1,0 +1,27 @@
+namespace chord.words
+
+test "replacing folded output moves the edit indices with the content" {
+    let t = chord.transcript.Transcript.new()
+    let came = chord.transcript.Came { is_remote: false, is_unasked: false, at: .None }
+    let initial = chord.json.read(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Read file","kind":"read","status":"in_progress","content":[{"type":"diff","path":"old","newText":"abc"}],"_meta":{"chord/guardian":"inProgress"}}"#)?
+    assert t.apply("t", initial.root(), came)
+    let .Tool { call } = t.entries[0].body else { assert false; return }
+    assert guardian(call) == .Reviewing && tone(call, false) == .Running
+    assert output(call, false, false).edits == [0]
+    let update = chord.json.read(r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed","content":[{"type":"content","content":{"type":"text","text":"1\r\n\r\n3\n4"}},{"type":"diff","path":"a","newText":"one"},{"type":"terminal","terminalId":"t"},{"type":"content","content":{"type":"text","text":"5"}},{"type":"diff","path":"b","newText":"two"}],"_meta":{"chord/guardian":"denied"}}"#)?
+    assert t.apply("t", update.root(), came)
+    let .Tool { call: changed } = t.entries[0].body else { assert false; return }
+    assert guardian(changed) == .Block && tone(changed, false) == .Failed && tone(changed, true) == .Pending
+    let done = output(changed, false, true)
+    assert done.edits == [1, 4] && done.lines == ["Error: 1", "", "3"] && done.hidden == 2
+    let waiting = output(changed, true, false)
+    assert waiting.edits == done.edits && waiting.lines == ["Waiting…", "1", "", "3"] && waiting.hidden == 2
+}
+
+test "first line trims trailing Unicode blanks but keeps a present empty argument and its tag" {
+    let h = Headline { name: "Run", tag: " (MCP)", arg: .Some("\u{85}\u{3000}\u{FEFF}\r\nrest") }
+    assert h.first_line().arg == .Some("") && h.first_line().text().ends_with("()")
+    assert h.first_line().tag == h.tag && h.arg != h.first_line().arg
+    let kept = Headline { name: "Run", arg: .Some("  👩‍💻e\u{301}\u{200B}\u{A0}\nrest") }
+    assert kept.first_line().arg == .Some("  👩‍💻e\u{301}\u{200B}")
+}

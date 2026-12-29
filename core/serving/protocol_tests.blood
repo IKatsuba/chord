@@ -1,0 +1,34 @@
+/// The protocol through the server itself is in server_tests, by server.cases and server.txt.
+namespace chord.serving
+
+priv const PING: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+
+/// What a session that is there means by a message, from a page of `origin` if one is named.
+priv fn in_session(message: str, origin: str) -> Meant {
+    let headers: Vec<(str, str)> = [("host", "127.0.0.1:1"), ("accept", "application/json, text/event-stream"), ("content-type", "application/json")]
+    if !origin.is_empty() { headers.push(("origin", origin.clone())) }
+    meant(Head.of("POST", headers), std.bytes.of_str(message), .Some(Met { id: "S1", role: .Main, version: "2025-11-25", is_ready: true }))
+}
+
+test "protocol: a page from elsewhere is refused, however its origin is written" {
+    for origin in ["http://localhost", "HTTPS://LOCALHOST:8080", "http://[::1]:80", "http://127.0.0.1/", "//localhost"] { assert in_session(PING, origin) is .Said { answer } && answer.status == 200 }
+    for origin in ["null", "localhost", "x//localhost", "http://localhost:1@evil.invalid", "http://localhost@evil.invalid", "http://localhost.evil.invalid", "http://evil.invalid/localhost", "http://evil.invalid#//localhost", "http://", "http://localhost:x", "http://[::1", "http://127.0.0.10"] {
+        assert in_session(PING, origin) is .Said { answer } && answer.status == 403
+    }
+}
+
+test "protocol: an id is the same however its number is written, and never the text of it" {
+    for (written, id) in [("5", "5"), ("5.0", "5"), ("5e0", "5"), ("-1", "-1"), ("\"5\"", "\"5\""), ("\"\\u0035\"", "\"5\""), ("\"\"", "\"\"")] {
+        assert in_session("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$written}}", "") is .Withdrawn { id: its } && its == id
+        assert in_session("{\"jsonrpc\":\"2.0\",\"id\":$written,\"method\":\"tools/call\",\"params\":{\"name\":\"close_agent\",\"arguments\":{\"to\":\"ann\",\"x\":[1, 2]}}}", "") is .Called { id: its, call, input } && its == id && call == Call.CloseAgent { to: "ann" } && input == "{\"to\":\"ann\",\"x\":[1,2]}"
+    }
+    for odd in ["1.5", "null", "true", "[]", "1e300"] { assert in_session("{\"jsonrpc\":\"2.0\",\"id\":$odd,\"method\":\"ping\"}", "") is .Said { answer } && answer.status == 400 && !answer.body.contains("\"id\":") }
+}
+
+test "answers: a fork's calls to open, close and clear are answered without the window, and nobody else's" {
+    let job = Job { agent: "x", prompt: "y" }
+    let calls: Vec<Call> = [.RunTeam { team: "a", job: "j" }, .OpenAgent { job: job.clone() }, .CloseAgent { to: "ann" }, .ClearAgent { to: "ann" }, .SpawnTask { job }, .SendMessage { to: .Some("ann"), text: "hi" }, .ListAgents { agent: .None }, .ListSessions, .ListTeams]
+    for role in [Role.Main, Role.Fork, Role.Child, Role.Task, Role.Lead, Role.Member] {
+        for i in 0..calls.len() { assert answer_unasked(role, calls[i]).is_some() == (role == .Fork && i < 4) }
+    }
+}

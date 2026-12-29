@@ -1,0 +1,161 @@
+case 1
+text "( é*https://http://ftp://&)😀)?"
+case 2
+text "a.b .&/.;http://("
+emphasis ""
+ text "www./@http://é-)>http://http://;@/a.bwww./é)a.+@@,http://@."
+ link "http://&%C3%A9&"
+  text "http://&amp;é&amp;"
+ text "a.b>>"
+text "(,é)http://éhttp://->(<http://@é,😀"
+case 3
+span "~ [a]&amp;\\"
+text "&amp;!\r\ré~\ré```🇪🇸_`` ````🇪🇸\r_"
+case 4
+text "~"
+strikethrough ""
+ text "**____a"
+text " "
+case 5
+text "</tag-->b=?>?<![CDATA[ /><a b=/>/>?><!A  <!----></tagb=--><!--><![CDATA[<![CDATA[ <![CDATA[\"?>'<![CDATA[ ]]> "
+case 6
+link "http://commonmark.org"
+ text "http://commonmark.org"
+text "  (Visit "
+link "https://encrypted.google.com/search?q=Markup+(business)"
+ text "https://encrypted.google.com/search?q=Markup+(business)"
+text ")  Anonymous FTP is available at "
+link "ftp://foo.bar.baz"
+ text "ftp://foo.bar.baz"
+text "."
+case 7
+strong ""
+ text ".b"
+text "*a"
+case 8
+text "Σ][ẞİ"
+case 9
+text "пристаням_стремятся_"
+case 10
+link "/uri"
+ image "moon.jpg"
+case 11
+text "[x​y][x​y][x​y][x​y][x​y] "
+link "v"
+ text "a"
+text " ![i][ß] "
+span "ok"
+text " "
+link "mailto:a@b.c"
+ text "a@b.c"
+case 12
+text "_foo "
+link "/url"
+ text "bar_"
+case 13
+text "&nbsp &x; &#; &#x; &#87654321; &#abcdef0; &ThisIsNotDefined; &hi?;"
+case 14
+emphasis ""
+ text "foo "
+ strong ""
+  text "bar "
+  emphasis ""
+   text "baz"
+  text " bim"
+ text " bop"
+case 15
+text "hello $.;'there"
+case 16
+text "[foo"
+link "http://example.com/?search=%5D%5Bref%5D"
+ text "http://example.com/?search=][ref]"
+case 17
+text "漢字&*)word "
+case 18
+text "foo <a href=\"&ouml;\">"
+case 19
+link "/url"
+ text "Foo"
+case 20
+text "** is not an empty emphasis"
+case 21
+text "  &nosuch;😀􍸀©"
+case 22
+text "*<img src=\"foo\" title=\"*\"/>"
+case 23
+text "*a_"
+link "e%CC%81"
+ text "a"
+text "*a_"
+link "e%CC%81"
+ text "a"
+text "*a_"
+link "e%CC%81"
+ text "a"
+text "*a_"
+link "e%CC%81"
+ text "a"
+text "*a_"
+link "e%CC%81"
+ text "a"
+text " "
+link "v"
+ text "a"
+text " ![i][ß] "
+span "ok"
+text " "
+link "mailto:a@b.c"
+ text "a@b.c"
+case 24
+link "http://foo.bar.baz/test?q=hello&id=22&boolean"
+ text "http://foo.bar.baz/test?q=hello&id=22&boolean"
+case 25
+link "#fragment"
+ text "link"
+text "  "
+link "http://example.com#fragment"
+ text "link"
+text "  "
+link "http://example.com?foo=3#frag"
+ text "link"
+case 26
+text "*bab(()]"
+case 27
+emphasis ""
+ text "foo "
+ strong ""
+  text "bar *baz bim"
+ text " bam"
+case 28
+text ". ."
+strong ""
+ emphasis ""
+  text "."
+ text ".a"
+text "*a*****b_*abb"
+case 29
+text "。"
+strong ""
+ text "a"
+strikethrough ""
+ text "😀"
+text "~_**\\ *___"
+emphasis ""
+ text "a"
+text "(~~éé a"
+case 30
+text "__(__foo)"
+case 31
+text "__ foo bar__"
+case 32
+span "code   span"
+case 33
+image "train.jpg"
+case 34
+text "foo"
+br ""
+text "bar"
+case 35
+text " ς[ſ"
+case 36
+text "word~~ past~~ word"

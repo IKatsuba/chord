@@ -1,0 +1,86 @@
+/// The account beside the session, and what waits for it.
+namespace chord.session
+
+const SIGNED_IN: str = "{\"state\":\"authenticated\",\"accounts\":[{\"label\":\"Max\"}]}"
+
+/// Opened by an agent that can tell its account, and was asked for it.
+priv fn telling() -> Stage {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1,\"agentCapabilities\":{\"auth\":{\"status\":{}}},\"authMethods\":[{\"name\":\"Log in\"}]}")
+    t
+}
+
+priv fn Stage.pushes(mut t: Stage, state: str) -> str { t.say("{\"jsonrpc\":\"2.0\",\"method\":\"auth/status_update\",\"params\":{\"state\":\"$state\"}}") }
+
+/// The first line of the last entry's sign-in, if it has one.
+priv fn Stage.told(t: Stage) -> str {
+    let n = t.s.transcript.entries.len()
+    if n == 0 { return "nothing" }
+    if t.s.transcript.entries[n - 1].body is .Failed { failure } { if failure.sign_in is .Some(sign) { return chord.account.reported("fake", sign.account) ?? "unsaid" } }
+    "nothing"
+}
+
+test "a refused turn waits a second for the account, and is told with it as soon as it is there" {
+    let t = telling()
+    let _ = t.gives(2, "{\"sessionId\":\"s\"}")
+    let _ = t.send("go")
+    assert t.s.account is .Asked
+    let late = Stage { s: t.s.clone(), ms: t.ms }
+    assert t.refuses(3, "-32000", "Sign in") == ""
+    assert t.wait(999) == ""
+    assert t.gives(1, SIGNED_IN) == "over turn-1 failed Sign in"
+    assert t.told() == "fake reports Max."
+    assert late.refuses(3, "-32000", "Sign in") == ""
+    assert late.wait(1000) == "over turn-1 failed Sign in"
+    assert late.told() == "unsaid"
+}
+
+test "a turn that was called off waits for no account, and one that is called off while it waits is over" {
+    let t = telling()
+    let _ = t.gives(2, "{\"sessionId\":\"s\"}")
+    let _ = t.send("go")
+    let late = Stage { s: t.s.clone(), ms: t.ms }
+    let _ = t.want(.Interrupt)
+    assert t.refuses(3, "-32000", "Sign in") == "over turn-1 failed Sign in"
+    let _ = late.refuses(3, "-32000", "Sign in")
+    assert late.want(.Interrupt).ends_with("over turn-1 failed Sign in")
+}
+
+test "an agent's exit is told before the turn that waited for its account, and a start's refusal before the exit" {
+    let t = telling()
+    let start = Stage { s: t.s.clone(), ms: t.ms }
+    let _ = t.gives(2, "{\"sessionId\":\"s\"}")
+    let _ = t.send("go")
+    let _ = t.refuses(3, "-32000", "Sign in")
+    assert t.exits(1, "") == "GONE; over turn-1 failed Sign in"
+    assert t.s.account is .Unanswered
+    assert start.refuses(2, "-32000", "Sign in") == ""
+    assert start.exits(1, "") == "stop; FAILED Sign in"
+}
+
+test "what the agent tells by itself is newer than an answer after it, and heard of any agent" {
+    let t = telling()
+    let _ = t.gives(2, "{\"sessionId\":\"s\"}")
+    let _ = t.pushes("unauthenticated")
+    let _ = t.gives(1, SIGNED_IN)
+    assert chord.account.reported("fake", t.s.account) == .Some("fake reports that no account is signed in.")
+    let quiet = ready()
+    assert quiet.s.account is .Untold
+    let _ = quiet.pushes("authenticated")
+    assert chord.account.reported("fake", quiet.s.account) == .Some("fake reports signed in.")
+}
+
+test "what a refused turn cost is kept when the session is let go or closed while it waits, and nothing else of its end" {
+    for want in [Want.Leave, .Close] {
+        let t = telling()
+        let _ = t.gives(2, "{\"sessionId\":\"s\"}")
+        let _ = t.send("go")
+        let _ = t.update_in("s", "{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":0.25,\"currency\":\"USD\"}}")
+        assert t.refuses(3, "-32000", "Sign in") == ""
+        let kept = ""
+        for act in t.s.step(.Want { want: want.clone() }, t.now()) { if act is .Keep { text } { kept.push(text) } }
+        assert kept.lines().filter({ l => l.contains("\"type\":\"usage\"") && l.contains("\"turnId\":\"turn-1\"") && l.contains("0.25") }).len() == 1
+        assert !kept.contains("\"type\":\"result\"")
+    }
+}

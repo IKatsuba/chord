@@ -1,0 +1,1583 @@
+/// The window over `chord.app.App`: what a person has typed and seen, and what each key and each piece of news
+/// does. Nothing here touches the terminal, a process or a clock.
+namespace chord.ui
+
+/// How long a ctrl+c waits for the second.
+const ARMED_MS: u64 = 2_000
+/// How long the line says that a queued prompt was not taken into the turn.
+const STEER_NOTE_MS: u64 = 3_000
+/// How long the first frame waits for the terminal to say its ground.
+const GROUND_MS: u64 = 100
+
+pub struct Window {
+    pub app: chord.app.App
+    /// The agent in front: of what follows all that is an agent's is its. And what the others have, as far as they have been shown or touched.
+    key: u64 = chord.app.MAIN
+    behind: Vec<Behind> = []
+    /// The folders that paths are shown from. The host resolves their links, which nothing here can.
+    pub bases: chord.words.Bases = .{}
+    /// The `copyOnSelect` setting: the end of a drag copies.
+    pub copies_on_select: bool = true
+    /// The terminal is tmux's, which hands on what is copied.
+    pub is_in_tmux: bool = false
+    /// The person's settings file, none without a home, and as it is shown.
+    pub settings_file: Option<str> = .None
+    pub settings_shown: str = ""
+    /// The changes of it that are not written yet, and how many there have been.
+    keeping: Vec<Keeping> = []
+    keeps: u64 = 0
+    /// Vim mode, where the person has it on.
+    vim: Option<cellkit.Vim> = .None
+    /// NO_COLOR is set.
+    is_plain: bool = false
+    /// The `theme` setting: `auto` goes by the ground.
+    theme: str = "auto"
+    /// Whether the terminal's ground is light by its environment; and the look, once that is settled. Nothing is
+    /// drawn before.
+    guess: Ground = Ground {}
+    look: Option<Look> = .None
+    ground: Ground = Ground {}
+    /// The theme that the look is of.
+    dressed: str = ""
+    /// The open list of themes, which may be out of sight.
+    themes: Option<Themes> = .None
+    /// `/mcp` was asked for, which may be out of sight; the servers of the files, their paths as they are shown.
+    is_mcp: bool = false
+    pub servers: chord.servers.Servers = chord.servers.Servers {}
+    ground_by: u64 = 0
+
+    keys: Keys
+    held: cellkit.Held = cellkit.Held {}
+    heard: Heard = Heard {}
+    /// Something was heard that was typed while the terminal was lent, and nothing after it.
+    has_left: bool = false
+    /// When the last SIGINT came while another program had the terminal.
+    interrupted_at: Option<u64> = .None
+    /// When a ctrl+c no longer waits for the second; 0 when none does.
+    armed_until: u64 = 0
+    /// The list of agents was given the keys, and where it is read by line; how many rows it had in the last frame, and the agent that a second press closes.
+    is_listing: bool = false
+    reading: Option<ByLine> = .None
+    list_limit: u64 = 1
+    /// What runs in the background, and what that was gathered from; whether the list's mark was put on its row.
+    running: Vec<chord.background.Item> = []
+    running_from: Vec<u64> = []
+    is_on_running: bool = false
+    /// The item that it keeps though it has ended; the view of all that while it is open; and the call that the transcript is to go to from there.
+    running_keep: Option<chord.background.ItemRef> = .None
+    background: Option<Backdrop> = .None
+    going: Option<Going> = .None
+    closing: Option<Closing> = .None
+    /// `/exit` was typed.
+    is_leaving: bool = false
+    pub draft: cellkit.Area
+    /// The draft is a command for the shell; its text has no `!`.
+    is_bash: bool = false
+    edits: Vec<(cellkit.Stroke, Edit)>
+    /// The prompts sent, and the walk of Up and Down through them and what was set aside.
+    history: chord.history.History = .{}
+    walk: chord.history.Walk = .{}
+    said: Vec<Said> = []
+    /// Since when the times of the agents count; none while there is none to count.
+    counts_from: Option<u64> = .None
+    /// A note on the status line until the draft is next touched.
+    note: str = ""
+    /// What the keybindings file has wrong, until then too. Nothing else takes it away.
+    keys_failed: str = ""
+    /// How the editor failed, as long as that.
+    editor_failed: str = ""
+    /// Why no image was pasted, as long as that, or where the agent has not started yet until it has.
+    paste_failed: str = ""
+    paste_waits: bool = false
+    /// The agent in front had not started when the window last looked.
+    was_starting: bool = false
+    images: Images = Images {}
+    /// The session whose draft is out in the editor, until what came of it is told; and that the editor is asked for just now.
+    editing: Option<u64> = .None
+    /// What came back from the queue of an agent that was closed since: it stays ahead of what the editor leaves.
+    edit_ahead: str = ""
+    asks_editor: bool = false
+
+    /// The request that `chosen` and `ask_top` are for.
+    ask_id: u64 = 0
+    chosen: u64 = 0
+    ask_top: u64 = 0
+    /// The forms that wait, each as it was left.
+    forms: Vec<Filled> = []
+    /// The same of questions.
+    replies: Vec<Answers> = []
+    /// What was written beside the plan in front, and has not gone with an answer.
+    plan_note: Option<PlanNote> = .None
+    /// What was lit in those that are behind it.
+    lit_behind: Vec<(u64, u64)> = []
+    /// The prompt is in sight: a form or a link that has the keys stands in its place.
+    has_prompt: bool = true
+    /// The request between turns that ctrl+x a gave the keys to.
+    given: u64 = 0
+    /// The form of a task that had the keys in the last frame of its owner's turn: the end of that takes them from it no more than in the Dart app.
+    kept: u64 = 0
+    /// The request that the last frame drew with the keys: only that one hears any.
+    drawn: u64 = 0
+    /// When a request was last answered: what else came in the same read is dropped.
+    answered_at: Option<u64> = .None
+    /// What was typed as text, and whether the last press was, for all that `key` did with it.
+    typed: Typed = Typed {}
+    has_typed: bool = false
+    /// The last press was one for the agents, in their list or to go to the one that waits: never text, however soon it came after some.
+    has_gone: bool = false
+    /// The request that the last frame showed with nothing over it, with the keys or not, and since when it is so.
+    clear_id: u64 = 0
+    clear_from: u64 = 0
+
+    /// The splash covers the window, until the first session is there or has failed, or Esc; it never comes back. And
+    /// since when it has been seen.
+    is_splash: bool = false
+    splash_from: Option<u64> = .None
+
+    /// The marks of what runs, of the entries in sight: since when, and whether the mark itself is in sight; and those that are dim just now.
+    beats: Vec<(str, u64, bool)> = []
+    resting: Vec<str> = []
+    /// When the working line came, by the frame that drew it first.
+    busy_from: Option<u64> = .None
+    transcript: cellkit.List = cellkit.List.new()
+    heading: Heading = Heading {}
+    /// Nothing in the transcript is folded. It stays so for the sessions that follow.
+    is_open: bool = false
+    /// Something came since the view left the transcript's end.
+    has_news: bool = false
+    /// How many of chord's own words there count as new already. As in the Dart app the next that is heard of the agent makes them so.
+    seen_own: u64 = 0
+    seen_changes: u64 = 0
+    /// The prompts of the session that the view has gone to.
+    seen_prompts: u64 = 0
+    ask: Ask = Ask {}
+    /// The shortcuts are open, from `help_top` where they are too high.
+    is_help: bool = false
+    help_top: u64 = 0
+    panel: Panel = Panel {}
+    /// The open picker, which may be out of sight; and the one asked for before the session was there.
+    picker: Option<Picker> = .None
+    asked_picker: Option<Pickable> = .None
+    was_picking: bool = false
+    /// The open list of earlier sessions, which may be out of sight too; the look that is waited for, and how many there were.
+    earlier: Option<EarlierList> = .None
+    looking: Option<u64> = .None
+    /// The two answers of dimcode's notice.
+    answers: cellkit.Choices = cellkit.Choices {}
+    /// The rows that it is given: the transcript's, as the Dart app counts them.
+    notice_room: u64 = 0
+    /// The first of `plates` that goes over the palette.
+    over_palette: u64 = 0
+    looks: u64 = 0
+    /// What the person typed that opening a session elsewhere needs too.
+    pub agent_command: Option<str> = .None
+    pub has_no_mcp: bool = false
+    /// The commands that match the draft, those they are of, and the draft they were looked for with, none where it is no
+    /// name being typed. Put away until the draft's text changes.
+    offers: cellkit.Offers = .{}
+    offered: Vec<chord.commands.Item> = []
+    offers_for: Option<str> = .None
+    /// What stands before the names they are: "" for commands, `new` for agents, all of them in `agents`, `team run` for teams.
+    lead: str = ""
+    pub agents: Vec<chord.commands.Item> = []
+    /// Of what those are made: every agent there is a line for, as chord came up.
+    pub listed: Vec<chord.cli.Listed> = []
+    /// Whether the change that chord asks about is taller than the transcript.
+    is_tall: bool = false
+    /// How many times something was said under `/new`, `/fork` or `/clear`.
+    told: u64 = 0
+    /// What `/team` has under way.
+    teams: Teams = Teams {}
+    /// The forks and the cleared agents that are on their way.
+    forking: Vec<Forking> = []
+    clearing: Vec<Clearing> = []
+    is_put_away: bool = false
+    /// The list of files that the draft asks for, the rows there are for it, and what of it is in sight.
+    files: chord.finding.Finding = .{}
+    files_room: u64 = 0
+    hits: cellkit.Hits = .{}
+    /// The open command palette.
+    seek: Option<Seek> = .None
+    /// The open search of the prompts.
+    search: Option<Searching> = .None
+    /// What is sent leaves the draft as it is: the palette sent it.
+    is_beside: bool = false
+    /// The rows above the blank one over the prompt in the last frame, and the draft's.
+    above: u64 = 0
+    draft_rows: u64 = 0
+    /// What is drawn below the transcript, but for the request.
+    plates: Vec<Plate> = []
+    /// The rule that counts the lines below is there, and how many rows the picker takes.
+    has_rule: bool = false
+    picker_rows: u64 = 0
+    /// What the status line says of the last copy.
+    copied: Option<Copied> = .None
+    /// How long the line says that the draft was not empty, which a block was to go into.
+    held_until: u64 = 0
+    /// How long the line says that a queued prompt was not taken into the turn, and whether the agent takes none at all.
+    steer_until: u64 = 0
+    takes_no_steers: bool = false
+    /// The `[copy]` or `[run]` the button went down on, until it goes up, moves, or that is another.
+    pressed: Option<Pressed> = .None
+    /// The block of code that is picked by key, there or gone.
+    picked: Option<Picked> = .None
+    /// Something came or was done since the last layout.
+    is_stale: bool = true
+    frames: Vec<(u64, u64)> = []
+    /// The window's size in the last frame.
+    cols: u64 = 0
+    rows: u64 = 0
+    /// Where the transcript, the request and the draft's text are drawn.
+    area: ui.tokens.Area = ui.tokens.Area.new(0, 0, 0, 0)
+    ask_y: u64 = 0
+    draft_y: u64 = 0
+    /// The draft's caret, none while it does not have the keys.
+    caret: Option<(u64, u64)> = .None
+}
+
+/// `height` rows of `rows` from `from`, drawn at `(x, y)`. With an `id` its text can be selected.
+struct Plate { id: u64 = 0, rows: cellkit.Rows, x: u64, y: u64, from: u64, height: u64, width: u64 }
+
+/// A window over an app with its one session open. `colorfgbg` is that variable's value, `theme` the setting's.
+pub fn Window.new(move app: chord.app.App, home: Option<str>, is_plain: bool, colorfgbg: str, now: chord.session.Now, theme: str = "auto") -> Window {
+    let bases = chord.words.Bases { folders: [app.sessions[0].spec.cwd.clone()], homes: if home is .Some(home) { [home.clone()] } else { [] } }
+    let w = Window { app: move app, bases: move bases, is_plain, theme: theme.clone(), guess: if named_ground(colorfgbg) is .Some(is_light) { Ground { is_light, told_by: .Variable } } else { Ground {} }, ground_by: now.ms + GROUND_MS, keys: Keys.of(default_keys()), edits: edits(default_keys()), draft: cellkit.Area.new() }
+    w.app.leaves_rows = true
+    w.settle(now)
+    w
+}
+
+/// Takes a keybindings file, and what the status line says of it.
+pub fn Window.rebind(mut w: Window, move file: cellkit.Keymap<Context, u64>, failed: str) {
+    w.edits = edits(file)
+    w.keys = Keys.of(move file)
+    w.keys_failed = failed.clone()
+    // The header names one of them.
+    w.transcript = cellkit.List.new()
+}
+
+/// Goes on from the page before it: what was heard there last counts as heard here.
+pub fn Window.follow(mut w: Window, page: StartPage) { w.heard = page.heard.clone() }
+
+/// Covers the window with the splash while the agent starts.
+pub fn Window.open_splash(mut w: Window) { w.is_splash = true }
+
+/// Says a line for each under the header, before all else.
+pub fn Window.warn(mut w: Window, lines: [str]) { for line in lines { w.said.push(Said { after: 0, kind: .Warned { text: line.clone() } }) } }
+
+/// The time as a session counts it.
+pub fn time(now: cellkit.Now) -> chord.session.Now { chord.session.Now { ms: now.ms, wall: std.num.max(now.wall, 0).to_u64() } }
+
+fn Window.settle_ground(mut w: Window, ground: Ground) {
+    w.ground = ground
+    w.dressed = ground.theme(w.theme)
+    w.look = .Some(Look.of(w.dressed, w.is_plain))
+}
+
+/// The request in front.
+fn Window.asked(w: Window) -> Option<u64> {
+    let i = w.app.sessions[w.here()].in_front()?
+    if has_box(w.app.sessions[w.here()].waits[i]) { .Some(i) } else { .None }
+}
+
+/// Another request is in front from now on, 0 for none: what was lit in it is lit again.
+fn Window.turn_to(mut w: Window, id: u64) {
+    if w.ask_id != 0 { w.lit_behind.push((w.ask_id, w.chosen)) }
+    w.chosen = 0
+    for (of, lit) in w.lit_behind { if of == id { w.chosen = lit } }
+    let left = [each.id for each in w.app.sessions[w.here()].waits if each.id != id]
+    w.lit_behind.retain { each => left.contains(each.0) }
+    w.ask_id = id
+    w.ask_top = 0
+}
+
+/// Lets go of all that is kept by a request's number: another session counts its own from one again, and what the person wrote for one agent
+/// is never another's. When they typed and answered last stays, as that is of their hands.
+fn Window.forget_asked(mut w: Window) {
+    w.forms = []
+    w.replies = []
+    w.plan_note = .None
+    w.lit_behind = []
+    w.ask_id = 0
+    w.chosen = 0
+    w.ask_top = 0
+    w.ask = Ask {}
+    w.given = 0
+    w.kept = 0
+    w.drawn = 0
+    w.clear_id = 0
+    w.clear_from = 0
+}
+
+/// Whether it was asked between turns, or its turn is over and it has not kept the keys.
+fn Window.waits_apart(w: Window, at: chord.session.Wait) -> bool { at.place is .Between { .. } && w.kept != at.id }
+
+/// Whether the request is to be answered now, or waits for ctrl+x a.
+fn Window.gives_keys(w: Window, i: u64) -> bool {
+    let .Some(at) = w.app.sessions[w.here()].waits.get_view(i) else { return false }
+    !w.waits_apart(at) || w.given == at.id
+}
+
+/// Whether a plan is in front, beside which the prompt stays with most of the window's keys.
+fn Window.has_plan_in_front(w: Window) -> bool { if w.asked() is .Some(i) { w.app.sessions[w.here()].waits[i].of is .Plan { .. } } else { false } }
+
+/// Whether the draft keeps its keys beside the plan in front: not while a permission that is to be answered now waits behind it. An input there takes none.
+fn Window.has_draft_beside(w: Window) -> bool {
+    if !w.has_plan_in_front() { return false }
+    for i in 0..w.app.sessions[w.here()].waits.len() { if w.app.sessions[w.here()].waits[i].of is .Permission { return !w.gives_keys(i) } }
+    true
+}
+
+/// The request that hears the keys: it has them, and the person has seen it so.
+fn Window.heard_by(w: Window) -> Option<u64> {
+    if w.is_elsewhere() { return .None }
+    let .Some(i) = w.owed_to() else { return .None }
+    if w.app.sessions[w.here()].waits[i].id == w.drawn { .Some(i) } else { .None }
+}
+
+/// The request that has the keys, seen or not, or will have them as the list of agents or the view of the background gives them back.
+priv fn Window.owed_to(w: Window) -> Option<u64> {
+    let .Some(i) = w.asked() else { return .None }
+    // One that was opened beside a plan has them; any that was there before has given way.
+    if w.search.is_some() && w.app.sessions[w.here()].waits[i].of is .Plan { .. } { return .None }
+    if w.gives_keys(i) { .Some(i) } else { .None }
+}
+
+/// Whether a request hides what lists over the prompt: also while the list of agents or the view of the background has the keys.
+fn Window.is_under_request(w: Window) -> bool { if w.is_elsewhere() { w.owed_to().is_some() } else { w.heard_by().is_some() } }
+
+/// Takes what the terminal sent; true when the window may look different for it.
+pub fn Window.event(mut w: Window, ev: terminal.Event, text: str, now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
+    let is_changed = w.takes(ev, text, now, mut cues)
+    // Before what is to be asked for goes out, and before the next key of the same read.
+    w.look_for_files(now)
+    is_changed
+}
+
+priv fn Window.takes(mut w: Window, ev: terminal.Event, text: str, now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
+    if cues.left.is_none() { w.end_left() }
+    if ev is .Mouse { kind, button, col, row, mods } { return w.point(kind, button, col.to_u64(), row.to_u64(), mods, now, mut cues) }
+    w.is_stale = true
+    match ev {
+        .Background { rgb, .. } => {
+            if w.look.is_some() { return false }
+            let .Some(ground) = rgb else { return false }
+            w.settle_ground(Ground { is_light: is_light(ground), told_by: .Terminal })
+            true
+        },
+        // Asked for last: a terminal that has not told its ground by now never will.
+        .DeviceAttrs => {
+            if w.look.is_some() { return false }
+            w.settle_ground(w.guess)
+            true
+        },
+        .Paste { .. } => {
+            if w.is_dropped(now) { return false }
+            if cues.left.is_some() {
+                w.has_left = true
+                if w.is_kept_off(Struck { is_left: true }, now.ms) { return w.type_left(text) }
+            }
+            let was_shown = w.transcript.is_any() || w.transcript.is_held() || w.picked.is_some()
+            w.let_go()
+            if w.has_notice() || w.is_elsewhere() { return was_shown }
+            if w.seek_paste(text) || w.type_query(text) { return true }
+            // Beside a plan an empty one is the draft's, from the note too.
+            if text.is_empty() && w.has_plan_in_front() {
+                if !w.is_normal() && w.has_draft_beside() { w.paste_image(true) }
+                return was_shown
+            }
+            if w.fill_text(text) {
+                // As if it were typed there: what is pressed right after it on a choice may be more of it.
+                if w.is_on_plan_note() { w.typed.takes(false, now.ms) }
+                return true
+            }
+            // Typed nowhere then, but what was selected is gone from the screen.
+            if w.heard_by().is_some() || w.is_picking() || w.is_searching() { return was_shown }
+            // Normal mode types nothing.
+            if w.is_normal() && w.has_vim() { return was_shown }
+            // What a terminal sends for its own way of pasting when the clipboard holds an image and no text.
+            if text.is_empty() {
+                w.paste_image(true)
+                return was_shown
+            }
+            w.type_in(text)
+            true
+        },
+        .Key { kind, .. } => {
+            if kind == terminal.KEY_RELEASE { return false }
+            w.app.keyed()
+            // Before all else, and the window never hears it.
+            if w.is_splash && is_splash_end(ev) {
+                w.is_splash = false
+                return true
+            }
+            let readings = cellkit.readings(ev, layout_keys)
+            // Also one that is dropped, or typed: held on, it is to answer nothing.
+            let at = cues.left ?? now.ms
+            let is_letter = types(ev)
+            let options: u32 = if w.is_on_plan_note() { 0 } else if w.asked() is .Some(i) { std.num.min(choices(w.app.sessions[w.here()].waits[i]), 9).to_u32() } else { 0 }
+            let press = Struck {
+                is_held: w.heard.hears(readings, kind == terminal.KEY_REPEAT, at),
+                is_left: cues.left.is_some(),
+                is_enter: readings.any({ r => r.stroke == cellkit.Stroke { code: terminal.KEY_ENTER } }),
+                is_ctrl_c: is_ctrl(readings, 'c'),
+                is_digit: is_letter && readings.any({ r => r.stroke.code >= '1' && r.stroke.code <= '9' && r.stroke.code - '1' < options }),
+            }
+            if press.is_left { w.has_left = true }
+            // A digit alone is as good as an answer, and among letters one of them.
+            let is_going = w.typed.is_going(at)
+            if w.is_dropped(now) {
+                if is_letter && (!press.is_digit || is_going) { w.typed.takes(true, at) }
+                return false
+            }
+            if w.is_kept_off(press, now.ms) {
+                if press.is_enter { w.typed.has_fallen = false }
+                if press.is_left {
+                    if is_letter { w.typed.takes(false, at) }
+                    return w.type_left(text_of(ev, readings))
+                }
+                // Not only among text: one that has no option is text by itself, also when it is held off as pressed since before.
+                if is_letter && (!press.is_digit || is_going) { w.typed.takes(true, at) }
+                return false
+            }
+            let is_heard = w.heard_by().is_some()
+            // One alone that finds the request covered was for its options.
+            let is_lost = press.is_digit && is_heard && w.is_covered()
+            w.has_typed = false
+            w.has_gone = false
+            let (was_front, was_listing) = (w.key, w.is_elsewhere())
+            let is_changed = w.key(ev, readings, now, mut cues)
+            // What the list had, or what brought another agent to the front, says nothing of the letters that fell on the box there.
+            let is_of_box = !was_listing && w.key == was_front
+            if is_letter && !w.has_gone && (w.has_typed && !is_lost || is_going) {
+                w.typed.takes(if is_of_box { is_heard && w.filling().is_none() && w.answering().is_none() && !w.is_on_plan_note() } else { w.typed.has_fallen }, at)
+            }
+            if (press.is_enter || w.is_dropped(now)) && is_of_box { w.typed.has_fallen = false }
+            is_changed
+        },
+        _ => false,
+    }
+}
+
+/// Whether a key, or a paste, may do nothing to the request in front, or to the notice. The one place that says so, for every kind of box.
+/// What was typed while another program had the terminal reaches none whatever, drawn or not: the person has not seen then what they would answer.
+/// What no frame has drawn with its keys hears none anyway, by `heard_by`, and what lies under something else has no key of its own, by `moment`.
+///
+/// Where one key allows something, takes a plan or opens a link, Enter and the digits count only if they are not held since before, the request has
+/// been in view for a while, no text was being typed, and the Enter is not that of a text that fell on it (CHD-777). What moves is never kept off,
+/// nor is Esc or what ends a sequence.
+priv fn Window.is_kept_off(w: Window, press: Struck, now: u64) -> bool {
+    // Ctrl+C was for the editor that has ended by it: it clears no draft, and is no first or second press to quit (CHD-778).
+    // So was one that comes a moment after, which who presses it twice means for the editor too: as long as counted from the SIGINT, and
+    // from no press that was kept off.
+    if press.is_ctrl_c { if w.interrupted_at is .Some(at) { if now.saturating_sub(at) < EDITORS_MS { return true } } }
+    if press.is_left { return press.is_ctrl_c || !w.is_elsewhere() && (w.asked().is_some() || w.has_notice()) }
+    let .Some(i) = w.heard_by() else { return false }
+    if w.is_covered() || !w.app.sessions[w.here()].waits[i].is_guarded() { return false }
+    // A note is typed in, and what goes with it is never a yes.
+    if w.is_on_plan_note() { return press.is_enter && (press.is_held || w.clear_id != w.app.sessions[w.here()].waits[i].id || now.saturating_sub(w.clear_from) < VIEW_MS) }
+    is_too_soon(press, w.held, w.typed, if w.clear_id == w.app.sessions[w.here()].waits[i].id { .Some(w.clear_from) } else { .None }, now)
+}
+
+/// Whether something lies over the request in front, which answers nothing then, whichever of the two was there first (CHD-777).
+fn Window.is_covered(w: Window) -> bool { w.is_help || w.is_splash || w.seek.is_some() || w.is_picking() || w.is_completing() || w.files_rows().is_some() }
+
+/// Since when the request in front is in view, for a frame that has laid everything out.
+fn Window.clear(mut w: Window, now: u64) {
+    let id = if w.asked() is .Some(i) && !w.is_covered() { w.app.sessions[w.here()].waits[i].id } else { 0 }
+    if id != w.clear_id {
+        w.clear_id = id
+        w.clear_from = now
+    }
+}
+
+/// Puts text that no box may hear into the draft. Vim's normal mode types nothing.
+priv fn Window.type_left(mut w: Window, text: str) -> bool {
+    if text.is_empty() || w.is_normal() { return false }
+    w.type_in(text)
+    true
+}
+
+/// The next key begins anew: what was typed into another program's window is no first half of anything.
+fn Window.end_left(mut w: Window) {
+    if !w.has_left { return }
+    w.has_left = false
+    w.held.let_go()
+    let .Some(v) = w.vim.take() else { return }
+    v.pending = ""
+    w.vim = .Some(move v)
+}
+
+/// What a press types; a line feed for ctrl+j, as which the terminal gives on an Enter that no program has read.
+priv fn text_of(ev: terminal.Event, readings: [cellkit.Reading]) -> str {
+    if is_ctrl(readings, 'j') { return "\n" }
+    if ev is .Key { code, .. } { if types(ev) { return std.text.from_scalar(code) } }
+    ""
+}
+
+/// Ends the splash once the first session is there or has failed: with that news, so that the next key is the window's
+/// already, drawn or not.
+fn Window.end_splash(mut w: Window) {
+    let .Some(s) = w.app.sessions.get_view(w.here()) else { return }
+    if !(s.phase is .New | .Opening) { w.is_splash = false }
+}
+
+/// Esc, but not with ctrl or alt.
+priv fn is_splash_end(ev: terminal.Event) -> bool { if ev is .Key { code, mods, .. } { code == terminal.KEY_ESCAPE && (mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) == 0 } else { false } }
+
+/// Whether it came in one read with an answer.
+priv fn Window.is_dropped(w: Window, now: chord.session.Now) -> bool { w.answered_at == .Some(now.ms) }
+
+priv fn Window.key(mut w: Window, ev: terminal.Event, readings: [cellkit.Reading], now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
+    if w.seek.is_some() && !w.has_notice() {
+        w.seek_key(ev, readings, now, mut cues)
+        if w.is_leaving { cues.quit = true }
+        return true
+    }
+    if w.has_selected() { w.refit(now) }
+    // The list hears a key before all that stands above it, and what is none of its own does nothing. So does the view of the background.
+    let is_listing = w.is_elsewhere()
+    let is_noted = if w.answering() is .Some(at) { w.replies[at].place() == .Note } else { false }
+    // It does its own work in the middle of a sequence too.
+    if is_ctrl(readings, 'c') {
+        // In the list it copies nothing, as in the Dart app.
+        if w.has_selected() && w.held.keys.is_empty() && !w.hears_query() && !is_listing {
+            w.copy_by_key(now, mut cues)
+            return true
+        }
+        // The end of a search leaves what is selected.
+        if !(w.has_selected() && w.held.keys.is_empty()) { w.let_go() }
+        w.held.let_go()
+        // A note keeps it from the turn, as in the Dart app.
+        if !is_noted { w.interrupt_or_quit(now, mut cues) }
+        return true
+    }
+    let is_holding = !w.held.keys.is_empty()
+    if is_ctrl(readings, 'd') && !is_holding && !is_noted {
+        w.let_go()
+        if w.draft.is_empty() || is_listing { cues.quit = true }
+        return true
+    }
+    let asked = w.heard_by()
+    // What the key before it in the same read has opened hears it already.
+    w.fit_picker()
+    let is_picking = w.is_picking()
+    let is_searching = w.is_searching()
+    let is_query = w.hears_query() && is_for_query(ev, readings)
+    w.fit_offers()
+    w.fit_files()
+    if !is_picking && !is_listing && w.vim_key(ev, readings, now) {
+        w.has_typed = true
+        return true
+    }
+    if is_ctrl(readings, 'w') && !is_listing && w.cuts_behind() { return true }
+    let is_filled_in = types(ev) && w.takes_text()
+    let did = pressed(w.keys.table(w.moment(asked)), mut w.held, readings, asked.is_some() || is_picking || is_searching || is_listing, types(ev), now.ms, is_query, is_filled_in, is_noted)
+    if did is .Free || did is .Act(what) && what != .CloseAgent { w.closing = .None }
+    match did {
+        .Waiting => if !keeps_as_first(ev) && !w.keys.begins_pick(w.held.keys, w.moment(asked)) { w.let_go() },
+        .Dropped => w.let_go(),
+        .Act(.Copy) => w.copy_by_key(now, mut cues),
+        .Act(.PickCode) => {
+            w.clear_selection()
+            w.start_pick(now)
+        },
+        .Act(.CodeUp) => {
+            w.clear_selection()
+            w.move_pick(true, now)
+        },
+        .Act(.CodeDown) => {
+            w.clear_selection()
+            w.move_pick(false, now)
+        },
+        .Act(.CopyCode) => {
+            w.clear_selection()
+            w.copy_pick(now, mut cues)
+        },
+        .Act(.PromptCode) => {
+            w.clear_selection()
+            w.prompt_pick(now)
+        },
+        .Act(.LeaveCode) => w.let_go(),
+        .Act(action) => {
+            if !w.keeps_selection(action) { w.let_go() }
+            if is_picking { if w.has_notice() { w.answer_notice(action, now) } else if w.has_themes() { w.pick_theme(action, now) } else if w.has_teams() { w.pick_team(action, now) } else if w.has_earlier() { w.pick_earlier(action, now) } else if w.has_mcp() && !w.has_picker() { w.leave_mcp(action, now) } else { w.pick(action, now) } } else { w.act(action, if w.is_covered() { .None } else { asked }, now) }
+        },
+        .Free => {
+            w.has_typed = true
+            w.let_go()
+            if is_listing {} else if is_filled_in { if ev is .Key { code, .. } { let _ = w.fill_text(std.text.from_scalar(code)) } } else if is_searching { w.edit_query(ev, is_query) } else if asked.is_none() && !is_picking && (w.earlier.is_none() && w.teams.picker.is_none() || w.above == 0) { w.edit(ev, readings) } else if asked.is_some() && w.has_draft_beside() && !w.is_covered() { w.turn_bash(ev, readings) }
+        },
+    }
+    if w.is_leaving { cues.quit = true }
+    true
+}
+
+/// Copies what is selected and puts it away, but not where it could not be copied.
+priv fn Window.copy_by_key(mut w: Window, now: chord.session.Now, mut cues: cellkit.Cues) {
+    w.picked = .None
+    if w.copy_selected(now, mut cues) { w.clear_selection() }
+}
+
+/// What the keys go by now, `asked` the request that hears them.
+fn Window.moment(w: Window, asked: Option<u64>) -> Moment {
+    let is_listing = w.has_list_keys()
+    let is_viewing = w.has_background_keys()
+    let is_elsewhere = is_listing || is_viewing
+    let has_files = asked.is_none() && !is_elsewhere && w.files.is_there()
+    let is_finding = has_files && w.is_finding()
+    let has_offers = has_files || asked.is_none() && !is_elsewhere && w.has_offers()
+    Moment {
+        // One that something covers has none to give.
+        options: if asked is .Some(i) { .Some(if w.is_covered() { 0 } else { choices(w.app.sessions[w.here()].waits[i]) }) } else { .None },
+        is_input: if asked is .Some(i) { !w.app.sessions[w.here()].waits[i].is_permission() } else { false },
+        is_on_note: w.is_on_plan_note(),
+        form: if w.filling() is .Some(at) { .Some(w.forms[at].form.place()) } else { .None },
+        answers: if w.answering() is .Some(at) { .Some(w.replies[at].place()) } else { .None },
+        is_help: w.is_help,
+        has_offers,
+        is_completing: is_finding || !has_files && has_offers && w.is_completing(),
+        is_finding,
+        has_draft: !w.draft.is_empty(),
+        has_rows: w.draft.height() > 0,
+        picking: if w.is_picking() { .Some(w.picks()) } else { .None },
+        is_seeking: w.seek.is_some() && !w.has_notice(),
+        has_notice: w.has_notice(),
+        is_searching: w.is_searching(),
+        has_selected: w.has_selected(),
+        has_picked: w.picked.is_some(),
+        can_steer: w.picked.is_none() && !has_offers && !is_elsewhere && w.can_steer(asked),
+        is_listing,
+        is_viewing,
+        is_on_running: w.lights_running(),
+        has_list: w.has_list(),
+    }
+}
+
+/// Whether something in the queue can go into the turn, and nothing else has the prompt's keys.
+priv fn Window.can_steer(w: Window, asked: Option<u64>) -> bool {
+    let .Some(s) = w.app.sessions.get_view(w.here()) else { return false }
+    (asked.is_none() || w.has_draft_beside()) && w.search.is_none() && !w.is_picking() && !w.is_due() && !w.is_bash && !w.is_help && !(s.phase is .Closing | .Closed) && !(s.transcript.turn is .Idle) && s.queue.any({ q => q.can_steer() })
+}
+
+/// The draft was touched: what the status line said is read.
+fn Window.touched(mut w: Window) {
+    w.note = ""
+    w.keys_failed = ""
+    w.editor_failed = ""
+    w.paste_failed = ""
+    w.paste_waits = false
+}
+
+priv fn Window.interrupt_or_quit(mut w: Window, now: chord.session.Now, mut cues: cellkit.Cues) {
+    // It stops no turn from there and clears no draft.
+    if w.is_elsewhere() {
+        w.closing = .None
+        return w.quit_by_two(now, mut cues)
+    }
+    // But for a permission it goes with the turn, and the draft stays.
+    if w.heard_by() is .Some(i) { if !w.app.sessions[w.here()].waits[i].is_permission() { return w.want(.Interrupt, now) } }
+    if w.hears_query() { w.end_search() } else if !w.draft.is_empty() {
+        w.walk.leave()
+        w.set_draft("")
+        w.armed_until = 0
+    } else { w.quit_by_two(now, mut cues) }
+}
+
+/// The first press waits for the second, which quits.
+priv fn Window.quit_by_two(mut w: Window, now: chord.session.Now, mut cues: cellkit.Cues) {
+    if w.armed_until > now.ms { cues.quit = true } else {
+        w.armed_until = now.ms + ARMED_MS
+        w.show_help(false)
+        w.note = ""
+    }
+}
+
+/// Whether the open picker is in sight and has the keys. In a window with no row for it the draft has them.
+fn Window.is_picking(w: Window) -> bool { w.above > 0 && (w.has_picker() || w.has_earlier() || w.has_teams() || w.has_themes() || w.has_mcp()) || w.has_notice() }
+
+/// Whether a picker is open, in sight or not: it has the prompt's own keys also where the shortcuts go before it.
+fn Window.has_open_picker(w: Window) -> bool { w.picker.is_some() || w.earlier.is_some() || w.teams.picker.is_some() || w.themes.is_some() || w.has_mcp() }
+
+/// Whether the prompt is behind one, or behind the notice.
+fn Window.is_behind(w: Window) -> bool { w.has_open_picker() || w.is_due() }
+
+/// Whether a picker is open and nothing goes before it, as the shortcuts and a request do.
+priv fn Window.has_picker(w: Window) -> bool { w.picker.is_some() && !w.is_help && w.heard_by().is_none() && w.app.sessions[w.here()].takes_prompts() }
+
+/// How many choices that picker lists, and in how many rows; both 0 where it has no list. For what looks at the window
+/// from outside.
+pub fn Window.listed(w: Window) -> Option<(u64, u64)> {
+    if !w.has_picker() { return .None }
+    if w.picker is .Some(p) { if p.list is .Some(list) { return .Some((list.ids.len(), list.choices.height())) } }
+    .Some((0, 0))
+}
+
+/// Whether commands match the draft and nothing goes before their list; there may be no row for it.
+fn Window.has_offers(w: Window) -> bool {
+    !w.is_put_away && w.search.is_none() && !w.offers.is_empty() && !w.is_splash && !w.is_help && !w.has_notice() && w.picker.is_none() && w.earlier.is_none() && w.teams.picker.is_none() && !w.is_under_request() && !(w.app.sessions[w.here()].phase is .Closing | .Closed)
+}
+
+/// Whether that list is over the prompt and has its keys.
+fn Window.is_completing(w: Window) -> bool { w.offers.height() > 0 && w.has_offers() }
+
+/// The most rows that a list over the prompt may have under its rule.
+fn Window.list_room(w: Window) -> u64 { std.num.min(std.num.max(w.rows / 4, 3), std.num.min(w.above, w.rows).saturating_sub(1)) }
+
+/// Looks for the commands again if the draft or the commands are others, for the next key or for a frame.
+fn Window.fit_offers(mut w: Window) {
+    w.offers.fit(w.list_room())
+    let draft = w.draft.text()
+    let agent = if w.is_bash { Option<str>.None } else { chord.commands.agent_query(draft) }
+    let team = if w.is_bash { Option<chord.commands.TeamQuery>.None } else { chord.commands.team_query(draft) }
+    let query = if w.is_bash { Option<str>.None } else if agent.is_some() { agent.clone() } else if team is .Some(its) { Option.Some(its.name.clone()) } else { chord.commands.query(draft) }
+    let all = if query.is_none() { [] } else if agent.is_some() { w.agents.clone() } else if team is .Some(its) { w.teams.names(its.form) } else { w.app.sessions[w.here()].commands.clone() }
+    let key: Option<str> = if query.is_some() { .Some(draft.clone()) } else { .None }
+    let is_other = key != w.offers_for
+    if is_other { w.is_put_away = false } else if query.is_none() || w.offered == all { return }
+    w.lead = if agent.is_some() { "new" } else if team is .Some(its) { "team ${its.form}" } else { "" }
+    w.offered = move all
+    let offers: Vec<cellkit.Offer> = [cellkit.Offer { name: chord.json.plain(each.name), about: chord.json.plain(each.about) } for each in w.offered]
+    if is_other { w.offers.search(query.clone() ?? "", offers, !w.lead.is_empty()) } else { w.offers.refresh(offers) }
+    w.offers_for = move key
+}
+
+/// Puts the lit name into the draft, with what it is typed after and room for what follows.
+priv fn Window.complete(mut w: Window, item: chord.commands.Item) { w.set_draft("/${if w.lead.is_empty() { "" } else { "${w.lead} " }}${chord.json.plain(item.name)} ") }
+
+/// The lit command, while the list is there.
+fn Window.lit(w: Window) -> Option<chord.commands.Item> { if w.is_completing() { w.offered.get_cloned(w.offers.lit()?) } else { .None } }
+
+priv fn Window.picks(w: Window) -> Picking {
+    if w.has_notice() { return Picking { count: 2, has_effort: false } }
+    if w.has_themes() { return Picking { count: w.themes_listed(), has_effort: false } }
+    if w.has_teams() { return Picking { count: w.teams_listed(), has_effort: false } }
+    if w.has_earlier() { if w.earlier is .Some(list) { return Picking { count: list.count(), has_effort: false, has_scope: true } } }
+    if w.has_mcp() && !w.has_picker() { return Picking { count: 0, has_effort: false } }
+    let count: u64 = if w.picker is .Some(p) { if p.list is .Some(list) { list.ids.len() } else { 0 } } else { 0 }
+    let is_model = if w.picker is .Some(p) { p.kind == .Model } else { false }
+    Picking { count, has_effort: is_model && w.app.sessions[w.here()].offer.efforts().is_some() }
+}
+
+/// Lays the picker out where it is in sight, for the next key or for a frame. Behind something else it forgets which choice is lit, but not
+/// where the window has no row for it.
+/// A sequence begun with it or before it does not go on on the other side, nor one begun over a list that is gone.
+fn Window.fit_picker(mut w: Window) -> Framed {
+    let is_picking = w.is_picking()
+    if std.mem.replace(mut w.was_picking, is_picking) != is_picking { let _ = w.held.let_go() }
+    let notice = w.fit_notice()
+    if w.has_notice() { return notice }
+    if w.themes.is_some() {
+        let out = w.fit_themes()
+        if w.has_themes() { return out }
+    }
+    if w.teams.picker.is_some() {
+        let out = w.fit_teams()
+        if w.has_teams() { return out }
+    }
+    if w.has_earlier() { return w.fit_earlier() }
+    if w.has_mcp() && !w.has_picker() { return w.fit_mcp() }
+    let .Some(p) = w.picker.clone() else { return Framed {} }
+    let out = Framed {}
+    let had_list = p.list.is_some()
+    if is_picking {
+        // Another model is lit where that one is gone, and the line under them tells of it: then once more.
+        for _ in 0..2 {
+            let seen = p.seen.clone()
+            let page = p.page(w.app.sessions[w.here()].spec.agent, w.app.sessions[w.here()].offer, w.keys, std.num.max(w.cols.saturating_sub(4), 1))
+            out = p.framed(page, w.keys, w.look.clone() ?? Look {}, w.cols, w.rows, std.num.min(w.above, w.rows))
+            if p.seen == seen { break }
+        }
+        if had_list && p.list.is_none() { let _ = w.held.let_go() }
+    } else if w.has_picker() { p.fold() } else { p.list = .None }
+    w.picker = .Some(move p)
+    out
+}
+
+fn Window.rank_picker(mut w: Window) {
+    if w.picker is .Some(p) {
+        let next = p.clone()
+        next.rank()
+        w.picker = .Some(move next)
+    }
+}
+
+/// Opens a picker in place of any other. The same one again, which only a window with no row for it lets happen, goes on with its list.
+fn Window.open_picker(mut w: Window, kind: Pickable) {
+    let next = Picker { kind }
+    if w.picker is .Some(p) { if p.kind == kind && p.option.is_none() { next.list = p.list.clone() } }
+    w.picker = .Some(move next)
+}
+
+/// What a key does while a picker has the keys.
+priv fn Window.pick(mut w: Window, action: Action, now: chord.session.Now) {
+    let .Some(p) = w.picker.clone() else { return }
+    let what: cellkit.Choosing = match action {
+        .ChoiceUp => .Up,
+        .ChoiceDown => .Down,
+        .Choose => .Lit,
+        .Pick(n) => .Number(n),
+        .Leave => {
+            w.picker = if p.kind == .Config && p.option.is_some() { .Some(Picker { kind: .Config, from: p.option.clone(), list: p.list.clone() }) } else { .None }
+            return
+        },
+        .LessEffort | .MoreEffort => {
+            if w.app.sessions[w.here()].offer.efforts() is .Some(efforts) {
+                p.adjust(efforts, action == .MoreEffort)
+                p.rank()
+            }
+            w.picker = .Some(move p)
+            return
+        },
+        _ => return w.act(action, .None, now),
+    }
+    let taken = p.choose(what)
+    w.picker = .Some(p.clone())
+    if taken is .Some(id) { w.take(p, id, now) }
+}
+
+/// Takes the choice `id` of a picker, against what the agent offers now. One that is in use already is not asked for.
+priv fn Window.take(mut w: Window, p: Picker, id: str, now: chord.session.Now) {
+    if p.kind == .Config && p.option.is_none() {
+        w.picker = .Some(Picker { kind: .Config, option: .Some(id.clone()), list: p.list.clone() })
+        return
+    }
+    w.picker = .None
+    let offer = w.app.sessions[w.here()].offer.clone()
+    let pick = chord.session.Pick {}
+    match p.kind {
+        .Model => {
+            if offer.models() is .Some(models) { for each in models.available { if pick.model.is_none() && each.id == id && models.current != .Some(id.clone()) { pick.model = .Some(each.clone()) } } }
+            if p.moved is .Some(moved) { if offer.efforts() is .Some(efforts) {
+                if moved.option == efforts.option && moved.value != efforts.current && efforts.available.any({ e => e.value == moved.value }) { pick.effort = .Some(moved.clone()) }
+            } }
+        },
+        .Effort => if offer.efforts() is .Some(efforts) { if id != efforts.current { pick.effort = offer.effort_by_id(id) } },
+        .Config => {
+            for each in offer.settings() {
+                if each.is_main() || p.option != .Some(each.id.clone()) { continue }
+                if each.value != id && each.choices.any({ c => c.value == id }) { w.want(.SetOption { id: each.id.clone(), value: id.clone() }, now) }
+                return
+            }
+            return
+        },
+    }
+    if pick.model.is_some() || pick.effort.is_some() { w.want(.Choose { pick: move pick, command: if p.kind == .Model { "model" } else { "effort" } }, now) }
+}
+
+fn Window.act(mut w: Window, action: Action, asked: Option<u64>, now: chord.session.Now) {
+    if asked is .Some(i) {
+        // From the note it goes as No.
+        if reply_of(action, if w.is_on_plan_note() { KEEP_PLANNING } else { w.chosen }, choices(w.app.sessions[w.here()].waits[i])) is .Some(reply) { return w.answer(i, reply, now) }
+    }
+    match action {
+        .Submit => if !w.accepts_file(true, now) { w.submit(now) },
+        .Newline => {
+            w.draft.newline()
+            w.touched()
+        },
+        // Also the keys that a file gives the walk move the list while it is there.
+        .Older | .Newer | .OfferUp | .OfferDown => {
+            let is_up = action is .Older | .OfferUp
+            if w.is_finding() { w.files.step(is_up) } else if w.is_completing() { w.offers.step(is_up) } else { w.walk_on(is_up) }
+        },
+        .Complete => if w.is_finding() { let _ = w.accepts_file(false, now) } else if w.lit() is .Some(item) { w.complete(item) },
+        // A list without a row is not closed: the key goes to the turn.
+        // Not before a command is stopped, a fault of the Dart app copied.
+        .CloseOffers => if w.is_finding() { w.put_files_away(now) } else if w.is_completing() && w.app.sessions[w.here()].shell.is_none() { w.is_put_away = true } else { w.stop(now) },
+        .Climb(stroke) => { let _ = w.climbs(stroke) },
+        .Cancel => w.stop(now),
+        .Bash => if w.draft.is_empty() { w.enter_bash("") },
+        .Attention => {
+            w.has_gone = true
+            let waiting: u64 = 0
+            if w.asked() is .Some(i) { if !w.gives_keys(i) { waiting = w.app.sessions[w.here()].waits[i].id } }
+            if waiting != 0 {
+                w.given = waiting
+                w.kept = 0
+                w.end_search()
+                w.focus_list(false)
+            } else if w.app.attend() { w.settle(now) } else { w.note = "Nothing waits on you" }
+        },
+        .ListUp | .ListDown | .LeaveList | .CloseAgent => {
+            w.has_gone = true
+            match action { .LeaveList => w.focus_list(false), .CloseAgent => w.close_picked(now), _ => w.step_in_list(action == .ListDown, now) }
+        },
+        .OpenBackground => {
+            w.has_gone = true
+            w.open_background()
+        },
+        .View(key) => {
+            w.has_gone = true
+            w.view_key(key, now)
+        },
+        .ChoiceUp | .ChoiceDown => if asked is .Some(i) {
+            let n = choices(w.app.sessions[w.here()].waits[i])
+            // Past the last, which in a plan is its note, is the list of agents where there is one.
+            let last = if w.app.sessions[w.here()].waits[i].of is .Plan { .. } { n } else { n.saturating_sub(1) }
+            if action == .ChoiceDown && n > 0 && w.chosen == last && w.has_list() { return w.leave_box() }
+            // Those of a plan end in its note and do not go round.
+            if w.app.sessions[w.here()].waits[i].of is .Plan { .. } { w.chosen = if action == .ChoiceUp { w.chosen.saturating_sub(1) } else { std.num.min(w.chosen + 1, n) } } else if n > 0 { w.chosen = next_choice(w.chosen, n, action == .ChoiceUp) }
+        },
+        .PageUp => w.scroll(.Page, true),
+        .PageDown => w.scroll(.Page, false),
+        .LineUp => w.scroll(.Line, true),
+        .LineDown => w.scroll(.Line, false),
+        .Top => w.scroll(.Top, true),
+        .Bottom => w.scroll(.End, false),
+        // Every press that is heard is a change, the repeats of a held key among them, as in the Dart app (Q501).
+        .CycleMode => if w.app.sessions[w.here()].next_mode() is .Some(id) { w.want(.SetMode { id: move id }, now) },
+        .Help => if w.draft.is_empty() { w.show_help(!w.is_help) },
+        .Dismiss => w.show_help(false),
+        .Palette => w.open_palette(now),
+        // From the palette; `Window.key` does the others' work.
+        .PickCode => w.start_pick(now),
+        .Search => w.search_on(),
+        .TakeMatch => w.take_match(now),
+        .LeaveSearch => if w.hears_query() { w.end_search() },
+        .Editor => w.open_editor(),
+        .PasteImage => w.paste_image(false),
+        .Fill(what) => w.fill_in(what, now),
+        .Answer(key) => w.answer_by(key, now),
+        .Note(edit) => if w.answering() is .Some(at) { w.replies[at].edit(edit) } else if w.plan_note.take() is .Some(was) {
+            let n = was
+            n.edit(edit)
+            w.plan_note = .Some(move n)
+        },
+        .Steer => if w.can_steer(asked) { w.want(.Steer, now) },
+        // From the palette the pick and the selection go too.
+        .Verbose => {
+            w.let_go()
+            w.is_open = !w.is_open
+        },
+        // `reply_of` has answered, where there is something to answer; the others wait for their part of the port.
+        .Reject | .Choose | .Pick(_) | .Leave | .Scope | .LessEffort | .MoreEffort | .Seek(_) | .Copy | .CodeUp | .CodeDown | .CopyCode | .PromptCode | .LeaveCode | .Unbuilt => {},
+    }
+}
+
+/// Stops the person's command, else the turn.
+priv fn Window.stop(mut w: Window, now: chord.session.Now) { w.want(if w.app.sessions[w.here()].shell.is_some() { .StopRun } else { .Interrupt }, now) }
+
+/// Opens the shortcuts at their top, or closes them.
+fn Window.show_help(mut w: Window, is_open: bool) {
+    w.is_help = is_open
+    w.help_top = 0
+    w.panel = Panel {}
+}
+
+priv fn Window.answer(mut w: Window, i: u64, reply: Reply, now: chord.session.Now) {
+    let wait = w.app.sessions[w.here()].waits[i].id
+    if w.app.sessions[w.here()].waits[i].of is .Input { input } {
+        let answer: chord.session.Reply = match reply {
+            .Reject => .Cancel,
+            // The last one declines, and there is another only where the link can be opened.
+            .Option(at) => if at + 1 < choices(w.app.sessions[w.here()].waits[i]) { .Accept { content: .None } } else { .Decline },
+        }
+        if input.kind is .Link { url } { if answer is .Accept { .. } { w.app.browse(url) } }
+        return w.reply(wait, move answer, now)
+    }
+    if w.app.sessions[w.here()].waits[i].of is .Plan { plan } {
+        let note = w.plan_note.take() ?? PlanNote { wait }
+        let answer: chord.acp.PlanAnswer = match reply { .Reject => .Kept { note: .None }, .Option(at) => note.answer(plan, at) }
+        w.has_answered(now)
+        return w.want(.AnswerPlan { wait, answer: move answer }, now)
+    }
+    w.has_answered(now)
+    let option: Option<str> = match reply { .Reject => .None, .Option(at) => .Some(w.app.sessions[w.here()].waits[i].options[at].id.clone()) }
+    w.want(.Answer { wait, option: option.clone() }, now)
+}
+
+/// Sends the person's word on a form or a link.
+fn Window.reply(mut w: Window, wait: u64, move reply: chord.session.Reply, now: chord.session.Now) {
+    w.has_answered(now)
+    w.want(.AnswerInput { wait, reply: move reply }, now)
+}
+
+/// The rest of the read is dropped, and the next request hears nothing before a frame shows it.
+priv fn Window.has_answered(mut w: Window, now: chord.session.Now) {
+    w.answered_at = .Some(now.ms)
+    w.drawn = 0
+}
+
+/// Whether the scrolling keys are the shortcuts', which are higher than their place.
+fn Window.pages_shortcuts(w: Window) -> bool { w.is_help && w.panel.band.overflows() }
+
+/// Whether they are the request's, where they are not the shortcuts'.
+fn Window.pages_request(w: Window) -> bool { w.heard_by().is_some() && w.ask.band.overflows() }
+
+/// Moves the shortcuts where they are too high, else the request that has the keys if it overflows, else the transcript.
+priv fn Window.scroll(mut w: Window, by: cellkit.Step, is_up: bool) {
+    if w.pages_shortcuts() {
+        let at = w.panel.band
+        w.panel.band = cellkit.band(at.total, at.room, at.step(by, is_up))
+        w.help_top = w.panel.band.top
+        return
+    }
+    if by == .Page && w.pages_note() {
+        let .Some(n) = w.plan_note.take() else { return }
+        n.page(is_up)
+        w.plan_note = .Some(move n)
+        return
+    }
+    let band = w.ask.band
+    if !w.pages_request() {
+        w.transcript.step(by, is_up)
+        if w.transcript.follows() { w.has_news = false }
+        return
+    }
+    // The next key of the same read goes on from here.
+    w.ask.band = cellkit.band(band.total, band.room, band.step(by, is_up))
+    w.ask_top = w.ask.band.top
+}
+
+/// Whether row `y` is under the list of commands or of files.
+priv fn Window.offers_cover(w: Window, y: u64) -> bool { (if w.files_rows() is .Some((top, height)) { y >= top && y < top + height } else { false }) || w.is_completing() && y < w.above && y + w.offers.height() + 1 >= w.above }
+
+/// Takes the wheel over `at`; true when the window looks different for it. A request that overflows keeps it over its
+/// own rows, with the keys or without, also where it goes no further, and so do the shortcuts. All else is the transcript's,
+/// also what the shortcuts cover.
+pub fn Window.wheel(mut w: Window, at: cellkit.Wheel) -> bool {
+    if w.is_splash || at.x >= w.cols || at.y >= w.rows { return false }
+    w.is_stale = true
+    let is_up = at.rows < 0
+    let rows = at.rows.abs().to_u64()
+    if w.seek_wheel(at.x, at.y, rows, is_up) { return true }
+    if w.files_rows() is .Some((top, _)) { if at.y > top && w.hits.turns_at(at.y - top - 1) { return w.hits.turn(rows, is_up) } }
+    // One that was answered or withdrawn since it was drawn is not there any more.
+    let is_asked = if w.asked() is .Some(i) { w.app.sessions[w.here()].waits[i].id == w.ask.wait } else { false }
+    if w.is_help && w.panel.has_at(at.x, at.y) {
+        let was = w.help_top
+        let band = w.panel.band
+        for _ in 0..std.num.min(rows, band.total) { band = cellkit.band(band.total, band.room, band.step(.Line, is_up)) }
+        w.panel.band = band
+        w.help_top = band.top
+        return band.top != was
+    }
+    if is_asked && !w.panel.covers(at.y) && !w.offers_cover(at.y) && w.ask.has_at(at.x, at.y, w.ask_y) {
+        let band = w.ask.band
+        for _ in 0..std.num.min(rows, band.total) { band = cellkit.band(band.total, band.room, band.step(.Line, is_up)) }
+        let was = std.mem.replace(mut w.ask.band, band)
+        w.ask_top = band.top
+        return band.top != was.top
+    }
+    let was = (w.transcript.follows(), w.transcript.hidden().above)
+    for _ in 0..rows { w.transcript.step(.Line, is_up) }
+    if w.transcript.follows() { w.has_news = false }
+    (w.transcript.follows(), w.transcript.hidden().above) != was
+}
+
+fn Window.submit(mut w: Window, now: chord.session.Now) {
+    let typed = w.draft.text()
+    let at = w.draft.caret()
+    if ends_in_break(typed, at) {
+        // A line feed for the backslash. Not the area's own way of it: the Dart app puts the whole text in anew, so
+        // nothing before it can be undone, and an Enter that does nothing leaves Up and Down the cell they keep to.
+        w.set_draft("${typed[..at - 1]}\n${typed[at..]}")
+        w.draft.place(at)
+        return
+    }
+    if w.app.sessions[w.here()].phase is .Closing | .Closed { return }
+    if w.is_bash {
+        // The one place that starts a command.
+        if chord.host.trimmed(typed).is_empty() || w.app.sessions[w.here()].shell.is_some() { return }
+        w.walk.leave()
+        w.history.record(mut w.walk, chord.history.typed(typed, true))
+        w.is_bash = false
+        w.set_draft("")
+        return w.want(.Run { command: chord.json.as_held(typed) }, now)
+    }
+    // The job is still to be typed after a team's name.
+    if w.lead == RUNS_TEAM { if w.lit() is .Some(item) { return w.complete(item) } }
+    let is_command = command_in(typed, w.lit(), w.lead) is .Some((_, .Some(_)))
+    if !is_command && (chord.host.trimmed(typed).is_empty() || w.is_sending()) { return }
+    if !is_command && !w.app.sessions[w.here()].takes_prompts() { return w.send_refused(typed, now) }
+    // Before the news that it was taken empties the draft. A command is sent in any phase, so a kept draft that it was made of is always used
+    // up; one that is a prompt to an agent that is gone goes and stays kept, a fault of the Dart app copied.
+    if is_command || w.app.sessions[w.here()].phase is .Ready { w.walk.leave() }
+    if !w.sends_files(typed) { w.send(typed, w.lit(), "", now) }
+}
+
+/// The command that a draft is, if it is one, and chord's own by that name. The lit one counts, not what is typed, and has no value; a lit
+/// name is that of the command `lead`.
+priv fn command_in(typed: str, lit: Option<chord.commands.Item>, lead: str) -> Option<(chord.commands.Typed, Option<chord.commands.Command>)> {
+    let said = if lit is .Some(item) { if lead.is_empty() { chord.commands.Typed { name: item.name.clone(), value: "" } } else { chord.commands.typed("/$lead ${item.name}")? } } else { chord.commands.typed(typed)? }
+    let command = chord.commands.command(said)
+    .Some((move said, move command))
+}
+
+/// Sends a draft, or does the command it is. `lit` is what was lit as Enter was pressed on it. `left` is what stays in the prompt, typed while
+/// the files of this one were read: in the Dart app a command that is lit by then runs in this one's place, without a key of the person's (CHD-798).
+fn Window.send(mut w: Window, typed: str, lit: Option<chord.commands.Item>, left: str, now: chord.session.Now) {
+    if w.app.sessions[w.here()].phase is .Closing | .Closed { return }
+    if command_in(typed, lit, w.lead) is .Some((said, .Some(command))) {
+        w.history.record(mut w.walk, said.shown())
+        // The draft's rows but one go to what stands over it.
+        w.above += w.draft_rows.saturating_sub(1)
+        w.draft_rows = 1
+        w.set_draft("")
+        w.renew_vim()
+        return w.run(command, said, now)
+    }
+    let sent = if lit is .Some(item) { "/${item.name}" } else { chord.json.as_held(chord.host.trimmed(typed)) }
+    let text = chord.json.plain(sent)
+    if text.is_empty() { return }
+    if !w.app.sessions[w.here()].takes_prompts() { return w.send_refused(sent, now) }
+    let keys = w.named_images(text)
+    let images = w.sent_images(keys)
+    w.history.record(mut w.walk, text, keys)
+    w.let_images_go(left)
+    w.is_beside = !left.is_empty()
+    w.want(.Send { prompt: chord.session.Prompt { text: move sent, parts: chord.session.Parts { images: move images } } }, now)
+    w.is_beside = false
+}
+
+/// A prompt before the session is there stays where it is. The session is asked all the same, as that takes a number.
+priv fn Window.send_refused(mut w: Window, text: str, now: chord.session.Now) { w.want(.Send { prompt: chord.session.Prompt { text: text.clone() } }, now) }
+
+/// Sends what the palette's row holds, `/NAME`, as if it had been typed. The draft stays, and so does a kept one that it
+/// was made of.
+fn Window.send_beside(mut w: Window, sent: str, now: chord.session.Now) {
+    if w.app.sessions[w.here()].phase is .Closing | .Closed { return }
+    let text = chord.host.trimmed(sent)
+    let was = (w.draft.text(), w.draft.caret())
+    if chord.commands.typed(text) is .Some(said) { if chord.commands.command(said) is .Some(command) {
+        w.history.record(mut w.walk, said.shown())
+        if !was.0.is_empty() {
+            // The Dart app empties the draft and puts it back, by which its commands are looked for anew.
+            w.set_draft("")
+            w.look_for_files(now)
+            w.offers_for = .None
+        }
+        w.renew_vim()
+        w.run(command, said, now)
+        return w.put_back(was)
+    } }
+    // As Enter in the box, it does nothing while a prompt's files are read.
+    if w.is_sending() { return }
+    if !w.app.sessions[w.here()].takes_prompts() { return w.send_refused(text, now) }
+    w.history.record(mut w.walk, chord.json.plain(text))
+    w.let_images_go(was.0)
+    w.is_beside = true
+    w.want(.Send { prompt: chord.session.Prompt { text: move text } }, now)
+    w.is_beside = false
+}
+
+/// The draft as it was, if nothing else has come into it.
+priv fn Window.put_back(mut w: Window, was: (str, u64)) {
+    if was.0.is_empty() || !w.draft.is_empty() { return }
+    w.fill(was.0)
+    w.draft.place(was.1)
+}
+
+/// Does a command of chord's own, which the draft held as `typed`.
+fn Window.run(mut w: Window, command: chord.commands.Command, typed: chord.commands.Typed, now: chord.session.Now) {
+    match command {
+        .Help => {
+            if !w.is_help { w.show_help(true) }
+            return
+        },
+        .Exit => {
+            w.is_leaving = true
+            return
+        },
+        .Resume => return w.open_earlier(),
+        .Theme => return w.open_themes(),
+        .Mcp => {
+            w.is_mcp = true
+            return
+        },
+        .Vim => return w.toggle_vim(),
+        .New { args } => return w.open_new(chord.json.as_held(args), now),
+        .Fork { name } => return w.open_fork(chord.json.as_held(name), now),
+        .Team { args } => return w.open_team(chord.json.as_held(args), now),
+        .Clear => return w.clear_front(now),
+        .Cost => return w.report_cost(now),
+        .Status => return w.report_status(),
+        .Context => return w.report("context", context_report(w.app.sessions[w.here()].spec.agent, w.app.sessions[w.here()].transcript.usage)),
+        .Rename { title } => return w.want(.Rename { title: chord.json.as_held(title) }, now),
+        _ => {},
+    }
+    if !w.app.sessions[w.here()].takes_prompts() {
+        // Before the session is there and after a start that failed: nothing else is said of what is not done (Q503).
+        match command { .Model => w.asked_picker = .Some(.Model), .Config => w.asked_picker = .Some(.Config), _ => {} }
+        if command is .Effort { value } { if value.is_empty() { w.say_effort() } }
+        return
+    }
+    let has_efforts = w.app.sessions[w.here()].offer.efforts().is_some()
+    match command {
+        .Fast => w.want(.ToggleFast, now),
+        .Effort { value } => if !value.is_empty() || !has_efforts { w.want(.SetEffort { value: chord.json.as_held(value), command: chord.json.as_held(typed.shown()[1..]) }, now) } else { w.open_picker(.Effort) },
+        .Model => w.open_picker(.Model),
+        .Config => w.open_picker(.Config),
+        .Help | .Exit | .New { .. } | .Fork { .. } | .Team { .. } | .Resume | .Clear | .Cost | .Context | .Status | .Theme | .Mcp | .Vim | .Rename { .. } => {},
+    }
+}
+
+/// That the agent has no efforts. As every word of a command it is an entry of the transcript, and parts a reply under way.
+priv fn Window.say_effort(mut w: Window) {
+    let text = chord.session.no_effort(w.app.sessions[w.here()].spec.agent, "")
+    w.app.sessions[w.here()].noted("effort-${w.app.sessions[w.here()].transcript.changes}-early", "effort", text, false)
+    w.news()
+}
+
+priv fn Window.want(mut w: Window, move want: chord.session.Want, now: chord.session.Now) {
+    // What is asked of the agent makes them new too; a name is only noted, and a command that is to stop says nothing until it has.
+    if !(want is .Rename { .. } | .StopRun || want is .Interrupt && w.app.sessions[w.here()].transcript.turn is .Idle) { w.hear_own() }
+    let _ = w.app.want(w.number(), move want, now)
+    w.settle(now)
+}
+
+/// Puts a command in the empty draft's place. With none a note stays, as nothing of the draft has changed.
+fn Window.enter_bash(mut w: Window, text: str) {
+    w.is_bash = true
+    let (note, failed, of_editor) = (w.note.clone(), w.keys_failed.clone(), w.editor_failed.clone())
+    let (of_paste, waits) = (w.paste_failed.clone(), w.paste_waits)
+    w.set_draft(text)
+    if text.is_empty() {
+        w.paste_failed = move of_paste
+        w.paste_waits = waits
+        w.note = move note
+        w.keys_failed = move failed
+        w.editor_failed = move of_editor
+    }
+}
+
+fn Window.set_draft(mut w: Window, text: str) {
+    w.draft.set(text)
+    w.touched()
+}
+
+/// Types or pastes. What comes into an empty draft with `!` before it is a command, without that.
+priv fn Window.type_in(mut w: Window, text: str) {
+    if !w.is_bash && w.draft.is_empty() && text.starts_with("!") {
+        // Also where nothing is left: no undo goes back over it. For vim's insert mode, whose typing is one step back, it is an edit all the same,
+        // so what is typed after it cannot be taken back either, as in the Dart app.
+        if text.len() > 1 { w.draft.replace(text, text.len()) }
+        w.enter_bash(text[1..].clone())
+        return
+    }
+    if w.draft.insert(text) { w.touched() }
+}
+
+/// The two keys of the draft that work beside a plan's choices too: into the mode of commands and out of it, while the draft is empty.
+priv fn Window.turn_bash(mut w: Window, ev: terminal.Event, readings: [cellkit.Reading]) {
+    if !w.draft.is_empty() { return }
+    if w.is_bash { if readings.any({ r => leaves_bash(r) }) { w.is_bash = false } } else if ev is .Key { code, .. } { if types(ev) && code == '!' { w.enter_bash("") } }
+}
+
+priv fn leaves_bash(r: cellkit.Reading) -> bool { r.origin == .Typed && r.stroke.code == terminal.KEY_BACKSPACE && (r.stroke.mods & ~terminal.MOD_SHIFT) == 0 }
+
+/// A key of the draft's own. One that is typed on another layout edits nothing by its place.
+priv fn Window.edit(mut w: Window, ev: terminal.Event, readings: [cellkit.Reading]) {
+    let .Key { code, .. } = ev else { return }
+    // With a picker behind the shortcuts no key goes into the mode or out of it.
+    let is_behind = w.is_behind()
+    for r in readings {
+        if r.origin != .Typed { continue }
+        if w.climbs(r.stroke) { return }
+        if w.is_bash && !is_behind && w.draft.is_empty() && leaves_bash(r) {
+            w.is_bash = false
+            return
+        }
+        for (stroke, edit) in w.edits {
+            if stroke != r.stroke { continue }
+            let was = w.draft.caret()
+            let was_empty = w.draft.is_empty()
+            let is_changed = edit.apply(mut w.draft)
+            // What an undo brings into an empty draft enters the mode as typing does.
+            if !w.is_bash && was_empty && !w.is_due() && w.draft.text().starts_with("!") {
+                w.is_bash = true
+                w.set_draft(w.draft.text()[1..].clone())
+                return
+            }
+            if is_changed || w.draft.caret() != was { w.touched() }
+            return
+        }
+    }
+    if !types(ev) || code == '!' && is_behind && !w.is_bash && w.draft.is_empty() { return }
+    let one = ""
+    std.text.push_scalar(mut one, code)
+    w.type_in(one)
+}
+
+/// Up and Down: a row on, and past the first or the last a step of the walk; over a prompt that nobody has edited always
+/// a step. With cmd, or any others but it and shift, they go no row on. A file that takes the walk from them leaves the rows.
+/// False for any other key.
+priv fn Window.climbs(mut w: Window, at: cellkit.Stroke) -> bool {
+    let is_up = at.code == terminal.KEY_UP
+    if !is_up && at.code != terminal.KEY_DOWN || (at.mods & terminal.MOD_SHIFT) != 0 { return false }
+    // The list has its own keys for it, and leaves the draft none.
+    if w.is_completing() || w.is_finding() { return true }
+    let walks = if is_up { w.keys.is_up_older } else { w.keys.is_down_newer }
+    if walks && w.walk.is_free(w.history, w.draft.text(), w.is_bash) {
+        w.walk_on(is_up)
+        return true
+    }
+    if at.mods == 0 {
+        let was = w.draft.caret()
+        // In a window too narrow for the draft every press is a step.
+        let has_row = w.draft.height() > 0 && w.draft.go(if is_up { .Up } else { .Down })
+        if w.draft.caret() != was { w.touched() }
+        if !has_row && walks { w.walk_on(is_up) }
+    } else if walks && (at.mods == terminal.MOD_SUPER || (at.mods & terminal.MOD_SUPER) == 0) && w.draft.is_at_edge(is_up) { w.walk_on(is_up) }
+    true
+}
+
+/// A step of the walk, into the draft: a kept one with its caret, all else with the caret at the end.
+priv fn Window.walk_on(mut w: Window, is_up: bool) {
+    let was = (w.draft.text(), w.draft.caret())
+    let is_aside = !is_up && w.walk.at.is_none()
+    let images = w.named_images(was.0)
+    let step = if is_up { w.walk.older(w.history, was.0, was.1, w.is_bash, images) } else { w.walk.newer(w.history, was.0, was.1, w.is_bash, images) }
+    let .Some(shown) = step else {
+        // Down from an empty prompt, but not where a request has come that no frame has shown yet.
+        if !is_up && w.has_list() && !w.is_behind() && w.owed_to().is_none() { w.focus_list(true) }
+        return
+    }
+    // Set aside it has its own with it.
+    if is_aside { w.images.held = [] }
+    w.hold_again(shown.images)
+    w.is_bash = shown.is_bash
+    w.draft.set(shown.text)
+    // Setting it aside is no edit to the Dart app: a note stays.
+    if !is_aside && (w.draft.text(), w.draft.caret()) != was { w.touched() }
+    // What goes with half a placeholder goes before the caret is placed: `[Image #1]` after a draft of `[Image #10]` reads as a cut.
+    w.look_at_draft()
+    let len = w.draft.text().len()
+    let at = std.num.min(shown.caret ?? len, len)
+    if at != w.draft.caret() {
+        w.draft.place(at)
+        w.touched()
+    }
+    w.stand()
+}
+
+/// Whether a press is text.
+fn types(ev: terminal.Event) -> bool { if ev is .Key { code, mods, key, .. } { (mods & ~terminal.MOD_SHIFT) == 0 && is_text(code, key) } else { false } }
+
+/// Whether a press types its code. The number of an arrow is also that of a private-use character, and only the
+/// character comes without a key.
+fn is_text(code: u32, key: u32) -> bool {
+    if code < 0x20 || code >= 0x7F && code < 0xA0 { return false }
+    key == 0 || code < 0xE000 || code > 0xF8FF
+}
+
+/// Takes what the thread told; true when chord is to leave.
+pub fn Window.hear(mut w: Window, batch: Vec<chord.host.FromIo>, now: chord.session.Now) -> bool {
+    let is_over = false
+    w.is_stale = true
+    // The agents' lines come first in a batch, whenever they were read.
+    if batch.any({ told => told is .Leaving | .Failed }) { w.app.hush() }
+    for told in batch {
+        if told is .Leaving | .Failed {
+            // Here and not after the batch: the agents are ending already, and nothing that comes of that is for a record.
+            is_over = true
+            w.close(now)
+        }
+        if is_over {
+            w.app.heard(told.clone(), now)
+            continue
+        }
+        if told is .Stuck { proc, why, .. } { if w.agent_with(proc) is .Some(key) { w.say_to(key, .Noted { text: "The agent did not end: ${chord.json.as_held(why)}", has_failed: true }) } }
+        // Not of an agent that was let go and is only ending.
+        let from: Option<u64> = match told { .Lines { proc, .. } => .Some(proc), .Closed { proc, .. } => .Some(proc), .Gone { proc, .. } => .Some(proc), _ => .None }
+        if from is .Some(proc) { if w.agent_with(proc) is .Some(key) { w.hear_own_of(key) } }
+        // As large as they are nobody else gets a copy.
+        if told is .Pasted { .. } | .Images { .. } {
+            w.hear_images(told, now)
+            continue
+        }
+        if told is .Interrupted { at } { w.interrupted_at = .Some(at) }
+        w.app.heard(told.clone(), now)
+        // At once, as the next call may ask for a name that a row still has.
+        w.follow_closed(now)
+        w.hear_finder(told, now)
+        w.hear_earlier(told, now)
+        w.hear_kept(told)
+        w.take_changes()
+    }
+    if is_over { return true }
+    w.rank_picker()
+    w.settle(now)
+    w.look_for_files(now)
+    false
+}
+
+fn Window.hear_own(mut w: Window) {
+    let own = w.app.sessions[w.here()].transcript.own
+    if own != w.seen_own { w.news() }
+    w.seen_own = own
+}
+
+/// Something came to the transcript.
+fn Window.news(mut w: Window) { if !w.transcript.follows() { w.has_news = true } }
+
+/// Does what the sessions' news calls for.
+fn Window.settle(mut w: Window, now: chord.session.Now) {
+    // Before another comes to the front: what is let go of is of the agent that is there still.
+    w.follow_clears()
+    w.turn(now)
+    w.end_splash()
+    // Only of the one in front, as it starts there: what is said of one that is behind stays till a draft is touched.
+    let is_starting = w.is_starting()
+    if w.paste_waits && w.was_starting && !is_starting { w.say_paste("") }
+    w.was_starting = is_starting
+    if w.asked_picker is .Some(kind) { if w.app.sessions[w.here()].takes_prompts() {
+        w.asked_picker = .None
+        w.open_picker(kind)
+    } }
+    // Never a list that runs things over a request that has the keys; nor does it come back after it.
+    if w.seek.is_some() { if w.asked() is .Some(i) { if w.gives_keys(i) { w.close_palette() } } }
+    if w.search.is_some() { if w.asked() is .Some(i) { if w.gives_keys(i) && !(w.has_draft_beside() && w.app.sessions[w.here()].waits[i].id == w.ask_id) {
+        w.end_search()
+        let _ = w.held.let_go()
+    } } }
+    if w.app.sessions[w.here()].prompts != w.seen_prompts {
+        w.seen_prompts = w.app.sessions[w.here()].prompts
+        w.seen_changes = w.app.sessions[w.here()].transcript.heard_changes()
+        w.transcript.step(.End, false)
+        w.has_news = false
+        w.seen_own = w.app.sessions[w.here()].transcript.own
+    }
+    let started: Vec<(u64, Option<(str, str)>)> = []
+    for heard in std.mem.replace(mut w.app.news, []) {
+        if heard.news is .Gone { words } { w.lost_stop(heard.session, words) }
+        if heard.news is .Ready { started.push((heard.session, .None)) }
+        if heard.news is .Failed { why, said, .. } { started.push((heard.session, .Some((why.clone(), said.clone())))) }
+        // One that was let go says nothing more.
+        if heard.session != w.number() {
+            w.settle_behind(heard.session, heard.news, now)
+            continue
+        }
+        match heard.news {
+            .Failed { .. } => if w.no_start(w.here(), heard.news) is .Some(said) {
+                w.said.push(move said)
+                w.news()
+            },
+            // One that was sent beside an empty draft leaves nothing of a command half typed either.
+            .Taken { .. } => {
+                if !w.is_beside {
+                    // Taken out already while its files were read, it goes without a word on what the status line says.
+                    if !w.draft.is_empty() { w.touched() }
+                    w.draft.set("")
+                }
+                if w.draft.is_empty() { w.renew_vim() }
+            },
+            .GivenBack { prompts } => w.take_back(prompts),
+            .Ready => {
+                w.let_go()
+                w.copied = .None
+                w.held_until = 0
+            },
+            .NotSteered { is_refused } => {
+                w.steer_until = now.ms + STEER_NOTE_MS
+                w.takes_no_steers = !is_refused
+            },
+            .Asked { wait } => w.turn_down(heard.session, wait, now),
+            // The state they tell of is drawn as it is.
+            .Gone { .. } | .Noted { .. } | .NotTaken { .. } | .Went { .. } | .TurnOver { .. } | .Up { .. } | .Closed => {},
+            // A person is there.
+            .Decided { .. } | .Skipped { .. } | .Relayed { .. } | .NotStarted { .. } | .Passed { .. } | .Picked { .. } | .MonitorStarted { .. } | .MonitorRefused { .. } => {},
+        }
+    }
+    // Last, as one may bring another agent to the front.
+    for (session, failed) in started { w.hear_start(session, failed, now) }
+    w.end_forks()
+    w.hear_teams(now)
+}
+
+/// What is said under the header of an agent that did not start.
+fn Window.no_start(w: Window, at: u64, news: chord.session.News) -> Option<Said> {
+    let .Failed { why, words, way, sign_in, .. } = news else { return .None }
+    .Some(Said { after: 0, kind: .NoStart { why: why.clone(), pinned: w.app.pinned_at(at), words: words.clone(), way: way.clone(), sign_in: sign_in.clone() } })
+}
+
+/// A request that the window has no box for is cancelled, and never taken.
+fn Window.turn_down(mut w: Window, number: u64, wait: u64, now: chord.session.Now) {
+    let of: chord.session.Asking = .Permission
+    let .Some(s) = w.app.session(number) else { return }
+    for each in s.waits { if each.id == wait && !has_box(each) { of = each.of.clone() } }
+    match of {
+        .Input { .. } => { let _ = w.app.want(number, .AnswerInput { wait, reply: .Cancel }, now) },
+        .Permission | .Form | .Plan { .. } => {},
+    }
+}
+
+/// Puts what comes back of the queue into the draft, ahead of what is there.
+fn Window.take_back(mut w: Window, prompts: Vec<chord.session.Queued>) {
+    w.hold(own_images(prompts))
+    // It takes the mode of the draft that is there, a fault of the Dart app copied.
+    w.fill(given_back(prompts, w.draft.text()))
+}
+
+/// What the person sent of these, ahead of the draft.
+fn given_back(prompts: [chord.session.Queued], draft: str) -> str {
+    let parts: Vec<str> = []
+    for each in prompts { if each.prompt.from.is_none() && !each.prompt.text.is_empty() { parts.push(chord.json.plain(each.prompt.text)) } }
+    if !draft.is_empty() { parts.push(draft.clone()) }
+    std.text.join(parts, "\n")
+}
+
+/// One text ahead of another, as prompts that come back stand ahead of a draft.
+fn ahead_of(ahead: str, text: str) -> str { if ahead.is_empty() { text.clone() } else if text.is_empty() { ahead.clone() } else { "$ahead\n$text" } }
+
+/// Puts a text in the draft's place. As with typing, one that comes into an empty draft with `!` before it is a command.
+priv fn Window.fill(mut w: Window, text: str) {
+    if !w.is_bash && w.draft.is_empty() && text.starts_with("!") {
+        w.is_bash = true
+        w.set_draft(text[1..].clone())
+        // A command stands on its last character in normal mode; a prompt has the caret behind it until the next key, as in the Dart app.
+        return w.stand()
+    }
+    w.set_draft(text)
+}
+
+/// Everything closes, for good.
+pub fn Window.close(mut w: Window, now: chord.session.Now) {
+    w.end_search()
+    w.app.close(now)
+}
+
+/// Does what has come due; true when the window may look different for it.
+pub fn Window.due(mut w: Window, now: chord.session.Now) -> bool {
+    if w.look.is_none() && now.ms >= w.ground_by { w.settle_ground(w.guess) }
+    if !w.held.keys.is_empty() { w.held.expire(now.ms) }
+    if w.armed_until != 0 && now.ms >= w.armed_until { w.armed_until = 0 }
+    if w.closing is .Some(c) { if now.ms >= c.until { w.closing = .None } }
+    if w.held_until != 0 && now.ms >= w.held_until { w.held_until = 0 }
+    if w.steer_until != 0 && now.ms >= w.steer_until { w.steer_until = 0 }
+    if w.copied is .Some(c) { if c.until is .Some(until) { if now.ms >= until { w.copied = .None } } }
+    w.is_stale = true
+    w.app.due(now)
+    w.files.due(now.ms)
+    w.settle(now)
+    w.look_for_files(now)
+    true
+}
+
+/// In how many ms the window or a session next has something to do by itself; none while nothing moves.
+pub fn Window.wake(w: Window, now: chord.session.Now) -> Option<u64> {
+    // What a layout asks for goes out with the next turn of the loop.
+    if !w.app.finds.is_empty() { return .Some(0) }
+    let least = w.app.wake(now)
+    if w.app.limits_wake(now) is .Some(in_ms) { least = .Some(std.num.min(in_ms, least ?? in_ms)) }
+    if w.files.wake() is .Some(at) { least = sooner(least, at.saturating_sub(now.ms)) }
+    if w.look.is_none() { least = sooner(least, w.ground_by.saturating_sub(now.ms)) }
+    if !w.held.keys.is_empty() { least = sooner(least, w.held.until.saturating_sub(now.ms)) }
+    if w.armed_until != 0 { least = sooner(least, w.armed_until.saturating_sub(now.ms)) }
+    if w.closing is .Some(c) { least = sooner(least, c.until.saturating_sub(now.ms)) }
+    if w.held_until != 0 { least = sooner(least, w.held_until.saturating_sub(now.ms)) }
+    if w.steer_until != 0 { least = sooner(least, w.steer_until.saturating_sub(now.ms)) }
+    if w.copied is .Some(c) { if c.until is .Some(until) { least = sooner(least, until.saturating_sub(now.ms)) } }
+    if w.is_splash { if w.splash_from is .Some(at) { least = sooner(least, drift_wake(now.ms.saturating_sub(at))) } }
+    if w.busy(now) is .Some(line) {
+        least = sooner(least, line.next)
+        if w.busy_from is .Some(at) { least = sooner(least, MARK_MS - now.ms.saturating_sub(at) % MARK_MS) }
+    }
+    if w.counts_from is .Some(at) { least = sooner(least, 1000 - now.ms.saturating_sub(at) % 1000) }
+    if w.asked() is .Some(i) { if time_left(w.app.sessions[w.here()].waits[i], now.ms) is .Some(left) { if next_second(left) is .Some(ms) { least = sooner(least, ms) } } }
+    for each in w.beats { if each.2 { least = sooner(least, BEAT_MS - now.ms.saturating_sub(each.1) % BEAT_MS) } }
+    least
+}
+
+priv fn sooner(least: Option<u64>, ms: u64) -> Option<u64> { .Some(std.num.min(least ?? ms, ms)) }

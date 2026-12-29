@@ -1,0 +1,23 @@
+namespace chord.ui
+
+test "a failed start: a draft survives the exit, a narrow frame and repeated Enter with a cut stderr tail" {
+    let h = opening(120, 40)
+    h.w.open_splash()
+    h.frame()
+    h.pastes("界e\u{301}👩🏿‍💻")
+    let log = chord.host.Listener {}
+    log.add(std.bytes.of_str("forgotten\n\n  \nfirst\nsecond\nthird\nfourth\nfifth\n"))
+    log.add(std.bytes.of_str("last without newline"))
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 0 }, words: log.words() }])
+    assert h.shows("it exited with code 0 before answering initialize.")
+    assert h.shows("… +1 line\n        first") && !h.shows("forgotten")
+    h.a.resize(15, 8)
+    h.reads("\r")
+    h.a.resize(80, 24)
+    h.pass(750)
+    h.reads("\r")
+    assert h.prompts().is_empty() && h.draft() == "界e\u{301}👩🏿‍💻"
+    assert h.shows("… +1 line\n        first") && h.shows("        last without newline")
+    h.reads("\u{3}\u{4}")
+    assert h.has_quit
+}

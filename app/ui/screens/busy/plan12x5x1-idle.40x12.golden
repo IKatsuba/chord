@@ -1,0 +1,25 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › plan:12.5.1 hold
+   ⎿  Interrupted by user
+
+  Plan · 5 of 12 done
+  ⎿  … 5 done
+     ◐ Test that too
+     … +6 more
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 - - dim
+1:3-4 - - dim
+1:6-25 #ff6b80
+3:2-21 - - dim
+4:2-13 - - dim
+6:5-14 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

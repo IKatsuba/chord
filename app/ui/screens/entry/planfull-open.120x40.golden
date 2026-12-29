@@ -1,0 +1,85 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › put:cursor say
+
+ ⏺ Plan(Route updates by session)
+   ⎿  Waiting…
+      Split the session routing out of the connection.
+
+      Route updates by session
+
+      1. Read src/acp/connection.ts.
+      2. Move the routing into src/session/session.ts.
+      3. Run the tests.
+
+      Move
+      ◐ Move the routing
+      ☐ Run the tests
+
+      Todos
+      ☒ Read the connection
+      ◐ Move the routing
+      ☐ Run the tests
+      ☐ Left out
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                                                         │
+│                                                                                                                      │
+│ fake has a plan. Do you want to proceed?                                                                             │
+│ ❯ 1. Yes, accept the plan                                                                                            │
+│   2. No, keep planning                                                                                               │
+│                                                                                                                      │
+│   Note  Tell fake what to change, sent with 2 (optional)                                                             │
+│                                                                                                                      │
+│ Enter to pick · 1–2 · ↑↓ to move · Esc to keep planning                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                               Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+3:1-2 - - dim
+3:3-7 - - bold
+4:3-14 - - dim
+7:6-11 - - bold+underline
+7:11-12 - - underline
+7:12-19 - - bold+underline
+7:19-20 - - underline
+7:20-22 - - bold+underline
+7:22-23 - - underline
+7:23-30 - - bold+underline
+9:6-8 - - dim
+10:6-8 - - dim
+11:6-8 - - dim
+21:6-16 - - dim+strike
+23:1-2 #d2ffe4
+23:2-4 #0a7470
+23:5-41 #47e7a5
+23:42-46 - - dim
+24:0-120 #b1b9f9
+25:0-1 #b1b9f9
+25:2-14 #b1b9f9 - bold
+25:119-120 #b1b9f9
+26:0-120 #b1b9f9
+27:0-1 #b1b9f9
+27:119-120 #b1b9f9
+28:0-120 #b1b9f9
+29:0-1 #b1b9f9
+29:119-120 #b1b9f9
+30:0-120 #b1b9f9
+31:0-1 #b1b9f9
+31:10-58 - - dim
+31:119-120 #b1b9f9
+32:0-120 #b1b9f9
+33:0-1 #b1b9f9
+33:2-57 - - dim
+33:119-120 #b1b9f9
+34:0-120 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

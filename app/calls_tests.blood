@@ -1,0 +1,539 @@
+// What the tools do that open agents and tell of them. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+const CHOICES: str = r#"[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"opus","options":[{"value":"opus","name":"Opus"},{"value":"sonnet","name":"Sonnet"}]},{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]"#
+
+priv fn choosing(id: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$id\",\"configOptions\":$CHOICES}}" }
+
+/// Main calls a tool: its answers so far, each once, as `ASK JSON`.
+fn App.calls(mut a: App, ask: u64, call: chord.serving.Call, launch: u64 = 1) -> str {
+    a.heard(.Called { ask, launch, role: .Main, call: call.clone(), input: "{}" }, AT)
+    a.served_now()
+}
+
+fn App.served_now(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.callers.out, []) { if each is .Served { ask, value } { all.push("$ask ${value.json()}") } }
+    std.text.join(all, "; ")
+}
+
+fn opens_agent(agent: str, name: str = "ann", model: str = "", effort: str = "") -> chord.serving.Call {
+    .OpenAgent { job: chord.serving.Job { agent: agent.clone(), prompt: "Look", name: .Some(name.clone()), model: if model.is_empty() { .None } else { .Some(model.clone()) }, effort: if effort.is_empty() { .None } else { .Some(effort.clone()) } } }
+}
+
+/// The agent of `proc` comes up as the session `s`, with the models and efforts of `CHOICES`.
+fn App.up(mut a: App, proc: u64, session: str = "s") -> str { a.says(proc, [OVER_HTTP, choosing(session)]) }
+
+/// Main of `runtime` is up, in a window with a server.
+priv fn caller(runtime: str = "fake") -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of(runtime, .Off)
+    let starts = chord.cli.scripted("agent")
+    starts.invoked.agent = runtime.clone()
+    a.starts = .Some(move starts)
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    a.seed = 7
+    let spec = spec("agent")
+    spec.agent = runtime.clone()
+    let _ = a.open(move spec, AT)
+    let _ = a.up(1)
+    let _ = a.served_now()
+    a.out.clear()
+    a.records.clear()
+    a
+}
+
+fn App.id_at(a: App, i: u64) -> str { if a.teller.roster.agents[i].child is .Some(child) { child.id.clone() } else { "" } }
+
+priv fn App.started(a: App) -> Vec<str> { [std.text.join(program.argv, "|") for each in a.out if each is .Start { program, .. }] }
+
+/// The end of a program that was asked to stop, or went.
+fn App.went(mut a: App, proc: u64) { a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT) }
+
+test "calls: every name that chord knows starts --agent-command and nothing else, by open_agent and by list_agents, and nothing at all without it" {
+    let known: Vec<str> = [each.name.clone() for each in chord.agents.known()]
+    known.push("mine")
+    assert known.len() == 37
+    for name in known {
+        let runtime = if name == "mine" { "codex" } else { "mine" }
+        for by_list in [false, true] {
+            let call: chord.serving.Call = if by_list { .ListAgents { agent: .Some(name.clone()) } } else { opens_agent(name) }
+            // Main's own runtime is started again as a child, and read of main itself.
+            let is_main = name == "mine"
+            let a = caller(if is_main { "mine" } else { runtime })
+            let said = a.calls(1, call)
+            if by_list && is_main { assert a.started().is_empty() && said.contains("\"opus\"") } else { assert a.started() == ["agent"] && a.sessions.len() == 2 && a.sessions[1].spec.agent == name }
+            let bare = caller(if is_main { "mine" } else { runtime })
+            let starts = chord.cli.scripted("agent")
+            starts.invoked.agent = if is_main { "mine" } else { runtime.clone() }
+            starts.given = chord.cli.Given {}
+            bare.starts = .Some(move starts)
+            let refused = bare.calls(1, call)
+            assert bare.started().is_empty() && bare.sessions.len() == 1 && bare.teller.roster.agents.len() == 1 && bare.readings.is_empty() && bare.pending.is_empty()
+            if !(by_list && is_main) { assert refused.contains(chord.json.encoded(chord.cli.fake_refusal(name)).trim()[1..20]) }
+        }
+    }
+}
+
+test "calls: open_agent opens one behind main, which begins with the message once it is there, and is in main's record" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.out.clear()
+    let said = a.calls(4, opens_agent("codex", "ann", "sonnet"))
+    let id = a.id_at(1)
+    assert id.len() == 8 && said == "4 {\"id\":\"$id\",\"name\":\"ann\",\"agent\":\"codex\",\"model\":\"sonnet\"}"
+    assert a.front() == MAIN && a.sessions[1].transcript.entries.is_empty() && a.owners[1].early.len() == 1
+    // It takes the model at once, and has its message only then.
+    let sent = a.up(2)
+    assert sent.contains("2 < session/set_config_option") && !sent.contains("session/prompt")
+    assert a.sessions[1].transcript.entries.is_empty()
+    let took = a.says(2, ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"configOptions\":${CHOICES.replace("\"currentValue\":\"opus\"", "\"currentValue\":\"sonnet\"")}}}"])
+    assert took.contains("2 < session/prompt")
+    let .User { prompt } = a.sessions[1].transcript.entries[0].body.clone() else { return assert false }
+    assert prompt.text == "Look" && prompt.from == .Some(chord.transcript.main_sender()) && a.owners[1].early.is_empty()
+    assert a.records.any({ each => each is .Append { session: 1, text } && text.contains("\"type\":\"served\"") && text.contains("\"id\":\"$id\"") })
+}
+
+test "calls: a name is numbered where it is taken, and open_agent is refused by the first that holds" {
+    let a = caller()
+    for (asked, name) in [("ann", "ann"), (" ann ", "ann 2"), ("main", "main 2"), ("", "codex")] { assert a.calls(1, opens_agent("codex", asked)).contains("\"name\":\"$name\"") }
+    let names = std.text.join(chord.cli.scripted("agent").names(), ", ")
+    let bad: [(chord.serving.Call, str); 4] = [
+        (opens_agent("nobody", "a\"b"), "An agent name must not contain the character \""),
+        (opens_agent("nobody", "ann", "x"), "No agent named nobody; chord knows $names"),
+        (opens_agent("fake", "ann", "x"), "fake offers no model x; it offers opus, sonnet"),
+        (opens_agent("fake", "ann", "opus"), ""),
+    ]
+    for (call, why) in bad {
+        let there = a.sessions.len()
+        let said = a.calls(2, call)
+        if why.is_empty() { assert said.contains("\"name\":\"ann 3\"") } else { assert said == "2 {\"error\":${chord.json.encoded(why)}}" && a.sessions.len() == there }
+    }
+    for _ in 0..3u64 { let _ = a.calls(3, opens_agent("codex")) }
+    assert a.teller.roster.agents.len() == 9
+    // The model is looked at before the room.
+    assert a.calls(4, opens_agent("fake", "ann", "x")).contains("offers no model") && a.calls(5, opens_agent("codex")) == "5 {\"error\":\"This session has 8 agents open; close_agent one first\"}"
+    // What was refused is said in main's transcript too.
+    assert a.sessions.len() == 9
+}
+
+test "calls: with an effort the answer waits for the start, and says which effort it is on and why" {
+    // Taken, not offered, and one that never comes up.
+    let a = caller()
+    assert a.calls(1, opens_agent("codex", "ann", "", "high")) == "" && a.calls(2, opens_agent("gemini", "bob", "", "utmost")) == "" && a.calls(3, opens_agent("claude", "cy", "", "low")) == ""
+    let _ = a.up(2)
+    assert a.served_now() == "1 {\"id\":\"${a.id_at(1)}\",\"name\":\"ann\",\"agent\":\"codex\",\"effort\":\"high\"}"
+    let sent = a.up(3)
+    assert a.served_now().ends_with("\"name\":\"bob\",\"agent\":\"gemini\",\"effort\":\"high\",\"note\":\"Could not start on utmost effort, asked by open_agent: the agent offers low, high\"}") && sent.contains("3 < session/prompt")
+    // The refusal stands before the message.
+    assert a.sessions[2].transcript.entries.len() == 2 && a.sessions[2].transcript.entries[1].body is .User { .. }
+    a.went(4)
+    assert a.served_now().ends_with("\"name\":\"cy\",\"agent\":\"claude\"}") && a.pending.is_empty() && a.owners[3].early.is_empty()
+    // Closed by the person it ends the wait, and cleared it does not; what it was to begin with goes with the session.
+    assert a.calls(4, opens_agent("codex", "di", "", "low")) == "" && a.calls(5, opens_agent("codex", "ed", "", "high")) == ""
+    a.close_beside(a.teller.roster.agents[4].key, AT)
+    assert a.served_now().ends_with("\"name\":\"di\",\"agent\":\"codex\"}")
+    a.clear(a.teller.roster.agents[4].key, AT)
+    // The start of its fresh session is what the one that was cleared waits for.
+    assert a.served_now() == "" && a.pending.len() == 1
+    let proc = a.made
+    // Main, whose cy did not start, has one of its own.
+    assert !a.up(proc).contains("$proc < session/prompt")
+    assert a.served_now().contains("\"name\":\"ed\",\"agent\":\"codex\",\"effort\":\"high\"}") && a.pending.is_empty()
+}
+
+test "calls: a model that was asked for and is not there fails the start, and is no agent's of the settings" {
+    let a = caller()
+    assert a.calls(1, opens_agent("claude", "ann", "nothere")).contains("\"model\":\"nothere\"}")
+    let sent = a.up(2)
+    assert sent.contains("stop 2") && !sent.contains("2 < session/prompt")
+    // Main hears of it at once.
+    assert sent.contains("1 < session/prompt")
+    a.went(2)
+    let s = a.sessions[1]
+    assert s.phase is .Failed { why, .. } && why == "Bad state: Could not start on nothere, asked by open_agent: the agent offers opus, sonnet"
+    assert s.model.is_none() && s.transcript.entries.is_empty() && a.owners[1].early.is_empty()
+    // The window knows by now what claude offers.
+    assert a.calls(2, opens_agent("claude", "ann", "nothere")) == "2 {\"error\":\"claude offers no model nothere; it offers opus, sonnet\"}"
+}
+
+test "calls: list_agents names all, and reads the one that is named, once for all who ask" {
+    let a = caller()
+    let all = a.calls(1, .ListAgents { agent: .None })
+    // Main is open: its own is known.
+    assert all.starts_with("1 {\"agents\":[{\"name\":\"fake\",\"models\":[{\"id\":\"opus\",\"name\":\"Opus\",\"efforts\":[") && all.contains("{\"name\":\"codex\",\"note\":\"models and modes not read yet;") && a.started().is_empty()
+    assert a.calls(2, .ListAgents { agent: .Some("nobody") }).contains("chord knows no runtime named nobody")
+    assert a.calls(3, .ListAgents { agent: .Some("codex") }) == "" && a.calls(4, .ListAgents { agent: .Some("codex") }) == "" && a.started().len() == 1
+    assert a.teller.roster.agents.len() == 1
+    let _ = a.up(2)
+    let said = a.served_now().split("; ")
+    assert said.len() == 2 && said[0].starts_with("3 {\"agents\":[{\"name\":\"codex\",\"models\":[") && said[1].starts_with("4 ") && said[0][2..] == said[1][2..]
+    // It is known from then on.
+    assert a.calls(5, .ListAgents { agent: .Some("codex") }).starts_with("5 {\"agents\":[{\"name\":\"codex\",\"models\"") && a.made == 2 && a.offered.is_empty()
+}
+
+test "calls: why a runtime could not be read is no error, and it is read anew the next time" {
+    let a = caller()
+    let read: chord.serving.Call = .ListAgents { agent: .Some("codex") }
+    let _ = a.calls(1, read)
+    let _ = a.says(2, [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"No way in.\"}}"])
+    a.went(2)
+    assert a.served_now() == "1 {\"agents\":[{\"name\":\"codex\",\"note\":\"models and modes could not be read: No way in.\"}]}"
+    let _ = a.calls(2, read)
+    a.went(3)
+    assert a.served_now().contains("could not be read: The agent exited.\"")
+    let _ = a.calls(3, read)
+    let _ = a.says(4, [OVER_HTTP, created("t")])
+    assert a.served_now().contains("could not be read: it offers no models or modes\"")
+    let _ = a.calls(4, read)
+    a.due(chord.session.Now { ms: AT.ms + READ_MS, wall: AT.wall })
+    assert a.served_now().contains("could not be read: it did not open a session within 60 s\"")
+    assert a.pending.is_empty() && a.readings.is_empty() && a.known.get_view("codex").is_none()
+}
+
+test "calls: list_sessions has main with its agents, and each fork by itself" {
+    let a = caller()
+    let _ = a.calls(1, opens_agent("codex", "ann", "sonnet"))
+    let _ = a.calls(2, opens_agent("claude", "bob"))
+    let _ = a.fork_beside(MAIN, "twig", "f", AT)?
+    let _ = a.says(3, [OVER_HTTP, choosing("b")])
+    let ann = a.id_at(1)
+    let bob = a.id_at(2)
+    let mains = "{\"id\":\"s\",\"runtime\":\"fake\",\"model\":\"opus\",\"you\":true,\"agents\":[{\"id\":\"$ann\",\"name\":\"ann\",\"runtime\":\"codex\",\"model\":\"sonnet\"},{\"id\":\"$bob\",\"name\":\"bob\",\"runtime\":\"claude\",\"model\":\"opus\"}]}"
+    assert a.calls(3, .ListSessions) == "3 {\"sessions\":[$mains,{\"id\":null,\"runtime\":\"fake\",\"model\":null}]}"
+}
+
+test "calls: one whose launch is over does nothing and is said nowhere, and one that waited is not drawn in the session after it" {
+    let a = caller()
+    assert a.calls(1, .ListAgents { agent: .Some("codex") }) == ""
+    a.replace(.None, AT)
+    let sessions = a.sessions.len()
+    assert a.calls(2, opens_agent("codex")) == "2 {\"error\":\"Your session was cleared or closed; nothing more goes from it\"}" && a.sessions.len() == sessions && a.teller.roster.agents.len() == 1
+    let _ = a.up(3)
+    let _ = a.up(2)
+    assert a.served_now().starts_with("1 {\"agents\"")
+    for s in a.sessions { assert s.transcript.entries.is_empty() }
+    // A number that no launch ever had.
+    assert a.calls(3, .ListSessions, 99).contains("\"error\"")
+}
+
+test "calls: one that cannot start at all is answered at once, also while another is read, and what it was told is nobody else's" {
+    let a = caller()
+    assert a.calls(1, .ListAgents { agent: .Some("codex") }) == ""
+    // Its command is refused before anything is started.
+    let good = std.mem.replace(mut a.starts, .Some(chord.cli.scripted("runner | tee log")))
+    let mine: chord.serving.Call = .ListAgents { agent: .Some("claude") }
+    let why = "The agent command \\\"runner | tee log\\\" holds shell syntax; give a plain command line."
+    assert a.calls(2, mine) == "2 {\"agents\":[{\"name\":\"claude\",\"note\":\"models and modes could not be read: $why\"}]}"
+    assert a.calls(3, opens_agent("claude", "ann", "", "low")).starts_with("3 {\"id\":")
+    assert a.pending.len() == 1 && a.offered.is_empty() && a.started().len() == 1
+    // Mended meanwhile, it is read anew.
+    a.starts = move good
+    assert a.calls(4, mine) == "" && a.started().len() == 2
+    let _ = a.up(2)
+    assert a.served_now().starts_with("1 {\"agents\":[{\"name\":\"codex\",\"models\"")
+    let _ = a.up(3)
+    assert a.served_now().starts_with("4 {\"agents\":[{\"name\":\"claude\",\"models\"") && a.pending.is_empty()
+    // With nobody else waiting no less.
+    a.starts = .Some(chord.cli.scripted("runner | tee log"))
+    assert a.calls(5, .ListAgents { agent: .Some("gemini") }).starts_with("5 {\"agents\":[{\"name\":\"gemini\",\"note\"") && a.pending.is_empty() && a.offered.is_empty()
+}
+
+/// `Scripted` answers for codex once its program is gone, and never for claude.
+fn App.reads(mut a: App, proc: u64, what: str) {
+    provide { Scripted } {
+        a.turn_limits(AT)
+        a.heard(.Lines { proc, lines: [what.clone()] }, AT)
+        a.turn_limits(AT)
+        a.went(proc)
+        a.turn_limits(AT)
+    }
+    a.settle_calls(AT)
+}
+
+priv fn limits_of(agents: Vec<str>) -> chord.serving.Call { .GetBudgets { agents: .Some(agents.clone()) } }
+
+test "calls: get_budgets is answered once its providers are read, and a child's as main's" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let _ = a.calls(2, opens_agent("fake"))
+    let _ = a.up(2, "kid")
+    let _ = a.served_now()
+    for launch in [1u64, 2] {
+        a.records.clear()
+        assert a.calls(3, limits_of(["codex", "x"]), launch) == ""
+        let proc = a.made + 1
+        a.reads(proc, "its own")
+        let said = a.served_now()
+        assert said.starts_with("3 {\"readAt\":\"") && said.ends_with("\",\"providers\":[{\"agent\":\"codex\",\"unavailable\":\"its own\"},{\"agent\":\"x\",\"unavailable\":\"No limits reader for this runtime.\"}]}")
+        let kept = [text.clone() for each in a.records if each is .Append { session, text } && session == a.sessions[launch - 1].number && text.contains("get_budgets")]
+        assert kept.len() == 1 && kept[0].contains("\"answer\":{\"readAt\"")
+        assert a.pending.is_empty() && a.limits.done.is_empty()
+    }
+    // Of none it is answered at once.
+    let _ = a.calls(4, limits_of([]))
+    provide { Scripted } { a.turn_limits(AT) }
+    a.settle_calls(AT)
+    assert a.served_now().ends_with("\"providers\":[]}")
+}
+
+test "calls: get_budgets that its agent took back is refused in its row, its program ends, and of a launch that is over nothing is told" {
+    for is_cleared in [false, true] {
+        let a = caller()
+        a.goes(MAIN, "go")
+        let _ = a.calls(3, limits_of(["codex", "claude"]))
+        provide { Scripted } { a.turn_limits(AT) }
+        let proc = a.made
+        a.out.clear()
+        a.records.clear()
+        if is_cleared { a.callers.revoke(1) }
+        a.heard(.Withdrawn { ask: 3 }, AT)
+        assert a.served_now() == "3 {\"error\":\"The limits could not be read.\"}"
+        provide { Scripted } { a.turn_limits(AT) }
+        assert a.out.len() == 1 && a.out[0] is .Stop { proc: its } && its == proc
+        let told = [text.clone() for each in a.records if each is .Append { text, .. } && text.contains("The limits could not be read.")]
+        assert told.len() == (if is_cleared { 0 } else { 1 })
+        // Nothing more comes of it, nor of a call that was answered or never came.
+        a.reads(proc, "late")
+        for ask in [3u64, 9] { a.heard(.Withdrawn { ask }, AT) }
+        assert a.served_now() == "" && a.pending.is_empty() && a.limits.done.is_empty()
+    }
+    // The others go on to their end.
+    let a = caller()
+    let _ = a.calls(5, .ListAgents { agent: .Some("codex") })
+    a.heard(.Withdrawn { ask: 5 }, AT)
+    assert a.served_now() == "" && a.pending.len() == 1
+}
+
+test "calls: get_budgets of an agent that was cleared starts and asks nothing more, before the server says so" {
+    provide { std.sys.Random.Live, Found } {
+        for (of_child, is_greeted) in [(false, false), (false, true), (true, false), (true, true)] {
+            let a = caller()
+            a.goes(MAIN, "go")
+            let _ = a.calls(2, opens_agent("fake"))
+            let _ = a.up(2, "kid")
+            let _ = a.served_now()
+            a.out.clear()
+            let _ = a.calls(3, limits_of(["codex"]), if of_child { 2 } else { 1 })
+            a.turn_limits(AT)
+            let proc = a.made
+            assert a.out.len() == 1 && a.out[0] is .Collect { proc: its, .. } && its == proc
+            a.heard(.Lines { proc, lines: ["codex-cli 1.2.3"] }, AT)
+            a.went(proc)
+            if is_greeted {
+                a.turn_limits(AT)
+                proc = a.made
+                a.heard(.Lines { proc, lines: ["{\"id\":0,\"result\":{}}"] }, AT)
+            }
+            a.out.clear()
+            a.records.clear()
+            a.clear(if of_child { a.teller.roster.agents[1].key } else { MAIN }, AT)
+            a.turn_limits(AT)
+            a.settle_calls(AT)
+            assert !a.out.any({ each => each is .Collect { .. } }) && !a.out.any({ each => each is .Write { proc: its, .. } && its == proc })
+            assert a.out.any({ each => each is .Stop { proc: its } && its == proc })
+            assert a.pending.len() == 1
+            a.heard(.Withdrawn { ask: 3 }, AT)
+            a.turn_limits(AT)
+            assert a.pending.is_empty() && !a.records.any({ each => each is .Append { text, .. } && text.contains("get_budgets") })
+        }
+    }
+}
+
+priv fn App.project_asked(a: App) -> str {
+    for each in a.records { if each is .LookAtSettings { project, .. } { return project.clone() } }
+    ""
+}
+
+/// The files of the settings, as the records' thread tells them.
+fn App.saw(mut a: App, user: str, project: chord.settings.Found) -> str {
+    let id = a.looked
+    let sources: Vec<chord.settings.Source> = [chord.settings.Source { file: "/home/fake/settings.json", user: true, found: .Text { text: user.clone() } }, chord.settings.Source { file: a.project_asked(), user: false, found: project.clone() }]
+    a.heard(.SawSettings { id, sources: move sources }, AT)
+    a.served_now()
+}
+
+test "calls: settings reads the files anew for each call, tells no secret, and its record says of each file what it held" {
+    let a = caller()
+    a.settings_file = .Some("/home/fake/settings.json")
+    a.goes(MAIN, "go")
+    a.records.clear()
+    assert a.calls(1, .Settings { action: .Read, path: [] }) == ""
+    assert a.records.len() == 1 && a.records[0] is .LookAtSettings { user: .Some("/home/fake/settings.json"), .. }
+    let said = a.saw("{\"theme\":\"dark\",\"mcpServers\":{\"own\":{\"command\":\"HUSH\",\"env\":{\"K\":\"HUSH\"}}}}", .Missing)
+    assert said.starts_with("1 {\"user\":{") && said.contains("\"theme\":\"dark\"") && said.contains("\"project\":null") && !said.contains("HUSH")
+    let kept: Vec<str> = [text.clone() for each in a.records if each is .Append { text, .. }]
+    let text = std.text.join(kept, "")
+    assert text.contains("\"settingsFiles\"") && text.contains("2 keys") && text.contains("not there") && !text.contains("HUSH")
+    // What was read before is not told again.
+    assert a.calls(2, .Settings { action: .Read, path: ["theme"] }) == ""
+    assert a.saw("{\"theme\":\"light\"}", .Unreadable { why: "HUSH" }) == "2 {\"user\":\"light\",\"effective\":\"light\",\"problems\":[{\"file\":\".chord/settings.json\",\"message\":\"cannot be read; ignored\"}]}"
+    // Two at once are answered each by its own look.
+    let _ = a.calls(3, .Settings { action: .Read, path: ["theme"] })
+    let _ = a.calls(4, .Settings { action: .Read, path: ["agent"] })
+    assert a.saw("{\"agent\":\"fake\"}", .Missing).starts_with("4 {\"user\":\"fake\"")
+    a.looked -= 1
+    assert a.saw("{\"theme\":\"dark\"}", .Missing).starts_with("3 {\"user\":\"dark\"") && a.pending.is_empty()
+}
+
+test "calls: list_teams reads the files anew for each call, and one of a folder that cannot be read has no row" {
+    let a = caller()
+    a.settings_file = .Some("/home/fake/chord/settings.json")
+    a.goes(MAIN, "go")
+    a.records.clear()
+    assert a.calls(1, .ListTeams) == "" && a.calls(2, .ListTeams) == ""
+    let asked = [(id, user.clone(), project.clone(), runtimes.len()) for each in a.records if each is .LookAtTeams { id, user, project, runtimes }]
+    assert asked.len() == 2 && asked[0].0 != asked[1].0 && asked[0].1 == .Some("/home/fake/chord/teams") && asked[0].2.ends_with("/.chord/teams") && asked[0].3 == a.names().len()
+    a.heard(.SawTeams { id: asked[1].0, found: .Some([chord.teams.Found { name: "docs", file: "/f", is_project: true, held: .Broken { why: "w" } }]) }, AT)
+    assert a.served_now() == "2 {\"runs\":[],\"teams\":[{\"name\":\"docs\",\"problem\":\"w; it cannot run until its file is fixed\"}]}"
+    a.records.clear()
+    // An answer that nobody waits for any more is nothing.
+    a.heard(.SawTeams { id: asked[1].0, found: .Some([]) }, AT)
+    assert a.served_now() == "" && a.pending.len() == 1
+    a.heard(.SawTeams { id: asked[0].0, found: .None }, AT)
+    assert a.served_now().contains("Tool execution failed.") && a.pending.is_empty() && !a.kept_now().contains("list_teams")
+}
+
+test "calls: list_teams tells main of its runs as they were when it asked, and a fork of none" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let run = a.teller.roster.open("docs", chord.roster.Child { id: "L1", runtime: "fake", team: .Some("docs") }) ?? 0
+    let fork = a.teller.roster.open("side", chord.roster.Child { id: "F1", runtime: "fake", forked_from: .Some("main") }) ?? 0
+    let spec = spec("agent")
+    spec.agent = "fake"
+    a.add(chord.session.Session.new(9, move spec), Owner { key: fork }, AT)
+    let launch = a.launches[1]
+    a.records.clear()
+    let _ = a.calls(1, .ListTeams)
+    a.heard(.Called { ask: 2, launch, role: .Fork, call: .ListTeams, input: "{}" }, AT)
+    // By the time the files are read one has closed and another is open.
+    a.teller.roster.shut(run)
+    let _ = a.teller.roster.open("docs 2", chord.roster.Child { id: "L2", runtime: "fake", team: .Some("docs") })
+    let _ = a.calls(3, .ListTeams)
+    let asked = [id for each in a.records if each is .LookAtTeams { id, .. }]
+    assert asked.len() == 3
+    let said: Vec<str> = []
+    for id in asked {
+        a.heard(.SawTeams { id, found: .Some([chord.teams.Found { name: "docs", file: "/f", is_project: true, held: .Broken { why: "w" } }]) }, AT)
+        said.push(a.served_now())
+    }
+    assert said[0].contains("\"id\":\"L1\"") && !said[0].contains("L2")
+    assert said[1].starts_with("2 {\"runs\":[],") && !said[1].contains("L1") && !said[1].contains("L2")
+    assert said[2].contains("\"id\":\"L2\"") && !said[2].contains("L1")
+}
+
+test "calls: settings refuses a path that names none and a value that does not fit without a look at a file" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.records.clear()
+    assert a.calls(1, .Settings { action: .Read, path: ["agents", "constructor"] }).contains("No setting agents.constructor")
+    assert a.calls(2, .Settings { action: .Set { value: .Some("7") }, path: ["theme"] }).contains("\"error\"")
+    assert a.calls(3, .Settings { action: .Set { value: .None }, path: ["theme"] }).contains("\"error\"")
+    assert !a.records.any({ each => each is .LookAtSettings { .. } || each is .Save { .. } }) && a.pending.is_empty()
+    // The row of a refused change has the id that a change has, as in the Dart app.
+    let text = a.kept_now()
+    assert text.contains("\"asked\":") && !text.contains("\"pending\":true")
+}
+
+/// What went into the records since the last call.
+fn App.kept_now(mut a: App) -> str {
+    let kept: Vec<str> = [text.clone() for each in a.records if each is .Append { text, .. }]
+    a.records.clear()
+    std.text.join(kept, "")
+}
+
+/// A change of the theme, as far as its box.
+priv fn App.changes_theme(mut a: App, ask: u64, value: str) -> str {
+    a.settings_file = .Some("/home/fake/settings.json")
+    let told = a.calls(ask, .Settings { action: .Set { value: .Some(value.clone()) }, path: ["theme"] })
+    if told != "" { return told }
+    a.saw("{\"theme\":\"dark\"}", .Missing)
+}
+
+/// The saves asked for, taken.
+priv fn App.saves(mut a: App) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for each in a.records { if each is .Save { id, path, .. } { if path == ["theme"] { ids.push(id) } } }
+    a.records.clear()
+    ids
+}
+
+test "calls: a change is written once, by the allowing option alone, and answered when it is; its record is one row" {
+    let answers: Vec<(Option<str>, bool)> = [(.Some("yes"), true), (.Some("no"), false), (.Some("else"), false), (.None, false)]
+    for (option, is_yes) in answers {
+        let a = caller()
+        a.goes(MAIN, "go")
+        a.records.clear()
+        assert a.changes_theme(1, "\"light\"") == "" && a.sessions[0].waits.len() == 1 && a.saves().is_empty()
+        let wait = a.sessions[0].waits[0].id
+        let _ = a.want(MAIN, .Answer { wait, option: option.clone() }, AT)
+        // A second answer to it finds nothing to answer.
+        let _ = a.want(MAIN, .Answer { wait, option: .Some("yes") }, AT)
+        if !is_yes {
+            assert a.served_now().contains("\"saved\":false") && a.saves().is_empty() && a.pending.is_empty() && a.changed.is_empty()
+            continue
+        }
+        let ids = a.saves()
+        assert ids.len() == 1 && a.served_now() == "" && a.changed.is_empty()
+        a.heard(.Saved { id: ids[0] + 1, why: .None }, AT)
+        assert a.served_now() == ""
+        a.heard(.Saved { id: ids[0], why: .None }, AT)
+        assert a.served_now().contains("\"saved\":true") && a.changed.len() == 1 && a.pending.is_empty()
+    }
+}
+
+test "calls: the open box stands in the record as pending, and the answer has the same id" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.records.clear()
+    let _ = a.changes_theme(1, "\"light\"")
+    let first = a.kept_now()
+    let _ = a.want(MAIN, .Answer { wait: a.sessions[0].waits[0].id, option: .Some("no") }, AT)
+    let _ = a.served_now()
+    let second = a.kept_now()
+    assert first.contains("\"pending\":true") && !second.contains("\"pending\":true") && asked_in(first) == asked_in(second) && asked_in(first) != ""
+}
+
+/// The id of a change in the text of a record.
+priv fn asked_in(text: str) -> str {
+    let at = text.find("\"asked\":\"") catch { std.NotFound {} => return "" }
+    text[at + 9..at + 45].clone()
+}
+
+test "calls: a change taken back while it is written is written and says so; an agent cleared or gone meanwhile hears nothing" {
+    for how in ["taken back", "cleared", "gone"] {
+        let a = caller()
+        a.goes(MAIN, "go")
+        a.records.clear()
+        let _ = a.changes_theme(1, "\"light\"")
+        let _ = a.want(MAIN, .Answer { wait: a.sessions[0].waits[0].id, option: .Some("yes") }, AT)
+        let ids = a.saves()
+        match how {
+            "taken back" => a.heard(.Withdrawn { ask: 1 }, AT),
+            "cleared" => a.clear(MAIN, AT),
+            _ => a.went(1),
+        }
+        a.records.clear()
+        a.heard(.Saved { id: ids[0], why: .None }, AT)
+        assert "$how ${a.pending.len()} ${a.changed.len()}" == "$how 0 1"
+        if how != "taken back" { assert !a.kept_now().contains("settingsChange") }
+    }
+}
+
+test "calls: a change for which no turn runs is not asked and not written" {
+    let a = caller()
+    let told = a.changes_theme(1, "\"light\"")
+    let _ = a.served_now()
+    assert a.sessions[0].waits.is_empty() && a.pending.is_empty() && a.saves().is_empty()
+    assert told == "" || told.contains("nothing was saved")
+}
+
+test "calls: settings asked for before a clear is in no transcript or record of the session after it" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let _ = a.calls(1, .Settings { action: .Read, path: ["theme"] })
+    a.clear(MAIN, AT)
+    a.records.clear()
+    let _ = a.saw("{\"theme\":\"dark\"}", .Missing)
+    assert a.pending.is_empty() && !a.records.any({ each => each is .Append { text, .. } && text.contains("settingsFiles") })
+}

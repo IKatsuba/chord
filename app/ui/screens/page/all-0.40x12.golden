@@ -1,0 +1,25 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+      1.  auggie · Auggie CLI
+      2.  bob · Bob
+  ❯ ↓ 3.  claude · Claude Agent
+      … +22 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+4:17-29 - - dim
+5:14-19 - - dim
+6:2-3 #b1b9f9
+6:4-5 - - dim
+6:6-16 #b1b9f9
+6:17-31 #b1b9f9 - dim
+7:6-16 - - dim
+9:2-37 - - dim
+10:2-24 - - dim

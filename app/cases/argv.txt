@@ -1,0 +1,24 @@
+refused "The agent command \"$x>|$'\\c😀'<&﻿./z<<(~$'\\n'\n--y=1./z\" holds shell syntax; give a plain command line."
+[" >&${x}$ud83dude00","#漢 "]
+refused "Bad substitution: ${}"
+["bca $aU0010FFFFt./z$c\\"]
+["%","😀.","abc$\\ude00\\c\\\\\\c\\\t"]
+["\\Uffffffff\\Uffffffffa","~bc$@"]
+refused "The agent command \"$#﻿\nbc>&$''~$-;;\tbc\"\\n\"\" holds shell syntax; give a plain command line."
+["bc","$xbc","a b","😀"]
+["7a\"b\\�\\xga","a\\xg 􏿿bc😀a bbc$é"]
+["'\u001ccA","$!"]
+refused "The agent command \"$'\\?'$'\\z\\u00e9\\xg'> a$'\\?\\U0010FFFF\\c\\\\''a b'\\'\" holds shell syntax; give a plain command line."
+["bc_"]
+["./zbc"]
+["|_bc"]
+["\u001cud83d�"]
+refused "The agent command is empty."
+["\\UffffffffA"]
+["\u001cxg\\xg\\c"]
+["\\Uffffffffé:bcbc",":"]
+["\u001c'a","b$c\\tud83d$x41","bc"]
+["\\  \t./z\"\\$x\\\\\"$c$x41U0010FFFFud83dude00"]
+refused "The agent command \"./z %$'\\?\\cAa'>( \" holds shell syntax; give a plain command line."
+["bc"]
+refused "Bad substitution: ${}"

@@ -1,0 +1,306 @@
+// Prompts, the queue and the turn of chord's that runs.
+namespace chord.session
+
+fn Session.send(mut s: Session, move prompt: Prompt, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() {
+        // The person's takes its number all the same, as in the Dart app.
+        if prompt.from.is_none() { let _ = s.new_turn(prompt) }
+        return out.push(.Tell { news: .NotTaken { prompt: move prompt } })
+    }
+    let turn = s.new_turn(prompt)
+    // The person's own takes what is held, whether it plays now or waits; a command leaves that to the next one.
+    let held: Vec<str> = if prompt.from.is_none() && prompt.meant.is_empty() { s.take_held() } else { [] }
+    let context = chord.shell.context(s.transcript, held)
+    if prompt.from.is_none() && !s.ahead.is_empty() {
+        if !context.is_empty() { s.ahead.push(move context) }
+        context = std.text.join(std.mem.replace(mut s.ahead, []), "\n\n")
+    }
+    let next = Queued { turn: move turn, prompt: move prompt, stand: if s.waits_between() { .AfterAnswer } else { .Next }, held: move held, context: move context }
+    let mark = next.prompt.mark
+    if s.is_free() && s.queue.is_empty() {
+        went(mark, .Turn, mut out)
+        return s.play(next, true, now, mut out)
+    }
+    s.mark_queued(next)
+    if next.prompt.from.is_none() { out.push(.Tell { news: .Taken { turn: next.turn.clone() } }) }
+    s.queue.push(move next)
+    went(mark, .Queue, mut out)
+}
+
+/// The id of the turn that a prompt is to have. The person's are numbered, from 1 again in each opening of a record; that of a message has a number
+/// among the messages alone, and in the record one that comes once (`Keeper.id`).
+fn Session.new_turn(mut s: Session, prompt: Prompt) -> str {
+    if !prompt.turn.is_empty() { return prompt.turn.clone() }
+    if prompt.from.is_some() {
+        s.messages += 1
+        return "message-${s.messages}"
+    }
+    s.turns += 1
+    "turn-${s.turns}"
+}
+
+fn went(mark: u64, whither: Whither, mut out: Vec<Act>) { if mark != 0 { out.push(.Tell { news: .Went { mark, whither } }) } }
+
+/// It stands in the queue, or stands there in another way.
+fn Session.mark_queued(mut s: Session, row: Queued) { s.mark(.Queued { turn: row.turn.clone(), is_message: row.prompt.from.is_some() }) }
+
+/// Whether nothing holds the next prompt back but those ahead of it.
+priv fn Session.is_free(s: Session) -> bool { s.turn.is_none() && s.quiet.is_none() && !s.is_steering() && !s.has_remote() && !s.waits_between() }
+
+/// Whether a prompt waits for its turn; one on its way into the turn that runs does not.
+fn Session.has_queued(s: Session) -> bool { s.queue.any({ each => each.is_waiting() }) }
+
+fn Session.advance(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if !s.is_free() || s.queue.is_empty() { return }
+    if s.is_left_over { return }
+    let next = s.queue.remove(0) catch { NotFound { .. } => return }
+    s.play(next, false, now, mut out)
+}
+
+/// Draws a prompt and sends it. `is_new` where it was sent just now: the person is told that theirs was taken.
+priv fn Session.play(mut s: Session, next: Queued, is_new: bool, now: Now, mut out: Vec<Act>) {
+    s.turn = .Some(Ours { id: next.turn.clone() })
+    s.tokens = .None
+    // It takes the place of a cycle of the agent's own; work owed to a prompt from elsewhere is now under it.
+    s.cycle = .None
+    s.owed = 0
+    s.own = .None
+    s.open_calls.clear()
+    s.told_calls.clear()
+    s.last = next.turn.clone()
+    s.prompts += 1
+    if next.prompt.team is .Some(part) {
+        s.first_part = .Some(part.clone())
+        s.transcript.append(next.turn, .TeamPart { part: part.clone() })
+    }
+    s.transcript.prompted(next.turn, chord.transcript.Prompt { text: next.prompt.text.clone(), from: next.prompt.from.clone() }, now.ms)
+    s.mark(.Prompted { turn: next.turn.clone(), is_message: next.prompt.from.is_some(), is_event: next.prompt.is_event() })
+    // What still waits does so in this turn from now on.
+    s.waiting_since = now.ms
+    s.up(.Prompted { turn: next.turn.clone(), text: next.prompt.text.clone(), is_into: false, from: next.prompt.sender() }, mut out)
+    let text = chord.shell.with_context(next.context, next.prompt.kept())
+    let names: Vec<str> = if s.spec.who is .Person && !s.is_task() && s.spec.for_client().is_none() { next.prompt.named() } else { [] }
+    let is_looking = !names.is_empty()
+    if is_looking {
+        s.searches += 1
+        out.push(.Find { search: s.searches, names: names.clone() })
+        s.search = .Some(Search { number: s.searches, text: move text, names: move names, parts: next.prompt.parts.clone() })
+    } else { s.prompt(text, chord.shell.with_context(next.context, next.prompt.sent()), next.prompt.parts, "", now, mut out, next.prompt.from) }
+    if is_new && next.prompt.from.is_none() { out.push(.Tell { news: .Taken { turn: next.turn.clone() } }) }
+    if !is_looking { s.fail_gone(now, mut out) }
+}
+
+/// The blocks of a prompt in JSON, a comma ahead of each but the first. `links` are those of the files it names, as JSON with a comma ahead.
+fn blocks(text: str, parts: Parts, links: str) -> str {
+    let out = "{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}"
+    for each in parts.images { out.push(",{\"type\":\"image\",\"mimeType\":${chord.json.encoded(each.kind)},\"data\":${chord.json.encoded(each.data)}}") }
+    for each in parts.resources { out.push(",$each") }
+    out.push(links)
+    for each in parts.links { out.push(",$each") }
+    out
+}
+
+/// The agent is sent `sent`, and `text` is what is known of it afterwards. Between the end of the connection and that of the process it waits for
+/// the latter to fail.
+priv fn Session.prompt(mut s: Session, text: str, sent: str, parts: Parts, links: str, now: Now, mut out: Vec<Act>, from: Option<chord.transcript.Sender> = .None) {
+    if s.shut_at.is_some() { return }
+    let turn = if s.turn is .Some(ours) { ours.id.clone() } else { return }
+    let part = std.mem.replace(mut s.first_part, .None)
+    let text: str = if part is .Some(its) { "${its.block()}\n$text" } else { text.clone() }
+    let sent: str = if part is .Some(its) { "${its.framed()}\n$sent" } else { sent.clone() }
+    s.keep_prompt(turn, text, parts, links, .None, now, from)
+    s.turn = .Some(Ours { id: move turn, is_sent: true })
+    s.is_resumable = true
+    s.mark(.Sent { id: s.id.clone(), text: text.clone() })
+    s.call(.Prompt, "session/prompt", "{\"sessionId\":${chord.json.encoded(s.id)},\"prompt\":[${blocks(sent, parts, links)}]}", mut out)
+}
+
+/// To an agent that is gone a prompt fails at once.
+priv fn Session.fail_gone(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let gone: Option<End> = if s.phase is .Gone { words } { .Some(gone_end(words)) } else { .None }
+    if gone is .Some(end) { s.ended(end, now, mut out) }
+}
+
+/// The prompt goes with the files that are there. The word of a search that nobody wants any more is passed over.
+fn Session.found(mut s: Session, search: u64, names: Vec<str>, now: Now, mut out: Vec<Act>) {
+    if s.steer_found(search, names, now, mut out) { return }
+    let .Some(open) = std.mem.replace(mut s.search, .None) else { return }
+    if open.number != search { return s.search = .Some(move open) }
+    s.prompt(open.text, open.text, open.parts, chord.mentions.links(open.names, names, chord.json.as_held(s.spec.cwd)), now, mut out)
+    s.fail_gone(now, mut out)
+}
+
+fn Session.stop_search(mut s: Session, mut out: Vec<Act>) { if std.mem.replace(mut s.search, .None) is .Some(open) { out.push(.StopFind { search: open.number }) } }
+
+/// The turn has its answer. With a prompt queued its last updates are waited for first.
+fn Session.ended(mut s: Session, end: End, now: Now, mut out: Vec<Act>) {
+    let .Some(turn) = std.mem.replace(mut s.turn, .None) else { return }
+    s.turn = .Some(Ours { id: turn.id.clone(), end: .Some(end.clone()) })
+    s.cancel_plans(now, mut out)
+    s.is_roused = true
+    s.unhold()
+    if s.has_queued() { s.wait_quiet(.Turn, now) } else { s.over(now, mut out) }
+}
+
+/// Counts anew from now. What was waited for already is waited for still, but for a quiet after an answer: this is the next one.
+fn Session.wait_quiet(mut s: Session, after: After, now: Now) {
+    s.heard_at = .Some(now.ms)
+    if s.quiet is .Some(quiet) { if quiet.after != .Answer { s.older.push(quiet) } }
+    s.quiet = .Some(Quiet { until: now.ms + SETTLE_MS, after })
+}
+
+/// What was waited for gave way to a prompt from elsewhere, which now holds the queue.
+fn Session.let_go(mut s: Session, now: Now, mut out: Vec<Act>) { if s.quiet.is_some() { s.settled(now, mut out) } }
+
+/// The agent fell silent, or was not to be waited for any longer.
+fn Session.settled(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let .Some(quiet) = s.quiet else { return }
+    s.quiet = .None
+    s.go_after(quiet.after, now, mut out)
+}
+
+/// A quiet that another one has begun over.
+fn Session.settled_older(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let quiet = s.older.remove(0) catch { NotFound { .. } => return }
+    s.go_after(quiet.after, now, mut out)
+}
+
+priv fn Session.go_after(mut s: Session, after: After, now: Now, mut out: Vec<Act>) { if after == .Turn { s.over(now, mut out) } else { s.advance(now, mut out) } }
+
+/// Requests it leaves open wait on, and hold the queue.
+priv fn Session.over(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let .Some(turn) = std.mem.replace(mut s.turn, .None) else { return }
+    let .Some(end) = turn.end else { return }
+    s.ended_at = .Some(now.ms)
+    s.leave_open(turn.id)
+    // A question of chord's own has nobody any more whose turn it was asked for. As after any answer, what is queued waits for quiet anew.
+    s.drop_own(now, mut out) { _ => true }
+    match end {
+        .Stopped { reason } => s.transcript.answered(turn.id, reason),
+        .Failed { failure } => s.transcript.failed(turn.id, failure.clone()),
+    }
+    s.keep_end(turn.id, end, s.tokens.clone(), now)
+    s.mark(.Ended { turn: turn.id.clone(), is_cancelled: is_cancel(end), has_failed: end is .Failed { .. } })
+    out.push(.Tell { news: .TurnOver { turn: turn.id.clone(), end: end.clone(), tokens: s.tokens.clone() } })
+    if s.spec.who is .Client { .. } && s.phase is .Gone { .. } { s.is_left_over = true }
+    s.advance(now, mut out)
+}
+
+priv fn is_cancel(end: End) -> bool { if end is .Stopped { reason } { reason == "cancelled" } else { false } }
+
+/// Everything queued comes back, what is held on its way into the turn too, and the turn that runs is asked to stop, or not waited for any longer.
+/// Where the session closes next (`is_last`), what waits in the queue is let go, and a turn that has its answer stays as it is.
+fn Session.interrupt(mut s: Session, is_last: bool, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() { return }
+    let prompts = s.take_mine()
+    if !prompts.is_empty() {
+        s.hold_again(prompts)
+        s.mark(.Withdrawn)
+        out.push(.Tell { news: .GivenBack { prompts: move prompts } })
+    }
+    if is_last { s.queue = [] }
+    s.seal()
+    s.settle_plans(mut out)
+    s.is_roused = true
+    if !s.waits_between() { s.unhold() }
+    s.drop_own(now, mut out) { _ => true }
+    if s.stop_cycle(now, mut out) { return }
+    if s.quiet.is_some() { return if !is_last { s.settled(now, mut out) } }
+    s.cancel(now, mut out)
+}
+
+/// Whether its agent is there to be told of a stop. Where it has just gone, what it said last comes with `Gone`.
+pub fn Session.hears_stops(s: Session) -> bool { s.phase is .Ready && s.shut_at.is_none() }
+
+/// Asks a subagent of the agent's own to stop. It is under way until its agent says how it ended, and never was where nobody could be asked.
+fn Session.stop_subagent(mut s: Session, id: str, mut out: Vec<Act>) {
+    if !(s.phase is .Ready | .Gone { .. }) { return }
+    let is_there = s.hears_stops()
+    for is_on in [true, false] {
+        if !is_on && is_there { break }
+        s.transcript.stopping(id, is_on)
+        s.keeper.add(chord.record.line("stopping", [("subagentId", chord.json.encoded(id)), ("stopping", "$is_on")]))
+    }
+    if is_there { s.write(chord.acp.told("session/cancel", "{\"sessionId\":${chord.json.encoded(id)}}"), mut out) }
+}
+
+/// What the person can take back, out of the queue.
+fn Session.take_mine(mut s: Session) -> Vec<Queued> {
+    let mine: Vec<Queued> = []
+    let rest: Vec<Queued> = []
+    for each in std.mem.replace(mut s.queue, []) {
+        if each.is_mine() {
+            s.steers.retain { steer => steer.turn != each.turn }
+            mine.push(each.clone())
+        } else { rest.push(each.clone()) }
+    }
+    s.queue = move rest
+    mine
+}
+
+/// All that the person sent which the agent was not asked to take yet, out of the queue: also what waits behind a steer, or for the files it names. Only
+/// for a session that is to close next. (CHD-802)
+pub fn Session.take_unsent(mut s: Session) -> Vec<Queued> {
+    let mine: Vec<Queued> = []
+    let rest: Vec<Queued> = []
+    for each in std.mem.replace(mut s.queue, []) {
+        let is_out = s.steers.any({ steer => steer.turn == each.turn && steer.is_asked() })
+        if each.prompt.from.is_none() && !is_out { mine.push(each.clone()) } else { rest.push(each.clone()) }
+    }
+    s.queue = move rest
+    mine
+}
+
+/// Asked again while it stops, the agent is told again.
+priv fn Session.cancel(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let (turn, is_answered) = if s.turn is .Some(ours) { (ours.id.clone(), ours.end.is_some()) } else { return }
+    s.transcript.cancelled(turn, now.ms)
+    s.mark(.Cancelled { turn: turn.clone() })
+    s.keep_cancel(turn, now)
+    s.up(.Cancelled { turn: turn.clone() }, mut out)
+    s.seal()
+    if s.search.is_some() {
+        // The agent has not heard of it: there is nothing to tell it, and nothing to wait for. As in the Dart app a permission
+        // that is open is then neither drawn nor answered.
+        for w in mut s.waits { if w.is_permission() { w.is_shown = false } }
+        s.stop_search(mut out)
+        return s.ended(.Stopped { reason: "cancelled" }, now, mut out)
+    }
+    // Only the quiet after it is still on, as messages of others wait: there is nothing to stop.
+    if is_answered { return }
+    s.tell_cancel(now, mut out)
+    // One that is only told late is told now.
+    s.tell_unsigned(now, mut out)
+}
+
+fn Session.tell_cancel(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.shut_at.is_some() { return }
+    // Ahead of the answers: an agent that hears those first could go on as though nothing were interrupted.
+    s.write(chord.acp.told("session/cancel", "{\"sessionId\":${chord.json.encoded(s.id)}}"), mut out)
+    s.withdraw_known(now, mut out)
+}
+
+/// One prompt alone; what else is queued stays.
+fn Session.cancel_prompt(mut s: Session, turn: str, now: Now, mut out: Vec<Act>) {
+    if !s.takes_prompts() { return }
+    for i in 0..s.queue.len() {
+        if s.queue[i].turn == turn && s.queue[i].is_waiting() {
+            let taken = s.queue.remove(i) catch { NotFound { .. } => return }
+            let prompts: Vec<Queued> = [move taken]
+            s.hold_again(prompts)
+            s.mark(.Withdrawn)
+            out.push(.Tell { news: .GivenBack { prompts: move prompts } })
+            if !s.has_queued() && s.quiet.is_some() { s.settled(now, mut out) }
+            return
+        }
+    }
+    let is_running = if s.turn is .Some(ours) { ours.id == turn } else { false }
+    if is_running {
+        s.seal()
+        s.settle_plans(mut out)
+        s.is_roused = true
+        s.unhold()
+        s.drop_own(now, mut out) { _ => true }
+    }
+    if is_running && s.quiet.is_none() { s.cancel(now, mut out) }
+}

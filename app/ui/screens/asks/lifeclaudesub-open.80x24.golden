@@ -1,0 +1,51 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+
+      ⏺ Agent(Inside)
+        ⎿  Done (1 tool use · 0s)
+
+      ⏺ It is well.
+
+        ┌─ sh ─[copy]─[run]─┐
+        │ ls -l             │
+        └───────────────────┘
+
+ ⏺ Asking(for your input)
+   ⎿  What it says of the answer.
+   ⎿  Language, Checks · Cancelled
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  1 agent still running                                 Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+1:6-7 #ff6b80
+1:8-12 - - bold
+2:8-9 - - dim
+2:11-30 #ff6b80
+4:6-7 #4eba65
+4:8-13 - - bold
+5:8-33 - - dim
+7:14-18 - - bold
+9:8-15 p244
+9:21-22 p244
+9:27-29 p244
+10:8-9 p244
+10:28-29 p244
+11:8-29 p244
+13:1-2 #4eba65
+13:3-9 - - bold
+14:3-33 - - dim
+15:3-4 - - dim
+15:25-34 #ff6b80
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-36 - - dim

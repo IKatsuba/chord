@@ -1,0 +1,113 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › put:grok hold
+
+ ⏺ Plan
+   ⎿  Waiting…
+      Route updates by session
+
+      1. Read src/acp/connection.ts.
+      2. Move the routing into src/session/session.ts.
+      3. Run the tests.
+
+
+
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                                                         │
+│                                                                                                                      │
+│ fake has a plan. Do you want to proceed?                                                                             │
+│   1. Yes, start implementing                                                                                         │
+│   2. No, keep planning                                                                                               │
+│   3. No, and leave plan mode                                                                                         │
+│                                                                                                                      │
+│ ❯ Note  a note that goes on and on, a note that goes on and on, a note that goes on and on, a note that goes on and  │
+│         on, a note that goes on and on, a note that goes on and on, a note that goes on and on, a note that goes on  │
+│         and on, a note that goes on and on, a note that goes on and on, a note that goes on and on, a note that goes │
+│         on and on, a note that goes on and on, a note that goes on and on, a note that goes on and on, a note that   │
+│         goes on and on, a note that goes on and on, a note that goes on and on,                                      │
+│                                                                                                                      │
+│ Enter to keep planning with this note · ↑ to the options · Esc to keep planning                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                               Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+7:1-2 - - dim
+7:3-7 - - bold
+8:3-14 - - dim
+9:6-11 - - bold+underline
+9:11-12 - - underline
+9:12-19 - - bold+underline
+9:19-20 - - underline
+9:20-22 - - bold+underline
+9:22-23 - - underline
+9:23-30 - - bold+underline
+11:6-8 - - dim
+12:6-8 - - dim
+13:6-8 - - dim
+18:1-2 #d2ffe4
+18:2-4 #0a7470
+18:5-41 #47e7a5
+18:42-46 - - dim
+19:0-120 #b1b9f9
+20:0-1 #b1b9f9
+20:2-14 #b1b9f9 - bold
+20:119-120 #b1b9f9
+21:0-120 #b1b9f9
+22:0-1 #b1b9f9
+22:119-120 #b1b9f9
+23:0-1 #b1b9f9
+23:119-120 #b1b9f9
+24:0-1 #b1b9f9
+24:119-120 #b1b9f9
+25:0-1 #b1b9f9
+25:119-120 #b1b9f9
+26:0-120 #b1b9f9
+27:0-3 #b1b9f9
+27:4-8 #b1b9f9 - bold
+27:119-120 #b1b9f9
+28:0-1 #b1b9f9
+28:119-120 #b1b9f9
+29:0-1 #b1b9f9
+29:119-120 #b1b9f9
+30:0-1 #b1b9f9
+30:119-120 #b1b9f9
+31:0-1 #b1b9f9
+31:82-83 - - reverse
+31:119-120 #b1b9f9
+32:0-120 #b1b9f9
+33:0-1 #b1b9f9
+33:2-81 - - dim
+33:119-120 #b1b9f9
+34:0-120 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

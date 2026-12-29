@@ -1,0 +1,5 @@
+/// What chord knows of its agents beside the list in agents.blood.
+namespace chord.agents
+
+/// The package and version that npx or uvx runs for it, "" where neither does.
+pub fn KnownAgent.pinned(a: KnownAgent) -> str { match a.runner { .Npx => a.argv[2].clone(), .Uvx => a.argv[1].clone(), .Cli | .Settings => "" } }

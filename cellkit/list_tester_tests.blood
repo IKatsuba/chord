@@ -1,0 +1,167 @@
+namespace cellkit
+
+test "a growing body follows its id through a swap, finishes once and is lost on removal" {
+    let l = List.new()
+    let built: Vec<str> = []
+    for (first, step, growing) in [(7u64, 0u64, true), (9, 1000, true), (9, 1000, false), (9, 1000, false), (0, 0, false), (7, 0, true)] {
+        let ids: Vec<u64> = if first == 7 { [7, 9] } else if first == 9 { [9, 7] } else { [9] }
+        l.sync(ids.len()) { i => ids[i] }
+        l.layout(8, 4, 0, { i => if ids[i] == 7 { Rev { step, growing } } else { Rev {} } }) { i, b =>
+            built.push("${ids[i]}/${b.rows.len()}/$growing")
+            if b.rows.len() == 0 { b.rows.text(Styled.of("${ids[i]}"), b.width) }
+            if ids[i] == 7 {
+                if step > 0 && b.rows.len() == 1 { b.rows.text(Styled.of("more"), b.width) }
+                b.tail.growing = growing
+            }
+        }
+        let g = terminal.new_grid(8, 4)
+        l.paint(mut g, ui.tokens.Area.new(0, 0, 8, 4))
+        if first == 9 { assert line_of(g, 1).trim() == "7" && line_of(g, 2).trim() == "more" }
+        else { assert line_of(g, 2).trim().is_empty() }
+    }
+    assert built == ["9/0/true", "7/0/true", "7/1/true", "7/2/false", "7/0/true"]
+}
+
+test "a half row rounds up across the sums boundary and the estimate clears after visiting every entry" {
+    let l = List.new()
+    l.sync(67) { i => i }
+    // With one row of room the first and last pairs count as three rows each.
+    for n in 0u64..101 {
+        if n == 1 { l.step(.Top, true) }
+        if n > 1 { l.step(.Line, false) }
+        l.layout(1, 1, 0, { _ => Rev {} }) { i, b =>
+            b.rows.text(Styled.of(if i % 2 == 0 { "x" } else { "xx" }), b.width)
+        }
+        if n == 1 { assert l.hidden() == Hidden { below: 131, about: true } }
+    }
+    assert l.hidden() == Hidden { above: 99 } && l.follows()
+}
+
+test "resizing a list clips whole clusters to both corners and clears no neighbouring cell" {
+    for cluster in ["世", "👩‍💻", "🇪🇸", "❤️", "e\u{301}"] {
+        let wide: u64 = if cluster == "e\u{301}" { 1 } else { 2 }
+        let l = List.new()
+        l.sync(40) { i => i }
+        for (w, h) in [(120u64, 40u64), (80, 24), (8, 0), (1, 1), (0, 1), (2, 2), (8, 3)] {
+            let pad = ""
+            for _ in wide..w { pad.push(" ") }
+            l.layout(w, h, 0, { _ => Rev {} }) { i, b =>
+                let text = if i % 2 == 0 { cluster.clone() } else { "$pad$cluster" }
+                b.rows.text(Styled.of(text), b.width)
+            }
+            let g = terminal.new_grid(w + 2, h + 2)
+            l.paint(mut g, ui.tokens.Area.new(1, 1, w.to_u16(), h.to_u16()))
+            for y in 0..h + 2 {
+                let row = line_of(g, y)
+                if y == 0 || y > h || w < wide { assert row.trim().is_empty() }
+                else {
+                    assert row.trim() == cluster
+                    let x = if (40 - h + y - 1) % 2 == 0 { 1 } else { w + 1 - wide }
+                    assert terminal.cell_text(g, x, y) == cluster
+                }
+            }
+            assert terminal.verify_invariants(g)
+        }
+    }
+}
+
+test "a new look shortens an offscreen selection once and idle frames do not rebuild it" {
+    let l = List.new()
+    l.sync(100) { i => i }
+    let full = "x👩‍💻e\u{301}z"
+    l.layout(8, 2, 0, { _ => Rev {} }) { _, b => b.rows.text(Styled.of(full), b.width) }
+    assert l.press(1, 1)
+    l.drag(4, 1)
+    assert l.release()
+    l.step(.Top, true)
+    for look in 0u64..3 {
+        let text = if look == 1 { "x漢" } else { full }
+        l.layout(8, 2, look, { _ => Rev {} }) { _, b => b.rows.text(Styled.of(text), b.width) }
+        let copy = l.selected({ _ => Rev {} }) { _, b => b.rows.text(Styled.of(text), b.width) }
+        assert copy == ["👩‍💻e\u{301}z", "漢", "👩‍💻"][look]
+        let built: Vec<u64> = []
+        l.layout(8, 2, look, { _ => Rev {} }) { i, b =>
+            built.push(i)
+            b.rows.text(Styled.of(text), b.width)
+        }
+        assert built.is_empty()
+    }
+}
+
+test "scrolling with the button down extends the selection and release keeps the new place" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(10, 1)
+    let _ = frame(mut l, all, 3, mut built)
+    assert l.press(3, 2)
+    l.drag(0, 0)
+    for _ in 0..3 { l.step(.Line, true) }
+    assert frame(mut l, all, 3, mut built) == "5.0 6.0 7.0"
+    l.drag(0, -8)
+    assert l.release() && !l.follows() && l.hidden().below == 3
+    assert copied(mut l, all) == "5.0\n6.0\n7.0\n8.0\n9.0\n10.0"
+    let _ = all.remove(8)?
+    all.push(Item { id: 11, tall: 2 })
+    assert frame(mut l, all, 3, mut built) == "5.0 6.0 7.0"
+    assert copied(mut l, all) == "5.0\n6.0\n7.0\n8.0\n10.0"
+}
+
+test "a draft stays selectable with no room for a transcript and a cover blocks only its own cells" {
+    let l = List.new()
+    let a = Area.new("hidden\n漢e\u{301}👩‍💻")
+    assert a.fit(12, 1) == 1
+    let outside: Vec<Outside> = []
+    outside.push(Outside { id: 7, rows: a.rows(), x: 2, y: 0, from: 1, to: 2, width: 12 })
+    l.surround(move outside, [Cover { x: 4, y: 0, width: 1, height: 1 }])
+    l.sync(0) { i => i }
+    l.layout(12, 0, 0, { _ => Rev {} }) { _, _ => {} }
+    assert !l.press(4, 0) && !l.press(1, 0)
+    assert l.press(6, 0)
+    l.drag(3, 0)
+    assert !l.is_open() && l.release()
+    assert !l.press(4, 0)
+    assert l.selected({ _ => Rev {} }) { _, _ => {} } == "漢e\u{301}👩‍💻"
+    l.surround([], [])
+    l.layout(12, 0, 0, { _ => Rev {} }) { _, _ => {} }
+    assert !l.is_held() && l.chosen.is_none()
+}
+
+test "a held drag from the draft across unseen entries keeps its bounds when an offscreen reply grows" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(40, 1)
+    let _ = frame(mut l, all, 3, mut built)
+    about(mut l, "step", "draft")
+    assert l.press(3, 5)
+    l.step(.Top, true)
+    let _ = frame(mut l, all, 3, mut built)
+    l.drag(0, 0)
+    assert l.is_open()
+    let _ = frame(mut l, all, 3, mut built)
+    let before = copied(mut l, all)
+    assert !l.is_open() && l.is_held() && before.ends_with("40.0\nstep\ndr")
+    all[39] = Item { id: 40, tall: 3, rev: Rev { base: 1 } }
+    let _ = frame(mut l, all, 3, mut built)
+    assert l.release() && !l.follows()
+    assert copied(mut l, all) == before
+}
+
+test "a wide label leaves exactly six copy cells at the threshold and none after narrowing" {
+    let l = List.new()
+    let text = "```漢\nx\n```\n\n> ```漢\n> y\n> ```"
+    let plain = CodeId { id: 5, nth: 0 }
+    let quoted = CodeId { id: 5, nth: 1 }
+    l.sync(1) { _ => 5 }
+    for width in [15u64, 14, 15] {
+        l.layout(width, 10, 0, { _ => Rev {} }) { _, b => markdown(mut b, text, Look { has_copy: true }) }
+        assert l.codes() == [(plain, 0), (quoted, 4)]
+        for x in 0i64..15 {
+            assert l.button(x, 0) == if width == 15 && x >= 7 && x < 13 { .Some(plain) } else { .None }
+            assert l.button(x, 4).is_none()
+        }
+    }
+    l.surround([], [Cover { x: 7, y: 0, width: 1, height: 1 }])
+    assert l.button(12, 0).is_none() && l.codes().len() == 2
+    l.surround([], [Cover { x: 6, y: 0, width: 1, height: 1 }])
+    assert l.button(12, 0) == .Some(plain)
+}

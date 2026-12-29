@@ -1,0 +1,70 @@
+namespace chord.upgrade
+
+test "upgrade: two names that print alike are distinct versions, even as the tag" {
+    let found = read_document(r#"{"dist-tags":{"latest":"\ud800"},"versions":{"\ud800":0,"\ufffd":1,"\ud800":2}}"#, .None)?
+    assert found.versions.len() == 2 && found.versions[0] == "\u{fffd}"
+    assert found.versions[1] == found.latest && found.latest != "\u{fffd}"
+    assert need(found, "\u{fffd}", "latest") == .Behind
+    assert need(found, found.latest, "\u{fffd}") == .Behind
+    assert chord.json.plain(listed(found.versions, found.latest)) == "* \u{fffd}\n  \u{fffd}"
+}
+
+test "upgrade: equal high halves compare the next unit before the rest of the name" {
+    let found = read_document(r#"{"dist-tags":{"latest":"x"},"versions":{"x\ud800":0,"x\ud800a":0,"x\ud800\udc00":0,"x\ud800\udc01":0,"x\ud800\ue000":0,"x\ud801":0,"x\udc00":0,"x\ufffd":0}}"#, .None)?
+    let expected = found.versions.clone()
+    expected.reverse()
+    assert expected.len() == 8
+    assert listed(found.versions, "") == "  ${std.text.join(expected, "\n  ")}"
+    assert chord.files.sort(found.versions.clone()) == expected
+    for i in 1..expected.len() {
+        assert chord.commands.order(expected[i - 1], expected[i]) == .Less
+        assert chord.commands.order(expected[i], expected[i - 1]) == .Greater
+    }
+    let records = [chord.record.Earlier { path: p.clone(), session: "s", agent: "a", cwd: ".", used: 1.0, prompt: "" } for p in found.versions]
+    let sorted = chord.record.newest(move records)
+    assert [r.path.clone() for r in sorted] == expected
+}
+
+test "upgrade: duplicate document fields replace whole objects and channel alone is enough" {
+    let text = r#"{"versions":null,"versions":{"b":1,"a":2,"b":3},"dist-tags":{"next":false},"dist-tags":{"next":"b"}}"#
+    assert read_document(text, .Some("next"))? == Versions { latest: "b", versions: ["a", "b"] }
+    let stable = try read_document(text, .None)
+    assert stable.is_err()
+    assert tag_of("1.0.0-rc.3")? == .Some("rc")
+    assert status_fault(.Some("rc"), 503) == not_read("the registry answered 503")
+    assert status_fault(.None, 503) == not_read("couldn't fetch the latest version - try again after sometime")
+}
+
+test "upgrade: hundreds of equal versions keep their order and the last column pads by UTF-16" {
+    let names = ["1.0.0+b$i" for i in 0..256]
+    let rows = listed(names, "1.0.0+b255").split("\n")
+    assert rows.len() == 32
+    assert rows[0].starts_with("  1.0.0+b0 ") && rows[0].ends_with("  1.0.0+b224")
+    assert rows[31].ends_with("* 1.0.0+b255")
+    let mixed = ["1.0.$i" for i in 1..=28]
+    for s in ["a", "界", "😀", "\u{e000}"] { mixed.push(s.clone()) }
+    let lines = listed(mixed, "😀").split("\n")
+    assert lines.len() == 4 && lines[0].ends_with("  a ") && lines[1].ends_with("  界 ")
+    assert lines[2].ends_with("* 😀") && lines[3].ends_with("  \u{e000} ")
+}
+
+test "upgrade: cache takes precedence even inside a match and does not hide a Cellar suffix" {
+    let pkg = "node_modules/@chorded/chord-darwin-x64"
+    let prefix = "/odd path/界/yarn/global/$pkg"
+    for cache in ["_npx/1", "bunx-2"] {
+        let path = "$prefix/$cache/$pkg/Cellar/chord/1/libexec/chord"
+        assert manager_of(path).is_none() && is_homebrew(path)
+    }
+    assert manager_of("$prefix/_npx//$pkg") == .Some(.Yarn)
+    assert manager_of("$prefix/install/global/$pkg") == .Some(.Bun)
+    assert manager_of("/global/v11/a/b/node_modules/.pnpm/@chorded+chord-darwin-x64") == .None
+}
+
+test "upgrade: manager arguments preserve a whole word and brew reports only its first chord row" {
+    assert install_argv(.Yarn, "v1 + 2") == ["yarn", "global", "add", "@chorded/chord@v1 + 2"]
+    assert homebrew_argv(false) == ["brew", "upgrade", "ikatsuba/tap/chord"]
+    assert homebrew_list_argv() == ["brew", "list", "--versions", "chord"]
+    assert installed("chord\tv1.0.0\u{3000}1.0.0-rc.1\r\nchord 9.0.0") == .Is { version: "v1.0.0" }
+    assert unobserved(NOT_UTF8) == "brew upgrade ikatsuba/tap/chord finished, but chord could not tell which version is installed now: brew's answer is not UTF-8. Run brew list --versions chord."
+    assert still_running("1.2.3") == "A chord already running keeps 1.2.3 until it is started again."
+}

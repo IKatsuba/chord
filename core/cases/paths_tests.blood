@@ -1,0 +1,21 @@
+namespace chord.cases
+
+/// How each case's path is shown, and the settings files of its environment.
+fn paths(cases: str) -> str {
+    let out = ""
+    for line in cases.lines() {
+        let parts = line.split("|")
+        let home = given(parts[2])
+        let place = chord.settings.Place { cwd: parts[1].clone(), home: home.clone(), current: "/" }
+        out.push("${chord.settings.shown_path(parts[0], place)}|${chord.settings.home_path(parts[0], place)}")
+        if chord.settings.config_home(given(parts[3]), home) is .Some(config) { out.push("|${chord.settings.user_file(config)}") }
+        out.push("|${chord.settings.project_file(parts[1])}\n")
+    }
+    out
+}
+
+priv fn given(part: str) -> Option<str> { if part == "-" { .None } else { .Some(part.clone()) } }
+
+test "how paths are shown and named" {
+    provide { std.sys.SystemFs } { check_answers("paths", paths(cases_of("paths")?))? }
+}

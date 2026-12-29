@@ -1,0 +1,64 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ dimcode can start other agents                                               │
+│                                                                              │
+│ With its permission option at full-access, dimcode may start other agent     │
+│ CLIs it finds on your PATH, such as claude, codex and cursor, as subagents   │
+│ of its own, with their approvals bypassed and on your own accounts. At       │
+│ workspace-write it asks you first, and once you allow it, the same holds.    │
+│ Nothing those agents do reaches chord's permission box.                      │
+│                                                                              │
+│ To turn a CLI off, set externalAgents.<type>.enabled to false in             │
+│ ~/.dimcode/v2/config.json (claude-code, codex, cursor, …), or use            │
+│ /external-agents in dimcode's own TUI. Or keep the permission option at      │
+│ read-only in /config, where dimcode refuses its agent tool.                  │
+│                                                                              │
+│ ❯ 1. Got it, don't show this again                                           │
+│   2. Show it again next time                                                 │
+│                                                                              │
+│ Enter to pick · 1–2 · ↑↓ to move · Esc to show it again next time            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:0-80 #4a5ae0
+1:0-1 #4a5ae0
+1:2-32 #4a5ae0 - bold
+1:79-80 #4a5ae0
+2:0-80 #4a5ae0
+3:0-1 #4a5ae0
+3:79-80 #4a5ae0
+4:0-1 #4a5ae0
+4:79-80 #4a5ae0
+5:0-1 #4a5ae0
+5:79-80 #4a5ae0
+6:0-1 #4a5ae0
+6:79-80 #4a5ae0
+7:0-1 #4a5ae0
+7:79-80 #4a5ae0
+8:0-80 #4a5ae0
+9:0-1 #4a5ae0
+9:79-80 #4a5ae0
+10:0-1 #4a5ae0
+10:79-80 #4a5ae0
+11:0-1 #4a5ae0
+11:79-80 #4a5ae0
+12:0-1 #4a5ae0
+12:79-80 #4a5ae0
+13:0-80 #4a5ae0
+14:0-80 #4a5ae0
+15:0-1 #4a5ae0
+15:79-80 #4a5ae0
+16:0-80 #4a5ae0
+17:0-1 #4a5ae0
+17:2-67 - - dim
+17:79-80 #4a5ae0
+18:0-80 #4a5ae0
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

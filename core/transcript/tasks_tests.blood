@@ -1,0 +1,105 @@
+// Tasks, where what values do not show matters: how their entry stands among the others, and which of their ends are said.
+namespace chord.transcript
+
+priv fn updated(mut t: Transcript, turn: str, update: str, at: u64 = 5) needs { std.test.Asserts } fails { std.json.Bad } {
+    let doc = chord.json.read(update)?
+    assert t.apply(turn, doc.root(), Came { at: .Some(at) })
+}
+
+priv fn fix() -> Task { Task { name: "Fix it", agent: "fake", model: .Some("m") } }
+
+priv fn started(mut t: Transcript, turn: str, id: str) needs { std.test.Asserts } fails { std.json.Bad } { updated(mut t, turn, task_update(id, .Running, fix(), .Some("Do it.\nNow.")))? }
+
+priv fn call(id: str, title: str, input: str) -> str { "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"$title\",\"rawInput\":$input}" }
+
+/// Each entry by its kind and turn; a subagent with its id and state.
+priv fn standing(t: Transcript) -> str {
+    let out: Vec<str> = []
+    for each in t.entries {
+        let what = match each.body {
+            .Subagent { agent } => { let a = agent.view(); "${a.id} ${match a.state { .Running => "Running", .Cancelled => "Cancelled", .Completed => "Completed", .Failed => "Failed", _ => "gone" }}" },
+            .Tool { call } => "call ${call.id}${if call.served.is_some() { " served" } else { "" }}",
+            .AgentEnded { ended } => "${ended.name} over${if ended.is_task { " task" } else { "" }} ${if ended.stopped is .Some(by) { std.text.show(by) } else { "" }}",
+            .User { .. } => "prompt",
+            .Cancelled => "cancelled",
+            _ => "other",
+        }
+        out.push("${each.turn}:$what")
+    }
+    std.text.join(out, " | ")
+}
+
+test "tasks: what an update tells of one is read again as it was told" {
+    let t = Transcript.new()
+    let spent = TaskSpent { tokens: .Some([(chord.session.Tokens.Input, chord.json.Number.Whole { n: 3 }), (.Total, .Whole { n: 2000 })]), cost: .Some(chord.session.Cost { amount: .Real { x: 0.25 }, currency: "USD", is_estimated: true }) }
+    started(mut t, "t1", "k")?
+    updated(mut t, "t1", task_update("k", .Cancelled, Task { spent: .Some(spent.clone()), stopped: .Some(.Agent { name: "ann" }), ..fix() }, .None))?
+    let .Subagent { agent } = t.entries[0].body else { return assert false }
+    let a = agent.view()
+    assert a.title == .Some("Fix it") && a.description == .Some("Do it.\nNow.") && a.state == .Cancelled
+    assert a.task == .Some(Task { spent: .Some(move spent), stopped: .Some(.Agent { name: "ann" }), ..fix() })
+}
+
+test "tasks: the effort is told once it is up, and a part of what one spent that does not read is left out by itself" {
+    let t = Transcript.new()
+    started(mut t, "t1", "k")?
+    updated(mut t, "t1", task_update("k", .Running, Task { effort: .Some("high"), ..fix() }, .Some("Do it.")))?
+    updated(mut t, "t1", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"k\",\"_meta\":{\"chord/spent\":{\"tokens\":{\"inputTokens\":-1},\"cost\":{\"amount\":2,\"currency\":\"USD\"}},\"chord/stopped\":\"nobody\"}}")?
+    let .Subagent { agent } = t.entries[0].body else { return assert false }
+    let task = agent.view().task ?? fix()
+    assert task.effort == .Some("high") && task.model == .Some("m") && task.stopped.is_none()
+    assert task.spent == .Some(TaskSpent { cost: .Some(chord.session.Cost { amount: .Whole { n: 2 }, currency: "USD", is_estimated: false }) })
+}
+
+test "tasks: a cancelled turn ends none, and its end is said once the turn is over, where it was stopped" {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "go" }, 1)
+    for id in ["k", "l"] { started(mut t, "t1", id)? }
+    updated(mut t, "t1", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"own\",\"title\":\"Own\"}")?
+    t.cancelled("t1", 9)
+    t.answered("t1", "cancelled")
+    assert standing(t) == "t1:prompt | t1:k Running | t1:l Running | t1:own Cancelled | t1:cancelled"
+    assert t.tasks_at_work() == 2
+    updated(mut t, "t2", task_update("k", .Cancelled, Task { stopped: .Some(.Esc), ..fix() }, .None), 20)?
+    updated(mut t, "t2", task_update("l", .Completed, fix(), .None), 20)?
+    assert standing(t) == "t1:prompt | t1:k Cancelled | t1:l Completed | t1:own Cancelled | t1:cancelled | t1:Fix it over task TaskStop.Esc"
+    assert t.tasks_at_work() == 0
+}
+
+test "tasks: one stands where the call stood that started it, whichever came first, and later words of that call draw nothing" {
+    let input = "{\"agent\":\"fake\",\"prompt\":\"Do it.\"}"
+    let served = Served { tool: "spawn_task", input: "{\"prompt\":\"Do it.\",\"agent\":\"fake\"}", answer: "{}", task: .Some("k") }
+    for is_early in [false, true] {
+        let t = Transcript.new()
+        if is_early {
+            started(mut t, "t1", "k")?
+            t.served(served)
+            updated(mut t, "t1", call("other", "ls", "{}"))?
+        }
+        updated(mut t, "t1", call("c", "mcp__chord__spawn_task", input))?
+        if !is_early {
+            updated(mut t, "t1", call("other", "ls", "{}"))?
+            started(mut t, "t1", "k")?
+            t.served(served)
+        }
+        assert standing(t) == (if is_early { "t1:call other | t1:k Running" } else { "t1:k Running | t1:call other" })
+        updated(mut t, "t1", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c\",\"status\":\"completed\"}")?
+        assert t.entries.len() == 2
+        // Its place is found again.
+        updated(mut t, "t1", task_update("k", .Failed, fix(), .None))?
+        assert standing(t).contains("k Failed")
+    }
+}
+
+test "tasks: one whose record is gone says so, and nothing else is taken for one" {
+    let begun = task_update("k", .Running, fix(), .Some("Do it."))
+    let doc = chord.json.read(begun)?
+    assert task_begun(doc.root()) == .Some("k")
+    let t = Transcript.new()
+    updated(mut t, "t1", with_lost_work(doc.root()) ?? "")?
+    assert (if t.entries[0].body is .Subagent { agent } { agent.view().task == .Some(Task { is_lost: true, ..fix() }) } else { false })
+    for other in ["{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"k\",\"title\":\"x\"}", task_update("k", .Completed, fix(), .None), "{\"sessionUpdate\":\"plan\",\"_meta\":{\"chord/task\":{\"name\":\"a\",\"runtime\":\"b\"}}}"] {
+        let one = chord.json.read(other)?
+        assert task_begun(one.root()).is_none()
+    }
+}

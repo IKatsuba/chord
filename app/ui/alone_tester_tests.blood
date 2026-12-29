@@ -1,0 +1,80 @@
+namespace chord.ui
+
+priv fn lone_press(code: u32, mods: u8 = 0) -> terminal.Event {
+    .Key { code, key: code, mods, kind: terminal.KEY_PRESS }
+}
+
+priv fn lone_request() -> AskAlone {
+    AskAlone.new(chord.session.Wait.of_nobody(chord.transcript.ToolCall.new("edit", "Edit greet.ts"), [
+        chord.transcript.Choice { id: "one", name: "Allow once", kind: "allow_once" },
+        chord.transcript.Choice { id: "all", name: "Always allow", kind: "allow_always" },
+        chord.transcript.Choice { id: "none", name: "Deny", kind: "reject_once" },
+    ]), Look.of("dark", false))
+}
+
+test "standalone permission: resizing preserves the first frame and asking again preserves held keys" {
+    for (code, id) in [(terminal.KEY_ENTER, "one"), ('1', "one"), ('2', "all"), ('3', "none")] {
+        for gap in [299u64, 300] {
+            let a = lone_request()
+            let _ = a.fit(80)
+            a.sees(true, 1000)
+            let _ = a.fit(48)
+            a.sees(true, 1250)
+            let _ = a.event(lone_press(code), 1000 + gap)
+            assert a.answer == if gap == 300 { .Some(.Chose(id.clone())) } else { .None }
+        }
+        for gap in [699u64, 700] {
+            let a = lone_request()
+            let _ = a.fit(48)
+            a.sees(true, 1000)
+            assert a.event(lone_press('k'), 1100)
+            assert a.event(lone_press(code), 1300)
+            assert a.answer == .Some(.Chose(if code == terminal.KEY_ENTER { "none" } else { id.clone() }))
+            a.again()
+            let _ = a.fit(80)
+            a.sees(true, 1400)
+            let _ = a.event(lone_press(code), 1300 + gap)
+            assert a.answer == if gap == 700 { .Some(.Chose(id.clone())) } else { .None }
+        }
+    }
+}
+
+test "standalone permission: Ctrl+X cannot swallow rejection before the first 300 ms" {
+    let a = lone_request()
+    let _ = a.fit(48)
+    a.sees(true, 1000)
+    let _ = a.event(lone_press('x', terminal.MOD_CTRL), 1010)
+    assert a.event(lone_press(terminal.KEY_ESCAPE), 1020)
+    assert a.answer == .Some(.Rejected)
+}
+
+test "standalone prompt: recall through a resize preserves leading signs and a multiline unsent draft" {
+    let p = PromptAlone.new(Look.of("dark", false), true)
+    let _ = p.fit(48, 5)
+    for text in ["!", "!!界\né"] {
+        assert p.draft.insert(text)
+        let _ = p.event(lone_press(terminal.KEY_ENTER), "", 1000)
+        assert p.sent == .Some(text.clone())
+    }
+    assert p.draft.insert("!mine\n")
+    let _ = p.event(lone_press('x', terminal.MOD_CTRL), "", 1100)
+    let _ = p.event(lone_press('a'), "", 1110)
+    assert p.draft.text() == "!mine\na"
+    for (cols, key, expected) in [(6u64, terminal.KEY_UP, "!!界\né"), (80, terminal.KEY_UP, "!"), (48, terminal.KEY_DOWN, "!!界\né"), (6, terminal.KEY_DOWN, "!mine\na")] {
+        let _ = p.fit(cols, 5)
+        let _ = p.event(lone_press(key), "", 1200)
+        assert p.draft.text() == expected
+    }
+    assert p.fit(48, 5) == 4
+}
+
+test "standalone permission: an unrelated letter guards a digit for exactly 700 ms" {
+    for gap in [699u64, 700] {
+        let a = lone_request()
+        let _ = a.fit(48)
+        a.sees(true, 1000)
+        let _ = a.event(lone_press('z'), 1400)
+        let _ = a.event(lone_press('2'), 1400 + gap)
+        assert a.answer == if gap == 700 { .Some(.Chose("all")) } else { .None }
+    }
+}

@@ -1,0 +1,49 @@
+namespace chord.ui
+
+priv fn Hand.tester_status(h: Hand) -> str { h.screen().lines()[h.a.rt.rows.to_u64() - 1].trim().clone() }
+
+test "status: a note covers a waiting request until the caret moves, while fresh usage still arrives" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.ends(2)
+    h.pastes("漢👩‍💻")
+    h.reads(ATTENTION)
+    h.asks(7, "Write")
+    h.tells(r#"{"sessionUpdate":"usage_update","used":80,"size":100}"#)
+    assert h.tester_status().starts_with("Nothing waits on you") && h.tester_status().ends_with("80% context used")
+    h.reads("\u{1b}[C")
+    h.pass(6_000)
+    assert h.tester_status().starts_with("Nothing waits on you")
+    h.tells(r#"{"sessionUpdate":"usage_update","used":81,"size":100}"#)
+    assert h.tester_status().ends_with("81% context used")
+    h.reads("\u{1b}[D")
+    assert h.tester_status().starts_with("● permission asked between turns · ctrl+x a to answer")
+    assert h.tester_status().ends_with("81% context used") && h.draft() == "漢👩‍💻"
+    h.reads(ATTENTION)
+    assert h.lit() == "1. Yes" && h.tester_status() == "Fake Large with a 1M context window · 81% context used"
+    h.reads("2")
+    assert h.answers() == "7 \"n\"" && h.tester_status() == "ctrl+p for commands${" ".repeat(43)}Fake Large with a 1M context window · 81% context used"
+}
+
+test "status: a held help sequence over a draft survives a tiny frame and gives way to current facts" {
+    let h = hand(80, 24)
+    let r = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"?":null,"ctrl+x h":"help:toggle"}}]}"#)
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), "")
+    h.reads("x\u{18}")
+    assert h.tester_status().contains("h shortcuts")
+    h.a.resize(1, 1)
+    h.tells(r#"{"sessionUpdate":"usage_update","used":1,"size":200000}"#)
+    h.a.resize(240, 30)
+    h.frame()
+    assert h.tester_status().contains("h shortcuts") && !h.tester_status().contains("used")
+    h.pass(3_001)
+    assert h.tester_status() == "ctrl+p for commands${" ".repeat(164)}Fake Large with a 1M context window · 1% context used" && h.draft() == "x"
+    assert h.shows("ctrl+x h for shortcuts")
+    h.reads(CTRL_C)
+    assert h.tester_status().starts_with("ctrl+p for commands · ctrl+x h for shortcuts")
+    h.reads(CTRL_C)
+    assert h.tester_status() == "Press ctrl+c again to quit"
+    h.pass(2_001)
+    assert h.tester_status().ends_with("1% context used")
+}

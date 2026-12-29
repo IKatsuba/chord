@@ -1,0 +1,535 @@
+/// Vim's normal mode for a text to write in, one key at a time. Places are bytes of the text, always between two graphemes.
+namespace cellkit
+
+@derive(Copy, Eq, Show)
+pub enum VimMode { Insert, Normal }
+
+/// The last text deleted or yanked. `is_lines`: whole lines, each with its line feed, which `p` puts below the caret's.
+@derive(Eq)
+pub struct Register { pub text: str, pub is_lines: bool = false }
+
+/// The last `f`, `F`, `t` or `T` with its character, for `;` and `,`.
+@derive(Eq)
+priv struct Find { kind: u8, char: str }
+
+pub struct Vim {
+    pub mode: VimMode = .Insert
+    /// The keys of a command that is not whole yet, as `2d`.
+    pub pending: str = ""
+    pub register: Option<Register> = .None
+    /// The column `j` and `k` keep to, in graphemes.
+    pub goal: Option<u64> = .None
+    priv found: Option<Find> = .None
+}
+
+pub fn Vim.new(mode: VimMode = .Insert) -> Vim { Vim { mode } }
+
+/// What a key did. `text` is there when the key wrote, `caret` always.
+pub struct VimStep {
+    pub text: Option<str> = .None
+    pub caret: u64
+    /// False when the key is none of normal mode's.
+    pub is_taken: bool = true
+    /// `.Up` for `k` on the first line, `.Down` for `j` on the last: the caller walks on.
+    pub edge: Option<Move> = .None
+    /// The caller takes the last edit back.
+    pub is_undo: bool = false
+}
+
+/// The keys of one character that normal mode takes.
+priv const NORMAL_KEYS: str = "hjklwbeWBE0123456789$^xXdcyDCYsSiaIAoOupP~;,fFtTrJ"
+
+/// More times than this is this many.
+priv const TIMES: u64 = 1 << 30
+
+/// The longest text `p` and `P` put in, in bytes. A longer one is not put in at all.
+priv const PUT: u64 = 1 << 28
+
+/// Whether the next key is a character to find or to write, not one with a meaning of its own.
+pub fn Vim.takes_character(v: Vim) -> bool { !v.pending.is_empty() && has("fFtTr", v.pending[v.pending.len() - 1..].clone()) }
+
+/// Whether normal mode takes `key` next: one grapheme, or `left`, `right`, `up`, `down` or `backspace`.
+pub fn Vim.takes(v: Vim, key: str) -> bool { !key.is_empty() && (has(NORMAL_KEYS, key) || !letter_of(key).is_empty() || v.takes_character() || v.is_object()) }
+
+/// Whether it waits for the `w` of `diw`; then it takes any key, though only two mean something.
+priv fn Vim.is_object(v: Vim) -> bool {
+    let last = v.pending.len()
+    last > 1 && has("ia", v.pending[last - 1..].clone())
+}
+
+/// Esc in insert mode: the caret goes back onto the character it was after.
+pub fn Vim.escape(mut v: Vim, text: str, caret: u64) -> u64 {
+    v.mode = .Normal
+    v.pending = ""
+    v.goal = .None
+    if caret == 0 || text.byte(caret - 1) == '\n' { caret } else { cells.grapheme_start(text, caret) }
+}
+
+/// One key in normal mode. `atoms` widens what a deletion takes of the text, `from` up to `to`, so that nothing that has to go
+/// whole is cut.
+pub fn Vim.step(mut v: Vim, text: str, caret: u64, key: str, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    if !v.takes(key) { return VimStep { caret, is_taken: false } }
+    let arrow = letter_of(key)
+    let keys = if arrow.is_empty() { key.clone() } else { arrow }
+    let c = match command_of(v.pending, keys) {
+        .Open => {
+            v.pending.push(keys)
+            return VimStep { caret }
+        }
+        .Wrong => {
+            v.pending = ""
+            return VimStep { caret }
+        }
+        .Whole(c) => c,
+    }
+    v.pending = ""
+    let g = Graphemes.of(text)
+    let e = Editing { at: g.index(caret), g }
+    e.run(mut v, c, atoms)
+}
+
+/// Takes the caret off a line's end, where normal mode never stands, onto the character before it.
+pub fn Area.stand(mut a: Area) {
+    let (text, at) = (a.text(), a.caret())
+    if at > 0 && (at == text.len() || text.byte(at) == '\n') && text.byte(at - 1) != '\n' { a.place(cells.grapheme_start(text, at)) }
+}
+
+priv fn has(keys: str, key: str) -> bool { key.len() == 1 && keys.contains(key) }
+
+/// The letter that does what a key with a name does, or nothing.
+priv fn letter_of(key: str) -> str { match key { "left" | "backspace" => "h", "right" => "l", "up" => "k", "down" => "j", _ => "" } }
+
+/// A command: how many times, `d`, `c` or `y` before a motion or 0, the motion or the command itself, the operator again for
+/// whole lines, what `f`, `F`, `t`, `T` or `r` takes, and `i` or `a` before the `w` of a text object, or 0.
+priv struct Command { times: u64 = 1, op: u8 = 0, key: u8, char: str = "", object: u8 = 0 }
+
+priv enum Read { Open, Wrong, Whole(Command) }
+
+/// A number that starts at `at`, not with 0, and where it ends; 1 when there is none.
+priv fn times_at(keys: str, at: u64) -> (u64, u64) {
+    if at >= keys.len() || !is_digit(keys.byte(at)) || keys.byte(at) == '0' { return (1, at) }
+    let (n, i) = (0u64, at)
+    while i < keys.len() && is_digit(keys.byte(i)) {
+        n = std.num.min(n * 10 + (keys.byte(i) - '0').to_u64(), TIMES)
+        i += 1
+    }
+    (n, i)
+}
+
+/// The keys so far, of which only the last, `now`, may be more than a letter.
+priv fn command_of(pending: str, now: str) -> Read {
+    let keys = "$pending$now"
+    let last = pending.len()
+    let (times, at) = times_at(keys, 0)
+    if at >= keys.len() { return .Open }
+    let key = keys.byte(at)
+    at += 1
+    if key == 'd' || key == 'c' || key == 'y' {
+        let (more, from) = times_at(keys, at)
+        if from >= keys.len() { return .Open }
+        let motion = keys.byte(from)
+        let count = std.num.min(times * more, TIMES)
+        if motion == key { return .Whole(Command { times: count, op: key, key }) }
+        if motion == 'i' || motion == 'a' {
+            if from == last { return .Open }
+            return if now == "w" || now == "W" { .Whole(Command { times: count, op: key, key: now.byte(0), object: motion }) } else { .Wrong }
+        }
+        if motion == 'f' || motion == 'F' || motion == 't' || motion == 'T' { return if from == last { .Open } else { .Whole(Command { times: count, op: key, key: motion, char: now.clone() }) } }
+        return if has("hjklwbeWBE0^$;,", keys[from..].clone()) { .Whole(Command { times: count, op: key, key: motion }) } else { .Wrong }
+    }
+    if key == 'f' || key == 'F' || key == 't' || key == 'T' || key == 'r' { return if at > last { .Open } else { .Whole(Command { times, key, char: now.clone() }) } }
+    .Whole(Command { times, key })
+}
+
+/// A text by its graphemes; `edges` is where each starts, and the text's end.
+priv struct Graphemes { text: str, edges: Vec<u64> }
+
+priv fn Graphemes.of(text: str) -> Graphemes {
+    let edges: Vec<u64> = Vec.with_capacity(text.len() + 1)
+    let at: u64 = 0
+    while at < text.len() {
+        edges.push(at)
+        // Between ASCII characters graphemes always part, but for CR LF.
+        at = if at + 1 < text.len() && text.byte(at) < 0x80 && text.byte(at) != '\r' && text.byte(at + 1) < 0x80 { at + 1 } else { cells.grapheme_end(text, at) }
+    }
+    edges.push(at)
+    Graphemes { text: text.clone(), edges }
+}
+
+priv fn Graphemes.len(g: Graphemes) -> u64 { g.edges.len() - 1 }
+
+/// The byte grapheme `i` starts at, or the end.
+priv fn Graphemes.byte(g: Graphemes, i: u64) -> u64 { g.edges[std.num.min(i, g.len())] }
+
+/// The grapheme that starts at byte `at`, or the first after it.
+priv fn Graphemes.index(g: Graphemes, at: u64) -> u64 {
+    let (from, to) = (0u64, g.len())
+    while from < to {
+        let half = (from + to) / 2
+        if g.edges[half] < at { from = half + 1 } else { to = half }
+    }
+    from
+}
+
+priv fn Graphemes.slice(g: Graphemes, from: u64, to: u64) -> str { g.text[g.byte(from)..g.byte(to)].clone() }
+
+priv fn Graphemes.is(g: Graphemes, i: u64, c: u8) -> bool { g.edges[i + 1] - g.edges[i] == 1 && g.text.byte(g.edges[i]) == c }
+
+priv fn Graphemes.is_gap(g: Graphemes, i: u64) -> bool { g.is(i, ' ') || g.is(i, '\t') }
+
+priv fn Graphemes.is_blank(g: Graphemes, i: u64) -> bool { g.is_gap(i) || g.is(i, '\n') }
+
+priv fn Graphemes.line_start(g: Graphemes, at: u64) -> u64 {
+    let i = std.num.min(at, g.len())
+    while i > 0 && !g.is(i - 1, '\n') { i -= 1 }
+    i
+}
+
+priv fn Graphemes.line_end(g: Graphemes, at: u64) -> u64 {
+    let i = std.num.min(at, g.len())
+    while i < g.len() && !g.is(i, '\n') { i += 1 }
+    i
+}
+
+priv fn Graphemes.line_of(g: Graphemes, at: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..std.num.min(at, g.len()) { if g.is(i, '\n') { n += 1 } }
+    n
+}
+
+priv fn Graphemes.last_line(g: Graphemes) -> u64 { g.line_of(g.len()) }
+
+priv fn Graphemes.start_of(g: Graphemes, line: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..line { at = g.line_end(at) + 1 }
+    at
+}
+
+/// Where normal mode stands on the line of `at`: on a character, not past the last.
+priv fn Graphemes.stand(g: Graphemes, at: u64) -> u64 {
+    let (start, end) = (g.line_start(at), g.line_end(at))
+    if end == start { start } else { std.num.clamp(at, start, end - 1) }
+}
+
+/// Past the blanks its line starts with.
+priv fn Graphemes.indent_end(g: Graphemes, at: u64) -> u64 {
+    let i = g.line_start(at)
+    while i < g.len() && g.is_gap(i) { i += 1 }
+    i
+}
+
+/// 0 for a blank, 1 for a character of a word, 2 for another; with `is_big` all but blanks are 1.
+priv fn Graphemes.kind(g: Graphemes, i: u64, is_big: bool) -> u8 {
+    if g.is_blank(i) { return 0 }
+    let c = std.text.decode_char(g.text, g.edges[i]).c
+    if is_big || c == '_' || std.text.is_alphanumeric(std.text.Char(c)) { 1 } else { 2 }
+}
+
+/// The start of the next word after `at`, an empty line being one, or the text's end.
+priv fn Graphemes.next_word(g: Graphemes, at: u64, is_big: bool) -> u64 {
+    let i = at
+    if i >= g.len() { return g.len() }
+    let kind = g.kind(i, is_big)
+    if kind != 0 { while i < g.len() && g.kind(i, is_big) == kind { i += 1 } }
+    while i < g.len() && g.is_blank(i) {
+        if g.is(i, '\n') && i + 1 < g.len() && g.is(i + 1, '\n') { return i + 1 }
+        i += 1
+    }
+    i
+}
+
+/// The last character of the word that ends after `at`.
+priv fn Graphemes.word_end(g: Graphemes, at: u64, is_big: bool) -> u64 {
+    let i = at + 1
+    while i < g.len() && g.is_blank(i) { i += 1 }
+    if i >= g.len() { return g.len().saturating_sub(1) }
+    let kind = g.kind(i, is_big)
+    while i + 1 < g.len() && g.kind(i + 1, is_big) == kind { i += 1 }
+    i
+}
+
+/// The start of the word before `at`.
+priv fn Graphemes.word_start(g: Graphemes, at: u64, is_big: bool) -> u64 {
+    if at < 2 { return 0 }
+    let i = at - 1
+    while i > 0 && g.is_blank(i) { i -= 1 }
+    if i == 0 { return 0 }
+    let kind = g.kind(i, is_big)
+    while i > 0 && g.kind(i - 1, is_big) == kind { i -= 1 }
+    i
+}
+
+/// Where a motion leads. With `is_inclusive` a deletion takes the character there too.
+priv struct Target { at: u64, goal: Option<u64> = .None, edge: Option<Move> = .None, is_inclusive: bool = false, found: Option<Find> = .None }
+
+/// One command on the text `g` with the caret at grapheme `at`. Places are graphemes here, as the Dart app counts them, so that
+/// what joins at a cut leaves the caret where it does there.
+priv struct Editing { g: Graphemes, at: u64 }
+
+priv fn Editing.stay(e: Editing) -> VimStep { VimStep { caret: e.g.byte(e.at) } }
+
+/// `text` written, the caret before its grapheme `at`.
+priv fn Editing.wrote(e: Editing, mut v: Vim, now: Graphemes, at: u64, mode: VimMode = .Normal) -> VimStep {
+    v.mode = mode
+    v.goal = .None
+    VimStep { text: .Some(now.text.clone()), caret: now.byte(at) }
+}
+
+priv fn Editing.insert(e: Editing, mut v: Vim, at: u64) -> VimStep {
+    v.mode = .Insert
+    v.goal = .None
+    VimStep { caret: e.g.byte(at) }
+}
+
+/// The text with `with` for its graphemes from `from` to `to`.
+priv fn Editing.with(e: Editing, from: u64, to: u64, with: str) -> Graphemes { Graphemes.of("${e.g.text[..e.g.byte(from)]}$with${e.g.text[e.g.byte(to)..]}") }
+
+priv fn Editing.run(e: Editing, mut v: Vim, c: Command, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    if c.op != 0 { return e.operate(mut v, c, atoms) }
+    let g = e.g
+    let end = g.line_end(e.at)
+    match c.key {
+        'u' => return VimStep { is_undo: true, ..e.stay() },
+        'x' => return e.operate(mut v, Command { op: 'd', key: 'l', times: c.times }, atoms),
+        'X' => return e.operate(mut v, Command { op: 'd', key: 'h', times: c.times }, atoms),
+        'D' => return e.operate(mut v, Command { op: 'd', key: '$' }, atoms),
+        'C' => return e.operate(mut v, Command { op: 'c', key: '$' }, atoms),
+        'Y' => return e.operate(mut v, Command { op: 'y', key: 'y', times: c.times }, atoms),
+        's' => return e.operate(mut v, Command { op: 'c', key: 'l', times: c.times }, atoms),
+        'S' => return e.operate(mut v, Command { op: 'c', key: 'c', times: c.times }, atoms),
+        'i' => return e.insert(mut v, e.at),
+        'a' => return e.insert(mut v, if end == g.line_start(e.at) { e.at } else { e.at + 1 }),
+        'I' => return e.insert(mut v, g.indent_end(e.at)),
+        'A' => return e.insert(mut v, end),
+        'o' => return e.wrote(mut v, e.with(end, end, "\n"), end + 1, .Insert),
+        'O' => {
+            let start = g.line_start(e.at)
+            return e.wrote(mut v, e.with(start, start, "\n"), start, .Insert)
+        }
+        'p' | 'P' => return e.put(mut v, c.key == 'p', c.times),
+        '~' => return e.toggle(mut v, c.times),
+        'r' => return e.replace(mut v, c.times, c.char),
+        'J' => return e.join(mut v, c.times, atoms),
+        _ => {}
+    }
+    let .Some(t) = e.motion(v, c.key, c.times, c.char) else { return e.stay() }
+    if t.edge.is_some() { return VimStep { edge: t.edge, ..e.stay() } }
+    v.goal = t.goal
+    if t.found is .Some(f) { v.found = .Some(f.clone()) }
+    VimStep { caret: g.byte(g.stand(t.at)) }
+}
+
+/// Where `key` leads from the caret; none when it cannot be done.
+priv fn Editing.motion(e: Editing, v: Vim, key: u8, times: u64, char: str) -> Option<Target> {
+    let g = e.g
+    let (start, end) = (g.line_start(e.at), g.line_end(e.at))
+    match key {
+        'h' => return .Some(Target { at: std.num.max(e.at.saturating_sub(times), start) }),
+        'l' => return .Some(Target { at: std.num.min(e.at + times, end) }),
+        'j' | 'k' => {
+            let (line, last, is_down) = (g.line_of(e.at), g.last_line(), key == 'j')
+            if line == if is_down { last } else { 0 } { return .Some(Target { at: e.at, edge: .Some(if is_down { .Down } else { .Up }) }) }
+            let goal = v.goal ?? e.at - start
+            let from = g.start_of(if is_down { std.num.min(line + times, last) } else { line.saturating_sub(times) })
+            let to = g.line_end(from)
+            return .Some(Target { at: if to == from { from } else { std.num.min(from + goal, to - 1) }, goal: .Some(goal) })
+        }
+        'w' | 'W' | 'e' | 'E' | 'b' | 'B' => {
+            let i = e.at
+            for _ in 0..times {
+                let next = match key { 'w' | 'W' => g.next_word(i, key == 'W'), 'e' | 'E' => g.word_end(i, key == 'E'), _ => g.word_start(i, key == 'B') }
+                if next == i { break }
+                i = next
+            }
+            return .Some(Target { at: i, is_inclusive: key == 'e' || key == 'E' })
+        }
+        '0' => return .Some(Target { at: start }),
+        '^' => return .Some(Target { at: g.first_mark(e.at) }),
+        '$' => return .Some(Target { at: if end == start { start } else { end - 1 }, goal: .Some(TIMES), is_inclusive: true }),
+        'f' | 'F' | 't' | 'T' => return e.find(key, char, times, false),
+        ';' | ',' => {
+            let .Some(last) = v.found else { return .None }
+            let kind = if key == ';' { last.kind } else { match last.kind { 'f' => 'F', 'F' => 'f', 't' => 'T', _ => 't' } }
+            return e.find(kind, last.char, times, true)
+        }
+        _ => {}
+    }
+    .None
+}
+
+priv fn Graphemes.reads(g: Graphemes, i: i64, char: str) -> bool { g.slice(i.to_u64(), i.to_u64() + 1) == char }
+
+priv fn Editing.find(e: Editing, kind: u8, char: str, times: u64, is_again: bool) -> Option<Target> {
+    let g = e.g
+    let (start, end) = (g.line_start(e.at).to_i64(), g.line_end(e.at).to_i64())
+    let is_ahead = kind == 'f' || kind == 't'
+    let step: i64 = if is_ahead { 1 } else { -1 }
+    let i = e.at.to_i64()
+    for n in 0..times {
+        let j = i + step
+        // One that stops beside the character looks past it when it is repeated.
+        if is_again && n == 0 && (kind == 't' && j + 1 < end || kind == 'T' && j - 1 >= start) && g.reads(j, char) { j += step }
+        while j >= start && j < end && !g.reads(j, char) { j += step }
+        if j < start || j >= end { return .None }
+        i = j
+    }
+    if kind == 't' { i -= 1 }
+    if kind == 'T' { i += 1 }
+    .Some(Target { at: i.to_u64(), is_inclusive: is_ahead, found: if is_again { .None } else { .Some(Find { kind, char: char.clone() }) } })
+}
+
+/// `d`, `c` or `y`.
+priv fn Editing.operate(e: Editing, mut v: Vim, c: Command, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    let g = e.g
+    if c.key == c.op || c.key == 'j' || c.key == 'k' {
+        let (line, last) = (g.line_of(e.at), g.last_line())
+        if c.key == 'j' && line == last || c.key == 'k' && line == 0 { return e.stay() }
+        let first = if c.key == 'k' { line.saturating_sub(c.times) } else { line }
+        let to = if c.key == 'k' { line } else { std.num.min(line + c.times - if c.key == 'j' { 0u64 } else { 1 }, last) }
+        return e.lines(mut v, c.op, first, to, atoms)
+    }
+    if c.object != 0 {
+        let .Some((from, to)) = e.word(c.object == 'a', c.key == 'W') else { return e.stay() }
+        return e.chars(mut v, c.op, from, to, true, atoms)
+    }
+    // On a word `cw` goes to its end, as `ce`.
+    let key = if c.op == 'c' && e.at < g.len() && !g.is_blank(e.at) { match c.key { 'w' => 'e', 'W' => 'E', _ => c.key } } else { c.key }
+    let .Some(t) = e.motion(v, key, c.times, c.char) else { return e.stay() }
+    let (from, to) = (std.num.min(e.at, t.at), std.num.max(e.at, t.at))
+    if t.is_inclusive { to += 1 }
+    // `dw` leaves the line feed.
+    if key == 'w' || key == 'W' { to = std.num.min(to, g.line_end(e.at)) }
+    to = std.num.min(to, g.len())
+    if to <= from { return e.stay() }
+    if t.found is .Some(f) { v.found = .Some(f.clone()) }
+    e.chars(mut v, c.op, from, to, false, atoms)
+}
+
+/// The word the caret is in, or the blanks; `is_around` takes the blanks after it too, or else those before it.
+priv fn Editing.word(e: Editing, is_around: bool, is_big: bool) -> Option<(u64, u64)> {
+    let g = e.g
+    let (start, end) = (g.line_start(e.at), g.line_end(e.at))
+    if e.at >= end { return .None }
+    let kind = g.kind(e.at, is_big)
+    let (from, to) = (e.at, e.at + 1)
+    while from > start && g.kind(from - 1, is_big) == kind { from -= 1 }
+    while to < end && g.kind(to, is_big) == kind { to += 1 }
+    if is_around {
+        let word = to
+        while to < end && g.kind(to, is_big) == 0 { to += 1 }
+        if to == word { while from > start && g.kind(from - 1, is_big) == 0 { from -= 1 } }
+    }
+    .Some((from, to))
+}
+
+priv fn widened(g: Graphemes, from: u64, to: u64, atoms: (str, u64, u64) -> (u64, u64)) -> (u64, u64) {
+    let (start, end) = atoms(g.text, g.byte(from), g.byte(to))
+    (g.index(start), g.index(end))
+}
+
+priv fn Editing.chars(e: Editing, mut v: Vim, op: u8, from: u64, to: u64, is_object: bool, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    let (start, end) = widened(e.g, from, to, atoms)
+    v.register = .Some(Register { text: e.g.slice(start, end) })
+    if op == 'y' {
+        v.goal = .None
+        return VimStep { caret: e.g.byte(if start < e.at && !is_object { start } else { e.at }) }
+    }
+    let now = e.with(start, end, "")
+    if op == 'c' { return e.wrote(mut v, now, start, .Insert) }
+    e.wrote(mut v, now, now.stand(start))
+}
+
+priv fn Editing.lines(e: Editing, mut v: Vim, op: u8, first: u64, last: u64, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    let g = e.g
+    let start = g.start_of(first)
+    let end = g.line_end(g.start_of(last))
+    let whole = Register { text: "${g.slice(start, end)}\n", is_lines: true }
+    if op == 'y' {
+        v.register = .Some(whole)
+        v.goal = .None
+        return e.stay()
+    }
+    // The line feed after them goes too; of the last lines the one before them.
+    let from = if op != 'c' && end == g.len() && first > 0 { start - 1 } else { start }
+    let to = if op != 'c' && end < g.len() { end + 1 } else { end }
+    let (wide_from, wide_to) = widened(g, from, to, atoms)
+    v.register = .Some(if wide_from != from || wide_to != to { Register { text: g.slice(wide_from, wide_to) } } else { whole })
+    let now = e.with(wide_from, wide_to, "")
+    if op == 'c' { return e.wrote(mut v, now, wide_from, .Insert) }
+    let at = now.first_mark(now.start_of(std.num.min(first, now.last_line())))
+    e.wrote(mut v, now, at)
+}
+
+/// The first character of its line that is no blank, or its last.
+priv fn Graphemes.first_mark(g: Graphemes, at: u64) -> u64 {
+    let i = g.indent_end(at)
+    if i == g.line_end(at) { g.stand(i) } else { i }
+}
+
+priv fn Editing.put(e: Editing, mut v: Vim, is_after: bool, times: u64) -> VimStep {
+    let .Some(register) = v.register else { return e.stay() }
+    if register.text.len() * times > PUT { return e.stay() }
+    let g = e.g
+    let what = ""
+    for _ in 0..times { what.push(register.text) }
+    if register.is_lines {
+        let at = if is_after { g.line_end(e.at) + 1 } else { g.line_start(e.at) }
+        let now = if at > g.len() { e.with(g.len(), g.len(), "\n${what[..what.len() - 1]}") } else { e.with(at, at, what) }
+        let to = now.first_mark(at)
+        return e.wrote(mut v, now, to)
+    }
+    let at = if is_after && g.line_end(e.at) > e.at { e.at + 1 } else { e.at }
+    let now = e.with(at, at, what)
+    e.wrote(mut v, now, (at + Graphemes.of(what).len()).saturating_sub(1))
+}
+
+/// A letter of Georgian. It is written without capitals: those that Unicode has are for headlines, few fonts draw them, and Dart, which
+/// `~` is to be like, turns neither into the other.
+priv fn is_georgian(char: str) -> bool {
+    let c = std.text.decode_char(char, 0).c
+    c >= 0x10D0 && c <= 0x10FF || c >= 0x1C90 && c <= 0x1CBF
+}
+
+priv fn Editing.toggle(e: Editing, mut v: Vim, times: u64) -> VimStep {
+    let g = e.g
+    let end = g.line_end(e.at)
+    if e.at >= end { return e.stay() }
+    let to = std.num.min(e.at + times, end)
+    let what = ""
+    for i in e.at..to {
+        let c = g.slice(i, i + 1)
+        if is_georgian(c) {
+            what.push(c)
+            continue
+        }
+        let large = std.text.upper(c)
+        what.push(if large == c { std.text.lower(c) } else { large })
+    }
+    let now = e.with(e.at, to, what)
+    let at = now.stand(to)
+    e.wrote(mut v, now, at)
+}
+
+priv fn Editing.replace(e: Editing, mut v: Vim, times: u64, char: str) -> VimStep {
+    if char == "\n" || e.at + times > e.g.line_end(e.at) { return e.stay() }
+    let what = ""
+    for _ in 0..times { what.push(char) }
+    e.wrote(mut v, e.with(e.at, e.at + times, what), e.at + times - 1)
+}
+
+priv fn Editing.join(e: Editing, mut v: Vim, times: u64, atoms: (str, u64, u64) -> (u64, u64)) -> VimStep {
+    let now = Editing { g: Graphemes.of(e.g.text), at: e.at }
+    for _ in 0..std.num.max(times, 2) - 1 {
+        let g = now.g
+        let end = g.line_end(now.at)
+        if end == g.len() { break }
+        let next = end + 1
+        while next < g.len() && g.is_gap(next) { next += 1 }
+        let (cut, kept) = widened(g, end, next, atoms)
+        let is_bare = kept == g.len() || g.is(kept, '\n') || cut == g.line_start(cut)
+        now = Editing { at: cut, g: now.with(cut, kept, if is_bare { "" } else { " " }) }
+    }
+    if now.g.text == e.g.text { return e.stay() }
+    let at = now.g.stand(now.at)
+    e.wrote(mut v, now.g, at)
+}

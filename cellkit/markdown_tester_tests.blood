@@ -1,0 +1,124 @@
+namespace cellkit
+
+priv fn block_screen(r: Rows, width: u64) -> str {
+    let g = terminal.new_grid(width + 1, r.len())
+    for y in 0..r.len() {
+        r.paint(mut g, y, 0, y, width)
+        assert terminal.cell_text(g, width, y) == " "
+    }
+    assert terminal.verify_invariants(g)
+    golden(g)
+}
+
+test "cutting back to the last block preserves the caller's rows and uses the lead only once" {
+    let lead = Styled.of("世", bold())
+    let hang = Styled.of("· ")
+    for width in [0u64, 1, 2, 3, 5, 8, 20, 74, 80, 116, 120] {
+        let r = Rows {}
+        r.text(Styled.of("prior"), width)
+        let before = r.mark()
+        let last = Last {}
+        for stage in 0u64..6 {
+            let d = Doc {}
+            for _ in 0..2 {
+                let p = d.open(.Paragraph)
+                d.put(.Image, "u")
+                d.close(p)
+            }
+            if stage > 0 {
+                let p = d.open(.Paragraph)
+                let link = d.open(.Link, "url")
+                d.put(.Text, if stage == 1 { "e\u{301}" } else { "e\u{301}👩‍💻" })
+                d.close(link)
+                d.close(p)
+            }
+            if stage > 2 {
+                let q = d.open(.Quote)
+                let code = d.open(.Code(stage == 5), "a\tb")
+                d.put(.Text, if stage == 3 { "x" } else { "x\t漢\n🇪🇸" })
+                d.close(code)
+                d.close(q)
+            }
+            if stage > 0 { r.cut(last.mark) }
+            last = r.blocks(d, Look {}, width, lead, hang, last)
+            let fresh = Rows {}
+            fresh.text(Styled.of("prior"), width)
+            let expected = fresh.blocks(d, Look {}, width, lead, hang)
+            assert last == expected && r.mark() == fresh.mark() && r.copy == fresh.copy
+            assert block_screen(r, width) == block_screen(fresh, width)
+            if stage < 3 { assert last.mark == before && !last.is_led }
+            else { assert last.node == 7 && last.is_led }
+        }
+    }
+}
+
+test "deep quotes without bars leave no marker or style on the following paragraph" {
+    let d = Doc {}
+    let depth: u64 = 4096
+    for _ in 0..depth { let _ = d.open(.Quote) }
+    said(mut d, "e\u{301}世")
+    for i in 0..depth { d.close(depth - i - 1) }
+    said(mut d, "after")
+    let r = Rows {}
+    let _ = r.blocks(d, Look { quote_bars: false }, 8, Styled.of("> "), Styled.of("  "))
+    assert block_screen(r, 8) == "> e\u{301}世\n\n  after\n--- styles\n"
+    let bars = Rows {}
+    let _ = bars.blocks(d, Look {}, 8)
+    assert painted(bars) == "│ │ │ │\n\nafter"
+}
+
+test "a settled fence stays put through blanks, invisible blocks and the next visible block" {
+    let lead = Styled.of("世", bold())
+    let hang = Styled.of("· ")
+    for width in [0u64, 1, 2, 3, 4, 5, 6, 7, 8, 20, 74, 80, 116, 120] {
+        let b = Body { width }
+        b.rows.text(Styled.of("prior"), width)
+        let text = "~~~sh\r\n\t漢👩‍💻\r\n~~~\r\n\r\n\r\n"
+        markdown(mut b, text, Look {}, true, lead, hang)
+        let fence = b.rows.mark()
+        assert b.tail.last.mark == fence && b.tail.last.is_led
+        for more in ["\r", "\n\r\n", "![a](u)\n\n\n", "> e", "\u{301}世", "\n*", "*bar**\n", "\n# done", ""] {
+            text.push(more)
+            markdown(mut b, text, Look {}, !more.is_empty(), lead, hang)
+            let whole = Body { width }
+            whole.rows.text(Styled.of("prior"), width)
+            markdown(mut whole, text, Look {}, false, lead, hang)
+            assert b.rows.mark() == whole.rows.mark() && b.rows.copy == whole.rows.copy
+            assert block_screen(b.rows, width) == block_screen(whole.rows, width)
+            if more.starts_with("\r") || more.starts_with("\n\r") || more.starts_with("!") {
+                assert b.tail.last.mark == fence && b.rows.mark() == fence
+            }
+        }
+        assert !b.tail.growing && b.tail.text.doc.nodes.is_empty()
+    }
+}
+
+test "a long quoted list item grows through two cutoffs like a fresh reply at each edit" {
+    let lead = Styled.of("⏺ ", bold())
+    let hang = Styled.of("  ")
+    for width in [6u64, 7, 80, 120] {
+        let b = Body { width }
+        let text = "> - "
+        for chunk in [times("a", 4095), "👩", "\u{200D}", "💻", " **b", "old** ", times(" ", 4096), "[e", "\u{301}](u)", "  \n>   ", times("世", 4097), " done", ""] {
+            text.push(chunk)
+            markdown(mut b, text, Look {}, !chunk.is_empty(), lead, hang)
+            let fresh = Body { width }
+            markdown(mut fresh, text, Look {}, false, lead, hang)
+            assert b.rows.copy == fresh.rows.copy && b.rows.decor == fresh.rows.decor
+            assert b.rows.rows == fresh.rows.rows && b.rows.runs == fresh.rows.runs
+            assert b.rows.links == fresh.rows.links && b.rows.parts == fresh.rows.parts
+        }
+        // A quoted list copies its drawn rows. After both prefixes there are zero or one cells at 6 and 7.
+        let copy = b.rows.copy
+        assert copy.lines().len() == b.rows.len()
+        if width == 6 {
+            assert copy == "- \n  "
+        } else if width == 7 {
+            assert copy.contains("e\u{301}") && !copy.contains("👩") && !copy.contains("💻")
+            assert copy.ends_with("\n  d\n  o\n  n\n  e")
+        } else {
+            assert copy.contains("👩‍💻") && copy.contains("e\u{301}") && copy.ends_with(" done")
+        }
+        assert !b.tail.growing
+    }
+}

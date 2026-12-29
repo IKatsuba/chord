@@ -4,8 +4,10 @@
 
 ## How it was checked
 
-- [ ] Checks match the change (see `AGENTS.md`, "Tests"); commands and results are listed below
+- [ ] Blood changes pass `blood test FILE`, `blood check` and `blood lint` where applicable
 - [ ] Adapter/tooling changes pass `bun dev quality cursor-cloud-acp` and `bun test ./tests/scripts ./lint`
 - [ ] A test covers changed behavior, where applicable
 - [ ] A new action has a key, listed in the shortcuts panel
-- [ ] Screen changes are captured at 120x40 and 80x24 on the fake agent
+- [ ] Screen changes include updated saved screens where needed and scripted captures at 120x40 and 80x24
+
+<!-- List the commands you ran and their results. -->

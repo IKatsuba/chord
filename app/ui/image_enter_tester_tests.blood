@@ -1,0 +1,143 @@
+namespace chord.ui
+
+/// A path typed with the keys, not a paste. Only Enter requests its bytes.
+priv fn Hand.pending_file(mut h: Hand, key: u64) -> u64 {
+    h.goes_to(key)
+    h.is(key)
+    h.reads("for-$key /w/one.png \r")
+    let ids = [id for each in h.w.app.finds if each is .Read { id, .. }]
+    assert ids.len() == 1 && h.w.is_sending() && h.sent_to.is_empty()
+    ids[0]
+}
+
+priv fn Hand.file_arrives(mut h: Hand, id: u64) {
+    let _ = h.hears([.Images { id, found: [.Some(("image/png", "QQ=="))] }])
+    assert !h.w.is_sending()
+}
+
+test "image Enter: the submitted file goes once to its owner while the newer text, list and caret stay" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["one", "two"], if rng.below(2) == 0 { 44 } else { 120 }, 24)?
+    h.w.agents = agents_offered([a_listed("codex", .Npx), a_listed("claude", .Npx)], ["fake", "codex", "claude"], .None)
+    let owner = 2 + rng.below(2)
+    let other = 5u64 - owner
+    let id = h.pending_file(owner)
+    if rng.below(2) == 0 { h.pass(900) }
+    h.goes_to(other)
+    h.reads("other-$seed")
+    h.goes_to(owner)
+    let kind = seed % 8
+    if kind != 0 { h.reads("\u{15}") }
+    match kind {
+        0 => {},
+        1 => h.reads("/cos"),
+        2 => h.reads("/new clau"),
+        3 => h.reads("/$DOWN$DOWN"),
+        4 => h.reads("!echo never"),
+        5 => { h.pastes("new-界🙂e\u{301}"); h.reads("\u{1b}[D") },
+        6 => {
+            h.reads("later \u{16}")
+            let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "Qg==" } }])
+            assert h.w.held_ids() == [2u64]
+        },
+        _ => h.reads("/fork"),
+    }
+    let before = h.draft()
+    let caret = h.w.draft.caret()
+    let was = (h.w.offers.height(), h.w.offers.lit(), h.w.is_bash)
+    if kind == 2 { assert h.w.lit() is .Some(item) && item.name == "claude" }
+    if kind == 3 { assert h.w.offers.lit() == .Some(2) }
+    h.file_arrives(id)
+    h.file_arrives(id)
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == owner
+    let line = h.sent_to[0].1
+    assert line.contains("session/prompt") && line.contains("for-$owner [Image #1]") && line.split("QQ==").len() == 2
+    assert !line.contains("Qg==") && !line.contains("other-") && h.w.history.prompts == ["for-$owner [Image #1]"]
+    assert h.ran.is_empty() && h.opened.is_empty() && h.w.key == owner && h.w.app.sessions.len() == 3
+    if kind == 0 { assert h.draft().is_empty() }
+    else {
+        assert h.draft() == before && h.w.draft.caret() == caret
+        assert (h.w.offers.height(), h.w.offers.lit(), h.w.is_bash) == was
+    }
+    if kind == 6 { assert h.w.held_ids() == [2u64] }
+    h.goes_to(other)
+    assert h.draft() == "other-$seed" && h.w.images.held.is_empty()
+    h.goes_to(owner)
+    if kind == 2 {
+        h.reads("\r")
+        assert h.w.app.sessions.len() == 4 && h.w.key == 4
+    }
+}
+
+test "image Enter: read after switch, clear, close or exit never reaches another process" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["one", "two"])?
+    let owner = 2 + rng.below(2)
+    let other = 5u64 - owner
+    let id = h.pending_file(owner)
+    h.reads("\u{15}/cos")
+    let how = seed % 4
+    match how {
+        0 => {},
+        1 => { h.reads("\u{15}/clear\r"); assert h.w.app.session_at(owner) != .Some(owner) },
+        2 => {
+            h.reads("\u{15}")
+            h.reads(DOWN)
+            h.reads("x")
+            assert h.w.app.session_at(owner).is_none()
+            if h.w.has_list_keys() { h.reads(ESC) }
+        },
+        _ => { let _ = h.hears([.Gone { proc: owner, exit: .Code { code: 1 }, words: .{} }]) },
+    }
+    if how != 3 {
+        h.goes_to(other)
+        h.pastes("other-$seed")
+        if how == 1 { h.goes_to(owner) }
+    }
+    let was = h.draft()
+    let history = h.w.history.prompts.clone()
+    h.sent_to.clear()
+    h.pass(rng.below(1000))
+    h.file_arrives(id)
+    h.file_arrives(id)
+    assert h.sent_to.is_empty() && h.ran.is_empty() && h.opened.is_empty() && h.draft() == was
+    if how == 3 { assert h.w.history.prompts == ["for-$owner [Image #1]"] && h.draft() == "/cos" }
+    else { assert h.w.history.prompts == history }
+    if how == 0 { h.goes_to(owner); assert h.draft() == "/cos" }
+    h.goes_to(other)
+    assert h.w.images.held.is_empty() && h.draft() == if how == 3 { "" } else { "other-$seed" }
+}
+
+test "image Enter: the same prompt without an image also enters history once after exit" {
+    let h = crew(["one"])?
+    h.goes_to(2)
+    let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 1 }, words: .{} }])
+    h.reads("for-2 plain\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 1
+    assert h.sent_to[0].1.contains("one's agent exited. open_agent opens it again.") && !h.sent_to[0].1.contains("for-2 plain")
+    assert h.w.history.prompts == ["for-2 plain"]
+}
+
+test "image Enter: clipboard data before and after the read belongs to separate prompts" {
+    let h = crew(["one", "two"])?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("\u{16}")
+    let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "Qw==" } }])
+    h.reads("/w/one.png \r")
+    let ids = [id for each in h.w.app.finds if each is .Read { id, .. }]
+    assert ids.len() == 1
+    h.reads("\u{15}")
+    h.reads("later \u{16}")
+    let _ = h.hears([.Pasted { proc: h.pasted[1], clip: .Image { kind: "image/png", data: "Qg==" } }])
+    h.file_arrives(ids[0])
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 2
+    let first = h.sent_to[0].1
+    assert first.contains("[Image #1] [Image #2]") && first.contains("Qw==") && first.contains("QQ==") && !first.contains("Qg==")
+    assert h.draft() == "later [Image #3] " && h.w.held_ids() == [3u64]
+    h.ends(2)
+    h.reads("\r")
+    assert h.sent_to.len() == 2 && h.sent_to[1].0 == 2
+    let last = h.sent_to[1].1
+    assert last.contains("later [Image #3]") && last.contains("Qg==") && !last.contains("Qw==") && !last.contains("QQ==")
+}

@@ -1,0 +1,290 @@
+/// Team files: a team's agents in YAML between `---` lines, how it works in the Markdown after that.
+namespace chord.teams
+
+/// The most members one lead holds.
+pub const MOST_MEMBERS: u64 = 8
+
+/// A team's lead as its file says it. Whether its agent has the model, the effort and the mode only that agent knows.
+@derive(Eq, Show)
+pub struct Lead { pub agent: str, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub mode: Option<str> = .None, pub instructions: Option<str> = .None }
+
+@derive(Eq, Show)
+pub struct Member { pub name: str, pub role: str, pub agent: str, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub mode: Option<str> = .None, pub instructions: str }
+
+/// A team that passed the check. The body has no blank lines around it.
+@derive(Eq, Show)
+pub struct Team { pub description: str, pub lead: Lead, pub members: Vec<Member>, pub body: str }
+
+/// The first problem with a team, as the Dart app says it.
+pub struct Problem { pub why: str }
+
+pub fn Team.member(t: Team, name: str) -> Option<Member> {
+    for each in t.members { if each.name == name { return .Some(each.clone()) } }
+    .None
+}
+
+/// Why a team cannot be called so.
+pub fn name_problem(name: str) -> Option<str> {
+    if chord.roster.name_fault(name) is .Some(why) { return .Some(why.clone()) }
+    if !is_name(name, 24) { return .Some("the name $name must be a lowercase letter, then up to 23 of a-z, 0-9 and -") }
+    if is_taken(name) { .Some("the name $name is taken") } else { .None }
+}
+
+priv fn is_name(name: str, most: u64) -> bool {
+    if name.is_empty() || name.len() > most || name.byte(0) < 'a' || name.byte(0) > 'z' { return false }
+    for i in 1..name.len() {
+        let c = name.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return false }
+    }
+    true
+}
+
+/// Names that mean an agent of every session.
+priv fn is_taken(name: str) -> bool { name == "main" || name == "chord" }
+
+/// The team a file's text holds. `runtimes` are the agents chord knows.
+pub fn parsed(name: str, text: str, runtimes: Vec<str>) -> Team fails { Problem } {
+    let read: view str = if text.starts_with("\u{FEFF}") { text[3..] } else { text }
+    let .Some((from, to, body)) = matter(read) else { fail Problem { why: "no frontmatter between --- lines" } }
+    let held = chord.yaml_value.read(read[from..to]) catch {
+        // The first line of the YAML is the second of the file.
+        chord.yaml_value.Refused { why, line } => fail Problem { why: "the frontmatter is not valid YAML ($why${if line == 0 { "" } else { ", line ${line + 1}" }})" }
+    }
+    checked(name, if is_false(held) { .Map { members: [] } } else { held.clone() }, read[body..], runtimes)?
+}
+
+/// Where the YAML begins and ends and where the body begins: between a first line `---` and the next such line, whatever ends lines.
+/// Two of them one after the other hold nothing, unless a third comes.
+priv fn matter(text: str) -> Option<(u64, u64, u64)> {
+    if !text.starts_with("---") || break_at(text, 3) == 0 { return .None }
+    let from = 3 + break_at(text, 3)
+    for at in from..text.len() {
+        let long = break_at(text, at)
+        if long > 0 { if past_mark(text, at + long) is .Some(body) { return .Some((from, at, body)) } }
+    }
+    if past_mark(text, from) is .Some(body) { .Some((from, from, body)) } else { .None }
+}
+
+/// Where the line after a `---` begins that stands there.
+priv fn past_mark(text: str, at: u64) -> Option<u64> {
+    if !std.text.matches_at(text, at, "---") { return .None }
+    let long = break_at(text, at + 3)
+    if long > 0 || at + 3 == text.len() { .Some(at + 3 + long) } else { .None }
+}
+
+/// How many bytes the line break there has.
+priv fn break_at(text: str, at: u64) -> u64 {
+    if at >= text.len() { return 0 }
+    if text.byte(at) == '\n' { return 1 }
+    if text.byte(at) != '\r' { return 0 }
+    if at + 1 < text.len() && text.byte(at + 1) == '\n' { 2 } else { 1 }
+}
+
+/// What JavaScript takes for false is no frontmatter at all.
+priv fn is_false(value: chord.yaml_value.Value) -> bool {
+    match value {
+        .Nothing => true,
+        .Truth(is) => !is,
+        .Number(is) => is == "zero" || is == "NaN",
+        .Text(text) => text.is_empty(),
+        _ => false,
+    }
+}
+
+/// A team out of its parts, or its first problem: the name, then the frontmatter in the order of its keys, then the body.
+pub fn checked(name: str, frontmatter: chord.yaml_value.Value, body: str, runtimes: Vec<str>) -> Team fails { Problem } {
+    if name_problem(name) is .Some(why) { fail Problem { why: why.clone() } }
+    let .Map(root) = frontmatter else { fail Problem { why: "the frontmatter is not a YAML mapping" } }
+    let description = text_in(root, "", "description", 200)?
+    one_line("description", description)?
+    let lead = lead_in(needed(root, "", "lead")?, runtimes)?
+    let members = members_in(needed(root, "", "members")?, name, runtimes)?
+    let more: Vec<str> = []
+    for (key, _) in root { if key != "description" && key != "lead" && key != "members" { more.push("\"$key\"") } }
+    // The keys come out in lower case with the rest of the sentence, as in the Dart app.
+    if !more.is_empty() { fail Problem { why: std.text.lower("unrecognized key${if more.len() > 1 { "s" } else { "" }}: ${std.text.join(more, ", ")}") } }
+    let whole = chord.roster.trimmed(body)
+    if whole.is_empty() { fail Problem { why: "the body is empty" } }
+    Team { description, lead: move lead, members: move members, body: move whole }
+}
+
+priv fn lead_in(value: chord.yaml_value.Value, runtimes: Vec<str>) -> Lead fails { Problem } {
+    let map = map_of("lead", value)?
+    let lead = Lead { agent: agent_in(map, "lead.", runtimes)?, model: maybe_in(map, "lead.", "model")?, effort: maybe_in(map, "lead.", "effort")?, mode: maybe_in(map, "lead.", "mode")?, instructions: maybe_in(map, "lead.", "instructions")? }
+    no_more(map, "lead.", ["agent", "model", "effort", "mode", "instructions"])?
+    lead
+}
+
+priv fn members_in(value: chord.yaml_value.Value, team: str, runtimes: Vec<str>) -> Vec<Member> fails { Problem } {
+    let .List(items) = value else { fail wrong_type("members", "array", value) }
+    if items.is_empty() { fail Problem { why: "members: too small: expected array to have >=1 items" } }
+    if items.len() > MOST_MEMBERS { fail Problem { why: "members: too big: expected array to have <=$MOST_MEMBERS items" } }
+    let out: Vec<Member> = []
+    for i in 0..items.len() { out.push(member_in(items[i], i, team, runtimes)?) }
+    for i in 0..out.len() { for k in 0..i { if out[k].name == out[i].name { fail Problem { why: "members.$i.name: ${out[i].name} is named twice" } } } }
+    out
+}
+
+priv fn member_in(value: chord.yaml_value.Value, i: u64, team: str, runtimes: Vec<str>) -> Member fails { Problem } {
+    let under = "members.$i."
+    let map = map_of("members.$i", value)?
+    let name = text_in(map, under, "name", std.u64.MAX, 0)?
+    if chord.roster.name_fault(name) is .Some(why) { fail Problem { why: "${under}name: $why" } }
+    if !is_name(name, 16) { fail Problem { why: "${under}name: must be a lowercase letter, then up to 15 of a-z, 0-9 and -" } }
+    if is_taken(name) || name == team { fail Problem { why: "${under}name: $name is taken" } }
+    let role = text_in(map, under, "role", 80)?
+    one_line("${under}role", role)?
+    let member = Member { name, role, agent: agent_in(map, under, runtimes)?, model: maybe_in(map, under, "model")?, effort: maybe_in(map, under, "effort")?, mode: maybe_in(map, under, "mode")?, instructions: text_in(map, under, "instructions")? }
+    no_more(map, under, ["name", "role", "agent", "model", "effort", "mode", "instructions"])?
+    member
+}
+
+priv fn map_of(path: str, value: chord.yaml_value.Value) -> Vec<(str, chord.yaml_value.Value)> fails { Problem } {
+    let .Map(members) = value else { fail wrong_type(path, "object", value) }
+    members.clone()
+}
+
+priv fn found(map: Vec<(str, chord.yaml_value.Value)>, key: str) -> Option<chord.yaml_value.Value> {
+    for (name, value) in map { if name == key { return .Some(value.clone()) } }
+    .None
+}
+
+priv fn needed(map: Vec<(str, chord.yaml_value.Value)>, under: str, key: str) -> chord.yaml_value.Value fails { Problem } {
+    let .Some(value) = found(map, key) else { fail Problem { why: "$under$key is missing" } }
+    value.clone()
+}
+
+priv fn text_in(map: Vec<(str, chord.yaml_value.Value)>, under: str, key: str, most: u64 = std.u64.MAX, least: u64 = 1) -> str fails { Problem } {
+    let value = needed(map, under, key)?
+    let .Text(text) = value else { fail wrong_type("$under$key", "string", value) }
+    let units = chord.json.units(text)
+    if units < least { fail Problem { why: "$under$key: too small: expected string to have >=$least characters" } }
+    if units > most { fail Problem { why: "$under$key: too big: expected string to have <=$most characters" } }
+    text.clone()
+}
+
+priv fn maybe_in(map: Vec<(str, chord.yaml_value.Value)>, under: str, key: str) -> Option<str> fails { Problem } {
+    if found(map, key).is_none() { return .None }
+    .Some(text_in(map, under, key)?)
+}
+
+priv fn agent_in(map: Vec<(str, chord.yaml_value.Value)>, under: str, runtimes: Vec<str>) -> str fails { Problem } {
+    let agent = text_in(map, under, "agent")?
+    if !runtimes.contains(agent) { fail Problem { why: "${under}agent: chord knows no runtime named $agent" } }
+    agent
+}
+
+priv fn one_line(path: str, text: str) fails { Problem } { if text.contains("\n") || text.contains("\r") { fail Problem { why: "$path: must be one line" } } }
+
+priv fn no_more(map: Vec<(str, chord.yaml_value.Value)>, under: str, keys: Vec<str>) fails { Problem } {
+    for (key, _) in map { if !keys.contains(key) { fail Problem { why: "$under$key is not a key a team has" } } }
+}
+
+priv fn wrong_type(path: str, wanted: str, value: chord.yaml_value.Value) -> Problem {
+    let held = match value {
+        .Nothing => "null",
+        .Truth(_) => "boolean",
+        .Number(is) => if is == "zero" || is == "some" { "number" } else { is.clone() },
+        .Text(_) => "string",
+        .List(_) => "array",
+        .Map(_) => "object",
+    }
+    Problem { why: "$path: invalid input: expected $wanted, received $held" }
+}
+
+/// A team as its file holds it.
+pub fn Team.text(t: Team) -> str { "---\n${chord.yaml_text.written(t.frontmatter())}---\n\n${t.body}\n" }
+
+priv fn Team.frontmatter(t: Team) -> chord.yaml_value.Value {
+    let lead: Vec<(str, chord.yaml_value.Value)> = []
+    put(mut lead, "agent", .Some(t.lead.agent.clone()))
+    put(mut lead, "model", t.lead.model)
+    put(mut lead, "effort", t.lead.effort)
+    put(mut lead, "mode", t.lead.mode)
+    put(mut lead, "instructions", t.lead.instructions)
+    let members: Vec<chord.yaml_value.Value> = []
+    for each in t.members {
+        let its: Vec<(str, chord.yaml_value.Value)> = []
+        put(mut its, "name", .Some(each.name.clone()))
+        put(mut its, "role", .Some(each.role.clone()))
+        put(mut its, "agent", .Some(each.agent.clone()))
+        put(mut its, "model", each.model)
+        put(mut its, "effort", each.effort)
+        put(mut its, "mode", each.mode)
+        put(mut its, "instructions", .Some(each.instructions.clone()))
+        members.push(.Map(move its))
+    }
+    .Map([("description", .Text(t.description.clone())), ("lead", .Map(move lead)), ("members", .List(move members))])
+}
+
+priv fn put(mut out: Vec<(str, chord.yaml_value.Value)>, key: str, text: Option<str>) { if text is .Some(its) { out.push((key.clone(), .Text(its.clone()))) } }
+
+/// `a`, `a and b`, `a, b, and c`.
+pub fn and_list(names: Vec<str>) -> str {
+    let n = names.len()
+    if n < 2 { return std.text.join(names, "") }
+    if n == 2 { return "${names[0]} and ${names[1]}" }
+    "${std.text.join(names.slice(0, n - 1), ", ")}, and ${names[n - 1]}"
+}
+
+/// What a lead is told of its team ahead of its first message: chord's own words say its tools, the names it reaches and the directory, then
+/// come the file's. `run` is the name chord gave it, `others` are the leads of the other runs.
+pub fn Team.lead_part(t: Team, name: str, run: str, others: Vec<str>, cwd: str) -> chord.record.TeamPart {
+    let parts: Vec<str> = [
+        "You are the lead of team $name${if run == name { "" } else { ", running as $run" }}: a long-lived agent chord opened for main, the session the person talks to. You work in $cwd, and so does every member you open: there are no worktrees.",
+        "Your tools on chord's server: open_agent {member, prompt} opens one of the members below on the runtime, model, effort and mode the team gives it, with your prompt as its first message. send_message {to, text} reaches main, your open members by name, and the leads of the other runs. close_agent {to} closes a member; close each when its part is done. spawn_task and list_agents start task agents for one-off jobs. Each message of yours to main goes into the turn main is in, where its runtime takes that, or else starts a turn of main's.",
+        if others.is_empty() { "No other run of a team is open in this session." } else { "Other runs open in this session, whose leads send_message reaches by these names: ${and_list(others)}." },
+    ]
+    if t.lead.instructions is .Some(its) { parts.push("Your instructions:\n${chord.roster.trimmed(its)}") }
+    t.told(name, .None, move parts)
+}
+
+/// The same for a member of it. `run` is the name of its lead.
+pub fn Team.member_part(t: Team, name: str, member: Member, run: str, cwd: str) -> chord.record.TeamPart {
+    let others: Vec<str> = []
+    for each in t.members { if each.name != member.name { others.push(each.name.clone()) } }
+    t.told(name, .Some(member.name.clone()), [
+        "You are ${member.name}, a member of team $name, opened by its lead, $run. You work in $cwd, beside the team's other members: there are no worktrees.",
+        "Your tools on chord's server: send_message {to, text} reaches your lead, $run, and ${if others.is_empty() { "" } else { "${and_list(others)}, " }}the team's other members while they are open, by name and directly: the lead does not see those. spawn_task and list_agents start task agents for one-off jobs. You open no long-lived agents.",
+        "Your role: ${member.role}",
+        "Your instructions:\n${chord.roster.trimmed(member.instructions)}",
+    ])
+}
+
+priv fn Team.told(t: Team, name: str, move member: Option<str>, move parts: Vec<str>) -> chord.record.TeamPart {
+    let all: Vec<str> = []
+    for each in t.members {
+        let set: Vec<str> = [each.agent.clone()]
+        for one in [each.model.clone(), each.effort.clone(), each.mode.clone()] { if one is .Some(its) { set.push(its.clone()) } }
+        all.push("- ${each.name}: ${each.role} (${std.text.join(set, " · ")})")
+    }
+    parts.push("The members:\n${std.text.join(all, "\n")}")
+    parts.push("How the team works:\n${t.body}")
+    chord.record.TeamPart { team: name.clone(), member: move member, text: std.text.join(parts, "\n\n") }
+}
+
+/// Where a person's teams are, beside the settings file; and a project's.
+pub fn user_folder(config_home: str) -> str { std.path.join(std.path.join(config_home, "chord"), "teams") }
+
+/// The same, by the person's settings file, which is beside it.
+pub fn folder_beside(settings_file: str) -> str { std.path.join(std.path.parent(settings_file) ?? "", "teams") }
+
+pub fn project_folder(cwd: str) -> str { std.path.join(std.path.join(cwd, ".chord"), "teams") }
+
+/// The file a team is saved to.
+pub fn file_in(folder: str, name: str) -> str { std.path.join(folder, "$name.md") }
+
+/// What a file holds: a team, or its first problem.
+@derive(Eq, Show)
+pub enum Held { Sound { team: Team }, Broken { why: str } }
+
+/// A team file. `hides` says that a project's has the name of one of the person's, which is not offered then.
+@derive(Eq, Show)
+pub struct Found { pub name: str, pub file: str, pub is_project: bool, pub hides: bool = false, pub held: Held }
+
+/// A folder of teams that is there and cannot be read, and the system's words for why.
+@derive(Eq, Show)
+pub struct Unread { pub folder: str = "", pub why: str = "" }
+
+/// The name a file gives its team; none for one that is no team's.
+pub fn named_by(file: str) -> Option<str> { if file.len() > 3 && file.ends_with(".md") { .Some(file[..file.len() - 3].clone()) } else { .None } }

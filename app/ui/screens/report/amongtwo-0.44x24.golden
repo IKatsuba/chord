@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › say spent:12345/678/90123/456/78/103680
+
+ ⏺ Done.
+
+ › /cost
+   ⎿  Total cost:    not reported: dirac's
+                     provider reports none,
+                     and chord has no price
+                     for Model mystery
+      Tokens in:     12,345
+      Tokens out:    678
+      Cache read:    90,123
+      Cache written: 456
+      Thinking:      78
+      Session time:  0s
+      dirac reports these as the session's
+      running total; chord shows the last
+      it sent.
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands        Model mystery
+--- styles
+1:1-2 - - dim
+5:1-2 - - dim
+6:3-17 - - dim
+10:6-16 - - dim
+11:6-17 - - dim
+12:6-17 - - dim
+13:6-20 - - dim
+14:6-15 - - dim
+15:6-19 - - dim
+20:0-44 p244
+21:0-1 p244
+21:43-44 p244
+22:0-44 p244
+23:2-42 - - dim

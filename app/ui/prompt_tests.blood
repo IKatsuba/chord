@@ -1,0 +1,153 @@
+/// The prompt against its saved screens: every key of screens/prompt/steps.jsonl is read by our window, over an agent that
+/// answers by itself, and each snap is compared with its golden and its caret.
+namespace chord.ui
+
+const PROMPTS: str = "app/ui/screens/prompt"
+
+/// Answers what the window sent since the last time. `asks` is set where a request is still to come.
+priv fn answers(mut h: Hand, mut turn: Option<u64>, mut asks: bool) {
+    for line in std.mem.replace(mut h.sent, []) {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        let method = if doc.root().get("method") is .Some(m) { (m.as_str() ?? "").clone() } else { "" }
+        if method == "session/cancel" {
+            if turn is .Some(id) { h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"cancelled\"}}"]) }
+            turn = .None
+        }
+        if method != "session/prompt" { continue }
+        let .Some(number) = doc.root().get("id") else { continue }
+        let .Some(id) = number.as_u64() else { continue }
+        if line.contains("\"text\":\"hold\"") {
+            turn = .Some(id)
+            continue
+        }
+        if line.contains("\"text\":\"later\"") { asks = true } else { h.replies("Done.") }
+        h.ends(id)
+    }
+    // An end sends what was queued.
+    if !h.sent.is_empty() { answers(mut h, mut turn, mut asks) }
+}
+
+/// Its `later`: the request 0.4 s after the end of the turn.
+priv fn asks_between(mut h: Hand) {
+    h.pass(400)
+    let call = r#""toolCallId":"write-2","title":"Write notes.txt","kind":"edit","status":"pending","locations":[{"path":"notes.txt"}],"rawInput":{"file_path":"notes.txt","content":"notes\n"}"#
+    h.tells("{\"sessionUpdate\":\"tool_call\",$call}")
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":1000,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{$call,\"content\":[{\"type\":\"diff\",\"path\":\"notes.txt\",\"newText\":\"notes\\n\"}]},\"options\":[{\"optionId\":\"allow\",\"name\":\"Allow\",\"kind\":\"allow_once\"},{\"optionId\":\"deny\",\"name\":\"Deny\",\"kind\":\"reject_once\"}]}}"])
+}
+
+priv fn sized(size: str) -> (u64, u64) fails { std.Malformed, std.Overflow, std.NotFound } {
+    let x = size.find("x")?
+    (std.num.parse_u64(size[..x])?, std.num.parse_u64(size[x + 1..])?)
+}
+
+/// What differs in the scripts `names`, and how many screens were compared.
+priv fn typed(names: Vec<str>) -> (str, u64) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound, std.json.Bad } {
+    let out: Vec<str> = []
+    let count: u64 = 0
+    let carets = std.sys.Fs.read_text("$PROMPTS/carets.txt")?.lines()
+    for line in std.sys.Fs.read_text("$PROMPTS/steps.jsonl")?.lines() {
+        let doc = chord.json.read(line)?
+        let name = (doc.root().get("name") ?? doc.root()).as_str() ?? ""
+        if !names.contains(name) { continue }
+        for first in ["80x24", "40x12", "120x40"] {
+            // The tiny ones go through their own sizes.
+            if first == "40x12" && name.starts_with("tiny") { continue }
+            if first == "120x40" && !carets.any({ c => c.starts_with("$name-") && c.contains(".120x40 ") }) { continue }
+            let size = first.clone()
+            let (cols, rows) = sized(size)?
+            let h = opening(cols, rows, "$HOME/work")
+            h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+            h.sent.clear()
+            let turn: Option<u64> = .None
+            let asks = false
+            let steps = doc.root().get("steps") ?? doc.root()
+            for i in 0..steps.len() {
+                let .Some(step) = steps.at(i) else { continue }
+                if step.get("type") is .Some(keys) {
+                    h.reads(keys.as_str() ?? "")
+                    answers(mut h, mut turn, mut asks)
+                }
+                if step.get("until") is .Some(_) && asks { asks_between(mut h) }
+                if step.get("size") is .Some(to) {
+                    size = (to.as_str() ?? "").clone()
+                    let (cols, rows) = sized(size)?
+                    h.a.resize(cols.to_u16(), rows.to_u16())
+                    h.frame()
+                }
+                if step.get("snap") is .Some(snap) {
+                    let golden = "$name-${snap.as_str() ?? ""}.$size"
+                    let why = h.differs("prompt/$golden")
+                    if !why.is_empty() { out.push(why) }
+                    // Below the window it is nowhere.
+                    let caret = if h.w.caret is .Some((x, y)) && y < h.a.rt.rows.to_u64() { "$golden $x $y" } else { "$golden none" }
+                    if !carets.contains(caret) { out.push("no caret '$caret'") }
+                    count += 1
+                }
+            }
+        }
+    }
+    (std.text.join(out, "\n"), count)
+}
+
+test "prompt: a long draft, a wide one and one of many rows are drawn" {
+    provide { std.sys.Host } {
+        let (why, count) = typed(["wrap", "wide", "lines30"])?
+        assert why == ""
+        assert count == 35
+    }
+}
+
+test "prompt: Up and Down show the prompts sent and the drafts set aside" {
+    provide { std.sys.Host } {
+        let (why, count) = typed(["history", "historywalk", "historydraft", "aside", "asidelong", "asidewide", "asideesc"])?
+        assert why == ""
+        assert count == 86
+    }
+}
+
+test "prompt: a note, and undo after a backslash and Enter, are as saved" {
+    provide { std.sys.Host } {
+        let (why, count) = typed(["note", "continuedundo"])?
+        assert why == ""
+        assert count == 14
+    }
+}
+
+test "prompt: the queue, what an interrupt gives back and prompts between turns are as saved" {
+    provide { std.sys.Host } {
+        let (why, count) = typed(["queuemany", "queuelines", "queuelong", "queueesc", "queueescwalk", "queueanswer", "queuecolours"])?
+        assert why == ""
+        assert count == 37
+    }
+}
+
+test "prompt: a queue and a draft in tiny windows are as saved" {
+    provide { std.sys.Host } {
+        let (why, count) = typed(["tinyqueue", "tinydraft"])?
+        assert why == ""
+        assert count == 24
+    }
+}
+
+test "prompt: under a request in a window that shrinks to one column the queue and the draft are kept, and the two Esc go to the request and the turn" {
+    let h = hand(80, 24)
+    h.reads("hold\r")
+    h.pastes("漢\n👩‍💻")
+    h.reads("\r")
+    for _ in 0..2 { h.reads("same\r") }
+    h.reads("live")
+    h.asks(101, "Run", r#"[{"optionId":"y","name":"Yes","kind":"allow_once"}]"#)
+    for cols in [4u16, 3, 2, 1] {
+        h.a.resize(cols, 24)
+        h.frame()
+        assert h.draft() == "live"
+    }
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("› 漢 …") && h.shows("Do you want to proceed?") && h.shows("› live")
+    h.sent.clear()
+    h.reads("\u{1b}")
+    assert h.sent.len() == 1 && h.sent[0].trim() == r#"{"jsonrpc":"2.0","id":101,"result":{"outcome":{"outcome":"cancelled"}}}"# && h.draft() == "live"
+    h.reads("\u{1b}")
+    assert h.sent.len() == 2 && h.sent[1].contains("session/cancel") && h.draft() == "漢\n👩‍💻\nsame\nsame\nlive"
+}

@@ -1,0 +1,62 @@
+// What a session shows when it is opened again whose record ends as chord wrote it when it was left by a signal with a team at work: with ends that nobody
+// brought about, which are written no more.
+namespace chord.ui
+
+priv const WORKED: [str; 5] = [
+    r#"{"type":"session","version":1,"sessionId":"s","agent":"fake","cwd":"/w","at":1}"#,
+    r#"{"type":"prompt","turnId":"t","at":2,"prompt":"Build it","images":0}"#,
+    r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"subagent_update","sessionId":"k","state":{"state":"running"},"title":"Fix","description":"Fix it","_meta":{"chord/task":{"name":"Fix","runtime":"claude"}}},"at":3}"#,
+    r#"{"type":"served","turnId":"t","call":{"tool":"spawn_task","input":{"agent":"claude","name":"Fix","prompt":"Fix it"},"answer":{"id":"k","name":"Fix","agent":"claude"},"task":"k"}}"#,
+    r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Half of it."}}}"#,
+]
+priv const GONE_LINE: str = r#"{"type":"disconnected","at":9}"#
+priv const FAILED_LINE: str = r#"{"type":"result","turnId":"t","result":{"status":"failed","error":{"message":"The agent exited."}}}"#
+priv const CANCEL_LINE: str = r#"{"type":"cancel","turnId":"t","at":9}"#
+priv const TASK_LINE: str = r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"subagent_update","sessionId":"k","state":{"state":"cancelled"}}}"#
+priv const TASK_GONE: str = r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"subagent_update","sessionId":"k","state":{"state":"disconnected"}},"at":9}"#
+priv const TASK_ESC: str = r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"subagent_update","sessionId":"k","state":{"state":"cancelled"},"_meta":{"chord/stopped":"esc"}}}"#
+
+priv fn left_with(ends: Vec<str>) -> Hand fails { chord.record.OtherVersion } {
+    let was = chord.record.Earlier { path: "/records/f.jsonl", session: "s", agent: "fake", cwd: WORK, used: 0.0, prompt: "Build it" }
+    let h = opening_of(again_of(was), 80, 24, false, 119_000)
+    let r = chord.record.Reading.new()
+    for line in WORKED { r.line(line)? }
+    for line in ends { r.line(line)? }
+    let _ = h.hears([.Recalled { session: 1, past: r.done() }])
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ])
+    h.frame()
+    h
+}
+
+/// The transcript under the prompt, its lines without the blank ones between.
+priv fn Hand.under_prompt(h: Hand) -> str {
+    let screen = h.screen()
+    let from = screen.find(" › Build it") ?? 0
+    let to = screen.find("╭") ?? screen.len()
+    std.text.join([line.trim() for line in screen[from..to].lines() if !line.trim().is_empty()], "|")
+}
+
+test "left: a record with ends that nobody brought about says of the task that its agent went, and of a member that it exited, where nothing of it was so" {
+    let (task, half) = ("› Build it|⏺ Agent(Fix) · claude|⎿  ", "|⏺ Half of it.")
+    let cases: Vec<(Vec<str>, str)> = [
+        // As it is written now, and always was in the Dart app.
+        ([TASK_LINE.clone()], "${task}Cancelled (0 tool uses)$half"),
+        // Main's, whose task's end was not written at all; and the lead's.
+        ([GONE_LINE.clone()], "${task}Disconnected (0 tool uses · 0s)$half"),
+        ([GONE_LINE.clone(), TASK_GONE.clone()], "${task}Disconnected (0 tool uses · 0s)$half"),
+        // A member's.
+        ([GONE_LINE.clone(), FAILED_LINE.clone(), TASK_LINE.clone()], "${task}Cancelled (0 tool uses · 0s)$half|⏺ The agent exited."),
+        // A member's that was closed as its lead went: that it was by esc is not drawn.
+        ([CANCEL_LINE.clone(), TASK_ESC.clone()], "${task}Cancelled (0 tool uses)$half"),
+    ]
+    for (ends, shown) in cases {
+        let h = left_with(ends)?
+        assert h.under_prompt() == shown
+        // It goes on all the same.
+        h.reads("on\r")
+        assert h.prompts().len() == 1
+    }
+}

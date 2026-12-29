@@ -1,0 +1,55 @@
+/// CHD-696 §23. Check both sides of the leave event within a single batch.
+namespace chord
+
+test "leaving: a genuine member exit and final words ahead of the boundary survive, later exits do not" {
+    let now = chord.session.Now { ms: 1001, wall: 9001 }
+    for word in [chord.host.FromIo.Leaving, chord.host.FromIo.Failed] {
+        for separate in [false, true] {
+            let w = chord.app.at_work()
+            let s = Stage { window: chord.ui.Window.new(std.mem.replace(mut w.a, chord.app.App.new(chord.host.Environment {})), .None, false, "", now) }
+            let (member, session) = w.agents[4]
+            let batch: Vec<chord.host.FromIo> = [
+                chord.app.said_by(member, session, "before-exit"),
+                .Gone { proc: member, exit: .Code { code: 1 }, words: chord.host.Words {} },
+                chord.app.said_by(1, "s", "before-leave"),
+            ]
+            if separate { assert !s.take(std.mem.take(mut batch), now) }
+            batch.push(word.clone())
+            batch.append_move(chord.app.unwatched(w.watched))
+            for (proc, id) in w.agents {
+                if proc != member { batch.append_move(chord.app.ending(proc, id)) }
+            }
+            assert s.take(batch, now)
+            s.window.close(now)
+            w.a = std.mem.replace(mut s.window.app, chord.app.App.new(chord.host.Environment {}))
+            let kept = w.kept()
+            assert kept.contains("tester: w1, before-exit, disconnected, result")
+            assert kept.split("disconnected").len() == 2 && kept.split("result").len() == 2
+            assert kept.contains("main: w1, before-leave, task cancelled, usage_update, usage")
+            assert kept.contains("docs: w1, task cancelled, usage_update, usage")
+            assert kept.contains("ann: w1, task cancelled, usage_update, usage")
+            assert !kept.contains("late") && !kept.contains("by someone") && !kept.contains("no JSON")
+            assert !w.a.has_agent()
+        }
+    }
+}
+
+test "leaving: a turn that ended just before the boundary keeps its result, never a second one" {
+    let now = chord.session.Now { ms: 1001, wall: 9001 }
+    for word in [chord.host.FromIo.Leaving, chord.host.FromIo.Failed] {
+        let w = chord.app.at_work()
+        let s = Stage { window: chord.ui.Window.new(std.mem.replace(mut w.a, chord.app.App.new(chord.host.Environment {})), .None, false, "", now) }
+        let batch: Vec<chord.host.FromIo> = [
+            .Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#] },
+            word.clone(),
+        ]
+        for (proc, id) in w.agents { batch.append_move(chord.app.ending(proc, id)) }
+        batch.append_move(chord.app.unwatched(w.watched))
+        assert s.take(batch, now)
+        w.a = std.mem.replace(mut s.window.app, chord.app.App.new(chord.host.Environment {}))
+        let kept = w.kept()
+        assert kept.starts_with("main: w1, result") && kept.split("result").len() == 2
+        assert !kept.contains("disconnected") && !kept.contains("late") && !kept.contains("by someone")
+        assert !w.a.has_agent()
+    }
+}

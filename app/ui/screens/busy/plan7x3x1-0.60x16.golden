@@ -1,0 +1,44 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄   fake
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › plan:7.3.1 hold
+
+ ››› Working… (0s · esc to interrupt)
+  ⎿  … 3 done
+     ◐ Test it
+     ☐ Build the second part
+     … +2 more
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-12 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-14 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-2 - - dim
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-13 #47e7a5
+6:14-37 - - dim
+7:2-13 - - dim
+8:5-14 - - bold
+10:5-14 - - dim
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

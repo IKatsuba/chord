@@ -1,0 +1,22 @@
+namespace chord.host
+
+test "keeper signals: the Linux listener adds its five signals without clearing an inherited block" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let extra = 1u64 << (std.sys.SIGPIPE - 1).to_u64()
+        let .Some(was) = masked(std.sys.SIG_BLOCK, extra) else { assert false; return }
+        defer { let _ = masked(SIG_SETMASK, was) }
+        let ears = Kernel.listen([15, 2, 1, 20, 17])?
+        defer ears.shut()
+        assert ears.queue > 2 && ears.signals > 2 && ears.queue != ears.signals
+        let want = was | extra | (1u64 << 14) | 2 | 1 | (1u64 << 19) | (1u64 << 16)
+        assert masked(std.sys.SIG_BLOCK, 0) == .Some(want)
+        let ends = pipe()?
+        defer shut(ends.read)
+        defer shut(ends.write)
+        Kernel.hears(ears.queue, ends.read)?
+        assert Kernel.write(ends.write, [1])? == 1
+        assert Kernel.next(ears.queue, .Some(100 * MS))? == .Some(.Readable { fd: ends.read })
+        assert Kernel.heard(ears.signals)? == 0
+    }
+}

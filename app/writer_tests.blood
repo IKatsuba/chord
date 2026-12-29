@@ -1,0 +1,114 @@
+/// Where a run's own lines go: into the record of the session it was begun from, whatever has become of that. docs/design/CHD-696.md, 18.
+namespace chord.app
+
+/// The run `id` as it stands, for main's call of `run_team`.
+priv fn receipt(id: str, state: str) -> chord.transcript.Served {
+    chord.transcript.Served { tool: "run_team", input: "{\"team\":\"docs\"}", answer: "{\"id\":\"$id\",\"state\":\"$state\"}", asked: .Some(id.clone()) }
+}
+
+/// What the records were given since: each line's session, kind and turn, and the state of a run.
+priv fn App.lines_kept(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) {
+        if each is .Append { session, text } {
+            for line in text.lines() {
+                let doc = chord.session.read(line)
+                let root = doc.root()
+                let state = if root.get("call") is .Some(call) { if call.get("answer") is .Some(answer) { word_at(answer, "state") ?? "" } else { "" } } else { "" }
+                out.push("$session ${word_at(root, "type") ?? ""} ${word_at(root, "turnId") ?? ""} $state".trim())
+            }
+        }
+    }
+    out
+}
+
+/// The runs that a session shows, untied: no call of the agent's asks for them here.
+priv fn App.shown_runs(a: App, i: u64) -> Vec<str> { [each.answer.clone() for each in a.sessions[i].transcript.untied] }
+
+/// Main, whose first turn runs.
+priv fn in_turn() -> App {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let _ = a.told()
+    a.records.clear()
+    a
+}
+
+test "writer: while the session is there a line is drawn and kept, under the turn that runs then" {
+    let a = resting()
+    let .Some(w) = a.writer(0, AT) else { return assert false }
+    a.write(w, receipt("r", "planned"), AT)
+    a.goes(MAIN, "on")
+    a.write(w, receipt("r", "confirmed"), AT)
+    assert a.lines_kept() == ["1 served turn-1 planned", "1 prompt turn-2", "1 served turn-2 confirmed"]
+    assert a.shown_runs(0) == ["{\"id\":\"r\",\"state\":\"confirmed\"}"]
+}
+
+test "writer: a late line of a cleared run goes into its own record, between two lines of the one shown now, and is not on the screen" {
+    let a = in_turn()
+    let .Some(w) = a.writer(0, AT) else { return assert false }
+    a.replace(.None, AT)
+    // Also before the next session is there.
+    a.write(w, receipt("r", "planned"), AT)
+    let _ = a.up(a.made, "n")
+    a.goes(MAIN, "new")
+    let _ = a.lines_kept()
+    let .Some(next) = a.writer(0, AT) else { return assert false }
+    a.write(next, receipt("n", "planned"), AT)
+    a.write(w, receipt("r", "confirmed"), AT)
+    a.write(next, receipt("n", "confirmed"), AT)
+    let its = next.session
+    assert its != 1
+    assert a.lines_kept() == ["$its served turn-2 planned", "1 served turn-1 confirmed", "$its served turn-2 confirmed"]
+    assert a.shown_runs(0) == ["{\"id\":\"n\",\"state\":\"confirmed\"}"]
+    // And once nothing of that session is left.
+    a.went(1)
+    assert a.at(1).is_none()
+    a.write(w, receipt("r", "refused"), AT)
+    assert a.lines_kept() == ["1 served turn-1 refused"]
+}
+
+test "writer: when the same record is opened again its old run is written there, and is not on the screen" {
+    let a = in_turn()
+    let .Some(w) = a.writer(0, AT) else { return assert false }
+    a.heard(.Named { session: 1, path: "/r/a.jsonl" }, AT)
+    a.replace(.Some(chord.session.Resume { id: "s", record: .Some("/r/a.jsonl") }), AT)
+    let its = a.sessions[0].number
+    a.heard(.Recalled { session: its, past: chord.record.Past {} }, AT)
+    let _ = a.up(a.made)
+    let _ = a.lines_kept()
+    a.write(w, receipt("r", "confirmed"), AT)
+    assert a.lines_kept() == ["1 served turn-1 confirmed"] && a.shown_runs(0).is_empty()
+    let same = try a.files.get(its)
+    assert same is .Ok(path) && path == "/r/a.jsonl"
+}
+
+test "writer: main's agent has died, and what comes then is drawn and kept" {
+    let a = in_turn()
+    let .Some(w) = a.writer(0, AT) else { return assert false }
+    a.went(1)
+    assert a.sessions[0].phase is .Gone { .. }
+    let _ = a.lines_kept()
+    a.write(w, receipt("r", "confirmed"), AT)
+    assert a.lines_kept() == ["1 served turn-1 confirmed"] && a.shown_runs(0).len() == 1
+}
+
+test "writer: there is none before the session is open, none while it closes, and none where nothing is recorded" {
+    let a = caller()
+    a.replace(.None, AT)
+    assert a.writer(0, AT).is_none()
+    let b = in_turn()
+    b.give(0, .Want { want: .Close }, AT)
+    assert b.writer(0, AT).is_none()
+    let c = in_turn()
+    c.keep_none("no", AT)
+    c.records.clear()
+    assert c.writer(0, AT).is_none() && c.records.is_empty()
+}
+
+test "writer: a session that never had a prompt has a record from then on" {
+    let a = caller()
+    assert a.writer(0, AT).is_some()
+    assert a.records.len() == 2 && a.records[0] is .Head { session: 1, .. }
+    assert a.lines_kept() == ["1 session", "1 opened", "1 state"]
+}

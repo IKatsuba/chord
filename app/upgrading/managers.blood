@@ -1,0 +1,50 @@
+/// The package managers as programs: `ProcessRunner` of the Dart app's `upgrade.dart`.
+namespace chord.upgrading
+
+/// The person's own, found on the PATH.
+pub layer OnPath: Managers needs { std.sys.Fs, std.sys.Process, chord.host.Kernel } {
+    fn inherit(argv: Vec<str>, env: chord.host.Environment) fails { Ended } { inherit_at(manager_at(argv, env)?, argv, env)? }
+    fn capture(argv: Vec<str>, env: chord.host.Environment) -> std.bytes.Bytes fails { Ended } { capture_at(manager_at(argv, env)?, argv, env)? }
+}
+
+/// Where the system looks when there is no PATH at all. One that is set and empty is the folder chord was started in.
+const UNSET: str = "/usr/bin:/bin"
+
+/// The program's file, found as the system finds it: one that nobody may run is passed over, and told of only where there is no other.
+pub fn manager_at(argv: Vec<str>, env: chord.host.Environment) -> str needs { std.sys.Fs, chord.host.Kernel } fails { Ended } {
+    let is_there = false
+    for dir in (env.value("PATH") ?? UNSET).split(":") {
+        let file = std.path.join(if dir.is_empty() { "." } else { dir }, argv[0])
+        let runs = chord.host.may_run(file)
+        if runs == .Some(true) { return file }
+        if runs.is_some() { is_there = true }
+    }
+    fail unstarted(if is_there { std.os.EACCES } else { std.os.ENOENT })
+}
+
+pub fn inherit_at(file: str, argv: Vec<str>, env: chord.host.Environment) needs { std.sys.Process, chord.host.Kernel } fails { Ended } {
+    let exit = chord.host.run_plainly(file, program_of(argv, env)) catch { std.os.Errno { code } => fail unstarted(code) }
+    checked(exit)?
+}
+
+pub fn capture_at(file: str, argv: Vec<str>, env: chord.host.Environment) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process, chord.host.Kernel } fails { Ended } {
+    let (exit, out) = chord.host.read_plainly(file, program_of(argv, env)) catch { std.os.Errno { code } => fail unstarted(code) }
+    // As the Dart app: what is no text is told of before the status.
+    if (try out.to_str()).is_ok() { checked(exit)? }
+    out
+}
+
+priv fn program_of(argv: Vec<str>, env: chord.host.Environment) -> chord.host.Program {
+    let (own, raw_env) = env.with([])
+    chord.host.Program { argv: [chord.json.plain(word) for word in argv], env: move own, raw_env: move raw_env, cwd: "." }
+}
+
+priv fn unstarted(code: i32) -> Ended needs { chord.host.Kernel } { Ended { how: if code == std.os.ENOENT { .NotFound } else { .NotStarted { why: chord.host.Kernel.message(code) } } } }
+
+priv fn checked(exit: chord.host.Exit) fails { Ended } {
+    match exit {
+        .Code { code } => if code != 0 { fail Ended { how: .Exited { status: code } } },
+        .Signal { number } => fail Ended { how: .Killed { signal: chord.session.signal_name(number) } },
+        .Unknown { why } => fail Ended { how: .NotStarted { why: why.clone() } },
+    }
+}

@@ -1,0 +1,79 @@
+# what chord draws; the first mark of the working line is the lit one
+      │ 1  │ 2  │
+      └────┴────┘
+
+ → to Agent(Renamed)
+   ⎿  one
+
+      two
+
+      three
+
+      four
+
+      five
+
+ → to Agent
+   ⎿  To one without a title
+
+ → to Agent(A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever
+   ⎿  six
+
+      rows
+
+      of
+
+      … +1 line (ctrl+o to expand)
+
+ ⏺ 2 agents ended · 1 cancelled (ctrl+o to expand)
+   ├─ Agent · 0 tool uses · 0s
+   │  ⎿  Done
+   └─ Agent(A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever
+      the window: 漢字漢字 to its very end) · 0 tool uses · 0s
+      ⎿  Cancelled
+
+ ← from Agent(A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatev
+   ⎿  From the long one
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:6-17 - - dim
+1:6-17 - - dim
+3:3-5 - - dim
+3:6-20 - - bold
+4:3-9 - - dim
+6:6-9 - - dim
+8:6-11 - - dim
+10:6-10 - - dim
+12:6-10 - - dim
+14:3-5 - - dim
+14:6-11 - - bold
+15:3-28 - - dim
+17:3-5 - - dim
+17:6-119 - - bold
+18:3-9 - - dim
+20:6-10 - - dim
+22:6-8 - - dim
+24:6-34 - - dim
+26:1-2 - - dim
+26:32-50 - - dim
+27:3-5 - - dim
+27:6-11 - - bold
+27:12-30 - - dim
+28:3-4 p244
+28:6-13 - - dim
+29:3-5 - - dim
+29:6-11 - - bold
+30:44-62 - - dim
+31:6-18 - - dim
+33:3-7 - - dim
+33:8-119 - - bold
+34:3-23 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › say
+
+ ⏺ Done.
+
+ › /rename A better name
+   ⎿  Renamed to A better name
+
+ › /rename
+   ⎿  Name the session: /rename <title>. Now: A better name
+
+ › /rename Another one
+   ⎿  Renamed to Another one
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands               Opus 5.6 · high effort
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+7:1-2 - - dim
+8:3-30 - - dim
+10:1-2 - - dim
+11:3-59 - - dim
+13:1-2 - - dim
+14:3-28 - - dim
+16:0-60 p244
+17:0-1 p244
+17:59-60 p244
+18:0-60 p244
+19:2-58 - - dim

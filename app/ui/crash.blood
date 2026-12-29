@@ -1,0 +1,134 @@
+/// The page that stands after a crash: what the window wrote as it went, and a key that ends it. Nothing here touches the terminal or a clock.
+namespace chord.ui
+
+const CRASH_HINT: str = "any key to quit · chord prints the error to stderr as it exits"
+
+@derive(Copy, Eq, Show)
+enum CrashRole { Error, Dim, Blank }
+
+struct CrashRow { text: str, role: CrashRole }
+
+/// What a crash says: its message, line by line, and the calls it came through.
+struct Crash { message: Vec<str>, frames: Vec<str> }
+
+pub struct CrashPage {
+    crash: Crash
+    theme: str
+    is_plain: bool
+    guess: bool
+    /// Nothing is drawn, and no key heard, before the ground is known.
+    look: Option<Look> = .None
+    ground_by: u64
+    is_seen: bool = false
+    is_over: bool = false
+    plate: cellkit.Rows = cellkit.Rows {}
+}
+
+/// Where the last crash that Blood tells of begins among the lines.
+priv fn crash_line(lines: [str]) -> Option<u64> {
+    let at = lines.len()
+    while at > 0 {
+        at -= 1
+        if lines[at].starts_with("blood trap: ") || lines[at].starts_with("blood crash: ") { return .Some(at) }
+    }
+    .None
+}
+
+/// Whether the window wrote that it crashed.
+pub fn has_trap(text: str) -> bool { crash_line(text.lines()).is_some() }
+
+/// A frame's row, `#N` and where it is, without what stands before it.
+priv fn frame_of(line: str) -> Option<str> {
+    let s = line.trim()
+    let at: u64 = 1
+    while at < s.len() && s.byte(at) >= '0' && s.byte(at) <= '9' { at += 1 }
+    if s.starts_with("#") && at > 1 && at < s.len() && s.byte(at) == ' ' { .Some(s.clone()) } else { .None }
+}
+
+/// The window may have written other lines before and behind. Without a crash among them all is the message.
+fn Crash.read(text: str) -> Crash {
+    let lines = text.trim().lines()
+    let .Some(start) = crash_line(lines) else { return Crash { message: lines, frames: [] } }
+    // Whose fault it is stands on the line before.
+    let from = if start > 0 && lines[start - 1].starts_with("blood blame: ") { start - 1 } else { start }
+    let c = Crash { message: [], frames: [] }
+    let is_trace = false
+    for line in lines[from..] {
+        if line == "backtrace:" { is_trace = true } else if !is_trace { c.message.push(line.clone()) } else if frame_of(line) is .Some(frame) { c.frames.push(move frame) } else if !line.trim().starts_with("[") { break }
+    }
+    c
+}
+
+priv fn crash_row(text: str, role: CrashRole, cols: u64) -> CrashRow { CrashRow { text: cellkit.width.cut_end(text, cols), role } }
+
+/// The rows of the page: with less height the frames go first, from the last, then the blank rows, then the message's end. The hint stays.
+fn Crash.rows(c: Crash, cols: u64, rows: u64) -> Vec<CrashRow> {
+    if cols == 0 || rows == 0 { return [] }
+    let message: Vec<CrashRow> = []
+    for line in c.message { for part in cellkit.width.wrapped(line, std.num.max(cols.saturating_sub(2), 1)) { message.push(crash_row("  $part", .Error, cols)) } }
+    let (hint, fixed) = (crash_row("  $CRASH_HINT", .Dim, cols), message.len() + 3)
+    let all = c.frames.len()
+    let out: Vec<CrashRow> = []
+    if rows + 1 < fixed {
+        let most = std.num.min(rows - 1, message.len())
+        for i in 0..most { out.push(if i + 1 == most && most < message.len() { crash_row("${message[i].text}…", .Error, cols) } else { message[i].clone() }) }
+        out.push(move hint)
+        return out
+    }
+    if rows >= fixed { out.push(CrashRow { text: "", role: .Blank }) }
+    for each in message { out.push(each.clone()) }
+    if rows > fixed {
+        let shown = if rows >= fixed + all { all } else { rows - fixed - 1 }
+        for frame in c.frames[..shown] { out.push(crash_row("  $frame", .Dim, cols)) }
+        if shown < all { out.push(crash_row("      … ${all - shown} more frame${if all - shown == 1 { "" } else { "s" }}", .Dim, cols)) }
+    }
+    out.push(CrashRow { text: "", role: .Blank })
+    out.push(move hint)
+    out
+}
+
+/// `text` is all that the window wrote to stderr, `colorfgbg` that variable's value, `theme` the setting's.
+pub fn CrashPage.new(text: str, is_plain: bool, colorfgbg: str, now: u64, theme: str) -> CrashPage {
+    CrashPage { crash: Crash.read(text), theme: theme.clone(), is_plain, guess: names_light(colorfgbg), ground_by: now + GROUND_MS }
+}
+
+/// Lays the page out for the frame that follows.
+pub fn CrashPage.fit(mut p: CrashPage, cols: u64, rows: u64) {
+    p.plate = cellkit.Rows {}
+    let .Some(look) = p.look.clone() else { return }
+    p.is_seen = true
+    for each in p.crash.rows(cols, rows) {
+        let style = match each.role { .Error => look.error, .Dim => look.dim, .Blank => tui.Style {} }
+        p.plate.text(cellkit.Styled.of(each.text, style), cols, .{}, .{}, .{ wrap: .None })
+    }
+}
+
+priv fn CrashPage.settle_ground(mut p: CrashPage, is_light: bool) -> bool {
+    if p.look.is_some() { return false }
+    p.look = .Some(Look.of(if p.theme != "auto" { p.theme } else if is_light { "light" } else { "dark" }, p.is_plain))
+    true
+}
+
+/// Takes a key or what the terminal says of its ground; true when something is to be drawn anew. A modifier alone never comes this far, and a paste is no event.
+pub fn CrashPage.event(mut p: CrashPage, ev: terminal.Event, now: u64) -> bool {
+    match ev {
+        .Background { rgb: .Some(ground), .. } => p.settle_ground(is_light(ground)),
+        .DeviceAttrs => p.settle_ground(p.guess),
+        .Key { kind, .. } => {
+            if p.is_seen && kind != terminal.KEY_RELEASE { p.is_over = true }
+            false
+        },
+        _ => false,
+    }
+}
+
+/// True once a key has quit.
+pub fn CrashPage.is_over(p: CrashPage) -> bool { p.is_over }
+
+/// In how many ms the page has something to do by itself.
+pub fn CrashPage.wake(p: CrashPage, now: u64) -> Option<u64> { if p.look.is_none() { .Some(p.ground_by.saturating_sub(now)) } else { .None } }
+
+/// Does it; true when the page changes.
+pub fn CrashPage.due(mut p: CrashPage, now: u64) -> bool { now >= p.ground_by && p.settle_ground(p.guess) }
+
+pub fn CrashPage.paint(p: CrashPage, mut g: terminal.Grid) { for i in 0..std.num.min(p.plate.len(), g.rows) { p.plate.paint(mut g, i, 0, i, g.cols) } }

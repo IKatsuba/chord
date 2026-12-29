@@ -1,0 +1,144 @@
+/// chord's `settings` tool, without its server, its window or a file: what a read of the files answers, with no secret in it. As in the Dart app's
+/// `lib/settings_tool.dart`.
+namespace chord.settings
+
+/// What a read says: the answer, as JSON, and what its row says of each file.
+@derive(Eq, Show)
+pub struct Told { pub json: str, pub user: str, pub project: str }
+
+/// The keys whose values may be a secret, whatever has them.
+priv fn is_secret(key: str) -> bool { key is "env" | "headers" | "command" | "args" | "url" }
+
+/// Why nothing is read at this path, though one that names no setting is only not set.
+pub fn no_read(path: Vec<str>) -> Option<str> { if path.is_empty() || can_be_path(path) { .None } else { .Some("No setting ${shown_keys(path)}") } }
+
+/// What the files hold at the path, or all of it: each file's own and what they come to together, as far as it passed the check. Nothing else out of
+/// a file is told, not in what was wrong with it either. `user` is the person's file, none without a home.
+pub fn told(sources: Vec<Source>, user: Option<str>, place: Place, path: Vec<str>) -> Told {
+    let place = Place { home: home_of(place), ..place.clone() }
+    let project = project_file(place.cwd)
+    let loaded = load(sources, place)
+    let members: Vec<str> = []
+    let problems: Vec<str> = []
+    let states: Vec<str> = []
+    for (name, file) in [("user", user.clone()), ("project", Option.Some(project))] {
+        let .Some(file) = file else {
+            if path.is_empty() { members.push("\"$name\":null") }
+            states.push("no home directory")
+            continue
+        }
+        let layer: Option<Layer> = .None
+        for each in loaded.layers { if layer.is_none() && each.file == file { layer = .Some(each.clone()) } }
+        let is_unread = layer.is_none() && loaded.problems.any({ each => each.file == file })
+        let (json, state) = match layer {
+            .None => ("null", if is_unread { "cannot be read" } else { "not there" }),
+            .Some(its) => if its.broken.is_empty() { (shown_settings(its.settings), keys_word(held_keys(its.settings))) } else { ("null", its.broken.clone()) },
+        }
+        if value_at(json, path) is .Some(its) { members.push("\"$name\":$its") }
+        let shown = shown_path(file, place)
+        states.push("$shown · $state")
+        for each in words_of(layer, is_unread) { problems.push("{\"file\":${chord.json.encoded(shown)},\"message\":${chord.json.encoded(each)}}") }
+    }
+    if value_at(shown_settings(loaded.settings), path) is .Some(its) { members.push("\"effective\":$its") }
+    members.push("\"problems\":[${std.text.join(problems, ",")}]")
+    Told { json: "{${std.text.join(members, ",")}}", user: states[0].clone(), project: states[1].clone() }
+}
+
+/// The home that paths are shown from; an empty one is none.
+fn home_of(place: Place) -> Option<str> { if place.home is .Some(its) { if its.is_empty() { .None } else { .Some(its.clone()) } } else { .None } }
+
+/// What was wrong with a file, by its kind and how often.
+priv fn words_of(layer: Option<Layer>, is_unread: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if is_unread { out.push("cannot be read; ignored") }
+    let .Some(its) = layer else { return out }
+    if !its.broken.is_empty() { out.push("${its.broken}; ignored") }
+    if its.wrong > 0 { out.push("${keys_word(its.wrong)} ignored") }
+    if its.not_its > 0 { out.push("${keys_word(its.not_its)} only the user's file may set; ignored") }
+    out
+}
+
+priv fn keys_word(n: u64) -> str { "$n ${if n == 1 { "key" } else { "keys" }}" }
+
+/// How many keys a file has that passed.
+priv fn held_keys(s: Settings) -> u64 { members_of(s).len() + (if s.has_servers { 1 } else { 0 }) }
+
+/// All that passed but the servers, as members of an object, in the order a file is checked in.
+fn members_of(s: Settings) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    put(mut out, "agent", text_json(s.agent))
+    if s.has_agents {
+        let all: Vec<str> = []
+        s.agents.for_each { name, its => all.push("${chord.json.encoded(name)}:${agent_json(its)}") }
+        out.push(("agents", "{${std.text.join(all, ",")}}"))
+    }
+    put(mut out, "teamSelection", s.team_selection.checked)
+    put(mut out, "preferredNotifChannel", text_json(s.notif_channel))
+    put(mut out, "theme", text_json(s.theme))
+    put(mut out, "editorMode", text_json(s.editor_mode))
+    put(mut out, "mouse", flag_json(s.mouse))
+    put(mut out, "copyOnSelect", flag_json(s.copy_on_select))
+    if s.offered_agents is .Some(names) { out.push(("offeredAgents", texts_json(names))) }
+    out
+}
+
+priv fn agent_json(its: Agent) -> str {
+    let out: Vec<(str, str)> = []
+    if its.command is .Some(command) { out.push(("command", match command { .Line { line } => chord.json.encoded(line), .Argv { argv } => texts_json(argv) })) }
+    put(mut out, "model", text_json(its.model))
+    put(mut out, "effort", text_json(its.effort))
+    put(mut out, "permissionMode", text_json(its.permission_mode))
+    put(mut out, "mcpServers", flag_json(its.mcp_servers))
+    chord.json.with_members(.None, out)
+}
+
+priv fn put(mut out: Vec<(str, str)>, key: str, json: Option<str>) { if json is .Some(its) { out.push((key.clone(), its.clone())) } }
+
+priv fn text_json(its: Option<str>) -> Option<str> { if its is .Some(text) { .Some(chord.json.encoded(text)) } else { .None } }
+
+priv fn flag_json(its: Option<bool>) -> Option<str> { if its is .Some(on) { .Some(if on { "true" } else { "false" }) } else { .None } }
+
+fn texts_json(all: Vec<str>) -> str { "[${std.text.join([chord.json.encoded(each) for each in all], ",")}]" }
+
+/// The settings with their secrets hidden before any path is walked. Of a server only what its transport takes is there, and it is not where that fails.
+fn shown_settings(s: Settings) -> str {
+    let members = members_of(s)
+    if s.has_servers {
+        let all: Vec<str> = []
+        s.mcp_servers.for_each { name, entry => if chord.servers.fields_of(entry) is .Some(its) { all.push("${chord.json.encoded(name)}:$its") } }
+        members.push(("mcpServers", "{${std.text.join(all, ",")}}"))
+    }
+    let json = chord.json.with_members(.None, members)
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return "null" }
+    masked(doc.root(), false)
+}
+
+/// Every value under a secret's key as `***`, at any depth; the shape stays.
+priv fn masked(n: std.json.DocNode, is_hidden: bool) -> str {
+    if n.is_object() {
+        let members = chord.json.Members.of(n)
+        let out: Vec<str> = []
+        for i in 0..members.keys.len() { out.push("${chord.json.encoded(members.keys[i])}:${masked(members.value(i), is_hidden || is_secret(members.keys[i]))}") }
+        return "{${std.text.join(out, ",")}}"
+    }
+    if n.is_array() {
+        let out: Vec<str> = []
+        let it = n.elems()
+        while it.next(n) is .Some(each) { out.push(masked(each, is_hidden)) }
+        return "[${std.text.join(out, ",")}]"
+    }
+    if is_hidden { "\"***\"" } else { chord.json.whole(n) }
+}
+
+/// The value there, as JSON; none where the path leads to none.
+fn value_at(json: str, path: Vec<str>) -> Option<str> {
+    if path.is_empty() { return .Some(json.clone()) }
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return .None }
+    walked(doc.root(), path, 0)
+}
+
+priv fn walked(n: std.json.DocNode, path: Vec<str>, depth: u64) -> Option<str> {
+    if depth == path.len() { return .Some(chord.json.whole(n)) }
+    if !n.is_object() { return .None }
+    walked(n.get(path[depth])?, path, depth + 1)
+}

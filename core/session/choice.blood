@@ -1,0 +1,98 @@
+/// A model picked, an effort moved, or both; and the fast setting. What there is to choose is read from the offer,
+/// and what a choice came to is said in the agent's words.
+namespace chord.session
+
+/// An effort as it was asked for, kept across a change of the model until the agent has taken it.
+pub struct Effort { pub option: str, pub value: str, pub name: str }
+
+/// What a person picked at once: the model is put first, as it decides which efforts there are.
+pub struct Pick { pub model: Option<Mode> = .None, pub effort: Option<Effort> = .None }
+
+/// An effort by its exact id, never by its name.
+pub fn Offer.effort_by_id(o: Offer, value: str) -> Option<Effort> {
+    let efforts = o.efforts()?
+    for each in efforts.available { if each.value == value { return .Some(Effort { option: efforts.option.clone(), value: value.clone(), name: each.name.clone() }) } }
+    .None
+}
+
+/// The name of the model the session is on, or its id, or "".
+pub fn Offer.model_in_use(o: Offer) -> str {
+    let .Some(models) = o.models() else { return "" }
+    let .Some(id) = models.current else { return "" }
+    for each in models.available { if each.id == id { return each.name.clone() } }
+    id.clone()
+}
+
+/// The option that sets the picked effort, if the agent offers that one now. Without a new model it has to be the option
+/// it was picked in.
+fn Offer.effort_step(o: Offer, pick: Pick) -> Option<str> {
+    let asked = pick.effort.clone()?
+    let efforts = o.efforts()?
+    if pick.model.is_none() && efforts.option != asked.option || !efforts.available.any({ e => e.value == asked.value }) { return .None }
+    .Some(efforts.option.clone())
+}
+
+/// What stands while the agent has not answered yet.
+fn Offer.pending_text(o: Offer, pick: Pick) -> str {
+    if pick.model is .Some(model) { return "Switching to ${model.name}…" }
+    let .Some(effort) = pick.effort else { return "Setting  to …" }
+    "Setting ${o.option_name(effort.option)} to ${effort.name}…"
+}
+
+/// How the effort of a pick went.
+enum Went { Unmoved, Set, NotOffered, Refused { option: str, why: str } }
+
+/// What a pick came to, once its model is taken. `in_use` was the model's name when it was asked for.
+fn Offer.pick_text(o: Offer, pick: Pick, went: Went, in_use: str) -> str {
+    let asked = if pick.effort is .Some(effort) { effort.name.clone() } else { "" }
+    let efforts = o.efforts()
+    let on: Option<str> = .None
+    if efforts is .Some(some) { for each in some.available { if each.value == some.current { on = .Some(each.name.clone()) } } }
+    let switched = if pick.model is .Some(model) { "Switched to ${model.name}" } else { "" }
+    match went {
+        .Unmoved => if switched.is_empty() { "Switched to " } else { switched },
+        .Set => if switched.is_empty() { "${o.option_name(if efforts is .Some(some) { some.option.clone() } else { "" })} set to ${on ?? asked}" } else { "$switched · ${on ?? asked} effort" },
+        .Refused { option, why } => if switched.is_empty() { "Could not set $option to $asked: $why" } else { "$switched; could not set $option to $asked: $why" },
+        .NotOffered => if switched.is_empty() { "$asked effort was not sent: $in_use no longer offers it${if on is .Some(name) { "; it is on $name." } else { "." }}" } else { "$switched; it offers no $asked effort${if on is .Some(name) { ", it is on $name." } else { "." }}" },
+    }
+}
+
+/// What is said where there is no effort. The model is left out while it has no name.
+pub fn no_effort(agent: str, model: str) -> str { if model.is_empty() { "$agent offers no effort." } else { "$agent offers no effort for $model." } }
+
+/// The setting that makes the model fast: the one the agent marks so, or else the one recorded for the agent.
+pub fn Offer.fast(o: Offer, recorded: Option<str>) -> Option<Setting> {
+    let id = recorded.clone()
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if !is_select(each) { continue }
+        let .Some(meta) = each.get("_meta") else { continue }
+        if text_of(meta, "chord/parameter") == .Some("fast") {
+            id = text_of(each, "id")
+            break
+        }
+    }
+    for each in o.settings() { if !each.is_main() && id == .Some(each.id.clone()) { return .Some(each.clone()) } }
+    .None
+}
+
+/// The value `/fast` goes to from where the setting is. Between Standard and Fast where it has both, and from anything
+/// faster back to Standard; else only where there are two.
+pub fn Setting.toggled(s: Setting) -> Option<Choice> {
+    if s.named("off") is .Some(off) {
+        if s.named("fast") is .Some(fast) { return .Some(if s.value == "off" { fast } else { off }) }
+    }
+    if s.named("ultrafast").is_some() || s.choices.len() != 2 { return .None }
+    let others = s.choices.filter { c => c.value != s.value }
+    if others.len() == 1 { .Some(others[0].clone()) } else { .None }
+}
+
+priv fn Setting.named(s: Setting, value: str) -> Option<Choice> {
+    for each in s.choices { if each.value == value { return .Some(each.clone()) } }
+    .None
+}
+
+/// Whether a value of the fast setting makes it fast.
+fn is_fast_side(value: str) -> bool { !(value is "off" | "false" | "no") }

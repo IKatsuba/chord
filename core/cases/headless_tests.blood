@@ -1,0 +1,50 @@
+namespace chord.cases
+
+/// What `-p` prints of each case: the prompt as it is sent, each update on stdout or stderr, the end, and the other lines.
+fn headless(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        out.push(" sent ${chord.json.encoded(chord.headless.join_piped(word(root, "prompt"), word(root, "piped")))}\n")
+        let reply = chord.headless.Reply.new()
+        let cost: Option<chord.session.Cost> = .None
+        if root.get("updates") is .Some(updates) {
+            let it = updates.elems()
+            while it.next(updates) is .Some(each) {
+                if word(each, "sessionUpdate") == "notice" {
+                    if chord.headless.notice_line(each) is .Some(said) { out.push(" err ${chord.json.encoded(said)}\n") }
+                    continue
+                }
+                if chord.session.Cost.of(each) is .Some(newer) { cost = .Some(move newer) }
+                let added = reply.take(each)
+                if !added.is_empty() { out.push(" out ${chord.json.encoded(added)}\n") }
+            }
+        }
+        out.push(" end ${chord.json.encoded(reply.end())}\n")
+        if root.get("answer") is .Some(answer) {
+            let end: chord.session.End = if answer.get("failed") is .Some(why) { .Failed { failure: chord.transcript.Failure { message: why.as_str() ?? "" } } } else { .Stopped { reason: word(answer, "stopReason") } }
+            let outcome = chord.headless.Outcome { session: word(root, "session"), end: move end, tokens: chord.session.tokens_of(answer), cost: move cost }
+            out.push(" json ${outcome.json(reply.text())}\n")
+            out.push(" failure ${if outcome.failure() is .Some(why) { chord.json.encoded(why) } else { "null" }}\n")
+        }
+        if root.get("call") is .Some(call) {
+            let title: Option<str> = if call.get("title") is .Some(given) { given.as_str() } else { .None }
+            out.push(" refused ${chord.json.encoded(chord.headless.refusal_line(title, word(call, "toolCallId")))}\n")
+            out.push(" allowed ${chord.json.encoded(chord.headless.allowed_line(title, word(call, "toolCallId")))}\n")
+        }
+        if root.get("start") is .Some(start) {
+            let words: Option<chord.session.Words> = if start.get("cut") is .Some(cut) { .Some(chord.session.Words { lines: texts_in(start, "lines"), before: cut.as_u64() ?? 0 }) } else { .None }
+            let more = chord.session.why_lines(word(start, "pinned"), words, "")
+            out.push(" unstarted ${chord.json.encoded(chord.headless.unstarted_lines("codex", word(start, "why"), more))}\n")
+        }
+    }
+    out
+}
+
+test "one prompt without a window" {
+    provide { std.sys.SystemFs } { check_answers("headless", headless(cases_of("headless")?)?)? }
+}

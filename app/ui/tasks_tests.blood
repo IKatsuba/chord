@@ -1,0 +1,226 @@
+/// The tasks of an agent on the screen: who asks in the boxes and the status row, what the line of a second x says, and what they cost. As in the
+/// Dart app's task_window_test, attention_test, busy_test and spend_table_test. docs/design/CHD-694.md, "A task".
+namespace chord.ui
+
+/// Main in a turn with a task called Fix, whose agent has its job; that of the process to be heard next is the task's.
+fn tasked(names: Vec<str> = [], cols: u64 = 120, rows: u64 = 40) -> Hand fails { chord.app.NotOpened } {
+    let h = called(names, cols, rows)?
+    h.reads("go\r")
+    h.pass(REST_MS)
+    let _ = h.calls_tool(chord.app.spawns("Fix it", "Fix"))
+    h.proc = h.started
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"#])
+    h.sent = []
+    h.sent_to = []
+    h
+}
+
+/// Main's turn is over.
+priv fn Hand.rests(mut h: Hand) {
+    let its = h.proc
+    h.proc = 1
+    h.ends(2)
+    h.proc = its
+}
+
+test "tasks: the box of a permission names the task by its call and its agent, with the keys in its owner's turn and without after it" {
+    let h = tasked()?
+    h.agent([chord.app.TASK_ASKS])
+    assert h.shows("│ Agent(Fix) · codex asks ") && !h.shows("between turns") && h.w.heard_by().is_some()
+    h.rests()
+    h.frame()
+    assert h.shows("│ Agent(Fix) · codex asks · between turns ") && h.w.heard_by().is_none()
+    h.reads("half")
+    assert h.draft() == "half"
+    h.reads("\u{18}a")
+    h.has_looked()
+    h.sent_to = []
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == h.proc && h.sent_to[0].1.contains("\"optionId\":\"yes\"")
+}
+
+test "tasks: a form, a link and questions name it too" {
+    let h = tasked()?
+    h.agent([chord.app.TASK_FORM])
+    assert h.shows("│ Agent(Fix) · codex asks for input ")
+    let of_link = tasked()?
+    of_link.session = "t"
+    of_link.links_now(7)
+    assert of_link.shows("│ Agent(Fix) · codex asks you to open a link ")
+}
+
+/// One asks for input while its owner has no turn.
+priv fn asked_at_rest(names: Vec<str> = []) -> Hand fails { chord.app.NotOpened } {
+    let h = tasked(names)?
+    h.rests()
+    h.frame()
+    h
+}
+
+test "tasks: a form that comes with no turn of its owner's waits for ctrl+x a, and then goes to the task (CHD-808)" {
+    let h = asked_at_rest()?
+    h.reads("half a dra")
+    h.agent([chord.app.TASK_FORM])
+    assert h.shows("│ Agent(Fix) · codex asks for input · between turns ") && h.shows("ctrl+x a to answer") && h.w.heard_by().is_none()
+    assert h.said_below().starts_with("● input asked between turns · ctrl+x a to answer")
+    h.pass(REST_MS)
+    h.reads("ft")
+    assert h.draft() == "half a draft"
+    h.sent_to = []
+    h.reads("\r")
+    // The prompt waits for the answer.
+    assert h.sent_to.is_empty() && h.shows("after your answer")
+    h.reads("\u{18}a")
+    h.reads("main")
+    h.has_looked()
+    h.reads("\r")
+    h.reads("\r")
+    h.pass(2 * REST_MS)
+    assert h.sent_to[0].0 == h.proc && h.sent_to[0].1.contains("\"branch\":\"main\"")
+    assert h.sent_to.any({ each => each.0 == 1 && each.1.contains("half a draft") })
+}
+
+test "tasks: a link that waits is opened by no Enter meant for the draft, and what is open stays open over it (CHD-808)" {
+    let h = asked_at_rest()?
+    h.reads("/")
+    h.session = "t"
+    h.links_now(7)
+    assert h.w.is_completing() && h.w.heard_by().is_none() && h.shows("/clear")
+    h.reads("\u{15}")
+    assert h.shows("│ Agent(Fix) · codex asks you to open a link · between turns ")
+    h.sent_to = []
+    h.pass(REST_MS)
+    h.reads("on\r")
+    assert h.sent_to.is_empty() && h.w.heard_by().is_none()
+}
+
+test "tasks: a form that has the keys keeps them as its owner's turn ends, and one in no frame yet or behind a permission waits (CHD-808)" {
+    let had = tasked()?
+    had.agent([chord.app.TASK_FORM])
+    had.reads("ma")
+    had.rests()
+    had.frame()
+    had.reads("in")
+    assert !had.shows("between turns") && had.w.heard_by().is_some() && had.draft() == "" && had.shows("main")
+    // It keeps them also where the person looks at another agent meanwhile.
+    let away = tasked(["ann"])?
+    away.agent([chord.app.TASK_FORM])
+    away.goes_to(2)
+    away.rests()
+    away.goes_to(1)
+    assert away.w.heard_by().is_some() && !away.shows("between turns")
+    let covered = tasked()?
+    covered.agent([chord.app.TASK_ASKS, chord.app.TASK_FORM])
+    covered.rests()
+    covered.frame()
+    covered.reads("\u{18}a")
+    covered.has_looked()
+    covered.reads("\r")
+    assert covered.shows("asks for input · between turns") && covered.w.heard_by().is_none()
+    let unseen = tasked(["ann"])?
+    unseen.goes_to(2)
+    unseen.agent([chord.app.TASK_FORM])
+    unseen.rests()
+    unseen.goes_to(1)
+    assert unseen.shows("asks for input · between turns") && unseen.w.heard_by().is_none()
+}
+
+test "tasks: the keys a form kept are its own alone, and go where another takes them after it (CHD-808)" {
+    // The request of another agent has the same number.
+    let h = tasked(["ann"])?
+    h.agent([chord.app.TASK_FORM])
+    let its = h.proc
+    h.goes_to(2)
+    h.proc = 2
+    h.links_now(7)
+    assert h.w.app.sessions[1].waits[0].id == h.w.app.sessions[0].waits[0].id
+    assert h.shows("ann asks you to open a link · between turns") && h.w.heard_by().is_none()
+    h.proc = its
+    h.goes_to(1)
+    h.rests()
+    h.frame()
+    assert h.w.heard_by().is_some()
+    // A permission over it is taken and answered: then the form needs a ctrl+x a of its own.
+    h.agent([chord.app.TASK_ASKS])
+    assert h.shows("codex asks · between turns") && h.w.heard_by().is_none()
+    h.reads("\u{18}a")
+    h.has_looked()
+    h.reads("\r")
+    assert h.shows("asks for input · between turns") && h.w.heard_by().is_none()
+    // One that a permission had covered as the turn ended does not get them back by the end of that.
+    let covered = tasked()?
+    covered.agent([chord.app.TASK_FORM])
+    covered.agent([chord.app.TASK_ASKS])
+    covered.rests()
+    covered.frame()
+    covered.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":70}}"])
+    assert covered.shows("asks for input · between turns") && covered.w.heard_by().is_none()
+}
+
+test "tasks: the status row names one that asks behind, or by whose it is where that does not fit" {
+    for (cols, form, permission) in [(120u64, "● Agent(Fix) · codex asks for input · ctrl+x a", "● Agent(Fix) · codex needs your permission · ctrl+x a"), (54, "● main's task asks for input · ctrl+x a", "● main's task needs your permission · ctrl+x a")] {
+        for is_form in [true, false] {
+            let h = tasked(["ann"], cols, 24)?
+            // Main was there before the window here.
+            let _ = h.w.app.teller.hear(1, .Up, 0)
+            h.goes_to(2)
+            h.agent([if is_form { chord.app.TASK_FORM } else { chord.app.TASK_ASKS }])
+            assert h.shows(if is_form { form } else { permission })
+        }
+    }
+}
+
+test "tasks: x on their owner counts them ahead of its turn, and the status row those that outlive that" {
+    let h = tasked(["ann"])?
+    assert h.w.busy_with() == .Some("has 1 task agent running")
+    let _ = h.calls_tool(chord.app.spawns("More", "More"))
+    assert h.w.busy_with() == .Some("has 2 task agents running")
+    h.rests()
+    h.frame()
+    assert h.w.busy_with() == .Some("has 2 task agents running") && h.shows("2 agents still running")
+}
+
+test "tasks: /cost has each under who started it, one that runs without figures, and none in what was before /clear" {
+    let of_main = SpendPart { agent: "fake", figure: .Some(chord.session.Figure { cost: .Some(.Whole { n: 1 }), tokens: .Some(.Whole { n: 1000 }) }), is_own: true, tasks: [
+        chord.session.TaskFigure { name: "Fix", cost: .Some(chord.session.Cost { amount: .Real { x: 0.25 }, currency: "USD", is_estimated: true }), tokens: .Some(.Whole { n: 200 }) },
+        chord.session.TaskFigure { name: "Look", is_running: true },
+        chord.session.TaskFigure { name: "Euro", cost: .Some(chord.session.Cost { amount: .Whole { n: 3 }, currency: "EUR" }) },
+        chord.session.TaskFigure { name: "Mute" },
+    ] }
+    let before = SpendPart { is_own: false, figure: .Some(chord.session.Figure { cost: .Some(.Whole { n: 2 }) }), tasks: [chord.session.TaskFigure { name: "Old", cost: .Some(chord.session.Cost { amount: .Whole { n: 4 }, currency: "USD" }) }], ..of_main.clone() }
+    assert std.text.join(spend_table([of_main, before], 100), "\n") == """
+        This session           Cost  Tokens
+        main                  $1.00   1,000
+          Fix              ~$0.2500     200  task agent, ended; chord's estimate from its models' prices
+          Look                    —       —  task agent, running: counted when it ends
+          Euro                €3.00       —  task agent, ended
+          Mute         not reported       —  task agent, ended
+        before /clear         $2.00       —
+          Old                 $4.00       —  task agent, ended
+        Total                ~$7.25   1,200  part chord's estimate; Euro not reported; Mute not reported;
+                                             1 running
+        """
+}
+
+test "tasks: what one spent stays in the window once its owner is gone, and one that is closed with it is over" {
+    let h = tasked()?
+    let _ = h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"t\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":0.75,\"currency\":\"USD\"}}}}", r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#])
+    let its = h.w.app.spent()
+    assert its.len() == 1 && its[0].tasks.len() == 1 && !its[0].tasks[0].is_running && its[0].tasks[0].cost.is_some()
+    h.proc = 1
+    h.rests()
+    h.reads("/clear\r")
+    let left = h.w.app.spent()
+    assert left.len() == 2 && left[0].tasks.is_empty() && left[1].tasks == its[0].tasks
+}
+
+test "tasks: a tool of chord's that a task calls and does not have is drawn as one of any server, and as chord's own in its owner" {
+    let h = tasked()?
+    h.w.app.sessions[0].given.own = .Some(("chord", ""))
+    for (session, proc) in [("t", h.proc), ("s", 1)] {
+        h.proc = proc
+        h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$session-c\",\"title\":\"mcp__chord__open_agent\",\"status\":\"failed\",\"rawInput\":{\"agent\":\"claude\",\"name\":\"ann\",\"prompt\":\"say\"}}}}"])
+    }
+    h.reads("\u{f}")
+    assert h.shows("chord - open_agent (MCP)(agent: \"claude\", name: \"ann\", prompt: \"say\")") && h.shows("⏺ Open(ann) · claude")
+}

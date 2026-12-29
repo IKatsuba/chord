@@ -1,0 +1,394 @@
+/// A team run whose runtimes, models, efforts and modes were selected for it alone: the Dart app's `team_selection.dart`. Texts are held as in
+/// `chord.json`. docs/design/CHD-696.md, 14 to 18.
+namespace chord.selection
+
+/// What a role runs on.
+@derive(Eq, Show)
+pub struct Config { pub agent: str, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub mode: Option<str> = .None }
+
+/// What a role's session came up on, as far as it told. Receipts of before have no agent there.
+@derive(Eq, Show)
+pub struct Actual { pub agent: Option<str> = .None, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub mode: Option<str> = .None }
+
+@derive(Copy, Eq, Show)
+pub enum State { Planned, Confirmed, Refused }
+
+/// A role of the run: the lead, or a member.
+@derive(Eq, Show)
+pub struct Role { pub is_lead: bool, pub name: str, pub saved: Config, pub planned: Config, pub state: State = .Planned, pub actual: Option<Actual> = .None, pub note: Option<str> = .None }
+
+/// When the budgets were read that the choice was made by, and which of them. chord writes none, and reads those there are.
+@derive(Eq, Show)
+pub struct Decision { pub read_at: str, pub observations: Vec<str> }
+
+/// What was planned for such a run, and what came of it.
+@derive(Eq, Show)
+pub struct Receipt {
+    /// chord's id for the run.
+    pub run: str
+    /// The saved team, and whether its file is the project's or the person's.
+    pub name: str
+    pub is_project: bool
+    pub reason: str
+    /// `teamSelection` as it was, in JSON.
+    pub policy: str
+    pub roles: Vec<Role>
+    pub decision: Option<Decision> = .None
+    pub warnings: Vec<str> = []
+}
+
+/// The longest id, and the longest text, in UTF-16 units.
+priv const ID_MAX: u64 = 128
+priv const TEXT_MAX: u64 = 500
+priv const LIST_MAX: u64 = 256
+
+/// The receipt of a call of `run_team`, `asked` being the call's: only that of the run which the call was let in as.
+pub fn recorded(asked: str, answer: std.json.DocNode) -> Option<Receipt> {
+    let its = answer.get("receipt")?
+    if answer.get("id")?.as_str()? != asked || its.get("runId")?.as_str()? != asked { return .None }
+    Receipt.of(its)
+}
+
+/// None where any of it is not as a receipt has it: a key too many counts as much as one that is missing.
+pub fn Receipt.of(n: std.json.DocNode) -> Option<Receipt> {
+    if !has_keys(n, ["schemaVersion", "runId", "saved", "reason", "policy", "roles", "decisionRead", "warnings"], []) { return .None }
+    if chord.json.number_of(n.get("schemaVersion")?)?.value() != 1.0 { return .None }
+    let run = id_in(n, "runId")?
+    let saved = n.get("saved")?
+    if !has_keys(saved, ["name", "place"], []) { return .None }
+    let name = id_in(saved, "name")?
+    let place = saved.get("place")?.as_str()?
+    if place != "project" && place != "user" { return .None }
+    let reason = reason_of(n.get("reason")?)?
+    let policy = n.get("policy")?
+    if !policy.is_object() || !chord.settings.is_sound_selection(policy) { return .None }
+    let roles = [role_of(each)? for each in items(n.get("roles")?, 1, chord.teams.MOST_MEMBERS + 1)?]
+    let read = n.get("decisionRead")?
+    let decision: Option<Decision> = if read.is_null() { .None } else { .Some(decision_of(read)?) }
+    let warnings = [text_of(each, TEXT_MAX)? for each in items(n.get("warnings")?, 0, LIST_MAX)?]
+    .Some(Receipt { run, name, is_project: place == "project", reason, policy: chord.json.written(policy), roles: move roles, decision: move decision, warnings: move warnings })
+}
+
+/// Why a run was selected so. One of blanks alone is none.
+priv fn reason_of(n: std.json.DocNode) -> Option<str> {
+    let text = text_of(n, TEXT_MAX)?
+    // JavaScript's trim, which this check goes by, leaves U+0085 where Dart's own drops it.
+    for c in text.chars() { if c == 0x85 || !chord.json.is_blank(c) { return .Some(text.clone()) } }
+    .None
+}
+
+priv fn role_of(n: std.json.DocNode) -> Option<Role> {
+    if !has_keys(n, ["role", "name", "saved", "planned", "state", "actual", "note"], []) { return .None }
+    let role = n.get("role")?.as_str()?
+    if role != "lead" && role != "member" { return .None }
+    let said = n.get("state")?.as_str()?
+    let state: State = if said == "planned" { .Planned } else if said == "confirmed" { .Confirmed } else if said == "refused" { .Refused } else { return .None }
+    let its = n.get("actual")?
+    let actual: Option<Actual> = if its.is_null() { .None } else { .Some(actual_of(its)?) }
+    let words = n.get("note")?
+    let note: Option<str> = if words.is_null() { .None } else { .Some(text_of(words, TEXT_MAX)?) }
+    .Some(Role { is_lead: role == "lead", name: id_in(n, "name")?, saved: config_of(n.get("saved")?)?, planned: config_of(n.get("planned")?)?, state, actual: move actual, note: move note })
+}
+
+priv fn config_of(n: std.json.DocNode) -> Option<Config> {
+    if !has_keys(n, ["agent"], ["model", "effort", "mode"]) { return .None }
+    .Some(Config { agent: id_in(n, "agent")?, model: left_out(n, "model")?, effort: left_out(n, "effort")?, mode: left_out(n, "mode")? })
+}
+
+/// An id that may be missing, but not null.
+priv fn left_out(n: std.json.DocNode, key: str) -> Option<Option<str>> { if n.get(key) is .Some(its) { .Some(.Some(text_of(its, ID_MAX)?)) } else { .Some(.None) } }
+
+priv fn actual_of(n: std.json.DocNode) -> Option<Actual> {
+    if !has_keys(n, ["model", "effort", "mode"], ["agent"]) { return .None }
+    .Some(Actual { agent: or_null(n, "agent")?, model: or_null(n, "model")?, effort: or_null(n, "effort")?, mode: or_null(n, "mode")? })
+}
+
+/// An id, or null, or nothing.
+priv fn or_null(n: std.json.DocNode, key: str) -> Option<Option<str>> {
+    let .Some(its) = n.get(key) else { return .Some(.None) }
+    if its.is_null() { .Some(.None) } else { .Some(.Some(text_of(its, ID_MAX)?)) }
+}
+
+priv fn decision_of(n: std.json.DocNode) -> Option<Decision> {
+    if !has_keys(n, ["readAt", "observationRefs"], []) { return .None }
+    let read_at = n.get("readAt")?.as_str()?
+    if !chord.budgets.is_time(read_at) { return .None }
+    .Some(Decision { read_at, observations: [text_of(each, ID_MAX)? for each in items(n.get("observationRefs")?, 0, LIST_MAX)?] })
+}
+
+/// Whether it is an object with all of `must`, maybe some of `may`, and nothing else.
+priv fn has_keys(n: std.json.DocNode, must: [str], may: [str]) -> bool {
+    if !n.is_object() { return false }
+    let it = n.fields()
+    while it.next(n) is .Some(f) {
+        let key = f.key_str()
+        if !must.any({ each => each == key }) && !may.any({ each => each == key }) { return false }
+    }
+    must.all({ key => n.get(key).is_some() })
+}
+
+/// The items of a list of that many.
+priv fn items(n: std.json.DocNode, least: u64, most: u64) -> Option<Vec<std.json.DocNode>> from { n } {
+    if !n.is_array() || n.len() < least || n.len() > most { return .None }
+    let out: Vec<std.json.DocNode> = []
+    let it = n.elems()
+    while it.next(n) is .Some(each) { out.push(each) }
+    .Some(move out)
+}
+
+priv fn text_of(n: std.json.DocNode, most: u64) -> Option<str> {
+    let text = n.as_str()?
+    if text.is_empty() || chord.json.units(text) > most { .None } else { .Some(text) }
+}
+
+priv fn id_in(n: std.json.DocNode, key: str) -> Option<str> { text_of(n.get(key)?, ID_MAX) }
+
+// What is asked for.
+
+/// What is wanted of a role for this run alone. Where the runtime stays, what is left out is as the team has it.
+@derive(Eq, Show)
+pub struct Choice { pub agent: Option<str> = .None, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub mode: Option<str> = .None }
+
+@derive(Eq, Show)
+pub struct Selection { pub reason: str, pub lead: Option<Choice> = .None, pub members: Vec<(str, Choice)> = [] }
+
+/// None where it is no selection.
+pub fn Selection.of(n: std.json.DocNode) -> Option<Selection> {
+    if !has_keys(n, ["reason"], ["lead", "members"]) { return .None }
+    let reason = reason_of(n.get("reason")?)?
+    let lead: Option<Choice> = if n.get("lead") is .Some(its) { .Some(choice_of(its)?) } else { .None }
+    let members: Vec<(str, Choice)> = []
+    if n.get("members") is .Some(its) {
+        if !its.is_object() { return .None }
+        let all = chord.json.Members.of(its)
+        if all.keys.len() > chord.teams.MOST_MEMBERS { return .None }
+        for i in 0..all.keys.len() {
+            if !is_id(all.keys[i]) { return .None }
+            members.push((all.keys[i].clone(), choice_of(all.value(i))?))
+        }
+    }
+    .Some(Selection { reason, lead: move lead, members: move members })
+}
+
+priv fn choice_of(n: std.json.DocNode) -> Option<Choice> {
+    if !has_keys(n, [], ["agent", "model", "effort", "mode"]) { return .None }
+    .Some(Choice { agent: left_out(n, "agent")?, model: left_out(n, "model")?, effort: left_out(n, "effort")?, mode: left_out(n, "mode")? })
+}
+
+priv fn is_id(text: str) -> bool { !text.is_empty() && chord.json.units(text) <= ID_MAX }
+
+/// What is wanted of a member, if anything.
+pub fn Selection.of_member(s: Selection, name: str) -> Option<Choice> {
+    for (its, choice) in s.members { if its == name { return .Some(choice.clone()) } }
+    .None
+}
+
+// Whether it may run.
+
+/// What is known of what a runtime offers. An empty list is one that nothing is known of.
+pub struct Known {
+    pub models: Vec<str> = []
+    pub modes: Vec<str> = []
+    /// Each model has efforts of its own. These are of this one, or of an agent that names none it can be told by.
+    pub efforts: Vec<str> = []
+    pub efforts_of: Option<str> = .None
+}
+
+pub fn Known.of(offer: chord.session.Offer) -> Known {
+    let k = Known { modes: [each.id.clone() for each in offer.modes_offered()] }
+    let current: Option<str> = .None
+    if offer.models() is .Some(its) {
+        for each in its.available { k.models.push(each.id.clone()) }
+        current = its.current.clone()
+    }
+    if offer.efforts() is .Some(its) {
+        for each in its.available { k.efforts.push(each.value.clone()) }
+        if current is .Some(model) { if k.models.contains(model) { k.efforts_of = .Some(model) } }
+    }
+    k
+}
+
+/// Why a run or a member of one is not started.
+@derive(Eq, Show)
+pub struct NotSelected { pub why: str }
+
+/// What came is no selection, or not one alone.
+pub const INVALID: str = "Invalid run selection. No run started."
+
+pub const NO_POLICY: str = "Team selection settings could not be validated. Correct the settings before selecting a team."
+
+priv fn refusal(role: str, field: str, what: str, is_open: bool = false) -> str {
+    "$role.$field: $what. ${if is_open { "This member was not started." } else { "No run started. Choose a supported configuration." }}"
+}
+
+/// Why a role may not run so, if it may not: against the settings, and what is known of its runtime. `effort` is the one that the selection itself asks for. The
+/// run of a member is open already.
+pub fn role_refusal(role: str, its: Config, effort: Option<str>, policy: chord.settings.TeamSelection, runtimes: Vec<str>, known: Option<Known>, is_open: bool = false) -> Option<str> {
+    if !runtimes.contains(its.agent) { return .Some(refusal(role, "agent", "the selected runtime is not configured", is_open)) }
+    // One that is not given is outside of any list, an empty one too.
+    for (field, allowed, value) in [("agent", policy.agents.clone(), Option.Some(its.agent.clone())), ("model", policy.models.get_cloned(its.agent), its.model.clone()), ("mode", policy.modes.get_cloned(its.agent), its.mode.clone())] {
+        let .Some(all) = allowed else { continue }
+        let is_in = if value is .Some(given) { all.contains(given) } else { false }
+        if !is_in { return .Some(refusal(role, field, "the choice is outside the configured allowlist", is_open)) }
+    }
+    let offer = known.clone()?
+    if its.model is .Some(model) { if !offer.models.is_empty() && !offer.models.contains(model) { return .Some(refusal(role, "model", "$model is not supported by the selected runtime", is_open)) } }
+    if its.mode is .Some(mode) { if !offer.modes.is_empty() && !offer.modes.contains(mode) { return .Some(refusal(role, "mode", "$mode is not supported by the selected runtime", is_open)) } }
+    // What another model has for efforts proves nothing.
+    let asked = effort.clone()?
+    if offer.efforts.is_empty() || offer.efforts_of != its.model || offer.efforts.contains(asked) { return .None }
+    .Some(refusal(role, "effort", "$asked is not supported by the selected model", is_open))
+}
+
+/// What a role comes to with the choice laid over it.
+priv fn over(role: str, saved: Config, choice: Option<Choice>) -> Config fails { NotSelected } {
+    for (field, value) in [("agent", Option.Some(saved.agent.clone())), ("model", saved.model.clone()), ("effort", saved.effort.clone()), ("mode", saved.mode.clone())] {
+        // Also where it is replaced: the receipt has what was saved.
+        if value is .Some(its) { if !is_id(its) { fail NotSelected { why: refusal(role, field, "the saved value cannot fit a bounded run receipt") } } }
+    }
+    let given = choice.clone() ?? Choice {}
+    let agent = given.agent ?? saved.agent
+    if agent == saved.agent { return Config { agent, model: or_saved(given.model, saved.model), effort: or_saved(given.effort, saved.effort), mode: or_saved(given.mode, saved.mode) } }
+    // Nothing of the runtime before means anything to another.
+    for (field, is_missing) in [("model", given.model.is_none()), ("mode", given.mode.is_none()), ("effort", given.effort.is_none() && saved.effort.is_some())] {
+        if is_missing { fail NotSelected { why: refusal(role, field, "a runtime change requires an explicit destination value") } }
+    }
+    Config { agent, model: given.model.clone(), effort: given.effort.clone(), mode: given.mode.clone() }
+}
+
+priv fn or_saved(given: Option<str>, saved: Option<str>) -> Option<str> { if given.is_some() { given.clone() } else { saved.clone() } }
+
+/// A run as it was selected: whatever the file or the settings say later, its agents open by `team`.
+pub struct Frozen { pub saved: chord.teams.Team, pub team: chord.teams.Team, pub selection: Selection, pub policy: chord.settings.TeamSelection }
+
+pub fn of_lead(its: chord.teams.Lead) -> Config { Config { agent: its.agent.clone(), model: its.model.clone(), effort: its.effort.clone(), mode: its.mode.clone() } }
+
+pub fn of_member(its: chord.teams.Member) -> Config { Config { agent: its.agent.clone(), model: its.model.clone(), effort: its.effort.clone(), mode: its.mode.clone() } }
+
+/// The team with the selection laid over it, each role checked, also one that nothing is asked for; or the first reason against it. `selection` is as it was sent,
+/// `known` by the name of the runtime.
+pub fn freeze(saved: chord.teams.Team, selection: std.json.DocNode, policy: chord.settings.TeamSelection, runtimes: Vec<str>, known: Map<str, Known>) -> Frozen fails { NotSelected } {
+    let .Some(asked) = Selection.of(selection) else { fail NotSelected { why: INVALID.clone() } }
+    for (name, _) in asked.members { if saved.member(name).is_none() { fail NotSelected { why: "Unknown selected member $name. No run started." } } }
+    let team = saved.clone()
+    let lead = checked_role("lead", of_lead(saved.lead), asked.lead, policy, runtimes, known)?
+    team.lead = chord.teams.Lead { agent: lead.agent.clone(), model: lead.model.clone(), effort: lead.effort.clone(), mode: lead.mode.clone(), ..saved.lead.clone() }
+    for i in 0..saved.members.len() {
+        let its = saved.members[i].clone()
+        let now = checked_role(its.name, of_member(its), asked.of_member(its.name), policy, runtimes, known)?
+        team.members[i] = chord.teams.Member { agent: now.agent.clone(), model: now.model.clone(), effort: now.effort.clone(), mode: now.mode.clone(), ..its.clone() }
+    }
+    Frozen { saved: saved.clone(), team: move team, selection: move asked, policy: policy.clone() }
+}
+
+priv fn checked_role(role: str, saved: Config, choice: Option<Choice>, policy: chord.settings.TeamSelection, runtimes: Vec<str>, known: Map<str, Known>) -> Config fails { NotSelected } {
+    let its = over(role, saved, choice)?
+    let effort: Option<str> = if choice is .Some(given) { given.effort.clone() } else { .None }
+    if role_refusal(role, its, effort, policy, runtimes, known.get_cloned(its.agent)) is .Some(why) { fail NotSelected { why: why.clone() } }
+    its
+}
+
+/// The runtimes that the run would use, each once, the lead's first.
+pub fn Frozen.runtimes(f: Frozen) -> Vec<str> {
+    let out: Vec<str> = [f.team.lead.agent.clone()]
+    for each in f.team.members { if !out.contains(each.agent) { out.push(each.agent.clone()) } }
+    out
+}
+
+/// That the settings refuse what such a runtime is started with: every role that would run on it is named.
+pub fn Frozen.unavailable(f: Frozen, runtime: str) -> str {
+    let roles: Vec<str> = if f.team.lead.agent == runtime { ["lead"] } else { [] }
+    for each in f.team.members { if each.agent == runtime { roles.push(each.name.clone()) } }
+    "${std.text.join(roles, ", ")}.agent: $NO_RUNTIME No run started."
+}
+
+/// The same of a member of a run that is open.
+pub fn unavailable_member(name: str) -> str { "$name.agent: $NO_RUNTIME" }
+
+priv const NO_RUNTIME: str = "The selected runtime configuration is unavailable."
+
+// The mode.
+
+/// A role that is to run in another mode than the saved team has for it. On another runtime that is always so: a mode means something else there.
+@derive(Eq, Show)
+pub struct ModeChange { pub role: str, pub agent: str, pub from: Option<str>, pub to: Option<str> }
+
+pub fn Frozen.mode_changes(f: Frozen) -> Vec<ModeChange> {
+    let out: Vec<ModeChange> = []
+    let roles: Vec<(str, Config, Config)> = [("lead", of_lead(f.saved.lead), of_lead(f.team.lead))]
+    for i in 0..f.team.members.len() { roles.push((f.team.members[i].name.clone(), of_member(f.saved.members[i]), of_member(f.team.members[i]))) }
+    for (role, was, now) in roles { if was.agent != now.agent || was.mode != now.mode { out.push(ModeChange { role: role.clone(), agent: now.agent.clone(), from: was.mode.clone(), to: now.mode.clone() }) } }
+    out
+}
+
+@derive(Eq, Show)
+pub enum ModeAnswer { GoOn, Refuse { why: str } }
+
+/// The one place that decides about the modes an agent selected for a run, asked once for each, before anything of it is started. As in the Dart app the person
+/// is not asked, whatever a mode allows: CHD-837.
+pub fn decide_modes(_changes: Vec<ModeChange>) -> ModeAnswer { .GoOn }
+
+// What came of it.
+
+/// What a run begins with: all planned, and nothing known of any.
+pub fn Frozen.receipt(f: Frozen, run: str, name: str, is_project: bool) -> Receipt {
+    let roles: Vec<Role> = [Role { is_lead: true, name: "lead", saved: of_lead(f.saved.lead), planned: of_lead(f.team.lead) }]
+    for i in 0..f.team.members.len() { roles.push(Role { is_lead: false, name: f.team.members[i].name.clone(), saved: of_member(f.saved.members[i]), planned: of_member(f.team.members[i]) }) }
+    Receipt { run: run.clone(), name: name.clone(), is_project, reason: f.selection.reason.clone(), policy: f.policy.json(), roles: move roles }
+}
+
+/// What the role's session came up on is held against what was planned: why it is refused, if it is. An effort is a wish.
+pub fn Receipt.confirm(mut r: Receipt, is_lead: bool, name: str, actual: Actual, is_effort_refused: bool) -> Option<str> {
+    for role in mut r.roles {
+        if role.is_lead != is_lead || role.name != name { continue }
+        // What a receipt cannot hold is as good as not told.
+        let its = Actual { agent: told(actual.agent), model: told(actual.model), effort: told(actual.effort), mode: told(actual.mode) }
+        role.actual = .Some(its.clone())
+        let planned = role.planned.clone()
+        for (field, asked, came) in [("agent", Option.Some(planned.agent.clone()), its.agent.clone()), ("model", planned.model.clone(), its.model.clone()), ("mode", planned.mode.clone(), its.mode.clone())] {
+            if asked is .Some(wanted) { if came != asked {
+                role.state = .Refused
+                role.note = .Some("$name.$field: the runtime did not confirm the requested $field $wanted.")
+                return role.note.clone()
+            } }
+        }
+        role.state = .Confirmed
+        role.note = if planned.effort.is_some() && (is_effort_refused || planned.effort != its.effort) { .Some("The requested effort was not confirmed; the runtime effort remains advisory.") } else { .None }
+    }
+    .None
+}
+
+priv fn told(value: Option<str>) -> Option<str> { if value is .Some(its) { if is_id(its) { .Some(its.clone()) } else { .None } } else { .None } }
+
+pub fn Receipt.refuse(mut r: Receipt, is_lead: bool, name: str, why: str) {
+    for role in mut r.roles { if role.is_lead == is_lead && role.name == name {
+        role.state = .Refused
+        role.note = .Some(why.clone())
+    } }
+}
+
+priv const NOT_GONE: str = "An attempted agent cleanup could not be verified; process exit is uncertain."
+
+/// An agent of the run may still be there. It is said once, however many are.
+pub fn Receipt.warn(mut r: Receipt) { if !r.warnings.contains(NOT_GONE) { r.warnings.push(NOT_GONE.clone()) } }
+
+pub fn Receipt.json(r: Receipt) -> str {
+    let read = if r.decision is .Some(its) { "{\"readAt\":${chord.json.encoded(its.read_at)},\"observationRefs\":${texts(its.observations)}}" } else { "null" }
+    "{\"schemaVersion\":1,\"runId\":${chord.json.encoded(r.run)},\"saved\":{\"name\":${chord.json.encoded(r.name)},\"place\":\"${if r.is_project { "project" } else { "user" }}\"},\"reason\":${chord.json.encoded(r.reason)},\"policy\":${r.policy},\"roles\":[${std.text.join([each.json() for each in r.roles], ",")}],\"decisionRead\":$read,\"warnings\":${texts(r.warnings)}}"
+}
+
+priv fn Role.json(r: Role) -> str {
+    let state = match r.state { .Planned => "planned", .Confirmed => "confirmed", .Refused => "refused" }
+    let actual = if r.actual is .Some(its) { "{\"agent\":${text_or_null(its.agent)},\"model\":${text_or_null(its.model)},\"mode\":${text_or_null(its.mode)},\"effort\":${text_or_null(its.effort)}}" } else { "null" }
+    "{\"role\":\"${if r.is_lead { "lead" } else { "member" }}\",\"name\":${chord.json.encoded(r.name)},\"saved\":${r.saved.json()},\"planned\":${r.planned.json()},\"state\":\"$state\",\"actual\":$actual,\"note\":${text_or_null(r.note)}}"
+}
+
+priv fn Config.json(c: Config) -> str {
+    let out = "{\"agent\":${chord.json.encoded(c.agent)}"
+    for (key, value) in [("model", c.model.clone()), ("effort", c.effort.clone()), ("mode", c.mode.clone())] { if value is .Some(its) { out.push(",\"$key\":${chord.json.encoded(its)}") } }
+    "$out}"
+}
+
+priv fn text_or_null(value: Option<str>) -> str { if value is .Some(its) { chord.json.encoded(its) } else { "null" } }
+
+priv fn texts(all: Vec<str>) -> str { "[${std.text.join([chord.json.encoded(each) for each in all], ",")}]" }

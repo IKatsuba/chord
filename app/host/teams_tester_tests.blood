@@ -1,0 +1,49 @@
+namespace chord.host
+
+priv fn sample_team() -> chord.teams.Team fails { chord.teams.Problem } {
+    chord.teams.parsed("work", "---\ndescription: d\nlead: {agent: fake}\nmembers: [{name: read, role: r, agent: fake, instructions: i}]\n---\nBody", ["fake"])?
+}
+
+test "team files: a failed replacement keeps the link and a retry replaces only the link" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-team-link-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let project = "$root/project"
+        let file = "$project/work.md"
+        let team = sample_team()?
+        std.sys.Fs.create_dir(project)?
+        std.sys.write_text("$root/original", "old")?
+        std.sys.Fs.symlink("../original", file)?
+        for call in ["add", "shut", "rename"] {
+            provide { Failing(call) } { assert (try save_team(file, team)).is_err() }
+            assert std.sys.Fs.read_link(file)? == "../original" && std.sys.Fs.read_text(file)? == "old"
+            assert std.sys.Fs.list(project)?.len() == 1
+        }
+        save_team(file, team)?
+        assert std.sys.Fs.read_text(file)? == team.text() && std.sys.Fs.read_text("$root/original")? == "old"
+        assert std.sys.Fs.list(project)?.len() == 1
+    }
+}
+
+test "team files: a missing project lets the user team through and an unreadable folder stops the list" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-team-list-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let project = "$root/project"
+        let user: Option<str> = .Some("$root/user")
+        save_team("$root/user/work.md", sample_team()?)?
+        let found = find_teams(user, project, ["fake"])?
+        assert found.len() == 1 && !found[0].is_project && !found[0].hides && found[0].held is .Sound
+        save_team("$project/work.md", sample_team()?)?
+        let fd = Disk.open_start(project)?
+        Disk.allow(fd, 0)?
+        let denied = try find_teams(user, project, ["fake"])
+        Disk.allow(fd, 0o700)?
+        Disk.shut(fd)?
+        assert denied is .Err(unread) && unread.folder == project && unread.why == "Permission denied"
+        let back = find_teams(user, project, ["fake"])?
+        assert back.len() == 1 && back[0].is_project && back[0].hides
+    }
+}

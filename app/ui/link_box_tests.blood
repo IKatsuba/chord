@@ -1,0 +1,309 @@
+/// A link that the person is asked to open: what opens it, and that nothing else does. How it looks is in `ask_shots_tests.blood`.
+namespace chord.ui
+
+const URL: str = "https://example.com/a?b=1&c=$$(date)"
+
+/// The agent asks for a link with the number `id`, and the person has just seen it.
+fn Hand.links_now(mut h: Hand, id: u64, url: str = URL, message: str = "Sign in") {
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"mode\":\"url\",\"elicitationId\":\"e$id\",\"message\":${chord.json.encoded(message)},\"url\":${chord.json.encoded(url)}}}"])
+}
+
+/// The same, looked at for as long as it takes.
+fn Hand.links(mut h: Hand, id: u64, url: str = URL, message: str = "Sign in") {
+    h.links_now(id, url, message)
+    h.has_looked()
+}
+
+/// What the agent was answered to forms and links, as `id action`; each once.
+fn Hand.replied(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        let .Some(result) = doc.root().get("result") else { continue }
+        let id = if doc.root().get("id") is .Some(v) { v.as_u64() ?? 999 } else { 999 }
+        out.push("$id ${if result.get("action") is .Some(a) { a.as_str() ?? "?" } else { "?" }}")
+    }
+    std.text.join(out, "; ")
+}
+
+/// What was opened; each once.
+fn Hand.browsed(mut h: Hand) -> str { std.text.join(std.mem.replace(mut h.opened, []), "; ") }
+
+/// A window in a turn, nothing typed for long.
+priv fn linked(file: str = "", is_vim: bool = false) -> Hand {
+    let h = hand(80, 24)
+    if !file.is_empty() {
+        let r = read_keys("{\"bindings\":$file}")
+        assert r.problems.is_empty()
+        h.w.rebind(r.map.clone(), "")
+    }
+    h.reads("go\r")
+    h.pass(REST_MS)
+    if is_vim { h.w.vim = .Some(cellkit.Vim.new()) }
+    h.sent.clear()
+    h
+}
+
+test "link: the first choice opens it as one word and accepts, the second and Esc do not open it" {
+    for (keys, answer, is_open) in [("\r", "7 accept", true), ("1", "7 accept", true), ("2", "7 decline", false), ("j\r", "7 decline", false), ("\u{1b}[A\r", "7 decline", false), ("jj\r", "7 accept", true), (ESC, "7 cancel", false)] {
+        let h = linked()
+        h.links(7)
+        h.reads(keys)
+        assert h.replied() == answer
+        assert h.browsed() == (if is_open { "open|$URL" } else { "" })
+        // It is over: the next Enter is the prompt's.
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.replied() == "" && h.browsed() == "" && !h.shows("asks you to open")
+    }
+}
+
+test "link: one that is none of the web is never opened" {
+    for url in ["file:///etc/passwd", "javascript:alert(1)", "-a Calculator", "", "https:evil.com", "x-apple.systempreferences:", "smb://host/share"] {
+        for (key, answer) in [("\r", "7 decline"), ("1", "7 decline"), ("2", ""), (ESC, "7 cancel")] {
+            let h = linked()
+            h.links(7, url)
+            assert h.shows("Not a web link") && h.lit() == "1. Decline"
+            h.reads(key)
+            assert "$url ${h.replied()} ${h.browsed()}" == "$url $answer "
+        }
+    }
+}
+
+test "link: Enter or a digit counts once it has been in view for 300 ms" {
+    for key in ["\r", "1", "2"] {
+        for wait in [VIEW_MS - 2, VIEW_MS - 1] {
+            let h = linked()
+            h.links_now(7)
+            h.pass(wait)
+            h.reads(key)
+            let is_heard = wait == VIEW_MS - 1
+            assert h.replied() == (if !is_heard { "" } else if key == "2" { "7 decline" } else { "7 accept" })
+            assert h.browsed().is_empty() == (!is_heard || key == "2")
+        }
+    }
+    // What moves and Esc wait for nothing.
+    let h = linked()
+    h.links_now(7)
+    h.reads("j")
+    assert h.lit() == "2. Decline"
+    h.reads(ESC)
+    assert h.replied() == "7 cancel"
+}
+
+test "link: none counts for 700 ms after text, nor the Enter of a text that fell on it, nor a held key" {
+    for wait in [REST_MS - 2, REST_MS - 1] {
+        let h = linked()
+        h.reads("wor")
+        h.links_now(7)
+        h.pass(wait)
+        h.reads("\r")
+        assert h.browsed().is_empty() == (wait == REST_MS - 2) && h.draft() == "wor"
+    }
+    for text in ["yes, go on", "1. yes", "5"] {
+        for pause in [100u64, REST_MS, 60_000] {
+            let h = linked()
+            h.links_now(7)
+            for c in text.chars() {
+                h.pass(99)
+                h.reads(std.text.from_scalar(c))
+            }
+            h.pass(pause)
+            h.reads("\r")
+            assert h.replied() == "" && h.browsed() == "" && h.draft() == ""
+            h.pass(REST_MS)
+            h.reads("\r")
+            assert h.replied() == "7 accept" && h.browsed() == "open|$URL"
+        }
+    }
+    for wait in [REST_MS - 2, REST_MS - 1] {
+        let h = linked()
+        h.reads("go\r")
+        h.links_now(7)
+        h.pass(wait)
+        h.reads("\r")
+        assert h.browsed().is_empty() == (wait == REST_MS - 2)
+    }
+}
+
+test "link: with vim no less, and no key of a file's answers it" {
+    let h = linked("", true)
+    h.reads(ESC)
+    h.links_now(7)
+    h.pass(VIEW_MS - 2)
+    h.reads("1")
+    assert h.replied() == ""
+    h.reads("j")
+    assert h.lit() == "2. Decline"
+    h.reads("\r")
+    assert h.replied() == "7 decline"
+    // What a file gives No is a permission's alone, and Esc stays the link's.
+    let own = linked(r#"[{"context":"Confirmation","bindings":{"x":"confirm:no"}}]"#)
+    own.links(7)
+    own.reads("x")
+    assert own.replied() == ""
+    own.pass(1_000)
+    own.reads(ESC)
+    assert own.replied() == "7 cancel" && own.browsed() == ""
+}
+
+test "link: of several each is in view for its time, and the rest of a read that answered one is dropped" {
+    let h = linked()
+    for id in 1..4 { h.links_now(id, "https://example.com/$id") }
+    h.pass(VIEW_MS)
+    h.reads("1\r1")
+    assert h.replied() == "1 accept" && h.browsed() == "open|https://example.com/1"
+    assert h.shows("https://example.com/2") && h.lit() == "1. Open in the browser"
+    h.pass(VIEW_MS - 2)
+    h.reads("2")
+    assert h.replied() == ""
+    h.pass(REST_MS)
+    h.reads("2")
+    assert h.replied() == "2 decline"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.replied() == "3 accept" && h.browsed() == "open|https://example.com/3"
+}
+
+test "link: before a frame has shown it nothing reaches it" {
+    let h = linked()
+    h.reads("abc")
+    h.pass(5_000)
+    h.is_still = true
+    h.links(7)
+    h.is_still = false
+    // They are the draft's still, whole.
+    h.reads("d\r")
+    assert h.browsed() == "" && !h.sent.any({ line => line.contains("\"action\"") })
+    assert h.w.app.sessions[0].queue.len() == 1 && h.draft() == ""
+}
+
+test "link: what the editor left unread goes to the draft and opens nothing, drawn or not" {
+    for is_drawn in [true, false] {
+        let h = linked()
+        h.is_still = !is_drawn
+        h.links(7)
+        h.is_still = false
+        h.finds_left("1z\n")
+        assert h.replied() == "" && h.browsed() == "" && h.draft() == "1z\n"
+        assert h.shows("asks you to open a link")
+    }
+}
+
+test "link: under the shortcuts nothing answers it, and it is there as it was" {
+    let h = linked()
+    h.reads("?")
+    h.links(7)
+    assert h.w.is_help
+    h.pass(5_000)
+    for key in ["\r", "1", "2", "j"] {
+        h.reads(key)
+        h.pass(1_000)
+    }
+    assert h.replied() == "" && h.browsed() == ""
+    h.reads(ESC)
+    assert !h.w.is_help && h.replied() == "" && h.lit() == "1. Open in the browser"
+    h.pass(VIEW_MS - 2)
+    h.reads("\r")
+    assert h.replied() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.replied() == "7 accept"
+}
+
+test "link: one that is withdrawn, or whose turn is stopped, is opened by nothing and answered once" {
+    let h = linked()
+    h.links(7)
+    h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+    let _ = h.replied()
+    h.reads("\r")
+    assert h.replied() == "" && h.browsed() == "" && !h.shows("asks you to open")
+    let cut = linked(r#"[{"context":"Chat","bindings":{"ctrl+q":"chat:cancel"}}]"#)
+    cut.links(7)
+    cut.reads("\u{11}")
+    assert cut.replied() == "7 cancel"
+    cut.reads("\r")
+    assert cut.replied() == "" && cut.browsed() == ""
+}
+
+test "link: the draft is hidden while it has the keys, takes none of them, and is back with its caret" {
+    let h = linked()
+    h.reads("a draft\u{1b}[D\u{1b}[D")
+    let caret = h.w.caret
+    h.links(7)
+    assert !h.shows("a draft") && h.w.caret.is_none()
+    h.reads("xyz")
+    h.pastes("pasted")
+    h.reads(ESC)
+    assert h.replied() == "7 cancel" && h.shows("› a draft") && h.w.caret == caret
+}
+
+test "link: a permission goes before it, and what was lit is lit again" {
+    let h = linked()
+    h.links(7)
+    h.reads("j")
+    assert h.lit() == "2. Decline"
+    h.asks(8, "Run")
+    assert h.lit() == "1. Yes" && h.shows("›››") && h.shows("Waiting for permission…")
+    h.reads("1")
+    assert h.answers() == "8 \"y\"" && h.lit() == "2. Decline"
+    // One that comes after it begins anew.
+    h.links(9)
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.replied() == "7 decline" && h.lit() == "1. Open in the browser"
+}
+
+/// A window with a link that was asked for between turns.
+priv fn linked_after(cols: u64, rows: u64, message: str = "Sign in", file: str = "") -> Hand {
+    let h = hand(cols, rows)
+    if !file.is_empty() { h.w.rebind(read_keys("{\"bindings\":$file}").map.clone(), "") }
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(1_000)
+    h.sent.clear()
+    h.links(7, URL, message)
+    h
+}
+
+test "link: between turns it leaves the prompt its keys until ctrl+x a, and says since when it waits" {
+    let h = linked_after(80, 24)
+    assert h.shows("main asks you to open a link · between turns") && h.shows("ctrl+x a to answer") && h.lit() == ""
+    h.reads("1")
+    h.reads(ESC)
+    assert h.draft() == "1" && h.replied() == "" && h.shows("● input · ctrl+x a to answer")
+    h.pass(3_000)
+    assert h.shows("Waiting for your input… (3s)")
+    h.reads(ATTENTION)
+    assert h.lit() == "1. Open in the browser" && !h.shows("● input")
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.replied() == "7 accept" && h.browsed() == "open|$URL" && h.draft() == "1"
+}
+
+test "link: without the keys it folds from below into the room there is, and with them it does not" {
+    let message = std.text.join(["line $i" for i in 1..=20], "\n")
+    for (rows, left) in [(24u64, "  … 16 more lines"), (18, "  … 22 more lines"), (14, "  … 26 more lines"), (13, "  … 27 more lines"), (8, "  … 27 more lines")] {
+        let h = linked_after(80, rows, message)
+        let told = [line.replace("│", " ").trim().clone() for line in h.screen().lines() if line.contains("more lines")]
+        assert "$rows ${std.text.join(told, "; ")}" == "$rows ${left.trim()}"
+    }
+    let h = linked_after(80, 24, message)
+    h.reads(ATTENTION)
+    assert !h.shows("more lines") && h.shows("line 18")
+    // The key that gives it the keys is named by the file, or by nobody.
+    let own = linked_after(80, 24, "Sign in", r#"[{"context":"Global","bindings":{"ctrl+x a":null}}]"#)
+    assert own.shows("2. Decline") && !own.shows("to answer")
+}
+
+test "link: a search and the palette give way to one that has the keys" {
+    for key in ["\u{12}", "\u{10}"] {
+        let h = linked()
+        h.reads("dra$key")
+        h.links(7)
+        h.frame()
+        assert h.lit() == "1. Open in the browser" && h.w.search.is_none() && h.w.seek.is_none()
+        h.reads(ESC)
+        assert h.replied() == "7 cancel" && h.draft() == "dra"
+    }
+}

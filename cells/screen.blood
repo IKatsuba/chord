@@ -1,0 +1,422 @@
+// What a command wrote, as a terminal would leave it on screen, one piece of its output at a time. The
+// cursor controls a progress line uses act where they land and every other escape is dropped as it comes,
+// so the text kept holds no escape for a later cut to split.
+//
+// Escapes are read as DEC's VT500 parser reads them, after Paul Williams's state machine: a C1 byte, a CAN,
+// a SUB or an ESC ends whatever was open, a string (OSC, DCS, SOS, PM, APC) runs to its BEL or ST, and C0
+// controls inside an escape still act.
+namespace cells
+
+const TAB: u64 = 8
+
+/// The most of a CSI's parameters kept while it is open. What acts takes a number or two; a longer run is
+/// none of that, so the sequence is dropped whole.
+pub const PARAMS_LIMIT: u64 = 16
+
+/// The furthest right a control or a tab takes the cursor. A terminal stops it at its margin; there is no
+/// margin here, so it is one wider than any screen, and a move of a billion columns pads no line with a
+/// billion blanks. Text itself still runs past it.
+pub const COLUMN_LIMIT: u64 = 1000
+
+/// Where the next character lands. `row` counts up from the last line, so a cut at the start leaves it be;
+/// `column` counts cells.
+@derive(Copy, Eq)
+pub struct Cursor { pub row: u64, pub column: u64 }
+
+/// The escape a piece ended inside, as far as it was read: what the controls need, never a string's body.
+@derive(Eq)
+pub enum Escape {
+    /// After an ESC, perhaps with intermediates.
+    Started { has_intermediates: bool }
+    /// `is_ignored` is for one that will not act: a private marker, an intermediate, too many parameters.
+    Csi { params: str, is_ignored: bool }
+    String
+}
+
+/// The output as lines of plain text, and what the next piece goes on from.
+pub struct Screen {
+    /// Never empty: what has written nothing has one empty line. No control character is in them.
+    pub lines: Vec<str>
+    /// None while the cursor is at the end.
+    pub cursor: Option<Cursor> = .None
+    pub escape: Option<Escape> = .None
+    /// The output ran past its limit and its start was dropped.
+    pub is_cut: bool = false
+    /// The UTF-16 units of the lines and the breaks between them.
+    priv units: u64 = 0
+}
+
+pub fn Screen.new() -> Screen { Screen { lines: [""] } }
+
+pub fn Screen.text(s: Screen) -> str { std.text.join(s.lines, "\n") }
+
+/// What `data` leaves on an empty screen, with nothing before or after it.
+pub fn left_by(data: str) -> str {
+    let s = Screen.new()
+    s.write(data, std.u64.MAX)
+    s.text()
+}
+
+/// Writes `data` and keeps the last `limit` UTF-16 units: from a line's start where one falls inside them,
+/// so no line is kept in pieces, and from inside the last line only when it alone is longer. The cost is
+/// that of `data`, of the lines it touches and of what is dropped, however much is kept.
+pub fn Screen.write(mut s: Screen, data: str, limit: u64) {
+    let last = s.lines.len() - 1
+    let row = last - if s.cursor is .Some(c) { c.row } else { 0 }
+    let at: Option<u64> = if s.cursor is .Some(c) { .Some(c.column) } else { .None }
+    let pen = Pen { lines: std.mem.replace(mut s.lines, []), row, at, escape: std.mem.replace(mut s.escape, .None), units: s.units }
+    pen.take_in(data)
+    pen.settle()
+    let up = pen.lines.len() - 1 - pen.row
+    let cursor: Option<Cursor> = if up == 0 && pen.at.is_none() { .None } else { .Some(Cursor { row: up, column: pen.column() }) }
+    s.lines = std.mem.replace(mut pen.lines, [])
+    s.escape = std.mem.replace(mut pen.escape, .None)
+    s.units = pen.units
+    s.cursor = cursor
+    if s.units > limit { s.cut(limit) }
+}
+
+/// Drops the start, so that at most `limit` units stay.
+priv fn Screen.cut(mut s: Screen, limit: u64) {
+    s.is_cut = true
+    let from = s.units - limit
+    let last = s.lines.len() - 1
+    // Where the break after line `i` stands.
+    let at: u64 = 0
+    for i in 0..last {
+        at += units(s.lines[i])
+        if at >= from {
+            s.lines.drop_front(i + 1)
+            s.units -= at + 1
+            s.keep_cursor(0)
+            return
+        }
+        at += 1
+    }
+    s.lines.drop_front(last)
+    let line = std.mem.replace(mut s.lines[0], "")
+    let start = boundary_after(line, units(line) - limit)
+    let dropped = if s.cursor is .Some(c) { if c.row == 0 { width(line[..start]) } else { 0 } } else { 0 }
+    s.keep_cursor(dropped)
+    s.lines[0] = line[start..].clone()
+    s.units = units(s.lines[0])
+}
+
+/// The cursor stays within the lines left, and `dropped` cells further left.
+priv fn Screen.keep_cursor(mut s: Screen, dropped: u64) {
+    if s.cursor is .Some(c) {
+        s.cursor = .Some(Cursor { row: std.num.min(c.row, s.lines.len() - 1), column: c.column - std.num.min(c.column, dropped) })
+    }
+}
+
+/// The lines while a piece is written over them. A line written over is held as cells until the piece ends,
+/// the second cell of a wide character empty.
+priv struct Pen {
+    lines: Vec<str>
+    open: Map<u64, Vec<str>> = Map.new()
+    row: u64
+    /// The cursor's column; none at its line's end, so text that only runs on never measures its line.
+    at: Option<u64>
+    escape: Option<Escape>
+    units: u64
+}
+
+priv fn Pen.column(p: Pen) -> u64 { if p.at is .Some(column) { column } else { width(p.lines[p.row]) } }
+
+priv fn Pen.take_in(mut p: Pen, data: str) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let c = std.text.decode_char(data, at)
+        if p.escape.is_none() && (c.c >= 0x20 && c.c < 0x7F || c.c > 0x9F) {
+            at += c.len
+            continue
+        }
+        if at > from { p.print(data[from..at]) }
+        // A character held as its two halves comes whole.
+        let end = at + c.len
+        if is_first_half(c.c) && end < data.len() && is_second_half(std.text.decode_char(data, end).c) { end += HALF }
+        p.control(c.c, data[at..end])
+        at = end
+        from = at
+    }
+    if at > from { p.print(data[from..at]) }
+}
+
+/// Puts the lines held as cells back as text.
+priv fn Pen.settle(mut p: Pen) {
+    for row in p.open.keys() {
+        let line = ""
+        if p.open.remove(row) is .Some(cells) { for cell in cells { run_on(mut line, cell) } }
+        p.replace_line(row, move line)
+    }
+}
+
+priv fn Pen.replace_line(mut p: Pen, row: u64, move line: str) {
+    p.units = p.units - units(p.lines[row]) + units(line)
+    p.lines[row] = move line
+}
+
+/// One character that is a control, or comes inside an escape: `c`, written `one`.
+priv fn Pen.control(mut p: Pen, c: u32, one: str) {
+    // What ends whatever is open, wherever it comes.
+    if c == 0x18 || c == 0x1A {
+        p.escape = .None
+        return
+    }
+    if c == 0x1B {
+        p.escape = .Some(.Started { has_intermediates: false })
+        return
+    }
+    if c >= 0x80 && c <= 0x9F {
+        p.escape = if c == 0x9B { .Some(.Csi { params: "", is_ignored: false }) } else if c == 0x90 || c == 0x98 || c >= 0x9D { .Some(.String) } else { .None }
+        return
+    }
+    if p.is_in_string() {
+        if c == 0x07 { p.escape = .None }
+        return
+    }
+    if c < 0x20 {
+        p.move_by(c)
+        return
+    }
+    if c == 0x7F || p.escape.is_none() { return }
+    let open = std.mem.replace(mut p.escape, .None)
+    if c > 0x7F {
+        // Part of no escape: the sequence was broken off, and this is text.
+        p.print(one)
+        return
+    }
+    if move open is .Some(escape) {
+        match move escape {
+            .Started { has_intermediates } => p.escape = after_started(has_intermediates, c),
+            .Csi { params, is_ignored } => {
+                if c < 0x40 {
+                    let is_kept = (c >= '0' && c <= '9' || c == ';') && params.len() < PARAMS_LIMIT
+                    if is_kept { params.push(one) }
+                    p.escape = .Some(.Csi { params: move params, is_ignored: is_ignored || !is_kept })
+                } else if !is_ignored { p.act(params, c) }
+            },
+            .String => {},
+        }
+    }
+}
+
+priv fn Pen.is_in_string(p: Pen) -> bool { if p.escape is .Some(open) { open is .String } else { false } }
+
+priv fn after_started(has_intermediates: bool, c: u32) -> Option<Escape> {
+    if c < 0x30 { return .Some(.Started { has_intermediates: true }) }
+    if has_intermediates { return .None }
+    if c == '[' { return .Some(.Csi { params: "", is_ignored: false }) }
+    if c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_' { .Some(.String) } else { .None }
+}
+
+/// A C0 control: the few that move the cursor act, the rest go.
+priv fn Pen.move_by(mut p: Pen, c: u32) {
+    if c == '\n' {
+        // A new line's end is its start; an existing one's start is not.
+        if p.row + 1 == p.lines.len() {
+            p.lines.push("")
+            p.units += 1
+            p.at = .None
+        } else { p.at = .Some(0) }
+        p.row += 1
+    } else if c == '\r' { p.at = .Some(0) }
+    else if c == 0x08 { p.at = .Some(less(p.column(), 1)) }
+    else if c == '\t' {
+        let column = p.column()
+        p.at = .Some(right_to(column, (column / TAB + 1) * TAB))
+    }
+}
+
+/// A CSI sequence that `last` ended: the cursor and erase controls act.
+priv fn Pen.act(mut p: Pen, params: str, last: u32) {
+    let end = (try params.find(";")).ok() ?? params.len()
+    let value = std.num.parse_u64(params[..end]) ?? 0
+    let n = std.num.max(1, value)
+    let bottom = p.lines.len() - 1
+    // The column holds across a move to another line, whatever that line's end.
+    let column = p.column()
+    p.at = .Some(column)
+    if last == 'A' || last == 'F' { p.row = less(p.row, n) }
+    if last == 'B' || last == 'E' { p.row = std.num.min(bottom, p.row + n) }
+    if last == 'C' { p.at = .Some(right_to(column, column + n)) }
+    if last == 'D' { p.at = .Some(less(column, n)) }
+    if last == 'E' || last == 'F' { p.at = .Some(0) }
+    if last == 'G' { p.at = .Some(std.num.min(n - 1, COLUMN_LIMIT)) }
+    if last == 'K' { p.erase(value, column) }
+}
+
+/// Erases in the line: from the cursor on, up to it, or all of it.
+priv fn Pen.erase(mut p: Pen, mode: u64, column: u64) {
+    let cells = p.take_cells()
+    if mode == 0 {
+        cleave(mut cells, column)
+        cells.truncate(std.num.min(cells.len(), column))
+    } else if mode == 1 {
+        cleave(mut cells, column + 1)
+        for i in 0..std.num.min(column + 1, cells.len()) { cells[i] = " " }
+    } else if mode == 2 { cells.clear() }
+    p.open.insert(p.row, move cells)
+}
+
+/// Writes text over what the line holds from the cursor on.
+priv fn Pen.print(mut p: Pen, text: str) {
+    let is_open = p.open.contains(p.row)
+    if p.at.is_none() && !is_open {
+        p.units += units(text)
+        run_on(mut p.lines[p.row], text)
+        return
+    }
+    let column = p.column()
+    if !is_open && is_ascii(text) && is_ascii(p.lines[p.row]) {
+        // The usual case, a cell a character.
+        let line = p.lines[p.row].clone()
+        let next = line[..std.num.min(column, line.len())].clone()
+        while next.len() < column { next.push(" ") }
+        next.push(text)
+        let after = next.len()
+        if after < line.len() { next.push(line[after..]) }
+        p.replace_line(p.row, move next)
+        p.at = .Some(after)
+        return
+    }
+    let cells = p.take_cells()
+    let parts: Vec<str> = []
+    if holder(cells, column) is .Some(before) {
+        // What a piece begins with may belong to the character before the cursor: a mark, a joiner, an
+        // emoji's other half, a pair's second. So the two are read as one, as they would be whole.
+        let both = cells[before].clone()
+        run_on(mut both, text)
+        let joined = clusters(both)
+        if joined[0] != cells[before] {
+            cleave(mut cells, before + 1)
+            cells[before] = " "
+            column = before
+            parts = move joined
+        }
+    }
+    if parts.is_empty() { parts = clusters(text) }
+    for part in parts {
+        let wide = of(part)
+        if wide == 0 {
+            // A mark that combines with what was written before it.
+            if holder(cells, column) is .Some(before) {
+                run_on(mut cells[before], part)
+                continue
+            }
+        }
+        if column > cells.len() { cells.append_move(Vec.filled(column - cells.len(), " ")) }
+        let taken = std.num.max(1, wide)
+        cleave(mut cells, column)
+        cleave(mut cells, column + taken)
+        for i in 0..taken {
+            let cell = if i == 0 { part.clone() } else { "" }
+            if column + i < cells.len() { cells[column + i] = move cell } else { cells.push(move cell) }
+        }
+        column += taken
+    }
+    p.at = .Some(column)
+    p.open.insert(p.row, move cells)
+}
+
+/// The cursor's line as cells; it goes back into `open`.
+priv fn Pen.take_cells(mut p: Pen) -> Vec<str> {
+    if p.open.remove(p.row) is .Some(cells) { return cells }
+    let cells: Vec<str> = []
+    for part in clusters(p.lines[p.row]) {
+        let wide = of(part)
+        if wide == 0 {
+            // Kept with the character before it, as it was written.
+            if holder(cells, cells.len()) is .Some(before) {
+                run_on(mut cells[before], part)
+                continue
+            }
+        }
+        cells.push(part.clone())
+        if wide > 1 { cells.push("") }
+    }
+    cells
+}
+
+/// The cell of the character that ends right before `column`.
+priv fn holder(cells: Vec<str>, column: u64) -> Option<u64> {
+    if column == 0 || column > cells.len() { return .None }
+    if cells[column - 1].is_empty() && column > 1 { .Some(column - 2) } else { .Some(column - 1) }
+}
+
+/// A wide character that `at` falls inside of is about to be half written over: what is left of it is a
+/// blank, as a terminal leaves it.
+priv fn cleave(mut cells: Vec<str>, at: u64) {
+    if at > 0 && at < cells.len() && cells[at].is_empty() {
+        cells[at - 1] = " "
+        cells[at] = " "
+    }
+}
+
+/// Where the first grapheme that begins `from` units in or later begins, in bytes: a cut there leaves none
+/// in pieces, and one that does not fit whole goes whole.
+priv fn boundary_after(line: str, from: u64) -> u64 {
+    if is_ascii(line) { return from }
+    let n: u64 = 0
+    let at: u64 = 0
+    for part in clusters(line) {
+        if n >= from { return at }
+        n += units(part)
+        at += part.len()
+    }
+    line.len()
+}
+
+/// The graphemes of a text. A first half with no second, where a piece ended between the two, stays with the
+/// grapheme before it, so the next piece's second half finds it.
+priv fn clusters(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = grapheme_end(text, at)
+        let c = std.text.decode_char(text, at)
+        if is_first_half(c.c) && at + c.len == end && !out.is_empty() { out[out.len() - 1].push(text[at..end]) } else { out.push(text[at..end].clone()) }
+        at = end
+    }
+    out
+}
+
+/// The text with `more` after it, two halves that meet made the character they are. Those of a character
+/// that would pass for a held half stay two, as `grapheme_end` has them.
+priv fn run_on(mut text: str, more: str) {
+    if text.len() >= HALF && !more.is_empty() && more.byte(0) == 0xF4 && text.byte(text.len() - HALF) == 0xF4 {
+        let high = std.text.decode_char(text, text.len() - HALF).c
+        let low = std.text.decode_char(more, 0).c
+        if is_first_half(high) && is_second_half(low) {
+            let whole = 0x10000 + (high - 0x10D800 << 10) + (low - 0x10DC00)
+            if !is_first_half(whole) && !is_second_half(whole) {
+                let joined = text[..text.len() - HALF].clone()
+                std.text.push_scalar(mut joined, whole)
+                joined.push(more[HALF..])
+                text = move joined
+                return
+            }
+        }
+    }
+    text.push(more)
+}
+
+/// A move right, stopped at the margin; none goes left.
+priv fn right_to(column: u64, to: u64) -> u64 { std.num.max(column, std.num.min(to, COLUMN_LIMIT)) }
+
+priv fn less(a: u64, b: u64) -> u64 { a - std.num.min(a, b) }
+
+priv fn is_ascii(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 0x20 || s.byte(i) > 0x7E { return false } }
+    true
+}
+
+priv fn width(line: str) -> u64 { if is_ascii(line) { line.len() } else { across(line) } }
+
+/// The UTF-16 units of a text; a held half is one.
+priv fn units(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xFFFF && !is_first_half(c) && !is_second_half(c) { 2 } else { 1 } }
+    n
+}

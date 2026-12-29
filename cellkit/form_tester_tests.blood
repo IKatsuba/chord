@@ -1,0 +1,51 @@
+namespace cellkit
+
+test "form: resize and losing the keys leave graphemes and the caret intact at every edge" {
+    let f = Form.new([FormField { label: "\u{1b}[31m界👩‍💻é", kind: .Text, is_required: true }], [.Some(.Text(""))])
+    assert f.value(0).is_none() && f.act(.Accept).is_none()
+    assert f.insert("界👩‍💻é")
+    let _ = f.act(.Type(.Left))
+    for width in 0..=120 {
+        for most in [0u64, 1, 24, 40, std.u64.MAX] {
+            for keys in [false, true] {
+                let r = f.rows(width, most, FormLook {}, FormWords { accept: "Accept" }, keys)
+                let g = terminal.new_grid(width + 1, r.len() + 1)
+                for y in 0..r.len() {
+                    r.paint(mut g, y, 0, y, width)
+                    assert terminal.cell_text(g, width, y).trim().is_empty()
+                }
+                assert terminal.verify_invariants(g)
+            }
+        }
+    }
+    let _ = f.act(.Type(.Back))
+    assert f.value(0) == .Some(.Text("界é"))
+    let _ = f.act(.Type(.Delete))
+    assert f.value(0) == .Some(.Text("界"))
+    let _ = f.act(.Type(.Back))
+    assert f.value(0).is_none() && f.act(.Accept).is_none()
+    assert f.insert("\u{301}") && f.act(.Next).is_none()
+    assert f.act(.Accept) == .Some(.Accepted) && f.value(0) == .Some(.Text("\u{301}"))
+}
+
+test "form: unticking the last option restores required and the first tick after reopening" {
+    let f = Form.new([FormField { label: "Checks", is_required: true, kind: .Many { options: ["a", "b"] } }], [.Some(.Many([]))])
+    for step in [Filling.Open, .Down, .Tick] { let _ = f.act(step) }
+    assert f.value(0) == .Some(.Many([1]))
+    for step in [Filling.Tick, .Shut, .Next] { let _ = f.act(step) }
+    assert f.value(0).is_none() && f.act(.Accept).is_none() && f.focused() == .Some(0)
+    for step in [Filling.Open, .Tick, .Shut, .Next] { let _ = f.act(step) }
+    assert f.value(0) == .Some(.Many([0])) && f.act(.Accept) == .Some(.Accepted)
+}
+
+test "form: a thousand edits between frames and a refused paste preserve the whole number" {
+    let f = Form.new([FormField { label: "Count", kind: .Number { is_whole: true } }], [.Some(.Text("12"))])
+    for _ in 0..500 {
+        assert f.insert("7")
+        let _ = f.act(.Type(.Back))
+    }
+    for text in ["3.4", "5\r\n6", "7界", "8\u{1b}[31m"] {
+        assert f.insert(text) && f.value(0) == .Some(.Text("12"))
+    }
+    assert f.act(.Next).is_none() && f.act(.Accept) == .Some(.Accepted)
+}

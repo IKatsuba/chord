@@ -1,0 +1,122 @@
+# NAME | what is typed, by `;`, with `?` after what ends in a request, `^` before a key | text to wait for | theme | more variables | keys afterwards, a wheel notch up as W, down as V, a wait as Z: `W@10,8*5` is five notches at that cell in one write, `B68` a report of button 68; the theme `nomouse` is `mouse: false`
+idle||╰──|||
+said|text;thought|╰──|||
+markdown|markdown|╰──|||
+calls|calls|╰──|||
+raw|rawoutputs|Ran them|||
+long|longresults|╰──|||
+headlines|headlines|╰──|||
+edit|edit|Edited|||
+rewrite|rewrite|╰──|||
+terminals|shell;bash|╰──|||
+cut|bashcut|╰──|||
+guardian|guardian|reviews finished|||
+guardian-early|guardian 7|esc to|||
+review|reviewpermission?;^1;reviewfailed?;^1|╰──|||
+notices|notice;noticelong|╰──|||
+noticeidle|noticeidle|╰──|||
+compact|compact;compactfail|╰──|||
+idlecompact|idlecompact|╰──|||
+plan|plan|╰──|||
+error|error;turnfailed|╰──|||
+agents-3|subagent 3|esc to|||
+agents-9|subagent 9|esc to|||
+agents-20|subagent 20|esc to|||
+agents|subagent?;^1|╰──|||
+agentstates|subagentstates|╰──|||
+codexagents|codexsubagents|╰──|||
+claudeagents|claudesubagents?;^1|╰──|||
+claudeagents-20|claudesubagents 20|esc to|||
+claudeback|claudebackground|╰──|||
+claudemessage|claudemessage|╰──|||
+claudefailed|claudefailed|╰──|||
+claudelong|claudelongprompt|╰──|||
+remote|remotemid;remoteafter late|╰──|||Z
+light|edit;calls|╰──|light||
+daltonized|edit;calls|╰──|dark-daltonized||
+light-daltonized|edit;calls|╰──|light-daltonized||
+ansi|edit;calls|╰──|dark-ansi||
+light-ansi|edit;calls|╰──|light-ansi||
+plain|edit;calls|╰──||NO_COLOR=1|
+ground|edit;calls|╰──||COLORFGBG=0;15|
+wheel|calls;markdown;edit|Edited|||W W W W W W W V V
+wheel-resized|calls;markdown;edit|Edited|||W W W W W W W V V
+ask|permission|Do you want||
+bigask|bigask|Do you want||
+ask-light|permission|Do you want|light||
+ask-dark-daltonized|permission|Do you want|dark-daltonized||
+ask-light-daltonized|permission|Do you want|light-daltonized||
+ask-dark-ansi|permission|Do you want|dark-ansi||
+ask-light-ansi|permission|Do you want|light-ansi||
+ask-plain|permission|Do you want||NO_COLOR=1|
+change|change|Do you want|||
+change-light|change|Do you want|light||
+change-dark-daltonized|change|Do you want|dark-daltonized||
+change-light-daltonized|change|Do you want|light-daltonized||
+change-dark-ansi|change|Do you want|dark-ansi||
+change-light-ansi|change|Do you want|light-ansi||
+change-auto|change|Do you want|auto||
+change-nonsense|change|Do you want|nonsense||
+change-plain|change|Do you want|light|NO_COLOR=1|
+change-ground|change|Do you want|auto|COLORFGBG=0;15|
+change-named|change|Do you want|dark|COLORFGBG=0;15|
+md|markdown|╰──|||
+md-light|markdown|╰──|light||
+md-dark-daltonized|markdown|╰──|dark-daltonized||
+md-light-daltonized|markdown|╰──|light-daltonized||
+md-dark-ansi|markdown|╰──|dark-ansi||
+md-light-ansi|markdown|╰──|light-ansi||
+md-plain|markdown|╰──||NO_COLOR=1|
+agents-ask|subagent?|Do you want|||
+claudeagents-ask|claudesubagents?|Do you want|||
+remotelate|remoteprompt|╰──|||
+said-long|thought;markdown|╰──|||
+home||╰──|||
+far||╰──|||
+codexcompact|codexcompact|╰──|||
+fail|error|╰──|||
+stoppedcompact|compactfail|╰──|||
+idlecompact-late|idlecompact late|╰──|||Z
+idlecompacting|idlecompacting late|╰──|||Z
+review-ask|reviewpermission?|to reject|||
+remote-late|remoteafter late|╰──|||Z
+states|states|╰──|||
+states2|states2|╰──|||
+states2-running|states2 9|esc to|||
+states2-stopped|states2 9|esc to|||Escape
+refused|change?;^2|╰──|||
+refused-esc|change?;^Escape|╰──|||
+idlecompact-soon|idlecompact soon|╰──|||Z
+endings|endings|╰──|||
+plans|plans|╰──|||
+compacting|compacting 2|esc to|||
+compacting-stopped|compacting 2|esc to|||Escape
+stopped|cutoff;refusal|╰──|||
+interrupted|text 1|esc to|||Escape
+behind|idlecompacting late;text 1|esc to|||
+agentends|agentends|╰──|||Z
+agentends-soon|agentends soon|╰──|||Z
+agentalone|agentalone|╰──|||
+agentalone-running|agentalone 33|esc to|||
+agentgroup|agentgroup|╰──|||
+agentgroup-running|agentgroup 21|esc to|||
+agenttold|agenttold|╰──|||
+agentstates-early|subagentstates 22|esc to|||
+agents-stopped|subagent 20|esc to|||Escape
+wheel-burst|calls;markdown;edit|Edited|||W*7 V*2
+wheel-top|calls;markdown;edit|Edited|||W*300 V*3
+wheel-bottom|calls;markdown;edit|Edited|||W*5 V*20
+wheel-mods|calls;markdown;edit|Edited|||W*4 B68*2 B72 B80 B66*3 B67*2 B0 B35 V
+wheel-draft|calls;markdown;edit|Edited|||W@5,23*6
+wheel-grows|calls;idlecompacting late|╰──|||W*5 Z
+bigask-wheel|calls;bigask?|Do you want|||V@10,8*5
+bigask-end|calls;bigask?|Do you want|||V@10,8*60 V@10,8*3
+bigask-back|calls;bigask?|Do you want|||V@10,8*9 W@10,8*20
+bigask-answers|calls;bigask?|Do you want|||W@10,16*4 V@10,16
+bigask-draft|calls;bigask?|Do you want|||W@10,37*4
+ask-wheel|calls;permission?|Do you want|||W@10,12*4
+nomouse|calls;markdown;edit|Edited|nomouse||
+wheel-tint|calls;edit|Edited|||W*2
+wheel-tint4|calls;edit|Edited|||W*4
+wheel-tint-light|calls;edit|Edited|light||W*4
+bigask-answers120|calls;bigask?|Do you want|||W@10,31*4 V@10,31

@@ -1,0 +1,53 @@
+namespace chord.app.cases
+
+/// What is said of each append to a record, and what is in the record at the end.
+fn appends(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, chord.host.Disk } fails { std.json.Bad, std.sys.IoError, std.os.Errno } {
+    let out = ""
+    for line in cases.lines() {
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        out.push("${named(root, "what")}\n")
+        let dir = std.r#test.TempDir.with_prefix("chord-appends-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = std.sys.Fs.resolve(made)?
+        let record = "$folder/${named(root, "record")}"
+        let .Some(steps) = root.get("steps") else { continue }
+        // What has its mode changed stays open: without rights it could not be opened to get them back.
+        let changed: Vec<(str, i32)> = []
+        let it = steps.elems()
+        while it.next(steps) is .Some(step) {
+            let at = "$folder/${word_at(step, 1)}"
+            match word_at(step, 0) {
+                "folder" => std.sys.Fs.make_dir_all(at)?,
+                "file" => std.sys.write_text(at, word_at(step, 2))?,
+                "link" => std.sys.Fs.symlink(word_at(step, 2), at)?,
+                "gone" => std.sys.Fs.remove_tree(at)?,
+                "mode" => {
+                    let fd: i32 = -1
+                    for each in changed { if each.0 == at { fd = each.1 } }
+                    if fd < 0 {
+                        fd = std.os.into_raw(move std.os.open(at, std.os.O_RDONLY, 0)?)
+                        changed.push((at.clone(), fd))
+                    }
+                    if step.at(2) is .Some(mode) { std.os.fchmod(fd, (mode.as_i64() ?? 0).to_u32())? }
+                },
+                _ => {
+                    let line = chord.record.line("renamed", [("title", chord.json.encoded(word_at(step, 1))), ("at", "1"), ("pending", "true")])
+                    let kept = try chord.host.append(record, line)
+                    out.push(" ${if kept is .Err(e) { e.why.replace(folder, "…") } else { "kept" }}\n")
+                },
+            }
+        }
+        for each in changed { std.os.close_quiet(move std.os.from_raw(each.1)) }
+        let text: Option<str> = try std.sys.Fs.read_text(record)
+        out.push(" ${if text is .Some(it) { chord.json.encoded(it) } else { "null" }}\n")
+    }
+    out
+}
+
+priv fn named(root: std.json.DocNode, key: str) -> str { if root.get(key) is .Some(it) { it.as_str() ?? "" } else { "" } }
+
+test "records that are written on" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } { check_answers("appends", appends(cases_of("appends")?)?)? }
+}

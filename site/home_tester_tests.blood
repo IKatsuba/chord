@@ -1,0 +1,43 @@
+namespace site
+
+test "tester: the home word and stop change size only at the last cell they need" {
+    for (width, size, lines) in [
+        (140u64, cellkit.Display.Huge, 1u64), (139, .Large, 1), (70, .Large, 1),
+        (69, .Large, 2), (34, .Large, 2), (33, .Half, 2),
+    ] {
+        let (chosen, words) = giant("CHORD", width)
+        assert chosen == size && words.len() == lines
+        assert std.text.join(words, "") == "CHORD."
+        for word in words { assert chosen.width(word) <= width }
+    }
+}
+
+test "tester: the last cell of either home column opens it and the four cells between do nothing" {
+    for (x, route) in [(57u64, Route.App), (58, .Home), (61, .Home), (62, .Install), (114, .Install)] {
+        let s = Site.new("/", "/")
+        s.fit(120, 200)
+        let g = terminal.new_grid(120, 200)
+        s.paint(mut g)
+        let rows = cellkit.golden(g).split("\n")
+        let found = false
+        for y in 0..200 {
+            if !rows[y].contains("→ PRESS 1") { continue }
+            found = true
+            let _ = s.point(terminal.MOUSE_PRESS, x, y)
+            let _ = s.point(terminal.MOUSE_RELEASE, x, y)
+            assert s.route == route
+        }
+        assert found
+    }
+}
+
+test "tester: home keeps both digit shortcuts when the tap labels replace the key hints" {
+    for (key, path) in [("1", "/chord"), ("2", "/install")] {
+        let s = opened("/", 60, 200)
+        assert s.screen().any({ row => row.contains("→ PRESS 1") && row.contains("→ PRESS 2") })
+        s.fit(59, 200)
+        assert s.screen().filter({ row => row.trim() == "→ TAP TO OPEN" }).len() == 2
+        s.keys(key)?
+        assert s.route.path() == path
+    }
+}

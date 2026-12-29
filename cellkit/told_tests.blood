@@ -1,0 +1,25 @@
+namespace cellkit
+
+test "told: a notification is the Dart framework's, in tmux and out of it" {
+    assert notification(.Bell, "chord", "a", false) == "\u{7}" && notification(.Bell, "chord", "a", true) == "\u{7}"
+    // Blood's own would put a blank before the digit and end otherwise.
+    assert notification(.Osc9, "chord", "1; a\nb\u{85}é", false) == "\u{1b}]9;1; a b é\u{7}"
+    assert notification(.Osc777, "a;b", "c;\u{1b}d", false) == "\u{1b}]777;notify;a,b;c, d\u{7}"
+    assert notification(.Osc9, "", "a", true) == "\u{1b}Ptmux;\u{1b}\u{1b}]9;a\u{7}\u{1b}\\"
+}
+
+test "told: a variable goes out in base64, and only under a name the terminals take" {
+    assert user_variable("a_1", "é", false) == .Some("\u{1b}]1337;SetUserVar=a_1=w6k=\u{7}")
+    assert user_variable("a", "", true) == .Some("\u{1b}Ptmux;\u{1b}\u{1b}]1337;SetUserVar=a=\u{7}\u{1b}\\")
+    for name in ["", "a-b", "a b", "é"] { assert user_variable(name, "x", false).is_none() }
+}
+
+test "told: a status holds to the protocol's bounds" {
+    let full = Status { state: .Blocked(.Some(.Permission)), app: "A-z_0.9+", title: "é", message: "a;b" }
+    assert full.bytes() == .Some("\u{1b}]7501;state=blocked:kind=permission:app=A-z_0.9+:title=w6k=:msg=YTti\u{1b}\\")
+    assert (Status { state: .Idle }).bytes() == .Some("\u{1b}]7501;state=idle\u{1b}\\")
+    assert (Status { state: .Idle, title: many("界", 64), message: many("x", 2048), app: many("x", 32) }).bytes().is_some()
+    for s in [Status { state: .Idle, title: many("界", 65) }, Status { state: .Idle, message: many("x", 2049) }, Status { state: .Idle, app: many("x", 33) }, Status { state: .Idle, app: "a b" }, Status { state: .Idle, title: "a\nb" }, Status { state: .Idle, message: "a\u{85}b" }] { assert s.bytes().is_none() }
+}
+
+priv fn many(s: str, n: u64) -> str { std.text.join([s.clone() for _ in 0..n], "") }

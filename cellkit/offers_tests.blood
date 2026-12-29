@@ -1,0 +1,114 @@
+namespace cellkit
+
+priv fn offers_named(names: [str]) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    for name in names { out.push(Offer { name: name.clone(), about: "about $name" }) }
+    out
+}
+
+/// The list as it looks in `width` cells, without its styles, the lit one with a `>` before it.
+priv fn offers_seen(o: Offers, width: u64) -> Vec<str> {
+    let g = terminal.new_grid(width, o.height() + 1)
+    terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    o.paint(mut g, 0, 0, width, "/", tui.Style { dim: true }, tui.Style { bold: true })
+    let out: Vec<str> = []
+    for y in 0..g.rows {
+        let row = ""
+        for x in 0..g.cols { row.push(terminal.cell_text(g, x, y)) }
+        let is_lit = g.cols > 2 && terminal.attr_has(terminal.cell_style(g, 2, y).attr, terminal.ATTR_BOLD)
+        out.push("${if is_lit { ">" } else { "" }}$row")
+    }
+    out
+}
+
+priv fn lit_offer(o: Offers) -> u64 { o.lit() ?? 99 }
+
+test "offers: a new query lights the first of all while it matches, else the best" {
+    let all = offers_named(["compact", "config", "model", "review"])
+    let o = Offers {}
+    o.fit(6)
+    o.search("", all)
+    assert o.height() == 4 && lit_offer(o) == 0
+    // The best for m is model, and compact is lit.
+    o.search("m", all)
+    assert offers_seen(o, 30) == [" ──────────────────────────── ", "  /model  about model         ", ">  /compactabout compact       "]
+    o.search("co", all)
+    o.step(false)
+    assert lit_offer(o) == 1
+    o.search("c", all)
+    assert lit_offer(o) == 0
+    o.search("re", all)
+    assert lit_offer(o) == 3
+    o.search("zz", all)
+    assert o.is_empty() && o.height() == 0 && o.lit().is_none()
+    o.step(false)
+    o.search("", [])
+    assert o.lit().is_none()
+}
+
+test "offers: the lit one goes round, and the rows move as little as shows it" {
+    let o = Offers {}
+    o.search("", offers_named(["a", "b", "c", "d", "e"]))
+    o.fit(3)
+    assert offers_seen(o, 24)[1..4].to_vec() == [">  /a  about a           ", "  /b  about b           ", "  /c  about c           "]
+    for _ in 0..3 { o.step(false) }
+    assert offers_seen(o, 24)[1].starts_with("  /b") && offers_seen(o, 24)[3].starts_with(">  /d")
+    o.step(true)
+    assert offers_seen(o, 24)[1].starts_with("  /b") && offers_seen(o, 24)[2].starts_with(">  /c")
+    o.step(false)
+    o.step(false)
+    o.step(false)
+    assert lit_offer(o) == 0 && offers_seen(o, 24)[1].starts_with(">  /a")
+    o.step(true)
+    assert lit_offer(o) == 4 && offers_seen(o, 24)[3].starts_with(">  /e")
+    // Another query is seen from its top.
+    o.search("", offers_named(["a", "b", "c", "d", "e"]))
+    assert offers_seen(o, 24)[1].starts_with(">  /a")
+}
+
+test "offers: with no row it hears nothing and draws nothing" {
+    let o = Offers {}
+    o.search("", offers_named(["a", "b"]))
+    o.fit(0)
+    o.step(false)
+    assert lit_offer(o) == 0 && o.height() == 0 && offers_seen(o, 4) == ["####"]
+    o.fit(1)
+    o.step(false)
+    assert offers_seen(o, 24)[1].starts_with(">  /b")
+}
+
+test "offers: other offers keep the lit one by its name, and light the first where it is gone" {
+    let o = Offers {}
+    o.fit(5)
+    o.search("", offers_named(["a", "b", "c"]))
+    o.step(false)
+    o.refresh(offers_named(["0", "a", "b"]))
+    assert lit_offer(o) == 2
+    o.refresh(offers_named(["x", "y"]))
+    assert lit_offer(o) == 0
+    o.refresh([])
+    assert o.lit().is_none()
+    o.refresh(offers_named(["x", "y"]))
+    assert lit_offer(o) == 0
+}
+
+test "offers: of two with one name only the first can be lit" {
+    let o = Offers {}
+    o.fit(5)
+    o.search("", offers_named(["a", "b", "b", "c"]))
+    for _ in 0..4 { o.step(false) }
+    assert lit_offer(o) == 1
+    o.step(true)
+    o.step(true)
+    assert lit_offer(o) == 3
+}
+
+test "offers: the names take what the widest needs, at most a third, and both columns are cut inside" {
+    let o = Offers {}
+    o.fit(1)
+    // The widest is not in sight.
+    o.search("", offers_named(["a", "longest"]))
+    assert offers_seen(o, 60)[1].starts_with(">  /a        about a")
+    o.search("", [Offer { name: "a-very-long-name", about: "what it is there for" }])
+    assert offers_seen(o, 28)[1] == ">  /a...amewhat i...ere for  "
+}

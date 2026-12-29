@@ -1,0 +1,138 @@
+namespace chord.ui
+
+const TEST_LINK: str = "https://link-test.invalid/界?a=1&b=2"
+
+/// Only the window is driven. Hand.sends records a Browse rather than starting its program.
+priv fn link_turn(width: u64 = 80, height: u64 = 24) -> Hand {
+    let h = hand(width, height)
+    h.reads("go\r")
+    h.pass(1_000)
+    h.sent.clear()
+    h
+}
+
+test "link exits: Ctrl+C closes every outstanding link once, interrupts once and restores the hidden draft" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = link_turn(width, height)
+        h.reads("keep界\u{1b}[D")
+        let caret = h.w.caret
+        h.links_now(7, TEST_LINK)
+        h.links_now(8, TEST_LINK)
+        assert !h.shows("keep界") && h.w.caret.is_none()
+        h.reads(CTRL_C)
+        assert h.sent.filter({ line => line.contains("session/cancel") }).len() == 1
+        let replies = h.replied()
+        assert replies == "7 cancel; 8 cancel" || replies == "8 cancel; 7 cancel"
+        assert !h.has_quit && h.w.armed_until == 0 && h.w.app.sessions[0].waits.is_empty()
+        assert h.draft() == "keep界" && h.w.caret == caret && h.shows("keep界")
+        h.ends(2)
+        h.w.close(h.now())
+        h.sends()
+        assert h.replied().is_empty() && h.browsed().is_empty()
+    }
+}
+
+test "link exits: withdrawal, turn end and window close never duplicate an answer" {
+    for finish in [false, true] {
+        let h = link_turn()
+        h.links_now(7, TEST_LINK)
+        h.links_now(8, TEST_LINK)
+        if finish { h.ends(2) }
+        assert h.replied().is_empty()
+        h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+        assert h.replied() == "7 cancel" && h.w.app.sessions[0].waits.len() == 1
+        h.reads(CTRL_D)
+        assert h.has_quit
+        h.w.close(h.now())
+        h.sends()
+        assert h.replied() == "8 cancel" && h.browsed().is_empty()
+        h.w.close(h.now())
+        h.sends()
+        assert h.replied().is_empty() && h.browsed().is_empty()
+    }
+}
+
+test "link keys: exactly one open and reply at the visibility and repeat boundaries" {
+    for key in ["1", "\r"] {
+        for gap in [299u64, 300, 699, 700] {
+            let h = link_turn()
+            h.links_now(7, TEST_LINK)
+            if gap >= 699 {
+                h.links_now(8, TEST_LINK)
+                h.pass(299)
+                h.reads(key)
+                assert h.replied() == "7 accept" && h.browsed() == "open|$TEST_LINK"
+            }
+            h.pass(gap - 1)
+            h.reads(key)
+            let accepted = gap == 300 || gap == 700
+            assert h.replied() == (if gap == 300 { "7 accept" } else if gap == 700 { "8 accept" } else { "" })
+            assert h.browsed() == (if accepted { "open|$TEST_LINK" } else { "" })
+            if accepted {
+                h.w.close(h.now())
+                h.sends()
+                assert h.browsed().is_empty() && h.replied().is_empty()
+            }
+        }
+    }
+}
+
+test "link keys: nothing in a non-web box can become an opener, even after navigation and a resize" {
+    for url in ["file:///tmp/one", "javascript:void(0)", "https:link-test.invalid", "mailto:a@link-test.invalid", "-a", ""] {
+        let h = link_turn()
+        h.links_now(7, url)
+        h.pass(1_000)
+        assert h.shows("Not a web link") && h.lit() == "1. Decline"
+        for keys in ["jk", "\u{1b}[A\u{1b}[B", "\u{1b}[5~\u{1b}[6~", "\u{1b}[D\u{1b}[C", "234567890", "yY ", "\u{1b}[200~1\r\u{1b}[201~"] {
+            h.reads(keys)
+            assert h.replied().is_empty() && h.browsed().is_empty() && h.lit() == "1. Decline"
+        }
+        h.a.resize(120, 40)
+        h.frame()
+        h.pass(1_000)
+        h.reads("1\r")
+        assert h.replied() == "7 decline" && h.browsed().is_empty()
+    }
+}
+
+test "link keys: Page Up and Page Down scroll the transcript without changing the choice (Q524)" {
+    let h = link_turn()
+    h.replies("a long transcript\n\n".repeat(80))
+    h.links_now(7, TEST_LINK)
+    h.reads("j")
+    let above = h.w.transcript.hidden().above
+    h.reads("\u{1b}[5~")
+    assert h.w.transcript.hidden().above < above && h.lit() == "2. Decline"
+    h.reads("\u{1b}[6~")
+    assert h.w.transcript.hidden().above == above && h.lit() == "2. Decline"
+    assert h.replied().is_empty() && h.browsed().is_empty()
+    h.pass(700)
+    h.reads("\r")
+    assert h.replied() == "7 decline" && h.browsed().is_empty()
+}
+
+test "link exits: an agent that disappears leaves a cancelled entry and no opener" {
+    let h = link_turn()
+    h.links_now(7, TEST_LINK)
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    assert h.w.app.sessions[0].waits.is_empty() && h.shows("Cancelled")
+    assert h.replied().is_empty() && h.browsed().is_empty()
+}
+
+test "link keys: a covered Enter cannot choose and the box must be visible again for 300 ms" {
+    for gap in [299u64, 300] {
+        let h = link_turn()
+        h.reads("?")
+        h.links_now(7, TEST_LINK)
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.w.is_help && h.replied().is_empty() && h.browsed().is_empty()
+        h.pass(700)
+        h.reads(ESC)
+        assert !h.w.is_help && h.lit() == "1. Open in the browser"
+        h.pass(gap - 1)
+        h.reads("1")
+        assert h.replied() == (if gap == 300 { "7 accept" } else { "" })
+        assert h.browsed() == (if gap == 300 { "open|$TEST_LINK" } else { "" })
+    }
+}

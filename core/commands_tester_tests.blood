@@ -1,0 +1,13 @@
+namespace chord.commands
+
+test "commands: separators normalize only between the name and the argument" {
+    for sep in ["\u{b}", "\u{c}", "\r\n", "\u{1680}", "\u{2007}", "\u{2028}", "\u{2029}", "\u{202f}", "\u{205f}", "\u{feff}"] {
+        let .Some(t) = typed("${sep}/effort${sep}界${sep}e\u{301}${sep}") else { assert false; return }
+        assert command(t) == .Some(.Effort { value: "界${sep}e\u{301}" })
+        assert t.shown() == "/effort 界${sep}e\u{301}"
+    }
+    for mark in ["\u{200b}", "\u{2060}", "\u{301}", "\u{85}"] {
+        let .Some(t) = typed("/fast${mark}on") else { assert false; return }
+        assert command(t).is_none()
+    }
+}

@@ -1,0 +1,136 @@
+namespace chord.ui
+
+/// The password format is a text field in Dart. No ordinary form values go into a record.
+const BOX_SCHEMA: str = r#"{"type":"object","required":["password","count","flag","region","checks","price"],"properties":{"password":{"type":"string","title":"Token","format":"password"},"count":{"type":"integer"},"flag":{"type":"boolean"},"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"jp","title":"Japan"}]},"checks":{"type":"array","items":{"type":"string","enum":["lint","build","test"]}},"price":{"type":"number"},"missing":{"type":"string"},"other":{"type":"object"}}}"#
+
+priv fn form_turn(width: u64 = 80, height: u64 = 24) -> Hand {
+    let h = hand(width, height)
+    h.reads("go\r")
+    h.sent.clear()
+    h
+}
+
+test "form box: values of all kinds match Dart on the wire and the record keeps only acceptance" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = form_turn(width, height)
+        h.forms(7, BOX_SCHEMA)
+        h.reads("SampleToken")
+        assert h.shows("SampleToken")
+        // False is set. Tick build before lint, and send both in schema order.
+        h.reads("\r42\r  \r 2\r $DOWN \u{1b}[A \r\r-3.25\t\t\t\r")
+        assert h.sent.len() == 1
+        assert h.sent[0].contains(r#""result":{"action":"accept","content":{"password":"SampleToken","count":42,"flag":false,"region":"jp","checks":["lint","build"],"price":-3.25}}"#)
+        assert h.replied() == "7 accept" && h.shows("Answered · 6 fields") && !h.shows("SampleToken")
+        h.reads(VERBOSE)
+        assert h.shows("SampleToken") && h.shows("Japan") && h.shows("-3.25")
+        h.ends(2)
+        h.w.close(h.now())
+        let record = ""
+        for each in h.w.app.records {
+            match each {
+                .Head { text, .. } | .Append { text, .. } => record.push(text),
+                _ => {},
+            }
+        }
+        let answers = record.lines().filter({ l => l.contains("\"type\":\"answered\"") })
+        assert answers.len() == 1 && answers[0].ends_with(r#""answer":{"type":"accepted"}}"#)
+        assert !record.contains("SampleToken") && !record.contains("-3.25") && !record.contains("\"content\":{")
+    }
+}
+
+test "form box: a refusal and a permission across a resize keep edits, then submit only when complete" {
+    let h = form_turn()
+    h.reads("hidden draft")
+    h.forms(7, BOX_SCHEMA)
+    h.reads("\t".repeat(8))
+    h.reads("\r")
+    assert h.shows("6 fields to fix") && h.replied().is_empty()
+    h.reads("界👩‍💻é\r42\r \r 1\r  \r\r\t\t\t\r")
+    assert h.shows("1 field to fix") && h.replied().is_empty()
+    h.a.resize(40, 10)
+    h.frame()
+    h.asks(8, "Allow?")
+    h.pastes("lost")
+    h.reads(ESC)
+    assert h.answers() == "8 \"n\"" && h.draft() == "hidden draft"
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.shows("界👩‍💻é") && !h.shows("hidden draft")
+    h.reads("3.5\t\t\t\r")
+    assert h.sent.len() == 1 && h.sent[0].contains(r#""content":{"password":"界👩‍💻é","count":42,"flag":true,"region":"eu","checks":["lint"],"price":3.5}"#)
+    assert h.replied() == "7 accept" && h.draft() == "hidden draft"
+}
+
+test "form box: raw CR moves, raw LF stays and pasted CRLF is one space even when split across reads" {
+    let schema = r#"{"type":"object","required":["a","b"],"properties":{"a":{"type":"string"},"b":{"type":"string"}}}"#
+    for split in [true, false] {
+        let h = form_turn()
+        h.forms(7, schema)
+        if split {
+            h.reads("a\nb\r")
+            h.reads("\n界")
+            h.reads("\u{1b}[200~c\r")
+            h.reads("\nd\u{1b}[201~")
+        } else {
+            h.reads("a\nb\r\n界")
+            h.pastes("c\r\nd")
+        }
+        h.reads("\r\r")
+        assert h.sent.len() == 1
+        assert h.sent[0].contains(r#""content":{"a":"ab","b":"界c d"}"#)
+        assert h.replied() == "7 accept" && h.draft().is_empty()
+    }
+}
+
+test "form box: an empty required field stays required after repeated attempts and never reaches the agent" {
+    for property in [
+        r#"{"type":"string","default":""}"#,
+        r#"{"type":"integer"}"#,
+        r#"{"type":"number"}"#,
+        r#"{"type":"boolean"}"#,
+        r#"{"type":"string","enum":["a","b"]}"#,
+        r#"{"type":"array","items":{"type":"string","enum":["a","b"]},"default":[]}"#,
+        r#"{"type":"object"}"#,
+    ] {
+        let h = form_turn()
+        h.forms(7, "{\"type\":\"object\",\"required\":[\"a\"],\"properties\":{\"a\":$property}}")
+        for _ in 0..3 {
+            h.reads("\t\r")
+            assert h.replied().is_empty() && h.shows("Required") && h.shows("1 field to fix")
+        }
+        h.reads(ESC)
+        assert h.replied() == "7 cancel"
+    }
+}
+
+test "form box: decline, escape and interrupt each answer once and never send a partial value" {
+    for how in ["decline", "escape", "interrupt"] {
+        let h = form_turn()
+        h.reads("keep this")
+        h.forms(7, BOX_SCHEMA)
+        h.reads("SampleToken")
+        if how == "decline" {
+            h.reads("\t".repeat(8))
+            h.reads("\u{1b}[C\r\r")
+        } else { h.reads(if how == "escape" { ESC } else { CTRL_C }) }
+        assert !h.sent.any({ line => line.contains("SampleToken") })
+        assert h.sent.filter({ line => line.contains("session/cancel") }).len() == (if how == "interrupt" { 1 } else { 0 })
+        assert h.replied() == (if how == "decline" { "7 decline" } else { "7 cancel" })
+        assert h.draft() == "keep this" && h.w.forms.is_empty() && !h.has_quit
+        h.ends(2)
+        h.w.close(h.now())
+        h.sends()
+        assert h.replied().is_empty()
+    }
+}
+
+test "form box: typing or pasting a lone combining mark sends the same unaltered value" {
+    for paste in [false, true] {
+        let h = form_turn()
+        h.forms(7, r#"{"type":"object","required":["a"],"properties":{"a":{"type":"string"}}}"#)
+        if paste { h.pastes("\u{301}") } else { h.reads("\u{301}") }
+        h.reads("\r\r")
+        assert h.sent.len() == 1 && h.sent[0].contains("\"content\":{\"a\":\"\u{301}\"}")
+        assert h.replied() == "7 accept"
+    }
+}

@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › say
+
+ ⏺ Done.
+
+ › end wait:300 form:one wait:200 say
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ main asks for input · between turns                                          │
+│ Name the branch                                                              │
+│                                                                              │
+│     Branch                                                                   │
+│                                                                              │
+│   Accept   Decline                                                           │
+│                                                                              │
+│ ctrl+x a to answer                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ● input asked between turns · ctrl+x a to answer · ? for shortcuts  Opus 5.6
+--- styles
+1:1-2 - - dim
+5:1-2 - - dim
+7:1-2 #d2ffe4
+7:2-4 #0a7470
+7:5-28 #47e7a5
+7:29-33 - - dim
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-21 #b1b9f9 - bold
+10:22-37 - - dim
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-20 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-50 #ffc107
+23:51-78 - - dim

@@ -1,0 +1,45 @@
+/// The proxy a request goes through, by the environment: `_findProxyFromEnvironment` and `_ProxyConfiguration` of Dart's `http_impl.dart`.
+namespace chord.upgrading
+
+/// The proxy for `host`, which has no brackets; none to go there directly. The lower-case name of a variable counts before the other.
+fn proxy_for(host: str, is_secure: bool, env: chord.host.Environment) -> Option<Proxy> fails { Unread } {
+    for each in (env.value("no_proxy") ?? env.value("NO_PROXY") ?? "").split(",") {
+        let name = chord.json.trimmed(each)
+        if !name.is_empty() && (host.ends_with(name) || name == "[$host]") { return .None }
+    }
+    let name = if is_secure { "https_proxy" } else { "http_proxy" }
+    let text = chord.json.trimmed(env.value(name) ?? env.value(if is_secure { "HTTPS_PROXY" } else { "HTTP_PROXY" }) ?? "")
+    if text.is_empty() { return .None }
+    let scheme = text.find("://") ?? text.len()
+    if scheme < text.len() { text = text[scheme + 3..].clone() }
+    text = text[..text.find("/") ?? text.len()].clone()
+    let is_open = if text.starts_with("[") { (last(text, ':') ?? 0) < (last(text, ']') ?? 0) } else { !text.contains(":") }
+    if is_open { text.push(":1080") }
+    read_proxy(text)?
+}
+
+priv fn read_proxy(text: str) -> Option<Proxy> fails { Unread } {
+    let bad = "Invalid proxy configuration PROXY $text"
+    let login: Option<str> = .None
+    let place: str = text.clone()
+    if last(text, '@') is .Some(at) {
+        let who = chord.json.trimmed(text[..at])
+        let colon = who.find(":") ?? 0
+        if colon == 0 || colon + 1 == who.len() { fail Unread { why: bad } }
+        login = .Some("${chord.json.trimmed(who[..colon])}:${chord.json.trimmed(who[colon + 1..])}")
+        place = chord.json.trimmed(text[at + 1..])
+    }
+    let colon = last(place, ':') ?? 0
+    if colon == 0 || colon + 1 == place.len() { fail Unread { why: bad } }
+    let host = bare(chord.json.trimmed(place[..colon]))
+    let typed = chord.json.trimmed(place[colon + 1..])
+    let port = std.num.parse_u64(typed) catch { std.Malformed { .. } | std.Overflow { .. } => fail Unread { why: "$bad, invalid port '$typed'" } }
+    if port == 0 || port > 65535 { fail Unread { why: "$bad, invalid port '$typed'" } }
+    .Some(Proxy { host, port: port.to_u16(), login })
+}
+
+priv fn last(text: str, byte: u8) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..text.len() { if text.byte(i) == byte { found = .Some(i) } }
+    found
+}

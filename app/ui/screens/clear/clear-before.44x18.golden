@@ -1,0 +1,34 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › tool:output say
+
+ ⏺ Bash(make all)
+   ⎿  one
+
+      two a line that goes on for a good
+      while, longer than any one row of
+      the window can hold at every one of
+      the sizes that are looked at here
+        three
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+1:1-2 - - dim
+3:1-2 #4eba65
+3:3-7 - - bold
+4:3-9 - - dim
+6:6-40 - - dim
+7:6-39 - - dim
+8:6-41 - - dim
+9:6-39 - - dim
+10:8-13 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

@@ -1,0 +1,50 @@
+namespace chord.ui
+
+test "picker: the last early command opens over a draft that survives a request and resize" {
+    let h = opening(120, 40)
+    h.reads("/config\r/model\r")
+    h.pastes("界e\u{301}👩🏿‍💻")
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","configOptions":[{"type":"select","id":"m","category":"model","name":"Model","currentValue":"a","options":[{"value":"a","name":"Alpha"},{"value":"b","name":"Beta"}]}]}}"#])
+    assert h.shows("Select model") && h.draft() == "界e\u{301}👩🏿‍💻"
+    let _ = std.mem.replace(mut h.sent, [])
+    h.reads("j")
+    h.asks(7, "Run")
+    h.a.resize(80, 24)
+    h.frame()
+    if h.shows("between turns") { h.reads(ATTENTION) }
+    assert !h.shows("Select model")
+    h.pass(900)
+    h.reads("2")
+    assert h.sent.len() == 1 && h.answers() == "7 \"n\""
+    assert h.shows("Select model") && h.shows("❯ 1. Alpha")
+    h.reads("j\r")
+    assert h.sent.len() == 1 && h.sent[0].contains("\"configId\":\"m\",\"value\":\"b\"")
+    assert h.draft() == "界e\u{301}👩🏿‍💻"
+}
+
+test "picker: no room keeps a scrolled choice but losing the list drops a pending chord" {
+    let h = opening(80, 24)
+    let keys = read_keys(r#"{"bindings":[{"context":"Select","bindings":{"ctrl+k q":"select:cancel"}}]}"#)
+    assert keys.problems.is_empty()
+    h.w.rebind(keys.map.clone(), "")
+    let options = std.text.join(["{\"value\":\"m$n\",\"name\":\"Model $n\"}" for n in 1u64..=15], ",")
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":[{\"type\":\"select\",\"id\":\"m\",\"name\":\"Model\",\"category\":\"model\",\"currentValue\":\"m1\",\"options\":[$options]}]}}"])
+    let _ = std.mem.replace(mut h.sent, [])
+    h.reads("/model\r")
+    h.reads("j".repeat(12))
+    assert h.shows("Model 13")
+    h.a.resize(80, 4)
+    h.frame()
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("Model 13")
+    h.reads("\u{b}")
+    assert !h.w.held.keys.is_empty()
+    h.a.resize(80, 12)
+    h.frame()
+    assert h.w.listed() == .Some((0, 0)) && h.w.held.keys.is_empty()
+    h.a.resize(80, 24)
+    h.frame()
+    h.reads("q")
+    assert h.shows("Select model") && h.sent.is_empty()
+}

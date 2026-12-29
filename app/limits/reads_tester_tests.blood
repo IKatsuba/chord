@@ -1,0 +1,24 @@
+namespace chord.app
+
+test "limits: the shared deadline keeps finished rows in request order and gives each unfinished provider one timeout" {
+    provide { Scripted } {
+        for elapsed in [9_999u64, 10_000, 10_001] {
+            let a = App.new(chord.host.Environment {})
+            let n = a.read_limits(.Some(["other", "codex", "claude", "codex"]), AT)
+            a.turn_limits(AT)
+            assert a.out.len() == 1 && a.out[0] is .Collect { proc, .. } && proc == 1
+            a.heard(.Lines { proc: 1, lines: ["complete"] }, AT)
+            a.turn_limits(AT)
+            a.went(1)
+            a.turn_limits(chord.session.Now { ms: AT.ms + elapsed, wall: AT.wall + elapsed })
+            if elapsed < 10_000 {
+                assert a.limits.done.is_empty()
+                a.turn_limits(chord.session.Now { ms: AT.ms + 10_000, wall: AT.wall + 10_000 })
+            }
+            assert a.limits.done.len() == 1 && a.limits.done[0].0 == n
+            let rows = a.limits.done[0].1.providers
+            assert rows == [chord.budgets.not_read("other", "No limits reader for this runtime."), chord.budgets.not_read("codex", if elapsed < 10_000 { "complete" } else { "Timed out after 10 s." }), chord.budgets.not_read("claude", "Timed out after 10 s.")]
+            assert a.limits_wake(AT).is_none()
+        }
+    }
+}

@@ -1,0 +1,268 @@
+/// The agent of the shots of CHD-686, and those shots: a session opened again, and what stands in the window then.
+namespace chord.ui
+
+/// Where the times of records.jsonl are counted from.
+const PICK_WALL: u64 = 1_766_570_000_000
+
+/// The records there are, and what the agent can do and has still to say.
+struct Saved {
+    /// The words of agent.ts, `slowtitle:900` among them.
+    how: Vec<str>
+    /// A record's path, and its text.
+    records: Map<str, str>
+    /// The files of the window's sessions, by their numbers.
+    files: Map<u64, str> = Map.new()
+    /// How many new sessions it was asked for.
+    made: u64 = 0
+    /// What it says once its time has come.
+    late: Vec<(u64, str)> = []
+    /// It has refused a prompt for want of a sign-in.
+    has_refused: bool = false
+}
+
+fn is_of_saved(group: str) -> bool { is_of_steering(group) || group is "opened" | "record" | "pick" | "resume" | "clear" | "rename" }
+
+fn Saved.of(root: std.json.DocNode, says: Map<str, str>) -> Saved {
+    let records: Map<str, str> = Map.new()
+    if root.get("records") is .Some(names) {
+        let it = names.fields()
+        while it.next(names) is .Some(f) { records.insert("/records/${f.key_str()}.jsonl", (says.lookup("record:${f.value.as_str() ?? ""}") ?? "").clone()) }
+    }
+    Saved { how: text_at(root, "how").split("+"), records: move records }
+}
+
+/// The words after `what:`, a `_` for each blank; "" for `what` alone.
+fn Saved.does(s: Saved, what: str) -> Option<str> {
+    for each in s.how { if each == what { return .Some("") } else if each.starts_with("$what:") { return .Some(each[what.len() + 1..].clone().replace("_", " ").clone()) } }
+    .None
+}
+
+fn Saved.waits(s: Saved, what: str) -> u64 { std.num.parse_u64(s.does(what) ?? "0") ?? 0 }
+
+/// All of them as they are found in their folder.
+fn Saved.earlier(s: Saved, is_named: bool = false) -> Vec<chord.record.Earlier> {
+    let out: Vec<chord.record.Earlier> = []
+    for (path, text) in s.records.entries() {
+        let it = chord.record.Summary {}
+        for line in text.lines() { it.line(line) }
+        if chord.record.Summary.done(move it, path, is_named) is .Some(each) { out.push(move each) }
+    }
+    out
+}
+
+priv fn asked_for(words: [str], name: str) -> Option<chord.session.Starting> {
+    for i in 1..words.len() { if words[i - 1] == name { return .Some(.{ id: words[i].clone(), from: "set by $name" }) } }
+    .None
+}
+
+/// The start of one of the sessions.
+priv fn again_of(was: chord.record.Earlier) -> chord.session.Spec {
+    chord.session.Spec { agent: was.agent.clone(), command: .Argv { argv: ["fake"] }, cwd: was.cwd.clone(), resume: .Some(chord.session.Resume { id: was.session.clone(), record: .Some(was.path.clone()), was: .Some(was.clone()) }) }
+}
+
+/// The window after the page, on which `was` was picked.
+fn picked_shot(root: std.json.DocNode, says: Map<str, str>, was: chord.record.Earlier, size: (u64, u64)) -> Shot {
+    let h = opening_of(again_of(was), size.0, size.1, !text_at(root, "env").is_empty(), PICK_WALL - 1_000)
+    let s = Shot { h: move h, offer: "", says: says.clone() }
+    s.h.is_lit = true
+    s.has_saved(root)
+    s
+}
+
+fn Shot.has_saved(mut s: Shot, root: std.json.DocNode) {
+    let own = Saved.of(root, s.says)
+    s.settings = own.settings(s.is_steering)
+    s.slash = .Some(Slash.of("few"))
+    s.saved = .Some(move own)
+    if root.get("npx").is_none() { s.h.w.agent_command = .Some("fake-agent ${text_at(root, "how")}") }
+}
+
+/// The window as the call of the shot opens it.
+fn saved_opening(root: std.json.DocNode, says: Map<str, str>, cols: u64, rows: u64) -> Hand {
+    let words = text_at(root, "args").split(" ")
+    let agent = text_at(root, "agent")
+    // By chord's own command, whose version it then tells of.
+    let pinned = ""
+    if root.get("npx").is_some() { for each in chord.agents.known() { if each.name == agent { pinned = each.pinned() } } }
+    let spec = chord.session.Spec { agent: if agent.is_empty() { "fake" } else { agent }, command: .Argv { argv: ["fake"] }, cwd: if asked_for(words, "-C") is .Some(its) { its.id } else { "$HOME/work" }, pinned: move pinned, model: asked_for(words, "--model"), mode: asked_for(words, "--permission-mode") }
+    // The one thing of a settings file that these agents start on.
+    if root.get("settings") is .Some(own) { if own.get("agents") is .Some(all) { if all.get(spec.agent) is .Some(its) { if its.get("model").is_some() { spec.model = .Some(.{ id: text_at(its, "model"), from: "set by agents.${spec.agent}.model in ~/config/chord/settings.json" }) } } } }
+    if words.contains("--continue") {
+        let last: Option<chord.record.Earlier> = .None
+        for each in Saved.of(root, says).earlier() { if last is .Some(before) { if before.used >= each.used { continue } }; last = .Some(each.clone()) }
+        if last is .Some(each) { spec = again_of(each) }
+    }
+    if asked_for(words, "--resume") is .Some(asked) {
+        spec.resume = .Some(chord.session.Resume { id: asked.id.clone() })
+        for each in Saved.of(root, says).earlier(true) {
+            if each.id() != asked.id && each.session != asked.id { continue }
+            spec = chord.session.Spec { model: spec.model.clone(), mode: spec.mode.clone(), ..again_of(each) }
+        }
+    }
+    spec.brought = Served.of(root).brought.clone()
+    opening_of(move spec, cols, rows, text_at(root, "env").starts_with("NO_COLOR"), PICK_WALL - 1_000)
+}
+
+/// What the thread of the records does: reads and writes one, and lists them; false where nothing is asked of it.
+fn Shot.recalls(mut s: Shot) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    let told: Vec<chord.host.FromIo> = []
+    for each in std.mem.replace(mut s.h.w.app.records, []) {
+        match each {
+            .Recall { session, path } => {
+                let reading = chord.record.Reading.new()
+                for line in (own.records.lookup(path) ?? "").lines() { reading.line(line) catch { chord.record.OtherVersion { .. } => break } }
+                let _ = own.files.insert(session, path.clone())
+                let past = chord.record.Reading.done(move reading)
+                // Their zone is UTC.
+                for i in 0..past.actions.len() { if past.actions[i].clone() is .Forked { turn, from, at, .. } { past.actions[i] = .Forked { turn, from, at, clock: std.time.format_civil(std.time.at_offset(std.time.Timestamp { ns: at.value().to_i64() * 1_000_000 }, 0), "%H:%M") } } }
+                told.push(.Recalled { session, past: move past })
+            },
+            .Append { session, text } => {
+                let path = (own.files.lookup(session) ?? "/records/z$session.jsonl").clone()
+                if !own.files.contains(session) { told.push(.Named { session, path: path.clone() }) }
+                own.files.insert(session, path.clone())
+                let _ = own.records.insert(path.clone(), "${own.records.lookup(path) ?? ""}$text")
+            },
+            .Look { id } => told.push(.Sessions { id, found: own.earlier() }),
+            _ => {},
+        }
+    }
+    s.saved = .Some(move own)
+    if told.is_empty() { return false }
+    let _ = s.h.hears(told)
+    true
+}
+
+/// Says what has waited until now; false where nothing has.
+fn Shot.says_late(mut s: Shot) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    let due = own.late.filter { each => each.0 <= s.h.ms }
+    if due.is_empty() { return false }
+    own.late.retain { each => each.0 > s.h.ms }
+    s.saved = .Some(move own)
+    for (_, line) in due {
+        if s.does_late(line) { continue }
+        s.h.agent([line.clone()])
+        if line.contains("\"result\":") && !line.contains(TITLED) { s.opens_list(true) }
+    }
+    true
+}
+
+/// `line` goes out in `ms`.
+fn Shot.later(mut s: Shot, ms: u64, line: str) {
+    let .Some(own) = s.saved.clone() else { return }
+    own.late.push((s.h.ms + ms, line.clone()))
+    s.saved = .Some(move own)
+}
+
+/// What this agent answers otherwise than the others; false for all else.
+fn Shot.answers_saved(mut s: Shot, id: u64, method: str, root: std.json.DocNode) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    let head = "{\"jsonrpc\":\"2.0\",\"id\":$id"
+    match method {
+        "initialize" => {
+            // Another process: the one before it has said its last.
+            own.late = []
+            s.saved = .Some(own.clone())
+            s.h.proc = s.h.started
+            s.turn = .None
+            s.words = []
+            s.waits = .None
+            s.open = []
+            s.settings = own.settings(s.is_steering)
+            let can: Vec<str> = [each.clone() for each in ["resume", "title"] if own.does(each).is_some()]
+            let (tells, ways) = s.ways_in(own)
+            s.h.agent(["$head,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{${if own.does("load").is_some() { "\"loadSession\":true," } else { "" }}\"sessionCapabilities\":{${std.text.join(["\"$each\":{}" for each in can], ",")}}${if own.does("images").is_some() { ",\"promptCapabilities\":{\"image\":true}" } else { "" }},${own.transports()}$tells}$ways${if own.does("claude").is_some() { ",\"agentInfo\":{\"name\":\"@agentclientprotocol/claude-agent-acp\",\"version\":\"0\"}" } else { "" }}${if own.does("steer").is_some() { ",\"_meta\":{\"steering\":{\"supported\":true}}" } else { "" }}}}"])
+            s.pushes_account(own)
+        },
+        "session/load" | "session/resume" => {
+            if root.get("params") is .Some(p) { s.h.session = text_at(p, "sessionId") }
+            if own.does("refuse") is .Some(why) {
+                s.h.agent(["$head,\"error\":{\"code\":-32602,\"message\":${chord.json.encoded(why)}}}"])
+                return true
+            }
+            if own.waits("slow") > 0 {
+                s.later(own.waits("slow"), "$head,\"result\":{${s.offers()}}}")
+                return true
+            }
+            if method == "session/load" { s.tells_past(own.does("past") ?? "short") }
+            s.h.agent(["$head,\"result\":{${s.offers()}}}"])
+            s.opens_list(true)
+        },
+        "session/new" => {
+            own.made += 1
+            s.h.session = "s${own.made}"
+            s.saved = .Some(own.clone())
+            s.later(own.waits("slownew"), "$head,\"result\":{\"sessionId\":\"${s.h.session}\"${if s.offers().is_empty() { "" } else { ",${s.offers()}" }}}}")
+        },
+        "session/set_title" => {
+            let title = if root.get("params") is .Some(p) { text_at(p, "title") } else { "" }
+            let answer = if own.does("notitle") is .Some(why) { "\"error\":{\"code\":-32000,\"message\":${chord.json.encoded(why)}}" } else { "$TITLED${chord.json.encoded(if own.does("caps").is_some() { std.text.ascii_upper_str(title) } else { title })}}" }
+            s.later(own.waits("slowtitle"), "$head,$answer}")
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// How its answer to a title begins.
+priv const TITLED: str = "\"result\":{\"title\":"
+
+priv fn Shot.tells_past(mut s: Shot, name: str) {
+    let doc = chord.json.read(s.says.lookup("past:$name") ?? "{}") catch { std.json.Bad { .. } => return }
+    let .Some(all) = doc.root().get("updates") else { return }
+    for i in 0..all.len() { if all.at(i) is .Some(each) { s.h.tells(chord.json.written(each)) } }
+}
+
+/// A word of the prompt that only this agent has.
+fn Shot.saves(mut s: Shot, what: str, rest: str) -> bool {
+    if s.saved.is_none() || what != "titled" { return false }
+    s.h.tells("{\"sessionUpdate\":\"session_info_update\",\"title\":${if rest == "null" { "null" } else { chord.json.encoded(rest.replace("_", " ")) }}}")
+    true
+}
+
+test "shots: a session opened again, its header and what the agent has of it are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("opened", { name => name != "headages" })?) == "" }
+}
+
+test "shots: what a record of every kind of line shows is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("record", { _ => true })?) == "" }
+}
+
+priv fn titled() -> Hand {
+    let was = chord.record.Earlier { path: "/r/a.jsonl", session: "s", agent: "fake", cwd: "$HOME/work", used: 0.0, prompt: "first", title: .Some("Fixing the build of the app on macOS so that it runs") }
+    let h = opening_of(again_of(was), 39, 24, false, 7_199_000)
+    h.sends()
+    let _ = h.hears([.Recalled { session: 1, past: chord.record.Reading.done(chord.record.Reading.new()) }])
+    h.sends()
+    h
+}
+
+test "window: when a session was last used and its title stand in the header once it is open again, and stay as they were" {
+    let h = titled()
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#])
+    assert !h.shows("resumed")
+    h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+    let rows: Vec<str> = ["resumed · 2 hours ago · Fixing", "the build of the app on macOS", "so that it runs"]
+    for row in rows { assert h.shows(row) }
+    h.tells(r#"{"sessionUpdate":"session_info_update","title":"Another"}"#)
+    h.pass(7_200_000)
+    for row in rows { assert h.shows(row) }
+    assert !h.shows("Another")
+    // Copied with a break where a row ends.
+    h.drags("resumed", "that")
+    assert h.copied == "resumed · 2 hours ago · Fixing\nthe build of the app on macOS\nso t"
+}
+
+test "shots: /resume in the window is as saved: the list, what it refuses and the session after it" {
+    provide { std.sys.Host } { assert told_of(differing("resume", { _ => true })?) == "" }
+}
+
+test "shots: /clear, what stops with it, what stays and the session after it are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("clear", { _ => true })?) == "" }
+}
+
+test "shots: /rename, what it says meanwhile and after, and what the title is then are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("rename", { _ => true })?) == "" }
+}

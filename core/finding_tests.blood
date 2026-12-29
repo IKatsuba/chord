@@ -1,0 +1,158 @@
+namespace chord.finding
+
+priv fn after(mut f: Finding, text: str, now: u64 = 0) -> Vec<Act> {
+    let out: Vec<Act> = []
+    f.look(text, text.len(), true, now, mut out)
+    out
+}
+
+/// The list that is to be walked for, and the number of the search; 0 for none.
+priv fn walk_of(acts: Vec<Act>) -> u64 {
+    for act in acts { if act is .Walk { list } { return list } }
+    0
+}
+
+priv fn match_of(acts: Vec<Act>, query: str) -> u64 {
+    for act in acts { if act is .Match { number, query: its, .. } { if its == query { return number } } }
+    0
+}
+
+/// One whose draft is `@` and whose walk, number 1, is over.
+priv fn listing(files: Vec<str>) -> Finding {
+    let f = Finding {}
+    let _ = after(mut f, "@")
+    let out: Vec<Act> = []
+    f.listed(1, files, 0, mut out)
+    f
+}
+
+test "finding: a walk begins with the mention and ends with it, and one that is over is kept until the next is" {
+    let f = Finding {}
+    assert after(mut f, "say ").is_empty() && after(mut f, "say @") == [.Walk { list: 1 }] && !f.is_there()
+    assert after(mut f, "say @a").is_empty()
+    assert after(mut f, "say @a ") == [.Forget { list: 1 }]
+    assert walk_of(after(mut f, "say @a")) > 1
+    let out: Vec<Act> = []
+    // What a walk says that was given up is nothing.
+    f.listed(1, ["old"], 0, mut out)
+    assert out.is_empty() && f.found.is_empty()
+    let g = listing(["a", "b"])
+    assert g.is_there() && g.found == ["a", "b"]
+    g.put_away(0, mut out)
+    assert out.is_empty() && !g.is_there()
+    let again = after(mut g, "@b")
+    let second = walk_of(again)
+    assert again.len() == 2 && second > 1 && again[1] == .Match { list: 1, number: match_of(again, "b"), query: "b" }
+    g.listed(second, ["b", "c"], 0, mut out)
+    assert out.len() == 2 && out[0] == .Forget { list: 1 } && out[1] == .Match { list: second, number: match_of(out, "b"), query: "b" }
+    // A walk that fails leaves what there was.
+    let h = listing(["a"])
+    h.put_away(0, mut out)
+    let _ = after(mut h, "@ ")
+    h.not_listed(walk_of(after(mut h, "@")))
+    assert h.found == ["a"] && h.is_there()
+}
+
+test "finding: only the last search counts, and what the one before found stays till then" {
+    let f = listing(["a", "b"])
+    let number = match_of(after(mut f, "@b"), "b")
+    assert number != 0 && f.found == ["a", "b"]
+    let next = match_of(after(mut f, "@bc"), "bc")
+    assert next != 0
+    assert f.matched(number, ["wrong"], true) == .Nothing && f.found == ["a", "b"]
+    f.step(false)
+    assert f.lit == 1
+    assert f.matched(next, ["bc", "xbc"], true) == .Nothing && f.found == ["bc", "xbc"] && f.lit == 0
+    f.step(true)
+    assert f.lit == 0
+    f.step(false)
+    f.step(false)
+    assert f.lit == 1 && f.accept(false) == .Put { text: "@xbc ", caret: 5 }
+    // With nothing after the sign it is the first files again, at once.
+    assert after(mut f, "@").is_empty() && f.found == ["a", "b"]
+}
+
+test "finding: a key waits for the search, and an edit, a new list or Esc ends the wait" {
+    let f = listing(["a", "b"])
+    let number = match_of(after(mut f, "@b"), "b")
+    assert f.accept(true) == .Later && f.matched(number, ["b"], true) == .Put { text: "@b ", caret: 3 }
+    for is_enter in [true, false] {
+        let g = listing(["a"])
+        let none = match_of(after(mut g, "@zz"), "zz")
+        assert g.accept(is_enter) == .Later
+        assert g.matched(none, [], true) == (if is_enter { .Send } else { .Nothing })
+        assert !g.is_there() && g.accept(is_enter) == .Nothing
+    }
+    // A list that has lost its row takes and sends nothing.
+    let h = listing(["a"])
+    let third = match_of(after(mut h, "@zz"), "zz")
+    assert h.accept(true) == .Later && h.matched(third, [], false) == .Nothing
+    let k = listing(["a", "b"])
+    let _ = after(mut k, "@b")
+    assert k.accept(true) == .Later
+    let last = match_of(after(mut k, "@bb"), "bb")
+    assert k.matched(last, ["bb"], true) == .Nothing && k.found == ["bb"]
+    // With one lit by a key there is nothing to wait for.
+    let _ = after(mut k, "@bbb")
+    k.step(true)
+    assert k.accept(true) == .Put { text: "@bb ", caret: 4 }
+}
+
+test "finding: a search says after a while that it goes on" {
+    let f = listing(["a"])
+    let number = match_of(after(mut f, "@a", 1_000), "a")
+    assert f.wake() == .Some(1_000 + SLOW_MS)
+    f.due(1_000 + SLOW_MS - 1)
+    assert !f.is_slow
+    f.due(1_000 + SLOW_MS)
+    assert f.is_slow && f.wake().is_none()
+    let _ = f.matched(number, ["a"], true)
+    assert !f.is_slow
+}
+
+test "finding: agents are none, and their list takes no key and walks nothing" {
+    let f = Finding {}
+    assert after(mut f, "@@").is_empty() && f.is_there() && f.is_agents() && f.accept(true) == .Nothing
+    assert after(mut f, "@@ma").is_empty() && f.is_there() && f.found.is_empty()
+}
+
+test "finding: agents that are there are found by their letters, put with both signs, and begin anew only when they change" {
+    let f = Finding {}
+    let acts: Vec<Act> = []
+    f.know(["ann", "bob"], 0, mut acts)
+    assert after(mut f, "ask @@").is_empty() && f.found == ["ann", "bob"]
+    f.step(false)
+    assert f.accept(true) == .Put { text: "ask @@bob ", caret: 10 }
+    // The same again leaves the lit one; another set does not.
+    f.know(["ann", "bob"], 0, mut acts)
+    assert f.lit == 1
+    f.know(["ann", "bob", "cid"], 0, mut acts)
+    assert f.lit == 0 && f.found == ["ann", "bob", "cid"] && acts.is_empty()
+    let asked = after(mut f, "ask @@b")
+    assert asked.len() == 1
+    let .Name { number, query } = asked[0].clone() else { return assert false }
+    assert query == "b" && f.wake().is_none() && f.matched(number, ["bob"], true) == .Nothing && f.found == ["bob"]
+    assert f.accept(false) == .Put { text: "ask @@bob ", caret: 10 }
+}
+
+test "finding: agents that change drop an Enter that waits for files, which are looked for again" {
+    let f = listing(["a", "b"])
+    let _ = after(mut f, "@b")
+    assert f.accept(true) == .Later
+    let acts: Vec<Act> = []
+    f.know(["ann"], 0, mut acts)
+    assert f.found == ["a", "b"] && f.matched(match_of(acts, "b"), ["b"], true) == .Nothing && f.found == ["b"]
+}
+
+test "finding: files after a bare @@ begin with the first of them, and after letters behind it with nothing" {
+    let cases: Vec<(str, u64)> = [("@@", 2), ("@@x", 0)]
+    for (agents, first) in cases {
+        let f = listing(["a", "b"])
+        let _ = f.matched(match_of(after(mut f, "@a"), "a"), ["a"], true)
+        let _ = after(mut f, agents)
+        let number = match_of(after(mut f, "@b"), "b")
+        assert f.found.len() == first && f.is_there()
+        let _ = f.matched(number, ["b"], true)
+        assert f.found == ["b"]
+    }
+}

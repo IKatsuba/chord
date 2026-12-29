@@ -1,0 +1,459 @@
+/// The thread that writes the sessions' records: what waits goes out as one append for each file, in order, and what comes
+/// meanwhile is gathered for the next. Between two of them it looks a piece further through the earlier sessions, where that is
+/// asked for: what is to be written never waits for a look. docs/design/CHD-686.md, "Writing it" and "Finding one".
+namespace chord.host
+
+/// The most one call is given; macOS refuses 2 GB and more.
+const WRITE_MAX: u64 = 1_000_000_000
+
+/// The calls of the system a record is written with, and with which the past of a session is read. A test makes each of them fail.
+pub shareable service Disk default Disk.Live {
+    /// Whether it is a folder, or a link to one. Fails where nothing is there.
+    fn is_folder(path: str) -> bool fails { std.os.Errno }
+    fn make_folder(path: str) fails { std.os.Errno }
+    /// For reading, and for writing at the end, wherever that is by then. A file that is not there is made.
+    fn open_end(path: str) -> i32 fails { std.os.Errno }
+    fn size(fd: i32) -> u64 fails { std.os.Errno }
+    /// The byte at `at`, which is in the file.
+    fn byte_at(fd: i32, at: u64) -> u8 fails { std.os.Errno }
+    /// For reading alone.
+    fn open_start(path: str) -> i32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// The next bytes: how many there were, none at the end.
+    fn take(fd: i32, mut into: [u8]) -> u64 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// How much of it was taken by the one call.
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno }
+    /// Once, whatever comes of it: a disk that is far away may say only here that it has not taken what was written.
+    fn shut(fd: i32) fails { std.os.Errno }
+    /// For writing alone, and empty: one that is there is cut.
+    fn open_new(path: str, rights: u32) -> i32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// The same for a file nobody has: it fails where something is there, a link too.
+    fn open_own(path: str, rights: u32) -> i32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// The rights of a file as they are to be, whatever mask new files are made under.
+    fn allow(fd: i32, rights: u32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// The rights of a file that can be read or, where that is asked, written. Looking changes nothing.
+    fn rights(path: str, is_to_write: bool) -> u32 fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// Where a link leads through all that follow, there or not; none for what is no link, or not there.
+    fn led_to(path: str) -> Option<str> fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// In the place of what is there.
+    fn rename(from: str, to: str) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    fn remove(path: str) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// A folder nobody else may look into, where nothing is yet.
+    fn make_own_folder(path: str) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// A folder with all that is in it. What a link in it leads to stays. Fails where nothing is there.
+    fn remove_folder(path: str) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOTSUP } }
+    /// Why a folder cannot be read: what opens and cannot be is none.
+    fn why_shut(folder: str) -> i32
+    /// The system's words for an error.
+    fn words(code: i32) -> str
+}
+
+pub layer Disk.Live: Disk needs { std.sys.Fs, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn } {
+    fn is_folder(path: str) -> bool fails { std.os.Errno } {
+        let st = std.sys.stat_of(0, 0)
+        let _ = std.os.FdAtSys.stat(path, mut st)?
+        std.sys.stat_mode(st) & 0o170000 == 0o040000
+    }
+    fn make_folder(path: str) fails { std.os.Errno } { let _ = std.sys.FsSys.mkdir(path, 0o777)? }
+    fn open_end(path: str) -> i32 fails { std.os.Errno } { std.os.into_raw(move std.os.open(path, std.os.O_CREAT | std.os.O_RDWR | std.os.O_APPEND, 0o666)?) }
+    fn size(fd: i32) -> u64 fails { std.os.Errno } {
+        let st = std.sys.stat_of(0, 0)
+        let _ = std.os.FdAtSys.fstat(fd, mut st)?
+        std.sys.stat_size(st).to_u64()
+    }
+    fn byte_at(fd: i32, at: u64) -> u8 fails { std.os.Errno } {
+        let byte: [u8; 1] = [0]
+        if std.os.FdAtSys.pread(fd, mut byte, at.to_i64())? != 1 { fail std.os.Errno { code: std.os.EIO } }
+        byte[0]
+    }
+    fn open_start(path: str) -> i32 fails { std.os.Errno } { std.os.into_raw(move std.os.open(path, std.os.O_RDONLY, 0)?) }
+    fn take(fd: i32, mut into: [u8]) -> u64 fails { std.os.Errno } {
+        let file = std.os.from_raw(fd)
+        let read = try file.read(mut into)
+        let _ = std.os.into_raw(move file)
+        read?
+    }
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } { std.os.FdAtSys.write(fd, bytes)?.to_u64() }
+    fn shut(fd: i32) fails { std.os.Errno } { std.os.close(move std.os.from_raw(fd))? }
+    fn open_new(path: str, rights: u32) -> i32 fails { std.os.Errno } { std.os.into_raw(move std.os.open(path, std.os.O_CREAT | std.os.O_WRONLY | std.os.O_TRUNC, rights)?) }
+    fn open_own(path: str, rights: u32) -> i32 fails { std.os.Errno } { std.os.into_raw(move std.os.open(path, std.os.O_CREAT | std.os.O_EXCL | std.os.O_WRONLY, rights)?) }
+    fn allow(fd: i32, rights: u32) fails { std.os.Errno } { std.os.fchmod(fd, rights)? }
+    fn rights(path: str, is_to_write: bool) -> u32 fails { std.os.Errno } {
+        let fd = std.os.open(path, if is_to_write { std.os.O_WRONLY } else { std.os.O_RDONLY }, 0)?
+        defer std.os.close_quiet(move fd)
+        std.sys.stat_mode(fd.fstat()?).to_u32() & 0o7777
+    }
+    fn led_to(path: str) -> Option<str> fails { std.os.Errno } {
+        let st = std.os.lstat(path) catch { std.os.Errno { code } => if code == std.os.ENOENT { return .None } else { fail std.os.Errno { code } } }
+        if std.sys.stat_mode(st) & 0o170000 != 0o120000 { return .None }
+        try { Option.Some(std.sys.Fs.resolve(path)?) } catch { std.sys.IoError { kind, .. } => fail std.os.Errno { code: code_of(kind) } }
+    }
+    fn rename(from: str, to: str) fails { std.os.Errno } { std.os.rename_bytes(std.bytes.of_str(from), std.bytes.of_str(to))? }
+    fn remove(path: str) fails { std.os.Errno } { std.os.unlink_bytes(std.bytes.of_str(path))? }
+    fn make_own_folder(path: str) fails { std.os.Errno } { let _ = std.sys.FsSys.mkdir(path, 0o700)? }
+    fn remove_folder(path: str) fails { std.os.Errno } {
+        // std takes one that is gone for removed.
+        let st = std.sys.stat_of(0, 0)
+        let _ = std.os.FdAtSys.stat(path, mut st)?
+        let above = std.os.DirFd.open_dir(std.path.parent(path) catch { NotFound { .. } => "/" })?
+        defer std.os.DirFd.close_quiet(move above)
+        above.remove_tree_at_bytes(std.path.OsPath.from_str(path).file_name() ?? [])?
+    }
+    fn why_shut(folder: str) -> i32 {
+        let opened = try std.os.open(folder, std.os.O_RDONLY, 0)
+        match move opened {
+            .Ok(fd) => {
+                std.os.close_quiet(move fd)
+                std.os.ENOTDIR
+            },
+            .Err(e) => e.code,
+        }
+    }
+    fn words(code: i32) -> str { Spawn.strerror(code).to_str() catch { std.Malformed { .. } => std.os.Errno { code }.message() } }
+}
+
+fn code_of(kind: std.sys.IoKind) -> i32 {
+    match kind {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .NotPermitted => std.os.EPERM,
+        .NotDir => std.os.ENOTDIR,
+        .Other { code } => code,
+        _ => std.os.EIO,
+    }
+}
+
+/// A write that came to nothing, or to half: what the Dart app says of it.
+pub struct NotKept {
+    pub why: str
+    /// So much of it is in the file nevertheless.
+    taken: u64 = 0
+    /// The file was empty, and what is in it now is half a line.
+    is_cut: bool = false
+    /// Whose record that was.
+    session: u64 = 0
+}
+
+/// As Dart shows an error of the file system.
+fn not_kept(does: str, path: str, code: i32) -> NotKept needs { Disk } {
+    let name = match code {
+        1 | 13 => "PathAccessException",
+        2 => "PathNotFoundException",
+        17 => "PathExistsException",
+        _ => "FileSystemException",
+    }
+    NotKept { why: "$name: $does, path = '$path' (OS Error: ${Disk.words(code)}, errno = $code)" }
+}
+
+/// Makes the folder a path is in. One that begins nowhere, or at the root, has none to make.
+priv fn make_above(path: str) needs { Disk } fails { NotKept } {
+    let above = try std.path.parent(path)
+    if above is .Ok(folder) { if !folder.is_empty() { make_folders(folder)? } }
+}
+
+/// Makes a folder and those above it that are not there.
+priv fn make_folders(path: str) needs { Disk } fails { NotKept } {
+    let is_there = try Disk.is_folder(path)
+    match is_there {
+        .Ok(it) => if it { return },
+        // Not even that can be told, as in the Dart app's words.
+        .Err(e) => if e.code == std.os.EACCES { fail not_kept("Exists failed", path, e.code) },
+    }
+    make_above(path)?
+    let made = try Disk.make_folder(path)
+    let .Err(e) = made else { return }
+    if e.code != std.os.EEXIST { fail not_kept("Creation failed", path, e.code) }
+    // Another chord made it meanwhile, or something else stands there.
+    let found = try Disk.is_folder(path)
+    match found {
+        .Ok(it) => if !it { fail not_kept("Creation failed", path, std.os.ENOTDIR) },
+        .Err(e) => fail not_kept("Creation failed", path, e.code),
+    }
+}
+
+/// Puts whole lines at the end of a record: all that is ever written to one goes through here. Its folder may have gone since
+/// the last time. Another chord may write to it too, so what goes in goes by one call, and is not taken up again after a short one.
+///
+/// Two mends of the owner's, where the Dart app loses lines. Unless the file `is_whole`, as after a write that went well, what it
+/// ends with is looked at: behind half a line the text begins a new one (CHD-740). Another chord may write in between, which costs
+/// an empty line at the most, and those are passed over. And an empty file gets the `head` first that an earlier write should
+/// have brought (CHD-742).
+pub fn append(path: str, text: str, most: u64 = WRITE_MAX, is_whole: bool = false, head: str = "") needs { Disk } fails { NotKept } {
+    make_above(path)?
+    let fd = Disk.open_end(path) catch { std.os.Errno { code } => fail not_kept("Cannot open file", path, code) }
+    let added = try put_in(fd, path, text, most, is_whole, head)
+    // As in the Dart app it says no more than that, and is what is said where the write has failed too.
+    if (try Disk.shut(fd)).is_err() { fail NotKept { why: "FileSystemException: Cannot close file, path = '$path'", is_cut: added is .Err(e) && e.is_cut } }
+    added?
+}
+
+priv fn put_in(fd: i32, path: str, text: str, most: u64, is_whole: bool, head: str) needs { Disk } fails { NotKept } {
+    if is_whole { return add_all(fd, path, text, most)? }
+    // Not taken for a file with lines: an empty one would never get its head then. Dart looks for the end as it opens the file.
+    let size = Disk.size(fd) catch { std.os.Errno { code } => fail not_kept("Cannot open file", path, code) }
+    let ahead = if size == 0 { if text.starts_with(head) { "" } else { head.clone() } } else if ends_line(fd, size) { "" } else { "\n" }
+    let all = "$ahead$text"
+    let added = try add_all(fd, path, all, most)
+    let .Err(e) = added else { return }
+    let first = std.bytes.find_byte(std.bytes.of_str(all), 0, all.len(), '\n')
+    fail NotKept { why: e.why.clone(), is_cut: size == 0 && e.taken > 0 && e.taken < first }
+}
+
+/// Whether the file ends with a whole line, or that cannot be told.
+priv fn ends_line(fd: i32, size: u64) -> bool needs { Disk } {
+    let last = try Disk.byte_at(fd, size - 1)
+    if last is .Ok(byte) { byte == '\n' } else { true }
+}
+
+fn add_all(fd: i32, path: str, text: str, most: u64) needs { Disk } fails { NotKept } {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = part_end(text, at, most)
+        let n = Disk.add(fd, std.bytes.of_str(text)[at..end]) catch { std.os.Errno { code } => fail NotKept { why: not_kept("writeFrom failed", path, code).why, taken: at } }
+        // The system does not say why it took less.
+        if n < end - at { fail NotKept { why: "FileSystemException: writeFrom failed, path = '$path' ($n of ${end - at} bytes written)", taken: at + n } }
+        at = end
+    }
+}
+
+/// Where a part that begins at `at` ends: at the last line that fits in `most`, or with the first if none does. An empty line is no
+/// part by itself: it goes with the one it was put in front of.
+priv fn part_end(text: str, at: u64, most: u64) -> u64 {
+    if text.len() - at <= most { return text.len() }
+    let end = at + most
+    while end > at + 1 && text.byte(end - 1) != 10 { end -= 1 }
+    if end > at + 1 { return end }
+    end = at + most
+    while end < text.len() && text.byte(end - 1) != 10 { end += 1 }
+    end
+}
+
+/// Runs until main leaves and all is written; `told` runs after each batch for it. `folder` is that of the records. As in the Dart
+/// app a failed write loses what waits behind it of every session of main's, or of the same agent beside it, and where the sessions are `apart`, as
+/// those of a client, of that one alone. It saves settings
+/// and dismissed notices too: a window that is left right after has kept them.
+pub fn keep_records(link: Link, folder: str, apart: bool = false, told: || -> ()) needs { Disk, std.sys.Random, std.sys.Fs, std.os.Libc, std.sys.Clock, std.sys.Process } {
+    let r = Recorder { folder: folder.clone(), apart }
+    while !r.has_ended || !r.waiting.is_empty() || !r.saves.is_empty() {
+        if r.waiting.is_empty() && r.wanted.is_none() && r.recalls.is_empty() && r.puts.is_empty() && r.saves.is_empty() && r.looks.is_empty() && r.teams.is_empty() { r.obey(link.records.recv() catch { std.sync.ChannelClosed { .. } => .Leave }) }
+        loop { match move link.records.try_recv() { .Ok(what) => r.obey(move what), .Err(_) => break } }
+        let failed = try r.write()
+        let news = std.mem.take(mut r.named)
+        if failed is .Err(e) {
+            // What waits behind it goes with it, and is not tried again; what comes later is.
+            loop { match move link.records.try_recv() { .Ok(what) => if !(what is .Append { session, .. } && r.sharing(session) == r.sharing(e.session)) { r.obey(move what) }, .Err(_) => break } }
+            if (!r.beside.contains(e.session) || r.telling.contains(e.session)) && r.told.insert(r.sharing(e.session)) { news.push(.NotKept { session: e.session, why: e.why.clone() }) }
+        }
+        // One that has more to be written, as after another's failed, hears it then.
+        for session in std.mem.take(mut r.flushes) { if r.waiting.any({ each => each.0 == session }) { r.flushes.push(session) } else { news.push(.Flushed { session }) } }
+        // Whatever is read next has them.
+        if r.waiting.is_empty() { r.put(mut news) }
+        r.save(mut news)
+        for (id, user, project) in std.mem.take(mut r.looks) { news.push(.SawSettings { id, sources: settings_now(user, project) }) }
+        for its in std.mem.take(mut r.teams) { news.push(try { FromIo.SawTeams { id: its.id, found: .Some(find_teams(its.user, its.project, its.runtimes)?) } } catch { chord.teams.Unread { folder: which, why } => .SawTeams { id: its.id, found: .None, unread: .{ folder: which, why } } }) }
+        r.notice(mut news)
+        // Nothing is read before all that was asked to be written ahead of it is tried, also behind a write that failed.
+        if !r.has_ended && r.waiting.is_empty() {
+            // A session waits for its past, and a look for that. Only one piece is read before the next write.
+            let end = if r.recalls.is_empty() { r.look() } else { r.recall() }
+            if end is .Some(each) { news.push(move each) }
+        }
+        if !news.is_empty() {
+            let _ = link.news.try_send(move news)
+            told()
+        }
+    }
+    r.stop()
+    for each in mut r.recalls { each.close() }
+    let _ = link.news.try_send([.Kept])
+    told()
+}
+
+/// A key of a settings file, and what is done to it; or a team and its file.
+enum Save { Key { id: u64, file: Option<str>, path: Vec<str>, change: chord.settings.Change }, Team { id: u64, file: str, team: chord.teams.Team } }
+
+struct Recorder {
+    folder: str
+    /// Each session's file.
+    paths: Map<u64, str> = Map.new()
+    /// Those whose last write went well: only they are known to end with a whole line.
+    whole: Set<u64> = Set.new()
+    /// What a new record has to begin with, until something of it is written.
+    heads: Map<u64, str> = Map.new()
+    /// Those that have their second file.
+    renewed: Set<u64> = Set.new()
+    /// Main has not heard of these files yet.
+    named: Vec<FromIo> = []
+    /// What the next append of each session is.
+    waiting: Vec<(u64, str)> = []
+    /// The sessions that wait to hear that nothing of theirs waits any more.
+    flushes: Vec<u64> = []
+    /// Lines for records that no session has open.
+    puts: Vec<(u64, str, str)> = []
+    /// Changes of the settings file, and teams.
+    saves: Vec<Save> = []
+    /// Who wants to know what is in the settings files.
+    looks: Vec<(u64, Option<str>, str)> = []
+    teams: Vec<TeamsLook> = []
+    /// What is asked of the record of dismissed notices, in order: a question's number, or none for a dismissal; the file, and the notice.
+    notices: Vec<(Option<u64>, str, str)> = []
+    apart: bool = false
+    /// The sessions of agents beside main, and the first one of each's agent.
+    beside: Map<u64, u64> = Map.new()
+    /// Those of them that hear what fails.
+    telling: Set<u64> = Set.new()
+    /// Main has heard that something could not be written: of these sessions, or of any with a 0. It hears so once.
+    told: Set<u64> = Set.new()
+    has_ended: bool = false
+    /// The records of sessions that are opened again, as they are read.
+    recalls: Vec<Recall> = []
+    /// The look that main waits for.
+    wanted: Option<u64> = .None
+    only: Option<str> = .None
+    /// How far it is, once the folder is listed.
+    look: Look = Look {}
+    is_listed: bool = false
+}
+
+fn Recorder.obey(mut r: Recorder, move what: ToRecords) needs { std.os.Libc } {
+    match move what {
+        .Beside { session, first, is_told } => {
+            let _ = r.beside.insert(session, first)
+            if is_told { let _ = r.telling.insert(session) }
+        },
+        .Append { session, text } => {
+            for i in 0..r.waiting.len() { if r.waiting[i].0 == session { return r.waiting[i].1.push(text) } }
+            r.waiting.push((session, move text))
+        },
+        .Flush { session } => r.flushes.push(session),
+        .Head { session, text } => {
+            let _ = r.heads.insert(session, move text)
+        },
+        .Recall { session, path, is_for_client } => {
+            let _ = r.paths.insert(session, path.clone())
+            r.recalls.push(Recall { session, path: move path, is_for_client })
+        },
+        .StopRecall { session } => {
+            for each in mut r.recalls { if each.session == session { each.close() } }
+            r.recalls.retain { each => each.session != session }
+        },
+        .Look { id, only } => {
+            r.stop()
+            r.wanted = .Some(id)
+            r.only = move only
+        },
+        .Put { id, path, text } => r.puts.push((id, move path, move text)),
+        .Save { id, file, path, change } => r.saves.push(.Key { id, file: move file, path: move path, change: move change }),
+        .SaveTeam { id, file, team } => r.saves.push(.Team { id, file: move file, team: move team }),
+        .LookAtSettings { id, user, project } => r.looks.push((id, move user, move project)),
+        .LookAtTeams { id, user, project, runtimes } => r.teams.push(TeamsLook { id, user: move user, project: move project, runtimes: move runtimes }),
+        .AskNotice { number, file, name } => r.notices.push((.Some(number), move file, move name)),
+        .Dismiss { file, name } => r.notices.push((.None, move file, move name)),
+        .Forget { id } => if r.wanted == .Some(id) { r.stop() },
+        .Leave => r.has_ended = true,
+    }
+}
+
+/// The folders whose teams are asked for.
+priv struct TeamsLook { id: u64, user: Option<str>, project: str, runtimes: Vec<str> }
+
+/// Nobody waits for a look.
+priv fn Recorder.stop(mut r: Recorder) needs { std.os.Libc } {
+    r.look.close()
+    r.look = Look {}
+    r.is_listed = false
+    r.wanted = .None
+}
+
+/// Reads on in the first record that a session waits for: one piece of it.
+fn Recorder.recall(mut r: Recorder) -> Option<FromIo> needs { Disk, std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    if r.recalls.is_empty() { return .None }
+    let end = r.recalls[0].step()
+    if end.is_some() { let _ = r.recalls.remove(0) catch { std.NotFound { .. } => return end } }
+    end
+}
+
+/// Looks on, if that is wanted: one piece of one record. What is found is given once it is all there.
+fn Recorder.look(mut r: Recorder) -> Option<FromIo> needs { Disk, std.sys.Fs, std.os.Libc } {
+    let id = r.wanted?
+    if r.is_listed { r.look.step() } else {
+        let paths = records_in(r.folder) catch {
+            NotRead { why } => {
+                r.stop()
+                return .Some(.NoSessions { id, why: why.clone() })
+            },
+        }
+        r.look = Look { paths: move paths, only: r.only.clone() }
+        r.is_listed = true
+    }
+    if !r.look.is_over() { return .None }
+    let found = std.mem.take(mut r.look.found)
+    r.stop()
+    .Some(.Sessions { id, found: move found })
+}
+
+/// Which sessions lose their lines together where one's cannot be written: those with the same number.
+priv fn Recorder.sharing(r: Recorder, session: u64) -> u64 { if r.apart { session } else { r.beside.get_cloned(session) ?? 0 } }
+
+/// Writes what waits. After a failure what is left of it is lost where it shares that, and still waits where not.
+fn Recorder.write(mut r: Recorder) needs { Disk, std.sys.Random } fails { NotKept } {
+    let all = std.mem.take(mut r.waiting)
+    for i in 0..all.len() {
+        let written = try r.write_one(all[i].0, all[i].1)
+        if written is .Err(e) {
+            for k in i + 1..all.len() { if r.sharing(all[k].0) != r.sharing(all[i].0) { r.waiting.push(all[k].clone()) } }
+            fail NotKept { why: e.why.clone(), session: all[i].0 }
+        }
+    }
+}
+
+/// Writes the lines for records that no session has open.
+priv fn Recorder.put(mut r: Recorder, mut news: Vec<FromIo>) needs { Disk } {
+    for (id, path, text) in std.mem.take(mut r.puts) {
+        let put = try append(path, text)
+        news.push(.Put { id, why: if put is .Err(e) { .Some(e.why.clone()) } else { .None } })
+    }
+}
+
+/// Answers and does what was asked of the dismissed notices.
+fn Recorder.notice(mut r: Recorder, mut news: Vec<FromIo>) needs { Disk, std.sys.Clock, std.sys.Process } {
+    for (number, file, name) in std.mem.take(mut r.notices) {
+        if number is .Some(its) { news.push(.Noticed { number: its, is_dismissed: has_dismissed(file, name) }) } else if (try dismiss(file, name)).is_err() { news.push(.NotDismissed) }
+    }
+}
+
+/// Saves, in the order it was asked for.
+priv fn Recorder.save(mut r: Recorder, mut news: Vec<FromIo>) needs { Disk, std.sys.Clock, std.sys.Process } {
+    for each in std.mem.take(mut r.saves) {
+        news.push(match each {
+            .Key { id, file, path, change } => .Saved { id, why: save_setting(file, path, change) },
+            .Team { id, file, team } => .Saved { id, why: if (try save_team(file, team)) is .Err(e) { .Some(e.why.clone()) } else { .None } },
+        })
+    }
+}
+
+priv fn Recorder.write_one(mut r: Recorder, session: u64, text: str) needs { Disk, std.sys.Random } fails { NotKept } {
+    let path = r.path_of(session)?
+    let is_whole = r.whole.remove(session)
+    let head = if (try r.heads.get(session)) is .Ok(head) { head.clone() } else { "" }
+    let put = try append(path, text, WRITE_MAX, is_whole, head)
+    if put is .Err(e) {
+        // It may be another session's file too, which must not go on behind half a line.
+        r.whole = Set.new()
+        // Half a `session` line cannot be mended, and no line behind it makes a record: the next write begins another file. Once:
+        // the second goes on as it is.
+        if e.is_cut && r.heads.contains(session) && r.renewed.insert(session) { let _ = r.paths.remove(session) }
+        fail NotKept { why: e.why.clone() }
+    }
+    let _ = r.whole.insert(session)
+    let _ = r.heads.remove(session)
+}
+
+/// The session's file; one that has none yet gets a new one.
+priv fn Recorder.path_of(mut r: Recorder, session: u64) -> str needs { Disk, std.sys.Random } fails { NotKept } {
+    if (try r.paths.get(session)) is .Ok(path) { return path.clone() }
+    let id = std.Uuid.v4() catch { std.os.Errno { code } => fail not_kept("Cannot open file", r.folder, code) }
+    let path = std.path.join(r.folder, "$id.jsonl")
+    let _ = r.paths.insert(session, path.clone())
+    r.named.push(.Named { session, path: path.clone() })
+    path
+}

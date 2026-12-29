@@ -1,0 +1,20 @@
+namespace chord.ui
+
+test "crash: a paste spanning a resize cannot dismiss the report and the next key can" {
+    let f = crashed(false, "", "auto")
+    f.a.resize(80, 24)
+    assert f.reads("\u{1b}[?62c")
+    assert f.a.text().contains("any key to quit") && f.a.text().contains("#9 chord.ui.worker9")
+    let _ = f.reads("\u{1b}[200~q\r")
+    f.a.resize(1, 1)
+    f.frame()
+    let _ = f.reads("界🙂e\u{301}\u{1b}[20")
+    f.a.resize(120, 40)
+    let _ = f.reads("1~")
+    assert !f.p.is_over() && f.a.text().contains("blood trap: bounds_check")
+    assert f.a.text().contains("#9 chord.ui.worker9") && f.a.text().contains("any key to quit")
+    let _ = f.reads("\u{1b}[120;1:3u")
+    assert !f.p.is_over()
+    let _ = f.reads("x")
+    assert f.p.is_over()
+}

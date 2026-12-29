@@ -1,0 +1,18 @@
+namespace chord.host
+
+test "linux: the right process number alone is not enough without the start time behind the name" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys } {
+        let dir = std.r#test.TempDir.with_prefix("chord-stat-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/stat"
+        let row = "83 (a) S\nb) R 1 83 83 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 3 0"
+        assert !tells_of(root, 83)
+        for end in ["", " bad 1 2", " 18446744073709551616 1 2"] {
+            std.sys.write_text(file, "$row$end\n")?
+            assert !tells_of(file, 83)
+        }
+        std.sys.write_text(file, "$row 9000000000 1 2\n")?
+        assert tells_of(file, 83) && !tells_of(file, 8)
+    }
+}

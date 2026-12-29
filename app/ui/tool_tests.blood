@@ -1,0 +1,119 @@
+/// What stands under a call where there is hardly room for it: as the Dart app drew the same calls.
+namespace chord.ui
+
+/// The rows of a completed call in `width` cells, and what is behind its text, `#` for a colour of its own.
+priv fn narrow(more: str, width: u64) -> (str, str) fails { std.json.Bad } {
+    let t = chord.transcript.Transcript.new()
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"x\",\"status\":\"completed\",$more}")?
+    let _ = t.apply("t", doc.root(), chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+    let r = entry_rows(t.entries[0].body, .Live, chord.words.Bases {}, Look.of("dark", false), width)
+    let g = terminal.new_grid(width, r.len())
+    let grounds = ""
+    for i in 0..r.len() {
+        r.paint(mut g, i, 0, i, width)
+        for x in 0..width { grounds.push(if terminal.cell_style(g, x, i).bg is .Default { "." } else { "#" }) }
+        grounds.push("\n")
+    }
+    (cellkit.golden(g).split("--- styles")[0].clone(), grounds)
+}
+
+test "output leaves two cells free at its right, also what has no room" {
+    let more = r#""content":[{"type":"content","content":{"type":"text","text":"漢ab\nxy\u001b[41m漢\u001b[0mz\n  漢"}}]"#
+    assert narrow(more, 7)?.0 == "\n⏺ Tool(\n  x)\n  ⎿\n\n\n\n\n\n\n\n"
+    let (text, grounds) = narrow(more, 8)?
+    assert text == "\n⏺ Tool(\n  x)\n  ⎿\n     a\n     b\n     x\n     y\n\n     z\n\n"
+    // Where a wide character has no room its ground is seen, in the cells there are.
+    assert grounds.split("\n")[8] == ".....#.."
+    let (text, grounds) = narrow(more, 9)?
+    assert text == "\n⏺ Tool(x)\n  ⎿  漢\n     ab\n     xy\n     漢\n     z\n\n"
+    assert grounds.split("\n")[5] == ".....##.."
+    assert narrow(more, 10)?.0 == "\n⏺ Tool(x)\n  ⎿  漢a\n     b\n     xy\n     漢z\n\n"
+    assert narrow(more, 12)?.0 == "\n⏺ Tool(x)\n  ⎿  漢ab\n     xy漢z\n       漢\n"
+}
+
+test "a terminal leaves two cells free too, and what is said of it does not" {
+    let more = r#""content":[{"type":"terminal","terminalId":"T"}],"_meta":{"terminal_info":{"terminal_id":"T","cwd":"/"},"terminal_output":{"terminal_id":"T","data":"xyz\n漢字\na b"},"terminal_exit":{"terminal_id":"T","exit_code":3}}"#
+    assert narrow(more, 7)?.0 == "\n⏺ Tool(\n  x)\n  ⎿\n\n\n     Ex\n     it\n     co\n     de\n     3\n"
+    assert narrow(more, 8)?.0 == "\n⏺ Tool(\n  x)\n  ⎿  x\n     y\n     z\n\n\n     a\n     b\n     Exi\n     t\n     cod\n     e 3\n"
+    assert narrow(more, 9)?.0 == "\n⏺ Tool(x)\n  ⎿  xy\n     z\n     漢\n     字\n     a\n     b\n     Exit\n     code\n     3\n"
+    assert narrow(more, 10)?.0 == "\n⏺ Tool(x)\n  ⎿  xyz\n     漢\n     字\n     a b\n     Exit\n     code\n     3\n"
+}
+
+/// A read of the settings as its own call of the server, with the key that opens it.
+priv fn settings_read(path: str, is_open: bool, key: str = "ctrl+o") -> str {
+    let call = chord.transcript.ToolCall.new("c", "settings")
+    call.status = .Some("completed")
+    let answer = "{\"user\":{\"theme\":\"dark\"},\"project\":null,\"effective\":{\"theme\":\"dark\"},\"problems\":[]}"
+    call.served = .Some(chord.transcript.Served { tool: "settings", input: "{\"action\":\"read\",\"path\":$path}", answer, error: .None, task: .None, asked: .None, files: .Some(("~/s.json · 1 key", "p.json · not there")) })
+    let r = tool_rows(call, .Live, chord.words.Bases {}, Look.of("dark", false), 60, Detail { is_open, key: key.clone(), server: "chord" })
+    let g = terminal.new_grid(60, r.len())
+    for i in 0..r.len() { r.paint(mut g, i, 0, i, 60) }
+    cellkit.golden(g).split("--- styles")[0].clone()
+}
+
+test "a read of every setting says the key that opens it while it is folded, and only then" {
+    let folded = settings_read("[]", false)
+    assert folded == "\n⏺ Settings · read (ctrl+o to expand)\n  ⎿  User     ~/s.json · 1 key\n     Project  p.json · not there\n"
+    assert !settings_read("[]", false, "").contains("expand")
+    let open = settings_read("[]", true)
+    assert !open.contains("expand") && open.contains("\"theme\": \"dark\"")
+}
+
+test "a call waits only while its request is shown" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c7","title":"Run it","status":"in_progress"}"#)
+    assert h.shows("⎿  Running…")
+    h.asks(7, "Run it")
+    assert h.shows("⎿  Waiting…")
+    h.reads("1")
+    assert h.shows("⎿  Running…")
+    h.reads("\u{1b}")
+    assert h.shows("Interrupting…")
+    // One that comes while the turn is being stopped has no box.
+    h.asks(8, "Run it")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c8","title":"More","status":"in_progress"}"#)
+    assert h.shows("Interrupting…") && !h.shows("⎿  Waiting…") && !h.shows("Do you want")
+}
+
+/// The rows of a call's headline in a log, without what is before them, as `headlineRows` of the Dart app makes them.
+priv fn logged_head(arg: str, width: u64) -> Vec<str> {
+    let call = chord.transcript.ToolCall.new("c", arg)
+    call.status = .Some("completed")
+    let r = tool_rows(call, .Over, chord.words.Bases {}, Look.of("dark", false), width, Detail { is_open: true, is_log: true })
+    // The row above it is blank. What has no room of its own stands past the edge, and is looked at there.
+    let g = terminal.new_grid(width + 4, r.len())
+    for i in 0..r.len() { r.paint(mut g, i, 0, i, width + 4) }
+    let rows = cellkit.golden(g).split("--- styles")[0].clone().split("\n")
+    [rows[i].replace("⏺", "").trim() for i in 1..r.len()]
+}
+
+test "a headline in a log breaks at blanks alone, and has a cell where there is no room" {
+    let cases: Vec<(str, Vec<(u64, str)>)> = [
+        ("make all", [
+            (1u64, "T|o|o|l|(|m|a|k|e|a|l|l|)"),
+            (3u64, "T|o|o|l|(|m|a|k|e|a|l|l|)"),
+            (4u64, "To|ol|(m|ak|e|al|l)"),
+            (7u64, "Tool(|make|all)"),
+            (14u64, "Tool(make|all)"),
+            (30u64, "Tool(make all)"),
+        ]),
+        ("cat lib/src/text/layout.dart  && x", [
+            (1u64, "T|o|o|l|(|c|a|t|l|i|b|/|s|r|c|/|t|e|x|t|/|l|a|y|o|u|t|.|d|a|r|t|&|&|x|)"),
+            (3u64, "T|o|o|l|(|c|a|t|l|i|b|/|s|r|c|/|t|e|x|t|/|l|a|y|o|u|t|.|d|a|r|t|&|&|x|)"),
+            (4u64, "To|ol|(c|at|li|b/|sr|c/|te|xt|/l|ay|ou|t.|da|rt|&&|x)"),
+            (7u64, "Tool(|cat|lib/s|rc/te|xt/la|yout.|dart|&& x)"),
+            (14u64, "Tool(cat|lib/src/text|/layout.dart|&& x)"),
+            (30u64, "Tool(cat|lib/src/text/layout.dart  &&|x)"),
+        ]),
+        ("漢a (words)-here", [
+            (1u64, "T|o|o|l|(|漢|a|(|w|o|r|d|s|)|-|h|e|r|e|)"),
+            (3u64, "T|o|o|l|(|漢|a|(|w|o|r|d|s|)|-|h|e|r|e|)"),
+            (4u64, "To|ol|(|漢|a|(w|or|ds|)-|he|re|)"),
+            (7u64, "Tool(|漢a|(word|s)-he|re)"),
+            (14u64, "Tool(漢a (wo|rds)-here)"),
+            (30u64, "Tool(漢a (words)-here)"),
+        ]),
+    ]
+    for (arg, all) in cases { for (width, want) in all { assert std.text.join(logged_head(arg, width), "|") == want } }
+}

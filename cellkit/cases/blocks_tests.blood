@@ -1,0 +1,95 @@
+namespace cellkit.cases
+
+/// The rows of the blocks of each case, as text and in styles.
+fn blocks(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Drawn = std.json.decode(line)?
+        let d = doc_of(given.nodes)
+        let look = cellkit.Look { text: tui.Style { foreground: ink(1) }, dim: tui.Style { foreground: ink(2), dim: true }, code: tui.Style { foreground: ink(3) }, link: tui.Style { foreground: ink(4) }, border: tui.Style { foreground: ink(5) }, quote_bars: given.bars, tones: inked(10) }
+        let read = cellkit.gfm.parse(given.text)
+        for width in given.widths {
+            out.push("width $width\n")
+            let r = cellkit.Rows {}
+            let _ = r.blocks(d, look, width)
+            let fresh = rows_of(r, width)
+            out.push(fresh)
+            // So they are from our own parser.
+            let ours = cellkit.Rows {}
+            let _ = ours.blocks(read, look, width)
+            let parsed = rows_of(ours, width)
+            if parsed != fresh || ours.copy != r.copy { out.push("read\n$parsed") }
+            // And as the text grows, at each cut.
+            let b = cellkit.Body { width }
+            let end: u64 = 0
+            while end < given.text.len() {
+                end = grown_to(given.text, end, 23)
+                let cut = given.text[0..end].clone()
+                cellkit.markdown(mut b, cut, look, end < given.text.len())
+                let whole = cellkit.Body { width }
+                cellkit.markdown(mut whole, cut, look)
+                if b.rows.copy != whole.rows.copy || rows_of(b.rows, width) != rows_of(whole.rows, width) {
+                    out.push("grown to $end\n${rows_of(b.rows, width)}")
+                    break
+                }
+            }
+            if rows_of(b.rows, width) != fresh { out.push("grown\n${rows_of(b.rows, width)}") }
+            // Block by block it is the same.
+            let grown = cellkit.Rows {}
+            let last = cellkit.Last {}
+            let end: u64 = 0
+            while end < given.nodes.len() {
+                end += 1 + given.nodes[end].size
+                grown.cut(last.mark)
+                last = grown.blocks(doc_of(given.nodes[0..end]), look, width, cellkit.Styled {}, cellkit.Styled {}, last)
+            }
+            let drawn = rows_of(grown, width)
+            if drawn != fresh || grown.copy != r.copy { out.push("grown\n$drawn") }
+        }
+    }
+    out
+}
+
+priv fn doc_of(nodes: [Given]) -> cellkit.Doc {
+    let d = cellkit.Doc {}
+    for i in 0..nodes.len() {
+        let at = d.open(kind_of(nodes[i].kind), nodes[i].text)
+        d.nodes[at].end = (i + 1 + nodes[i].size).to_u32()
+    }
+    d
+}
+
+priv fn kind_of(name: str) -> cellkit.Kind {
+    let words = name.split(" ")
+    let is_loose = name.ends_with(" loose")
+    match words[0] {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => .Heading((name.byte(1) - '0').to_u64()),
+        "code" => .Code(true),
+        "open" => .Code(false),
+        "ul" => .Bullets(is_loose),
+        "ol" => .Numbers(std.num.parse_u64(words[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }, is_loose),
+        "li" => .Item(if name == "li done" { .Done } else if name == "li open" { .Open } else { .None }),
+        "quote" => .Quote,
+        "hr" => .Rule,
+        "def" => .Definition,
+        "table" => .Table,
+        "tr" => .Row,
+        "td" => .Cell(if name == "td right" { .Right } else if name == "td center" { .Center } else { .Left }),
+        "text" => .Text,
+        "strong" => .Strong,
+        "emphasis" => .Emphasis,
+        "strikethrough" => .Struck,
+        "span" => .CodeSpan,
+        "link" => .Link,
+        "image" => .Image,
+        "br" => .Break,
+        _ => .Paragraph,
+    }
+}
+
+test "Markdown as it is drawn" {
+    provide { std.sys.SystemFs } { check_answers("blocks", blocks(cases_of("blocks")?)?)? }
+}

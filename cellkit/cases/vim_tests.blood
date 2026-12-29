@@ -1,0 +1,63 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Vimming { text: str, at: u64, keys: Vec<str> }
+
+/// What vim's normal mode makes of the keys of each case, after every key.
+fn vim(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Vimming = std.json.decode(line)?
+        let text = given.text.clone()
+        let at: u64 = 0
+        for _ in 0..given.at { if at < text.len() { at = cells.grapheme_end(text, at) } }
+        let v = cellkit.Vim.new(.Normal)
+        for key in given.keys {
+            let said = ""
+            if key == "escape" { at = v.escape(text, at) } else if v.mode == .Insert {
+                text = "${text[..at]}$key${text[at..]}"
+                at += key.len()
+            } else {
+                if !v.takes(key) { said.push(" not") }
+                if v.takes_character() { said.push(" char") }
+                let step = v.step(text, at, key, { t, from, to => marks_whole(t, from, to) })
+                if step.text is .Some(now) { text = now.clone() }
+                at = step.caret
+                if !step.is_taken { said.push(" left") }
+                if step.is_undo { said.push(" undo") }
+                if step.edge is .Some(edge) { said.push(if edge == .Up { " up" } else { " down" }) }
+            }
+            out.push("${std.json.encode(key)} $at ${std.json.encode(text)} ${if v.mode == .Insert { "insert" } else { "normal" }} ${std.json.encode(v.pending)} goal ")
+            if v.goal is .Some(goal) { out.push("$goal") } else { out.push("-") }
+            if v.register is .Some(kept) { out.push(" ${if kept.is_lines { "lines" } else { "text" }} ${std.json.encode(kept.text)}") }
+            out.push("$said\n")
+        }
+    }
+    out
+}
+
+/// Takes the marks `<...>` whole, as the placeholders of images go.
+priv fn marks_whole(text: str, start: u64, end: u64) -> (u64, u64) {
+    let (from, to, at) = (start, end, 0u64)
+    while at < text.len() {
+        let first = at
+        at += 1
+        if text.byte(first) != '<' { continue }
+        let last = first + 1
+        while last < text.len() && (text.byte(last) >= 'a' && text.byte(last) <= 'z' || text.byte(last) >= '0' && text.byte(last) <= '9') { last += 1 }
+        if last == text.len() || text.byte(last) != '>' { continue }
+        last += 1
+        at = last
+        if to <= first || from >= last { continue }
+        from = std.num.min(from, first)
+        to = std.num.max(to, last)
+    }
+    (from, to)
+}
+
+test "vim's keys" {
+    provide { std.sys.SystemFs } { check_answers("vim", vim(cases_of("vim")?)?)? }
+}

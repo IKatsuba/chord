@@ -1,0 +1,218 @@
+/// The records of earlier sessions as they are looked for: all of them, or as little as tells which one is meant. The Dart
+/// app's `sessions.dart`; what a line says is `chord.record`'s.
+namespace chord.host
+
+/// How much of a record is read in one step.
+const STEP_BYTES: u64 = 262_144
+/// How much is read of a record for its first line, and of its end for its last prompt, to begin with.
+const HEAD_BYTES: u64 = 4096
+const TAIL_BYTES: u64 = 65_536
+
+/// The folder of the records cannot be read: Dart's words of that.
+pub struct NotRead { pub why: str }
+
+/// The records in the folder, by their names. No folder is no records. A link is none.
+pub fn records_in(folder: str) -> Vec<str> needs { Disk, std.sys.Fs } fails { NotRead } {
+    let entries = std.sys.Fs.list(folder) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { return [] }
+            let code = Disk.why_shut(folder)
+            fail NotRead { why: "FileSystemException: Directory listing failed, path = '$folder/' (OS Error: ${Disk.words(code)}, errno = $code)" }
+        },
+    }
+    let names: Vec<str> = []
+    for each in entries { if each.kind is .File && chord.record.is_record_name(each.name) { names.push(each.name.clone()) } }
+    names.sort_by({ a, b => chord.commands.by_units(a, b) })
+    [std.path.join(folder, name) for name in names]
+}
+
+/// A look through records, a step at a time. One that cannot be read, or has gone, is passed over.
+pub struct Look {
+    paths: Vec<str> = []
+    /// The one that is read.
+    at: u64 = 0
+    /// -1 when none is open.
+    fd: i32 = -1
+    /// What was read and is no whole line yet; `seen` bytes of it have no line's end in them.
+    held: std.bytes.Bytes = std.bytes.Bytes.new()
+    seen: u64 = 0
+    /// The last line ended with a CR, and a LF after it would be of the same end.
+    skips_lf: bool = false
+    summary: chord.record.Summary = chord.record.Summary {}
+    /// The person named the record: it counts without any work in it.
+    is_named: bool = false
+    /// Only the session with this id is looked for: of the records of others the first line is read.
+    only: Option<str> = .None
+    pub found: Vec<chord.record.Earlier> = []
+}
+
+pub fn Look.is_over(l: Look) -> bool { l.at >= l.paths.len() }
+
+/// Reads on, one piece of one record.
+pub fn Look.step(mut l: Look) needs { std.sys.Fs, std.os.Libc } {
+    if l.is_over() { return }
+    if l.fd < 0 {
+        if l.only is .Some(id) { if !is_of(l.paths[l.at], id) { return l.at += 1 } }
+        let opened = try std.sys.Fs.open(l.paths[l.at], .Read)
+        match move opened {
+            .Ok(fd) => l.fd = std.os.into_raw(move fd),
+            .Err(_) => return l.next(false),
+        }
+    }
+    let fd = std.os.from_raw(l.fd)
+    // It asks for no more than there is room for.
+    l.held.reserve(STEP_BYTES)
+    let read = try std.sys.Fs.read_some_max(fd, mut l.held, STEP_BYTES)
+    let _ = std.os.into_raw(move fd)
+    match read {
+        .Err(_) => l.next(false),
+        .Ok(n) => if n > 0 { l.cut() } else {
+            if l.held.len() > 0 { l.line(0, l.held.len()) }
+            l.next(true)
+        },
+    }
+}
+
+/// Lets go of what is open. To be called on one that nobody wants any more.
+pub fn Look.close(mut l: Look) needs { std.os.Libc } {
+    if l.fd >= 0 { std.os.close_quiet(move std.os.from_raw(l.fd)) }
+    l.fd = -1
+}
+
+priv fn Look.next(mut l: Look, is_whole: bool) needs { std.os.Libc } {
+    l.close()
+    let summary = std.mem.replace(mut l.summary, chord.record.Summary {})
+    if is_whole { if chord.record.Summary.done(move summary, l.paths[l.at], l.is_named) is .Some(e) { l.found.push(move e) } }
+    l.held.clear()
+    l.seen = 0
+    l.skips_lf = false
+    l.at += 1
+}
+
+/// Takes the whole lines out of what is held. A line ends with LF, CR or both.
+priv fn Look.cut(mut l: Look) {
+    let start: u64 = 0
+    let len = l.held.len()
+    if l.skips_lf && len > 0 {
+        l.skips_lf = false
+        if l.held.view_of()[0] == '\n' { start = 1 }
+    }
+    let from = std.num.max(l.seen, start)
+    loop {
+        let end = std.bytes.find_byte2(l.held.view_of(), from, len, '\n', '\r')
+        if end >= len { break }
+        l.line(start, end)
+        start = end + 1
+        if l.held.view_of()[end] == '\r' { if start == len { l.skips_lf = true } else if l.held.view_of()[start] == '\n' { start += 1 } }
+        from = start
+    }
+    l.held.consume(start)
+    l.seen = l.held.len()
+}
+
+priv fn Look.line(mut l: Look, from: u64, to: u64) {
+    if l.summary.wants(l.held.view_range(from, to)) { l.summary.line(chord.json.text_of(l.held.view_range(from, to))) }
+}
+
+/// Reads all of them at once, for whoever has nothing else to do meanwhile.
+priv fn looked(move paths: Vec<str>, is_named: bool = false) -> Vec<chord.record.Earlier> needs { std.sys.Fs, std.os.Libc } {
+    let l = Look { paths: move paths, is_named }
+    while !l.is_over() { l.step() }
+    l.found
+}
+
+pub fn read_records(folder: str) -> Vec<chord.record.Earlier> needs { Disk, std.sys.Fs, std.os.Libc } fails { NotRead } { looked(records_in(folder)?) }
+
+/// The records of the agent's session `id`: of the others only the first line is read.
+pub fn records_of(folder: str, id: str) -> Vec<chord.record.Earlier> needs { Disk, std.sys.Fs, std.os.Libc } fails { NotRead } {
+    let own: Vec<str> = []
+    for path in records_in(folder)? { if is_of(path, id) { own.push(path.clone()) } }
+    looked(move own)
+}
+
+priv fn is_of(path: str, id: str) -> bool needs { std.sys.Fs, std.os.Libc } { if header_at(path) is .Some(head) { head.session == id } else { false } }
+
+/// The record whose file has this name, even with no work in it; none where the id is no name of one.
+pub fn record_named(folder: str, id: str) -> Option<chord.record.Earlier> needs { std.sys.Fs, std.os.Libc } {
+    if !chord.record.may_be_name(id) { return .None }
+    let path = std.path.join(folder, "$id.jsonl")
+    if !is_file(path) { return .None }
+    let found = looked([path], true)
+    if found.is_empty() { .None } else { .Some(found[0].clone()) }
+}
+
+/// The session of this agent in this folder that a person used last, not one that another agent started.
+pub fn latest_record(folder: str, agent: str, cwd: str) -> Option<chord.record.Earlier> needs { Disk, std.sys.Fs, std.os.Libc } fails { NotRead } {
+    let times: Vec<(f64, str)> = []
+    for path in records_in(folder)? {
+        let .Some(head) = header_at(path) else { continue }
+        if head.agent != agent || head.cwd != cwd || head.parent.is_some() { continue }
+        // Without a prompt it needs all of the record to tell when, and whether it counts.
+        if last_prompt(path) is .Some(at) { times.push((at, path.clone())) } else { for each in looked([path.clone()]) { times.push((each.used, path.clone())) } }
+    }
+    times.sort_by({ a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { chord.commands.by_units(a.1, b.1) } })
+    // One that has gone meanwhile leaves its place to the next.
+    for (_, path) in times { for each in looked([path.clone()]) { return .Some(each.clone()) } }
+    .None
+}
+
+/// The record's id for the line that says how to open the session again: none where `--resume` would not find it.
+pub fn resumable_id(path: str, agent: str, session: str) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    if !is_file(path) { return .None }
+    let .Some(head) = header_at(path) else { return .None }
+    if head.agent == agent && head.session == session { .Some(chord.record.record_id(path)) } else { .None }
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat(path)).ok() is .Some(st) { st.kind is .File } else { false } }
+
+/// What the first line of a record says.
+fn header_at(path: str) -> Option<chord.record.Header> needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return .None }
+    let held = std.bytes.Bytes.new()
+    let (end, has_failed) = (0u64, false)
+    loop {
+        let from = held.len()
+        let n = std.sys.Fs.read_at(fd, from, std.num.max(HEAD_BYTES, from), mut held) catch { std.sys.IoError { .. } => { has_failed = true; 0u64 } }
+        end = std.bytes.find_byte2(held.view_of(), from, held.len(), '\n', '\r')
+        if n == 0 || end < held.len() { break }
+    }
+    std.os.close_quiet(move fd)
+    if has_failed { .None } else { chord.record.header_of(chord.json.text_of(held.view_range(0, end))) }
+}
+
+/// When the last prompt of a record was sent, looked for from its end.
+priv fn last_prompt(path: str) -> Option<f64> needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return .None }
+    let found = prompt_before(fd)
+    std.os.close_quiet(move fd)
+    found
+}
+
+priv fn prompt_before(fd: std.os.Fd) -> Option<f64> needs { std.sys.Fs } {
+    let to = std.sys.Fs.size(fd) catch { std.sys.IoError { .. } => return .None }
+    let size = TAIL_BYTES
+    while to > 0 {
+        let from = to.saturating_sub(size)
+        let piece = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_at(fd, from, to - from, mut piece) catch { std.sys.IoError { .. } => return .None }
+        if n < to - from { return .None }
+        let end = n
+        for i in 0..n {
+            let at = n - 1 - i
+            let c = piece.view_of()[at]
+            if c != '\n' && c != '\r' { continue }
+            if prompt_in(piece, at + 1, end) is .Some(time) { return .Some(time) }
+            end = at
+        }
+        // The first line of the piece may begin before it: then it is read again, with more.
+        if from == 0 { return prompt_in(piece, 0, end) }
+        if end == n { size *= 2 } else { size = TAIL_BYTES }
+        to = from + end
+    }
+    .None
+}
+
+priv fn prompt_in(piece: std.bytes.Bytes, from: u64, to: u64) -> Option<f64> {
+    if !std.bytes.starts_with(piece.view_range(from, to), "{\"type\":\"prompt\"") { return .None }
+    chord.record.prompt_time(chord.json.text_of(piece.view_range(from, to)))
+}

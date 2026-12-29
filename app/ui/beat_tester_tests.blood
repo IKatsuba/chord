@@ -1,0 +1,48 @@
+namespace chord.ui
+
+priv fn Hand.pulse_agent(mut h: Hand, parent: str, id: str, state: str = "running") {
+    h.tells_in(parent, "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"Work $id\",\"state\":{\"state\":\"$state\"}}")
+}
+
+test "pulse: a group starts lit, keeps its time through a resize and stops with its last member" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pulse_agent("s", "a")
+    h.pass(600)
+    assert h.w.resting.len() == 1
+    h.pulse_agent("s", "b")
+    assert h.shows("Running 2 agents") && h.w.resting.is_empty()
+    h.ends(2)
+    h.pass(499)
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.w.beats.len() == 1 && h.w.resting.is_empty()
+    h.pass(1)
+    assert h.w.resting.len() == 1
+    h.pulse_agent("s", "b", "completed")
+    assert h.shows("1 agent still running") && h.w.resting.len() == 1
+    h.pulse_agent("s", "a", "cancelled")
+    h.pass(5_000)
+    assert !h.shows("still running") && h.w.beats.is_empty() && h.w.wake(h.now()).is_none()
+}
+
+test "pulse: work below two finished parents counts even while folded and behind a request" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.pulse_agent("s", "a")
+    h.pulse_agent("a", "b")
+    h.pulse_agent("b", "c")
+    h.pulse_agent("s", "a", "completed")
+    h.pulse_agent("a", "b", "completed")
+    h.ends(2)
+    h.pass(5_000)
+    assert h.shows("1 agent still running") && h.w.beats.is_empty()
+    h.reads("draft")
+    h.asks(7, "Write report")
+    assert !h.shows("still running") && h.shows("Write report")
+    h.reads(ATTENTION)
+    h.reads("2")
+    assert h.answers() == "7 \"n\"" && h.shows("1 agent still running") && h.draft() == "draft"
+    h.pulse_agent("b", "c", "completed")
+    assert !h.shows("still running") && h.draft() == "draft"
+}

@@ -1,0 +1,475 @@
+/// The window laid out for its size, and drawn. All of it goes through `cellkit.Rows`, which counts cells as
+/// the Dart app does.
+namespace chord.ui
+
+/// What the working line says, and in how many ms its time is next another.
+struct Busy { label: str, detail: str, next: u64 }
+
+/// What goes on, while a turn runs or a request is shown.
+fn Window.busy(w: Window, now: chord.session.Now) -> Option<Busy> {
+    let .Some(s) = w.app.sessions.get_view(w.here()) else { return .None }
+    let (began, is_cancelling): (Option<u64>, bool) = match s.transcript.turn {
+        .Idle => (.None, false),
+        .Running { since, .. } => (.Some(since), false),
+        .Cancelling { since, .. } => (.Some(since), true),
+    }
+    let asked = w.asked()
+    if began is .None && asked is .None { return .None }
+    let is_input = if asked is .Some(i) { is_in_place(s.waits[i]) } else { false }
+    let is_plan = if asked is .Some(i) { s.waits[i].of is .Plan { .. } } else { false }
+    let since = if asked is .Some(i) && !is_cancelling && !is_plan { if is_input { s.waits[i].since.ms } else { s.waiting_since } } else { began ?? now.ms }
+    let next = 1000 - now.ms.saturating_sub(since) % 1000
+    let took = chord.words.elapsed(now.ms.saturating_sub(since))
+    if is_cancelling { return .Some(Busy { label: "Interrupting…", detail: move took, next }) }
+    if asked is .Some(i) {
+        let label = if is_input { "Waiting for your input…" } else if is_plan { "Waiting for your answer to the plan…" } else if s.waits[i].save.is_some() { "Waiting for you…" } else { "Waiting for permission…" }
+        let .Some(deadline) = s.waits[i].deadline_at else { return .Some(Busy { label, detail: move took, next }) }
+        let at = now.ms.saturating_sub(s.waits[i].since.ms)
+        let left = deadline - now.wall.to_f64()
+        // No time agents give is longer than this; a cast of one that is would trap.
+        let ms: u64 = if left > 0.0 { std.num.min(left, 1.0e15).to_u64() } else { 0 }
+        return .Some(Busy { label, detail: "${chord.words.elapsed(at)} · denied in ${chord.words.elapsed(ms)}", next: std.num.min(1000 - at % 1000, if ms > 0 { ms % 1000 + 1 } else { 1000 }) })
+    }
+    .Some(Busy { label: if s.transcript.is_compacting() { "Compacting conversation…" } else { "Working…" }, detail: if w.keys.interrupt.is_empty() { move took } else { "$took · ${w.keys.interrupt} to interrupt" }, next })
+}
+
+/// How long one of the three marks before the working line is lit; after the last none is, for as long.
+const MARK_MS: u64 = 140
+
+/// The marks, as they stand so long after the line came.
+priv fn marks(mut r: cellkit.Rows, since: u64, look: Look) { for i in 0..3 { r.furniture("›", if i == since / MARK_MS % 4 { look.lit } else { look.unlit }) } }
+
+/// The working line, so long after it came.
+fn working_row(label: str, detail: str, since: u64, look: Look) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.row()
+    marks(mut r, since, look)
+    r.furniture(" ")
+    r.furniture(label, look.accent)
+    r.furniture(" ")
+    r.furniture("($detail)", look.dim)
+    r
+}
+
+/// Lays the window out: it changes only what a size, the time and what there is to show decide.
+pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
+    if w.look.is_none() { return }
+    w.end_left()
+    w.plates.clear()
+    w.frames.clear()
+    if w.cols != cols || w.rows != rows {
+        w.rank_picker()
+        w.clear_selection()
+    }
+    w.is_stale = false
+    w.cols = cols
+    w.rows = rows
+    let asked = w.asked()
+    let id = if asked is .Some(i) { w.app.sessions[w.here()].waits[i].id } else { 0 }
+    if id != w.ask_id { w.turn_to(id) }
+    w.keep_forms()
+    let is_away = w.is_elsewhere()
+    let is_listing = w.has_list_keys()
+    let is_held = if asked is .Some(i) { !w.gives_keys(i) } else { false }
+    let grip = Grip { is_held, is_away }
+    w.has_prompt = !(if asked is .Some(i) { !is_held && is_in_place(w.app.sessions[w.here()].waits[i]) } else { false })
+    // Its keys are its own from here on, wherever the window's edge cuts it.
+    w.drawn = if grip.is_here() { id } else { 0 }
+    if grip.is_here() && asked is .Some(i) { if w.app.sessions[w.here()].waits[i].place is .InTurn { .. } { w.kept = if is_task_input(w.app.sessions[w.here()].waits[i]) { id } else { 0 } } }
+    w.dress()
+    let look = w.look.clone() ?? Look {}
+    let inside = cols.saturating_sub(2)
+
+    // From the draft up it is known how much each part takes.
+    let most = std.num.clamp(rows / 3, 3, 10)
+    // As in the Dart app, which counts the draft's rows in one cell at the least before it lays it out: a window too narrow for
+    // the draft moves its view by that.
+    let counted = if cols <= 6 && w.search.is_none() { w.draft.fit(1, most) } else { 0 }
+    let shown = if std.mem.replace(mut w.search, .None) is .Some(was) {
+        let s = was
+        let height = s.box.fit(cols.saturating_sub(6), most)
+        w.search = .Some(move s)
+        height
+    } else { w.draft.fit(cols.saturating_sub(6), most) }
+    // With its edges and the blank row over it.
+    let prompt = if w.has_prompt { shown + 3 } else { 0 }
+    let queue = queue_rows(w.app.sessions[w.here()].queue, look, inside, list_limit(rows))
+    let busy = w.busy(now)
+    if busy.is_none() { w.busy_from = .None } else if w.busy_from is .None { w.busy_from = .Some(now.ms) }
+    let plan = checklist(w.app.sessions[w.here()].transcript.plan, busy.is_some(), look, cols.saturating_sub(2), rows)
+    w.gather_running(now)
+    w.fit_background(look, now)
+    let view_rows = if w.background is .Some(b) { b.height } else { 0 }
+    let running = running_rows(w.running, is_listing && w.lights_running(), look, cols.saturating_sub(4))
+    let fixed = (if busy.is_some() { 2 } else { 0 }) + plan.len() + queue.len() + prompt + 1 + running.len() + view_rows
+    let was = std.mem.replace(mut w.ask, Ask {})
+    let all = w.members(now)
+    let shares = Room {}
+    // How it is drawn takes no part in how wide it is.
+    let list_cells = cols.saturating_sub(4)
+    if all.is_empty() { w.ask = w.box(move was, asked, grip, look, rows.saturating_sub(fixed), now) } else {
+        // First as it is with all the room it wants, as the list and it give way by their heights.
+        w.ask = w.box(move was, asked, grip, look, std.u64.MAX, now)
+        let need: Option<Need> = if asked is .Some(i) { .Some(w.need(i, is_held)) } else { .None }
+        // Counted as without the keys, which move no row of what stands over the list.
+        shares = room_of(rows, fixed, list_height(all, list_limit(rows), list_cells), list_height(all, 1, list_cells), need)
+        if need is .Some(n) { if shares.box < n.whole { w.ask = w.box(std.mem.replace(mut w.ask, Ask {}), asked, grip, look, shares.box, now) } }
+    }
+    w.list_limit = std.num.max(shares.limit, 1)
+    if id != 0 { w.ask_top = w.ask.band.top }
+
+    let view = rows.saturating_sub(fixed + w.ask.height() + shares.list)
+    // The hint may take a row more of the transcript, never one less, so this ends.
+    let is_tall = w.is_taller(asked, view, look, inside)
+    if is_tall != w.is_tall {
+        w.is_tall = is_tall
+        return w.fit(cols, rows, now)
+    }
+    let changes = w.app.sessions[w.here()].transcript.heard_changes()
+    if changes != w.seen_changes { w.news() }
+    w.seen_changes = changes
+    if w.app.sessions[w.here()].takes_prompts() { w.heading.learn(w.app.sessions[w.here()], now.wall) }
+    w.introduce(now)
+    w.area = ui.tokens.Area.new(1, 0, inside.to_u16(), view.to_u16())
+    // It also gives a layer over the transcript as many rows fewer.
+    w.notice_room = view.saturating_sub(counted.saturating_sub(shown))
+    let y = view
+    if busy is .Some(line) {
+        w.plate(working_row(line.label, line.detail, now.ms.saturating_sub(w.busy_from ?? now.ms), look), 1, y + 1, inside)
+        y += 2
+    }
+    let planned = plan.len()
+    w.plate(move plan, 2, y, cols.saturating_sub(2), PLAN)
+    y += planned
+    let queued = queue.len()
+    w.plate(move queue, 1, y, inside)
+    y += queued
+    w.ask_y = y
+    y += w.ask.height()
+    if w.background.take() is .Some(was) {
+        let b = was
+        b.y = y
+        w.background = .Some(move b)
+    }
+    y += view_rows
+    let above = y
+    w.draft_y = y + 2
+    if w.has_prompt {
+        w.frames.push((y + 1, shown + 2))
+        let (edge, named) = w.edge(look)
+        if named is .Some(name) { w.plate(named_top(name, cols, edge, w.run_name(), look), 0, y + 1, cols) }
+        w.plate(gutter(if w.search is .Some(s) { s.box.beyond() } else { w.draft.beyond() }, shown, look, w.shows_bash()), 2, y + 2, 1)
+    }
+    w.caret = .None
+    w.above = above
+    w.draft_rows = if w.has_prompt { shown } else { 0 }
+    // With what is selected goes what stands below the transcript, as it is now.
+    if w.transcript.is_any() || w.transcript.is_held() { w.transcript.surround(w.outside(), w.covers()) }
+    let items = Items.of(w.app.sessions[w.here()], w.said, w.heading, w.is_open, w.tints(), w.rows < LOW)
+    items.lay(mut w.transcript, w.app.sessions[w.here()], w.said, w.heading, w.keys, w.bases, look, w.dress_number(), inside, view)
+    if w.arrive(items, look, inside) { items.lay(mut w.transcript, w.app.sessions[w.here()], w.said, w.heading, w.keys, w.bases, look, w.dress_number(), inside, view) }
+    w.beat(now.ms)
+    w.follow_pick()
+    if !w.transcript.is_any() && !w.transcript.is_held() { w.clear_selection() }
+    w.drop_drafts()
+    let hidden = w.transcript.hidden()
+    // One that a held button alone keeps from following has nothing to count.
+    w.has_rule = !w.transcript.follows() && view > 0 && !(w.transcript.is_held() && hidden.below == 0)
+    if w.transcript.follows() { w.has_news = false } else if w.has_rule { w.plate(below_rule(hidden, w.has_news, w.keys.bottom, look, inside), 1, view - 1, inside) }
+    w.plate_search(look)
+    w.time_teams(now)
+    let picker = w.fit_picker()
+    w.picker_rows = picker.height
+    if w.seek is .Some(seek) {
+        let next = seek.clone()
+        next.list.fit(cellkit.palette_box(cols, rows))
+        w.seek = .Some(move next)
+    } else if (asked.is_none() || is_held) && !is_away && w.search.is_none() && !w.is_picking() && w.held.keys.is_empty() && shown > 0 {
+        let (x, row) = w.draft.caret_cell()
+        // Before a character of no width that ends a full row it would stand beside the draft: there it is not drawn.
+        if x + 6 < cols { w.caret = .Some((4 + x, y + 2 + row)) }
+    } else if w.answering().is_some() && w.held.keys.is_empty() {
+        if w.ask.caret is .Some((x, row)) { if x < w.ask.width && w.ask_y + 2 + w.ask.title.len() + row < rows { w.caret = .Some((2 + x, w.ask_y + 2 + w.ask.title.len() + row)) } }
+    }
+    w.fit_offers()
+    w.look_for_files(now)
+    w.fit_files()
+    y += prompt
+    w.plate_status(asked, is_held, look, y, cols.saturating_sub(4), now)
+    if !all.is_empty() {
+        let members = team_rows(all, list_cells, shares.limit)
+        let listing = table(members, list_cells)
+        w.plate(listing.rows_of(listing.sight(members, shares.limit, list_cells, is_listing && !w.lights_running(), w.reading), members, look, list_cells), 2, y + 1, list_cells)
+    }
+    if running.len() > 0 { w.plate(move running, 2, y + 1 + shares.list, list_cells) }
+    let top = above.saturating_sub(picker.height)
+    w.over_palette = w.plates.len()
+    for each in picker.plates { w.plates.push(Plate { y: top + each.y, ..each.clone() }) }
+    if w.is_help && !w.has_notice() {
+        // Over all that stands above the prompt, so it is drawn last.
+        let (panel, r) = Panel.of(w.keys.shortcuts, look, cols, rows, above, w.help_top)
+        w.help_top = panel.band.top
+        let from = panel.y
+        w.panel = panel
+        w.plate(r, 0, from, cols)
+    }
+    w.end_splash()
+    w.clear(now.ms)
+    if w.is_splash { w.lay_splash(cols, rows, now) }
+    if w.transcript.is_any() || w.transcript.is_held() || w.pressed.is_some() { w.transcript.surround(w.outside(), w.covers()) }
+    if w.pressed is .Some(p) { if !w.is_on(p) { w.pressed = .None } }
+}
+
+/// Lays out the box of the request in front in `room` rows, or what it takes at the least.
+priv fn Window.box(mut w: Window, move was: Ask, asked: Option<u64>, grip: Grip, look: Look, room: u64, now: chord.session.Now) -> Ask {
+    let .Some(i) = asked else { return Ask {} }
+    let here = w.here()
+    let id = w.app.sessions[here].waits[i].id
+    let width = std.num.max(w.cols.saturating_sub(4), 1)
+    if w.answers_of(id) is .Some(at) { return Ask.of_questions(w.asker(i), w.app.sessions[here].waits[i], mut w.replies[at], look, width, w.rows, room, grip, w.keys, now.ms) }
+    if w.form_of(id) is .Some(at) { return Ask.of_form(w.asker(i), w.app.sessions[here].waits[i], w.forms[at].form, look, width, w.rows, room, grip, w.keys) }
+    if plan_in(w.app.sessions[here], asked) is .Some(plan) {
+        let n = w.plan_note.take() ?? PlanNote { wait: id }
+        let q = Ask.of_plan(w.app.sessions[here].spec.agent, id, plan, mut n, look, width, w.rows, room, w.chosen, grip, w.keys)
+        w.plan_note = .Some(move n)
+        return q
+    }
+    Ask.of(move was, w.asker(i), w.app.sessions[here].waits[i], w.bases, look, w.cols, w.rows, room, w.ask_top, w.chosen, grip, w.keys, w.is_tall)
+}
+
+/// Whether the change that chord asks about takes more rows than the transcript shows: its end alone is in sight then.
+priv fn Window.is_taller(w: Window, asked: Option<u64>, view: u64, look: Look, width: u64) -> bool {
+    let .Some(i) = asked else { return false }
+    let s = w.app.sessions[w.here()]
+    let .Some(save) = s.waits[i].save else { return false }
+    for each in s.transcript.entries {
+        let .Tool { call } = each.body else { continue }
+        let .Some(served) = call.served else { continue }
+        if !served.is_pending || served.asked != .Some(save.asked.clone()) { continue }
+        // A proposed team is measured as it is shown, a setting shut, as in the Dart app. The blank row over it is none of its own.
+        let is_open = w.is_open && chord.teams.Proposed.of(served) is .Some(_)
+        return tool_rows(call, .Live, w.bases, look, width, Detail { is_open, server: if s.given.own is .Some((name, _)) { name.clone() } else { "" } }, s.spec.agent).len() > view + 1
+    }
+    false
+}
+
+/// What that box takes, as it is laid out with all the room it wants.
+priv fn Window.need(w: Window, i: u64, is_held: bool) -> Need {
+    let wait = w.app.sessions[w.here()].waits[i]
+    let whole = w.ask.height()
+    if wait.of is .Plan { .. } { return Need { least: whole + 1 - (if w.plan_note is .Some(n) { n.band.height() } else { 1 }), whole, gives: .WithList } }
+    if !is_in_place(wait) { return Need { least: whole - w.ask.band.height(), whole, gives: .AfterList } }
+    if !is_held { return Need { least: whole, whole, gives: .Never } }
+    // A heading of more rows than one is one, and questions keep the row of a hint that no key is bound to, as in the Dart app.
+    whole -= w.ask.title.len() - 1
+    let least = AROUND + 1
+    if hint_of(wait, false, w.keys).is_empty() {
+        if w.answers_of(wait.id).is_some() {
+            whole += 1
+            least -= 1
+        } else if w.form_of(wait.id).is_some() { least -= 2 }
+    }
+    Need { least, whole, gives: .WithList }
+}
+
+/// How many lines the list takes of `limit` in `width` cells, without the keys.
+pub fn list_height(all: [Member], limit: u64, width: u64) -> u64 {
+    let members = team_rows(all, width, limit)
+    table(members, width).sight(members, limit, width, false).height()
+}
+
+/// The rows of the list: main and those beside it, none of a team folded; none while there is no other.
+fn Window.members(mut w: Window, now: chord.session.Now) -> Vec<Member> {
+    let out: Vec<Member> = []
+    let count = w.app.teller.roster.agents.len()
+    if count < 2 {
+        if !w.shows_background() { w.counts_from = .None }
+        return out
+    }
+    let at = w.counted(now)
+    for i in 0..count {
+        let each = w.app.teller.roster.agents[i]
+        let s = w.app.sessions[w.app.place(each.key)]
+        let m = Member { key: each.key, name: "main", runtime: s.spec.agent.clone(), model: s.model.clone() ?? "", effort: s.effort.clone() ?? "", is_picked: each.key == w.key, state: Toned { text: "", tone: .Dim } }
+        if each.child is .Some(child) {
+            m.name = each.name.clone()
+            m.runtime = if child.forked_from.is_some() { "fork · ${child.runtime}" } else if child.is_lead() { "team · ${child.runtime}" } else { child.runtime.clone() }
+            m.team = if child.is_lead() { .Some(each.key) } else { w.app.teller.roster.key_of_lead(child) }
+            m.colour = .Some(child.colour)
+            if m.model.is_empty() { m.model = child.model.clone() ?? "" }
+        }
+        m.tell(each.standing, s.phase is .Failed { .. }, at.ms)
+        if each.is_closed {
+            m.state = Toned { text: "■ closed", tone: .Dim }
+            m.is_timed = false
+            m.is_closed = true
+        }
+        out.push(move m)
+    }
+    if !out.any({ m => m.is_timed }) && w.key == w.app.teller.roster.main_key() && !w.shows_background() { w.counts_from = .None }
+    out
+}
+
+/// The time that the list, the first row of an agent beside main and the view of the background go by: a second passes in all their rows at once.
+fn Window.counted(mut w: Window, now: chord.session.Now) -> chord.session.Now {
+    let from = w.counts_from ?? now.ms
+    w.counts_from = .Some(from)
+    let since = now.ms.saturating_sub(from) % 1000
+    chord.session.Now { ms: now.ms - since, wall: now.wall.saturating_sub(since) }
+}
+
+/// Has the first row say who the agent in front is, where it is not main.
+priv fn Window.introduce(mut w: Window, now: chord.session.Now) {
+    let .Some(at) = w.app.teller.roster.at(w.key) else { return }
+    if w.app.teller.roster.agents[at].child.is_none() { return }
+    let ms = w.counted(now)
+    let each = w.app.teller.roster.agents[at]
+    let .Some(child) = each.child else { return }
+    let line = ChildLine.of(each.name, child, w.run_name(), w.app.sessions[w.here()].model ?? child.model ?? "", ms.wall.saturating_sub(child.opened_at))
+    w.heading.introduce(.Some(move line))
+}
+
+/// How long the mark of what runs is lit, and then dim.
+const BEAT_MS: u64 = 500
+
+/// Tells which marks are dim. Each has a time of its own, from when a row of its entry came into sight.
+priv fn Window.beat(mut w: Window, now: u64) {
+    let was = std.mem.replace(mut w.beats, [])
+    let all = w.transcript.beats()
+    if w.background is .Some(b) { all.append_cloned(b.beats()) }
+    for (of, is_seen) in all {
+        let since = now
+        for each in was { if each.0 == of { since = each.1 } }
+        w.beats.push((of.clone(), since, is_seen))
+    }
+    w.resting = [each.0.clone() for each in w.beats if now.saturating_sub(each.1) / BEAT_MS % 2 == 1]
+}
+
+/// Puts the splash in the place of all that is laid out.
+priv fn Window.lay_splash(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
+    let .Some(s) = w.app.sessions.get_view(w.here()) else { return }
+    let from = w.splash_from ?? now.ms
+    w.splash_from = .Some(from)
+    w.plates = splash_plates(s.spec.agent, now.ms.saturating_sub(from), if w.armed_until > now.ms { ARMED } else { "" }, cols, rows)
+    w.caret = .None
+}
+
+/// The last row: what a held sequence goes on to, or the status line.
+priv fn Window.plate_status(mut w: Window, asked: Option<u64>, is_held: bool, look: Look, y: u64, width: u64, now: chord.session.Now) {
+    if !w.held.keys.is_empty() && w.armed_until <= now.ms {
+        let at = w.moment(w.heard_by())
+        // Begun on a request that has gone, nothing may end it any more: then the line says nothing of it.
+        if w.keys.goes_on(w.held.keys, at) { return w.plate(leader_row(w.held.keys, w.keys.following(w.held.keys, at), look, width), 2, y, width) }
+    }
+    if w.picked is .Some(p) && w.armed_until <= now.ms && !(w.app.sessions[w.here()].phase is .Closing | .Closed) { return w.plate(w.keys.pick_row(Moment { has_notice: false, picking: .None, ..w.moment(w.heard_by()) }, p.is_shell, width), 2, y, width) }
+    // What is said of a copy stands alone, but for a word that is more pressing.
+    if w.copied is .Some(c) && !c.is_beside && w.armed_until <= now.ms && w.editor_failed.is_empty() && w.paste_failed.is_empty() && w.keys_failed.is_empty() && w.steer_until <= now.ms && w.held_until <= now.ms { return w.plate(copied_row(c, look, width), 2, y, width) }
+    let row = w.status(asked, is_held, look, width, now).row(look, width)
+    let at = width - row.right_cells
+    let right_cells = row.right_cells
+    w.plate(move row.left, 2, y, at)
+    w.plate(move row.right, 2 + at, y, right_cells)
+}
+
+priv fn copied_row(c: Copied, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.label(cellkit.Styled.of(c.text, if c.is_wrong { look.error } else { tui.Style {} }), width, .{}, .{}, .{ wrap: .None })
+    r
+}
+
+/// Puts all the rows of `r` on the screen.
+fn Window.plate(mut w: Window, move r: cellkit.Rows, x: u64, y: u64, width: u64, id: u64 = 0) {
+    let height = r.len()
+    w.plates.push(Plate { id, rows: move r, x, y, from: 0, height, width })
+}
+
+/// What stands before the draft's rows: where it begins, or an arrow where more of it is out of sight.
+fn gutter(beyond: (u64, u64), shown: u64, look: Look, is_bash: bool) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    for i in 0..shown {
+        r.row()
+        if i == 0 {
+            if beyond.0 == 0 { if is_bash { r.furniture("!", look.bash) } else { r.furniture("›") } } else { r.furniture("↑", look.dim) }
+        } else if i + 1 == shown && beyond.1 > 0 { r.furniture("↓", look.dim) }
+    }
+    r
+}
+
+/// What waits for the turn to end, oldest first.
+priv fn queue_rows(all: Vec<chord.session.Queued>, look: Look, width: u64, limit: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    let queue = [each.clone() for each in all if !(each.stand is .Unseen)]
+    let shown = if queue.len() > limit { limit - 1 } else { queue.len() }
+    let flow = cellkit.Flow { wrap: .None, cut: .Middle, dots: look.dim }
+    for i in 0..shown {
+        let text = queue[i].prompt.text.clone()
+        let lead = "› ${match queue[i].stand {
+            .Next | .Taken | .Unseen => "",
+            .AfterAnswer | .Held { is_for_answer: true } => "after your answer: ",
+            .Held { is_for_answer: false } => "after the running calls: ",
+            .Into => "into the running turn: ",
+        }}"
+        if (try text.find("\n")).ok() is .Some(end) { text = "${text[..end]} …" }
+        // A message says whose it is and why it waits, whole: only its text is cut.
+        if queue[i].prompt.from is .Some(from) {
+            let why = match queue[i].stand {
+                .AfterAnswer | .Held { is_for_answer: true } => " · after your answer",
+                .Held { is_for_answer: false } => " · after the running calls",
+                .Next | .Taken | .Into | .Unseen => "",
+            }
+            lead = "← from ${chord.json.plain(from.shown())}${chord.json.plain(from.rest())}$why: "
+        }
+        r.text(coloured(text, look.dim), width, cellkit.Styled.of(lead, look.dim), .{}, flow)
+    }
+    if shown < queue.len() { r.text(cellkit.Styled.of("… +${queue.len() - shown} more", look.dim), width, cellkit.Styled.of("› ", look.dim), .{}, flow) }
+    r
+}
+
+/// The rule over the transcript's last row, while there is more below.
+priv fn below_rule(hidden: cellkit.Hidden, has_news: bool, key: str, look: Look, width: u64) -> cellkit.Rows {
+    // With the row that it covers.
+    let below = hidden.below + 1
+    let count = "${if hidden.about { "~" } else { "" }}$below ${if below == 1 { "line" } else { "lines" }} below"
+    let news = if has_news { "↓ new output" } else { "" }
+    let words = if has_news { " · $count" } else { "↓ $count" }
+    let whole = if key.is_empty() { "$words " } else { "$words · $key to jump to the bottom " }
+    let taken = 3 + cells.across(news)
+    let s = cellkit.Styled.of("── ", look.dim)
+    s.push(news, bold(look.accent))
+    s.push(ruled(if taken + cells.across(whole) < width { whole } else { "$words " }, width.saturating_sub(taken)), look.dim)
+    one_row(s, width)
+}
+
+/// Draws what `fit` laid out.
+pub fn Window.paint(w: Window, mut g: terminal.Grid) {
+    let .Some(look) = w.look else { return }
+    if !w.is_splash {
+        w.transcript.paint(mut g, w.area, look.selection, if w.picked is .Some(p) { .Some(cellkit.Lit { of: p.of, style: look.accent }) } else { .None }, cellkit.Rest { of: w.resting.clone(), style: look.dim })
+        w.ask.paint(mut g, w.ask_y, look, w.transcript)
+        for (y, height) in w.frames { frame(mut g, y, height, w.edge(look).0) }
+        w.paint_background(mut g, look)
+    }
+    let is_over = w.seek.is_some() && w.has_notice()
+    w.paint_plates(mut g, look, 0, if is_over { w.over_palette } else { w.plates.len() })
+    if w.is_splash { return }
+    if w.files_rows() is .Some((top, _)) { w.hits.paint(mut g, 0, top, w.cols, w.files.found, look.dim, look.permission) { i => w.name_look(i, look) } } else if w.is_completing() { w.offers.paint(mut g, 0, w.above - w.offers.height() - 1, w.cols, if w.lead.is_empty() { "/" } else { "" }, look.dim, look.permission) }
+    if !w.has_prompt {} else if w.search is .Some(s) { s.paint(mut g, 4, w.draft_y) } else if w.transcript.is_any() {
+        let r = w.draft.rows()
+        let from = w.draft.beyond().0
+        for i in 0..w.draft.height() { r.paint(mut g, from + i, 4, w.draft_y + i, w.cols.saturating_sub(6), w.transcript.pick(DRAFT, r, from + i, look.selection)) }
+    } else { w.draft.paint(mut g, 4, w.draft_y, .{}, look.selection) }
+    if w.caret is .Some(at) { if at.0 < g.cols && at.1 < g.rows { terminal.set_cursor(mut g, at.0, at.1, true) } }
+    w.paint_palette(mut g, look)
+    // The notice does not wait for it, and covers it but for its last row.
+    if is_over { w.paint_plates(mut g, look, w.over_palette, w.plates.len()) }
+}
+
+priv fn Window.paint_plates(w: Window, mut g: terminal.Grid, look: Look, from: u64, to: u64) {
+    for i in from..to {
+        let p = w.plates[i]
+        if p.y >= g.rows { continue }
+        // Nothing of what a plate covers shows through, not the tint of a diff's row either.
+        terminal.fill_rect(mut g, terminal.rect(p.x, p.y, p.width, p.height), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+        for y in 0..p.height { p.rows.paint(mut g, p.from + y, p.x, p.y + y, p.width, if p.id == 0 { cellkit.Pick {} } else { w.transcript.pick(p.id, p.rows, p.from + y, look.selection) }) }
+    }
+}

@@ -1,0 +1,107 @@
+namespace chord.cases
+
+/// What each past is replayed to: what happened in it, the transcript that leaves and, of one an agent told, the lines that a
+/// new record begins with.
+fn replay(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let given = doc.root()
+        if given.get("record") is .Some(record) {
+            let reading = chord.record.Reading.new()
+            try {
+                for each in (record.as_str() ?? "").split("\n") { reading.line(each)? }
+                tell_past(mut out, reading.done())
+            } catch {
+                chord.record.OtherVersion { version } => out.push(" version $version\n"),
+            }
+        } else if given.get("told") is .Some(all) {
+            let told: Vec<chord.record.Told> = []
+            let it = all.elems()
+            while it.next(all) is .Some(each) {
+                let subagent: Option<str> = if each.get("subagent") is .Some(id) { id.as_str() } else { .None }
+                if each.get("update") is .Some(update) { told.push(chord.record.Told { update: chord.json.written(update), subagent: move subagent }) }
+            }
+            let past = chord.record.past_told(told, if given.get("at") is .Some(at) { at.as_u64() ?? 0 } else { 0 })
+            tell_past(mut out, past)
+            for each in past.lines() { out.push(" line ${as_json(each)}\n") }
+        }
+    }
+    chord.json.plain(out)
+}
+
+/// As JSON, whatever spelling the agent had.
+priv fn as_json(text: str) -> str {
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return "bad $text" }
+    chord.json.whole(doc.root())
+}
+
+priv fn tell_past(mut out: str, past: chord.record.Past) {
+    out.push(" past ${past.has_lines} partial ${past.is_partial}\n title ${nullable(past.title)}\n pending ${nullable(past.pending_title)}\n")
+    if past.has_lines {
+        // What the enricher learns the session by.
+        let kinds: Vec<str> = []
+        for action in past.actions { if action is .Update { update, subagent: .None, .. } { kinds.push(update_kind(update)) } }
+        out.push(" learnt ${std.text.join(kinds, " ")}\n")
+    }
+    for action in past.actions {
+        let said = match action {
+            .Prompt { turn, prompt, at, into, team } => "prompt [${chord.json.encoded(turn)},${chord.json.encoded(prompt.drawn())},${at.shown()},${nullable(into)}${if prompt.from is .Some(from) { ",${from.json()}" } else { "" }}]${if team is .Some(part) { " team [${chord.json.encoded(part.team)},${nullable(part.member)},${chord.json.encoded(part.text)}]" } else { "" }}",
+            .Shell { turn, run } => "shell [${chord.json.encoded(turn)},${chord.json.encoded(run.command)}]",
+            .Update { turn, update, at, subagent, is_unasked, is_remote, is_drawn } => {
+                if !is_drawn { continue }
+                "update [${chord.json.encoded(turn)},${as_json(update)},${when(at)},${nullable(subagent)},$is_unasked,$is_remote]"
+            },
+            .Cancel { turn, at } => "cancel [${chord.json.encoded(turn)},${at.shown()}]",
+            .SelfStarted { turn, from } => "self_started ${chord.json.encoded(turn)}${if from is .Some(its) { its.json() } else { "" }}",
+            .Stopping { subagent, is_stopping } => "stopping [${chord.json.encoded(subagent)},$is_stopping]",
+            .Disconnected { turn, at } => "disconnected [${chord.json.encoded(turn)},${when(at)}]",
+            .Asked { turn, id, subagent, is_between, input } => "asked [${chord.json.encoded(turn)},${chord.json.encoded(id)},${nullable(subagent)},$is_between,${nullable(input.asker)}]",
+            .Answered { turn, id, .. } => "settled [${chord.json.encoded(turn)},${chord.json.encoded(id)}]",
+            .PlanAsked { id, plan } => "plan_asked [${chord.json.encoded(id)},${chord.json.encoded(plan.call)}]",
+            .PlanAnswered { id, answer } => "plan_answered [${chord.json.encoded(id)},${as_json(answer.json())}]",
+            .Forked { turn, from, at, .. } => "forked [${chord.json.encoded(turn)},${chord.json.encoded(from)},${at.shown()}]",
+            .Served { turn, call, subagent } => "served [${chord.json.encoded(turn)},${call.json()}${if subagent is .Some(id) { ",${chord.json.encoded(id)}" } else { "" }}]",
+            .MonitorsLeft { turn, monitors } => "monitors_left [${chord.json.encoded(turn)},${std.text.join(["[${chord.json.encoded(each.id)},${chord.json.encoded(each.description)}]" for each in monitors], ",")}]",
+            .LeftOpen { turn, agents } => "left_open [${chord.json.encoded(turn)},${std.text.join(["[${chord.json.encoded(each.name)},${chord.json.encoded(each.agent)}${if each.team is .Some(team) { ",${chord.json.encoded(team)},${each.agents}" } else { "" }}]" for each in agents], ",")}]",
+            .Spent { figures } => figures_said(figures),
+            .Result { turn, result } => match result {
+                .Answered { is_cancelled, reason } => "answered [${chord.json.encoded(turn)},${chord.json.encoded(reason)},\"${if is_cancelled { "cancelled" } else { "completed" }}\"]",
+                .Failed { message, code, sign_in } => "failed [${chord.json.encoded(turn)},${chord.json.encoded(message)},${whole_or_null(code)}]${shown_signs("fake", chord.account.SignIn.read(sign_in))}",
+            },
+        }
+        out.push(" $said\n")
+    }
+    let t = past.transcript()
+    for i in 0..t.entries.len() { out.push("  $i ${shown_entry(t.entries[i])}\n") }
+    for part in shown_parts(t) { out.push("  $part\n") }
+}
+
+/// All that a line of usage was read as.
+priv fn figures_said(f: chord.session.Figures) -> str {
+    let more = ""
+    if f.is_total { more.push(",\"total\":true") }
+    if f.model is .Some(model) { more.push(",\"model\":${chord.json.encoded(model)}") }
+    if f.cost.cost is .Some(cost) { more.push(",\"cost\":{\"amount\":${cost.amount.shown()},\"currency\":${chord.json.encoded(cost.currency)}}${if cost.is_estimated { ",\"estimated\":true" } else { "" }}") }
+    if f.cost.is_uncounted { more.push(",\"uncounted\":true") }
+    "usage {\"turnId\":${chord.json.encoded(f.turn)},\"usage\":${chord.session.written_tokens(f.tokens)}$more}"
+}
+
+priv fn when(at: Option<chord.json.Number>) -> str { if at is .Some(n) { n.shown() } else { "null" } }
+
+priv fn whole_or_null(code: Option<str>) -> str {
+    let number: Option<i64> = if code is .Some(c) { try std.num.parse_i64(c) } else { .None }
+    if number is .Some(n) { "$n" } else { "null" }
+}
+
+priv fn update_kind(update: str) -> str {
+    let doc = chord.json.read(update) catch { std.json.Bad { .. } => return "bad" }
+    word(doc.root(), "sessionUpdate")
+}
+
+test "records that are opened again" {
+    provide { std.sys.SystemFs } { check_answers("replay", replay(cases_of("replay")?)?)? }
+}

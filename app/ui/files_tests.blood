@@ -1,0 +1,113 @@
+/// The list of files by hand: what the finder is asked and when, and what a slow one leaves to the person.
+namespace chord.ui
+
+/// What the finder was asked since the last time.
+priv fn Hand.asks_finder(mut h: Hand) -> Vec<chord.host.ToFinder> { std.mem.replace(mut h.w.app.finds, []) }
+
+/// Types `text`, which begins a mention, and ends the walk with these files; the list's number.
+priv fn Hand.lists(mut h: Hand, text: str, files: Vec<str>) -> u64 {
+    h.reads(text)
+    for each in h.asks_finder() {
+        if each is .List { id, .. } {
+            let _ = h.hears([.Listed { id, files: files.clone() }])
+            return id
+        }
+    }
+    0
+}
+
+priv fn number_of(asked: Vec<chord.host.ToFinder>) -> u64 {
+    let last: u64 = 0
+    for each in asked { if each is .Match { number, .. } { last = number } }
+    last
+}
+
+test "files: a walk that nobody wants any more is ended, by the mention that goes, by the palette, by Esc" {
+    for gone in ["\u{10}", "\u{7f}", " ", "$CTRL_C", "\u{1b}[D"] {
+        let h = hand(80, 24)
+        h.reads("@")
+        let asked = h.asks_finder()
+        assert asked.len() == 1
+        let .List { id, cwd } = asked[0].clone() else { return assert false }
+        assert cwd == WORK
+        h.reads(gone)
+        let then = h.asks_finder()
+        assert then.len() == 1 && (if then[0] is .Forget { id: ended } { ended == id } else { false })
+    }
+    // Esc puts away the list that there is, and ends the walk for the next; without a list it is no key of the walk's.
+    let g = hand(80, 24)
+    let _ = g.lists("@", ["a.txt"])
+    g.reads(ESC)
+    g.reads("a")
+    assert g.shows("a.txt") && g.asks_finder().any({ each => each is .List { .. } })
+    g.reads(ESC)
+    let then = g.asks_finder()
+    assert !g.shows("a.txt") && then.len() == 1 && then[0] is .Forget { .. }
+    let h = hand(80, 24)
+    h.reads("!@")
+    assert h.w.is_bash && h.asks_finder().is_empty()
+}
+
+test "files: while the walk goes on the keys are the draft's, and what is typed is drawn" {
+    let h = hand(80, 24)
+    h.reads("@ma")
+    assert h.draft() == "@ma" && h.shows("@ma") && !h.w.is_finding()
+    h.reads("\r")
+    // The prompt has its own walk, for what it names.
+    assert h.draft() == "" && h.asks_finder().any({ each => each is .Find { .. } })
+}
+
+test "files: Enter waits for the search, and one that finds nothing sends" {
+    let h = hand(80, 24)
+    let id = h.lists("@", ["a.txt", "lib/main.dart"])
+    assert id != 0 && h.shows("lib/main.dart")
+    h.reads("ma")
+    let number = number_of(h.asks_finder())
+    h.reads("\r")
+    assert h.draft() == "@ma"
+    let _ = h.hears([.Matched { id, number, files: ["lib/main.dart"] }])
+    assert h.draft() == "@lib/main.dart " && h.prompts().is_empty()
+    h.reads("@zz")
+    let _ = h.lists("z", [])
+    h.reads("$CTRL_C@")
+    let next = h.lists("", ["a.txt"])
+    h.reads("zz")
+    let none = number_of(h.asks_finder())
+    h.reads("\r")
+    let _ = h.hears([.Matched { id: next, number: none, files: [] }])
+    assert h.draft() == "" && h.asks_finder().any({ each => each is .Find { .. } })
+}
+
+test "files: a search that takes long says so, and says it no more once it is over" {
+    let h = hand(80, 24)
+    let id = h.lists("@", ["a.txt"])
+    h.reads("a")
+    let number = number_of(h.asks_finder())
+    assert !h.shows("searching…") && (h.w.wake(h.now()) ?? 999) <= 150
+    h.pass(200)
+    assert h.shows("searching…") && h.shows("a.txt")
+    let _ = h.hears([.Matched { id, number, files: ["a.txt"] }])
+    assert !h.shows("searching…") && h.shows("a.txt")
+}
+
+test "files: what is to be asked goes out at once" {
+    let h = hand(80, 24)
+    h.reads("@")
+    assert h.w.wake(h.now()) == .Some(0)
+    let _ = h.asks_finder()
+    assert h.w.wake(h.now()) != .Some(0)
+}
+
+test "files: under the list a picked block gives up the arrows and Esc, and its hint names them no more" {
+    for (key, draft) in [("\u{1b}[B", "@"), ("\u{1b}", "@"), ("r", "@")] {
+        let h = hand(80, 24)
+        h.replies("```sh\nx\n```\n\n```sh\ny\n```")
+        let _ = h.lists("@", ["a", "b"])
+        h.reads("\u{18}b")
+        assert h.shows("c copy · r put in the prompt") && !h.shows("another block") && !h.shows("esc done")
+        h.reads(key)
+        h.pass(1_000)
+        assert h.w.picked.is_none() && h.draft() == draft
+        assert h.w.files.lit == (if key == "\u{1b}[B" { 1 } else { 0 }) && h.w.is_finding() == (key != "\u{1b}")
+    }
+}

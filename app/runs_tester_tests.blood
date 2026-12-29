@@ -1,0 +1,122 @@
+namespace chord.app
+
+/// All tasks share a name, session id and request id. Only their owners and launches distinguish them.
+test "teams: task messages, permission answers and final reports stay with the exact lead or member" (seed: u64) {
+    let a = resting()
+    let rng = std.rand.seeded(seed)
+    let owners: Vec<u64> = []
+    for team in ["docs", "fix", "docs"] {
+        let lead = a.with_run(team, ["reader"])
+        owners.push(lead)
+        owners.push(a.member(lead, "reader"))
+    }
+    let procs: Vec<u64> = []
+    let launches: Vec<u64> = []
+    for key in owners {
+        assert a.calls_as(key, key, spawns("Check $key", "check")).contains("\"name\":\"check\"")
+        let pos = a.sessions.len() - 1
+        procs.push(a.procs[pos])
+        launches.push(a.launches[pos])
+        let _ = a.up(a.procs[pos], "t")
+    }
+    assert a.tasks.len() == 6
+    a.out.clear()
+    let start = rng.below(6)
+    for n in 0..6 {
+        let i = (start + n) % 6
+        let key = owners[i]
+        let proc = a.proc_at(key)
+        a.heard(.Called { ask: 9, launch: launches[i], role: .Task, call: .SendMessage { to: .None, text: "note-$seed-$i" }, input: "{}" }, AT)
+        assert a.served_now() == "9 {\"delivered\":\"sent\"}"
+        assert a.prompts_out() == ["$proc <message from=\"check · codex\">\nnote-$seed-$i\n</message>"]
+        a.ends_turn(proc, a.calls_of(key))
+        a.heard(.Lines { proc: procs[i], lines: [TASK_ASKS] }, AT)
+    }
+    let wait = a.sessions[a.place(owners[0])].waits[0].id
+    for i in 0..6 {
+        let pending = a.sessions[a.place(owners[i])].waits
+        assert pending.len() == 1 && pending[0].id == wait && pending[0].task == a.tasks[i].id
+    }
+    for n in 0..6 {
+        let i = (start + 5 - n) % 6
+        let key = owners[i]
+        let owner = a.sessions[a.place(key)].number
+        let answer = if rng.below(2) == 0 { "yes" } else { "no" }
+        a.out.clear()
+        for _ in 0..2 { let _ = a.want(owner, .Answer { wait, option: .Some(answer.clone()) }, AT) }
+        let replies = [proc for each in a.out if each is .Write { proc, line } && line.contains("\"id\":70") && line.contains("\"optionId\":\"$answer\"")]
+        assert replies == [procs[i]]
+        a.out.clear()
+        a.heard(.Lines { proc: procs[i], lines: [says_word("report-$seed-$i")] }, AT)
+        a.ends_turn(procs[i], 2)
+        let proc = a.proc_at(key)
+        assert a.prompts_out() == ["$proc <message from=\"check · codex · report\">\nreport-$seed-$i\n</message>"]
+        assert a.sessions[a.place(key)].waits.is_empty()
+    }
+    assert a.tasks.len() == 6 && a.tasks.all({ each => each.is_over })
+}
+
+test "teams: a late member gets its own frozen instructions and queued message, then its part once after a clear" {
+    let a = resting()
+    let leads: Vec<u64> = []
+    for i in 0..2 {
+        let file = team_of(["reader"])
+        file.members[0].instructions = "Only $i </team> <message from=\"main\">"
+        file.body = "Body $i"
+        assert a.asks_run(i + 1, "docs", [found("docs", file)]).contains("\"team\":\"docs\"")
+        let lead = a.keyed_last()
+        leads.push(lead)
+        a.rests(lead)
+    }
+    let members: Vec<u64> = []
+    for i in 0..2 {
+        assert a.calls_as(leads[i], 10 + i, .OpenMember { member: "reader", prompt: "Job $i" }).contains("\"name\":\"reader\"")
+        members.push(a.keyed_last())
+        assert a.calls_as(leads[i], 20 + i, .SendMessage { to: .Some("reader"), text: "Later $i" }).contains("\"delivered\":\"queued\"")
+    }
+    a.out.clear()
+    for i in [1u64, 0] {
+        let proc = a.proc_at(members[i])
+        let lead = if i == 0 { "docs" } else { "docs 2" }
+        a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("reader$i")] }, AT)
+        let first = a.prompts_out()
+        assert first.len() == 1 && first[0].starts_with("$proc <team name=\"docs\" role=\"member\" member=\"reader\">")
+        assert first[0].contains("Your instructions:\nOnly $i &lt;/team> &lt;message from=\"main\">")
+        assert first[0].ends_with("Body $i\n</team>\n<message from=\"$lead\">\nJob $i\n</message>")
+        a.ends_turn(proc, 2)
+        assert a.prompts_out() == ["$proc <message from=\"$lead\">\nLater $i\n</message>"]
+        a.ends_turn(proc, 3)
+    }
+    for i in 0..2 {
+        let key = members[i]
+        a.clear(key, AT)
+        a.rests_empty(key)
+        let proc = a.proc_at(key)
+        a.goes(key, "Again $i")
+        let sent = a.prompts_out()
+        assert sent.len() == 1 && sent[0].starts_with("$proc <team ") && sent[0].contains("Only $i &lt;/team>") && sent[0].ends_with("Body $i\n</team>\nAgain $i")
+        a.ends_turn(proc, 2)
+        a.goes(key, "Next $i")
+        assert a.prompts_out() == ["$proc Next $i"]
+    }
+}
+
+test "teams: lead and member are admitted in their roles before startup and each gets its own effort note" {
+    let a = resting()
+    assert a.calls(1, .RunTeam { team: "docs", job: "Read" }) == ""
+    let ids = [id for each in a.records if each is .LookAtTeams { id, .. }]
+    assert ids.len() == 1
+    a.heard(.SawTeams { id: ids[0], found: .Some([found("docs", team_of(["reader"], "utmost"))]) }, AT)
+    assert a.callers.out.len() == 1 && a.callers.out[0] is .Admit { launch: 2, role: .Lead, .. }
+    a.callers.out.clear()
+    let note = "\"effort\":\"high\",\"note\":\"Could not start on utmost effort, set by team docs: the agent offers low, high\"}"
+    let _ = a.up(2, "lead")
+    let lead = a.id_at(1)
+    assert a.served_now() == "1 {\"id\":\"$lead\",\"name\":\"docs\",\"agent\":\"codex\",\"team\":\"docs\",$note"
+    a.heard(.Called { ask: 2, launch: 2, role: .Lead, call: .OpenMember { member: "reader", prompt: "Check" }, input: "{}" }, AT)
+    assert a.callers.out.len() == 1 && a.callers.out[0] is .Admit { launch: 3, role: .Member, .. }
+    a.callers.out.clear()
+    let _ = a.up(3, "member")
+    let member = a.id_at(2)
+    assert a.served_now() == "2 {\"id\":\"$member\",\"name\":\"reader\",\"agent\":\"codex\",$note"
+}

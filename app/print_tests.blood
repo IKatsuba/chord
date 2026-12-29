@@ -1,0 +1,324 @@
+namespace chord
+
+const AT: chord.session.Now = chord.session.Now { ms: 1, wall: 1 }
+
+priv fn launched(argv: Vec<str>) -> chord.cli.Launch {
+    chord.cli.Launch { name: "mine", command: .Argv { argv: argv.clone() }, pinned: "", env: [], cwd: "/", model: .None, effort: .None, mode: .None, theme: "auto", mouse: true, copies_on_select: true, keys: chord.ui.default_keys(), keys_failed: "", warnings: [] }
+}
+
+priv fn started(is_json: bool, allows: bool, prompt: str = "go", piped: str = "") -> Once { Once.new(launched(["x"]), chord.cli.Print { prompt: prompt.clone(), is_json, allows }, piped, chord.host.Environment {}, AT) }
+
+priv fn Once.hears(mut o: Once, lines: [str]) { o.take([.Lines { proc: 1, lines: lines.to_vec() }], AT) }
+
+/// In its turn, whose prompt is request 2.
+priv fn turning(is_json: bool, allows: bool = false) -> Once {
+    let o = started(is_json, allows)
+    o.hears(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"])
+    o
+}
+
+priv fn update_of(update: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}" }
+priv fn chunk_of(text: str) -> str { update_of("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}") }
+
+const OVER: str = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"
+
+const ASKS: str = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"y\",\"name\":\"Y\",\"kind\":\"allow_once\"},{\"optionId\":\"n\",\"name\":\"N\",\"kind\":\"reject_once\"}]}}"
+
+/// What came to stdout and to stderr since the last time.
+priv fn Once.said(mut o: Once) -> (str, str) {
+    let (out, err) = ("", "")
+    for each in std.mem.replace(mut o.texts, []) { if each.is_error { err.push(each.text) } else { out.push(each.text) } }
+    (move out, move err)
+}
+
+/// What request 7 was answered with.
+priv fn Once.answers(o: Once) -> Vec<str> {
+    let head = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":"
+    let all: Vec<str> = []
+    for each in o.app.out { if each is .Write { line, .. } { if line.starts_with(head) { all.push(line[head.len()..line.trim().len() - 1].clone()) } } }
+    all
+}
+
+/// The agent is gone.
+priv fn Once.loses(mut o: Once) { o.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], AT) }
+
+test "print: the reply comes as it is said, the agent is let go after its turn, and what it says then still counts" {
+    let o = turning(false)
+    o.hears([chunk_of("One")])
+    assert o.said() == ("One", "")
+    assert !o.app.out.any({ each => each is .Stop { .. } })
+    o.hears([OVER])
+    assert o.app.out.any({ each => each is .Stop { proc: 1 } })
+    o.hears([chunk_of(" more")])
+    assert o.said() == (" more", "") && !o.is_over
+    o.loses()
+    assert o.said() == ("\n", "") && o.is_over && !o.has_failed
+}
+
+test "print: JSON is one line at the end, with the last cost and the tokens" {
+    let o = turning(true)
+    o.hears([chunk_of("One"), update_of("{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":1,\"currency\":\"USD\"}}"), "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":3}}}"])
+    o.hears([update_of("{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":2,\"currency\":\"USD\"}}")])
+    assert o.said() == ("", "")
+    o.loses()
+    assert o.said() == ("{\"type\":\"result\",\"is_error\":false,\"result\":\"One\",\"session_id\":\"s\",\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":3},\"total_cost_usd\":2}\n", "")
+}
+
+test "print: the prompt goes with what was piped in after it, an empty one too" {
+    for (prompt, piped, sent) in [("a", "b", "a\\nb"), ("", "b\n", "b\\n"), ("", "", "")] {
+        let o = started(false, false, prompt, piped)
+        o.hears(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"])
+        assert o.app.out.any({ each => if each is .Write { line, .. } { line.contains("\"prompt\":[{\"type\":\"text\",\"text\":\"$sent\"}]") } else { false } })
+    }
+}
+
+test "print: a turn that is no finished answer is said on stderr, and is no success" {
+    let o = turning(false)
+    o.hears([chunk_of("half"), "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"cancelled\"}}"])
+    o.loses()
+    assert o.said() == ("half\n", "chord: The turn was cancelled.\n") && o.has_failed
+    let gone = turning(false)
+    gone.hears([chunk_of("half")])
+    gone.loses()
+    assert gone.said() == ("half\n", "chord: The agent exited.\n") && gone.has_failed && gone.is_over
+}
+
+test "print: an agent that does not start leaves stdout empty, also for JSON" {
+    let o = started(true, false)
+    o.take([.Refused { proc: 1, why: "cannot start x: No" }], AT)
+    assert o.said() == ("", "chord: mine did not start: cannot start x: No\n") && o.has_failed && o.is_over
+}
+
+test "print: how to sign in follows a start the agent refuses for that, and no prompt it refuses" {
+    let hello = "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"authMethods\":[{\"id\":\"a\",\"name\":\"Browser\",\"description\":\"Opens one\"}]}}"
+    let o = started(true, false)
+    o.hears([hello.clone(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Log in\"}}"])
+    o.loses()
+    let (out, err) = o.said()
+    assert out == "" && o.has_failed
+    assert err == "chord: mine did not start: Log in\nchord: mine offers: Browser (Opens one)\nchord: chord does not sign agents in. Sign in with mine's own CLI in a terminal, or set its API key where it offers one.\n"
+    let late = started(false, false)
+    late.hears([hello, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"])
+    late.hears(["{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"Log in\"}}"])
+    late.loses()
+    assert late.said() == ("", "chord: Log in\n") && late.has_failed
+}
+
+test "print: a permission is answered at once and said on stderr" {
+    for (allows, line, answer) in [(false, "chord: refused Run: -p cannot ask for permission.\n", "n"), (true, "chord: allowed Run.\n", "y")] {
+        let o = turning(false, allows)
+        o.hears([ASKS])
+        assert o.said() == ("", line.clone())
+        assert o.app.out.any({ each => if each is .Write { line, .. } { line.contains("\"optionId\":\"$answer\"") } else { false } })
+    }
+}
+
+test "print: what is asked behind the turn's end, in one read with it, is cancelled, and what is asked before it is not" {
+    let failed = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32603,\"message\":\"no\"}}"
+    for (allows, line, answer) in [(false, "chord: refused Run: -p cannot ask for permission.\n", "n"), (true, "chord: allowed Run.\n", "y")] {
+        for over in [OVER.clone(), failed.clone()] {
+            let o = turning(false, allows)
+            o.hears([over.clone(), ASKS])
+            assert o.said() == ("", line.clone())
+            assert o.answers() == ["{\"outcome\":{\"outcome\":\"cancelled\"}}"]
+        }
+        let o = turning(false, allows)
+        o.hears([ASKS, OVER])
+        assert o.said() == ("", line.clone())
+        assert o.answers() == ["{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"$answer\"}}"]
+    }
+}
+
+test "print: a run that is cut says nothing more, and the yes to a request on its way is not sent" {
+    let o = turning(false, true)
+    o.app.out.clear()
+    o.hears([chunk_of("One"), ASKS])
+    assert o.app.out.any({ each => each is .Write { .. } })
+    o.cut(AT)
+    assert o.app.out.any({ each => each is .Stop { proc: 1 } }) && !o.app.out.any({ each => if each is .Write { line, .. } { line.contains("optionId") } else { false } })
+    o.hears([chunk_of("Two"), ASKS, OVER])
+    o.loses()
+    assert !o.app.out.any({ each => if each is .Write { line, .. } { line.contains("optionId") } else { false } })
+    assert o.said() == ("", "") && o.has_failed && o.is_over
+}
+
+test "print: questions are declined at once, with a line for each, and stdout has none of it" {
+    for is_json in [false, true] {
+        let o = turning(is_json)
+        o.app.out.clear()
+        o.hears(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",\"mode\":\"form\",\"message\":\"M\",\"requestedSchema\":${chord.ui.OF_CLAUDE}}}"])
+        assert o.said() == ("", "chord: mine asked: Which one? — skipped (no one to answer under -p)\nchord: mine asked: Which ones? — skipped (no one to answer under -p)\n")
+        let sent = o.app.out.filter({ each => if each is .Write { line, .. } { line.contains("\"id\":7") } else { false } })
+        assert sent.len() == 1 && (if sent[0] is .Write { line, .. } { line.contains(r#""action":"decline""#) } else { false })
+        o.hears([OVER])
+        assert !o.has_failed
+    }
+}
+
+test "print: a form is declined with a line" {
+    let o = turning(false)
+    o.hears(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",\"mode\":\"form\",\"message\":\"Which?\"}}"])
+    assert o.said() == ("", "chord: mine asked: Which? — skipped (no one to answer under -p)\n")
+}
+
+/// Everything of the run in `dir`: its home, config, state and work, and stand-ins for what would reach the person's clipboard and screen.
+priv fn chord.cli.Launch.settle(mut launch: chord.cli.Launch, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for each in ["home", "config", "state", "work", "bin"] { std.sys.Fs.make_dir_all("$dir/$each")? }
+    for each in ["pbcopy", "pbpaste", "osascript"] { std.sys.Fs.symlink("/usr/bin/true", "$dir/bin/$each")? }
+    launch.cwd = "$dir/work"
+    launch.env = ["HOME=$dir/home", "XDG_CONFIG_HOME=$dir/config", "XDG_STATE_HOME=$dir/state", "PATH=$dir/bin:${chord.host.links()}"]
+}
+
+/// An agent of `sh` in `dir` that answers the start and does the rest. It leaves at once where it finds itself elsewhere.
+priv fn agent_of(dir: str, rest: str) -> chord.cli.Launch needs { std.sys.Fs } fails { std.sys.IoError } {
+    let its = "[ \"$$(command -v osascript)\" = '$dir/bin/osascript' ] && [ \"$$HOME\" = '$dir/home' ] && [ \"$$XDG_CONFIG_HOME\" = '$dir/config' ] && [ \"$$XDG_STATE_HOME\" = '$dir/state' ] || exit 9; "
+    let launch = launched(["/bin/sh", "-c", "${its}read a; echo '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}'; read a; echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}'; read a; $rest"])
+    launch.settle(dir)?
+    launch
+}
+
+/// Plays a run whose output is a pipe that nobody reads until chord is gone, with SIGINT `after` that many ms: how much the pipe got,
+/// what the thread did to the process, and how many ms after the signal.
+priv fn interrupted(launch: chord.cli.Launch, after: i64) -> (u64, Vec<str>, u64) needs { chord.host.Kernel, chord.host.Ending, chord.host.Endings, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.os.Libc, std.tasks.Tasks, std.test.Asserts } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    let made = try chord.host.Kernel.pipe(mut ends)
+    assert made.is_ok()
+    let link = chord.host.Link.open()
+    let from: u64 = 0
+    scope {
+        let thread = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+        let hand = fork {
+            std.sys.Clock.sleep(std.time.millis(after))
+            chord.host.Endings.raise(2)
+            let at = std.perf.now_ns()
+            link.ask(.Stop { proc: 99 })
+            at
+        }
+        play(link, launch, chord.cli.Print { prompt: "go", is_json: false, allows: false }, "", ends.write, ends.write)
+        from = std.tasks.Task.join_ok(move hand)
+        std.tasks.Task.join_ok(move thread)
+    }
+    chord.host.Link.close(move link)
+    chord.host.Kernel.close(ends.write)
+    let got: u64 = 0
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let n = chord.host.Kernel.read(ends.read, mut bytes) catch { std.os.Errno { .. } => .Some(0u64) }
+        if n is .Some(0) { break }
+        got += n ?? 0
+    }
+    chord.host.Kernel.close(ends.read)
+    let acts = chord.host.Endings.acts()
+    (got, [what.clone() for (what, _) in acts], (acts[0].1 - from) / 1_000_000)
+}
+
+@tag("clock")
+test "print: a signal while the output waits for its reader ends chord by it, and nothing of that output is written after it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-print-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // Far more than a pipe holds, and the end of the turn.
+        let long = "printf '{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"%0300000d\"}}}}\\n' 0; echo '$OVER'"
+        let (got, did, ms) = interrupted(agent_of(dir.path(), long)?, 700)
+        assert got > 0 && got <= 65536
+        assert did[0] == "die 2"
+        assert ms < 300
+    }
+}
+
+@tag("clock")
+test "print: an agent that ends with its stdin holds up the end by a signal no longer than it takes" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-print-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (got, did, ms) = interrupted(agent_of(dir.path(), "echo '${chunk_of("half")}'; read a")?, 300)
+        assert got == 4
+        assert did[0] == "die 2"
+        assert ms < 300
+    }
+}
+
+@tag("clock")
+test "print: a deaf agent is stopped before chord goes, by the steps of any stop" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-print-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (_, did, ms) = interrupted(agent_of(dir.path(), "sleep 60")?, 300)
+        assert did[0] == "die 2"
+        assert ms >= 1900 && ms < 2600
+    }
+}
+
+test "print: with nobody left to read, the agent is stopped and chord dies by SIGPIPE" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for is_error in [false, true] {
+            let (lost, kept) = (std.sys.PipePair { read: -1, write: -1 }, std.sys.PipePair { read: -1, write: -1 })
+            chord.host.Kernel.pipe(mut lost)?
+            chord.host.Kernel.pipe(mut kept)?
+            chord.host.Kernel.quiet_on_epipe(lost.write)?
+            chord.host.Kernel.close(lost.read)
+            let dir = std.r#test.TempDir.with_prefix("chord-print-")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let launch = agent_of(dir.path(), "echo '${if is_error { ASKS.clone() } else { chunk_of("half") }}'; read a")?
+            let link = chord.host.Link.open()
+            scope {
+                let thread = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+                play(link, launch, chord.cli.Print { prompt: "go", is_json: false, allows: true }, "", if is_error { kept.write } else { lost.write }, if is_error { lost.write } else { kept.write })
+                std.tasks.Task.join_ok(move thread)
+            }
+            chord.host.Link.close(move link)
+            chord.host.Kernel.close(lost.write)
+            chord.host.Kernel.close(kept.write)
+            // Not a word on the other.
+            let bytes = std.bytes.Bytes.new()
+            assert chord.host.Kernel.read(kept.read, mut bytes)? == .Some(0)
+            chord.host.Kernel.close(kept.read)
+        }
+        assert [what.clone() for (what, _) in chord.host.Endings.acts() if what.starts_with("die")] == ["die 13", "die 13"]
+    }
+}
+
+test "print: a command that cannot be read is said, though nothing was started" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        chord.host.Kernel.pipe(mut ends)?
+        let launch = launched([])
+        launch.command = .Line { line: "a | b" }
+        let dir = std.r#test.TempDir.with_prefix("chord-print-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        launch.settle(dir.path())?
+        let link = chord.host.Link.open()
+        scope {
+            let thread = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+            play(link, launch, chord.cli.Print { prompt: "go", is_json: false, allows: false }, "", ends.write, ends.write)
+            std.tasks.Task.join_ok(move thread)
+        }
+        chord.host.Link.close(move link)
+        chord.host.Kernel.close(ends.write)
+        let bytes = std.bytes.Bytes.new()
+        let _ = chord.host.Kernel.read(ends.read, mut bytes)?
+        chord.host.Kernel.close(ends.read)
+        assert std.text.from_utf8_lossy(bytes.view_of()) == "chord: mine did not start: The agent command \"a | b\" holds shell syntax; give a plain command line.\n"
+        assert [what.clone() for (what, _) in chord.host.Endings.acts()] == ["exit 1"]
+    }
+}
+
+priv fn option_moves(value: str) -> str { update_of("{\"sessionUpdate\":\"config_option_update\",\"configOptions\":${permission_of(value)}}") }
+priv fn permission_of(value: str) -> str { "[{\"id\":\"permission\",\"name\":\"P\",\"type\":\"select\",\"currentValue\":\"$value\",\"options\":[{\"value\":\"a\",\"name\":\"A\"}]}]" }
+
+test "print: dimcode's notice is said once, before the prompt goes or as its option moves, also there and back in one read" {
+    for (name, at, says_early) in [("dimcode", "full-access", true), ("dimcode", "read-only", false), ("mine", "full-access", false)] {
+        for is_json in [false, true] {
+            let o = Once.new(chord.cli.Launch { name: name.clone(), ..launched(["x"]) }, chord.cli.Print { prompt: "go", is_json, allows: false }, "", chord.host.Environment {}, AT)
+            o.hears(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${permission_of(at)}}}"])
+            let lines = chord.notices.lines()
+            assert lines.lines().len() == 2 && lines.starts_with("chord: With its permission")
+            assert o.said() == ("", if says_early { lines.clone() } else { "" })
+            let (full, back) = (option_moves("full-access"), option_moves("read-only"))
+            o.hears([full.clone(), back])
+            assert o.said() == ("", if name == "dimcode" && !says_early { lines } else { "" })
+            o.hears([full])
+            assert o.said() == ("", "")
+        }
+    }
+}

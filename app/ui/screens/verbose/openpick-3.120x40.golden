@@ -1,0 +1,86 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      4. step
+      5. step
+      6. step
+      7. step
+      8. step
+      9. step
+
+      ┌─ sh ─[copy]─[run]─┐
+      │ ls                │
+      └───────────────────┘
+
+ ⏺ Agent(Launched)
+   ⎿  Done (0 tool uses · 0s)
+
+ ← from Agent(Launched)
+   ⎿  1. told
+      2. told
+      3. told
+      4. told
+      5. told
+      6. told
+      7. told
+      8. told
+      9. told
+
+ → to Agent(Launched)
+   ⎿  1. more
+      2. more
+      3. more
+      4. more
+      5. more
+      6. more
+      7. more
+      8. more
+      9. more
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ↑ ↓ another block · c copy · r put in the prompt · esc done
+--- styles
+0:6-13 - - dim
+1:6-13 - - dim
+2:6-13 - - dim
+3:6-13 - - dim
+4:6-13 - - dim
+5:6-13 - - dim
+7:6-13 #47e7a5
+7:13-19 #47e7a5 - bold
+7:19-20 #47e7a5
+7:20-25 #47e7a5 - bold
+7:25-27 #47e7a5
+8:6-7 #47e7a5
+8:8-10 - - dim
+8:26-27 #47e7a5
+9:6-27 #47e7a5
+11:1-2 #4eba65
+11:3-8 - - bold
+12:3-29 - - dim
+14:3-7 - - dim
+14:8-23 - - bold
+15:3-13 - - dim
+16:6-13 - - dim
+17:6-13 - - dim
+18:6-13 - - dim
+19:6-13 - - dim
+20:6-13 - - dim
+21:6-13 - - dim
+22:6-13 - - dim
+23:6-13 - - dim
+25:3-5 - - dim
+25:6-21 - - bold
+26:3-13 - - dim
+27:6-13 - - dim
+28:6-13 - - dim
+29:6-13 - - dim
+30:6-13 - - dim
+31:6-13 - - dim
+32:6-13 - - dim
+33:6-13 - - dim
+34:6-13 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244

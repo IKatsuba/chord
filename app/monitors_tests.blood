@@ -1,0 +1,211 @@
+// The monitors of several agents in one window, without a process: each is of one session, whatever its id.
+namespace chord.app
+
+/// What is asked of the thread about monitors.
+priv fn App.watch_words(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.out, []) {
+        match each {
+            .Watch { proc, program, .. } => all.push("watch $proc ${program.cwd} ${program.argv[program.argv.len() - 1]}"),
+            .Unwatch { proc } => all.push("unwatch $proc"),
+            .Stop { proc } => all.push("stop $proc"),
+            _ => {},
+        }
+    }
+    std.text.join(all, "; ")
+}
+
+/// The process of a new monitor of the agent `key`, which runs.
+fn App.monitor(mut a: App, key: u64, command: str) -> u64 {
+    let _ = a.want(a.session_at(key) ?? 0, .Monitor { asked: chord.monitors.Asked { command: command.clone(), description: command.clone() }, mark: 1 }, AT)
+    a.heard(.Watching { proc: a.made }, AT)
+    a.made
+}
+
+/// The words of all that `key` was told, and of what waits for it.
+priv fn App.words(a: App, key: u64) -> str {
+    let s = a.sessions[a.current(key) ?? 0]
+    let all: Vec<str> = []
+    for each in s.transcript.entries { if each.body is .User { prompt } { all.push(prompt.text.clone()) } }
+    for each in s.queue { all.push(each.prompt.text.clone()) }
+    std.text.join(all, "|")
+}
+
+priv fn lines(text: str) -> chord.monitors.Event {
+    let event = chord.monitors.Event {}
+    event.add([text.clone()])
+    event
+}
+
+test "monitors: lines, a stop and an end reach only the agent that they are of" {
+    let a = with_main()
+    let (ann, _) = a.beside("ann", "t")?
+    let _ = a.watch_words()
+    let mine = a.monitor(MAIN, "echo mine")
+    let hers = a.monitor(ann, "echo hers")
+    assert a.watch_words() == "watch $mine /w echo mine; watch $hers /w echo hers"
+    for key in [MAIN, ann] { assert a.sessions[a.current(key) ?? 9].monitors()[0].id == "m1" }
+    a.heard(.Batch { proc: hers, event: lines("one") }, AT)
+    assert a.words(ann) == "one" && a.words(MAIN) == ""
+    let _ = a.want(a.session_at(ann) ?? 0, .StopMonitor { id: "m1", is_person: true }, AT)
+    assert a.watch_words() == "unwatch $hers"
+    assert a.sessions[0].monitors().len() == 1 && a.sessions[a.current(ann) ?? 9].monitors().is_empty()
+    a.heard(.Unwatched { proc: hers, end: .Some(.Stopped), rest: lines("last") }, AT)
+    assert a.words(ann).starts_with("one|last\n") && a.words(MAIN) == ""
+    // Nothing is of a process that is gone.
+    a.heard(.Batch { proc: hers, event: lines("late") }, AT)
+    assert !a.words(ann).contains("late")
+}
+
+test "monitors: a cleared or closed agent's end without a word, and the new session has nothing of them" {
+    let a = with_main()
+    let (ann, _) = a.beside("ann", "t")?
+    let proc = a.monitor(ann, "sleep 9")
+    let _ = a.want(a.session_at(ann) ?? 0, .Monitor { asked: chord.monitors.Asked { command: "x", description: "x" }, mark: 2 }, AT)
+    let starting = a.made
+    let old = a.session_at(ann) ?? 0
+    let _ = a.watch_words()
+    a.clear(ann, AT)
+    let told = a.watch_words()
+    assert told.contains("stop $proc") && told.contains("stop $starting") && !told.contains("unwatch")
+    a.heard(.Watching { proc: starting }, AT)
+    a.heard(.Batch { proc, event: lines("late") }, AT)
+    // Its place is kept until all of its is gone.
+    a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT)
+    assert a.at(old).is_some()
+    a.heard(.Unwatched { proc: starting, end: .None, rest: chord.monitors.Event {} }, AT)
+    assert a.monitors.is_empty() && a.words(ann) == "" && a.sessions[a.current(ann) ?? 9].monitors_held() == 0
+}
+
+test "monitors: chord has not left while one still ends, whose agent is gone" {
+    let a = with_main()
+    let proc = a.monitor(MAIN, "sleep 9")
+    a.close(AT)
+    assert a.watch_words().contains("stop $proc")
+    a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.has_agent()
+    a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT)
+    assert !a.has_agent()
+}
+
+test "monitors: a shell that did not start is no end of the agent, and of no command of the person's" {
+    let a = with_main()
+    let _ = a.want(a.session_at(MAIN) ?? 0, .Monitor { asked: chord.monitors.Asked { command: "x", description: "x" }, mark: 1 }, AT)
+    a.heard(.Refused { proc: a.made, why: "zsh did not start" }, AT)
+    assert a.monitors.is_empty() && a.sessions[0].takes_prompts() && a.sessions[0].monitors_held() == 0
+}
+
+/// The agent of `key` calls a tool of monitors: the answers since, each once, as `ASK JSON`.
+priv fn App.tool(mut a: App, key: u64, ask: u64, call: chord.serving.Call) -> str {
+    let launch = a.launches[a.current(key) ?? 0]
+    a.heard(.Called { ask, launch, role: if key == MAIN { .Main } else { .Child }, call: call.clone(), input: "{}" }, AT)
+    a.served_now()
+}
+
+priv fn asked(command: str, description: str = "it") -> chord.serving.Call { .Monitor { asked: chord.monitors.Asked { command: command.clone(), description: description.clone() } } }
+
+priv fn stopping(id: str) -> chord.serving.Call { .StopMonitor { id: id.clone() } }
+
+/// Main, ann, and the tools' server.
+priv fn watched() -> (App, u64) fails { NotOpened } {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [FORKING, created("s")])
+    let (ann, _) = a.beside("ann", "t")?
+    let _ = a.served_now()
+    let _ = a.watch_words()
+    a.records.clear()
+    (a, ann)
+}
+
+test "monitors: the call is answered once its shell runs or did not start, and its row is noted then" {
+    let (a, ann) = watched()?
+    a.goes(ann, "go")
+    assert a.tool(ann, 1, asked("tail", " log ")) == "" && a.pending.len() == 1
+    let proc = a.made
+    assert !a.records.any({ each => each is .Append { text, .. } && text.contains("\"served\"") })
+    a.heard(.Watching { proc }, AT)
+    assert a.served_now() == r#"1 {"id":"m1","description":"log","timeout_ms":600000}"# && a.pending.is_empty()
+    assert a.records.any({ each => each is .Append { session, text } && session == a.sessions[a.current(ann) ?? 0].number && text.contains("\"tool\":\"monitor\"") })
+    assert a.tool(ann, 2, asked("x")) == ""
+    a.heard(.Refused { proc: a.made, why: "zsh did not start" }, AT)
+    assert a.served_now() == r#"2 {"error":"Could not start the command: zsh did not start"}"# && a.pending.is_empty()
+}
+
+test "monitors: eight fit in the window, main's and its agents' and those that still start, and that is said before what else is wrong of the call" {
+    let (a, ann) = watched()?
+    let (twig, _) = a.beside("twig", "f", .Some("fake"))?
+    let _ = a.served_now()
+    let keys: [u64; 3] = [MAIN, ann, twig]
+    for n in 0..8u64 {
+        assert a.tool(keys[n % 3], n, asked("c$n")) == ""
+        if n % 2 == 0 { a.heard(.Watching { proc: a.made }, AT) }
+        let _ = a.served_now()
+    }
+    let made = a.made
+    for key in keys {
+        assert a.tool(key, 20, asked("one more")).contains("8 monitors") && a.tool(key, 21, asked(" ")).contains("8 monitors") && a.made == made
+    }
+    assert a.pending.len() == 4
+    // One less, by its owner's stop, is room for anyone.
+    assert a.tool(MAIN, 22, stopping("m1")).starts_with(r#"22 {"id":"m1","description":"it","events":0,"ran_ms":0}"#)
+    assert a.tool(ann, 23, asked(" ")).contains("command is empty") && a.tool(ann, 23, asked("room")) == "" && a.made > made
+    // A closed agent's count no more.
+    a.close_beside(twig, AT)
+    let _ = a.served_now()
+    assert a.tool(MAIN, 24, asked("room")) == ""
+}
+
+test "monitors: an agent lists and stops its own alone, and is told no end of what it stopped itself" {
+    let (a, ann) = watched()?
+    let mine = a.monitor(MAIN, "mine")
+    let hers = a.monitor(ann, "hers")
+    let second = a.monitor(ann, "more")
+    let _ = a.watch_words()
+    let _ = a.served_now()
+    assert a.tool(MAIN, 1, stopping("m2")).contains("No running monitor m2 of yours; list_monitors names them")
+    let all = a.tool(ann, 2, .ListMonitors)
+    assert all.contains("\"command\":\"hers\"") && all.contains("\"command\":\"more\"") && !all.contains("mine")
+    assert a.tool(ann, 3, stopping("m1")).contains("\"description\":\"hers\"")
+    assert a.watch_words() == "stop $hers"
+    a.heard(.Unwatched { proc: hers, end: .None, rest: chord.monitors.Event {} }, AT)
+    assert a.words(ann) == "" && a.tool(ann, 4, stopping("m1")).contains("m1 already ended: ")
+    let left = a.tool(ann, 5, .ListMonitors)
+    assert !left.contains("hers") && left.contains("\"id\":\"m2\"") && a.monitors.len() == 2 && mine != second
+}
+
+test "monitors: the start that is told stays what it was, however the clock is set, and only the time it ran goes on" {
+    let (a, _) = watched()?
+    let _ = a.monitor(MAIN, "x")
+    let first = a.tool(MAIN, 1, .ListMonitors)
+    assert first.contains("\"started_at\":\"${chord.budgets.iso(AT.wall.to_i64())}\"")
+    let later = chord.session.Now { ms: AT.ms + 61_000, wall: AT.wall + 63_000 }
+    a.heard(.Called { ask: 2, launch: a.launches[0], role: .Main, call: .ListMonitors, input: "{}" }, later)
+    let .Served { value, .. } = a.callers.out[a.callers.out.len() - 1].clone() else { return assert false }
+    assert "1 ${value.json()}" == first && value.words() == "1 running: m1 x (1m, no events)"
+}
+
+test "monitors: a caller that is cleared or closed, or exits, while its shell starts is refused, and that shell is stopped and nobody's" {
+    for how in ["clears", "closes", "exits"] {
+        let (a, ann) = watched()?
+        assert a.tool(ann, 1, asked("x")) == ""
+        let proc = a.made
+        match how {
+            "clears" => a.clear(ann, AT),
+            "closes" => a.close_beside(ann, AT),
+            _ => a.heard(.Gone { proc: a.procs[a.current(ann) ?? 0], exit: .Code { code: 1 }, words: chord.host.Words {} }, AT),
+        }
+        assert "$how ${a.served_now()}" == "$how 1 {\"error\":\"This session has closed\"}" && a.pending.is_empty()
+        assert a.watch_words().contains("stop $proc")
+        // Its shell was up already as it was told to stop.
+        a.heard(.Watching { proc }, AT)
+        a.heard(.Batch { proc, event: lines("late") }, AT)
+        a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT)
+        assert a.served_now() == "" && a.monitors.is_empty() && !a.words(ann).contains("late")
+        for each in a.sessions { assert each.monitors_held() == 0 && each.monitors().is_empty() && each.ended_monitors().is_empty() }
+        if how == "clears" { assert a.sessions[a.current(ann) ?? 0].transcript.entries.is_empty() }
+    }
+}

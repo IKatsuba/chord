@@ -1,0 +1,112 @@
+namespace chord.upgrade
+
+const BIN: str = "node_modules/@chorded/chord-darwin-arm64/bin/chord"
+
+test "upgrade: the manager is read off where a global install puts the binary" {
+    for (path, want) in [
+        ("/var/u/.bun/install/global/$BIN", Option.Some(Manager.Bun)),
+        ("/var/u/Library/pnpm/global/5/node_modules/.pnpm/@chorded+chord-darwin-arm64@0.54.0/$BIN", .Some(.Pnpm)),
+        ("/var/u/.local/share/pnpm/global/v11/abc-1/node_modules/.pnpm/@chorded+chord-linux-x64@0.54.0/node_modules/@chorded/chord-linux-x64/bin/chord", .Some(.Pnpm)),
+        ("/var/u/.config/yarn/global/$BIN", .Some(.Yarn)),
+        ("/opt/homebrew/lib/node_modules/@chorded/chord/$BIN", .Some(.Npm)),
+        ("/usr/lib/node_modules/@chorded/chord/node_modules/@chorded/chord-linux-arm64/bin/chord", .Some(.Npm)),
+        ("/var/u/.npm/_npx/1a2b/$BIN", .None),
+        // A cache inside what looks like an install is a cache.
+        ("/lib/node_modules/@chorded/chord/_npx/1/$BIN", .None),
+        ("/tmp/bunx-1/install/global/bunx-2/$BIN", .None),
+        ("/private/tmp/bunx-501-@chorded/chord@latest/$BIN", .None),
+        ("/tmp/bunx-/$BIN", .None),
+        ("/var/u/.local/bin/chord", .None),
+        ("/var/u/src/app/$BIN", .None),
+        ("install/global/$BIN", .None),
+        ("/u/global//node_modules/.pnpm/@chorded+chord-darwin-arm64@1", .None),
+        ("/u/install/global/node_modules/@chorded/chord-win32-x64/bin/chord", .None),
+        ("/opt/homebrew/Cellar/chord/0.54.0/bin/chord", .None),
+    ] { assert manager_of(path) == want }
+}
+
+test "upgrade: Homebrew's Cellar, under any prefix and nowhere else" {
+    for path in ["/opt/homebrew/Cellar/chord/0.54.0/bin/chord", "/usr/local/Cellar/chord/1/libexec/chord"] { assert is_homebrew(path) }
+    for path in ["Cellar/chord/1/bin/chord", "/Cellar/chord//bin/chord", "/Cellar/other/1/bin/chord", "/Cellar/chord/1/bin/chord/x", "/Cellar/chord/1/sbin/chord", "/Cellar/chord/1/bin/chord\n"] { assert !is_homebrew(path) }
+}
+
+test "upgrade: each manager installs the exact version globally" {
+    let lines = [std.text.join(install_argv(m, "0.55.0"), " ") for m in MANAGERS]
+    assert lines == ["npm install --global @chorded/chord@0.55.0", "bun add --global @chorded/chord@0.55.0", "pnpm add --global @chorded/chord@0.55.0", "yarn global add @chorded/chord@0.55.0"]
+    assert homebrew_argv(true) == ["brew", "reinstall", "ikatsuba/tap/chord"]
+}
+
+priv fn why(text: str, channel: Option<str>) -> str {
+    let got = try read_document(text, channel)
+    match got { .Ok(v) => "${v.latest}: ${std.text.join(v.versions, " ")}", .Err(e) => e.line.clone() }
+}
+
+test "upgrade: npm's document, the last published first" {
+    let text = "{\"dist-tags\": {\"next\": \"1.0.0-next.1\", \"latest\": \"0.1.0\", \"latest\": \"0.2.0\"}, \"versions\": {\"0.1.0\": {}, \"0.2.0\": 1, \"0.1.0\": 2, \"1.0.0-next.1\": {}}}"
+    assert why(text, .None) == "0.2.0: 1.0.0-next.1 0.2.0 0.1.0"
+    assert why(text, .Some("next")) == "1.0.0-next.1: 1.0.0-next.1 0.2.0 0.1.0"
+    let start = "chord could not read the versions of @chorded/chord from the npm registry: "
+    assert why(text, .Some("beta")) == "${start}it has no tag beta, the channel this chord is on"
+    for bad in ["{not json", "[]", "{\"versions\": {}}", "{\"dist-tags\": {}, \"versions\": {}}", "{\"dist-tags\": {\"latest\": \"1\", \"next\": 1}, \"versions\": {}}", "{\"dist-tags\": {\"latest\": \"1\"}, \"versions\": []}", "{\"versions\": {}, \"dist-tags\": {\"latest\": \"1\"}, \"versions\": 1}"] {
+        assert why(bad, .None) == "${start}the registry's answer is not a package document"
+    }
+}
+
+test "upgrade: a lone half is a text of its own until it is written" {
+    let text = "{\"dist-tags\": {\"latest\": \"\\ud800\"}, \"versions\": {\"\\ufffd\": {}, \"\\ue000\": {}, \"\\ud800\\udc00\": {}, \"\\udbf6\\udc00\": {}}}"
+    let found = read_document(text, .None)?
+    let .Unknown { line } = need(found, "0.1.0", "latest") else { assert false; return }
+    assert chord.json.plain(line).starts_with("The provided version \u{FFFD} is not found.\n")
+    // What comes from outside is held as the document is.
+    assert need(found, "0.1.0", chord.json.as_held("\u{10D800}")) == .Behind
+    let all = found.versions.clone()
+    all.push(found.latest.clone())
+    assert chord.json.plain(listed(all, "")) == "  \u{FFFD}\n  \u{10000}\n  \u{10D800}\n  \u{E000}\n  \u{FFFD}"
+}
+
+test "upgrade: a short list is one to a line, the newest first and the running one marked" {
+    assert listed(["0.9.0", "1.0.0-next.4", "1.0.0", "1.0.0-beta.1", "0.10.0"], "0.10.0") == "  1.0.0\n  1.0.0-next.4\n  1.0.0-beta.1\n* 0.10.0\n  0.9.0"
+    assert listed(["b", "1.0.0+z", "1.0.0+a", "a", "1.0.1"], "1.0.0+a") == "  1.0.1\n  1.0.0+z\n* 1.0.0+a\n  a\n  b"
+    assert listed([], "0.1.0") == ""
+    assert listed(["0.0.$i" for i in 1..=25], "").lines().len() == 25
+}
+
+test "upgrade: more than 25 stand in eight columns filled downwards" {
+    let rows: Vec<str> = [
+        "  0.0.26   0.0.22   0.0.18   0.0.14   0.0.10   0.0.6   0.0.2 ",
+        "  0.0.25   0.0.21   0.0.17   0.0.13   0.0.9    0.0.5   0.0.1 ",
+        "  0.0.24 * 0.0.20   0.0.16   0.0.12   0.0.8    0.0.4         ",
+        "  0.0.23   0.0.19   0.0.15   0.0.11   0.0.7    0.0.3         ",
+    ]
+    assert listed(["0.0.$i" for i in 1..=26], "0.0.20") == std.text.join(rows, "\n")
+}
+
+test "upgrade: what there is to do for a version asked for" {
+    let found = Versions { latest: "0.55.0", versions: ["0.55.0", "0.54.0"] }
+    assert need(found, "0.54.0", "latest") == .Behind && need(found, "0.55.0", "0.54.0") == .Behind
+    assert need(found, "0.55.0", "latest") == .Nothing { line: "You're already using the latest available version 0.55.0 of chord." }
+    assert need(found, "0.54.0", "0.54.0") == .Nothing { line: "You're already using version 0.54.0 of chord." }
+    let more = "\n\n    Visit https://npmjs.org/package/@chorded/chord for available releases or run again with the -l or --list-versions command."
+    assert need(found, "0.54.0", "9.9.9") == .Unknown { line: "The provided version 9.9.9 is not found. The latest version is 0.55.0.$more" }
+    assert need(found, "0.54.0", "v0.55.0") == .Unknown { line: "The provided version v0.55.0 is not found. Did you mean 0.55.0?$more" }
+}
+
+test "upgrade: what brew says is installed" {
+    assert installed("other 9.0.0\n chord 0.9.0 nonsense 0.10.0 0.9.1 \n") == .Is { version: "0.10.0" }
+    assert installed("chord 1.0.0+a 1.0.0+b") == .Is { version: "1.0.0+b" }
+    assert installed("") == .Unsaid { why: "brew lists no chord" }
+    assert installed("chords 1.0.0\nchord  HEAD\nchord 1.0.0") == .Unsaid { why: "brew listed \"chord  HEAD\", which names no version" }
+}
+
+test "upgrade: how a command ended" {
+    let argv = install_argv(.Npm, "1.0.0")
+    assert Ending.Exited { status: 3 }.line(argv) == "npm install --global @chorded/chord@1.0.0 exited with status 3."
+    assert Ending.Killed { signal: "SIGTERM" }.line(argv) == "npm install --global @chorded/chord@1.0.0 was killed by SIGTERM."
+    assert install_fault(.NotFound, argv) == "npm is not on PATH. Install npm, or upgrade chord with the manager that installed it."
+    assert install_fault(.NotStarted { why: "Permission denied" }, argv) == "npm: Permission denied"
+}
+
+test "upgrade: an install nobody knows is told every way, one of a release its own" {
+    assert unidentified("/usr/local/bin/chord", "0.55.0", "darwin-arm64") == "chord cannot tell which package manager installed /usr/local/bin/chord. If one did, upgrade with it: npm install --global @chorded/chord@0.55.0, bun add --global @chorded/chord@0.55.0, pnpm add --global @chorded/chord@0.55.0, yarn global add @chorded/chord@0.55.0. Homebrew upgrades with brew upgrade ikatsuba/tap/chord. A release binary is replaced by chord-darwin-arm64.tar.gz from https://github.com/IKatsuba/chord/releases/tag/v0.55.0, checked against its SHA256SUMS. A build from source upgrades with git pull and blood build chord.main -o <path of your chord>."
+    assert released("linux-x64", "0.55.0") == "Install chord through npm (npm install -g @chorded/chord) or Homebrew (brew install ikatsuba/tap/chord) and upgrade it there, or replace this binary by chord-linux-x64.tar.gz from https://github.com/IKatsuba/chord/releases/tag/v0.55.0, checked against its SHA256SUMS."
+}

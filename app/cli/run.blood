@@ -1,0 +1,284 @@
+/// The command line from words to what is printed and the status, as the Dart app's `runCli`: the
+/// order of the checks decides which refusal a person reads.
+namespace chord.cli
+
+/// Who calls chord and from where.
+pub struct Caller {
+    pub args: Vec<str>
+    /// The directory chord was started in, whole.
+    pub cwd: str
+    pub home: Option<str>
+    /// `XDG_CONFIG_HOME`.
+    pub xdg: Option<str>
+    /// `PATH`.
+    pub path: str
+    /// The terminal's width; none when stdout is not a terminal.
+    pub columns: Option<u64>
+    pub stdin_tty: bool
+    pub stdout_tty: bool
+    /// `XDG_STATE_HOME`.
+    pub state: Option<str> = .None
+    /// The build of `tool/fake`: every agent is the one of `--agent-command`, and without it none starts. Nothing a person can set gives it.
+    pub is_fake: bool = false
+}
+
+/// A text for stdout, or for stderr.
+@derive(Eq)
+pub enum Said { Out { text: str }, Err { text: str } }
+
+/// What a call came to: what it says, in order, and the status to leave with. With a `launch` it
+/// goes on after that: the agent starts, and the status is the end's. With `asks` the person is asked first, and the
+/// status is that of a question left unanswered. With `serves` it is a client that is served, and what is said goes to stderr beside that. With
+/// `upgrades` chord itself is upgraded.
+pub struct Outcome { pub said: Vec<Said>, pub status: u8, pub launch: Option<Launch> = .None, pub asks: Option<Asking> = .None, pub serves: Option<Serving> = .None, pub upgrades: Option<chord.upgrade.Request> = .None }
+
+/// An agent to start.
+pub struct Launch {
+    pub name: str
+    pub command: chord.settings.Command
+    /// The package and version chord itself chose for npx or uvx, "" where it did not.
+    pub pinned: str
+    /// What is laid over chord's own environment, as `NAME=value`.
+    pub env: Vec<str>
+    /// Where the session works: one that is opened again, in its own folder.
+    pub cwd: str
+    /// The session that is opened again, where it is no new one.
+    pub resume: Option<chord.session.Resume> = .None
+    /// What the line that says how to open it again repeats: `--agent-command` and `--no-mcp-servers`, as they were typed.
+    pub agent_command: Option<str> = .None
+    pub has_no_mcp: bool = false
+    /// What the session is put on first.
+    pub model: Option<chord.session.Starting>
+    pub effort: Option<chord.session.Starting>
+    pub mode: Option<chord.session.Starting>
+    /// The `theme` setting, `auto` where there is none.
+    pub theme: str
+    /// The `editorMode` setting: the prompt begins in vim mode.
+    pub is_vim: bool = false
+    /// The `preferredNotifChannel` setting, where there is one.
+    pub notif_channel: Option<str> = .None
+    /// The person's settings file, none without a home, and as it is shown.
+    pub settings_file: Option<str> = .None
+    pub settings_shown: str = ""
+    /// The `mouse` setting: the wheel scrolls, unless it is off.
+    pub mouse: bool
+    /// The `copyOnSelect` setting: the end of a drag copies.
+    pub copies_on_select: bool
+    /// The person's keys over chord's, and what the status line says of that file, "" for nothing.
+    pub keys: cellkit.Keymap<chord.ui.Context, u64>
+    pub keys_failed: str
+    /// What is wrong in the person's files, a line each: the transcript begins with them.
+    pub warnings: Vec<str>
+    /// The MCP servers of the files, and what keeps them from the agent.
+    pub brought: chord.session.Brought = chord.session.Brought {}
+    /// The same with their files as they are shown, and what those lost, for `/mcp`.
+    pub servers: chord.servers.Servers = chord.servers.Servers {}
+    /// With `-p`: the one prompt that is played, without a window.
+    pub print: Option<Print> = .None
+    /// How the agents start that are opened beside this one.
+    pub starts: Option<Starts> = .None
+    /// The agents as `chord agents` lists them, and those that `offeredAgents` names: what `/new` offers.
+    pub agents: Vec<Listed> = []
+    pub offered_agents: Option<Vec<str>> = .None
+}
+
+/// What `-p` asks for. `allows` is `--dangerously-skip-permissions`.
+pub struct Print { pub prompt: str, pub is_json: bool, pub allows: bool }
+
+const UNNAMED: str = "Option \"--agent-command\" needs an agent name to go with it: chord <name> --agent-command \"...\""
+const ABOUT: str = "A full-screen terminal client for ACP coding agents. A new unnamed interactive start asks which agent to use for this invocation; explicit commands, headless and resume routes keep their existing behavior."
+const ABOUT_AGENTS: str = "List the agents chord can start: name, title, command, and for those started by their own CLI whether PATH has it."
+const ABOUT_ACP: str = "Serve ACP on stdin and stdout, for a client that starts chord as its agent; draws nothing."
+const ABOUT_UPGRADE: str = "Upgrade chord executable to latest or given version."
+
+priv fn examples() -> Vec<(str, str)> {
+    [
+        ("Claude Code", "chord claude"),
+        ("Pick up where you left off", "chord claude --continue"),
+        ("Pick an earlier session", "chord --resume"),
+        ("Codex in another directory", "chord codex -C ~/src/app"),
+        ("One question, for a script", "chord -p \"What does this do?\""),
+        ("Piped input with the prompt", "git diff | chord -p \"Review this\" --output-format json"),
+        ("An agent chord does not know", "chord my-agent --agent-command \"my-agent --acp\""),
+    ]
+}
+
+/// Two columns, the first as wide as its longest.
+priv fn columned(rows: Vec<(str, str)>) -> str {
+    let wide: u64 = 0
+    for (left, _) in rows { wide = std.num.max(wide, left.len()) }
+    let lines: Vec<str> = []
+    for (left, right) in rows { lines.push("  $left${" ".repeat(wide - left.len())}  $right") }
+    std.text.join(lines, "\n")
+}
+
+priv fn help(called: str, about: str, options: [Opt]) -> str {
+    "Usage: $called\nVersion: ${chord.VERSION}\n\n$about\n\nOptions:\n  ${usage(options).replace("\n", "\n  ")}"
+}
+
+/// `chord --help`.
+pub fn chord_help() -> str {
+    // The one optional value takes its cells from the padding, as `args` knows none.
+    let top = help("chord [agent]", ABOUT, chord_options()).replace("--resume     ", "--resume [id]")
+    let commands = columned([("agents", ABOUT_AGENTS.clone()), ("acp", ABOUT_ACP.clone()), ("upgrade", ABOUT_UPGRADE.clone())])
+    "$top\n\nCommands:\n$commands\n\nExamples:\n${columned(examples())}"
+}
+
+/// `chord agents --help`.
+pub fn agents_help() -> str { help("chord agents", ABOUT_AGENTS, agents_options()) }
+
+/// `chord acp --help`.
+pub fn acp_help() -> str { help("chord acp [agent]", ABOUT_ACP, acp_options()) }
+
+/// `chord upgrade --help`.
+pub fn upgrade_help() -> str { help("chord upgrade", ABOUT_UPGRADE, upgrade_options()) }
+
+priv fn printed(move text: str) -> Outcome {
+    text.push("\n")
+    Outcome { said: [.Out { text: move text }], status: 0 }
+}
+
+/// A call that is not understood: the help, then what was wrong.
+priv fn misused(move help: str, message: str) -> Outcome {
+    help.push("\n")
+    Outcome { said: [.Out { text: move help }, .Err { text: "\n  error: $message\n\n" }], status: 2 }
+}
+
+priv fn unknown_option(typed: str, options: [Opt]) -> str { "Unknown option \"$typed\". Did you mean option \"${nearest(typed, options)}\"?" }
+
+priv fn missing_value(name: str) -> str { "Missing value for option \"$name\"." }
+
+priv fn not_alone(name: str) -> str { "Option \"$name\" cannot be combined with other options." }
+
+priv fn too_many(words: Vec<str>) -> str { "Too many arguments: ${std.text.join(words.slice(1, words.len()), " ")}" }
+
+/// What `read` found wrong, as a person is told.
+priv fn told(wrong: Wrong, args: Vec<str>) -> str {
+    let message = wrong.message
+    if message.starts_with("Could not find") || message.starts_with("Cannot negate") {
+        return if wrong.inner { unknown_option(wrong.name, agents_options()) } else { "Unknown option \"${wrong.name}\"." }
+    }
+    if message.starts_with("Missing argument for") { return missing_value(long_name(wrong.name)) }
+    if message == "Cannot specify arguments before a command." {
+        let extra: Vec<str> = []
+        for arg in args { if !arg.starts_with("-") { extra.push(arg.clone()) } }
+        return too_many(extra)
+    }
+    message.clone()
+}
+
+/// An option by its long name, whichever was typed.
+priv fn long_name(typed: str) -> str {
+    if typed.starts_with("--") { return typed.clone() }
+    if short(chord_options(), typed[1..]) is .Some(o) { "--${o.name}" } else { typed.clone() }
+}
+
+/// Where `--` ends the options, a `--` that `agents -C` takes as its directory aside.
+priv fn terminator(args: Vec<str>, is_agents: bool) -> u64 {
+    let i: u64 = 0
+    while i < args.len() {
+        if is_agents && (args[i] == "-C" || args[i] == "--cwd") { i += 1 } else if args[i] == "--" { return i }
+        i += 1
+    }
+    args.len()
+}
+
+/// Runs a call.
+pub fn run(caller: Caller) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } {
+    let args = caller.args.clone()
+    let is_agents = !args.is_empty() && args[0] == "agents"
+    if !args.is_empty() && args[0] == "acp" { return acp(caller, args.slice(1, args.len())) }
+    if !args.is_empty() && args[0] == "upgrade" { return upgrade(args.slice(1, args.len())) }
+    let dotted: Vec<(str, str)> = []
+    if is_agents {
+        let words = agents_words(args.slice(1, args.len()), mut dotted)
+        args = ["agents"]
+        args.append_move(move words)
+    }
+    let options = if is_agents { agents_options() } else { chord_options() }
+    let read_help = if is_agents { agents_help() } else { chord_help() }
+    let noticed = notice(options, args.slice(if is_agents { 1 } else { 0 }, args.len()))
+    if noticed.twice is .Some(typed) { return misused(move read_help, twice(typed)) }
+
+    let adapting = try adapt(args)
+    let adapted = match move adapting {
+        .Ok(a) => a,
+        .Err(wrong) => return misused(chord_help(), wrong.message),
+    }
+    let reading = try read(chord_options(), .Some(agents_options()), adapted.words)
+    let given = match move reading {
+        .Ok(g) => g,
+        .Err(wrong) => return misused(if wrong.inner { agents_help() } else { chord_help() }, told(wrong, args)),
+    }
+    let end = terminator(args, given.inner.is_some())
+    let literal = if end < args.len() { args.len() - end - 1 } else { 0 }
+
+    if given.inner.is_some() { if stray(args.slice(0, end)) is .Some(typed) { return misused(agents_help(), unknown_option(typed, agents_options())) } }
+    if noticed.alone is .Some(name) {
+        let mine = if is_agents { given.inner ?? Given {} } else { given.outer }
+        let beside = adapted.resume != .Absent
+        for o in options { if "--${o.name}" != name && mine.has(o.name) { beside = true } }
+        if beside { return misused(move read_help, not_alone(name)) }
+    }
+    if given.outer.has("help") { return printed(chord_help()) }
+    // The long flag names the program, wherever it stands; the short one does not.
+    if given.outer.has("version") { return printed(if args.contains("--version") { "chord ${chord.VERSION}" } else { chord.VERSION.clone() }) }
+    // The name is what records and settings know the agent by, so chord does not take its own for it.
+    if given.inner.is_none() && given.rest.is_empty() && given.outer.has("agent-command") { return misused(chord_help(), UNNAMED) }
+    if at_odds(given.outer, adapted.resume) is .Some(message) { return misused(chord_help(), message) }
+    if given.inner is .Some(own) { return agents(caller, own, given.rest, literal, dotted) }
+    let words: Vec<str> = []
+    for word in given.rest { words.push(adapted.typed(word)) }
+    if words.len() > 1 { return misused(chord_help(), too_many(words)) }
+    start(caller, given.outer, adapted.resume, if words.is_empty() { .None } else { .Some(words[0].clone()) })
+}
+
+/// What is wrong with options that do not go together, in the order they are declared.
+priv fn at_odds(given: Given, resume: Resume) -> Option<str> {
+    let prints = given.has("print")
+    let format = given.value("output-format")
+    if given.has("model") && prints { return .Some("Option \"--model\" conflicts with option \"--print\".") }
+    if prints && resume != .Absent { return .Some("Option \"--print\" conflicts with option \"${if resume == .Continuing { "--continue" } else { "--resume" }}\".") }
+    if format is .Some(f) { if f != "text" && f != "json" { return .Some("Option \"--output-format\" must be of type \"format\", but got \"$f\". Expected values: \"text\", \"json\"") } }
+    if format.is_some() && !prints { return .Some("Option \"--output-format\" depends on option \"--print\".") }
+    if given.has("dangerously-skip-permissions") && !prints { return .Some("--dangerously-skip-permissions works only with -p") }
+    .None
+}
+
+/// `chord agents`; the last `literal` of the words came after `--`.
+priv fn agents(caller: Caller, given: Given, rest: Vec<str>, literal: u64, dotted: Vec<(str, str)>) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    if given.has("help") { return printed(agents_help()) }
+    // A word that `read` takes for no option, such as `--a.b`, was still meant as one.
+    for i in 0..std.num.max(rest.len(), literal) - literal {
+        let word = typed_word(dotted, rest[i])
+        if word.len() < 2 || !word.starts_with("-") { continue }
+        let (name, _) = halves(word)
+        return misused(agents_help(), unknown_option(if word.starts_with("--") { name } else { word }, agents_options()))
+    }
+    if rest.len() > literal { return misused(agents_help(), "No arguments allowed for command \"chord agents\".") }
+    let place = chord.settings.Place { cwd: std.path.normalize(std.path.join(caller.cwd, given.value("cwd") ?? ".")), home: caller.home.clone(), current: caller.cwd.clone() }
+    let loaded = chord.host.load_settings(chord.settings.config_home(caller.xdg, caller.home), place)
+    let said: Vec<Said> = []
+    for problem in loaded.problems { said.push(.Err { text: "${problem.line()}\n" }) }
+    let agents = listed(loaded.settings, caller.path, caller.cwd)
+    said.push(.Out { text: "${if given.has("json") { agents_json(agents, loaded) } else { table(agents, caller.columns) }}\n" })
+    Outcome { said: move said, status: 0 }
+}
+
+/// A call that is valid and not ported: said, never passed over.
+pub fn unbuilt(what: str) -> Outcome { Outcome { said: [.Err { text: "chord: $what is not in the Blood port yet\n" }], status: 1 } }
+
+/// The first of `chord`'s own options among `agents`' words, which `read` lets pass.
+priv fn stray(words: Vec<str>) -> Option<str> {
+    // A `--` that an option took as its value ends the words before `agents`: then all are looked at.
+    let i: u64 = 0
+    for j in 0..words.len() { if i == 0 && words[j] == "agents" { i = j + 1 } }
+    while i < words.len() {
+        let (typed, _) = halves(words[i])
+        for o in chord_options() {
+            if o.name != "help" && o.name != "cwd" && (typed == "--${o.name}" || !o.abbr.is_empty() && typed == "-${o.abbr}") { return .Some(typed) }
+        }
+        i += if words[i] == "-C" || words[i] == "--cwd" { 2 } else { 1 }
+    }
+    .None
+}

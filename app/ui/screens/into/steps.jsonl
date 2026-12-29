@@ -1,0 +1,6 @@
+{"name":"replayinto","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r1"},"steps":[{"snap":"0"}]}
+{"name":"replayintotwo","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r2"},"steps":[{"snap":"0"}]}
+{"name":"replayintolate","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r3"},"steps":[{"snap":"0"}]}
+{"name":"replayself","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r4"},"steps":[{"snap":"0"}]}
+{"name":"replayselfalone","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r5"},"steps":[{"snap":"0"}]}
+{"name":"replayselflast","how":"steer+resume","args":"--resume old","keys":"","records":{"r1":"r6"},"steps":[{"snap":"0"}]}

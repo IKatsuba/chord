@@ -1,0 +1,25 @@
+namespace chord.ignore
+
+priv fn left_out(rules: str, path: str) -> bool fails { Broken } {
+    let s = Scratch {}
+    is_ignored([Placed { rules: Rules.read(rules)?, from: 0 }], units_of(path), mut s)
+}
+
+test "ignore: the last rule that says anything decides, and one with a slash is bound to its folder" {
+    assert left_out("*.log\n!keep.log", "a/x.log")? && !left_out("*.log\n!keep.log", "a/keep.log")?
+    assert left_out("/build", "build/")? && !left_out("/build", "a/build/")? && left_out("build/", "a/build/")? && !left_out("build/", "build")?
+    assert left_out("a/**/z", "a/z")? && left_out("a/**/z", "a/b/c/z")? && !left_out("a/*/z", "a/b/c/z")?
+    assert !left_out("# a\n\\#b", "a")? && left_out("# a\n\\#b", "#b")?
+}
+
+test "ignore: a rule that is not whole is none, but a range from its end to its start is a fault" {
+    assert !left_out("[a", "a")? && !left_out("[z-a][", "z")?
+    let is_broken = try { left_out("[z-a]", "z")? } catch { Broken { .. } => true }
+    assert is_broken
+}
+
+test "ignore: a rule of many stars takes no longer for it" {
+    let path = std.text.join(["a" for _ in 0..200], "")
+    // A way back for each star would not end.
+    assert !left_out("a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b", path)?
+}

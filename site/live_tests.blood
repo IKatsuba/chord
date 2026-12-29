@@ -1,0 +1,122 @@
+/// chord's screens as the page has them, apart from the page.
+namespace site
+
+priv const KEYS: [(str, u32); 5] = [("up", terminal.KEY_UP), ("down", terminal.KEY_DOWN), ("enter", terminal.KEY_ENTER), ("escape", terminal.KEY_ESCAPE), ("backspace", terminal.KEY_BACKSPACE)]
+
+/// Presses a key by its name, or types the text.
+priv fn Live.hears(mut l: Live, screen: Screen, text: str, now: u64) {
+    for (name, code) in KEYS { if name == text { let _ = l.event(screen, .Key { code, mods: 0, kind: terminal.KEY_PRESS, key: code }, "", now); return } }
+    for c in text.chars() { let _ = l.event(screen, .Key { code: c, mods: 0, kind: terminal.KEY_PRESS, key: c }, "", now) }
+}
+
+/// A screen's rows without their styles.
+priv fn Live.shown(mut l: Live, screen: Screen, cols: u64, now: u64) -> Vec<str> {
+    let rows = l.fit(screen, cols)
+    if screen == .Permission { l.ask.sees(true, now) }
+    let g = l.drawn(screen, cols, rows, true, now)
+    let all = cellkit.golden(g).split("\n")
+    all.truncate(g.rows)
+    all[g.rows - rows..].to_vec()
+}
+
+test "live: the prompt says what was sent, first line only, and the words after it stay" {
+    let l = Live.new()
+    let box = ["", "╭${"─".repeat(46)}╮", "│ ›${" ".repeat(44)}│", "╰${"─".repeat(46)}╯"]
+    let first = l.shown(.Prompt, 48, 0)
+    assert first[0] == " Nothing sent yet." && first[1..] == box
+    l.hears(.Prompt, "enter", 10)
+    assert l.said == .None
+    l.hears(.Prompt, "hello ?/@!", 10)
+    l.hears(.Prompt, "enter", 10)
+    let after = l.shown(.Prompt, 48, 10)
+    assert after[0] == " › hello ?/@!  ·  sent, no agent to answer" && after[1..] == box
+    let _ = l.event(.Prompt, .Paste { span: std.bytes.Span { off: 0, len: 1 } }, "a line that is too long for its row\nb\nc\nd\ne\nf", 20)
+    assert l.shown(.Prompt, 48, 20).len() == 9
+    l.hears(.Prompt, "enter", 20)
+    assert l.shown(.Prompt, 48, 20)[0] == " › a line that is…  ·  sent, no agent to answer"
+    assert l.shown(.Prompt, 80, 20)[0] == " › a line that is too long for its row…  ·  sent, no agent to answer"
+    l.hears(.Prompt, "mine", 30)
+    for (key, text) in [("up", "a line that is too long for its row\nb\nc\nd\ne\nf"), ("down", "mine")] {
+        l.hears(.Prompt, key, 30)
+        assert l.prompt.draft.text() == text
+    }
+}
+
+test "live: the permission is as high as its box, before and after the answer, and asks again" {
+    for (keys, words) in [("1", "Allowed once"), ("2", "Always allowed"), ("3", "Denied"), ("escape", "Rejected"), ("enter", "Allowed once")] {
+        for cols in [48u64, 80] {
+            let l = Live.new()
+            let box = l.shown(.Permission, cols, 1_000)
+            assert box.len() == 15 && box[0].starts_with("╭") && box[14].ends_with("╯") && box[5].contains("`Hello, $${name}!`;")
+            l.hears(.Permission, keys, 1_100)
+            assert l.answer(.Permission).is_none() || keys == "escape"
+            l.again(.Permission)
+            let _ = l.shown(.Permission, cols, 5_000)
+            l.hears(.Permission, keys, 6_000)
+            assert l.answer(.Permission) == .Some(words.clone())
+            let left = l.shown(.Permission, cols, 6_000)
+            assert left.len() == 15 && left[0] == " $words  ·  r ask again" && left[1..].all({ row => row.is_empty() })
+            l.again(.Permission)
+            assert l.shown(.Permission, cols, 7_000) == box
+        }
+    }
+}
+
+test "live: the plan goes on only in sight, over and over, and anew for what is sent" {
+    let l = Live.new()
+    let first = [
+        " › Greet people by name", "", "", "", " ››› Working… (0s)", "  ⎿  ◐ Read the code", "     ☐ Write the change", "     ☐ Run the tests", "",
+        "╭${"─".repeat(46)}╮", "│ ›${" ".repeat(44)}│", "╰${"─".repeat(46)}╯",
+    ]
+    assert l.shown(.Plan, 48, 0) == first && l.shown(.Plan, 48, 9_000) == first && l.wake(9_000) == .None
+    l.sees_plan(true, 10_000)
+    assert l.shown(.Plan, 48, 10_000) == first && l.wake(10_000) == .Some(140)
+    let second = l.shown(.Plan, 48, 15_000)
+    assert second[4..8] == [" ››› Working… (5s)", "  ⎿  ☒ Read the code", "     ◐ Write the change", "     ☐ Run the tests"]
+    l.sees_plan(false, 15_000)
+    assert l.shown(.Plan, 48, 99_000) == second
+    l.sees_plan(true, 100_000)
+    assert l.shown(.Plan, 48, 100_000) == second
+    let done = l.shown(.Plan, 48, 107_500)
+    assert done[4..8] == ["  Plan · 3 of 3 done", "  ⎿  ☒ Read the code", "     ☒ Write the change", "     ☒ Run the tests"] && l.wake(107_500) == .Some(3_500)
+    assert l.shown(.Plan, 48, 111_000) == first
+    let _ = l.event(.Plan, .Paste { span: std.bytes.Span { off: 0, len: 1 } }, "a\nb\nc\nd", 113_000)
+    let high = l.shown(.Plan, 48, 113_000)
+    assert high.len() == 12 && high[7].starts_with("╭") && high[2] == " ››› Working… (2s)" && high[6] == ""
+    l.hears(.Plan, "enter", 116_000)
+    let anew = l.shown(.Plan, 48, 116_000)
+    assert anew[0] == " › a…" && anew[1..] == first[1..]
+}
+
+test "live: the start page offers four agents, says which was picked, and asks again" {
+    for cols in [48u64, 80] {
+        let l = Live.new()
+        let page = l.shown(.Start, cols, 0)
+        let whole = std.text.join(page, "\n")
+        assert page.len() == 18 && whole.contains("▀") && whole.contains(chord.VERSION) && whole.contains("/workspace/demo")
+        for name in AGENTS { assert whole.contains(name) }
+        for (key, words) in [("3", "Picked gemini"), ("enter", "Picked claude"), ("escape", "Canceled")] {
+            l.hears(.Start, key, 5_000)
+            assert l.answer(.Start) == .Some(words.clone())
+            let left = l.shown(.Start, cols, 5_000)
+            assert left.len() == 18 && left[0] == " $words  ·  r ask again"
+            l.again(.Start)
+            assert l.shown(.Start, cols, 5_000) == page
+        }
+    }
+}
+
+test "live: a pick that comes with the r, before anything is drawn, counts and is not kept for later" {
+    let l = Live.new()
+    let _ = l.shown(.Start, 80, 0)
+    l.hears(.Start, "1", 5_000)
+    l.again(.Start)
+    l.hears(.Start, "3", 5_000)
+    assert l.answer(.Start) == .Some("Picked gemini")
+    let left = l.shown(.Start, 80, 5_000)
+    assert left[0] == " Picked gemini  ·  r ask again" && left[1..].all({ row => row.is_empty() })
+    l.again(.Start)
+    let _ = l.shown(.Start, 80, 6_000)
+    l.hears(.Start, "escape", 6_000)
+    assert l.answer(.Start) == .Some("Canceled")
+}

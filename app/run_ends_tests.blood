@@ -1,0 +1,162 @@
+// How the runs of teams end: who closes with whom, and who is told of it, by the words of docs/design/CHD-696.md, 4.
+namespace chord.app
+
+/// Main at rest with the runs docs (tester, coder) and fix (tester), all at rest, a child ann and a fork twig.
+priv struct Two { a: App, docs: u64, tester: u64, coder: u64, fix: u64, other: u64, ann: u64, twig: u64 }
+
+priv fn two_runs() -> Two fails { NotOpened } {
+    let a = resting()
+    let docs = a.with_run("docs", ["tester", "coder"])
+    let tester = a.member(docs, "tester")
+    let fix = a.with_run("fix", ["tester"])
+    let coder = a.member(docs, "coder")
+    let other = a.member(fix, "tester")
+    let _ = a.calls(90, opens_agent("codex"))
+    let ann = a.keyed_last()
+    a.rests(ann)
+    let twig = a.fork_beside(MAIN, "twig", "f", AT)?
+    let _ = a.up(a.proc_at(twig), "f")
+    let _ = a.told()
+    a.records.clear()
+    Two { a: move a, docs, tester, coder, fix, other, ann, twig }
+}
+
+/// The names of all that are open, in the list's order.
+priv fn App.listed(a: App) -> str { std.text.join([each.name.clone() for each in a.teller.roster.agents if !each.is_closed], " ") }
+
+/// What was said since of whom it concerns: each session that heard anything from chord.
+priv fn App.heard_from_chord(a: App, keys: [u64]) -> str {
+    let all: Vec<str> = []
+    for key in keys { if a.current(key) is .Some(i) { for each in a.messages(i).split("; chord: ") { if each.contains("The person ") || each.contains("exited") || each.contains("failed") || each.contains("did not start") { all.push("${a.name_of(key)}< ${each.replace("chord: ", "")}") } } } }
+    std.text.join(all, "\n")
+}
+
+/// Whose record says that which agent closed, as `SESSION'S KEY ID`.
+priv fn App.closed_lines(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) { if each is .Append { session, text } { if text.contains("\"type\":\"closed\"") {
+        let doc = chord.json.read(text.trim()) catch { std.json.Bad { .. } => continue }
+        out.push("${a.agent_of(session) ?? 0} ${word_at(doc.root(), "agent") ?? ""}")
+    } } }
+    out
+}
+
+test "ends: whatever closes a lead closes its members and nobody else, and only who has to hears of it" {
+    for how in ["main", "person", "exit", "clear", "resume"] {
+        let t = two_runs()?
+        let a = t.a
+        let everyone: [u64; 8] = [MAIN, t.docs, t.tester, t.coder, t.fix, t.other, t.ann, t.twig]
+        let (docs_id, fix_id) = (a.id_of(t.docs), a.id_of(t.fix))
+        let procs = [a.proc_at(t.docs), a.proc_at(t.tester), a.proc_at(t.coder)]
+        let left = "fake fix tester ann twig"
+        match how {
+            "main" => assert a.calls(1, .CloseAgent { to: "docs" }) == "1 {\"closed\":\"docs\"}",
+            "person" => a.close_by_person(t.docs, AT),
+            "exit" => a.heard(.Gone { proc: procs[0], exit: .Code { code: 1 }, words: chord.host.Words { tail: "Out of memory." } }, AT),
+            "clear" => a.clear(MAIN, AT),
+            _ => a.replace(.Some(chord.session.Resume { id: "old" }), AT),
+        }
+        let (listed, heard, lines): (str, str, Vec<str>) = match how {
+            "main" => (left, "", ["1 $docs_id"]),
+            "person" => (left, "fake< The person closed team docs: its lead (codex · opus, id $docs_id) and its members tester and coder. It takes no more messages; run_team starts it again.", ["1 $docs_id"]),
+            "exit" => ("fake docs fix tester ann twig", "fake< docs's lead exited: Out of memory. Its members are closed; run_team starts the team again.", []),
+            "clear" => ("fake twig", "", []),
+            _ => ("fake", "", []),
+        }
+        assert "$how ${a.listed()}" == "$how $listed"
+        assert a.heard_from_chord(everyone) == heard
+        assert a.closed_lines() == lines
+        // The programs of those are asked to end, and of the others none but where main's session goes.
+        let stopped = [proc for each in a.out if each is .Stop { proc }]
+        for n in 0..procs.len() { assert stopped.contains(procs[n]) || how == "exit" && n == 0 }
+        if how == "main" || how == "person" || how == "exit" { assert !stopped.contains(a.proc_at(t.fix)) && !stopped.contains(a.proc_at(t.other)) && !stopped.contains(a.proc_at(t.ann)) && a.teams.any({ each => each.lead == fix_id }) }
+        assert a.teams.any({ each => each.lead == docs_id }) == (how == "exit")
+    }
+}
+
+test "ends: a lead closes and clears its own members alone, and main never one of them" {
+    let t = two_runs()?
+    let a = t.a
+    let id = a.id_of(t.tester)
+    assert a.calls(1, .CloseAgent { to: "tester" }).contains("No agent tester is open in this session; list_sessions names them")
+    assert a.calls(2, .ClearAgent { to: id.clone() }).contains("No agent $id is open in this session")
+    assert a.calls_as(t.docs, 3, .CloseAgent { to: "ann" }).contains("No member ann of yours is open")
+    assert a.calls_as(t.docs, 4, .ClearAgent { to: a.id_of(t.other) }).contains(" of yours is open")
+    assert a.calls_as(t.docs, 5, .CloseAgent { to: "fix" }).contains("No member fix of yours is open")
+    assert a.calls_as(t.tester, 6, .CloseAgent { to: "coder" }).contains("No task coder of yours; spawn_task's answer names them")
+    assert a.listed() == "fake docs tester coder fix tester ann twig"
+    assert a.calls_as(t.docs, 7, .ClearAgent { to: "tester" }) == ""
+    let _ = a.up(a.proc_at(t.tester), "again")
+    assert a.served_now() == "7 {\"cleared\":\"tester\",\"id\":\"$id\"}" && a.current(t.other).is_some()
+    assert a.calls_as(t.docs, 8, .CloseAgent { to: "tester" }) == "8 {\"closed\":\"tester\"}"
+    assert a.listed() == "fake docs coder fix tester ann twig" && a.closed_lines() == ["${t.docs} $id"]
+    assert a.calls_as(t.docs, 9, .CloseAgent { to: "tester" }).contains("No member tester of yours is open")
+    assert a.heard_from_chord([MAIN, t.docs, t.coder, t.fix, t.other]) == ""
+    // Its name is free for the next one.
+    assert a.opens_member(t.docs, "tester").contains("\"name\":\"tester\"")
+}
+
+test "ends: of a member that the person closes or clears, that exits or fails, its lead hears and nobody else" {
+    for how in ["closed", "cleared", "exited", "failed"] {
+        let t = two_runs()?
+        let a = t.a
+        let (id, proc) = (a.id_of(t.tester), a.proc_at(t.tester))
+        let its = "(codex · opus, id $id)"
+        match how {
+            "closed" => a.close_by_person(t.tester, AT),
+            "cleared" => {
+                a.clear_by_person(t.tester, AT)
+                let _ = a.up(a.proc_at(t.tester), "again")
+            },
+            "exited" => a.heard(.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT),
+            _ => {
+                a.goes(t.tester, "go")
+                a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":${a.calls_of(t.tester)},\"error\":{\"code\":-32603,\"message\":\"No.\"}}"] }, AT)
+            },
+        }
+        let said = match how {
+            "closed" => "The person closed tester $its. It takes no more messages; open_agent opens it again.",
+            "cleared" => "The person cleared tester's context $its. It is open with a fresh session and knows nothing of earlier turns; your next message is its first.",
+            "exited" => "tester's agent exited. open_agent opens it again.",
+            _ => "tester's turn failed: No. It is still open; send_message reaches it.",
+        }
+        assert a.heard_from_chord([MAIN, t.docs, t.tester, t.coder, t.fix, t.other, t.ann, t.twig]) == "docs< $said"
+        assert a.closed_lines() == (if how == "closed" { ["${t.docs} $id"] } else { [] })
+        // Gone, it is open still for its lead.
+        if how == "exited" { assert a.opens_member(t.docs, "tester").contains("tester is open; send_message reaches it") }
+    }
+}
+
+test "ends: a lead alone is told of without members, one member as one, and a cleared lead keeps its run and its members" {
+    let a = resting()
+    let docs = a.with_run("docs", ["tester"])
+    let id = a.id_of(docs)
+    let b = resting()
+    let lead = b.with_run("docs", ["tester"])
+    let tester = b.member(lead, "tester")
+    a.close_by_person(docs, AT)
+    assert a.heard_from_chord([MAIN]) == "fake< The person closed team docs: its lead (codex · opus, id $id). It takes no more messages; run_team starts it again."
+    assert b.calls(1, .ClearAgent { to: "docs" }) == ""
+    let _ = b.up(b.proc_at(lead), "again")
+    assert b.served_now().contains("\"cleared\":\"docs\"") && b.listed() == "fake docs tester" && b.teams.len() == 1
+    assert b.calls_as(tester, 2, .SendMessage { to: .Some("docs"), text: "Done" }).contains("\"delivered\"")
+    b.close_by_person(lead, AT)
+    assert b.heard_from_chord([MAIN]).contains(" and its members tester. It takes") && b.listed() == "fake"
+    // Its name is not given again, not in another session of main's either.
+    b.clear(MAIN, AT)
+    let _ = b.up(b.proc_at(MAIN), "main 2")
+    b.goes(MAIN, "go")
+    let _ = b.asks_run(9, "docs", [found("docs", team_of(["tester"]))])
+    assert b.listed() == "fake docs 2"
+}
+
+test "ends: a lead that went is found gone by the clock too, with members of which one had gone already" {
+    let t = two_runs()?
+    let a = t.a
+    a.heard(.Gone { proc: a.proc_at(t.coder), exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    a.heard(.Closed { proc: a.proc_at(t.docs), shut: .Ended, words: chord.host.Words {} }, AT)
+    for ms in [2000u64, 9000, 60000] { a.due(chord.session.Now { ms, wall: 90000 }) }
+    a.heard(.Gone { proc: a.proc_at(t.docs), exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.listed() == "fake docs fix tester ann twig"
+    assert a.heard_from_chord([MAIN, t.fix, t.other, t.ann]) == "fake< docs's lead exited. Its members are closed; run_team starts the team again."
+}

@@ -1,0 +1,27 @@
+namespace chord.app
+
+test "MCP: a client replacement changes the transport before filtering and the warning stays out of the record" {
+    let r = rig()
+    let local = r#"{"name":"same","command":"file","args":[],"env":[{"name":"A","value":"hidden"}]}"#
+    let remote = r#"{"name":"same","type":"http","url":"https://host.invalid","headers":[{"name":"B","value":"hidden"}]}"#
+    let keep = r#"{"name":"keep","command":"other","args":[],"env":[]}"#
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[$remote]}}", NOW)
+    r.s.placed(r.s.looks[0].ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w", brought: chord.session.Brought { servers: [local, keep] } }), NOW)
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    let sent = std.text.join(r.agents, "")
+    assert sent.contains("\"command\":\"other\"") && !sent.contains("same") && !sent.contains("hidden")
+    let answer = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\"}")
+    assert answer.contains("\"server\":\"same\"") && !answer.contains("hidden")
+    let warning = "1 MCP server was not passed to fake, which takes them over stdio only: same (http). /mcp lists it."
+    assert r.s.err == ["chord: $warning"]
+    let entries = r.s.entries[0].app.sessions[0].transcript.entries
+    assert entries.len() == 1
+    assert (if entries[0].body is .Warning { message } { message == warning } else { false })
+    let _ = r.calls(2, "session/prompt", r#"{"sessionId":"s","prompt":[{"type":"text","text":"hello"}]}"#)
+    let written = ""
+    for each in r.s.to_records {
+        if each is .Append { text, .. } { written.push(text) }
+        if each is .Head { text, .. } { written.push(text) }
+    }
+    assert written.contains("hello") && !written.contains("hidden") && !written.contains("same") && !written.contains("/mcp")
+}

@@ -1,0 +1,39 @@
+# what chord draws
+
+
+        ▀▄
+        ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+        ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+        ▀▀
+            v0.78.0 · ~/work
+
+  Select agent
+
+    1. mine
+  ❯ 2. claude · Claude Agent
+    3. other
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+
+--- styles
+2:8-9 #befada #a4f4ce
+2:9-10 #96f1c7
+3:8-9 #8beec1
+3:9-10 #7cebba #63e5ad
+3:10-11 #6ee7b3 #55e1a7
+3:11-12 #47dea0
+3:14-33 #3fdc9c
+4:8-9 #3eda9b
+4:9-10 #49dea1 #38ce96
+4:10-11 #3dd89b #32c291
+4:11-12 #37cc95
+4:14-33 #3fdc9c
+5:8-9 #33c492 #27ae88
+5:9-10 #2db88d
+6:12-28 - - dim
+11:2-13 #b1b9f9
+11:14-28 #b1b9f9 - dim
+14:2-37 - - dim
+15:2-24 - - dim

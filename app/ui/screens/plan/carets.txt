@@ -1,0 +1,345 @@
+boxcursor-0.120x40 none
+boxcursor-0.24x30 none
+boxcursor-0.40x10 none
+boxcursor-0.60x14 none
+boxcursor-0.80x24 none
+boxcursorbare-0.120x40 none
+boxcursorbare-0.24x30 none
+boxcursorbare-0.40x10 none
+boxcursorbare-0.60x14 none
+boxcursorbare-0.80x24 none
+boxcursorempty-0.120x40 none
+boxcursorempty-0.24x30 none
+boxcursorempty-0.40x10 none
+boxcursorempty-0.60x14 none
+boxcursorempty-0.80x24 none
+boxcursorlong-0.120x40 none
+boxcursorlong-0.24x30 none
+boxcursorlong-0.40x10 none
+boxcursorlong-0.60x14 none
+boxcursorlong-0.80x24 none
+boxgrok-0.120x40 none
+boxgrok-0.24x30 none
+boxgrok-0.40x10 none
+boxgrok-0.60x14 none
+boxgrok-0.80x24 none
+boxgrokempty-0.120x40 none
+boxgrokempty-0.24x30 none
+boxgrokempty-0.40x10 none
+boxgrokempty-0.60x14 none
+boxgrokempty-0.80x24 none
+boxgroklong-0.120x40 none
+boxgroklong-0.24x30 none
+boxgroklong-0.40x10 none
+boxgroklong-0.60x14 none
+boxgroklong-0.80x24 none
+clearplancursor-cleared.80x24 4 21
+clearplancursor-new.80x24 none
+clearplancursor-next.80x24 none
+clearplancursor-note.80x24 none
+clearplancursor-sent.80x24 4 21
+clearplancursor-stopped.80x24 4 21
+clearplancursor-typed.80x24 none
+clearplangrok-cleared.80x24 4 21
+clearplangrok-new.80x24 none
+clearplangrok-next.80x24 none
+clearplangrok-note.80x24 none
+clearplangrok-sent.80x24 4 21
+clearplangrok-stopped.80x24 4 21
+clearplangrok-typed.80x24 none
+keepplan-0.80x24 none
+keepplan-back.80x24 none
+keepplan-before.80x24 none
+keepplansize-0.80x24 none
+lifecursoridle-0.80x24 4 21
+lifecursoridle-again.80x24 11 21
+lifecursoridle-attended.80x24 11 21
+lifecursoridle-draft.80x24 11 21
+lifecursoridle-esc.80x24 4 21
+lifecursorunder-0.80x24 none
+lifegrokidle-0.80x24 4 21
+lifegrokidle-again.80x24 11 21
+lifegrokidle-attended.80x24 11 21
+lifegrokidle-draft.80x24 11 21
+lifegrokidle-esc.80x24 4 21
+lifegrokunder-0.80x24 none
+pagesplanchoice-0.80x24 none
+pagesplanchoice-0.80x40 none
+pagesplanchoice-ctrlend.80x24 none
+pagesplanchoice-ctrlend.80x40 none
+pagesplanchoice-end.80x24 none
+pagesplanchoice-end.80x40 none
+pagesplanchoice-end2.80x24 none
+pagesplanchoice-end2.80x40 none
+pagesplanchoice-home.80x24 none
+pagesplanchoice-home.80x40 none
+pagesplanchoice-linedown.80x24 none
+pagesplanchoice-linedown.80x40 none
+pagesplanchoice-lineup.80x24 none
+pagesplanchoice-lineup.80x40 none
+pagesplanchoice-pagedown.80x24 none
+pagesplanchoice-pagedown.80x40 none
+pagesplanchoice-pageup.80x24 none
+pagesplanchoice-pageup.80x40 none
+pagesplanchoice-pageup2.80x24 none
+pagesplanchoice-pageup2.80x40 none
+pagesplanchoice-wheel.80x24 none
+pagesplanchoice-wheel.80x40 none
+pagesplanchoice-wheeldown.80x24 none
+pagesplanchoice-wheeldown.80x40 none
+pagesplanchoice-wheelnote.80x24 none
+pagesplanchoice-wheelnote.80x40 none
+pagesplanempty-0.80x24 none
+pagesplanempty-0.80x40 none
+pagesplanempty-ctrlend.80x24 none
+pagesplanempty-ctrlend.80x40 none
+pagesplanempty-end.80x24 none
+pagesplanempty-end.80x40 none
+pagesplanempty-end2.80x24 none
+pagesplanempty-end2.80x40 none
+pagesplanempty-home.80x24 none
+pagesplanempty-home.80x40 none
+pagesplanempty-linedown.80x24 none
+pagesplanempty-linedown.80x40 none
+pagesplanempty-lineup.80x24 none
+pagesplanempty-lineup.80x40 none
+pagesplanempty-pagedown.80x24 none
+pagesplanempty-pagedown.80x40 none
+pagesplanempty-pageup.80x24 none
+pagesplanempty-pageup.80x40 none
+pagesplanempty-pageup2.80x24 none
+pagesplanempty-pageup2.80x40 none
+pagesplanempty-wheel.80x24 none
+pagesplanempty-wheel.80x40 none
+pagesplanempty-wheeldown.80x24 none
+pagesplanempty-wheeldown.80x40 none
+pagesplanempty-wheelnote.80x24 none
+pagesplanempty-wheelnote.80x40 none
+pagesplanshort-0.80x24 none
+pagesplanshort-0.80x40 none
+pagesplanshort-ctrlend.80x24 none
+pagesplanshort-ctrlend.80x40 none
+pagesplanshort-end.80x24 none
+pagesplanshort-end.80x40 none
+pagesplanshort-end2.80x24 none
+pagesplanshort-end2.80x40 none
+pagesplanshort-home.80x24 none
+pagesplanshort-home.80x40 none
+pagesplanshort-linedown.80x24 none
+pagesplanshort-linedown.80x40 none
+pagesplanshort-lineup.80x24 none
+pagesplanshort-lineup.80x40 none
+pagesplanshort-pagedown.80x24 none
+pagesplanshort-pagedown.80x40 none
+pagesplanshort-pageup.80x24 none
+pagesplanshort-pageup.80x40 none
+pagesplanshort-pageup2.80x24 none
+pagesplanshort-pageup2.80x40 none
+pagesplanshort-wheel.80x24 none
+pagesplanshort-wheel.80x40 none
+pagesplanshort-wheeldown.80x24 none
+pagesplanshort-wheeldown.80x40 none
+pagesplanshort-wheelnote.80x24 none
+pagesplanshort-wheelnote.80x40 none
+pagesplantall-0.80x24 none
+pagesplantall-0.80x40 none
+pagesplantall-ctrlend.80x24 none
+pagesplantall-ctrlend.80x40 none
+pagesplantall-end.80x24 none
+pagesplantall-end.80x40 none
+pagesplantall-end2.80x24 none
+pagesplantall-end2.80x40 none
+pagesplantall-linedown.80x24 none
+pagesplantall-linedown.80x40 none
+pagesplantall-lineup.80x24 none
+pagesplantall-lineup.80x40 none
+pagesplantall-pagedown.80x24 none
+pagesplantall-pagedown.80x40 none
+pagesplantall-pageup.80x24 none
+pagesplantall-pageup.80x40 none
+pagesplantall-pageup2.80x24 none
+pagesplantall-pageup2.80x40 none
+pagesplantall-wheel.80x24 none
+pagesplantall-wheel.80x40 none
+pagesplantall-wheeldown.80x24 none
+pagesplantall-wheeldown.80x40 none
+pagesplantall-wheelnote.80x24 none
+pagesplantall-wheelnote.80x40 none
+pagesplantallchoice-0.80x24 none
+pagesplantallchoice-0.80x40 none
+pagesplantallchoice-ctrlend.80x24 none
+pagesplantallchoice-ctrlend.80x40 none
+pagesplantallchoice-end.80x24 none
+pagesplantallchoice-end.80x40 none
+pagesplantallchoice-end2.80x24 none
+pagesplantallchoice-end2.80x40 none
+pagesplantallchoice-home.80x24 none
+pagesplantallchoice-home.80x40 none
+pagesplantallchoice-linedown.80x24 none
+pagesplantallchoice-linedown.80x40 none
+pagesplantallchoice-lineup.80x24 none
+pagesplantallchoice-lineup.80x40 none
+pagesplantallchoice-pagedown.80x24 none
+pagesplantallchoice-pagedown.80x40 none
+pagesplantallchoice-pageup.80x24 none
+pagesplantallchoice-pageup.80x40 none
+pagesplantallchoice-pageup2.80x24 none
+pagesplantallchoice-pageup2.80x40 none
+pagesplantallchoice-wheel.80x24 none
+pagesplantallchoice-wheel.80x40 none
+pagesplantallchoice-wheeldown.80x24 none
+pagesplantallchoice-wheeldown.80x40 none
+pagesplantallchoice-wheelnote.80x24 none
+pagesplantallchoice-wheelnote.80x40 none
+planbangchoice-0.80x24 none
+planbangchoice-esc.80x24 4 21
+planbangchoice-paste.80x24 none
+planbangchoice-v.80x24 none
+planbangnote-0.80x24 none
+planbangnote-esc.80x24 26 21
+planbangnote-paste.80x24 none
+planbangnote-v.80x24 none
+plancchoice-0.80x24 4 21
+plancchoice-two.80x24 4 21
+plancnote-0.80x24 4 21
+plancnote-two.80x24 4 21
+plangoesempty-0.80x24 4 21
+plangoesenter40-again.80x24 4 21
+plangoesenter400-again.80x24 4 21
+plangoesenter900-0.80x24 4 21
+plangoesenter900-again.80x24 4 21
+plangoesesc-0.80x24 4 21
+plangoesescgrok-0.80x24 4 21
+plangoesleave-0.80x24 4 21
+plangoesnote-0.80x24 4 21
+plangoesone900-0.80x24 4 21
+plangoesone900-again.80x24 5 21
+plangoespaste-0.80x24 none
+plangoespaste-digit.80x24 none
+plangoespaste-sent.80x24 4 21
+plangoestwo-0.80x24 4 21
+planimgchoicealtback-0.80x24 none
+planimgchoicealtback-after.80x24 15 21
+planimgchoicealtback-again.80x24 none
+planimgchoicealtback-key.80x24 none
+planimgchoicealtd-0.80x24 none
+planimgchoicealtd-after.80x24 15 21
+planimgchoicealtd-again.80x24 none
+planimgchoicealtd-key.80x24 none
+planimgchoiceback-0.80x24 none
+planimgchoiceback-after.80x24 15 21
+planimgchoiceback-again.80x24 none
+planimgchoiceu-0.80x24 none
+planimgchoiceu-after.80x24 15 21
+planimgchoiceu-again.80x24 none
+planimgchoiceu-key.80x24 none
+planimgchoicew-0.80x24 none
+planimgnotealtback-0.80x24 none
+planimgnotealtback-after.80x24 15 21
+planimgnotealtback-again.80x24 none
+planimgnotealtback-key.80x24 none
+planimgnotealtd-0.80x24 none
+planimgnotealtd-after.80x24 15 21
+planimgnotealtd-again.80x24 none
+planimgnotealtd-key.80x24 none
+planimgnoteback-0.80x24 none
+planimgnoteback-after.80x24 15 21
+planimgnoteback-again.80x24 none
+planimgnoteback-key.80x24 none
+planimgnoteu-0.80x24 none
+planimgnoteu-after.80x24 15 21
+planimgnoteu-again.80x24 none
+planimgnoteu-key.80x24 none
+planimgwordsaltback-0.80x24 none
+planimgwordsaltback-after.80x24 15 21
+planimgwordsaltback-again.80x24 none
+planimgwordsaltback-key.80x24 none
+planimgwordsaltd-0.80x24 none
+planimgwordsaltd-after.80x24 15 21
+planimgwordsaltd-again.80x24 none
+planimgwordsaltd-key.80x24 none
+planimgwordsback-0.80x24 none
+planimgwordsback-after.80x24 15 21
+planimgwordsback-again.80x24 none
+planimgwordsback-key.80x24 none
+planimgwordsu-0.80x24 none
+planimgwordsu-after.80x24 15 21
+planimgwordsu-again.80x24 none
+planimgwordsu-key.80x24 none
+planimgwordsw-0.80x24 none
+plankeys-2.120x40 none
+plankeys-2.80x24 none
+plankeys-down.120x40 none
+plankeys-down.80x24 none
+plankeys-kept.120x40 4 37
+plankeys-kept.80x24 4 21
+plankeys-note.120x40 none
+plankeys-note.80x24 none
+plankeys-open.120x40 4 37
+plankeys-open.80x24 4 21
+plankeys-typed.120x40 none
+plankeys-typed.80x24 none
+plankeys-up.120x40 none
+plankeys-up.80x24 none
+planleave-0.80x24 4 21
+planleave-open.80x24 4 21
+plannote-0.120x40 none
+plannote-0.50x14 none
+plannote-0.80x24 none
+plannote-end.120x40 none
+plannote-end.50x14 none
+plannote-end.80x24 none
+plannote-pagedown.120x40 none
+plannote-pagedown.50x14 none
+plannote-pagedown.80x24 none
+plannote-pageup.120x40 none
+plannote-pageup.50x14 none
+plannote-pageup.80x24 none
+plannote-paste.120x40 none
+plannote-paste.50x14 none
+plannote-paste.80x24 none
+plannote-top.120x40 none
+plannote-top.50x14 none
+plannote-top.80x24 none
+plannote-type.120x40 none
+plannote-type.50x14 none
+plannote-type.80x24 none
+plannotekeys-altenter.80x24 none
+plannotekeys-ctrla.80x24 none
+plannotekeys-word.80x24 none
+plannoteodd-0.80x24 none
+plannoteodd-back.80x24 none
+plannoteodd-w.80x24 none
+planpastes-0.80x24 none
+plansize-size0.120x40 none
+plansize-size1.50x20 none
+plansize-size2.40x30 none
+plansize-size3.30x12 none
+plansize-size4.24x8 none
+plansize-size5.12x4 none
+plansize-size6.80x24 none
+planstray-0.80x24 none
+planstray-j.80x24 none
+planstray-k.80x24 none
+planv-0.80x24 none
+planv-bang.80x24 none
+planxchoice-mode.80x24 none
+planxchoice-o.80x24 none
+planxchoice-p.80x24 none
+planxchoice-tab.80x24 none
+planxchoice-xa.80x24 none
+planxnote-mode.80x24 none
+planxnote-o.80x24 none
+planxnote-p.80x24 none
+planxnote-tab.80x24 none
+planxnote-xa.80x24 none
+queueplan-0.80x24 none
+queueplan-tab.80x24 none
+queueplanno-0.80x24 none
+queueplanno-1.80x24 4 21
+queueplannote-0.80x24 none
+queueplannote-1.80x24 4 21
+queueplantab-0.80x24 none
+queueplantab-tab.80x24 none
+queueplanyes-0.80x24 none
+queueplanyes-1.80x24 4 21

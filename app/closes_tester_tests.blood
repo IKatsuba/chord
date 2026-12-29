@@ -1,0 +1,14 @@
+namespace chord.app
+
+test "closed agents: a run left open names its numbered lead and directs main to run_team" {
+    let a = caller()
+    let run = chord.transcript.Left { name: "work 2", agent: "fake", team: .Some("work") }
+    let child = chord.transcript.Left { name: "read", agent: "fake" }
+    assert chord.transcript.left_open([run.clone()]) == "team work 2 (1 agent) was open when this session was left and is not reopened · /resume lists them · /team run work starts the team again"
+    let left: Vec<chord.transcript.Left> = [child, chord.transcript.Left { agents: 3, ..run }]
+    assert chord.transcript.left_open(left) == "read (fake) and team work 2 (3 agents) were open when this session was left and are not reopened · /resume lists them · /team run work starts the team again"
+    a.sessions[0].transcript.append("t", .LeftOpen { agents: move left })
+    assert a.calls(3, .SendMessage { to: .Some("work 2"), text: "go" }) == "3 {\"error\":\"work 2 was closed when this session was left; run_team starts the team again\"}"
+    assert a.calls(4, .SendMessage { to: .Some("work"), text: "go" }) == "4 {\"error\":\"No agent work is open in this session; list_sessions names them\"}"
+    assert a.calls(5, .SendMessage { to: .Some("read"), text: "go" }) == "5 {\"error\":\"read was closed when this session was left; open_agent starts another\"}"
+}

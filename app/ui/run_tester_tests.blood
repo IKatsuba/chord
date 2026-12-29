@@ -1,0 +1,67 @@
+namespace chord.ui
+
+test "run: Enter answers the selected request and leaves the script for a later Enter" {
+    let sizes: Vec<(u64, u64)> = [(80, 24), (120, 40)]
+    for (width, height) in sizes {
+        let h = hand(width, height)
+        h.reads("go\r")
+        h.replies("~~~sh\n$ echo ok\n~~~")
+        h.asks(7, "Run")
+        h.pass(800)
+        h.reads(DOWN)
+        h.sent.clear()
+        h.reads(PICK)
+        h.reads("r")
+        assert h.draft() == "echo ok" && h.w.is_bash && h.w.chosen == 1
+        assert h.ran.is_empty() && h.sent.is_empty()
+        h.reads("\r")
+        assert h.sent.len() == 1 && h.answers() == "7 \"n\""
+        assert h.ran.is_empty() && h.draft() == "echo ok" && h.w.is_bash
+        h.pass(800)
+        h.reads("\r")
+        assert h.ran.len() == 1 && h.ran[0].1 == "echo ok" && h.prompts().is_empty()
+    }
+}
+
+test "run: a blank occupies the draft and clearing it does not dismiss the note" {
+    let h = hand(80, 24)
+    h.replies("~~~bash\necho ok\n~~~")
+    h.reads(" ")
+    h.reads(PICK)
+    h.reads("r")
+    assert h.draft() == " " && !h.w.is_bash && h.w.picked.is_none()
+    h.reads("\u{3}")
+    assert h.draft() == "" && h.shows("The prompt holds a draft")
+    h.pass(3_000)
+    assert !h.shows("The prompt holds a draft") && h.ran.is_empty()
+}
+
+test "run: resizing through the button threshold leaves the key working without a button" {
+    let h = hand(27, 24)
+    h.replies("~~~bash -x\n$ echo 漢e\u{301}👩‍💻\n~~~")
+    assert h.shows("[copy]─[run]")
+    h.a.resize(26, 24)
+    h.frame()
+    assert h.shows("[copy]") && !h.shows("[run]")
+    h.reads(PICK)
+    h.reads("rrr")
+    assert h.w.is_bash && h.draft() == "echo 漢e\u{301}👩‍💻rr"
+    assert h.w.draft.caret() == h.draft().len() && h.ran.is_empty()
+}
+
+test "run: a resize cancels a held press even when the button stays in its cell" {
+    let h = hand(120, 40)
+    h.replies("~~~sh\n$ echo ok\n~~~")
+    let (x, y) = at_text(h, "[run]")
+    assert x < 80 && y < 40
+    let down = report(0, x, y)
+    let up = report(0, x, y, true)
+    h.reads(down)
+    h.a.resize(80, 40)
+    h.frame()
+    assert at_text(h, "[run]") == (x, y)
+    h.reads(up)
+    assert h.draft() == "" && !h.w.is_bash && h.ran.is_empty()
+    h.reads("$down$up")
+    assert h.draft() == "echo ok" && h.w.is_bash && h.ran.is_empty()
+}

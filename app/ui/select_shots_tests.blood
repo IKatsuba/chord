@@ -1,0 +1,25 @@
+/// The shots of CHD-684, CHD-684: the selection, what is copied, and the blocks of code.
+namespace chord.ui
+
+test "shots: what is selected is lit, and is put away by what is to put it away" {
+    provide { std.sys.Host } { assert told_of(differing("select", { _ => true })?) == "" }
+}
+
+test "shots: copying, its notes and its hint are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("copy", { _ => true })?) == "" }
+}
+
+test "shots: the frames of code, picking and clicks on [copy] are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("code", { _ => true })?) == "" }
+}
+
+test "shots: every golden of the selection, of copying and of code is one that is played" {
+    provide { std.sys.Host } {
+        for group in ["select", "copy", "code"] {
+            let played = std.sys.Fs.read_text("$SHOTS/$group/carets.txt")?.lines().map { line => line[..line.find(" ") ?? 0].clone() }
+            let saved = std.sys.Fs.list("$SHOTS/$group")?.filter { e => e.name.ends_with(".golden") }
+            for each in saved { assert played.contains(each.name[..each.name.len() - 7]) }
+            assert saved.len() == played.len() && saved.len() >= 25
+        }
+    }
+}

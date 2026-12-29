@@ -1,0 +1,163 @@
+namespace chord.app.cases
+
+/// One call: the words, the two settings files if there are any, the terminal's width, and
+/// whether stdin is a terminal; `state` is which of the folders of records it has. Asked which agent to start, it is answered with the choice at `pick`, or not at all.
+@derive(std.Json)
+priv struct Call { args: Vec<str>, user: Option<str>, project: Option<str>, columns: Option<u64>, stdin: bool, pick: Option<u64>, state: Option<str> }
+
+/// The folders that `chord acp` is asked to start in, one after the other: its own twice, and one again that was read already.
+priv const FOLDERS: [str; 7] = ["work", "else", "refusing", "mending", "nowhere", "else", "work"]
+
+/// How `chord acp` starts sessions, and what it says of each folder.
+priv fn serve_text(given: chord.cli.Serving, root: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    let serving = given.clone()
+    let out = "serve ${chord.json.encoded(serving.agent)}\n"
+    for folder in FOLDERS {
+        let chord.cli.Placed { lines, spec } = serving.place("$root/$folder")
+        for line in lines { out.push("said ${chord.json.plain(line)}\n") }
+        let its = match move spec {
+            .Err(why) => {
+                out.push("place ${chord.json.encoded("$root/$folder")} ${chord.json.encoded(why)}\n")
+                continue
+            },
+            .Ok(spec) => move spec,
+        }
+        out.push("place ${chord.json.encoded(its.cwd)} ${command_text(its.command)} ${std.text.join(its.env, " ")} ${put_on(its.model, its.effort, its.mode)} ${chord.json.encoded(its.pinned)} ${if its.brought.barred is .Some(by) { chord.json.encoded(by) } else { "null" }}\n")
+    }
+    out
+}
+
+priv fn command_text(command: chord.settings.Command) -> str {
+    match command {
+        .Line { line } => chord.json.encoded(line),
+        .Argv { argv } => "[${std.text.join([chord.json.encoded(word) for word in argv], ",")}]",
+    }
+}
+
+priv fn put_on(model: Option<chord.session.Starting>, effort: Option<chord.session.Starting>, mode: Option<chord.session.Starting>) -> str {
+    let on: Vec<str> = []
+    for each in [model.clone(), effort.clone(), mode.clone()] { if each is .Some(it) { on.push("[${chord.json.encoded(it.id)},${chord.json.encoded(it.from)}]") } }
+    "[${std.text.join(on, ",")}]"
+}
+
+/// The helps whole, then each case's answer, where a help stands as its name. The calls run in a
+/// folder of their own, called /root in both directions.
+fn cli(cases: str) -> str needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed, std.sys.IoError, std.os.Errno, std.json.Bad } {
+    let out = "${chord.cli.chord_help()}\n${chord.cli.agents_help()}\n${chord.cli.acp_help()}\n${chord.cli.upgrade_help()}\n"
+    let dir = std.r#test.TempDir.with_prefix("chord-cases-")?
+    let made = dir.path()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = std.sys.Fs.resolve(made)?
+    let user = "$root/config/chord/settings.json"
+    let project = "$root/work/.chord/settings.json"
+    for made in ["$root/config/chord", "$root/work/.chord", "$root/bin", "$root/more/goose"] { std.sys.Fs.make_dir_all(made)? }
+    // uvx is there and npx is not. Of the catalog's own CLIs one is there, one is a link to it, one may not be run, one is a folder.
+    std.sys.Fs.write("$root/bin/devin", b"")?
+    for name in ["fx", "uvx"] { std.os.close_quiet(std.os.open("$root/bin/$name", std.os.O_CREAT | std.os.O_WRONLY, 0o755)?) }
+    std.sys.Fs.symlink("fx", "$root/bin/agent")?
+    let files = chord.json.read(std.sys.Fs.read_text("app/cases/cli_records.json")?)?
+    let it = files.root().fields()
+    while it.next(files.root()) is .Some(file) {
+        let path = "$root/${file.key_str()}"
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? root)?
+        std.sys.write_text(path, (file.value.as_str() ?? "").replace("/root", root))?
+    }
+    let shut = "$root/shut/chord/records"
+    std.sys.Fs.make_dir_all(shut)?
+    // Held open: at the end nobody can open it to give it back.
+    let held = std.os.into_raw(move std.os.open(shut, std.os.O_RDONLY, 0)?)
+    std.os.fchmod(held, 0)?
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        let call: Call = std.json.decode(line)?
+        place(user, call.user)?
+        place(project, call.project)?
+        let args: Vec<str> = []
+        for arg in call.args { args.push(arg.replace("/root", root)) }
+        let outcome = chord.cli.run(chord.cli.Caller {
+            args: move args,
+            cwd: "$root/work",
+            home: .Some(root.clone()),
+            xdg: .Some("$root/config"),
+            path: "$root/none:$root/bin::../more",
+            columns: call.columns,
+            stdin_tty: call.stdin,
+            stdout_tty: call.columns.is_some(),
+            state: .Some("$root/${call.state ?? "none"}"),
+        })
+        let page = ""
+        if outcome.asks is .Some(asking) {
+            let count = asking.choices.len()
+            if asking.earlier is .Some(its) {
+                count = its.all.len()
+                page = "sessions ${chord.json.encoded(its.agent)} ${chord.json.encoded(asking.folder)} ${chord.json.encoded(its.cwd)} ${chord.json.encoded(its.home ?? "")}"
+                for each in its.all { page.push(" ${chord.json.encoded(each.session)} ${chord.json.encoded(each.cwd)} ${chord.json.encoded(each.label())}") }
+            } else {
+                page = "page ${chord.json.encoded(asking.preferred)} ${chord.json.encoded(asking.folder)} [${std.text.join([chord.json.encoded(name) for name in asking.unknown], ",")}]"
+                for each in asking.choices { page.push(" ${chord.json.encoded(each.label)}") }
+            }
+            if call.pick is .Some(pick) {
+                if count > 0 {
+                    let said = outcome.said.clone()
+                    outcome = asking.taken(pick % count)
+                    said.append_move(outcome.said.clone())
+                    outcome.said = move said
+                }
+            }
+        }
+        out.push("case $n ${if outcome.launch.is_some() { 1 } else { outcome.status }}\n")
+        // What goes to one stream in a row is one text.
+        let pieces: Vec<(str, str)> = []
+        for said in outcome.said {
+            let (to, text) = match said { .Out { text } => ("out", text.clone()), .Err { text } => ("err", text.clone()) }
+            let last = pieces.len()
+            if last > 0 && pieces[last - 1].0 == to { pieces[last - 1].1.push(text) } else { pieces.push((move to, move text)) }
+        }
+        for (to, text) in pieces {
+            let shown = text.replace(chord.cli.chord_help(), "<chord help>").replace(chord.cli.agents_help(), "<agents help>").replace(chord.cli.acp_help(), "<acp help>").replace(chord.cli.upgrade_help(), "<upgrade help>")
+            for part in shown.replace(root, "/root").split("\n") { out.push("$to ${chord.json.plain(part)}\n") }
+        }
+        if !page.is_empty() { out.push("${page.replace(root, "/root")}\n") }
+        // What an upgrade then does is tested in app/upgrading.
+        if outcome.upgrades.is_some() { out.push("upgrade\n") }
+        if outcome.serves is .Some(serving) { out.push(serve_text(serving, root).replace(root, "/root")) }
+        if outcome.launch is .Some(launch) {
+            let command = command_text(launch.command)
+            let shown = "start ${chord.json.encoded(launch.name)} ${chord.json.encoded(launch.cwd)} $command ${std.text.join(launch.env, " ")}"
+            // Of a prompt no more is shown than what it starts.
+            if launch.print.is_some() {
+                out.push("${"print ${chord.json.encoded(launch.cwd)} $command ${std.text.join(launch.env, " ")}".replace(root, "/root")}\n")
+                continue
+            }
+            out.push("${shown.replace(root, "/root")}\n")
+            let (session, record) = ("null", "null")
+            let id = "-it's"
+            if launch.resume is .Some(from) {
+                session = chord.json.encoded(from.id)
+                id = from.id.clone()
+                if from.record is .Some(path) { record = chord.json.encoded(path) }
+            }
+            let warnings = [chord.json.encoded(each) for each in launch.warnings]
+            let again = chord.json.encoded(chord.cli.again(launch.name, id, launch.agent_command, launch.has_no_mcp))
+            out.push("${"resume $session $record ${put_on(launch.model, launch.effort, launch.mode)} $again [${std.text.join(warnings, ",")}]".replace(root, "/root")}\n")
+        }
+    }
+    std.os.fchmod(held, 0o700)?
+    std.os.close_quiet(move std.os.from_raw(held))
+    out
+}
+
+priv fn place(file: str, text: Option<str>) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    if text is .Some(held) {
+        // `Fs.write` waits for the disk, thousands of times over.
+        let fd = std.os.open(file, std.os.O_CREAT | std.os.O_WRONLY | std.os.O_TRUNC, 0o644)?
+        let written = try std.sys.Fs.write_all(fd, held)
+        std.os.close_quiet(move fd)
+        written?
+    } else if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
+}
+
+test "every call of the program, its words and its status" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } { check_answers("cli", cli(cases_of("cli")?)?)? }
+}

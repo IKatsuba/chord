@@ -1,0 +1,50 @@
+namespace chord.roster
+
+test "recipients: eight interleaved runs keep namesakes separate when one member is replaced" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let r = Roster.of("main")
+    let runs = ["build", "check", "build 2", "check 2", "build 3", "check 3", "build 4", "check 4"]
+    for i in 0..8 {
+        let team = if i % 2 == 0 { "build" } else { "check" }
+        assert r.run_name(team)? == runs[i]
+        assert r.open(runs[i], Child { id: "lead$i", runtime: "fake", team: .Some(team.clone()) }) == .Some(i + 2)
+    }
+    assert !r.has_room()
+    let keys: Vec<Vec<u64>> = [[] for _ in 0..8]
+    for j in 0..8 {
+        let start = rng.below(8)
+        for k in 0..8 {
+            let i = (start + k) % 8
+            let team = if i % 2 == 0 { "build" } else { "check" }
+            let .Some(key) = r.open("m$j", Child { id: "r$i-m$j", runtime: "fake", team: .Some(team.clone()), lead: .Some("lead$i") }) else { return assert false }
+            keys[i].push(key)
+        }
+    }
+    assert [each.key for each in r.recipients(1)] == [i + 2 for i in 0..8]
+    let changed = rng.below(8)
+    let old = keys[changed][0]
+    r.shut(old)
+    assert r.recipients(old).is_empty()
+    let .Some(fresh) = r.open("m0", Child { id: "replacement", runtime: "fake", team: .Some(if changed % 2 == 0 { "build" } else { "check" }), lead: .Some("lead$changed") }) else { return assert false }
+    for i in 0..8 {
+        let run = runs[i]
+        let members = r.members("lead$i")
+        assert members.len() == 8
+        let expected = keys[i].slice(if i == changed { 1 } else { 0 }, 8)
+        if i == changed { expected.push(fresh) }
+        assert [each.key for each in members] == expected
+        let reach = r.recipients(i + 2)
+        assert reach.len() == 16 && reach[0].key == 1 && reach[1..9] == members.view_of()
+        assert [each.key for each in reach[9..]] == [j + 2 for j in 0..8 if j != i]
+        for pos in 0..8 {
+            let each = members[pos]
+            let j = if i == changed { (pos + 1) % 8 } else { pos }
+            assert each.name == "m$j" && each.id == .Some(if each.key == fresh { "replacement" } else { "r$i-m$j" })
+            let .Some(at) = r.at(each.key) else { return assert false }
+            assert notified_name(r.agents, at) == "m$j ($run)" && told_name(r.agents, at) == "m$j · $run"
+            let peers = r.recipients(each.key)
+            assert peers[0].key == i + 2 && peers[0].id == .Some("lead$i")
+            assert [p.key for p in peers[1..]] == [key for key in expected if key != each.key]
+        }
+    }
+}

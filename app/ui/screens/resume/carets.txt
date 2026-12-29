@@ -1,0 +1,129 @@
+res-0.100x32 none
+res-0.120x40 none
+res-0.30x10 none
+res-0.38x16 none
+res-0.44x18 none
+res-0.60x20 none
+res-0.80x24 none
+res-all.100x32 none
+res-all.120x40 none
+res-all.30x10 none
+res-all.38x16 none
+res-all.44x18 none
+res-all.60x20 none
+res-all.80x24 none
+res-back.100x32 none
+res-back.120x40 none
+res-back.30x10 none
+res-back.38x16 none
+res-back.44x18 none
+res-back.60x20 none
+res-back.80x24 none
+res-closed.100x32 4 29
+res-closed.120x40 4 37
+res-closed.30x10 4 7
+res-closed.38x16 4 13
+res-closed.44x18 4 15
+res-closed.60x20 4 17
+res-closed.80x24 4 21
+res-down.100x32 none
+res-down.120x40 none
+res-down.30x10 none
+res-down.38x16 none
+res-down.44x18 none
+res-down.60x20 none
+res-down.80x24 none
+res-typed.100x32 11 29
+res-typed.120x40 11 37
+res-typed.30x10 11 7
+res-typed.38x16 11 13
+res-typed.44x18 11 15
+res-typed.60x20 11 17
+res-typed.80x24 11 21
+resargs-0.80x24 none
+resask-0.80x24 none
+resask-ctrlc.80x24 none
+resask-help.80x24 4 21
+resask-palette.80x24 4 21
+resback-0.80x24 none
+resback-open.80x24 4 21
+resbash-0.80x24 none
+resbash-open.80x24 9 21
+resbash-sent.80x24 4 21
+resdraft-0.80x24 none
+resdraft-letters.80x24 none
+resdraft-open.80x24 14 21
+resdraft-palette.80x24 14 3
+resdraftctrlc-0.80x24 none
+resdraftctrlc-1.80x24 4 21
+reselse-0.120x40 none
+reselse-0.80x24 none
+reselse-said.120x40 4 37
+reselse-said.80x24 4 21
+reselseonly-0.80x24 none
+reselseonly-all.80x24 none
+reselseonly-enter.80x24 none
+resflags-0.80x24 4 21
+resflags-1.80x24 4 21
+resflags-open.80x24 4 21
+resgone-0.80x24 4 21
+reslast-0.80x24 none
+reslast-open.80x24 4 21
+reslight-0.80x24 none
+reslong-0.120x40 4 37
+reslong-0.80x24 4 21
+reslong-top.120x40 4 37
+reslong-top.80x24 4 21
+resmany-0.100x32 none
+resmany-0.120x40 none
+resmany-0.30x10 none
+resmany-0.38x16 none
+resmany-0.44x18 none
+resmany-0.60x20 none
+resmany-0.80x24 none
+resmany-down.100x32 none
+resmany-down.120x40 none
+resmany-down.30x10 none
+resmany-down.38x16 none
+resmany-down.44x18 none
+resmany-down.60x20 none
+resmany-down.80x24 none
+resmany-end.100x32 none
+resmany-end.120x40 none
+resmany-end.30x10 none
+resmany-end.38x16 none
+resmany-end.44x18 none
+resmany-end.60x20 none
+resmany-end.80x24 none
+resnone-0.80x24 4 21
+resown-0.80x24 4 21
+respalette-0.120x40 26 5
+respalette-0.80x24 8 3
+respick-0.120x40 none
+respick-0.80x24 none
+respick-open.120x40 4 37
+respick-open.80x24 4 21
+resplain-0.80x24 none
+resqueue-0.80x24 4 21
+resrefused-0.80x24 4 21
+resrefused-again.80x24 14 21
+resrefused-sent.80x24 7 21
+resrefusedagain-0.80x24 none
+resrefusedagain-1.80x24 4 21
+resrefusedagain-clear.80x24 4 21
+resslash-0.120x40 5 37
+resslash-0.80x24 5 21
+resslash-r.120x40 6 37
+resslash-r.80x24 6 21
+resslash-re.120x40 7 37
+resslash-re.80x24 7 21
+resslow-0.80x24 4 21
+resslow-open.80x24 24 21
+resslow-sent.80x24 24 21
+resslow-typed.80x24 24 21
+resturn-0.80x24 4 21
+resturnkeys-0.80x24 4 21
+resup-up.80x24 11 21
+resup-up2.80x24 11 21
+reswarn-0.80x24 4 21
+reswarn-open.80x24 4 21

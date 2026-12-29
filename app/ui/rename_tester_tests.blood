@@ -1,0 +1,48 @@
+namespace chord.ui
+
+test "rename: a reply to the old request id after clear or resume cannot name the new session" {
+    for resume in [false, true] {
+        let h = opening(120, 40)
+        let offered = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"title":{}}}}}"#
+        h.agent([offered.clone(), r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        h.reads("/rename Old\r")
+        assert h.shows("Renaming to Old…")
+        if resume {
+            h.reads("/resume\r")
+            let _ = h.hears([.Sessions { id: h.w.looking ?? 0, found: found() }])
+            h.reads("1")
+            let _ = h.hears([.Recalled { session: 2, past: chord.record.Past {} }])
+        } else { h.reads("/clear\r") }
+        assert h.started == 2 && !h.shows("Renaming to Old")
+        let _ = h.hears([.Lines { proc: 2, lines: [offered.clone(), r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"b"}}"#] }])
+        h.reads("/rename New\r")
+        assert h.shows("Renaming to New…")
+        h.w.app.records.clear()
+        let _ = h.hears([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{"title":"OLD"}}"#] }])
+        assert h.shows("Renaming to New…") && !h.shows("OLD") && h.w.app.records.is_empty()
+        let _ = h.hears([.Lines { proc: 2, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{"title":"NEW"}}"#] }])
+        assert h.shows("Renamed to NEW") && !h.shows("Renaming to New…")
+        if !resume {
+            assert h.w.app.records.is_empty()
+            h.reads("first\r")
+        }
+        let written = ""
+        for each in h.w.app.records {
+            if each is .Append { session, text } { assert session == 2; written.push(text) }
+        }
+        assert written.split("\"type\":\"renamed\"").len() == 2
+        assert written.contains("\"title\":\"NEW\"") && !written.contains("OLD")
+    }
+}
+
+test "rename: the palette fills only an empty draft and makes no request" {
+    for draft in ["", "keep 界"] {
+        let h = hand(80, 24)
+        h.sent.clear()
+        h.reads("$draft\u{10}rename")
+        if !draft.is_empty() { assert h.shows("needs an empty prompt") }
+        h.reads("\r")
+        let expected = if draft.is_empty() { "/rename " } else { draft.clone() }
+        assert h.draft() == expected && h.sent.is_empty() && !h.shows("Renamed to")
+    }
+}

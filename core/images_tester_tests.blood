@@ -1,0 +1,37 @@
+namespace chord.images
+
+test "images: a dropped screenshot needs the narrow space before AM escaped too" {
+    let path = "/shots/Screenshot 2026-12-25 at 9.02.03\u{202f}AM.png"
+    let plain = path.replace(" ", "\\ ")
+    assert named_in(plain, .None).is_empty()
+    let escaped = plain.replace("\u{202f}", "\\\u{202f}")
+    for written in [escaped, "'$path'", "\"$path\"", "file:///shots/Screenshot%202026-12-25%20at%209.02.03%E2%80%AFAM.png"] {
+        let named = named_in("see $written.", .None)
+        assert named.len() == 1 && named[0].path == path
+        assert named[0].from == 4 && named[0].to == 4 + written.len()
+    }
+}
+
+test "images: Backspace, Delete and Ctrl+W distinguish repeated markers from unheld numbers" {
+    let head = "界 [Image #1] "
+    let mark = "[Image #01]"
+    let tail = " [Image #9]"
+    let draft = "$head$mark$tail"
+    for i in 0..mark.len() {
+        let after = "$head${mark[..i]}${mark[i + 1..]}$tail"
+        assert cut(draft, after, [1]) == .Some(("$head$tail", head.len()))
+        assert cut(draft, after, [9]).is_none()
+    }
+    assert behind("$head$mark ", [1]) == mark.len() + 1
+    assert behind("$head$mark  ", [1]) == 0
+    assert behind("$draft ", [1]) == 0
+    assert whole(draft, draft.len() - 3, draft.len() - 2, [1]) == (draft.len() - 3, draft.len() - 2)
+}
+
+test "images: a webp header needs all twelve bytes and accepts any size field" {
+    let bytes = std.bytes.of_str("RIFFabcdWEBPmore")
+    for n in 0..12 { assert kind_of(bytes[..n]).is_none() }
+    assert kind_of(bytes[..12]) == .Some("image/webp")
+    assert kind_of(bytes) == .Some("image/webp")
+    assert kind_of(std.bytes.of_str("RIFXabcdWEBP")).is_none()
+}

@@ -1,0 +1,54 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission…
+
+╭────────────────────────────╮
+│ Bash       ↓ 7 lines below │
+│                            │
+│ The safety review held     │
+│ this:                      │
+│ It runs what it downloads. │
+│ Nobody has read it.        │
+│                            │
+│ ❯ 1. Allow                 │
+│   2. Deny                  │
+│                            │
+│ Esc to reject              │
+╰────────────────────────────╯
+
+╭────────────────────────────╮
+│ ›                          │
+╰────────────────────────────╯
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+3:0-30 #b1b9f9
+4:0-1 #b1b9f9
+4:2-6 #b1b9f9 - bold
+4:13-28 - - dim
+4:29-30 #b1b9f9
+5:0-30 #b1b9f9
+6:0-1 #b1b9f9
+6:2-24 #ffc107
+6:29-30 #b1b9f9
+7:0-1 #b1b9f9
+7:2-7 #ffc107
+7:29-30 #b1b9f9
+8:0-1 #b1b9f9
+8:29-30 #b1b9f9
+9:0-1 #b1b9f9
+9:29-30 #b1b9f9
+10:0-30 #b1b9f9
+11:0-30 #b1b9f9
+12:0-1 #b1b9f9
+12:29-30 #b1b9f9
+13:0-30 #b1b9f9
+14:0-1 #b1b9f9
+14:2-15 - - dim
+14:29-30 #b1b9f9
+15:0-30 #b1b9f9
+17:0-30 p244
+18:0-1 p244
+18:29-30 p244
+19:0-30 p244

@@ -1,0 +1,221 @@
+/// The site around its pages: what it shows at each width, and what keys, taps and the wheel do.
+namespace site
+
+fn opened(path: str, cols: u64, rows: u64) -> Site {
+    let s = Site.new("/", path)
+    s.fit(cols, rows)
+    s.asks.clear()
+    s
+}
+
+/// Presses keys by name, one after the other.
+fn Site.keys(mut s: Site, names: str) fails { cellkit.BadKey } {
+    for name in names.split(" ") {
+        let strokes: Vec<cellkit.Stroke> = if name == "f1" { [cellkit.Stroke { code: terminal.KEY_F1 }] } else { cellkit.sequence(name)? }
+        for each in strokes { let _ = s.event(.Key { code: each.code, mods: each.mods, kind: terminal.KEY_PRESS, key: each.code }, "", s.now) }
+        s.fit(s.cols, s.rows, s.now)
+    }
+}
+
+/// Taps the first place where the screen says `words`, and lets go there.
+fn Site.tap(mut s: Site, words: str) {
+    let lines = s.screen()
+    for y in 0..lines.len() {
+        let at = lines[y].find(words) catch { std.NotFound => continue }
+        let x = cellkit.width.cells(lines[y][..at])
+        let _ = s.point(terminal.MOUSE_PRESS, x, y)
+        let _ = s.point(terminal.MOUSE_RELEASE, x, y)
+        s.fit(s.cols, s.rows, s.now)
+        return
+    }
+    assert "not on the screen" == words
+}
+
+fn Site.screen(s: Site) -> Vec<str> {
+    let g = terminal.new_grid(s.cols, s.rows)
+    s.paint(mut g)
+    let all = cellkit.golden(g)
+    let out = all.split("\n")
+    out.truncate(s.rows)
+    out
+}
+
+/// Without the home page's recording.
+fn Site.asked(mut s: Site) -> Vec<Ask> { std.mem.replace(mut s.asks, []).filter { ask => !(ask is .Fetch(_)) } }
+
+test "shell: the nav at each width, and GitHub gives way to a long version, never a section" {
+    let wide = opened("/chord", 120, 30).screen()
+    assert wide[1] == "  CHORD${" ".repeat(66)}01 APP    02 INSTALL    GITHUB ↗ g    V${chord.VERSION}"
+    assert wide[0] == "" && wide[2] == "" && wide[3] == "─".repeat(120)
+    assert opened("/", 60, 30).screen()[1] == "  CHORD      01 APP    02 INSTALL    GITHUB ↗ g    V${chord.VERSION}"
+    assert opened("/", 59, 30).screen()[1] == "  CHORD${" ".repeat(44)}MENU m"
+    assert nav(.Home, 60, "V0.78.0-next.1", false).text.text == "  CHORD${" ".repeat(13)}01 APP    02 INSTALL    V0.78.0-next.1"
+}
+
+test "shell: the help row of each page and state" {
+    for (path, keys, cols, row) in [
+        ("/", "", 80u64, " i install  w watch  1/2 go  up/down scroll  ? keys"), ("/chord", "", 80, " p/a/l/s try  tab next  up/down scroll  escape up  ? keys"), ("/x", "", 80, " enter home  up/down scroll  escape home  ? keys"),
+        ("/install", "tab", 80, " enter open  c copy  up/down select  escape up  ? keys"), ("/install", "", 164, " c copy  up/down select  escape up  ? keys"), ("/install", "", 165, " c copy  left/right select  escape up  ? keys"), ("/", "?", 80, " escape close  f1 close  ctrl+q home"),
+        ("/", "", 55, " ? keys"), ("/install", "", 55, " escape up  ? keys"), ("/", "m", 55, " esc close"), ("/", "f1", 55, " escape close"), ("/chord", "?", 24, " escape close"),
+    ] {
+        let s = opened(path, cols, 30)
+        if !keys.is_empty() { s.keys(keys)? }
+        assert s.screen()[29] == row
+    }
+    // Too short for all of its keys.
+    let low = opened("/chord", 80, 14)
+    low.keys("?")?
+    assert low.screen()[13] == " escape close  f1 close  ctrl+q home  up/down scroll"
+}
+
+test "shell: the panel lists the site's keys, then the page's, and scrolls where they have no room" {
+    let s = opened("/", 55, 40)
+    s.keys("?")?
+    assert s.screen()[24..38] == [
+        "─".repeat(55), " Keys", "   pageup         Scroll up a page", "   pagedown       Scroll down a page", "   home           Scroll to the top", "   end            Scroll to the bottom",
+        "   ctrl+q/ctrl+c  home", "   ?/f1           keys", "   g              open GitHub", "   m              menu", "   i              install", "   w              watch", "   1/2            go", "   up/down        scroll",
+    ]
+    let low = opened("/x", 80, 12)
+    low.keys("?")?
+    assert low.screen()[4..11] == [" Keys", "   pageup         Scroll up a page", "   pagedown       Scroll down a page", "   home           Scroll to the top", "   end            Scroll to the bottom", "   escape         home", "   ↓ +8 more"]
+    // A page is three rows less than there are between the nav and the help row, wherever it starts.
+    for (key, top) in [("pagedown", 4u64), ("down", 5), ("pageup", 1), ("pageup", 0), ("up", 0), ("end", 8), ("pagedown", 8)] {
+        low.keys(key)?
+        assert low.panel == .Some(top)
+        assert top == 0 || low.screen()[5] == "   ↑ +$top more"
+    }
+    low.keys("end")?
+    assert low.screen()[10] == "   up/down        scroll"
+    // The page under it does not hear the wheel, a tap or a key.
+    assert !low.wheel(cellkit.Wheel { x: 0, y: 6, mods: 0, rows: 3 }) && !low.point(terminal.MOUSE_PRESS, 5, 6)
+    low.keys("1 enter g tab escape")?
+    assert low.asked() == [] && low.panel.is_none() && low.route == .Lost("/x")
+    low.keys("f1 ctrl+q")?
+    assert low.route == .Home && low.panel.is_none()
+}
+
+test "shell: every key that is listed does something, on every page" {
+    for path in ["/", "/chord", "/chord/edit", "/install", "/nothing"] {
+        for cols in [55u64, 80] {
+            for is_menu in [false, true] {
+                let s = opened(path, cols, 30)
+                if is_menu { s.act(.Menu); s.fit(cols, 30) }
+                for e in s.entries() {
+                    for (key, act) in e.keys { assert key == "f1" || act_of(s.entries(), cellkit.sequence(key)?) == .Some(act) }
+                }
+            }
+        }
+    }
+}
+
+test "shell: digits, letters and Escape go where they say, each as an entry of the history" {
+    let s = opened("/", 80, 30)
+    s.keys("i")?
+    assert s.asked() == [.Push("/install"), .Title("install · chord")]
+    s.keys("2")?
+    assert s.asked() == []
+    s.keys("1 3 4 g")?
+    assert s.asked() == [.Push("/chord"), .Title("app · chord"), .Open("https://github.com/IKatsuba/chord")]
+    s.keys("escape")?
+    assert s.asked() == [.Push("/"), .Title("chord")]
+    // Home is the end of the way: nothing leads further, and nothing ends the program.
+    s.keys("escape ctrl+q ctrl+c")?
+    assert s.asked() == []
+}
+
+test "shell: Tab goes to the nav's link and back, and Enter then opens it" {
+    let s = opened("/x", 80, 30)
+    s.keys("tab enter tab enter")?
+    assert s.asked() == [.Open("https://github.com/IKatsuba/chord"), .Push("/"), .Title("chord")]
+    // A phone's nav has no link.
+    let phone = opened("/", 55, 30)
+    phone.keys("tab enter")?
+    assert phone.asked() == []
+}
+
+test "shell: the menu: keys, taps, and a window that grows closes it" {
+    let s = opened("/install", 55, 40)
+    s.tap("MENU")
+    assert s.screen()[4..10] == ["", " ❯ 01 APP", "   02 INSTALL", "      GITHUB ↗ g", "", "─".repeat(55)]
+    s.keys("up down down down enter")?
+    assert s.menu.is_none() && s.asked() == [.Open("https://github.com/IKatsuba/chord")]
+    s.keys("m enter")?
+    assert s.asked() == [.Push("/chord"), .Title("app · chord")]
+    s.keys("m")?
+    s.tap("02 INSTALL")
+    assert s.route == .Install && s.menu.is_none()
+    // It covers the page, the button at its end too; the mark home stays in reach.
+    s.keys("m")?
+    s.scroll.go(20)
+    s.tap("COPY")
+    assert s.asked() == [.Push("/install"), .Title("install · chord")] && s.menu.is_some()
+    s.keys("i c escape")?
+    assert s.asked() == [] && s.menu.is_none()
+    s.keys("m")?
+    s.fit(60, 30)
+    assert s.menu.is_none()
+}
+
+test "shell: taps on the nav, a phone's keys and a button that the pointer leaves" {
+    let s = opened("/chord/edit", 80, 40)
+    s.tap("02 INSTALL")
+    s.tap("GITHUB")
+    s.tap("CHORD")
+    assert s.asked() == [.Push("/install"), .Title("install · chord"), .Open("https://github.com/IKatsuba/chord"), .Push("/"), .Title("chord")]
+    let phone = opened("/chord/edit", 55, 40)
+    phone.tap("esc   tab")
+    assert phone.route == .App && phone.focus == .Index
+    phone.tap(" f1")
+    assert phone.panel == .Some(0)
+    phone.tap("esc   tab")
+    assert phone.panel.is_none() && phone.route == .App
+    phone.tap("esc   tab")
+    phone.tap("esc   tab")
+    assert phone.route == .Home
+    let lost = opened("/x", 55, 40)
+    let rows = lost.screen()
+    for y in 0..rows.len() {
+        if !rows[y].contains("HOME") { continue }
+        assert lost.point(terminal.MOUSE_PRESS, 4, y) && !lost.point(terminal.MOUSE_RELEASE, 40, y)
+    }
+    assert lost.route == .Lost("/x")
+}
+
+test "shell: a page taller than the window goes by keys, the wheel and the scrollbar" {
+    let s = opened("/x", 80, 15)
+    let below = s.page.at - 10
+    assert s.scroll.top == 0 && s.screen()[4].ends_with("┃")
+    s.keys("down")?
+    assert s.scroll.top == 1 && s.wheel(cellkit.Wheel { x: 5, y: 8, mods: 0, rows: 2 }) && s.scroll.top == 3
+    s.keys("end")?
+    assert s.scroll.top == below && s.screen()[13].starts_with("     HOME  enter")
+    s.tap("HOME  enter")
+    assert s.route == .Home && s.scroll.top == 0
+    let held = opened("/x", 80, 15)
+    assert held.point(terminal.MOUSE_PRESS, 79, 4) && held.point(terminal.MOUSE_DRAG, 3, 30) && held.scroll.top == below
+    assert held.point(terminal.MOUSE_RELEASE, 3, 30) && !held.point(terminal.MOUSE_DRAG, 3, 4)
+}
+
+test "shell: no window is too small" {
+    for path in ["/", "/chord", "/chord/subagents", "/install", "/x"] {
+        for (cols, rows) in [(1u64, 1u64), (2, 40), (7, 5), (59, 6), (60, 1), (300, 90)] {
+            let s = opened(path, cols, rows)
+            s.keys("? down ? m tab end")?
+            assert s.screen().len() == rows
+        }
+    }
+}
+
+test "shell: the panel lists Tab where it has somewhere to go, and there alone" {
+    for (path, cols, is_there) in [("/", 55u64, false), ("/", 80, true), ("/chord", 55, true), ("/chord/edit", 55, false), ("/chord/edit", 80, true), ("/install", 55, false), ("/install", 80, true), ("/x", 80, true)] {
+        let s = opened(path, cols, 60)
+        s.keys("?")?
+        let rows = [row.trim().clone() for row in s.screen()]
+        for (key, words) in [("tab", "next"), ("shift+tab", "previous")] { assert rows.any({ row => row.starts_with("$key ") && row.ends_with(" $words") }) == is_there }
+    }
+    // A recording that can be played is somewhere to go too.
+    let home = opened("/", 55, 60)
+    home.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":4,\"rows\":1,\"frames\":[{\"at\":0,\"rows\":[]},{\"at\":9,\"rows\":[]}]}")))
+    home.fit(55, 60)
+    assert home.entries().any({ e => e.words == "next" })
+}

@@ -1,0 +1,65 @@
+keyboth-back.80x24 8 21
+keyboth-held.80x24 none
+keyboth-image.80x24 20 21
+keyboth-old.80x24 20 21
+keychord-back.80x24 8 21
+keychord-both.80x24 20 21
+keychord-held.80x24 none
+keychord-image.80x24 15 21
+keyeditor-0.80x24 8 21
+keyglobal-0.80x24 4 21
+keyglobal-g.80x24 8 21
+keyhelp-0.120x40 4 37
+keyhelp-0.160x30 4 27
+keyhelp-0.40x16 4 13
+keyhelp-0.60x20 4 17
+keyhelp-0.80x24 4 21
+keyhelp-end.120x40 4 37
+keyhelp-end.160x30 4 27
+keyhelp-end.40x16 4 13
+keyhelp-end.60x20 4 17
+keyhelp-end.80x24 4 21
+keyhelp-next.120x40 4 37
+keyhelp-next.160x30 4 27
+keyhelp-next.40x16 4 13
+keyhelp-next.60x20 4 17
+keyhelp-next.80x24 4 21
+keyhelpmore-0.120x40 4 37
+keyhelpmore-0.80x40 4 37
+keyhelpmoved-0.120x40 4 37
+keyhelpmoved-0.80x40 4 37
+keyhelpnone-0.120x40 4 37
+keyhelpnone-0.80x40 4 37
+keyletter-0.80x24 8 21
+keyletter-x.80x24 9 21
+keypalette-0.120x40 26 5
+keypalette-0.40x16 8 2
+keypalette-0.80x24 8 3
+keypalette-end.120x40 26 5
+keypalette-end.40x16 8 2
+keypalette-end.80x24 8 3
+keypalette-up.120x40 26 5
+keypalette-up.40x16 8 2
+keypalette-up.80x24 8 3
+keypaletteedit-0.80x24 12 3
+keypaletteedit-image.80x24 13 3
+keypaletteedit-key.80x24 14 3
+keypaletteedit-theme.80x24 13 3
+keypaletteedit-vim.80x24 11 3
+keypalettemore-0.80x24 12 3
+keypalettemoved-0.80x24 12 3
+keypalettemoved-got.80x24 15 21
+keypalettemoved-image.80x24 13 3
+keypalettenone-0.80x24 12 3
+keypalettenone-image.80x24 13 3
+keyrequest-0.80x24 none
+keyrequest-held.80x24 none
+keyrequestfree-0.80x24 4 21
+keyrequestfree-held.80x24 4 21
+keyrequestvim-0.80x24 4 21
+keyswapped-g.80x24 17 21
+keyswapped-v.80x24 8 21
+keytaken-0.80x24 4 21
+keytaken-g.80x24 none
+keytaken-v.80x24 4 21
+keywrong-0.80x24 4 21

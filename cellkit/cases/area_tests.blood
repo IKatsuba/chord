@@ -1,0 +1,117 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Writing { text: str, steps: Vec<str>, together: bool }
+
+/// What our area holds and draws after each step of each case. A step here is its JSON.
+fn area(cases: str) -> str fails { std.json.Bad, std.Malformed, std.Overflow, NotFound } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Writing = std.json.decode(line)?
+        let a = cellkit.Area.new(given.text)
+        let (width, most) = (0u64, 0u64)
+        for step in given.steps {
+            let cut = step.find(" ")?
+            let rest = step[cut + 1..].clone()
+            let said = ""
+            match step[..cut] {
+                "size" => {
+                    let at = rest.find(" ")?
+                    width = std.num.parse_u64(rest[..at])?
+                    most = std.num.parse_u64(rest[at + 1..])?
+                }
+                "key" => { said = hit(mut a, rest) }
+                "paste" => { let _ = a.insert(rest) }
+                "set" => a.set(rest),
+                "group" => if rest == "begin" { a.begin_group() } else { a.end_group() },
+                "whole" => {
+                    let at = rest.find(" ")?
+                    let text = rest[at + 1..].clone()
+                    a.replace(text, place_of(text.replace("\r\n", "\n"), std.num.parse_u64(rest[..at])?))
+                }
+                _ => {
+                    let at = rest.find(" ")?
+                    a.place(place_of(a.text(), std.num.parse_u64(rest[..at])?), rest.ends_with("true"))
+                }
+            }
+            let r = a.range()
+            let caret = a.caret()
+            out.push("${step[..cut]} ${if caret == r.from { r.to } else { r.from }}..$caret ${std.json.encode(a.text())}$said\n")
+            if given.together && step[..cut] != "size" { continue }
+            let _ = a.fit(width, most)
+            if !given.together { show_area(mut out, a, width) }
+        }
+        let _ = a.fit(width, most)
+        show_area(mut out, a, width)
+    }
+    out
+}
+
+/// The byte so many graphemes from the start, or the end.
+priv fn place_of(text: str, n: u64) -> u64 {
+    let to: u64 = 0
+    for _ in 0..n { if to < text.len() { to = cells.grapheme_end(text, to) } }
+    to
+}
+
+/// Does what the key does in a text area, and says when it is one for the window.
+priv fn hit(mut a: cellkit.Area, key: str) -> str {
+    match key {
+        "enter" => return if a.continue_line() { "" } else { " sent" },
+        "ctrl+j" => { a.newline(); return "" }
+        "ctrl+z" => { let _ = a.undo(); return "" }
+        "ctrl+y" => { let _ = a.redo(); return "" }
+        "ctrl+shift+d" => { let _ = a.delete_line(); return "" }
+        "super+a" => {
+            a.place(0)
+            a.place(a.text().len(), true)
+            return ""
+        }
+        _ => {}
+    }
+    let gone: Option<cellkit.Move> = match key {
+        "backspace" => .Some(.Left),
+        "delete" => .Some(.Right),
+        "ctrl+w" => .Some(.WordLeft),
+        "alt+d" => .Some(.WordRight),
+        "ctrl+u" => .Some(.LineStart),
+        "ctrl+k" => .Some(.LineEnd),
+        _ => .None,
+    }
+    if gone is .Some(by) {
+        let _ = a.delete(by)
+        return ""
+    }
+    let is_select = key.contains("shift")
+    let by: cellkit.Move = match key.replace("shift+", "") {
+        "left" => .Left,
+        "right" => .Right,
+        "up" => .Up,
+        "down" => .Down,
+        "alt+left" => .WordLeft,
+        "alt+right" => .WordRight,
+        "super+left" => .RowStart,
+        "super+right" => .RowEnd,
+        "ctrl+a" => .LineStart,
+        "ctrl+e" => .LineEnd,
+        "home" => .Start,
+        _ => .End,
+    }
+    if a.go(by, is_select) || is_select { "" } else { " edge" }
+}
+
+priv fn show_area(mut out: str, a: cellkit.Area, width: u64) {
+    let (above, below) = a.beyond()
+    let (x, y) = a.caret_cell()
+    out.push("  $above above, $below below, caret at $x, $y\n")
+    let g = terminal.new_grid(width + 1, a.height() + 1)
+    a.paint(mut g, 0, 0, tui.Style { foreground: ink(1) }, ink(3))
+    for row in 0..a.height() { show_cells(mut out, g, row, width + 1) }
+}
+
+test "the text field, key by key" {
+    provide { std.sys.SystemFs } { check_answers("area", area(cases_of("area")?)?)? }
+}

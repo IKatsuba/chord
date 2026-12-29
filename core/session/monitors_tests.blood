@@ -1,0 +1,49 @@
+// The monitors of a session, one with a past among them.
+namespace chord.session
+
+fn Stage.watches(mut t: Stage, what: str, mark: u64) -> str { t.want(.Monitor { asked: chord.monitors.Asked { command: "tail", description: what.clone() }, mark }) }
+
+const MONITORS: Vec<str> = [
+    r#"{"type":"served","turnId":"t","call":{"tool":"monitor","input":{},"answer":{"id":"m2","description":"the log","timeout_ms":600000}}}"#,
+    r#"{"type":"served","turnId":"t","call":{"tool":"monitor","input":{},"answer":{"id":"m3","description":"the build","timeout_ms":600000}}}"#,
+    r#"{"type":"served","turnId":"t","call":{"tool":"stop_monitor","input":{},"answer":{"id":"m3","description":"the build","events":0,"ran_ms":5}}}"#,
+]
+
+priv fn again(who: Who) -> Stage {
+    let t = earlier(.Some("/r"))
+    t.s.spec.who = who
+    let _ = t.want(.Open)
+    let lines: Vec<str> = [PAST_HEAD, PAST_PROMPT]
+    for each in MONITORS { lines.push(each.clone()) }
+    let _ = t.give(.Recalled { past: past_of(lines) })
+    let _ = t.gives(0, AGENT_OFFERS)
+    t
+}
+
+test "monitors: a session opened again tells its agent of those it left, and gives no id twice" {
+    let t = again(.Person)
+    assert t.gives(1, "{}").contains("session/prompt 2")
+    let entries = t.s.transcript.entries
+    assert entries[entries.len() - 1].body is .User { prompt } && prompt.from == .Some(chord.transcript.chord_sender()) && prompt.text == chord.monitors.left_note([chord.monitors.Known { id: "m2", description: "the log" }])
+    let _ = t.watches("next", 7)
+    assert t.give(.Watching { run: 1 }) == "monitor 7 m4 next 600000"
+    assert t.s.no_stop("m2") == .Some("m2 was running when this session was left and was not restarted; monitor starts another")
+    assert t.s.no_stop("m3") == .Some("m3 already ended: stopped")
+    assert t.s.no_stop("m4") == .None
+}
+
+test "monitors: where nobody is there for the turn, no agent is told of those it left" {
+    let t = again(.Nobody { allows: true })
+    assert !t.gives(1, "{}").contains("session/prompt")
+}
+
+test "monitors: lines and an end that come late are nobody's" {
+    let t = ready()
+    let _ = t.watches("log", 1)
+    let _ = t.give(.Watching { run: 1 })
+    let _ = t.want(.StopMonitor { id: "m1", is_person: false })
+    let event = chord.monitors.Event {}
+    event.add(["late"])
+    assert t.give(.Batch { run: 1, event: event.clone() }) == "" && t.give(.Unwatched { run: 1, end: .Some(.Stopped), rest: event.clone() }) == "" && t.give(.Batch { run: 9, event }) == ""
+    assert t.s.transcript.entries.is_empty() && t.s.queue.is_empty()
+}

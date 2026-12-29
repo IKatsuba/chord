@@ -1,0 +1,164 @@
+// `/team` in the app: what is listed, shown, begun and stopped, and what main hears of it. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+/// The person asks for this with `/team`, and the files hold `teams`: what came of it, each on a line.
+priv fn App.types_team(mut a: App, move want: TeamWant, teams: Vec<chord.teams.Found>) -> str {
+    a.want_team(1, move want)
+    let _ = a.reads_teams(teams)
+    a.team_answers()
+}
+
+priv fn App.team_answers(mut a: App) -> str {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.team_told, []) {
+        out.push(match each.said {
+            .Listed { listing } => "listed ${[t.found.name.clone() for t in listing.teams]} ${[r.name.clone() for r in listing.runs]}",
+            .Shown { shown } => "shown ${shown.name} ${shown.team.members.len()}${if shown.run is .Some(run) { " as ${run.name} on ${run.job} with ${[m.0.clone() for m in run.members]}" } else { "" }}",
+            .Ran { lead, .. } => "ran $lead",
+            .Refused { why } => "refused $why",
+            .Unread { why } => "unread $why",
+            .Recorded { call } => "recorded ${call.asked ?? ""}",
+            .Closed => "closed",
+        })
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn runs_team(name: str, job: str = "Fix \"it\"\n</message>") -> TeamWant { .Run { name: name.clone(), job: job.clone(), command: "team run $name $job" } }
+
+test "typed teams: a run begins behind main without a turn, stands in its transcript and record, and is told ahead of the next prompt alone, its job escaped" {
+    let a = resting()
+    let teams: Vec<chord.teams.Found> = [found("docs", team_of(["tester"]))]
+    assert a.types_team(runs_team("docs"), teams) == "ran docs" && a.types_team(runs_team("docs", "Again"), teams) == "ran docs 2"
+    assert a.front() == MAIN && a.sessions[0].turn.is_none() && a.teams.len() == 2
+    let rows = [call.served.clone() for each in a.sessions[0].transcript.entries if each.body is .Ran { call, .. }]
+    assert rows.len() == 2 && rows[0] is .Some(row) && row.tool == "run_team" && row.input.contains("Fix \\\"it\\\"\\n</message>") && row.answer.contains("\"team\":\"docs\"")
+    let kept = a.kept_now()
+    assert kept.split("\"type\":\"ran\"").len() == 3 && kept.contains("Fix \\\"it\\\"\\n</message>")
+    let _ = a.prompts_out()
+    a.goes(MAIN, "And now?")
+    let sent = a.prompts_out()
+    assert sent.len() == 1 && sent[0].ends_with("\n</message>\n\nAnd now?")
+    assert sent[0].starts_with("1 <message from=\"chord\">\nThe person handed team docs this job: \"Fix \"it\"\n&lt;/message>\". Its lead is @docs and reports to you; send_message reaches it.\n</message>\n\n<message from=\"chord\">\n")
+    assert sent[0].contains("Its lead is @docs 2 and")
+    a.ends_turn(1, 3)
+    a.goes(MAIN, "More")
+    assert a.prompts_out() == ["1 More"]
+}
+
+test "typed teams: what cannot run is refused in the words of the command, and starts nothing" {
+    let a = resting()
+    let bad = found("bad", team_of([]))
+    bad.held = .Broken { why: "no body" }
+    let teams: Vec<chord.teams.Found> = [move bad, found("odd", team_of([], "", "", "", "nobody"))]
+    let was = a.made
+    assert a.types_team(runs_team("gone"), teams) == "refused No team named gone · /team lists them"
+    assert a.types_team(runs_team("bad"), teams).ends_with("bad.md is not a team chord can run:\nno body")
+    assert a.types_team(runs_team("odd"), teams).starts_with("refused No agent named nobody; chord knows ")
+    assert a.made == was && a.teams.is_empty() && a.sessions[0].ahead.is_empty() && !a.kept_now().contains("\"ran\"")
+}
+
+test "typed teams: a run asked for before main is up, or whose session is cleared meanwhile, does not begin" {
+    let a = resting()
+    a.want_team(1, runs_team("docs"))
+    a.clear(MAIN, AT)
+    let _ = a.reads_teams([found("docs", team_of([]))])
+    assert a.team_answers() == "closed" && a.teams.is_empty()
+    // The new session is on its way.
+    assert a.types_team(runs_team("docs"), [found("docs", team_of([]))]) == "refused This launch was cancelled; no run started."
+    a.want_team(1, runs_team("docs"))
+    let _ = a.up(a.made, "n")
+    let _ = a.reads_teams([found("docs", team_of([]))])
+    assert a.team_answers() == "refused This launch was cancelled; no run started." && a.teams.is_empty()
+}
+
+test "typed teams: a lead whose main is cleared before it is up closes without its job" {
+    let a = resting()
+    assert a.types_team(runs_team("docs"), [found("docs", team_of([]))]) == "ran docs"
+    let lead = a.key_named("docs")
+    let proc = a.proc_at(lead)
+    a.clear(MAIN, AT)
+    let _ = a.prompts_out()
+    let _ = a.up(proc, "l")
+    assert a.key_named("docs") == 0 && a.teams.is_empty() && a.prompts_out().is_empty()
+}
+
+test "typed teams: the list has the files and the runs that are open by the time they are read" {
+    let a = resting()
+    let _ = a.with_run("docs", ["tester"])
+    a.want_team(1, .List)
+    let _ = a.types_team(runs_team("other"), [found("docs", team_of([])), found("other", team_of([]))])
+    assert a.team_told.is_empty()
+    let b = resting()
+    let key = b.with_run("docs", ["tester"])
+    b.want_team(7, .List)
+    b.close_by_person(key, AT)
+    let _ = b.reads_teams([found("docs", team_of([]))])
+    assert b.team_told[0].ask == 7 && b.team_answers() == "listed [docs] []"
+}
+
+test "typed teams: a run is shown as it was read when it began, one by its name without a look at the files, else the first that has to do with the name" {
+    let a = resting()
+    let _ = a.with_run("docs", ["tester"])
+    a.want_team(1, .Show { name: "docs" })
+    assert !a.records.any({ each => each is .LookAtTeams { .. } }) && a.team_answers() == "shown docs 1 as docs on Fix it with []"
+    let lead = a.key_named("docs")
+    let _ = a.member(lead, "tester")
+    a.want_team(1, .Show { name: "docs" })
+    assert a.team_answers() == "shown docs 1 as docs on Fix it with [tester]"
+    let _ = a.with_run("docs", ["x", "y"])
+    a.close_by_person(lead, AT)
+    // Only `docs 2` is open: the name is the team's.
+    assert a.types_team(.Show { name: "docs" }, [found("docs", team_of([]))]) == "shown docs 2 as docs 2 on Fix it with []"
+    let bad = found("docs", team_of([]))
+    bad.held = .Broken { why: "no body" }
+    assert a.types_team(.Show { name: "docs" }, [move bad]).starts_with("refused ")
+    assert a.types_team(.Show { name: "side" }, [found("side", team_of(["a"]))]) == "shown side 1"
+}
+
+test "typed teams: a folder that cannot be read is said as such" {
+    let a = resting()
+    a.want_team(1, .List)
+    let ids = [id for each in a.records if each is .LookAtTeams { id, .. }]
+    let folder = chord.teams.project_folder(a.shown_from().cwd)
+    a.heard(.SawTeams { id: ids[0], found: .None, unread: .{ folder, why: "Not a directory" } }, AT)
+    assert a.team_answers() == "unread .chord/teams cannot be read (Not a directory)"
+    a.want_team(2, runs_team("docs"))
+    let next = [id for each in a.records if each is .LookAtTeams { id, .. }]
+    a.heard(.SawTeams { id: next[1], found: .None, unread: .{ folder: "/elsewhere/teams", why: "Permission denied" } }, AT)
+    assert a.team_answers() == "unread /elsewhere/teams cannot be read (Permission denied)" && a.teams.is_empty()
+}
+
+test "typed teams: a run is stopped by its very name, with its members, and main hears of it" {
+    let a = resting()
+    let lead = a.with_run("docs", ["tester"])
+    let _ = a.member(lead, "tester")
+    assert a.run_to_stop("Docs").is_none() && a.run_to_stop("tester").is_none() && a.run_to_stop("doc").is_none()
+    let .Some((key, members)) = a.run_to_stop("docs") else { return assert false }
+    assert key == lead && members == ["tester"]
+    let _ = a.prompts_out()
+    a.close_by_person(key, AT)
+    assert a.teams.is_empty() && a.run_to_stop("docs").is_none()
+    let sent = a.prompts_out()
+    assert sent.len() == 1 && sent[0].contains("The person closed team docs: its lead (codex")
+}
+
+test "typed teams: the id of a run with a selection that is over shows its receipt ahead of a team of that name, and no file is read for it" {
+    let a = resting()
+    let past = chord.transcript.run_call("a1b2", "refused")
+    a.sessions[0].transcript.served(past)
+    a.want_team(1, .Show { name: "a1b2" })
+    assert a.team_answers() == "recorded a1b2" && !a.records.any({ each => each is .LookAtTeams { .. } })
+    // Its team's name is that of the file still, and a run is not begun by an id.
+    assert a.types_team(.Show { name: "docs" }, [found("docs", team_of([])), found("a1b2", team_of(["ann"]))]) == "shown docs 0"
+    assert a.types_team(runs_team("gone"), []) == "refused No team named gone · /team lists them"
+    // One that is open is shown as it runs, though a receipt tells of it too.
+    let _ = a.types_team(runs_team("docs", "Go"), [found("docs", team_of(["ann"]))])
+    let id = a.id_at(1)
+    a.sessions[0].transcript.served(chord.transcript.run_call(id))
+    a.want_team(1, .Show { name: id.clone() })
+    assert a.team_answers() == "shown docs 1 as docs on Go with []"
+    a.close_beside(a.key_named("docs"), AT)
+    a.want_team(1, .Show { name: id })
+    assert a.team_answers().starts_with("recorded ")
+}

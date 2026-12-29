@@ -1,0 +1,268 @@
+// What JSON Schema says of a value, of the draft 2020-12, for the values a form gives: no package of Blood's checks a schema that comes
+// while it runs. The rules a form's field may have are here, https://json-schema.org/draft/2020-12/json-schema-validation, read as the
+// Dart app's package reads them; any other rule is passed over, so that it never keeps a person from answering.
+namespace chord.forms
+
+/// A schema that says what it may not.
+@derive(Copy)
+struct Unsound {}
+
+struct Schema {
+    /// The schema that is `false`: nothing is right.
+    is_never: bool = false
+    /// None of these for any type.
+    types: Vec<str> = []
+    /// One of these where there are any; a none among them is a value that no field gives.
+    all: Vec<Option<Value>> = []
+    constant: Vec<Option<Value>> = []
+    one_of: Vec<Schema> = []
+    any_of: Vec<Schema> = []
+    /// Of each in a list: one, or none.
+    items: Vec<Schema> = []
+    format: Option<Format> = .None
+    least_length: Option<i64> = .None
+    most_length: Option<i64> = .None
+    pattern: Option<Rule> = .None
+    least: Option<chord.json.Number> = .None
+    most: Option<chord.json.Number> = .None
+    above: Option<chord.json.Number> = .None
+    below: Option<chord.json.Number> = .None
+    multiple_of: Option<chord.json.Number> = .None
+    least_items: Option<i64> = .None
+    most_items: Option<i64> = .None
+    is_unique: bool = false
+}
+
+/// The formats there are words for. Others are not checked.
+@derive(Copy, Eq)
+enum Name { Email, Link, Date, Time }
+
+struct Format { name: Name, rule: Option<Rule> = .None }
+
+/// A pattern with its words. `read` is none for one that cannot be read here, which is not checked.
+struct Rule { words: str, read: Option<Pattern> }
+
+/// The rule a value fails, the first in the order the Dart app goes through them.
+enum Fault { Choice, Format { name: Name }, Shorter { than: i64 }, Longer { than: i64 }, Pattern { words: str }, Fewer { than: i64 }, More { than: i64 }, Twice { first: u64, again: u64 }, Other }
+
+const EMAIL: str = r#"^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$"#
+const DATE: str = r"^[0-9]{4}(-(1[0-2]|0[1-9])-|(1[0-2]|0[1-9]))(3[01]|0[1-9]|[12][0-9])$"
+const TIME: str = r"^[+\-]?\d{4,6}-?\d\d-?\d\d([ T]\d\d(:?\d\d(:?\d\d([.,]\d+)?)?)?( ?[zZ]| ?[+\-]\d\d(:?\d\d)?)?)?$"
+
+fn schema_of(n: std.json.DocNode) -> Schema fails { Unsound } {
+    if n.as_bool() is .Some(is_any) { return Schema { is_never: !is_any } }
+    if !n.is_object() { fail Unsound {} }
+    text_or_none(n, "title")?
+    text_or_none(n, "description")?
+    Schema {
+        types: types_in(n)?,
+        all: literals_in(n)?,
+        constant: if n.get("const") is .Some(one) { [literal_of(one)] } else { [] },
+        one_of: schemas_in(n, "oneOf")?,
+        any_of: schemas_in(n, "anyOf")?,
+        items: if n.get("items") is .Some(each) { [schema_of(each)?] } else { [] },
+        format: format_in(n)?,
+        least_length: count_in(n, "minLength")?,
+        most_length: count_in(n, "maxLength")?,
+        pattern: if text_or_none(n, "pattern")? is .Some(words) { .Some(rule_of(words)?) } else { .None },
+        least: bound_in(n, "minimum")?,
+        most: bound_in(n, "maximum")?,
+        above: bound_in(n, "exclusiveMinimum")?,
+        below: bound_in(n, "exclusiveMaximum")?,
+        multiple_of: step_in(n)?,
+        least_items: count_in(n, "minItems")?,
+        most_items: count_in(n, "maxItems")?,
+        is_unique: if n.get("uniqueItems") is .Some(v) { v.as_bool() ?? fail Unsound {} } else { false },
+    }
+}
+
+priv fn text_or_none(n: std.json.DocNode, key: str) -> Option<str> fails { Unsound } {
+    let .Some(v) = n.get(key) else { return .None }
+    let .Some(text) = v.as_str() else { fail Unsound {} }
+    .Some(move text)
+}
+
+priv fn bound_in(n: std.json.DocNode, key: str) -> Option<chord.json.Number> fails { Unsound } {
+    let .Some(v) = n.get(key) else { return .None }
+    let .Some(bound) = chord.json.number_of(v) else { fail Unsound {} }
+    .Some(bound)
+}
+
+priv fn step_in(n: std.json.DocNode) -> Option<chord.json.Number> fails { Unsound } {
+    let step = bound_in(n, "multipleOf")?
+    if step is .Some(by) { if !(by.value() > 0.0) { fail Unsound {} } }
+    step
+}
+
+priv fn count_in(n: std.json.DocNode, key: str) -> Option<i64> fails { Unsound } {
+    let bound = bound_in(n, key)?
+    let .Some(of) = bound else { return .None }
+    let .Whole { n: count } = of else { fail Unsound {} }
+    if count < 0 { fail Unsound {} }
+    .Some(count)
+}
+
+priv fn types_in(n: std.json.DocNode) -> Vec<str> fails { Unsound } {
+    let .Some(v) = n.get("type") else { return [] }
+    let out: Vec<str> = if v.as_str() is .Some(one) { [move one] } else { strings_of(v) }
+    if v.is_array() { if out.len() != v.len() { fail Unsound {} } } else if out.is_empty() { fail Unsound {} }
+    for each in out { if !(each is "object" | "string" | "integer" | "number" | "array" | "boolean" | "null") { fail Unsound {} } }
+    out
+}
+
+priv fn literals_in(n: std.json.DocNode) -> Vec<Option<Value>> fails { Unsound } {
+    let .Some(list) = n.get("enum") else { return [] }
+    if !list.is_array() { fail Unsound {} }
+    let out: Vec<Option<Value>> = []
+    let seen: Vec<str> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let value = literal_of(each)
+        let words = chord.json.written(each)
+        for i in 0..out.len() { if (if out[i] is .Some(a) { if value is .Some(b) { is_same(a, b) } else { false } } else { value.is_none() && seen[i] == words }) { fail Unsound {} } }
+        out.push(move value)
+        seen.push(move words)
+    }
+    out
+}
+
+/// A list that holds more than texts is one that no field gives.
+priv fn literal_of(n: std.json.DocNode) -> Option<Value> {
+    let value = value_of(n)?
+    if value is .Texts { all } { if all.len() != n.len() { return .None } }
+    .Some(move value)
+}
+
+priv fn schemas_in(n: std.json.DocNode, key: str) -> Vec<Schema> fails { Unsound } {
+    let out: Vec<Schema> = []
+    let .Some(list) = n.get(key) else { return out }
+    if !list.is_array() || list.len() == 0 { fail Unsound {} }
+    let it = list.elems()
+    while it.next(list) is .Some(each) { out.push(schema_of(each)?) }
+    out
+}
+
+priv fn rule_of(words: str) -> Rule fails { Unsound } {
+    match pattern_of(words) {
+        .Read { pattern } => Rule { words: words.clone(), read: .Some(pattern) },
+        .Unread => Rule { words: words.clone(), read: .None },
+        .Refused => fail Unsound {},
+    }
+}
+
+priv fn format_in(n: std.json.DocNode) -> Option<Format> fails { Unsound } {
+    match text_or_none(n, "format")? ?? "" {
+        "email" => .Some(Format { name: .Email, rule: .Some(rule_of(EMAIL)?) }),
+        "date" => .Some(Format { name: .Date, rule: .Some(rule_of(DATE)?) }),
+        "date-time" => .Some(Format { name: .Time, rule: .Some(rule_of(TIME)?) }),
+        "uri" => .Some(Format { name: .Link }),
+        _ => .None,
+    }
+}
+
+priv fn Rule.holds(r: Rule, text: str, mut has_waited: bool) -> bool { if r.read is .Some(pattern) { pattern.takes(text, mut has_waited) } else { true } }
+
+priv fn Format.holds(f: Format, text: str, mut has_waited: bool) -> bool {
+    if f.rule is .Some(rule) { return rule.holds(text, mut has_waited) }
+    if text.contains(" ") || text.contains("\\") { return false }
+    if link_of(text) is .Some(link) { !link.scheme.is_empty() && !link.path.starts_with("//") } else { false }
+}
+
+/// The first rule that the value fails. `has_waited` is the whole form's, as `Pattern.takes` has it.
+fn Schema.fault(s: Schema, value: Value, mut has_waited: bool) -> Option<Fault> { s.fault_in(value, true, mut has_waited) }
+
+/// A format counts only where `has_formats`: the Dart app's package forgets it inside a choice of schemas.
+priv fn Schema.fault_in(s: Schema, value: Value, has_formats: bool, mut has_waited: bool) -> Option<Fault> {
+    if s.is_never { return .Some(.Other) }
+    if !s.types.is_empty() && !s.types.any({ each => is_of(value, each) }) { return .Some(.Other) }
+    if !s.all.is_empty() && !is_among(s.all, value) { return .Some(.Choice) }
+    if !s.constant.is_empty() && !is_among(s.constant, value) { return .Some(.Choice) }
+    if !s.one_of.is_empty() && count_right(s.one_of, value, mut has_waited) != 1 { return .Some(.Choice) }
+    if !s.any_of.is_empty() && count_right(s.any_of, value, mut has_waited) == 0 { return .Some(.Choice) }
+    match value {
+        .Text { text } => s.text_fault(text, has_formats, mut has_waited),
+        .Texts { all } => s.list_fault(all, has_formats, mut has_waited),
+        .Number { n } => if s.is_out(n) { .Some(.Other) } else { .None },
+        .Flag { .. } => .None,
+    }
+}
+
+priv fn is_among(all: Vec<Option<Value>>, value: Value) -> bool {
+    for each in all { if each is .Some(one) { if is_same(one, value) { return true } } }
+    false
+}
+
+priv fn count_right(all: Vec<Schema>, value: Value, mut has_waited: bool) -> u64 {
+    let count: u64 = 0
+    for each in all { if each.fault_in(value, false, mut has_waited).is_none() { count += 1 } }
+    count
+}
+
+priv fn is_same(a: Value, b: Value) -> bool {
+    if a is .Number { n } { if b is .Number { n: other } { return !is_less(n, other) && !is_less(other, n) } }
+    a == b
+}
+
+/// Two whole numbers are compared as they are: a double does not tell all of them apart.
+priv fn is_less(a: chord.json.Number, b: chord.json.Number) -> bool {
+    if a is .Whole { n } { if b is .Whole { n: other } { return n < other } }
+    a.value() < b.value()
+}
+
+priv fn is_of(value: Value, type_: str) -> bool {
+    match value {
+        .Text { .. } => type_ == "string",
+        .Texts { .. } => type_ == "array",
+        .Number { n } => type_ == "number" || type_ == "integer" && n.value() == std.f64.trunc(n.value()),
+        .Flag { .. } => type_ == "boolean",
+    }
+}
+
+priv fn Schema.text_fault(s: Schema, text: str, has_formats: bool, mut has_waited: bool) -> Option<Fault> {
+    if has_formats { if s.format is .Some(format) { if !format.holds(text, mut has_waited) { return .Some(.Format { name: format.name }) } } }
+    let count: i64 = 0
+    for _ in chord.json.plain(text).chars() { count += 1 }
+    if s.least_length is .Some(n) { if count < n { return .Some(.Shorter { than: n }) } }
+    if s.most_length is .Some(n) { if count > n { return .Some(.Longer { than: n }) } }
+    if s.pattern is .Some(rule) { if !rule.holds(text, mut has_waited) { return .Some(.Pattern { words: rule.words.clone() }) } }
+    .None
+}
+
+priv fn Schema.list_fault(s: Schema, all: Vec<str>, has_formats: bool, mut has_waited: bool) -> Option<Fault> {
+    for each in s.items { for text in all { if each.fault_in(.Text { text: text.clone() }, has_formats, mut has_waited).is_some() { return .Some(.Choice) } } }
+    let count = all.len().to_i64()
+    if s.least_items is .Some(n) { if count < n { return .Some(.Fewer { than: n }) } }
+    if s.most_items is .Some(n) { if count > n { return .Some(.More { than: n }) } }
+    if s.is_unique { for i in 0..all.len() { for j in i + 1..all.len() { if all[i] == all[j] { return .Some(.Twice { first: i, again: j }) } } } }
+    .None
+}
+
+priv fn Schema.is_out(s: Schema, n: chord.json.Number) -> bool {
+    // The bound itself left out goes before the one with it.
+    if s.below is .Some(b) { if !is_less(n, b) { return true } } else if s.most is .Some(b) { if is_less(b, n) { return true } }
+    if s.above is .Some(b) { if !is_less(b, n) { return true } } else if s.least is .Some(b) { if is_less(n, b) { return true } }
+    let .Some(by) = s.multiple_of else { return false }
+    if n is .Whole { n: whole } { if by is .Whole { n: step } { return whole % step != 0 } }
+    !is_whole_double(n.value() / by.value())
+}
+
+fn Fault.words(f: Fault, value: Value) -> str {
+    match f {
+        .Choice | .Other => "Not one of the choices",
+        .Format { name } => match name {
+            .Email => "Not an email address, such as name@example.com",
+            .Link => "Not a URL, such as https://example.com",
+            .Date => "Not a date, such as 2026-10-06",
+            .Time => "Not a date and time, such as 2026-10-06T14:30:00Z",
+        },
+        .Shorter { than } => "At least ${characters(than)}",
+        .Longer { than } => "At most ${characters(than)}",
+        .Pattern { words } => "Must match $words",
+        .Fewer { than } => "Pick at least $than",
+        .More { than } => "Pick at most $than",
+        // What the Dart app shows, which is its package's own.
+        .Twice { first, again } => "uniqueItems violated: [${if value is .Texts { all } { std.text.join(all, ", ") } else { "" }}] [$first]==[$again]",
+    }
+}
+
+priv fn characters(n: i64) -> str { if n == 1 { "1 character" } else { "$n characters" } }

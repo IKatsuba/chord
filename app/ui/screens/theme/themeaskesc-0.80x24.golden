@@ -1,0 +1,96 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                        │
+│ Choose the colours that read best on this terminal.                          │
+│                                                                              │
+│ ❯ 1. Auto (dark: the terminal did not say) ✔                                 │
+│   2. Dark                                                                    │
+│   3. Light                                                                   │
+│   4. Dark, colour-blind friendly                                             │
+│   5. Light, colour-blind friendly                                            │
+│   6. Dark, the terminal's 16 colours                                         │
+│   7. Light, the terminal's 16 colours                                        │
+│                                                                              │
+│  1   function greet(name) {                                                  │
+│  2 -   return "hello " + name;                                               │
+│  2 +   return `hello, ${name}`;                                              │
+│                                                                              │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #1d965d #1b915b
+0:2-3 #1a8e5a
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-80 #4a5ae0
+2:0-1 #4a5ae0
+2:2-7 #4a5ae0 - bold
+2:79-80 #4a5ae0
+3:0-1 #4a5ae0
+3:2-53 - - dim
+3:79-80 #4a5ae0
+4:0-80 #4a5ae0
+5:0-80 #4a5ae0
+6:0-1 #4a5ae0
+6:79-80 #4a5ae0
+7:0-1 #4a5ae0
+7:79-80 #4a5ae0
+8:0-1 #4a5ae0
+8:79-80 #4a5ae0
+9:0-1 #4a5ae0
+9:79-80 #4a5ae0
+10:0-1 #4a5ae0
+10:79-80 #4a5ae0
+11:0-1 #4a5ae0
+11:79-80 #4a5ae0
+12:0-80 #4a5ae0
+13:0-1 #4a5ae0
+13:3-4 - - dim
+13:7-15 #8250df
+13:16-21 #0b5cad
+13:79-80 #4a5ae0
+14:0-1 #4a5ae0
+14:3-4 - #fde2e2 dim
+14:4-5 - #fde2e2
+14:5-6 #c4162a #fde2e2
+14:6-9 - #fde2e2
+14:9-15 #7a45d0 #fde2e2
+14:15-16 - #fde2e2
+14:16-22 #6e4900 #fde2e2
+14:22-23 - #fde2e2
+14:23-24 #6e4900 #fde2e2
+14:24-25 - #fde2e2
+14:25-26 #1f2328 #fde2e2
+14:26-27 - #fde2e2
+14:27-32 #1f2328 #fde2e2
+14:32-78 - #fde2e2
+14:79-80 #4a5ae0
+15:0-1 #4a5ae0
+15:3-4 - #dcf5e0 dim
+15:4-5 - #dcf5e0
+15:5-6 #17702f #dcf5e0
+15:6-9 - #dcf5e0
+15:9-15 #7a45d0 #dcf5e0
+15:15-16 - #dcf5e0
+15:16-23 #6e4900 #dcf5e0
+15:23-24 - #dcf5e0
+15:24-32 #6e4900 #dcf5e0
+15:32-33 #1f2328 #dcf5e0
+15:33-78 - #dcf5e0
+15:79-80 #4a5ae0
+16:0-80 #4a5ae0
+17:0-1 #4a5ae0
+17:2-56 - - dim
+17:79-80 #4a5ae0
+18:0-80 #4a5ae0
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

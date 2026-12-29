@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────────────────────────
+  ── ↑ 6 lines above · pageup to scroll ────────────────────────────────────────
+  cmd + ← → to line start or end          ctrl + c to clear input
+  cmd + a to select all input             ctrl + d or ctrl + c twice to quit
+  cmd + z to undo, with shift to redo     ctrl + x a for what waits on you
+  ↑ ↓ for prompts, agents, background     ctrl + x b to pick a code block
+  x to close an agent, stop background    c r to copy or put in the prompt
+  enter for background, details, a call   1–9 to pick a choice
+  ctrl + r to search prompts              ↑ ↓ j k ← → to move or change a value
+  tab enter to take a match               enter to pick the highlighted choice
+  esc to cancel a search                  esc to reject a permission
+  pgup pgdn or wheel to scroll            esc ← to leave a picker or shortcuts
+  shift + ↑ ↓ to scroll a line            ctrl + a to show all directories
+  home end for the top and the bottom     tab ← → ↑ ↓ space to answer forms
+  ctrl + c to copy                        ctrl + c to stop the turn and its form
+  / @ @@ for commands, files or agents    /vim for vim mode
+  ↑ ↓ to pick a completion                ctrl + p for commands
+  tab to complete a command               ? for shortcuts
+  tab enter to add a file or agent
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-79 - - dim
+1:2-80 - - dim
+2:2-65 - - dim
+3:2-76 - - dim
+4:2-74 - - dim
+5:2-73 - - dim
+6:2-74 - - dim
+7:2-62 - - dim
+8:2-79 - - dim
+9:2-78 - - dim
+10:2-68 - - dim
+11:2-78 - - dim
+12:2-74 - - dim
+13:2-75 - - dim
+14:2-80 - - dim
+15:2-59 - - dim
+16:2-63 - - dim
+17:2-57 - - dim
+18:2-34 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-39 - - dim

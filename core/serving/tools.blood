@@ -1,0 +1,450 @@
+/// The tools of chord's own MCP server: who has which, what an agent reads of them, and what a call must hold. Texts and shapes are those of the Dart
+/// app's `lib/server/tools.dart`, as its server sends them.
+namespace chord.serving
+
+/// Who a session is to chord, which says what it may call.
+@derive(Copy, Eq, Show)
+pub enum Role { Main, Fork, Child, Task, Lead, Member }
+
+@derive(Copy, Eq, Show)
+pub enum Tool { ListAgents, GetBudgets, ListSessions, ListTeams, SpawnTask, OpenAgent, RunTeam, ProposeTeam, Settings, SendMessage, CloseAgent, ClearAgent, Monitor, StopMonitor, ListMonitors }
+
+/// What starts another agent, as `open_agent` and `spawn_task` are told it.
+@derive(Eq, Show)
+pub struct Job { pub agent: str, pub prompt: str, pub model: Option<str> = .None, pub effort: Option<str> = .None, pub name: Option<str> = .None }
+
+/// What `settings` does at a path. A value is JSON, none where the agent gave none.
+@derive(Eq, Show)
+pub enum Action { Read, Set { value: Option<str> }, Remove }
+
+/// A call that may be served: its tool, with what it takes.
+@derive(Eq, Show)
+pub enum Call {
+    ListAgents { agent: Option<str> }
+    /// Of these runtimes, or of all there is a reader for.
+    GetBudgets { agents: Option<Vec<str>> }
+    ListSessions
+    ListTeams
+    SpawnTask { job: Job }
+    OpenAgent { job: Job }
+    /// `open_agent` of a team's lead: one of its members, by its name in the team.
+    OpenMember { member: str, prompt: str }
+    /// `has_selection` says that choices for this run alone came with it, and `has_more` that there is something beside them that the tool does not take.
+    RunTeam { team: str, job: str, has_selection: bool = false, has_more: bool = false }
+    /// Its arguments go to the check of a team file as they are.
+    ProposeTeam
+    Settings { action: Action, path: Vec<str> }
+    /// `to` is none from a child or a task: its messages go to the one that started it.
+    SendMessage { to: Option<str>, text: str }
+    CloseAgent { to: str }
+    ClearAgent { to: str }
+    Monitor { asked: chord.monitors.Asked }
+    StopMonitor { id: str }
+    ListMonitors
+}
+
+/// What a tool takes under a name.
+priv struct Takes { name: str, words: str, is_required: bool = false, shape: Shape = .Text }
+
+/// `Names` is a list of names, `Keys` one of any texts; `Word` is one of `ACTIONS`, `Lead` the lead of a team and `Members` a list of its members.
+/// `Within` is a text of one to so many characters. A `Selection` has a `Choice` for the lead and `Choices` by the names of members, and nothing else.
+@derive(Copy, Eq)
+priv enum Shape { Text, Within { most: u64 }, Number, Names, Word, Keys, Any, Lead, Members, Selection, Choice, Choices }
+
+const ACTIONS: [str; 3] = ["read", "set", "remove"]
+
+/// Choices for one run of a team.
+const SELECTION: str = "selection"
+
+/// The most names in such a list, and the most characters of one.
+const LISTED: u64 = 128
+
+/// The name an agent calls it by.
+pub fn Tool.wire(tool: Tool) -> str {
+    match tool {
+        .ListAgents => "list_agents",
+        .GetBudgets => "get_budgets",
+        .ListSessions => "list_sessions",
+        .ListTeams => "list_teams",
+        .SpawnTask => "spawn_task",
+        .OpenAgent => "open_agent",
+        .RunTeam => "run_team",
+        .ProposeTeam => "propose_team",
+        .Settings => "settings",
+        .SendMessage => "send_message",
+        .CloseAgent => "close_agent",
+        .ClearAgent => "clear_agent",
+        .Monitor => "monitor",
+        .StopMonitor => "stop_monitor",
+        .ListMonitors => "list_monitors",
+    }
+}
+
+pub fn Call.tool(call: Call) -> Tool {
+    match call {
+        .ListAgents { .. } => .ListAgents,
+        .GetBudgets { .. } => .GetBudgets,
+        .ListSessions => .ListSessions,
+        .ListTeams => .ListTeams,
+        .SpawnTask { .. } => .SpawnTask,
+        .OpenAgent { .. } | .OpenMember { .. } => .OpenAgent,
+        .RunTeam { .. } => .RunTeam,
+        .ProposeTeam => .ProposeTeam,
+        .Settings { .. } => .Settings,
+        .SendMessage { .. } => .SendMessage,
+        .CloseAgent { .. } => .CloseAgent,
+        .ClearAgent { .. } => .ClearAgent,
+        .Monitor { .. } => .Monitor,
+        .StopMonitor { .. } => .StopMonitor,
+        .ListMonitors => .ListMonitors,
+    }
+}
+
+/// Whether main is told that a call of it was given up. As in the Dart app the others go on to their end.
+pub fn Call.heeds(call: Call) -> bool { match call { .GetBudgets { .. } | .ProposeTeam | .Settings { action: .Set { .. } | .Remove, .. } => true, _ => false } }
+
+/// In the order they are listed in. A task ends with its first turn: one of its own would outlive it, and lines of a monitor would reach nobody.
+pub fn tools_of(role: Role) -> Vec<Tool> {
+    match role {
+        .Main | .Fork => [.ListAgents, .GetBudgets, .ListSessions, .ListTeams, .SpawnTask, .OpenAgent, .RunTeam, .ProposeTeam, .Settings, .SendMessage, .CloseAgent, .ClearAgent, .Monitor, .StopMonitor, .ListMonitors],
+        .Lead => [.ListAgents, .GetBudgets, .SpawnTask, .OpenAgent, .SendMessage, .CloseAgent, .ClearAgent, .Monitor, .StopMonitor, .ListMonitors],
+        .Child | .Member => [.ListAgents, .GetBudgets, .SpawnTask, .SendMessage, .CloseAgent, .Monitor, .StopMonitor, .ListMonitors],
+        .Task => [.SendMessage],
+    }
+}
+
+/// The tool that a session of this role calls so.
+pub fn tool_named(role: Role, name: str) -> Option<Tool> {
+    for tool in tools_of(role) { if tool.wire() == name { return .Some(tool) } }
+    .None
+}
+
+const MODEL: str = "A model the runtime offers, by its id; the runtime's own if left out"
+const EFFORT: str = "An effort the runtime offers for that model, by its id, as list_agents lists them (`efforts`); the runtime's own if left out. One it does not take starts it on its own, and the answer says so"
+const AGENT: str = "The runtime, as list_agents names it"
+const TO: str = "The agent, by the id open_agent answered or by its name"
+
+/// Whether main's are meant, or those of an agent that one of main's started. A fork reads what main does.
+priv fn is_mains(role: Role) -> bool { role is .Main | .Fork }
+
+/// Whether it closes agents too, not only the tasks it started.
+priv fn closes_agents(role: Role) -> bool { is_mains(role) || role == .Lead }
+
+/// Whether it says whom a message is for.
+priv fn names_reader(role: Role) -> bool { !(role is .Child | .Task) }
+
+priv fn Tool.words(tool: Tool, role: Role) -> str {
+    match tool {
+        .ListAgents => "The agent runtimes chord can start, and the models and modes each offers, with the efforts of the model a session of it was read on (`efforts`, and `effort` for the one it is on), as agents offer each model's own. Without `agent`, they are given for runtimes already read; name one to read its models and modes, which may start it briefly.",
+        .GetBudgets => "Reads each provider's usage limits now: per window, the percent used and when it resets, or why the provider could not be read. Providers are read in parallel, waiting up to 10 s each. Omit agents to read claude and codex; [] reads none.",
+        .ListSessions => "The session chord runs: its id, runtime and model, and the long-lived agents open in it, by id and name; yours marked `you`.",
+        .ListTeams => "The teams saved for this project and every project: each one's description, shared body, lead/member instructions, configuration including effort, roles, and open runs. Read these stored instructions before run_team. When the instructions or job make resources relevant, read get_budgets and list_agents before choosing per-run settings. Otherwise selection is not required.",
+        .RunTeam => "Hands a saved team a job. chord opens its lead as a long-lived agent of yours, named after the team (a second run of a running team is `<team> 2`), with the team's instructions and the job as your message; the lead opens the members it needs. The answer is the lead's name at once, or, where the team gives the lead an effort, once it has started on it or been refused it; its reports come to you later as messages, send_message reaches it, and close_agent closes it with its members. Read list_teams instructions first. Omit selection to run saved composition. Optional selection changes this run only, preserving every saved role and instruction; provide a reason that preserves their requirements and explains uncertainty. Call get_budgets when instructions or the job make resources matter. There is no automatic retry, substitution or saved-team rewrite.",
+        .SpawnTask => "Starts a task agent: another agent, on any runtime list_agents names and any model it offers, does one job in this directory and reports. The answer is its id at once, or, given an effort, once it has started on it or been refused it; its report comes to you later as a message, <message from=\"…\">…</message>, once its first turn ends.",
+        .OpenAgent => if role == .Lead {
+            "Opens one of your team's members, by its name in the team, on the runtime, model, effort and mode the team gives it, with the team's instructions and your prompt as its first message. It stays open: send_message reaches it, and close_agent closes it. The answer is its id at once, or, where the team gives it an effort, once it has started on it or been refused it; what it sends you comes later as a message."
+        } else {
+            "Opens a long-lived agent: another agent, on any runtime list_agents names and any model it offers, in this directory, with the prompt as its first turn. It stays open: you and the person can both talk to it, send_message reaches it and close_agent ends it. The answer is its id at once, or, given an effort, once it has started on it or been refused it; what it sends you comes later as a message, <message from=\"…\">…</message>."
+        },
+        .ProposeTeam => "Proposes a team for the person to save: a lead and its members, each on a runtime, model, effort and mode list_agents gives, and how the team works. chord draws it and asks the person to save it for this project, for every project, or to tell you what to change; chord writes the file, not you. Proposing a team under a saved team's name proposes a change to it. The answer says where it was saved, or that the person will say what to change: then end your turn and wait for their words. A team that fails the check is refused with its first problem; correct it and call again.",
+        .Settings => "Reads and edits chord's settings. `read` gives the user's file and the project's as written, and the merged, checked settings that take effect, with any problems; values under an MCP server's env and headers read \"***\". `set` and `remove` change one key in the user's file, after chord asks the person, whatever mode you run in; chord writes the file, not you. A path is a list of keys, as an agent's name may hold a dot. The keys chord writes are theme, editorMode, mouse, copyOnSelect, offeredAgents, preferredNotifChannel, agent, agents.<name>.model and .effort, teamSelection.intent and teamSelection.prefer.agent and .model; the person edits any other by hand. The answer says what changed and when it takes effect. When `saved` is false and `unchanged` is not set, the person will say what to change: end your turn and wait for their words.",
+        .SendMessage => if is_mains(role) {
+            "Sends a message to a long-lived agent you opened. While it works, the message goes into the turn it is in, where its runtime takes that, after any question it waits on is answered; otherwise it reaches it as a turn of its own, queued behind that turn. The answer says it was delivered, not what it replied, which comes to you as a message."
+        } else if role == .Lead {
+            "Sends a message to main, to one of your open members, or to the lead of another team's run open in this session, by name. It goes into the turn its recipient is in, where the runtime takes that, or else reaches it as a turn of its own; to an idle main, it starts main's turn. The answer says it was delivered, not what it replied, which comes to you as a message."
+        } else if role == .Member {
+            "Sends a message to your lead, or to another open member of your team, by name, directly: the lead does not see it. It goes into the turn its recipient is in, where the runtime takes that, or else reaches it as a turn of its own; the answer says it was delivered, not what it replied, which comes to you as a message."
+        } else {
+            "Sends a message to the agent that started you, while you work. It goes into the turn that agent is in, where its runtime takes that, or else reaches it as a turn of its own; your last message when you finish is your report and goes to it without this."
+        },
+        .CloseAgent => if closes_agents(role) {
+            "Closes a long-lived agent you opened, stopping what it is doing; it takes no more messages. Also stops a task you started with spawn_task, which then sends no report; one that has already ended is said to have."
+        } else {
+            "Stops a task you started with spawn_task, which then sends no report; one that has already ended is said to have. It closes no other agent."
+        },
+        .ClearAgent => "Clears a long-lived agent you opened: its turn stops and it gets a fresh session that knows nothing of earlier turns, with the same id and name. Your next message is its first; a team member's carries its instructions, as open_agent's first message does. The answer comes once the fresh session is up.",
+        .Monitor => "Run a shell command in the background and hear from it later. Each line it prints to stdout is an event; lines within ${chord.monitors.BATCH_MS} ms come together, up to ${chord.monitors.EVENT_LINES}, as one message from \"<description> · monitor\", which starts a new turn after the current one. This answer only gives the monitor's id. Use it to wait on something without polling: a log (`tail -n 0 -f app.log | grep --line-buffered ERROR`), a poll loop, a CI run. Print only what you need to hear: a monitor printing more than ${chord.amounts.grouped(.Whole { n: chord.background.FLOOD_LINES.to_i64() })} lines or ${chord.background.FLOOD_BYTES / 1024} KiB within ${chord.background.FLOOD_MS / 1000} s is stopped. stderr is dropped unless you merge it (`2>&1`). It ends when the command exits, when timeout_ms passes, or with stop_monitor; you get a message when it ends on its own.",
+        .StopMonitor => "Stops a monitor you started, and what its command started; no message follows.",
+        .ListMonitors => "Your monitors still running: each one's id, description, command, when it started and how many events it sent.",
+    }
+}
+
+/// What it takes, in order; none for one that takes nothing.
+priv fn Tool.takes(tool: Tool, role: Role) -> Vec<Takes> {
+    match tool {
+        .ListAgents => [Takes { name: "agent", words: "A runtime to read the models and modes of, as list_agents names it" }],
+        .GetBudgets => [Takes { name: "agents", words: "Runtime IDs from list_agents to read only those", shape: .Names }],
+        .ListSessions | .ListTeams | .ListMonitors => [],
+        .RunTeam => [
+            Takes { name: "team", words: "The team, as list_teams names it", is_required: true },
+            Takes { name: "job", words: "The job, in full: what to do, where, and when to report", is_required: true },
+            Takes { name: SELECTION, words: "Optional frozen per-run configuration. Current hard constraints apply to every effective selected role, including inherited roles: omitted constraints add no restriction, an explicit empty allowlist denies. Omitted selection uses the unchanged direct saved path outside selection policy. Preferences are advisory, not permission or payment grants. Unknown fields or member names refuse before launch; no null/reset shorthand.", shape: .Selection },
+        ],
+        .ProposeTeam => [
+            Takes { name: "name", words: "The team's name and its file's: a lowercase letter, then up to 23 of a-z, 0-9 and -; not main or chord", is_required: true },
+            Takes { name: "description", words: "What the team is for, one line of at most 200 characters", is_required: true },
+            Takes { name: "lead", words: "The lead, which opens the members, names who edits which files and reports to main", is_required: true, shape: .Lead },
+            Takes { name: "members", words: "1 to 8 members", is_required: true, shape: .Members },
+            Takes { name: "body", words: "How the team works, in markdown, which every agent of it reads: the steps, a \"Who edits what\" section (one writer per file, how members agree on files, that other runs of a team may work here too) and a \"Reporting\" section (when the lead writes to main)", is_required: true },
+        ],
+        .OpenAgent if role == .Lead => [Takes { name: "member", words: "The member, by its name in the team", is_required: true }, Takes { name: "prompt", words: "Its first message from you, in full", is_required: true }],
+        .SpawnTask | .OpenAgent => [
+            Takes { name: "agent", words: AGENT, is_required: true },
+            Takes { name: "model", words: MODEL },
+            Takes { name: "effort", words: EFFORT },
+            Takes { name: "prompt", words: if tool == .OpenAgent { "Its first prompt, in full" } else { "The job, in full" }, is_required: true },
+            Takes { name: "name", words: if tool == .OpenAgent { "A short name for it, which messages and the screen use; the runtime if left out" } else { "A short name for it on screen; the prompt's first line if left out" } },
+        ],
+        .Settings => [
+            Takes { name: "action", words: "What to do", is_required: true, shape: .Word },
+            Takes { name: "path", words: "The key, as a list of keys; for a read, every key if left out", shape: .Keys },
+            Takes { name: "value", words: "What `set` sets it to", shape: .Any },
+        ],
+        .SendMessage => if names_reader(role) {
+            let whom = if role == .Lead { "`main`, a member, or another run's lead, by name" } else if role == .Member { "Your lead or another member, by name" } else { TO }
+            [Takes { name: "to", words: whom, is_required: true }, Takes { name: "text", words: "What to tell it", is_required: true }]
+        } else { [Takes { name: "text", words: "What to tell it", is_required: true }] },
+        .CloseAgent => [Takes { name: "to", words: if closes_agents(role) { "The agent, by the id open_agent answered or by its name; or the task, by the id spawn_task answered or by its name" } else { "The task, by the id spawn_task answered or by its name" }, is_required: true }],
+        .ClearAgent => [Takes { name: "to", words: TO, is_required: true }],
+        .Monitor => [
+            Takes { name: "command", words: "Run through the person's shell in this session's directory", is_required: true },
+            Takes { name: "description", words: "What it watches, at most 60 characters on one line; shown on every event", is_required: true },
+            Takes { name: "timeout_ms", words: "A hard stop: chord stops the command when it passes, whatever it is doing, so make it longer than the command is meant to run (a loop's whole length and a margin). 1000 to 3600000; 600000 (10 minutes) if left out", shape: .Number },
+        ],
+        .StopMonitor => [Takes { name: "id", words: "The id monitor answered, such as m1", is_required: true }],
+    }
+}
+
+/// What a proposal has of a lead, and of each member.
+priv fn lead_takes() -> Vec<Takes> { [
+    Takes { name: "agent", words: "The runtime, as list_agents names it", is_required: true },
+    Takes { name: "model", words: "A model id list_agents gives for the runtime; the runtime's own if left out" },
+    Takes { name: "effort", words: "An effort the runtime offers for that model, by its id, as list_agents lists them (`efforts`); the runtime's own if left out. One it does not take starts the agent on its own" },
+    Takes { name: "mode", words: "A mode id list_agents gives for the runtime: the permissions it works under, which the person approves; the runtime's own if left out" },
+    Takes { name: "instructions", words: "How the lead works: when it opens which member, what it does itself" },
+] }
+
+priv fn member_takes() -> Vec<Takes> { [
+    Takes { name: "name", words: "A lowercase letter, then up to 15 of a-z, 0-9 and -; unique, not main, chord or the team's name", is_required: true },
+    Takes { name: "role", words: "What it does, one line of at most 80", is_required: true },
+    Takes { name: "agent", words: "The runtime, as list_agents names it", is_required: true },
+    Takes { name: "model", words: "A model id list_agents gives for the runtime; the runtime's own if left out" },
+    Takes { name: "effort", words: "An effort the runtime offers for that model, by its id, as list_agents lists them (`efforts`); the runtime's own if left out. One it does not take starts the agent on its own" },
+    Takes { name: "mode", words: "A mode id list_agents gives for the runtime: the permissions it works under, which the person approves; the runtime's own if left out" },
+    Takes { name: "instructions", words: "How it does its part, in full", is_required: true },
+] }
+
+priv fn selection_takes() -> Vec<Takes> { [
+    Takes { name: "reason", words: "Explain the per-run choice, uncertainties and preservation of all saved role/instruction requirements.", is_required: true, shape: .Within { most: 500 } },
+    Takes { name: "lead", words: "Overrides for the saved lead in this run only.", shape: .Choice },
+    Takes { name: "members", words: "Overrides keyed by existing saved member names; preserve every member and instruction.", shape: .Choices },
+] }
+
+priv fn choice_takes() -> Vec<Takes> { [
+    Takes { name: "agent", words: "Runtime ID from list_agents; omitted fields inherit saved values only on the same runtime. A runtime change requires destination model and mode, plus effort when the saved role requests it.", shape: .Within { most: LISTED } },
+    Takes { name: "model", words: "Supported destination model ID; no cross-runtime inheritance.", shape: .Within { most: LISTED } },
+    Takes { name: "effort", words: "Supported soft effort request, never an exact-effort guarantee.", shape: .Within { most: LISTED } },
+    Takes { name: "mode", words: "Supported exact destination mode ID; do not infer permission equivalence across runtimes.", shape: .Within { most: LISTED } },
+] }
+
+/// The result of `tools/list`, as JSON.
+pub fn listed(role: Role) -> str {
+    let rows = [tool_row(tool, role) for tool in tools_of(role)]
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+priv fn tool_row(tool: Tool, role: Role) -> str {
+    let takes = tool.takes(role)
+    let more = if takes.is_empty() { "" } else { "${required_of(takes)}${if tool == .RunTeam { ",\"additionalProperties\":{}" } else { "" }},\"$$schema\":\"http://json-schema.org/draft-07/schema#\"" }
+    "{\"name\":\"${tool.wire()}\",\"description\":${chord.json.encoded(tool.words(role))},\"inputSchema\":{\"type\":\"object\",\"properties\":{${properties_of(takes)}}$more},\"execution\":{\"taskSupport\":\"forbidden\"}}"
+}
+
+priv fn properties_of(takes: Vec<Takes>) -> str { std.text.join([each_taken(each) for each in takes], ",") }
+
+priv fn required_of(takes: Vec<Takes>) -> str {
+    let all = std.text.join([chord.json.encoded(each.name) for each in takes if each.is_required], ",")
+    if all.is_empty() { "" } else { ",\"required\":[$all]" }
+}
+
+priv fn object_of(takes: Vec<Takes>) -> str { "\"type\":\"object\",\"properties\":{${properties_of(takes)}}${required_of(takes)}" }
+
+/// One that takes nothing else.
+priv fn closed_object_of(takes: Vec<Takes>) -> str { "${object_of(takes)},\"additionalProperties\":false" }
+
+priv fn text_within(most: u64) -> str { "\"type\":\"string\",\"minLength\":1,\"maxLength\":$most" }
+
+priv fn each_taken(it: Takes) -> str {
+    let shape = match it.shape {
+        .Text => ",\"type\":\"string\"",
+        .Number => ",\"type\":\"number\"",
+        .Within { most } => ",${text_within(most)}",
+        .Names => ",\"type\":\"array\",\"items\":{${text_within(LISTED)}},\"maxItems\":$LISTED",
+        .Word => ",\"type\":\"string\",\"enum\":[${std.text.join([chord.json.encoded(each) for each in ACTIONS], ",")}]",
+        .Keys => ",\"type\":\"array\",\"items\":{\"type\":\"string\"}",
+        .Any => "",
+        .Lead => ",${object_of(lead_takes())}",
+        .Members => ",\"type\":\"array\",\"items\":{${object_of(member_takes())}}",
+        .Selection => ",${closed_object_of(selection_takes())}",
+        .Choice => ",${closed_object_of(choice_takes())}",
+        .Choices => ",\"type\":\"object\",\"additionalProperties\":{${closed_object_of(choice_takes())}},\"propertyNames\":{${text_within(LISTED)}}",
+    }
+    "${chord.json.encoded(it.name)}:{\"description\":${chord.json.encoded(it.words)}$shape}"
+}
+
+/// Why a tool cannot be called with these arguments, in the words of the Dart app's MCP package: first what is missing, then what is no text, in the
+/// order the tool takes them. What the tool does not take is let through.
+pub fn wrong(tool: Tool, role: Role, arguments: Option<std.json.DocNode>) -> Option<str> {
+    let takes = tool.takes(role)
+    let why = if arguments is .Some(all) { wrong_object(all, takes, "") } else { missing(takes, "") { _ => false } }
+    why.map { move words => invalid(tool, words) }
+}
+
+/// The first thing it needs that is not there. `at` is where the object stands, with a `/` behind it, "" for the arguments themselves.
+priv fn missing(takes: Vec<Takes>, at: str, is_there: |str| -> bool) -> Option<str> {
+    for each in takes { if each.is_required && !is_there(each.name) { return .Some("Required property is missing: ${each.name} (at ${at[..at.len().saturating_sub(1)]})") } }
+    .None
+}
+
+priv fn wrong_object(all: std.json.DocNode, takes: Vec<Takes>, at: str) -> Option<str> {
+    if missing(takes, at, { name => all.get(name).is_some() }) is .Some(why) { return .Some(why) }
+    for each in takes {
+        let .Some(its) = all.get(each.name) else { continue }
+        let here = "$at${each.name}"
+        let why: Option<str> = match each.shape {
+            .Any => .None,
+            .Number => if its.is_number() { .None } else { .Some("Value does not match schema type number (at $here)") },
+            .Names => wrong_list(its, here, 1, LISTED),
+            .Keys => wrong_list(its, here, 0, std.u64.MAX),
+            .Lead => wrong_part(its, lead_takes(), here),
+            .Members => wrong_members(its, here),
+            .Within { most } => wrong_text(its, 1, most).map { move why => "$why (at $here)" },
+            .Selection => wrong_closed(its, selection_takes(), here),
+            .Choice => wrong_closed(its, choice_takes(), here),
+            .Choices => wrong_choices(its, here),
+            .Text | .Word => if !its.is_str() { .Some("Value does not match schema type string (at $here)") } else if each.shape == .Word && !ACTIONS.to_vec().contains(its.as_str() ?? "") { .Some("Value is not one of the allowed values (at $here)") } else { .None },
+        }
+        if why.is_some() { return why }
+    }
+    .None
+}
+
+priv fn wrong_part(its: std.json.DocNode, takes: Vec<Takes>, here: str) -> Option<str> { if its.is_object() { wrong_object(its, takes, "$here/") } else { .Some("Value does not match schema type object (at $here)") } }
+
+/// The same of one that takes nothing else.
+priv fn wrong_closed(its: std.json.DocNode, takes: Vec<Takes>, here: str) -> Option<str> {
+    if wrong_part(its, takes, here) is .Some(why) { return .Some(why) }
+    for key in chord.json.Members.of(its).keys { if !takes.any({ each => each.name == key }) { return .Some("Boolean schema is false (at $here/$key)") } }
+    .None
+}
+
+/// All choices are looked at before the first name.
+priv fn wrong_choices(all: std.json.DocNode, here: str) -> Option<str> {
+    if !all.is_object() { return .Some("Value does not match schema type object (at $here)") }
+    let by_name = chord.json.Members.of(all)
+    for i in 0..by_name.keys.len() { if wrong_closed(by_name.value(i), choice_takes(), "$here/${by_name.keys[i]}") is .Some(why) { return .Some(why) } }
+    for key in by_name.keys { if wrong_length(key, 1, LISTED) is .Some(why) { return .Some("$why (at $here/$key)") } }
+    .None
+}
+
+priv fn wrong_text(its: std.json.DocNode, least: u64, most: u64) -> Option<str> {
+    let .Some(said) = its.as_str() else { return .Some("Value does not match schema type string") }
+    wrong_length(said, least, most)
+}
+
+priv fn wrong_length(said: str, least: u64, most: u64) -> Option<str> {
+    let length: u64 = 0
+    for _ in said.chars() { length += 1 }
+    if length < least { .Some("String is shorter than $least") } else if length > most { .Some("String is longer than $most") } else { .None }
+}
+
+priv fn wrong_members(list: std.json.DocNode, here: str) -> Option<str> {
+    if !list.is_array() { return .Some("Value does not match schema type array (at $here)") }
+    let n: u64 = 0
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        if wrong_part(each, member_takes(), "$here/$n") is .Some(why) { return .Some(why) }
+        n += 1
+    }
+    .None
+}
+
+/// `most` bounds both the texts and each one's characters.
+priv fn wrong_list(list: std.json.DocNode, name: str, least: u64, most: u64) -> Option<str> {
+    if !list.is_array() { return .Some("Value does not match schema type array (at $name)") }
+    let first: Option<str> = .None
+    let n: u64 = 0
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        if first.is_none() { if wrong_text(each, least, most) is .Some(why) { first = .Some("$why (at $name/$n)") } }
+        n += 1
+    }
+    if n > most { .Some("Array has more than $most items (at $name)") } else { first }
+}
+
+/// The call with these arguments, with which `wrong` finds no fault.
+pub fn called(tool: Tool, role: Role, arguments: Option<std.json.DocNode>) -> Call {
+    match tool {
+        .ListAgents => .ListAgents { agent: text_in(arguments, "agent") },
+        .GetBudgets => .GetBudgets { agents: texts_in(arguments, "agents") },
+        .ListSessions => .ListSessions,
+        .ListTeams => .ListTeams,
+        .RunTeam => .RunTeam { team: text_in(arguments, "team") ?? "", job: text_in(arguments, "job") ?? "", has_selection: has(arguments, SELECTION), has_more: has_other(arguments, ["team", "job", SELECTION]) },
+        .OpenAgent if role == .Lead => .OpenMember { member: text_in(arguments, "member") ?? "", prompt: text_in(arguments, "prompt") ?? "" },
+        .SpawnTask => .SpawnTask { job: job_in(arguments) },
+        .OpenAgent => .OpenAgent { job: job_in(arguments) },
+        .ProposeTeam => .ProposeTeam,
+        .Settings => .Settings {
+            action: match text_in(arguments, "action") ?? "" {
+                "set" => .Set { value: if arguments is .Some(all) { if all.get("value") is .Some(its) { .Some(chord.json.whole(its)) } else { .None } } else { .None } },
+                "remove" => .Remove,
+                _ => .Read,
+            },
+            path: texts_in(arguments, "path") ?? [],
+        },
+        .SendMessage => .SendMessage { to: if names_reader(role) { text_in(arguments, "to") } else { .None }, text: text_in(arguments, "text") ?? "" },
+        .CloseAgent => .CloseAgent { to: text_in(arguments, "to") ?? "" },
+        .ClearAgent => .ClearAgent { to: text_in(arguments, "to") ?? "" },
+        .Monitor => .Monitor { asked: chord.monitors.Asked { command: text_in(arguments, "command") ?? "", description: text_in(arguments, "description") ?? "", timeout_ms: number_in(arguments, "timeout_ms") } },
+        .StopMonitor => .StopMonitor { id: text_in(arguments, "id") ?? "" },
+        .ListMonitors => .ListMonitors,
+    }
+}
+
+/// What a row and a record have of the arguments: of `run_team` only what it is told of here, of a tool that takes nothing none.
+pub fn kept(tool: Tool, arguments: Option<std.json.DocNode>) -> str {
+    let .Some(all) = arguments else { return "{}" }
+    if tool is .ListSessions | .ListTeams | .ListMonitors { return "{}" }
+    if tool != .RunTeam { return chord.json.whole(all) }
+    let out: Vec<(str, str)> = []
+    for key in ["team", "job", SELECTION] { if all.get(key) is .Some(its) { if !its.is_null() { out.push((key.clone(), chord.json.whole(its))) } } }
+    chord.json.with_members(.None, out)
+}
+
+priv fn has(arguments: Option<std.json.DocNode>, key: str) -> bool { if arguments is .Some(all) { all.get(key).is_some() } else { false } }
+
+priv fn has_other(arguments: Option<std.json.DocNode>, keys: Vec<str>) -> bool { if arguments is .Some(all) { chord.json.Members.of(all).keys.any({ key => !keys.contains(key) }) } else { false } }
+
+priv fn job_in(arguments: Option<std.json.DocNode>) -> Job {
+    Job { agent: text_in(arguments, "agent") ?? "", prompt: text_in(arguments, "prompt") ?? "", model: text_in(arguments, "model"), effort: text_in(arguments, "effort"), name: text_in(arguments, "name") }
+}
+
+priv fn text_in(arguments: Option<std.json.DocNode>, key: str) -> Option<str> {
+    let .Some(all) = arguments else { return .None }
+    if all.get(key) is .Some(its) { its.as_str() } else { .None }
+}
+
+priv fn number_in(arguments: Option<std.json.DocNode>, key: str) -> Option<chord.json.Number> {
+    let .Some(all) = arguments else { return .None }
+    if all.get(key) is .Some(its) { chord.json.number_of(its) } else { .None }
+}
+
+priv fn texts_in(arguments: Option<std.json.DocNode>, key: str) -> Option<Vec<str>> {
+    let .Some(all) = arguments else { return .None }
+    let .Some(list) = all.get(key) else { return .None }
+    let out: Vec<str> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) { out.push(each.as_str() ?? "") }
+    .Some(out)
+}
+
+priv fn invalid(tool: Tool, why: str) -> str { "Invalid arguments for tool '${tool.wire()}': JsonSchemaValidationException: $why" }

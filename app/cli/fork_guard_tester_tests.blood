@@ -1,0 +1,15 @@
+namespace chord.cli
+
+test "fork guard: a missing explicit command cannot allocate a fork even with a command in startup" {
+    let a = chord.app.with_main()
+    let starts = scripted("script")
+    starts.given = Given {}
+    a.starts = .Some(move starts)
+    let _ = a.told()
+    let refused = try a.fork_beside(1, "fork", "f", chord.app.AT)
+    assert refused is .Err(.NoStart { why: .Refused { why } }) && why == fake_refusal("fake")
+    assert a.told().is_empty() && a.records.is_empty() && a.sessions.len() == 1 && a.teller.roster.agents.len() == 1
+    a.starts = .Some(scripted("script"))
+    assert a.fork_beside(1, "fork", "f", chord.app.AT)? == 2
+    assert a.told().starts_with("start 2 script ")
+}

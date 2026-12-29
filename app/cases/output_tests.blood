@@ -1,0 +1,33 @@
+namespace chord.app.cases
+
+/// What an agent writes: the longest line, and the pieces of stdout and stderr in hex.
+@derive(std.Json)
+priv struct Written { most: u64, out: Vec<str>, err: Vec<str> }
+
+/// The lines of each case's stdout, and what is kept of its stderr.
+fn output(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Written = std.json.decode(line)?
+        let cutter = chord.host.Cutter { most: given.most }
+        let lines: Vec<str> = []
+        for piece in given.out { let _ = cutter.add(bytes(piece), mut lines) }
+        if !cutter.is_over { cutter.end(mut lines) }
+        for text in lines { out.push(if chord.json.fault(text) is .None { "line $text\n" } else { "line that is not JSON\n" }) }
+        if cutter.is_over { out.push("too long\n") }
+        let listener = chord.host.Listener {}
+        for piece in given.err { listener.add(bytes(piece)) }
+        let words = listener.words()
+        out.push("tail ${chord.json.encoded(words.tail)}\n")
+        for text in words.lines { out.push("said ${chord.json.encoded(text)}\n") }
+        out.push("before ${words.before}\n")
+    }
+    out
+}
+
+test "the lines of a program and its last words" {
+    provide { std.sys.Host } { check_answers("output", output(cases_of("output")?)?)? }
+}

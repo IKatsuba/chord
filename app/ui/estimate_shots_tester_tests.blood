@@ -1,0 +1,52 @@
+namespace chord.ui
+
+// The line shots of CHD-689. Drive the session through the agent's updates and prompt result.
+priv fn estimate_window(cols: u64, rows: u64, model: str) -> Hand {
+    let h = opening(cols, rows, "$HOME/work")
+    let opened = r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","configOptions":[{"type":"select","id":"model","name":"Model","category":"model","currentValue":"MODEL","options":[{"value":"MODEL","name":"Model MODEL"}]},{"type":"select","id":"effort","name":"Effort","category":"thought_level","currentValue":"high","options":[{"value":"high","name":"High"}]}]}}"#
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, opened.replace("MODEL", model)])
+    h
+}
+
+test "the estimated context, the warning and the agent's own figures match all ten screens and carets" {
+    provide { std.sys.Host } {
+        let carets = carets_of("estimate")?
+        let seen: u64 = 0
+        for line in std.sys.Fs.read_text("app/ui/screens/estimate/steps.jsonl")?.lines() {
+            let doc = chord.json.read(line)?
+            let root = doc.root()
+            let model = text_at(root, "how").split("model:")[1].clone()
+            let .Some(steps) = root.get("steps") else { continue }
+            let prompt = text_at(steps.at(0) ?? root, "type")
+            let snap = text_at(steps.at(4) ?? root, "snap")
+            for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+                let h = estimate_window(cols, rows, model)
+                h.reads(prompt)
+                h.pass(250)
+                h.reads("\r")
+                h.replies("Done.")
+                let usage = ""
+                for word in prompt.split(" ") {
+                    if word.starts_with("used:") {
+                        let pair = word[5..].clone().split("/")
+                        h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":${pair[0]},\"size\":${pair[1]}}")
+                    }
+                    if word.starts_with("spent:") {
+                        let fields = ["inputTokens", "outputTokens", "cachedReadTokens", "cachedWriteTokens", "thoughtTokens", "totalTokens"]
+                        let values = word[6..].clone().split("/")
+                        let members = ["\"${fields[i]}\":${values[i]}" for i in 0..fields.len()]
+                        usage = ",\"usage\":{${std.text.join(members, ",")}}"
+                    }
+                }
+                h.agent(["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"$usage}}"])
+                h.pass(450)
+                let shot = "${text_at(root, "name")}-$snap.${cols}x$rows"
+                assert h.differs("estimate/$shot") == ""
+                let g = h.a.rt.grid
+                assert g.cursor_visible && carets.lookup(shot) == .Some("${g.cursor_col} ${g.cursor_row}")
+                seen += 1
+            }
+        }
+        assert seen == 10 && carets.len() == seen
+    }
+}

@@ -1,0 +1,38 @@
+namespace chord.host
+
+test "fork records: each new fork leaves every earlier file byte for byte unchanged" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        for nested_first in [false, true] {
+            let dir = std.r#test.TempDir.with_prefix("chord-branches-")?
+            let root = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let r = Recorder { folder: root.clone() }
+            let a = chord.app.with_main()
+            let files: Vec<(str, str)> = []
+            for n in 1..=4u64 {
+                let source: u64 = if n == (if nested_first { 3 } else { 4 }) { 2 } else { 1 }
+                if n != 1 {
+                    let key = a.fork_beside(source, "name$n", "id$n", chord.app.AT)?
+                    assert key == n
+                    let _ = a.says(n, [chord.app.FORKING, chord.app.created("f$n")])
+                }
+                a.goes(n, "private-$n")
+                let _ = a.says(n, [chord.app.OVER])
+                for each in std.mem.take(mut a.records) { r.obey(each.clone()) }
+                assert (try r.write()).is_ok()
+                assert std.sys.Fs.list(root)?.len() == n
+                for (path, original) in files { assert std.sys.Fs.read_text(path)? == original }
+                let path = r.paths.get(n)?
+                let text = std.sys.Fs.read_text(path)?
+                assert text.contains("private-$n") && text.ends_with("\n")
+                for old in 1..n { assert !text.contains("private-$old") }
+                if n != 1 {
+                    assert !text.contains("\"parent\"") && text.contains("\"name\":\"name$n\"")
+                    assert text.split("\"type\":\"forked\"").len() == 2
+                    assert text.contains(if source == 1 { "\"from\":\"main\"" } else { "\"from\":\"name2\"" })
+                }
+                files.push((path.clone(), text.clone()))
+            }
+        }
+    }
+}

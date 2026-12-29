@@ -1,0 +1,44 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────╮
+│ fake asks you a question                                 │
+│                                                          │
+│ ← ◉ Language   ○ Submit →                                │
+│                                                          │
+│ Which language should helper scripts use?                │
+│                                                          │
+│ ❯ 1. Deno (TypeScript) (Recommended)                     │
+│      Runs from source with inline npm: and jsr: imports, │
+│       no package manager                                 │
+│   ↓ 2 more                                               │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-60 #b1b9f9
+4:0-1 #b1b9f9
+4:2-26 #b1b9f9 - bold
+4:59-60 #b1b9f9
+5:0-60 #b1b9f9
+6:0-1 #b1b9f9
+6:4-5 #b1b9f9
+6:6-14 - - bold
+6:59-60 #b1b9f9
+7:0-60 #b1b9f9
+8:0-1 #b1b9f9
+8:2-43 - - bold
+8:59-60 #b1b9f9
+9:0-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:7-58 - - dim
+11:59-60 #b1b9f9
+12:0-1 #b1b9f9
+12:8-26 - - dim
+12:59-60 #b1b9f9
+13:0-1 #b1b9f9
+13:4-12 - - dim
+13:59-60 #b1b9f9

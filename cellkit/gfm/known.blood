@@ -1,0 +1,446 @@
+// Finds what the regular expressions and the link syntax of `markdown` 7.3.1 find, in time that does not grow squared:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+namespace cellkit.gfm
+
+/// What the searches in a line have learned. Each asks for the first of something from a place on, and the answer holds
+/// for the places up to it.
+priv struct Known {
+    remembers: bool
+    word: Reach = Reach {}
+    spaces: Reach = Reach {}
+    angle: Reach = Reach {}
+    local: Reach = Reach {}
+    /// Where a web address ends at the latest, and the character that can be its last.
+    web: Reach = Reach {}
+    web_last: u64 = 0
+    /// The label of a host name that shows it is one.
+    host: Reach = Reach {}
+    is_host: bool = false
+    /// The `@` that `post` is the end after.
+    post_at: u64 = 0
+    post: u64 = 0
+    /// What code cannot run across.
+    bar: Reach = Reach {}
+    /// Each run of backticks, and the next of its size; the last one asked for.
+    ticks: Vec<Ticks> = []
+    tick: u64 = 0
+    /// Where in a tag no way was found to its end, and where the ends of other HTML are.
+    untagged: Set<u64> = Set.new()
+    ends: [Reach; 3] = [Reach {}, Reach {}, Reach {}]
+    /// The `(` after which no address was found to end. None that has a space or a line's end after it: there an
+    /// address may start past those, but one that is being read stops at them.
+    stuck: Set<u64> = Set.new()
+    /// From where on no `"`, `'` or `)` ends a title.
+    untitled: [u64; 3] = [0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF]
+    /// The `>` that ends an address in brackets, or what cuts it; and whether a link is made there.
+    pointed: Reach = Reach {}
+    is_pointed: bool = true
+}
+
+/// From `from` on, the first is at `to`.
+@derive(Copy)
+priv struct Reach { from: u64 = 1, to: u64 = 0 }
+
+priv fn Known.has(k: Known, r: Reach, at: u64) -> bool { k.remembers && r.from <= at && at <= r.to }
+
+@derive(Copy)
+priv struct Ticks { from: u64, size: u64, next: u64 }
+
+priv fn word_end(mut k: Known, text: str, at: u64) -> u64 {
+    if !k.has(k.word, at) {
+        let to = at
+        while to < text.len() && is_alnum(text.byte(to)) { to += 1 }
+        k.word = Reach { from: at, to }
+    }
+    k.word.to
+}
+
+priv fn spaces_end(mut k: Known, text: str, at: u64) -> u64 {
+    if !k.has(k.spaces, at) {
+        let to = at
+        while to < text.len() && text.byte(to) == ' ' { to += 1 }
+        k.spaces = Reach { from: at, to }
+    }
+    k.spaces.to
+}
+
+/// The first `>` or white space.
+priv fn angle_end(mut k: Known, text: str, at: u64) -> u64 {
+    if !k.has(k.angle, at) { k.angle = Reach { from: at, to: space_or(text, at, '>') } }
+    k.angle.to
+}
+
+/// Where white space or `char` comes.
+priv fn space_or(text: str, from: u64, char: u8) -> u64 {
+    let at = from
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == char { break }
+        if c < 0x80 {
+            if is_space(c.to_u32()) { break }
+            at += 1
+        } else {
+            if is_space(std.text.decode_char(text, at).c) { break }
+            at = end_of(text, at)
+        }
+    }
+    at
+}
+
+/// Where the web address at `at` ends; 0 for none.
+priv fn web_end(mut k: Known, text: str, at: u64) -> u64 {
+    let c = text.byte(at) | 0x20
+    if c != 'h' && c != 'w' && c != 'f' { return 0 }
+    let from = at
+    for start in ["http://", "https://", "ftp://", "www."] {
+        if begins(text, at, start) { from = at + start.len() }
+    }
+    if from == at || !k.host_at(text, from) { return 0 }
+    if !k.has(k.web, at) {
+        k.web = Reach { from: at, to: space_or(text, at, '<') }
+        k.web_last = k.web.to
+        while k.web_last > at && is_one(text.byte(k.web_last - 1), "?!.,:*_~") { k.web_last -= 1 }
+    }
+    // Something must come after `a.b`, and the last of it must not be a mark that ends a sentence.
+    if k.web_last > k.host.to + 2 && k.web_last > at { k.web_last } else { 0 }
+}
+
+/// Whether a host name starts at `at`: two labels in a row, the first without `_`. `host.to` is the dot between them.
+priv fn Known.host_at(mut k: Known, text: str, at: u64) -> bool {
+    // What was found from an earlier label on holds from a later one too.
+    if k.has(k.host, at) && (at == k.host.from || text.byte(at - 1) == '.') && (!k.is_host || at < k.host_label(text)) { return k.is_host }
+    let to = at
+    let is_plain = true
+    let label = at
+    k.is_host = false
+    while to < text.len() {
+        let c = text.byte(to)
+        if c == '.' {
+            if to == label { break }
+            if is_plain && to + 1 < text.len() && (is_alnum(text.byte(to + 1)) || text.byte(to + 1) == '-') {
+                k.is_host = true
+                break
+            }
+            label = to + 1
+            is_plain = true
+        } else if c == '_' { is_plain = false } else if !is_alnum(c) && c != '-' { break }
+        to += 1
+    }
+    k.host = Reach { from: at, to }
+    k.is_host
+}
+
+/// Past where the label before the dot at `host.to` starts.
+priv fn Known.host_label(k: Known, text: str) -> u64 {
+    let at = k.host.to
+    while at > k.host.from && text.byte(at - 1) != '.' { at -= 1 }
+    at + 1
+}
+
+/// Where the mail address at `at` ends; 0 for none.
+priv fn post_end(mut k: Known, text: str, at: u64) -> u64 {
+    if !k.has(k.local, at) {
+        let to = at
+        while to < text.len() && is_local(text.byte(to)) { to += 1 }
+        k.local = Reach { from: at, to }
+    }
+    let to = k.local.to
+    if to == text.len() || text.byte(to) != '@' || to == at { return 0 }
+    if k.remembers && k.post_at == to { return k.post }
+    k.post_at = to
+    k.post = 0
+    let label = to + 1
+    let is_first = true
+    let last: u64 = 0
+    for i in to + 1..text.len() + 1 {
+        let c = if i < text.len() { text.byte(i) } else { ' ' }
+        if is_alnum(c) { last = i + 1 }
+        if is_alnum(c) || c == '-' || c == '_' { continue }
+        // A label ends here. The address ends after the last letter of the last label that has one, not in the first.
+        if !is_first && last > label { k.post = last }
+        if c != '.' || i == label { break }
+        is_first = false
+        label = i + 1
+    }
+    k.post
+}
+
+/// Where the code after the backticks at `at` starts and ends; an end of 0 for none.
+priv fn code(mut k: Known, text: str, at: u64) -> (u64, u64) {
+    let from = at
+    while from < text.len() && text.byte(from) == '`' { from += 1 }
+    let size = from - at
+    let to = text.len()
+    if k.remembers {
+        if k.ticks.is_empty() { k.ticks = ticks_of(text) }
+        while k.ticks[k.tick].from < at { k.tick += 1 }
+        to = k.ticks[k.tick].next
+    } else {
+        let i = from
+        while i < text.len() {
+            let since = i
+            while i < text.len() && text.byte(i) == '`' { i += 1 }
+            if i - since == size {
+                to = since
+                break
+            }
+            if i == since { i += 1 }
+        }
+    }
+    if to == text.len() { return (from, 0) }
+    // A dot matches no end of a line but `\n`, so another can only be the last character.
+    if !k.has(k.bar, from) {
+        let i = from
+        while i < text.len() && text.byte(i) != '\r' && !is_separator(text, i) { i += 1 }
+        k.bar = Reach { from, to: i }
+    }
+    if k.bar.to < to && end_of(text, k.bar.to) < to { (from, 0) } else { (from, to) }
+}
+
+/// U+2028 or U+2029.
+priv fn is_separator(text: str, at: u64) -> bool { at + 2 < text.len() && text.byte(at) == 0xE2 && text.byte(at + 1) == 0x80 && (text.byte(at + 2) == 0xA8 || text.byte(at + 2) == 0xA9) }
+
+priv fn ticks_of(text: str) -> Vec<Ticks> {
+    let out: Vec<Ticks> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let from = at
+        while at < text.len() && text.byte(at) == '`' { at += 1 }
+        if at > from { out.push(Ticks { from, size: at - from, next: text.len() }) } else { at += 1 }
+    }
+    let later: Map<u64, u64> = Map.new()
+    let i = out.len()
+    while i > 0 {
+        i -= 1
+        if later.lookup(out[i].size) is .Some(next) { out[i].next = next }
+        later.insert(out[i].size, out[i].from)
+    }
+    out
+}
+
+/// The address in the brackets that open at `open`, with a title or without; it ends at the `)`.
+priv fn address(mut k: Known, text: str, open: u64) -> Option<Address> {
+    let at = past_white(text, open + 1)
+    if at == text.len() { return .None }
+    if text.byte(at) == '<' { return k.pointed_address(text, at + 1) }
+    if k.remembers && k.stuck.contains(open) { return .None }
+    let out = ""
+    let since = at
+    // The brackets that are open here.
+    let opens: Vec<u64> = [open]
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '\\' {
+            if at + 1 == text.len() { break }
+            let next = text.byte(at + 1)
+            if next == '\\' || next == '(' || next == ')' {
+                out.push(text[since..at])
+                since = at + 1
+            }
+            at += 2
+            continue
+        }
+        if c == '(' { opens.push(at) }
+        let is_white = c == ' ' || c == '\n' || c == '\r' || c == 0xC
+        if is_white {
+            out.push(text[since..at])
+            let to = k.title_end(text, at)
+            if to == 0 { break }
+            // White space, and a title, count as the bracket after them, which goes missing.
+            at = to
+            since = at + 1
+        }
+        if c == ')' || is_white {
+            opens.truncate(opens.len() - 1)
+            if opens.is_empty() {
+                if !is_white { out.push(text[since..at]) }
+                return .Some(Address { url: out, end: at })
+            }
+        }
+        at += 1
+    }
+    if k.remembers {
+        for o in opens {
+            let i = o + 1
+            while i < text.len() && (text.byte(i) == '\t' || text.byte(i) == 0xB) { i += 1 }
+            if i == past_white(text, o + 1) { let _ = k.stuck.insert(o) }
+        }
+    }
+    .None
+}
+
+/// Where the HTML at `at` ends: a tag, a comment, an instruction, a declaration or CDATA; 0 for none.
+priv fn html_end(mut k: Known, text: str, at: u64) -> u64 {
+    if at + 1 == text.len() { return 0 }
+    let next = text.byte(at + 1)
+    if is_letter(next) { return k.tag_end(text, at + 1) }
+    if next == '/' {
+        let to = at + 2
+        if to == text.len() || !is_letter(text.byte(to)) { return 0 }
+        while to < text.len() && (is_alnum(text.byte(to)) || text.byte(to) == '-') { to += 1 }
+        to = past_space(text, to)
+        return if to < text.len() && text.byte(to) == '>' { to + 1 } else { 0 }
+    }
+    if next == '?' { return k.end_after(text, at + 2, 0, "?>") }
+    if next != '!' || at + 2 == text.len() { return 0 }
+    if begins(text, at, "<!--") {
+        let body = at + 4
+        if begins(text, body, ">") || begins(text, body, "->") { return 0 }
+        // The first two dashes must end it.
+        for i in body..text.len() {
+            if text.byte(i) == '-' && begins(text, i, "--") { return if begins(text, i, "-->") { i + 3 } else { 0 } }
+        }
+        return 0
+    }
+    if is_letter(text.byte(at + 2)) { return k.end_after(text, at + 3, 1, ">") }
+    if text.byte(at + 2) == '[' && at + 9 <= text.len() && text.is_char_boundary(at + 9) && text[at + 3..at + 9] == "CDATA[" { return k.end_after(text, at + 9, 2, "]]>") }
+    0
+}
+
+/// Past the first `end` from `from` on; 0 for none.
+priv fn Known.end_after(mut k: Known, text: str, from: u64, which: u64, end: str) -> u64 {
+    if !k.has(k.ends[which], from) {
+        let to = from
+        while to < text.len() && !begins(text, to, end) { to += 1 }
+        k.ends[which] = Reach { from, to }
+    }
+    let to = k.ends[which].to
+    if to == text.len() { 0 } else { to + end.len() }
+}
+
+/// Where the tag ends whose name starts at `from`.
+priv fn Known.tag_end(mut k: Known, text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && (is_alnum(text.byte(at)) || text.byte(at) == '-') { at += 1 }
+    // An attribute each time. From one place on it goes the same way whatever tag it began in.
+    let passed: Vec<u64> = []
+    loop {
+        if k.remembers {
+            if k.untagged.contains(at) { break }
+            passed.push(at)
+        }
+        let to = past_space(text, at)
+        if begins(text, to, ">") { return to + 1 }
+        if begins(text, to, "/>") { return to + 2 }
+        if to == at || to == text.len() || !(is_letter(text.byte(to)) || text.byte(to) == '_' || text.byte(to) == ':') { break }
+        while to < text.len() && (is_alnum(text.byte(to)) || is_one(text.byte(to), "._:-")) { to += 1 }
+        at = to
+        to = past_space(text, to)
+        if !begins(text, to, "=") { continue }
+        to = past_space(text, to + 1)
+        if to == text.len() { break }
+        let quote = text.byte(to)
+        at = to
+        if quote == '"' || quote == '\'' {
+            at += 1
+            while at < text.len() && text.byte(at) != quote { at += 1 }
+            if at == text.len() { break }
+            at += 1
+        } else {
+            while at < text.len() && !is_one(text.byte(at), "\"'=<>`") && !is_space(std.text.decode_char(text, at).c) { at = end_of(text, at) }
+            if at == to { break }
+        }
+    }
+    for i in passed { let _ = k.untagged.insert(i) }
+    0
+}
+
+/// Past what `\s*` takes.
+priv fn past_space(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && is_space(std.text.decode_char(text, at).c) { at = end_of(text, at) }
+    at
+}
+
+/// The address between `<` and `>`, the first of which is before `from`.
+priv fn Known.pointed_address(mut k: Known, text: str, from: u64) -> Option<Address> {
+    if k.has(k.pointed, from) && !k.is_pointed { return .None }
+    let out = ""
+    let at = from
+    let since = from
+    let end: u64 = 0
+    while at < text.len() && text.byte(at) != '\n' && text.byte(at) != '\r' && text.byte(at) != 0xC {
+        let c = text.byte(at)
+        if c == '>' {
+            out.push(text[since..at])
+            if at + 1 < text.len() {
+                let next = text.byte(at + 1)
+                if next == ')' { end = at + 1 } else if next == ' ' || next == '\n' || next == '\r' || next == 0xC { end = k.title_end(text, at + 1) }
+            }
+            break
+        }
+        if c == ' ' {
+            out.push(text[since..at])
+            out.push("%20")
+            since = at + 1
+        }
+        if c == '\\' && at + 1 < text.len() {
+            let next = text.byte(at + 1)
+            if next == '\\' || next == '>' {
+                out.push(text[since..at])
+                since = at + 1
+            }
+            at += 1
+        }
+        at += 1
+    }
+    k.pointed = Reach { from, to: std.num.min(at, text.len()) }
+    k.is_pointed = end > 0
+    if end > 0 { .Some(Address { url: out, end }) } else { .None }
+}
+
+/// The `)` after the white space at `from`, or after that and a title; 0 for none.
+priv fn Known.title_end(mut k: Known, text: str, from: u64) -> u64 {
+    let at = past_white(text, from)
+    if at == text.len() { return 0 }
+    let quote = text.byte(at)
+    if quote == ')' { return at }
+    if quote != '"' && quote != '\'' && quote != '(' { return 0 }
+    let which: u64 = if quote == '"' { 0 } else if quote == '\'' { 1 } else { 2 }
+    if quote == '(' { quote = ')' }
+    at += 1
+    let start = at
+    if k.remembers && start >= k.untitled[which] { return 0 }
+    while at < text.len() && text.byte(at) != quote { at += if text.byte(at) == '\\' { 2 } else { 1 } }
+    if at >= text.len() {
+        k.untitled[which] = std.num.min(k.untitled[which], start)
+        return 0
+    }
+    at = past_white(text, at + 1)
+    if at < text.len() && text.byte(at) == ')' { at } else { 0 }
+}
+
+priv fn past_white(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && (text.byte(at) == ' ' || text.byte(at) >= '\t' && text.byte(at) <= '\r') { at += 1 }
+    at
+}

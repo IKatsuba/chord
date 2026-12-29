@@ -1,0 +1,24 @@
+namespace chord.record
+
+test "a failed turn keeps its textual code and sign-in details, but a numeric code invalidates the line" {
+    let details = "{\"ways\":[],\"message\":\"try again\"}"
+    for code in ["\"-32000\"", "-32000"] {
+        let doc = chord.json.read("{\"type\":\"result\",\"turnId\":\"t\",\"result\":{\"status\":\"failed\",\"error\":{\"message\":\"no\",\"code\":$code,\"signIn\":$details}}}")?
+        let entry = entry_of(doc.root())
+        if code == "-32000" {
+            assert entry.is_none()
+        } else if entry is .Some(.Result { result: .Failed { message, code: saved, sign_in }, .. }) {
+            assert message == "no" && (saved ?? "") == "-32000" && sign_in == details
+        } else { assert false }
+    }
+}
+
+test "a prompt preserves links and resources without turning a null steering target into a turn" {
+    let fields: Vec<(str, str)> = [("turnId", "\"t\""), ("prompt", chord.json.encoded("界😀\n")), ("at", "1"), ("images", "0"), ("into", "null"), ("links", "[{\"uri\":\"x\"}]"), ("resources", "[{\"uri\":\"y\"}]")]
+    let bytes = line("prompt", fields)
+    let doc = chord.json.read(bytes)?
+    if entry_of(doc.root()) is .Some(.Prompt { root, into, text, .. }) {
+        assert into.is_none() && text == "界😀\n"
+        assert chord.json.whole(root) == bytes[..bytes.len() - 1]
+    } else { assert false }
+}

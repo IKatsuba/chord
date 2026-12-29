@@ -1,0 +1,455 @@
+/// What an agent does with no prompt of chord's: its own cycles, and turns that prompts from elsewhere start.
+namespace chord.session
+
+/// Ready, with an agent of this name.
+fn ready_as(name: str) -> Stage {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"agentInfo\":{\"name\":\"$name\"}}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    t
+}
+
+/// Claude's adapter, its first turn over and quiet since.
+priv fn claude() -> Stage {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.stops(2, "end_turn")
+    t.ms += 1000
+    t
+}
+
+const BEGAN: str = "{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codebuddy.ai/unsolicitedTurn\":{}}}"
+const ENDED: str = "{\"sessionUpdate\":\"session_end\"}"
+priv fn Stage.usage(mut t: Stage, origin: str) -> str { t.update_in("s", "{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"_meta\":{\"_claude/origin\":{\"kind\":\"$origin\"}}}") }
+priv fn Stage.remote(mut t: Stage, text: str, message: str) -> str { t.update_in("s", "{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":\"$message\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}") }
+
+test "a marked cycle starts and ends on its marks, from any agent (Y1, Y4, Y5, Y6)" {
+    let t = ready()
+    assert t.update_in("s", ENDED) == ""
+    assert t.update_in("s", BEGAN) == ""
+    assert t.drawn() == "running cycle-1"
+    let _ = t.chunk("work")
+    assert t.update_in("s", BEGAN) == ""
+    assert t.update_in("s", ENDED) == "over cycle-1 end_turn"
+    let _ = t.chunk(" on")
+    assert t.drawn() == "cycle-1 work on | idle"
+    assert t.update_in("s", "{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codebuddy.ai/unsolicitedTurn\":null}}") == ""
+    assert t.drawn() == "cycle-1 work on | idle"
+    let _ = t.send("go")
+    let _ = t.update_in("s", BEGAN)
+    assert t.update_in("s", ENDED) == ""
+    assert t.drawn().ends_with("running turn-1")
+}
+
+test "work of Claude's after a second of quiet starts a cycle, sooner it is the tail (Y2, Y3)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.stops(2, "end_turn")
+    t.ms += 999
+    let _ = t.chunk("tail")
+    t.ms += 999
+    let _ = t.chunk(" more")
+    assert t.drawn() == "turn-1 > go | turn-1 tail more | idle"
+    t.ms += 1000
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"not_known\"}")
+    let _ = t.chunk(" yet")
+    assert t.drawn() == "turn-1 > go | turn-1 tail more yet | idle"
+    t.ms += 1000
+    let _ = t.chunk("new")
+    assert t.drawn() == "turn-1 > go | turn-1 tail more yet | cycle-1 new | running cycle-1"
+}
+
+test "every kind of work starts one, and nothing else does (Y2)" {
+    let cases = [
+        ("{\"sessionUpdate\":\"agent_thought_chunk\",\"content\":{\"type\":\"text\",\"text\":\"x\"}}", true),
+        ("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"a\",\"title\":\"A\"}", true),
+        ("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\"}", true),
+        ("{\"sessionUpdate\":\"plan\",\"entries\":[]}", true),
+        ("{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"x\"}", false),
+        ("{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2}", false),
+    ]
+    for (update, starts) in cases {
+        let t = claude()
+        let _ = t.update_in("s", update)
+        assert (t.s.transcript.turn is .Running { .. }) == starts
+        let other = ready()
+        let _ = other.update_in("s", update)
+        assert other.s.transcript.turn is .Idle
+    }
+}
+
+test "work among the updates from before the session was ready starts one (Y2)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"agentInfo\":{\"name\":\"$CLAUDE\"}}")
+    let _ = t.chunk("early")
+    assert t.gives(1, "{\"sessionId\":\"s\"}") == "READY"
+    assert t.drawn() == "cycle-1 early | running cycle-1"
+}
+
+test "usage of a turn nobody in chord began ends a cycle, any other does not (Y5)" {
+    for (origin, ends) in [("task-notification", true), ("peer", true), ("coordinator", true), ("observer", true), ("observer-activity", true), ("human", true), ("other", false)] {
+        let t = claude()
+        let _ = t.chunk("work")
+        assert t.usage(origin) == (if ends { "over cycle-1 end_turn" } else { "" })
+    }
+}
+
+test "a prompt takes a cycle's place at once, and its late end ends nothing (Y7)" {
+    let t = claude()
+    let _ = t.chunk("work")
+    assert t.send("mine") == "session/prompt 3; taken turn-2"
+    assert t.drawn() == "turn-1 > go | cycle-1 work | turn-2 > mine | running turn-2"
+    assert t.usage("task-notification") == ""
+    assert t.drawn().ends_with("running turn-2")
+    let _ = t.stops(3, "end_turn")
+    let _ = t.chunk("tail")
+    assert t.drawn() == "turn-1 > go | cycle-1 work | turn-2 > mine | turn-2 tail | idle"
+}
+
+test "an interrupt ends a cycle at once (Y8)" {
+    let t = claude()
+    let _ = t.chunk("work")
+    let _ = t.asks("1")
+    assert t.want(.Interrupt) == "session/cancel; reply 1 cancelled; over cycle-1 cancelled"
+    assert t.drawn() == "turn-1 > go | cycle-1 work | cycle-1 cancelled | idle"
+    assert t.want(.Interrupt) == ""
+}
+
+test "a request in a cycle holds the queue, and is still open when the cycle ends first (Y9)" {
+    let t = claude()
+    let _ = t.chunk("work")
+    assert t.asks("1") == "ASKED 1"
+    assert t.send("held") == "taken turn-2"
+    assert t.usage("peer") == "over cycle-1 end_turn"
+    assert t.wait(9000) == ""
+    assert t.pick(1, "yes") == "reply 1 yes"
+    assert t.drawn() == "turn-1 > go | cycle-1 work | cycle-1 permission Run 1: yes | idle"
+    assert t.wait(1000) == "session/prompt 3"
+}
+
+test "a request nobody saw starts no quiet as the agent goes (P12, CHD-676/Q488)" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"agentInfo\":{\"name\":\"$CLAUDE\"}}")
+    let _ = t.asks("1")
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    let _ = t.remote("phone", "m1")
+    let _ = t.send("one")
+    assert t.exits(0, "") == "GONE"
+    assert t.want(.Interrupt) == "back one; over cycle-1 cancelled"
+    assert t.send("two") == "taken turn-2; over turn-2 failed The agent exited."
+}
+
+/// A prompt from elsewhere over an interrupted turn that has yet to answer, and a request in it.
+priv fn asked_over_a_turn() -> Stage {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.remote("phone", "m1")
+    assert t.asks("90") == "ASKED 1"
+    assert (if t.s.waits[0].place is .InTurn { turn } { turn == "cycle-1" } else { false })
+    t
+}
+
+test "a request in a cycle beside an interrupted turn holds nothing and outlives them both (Y9a)" {
+    let t = asked_over_a_turn()
+    assert t.send("two") == "taken turn-2"
+    let _ = t.stops(2, "cancelled")
+    let _ = t.wait(6000)
+    assert t.usage("human") == "over cycle-1 end_turn; session/prompt 3"
+    assert t.s.waits.len() == 1 && t.s.waits[0].is_shown && !t.holds()
+    assert t.pick(1, "yes") == "reply 90 yes"
+    assert t.pick(1, "yes") == "" && t.escape(1) == ""
+    assert t.s.waits.is_empty()
+    assert t.drawn() == "turn-1 > one | cycle-1 > phone | turn-1 cancelled | turn-2 > two | cycle-1 permission Run 90: yes | running turn-2"
+    assert t.stops(3, "end_turn") == "over turn-2 end_turn"
+    assert t.s.transcript.turn is .Idle
+}
+
+test "such a request stays open over the next prompts, sent at once past it (Y9a)" {
+    let t = asked_over_a_turn()
+    let _ = t.stops(2, "cancelled")
+    let _ = t.wait(6000)
+    let _ = t.usage("human")
+    assert t.send("two") == "session/prompt 3; taken turn-2"
+    let _ = t.stops(3, "end_turn")
+    let _ = t.wait(6000)
+    assert t.s.waits.len() == 1 && !t.holds()
+    // With nothing running an interrupt leaves it, and a turn's takes it.
+    assert t.want(.Interrupt) == ""
+    assert t.send("three") == "session/prompt 4; taken turn-3"
+    assert t.want(.Interrupt) == "session/cancel; reply 90 cancelled"
+    assert t.s.waits.is_empty()
+    assert t.pick(1, "yes") == ""
+    let closed = asked_over_a_turn()
+    let _ = closed.stops(2, "cancelled")
+    let _ = closed.wait(6000)
+    let _ = closed.usage("human")
+    assert closed.want(.Close).contains("reply 90 cancelled")
+}
+
+test "a request after such a cycle, with the turn yet to answer, is not shown and holds what comes next (P7, CHD-676/Q488)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.remote("phone", "m1")
+    let _ = t.usage("human")
+    assert t.s.transcript.turn is .Idle
+    assert t.asks("90") == ""
+    assert !t.s.waits[0].is_shown
+    assert t.send("two") == "taken turn-2"
+    let _ = t.stops(2, "cancelled")
+    assert t.wait(9000) == "over turn-1 cancelled"
+    assert t.holds()
+    assert t.want(.Close) == "reply 90 cancelled; stop"
+}
+
+test "a request in such a cycle after the turn's answer holds the queue (Y9, R1)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.remote("phone", "m1")
+    let _ = t.stops(2, "cancelled")
+    let _ = t.wait(6000)
+    assert t.asks("90") == "ASKED 1"
+    let _ = t.usage("human")
+    assert t.send("two") == "taken turn-2"
+    assert t.wait(6000) == ""
+    assert t.holds()
+    assert t.pick(1, "yes") == "reply 90 yes"
+    assert t.drawn() == "turn-1 > one | cycle-1 > phone | turn-1 cancelled | cycle-1 permission Run 90: yes | idle"
+    assert t.wait(6000) == "session/prompt 3"
+}
+
+test "nothing starts a cycle while the queue waits for the agent to fall silent after an answer (Y1)" {
+    let t = ready()
+    let _ = t.asks("1")
+    let _ = t.send("held")
+    let _ = t.pick(1, "yes")
+    let _ = t.update_in("s", BEGAN)
+    assert t.s.transcript.turn is .Idle
+    assert t.wait(1000) == "session/prompt 2"
+}
+
+test "a subagent's work starts no cycle and counts as heard (Y10)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"subagentId\":\"a\",\"sessionId\":\"a\",\"status\":\"running\"}")
+    t.ms += 2000
+    let _ = t.update_in("a", "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"x\"}}")
+    assert t.s.transcript.turn is .Idle
+    t.ms += 999
+    let _ = t.chunk("tail")
+    assert t.s.transcript.turn is .Idle
+}
+
+test "an agent that goes in a cycle leaves it, and the next prompt takes its place (Y11, CHD-676/Q488)" {
+    let t = claude()
+    let _ = t.chunk("work")
+    assert t.exits(0, "") == "GONE"
+    assert t.drawn().ends_with("running cycle-1")
+    assert t.send("x") == "taken turn-2; over turn-2 failed The agent exited."
+    let remote = claude()
+    let _ = remote.remote("hello", "m")
+    let _ = remote.exits(0, "")
+    assert remote.send("x") == "taken turn-2"
+    assert remote.wait(9000) == ""
+    assert remote.want(.Interrupt) == "back x; over cycle-1 cancelled"
+}
+
+test "a prompt from elsewhere is a turn that holds the queue until its usage comes (R1, R4, R5)" {
+    let t = claude()
+    let _ = t.remote("Hello", "m1")
+    let _ = t.remote(" there", "m1")
+    let _ = t.chunk("Hi")
+    assert t.drawn() == "turn-1 > go | cycle-1 > Hello there | cycle-1 Hi | running cycle-1"
+    assert t.send("next") == "taken turn-2"
+    assert t.wait(60000) == ""
+    assert t.usage("human") == "over cycle-1 end_turn; session/prompt 3"
+}
+
+test "a prompt from elsewhere ends the wait for a turn's tail, and is not ended by it (R1)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("first")
+    let _ = t.send("second")
+    let _ = t.stops(2, "max_tokens")
+    assert t.remote("Hello", "m1") == "over turn-1 max_tokens"
+    assert t.drawn() == "turn-1 > first | cycle-1 > Hello | turn-1 stopped max_tokens | running cycle-1"
+    assert t.wait(9000) == ""
+    assert t.want(.Interrupt) == "back second; session/cancel; over cycle-1 cancelled"
+}
+
+test "a prompt from elsewhere after an interrupt runs beside the turn that has yet to answer (R1)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("first")
+    let _ = t.want(.Interrupt)
+    assert t.remote("Hello", "m1") == ""
+    assert t.drawn().ends_with("running cycle-1")
+    assert t.send("second") == "taken turn-2"
+    assert t.stops(2, "cancelled") == ""
+    assert t.wait(1000) == "over turn-1 cancelled"
+    assert t.drawn().ends_with("running cycle-1")
+    assert t.usage("human") == "over cycle-1 end_turn; session/prompt 3"
+}
+
+test "a chunk from elsewhere whose message has no sound id starts and owes nothing (R1, R3, R4)" {
+    let odd = "{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":7,\"content\":{\"type\":\"text\",\"text\":\"x\"}}"
+    let t = claude()
+    let _ = t.update_in("s", odd)
+    assert t.drawn() == "turn-1 > go | idle"
+    assert t.send("next") == "session/prompt 3; taken turn-2"
+    let _ = t.update_in("s", odd)
+    let _ = t.stops(3, "end_turn")
+    let _ = t.chunk("tail")
+    assert t.drawn() == "turn-1 > go | turn-2 > next | turn-2 tail | idle"
+    // It counts as heard, and the message before it is still the last one.
+    let held = claude()
+    let _ = held.remote("a", "m1")
+    let _ = held.update_in("s", odd)
+    let _ = held.remote("b", "m1")
+    assert held.usage("human") == "over cycle-1 end_turn"
+    let _ = held.chunk("tail")
+    assert held.drawn().ends_with("cycle-1 tail | idle")
+    // No id at all is a message of its own.
+    let bare = claude()
+    let _ = bare.update_in("s", "{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":null,\"content\":{\"type\":\"text\",\"text\":\"x\"}}")
+    assert bare.drawn().ends_with("running cycle-1")
+}
+
+test "a prompt from elsewhere makes the agent's cycle one that holds the queue (R2)" {
+    let t = claude()
+    let _ = t.chunk("work")
+    let _ = t.remote("Hello", "m1")
+    assert t.drawn() == "turn-1 > go | cycle-1 work | cycle-1 > Hello | running cycle-1"
+    assert t.send("next") == "taken turn-2"
+    assert t.usage("human") == "over cycle-1 end_turn; session/prompt 3"
+}
+
+test "work owed to prompts that came under a turn starts a cycle each, which holds nothing (R3, R6)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.remote("one", "m1")
+    let _ = t.remote(" more", "m1")
+    let _ = t.remote("two", "m2")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"not_known\"}")
+    let _ = t.chunk("a")
+    assert t.drawn().ends_with("cycle-1 a | running cycle-1")
+    assert t.usage("human") == "over cycle-1 end_turn"
+    let _ = t.chunk("b")
+    assert t.drawn().ends_with("cycle-2 b | running cycle-2")
+    assert t.usage("human") == "over cycle-2 end_turn"
+    let _ = t.chunk("c")
+    assert t.drawn().ends_with("cycle-2 bc | idle") || t.drawn().ends_with("cycle-2 c | idle")
+    let _ = t.remote("three", "m3")
+    let _ = t.remote("four", "m4")
+    let _ = t.usage("human")
+    let _ = t.chunk("d")
+    assert t.send("mine") == "session/prompt 3; taken turn-2"
+}
+
+test "a prompt of chord's owes nothing any more (R7)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.remote("one", "m1")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.send("next")
+    let _ = t.stops(3, "end_turn")
+    let _ = t.chunk("tail")
+    assert t.s.transcript.turn is .Idle
+}
+
+test "a prompt from elsewhere is known from Claude's adapter alone (R8)" {
+    let t = ready()
+    let _ = t.remote("Hello", "m1")
+    assert t.drawn() == "idle"
+}
+
+test "a compaction is unasked only with nothing under way, by its first word" {
+    let compacts = "{\"sessionUpdate\":\"compaction_update\",\"compactionId\":\"c\",\"status\":\"in_progress\"}"
+    let t = ready()
+    let _ = t.update_in("s", compacts)
+    let _ = t.send("go")
+    let _ = t.update_in("s", compacts)
+    assert (if t.s.transcript.entries[0].body is .Compaction { compaction } { compaction.is_unasked } else { false })
+    let busy = ready()
+    let _ = busy.update_in("s", BEGAN)
+    let _ = busy.update_in("s", compacts)
+    let _ = busy.update_in("s", ENDED)
+    let _ = busy.update_in("s", compacts)
+    assert (if busy.s.transcript.entries[0].body is .Compaction { compaction } { !compaction.is_unasked } else { false })
+}
+
+test "a prompt cancelled beside a cycle leaves the box of a session nobody knows (P8, CHD-676/Q488)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.remote("phone", "m1")
+    assert t.asks_in("stranger", "90", "") == "ASKED 1"
+    assert t.want(.CancelPrompt { turn: "turn-1" }) == "session/cancel"
+    assert t.s.waits[0].is_shown
+    assert t.want(.Interrupt).contains("session/cancel")
+    assert !t.s.waits[0].is_shown
+}
+
+test "such a box stays when that cycle is over and the turn is stopped again, and is answered once (P8, CHD-676/Q488)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.remote("phone", "m1")
+    let _ = t.asks_in("stranger", "90", "")
+    let _ = t.usage("human")
+    assert t.want(.Interrupt) == "session/cancel"
+    assert t.s.waits[0].is_shown
+    assert t.pick(1, "yes") == "reply 90 yes"
+    assert t.pick(1, "yes") == "" && t.escape(1) == ""
+    assert t.drawn().contains("cycle-1 permission Run 90: yes")
+}
+
+test "a row says that it waits for an answer until the app next looks, as in the Dart app (R1)" {
+    let t = asked_over_a_turn()
+    let _ = t.stops(2, "cancelled")
+    let _ = t.wait(6000)
+    let _ = t.usage("human")
+    assert t.asks("91") == "ASKED 2"
+    assert t.send("two") == "taken turn-2"
+    assert t.rows() == "two*"
+    // The first is still open and holds nothing; with one open the row is left as it is.
+    assert t.pick(2, "yes") == "reply 91 yes"
+    assert t.s.waits.len() == 1 && t.rows() == "two*"
+    let _ = t.send("three")
+    assert t.rows() == "two* three"
+    assert t.pick(1, "yes") == "reply 90 yes"
+    assert t.rows() == "two three"
+}
+
+/// Since when the line under the transcript counts.
+priv fn since_of(t: Stage) -> u64 { if t.s.transcript.turn is .Running { since, .. } { since } else { 0 } }
+
+test "a second request in a cycle over an open one counts from the turn before (Y9b)" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.wait(700)
+    let _ = t.asks("1")
+    let _ = t.send("two")
+    let _ = t.stops(2, "end_turn")
+    let _ = t.remote("phone", "m1")
+    let began = t.ms
+    let _ = t.wait(300)
+    assert since_of(t) == began
+    let _ = t.asks("2")
+    assert since_of(t) == began - 700
+    // With the first answered before the second comes, the cycle's own start stays.
+    let one = ready_as(CLAUDE)
+    let _ = one.send("one")
+    let _ = one.wait(700)
+    let _ = one.asks("1")
+    let _ = one.send("two")
+    let _ = one.stops(2, "end_turn")
+    let _ = one.remote("phone", "m1")
+    let _ = one.pick(1, "yes")
+    let _ = one.asks("2")
+    let _ = one.asks("3")
+    assert since_of(one) == one.ms
+}

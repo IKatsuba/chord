@@ -1,0 +1,116 @@
+/// The window's side of the gate, by which Linux starts a program that the keeper hears of before it runs: `stands_as_gate` is the other one. Until a
+/// gate has answered nobody knows whether the program runs, and nothing is told of it. `docs/design/CHD-698.md`, section 3, has why.
+namespace chord.host
+
+/// How long a gate has to answer; one that nobody holds up takes a small part of it.
+const GATE_WAIT: u64 = 5000 * MS
+
+/// The window's end; -1 where there is no gate, or it has answered. An errno may come in pieces: `count` bytes of it are in `said`.
+@derive(Copy)
+struct Gate { fd: i32 = -1, until: u64 = 0, said: u32 = 0, count: u32 = 0 }
+
+/// Why a program did not start. One that `ends` does so by itself; of any other nobody knows what runs.
+@derive(Copy, Eq, Show)
+struct Unstarted { code: i32, ends: bool }
+
+fn Gate.of(fd: i32) -> Gate { Gate { fd, until: std.perf.now_ns() + GATE_WAIT } }
+
+/// Whether it has not answered yet.
+fn Gate.is_shut(g: Gate) -> bool { g.fd >= 0 }
+
+fn Gate.leave(mut g: Gate, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if g.fd < 0 { return }
+    eyes.leave(g.fd)
+    shut(g.fd)
+    g.fd = -1
+}
+
+/// Why the program did not start, once that is known. Only the end, with nothing before it, says that it runs, or ran, or that its gate was killed: that
+/// is told as any end is. Whatever else is no whole errno is a start that failed.
+fn Gate.hear(mut g: Gate, now: u64, mut eyes: Eyes) -> Option<Unstarted> needs { Kernel, std.sys.Poll } {
+    if g.fd < 0 { return .None }
+    let came = std.bytes.Bytes.new()
+    let why: Option<Unstarted> = match (try Kernel.read(g.fd, mut came)) {
+        .Ok(.None) => if now < g.until { return .None } else { .Some(Unstarted { code: ETIMEDOUT, ends: false }) },
+        .Ok(.Some(0)) => if g.count == 0 { .None } else { .Some(Unstarted { code: std.os.EIO, ends: true }) },
+        .Ok(.Some(n)) => {
+            for i in 0..std.num.min(n, 4) { g.said = g.said | came.view_of()[i].to_u32() << (((g.count.to_u64() + i) % 4) * 8).to_u32() }
+            g.count += std.num.min(n, 8).to_u32()
+            if g.count < 4 { return .None }
+            .Some(if g.count == 4 { Unstarted { code: g.said.to_i32(), ends: true } } else { Unstarted { code: std.os.EIO, ends: false } })
+        },
+        // Linux says so of a gate that was killed with our byte unread: that is its end.
+        .Err(e) => if e.code == ECONNRESET && g.count == 0 { .None } else { .Some(Unstarted { code: e.code, ends: false }) },
+    }
+    g.leave(mut eyes)
+    why
+}
+
+/// Has a program run that waits for it. False where it cannot.
+fn Child.goes_on(c: Child) -> bool needs { Kernel } { if c.gate < 0 { (try Kernel.kill(c.pid, SIGCONT)).is_ok() } else { (try Kernel.write(c.gate, [1])) == .Ok(1) } }
+
+/// Takes in what the gates have answered, ahead of all that would tell of their programs.
+fn Io.hear_gates(mut io: Io, now: u64) needs { Kernel, std.sys.Poll } {
+    for s in mut io.slots { s.hear_gate(now, mut io.eyes) }
+    for c in mut io.commands {
+        if !c.s.gate.is_shut() { continue }
+        c.s.hear_gate(now, mut io.eyes)
+        if !c.s.gate.is_shut() && c.s.refusal.is_none() && !c.watch.is_empty() { io.news.push(.Watching { proc: c.s.proc }) }
+    }
+    for l in mut io.lent {
+        if l.gate.hear(now, mut io.eyes) is .Some(why) {
+            l.refusal = .Some(why.code)
+            // It alone: it is in chord's own group. It is not reaped yet, so the number is its own.
+            let _ = (try Kernel.kill(l.pid, std.sys.SIGKILL)).is_ok()
+        }
+    }
+}
+
+priv fn Slot.hear_gate(mut s: Slot, now: u64, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    // One that was asked to end is waited for as any other is, and not found to be late.
+    let is_ending = s.stage != .Running
+    if is_ending { s.gate.until = s.gate_until() }
+    let why = s.gate.hear(now, mut eyes)
+    if why is .Some(its) { if !is_ending || its.ends { s.refuse(its.code, its.ends, mut eyes) } }
+}
+
+priv fn Slot.gate_until(s: Slot) -> u64 { if s.stage == .Running { s.gate.until } else if s.killed_at == 0 { std.u64.MAX } else { s.killed_at + STEP } }
+
+/// When a gate that has not answered wants to be looked at, if nothing happens before.
+fn Slot.next_of_gate(s: Slot, now: u64) -> u64 {
+    let at = std.num.min(s.gate_until(), now + 3_600_000 * MS)
+    if s.has_exited() { return at }
+    if s.is_unwatched { at = std.num.min(at, std.num.max(s.look_at, now + 1)) }
+    if s.stage != .Running { at = std.num.min(at, s.due) }
+    at
+}
+
+/// The start has failed: what there is of it ends, and then that is told and nothing else. One that `ends` by itself has the time of a step for that: a
+/// signal to a process on its way out can be refused, and would be taken for a refusal of its group.
+fn Slot.refuse(mut s: Slot, code: i32, ends: bool, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    s.refusal = .Some(code)
+    s.shut_all(mut eyes)
+    s.stage = .Killed
+    s.killed_at = std.perf.now_ns()
+    s.due = s.killed_at + STEP
+    if !ends { s.signal(std.sys.SIGKILL) }
+}
+
+/// What a start that has failed is told with, by the system's number for it.
+fn unstarted_words(name: str, code: i32) -> str needs { Kernel } { "cannot start $name: ${Kernel.message(code)}" }
+
+/// Says once why a command did not start, when nothing is left of it.
+fn Command.tell_unstarted(mut c: Command, mut news: Vec<FromIo>, code: i32, now: u64) needs { Kernel } {
+    if c.s.is_told { return }
+    if !c.s.has_exited() || !c.s.reap() {
+        if now < c.s.killed_at + GIVEN_UP { return }
+        c.s.has_failed = true
+    }
+    if std.mem.take(mut c.reading) is .Some(reading) {
+        let its = reading.clone()
+        let next = after_unstarted(mut its.asking, code, Kernel.message(code))
+        c.has_read(mut news, move its, move next)
+    } else if !c.watch.is_empty() { news.append_move(unwatched(c.s.proc, c.s.name, code, c.watch[0].cause == .Some(.Silent))) } else { news.push(.Refused { proc: c.s.proc, why: unstarted_words(c.s.name, code) }) }
+    c.s.is_told = true
+    c.s.ask_at = now
+}

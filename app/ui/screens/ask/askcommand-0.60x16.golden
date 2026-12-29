@@ -1,0 +1,43 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────╮
+│ `rm -rf build && make all`               ↓ 4 lines below │
+│                                                          │
+│ Do you want to proceed?                                  │
+│ ❯ 1. Yes                                                 │
+│   2. Yes, and don't ask again for this session           │
+│   3. No                                                  │
+│                                                          │
+│ Esc to reject                                            │
+╰──────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-60 #b1b9f9
+4:0-1 #b1b9f9
+4:2-28 #b1b9f9 - bold
+4:43-58 - - dim
+4:59-60 #b1b9f9
+5:0-60 #b1b9f9
+6:0-1 #b1b9f9
+6:59-60 #b1b9f9
+7:0-60 #b1b9f9
+8:0-1 #b1b9f9
+8:59-60 #b1b9f9
+9:0-1 #b1b9f9
+9:59-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:2-15 - - dim
+11:59-60 #b1b9f9
+12:0-60 #b1b9f9
+14:0-60 p244
+15:0-1 p244
+15:59-60 p244

@@ -1,0 +1,504 @@
+case 1
+  /root/work/.mcp.json "\"mcpServers\": expected an object of servers by name; the file is ignored"
+  lost /root/work/.mcp.json all
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 2
+  /root/work/.mcp.json "\"mcpServers.a.command\": invalid input: expected string, received number; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.c.type\": \"acp\" is not a transport ACP carries (stdio, http, sse); the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.x y\": expected an object with a command or a url; the server is ignored"
+  lost /root/work/.mcp.json 1
+  lost /root/work/.chord/settings.json 3
+  given []
+  held []
+  said null
+  given [{"type":"http","name":"chord","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held []
+  said null
+  own chord
+case 3
+  /root/work/.mcp.json {"name":"x y","command":"serve","args":["-y","b"],"env":[]}
+  /root/config/chord/settings.json "\"mcpServers.é\": expected an object with a command or a url; the server is ignored"
+  /root/config/chord/settings.json "\"mcpServers.chord.command\": too small: expected string to have >=1 characters; the server is ignored"
+  lost /root/config/chord/settings.json 2
+  given []
+  held [{"server":"x y","agent":"fake","transport":"stdio","takes":[],"from":"/root/work/.chord/settings.json"}]
+  said "1 MCP server was not passed to fake, which takes none: x y. /mcp lists it."
+  given []
+  held [{"server":"x y","agent":"fake","transport":"stdio","takes":[],"from":"/root/work/.chord/settings.json"},{"server":"chord","agent":"fake","transport":"http","takes":[],"from":"/root/work/.chord/settings.json","own":true}]
+  said "2 MCP servers were not passed to fake, which takes none: chord (chord's own), x y. Without chord's own, fake cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 4
+  /root/work/.chord/settings.json {"name":"a.b","command":"serve","args":["-y","b"],"env":[]}
+  /root/work/.chord/settings.json "\"mcpServers.chord.type\": \"HTTP\" is not a transport ACP carries (stdio, http, sse); the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.﻿\": a server needs a name; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.c.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  lost /root/work/.chord/settings.json 3
+  given [{"name":"a.b","command":"serve","args":["-y","b"],"env":[]}]
+  held []
+  said null
+  given [{"name":"a.b","command":"serve","args":["-y","b"],"env":[]}]
+  held [{"server":"chord","agent":"codex","transport":"http","takes":["stdio","sse"],"own":true}]
+  said "1 MCP server was not passed to codex, which takes them over stdio and SSE only: chord (http, chord's own). Without it, codex cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 5
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"openclaw","transport":"http","takes":[],"from":"--no-mcp-servers","own":true}]
+  said "--no-mcp-servers held back 1 MCP server from openclaw: chord (chord's own). Without it, openclaw cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 6
+  /root/work/.mcp.json {"type":"sse","name":"chord","url":"https://mcp.invalid/x","headers":[]}
+  given [{"type":"sse","name":"chord","url":"https://mcp.invalid/x","headers":[]}]
+  held []
+  said null
+  given [{"type":"sse","name":"chord","url":"https://mcp.invalid/x","headers":[]},{"type":"http","name":"chord-2","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held []
+  said null
+  own chord-2
+case 7
+  {"type":"sse","name":"0","url":"http://a`b","headers":[]}
+  {"type":"sse","name":"1","url":"http://a{b}","headers":[]}
+  {"type":"sse","name":"2","url":"http://a!$&*+,;=~b","headers":[]}
+  {"type":"sse","name":"3","url":"http://a#b","headers":[]}
+  {"type":"sse","name":"4","url":"http://a?b","headers":[]}
+  {"type":"sse","name":"5","url":"http://😀","headers":[]}
+  {"type":"sse","name":"6","url":"https://mcp.invalid:8443/x","headers":[]}
+  {"type":"sse","name":"7","url":"https://MCP.Invalid:8443/x","headers":[]}
+  {"type":"sse","name":"8","url":"https://é.invalid:8443/x","headers":[]}
+  {"type":"sse","name":"9","url":"https://xn--a:8443/x","headers":[]}
+  {"type":"sse","name":"10","url":"https://a_b:8443/x","headers":[]}
+  {"type":"sse","name":"20","url":"https://a%c3%a9:8443/x","headers":[]}
+  {"type":"sse","name":"26","url":"https://a%41:8443/x","headers":[]}
+  {"type":"sse","name":"27","url":"https://a\\b:8443/x","headers":[]}
+  {"type":"sse","name":"28","url":"https://a@b:8443/x","headers":[]}
+  {"type":"sse","name":"29","url":"https://u:p@a:8443/x","headers":[]}
+  {"type":"sse","name":"33","url":"https://.:8443/x","headers":[]}
+  {"type":"sse","name":"34","url":"https://..:8443/x","headers":[]}
+  {"type":"sse","name":"35","url":"https://a.:8443/x","headers":[]}
+  {"type":"sse","name":"36","url":"https://a..:8443/x","headers":[]}
+  {"type":"sse","name":"37","url":"https://.a:8443/x","headers":[]}
+  {"type":"sse","name":"38","url":"https://1:8443/x","headers":[]}
+  {"type":"sse","name":"39","url":"https://0:8443/x","headers":[]}
+  {"type":"sse","name":"40","url":"https://00:8443/x","headers":[]}
+  {"type":"sse","name":"42","url":"https://1.2.3.4:8443/x","headers":[]}
+  {"type":"sse","name":"43","url":"https://1.2.3.4.:8443/x","headers":[]}
+  {"type":"sse","name":"44","url":"https://1.2.3.4..:8443/x","headers":[]}
+  {"type":"sse","name":"47","url":"https://256:8443/x","headers":[]}
+  "\"mcpServers.11.url\": invalid url; the server is ignored"
+  "\"mcpServers.12.url\": invalid url; the server is ignored"
+  "\"mcpServers.13.url\": invalid url; the server is ignored"
+  "\"mcpServers.14.url\": invalid url; the server is ignored"
+  "\"mcpServers.15.url\": invalid url; the server is ignored"
+  "\"mcpServers.16.url\": invalid url; the server is ignored"
+  "\"mcpServers.17.url\": invalid url; the server is ignored"
+  "\"mcpServers.18.url\": invalid url; the server is ignored"
+  "\"mcpServers.19.url\": invalid url; the server is ignored"
+  "\"mcpServers.21.url\": invalid url; the server is ignored"
+  "\"mcpServers.22.url\": invalid url; the server is ignored"
+  "\"mcpServers.23.url\": invalid url; the server is ignored"
+  "\"mcpServers.24.url\": invalid url; the server is ignored"
+  "\"mcpServers.25.url\": invalid url; the server is ignored"
+  "\"mcpServers.30.url\": invalid url; the server is ignored"
+  "\"mcpServers.31.url\": invalid url; the server is ignored"
+  "\"mcpServers.32.url\": invalid url; the server is ignored"
+  "\"mcpServers.41.url\": invalid url; the server is ignored"
+  "\"mcpServers.45.url\": invalid url; the server is ignored"
+  "\"mcpServers.46.url\": invalid url; the server is ignored"
+  "\"mcpServers.48.url\": invalid url; the server is ignored"
+  "\"mcpServers.49.url\": invalid url; the server is ignored"
+case 8
+  /root/work/.mcp.json {"name":"after","command":"x","args":[],"env":[]}
+  /root/work/.mcp.json "\"mcpServers.s.env\": invalid input: expected record, received array; the server is ignored"
+  lost /root/work/.mcp.json 1
+  given [{"name":"after","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"after","command":"x","args":[],"env":[]}]
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 9
+  /root/work/.mcp.json "not valid JSON (Unexpected end of input); the file is ignored"
+  lost /root/work/.mcp.json all
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 10
+  /root/work/.mcp.json {"type":"http","name":"s","url":"https://mcp.invalid/","headers":[{"name":"\ud800","value":"\udc00"}]}
+  /root/work/.mcp.json "\"mcpServers.n.command\": missing; the server is ignored"
+  lost /root/work/.mcp.json 1
+  given []
+  held [{"server":"s","agent":"fake","transport":"http","takes":["stdio"]}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: s (http). /mcp lists it."
+  given []
+  held [{"server":"s","agent":"fake","transport":"http","takes":["stdio"]},{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "2 MCP servers were not passed to fake, which takes them over stdio only: chord (http, chord's own), s (http). Without chord's own, fake cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 11
+  /root/config/chord/settings.json {"name":"a","command":"é😀","args":[],"env":[]}
+  /root/work/.chord/settings.json {"name":"é","command":"serve","args":[],"env":[]}
+  /root/config/chord/settings.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.chord.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  lost /root/config/chord/settings.json 1
+  lost /root/work/.chord/settings.json 1
+  given []
+  held [{"server":"a","agent":"openclaw","transport":"stdio","takes":[]},{"server":"é","agent":"openclaw","transport":"stdio","takes":[]}]
+  said "2 MCP servers were not passed to openclaw, which takes none: a, é. /mcp lists them."
+  given []
+  held [{"server":"a","agent":"openclaw","transport":"stdio","takes":[]},{"server":"é","agent":"openclaw","transport":"stdio","takes":[]},{"server":"chord","agent":"openclaw","transport":"http","takes":[],"own":true}]
+  said "3 MCP servers were not passed to openclaw, which takes none: chord (chord's own), a, é. Without chord's own, openclaw cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 12
+  /root/config/chord/settings.json {"name":"chord","command":"serve","args":["-y","b"],"env":[{"name":"A","value":"1"}]}
+  /root/config/chord/settings.json {"type":"sse","name":"a.b","url":"https://mcp.invalid/x","headers":[{"name":"H","value":"v"}]}
+  /root/config/chord/settings.json "\"mcpServers.b\": expected an object with a command or a url; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers.\ud800.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers.a.args\": invalid input: expected array, received string; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers.chord.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  lost /root/config/chord/settings.json 1
+  lost /root/work/.mcp.json 3
+  given []
+  held [{"server":"chord","agent":"codex","transport":"stdio","takes":[],"from":"--no-mcp-servers"},{"server":"a.b","agent":"codex","transport":"sse","takes":[],"from":"--no-mcp-servers"}]
+  said "--no-mcp-servers held back 2 MCP servers from codex: chord, a.b. /mcp lists them."
+  given []
+  held [{"server":"chord","agent":"codex","transport":"stdio","takes":[],"from":"--no-mcp-servers"},{"server":"a.b","agent":"codex","transport":"sse","takes":[],"from":"--no-mcp-servers"},{"server":"chord","agent":"codex","transport":"http","takes":[],"from":"--no-mcp-servers","own":true}]
+  said "--no-mcp-servers held back 3 MCP servers from codex: chord (chord's own), chord, a.b. Without chord's own, codex cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 13
+  /root/work/.mcp.json {"name":"Chord","command":"x","args":[],"env":[]}
+  given [{"name":"Chord","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"Chord","command":"x","args":[],"env":[]},{"type":"http","name":"chord","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held []
+  said null
+  own chord
+case 14
+  /root/work/.mcp.json {"name":"chord","command":"x","args":[],"env":[]}
+  /root/work/.mcp.json {"name":"chord-2","command":"x","args":[],"env":[]}
+  given [{"name":"chord","command":"x","args":[],"env":[]},{"name":"chord-2","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"chord","command":"x","args":[],"env":[]},{"name":"chord-2","command":"x","args":[],"env":[]},{"type":"http","name":"chord-3","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held []
+  said null
+  own chord-3
+case 15
+  {"type":"sse","name":"1","url":"http://4294967295","headers":[]}
+  {"type":"sse","name":"3","url":"http://0x","headers":[]}
+  {"type":"sse","name":"4","url":"http://0X","headers":[]}
+  {"type":"sse","name":"5","url":"http://0x.1","headers":[]}
+  {"type":"sse","name":"9","url":"http://0x7f.1","headers":[]}
+  {"type":"sse","name":"10","url":"http://0xg","headers":[]}
+  {"type":"sse","name":"11","url":"http://a.0xg","headers":[]}
+  {"type":"sse","name":"13","url":"http://017.1","headers":[]}
+  {"type":"sse","name":"15","url":"http://0xffffffff","headers":[]}
+  {"type":"sse","name":"19","url":"http://000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001","headers":[]}
+  {"type":"sse","name":"20","url":"http://%31%32%37.1","headers":[]}
+  {"type":"sse","name":"22","url":"http://%30%78.1","headers":[]}
+  {"type":"sse","name":"25","url":"http://a。1","headers":[]}
+  {"type":"sse","name":"26","url":"http://a．b","headers":[]}
+  {"type":"sse","name":"27","url":"http://[::1]","headers":[]}
+  {"type":"sse","name":"28","url":"http://[::]","headers":[]}
+  {"type":"sse","name":"32","url":"http://[1:2:3:4:5:6:7:8]","headers":[]}
+  {"type":"sse","name":"34","url":"http://[::1.2.3.4]","headers":[]}
+  {"type":"sse","name":"36","url":"http://[fe80::1%25en0]","headers":[]}
+  {"type":"sse","name":"37","url":"http://[fe80::1%en0]","headers":[]}
+  {"type":"sse","name":"41","url":"http://ab","headers":[]}
+  {"type":"sse","name":"44","url":"http://ab","headers":[]}
+  {"type":"sse","name":"45","url":"http://a­b","headers":[]}
+  {"type":"sse","name":"46","url":"http://a​b","headers":[]}
+  {"type":"sse","name":"47","url":"http://a﻿b","headers":[]}
+  {"type":"sse","name":"48","url":"http://a\"b","headers":[]}
+  {"type":"sse","name":"49","url":"http://a'b","headers":[]}
+  "\"mcpServers.0.url\": invalid url; the server is ignored"
+  "\"mcpServers.2.url\": invalid url; the server is ignored"
+  "\"mcpServers.6.url\": invalid url; the server is ignored"
+  "\"mcpServers.7.url\": invalid url; the server is ignored"
+  "\"mcpServers.8.url\": invalid url; the server is ignored"
+  "\"mcpServers.12.url\": invalid url; the server is ignored"
+  "\"mcpServers.14.url\": invalid url; the server is ignored"
+  "\"mcpServers.16.url\": invalid url; the server is ignored"
+  "\"mcpServers.17.url\": invalid url; the server is ignored"
+  "\"mcpServers.18.url\": invalid url; the server is ignored"
+  "\"mcpServers.21.url\": invalid url; the server is ignored"
+  "\"mcpServers.23.url\": invalid url; the server is ignored"
+  "\"mcpServers.24.url\": invalid url; the server is ignored"
+  "\"mcpServers.29.url\": invalid url; the server is ignored"
+  "\"mcpServers.30.url\": invalid url; the server is ignored"
+  "\"mcpServers.31.url\": invalid url; the server is ignored"
+  "\"mcpServers.33.url\": invalid url; the server is ignored"
+  "\"mcpServers.35.url\": invalid url; the server is ignored"
+  "\"mcpServers.38.url\": invalid url; the server is ignored"
+  "\"mcpServers.39.url\": invalid url; the server is ignored"
+  "\"mcpServers.40.url\": invalid url; the server is ignored"
+  "\"mcpServers.42.url\": invalid url; the server is ignored"
+  "\"mcpServers.43.url\": invalid url; the server is ignored"
+case 16
+  /root/work/.mcp.json {"name":"s","command":"serve","args":[],"env":[{"name":"","value":"x"}]}
+  /root/work/.mcp.json {"name":"after","command":"x","args":[],"env":[]}
+  given [{"name":"s","command":"serve","args":[],"env":[{"name":"","value":"x"}]},{"name":"after","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"s","command":"serve","args":[],"env":[{"name":"","value":"x"}]},{"name":"after","command":"x","args":[],"env":[]}]
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 17
+  /root/work/.mcp.json {"name":"a.b","command":"npx","args":["-y","é"],"env":[{"name":"A","value":"1"}]}
+  /root/config/chord/settings.json "\"mcpServers.﻿\": a server needs a name; the server is ignored"
+  /root/config/chord/settings.json "\"mcpServers.é.command\": invalid input: expected string, received number; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers. \": a server needs a name; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.\ud800\": expected an object with a command or a url; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.x y.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  lost /root/config/chord/settings.json 2
+  lost /root/work/.mcp.json 1
+  lost /root/work/.chord/settings.json 2
+  given [{"name":"a.b","command":"npx","args":["-y","é"],"env":[{"name":"A","value":"1"}]}]
+  held []
+  said null
+  given [{"name":"a.b","command":"npx","args":["-y","é"],"env":[{"name":"A","value":"1"}]}]
+  held [{"server":"chord","agent":"codex","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to codex, which takes them over stdio only: chord (http, chord's own). Without it, codex cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 18
+  /root/config/chord/settings.json {"name":"x y","command":"serve","args":["-y","é"],"env":[]}
+  /root/work/.mcp.json "\"mcpServers.chord.command\": invalid input: expected string, received number; the server is ignored"
+  lost /root/work/.mcp.json 1
+  given []
+  held [{"server":"x y","agent":"openclaw","transport":"stdio","takes":[]}]
+  said "1 MCP server was not passed to openclaw, which takes none: x y. /mcp lists it."
+  given []
+  held [{"server":"x y","agent":"openclaw","transport":"stdio","takes":[]},{"server":"chord","agent":"openclaw","transport":"http","takes":[],"own":true}]
+  said "2 MCP servers were not passed to openclaw, which takes none: chord (chord's own), x y. Without chord's own, openclaw cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 19
+  /root/config/chord/settings.json "\"mcpServers.a.type\": 5 is not a transport ACP carries (stdio, http, sse); the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.a.b.type\": missing; a server with a url needs \"http\" or \"sse\"; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.c.env\": invalid input: expected record, received boolean; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.﻿\": a server needs a name; the server is ignored"
+  lost /root/config/chord/settings.json 1
+  lost /root/work/.chord/settings.json 4
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"openclaw","transport":"http","takes":[],"own":true}]
+  said "1 MCP server was not passed to openclaw, which takes none: chord (chord's own). Without it, openclaw cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 20
+  /root/work/.chord/settings.json {"type":"sse","name":"a.b","url":"https://mcp.invalid/x","headers":[]}
+  /root/work/.chord/settings.json {"name":"\ud800","command":"serve","args":["-y","b"],"env":[{"name":"A","value":"1"}]}
+  /root/config/chord/settings.json "\"mcpServers.\ud800.command\": invalid input: expected string, received object; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.b.command\": missing; the server is ignored"
+  /root/work/.chord/settings.json "\"mcpServers.a\": expected an object with a command or a url; the server is ignored"
+  lost /root/config/chord/settings.json 1
+  lost /root/work/.chord/settings.json 2
+  given []
+  held [{"server":"a.b","agent":"fake","transport":"sse","takes":[],"from":"--no-mcp-servers"},{"server":"\ud800","agent":"fake","transport":"stdio","takes":[],"from":"--no-mcp-servers"}]
+  said "--no-mcp-servers held back 2 MCP servers from fake: a.b, \ud800. /mcp lists them."
+  given []
+  held [{"server":"a.b","agent":"fake","transport":"sse","takes":[],"from":"--no-mcp-servers"},{"server":"\ud800","agent":"fake","transport":"stdio","takes":[],"from":"--no-mcp-servers"},{"server":"chord","agent":"fake","transport":"http","takes":[],"from":"--no-mcp-servers","own":true}]
+  said "--no-mcp-servers held back 3 MCP servers from fake: chord (chord's own), a.b, \ud800. Without chord's own, fake cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 21
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"codex","transport":"http","takes":["stdio","sse","acp"],"own":true}]
+  said "1 MCP server was not passed to codex, which takes them over stdio, SSE and ACP only: chord (chord's own). Without it, codex cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 22
+  /root/work/.mcp.json "not valid JSON (Unexpected character); the file is ignored"
+  lost /root/work/.mcp.json all
+  given []
+  held []
+  said null
+  given []
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 23
+  /root/work/.mcp.json {"type":"sse","name":"chord","url":"https://mcp.invalid/x","headers":[]}
+  given []
+  held [{"server":"chord","agent":"fake","transport":"sse","takes":["stdio","http"]}]
+  said "1 MCP server was not passed to fake, which takes them over stdio and HTTP only: chord (sse). /mcp lists it."
+  given [{"type":"http","name":"chord","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held [{"server":"chord","agent":"fake","transport":"sse","takes":["stdio","http"]}]
+  said "1 MCP server was not passed to fake, which takes them over stdio and HTTP only: chord (sse). /mcp lists it."
+  own chord
+case 24
+  /root/work/.mcp.json {"name":"s","command":"serve","args":["-y","é"],"env":[]}
+  /root/work/.mcp.json {"name":"after","command":"x","args":[],"env":[]}
+  given [{"name":"s","command":"serve","args":["-y","é"],"env":[]},{"name":"after","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"s","command":"serve","args":["-y","é"],"env":[]},{"name":"after","command":"x","args":[],"env":[]}]
+  held [{"server":"chord","agent":"fake","transport":"http","takes":["stdio"],"own":true}]
+  said "1 MCP server was not passed to fake, which takes them over stdio only: chord (http, chord's own). Without it, fake cannot start other agents or use chord's tools. /mcp lists it."
+  own null
+case 25
+  /root/work/.mcp.json {"name":"chord-3","command":"x","args":[],"env":[]}
+  /root/work/.mcp.json {"name":"chord","command":"x","args":[],"env":[]}
+  /root/work/.mcp.json {"name":"a","command":"x","args":[],"env":[]}
+  given [{"name":"chord-3","command":"x","args":[],"env":[]},{"name":"chord","command":"x","args":[],"env":[]},{"name":"a","command":"x","args":[],"env":[]}]
+  held []
+  said null
+  given [{"name":"chord-3","command":"x","args":[],"env":[]},{"name":"chord","command":"x","args":[],"env":[]},{"name":"a","command":"x","args":[],"env":[]},{"type":"http","name":"chord-2","url":"http://127.0.0.1:4321/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]
+  held []
+  said null
+  own chord-2
+case 26
+  /root/work/.chord/settings.json {"type":"sse","name":"a","url":"https://mcp.invalid/x","headers":[{"name":"H","value":"v"}]}
+  /root/work/.chord/settings.json "\"mcpServers. \": a server needs a name; the server is ignored"
+  lost /root/work/.chord/settings.json 1
+  given []
+  held [{"server":"a","agent":"codex","transport":"sse","takes":[],"from":"--no-mcp-servers"}]
+  said "--no-mcp-servers held back 1 MCP server from codex: a. /mcp lists it."
+  given []
+  held [{"server":"a","agent":"codex","transport":"sse","takes":[],"from":"--no-mcp-servers"},{"server":"chord","agent":"codex","transport":"http","takes":[],"from":"--no-mcp-servers","own":true}]
+  said "--no-mcp-servers held back 2 MCP servers from codex: chord (chord's own), a. Without chord's own, codex cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 27
+  /root/config/chord/settings.json {"type":"sse","name":"\ud800","url":"https://mcp.invalid/x","headers":[]}
+  /root/config/chord/settings.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  /root/config/chord/settings.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  lost /root/config/chord/settings.json 2
+  given []
+  held [{"server":"\ud800","agent":"fake","transport":"sse","takes":[],"from":"--no-mcp-servers"}]
+  said "--no-mcp-servers held back 1 MCP server from fake: \ud800. /mcp lists it."
+  given []
+  held [{"server":"\ud800","agent":"fake","transport":"sse","takes":[],"from":"--no-mcp-servers"},{"server":"chord","agent":"fake","transport":"http","takes":[],"from":"--no-mcp-servers","own":true}]
+  said "--no-mcp-servers held back 2 MCP servers from fake: chord (chord's own), \ud800. Without chord's own, fake cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 28
+  /root/config/chord/settings.json {"name":"x y","command":"serve","args":[],"env":[{"name":"A","value":"1"}]}
+  /root/config/chord/settings.json "\"mcpServers.a.command\": missing; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers.\": a server needs a name; the server is ignored"
+  /root/work/.mcp.json "\"mcpServers.a.b.command\": invalid input: expected string, received array; the server is ignored"
+  lost /root/config/chord/settings.json 1
+  lost /root/work/.mcp.json 2
+  given []
+  held [{"server":"x y","agent":"openclaw","transport":"stdio","takes":[]}]
+  said "1 MCP server was not passed to openclaw, which takes none: x y. /mcp lists it."
+  given []
+  held [{"server":"x y","agent":"openclaw","transport":"stdio","takes":[]},{"server":"chord","agent":"openclaw","transport":"http","takes":[],"own":true}]
+  said "2 MCP servers were not passed to openclaw, which takes none: chord (chord's own), x y. Without chord's own, openclaw cannot start other agents or use chord's tools. /mcp lists them."
+  own null
+case 29
+  {"type":"sse","name":"0","url":"https://a.invalid#[","headers":[]}
+  {"type":"sse","name":"1","url":"https://a.invalid//","headers":[]}
+  {"type":"sse","name":"2","url":"https://a.invalid/\u0000","headers":[]}
+  {"type":"sse","name":"3","url":"https://a.invalid/é","headers":[]}
+  {"type":"sse","name":"4","url":"https://a.invalid/a:b@c","headers":[]}
+  {"type":"sse","name":"5","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"6","url":"https://a.invalid/x","headers":[]}
+  {"type":"sse","name":"7","url":"HTTP://a.invalid/x","headers":[]}
+  {"type":"sse","name":"8","url":"HttpS://a.invalid/x","headers":[]}
+  {"type":"sse","name":"15","url":"https://a.invalid/x","headers":[]}
+  {"type":"sse","name":"16","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"18","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"24","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"27","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"28","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"30","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"31","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"33","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"34","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"37","url":"http://a.invalid/x","headers":[]}
+  {"type":"sse","name":"39","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"40","url":"http://a.﻿invalid/﻿x","headers":[]}
+  {"type":"sse","name":"43","url":"http://a.᠎invalid/᠎x","headers":[]}
+  {"type":"sse","name":"46","url":"http://a.​invalid/​x","headers":[]}
+  {"type":"sse","name":"48","url":"http://a.invalid","headers":[]}
+  {"type":"sse","name":"49","url":"http://a. invalid/ x","headers":[]}
+  "\"mcpServers.9.url\": invalid url; the server is ignored"
+  "\"mcpServers.10.url\": invalid url; the server is ignored"
+  "\"mcpServers.11.url\": invalid url; the server is ignored"
+  "\"mcpServers.12.url\": invalid url; the server is ignored"
+  "\"mcpServers.13.url\": invalid url; the server is ignored"
+  "\"mcpServers.14.url\": invalid url; the server is ignored"
+  "\"mcpServers.17.url\": invalid url; the server is ignored"
+  "\"mcpServers.19.url\": invalid url; the server is ignored"
+  "\"mcpServers.20.url\": invalid url; the server is ignored"
+  "\"mcpServers.21.url\": invalid url; the server is ignored"
+  "\"mcpServers.22.url\": invalid url; the server is ignored"
+  "\"mcpServers.23.url\": invalid url; the server is ignored"
+  "\"mcpServers.25.url\": invalid url; the server is ignored"
+  "\"mcpServers.26.url\": invalid url; the server is ignored"
+  "\"mcpServers.29.url\": invalid url; the server is ignored"
+  "\"mcpServers.32.url\": invalid url; the server is ignored"
+  "\"mcpServers.35.url\": invalid url; the server is ignored"
+  "\"mcpServers.36.url\": invalid url; the server is ignored"
+  "\"mcpServers.38.url\": invalid url; the server is ignored"
+  "\"mcpServers.41.url\": invalid url; the server is ignored"
+  "\"mcpServers.42.url\": invalid url; the server is ignored"
+  "\"mcpServers.44.url\": invalid url; the server is ignored"
+  "\"mcpServers.45.url\": invalid url; the server is ignored"
+  "\"mcpServers.47.url\": invalid url; the server is ignored"
+case 30
+  {"type":"sse","name":"7","url":"http://1.65536:0/[x]","headers":[]}
+  {"type":"sse","name":"12","url":"https://%31.255.1/é","headers":[]}
+  {"type":"sse","name":"13","url":"http://.:+80/[x]","headers":[]}
+  {"type":"sse","name":"18","url":"https://[::1.2.3.4]/[x]","headers":[]}
+  {"type":"sse","name":"19","url":"https://a!$&*+,;=~b/%zz","headers":[]}
+  {"type":"sse","name":"20","url":"https://ab:0xFFFF?[","headers":[]}
+  {"type":"sse","name":"23","url":"https://[1:2:3:4:5:6:7:8]//","headers":[]}
+  {"type":"sse","name":"26","url":"https://1.2.3.4.?[","headers":[]}
+  {"type":"sse","name":"27","url":"https://07#f","headers":[]}
+  {"type":"sse","name":"30","url":"https://..:80 \\a","headers":[]}
+  {"type":"sse","name":"31","url":"http://..:+80/a?b#c#d","headers":[]}
+  {"type":"sse","name":"34","url":"https://0.256/a?b#c#d","headers":[]}
+  {"type":"sse","name":"35","url":"https://😀:+80?[","headers":[]}
+  {"type":"sse","name":"36","url":"https://.0.a..:65535/[x]","headers":[]}
+  {"type":"sse","name":"37","url":"https://0x.1/[x]","headers":[]}
+  {"type":"sse","name":"40","url":"http://a{b}:0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000050/a b","headers":[]}
+  {"type":"sse","name":"42","url":"https://MCP.Invalid#[","headers":[]}
+  {"type":"sse","name":"43","url":"http://0x#f","headers":[]}
+  {"type":"sse","name":"45","url":"https://1.%31.a:0","headers":[]}
+  {"type":"sse","name":"49","url":"http://a%c3%a9\\a","headers":[]}
+  "\"mcpServers.0.url\": invalid url; the server is ignored"
+  "\"mcpServers.1.url\": invalid url; the server is ignored"
+  "\"mcpServers.2.url\": invalid url; the server is ignored"
+  "\"mcpServers.3.url\": invalid url; the server is ignored"
+  "\"mcpServers.4.url\": invalid url; the server is ignored"
+  "\"mcpServers.5.url\": invalid url; the server is ignored"
+  "\"mcpServers.6.url\": invalid url; the server is ignored"
+  "\"mcpServers.8.url\": invalid url; the server is ignored"
+  "\"mcpServers.9.url\": invalid url; the server is ignored"
+  "\"mcpServers.10.url\": invalid url; the server is ignored"
+  "\"mcpServers.11.url\": invalid url; the server is ignored"
+  "\"mcpServers.14.url\": invalid url; the server is ignored"
+  "\"mcpServers.15.url\": invalid url; the server is ignored"
+  "\"mcpServers.16.url\": invalid url; the server is ignored"
+  "\"mcpServers.17.url\": invalid url; the server is ignored"
+  "\"mcpServers.21.url\": invalid url; the server is ignored"
+  "\"mcpServers.22.url\": invalid url; the server is ignored"
+  "\"mcpServers.24.url\": invalid url; the server is ignored"
+  "\"mcpServers.25.url\": invalid url; the server is ignored"
+  "\"mcpServers.28.url\": invalid url; the server is ignored"
+  "\"mcpServers.29.url\": invalid url; the server is ignored"
+  "\"mcpServers.32.url\": invalid url; the server is ignored"
+  "\"mcpServers.33.url\": invalid url; the server is ignored"
+  "\"mcpServers.38.url\": invalid url; the server is ignored"
+  "\"mcpServers.39.url\": invalid url; the server is ignored"
+  "\"mcpServers.41.url\": invalid url; the server is ignored"
+  "\"mcpServers.44.url\": invalid url; the server is ignored"
+  "\"mcpServers.46.url\": invalid url; the server is ignored"
+  "\"mcpServers.47.url\": invalid url; the server is ignored"
+  "\"mcpServers.48.url\": invalid url; the server is ignored"

@@ -1,0 +1,24 @@
+{"paths":"see ~/one.png, '~/two shots.jpeg' and file://localhost/dir/%E7%95%8C.gif!","home":"/shots"}
+{"before":"one [Image #9] two","after":"one [Image #9 two","ids":[1]}
+{"paths":"show ~/img.png /abc.jpg.","home":"/tmp/test home"}
+{"bytes":"524946460102030457454250aa"}
+{"at":["see","this"],"id":12}
+{"parts":["see ","[Image #1] [Image #1] [Image #9]\n","next"],"ids":[1,2]}
+{"paths":"/none.png /two.JPG /none.gif /three.WeBp."}
+{"parts":["👩‍💻 [Image #","2] [Image #","1] and [Image #2]"],"ids":[1,2]}
+{"paths":"file:///a%zz%20b.png file:///a%2Fb.jpg file:///%FF.gif /bad.png.zip"}
+{"paths":"'/shots/Screenshot 2026-12-25 at 9.02.03 AM.png'"}
+{"paths":"~/one.png /no.txt /none.jpg /two.png.","home":"/shots"}
+{"paths":"👩‍👩‍👧‍👦\"$HOME/a\rb.png\".  '~/shot.jpeg"}
+{"paths":"file:///a%2520b.png /a.gif\\. /b.JpEG?!"}
+{"bytes":"ffd8ff00"}
+{"before":"go ","after":"go ~/x.png"}
+{"before":"one [Image #1] two","after":"one [Image #1 two","ids":[1]}
+{"paths":"'file://localhost/a b.PNG\". \"(/a\\\"?!"}
+{"parts":["","日本","﻿"],"ids":[1,2]}
+{"at":["界"," next"],"id":3}
+{"paths":"'/none.gif',  ($HOME/a.txt)"}
+{"bytes":""}
+{"bytes":"474946383961"}
+{"at":["é",""],"id":9}
+{"before":"aa","after":"a","ids":[1]}

@@ -1,0 +1,68 @@
+/// The shots of CHD-685's bash mode, and the shell they have: it plays what commands.jsonl says of a command. No test starts one.
+namespace chord.ui
+
+/// What a command says and when, by the test's clock.
+struct Shell {
+    commands: Map<str, str> = Map.new()
+    /// The one that runs, and what is left of it.
+    proc: u64 = 0
+    left: Vec<(u64, chord.host.FromIo)> = []
+}
+
+fn Shell.due(s: Shell) -> Option<u64> { if s.left.is_empty() { .None } else { .Some(s.left[0].0) } }
+
+/// Plays the shell as far as it goes now; whether it did anything.
+fn Shot.shells(mut s: Shot) -> bool {
+    for (proc, command) in std.mem.replace(mut s.h.ran, []) {
+        s.shell.proc = proc
+        s.shell.left = s.shell.says(proc, command, s.h.ms)
+        return true
+    }
+    for proc in std.mem.replace(mut s.h.stopped, []) {
+        if proc != s.shell.proc {
+            // Told to end, the agent does.
+            if s.saved.is_none() { continue }
+            let _ = s.h.hears([.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+            return true
+        }
+        s.shell.left = []
+        s.shell.proc = 0
+        let _ = s.h.hears([.Ran { proc, code: .None, is_stopped: true }])
+        return true
+    }
+    if s.shell.left.is_empty() || s.shell.left[0].0 > s.h.ms { return false }
+    let (_, told) = s.shell.left.remove(0) catch { NotFound { .. } => return false }
+    let _ = s.h.hears([told])
+    true
+}
+
+priv fn Shell.says(s: Shell, proc: u64, command: str, now: u64) -> Vec<(u64, chord.host.FromIo)> {
+    let line = s.commands.lookup(command) ?? ""
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return [(now, .Printed { proc, is_error: true, text: "no such command in commands.jsonl" })] }
+    let out: Vec<(u64, chord.host.FromIo)> = []
+    let .Some(events) = doc.root().get("events") else { return out }
+    for i in 0..events.len() {
+        let .Some(e) = events.at(i) else { continue }
+        let at = now + (if e.get("ms") is .Some(ms) { ms.as_u64() ?? 0 } else { 0 })
+        if e.get("end") is .Some(code) { out.push((at, .Ran { proc, code: .Some((code.as_i64() ?? 0).to_i32()), is_stopped: false })) } else {
+            let is_error = e.get("err").is_some()
+            out.push((at, .Printed { proc, is_error, text: text_at(e, if is_error { "err" } else { "out" }) }))
+        }
+    }
+    out
+}
+
+/// A prompt without the commands that go before it, which this group's agent passes over.
+fn without_commands(text: str) -> str {
+    let from: u64 = 0
+    for end in ["</bash-stderr>\n\n", "</bash-status>\n\n"] { while true { from = (text.find_from(end, from) catch { NotFound { .. } => break }) + end.len() } }
+    text[from..].clone()
+}
+
+test "shots: bash mode, its commands and what comes of them are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("bash", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: bash mode is the same in the other half of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("bash", { _ => true }, 1, 2)?) == "" }
+}

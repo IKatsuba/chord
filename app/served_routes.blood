@@ -1,0 +1,323 @@
+/// What a client of `chord acp` hears of the agents that main has open: each is a subagent of main's session under an id of chord's, with its state, its
+/// prompts and its updates. Their tasks are told as main's are. docs/design/CHD-694.md, D2 and D3.
+namespace chord.app
+
+/// One of them. All is known also where the client takes no subagents and hears nothing.
+struct Route {
+    key: u64
+    /// The number of the session it has now.
+    session: u64
+    /// `SESSION/ID`, which stays when it is cleared. The agent has no id of its own before it is up.
+    upstream: chord.client.Upstream
+    is_up: bool = false
+    /// What it said before that.
+    held: Vec<Word> = []
+    turns: chord.client.Turns = chord.client.Turns.new()
+    /// Its tasks that run.
+    tasks: Vec<str> = []
+    /// What it is known to wait for by now: the number, and whether it is a permission of its own. Those are not seen any more once its turn is called off.
+    asks: Vec<(u64, bool)> = []
+    is_cancelling: bool = false
+    /// What it is called, and what main opened, also when it is closed by now.
+    name: str = ""
+    child: Option<chord.roster.Child> = .None
+    /// How its last turn ended.
+    stop: Option<str> = .None
+    is_gone: bool = false
+    /// Why it did not start.
+    failed: Option<str> = .None
+    /// What was last said of it: all but its abilities, in JSON.
+    told: Vec<(str, str)> = []
+    said: Vec<(str, str)> = []
+}
+
+/// An update of its, or with `wait` a request, or with `monitors` those that run and those that ended.
+struct Word { update: str, subagent: str = "", wait: Option<u64> = .None, monitors: Option<(Vec<str>, Vec<str>)> = .None }
+
+/// Where the route of this session is: its entry, and its place there.
+fn Server.route_of(s: Server, session: u64) -> Option<(u64, u64)> {
+    for i in 0..s.entries.len() { for k in 0..s.entries[i].routes.len() { if s.entries[i].routes[k].session == session { return .Some((i, k)) } } }
+    .None
+}
+
+/// Looks which agents main has open by now. A new one is told of at once, one that has a new session as if it were new, and of one that is closed the last word.
+fn Server.meet(mut s: Server, now: chord.session.Now) {
+    for i in 0..s.entries.len() {
+        if s.entries[i].is_parted || s.entries[i].upstream.is_none() { continue }
+        let open = s.entries[i].app.open_beside_main()
+        if open.is_empty() && s.entries[i].routes.is_empty() { continue }
+        let over: Vec<Route> = []
+        for each in std.mem.replace(mut s.entries[i].routes, []) { if open.any({ one => one.0 == each.key }) { s.entries[i].routes.push(each.clone()) } else { over.push(each.clone()) } }
+        for each in members_first(over) { s.end(i, each, now) }
+        for (key, id, session) in open {
+            let upstream = chord.client.Upstream.beside("", "${s.clients(i)}/$id")
+            let at: Option<u64> = .None
+            for k in 0..s.entries[i].routes.len() { if s.entries[i].routes[k].key == key { at = .Some(k) } }
+            if at is .Some(k) {
+                if s.entries[i].routes[k].session == session { continue }
+                s.hear_last_monitors(i, k, now)
+                s.entries[i].routes[k] = Route { key, session, upstream: move upstream, told: s.entries[i].routes[k].told.clone(), said: s.entries[i].routes[k].said.clone() }
+                s.report(i, k)
+            } else {
+                s.entries[i].routes.push(Route { key, session, upstream: move upstream })
+                s.report(i, s.entries[i].routes.len() - 1)
+            }
+        }
+    }
+    for each in mut s.entries { each.app.parted = [] }
+}
+
+/// In the order they closed: the members of a lead ahead of it.
+priv fn members_first(all: Vec<Route>) -> Vec<Route> {
+    let out: Vec<Route> = []
+    for each in all {
+        let .Some(child) = each.child else { out.push(each.clone()); continue }
+        if child.lead is .Some(lead) { if all.any({ one => if one.child is .Some(its) { its.id == lead } else { false } }) { continue } }
+        for one in all { if one.child is .Some(its) { if its.lead == .Some(child.id.clone()) { out.push(one.clone()) } } }
+        out.push(each.clone())
+    }
+    out
+}
+
+/// It is cleared: the monitors of the session that goes are the last that is heard of that.
+priv fn Server.hear_last_monitors(mut s: Server, i: u64, k: u64, now: chord.session.Now) {
+    if !s.entries[i].routes[k].is_up { return }
+    for each in std.mem.replace(mut s.entries[i].app.news, []) {
+        if each.session == s.entries[i].routes[k].session { if each.news is .Up { up: .Watched { running, ended } } { s.pass(i, k, Word { update: "", monitors: .Some((running.clone(), ended.clone())) }, now) } } else { s.entries[i].app.news.push(each.clone()) }
+    }
+}
+
+/// One was closed. What was still to be told of it goes ahead of that.
+priv fn Server.end(mut s: Server, i: u64, route: Route, now: chord.session.Now) {
+    s.entries[i].routes.push(route.clone())
+    let k = s.entries[i].routes.len() - 1
+    for each in std.mem.replace(mut s.entries[i].app.news, []) { if each.session == route.session { s.heard_beside(i, k, each, now) } else { s.entries[i].app.news.push(each.clone()) } }
+    let last = s.entries[i].routes.pop() catch { std.NotFound { .. } => return }
+    s.tell_closed(i, last)
+}
+
+/// The agent beside main that the client names so, open and with its process there.
+priv fn Server.route_named(s: Server, id: str) -> Option<(u64, u64)> {
+    for i in 0..s.entries.len() { for k in 0..s.entries[i].routes.len() { if s.entries[i].routes[k].upstream.clients == id && !s.entries[i].routes[k].is_gone { return .Some((i, k)) } } }
+    .None
+}
+
+priv fn unready(name: str, what: str) -> chord.acp.Fault { chord.acp.Fault { code: INTERNAL, message: "$name is $what; send once its subagent_update says idle" } }
+
+/// `_chord/agents/send`: words of the person's for an agent beside main, a turn of their own there, and never into one that runs. Nothing is held for one that
+/// is not up.
+fn Server.send_beside(mut s: Server, ask: u64, id: str, p: std.json.DocNode, now: chord.session.Now) {
+    let .Some((i, k)) = s.route_named(id) else { return s.refuse(ask, not_found(id)) }
+    let route = s.entries[i].routes[k].clone()
+    if route.failed.is_some() { return s.refuse(ask, not_found(id)) }
+    if s.entries[i].app.is_clearing(route.key) { return s.refuse(ask, unready(route.name, "being cleared")) }
+    if !route.is_up { return s.refuse(ask, unready(route.name, "starting")) }
+    let (agent, images, resources) = if s.entries[i].app.session(route.session) is .Some(its) { (its.spec.agent.clone(), its.takes_images, its.takes_resources) } else { return s.refuse(ask, not_found(id)) }
+    let .Some(read) = s.read_blocks(ask, p, agent, images, resources) else { return }
+    let is_idle = route.told.any({ each => each.0 == "state" && each.1.starts_with("{\"state\":\"idle\"") })
+    let _ = s.entries[i].app.want(route.session, .Send { prompt: chord.session.Prompt { text: read.text.clone(), parts: read.parts.clone() } }, now)
+    s.follow(now)
+    s.answer(ask, "{\"delivery\":\"${if is_idle { "sent" } else { "queued" }}\"}")
+}
+
+/// `_chord/agents/close`: an agent beside main closes as by the person in the window, and a task is stopped with nobody named for it.
+fn Server.close_by_client(mut s: Server, ask: u64, id: str, now: chord.session.Now) {
+    for i in 0..s.entries.len() {
+        for (session, upstream) in s.askers(i) {
+            let .Some(its) = upstream.child(id) else { continue }
+            let .Some((name, ran)) = s.entries[i].app.close_task_of(session, its, now) else { continue }
+            s.follow(now)
+            let said = chord.json.encoded(name)
+            return s.answer(ask, if ran { "{\"closed\":[$said]}" } else { "{\"closed\":[],\"ended\":[$said]}" })
+        }
+    }
+    let .Some((i, k)) = s.route_named(id) else { return s.refuse(ask, not_found(id)) }
+    let route = s.entries[i].routes[k].clone()
+    s.entries[i].app.close_by_person(route.key, now)
+    s.follow(now)
+    s.answer(ask, "{\"closed\":[${chord.json.encoded(route.name)}]}")
+}
+
+/// `_chord/monitors/stop`: a monitor of main's or of an agent beside it stops as by that agent itself, which is told nothing.
+fn Server.stop_watched(mut s: Server, ask: u64, id: str, monitor: str, now: chord.session.Now) {
+    let (i, session) = if s.named(id) is .Some(i) { (i, s.entries[i].session) } else if s.route_named(id) is .Some((i, k)) { (i, s.entries[i].routes[k].session) } else { return s.refuse(ask, not_found(id)) }
+    let value = s.entries[i].app.stop_watch_of(session, monitor, now)
+    s.follow(now)
+    if value is .Refused { why } { return s.refuse(ask, chord.acp.Fault { code: NOT_FOUND, message: why.clone() }) }
+    s.answer(ask, value.json())
+}
+
+fn Server.tell_monitors(mut s: Server, session: str, running: Vec<str>, ended: Vec<str>) {
+    s.tell("_chord/monitors/changed", "{\"sessionId\":${chord.json.encoded(session)},\"running\":[${std.text.join(running, ",")}],\"ended\":[${std.text.join(ended, ",")}]}")
+}
+
+/// The sessions of an entry whose agents may have subagents and tasks, main's first.
+priv fn Server.askers(s: Server, i: u64) -> Vec<(u64, chord.client.Upstream)> {
+    let out: Vec<(u64, chord.client.Upstream)> = []
+    if s.entries[i].upstream is .Some(main) { out.push((s.entries[i].session, main.clone())) }
+    for each in s.entries[i].routes { if each.is_up { out.push((each.session, each.upstream.clone())) } }
+    out
+}
+
+/// Main goes, and the others with it: the client hears nothing of them after this.
+fn Server.part(mut s: Server, i: u64) {
+    s.entries[i].is_parted = true
+    for each in std.mem.replace(mut s.entries[i].routes, []) { s.tell_closed(i, each) }
+}
+
+/// Something has just happened in the session of one.
+fn Server.heard_beside(mut s: Server, i: u64, k: u64, heard: Heard, now: chord.session.Now) {
+    if heard.is_ahead {
+        s.entries[i].routes[k].tasks = []
+        return s.report(i, k)
+    }
+    match heard.news {
+        .Ready => {
+            let own = if s.entries[i].app.session(s.entries[i].routes[k].session) is .Some(its) { its.id.clone() } else { return }
+            s.entries[i].routes[k].upstream = chord.client.Upstream.beside(own, s.entries[i].routes[k].upstream.clients)
+            s.entries[i].routes[k].is_up = true
+            s.report(i, k)
+            for each in std.mem.replace(mut s.entries[i].routes[k].held, []) { s.pass(i, k, each, now) }
+        },
+        .Failed { why, .. } => s.entries[i].routes[k].failed = .Some(why.clone()),
+        .Gone { .. } => s.entries[i].routes[k].is_gone = true,
+        .Relayed { update, subagent } => {
+            if subagent.is_empty() { s.entries[i].routes[k].count_tasks(update) }
+            s.pass(i, k, Word { update: update.clone(), subagent: subagent.clone() }, now)
+        },
+        .Up { up: .Prompted { turn, text, is_into, from } } => {
+            s.entries[i].routes[k].stop = .None
+            let _ = s.entries[i].routes[k].turns.take(.Prompted { turn: turn.clone(), text: text.clone(), into: is_into })
+            s.pass(i, k, Word { update: chord.client.message(text, from) }, now)
+        },
+        .Up { up: .ByAgent { turn } } => { let _ = s.entries[i].routes[k].turns.take(.ByAgent { turn: turn.clone() }) },
+        .Up { up: .Settled { wait } } => {
+            let session = s.entries[i].routes[k].session
+            s.entries[i].routes[k].has_heard(wait)
+            for each in std.mem.replace(mut s.entries[i].asks_beside, []) { if each.session == session && each.out.wait == wait { s.withdraw(each.out.call) } else { s.entries[i].asks_beside.push(each.clone()) } }
+        },
+        .Up { up: .Followed { params } } => s.tell("elicitation/complete", params),
+        .Up { up: .Watched { running, ended } } => s.pass(i, k, Word { update: "", monitors: .Some((running.clone(), ended.clone())) }, now),
+        .Up { up: .Cancelled { .. } } => s.entries[i].routes[k].is_cancelling = true,
+        .TurnOver { turn, end, .. } => {
+            s.entries[i].routes[k].is_cancelling = false
+            let _ = s.entries[i].routes[k].turns.take(.Ended { turn: turn.clone() })
+            if end is .Stopped { reason } { s.entries[i].routes[k].stop = .Some(reason.clone()) }
+        },
+        .Asked { wait } => {
+            let shown: Vec<(u64, bool)> = []
+            if s.entries[i].app.session(s.entries[i].routes[k].session) is .Some(its) { shown = [(wait, w.is_permission() && w.task.is_empty()) for w in its.waits if w.id == wait && w.is_shown] }
+            for each in shown { s.entries[i].routes[k].asks.push(each) }
+            s.pass(i, k, Word { update: "", wait: .Some(wait) }, now)
+        },
+        // What else chord says of it, a warning too, goes to nobody, as in the Dart app.
+        _ => {},
+    }
+    s.report(i, k)
+}
+
+/// `session/cancel` of one of the agents that belong to a session of the client's: one beside main stops its turn and stays open, a task ends as the person's `x`
+/// ends it, and a subagent of an agent's own is stopped by that agent. Whether there was one by this id.
+fn Server.cancel_in(mut s: Server, i: u64, id: str, now: chord.session.Now) -> bool {
+    for each in s.entries[i].routes.clone() {
+        if each.upstream.clients == id {
+            let _ = s.entries[i].app.want(each.session, .Interrupt, now)
+            return true
+        }
+    }
+    for (session, upstream) in s.askers(i) {
+        let .Some(its) = upstream.child(id) else { continue }
+        if !s.entries[i].app.stop_task_of(session, its, now) { let _ = s.entries[i].app.want(session, .StopSubagent { id: its.clone() }, now) }
+        return true
+    }
+    false
+}
+
+/// It waits for no answer to this any more.
+fn Route.has_heard(mut r: Route, wait: u64) { r.asks.retain { each => each.0 != wait } }
+
+/// The tasks of an agent that run, by what is told of each.
+priv fn Route.count_tasks(mut r: Route, update: str) {
+    if !update.contains("\"subagent_update\"") { return }
+    let doc = chord.json.read(update) catch { std.json.Bad { .. } => return }
+    let id = word(doc.root(), "sessionId")
+    if chord.transcript.is_task_update(doc.root()) {
+        if !r.tasks.contains(id) { r.tasks.push(id) }
+    } else if doc.root().get("state").is_some() { r.tasks.retain { each => each != id } }
+}
+
+/// An update or a request of one, once it is up.
+priv fn Server.pass(mut s: Server, i: u64, k: u64, what: Word, now: chord.session.Now) {
+    if !s.entries[i].routes[k].is_up { return s.entries[i].routes[k].held.push(what.clone()) }
+    if what.wait is .Some(wait) { return s.ask(i, wait, now, .Some(k)) }
+    if what.monitors is .Some((running, ended)) { return s.tell_monitors(s.entries[i].routes[k].upstream.clients, running, ended) }
+    let doc = chord.json.read(what.update) catch { std.json.Bad { .. } => return }
+    let upstream = s.entries[i].routes[k].upstream.clone()
+    let params = upstream.mapped(s.takes, doc.root(), what.subagent)
+    s.entries[i].routes[k].upstream = move upstream
+    if params is .Some(its) { s.tell("session/update", its) }
+}
+
+/// Says how one stands, where that is not what the client last heard.
+fn Server.report(mut s: Server, i: u64, k: u64) {
+    if s.entries[i].app.child_at(s.entries[i].routes[k].key) is .Some((name, child)) {
+        s.entries[i].routes[k].name = move name
+        s.entries[i].routes[k].child = .Some(move child)
+    }
+    let route = s.entries[i].routes[k].clone()
+    let .Some(child) = route.child else { return }
+    let name = route.name.clone()
+    let .Some(offer) = s.entries[i].app.offer_of(route.session) else { return }
+    let is_asking = route.asks.any({ each => !each.1 || !route.is_cancelling })
+    let state = if route.is_gone { "{\"state\":\"unknown\"}" } else if is_asking { "{\"state\":\"requires_action\"}" } else if !(route.turns.state(false) is .Idle) || !route.tasks.is_empty() { "{\"state\":\"running\"}" } else {
+        "{\"state\":\"idle\"${if route.stop is .Some(reason) { ",\"stopReason\":${chord.json.encoded(reason)}" } else { "" }}}"
+    }
+    let model = child.model.clone()
+    let effort: Option<str> = .None
+    let mode = child.mode.clone()
+    if offer.models() is .Some(models) { if models.current is .Some(id) { model = .Some(id.clone()) } }
+    if offer.efforts() is .Some(efforts) { effort = .Some(efforts.current.clone()) }
+    if ((try offer.mode()).ok() ?? .None) is .Some(its_mode) { mode = .Some(its_mode.clone()) }
+    let said: Vec<(str, str)> = [("runtime", chord.json.encoded(child.runtime))]
+    for (key, value) in [("model", move model), ("effort", move effort), ("mode", move mode)] { if value is .Some(id) { said.push((key.clone(), chord.json.encoded(id))) } }
+    if child.team is .Some(team) { said.push(("team", chord.json.encoded(team))) }
+    if route.is_gone { said.push(("gone", "\"exited\"")) }
+    if route.failed is .Some(why) { said.push(("failed", chord.json.encoded(why))) }
+    let told: Vec<(str, str)> = [("sessionUpdate", "\"subagent_update\""), ("sessionId", chord.json.encoded(route.upstream.clients)), ("title", chord.json.encoded(name)), ("state", state)]
+    if told == route.told && said == route.said { return }
+    s.tell_agent(i, told, said, false)
+    s.entries[i].routes[k].told = move told
+    s.entries[i].routes[k].said = move said
+}
+
+/// The last word of one: how it stood, and that it is closed.
+priv fn Server.tell_closed(mut s: Server, i: u64, route: Route) {
+    let said = route.said.clone()
+    said.push(("closed", "true"))
+    s.tell_agent(i, route.told, said, true)
+}
+
+priv fn Server.tell_agent(mut s: Server, i: u64, told: Vec<(str, str)>, said: Vec<(str, str)>, is_closed: bool) {
+    if !s.takes.subagents { return }
+    let fields = told.clone()
+    if !is_closed { fields.push(("capabilities", "{\"cancel\":{}}")) }
+    fields.push(("_meta", "{\"chord/agent\":${chord.json.with_members(.None, said)}}"))
+    s.tell("session/update", "{\"sessionId\":${chord.json.encoded(s.clients(i))},\"update\":${chord.json.with_members(.None, fields)}}")
+}
+
+/// dimcode's notice is due too where an agent beside main or a task is at risk.
+fn Server.look_beside(mut s: Server, now: chord.session.Now) {
+    for i in 0..s.entries.len() { if !s.entries[i].is_noticed && !s.entries[i].is_parted && s.entries[i].upstream.is_some() && s.entries[i].app.is_risky_beside() { s.notice(i, now) } }
+}
+
+/// The agents that main has open, by key, chord's own id and the number of the session each has now.
+priv fn App.open_beside_main(a: App) -> Vec<(u64, str, u64)> {
+    let out: Vec<(u64, str, u64)> = []
+    for each in a.teller.roster.agents { if !each.is_closed { if each.child is .Some(child) { if a.session_at(each.key) is .Some(session) { out.push((each.key, child.id.clone(), session)) } } } }
+    out
+}
+
+priv fn App.is_risky_beside(a: App) -> bool {
+    for i in 1..a.sessions.len() { if (a.owners[i].key != 0 || a.task_of(a.sessions[i].number).is_some()) && a.sessions[i].up_at.is_some() && chord.notices.is_at_risk(a.sessions[i].spec.agent, a.sessions[i].offer) { return true } }
+    false
+}

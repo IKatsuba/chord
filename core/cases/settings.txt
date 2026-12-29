@@ -1,0 +1,443 @@
+case 1
+chord: /root/config/chord/settings.json: not valid JSON (Unterminated string); the file is ignored
+  json "not valid JSON (Unterminated string); the file is ignored"
+chord: /root/work/.chord/settings.json: "agents": invalid input: expected record, received number, ignored
+  json "\"agents\": invalid input: expected record, received number, ignored"
+chord: /root/work/.chord/settings.json: unknown key "teamSelection.prefer.extra", ignored
+  json "unknown key \"teamSelection.prefer.extra\", ignored"
+chord: /root/work/.chord/settings.json: "offeredAgents": expected a list of one or more agent names, ignored
+  json "\"offeredAgents\": expected a list of one or more agent names, ignored"
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 2
+chord: /root/config/chord/settings.json: "agents.codex.permissionMode": invalid input: expected string, received boolean, ignored
+  json "\"agents.codex.permissionMode\": invalid input: expected string, received boolean, ignored"
+chord: /root/config/chord/settings.json: "theme": invalid option: expected one of "auto"|"dark"|"light"|"dark-daltonized"|"light-daltonized"|"dark-ansi"|"light-ansi", ignored
+  json "\"theme\": invalid option: expected one of \"auto\"|\"dark\"|\"light\"|\"dark-daltonized\"|\"light-daltonized\"|\"dark-ansi\"|\"light-ansi\", ignored"
+chord: /root/config/chord/settings.json: "copyOnSelect": invalid input: expected boolean, received array, ignored
+  json "\"copyOnSelect\": invalid input: expected boolean, received array, ignored"
+chord: /root/work/.chord/settings.json: "teamSelection.intent": invalid option: expected one of "balanced"|"prefer"|"economy"|"fixed", ignored
+  json "\"teamSelection.intent\": invalid option: expected one of \"balanced\"|\"prefer\"|\"economy\"|\"fixed\", ignored"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.agents": item 1 ([1,[2,{}]]), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.agents\": item 1 ([1,[2,{}]]), invalid input: expected string, received array, left out"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.agents": item 2 (""), too small: expected string to have >=1 characters, left out
+  json "\"teamSelection.constraints.agents\": item 2 (\"\"), too small: expected string to have >=1 characters, left out"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.agents": no item left; the list now allows no agent
+  json "\"teamSelection.constraints.agents\": no item left; the list now allows no agent"
+chord: /root/work/.chord/settings.json: "editorMode": invalid option: expected one of "normal"|"vim", ignored
+  json "\"editorMode\": invalid option: expected one of \"normal\"|\"vim\", ignored"
+  agents  argv a| - claude - -
+  agents a.b - - - - -
+  agents codex - - - - -
+  allow agents 
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 3
+chord: /root/work/.chord/settings.json: "agents.codex.command": expected a string, got an empty list · codex will not start
+  json "\"agents.codex.command\": expected a string, got an empty list · codex will not start"
+  agents codex line mine --acp - - - -
+  refused codex
+  start claude - - - -
+  start codex - - - -
+  codex not started: agents.codex.command in .chord/settings.json: expected a string, got an empty list
+  start codex line c m from --model e from --effort -
+case 4
+chord: /root/config/chord/settings.json: "preferredNotifChannel": invalid option: expected one of "auto"|"bell"|"osc9"|"osc777"|"off", ignored
+  json "\"preferredNotifChannel\": invalid option: expected one of \"auto\"|\"bell\"|\"osc9\"|\"osc777\"|\"off\", ignored"
+chord: /root/work/.chord/settings.json: "mouse" is read only from ~/config/chord/settings.json, ignored
+  json "\"mouse\" is read only from ~/config/chord/settings.json, ignored"
+  notif off
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 5
+chord: /root/config/chord/settings.json: "teamSelection.intent": invalid option: expected one of "balanced"|"prefer"|"economy"|"fixed", ignored
+  json "\"teamSelection.intent\": invalid option: expected one of \"balanced\"|\"prefer\"|\"economy\"|\"fixed\", ignored"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.modes.b": item 1 ("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀�…), too big: expected string to have <=128 characters, left out
+  json "\"teamSelection.constraints.modes.b\": item 1 (\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\ud83d…), too big: expected string to have <=128 characters, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.modes.b": no item left; the list now allows no mode for b
+  json "\"teamSelection.constraints.modes.b\": no item left; the list now allows no mode for b"
+chord: /root/config/chord/settings.json: unknown key "teamSelection.constraints.extra", ignored
+  json "unknown key \"teamSelection.constraints.extra\", ignored"
+chord: /root/config/chord/settings.json: unknown key "teamSelection.extra", ignored
+  json "unknown key \"teamSelection.extra\", ignored"
+chord: /root/work/.chord/settings.json: "agents.a.b.mcpServers": invalid input: expected boolean, received object, ignored
+  json "\"agents.a.b.mcpServers\": invalid input: expected boolean, received object, ignored"
+chord: /root/work/.chord/settings.json: unknown key "agents.a.b.extra", ignored
+  json "unknown key \"agents.a.b.extra\", ignored"
+  agents a.b - - - - -
+  allow modes b 
+  copy true
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 6
+chord: /root/work/.chord/settings.json: "agents.�.command": expected a string, got a number · � will not start
+  json "\"agents.\ud801.command\": expected a string, got a number · \ud801 will not start"
+  agent �
+  agents � line other m - - -
+  agents � - - - - -
+  refused �
+  start � - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 7
+chord: /root/config/chord/settings.json: "agents.codex.command": expected a string, got a list whose program is empty · codex will not start
+  json "\"agents.codex.command\": expected a string, got a list whose program is empty · codex will not start"
+  agents codex line codex - - - -
+  start claude - - - -
+  start codex line codex - - -
+  start codex line c m from --model e from --effort -
+case 8
+chord: /root/config/chord/settings.json: "agents.codex.command": expected a string, got a number · codex will not start
+  json "\"agents.codex.command\": expected a string, got a number · codex will not start"
+chord: /root/config/chord/settings.json: "agents.zed.command": expected a string, got null · zed will not start
+  json "\"agents.zed.command\": expected a string, got null · zed will not start"
+chord: /root/work/.chord/settings.json: "agents.zed.command": expected a string, got an object · zed will not start
+  json "\"agents.zed.command\": expected a string, got an object · zed will not start"
+chord: /root/work/.chord/settings.json: "agents.claude.command": expected a string, got a list with something not a string · claude will not start
+  json "\"agents.claude.command\": expected a string, got a list with something not a string · claude will not start"
+  agents codex - m - - -
+  agents zed - - - - -
+  agents claude - - - - -
+  refused codex|zed|claude
+  start claude - - - -
+  claude not started: agents.claude.command in .chord/settings.json: expected a string, got a list with something not a string
+  start codex - m from /root/work/.chord/settings.json - -
+  codex not started: agents.codex.command in ~/config/chord/settings.json: expected a string, got a number
+  start codex line c m from --model e from --effort -
+case 9
+chord: /root/config/chord/settings.json: "teamSelection.constraints.models.é": item 2 (1), invalid input: expected string, received number, left out
+  json "\"teamSelection.constraints.models.é\": item 2 (1), invalid input: expected string, received number, left out"
+  allow models é m
+  allow models z 
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 10
+chord: /root/work/.chord/settings.json: not valid JSON (Unexpected end of input); the file is ignored
+  json "not valid JSON (Unexpected end of input); the file is ignored"
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 11
+chord: /root/config/chord/settings.json: "agents.codex.command": expected a string, got an empty list · codex will not start
+  json "\"agents.codex.command\": expected a string, got an empty list · codex will not start"
+chord: /root/config/chord/settings.json: "agents.claude.model": invalid input: expected string, received array, ignored
+  json "\"agents.claude.model\": invalid input: expected string, received array, ignored"
+chord: /root/config/chord/settings.json: "editorMode": invalid option: expected one of "normal"|"vim", ignored
+  json "\"editorMode\": invalid option: expected one of \"normal\"|\"vim\", ignored"
+chord: /root/work/.chord/settings.json: "agent": invalid input: expected string, received array, ignored
+  json "\"agent\": invalid input: expected string, received array, ignored"
+  agents codex - - - - true
+  agents  - - - - -
+  agents claude - - bell - -
+  agents a.b - - - - -
+  refused codex
+  start claude - - bell from /root/config/chord/settings.json -
+  start codex - - - -
+  codex not started: agents.codex.command in ~/config/chord/settings.json: expected a string, got an empty list
+  start codex line c m from --model e from --effort -
+case 12
+  agents codex - - -   -
+  start claude - - - -
+  start codex - - -   from /root/work/.chord/settings.json
+  start codex line c m from --model e from --effort   from /root/work/.chord/settings.json
+case 13
+chord: /root/config/chord/settings.json: "teamSelection.constraints.models.a": item 1 ([1,[2,{}]]), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.models.a\": item 1 ([1,[2,{}]]), invalid input: expected string, received array, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.models.a": no item left; the list now allows no model for a
+  json "\"teamSelection.constraints.models.a\": no item left; the list now allows no model for a"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.modes.a": item 1 (1.5), invalid input: expected string, received number, left out
+  json "\"teamSelection.constraints.modes.a\": item 1 (1.5), invalid input: expected string, received number, left out"
+  allow models a 
+  allow modes a aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 14
+  agents codex - - - x -
+  start claude - - - -
+  start codex - - - x from /root/work/.chord/settings.json
+  start codex line c m from --model e from --effort x from /root/work/.chord/settings.json
+case 15
+  agents codex - - - bell -
+  start claude - - - -
+  start codex - - - bell from /root/work/.chord/settings.json
+  start codex line c m from --model e from --effort bell from /root/work/.chord/settings.json
+case 16
+chord: /root/work/.chord/settings.json: "agents.claude.effort": invalid input: expected string, received number, ignored
+  json "\"agents.claude.effort\": invalid input: expected string, received number, ignored"
+chord: /root/work/.chord/settings.json: "agents.mine.command": expected a string, got a number · mine will not start
+  json "\"agents.mine.command\": expected a string, got a number · mine will not start"
+chord: /root/work/.chord/settings.json: "mouse": invalid input: expected boolean, received number, ignored
+  json "\"mouse\": invalid input: expected boolean, received number, ignored"
+  agents claude - - - é😀 true
+  agents codex line x - - - -
+  agents mine - - - a\nb -
+  refused mine
+  start claude - - - é😀 from /root/work/.chord/settings.json
+  start codex line x - - -
+  start codex line c m from --model e from --effort -
+case 17
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 1 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.agents\": item 1 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]), invalid input: expected string, received array, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": no item left; the list now allows no agent
+  json "\"teamSelection.constraints.agents\": no item left; the list now allows no agent"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.modes.a": item 2 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.modes.a\": item 2 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]), invalid input: expected string, received array, left out"
+  allow agents 
+  allow modes a ok
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 18
+chord: /root/config/chord/settings.json: unknown key "other", ignored
+  json "unknown key \"other\", ignored"
+chord: /root/work/.chord/settings.json: "teamSelection.intent": invalid option: expected one of "balanced"|"prefer"|"economy"|"fixed", ignored
+  json "\"teamSelection.intent\": invalid option: expected one of \"balanced\"|\"prefer\"|\"economy\"|\"fixed\", ignored"
+chord: /root/work/.chord/settings.json: unknown key "teamSelection.extra", ignored
+  json "unknown key \"teamSelection.extra\", ignored"
+  agent x
+  server a 1
+  start x - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 19
+chord: /root/config/chord/settings.json: "agents.codex.command": expected a string, got an object · codex will not start
+  json "\"agents.codex.command\": expected a string, got an object · codex will not start"
+  agents codex line é😀 - - - -
+  start claude - - - -
+  start codex line é😀 - - -
+  start codex line c m from --model e from --effort -
+case 20
+  agent a\nb
+  start a\nb - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 21
+chord: /root/work/.chord/settings.json: "theme": invalid option: expected one of "auto"|"dark"|"light"|"dark-daltonized"|"light-daltonized"|"dark-ansi"|"light-ansi", ignored
+  json "\"theme\": invalid option: expected one of \"auto\"|\"dark\"|\"light\"|\"dark-daltonized\"|\"light-daltonized\"|\"dark-ansi\"|\"light-ansi\", ignored"
+  offered a
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 22
+chord: /root/work/.chord/settings.json: "agents.codex.permissionMode": invalid input: expected string, received boolean, ignored
+  json "\"agents.codex.permissionMode\": invalid input: expected string, received boolean, ignored"
+  agents codex - - - é😀 -
+  start claude - - - -
+  start codex - - - é😀 from /root/config/chord/settings.json
+  start codex line c m from --model e from --effort é😀 from /root/config/chord/settings.json
+case 23
+chord: /root/config/chord/settings.json: "teamSelection.constraints.modes.": too small: expected string to have >=1 characters, ignored
+  json "\"teamSelection.constraints.modes.\": too small: expected string to have >=1 characters, ignored"
+  prefer agent codex
+  prefer model b
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 24
+chord: /root/work/.chord/settings.json: "agents.codex.command": expected a string, got a list whose program is empty · codex will not start
+  json "\"agents.codex.command\": expected a string, got a list whose program is empty · codex will not start"
+  agents codex argv a| - - - -
+  refused codex
+  start claude - - - -
+  start codex - - - -
+  codex not started: agents.codex.command in .chord/settings.json: expected a string, got a list whose program is empty
+  start codex line c m from --model e from --effort -
+case 25
+  agents codex - off - - -
+  start claude - - - -
+  start codex - off from /root/work/.chord/settings.json - -
+  start codex line c m from --model e from --effort -
+case 26
+  agents codex - é😀 - - -
+  start claude - - - -
+  start codex - é😀 from /root/work/.chord/settings.json - -
+  start codex line c m from --model e from --effort -
+case 27
+  agents codex - a\nb - - -
+  start claude - - - -
+  start codex - a\nb from /root/work/.chord/settings.json - -
+  start codex line c m from --model e from --effort -
+case 28
+  allow agents é
+  allow modes a ok|é
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 29
+chord: /root/config/chord/settings.json: "agent": invalid input: expected string, received array, ignored
+  json "\"agent\": invalid input: expected string, received array, ignored"
+  agent  
+  start   - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 30
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 1 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�…), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.agents\": item 1 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d…), invalid input: expected string, received array, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 2 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀…), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.agents\": item 2 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀…), invalid input: expected string, received array, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 3 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.agents\": item 3 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…), invalid input: expected string, received array, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": no item left; the list now allows no agent
+  json "\"teamSelection.constraints.agents\": no item left; the list now allows no agent"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.modes.�": item 1 (["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�…), invalid input: expected string, received array, left out
+  json "\"teamSelection.constraints.modes.\ud83d\": item 1 ([\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d…), invalid input: expected string, received array, left out"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.modes.�": no item left; the list now allows no mode for �
+  json "\"teamSelection.constraints.modes.\ud83d\": no item left; the list now allows no mode for \ud83d"
+  allow agents 
+  allow modes � 
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 31
+chord: /root/config/chord/settings.json: "offeredAgents": expected a list of one or more agent names, ignored
+  json "\"offeredAgents\": expected a list of one or more agent names, ignored"
+chord: /root/work/.chord/settings.json: unknown key "agents.claude.extra", ignored
+  json "unknown key \"agents.claude.extra\", ignored"
+chord: /root/work/.chord/settings.json: "preferredNotifChannel": invalid option: expected one of "auto"|"bell"|"osc9"|"osc777"|"off", ignored
+  json "\"preferredNotifChannel\": invalid option: expected one of \"auto\"|\"bell\"|\"osc9\"|\"osc777\"|\"off\", ignored"
+  agents claude line claude - - - -
+  server  {}
+  start claude line claude - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 32
+chord: /root/config/chord/settings.json: "agents.codex.model": invalid input: expected string, received number, ignored
+  json "\"agents.codex.model\": invalid input: expected string, received number, ignored"
+  agents codex - x - - -
+  start claude - - - -
+  start codex - x from /root/work/.chord/settings.json - -
+  start codex line c m from --model e from --effort -
+case 33
+chord: /root/config/chord/settings.json: "agents.codex.model": invalid input: expected string, received number, ignored
+  json "\"agents.codex.model\": invalid input: expected string, received number, ignored"
+  agents codex -   - - -
+  start claude - - - -
+  start codex -   from /root/work/.chord/settings.json - -
+  start codex line c m from --model e from --effort -
+case 34
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 2 (""), too small: expected string to have >=1 characters, left out
+  json "\"teamSelection.constraints.agents\": item 2 (\"\"), too small: expected string to have >=1 characters, left out"
+  allow agents a
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 35
+chord: /root/work/.chord/settings.json: "agents.codex.permissionMode": invalid input: expected string, received array, ignored
+  json "\"agents.codex.permissionMode\": invalid input: expected string, received array, ignored"
+  agents codex - - - off -
+  start claude - - - -
+  start codex - - - off from /root/config/chord/settings.json
+  start codex line c m from --model e from --effort off from /root/config/chord/settings.json
+case 36
+chord: /root/config/chord/settings.json: "agents.codex.permissionMode": invalid input: expected string, received boolean, ignored
+  json "\"agents.codex.permissionMode\": invalid input: expected string, received boolean, ignored"
+  agents codex - - - a\nb -
+  start claude - - - -
+  start codex - - - a\nb from /root/work/.chord/settings.json
+  start codex line c m from --model e from --effort a\nb from /root/work/.chord/settings.json
+case 37
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 1 ({"a":"\"","b":[null,true,false],"c":{"d"…), invalid input: expected string, received object, left out
+  json "\"teamSelection.constraints.agents\": item 1 ({\"a\":\"\\\"\",\"b\":[null,true,false],\"c\":{\"d\"…), invalid input: expected string, received object, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": no item left; the list now allows no agent
+  json "\"teamSelection.constraints.agents\": no item left; the list now allows no agent"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.modes.a": item 2 ({"a":"\"","b":[null,true,false],"c":{"d"…), invalid input: expected string, received object, left out
+  json "\"teamSelection.constraints.modes.a\": item 2 ({\"a\":\"\\\"\",\"b\":[null,true,false],\"c\":{\"d\"…), invalid input: expected string, received object, left out"
+  allow agents 
+  allow modes a ok
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 38
+  allow agents aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  allow modes a ok|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 39
+chord: /root/config/chord/settings.json: "agents.codex.command": expected a string, got a list with something not a string · codex will not start
+  json "\"agents.codex.command\": expected a string, got a list with something not a string · codex will not start"
+chord: /root/work/.chord/settings.json: "agents.codex.command": expected a string, got a boolean · codex will not start
+  json "\"agents.codex.command\": expected a string, got a boolean · codex will not start"
+  agents codex - - - - -
+  refused codex
+  start claude - - - -
+  start codex - - - -
+  codex not started: agents.codex.command in .chord/settings.json: expected a string, got a boolean
+  start codex line c m from --model e from --effort -
+case 40
+chord: /root/work/.chord/settings.json: "agents..command": expected a string, got a number ·  will not start
+  json "\"agents..command\": expected a string, got a number ·  will not start"
+chord: /root/work/.chord/settings.json: "agents..mcpServers": invalid input: expected boolean, received string, ignored
+  json "\"agents..mcpServers\": invalid input: expected boolean, received string, ignored"
+chord: /root/work/.chord/settings.json: "copyOnSelect": invalid input: expected boolean, received array, ignored
+  json "\"copyOnSelect\": invalid input: expected boolean, received array, ignored"
+  agents mine - - - bell -
+  agents  - - - - -
+  agents codex - - - - -
+  refused 
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 41
+  prefer agent x
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 42
+  prefer agent  
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 43
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": item 1 (null), invalid input: expected string, received null, left out
+  json "\"teamSelection.constraints.agents\": item 1 (null), invalid input: expected string, received null, left out"
+chord: /root/config/chord/settings.json: "teamSelection.constraints.agents": no item left; the list now allows no agent
+  json "\"teamSelection.constraints.agents\": no item left; the list now allows no agent"
+chord: /root/work/.chord/settings.json: "teamSelection.constraints.modes.a": item 2 (null), invalid input: expected string, received null, left out
+  json "\"teamSelection.constraints.modes.a\": item 2 (null), invalid input: expected string, received null, left out"
+  allow agents 
+  allow modes a ok
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 44
+  prefer agent a.b
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 45
+  prefer agent a\nb
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 46
+chord: /root/config/chord/settings.json: "agent": invalid input: expected string, received array, ignored
+  json "\"agent\": invalid input: expected string, received array, ignored"
+chord: /root/config/chord/settings.json: "agents.a.b.permissionMode": invalid input: expected string, received number, ignored
+  json "\"agents.a.b.permissionMode\": invalid input: expected string, received number, ignored"
+chord: /root/config/chord/settings.json: "agents..model": invalid input: expected string, received number, ignored
+  json "\"agents..model\": invalid input: expected string, received number, ignored"
+chord: /root/config/chord/settings.json: "agents..effort": invalid input: expected string, received number, ignored
+  json "\"agents..effort\": invalid input: expected string, received number, ignored"
+  agents a.b line dark - - - -
+  agents  line dark - - - -
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -
+case 47
+  agents codex line   - - - -
+  start claude - - - -
+  start codex line   - - -
+  start codex line c m from --model e from --effort -
+case 48
+chord: /root/config/chord/settings.json: not a JSON object; the file is ignored
+  json "not a JSON object; the file is ignored"
+  start claude - - - -
+  start codex - - - -
+  start codex line c m from --model e from --effort -

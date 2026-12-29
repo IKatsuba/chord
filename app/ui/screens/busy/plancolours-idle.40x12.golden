@@ -1,0 +1,28 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › plan:colours hold
+   ⎿  Interrupted by user
+
+  Plan · 1 of 3 done
+  ⎿  ☒ A red step
+     ◐ A bold green one
+     ☐ 日本語 👍🏽 step
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 - - dim
+1:3-4 - - dim
+1:6-25 #ff6b80
+3:2-20 - - dim
+4:2-6 - - dim
+4:7-8 - - dim+strike
+4:9-12 a1 - dim+strike
+4:13-17 - - dim+strike
+5:9-19 a2 - bold
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,176 @@
+// A team that main proposes: what is asked, what each answer writes, and who hears of it. No file is written here: what the records are asked for is looked at.
+namespace chord.app
+
+priv const DOCS: str = "{\"name\":\"docs\",\"description\":\"d\",\"lead\":{\"agent\":\"claude\"},\"members\":[{\"name\":\"tester\",\"role\":\"r\",\"agent\":\"codex\",\"instructions\":\"Test.\"}],\"body\":\"New.\"}"
+
+/// Main proposes this: its answers so far.
+fn App.proposes(mut a: App, ask: u64, input: str = DOCS) -> str {
+    a.heard(.Called { ask, launch: a.launches[0], role: .Main, call: .ProposeTeam, input: input.clone() }, AT)
+    a.served_now()
+}
+
+/// Main in a turn, with a config folder or without.
+priv fn proposing(has_folder: bool = true) -> App {
+    let a = caller()
+    if has_folder { a.settings_file = .Some("/home/fake/settings.json") }
+    a.goes(MAIN, "go")
+    a.records.clear()
+    a
+}
+
+/// The team files asked for, as `FILE`, each once.
+priv fn App.team_saves(mut a: App) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for each in a.records { if each is .SaveTeam { id, file, .. } { out.push((id, file.clone())) } }
+    a.records.clear()
+    out
+}
+
+priv fn App.answers(mut a: App, way: Option<str>) { let _ = a.want(MAIN, .Answer { wait: a.sessions[0].waits[0].id, option: way.clone() }, AT) }
+
+/// The ways of the box that is open first, each with the file behind it.
+priv fn App.ways(a: App) -> Vec<str> {
+    let .Some(save) = a.sessions[0].waits[0].save else { return [] }
+    [if each.file is .Some(file) { "${each.id} ${each.name} | $file" } else { "${each.id} ${each.name}" } for each in save.ways]
+}
+
+test "proposals: one that is no team is refused with its first fault, and nobody is asked nor a folder read" {
+    let a = proposing()
+    assert a.proposes(1, "{\"description\":\"d\"}").contains("name is missing")
+    assert a.proposes(2, "{\"name\":\"docs\"}").contains("\"error\"")
+    assert a.proposes(3, DOCS.replace("\"codex\"", "\"nobody\"")).contains("nobody")
+    assert a.pending.is_empty() && a.sessions[0].waits.is_empty() && !a.records.any({ each => each is .LookAtTeams { .. } })
+}
+
+test "proposals: a new team is asked about for the project and for every project, and only a yes writes, once, and answers when it is there" {
+    for (way, end) in [("project", "/.chord/teams/docs.md"), ("user", "/home/fake/teams/docs.md"), ("change", ""), ("else", "")] {
+        let a = proposing()
+        assert a.proposes(1) == "" && a.sessions[0].waits.is_empty()
+        assert a.reads_teams([]) == "" && a.sessions[0].waits.len() == 1 && a.team_saves().is_empty()
+        let ways = a.ways()
+        assert ways.len() == 2 && ways[0].starts_with("project Yes, for this project | ") && ways[1].starts_with("user Yes, for every project | ") && ways[1].ends_with("/teams/docs.md")
+        assert a.sessions[0].waits[0].save is .Some(save) && save.question == "Save team docs?" && save.no == "change" && save.escape == "tell fake what to change" && save.detail.contains("Test.")
+        let wait = a.sessions[0].waits[0].id
+        a.answers(.Some(way.clone()))
+        let _ = a.want(MAIN, .Answer { wait, option: .Some("project") }, AT)
+        let saves = a.team_saves()
+        if end.is_empty() {
+            let said = a.served_now()
+            assert saves.is_empty() && a.pending.is_empty() && said.contains("\"proposal\":\"new\"") && said.contains("\"saved\":false")
+            continue
+        }
+        assert saves.len() == 1 && saves[0].1.ends_with(end) && a.served_now() == ""
+        a.heard(.Saved { id: saves[0].0 + 1, why: .None }, AT)
+        assert a.served_now() == ""
+        a.heard(.Saved { id: saves[0].0, why: .None }, AT)
+        let said = a.served_now()
+        assert said.contains("\"saved\":\"") && said.contains("teams/docs.md") && a.pending.is_empty()
+    }
+}
+
+test "proposals: Esc is a no, and without a config folder there is no place for every project" {
+    let a = proposing(false)
+    let _ = a.proposes(1)
+    let _ = a.reads_teams([])
+    assert a.ways().len() == 1 && a.ways()[0].starts_with("project ")
+    a.answers(.None)
+    assert a.served_now().contains("\"saved\":false") && a.team_saves().is_empty()
+}
+
+test "proposals: a team of that name is replaced where it is, the person's too and one whose file is refused, which nothing is compared with" {
+    let old = found("docs", team_of(["tester"]))
+    let users = old.clone()
+    users.is_project = false
+    users.file = "/home/fake/teams/docs.md"
+    let broken = old.clone()
+    broken.held = .Broken { why: "no body" }
+    for (there, has_before) in [(old, true), (users, true), (broken, false)] {
+        let a = proposing()
+        let _ = a.proposes(1)
+        let _ = a.reads_teams([there.clone()])
+        assert a.ways().len() == 1 && a.ways()[0].starts_with("replace Yes, in ") && a.ways()[0].ends_with("teams/docs.md")
+        assert a.sessions[0].waits[0].save is .Some(save) && save.question == "Replace team docs?"
+        a.answers(.Some("replace"))
+        let saves = a.team_saves()
+        assert saves.len() == 1 && saves[0].1 == there.file
+        a.heard(.Saved { id: saves[0].0, why: .None }, AT)
+        let said = a.served_now()
+        assert said.contains("\"proposal\":\"change\"") && said.contains("\"before\":") == has_before && !said.contains("no body")
+    }
+}
+
+test "proposals: a write that fails is told in the system's words and is no yes" {
+    let a = proposing()
+    let _ = a.proposes(1)
+    let _ = a.reads_teams([])
+    a.answers(.Some("project"))
+    let id = a.team_saves()[0].0
+    a.heard(.Saved { id, why: .Some("PathAccessException: Cannot open file, path = '/x/y' (OS Error: Permission denied, errno = 13)") }, AT)
+    let said = a.served_now()
+    assert said.contains("docs.md was not saved: Permission denied") && !said.contains("/x/y") && !said.contains("\"saved\"")
+}
+
+test "proposals: two of them and a change of the settings have a box each, in the order they were asked" {
+    let a = proposing()
+    let _ = a.proposes(1)
+    let _ = a.reads_teams([])
+    let _ = a.proposes(2)
+    let _ = a.reads_teams([])
+    let _ = a.calls(3, .Settings { action: .Set { value: .Some("\"light\"") }, path: ["theme"] })
+    let _ = a.saw("{\"theme\":\"dark\"}", .Missing)
+    assert a.sessions[0].waits.len() == 3
+    a.answers(.Some("project"))
+    let saves = a.team_saves()
+    assert saves.len() == 1
+    a.heard(.Saved { id: saves[0].0, why: .None }, AT)
+    assert a.served_now().starts_with("1 {") && a.sessions[0].waits.len() == 2
+    // The second was looked for before the first was there: it writes all the same.
+    assert a.ways()[0].starts_with("project ")
+    a.answers(.Some("project"))
+    assert a.team_saves().len() == 1 && a.sessions[0].waits.len() == 1
+}
+
+test "proposals: whatever ends the turn, the session or the call takes the box along, and a key that comes later writes nothing" {
+    for how in ["interrupted", "over", "withdrawn", "cleared", "exited"] {
+        let a = proposing()
+        let _ = a.proposes(1)
+        let _ = a.reads_teams([])
+        let wait = a.sessions[0].waits[0].id
+        match how {
+            "interrupted" => { let _ = a.want(MAIN, .Interrupt, AT) },
+            "over" => a.ends_turn(1, 2),
+            "withdrawn" => a.heard(.Withdrawn { ask: 1 }, AT),
+            "cleared" => a.clear(MAIN, AT),
+            _ => a.went(1),
+        }
+        a.due(chord.session.Now { ms: 20_000, wall: 28_000 })
+        for number in [s.number for s in a.sessions] { let _ = a.want(number, .Answer { wait, option: .Some("project") }, AT) }
+        assert "$how ${a.team_saves().len()} ${a.pending.len()} ${a.sessions[0].waits.len()}" == "$how 0 0 0"
+        assert how == "withdrawn" || how == "cleared" || a.served_now().contains("nothing was saved")
+    }
+}
+
+test "proposals: without a turn nobody is asked, and once cleared before the folders are read nothing is" {
+    let a = resting()
+    let _ = a.proposes(1)
+    let said = a.reads_teams([])
+    assert a.sessions[0].waits.is_empty() && a.pending.is_empty() && a.team_saves().is_empty() && said.contains("nothing was saved")
+    let b = proposing()
+    let _ = b.proposes(1)
+    let asked = [id for each in b.records if each is .LookAtTeams { id, .. }]
+    b.clear(MAIN, AT)
+    b.heard(.SawTeams { id: asked[0], found: .Some([]) }, AT)
+    assert b.sessions.all({ s => s.waits.is_empty() }) && b.pending.is_empty() && b.team_saves().is_empty()
+}
+
+test "proposals: cleared after the yes the file is written, and nobody is told" {
+    let a = proposing()
+    let _ = a.proposes(1)
+    let _ = a.reads_teams([])
+    a.answers(.Some("project"))
+    let saves = a.team_saves()
+    a.clear(MAIN, AT)
+    a.records.clear()
+    a.heard(.Saved { id: saves[0].0, why: .None }, AT)
+    assert saves.len() == 1 && a.pending.is_empty() && !a.kept_now().contains("propose_team")
+}

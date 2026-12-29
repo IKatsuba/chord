@@ -1,0 +1,77 @@
+// A session that was there before: what its record says of it, how the agent is asked for it again, and what it then begins with.
+namespace chord.session
+
+/// The file of its record, where it had one.
+fn Session.record_path(s: Session) -> Option<str> { if s.spec.resume is .Some(from) { from.record.clone() } else { .None } }
+
+/// Whether a client has it loaded, and is to be told all of its past.
+pub fn Session.is_loaded_by_client(s: Session) -> bool { if s.spec.resume is .Some(from) { from.is_loaded } else { false } }
+
+/// The record is read, and only now the agent is started. It fills in what a message leaves out, so it knows the past first.
+fn Session.recalled(mut s: Session, move past: chord.record.Past, mut out: Vec<Act>) {
+    if !std.mem.replace(mut s.is_recalling, false) { return }
+    if s.spec.resume is .Some(from) {
+        for each in past.actions {
+            if each is .Update { update, subagent: .None, .. } {
+                let doc = read(update)
+                s.enricher.remember_update(from.id, doc.root())
+            }
+            if each is .Spent { figures } { if !figures.tokens.is_empty() { s.enricher.remember_total(from.id, figures.tokens) } }
+        }
+    }
+    s.past = move past
+    s.start(mut out)
+}
+
+/// Its record cannot be read: no agent runs.
+fn Session.unrecalled(mut s: Session, why: str, mut out: Vec<Act>) {
+    s.is_recalling = false
+    s.failed(StartFault { why: why.clone(), is_gone: false }, Words {}, mut out)
+}
+
+/// Asks for the session again. An agent that loads one tells its past, which chord wants only where it has no record of it.
+fn Session.reopen(mut s: Session, id: str, info: std.json.DocNode, meta: str, mut out: Vec<Act>) {
+    let loads = if info.get("agentCapabilities") is .Some(agent) { if agent.get("loadSession") is .Some(it) { it.as_bool() == .Some(true) } else { false } } else { false }
+    let method = if has_ability(info, "resume") && (s.past.has_lines || !loads) { "session/resume" } else { "session/load" }
+    s.step_open = method.clone()
+    if method == "session/load" && !loads { return s.unopened(StartFault { why: s.unresumed("The agent does not offer session/load."), is_gone: false }, mut out) }
+    let servers = s.given.list()
+    s.call(.Create, method, "{\"sessionId\":${chord.json.encoded(id)},\"cwd\":${chord.json.encoded(chord.json.as_held(s.spec.cwd))},\"mcpServers\":$servers$meta}", mut out)
+}
+
+/// The session is there again. What the agent said till now is its past, where it loaded that and chord has none; what a load tells
+/// of one that chord knows is dropped. What comes after the answer is live.
+fn Session.reopened(mut s: Session, result: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    if s.spec.resume is .Some(from) { s.id = from.id.clone() }
+    s.has_id = true
+    s.offer = Offer.of(.Some(result))
+    if s.step_open == "session/load" {
+        let told: Vec<chord.record.Told> = []
+        for each in std.mem.replace(mut s.early, []) {
+            if s.past.has_lines { continue }
+            let doc = read(each.update)
+            if s.is_ours(each.session, doc.root()) { told.push(chord.record.Told { update: each.update.clone(), subagent: if each.session == s.id { .None } else { .Some(each.session.clone()) } }) }
+        }
+        if !s.past.has_lines {
+            let was_partial = s.past.is_partial
+            s.past = chord.record.past_told(told, now.wall)
+            s.past.is_partial = s.past.is_partial || was_partial
+            if s.is_loaded_by_client() { s.past.raw = move told }
+        }
+    }
+    s.read_offer()
+    s.go_on(now, mut out)
+}
+
+/// Why it cannot be opened, with the session named where it is an earlier one: for a reason in the agent's own words, or chord's.
+fn Session.unresumed(s: Session, why: str) -> str { if s.step_open == "initialize" { why.clone() } else if s.spec.resume is .Some(from) { "it cannot resume session ${from.id}: $why" } else { why.clone() } }
+
+/// What the start brought comes first, and then the past. As in the Dart app what the person did meanwhile goes: a command they ran,
+/// what was said of one of chord's, and what one of them reported.
+fn Session.play_past(mut s: Session, past: chord.record.Past) {
+    let t = s.transcript.after()
+    for each in s.transcript.entries { if !(each.body is .Shell { .. } | .Noted { .. } | .Report { .. } | .TeamSaid { .. } | .TeamListed { .. } | .TeamShown { .. } | .TeamRecorded { .. }) { t.append(each.turn, each.body.clone()) } }
+    s.transcript = past.transcript(move t)
+    for each in past.actions { if each is .Spent { figures } { s.spent.add(chord.session.Figures { is_total: figures.is_total || gives_totals(s.spec.agent), ..figures.clone() }) } }
+    if past.is_partial { s.transcript.append("history-omitted", .Omitted) }
+}

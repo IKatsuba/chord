@@ -1,0 +1,11 @@
+/// The shots of CHD-690 with a file of keys: the shortcuts, the palette, and what the keys of the editor and of an image do once
+/// they are others.
+namespace chord.ui
+
+test "shots: the shortcuts and the palette name the keys of a file, and those do what they say" {
+    provide { std.sys.Host } { assert told_of(differing("keyed", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the other half of the shots with a file of keys is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("keyed", { _ => true }, 1, 2)?) == "" }
+}

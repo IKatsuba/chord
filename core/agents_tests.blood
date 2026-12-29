@@ -1,0 +1,11 @@
+namespace chord.agents
+
+test "npx and uvx run a package at a version, and an agent's own CLI at none that chord knows" {
+    for a in known() {
+        match a.runner {
+            .Npx => assert a.argv[..2] == ["npx", "-y"] && a.argv[2] == a.pinned() && a.pinned().contains("@"),
+            .Uvx => assert a.argv[0] == "uvx" && a.argv[1] == a.pinned() && a.pinned().contains("@"),
+            .Cli | .Settings => assert a.pinned().is_empty(),
+        }
+    }
+}

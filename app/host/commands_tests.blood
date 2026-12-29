@@ -1,0 +1,542 @@
+namespace chord.host
+
+/// Everything told of one command, up to its answer.
+@derive(Show)
+priv struct Output {
+    out: str = ""
+    err: str = ""
+    code: Option<i32> = .None
+    is_stopped: bool = false
+    refused: str = ""
+    /// How long until the answer; 0 before.
+    ms: u64 = 0
+}
+
+/// Takes batches until each of the commands 1 to `n` has its answer.
+priv fn outputs(link: Link, n: u64) -> Vec<Output> {
+    let from = std.perf.now_ns()
+    let all: Vec<Output> = []
+    for _ in 0..n { all.push(Output {}) }
+    let left = n
+    while left > 0 {
+        for told in link.next() {
+            match told {
+                .Printed { proc, is_error, text } => if is_error { all[proc - 1].err.push(text) } else { all[proc - 1].out.push(text) },
+                .Ran { proc, code, is_stopped } => {
+                    all[proc - 1].code = code
+                    all[proc - 1].is_stopped = is_stopped
+                    all[proc - 1].ms = (std.perf.now_ns() - from) / MS
+                    left -= 1
+                },
+                .Refused { proc, why } => {
+                    all[proc - 1].refused = why.clone()
+                    left -= 1
+                },
+                _ => (),
+            }
+        }
+        link.handled()
+    }
+    all
+}
+
+/// A folder of its own for the commands of one test, and nothing of the person's. Each command ends by itself within ten
+/// seconds, should the host fail to end it.
+priv fn boxed(dir: str, script: str) -> Program needs { std.sys.Fs } { Program { argv: ["/bin/sh", "-c", script.clone()], env: ["PATH=${links()}", "HOME=$dir", "XDG_CONFIG_HOME=$dir/config", "XDG_STATE_HOME=$dir/state"], cwd: dir.clone() } }
+
+/// Writes without end, but for the alarm that also ends a write nobody reads.
+const FLOOD: str = "perl -e 'alarm 8; print \"y\\n\" x 8192 while 1'"
+
+priv fn run(link: Link, dir: str, scripts: [str]) needs { std.sys.Fs } { for i in 0..scripts.len() { link.ask(.Run { proc: i + 1, program: boxed(dir, scripts[i]) }) } }
+
+/// Whether the group is gone within a second: what is killed at chord's end nobody waits for. To be asked once it is reaped.
+priv fn is_group_gone(pid: i32) -> bool needs { Kernel, std.sys.Clock } {
+    for _ in 0..100 {
+        if !is_there(0 - pid) { return true }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    false
+}
+
+/// Nothing of any command is left, and no signal went to a number that was not ours any more.
+priv fn is_clean_end() -> bool needs { Kernel, Faults, std.sys.Clock } {
+    let a = Faults.account()
+    let is_clean = all_gone() && a.open.is_empty() && a.strays == 0 && a.late_kills == 0
+    for pid in a.pids { if !is_group_gone(pid) { is_clean = false } }
+    is_clean
+}
+
+test "commands: the output, and the end as a shell has it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, [
+                "printf out; printf err >&2; exit 3",
+                "kill -TERM $$$$",
+                "cat; echo end",
+                "printf '\\303'; sleep 0.2; printf '\\251'",
+                "printf 'a\\377\\303'",
+            ])
+            link.ask(.Run { proc: 6, program: Program { argv: ["/no/such/shell", "-c", "echo"], env: [], cwd: "/" } })
+            link.ask(.Run { proc: 7, program: Program { argv: ["/bin/sh", "-c", "echo"], env: [], cwd: "/no/such/place" } })
+            seen = outputs(link, 7)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].out == "out"
+        assert seen[0].err == "err"
+        assert seen[0].code == .Some(3)
+        assert !seen[0].is_stopped
+        assert seen[1].code == .Some(143)
+        // Its stdin has ended before it starts.
+        assert seen[2].out == "end\n"
+        assert seen[2].code == .Some(0)
+        assert seen[3].out == "é"
+        assert seen[4].out == "a\u{FFFD}\u{FFFD}"
+        assert seen[5].refused == "cannot start /no/such/shell: No such file or directory"
+        assert seen[6].refused == "cannot start /bin/sh: No such file or directory"
+        assert Faults.account().reaped.len() == 5
+        assert is_clean_end()
+        assert Endings.acts()[0].0 == "exit 0"
+    }
+}
+
+@tag("clock")
+test "commands: a stop is SIGTERM to the group, SIGKILL two seconds later, and over when all are gone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, [
+                "sleep 8 & exec sleep 8",
+                "trap '' TERM; for i in `seq 80`; do sleep 0.1; done",
+                // Its shell has ended, what it left holds the pipes.
+                "sleep 8 & exit 0",
+                "trap 'echo bye; exit 5' TERM; for i in `seq 160`; do sleep 0.05; done",
+                // The pipes are closed at once, but one of the group stays until SIGKILL.
+                "(trap '' TERM; exec >&- 2>&-; for i in `seq 80`; do sleep 0.1; done) & exec sleep 8",
+            ])
+            std.sys.Clock.sleep(std.time.millis(300))
+            for i in 1..=5u64 {
+                link.ask(.Stop { proc: i })
+                link.ask(.Stop { proc: i })
+            }
+            seen = outputs(link, 5)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        for s in seen {
+            assert s.is_stopped
+            assert s.code == .None
+        }
+        assert seen[0].ms < 1000
+        assert seen[1].ms >= 1900 && seen[1].ms < 3000
+        assert seen[2].ms < 1000
+        assert seen[3].out == "bye\n"
+        assert seen[3].ms < 1000
+        assert seen[4].ms >= 1900 && seen[4].ms < 3000
+        assert Faults.account().reaped.len() == 5
+        assert is_clean_end()
+        assert Endings.acts()[0].0 == "exit 0"
+    }
+}
+
+@tag("clock")
+test "commands: what one left behind lives on, no stop reaches it, chord's end does" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["sleep 8 >/dev/null 2>&1 & echo left", "sleep 0.5 >/dev/null 2>&1 & echo short"])
+            seen = outputs(link, 2)
+            link.ask(.Stop { proc: 1 })
+            // The second group is empty by then, and looked at once a second.
+            std.sys.Clock.sleep(std.time.millis(2300))
+            let a = Faults.account()
+            assert a.reaped == [a.pids[1]]
+            assert is_there(0 - a.pids[0])
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].out == "left\n"
+        assert seen[0].code == .Some(0)
+        assert seen[0].ms < 1000
+        assert seen[1].code == .Some(0)
+        assert is_clean_end()
+        assert Endings.acts()[0].0 == "exit 0"
+    }
+}
+
+@tag("clock")
+test "commands: a flood holds up neither its stop nor another, and what waits for main is bounded" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["$FLOOD & $FLOOD >&2; wait", "head -c 4000000 /dev/zero | tr '\\0' x; exit 6", "echo here"])
+            // Main takes nothing for a while.
+            std.sys.Clock.sleep(std.time.millis(500))
+            link.ask(.Stop { proc: 1 })
+            seen = outputs(link, 3)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let most = chord.transcript.SHELL_LIMIT + 65536
+        assert seen[0].is_stopped
+        assert seen[0].ms < 1000
+        for n in [seen[0].out.len(), seen[0].err.len(), seen[1].out.len()] { assert n > chord.transcript.SHELL_LIMIT && n <= most }
+        // Read to its end, so that it is not held up itself.
+        assert seen[1].code == .Some(6)
+        assert seen[2].out == "here\n"
+        assert is_clean_end()
+    }
+}
+
+/// Runs these, asks for chord's end after 300 ms and gives how it ended, and when.
+priv fn left(limits: Limits, dir: str, scripts: [str], ask: Link -> ()) -> (Vec<str>, Vec<u64>) needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let from: u64 = 0
+    scope {
+        let t = fork { serve(link, -1, limits) }
+        assert first(link) == .Up
+        run(link, dir, scripts)
+        std.sys.Clock.sleep(std.time.millis(300))
+        from = std.perf.now_ns()
+        ask(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    acts(from)
+}
+
+@tag("clock")
+test "commands: a quit stops them all, and waits for those that take their time" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (did, ms) = left(Limits {}, box, ["exec sleep 8", "trap '' TERM; for i in `seq 80`; do sleep 0.1; done", "sleep 8 >/dev/null 2>&1 &"]) { link => over(link) }
+        assert did == ["exit 0"]
+        assert ms[0] >= 1900 && ms[0] < 3000
+        assert is_clean_end()
+    }
+}
+
+/// A child that leaves for a session of its own, holds the output and ends by itself after two seconds.
+const AWAY: str = "perl -MPOSIX -e 'POSIX::setsid(); open F, \">pid\"; print F $$$$; close F; sleep 2' &"
+
+/// The number it leaves in the folder once it is in its own session, waited for.
+priv fn pid_in(dir: str) -> i32 needs { std.sys.Fs, std.sys.Clock, std.test.Asserts } {
+    let pid: i64 = 0
+    for _ in 0..300 {
+        let text = std.sys.Fs.read_text(std.path.join(dir, "pid")) ?? "0"
+        pid = std.num.parse_i64(text) ?? 0
+        if pid > 1 { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    assert pid > 1
+    pid.to_i32()
+}
+
+/// Whether what ends by itself has ended, in four seconds at most.
+priv fn ends_soon(pid: i32) -> bool needs { Kernel, std.sys.Clock } {
+    for _ in 0..40 {
+        if !is_there(pid) { return true }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    false
+}
+
+@tag("clock")
+test "commands: a stop goes on until the output has ended, whoever holds it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        let pid: i32 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["$AWAY exit 0"])
+            pid = pid_in(box)
+            link.ask(.Stop { proc: 1 })
+            seen = outputs(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].is_stopped
+        assert seen[0].ms >= 1500 && seen[0].ms < 3000
+        assert is_clean_end()
+        assert ends_soon(pid)
+    }
+}
+
+/// A quit like any other: the thread ends chord with 0 and leaves the terminal to main, whose modes it has. How long it took.
+priv fn quit_with(dir: str, script: str) -> u64 needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let from: u64 = 0
+    let pid: i32 = 0
+    scope {
+        let t = fork { serve(link, -1, Limits {}) }
+        assert first(link) == .Up
+        link.ask(.Terminal { modes: Termios { iflag: 7 } })
+        run(link, dir, [script.clone()])
+        pid = pid_in(dir)
+        // For the rest of the script to be under way.
+        std.sys.Clock.sleep(std.time.millis(200))
+        from = std.perf.now_ns()
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    let (did, ms) = acts(from)
+    assert did == ["exit 0"]
+    // The child outlives chord, and is in no group of ours.
+    assert is_there(pid)
+    assert is_clean_end()
+    assert ends_soon(pid)
+    ms[0]
+}
+
+@tag("clock")
+test "commands: a quit does not wait for a pipe that a child of another session holds, but ends the group beside it" {
+    for rest in ["exit 0", "exec sleep 8", "sleep 8 & exit 0"] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+            let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+            let box = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            assert quit_with(box, "$AWAY $rest") < 1000
+        }
+    }
+}
+
+@tag("clock")
+test "commands: a group that is deaf to SIGTERM gets SIGKILL at a quit, beside such a child too" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // The child holds the pipe for longer than the group lives.
+        let ms = quit_with(box, "${AWAY.replace("sleep 2", "sleep 4")} trap '' TERM; for i in `seq 80`; do sleep 0.1; done")
+        assert ms >= 1900 && ms < 3000
+    }
+}
+
+@tag("clock")
+test "commands: a signal and a lost terminal stop them too" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (did, ms) = left(Limits {}, box, ["exec sleep 8", "sleep 8 & exit 0"]) { link =>
+            signalled(link, 15)
+            over(link)
+        }
+        assert did == ["die 15", "exit 143"]
+        assert ms[0] < 1000
+        assert is_clean_end()
+    }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (did, ms) = left(Limits {}, box, ["exec sleep 8", "sleep 8 & exit 0"]) { link =>
+            link.ask(.Leave { why: .Loss })
+            until_done(link)
+            link.ask(.Flushed { has_failed: false })
+            signalled(link, 1)
+        }
+        assert did == ["die 1", "exit 129"]
+        assert ms[0] < 1000
+        assert is_clean_end()
+    }
+}
+
+@tag("clock")
+test "commands: the cutoff kills one that has not ended, and it is no clean end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (did, ms) = left(SHORT, box, ["trap '' TERM; for i in `seq 80`; do sleep 0.1; done"]) { link => link.ask(.Leave { why: .Quit }) }
+        assert did == ["exit 1"]
+        assert ms[0] >= 1500 && ms[0] < 1900
+        assert is_clean_end()
+    }
+}
+
+test "commands: one left behind that cannot be killed at the end makes it no clean end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["sleep 3 >/dev/null 2>&1 & exit 0"])
+            let _ = outputs(link, 1)
+            Faults.break_calls(["kill"])
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert Endings.acts()[0].0 == "exit 1"
+        assert Faults.account().reaped.is_empty()
+        assert all_gone()
+        // It ends by itself.
+        assert ends_soon(0 - Faults.account().pids[0])
+    }
+}
+
+test "commands: once the queue of exits fails they are asked for" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["exit 1", "sleep 0.3; exit 2"])
+            Faults.break_calls(["ended"])
+            std.sys.Clock.sleep(std.time.millis(100))
+            link.ask(.Run { proc: 3, program: boxed(box, "exit 3") })
+            seen = outputs(link, 3)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        for i in 0..3u64 { assert seen[i].code == .Some(i.to_i32() + 1) }
+        assert is_clean_end()
+    }
+}
+
+@tag("clock")
+test "commands: a poller that fails leaves none alone" {
+    // The first registration is the queue of exits, the others are pipes.
+    for n in [2u64, 4] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+            let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+            let box = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            provide { Blinded(n) } {
+                let link = Link.open()
+                let seen: Vec<Output> = []
+                // Asked before the thread runs, all of it is taken in one turn.
+                run(link, box, ["trap 'echo bye; exit 0' TERM; for i in `seq 160`; do sleep 0.05; done", "sleep 8 & exec sleep 8"])
+                scope {
+                    let t = fork { serve(link, -1, Limits {}) }
+                    seen = outputs(link, 2)
+                    over(link)
+                    std.tasks.Task.join_ok(move t)
+                }
+                Link.close(move link)
+                for s in seen {
+                    assert s.is_stopped
+                    assert s.ms < 1500
+                }
+                assert is_clean_end()
+                assert Endings.acts()[0].0 == "exit 1"
+            }
+        }
+    }
+}
+
+@tag("clock")
+test "commands: a stop whose end cannot be seen is given up, and is no clean end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["exec sleep 8"])
+            std.sys.Clock.sleep(std.time.millis(100))
+            Faults.break_calls(["has_exited"])
+            link.ask(.Leave { why: .Quit })
+            seen = outputs(link, 1)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].is_stopped
+        assert seen[0].ms >= 6900 && seen[0].ms < 8000
+        assert is_clean_end()
+        assert Endings.acts()[0].0 == "exit 1"
+    }
+}
+
+/// How often the thread went to sleep in a second in which its command said nothing.
+priv fn waits_beside_one(dir: str, waits: std.sync.Atomic<u64>) -> u64 needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let n: u64 = 0
+    provide { Counted(waits) } {
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, dir, ["exec sleep 8"])
+            std.sys.Clock.sleep(std.time.millis(200))
+            let before = waits.load(.Acquire)
+            std.sys.Clock.sleep(std.time.millis(1000))
+            n = waits.load(.Acquire) - before
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+    }
+    Link.close(move link)
+    n
+}
+
+@tag("clock")
+test "commands: a silent one wakes nobody" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-commands-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+        assert waits_beside_one(box, waits) == 0
+        assert waits.load(.Acquire) > 0
+    }
+}
+
+test "commands: the shell is the person's, or sh" {
+    for (entry, want) in [("SHELL=/bin/zsh", "/bin/zsh"), ("SHELL=", "/bin/sh"), ("OTHER=x", "/bin/sh")] {
+        let p = Environment { entries: [std.bytes.of_str(entry)] }.command("a 'b' \n$$c", "/tmp")
+        assert p.argv == [want.clone(), "-c", "a 'b' \n$$c"]
+        assert p.env == [entry.clone()]
+        assert p.cwd == "/tmp"
+    }
+}

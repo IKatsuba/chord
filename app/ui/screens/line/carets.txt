@@ -1,0 +1,241 @@
+factslive-default.40x12 4 9
+factslive-default.80x24 4 21
+factslive-plan.40x12 4 9
+factslive-plan.80x24 4 21
+factslive-used.40x12 4 9
+factslive-used.80x24 4 21
+factsmodes-0.40x12 4 9
+factsmodes-0.80x24 4 21
+factsnone-0.40x12 4 9
+factsnone-0.80x24 4 21
+factsnone-draft.40x12 5 9
+factsnone-draft.80x24 5 21
+factsnone-empty.40x12 4 9
+factsnone-empty.80x24 4 21
+factsnone-used.40x12 4 9
+factsnone-used.80x24 4 21
+factsoptions-0.40x12 4 9
+factsoptions-0.80x24 4 21
+factsoptions-draft.40x12 5 9
+factsoptions-draft.80x24 5 21
+factsplain-0.40x12 4 9
+factsplain-0.80x24 4 21
+gone-0.40x12 4 9
+gone-0.80x24 4 21
+gone-draft.40x12 5 9
+gone-draft.80x24 5 21
+heldother-0.40x12 none
+heldother-0.80x24 none
+heldother-esc.40x12 4 9
+heldother-esc.80x24 4 21
+heldother-z.40x12 4 9
+heldother-z.80x24 4 21
+helpkey-0.40x12 4 9
+helpkey-0.80x24 4 21
+helpnone-0.40x12 4 9
+helpnone-0.80x24 4 21
+helpnone-typed.40x12 5 9
+helpnone-typed.80x24 5 21
+keysbad-0.40x12 4 9
+keysbad-0.80x24 4 21
+keysbad-empty.40x12 4 9
+keysbad-empty.80x24 4 21
+keysbad-typed.40x12 5 9
+keysbad-typed.80x24 5 21
+keysbadone-0.40x12 4 9
+keysbadone-0.80x24 4 21
+keysbadone-empty.40x12 4 9
+keysbadone-empty.80x24 4 21
+keysbadone-esc.40x12 4 9
+keysbadone-esc.80x24 4 21
+keysbadone-held.40x12 none
+keysbadone-held.80x24 none
+keysbadone-typed.40x12 5 9
+keysbadone-typed.80x24 5 21
+keysbadtwo-0.120x40 4 37
+keysbadtwo-0.40x12 4 9
+keysbadtwo-0.80x24 4 21
+keysbadwaits-0.40x12 4 9
+keysbadwaits-0.80x24 4 21
+keysbadwaits-asked.40x12 none
+keysbadwaits-asked.80x24 4 21
+keysbadwaits-left.40x12 4 9
+keysbadwaits-left.80x24 4 21
+keysbadwaits-note.40x12 4 9
+keysbadwaits-note.80x24 4 21
+modeacceptedits-0.40x12 4 9
+modeacceptedits-0.80x24 4 21
+modeacceptedits-busy.40x12 4 9
+modeacceptedits-busy.80x24 4 21
+modeacceptedits-draft.40x12 5 9
+modeacceptedits-draft.80x24 5 21
+modeauto-0.40x12 4 9
+modeauto-0.80x24 4 21
+modeauto-busy.40x12 4 9
+modeauto-busy.80x24 4 21
+modeauto-draft.40x12 5 9
+modeauto-draft.80x24 5 21
+modebypasspermissions-0.40x12 4 9
+modebypasspermissions-0.80x24 4 21
+modebypasspermissions-busy.40x12 4 9
+modebypasspermissions-busy.80x24 4 21
+modebypasspermissions-draft.40x12 5 9
+modebypasspermissions-draft.80x24 5 21
+modedefault-0.40x12 4 9
+modedefault-0.80x24 4 21
+modedefault-busy.40x12 4 9
+modedefault-busy.80x24 4 21
+modedefault-draft.40x12 5 9
+modedefault-draft.80x24 5 21
+modeplan-0.120x40 4 37
+modeplan-0.40x12 4 9
+modeplan-0.80x24 4 21
+modeplan-busy.120x40 4 37
+modeplan-busy.40x12 4 9
+modeplan-busy.80x24 4 21
+modeplan-draft.120x40 5 37
+modeplan-draft.40x12 5 9
+modeplan-draft.80x24 5 21
+modereview-0.40x12 4 9
+modereview-0.80x24 4 21
+modereview-busy.40x12 4 9
+modereview-busy.80x24 4 21
+modereview-draft.40x12 5 9
+modereview-draft.80x24 5 21
+narrowdraft-0.120x24 5 21
+narrowdraft-0.12x24 5 21
+narrowdraft-0.20x24 5 21
+narrowdraft-0.30x24 5 21
+narrowdraft-0.40x24 5 21
+narrowdraft-0.48x24 5 21
+narrowdraft-0.60x24 5 21
+narrowdraft-0.6x24 none
+narrowheld-0.12x16 none
+narrowheld-0.20x16 none
+narrowheld-0.30x20 none
+narrowheld-0.40x12 none
+narrowheld-0.50x12 none
+narrowheld-0.60x16 none
+narrowhint-0.120x24 4 21
+narrowhint-0.12x24 4 21
+narrowhint-0.20x24 4 21
+narrowhint-0.30x24 4 21
+narrowhint-0.40x24 4 21
+narrowhint-0.48x24 4 21
+narrowhint-0.60x24 4 21
+narrowhint-0.6x24 none
+narrowkeys-0.120x24 4 21
+narrowkeys-0.12x24 4 21
+narrowkeys-0.20x24 4 21
+narrowkeys-0.30x24 4 21
+narrowkeys-0.40x24 4 21
+narrowkeys-0.48x24 4 21
+narrowkeys-0.60x24 4 21
+narrowkeys-0.6x24 none
+narrowlong-0.120x24 4 21
+narrowlong-0.12x24 4 21
+narrowlong-0.20x24 4 21
+narrowlong-0.30x24 4 21
+narrowlong-0.40x24 4 21
+narrowlong-0.48x24 4 21
+narrowlong-0.60x24 4 21
+narrowlong-0.6x24 none
+narrowmode-0.120x24 4 21
+narrowmode-0.12x24 4 21
+narrowmode-0.20x24 4 21
+narrowmode-0.30x24 4 21
+narrowmode-0.40x24 4 21
+narrowmode-0.48x24 4 21
+narrowmode-0.60x24 4 21
+narrowmode-0.6x24 none
+narrowwaits-0.120x24 4 21
+narrowwaits-0.12x24 none
+narrowwaits-0.20x24 4 21
+narrowwaits-0.30x24 4 21
+narrowwaits-0.40x24 4 21
+narrowwaits-0.48x24 4 21
+narrowwaits-0.60x24 4 21
+narrowwaits-0.6x24 none
+narrowwaitsmode-0.120x24 4 21
+narrowwaitsmode-0.12x24 none
+narrowwaitsmode-0.20x24 4 21
+narrowwaitsmode-0.30x24 4 21
+narrowwaitsmode-0.40x24 4 21
+narrowwaitsmode-0.48x24 4 21
+narrowwaitsmode-0.60x24 4 21
+narrowwaitsmode-0.6x24 none
+offers-ask.240x30 none
+offers-ask.80x24 none
+offers-draft.240x30 none
+offers-draft.80x24 none
+offers-idle.240x30 none
+offers-idle.80x24 none
+offers-late.240x30 none
+offers-late.80x24 none
+offers-panel.240x30 none
+offers-panel.80x24 none
+offers-refused.240x30 4 27
+offers-refused.80x24 4 21
+offers-turn.240x30 none
+offers-turn.80x24 none
+startfails-0.40x12 4 9
+startfails-0.80x24 4 21
+starting-0.40x12 4 9
+starting-0.80x24 4 21
+starting-attend.40x12 4 9
+starting-attend.80x24 4 21
+starting-draft.40x12 5 9
+starting-draft.80x24 5 21
+starting-esc.40x12 4 9
+starting-esc.80x24 4 21
+starting-held.40x12 none
+starting-held.80x24 none
+startingkeys-0.40x12 4 9
+startingkeys-0.80x24 4 21
+startingkeys-draft.40x12 5 9
+startingkeys-draft.80x24 5 21
+used0of200000-0.40x12 4 9
+used0of200000-0.80x24 4 21
+used160000of200000-0.40x12 4 9
+used160000of200000-0.80x24 4 21
+used160001of200000-0.120x40 4 37
+used160001of200000-0.40x12 4 9
+used160001of200000-0.80x24 4 21
+used1of200000-0.40x12 4 9
+used1of200000-0.80x24 4 21
+used200000of200000-0.40x12 4 9
+used200000of200000-0.80x24 4 21
+used300000of200000-0.40x12 4 9
+used300000of200000-0.80x24 4 21
+used50000of200000-0.40x12 4 9
+used50000of200000-0.80x24 4 21
+used5of0-0.40x12 4 9
+used5of0-0.80x24 4 21
+waitshint-0.120x40 4 37
+waitshint-0.40x12 none
+waitshint-0.80x24 4 21
+waitshint-draft.120x40 5 37
+waitshint-draft.40x12 none
+waitshint-draft.80x24 5 21
+waitshint-given.120x40 none
+waitshint-given.40x12 none
+waitshint-given.80x24 none
+waitshint-held.120x40 none
+waitshint-held.40x12 none
+waitshint-held.80x24 none
+waitsnokey-0.40x12 none
+waitsnokey-0.80x24 4 21
+waitsnone-again.40x12 5 9
+waitsnone-again.80x24 5 21
+waitsnone-busy-note.40x12 4 9
+waitsnone-busy-note.80x24 4 21
+waitsnone-busy.40x12 4 9
+waitsnone-busy.80x24 4 21
+waitsnone-esc.40x12 4 9
+waitsnone-esc.80x24 4 21
+waitsnone-left.40x12 4 9
+waitsnone-left.80x24 4 21
+waitsnone-note.40x12 4 9
+waitsnone-note.80x24 4 21
+waitsnone-typed.40x12 5 9
+waitsnone-typed.80x24 5 21

@@ -1,0 +1,41 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────╮
+│ dimcode can start other agents       │
+│                                      │
+│ With its permission option at        │
+│ full-access, dimcode may start other │
+│                                      │
+│ ❯ 1. Got it, don't show this again   │
+│   2. Show it again next time         │
+│                                      │
+│ Enter to pick · 1–2 · ↑↓ to move · E │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ? for shortcuts      Opus 5.6 · high
+--- styles
+0:0-40 #b1b9f9
+1:0-1 #b1b9f9
+1:2-32 #b1b9f9 - bold
+1:39-40 #b1b9f9
+2:0-40 #b1b9f9
+3:0-1 #b1b9f9
+3:39-40 #b1b9f9
+4:0-1 #b1b9f9
+4:39-40 #b1b9f9
+5:0-40 #b1b9f9
+6:0-40 #b1b9f9
+7:0-1 #b1b9f9
+7:39-40 #b1b9f9
+8:0-40 #b1b9f9
+9:0-1 #b1b9f9
+9:2-38 - - dim
+9:39-40 #b1b9f9
+10:0-40 #b1b9f9
+12:0-40 p244
+13:0-1 p244
+13:39-40 p244
+14:0-40 p244
+15:2-38 - - dim

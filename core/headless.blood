@@ -1,0 +1,179 @@
+/// `chord -p` in words: the reply as stdout has it, the lines on stderr, and the one object of `--output-format json`. A text of the
+/// agent's stays held as in `chord.json`; whoever writes it takes `plain`, of each piece by itself.
+namespace chord.headless
+
+/// The prompt with what was piped in after it, on a line of its own.
+pub fn join_piped(prompt: str, piped: str) -> str { if prompt.is_empty() || piped.is_empty() { "$prompt$piped" } else { "$prompt\n$piped" } }
+
+/// The reply: what the agent says to the person, without its thoughts. Where a call came between two pieces of it, which would run
+/// into one another, there is a blank line.
+pub struct Reply {
+    parts: Vec<Part> = []
+    /// Whether anything is in it, and how many line breaks it ends with.
+    has_text: bool = false
+    breaks: u64 = 0
+    /// Whether a call came since its last piece.
+    is_broken: bool = false
+    /// Each plan as stdout has it, and as the agent last sent it; one taken back is only among the first.
+    printed: Map<str, str> = Map.new()
+    latest: Map<str, str> = Map.new()
+}
+
+/// A piece of the reply, or the place where a plan came first.
+priv enum Part { Text { text: str }, Plan { id: str } }
+
+pub fn Reply.new() -> Reply { Reply {} }
+
+/// What an update adds to stdout, "" for nothing.
+pub fn Reply.take(mut r: Reply, update: std.json.DocNode) -> str {
+    match text_in(update, "sessionUpdate") ?? "" {
+        "tool_call" => r.is_broken = r.has_text,
+        "agent_message_chunk" => {
+            let .Some(text) = typed(update, "content", "text", "text") else { return "" }
+            if text.is_empty() { return "" }
+            let added = r.add(text)
+            r.parts.push(.Text { text: added.clone() })
+            return added
+        },
+        "plan_update" => {
+            let .Some(content) = typed(update, "plan", "markdown", "content") else { return "" }
+            if update.get("plan") is .Some(plan) { if text_in(plan, "planId") is .Some(id) { return r.plan(id, content) } }
+        },
+        "plan_removed" => if text_in(update, "planId") is .Some(id) { let _ = r.latest.remove(id) },
+        _ => {},
+    }
+    ""
+}
+
+/// A plan is a reply that comes whole each time: stdout gets what is new at its end. One that was written anew before that cannot be
+/// taken back from there, so it adds nothing.
+priv fn Reply.plan(mut r: Reply, id: str, content: str) -> str {
+    let .Some(printed) = r.printed.get_cloned(id) else {
+        if content.is_empty() { return "" }
+        r.latest.insert(id.clone(), content.clone())
+        r.printed.insert(id.clone(), content.clone())
+        let added = r.add(content)
+        r.parts.push(.Text { text: added[..added.len() - content.len()].clone() })
+        r.parts.push(.Plan { id: id.clone() })
+        return added
+    }
+    r.latest.insert(id.clone(), content.clone())
+    if !content.starts_with(printed) || content == printed { return "" }
+    r.printed.insert(id.clone(), content.clone())
+    r.add(content[printed.len()..])
+}
+
+/// `text`, never empty, with the breaks it needs before it.
+priv fn Reply.add(mut r: Reply, text: str) -> str {
+    let out = if r.is_broken { "\n".repeat(2 - std.num.min(r.breaks, 2)) } else { "" }
+    out.push(text)
+    r.is_broken = false
+    r.has_text = true
+    let from = out.len()
+    while from > 0 && out.byte(from - 1) == '\n' { from -= 1 }
+    r.breaks = out.len() - from + if from == 0 { r.breaks } else { 0 }
+    out
+}
+
+/// The line break that a reply which stopped inside a line still needs.
+pub fn Reply.end(r: Reply) -> str { if r.has_text && r.breaks == 0 { "\n" } else { "" } }
+
+/// The reply as the turn left it, for JSON, which is written once: each plan as last sent, where stdout has what it once was.
+pub fn Reply.text(r: Reply) -> str {
+    let out = ""
+    for part in r.parts {
+        match part {
+            .Text { text } => out.push(text),
+            .Plan { id } => if r.latest.get_view(id) is .Some(plan) { out.push(plan) },
+        }
+    }
+    out
+}
+
+/// The text at `field` of the object at `key`, if that is of this type.
+priv fn typed(update: std.json.DocNode, key: str, kind: str, field: str) -> Option<str> {
+    let inner = update.get(key)?
+    if text_in(inner, "type") != .Some(kind.clone()) { return .None }
+    text_in(inner, field)
+}
+
+priv fn text_in(n: std.json.DocNode, key: str) -> Option<str> { n.get(key)?.as_str() }
+
+/// How the turn ended, once the agent is gone.
+pub struct Outcome {
+    /// The agent's id for the session.
+    pub session: str
+    pub end: chord.session.End
+    pub tokens: Option<Vec<(chord.session.Tokens, chord.json.Number)>> = .None
+    pub cost: Option<chord.session.Cost> = .None
+}
+
+/// Why that is no finished answer, if it is none.
+pub fn Outcome.failure(o: Outcome) -> Option<str> {
+    match o.end {
+        .Failed { failure } => .Some(failure.message.clone()),
+        .Stopped { reason } => if reason == "end_turn" { .None } else if reason == "cancelled" { .Some("The turn was cancelled.") } else { .Some("The agent stopped: $reason.") },
+    }
+}
+
+/// The one line of `--output-format json`, without its break, in Claude Code's names where that says the same.
+pub fn Outcome.json(o: Outcome, reply: str) -> str {
+    let failure = o.failure()
+    let out = "{\"type\":\"result\",\"is_error\":${failure.is_some()},\"result\":${chord.json.encoded(reply)},\"session_id\":${chord.json.encoded(o.session)}"
+    if o.end is .Stopped { reason } { out.push(",\"stop_reason\":${chord.json.encoded(reason)}") }
+    if o.tokens is .Some(tokens) {
+        let counts: Vec<str> = []
+        // No JSON has a number beyond a double; the Dart app falls over it.
+        for (which, n) in tokens { if n.value().is_finite() { counts.push("\"${token_name(which)}\":${n.shown()}") } }
+        out.push(",\"usage\":{${std.text.join(counts, ",")}}")
+    }
+    if o.cost is .Some(cost) {
+        let amount = cost.amount.shown()
+        out.push(if cost.currency == "USD" { ",\"total_cost_usd\":$amount" } else { ",\"cost\":{\"amount\":$amount,\"currency\":${chord.json.encoded(cost.currency)}}" })
+        if cost.is_estimated { out.push(",\"cost_estimated\":true") }
+    }
+    if failure is .Some(why) { out.push(",\"error\":${chord.json.encoded(why)}") }
+    out.push("}")
+    out
+}
+
+priv fn token_name(which: chord.session.Tokens) -> str {
+    match which {
+        .Input => "input_tokens",
+        .Output => "output_tokens",
+        .CachedRead => "cache_read_input_tokens",
+        .CachedWrite => "cache_creation_input_tokens",
+        .Thought => "thought_tokens",
+        .Total => "total_tokens",
+    }
+}
+
+// The lines on stderr, each with its break.
+
+/// Any line of chord's.
+pub fn line(text: str) -> str { "chord: $text\n" }
+
+/// An agent's notice, as one line; none for an update that is no notice or has no title.
+pub fn notice_line(update: std.json.DocNode) -> Option<str> {
+    let title = text_in(update, "title")?
+    let detail = clean(text_in(update, "description") ?? "")
+    .Some(line("${clean(title)}${if detail.is_empty() { "" } else { ": $detail" }}"))
+}
+
+priv fn clean(text: str) -> str { chord.json.trimmed(chord.record.one_line(cells.stripped(text))) }
+
+/// A permission that nobody was there to give, and one that `--dangerously-skip-permissions` gave. A call without a title is named by
+/// its id.
+pub fn refusal_line(title: Option<str>, id: str) -> str { line("refused ${title ?? id}: -p cannot ask for permission.") }
+
+pub fn allowed_line(title: Option<str>, id: str) -> str { line("allowed ${title ?? id}.") }
+
+/// A form that nobody was there to fill in.
+pub fn skipped_line(agent: str, message: str) -> str { line("$agent asked: $message — skipped (no one to answer under -p)") }
+
+/// An agent that did not start: `why` in chord's words, and what is known of it.
+pub fn unstarted_lines(agent: str, why: str, more: Vec<chord.session.Why>) -> str {
+    let out = line("$agent did not start: $why")
+    for each in more { out.push(line("${if each.is_theirs { "  " } else { "" }}${each.text}")) }
+    out
+}

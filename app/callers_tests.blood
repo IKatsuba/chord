@@ -1,0 +1,110 @@
+/// Who may call chord's own server: each launch of each agent of the window, from before its program starts until it is let go.
+namespace chord.app
+
+const OVER_HTTP: str = "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"mcpCapabilities\":{\"http\":true},\"sessionCapabilities\":{\"fork\":{}}}}}"
+
+/// Main of `fake` on its way, in a window whose server listens at 4321.
+priv fn with_server() -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    let key: [u8; 32] = [5; 32]
+    a.callers = chord.host.Callers.new(4321, key)
+    let _ = a.open(spec("agent"), AT)
+    a
+}
+
+/// What the server's thread is told, each once: the launches let in, with their roles, and those that are over.
+priv fn App.let_in(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.take(mut a.callers.out) {
+        all.push(match each {
+            .Admit { launch, role, .. } => "in $launch ${match role { .Main => "main", .Fork => "fork", .Child => "child", .Task => "task", .Lead => "lead", .Member => "member" }}",
+            .Revoke { launch } => "over $launch",
+            _ => "?",
+        })
+    }
+    std.text.join(all, "; ")
+}
+
+/// The servers that the last line for the process `proc` tells of.
+priv fn App.servers_told(a: App, proc: u64) -> str {
+    let out = ""
+    for each in a.out { if each is .Write { proc: its, line } { if its == proc && line.contains("\"mcpServers\":") { out = line.split("\"mcpServers\":")[1].split(",\"_meta\"")[0].clone() } } }
+    out
+}
+
+/// The agent of process `proc` says what it can do: what it is then told of servers.
+priv fn App.opens(mut a: App, proc: u64) -> str {
+    a.out.clear()
+    a.heard(.Lines { proc, lines: [OVER_HTTP] }, AT)
+    let told = a.servers_told(proc)
+    a.heard(.Lines { proc, lines: [created("s$proc")] }, AT)
+    a.out.clear()
+    told
+}
+
+test "callers: each agent is let in as what it is before its program starts, and is told the way with a token of its own" {
+    let a = with_server()
+    // By the time the start is handed out.
+    assert a.out.any({ each => each is .Start { proc: 1, .. } }) && a.let_in() == "in 1 main"
+    let mains = a.opens(1)
+    assert mains.contains("\"name\":\"chord\",\"url\":\"http://127.0.0.1:4321/mcp\"")
+    let ann = a.open_beside("codex", "ann", "1", .None, AT)?
+    let its = a.opens(2)
+    let _ = a.fork_beside(MAIN, "fork", "2", AT)?
+    let forks = a.opens(3)
+    assert a.let_in() == "in 2 child; in 3 fork" && ann == 2
+    assert its.contains("Bearer ") && forks.contains("Bearer ") && mains != its && its != forks && mains != forks
+}
+
+test "callers: one that is let go calls no more, at once, and the session in its place is let in anew" {
+    let a = with_server()
+    let first = a.opens(1)
+    let ann = a.open_beside("codex", "ann", "1", .None, AT)?
+    let _ = a.opens(2)
+    let _ = a.let_in()
+    // The programs of both live on.
+    a.clear(ann, AT)
+    assert a.let_in() == "over 2; in 3 child" && !a.callers.may_call(2) && a.callers.may_call(3)
+    a.close_beside(ann, AT)
+    assert a.let_in() == "over 3"
+    a.replace(.None, AT)
+    assert a.let_in() == "over 1; in 4 main"
+    assert a.opens(4) != first
+    // What the programs do later says nothing twice.
+    for proc in 1..4u64 { a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT) }
+    assert a.let_in() == "" && a.callers.may_call(4)
+    a.close(AT)
+    assert a.let_in() == "over 4"
+}
+
+test "callers: an agent that did not start or is gone calls no more" {
+    for proc in 1..=2u64 {
+        let a = with_server()
+        let _ = a.let_in()
+        if proc == 1 { a.heard(.Refused { proc: 1, why: "no such file" }, AT) } else {
+            let _ = a.opens(1)
+            a.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+        }
+        assert a.let_in() == "over 1"
+    }
+    let a = with_server()
+    let _ = a.let_in()
+    a.heard(.Lines { proc: 1, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"no\"}}"] }, AT)
+    // It has not failed before its program is gone, as in the Dart app.
+    assert a.let_in() == ""
+    a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.sessions[0].phase is .Failed { .. } && a.let_in() == "over 1"
+}
+
+test "callers: nobody is let in where no server listens, nor an agent that is only read" {
+    let a = with_main()
+    assert a.let_in() == "" && !a.callers.may_call(0) && !a.callers.may_call(1)
+    let b = with_server()
+    let _ = b.opens(1)
+    let _ = b.let_in()
+    b.read_offer("codex", AT)?
+    let told = b.opens(2)
+    assert told.starts_with("[]") && b.let_in() == ""
+}

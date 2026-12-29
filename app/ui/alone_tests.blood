@@ -1,0 +1,205 @@
+/// The parts of the window that stand alone, with keys as a terminal sends them.
+namespace chord.ui
+
+/// What the terminal decodes `bytes` to; a paste's text is its own.
+priv fn typed_events(bytes: str) -> Vec<(terminal.Event, str)> {
+    let a = tui.TestApp.new<u64>(80, 24)
+    let filter = cellkit.Filter {}
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    filter.feed(bytes, 1_000_000, mut keys, mut pastes)
+    filter.feed([], 900_000_000, mut keys, mut pastes)
+    let events: Vec<terminal.Event> = []
+    a.rt.step_bytes(keys.view_of(), 900_000_000, mut events)
+    let n: u64 = 0
+    let out: Vec<(terminal.Event, str)> = []
+    for ev in events {
+        let text = ""
+        if ev is .Paste { .. } { text = pastes[n].clone(); n += 1 }
+        out.push((ev, text))
+    }
+    out
+}
+
+priv fn AskAlone.reads(mut a: AskAlone, bytes: str, now: u64) { for (ev, _) in typed_events(bytes) { let _ = a.event(ev, now) } }
+priv fn PromptAlone.reads(mut p: PromptAlone, bytes: str) { for (ev, text) in typed_events(bytes) { let _ = p.event(ev, text, 1_000); let _ = p.fit(80, 5) } }
+
+/// The screen without its styles.
+priv fn plain(g: terminal.Grid) -> str { cellkit.golden(g).split("--- styles")[0].clone() }
+
+priv fn an_edit() -> AskAlone {
+    let call = chord.transcript.ToolCall.new("w", "Edit greet.ts")
+    call.content = [.Diff { path: "greet.ts", old: .Some("a\nb\n"), new: "a\nc\n" }]
+    AskAlone.new(chord.session.Wait.of_nobody(move call, [
+        chord.transcript.Choice { id: "once", name: "Allow once", kind: "allow_once" }, chord.transcript.Choice { id: "always", name: "Always allow", kind: "allow_always" }, chord.transcript.Choice { id: "no", name: "Deny", kind: "reject_once" },
+    ]), Look.of("dark", false))
+}
+
+test "alone: a permission's box is whole, and is answered by the window's keys" {
+    let a = an_edit()
+    let rows = a.fit(40)
+    a.sees(true, 1_000)
+    let g = terminal.new_grid(40, rows)
+    a.paint(mut g, 0)
+    assert plain(g) == """
+
+        ╭──────────────────────────────────────╮
+        │ Edit greet.ts                        │
+        │                                      │
+        │   1   a                              │
+        │   2 - b                              │
+        │   2 + c                              │
+        │                                      │
+        │ Do you want to proceed?              │
+        │ ❯ 1. Allow once                      │
+        │   2. Always allow                    │
+        │   3. Deny                            │
+        │                                      │
+        │ Esc to reject                        │
+        ╰──────────────────────────────────────╯
+
+        """
+    a.reads("\u{1b}[A\r", 2_000)
+    assert a.answer == .Some(.Chose("no"))
+    a.reads("1", 9_000)
+    assert a.answer == .Some(.Chose("no"))
+    for (keys, answer) in [("j\r", Verdict.Chose("always")), ("\u{1b}[B\u{1b}[B\u{1b}[B\r", .Chose("once")), ("2", .Chose("always")), ("\u{1b}", .Rejected)] {
+        let one = an_edit()
+        let _ = one.fit(40)
+        one.sees(true, 1_000)
+        one.reads(keys, 2_000)
+        assert one.answer == .Some(answer.clone())
+    }
+}
+
+test "alone: what comes too soon after the box, is held since before or is part of a text answers nothing" {
+    let a = an_edit()
+    a.reads("\r", 900)
+    let _ = a.fit(40)
+    a.sees(true, 1_000)
+    a.reads("\r", 1_299)
+    a.reads("2", 1_299)
+    assert a.answer == .None
+    // Held on: each comes less than 700 ms after the one before.
+    a.reads("\r", 1_900)
+    assert a.answer == .None
+    a.reads("x2", 3_000)
+    assert a.answer == .None
+    // The Enter of a text that fell on the box is still the text's, however late.
+    a.reads("\r", 5_000)
+    assert a.answer == .None
+    a.reads("\r", 6_000)
+    assert a.answer == .Some(.Chose("once"))
+    a.again()
+    assert a.answer == .None
+    let _ = a.fit(40)
+    a.sees(true, 6_100)
+    a.reads("3", 6_300)
+    assert a.answer == .None
+    a.reads("3", 7_100)
+    assert a.answer == .Some(.Chose("no"))
+    // Out of view it hears neither, and its time begins again.
+    let b = an_edit()
+    let _ = b.fit(40)
+    b.sees(false, 1_000)
+    b.reads("1", 9_000)
+    b.sees(true, 10_000)
+    b.reads("1", 10_200)
+    assert b.answer == .None
+    b.reads("1", 11_000)
+    assert b.answer == .Some(.Chose("once"))
+}
+
+test "alone: a prompt is edited, broken into lines and sent, and its signs are text" {
+    let p = PromptAlone.new(Look.of("dark", false), true)
+    let _ = p.fit(80, 5)
+    p.reads("\r")
+    assert p.sent == .None
+    p.reads("  \r")
+    assert p.sent == .None && p.draft.text() == "  "
+    p.reads("\u{15}?/a @b !c\u{17}d\\\re\nf")
+    assert p.draft.text() == "?/a @b !d\ne\nf"
+    assert p.fit(80, 5) == 5
+    p.reads("\u{1b}[200~x\ny\u{1b}[201~\r")
+    assert p.sent == .Some("?/a @b !d\ne\nfx\ny") && p.draft.is_empty()
+    p.sent = .None
+    p.reads("!ls\r")
+    assert p.sent == .Some("!ls")
+}
+
+test "alone: Up and Down go by rows, then walk what was sent, where that is kept" {
+    let p = PromptAlone.new(Look.of("dark", false), true)
+    let _ = p.fit(80, 5)
+    p.reads("one\r!two\rmine\ntoo")
+    let up = "\u{1b}[A"
+    let down = "\u{1b}[B"
+    p.reads(up)
+    assert p.draft.text() == "mine\ntoo"
+    p.reads(up)
+    assert p.draft.text() == "!two"
+    p.reads(up)
+    assert p.draft.text() == "one"
+    p.reads(up)
+    assert p.draft.text() == "one"
+    p.reads("$down$down")
+    assert p.draft.text() == "mine\ntoo"
+    let q = PromptAlone.new(Look.of("dark", false), false)
+    let _ = q.fit(80, 3)
+    q.reads("one\r$up")
+    assert q.sent == .Some("one") && q.draft.is_empty()
+}
+
+test "alone: a key that begins only sequences of the window's takes nothing from the next one, nor the caret" {
+    for next in ["x", "a", "b"] {
+        let p = PromptAlone.new(Look.of("dark", false), true)
+        p.reads("hi\u{18}")
+        let _ = p.fit(30, 5)
+        let g = terminal.new_grid(30, 3)
+        p.paint(mut g, 0, true)
+        assert g.cursor_visible
+        p.reads(next)
+        assert p.draft.text() == "hi$next"
+    }
+    let a = an_edit()
+    let _ = a.fit(40)
+    a.sees(true, 1_000)
+    a.reads("\u{18}", 2_000)
+    a.reads("\u{1b}", 2_100)
+    assert a.answer == .Some(.Rejected)
+}
+
+test "alone: where the draft has no room each Up and Down is a step of the walk" {
+    let p = PromptAlone.new(Look.of("dark", false), true)
+    let _ = p.fit(80, 5)
+    p.reads("one\rmine\ntoo")
+    for (bytes, text) in [("\u{1b}[A", "one"), ("\u{1b}[B", "mine\ntoo")] {
+        let _ = p.fit(6, 5)
+        assert p.draft.height() == 0
+        for (ev, _) in typed_events(bytes) { let _ = p.event(ev, "", 1_000) }
+        assert p.fit(80, 5) > 2 && p.draft.text() == text
+    }
+}
+
+test "alone: the prompt has a caret only with the keys, and the plan stands under the working line or by itself" {
+    let p = PromptAlone.new(Look.of("dark", false), true)
+    p.reads("hi")
+    assert p.fit(30, 5) == 3
+    let g = terminal.new_grid(30, 3)
+    p.paint(mut g, 0, false)
+    assert !g.cursor_visible
+    p.paint(mut g, 0, true)
+    assert g.cursor_visible && plain(g) == "╭────────────────────────────╮\n│ › hi                       │\n╰────────────────────────────╯\n"
+    let steps: Vec<chord.transcript.PlanStep> = [chord.transcript.PlanStep { content: "Read", priority: "", status: "completed" }, chord.transcript.PlanStep { content: "Write", priority: "", status: "in_progress" }]
+    let h = terminal.new_grid(30, 5)
+    assert paint_plan(mut h, 0, steps, .Some(5_000), Look.of("dark", false), 30, 24) == 4
+    assert plain(h) == "\n ››› Working… (5s)\n  ⎿  ☒ Read\n     ◐ Write\n\n"
+    let k = terminal.new_grid(30, 5)
+    assert paint_plan(mut k, 0, steps, .None, Look.of("dark", false), 30, 24) == 4
+    assert plain(k) == "\n  Plan · 1 of 2 done\n  ⎿  ☒ Read\n     ◐ Write\n\n"
+    assert working_wait(0) == 140 && working_wait(950) == 30 && working_wait(990) == 10
+}
+
+test "alone: the keys of a draft are those of the window" {
+    assert break_keys() == ["shift+enter", "alt+enter", "ctrl+j", "ctrl+enter"]
+    assert draft_edits().len() == EDITS.len() && draft_edits()[0].0 == "left"
+}

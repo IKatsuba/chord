@@ -1,0 +1,125 @@
+/// What the window keeps by the number of a request, over the end of the session that asked: the next one counts its requests from one again, and
+/// must get nothing of what the person wrote or lit for another agent.
+namespace chord.ui
+
+priv const OF_TEXT: str = r#"{"type":"object","properties":{"name":{"type":"string","title":"Name"},"on":{"type":"boolean","title":"On"}}}"#
+
+/// The first request of a session, of any kind there is, before any frame has drawn it.
+priv fn Hand.puts(mut h: Hand, kind: str, title: str) {
+    h.is_still = true
+    match kind {
+        "permission" => h.asks_now(7, title, YES_NO, h.session.clone()),
+        "plan" => h.puts_plan_now(7),
+        "link" => h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"message\":\"M\",\"mode\":\"url\",\"elicitationId\":\"e\",\"url\":\"https://ask.invalid/\"}}"]),
+        "form" => h.quizzes(7, OF_TEXT),
+        "questions" => h.quizzes(7),
+        _ => h.quizzes(7, OF_CODEX),
+    }
+    h.is_still = false
+}
+
+/// The agent of the session that comes next is there, in one of its own or in one that is taken up again.
+priv fn Hand.follows(mut h: Hand, is_resumed: bool) {
+    h.sends()
+    h.proc = h.started
+    h.session = if is_resumed { "b" } else { "t" }
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#, if is_resumed { r#"{"jsonrpc":"2.0","id":1,"result":{}}"# } else { r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"t"}}"# }])
+}
+
+/// A new session, or one of before, takes the place of the one that is there, and no frame is drawn till it is ready.
+priv fn Hand.moves_on(mut h: Hand, is_resumed: bool) {
+    h.is_still = true
+    h.w.replace(if is_resumed { .Some(chord.session.Resume { id: "b" }) } else { .None }, h.now())
+    h.follows(is_resumed)
+    let _ = h.w.app.want(h.w.app.sessions[0].number, .Send { prompt: chord.session.Prompt { text: "go" } }, h.now())
+    h.sends()
+    h.is_still = false
+    h.sent.clear()
+}
+
+test "kept: nothing written or lit for one session's request is there for the next one's, which has its number" {
+    // What is pressed at the first one, what answers the second, and the answer.
+    for (kind, keys, reply, answer) in [
+        ("permission", DOWN, "\r", "\"optionId\":\"y\""),
+        ("link", DOWN, "\r", "\"action\":\"accept\""),
+        ("plan", "${NOTED}MINE", "2", "{\"outcome\":\"revise\"}"),
+        ("form", "MINE$DOWN", "yours$DOWN$DOWN\r", "\"content\":{\"name\":\"yours\"}"),
+        ("questions", "$DOWN${DOWN}MINE", "1\t", "\"question_0\":\"A\""),
+        ("secret", "MINE", "yours\r", "\"content\":{\"token\":\"yours\"}"),
+    ] {
+        for is_resumed in [false, true] {
+            let h = hand(80, 40)
+            h.reads("go\r")
+            h.pass(REST_MS)
+            h.puts(kind, "Old")
+            h.frame()
+            h.pass(VIEW_MS)
+            let fresh = h.lit()
+            h.reads(keys)
+            assert h.sent.all({ line => !line.contains("\"id\":7") })
+            h.pass(1_000)
+            h.moves_on(is_resumed)
+            assert h.w.app.sessions[0].waits.is_empty()
+            h.puts(kind, "New")
+            assert h.w.app.sessions[0].waits[0].id == 1
+            // The person has not seen this one, so the key is not for it.
+            h.reads(DOWN)
+            assert h.sent.is_empty() && h.shows("New") == (kind == "permission") && !h.shows("Old")
+            assert "$kind $is_resumed ${h.lit()}" == "$kind $is_resumed $fresh" && !h.shows("MINE") && !h.shows("••••")
+            if kind == "permission" || kind == "link" || kind == "plan" {
+                // It has only just come into view, however long the one before had been.
+                h.reads("1")
+                assert h.sent.is_empty()
+            }
+            h.pass(1_000)
+            h.reads(reply)
+            // The page that sends the answers has to be seen first.
+            if kind == "questions" || kind == "secret" { h.reads("\r") }
+            assert h.sent.any({ line => line.contains(answer) }) && h.sent.all({ line => !line.contains("MINE") })
+        }
+    }
+}
+
+test "kept: the note beside a plan that was stopped or withdrawn goes with it, and the first plan after /clear or /resume has none" {
+    for is_withdrawn in [false, true] {
+        for is_resumed in [false, true] {
+            let h = planned()
+            h.puts_plan(7)
+            h.reads("${NOTED}MINE")
+            if is_withdrawn { h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#]) } else { h.reads("\u{3}") }
+            assert !h.shows("Approve Plan") && h.w.plan_note.is_none()
+            h.ends(2)
+            h.pass(1_100)
+            h.reads(if is_resumed { "/resume\r" } else { "/clear\r" })
+            if is_resumed {
+                let _ = h.hears([.Sessions { id: h.looked(), found: found() }])
+                h.reads("\r")
+                let _ = h.hears([.Recalled { session: 2, past: chord.record.Reading.done(chord.record.Reading.new()) }])
+            }
+            h.follows(is_resumed)
+            h.reads("go\r")
+            h.pass(REST_MS)
+            h.sent.clear()
+            h.puts_plan(7)
+            assert h.shows("Note  Tell fake what to change") && !h.shows("MINE")
+            h.reads("2")
+            assert h.told() == r#"{"outcome":"revise"}"#
+        }
+    }
+}
+
+test "kept: the next session's request between turns waits for ctrl+x a, also where the one before had been given the keys" {
+    for is_resumed in [false, true] {
+        let h = hand(80, 24)
+        h.asks(7, "Old", YES_NO)
+        h.reads("\u{18}a")
+        assert h.lit() != "" && !h.shows("ctrl+x a to answer")
+        h.w.replace(if is_resumed { .Some(chord.session.Resume { id: "b" }) } else { .None }, h.now())
+        h.follows(is_resumed)
+        h.sent.clear()
+        h.asks(7, "New", YES_NO, h.session.clone())
+        assert h.shows("New") && h.shows("ctrl+x a to answer")
+        h.reads("1")
+        assert h.sent.is_empty()
+    }
+}

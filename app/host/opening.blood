@@ -1,0 +1,105 @@
+/// A link in the person's browser, by the program that the system has for it. It is started apart from chord, says nothing to it, and lives on
+/// when chord ends, as in the Dart app; that it did not start is told to nobody there either.
+namespace chord.host
+
+/// What opens a link.
+@derive(Eq, Show)
+pub enum Opener {
+    /// macOS'.
+    Open
+    /// A desktop's of Linux.
+    XdgOpen
+    /// Windows' own, for a Linux that runs in it: the file of its PowerShell.
+    PowerShell { file: str }
+}
+
+/// The one of this machine.
+pub fn Opener.here(e: Environment) -> Opener needs { std.sys.Fs } { if std.os.linux() { Opener.of_linux(e, "") } else { .Open } }
+
+/// The one of a Linux whose files are under `root`: "" for this one. In WSL the browser is Windows', but in a container or over SSH the person does
+/// not sit at that Windows. The questions are those of the Dart app.
+fn Opener.of_linux(e: Environment, root: str) -> Opener needs { std.sys.Fs } {
+    let is_wsl = ["proc/sys/kernel/osrelease", "proc/version"].any({ file => std.text.ascii_lower_str(text_of("$root/$file")).contains("microsoft") }) || ["proc/sys/fs/binfmt_misc/WSLInterop", "run/WSL"].any({ file => exists("$root/$file") })
+    if !is_wsl || ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].any({ name => e.has(name) }) { return .XdgOpen }
+    if ["run/.containerenv", ".dockerenv"].any({ file => exists("$root/$file") }) || text_of("$root/proc/self/cgroup").contains("docker") { return .XdgOpen }
+    let file = "$root${drives(text_of("$root/etc/wsl.conf"))}c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    if may_run(file) == .Some(true) { .PowerShell { file: move file } } else { .XdgOpen }
+}
+
+/// "" for what cannot be read.
+priv fn text_of(file: str) -> str needs { std.sys.Fs } { if (try std.sys.Fs.read(file)).ok() is .Some(bytes) { std.text.from_utf8_lossy(bytes) } else { "" } }
+
+/// Where WSL has the drives of Windows, by its settings: the first `root = ` that is no comment, with a `/` at the end.
+priv fn drives(settings: str) -> str {
+    for line in settings.split("\n") {
+        let halves = (try line.split_once("=")).ok()
+        let .Some(its) = halves else { continue }
+        if its.before.trim() != "root" { continue }
+        let said = its.after.trim_start()
+        let quote = if said.starts_with("\"") { "\"" } else { "'" }
+        let end = if said.starts_with(quote) { said.find_from(quote, 1) ?? 0 } else { 0 }
+        let dir = if end > 0 { said[1..end].clone() } else { unquoted(said.split("#")[0]) }
+        return if dir.ends_with("/") { dir } else { "$dir/" }
+    }
+    "/mnt/"
+}
+
+/// Without a quote at either end.
+priv fn unquoted(said: str) -> str {
+    let out = said.trim()
+    if out.starts_with("\"") || out.starts_with("'") { out = out[1..].clone() }
+    if out.ends_with("\"") || out.ends_with("'") { out = out[..out.len() - 1].clone() }
+    out
+}
+
+/// The program that opens `url`, which is one word of it and goes through no shell, in the environment of chord.
+pub fn Environment.opener(e: Environment, url: str, cwd: str) -> Program {
+    let (env, raw_env) = e.with([])
+    let (argv, folder) = match e.opens_by {
+        .Open => (["open", url.clone()].to_vec(), cwd.clone()),
+        .XdgOpen => (["xdg-open", url.clone()].to_vec(), cwd.clone()),
+        // In its own folder: Windows may have no way to chord's.
+        .PowerShell { file } => (powershell(file, url), std.path.parent(file) ?? cwd.clone()),
+    }
+    Program { argv: move argv, env: move env, raw_env: move raw_env, cwd: move folder }
+}
+
+/// PowerShell takes a command that needs no quoting on the way: UTF-16 in base64.
+/// Nobody waits for it, as for no other program here. The Dart app does, as it may be ended with a parent that leaves first; whether a link is lost when
+/// chord leaves right after the click has not been tried on a real WSL.
+priv fn powershell(file: str, url: str) -> Vec<str> {
+    let command = "$$ProgressPreference = 'SilentlyContinue'; Start '"
+    for c in url.chars() {
+        // It takes the typographic single quotes for quotes too.
+        if c == 0x27 || c >= 0x2018 && c <= 0x201B { std.text.push_char(mut command, c) }
+        std.text.push_char(mut command, c)
+    }
+    command.push("'")
+    let units = std.bytes.Bytes.new()
+    for c in command.chars() {
+        if c < 0x1_0000 { units.push_u16_le(c.to_u16()) } else {
+            units.push_u16_le((0xD800 + (c - 0x1_0000 >> 10)).to_u16())
+            units.push_u16_le((0xDC00 + (c - 0x1_0000 & 0x3FF)).to_u16())
+        }
+    }
+    [file.clone(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", std.enc.base64_str(units.view_of(), .Standard)]
+}
+
+fn Io.browse(mut io: Io, program: Program) needs { Kernel, std.sys.Fs } {
+    if io.left_at != 0 { return }
+    let pid = start_apart(program) catch { std.os.Errno { .. } => return }
+    // The watch only wakes the thread. One that is gone already is reaped in this turn.
+    if io.exits >= 0 { let _ = (try Kernel.watch(io.exits, pid)).is_ok() }
+    io.openers.push(pid)
+}
+
+/// Lets go of those that are over. Nothing waits for the others.
+fn Io.reap_openers(mut io: Io) needs { Kernel } {
+    let i: u64 = 0
+    while i < io.openers.len() {
+        let status = std.sys.SpawnStatus { value: 0 }
+        let reaped = try Kernel.reap(io.openers[i], mut status)
+        let is_there = match reaped { .Ok(is_over) => !is_over, .Err(e) => e.code != std.os.ECHILD }
+        if is_there { i += 1 } else { let _ = io.openers.remove(i) catch { std.NotFound { .. } => return } }
+    }
+}

@@ -1,0 +1,53 @@
+/// What the window changes in the person's settings file, and what it says of that once the file is written.
+namespace chord.ui
+
+/// What is said once a setting is written, and what begins the words where it is not; under which command.
+struct Telling { command: str, done: str, failing: str }
+
+/// A setting that is on its way into the file, and the session that asked.
+struct Keeping { id: u64, session: u64, telling: Telling }
+
+/// Has one key of the person's file set to `value`, its JSON. The window goes on: it tells what came of it when that is
+/// known. Without a file there is nothing to write.
+fn Window.keep(mut w: Window, key: str, value: str, move telling: Telling) {
+    w.keeps += 1
+    let it = Keeping { id: w.keeps, session: w.number(), telling: move telling }
+    if w.settings_file.is_none() { return w.tell_kept(it, .None) }
+    w.app.records.push(.Save { id: it.id, file: w.settings_file.clone(), path: [key.clone()], change: .Set { value: value.clone() } })
+    w.keeping.push(move it)
+}
+
+/// Has what an agent's call saved take the change that its command makes, with no word said of it. The rest waits for the next start.
+fn Window.take_changes(mut w: Window) {
+    for each in std.mem.replace(mut w.app.changed, []) {
+        if each.path.len() != 1 { continue }
+        let value: Option<chord.settings.Settings> = if each.value is .Some(json) { .Some(chord.settings.parse("", "{${chord.json.encoded(each.path[0])}:$json}").0.settings) } else { .None }
+        match each.path[0] {
+            "theme" => {
+                w.themes = .None
+                w.theme = if value is .Some(its) { its.theme.clone() ?? "auto" } else { "auto" }
+            },
+            "editorMode" => w.set_vim(if value is .Some(its) { its.editor_mode == .Some("vim") } else { false }),
+            "offeredAgents" => if w.app.starts is .Some(starts) { w.agents = agents_offered(w.listed, starts.names(), if value is .Some(its) { its.offered_agents.clone() } else { .None }) },
+            _ => {},
+        }
+    }
+}
+
+/// Takes what came of one.
+fn Window.hear_kept(mut w: Window, told: chord.host.FromIo) {
+    let .Saved { id, why } = told else { return }
+    for i in 0..w.keeping.len() {
+        if w.keeping[i].id != id { continue }
+        let it = w.keeping.remove(i) catch { std.NotFound { .. } => return }
+        return w.tell_kept(it, why)
+    }
+}
+
+/// Said to the session that asked alone: after `/clear` or `/resume` nobody hears of it.
+priv fn Window.tell_kept(mut w: Window, it: Keeping, why: Option<str>) {
+    let .Some(key) = w.app.agent_of(it.session) else { return }
+    let text = if why is .Some(fault) { "${it.telling.failing} ${w.settings_shown}: ${chord.json.as_held(fault)}; it lasts until chord quits" } else { it.telling.done.clone() }
+    let at = w.app.place(key)
+    w.app.sessions[at].noted("${it.telling.command}-${it.id}", it.telling.command, text, why.is_some())
+}

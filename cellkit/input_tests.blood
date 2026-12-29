@@ -1,0 +1,192 @@
+namespace cellkit
+
+/// What an app hears of `pieces`, read `gap` ms apart: keys as code/mods, pastes in brackets.
+priv fn heard(pieces: [str], gap: u64 = 1) -> str { heard_bytes([std.bytes.of_str(p) for p in pieces], [gap for _ in pieces]) }
+
+/// Each piece with the ms before it.
+priv fn heard_at(pieces: [(str, u64)]) -> str { heard_bytes([std.bytes.of_str(p.0) for p in pieces], [p.1 for p in pieces]) }
+
+priv fn heard_bytes(pieces: Vec<Vec<u8>>, gaps: Vec<u64>) -> str {
+    let f = Filter {}
+    let rx = std.bytes.Bytes.new()
+    let s = terminal.input_stream()
+    let pastes: Vec<str> = []
+    let out = ""
+    let now: u64 = 1_000_000_000
+    for i in 0..pieces.len() {
+        now += gaps[i] * 1_000_000
+        f.feed(pieces[i].view_of(), now, mut rx, mut pastes)
+        hear(mut s, mut rx, now, mut pastes, mut out)
+    }
+    assert pastes.is_empty()
+    out
+}
+
+priv fn hear(mut s: terminal.InputStream, mut rx: std.bytes.Bytes, now: u64, mut pastes: Vec<str>, mut out: str) {
+    let taken: u64 = 0
+    loop {
+        match terminal.decode(mut s, rx.view_of(), now) {
+            .None => break,
+            .Paste { .. } => {
+                let text = pastes[taken]
+                out.push(if text.len() > 60 { "[${text.len()} bytes] " } else { "[$text] " })
+                taken += 1
+            },
+            .Key { code, mods, .. } => out.push("$code/$mods "),
+            _ => (),
+        }
+    }
+    assert taken == pastes.len()
+    pastes.clear()
+    terminal.compact_input(mut s, mut rx)
+}
+
+priv fn pasted(text: str) -> str { "$OPEN$text$SHUT" }
+
+test "ctrl+j is not Enter, and alt goes with either" {
+    assert heard(["a\r\n"]) == "97/0 13/0 106/4 "
+    assert heard(["\u{1b}\r\u{1b}\n"]) == "13/2 106/6 "
+    assert heard(["\u{1b}", "\n"]) == "106/6 "
+    // An escape that was let go is a key of its own.
+    assert heard(["\u{1b}", "\n"], 29) == "106/6 "
+    assert heard(["\u{1b}", "\n"], 30) == "27/0 106/4 "
+}
+
+test "an escape before another one is a key, and the other keeps its sequence" {
+    let up: str = "57352/0 "
+    assert heard(["\u{1b}\u{1b}[A"]) == "27/0 $up"
+    assert heard(["\u{1b}\u{1b}\u{1b}OA"]) == "27/0 27/0 $up"
+    assert heard(["\u{1b}", "\u{1b}", "", "a"], 40) == "27/0 27/0 97/0 "
+    assert heard(["\u{1b}\u{1b}a\u{1b}\u{1b}\n"]) == "27/0 97/2 27/0 106/6 "
+    assert heard(["\u{1b}${pasted("a")}"]) == "27/0 [a] "
+}
+
+test "a paste comes whole, between the keys around it" {
+    assert heard(["a${pasted("one\r\ntwo\rthree\n")}b${pasted("")}\r"]) == "97/0 [one\ntwo\nthree\n] 98/0 [] 13/0 "
+    assert heard([pasted("a\u{3}b")]) == "[a\u{3}b] "
+    assert heard([pasted("\u{1b}[20\u{1b}\u{1b}[31m$OPEN\u{1b}[201")]) == "[\u{1b}[20\u{1b}\u{1b}[31m$OPEN\u{1b}[201] "
+    assert heard(["$OPEN${"x".repeat(3_000_000)}", "y$SHUT"]) == "[3000001 bytes] "
+}
+
+test "a paste that stops half way is waited for, however long" {
+    assert heard(["${OPEN}one", "", "\rrm x", "", "${SHUT}\r"], 60_000) == "[one\nrm x] 13/0 "
+    assert heard(["${OPEN}one\r", "\u{3}"], 60_000) == ""
+}
+
+test "any cut of the bytes into reads gives the same" {
+    let all = "a${pasted("é\r\n\u{1b}[201\u{1b}[20漢")}б\n\u{1b}\n\u{1b}\u{1b}[A${pasted("\r")}\r"
+    let bytes = std.bytes.of_str(all)
+    let whole = heard([all])
+    assert whole == "97/0 [é\n\u{1b}[201\u{1b}[20漢] 1073/0 106/4 106/6 27/0 57352/0 [\n] 13/0 "
+    for i in 0..bytes.len() + 1 {
+        for j in i..bytes.len() + 1 { assert heard_bytes([bytes.slice(0, i), bytes.slice(i, j), bytes.slice(j, bytes.len())], [1, 1, 1]) == whole }
+    }
+}
+
+/// The one place where we part from the Dart app, which types these pastes.
+test "a paste never acts as keys, however late its opening mark goes on" {
+    for i in 1u64..6 {
+        for gap in [29u64, 31, 99, 101, 60_000] {
+            let is_escape = i == 1 && gap > 30
+            let want = if is_escape { "27/0 [a\nb] 99/0 " } else { "[a\nb] 99/0 " }
+            assert heard_at([(OPEN[0..i].clone(), 0), ("${OPEN[i..]}a\rb${SHUT}c", gap)]) == want
+            for j in i + 1..6 {
+                // After an escape that became a key, a part of the mark is held for 30 ms only.
+                for next in [29u64, 31, 99, 101, 60_000] {
+                    if is_escape && next > 30 { continue }
+                    assert heard_at([(OPEN[0..i].clone(), 0), (OPEN[i..j].clone(), gap), ("${OPEN[j..]}a\rb${SHUT}c", next)]) == want
+                }
+            }
+        }
+    }
+    // The escape that a broken answer ended in.
+    assert heard_at([("\u{1b}]1;a\u{1b}", 0), ("[200~\r", 101), (SHUT, 5_000)]) == "93/2 49/0 59/0 97/0 27/0 [\n] "
+}
+
+test "a paste waits for its closing mark, cut anywhere and however late" {
+    for i in 1u64..6 {
+        for j in i..6 {
+            for gap in [29u64, 31, 99, 101, 60_000] {
+                assert heard_at([("${OPEN}a\r${SHUT[0..i]}", 0), (SHUT[i..j].clone(), gap), ("${SHUT[j..]}\r", gap)]) == "[a\n] 13/0 "
+            }
+        }
+    }
+}
+
+test "what only looks like the start of a paste is typed" {
+    assert heard_at([("\u{1b}", 0), ("[", 200), ("", 30), ("2", 200), ("", 30)]) == "27/0 91/0 50/0 "
+    assert heard_at([("\u{1b}", 0), ("[", 200), ("x", 5)]) == "27/0 91/0 120/0 "
+    assert heard_at([("\u{1b}", 0), ("x", 200), ("[200~a", 5)]) == "27/0 120/0 91/0 50/0 48/0 48/0 126/0 97/0 "
+    // A sequence given up takes its tail with it.
+    assert heard_at([("\u{1b}[2", 0), ("Ab", 200)]) == "98/0 "
+    assert heard_at([("\u{1b}[1", 0), ("0;5Ab", 200)]) == "98/0 "
+}
+
+test "an answer that breaks off is typed, and neither eats a paste nor what follows" {
+    let start = "93/2 49/0 49/0 59/0 97/0 "
+    assert heard(["\u{1b}]11;a${pasted("xy")}k${pasted("z")}"]) == "$start[xy] 107/0 [z] "
+    assert heard(["\u{1b}]11;a", "${pasted("xy")}\u{7}", pasted("z")]) == "$start[xy] 103/4 [z] "
+    assert heard(["\u{1b}]11;a", pasted("xy")], 101) == "$start[xy] "
+}
+
+/// Every start of a sequence that the filter or the decoder knows, whole ones and none.
+const STARTS: [str; 34] = ["", "a", "\u{1b}", "\u{1b}\u{1b}", "\u{1b}O", "\u{1b}O\u{1b}", "\u{1b}[", "\u{1b}[2", "\u{1b}[200", "\u{1b}[1;5", "\u{1b}[<0;3", "\u{1b}[?", "\u{1b}[=", "\u{1b}[[", "\u{1b}[M", "\u{1b}[Ma", "\u{1b}[Mab", "\u{1b}[M\u{1b}", "\u{1b}[M\u{1b}[", "\u{1b}]", "\u{1b}]11", "\u{1b}]11;ab", "\u{1b}]11;ab\u{1b}", "\u{1b}P", "\u{1b}P1", "\u{1b}P1abc\u{1b}", "\u{1b}P1+rab", "\u{1b}P1+rab\u{1b}", "\u{1b}P>|ab", "\u{1b}X", "\u{1b}^", "\u{1b}_ab", "é\u{1b}é", "\u{1b}[A"]
+
+test "a whole paste is one paste, whatever was begun before it" {
+    let body = "7\r\u{1b}\u{3}7"
+    let paste = pasted(body)
+    for start in STARTS {
+        for gap in [0u64, 27, 60, 101, 300] {
+            for next in [0u64, 27, 60, 101, 300] {
+                for cut in 0..paste.len() {
+                    let got = heard_at([(start.clone(), 0), (paste[0..cut].clone(), gap), (paste[cut..].clone(), next)])
+                    let want: str = "[7\n\u{1b}\u{3}7] "
+                    assert got.ends_with(want)
+                    // 7, Enter, ctrl+c and what ends the marks are in none of the starts.
+                    let before = got[0..got.len() - want.len()].clone()
+                    for key in ["55/0", "13/0", "99/4", "126/0", "["] { assert !before.contains(key) }
+                }
+            }
+        }
+    }
+    // What was begun comes out as when its time is up; what was typed of the mark by then stays.
+    assert heard(["\u{1b}O$paste"]) == "27/0 79/0 [7\n\u{1b}\u{3}7] "
+    assert heard(["\u{1b}[Ma$paste"]) == "[7\n\u{1b}\u{3}7] "
+    assert heard(["\u{1b}P1$paste"]) == "80/2 49/0 [7\n\u{1b}\u{3}7] "
+    assert heard_at([("\u{1b}O", 0), ("\u{1b}[2", 5), ("00~a\r$SHUT", 25)]) == "27/0 79/0 [a\n] "
+    assert heard_at([("\u{1b}O", 0), ("\u{1b}[2", 5), ("00~a\r$SHUT", 60)]) == "91/0 50/0 [a\n] "
+    assert heard_at([("\u{1b}", 0), ("[", 60), ("2", 60), ("0", 60), ("0~a\r$SHUT", 5)]) == "27/0 91/0 50/0 [a\n] "
+    // A character that is cut off.
+    assert heard_bytes([[0xE6, 0xBC], std.bytes.of_str(paste)], [0, 200]) == "65533/0 [7\n\u{1b}\u{3}7] "
+}
+
+test "alt with a letter that starts a string is a key, an answer is not" {
+    assert heard(["\u{1b}P1abc"]) == "80/2 49/0 97/0 98/0 99/0 "
+    assert heard(["\u{1b}P", "1", "+", "x"]) == "80/2 49/0 43/0 120/0 "
+    assert heard(["\u{1b}P", "1"], 31) == "80/2 49/0 "
+    assert heard(["\u{1b}]a\u{1b}Xa\u{1b}^a\u{1b}_a"]) == "93/2 97/0 88/2 97/0 94/2 97/0 95/2 97/0 "
+    assert heard(["\u{1b}P1+r524742=8\u{1b}\\a\u{1b}P>|ghostty 1.2\u{1b}", "\\b\u{1b}P0+r524742\u{1b}\\"]) == "97/0 98/0 "
+    // The longest answer to OSC is counted as in the Dart app; the decoder gets no long ones.
+    assert heard(["\u{1b}]11;${"漢".repeat(1024)}\u{7}a"]) == "97/0 "
+}
+
+/// The Dart app hears them as keys; no keyboard sends them.
+test "U+0080 to U+009F are not heard outside a paste" {
+    assert heard(["a\u{85}b\u{1b}\u{9b}c${pasted("\u{85}")}"]) == "97/0 98/0 99/0 [\u{85}] "
+}
+
+test "a key that the terminal marks as a repeat is passed on so, whatever way it is written" {
+    let keys: Vec<(str, u32)> = [("\u{1b}[97;1:2u", 'a'), ("\u{1b}[13;5:2u", terminal.KEY_ENTER), ("\u{1b}[49::50;1:2u", '1'), ("\u{1b}[1;1:2A", terminal.KEY_UP), ("\u{1b}[5;1:2~", terminal.KEY_PAGE_UP), ("\u{1b}[1;2:2F", terminal.KEY_END), ("\u{1b}[57419;1:2u", terminal.KEY_UP)]
+    for (bytes, code) in keys {
+        for (sent, want) in [(bytes.clone(), terminal.KEY_REPEAT), (bytes.replace(":2", ":1"), terminal.KEY_PRESS)] {
+            let f = Filter {}
+            let rx = std.bytes.Bytes.new()
+            let pastes: Vec<str> = []
+            f.feed(sent, 1_000_000_000, mut rx, mut pastes)
+            let s = terminal.input_stream()
+            let .Key { code: got, kind, .. } = terminal.decode(mut s, rx.view_of(), 1_000_000_000) else { assert sent == "a key"; continue }
+            assert got == code && kind == want
+        }
+        assert heard([bytes.replace(":2", ":3")]) == ""
+    }
+}

@@ -1,10 +1,9 @@
-.dart_tool/
-build/
-*.exe
-.release/
-dist/
+.blood/
+/chord
+/build/
+/.release/
+/packages/cursor-cloud-acp/dist/
 node_modules/
-npm/
 .DS_Store
 .claude/settings.local.json
 .claude/worktrees/

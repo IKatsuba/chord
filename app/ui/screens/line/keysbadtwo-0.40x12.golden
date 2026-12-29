@@ -1,0 +1,25 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ⏺ ~/config/chord/keybindings.json:
+   unknown action "chat:nothing",
+   ignored
+
+ ⏺ ~/config/chord/keybindings.json:
+   unknown context "Nowhere", ignored
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  keybindings.json...nothing", ignored
+--- styles
+1:1-35 #ffc107
+2:3-33 #ffc107
+3:3-10 #ffc107
+5:1-35 #ffc107
+6:3-37 #ffc107
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-18 #ffc107
+11:21-38 #ffc107

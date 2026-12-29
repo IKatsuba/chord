@@ -1,0 +1,143 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › form:many hold
+
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ fake asks for input                                                                                                  │
+│ A good many fields                                                                                                   │
+│                                                                                                                      │
+│   * Field 1   not set                                                                                                │
+│     Field 2   not set                                                                                                │
+│     Field 3   not set                                                                                                │
+│     Field 4   not set                                                                                                │
+│     Field 5   not set                                                                                                │
+│     Field 6   not set                                                                                                │
+│     Field 7   not set                                                                                                │
+│     Field 8   not set                                                                                                │
+│   * Field 9   not set                                                                                                │
+│     Field 10  not set                                                                                                │
+│     Field 11  not set                                                                                                │
+│     Field 12  not set                                                                                                │
+│     Field 13  not set                                                                                                │
+│     Field 14  not set                                                                                                │
+│ ❯   Field 15                                                                                                         │
+│     Field 16  not set                                                                                                │
+│     Field 17  not set                                                                                                │
+│     Field 18  not set                                                                                                │
+│     Field 19  not set                                                                                                │
+│     Field 20  not set                                                                                                │
+│                                                                                                                      │
+│   Accept   Decline                                                                                                   │
+│                                                                                                                      │
+│ Type to fill in · ↑↓ to move · Enter for the next · Esc to cancel                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                               Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+8:1-2 #d2ffe4
+8:2-4 #0a7470
+8:5-28 #47e7a5
+8:29-33 - - dim
+10:0-120 #b1b9f9
+11:0-1 #b1b9f9
+11:2-21 #b1b9f9 - bold
+11:119-120 #b1b9f9
+12:0-1 #b1b9f9
+12:119-120 #b1b9f9
+13:0-120 #b1b9f9
+14:0-1 #b1b9f9
+14:4-5 #ff6b80
+14:16-23 - - dim
+14:119-120 #b1b9f9
+15:0-1 #b1b9f9
+15:16-23 - - dim
+15:119-120 #b1b9f9
+16:0-1 #b1b9f9
+16:16-23 - - dim
+16:119-120 #b1b9f9
+17:0-1 #b1b9f9
+17:16-23 - - dim
+17:119-120 #b1b9f9
+18:0-1 #b1b9f9
+18:16-23 - - dim
+18:119-120 #b1b9f9
+19:0-1 #b1b9f9
+19:16-23 - - dim
+19:119-120 #b1b9f9
+20:0-1 #b1b9f9
+20:16-23 - - dim
+20:119-120 #b1b9f9
+21:0-1 #b1b9f9
+21:16-23 - - dim
+21:119-120 #b1b9f9
+22:0-1 #b1b9f9
+22:4-5 #ff6b80
+22:16-23 - - dim
+22:119-120 #b1b9f9
+23:0-1 #b1b9f9
+23:16-23 - - dim
+23:119-120 #b1b9f9
+24:0-1 #b1b9f9
+24:16-23 - - dim
+24:119-120 #b1b9f9
+25:0-1 #b1b9f9
+25:16-23 - - dim
+25:119-120 #b1b9f9
+26:0-1 #b1b9f9
+26:16-23 - - dim
+26:119-120 #b1b9f9
+27:0-1 #b1b9f9
+27:16-23 - - dim
+27:119-120 #b1b9f9
+28:0-3 #b1b9f9
+28:6-14 #b1b9f9 - bold
+28:16-17 - - reverse
+28:119-120 #b1b9f9
+29:0-1 #b1b9f9
+29:16-23 - - dim
+29:119-120 #b1b9f9
+30:0-1 #b1b9f9
+30:16-23 - - dim
+30:119-120 #b1b9f9
+31:0-1 #b1b9f9
+31:16-23 - - dim
+31:119-120 #b1b9f9
+32:0-1 #b1b9f9
+32:16-23 - - dim
+32:119-120 #b1b9f9
+33:0-1 #b1b9f9
+33:16-23 - - dim
+33:119-120 #b1b9f9
+34:0-120 #b1b9f9
+35:0-1 #b1b9f9
+35:119-120 #b1b9f9
+36:0-120 #b1b9f9
+37:0-1 #b1b9f9
+37:2-67 - - dim
+37:119-120 #b1b9f9
+38:0-120 #b1b9f9
+39:2-118 - - dim

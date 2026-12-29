@@ -1,0 +1,77 @@
+namespace cellkit.gfm
+
+/// The pieces of `text`, each as its kind's letter, its text and what it holds in brackets.
+priv fn shown(text: str, mut links: Links) -> str {
+    let d = cellkit.Doc {}
+    inlines(mut d, text, mut links)
+    let out = ""
+    let ends: Vec<u64> = []
+    for i in 0..d.nodes.len() {
+        let n = d.nodes[i]
+        while ends.len() > 0 && ends[ends.len() - 1] <= i {
+            ends.truncate(ends.len() - 1)
+            out.push(")")
+        }
+        let said = d.text[n.from.to_u64()..n.to.to_u64()].clone()
+        out.push(match n.kind { .Text => said, .Strong => "S(", .Emphasis => "E(", .Struck => "D(", .Link => "L<$said>(", .Image => "I<$said>(", .CodeSpan => "C<$said>(", .Break => "|(", _ => "?" })
+        if n.kind != .Text { ends.push(n.end.to_u64()) }
+    }
+    for _ in ends { out.push(")") }
+    out
+}
+
+test "a line's pieces, and the package's faults with them" {
+    let links = Links {}
+    links.define(" One\n two ", "u v")
+    links.define("ONE TWO", "second")
+    for (text, want) in [
+        ("**a *b***, ~~c~~ and `` d` ``", "S(a E(b)), D(c) and C<d`>()"),
+        ("[x][one TWO] [One two][] [three] [y]( <a b> 'title' )", "L<u%20v>(x) L<u%20v>(One two) [three] L<a%20b>(y)"),
+        ("see www.a.b/c). <m@a.b> &copy; <b c='*'>*", "see L<http://www.a.b/c>(www.a.b/c)). L<mailto:m@a.b>(m@a.b) © <b c='*'>*"),
+        ("a  \nb\nc", "a|()b c"),
+        // An undefined label after a pair of brackets leaves both as text, though the first alone has a link.
+        ("[one two][no]", "[one two][no]"),
+        // The spaces around an entity's line feed stay in the last piece of a line, and nowhere else.
+        ("*a &#10; b* *a &#10; b*", "E(a b) E(a   b)"),
+    ] {
+        assert shown(text, mut links) == want
+    }
+}
+
+test "no line is too much" {
+    let n: u64 = 100_000
+    for (first, last) in [("[", "](u)"), ("![", "](u)"), ("*a **a ", "b** b*"), ("[a](", ""), ("<a b='", ""), ("`a``", ""), ("a.-", ""), ("&", ""), ("<ab:", ""), ("  ", ""), ("[a](\t", ""), ("[a](\u{B}", "")] {
+        let text = ""
+        for _ in 0..n { text.push(first) }
+        for _ in 0..n { text.push(last) }
+        let d = cellkit.Doc {}
+        let links = Links {}
+        inlines(mut d, text, mut links)
+        assert d.nodes.len() > 0
+    }
+}
+
+test "links to one address take a bounded room, and share its text" {
+    let size: u64 = 256 * 1024
+    let links = Links {}
+    let url = ""
+    for _ in 0..size { url.push("u") }
+    links.define("a", url)
+    links.define("b", "")
+    links.define("c", "v")
+    let text = ""
+    for _ in 0..16_384u64 { text.push("[a] ") }
+    text.push("[c][b]")
+    let d = cellkit.Doc {}
+    inlines(mut d, text, mut links)
+    let count: u64 = 0
+    for n in d.nodes { if n.kind == .Link { count += 1 } }
+    // 64 of them are 16 MiB to the byte. After the first that is over it even an empty address is no link.
+    assert count == 64
+    assert d.text.len() < size + text.len()
+    assert d.text[d.text.len() - 6..d.text.len()] == "[c][b]"
+    // It goes on in the next line of the same text.
+    let next = cellkit.Doc {}
+    inlines(mut next, "[c]", mut links)
+    assert next.nodes.len() == 1
+}

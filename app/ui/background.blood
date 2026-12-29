@@ -1,0 +1,551 @@
+/// The lines that the background is drawn in: those of the row under the prompt, and those of the view, its rows or the detail of an item, with their
+/// runs by what they are. docs/design/CHD-695.md, sections 2 to 4.
+namespace chord.ui.background
+
+/// How a run of the row under the prompt is drawn.
+@derive(Copy, Eq, Show)
+pub enum SaidAs { Label, Plain, Of { group: chord.background.Group } }
+
+@derive(Eq, Show)
+pub struct Said { pub text: str, pub by: SaidAs }
+
+const LABEL: str = "background"
+
+/// The row under the prompt, past the two cells of its mark: the groups one after the other, each whole on a line where it has room, the lines after
+/// the first under the first group.
+pub fn summary_lines(items: [chord.background.Item], width: u64) -> Vec<Vec<Said>> {
+    let groups = chord.background.summary(items)
+    let indent: u64 = LABEL.len() + 2
+    let out: Vec<Vec<Said>> = []
+    let line: Vec<Said> = [Said { text: LABEL, by: .Label }, Said { text: "  ", by: .Plain }]
+    let used = indent
+    let has_group = false
+    for i in 0..groups.len() {
+        let (group, text) = groups[i]
+        let sep = if i + 1 < groups.len() { " ·" } else { "" }
+        let size = cellkit.width.cells("$text$sep")
+        if has_group {
+            if used + 1 + size > width {
+                out.push(move line)
+                line = [Said { text: " ".repeat(indent), by: .Plain }]
+                used = indent
+            } else {
+                line.push(Said { text: " ", by: .Plain })
+                used += 1
+            }
+        }
+        if used + size <= width {
+            line.push(Said { text: text.clone(), by: .Of { group } })
+            used += cellkit.width.cells(text)
+        } else {
+            let words = text.split(" ")
+            for at in 0..words.len() {
+                let wide = cellkit.width.cells(words[at])
+                let room = if at + 1 == words.len() { wide + cellkit.width.cells(sep) } else { wide }
+                if used != indent {
+                    if used + 1 + room > width {
+                        out.push(move line)
+                        line = [Said { text: " ".repeat(indent), by: .Plain }]
+                        used = indent
+                    } else {
+                        line.push(Said { text: " ", by: .Of { group } })
+                        used += 1
+                    }
+                }
+                line.push(Said { text: words[at].clone(), by: .Of { group } })
+                used += wide
+            }
+        }
+        if !sep.is_empty() {
+            line.push(Said { text: sep, by: .Plain })
+            used += 2
+        }
+        has_group = true
+    }
+    out.push(move line)
+    out
+}
+
+/// What a run of the view is, which its style follows; a state's follows its group.
+@derive(Copy, Eq, Show)
+pub enum Role { Mark, Edge, Name, Kind, State { group: chord.background.Group }, Owner, Gap, Text }
+
+@derive(Eq, Show)
+pub struct Cell { pub text: str, pub role: Role }
+
+/// The lines of an item.
+pub struct Row { pub lines: Vec<Vec<Cell>> }
+
+const NAME_CELLS: u64 = 24
+const BETWEEN: str = "  "
+/// What every line of a row but its first begins with.
+const UNDER: str = "    "
+
+priv fn cell(text: str, role: Role) -> Cell { Cell { text: text.clone(), role } }
+priv fn padded(text: str, width: u64) -> str { "$text${" ".repeat(width.saturating_sub(cellkit.width.cells(text)))}" }
+priv fn line_cells(line: [Cell]) -> u64 { cellkit.width.cells(std.text.join([each.text.clone() for each in line], "")) }
+
+priv fn widest(texts: [str]) -> u64 {
+    let n: u64 = 0
+    for each in texts { n = std.num.max(n, cellkit.width.cells(each)) }
+    n
+}
+
+priv fn events_word(n: u64) -> str { if n == 0 { "no events" } else { chord.words.counted(n, "event") } }
+
+/// An item's state and how long it has been in it. A monitor's events are counted behind it unless its detail says them apart.
+pub fn state_cell(i: chord.background.Item, now: u64, has_events: bool = true) -> Cell {
+    let counted = ""
+    if i.monitor is .Some(m) { if has_events { counted = " · ${events_word(m.events)}" } }
+    let text = match i.status {
+        .Running { is_stopping } => {
+            let ran = chord.words.elapsed(now.saturating_sub(i.started))
+            match i.kind {
+                .Monitor => "running $ran$counted",
+                .Task => "working $ran",
+                .Agent => if is_stopping { "■ stopping $ran" } else { "running $ran" },
+            }
+        },
+        .Asking { on, since } => "● ${match on { .Permission => "permission", .Input => "input", .Waiting => "waiting" }} ${chord.words.elapsed(now.saturating_sub(since))}",
+        .Over { group, at, word } => {
+            let ran = at.saturating_sub(i.started)
+            let after = chord.background.stretch(ran)
+            let said: Option<str> = match word { .None => .None, .Some(.Ended) => .Some("ended"), .Some(.Disconnected) => .Some("disconnected") }
+            if group == .Untracked { "? untracked ${chord.words.elapsed(ran)}" } else if i.monitor is .Some(m) {
+                let how = if m.end is .Some((end, _)) { end.word() } else { group.word() }
+                "${if group == .Stopped { "■" } else if group == .Done { "✓" } else { "✗" }} $how after $after$counted"
+            } else {
+                match group {
+                    .Stopped => "■ ${said ?? "stopped"} after $after",
+                    .Done => if i.kind == .Agent { "✓ done in $after" } else { "✓ reported after $after" },
+                    _ => "✗ ${said ?? "failed"} after $after",
+                }
+            }
+        },
+    }
+    Cell { text: chord.ui.one_line(text), role: .State { group: i.status.group() } }
+}
+
+/// The kind as a row says it, a monitor's with its id, which its messages name it by.
+priv fn kind_text(i: chord.background.Item) -> str {
+    let parts: Vec<str> = [match i.kind { .Monitor => "monitor", .Task => "task", .Agent => "agent" }]
+    if i.kind == .Monitor { parts.push(chord.ui.one_line(i.at.id)) }
+    if i.runtime is .Some(runtime) { parts.push(chord.ui.one_line(runtime)) }
+    if i.model is .Some(model) { parts.push(chord.ui.one_line(model)) }
+    std.text.join(parts, " · ")
+}
+
+/// What a column of states needs: its widest word and a `·` beside it.
+priv fn least_state(states: [Cell]) -> u64 {
+    let n: u64 = 0
+    for each in states { for word in each.text.split(" ") { n = std.num.max(n, cellkit.width.cells(word) + 2) } }
+    n
+}
+
+/// What a column of kinds needs: the widest part and a `·` beside it, before or behind.
+priv fn least_kind(kinds: [str]) -> u64 {
+    let n: u64 = 0
+    for each in kinds {
+        let parts = each.split(" · ")
+        n = std.num.max(n, widest(parts) + (if parts.len() > 1 { 2 } else { 0 }))
+    }
+    n
+}
+
+/// Whether no line but the first of any begins with a `·` at that width.
+priv fn is_neat(kinds: [str], width: u64) -> bool {
+    for each in kinds {
+        let lines = cellkit.width.wrapped_parts(each, std.num.max(width, 1))
+        for line in lines[1..] { if line.starts_with("·") { return false } }
+    }
+    true
+}
+
+/// A name in its column. The lines after the first stand two cells further in.
+priv fn name_lines(name: str, width: u64) -> Vec<str> { if cellkit.width.cells(name) <= width && !name.contains("\n") { [name.clone()] } else { cellkit.width.wrapped(name, std.num.max(width.saturating_sub(2), 1)) } }
+
+/// Every item's row in `width` cells, with the mark on `lit`. The columns are as wide as the widest of each, and give way in this order: the kind
+/// wraps, then the state; where neither has room for its widest part, the state and the owner stand under the name.
+pub fn rows(items: [chord.background.Item], lit: Option<u64>, width: u64, now: u64) -> Vec<Row> {
+    let names = [cells.stripped(each.name) for each in items]
+    let owners = [each.owner_name() for each in items]
+    let kinds = [kind_text(each) for each in items]
+    let states = [state_cell(each, now) for each in items]
+    let name_cells = std.num.min(widest(names), NAME_CELLS)
+    let kind_whole = widest(kinds)
+    let state_texts: Vec<str> = [each.text.clone() for each in states]
+    let state_whole = widest(state_texts)
+    // What the kind and the state share; less than nothing in a narrow window.
+    let room = width.to_i64() - (2 + name_cells + 6 + widest(owners)).to_i64()
+    let least = least_kind(kinds)
+    let kind_cells = kind_whole.to_i64()
+    if (kind_whole + state_whole).to_i64() > room {
+        let neat = least
+        for each in least..=kind_whole { if is_neat(kinds, each) {
+            neat = each
+            break
+        } }
+        kind_cells = std.num.max(std.num.min(kind_cells, room - state_whole.to_i64()), neat.to_i64())
+    }
+    let state_cells = std.num.min(state_whole.to_i64(), room - kind_cells)
+    let is_stacked = kind_cells < least.to_i64() || state_cells < least_state(states).to_i64()
+    let is_beside = 2 + name_cells + 2 + kind_whole <= width
+    let out: Vec<Row> = []
+    for i in 0..items.len() {
+        let mark = cell(if lit == .Some(i) { "❯ " } else { "  " }, .Mark)
+        out.push(Row { lines: if is_stacked { stacked(move mark, names[i], kinds[i], states[i], owners[i], name_cells, if is_beside { .Some(kind_whole) } else { .None }, width) } else { in_columns(move mark, names[i], kinds[i], states[i], owners[i], name_cells, kind_cells.to_u64(), state_cells.to_u64()) } })
+    }
+    out
+}
+
+priv fn in_columns(move mark: Cell, name: str, kind: str, state: Cell, owner: str, name_cells: u64, kind_cells: u64, state_cells: u64) -> Vec<Vec<Cell>> {
+    let names = name_lines(name, name_cells)
+    let kinds = cellkit.width.wrapped_parts(kind, std.num.max(kind_cells, 1))
+    let states = cellkit.width.wrapped_parts(state.text, std.num.max(state_cells, 1))
+    let out: Vec<Vec<Cell>> = [[move mark, cell(padded(names[0], name_cells), .Name), cell(BETWEEN, .Gap), cell(padded(kinds[0], kind_cells), .Kind), cell(BETWEEN, .Gap), cell(padded(states[0], state_cells), state.role), cell(BETWEEN, .Gap), cell(owner, .Owner)]]
+    for at in 1..std.num.max(names.len(), std.num.max(kinds.len(), states.len())) {
+        let under = names.get_cloned(at) ?? ""
+        let line: Vec<Cell> = [cell(UNDER, .Gap)]
+        if at >= kinds.len() && at >= states.len() { line.push(cell(under, .Name)) } else {
+            line.push(cell(padded(under, name_cells.saturating_sub(2)), .Name))
+            line.push(cell(BETWEEN, .Gap))
+            line.push(cell(padded(kinds.get_cloned(at) ?? "", kind_cells), .Kind))
+            if at < states.len() {
+                line.push(cell(BETWEEN, .Gap))
+                line.push(cell(states[at], state.role))
+            }
+        }
+        out.push(move line)
+    }
+    out
+}
+
+/// The name with its kind, then the state and whose it is. `beside` is the column of kinds where all of them have room beside the names.
+priv fn stacked(move mark: Cell, name: str, kind: str, state: Cell, owner: str, name_cells: u64, beside: Option<u64>, width: u64) -> Vec<Vec<Cell>> {
+    let room = std.num.max(width.saturating_sub(UNDER.len()), 1)
+    let names = name_lines(name, std.num.min(name_cells, width.saturating_sub(2)))
+    let first: Vec<Cell> = [move mark]
+    if beside is .Some(kind_cells) {
+        first.push(cell(padded(names[0], name_cells), .Name))
+        first.push(cell(BETWEEN, .Gap))
+        first.push(cell(padded(kind, kind_cells), .Kind))
+    } else { first.push(cell(names[0], .Name)) }
+    let out: Vec<Vec<Cell>> = [move first]
+    for each in names[1..] { out.push([cell(UNDER, .Gap), cell(each, .Name)]) }
+    if beside.is_none() { for each in cellkit.width.wrapped_parts(kind, room) { out.push([cell(UNDER, .Gap), cell(each, .Kind)]) } }
+    if cellkit.width.cells(state.text) + 2 + cellkit.width.cells(owner) <= room {
+        out.push([cell(UNDER, .Gap), state.clone(), cell(BETWEEN, .Gap), cell(owner, .Owner)])
+        return out
+    }
+    for each in cellkit.width.wrapped(state.text, room) { out.push([cell(UNDER, .Gap), cell(each, state.role)]) }
+    for each in cellkit.width.wrapped(owner, room) { out.push([cell(UNDER, .Gap), cell(each, .Owner)]) }
+    out
+}
+
+/// Where a step down or up in the rows takes the mark, and what then stands on top; none in an empty list.
+pub fn step(items: [chord.background.Item], v: chord.background.View, is_down: bool, width: u64, height: u64, now: u64) -> Option<(chord.background.ItemRef, chord.background.Top)> {
+    let lit = chord.background.lit(items, v.focus)?
+    let heights = [each.lines.len() for each in rows(items, .Some(lit), width, now)]
+    let (to, line) = cellkit.tall_step(heights, lit, is_down, height, kept_top(v.top, width, height))
+    .Some((items[to].at.clone(), chord.background.Top { line, width, height }))
+}
+
+/// The line on top, if it was laid out in this size.
+priv fn kept_top(top: Option<chord.background.Top>, width: u64, height: u64) -> Option<u64> { if top is .Some(t) { if t.width == width && t.height == height { .Some(t.line) } else { .None } } else { .None } }
+
+/// A line of the view and the item that it is of, by its place in the list. `is_lit`: that item has the mark, or its detail is open.
+pub struct Line { pub cells: Vec<Cell>, pub item: u64, pub is_lit: bool }
+
+/// The rows that are in sight in `height` lines, with an arrow in the gutter of the first and the last where more is out of sight. The mark keeps
+/// its place.
+priv fn sighted(all: [Row], lit: u64, height: u64, top: Option<u64>) -> Vec<Line> {
+    let heights = [each.lines.len() for each in all]
+    let sight = cellkit.tall_sight(heights, lit, height, top)
+    let total: u64 = 0
+    for each in heights { total += each }
+    let out: Vec<Line> = []
+    let from = sight.from
+    for i in sight.first..sight.end {
+        for line in all[i].lines[from..] { if out.len() < sight.height { out.push(Line { cells: line.clone(), item: i, is_lit: i == lit }) } }
+        from = 0
+    }
+    if out.is_empty() { return out }
+    let last = out.len() - 1
+    if sight.top > 0 { edge(mut out[0], "↑ ") }
+    if sight.top + sight.height < total { edge(mut out[last], "↓ ") }
+    out
+}
+
+priv fn edge(mut line: Line, sign: str) {
+    let first = line.cells[0].clone()
+    if first.text.starts_with("❯") { return }
+    // The gutter is two cells, whether of blanks or of an arrow that is there.
+    let rest = if first.role == .Edge { "" } else { first.text[2..].clone() }
+    let cells: Vec<Cell> = [cell(sign, .Edge), Cell { text: move rest, role: first.role }]
+    for each in line.cells[1..] { cells.push(each.clone()) }
+    line.cells = move cells
+}
+
+/// How long ago, to the minute once it is one.
+priv fn ago(ms: u64) -> str {
+    let words = chord.words.elapsed(ms).split(" ")
+    if words.len() < 2 { return words[0].clone() }
+    std.text.join([each.clone() for each in words if !each.ends_with("s")], " ")
+}
+
+/// The parts one after the other with ` · ` between them, broken there as `cellkit.width.wrapped_parts` does, each in its role.
+priv fn dotted(parts: [Cell], width: u64) -> Vec<Vec<Cell>> {
+    let room = std.num.max(width, 1)
+    let out: Vec<Vec<Cell>> = []
+    for part in parts {
+        let pieces = cellkit.width.wrapped(part.text, room)
+        let from: u64 = 0
+        if out.try_pop() is .Some(was) {
+            let last = was.clone()
+            let used = line_cells(last)
+            if used + 3 + cellkit.width.cells(pieces[0]) <= room {
+                last.push(cell(" · ", .Kind))
+                last.push(cell(pieces[0], part.role))
+                from = 1
+                out.push(move last)
+            } else if used + 2 <= room {
+                last.push(cell(" ·", .Kind))
+                out.push(move last)
+            } else {
+                out.push(move last)
+                pieces = cellkit.width.wrapped(part.text, std.num.max(room.saturating_sub(2), 1))
+                out.push([cell("· ", .Kind), cell(pieces[0], part.role)])
+                from = 1
+            }
+        }
+        for each in pieces[from..] { out.push([cell(each, part.role)]) }
+    }
+    out
+}
+
+/// `text` behind `lead`, which takes two cells, its other lines under it.
+priv fn led(mut out: Vec<Vec<Cell>>, lead: str, text: str, width: u64, role: Role) {
+    let is_led = !lead.is_empty()
+    let is_first = true
+    for each in cellkit.width.wrapped_indented(text, std.num.max(if is_led { width.saturating_sub(2) } else { width }, 1)) {
+        out.push([cell("${if !is_led || is_first { lead } else { BETWEEN }}$each", role)])
+        is_first = false
+    }
+}
+
+/// The detail of a monitor; of any other item its row, where nothing is known of its work.
+pub fn detail_lines(i: chord.background.Item, width: u64, now: u64) -> Vec<Vec<Cell>> {
+    let .Some(m) = i.monitor else {
+        let out: Vec<Vec<Cell>> = []
+        for row in rows([i.clone()], .None, width, now) { for line in row.lines { out.push([each.clone() for each in line if each.role != .Mark]) } }
+        return out
+    }
+    let room = std.num.max(width, 1)
+    let out: Vec<Vec<Cell>> = [[cell(each, .Name)] for each in cellkit.width.wrapped(cells.stripped(i.name), room)]
+    for line in dotted([state_cell(i, now, false), cell(events_word(m.events), .Kind), cell("started ${ago(now.saturating_sub(i.started))} ago", .Kind), cell("timeout ${chord.background.stretch(m.timeout_ms)}", .Kind), cell(i.owner_name(), .Owner)], width) { out.push(line.clone()) }
+    led(mut out, "$ ", cells.stripped(m.command), width, .Text)
+    let is_silent = true
+    if m.last is .Some(last) { for at in 0..last.lines.len() {
+        is_silent = false
+        let after = if at + 1 == last.lines.len() { " · ${ago(now.saturating_sub(last.at))} ago" } else { "" }
+        led(mut out, if at == 0 { "← " } else { BETWEEN }, "${cells.stripped(last.lines[at])}$after", width, .Text)
+    } }
+    if is_silent { led(mut out, "← ", "no events yet", width, .Text) }
+    if m.end is .Some((end, at)) { led(mut out, "", end.sentence(at.saturating_sub(i.started)), width, .Kind) }
+    out
+}
+
+/// What the detail of a task or a subagent says of its work beside the log itself: how many tools it used, and the whole of what it was given.
+pub struct Work { pub uses: u64, pub given: Option<str> = .None }
+
+pub fn Work.of(a: chord.transcript.Subagent) -> Work { Work { uses: chord.words.tool_uses(a), given: if a.prompt.is_some() { a.prompt.clone() } else { a.description.clone() } } }
+
+/// The name on one line, and whether it was cut there.
+priv fn pinned_name(i: chord.background.Item, width: u64) -> (str, bool) {
+    let whole = chord.ui.one_line(cells.stripped(i.name))
+    let text = cellkit.width.cut_end(whole, std.num.max(width, 1))
+    (text.clone(), text != whole)
+}
+
+/// What stands on top of the log: the name, and under it the state and what else there is to say.
+priv fn work_head(i: chord.background.Item, uses: u64, width: u64, now: u64) -> Vec<Vec<Cell>> {
+    let out: Vec<Vec<Cell>> = [[cell(pinned_name(i, width).0, .Name)]]
+    for line in dotted(work_parts(i, uses, now), width) { out.push(line.clone()) }
+    out
+}
+
+/// The same with all under the name on one line, cut where only `reserve` cells are left.
+priv fn short_head(i: chord.background.Item, uses: u64, width: u64, now: u64, reserve: u64) -> Vec<Vec<Cell>> {
+    let room = std.num.max(width.saturating_sub(reserve), 1)
+    let line: Vec<Cell> = []
+    let used: u64 = 0
+    for part in work_parts(i, uses, now) {
+        let text = if line.is_empty() { part.text.clone() } else { " · ${part.text}" }
+        let wide = cellkit.width.cells(text)
+        if used + wide <= room {
+            line.push(Cell { text: move text, role: part.role })
+            used += wide
+            continue
+        }
+        // Where not a cell is left, the part before gives one for the `…`.
+        let is_full = used == room && !line.is_empty()
+        if is_full {
+            let last = line.len() - 1
+            line[last].text = cellkit.width.cut_end("${line[last].text}$text", cellkit.width.cells(line[last].text))
+        } else { line.push(cell(cellkit.width.cut_end(text, room - used), part.role)) }
+        break
+    }
+    [[cell(pinned_name(i, width).0, .Name)], move line]
+}
+
+priv fn work_parts(i: chord.background.Item, uses: u64, now: u64) -> Vec<Cell> {
+    let out: Vec<Cell> = [state_cell(i, now), cell(chord.words.counted(uses, "tool use"), .Kind)]
+    if i.kind == .Task {
+        let kind = "task"
+        if i.runtime is .Some(runtime) { kind.push(" · $runtime") }
+        if i.model is .Some(model) { kind.push(" · $model") }
+        out.push(cell(kind, .Kind))
+    }
+    out.push(cell(i.owner_name(), .Owner))
+    out
+}
+
+/// The words under the rows: what became of a stop, or the keys. A key without a name is left out; `close` and `back` say their keys whole.
+@derive(Eq)
+pub struct Hints { pub stop: str = "", pub close: str = "", pub back: str = "" }
+
+pub fn hint_words(items: [chord.background.Item], v: chord.background.View, keys: Hints) -> str {
+    if v.hint is .Some(hint) { return hint.clone() }
+    let stop = if keys.stop.is_empty() { "" } else { "${keys.stop} to stop" }
+    let parts: Vec<str> = if v.detail is .Some(detail) {
+        let is_over = if chord.background.place_of(items, detail) is .Some(i) { items[i].is_over() } else { false }
+        ["Enter to go to its call", "↑ ↓ for the others", if is_over { "" } else { stop }, keys.back.clone()]
+    } else { ["Enter for details", stop, keys.close.clone()] }
+    std.text.join([each.clone() for each in parts if !each.is_empty()], " · ")
+}
+
+/// How many rows those words take.
+pub fn hint_rows(said: str, width: u64) -> u64 { hint_lines(said, width).len() }
+
+priv fn hint_lines(text: str, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n") { for each in cellkit.width.wrapped_parts(chord.ui.one_line(line), std.num.max(width, 1)) { out.push(each.clone()) } }
+    out
+}
+
+/// What the view stands in, and what of it was scrolled. `log_lines` is how many the log of the open detail takes at this width, none until it was laid
+/// out; `log_top` where it is read from, none while it follows its end.
+pub struct Place {
+    pub columns: u64
+    pub rows: u64
+    pub now: u64
+    pub detail_top: u64 = 0
+    pub hint_top: u64 = 0
+    pub log_lines: Option<u64> = .None
+    pub log_top: Option<u64> = .None
+    pub page_up: str = ""
+    pub page_down: str = ""
+}
+
+/// The log under a detail: what it was given, where the name does not say it, and the rows it is drawn in.
+@derive(Eq, Show)
+pub struct Log { pub given: Option<str>, pub rows: u64 }
+
+/// The view laid out. `height` is all of it, with the row above its border. `detail` and `hint_band` say what of the detail and of the words under it a
+/// key scrolls; `is_hint_tall`: a stop's error needs so many rows that the keys are its alone.
+pub struct Frame {
+    pub note: str
+    pub body: Vec<Line>
+    pub log: Option<Log> = .None
+    pub hint: Vec<str>
+    pub height: u64
+    pub detail: cellkit.Band = cellkit.Band {}
+    pub hint_band: cellkit.Band = cellkit.Band {}
+    pub is_hint_tall: bool = false
+}
+
+/// The rows that the items and the words under them share: half the window less what else the view takes.
+priv fn shared_rows(rows: u64) -> u64 { (rows / 2).saturating_sub(5) }
+
+/// The most rows that the items take over words of `hint` rows.
+pub fn row_limit(rows: u64, hint: u64) -> u64 { std.num.max(shared_rows(rows).saturating_sub(hint), 1) }
+
+/// What the step of a key makes of the place a log is read from; none where it follows its end again.
+pub fn log_step(b: cellkit.Band, by: cellkit.Step, is_up: bool) -> Option<u64> {
+    if by == .End { return .None }
+    let top = b.step(by, is_up)
+    if cellkit.band(b.total, b.room, top).hidden_below() > 0 { .Some(top) } else { .None }
+}
+
+/// The view over the prompt, `said` under it. `work` is known of a task or a subagent whose detail is open and that its transcript still has.
+pub fn frame(items: [chord.background.Item], v: chord.background.View, said: str, work: Option<Work>, p: Place) -> Frame {
+    let width = std.num.max(p.columns.saturating_sub(4), 1)
+    let open: Option<u64> = if v.detail is .Some(detail) { chord.background.place_of(items, detail) } else { .None }
+    let hint = hint_lines(said, width)
+    let room = row_limit(p.rows, hint.len())
+    let f = Frame { note: "", body: [], hint: [], height: 0 }
+    let used: u64 = 0
+    if open is .Some(at) {
+        let i = items[at]
+        let id = if i.kind == .Monitor { "${i.at.id}, " } else { "" }
+        f.note = " · $id${at + 1} of ${items.len()}${if i.is_over() { " · ended" } else { "" }}"
+        f.is_hint_tall = v.hint.is_some() && hint.len() + 1 > shared_rows(p.rows)
+        let is_logged = i.monitor.is_none() && work.is_some() && !f.is_hint_tall
+        if work is .Some(w) { if is_logged { used = f.put_log(i, at, w, width, room, p) } }
+        if !is_logged { used = f.put_detail(i, at, width, room, p) }
+    } else {
+        f.note = " · ${items.len()} in this session"
+        let lit = chord.background.lit(items, v.focus)
+        f.body = sighted(rows(items, lit, width, p.now), lit ?? 0, room, kept_top(v.top, width, room))
+        used = f.body.len()
+    }
+    let b = cellkit.band(hint.len(), std.num.max(shared_rows(p.rows).saturating_sub(used), 1), p.hint_top)
+    if b.above { f.hint.push(chord.ui.rule("↑", b.top, "above", p.page_up, width)) }
+    for each in hint[b.top..b.top + b.shown] { f.hint.push(each.clone()) }
+    if b.below { f.hint.push(chord.ui.rule("↓", b.hidden_below(), "below", p.page_down, width)) }
+    f.hint_band = b
+    f.height = 6 + f.body.len() + (if f.log is .Some(log) { log.rows } else { 0 }) + f.hint.len()
+    f
+}
+
+/// The detail between its rules, and how many rows that takes. Beside a tall error it is one line, which says whose that is.
+priv fn Frame.put_detail(mut f: Frame, i: chord.background.Item, at: u64, width: u64, room: u64, p: Place) -> u64 {
+    let lines = detail_lines(i, width, p.now)
+    let b = if f.is_hint_tall { cellkit.Band { total: lines.len(), room: 1, shown: 1 } } else { cellkit.band(lines.len(), room, p.detail_top) }
+    if b.above { f.body.push(Line { cells: [cell(chord.ui.rule("↑", b.top, "above", p.page_up, width), .Edge)], item: at, is_lit: true }) }
+    for line in lines[b.top..b.top + b.shown] { f.body.push(Line { cells: line.clone(), item: at, is_lit: true }) }
+    if b.below { f.body.push(Line { cells: [cell(chord.ui.rule("↓", b.hidden_below(), "below", p.page_down, width), .Edge)], item: at, is_lit: true }) }
+    f.detail = b
+    f.body.len()
+}
+
+/// The name and the state, and the rows left for the log. Where there are too few the state goes on one line, then the log to one row and to none, which
+/// the state then says, and last the name goes.
+priv fn Frame.put_log(mut f: Frame, i: chord.background.Item, at: u64, w: Work, width: u64, room: u64, p: Place) -> u64 {
+    let head = work_head(i, w.uses, width, p.now)
+    let is_short = head.len() + 1 > room
+    let rows = room.saturating_sub(if is_short { 2 } else { head.len() })
+    let count = ""
+    if p.log_lines is .Some(total) { if rows == 0 && total > 1 {
+        let b = cellkit.band(total, 1, p.log_top ?? total)
+        count = chord.ui.count_of(b.top, b.hidden_below())
+    } }
+    if is_short { head = short_head(i, w.uses, width, p.now, if count.is_empty() { 0 } else { cellkit.width.cells(count) + 1 }) }
+    let from: u64 = if room < 2 { head.len() - 1 } else { 0 }
+    for line in head[from..] { f.body.push(Line { cells: line.clone(), item: at, is_lit: true }) }
+    if !count.is_empty() {
+        let last = f.body.len() - 1
+        let gap = std.num.max(width.saturating_sub(line_cells(f.body[last].cells) + cellkit.width.cells(count)), 1)
+        f.body[last].cells.push(cell(" ".repeat(gap), .Gap))
+        f.body[last].cells.push(cell(count, .Edge))
+    }
+    let given: Option<str> = .None
+    if w.given is .Some(whole) {
+        let text = chord.json.trimmed(whole)
+        let is_said = !pinned_name(i, width).1 && chord.ui.one_line(text) == chord.ui.one_line(i.name)
+        if !text.is_empty() && !is_said { given = .Some(move text) }
+    }
+    let shown = std.num.min(rows, p.log_lines ?? rows)
+    f.log = .Some(Log { given: move given, rows: shown })
+    f.body.len() + shown
+}

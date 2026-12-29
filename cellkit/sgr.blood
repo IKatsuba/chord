@@ -1,0 +1,111 @@
+/// The colours a command writes into its output, as styles.
+namespace cellkit
+
+/// `text` with what its SGR sequences ask for as styles. Other control sequences and window titles go; the rest of
+/// the escapes, and broken ones, stay in the text until `Rows` leaves them out. `style` stays under it all: a
+/// colour shows where the text sets none, and no sequence takes an attribute of it away.
+pub fn Styled.ansi(text: str, style: tui.Style = tui.Style {}) -> Styled {
+    let s = Styled {}
+    s.push_ansi(text, style)
+    s
+}
+
+/// Adds what `Styled.ansi` gives. A style that `text` leaves open ends with it.
+pub fn Styled.push_ansi(mut s: Styled, text: str, style: tui.Style = tui.Style {}) {
+    let pen: tui.Style = .{}
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        at = text.find_from("\u{1B}", at) ?? text.len()
+        let end = sequence_end(text, at)
+        if end == at {
+            // One that nothing ends stays: `Rows` cleans what is left.
+            at += 1
+            continue
+        }
+        s.push(text[from..at], over(pen, style))
+        if text.byte(end - 1) == 'm' && is_numbers(text, at + 2, end - 1) { obey(mut pen, text[at + 2..end - 1]) }
+        from = end
+        at = end
+    }
+    s.push(text[from..text.len()], over(pen, style))
+}
+
+/// Past the control sequence or the operating system command at `at`, or `at` where none is whole.
+priv fn sequence_end(text: str, at: u64) -> u64 {
+    if at + 2 >= text.len() { return at }
+    let i = at + 2
+    if text.byte(at + 1) == '[' {
+        while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '?' { i += 1 }
+        while i < text.len() && text.byte(i) >= ' ' && text.byte(i) <= '/' { i += 1 }
+        return if i < text.len() && text.byte(i) >= '@' && text.byte(i) <= '~' { i + 1 } else { at }
+    }
+    if text.byte(at + 1) != ']' { return at }
+    while i < text.len() && text.byte(i) != 0x07 && text.byte(i) != 0x1B { i += 1 }
+    if i == text.len() { return at }
+    if text.byte(i) == 0x07 { return i + 1 }
+    if i + 1 < text.len() && text.byte(i + 1) == '\\' { i + 2 } else { at }
+}
+
+priv fn is_numbers(text: str, from: u64, to: u64) -> bool {
+    for i in from..to { if text.byte(i) != ';' && !(text.byte(i) >= '0' && text.byte(i) <= '9') { return false } }
+    true
+}
+
+/// `pen` on `under`: its colours where it has them, the attributes of both.
+priv fn over(pen: tui.Style, under: tui.Style) -> tui.Style {
+    tui.Style {
+        foreground: if pen.foreground.is_default() { under.foreground } else { pen.foreground },
+        background: if pen.background.is_default() { under.background } else { pen.background },
+        attributes: pen.resolved_attributes() | under.resolved_attributes(),
+    }
+}
+
+/// Follows the numbers of one SGR sequence. A colour cut short is no colour, and the numbers after it count by
+/// themselves.
+priv fn obey(mut st: tui.Style, numbers: str) {
+    let p: Vec<u64> = []
+    // A number too great counts as none, which is 0.
+    for n in numbers.split(";") { p.push(try { std.num.parse_i64(n)?.to_u64() } catch { std.Malformed { .. } => 0, std.Overflow => 0 }) }
+    let i: u64 = 0
+    while i < p.len() {
+        let c = p[i]
+        i += 1
+        match c {
+            0 => { st = .{} }
+            1 => { st.bold = true }
+            2 => { st.dim = true }
+            3 => { st.italic = true }
+            4 => { st.underline = true }
+            7 => { st.reverse = true }
+            9 => { st.strike = true }
+            22 => {
+                st.bold = false
+                st.dim = false
+            }
+            23 => { st.italic = false }
+            24 => { st.underline = false }
+            27 => { st.reverse = false }
+            29 => { st.strike = false }
+            38 | 48 => {
+                let colour = tui.Color {}
+                if i + 1 < p.len() && p[i] == 5 {
+                    colour = indexed(p[i + 1])
+                    i += 2
+                } else if i + 3 < p.len() && p[i] == 2 {
+                    colour = tui.Color.rgb(channel(p[i + 1]), channel(p[i + 2]), channel(p[i + 3]))
+                    i += 4
+                }
+                if c == 38 { st.foreground = colour } else { st.background = colour }
+            }
+            39 => { st.foreground = .{} }
+            49 => { st.background = .{} }
+            _ => if c >= 30 && c <= 37 { st.foreground = indexed(c - 30) } else if c >= 40 && c <= 47 { st.background = indexed(c - 40) } else if c >= 90 && c <= 97 { st.foreground = indexed(c - 82) } else if c >= 100 && c <= 107 { st.background = indexed(c - 92) },
+        }
+    }
+}
+
+/// The first 16 are the terminal's own, however they were asked for.
+priv fn indexed(n: u64) -> tui.Color { if n < 16 { tui.Color.ansi(n.to_u8()) } else { tui.Color.palette(channel(n)) } }
+
+priv fn channel(n: u64) -> u8 { std.num.min(n, 255).to_u8() }

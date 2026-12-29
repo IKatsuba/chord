@@ -1,0 +1,289 @@
+namespace chord.ui
+
+priv const CAN_SPLIT: str = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#
+
+/// Every scripted process speaks of session s. Route by process even when
+/// request, turn and session ids are all the same.
+priv fn Hand.started_as(mut h: Hand, proc: u64, fails_to_start: bool = false) {
+    h.is(proc)
+    h.agent([CAN_SPLIT])
+    if fails_to_start {
+        h.agent([r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Too late"}}"#])
+        let _ = h.hears([.Gone { proc, exit: .Code { code: 1 }, words: .{} }])
+    } else {
+        h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    }
+}
+
+priv fn can_open(width: u64) -> Hand {
+    let h = opening(width, if width == 120 { 40 } else { 24 }, WORK)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("stand-in"))
+    h.started_as(1)
+    h
+}
+
+test "opening: neither typed command starts a process in a fake window without the explicit command" {
+    let h = can_open(120)
+    let bare = chord.cli.scripted("stand-in")
+    bare.given = chord.cli.Given {}
+    h.w.app.starts = .Some(move bare)
+    h.sent_to.clear()
+    for command in ["/new codex", "/new claude", "/new", "/fork branch"] {
+        h.reads("$command\r")
+        assert h.started == 1 && h.w.app.sessions.len() == 1 && h.w.key == 1
+        assert h.sent_to.is_empty() && h.shows("--agent-command")
+    }
+}
+
+test "opening: failed forks keep only the drafts of their own walk, whether in front or behind" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = can_open(if rng.below(2) == 0 { 80 } else { 120 })
+    h.reads("/new codex --name spare\r")
+    h.started_as(2)
+    h.reads("another-$seed")
+    h.goes_to(1)
+    for name in ["one", "two", "tri", "end"] { h.reads("/fork $name\r") }
+    assert h.started == 6 && h.w.key == 1
+    let ids: Vec<u64> = [3, 4, 5, 6]
+    let empty = ids.remove(rng.below(4))?
+    let parked = ids.remove(rng.below(3))?
+    let walked = ids.remove(rng.below(2))?
+    let plain = ids[0]
+    for key in [plain, walked, parked] {
+        h.goes_to(key)
+        h.reads("local-$key-")
+        h.pastes("界$seed")
+        if key == parked { h.reads(DOWN) }
+        if key == walked { h.reads(UP); h.reads("\u{7f}".repeat(9)) }
+        assert h.draft().is_empty() == (key != plain)
+    }
+    let pending: Vec<u64> = [plain, walked, parked, empty]
+    while !pending.is_empty() {
+        let key = pending.remove(rng.below(pending.len()))?
+        let front = if rng.below(2) == 0 { key } else { 2u64 }
+        h.goes_to(front)
+        h.started_as(key, true)
+        assert h.w.app.session_at(key).is_none() == (key == empty)
+        if front == 2 { assert h.w.key == 2 && h.draft() == "another-$seed" }
+    }
+    h.sent_to.clear()
+    for key in [walked, parked, plain] {
+        h.goes_to(key)
+        if key == parked { h.reads(UP) }
+        if key == walked { h.reads(DOWN) }
+        assert h.draft() == "local-$key-界$seed"
+        h.reads("\r")
+        assert h.draft() == "local-$key-界$seed" && h.sent_to.is_empty()
+    }
+}
+
+priv fn Hand.past_choices(mut h: Hand) {
+    h.reads("/resume\r")
+    let id = h.looked()
+    assert id != 0
+    let _ = h.hears([.Sessions { id, found: found() }])
+}
+
+test "opening: refusing resume leaves the same main permission answerable and the same turn running" {
+    for listed in [false, true] {
+        for waiting in [false, true] {
+            let h = can_open(120)
+            h.reads("/new codex --name child\r")
+            h.started_as(2)
+            if listed { h.past_choices() }
+            let _ = h.w.app.want(1, .Send { prompt: chord.session.Prompt { text: "original" } }, h.now())
+            h.w.settle(h.now())
+            h.frame()
+            h.is(1)
+            if waiting { h.asks_now(7, "Main only") }
+            h.sent_to.clear()
+            h.reads(if listed { "1" } else { "/resume\r" })
+            assert h.shows("main's turn is running") && h.w.key == 2 && h.started == 2
+            assert h.looked() == 0 && h.stopped.is_empty() && h.sent_to.is_empty()
+            h.goes_to(1)
+            if waiting {
+                h.pass(REST_MS)
+                h.reads("1")
+                assert h.sent_to.len() == 1 && h.sent_to[0].0 == 1 && h.sent_to[0].1.contains("\"optionId\":\"y\"")
+            }
+            h.replies("still original")
+            h.ends(2)
+            assert h.shows("still original")
+            h.reads("next\r")
+            assert h.sent_each() == "1 next"
+        }
+    }
+}
+
+/// Each child owns exactly one pending answer. Two forks start before
+/// either child asks, but their results can interleave with both answers.
+test "opening: ready forks, matching waits, child close, main clear and resume preserve ownership" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = can_open(if rng.below(2) == 0 { 80 } else { 120 })
+    for name in ["ann", "bob"] {
+        h.reads("/new codex --name $name\r")
+        h.started_as(h.started)
+    }
+    h.goes_to(1)
+    h.reads("/fork first\r")
+    h.reads("/fork second\r")
+    assert h.started == 5 && h.w.key == 1
+    let plan = 2 + rng.below(2)
+    let permission = 5u64 - plan
+    for key in [permission, plan] {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("task-$key\r")
+        assert h.sent_each() == "$key task-$key"
+        if key == plan { h.puts_plan_now(7) } else { h.asks_now(7, "Only $key") }
+        h.pass(REST_MS)
+        if key == plan { h.reads("${NOTED}note-"); h.pastes("$key-$seed") }
+        else { h.reads(DOWN) }
+    }
+    let pending: Vec<u64> = [2, 3, 4, 5]
+    let blocked = 4 + rng.below(2)
+    while !pending.is_empty() {
+        let key = pending.remove(rng.below(pending.len()))?
+        if key >= 4 {
+            h.goes_to(1)
+            if key == blocked { h.pastes("main-$seed") }
+            else if !h.draft().is_empty() { h.reads(DOWN) }
+            h.started_as(key)
+            assert h.w.key == if key == blocked { 1 } else { key }
+            if key == blocked { assert h.draft() == "main-$seed" }
+            h.goes_to(key)
+            h.reads("kept-$key")
+            h.pastes("-$seed")
+            continue
+        }
+        h.goes_to(key)
+        h.is(key)
+        h.pass(REST_MS)
+        let expected = if key == plan { "note-$key-$seed" } else { "\"optionId\":\"n\"" }
+        if key == plan { assert h.shows(expected) } else { assert h.lit() == "2. No" }
+        h.sent_to.clear()
+        h.reads("\r")
+        assert h.sent_to.len() == 1 && h.sent_to[0].0 == key && h.sent_to[0].1.contains(expected)
+        h.ends(2)
+    }
+    h.goes_to(permission)
+    h.reads(DOWN)
+    h.reads("x")
+    assert h.w.app.session_at(permission).is_none() && h.w.app.session_at(plan).is_some()
+    if h.w.has_list_keys() { h.reads(ESC) }
+    h.goes_to(1)
+    if h.draft().is_empty() { h.reads(UP) }
+    assert h.draft() == "main-$seed"
+    h.reads("${CTRL_P}clear the\r")
+    assert h.w.app.session_at(plan).is_none() && h.w.key == 1 && h.draft() == "main-$seed"
+    h.started_as(6)
+    for key in [4u64, 5] {
+        h.goes_to(key)
+        assert h.draft() == "kept-$key-$seed"
+    }
+    h.sent_to.clear()
+    h.reads("\r")
+    assert h.sent_each() == "5 kept-5-$seed"
+    h.goes_to(1)
+    h.reads(DOWN)
+    h.past_choices()
+    h.reads("1")
+    assert h.w.app.sessions[0].spec.resume.is_some() && h.w.app.teller.roster.agents.len() == 1
+    assert h.w.key == 1 && h.stopped.contains(5)
+}
+
+test "opening: the saved stream for main reopens naming only its unclosed child" {
+    let h = can_open(120)
+    h.reads("main-only\r")
+    h.ends(2)
+    for name in ["ann", "bob"] {
+        h.reads("/new codex --name $name\r")
+        h.started_as(h.started)
+        h.reads("$name-only\r")
+        h.ends(2)
+    }
+    h.goes_to(2)
+    h.reads(DOWN)
+    h.reads("x")
+    assert h.w.app.session_at(2).is_none() && h.w.app.session_at(3).is_some()
+    let records: Vec<str> = ["", "", ""]
+    for each in h.w.app.records {
+        match each {
+            .Head { session, text } | .Append { session, text } => records[session - 1].push(text),
+            _ => {},
+        }
+    }
+    for (i, own) in [(0u64, "main-only"), (1, "ann-only"), (2, "bob-only")] {
+        assert records[i].contains(own) && records[i].split("-only").len() == 2
+        assert records[i].split("\"type\":\"ran\"").len() == if i == 0 { 3 } else { 1 }
+        assert records[i].split("\"type\":\"closed\"").len() == if i == 0 { 2 } else { 1 }
+    }
+    let reader = chord.record.Reading.new()
+    for line in records[0].lines() { reader.line(line)? }
+    let past = reader.done()
+    assert !past.is_partial
+    let names = ""
+    for entry in past.transcript().entries {
+        if entry.body is .LeftOpen { agents } { names.push(chord.transcript.left_open(agents)) }
+    }
+    assert names == "bob (codex) was open when this session was left and is not reopened · /resume lists it"
+}
+
+test "opening: stale answers and exit after clear cannot end the replacement or take its queued draft" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = can_open(if rng.below(2) == 0 { 44 } else { 80 })
+    h.reads("/fork slow\r")
+    h.reads("/new codex --name old\r")
+    h.started_as(3)
+    h.reads("old turn\r")
+    h.reads("saved-$seed\r")
+    h.sent_to.clear()
+    h.reads("/clear\r")
+    assert h.w.key == 3 && h.started == 4 && h.draft() == "saved-$seed"
+    assert h.sent_to.filter({ item => item.1.contains("session/cancel") }).map({ item => item.0 }) == [3]
+    h.pass(5_000)
+    let events: Vec<u64> = [2, 3, 4]
+    while !events.is_empty() {
+        let proc = events.remove(rng.below(events.len()))?
+        if proc == 3 {
+            h.is(3)
+            h.replies("stale body")
+            h.asks_now(7, "stale request")
+            h.ends(2)
+            let _ = h.hears([.Gone { proc: 3, exit: .Code { code: 1 }, words: .{} }])
+        } else { h.started_as(proc) }
+        assert h.w.key == 3 && h.draft() == "saved-$seed" && !h.shows("stale")
+        assert h.w.asked().is_none()
+    }
+    h.sent_to.clear()
+    h.reads("\r")
+    assert h.sent_each() == "4 saved-$seed"
+    h.is(4)
+    h.asks_now(7, "new request")
+    h.pass(REST_MS)
+    h.reads("1")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 4 && h.sent_to[0].1.contains("\"optionId\":\"y\"")
+    h.goes_to(2)
+    assert h.draft().is_empty() && !h.shows("saved-") && !h.shows("stale")
+}
+
+test "opening: typing between a fork's silent initialization and its reply changes the screen and stays with the right session" {
+    for width in [44u64, 80, 120] {
+        let h = can_open(width)
+        h.reads("/fork branch\r")
+        h.is(2)
+        h.goes_to(2)
+        h.frame()
+        h.agent([CAN_SPLIT])
+        assert h.a.rt.last_len() == 0
+        h.reads("x")
+        assert h.a.rt.last_len() > 0 && h.draft() == "x"
+        h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"branch"}}"#])
+        assert h.a.rt.last_len() > 0 && h.w.key == 2 && h.draft() == "x"
+        h.goes_to(1)
+        assert h.draft().is_empty()
+        h.goes_to(2)
+        assert h.draft() == "x"
+    }
+}

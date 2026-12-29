@@ -1,0 +1,14 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-1","title":"Run date","kind":"execute","status":"in_progress","rawInput":{"command":"Run date"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-1","status":"completed","rawOutput":"Thu Oct 22 12:00:00 UTC 2026\n"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-2","title":"Run npm test","kind":"execute","status":"in_progress","rawInput":{"command":"Run npm test"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-2","status":"completed","rawOutput":{"exitCode":0,"stdout":"ok 1\nok 2\n","stderr":""}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-3","title":"Run npm run lint","kind":"execute","status":"in_progress","rawInput":{"command":"Run npm run lint"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-3","status":"completed","rawOutput":{"exitCode":1,"stdout":"","stderr":"src/a.ts:3 unused x\n"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-4","title":"View src/a.ts","kind":"execute","status":"in_progress","rawInput":{"command":"View src/a.ts"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-4","status":"completed","rawOutput":{"output":"const x = 1;"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-5","title":"Run make","kind":"execute","status":"in_progress","rawInput":{"command":"Run make"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-5","status":"completed","rawOutput":{"result":"built 3 targets"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"raw-6","title":"Search TODO","kind":"execute","status":"in_progress","rawInput":{"command":"Search TODO"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"raw-6","status":"completed","rawOutput":{"matches":2,"files":["a.ts","b.ts"]}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Ran them."}}}}
+{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":200,"cachedReadTokens":800,"totalTokens":2000}}}

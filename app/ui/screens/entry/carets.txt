@@ -1,0 +1,26 @@
+cutask-0.80x24 none
+cutask-open.80x24 none
+cutplan-0.80x24 4 21
+cutplan-open.80x24 4 21
+entries-0.120x40 4 37
+entries-0.40x30 4 27
+entries-0.80x24 4 21
+entries-open.120x40 4 37
+entries-open.40x30 4 27
+entries-open.80x24 4 21
+entrycolours-0.80x24 4 21
+entrycolours-open.80x24 4 21
+entrycopy-0.80x24 4 21
+late-0.80x24 4 21
+planfull-open.120x40 none
+planfull-open.80x24 none
+planfull-shut.120x40 4 37
+planfull-shut.80x24 4 21
+planfull-yes.120x40 4 37
+planfull-yes.80x24 4 21
+soon-gone.80x24 4 21
+soon-open.80x24 4 21
+soonearly-gone.80x24 4 21
+soonearly-open.80x24 4 21
+soonidle-gone.80x24 4 21
+soonidle-open.80x24 4 21

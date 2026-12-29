@@ -1,0 +1,172 @@
+namespace chord.app
+
+// Every downstream agent calls its session "s". Only the process tells us who spoke.
+priv fn matching_names(visible: bool) -> Rig {
+    let r = if visible { crew() } else {
+        let silent = Rig { s: Server.new("fake", chord.host.Environment {}) }
+        let _ = silent.calls(77, "initialize", r#"{"protocolVersion":1,"clientCapabilities":{}}"#)
+        silent.s.callers = chord.host.Callers.new(4321, [5; 32])
+        move silent
+    }
+    for n in 1..=2u64 {
+        let launch = r.crew_opens(n, "s")
+        let _ = r.crew_calls(n, launch, opens_agent("codex", "ann"))
+        r.crew_up(n + SESSIONS_MAX, "s")
+    }
+    let _ = r.heard()
+    r
+}
+
+priv fn Rig.chunk_at(mut r: Rig, proc: u64, text: str, session: str = "s") -> str {
+    r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}")
+}
+
+priv fn Rig.check_owner(mut r: Rig, proc: u64, route: str, text: str, visible: bool, session: str = "s") {
+    let said = r.chunk_at(proc, text, session)
+    if !visible { return assert said.is_empty() }
+    let lines = said.trim().split("\n")
+    assert lines.len() == 1 && said.contains("\"sessionId\":\"$route\"") && said.contains("\"text\":\"$text\"")
+}
+
+test "routes: clearing either ann keeps only her new words and both sessions keep their own nested id" {
+    for visible in [true, false] { for n in [1u64, 2] {
+        let r = matching_names(visible)
+        let roots = ["s", "s~2"]
+        let routes = ["s/${r.s.entries[0].app.id_at(1)}", "s~2/${r.s.entries[1].app.id_at(1)}"]
+        for k in [1u64, 2] {
+            let outer = routes[k - 1]
+            let deep = r.agent(k + SESSIONS_MAX, r#""method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"same/deep","title":"inside","state":{"state":"running"}}}"#)
+            if visible { assert deep.contains("\"sessionId\":\"$outer/same/deep\"") }
+            else { assert deep.is_empty() }
+            r.check_owner(k + SESSIONS_MAX, "$outer/same/deep", "nested-$k", visible, "same/deep")
+        }
+        let (old, fresh, other) = (n + SESSIONS_MAX, n + 2 * SESSIONS_MAX, 3 - n)
+        assert r.crew_calls(10, n, .ClearAgent { to: "ann" }).is_empty()
+        let _ = r.heard()
+        assert r.chunk_at(old, "old waiting").is_empty()
+        r.check_owner(other + SESSIONS_MAX, routes[other - 1], "sibling", visible)
+        r.s.take([.Lines { proc: fresh, lines: [OVER_HTTP] }], NOW)
+        assert r.chunk_at(fresh, "held").is_empty()
+        let up = r.agent(fresh, r#""id":1,"result":{"sessionId":"s"}"#)
+        if visible { assert up.contains("\"sessionId\":\"${routes[n - 1]}\"") && up.contains("\"text\":\"held\"") }
+        else { assert !up.contains("held") && !up.contains("subagent_update") }
+        assert r.chunk_at(old, "late").is_empty()
+        let _ = r.ends(old)
+        r.check_owner(fresh, routes[n - 1], "after", visible)
+        r.check_owner(other + SESSIONS_MAX, "${routes[other - 1]}/same/deep", "other nested", visible, "same/deep")
+        let _ = r.crew_calls(11, n, .CloseAgent { to: "ann" })
+        let closed = r.heard()
+        assert closed.contains("\"closed\":true") == visible
+        assert r.chunk_at(fresh, "closed").is_empty()
+        r.check_owner(other + SESSIONS_MAX, routes[other - 1], "unaffected", visible)
+        r.check_owner(n, roots[n - 1], "main", true)
+    } }
+}
+
+test "routes: a close during clear refuses the waiting call and stops both generations without touching the other session" {
+    for n in [1u64, 2] { for how in ["agent", "session"] {
+        let r = matching_names(true)
+        let (old, fresh, other) = (n + SESSIONS_MAX, n + 2 * SESSIONS_MAX, 3 - n)
+        let (root, sibling) = if n == 1 { ("s", "s~2") } else { ("s~2", "s") }
+        let route = "$sibling/${r.s.entries[other - 1].app.id_at(1)}"
+        r.agents.clear()
+        assert r.crew_calls(10, n, .ClearAgent { to: "ann" }).is_empty()
+        let _ = r.heard()
+        assert !r.agents.contains("$old stop") && !r.agents.contains("$fresh stop")
+        if how == "agent" {
+            let told = r.crew_calls(11, n, .CloseAgent { to: "ann" })
+            assert told.contains("11 {\"closed\":\"ann\"}")
+            let _ = r.heard()
+        } else {
+            let heard = r.calls(12, "session/close", "{\"sessionId\":\"$root\"}")
+            assert !heard.contains("\"id\":12")
+        }
+        let reasons = [why.clone() for each in r.s.to_server if each is .Served { ask: 10, value: .Refused { why } }]
+        assert reasons == ["Could not clear ann: it was closed"]
+        assert r.agents.contains("$old stop") && r.agents.contains("$fresh stop")
+        assert !r.agents.contains("${other + SESSIONS_MAX} stop")
+        r.s.to_server.clear()
+        let _ = r.ends(fresh)
+        if how == "session" { assert !r.ends(n).contains("\"id\":12") }
+        let last = r.ends(old)
+        assert last.contains("\"id\":12,\"result\":{}") == (how == "session")
+        assert !r.s.to_server.any({ each => each is .Served { ask: 10, .. } })
+        r.check_owner(other + SESSIONS_MAX, route, "survivor", true)
+    } }
+}
+
+test "routes: the two anns and their tasks ask by id seven and each gets only its own form back" {
+    for offset in 0..4u64 {
+        let visible = offset != 3
+        let r = matching_names(visible)
+        let procs = [SESSIONS_MAX + 1, SESSIONS_MAX + 2, 2 * SESSIONS_MAX + 1, 2 * SESSIONS_MAX + 2]
+        let routes: Vec<str> = ["s/${r.s.entries[0].app.id_at(1)}", "s~2/${r.s.entries[1].app.id_at(1)}"]
+        for i in 0..2u64 {
+            let _ = r.crew_calls(20 + i, procs[i], spawns("Scan", "job"))
+            r.crew_up(procs[i + 2], "s")
+            let owner = routes[i].clone()
+            routes.push("$owner/${r.s.entries[i].app.tasks[0].id}")
+        }
+        let _ = r.heard()
+        r.agents = []
+        for i in 0..4u64 {
+            let sent = r.agent(procs[i], FORM_ASK)
+            if visible {
+                assert sent.contains("\"method\":\"elicitation/create\",\"id\":$i,")
+                assert sent.contains("\"sessionId\":\"${routes[i]}\"")
+                assert r.answers(procs[i], 7).is_empty()
+            } else {
+                assert !sent.contains("elicitation/create")
+                assert r.answers(procs[i], 7) == [UNFILLED]
+            }
+        }
+        // Rotate the first reply. A duplicate with another value cannot settle a neighbour.
+        for j in 0..4u64 {
+            let i = (offset + 3 - j) % 4
+            let value = "{\"action\":\"accept\",\"content\":{\"a\":\"only-$i\"}}"
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$i,\"result\":$value}")
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$i,\"result\":{\"action\":\"decline\"}}")
+            for k in 0..4u64 {
+                let got = r.answers(procs[k], 7)
+                if !visible { assert got == [UNFILLED] }
+                else if (offset + 3 - k) % 4 <= j { assert got == ["{\"action\":\"accept\",\"content\":{\"a\":\"only-$k\"}}"] }
+                else { assert got.is_empty() }
+            }
+            for main in [1u64, 2] { assert r.answers(main, 7).is_empty() }
+        }
+    }
+}
+
+test "routes: leaving retires both families even when the last process is a task and the client answers late" {
+    for signal in [true, false] { for first in [1u64, 2] {
+        let r = matching_names(true)
+        let order: Vec<u64> = []
+        for n in [first, 3 - first] {
+            let _ = r.crew_calls(n + 10, n, spawns("Scan", "job"))
+            r.crew_up(n + 2 * SESSIONS_MAX, "s")
+            order.push(n)
+        }
+        let _ = r.heard()
+        for k in [1u64, 2] { for n in [first, 3 - first] {
+            let proc = n + k * SESSIONS_MAX
+            order.push(proc)
+            assert r.agent(proc, FORM_ASK).contains("elicitation/create")
+        } }
+        r.agents.clear()
+        r.s.to_server.clear()
+        r.s.leave(signal, NOW)
+        let said = r.heard()
+        if !signal { assert said.is_empty() }
+        for id in [3u64, 2, 1, 0] {
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"action\":\"accept\",\"content\":{\"a\":\"late\"}}}")
+        }
+        let revoked: Vec<u64> = [launch for each in r.s.to_server if each is .Revoke { launch }]
+        for proc in order {
+            assert revoked.contains(proc) && r.agents.contains("$proc stop")
+            assert !r.answers(proc, 7).any({ answer => answer.contains("late") })
+            assert !r.s.is_over()
+            let _ = r.ends(proc)
+        }
+        assert r.s.is_over()
+    } }
+}

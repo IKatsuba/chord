@@ -1,0 +1,21 @@
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t世 x\n*/","path":"x.json","context":0,"most":0,"inset":0,"tinted":false,"widths":[0]}
+{"old":"function greet(name) {\n  return \"hello \" + name;\n}\n","now":"function greet(name) {\n  return `hello, ${name}`;\n}\n","path":"greet.js","context":3,"most":3,"inset":0,"tinted":true,"widths":[17,28,30]}
+{"old":"a  b","now":"a \u001b[31m👩‍💻\u001b[0m\t界é ","path":"plain.txt","context":0,"most":0,"inset":0,"tinted":true,"widths":[7,8]}
+{"old":"/*\n1\n2\n3\nfalse\n*/","now":"/*\n1\n2\n3\ntrue\n*/","path":"x.json","context":0,"most":0,"inset":2,"tinted":false,"widths":[0,1,7,9,20,80]}
+{"old":"x\na\na\na\na\na\na\na\na\na\na\na\nz","now":"xy\na\na\na\na\na\na\na\na\na\na\na\nZ","path":"x.txt","context":1,"most":5,"inset":0,"tinted":true,"widths":[4,8,20]}
+{"old":"        \n    let word = another(word, 漢字, 'x');\none two three four five six\n        \n","now":"        \n        \na\rb\n👨‍👩‍👧 é \u0007x\n\tif a { return b }  \na\rb\n","path":"c.txt","context":3,"most":0,"inset":2,"tinted":false,"widths":[80,13,1]}
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t🇪🇸 x\n*/","path":"x.json","context":0,"most":0,"inset":0,"tinted":true,"widths":[20]}
+{"old":"        \n","now":"        \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x\n","path":"c.txt","context":3,"most":0,"inset":2,"tinted":true,"widths":[80,13,9]}
+{"old":"+ added\n@@ -1,2 +3,4 @@ fn\n\n","now":"+ added\r","path":"b.diff","context":3,"most":1,"inset":0,"tinted":false,"widths":[80,13,6]}
+{"old":"","now":"\r","path":"x.json","context":1,"most":0,"inset":0,"tinted":true,"widths":[0,5,12]}
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t\u001b[31mred\u001b[0m x\n*/","path":"x.json","context":0,"most":0,"inset":2,"tinted":false,"widths":[5]}
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t👩‍💻 x\n*/","path":"x.json","context":0,"most":0,"inset":0,"tinted":false,"widths":[7]}
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t❤️ x\n*/","path":"x.json","context":0,"most":0,"inset":0,"tinted":true,"widths":[120]}
+{"old":"","now":"+ added\r\n--- a/x\r\n","path":"b.diff","context":3,"most":1,"inset":2,"tinted":false,"widths":[40,13,9]}
+{"old":"\u001b[31mred\u001b[0m text\n\u001b[31mred\u001b[0m text\n\tif a { return b }  \n👨‍👩‍👧 é \u0007x\n  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n\u001b[31mred\u001b[0m text\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n","now":"  x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n\u001b[31mred\u001b[0m text\n\tif a { return b }  \nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n\tif a { return b }  \n👨‍👩‍👧 é \u0007x\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\na\rb\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\n  x\na\rb\n👨‍👩‍👧 é \u0007x\n","path":"c.txt","context":1,"most":3,"inset":0,"tinted":true,"widths":[40,13,7]}
+{"old":"/* begin\na\nb\nc\n  false\n*/","now":"/* begin\na\nb\nc\n\t\u0001 x\n*/","path":"x.json","context":0,"most":0,"inset":2,"tinted":false,"widths":[20]}
+{"old":"a\nb","now":"§\n👩‍💻\n\n","path":"a.txt","context":3,"most":0,"inset":2,"tinted":true,"widths":[0,1,2,3,4,5,6,7,8,9,10,11,12,18,80,120]}
+{"old":"a\nb","now":"  1\t👋🏽\n\t2","path":"a.txt","context":3,"most":0,"inset":2,"tinted":false,"widths":[0,1,2,3,4,5,6,7,8,9,10,11,12,18,80,120]}
+{"old":"+ added\n\n same\n- gone\n+ added\n+ added\n same\n- gone\n+ added\n","now":"+ added\n\n--- a/x\n--- a/x\n- gone\n+ added\r\n","path":"b.diff","context":3,"most":0,"inset":0,"tinted":true,"widths":[80,13,3]}
+{"old":"/* a\r","now":"  // why\nx\n/* a\r\n","path":"a/b.json","context":3,"most":3,"inset":0,"tinted":true,"widths":[40,24,5]}
+{"old":"        \n  x\n  x\na\rb\n  x\r","now":"  x\na\rb\n\tif a { return b }  \n👨‍👩‍👧 é \u0007x\n\tif a { return b }  ","path":"c.txt","context":1,"most":0,"inset":2,"tinted":true,"widths":[80,13,9]}

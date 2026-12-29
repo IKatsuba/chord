@@ -1,0 +1,34 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"done","title":"Agent done","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"done","update":{"sessionUpdate":"tool_call","toolCallId":"done-1","title":"`true`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"done","state":{"state":"idle","stopReason":"end_turn"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After done. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"failed","title":"Agent failed","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"failed","update":{"sessionUpdate":"tool_call","toolCallId":"failed-1","title":"`true`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"failed","state":{"state":"idle","stopReason":"error","error":{"code":-1,"message":"  The \u001b[31mbuild\u001b[0m still fails.\nand a second line of why"}}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After failed. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"cancelled","title":"Agent cancelled","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cancelled","update":{"sessionUpdate":"tool_call","toolCallId":"cancelled-1","title":"`true`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"cancelled","state":{"state":"idle","stopReason":"cancelled"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After cancelled. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"cut","title":"Agent cut","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cut","update":{"sessionUpdate":"tool_call","toolCallId":"cut-1","title":"`true`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"cut","state":{"state":"idle","stopReason":"max_tokens"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After cut. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"lost","title":"Agent lost","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"lost","update":{"sessionUpdate":"tool_call","toolCallId":"lost-1","title":"`true`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"lost","state":{"state":"disconnected"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After lost. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"told","title":"Told","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_message","messageId":"m1","senderSessionId":"s","recipientSessionId":"told","content":[{"type":"text","text":"Do it."}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"told","state":{"state":"idle","stopReason":"error","error":{"code":-1,"message":"  The \u001b[31mbuild\u001b[0m still fails.\nand a second line of why"}}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After told. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"untold","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"untold","state":{"state":"unknown"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After untold. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"far","title":"A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever the window: 漢字漢字 to its very end","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"far","update":{"sessionUpdate":"tool_call","toolCallId":"far-1","title":"`one`","kind":"execute","status":"completed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"far","update":{"sessionUpdate":"tool_call","toolCallId":"far-2","title":"`false`","kind":"execute","status":"failed"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"far","update":{"sessionUpdate":"tool_call","toolCallId":"far-3","title":"Edit x","kind":"execute","status":"in_progress"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"far","update":{"sessionUpdate":"tool_call","toolCallId":"far-4","title":"A subagent whose title goes on for much longer than any row can hold, so that it breaks or is cut, whatever the window: 漢字漢字 to its very end","kind":"execute","status":"in_progress"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"far","update":{"sessionUpdate":"subagent_update","sessionId":"in","title":"An own\none","state":{"state":"idle","stopReason":"error","error":{"code":-1,"message":"no"}}}}}
+{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}

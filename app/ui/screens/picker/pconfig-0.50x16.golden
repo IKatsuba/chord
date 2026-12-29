@@ -1,0 +1,43 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+╭────────────────────────────────────────────────╮
+│ Settings                                       │
+│ Change fake's settings for this session.       │
+│                                                │
+│ ❯ 1. Effort        High                        │
+│   2. Fast mode     Off                         │
+│   3. Output style  Plain                       │
+│   4. Thinking      On                          │
+│                                                │
+│ Enter to choose · Esc to close                 │
+╰────────────────────────────────────────────────╯
+
+╭────────────────────────────────────────────────╮
+│ ›                                              │
+╰────────────────────────────────────────────────╯
+  ? for shortcuts         Opus 5.6 · high effort
+--- styles
+0:0-50 #b1b9f9
+1:0-1 #b1b9f9
+1:2-10 #b1b9f9 - bold
+1:49-50 #b1b9f9
+2:0-1 #b1b9f9
+2:2-42 - - dim
+2:49-50 #b1b9f9
+3:0-50 #b1b9f9
+4:0-50 #b1b9f9
+5:0-1 #b1b9f9
+5:49-50 #b1b9f9
+6:0-1 #b1b9f9
+6:49-50 #b1b9f9
+7:0-1 #b1b9f9
+7:49-50 #b1b9f9
+8:0-50 #b1b9f9
+9:0-1 #b1b9f9
+9:2-32 - - dim
+9:49-50 #b1b9f9
+10:0-50 #b1b9f9
+12:0-50 p244
+13:0-1 p244
+13:49-50 p244
+14:0-50 p244
+15:2-48 - - dim

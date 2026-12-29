@@ -1,0 +1,24 @@
+namespace chord.app
+
+test "two agents reuse the same session, turn, request and tool ids across a disconnect" {
+    let a = App.new(chord.host.Environment {})
+    let now = chord.session.Now { ms: 1, wall: 1 }
+    let ask = r#"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Run"},"options":[{"optionId":"yes","name":"Yes","kind":"allow_once"}]}}"#
+    for id in [1u64, 2] {
+        assert a.open(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/" }, now) == id
+        a.heard(.Lines { proc: id, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }, now)
+        assert a.want(id, .Send { prompt: chord.session.Prompt { text: "go" } }, now)
+        a.heard(.Lines { proc: id, lines: [ask.clone()] }, now)
+        assert a.sessions[id - 1].waits.len() == 1
+    }
+    a.out = []
+    a.heard(.Gone { proc: 1, exit: .Code { code: 9 }, words: chord.host.Words {} }, now)
+    a.heard(.Lines { proc: 1, lines: [ask.clone()] }, now)
+    assert a.sessions[0].waits.is_empty() && a.sessions[1].waits.len() == 1
+    assert a.out.is_empty()
+    for _ in 0..2 { assert a.want(2, .Answer { wait: 1, option: .Some("yes") }, now) }
+    assert a.out.len() == 1
+    assert (if a.out[0] is .Write { proc, line } { proc == 2 && line.contains("\"id\":7") && line.contains("\"optionId\":\"yes\"") } else { false })
+    a.close(now)
+    assert a.out.len() == 2 && (if a.out[1] is .Stop { proc } { proc == 2 } else { false })
+}

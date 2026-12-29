@@ -1,0 +1,30 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › plan:3.2.1 wait:800 plan:3.3.0 wait:
+   800 say
+
+ ››› Working… (0s · esc to interrupt)
+  ⎿  ☒ Read the code that is there
+     ☒ Write down what is missing
+     ☒ Build the first part
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 - - dim
+3:1-2 #d2ffe4
+3:2-4 #0a7470
+3:5-13 #47e7a5
+3:14-37 - - dim
+4:2-6 - - dim
+4:7-34 - - dim+strike
+5:5-6 - - dim
+5:7-33 - - dim+strike
+6:5-6 - - dim
+6:7-27 - - dim+strike
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,78 @@
+namespace chord.cases
+
+/// What a change would do and its rows as it waits, saved and not, or why it is refused.
+priv fn setting_change(input: str, sources: Vec<chord.settings.Source>, user: str, place: chord.settings.Place, path: Vec<str>, wanted: chord.settings.Wanted, mut out: str) {
+    if chord.settings.wrong_change(path, wanted, ["claude", "codex", "a"]) is .Some(why) { return out.push("  refused ${chord.json.encoded(why)}\n") }
+    let p = chord.settings.planned(sources, .Some(user.clone()), place, path, wanted) catch { chord.settings.Refused { why } => return out.push("  refused ${chord.json.encoded(why)}\n") }
+    out.push("  ${std.text.lower(p.does())} ${p.key()}\n")
+    let ends: Vec<Option<bool>> = [.None, .Some(true), .Some(false)]
+    for saved in ends {
+        if p.is_unchanged && saved.is_some() { continue }
+        let call = chord.transcript.Served { tool: "settings", input: input.clone(), answer: p.json(saved) }
+        out.push("  ${call.json()}\n")
+        let drawn = chord.transcript.ToolCall.new("c", "settings")
+        drawn.served = .Some(call.clone())
+        let head = chord.words.headline(drawn)
+        out.push("  ${head.name} ${if head.arg is .Some(arg) { chord.json.encoded(arg) } else { "null" }} ${chord.json.encoded(head.note)}\n")
+        for row in chord.words.setting_rows(call, false) ?? [] { out.push("    ${tone_word(row.tone)} ${chord.json.encoded(row.label)} ${chord.json.encoded(row.text)}\n") }
+    }
+}
+
+priv fn tone_word(tone: chord.words.SettingTone) -> str { match tone { .Value => "text", .Dim => "dim", .Warning => "warning", .Success => "success" } }
+
+/// What the `settings` tool answers and its row says, for each case.
+fn setting_tool(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let place = chord.settings.Place { cwd: "/root/work", home: .Some("/root"), current: "/" }
+    let (user, project) = (chord.settings.user_file("/root/config"), chord.settings.project_file("/root/work"))
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let texts: Vec<chord.settings.Found> = []
+        if doc.root().get("files") is .Some(files) {
+            let it = files.elems()
+            while it.next(files) is .Some(each) { texts.push(if each.as_str() is .Some(text) { .Text { text } } else if each.is_null() { .Missing } else { .Unreadable { why: "FileSystemException: Cannot open file, path = '${if texts.is_empty() { user } else { project }}' (OS Error: Is a directory, errno = 21)" } }) }
+        }
+        let .Some(input) = doc.root().get("input") else { continue }
+        let path: Vec<str> = []
+        let is_path = true
+        if input.get("path") is .Some(keys) { if keys.is_array() {
+            let it = keys.elems()
+            while it.next(keys) is .Some(key) { if key.as_str() is .Some(text) { path.push(text) } else { is_path = false } }
+        } }
+        if !is_path { path = [] }
+        let sources: Vec<chord.settings.Source> = [chord.settings.Source { file: user.clone(), user: true, found: texts[0].clone() }, chord.settings.Source { file: project.clone(), user: false, found: texts[1].clone() }]
+        let action = if input.get("action") is .Some(its) { its.as_str() ?? "" } else { "" }
+        if action != "read" {
+            let value: Option<str> = if input.get("value") is .Some(its) { .Some(chord.json.whole(its)) } else { .None }
+            let wanted: chord.settings.Wanted = if action == "set" { .Set { value: move value } } else { .Remove }
+            setting_change(chord.json.whole(input), sources, user, place, path, wanted, mut out)
+            continue
+        }
+        let call = chord.transcript.Served { tool: "settings", input: chord.json.whole(input) }
+        if chord.settings.no_read(path) is .Some(why) { call.error = .Some(why) } else {
+            let told = chord.settings.told(sources, .Some(user.clone()), place, path)
+            call.answer = told.json.clone()
+            call.files = .Some((told.user.clone(), told.project.clone()))
+        }
+        out.push("  ${call.json()}\n")
+        let does_fold = chord.words.reads_every(call)
+        let drawn = chord.transcript.ToolCall.new("c", "settings")
+        drawn.served = .Some(call.clone())
+        let head = chord.words.headline(drawn)
+        out.push("  ${head.name} ${if head.arg is .Some(arg) { chord.json.encoded(arg) } else { "null" }} ${chord.json.encoded(head.note)} ${if does_fold { "folds" } else { "stays" }}\n")
+        for is_open in [false, true] {
+            if is_open && !does_fold { continue }
+            for row in chord.words.setting_rows(call, is_open) ?? [] {
+                out.push("    ${tone_word(row.tone)} ${chord.json.encoded(row.label)} ${chord.json.encoded(row.text)}\n")
+            }
+        }
+    }
+    out
+}
+
+test "the settings tool" {
+    provide { std.sys.SystemFs } { check_answers("settingtool", setting_tool(cases_of("settingtool")?)?)? }
+}

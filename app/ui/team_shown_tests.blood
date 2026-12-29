@@ -1,0 +1,145 @@
+/// `/team show` and a proposal in the window: what is kept of a team, and what changes it.
+/// docs/design/CHD-696.md, 9 to 11.
+namespace chord.ui
+
+priv fn body_of(paragraphs: u64) -> str { std.text.join(["Step ${i + 1} of the work." for i in 0..paragraphs], "\\n\\n") }
+
+priv fn proposal_of(body: str) -> str { "{\"name\":\"docs\",\"description\":\"Writes the docs\",\"lead\":{\"agent\":\"claude\",\"model\":\"opus\",\"effort\":\"high\"},\"members\":[{\"name\":\"tester\",\"role\":\"Runs the tests and says what failed\",\"agent\":\"codex\",\"mode\":\"full-access\",\"instructions\":\"Test it.\"}],\"body\":\"$body\"}" }
+
+priv fn proposed(input: str, saved: [chord.teams.Found], cols: u64, rows: u64) -> Hand fails { chord.app.NotOpened } {
+    let h = called([], cols, rows)?
+    h.w.app.settings_file = .Some("/home/fake/settings.json")
+    h.reads("go\r")
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c1\",\"title\":\"mcp__chord__propose_team\",\"status\":\"in_progress\",\"rawInput\":$input}")
+    let _ = h.hears([.Called { ask: 1, launch: h.w.app.launches[0], role: .Main, call: .ProposeTeam, input: input.clone() }])
+    for id in h.asked_teams() { let _ = h.hears([.SawTeams { id, found: .Some([each.clone() for each in saved]) }]) }
+    h.frame()
+    h
+}
+
+test "team show: a saved team keeps three rows of its body, one in a low window, and ctrl+o opens it whole" {
+    let h = crew([], 80, 40)?
+    h.reads("/team show docs\r")
+    let its = chord.app.found("docs", chord.app.team_of(["tester"]))
+    if its.held is .Sound { team } {
+        let long = team.clone()
+        long.body = "one\n\ntwo\n\nthree\n\nfour"
+        its.held = .Sound { team: move long }
+    }
+    for id in h.asked_teams() { let _ = h.hears([.SawTeams { id, found: .Some([its.clone()]) }]) }
+    h.frame()
+    assert h.says("› /team show docs ⎿ docs · .chord/teams/docs.md") && h.shows("     three") && !h.shows("     four") && h.shows("lines (ctrl+o to expand)") && !h.shows("tester's instructions")
+    h.resized(80, 29)
+    assert h.shows("     one") && !h.shows("     two") && h.shows("lines (ctrl+o to expand)")
+    h.resized(80, 30)
+    assert h.shows("     three")
+    h.reads("\x0f")
+    assert h.shows("     four") && h.shows("tester's instructions") && !h.shows("to expand")
+    // It is no part of what a new session goes on with, and the file is not looked at again.
+    assert h.asked_teams().is_empty()
+}
+
+test "team show: of a run each agent of the file is told as it was then, and later work changes nothing of it" {
+    let h = crew(["docs", "ann"], 120, 40)?
+    h.is(3)
+    let at = h.w.app.place(3)
+    let call = chord.transcript.ToolCall.new("c", "Edit src/a.ts\nand more")
+    h.w.app.sessions[at].transcript.append("t", .Tool { call: call.clone() })
+    let found = chord.app.TeamShown { name: "docs", file: ".chord/teams/docs.md", team: chord.app.team_of(["ann", "bob"]), run: .Some(chord.app.RunShown { name: "docs 2", key: 2, since: h.now().wall, job: "Fix\n it", members: [("ann", 3)] }) }
+    let main = h.w.app.sessions[0].number
+    h.w.show_team_found(main, "team show docs", found, h.now())
+    h.frame()
+    let was = h.screen()
+    assert h.says("› /team show docs ⎿ docs 2 · .chord/teams/docs.md · working 0s on \"Fix it\"")
+    assert h.shows("not opened") && h.shows("◦ idle") && h.shows("Edit(src/a.ts)") && !h.shows("and more")
+    h.w.app.sessions[at].transcript.append("t", .Tool { call: chord.transcript.ToolCall.new("d", "Another") })
+    h.frame()
+    assert h.shows("Edit(src/a.ts)") && !h.shows("Another") && was.contains("ann")
+    // A session that is gone hears nothing.
+    let count = h.w.app.sessions[0].transcript.entries.len()
+    h.w.show_team_found(main + 100, "team show docs", found, h.now())
+    assert h.w.app.sessions[0].transcript.entries.len() == count
+}
+
+test "proposal: the team stands under its call while the box asks with the file of each choice, and the answer under that" {
+    let h = proposed(proposal_of("New."), [], 100, 40)?
+    assert h.says("⏺ Team(docs) · proposal ⎿ Writes the docs") && h.shows("tester's instructions") && h.shows("     New.") && h.shows("full-access")
+    assert h.shows("│ Save team docs?") && h.shows("│ ❯ 1. Yes, for this project   ") && h.shows("│   2. Yes, for every project  ") && h.shows("teams/docs.md") && h.shows("│   3. No, tell fake what to change ")
+    h.pass(1_000)
+    h.reads("3")
+    assert !h.shows("Save team docs?") && h.shows("     Not saved · the person will say what to change") && h.shows("tester's instructions")
+}
+
+/// The one place where the box over a proposal says more than the Dart app's: 13 of the design.
+test "proposal: a team that is taller than the transcript says by which key it is read, and the key moves the transcript under the box" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = proposed(proposal_of(body_of(30)), [], cols, rows)?
+        assert h.shows("Save team docs?") && h.shows("pageup to read the whole change") && h.shows("Step 30 of") && !h.shows("Writes the docs")
+        for _ in 0..40 { if !h.shows("Writes the docs") { h.reads("\u{1b}[5~") } }
+        assert h.shows("Writes the docs") && h.shows("Save team docs?") && !h.shows("Step 30 of")
+    }
+    let h = proposed(proposal_of("One."), [], 80, 40)?
+    assert h.shows("Save team docs?") && !h.shows("to read the whole change")
+}
+
+test "proposal: whether it is taller than the transcript goes by what ctrl+o shows of it" {
+    let role = "Runs every test that a change can reach and says of each red one what failed"
+    let members = ["{\"name\":\"tester$i\",\"role\":\"$role\",\"agent\":\"codex\",\"instructions\":\"Test it.\"}" for i in 0..4]
+    let long = "{\"name\":\"docs\",\"description\":\"Writes the docs\",\"lead\":{\"agent\":\"claude\"},\"members\":[${std.text.join(members, ",")}],\"body\":\"New.\"}"
+    for (rows, shut, open) in [(43u64, true, true), (44, false, true), (47, false, true), (48, false, false)] {
+        let h = proposed(long, [], 80, rows)?
+        assert h.shows("to read the whole change") == shut
+        h.reads("\x0f")
+        assert h.shows("to read the whole change") == open && h.shows("Team(docs)") != open && h.shows("Save team docs?")
+        h.reads("\x0f")
+        assert h.shows("to read the whole change") == shut
+    }
+}
+
+test "receipt: a run that no row tells of stands after all entries as chord's own report, of which nothing is copied, and is drawn anew with a later receipt" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew([], cols, rows)?
+        h.w.app.sessions[0].transcript.served(chord.transcript.run_call("a1b2"))
+        h.w.app.sessions[0].transcript.append("t", .Warning { message: "Above it." })
+        h.frame()
+        assert h.says("⏺ Above it. Recorded Team receipt (docs) ⎿ Recorded by Chord · current state unknown Recorded: time unknown Job of a1b2. Selection: agent-selected") && h.shows("Actual at recording: not opened") && !h.shows("historical")
+        h.w.app.sessions[0].transcript.served(chord.transcript.run_call("a1b2", "refused", "", "It failed."))
+        h.frame()
+        assert h.shows("Actual at recording: refused") && h.shows("Recorded failure: It failed.") && !h.shows("not opened")
+        let look = Look.of("dark", false)
+        let p = Items.of(h.w.app.sessions[0], h.w.said, h.w.heading, false)
+        let b = cellkit.Body { width: cols }
+        p.draw(p.places.len() - 1, mut b, h.w.app.sessions[0], h.w.said, h.w.heading, h.w.keys, h.w.bases, look, cols)
+        assert b.rows.len() > 10 && b.rows.copied(cols) == ""
+        // Its own row, once that comes, takes its place.
+        let call = chord.transcript.ToolCall.new("c", "run_team")
+        call.served = .Some(chord.transcript.run_call("a1b2"))
+        h.w.app.sessions[0].transcript.append("t", .Tool { call: move call })
+        h.frame()
+        assert !h.shows("Recorded Team receipt") && h.shows("ctrl+o for saved definition and changes")
+        h.reads("\x0f")
+        assert h.shows("Run: a1b2 · saved definition: docs (project)") && h.shows("Changes from saved: none")
+    }
+}
+
+test "receipt: in a session that was opened again it says that it is of the past, and /team show has it by its id, always so" {
+    let h = crew([], 100, 60)?
+    h.w.app.sessions[0].transcript.served(chord.transcript.run_call("a1b2"))
+    h.w.app.sessions[0].spec.resume = .Some(chord.session.Resume { id: "old" })
+    h.frame()
+    assert h.shows("current state unknown · historical observation")
+    h.w.app.sessions[0].spec.resume = .None
+    h.reads("/team show a1b2\r")
+    assert h.says("› /team show a1b2 Recorded Team receipt (docs) ⎿ Recorded by Chord · current state unknown · historical observation Recorded: time unknown Job of a1b2.")
+}
+
+test "receipt: that the agent did not start stands at the top, and the receipts below all entries" {
+    for has_entry in [true, false] {
+        let h = crew([], 100, 60)?
+        h.w.app.sessions[0].transcript.served(chord.transcript.run_call("a1b2"))
+        if has_entry { h.w.app.sessions[0].transcript.append("t", .Warning { message: "Between." }) }
+        h.w.said.push(Said { after: 0, kind: .NoStart { why: "it is broken", pinned: "", words: .None, way: "" } })
+        h.frame()
+        assert h.says("did not start: it is broken ${if has_entry { "⏺ Between. " } else { "" }}Recorded Team receipt (docs)")
+    }
+}

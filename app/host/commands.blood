@@ -1,0 +1,197 @@
+/// The person's own commands, on the thread of the agents. One is over when its shell has ended and both its pipes are
+/// closed. What it left in its group lives on, and ends with chord: until the group is empty the shell is not reaped, so
+/// that the group's number stays ours to signal.
+namespace chord.host
+
+/// How long after SIGKILL the end of a command is waited for.
+const GIVEN_UP: u64 = 5000 * MS
+/// How often a group is asked for whether it is gone, while something waits for that.
+const GROUP_TURN: u64 = 20 * MS
+
+/// One of its pipes, as text.
+struct Stream {
+    decoder: Decoder = Decoder {}
+    /// What waits for main.
+    text: str = ""
+    /// All that was handed on. Past what the transcript keeps the rest is read and dropped here: so no more than that and
+    /// one read ever waits, and a command that writes without end wakes nobody.
+    units: u64 = 0
+}
+
+priv fn Stream.is_full(s: Stream) -> bool { s.units > chord.transcript.SHELL_LIMIT }
+
+struct Command {
+    /// Its process, of which the pipes, the exit and the signals are looked after as an agent's.
+    s: Slot
+    out: Stream = Stream {}
+    err: Stream = Stream {}
+    is_stopped: bool = false
+    /// Where it reads the clipboard: all it prints is kept, and main has only what comes of it.
+    reading: Option<Reading> = .None
+    /// What runs once it is over, under its number.
+    after: Option<Reading> = .None
+    printout: Printout = Printout {}
+    /// One where an agent has it watched, or none.
+    watch: Vec<Watch> = []
+}
+
+/// The shell of the person's with this command, in the environment of chord.
+pub fn Environment.command(e: Environment, text: str, cwd: str) -> Program {
+    let (env, raw_env) = e.with([])
+    let shell = "/bin/sh"
+    for pair in env { if pair.starts_with("SHELL=") && pair.len() > 6 { shell = pair[6..].clone() } }
+    Program { argv: [shell, "-c", text.clone()], env: move env, raw_env: move raw_env, cwd: cwd.clone() }
+}
+
+fn Io.run(mut io: Io, proc: u64, program: Program) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    let .Some(child) = io.child_of(proc, program, false) else { return }
+    io.follow(proc, child, name_in(program), .None)
+}
+
+fn Io.follow(mut io: Io, proc: u64, child: Child, name: str, move reading: Option<Reading>) needs { Kernel, std.sys.Poll } {
+    let c = Command { s: Slot { proc, child, name: name.clone(), gate: io.gate_of(proc, child), is_unwatched: true }, reading: move reading }
+    // Whether it is watched or was gone before, `look_for_exit` finds out.
+    if io.exits >= 0 { c.s.is_unwatched = (try Kernel.watch(io.exits, child.pid)).is_err() }
+    c.s.shut_stdin(mut io.eyes)
+    io.commands.push(move c)
+}
+
+/// The one that runs, where another of its number is over and not yet reaped.
+fn Io.command_at(io: Io, proc: u64) -> Option<u64> {
+    for is_told in [false, true] { for i in 0..io.commands.len() { if io.commands[i].s.proc == proc && io.commands[i].s.is_told == is_told { return .Some(i) } } }
+    .None
+}
+
+/// The steps of the commands, and what they have come to.
+fn Io.turn_commands(mut io: Io, now: u64) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    let is_leaving = io.left_at != 0
+    let i: u64 = 0
+    while i < io.commands.len() {
+        if io.commands[i].s.gate.is_shut() { i += 1; continue }
+        if io.commands[i].s.refusal is .Some(code) { io.commands[i].tell_unstarted(mut io.news, code, now) } else if io.commands[i].watch.is_empty() { io.commands[i].tell(mut io.news, now, is_leaving) } else { io.commands[i].tell_watch(mut io.news, now, mut io.eyes) }
+        if io.commands[i].s.is_told { io.commands[i].s.shut_all(mut io.eyes) }
+        let (proc, after) = (io.commands[i].s.proc, std.mem.take(mut io.commands[i].after))
+        if is_leaving && io.commands[i].s.has_failed { io.has_failed = true }
+        if io.commands[i].is_over(now) {
+            let c = io.commands.remove(i) catch { std.NotFound { .. } => return }
+            io.say(.Gone { group: c.s.child.pid })
+        } else { i += 1 }
+        // After the word that this one is gone: the next may get its number, and the keeper would take that word for the next one's.
+        if after is .Some(next) { io.paste(proc, next.program.clone(), next.asking.clone()) }
+    }
+}
+
+/// From now on, not after a wait: a command has no stdin to end first.
+fn Command.stop(mut c: Command) {
+    if !c.watch.is_empty() { return c.unwatch(.Silent) }
+    if c.s.is_told || c.is_stopped { return }
+    c.is_stopped = true
+    c.s.stage = .Ended
+    c.s.due = std.perf.now_ns()
+}
+
+/// The next signal of a stop, when that is due. The group may have it after its shell has ended.
+fn Command.go_on(mut c: Command, now: u64) needs { Kernel } {
+    if c.s.is_told || c.s.exit is .Some(_) || c.s.stage == .Running || now < c.s.due { return }
+    c.s.due = now + STEP
+    if c.s.stage == .Ended {
+        c.s.signal(std.os.SIGTERM)
+        c.s.stage = .Termed
+        return
+    }
+    c.s.signal(std.sys.SIGKILL)
+    if c.s.stage != .Killed { c.s.killed_at = now }
+    c.s.stage = .Killed
+}
+
+/// Whether nobody is left in its group but the shell that waits to be reaped, for which macOS says EPERM and `Kernel.kill` on Linux ESRCH. Nobody can join
+/// the group after that. Once it has had a KILL that is asked again: Linux tells at once then, and all have it anyway.
+fn Command.is_alone(c: Command) -> bool needs { Kernel } {
+    if c.s.exit is .Some(_) { return true }
+    if (try Kernel.kill(0 - c.s.child.pid, if c.s.stage == .Killed { std.sys.SIGKILL } else { 0 })) is .Err(e) { e.code == std.os.EPERM || e.code == std.os.ESRCH } else { false }
+}
+
+priv fn Command.is_open(c: Command) -> bool { c.s.child.stdout >= 0 || c.s.child.stderr >= 0 }
+
+/// Says once that it is over. A child in a session of its own may hold a pipe for ever: chord leaves without it.
+fn Command.tell(mut c: Command, mut news: Vec<FromIo>, now: u64, is_leaving: bool) needs { Kernel } {
+    if c.s.is_told || c.is_open() && !is_leaving { return }
+    let is_gone = c.s.has_exited() && (!c.is_stopped || c.is_alone())
+    if !is_gone {
+        if c.s.stage != .Killed || now < c.s.killed_at + GIVEN_UP { return }
+        c.s.has_failed = true
+    }
+    let code: Option<i32> = if c.is_stopped { .None } else { c.code() }
+    c.give(mut news)
+    if std.mem.take(mut c.reading) is .Some(reading) {
+        let its = reading.clone()
+        let printout = std.mem.replace(mut c.printout, Printout {})
+        // Of one that was stopped nothing more is asked.
+        let next: cellkit.clipboard.Next = if c.is_stopped { .Is { held: cellkit.clipboard.held(.None, [], printout.err.view_of()) } } else { its.asking.ended(code, printout.out.view_of(), printout.err.view_of()) }
+        c.has_read(mut news, move its, move next)
+    } else { news.push(.Ran { proc: c.s.proc, code, is_stopped: c.is_stopped }) }
+    c.s.is_told = true
+    c.s.ask_at = now
+}
+
+/// As a shell's `$?` has it.
+priv fn Command.code(c: Command) -> Option<i32> needs { Kernel } {
+    match (try Kernel.exited(c.s.child.pid)).ok() {
+        .Some(.Some(.Code { code })) => .Some(code),
+        .Some(.Some(.Signal { number })) => .Some(128 + number),
+        _ => .None,
+    }
+}
+
+/// Whether nothing is left of it, its number included.
+fn Command.is_over(mut c: Command, now: u64) -> bool needs { Kernel } {
+    if !c.s.is_told { return false }
+    if c.s.exit is .Some(_) { return true }
+    if !c.s.has_exited() || now < c.s.ask_at { return false }
+    c.s.ask_at = now + STUCK_TURN
+    c.is_alone() && c.s.reap()
+}
+
+/// When it wants to be looked at again, if nothing happens before.
+fn Command.next(c: Command, now: u64, is_leaving: bool) -> u64 {
+    if c.s.gate.is_shut() { return c.s.next_of_gate(now) }
+    if c.s.is_told { return if c.s.has_exited() { c.s.ask_at } else { now + STUCK_TURN } }
+    let at = now + 3_600_000 * MS
+    if !c.s.has_exited() && c.s.is_unwatched { at = std.num.max(c.s.look_at, now + 1) }
+    if c.s.stage != .Running { at = std.num.min(at, c.s.due) }
+    if c.s.has_exited() && c.is_stopped && (!c.is_open() || is_leaving) { at = std.num.min(at, now + GROUP_TURN) }
+    if c.watch.is_empty() { at } else { c.next_of_watch(at, now) }
+}
+
+/// Hands on what was read.
+fn Command.give(mut c: Command, mut news: Vec<FromIo>) {
+    if !c.out.text.is_empty() { news.push(.Printed { proc: c.s.proc, is_error: false, text: std.mem.replace(mut c.out.text, "") }) }
+    if !c.err.text.is_empty() { news.push(.Printed { proc: c.s.proc, is_error: true, text: std.mem.replace(mut c.err.text, "") }) }
+}
+
+/// Takes in what waits on a pipe, up to 64 KB; false when nothing did.
+fn Command.read(mut c: Command, is_error: bool, mut eyes: Eyes) -> bool needs { Kernel, std.sys.Poll } {
+    if !c.watch.is_empty() && !is_error { return c.read_lines(mut eyes) }
+    let fd = if is_error { c.s.child.stderr } else { c.s.child.stdout }
+    if fd < 0 { return false }
+    let bytes = std.bytes.Bytes.new()
+    let n = Kernel.read(fd, mut bytes) catch { std.os.Errno { .. } => .Some(0u64) }
+    let .Some(came) = n else { return false }
+    if !c.watch.is_empty() {} else if c.reading is .Some(_) { if is_error { c.printout.err.push_bytes(bytes.view_of()) } else { c.printout.out.push_bytes(bytes.view_of()) } } else if is_error { c.err.hear(bytes.view_of()) } else { c.out.hear(bytes.view_of()) }
+    if came == 0 { if is_error { c.s.shut_stderr(mut eyes) } else { c.s.shut_stdout(mut eyes) } }
+    true
+}
+
+/// No bytes are the end of it.
+priv fn Stream.hear(mut s: Stream, bytes: [u8]) {
+    if s.is_full() { return }
+    let text = if bytes.len() == 0 { s.decoder.rest() } else { s.decoder.add(bytes) }
+    s.units += chord.json.units(text)
+    s.text.push(text)
+}
+
+/// Without the kernel's word: whether it has exited, and what it says.
+fn Command.look(mut c: Command, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    c.s.look_for_exit()
+    for is_error in [false, true] { for _ in 0..16 { if !c.read(is_error, mut eyes) { break } } }
+}

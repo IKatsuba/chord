@@ -1,0 +1,21 @@
+namespace chord.cli
+
+test "upgrade: what is asked for, and nothing said yet" {
+    provide { std.sys.Fs.Empty, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let table: Vec<(Vec<str>, chord.upgrade.Request)> = [
+            ([], chord.upgrade.Request {}),
+            (["-l"], chord.upgrade.Request { is_list: true }),
+            (["-f", "--verbose"], chord.upgrade.Request { is_forced: true, is_verbose: true }),
+            (["--version", "1.2.3"], chord.upgrade.Request { to: "1.2.3" }),
+            (["--version="], chord.upgrade.Request { to: "" }),
+            // What follows `--` counts for nothing.
+            (["--", "x"], chord.upgrade.Request {}),
+        ]
+        for (words, request) in table {
+            let args: Vec<str> = ["upgrade"]
+            for each in words { args.push(each.clone()) }
+            let outcome = run(Caller { args, cwd: "/", home: .None, xdg: .None, path: "", columns: .None, stdin_tty: false, stdout_tty: false })
+            assert outcome.said.is_empty() && outcome.upgrades == .Some(request.clone())
+        }
+    }
+}

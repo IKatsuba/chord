@@ -1,0 +1,143 @@
+namespace chord.app
+
+priv fn two_open() -> Server {
+    let s = Server.new("fake", chord.host.Environment {})
+    s.hear(r#"{"jsonrpc":"2.0","id":"i","method":"initialize","params":{"protocolVersion":1}}"#, NOW)
+    for proc in 1..=2 {
+        s.hear("{\"jsonrpc\":\"2.0\",\"id\":$proc,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", NOW)
+        for look in std.mem.replace(mut s.looks, []) {
+            s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW)
+        }
+        s.take([.Lines { proc, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }], NOW)
+    }
+    s.to_agents.clear()
+    s.out.clear()
+    s
+}
+
+priv const REVIEWED: str = r#"{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}],"_meta":{"chord/permission":{"review":{"outcome":"caution","reason":"look"}}}}}"#
+
+priv fn Server.writes_to(s: Server, id: u64) -> Vec<str> {
+    let sent: Vec<str> = []
+    for item in s.to_agents { if item is .Write { proc, line } { if proc == id { sent.push(line.trim()) } } }
+    sent
+}
+
+test "served: identical agent ids keep separate reviews and take the client's answers in reverse order" {
+    let s = two_open()
+    for proc in 1..=2 { s.take([.Lines { proc, lines: [REVIEWED] }], NOW) }
+    let questions = s.out.filter { l => l.contains("session/request_permission") }
+    assert questions.len() == 2
+    assert questions[0].contains("\"sessionId\":\"s\"") && questions[1].contains("\"sessionId\":\"s~2\"")
+    for line in questions { assert line.contains("\"review\":{\"outcome\":\"caution\",\"reason\":\"look\"}") }
+    s.hear(r#"{"jsonrpc":"2.0","id":"1","result":{"outcome":{"outcome":"selected","optionId":"y"}}}"#, NOW)
+    assert s.writes_to(1).is_empty() && s.writes_to(2).is_empty()
+    s.hear(r#"{"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"y"}}}"#, NOW)
+    s.hear(r#"{"jsonrpc":"2.0","id":0,"error":{"code":-1,"message":"offline"}}"#, NOW)
+    assert s.writes_to(1) == [r#"{"jsonrpc":"2.0","id":8,"result":{"outcome":{"outcome":"selected","optionId":"n"}}}"#]
+    assert s.writes_to(2) == [r#"{"jsonrpc":"2.0","id":8,"result":{"outcome":{"outcome":"selected","optionId":"y"}}}"#]
+    assert s.err == ["chord: the client answered session/request_permission with an error: offline"]
+}
+
+test "served: an announced child hidden from the client does not inherit the parent's consent" {
+    let s = two_open()
+    let child = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"child"}}}"#
+    s.take([.Lines { proc: 1, lines: [child, REVIEWED.replace("\"sessionId\":\"s\"", "\"sessionId\":\"child\"")] }], NOW)
+    assert !s.out.any({ l => l.contains("session/request_permission") })
+    assert s.err == ["chord: refused a subagent's permission: the client takes no subagents"]
+    assert s.writes_to(1) == [r#"{"jsonrpc":"2.0","id":8,"result":{"outcome":{"outcome":"selected","optionId":"n"}}}"#]
+    assert s.writes_to(2).is_empty()
+}
+
+priv const QUESTION: str = r#"{"jsonrpc":"2.0","id":9,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Pick","requestedSchema":{"type":"object","properties":{}}}}"#
+priv const VISIT: str = r#"{"jsonrpc":"2.0","id":9,"method":"elicitation/create","params":{"sessionId":"s","mode":"url","message":"Visit","url":"https://example.com","elicitationId":"e"}}"#
+
+test "served: EOF cancels a form and a link with the same agent id and sends nothing back to the client" {
+    let s = two_open()
+    s.take([.Lines { proc: 1, lines: [QUESTION] }, .Lines { proc: 2, lines: [VISIT] }], NOW)
+    let asks = s.out.filter { l => l.contains("elicitation/create") }
+    assert asks.len() == 2 && asks[0].contains("\"mode\":\"form\"") && asks[1].contains("\"mode\":\"url\"")
+    s.out.clear()
+    s.leave(false, NOW)
+    for id in 0..2 {
+        s.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"action\":\"accept\",\"content\":{}}}", NOW)
+        assert s.writes_to(id + 1) == [r#"{"jsonrpc":"2.0","id":9,"result":{"action":"cancel"}}"#]
+    }
+    assert s.out.is_empty()
+}
+
+test "served: neither a plan choice for a form nor a form acceptance for a plan authorizes the other" {
+    let s = two_open()
+    s.hear(r#"{"jsonrpc":"2.0","id":17,"method":"session/prompt","params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}"#, NOW)
+    let call = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"p","title":"Plan"}}}"#
+    let plan = r#"{"jsonrpc":"2.0","id":8,"method":"cursor/create_plan","params":{"toolCallId":"p","plan":"Go","todos":[]}}"#
+    s.to_agents.clear()
+    s.take([.Lines { proc: 1, lines: [call, plan, QUESTION] }], NOW)
+    assert s.out.any({ l => l.contains("session/request_permission") && l.contains("\"id\":0,") })
+    assert s.out.any({ l => l.contains("elicitation/create") && l.contains("\"id\":1,") })
+    s.hear(r#"{"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"accepted"}}}"#, NOW)
+    s.hear(r#"{"jsonrpc":"2.0","id":0,"result":{"action":"accept","content":{}}}"#, NOW)
+    assert s.writes_to(1) == [r#"{"jsonrpc":"2.0","id":9,"result":{"action":"cancel"}}"#, r#"{"jsonrpc":"2.0","id":8,"result":{"outcome":"cancelled"}}"#]
+}
+
+priv fn notice_client() -> Rig {
+    let r = Rig { s: Server.new("dimcode", chord.host.Environment {}) }
+    let _ = r.calls(10, "initialize", r#"{"protocolVersion":1,"clientCapabilities":{"session":{"notices":{}}}}"#)
+    r
+}
+
+test "server: a loaded session warns after the past and the answer, even on a second load" {
+    let r = notice_client()
+    for proc in 1u64..=2 {
+        assert r.calls(proc, "session/load", opening("old")) == ""
+        r.s.take([.Sessions { id: r.s.asked_records, found: [] }], NOW)
+        for look in std.mem.replace(mut r.s.looks, []) {
+            r.s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW)
+        }
+        let _ = r.agent(proc, LOADS)
+        let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"old\",\"update\":$BEFORE}")
+        let heard = r.agent(proc, "\"id\":1,\"result\":{\"configOptions\":${risk_options("full-access")}}")
+        assert heard.lines()[0].contains(BEFORE)
+        assert kinds_of(heard) == "answer notice available_commands_update"
+        assert heard.contains("\"severity\":\"warning\"")
+        assert std.text.join(std.mem.replace(mut r.s.err, []), "\n") == chord.notices.lines().trim()
+        let _ = r.calls(proc + 3, "session/close", "{\"sessionId\":\"old\"}")
+        let _ = r.ends(proc)
+    }
+}
+
+test "server: changing permission warns after the configuration update and before the answer" {
+    let r = notice_client()
+    let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    let _ = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${risk_options("read-only")}}")
+    assert r.s.err.is_empty()
+    assert r.calls(2, "session/set_config_option", r#"{"sessionId":"s","configId":"permission","value":"full-access"}"#) == ""
+    let heard = r.agent(1, "\"id\":2,\"result\":{\"configOptions\":${risk_options("full-access")}}")
+    assert kinds_of(heard) == "config_option_update notice answer"
+    assert r.s.err.len() == 2
+    assert !r.s.to_records.any({ e => e is .AskNotice { .. } | .Dismiss { .. } })
+}
+
+test "served: two stuck starts keep their own process numbers and only the first step keeps its pin" {
+    let s = Server.new("fake", chord.host.Environment {})
+    s.hear(r#"{"jsonrpc":"2.0","id":"i","method":"initialize","params":{"protocolVersion":1}}"#, NOW)
+    s.out.clear()
+    for proc in 1..=2 {
+        s.hear("{\"jsonrpc\":\"2.0\",\"id\":$proc,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", NOW)
+        for look in std.mem.replace(mut s.looks, []) {
+            s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, pinned: "fake@$proc", cwd: look.cwd.clone() }), NOW)
+        }
+    }
+    s.take([.Lines { proc: 2, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#] }], NOW)
+    for proc in [2u64, 1] {
+        let refused = "{\"jsonrpc\":\"2.0\",\"id\":${proc - 1},\"error\":{\"code\":-32603,\"message\":\"no\"}}"
+        s.take([.Lines { proc, lines: [refused] }, .Stuck { proc, pid: 200 + proc.to_i32(), why: "stale", words: chord.host.Words {} }], NOW)
+        assert s.out.len() == 1
+        let reply = s.out[0].clone()
+        assert reply.contains("\"id\":$proc,") && reply.contains("\"message\":\"Agent process ${200 + proc} did not exit after SIGKILL.\"")
+        let lines = if proc == 1 { r#"["chord ran fake@1, the version this chord pins."]"# } else { "[]" }
+        assert reply.contains("\"lines\":$lines")
+        s.out.clear()
+    }
+}

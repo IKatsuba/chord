@@ -1,0 +1,326 @@
+/// The system with calls that fail on demand, and an account of what was opened, closed, killed
+/// and reaped through it.
+namespace chord.host
+
+pub struct Account {
+    /// The call that is to fail, counted from 1 among those that can; 0 for none.
+    fail_at: u64 = 0
+    calls: u64 = 0
+    /// The name of the call that failed.
+    hit: str = ""
+    open: Vec<i32> = []
+    /// Descriptors closed that were not open.
+    strays: u64 = 0
+    pids: Vec<i32> = []
+    reaped: Vec<i32> = []
+    /// Signals sent to a process or group after it was reaped.
+    late_kills: u64 = 0
+    /// The calls that fail until told otherwise: `kill`, `group` (a kill of the whole group, with
+    /// EPERM), `reap` and `has_exited` for the first process, `queue` and `ended` for all. With
+    /// `word` no exit is told of. With `lost` a reap, with `unseen` a look for the exit of the first
+    /// process says ECHILD, and it is true: the process is reaped here before.
+    broken: Vec<str> = []
+    /// How often each of them did.
+    refused: Map<str, u64> = Map.new()
+    /// The watch on an exit comes 100 ms after the start.
+    is_late: bool = false
+}
+
+priv fn Account.is_due(mut a: Account, name: str) -> bool {
+    a.calls += 1
+    if a.calls != a.fail_at { return false }
+    a.hit = name.clone()
+    true
+}
+
+/// How often this broken call failed.
+pub fn Account.count(a: Account, name: str) -> u64 { a.refused.get(name) ?? 0 }
+
+/// Fails if this is the call that is to.
+priv fn counted(state: std.sync.Shared<std.sync.Mutex<Account>>, name: str) fails { std.os.Errno } {
+    let is_it = std.sync.Shared.with_mutex(state) { mut a => a.is_due(name) }
+    if is_it { fail std.os.Errno { code: std.os.EMFILE } }
+}
+
+/// Fails while this call is broken; for one about a process only when it is the first.
+priv fn working(state: std.sync.Shared<std.sync.Mutex<Account>>, name: str, pid: i32) fails { std.os.Errno } {
+    let is_broken = std.sync.Shared.with_mutex(state) { mut a =>
+        let is_it = a.broken.contains(name) && (pid == 0 || a.pids[0] == pid)
+        if is_it { a.refused.insert(name.clone(), (a.refused.get(name) ?? 0) + 1) }
+        is_it
+    }
+    if is_broken { fail std.os.Errno { code: if name == "group" { std.os.EPERM } else if name == "lost" || name == "unseen" { std.os.ECHILD } else { std.os.EINVAL } } }
+}
+
+pub shareable service Faults {
+    fn arm(fail_at: u64)
+    fn break_calls(names: Vec<str>)
+    fn be_late()
+    fn account() -> Account
+}
+
+pub layer Faulty: Kernel, Faults needs { Kernel, std.sys.Clock } {
+    let state: std.sync.Shared<std.sync.Mutex<Account>> = std.sync.Shared.new_mutex<Account>(Account {})
+
+    fn arm(fail_at: u64) { std.sync.Shared.with_mutex(state) { mut a =>
+        a.calls = 0
+        a.hit = ""
+        a.fail_at = fail_at
+    } }
+    fn break_calls(names: Vec<str>) { std.sync.Shared.with_mutex(state) { mut a => a.broken = names.clone() } }
+    fn be_late() { std.sync.Shared.with_mutex(state) { mut a => a.is_late = true } }
+    fn account() -> Account { std.sync.Shared.with_mutex(state) { mut a => a.clone() } }
+
+    fn pipe(mut ends: std.sys.PipePair) fails { std.os.Errno } {
+        counted(state, "pipe")?
+        Kernel.pipe(mut ends)?
+        let (read, write) = (ends.read, ends.write)
+        std.sync.Shared.with_mutex(state) { mut a =>
+            a.open.push(read)
+            a.open.push(write)
+        }
+    }
+    fn pair() -> Ends fails { std.os.Errno } {
+        counted(state, "pair")?
+        let ends = Kernel.pair()?
+        std.sync.Shared.with_mutex(state) { mut a => for fd in [ends.read, ends.write] { a.open.push(fd) } }
+        ends
+    }
+    fn become(file: std.bytes.Bytes, words: [std.bytes.Bytes]) -> i32 { Kernel.become(file, words) }
+    fn close(fd: i32) {
+        std.sync.Shared.with_mutex(state) { mut a =>
+            let left: Vec<i32> = []
+            for each in a.open { if each != fd { left.push(each) } }
+            if left.len() == a.open.len() { a.strays += 1 }
+            a.open = move left
+        }
+        Kernel.close(fd)
+    }
+    fn close_on_exec(fd: i32) fails { std.os.Errno } {
+        counted(state, "close_on_exec")?
+        Kernel.close_on_exec(fd)?
+    }
+    fn nonblocking(fd: i32) fails { std.os.Errno } {
+        counted(state, "nonblocking")?
+        Kernel.nonblocking(fd)?
+    }
+    fn quiet_on_epipe(fd: i32) fails { std.os.Errno } {
+        counted(state, "quiet_on_epipe")?
+        Kernel.quiet_on_epipe(fd)?
+    }
+    fn actions_init(mut acts: std.sys.SpawnActions) fails { std.os.Errno } {
+        counted(state, "actions_init")?
+        Kernel.actions_init(mut acts)?
+    }
+    fn actions_dup(mut acts: std.sys.SpawnActions, from: i32, to: i32) fails { std.os.Errno } {
+        counted(state, "actions_dup")?
+        Kernel.actions_dup(mut acts, from, to)?
+    }
+    fn actions_dir(mut acts: std.sys.SpawnActions, dir: str) fails { std.os.Errno } {
+        counted(state, "actions_dir")?
+        Kernel.actions_dir(mut acts, dir)?
+    }
+    fn attrs_init(mut attrs: std.sys.SpawnAttrs) fails { std.os.Errno } {
+        counted(state, "attrs_init")?
+        Kernel.attrs_init(mut attrs)?
+    }
+    fn attrs_defaults(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno } {
+        counted(state, "attrs_defaults")?
+        Kernel.attrs_defaults(mut attrs, mut signals)?
+    }
+    fn attrs_mask(mut attrs: std.sys.SpawnAttrs, mut signals: std.sys.SigSet) fails { std.os.Errno } {
+        counted(state, "attrs_mask")?
+        Kernel.attrs_mask(mut attrs, mut signals)?
+    }
+    fn attrs_flags(mut attrs: std.sys.SpawnAttrs, flags: i16) fails { std.os.Errno } {
+        counted(state, "attrs_flags")?
+        Kernel.attrs_flags(mut attrs, flags)?
+    }
+    fn spawn(file: str, acts: std.sys.SpawnActions, attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno } {
+        counted(state, "spawn")?
+        let pid = Kernel.spawn(file, acts, attrs, program)?
+        std.sync.Shared.with_mutex(state) { mut a => a.pids.push(pid) }
+        pid
+    }
+    fn queue() -> i32 fails { std.os.Errno } {
+        working(state, "queue", 0)?
+        let fd = Kernel.queue()?
+        std.sync.Shared.with_mutex(state) { mut a => a.open.push(fd) }
+        fd
+    }
+    fn watch(queue: i32, pid: i32) fails { std.os.Errno } {
+        counted(state, "watch")?
+        let is_late = std.sync.Shared.with_mutex(state) { mut a => a.is_late }
+        if is_late { std.sys.Clock.sleep(std.time.millis(100)) }
+        Kernel.watch(queue, pid)?
+    }
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        working(state, "reap", pid)?
+        if (try working(state, "lost", pid)).is_err() {
+            if !Kernel.reap(pid, mut status)? { return false }
+            std.sync.Shared.with_mutex(state) { mut a => a.reaped.push(pid) }
+            fail std.os.Errno { code: std.os.ECHILD }
+        }
+        let is_done = Kernel.reap(pid, mut status)?
+        if is_done { std.sync.Shared.with_mutex(state) { mut a => a.reaped.push(pid) } }
+        is_done
+    }
+    fn kill(pid: i32, signal: i32) fails { std.os.Errno } {
+        let number = if pid < 0 { 0 - pid } else { pid }
+        std.sync.Shared.with_mutex(state) { mut a => if a.reaped.contains(number) { a.late_kills += 1 } }
+        working(state, "kill", number)?
+        if pid < 0 { working(state, "group", number)? }
+        Kernel.kill(pid, signal)?
+    }
+    fn read(fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno } { Kernel.read(fd, mut into)? }
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } { Kernel.write(fd, bytes)? }
+    fn actions_destroy(mut acts: std.sys.SpawnActions) { Kernel.actions_destroy(mut acts) }
+    fn listen(signals: [i32]) -> Ears fails { std.os.Errno } { Kernel.listen(signals)? }
+    fn hears(queue: i32, fd: i32) fails { std.os.Errno } { Kernel.hears(queue, fd)? }
+    fn next(queue: i32, ns: Option<u64>) -> Option<Came> fails { std.os.Errno } { Kernel.next(queue, ns)? }
+    fn heard(signals: i32) -> i32 fails { std.os.Errno } { Kernel.heard(signals)? }
+    fn forget(queue: i32, signal: i32) { Kernel.forget(queue, signal) }
+    fn takes(fd: i32, ms: i32) -> bool fails { std.os.Errno } { Kernel.takes(fd, ms)? }
+    fn has_more(fd: i32) -> bool fails { std.os.Errno } { Kernel.has_more(fd)? }
+    fn message(code: i32) -> str { Kernel.message(code) }
+    fn wait(pid: i32) -> Exit fails { std.os.Errno } { Kernel.wait(pid)? }
+    fn attrs_destroy(mut attrs: std.sys.SpawnAttrs) { Kernel.attrs_destroy(mut attrs) }
+    fn look(pid: i32) -> Sight { Kernel.look(pid) }
+    fn listed(group: i32) -> Option<Vec<i32>> { Kernel.listed(group) }
+    fn group() -> i32 { Kernel.group() }
+    fn adopts() -> bool { Kernel.adopts() }
+    fn is_adopted(pid: i32, id: u64) -> Option<bool> { Kernel.is_adopted(pid, id) }
+    fn any_exited() -> Option<i32> { Kernel.any_exited() }
+    fn ended(queue: i32) -> Option<i32> fails { std.os.Errno } {
+        working(state, "ended", 0)?
+        if (try working(state, "word", 0)).is_err() { return .None }
+        Kernel.ended(queue)?
+    }
+    fn exited(pid: i32) -> Option<Exit> fails { std.os.Errno } {
+        working(state, "has_exited", pid)?
+        if (try working(state, "unseen", pid)).is_err() {
+            let status = std.sys.SpawnStatus { value: 0 }
+            if !Kernel.reap(pid, mut status)? { return .None }
+            std.sync.Shared.with_mutex(state) { mut a => a.reaped.push(pid) }
+            fail std.os.Errno { code: std.os.ECHILD }
+        }
+        Kernel.exited(pid)?
+    }
+}
+
+/// A poller whose `n`th registration fails, and that cannot be opened at all for 0.
+pub layer Blinded(n: u64): std.sys.Poll needs { std.sys.Poll } {
+    let left: std.sync.Atomic<u64> = std.sync.Atomic.new(n)
+    fn open() -> std.sys.Poller fails { std.sys.IoError } {
+        if left.load(.Acquire) == 0 { fail std.sys.io_of(std.os.EMFILE, "") }
+        std.sys.Poll.open()?
+    }
+    fn register(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } {
+        if left.fetch_sub(1, .AcqRel) == 1 { fail std.sys.io_of(std.os.ENOMEM, "") }
+        std.sys.Poll.register(mut p, fd, token, interest)?
+    }
+    ..
+}
+
+/// Counts how often a thread goes to sleep.
+pub layer Counted(waits: std.sync.Atomic<u64>): std.sys.Poll needs { std.sys.Poll } {
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        let _ = waits.fetch_add(1, .AcqRel)
+        std.sys.Poll.wait(mut p, mut out, timeout_ns)?
+    }
+    ..
+}
+
+/// The first start waits half way: `step` is 1 once it does, and it goes on at 2.
+pub layer Held(step: std.sync.Atomic<u64>): Kernel needs { Kernel, std.sys.Clock } {
+    fn spawn(file: str, acts: std.sys.SpawnActions, attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno } {
+        if step.load(.Acquire) == 0 {
+            step.store(1, .Release)
+            reached(step, 2)
+        }
+        Kernel.spawn(file, acts, attrs, program)?
+    }
+    ..
+}
+
+/// Says how far the thread is with an agent: 1 once it has read `two` of it, 2 once the agent is reaped.
+pub layer Heeded(step: std.sync.Atomic<u64>): Kernel needs { Kernel } {
+    fn read(fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno } {
+        let n = Kernel.read(fd, mut into)?
+        if into.view_of() == std.bytes.of_str("two\n").view_of() { step.store(1, .Release) }
+        n
+    }
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        let is_reaped = Kernel.reap(pid, mut status)?
+        if is_reaped { step.store(2, .Release) }
+        is_reaped
+    }
+    ..
+}
+
+/// The poller fails while main is at something: at 1 the next wait makes it 2, and fails at 3.
+pub layer Dimmed(step: std.sync.Atomic<u64>): std.sys.Poll needs { std.sys.Poll, std.sys.Clock } {
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        if step.load(.Acquire) == 1 {
+            step.store(2, .Release)
+            reached(step, 3)
+            fail std.sys.io_of(std.os.EBADF, "")
+        }
+        std.sys.Poll.wait(mut p, mut out, timeout_ns)?
+    }
+    ..
+}
+
+/// A signal comes with the first SIGKILL, after a look for it that is interrupted.
+pub layer Struck: Kernel needs { Kernel, Endings } {
+    let is_done: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    fn kill(pid: i32, signal: i32) fails { std.os.Errno } {
+        if signal == std.sys.SIGKILL && !is_done.swap(true, .AcqRel) {
+            Endings.raise(0 - std.os.EINTR)
+            Endings.raise(15)
+        }
+        Kernel.kill(pid, signal)?
+    }
+    ..
+}
+
+/// Waits for this step, no longer than 5 s.
+fn reached(step: std.sync.Atomic<u64>, n: u64) needs { std.sys.Clock } { for _ in 0..5000 { if step.load(.Acquire) < n { std.sys.Clock.sleep(std.time.millis(1)) } } }
+
+/// Reaps what the end left to the kernel, as a test lives on. False if one had to be killed here, or
+/// was not ours to reap though nobody had reaped it.
+fn all_gone() -> bool needs { Kernel, Faults, std.sys.Clock } {
+    Faults.break_calls([])
+    let is_clean = true
+    let account = Faults.account()
+    for pid in account.pids {
+        if account.reaped.contains(pid) { continue }
+        let found = reaped_soon(pid)
+        if found == .Reaped { continue }
+        is_clean = false
+        // Only while the kernel still calls it our child is the number ours to signal.
+        if found == .Alive {
+            let _ = (try Kernel.kill(0 - pid, std.sys.SIGKILL)).is_ok()
+            let _ = reaped_soon(pid)
+        }
+    }
+    is_clean
+}
+
+@derive(Copy, Eq)
+priv enum Found { Reaped, Alive, NotOurs }
+
+priv fn reaped_soon(pid: i32) -> Found needs { Kernel, std.sys.Clock } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    let found: Found = .NotOurs
+    for _ in 0..200 {
+        let reaped = try Kernel.reap(pid, mut status)
+        match reaped {
+            .Ok(true) => return .Reaped,
+            .Ok(false) => found = .Alive,
+            .Err(e) => if e.code != std.os.EINTR { return .NotOurs },
+        }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    found
+}

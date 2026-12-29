@@ -1,0 +1,33 @@
+/// A draft in its file. More of what comes of it is in `app/cases/editor.cases`.
+namespace chord.host
+
+test "editing: the command is the shell's to read, and the file is no part of it" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-editing-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let settings: Vec<(Vec<str>, str)> = [(["TMPDIR=$root/", "EDITOR=ed -x"], "/bin/sh"), (["TMP=$root", "EDITOR=ed -x", "SHELL= "], "/bin/sh"), (["TMP=/nowhere", "TMPDIR=$root", "VISUAL=ed -x", "EDITOR=no", "SHELL=/bin/bash"], "/bin/bash")]
+        for (pairs, shell) in settings {
+            let one = Editing.open(Environment.of(pairs), "/", "a")?
+            let file = one.program.argv[4].clone()
+            assert one.program.argv[..4] == [shell.clone(), "-c", "ed -x \"$$1\"", "editor"]
+            assert file.starts_with("$root/chord-prompt-") && file.ends_with("/prompt.md") && file.len() == root.len() + 30
+            assert one.program.env == pairs && one.program.cwd == "/" && std.sys.Fs.read_text(file)? == "a\n"
+            assert Editing.back(move one, .Some(0), "")? == "a"
+        }
+        assert std.sys.Fs.list(root)?.is_empty()
+    }
+}
+
+test "editing: a draft that cannot be written leaves nothing behind" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-editing-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for call in ["add", "shut"] {
+            let opened = provide { Failing(call) } { try Editing.open(Environment.of(["TMPDIR=$root"]), "/", "a") }
+            assert opened is .Err(e) && e.why.starts_with("The editor did not start: FileSystemException: ")
+            assert std.sys.Fs.list(root)?.is_empty()
+        }
+    }
+}

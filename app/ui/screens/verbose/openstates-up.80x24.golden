@@ -1,0 +1,48 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   ⎿  Do it.
+
+ ⏺ Agent(Told)
+   ⎿  Failed (0 tool uses · 0s)
+        The build still fails.
+      and a second line of why
+
+ ⏺ After told.
+
+ ⏺ Agent
+   ⎿  Untracked (0 tool uses · 0s)
+      The agent no longer reports this subagent; it may still be at work.
+
+ ⏺ After untold.
+
+ ⏺ Agent(A subagent whose title goes on for much longer than any row can hold,
+   so that it breaks or is cut, whatever the window: 漢字漢字 to its very end)
+ ── ↓ 17 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  1 agent still running                                 Opus 5.6 · high effort
+    background  ? main's agent untracked · main's agent running
+--- styles
+0:3-12 - - dim
+2:1-2 #ff6b80
+2:3-8 - - bold
+3:3-4 - - dim
+3:6-31 #ff6b80
+4:8-11 #ff6b80
+4:12-17 a1
+4:18-30 #ff6b80
+5:6-30 #ff6b80
+9:1-2 - - dim
+9:3-8 - - bold
+10:3-34 - - dim
+11:6-73 - - dim
+15:1-2 #47e7a5
+15:3-8 - - bold
+17:1-79 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-63 - - dim

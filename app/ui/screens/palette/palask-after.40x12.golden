@@ -1,0 +1,31 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › wait:1500 ask:diff
+
+ ⏺ Write(notes.txt)
+   ⎿  Updated notes.txt with 1 addition
+      and 0 removals
+      1 + notes
+   ⎿  Allowed Write notes.txt · Allow
+
+╭──────────────────────────────────────╮
+│ › dr                                 │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Opus 5.6 · high
+--- styles
+0:1-2 - - dim
+2:1-2 #4eba65
+2:3-8 - - bold
+3:3-39 - - dim
+4:6-20 - - dim
+5:6-7 - #1f3b24 dim
+5:7-8 - #1f3b24
+5:8-9 #86e08a #1f3b24
+5:9-10 - #1f3b24
+5:10-15 #e4e4e4 #1f3b24
+5:15-39 - #1f3b24
+6:3-37 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

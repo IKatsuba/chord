@@ -1,0 +1,306 @@
+/// Saving a setting where the disk fails underway. What a save makes of a file is in `app/cases/saved.cases`.
+namespace chord.host
+
+/// A disk on which one call fails: the write, after some of the text, the close or the putting in place.
+layer Failing(call: str): Disk needs { Disk } {
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        if call == "add" { fail std.os.Errno { code: std.os.ENOSPC } }
+        if call == "short" { return Disk.add(fd, bytes[..3])? }
+        Disk.add(fd, bytes)?
+    }
+    fn shut(fd: i32) fails { std.os.Errno } {
+        Disk.shut(fd)?
+        if call == "shut" { fail std.os.Errno { code: std.os.EIO } }
+    }
+    fn take(fd: i32, mut into: [u8]) -> u64 fails { std.os.Errno } {
+        if call == "take" { fail std.os.Errno { code: std.os.EIO } }
+        Disk.take(fd, mut into)?
+    }
+    fn allow(fd: i32, rights: u32) fails { std.os.Errno } {
+        if call == "allow" { fail std.os.Errno { code: std.os.EPERM } }
+        Disk.allow(fd, rights)?
+    }
+    fn rename(from: str, to: str) fails { std.os.Errno } {
+        if call == "rename" { fail std.os.Errno { code: std.os.EIO } }
+        Disk.rename(from, to)?
+    }
+    ..
+}
+
+test "saving: a write that fails leaves the file as it was and nothing beside it" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-saving-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        let old = "{ \"theme\":  \"dark\" }"
+        let path: Vec<str> = ["theme"]
+        std.sys.write_text(file, old)?
+        for (call, said) in [("add", "FileSystemException: writeFrom failed, path = '"), ("short", "FileSystemException: writeFrom failed, path = '"), ("shut", "FileSystemException: Cannot close file, path = '"), ("rename", "FileSystemException: Cannot rename file to '$file', path = '"), ("allow", "PathAccessException: Cannot set the mode, path = '"), ("take", "FileSystemException: read failed, path = '$file'")] {
+            let why = provide { Failing(call) } { save_setting(.Some(file.clone()), path, .Set { value: "\"light\"" }) }
+            let left = std.text.join([each.name.clone() for each in std.sys.Fs.list(root)?], " ")
+            assert "$call: ${(why ?? "").starts_with(said)} ${std.sys.Fs.read_text(file)? == old} $left" == "$call: true true settings.json"
+        }
+        assert save_setting(.Some(file.clone()), path, .Set { value: "\"light\"" }).is_none()
+        assert std.sys.Fs.read_text(file)? == "{\n  \"theme\": \"light\"\n}\n"
+        assert std.sys.Fs.list(root)?.len() == 1
+    }
+}
+
+test "saving: the thread of the records saves in order, also what waits as chord leaves, and a save that fails stops nothing" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-saving-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/new/settings.json"
+        let link = Link.open()
+        // A record that cannot be written waits ahead of them.
+        link.record(.Recall { session: 1, path: "/dev/null/x" })
+        link.record(.StopRecall { session: 1 })
+        link.record(.Append { session: 1, text: "a\n" })
+        link.record(.Save { id: 1, file: .Some(file.clone()), path: ["theme"], change: .Set { value: "\"light\"" } })
+        link.record(.Save { id: 2, file: .None, path: ["theme"], change: .Set { value: "\"dark\"" } })
+        link.record(.Save { id: 3, file: .Some(file.clone()), path: ["editorMode"], change: .Set { value: "\"vim\"" } })
+        link.record(.Leave)
+        keep_records(link, root) {}
+        let told: Vec<FromIo> = []
+        loop { match move link.news.try_recv() { .Ok(batch) => told.append_cloned(batch), .Err(_) => break } }
+        Link.close(move link)
+        assert told.filter({ each => each is .Saved { .. } }) == [.Saved { id: 1, why: .None }, .Saved { id: 2, why: .Some(chord.settings.NO_HOME.clone()) }, .Saved { id: 3, why: .None }]
+        assert told.contains(.Kept)
+        assert std.sys.Fs.read_text(file)? == "{\n  \"theme\": \"light\",\n  \"editorMode\": \"vim\"\n}\n"
+    }
+}
+
+test "saving: a look at the settings files finds what was saved before it, one that is not there and one that cannot be read" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-saving-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/folder")?
+        let file = "$root/settings.json"
+        let link = Link.open()
+        link.record(.Save { id: 1, file: .Some(file.clone()), path: ["theme"], change: .Set { value: "\"light\"" } })
+        link.record(.LookAtSettings { id: 4, user: .Some(file.clone()), project: "$root/none.json" })
+        link.record(.LookAtSettings { id: 5, user: .None, project: "$root/folder" })
+        link.record(.Leave)
+        keep_records(link, root) {}
+        let told: Vec<FromIo> = []
+        loop { match move link.news.try_recv() { .Ok(batch) => told.append_cloned(batch), .Err(_) => break } }
+        Link.close(move link)
+        let seen = [(id, sources.clone()) for each in told if each is .SawSettings { id, sources }]
+        assert seen.len() == 2 && seen[0].0 == 4 && seen[1].0 == 5
+        assert seen[0].1 == [chord.settings.Source { file: file.clone(), user: true, found: .Text { text: "{\n  \"theme\": \"light\"\n}\n" } }, chord.settings.Source { file: "$root/none.json", user: false, found: .Missing }]
+        assert seen[1].1.len() == 1 && !seen[1].1[0].user && seen[1].1[0].found is .Unreadable { .. }
+        // Looking makes nothing.
+        assert std.sys.Fs.list(root)?.len() == 2 && std.sys.Fs.list("$root/folder")?.is_empty()
+    }
+}
+
+test "saving: a dismissed notice is in the record beside those there, or nothing of it is and that is told" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-notices-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/new/notices.json"
+        let link = Link.open()
+        link.record(.AskNotice { number: 1, file: file.clone(), name: "a" })
+        link.record(.Dismiss { file: file.clone(), name: "a" })
+        link.record(.Dismiss { file: file.clone(), name: "b" })
+        link.record(.AskNotice { number: 2, file: file.clone(), name: "a" })
+        link.record(.AskNotice { number: 3, file: file.clone(), name: "c" })
+        // A folder is no record, and none can be put in its place.
+        link.record(.AskNotice { number: 4, file: root.clone(), name: "a" })
+        link.record(.Dismiss { file: root.clone(), name: "a" })
+        link.record(.Leave)
+        let told: Vec<str> = []
+        keep_records(link, "$root/none") { for each in all_told(link) { told.push(match each { .Noticed { number, is_dismissed } => "$number $is_dismissed", .NotDismissed => "not dismissed", .Kept => "kept", _ => "?" }) } }
+        Link.close(move link)
+        assert told == ["1 false", "2 true", "3 false", "4 false", "not dismissed", "kept"]
+        assert std.sys.Fs.read_text(file)? == "{\n  \"dismissed\": [\n    \"a\",\n    \"b\"\n  ]\n}\n"
+        for call in ["add", "short", "shut", "rename", "take"] {
+            provide { Failing(call) } { assert (try dismiss(file, "c")).is_err() }
+            assert has_dismissed(file, "b") && !has_dismissed(file, "c")
+            assert std.sys.Fs.list("$root/new")?.len() == 1
+        }
+    }
+}
+
+/// A disk on which a file that is made open to more than `own`, before anything else is done with it, is an error.
+layer Narrow(own: u32): Disk needs { Disk, std.os.FdAtSys } {
+    fn open_own(path: str, rights: u32) -> i32 fails { std.os.Errno } {
+        let fd = Disk.open_own(path, rights)?
+        errdefer { let _ = (try Disk.shut(fd)).is_ok() }
+        errdefer { let _ = (try Disk.remove(path)).is_ok() }
+        let st = std.sys.stat_of(0, 0)
+        let _ = std.os.FdAtSys.fstat(fd, mut st)?
+        if std.sys.stat_mode(st).to_u32() & 0o7777 & ~own != 0 { fail std.os.Errno { code: std.os.EINVAL } }
+        fd
+    }
+    ..
+}
+
+/// A disk on which another file stands, open to all, where one is to be made.
+layer Taken: Disk needs { Disk, std.sys.Fs } {
+    fn open_own(path: str, rights: u32) -> i32 fails { std.os.Errno } {
+        std.sys.write_text(path, "another's") catch { std.sys.IoError { .. } => fail std.os.Errno { code: std.os.EIO } }
+        Disk.open_own(path, rights)?
+    }
+    ..
+}
+
+/// A disk that cannot say whether something is a link.
+layer Untold: Disk needs { Disk } {
+    fn led_to(path: str) -> Option<str> fails { std.os.Errno } { fail std.os.Errno { code: std.os.EIO } }
+    ..
+}
+
+priv fn rights_of(path: str) -> u32 needs { std.os.Libc } fails { std.os.Errno } { std.sys.stat_mode(std.os.lstat(path)?).to_u32() & 0o7777 }
+
+priv fn give(path: str, rights: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.into_raw(move std.os.open(path, std.os.O_RDONLY, 0)?)
+    defer std.os.close_quiet(move std.os.from_raw(fd))
+    std.os.fchmod(fd, rights)?
+}
+
+const THEME: Vec<str> = ["theme"]
+const LIGHT: chord.settings.Change = .Set { value: "\"light\"" }
+
+test "saving: a file keeps its rights whatever the mask, and what is written beside it is never open to more" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-rights-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        std.sys.write_text(file, "")?
+        // Under the mask of 022, 666 and 620 are more than a new file would get.
+        for rights in [0o600u32, 0o640, 0o644, 0o755, 0o666, 0o620, 0o444] {
+            give(file, 0o600)?
+            std.sys.write_text(file, "{}")?
+            give(file, rights)?
+            provide { Narrow(rights) } { assert save_setting(.Some(file.clone()), THEME, LIGHT).is_none() }
+            assert rights_of(file)? == rights
+            assert std.sys.Fs.read_text(file)? == "{\n  \"theme\": \"light\"\n}\n"
+        }
+        give(file, 0o600)?
+        provide { Narrow(0o400) } { assert save_setting(.Some(file.clone()), THEME, .Remove).is_some() }
+        // A new one has those of any new file.
+        assert save_setting(.Some("$root/new/settings.json"), THEME, LIGHT).is_none()
+        std.os.close(move std.os.open("$root/any", std.os.O_CREAT | std.os.O_WRONLY, 0o666)?)?
+        assert rights_of("$root/new/settings.json")? == rights_of("$root/any")?
+        assert std.sys.Fs.list("$root/new")?.len() == 1 && std.sys.Fs.list(root)?.len() == 3
+    }
+}
+
+test "saving: links stay links, and the file they lead to gets the text and keeps its rights" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-links-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for each in ["config", "dots", "dots/deep"] { std.sys.Fs.create_dir("$root/$each")? }
+        let file = "$root/config/settings.json"
+        let last = "$root/dots/deep/real.json"
+        std.sys.write_text(last, "{\"mouse\":true}")?
+        give(last, 0o600)?
+        std.sys.Fs.symlink("$root/dots/second", file)?
+        std.sys.Fs.symlink("deep/../deep/real.json", "$root/dots/second")?
+        assert save_setting(.Some(file.clone()), THEME, LIGHT).is_none()
+        assert std.sys.Fs.read_link(file)? == "$root/dots/second" && std.sys.Fs.read_link("$root/dots/second")? == "deep/../deep/real.json"
+        assert std.sys.Fs.read_text(last)? == "{\n  \"mouse\": true,\n  \"theme\": \"light\"\n}\n"
+        assert rights_of(last)? == 0o600
+        // And back, as often as one likes.
+        assert save_setting(.Some(file.clone()), THEME, .Remove).is_none()
+        assert std.sys.Fs.read_text(last)? == "{\n  \"mouse\": true\n}\n" && rights_of(last)? == 0o600
+        // One that fails underway leaves the file at the end as it was, too.
+        for call in ["add", "short", "shut", "allow", "rename"] {
+            provide { Failing(call) } { assert save_setting(.Some(file.clone()), THEME, LIGHT).is_some() }
+            assert std.sys.Fs.read_text(last)? == "{\n  \"mouse\": true\n}\n"
+        }
+        for (folder, count) in [("config", 1u64), ("dots", 2), ("dots/deep", 1)] { assert std.sys.Fs.list("$root/$folder")?.len() == count }
+        assert std.sys.Fs.read_link(file)? == "$root/dots/second"
+    }
+}
+
+test "saving: a link to nowhere, a loop, and a file or folder that cannot be written are refused and stay as they are" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-refused-")?
+        let made = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // As the system spells it: a link is followed to there.
+        let root = std.sys.Fs.resolve(made)?
+        for each in ["config", "real", "shut"] { std.sys.Fs.create_dir("$root/$each")? }
+        let old = "{ \"mouse\":true }"
+        for each in ["real/fixed.json", "shut/settings.json"] { std.sys.write_text("$root/$each", old)? }
+        give("$root/real/fixed.json", 0o444)?
+        give("$root/shut", 0o500)?
+        let denied = "(OS Error: Permission denied, errno = 13)"
+        let cases: Vec<(str, str, str)> = [
+            ("nowhere", "$root/real/none.json", "PathNotFoundException: Cannot open file, path = '$root/real/none.json' (OS Error: No such file or directory, errno = 2)"),
+            ("folderless", "$root/none/none.json", "PathNotFoundException: Cannot open file, path = '$root/none/none.json' (OS Error: No such file or directory, errno = 2)"),
+            ("loop", "loop", "FileSystemException: Cannot open file, path = '$root/config/loop' (OS Error: Too many levels of symbolic links, errno = ${std.os.ELOOP})"),
+            ("fixed", "../real/fixed.json", "PathAccessException: Cannot open file, path = '$root/real/fixed.json' $denied"),
+            ("shut", "../shut/settings.json", "PathAccessException: Cannot open file, path = '$root/shut/settings.json."),
+        ]
+        for (name, to, said) in cases {
+            std.sys.Fs.symlink(to, "$root/config/$name")?
+            let why = save_setting(.Some("$root/config/$name"), THEME, LIGHT) ?? "saved"
+            assert why.starts_with(said) && (name != "shut" || why.ends_with(denied))
+            assert std.sys.Fs.read_link("$root/config/$name")? == to
+        }
+        for each in ["real/fixed.json", "shut/settings.json"] { assert std.sys.Fs.read_text("$root/$each")? == old }
+        assert save_setting(.Some("$root/shut/settings.json"), THEME, LIGHT).is_some()
+        assert std.sys.Fs.read_text("$root/shut/settings.json")? == old
+        // Nothing to take out is nothing to write.
+        for name in ["nowhere", "fixed"] { assert save_setting(.Some("$root/config/$name"), THEME, .Remove).is_none() }
+        assert !std.sys.Fs.exists("$root/none")?
+        for (folder, count) in [("config", 5u64), ("real", 1), ("shut", 1)] { assert std.sys.Fs.list("$root/$folder")?.len() == count }
+        // Without a link the folder alone decides, as in the Dart app.
+        assert save_setting(.Some("$root/real/fixed.json"), THEME, LIGHT).is_none()
+        assert std.sys.Fs.read_text("$root/real/fixed.json")? != old && rights_of("$root/real/fixed.json")? == 0o444
+        give("$root/shut", 0o700)?
+    }
+}
+
+test "saving: a file that stands where one is to be made stays, and what may be a link is not replaced" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-taken-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        std.sys.write_text("$root/real", "{}")?
+        std.sys.Fs.symlink("real", file)?
+        let why = provide { Untold } { save_setting(.Some(file.clone()), THEME, LIGHT) } ?? "saved"
+        assert why.starts_with("FileSystemException: Cannot open file, path = '$file' ")
+        assert std.sys.Fs.read_link(file)? == "real" && std.sys.Fs.list(root)?.len() == 2
+        why = provide { Taken } { save_setting(.Some(file.clone()), THEME, LIGHT) } ?? "saved"
+        assert why.starts_with("PathExistsException: Cannot open file, path = '") && why.contains(".tmp' ")
+        assert std.sys.Fs.read_text("$root/real")? == "{}" && std.sys.Fs.read_link(file)? == "real"
+        let left = [each.name.clone() for each in std.sys.Fs.list(root)? if each.name.ends_with(".tmp")]
+        assert left.len() == 1 && std.sys.Fs.read_text("$root/${left[0]}")? == "another's"
+    }
+}
+
+test "saving: a team takes the place of whatever is in its file, its folder is made, and one that cannot be written says why" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-saving-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let team = chord.teams.Team { description: "d", lead: chord.teams.Lead { agent: "claude" }, members: [chord.teams.Member { name: "a", role: "r", agent: "codex", instructions: "i" }], body: "b" }
+        let other = team.clone()
+        other.body = "c"
+        std.sys.write_text("$root/file", "x")?
+        let link = Link.open()
+        link.record(.SaveTeam { id: 1, file: "$root/new/teams/docs.md", team: move team })
+        link.record(.SaveTeam { id: 2, file: "$root/new/teams/docs.md", team: other.clone() })
+        link.record(.SaveTeam { id: 3, file: "$root/file/docs.md", team: other.clone() })
+        link.record(.Leave)
+        keep_records(link, root) {}
+        let told: Vec<FromIo> = []
+        loop { match move link.news.try_recv() { .Ok(batch) => told.append_cloned(batch), .Err(_) => break } }
+        Link.close(move link)
+        let saved = [(id, why.clone()) for each in told if each is .Saved { id, why }]
+        assert saved.len() == 3 && saved[0] == (1, .None) && saved[1] == (2, .None) && saved[2].0 == 3 && saved[2].1.is_some()
+        assert std.sys.Fs.read_text("$root/new/teams/docs.md")? == other.text()
+        assert std.sys.Fs.list("$root/new/teams")?.len() == 1 && std.sys.Fs.read_text("$root/file")? == "x"
+    }
+}

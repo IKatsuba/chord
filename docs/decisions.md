@@ -7603,3 +7603,18 @@ musl or an old glibc. The Linux packages' `libc` field tells npm to skip
 them on musl. When the package is missing the launcher names the minimum
 systems. The loader refuses an old glibc. The main npm package carries
 the port's own README so its build commands and requirements match chord.
+
+## CHD-858, developer: Deno keeps apart from the adapter's `package.json`
+
+At one root Deno 2.9.7 takes the Bun tooling's `package.json` for its own: with
+`bun install` not yet done, type checking the scripts under `tool/` fails with
+"Could not find "@types/node" in a node_modules folder". `deno.json` at the
+root now says `"nodeModulesDir": "none"`. Deno finds it from the script's own
+folder, so it also reaches the scripts that the live scripts start themselves,
+with an empty environment. The tests and `deno check` pass with
+`node_modules/` there and without.
+
+Set aside: `--no-config` and `DENO_NO_PACKAGE_JSON=1` work too, but have to
+stand in every command and every start; an empty `deno.json` changes nothing;
+one each in `tool/` and `site/tool/` is not found by commands that reach both.
+Neither Bun nor Blood needed anything: each reads only the members it names.

@@ -1,0 +1,571 @@
+/// Drawing rows on a grid, and finding the text under a cell.
+namespace cellkit
+
+/// Bytes of a `Rows.copy`: from the first up to, not with, the second.
+@derive(Copy, Eq)
+pub struct Range { pub from: u64 = 0, pub to: u64 = 0 }
+
+pub fn Range.is_empty(s: Range) -> bool { s.from >= s.to }
+
+/// What is selected of a row and how it shows: on `ink`, or in reverse where that is unset.
+@derive(Copy, Eq)
+pub struct Pick { pub range: Range = Range {}, pub ink: tui.Color = tui.Color {} }
+
+/// A block of code whose frame is drawn in `style`, and in it its buttons bold.
+@derive(Copy, Eq)
+pub struct Lit { pub of: CodeId, pub style: tui.Style }
+
+/// The marks that are dim just now, by what they are the marks of, and how they are drawn then.
+pub struct Rest { pub of: Vec<str>, pub style: tui.Style }
+
+/// The mark on row `row` that is dim, by its run.
+fn Rows.resting(r: Rows, row: u64, rest: Rest) -> Option<Dimmed> {
+    for b in r.beats { if b.run >= r.rows[row].first && b.run.to_u64() < end_run(r, row) && rest.of.contains(b.of) { return .Some(Dimmed { run: b.run.to_u64(), style: rest.style }) } }
+    .None
+}
+
+@derive(Copy)
+struct Dimmed { run: u64, style: tui.Style }
+
+/// The part of a lit frame on one row: from cell `x` on, all of it on the frame's first row and its last (`is_edge`), else its bars.
+@derive(Copy)
+struct Rim { x: u64, width: u64, is_edge: bool, copy: Option<u64>, run: Option<u64>, style: tui.Style }
+
+/// The style of `c` in cell `at` of the row, if it is of the frame. In a quote that is text as the code is.
+priv fn Rim.style_at(m: Rim, at: u64, c: str) -> Option<tui.Style> {
+    if at < m.x || !m.is_edge && (c != "│" || at != m.x && at + 1 != m.x + m.width) { return .None }
+    for (button, wide) in [(m.copy, COPY.len()), (m.run, RUN.len())] { if button is .Some(from) { if at >= m.x + from && at < m.x + from + wide { return .Some(merged(m.style, tui.Style { bold: true })) } } }
+    .Some(m.style)
+}
+
+/// What of the frame of block `nth` is on row `row`.
+fn Rows.rim(r: Rows, nth: u64, row: u64, style: tui.Style) -> Option<Rim> {
+    if nth >= r.codes.len() { return .None }
+    let (f, copy, run) = (r.codes[nth].frame, r.codes[nth].copy, r.codes[nth].run)
+    if row < f.y || row >= f.y + f.height || f.width < 2 { return .None }
+    .Some(Rim { x: f.x, width: f.width, is_edge: row == f.y || row + 1 == f.y + f.height, copy: if row == f.y { copy } else { .None }, run: if row == f.y { run } else { .None }, style })
+}
+
+/// The run after the last of row `row`.
+priv fn end_run(r: Rows, row: u64) -> u64 { if row + 1 < r.rows.len() { r.rows[row + 1].first.to_u64() } else { r.runs.len() } }
+
+/// The cells that row `row` takes.
+pub fn Rows.cells(r: Rows, row: u64) -> u64 {
+    let n: u64 = 0
+    for i in r.rows[row].first.to_u64()..end_run(r, row) {
+        let run = r.runs[i]
+        n += if run.at < run.end { cells.across(r.decor[run.at.to_u64()..run.end.to_u64()]) } else { cells.across(r.copy[run.from.to_u64()..run.to.to_u64()]) }
+    }
+    n
+}
+
+/// Draws row `row` at `(x, y)` in at most `width` cells. Text without a background keeps the one it is
+/// drawn over. Every grapheme takes the cells `cells.of` gives it, whatever the grid would.
+pub fn Rows.paint(r: Rows, mut g: terminal.Grid, row: u64, x: u64, y: u64, width: u64, pick: Pick = Pick {}) { r.paint_lit(mut g, row, x, y, width, pick, .None, .None) }
+
+/// The same, with the marks in `rest` dim. For rows that stand in no list.
+pub fn Rows.paint_resting(r: Rows, mut g: terminal.Grid, row: u64, x: u64, y: u64, width: u64, rest: Rest) { r.paint_lit(mut g, row, x, y, width, .{}, .None, if rest.of.is_empty() { .None } else { r.resting(row, rest) }) }
+
+/// What its marks that beat are the marks of, and whether each is on one of the `shown` rows from `from`.
+pub fn Rows.beating(r: Rows, from: u64, shown: u64) -> Vec<(str, bool)> {
+    let to = std.num.min(from + shown, r.rows.len())
+    [(b.of.clone(), from < to && b.run >= r.rows[from].first && b.run.to_u64() < end_run(r, to - 1)) for b in r.beats]
+}
+
+fn Rows.paint_lit(r: Rows, mut g: terminal.Grid, row: u64, x: u64, y: u64, width: u64, pick: Pick, rim: Option<Rim>, dimmed: Option<Dimmed>) {
+    if y >= g.rows || x >= g.cols || width == 0 { return }
+    let line = r.rows[row]
+    let end = std.num.min(x + width, g.cols)
+    let inner = std.num.min(x + width.saturating_sub(line.inset.to_u64()), g.cols)
+    let tinted = x + line.fill_from.to_u64()
+    if !line.fill.is_default() && tinted < end {
+        terminal.fill_rect(mut g, terminal.rect(tinted, y, end - tinted, 1), std.text.Char(32), tui.to_term_style(tui.Color {}, line.fill, 0))
+    }
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    let mark: Option<Pen> = .None
+    for i in line.first.to_u64()..end_run(r, row) {
+        let run = r.runs[i]
+        if dimmed is .Some(d) { if d.run == i { run.style = d.style } }
+        let shows_copy = run.at == run.end
+        let (from, to) = if shows_copy { (run.from.to_u64(), run.to.to_u64()) } else { (run.at.to_u64(), run.end.to_u64()) }
+        // What only decorates is never selected; a tab is, as a whole.
+        let is_picked = run.from.to_u64() < pick.range.to && run.to.to_u64() > pick.range.from && run.from < run.to
+        let plain = lanes_of(run.style)
+        let picked = if is_picked { lanes_of(picked_style(run.style, pick.ink)) } else { plain }
+        if from == to {
+            // The place of a control character left out of the text.
+            mark = .Some(over_ground(g, plain, mark, x + a.len(), y))
+        }
+        let at = from
+        let end = if run.from < run.to { inner } else { end }
+        while at < to && x + a.len() < end {
+            let next = if shows_copy { grapheme_within(r.copy, at, to) } else { grapheme_within(r.decor, at, to) }
+            let is_in = is_picked && (!shows_copy || at < pick.range.to && next > pick.range.from)
+            // Neither one without room for all of it, which shows as a space, nor one that takes no cell.
+            let has_room = !is_in || !shows_copy || next - at == 1 || fits(cells.of(r.copy[at..next]), end - x - a.len())
+            let pen = if is_in && has_room { picked } else { plain }
+            if rim is .Some(m) { if m.style_at(a.len(), if shows_copy { r.copy[at..next] } else { r.decor[at..next] }) is .Some(st) { pen = lanes_of(if is_in && has_room { picked_style(st, pick.ink) } else { st }) } }
+            if shows_copy { put(mut g, r.copy, at, next, pen, x, y, end, mut mark, mut a, mut b) } else { put(mut g, r.decor, at, next, pen, x, y, end, mut mark, mut a, mut b) }
+            at = next
+        }
+    }
+    // With nothing after it to take its cell, the mark is a space there.
+    if mark is .Some(pen) && x + a.len() < inner { push_cell(32, pen, 1, mut a, mut b) }
+    let _ = terminal.put_lanes(mut g, y, x, a, b)
+}
+
+priv fn fits(wide: u64, room: u64) -> bool { wide > 0 && wide <= room }
+
+/// A style as cells hold it: the attributes, and the colours.
+@derive(Copy, Eq)
+priv struct Pen { attr: terminal.Attr, fg: terminal.Color, bg: terminal.Color }
+
+priv fn lanes_of(st: tui.Style) -> Pen {
+    let s = tui.to_term_style(st.foreground, st.background, st.resolved_attributes())
+    Pen { attr: s.attr, fg: s.fg, bg: s.bg }
+}
+
+priv fn picked_style(st: tui.Style, ink: tui.Color) -> tui.Style {
+    let s = st
+    if ink.is_default() {
+        s.attributes = s.resolved_attributes() ^ ui.tokens.ATTR_REVERSE
+        s.reverse = false
+    } else { s.background = ink }
+    s
+}
+
+priv fn grapheme_within(text: str, at: u64, to: u64) -> u64 { std.num.min(cells.grapheme_end(text, at), to) }
+
+/// Adds the cells of the grapheme `text[at..next]` to a row that so far reaches to `x + a.len()`. One
+/// without a cell of its own is left in `mark`: what comes next stands over it, on its background.
+priv fn put(mut g: terminal.Grid, text: str, at: u64, next: u64, pen: Pen, x: u64, y: u64, end: u64, mut mark: Option<Pen>, mut a: Vec<u64>, mut b: Vec<u64>) {
+    let c = std.text.decode_char(text, at).c.to_u64().to_u32()
+    let is_ascii = next - at == 1
+    let wide = if is_ascii { if is_control(c) { 0 } else { 1 } } else { cells.of(text[at..next]) }
+    if is_ascii && wide == 0 { return }
+    let col = x + a.len()
+    let over = over_ground(g, pen, mark, col, y)
+    if wide == 0 {
+        mark = .Some(over)
+        return
+    }
+    mark = .None
+    // A wide one with one cell left is a space.
+    let is_space = wide == 2 && col + 1 == end
+    let glyph: u32 = if is_space { 32 } else if is_ascii { c } else { glyph_of(mut g, text[at..next], c, wide) }
+    push_cell(glyph, over, if wide == 2 && !is_space { 2 } else { 1 }, mut a, mut b)
+}
+
+/// `pen` on what is under cell `(x, y)`, where it has no background itself: the last mark there, else the grid.
+priv fn over_ground(g: terminal.Grid, pen: Pen, mark: Option<Pen>, x: u64, y: u64) -> Pen {
+    if !(pen.bg is .Default) || x >= g.cols { return pen }
+    let over = pen
+    over.bg = if mark is .Some(m) { m.bg } else { terminal.unpack_bg(terminal.cell(g, x, y).b) }
+    over
+}
+
+priv fn push_cell(glyph: u32, pen: Pen, cells: u8, mut a: Vec<u64>, mut b: Vec<u64>) {
+    let lane = terminal.pack_cell_b(pen.fg, pen.bg)
+    a.push(terminal.pack_cell_a(glyph, pen.attr, cells))
+    b.push(lane)
+    if cells == 2 {
+        a.push(terminal.pack_cell_a(0, pen.attr, 0))
+        b.push(lane)
+    }
+}
+
+/// A grapheme as a cell names it. All but a character every terminal gives our width go to the grid's
+/// pool, after which the encoder says anew where the cursor stands.
+priv fn glyph_of(mut g: terminal.Grid, one: str, c: u32, wide: u64) -> u32 {
+    let is_single = std.text.decode_char(one, 0).len == one.len()
+    // Half of a surrogate pair (see `cells`), as Dart writes it.
+    if is_single && c >= 0x10D800 && c < 0x10E000 { return 0xFFFD }
+    let is_sure = c < 0x2600 || c >= 0x3000 && c < 0xE000 || c >= 0xF900 && c < 0x1F000
+    if is_single && is_sure && ui.tokens.scalar_width(c) == wide { return c }
+    terminal.pool_intern(mut g.pool, one)
+}
+
+/// The place in `copy` at cell `x` of row `row`: where the grapheme there starts, or with `past` where it
+/// ends. Right of the text it is the text's end.
+pub fn Rows.offset_at(r: Rows, row: u64, x: u64, past: bool = false) -> u64 {
+    if r.rows.is_empty() { return 0 }
+    let at = std.num.min(row, r.rows.len() - 1)
+    let col: u64 = 0
+    let last = r.rows[at].from.to_u64()
+    for i in r.rows[at].first.to_u64()..end_run(r, at) {
+        let run = r.runs[i]
+        let (from, to) = (run.from.to_u64(), run.to.to_u64())
+        if run.at < run.end {
+            let start = col
+            col += cells.across(r.decor[run.at.to_u64()..run.end.to_u64()])
+            if from == to { continue }
+            if x < col { return if past && x >= start { to } else { from } }
+        } else {
+            let p = from
+            while p < to {
+                let next = grapheme_within(r.copy, p, to)
+                let start = col
+                col += cells.of(r.copy[p..next])
+                // Left of the text no cell shows any of it, so `past` takes nothing there.
+                if x < col { return if past && x >= start { next } else { p } }
+                p = next
+            }
+        }
+        last = to
+    }
+    last
+}
+
+/// The part that row `row` is of; none for a row made by hand.
+priv fn part_of(r: Rows, row: u64) -> Option<u64> {
+    for i in 0..r.parts.len() { if row >= r.parts[i].row.to_u64() && row < r.parts[i].end.to_u64() { return .Some(i) } }
+    .None
+}
+
+/// The text on row `row`, without the blanks that a break dropped.
+priv fn text_of(r: Rows, row: u64) -> Range {
+    let found: Option<Range> = .None
+    for i in r.rows[row].first.to_u64()..end_run(r, row) {
+        let run = r.runs[i]
+        if run.from < run.to { found = .Some(Range { from: if found is .Some(f) { f.from } else { run.from.to_u64() }, to: run.to.to_u64() }) }
+    }
+    found ?? Range { from: r.rows[row].from.to_u64(), to: r.rows[row].from.to_u64() }
+}
+
+/// The grapheme of the text that cell `x` of row `row` shows in `width` cells, or on an empty line its line feed.
+priv fn under(r: Rows, row: u64, x: u64, width: u64) -> Option<Range> {
+    let .Some(p) = part_of(r, row) else { return .None }
+    let col: u64 = 0
+    let (lane, lane_end) = (r.rows[row].lane.to_u64(), r.rows[row].lane_end.to_u64())
+    if lane_end > 0 && text_of(r, row).is_empty() && !has_place(r, row) {
+        if x < lane || x >= lane_end { return .None }
+        return if feed_after(r, p, row) is .Some(from) { .Some(Range { from, to: from + 1 }) } else { .None }
+    }
+    for i in r.rows[row].first.to_u64()..end_run(r, row) {
+        let run = r.runs[i]
+        let (from, to) = (run.from.to_u64(), run.to.to_u64())
+        if run.at < run.end {
+            let start = col
+            col += cells.across(r.decor[run.at.to_u64()..run.end.to_u64()])
+            if x >= start && x < col { return if from < to { .Some(Range { from, to }) } else { .None } }
+            continue
+        }
+        let at = from
+        while at < to {
+            let next = grapheme_within(r.copy, at, to)
+            col += cells.of(r.copy[at..next])
+            if x < col { return if col <= width { .Some(Range { from: at, to: next }) } else { .None } }
+            at = next
+        }
+    }
+    let line = text_of(r, row)
+    if !line.is_empty() || has_place(r, row) || x + r.rows[row].inset.to_u64() >= width { return .None }
+    let at = feed_after(r, p, row)
+    if at is .Some(from) { .Some(Range { from, to: from + 1 }) } else { .None }
+}
+
+/// Goes over the text of a part as the Dart app counts it: by graphemes, and by the control characters left out.
+priv struct Walk { at: u64, gone: u64 }
+
+priv fn walk(r: Rows, p: u64) -> Walk { Walk { at: r.parts[p].from.to_u64(), gone: r.parts[p].gone.to_u64() } }
+
+/// One further; false at the end.
+priv fn Walk.next(mut w: Walk, r: Rows, p: u64) -> bool {
+    let end = r.parts[p].to.to_u64()
+    if w.gone < r.parts[p].gone_end.to_u64() {
+        let at = r.gone[w.gone].at.to_u64()
+        if at == w.at {
+            w.gone += 1
+            return true
+        }
+        // It parts what stands on its two sides.
+        end = at
+    }
+    if w.at >= end { return false }
+    w.at = grapheme_within(r.copy, w.at, end)
+    true
+}
+
+/// How many graphemes and left out characters part `p` has.
+priv fn length_of(r: Rows, p: u64) -> u64 {
+    let w = walk(r, p)
+    let n: u64 = 0
+    while w.next(r, p) { n += 1 }
+    n
+}
+
+/// How many stand before what a row shows first from byte `at` on, `own` left out characters at `at` with it. Others
+/// there are on the row before.
+priv fn count_from(r: Rows, p: u64, at: u64, own: u64) -> u64 {
+    let w = walk(r, p)
+    let n: u64 = 0
+    let placed: u64 = 0
+    for i in w.gone..r.parts[p].gone_end.to_u64() { if r.gone[i].at.to_u64() == at && r.gone[i].has_place { placed += 1 } }
+    while w.at < at || w.gone < r.parts[p].gone_end.to_u64() && r.gone[w.gone].at.to_u64() == at && (placed > own || !r.gone[w.gone].has_place) {
+        if w.at == at && r.gone[w.gone].has_place { placed -= 1 }
+        if !w.next(r, p) { return n }
+        n += 1
+    }
+    n
+}
+
+/// How many stand before byte `at`, without those left out there.
+priv fn count_up(r: Rows, p: u64, at: u64) -> u64 {
+    let w = walk(r, p)
+    let n: u64 = 0
+    while w.at < at && w.next(r, p) { n += 1 }
+    n
+}
+
+/// How many stand before the grapheme at byte `at`.
+priv fn count_at(r: Rows, p: u64, at: u64) -> u64 {
+    let w = walk(r, p)
+    let n: u64 = 0
+    while w.at < at || w.gone < r.parts[p].gone_end.to_u64() && r.gone[w.gone].at.to_u64() == at {
+        if !w.next(r, p) { return n }
+        n += 1
+    }
+    n
+}
+
+/// How many characters left out before byte `at` have a place on row `row`.
+priv fn placed_at(r: Rows, row: u64, at: u64) -> u64 {
+    let n: u64 = 0
+    for i in r.rows[row].first.to_u64()..end_run(r, row) { if r.runs[i].from == r.runs[i].to && r.runs[i].at == r.runs[i].end && r.runs[i].from.to_u64() == at { n += 1 } }
+    n
+}
+
+/// Whether row `row` has a place of a character left out.
+priv fn has_place(r: Rows, row: u64) -> bool {
+    for i in r.rows[row].first.to_u64()..end_run(r, row) { if r.runs[i].from == r.runs[i].to && r.runs[i].at == r.runs[i].end { return true } }
+    false
+}
+
+/// How many there are up to the last that a row shows before byte `at`, `own` left out characters at `at` with it.
+priv fn count_to(r: Rows, p: u64, at: u64, own: u64) -> u64 {
+    let w = walk(r, p)
+    let left = own
+    let n: u64 = 0
+    let last: u64 = 0
+    loop {
+        let is_text = w.gone >= r.parts[p].gone_end.to_u64() || r.gone[w.gone].at.to_u64() != w.at
+        let has_place = is_text || r.gone[w.gone].has_place
+        if w.at == at && !is_text && has_place {
+            if left == 0 { return last }
+            left -= 1
+        }
+        if is_text && w.at >= at || !w.next(r, p) { return last }
+        n += 1
+        if has_place { last = n }
+    }
+}
+
+/// The bytes of those from the first number up to, not with, the second.
+priv fn bytes_between(r: Rows, p: u64, from: u64, to: u64) -> Range {
+    let w = walk(r, p)
+    let n: u64 = 0
+    while n < from && w.next(r, p) { n += 1 }
+    let first = w.at
+    while n < to && w.next(r, p) { n += 1 }
+    Range { from: first, to: w.at }
+}
+
+/// The line feed of part `p` that ends the empty row `row`; blanks that a break dropped may stand before it, but no
+/// other row.
+priv fn feed_after(r: Rows, p: u64, row: u64) -> Option<u64> {
+    let at = text_of(r, row).from
+    let end = if row + 1 < r.parts[p].end.to_u64() { r.rows[row + 1].from.to_u64() } else { r.parts[p].to.to_u64() }
+    while at < end && break_of(std.text.decode_char(r.copy, at).c) == .Blank { at = grapheme_within(r.copy, at, end) }
+    if at < end && r.copy.byte(at) == '\n' { .Some(at) } else { .None }
+}
+
+/// Where in part `p` a cell leads to that shows none of its text: to its start from above, its end from
+/// below, and beside a row to that row's end there. None between two graphemes, and beside an empty row.
+priv fn nearest(r: Rows, p: u64, row: i64, x: i64) -> Option<u64> {
+    let .Some((at, edge)) = edge_near(r, p, row, x) else { return .None }
+    let own = placed_at(r, std.num.clamp(row, r.parts[p].row.to_i64(), r.parts[p].end.to_i64() - 1).to_u64(), at)
+    .Some(match edge {
+        .Start => count_from(r, p, at, own),
+        .End => count_to(r, p, at, own),
+        .Feed => count_at(r, p, at),
+        .Bare => count_up(r, p, at),
+    })
+}
+
+/// What is at a place of `copy`: what a row shows first or last, a line feed, or a row with nothing on it.
+@derive(Copy, Eq)
+priv enum Edge { Start, End, Feed, Bare }
+
+/// The same as a byte of `copy`, and what is there.
+priv fn edge_near(r: Rows, p: u64, row: i64, x: i64) -> Option<(u64, Edge)> {
+    let part = r.parts[p]
+    if row < part.row.to_i64() { return .Some((part.from.to_u64(), start_of(r, part.row.to_u64()))) }
+    if row >= part.end.to_i64() { return .Some((text_of(r, part.end.to_u64() - 1).to, .End)) }
+    let line = text_of(r, row.to_u64())
+    if line.is_empty() {
+        if has_place(r, row.to_u64()) { return .Some((line.from, if x >= 0 { .End } else { .Start })) }
+        return if feed_after(r, p, row.to_u64()) is .Some(at) { .Some((at, .Feed)) } else { .Some((line.from, .Bare)) }
+    }
+    let col: i64 = 0
+    let first: Option<i64> = .None
+    let last: i64 = 0
+    for i in r.rows[row.to_u64()].first.to_u64()..end_run(r, row.to_u64()) {
+        let run = r.runs[i]
+        let wide = if run.at < run.end { cells.across(r.decor[run.at.to_u64()..run.end.to_u64()]) } else { cells.across(r.copy[run.from.to_u64()..run.to.to_u64()]) }
+        if run.from < run.to {
+            if first is .None { first = .Some(col) }
+            last = col + wide.to_i64()
+        }
+        col += wide.to_i64()
+    }
+    if x < (first ?? 0) { .Some((line.from, .Start)) } else if x >= last { .Some((line.to, .End)) } else { .None }
+}
+
+priv fn start_of(r: Rows, row: u64) -> Edge { if text_of(r, row).is_empty() && !has_place(r, row) { .Bare } else { .Start } }
+
+/// What `here` copies of part `p`: the graphemes that show in `width` cells, line feeds, and the blanks that a break
+/// dropped between two rows of text. Not what a cut or the edge hides, nor blanks dropped at a line's end.
+priv fn copy_of(r: Rows, p: u64, here: Range, width: u64) -> str {
+    let out = ""
+    if here.is_empty() { return out }
+    let part = r.parts[p]
+    if part.is_gap { return r.copy[here.from..here.to].clone() }
+    if part.is_code { return code_of(r, part, here, width) }
+    let done: u64 = 0
+    for row in part.row.to_u64()..part.end.to_u64() {
+        r.each_shown(row, width) { from, to, wide =>
+            // A tab may stand on two rows.
+            if wide > 0 && to > done {
+                push_within(mut out, r.copy, Range { from, to }, here)
+                done = to
+            }
+        }
+        if row + 1 == part.end.to_u64() { continue }
+        let shown = shown_to(r, row, width)
+        let next = shown_from(r, row + 1, width)
+        let from = shown ?? r.rows[row].from.to_u64()
+        let to = std.num.max(from, next ?? r.rows[row + 1].from.to_u64())
+        let gap = r.copy[from..to]
+        let feed = gap.find("\n") catch { NotFound { .. } => gap.len() }
+        if feed < gap.len() { push_within(mut out, r.copy, Range { from: from + feed, to: from + feed + 1 }, here) }
+        else if shown is .Some(_) && next is .Some(_) && is_blank(gap) && !has_gone(r, part, from, to) { push_within(mut out, r.copy, Range { from, to }, here) }
+    }
+    out
+}
+
+/// The same of a part that `is_code`: also each blank that is on no row, wherever wrapping dropped it.
+priv fn code_of(r: Rows, part: Part, here: Range, width: u64) -> str {
+    let out = ""
+    // All before `seen` is copied or known to be hidden, and all before `done` stands on a row or did not.
+    let seen = part.from.to_u64()
+    let done = seen
+    for row in part.row.to_u64()..part.end.to_u64() {
+        r.each_shown(row, width) { from, to, wide =>
+            if from > done { push_blanks(mut out, r, part, Range { from: done, to: from }, here) }
+            done = std.num.max(done, to)
+            // A tab may stand on two rows.
+            if wide > 0 && to > seen {
+                push_within(mut out, r.copy, Range { from, to }, here)
+                seen = to
+            }
+        }
+    }
+    push_blanks(mut out, r, part, Range { from: done, to: part.to.to_u64() }, here)
+    out
+}
+
+/// Adds those of the blanks of `of`, of which nothing shows, that are on no row.
+priv fn push_blanks(mut out: str, r: Rows, part: Part, of: Range, here: Range) {
+    let at = of.from
+    while at < of.to {
+        let next = grapheme_within(r.copy, at, of.to)
+        let c = std.text.decode_char(r.copy, at).c
+        if (cellkit.width.is_js_space(c) || c == 0x85) && !is_on_row(r, part, at) { push_within(mut out, r.copy, Range { from: at, to: next }, here) }
+        at = next
+    }
+}
+
+/// Whether byte `at` of the text stands on a row of the part, be it past the edge.
+priv fn is_on_row(r: Rows, part: Part, at: u64) -> bool {
+    let low = r.rows[part.row.to_u64()].first.to_u64()
+    let high = end_run(r, part.end.to_u64() - 1)
+    while low < high {
+        let mid = (low + high) / 2
+        if r.runs[mid].to.to_u64() <= at { low = mid + 1 } else { high = mid }
+    }
+    low < end_run(r, part.end.to_u64() - 1) && r.runs[low].from.to_u64() <= at
+}
+
+/// What each part copies, all of it selected.
+pub fn Rows.texts(r: Rows, width: u64) -> Vec<str> { [copy_of(r, p, Range { from: r.parts[p].from.to_u64(), to: r.parts[p].to.to_u64() }, width) for p in 0..r.parts.len()] }
+
+/// Where the last grapheme that shows on row `row` in `width` cells ends; none where nothing shows.
+priv fn shown_to(r: Rows, row: u64, width: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    r.each_shown(row, width) { _, to, wide => if wide > 0 { found = .Some(to) } }
+    found
+}
+
+/// Where the first that stands there starts, also one that takes no cell.
+priv fn shown_from(r: Rows, row: u64, width: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    r.each_shown(row, width) { from, _, _ => if found is .None { found = .Some(from) } }
+    found
+}
+
+/// Gives the graphemes of row `row` that have room in `width` cells, and how many each takes. ASCII comes in one.
+priv fn Rows.each_shown(r: Rows, row: u64, width: u64, give: (u64, u64, u64) -> ()) {
+    let col: u64 = 0
+    for i in r.rows[row].first.to_u64()..end_run(r, row) {
+        let run = r.runs[i]
+        let (from, to) = (run.from.to_u64(), run.to.to_u64())
+        if run.at < run.end {
+            if col < width && from < to { give(from, to, 1) }
+            col += cells.across(r.decor[run.at.to_u64()..run.end.to_u64()])
+            continue
+        }
+        if from == to { give(from, to, 0) } else if col + to - from <= width && is_ascii(r.copy, from, to) {
+            give(from, to, to - from)
+            col += to - from
+            continue
+        }
+        let at = from
+        while at < to {
+            let next = grapheme_within(r.copy, at, to)
+            let wide = cells.of(r.copy[at..next])
+            if col + wide <= width { give(at, next, wide) }
+            col += wide
+            at = next
+        }
+    }
+}
+
+priv fn is_ascii(text: str, from: u64, to: u64) -> bool {
+    for i in from..to { if text.byte(i) >= 0x80 { return false } }
+    true
+}
+
+/// Whether a character was left out of what a break dropped, `copy[from..to]`.
+priv fn has_gone(r: Rows, part: Part, from: u64, to: u64) -> bool {
+    let end = part.gone_end.to_u64()
+    let (low, high) = (part.gone.to_u64(), end)
+    while low < high {
+        let mid = (low + high) / 2
+        if r.gone[mid].at.to_u64() < from { low = mid + 1 } else { high = mid }
+    }
+    // Those at `to` that have a place are on the next row.
+    while low < end && r.gone[low].at.to_u64() == to && r.gone[low].has_place { low += 1 }
+    low < end && r.gone[low].at.to_u64() <= to
+}
+
+priv fn is_blank(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) != ' ' && text.byte(i) != '\t' { return false } }
+    true
+}
+
+priv fn push_within(mut out: str, copy: str, of: Range, here: Range) {
+    let (from, to) = (std.num.max(of.from, here.from), std.num.min(of.to, here.to))
+    if from < to { out.push(copy[from..to]) }
+}
+

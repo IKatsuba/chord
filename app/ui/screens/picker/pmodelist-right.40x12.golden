@@ -1,0 +1,36 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+╭──────────────────────────────────────╮
+│ Select model                         │
+│ Switch fake's mo...for this session. │
+│                                      │
+│ Esc to close                         │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ⏵⏵ auto mode on      Opus 5.6 · high
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:0-40 #b1b9f9
+2:0-1 #b1b9f9
+2:2-14 #b1b9f9 - bold
+2:39-40 #b1b9f9
+3:0-1 #b1b9f9
+3:2-38 - - dim
+3:39-40 #b1b9f9
+4:0-40 #b1b9f9
+5:0-1 #b1b9f9
+5:2-14 - - dim
+5:39-40 #b1b9f9
+6:0-40 #b1b9f9
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-17 #ffd700
+11:23-38 - - dim

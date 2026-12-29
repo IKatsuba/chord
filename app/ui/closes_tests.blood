@@ -1,0 +1,478 @@
+/// What the window does as an agent of main's is closed or cleared by a call, which no key asked for. docs/design/CHD-694.md, sections B2 and B2a.
+namespace chord.ui
+
+/// The window's agents as `crew`, with main's allowed to call chord's tools.
+fn called(names: [str], cols: u64 = 80, rows: u64 = 24) -> Hand fails { chord.app.NotOpened } {
+    let h = crew(names, cols, rows)?
+    h.w.app.callers = chord.host.Callers.new(4321, [5; 32])
+    let (launch, _) = h.w.app.callers.admit(.Main)
+    h.w.app.launches[0] = launch
+    h
+}
+
+/// Main's agent makes a call: what the answers are by now.
+fn Hand.calls_tool(mut h: Hand, call: chord.serving.Call) -> str {
+    let _ = h.hears([.Called { ask: 1, launch: h.w.app.launches[0], role: .Main, call: call.clone(), input: "{\"to\":\"ann\"}" }])
+    h.answered()
+}
+
+fn Hand.answered(mut h: Hand) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut h.w.app.callers.out, []) { if each is .Served { value, .. } { all.push(value.json()) } }
+    std.text.join(all, "; ")
+}
+
+priv const LET_GO: str = "{\"closed\":\"ann\"}"
+priv const OFFERS: str = r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"Its Model"},{"modelId":"n","name":"Its Other"}]}}}"#
+
+/// The new session of the agent cleared last is there.
+fn Hand.is_anew(mut h: Hand) {
+    h.proc = h.started
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, OFFERS.clone()])
+}
+
+test "closes: whichever agent closes, and by whom, an x pressed once on another is let go, and by an exit it is not" {
+    for how in ["called", "called with a draft", "cleared", "exited"] {
+        let h = called(["ann", "bob"])?
+        let twig = h.w.app.fork_beside(chord.app.MAIN, "twig", "f", h.now())?
+        h.w.settle(h.now())
+        h.is(twig)
+        h.frame()
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"fork":{}}}}}"#])
+        h.agent([OFFERS.clone()])
+        if how == "called with a draft" {
+            h.goes_to(2)
+            h.reads("anns")
+        }
+        h.goes_to(twig)
+        h.reads("go\r")
+        h.reads("${DOWN}x")
+        assert h.says("twig is working · x again to stop it and close")
+        match how {
+            "cleared" => h.w.app.clear_by_person(chord.app.MAIN, h.now()),
+            "exited" => { let _ = h.hears([.Closed { proc: 2, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 2, exit: .Code { code: 1 }, words: chord.host.Words {} }]) },
+            _ => { let _ = h.calls_tool(.CloseAgent { to: "ann" }) },
+        }
+        h.w.settle(h.now())
+        h.frame()
+        assert h.says("x again") == (how == "exited") && h.w.has_list_keys()
+        h.pass(1_500)
+        h.reads("x")
+        assert h.w.app.session_at(twig).is_some() == (how != "exited")
+        if how != "exited" {
+            assert h.says("twig is working · x again to stop it and close")
+            h.reads("x")
+            assert h.w.app.session_at(twig).is_none()
+        }
+    }
+}
+
+test "closes: with nothing of the person's in it an agent goes at once, main is there in front of it, and what is typed is main's" {
+    let h = called(["ann", "bob"])?
+    h.reads("mains ")
+    h.goes_to(2)
+    assert h.calls_tool(.CloseAgent { to: "ann" }) == LET_GO
+    assert h.w.key == 1 && h.draft() == "mains " && !h.shows("ann ") && h.stopped == [2]
+    h.reads("own")
+    assert h.draft() == "mains own"
+    // One behind goes from the list alone.
+    assert h.calls_tool(.CloseAgent { to: "bob" }) == "{\"closed\":\"bob\"}" && h.w.key == 1 && h.draft() == "mains own" && h.w.behind.is_empty()
+}
+
+test "closes: in the list with the keys main is then the one picked, a first x is forgotten, and with nobody left the box has them again" {
+    let h = called(["ann", "bob"])?
+    h.goes_to(2)
+    h.reads("go\r")
+    h.w.focus_list(true)
+    h.reads("x")
+    assert h.w.closing.is_some()
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    assert h.w.key == 1 && h.w.is_listing && h.w.closing_line(h.now()) == ""
+    h.reads("x")
+    assert h.w.app.teller.roster.agents.len() == 2
+    let _ = h.calls_tool(.CloseAgent { to: "bob" })
+    assert !h.w.is_listing
+    h.reads("x")
+    assert h.draft() == "x"
+}
+
+test "clears: the one in front stays there and is empty, its draft is kept, and before it what the person had queued" {
+    let h = called(["ann"])?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("OLD WORDS\r")
+    h.reads("queued\r")
+    h.reads("a draft")
+    assert h.calls_tool(.ClearAgent { to: "ann" }).is_empty()
+    assert h.w.key == 2 && h.draft() == "queued\na draft" && !h.shows("OLD WORDS") && h.started == 3
+    h.is_anew()
+    assert h.answered() == "{\"cleared\":\"ann\",\"id\":\"id-ann\"}" && h.w.key == 2 && !h.says("clear")
+    h.sent = []
+    h.reads("\r")
+    assert h.prompts() == ["queued\na draft"]
+}
+
+test "clears: one behind is empty too, with its draft and the queue before it, and the window stays as it is" {
+    let h = called(["ann"])?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("OLD WORDS\r")
+    h.reads("queued\r")
+    h.reads("a draft")
+    h.goes_to(1)
+    h.reads("mains")
+    let _ = h.calls_tool(.ClearAgent { to: "ann" })
+    h.is_anew()
+    assert h.w.key == 1 && h.draft() == "mains"
+    h.goes_to(2)
+    assert h.draft() == "queued\na draft" && !h.shows("OLD WORDS") && h.w.transcript.follows()
+}
+
+test "clears: calls that come together each give back what the person had queued with that agent, whichever comes first" {
+    for closes in [false, true] {
+        for is_ann_first in [true, false] {
+            let h = called(["bob", "ann"], 120, 40)?
+            for (key, words) in [(2u64, "bobs"), (3, "anns")] {
+                h.goes_to(key)
+                h.reads("go\r")
+                h.reads("$words queue\r")
+                h.reads("$words draft")
+            }
+            let ann: chord.serving.Call = .ClearAgent { to: "ann" }
+            let bob: chord.serving.Call = if closes { .CloseAgent { to: "bob" } } else { .ClearAgent { to: "bob" } }
+            let calls: Vec<chord.serving.Call> = if is_ann_first { [ann.clone(), bob.clone()] } else { [bob.clone(), ann.clone()] }
+            let batch: Vec<chord.host.FromIo> = []
+            for call in calls { batch.push(.Called { ask: batch.len() + 1, launch: h.w.app.launches[0], role: .Main, call: call.clone(), input: "{}" }) }
+            let _ = h.hears(batch)
+            assert "$closes $is_ann_first ${h.w.key} ${h.draft()}" == "$closes $is_ann_first 3 anns queue\nanns draft"
+            assert !closes || h.w.app.teller.roster.is_closed(2)
+            h.goes_to(2)
+            assert "$is_ann_first ${h.draft()}" == "$is_ann_first bobs queue\nbobs draft"
+        }
+    }
+}
+
+test "clears: a draft for the shell is one for the agent then, in front and behind, as in the Dart app" {
+    for is_behind in [false, true] {
+        let h = called(["ann"])?
+        h.goes_to(2)
+        h.reads("!ls a")
+        if is_behind { h.goes_to(1) }
+        let _ = h.calls_tool(.ClearAgent { to: "ann" })
+        h.goes_to(2)
+        assert h.draft() == "ls a" && !h.w.is_bash
+    }
+}
+
+test "clears: a search and the shortcuts close and the list gives the keys back; a picker, the commands and the palette stay" {
+    for (open, shown, stays) in [("\u{12}", "before", false), ("?", "to close", false), ("/model\r", "Its Other", true), ("/", "/clear", true), ("\u{10}", "Search commands", true), ("/theme\r", "Dark", true)] {
+        let h = called(["ann"], 80, 40)?
+        h.goes_to(2)
+        h.reads(open)
+        if open == "\u{12}" { assert h.w.search.is_some() } else { assert h.shows(shown) }
+        let _ = h.calls_tool(.ClearAgent { to: "ann" })
+        h.is_anew()
+        if open == "\u{12}" { assert h.w.search.is_none() } else { assert "$open ${h.shows(shown)}" == "$open $stays" }
+    }
+    let h = called(["ann"])?
+    h.goes_to(2)
+    h.w.focus_list(true)
+    let _ = h.calls_tool(.ClearAgent { to: "ann" })
+    assert !h.w.is_listing && h.w.key == 2
+    // What is picked there is the new session's.
+    let g = called(["ann"], 80, 40)?
+    g.goes_to(2)
+    g.reads("/model\r")
+    let _ = g.calls_tool(.ClearAgent { to: "ann" })
+    g.is_anew()
+    g.sent_to = []
+    g.reads("2")
+    assert g.sent_to.len() == 1 && g.sent_to[0].0 == 3 && g.sent_to[0].1.contains("\"n\"")
+}
+
+test "clears: the person's own /clear while a call's is on its way says so, and the call's while the person's is" {
+    let h = called(["ann"], 120, 40)?
+    h.goes_to(2)
+    let _ = h.calls_tool(.ClearAgent { to: "ann" })
+    h.reads("/clear\r")
+    assert h.says("Could not clear ann: it is being cleared already") && h.started == 3
+    let g = called(["ann"], 120, 40)?
+    g.goes_to(2)
+    g.reads("/clear\r")
+    assert g.calls_tool(.ClearAgent { to: "ann" }) == "{\"error\":\"Could not clear ann: it is being cleared already\"}" && g.started == 3
+}
+
+priv const DRAFT_STAYS: str = "main closed ann. Your draft stays here until you close it."
+
+/// Whether ann's row is there as a closed one's.
+priv fn Hand.has_rest(h: Hand) -> bool { h.shows("■ closed") && h.w.app.teller.roster.is_closed(2) }
+
+test "closed with a draft: the row stays with the text, in front and behind, does nothing by itself and goes by x without a word to main" {
+    for is_behind in [false, true] {
+        let h = called(["ann", "bob"], 120, 40)?
+        h.goes_to(2)
+        h.is(2)
+        h.reads("SOME WORK\r")
+        h.reads("a draft\u{1b}[D")
+        h.asks(9, "May I?")
+        assert h.shows("May I?")
+        if is_behind { h.goes_to(1) }
+        assert h.calls_tool(.CloseAgent { to: "ann" }) == LET_GO && h.stopped == [2] && h.has_rest()
+        assert h.w.key == (if is_behind { 1 } else { 2 })
+        h.goes_to(2)
+        assert h.draft() == "a draft" && h.w.draft.caret() == 6 && h.says("⏺ $DRAFT_STAYS") && h.shows("SOME WORK") && !h.shows("May I?")
+        assert h.says("Interrupted") && !h.shows("✻") && !h.shows("✗")
+        h.sent = []
+        let before = h.w.app.sessions[0].transcript.entries.len()
+        h.reads("\r")
+        h.reads("X")
+        assert h.draft() == "a drafXt" && h.prompts().is_empty()
+        h.w.focus_list(true)
+        h.w.app.records.clear()
+        h.reads("x")
+        assert h.w.key == 1 && h.w.app.teller.roster.agents.len() == 2 && !h.shows("■ closed")
+        assert h.w.app.sessions[0].transcript.entries.len() == before && !h.w.app.records.any({ each => each is .Append { session: 1, .. } })
+    }
+}
+
+test "closed with a draft: bash mode, one set aside, an editor and an image on its way keep the row too, and what comes late lands there" {
+    for kind in ["bash", "aside", "editor", "paste"] {
+        for is_behind in [false, true] {
+            let h = called(["ann"], 120, 40)?
+            h.goes_to(2)
+            if kind == "bash" { h.reads("!") }
+            if kind == "aside" { h.reads("kept\u{1b}[B") }
+            if kind == "editor" { h.reads("\u{7}") }
+            if kind == "paste" { h.reads("\u{16}") }
+            assert h.draft().is_empty()
+            if is_behind { h.goes_to(1) }
+            let _ = h.calls_tool(.CloseAgent { to: "ann" })
+            assert "$kind $is_behind ${h.has_rest()}" == "$kind $is_behind true"
+            h.goes_to(1)
+            if kind == "editor" {
+                h.w.edited(.Some("from there"), "", h.now())
+                h.frame()
+            }
+            if kind == "paste" { let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "QQ==" } }]) }
+            assert h.draft().is_empty()
+            h.goes_to(2)
+            assert h.w.is_bash == (kind == "bash")
+            if kind == "editor" { assert h.draft() == "from there" }
+            if kind == "paste" { assert h.draft().contains("[Image #1]") }
+            if kind == "aside" {
+                h.reads("\u{1b}[A")
+                assert h.draft() == "kept"
+            }
+        }
+    }
+}
+
+test "closed with a queue: the person's prompts come back into the box and keep the row by themselves; what others sent does not" {
+    for is_behind in [false, true] {
+        for draft in ["", "a draft", "!ls"] {
+            let h = called(["ann"], 120, 40)?
+            h.goes_to(2)
+            h.is(2)
+            h.reads("go\r")
+            h.reads("one\r")
+            let _ = h.w.app.want(h.w.number(), .Tell { prompt: .{ text: "from main", from: .Some(chord.transcript.main_sender()) } }, h.now())
+            h.reads("two\r")
+            h.reads(draft)
+            if is_behind { h.goes_to(1) }
+            let _ = h.calls_tool(.CloseAgent { to: "ann" })
+            assert h.has_rest()
+            h.goes_to(2)
+            let all = "one\ntwo${if draft.is_empty() { "" } else { "\n${draft.replace("!", "")}" }}"
+            assert "$draft ${h.draft()}" == "$draft $all" && !h.w.is_bash && !h.shows("from main") && h.w.draft.caret() == all.len()
+        }
+    }
+    let h = called(["ann"])?
+    h.goes_to(2)
+    h.reads("go\r")
+    let _ = h.w.app.want(h.w.number(), .Tell { prompt: .{ text: "from main", from: .Some(chord.transcript.main_sender()) } }, h.now())
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    assert h.w.key == 1 && h.w.app.teller.roster.agents.len() == 1
+}
+
+test "closed with a draft: for the agents it is closed, counts for none and is named by nobody but its row, whose name stays taken" {
+    let h = called(["ann"], 120, 40)?
+    h.goes_to(2)
+    h.reads("a draft")
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    for whom in ["ann", "id-ann"] {
+        for call in [chord.serving.Call.CloseAgent { to: whom.clone() }, .ClearAgent { to: whom.clone() }, .SendMessage { to: .Some(whom.clone()), text: "hi" }] { assert h.calls_tool(call) == "{\"error\":\"ann is closed; open_agent starts another\"}" }
+    }
+    assert !h.calls_tool(.ListSessions).contains("ann")
+    let opens: chord.serving.Call = .OpenAgent { job: chord.serving.Job { agent: "codex", prompt: "Look", name: .Some("ann") } }
+    assert h.calls_tool(opens).contains("\"name\":\"ann 2\"") && h.calls_tool(.SendMessage { to: .Some("ann"), text: "hi" }).contains("ann is closed")
+    // Eight more than the row.
+    for i in 0..7u64 { assert !h.calls_tool(opens).contains("error") }
+    assert h.calls_tool(opens).contains("This session has 8 agents open") && h.draft() == "a draft"
+    // `/new` with its name is refused, `/clear` and `/fork` there too.
+    h.reads("\u{15}")
+    h.reads("/new codex --name ann\r")
+    assert h.says("The name ann is taken in this window")
+    let started = h.started
+    h.reads("/clear\r")
+    assert h.says("Could not clear ann: it was closed") && h.started == started
+    h.reads("/fork\r")
+    assert h.started == started
+    h.reads("\u{18}a")
+    assert h.w.key == 2
+    // The box is empty by now, and the row stays until it is closed by hand.
+    assert h.has_rest()
+}
+
+test "closed with a draft: a command for the shell runs there and is in no record, and x stops it at once" {
+    let h = called(["ann"], 120, 40)?
+    h.goes_to(2)
+    h.reads("a draft")
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    h.reads("\u{15}")
+    h.w.app.records.clear()
+    h.reads("!sleep 9\r")
+    assert h.ran.len() == 1 && h.ran[0].1 == "sleep 9" && !h.w.app.records.any({ each => each is .Append { .. } })
+    h.w.focus_list(true)
+    h.reads("x")
+    assert h.w.key == 1 && h.w.app.teller.roster.agents.len() == 1
+}
+
+test "closed with a draft: cleared and closed by calls that come together, it has the draft and the queue, and the clear is answered" {
+    for is_behind in [false, true] {
+        let h = called(["ann"], 120, 40)?
+        h.goes_to(2)
+        h.is(2)
+        h.reads("go\r")
+        h.reads("queued\r")
+        if is_behind { h.goes_to(1) }
+        let batch: Vec<chord.host.FromIo> = []
+        for call in [chord.serving.Call.ClearAgent { to: "ann" }, .CloseAgent { to: "ann" }] { batch.push(.Called { ask: batch.len() + 1, launch: h.w.app.launches[0], role: .Main, call: call.clone(), input: "{}" }) }
+        let _ = h.hears(batch)
+        let answers = h.answered()
+        assert answers.contains(LET_GO) && answers.contains("Could not clear ann: it was closed\"") && h.has_rest()
+        h.goes_to(2)
+        assert h.draft() == "queued"
+    }
+}
+
+test "closed with a draft: what was open of its requests is let go, and it is counted once in what was spent" {
+    let h = called(["ann"], 120, 40)?
+    h.goes_to(2)
+    h.is(2)
+    h.reads("a draft")
+    h.reads("\r")
+    h.reads("another")
+    h.asks(9, "May I?")
+    h.reads(DOWN)
+    assert h.w.chosen == 1
+    if h.w.app.current(2) is .Some(i) { h.w.app.sessions[i].id = "anns" }
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    assert h.has_rest() && h.w.chosen == 0 && h.w.ask_id == 0
+    let anns = h.w.app.spent().filter { each => each.name == "ann" }
+    assert anns.len() == 1 && !anns[0].is_own
+}
+
+test "closed with a draft: one that starts or is being cleared never comes up, and /clear on main takes the row along" {
+    for clears in [false, true] {
+        let names: Vec<str> = if clears { ["ann"] } else { [] }
+        let h = called(names, 120, 40)?
+        if clears {
+            h.goes_to(2)
+            h.reads("/clear\r")
+        } else {
+            let _ = h.calls_tool(.OpenAgent { job: chord.serving.Job { agent: "codex", prompt: "Look", name: .Some("ann") } })
+            h.goes_to(2)
+        }
+        h.reads("a draft")
+        assert h.calls_tool(.CloseAgent { to: "ann" }) == LET_GO && h.has_rest() && !h.says("Starting")
+        h.is_anew()
+        assert h.has_rest() && h.draft() == "a draft" && !h.shows("Its Model")
+        h.goes_to(1)
+        h.reads("/clear\r")
+        assert h.w.app.teller.roster.agents.len() == 1 && h.draft().is_empty() && h.w.app.spent().filter({ each => each.name == "ann" }).len() <= (if clears { 2 } else { 1 })
+    }
+}
+
+test "closed with an editor out: what it leaves takes the place of the draft alone, behind what came back of the queue" {
+    for is_behind in [false, true] {
+        for (left, want) in [(Option<str>.Some("TWO"), "one\nTWO"), (.Some(""), "one"), (.None, "one\ntwo")] {
+            let h = called(["ann"], 120, 40)?
+            h.goes_to(2)
+            h.reads("go\r")
+            h.reads("one\r")
+            h.reads("two\u{7}")
+            assert h.w.asked_editor() == .Some("two")
+            if is_behind { h.goes_to(1) }
+            assert h.calls_tool(.CloseAgent { to: "ann" }) == LET_GO && h.has_rest()
+            h.w.edited(left, "no", h.now())
+            h.frame()
+            h.goes_to(2)
+            assert "$is_behind ${h.draft()}" == "$is_behind $want"
+            // The next one has nothing ahead of it.
+            h.reads("\u{7}")
+            h.w.edited(.Some("last"), "", h.now())
+            assert h.draft() == "last"
+        }
+    }
+}
+
+test "closed while an image is read: it comes into the draft that stays, in front and behind, and into no other once that is gone" {
+    let clip: chord.host.Clip = .Image { kind: "image/png", data: "QQ==" }
+    for (is_front, has_file, is_sent) in [(true, false, false), (false, false, false), (true, true, false), (false, true, false), (true, true, true), (false, true, true)] {
+        for is_gone in [false, true] {
+            let h = called(["ann"], 120, 40)?
+            h.goes_to(2)
+            h.reads("go\r")
+            h.reads("one\r")
+            if has_file { h.reads(if is_sent { "see /w/a.png \r" } else { "\u{1b}[200~/w/a.png\u{1b}[201~" }) } else { h.reads("two \u{16}") }
+            let id: u64 = 0
+            for each in h.w.app.finds { if each is .Read { id: its, .. } { id = its } }
+            assert has_file == (id != 0)
+            let _ = h.calls_tool(.CloseAgent { to: "ann" })
+            assert h.has_rest()
+            if is_gone {
+                h.w.focus_list(true)
+                h.reads("x")
+            } else if !is_front { h.goes_to(1) }
+            h.sent_to = []
+            let _ = h.hears(if has_file { [.Images { id, found: [.Some(("image/png", "QQ=="))] }] } else { [.Pasted { proc: h.pasted[0], clip: clip.clone() }] })
+            assert h.sent_to.is_empty() && (is_front && !is_gone || h.draft().is_empty())
+            if is_gone {
+                assert h.w.key == 1 && h.w.images.held.is_empty()
+                continue
+            }
+            h.goes_to(2)
+            let want = if !has_file { "one\ntwo [Image #1] " } else if is_sent { "one\nsee [Image #1] " } else { "one\n[Image #1]" }
+            assert "$is_front $has_file $is_sent ${h.draft().trim_end()}" == "$is_front $has_file $is_sent ${want.trim_end()}"
+            assert h.w.images.held.len() == 1
+        }
+    }
+}
+
+test "closed while the person's prompts were on their way into its turn: all come back that the agent was not asked to take" {
+    for (first, wants) in [("one", "two"), ("see @a.txt", "see @a.txt\ntwo")] {
+        for is_behind in [false, true] {
+            let h = called([], 120, 40)?
+            let key = h.w.app.open_beside("codex", "ann", "id-ann", .None, h.now())?
+            h.w.settle(h.now())
+            h.frame()
+            h.is(key)
+            h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#, OFFERS.clone()])
+            h.goes_to(key)
+            h.reads("go\r")
+            h.reads("$first\r")
+            h.reads("two\r")
+            h.sent = []
+            h.reads("\t")
+            h.reads("\t")
+            let asked = h.sent.filter { line => line.contains("_session/steering") }
+            assert asked.len() == (if first == "one" { 1 } else { 0 })
+            if is_behind { h.goes_to(1) }
+            assert h.calls_tool(.CloseAgent { to: "ann" }) == LET_GO && h.has_rest()
+            // The agent answers late.
+            for outcome in ["injected", "promptRequired"] { h.agent(["{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"outcome\":\"$outcome\"}}"]) }
+            h.goes_to(key)
+            assert "$first $is_behind ${h.draft()}" == "$first $is_behind $wants"
+        }
+    }
+}

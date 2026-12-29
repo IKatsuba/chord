@@ -1,0 +1,6 @@
+/// The shots of CHD-692 that need no box: what a turn left at work, and output as it comes.
+namespace chord.ui
+
+test "shots: what a turn left at work is said in the status row" {
+    provide { std.sys.Host } { assert told_of(differing("work", { _ => true })?) == "" }
+}

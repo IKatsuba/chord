@@ -1,0 +1,125 @@
+/// A team that an agent proposes with `propose_team`: checked as its file would be, set against the one saved, and what is kept of the call.
+/// docs/design/CHD-696.md, 10.
+namespace chord.teams
+
+/// The name and the team of a call's arguments, or the first problem. A body that is no text is an empty one.
+pub fn proposed(input: std.json.DocNode, runtimes: Vec<str>) -> (str, Team) fails { Problem } {
+    let all = chord.json.Members.of(input)
+    let name: Option<str> = .None
+    let body = ""
+    let rest: Vec<(str, chord.yaml_value.Value)> = []
+    for i in 0..all.keys.len() {
+        let value = all.value(i)
+        match all.keys[i] {
+            "name" => { name = if value.as_str() is .Some(text) { .Some(text.clone()) } else { .None } },
+            "body" => { body = if value.as_str() is .Some(text) { text.clone() } else { "" } },
+            _ => rest.push((all.keys[i].clone(), as_value(value))),
+        }
+    }
+    let .Some(called) = name else { fail Problem { why: "name is missing" } }
+    let team = checked(called, .Map { members: move rest }, body, runtimes)?
+    (called, move team)
+}
+
+/// JSON as the check of a file takes it.
+priv fn as_value(n: std.json.DocNode) -> chord.yaml_value.Value {
+    if n.is_null() { return .Nothing }
+    if n.as_bool() is .Some(is) { return .Truth { is } }
+    if n.as_str() is .Some(text) { return .Text { text: text.clone() } }
+    if n.is_array() {
+        let items: Vec<chord.yaml_value.Value> = []
+        let it = n.elems()
+        while it.next(n) is .Some(each) { items.push(as_value(each)) }
+        return .List { items: move items }
+    }
+    if n.is_object() {
+        let all = chord.json.Members.of(n)
+        return .Map { members: [(all.keys[i].clone(), as_value(all.value(i))) for i in 0..all.keys.len()] }
+    }
+    .Number { is: "some" }
+}
+
+/// A team as an answer has it, its body last.
+pub fn Team.json(t: Team) -> str {
+    let members: Vec<str> = []
+    for each in t.members { members.push(object([("name", .Some(each.name.clone())), ("role", .Some(each.role.clone())), ("agent", .Some(each.agent.clone())), ("model", each.model.clone()), ("effort", each.effort.clone()), ("mode", each.mode.clone()), ("instructions", .Some(each.instructions.clone()))])) }
+    let lead = object([("agent", .Some(t.lead.agent.clone())), ("model", t.lead.model.clone()), ("effort", t.lead.effort.clone()), ("mode", t.lead.mode.clone()), ("instructions", t.lead.instructions.clone())])
+    "{\"description\":${chord.json.encoded(t.description)},\"lead\":$lead,\"members\":[${std.text.join(members, ",")}],\"body\":${chord.json.encoded(t.body)}}"
+}
+
+priv fn object(all: Vec<(str, Option<str>)>) -> str {
+    let out: Vec<str> = []
+    for (key, text) in all { if text is .Some(its) { out.push("\"$key\":${chord.json.encoded(its)}") } }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// The team that JSON has, as `json` writes one or as the arguments of a call that passed the check have it; none for anything else.
+pub fn Team.read(n: std.json.DocNode) -> Option<Team> {
+    let lead = n.get("lead")?
+    let list = n.get("members")?
+    if !lead.is_object() || !list.is_array() { return .None }
+    let members: Vec<Member> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        members.push(Member { name: word_in(each, "name")?, role: word_in(each, "role")?, agent: word_in(each, "agent")?, model: word_in(each, "model"), effort: word_in(each, "effort"), mode: word_in(each, "mode"), instructions: word_in(each, "instructions")? })
+    }
+    .Some(Team {
+        description: word_in(n, "description")?
+        lead: Lead { agent: word_in(lead, "agent")?, model: word_in(lead, "model"), effort: word_in(lead, "effort"), mode: word_in(lead, "mode"), instructions: word_in(lead, "instructions") }
+        members: move members
+        body: word_in(n, "body")?
+    })
+}
+
+priv fn word_in(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(its) { its.as_str() } else { .None } }
+
+/// How an agent of a team stands against the team saved before.
+@derive(Copy, Eq, Show)
+pub enum Change { Same, Added, Changed, Removed }
+
+pub fn Lead.change(now: Lead, before: Lead) -> Change { if now == before { .Same } else { .Changed } }
+
+/// How the member of a team that has it now, or had it before, stands.
+pub fn member_change(before: Team, now: Team, name: str) -> Change {
+    let held = now.member(name)
+    let old = before.member(name)
+    if old.is_none() { return .Added }
+    if held.is_none() { return .Removed }
+    if held == old { .Same } else { .Changed }
+}
+
+/// What came of the question: none yet, the person's no, or where it was saved.
+@derive(Eq, Show)
+pub enum Kept { Asked, Not, In { file: str } }
+
+/// What a proposal is to the folders: whether it changes a team that is saved, the file that each choice writes, as it is shown, and the team there
+/// before, none where its file is refused.
+@derive(Eq, Show)
+pub struct Proposal { pub is_change: bool, pub project: Option<str> = .None, pub user: Option<str> = .None, pub before: Option<Team> = .None }
+
+pub fn Proposal.json(p: Proposal, kept: Kept) -> str {
+    let before = if p.before is .Some(team) { ",\"before\":${team.json()}" } else { "" }
+    let saved = match kept { .Asked => "", .Not => ",\"saved\":false", .In { file } => ",\"saved\":${chord.json.encoded(file)}" }
+    "{\"proposal\":\"${if p.is_change { "change" } else { "new" }}\",\"files\":${object([("project", p.project.clone()), ("user", p.user.clone())])}$before$saved}"
+}
+
+/// A proposal as its call has it once chord has answered.
+pub struct Proposed { pub name: str, pub team: Team, pub is_change: bool, pub before: Option<Team>, pub kept: Kept }
+
+/// None for another call, and for one that was refused or has no answer yet.
+pub fn Proposed.of(call: chord.transcript.Served) -> Option<Proposed> {
+    if call.tool != "propose_team" || call.error.is_some() || call.answer.is_empty() { return .None }
+    let input = chord.json.read(call.input) catch { std.json.Bad { .. } => return .None }
+    let answer = chord.json.read(call.answer) catch { std.json.Bad { .. } => return .None }
+    let said = answer.root()
+    if !said.is_object() { return .None }
+    let name = word_in(input.root(), "name")?
+    let team = Team.read(input.root())?
+    team.body = chord.roster.trimmed(team.body)
+    let kept: Kept = .Asked
+    if said.get("saved") is .Some(saved) { if saved.as_str() is .Some(file) { kept = .In { file: file.clone() } } else if saved.as_bool() == .Some(false) { kept = .Not } }
+    .Some(Proposed { name, team: move team, is_change: word_in(said, "proposal") == .Some("change"), before: if said.get("before") is .Some(its) { Team.read(its) } else { .None }, kept: move kept })
+}
+
+/// What the agent is told of the person's answer.
+pub fn Kept.words(k: Kept) -> str { if k is .In { file } { "Saved to $file." } else { "The person did not save it; they will say what to change." } }

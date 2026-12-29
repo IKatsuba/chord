@@ -1,0 +1,457 @@
+/// The view of the background on the screen and by its keys: over the prompt, with a detail's log, under what is asked, and as agents change.
+namespace chord.ui
+
+const LEFT: str = "\u{1b}[D"
+const PAGE_UP: str = "\u{1b}[5~"
+const PAGE_DOWN: str = "\u{1b}[6~"
+priv const HOME_KEY: str = "\u{1b}[H"
+priv const END_KEY: str = "\u{1b}[F"
+
+/// A subagent of the agent in front, told of or told of again; and what it does in its own session.
+fn Hand.has_worker(mut h: Hand, id: str, title: str, state: str = "running") { h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"$title\",\"state\":{\"state\":\"$state\"}}") }
+priv fn Hand.calls_in(mut h: Hand, id: str, call: str, status: str = "completed") { h.tells_in(id, "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$call\",\"title\":\"Look at $call\",\"kind\":\"other\",\"status\":\"$status\"}") }
+
+/// What stands inside the view's border, without the blanks at the ends of its rows; empty while it is not in sight.
+fn Hand.view(h: Hand) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(b) = h.w.background else { return out }
+    if b.height == 0 { return out }
+    let lines = h.screen().split("\n--- styles")[0].lines()
+    for i in b.y + 2..std.num.min(b.y + b.height - 1, lines.len()) { out.push(lines[i].replace("│ ", "").replace("│", "").trim_end().clone()) }
+    out
+}
+
+/// One subagent with `calls` calls, and its detail open.
+priv fn with_log(calls: u64, cols: u64, rows: u64) -> Hand fails { chord.app.NotOpened } {
+    let h = crew([], cols, rows)?
+    h.reads("go\r")
+    h.has_worker("a", "Fix the parser")
+    for i in 0..calls { h.calls_in("a", "f$i") }
+    h.reads("$DOWN\r\r")
+    h
+}
+
+test "background view: over the prompt with the keys, and Esc gives them back to its row" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew([], cols, rows)?
+        h.reads("a draft")
+        h.has_worker("a", "Fix the parser")
+        h.has_worker("b", "Look around", "requires_action")
+        // The first sets the draft aside.
+        h.reads("$DOWN$DOWN\r")
+        assert h.view() == [
+            "Background · 2 in this session",
+            "",
+            "❯ Fix the parser  agent  running 0s    main",
+            "  Look around     agent  ● waiting 0s  main",
+            "",
+            "Enter for details · x to stop · Esc to close",
+        ]
+        assert h.shows("    background  ") && !h.shows("❯ background") && h.w.caret.is_none()
+        h.reads(DOWN)
+        assert h.view()[3].starts_with("❯ Look around")
+        h.reads(DOWN)
+        h.reads("kj")
+        assert h.view()[3].starts_with("❯ Look around")
+        h.reads("k")
+        assert h.view()[2].starts_with("❯ Fix the parser")
+        // None of these does anything, in the view or behind it.
+        let was = h.screen()
+        h.reads("abc?/! \t$LEFT$PAGE_UP$PAGE_DOWN$HOME_KEY$END_KEY\u{10}\u{f}\u{1b}[1;2A\u{1b}[1;2B")
+        h.pastes("pasted words")
+        assert h.screen() == was && h.draft() == ""
+        h.reads(ESC)
+        assert h.view().is_empty() && h.shows("  ❯ background") && h.w.has_list_keys()
+        h.reads("$ESC$UP")
+        assert h.draft() == "a draft" && h.w.caret.is_some()
+    }
+}
+
+test "background view: the details of one, those beside it, and the ways back" {
+    let h = crew([], 80, 24)?
+    for (id, name) in [("a", "One"), ("b", "Two"), ("c", "Three")] { h.has_worker(id, name) }
+    h.reads("$DOWN\r$DOWN\r")
+    // With nothing in its log it takes no row for it.
+    assert h.view() == ["Background · 2 of 3", "", "Two", "running 0s · 0 tool uses · main", "", "Enter to go to its call · ↑ ↓ for the others · x to stop · Esc ← to go back"]
+    h.reads("$DOWN$DOWN")
+    assert h.view()[2] == "Three"
+    h.reads("$UP$UP$UP")
+    assert h.view()[0] == "Background · 1 of 3" && h.view()[2] == "One"
+    h.reads(DOWN)
+    for back in [ESC, LEFT] {
+        h.reads(back)
+        assert h.view()[0] == "Background · 3 in this session" && h.view()[3].starts_with("❯ Two")
+        h.reads("\r")
+        assert h.view()[2] == "Two"
+    }
+}
+
+test "background view: a log follows its end, is read from any row up to its first, and follows again from the end" {
+    let h = with_log(12, 80, 24)?
+    let rows = h.view()
+    assert rows[3] == "running 0s · 12 tool uses · main" && rows[4].starts_with("── ↑ ") && rows[4].contains("lines above · pageup to scroll") && h.shows("⏺ Look(at f11)")
+    h.calls_in("a", "f12")
+    assert h.shows("⏺ Look(at f12)")
+    h.reads(PAGE_UP)
+    let up = h.view()
+    assert h.view()[7].contains("lines below · pagedown to scroll") && !up.any({ line => line.contains("f12") })
+    // What comes after moves nothing of it.
+    h.calls_in("a", "f13")
+    let next = h.view()
+    assert next[4] == up[4] && next[5] == up[5] && next[6] == up[6] && next[7] != up[7]
+    h.reads(HOME_KEY)
+    assert h.view()[5] == "⏺ Look(at f0)" && !h.view().any({ line => line.contains("above") })
+    h.reads(PAGE_DOWN)
+    assert h.view()[4].contains("above")
+    h.reads("$PAGE_UP$PAGE_UP$PAGE_UP")
+    assert h.view()[5] == "⏺ Look(at f0)"
+    h.reads(END_KEY)
+    h.calls_in("a", "f14")
+    assert h.shows("⏺ Look(at f14)") && !h.view().any({ line => line.contains("below") })
+    // The transcript behind it stands as it stood.
+    assert h.w.transcript.follows()
+}
+
+test "background view: a window that grows until all of a log fits shows all, and one that shrinks counts what is left" {
+    let h = with_log(4, 80, 24)?
+    h.reads(HOME_KEY)
+    h.resized(80, 60)
+    assert h.view()[4] == "" && h.view()[5] == "⏺ Look(at f0)" && !h.shows("lines above") && !h.shows("lines below")
+    h.resized(80, 24)
+    assert h.view()[4].contains("above") && h.shows("⏺ Look(at f3)")
+    for rows in [16u64, 12, 10] {
+        h.resized(80, rows)
+        assert h.view().any({ line => line.ends_with("↑ 7 lines above") && line.starts_with("running 0s · 4 tool uses · main") })
+    }
+    for (cols, rows) in [(40u64, 24u64), (24, 24), (14, 24), (5, 24), (4, 24), (3, 3), (1, 1), (80, 24)] {
+        h.resized(cols, rows)
+        h.reads("$HOME_KEY$PAGE_DOWN$PAGE_UP$PAGE_UP$END_KEY")
+    }
+    assert h.shows("⏺ Look(at f3)")
+}
+
+test "background view: another detail begins at its own end, and one left and opened again too" {
+    let h = crew([], 80, 24)?
+    for id in ["a", "b"] {
+        h.has_worker(id, "Job $id")
+        for i in 0..12u64 { h.calls_in(id, "$id$i") }
+    }
+    h.reads("$DOWN\r\r")
+    h.reads(HOME_KEY)
+    assert h.shows("⏺ Look(at a0)")
+    h.reads(DOWN)
+    assert h.shows("⏺ Look(at b11)")
+    h.reads(HOME_KEY)
+    h.reads(ESC)
+    h.reads("\r")
+    assert h.shows("⏺ Look(at b11)") && !h.shows("⏺ Look(at b0)")
+}
+
+test "background view: what is asked after it was opened hides it, and it is back as it was" {
+    let h = with_log(12, 80, 24)?
+    h.reads(HOME_KEY)
+    let was = h.view()
+    h.asks_now(9, "Run it")
+    assert h.view().is_empty() && h.shows("Run it") && h.shows("    background  ") && !h.w.has_background_keys()
+    h.pass(1_000)
+    h.reads("$DOWN$UP\r")
+    assert h.answers() == "9 \"y\""
+    let back = h.view()
+    assert back[3] == "running 1s · 12 tool uses · main" && back[4..] == was[4..] && h.w.has_background_keys()
+}
+
+test "background view: what waited already stays over it without the keys" {
+    let h = crew([], 80, 40)?
+    h.reads("go\r")
+    h.has_worker("a", "Fix the parser")
+    h.asks_now(9, "Run it")
+    h.pass(1_000)
+    assert h.shows("❯ 1. Yes")
+    h.reads("$DOWN$DOWN")
+    h.reads("\r")
+    assert !h.view().is_empty() && h.shows("Run it") && !h.shows("❯ 1.") && h.w.has_background_keys()
+    // Another after it hides the view until it is answered.
+    h.asks_now(10, "And this")
+    assert h.view().is_empty()
+    h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":10}}"])
+    assert h.answers() == "10 -"
+    assert !h.view().is_empty() && h.shows("Run it") && h.w.has_background_keys()
+    // Nothing of it answers what stands over it.
+    h.reads("\r")
+    h.reads("1y")
+    assert h.answers() == "" && h.view()[0] == "Background · 1 of 1"
+    h.reads(ESC)
+    h.reads(ESC)
+    assert h.view().is_empty() && h.w.has_list_keys()
+    h.reads(ESC)
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.answers() == "9 \"n\""
+}
+
+test "background view: it is the window's, whoever is in front, and what another asks leaves it alone" {
+    let h = crew(["ann"], 80, 40)?
+    h.has_worker("a", "Fix the parser")
+    h.goes_to(2)
+    h.is(2)
+    h.reads("go\r")
+    h.is(1)
+    h.reads("$DOWN$DOWN\r")
+    assert h.w.key == 2 && h.view()[2] == "❯ Fix the parser  agent  running 0s  main"
+    h.goes_to(1)
+    assert h.view()[2].starts_with("❯ Fix the parser") && h.w.has_background_keys()
+    h.is(2)
+    h.asks_now(9, "Run it")
+    assert !h.view().is_empty() && h.shows("● permission")
+    // To the one that waits, whose box hides it.
+    h.reads("\u{18}a")
+    assert h.w.key == 2 && h.view().is_empty() && h.shows("Run it")
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.w.key == 2 && !h.view().is_empty()
+}
+
+test "background view: one that ends goes from the rows, stays while its details are open, and takes the view with it as the last" {
+    let h = crew([], 80, 24)?
+    for (id, name) in [("a", "One"), ("b", "Two"), ("c", "Three")] { h.has_worker(id, name) }
+    h.reads("$DOWN\r$DOWN")
+    h.has_worker("b", "Two", "completed")
+    assert h.view()[0] == "Background · 2 in this session" && h.view()[3].starts_with("❯ Three")
+    h.has_worker("c", "Three", "completed")
+    assert h.view()[2].starts_with("❯ One")
+    h.reads("\r")
+    h.has_worker("a", "One", "completed")
+    assert h.view()[0] == "Background · 1 of 1 · ended" && h.view()[3].starts_with("✓ done in 0s") && !h.shows("x to stop")
+    h.reads(ESC)
+    assert h.view().is_empty() && !h.shows("background  ") && !h.w.is_listing && h.w.caret.is_some()
+}
+
+test "background view: to its call, with the row that draws it on top and held there" {
+    let h = crew(["ann"], 80, 24)?
+    h.reads("go\r")
+    h.has_worker("a", "Fix the parser")
+    h.has_worker("b", "Look around")
+    h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(std.text.join(["line $i  " for i in 0..60u64], "\n"))}}}")
+    h.goes_to(2)
+    h.reads("$DOWN$DOWN$DOWN\r$DOWN\r\r")
+    assert h.w.key == 1 && h.w.background.is_none() && !h.w.is_listing && h.w.caret.is_some()
+    let top = h.screen().lines()[0].clone()
+    assert top.contains("Look around")
+    h.replies("and more\n\nand more")
+    assert h.screen().lines()[0] == top && !h.w.transcript.follows()
+    h.reads("typed")
+    assert h.draft() == "typed"
+}
+
+test "background view: a cleared agent takes its own along, and the last closes the view" {
+    let h = crew([], 80, 24)?
+    h.has_worker("a", "Fix the parser")
+    h.reads("$DOWN\r")
+    assert !h.view().is_empty()
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    assert h.view().is_empty() && h.w.background.is_none() && !h.shows("background  ")
+}
+
+test "background view: the items of a closed agent go and those of the others stay" {
+    let h = crew(["ann"], 80, 40)?
+    h.has_worker("a", "Fix the parser")
+    h.is(2)
+    h.has_worker("x", "Ask around")
+    h.reads("$DOWN$DOWN$DOWN\r$DOWN\r")
+    assert h.view()[2] == "Ask around"
+    h.w.app.close_beside(2, h.now())
+    h.w.settle(h.now())
+    h.frame()
+    assert h.view()[0] == "Background · 1 of 1" && h.view()[2] == "Fix the parser" && !h.shows("Ask around")
+}
+
+test "background view: its times go on once a second, and nothing of a log is laid out again for that" {
+    let h = with_log(12, 80, 24)?
+    h.pass(1000 - (h.ms - (h.w.counts_from ?? 0)) % 1000)
+    let was = h.view()
+    let next = h.w.wake(h.now()) ?? 0
+    assert next > 0 && next <= 1000
+    let kept = h.w.background.take() ?? return
+    let marked = kept
+    assert marked.logs.len() == 1
+    for each in mut marked.logs { each.work.uses = 77 }
+    h.w.background = .Some(move marked)
+    h.pass(1000)
+    assert h.view() != was && h.view()[3].contains("77 tool uses")
+    h.calls_in("a", "f12")
+    assert h.view()[3].contains("13 tool uses")
+}
+
+/// The same, which its agent can stop by itself.
+fn Hand.has_stoppable(mut h: Hand, id: str, title: str, state: str = "running") { h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"$title\",\"capabilities\":{\"cancel\":{}},\"state\":{\"state\":\"$state\"}}") }
+
+/// The sessions that were told to stop, by the process that was; each once.
+priv fn Hand.stops(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for (proc, line) in std.mem.replace(mut h.sent_to, []) {
+        if !line.contains("\"session/cancel\"") { continue }
+        let from = (line.find("\"sessionId\":") ?? 0) + 12
+        let id = line[from..].clone().replace("}", "").replace("\n", "")
+        out.push("$proc $id")
+    }
+    std.text.join(out, "; ")
+}
+
+test "background view: x stops the subagent it is on, once, and the mark stays with it till its agent says how it ended" {
+    let h = crew(["ann"], 80, 40)?
+    h.has_stoppable("a", "Fix the parser")
+    h.is(2)
+    h.has_stoppable("x", "Ask around")
+    h.reads("$DOWN$DOWN$DOWN\r")
+    h.sent_to = []
+    h.reads("${DOWN}x")
+    // To the agent it is of, whoever is in front.
+    assert h.stops() == "2 \"x\"" && h.view()[2].starts_with("  Fix the parser") && h.view()[3].starts_with("❯ Ask around") && h.view()[3].contains("■ stopping 0s")
+    h.reads("xx")
+    h.reads("\r")
+    h.reads("x")
+    assert h.stops() == "" && h.view()[3].starts_with("■ stopping 0s")
+    h.reads(ESC)
+    h.has_stoppable("x", "Ask around", "completed")
+    assert h.view()[2].starts_with("❯ Fix the parser")
+    // One that said it stopped, or no more than that it is over, was stopped by this.
+    h.is(1)
+    h.reads("x")
+    assert h.stops() == "1 \"a\""
+    h.has_stoppable("a", "Fix the parser", "cancelled")
+    assert h.view().is_empty()
+    h.goes_to(1)
+    assert h.shows("■ Fix the parser · agent · stopped with x after 0s")
+}
+
+test "background view: an agent that takes no stop says so, as long as the mark stays and it is true" {
+    let h = crew([], 80, 24)?
+    h.has_worker("a", "One")
+    h.has_worker("b", "Two")
+    h.reads("$DOWN\r")
+    h.sent_to = []
+    let hint = "this agent offers no stop"
+    h.reads("x")
+    assert h.stops() == "" && h.view()[5] == hint && h.view()[2].contains("running 0s")
+    for away in [DOWN, "\r"] {
+        h.reads(away)
+        assert !h.shows(hint)
+        h.reads(if away == DOWN { UP } else { ESC })
+        assert !h.shows(hint)
+        h.reads("x")
+        assert h.shows(hint)
+    }
+    h.has_stoppable("a", "One")
+    assert !h.shows(hint) && h.view()[5].contains("x to stop")
+    h.reads("x")
+    assert h.stops() == "1 \"a\""
+    // One lost sight of is left alone.
+    h.has_worker("b", "Two", "unknown")
+    h.reads("${DOWN}x")
+    assert h.stops() == "" && h.view()[3].contains("? untracked") && !h.shows(hint)
+}
+
+test "background view: x and Enter are for the item in sight, not for one that moved under the key" {
+    let h = crew([], 80, 24)?
+    for (id, name) in [("a", "One"), ("b", "Two"), ("c", "Three")] { h.has_stoppable(id, name) }
+    h.reads("$DOWN\r$DOWN")
+    h.sent_to = []
+    // It ends, and the next is where it was; no frame has shown that yet as the keys come.
+    let ended = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"b\",\"state\":{\"state\":\"completed\"}}}}"
+    let _ = h.w.hear([.Lines { proc: 1, lines: [move ended] }], h.now())
+    h.w.settle(h.now())
+    let cues = cellkit.Cues {}
+    for code in [120u32, terminal.KEY_ENTER] { let _ = h.w.event(.Key { code, mods: 0, kind: terminal.KEY_PRESS, key: code }, "", h.now(), mut cues) }
+    h.sends()
+    h.frame()
+    assert h.stops() == "" && h.view()[0] == "Background · 2 in this session" && h.view()[3].starts_with("❯ Three")
+    h.reads("x")
+    assert h.stops() == "1 \"c\""
+}
+
+test "background view: x stops a task as it does anywhere, and a task whose agent has nothing of it yet ends at once" {
+    let h = tasked([], 80, 40)?
+    let its = h.proc
+    h.is(1)
+    h.ends(2)
+    h.is(its)
+    h.reads("$DOWN\r")
+    h.sent_to = []
+    h.reads("x")
+    assert h.stops() == "${h.proc} \"t\"" && h.view()[2].starts_with("❯ Fix")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    assert h.view().is_empty()
+    assert h.shows("■ Fix · task · stopped with x after 0s")
+    let early = called([], 80, 40)?
+    early.reads("go\r")
+    for name in ["One", "Two"] { let _ = early.calls_tool(chord.app.spawns("Do $name", name)) }
+    early.ends(2)
+    early.reads("$DOWN\r")
+    // The second press is still for the first.
+    early.reads("xx")
+    assert early.view()[0] == "Background · 1 in this session" && early.view()[2].starts_with("❯ Two")
+    assert early.shows("■ One · task · stopped with x after 0s")
+}
+
+test "background view: a stop that its agent was not there to hear says why, in the details that stay" {
+    for is_on_rows in [true, false] {
+        let h = crew(["ann"], 80, 40)?
+        h.is(2)
+        h.has_stoppable("x", "Ask around")
+        h.reads("$DOWN$DOWN$DOWN\r")
+        if !is_on_rows { h.reads("\r") }
+        let words = chord.host.Words { tail: "out of memory" }
+        let _ = h.hears([.Closed { proc: 2, shut: .Ended, words: words.clone() }])
+        h.sent_to = []
+        h.reads("x")
+        assert h.stops() == ""
+        let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 1 }, words: words.clone() }])
+        assert h.view().is_empty() == is_on_rows && h.shows("could not stop: The agent exited: out of memory") != is_on_rows
+    }
+}
+
+/// How many lines of the log are above the first in sight.
+priv fn Hand.above(h: Hand) -> str {
+    for line in h.view() { if line.contains("lines above") { return line.split("↑ ")[1].split(" ")[0].clone() } }
+    ""
+}
+
+test "background view: a page of a log is as many rows as are in sight, without the rules" {
+    for (rows, tops) in [(24u64, "27 26 25 26"), (40, "19 10 2 10")] {
+        let h = with_log(15, 80, rows)?
+        let all: Vec<str> = [h.above()]
+        for key in [PAGE_UP, PAGE_UP, PAGE_DOWN] {
+            h.reads(key)
+            all.push(h.above())
+        }
+        assert std.text.join(all, " ") == tops
+    }
+}
+
+test "background view: the status row does not offer the commands while no key opens them" {
+    let h = crew([], 120, 40)?
+    h.reads("go\r")
+    h.has_worker("a", "Fix the parser")
+    assert h.shows("ctrl+p for commands · ? for shortcuts")
+    h.reads("$DOWN\r")
+    assert !h.shows("for commands") && h.shows("? for shortcuts")
+    h.reads("$ESC")
+    h.reads("$ESC")
+    assert h.shows("ctrl+p for commands · ? for shortcuts")
+}
+
+test "background view: it closes as the agent in front is cleared, and stays as one behind is" {
+    for is_front in [true, false] {
+        let h = called(["ann", "bob"], 80, 40)?
+        h.has_worker("a", "Fix the parser")
+        for (key, id) in [(2u64, "x"), (3, "y")] {
+            h.is(key)
+            h.has_worker(id, "Ask $id")
+        }
+        h.reads("$DOWN$DOWN$DOWN$DOWN\r")
+        assert h.w.key == 3 && h.view()[0] == "Background · 3 in this session"
+        let _ = h.calls_tool(.ClearAgent { to: if is_front { "bob" } else { "ann" } })
+        assert h.view().is_empty() == is_front && h.shows("    background  ") && h.w.has_background_keys() != is_front && !h.w.is_on_running == is_front
+        if !is_front { assert h.view()[0] == "Background · 2 in this session" }
+    }
+}

@@ -1,0 +1,36 @@
+{"text":"\u001b[31m\u001b[0m","under":1,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b]8;;https://example.org\u001b\\\u001b[31mred\u001b]8;;\u0007\n\txy\tz","under":1,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"error:lib/src/text/layout.dart\u001b[22m…\t","under":0,"widths":[3,7]}
+{"text":"\u001b[1m🇪\u001b[2m🇸\t👋🏽\u001b[0m!","under":3,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u0007  A\tB\u001b]broken\nZ","under":2,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\t\u001b[1;44m  漢\tb\tc\r\nx\ty","under":1,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b[31m12345678\t🔴\t\u001b[39mX","under":0,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b[31me\u001b[32ḿ!👩\u001b[0m‍💻界","under":0,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b[91;101;3;9mA\u001b[38;2;1;4mB\u001b[48;5mC\u001b[23;29;22;24mD","under":2,"widths":[0,1,2,7,8,9,80,120]}
+{"text":" é1;2mxxxxxxxxx\u001b[38;2m1;2m\u001b[1m\u001b]8;;http://x\u001b\\","under":1,"widths":[5,7]}
+{"text":"\u001b[7;9;3;4;1;2mA\u001b[22;23;24;27;29mB\u001b[;94mC\u001b[9223372036854775808mD","under":0,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b[31m  a\tb\n  \tc\td","under":3,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"\u001b[23;mxxxxxxxxx\u001b[9223372036854775807;38;5;300;4m0;x…\u0007a","under":2,"widths":[3,8]}
+{"text":"\u001b[38;5;15;48;5;16mA\u001b[38;5;256;48;2;999;0;256mB\u001b[39;49mC","under":3,"widths":[0,1,2,7,8,9,80,120]}
+{"text":"[31mword👨‍👩‍👧\u001b[38;2;1;47m\u001b[38;5;15;00;24m\u001b\u001b[1m\u001b]0;open\t\t1m","under":1,"widths":[3,4]}
+{"text":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyé-\t\t\t\u001b[4;23m\n\u001b[1é\u001b[9;29m[31m \u001b[?25l\u001b[100;107m　1;2m  -\u001b[1;3xxxxxxxxxerror:xxxxxxxxx\u001b[?25lerror:word\u001b[49m​ xxxxxxxxx\t\u001b[7m\r\n\u001b[38;2;1;2;3m\u001b[108;9223372036854775807m\r\n1;2m\t\n","under":2,"widths":[0,20]}
+{"text":"  \u001b[27;30mmxxxxxxxxx1;2mxxxxxxxxx\u001b[40;9;99999999999999999999999m","under":3,"widths":[3,9]}
+{"text":"\r1;2myyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n…1;2m\n\n","under":2,"widths":[4,9]}
+{"text":"\u001b[48m\t\t \r\n\r[31m","under":3,"widths":[3,5]}
+{"text":"漢字\u001bM\u001b[1;3error:error:","under":0,"widths":[4,8]}
+{"text":"\ta\r\n   ","under":1,"widths":[0,4]}
+{"text":"-\u001b[48;2;255;128;0;40m ","under":1,"widths":[1,4]}
+{"text":"éa\t\u001b[30m\u001b[1;38;5;300m ","under":0,"widths":[1,9]}
+{"text":"\t\t\u001b[9223372036854775808;8;8m\n\nm ","under":3,"widths":[0,5]}
+{"text":"\u001b[100;98;38;5;15m\u001b[1;38;5;15;99999999999999999999999m\n-yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001b[22;38;5;1m\u001b[1 qlib/src/text/layout.dart\u001b[1;48;38;2m","under":0,"widths":[5,8]}
+{"text":" \u001b[40;40mé\té error:\u001b[48;5m\u001b[30m\u001b[38;5;15;38;5;300;38;5;16m","under":2,"widths":[1,5]}
+{"text":"\u001b[2;97m  \u001b[49mlib/src/text/layout.dart\u001b[1$m\u001b[29m\t\t\u001b[38;2;1;2;99999999999999999999999;5m","under":2,"widths":[4,7]}
+{"text":"\t-\u001b[44m\t\t\u001b[38;5;300;5;9223372036854775808m\u001b[48;2;255;128;0;1;38;2;1m","under":2,"widths":[4,20]}
+{"text":" word\u001b[99999999999999999999999m\n\u001b[97m\t\u001b[>4;1m\u001b[108;8;38;5;16m\u001b[100m","under":3,"widths":[2,115]}
+{"text":"\t\t[31m\u001b[39;108m","under":0,"widths":[1,4]}
+{"text":"[31m👨‍👩‍👧\u001b(B\n\t\t\u001b[5;37m","under":0,"widths":[5,7]}
+{"text":"\u001b[48;2;255;128;0;0m\u001b[38;5;15;00m\u001b[2J\u001b[48;5;44maword漢字漢字é\u001b[44m\u001b[38;99;108m","under":1,"widths":[4,8]}
+{"text":"\u001b[;22m1;2m\u001b[98;47m\u001b[4m …\u001b[00;37m\u001b[4;9;38m \n\u001b[49;8;48;5;255m\u001b[38;5m\u001b[38;5;1m\u001b[99999999999999999999999;2m漢字a\u001b[0;38;5;49m\u001b[3;38;2;1;2m\t\t[31m ​\u001b[7;48;2;255;128;0;37m\u001b[99m\u001b[7m\u001b]1\nb\u0007[31m\u001b]1\nb\u0007\u001b[1é\u001b[38;2;1;38;2;9;999;0m\t\u001b[9223372036854775808m\u001b[48;5;255;4;47m\u001b[48;5;255;3;27ma\u001b[1 q\u001b[24;38;2;1;9223372036854775807m","under":2,"widths":[4,7]}
+{"text":"\u001b[29;9;2m　1m","under":3,"widths":[3,74]}
+{"text":"\n\t\t…","under":1,"widths":[2,74]}
+{"text":"\r\u001b[38m\u001b[00;40;99m … \t\t\u001b[1m\t ","under":0,"widths":[2,4]}

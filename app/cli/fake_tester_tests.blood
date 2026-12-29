@@ -1,0 +1,25 @@
+namespace chord.cli
+
+test "fake guard: a folder command is used only by the shipped caller, even when the prompt mentions the flag" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-guard-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/work/.chord")?
+        std.sys.write_text("$root/work/.chord/settings.json", r#"{"agent":"mine","agents":{"mine":{"command":["folder-agent","acp"]}}}"#)?
+        let caller = Caller { args: ["-p", "explain --agent-command script"], cwd: "$root/work", home: .Some(root.clone()), state: .Some("$root/state"), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false }
+        let .Some(real) = run(caller).launch else { return assert false }
+        assert real.name == "mine" && real.command == .Argv { argv: ["folder-agent", "acp"] }
+        caller.is_fake = true
+        let blocked = run(caller)
+        assert blocked.status == 1 && blocked.launch.is_none() && blocked.serves.is_none()
+        assert blocked.said == [.Err { text: "chord: mine does not start: this chord starts only the fake agent, given with --agent-command\n" }]
+        caller.args = ["acp"]
+        let .Some(serving) = run(caller).serves else { return assert false }
+        let client = serving.clone()
+        assert client.place(caller.cwd).spec is .Err(why) && why == fake_refusal("mine")
+        caller.args = ["mine", "--agent-command=script test", "-p", "hello"]
+        let .Some(fake) = run(caller).launch else { return assert false }
+        assert fake.print.is_some() && fake.agent_command == .Some("script test") && fake.command == .Line { line: "script test" }
+    }
+}

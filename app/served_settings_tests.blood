@@ -1,0 +1,155 @@
+// What an agent of a client's session asks of chord itself: a change of the settings, which its client alone may allow, and the providers' limits. No file is
+// touched and no reader started: what is for the threads is only looked at.
+namespace chord.app
+
+priv const FILE: str = "/h/.config/chord/settings.json"
+
+/// Two sessions of one client, whose mains are in a turn each, and their launches.
+priv fn two_working() -> (Rig, u64, u64) {
+    let r = crew()
+    r.s.settings_file = .Some(FILE)
+    let (a, b) = (r.crew_opens(1, "s"), r.crew_opens(2, "s"))
+    let _ = r.calls(3, "session/prompt", "{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"go\"}]}")
+    let _ = r.calls(4, "session/prompt", "{\"sessionId\":\"s~2\",\"prompt\":[{\"type\":\"text\",\"text\":\"go\"}]}")
+    (move r, a, b)
+}
+
+/// The agent of the launch asks for another theme, and the files are looked at, where the person has a dark one. What it is answered by then, or "".
+priv fn Rig.changes(mut r: Rig, ask: u64, launch: u64) -> str {
+    let _ = r.crew_calls(ask, launch, .Settings { action: .Set { value: .Some("\"light\"") }, path: ["theme"] })
+    let ids: Vec<u64> = [id for each in std.mem.replace(mut r.s.to_records, []) if each is .LookAtSettings { id, .. }]
+    for id in ids { r.s.take([.SawSettings { id, sources: [chord.settings.Source { file: FILE, user: true, found: .Text { text: "{\"theme\":\"dark\"}" } }] }], NOW) }
+    r.served()
+}
+
+/// What calls were answered since.
+priv fn Rig.served(mut r: Rig) -> str { std.text.join(["$ask ${if value is .Refused { why } { why.clone() } else { value.json() }}" for each in std.mem.replace(mut r.s.to_server, []) if each is .Served { ask, value }], "; ") }
+
+/// The files that are to be written since.
+priv fn Rig.saves(mut r: Rig) -> Vec<u64> { [id for each in std.mem.replace(mut r.s.to_records, []) if each is .Save { id, .. }] }
+
+/// What the client was asked and told since, but for the updates.
+priv fn Rig.to_client(mut r: Rig) -> Vec<str> { [line.trim().clone() for line in std.mem.replace(mut r.s.out, []) if !line.contains("session/update") && !line.contains("session/state")] }
+
+priv fn yes_to(call: i64) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"yes\"}}}" }
+
+const NOBODY: str = "The person was not asked to the end; nothing was saved"
+
+test "settings of a client's: a change is asked of it as a permission under its session, and its yes alone writes" {
+    let (r, a, _b) = two_working()
+    let _ = r.to_client()
+    assert r.changes(1, a) == "" && r.saves().is_empty()
+    let asked = r.to_client()
+    assert asked.len() == 1 && asked[0].contains("\"method\":\"session/request_permission\"") && asked[0].contains("\"sessionId\":\"s\"")
+    assert asked[0].contains("\"title\":\"Settings(theme)\"") && asked[0].contains("\\\"dark\\\" becomes \\\"light\\\".") && asked[0].contains("tell fake what to change")
+    r.s.hear(yes_to(0), NOW)
+    let saves = r.saves()
+    assert saves.len() == 1 && r.served() == ""
+    // It hears that once the file is written. Another yes is nothing.
+    r.s.take([.Saved { id: saves[0], why: .None }], NOW)
+    assert r.served().contains("\"saved\":true")
+    r.s.hear(yes_to(0), NOW)
+    assert r.saves().is_empty()
+}
+
+test "settings of a client's: whatever is no yes writes nothing, and a yes that comes after it neither" {
+    let no = "\"saved\":false"
+    let ends: Vec<(str, str)> = [
+        ("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"no\"}}}", no.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"YES\"}}}", no.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}}", no.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{}}", no.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-1,\"message\":\"no\"}}", no.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"s\"}}", NOBODY.clone()),
+        ("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"session/close\",\"params\":{\"sessionId\":\"s\"}}", ""),
+        ("unasked", NOBODY.clone()), ("lost", ""), ("left", ""), ("gone", ""),
+    ]
+    for (end, answer) in ends {
+        let (r, a, _b) = two_working()
+        let _ = r.changes(1, a)
+        match end {
+            "unasked" => r.s.take([.Withdrawn { ask: 1 }], NOW),
+            "lost" => r.s.leave(false, NOW),
+            "left" => r.s.leave(true, NOW),
+            "gone" => r.s.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW),
+            _ => r.s.hear(end, NOW),
+        }
+        r.s.due(NOW)
+        assert r.served().contains(answer)
+        r.s.hear(yes_to(0), NOW)
+        r.s.due(NOW)
+        assert r.saves().is_empty()
+    }
+}
+
+test "settings of a client's: one change waits in all of chord, until its file is written, and the other client session is asked nothing" {
+    let (r, a, b) = two_working()
+    let _ = r.changes(1, a)
+    let _ = r.to_client()
+    assert r.changes(2, b).starts_with("2 Another settings change is waiting on the person") && r.to_client().is_empty()
+    r.s.hear(yes_to(0), NOW)
+    let saves = r.saves()
+    assert saves.len() == 1
+    // Its own session's end does not free it while the file is on its way.
+    let _ = r.calls(9, "session/close", "{\"sessionId\":\"s\"}")
+    r.s.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+    assert r.changes(3, b).starts_with("3 Another settings change is waiting on the person")
+    r.s.take([.Saved { id: saves[0], why: .None }], NOW)
+    let _ = r.to_client()
+    assert r.changes(4, b) == ""
+    assert r.to_client()[0].contains("\"sessionId\":\"s~2\"")
+    r.s.hear(yes_to(1), NOW)
+    assert r.saves().len() == 1
+}
+
+/// A provider with one program, whose first line is all that there is.
+priv layer OneLine: chord.limits.Source {
+    fn begin(agent: str, cwd: str, _has_command: bool, env: chord.host.Environment, _now: u64) -> chord.limits.Begun { .Reads { reader: chord.limits.Reader { agent: agent.clone(), path: "/x", cwd: cwd.clone(), env: env.clone() }, deeds: [.Start { program: chord.host.Program { argv: ["/x"], env: [], cwd: cwd.clone() }, most: 9 }] } }
+    fn hear(mut reader: chord.limits.Reader, what: chord.limits.Heard, _now: u64) -> Vec<chord.limits.Deed> {
+        if what is .Gone { .. } {
+            reader.stage = .Over
+            return []
+        }
+        if what is .Lines { lines } { reader.found = .Some(chord.budgets.not_read(reader.agent, lines[0])) }
+        if reader.stage == .Closing { return [] }
+        reader.stage = .Closing
+        [.Stop]
+    }
+}
+
+/// The readers' programs that were started, and those asked to end.
+priv fn Rig.readers(mut r: Rig) -> (Vec<u64>, Vec<u64>) {
+    let all = std.mem.replace(mut r.s.to_agents, [])
+    ([proc for each in all if each is .Collect { proc, .. }], [proc for each in all if each is .Stop { proc }])
+}
+
+test "limits of a client's: each session has its own readers, whose words reach the one that asked, and chord is not over before they are gone" {
+    provide { OneLine } {
+        let (r, a, b) = two_working()
+        for (ask, launch) in [(1u64, a), (2, b)] { let _ = r.crew_calls(ask, launch, .GetBudgets { agents: .Some(["codex"]) }) }
+        let _ = r.readers()
+        r.s.turn_limits(NOW)
+        let begun = r.readers().0
+        assert begun.len() == 2 && index_of(begun[0]) == .Some(0) && index_of(begun[1]) == .Some(1)
+        // An answer waits at most ten seconds, and only the loop's own clock knows of it.
+        assert r.s.next_wake(NOW) == .Some(10_000) && r.s.wake(NOW).is_none()
+        r.s.take([.Lines { proc: begun[1], lines: ["the second's"] }], NOW)
+        r.s.turn_limits(NOW)
+        assert r.served() == "" && r.readers().1 == [begun[1]]
+        r.s.take([.Gone { proc: begun[1], exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+        r.s.turn_limits(NOW)
+        let said = r.served()
+        assert said.starts_with("2 ") && said.contains("the second's") && r.readers().1.is_empty()
+        // On the way out the other one's is ended too, and nobody is answered from it.
+        r.s.leave(false, NOW)
+        r.s.turn_limits(NOW)
+        assert r.readers().1.contains(begun[0])
+        for proc in [1u64, 2] { r.s.take([.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW) }
+        for ask in [1u64, 2] { r.s.take([.Withdrawn { ask }], NOW) }
+        r.s.turn_limits(NOW)
+        assert !r.s.is_over()
+        r.s.take([.Gone { proc: begun[0], exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+        r.s.turn_limits(NOW)
+        assert r.s.is_over()
+    }
+}

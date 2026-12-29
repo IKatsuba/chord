@@ -1,0 +1,72 @@
+namespace chord.host
+
+test "leave: the first signal survives interrupted reads, terminal loss and a failed flush" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits { all: 1500 * MS, raise: 10 * MS }) }
+            assert first(link) == .Up
+            link.ask(.Terminal { modes: Termios { iflag: 41 } })
+            link.ask(.Leave { why: .Loss })
+            until_done(link)
+            Endings.raise(0 - std.os.EINTR)
+            Endings.raise(2)
+            Endings.raise(1)
+            Endings.raise(15)
+            link.ask(.Flushed { has_failed: true })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let actions: Vec<str> = []
+        for (action, _) in Endings.acts() { actions.push(action.clone()) }
+        assert actions == ["die 2", "exit 130"]
+        assert Faults.account().open.is_empty()
+    }
+}
+
+test "leave: no terminal to restore when main stalls after a signal before Up" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        Endings.raise(1)
+        scope {
+            let t = fork { serve(link, -1, Limits { all: 300 * MS, raise: 10 * MS }) }
+            assert link.next() == [.Up, .Leaving]
+            // Main still holds its batch. Neither a late request nor a second signal can restart it.
+            link.ask(.Start { proc: 1, program: sh("echo unexpected") })
+            Endings.raise(15)
+            std.tasks.Task.join_ok(move t)
+            link.handled()
+        }
+        Link.close(move link)
+        let actions: Vec<str> = []
+        for (action, _) in Endings.acts() { actions.push(action.clone()) }
+        assert actions == ["die 1", "exit 129"]
+        assert Faults.account().pids.is_empty()
+        assert Faults.account().open.is_empty()
+    }
+}
+
+test "leave: the signal wakes main even while the first batch is held and no agent has run" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let notice: Vec<FromIo> = []
+        let known = false
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            // Waiting for Up synchronizes with the sender. No timed guess
+            // about an agent reading stdin or the thread reading stdout.
+            assert link.next() == [.Up]
+            Endings.raise(15)
+            link.wake()
+            notice = link.next_within(.Some(1000))
+            known = link.leaves()
+            link.handled()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert known && notice == [.Leaving]
+        assert [action.clone() for (action, _) in Endings.acts()] == ["die 15", "exit 143"]
+        assert Faults.account().pids.is_empty() && Faults.account().open.is_empty()
+    }
+}

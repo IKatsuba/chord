@@ -1,0 +1,182 @@
+/// The commands that agents have run beside their turns: chord's monitors, on the thread of the agents, as commands of another kind. The lines of its
+/// stdout go to main in batches, its stderr is read and dropped. One is over with its shell; what that left in its group is ended with it.
+namespace chord.host
+
+/// How much of a line without an end is kept: no less than is a flood once it ends. Of the rest its characters are counted.
+const LINE_KEPT: u64 = chord.background.FLOOD_BYTES
+
+/// Why chord ends one: `Told` has the end that its agent hears of.
+@derive(Eq)
+enum Cause { Told { end: chord.background.MonitorEnd }, Silent }
+
+struct Watch {
+    timeout_ms: u64
+    /// When its time is up.
+    until: u64
+    decoder: Decoder = Decoder {}
+    /// The line that has no end yet: its start, all its bytes, the characters behind the start, and whether a CR is its last.
+    part: str = ""
+    size: u64 = 0
+    more: u64 = 0
+    is_cr: bool = false
+    flood: chord.monitors.Flood = chord.monitors.Flood.new()
+    batch: chord.monitors.Event = chord.monitors.Event {}
+    /// When the batch goes; 0 without one.
+    goes_at: u64 = 0
+    cause: Option<Cause> = .None
+    /// How its shell ended by itself, while what that left is ended. No time and no flood changes it any more.
+    exit: Option<chord.background.MonitorEnd> = .None
+}
+
+fn Io.watch(mut io: Io, proc: u64, program: Program, timeout_ms: u64) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    let shell = name_in(program)
+    let is_there = if io.left_at != 0 { false } else { (try file_of(program)).is_ok() && is_dir(program.cwd) }
+    if !is_there {
+        io.news.push(.Refused { proc, why: "$shell did not start" })
+        return
+    }
+    let child = io.launch(program, false) catch {
+        std.os.Errno { code } => {
+            io.news.append_move(unwatched(proc, shell, code, false))
+            return
+        },
+    }
+    // Behind a gate it is not known yet.
+    if child.gate < 0 { io.news.push(.Watching { proc }) }
+    io.follow(proc, child, shell, .None)
+    let last = io.commands.len() - 1
+    io.commands[last].watch.push(Watch { timeout_ms, until: std.perf.now_ns() + timeout_ms * MS })
+}
+
+/// What is told of one whose shell did not start. `is_silent`: chord has had it end meanwhile, without a word.
+fn unwatched(proc: u64, shell: str, code: i32, is_silent: bool) -> Vec<FromIo> {
+    if code == std.os.EAGAIN || code == std.os.ENOMEM || code == std.os.EMFILE || code == std.os.ENFILE || code == ETIMEDOUT { return [.Refused { proc, why: "$shell did not start" }] }
+    // The shell is there and is none: in the Dart app it has begun then, and ends with what that means.
+    let end: Option<chord.background.MonitorEnd> = if is_silent { .None } else { .Some(.Exited { code: if code == std.os.ENOENT { 127 } else { 126 } }) }
+    [.Watching { proc }, .Unwatched { proc, end, rest: chord.monitors.Event {} }]
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let read = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    if read.ok() is .Some(st) { st.kind == .Dir } else { false }
+}
+
+/// The first cause counts. Once its shell has ended by itself only a silent one takes the place of that end.
+fn Command.unwatch(mut c: Command, cause: Cause) {
+    if c.s.is_told || c.watch[0].cause.is_some() || c.watch[0].exit.is_some() && cause != .Silent { return }
+    c.watch[0].cause = .Some(cause.clone())
+    c.begin_end()
+}
+
+/// SIGTERM to the group, from now on.
+priv fn Command.begin_end(mut c: Command) {
+    if c.s.stage != .Running { return }
+    c.s.stage = .Ended
+    c.s.due = std.perf.now_ns()
+}
+
+/// Takes in what came of its stdout. No bytes are the end of it.
+fn Watch.hear(mut w: Watch, bytes: [u8], now: u64) {
+    let text = if bytes.len() == 0 { w.decoder.rest() } else { w.decoder.add(bytes) }
+    let from: u64 = 0
+    while w.cause.is_none() {
+        let at = text.find_from("\n", from) catch { NotFound { .. } => break }
+        w.grow(text[from..at])
+        w.end_line(w.is_cr, now)
+        from = at + 1
+    }
+    // What came after chord had it end is dropped.
+    if w.cause.is_some() { return }
+    w.grow(text[from..])
+    if bytes.len() == 0 && w.size > 0 { w.end_line(false, now) }
+}
+
+priv fn Watch.grow(mut w: Watch, piece: str) {
+    if piece.is_empty() { return }
+    w.size += piece.len()
+    w.is_cr = piece.ends_with("\r")
+    let end = piece.floor_char_boundary(std.num.min(piece.len(), LINE_KEPT.saturating_sub(w.part.len())))
+    // Nothing goes to the start again once something was left out.
+    if w.more > 0 { end = 0 }
+    w.part.push(piece[..end])
+    if end < piece.len() { w.more += chord.monitors.chars_in(cells.stripped(piece[end..].clone())) }
+}
+
+/// `is_cut`: a CR stands before its LF, and is no part of it.
+priv fn Watch.end_line(mut w: Watch, is_cut: bool, now: u64) {
+    let raw = std.mem.replace(mut w.part, "")
+    if is_cut { if w.more > 0 { w.more -= 1 } else { raw = raw[..raw.len() - 1].clone() } }
+    let size = w.size - (if is_cut { 1 } else { 0 })
+    w.batch.add([chord.monitors.line(raw, w.more)])
+    w.size = 0
+    w.more = 0
+    w.is_cr = false
+    if w.exit.is_none() { if w.flood.add(now / MS, size + 1) is .Some(by) { w.cause = .Some(.Told { end: .Flooded { by } }) } }
+    if w.goes_at == 0 { w.goes_at = now + chord.monitors.BATCH_MS * MS }
+}
+
+/// Reads what waits on its stdout, up to 64 KB; false when nothing did.
+fn Command.read_lines(mut c: Command, mut eyes: Eyes) -> bool needs { Kernel, std.sys.Poll } {
+    if c.s.child.stdout < 0 { return false }
+    let bytes = std.bytes.Bytes.new()
+    let n = Kernel.read(c.s.child.stdout, mut bytes) catch { std.os.Errno { .. } => .Some(0u64) }
+    let .Some(came) = n else { return false }
+    let was_free = c.watch[0].cause.is_none()
+    c.watch[0].hear(bytes.view_of(), std.perf.now_ns())
+    if was_free && c.watch[0].cause.is_some() { c.begin_end() }
+    if came == 0 { c.s.shut_stdout(mut eyes) }
+    true
+}
+
+/// What is due of it, and once that it is over.
+fn Command.tell_watch(mut c: Command, mut news: Vec<FromIo>, now: u64, mut eyes: Eyes) needs { Kernel, std.sys.Poll } {
+    if c.s.is_told { return }
+    if c.watch[0].cause.is_none() && c.watch[0].exit.is_none() {
+        if c.s.has_exited() {
+            c.watch[0].exit = .Some(c.shell_end())
+            c.begin_end()
+        } else if now >= c.watch[0].until { c.unwatch(.Told { end: .TimedOut { ms: c.watch[0].timeout_ms } }) }
+    }
+    if c.watch[0].goes_at != 0 && now >= c.watch[0].goes_at && c.watch[0].cause.is_none() { news.push(.Batch { proc: c.s.proc, event: c.watch[0].take() }) }
+    if !(c.s.has_exited() && c.is_alone()) {
+        if c.s.stage != .Killed || now < c.s.killed_at + GIVEN_UP { return }
+        c.s.has_failed = true
+    }
+    // What the group wrote is in the pipe, which on macOS holds 64 KB at most: one read takes all of that. One that left the group may hold it for ever, or
+    // write without end: it is not waited for, and the end comes after so many reads whatever it does. What it writes later is lost.
+    for _ in 0..16 { if !c.read_lines(mut eyes) { break } }
+    if c.s.child.stdout >= 0 { c.watch[0].hear([], now) }
+    let end: Option<chord.background.MonitorEnd> = match c.watch[0].cause.clone() {
+        .Some(.Silent) => .None,
+        .Some(.Told { end }) => .Some(end.clone()),
+        .None => c.watch[0].exit.clone(),
+    }
+    news.push(.Unwatched { proc: c.s.proc, rest: if end.is_some() { c.watch[0].take() } else { chord.monitors.Event {} }, end })
+    c.s.is_told = true
+    c.s.ask_at = now
+}
+
+priv fn Watch.take(mut w: Watch) -> chord.monitors.Event {
+    w.goes_at = 0
+    std.mem.replace(mut w.batch, chord.monitors.Event {})
+}
+
+/// An end that cannot be read is told as 1.
+priv fn Command.shell_end(c: Command) -> chord.background.MonitorEnd needs { Kernel } {
+    match (try Kernel.exited(c.s.child.pid)).ok() {
+        .Some(.Some(.Code { code })) => .Exited { code: code.to_i64() },
+        .Some(.Some(.Signal { number })) => .Killed { signal: chord.session.signal_name(number) },
+        _ => .Exited { code: 1 },
+    }
+}
+
+/// When it wants to be looked at next, if that is before `at`.
+fn Command.next_of_watch(c: Command, at: u64, now: u64) -> u64 {
+    let next = at
+    if c.watch[0].cause.is_none() {
+        if c.watch[0].goes_at != 0 { next = std.num.min(next, c.watch[0].goes_at) }
+        if c.watch[0].exit.is_none() { next = std.num.min(next, c.watch[0].until) }
+    }
+    if c.s.has_exited() { next = std.num.min(next, now + GROUP_TURN) }
+    next
+}

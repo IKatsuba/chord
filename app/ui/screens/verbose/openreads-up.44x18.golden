@@ -1,0 +1,38 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      row 2 of 4
+      row 3 of 4
+      row 4 of 4
+
+ ⏺ Read(5.txt)
+   ⎿  row 1 of 5
+      row 2 of 5
+      row 3 of 5
+      row 4 of 5
+      row 5 of 5
+
+ ⏺ Read(gone.txt)
+ ── ↓ 12 lines below ──────────────────────
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:6-16 - - dim
+1:6-16 - - dim
+2:6-16 - - dim
+4:1-2 #4eba65
+4:3-7 - - bold
+5:3-16 - - dim
+6:6-16 - - dim
+7:6-16 - - dim
+8:6-16 - - dim
+9:6-16 - - dim
+11:1-2 #ff6b80
+11:3-7 - - bold
+12:1-43 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

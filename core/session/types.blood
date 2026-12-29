@@ -1,0 +1,409 @@
+// What goes into a session and what comes out of it.
+namespace chord.session
+
+/// Monotonic milliseconds, for what is timed, and epoch milliseconds, for dates.
+@derive(Copy, Eq, Show)
+pub struct Now { pub ms: u64, pub wall: u64 }
+
+/// How the agent's process ended; or that it did not, by all that chord did.
+@derive(Copy, Eq, Show)
+pub enum Exit { Code { code: i32 }, Signal { number: i32 }, Unknown, Stuck { pid: i32 } }
+
+/// The end of the agent's stderr: its trimmed tail, its last lines that hold something, how many came before.
+@derive(Eq, Show)
+pub struct Words { pub tail: str = "", pub lines: Vec<str> = [], pub before: u64 = 0 }
+
+/// How the agent is started, and the model, effort and mode it is then put on. `cwd` is as the system has it, not as `chord.json`
+/// holds a text. `pinned` is the package and version chord itself chose for npx or uvx to run, "" where it did not.
+pub struct Spec { pub agent: str, pub command: chord.settings.Command, pub env: Vec<str> = [], pub cwd: str, pub model: Option<Starting> = .None, pub effort: Option<Starting> = .None, pub mode: Option<Starting> = .None, pub pinned: str = "", pub resume: Option<Resume> = .None, pub fork: Option<Fork> = .None, pub who: Who = .Person, pub brought: Brought = Brought {}, pub beside: Option<Beside> = .None, pub notices_beside: Option<bool> = .None }
+
+/// Whether the client of `chord acp` takes notices, none without one. An agent beside a session of the client's has it in `notices_beside`: a tool is what opened
+/// it, and what it does the client hears all the same.
+fn Spec.for_client(s: Spec) -> Option<bool> { if s.who is .Client { takes_notices } { .Some(takes_notices) } else { s.notices_beside } }
+
+/// Of an agent that is not main: what its record's first line says of it. `id` is chord's own for it, none for a fork, and `parent` the agent's
+/// id of main's session, where that is there as the record begins. A task has `task` for its id, and for its parent the session it works for.
+/// The lead of a team's run has the `team`, by the name of its file, and a member its lead's session for its parent.
+pub struct Beside { pub name: str, pub id: Option<str> = .None, pub parent: Option<str> = .None, pub task: Option<str> = .None, pub team: Option<str> = .None }
+
+/// What a client of `chord acp` sends with a session, each in JSON: MCP servers, and config options that a new session is to start on, which go
+/// before chord's own. `barred` where the agent is to have no server: by `--no-mcp-servers`, by the settings file of this path, or, with "",
+/// by what chord knows of the agent.
+pub struct Brought { pub servers: Vec<str> = [], pub barred: Option<str> = .None, pub entries: Vec<str> = [] }
+
+/// Who is there. With nobody the session answers what the agent asks itself, tells of each update, keeps no record and
+/// takes a `@` in a prompt for a letter like any other. `allows` is said by a flag of the person's alone. A client of `chord acp` is told of each
+/// update and of what else it has to know, in `News.Up`, and answers what the agent asks; `takes_notices` is what it said of itself.
+@derive(Copy, Eq)
+pub enum Who { Person, Nobody { allows: bool }, Client { takes_notices: bool } }
+
+/// The session to open again, by the agent's id, and the file of its record, where chord has one. `was` is what the record says of it.
+/// With `is_loaded` a client is to be told its past, in `Up.Past`.
+pub struct Resume { pub id: str, pub record: Option<str> = .None, pub was: Option<chord.record.Earlier> = .None, pub is_loaded: bool = false }
+
+/// The session that a new one goes on from, by the agent's id for it, and what its agent is called here: `main`, or the name of a fork.
+pub struct Fork { pub id: str, pub from: str }
+
+/// `from` is where it was set, as a refusal says it: "set by --permission-mode". Without one that `is_required` the session does not start.
+pub struct Starting { pub id: str, pub from: str, pub is_required: bool = false }
+
+/// A mode or a model in the agent's words.
+pub struct Mode { pub id: str, pub name: str }
+
+/// The models an agent lists, and the one the session is on by its id, which need not be among them.
+pub struct Models { pub available: Vec<Mode>, pub current: Option<str> }
+
+/// The efforts of the model the session is on, the option that sets them, and the one it is at.
+pub struct Efforts { pub option: str, pub available: Vec<Choice>, pub current: str }
+
+/// A value an option can have.
+pub struct Choice { pub value: str, pub name: str }
+
+/// An option with values to choose from, in groups or not. `category` is "" where the agent gave none.
+pub struct Setting { pub id: str, pub name: str, pub category: str, pub value: str, pub choices: Vec<Choice> }
+
+/// Whether it is the mode or the model, which are not set as the other options are.
+pub fn Setting.is_main(s: Setting) -> bool { s.category == "mode" || s.category == "model" || s.id == "mode" || s.id == "model" }
+
+/// The agent's name for a value, or the value.
+pub fn Setting.name_of(s: Setting, value: str) -> str {
+    for each in s.choices { if each.value == value { return each.name.clone() } }
+    value.clone()
+}
+
+/// An image of a prompt, `kind` its MIME type. `id` is the window's number of it, by which it finds its place in a draft again.
+@derive(Eq, Show)
+pub struct Image { pub kind: str, pub data: str, pub id: u64 = 0 }
+
+/// What a client sends beside a prompt's text. A resource and a link are blocks in JSON, as they came.
+@derive(Eq, Show)
+pub struct Parts { pub images: Vec<Image> = [], pub resources: Vec<str> = [], pub links: Vec<str> = [] }
+
+/// `from` is who sent it, none for the person. `turn` is the id its turn is to have, "" for the session's next. With a `mark` its sender hears, in
+/// `News.Went`, where it went. `team` is what a lead or a member is told of its team ahead of its first. `meant` is what the agent gets of a command of the
+/// person's, which is drawn and given back as `text`; "" where that goes itself.
+pub struct Prompt { pub text: str, pub from: Option<chord.transcript.Sender> = .None, pub parts: Parts = Parts {}, pub turn: str = "", pub mark: u64 = 0, pub team: Option<chord.record.TeamPart> = .None, pub meant: str = "" }
+
+/// Who sent it, in JSON, "" for the person.
+fn Prompt.sender(p: Prompt) -> str { if p.from is .Some(sender) { sender.json() } else { "" } }
+
+/// Whether it has lines of a monitor's that runs on.
+fn Prompt.is_event(p: Prompt) -> bool { if p.from is .Some(sender) { if sender.monitor is .Some(its) { its.end.is_none() } else { false } } else { false } }
+
+/// The prompt as the record and all who ask later have it.
+fn Prompt.kept(p: Prompt) -> str { if p.from is .Some(sender) { sender.wrap(p.text) } else { p.own() } }
+
+/// The person's words as they go.
+priv fn Prompt.own(p: Prompt) -> str { if p.meant.is_empty() { p.text.clone() } else { p.meant.clone() } }
+
+/// The files that a prompt of the person's names: a command names none.
+fn Prompt.named(p: Prompt) -> Vec<str> { if p.from.is_none() && p.meant.is_empty() { chord.mentions.within(p.text) } else { [] } }
+
+/// What the agent is sent of it: no word in it ends the frame it stands in.
+fn Prompt.sent(p: Prompt) -> str { if p.from is .Some(sender) { sender.framed(p.text) } else { p.own() } }
+
+pub enum Event {
+    /// A line of the agent's, without the blanks around it; never empty.
+    Said { line: str }
+    /// The connection is over; the process may still live.
+    Shut { words: Words }
+    /// The process is gone. Without a `Shut` before it, it is that too.
+    Exited { exit: Exit, words: Words }
+    /// It never started.
+    Refused { why: str }
+    Want { want: Want }
+    /// The time `due` gave has come.
+    Clock
+    /// A piece of the person's command's output, or of its stderr.
+    Printed { is_error: bool, text: str }
+    /// It is over; `error` is why it never ran.
+    Ran { code: Option<i32>, is_stopped: bool, error: Option<str> = .None }
+    /// Which of the files that `Find` named are there.
+    Found { search: u64, names: Vec<str> }
+    /// What its record says of the past, or why it cannot be read.
+    Recalled { past: chord.record.Past }
+    NotRecalled { why: str }
+    /// Something of its record could not be written.
+    NotKept { why: str }
+    /// Of a monitor, by the number that `Watch` had: its shell runs, or did not start and why; lines of its; and that it is over, as `Session.unwatched` has it.
+    Watching { run: u64 }
+    NotWatched { run: u64, why: str }
+    Batch { run: u64, event: chord.monitors.Event }
+    Unwatched { run: u64, end: Option<chord.background.MonitorEnd>, rest: chord.monitors.Event }
+}
+
+/// What the person, a flag or the client of `chord acp` wants.
+pub enum Want {
+    Open
+    Send { prompt: Prompt }
+    /// What another agent sent by `send_message`: it goes into the turn that runs, where the agent takes that, else as `Send`.
+    Tell { prompt: Prompt }
+    /// Takes one prompt back, queued or running.
+    CancelPrompt { turn: str }
+    Interrupt
+    /// The same just before `.Close`: nothing that waits is sent any more.
+    StopToClose
+    /// The work of a subagent alone, by its id.
+    StopSubagent { id: str }
+    /// The oldest prompt queued goes into the turn that runs.
+    Steer
+    /// The same of the one with this turn. `Session.is_on_its_way` says whether it goes.
+    SteerPrompt { turn: str }
+    /// To a permission. None is Esc: the session picks the option.
+    Answer { wait: u64, option: Option<str> }
+    /// A question of chord's own, asked while a turn runs and else not at all; and nobody wants to know any more.
+    AskOwn { title: str, save: Save }
+    DropOwn { asked: str }
+    /// The person's word on a form or a link, and on a plan.
+    AnswerInput { wait: u64, reply: Reply }
+    AnswerPlan { wait: u64, answer: chord.acp.PlanAnswer }
+    /// The client's answer to a form or a link, in JSON.
+    FillIn { wait: u64, answer: str }
+    /// Each of these waits for the ones before it, one after another, and for the start. With an `ask` its end is told in `Up.Set`.
+    SetOption { id: str, value: str, ask: u64 = 0 }
+    SetMode { id: str, ask: u64 = 0 }
+    SetModel { id: str, ask: u64 = 0 }
+    /// `command` is what the note of it stands under, without its slash.
+    Choose { pick: Pick, command: str }
+    /// An effort by its id, looked up when its turn comes.
+    SetEffort { value: str, command: str }
+    ToggleFast
+    /// `title` is as it was typed, "" for none.
+    Rename { title: str }
+    /// A title from a client, of one line and not empty. Its end is told in `Up.Titled`, and nothing is said of it else.
+    Retitle { title: str, ask: u64 }
+    /// A command for a shell. Only the person's own Enter on a draft in bash mode may ask for one.
+    Run { command: str }
+    StopRun
+    /// The person opened an agent beside this one with `command`, `/new …` without its slash, and closed the one of this `id`, which is chord's own
+    /// for it: both for the record, and the first for the transcript too.
+    NoteOpened { command: str, id: str, name: str, agent: str }
+    NoteClosed { id: str }
+    /// The person had a team begin a job with `command`, `/team run …` without its slash. `call` is that as `run_team` would have it, and `note` what
+    /// the agent hears of it ahead of the person's next prompt.
+    NoteRan { command: str, call: chord.transcript.Served, note: str }
+    /// chord's own server answered a call of the agent's: for the record, and for the row of that call.
+    NoteServed { call: chord.transcript.Served }
+    /// What comes later of something that runs from here is to go into this record, whatever becomes of the session: it is kept from now on, also if no prompt is ever sent.
+    Bind
+    /// Something has come of the task `id`, which this session started.
+    HearTask { id: str, told: OfTask }
+    /// The agent asks for a monitor that nothing speaks against. What becomes of it comes with this mark, in `News.MonitorStarted` or `News.MonitorRefused`.
+    Monitor { asked: chord.monitors.Asked, mark: u64 }
+    /// Ends the monitor of this id, where `Session.no_stop` has nothing against it. Of the person's stop the agent is told, of its own not.
+    StopMonitor { id: str, is_person: bool }
+    /// Another session takes its place. Its queue comes back, and its agent may still say what the running turn cost.
+    Leave
+    Close
+}
+
+/// What the world has to do about it, in order.
+pub enum Act {
+    /// Reads the record at this path, which the session goes on with: before `Start`. And nobody wants to know any more.
+    Recall { path: str }
+    StopRecall
+    Start { spec: Spec }
+    /// For the agent's stdin, its newline too.
+    Write { line: str }
+    /// Ends stdin, and then the process where it does not end by itself.
+    Stop
+    /// Starts the person's command in the session's folder, and stops it.
+    Run { command: str }
+    StopRun
+    /// Starts a monitor's command in the folder of the window; and ends it, with all it started. Only what `is_told` comes back with an end.
+    Watch { run: u64, command: str, timeout_ms: u64 }
+    StopWatch { run: u64, is_told: bool }
+    /// Looks which of these files are in the session's folder, for a prompt that names them; and nobody wants to know any more.
+    Find { search: u64, names: Vec<str> }
+    StopFind { search: u64 }
+    /// Lines for the end of the session's record, which begins with the first of them.
+    Keep { text: str }
+    Tell { news: News }
+}
+
+/// What somebody may have to do something about. The state it tells of holds already.
+pub enum News {
+    Ready
+    /// `sign_in` is there where the agent refused for want of one. `said` is the reason alone, without what of the start it kept from being.
+    Failed { why: str, words: Option<Words>, way: str, sign_in: Option<chord.account.SignIn> = .None, said: str = "" }
+    /// It was ready, and the agent went.
+    Gone { words: Words }
+    /// A prompt of the person was sent or queued, which empties the box it came from; its turn has this id. Of one from an agent or from chord nothing is said.
+    Taken { turn: str }
+    NotTaken { prompt: Prompt }
+    /// Where the prompt with this mark is. One that is on its way into a turn is told of again.
+    Went { mark: u64, whither: Whither }
+    /// Out of the queue and back to the person, oldest first.
+    GivenBack { prompts: Vec<Queued> }
+    /// A prompt stays queued: the agent takes none into a turn, or would not have this one.
+    NotSteered { is_refused: bool }
+    Asked { wait: u64 }
+    /// What the session answered itself to a permission for this call.
+    Decided { is_allowed: bool, title: Option<str>, call: str }
+    /// A form was declined, as nobody is there to fill it in; once for each question of one that chord reads as questions, in its words.
+    Skipped { message: str }
+    /// An update as chord reads it, what it filled in too. `subagent` is the id of the one it is of, "" for the session itself.
+    Relayed { update: str, subagent: str, is_unasked: bool = false }
+    /// The person's answer to what the task of this id asks, by the number that the task's session has for it.
+    Passed { task: str, wait: u64, answer: Passed }
+    /// The person's answer to a question of chord's own. `way` is the id of the yes that it was, none for a no. One that went without an answer is only no longer among `waits`.
+    Picked { asked: str, way: Option<str> }
+    /// What became of the start of a monitor, for the call of this mark.
+    MonitorStarted { mark: u64, id: str, description: str, timeout_ms: u64 }
+    MonitorRefused { mark: u64, why: str }
+    /// It is not on a value it was to start on: "start in plan mode: …".
+    NotStarted { why: str }
+    TurnOver { turn: str, end: End, tokens: Option<Vec<(Tokens, chord.json.Number)>> = .None }
+    /// What a change goes through and comes to, as the transcript has it; or, with no entry, that it came too soon.
+    Noted { text: str, has_failed: bool }
+    /// Only where a client is there.
+    Up { up: Up }
+    Closed
+}
+
+/// What the server of `chord acp` has to know of a session, beside the rest.
+pub enum Up {
+    /// Just ahead of `Ready`, of a session that the client opened again: its whole past where it is loaded, and the agents that were open beside it.
+    Past { told: Vec<chord.record.Told>, left: Vec<chord.transcript.Left> }
+    /// A prompt goes to the agent as its turn begins, or went `into` one that ran. `from` is who sent it, in JSON, or "".
+    Prompted { turn: str, text: str, is_into: bool, from: str }
+    /// The agent began this turn itself.
+    ByAgent { turn: str }
+    /// The turn that runs was cancelled; its end is still to come.
+    Cancelled { turn: str }
+    /// A request that `Asked` told of waits no more, and not because it was answered or the session ends.
+    Settled { wait: u64 }
+    /// The agent says that a link it asked for has been followed; its params in JSON.
+    Followed { params: str }
+    /// After each change of its monitors: all that run and all that ended since it came up, each in JSON.
+    Watched { running: Vec<str>, ended: Vec<str> }
+    /// What nobody asked for and somebody should read.
+    Warned { why: str }
+    /// A change is over; with a fault it was refused, in the agent's own words where they are its.
+    Set { ask: u64, fault: Option<chord.acp.Fault> }
+    /// The title that the session has now, or why it is as it was. Neither where the session was closed first.
+    Titled { ask: u64, title: Option<str>, fault: Option<chord.acp.Fault> }
+}
+
+pub enum End { Stopped { reason: str }, Failed { failure: chord.transcript.Failure } }
+
+pub enum Phase { New, Opening, Ready, Gone { words: Words }, Failed { why: str, words: Words }, Closing, Closed }
+
+/// `held` are the turns of the person's commands that go with it, and `context` is what the agent is told of them.
+pub struct Queued { pub turn: str, pub prompt: Prompt, pub stand: Stand = .Next, held: Vec<str> = [], context: str = "" }
+
+/// `Turn`: it began one. `OnItsWay` into the turn that runs, which comes to `Into` or, where it was too late or the agent would not have it, to
+/// `Queue`.
+@derive(Copy, Eq, Show)
+pub enum Whither { Turn, Queue, OnItsWay, Into }
+
+/// What a prompt in the queue waits for.
+@derive(Copy, Eq, Show)
+pub enum Stand {
+    /// The end of the turn.
+    Next
+    /// The person's answer to what the agent asked between turns.
+    AfterAnswer
+    /// It is on its way into the turn that runs, and cannot be taken back. Its row does not say so.
+    Taken
+    /// It is to go into that turn, once the person has answered or the calls that ran are over.
+    Held { is_for_answer: bool }
+    /// The agent has it, and has taken a while over it.
+    Into
+    /// A message of another agent's on its way into the turn: no row tells of it.
+    Unseen
+}
+
+/// Whether it still waits as it was sent: not on its way into a turn.
+fn Queued.is_waiting(q: Queued) -> bool { q.stand is .Next | .AfterAnswer }
+
+/// Whether it is the person's to take back.
+pub fn Queued.is_mine(q: Queued) -> bool { q.prompt.from.is_none() && !(q.stand is .Taken | .Into) }
+
+/// Whether it can go into the turn that runs.
+pub fn Queued.can_steer(q: Queued) -> bool { q.prompt.from.is_none() && q.stand is .Next }
+
+/// A request of the agent's that waits for the person. Its `id` is never used again in the session.
+pub struct Wait {
+    pub id: u64
+    /// The session that asks: ours, or a subagent's.
+    pub from: str
+    /// The call that a permission is about, as far as the agent said it soundly.
+    pub call: chord.transcript.ToolCall
+    pub options: Vec<chord.transcript.Choice>
+    /// The agent's own safety review of what it asks.
+    pub review: Option<chord.transcript.Review>
+    /// When the agent will give up on an answer, in epoch milliseconds. chord has no clock for it.
+    pub deadline_at: Option<f64>
+    pub since: Now
+    pub place: Place
+    /// False where the Dart app draws no box for it.
+    pub is_shown: bool
+    /// The params of the request in JSON, where a client is there; else "".
+    pub params: str = ""
+    pub of: Asking = .Permission
+    /// Whether it was told already that nobody answers it, though the agent has yet to hear so.
+    is_settled: bool = false
+    /// `Peer`'s number for the request; that of its own session's wait, where a task asks.
+    ask: u64
+    /// The id of the task that asks, "" for the session itself.
+    pub task: str = ""
+    /// chord asks this itself, and the agent has no part in it.
+    pub save: Option<Save> = .None
+}
+
+/// A question of chord's own in the box of a permission. `ways` are its yeses; `escape` is what a no does, whose id is `no`, and `asked` ties the
+/// question to the row of its call.
+@derive(Eq, Show)
+pub struct Save { pub question: str, pub ways: Vec<Way>, pub no: str = "no", pub escape: str, pub asked: str, pub detail: str = "" }
+
+/// A yes to it. `file` is where it saves, as it is shown, where the name does not say so.
+@derive(Eq, Show)
+pub struct Way { pub id: str, pub name: str, pub kind: str = "allow_once", pub file: Option<str> = .None }
+
+pub fn Save.file_of(s: Save, id: str) -> Option<str> {
+    for each in s.ways { if each.id == id { return each.file.clone() } }
+    .None
+}
+
+/// What a request is for. `Form` is a form or a link that goes to a client as it is, `Input` one that the person is asked.
+pub enum Asking { Permission, Form, Input { input: chord.transcript.Input }, Plan { plan: chord.acp.Plan } }
+
+pub fn Wait.is_permission(w: Wait) -> bool { w.of is .Permission }
+
+/// Whether one key of the person's allows something, takes a plan or opens a link. A form has more to it.
+pub fn Wait.is_guarded(w: Wait) -> bool { match w.of { .Permission | .Plan { .. } => true, .Input { input } => input.kind is .Link { .. }, .Form => false } }
+
+/// The person's answer to a form or a link. An accepted form has its content, a link none.
+@derive(Eq, Show)
+pub enum Reply { Accept { content: Option<chord.forms.Content> }, Decline, Cancel }
+
+/// As ACP has it.
+pub fn Reply.of(answer: std.json.DocNode) -> Reply {
+    match text_of(answer, "action") ?? "" {
+        "accept" => .Accept { content: if answer.get("content") is .Some(its) { if its.is_object() { .Some(chord.forms.Content.of(its)) } else { .None } } else { .None } },
+        "decline" => .Decline,
+        _ => .Cancel,
+    }
+}
+
+fn Reply.json(r: Reply) -> str {
+    match r {
+        .Accept { content } => "{\"action\":\"accept\"${if content is .Some(its) { ",\"content\":${its.json()}" } else { "" }}}",
+        .Decline => "{\"action\":\"decline\"}",
+        .Cancel => NO_FORM,
+    }
+}
+
+pub enum Place {
+    InTurn { turn: str }
+    /// No turn of chord's runs: it holds the queue. Its entry goes under `turn`.
+    Between { turn: str }
+    /// Asked before the session was ready: nobody sees it and it holds nothing.
+    Unheard
+    /// It goes to the client, and the session does not wait for it.
+    Aside
+}
+
+/// Whether what the person sent waits for the answer to a request there.
+fn Place.holds(p: Place) -> bool { p is .InTurn { .. } | .Between { .. } }

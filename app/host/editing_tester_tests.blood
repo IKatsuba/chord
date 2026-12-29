@@ -1,0 +1,40 @@
+namespace chord.host
+
+test "editing: replacing the file and leaving backups cannot change another open draft" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-editing-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let tmp = "$root/with spaces '界'"
+        std.sys.Fs.make_dir_all(tmp)?
+        let env = Environment.of(["TMPDIR=$tmp", "VISUAL=  stand --flag 'two words'  ", "EDITOR=unused", "SHELL= /bin/sh "])
+        let first = Editing.open(env, root, "one")?
+        let other = Editing.open(env, root, "chord-prompt-!?.--- notes")?
+        let path = first.program.argv[4].clone()
+        assert first.program.cwd == root && first.program.argv[..4] == ["/bin/sh", "-c", "stand --flag 'two words' \"$$1\"", "editor"]
+        assert first.folder != other.folder && std.sys.Fs.list(tmp)?.len() == 2
+        std.sys.Fs.make_dir_all("${first.folder}/backup/nested")?
+        Disk.rename(path, "${first.folder}/backup/nested/old")?
+        std.os.symlink(other.folder, "${first.folder}/backup/link")?
+        let replacement = "x".repeat(65535)
+        replacement.push("👩‍💻é\r\n")
+        std.sys.write_text(path, "$replacement\r\n")?
+        assert Editing.back(move first, .Some(0), "")? == replacement
+        assert std.sys.Fs.list(tmp)?.len() == 1
+        assert Editing.back(move other, .Some(0), "")? == "chord-prompt-!?.--- notes"
+        assert std.sys.Fs.list(tmp)?.is_empty()
+    }
+}
+
+test "editing: a failed read reports the file and still removes its directory" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-editing-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let edit = Editing.open(Environment.of(["TMP=$root"]), root, "original")?
+        let file = edit.program.argv[4].clone()
+        let result = provide { Failing("take") } { try Editing.back(move edit, .Some(0), "") }
+        assert result is .Err(e) && e.why.contains("read failed") && e.why.contains(file)
+        assert std.sys.Fs.list(root)?.is_empty()
+    }
+}

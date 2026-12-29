@@ -1,0 +1,16 @@
+/// chord's website: one program for the terminal on a web page. The page brings it what is typed, the window's size, the time, the address and
+/// what was fetched, and carries out what it asks for. See `web.blood`.
+Package {
+    name: "site"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+        Dep { name: "chord_core", source: .Path { path: "../core" } },
+        Dep { name: "cells", source: .Path { path: "../cells" } },
+        Dep { name: "cellkit", source: .Path { path: "../cellkit" }, caps: [.Env], allow_ffi: true },
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true },
+    ]
+    ffi: Ffi { symbols: ["site_*"] }
+}

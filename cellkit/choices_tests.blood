@@ -1,0 +1,98 @@
+namespace cellkit
+
+/// The list as it looks in `width` cells, without its styles.
+priv fn seen(c: Choices, width: u64, labels: [str]) -> Vec<str> {
+    let g = terminal.new_grid(width, c.height())
+    c.paint(mut g, 0, 0, width, labels, ChoiceLook {})
+    let all = golden(g)
+    let text = all.split("--- styles")[0]
+    [line.clone() for line in text.lines()]
+}
+
+test "choices: one that counts below alone has its last row only while some are below" {
+    let c = Choices { counts_below_alone: true }
+    c.fit(6, 4)
+    let labels: Vec<str> = ["a", "b", "c", "d", "e", "f"]
+    let counts: Vec<str> = []
+    for _ in 0..6 {
+        let rows = seen(c, 20, labels)
+        assert rows.len() == 4
+        counts.push(rows[3].clone())
+        let _ = c.act(.Down)
+    }
+    assert dbg(counts) == ["    … +3 more", "    … +3 more", "    … +3 more", "    … +2 more", "    6. f", "❯   6. f"]
+}
+
+test "choices: the lit one moves and stops at the ends, and Enter and a number take one" {
+    let c = Choices { lit: 1 }
+    c.fit(3, 8)
+    assert seen(c, 20, ["one", "two", "three"]) == ["  1. one", "❯ 2. two", "  3. three"]
+    for _ in 0..3 { assert c.act(.Down).is_none() }
+    assert c.lit == 2 && c.act(.Lit) == .Some(2)
+    for _ in 0..3 { let _ = c.act(.Up) }
+    assert c.lit == 0 && c.act(.Lit) == .Some(0)
+    assert c.act(.Number(3)) == .Some(2) && c.lit == 0
+    assert !c.hears(.Number(4)) && c.act(.Number(4)).is_none()
+}
+
+test "choices: past the rows there are it scrolls by the least, and says how many are out of sight" {
+    let labels: Vec<str> = ["n$i" for i in 1u64..=12]
+    let c = Choices { lit: 5 }
+    c.fit(12, 5)
+    assert seen(c, 20, labels) == ["  ↑ 3.  n3", "    4.  n4", "    5.  n5", "❯ ↓ 6.  n6", "    … +8 more"]
+    let _ = c.act(.Up)
+    assert seen(c, 20, labels)[0] == "  ↑ 3.  n3" && seen(c, 20, labels)[2] == "❯   5.  n5"
+    for _ in 0..3 { let _ = c.act(.Up) }
+    assert seen(c, 20, labels)[0] == "❯ ↑ 2.  n2"
+    let _ = c.act(.Up)
+    assert seen(c, 20, labels)[0] == "❯   1.  n1"
+    for _ in 0..11 { let _ = c.act(.Down) }
+    assert seen(c, 20, labels) == ["  ↑ 9.  n9", "    10. n10", "    11. n11", "❯   12. n12", "    … +8 more"]
+    // One row is the lit choice's.
+    c.fit(12, 1)
+    assert seen(c, 20, labels) == ["❯ ↑ 12. n12"] && c.height() == 1
+    c.fit(12, 0)
+    assert c.height() == 0 && !c.hears(.Lit) && !c.hears(.Down)
+    c.fit(12, 20)
+    assert seen(c, 20, labels).len() == 12
+    c.fit(0, 5)
+    assert c.height() == 0 && c.act(.Lit).is_none()
+}
+
+test "choices: a label is one row, cut inside, over the style of its row" {
+    let c = Choices {}
+    c.fit(2, 4)
+    assert seen(c, 14, ["a long label\u{1B}[2m · end\u{1B}[22m", "two\nlines"]) == ["❯ 1. a l...end", "  2. two"]
+    let one = terminal.new_grid(14, 2)
+    c.paint(mut one, 0, 0, 14, [numbered(0, 2, "a long label · end"), numbered(1, 2, "two")], ChoiceLook { has_numbers: true })
+    assert golden(one).starts_with("❯ 1. a...· end\n  2. two\n")
+    let g = terminal.new_grid(14, 2)
+    c.paint(mut g, 0, 0, 14, ["a\u{1B}[2m · b\u{1B}[22m", "two"], ChoiceLook {})
+    assert golden(g).contains("0:0-6 - - bold\n0:7-10 - - bold+dim\n")
+}
+
+test "choices: a frame's list leaves the frame its seven rows, and one more to say that there is more" {
+    // The limit is a fourth of the window: 40, 24, 20, 14 and 12 rows of one, less what the prompt takes.
+    for (limit, room, count, rows) in [(10u64, 33u64, 30u64, 10u64), (6, 17, 30, 6), (5, 13, 30, 5), (5, 13, 5, 5), (5, 12, 5, 5), (5, 12, 6, 4), (3, 9, 2, 2), (3, 9, 3, 1), (3, 8, 1, 1), (3, 8, 2, 0), (3, 7, 1, 0), (3, 0, 4, 0), (3, 20, 0, 3)] {
+        assert framed_rows(limit, room, count) == rows
+    }
+}
+
+test "choices: what is cut ends in a part, never in the gap before the next" {
+    // A line, a blank row, a list of four, a blank row, a line.
+    let parts: Vec<(u64, u64)> = [(0, 1), (2, 4), (7, 1)]
+    assert [cut_rows(room, 8, parts) for room in 0u64..=9] == [0, 1, 1, 3, 4, 5, 6, 6, 8, 8]
+    assert cut_rows(3, 5, []) == 0 && cut_rows(3, 5, [(1, 0)]) == 0
+}
+
+test "choices: a list drawn on fewer rows than it was fitted to loses its last ones" {
+    let labels: Vec<str> = ["n$i" for i in 1u64..=12]
+    let c = Choices { lit: 5 }
+    c.fit(12, 5)
+    let r = c.rows(20, labels, ChoiceLook {})
+    assert r.len() == c.height() && r.keep(3) == 2
+    let g = terminal.new_grid(20, 5)
+    for i in 0..r.len() { r.paint(mut g, i, 0, i, 20) }
+    let text = golden(g)
+    assert text.starts_with("  ↑ 3.  n3\n    4.  n4\n    5.  n5\n") && !text.contains("more")
+}

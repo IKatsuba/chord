@@ -1,0 +1,124 @@
+namespace chord.ui
+
+test "panel: reopening after arming keeps the original quit deadline, including the last millisecond" {
+    for elapsed in [ARMED_MS - 1, ARMED_MS] {
+        let h = hand(80, 24)
+        h.reads("?")
+        h.reads(CTRL_C)
+        let at = h.ms
+        assert !h.w.is_help && h.w.armed_until == at + ARMED_MS
+        h.reads("?")
+        assert h.w.is_help && h.shows("Press ctrl+c again to quit")
+        h.a.resize(1, 1)
+        h.pass(elapsed - 2)
+        h.reads(CTRL_C)
+        assert h.ms == at + elapsed
+        assert h.has_quit == (elapsed < ARMED_MS)
+        if !h.has_quit { assert !h.w.is_help && h.w.armed_until == h.ms + ARMED_MS }
+    }
+}
+
+test "panel: a pasted draft takes precedence over quitting and the dismissal key beats submission" {
+    let h = hand(120, 40)
+    let r = read_keys(r#"{"bindings":[{"context":"Help","bindings":{"enter":"help:dismiss"}}]}"#)
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), "")
+    h.reads("\u{3}?")
+    h.pastes("漢👩‍💻\r1")
+    h.reads(CTRL_D)
+    assert !h.has_quit && h.w.is_help && h.w.armed_until > h.ms
+    h.reads(CTRL_C)
+    assert h.draft() == "" && h.w.is_help && h.w.armed_until == 0
+    h.reads("again\r")
+    assert !h.w.is_help && h.draft() == "again" && h.prompts().is_empty()
+    h.reads("\r")
+    assert h.prompts().len() == 1
+}
+
+test "panel: a digit before the request frame stays in the draft and shortcuts keep the request from hearing a digit" {
+    let h = hand(40, 12)
+    h.reads("go\r?")
+    assert h.w.is_help
+    let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c42\",\"title\":\"Run\"},\"options\":$YES_NO}}"] }], h.now())
+    h.reads("1")
+    assert h.draft() == "1" && h.answers() == "" && h.w.is_help
+    h.pastes("1\r")
+    h.reads("1")
+    assert h.answers() == "" && h.draft() == "1"
+    h.reads("\u{1b}[6~")
+    assert h.w.help_top > 0
+    h.a.resize(40, 13)
+    h.frame()
+    assert h.w.help_top > 0 && h.w.ask.band.top == 0
+    h.reads("2")
+    assert h.answers().is_empty() && h.w.is_help && h.draft() == "1"
+    // Let the repeat guard expire while the shortcuts still cover the request.
+    h.pass(700)
+    h.reads(ESC)
+    assert !h.w.is_help && h.answers().is_empty() && h.draft() == "1"
+    assert h.w.app.sessions[0].waits.len() == 1
+    h.pass(300)
+    h.reads("2")
+    assert h.answers() == "42 \"n\"" && h.w.app.sessions[0].waits.is_empty() && h.draft() == "1"
+}
+
+test "panel: picker and help each contribute at most two keys before duplicates are removed" {
+    let both = read_keys(r#"{"bindings":[{"context":"Help","bindings":{"escape":null,"w":"help:dismiss","q":"help:dismiss","z":"help:dismiss"}},{"context":"Select","bindings":{"escape":null,"q":"select:cancel","w":"select:cancel","e":"select:cancel"}}]}"#)
+    assert both.problems.is_empty()
+    assert shortcuts(both.map).contains("q w to leave a picker or shortcuts")
+    let neither = read_keys(r#"{"bindings":[{"context":"Select","bindings":{"escape":null}},{"context":"Help","bindings":{"escape":null}}]}"#)
+    assert neither.problems.is_empty()
+    assert !shortcuts(neither.map).any({ row => row.contains("leave a picker") })
+}
+
+test "panel: cycle and effort chords have independent limits and disappear independently" {
+    let keys = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"shift+tab":null,"ctrl+k m":"chat:cycleMode"}},{"context":"ModelPicker","bindings":{"left":null,"right":null,"h":"modelPicker:decreaseEffort","l":"modelPicker:increaseEffort","ctrl+k l":"modelPicker:increaseEffort","ctrl+k u":"modelPicker:increaseEffort"}}]}"#)
+    assert keys.problems.is_empty()
+    let rows = shortcuts(keys.map)
+    assert rows.contains("ctrl + k m to cycle modes")
+    assert rows.contains("h l ctrl + k l or ↑ ↓ j k to move or change a value")
+    let off = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"shift+tab":null}},{"context":"ModelPicker","bindings":{"left":null,"right":null}}]}"#)
+    assert off.problems.is_empty()
+    let rest = shortcuts(off.map)
+    assert !rest.any({ row => row.contains("cycle modes") })
+    assert rest.contains("↑ ↓ j k to move or change a value")
+}
+
+test "panel: only the first two keys are named, a sequence counts once and neither command needs a binding" {
+    for (bindings, edit, paste) in [
+        ("{}", "ctrl + g", "ctrl + v"),
+        (r#"{"ctrl+g":null,"ctrl+v":null}"#, "", ""),
+        (r#"{"ctrl+g":null,"ctrl+v":null,"ctrl+x ctrl+e":"chat:externalEditor","alt+v":"chat:imagePaste"}"#, "ctrl + x ctrl + e", "alt + v"),
+        (r#"{"ctrl+e":"chat:externalEditor","ctrl+x e":"chat:externalEditor","ctrl+y":"chat:imagePaste","ctrl+x v":"chat:imagePaste"}"#, "ctrl + g ctrl + e", "ctrl + v ctrl + y"),
+    ] {
+        let file = read_keys("{\"bindings\":[{\"context\":\"Chat\",\"bindings\":$bindings}]}")
+        assert file.problems.is_empty()
+        let rows = shortcuts(file.map)
+        assert rows.len() == if edit.is_empty() { 43 } else { 45 }
+        assert rows[rows.len() - 5] == "tab ← → ↑ ↓ space to answer forms"
+        assert rows[rows.len() - 4] == "ctrl + c to stop the turn and its form"
+        assert rows[rows.len() - 3] == "/vim for vim mode" && rows[rows.len() - 2] == "ctrl + p for commands"
+        assert rows[2].ends_with("for a newline")
+        if edit.is_empty() {
+            assert rows[3] == "alt + ← → to move by word"
+            assert !rows.any({ row => row.contains("$$EDITOR") || row.contains("paste an image") })
+        } else {
+            assert rows[3] == "$edit to edit in $$EDITOR" && rows[4] == "$paste to paste an image"
+        }
+    }
+}
+
+test "panel: scrolling to vim at 80 columns and resizing preserves the draft and the active keys" {
+    let h = hand(80, 24)
+    h.reads("?")
+    assert h.w.is_help && h.shows("6 lines below") && h.shows("ctrl + g to edit in $$EDITOR")
+    h.reads("\u{1b}[F")
+    assert h.w.help_top == 6 && h.shows("/vim for vim mode")
+    assert h.shows("tab ← → ↑ ↓ space to answer forms") && h.shows("ctrl + c to stop the turn and its form")
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.shows("tab ← → ↑ ↓ space to answer forms") && h.shows("ctrl + c to stop the turn and its form")
+    assert h.shows("ctrl + v to paste an image") && h.shows("/vim for vim mode")
+    h.reads(ESC)
+    assert !h.w.is_help && h.draft().is_empty()
+}

@@ -1,0 +1,31 @@
+namespace chord.cli
+
+test "resume: both generations of a team are listed and selectable but continue takes the older main" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-team-picker-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let records = "$root/state/chord/records"
+        std.sys.Fs.make_dir_all(records)?
+        std.sys.Fs.make_dir_all("$root/work")?
+        let caller = Caller { args: ["fake", "--agent-command", "stand-in", "--resume"], cwd: "$root/work", home: .None, state: .Some("$root/state"), xdg: .Some("$root/config"), path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true }
+        for (id, at, fields) in [
+            ("main", "2", ""),
+            ("lead", "4", ",\"parent\":\"main\",\"name\":\"docs 2\",\"id\":\"r\",\"team\":\"docs\""),
+            ("member", "6", ",\"parent\":\"lead\",\"name\":\"tester\",\"id\":\"m\""),
+        ] {
+            let text = a_record(id, "fake", "$root/work").replace("\"at\":1", "\"at\":1$fields").replace("\"at\":2", "\"at\":$at")
+            std.sys.write_text("$records/$id.jsonl", text)?
+        }
+        let .Some(page) = run(caller).asks else { return assert false }
+        let .Some(list) = page.earlier else { return assert false }
+        assert [e.label() for e in list.all] == ["tester · p", "docs 2 · p", "p"]
+        for (i, id) in [(0u64, "member"), (1, "lead")] {
+            let .Some(pick) = page.taken(i).launch else { return assert false }
+            assert pick.resume is .Some(old) && old.id == id && old.record == .Some("$records/$id.jsonl")
+        }
+        caller.args = ["fake", "--agent-command", "stand-in", "--continue"]
+        let .Some(next) = run(caller).launch else { return assert false }
+        assert next.resume is .Some(old) && old.id == "main" && old.record == .Some("$records/main.jsonl")
+    }
+}

@@ -1,0 +1,35 @@
+namespace site
+
+test "routes: each path has its page, title and way up" {
+    for (path, route, title, up) in [
+        ("/", Route.Home, "chord", "/"), ("/chord", .App, "app · chord", "/"), ("/chord/", .App, "app · chord", "/"),
+        ("/chord/edit", .Recording("edit"), "edit · chord", "/chord"), ("/install", .Install, "install · chord", "/"),
+    ] {
+        assert Route.parse(path) == route
+        assert route.title() == title
+        assert route.parent().path() == up
+        assert Route.parse(route.path()) == route
+    }
+}
+
+test "routes: any other spelling is not found, and keeps its path" {
+    for path in ["", "/chord_tuition", "/chord_tui.html", "/Chord_tui", "/x/chord_tui", "/chord/chord_tui", "/chord/nobody", "/chord/edit/x", "/Chord", "/chord//", "//", "/install/x", "/chord/"[..0]] {
+        let r = Route.parse(path)
+        assert r == .Lost(path.clone())
+        assert r.title() == "not found · chord" && r.section() == .None && r.parent() == .Home
+    }
+}
+
+test "routes: the framework's former pages lead home, whatever stands below them" {
+    for path in ["/chord_tui", "/chord_tui/", "/chord_tui/markdown", "/chord_tui/x/y/", "/chord_tui//"] { assert Route.parse(path) == .Home }
+}
+
+test "routes: a base is taken off and put on" {
+    assert path_under("/", "/chord/edit") == "/chord/edit"
+    assert path_under("/chord/", "/chord/chord/edit") == "/chord/edit"
+    assert path_under("/chord/", "/chord") == "/" && path_under("/chord/", "/chord/") == "/"
+    assert path_under("/chord/", "/chordial") == "/chordial"
+    assert Route.Home.pathname("/chord/") == "/chord/"
+    assert Route.Recording("edit").pathname("/chord/") == "/chord/chord/edit"
+    assert Route.Install.pathname("/") == "/install"
+}

@@ -1,0 +1,59 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › ask:soon
+
+ ⏺ Write(notes.txt)
+   ⎿  Waiting…
+
+ ››› Waiting for permission… (0s · denied in 5m 0s )
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Write notes.txt                                                              │
+│   file_path: notes.txt                                                       │
+│                                                                              │
+│ Do you want to proceed?                                                      │
+│ ❯ 1. Allow                                                                   │
+│   2. Deny                                                                    │
+│                                                                              │
+│ Esc to reject · denied by itself in 5 minutes                                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+4:1-2 - - dim
+4:3-8 - - bold
+5:3-14 - - dim
+7:1-2 #d2ffe4
+7:2-4 #0a7470
+7:5-28 #47e7a5
+7:29-52 - - dim
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-17 #b1b9f9 - bold
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-47 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-17 - - dim

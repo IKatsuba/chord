@@ -1,0 +1,124 @@
+/// `/team` in the window. docs/design/CHD-696.md, 9.
+namespace chord.ui
+
+/// What `/team` leads the name of the team that is to run with.
+const RUNS_TEAM: str = "team run"
+
+/// What has been asked of the app for `/team`, each by a number of its own.
+struct Teams {
+    asks: u64 = 0
+    /// The commands that wait for their answer, as they were typed.
+    typed: Vec<(u64, str)> = []
+    /// The teams that can run and the runs that were open, as last read; and which reading of them counts.
+    runnable: Vec<chord.commands.Item> = []
+    open: Vec<chord.commands.Item> = []
+    names_ask: u64 = 0
+    /// The last `/team` that lists them, and the picker once they are read.
+    list_ask: u64 = 0
+    picker: Option<TeamsPicker> = .None
+    /// The draft is at such a name.
+    is_at_name: bool = false
+    /// It was said that `/team` talks to main.
+    has_told: bool = false
+}
+
+/// The names after `/team show `, `run ` or `stop `.
+fn Teams.names(t: Teams, form: str) -> Vec<chord.commands.Item> { if form == "stop" { t.open.clone() } else { t.runnable.clone() } }
+
+priv fn Teams.ask(mut t: Teams) -> u64 {
+    t.asks += 1
+    t.asks
+}
+
+/// Has the folders read as the draft comes to the name of a team or a run, so that a file saved meanwhile counts at once.
+fn Window.look_for_teams(mut w: Window) {
+    let is_at_name = !w.is_bash && chord.commands.team_query(w.draft.text()).is_some()
+    if std.mem.replace(mut w.teams.is_at_name, is_at_name) || !is_at_name { return }
+    w.teams.names_ask = w.teams.ask()
+    w.app.want_team(w.teams.names_ask, .List)
+}
+
+/// `/team` and its forms. They are main's whichever agent is in front, and stand in its transcript.
+fn Window.open_team(mut w: Window, args: str, now: chord.session.Now) {
+    let command = if args.is_empty() { "team" } else { "team $args" }
+    let asked = chord.teams.read_command(args, team_places())
+    if !(asked is .List) && w.key != w.app.teller.roster.main_key() && !w.teams.has_told {
+        w.teams.has_told = true
+        w.note = "/team talks to main"
+    }
+    let main = w.app.sessions[0].number
+    match asked {
+        .Fault { why } => w.say_team(main, command, why, true),
+        // Main takes it as any prompt of the person's. Where it takes none nothing is said, a fault of the Dart app copied.
+        .New { words } => {
+            w.is_beside = true
+            let _ = w.app.want(main, .Send { prompt: chord.session.Prompt { text: "/$command", meant: chord.teams.new_team_prompt(words) } }, now)
+            w.settle(now)
+            w.is_beside = false
+        },
+        .Stop { name } => {
+            let .Some((key, members)) = w.app.run_to_stop(name) else { return w.say_team(main, command, chord.teams.no_run_words(name, team_places()), true) }
+            w.say_team(main, command, chord.teams.stopped_words(name, members, team_places()), false)
+            w.app.close_by_person(key, now)
+            w.settle(now)
+        },
+        .List => {
+            // Its answer has the number after this one's.
+            w.teams.list_ask = w.teams.asks + 1
+            w.ask_team(command, .List, now)
+        },
+        .Show { name } => w.ask_team(command, .Show { name: name.clone() }, now),
+        .Run { name, job } => w.ask_team(command, .Run { name: name.clone(), job: job.clone(), command: command.clone() }, now),
+    }
+}
+
+priv fn Window.ask_team(mut w: Window, command: str, move want: chord.app.TeamWant, now: chord.session.Now) {
+    let ask = w.teams.ask()
+    w.teams.typed.push((ask, command.clone()))
+    w.app.want_team(ask, move want)
+    w.settle(now)
+}
+
+/// Takes what came of all that was asked. What is of a session that main has no more is dropped, as is any reading of the names but the last.
+fn Window.hear_teams(mut w: Window, now: chord.session.Now) {
+    for told in std.mem.take(mut w.app.team_told) {
+        if told.ask == w.teams.names_ask { if told.said is .Listed { listing } {
+            w.teams.runnable = [chord.commands.Item { name: each.found.name.clone(), about: "" } for each in listing.teams if each.found.held is .Sound { .. }]
+            w.teams.open = [chord.commands.Item { name: each.name.clone(), about: "" } for each in listing.runs]
+            continue
+        } }
+        let command = ""
+        for i in 0..w.teams.typed.len() { if w.teams.typed[i].0 == told.ask {
+            command = (w.teams.typed.remove(i) catch { std.NotFound { .. } => return }).1
+            break
+        } }
+        if command.is_empty() { continue }
+        match told.said {
+            .Refused { why } | .Unread { why } => w.say_team(told.session, command, why, true),
+            // The row of a run is in the transcript already.
+            .Ran { .. } | .Closed => {},
+            // An earlier `/team` than the last opens nothing.
+            .Listed { listing } => if told.ask == w.teams.list_ask { w.open_teams(told.session, command, listing) },
+            .Shown { shown } => w.show_team_found(told.session, command, shown, now),
+            .Recorded { call } => {
+                let .Some(key) = w.app.agent_of(told.session) else { continue }
+                w.told += 1
+                let at = w.app.place(key)
+                w.app.sessions[at].team_recorded("team-${w.told}", command, call)
+            },
+        }
+    }
+}
+
+/// Says under a command what came of it, in the session of main's that it was typed for, if that is there still.
+priv fn Window.say_team(mut w: Window, session: u64, command: str, text: str, has_failed: bool) {
+    let .Some(key) = w.app.agent_of(session) else { return }
+    w.told += 1
+    let at = w.app.place(key)
+    w.app.sessions[at].team_said("team-${w.told}", command, text, has_failed)
+}
+
+/// Where the window shows runs, for what `/team` says.
+pub fn team_places() -> chord.teams.Places {
+    chord.teams.Places { which_run: "Which run? The list under the prompt names them", closed_lead: "/resume lists it", closed_run: "/resume lists them", no_run: "the list under the prompt names them" }
+}

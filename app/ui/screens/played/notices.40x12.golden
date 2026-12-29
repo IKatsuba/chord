@@ -1,0 +1,24 @@
+# what chord draws; the first mark of the working line is the lit one
+   Check its command and environment in
+   .mcp.json, then start a new session;
+   the server wrote nothing to stderr
+   that names a reason, so this is all
+   that is known.
+
+ ⏺ Carrying on without it.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+0:3-39 - - dim
+1:3-39 - - dim
+2:3-37 - - dim
+3:3-38 - - dim
+4:3-17 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

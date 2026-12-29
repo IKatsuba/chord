@@ -1,0 +1,355 @@
+/// What an agent says a session can be set to: its config options and, the older way, its modes. Read
+/// leniently, as the Dart app reads it: what is not of the shape is passed over.
+namespace chord.session
+
+/// What chord reads as text is another thing, and Dart fails there; or what chord would write is too long. Nothing
+/// is done with the message.
+@derive(Copy)
+struct Odd {}
+
+/// `options` is a JSON list of objects, as the agent last sent them; `modes` and
+/// `models` are the JSON objects its answer opened the session with, or "".
+@derive(Eq, Show)
+pub struct Offer { pub options: str = "[]", pub modes: str = "", pub models: str = "" }
+
+/// What the answer to `session/new` offers.
+pub fn Offer.of(result: Option<std.json.DocNode>) -> Offer {
+    let o = Offer {}
+    let .Some(r) = result else { return o }
+    o.take_options(r.get("configOptions"))
+    if r.get("modes") is .Some(modes) { if modes.is_object() { o.modes = chord.json.written(modes) } }
+    if r.get("models") is .Some(models) { if models.is_object() { o.models = chord.json.written(models) } }
+    o
+}
+
+/// The options an update or an answer carries; anything but a list leaves those there were. Says whether it was
+/// one.
+pub fn Offer.take_options(mut o: Offer, options: Option<std.json.DocNode>) -> bool {
+    let .Some(list) = options else { return false }
+    if !list.is_array() { return false }
+    let kept: Vec<str> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if each.is_object() { kept.push(chord.json.written(each)) } }
+    o.options = "[${std.text.join(kept, ",")}]"
+    true
+}
+
+/// Whether it names no model, no mode and no effort.
+pub fn Offer.is_empty(o: Offer) -> bool { o.models().is_none() && o.modes_offered().is_empty() && o.efforts().is_none() }
+
+/// The agent reports its mode. It stands in its mode option too, so the option it last sent does not undo it.
+pub fn Offer.take_mode(mut o: Offer, mode: str) fails { Odd } {
+    let doc = read(o.options)
+    let options = doc.root()
+    let key: Option<str> = if mode_select(options) is .Some(select) { text_of(select, "id") } else { .None }
+    o.options = with_value(options, key, mode, chord.json.LONGEST)?
+    if o.modes.is_empty() { return }
+    let modes = read(o.modes)
+    o.modes = chord.json.with_members(.Some(modes.root()), [("currentModeId", chord.json.encoded(mode))])
+}
+
+/// What an update says of the options or the mode.
+fn Offer.report(mut o: Offer, update: std.json.DocNode) {
+    let kind = text_of(update, "sessionUpdate") ?? ""
+    if kind == "config_option_update" { let _ = o.take_options(update.get("configOptions")) }
+    if kind == "current_mode_update" { if text_of(update, "currentModeId") is .Some(mode) { o.take_mode(mode) catch { Odd { .. } => return } } }
+}
+
+/// The mode the session is in, where the agent offers any and says which.
+pub fn Offer.mode(o: Offer) -> Option<str> fails { Odd } {
+    let doc = read(o.options)
+    if mode_select(doc.root()) is .Some(select) { return if !choices_of(select).is_empty() { maybe_text(select, "currentValue")? } else { .None } }
+    if o.modes.is_empty() { return .None }
+    let modes = read(o.modes)
+    let root = modes.root()
+    let has_any = if root.get("availableModes") is .Some(list) { list.is_array() && list.len() > 0 } else { false }
+    if has_any { maybe_text(root, "currentModeId")? } else { .None }
+}
+
+/// The mode as the status line says it: what the agent reports, though none is to choose from, with its name or "".
+pub fn Offer.reported_mode(o: Offer) -> Option<Mode> {
+    let doc = read(o.options)
+    let select = mode_select(doc.root())
+    let modes = read(if o.modes.is_empty() { "{}" } else { o.modes })
+    let chosen: Option<str> = if select is .Some(s) { text_of(s, "currentValue") } else { .None }
+    let .Some(id) = (if chosen.is_some() { chosen } else { text_of(modes.root(), "currentModeId") }) else { return .None }
+    let name = o.mode_name(id)
+    .Some(Mode { id: move id, name: move name })
+}
+
+/// What the agent calls a mode, or "".
+pub fn Offer.mode_name(o: Offer, id: str) -> str {
+    let doc = read(o.options)
+    if mode_select(doc.root()) is .Some(select) {
+        for each in choices_of(select, true) { if each.value == id { return each.name.clone() } }
+        return ""
+    }
+    if o.modes.is_empty() { return "" }
+    let modes = read(o.modes)
+    let .Some(list) = modes.root().get("availableModes") else { return "" }
+    if !list.is_array() { return "" }
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if text_of(each, "id") == .Some(id.clone()) { return text_of(each, "name") ?? "" } }
+    ""
+}
+
+/// How much the model thinks, by the value's id: the one thing told by its category alone.
+pub fn Offer.effort(o: Offer) -> Option<str> {
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if is_select(each) && (text_of(each, "category") ?? "") == "thought_level" { return if choices_of(each, true).is_empty() { .None } else { text_of(each, "currentValue") } }
+    }
+    .None
+}
+
+/// The model the session is on, by its name or else its id, where the agent says.
+pub fn Offer.model(o: Offer) -> Option<str> {
+    let doc = read(o.options)
+    if select_of(doc.root(), "model") is .Some(select) {
+        let .Some(id) = text_of(select, "currentValue") else { return .None }
+        for each in choices_of(select, true) { if each.value == id { return .Some(if each.name.is_empty() { id.clone() } else { each.name.clone() }) } }
+        return .Some(move id)
+    }
+    if o.models.is_empty() { return .None }
+    let models = read(o.models)
+    let root = models.root()
+    let (.Some(id), .Some(list)) = (text_of(root, "currentModelId"), root.get("availableModels")) else { return .None }
+    if !list.is_array() { return .None }
+    let name: Option<str> = .None
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let .Some(its) = text_of(each, "modelId") else { return .None }
+        if name.is_none() && its == id { name = .Some(text_of(each, "name") ?? "") }
+    }
+    let shown = name ?? ""
+    .Some(if shown.is_empty() { id } else { shown })
+}
+
+/// The id of the model the session is on, where the agent says: what its prices and its window are found by.
+fn Offer.current_model(o: Offer) -> Option<str> fails { Odd } {
+    let doc = read(o.options)
+    if select_of(doc.root(), "model") is .Some(select) { maybe_text(select, "currentValue")? } else if o.models() is .Some(models) { models.current.clone() } else { .None }
+}
+
+/// The models to choose from, those of the option or else the older list's; none where the agent says nothing of them.
+pub fn Offer.models(o: Offer) -> Option<Models> {
+    let available: Vec<Mode> = []
+    let current: Option<str> = .None
+    let doc = read(o.options)
+    if select_of(doc.root(), "model") is .Some(select) {
+        for each in choices_of(select) { available.push(Mode { id: each.value.clone(), name: if each.name.is_empty() { each.value.clone() } else { each.name.clone() } }) }
+        current = text_of(select, "currentValue")
+    } else {
+        if o.models.is_empty() { return .None }
+        let models = read(o.models)
+        let root = models.root()
+        let (.Some(id), .Some(list)) = (text_of(root, "currentModelId"), root.get("availableModels")) else { return .None }
+        if !list.is_array() { return .None }
+        let it = list.elems()
+        while it.next(list) is .Some(each) {
+            let .Some(its) = text_of(each, "modelId") else { return .None }
+            let name = text_of(each, "name") ?? ""
+            available.push(Mode { id: its.clone(), name: if name.is_empty() { its } else { name } })
+        }
+        current = .Some(move id)
+    }
+    if available.is_empty() && (current.clone() ?? "").is_empty() { .None } else { .Some(Models { available: move available, current: move current }) }
+}
+
+/// The id of the option that sets the model, where there is one.
+pub fn Offer.model_option(o: Offer) -> Option<str> fails { Odd } {
+    let doc = read(o.options)
+    if select_of(doc.root(), "model") is .Some(select) { maybe_text(select, "id")? } else { .None }
+}
+
+/// Whether an option sets the model, and not the older way.
+pub fn Offer.has_model_option(o: Offer) -> bool {
+    let doc = read(o.options)
+    select_of(doc.root(), "model").is_some()
+}
+
+/// Why the option for `what`, "mode" or "model", cannot be set: its id is no text.
+fn Offer.odd_option(o: Offer, what: str) -> str {
+    let doc = read(o.options)
+    let id = if select_of(doc.root(), what) is .Some(select) { if select.get("id") is .Some(its) { chord.json.bare(its) } else { "null" } } else { "null" }
+    "The agent gave its $what option the id $id, which is no text."
+}
+
+/// The older list says it is on this model, if it is one.
+pub fn Offer.take_model(mut o: Offer, model: str) {
+    if o.models.is_empty() { return }
+    let models = read(o.models)
+    let root = models.root()
+    if text_of(root, "currentModelId").is_none() { return }
+    let .Some(list) = root.get("availableModels") else { return }
+    if !list.is_array() { return }
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if text_of(each, "modelId").is_none() { return } }
+    o.models = chord.json.with_members(.Some(root), [("currentModelId", chord.json.encoded(model))])
+}
+
+/// The efforts to choose from: the first option of their category, by nothing else, if it can be set.
+pub fn Offer.efforts(o: Offer) -> Option<Efforts> {
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if !is_select(each) || (text_of(each, "category") ?? "") != "thought_level" { continue }
+        let (.Some(id), .Some(current)) = (text_of(each, "id"), text_of(each, "currentValue")) else { return .None }
+        let available: Vec<Choice> = []
+        for one in choices_of(each) { available.push(Choice { value: one.value.clone(), name: if one.name.is_empty() { one.value.clone() } else { one.name.clone() } }) }
+        return if available.is_empty() { .None } else { .Some(Efforts { option: move id, available: move available, current: move current }) }
+    }
+    .None
+}
+
+/// The modes there are to choose from.
+pub fn Offer.modes_offered(o: Offer) -> Vec<Mode> {
+    let out: Vec<Mode> = []
+    let doc = read(o.options)
+    if mode_select(doc.root()) is .Some(select) {
+        for each in choices_of(select) { out.push(Mode { id: each.value.clone(), name: each.name.clone() }) }
+        return out
+    }
+    if o.modes.is_empty() { return out }
+    let modes = read(o.modes)
+    let .Some(list) = modes.root().get("availableModes") else { return out }
+    if !list.is_array() { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let (.Some(id), .Some(name)) = (text_of(each, "id"), text_of(each, "name")) else { continue }
+        out.push(Mode { id: move id, name: move name })
+    }
+    out
+}
+
+/// The ids of what is told beside the model, as fast mode, which Claude's and Codex's adapters have in one category or the other. One counts by its id
+/// alone, so also where another select is the one that can be set.
+pub fn Offer.ids_beside_model(o: Offer) -> Vec<str> {
+    let out: Vec<str> = []
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if !is_select(each) || !((text_of(each, "category") ?? "") is "model_config" | "speed") { continue }
+        if text_of(each, "id") is .Some(id) { out.push(move id) }
+    }
+    out
+}
+
+/// The selects that have a name, a value and something to choose.
+pub fn Offer.settings(o: Offer) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if !is_select(each) { continue }
+        let (.Some(id), .Some(name), .Some(value)) = (text_of(each, "id"), text_of(each, "name"), text_of(each, "currentValue")) else { continue }
+        let choices = choices_of(each)
+        if !choices.is_empty() { out.push(Setting { id: move id, name: move name, category: text_of(each, "category") ?? "", value: move value, choices: move choices }) }
+    }
+    out
+}
+
+/// The agent's name for an option, or its id.
+pub fn Offer.option_name(o: Offer, id: str) -> str {
+    let doc = read(o.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if is_select(each) && text_of(each, "id") == .Some(id.clone()) { if text_of(each, "name") is .Some(name) { if !name.is_empty() { return name } } }
+    }
+    id.clone()
+}
+
+/// The id of the option that sets the mode, where there is one.
+pub fn Offer.mode_option(o: Offer) -> Option<str> fails { Odd } {
+    let doc = read(o.options)
+    if mode_select(doc.root()) is .Some(select) { maybe_text(select, "id")? } else { .None }
+}
+
+/// The options with the one of `id` set to `value`, as JSON.
+pub fn Offer.with(o: Offer, id: str, value: str) -> str fails { Odd } {
+    let doc = read(o.options)
+    with_value(doc.root(), .Some(id.clone()), value, chord.json.LONGEST)?
+}
+
+/// JSON of our own writing.
+fn read(text: str) -> std.json.Doc { chord.json.read(text) catch { std.json.Bad { .. } => std.json.Doc.new() } }
+
+/// Every select of that id, and with none every select without one, as in the Dart app. Each takes the value, so
+/// many of them can make a long text of a long one: it is given up past `room` bytes.
+fn with_value(options: std.json.DocNode, id: Option<str>, value: str, room: u64) -> str fails { Odd } {
+    let out: Vec<str> = []
+    let size: u64 = 1
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        let its = each.get("id")
+        let is_it = if id is .Some(want) { text_of(each, "id") == .Some(want.clone()) } else if its is .Some(v) { v.is_null() } else { true }
+        out.push(if is_it && is_select(each) { chord.json.with_members(.Some(each), [("currentValue", chord.json.encoded(value))]) } else { chord.json.written(each) })
+        size += out[out.len() - 1].len() + 1
+        if size > room { fail Odd {} }
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+fn is_select(option: std.json.DocNode) -> bool { (text_of(option, "type") ?? "") == "select" }
+
+priv fn mode_select(options: std.json.DocNode) -> Option<std.json.DocNode> from { options } { select_of(options, "mode") }
+
+/// The first select of a category, or by its older name, which is the same word.
+priv fn select_of(options: std.json.DocNode, name: str) -> Option<std.json.DocNode> from { options } {
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if is_select(each) && ((text_of(each, "category") ?? "") == name || (text_of(each, "id") ?? "") == name) { return .Some(each) }
+    }
+    .None
+}
+
+/// What a select has to choose, its groups laid flat in the agent's order. One without a name cannot be chosen:
+/// it is there, its name empty, only `with_unnamed`.
+priv fn choices_of(select: std.json.DocNode, with_unnamed: bool = false) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    // The lists it is in, the innermost last, and how far it is in each.
+    let lists: Vec<std.json.DocNode> = []
+    let places: Vec<std.json.DocElems> = []
+    if select.get("options") is .Some(list) { if list.is_array() {
+        lists.push(list)
+        places.push(list.elems())
+    } }
+    while !lists.is_empty() {
+        let top = lists.len() - 1
+        let list = lists[top]
+        let next = places[top].next(list)
+        let .Some(each) = next else {
+            lists.truncate(top)
+            places.truncate(top)
+            continue
+        }
+        if !each.is_object() { continue }
+        if each.get("group").is_some() {
+            if each.get("options") is .Some(inner) { if inner.is_array() {
+                lists.push(inner)
+                places.push(inner.elems())
+            } }
+            continue
+        }
+        let .Some(value) = text_of(each, "value") else { continue }
+        let name = text_of(each, "name")
+        if name.is_some() || with_unnamed { out.push(Choice { value: move value, name: name ?? "" }) }
+    }
+    out
+}
+
+fn text_of(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(v) { v.as_str() } else { .None } }
+
+/// Absent and null are none; anything else that is no text is odd.
+priv fn maybe_text(n: std.json.DocNode, key: str) -> Option<str> fails { Odd } {
+    let .Some(v) = n.get(key) else { return .None }
+    if v.is_null() { return .None }
+    let .Some(text) = v.as_str() else { fail Odd {} }
+    .Some(move text)
+}

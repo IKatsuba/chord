@@ -1,0 +1,94 @@
+namespace chord.ui
+
+const PRIVATE_PAIR: str = r#"{"agent":"codex","questions":[{"id":"secret","text":"Token?","header":"Key","options":[],"secret":true,"own":{"field":"note","mode":"beside"}},{"id":"pick","text":"Which?","header":"Pick","options":[{"value":"a","title":"Alpha"},{"value":"b","title":"Beta"}]}],"expiresInMs":90000}"#
+const PICK_PAIR: str = r#"{"agent":"codex","questions":[{"id":"pick","text":"Which?","header":"Pick","options":[{"value":"a","title":"Alpha"},{"value":"b","title":"Beta"}]},{"id":"many","text":"Several?","header":"More","options":[{"value":"a","title":"Alpha"},{"value":"b","title":"Beta"}],"multiSelect":true,"own":{"field":"note","mode":"beside"}}]}"#
+
+priv fn question_turn(qs: str, width: u64 = 80, height: u64 = 24) -> Hand {
+    let h = hand(width, height)
+    h.reads("firstword\r")
+    h.pass(1000)
+    h.sent.clear()
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"mode\":\"form\",\"message\":\"M\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}},\"_meta\":{\"chord/questions\":$qs}}}"])
+    h
+}
+
+test "question box: only the agent gets the secret and its own words" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = question_turn(PRIVATE_PAIR, width, height)
+        h.pastes("MarkerAlpha")
+        assert h.shows("•••••") && !h.shows("Marker")
+        h.reads(DOWN)
+        h.pastes("MarkerBeta")
+        assert h.shows("•••••") && !h.shows("Marker")
+        h.reads("\r2")
+        assert !h.shows("Marker") && h.sent.is_empty()
+        h.reads("1")
+        assert h.sent.len() == 1 && h.sent[0].contains(r#""result":{"action":"accept","content":{"secret":"MarkerAlpha","note":"MarkerBeta","pick":"b"}}"#)
+        h.replies("lastword")
+        for _ in 0u64..2 {
+            assert h.shows("(hidden)") && h.shows("Beta") && !h.shows("Marker")
+            h.drags("firstword", "lastword")
+            assert std.mem.replace(mut h.copied, "") == "firstword\nl"
+            h.reads(VERBOSE)
+        }
+        h.ends(2)
+        h.w.close(h.now())
+        let record = ""
+        for each in h.w.app.records {
+            match each {
+                .Head { text, .. } | .Append { text, .. } => record.push(text),
+                _ => {},
+            }
+        }
+        assert record.contains(r#""answer":{"type":"accepted","content":{"pick":"b"}}"#)
+        assert !record.contains("Marker")
+    }
+}
+
+test "question box: revisiting a choice keeps the ticks and the note caret survives scrolling" {
+    let h = question_turn(PICK_PAIR)
+    h.replies(std.text.join(["line $n" for n in 0u64..60], "\n\n"))
+    h.reads("221$SHIFT_TAB\t$DOWN${DOWN}ords\u{1b}[1;3D")
+    let caret = h.w.caret
+    assert caret.is_some() && h.w.transcript.follows()
+    h.reads("\u{1b}[H")
+    assert !h.w.transcript.follows() && h.w.caret == caret
+    h.reads("\u{1b}[F")
+    assert h.w.transcript.follows() && h.w.caret == caret
+    h.reads("w\r1")
+    assert h.sent.len() == 1 && h.sent[0].contains(r#""result":{"action":"accept","content":{"pick":"b","many":["a","b"],"note":"words"}}"#)
+    let other = question_turn(PICK_PAIR)
+    other.reads("112\r1")
+    assert other.sent.len() == 1 && other.sent[0].contains(r#""result":{"action":"accept","content":{"pick":"a","many":["a","b"]}}"#)
+}
+
+test "question box: own words replace a choice or accompany its value as in Dart" {
+    for (mode, content) in [("instead", r#"{"action":"accept","content":{"own":"mine"}}"#), ("withValue", r#"{"action":"accept","content":{"pick":"other","own":"mine"}}"#)] {
+        let qs = std.text.join([r#"{"agent":"codex","questions":[{"id":"pick","text":"Which?","header":"Pick","options":[{"value":"a","title":"Alpha"},{"value":"b","title":"Beta"}],"own":{"field":"own","value":"other","mode":""#, mode.clone(), r#""}}]}"#], "")
+        let h = question_turn(qs)
+        h.reads("3mine\r1")
+        assert h.sent.len() == 1 && h.sent[0].contains("\"result\":$content")
+    }
+}
+
+test "question box: a withdrawal or interrupt settles once even at the timeout boundary" {
+    let withdraw = r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#
+    for (ms, label) in [(88999u64, "Cancelled"), (89000, "Timed out"), (90000, "Timed out"), (0, "Cancelled")] {
+        let h = question_turn(PRIVATE_PAIR)
+        assert h.shows("answers itself in 1:30")
+        h.pass(ms)
+        assert h.sent.is_empty()
+        if ms == 0 {
+            h.reads("\u{3}")
+            assert h.sent.filter({ line => line.contains("session/cancel") }).len() == 1
+        } else {
+            h.agent([withdraw.clone()])
+        }
+        assert h.replied() == "7 cancel" && h.shows(label)
+        h.agent([withdraw.clone()])
+        h.ends(2)
+        h.w.close(h.now())
+        h.sends()
+        assert h.replied().is_empty()
+    }
+}

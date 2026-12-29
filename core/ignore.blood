@@ -1,0 +1,240 @@
+// A port of `lib/ignore.dart` of the Dart app, which is that of serverpod_cloud_cli 1.3.1, lib/util/ignore.dart, after
+// https://github.com/dart-lang/pub/blob/e9ad2bc/lib/src/ignore.dart. Not as there: a rule is no regular expression but its
+// parts, each of which moves all the places the rule can be at, so that no rule takes longer than its length times the path's.
+//
+// BSD 3-Clause License
+//
+// Copyright (c) 2024, Serverpod
+// Copyright (c) 2020, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+/// The rules of `.gitignore` files: which paths of a walk they leave out.
+namespace chord.ignore
+
+/// A rule that the Dart app takes for sound and then cannot make a pattern of, such as `[z-a]`.
+@derive(Copy)
+pub struct Broken {}
+
+/// One file's rules, in its order.
+pub struct Rules { rules: Vec<Rule> }
+
+struct Rule { parts: Vec<Part>, is_negative: bool, is_anchored: bool, is_for_folders: bool }
+
+/// A piece of a rule; what it matches is counted in UTF-16 units.
+priv enum Part {
+    One { unit: u32 }
+    /// One unit, no slash.
+    Any
+    /// Any number of units, no slash.
+    Run
+    /// Any number of units, but no end of a line.
+    Long
+    /// Nothing, or as `Long` and a slash.
+    Over
+    Class { is_not: bool, ranges: Vec<(u32, u32)> }
+}
+
+/// Reads a file's text. A rule that is not whole counts as none.
+pub fn Rules.read(text: str) -> Rules fails { Broken } {
+    let rules: Vec<Rule> = []
+    let at: u64 = 0
+    for i in 0..=text.len() {
+        if i < text.len() && text.byte(i) != '\n' && text.byte(i) != '\r' { continue }
+        if rule_of(units_of(text[at..i]))? is .Some(rule) { rules.push(rule.clone()) }
+        at = i + 1
+    }
+    Rules { rules: move rules }
+}
+
+/// The path in UTF-16 units.
+pub fn units_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        let one: u32 = c
+        if one < 0x10000 { out.push(one) } else {
+            out.push(0xD800 + (one - 0x10000 >> 10))
+            out.push(0xDC00 + (one & 0x3FF))
+        }
+    }
+    out
+}
+
+priv fn rule_of(line: [u32]) -> Option<Rule> fails { Broken } {
+    let end = line.len()
+    if end == 0 || line[0] == '#' { return .None }
+    let is_negative = line[0] == '!'
+    let first: u64 = if is_negative { 1 } else { 0 }
+    while end != 0 && line[end - 1] == ' ' && (end == 1 || line[end - 2] != '\\') { end -= 1 }
+    if first >= end { return .None }
+    let r = Rule { parts: [], is_negative, is_anchored: false, is_for_folders: false }
+    let at = first
+    // Told only of a rule that is whole to its end.
+    let is_broken = false
+    while at < end {
+        let unit = line[at]
+        at += 1
+        if unit == '*' {
+            if at < end && line[at] == '*' {
+                at += 1
+                if at < end && line[at] == '/' {
+                    at += 1
+                    r.parts.push(if at == end { .Long } else { .Over })
+                    r.slash(at == end)
+                } else { r.parts.push(.Long) }
+            } else {
+                if at == end || line[at] == '/' { r.parts.push(.Any) }
+                r.parts.push(.Run)
+            }
+        } else if unit == '?' { r.parts.push(.Any) } else if unit == '[' {
+            let .Some(set) = set_of(line[..end], at) else { return .None }
+            if set.ranges.any({ range => range.0 > range.1 }) { is_broken = true }
+            r.parts.push(.Class { is_not: set.is_not, ranges: set.ranges.clone() })
+            at = set.end
+        } else if unit == '\\' {
+            if at == end { return .None }
+            r.parts.push(.One { unit: line[at] })
+            at += 1
+        } else if unit == '/' {
+            if at - 1 != first && at != end { r.parts.push(.One { unit }) }
+            r.slash(at == end)
+        } else { r.parts.push(.One { unit }) }
+    }
+    if is_broken { fail Broken {} }
+    .Some(move r)
+}
+
+/// The last slash of a rule makes it one for folders, any other binds it to its file's folder.
+priv fn Rule.slash(mut r: Rule, is_last: bool) { if is_last { r.is_for_folders = true } else { r.is_anchored = true } }
+
+/// A set in brackets, and where the rule goes on.
+priv struct Units { is_not: bool, ranges: Vec<(u32, u32)>, end: u64 }
+
+/// The set whose bracket is before `from`; none where it does not end. A `^` at its start turns it round as `!` does.
+priv fn set_of(line: [u32], from: u64) -> Option<Units> {
+    // Each unit, and whether a `-` or `^` is a sign there.
+    let units: Vec<(u32, bool)> = []
+    let at = from
+    loop {
+        if at >= line.len() { return .None }
+        let unit = line[at]
+        at += 1
+        if unit == '\\' {
+            if at >= line.len() { return .None }
+            units.push((line[at], false))
+            at += 1
+        } else if unit == '!' && at == from + 1 { units.push(('^', true)) } else if unit == ']' && at > from + 1 { break } else { units.push((unit, true)) }
+    }
+    let is_not = !units.is_empty() && units[0].0 == '^' && units[0].1
+    let ranges: Vec<(u32, u32)> = []
+    let i: u64 = if is_not { 1 } else { 0 }
+    while i < units.len() {
+        let low = units[i].0
+        if i + 2 < units.len() && units[i + 1].0 == '-' && units[i + 1].1 {
+            ranges.push((low, units[i + 2].0))
+            i += 3
+        } else {
+            ranges.push((low, low))
+            i += 1
+        }
+    }
+    .Some(Units { is_not, ranges: move ranges, end: at })
+}
+
+/// A file's rules in the folder whose path, with its slash, has `from` units.
+pub struct Placed { pub rules: Rules, pub from: u64 }
+
+/// What `Placed.are_against` works with, kept from path to path.
+pub struct Scratch { at: Vec<u64> = [], next: Vec<u64> = [] }
+
+/// Whether the rules of the folders above a path leave it out: the last rule of the nearest file that says anything decides.
+/// `path` is one of `units_of`, a folder's with its slash.
+pub fn is_ignored(above: [Placed], path: [u32], mut scratch: Scratch) -> bool {
+    let i = above.len()
+    while i > 0 {
+        i -= 1
+        let k = above[i].rules.rules.len()
+        while k > 0 {
+            k -= 1
+            if above[i].rules.rules[k].fits(path[above[i].from..], mut scratch) { return !above[i].rules.rules[k].is_negative }
+        }
+    }
+    false
+}
+
+priv fn Rule.fits(r: Rule, path: [u32], mut s: Scratch) -> bool {
+    s.at.clear()
+    s.at.push(0)
+    if !r.is_anchored { for i in 0..path.len() { if path[i] == '/' { s.at.push(i + 1) } } }
+    for part in r.parts {
+        s.next.clear()
+        match part {
+            .One { unit } => for at in s.at { if at < path.len() && path[at] == unit { s.next.push(at + 1) } },
+            .Any => for at in s.at { if at < path.len() && path[at] != '/' { s.next.push(at + 1) } },
+            .Class { is_not, ranges } => for at in s.at { if at < path.len() && is_not != ranges.any({ r => path[at] >= r.0 && path[at] <= r.1 }) { s.next.push(at + 1) } },
+            .Run => {
+                for at in s.at {
+                    if s.next.len() > 0 && at <= s.next[s.next.len() - 1] { continue }
+                    let to = at
+                    s.next.push(to)
+                    while to < path.len() && path[to] != '/' {
+                        to += 1
+                        s.next.push(to)
+                    }
+                }
+            },
+            .Long => {
+                for at in s.at {
+                    if s.next.len() > 0 && at <= s.next[s.next.len() - 1] { continue }
+                    let to = at
+                    s.next.push(to)
+                    while to < path.len() && !ends_line(path[to]) {
+                        to += 1
+                        s.next.push(to)
+                    }
+                }
+            },
+            .Over => {
+                let k: u64 = 0
+                let is_open = false
+                for i in s.at[0]..=path.len() {
+                    let is_here = k < s.at.len() && s.at[k] == i
+                    if is_here { k += 1 }
+                    if is_here || is_open && path[i - 1] == '/' { s.next.push(i) }
+                    is_open = (is_open || is_here) && i < path.len() && !ends_line(path[i])
+                }
+            },
+        }
+        if s.next.is_empty() { return false }
+        std.mem.swap(mut s.at, mut s.next)
+    }
+    for at in s.at {
+        if at + 1 == path.len() && path[at] == '/' || at == path.len() && !r.is_for_folders { return true }
+    }
+    false
+}
+
+/// What a dot of JavaScript's regular expressions does not match.
+priv fn ends_line(unit: u32) -> bool { unit == 0x0A || unit == 0x0D || unit == 0x2028 || unit == 0x2029 }

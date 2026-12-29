@@ -1,0 +1,61 @@
+/// What runs in the background, as the window has it: the list of it, and its row under the prompt. docs/design/CHD-695.md, sections 1 and 2.
+namespace chord.ui
+
+/// Gathers what runs of every agent, in the order of the list. It walks their whole transcripts, so it is done again only where one of them, or what
+/// it asks, has changed. The mark of the view goes on from an item that has left, and the view closes with the last.
+fn Window.gather_running(mut w: Window, now: chord.session.Now) {
+    let from: Vec<u64> = []
+    for each in w.app.teller.roster.agents {
+        let s = w.app.sessions[w.app.place(each.key)]
+        for n in [each.key, s.number, s.transcript.version, if s.up_at is .Some(at) { at + 1 } else { 0 }, s.monitors_version(), s.waits.len()] { from.push(n) }
+        for wait in s.waits { from.push(wait.id * 2 + (if wait.is_shown { 1 } else { 0 })) }
+    }
+    // One whose details are open stays, ended or not.
+    let keep: Option<chord.background.ItemRef> = if w.background is .Some(b) { b.of.detail.clone() } else { .None }
+    if from == w.running_from && keep == w.running_keep { return }
+    let items: Vec<chord.background.Item> = []
+    for i in 0..w.app.teller.roster.agents.len() {
+        let each = w.app.teller.roster.agents[i]
+        let s = w.app.sessions[w.app.place(each.key)]
+        let owner: Option<chord.background.Owner> = if each.child is .Some(child) { .Some(chord.background.Owner { name: each.name.clone(), colour: child.colour }) } else { .None }
+        chord.background.gather(mut items, chord.background.Source.of(s, each.key, owner), s.transcript, i, now.ms)
+    }
+    let next = chord.background.listed(move items, keep)
+    if w.background.take() is .Some(was) {
+        let b = was
+        if b.of.follow(w.running, next) { w.background = .Some(move b) }
+    }
+    w.running = move next
+    w.running_from = move from
+    w.running_keep = if w.background is .Some(b) { b.of.detail.clone() } else { .None }
+    if w.running.is_empty() { w.is_on_running = false }
+}
+
+/// Whether the list's mark is on the row of the background: it was put there, or there is no agent beside main.
+fn Window.lights_running(w: Window) -> bool { !w.running.is_empty() && (w.is_on_running || w.app.teller.roster.agents.len() < 2) }
+
+/// The row of the background in `width` cells, none where nothing runs. The mark has its cells also without the keys.
+fn running_rows(items: [chord.background.Item], is_lit: bool, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    if items.is_empty() { return r }
+    let mark = if is_lit { "❯ " } else { "  " }
+    for parts in chord.ui.background.summary_lines(items, std.num.max(width.saturating_sub(2), 1)) {
+        let line = cellkit.Styled.of(mark, .{ foreground: look.permission.foreground })
+        for each in parts {
+            line.push(chord.json.plain(each.text), match each.by {
+                .Label => if is_lit { .{ bold: true } } else { look.dim },
+                .Plain => look.dim,
+                .Of { group } => look.of_group(group),
+            })
+        }
+        r.label(line, width, .{}, .{}, .{ wrap: .None })
+        mark = "  "
+    }
+    r
+}
+
+/// The colour of what asks, failed or is done; all else is dim, and those too in a theme without colours.
+fn Look.of_group(l: Look, group: chord.background.Group) -> tui.Style {
+    let style = match group { .Asking => l.warning, .Failed => l.error, .Done => l.success, _ => l.dim }
+    if style == (tui.Style {}) { l.dim } else { style }
+}

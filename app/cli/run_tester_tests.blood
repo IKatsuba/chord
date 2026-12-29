@@ -1,0 +1,27 @@
+namespace chord.cli
+
+priv fn tester_call(move args: Vec<str>) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } {
+    run(Caller { args, cwd: "/", home: .None, xdg: .None, path: "", columns: .None, stdin_tty: false, stdout_tty: false })
+}
+
+test "agents suggests json for a spelling with a non-BMP character and prints its own help first" {
+    provide { std.sys.Fs.Empty, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let outcome = tester_call(["agents", "--js😀n"])
+        assert outcome.status == 2
+        assert outcome.said == [
+            .Out { text: "${agents_help()}\n" },
+            .Err { text: "\n  error: Unknown option \"--js😀n\". Did you mean option \"--json\"?\n\n" },
+        ]
+    }
+}
+
+test "a model and print conflict before validating the output format" {
+    provide { std.sys.Fs.Empty, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let outcome = tester_call(["-m", "m", "-p", "q", "--output-format=bad"])
+        assert outcome.status == 2
+        assert outcome.said == [
+            .Out { text: "${chord_help()}\n" },
+            .Err { text: "\n  error: Option \"--model\" conflicts with option \"--print\".\n\n" },
+        ]
+    }
+}

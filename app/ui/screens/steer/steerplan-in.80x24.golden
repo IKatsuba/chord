@@ -1,0 +1,57 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › text:short plan:3.1.1 hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ › also look at the tests
+
+ ⏺ Heard: also look at the tests
+
+ ››› Working… (0s · esc to interrupt)
+  ⎿  ☒ Read the code that is there
+     ◐ Write down what is missing
+     ☐ Build the first part
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+11:1-2 - - dim
+15:1-2 #d2ffe4
+15:2-4 #0a7470
+15:5-13 #47e7a5
+15:14-37 - - dim
+16:2-6 - - dim
+16:7-34 - - dim+strike
+17:5-33 - - bold
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

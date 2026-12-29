@@ -1,0 +1,24 @@
+namespace cellkit
+
+test "told: neither end of an OSC in a name or request can cut off the text after it" {
+    let unsafe = "A\u{1b}\u{7}\u{1b}\\\u{9c}\u{80}\u{9f}\n;界"
+    for tmux in [false, true] {
+        let start = if tmux { "\u{1b}Ptmux;\u{1b}\u{1b}]" } else { "\u{1b}]" }
+        let end = if tmux { "\u{7}\u{1b}\\" } else { "\u{7}" }
+        assert notification(.Osc9, "", unsafe, tmux) == "${start}9;A   \\    ;界$end"
+        assert notification(.Osc777, unsafe, unsafe, tmux) == "${start}777;notify;A   \\    ,界;A   \\    ,界$end"
+        assert user_variable(unsafe, "id", tmux).is_none()
+        assert user_variable("chord_session", unsafe, tmux) == .Some("${start}1337;SetUserVar=chord_session=QRsHG1zCnMKAwp8KO+eVjA==$end")
+    }
+}
+
+test "told: a refused status leaves the last good record and pending output alone" {
+    let c = Cues {}
+    assert c.report(Status { state: .Working, title: ";" })
+    for control in ["\u{1b}", "\u{7}", "\u{1b}\\", "\u{9c}", "\u{9b}", "\n"] {
+        assert !c.report(Status { state: .Error, title: "a${control}b" })
+        assert !c.report(Status { state: .Error, message: "a${control}b" })
+    }
+    assert c.raw == "\u{1b}]7501;state=working:title=Ow==\u{1b}\\"
+    assert c.status == c.raw
+}

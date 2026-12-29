@@ -1,0 +1,40 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Change { old: str, now: str, path: str, context: u64, most: u64, inset: u64, tinted: bool, widths: Vec<u64> }
+
+/// The rows of each diff, the colours of their cells and the text to copy.
+fn diffs(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Change = std.json.decode(line)?
+        let look = cellkit.DiffLook {
+            text: tui.Style { foreground: ink(1) }, dim: tui.Style { foreground: ink(2), dim: true },
+            added: tui.Style { foreground: ink(3) }, removed: tui.Style { foreground: ink(4) }, tint_text: tui.Style { foreground: ink(7) },
+            tones: inked(10), tint_tones: inked(20), inset_right: given.inset,
+        }
+        if given.tinted {
+            look.added_fill = ink(5)
+            look.removed_fill = ink(6)
+        }
+        let c = cellkit.Changes.of(given.old, given.now, given.context, given.most)
+        out.push("  +${c.count.added} -${c.count.removed} left ${c.count.left}\n")
+        for i in 0..given.widths.len() * 2 {
+            let (width, is_kept) = (given.widths[i / 2], i % 2 == 1)
+            let r = cellkit.Rows {}
+            cellkit.diff_rows(mut r, c, cellkit.path_language(given.path), width, cellkit.DiffLook { is_kept, ..look })
+            out.push(if is_kept { "kept $width\n" } else { "width $width\n" })
+            for y in 0..r.len() { show_row(mut out, r, y, width) }
+            out.push(std.json.encode(r.copy))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+test "diffs as they are drawn" {
+    provide { std.sys.SystemFs } { check_answers("diffs", diffs(cases_of("diffs")?)?)? }
+}

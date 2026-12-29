@@ -1,0 +1,41 @@
+namespace chord.servers
+
+test "servers: invalid overrides in two files preserve the original and report only the failing fields" {
+    let (user, _) = chord.settings.parse("/user", r#"{"mcpServers":{"a":{"command":"local"},"b":{"command":"second"}}}"#)
+    let (project, _) = chord.settings.parse("/w/.chord/settings.json", r#"{"mcpServers":{"a":{"command":"other","env":{"A":"hidden","B":["hidden"]}},"c":{"command":"third"}}}"#)
+    let shared = r#"{"mcpServers":{"a":{"type":"http","url":"https://host.invalid/hidden","headers":{"H":"hidden","X":{"key":"hidden"}}},"b":{"command":"other","args":["hidden",false]}}}"#
+    let found = all_of([user, project], "/w", .Text { text: shared })
+    assert found.lost == [Lost { from: "/w/.mcp.json", count: .Some(2) }, Lost { from: "/w/.chord/settings.json", count: .Some(1) }]
+    assert [each.name.clone() for each in found.all] == ["a", "b", "c"]
+    assert found.all[0].from == "/user" && found.all[1].from == "/user"
+    assert found.problems.len() == 3
+    for (i, key) in [(0u64, "a.headers.X"), (1, "b.args.1"), (2, "a.env.B")] {
+        assert found.problems[i].message.contains(key) && !found.problems[i].message.contains("hidden")
+    }
+}
+
+test "servers: the same definitions give different sessions independent transport lists and reasons" {
+    let entries = of_shared("shared", .Text { text: r#"{"mcpServers":{"one":{"command":"local"},"two":{"type":"http","url":"https://host.invalid/hidden"},"three":{"type":"sse","url":"https://stream.invalid"}}}"# })
+    let servers = [each.server.clone() for each in entries.all]
+    let info = chord.json.read(r#"{"agentCapabilities":{"mcpCapabilities":{"http":"true","sse":true,"acp":true}}}"#)?
+    let partial = chord.session.Given.of(servers, .None, info.root())
+    let off = chord.session.Given.of(servers, .Some("/user"), info.root())
+    let flag = chord.session.Given.of(servers, .Some("--no-mcp-servers"), info.root())
+    assert partial.servers == [servers[0].clone(), servers[2].clone()]
+    assert partial.held_line("a") == "1 MCP server was not passed to a, which takes them over stdio, SSE and ACP only: two. /mcp lists it."
+    assert off.servers.is_empty() && off.held_line("b") == "3 MCP servers were not passed to b, which takes none: one, two, three. /mcp lists them."
+    assert flag.held_line("c") == "--no-mcp-servers held back 3 MCP servers from c: one, two, three. /mcp lists them."
+    for item in off.held_back("b") { assert item.contains("\"from\":\"/user\"") && !item.contains("hidden") }
+    assert off.held_back("b").len() == 3
+    assert chord.session.Given.of([], .Some("--no-mcp-servers"), info.root()).held_line("c") == ""
+}
+
+test "servers: a nonboolean folder choice inherits only that agent's user setting" {
+    let (user, _) = chord.settings.parse("/user", r#"{"agents":{"a":{"mcpServers":false},"b":{"mcpServers":false},"c":{"mcpServers":true}}}"#)
+    let (folder, _) = chord.settings.parse("/project", r#"{"agents":{"a":{"mcpServers":"yes"},"b":{"mcpServers":true},"c":{"mcpServers":false}}}"#)
+    let layers: Vec<chord.settings.Layer> = [user, folder]
+    assert barred("a", layers, false, .None) == .Some("/user")
+    assert barred("b", layers, false, .None).is_none()
+    assert barred("c", layers, false, .None) == .Some("/project")
+    assert barred("b", layers, true, .None) == .Some("--no-mcp-servers")
+}

@@ -1,0 +1,209 @@
+/// Messages of other agents in the window. docs/design/CHD-694.md, section B3.
+namespace chord.ui
+
+priv const ANN: chord.transcript.Sender = .{ name: "ann", runtime: .Some("claude"), is_reachable: true }
+
+/// The agent ann sends main one.
+priv fn Hand.gets(mut h: Hand, text: str) {
+    let _ = h.w.app.want(h.w.app.sessions[0].number, .Send { prompt: .{ text: text.clone(), from: .Some(ANN.clone()) } }, h.now())
+    let _ = h.hears([])
+}
+
+/// Whether the first message of main names somebody who has a colour. That stands in the `base` between its last four bits and those from `ENDED` up,
+/// which tell of its turn and are there without a colour too.
+priv fn Window.has_coloured(w: Window) -> bool { Items.of(w.app.sessions[0], [], Heading {}, false, w.tints()).revs[1].base % ENDED >= 16 }
+
+test "messages: one that waits says whose it is, whole, and it is not the person's to take back" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.gets("${"a long line ".repeat(9)}\nand more")
+    h.gets("short")
+    h.reads("mine\r")
+    assert h.shows("← from @ann · claude: a long line") && h.shows(" …") && h.shows("← from @ann · claude: short") && h.shows("› mine")
+    // Esc gives back what the person sent, and the first message goes next.
+    h.reads("\x1b")
+    h.pass(REST_MS)
+    assert h.draft() == "mine" && h.w.app.sessions[0].queue.len() == 2
+}
+
+test "messages: the arrow and the name have the colour of an agent that is open, and lose it with the agent" {
+    let h = crew(["ann"])?
+    h.gets("Two tests fail.")
+    let look = Look.of("dark", false)
+    assert h.shows("← from @ann · claude") && h.shows("⎿  Two tests fail.") && h.w.has_coloured()
+    h.w.app.close_beside(2, h.now())
+    assert !h.w.has_coloured() && h.w.tints().is_empty()
+    let r = sent_rows(ANN, "x", .{ tints: [Tint { name: "ann", colour: 1 }] }, look, 40)
+    let g = terminal.new_grid(40, 3)
+    for y in 0..3u64 { r.paint(mut g, y, 0, y, 40) }
+    assert terminal.cell_style(g, 0, 1).fg == terminal.cell_style(g, 7, 1).fg && terminal.cell_style(g, 0, 1).fg != terminal.cell_style(g, 12, 1).fg
+}
+
+test "messages: one opened with a prompt shows the model it was asked to be on until it says one, also where that is refused" {
+    let h = hand(80, 24)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    let key = h.w.app.open_beside("codex", "ann", "1", .None, h.now(), .Some(chord.serving.Job { agent: "codex", prompt: "Look", model: .Some("nothere") }))?
+    h.w.settle(h.now())
+    h.frame()
+    assert h.shows("ann   codex · nothere")
+    h.is(key)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"Its Model"}]}}}"#])
+    let _ = h.hears([.Gone { proc: key, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+    assert h.shows("codex · nothere") && h.shows("✗ failed to start") && !h.shows("Its Model")
+    h.goes_to(key)
+    assert h.shows("ann · codex · nothere · opened by main")
+}
+
+/// What is in the box, and how it stands there.
+priv fn Hand.box(h: Hand) -> str { "${h.w.is_bash} ${h.w.draft.caret()} ${h.w.held_ids().len()} ${h.w.draft.text()} ${if h.w.vim is .Some(vim) { "${vim.mode is .Normal}" } else { "" }}" }
+
+test "messages: what the person did not send leaves the box as it is, whether it begins a turn, waits for one or opens the agent" {
+    for (typed, has_image) in [("half a draft", false), ("see [Image #1] ", true), ("!make all", false)] {
+        for has_vim in [false, true] {
+            // Opened by main, the person goes there and types while it starts.
+            let h = hand(80, 24)
+            h.w.app.tell_of("fake", .Off)
+            h.w.app.starts = .Some(chord.cli.scripted("agent"))
+            let key = h.w.app.open_beside("codex", "ann", "1", .None, h.now(), .Some(chord.serving.Job { agent: "codex", prompt: "Look" }))?
+            h.goes_to(key)
+            if has_vim { h.w.start_vim() }
+            // Nothing is pasted into one that starts, but a prompt that came back has its image still.
+            if has_image { h.w.hold([chord.images.Image { id: 1, kind: "image/png", data: "QQ==" }]) }
+            h.reads(typed)
+            assert h.w.held_ids().len() == (if has_image { 1u64 } else { 0 })
+            h.reads("\u{1b}[D\u{1b}[D")
+            if has_vim { h.reads("\u{1b}") }
+            h.pass(100)
+            let was = h.box()
+            assert h.draft().len() > 3
+            h.is(key)
+            h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+            assert h.shows("← from @main") && h.box() == was
+            // One more waits for the turn, and one comes to an agent that rests.
+            let i = h.w.here()
+            for is_queued in [true, false] {
+                let _ = h.w.app.want(h.w.app.sessions[i].number, .Send { prompt: .{ text: "More", from: .Some(ANN.clone()) } }, h.now())
+                let _ = h.hears([])
+                assert h.w.app.sessions[i].queue.is_empty() != is_queued && h.box() == was
+                h.w.app.sessions[i].queue.clear()
+                h.w.app.sessions[i].turn = .None
+            }
+        }
+    }
+}
+
+/// A call of `send_message` as Claude names it, in `width` cells; `more` is in the update, and `served` what chord made of it.
+priv fn sent_call(more: str, text: str, move served: Option<chord.transcript.Served>, width: u64 = 60) -> cellkit.Rows fails { std.json.Bad } {
+    let t = chord.transcript.Transcript.new()
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"mcp__chord__send_message\",\"rawInput\":{\"to\":\"ann\",\"text\":${chord.json.encoded(text)}},$more}")?
+    let _ = t.apply("t", doc.root(), chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+    let .Tool { call } = t.entries[0].body.clone() else { return cellkit.Rows {} }
+    call.served = move served
+    tool_rows(call, .Over, chord.words.Bases {}, Look.of("dark", false), width, Detail { server: "chord", tints: [Tint { name: "ann", colour: 1 }] })
+}
+
+priv fn served_as(text: str, answer: str, error: Option<str> = .None, is_queued: bool = false) -> Option<chord.transcript.Served> {
+    .Some(chord.transcript.Served { tool: "send_message", input: "{\"to\":\"ann\",\"text\":${chord.json.encoded(text)}}", answer: answer.clone(), error: error.clone(), is_queued })
+}
+
+/// The rows as they stand, and the grid they are drawn in.
+priv fn looks(r: cellkit.Rows, width: u64 = 60) -> (str, terminal.Grid) {
+    let g = terminal.new_grid(width, r.len())
+    for i in 0..r.len() { r.paint(mut g, i, 0, i, width) }
+    let rows = [chord.json.trimmed_end(row) for row in cellkit.golden(g).split("--- styles")[0].lines()]
+    (std.text.join(rows, "|"), move g)
+}
+
+test "messages: one that was sent says to whom in their colour, whether it waited, and all of its words" {
+    let (went, g) = looks(sent_call("\"status\":\"completed\"", "Look at *this*.", served_as("Look at *this*.", "{\"delivered\":\"sent\",\"to\":\"ann\"}"))?)
+    assert went.contains("→ to @ann") && went.contains("⎿  Look at this.") && !went.contains("queued") && !went.contains("delivered")
+    assert terminal.cell_style(g, 0, 0).fg == terminal.cell_style(g, 5, 0).fg && terminal.cell_style(g, 7, 1).fg != terminal.cell_style(g, 5, 0).fg
+    let (waited, _) = looks(sent_call("\"status\":\"completed\"", "x", served_as("x", "{\"delivered\":\"queued\",\"to\":\"ann\"}", .None, true))?)
+    assert waited.contains("→ to @ann · queued")
+    // What the agent told of alone is not known to have gone; its mark does not pulse.
+    let on_way = sent_call("\"status\":\"in_progress\"", "x", .None)?
+    let (now, dim) = looks(on_way)
+    assert now.contains("→ to @ann") && !now.contains("⎿") && terminal.cell_style(dim, 0, 0) == terminal.cell_style(dim, 2, 0)
+}
+
+test "messages: code that was sent has no buttons and can be picked by key while it is seen" {
+    let text = "Try:\n\n```sh\nls -l\n```"
+    let rows = sent_call("\"status\":\"completed\"", text, served_as(text, "{\"delivered\":\"sent\",\"to\":\"ann\"}"))?
+    let (went, _) = looks(rows)
+    assert went.contains("┌─ sh ") && went.contains("ls -l") && !went.contains("[copy]") && !went.contains("[run]")
+    // What comes in keeps them.
+    let b = cellkit.Body { width: 60 }
+    quoted(mut b, text, tui.Style {}, false, Look.of("dark", false), 60, "")
+    let (came, _) = looks(b.rows)
+    assert came.contains("┌─ sh ") && came.contains("[copy]") && came.contains("[run]")
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"status\":\"completed\",\"title\":\"mcp__chord__send_message\",\"rawInput\":{\"to\":\"ann\",\"text\":${chord.json.encoded(text)}}}")
+    if served_as(text, "{\"delivered\":\"sent\",\"to\":\"ann\"}") is .Some(served) { h.w.app.sessions[0].transcript.served(served) }
+    let _ = h.hears([])
+    assert h.shows("┌─ sh ") && !h.shows("[copy]")
+    h.reads("\u{18}bc")
+    assert std.mem.replace(mut h.copied, "") == "ls -l"
+}
+
+test "messages: one that did not get there has its words and then why, as an error" {
+    let (refused, h) = looks(sent_call("\"status\":\"failed\"", "x", served_as("x", "", .Some("ann is closed; open_agent starts another")))?)
+    assert refused.contains("⎿  x") && refused.contains("     ann is closed; open_agent starts another") && terminal.cell_style(h, 0, 0).fg == terminal.cell_style(h, 5, 2).fg
+    // Of an empty one there is only why.
+    let (empty, _) = looks(sent_call("\"status\":\"failed\"", " ", served_as(" ", "", .Some("no")))?)
+    assert empty.contains("⎿  no")
+}
+
+test "messages: the row of one that was sent is drawn anew as its reader comes, goes or takes another's colour" {
+    let h = crew(["ann"])?
+    for (id, title) in [("c", "mcp__chord__send_message"), ("d", "Run")] {
+        let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"$title\"}")?
+        let _ = h.w.app.sessions[0].transcript.apply("t", doc.root(), chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+    }
+    let at = h.w.app.sessions[0].transcript.entries.len()
+    let bases: Vec<(u64, u64)> = []
+    let all: [Vec<Tint>; 4] = [[Tint { name: "ann", colour: 1 }], [Tint { name: "ann", colour: 2 }], [Tint { name: "bob", colour: 1 }], []]
+    for tints in all {
+        let revs = Items.of(h.w.app.sessions[0], [], Heading {}, false, tints.clone()).revs
+        for (sent, other) in bases { assert sent != revs[at - 1].base && other == revs[at].base }
+        bases.push((revs[at - 1].base, revs[at].base))
+    }
+}
+
+/// A message of the monitor m1, `end` where it says that it ended.
+priv fn of_monitor(move end: Option<chord.background.MonitorEnd>) -> chord.transcript.Sender { .{ name: "build errors", monitor: .Some(.{ id: "m1", end }) } }
+
+test "messages: a monitor's lines wait on one row, stand as they were printed, and all of them open with the transcript" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    let printed = std.text.join(["*line* $i" for i in 1..=9], "\n")
+    let _ = h.w.app.want(h.w.app.sessions[0].number, .Send { prompt: .{ text: printed.clone(), from: .Some(of_monitor(.None)) } }, h.now())
+    let _ = h.hears([])
+    assert h.shows("← from build errors · monitor: *line* 1") && !h.shows("*line* 2 ")
+    h.ends(2)
+    h.pass(1_000)
+    assert h.shows("← from build errors · monitor") && h.shows("⎿  *line* 1") && h.shows("*line* 6") && !h.shows("*line* 7") && h.shows("… +3 lines (ctrl+o to expand)")
+    h.reads("\x0f")
+    assert h.shows("*line* 9") && !h.shows("+3 lines")
+}
+
+test "messages: the arrow of a monitor's end has the colour of how it ended, and chord's sentence is not copied" {
+    let look = Look.of("dark", false)
+    let ends: Vec<(Option<chord.background.MonitorEnd>, tui.Style)> = [
+        (.None, .{}), (.Some(.Exited { code: 0 }), .{}), (.Some(.Exited { code: 1 }), look.error), (.Some(.Killed { signal: "SIGKILL" }), look.error),
+        (.Some(.Flooded { by: .Lines }), look.error), (.Some(.Stopped), look.dim), (.Some(.TimedOut { ms: 1_000 }), look.dim),
+    ]
+    for (end, style) in ends {
+        let has_ended = end.is_some()
+        let r = sent_rows(of_monitor(end.clone()), "printed\nIt ended so.", .{}, look, 60)
+        let g = terminal.new_grid(60, 4)
+        for y in 0..4u64 { r.paint(mut g, y, 0, y, 60) }
+        let want = terminal.new_grid(1, 1)
+        let w = cellkit.Rows {}
+        w.label(cellkit.Styled.of("←", style), 1, .{}, .{}, .{ wrap: .None })
+        w.paint(mut want, 0, 0, 0, 1)
+        assert terminal.cell_text(g, 0, 1) == "←" && terminal.cell_style(g, 0, 1) == terminal.cell_style(want, 0, 0)
+        assert terminal.cell_text(g, 5, 3) == "I" && r.copied(60).contains("It ended so.") != has_ended && r.copied(60).contains("printed")
+    }
+}

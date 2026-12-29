@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › text:short open:a wait:2500 close:a hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ ⏺ Bash(make all)
+
+ › also look at the tests
+
+ ⏺ Heard: also look at the tests
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:1-2 - - dim
+6:1-2 #4eba65
+6:3-7 - - bold
+8:1-2 - - dim
+12:1-2 #d2ffe4
+12:2-4 #0a7470
+12:5-13 #47e7a5
+12:14-37 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

@@ -1,0 +1,164 @@
+// The calls that chord's own server answered. Each is tied to the call the agent told of, by the arguments both have: chord knows its own by what it
+// served, not by how an adapter titles them.
+namespace chord.transcript
+
+/// The tools of chord's own server in the Dart app, by the names an agent calls them by: a record of its may tell of any, and a row be named after any.
+pub const TOOLS: [str; 15] = ["list_agents", "get_budgets", "list_sessions", "list_teams", "spawn_task", "open_agent", "run_team", "propose_team", "settings", "send_message", "close_agent", "clear_agent", "monitor", "stop_monitor", "list_monitors"]
+
+pub fn is_tool(name: str) -> bool {
+    for each in TOOLS { if each == name { return true } }
+    false
+}
+
+/// A call that was served: its arguments, and what it was answered, as JSON, "" where it was refused.
+@derive(Eq, Show)
+pub struct Served {
+    pub tool: str
+    pub input: str
+    pub answer: str = ""
+    /// Why chord refused it.
+    pub error: Option<str> = .None
+    /// The task that it started.
+    pub task: Option<str> = .None
+    /// A message that waited for the end of its reader's turn.
+    pub is_queued: bool = false
+    /// The same in a call and in the one that takes its place.
+    pub asked: Option<str> = .None
+    /// It waits for the person still; the same call with their answer takes its place.
+    pub is_pending: bool = false
+    /// What a read of the settings says of the person's file and of the folder's.
+    pub files: Option<(str, str)> = .None
+}
+
+/// As a record's line has it.
+pub fn Served.json(c: Served) -> str {
+    let fields: Vec<(str, str)> = [("tool", chord.json.encoded(c.tool)), ("input", c.input.clone())]
+    if !c.answer.is_empty() { fields.push(("answer", c.answer.clone())) }
+    if c.error is .Some(why) { fields.push(("error", chord.json.encoded(why))) }
+    if c.task is .Some(id) { fields.push(("task", chord.json.encoded(id))) }
+    if c.is_queued { fields.push(("queued", "true")) }
+    if c.asked is .Some(id) { fields.push(("asked", chord.json.encoded(id))) }
+    if c.is_pending { fields.push(("pending", "true")) }
+    if c.files is .Some((user, project)) { fields.push(("settingsFiles", "{\"user\":${chord.json.encoded(user)},\"project\":${chord.json.encoded(project)}}")) }
+    chord.json.with_members(.None, fields)
+}
+
+/// From a line that `chord.record` found sound; none for a tool that is not served here, whose call then stays as its agent told of it.
+pub fn Served.read(call: std.json.DocNode) -> Option<Served> {
+    let tool = word_in(call, "tool")?
+    if !is_tool(tool) { return .None }
+    .Some(Served { tool, input: chord.json.whole(call.get("input")?), answer: raw_in(call, "answer") ?? "", error: word_in(call, "error"), task: word_in(call, "task"), is_queued: is_on(call, "queued"), asked: word_in(call, "asked"), is_pending: is_on(call, "pending"), files: files_in(call) })
+}
+
+priv fn is_on(call: std.json.DocNode, key: str) -> bool { if call.get(key) is .Some(on) { on.as_bool() ?? false } else { false } }
+
+priv fn files_in(call: std.json.DocNode) -> Option<(str, str)> {
+    let its = call.get("settingsFiles")?
+    .Some((its.get("user")?.as_str()?, its.get("project")?.as_str()?))
+}
+
+/// The receipt of the run that the call was let in as; none for any other call.
+pub fn Served.recorded(c: Served) -> Option<chord.selection.Receipt> {
+    if c.tool != "run_team" || !c.answer.contains("\"receipt\"") { return .None }
+    let asked = c.asked?
+    let doc = chord.json.read(c.answer) catch { std.json.Bad { .. } => return .None }
+    chord.selection.recorded(asked, doc.root())
+}
+
+/// Of the calls that no call of the agent's is there for, where those stand that tell of a run which no row of the transcript tells of. In the order in which the
+/// runs came.
+pub fn Transcript.recorded(t: Transcript) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..t.untied.len() { if t.untied[i].recorded() is .Some(receipt) { if !t.tells_of(receipt.run) { out.push(i) } } }
+    out
+}
+
+priv fn Transcript.tells_of(t: Transcript, run: str) -> bool {
+    for each in t.entries { if each.body is .Tool { call } { if call.served is .Some(its) { if its.asked == .Some(run.clone()) && its.recorded().is_some() { return true } } } }
+    false
+}
+
+/// The call that told last of the run of this id with a receipt: one that the transcript has a row of goes first.
+pub fn Transcript.told_run(t: Transcript, run: str) -> Option<Served> {
+    let i = t.entries.len()
+    while i > 0 {
+        i -= 1
+        if t.entries[i].body is .Tool { call } { if call.served is .Some(its) { if its.asked == .Some(run.clone()) && its.recorded().is_some() { return .Some(its.clone()) } } }
+    }
+    for each in t.untied { if each.asked == .Some(run.clone()) && each.recorded().is_some() { return .Some(each.clone()) } }
+    .None
+}
+
+/// A call was served: it is tied to the agent's, or kept until that comes.
+pub fn Transcript.served(mut t: Transcript, call: Served) {
+    if t.tie(call) { return }
+    for each in mut t.untied {
+        if is_again(call, each.asked) {
+            each = call.clone()
+            return
+        }
+    }
+    t.untied.push(call.clone())
+}
+
+/// As `served`, for one of a task's own: a part of its work, where the agent's call always came first.
+pub fn Transcript.served_under(mut t: Transcript, agent: str, call: Served) { let _ = t.change_agent(agent) { a => did_change(a.work.tie(call)) } }
+
+/// The agent told of the call at `at`: it may be one that was served before.
+fn Transcript.tie_waiting(mut t: Transcript, at: u64) {
+    if t.untied.is_empty() { return }
+    let which: Option<u64> = .None
+    if t.entries[at].body is .Tool { call } {
+        for i in 0..t.untied.len() {
+            if is_same(call, t.untied[i], chord.json.ordered(t.untied[i].input) ?? "") {
+                which = .Some(i)
+                break
+            }
+        }
+    }
+    let .Some(i) = which else { return }
+    let waiting = t.untied[i].clone()
+    if t.tie(waiting) { let _ = t.untied.remove(i) catch { NotFound { .. } => return } }
+}
+
+priv fn is_again(call: Served, earlier: Option<str>) -> bool { call.asked.is_some() && call.asked == earlier }
+
+/// Ties it to the one it is served again for, else to the latest of the agent's that has the same arguments and none yet: one whose title names the
+/// tool goes first. False where there is none.
+priv fn Transcript.tie(mut t: Transcript, served: Served) -> bool {
+    let found: Option<u64> = .None
+    if served.asked.is_some() {
+        for i in 0..t.entries.len() { if t.entries[i].body is .Tool { call } { if call.served is .Some(earlier) { if is_again(served, earlier.asked) { found = .Some(i) } } } }
+    }
+    if found.is_none() {
+        let input = chord.json.ordered(served.input) ?? ""
+        let i = t.entries.len()
+        while i > 0 {
+            i -= 1
+            if t.entries[i].body is .Tool { call } {
+                let is_named = call.title.contains(served.tool)
+                if !is_named && found.is_some() || !is_same(call, served, input) { continue }
+                found = .Some(i)
+                if is_named { break }
+            }
+        }
+    }
+    let .Some(at) = found else { return false }
+    if served.task is .Some(id) { if t.replace_call(at, id) { return true } }
+    if move t.take(at) is .Tool { call } {
+        call.served = .Some(served.clone())
+        t.put(at, .Tool { call: move call })
+    }
+    true
+}
+
+/// Whether the agent's call is the one that was served; `input` are the arguments of that in order. Where the agent wrapped them the tool is told too,
+/// and has to be the same. Whose server the agent named is not looked at.
+priv fn is_same(call: ToolCall, served: Served, input: str) -> bool {
+    if call.served.is_some() || input.is_empty() { return false }
+    if call.mcp is .Some(mcp) { return mcp.tool == served.tool && is_alike(mcp.input, input) }
+    is_alike(call.raw_input, input)
+}
+
+/// JSON takes six bytes at most for one of a text, so anything far longer need not be read: the arguments of other tools may be whole files.
+priv fn is_alike(theirs: str, input: str) -> bool { !theirs.is_empty() && theirs.len() <= input.len() * 6 + 64 && chord.json.ordered(theirs) == .Some(input.clone()) }

@@ -1,0 +1,61 @@
+/// The program as the page calls it, in WebAssembly. Every text and file is UTF-8 in memory that the page got from `blood_alloc`.
+///
+/// `site_new` gives a program, which lives on until the page goes. After each call that brings it something, and when the time that the last
+/// `site_turn` named has passed, the page calls `site_turn`; then, where `site_waiting` is not 0, it takes that many bytes with `site_take`, and
+/// does what they say (`parcel`).
+namespace site
+
+/// `base` is the path of the site's base, `pathname` the address's.
+@export("site_new")
+pub fn site_new(base: [u8], pathname: [u8], cols: u32, rows: u32) -> u64 {
+    std.hot.box_new(Held { program: Program.new(text(base), text(pathname), cols.to_u64(), rows.to_u64()), out: std.bytes.Bytes.new() })
+}
+
+priv struct Held { program: Program, out: std.bytes.Bytes }
+
+priv fn text(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+/// What the terminal sent: keys, pastes and the mouse.
+@export("site_type")
+pub fn site_type(at: u64, bytes: [u8]) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.type(bytes) } }
+
+@export("site_resize")
+pub fn site_resize(at: u64, cols: u32, rows: u32) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.resize(cols.to_u64(), rows.to_u64()) } }
+
+/// A finger that went down on a cell of the window, or past its last, goes sideways: `cols` more of what lies to the right is to be seen, or to the left where negative.
+@export("site_pan")
+pub fn site_pan(at: u64, x: i32, y: i32, cols: i32) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.pan(x.to_i64(), y.to_i64(), cols.to_i64()) } }
+
+/// The person went Back or Forward to `pathname`.
+@export("site_went")
+pub fn site_went(at: u64, pathname: [u8]) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.went(text(pathname)) } }
+
+/// The file that was asked for as `file`; without `is_there` it could not be had.
+@export("site_fetched")
+pub fn site_fetched(at: u64, file: [u8], body: [u8], is_there: bool) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.fetched(text(file), if is_there { .Some(body) } else { .None }) } }
+
+/// Whether the clipboard took the text that was last to be copied. The page says nothing of the ones before it.
+@export("site_copied")
+pub fn site_copied(at: u64, is_there: bool) { std.hot.with_box_mut<Held, ()>(at) { h => h.program.copied(is_there) } }
+
+/// Goes on at `ms` of a clock that never goes back, `wall` being the time of day in epoch ms. In how many ms it wants to be called again at the
+/// latest, or -1.
+@export("site_turn")
+pub fn site_turn(at: u64, ms: f64, wall: f64) -> f64 {
+    std.hot.with_box_mut<Held, f64>(at) { h =>
+        let next = h.program.turn(cellkit.Now { ms: ms.to_u64(), wall: wall.to_i64() })
+        h.out.push_bytes(h.program.take().view_of())
+        if next is .Some(n) { n.to_f64() } else { -1.0 }
+    }
+}
+
+/// How many bytes `site_take` has.
+@export("site_waiting")
+pub fn site_waiting(at: u64) -> u32 { std.hot.with_box_mut<Held, u32>(at) { h => h.out.len().to_u32() } }
+
+/// Copies them to `out`, which is to have room for all.
+@export("site_take")
+pub fn site_take(at: u64, mut out: [u8]) {
+    let bytes = std.hot.with_box_mut<Held, std.bytes.Bytes>(at) { h => std.mem.replace(mut h.out, std.bytes.Bytes.new()) }
+    let _ = std.slice.copy_bytes(mut out, bytes.view_of())
+}

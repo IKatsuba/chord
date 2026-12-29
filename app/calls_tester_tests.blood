@@ -1,0 +1,219 @@
+namespace chord.app
+
+priv fn tools_window() -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("stand-in only"))
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.up(1)
+    let _ = a.served_now()
+    a.records.clear()
+    a
+}
+
+priv fn App.probe_starts(a: App) -> Vec<str> { [std.text.join(program.argv, "|") for each in a.out if each is .Start { program, .. }] }
+
+priv fn App.served_for(a: App) -> Vec<u64> {
+    [session for each in a.records if each is .Append { session, text } && text.contains("\"type\":\"served\"")]
+}
+
+test "calls: one read for two launches and only the living callers record its result" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for end in ["clear", "close", "exit", "neither"] {
+        let a = tools_window()
+        let child = a.open_beside("codex", "child", "c", .None, AT)?
+        let _ = a.up(2, "child")
+        a.goes(1, "main request")
+        a.goes(child, "child request")
+        a.out.clear()
+        a.records.clear()
+        let order: Vec<u64> = if rng.below(2) == 0 { [1, 2] } else { [2, 1] }
+        let call: chord.serving.Call = .ListAgents { agent: .Some("claude") }
+        for launch in order {
+            a.heard(.Called { ask: 70 + launch, launch, role: if launch == 1 { .Main } else { .Child }, call: call.clone(), input: "{\"agent\":\"claude\"}" }, AT)
+        }
+        assert a.probe_starts() == ["stand-in|only"] && a.readings.len() == 1 && a.pending.len() == 2
+        if end == "clear" { a.clear(child, AT) }
+        if end == "close" { a.close_beside(child, AT) }
+        if end == "exit" { a.heard(.Gone { proc: 2, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT) }
+        if end != "neither" {
+            let count = a.made
+            assert a.calls(88, .ListAgents { agent: .Some("gemini") }, 2).contains("Your session was cleared or closed")
+            assert a.made == count
+        }
+        let _ = a.up(3, "read")
+        let answers = a.served_now()
+        // The thread, not main, discards replies to a revoked connection.
+        for n in [71u64, 72] { assert answers.split("$n {\"agents\":[{\"name\":\"claude\",\"models\":").len() == 2 }
+        assert a.served_for() == (if end == "neither" { order.clone() } else { [1] })
+        let before = a.made
+        assert a.calls(89, call).contains("\"opus\"") && a.made == before && a.pending.is_empty()
+    }
+}
+
+test "calls: main exits while two agents await effort, neither is lost and neither answer is recorded against another launch" (seed: u64) {
+    let a = tools_window()
+    a.goes(MAIN, "start")
+    a.out.clear()
+    for n in 1..=2u64 { assert a.calls(n, opens_agent("codex", "ann", "opus", "high")).is_empty() }
+    assert a.front() == MAIN && a.probe_starts() == ["stand-in|only", "stand-in|only"]
+    a.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    assert !a.callers.may_call(1)
+    let rng = std.rand.seeded(seed)
+    let order: Vec<u64> = if rng.below(2) == 0 { [2, 3] } else { [3, 2] }
+    for proc in order {
+        let name = if proc == 2 { "ann" } else { "ann 2" }
+        let ask = proc - 1
+        let sent = a.up(proc, name)
+        assert sent.contains("$proc < session/prompt")
+        let answer = a.served_now()
+        assert answer.starts_with("$ask {") && answer.contains("\"name\":\"$name\"") && answer.contains("\"effort\":\"high\"")
+        assert a.callers.may_call(proc) && a.teller.roster.agents.len() == 3 && a.front() == MAIN
+    }
+    assert a.pending.is_empty() && a.served_for().is_empty()
+    assert a.calls(7, opens_agent("claude")).contains("Your session was cleared or closed") && a.made == 3
+}
+
+test "calls: synchronous refusal in a child leaves main's waiting read intact and retries cleanly" {
+    let a = tools_window()
+    let _ = a.open_beside("codex", "child", "c", .None, AT)?
+    let _ = a.up(2)
+    let first: chord.serving.Call = .ListAgents { agent: .Some("claude") }
+    let next: chord.serving.Call = .ListAgents { agent: .Some("gemini") }
+    assert a.calls(1, first).is_empty()
+    let saved = std.mem.replace(mut a.starts, .Some(chord.cli.scripted("invalid | command")))
+    assert a.calls(2, next, 2).contains("holds shell syntax")
+    assert a.pending.len() == 1 && a.made == 3
+    a.starts = move saved
+    assert a.calls(3, next, 2).is_empty()
+    assert a.probe_starts() == ["stand-in|only", "stand-in|only"]
+    let _ = a.up(4)
+    assert a.served_now().starts_with("3 {\"agents\":[{\"name\":\"gemini\"")
+    let _ = a.up(3)
+    assert a.served_now().starts_with("1 {\"agents\":[{\"name\":\"claude\"")
+    assert a.pending.is_empty() && a.readings.is_empty() && a.offered.is_empty()
+    assert a.calls(4, opens_agent("no-such-runtime")).contains("No agent named")
+    assert a.calls(5, .ListAgents { agent: .Some("no-such-runtime") }, 2).contains("knows no runtime")
+    assert a.made == 4 && a.probe_starts().is_empty()
+}
+
+test "calls: the guard applies again in a fork and behind it while another runtime is read" {
+    let a = tools_window()
+    let twig = a.fork_beside(MAIN, "twig", "f", AT)?
+    assert a.probe_starts() == ["stand-in|only"]
+    let _ = a.up(2, "twig-id")
+    a.show(twig)
+    a.goes(twig, "fork query")
+    a.goes(MAIN, "main query")
+    a.records.clear()
+    a.out.clear()
+    let read: chord.serving.Call = .ListAgents { agent: .Some("claude") }
+    assert a.calls(1, read, 2).is_empty()
+    assert a.probe_starts() == ["stand-in|only"]
+    let guard = chord.cli.scripted("stand-in only")
+    guard.given = chord.cli.Given {}
+    a.starts = .Some(move guard)
+    a.out.clear()
+    for launch in [1u64, 2] {
+        let reply = a.calls(2, .ListAgents { agent: .Some("gemini") }, launch)
+        assert reply.contains("--agent-command")
+        assert a.calls(3, .ListAgents { agent: .Some("no-such-agent") }, launch).contains("knows no runtime")
+    }
+    assert a.calls(4, opens_agent("codex")).contains("--agent-command")
+    assert a.pending.len() == 1 && a.probe_starts().is_empty() && a.made == 3
+    a.records.clear()
+    let _ = a.up(3)
+    assert a.served_now().starts_with("1 {\"agents\":[{\"name\":\"claude\"") && a.served_for() == [2]
+    let fork = a.calls(5, .ListSessions, 2)
+    let main = a.calls(6, .ListSessions, 1)
+    assert fork.contains("\"id\":\"twig-id\",\"runtime\":\"fake\",\"model\":\"opus\",\"you\":true")
+    assert main.contains("\"id\":\"s\",\"runtime\":\"fake\",\"model\":\"opus\",\"you\":true")
+    assert a.served_for() == [2, 2, 1] && a.front() == twig
+}
+
+test "budgets: simultaneous reads keep the surviving answer and record even when the other caller goes" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for end in ["cancel", "exit", "clear", "close"] {
+        let a = tools_window()
+        let child = a.open_beside("codex", "child", "c", .None, AT)?
+        let _ = a.up(2, "child")
+        a.goes(1, "main request")
+        a.goes(child, "child request")
+        a.records.clear()
+        a.out.clear()
+        let order: Vec<u64> = if rng.below(2) == 0 { [1, 2] } else { [2, 1] }
+        let base = a.made
+        for launch in order {
+            a.heard(.Called { ask: 70 + launch, launch, role: if launch == 1 { .Main } else { .Child }, call: .GetBudgets { agents: .Some(["codex", "codex"]) }, input: r#"{"agents":["codex","codex"]}"# }, AT)
+        }
+        provide { Scripted } { a.turn_limits(AT) }
+        assert a.made == base + 2 && a.pending.len() == 2
+        let child_proc = base + (if order[0] == 2 { 1 } else { 2 })
+        let main_proc = base + (if order[0] == 1 { 1 } else { 2 })
+        if end == "exit" { a.went(2) }
+        if end == "close" { a.close_beside(child, AT) }
+        if end == "clear" { a.clear(child, AT) }
+        if end != "cancel" { assert !a.callers.may_call(2) }
+        a.heard(.Withdrawn { ask: 72 }, AT)
+        provide { Scripted } { a.turn_limits(AT) }
+        assert a.out.any({ each => each is .Stop { proc } && proc == child_proc })
+        assert !a.out.any({ each => each is .Stop { proc } && proc == main_proc })
+        assert a.served_now().contains("The limits could not be read.")
+        let first = rng.below(2) == 0
+        if first { a.reads(child_proc, "late") }
+        a.reads(main_proc, "survivor")
+        if !first { a.reads(child_proc, "late") }
+        let reply = a.served_now()
+        assert reply.starts_with("71 ") && reply.contains("survivor") && !reply.contains("late")
+        assert a.pending.is_empty() && a.limits.done.is_empty()
+        assert a.served_for() == (if end == "cancel" { [2u64, 1] } else { [1u64] })
+        for each in a.records {
+            if each is .Append { session, text } && text.contains("get_budgets") {
+                assert !text.contains("late") && text.contains("survivor") == (session == 1)
+                let r = chord.record.Reading.new()
+                r.line(text.trim())?
+                let past = r.done()
+                assert past.actions.any({ action => action is .Served { call, .. } && call.tool == "get_budgets" && (if session == 1 { call.answer.contains("survivor") } else { call.error == .Some(chord.serving.NO_LIMITS) }) })
+            }
+        }
+    }
+}
+
+test "settings: a read from before clear never appears in the new session, whichever file reply comes first" {
+    for late in [false, true] {
+        let a = tools_window()
+        a.settings_file = .Some("/config/settings.json")
+        let requests: Vec<(u64, str)> = []
+        for launch in [1u64, 2] {
+            if launch == 2 {
+                a.clear(MAIN, AT)
+                let _ = a.up(2, "fresh")
+                assert !a.callers.may_call(1) && a.callers.may_call(2)
+            }
+            a.goes(MAIN, "read")
+            a.records.clear()
+            a.heard(.Called { ask: 10 + launch, launch, role: .Main, call: .Settings { action: .Read, path: ["agent"] }, input: r#"{"action":"read","path":["agent"]}"# }, AT)
+            assert a.records.len() == 1
+            let .LookAtSettings { id, project, .. } = a.records[0] else { return assert false }
+            requests.push((id, project.clone()))
+        }
+        assert requests[0].0 != requests[1].0
+        a.records.clear()
+        let order: Vec<u64> = if late { [1, 0] } else { [0, 1] }
+        for i in order {
+            let name = if i == 0 { "old" } else { "fresh" }
+            let sources: Vec<chord.settings.Source> = [
+                chord.settings.Source { file: "/config/settings.json", user: true, found: .Text { text: "{\"agent\":\"$name\"}" } },
+                chord.settings.Source { file: requests[i].1.clone(), user: false, found: .Missing },
+            ]
+            a.heard(.SawSettings { id: requests[i].0, sources: move sources }, AT)
+            let reply = a.served_now()
+            if i == 1 { assert reply == "12 {\"user\":\"fresh\",\"effective\":\"fresh\",\"problems\":[]}" }
+            else { assert !reply.contains("12 ") }
+        }
+        assert a.pending.is_empty() && a.served_for() == [2]
+        assert a.records.len() == 1
+        assert a.records[0] is .Append { text, .. } && text.contains("fresh") && !text.contains("old")
+    }
+}

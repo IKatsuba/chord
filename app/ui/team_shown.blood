@@ -1,0 +1,199 @@
+/// A team in the transcript: one that is proposed, under its call, and one that `/team show` found. docs/design/CHD-696.md, 11.
+namespace chord.ui
+
+/// A window of fewer rows than this keeps less of a body that is folded.
+const LOW: u64 = 30
+
+/// Ahead of what hangs under a row, but for the first.
+priv const BLANK: str = "     "
+
+/// The room that the Dart app lays all of it in, whatever is drawn beyond.
+priv fn team_room(width: u64) -> u64 { std.num.max(width.saturating_sub(HUNG + FREE), 1) }
+
+/// A proposal under the headline of its call. Of all that only the change of a body can be selected: its line and its diff.
+fn proposal_rows(mut r: cellkit.Rows, p: chord.teams.Proposed, look: Look, width: u64, is_open: bool) {
+    let is_first = true
+    hang(mut r, styled(p.team.description, look.dim), mut is_first, look, width, OUTPUT, true)
+    r.row()
+    let rows = team_agent_rows(p.team, p.before)
+    for each in team_table(rows, team_room(width), p.is_change && p.before.is_some(), is_open) { team_line(mut r, proposed_line(each, rows[each.row], look), width) }
+    for each in instruction_lines(p.team) { hang(mut r, styled(each), mut is_first, look, width, OUTPUT, true) }
+    let was: Option<str> = if p.is_change && p.before is .Some(before) { if before.body == p.team.body { .None } else { .Some(before.body.clone()) } } else { .None }
+    if was is .Some(old) {
+        let changes = cellkit.Changes.of(chord.json.plain(old), chord.json.plain(p.team.body))
+        r.unseen("\n")
+        hang(mut r, styled(body_change_line(p.name, changes.count.added, changes.count.removed), look.dim), mut is_first, look, width)
+        r.unseen("\n")
+        cellkit.diff_rows(mut r, changes, cellkit.path_language("${p.name}.md"), width, cellkit.DiffLook { indent: HUNG, inset_right: FREE, ..look.diff })
+    } else {
+        r.row()
+        body_rows_of(mut r, p.team, look, width)
+    }
+    if saved_line(p.name, p.kept) is .Some(line) { hang(mut r, styled(line, if p.kept is .In { .. } { look.success } else { look.dim }), mut is_first, look, width, .{}, true) }
+}
+
+/// The body as Markdown, of which nothing can be selected or picked.
+priv fn body_rows_of(mut r: cellkit.Rows, team: chord.teams.Team, look: Look, width: u64) {
+    let body = body_drawn(team, look, width)
+    if body.len() == 0 { r.row() } else { r.nest(body, cellkit.Styled.of(BLANK)) }
+}
+
+priv fn body_drawn(team: chord.teams.Team, look: Look, width: u64) -> cellkit.Rows {
+    let b = cellkit.Body { width: team_room(width) }
+    let its = look.markdown
+    its.has_copy = false
+    its.has_run = false
+    cellkit.markdown(mut b, cells.stripped(chord.json.plain(team.body)), its)
+    b.rows.bar()
+    b.rows.codes.clear()
+    std.mem.replace(mut b.rows, cellkit.Rows {})
+}
+
+priv fn team_line(mut r: cellkit.Rows, line: cellkit.Styled, width: u64) { r.label(line, width, cellkit.Styled.of(BLANK), .{}, CLIPPED) }
+
+/// `text` with each part in its style, in whatever order they come.
+priv fn with_parts(text: str, parts: Vec<(Stretch, tui.Style)>) -> cellkit.Styled {
+    let all: Vec<(Stretch, tui.Style)> = [each for each in parts if !each.0.is_empty()]
+    all.sort_by { a, b => if a.0.from < b.0.from { .Less } else { .Greater } }
+    let out = cellkit.Styled {}
+    let at: u64 = 0
+    for (part, style) in all {
+        out.push(chord.json.plain(text[at..part.from].clone()))
+        out.push(chord.json.plain(text[part.from..part.to].clone()), style)
+        at = part.to
+    }
+    out.push(chord.json.plain(text[at..].clone()))
+    out
+}
+
+/// What a value was is dim, and so is the row of an agent that goes and each role under a row.
+priv fn proposed_line(line: TableLine, row: TeamRow, look: Look) -> cellkit.Styled {
+    if row.change == .Removed || line.is_role { return styled(line.text, look.dim) }
+    let parts: Vec<(Stretch, tui.Style)> = [(line.old_effort, look.dim), (line.old_mode, look.dim)]
+    if is_unasked(row.mode) { parts.push((line.mode, look.warning)) }
+    with_parts(line.text, parts)
+}
+
+/// The command of a `/team show` and the team it found. `is_low`: the window has fewer rows than `LOW`.
+fn shown_team_rows(command: str, shown: chord.transcript.ShownTeam, look: Look, width: u64, is_open: bool, is_low: bool, key: str) -> cellkit.Rows {
+    let r = marked("›", look.dim, "/$command", .{}, width)
+    if shown.run is .Some(run) { shown_run_rows(mut r, shown, run, look, width) } else { shown_file_rows(mut r, shown, look, width, is_open, is_low, key) }
+    r
+}
+
+priv fn shown_file_rows(mut r: cellkit.Rows, shown: chord.transcript.ShownTeam, look: Look, width: u64, is_open: bool, is_low: bool, key: str) {
+    r.label(styled("${shown.name} · ${shown.file}"), width, cellkit.Styled.of("  ⎿  ", look.dim), .{}, CLIPPED)
+    let is_first = false
+    hang(mut r, styled(shown.team.description, look.dim), mut is_first, look, width, OUTPUT, true)
+    r.row()
+    let rows = team_agent_rows(shown.team, .None)
+    for each in team_table(rows, team_room(width), false, is_open) { team_line(mut r, with_parts(each.text, if is_unasked(rows[each.row].mode) { [(each.mode, look.warning)] } else { [] }), width) }
+    // Shut, what is told of the agents is only counted.
+    let told = cellkit.Rows {}
+    for each in instruction_lines(shown.team) { hang(mut told, styled(each), mut is_first, look, width, OUTPUT, true) }
+    if is_open {
+        r.nest(told, .{})
+        r.row()
+        return body_rows_of(mut r, shown.team, look, width)
+    }
+    let body = body_drawn(shown.team, look, width)
+    let kept: Vec<u64> = []
+    for y in 0..body.len() { if kept.len() < (if is_low { 1 } else { 3 }) && !body.is_blank(y) { kept.push(y) } }
+    let whole = told.len() + (if body.len() == 0 { 0 } else { 1 + body.len() })
+    if !kept.is_empty() {
+        r.row()
+        whole -= 1 + kept.len()
+        for y in kept { r.nest(body.only(y), cellkit.Styled.of(BLANK)) }
+    }
+    folded(mut r, whole, look, width, key)
+}
+
+/// A team that runs, as it was found.
+priv fn shown_run_rows(mut r: cellkit.Rows, shown: chord.transcript.ShownTeam, run: chord.transcript.ShownRun, look: Look, width: u64) {
+    let is_first = true
+    let room = team_room(width)
+    for each in running_header(run.name, shown.file, run.worked, run.job, room) { hang(mut r, styled(each), mut is_first, look, width, .{}, true) }
+    r.row()
+    let rows = running_table(shown.team, run.agents, room)
+    for i in 0..rows.len() {
+        let its = run.agents[i]
+        for at in 0..rows[i].lines.len() {
+            let parts: Vec<(Stretch, tui.Style)> = []
+            if rows[i].state.line == at { parts.push((rows[i].state.part, look.tone(if its.is_open { sign_tone(its.state) } else { .Dim }))) }
+            if rows[i].mark is .Some(mark) { if mark.line == at { parts.push((mark.part, look.tone(sign_tone(its.mark)))) } }
+            team_line(mut r, with_parts(rows[i].lines[at], parts), width)
+        }
+    }
+}
+
+/// The receipt of a run as chord's own report, with no sign that anything is at work. `is_historical`: it is of a session that was opened again, or of a run that
+/// is over.
+pub fn recorded_rows(call: chord.transcript.Served, is_historical: bool, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    let .Some(receipt) = call.recorded() else { return r }
+    let lines: Vec<str> = ["Recorded by Chord · current state unknown${if is_historical { " · historical observation" } else { "" }}", "Recorded: time unknown"]
+    for each in chord.words.job_lines(call) { lines.push(each.clone()) }
+    for each in chord.words.receipt_lines(receipt, true, true) { lines.push(each.clone()) }
+    if call.error is .Some(why) { lines.push("Recorded failure: $why") }
+    let is_first = true
+    r.row()
+    r.label(styled("Recorded Team receipt (${receipt.name})"), width)
+    // By how it begins, whatever line it is, one of the job too: as in the Dart app.
+    for i in 0..lines.len() {
+        let is_dim = i < 2 || ["Read ", "Read:", "Billing:", "Run:"].any({ each => lines[i].starts_with(each) })
+        let style = if call.error.is_some() && lines[i].starts_with("Recorded failure:") { look.error } else if is_dim { look.dim } else { tui.Style {} }
+        hang(mut r, styled(lines[i], style), mut is_first, look, width, OUTPUT, true)
+    }
+    r
+}
+
+/// Keeps the team that `/team show` found in the session it was asked in, and of one that runs what each agent does now.
+fn Window.show_team_found(mut w: Window, session: u64, command: str, found: chord.app.TeamShown, now: chord.session.Now) {
+    let .Some(key) = w.app.agent_of(session) else { return }
+    let run: Option<chord.transcript.ShownRun> = .None
+    if found.run is .Some(its) {
+        let agents: Vec<chord.transcript.ShownAgent> = [w.agent_found("lead", true, .Some(its.key), now)]
+        for each in found.team.members {
+            let member: Option<u64> = .None
+            for (name, of) in its.members { if member.is_none() && name == each.name { member = .Some(of) } }
+            agents.push(w.agent_found(each.name, false, member, now))
+        }
+        run = .Some(chord.transcript.ShownRun { name: its.name.clone(), worked: now.wall.saturating_sub(its.since), job: its.job.clone(), agents: move agents })
+    }
+    w.told += 1
+    let at = w.app.place(key)
+    w.app.sessions[at].team_shown("team-${w.told}", command, chord.transcript.ShownTeam { name: found.name.clone(), file: found.file.clone(), team: found.team.clone(), run: move run })
+}
+
+/// Without a key it is not open.
+priv fn Window.agent_found(w: Window, name: str, is_lead: bool, key: Option<u64>, now: chord.session.Now) -> chord.transcript.ShownAgent {
+    let out = chord.transcript.ShownAgent { name: name.clone(), is_lead, is_open: false }
+    let .Some(its) = key else { return out }
+    let .Some(at) = w.app.teller.roster.at(its) else { return out }
+    let s = w.app.sessions[w.app.place(its)]
+    let m = Member { key: its, name: name.clone(), runtime: "", state: Toned { text: "", tone: .Dim } }
+    m.tell(w.app.teller.roster.agents[at].standing, s.phase is .Failed { .. }, now.ms)
+    out.is_open = true
+    out.state = .Some(m.state.text.clone())
+    if m.news is .Some((sign, words)) { out.mark = .Some("$sign ${words.text}") }
+    out.latest = latest_of(s.transcript)
+    out
+}
+
+/// The last call, or the last message of another agent's, as one line.
+priv fn latest_of(t: chord.transcript.Transcript) -> Option<str> {
+    let at = t.entries.len()
+    while at > 0 {
+        at -= 1
+        match t.entries[at].body {
+            .User { prompt } => if prompt.from is .Some(from) { return .Some("← ${cells.stripped(sender_words(from, [], Look {}).text)}") },
+            .Tool { call } => if chord.words.guardian(call) is .Block {
+                let line = chord.words.headline(call).first_line()
+                if line.is_sent { return .Some("→ to @${line.name}") }
+                return .Some(cells.stripped(chord.json.plain("${line.name}${line.tag}${if line.arg is .Some(arg) { "($arg)" } else { "" }}")))
+            },
+            _ => {},
+        }
+    }
+    .None
+}

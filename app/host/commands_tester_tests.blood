@@ -1,0 +1,51 @@
+namespace chord.host
+
+test "commands: the session folder and environment reach the shell and stderr survives its exit" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-command-env-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let env = Environment {}
+        for pair in ["SHELL=/bin/sh", "TERM=chord-test", "PATH=${links()}", "HOME=$box", "XDG_CONFIG_HOME=$box/config", "XDG_STATE_HOME=$box/state"] {
+            env.entries.push(std.bytes.of_str(pair))
+        }
+        let script = "test . -ef \"$$HOME\" || exit 1; command -v sleep; printf '%s' \"$$TERM\"; (sleep 0.25; printf late >&2) >/dev/null & exit 17"
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Run { proc: 1, program: env.command(script, box) })
+            seen = outputs(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_clean_end()
+        assert seen[0].out == "${links()}/sleep\nchord-test" && seen[0].err == "late"
+        assert seen[0].code == .Some(17) && !seen[0].is_stopped
+    }
+}
+
+test "commands: a full stdout hands on the next character even when its bytes arrive later" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-command-limit-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let full = "😀".repeat(15000)
+        let link = Link.open()
+        let seen: Vec<Output> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            run(link, box, ["printf '%s' '$full'; printf '\\303'; sleep 0.25; printf '\\251'; printf 'tail' >&2"])
+            seen = outputs(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_clean_end()
+        assert seen[0].out == "${full}é" && seen[0].err == "tail"
+        assert seen[0].code == .Some(0)
+    }
+}

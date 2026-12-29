@@ -1,0 +1,161 @@
+/// The two requests an agent puts its plan to the client with, `cursor/create_plan` and grok's `x.ai/exit_plan_mode`: what each asks, and the
+/// answers in its own words. Never a yes but where somebody chose that option.
+namespace chord.acp
+
+/// A plan as chord read it. `kept` is it in JSON as a record keeps it: the members, without the braces around them.
+/// `markdown` is all of it for a client, and the rest what the agent said of it: grok may have written no `plan`.
+@derive(Eq, Show)
+pub struct Plan { pub is_grok: bool, pub session: Option<str>, pub call: str, pub name: Option<str>, pub markdown: str, pub kept: str, pub plan: Option<str> = .None, pub overview: Option<str> = .None, pub todos: Vec<Todo> = [], pub phases: Vec<Phase> = [] }
+
+/// `status` is `pending`, `in_progress`, `completed` or `cancelled`.
+@derive(Eq, Show)
+pub struct Todo { pub id: str, pub content: str, pub status: str }
+
+@derive(Eq, Show)
+pub struct Phase { pub name: str, pub todos: Vec<Todo> }
+
+/// What became of a plan. Only `Accepted` is a yes, and only the person's own key makes one. `Withdrawn` is said where the agent took it back or went.
+@derive(Eq, Show)
+pub enum PlanAnswer { Accepted, Kept { note: Option<str> }, Left, Cancelled, Withdrawn }
+
+/// The answer for every plan that nobody took a decision on. An agent that is refused as for a method nobody knows would take that for a yes.
+pub const NO_PLAN: str = "{\"outcome\":\"cancelled\"}"
+
+const ACCEPTED: str = "accepted"
+const KEPT: str = "kept"
+const LEFT: str = "left"
+
+/// The plan that a request of this method asks about. None where its params are not as they have to be.
+pub fn Plan.of(method: str, params: Option<std.json.DocNode>) -> Option<Plan> {
+    let .Some(p) = params else { return .None }
+    if !p.is_object() { return .None }
+    if method == "x.ai/exit_plan_mode" { grok(p) } else { cursor(p) }
+}
+
+priv fn grok(p: std.json.DocNode) -> Option<Plan> {
+    let session = needed(p, "sessionId")?
+    let call = needed(p, "toolCallId")?
+    .Some(of_grok(session, call, its(p, "planContent")?))
+}
+
+/// Reads the plan of a record's `wait`, as strictly as the request was.
+pub fn Plan.recorded(wait: std.json.DocNode) -> Option<Plan> {
+    if needed(wait, "agent")? != "grok" { return cursor(wait) }
+    let has_plan = if wait.get("plan") is .Some(v) { !v.is_null() } else { false }
+    .Some(of_grok(its(wait, "sessionId")? ?? "", needed(wait, "toolCallId")?, its(wait, if has_plan { "plan" } else { "planContent" })?))
+}
+
+priv fn of_grok(session: str, call: str, plan: Option<str>) -> Plan {
+    let kept = "\"agent\":\"grok\",\"toolCallId\":${chord.json.encoded(call)}${member("plan", plan)}"
+    Plan { is_grok: true, session: .Some(session.clone()), call: call.clone(), name: .None, markdown: plan.clone() ?? "", kept: move kept, plan: plan.clone() }
+}
+
+priv fn cursor(p: std.json.DocNode) -> Option<Plan> {
+    let session = its(p, "sessionId")?
+    let call = needed(p, "toolCallId")?
+    let plan = needed(p, "plan")?
+    let name = its(p, "name")?
+    let overview = its(p, "overview")?
+    let todos = todos_of(p.get("todos"))?
+    let parts: Vec<str> = []
+    if overview is .Some(words) { parts.push(words.clone()) }
+    parts.push(plan.clone())
+    if !todos.is_empty() { parts.push(std.text.join(todos.map { each => each.line() }, "\n")) }
+    let kept = "\"agent\":\"cursor\",\"toolCallId\":${chord.json.encoded(call)},\"plan\":${chord.json.encoded(plan)}${member("name", name)}${member("overview", overview)},\"todos\":[${std.text.join(todos.map { each => each.json() }, ",")}]"
+    let phased: Vec<Phase> = []
+    if p.get("phases") is .Some(phases) {
+        if !phases.is_array() { return .None }
+        let all: Vec<str> = []
+        let it = phases.elems()
+        while it.next(phases) is .Some(phase) {
+            let title = needed(phase, "name")?
+            let own = todos_of(phase.get("todos"))?
+            let lines: Vec<str> = ["## $title"]
+            for each in own { lines.push(each.line()) }
+            parts.push(std.text.join(lines, "\n"))
+            all.push("{\"name\":${chord.json.encoded(title)},\"todos\":[${std.text.join(own.map { each => each.json() }, ",")}]}")
+            phased.push(Phase { name: move title, todos: move own })
+        }
+        kept.push(",\"phases\":[${std.text.join(all, ",")}]")
+    }
+    .Some(Plan { is_grok: false, session: move session, call: move call, name: move name, markdown: std.text.join(parts, "\n\n"), kept: move kept, plan: .Some(move plan), overview: move overview, todos: move todos, phases: move phased })
+}
+
+priv fn member(key: str, value: Option<str>) -> str { if value is .Some(words) { ",\"$key\":${chord.json.encoded(words)}" } else { "" } }
+
+priv fn Todo.line(t: Todo) -> str { "- [${if t.status == "completed" { "x" } else { " " }}] ${t.content}" }
+
+priv fn Todo.json(t: Todo) -> str { "{\"id\":${chord.json.encoded(t.id)},\"content\":${chord.json.encoded(t.content)},\"status\":\"${t.status}\"}" }
+
+/// None where one is not sound.
+priv fn todos_of(all: Option<std.json.DocNode>) -> Option<Vec<Todo>> {
+    let .Some(list) = all else { return .None }
+    if !list.is_array() { return .None }
+    let out: Vec<Todo> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let (id, content, status) = (needed(each, "id")?, needed(each, "content")?, needed(each, "status")?)
+        if !(status is "pending" | "in_progress" | "completed" | "cancelled") { return .None }
+        out.push(Todo { id: move id, content: move content, status: move status })
+    }
+    .Some(move out)
+}
+
+priv fn needed(n: std.json.DocNode, key: str) -> Option<str> { if n.is_object() { n.get(key)?.as_str() } else { .None } }
+
+/// A text that may be missing, but may not be anything else.
+priv fn its(n: std.json.DocNode, key: str) -> Option<Option<str>> {
+    let .Some(value) = n.get(key) else { return .Some(.None) }
+    if value.as_str() is .Some(words) { .Some(.Some(words.clone())) } else { .None }
+}
+
+/// The params that ask a client about it, as about any permission of the session `id`.
+pub fn Plan.permission(p: Plan, id: str) -> str {
+    let options = p.options().map { each => "{\"optionId\":\"${each.0}\",\"name\":\"${each.1}\",\"kind\":\"${each.2}\"}" }
+    "{\"sessionId\":${chord.json.encoded(id)},\"toolCall\":{\"toolCallId\":${chord.json.encoded(p.call)},\"title\":${chord.json.encoded(p.name ?? "Plan")},\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(p.markdown)}}}]},\"options\":[${std.text.join(options, ",")}]}"
+}
+
+/// What somebody can choose: the id, the words and the kind of each.
+pub fn Plan.options(p: Plan) -> Vec<(str, str, str)> {
+    let all: Vec<(str, str, str)> = [(ACCEPTED, "Yes, accept the plan", "allow_once"), (KEPT, "No, keep planning", "reject_once")]
+    if p.is_grok { all.push((LEFT, "No, and leave plan mode", "reject_once")) }
+    all
+}
+
+/// What the option means that a client chose. Every other id, one that was not offered too, and none, is no decision.
+pub fn Plan.chosen(p: Plan, option: Option<str>) -> PlanAnswer {
+    let id = option ?? ""
+    if id == ACCEPTED { .Accepted } else if id == KEPT { .Kept { note: .None } } else if id == LEFT && p.is_grok { .Left } else { .Cancelled }
+}
+
+/// An answer in the words of the agent that asked. Only grok takes a `Left`.
+pub fn Plan.respond(p: Plan, answer: PlanAnswer) -> str {
+    match answer {
+        .Accepted => if p.is_grok { "{\"outcome\":\"approved\"}" } else { "{\"outcome\":\"accepted\"}" },
+        .Kept { note } => if p.is_grok { "{\"outcome\":\"revise\"${member("feedback", note)}}" } else { "{\"outcome\":\"rejected\"${member("reason", note)}}" },
+        .Left => if p.is_grok { "{\"outcome\":\"abandoned\"}" } else { NO_PLAN.clone() },
+        .Cancelled | .Withdrawn => NO_PLAN.clone(),
+    }
+}
+
+/// As a record keeps it.
+pub fn PlanAnswer.json(a: PlanAnswer) -> str {
+    match a {
+        .Accepted => "{\"type\":\"accepted\"}",
+        .Kept { note } => "{\"type\":\"kept\"${member("note", note)}}",
+        .Left => "{\"type\":\"left\"}",
+        .Cancelled => "{\"type\":\"cancelled\"}",
+        .Withdrawn => "{\"type\":\"withdrawn\"}",
+    }
+}
+
+/// Reads what `PlanAnswer.json` wrote, of a line that was found sound.
+pub fn PlanAnswer.recorded(n: std.json.DocNode) -> PlanAnswer {
+    match needed(n, "type") ?? "" {
+        "accepted" => .Accepted,
+        "kept" => .Kept { note: needed(n, "note") },
+        "left" => .Left,
+        "withdrawn" => .Withdrawn,
+        _ => .Cancelled,
+    }
+}

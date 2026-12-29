@@ -1,0 +1,36 @@
+{"text":"(\né*https://http://ftp://&amp;)😀)?","links":[{"label":"Σ","url":"http://e.x/ é"}]}
+{"text":"a.b .&amp;/.;http://(_www./@http://é-)>http://http://;@/a.bwww./é)a.+@@,http://@.<http://&amp;é&amp;>a.b>>_(,é)http://éhttp://->(<http://@é,😀","links":[{"label":"a","url":"é"},{"label":"SS","url":"a b"},{"label":"A","url":"last"},{"label":"x y","url":"&amp;"}]}
+{"text":"```~\n[a]&amp;\\```&amp;!\r\ré~\ré```🇪🇸_``\n````🇪🇸\r_","links":[{"label":"a","url":"é"},{"label":"SS","url":"a b"},{"label":"A","url":"last"},{"label":"x y","url":"&amp;"}]}
+{"text":"\\~~**____a~ ","links":[{"label":"s","url":"&amp;\\("},{"label":"s","url":"a%20b%"}]}
+{"text":"</tag-->b=?>?<![CDATA[\n/><a b=/>/>?><!A\n\n<!----></tagb=--><!--><![CDATA[<![CDATA[\n<![CDATA[\"?>'<![CDATA[ ]]>\n","links":[{"label":"a","url":"é"},{"label":"SS","url":"a b"},{"label":"A","url":"last"},{"label":"x y","url":"&amp;"}]}
+{"text":"http://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nAnonymous FTP is available at ftp://foo.bar.baz.","links":[]}
+{"text":"**.b***a","links":[{"label":"éß","url":"a%20b%"}]}
+{"text":"Σ][ẞİ","links":[{"label":"𐐀","url":"&amp;\\("},{"label":"b","url":"a%20b%"}]}
+{"text":"пристаням_стремятся_","links":[]}
+{"text":"[![moon](moon.jpg)][ref]","links":[{"label":"ref","url":"/uri"}]}
+{"text":"[x​y][x​y][x​y][x​y][x​y] [a](<v> \"t\") ![i][ß] `` ok `` <a@b.c>","links":[{"label":"a","url":"é"},{"label":"SS","url":"a b"},{"label":"A","url":"last"},{"label":"x y","url":"&amp;"}]}
+{"text":"_foo [bar_](/url)","links":[]}
+{"text":"&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;","links":[]}
+{"text":"*foo **bar *baz* bim** bop*","links":[]}
+{"text":"hello $.;'there","links":[]}
+{"text":"[foo<http://example.com/?search=][ref]>","links":[{"label":"ref","url":"/uri"}]}
+{"text":"漢字&amp;*)word ","links":[{"label":"ESS","url":"u"},{"label":"b","url":"http://e.x/ é"}]}
+{"text":"foo <a href=\"&ouml;\">","links":[]}
+{"text":"[Foo]","links":[{"label":"foo","url":"/url"}]}
+{"text":"** is not an empty emphasis","links":[]}
+{"text":"&#32; &nosuch;&#x1F600;&#xDE00;&copy;","links":[]}
+{"text":"*<img src=\"foo\" title=\"*\"/>","links":[]}
+{"text":"*a_[a]*a_[a]*a_[a]*a_[a]*a_[a] [a](<v> \"t\") ![i][ß] `` ok `` <a@b.c>","links":[{"label":"a","url":"é"},{"label":"SS","url":"a b"},{"label":"A","url":"last"},{"label":"x y","url":"&amp;"}]}
+{"text":"<http://foo.bar.baz/test?q=hello&id=22&boolean>","links":[]}
+{"text":"[link](#fragment)\n\n[link](http://example.com#fragment)\n\n[link](http://example.com?foo=3#frag)","links":[]}
+{"text":"\\*bab(()]","links":[{"label":"b","url":""},{"label":"i̇","url":"u"}]}
+{"text":"*foo __bar *baz bim__ bam*","links":[]}
+{"text":". .***.*.a***a*****b_*abb","links":[{"label":" a  b ","url":""},{"label":"é","url":"&amp;\\("},{"label":"\\]","url":""}]}
+{"text":"。**a**~😀~~_**\\ *____a_(~~éé a","links":[{"label":"ẞ","url":"u"},{"label":"é","url":"a%20b%"}]}
+{"text":"__(__foo)","links":[]}
+{"text":"__ foo bar__","links":[]}
+{"text":"`code  \nspan`","links":[]}
+{"text":"![foo](train.jpg)","links":[]}
+{"text":"foo\\\nbar","links":[]}
+{"text":" ς[ſ","links":[{"label":"a*b","url":"u"}]}
+{"text":"word~~ past~~ word","links":[]}

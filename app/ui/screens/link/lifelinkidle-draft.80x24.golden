@@ -1,0 +1,62 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ⏺ Done.
+
+ › end wait:300 form:link wait:200 say
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ main asks you to open a link · between turns                                 │
+│ Sign in to Example to continue                                               │
+│                                                                              │
+│   https://ask.invalid/oauth/authorize?client=abc&state=9f2c                  │
+│   Opens ask.invalid                                                          │
+│                                                                              │
+│   1. Open in the browser                                                     │
+│   2. Decline                                                                 │
+│                                                                              │
+│ ctrl+x a to answer                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › a draft                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ● input asked between turns · ctrl+x a to answer      Opus 5.6 · high effort
+--- styles
+3:1-2 - - dim
+5:1-2 #d2ffe4
+5:2-4 #0a7470
+5:5-28 #47e7a5
+5:29-33 - - dim
+7:0-80 #b1b9f9
+8:0-1 #b1b9f9
+8:2-30 #b1b9f9 - bold
+8:31-46 - - dim
+8:79-80 #b1b9f9
+9:0-1 #b1b9f9
+9:79-80 #b1b9f9
+10:0-80 #b1b9f9
+11:0-1 #b1b9f9
+11:4-61 #8cc8ff
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:4-9 - - dim
+12:10-21 - - bold+dim
+12:79-80 #b1b9f9
+13:0-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-20 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-50 #ffc107
+23:56-78 - - dim

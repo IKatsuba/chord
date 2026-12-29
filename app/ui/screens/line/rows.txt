@@ -1,0 +1,1873 @@
+# the status line between its margins at each width, 116 is a window of 120
+== hint
+116|? for shortcuts                                                            Opus 5.6 · high effort · 25% context used
+115|? for shortcuts                                                           Opus 5.6 · high effort · 25% context used
+114|? for shortcuts                                                          Opus 5.6 · high effort · 25% context used
+113|? for shortcuts                                                         Opus 5.6 · high effort · 25% context used
+112|? for shortcuts                                                        Opus 5.6 · high effort · 25% context used
+111|? for shortcuts                                                       Opus 5.6 · high effort · 25% context used
+110|? for shortcuts                                                      Opus 5.6 · high effort · 25% context used
+109|? for shortcuts                                                     Opus 5.6 · high effort · 25% context used
+108|? for shortcuts                                                    Opus 5.6 · high effort · 25% context used
+107|? for shortcuts                                                   Opus 5.6 · high effort · 25% context used
+106|? for shortcuts                                                  Opus 5.6 · high effort · 25% context used
+105|? for shortcuts                                                 Opus 5.6 · high effort · 25% context used
+104|? for shortcuts                                                Opus 5.6 · high effort · 25% context used
+103|? for shortcuts                                               Opus 5.6 · high effort · 25% context used
+102|? for shortcuts                                              Opus 5.6 · high effort · 25% context used
+101|? for shortcuts                                             Opus 5.6 · high effort · 25% context used
+100|? for shortcuts                                            Opus 5.6 · high effort · 25% context used
+99|? for shortcuts                                           Opus 5.6 · high effort · 25% context used
+98|? for shortcuts                                          Opus 5.6 · high effort · 25% context used
+97|? for shortcuts                                         Opus 5.6 · high effort · 25% context used
+96|? for shortcuts                                        Opus 5.6 · high effort · 25% context used
+95|? for shortcuts                                       Opus 5.6 · high effort · 25% context used
+94|? for shortcuts                                      Opus 5.6 · high effort · 25% context used
+93|? for shortcuts                                     Opus 5.6 · high effort · 25% context used
+92|? for shortcuts                                    Opus 5.6 · high effort · 25% context used
+91|? for shortcuts                                   Opus 5.6 · high effort · 25% context used
+90|? for shortcuts                                  Opus 5.6 · high effort · 25% context used
+89|? for shortcuts                                 Opus 5.6 · high effort · 25% context used
+88|? for shortcuts                                Opus 5.6 · high effort · 25% context used
+87|? for shortcuts                               Opus 5.6 · high effort · 25% context used
+86|? for shortcuts                              Opus 5.6 · high effort · 25% context used
+85|? for shortcuts                             Opus 5.6 · high effort · 25% context used
+84|? for shortcuts                            Opus 5.6 · high effort · 25% context used
+83|? for shortcuts                           Opus 5.6 · high effort · 25% context used
+82|? for shortcuts                          Opus 5.6 · high effort · 25% context used
+81|? for shortcuts                         Opus 5.6 · high effort · 25% context used
+80|? for shortcuts                        Opus 5.6 · high effort · 25% context used
+79|? for shortcuts                       Opus 5.6 · high effort · 25% context used
+78|? for shortcuts                      Opus 5.6 · high effort · 25% context used
+77|? for shortcuts                     Opus 5.6 · high effort · 25% context used
+76|? for shortcuts                    Opus 5.6 · high effort · 25% context used
+75|? for shortcuts                   Opus 5.6 · high effort · 25% context used
+74|? for shortcuts                  Opus 5.6 · high effort · 25% context used
+73|? for shortcuts                 Opus 5.6 · high effort · 25% context used
+72|? for shortcuts                Opus 5.6 · high effort · 25% context used
+71|? for shortcuts               Opus 5.6 · high effort · 25% context used
+70|? for shortcuts              Opus 5.6 · high effort · 25% context used
+69|? for shortcuts             Opus 5.6 · high effort · 25% context used
+68|? for shortcuts            Opus 5.6 · high effort · 25% context used
+67|? for shortcuts           Opus 5.6 · high effort · 25% context used
+66|? for shortcuts          Opus 5.6 · high effort · 25% context used
+65|? for shortcuts         Opus 5.6 · high effort · 25% context used
+64|? for shortcuts        Opus 5.6 · high effort · 25% context used
+63|? for shortcuts       Opus 5.6 · high effort · 25% context used
+62|? for shortcuts      Opus 5.6 · high effort · 25% context used
+61|? for shortcuts     Opus 5.6 · high effort · 25% context used
+60|? for shortcuts    Opus 5.6 · high effort · 25% context used
+59|? for shortcuts   Opus 5.6 · high effort · 25% context used
+58|? for shortcuts  Opus 5.6 · high effort · 25% context used
+57|? for shortcuts                Opus 5.6 · high · 25% used
+56|? for shortcuts               Opus 5.6 · high · 25% used
+55|? for shortcuts              Opus 5.6 · high · 25% used
+54|? for shortcuts             Opus 5.6 · high · 25% used
+53|? for shortcuts            Opus 5.6 · high · 25% used
+52|? for shortcuts           Opus 5.6 · high · 25% used
+51|? for shortcuts          Opus 5.6 · high · 25% used
+50|? for shortcuts         Opus 5.6 · high · 25% used
+49|? for shortcuts        Opus 5.6 · high · 25% used
+48|? for shortcuts       Opus 5.6 · high · 25% used
+47|? for shortcuts      Opus 5.6 · high · 25% used
+46|? for shortcuts     Opus 5.6 · high · 25% used
+45|? for shortcuts    Opus 5.6 · high · 25% used
+44|? for shortcuts   Opus 5.6 · high · 25% used
+43|? for shortcuts  Opus 5.6 · high · 25% used
+42|? for shortcuts        Opus 5.6 · 25% used
+41|? for shortcuts       Opus 5.6 · 25% used
+40|? for shortcuts      Opus 5.6 · 25% used
+39|? for shortcuts     Opus 5.6 · 25% used
+38|? for shortcuts    Opus 5.6 · 25% used
+37|? for shortcuts   Opus 5.6 · 25% used
+36|? for shortcuts  Opus 5.6 · 25% used
+35|? for shortcuts    Opus… · 25% used
+34|? for shortcuts   Opus… · 25% used
+33|       Opus 5.6 · high · 25% used
+32|      Opus 5.6 · high · 25% used
+31|     Opus 5.6 · high · 25% used
+30|    Opus 5.6 · high · 25% used
+29|   Opus 5.6 · high · 25% used
+28|  Opus 5.6 · high · 25% used
+27| Opus 5.6 · high · 25% used
+26|Opus 5.6 · high · 25% used
+25|      Opus 5.6 · 25% used
+24|     Opus 5.6 · 25% used
+23|    Opus 5.6 · 25% used
+22|   Opus 5.6 · 25% used
+21|  Opus 5.6 · 25% used
+20| Opus 5.6 · 25% used
+19|Opus 5.6 · 25% used
+18|  Opus… · 25% used
+17| Opus… · 25% used
+16|        25% used
+15|       25% used
+14|      25% used
+13|     25% used
+12|    25% used
+11|   25% used
+10|  25% used
+9| 25% used
+8|25% used
+7|25...ed
+6|2...ed
+5|2...d
+4|...d
+3|
+2|
+1|
+== hint, no usage
+116|? for shortcuts                                                                               Opus 5.6 · high effort
+115|? for shortcuts                                                                              Opus 5.6 · high effort
+114|? for shortcuts                                                                             Opus 5.6 · high effort
+113|? for shortcuts                                                                            Opus 5.6 · high effort
+112|? for shortcuts                                                                           Opus 5.6 · high effort
+111|? for shortcuts                                                                          Opus 5.6 · high effort
+110|? for shortcuts                                                                         Opus 5.6 · high effort
+109|? for shortcuts                                                                        Opus 5.6 · high effort
+108|? for shortcuts                                                                       Opus 5.6 · high effort
+107|? for shortcuts                                                                      Opus 5.6 · high effort
+106|? for shortcuts                                                                     Opus 5.6 · high effort
+105|? for shortcuts                                                                    Opus 5.6 · high effort
+104|? for shortcuts                                                                   Opus 5.6 · high effort
+103|? for shortcuts                                                                  Opus 5.6 · high effort
+102|? for shortcuts                                                                 Opus 5.6 · high effort
+101|? for shortcuts                                                                Opus 5.6 · high effort
+100|? for shortcuts                                                               Opus 5.6 · high effort
+99|? for shortcuts                                                              Opus 5.6 · high effort
+98|? for shortcuts                                                             Opus 5.6 · high effort
+97|? for shortcuts                                                            Opus 5.6 · high effort
+96|? for shortcuts                                                           Opus 5.6 · high effort
+95|? for shortcuts                                                          Opus 5.6 · high effort
+94|? for shortcuts                                                         Opus 5.6 · high effort
+93|? for shortcuts                                                        Opus 5.6 · high effort
+92|? for shortcuts                                                       Opus 5.6 · high effort
+91|? for shortcuts                                                      Opus 5.6 · high effort
+90|? for shortcuts                                                     Opus 5.6 · high effort
+89|? for shortcuts                                                    Opus 5.6 · high effort
+88|? for shortcuts                                                   Opus 5.6 · high effort
+87|? for shortcuts                                                  Opus 5.6 · high effort
+86|? for shortcuts                                                 Opus 5.6 · high effort
+85|? for shortcuts                                                Opus 5.6 · high effort
+84|? for shortcuts                                               Opus 5.6 · high effort
+83|? for shortcuts                                              Opus 5.6 · high effort
+82|? for shortcuts                                             Opus 5.6 · high effort
+81|? for shortcuts                                            Opus 5.6 · high effort
+80|? for shortcuts                                           Opus 5.6 · high effort
+79|? for shortcuts                                          Opus 5.6 · high effort
+78|? for shortcuts                                         Opus 5.6 · high effort
+77|? for shortcuts                                        Opus 5.6 · high effort
+76|? for shortcuts                                       Opus 5.6 · high effort
+75|? for shortcuts                                      Opus 5.6 · high effort
+74|? for shortcuts                                     Opus 5.6 · high effort
+73|? for shortcuts                                    Opus 5.6 · high effort
+72|? for shortcuts                                   Opus 5.6 · high effort
+71|? for shortcuts                                  Opus 5.6 · high effort
+70|? for shortcuts                                 Opus 5.6 · high effort
+69|? for shortcuts                                Opus 5.6 · high effort
+68|? for shortcuts                               Opus 5.6 · high effort
+67|? for shortcuts                              Opus 5.6 · high effort
+66|? for shortcuts                             Opus 5.6 · high effort
+65|? for shortcuts                            Opus 5.6 · high effort
+64|? for shortcuts                           Opus 5.6 · high effort
+63|? for shortcuts                          Opus 5.6 · high effort
+62|? for shortcuts                         Opus 5.6 · high effort
+61|? for shortcuts                        Opus 5.6 · high effort
+60|? for shortcuts                       Opus 5.6 · high effort
+59|? for shortcuts                      Opus 5.6 · high effort
+58|? for shortcuts                     Opus 5.6 · high effort
+57|? for shortcuts                    Opus 5.6 · high effort
+56|? for shortcuts                   Opus 5.6 · high effort
+55|? for shortcuts                  Opus 5.6 · high effort
+54|? for shortcuts                 Opus 5.6 · high effort
+53|? for shortcuts                Opus 5.6 · high effort
+52|? for shortcuts               Opus 5.6 · high effort
+51|? for shortcuts              Opus 5.6 · high effort
+50|? for shortcuts             Opus 5.6 · high effort
+49|? for shortcuts            Opus 5.6 · high effort
+48|? for shortcuts           Opus 5.6 · high effort
+47|? for shortcuts          Opus 5.6 · high effort
+46|? for shortcuts         Opus 5.6 · high effort
+45|? for shortcuts        Opus 5.6 · high effort
+44|? for shortcuts       Opus 5.6 · high effort
+43|? for shortcuts      Opus 5.6 · high effort
+42|? for shortcuts     Opus 5.6 · high effort
+41|? for shortcuts    Opus 5.6 · high effort
+40|? for shortcuts   Opus 5.6 · high effort
+39|? for shortcuts  Opus 5.6 · high effort
+38|? for shortcuts        Opus 5.6 · high
+37|? for shortcuts       Opus 5.6 · high
+36|? for shortcuts      Opus 5.6 · high
+35|? for shortcuts     Opus 5.6 · high
+34|? for shortcuts    Opus 5.6 · high
+33|? for shortcuts   Opus 5.6 · high
+32|? for shortcuts  Opus 5.6 · high
+31|? for shortcuts        Opus 5.6
+30|? for shortcuts       Opus 5.6
+29|? for shortcuts      Opus 5.6
+28|? for shortcuts     Opus 5.6
+27|? for shortcuts    Opus 5.6
+26|? for shortcuts   Opus 5.6
+25|? for shortcuts  Opus 5.6
+24|? for shortcuts    Opus…
+23|? for shortcuts   Opus…
+22|Opus 5.6 · high effort
+21|      Opus 5.6 · high
+20|     Opus 5.6 · high
+19|    Opus 5.6 · high
+18|   Opus 5.6 · high
+17|  Opus 5.6 · high
+16| Opus 5.6 · high
+15|Opus 5.6 · high
+14|      Opus 5.6
+13|     Opus 5.6
+12|    Opus 5.6
+11|   Opus 5.6
+10|  Opus 5.6
+9| Opus 5.6
+8|Opus 5.6
+7|  Opus…
+6| Opus…
+5|
+4|
+3|
+2|
+1|
+== draft
+116|                                                                           Opus 5.6 · high effort · 25% context used
+115|                                                                          Opus 5.6 · high effort · 25% context used
+114|                                                                         Opus 5.6 · high effort · 25% context used
+113|                                                                        Opus 5.6 · high effort · 25% context used
+112|                                                                       Opus 5.6 · high effort · 25% context used
+111|                                                                      Opus 5.6 · high effort · 25% context used
+110|                                                                     Opus 5.6 · high effort · 25% context used
+109|                                                                    Opus 5.6 · high effort · 25% context used
+108|                                                                   Opus 5.6 · high effort · 25% context used
+107|                                                                  Opus 5.6 · high effort · 25% context used
+106|                                                                 Opus 5.6 · high effort · 25% context used
+105|                                                                Opus 5.6 · high effort · 25% context used
+104|                                                               Opus 5.6 · high effort · 25% context used
+103|                                                              Opus 5.6 · high effort · 25% context used
+102|                                                             Opus 5.6 · high effort · 25% context used
+101|                                                            Opus 5.6 · high effort · 25% context used
+100|                                                           Opus 5.6 · high effort · 25% context used
+99|                                                          Opus 5.6 · high effort · 25% context used
+98|                                                         Opus 5.6 · high effort · 25% context used
+97|                                                        Opus 5.6 · high effort · 25% context used
+96|                                                       Opus 5.6 · high effort · 25% context used
+95|                                                      Opus 5.6 · high effort · 25% context used
+94|                                                     Opus 5.6 · high effort · 25% context used
+93|                                                    Opus 5.6 · high effort · 25% context used
+92|                                                   Opus 5.6 · high effort · 25% context used
+91|                                                  Opus 5.6 · high effort · 25% context used
+90|                                                 Opus 5.6 · high effort · 25% context used
+89|                                                Opus 5.6 · high effort · 25% context used
+88|                                               Opus 5.6 · high effort · 25% context used
+87|                                              Opus 5.6 · high effort · 25% context used
+86|                                             Opus 5.6 · high effort · 25% context used
+85|                                            Opus 5.6 · high effort · 25% context used
+84|                                           Opus 5.6 · high effort · 25% context used
+83|                                          Opus 5.6 · high effort · 25% context used
+82|                                         Opus 5.6 · high effort · 25% context used
+81|                                        Opus 5.6 · high effort · 25% context used
+80|                                       Opus 5.6 · high effort · 25% context used
+79|                                      Opus 5.6 · high effort · 25% context used
+78|                                     Opus 5.6 · high effort · 25% context used
+77|                                    Opus 5.6 · high effort · 25% context used
+76|                                   Opus 5.6 · high effort · 25% context used
+75|                                  Opus 5.6 · high effort · 25% context used
+74|                                 Opus 5.6 · high effort · 25% context used
+73|                                Opus 5.6 · high effort · 25% context used
+72|                               Opus 5.6 · high effort · 25% context used
+71|                              Opus 5.6 · high effort · 25% context used
+70|                             Opus 5.6 · high effort · 25% context used
+69|                            Opus 5.6 · high effort · 25% context used
+68|                           Opus 5.6 · high effort · 25% context used
+67|                          Opus 5.6 · high effort · 25% context used
+66|                         Opus 5.6 · high effort · 25% context used
+65|                        Opus 5.6 · high effort · 25% context used
+64|                       Opus 5.6 · high effort · 25% context used
+63|                      Opus 5.6 · high effort · 25% context used
+62|                     Opus 5.6 · high effort · 25% context used
+61|                    Opus 5.6 · high effort · 25% context used
+60|                   Opus 5.6 · high effort · 25% context used
+59|                  Opus 5.6 · high effort · 25% context used
+58|                 Opus 5.6 · high effort · 25% context used
+57|                Opus 5.6 · high effort · 25% context used
+56|               Opus 5.6 · high effort · 25% context used
+55|              Opus 5.6 · high effort · 25% context used
+54|             Opus 5.6 · high effort · 25% context used
+53|            Opus 5.6 · high effort · 25% context used
+52|           Opus 5.6 · high effort · 25% context used
+51|          Opus 5.6 · high effort · 25% context used
+50|         Opus 5.6 · high effort · 25% context used
+49|        Opus 5.6 · high effort · 25% context used
+48|       Opus 5.6 · high effort · 25% context used
+47|      Opus 5.6 · high effort · 25% context used
+46|     Opus 5.6 · high effort · 25% context used
+45|    Opus 5.6 · high effort · 25% context used
+44|   Opus 5.6 · high effort · 25% context used
+43|  Opus 5.6 · high effort · 25% context used
+42| Opus 5.6 · high effort · 25% context used
+41|Opus 5.6 · high effort · 25% context used
+40|              Opus 5.6 · high · 25% used
+39|             Opus 5.6 · high · 25% used
+38|            Opus 5.6 · high · 25% used
+37|           Opus 5.6 · high · 25% used
+36|          Opus 5.6 · high · 25% used
+35|         Opus 5.6 · high · 25% used
+34|        Opus 5.6 · high · 25% used
+33|       Opus 5.6 · high · 25% used
+32|      Opus 5.6 · high · 25% used
+31|     Opus 5.6 · high · 25% used
+30|    Opus 5.6 · high · 25% used
+29|   Opus 5.6 · high · 25% used
+28|  Opus 5.6 · high · 25% used
+27| Opus 5.6 · high · 25% used
+26|Opus 5.6 · high · 25% used
+25|      Opus 5.6 · 25% used
+24|     Opus 5.6 · 25% used
+23|    Opus 5.6 · 25% used
+22|   Opus 5.6 · 25% used
+21|  Opus 5.6 · 25% used
+20| Opus 5.6 · 25% used
+19|Opus 5.6 · 25% used
+18|  Opus… · 25% used
+17| Opus… · 25% used
+16|        25% used
+15|       25% used
+14|      25% used
+13|     25% used
+12|    25% used
+11|   25% used
+10|  25% used
+9| 25% used
+8|25% used
+7|25...ed
+6|2...ed
+5|2...d
+4|...d
+3|
+2|
+1|
+== estimated
+116|? for shortcuts                                                           Opus 5.6 · high effort · ~25% context used
+115|? for shortcuts                                                          Opus 5.6 · high effort · ~25% context used
+114|? for shortcuts                                                         Opus 5.6 · high effort · ~25% context used
+113|? for shortcuts                                                        Opus 5.6 · high effort · ~25% context used
+112|? for shortcuts                                                       Opus 5.6 · high effort · ~25% context used
+111|? for shortcuts                                                      Opus 5.6 · high effort · ~25% context used
+110|? for shortcuts                                                     Opus 5.6 · high effort · ~25% context used
+109|? for shortcuts                                                    Opus 5.6 · high effort · ~25% context used
+108|? for shortcuts                                                   Opus 5.6 · high effort · ~25% context used
+107|? for shortcuts                                                  Opus 5.6 · high effort · ~25% context used
+106|? for shortcuts                                                 Opus 5.6 · high effort · ~25% context used
+105|? for shortcuts                                                Opus 5.6 · high effort · ~25% context used
+104|? for shortcuts                                               Opus 5.6 · high effort · ~25% context used
+103|? for shortcuts                                              Opus 5.6 · high effort · ~25% context used
+102|? for shortcuts                                             Opus 5.6 · high effort · ~25% context used
+101|? for shortcuts                                            Opus 5.6 · high effort · ~25% context used
+100|? for shortcuts                                           Opus 5.6 · high effort · ~25% context used
+99|? for shortcuts                                          Opus 5.6 · high effort · ~25% context used
+98|? for shortcuts                                         Opus 5.6 · high effort · ~25% context used
+97|? for shortcuts                                        Opus 5.6 · high effort · ~25% context used
+96|? for shortcuts                                       Opus 5.6 · high effort · ~25% context used
+95|? for shortcuts                                      Opus 5.6 · high effort · ~25% context used
+94|? for shortcuts                                     Opus 5.6 · high effort · ~25% context used
+93|? for shortcuts                                    Opus 5.6 · high effort · ~25% context used
+92|? for shortcuts                                   Opus 5.6 · high effort · ~25% context used
+91|? for shortcuts                                  Opus 5.6 · high effort · ~25% context used
+90|? for shortcuts                                 Opus 5.6 · high effort · ~25% context used
+89|? for shortcuts                                Opus 5.6 · high effort · ~25% context used
+88|? for shortcuts                               Opus 5.6 · high effort · ~25% context used
+87|? for shortcuts                              Opus 5.6 · high effort · ~25% context used
+86|? for shortcuts                             Opus 5.6 · high effort · ~25% context used
+85|? for shortcuts                            Opus 5.6 · high effort · ~25% context used
+84|? for shortcuts                           Opus 5.6 · high effort · ~25% context used
+83|? for shortcuts                          Opus 5.6 · high effort · ~25% context used
+82|? for shortcuts                         Opus 5.6 · high effort · ~25% context used
+81|? for shortcuts                        Opus 5.6 · high effort · ~25% context used
+80|? for shortcuts                       Opus 5.6 · high effort · ~25% context used
+79|? for shortcuts                      Opus 5.6 · high effort · ~25% context used
+78|? for shortcuts                     Opus 5.6 · high effort · ~25% context used
+77|? for shortcuts                    Opus 5.6 · high effort · ~25% context used
+76|? for shortcuts                   Opus 5.6 · high effort · ~25% context used
+75|? for shortcuts                  Opus 5.6 · high effort · ~25% context used
+74|? for shortcuts                 Opus 5.6 · high effort · ~25% context used
+73|? for shortcuts                Opus 5.6 · high effort · ~25% context used
+72|? for shortcuts               Opus 5.6 · high effort · ~25% context used
+71|? for shortcuts              Opus 5.6 · high effort · ~25% context used
+70|? for shortcuts             Opus 5.6 · high effort · ~25% context used
+69|? for shortcuts            Opus 5.6 · high effort · ~25% context used
+68|? for shortcuts           Opus 5.6 · high effort · ~25% context used
+67|? for shortcuts          Opus 5.6 · high effort · ~25% context used
+66|? for shortcuts         Opus 5.6 · high effort · ~25% context used
+65|? for shortcuts        Opus 5.6 · high effort · ~25% context used
+64|? for shortcuts       Opus 5.6 · high effort · ~25% context used
+63|? for shortcuts      Opus 5.6 · high effort · ~25% context used
+62|? for shortcuts     Opus 5.6 · high effort · ~25% context used
+61|? for shortcuts    Opus 5.6 · high effort · ~25% context used
+60|? for shortcuts   Opus 5.6 · high effort · ~25% context used
+59|? for shortcuts  Opus 5.6 · high effort · ~25% context used
+58|? for shortcuts                Opus 5.6 · high · ~25% used
+57|? for shortcuts               Opus 5.6 · high · ~25% used
+56|? for shortcuts              Opus 5.6 · high · ~25% used
+55|? for shortcuts             Opus 5.6 · high · ~25% used
+54|? for shortcuts            Opus 5.6 · high · ~25% used
+53|? for shortcuts           Opus 5.6 · high · ~25% used
+52|? for shortcuts          Opus 5.6 · high · ~25% used
+51|? for shortcuts         Opus 5.6 · high · ~25% used
+50|? for shortcuts        Opus 5.6 · high · ~25% used
+49|? for shortcuts       Opus 5.6 · high · ~25% used
+48|? for shortcuts      Opus 5.6 · high · ~25% used
+47|? for shortcuts     Opus 5.6 · high · ~25% used
+46|? for shortcuts    Opus 5.6 · high · ~25% used
+45|? for shortcuts   Opus 5.6 · high · ~25% used
+44|? for shortcuts  Opus 5.6 · high · ~25% used
+43|? for shortcuts        Opus 5.6 · ~25% used
+42|? for shortcuts       Opus 5.6 · ~25% used
+41|? for shortcuts      Opus 5.6 · ~25% used
+40|? for shortcuts     Opus 5.6 · ~25% used
+39|? for shortcuts    Opus 5.6 · ~25% used
+38|? for shortcuts   Opus 5.6 · ~25% used
+37|? for shortcuts  Opus 5.6 · ~25% used
+36|? for shortcuts    Opus… · ~25% used
+35|? for shortcuts   Opus… · ~25% used
+34|       Opus 5.6 · high · ~25% used
+33|      Opus 5.6 · high · ~25% used
+32|     Opus 5.6 · high · ~25% used
+31|    Opus 5.6 · high · ~25% used
+30|   Opus 5.6 · high · ~25% used
+29|  Opus 5.6 · high · ~25% used
+28| Opus 5.6 · high · ~25% used
+27|Opus 5.6 · high · ~25% used
+26|      Opus 5.6 · ~25% used
+25|     Opus 5.6 · ~25% used
+24|    Opus 5.6 · ~25% used
+23|   Opus 5.6 · ~25% used
+22|  Opus 5.6 · ~25% used
+21| Opus 5.6 · ~25% used
+20|Opus 5.6 · ~25% used
+19|  Opus… · ~25% used
+18| Opus… · ~25% used
+17|        ~25% used
+16|       ~25% used
+15|      ~25% used
+14|     ~25% used
+13|    ~25% used
+12|   ~25% used
+11|  ~25% used
+10| ~25% used
+9|~25% used
+8|~2...sed
+7|~2...ed
+6|~...ed
+5|~...d
+4|...d
+3|
+2|
+1|
+== estimated, mode
+116|⏵⏵ bypass permissions on (shift+tab to cycle)                             Opus 5.6 · high effort · ~85% context used
+115|⏵⏵ bypass permissions on (shift+tab to cycle)                            Opus 5.6 · high effort · ~85% context used
+114|⏵⏵ bypass permissions on (shift+tab to cycle)                           Opus 5.6 · high effort · ~85% context used
+113|⏵⏵ bypass permissions on (shift+tab to cycle)                          Opus 5.6 · high effort · ~85% context used
+112|⏵⏵ bypass permissions on (shift+tab to cycle)                         Opus 5.6 · high effort · ~85% context used
+111|⏵⏵ bypass permissions on (shift+tab to cycle)                        Opus 5.6 · high effort · ~85% context used
+110|⏵⏵ bypass permissions on (shift+tab to cycle)                       Opus 5.6 · high effort · ~85% context used
+109|⏵⏵ bypass permissions on (shift+tab to cycle)                      Opus 5.6 · high effort · ~85% context used
+108|⏵⏵ bypass permissions on (shift+tab to cycle)                     Opus 5.6 · high effort · ~85% context used
+107|⏵⏵ bypass permissions on (shift+tab to cycle)                    Opus 5.6 · high effort · ~85% context used
+106|⏵⏵ bypass permissions on (shift+tab to cycle)                   Opus 5.6 · high effort · ~85% context used
+105|⏵⏵ bypass permissions on (shift+tab to cycle)                  Opus 5.6 · high effort · ~85% context used
+104|⏵⏵ bypass permissions on (shift+tab to cycle)                 Opus 5.6 · high effort · ~85% context used
+103|⏵⏵ bypass permissions on (shift+tab to cycle)                Opus 5.6 · high effort · ~85% context used
+102|⏵⏵ bypass permissions on (shift+tab to cycle)               Opus 5.6 · high effort · ~85% context used
+101|⏵⏵ bypass permissions on (shift+tab to cycle)              Opus 5.6 · high effort · ~85% context used
+100|⏵⏵ bypass permissions on (shift+tab to cycle)             Opus 5.6 · high effort · ~85% context used
+99|⏵⏵ bypass permissions on (shift+tab to cycle)            Opus 5.6 · high effort · ~85% context used
+98|⏵⏵ bypass permissions on (shift+tab to cycle)           Opus 5.6 · high effort · ~85% context used
+97|⏵⏵ bypass permissions on (shift+tab to cycle)          Opus 5.6 · high effort · ~85% context used
+96|⏵⏵ bypass permissions on (shift+tab to cycle)         Opus 5.6 · high effort · ~85% context used
+95|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · high effort · ~85% context used
+94|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · high effort · ~85% context used
+93|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · high effort · ~85% context used
+92|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · high effort · ~85% context used
+91|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · high effort · ~85% context used
+90|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · high effort · ~85% context used
+89|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · high effort · ~85% context used
+88|⏵⏵ bypass permissions on (shift+tab to cycle)                Opus 5.6 · high · ~85% used
+87|⏵⏵ bypass permissions on (shift+tab to cycle)               Opus 5.6 · high · ~85% used
+86|⏵⏵ bypass permissions on (shift+tab to cycle)              Opus 5.6 · high · ~85% used
+85|⏵⏵ bypass permissions on (shift+tab to cycle)             Opus 5.6 · high · ~85% used
+84|⏵⏵ bypass permissions on (shift+tab to cycle)            Opus 5.6 · high · ~85% used
+83|⏵⏵ bypass permissions on (shift+tab to cycle)           Opus 5.6 · high · ~85% used
+82|⏵⏵ bypass permissions on (shift+tab to cycle)          Opus 5.6 · high · ~85% used
+81|⏵⏵ bypass permissions on (shift+tab to cycle)         Opus 5.6 · high · ~85% used
+80|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · high · ~85% used
+79|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · high · ~85% used
+78|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · high · ~85% used
+77|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · high · ~85% used
+76|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · high · ~85% used
+75|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · high · ~85% used
+74|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · high · ~85% used
+73|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · ~85% used
+72|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · ~85% used
+71|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · ~85% used
+70|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · ~85% used
+69|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · ~85% used
+68|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · ~85% used
+67|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · ~85% used
+66|⏵⏵ bypass permissions on               Opus 5.6 · high · ~85% used
+65|⏵⏵ bypass permissions on              Opus 5.6 · high · ~85% used
+64|⏵⏵ bypass permissions on             Opus 5.6 · high · ~85% used
+63|⏵⏵ bypass permissions on            Opus 5.6 · high · ~85% used
+62|⏵⏵ bypass permissions on           Opus 5.6 · high · ~85% used
+61|⏵⏵ bypass permissions on          Opus 5.6 · high · ~85% used
+60|⏵⏵ bypass permissions on         Opus 5.6 · high · ~85% used
+59|⏵⏵ bypass permissions on        Opus 5.6 · high · ~85% used
+58|⏵⏵ bypass permissions on       Opus 5.6 · high · ~85% used
+57|⏵⏵ bypass permissions on      Opus 5.6 · high · ~85% used
+56|⏵⏵ bypass permissions on     Opus 5.6 · high · ~85% used
+55|⏵⏵ bypass permissions on    Opus 5.6 · high · ~85% used
+54|⏵⏵ bypass permissions on   Opus 5.6 · high · ~85% used
+53|⏵⏵ bypass permissions on  Opus 5.6 · high · ~85% used
+52|⏵⏵ bypass permissions on        Opus 5.6 · ~85% used
+51|⏵⏵ bypass permissions on       Opus 5.6 · ~85% used
+50|⏵⏵ bypass permissions on      Opus 5.6 · ~85% used
+49|⏵⏵ bypass permissions on     Opus 5.6 · ~85% used
+48|⏵⏵ bypass permissions on    Opus 5.6 · ~85% used
+47|⏵⏵ bypass permissions on   Opus 5.6 · ~85% used
+46|⏵⏵ bypass permissions on  Opus 5.6 · ~85% used
+45|⏵⏵ bypass permissions on    Opus… · ~85% used
+44|⏵⏵ bypass permissions on   Opus… · ~85% used
+43|⏵⏵ bypass permissions on          ~85% used
+42|⏵⏵ bypass permissions on         ~85% used
+41|⏵⏵ bypass permissions on        ~85% used
+40|⏵⏵ bypass permissions on       ~85% used
+39|⏵⏵ bypass permissions on      ~85% used
+38|⏵⏵ bypass permissions on     ~85% used
+37|⏵⏵ bypass permissions on    ~85% used
+36|⏵⏵ bypass permissions on   ~85% used
+35|⏵⏵ bypass permissions on  ~85% used
+34|⏵⏵ bypass permissions on
+33|⏵⏵ bypass permissions on
+32|⏵⏵ bypass permissions on
+31|⏵⏵ bypass permissions on
+30|⏵⏵ bypass permissions on
+29|⏵⏵ bypass permissions on
+28|⏵⏵ bypass permissions on
+27|⏵⏵ bypass permissions on
+26|⏵⏵ bypass permissions on
+25|⏵⏵ bypass permissions on
+24|⏵⏵ bypass permissions on
+23|⏵⏵ bypass ...issions on
+22|⏵⏵ bypass...issions on
+21|⏵⏵ bypass...ssions on
+20|⏵⏵ bypas...ssions on
+19|⏵⏵ bypas...sions on
+18|⏵⏵ bypa...sions on
+17|⏵⏵ bypa...ions on
+16|⏵⏵ byp...ions on
+15|⏵⏵ byp...ons on
+14|⏵⏵ by...ons on
+13|⏵⏵ by...ns on
+12|⏵⏵ b...ns on
+11|⏵⏵ b...s on
+10|⏵⏵ ...s on
+9|⏵⏵ ... on
+8|⏵⏵... on
+7|⏵⏵...on
+6|⏵...on
+5|⏵...n
+4|...n
+3|
+2|
+1|
+== mode
+116|⏵⏵ bypass permissions on (shift+tab to cycle)                              Opus 5.6 · high effort · 85% context used
+115|⏵⏵ bypass permissions on (shift+tab to cycle)                             Opus 5.6 · high effort · 85% context used
+114|⏵⏵ bypass permissions on (shift+tab to cycle)                            Opus 5.6 · high effort · 85% context used
+113|⏵⏵ bypass permissions on (shift+tab to cycle)                           Opus 5.6 · high effort · 85% context used
+112|⏵⏵ bypass permissions on (shift+tab to cycle)                          Opus 5.6 · high effort · 85% context used
+111|⏵⏵ bypass permissions on (shift+tab to cycle)                         Opus 5.6 · high effort · 85% context used
+110|⏵⏵ bypass permissions on (shift+tab to cycle)                        Opus 5.6 · high effort · 85% context used
+109|⏵⏵ bypass permissions on (shift+tab to cycle)                       Opus 5.6 · high effort · 85% context used
+108|⏵⏵ bypass permissions on (shift+tab to cycle)                      Opus 5.6 · high effort · 85% context used
+107|⏵⏵ bypass permissions on (shift+tab to cycle)                     Opus 5.6 · high effort · 85% context used
+106|⏵⏵ bypass permissions on (shift+tab to cycle)                    Opus 5.6 · high effort · 85% context used
+105|⏵⏵ bypass permissions on (shift+tab to cycle)                   Opus 5.6 · high effort · 85% context used
+104|⏵⏵ bypass permissions on (shift+tab to cycle)                  Opus 5.6 · high effort · 85% context used
+103|⏵⏵ bypass permissions on (shift+tab to cycle)                 Opus 5.6 · high effort · 85% context used
+102|⏵⏵ bypass permissions on (shift+tab to cycle)                Opus 5.6 · high effort · 85% context used
+101|⏵⏵ bypass permissions on (shift+tab to cycle)               Opus 5.6 · high effort · 85% context used
+100|⏵⏵ bypass permissions on (shift+tab to cycle)              Opus 5.6 · high effort · 85% context used
+99|⏵⏵ bypass permissions on (shift+tab to cycle)             Opus 5.6 · high effort · 85% context used
+98|⏵⏵ bypass permissions on (shift+tab to cycle)            Opus 5.6 · high effort · 85% context used
+97|⏵⏵ bypass permissions on (shift+tab to cycle)           Opus 5.6 · high effort · 85% context used
+96|⏵⏵ bypass permissions on (shift+tab to cycle)          Opus 5.6 · high effort · 85% context used
+95|⏵⏵ bypass permissions on (shift+tab to cycle)         Opus 5.6 · high effort · 85% context used
+94|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · high effort · 85% context used
+93|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · high effort · 85% context used
+92|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · high effort · 85% context used
+91|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · high effort · 85% context used
+90|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · high effort · 85% context used
+89|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · high effort · 85% context used
+88|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · high effort · 85% context used
+87|⏵⏵ bypass permissions on (shift+tab to cycle)                Opus 5.6 · high · 85% used
+86|⏵⏵ bypass permissions on (shift+tab to cycle)               Opus 5.6 · high · 85% used
+85|⏵⏵ bypass permissions on (shift+tab to cycle)              Opus 5.6 · high · 85% used
+84|⏵⏵ bypass permissions on (shift+tab to cycle)             Opus 5.6 · high · 85% used
+83|⏵⏵ bypass permissions on (shift+tab to cycle)            Opus 5.6 · high · 85% used
+82|⏵⏵ bypass permissions on (shift+tab to cycle)           Opus 5.6 · high · 85% used
+81|⏵⏵ bypass permissions on (shift+tab to cycle)          Opus 5.6 · high · 85% used
+80|⏵⏵ bypass permissions on (shift+tab to cycle)         Opus 5.6 · high · 85% used
+79|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · high · 85% used
+78|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · high · 85% used
+77|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · high · 85% used
+76|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · high · 85% used
+75|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · high · 85% used
+74|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · high · 85% used
+73|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · high · 85% used
+72|⏵⏵ bypass permissions on (shift+tab to cycle)        Opus 5.6 · 85% used
+71|⏵⏵ bypass permissions on (shift+tab to cycle)       Opus 5.6 · 85% used
+70|⏵⏵ bypass permissions on (shift+tab to cycle)      Opus 5.6 · 85% used
+69|⏵⏵ bypass permissions on (shift+tab to cycle)     Opus 5.6 · 85% used
+68|⏵⏵ bypass permissions on (shift+tab to cycle)    Opus 5.6 · 85% used
+67|⏵⏵ bypass permissions on (shift+tab to cycle)   Opus 5.6 · 85% used
+66|⏵⏵ bypass permissions on (shift+tab to cycle)  Opus 5.6 · 85% used
+65|⏵⏵ bypass permissions on               Opus 5.6 · high · 85% used
+64|⏵⏵ bypass permissions on              Opus 5.6 · high · 85% used
+63|⏵⏵ bypass permissions on             Opus 5.6 · high · 85% used
+62|⏵⏵ bypass permissions on            Opus 5.6 · high · 85% used
+61|⏵⏵ bypass permissions on           Opus 5.6 · high · 85% used
+60|⏵⏵ bypass permissions on          Opus 5.6 · high · 85% used
+59|⏵⏵ bypass permissions on         Opus 5.6 · high · 85% used
+58|⏵⏵ bypass permissions on        Opus 5.6 · high · 85% used
+57|⏵⏵ bypass permissions on       Opus 5.6 · high · 85% used
+56|⏵⏵ bypass permissions on      Opus 5.6 · high · 85% used
+55|⏵⏵ bypass permissions on     Opus 5.6 · high · 85% used
+54|⏵⏵ bypass permissions on    Opus 5.6 · high · 85% used
+53|⏵⏵ bypass permissions on   Opus 5.6 · high · 85% used
+52|⏵⏵ bypass permissions on  Opus 5.6 · high · 85% used
+51|⏵⏵ bypass permissions on        Opus 5.6 · 85% used
+50|⏵⏵ bypass permissions on       Opus 5.6 · 85% used
+49|⏵⏵ bypass permissions on      Opus 5.6 · 85% used
+48|⏵⏵ bypass permissions on     Opus 5.6 · 85% used
+47|⏵⏵ bypass permissions on    Opus 5.6 · 85% used
+46|⏵⏵ bypass permissions on   Opus 5.6 · 85% used
+45|⏵⏵ bypass permissions on  Opus 5.6 · 85% used
+44|⏵⏵ bypass permissions on    Opus… · 85% used
+43|⏵⏵ bypass permissions on   Opus… · 85% used
+42|⏵⏵ bypass permissions on          85% used
+41|⏵⏵ bypass permissions on         85% used
+40|⏵⏵ bypass permissions on        85% used
+39|⏵⏵ bypass permissions on       85% used
+38|⏵⏵ bypass permissions on      85% used
+37|⏵⏵ bypass permissions on     85% used
+36|⏵⏵ bypass permissions on    85% used
+35|⏵⏵ bypass permissions on   85% used
+34|⏵⏵ bypass permissions on  85% used
+33|⏵⏵ bypass permissions on
+32|⏵⏵ bypass permissions on
+31|⏵⏵ bypass permissions on
+30|⏵⏵ bypass permissions on
+29|⏵⏵ bypass permissions on
+28|⏵⏵ bypass permissions on
+27|⏵⏵ bypass permissions on
+26|⏵⏵ bypass permissions on
+25|⏵⏵ bypass permissions on
+24|⏵⏵ bypass permissions on
+23|⏵⏵ bypass ...issions on
+22|⏵⏵ bypass...issions on
+21|⏵⏵ bypass...ssions on
+20|⏵⏵ bypas...ssions on
+19|⏵⏵ bypas...sions on
+18|⏵⏵ bypa...sions on
+17|⏵⏵ bypa...ions on
+16|⏵⏵ byp...ions on
+15|⏵⏵ byp...ons on
+14|⏵⏵ by...ons on
+13|⏵⏵ by...ns on
+12|⏵⏵ b...ns on
+11|⏵⏵ b...s on
+10|⏵⏵ ...s on
+9|⏵⏵ ... on
+8|⏵⏵... on
+7|⏵⏵...on
+6|⏵...on
+5|⏵...n
+4|...n
+3|
+2|
+1|
+== mode, no key
+116|⏵⏵ bypass permissions on                                                   Opus 5.6 · high effort · 85% context used
+115|⏵⏵ bypass permissions on                                                  Opus 5.6 · high effort · 85% context used
+114|⏵⏵ bypass permissions on                                                 Opus 5.6 · high effort · 85% context used
+113|⏵⏵ bypass permissions on                                                Opus 5.6 · high effort · 85% context used
+112|⏵⏵ bypass permissions on                                               Opus 5.6 · high effort · 85% context used
+111|⏵⏵ bypass permissions on                                              Opus 5.6 · high effort · 85% context used
+110|⏵⏵ bypass permissions on                                             Opus 5.6 · high effort · 85% context used
+109|⏵⏵ bypass permissions on                                            Opus 5.6 · high effort · 85% context used
+108|⏵⏵ bypass permissions on                                           Opus 5.6 · high effort · 85% context used
+107|⏵⏵ bypass permissions on                                          Opus 5.6 · high effort · 85% context used
+106|⏵⏵ bypass permissions on                                         Opus 5.6 · high effort · 85% context used
+105|⏵⏵ bypass permissions on                                        Opus 5.6 · high effort · 85% context used
+104|⏵⏵ bypass permissions on                                       Opus 5.6 · high effort · 85% context used
+103|⏵⏵ bypass permissions on                                      Opus 5.6 · high effort · 85% context used
+102|⏵⏵ bypass permissions on                                     Opus 5.6 · high effort · 85% context used
+101|⏵⏵ bypass permissions on                                    Opus 5.6 · high effort · 85% context used
+100|⏵⏵ bypass permissions on                                   Opus 5.6 · high effort · 85% context used
+99|⏵⏵ bypass permissions on                                  Opus 5.6 · high effort · 85% context used
+98|⏵⏵ bypass permissions on                                 Opus 5.6 · high effort · 85% context used
+97|⏵⏵ bypass permissions on                                Opus 5.6 · high effort · 85% context used
+96|⏵⏵ bypass permissions on                               Opus 5.6 · high effort · 85% context used
+95|⏵⏵ bypass permissions on                              Opus 5.6 · high effort · 85% context used
+94|⏵⏵ bypass permissions on                             Opus 5.6 · high effort · 85% context used
+93|⏵⏵ bypass permissions on                            Opus 5.6 · high effort · 85% context used
+92|⏵⏵ bypass permissions on                           Opus 5.6 · high effort · 85% context used
+91|⏵⏵ bypass permissions on                          Opus 5.6 · high effort · 85% context used
+90|⏵⏵ bypass permissions on                         Opus 5.6 · high effort · 85% context used
+89|⏵⏵ bypass permissions on                        Opus 5.6 · high effort · 85% context used
+88|⏵⏵ bypass permissions on                       Opus 5.6 · high effort · 85% context used
+87|⏵⏵ bypass permissions on                      Opus 5.6 · high effort · 85% context used
+86|⏵⏵ bypass permissions on                     Opus 5.6 · high effort · 85% context used
+85|⏵⏵ bypass permissions on                    Opus 5.6 · high effort · 85% context used
+84|⏵⏵ bypass permissions on                   Opus 5.6 · high effort · 85% context used
+83|⏵⏵ bypass permissions on                  Opus 5.6 · high effort · 85% context used
+82|⏵⏵ bypass permissions on                 Opus 5.6 · high effort · 85% context used
+81|⏵⏵ bypass permissions on                Opus 5.6 · high effort · 85% context used
+80|⏵⏵ bypass permissions on               Opus 5.6 · high effort · 85% context used
+79|⏵⏵ bypass permissions on              Opus 5.6 · high effort · 85% context used
+78|⏵⏵ bypass permissions on             Opus 5.6 · high effort · 85% context used
+77|⏵⏵ bypass permissions on            Opus 5.6 · high effort · 85% context used
+76|⏵⏵ bypass permissions on           Opus 5.6 · high effort · 85% context used
+75|⏵⏵ bypass permissions on          Opus 5.6 · high effort · 85% context used
+74|⏵⏵ bypass permissions on         Opus 5.6 · high effort · 85% context used
+73|⏵⏵ bypass permissions on        Opus 5.6 · high effort · 85% context used
+72|⏵⏵ bypass permissions on       Opus 5.6 · high effort · 85% context used
+71|⏵⏵ bypass permissions on      Opus 5.6 · high effort · 85% context used
+70|⏵⏵ bypass permissions on     Opus 5.6 · high effort · 85% context used
+69|⏵⏵ bypass permissions on    Opus 5.6 · high effort · 85% context used
+68|⏵⏵ bypass permissions on   Opus 5.6 · high effort · 85% context used
+67|⏵⏵ bypass permissions on  Opus 5.6 · high effort · 85% context used
+66|⏵⏵ bypass permissions on                Opus 5.6 · high · 85% used
+65|⏵⏵ bypass permissions on               Opus 5.6 · high · 85% used
+64|⏵⏵ bypass permissions on              Opus 5.6 · high · 85% used
+63|⏵⏵ bypass permissions on             Opus 5.6 · high · 85% used
+62|⏵⏵ bypass permissions on            Opus 5.6 · high · 85% used
+61|⏵⏵ bypass permissions on           Opus 5.6 · high · 85% used
+60|⏵⏵ bypass permissions on          Opus 5.6 · high · 85% used
+59|⏵⏵ bypass permissions on         Opus 5.6 · high · 85% used
+58|⏵⏵ bypass permissions on        Opus 5.6 · high · 85% used
+57|⏵⏵ bypass permissions on       Opus 5.6 · high · 85% used
+56|⏵⏵ bypass permissions on      Opus 5.6 · high · 85% used
+55|⏵⏵ bypass permissions on     Opus 5.6 · high · 85% used
+54|⏵⏵ bypass permissions on    Opus 5.6 · high · 85% used
+53|⏵⏵ bypass permissions on   Opus 5.6 · high · 85% used
+52|⏵⏵ bypass permissions on  Opus 5.6 · high · 85% used
+51|⏵⏵ bypass permissions on        Opus 5.6 · 85% used
+50|⏵⏵ bypass permissions on       Opus 5.6 · 85% used
+49|⏵⏵ bypass permissions on      Opus 5.6 · 85% used
+48|⏵⏵ bypass permissions on     Opus 5.6 · 85% used
+47|⏵⏵ bypass permissions on    Opus 5.6 · 85% used
+46|⏵⏵ bypass permissions on   Opus 5.6 · 85% used
+45|⏵⏵ bypass permissions on  Opus 5.6 · 85% used
+44|⏵⏵ bypass permissions on    Opus… · 85% used
+43|⏵⏵ bypass permissions on   Opus… · 85% used
+42|⏵⏵ bypass permissions on          85% used
+41|⏵⏵ bypass permissions on         85% used
+40|⏵⏵ bypass permissions on        85% used
+39|⏵⏵ bypass permissions on       85% used
+38|⏵⏵ bypass permissions on      85% used
+37|⏵⏵ bypass permissions on     85% used
+36|⏵⏵ bypass permissions on    85% used
+35|⏵⏵ bypass permissions on   85% used
+34|⏵⏵ bypass permissions on  85% used
+33|⏵⏵ bypass permissions on
+32|⏵⏵ bypass permissions on
+31|⏵⏵ bypass permissions on
+30|⏵⏵ bypass permissions on
+29|⏵⏵ bypass permissions on
+28|⏵⏵ bypass permissions on
+27|⏵⏵ bypass permissions on
+26|⏵⏵ bypass permissions on
+25|⏵⏵ bypass permissions on
+24|⏵⏵ bypass permissions on
+23|⏵⏵ bypass ...issions on
+22|⏵⏵ bypass...issions on
+21|⏵⏵ bypass...ssions on
+20|⏵⏵ bypas...ssions on
+19|⏵⏵ bypas...sions on
+18|⏵⏵ bypa...sions on
+17|⏵⏵ bypa...ions on
+16|⏵⏵ byp...ions on
+15|⏵⏵ byp...ons on
+14|⏵⏵ by...ons on
+13|⏵⏵ by...ns on
+12|⏵⏵ b...ns on
+11|⏵⏵ b...s on
+10|⏵⏵ ...s on
+9|⏵⏵ ... on
+8|⏵⏵... on
+7|⏵⏵...on
+6|⏵...on
+5|⏵...n
+4|...n
+3|
+2|
+1|
+== mode, long model
+116|⏵⏵ accept edits on (shift+tab to cycle)       Sonnet 5.6 with a long context window · high effort · 25% context used
+115|⏵⏵ accept edits on (shift+tab to cycle)      Sonnet 5.6 with a long context window · high effort · 25% context used
+114|⏵⏵ accept edits on (shift+tab to cycle)     Sonnet 5.6 with a long context window · high effort · 25% context used
+113|⏵⏵ accept edits on (shift+tab to cycle)    Sonnet 5.6 with a long context window · high effort · 25% context used
+112|⏵⏵ accept edits on (shift+tab to cycle)   Sonnet 5.6 with a long context window · high effort · 25% context used
+111|⏵⏵ accept edits on (shift+tab to cycle)  Sonnet 5.6 with a long context window · high effort · 25% context used
+110|⏵⏵ accept edits on (shift+tab to cycle)                Sonnet 5.6 with a long context window · high · 25% used
+109|⏵⏵ accept edits on (shift+tab to cycle)               Sonnet 5.6 with a long context window · high · 25% used
+108|⏵⏵ accept edits on (shift+tab to cycle)              Sonnet 5.6 with a long context window · high · 25% used
+107|⏵⏵ accept edits on (shift+tab to cycle)             Sonnet 5.6 with a long context window · high · 25% used
+106|⏵⏵ accept edits on (shift+tab to cycle)            Sonnet 5.6 with a long context window · high · 25% used
+105|⏵⏵ accept edits on (shift+tab to cycle)           Sonnet 5.6 with a long context window · high · 25% used
+104|⏵⏵ accept edits on (shift+tab to cycle)          Sonnet 5.6 with a long context window · high · 25% used
+103|⏵⏵ accept edits on (shift+tab to cycle)         Sonnet 5.6 with a long context window · high · 25% used
+102|⏵⏵ accept edits on (shift+tab to cycle)        Sonnet 5.6 with a long context window · high · 25% used
+101|⏵⏵ accept edits on (shift+tab to cycle)       Sonnet 5.6 with a long context window · high · 25% used
+100|⏵⏵ accept edits on (shift+tab to cycle)      Sonnet 5.6 with a long context window · high · 25% used
+99|⏵⏵ accept edits on (shift+tab to cycle)     Sonnet 5.6 with a long context window · high · 25% used
+98|⏵⏵ accept edits on (shift+tab to cycle)    Sonnet 5.6 with a long context window · high · 25% used
+97|⏵⏵ accept edits on (shift+tab to cycle)   Sonnet 5.6 with a long context window · high · 25% used
+96|⏵⏵ accept edits on (shift+tab to cycle)  Sonnet 5.6 with a long context window · high · 25% used
+95|⏵⏵ accept edits on (shift+tab to cycle)        Sonnet 5.6 with a long context window · 25% used
+94|⏵⏵ accept edits on (shift+tab to cycle)       Sonnet 5.6 with a long context window · 25% used
+93|⏵⏵ accept edits on (shift+tab to cycle)      Sonnet 5.6 with a long context window · 25% used
+92|⏵⏵ accept edits on (shift+tab to cycle)     Sonnet 5.6 with a long context window · 25% used
+91|⏵⏵ accept edits on (shift+tab to cycle)    Sonnet 5.6 with a long context window · 25% used
+90|⏵⏵ accept edits on (shift+tab to cycle)   Sonnet 5.6 with a long context window · 25% used
+89|⏵⏵ accept edits on (shift+tab to cycle)  Sonnet 5.6 with a long context window · 25% used
+88|⏵⏵ accept edits on               Sonnet 5.6 with a long context window · high · 25% used
+87|⏵⏵ accept edits on              Sonnet 5.6 with a long context window · high · 25% used
+86|⏵⏵ accept edits on             Sonnet 5.6 with a long context window · high · 25% used
+85|⏵⏵ accept edits on            Sonnet 5.6 with a long context window · high · 25% used
+84|⏵⏵ accept edits on           Sonnet 5.6 with a long context window · high · 25% used
+83|⏵⏵ accept edits on          Sonnet 5.6 with a long context window · high · 25% used
+82|⏵⏵ accept edits on         Sonnet 5.6 with a long context window · high · 25% used
+81|⏵⏵ accept edits on        Sonnet 5.6 with a long context window · high · 25% used
+80|⏵⏵ accept edits on       Sonnet 5.6 with a long context window · high · 25% used
+79|⏵⏵ accept edits on      Sonnet 5.6 with a long context window · high · 25% used
+78|⏵⏵ accept edits on     Sonnet 5.6 with a long context window · high · 25% used
+77|⏵⏵ accept edits on    Sonnet 5.6 with a long context window · high · 25% used
+76|⏵⏵ accept edits on   Sonnet 5.6 with a long context window · high · 25% used
+75|⏵⏵ accept edits on  Sonnet 5.6 with a long context window · high · 25% used
+74|⏵⏵ accept edits on        Sonnet 5.6 with a long context window · 25% used
+73|⏵⏵ accept edits on       Sonnet 5.6 with a long context window · 25% used
+72|⏵⏵ accept edits on      Sonnet 5.6 with a long context window · 25% used
+71|⏵⏵ accept edits on     Sonnet 5.6 with a long context window · 25% used
+70|⏵⏵ accept edits on    Sonnet 5.6 with a long context window · 25% used
+69|⏵⏵ accept edits on   Sonnet 5.6 with a long context window · 25% used
+68|⏵⏵ accept edits on  Sonnet 5.6 with a long context window · 25% used
+67|⏵⏵ accept edits on  Sonnet 5.6 with a long context wind… · 25% used
+66|⏵⏵ accept edits on  Sonnet 5.6 with a long context win… · 25% used
+65|⏵⏵ accept edits on     Sonnet 5.6 with a long context… · 25% used
+64|⏵⏵ accept edits on    Sonnet 5.6 with a long context… · 25% used
+63|⏵⏵ accept edits on   Sonnet 5.6 with a long context… · 25% used
+62|⏵⏵ accept edits on  Sonnet 5.6 with a long context… · 25% used
+61|⏵⏵ accept edits on  Sonnet 5.6 with a long contex… · 25% used
+60|⏵⏵ accept edits on  Sonnet 5.6 with a long conte… · 25% used
+59|⏵⏵ accept edits on  Sonnet 5.6 with a long cont… · 25% used
+58|⏵⏵ accept edits on  Sonnet 5.6 with a long con… · 25% used
+57|⏵⏵ accept edits on     Sonnet 5.6 with a long… · 25% used
+56|⏵⏵ accept edits on    Sonnet 5.6 with a long… · 25% used
+55|⏵⏵ accept edits on   Sonnet 5.6 with a long… · 25% used
+54|⏵⏵ accept edits on  Sonnet 5.6 with a long… · 25% used
+53|⏵⏵ accept edits on  Sonnet 5.6 with a lon… · 25% used
+52|⏵⏵ accept edits on     Sonnet 5.6 with a… · 25% used
+51|⏵⏵ accept edits on    Sonnet 5.6 with a… · 25% used
+50|⏵⏵ accept edits on   Sonnet 5.6 with a… · 25% used
+49|⏵⏵ accept edits on  Sonnet 5.6 with a… · 25% used
+48|⏵⏵ accept edits on   Sonnet 5.6 with… · 25% used
+47|⏵⏵ accept edits on  Sonnet 5.6 with… · 25% used
+46|⏵⏵ accept edits on  Sonnet 5.6 wit… · 25% used
+45|⏵⏵ accept edits on     Sonnet 5.6… · 25% used
+44|⏵⏵ accept edits on    Sonnet 5.6… · 25% used
+43|⏵⏵ accept edits on   Sonnet 5.6… · 25% used
+42|⏵⏵ accept edits on  Sonnet 5.6… · 25% used
+41|⏵⏵ accept edits on     Sonnet… · 25% used
+40|⏵⏵ accept edits on    Sonnet… · 25% used
+39|⏵⏵ accept edits on   Sonnet… · 25% used
+38|⏵⏵ accept edits on  Sonnet… · 25% used
+37|⏵⏵ accept edits on  Sonne… · 25% used
+36|⏵⏵ accept edits on          25% used
+35|⏵⏵ accept edits on         25% used
+34|⏵⏵ accept edits on        25% used
+33|⏵⏵ accept edits on       25% used
+32|⏵⏵ accept edits on      25% used
+31|⏵⏵ accept edits on     25% used
+30|⏵⏵ accept edits on    25% used
+29|⏵⏵ accept edits on   25% used
+28|⏵⏵ accept edits on  25% used
+27|⏵⏵ accept edits on
+26|⏵⏵ accept edits on
+25|⏵⏵ accept edits on
+24|⏵⏵ accept edits on
+23|⏵⏵ accept edits on
+22|⏵⏵ accept edits on
+21|⏵⏵ accept edits on
+20|⏵⏵ accept edits on
+19|⏵⏵ accept edits on
+18|⏵⏵ accept edits on
+17|⏵⏵ acce...dits on
+16|⏵⏵ acc...dits on
+15|⏵⏵ acc...its on
+14|⏵⏵ ac...its on
+13|⏵⏵ ac...ts on
+12|⏵⏵ a...ts on
+11|⏵⏵ a...s on
+10|⏵⏵ ...s on
+9|⏵⏵ ... on
+8|⏵⏵... on
+7|⏵⏵...on
+6|⏵...on
+5|⏵...n
+4|...n
+3|
+2|
+1|
+== mode, model in wide letters
+116|⏸ plan mode on (shift+tab to cycle)                   模型模型模型 模型模型模型模型 · high effort · 25% context used
+115|⏸ plan mode on (shift+tab to cycle)                  模型模型模型 模型模型模型模型 · high effort · 25% context used
+114|⏸ plan mode on (shift+tab to cycle)                 模型模型模型 模型模型模型模型 · high effort · 25% context used
+113|⏸ plan mode on (shift+tab to cycle)                模型模型模型 模型模型模型模型 · high effort · 25% context used
+112|⏸ plan mode on (shift+tab to cycle)               模型模型模型 模型模型模型模型 · high effort · 25% context used
+111|⏸ plan mode on (shift+tab to cycle)              模型模型模型 模型模型模型模型 · high effort · 25% context used
+110|⏸ plan mode on (shift+tab to cycle)             模型模型模型 模型模型模型模型 · high effort · 25% context used
+109|⏸ plan mode on (shift+tab to cycle)            模型模型模型 模型模型模型模型 · high effort · 25% context used
+108|⏸ plan mode on (shift+tab to cycle)           模型模型模型 模型模型模型模型 · high effort · 25% context used
+107|⏸ plan mode on (shift+tab to cycle)          模型模型模型 模型模型模型模型 · high effort · 25% context used
+106|⏸ plan mode on (shift+tab to cycle)         模型模型模型 模型模型模型模型 · high effort · 25% context used
+105|⏸ plan mode on (shift+tab to cycle)        模型模型模型 模型模型模型模型 · high effort · 25% context used
+104|⏸ plan mode on (shift+tab to cycle)       模型模型模型 模型模型模型模型 · high effort · 25% context used
+103|⏸ plan mode on (shift+tab to cycle)      模型模型模型 模型模型模型模型 · high effort · 25% context used
+102|⏸ plan mode on (shift+tab to cycle)     模型模型模型 模型模型模型模型 · high effort · 25% context used
+101|⏸ plan mode on (shift+tab to cycle)    模型模型模型 模型模型模型模型 · high effort · 25% context used
+100|⏸ plan mode on (shift+tab to cycle)   模型模型模型 模型模型模型模型 · high effort · 25% context used
+99|⏸ plan mode on (shift+tab to cycle)  模型模型模型 模型模型模型模型 · high effort · 25% context used
+98|⏸ plan mode on (shift+tab to cycle)                模型模型模型 模型模型模型模型 · high · 25% used
+97|⏸ plan mode on (shift+tab to cycle)               模型模型模型 模型模型模型模型 · high · 25% used
+96|⏸ plan mode on (shift+tab to cycle)              模型模型模型 模型模型模型模型 · high · 25% used
+95|⏸ plan mode on (shift+tab to cycle)             模型模型模型 模型模型模型模型 · high · 25% used
+94|⏸ plan mode on (shift+tab to cycle)            模型模型模型 模型模型模型模型 · high · 25% used
+93|⏸ plan mode on (shift+tab to cycle)           模型模型模型 模型模型模型模型 · high · 25% used
+92|⏸ plan mode on (shift+tab to cycle)          模型模型模型 模型模型模型模型 · high · 25% used
+91|⏸ plan mode on (shift+tab to cycle)         模型模型模型 模型模型模型模型 · high · 25% used
+90|⏸ plan mode on (shift+tab to cycle)        模型模型模型 模型模型模型模型 · high · 25% used
+89|⏸ plan mode on (shift+tab to cycle)       模型模型模型 模型模型模型模型 · high · 25% used
+88|⏸ plan mode on (shift+tab to cycle)      模型模型模型 模型模型模型模型 · high · 25% used
+87|⏸ plan mode on (shift+tab to cycle)     模型模型模型 模型模型模型模型 · high · 25% used
+86|⏸ plan mode on (shift+tab to cycle)    模型模型模型 模型模型模型模型 · high · 25% used
+85|⏸ plan mode on (shift+tab to cycle)   模型模型模型 模型模型模型模型 · high · 25% used
+84|⏸ plan mode on (shift+tab to cycle)  模型模型模型 模型模型模型模型 · high · 25% used
+83|⏸ plan mode on (shift+tab to cycle)        模型模型模型 模型模型模型模型 · 25% used
+82|⏸ plan mode on (shift+tab to cycle)       模型模型模型 模型模型模型模型 · 25% used
+81|⏸ plan mode on (shift+tab to cycle)      模型模型模型 模型模型模型模型 · 25% used
+80|⏸ plan mode on (shift+tab to cycle)     模型模型模型 模型模型模型模型 · 25% used
+79|⏸ plan mode on (shift+tab to cycle)    模型模型模型 模型模型模型模型 · 25% used
+78|⏸ plan mode on (shift+tab to cycle)   模型模型模型 模型模型模型模型 · 25% used
+77|⏸ plan mode on (shift+tab to cycle)  模型模型模型 模型模型模型模型 · 25% used
+76|⏸ plan mode on               模型模型模型 模型模型模型模型 · high · 25% used
+75|⏸ plan mode on              模型模型模型 模型模型模型模型 · high · 25% used
+74|⏸ plan mode on             模型模型模型 模型模型模型模型 · high · 25% used
+73|⏸ plan mode on            模型模型模型 模型模型模型模型 · high · 25% used
+72|⏸ plan mode on           模型模型模型 模型模型模型模型 · high · 25% used
+71|⏸ plan mode on          模型模型模型 模型模型模型模型 · high · 25% used
+70|⏸ plan mode on         模型模型模型 模型模型模型模型 · high · 25% used
+69|⏸ plan mode on        模型模型模型 模型模型模型模型 · high · 25% used
+68|⏸ plan mode on       模型模型模型 模型模型模型模型 · high · 25% used
+67|⏸ plan mode on      模型模型模型 模型模型模型模型 · high · 25% used
+66|⏸ plan mode on     模型模型模型 模型模型模型模型 · high · 25% used
+65|⏸ plan mode on    模型模型模型 模型模型模型模型 · high · 25% used
+64|⏸ plan mode on   模型模型模型 模型模型模型模型 · high · 25% used
+63|⏸ plan mode on  模型模型模型 模型模型模型模型 · high · 25% used
+62|⏸ plan mode on        模型模型模型 模型模型模型模型 · 25% used
+61|⏸ plan mode on       模型模型模型 模型模型模型模型 · 25% used
+60|⏸ plan mode on      模型模型模型 模型模型模型模型 · 25% used
+59|⏸ plan mode on     模型模型模型 模型模型模型模型 · 25% used
+58|⏸ plan mode on    模型模型模型 模型模型模型模型 · 25% used
+57|⏸ plan mode on   模型模型模型 模型模型模型模型 · 25% used
+56|⏸ plan mode on  模型模型模型 模型模型模型模型 · 25% used
+55|⏸ plan mode on  模型模型模型 模型模型模型模… · 25% used
+54|⏸ plan mode on   模型模型模型 模型模型模型… · 25% used
+53|⏸ plan mode on  模型模型模型 模型模型模型… · 25% used
+52|⏸ plan mode on   模型模型模型 模型模型模… · 25% used
+51|⏸ plan mode on  模型模型模型 模型模型模… · 25% used
+50|⏸ plan mode on   模型模型模型 模型模型… · 25% used
+49|⏸ plan mode on  模型模型模型 模型模型… · 25% used
+48|⏸ plan mode on   模型模型模型 模型模… · 25% used
+47|⏸ plan mode on  模型模型模型 模型模… · 25% used
+46|⏸ plan mode on   模型模型模型 模型… · 25% used
+45|⏸ plan mode on  模型模型模型 模型… · 25% used
+44|⏸ plan mode on   模型模型模型 模… · 25% used
+43|⏸ plan mode on     模型模型模型… · 25% used
+42|⏸ plan mode on    模型模型模型… · 25% used
+41|⏸ plan mode on   模型模型模型… · 25% used
+40|⏸ plan mode on  模型模型模型… · 25% used
+39|⏸ plan mode on   模型模型模… · 25% used
+38|⏸ plan mode on  模型模型模… · 25% used
+37|⏸ plan mode on   模型模型… · 25% used
+36|⏸ plan mode on  模型模型… · 25% used
+35|⏸ plan mode on   模型模… · 25% used
+34|⏸ plan mode on  模型模… · 25% used
+33|⏸ plan mode on   模型… · 25% used
+32|⏸ plan mode on          25% used
+31|⏸ plan mode on         25% used
+30|⏸ plan mode on        25% used
+29|⏸ plan mode on       25% used
+28|⏸ plan mode on      25% used
+27|⏸ plan mode on     25% used
+26|⏸ plan mode on    25% used
+25|⏸ plan mode on   25% used
+24|⏸ plan mode on  25% used
+23|⏸ plan mode on
+22|⏸ plan mode on
+21|⏸ plan mode on
+20|⏸ plan mode on
+19|⏸ plan mode on
+18|⏸ plan mode on
+17|⏸ plan mode on
+16|⏸ plan mode on
+15|⏸ plan mode on
+14|⏸ plan mode on
+13|⏸ pla...de on
+12|⏸ pl...de on
+11|⏸ pl...e on
+10|⏸ p...e on
+9|⏸ p... on
+8|⏸ ... on
+7|⏸ ...on
+6|⏸...on
+5|⏸...n
+4|...n
+3|
+2|
+1|
+== waits, hint
+116|● permission asked between turns · ctrl+x a to answer · ? for shortcuts    Opus 5.6 · high effort · 25% context used
+115|● permission asked between turns · ctrl+x a to answer · ? for shortcuts   Opus 5.6 · high effort · 25% context used
+114|● permission asked between turns · ctrl+x a to answer · ? for shortcuts  Opus 5.6 · high effort · 25% context used
+113|● permission asked between turns · ctrl+x a to answer · ? for shortcuts                Opus 5.6 · high · 25% used
+112|● permission asked between turns · ctrl+x a to answer · ? for shortcuts               Opus 5.6 · high · 25% used
+111|● permission asked between turns · ctrl+x a to answer · ? for shortcuts              Opus 5.6 · high · 25% used
+110|● permission asked between turns · ctrl+x a to answer · ? for shortcuts             Opus 5.6 · high · 25% used
+109|● permission asked between turns · ctrl+x a to answer · ? for shortcuts            Opus 5.6 · high · 25% used
+108|● permission asked between turns · ctrl+x a to answer · ? for shortcuts           Opus 5.6 · high · 25% used
+107|● permission asked between turns · ctrl+x a to answer · ? for shortcuts          Opus 5.6 · high · 25% used
+106|● permission asked between turns · ctrl+x a to answer · ? for shortcuts         Opus 5.6 · high · 25% used
+105|● permission asked between turns · ctrl+x a to answer · ? for shortcuts        Opus 5.6 · high · 25% used
+104|● permission asked between turns · ctrl+x a to answer · ? for shortcuts       Opus 5.6 · high · 25% used
+103|● permission asked between turns · ctrl+x a to answer · ? for shortcuts      Opus 5.6 · high · 25% used
+102|● permission asked between turns · ctrl+x a to answer · ? for shortcuts     Opus 5.6 · high · 25% used
+101|● permission asked between turns · ctrl+x a to answer · ? for shortcuts    Opus 5.6 · high · 25% used
+100|● permission asked between turns · ctrl+x a to answer · ? for shortcuts   Opus 5.6 · high · 25% used
+99|● permission asked between turns · ctrl+x a to answer · ? for shortcuts  Opus 5.6 · high · 25% used
+98|● permission asked between turns · ctrl+x a to answer · ? for shortcuts        Opus 5.6 · 25% used
+97|● permission asked between turns · ctrl+x a to answer · ? for shortcuts       Opus 5.6 · 25% used
+96|● permission asked between turns · ctrl+x a to answer · ? for shortcuts      Opus 5.6 · 25% used
+95|● permission asked between turns · ctrl+x a to answer · ? for shortcuts     Opus 5.6 · 25% used
+94|● permission asked between turns · ctrl+x a to answer · ? for shortcuts    Opus 5.6 · 25% used
+93|● permission asked between turns · ctrl+x a to answer · ? for shortcuts   Opus 5.6 · 25% used
+92|● permission asked between turns · ctrl+x a to answer · ? for shortcuts  Opus 5.6 · 25% used
+91|● permission · ctrl+x a to answer · ? for shortcuts              Opus 5.6 · high · 25% used
+90|● permission · ctrl+x a to answer · ? for shortcuts             Opus 5.6 · high · 25% used
+89|● permission · ctrl+x a to answer · ? for shortcuts            Opus 5.6 · high · 25% used
+88|● permission · ctrl+x a to answer · ? for shortcuts           Opus 5.6 · high · 25% used
+87|● permission · ctrl+x a to answer · ? for shortcuts          Opus 5.6 · high · 25% used
+86|● permission · ctrl+x a to answer · ? for shortcuts         Opus 5.6 · high · 25% used
+85|● permission · ctrl+x a to answer · ? for shortcuts        Opus 5.6 · high · 25% used
+84|● permission · ctrl+x a to answer · ? for shortcuts       Opus 5.6 · high · 25% used
+83|● permission · ctrl+x a to answer · ? for shortcuts      Opus 5.6 · high · 25% used
+82|● permission · ctrl+x a to answer · ? for shortcuts     Opus 5.6 · high · 25% used
+81|● permission · ctrl+x a to answer · ? for shortcuts    Opus 5.6 · high · 25% used
+80|● permission · ctrl+x a to answer · ? for shortcuts   Opus 5.6 · high · 25% used
+79|● permission · ctrl+x a to answer · ? for shortcuts  Opus 5.6 · high · 25% used
+78|● permission · ctrl+x a to answer · ? for shortcuts        Opus 5.6 · 25% used
+77|● permission · ctrl+x a to answer · ? for shortcuts       Opus 5.6 · 25% used
+76|● permission · ctrl+x a to answer · ? for shortcuts      Opus 5.6 · 25% used
+75|● permission · ctrl+x a to answer · ? for shortcuts     Opus 5.6 · 25% used
+74|● permission · ctrl+x a to answer · ? for shortcuts    Opus 5.6 · 25% used
+73|● permission · ctrl+x a to answer · ? for shortcuts   Opus 5.6 · 25% used
+72|● permission · ctrl+x a to answer · ? for shortcuts  Opus 5.6 · 25% used
+71|● permission · ctrl+x a to answer            Opus 5.6 · high · 25% used
+70|● permission · ctrl+x a to answer           Opus 5.6 · high · 25% used
+69|● permission · ctrl+x a to answer          Opus 5.6 · high · 25% used
+68|● permission · ctrl+x a to answer         Opus 5.6 · high · 25% used
+67|● permission · ctrl+x a to answer        Opus 5.6 · high · 25% used
+66|● permission · ctrl+x a to answer       Opus 5.6 · high · 25% used
+65|● permission · ctrl+x a to answer      Opus 5.6 · high · 25% used
+64|● permission · ctrl+x a to answer     Opus 5.6 · high · 25% used
+63|● permission · ctrl+x a to answer    Opus 5.6 · high · 25% used
+62|● permission · ctrl+x a to answer   Opus 5.6 · high · 25% used
+61|● permission · ctrl+x a to answer  Opus 5.6 · high · 25% used
+60|● permission · ctrl+x a to answer        Opus 5.6 · 25% used
+59|● permission · ctrl+x a to answer       Opus 5.6 · 25% used
+58|● permission · ctrl+x a to answer      Opus 5.6 · 25% used
+57|● permission · ctrl+x a to answer     Opus 5.6 · 25% used
+56|● permission · ctrl+x a to answer    Opus 5.6 · 25% used
+55|● permission · ctrl+x a to answer   Opus 5.6 · 25% used
+54|● permission · ctrl+x a to answer  Opus 5.6 · 25% used
+53|● permission · ctrl+x a to answer    Opus… · 25% used
+52|● permission · ctrl+x a to answer   Opus… · 25% used
+51|● permission · ctrl+x a to answer          25% used
+50|● permission · ctrl+x a to answer         25% used
+49|● permission · ctrl+x a to answer        25% used
+48|● permission · ctrl+x a to answer       25% used
+47|● permission · ctrl+x a to answer      25% used
+46|● permission · ctrl+x a to answer     25% used
+45|● permission · ctrl+x a to answer    25% used
+44|● permission · ctrl+x a to answer   25% used
+43|● permission · ctrl+x a to answer  25% used
+42|● permission · ctrl+x a to answer
+41|● permission · ctrl+x a to answer
+40|● permission · ctrl+x a to answer
+39|● permission · ctrl+x a to answer
+38|● permission · ctrl+x a to answer
+37|● permission · ctrl+x a to answer
+36|● permission · ctrl+x a to answer
+35|● permission · ctrl+x a to answer
+34|● permission · ctrl+x a to answer
+33|● permission · ctrl+x a to answer
+32|● permission ·...l+x a to answer
+31|● permission ·...+x a to answer
+30|● permission ...+x a to answer
+29|● permission ...x a to answer
+28|● permission...x a to answer
+27|● permission... a to answer
+26|● permissio... a to answer
+25|● permissio...a to answer
+24|● permissi...a to answer
+23|● permissi... to answer
+22|● permiss... to answer
+21|● permiss...to answer
+20|● permis...to answer
+19|● permis...o answer
+18|● permi...o answer
+17|● permi... answer
+16|● perm... answer
+15|● perm...answer
+14|● per...answer
+13|● per...nswer
+12|● pe...nswer
+11|● pe...swer
+10|● p...swer
+9|● p...wer
+8|● ...wer
+7|● ...er
+6|●...er
+5|●...r
+4|...r
+3|
+2|
+1|
+== waits, draft
+116|● permission asked between turns · ctrl+x a to answer                      Opus 5.6 · high effort · 25% context used
+115|● permission asked between turns · ctrl+x a to answer                     Opus 5.6 · high effort · 25% context used
+114|● permission asked between turns · ctrl+x a to answer                    Opus 5.6 · high effort · 25% context used
+113|● permission asked between turns · ctrl+x a to answer                   Opus 5.6 · high effort · 25% context used
+112|● permission asked between turns · ctrl+x a to answer                  Opus 5.6 · high effort · 25% context used
+111|● permission asked between turns · ctrl+x a to answer                 Opus 5.6 · high effort · 25% context used
+110|● permission asked between turns · ctrl+x a to answer                Opus 5.6 · high effort · 25% context used
+109|● permission asked between turns · ctrl+x a to answer               Opus 5.6 · high effort · 25% context used
+108|● permission asked between turns · ctrl+x a to answer              Opus 5.6 · high effort · 25% context used
+107|● permission asked between turns · ctrl+x a to answer             Opus 5.6 · high effort · 25% context used
+106|● permission asked between turns · ctrl+x a to answer            Opus 5.6 · high effort · 25% context used
+105|● permission asked between turns · ctrl+x a to answer           Opus 5.6 · high effort · 25% context used
+104|● permission asked between turns · ctrl+x a to answer          Opus 5.6 · high effort · 25% context used
+103|● permission asked between turns · ctrl+x a to answer         Opus 5.6 · high effort · 25% context used
+102|● permission asked between turns · ctrl+x a to answer        Opus 5.6 · high effort · 25% context used
+101|● permission asked between turns · ctrl+x a to answer       Opus 5.6 · high effort · 25% context used
+100|● permission asked between turns · ctrl+x a to answer      Opus 5.6 · high effort · 25% context used
+99|● permission asked between turns · ctrl+x a to answer     Opus 5.6 · high effort · 25% context used
+98|● permission asked between turns · ctrl+x a to answer    Opus 5.6 · high effort · 25% context used
+97|● permission asked between turns · ctrl+x a to answer   Opus 5.6 · high effort · 25% context used
+96|● permission asked between turns · ctrl+x a to answer  Opus 5.6 · high effort · 25% context used
+95|● permission asked between turns · ctrl+x a to answer                Opus 5.6 · high · 25% used
+94|● permission asked between turns · ctrl+x a to answer               Opus 5.6 · high · 25% used
+93|● permission asked between turns · ctrl+x a to answer              Opus 5.6 · high · 25% used
+92|● permission asked between turns · ctrl+x a to answer             Opus 5.6 · high · 25% used
+91|● permission asked between turns · ctrl+x a to answer            Opus 5.6 · high · 25% used
+90|● permission asked between turns · ctrl+x a to answer           Opus 5.6 · high · 25% used
+89|● permission asked between turns · ctrl+x a to answer          Opus 5.6 · high · 25% used
+88|● permission asked between turns · ctrl+x a to answer         Opus 5.6 · high · 25% used
+87|● permission asked between turns · ctrl+x a to answer        Opus 5.6 · high · 25% used
+86|● permission asked between turns · ctrl+x a to answer       Opus 5.6 · high · 25% used
+85|● permission asked between turns · ctrl+x a to answer      Opus 5.6 · high · 25% used
+84|● permission asked between turns · ctrl+x a to answer     Opus 5.6 · high · 25% used
+83|● permission asked between turns · ctrl+x a to answer    Opus 5.6 · high · 25% used
+82|● permission asked between turns · ctrl+x a to answer   Opus 5.6 · high · 25% used
+81|● permission asked between turns · ctrl+x a to answer  Opus 5.6 · high · 25% used
+80|● permission asked between turns · ctrl+x a to answer        Opus 5.6 · 25% used
+79|● permission asked between turns · ctrl+x a to answer       Opus 5.6 · 25% used
+78|● permission asked between turns · ctrl+x a to answer      Opus 5.6 · 25% used
+77|● permission asked between turns · ctrl+x a to answer     Opus 5.6 · 25% used
+76|● permission asked between turns · ctrl+x a to answer    Opus 5.6 · 25% used
+75|● permission asked between turns · ctrl+x a to answer   Opus 5.6 · 25% used
+74|● permission asked between turns · ctrl+x a to answer  Opus 5.6 · 25% used
+73|● permission · ctrl+x a to answer              Opus 5.6 · high · 25% used
+72|● permission · ctrl+x a to answer             Opus 5.6 · high · 25% used
+71|● permission · ctrl+x a to answer            Opus 5.6 · high · 25% used
+70|● permission · ctrl+x a to answer           Opus 5.6 · high · 25% used
+69|● permission · ctrl+x a to answer          Opus 5.6 · high · 25% used
+68|● permission · ctrl+x a to answer         Opus 5.6 · high · 25% used
+67|● permission · ctrl+x a to answer        Opus 5.6 · high · 25% used
+66|● permission · ctrl+x a to answer       Opus 5.6 · high · 25% used
+65|● permission · ctrl+x a to answer      Opus 5.6 · high · 25% used
+64|● permission · ctrl+x a to answer     Opus 5.6 · high · 25% used
+63|● permission · ctrl+x a to answer    Opus 5.6 · high · 25% used
+62|● permission · ctrl+x a to answer   Opus 5.6 · high · 25% used
+61|● permission · ctrl+x a to answer  Opus 5.6 · high · 25% used
+60|● permission · ctrl+x a to answer        Opus 5.6 · 25% used
+59|● permission · ctrl+x a to answer       Opus 5.6 · 25% used
+58|● permission · ctrl+x a to answer      Opus 5.6 · 25% used
+57|● permission · ctrl+x a to answer     Opus 5.6 · 25% used
+56|● permission · ctrl+x a to answer    Opus 5.6 · 25% used
+55|● permission · ctrl+x a to answer   Opus 5.6 · 25% used
+54|● permission · ctrl+x a to answer  Opus 5.6 · 25% used
+53|● permission · ctrl+x a to answer    Opus… · 25% used
+52|● permission · ctrl+x a to answer   Opus… · 25% used
+51|● permission · ctrl+x a to answer          25% used
+50|● permission · ctrl+x a to answer         25% used
+49|● permission · ctrl+x a to answer        25% used
+48|● permission · ctrl+x a to answer       25% used
+47|● permission · ctrl+x a to answer      25% used
+46|● permission · ctrl+x a to answer     25% used
+45|● permission · ctrl+x a to answer    25% used
+44|● permission · ctrl+x a to answer   25% used
+43|● permission · ctrl+x a to answer  25% used
+42|● permission · ctrl+x a to answer
+41|● permission · ctrl+x a to answer
+40|● permission · ctrl+x a to answer
+39|● permission · ctrl+x a to answer
+38|● permission · ctrl+x a to answer
+37|● permission · ctrl+x a to answer
+36|● permission · ctrl+x a to answer
+35|● permission · ctrl+x a to answer
+34|● permission · ctrl+x a to answer
+33|● permission · ctrl+x a to answer
+32|● permission ·...l+x a to answer
+31|● permission ·...+x a to answer
+30|● permission ...+x a to answer
+29|● permission ...x a to answer
+28|● permission...x a to answer
+27|● permission... a to answer
+26|● permissio... a to answer
+25|● permissio...a to answer
+24|● permissi...a to answer
+23|● permissi... to answer
+22|● permiss... to answer
+21|● permiss...to answer
+20|● permis...to answer
+19|● permis...o answer
+18|● permi...o answer
+17|● permi... answer
+16|● perm... answer
+15|● perm...answer
+14|● per...answer
+13|● per...nswer
+12|● pe...nswer
+11|● pe...swer
+10|● p...swer
+9|● p...wer
+8|● ...wer
+7|● ...er
+6|●...er
+5|●...r
+4|...r
+3|
+2|
+1|
+== waits, mode
+116|● permission · ctrl+x a to answer · ⏸ plan mode on           Sonnet 5.6 with a long context window · high · 25% used
+115|● permission · ctrl+x a to answer · ⏸ plan mode on          Sonnet 5.6 with a long context window · high · 25% used
+114|● permission · ctrl+x a to answer · ⏸ plan mode on         Sonnet 5.6 with a long context window · high · 25% used
+113|● permission · ctrl+x a to answer · ⏸ plan mode on        Sonnet 5.6 with a long context window · high · 25% used
+112|● permission · ctrl+x a to answer · ⏸ plan mode on       Sonnet 5.6 with a long context window · high · 25% used
+111|● permission · ctrl+x a to answer · ⏸ plan mode on      Sonnet 5.6 with a long context window · high · 25% used
+110|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6 with a long context window · high · 25% used
+109|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6 with a long context window · high · 25% used
+108|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with a long context window · high · 25% used
+107|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long context window · high · 25% used
+106|● permission · ctrl+x a to answer · ⏸ plan mode on        Sonnet 5.6 with a long context window · 25% used
+105|● permission · ctrl+x a to answer · ⏸ plan mode on       Sonnet 5.6 with a long context window · 25% used
+104|● permission · ctrl+x a to answer · ⏸ plan mode on      Sonnet 5.6 with a long context window · 25% used
+103|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6 with a long context window · 25% used
+102|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6 with a long context window · 25% used
+101|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with a long context window · 25% used
+100|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long context window · 25% used
+99|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long context wind… · 25% used
+98|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long context win… · 25% used
+97|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6 with a long context… · 25% used
+96|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6 with a long context… · 25% used
+95|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with a long context… · 25% used
+94|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long context… · 25% used
+93|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long contex… · 25% used
+92|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long conte… · 25% used
+91|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long cont… · 25% used
+90|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long con… · 25% used
+89|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6 with a long… · 25% used
+88|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6 with a long… · 25% used
+87|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with a long… · 25% used
+86|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a long… · 25% used
+85|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a lon… · 25% used
+84|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6 with a… · 25% used
+83|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6 with a… · 25% used
+82|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with a… · 25% used
+81|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with a… · 25% used
+80|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6 with… · 25% used
+79|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 with… · 25% used
+78|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6 wit… · 25% used
+77|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet 5.6… · 25% used
+76|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet 5.6… · 25% used
+75|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet 5.6… · 25% used
+74|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet 5.6… · 25% used
+73|● permission · ctrl+x a to answer · ⏸ plan mode on     Sonnet… · 25% used
+72|● permission · ctrl+x a to answer · ⏸ plan mode on    Sonnet… · 25% used
+71|● permission · ctrl+x a to answer · ⏸ plan mode on   Sonnet… · 25% used
+70|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonnet… · 25% used
+69|● permission · ctrl+x a to answer · ⏸ plan mode on  Sonne… · 25% used
+68|● permission · ctrl+x a to answer · ⏸ plan mode on          25% used
+67|● permission · ctrl+x a to answer · ⏸ plan mode on         25% used
+66|● permission · ctrl+x a to answer · ⏸ plan mode on        25% used
+65|● permission · ctrl+x a to answer · ⏸ plan mode on       25% used
+64|● permission · ctrl+x a to answer · ⏸ plan mode on      25% used
+63|● permission · ctrl+x a to answer · ⏸ plan mode on     25% used
+62|● permission · ctrl+x a to answer · ⏸ plan mode on    25% used
+61|● permission · ctrl+x a to answer · ⏸ plan mode on   25% used
+60|● permission · ctrl+x a to answer · ⏸ plan mode on  25% used
+59|● permission · ctrl+x a to answer · ⏸ plan mode on
+58|● permission · ctrl+x a to answer · ⏸ plan mode on
+57|● permission · ctrl+x a to answer · ⏸ plan mode on
+56|● permission · ctrl+x a to answer · ⏸ plan mode on
+55|● permission · ctrl+x a to answer · ⏸ plan mode on
+54|● permission · ctrl+x a to answer · ⏸ plan mode on
+53|● permission · ctrl+x a to answer · ⏸ plan mode on
+52|● permission · ctrl+x a to answer · ⏸ plan mode on
+51|● permission · ctrl+x a to answer · ⏸ plan mode on
+50|● permission · ctrl+x a to answer · ⏸ plan mode on
+49|● permission · ctrl+x a...answer · ⏸ plan mode on
+48|● permission · ctrl+x ...answer · ⏸ plan mode on
+47|● permission · ctrl+x ...nswer · ⏸ plan mode on
+46|● permission · ctrl+x...nswer · ⏸ plan mode on
+45|● permission · ctrl+x...swer · ⏸ plan mode on
+44|● permission · ctrl+...swer · ⏸ plan mode on
+43|● permission · ctrl+...wer · ⏸ plan mode on
+42|● permission · ctrl...wer · ⏸ plan mode on
+41|● permission · ctrl...er · ⏸ plan mode on
+40|● permission · ctr...er · ⏸ plan mode on
+39|● permission · ctr...r · ⏸ plan mode on
+38|● permission · ct...r · ⏸ plan mode on
+37|● permission · ct... · ⏸ plan mode on
+36|● permission · c... · ⏸ plan mode on
+35|● permission · c...· ⏸ plan mode on
+34|● permission · ...· ⏸ plan mode on
+33|● permission · ... ⏸ plan mode on
+32|● permission ·... ⏸ plan mode on
+31|● permission ·...⏸ plan mode on
+30|● permission ...⏸ plan mode on
+29|● permission ... plan mode on
+28|● permission... plan mode on
+27|● permission...plan mode on
+26|● permissio...plan mode on
+25|● permissio...lan mode on
+24|● permissi...lan mode on
+23|● permissi...an mode on
+22|● permiss...an mode on
+21|● permiss...n mode on
+20|● permis...n mode on
+19|● permis... mode on
+18|● permi... mode on
+17|● permi...mode on
+16|● perm...mode on
+15|● perm...ode on
+14|● per...ode on
+13|● per...de on
+12|● pe...de on
+11|● pe...e on
+10|● p...e on
+9|● p... on
+8|● ... on
+7|● ...on
+6|●...on
+5|●...n
+4|...n
+3|
+2|
+1|
+== waits, no key
+116|● permission asked between turns · ? for shortcuts                                            Opus 5.6 · high effort
+115|● permission asked between turns · ? for shortcuts                                           Opus 5.6 · high effort
+114|● permission asked between turns · ? for shortcuts                                          Opus 5.6 · high effort
+113|● permission asked between turns · ? for shortcuts                                         Opus 5.6 · high effort
+112|● permission asked between turns · ? for shortcuts                                        Opus 5.6 · high effort
+111|● permission asked between turns · ? for shortcuts                                       Opus 5.6 · high effort
+110|● permission asked between turns · ? for shortcuts                                      Opus 5.6 · high effort
+109|● permission asked between turns · ? for shortcuts                                     Opus 5.6 · high effort
+108|● permission asked between turns · ? for shortcuts                                    Opus 5.6 · high effort
+107|● permission asked between turns · ? for shortcuts                                   Opus 5.6 · high effort
+106|● permission asked between turns · ? for shortcuts                                  Opus 5.6 · high effort
+105|● permission asked between turns · ? for shortcuts                                 Opus 5.6 · high effort
+104|● permission asked between turns · ? for shortcuts                                Opus 5.6 · high effort
+103|● permission asked between turns · ? for shortcuts                               Opus 5.6 · high effort
+102|● permission asked between turns · ? for shortcuts                              Opus 5.6 · high effort
+101|● permission asked between turns · ? for shortcuts                             Opus 5.6 · high effort
+100|● permission asked between turns · ? for shortcuts                            Opus 5.6 · high effort
+99|● permission asked between turns · ? for shortcuts                           Opus 5.6 · high effort
+98|● permission asked between turns · ? for shortcuts                          Opus 5.6 · high effort
+97|● permission asked between turns · ? for shortcuts                         Opus 5.6 · high effort
+96|● permission asked between turns · ? for shortcuts                        Opus 5.6 · high effort
+95|● permission asked between turns · ? for shortcuts                       Opus 5.6 · high effort
+94|● permission asked between turns · ? for shortcuts                      Opus 5.6 · high effort
+93|● permission asked between turns · ? for shortcuts                     Opus 5.6 · high effort
+92|● permission asked between turns · ? for shortcuts                    Opus 5.6 · high effort
+91|● permission asked between turns · ? for shortcuts                   Opus 5.6 · high effort
+90|● permission asked between turns · ? for shortcuts                  Opus 5.6 · high effort
+89|● permission asked between turns · ? for shortcuts                 Opus 5.6 · high effort
+88|● permission asked between turns · ? for shortcuts                Opus 5.6 · high effort
+87|● permission asked between turns · ? for shortcuts               Opus 5.6 · high effort
+86|● permission asked between turns · ? for shortcuts              Opus 5.6 · high effort
+85|● permission asked between turns · ? for shortcuts             Opus 5.6 · high effort
+84|● permission asked between turns · ? for shortcuts            Opus 5.6 · high effort
+83|● permission asked between turns · ? for shortcuts           Opus 5.6 · high effort
+82|● permission asked between turns · ? for shortcuts          Opus 5.6 · high effort
+81|● permission asked between turns · ? for shortcuts         Opus 5.6 · high effort
+80|● permission asked between turns · ? for shortcuts        Opus 5.6 · high effort
+79|● permission asked between turns · ? for shortcuts       Opus 5.6 · high effort
+78|● permission asked between turns · ? for shortcuts      Opus 5.6 · high effort
+77|● permission asked between turns · ? for shortcuts     Opus 5.6 · high effort
+76|● permission asked between turns · ? for shortcuts    Opus 5.6 · high effort
+75|● permission asked between turns · ? for shortcuts   Opus 5.6 · high effort
+74|● permission asked between turns · ? for shortcuts  Opus 5.6 · high effort
+73|● permission asked between turns · ? for shortcuts        Opus 5.6 · high
+72|● permission asked between turns · ? for shortcuts       Opus 5.6 · high
+71|● permission asked between turns · ? for shortcuts      Opus 5.6 · high
+70|● permission asked between turns · ? for shortcuts     Opus 5.6 · high
+69|● permission asked between turns · ? for shortcuts    Opus 5.6 · high
+68|● permission asked between turns · ? for shortcuts   Opus 5.6 · high
+67|● permission asked between turns · ? for shortcuts  Opus 5.6 · high
+66|● permission asked between turns · ? for shortcuts        Opus 5.6
+65|● permission asked between turns · ? for shortcuts       Opus 5.6
+64|● permission asked between turns · ? for shortcuts      Opus 5.6
+63|● permission asked between turns · ? for shortcuts     Opus 5.6
+62|● permission asked between turns · ? for shortcuts    Opus 5.6
+61|● permission asked between turns · ? for shortcuts   Opus 5.6
+60|● permission asked between turns · ? for shortcuts  Opus 5.6
+59|● permission · ? for shortcuts       Opus 5.6 · high effort
+58|● permission · ? for shortcuts      Opus 5.6 · high effort
+57|● permission · ? for shortcuts     Opus 5.6 · high effort
+56|● permission · ? for shortcuts    Opus 5.6 · high effort
+55|● permission · ? for shortcuts   Opus 5.6 · high effort
+54|● permission · ? for shortcuts  Opus 5.6 · high effort
+53|● permission · ? for shortcuts        Opus 5.6 · high
+52|● permission · ? for shortcuts       Opus 5.6 · high
+51|● permission · ? for shortcuts      Opus 5.6 · high
+50|● permission · ? for shortcuts     Opus 5.6 · high
+49|● permission · ? for shortcuts    Opus 5.6 · high
+48|● permission · ? for shortcuts   Opus 5.6 · high
+47|● permission · ? for shortcuts  Opus 5.6 · high
+46|● permission · ? for shortcuts        Opus 5.6
+45|● permission · ? for shortcuts       Opus 5.6
+44|● permission · ? for shortcuts      Opus 5.6
+43|● permission · ? for shortcuts     Opus 5.6
+42|● permission · ? for shortcuts    Opus 5.6
+41|● permission · ? for shortcuts   Opus 5.6
+40|● permission · ? for shortcuts  Opus 5.6
+39|● permission     Opus 5.6 · high effort
+38|● permission    Opus 5.6 · high effort
+37|● permission   Opus 5.6 · high effort
+36|● permission  Opus 5.6 · high effort
+35|● permission        Opus 5.6 · high
+34|● permission       Opus 5.6 · high
+33|● permission      Opus 5.6 · high
+32|● permission     Opus 5.6 · high
+31|● permission    Opus 5.6 · high
+30|● permission   Opus 5.6 · high
+29|● permission  Opus 5.6 · high
+28|● permission        Opus 5.6
+27|● permission       Opus 5.6
+26|● permission      Opus 5.6
+25|● permission     Opus 5.6
+24|● permission    Opus 5.6
+23|● permission   Opus 5.6
+22|● permission  Opus 5.6
+21|● permission    Opus…
+20|● permission   Opus…
+19|● permission
+18|● permission
+17|● permission
+16|● permission
+15|● permission
+14|● permission
+13|● permission
+12|● permission
+11|● pe...sion
+10|● p...sion
+9|● p...ion
+8|● ...ion
+7|● ...on
+6|●...on
+5|●...n
+4|...n
+3|
+2|
+1|
+== note
+116|Nothing waits on you                                                       Opus 5.6 · high effort · 25% context used
+115|Nothing waits on you                                                      Opus 5.6 · high effort · 25% context used
+114|Nothing waits on you                                                     Opus 5.6 · high effort · 25% context used
+113|Nothing waits on you                                                    Opus 5.6 · high effort · 25% context used
+112|Nothing waits on you                                                   Opus 5.6 · high effort · 25% context used
+111|Nothing waits on you                                                  Opus 5.6 · high effort · 25% context used
+110|Nothing waits on you                                                 Opus 5.6 · high effort · 25% context used
+109|Nothing waits on you                                                Opus 5.6 · high effort · 25% context used
+108|Nothing waits on you                                               Opus 5.6 · high effort · 25% context used
+107|Nothing waits on you                                              Opus 5.6 · high effort · 25% context used
+106|Nothing waits on you                                             Opus 5.6 · high effort · 25% context used
+105|Nothing waits on you                                            Opus 5.6 · high effort · 25% context used
+104|Nothing waits on you                                           Opus 5.6 · high effort · 25% context used
+103|Nothing waits on you                                          Opus 5.6 · high effort · 25% context used
+102|Nothing waits on you                                         Opus 5.6 · high effort · 25% context used
+101|Nothing waits on you                                        Opus 5.6 · high effort · 25% context used
+100|Nothing waits on you                                       Opus 5.6 · high effort · 25% context used
+99|Nothing waits on you                                      Opus 5.6 · high effort · 25% context used
+98|Nothing waits on you                                     Opus 5.6 · high effort · 25% context used
+97|Nothing waits on you                                    Opus 5.6 · high effort · 25% context used
+96|Nothing waits on you                                   Opus 5.6 · high effort · 25% context used
+95|Nothing waits on you                                  Opus 5.6 · high effort · 25% context used
+94|Nothing waits on you                                 Opus 5.6 · high effort · 25% context used
+93|Nothing waits on you                                Opus 5.6 · high effort · 25% context used
+92|Nothing waits on you                               Opus 5.6 · high effort · 25% context used
+91|Nothing waits on you                              Opus 5.6 · high effort · 25% context used
+90|Nothing waits on you                             Opus 5.6 · high effort · 25% context used
+89|Nothing waits on you                            Opus 5.6 · high effort · 25% context used
+88|Nothing waits on you                           Opus 5.6 · high effort · 25% context used
+87|Nothing waits on you                          Opus 5.6 · high effort · 25% context used
+86|Nothing waits on you                         Opus 5.6 · high effort · 25% context used
+85|Nothing waits on you                        Opus 5.6 · high effort · 25% context used
+84|Nothing waits on you                       Opus 5.6 · high effort · 25% context used
+83|Nothing waits on you                      Opus 5.6 · high effort · 25% context used
+82|Nothing waits on you                     Opus 5.6 · high effort · 25% context used
+81|Nothing waits on you                    Opus 5.6 · high effort · 25% context used
+80|Nothing waits on you                   Opus 5.6 · high effort · 25% context used
+79|Nothing waits on you                  Opus 5.6 · high effort · 25% context used
+78|Nothing waits on you                 Opus 5.6 · high effort · 25% context used
+77|Nothing waits on you                Opus 5.6 · high effort · 25% context used
+76|Nothing waits on you               Opus 5.6 · high effort · 25% context used
+75|Nothing waits on you              Opus 5.6 · high effort · 25% context used
+74|Nothing waits on you             Opus 5.6 · high effort · 25% context used
+73|Nothing waits on you            Opus 5.6 · high effort · 25% context used
+72|Nothing waits on you           Opus 5.6 · high effort · 25% context used
+71|Nothing waits on you          Opus 5.6 · high effort · 25% context used
+70|Nothing waits on you         Opus 5.6 · high effort · 25% context used
+69|Nothing waits on you        Opus 5.6 · high effort · 25% context used
+68|Nothing waits on you       Opus 5.6 · high effort · 25% context used
+67|Nothing waits on you      Opus 5.6 · high effort · 25% context used
+66|Nothing waits on you     Opus 5.6 · high effort · 25% context used
+65|Nothing waits on you    Opus 5.6 · high effort · 25% context used
+64|Nothing waits on you   Opus 5.6 · high effort · 25% context used
+63|Nothing waits on you  Opus 5.6 · high effort · 25% context used
+62|Nothing waits on you                Opus 5.6 · high · 25% used
+61|Nothing waits on you               Opus 5.6 · high · 25% used
+60|Nothing waits on you              Opus 5.6 · high · 25% used
+59|Nothing waits on you             Opus 5.6 · high · 25% used
+58|Nothing waits on you            Opus 5.6 · high · 25% used
+57|Nothing waits on you           Opus 5.6 · high · 25% used
+56|Nothing waits on you          Opus 5.6 · high · 25% used
+55|Nothing waits on you         Opus 5.6 · high · 25% used
+54|Nothing waits on you        Opus 5.6 · high · 25% used
+53|Nothing waits on you       Opus 5.6 · high · 25% used
+52|Nothing waits on you      Opus 5.6 · high · 25% used
+51|Nothing waits on you     Opus 5.6 · high · 25% used
+50|Nothing waits on you    Opus 5.6 · high · 25% used
+49|Nothing waits on you   Opus 5.6 · high · 25% used
+48|Nothing waits on you  Opus 5.6 · high · 25% used
+47|Nothing waits on you        Opus 5.6 · 25% used
+46|Nothing waits on you       Opus 5.6 · 25% used
+45|Nothing waits on you      Opus 5.6 · 25% used
+44|Nothing waits on you     Opus 5.6 · 25% used
+43|Nothing waits on you    Opus 5.6 · 25% used
+42|Nothing waits on you   Opus 5.6 · 25% used
+41|Nothing waits on you  Opus 5.6 · 25% used
+40|Nothing waits on you    Opus… · 25% used
+39|Nothing waits on you   Opus… · 25% used
+38|Nothing waits on you          25% used
+37|Nothing waits on you         25% used
+36|Nothing waits on you        25% used
+35|Nothing waits on you       25% used
+34|Nothing waits on you      25% used
+33|Nothing waits on you     25% used
+32|Nothing waits on you    25% used
+31|Nothing waits on you   25% used
+30|Nothing waits on you  25% used
+29|Nothing waits on you
+28|Nothing waits on you
+27|Nothing waits on you
+26|Nothing waits on you
+25|Nothing waits on you
+24|Nothing waits on you
+23|Nothing waits on you
+22|Nothing waits on you
+21|Nothing waits on you
+20|Nothing waits on you
+19|Nothing ...s on you
+18|Nothing...s on you
+17|Nothing... on you
+16|Nothin... on you
+15|Nothin...on you
+14|Nothi...on you
+13|Nothi...n you
+12|Noth...n you
+11|Noth... you
+10|Not... you
+9|Not...you
+8|No...you
+7|No...ou
+6|N...ou
+5|N...u
+4|...u
+3|
+2|
+1|
+== note, waits
+116|keybindings.json: unknown action "chat:nothing", ignored                                      Opus 5.6 · high effort
+115|keybindings.json: unknown action "chat:nothing", ignored                                     Opus 5.6 · high effort
+114|keybindings.json: unknown action "chat:nothing", ignored                                    Opus 5.6 · high effort
+113|keybindings.json: unknown action "chat:nothing", ignored                                   Opus 5.6 · high effort
+112|keybindings.json: unknown action "chat:nothing", ignored                                  Opus 5.6 · high effort
+111|keybindings.json: unknown action "chat:nothing", ignored                                 Opus 5.6 · high effort
+110|keybindings.json: unknown action "chat:nothing", ignored                                Opus 5.6 · high effort
+109|keybindings.json: unknown action "chat:nothing", ignored                               Opus 5.6 · high effort
+108|keybindings.json: unknown action "chat:nothing", ignored                              Opus 5.6 · high effort
+107|keybindings.json: unknown action "chat:nothing", ignored                             Opus 5.6 · high effort
+106|keybindings.json: unknown action "chat:nothing", ignored                            Opus 5.6 · high effort
+105|keybindings.json: unknown action "chat:nothing", ignored                           Opus 5.6 · high effort
+104|keybindings.json: unknown action "chat:nothing", ignored                          Opus 5.6 · high effort
+103|keybindings.json: unknown action "chat:nothing", ignored                         Opus 5.6 · high effort
+102|keybindings.json: unknown action "chat:nothing", ignored                        Opus 5.6 · high effort
+101|keybindings.json: unknown action "chat:nothing", ignored                       Opus 5.6 · high effort
+100|keybindings.json: unknown action "chat:nothing", ignored                      Opus 5.6 · high effort
+99|keybindings.json: unknown action "chat:nothing", ignored                     Opus 5.6 · high effort
+98|keybindings.json: unknown action "chat:nothing", ignored                    Opus 5.6 · high effort
+97|keybindings.json: unknown action "chat:nothing", ignored                   Opus 5.6 · high effort
+96|keybindings.json: unknown action "chat:nothing", ignored                  Opus 5.6 · high effort
+95|keybindings.json: unknown action "chat:nothing", ignored                 Opus 5.6 · high effort
+94|keybindings.json: unknown action "chat:nothing", ignored                Opus 5.6 · high effort
+93|keybindings.json: unknown action "chat:nothing", ignored               Opus 5.6 · high effort
+92|keybindings.json: unknown action "chat:nothing", ignored              Opus 5.6 · high effort
+91|keybindings.json: unknown action "chat:nothing", ignored             Opus 5.6 · high effort
+90|keybindings.json: unknown action "chat:nothing", ignored            Opus 5.6 · high effort
+89|keybindings.json: unknown action "chat:nothing", ignored           Opus 5.6 · high effort
+88|keybindings.json: unknown action "chat:nothing", ignored          Opus 5.6 · high effort
+87|keybindings.json: unknown action "chat:nothing", ignored         Opus 5.6 · high effort
+86|keybindings.json: unknown action "chat:nothing", ignored        Opus 5.6 · high effort
+85|keybindings.json: unknown action "chat:nothing", ignored       Opus 5.6 · high effort
+84|keybindings.json: unknown action "chat:nothing", ignored      Opus 5.6 · high effort
+83|keybindings.json: unknown action "chat:nothing", ignored     Opus 5.6 · high effort
+82|keybindings.json: unknown action "chat:nothing", ignored    Opus 5.6 · high effort
+81|keybindings.json: unknown action "chat:nothing", ignored   Opus 5.6 · high effort
+80|keybindings.json: unknown action "chat:nothing", ignored  Opus 5.6 · high effort
+79|keybindings.json: unknown action "chat:nothing", ignored        Opus 5.6 · high
+78|keybindings.json: unknown action "chat:nothing", ignored       Opus 5.6 · high
+77|keybindings.json: unknown action "chat:nothing", ignored      Opus 5.6 · high
+76|keybindings.json: unknown action "chat:nothing", ignored     Opus 5.6 · high
+75|keybindings.json: unknown action "chat:nothing", ignored    Opus 5.6 · high
+74|keybindings.json: unknown action "chat:nothing", ignored   Opus 5.6 · high
+73|keybindings.json: unknown action "chat:nothing", ignored  Opus 5.6 · high
+72|keybindings.json: unknown action "chat:nothing", ignored        Opus 5.6
+71|keybindings.json: unknown action "chat:nothing", ignored       Opus 5.6
+70|keybindings.json: unknown action "chat:nothing", ignored      Opus 5.6
+69|keybindings.json: unknown action "chat:nothing", ignored     Opus 5.6
+68|keybindings.json: unknown action "chat:nothing", ignored    Opus 5.6
+67|keybindings.json: unknown action "chat:nothing", ignored   Opus 5.6
+66|keybindings.json: unknown action "chat:nothing", ignored  Opus 5.6
+65|keybindings.json: unknown action "chat:nothing", ignored    Opus…
+64|keybindings.json: unknown action "chat:nothing", ignored   Opus…
+63|keybindings.json: unknown action "chat:nothing", ignored
+62|keybindings.json: unknown action "chat:nothing", ignored
+61|keybindings.json: unknown action "chat:nothing", ignored
+60|keybindings.json: unknown action "chat:nothing", ignored
+59|keybindings.json: unknown action "chat:nothing", ignored
+58|keybindings.json: unknown action "chat:nothing", ignored
+57|keybindings.json: unknown action "chat:nothing", ignored
+56|keybindings.json: unknown action "chat:nothing", ignored
+55|keybindings.json: unknown ...on "chat:nothing", ignored
+54|keybindings.json: unknown...on "chat:nothing", ignored
+53|keybindings.json: unknown...n "chat:nothing", ignored
+52|keybindings.json: unknow...n "chat:nothing", ignored
+51|keybindings.json: unknow... "chat:nothing", ignored
+50|keybindings.json: unkno... "chat:nothing", ignored
+49|keybindings.json: unkno..."chat:nothing", ignored
+48|keybindings.json: unkn..."chat:nothing", ignored
+47|keybindings.json: unkn...chat:nothing", ignored
+46|keybindings.json: unk...chat:nothing", ignored
+45|keybindings.json: unk...hat:nothing", ignored
+44|keybindings.json: un...hat:nothing", ignored
+43|keybindings.json: un...at:nothing", ignored
+42|keybindings.json: u...at:nothing", ignored
+41|keybindings.json: u...t:nothing", ignored
+40|keybindings.json: ...t:nothing", ignored
+39|keybindings.json: ...:nothing", ignored
+38|keybindings.json:...:nothing", ignored
+37|keybindings.json:...nothing", ignored
+36|keybindings.json...nothing", ignored
+35|keybindings.json...othing", ignored
+34|keybindings.jso...othing", ignored
+33|keybindings.jso...thing", ignored
+32|keybindings.js...thing", ignored
+31|keybindings.js...hing", ignored
+30|keybindings.j...hing", ignored
+29|keybindings.j...ing", ignored
+28|keybindings....ing", ignored
+27|keybindings....ng", ignored
+26|keybindings...ng", ignored
+25|keybindings...g", ignored
+24|keybinding...g", ignored
+23|keybinding...", ignored
+22|keybindin...", ignored
+21|keybindin..., ignored
+20|keybindi..., ignored
+19|keybindi... ignored
+18|keybind... ignored
+17|keybind...ignored
+16|keybin...ignored
+15|keybin...gnored
+14|keybi...gnored
+13|keybi...nored
+12|keyb...nored
+11|keyb...ored
+10|key...ored
+9|key...red
+8|ke...red
+7|ke...ed
+6|k...ed
+5|k...d
+4|...d
+3|
+2|
+1|
+== quit
+116|Press ctrl+c again to quit
+115|Press ctrl+c again to quit
+114|Press ctrl+c again to quit
+113|Press ctrl+c again to quit
+112|Press ctrl+c again to quit
+111|Press ctrl+c again to quit
+110|Press ctrl+c again to quit
+109|Press ctrl+c again to quit
+108|Press ctrl+c again to quit
+107|Press ctrl+c again to quit
+106|Press ctrl+c again to quit
+105|Press ctrl+c again to quit
+104|Press ctrl+c again to quit
+103|Press ctrl+c again to quit
+102|Press ctrl+c again to quit
+101|Press ctrl+c again to quit
+100|Press ctrl+c again to quit
+99|Press ctrl+c again to quit
+98|Press ctrl+c again to quit
+97|Press ctrl+c again to quit
+96|Press ctrl+c again to quit
+95|Press ctrl+c again to quit
+94|Press ctrl+c again to quit
+93|Press ctrl+c again to quit
+92|Press ctrl+c again to quit
+91|Press ctrl+c again to quit
+90|Press ctrl+c again to quit
+89|Press ctrl+c again to quit
+88|Press ctrl+c again to quit
+87|Press ctrl+c again to quit
+86|Press ctrl+c again to quit
+85|Press ctrl+c again to quit
+84|Press ctrl+c again to quit
+83|Press ctrl+c again to quit
+82|Press ctrl+c again to quit
+81|Press ctrl+c again to quit
+80|Press ctrl+c again to quit
+79|Press ctrl+c again to quit
+78|Press ctrl+c again to quit
+77|Press ctrl+c again to quit
+76|Press ctrl+c again to quit
+75|Press ctrl+c again to quit
+74|Press ctrl+c again to quit
+73|Press ctrl+c again to quit
+72|Press ctrl+c again to quit
+71|Press ctrl+c again to quit
+70|Press ctrl+c again to quit
+69|Press ctrl+c again to quit
+68|Press ctrl+c again to quit
+67|Press ctrl+c again to quit
+66|Press ctrl+c again to quit
+65|Press ctrl+c again to quit
+64|Press ctrl+c again to quit
+63|Press ctrl+c again to quit
+62|Press ctrl+c again to quit
+61|Press ctrl+c again to quit
+60|Press ctrl+c again to quit
+59|Press ctrl+c again to quit
+58|Press ctrl+c again to quit
+57|Press ctrl+c again to quit
+56|Press ctrl+c again to quit
+55|Press ctrl+c again to quit
+54|Press ctrl+c again to quit
+53|Press ctrl+c again to quit
+52|Press ctrl+c again to quit
+51|Press ctrl+c again to quit
+50|Press ctrl+c again to quit
+49|Press ctrl+c again to quit
+48|Press ctrl+c again to quit
+47|Press ctrl+c again to quit
+46|Press ctrl+c again to quit
+45|Press ctrl+c again to quit
+44|Press ctrl+c again to quit
+43|Press ctrl+c again to quit
+42|Press ctrl+c again to quit
+41|Press ctrl+c again to quit
+40|Press ctrl+c again to quit
+39|Press ctrl+c again to quit
+38|Press ctrl+c again to quit
+37|Press ctrl+c again to quit
+36|Press ctrl+c again to quit
+35|Press ctrl+c again to quit
+34|Press ctrl+c again to quit
+33|Press ctrl+c again to quit
+32|Press ctrl+c again to quit
+31|Press ctrl+c again to quit
+30|Press ctrl+c again to quit
+29|Press ctrl+c again to quit
+28|Press ctrl+c again to quit
+27|Press ctrl+c again to quit
+26|Press ctrl+c again to quit
+25|Press ctrl+...ain to quit
+24|Press ctrl...ain to quit
+23|Press ctrl...in to quit
+22|Press ctr...in to quit
+21|Press ctr...n to quit
+20|Press ct...n to quit
+19|Press ct... to quit
+18|Press c... to quit
+17|Press c...to quit
+16|Press ...to quit
+15|Press ...o quit
+14|Press...o quit
+13|Press... quit
+12|Pres... quit
+11|Pres...quit
+10|Pre...quit
+9|Pre...uit
+8|Pr...uit
+7|Pr...it
+6|P...it
+5|P...t
+4|...t
+3|
+2|
+1|

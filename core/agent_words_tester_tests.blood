@@ -1,0 +1,22 @@
+namespace chord.words
+
+@budget(max_heap_allocs: 40)
+priv fn waiting_line(agent: chord.transcript.Subagent, requests: Vec<str>) -> Below {
+    agent_below(agent, requests)
+}
+
+test "a late waiting call skips hundreds of MCP arguments and a Guardian review within budget" {
+    let work = chord.transcript.Transcript.new()
+    let input = "{\"data\":\"${"long ".repeat(200)}\"}"
+    for i in 0..512 {
+        let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"m$i\",\"title\":\"mcp__files__read\",\"rawInput\":$input}")?
+        assert work.apply("t", doc.root(), .{ is_remote: false, is_unasked: false, at: .None })
+    }
+    for (id, title, guardian) in [("g", "Review", "inProgress"), ("w", "Read late", ""), ("z", "Read last", "")] {
+        let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"$title\",\"_meta\":{\"chord/guardian\":\"$guardian\"}}")?
+        assert work.apply("t", doc.root(), .{ is_remote: false, is_unasked: false, at: .None })
+    }
+    let a = chord.transcript.Subagent { id: "a", work: move work }
+    let .Call { line } = waiting_line(a, ["g", "w"]) else { assert false; return }
+    assert line.is_waiting && line.headline.arg == .Some("late")
+}

@@ -1,0 +1,48 @@
+namespace cellkit.cases
+
+/// The rows of the blocks of each case with a `[copy]` in the frames of code, what each text of them copies, and
+/// where the blocks of code are. The colours of code are `blocks`' and `code`'s to compare.
+fn block_texts(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Drawn = std.json.decode(line)?
+        let look = cellkit.Look { text: tui.Style { foreground: ink(1) }, dim: tui.Style { foreground: ink(2), dim: true }, code: tui.Style { foreground: ink(3) }, link: tui.Style { foreground: ink(4) }, border: tui.Style { foreground: ink(5) }, quote_bars: given.bars, tones: plain(), has_copy: true }
+        for width in given.widths {
+            let whole = cellkit.Body { width }
+            cellkit.markdown(mut whole, given.text, look)
+            let fresh = copies_of(whole.rows, width)
+            out.push("width $width\n$fresh")
+            // As the text grows it comes to the same.
+            let b = cellkit.Body { width }
+            let end: u64 = 0
+            while end < given.text.len() {
+                end = grown_to(given.text, end, 23)
+                cellkit.markdown(mut b, given.text[0..end].clone(), look, end < given.text.len())
+            }
+            if copies_of(b.rows, width) != fresh && !given.text.is_empty() { out.push("grown\n${copies_of(b.rows, width)}") }
+        }
+    }
+    out
+}
+
+priv fn plain() -> cellkit.Tones {
+    let s = tui.Style { foreground: ink(1) }
+    cellkit.Tones { keyword: s, string: s, number: s, comment: s, title: s, type_name: s, name: s, meta: s }
+}
+
+priv fn copies_of(r: cellkit.Rows, width: u64) -> str {
+    let out = rows_of(r, width)
+    out.push("[${std.text.join([std.json.encode(text) for text in r.texts(width)], ",")}]\n")
+    for c in r.codes {
+        let copy = if c.copy is .Some(x) { "${c.frame.x + x} ${c.frame.y}" } else { "-" }
+        out.push("${if c.place.width == 0 { "-" } else { "${c.place.x}" }} ${c.place.y} ${c.place.width} ${c.place.height} $copy${if c.is_complete { "" } else { " open" }} ${std.json.encode(c.label)} ${std.json.encode(c.text)}\n")
+    }
+    out
+}
+
+test "the texts that are copied out of Markdown" {
+    provide { std.sys.SystemFs } { check_answers("blocktexts", block_texts(cases_of("blocktexts")?)?)? }
+}

@@ -1,0 +1,30 @@
+# what chord draws
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ ⏺ mine did not start: it exited with
+   code 1 before answering initialize.
+   ⎿  The end of its stderr:
+        Error: no such module
+
+╭──────────────────────────────────────╮
+│ › more                               │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-37 #ff6b80
+4:3-38 #ff6b80
+5:3-4 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

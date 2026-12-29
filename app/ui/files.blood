@@ -1,0 +1,116 @@
+/// The list of files under `@` in the window, and of agents under `@@`: docs/design/CHD-685.md, part A, and CHD-694.md, B6.
+namespace chord.ui
+
+const SEARCHING: str = "searching…"
+const NO_AGENTS: str = "No agents to mention"
+const NO_AGENT: str = "No matching agents"
+
+/// The numbers of the list's walks are the prompts' searches' too, for the thread that does both: this bit parts them.
+const LIST: u64 = 0x8000_0000_0000_0000
+
+/// Looks at the draft again, after all that may have changed it or what hides its list: for the images in it too.
+fn Window.look_for_files(mut w: Window, now: chord.session.Now) {
+    w.look_at_draft()
+    w.look_for_teams()
+    let is_hidden = w.is_bash || w.search.is_some() || w.is_splash || w.is_help || w.has_notice() || w.picker.is_some() || w.earlier.is_some() || w.teams.picker.is_some() || w.is_under_request() || (w.app.sessions[w.here()].phase is .Closing | .Closed)
+    let acts: Vec<chord.finding.Act> = []
+    w.files.know(w.told_from_here(), now.ms, mut acts)
+    w.files.look(w.draft.text(), w.draft.caret(), !is_hidden, now.ms, mut acts)
+    w.ask_finder(acts)
+}
+
+fn Window.put_files_away(mut w: Window, now: chord.session.Now) {
+    let acts: Vec<chord.finding.Act> = []
+    w.files.put_away(now.ms, mut acts)
+    w.ask_finder(acts)
+}
+
+fn Window.renew_files(mut w: Window) {
+    let acts: Vec<chord.finding.Act> = []
+    w.files.renew(mut acts)
+    w.ask_finder(acts)
+}
+
+/// Whom the agent in front can tell something, each name once: the first of those that have it is meant.
+priv fn Window.told_from_here(w: Window) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in w.app.teller.roster.recipients(w.key) { if !out.contains(each.name) { out.push(each.name.clone()) } }
+    out
+}
+
+/// How the name at `i` looks where it is not the lit one: an agent's in its colour, and all else dim.
+fn Window.name_look(w: Window, i: u64, look: Look) -> tui.Style {
+    if !w.files.is_agents() { return look.dim }
+    let name = w.files.found[i]
+    if name == "main" { look.dim } else { look.agent(tint_of(w.tints(), name)) }
+}
+
+priv fn Window.ask_finder(mut w: Window, acts: Vec<chord.finding.Act>) {
+    for act in acts {
+        w.app.finds.push(match act {
+            .Name { number, query } => {
+                let s = cellkit.fuzzy.Search.new(query)
+                s.look(w.files.agents, 0, w.files.agents.len())
+                let found: Vec<str> = [w.files.agents[i].clone() for i in s.best(w.files.agents.len())]
+                let _ = w.files.matched(number, found, false)
+                continue
+            },
+            .Walk { list } => .List { id: LIST + list, cwd: w.app.sessions[w.here()].spec.cwd.clone() },
+            .Match { list, number, query } => .Match { id: LIST + list, number, query: query.clone() },
+            .Forget { list } => .Forget { id: LIST + list },
+        })
+    }
+}
+
+/// Takes what the finder says of the list.
+fn Window.hear_finder(mut w: Window, told: chord.host.FromIo, now: chord.session.Now) {
+    let acts: Vec<chord.finding.Act> = []
+    match told {
+        .Listed { id, files } => if id >= LIST { w.files.listed(id - LIST, files, now.ms, mut acts) },
+        .NotListed { id } => if id >= LIST { w.files.not_listed(id - LIST) },
+        .Matched { number, files, .. } => {
+            let has_rows = w.is_finding()
+            let took = w.files.matched(number, files, has_rows)
+            w.take_file(took, now)
+        },
+        _ => {},
+    }
+    w.ask_finder(acts)
+}
+
+/// Whether the list is over the prompt and has its keys, drawn or while its first search goes on.
+fn Window.is_finding(w: Window) -> bool { w.files_room > 0 && w.files.is_there() }
+
+/// Enter or Tab on it; whether that was the list's.
+fn Window.accepts_file(mut w: Window, is_enter: bool, now: chord.session.Now) -> bool {
+    if !w.is_finding() { return false }
+    let took = w.files.accept(is_enter)
+    if took is .Nothing { return false }
+    w.take_file(took, now)
+    true
+}
+
+priv fn Window.take_file(mut w: Window, took: chord.finding.Took, now: chord.session.Now) {
+    match took {
+        .Put { text, caret } => {
+            w.set_draft(chord.json.plain(text))
+            w.draft.place(caret)
+        },
+        .Send => w.submit(now),
+        .Nothing | .Later => {},
+    }
+}
+
+/// Gives the list its rows, for the next key or for a frame.
+fn Window.fit_files(mut w: Window) {
+    w.files_room = if w.cols == 0 { 0 } else { w.list_room() }
+    if w.files_room == 0 { w.files.give_up() }
+    let note = if w.files.is_agents() { if w.files.agents.is_empty() { NO_AGENTS } else if w.files.found.is_empty() { NO_AGENT } else { "" } } else if w.files.is_slow { SEARCHING } else { "" }
+    w.hits.fit(if w.files.is_there() { w.files.found.len() } else { 0 }, w.files.lit, w.files.version, w.files_room, if w.files.is_there() { note } else { "" })
+}
+
+/// The rows from the top of the window that its rule and rows take; none where nothing of it is drawn.
+fn Window.files_rows(w: Window) -> Option<(u64, u64)> {
+    let height = w.hits.height()
+    if height == 0 || !w.is_finding() { .None } else { .Some((w.above.saturating_sub(height + 1), height + 1)) }
+}

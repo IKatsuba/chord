@@ -1,0 +1,100 @@
+case 1
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"editorMode\": \"vim\",\n  \"theme\": \"dark-ansi\",\n  \"mouse\": false\n}\n"
+case 2
+not saved: "FileSystemException: Cannot open file, path = '/root/config/chord/settings.json' (OS Error: Too many levels of symbolic links, errno = 62)"
+/root/config/chord folder 755
+/root/config/chord/settings.json link
+case 3
+not saved: "its agents.\"\\udb40\\udc01\" is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"agents\":{\"ó \":1}}"
+case 4
+not saved: "it holds what JSON cannot be written with"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"a\":1e400}"
+case 5
+not saved: "FileSystemException: Cannot open file, path = '/root/config/chord/settings.json' (OS Error: Not a directory, errno = 20)"
+/root/config/chord 600 "no folder"
+case 6
+not saved: "No setting \"my.agent\".__proto__"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{ \"agents\": {\"codex\":{\"model\":\"m\"}} }"
+case 7
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"editorMode\": \"vim\",\n  \"theme\": \"light-daltonized\",\n  \"mouse\": false\n}\n"
+case 8
+not saved: "PathAccessException: Cannot open file, path = '/root/config/chord/settings.json' (OS Error: Permission denied, errno = 13)"
+/root/config/chord folder 755
+/root/config/chord/settings.json 0 "{ \"mouse\": true }"
+case 9
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"editorMode\": \"vim\",\n  \"theme\": \"auto\",\n  \"mouse\": false\n}\n"
+case 10
+not saved: "its agents.named is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{ \"agents\": {\"named\":  null} }"
+case 11
+not saved: "it is not valid JSON"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "fake"
+case 12
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"theme\": \"\\u0000Ã©ð\",\n  \"x\": 1\n}\n"
+case 13
+not saved: "its agents.\"\\ud82f\\udca0\" is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"agents\":{\"ð² \":1}}"
+case 14
+not saved: "its agents.\"\\ud834\\udd73\" is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"agents\":{\"ð³\":1}}"
+case 15
+not saved: "FileSystemException: Cannot open file, path = '/root/config/chord/settings.json' (OS Error: Is a directory, errno = 21)"
+/root/config/chord folder 755
+/root/config/chord/settings.json folder 755
+case 16
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"Ã©\": [\n\ttrue]}"
+case 17
+not saved: "it is not valid JSON"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"a\": \"cut"
+case 18
+not saved: "it is not a JSON object"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "[\n\tnull]"
+case 19
+not saved: "PathAccessException: Cannot open file, path = '/root/config/chord/settings.json.N.tmp' (OS Error: Permission denied, errno = 13)"
+/root/config/chord folder 755
+case 20
+not saved: "its agents is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{ \"agents\": \"value\" }"
+case 21
+saved
+case 22
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"theme\": \"\\ud83d\"\n}\n"
+case 23
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"b\": {\n    \"my.agent\": null\n  }\n}\n"
+case 24
+saved
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\n  \"b\": true,\n  \"my.agent\": \"a\\nb\",\n  \"Ã©\": 1\n}\n"
+case 25
+not saved: "its agents.\"𓐯\" is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"agents\":{\"ð¯\":1}}"
+case 26
+not saved: "its agents.\"\\ud804\\udcbd\" is not an object; edit it by hand"
+/root/config/chord folder 755
+/root/config/chord/settings.json 644 "{\"agents\":{\"ð½\":1}}"

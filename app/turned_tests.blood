@@ -1,0 +1,234 @@
+/// A lead or a member of a run with a selection whose agent stays on another model or mode, or does not come up at all: what a client hears of it before it
+/// is closed, and that nobody else hears more than the receipt and the answer. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+priv fn offers_two(model: str, mode: str) -> str {
+    let options = ["{\"value\":\"$each\",\"name\":\"$each\"}" for each in ["opus", "haiku"]]
+    let modes = ["{\"id\":\"$each\",\"name\":\"$each\"}" for each in ["default", "plan"]]
+    "\"modes\":{\"currentModeId\":\"$mode\",\"availableModes\":[${std.text.join(modes, ",")}]},\"configOptions\":[{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"$model\",\"options\":[${std.text.join(options, ",")}]}]"
+}
+
+/// The number of the last request of this kind that an agent was sent.
+priv fn Rig.last_asked(r: Rig, proc: u64, method: str) -> u64 {
+    let out: u64 = 0
+    for each in r.agents { if each.starts_with("$proc {") && each.contains("\"method\":\"$method\"") {
+        let doc = chord.json.read(each[each.find("{") catch { NotFound { .. } => continue }..]) catch { std.json.Bad { .. } => continue }
+        if doc.root().get("id") is .Some(id) { out = id.as_u64() ?? 0 }
+    } }
+    out
+}
+
+/// What the client is told of the agent `id`, each time: its kind of state, and all that chord says of it.
+priv fn told_of(said: str, id: str) -> Vec<str> { [line[(line.find("\"state\":") catch { NotFound { .. } => 0 })..].clone() for line in said.lines() if line.contains("\"subagent_update\"") && line.contains("\"sessionId\":\"$id\"")] }
+
+/// A client whose main has chosen this for the lead or the tester of docs; the agent of that role is on its way: its key, its process and its id for the client.
+priv fn awaits_role(is_lead: bool, choice: str) -> (Rig, u64, u64, str) {
+    let r = crew()
+    let _ = r.crew_opens(1, "a")
+    let role = if is_lead { "\"lead\":$choice" } else { "\"members\":{\"tester\":$choice}" }
+    let _ = r.s.entries[0].app.chosen_run(7, "{\"reason\":\"Why.\",$role}", [found("docs", team_of(["tester"]))])
+    r.s.due(NOW)
+    if !is_lead {
+        r.crew_up(r.s.entries[0].app.procs[1], "l")
+        let lead = r.s.entries[0].app.key_named("docs")
+        let _ = r.s.entries[0].app.opens_member(lead, "tester")
+        let _ = r.s.entries[0].app.saw("{}", .Missing)
+        r.s.due(NOW)
+    }
+    let at = if is_lead { 1u64 } else { 2 }
+    let key = r.s.entries[0].app.key_named(if is_lead { "docs" } else { "tester" })
+    let proc = r.s.entries[0].app.procs[at]
+    let id = "a/${r.s.entries[0].app.id_at(at)}"
+    (move r, key, proc, id)
+}
+
+test "turned away: the client hears why a chosen lead or member did not come up and what it is on, and then that it is closed, once each" {
+    for is_lead in [true, false] {
+        for (choice, call, body, why) in [
+            ("{\"model\":\"haiku\"}", "session/set_config_option", "\"result\":{${offers_two("opus", "default")}}", "Bad state: Could not start on haiku, selected for team docs: the agent is in opus"),
+            ("{\"mode\":\"plan\"}", "session/set_mode", "\"error\":{\"code\":-1,\"message\":\"no\"}", "Bad state: Could not start in plan mode, selected for team docs: no"),
+            ("{\"model\":\"haiku\"}", "session/new", "\"error\":{\"code\":-1,\"message\":\"no\"}", "it refused session/new: no"),
+        ] {
+            let (r, key, proc, id) = awaits_role(is_lead, choice)
+            assert key != 0 && told_of(r.heard(), id).len() == 1
+            r.s.take([.Lines { proc, lines: [OVER_HTTP] }], NOW)
+            if call != "session/new" { r.s.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }], NOW) }
+            let _ = r.heard()
+            let ask = r.last_asked(proc, call)
+            let was = r.s.entries[0].app.sessions[0].transcript.entries.len()
+            let said = r.agent(proc, "\"id\":$ask,$body")
+            // The agent has no session here, so that it cannot start is known once it is gone.
+            if call == "session/new" { assert told_of(said, id).is_empty() }
+            let gone = r.ends(proc)
+            let all = told_of("$said$gone", id)
+            let on: str = if call == "session/new" { "\"model\":\"haiku\"" } else { "\"model\":\"opus\",\"mode\":\"default\"" }
+            let head = "\"chord/agent\":{\"runtime\":\"codex\",$on,\"team\":\"docs\",\"failed\":${chord.json.encoded(why)}"
+            assert all.len() == 2
+            assert all[0].contains("\"state\":{\"state\":\"idle\"},\"capabilities\":{\"cancel\":{}},\"_meta\":{$head}}")
+            assert all[1].contains("\"state\":{\"state\":\"idle\"},\"_meta\":{$head,\"closed\":true}}") && !all[1].contains("capabilities")
+            // Neither the list nor main or its lead has more of it.
+            assert r.s.entries[0].app.key_named(if is_lead { "docs" } else { "tester" }) == 0
+            assert !"$said$gone".contains("did not start") && r.s.entries[0].app.sessions[0].transcript.entries.len() == was
+            assert r.s.entries[0].app.parted.is_empty()
+        }
+    }
+}
+
+test "turned away: without a selection the client hears of it as soon, once, whether its process ends or it is closed ahead of that" {
+    for is_closed in [true, false] {
+        let r = crew()
+        let launch = r.crew_opens(1, "a")
+        let _ = r.crew_calls(1, launch, opens_agent("codex", "ann", "haiku"))
+        let id = "a/${r.s.entries[0].app.id_at(1)}"
+        let proc = r.s.entries[0].app.procs[1]
+        r.s.take([.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }], NOW)
+        let _ = r.heard()
+        let ask = r.last_asked(proc, "session/set_config_option")
+        let said = told_of(r.agent(proc, "\"id\":$ask,\"result\":{${offers_two("opus", "default")}}"), id)
+        assert said.len() == 1 && said[0].contains("\"model\":\"opus\"") && said[0].contains("\"failed\":\"Bad state: Could not start on haiku")
+        if is_closed {
+            let _ = r.crew_calls(2, launch, .CloseAgent { to: "ann" })
+            let last = told_of(r.heard(), id)
+            assert last.len() == 1 && last[0].contains("\"failed\":\"Bad state: Could not start on haiku") && last[0].contains("\"closed\":true")
+        }
+        assert told_of(r.ends(proc), id).is_empty()
+    }
+}
+
+/// What chord told the agent at `i` of others.
+priv fn App.told_by_chord(a: App, i: u64) -> Vec<str> { [prompt.text.clone() for each in a.sessions[i].transcript.entries if each.body is .User { prompt } && prompt.text.contains("did not start")] }
+
+test "turned away: whoever opened an agent hears once and at once that it stayed on another model, without the program chord brought, also where it is closed next; a message reaches it no more" {
+    for then in ["ends", "is closed", "is sent to"] {
+        let a = resting()
+        let _ = a.calls(3, opens_agent("codex", "ann", "haiku"))
+        let key = a.key_named("ann")
+        let proc = a.proc_at(key)
+        a.sessions[1].spec.pinned = "codex-acp@1"
+        a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }, AT)
+        assert a.told_by_chord(0).is_empty()
+        a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{${offers_two("opus", "default")}}}"] }, AT)
+        let line = "ann (codex) did not start: Bad state: Could not start on haiku, asked by open_agent: the agent is in opus. It takes no messages; open_agent starts another."
+        assert a.told_by_chord(0) == [line.clone()] && a.owners[1].early.is_empty()
+        if then == "is closed" { assert !a.calls(4, .CloseAgent { to: "ann" }).contains("error") && a.key_named("ann") == 0 }
+        if then == "is sent to" { assert a.calls(4, .SendMessage { to: .Some("ann"), text: "and" }) == "4 {\"error\":\"ann is closing; nothing reaches it\"}" }
+        a.went(proc)
+        assert a.told_by_chord(0) == [line.clone()]
+    }
+}
+
+test "turned away: an agent that never had a session is told of with the program chord brought, once it is gone" {
+    let a = resting()
+    let _ = a.calls(3, opens_agent("codex", "ann", "haiku"))
+    let proc = a.proc_at(a.key_named("ann"))
+    a.sessions[1].spec.pinned = "codex-acp@1"
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":\"no\"}}"] }, AT)
+    assert a.told_by_chord(0).is_empty()
+    a.went(proc)
+    let said = a.told_by_chord(0)
+    assert said.len() == 1 && said[0].starts_with("ann (codex) did not start: it refused session/new: no. ") && said[0].contains("codex-acp@1")
+}
+
+test "turned away: of an agent that cannot be ended either its process is named, and not the program chord brought" {
+    let a = resting()
+    let _ = a.calls(3, opens_agent("codex", "ann", "haiku"))
+    let proc = a.proc_at(a.key_named("ann"))
+    a.sessions[1].spec.pinned = "codex-acp@1"
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":\"no\"}}"] }, AT)
+    a.heard(.Stuck { proc, why: "", words: chord.host.Words {}, pid: 77 }, AT)
+    let said = a.told_by_chord(0)
+    assert said.len() == 1 && said[0].starts_with("ann (codex) did not start: Agent process 77 did not exit after SIGKILL.") && !said[0].contains("codex-acp@1")
+}
+
+test "turned away: a lead whose launch fell is closed as soon as it stays on another model, and nobody is told" {
+    let a = resting()
+    let _ = a.asks_run(3, "docs", [found("docs", team_of(["tester"], "", "", "haiku"))])
+    let proc = a.proc_at(a.key_named("docs"))
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }, AT)
+    a.went(1)
+    assert a.key_named("docs") != 0
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{${offers_two("opus", "default")}}}"] }, AT)
+    assert a.key_named("docs") == 0 && a.procs.contains(proc) && a.told_by_chord(0).is_empty()
+}
+
+/// A task, `ann` or the lead of docs, asked for on haiku with little effort, stays on opus with much, and its process is there still: what the call is answered by then.
+priv fn App.stays_with_effort(mut a: App, name: str) -> str {
+    let _ = match name {
+        "docs" => a.asks_run(3, "docs", [found("docs", team_of([], "low", "", "haiku"))]),
+        "ann" => a.calls(3, opens_agent("codex", "ann", "haiku", "low")),
+        _ => a.calls(3, spawns("Fix it", name, "haiku", "low")),
+    }
+    let proc = a.made
+    let on = "\"configOptions\":[{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"opus\",\"options\":[{\"value\":\"opus\",\"name\":\"opus\"},{\"value\":\"haiku\",\"name\":\"haiku\"}]},{\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"type\":\"select\",\"currentValue\":\"high\",\"options\":[{\"value\":\"low\",\"name\":\"low\"},{\"value\":\"high\",\"name\":\"high\"}]}]"
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",$on}}"] }, AT)
+    assert a.served_now() == ""
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{$on}}"] }, AT)
+    a.served_now()
+}
+
+test "turned away: the call that asked for an effort too is answered at once with the one the agent is on, and once, whatever comes next" {
+    for name in ["docs", "ann", "Fix"] {
+        for then in ["ends", "is closed"] {
+            let a = resting()
+            let said = a.stays_with_effort(name)
+            let proc = a.made
+            assert said.contains("\"name\":\"$name\"") && said.contains("\"effort\":\"high\"") && !said.contains("error") && a.procs.contains(proc) && a.pending.is_empty()
+            // A task has no key to be closed by.
+            if then == "is closed" && name != "Fix" { a.close_beside(a.key_named(name), AT) }
+            a.went(proc)
+            assert a.served_now() == ""
+        }
+    }
+}
+
+test "turned away: one whose fresh session stays on another model is cleared no more, and its call hears why at once, with what was not delivered" {
+    let a = resting()
+    let _ = a.calls(3, opens_agent("codex", "ann", "haiku"))
+    let key = a.key_named("ann")
+    let first = a.proc_at(key)
+    a.heard(.Lines { proc: first, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("haiku", "default")}}}"] }, AT)
+    assert a.calls(4, .ClearAgent { to: "ann" }) == "" && a.is_clearing(key)
+    let _ = a.calls(5, .SendMessage { to: .Some("ann"), text: "later" })
+    let proc = a.proc_at(key)
+    assert proc != first
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"y\",${offers_two("opus", "default")}}}"] }, AT)
+    a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{${offers_two("opus", "default")}}}"] }, AT)
+    let said = a.served_now()
+    assert said.contains("Could not clear ann: Bad state: Could not start on haiku, asked by open_agent: the agent is in opus") && said.contains("from main")
+    assert a.procs.contains(proc) && !a.is_clearing(key) && a.told_by_chord(0).is_empty()
+    // It may be cleared again before that process is gone.
+    assert a.calls(6, .ClearAgent { to: "ann" }) == "" && a.is_clearing(key)
+    a.went(proc)
+    assert a.served_now() == ""
+}
+
+test "turned away: one whose agent goes while it is asked for the model is let go of like any other: a chosen one at once with its run, another once it is closed" {
+    for is_lead in [true, false] {
+        let (r, _, proc, id) = awaits_role(is_lead, "{\"model\":\"haiku\"}")
+        r.s.take([.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }], NOW)
+        let _ = r.heard()
+        assert r.last_asked(proc, "session/set_config_option") != 0 && r.s.entries[0].app.chosen.len() == 1
+        let told = told_of(r.ends(proc), id)
+        assert told.len() == 2 && told[0].contains("Could not start on haiku, selected for team docs: The agent exited") && told[1].contains("\"closed\":true")
+        r.s.due(NOW)
+        // The lead of a member's run is there still.
+        assert r.s.entries[0].app.sessions.len() == (if is_lead { 1 } else { 2 })
+        if !is_lead {
+            let lead = r.s.entries[0].app.procs[1]
+            let key = r.s.entries[0].app.key_named("docs")
+            r.s.entries[0].app.close_beside(key, NOW)
+            let _ = r.ends(lead)
+            r.s.due(NOW)
+        }
+        assert r.s.entries[0].app.sessions.len() == 1 && r.s.entries[0].app.chosen.is_empty()
+    }
+    let a = resting()
+    let _ = a.calls(3, opens_agent("codex", "ann", "haiku"))
+    let proc = a.made
+    a.heard(.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\",${offers_two("opus", "default")}}}"] }, AT)
+    a.went(proc)
+    assert a.sessions.len() == 2 && a.sessions[1].phase is .Failed { .. } && a.told_by_chord(0).len() == 1
+    let _ = a.calls(4, .CloseAgent { to: "ann" })
+    a.due(at(9000))
+    assert a.sessions.len() == 1
+}

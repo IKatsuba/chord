@@ -1,0 +1,87 @@
+namespace chord.ui
+
+test "watched: a stale x cannot stop the other owner's m1 before that row has been drawn" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = crew(["ann"], cols, rows)?
+        let mine = h.starts_log(1, "parent")
+        let hers = h.starts_log(2, "child")
+        h.reads("$DOWN$DOWN$DOWN\r")
+        assert h.shows("❯ parent")
+        for i in 0..2u64 { assert h.w.running[i].at.id == "m1" }
+        let _ = h.w.hear([.Unwatched { proc: mine, end: .Some(.Exited { code: 0 }), rest: chord.monitors.Event {} }], h.now())
+        h.w.settle(h.now())
+        assert h.w.running.len() == 1 && h.w.running[0].at.key == 2
+        let cues = cellkit.Cues {}
+        let _ = h.w.event(.Key { code: 120, mods: 0, kind: terminal.KEY_PRESS, key: 120 }, "", h.now(), mut cues)
+        h.sends()
+        assert h.unwatched.is_empty()
+        h.frame()
+        assert h.shows("❯ child")
+        h.reads("x")
+        assert h.unwatched == [hers]
+    }
+}
+
+test "watched: an ended detail keeps the final batch through resize and stops no namesake" {
+    let h = crew(["ann"], 120, 40)?
+    let mine = h.starts_log(1, "same")
+    let hers = h.starts_log(2, "same")
+    h.reads("$DOWN$DOWN$DOWN\r$DOWN\r")
+    assert h.shows("m1, 2 of 2") && h.shows("ann")
+    let batch = chord.monitors.Event {}
+    batch.add(["old"])
+    let _ = h.hears([.Batch { proc: hers, event: batch }])
+    assert h.shows("← old")
+    h.reads("xx")
+    assert h.unwatched == [hers] && h.shows("· ended") && !h.shows("x to stop")
+    let rest = chord.monitors.Event {}
+    rest.add(["漢字 😀 é"])
+    let _ = h.hears([.Unwatched { proc: hers, end: .Some(.Stopped), rest }])
+    h.resized(80, 24)
+    assert h.shows("漢字 😀 é") && h.shows("The person stopped it") && !h.shows("stopping")
+    h.reads("x")
+    assert h.unwatched == [hers]
+    h.reads(ESC)
+    assert h.shows("❯ same")
+    h.reads("x")
+    assert h.unwatched == [hers, mine]
+}
+
+priv fn Hand.starts_log(mut h: Hand, owner: u64, name: str) -> u64 {
+    let a = h.w.app.current(owner) ?? 0
+    assert h.w.app.sessions[a].monitors_held() == 0
+    let _ = h.w.app.want(h.w.app.sessions[a].number, .Monitor { asked: .{ command: "tail -f it", description: name.clone() }, mark: owner }, h.now())
+    let proc = h.w.app.made
+    let _ = h.hears([.Watching { proc }])
+    assert h.w.app.sessions[a].monitors()[0].id == "m1"
+    proc
+}
+
+test "watched: Enter from the front reaches the other owner's direct or nested call after it ends" {
+    for nested in [false, true] {
+        let h = crew(["ann"], 80, 24)?
+        h.reads("go\r")
+        let at = 0u64
+        let served = chord.transcript.Served { tool: "monitor", input: r#"{"command":"tail -f it","description":"the log"}"#, answer: r#"{"id":"m1","description":"the log","timeout_ms":600000}"# }
+        if nested {
+            h.has_worker("a", "Nested work")
+            h.tells_in("a", ASKS)
+            h.w.app.sessions[at].transcript.served_under("a", served)
+        } else {
+            h.tells(ASKS)
+            h.w.app.sessions[at].transcript.served(served)
+        }
+        let mine = h.starts_log(1, "the log")
+        let _ = h.starts_log(2, "the log")
+        h.replies(std.text.join(["line $i\n" for i in 0..60u64], "\n"))
+        h.reads("$DOWN$DOWN$DOWN\r\r")
+        assert h.w.key == 2 && h.shows("m1, 1 of")
+        let _ = h.hears([.Unwatched { proc: mine, end: .Some(.Exited { code: 0 }), rest: chord.monitors.Event {} }])
+        assert h.shows("· ended")
+        h.resized(120, 40)
+        h.reads("\r")
+        assert h.w.background.is_none() && h.w.key == 1 && !h.w.transcript.follows()
+        assert h.screen().lines()[0].contains(if nested { "Nested work" } else { "Monitor(the log)" })
+        assert h.unwatched.is_empty()
+    }
+}

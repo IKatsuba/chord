@@ -1,0 +1,115 @@
+/// `/clear` in the window: what the old agent is told, what comes back into the draft and what the new one hears. Its screens are in
+/// `app/ui/screens/clear`.
+namespace chord.ui
+
+/// The methods the agent was sent, "answer" for an answer; each once.
+priv fn Hand.methods(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        out.push(if doc.root().get("method") is .Some(m) { (m.as_str() ?? "?").clone() } else { "answer" })
+    }
+    std.text.join(out, " ")
+}
+
+/// The new agent is there, in a session of its own.
+fn Hand.opens_next(mut h: Hand, session: str) {
+    h.proc = h.started
+    h.session = session.clone()
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$session\"}}"])
+}
+
+test "clear: /e and /r with Enter clear the session, as /clear does, and /re does not" {
+    for typed in ["/clear", "/e", "/r", "/cl", "/clear all of it"] {
+        for is_apart in [false, true] {
+            let h = hand(80, 24)
+            h.reads("one\r")
+            h.replies("OLD WORDS")
+            h.ends(2)
+            h.pass(1_100)
+            if is_apart { for i in 0..typed.len() { h.reads(typed[i..i + 1]) } } else { h.reads(typed) }
+            h.reads("\r")
+            assert "$typed: ${h.started} ${h.shows("OLD WORDS")} ${h.draft()}" == "$typed: 2 false "
+            assert h.w.history.prompts[h.w.history.prompts.len() - 1] == (if typed == "/clear all of it" { typed } else { "/clear" })
+        }
+    }
+    let h = hand(80, 24)
+    h.reads("/re\r")
+    assert h.started == 1
+}
+
+test "clear: in a turn the agent is told to stop, its request answered with a no, and the queue comes back ahead of the draft" {
+    let h = hand(80, 24)
+    h.reads("one\r")
+    h.reads("two\r")
+    h.reads("three\r")
+    h.reads("!sleep 9\r")
+    let _ = h.methods()
+    h.reads("four\u{1b}[D/")
+    // What is typed at a request goes nowhere, so the palette is the way to it there; here there is none yet.
+    h.reads("$CTRL_C/clear\r")
+    assert h.methods() == "session/cancel initialize" && h.draft() == "two\nthree" && h.stopped == [2] && h.started == 3
+    h.pass(4_900)
+    assert h.stopped == [2]
+    h.pass(200)
+    assert h.stopped == [2, 1]
+    // None of it was sent, and nothing of the shell's is told to the new one.
+    h.opens_next("t")
+    let _ = h.methods()
+    h.reads("\r")
+    assert h.prompts() == ["two\nthree"]
+}
+
+test "clear: over a request the letters go nowhere and Enter answers it" {
+    let h = busy_with("")
+    h.asks(7, "Run", YES_NO)
+    h.pass(1_000)
+    h.reads("/clear")
+    // The first is the command's own.
+    h.reads("\r")
+    assert h.answers() == "" && h.started == 1
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "7 \"y\"" && h.started == 1
+}
+
+test "clear: in the splash it starts another agent, and the splash stays till that one is there" {
+    let h = opening(80, 24)
+    h.w.open_splash()
+    h.reads("/clear\r")
+    assert h.started == 2 && h.w.is_splash
+    h.opens_next("t")
+    assert !h.w.is_splash
+}
+
+test "clear: twice at once starts two, and only the last is heard" {
+    let h = hand(80, 24)
+    h.reads("/clear\r/clear\r")
+    assert h.started == 3 && h.w.app.sessions[0].number == 3 && h.stopped.contains(2)
+    h.proc = 2
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"error":{"code":1,"message":"NO"}}"#])
+    assert !h.shows("NO") && h.shows("Starting fake")
+    h.opens_next("t")
+    h.reads("say\r")
+    assert h.prompts() == ["say"] && !h.shows("Starting fake")
+}
+
+test "clear: after an agent that did not start or has ended there is a new one" {
+    for is_refused in [false, true] {
+        let h = opening(80, 24)
+        if is_refused { let _ = h.hears([.Refused { proc: 1, why: "no such file" }]) } else {
+            let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+        }
+        assert h.shows("fake did not start")
+        h.reads("/clear\r")
+        assert h.started == 2 && !h.shows("fake did not start") && h.shows("Starting fake") && h.w.app.sessions.len() == 1
+    }
+}
+
+test "clear: of the palette puts a draft back as typing does, so that ! before it is a command again" {
+    let h = hand(80, 24)
+    h.reads("!!ls")
+    assert h.w.is_bash && h.w.draft.text() == "!ls"
+    h.reads("\u{10}/clear\r")
+    assert h.started == 2 && h.w.is_bash && h.w.draft.text() == "ls"
+}

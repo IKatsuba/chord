@@ -1,0 +1,102 @@
+/// The person's settings file with one key changed, written beside it and then put in its place: a crash leaves no half of one.
+namespace chord.host
+
+/// Reads the whole file again, changes the one key and writes all of it; why not, in the words a refusal ends with, where it does not.
+/// `file` is none without a home. Removing what is not there writes nothing. Only the person's own file is for this, never a project's.
+pub fn save_setting(file: Option<str>, path: Vec<str>, change: chord.settings.Change) -> Option<str> needs { Disk, std.sys.Clock, std.sys.Process } {
+    let .Some(at) = file else { return .Some(chord.settings.NO_HOME.clone()) }
+    if !chord.settings.can_be_path(path) { return .Some("No setting ${chord.settings.shown_keys(path)}") }
+    try { saved(at, path, change)? } catch {
+        NotKept { why, .. } => return .Some(why.clone()),
+        chord.settings.Refused { why } => return .Some(why.clone()),
+    }
+    .None
+}
+
+/// What the settings files hold now; `user` is none without a home.
+fn settings_now(user: Option<str>, project: str) -> Vec<chord.settings.Source> needs { Disk } {
+    let out: Vec<chord.settings.Source> = []
+    if user is .Some(file) { out.push(chord.settings.Source { file: file.clone(), user: true, found: found_now(file) }) }
+    out.push(chord.settings.Source { file: project.clone(), user: false, found: found_now(project) })
+    out
+}
+
+priv fn found_now(file: str) -> chord.settings.Found needs { Disk } {
+    let held = whole_text(file) catch { NotKept { why, .. } => return .Unreadable { why: why.clone() } }
+    if held is .Some(text) { .Text { text: text.clone() } } else { .Missing }
+}
+
+priv fn saved(file: str, path: Vec<str>, change: chord.settings.Change) needs { Disk, std.sys.Clock, std.sys.Process } fails { NotKept, chord.settings.Refused } {
+    let held = whole_text(file)?
+    if chord.settings.edited(held, path, change)? is .Some(text) {
+        let (target, rights) = place_of(file)?
+        put_in_place(target, text, rights)?
+    }
+}
+
+/// The file the settings are in and its rights, both to be kept; none where a new one is made. The owner's mend of what the Dart
+/// app loses (CHD-780): a link stays, and what it leads to gets the text. A link to nowhere is not taken for no file, and what a
+/// link leads to is not replaced where it cannot be written. Without a link it is, as in the Dart app.
+priv fn place_of(file: str) -> (str, Option<u32>) needs { Disk } fails { NotKept } {
+    let led = Disk.led_to(file) catch { std.os.Errno { code } => fail not_kept("Cannot open file", file, code) }
+    let is_link = led.is_some()
+    let target = led ?? file.clone()
+    let rights = try { Option.Some(Disk.rights(target, is_link)?) } catch { std.os.Errno { code } => if code == std.os.ENOENT && !is_link { .None } else { fail not_kept("Cannot open file", target, code) } }
+    (target, rights)
+}
+
+priv fn whole_text(file: str) -> Option<str> needs { Disk } fails { NotKept } { whole(file)?.map({ move bytes => chord.json.text_of(bytes) }) }
+
+/// What the file holds; none where it is not there.
+fn whole(file: str) -> Option<Vec<u8>> needs { Disk } fails { NotKept } {
+    let fd = Disk.open_start(file) catch { std.os.Errno { code } => if code == std.os.ENOENT { return .None } else { fail not_kept("Cannot open file", file, code) } }
+    let all = std.bytes.Bytes.new()
+    let piece: Vec<u8> = [0u8 for _ in 0..0x10000]
+    let read = try {
+        loop {
+            let n = Disk.take(fd, mut piece)?
+            if n == 0 { break }
+            all.push_bytes(piece[..n])
+        }
+    }
+    // It was only read: nothing can be lost here.
+    let _ = (try Disk.shut(fd)).is_ok()
+    // Dart looks what it is as it opens it, and opens no folder.
+    if read is .Err(e) { fail not_kept(if e.code == std.os.EISDIR { "Cannot open file" } else { "read failed" }, file, e.code) }
+    .Some(std.bytes.Bytes.into_vec(move all))
+}
+
+/// Puts a text at `target`, whole or not at all. Its rights are those of a new file where none are given.
+fn put_in_place(target: str, text: str, rights: Option<u32>) needs { Disk, std.sys.Clock, std.sys.Process } fails { NotKept } {
+    make_above(target)?
+    let beside = "$target.${std.sys.Clock.wall().ns / 1000}.${std.sys.Process.pid()}.tmp"
+    // Its rights would not count for a file that is there already, so one that keeps its own is made anew or not at all. Otherwise the
+    // mask takes from them and adds none: nobody can open it meanwhile who could not open the one it replaces.
+    let fd = try { if rights is .Some(own) { Disk.open_own(beside, own)? } else { Disk.open_new(beside, 0o666)? } } catch { std.os.Errno { code } => fail not_kept("Cannot open file", beside, code) }
+    let done = try put_beside(fd, beside, target, text, rights)
+    if done is .Err(e) {
+        // It may not be there; what is told is why the saving failed.
+        let _ = (try Disk.remove(beside)).is_ok()
+        fail NotKept { why: e.why.clone() }
+    }
+}
+
+priv fn put_beside(fd: i32, beside: str, target: str, text: str, rights: Option<u32>) needs { Disk } fails { NotKept } {
+    let added = try {
+        if rights is .Some(own) { Disk.allow(fd, own) catch { std.os.Errno { code } => fail not_kept("Cannot set the mode", beside, code) } }
+        add_all(fd, beside, text, WRITE_MAX)?
+    }
+    if (try Disk.shut(fd)).is_err() { fail NotKept { why: "FileSystemException: Cannot close file, path = '$beside'" } }
+    added?
+    Disk.rename(beside, target) catch { std.os.Errno { code } => fail not_kept("Cannot rename file to '$target'", beside, code) }
+}
+
+/// Whether the record of dismissed notices has this one. One that cannot be read has none.
+fn has_dismissed(file: str, name: str) -> bool needs { Disk } {
+    let held = try whole_text(file)
+    if held is .Ok(text) { chord.notices.dismissed(text ?? "").contains(name) } else { false }
+}
+
+/// Puts a notice into the record. Where that cannot be read, it is not written either. A link is replaced and the rights are a new
+/// file's, as in the Dart app: the mend is of the settings alone.
+fn dismiss(file: str, name: str) needs { Disk, std.sys.Clock, std.sys.Process } fails { NotKept } { put_in_place(file, chord.notices.with_dismissed(whole_text(file)? ?? "", name), .None)? }

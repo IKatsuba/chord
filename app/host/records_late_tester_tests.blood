@@ -1,0 +1,150 @@
+/// One record, two openings of it, no prompt. A late line may change the
+/// list's label, but must keep its own run and turn. CHD-696 §§18–19.
+namespace chord.host
+
+priv fn late_call(id: str, name: str, confirmed: bool) -> chord.transcript.Served {
+    let agent = chord.selection.Config { agent: "fake" }
+    let role = chord.selection.Role { is_lead: true, name: "lead", saved: agent.clone(), planned: agent.clone() }
+    let r = chord.selection.Receipt { run: id.clone(), name: name.clone(), is_project: true, reason: "For $id", policy: "{}", roles: [role] }
+    if confirmed { let _ = r.confirm(true, "lead", chord.selection.Actual { agent: .Some("fake") }, false) }
+    chord.transcript.Served { tool: "run_team", asked: .Some(id.clone()), input: "{\"team\":\"$name\",\"job\":\"Job $id\",\"selection\":{\"reason\":\"For $id\"}}", answer: "{\"id\":\"$id\",\"name\":\"$name\",\"team\":\"$name\",\"agent\":\"fake\",\"receipt\":${r.json()}}" }
+}
+
+priv fn late_past(text: str) -> chord.record.Past fails { chord.record.OtherVersion } {
+    let r = chord.record.Reading.new()
+    for line in text.lines() { r.line(line)? }
+    r.done()
+}
+
+priv fn late_label(text: str) -> Option<str> {
+    let s = chord.record.Summary {}
+    for line in text.lines() { if s.wants(line) { s.line(line) } }
+    chord.record.Summary.done(move s, "s.jsonl").map({ move item => item.prompt.clone() })
+}
+
+test "late receipts: a clear and resume of the old path can change its promptless label but never the two receipts" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        for batch in [false, true] {
+            let dir = std.r#test.TempDir.with_prefix("chord-receipts-")?
+            let root = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = "$root/s.jsonl"
+            let r = Recorder { folder: root.clone() }
+            let a = chord.app.with_main()
+            let now = chord.app.AT
+            let .Some(old) = a.writer(0, now) else { return assert false }
+            let _ = r.paths.insert(old.session, path.clone())
+            a.heard(.Named { session: old.session, path: path.clone() }, now)
+            a.write(old, late_call("a", "docs", false), now)
+            a.give(0, .Want { want: .NoteClosed { id: "a" } }, now)
+            for each in std.mem.take(mut a.records) { r.obey(each.clone()) }
+            assert (try r.write()).is_ok()
+            let before = std.sys.Fs.read_text(path)?
+            assert late_label(before) == .Some("Team attempt: docs") && late_past(before)?.left().is_empty()
+            a.replace(.None, now)
+            let _ = a.up(a.made, "spare")
+            a.replace(.Some(chord.session.Resume { id: "s", record: .Some(path.clone()) }), now)
+            let next = a.sessions[0].number
+            a.heard(.Recalled { session: next, past: late_past(before)? }, now)
+            let _ = a.says(a.made, [chord.app.FORKING.replace("\"fork\":{}", "\"resume\":{}"), "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"])
+            let .Some(current) = a.writer(0, now) else { return assert false }
+            assert current.session == next && next != old.session
+            a.write(current, late_call("b", "build", false), now)
+            let visible = a.sessions[0].transcript.untied.clone()
+            a.write(old, late_call("a", "docs", true), now)
+            assert a.sessions[0].transcript.untied == visible
+            a.write(current, late_call("b", "build", true), now)
+            for each in std.mem.take(mut a.records) {
+                r.obey(each.clone())
+                if !batch { assert (try r.write()).is_ok() }
+            }
+            assert (try r.write()).is_ok() && r.paths.get(next)? == path
+            let text = std.sys.Fs.read_text(path)?
+            assert text.starts_with(before) && text.ends_with("\n") && !text.contains("\"type\":\"prompt\"")
+            let served = [line.clone() for line in text.lines() if line.starts_with("{\"type\":\"served\"")]
+            let first = chord.session.served_line(old.turn, late_call("a", "docs", false)).trim()
+            let other = chord.session.served_line(current.turn, late_call("b", "build", false)).trim()
+            let late = chord.session.served_line(old.turn, late_call("a", "docs", true)).trim()
+            let last = chord.session.served_line(current.turn, late_call("b", "build", true)).trim()
+            assert served == if batch { [first.clone(), other.clone(), last.clone(), late.clone()] } else { [first.clone(), other.clone(), late.clone(), last.clone()] }
+            assert late_label(text) == .Some(if batch { "Team attempt: docs" } else { "Team attempt: build" })
+            let past = late_past(text)?
+            assert !past.is_partial && past.left().len() == 2
+            assert past.transcript().untied == [late_call("a", "docs", true), late_call("b", "build", true)]
+        }
+    }
+}
+
+/// A closing and a late confirmation of A can arrive in either order. The
+/// new session's writes may move past them, but A's own two lines cannot.
+test "late receipts: every split of the batch preserves a close relative to its own run" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-close-order-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let first = chord.session.served_line("old", late_call("a", "docs", false))
+        let closing = "{\"type\":\"closed\",\"agent\":\"a\"}\n"
+        let late = chord.session.served_line("old", late_call("a", "docs", true))
+        let other = chord.session.served_line("new", late_call("b", "build", false))
+        let last = chord.session.served_line("new", late_call("b", "build", true))
+        let n: u64 = 0
+        for (closed_first, one, two) in [(true, closing.clone(), late.clone()), (false, late, closing)] {
+            let writes: Vec<(u64, str)> = [(1, first.clone()), (2, other.clone()), (1, one.clone()), (2, last.clone()), (1, two.clone())]
+            for split in 0..=writes.len() {
+                let path = "$root/$n.jsonl"
+                std.sys.write_text(path, "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"fake\",\"cwd\":\"/w\",\"at\":1}\n")?
+                let r = Recorder { folder: root.clone() }
+                for session in [1u64, 2] { let _ = r.paths.insert(session, path.clone()) }
+                for i in 0..writes.len() {
+                    if i == split { assert (try r.write()).is_ok() }
+                    r.obey(.Append { session: writes[i].0, text: writes[i].1.clone() })
+                }
+                assert (try r.write()).is_ok()
+                let text = std.sys.Fs.read_text(path)?
+                let lines = [line.clone() for line in text.lines() if !line.starts_with("{\"type\":\"session\"")]
+                assert lines.len() == 5
+                assert lines.filter({ line => !line.contains("\"new\"") }) == [first.trim(), one.trim(), two.trim()]
+                assert lines.filter({ line => line.contains("\"new\"") }) == [other.trim(), last.trim()]
+                let past = late_past(text)?
+                assert !past.is_partial && past.transcript().untied == [late_call("a", "docs", true), late_call("b", "build", true)]
+                let left = [item.name.clone() for item in past.left()]
+                assert left.contains("build") && left.contains("docs") == closed_first && left.len() == if closed_first { 2 } else { 1 }
+                n += 1
+            }
+        }
+        assert n == 12
+    }
+}
+
+test "late receipts: closing main keeps the captured turn in the file alone through the recorder's last flush" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-writer-close-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let a = chord.app.with_main()
+        a.goes(chord.app.MAIN, "first turn")
+        a.ends_turn(1, 2)
+        let now = chord.app.AT
+        let .Some(w) = a.writer(0, now) else { return assert false }
+        a.write(w, late_call("a", "docs", false), now)
+        a.goes(chord.app.MAIN, "second turn")
+        let .Some(next) = a.writer(0, now) else { return assert false }
+        assert w.turn != next.turn
+        a.write(next, late_call("b", "build", true), now)
+        a.close(now)
+        let visible = a.sessions[0].transcript.untied.clone()
+        a.write(w, late_call("a", "docs", true), now)
+        assert a.sessions[0].transcript.untied == visible && visible == [late_call("a", "docs", false), late_call("b", "build", true)]
+        let link = Link.open()
+        for each in std.mem.take(mut a.records) { link.record(each.clone()) }
+        link.record(.Leave)
+        keep_records(link, root) { }
+        Link.close(move link)
+        let files = std.sys.Fs.list(root)?
+        assert files.len() == 1
+        let text = std.sys.Fs.read_text("$root/${files[0].name}")?
+        assert late_past(text)?.transcript().untied == [late_call("a", "docs", true), late_call("b", "build", true)]
+        assert text.ends_with(chord.session.served_line(w.turn, late_call("a", "docs", true)))
+        assert text.contains(chord.session.served_line(next.turn, late_call("b", "build", true)))
+    }
+}

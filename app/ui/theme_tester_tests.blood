@@ -1,0 +1,63 @@
+namespace chord.ui
+
+test "theme: a hidden list returns on Auto while Light still colours the window" {
+    for height in [1u16, 5, 6, 13] {
+        let h = completing()
+        h.w.settings_file = .Some("/config/settings.json")
+        h.reads("/theme\r")
+        h.reads("jj")
+        assert h.shows("❯ 3. Light") && h.w.dressed == "light"
+        h.a.resize(80, height)
+        h.frame()
+        assert h.w.has_themes() && h.w.themes_listed() == 0
+        h.reads("j3\r")
+        assert h.w.has_themes() && h.w.theme == "auto"
+        h.a.resize(120, 40)
+        h.frame()
+        assert h.shows("❯ 1. Auto") && h.w.dressed == "light"
+        h.reads("\r")
+        assert !h.w.has_themes() && h.w.theme == "auto" && h.w.dressed == "dark"
+        assert h.w.keeping.is_empty() && !h.shows("Theme set to")
+    }
+}
+
+test "theme: a request taking a frame clears the highlight but preserves the preview" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = completing(cols, rows)
+        h.reads("go\r")
+        assert h.prompts() == ["go"]
+        h.reads("/theme\r")
+        h.reads("jj")
+        assert h.w.dressed == "light" && h.shows("❯ 3. Light")
+        h.asks(7, "Run")
+        assert !h.w.has_themes() && h.w.dressed == "dark" && h.shows("Run")
+        h.pass(REST_MS)
+        h.ends(2)
+        assert h.w.has_themes() && h.w.dressed == "light" && h.answers().is_empty()
+        h.a.resize(120, 40)
+        h.frame()
+        assert h.shows("❯ 1. Auto") && h.w.dressed == "light"
+        h.reads("j")
+        assert h.shows("❯ 2. Dark") && h.w.dressed == "dark"
+        h.reads(ESC)
+        assert !h.w.has_themes() && h.answers().is_empty()
+    }
+}
+
+test "theme: the palette keeps a multiline draft across preview keys, a paste and escape" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = completing(cols, rows)
+        let text = "界👩‍💻\né"
+        h.pastes(text)
+        h.reads(CTRL_P)
+        h.reads("theme\r")
+        assert h.w.has_themes() && h.draft() == text
+        h.reads("k089\t")
+        h.pastes("7\r")
+        assert h.shows("❯ 1. Auto") && h.w.theme == "auto"
+        h.reads("jjjjjjj")
+        assert h.shows("❯ 7. Light") && h.w.dressed == "light-ansi"
+        h.reads(ESC)
+        assert h.draft() == text && h.w.dressed == "dark" && h.prompts().is_empty()
+    }
+}

@@ -1,0 +1,73 @@
+namespace chord.ui
+
+priv const INJECTED: str = r#"{"jsonrpc":"2.0","id":3,"result":{"outcome":"injected"}}"#
+
+priv fn waiting_for_tab(cols: u64, rows: u64) -> Hand {
+    let h = opening(cols, rows)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.reads("go\rsecond\r")
+    assert h.prompts() == ["go"]
+    h
+}
+
+priv fn Hand.steer_count(h: Hand) -> u64 { h.sent.filter({ line => line.contains("_session/steering") }).len() }
+
+test "a single agent batch puts the injected prompt before the next words in both the record and the window" {
+    let h = waiting_for_tab(120, 40)
+    h.reads("\t")
+    assert h.steer_count() == 1
+    h.w.app.records.clear()
+    h.agent([INJECTED, r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"following"}}}}"#])
+    let written = ""
+    for each in h.w.app.records { if each is .Append { text, .. } { written.push(text) } }
+    assert written.contains("\"into\":\"turn-1\"")
+    assert written.find("second")? < written.find("following")?
+    assert h.screen().find("› second")? < h.screen().find("following")?
+    h.agent([INJECTED])
+    h.ends(2)
+    h.pass(5000)
+    assert h.steer_count() == 1 && h.prompts().is_empty()
+    assert h.screen().split("› second").len() == 2
+}
+
+test "completion takes the first Tab and a refused resume does not cancel the next Tab's steer" {
+    let h = waiting_for_tab(80, 24)
+    h.reads("/resu\t")
+    assert h.draft() == "/resume " && h.steer_count() == 0
+    h.reads("\t")
+    assert h.steer_count() == 1
+    h.reads("\r")
+    assert h.shows("A turn is running.")
+    h.agent([INJECTED])
+    h.ends(2)
+    h.pass(5000)
+    assert h.steer_count() == 1 && h.prompts().is_empty() && h.shows("› second")
+}
+
+test "clear returns the untouched queue only and late speech cannot restore a retired steer" {
+    let h = waiting_for_tab(80, 24)
+    h.reads("third\rfourth\r\t\t")
+    assert h.steer_count() == 1
+    h.reads("/clear\r")
+    assert h.started == 2 && h.draft() == "fourth"
+    h.agent([INJECTED])
+    assert h.steer_count() == 1 && h.draft() == "fourth"
+    assert h.w.history.prompts == ["go", "second", "third", "fourth", "/clear"]
+}
+
+test "resizing across the queue deadline does not restart the refusal clock" {
+    let h = waiting_for_tab(80, 24)
+    h.reads("\t")
+    h.pass(499)
+    assert !h.shows("into the running turn:")
+    h.a.rt.resize(40, 12)
+    h.pass(1)
+    assert h.shows("into the running turn: second")
+    h.agent([r#"{"jsonrpc":"2.0","id":3,"result":{"outcome":"promptRequired"}}"#])
+    assert h.shows("it stays queued")
+    h.a.rt.resize(120, 40)
+    h.pass(2999)
+    assert h.shows(REFUSED)
+    h.pass(1)
+    assert !h.shows(REFUSED) && h.steer_count() == 1
+}

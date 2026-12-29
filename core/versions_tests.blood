@@ -1,0 +1,52 @@
+namespace chord.versions
+
+priv fn why(version: str) -> str {
+    let got = try channel_of(version)
+    match got { .Ok(c) => "on ${c ?? "none"}", .Err(e) => e.why.clone() }
+}
+
+priv fn order(a: str, b: str) -> std.Ordering {
+    let (one, other) = (parsed(a), parsed(b))
+    let .Some(x) = one else { return .Greater }
+    let .Some(y) = other else { return .Greater }
+    compare(x, y)
+}
+
+test "versions: what npm takes for one, and writes" {
+    for (text, want) in [("v1.0.0", "1.0.0"), (" 1.0.0-next.0\t", "1.0.0-next.0"), ("\u{FEFF}1.0.0\n", "1.0.0"), ("1.0.0-next.0+build", "1.0.0-next.0"), ("9007199254740991.0.0", "9007199254740991.0.0")] {
+        assert valid(text) == .Some(want.clone())
+    }
+    for text in ["", "1.0", "vv1.0.0", "=1.0.0", "\u{85}1.0.0", "01.0.0", "1.0.0-next.01", "1.0.0-", "1.0.0-next.0+", "9007199254740992.0.0", "0.0.99999999999999999999", "1.2.3-界.0", "latest"] {
+        assert valid(text).is_none()
+    }
+}
+
+test "versions: 256 UTF-16 units are the most, blanks counted" {
+    let full = "1.0.0-${"a".repeat(250)}"
+    assert valid(full) == .Some(full.clone())
+    assert valid(" $full").is_none() && valid("${full}a").is_none()
+}
+
+test "versions: pre-releases come before their release, and what stands behind + does not order" {
+    let rising = ["1.0.0-1.0", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-next.9007199254740992", "1.0.0-next.9007199254740993", "1.0.0", "1.0.1"]
+    for i in 1..rising.len() { assert order(rising[i - 1], rising[i]) == .Less }
+    assert order("1.0.0+2", "1.0.0+10") == .Equal
+}
+
+test "versions: the channel is the word of a pre-release, and nothing else passes for stable" {
+    assert why("0.67.0") == "on none" && why("v1.0.0+build") == "on none"
+    assert why("1.0.0-next.12") == "on next" && why("2.0.0-release-candidate.0") == "on release-candidate" && why("1.2.3-next.9007199254740990") == "on next"
+    assert why("1.0") == "1.0 is no version"
+    for version in ["1.0.0-next", "1.0.0-next.one", "1.0.0-next.0.1", "1.0.0-1.0", "1.0.0-next.0+build", "v1.0.0-next.0", " 1.0.0-next.0", "1.2.3-next.9007199254740991"] {
+        assert why(version) == "$version is not a release of a channel: a pre-release is written <x.y.z>-<channel>.<n>"
+    }
+    assert why("1.0.0-latest.0") == "latest is no channel name: it would publish over npm's latest"
+    assert why("1.0.0-main.0") == "main is no channel name: main is the stable branch"
+    assert why("1.0.0-Next.0") == "Next is no channel name: a lower-case letter, then lower-case letters, digits and hyphens"
+    assert why("1.0.0-v1.0") == "v1 is no channel name: npm refuses a tag that is a version range"
+}
+
+test "versions: what npm takes for a range" {
+    for name in ["x", "vx", "vvx", "0", "v0", "v1", "vvvv12", "v9007199254740990"] { assert is_range(name) }
+    for name in ["v", "v01", "v1-beta", "x-1", "any", "rc2", "v9007199254740991", "v99999999999999999999"] { assert !is_range(name) }
+}

@@ -1,0 +1,125 @@
+/// `chord upgrade`: `runUpgrade` of the Dart app's `upgrade.dart`. What it knows and says is `chord.upgrade`'s; here are the order of things and
+/// the two ways out of chord, to the registry and to a package manager.
+namespace chord.upgrading
+
+/// Where the versions are read from. Each entry of a program brings its own, and there is none without: `chord.main` npm's registry, and
+/// `fake.main` one on this machine. So nothing can choose at run time.
+pub service Registry {
+    /// One request, for a chord of the version `running`.
+    fn read(running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead }
+}
+
+/// The package managers, on the same terms: `chord.main` starts the person's own, and `fake.main` those of one folder.
+pub service Managers {
+    /// Runs it with chord's stdin, stdout and stderr, and waits for it as long as it takes.
+    fn inherit(argv: Vec<str>, env: chord.host.Environment) fails { Ended }
+    /// Runs it unheard, and answers with the bytes of its stdout.
+    fn capture(argv: Vec<str>, env: chord.host.Environment) -> std.bytes.Bytes fails { Ended }
+}
+
+/// How a manager ended that did not do what it was for.
+pub struct Ended { pub how: chord.upgrade.Ending }
+
+/// The status to leave with. Every line is said as soon as it is known: a manager writes to the same terminal.
+pub fn run(request: chord.upgrade.Request, is_official: bool, say: |chord.cli.Said| -> ()) -> u8 needs { Registry, Managers, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    flow(request, chord.VERSION, own_path(), chord.host.Environment.now(), is_official, say)
+}
+
+/// The file that runs, its links followed, or why it is not known.
+priv fn own_path() -> std.Result<str, str> needs { std.sys.Fs, std.sys.Process } {
+    let own = try std.sys.Process.self_path()
+    let path = match own { .Ok(path) => path.clone(), .Err(e) => return .Err(e.kind.message()) }
+    let whole = try std.sys.Fs.resolve(path)
+    match whole { .Ok(file) => .Ok(chord.json.as_held(file)), .Err(_) => .Err("Cannot resolve symbolic links: ${chord.json.as_held(path)}") }
+}
+
+/// The machine this binary is built for, as the archives of a release name it. The system tells a program of its own kind of processor, and one of x86_64 under
+/// Rosetta, on macOS and in a Linux container alike, that it is x86_64, so what the system says is what the build is.
+fn machine() -> str { machine_of(std.os.target(), std.os.host_arch_raw()) }
+
+fn machine_of(os: std.os.Os, arch: Option<std.os.CpuArch>) -> str { "${if os is .Linux { "linux" } else { "darwin" }}-${if arch is .Some(.X86_64) { "x64" } else { "arm64" }}" }
+
+/// The same for a chord of the version `running` that stands at `own`, or why that is not known.
+pub fn flow(request: chord.upgrade.Request, running: str, own: std.Result<str, str>, env: chord.host.Environment, is_official: bool, say: |chord.cli.Said| -> ()) -> u8 needs { Registry, Managers } {
+    // One that cannot be resolved is no install of Homebrew's; why it cannot is told once a manager is looked for.
+    if own is .Ok(path) { if chord.upgrade.manager_of(path).is_none() && chord.upgrade.is_homebrew(path) { return brewed(request, running, env, say) } }
+    if request.is_list {
+        let read = try Registry.read(running)
+        match read {
+            .Ok(found) => {
+                let list = chord.upgrade.listed(found.versions, running)
+                if !list.is_empty() { say(.Out { text: "$list\n" }) }
+                return 0
+            },
+            .Err(e) => return stopped(e.line, say),
+        }
+    }
+    let to: str = request.to.clone()
+    if !request.is_forced {
+        let read = try Registry.read(running)
+        let need = match read { .Ok(found) => chord.upgrade.need(found, running, to), .Err(e) => return stopped(e.line, say) }
+        match need {
+            .Behind => {},
+            .Nothing { line } => {
+                say(.Err { text: "$line\n" })
+                return 0
+            },
+            .Unknown { line } => return stopped(line, say),
+        }
+    }
+    let is_latest = to == "latest"
+    if request.is_verbose { say(.Out { text: if is_latest { "$TO_LATEST\n" } else { "Upgrading chord to version $to\n" } }) }
+    if is_latest {
+        let read = try Registry.read(running)
+        match read { .Ok(found) => { to = found.latest.clone() }, .Err(e) => return stopped(e.line, say) }
+    }
+    if request.is_verbose { say(.Out { text: "Upgrading chord:\n  - current version: $running\n  - target version: $to\n" }) }
+    let fault = install(own, to, env, is_official, request.is_verbose, say)
+    if fault is .Some(why) { return stopped("${chord.upgrade.failed(running, to)}\n$why", say) }
+    say(.Out { text: "${chord.upgrade.still_running(running)}\n${chord.upgrade.upgraded(running, to)}\n" })
+    0
+}
+
+const TO_LATEST: str = "Upgrading chord to the latest version"
+
+priv fn stopped(line: str, say: |chord.cli.Said| -> ()) -> u8 {
+    say(.Err { text: "$line\n" })
+    1
+}
+
+/// Has the manager that installed chord install this version, or says why that was not done.
+priv fn install(own: std.Result<str, str>, to: str, env: chord.host.Environment, is_official: bool, is_verbose: bool, say: |chord.cli.Said| -> ()) -> Option<str> needs { Managers } {
+    let path = match own { .Ok(path) => path.clone(), .Err(why) => return .Some(why.clone()) }
+    let .Some(manager) = chord.upgrade.manager_of(path) else { return .Some(if is_official { chord.upgrade.released(machine(), to) } else { chord.upgrade.unidentified(path, to, machine()) }) }
+    inherited(chord.upgrade.install_argv(manager, to), env, is_verbose, say)
+}
+
+priv fn inherited(argv: Vec<str>, env: chord.host.Environment, is_verbose: bool, say: |chord.cli.Said| -> ()) -> Option<str> needs { Managers } {
+    if is_verbose { say(.Out { text: "$$ ${std.text.join(argv, " ")}\n" }) }
+    let ran = try Managers.inherit(argv, env)
+    if ran.err() is .Some(e) { .Some(chord.upgrade.install_fault(e.how, argv)) } else { .None }
+}
+
+/// Homebrew upgrades the formula, then says what is installed. Its own version is the one there is, and npm's registry is not asked.
+priv fn brewed(request: chord.upgrade.Request, running: str, env: chord.host.Environment, say: |chord.cli.Said| -> ()) -> u8 needs { Managers } {
+    if request.is_list || request.to != "latest" { return stopped(chord.upgrade.homebrew_only(request.is_list, request.to), say) }
+    if request.is_verbose { say(.Out { text: "$TO_LATEST\n" }) }
+    if inherited(chord.upgrade.homebrew_argv(request.is_forced), env, request.is_verbose, say) is .Some(why) { return stopped("${chord.upgrade.failed(running, "latest")}\n$why", say) }
+    let argv = chord.upgrade.homebrew_list_argv()
+    let ran = try Managers.capture(argv, env)
+    let list = match ran {
+        .Ok(out) => {
+            // Never with its bytes replaced: that could pass for a version.
+            let read = try out.to_str()
+            match read { .Ok(text) => chord.json.as_held(text), .Err(_) => return stopped(chord.upgrade.unobserved(chord.upgrade.NOT_UTF8), say) }
+        },
+        .Err(e) => return stopped(chord.upgrade.unobserved(e.how.line(argv)), say),
+    }
+    match chord.upgrade.installed(list) {
+        .Unsaid { why } => stopped(chord.upgrade.unobserved(why), say),
+        .Is { version } => {
+            if version == running { say(.Err { text: "${chord.upgrade.newest(running)}\n" }) } else { say(.Out { text: "${chord.upgrade.still_running(running)}\n${chord.upgrade.homebrew_upgraded(running, version)}\n" }) }
+            0
+        },
+    }
+}

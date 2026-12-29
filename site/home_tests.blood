@@ -1,0 +1,68 @@
+/// The first page at the widths where it changes.
+namespace site
+
+/// All of the page's rows, as in a window that has room for them.
+priv fn whole(cols: u64) -> Vec<str> {
+    let s = Site.new("/", "/")
+    s.fit(cols, 200)
+    let g = terminal.new_grid(cols, s.page.at)
+    let all = cellkit.Scroll {}
+    all.fit(s.page.at, s.page.at)
+    all.paint(s.page.sheet, mut g, 0, 0)
+    let rows = cellkit.golden(g).split("\n")
+    rows.truncate(s.page.at)
+    rows
+}
+
+priv fn row_of(rows: Vec<str>, words: str) -> u64 {
+    for y in 0..rows.len() { if rows[y].contains(words) { return y } }
+    assert "not on the page" == words
+    0
+}
+
+test "home: the paragraph stands beside the statement from 119 columns" {
+    let wide = whole(119)
+    let y = row_of(wide, "A TERMINAL WINDOW")
+    assert wide[y] == "    A TERMINAL WINDOW${" ".repeat(33)}Claude, Codex, Gemini and Cursor side by side, every action"
+    assert wide[y + 1].starts_with("    FOR CODING AGENTS.${" ".repeat(32)}on a key.")
+    let slim = whole(118)
+    let at = row_of(slim, "A TERMINAL WINDOW")
+    assert slim[at + 2] == "" && slim[at + 3].starts_with("    Claude, Codex, Gemini and Cursor side by side, every action on a key. Hand a job to a team")
+}
+
+test "home: the band goes from edge to edge, a phone's with the first two slogans" {
+    let phone = whole(55)
+    assert phone[row_of(phone, "MANY AGENTS")] == "  MANY AGENTS, ONE WINDOW  ✦  EVERY ACTION HAS A KEY"
+    let wide = whole(205)
+    let row = wide[row_of(wide, "MANY AGENTS")].clone()
+    assert row.contains("OPEN SOURCE  ✦  MANY AGENTS, ONE WINDOW") && cellkit.width.cells(row) >= 200
+}
+
+test "home: the sections stand side by side from 60 columns, their last rows on one line" {
+    let wide = whole(120)
+    let y = row_of(wide, "THE APP")
+    assert wide[y] == "    THE APP${" ".repeat(51)}INSTALL"
+    assert wide[y + 1] == "    ${"─".repeat(54)}    ${"─".repeat(53)}"
+    assert wide[y + 2..y + 6] == ["    Sessions, agents, teams, permissions and plans, in one    Homebrew, npm, or from source.", "    window.", "", "    → PRESS 1${" ".repeat(49)}→ PRESS 2"]
+    let phone = whole(55)
+    let at = row_of(phone, "THE APP")
+    assert phone[at..at + 7] == ["  THE APP", "  ${"─".repeat(50)}", "  Sessions, agents, teams, permissions and plans, in", "  one window.", "", "  → TAP TO OPEN", ""]
+    assert phone[at + 7].contains("▀")
+    assert phone.filter({ row => row == "  → TAP TO OPEN" }).len() == 2 && !phone.any({ row => row.contains("PRESS") }) && whole(59)[row_of(whole(59), "THE APP")] == "  THE APP" && whole(60)[row_of(whole(60), "THE APP")].contains("INSTALL")
+}
+
+test "home: the last row, and taps on a section and the button" {
+    for cols in [55u64, 120] {
+        let rows = whole(cols)
+        let last = rows[rows.len() - 2].clone()
+        assert last.trim().starts_with("MIT  ·  DRAWN BY WTERM") && last.ends_with("?  ALL KEYS") && rows[rows.len() - 1] == ""
+        for (words, x, path) in [("THE APP", 8u64, "/chord"), ("Homebrew", cols - 8, "/install"), (" INSTALL  i", if cols == 55 { 5 } else { 57 }, "/install")] {
+            let s = Site.new("/", "/")
+            s.fit(cols, 200)
+            let y = row_of(rows, words) + NAV_ROWS
+            assert s.point(terminal.MOUSE_PRESS, x, y)
+            let _ = s.point(terminal.MOUSE_RELEASE, x, y)
+            assert s.route.path() == path
+        }
+    }
+}

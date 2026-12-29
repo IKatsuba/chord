@@ -1,0 +1,325 @@
+/// What a subagent says on the screen, before it has a width or a colour, but for the rows of its line in a group.
+namespace chord.words
+
+/// How one ended. The word is there so that a colour is never all that says it.
+pub struct Ending { pub word: str, pub has_failed: bool }
+
+/// A line of a subagent's work: a call it made, or a subagent it started. `is_waiting` for the person's word.
+pub struct WorkLine { pub headline: Headline, pub has_failed: bool = false, pub is_waiting: bool = false, pub is_reviewing: bool = false }
+
+/// What stands below a subagent that is drawn alone.
+pub enum Fold {
+    /// Its latest lines, oldest first, and how many calls came before.
+    Work { lines: Vec<WorkLine>, more: u64 }
+    /// It runs and has done nothing yet.
+    Starting
+    Ended { text: str, has_failed: bool }
+}
+
+/// What stands below one of a group.
+pub enum Below {
+    Call { line: WorkLine }
+    Starting
+    Ended { ending: Ending }
+}
+
+@derive(Copy, Eq)
+pub enum Ink { Bold, Dim, Plain }
+
+/// A piece of a row in a group. chord's own counts are parted from the title, which is the agent's.
+@derive(Eq)
+pub struct Piece { pub text: str, pub ink: Ink, pub is_count: bool = false }
+
+/// `Agent(<title>)`, and of a task the agent it runs on after that, with the model and the effort it was asked for unless it is `is_short`.
+pub fn of_agent(a: chord.transcript.Subagent, is_short: bool = false) -> Headline {
+    let title = chord.json.trimmed(a.title ?? "")
+    let note = ""
+    if a.task is .Some(task) {
+        note = " · ${task.agent}"
+        if !is_short { for each in [task.model.clone() ?? "", task.effort.clone() ?? ""] { if !each.is_empty() { note.push(" · $each") } } }
+    }
+    Headline { name: "Agent", arg: if title.is_empty() { .None } else { .Some(move title) }, note }
+}
+
+/// What it was asked to do, if anything says so.
+pub fn task_of(a: chord.transcript.Subagent) -> Option<str> {
+    let task = chord.json.trimmed(a.prompt ?? a.description ?? "")
+    if task.is_empty() { .None } else { .Some(move task) }
+}
+
+/// What the word for its end cannot say, and whether that is an error.
+pub fn end_note(a: chord.transcript.Subagent) -> Option<(str, bool)> {
+    match a.state {
+        .Failed => if a.error is .Some(why) { .Some((why.clone(), true)) } else { .None },
+        .Untracked => .Some(("The agent no longer reports this subagent; it may still be at work.", false)),
+        .Ended => .Some(("The agent did not say how it ended.", false)),
+        _ => .None,
+    }
+}
+
+/// The calls it made, without those that are under review or were waved through, and the subagents it started.
+pub fn tool_uses(a: chord.transcript.Subagent) -> u64 {
+    let n: u64 = 0
+    for each in a.work.entries {
+        match each.body {
+            .Subagent { .. } => { n += 1 },
+            .Tool { call } => { if guardian(call) == .Block { n += 1 } },
+            _ => {},
+        }
+    }
+    n
+}
+
+/// `n` things by their name, `word` for one.
+pub fn counted(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
+
+/// Seconds, then minutes with them, then hours with minutes.
+pub fn elapsed(ms: u64) -> str {
+    let s = ms / 1000
+    if s < 60 { "${s}s" } else if s < 3600 { "${s / 60}m ${s % 60}s" } else { "${s / 3600}h ${s / 60 % 60}m" }
+}
+
+/// The first unit of a time: `41s`, `6m`.
+pub fn briefly(ms: u64) -> str { elapsed(ms).split(" ")[0].clone() }
+
+/// What it did, what a task spent, and how long that took once both ends were timed. How much one did whose record is gone nobody knows.
+priv fn counts_of(a: chord.transcript.Subagent) -> str {
+    let parts: Vec<str> = []
+    if !is_lost(a) { parts.push(counted(tool_uses(a), "tool use")) }
+    if a.task is .Some(task) { if task.spent is .Some(spent) {
+        if spent.tokens is .Some(tokens) { if chord.session.tokens_in(tokens) is .Some(n) { parts.push("${chord.amounts.short(n)} tokens") } }
+        if spent.cost is .Some(cost) { parts.push("${if cost.is_estimated { "~" } else { "" }}${chord.amounts.money(cost)}") }
+    } }
+    if a.started is .Some(from) { if a.ended is .Some(to) { parts.push(elapsed(to.saturating_sub(from))) } }
+    std.text.join(parts, " · ")
+}
+
+/// Whether its work is not known, as its record is gone.
+pub fn is_lost(a: chord.transcript.Subagent) -> bool { if a.task is .Some(task) { task.is_lost } else { false } }
+
+/// Said where the work of such a one would be, so that nothing reads as if it had done nothing.
+pub const LOST: str = "Its work was not kept: the task's record is gone."
+
+/// As a call's while it runs, then as it ended: dim where nothing says that it failed.
+pub fn agent_tone(state: chord.transcript.AgentState) -> Tone {
+    match state {
+        .Running => .Running,
+        .Completed => .Done,
+        .Failed | .Disconnected => .Failed,
+        .Cancelled | .Ended | .Untracked => .Pending,
+    }
+}
+
+pub fn ending(state: chord.transcript.AgentState) -> Option<Ending> {
+    let word = match state {
+        .Running => return .None,
+        .Completed => "Done",
+        .Failed => "Failed",
+        .Cancelled => "Cancelled",
+        .Disconnected => "Disconnected",
+        .Ended => "Ended",
+        .Untracked => "Untracked",
+    }
+    .Some(Ending { word, has_failed: agent_tone(state) == .Failed })
+}
+
+/// The line of an entry of its work, if it is one. `asked` are the calls of its that wait for the person.
+priv fn work_line(body: chord.transcript.Body, asked: Vec<str>) -> Option<WorkLine> {
+    match body {
+        .Tool { call } => match guardian(call) {
+            .Hidden => .None,
+            .Reviewing => .Some(WorkLine { headline: Headline { name: "Guardian reviewing…" }, is_reviewing: true }),
+            .Block => .Some(WorkLine { headline: headline(call).first_line(), has_failed: tone(call, false) == .Failed, is_waiting: asked.contains(call.id) }),
+        },
+        .Subagent { agent } => {
+            let a = agent.view()
+            .Some(WorkLine { headline: of_agent(a), has_failed: agent_tone(a.state) == .Failed })
+        },
+        _ => .None,
+    }
+}
+
+/// A subagent alone: the last three lines of its work while it runs, then how it ended.
+pub fn agent_fold(a: chord.transcript.Subagent, asked: Vec<str>) -> Fold {
+    if ending(a.state) is .Some(end) {
+        let did = counts_of(a)
+        return .Ended { text: if did.is_empty() { end.word.clone() } else { "${end.word} ($did)" }, has_failed: end.has_failed }
+    }
+    let last: Vec<WorkLine> = []
+    let at = a.work.entries.len()
+    while at > 0 && last.len() < KEPT {
+        at -= 1
+        if move work_line(a.work.entries[at].body, asked) is .Some(line) { last.push(move line) }
+    }
+    if last.is_empty() { return .Starting }
+    let more: u64 = 0
+    for i in 0..at {
+        match a.work.entries[i].body {
+            .Subagent { .. } => { more += 1 },
+            .Tool { call } => { if guardian(call) == .Block { more += 1 } },
+            _ => {},
+        }
+    }
+    last.reverse()
+    .Work { lines: move last, more }
+}
+
+/// One of a group: its call that waits for the person, else its last.
+pub fn agent_below(a: chord.transcript.Subagent, asked: Vec<str>) -> Below {
+    if move ending(a.state) is .Some(end) { return .Ended { ending: move end } }
+    if !asked.is_empty() {
+        for each in a.work.entries {
+            // A line is made for the one that waits only: its arguments may be long.
+            let is_it = if each.body is .Tool { call } { asked.contains(call.id) && guardian(call) == .Block } else { false }
+            if is_it { if move work_line(each.body, asked) is .Some(line) { return .Call { line: move line } } }
+        }
+    }
+    let at = a.work.entries.len()
+    while at > 0 {
+        at -= 1
+        if move work_line(a.work.entries[at].body, asked) is .Some(line) { return .Call { line: move line } }
+    }
+    .Starting
+}
+
+/// The first row of a group, and its marker.
+pub fn group_header(states: Vec<chord.transcript.AgentState>) -> (str, Tone) {
+    let n = states.len()
+    if states.contains(.Running) { return ("Running $n agents…", .Running) }
+    let wrong: Vec<str> = []
+    // The worst first.
+    for (state, word) in [(chord.transcript.AgentState.Failed, "failed"), (.Disconnected, "disconnected"), (.Untracked, "untracked"), (.Ended, "ended"), (.Cancelled, "cancelled")] {
+        let of_it: u64 = 0
+        for each in states { if each == state { of_it += 1 } }
+        if of_it > 0 { wrong.push("$of_it $word") }
+    }
+    if wrong.is_empty() { return ("$n agents finished", .Done) }
+    ("$n agents ended · ${std.text.join(wrong, ", ")}", if states.contains(.Failed) || states.contains(.Disconnected) { .Failed } else { .Pending })
+}
+
+/// A subagent's row in a group, `Agent(<title>)` and what it did, in `width` cells as `measure` counts them. Nothing is
+/// cut: it breaks after a ` · ` where it can, else at the title's blanks, and in a word only where that is wider.
+pub fn group_row(a: chord.transcript.Subagent, width: u64, measure: |str| -> u64) -> Vec<Vec<Piece>> {
+    let room = std.num.max(width, 1)
+    let words: Vec<Vec<Piece>> = []
+    if of_agent(a).arg is .Some(title) {
+        let each = closed_up(title).split(" ")
+        for i in 0..each.len() {
+            let word: Vec<Piece> = []
+            if i == 0 {
+                word.push(Piece { text: "Agent", ink: .Bold })
+                word.push(Piece { text: "(", ink: .Plain })
+            }
+            word.push(Piece { text: each[i].clone(), ink: .Plain })
+            if i + 1 == each.len() { word.push(Piece { text: ")", ink: .Plain }) }
+            words.push(move word)
+        }
+    } else { words.push([Piece { text: "Agent", ink: .Bold }]) }
+    let done: Vec<Vec<Piece>> = []
+    let line: Vec<Piece> = []
+    let used: u64 = 0
+    for word in words {
+        let wide = across(word, measure)
+        if line.is_empty() { used = start(mut done, mut line, word, room, measure) } else if used + 1 + wide <= room {
+            add(mut line, " ", .Plain, false)
+            for p in word { add(mut line, p.text, p.ink, p.is_count) }
+            used += 1 + wide
+        } else {
+            done.push(std.mem.replace(mut line, []))
+            used = start(mut done, mut line, word, room, measure)
+        }
+    }
+    let parts: Vec<(str, bool)> = []
+    if a.task.is_some() { for each in closed_up(of_agent(a).note[" · ".len()..]).split(" · ") { parts.push((each.clone(), false)) } }
+    let did = closed_up(counts_of(a))
+    if !did.is_empty() { for each in did.split(" · ") { parts.push((each.clone(), true)) } }
+    for (part, is_count) in parts {
+        let wide = measure(part)
+        if used + 3 + wide <= room {
+            add(mut line, " · $part", .Dim, is_count)
+            used += 3 + wide
+            continue
+        }
+        let text = part.clone()
+        // Where the dot has no room either, it goes with what comes after it.
+        if used + 2 <= room { add(mut line, " ·", .Dim, is_count) } else { text = "· $part" }
+        done.push(std.mem.replace(mut line, []))
+        used = start(mut done, mut line, [Piece { text: move text, ink: .Dim, is_count }], room, measure)
+    }
+    done.push(move line)
+    done
+}
+
+priv fn across(word: Vec<Piece>, measure: |str| -> u64) -> u64 {
+    let n: u64 = 0
+    for p in word { n += measure(p.text) }
+    n
+}
+
+/// Adds to a row, to its last piece where that is alike.
+priv fn add(mut line: Vec<Piece>, text: str, ink: Ink, is_count: bool) {
+    let n = line.len()
+    if n > 0 && line[n - 1].ink == ink && line[n - 1].is_count == is_count { line[n - 1].text.push(text) } else { line.push(Piece { text: text.clone(), ink, is_count }) }
+}
+
+/// Begins `line` with `word`, all but the end of which goes into `done` where it is too wide. How wide `line` is comes back.
+priv fn start(mut done: Vec<Vec<Piece>>, mut line: Vec<Piece>, word: Vec<Piece>, room: u64, measure: |str| -> u64) -> u64 {
+    line.clear()
+    if across(word, measure) <= room {
+        for p in word { add(mut line, p.text, p.ink, p.is_count) }
+        return across(word, measure)
+    }
+    let used: u64 = 0
+    let has_any = false
+    for p in word {
+        let texts: Vec<str> = if word.len() == 1 { at_blanks(p.text, room, measure) } else { [p.text.clone()] }
+        for text in texts {
+            // Each of these starts a row; the pieces of a title's word go on in the one they are in.
+            if word.len() == 1 && has_any { done.push(std.mem.replace(mut line, [])); used = 0 }
+            has_any = true
+            let at: u64 = 0
+            while at < text.len() {
+                let end = cells.grapheme_end(text, at)
+                let one = text[at..end].clone()
+                let wide = measure(one)
+                if used + wide > room && used > 0 {
+                    done.push(std.mem.replace(mut line, []))
+                    used = 0
+                }
+                add(mut line, one, p.ink, p.is_count)
+                used += wide
+                at = end
+            }
+        }
+    }
+    across(line, measure)
+}
+
+/// The words of `text` in rows of at most `room`, a longer one on its own.
+priv fn at_blanks(text: str, room: u64, measure: |str| -> u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        if line.is_empty() { line = word.clone() } else if measure(line) + 1 + measure(word) <= room { line = "$line $word" } else { out.push(std.mem.replace(mut line, word.clone())) }
+    }
+    out.push(move line)
+    out
+}
+
+/// On one line: each stretch of blanks, as JavaScript's `\s` has them, is one space.
+priv fn closed_up(text: str) -> str {
+    let out = ""
+    let is_blank = false
+    for c in text.chars() {
+        if c != 0x85 && chord.json.is_blank(c) {
+            is_blank = true
+            continue
+        }
+        if is_blank { out.push(" ") }
+        is_blank = false
+        std.text.push_scalar(mut out, c)
+    }
+    if is_blank { out.push(" ") }
+    chord.json.trimmed(out)
+}

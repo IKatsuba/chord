@@ -1,0 +1,675 @@
+/// chord's settings: the text of each file read with every key checked, the files as layers, and
+/// what they make of a start. Nothing here opens a file; `chord.host` hands over the texts.
+namespace chord.settings
+
+/// The command a settings file starts an agent with instead of chord's own.
+@derive(Eq)
+pub enum Command {
+    /// A line the shell splits.
+    Line { line: str }
+    /// The program, then its arguments as written, an empty one too.
+    Argv { argv: Vec<str> }
+}
+
+/// What one agent starts with. Model, effort and mode ids are the agent's own.
+@derive(Eq)
+pub struct Agent {
+    pub command: Option<Command> = .None
+    pub model: Option<str> = .None
+    pub effort: Option<str> = .None
+    pub permission_mode: Option<str> = .None
+    pub mcp_servers: Option<bool> = .None
+}
+
+/// What a team run prefers and is held to, holding only what passed.
+pub struct TeamSelection {
+    pub intent: Option<str> = .None
+    pub prefer_agent: Option<str> = .None
+    /// A model of `null` is a choice too: no preference, over an earlier file's.
+    pub prefer_model: Option<Option<str>> = .None
+    pub agents: Option<Vec<str>> = .None
+    /// The models allowed, by runtime; `modes` the same.
+    pub models: Map<str, Vec<str>> = Map.new()
+    pub modes: Map<str, Vec<str>> = Map.new()
+    /// All of it that passed as JSON, in the order it is told in; none where no file has it.
+    pub checked: Option<str> = .None
+}
+
+/// One settings file, or several merged. Keys nothing acts on yet are here too, since they are
+/// checked and merged all the same.
+pub struct Settings {
+    /// The agent `chord` starts when none is named.
+    pub agent: Option<str> = .None
+    pub agents: Map<str, Agent> = Map.new()
+    /// Whether a file has that key at all, and that of the servers, be it with nothing in them.
+    pub has_agents: bool = false
+    pub has_servers: bool = false
+    pub team_selection: TeamSelection = TeamSelection {}
+    /// Each server's own object, in JSON.
+    pub mcp_servers: Map<str, str> = Map.new()
+    pub notif_channel: Option<str> = .None
+    pub theme: Option<str> = .None
+    pub editor_mode: Option<str> = .None
+    pub mouse: Option<bool> = .None
+    pub copy_on_select: Option<bool> = .None
+    /// The agents the start screen offers, in their order.
+    pub offered_agents: Option<Vec<str>> = .None
+}
+
+/// Something wrong in a settings file.
+@derive(Eq)
+pub struct Problem { pub file: str, pub message: str }
+
+/// A problem as stderr says it, naming the file; `chord.json.plain` makes it fit to print.
+pub fn Problem.line(p: Problem) -> str { "chord: ${p.file}: ${p.message}" }
+
+/// The same as the transcript says it, with the path as a person reads it.
+pub fn Problem.note(p: Problem, place: Place) -> str { "${shown_path(p.file, place)}: ${p.message}" }
+
+/// One file's settings, kept apart so a value can be traced to its file.
+pub struct Layer {
+    pub file: str
+    pub settings: Settings
+    /// The agents whose command this file gives was refused, each with why.
+    pub refused: Map<str, str> = Map.new()
+    /// Why the whole file counts for nothing, in short: `not valid JSON`.
+    pub broken: str = ""
+    /// How often something in it was wrong, and how many of its keys only the person's file may hold.
+    pub wrong: u64 = 0
+    /// Whether anything in its `teamSelection` was wrong but items that were left out of a list.
+    pub is_unsound: bool = false
+    pub not_its: u64 = 0
+}
+
+/// What was found where a settings file should be.
+@derive(Eq, Show)
+pub enum Found {
+    Text { text: str }
+    /// No file, which is no problem.
+    Missing
+    Unreadable { why: str }
+}
+
+/// A settings file as it was found; the user's own may hold keys a project's may not.
+@derive(Eq, Show)
+pub struct Source { pub file: str, pub user: bool, pub found: Found }
+
+/// Every file read, merged, and what was wrong with them.
+pub struct Loaded {
+    pub settings: Settings
+    /// Lowest precedence first.
+    pub layers: Vec<Layer>
+    pub problems: Vec<Problem>
+}
+
+/// Where paths are shown from: the directory chord works in, the person's home, and the process's
+/// own directory, which a relative path starts at.
+pub struct Place { pub cwd: str, pub home: Option<str>, pub current: str }
+
+pub const THEMES: [str; 7] = ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"]
+const EDITOR_MODES: [str; 2] = ["normal", "vim"]
+const NOTIF_CHANNELS: [str; 5] = ["auto", "bell", "osc9", "osc777", "off"]
+const TEAM_INTENTS: [str; 4] = ["balanced", "prefer", "economy", "fixed"]
+/// The most names a constraint's list holds, and the longest name.
+const IDS_MAX: u64 = 128
+const REF_MAX: u64 = 128
+/// The longest a wrong item is shown.
+const SHOWN_MAX: u64 = 40
+
+/// One file being read: what it holds is returned, what is wrong with it gathers here.
+priv struct Reading {
+    file: str
+    problems: Vec<Problem> = []
+    refused: Map<str, str> = Map.new()
+    /// How many of the problems are of what a list of names was left without.
+    left_out: u64 = 0
+    is_unsound: bool = false
+}
+
+
+priv fn Reading.say(mut r: Reading, move message: str) { r.problems.push(Problem { file: r.file.clone(), message: move message }) }
+
+priv fn Reading.bad(mut r: Reading, path: str, issue: str) { r.say("\"$path\": $issue, ignored") }
+
+priv fn Reading.unknown(mut r: Reading, path: str) { r.say("unknown key \"$path\", ignored") }
+
+/// Reads one file's text. A key that is unknown or holds the wrong kind of value is a problem and
+/// is left out, and the rest still counts; text that is not a JSON object counts for nothing.
+pub fn parse(file: str, text: str) -> (Layer, Vec<Problem>) {
+    let r = Reading { file: file.clone() }
+    let settings = Settings {}
+    let broken = ""
+    let read = try chord.json.of_file(text)
+    match read {
+        .Ok(doc) => {
+            if doc.root().is_object() { settings = file_of(mut r, doc.root()) } else {
+                broken = "not a JSON object"
+                r.say("not a JSON object; the file is ignored")
+            }
+        },
+        .Err(e) => {
+            broken = "not valid JSON"
+            r.say("not valid JSON (${e.why}); the file is ignored")
+        },
+    }
+    let Reading { problems, refused, is_unsound, .. } = move r
+    let wrong = if broken.is_empty() { problems.len() } else { 0 }
+    (Layer { file: file.clone(), settings: move settings, refused: move refused, broken: move broken, wrong, is_unsound }, move problems)
+}
+
+/// What zod, whose words these are, calls a value's type.
+fn received(v: std.json.DocNode) -> str {
+    match v.kind() { .Null => "null", .Bool => "boolean", .Number => "number", .Str => "string", .Array => "array", .Object => "object" }
+}
+
+/// What chord was given in place of a command, as a refusal says it.
+priv fn given(v: std.json.DocNode) -> str {
+    match v.kind() {
+        .Null => "null",
+        .Bool => "a boolean",
+        .Number => "a number",
+        .Str => "an empty string",
+        .Object => "an object",
+        .Array => if v.len() == 0 { "an empty list" } else if strings(v) is .Some(_) { "a list whose program is empty" } else { "a list with something not a string" },
+    }
+}
+
+/// A list's items when every one is a string.
+priv fn strings(v: std.json.DocNode) -> Option<Vec<str>> {
+    if !v.is_array() { return .None }
+    let out: Vec<str> = []
+    let it = v.elems()
+    while it.next(v) is .Some(item) { out.push(item.as_str()?) }
+    .Some(move out)
+}
+
+priv fn string(mut r: Reading, path: str, v: std.json.DocNode) -> Option<str> {
+    let .Some(s) = v.as_str() else {
+        r.bad(path, "invalid input: expected string, received ${received(v)}")
+        return .None
+    }
+    if s.is_empty() {
+        r.bad(path, "too small: expected string to have >=1 characters")
+        return .None
+    }
+    .Some(move s)
+}
+
+priv fn boolean(mut r: Reading, path: str, v: std.json.DocNode) -> Option<bool> {
+    let b = v.as_bool()
+    if b.is_none() { r.bad(path, "invalid input: expected boolean, received ${received(v)}") }
+    b
+}
+
+priv fn choice(mut r: Reading, path: str, v: std.json.DocNode, values: [str]) -> Option<str> {
+    if v.as_str() is .Some(s) {
+        for value in values { if s == value { return .Some(value.clone()) } }
+    }
+    let options = ""
+    for value in values {
+        if !options.is_empty() { options.push("|") }
+        options.push("\"$value\"")
+    }
+    r.bad(path, "invalid option: expected one of $options")
+    .None
+}
+
+/// Whether the value is an object; `expected` is what the refusal calls one.
+priv fn object(mut r: Reading, path: str, v: std.json.DocNode, expected: str) -> bool {
+    if !v.is_object() { r.bad(path, "invalid input: expected $expected, received ${received(v)}") }
+    v.is_object()
+}
+
+priv fn file_of(mut r: Reading, root: std.json.DocNode) -> Settings {
+    let s = Settings {}
+    // The order of the checks is the order the problems are said in.
+    if root.get("agent") is .Some(v) { s.agent = string(mut r, "agent", v) }
+    if root.get("agents") is .Some(v) {
+        if object(mut r, "agents", v, "record") {
+            s.has_agents = true
+            let entries = chord.json.Members.of(v)
+            for i in 0..entries.keys.len() {
+                let name = entries.keys[i]
+                if agent_of(mut r, name, entries.value(i)) is .Some(agent) { s.agents.insert(name.clone(), move agent) }
+            }
+        }
+    }
+    if root.get("teamSelection") is .Some(v) {
+        let before = r.problems.len()
+        s.team_selection = team_selection(mut r, v)
+        r.is_unsound = r.problems.len() - before > r.left_out
+    }
+    if root.get("mcpServers") is .Some(v) {
+        if object(mut r, "mcpServers", v, "record") {
+            s.has_servers = true
+            let entries = chord.json.Members.of(v)
+            for i in 0..entries.keys.len() { s.mcp_servers.insert(entries.keys[i].clone(), chord.json.written(entries.value(i))) }
+        }
+    }
+    if root.get("preferredNotifChannel") is .Some(v) { s.notif_channel = choice(mut r, "preferredNotifChannel", v, NOTIF_CHANNELS) }
+    if root.get("theme") is .Some(v) { s.theme = choice(mut r, "theme", v, THEMES) }
+    if root.get("editorMode") is .Some(v) { s.editor_mode = choice(mut r, "editorMode", v, EDITOR_MODES) }
+    if root.get("mouse") is .Some(v) { s.mouse = boolean(mut r, "mouse", v) }
+    if root.get("copyOnSelect") is .Some(v) { s.copy_on_select = boolean(mut r, "copyOnSelect", v) }
+    if root.get("offeredAgents") is .Some(v) {
+        s.offered_agents = agent_names(v)
+        if s.offered_agents.is_none() { r.bad("offeredAgents", "expected a list of one or more agent names") }
+    }
+    unknown_keys(mut r, "", root, ["agent", "agents", "teamSelection", "mcpServers", "preferredNotifChannel", "theme", "editorMode", "mouse", "copyOnSelect", "offeredAgents"])
+    s
+}
+
+priv fn agent_names(v: std.json.DocNode) -> Option<Vec<str>> {
+    let names = strings(v)?
+    if names.is_empty() { return .None }
+    for name in names { if name.is_empty() { return .None } }
+    .Some(move names)
+}
+
+/// Says each key of `v` that is not among `known`; `within` is the path before it, its dot included.
+priv fn unknown_keys(mut r: Reading, within: str, v: std.json.DocNode, known: [str]) {
+    for key in chord.json.Members.of(v).keys {
+        let is_known = false
+        for k in known { if key == k { is_known = true } }
+        if !is_known { r.unknown("$within$key") }
+    }
+}
+
+priv fn agent_of(mut r: Reading, name: str, v: std.json.DocNode) -> Option<Agent> {
+    let path = "agents.$name"
+    if !object(mut r, path, v, "object") { return .None }
+    let a = Agent {}
+    if v.get("command") is .Some(raw) {
+        a.command = command_of(raw)
+        if a.command.is_none() {
+            let why = "expected a string, got ${given(raw)}"
+            r.say("\"$path.command\": $why · $name will not start")
+            r.refused.insert(name.clone(), move why)
+        }
+    }
+    if v.get("model") is .Some(raw) { a.model = string(mut r, "$path.model", raw) }
+    if v.get("effort") is .Some(raw) { a.effort = string(mut r, "$path.effort", raw) }
+    if v.get("permissionMode") is .Some(raw) { a.permission_mode = string(mut r, "$path.permissionMode", raw) }
+    if v.get("mcpServers") is .Some(raw) { a.mcp_servers = boolean(mut r, "$path.mcpServers", raw) }
+    unknown_keys(mut r, "$path.", v, ["command", "model", "effort", "permissionMode", "mcpServers"])
+    .Some(move a)
+}
+
+priv fn command_of(v: std.json.DocNode) -> Option<Command> {
+    if v.as_str() is .Some(line) {
+        return if line.is_empty() { .None } else { .Some(.Line { line }) }
+    }
+    let argv = strings(v)?
+    if argv.is_empty() || argv[0].is_empty() { return .None }
+    .Some(.Argv { argv: move argv })
+}
+
+/// Whether nothing at all is wrong with a `teamSelection`, not even with an item of a list.
+pub fn is_sound_selection(v: std.json.DocNode) -> bool {
+    let r = Reading { file: "" }
+    let _ = team_selection(mut r, v)
+    r.problems.is_empty()
+}
+
+priv fn team_selection(mut r: Reading, v: std.json.DocNode) -> TeamSelection {
+    let t = TeamSelection {}
+    if !object(mut r, "teamSelection", v, "object") { return t }
+    let checked: Vec<(str, str)> = []
+    if v.get("intent") is .Some(raw) { t.intent = choice(mut r, "teamSelection.intent", raw, TEAM_INTENTS) }
+    if t.intent is .Some(its) { checked.push(("intent", chord.json.encoded(its))) }
+    if v.get("prefer") is .Some(p) {
+        if object(mut r, "teamSelection.prefer", p, "object") {
+            if p.get("agent") is .Some(raw) { t.prefer_agent = reference(mut r, "teamSelection.prefer.agent", raw) }
+            if p.get("model") is .Some(raw) {
+                if raw.is_null() { t.prefer_model = .Some(.None) } else if reference(mut r, "teamSelection.prefer.model", raw) is .Some(id) { t.prefer_model = .Some(.Some(id)) }
+            }
+            unknown_keys(mut r, "teamSelection.prefer.", p, ["agent", "model"])
+            let prefer: Vec<(str, str)> = []
+            if t.prefer_agent is .Some(its) { prefer.push(("agent", chord.json.encoded(its))) }
+            if t.prefer_model is .Some(its) { prefer.push(("model", if its is .Some(id) { chord.json.encoded(id) } else { "null" })) }
+            checked.push(("prefer", chord.json.with_members(.None, prefer)))
+        }
+    }
+    if v.get("constraints") is .Some(c) {
+        if object(mut r, "teamSelection.constraints", c, "object") {
+            let held: Vec<(str, str)> = []
+            if c.get("agents") is .Some(raw) { t.agents = ids(mut r, "teamSelection.constraints.agents", raw, "agent") }
+            if t.agents is .Some(its) { held.push(("agents", texts_json(its))) }
+            if c.get("models") is .Some(raw) {
+                t.models = by_runtime(mut r, "teamSelection.constraints.models", raw, "model")
+                if raw.is_object() { held.push(("models", lists_json(t.models))) }
+            }
+            if c.get("modes") is .Some(raw) {
+                t.modes = by_runtime(mut r, "teamSelection.constraints.modes", raw, "mode")
+                if raw.is_object() { held.push(("modes", lists_json(t.modes))) }
+            }
+            checked.push(("constraints", chord.json.with_members(.None, held)))
+            unknown_keys(mut r, "teamSelection.constraints.", c, ["agents", "models", "modes"])
+        }
+    }
+    unknown_keys(mut r, "teamSelection.", v, ["intent", "prefer", "constraints"])
+    t.checked = .Some(chord.json.with_members(.None, checked))
+    t
+}
+
+/// What is wrong with a value as an agent, model or mode name.
+priv fn reference_issue(v: std.json.DocNode) -> Option<str> {
+    let .Some(s) = v.as_str() else { return .Some("invalid input: expected string, received ${received(v)}") }
+    name_issue(s)
+}
+
+priv fn name_issue(s: str) -> Option<str> {
+    if s.is_empty() { return .Some("too small: expected string to have >=1 characters") }
+    if chord.json.units(s) > REF_MAX { return .Some("too big: expected string to have <=$REF_MAX characters") }
+    .None
+}
+
+priv fn reference(mut r: Reading, path: str, v: std.json.DocNode) -> Option<str> {
+    if reference_issue(v) is .Some(issue) {
+        r.bad(path, issue)
+        return .None
+    }
+    v.as_str()
+}
+
+/// A list of names. A bad item leaves the list, not the key: the list still counts without it.
+priv fn ids(mut r: Reading, path: str, v: std.json.DocNode, allows: str) -> Option<Vec<str>> {
+    if !v.is_array() {
+        r.bad(path, "invalid input: expected array, received ${received(v)}")
+        return .None
+    }
+    if v.len() > IDS_MAX {
+        r.bad(path, "too big: expected array to have <=$IDS_MAX items")
+        return .None
+    }
+    let kept: Vec<str> = []
+    let at: u64 = 0
+    let it = v.elems()
+    while it.next(v) is .Some(item) {
+        at += 1
+        if reference_issue(item) is .Some(issue) {
+            r.left_out += 1
+            r.say("\"$path\": item $at (${chord.json.shown(item, SHOWN_MAX)}), $issue, left out")
+        } else if item.as_str() is .Some(id) { kept.push(id) }
+    }
+    if at > 0 && kept.is_empty() {
+        r.left_out += 1
+        r.say("\"$path\": no item left; the list now allows no $allows")
+    }
+    .Some(move kept)
+}
+
+/// A runtime's names each: a bad runtime name or list costs only its own entry.
+priv fn by_runtime(mut r: Reading, path: str, v: std.json.DocNode, kind: str) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = Map.new()
+    if !object(mut r, path, v, "record") { return out }
+    let entries = chord.json.Members.of(v)
+    for i in 0..entries.keys.len() {
+        let key = entries.keys[i]
+        if name_issue(key) is .Some(issue) { r.bad("$path.$key", issue) } else if ids(mut r, "$path.$key", entries.value(i), "$kind for $key") is .Some(kept) { out.insert(key.clone(), move kept) }
+    }
+    out
+}
+
+/// Reads the files in the order given, a later one over an earlier one. A key only the user's file
+/// may hold is a problem in another's and is left out.
+pub fn load(sources: Vec<Source>, place: Place) -> Loaded {
+    let layers: Vec<Layer> = []
+    let problems: Vec<Problem> = []
+    let user = "the user's settings file"
+    for source in sources { if source.user { user = shown_path(source.file, place) } }
+    for source in sources {
+        match source.found {
+            .Missing => {},
+            .Unreadable { why } => problems.push(unreadable(source.file, why)),
+            .Text { text } => {
+                let (layer, found) = parse(source.file, text)
+                problems.append_move(move found)
+                if !source.user {
+                    let not_its = take_user_only(mut layer.settings)
+                    layer.not_its = not_its.len()
+                    for key in not_its { problems.push(Problem { file: source.file.clone(), message: "\"$key\" is read only from $user, ignored" }) }
+                }
+                layers.push(move layer)
+            },
+        }
+    }
+    Loaded { settings: merged(layers), layers: move layers, problems: move problems }
+}
+
+/// What a run with a selection is held to: the `teamSelection` of the files, merged. None where a file could not be read, or anything was wrong in it that
+/// may have changed that; an item left out of a list, and what is wrong with other keys, does not count.
+pub fn policy_now(sources: Vec<Source>, place: Place) -> Option<TeamSelection> {
+    if sources.any({ each => each.found is .Unreadable { .. } }) { return .None }
+    let loaded = load(sources, place)
+    if loaded.layers.any({ each => !each.broken.is_empty() || each.is_unsound }) { .None } else { .Some(loaded.settings.team_selection.clone()) }
+}
+
+/// It as JSON, its keys in the one order that a receipt has them in.
+pub fn TeamSelection.json(t: TeamSelection) -> str {
+    let text = t.checked ?? "{}"
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return "{}" }
+    let root = doc.root()
+    let sets: Vec<(str, str)> = []
+    for (key, within) in [("intent", ""), ("prefer", "agent model"), ("constraints", "agents models modes")] {
+        let .Some(its) = root.get(key) else { continue }
+        if within.is_empty() { sets.push((key.clone(), chord.json.written(its))) } else {
+            let inner: Vec<(str, str)> = []
+            for each in within.split(" ") { if its.get(each) is .Some(value) { inner.push((each.clone(), chord.json.written(value))) } }
+            sets.push((key.clone(), chord.json.with_members(.None, inner)))
+        }
+    }
+    chord.json.with_members(.None, sets)
+}
+
+/// What is said of a file that is there and cannot be read.
+pub fn unreadable(file: str, why: str) -> Problem { Problem { file: file.clone(), message: "cannot be read ($why); the file is ignored" } }
+
+/// Clears the keys only the user's file may hold and says which there were.
+priv fn take_user_only(mut s: Settings) -> Vec<str> {
+    let held: Vec<str> = []
+    if std.mem.take(mut s.theme).is_some() { held.push("theme") }
+    if std.mem.take(mut s.editor_mode).is_some() { held.push("editorMode") }
+    if std.mem.take(mut s.mouse).is_some() { held.push("mouse") }
+    if std.mem.take(mut s.copy_on_select).is_some() { held.push("copyOnSelect") }
+    if std.mem.take(mut s.offered_agents).is_some() { held.push("offeredAgents") }
+    held
+}
+
+/// The later value where there is one.
+priv fn over<T: std.Clone>(mut held: Option<T>, later: Option<T>) { if later.is_some() { held = later.clone() } }
+
+/// Later settings win, key by key, agent by agent and server by server.
+priv fn merged(layers: Vec<Layer>) -> Settings {
+    let m = Settings {}
+    for layer in layers {
+        let s = layer.settings
+        over(mut m.agent, s.agent)
+        m.has_agents = m.has_agents || s.has_agents
+        m.has_servers = m.has_servers || s.has_servers
+        s.agents.for_each { name, agent =>
+            let a = m.agents.get_cloned(name) ?? Agent {}
+            over(mut a.command, agent.command)
+            over(mut a.model, agent.model)
+            over(mut a.effort, agent.effort)
+            over(mut a.permission_mode, agent.permission_mode)
+            over(mut a.mcp_servers, agent.mcp_servers)
+            m.agents.insert(name.clone(), move a)
+        }
+        if s.team_selection.checked is .Some(later) { m.team_selection.checked = .Some(team_over(m.team_selection.checked ?? "{}", later)) }
+        over(mut m.team_selection.intent, s.team_selection.intent)
+        over(mut m.team_selection.prefer_agent, s.team_selection.prefer_agent)
+        over(mut m.team_selection.prefer_model, s.team_selection.prefer_model)
+        over(mut m.team_selection.agents, s.team_selection.agents)
+        s.team_selection.models.for_each { runtime, ids => m.team_selection.models.insert(runtime.clone(), ids.clone()) }
+        s.team_selection.modes.for_each { runtime, ids => m.team_selection.modes.insert(runtime.clone(), ids.clone()) }
+        s.mcp_servers.for_each { name, server => m.mcp_servers.insert(name.clone(), server.clone()) }
+        over(mut m.notif_channel, s.notif_channel)
+        over(mut m.theme, s.theme)
+        over(mut m.editor_mode, s.editor_mode)
+        over(mut m.mouse, s.mouse)
+        over(mut m.copy_on_select, s.copy_on_select)
+        over(mut m.offered_agents, s.offered_agents)
+    }
+    m
+}
+
+/// One file's `teamSelection` over an earlier one's, both as JSON that passed: preferences each by itself, and of what is allowed each runtime.
+priv fn team_over(earlier: str, later: str) -> str { object_over(earlier, later, 0) }
+
+/// The keys of `later` go over those of `earlier`, objects in them alike, but no deeper than a runtime's list.
+priv fn object_over(earlier: str, later: str, depth: u64) -> str {
+    let was = chord.json.read(earlier) catch { std.json.Bad { .. } => return later.clone() }
+    let now = chord.json.read(later) catch { std.json.Bad { .. } => return earlier.clone() }
+    let members = chord.json.Members.of(now.root())
+    let sets: Vec<(str, str)> = []
+    for i in 0..members.keys.len() {
+        let value = members.value(i)
+        let text = chord.json.written(value)
+        if depth < 2 && value.is_object() { if was.root().get(members.keys[i]) is .Some(before) { text = object_over(chord.json.written(before), text, depth + 1) } }
+        sets.push((members.keys[i].clone(), move text))
+    }
+    chord.json.with_members(.Some(was.root()), sets)
+}
+
+priv fn lists_json(all: Map<str, Vec<str>>) -> str {
+    let out: Vec<str> = []
+    all.for_each { runtime, ids => out.push("${chord.json.encoded(runtime)}:${texts_json(ids)}") }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// What the command line gave; anything left out falls back to the files.
+pub struct Flags {
+    pub agent: Option<str> = .None
+    pub agent_command: Option<str> = .None
+    pub model: Option<str> = .None
+    pub effort: Option<str> = .None
+    pub permission_mode: Option<str> = .None
+}
+
+/// A value and what set it: the flag's name, or the file's path, so an agent's refusal can point
+/// at the place to change it.
+@derive(Eq)
+pub struct Sourced { pub id: str, pub from: str }
+
+/// Why an agent is not started: its command, refused in `file`.
+@derive(Eq)
+pub struct Refusal { pub file: str, pub cause: str }
+
+/// What chord starts with once flags, files and its own default are weighed.
+pub struct Startup {
+    pub agent: str
+    /// `--agent-command`'s line, else the files' command; none for chord's own.
+    pub command: Option<Command>
+    /// A file gave a command that was refused: nothing starts, not even chord's own command,
+    /// unless a flag gives one.
+    pub refused: Option<Refusal>
+    pub model: Option<Sourced>
+    pub effort: Option<Sourced>
+    pub permission_mode: Option<Sourced>
+}
+
+/// The last file to give the agent a command decides: a refused one refuses the agent, never
+/// falling back to chord's own, and a later good one replaces it.
+priv fn refusal(layers: Vec<Layer>, agent: str) -> Option<Refusal> {
+    for i in 1..=layers.len() {
+        let layer = layers[layers.len() - i]
+        if layer.refused.get_view(agent) is .Some(cause) { return .Some(Refusal { file: layer.file.clone(), cause: cause.to_owned() }) }
+        if layer.settings.agents.get_view(agent) is .Some(a) { if a.command.is_some() { return .None } }
+    }
+    .None
+}
+
+/// The agents the files leave unstartable, in the order they were refused.
+pub fn refused_agents(layers: Vec<Layer>) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = Map.new()
+    for layer in layers {
+        for agent in layer.refused.keys_view() {
+            if seen.contains(agent) { continue }
+            seen.insert(agent.clone(), true)
+            if refusal(layers, agent).is_some() { out.push(agent.clone()) }
+        }
+    }
+    out
+}
+
+/// A flag beats the files, and a later file an earlier one. The agent's other settings are looked
+/// up under the agent chosen, whichever said it.
+pub fn resolve(flags: Flags, loaded: Loaded, default_agent: str) -> Startup {
+    let agent = flags.agent.clone() ?? loaded.settings.agent.clone() ?? default_agent.clone()
+    let refused: Option<Refusal> = .None
+    let command: Option<Command> = .None
+    if flags.agent_command is .Some(line) { command = .Some(.Line { line: line.clone() }) } else {
+        refused = refusal(loaded.layers, agent)
+        if refused.is_none() { if loaded.settings.agents.get_view(agent) is .Some(a) { command = a.command.clone() } }
+    }
+    let model = sourced("--model", flags.model)
+    let effort = sourced("--effort", flags.effort)
+    let mode = sourced("--permission-mode", flags.permission_mode)
+    for i in 1..=loaded.layers.len() {
+        let layer = loaded.layers[loaded.layers.len() - i]
+        if layer.settings.agents.get_view(agent) is .Some(a) {
+            if model.is_none() { model = sourced(layer.file, a.model) }
+            if effort.is_none() { effort = sourced(layer.file, a.effort) }
+            if mode.is_none() { mode = sourced(layer.file, a.permission_mode) }
+        }
+    }
+    Startup { agent: move agent, command: move command, refused: move refused, model: move model, effort: move effort, permission_mode: move mode }
+}
+
+priv fn sourced(from: str, id: Option<str>) -> Option<Sourced> {
+    if id is .Some(given) { .Some(Sourced { id: given.clone(), from: from.clone() }) } else { .None }
+}
+
+/// `codex not started: agents.codex.command in <file>: expected a string, …`.
+pub fn refusal_line(agent: str, refusal: Refusal, place: Place) -> str {
+    "$agent not started: agents.$agent.command in ${shown_path(refusal.file, place)}: ${refusal.cause}"
+}
+
+/// The directory chord's configuration lives under: `XDG_CONFIG_HOME`, else `~/.config`; none
+/// without either.
+pub fn config_home(xdg: Option<str>, home: Option<str>) -> Option<str> {
+    if xdg is .Some(dir) { if !dir.is_empty() { return .Some(dir.clone()) } }
+    if home is .Some(dir) { if !dir.is_empty() { return .Some(std.path.join(dir, ".config")) } }
+    .None
+}
+
+/// Where chord keeps what is not settings: `XDG_STATE_HOME`, else `~/.local/state`; none without either.
+pub fn state_home(xdg: Option<str>, home: Option<str>) -> Option<str> {
+    if xdg is .Some(dir) { if !dir.is_empty() { return .Some(dir.clone()) } }
+    if home is .Some(dir) { if !dir.is_empty() { return .Some(std.path.join(dir, ".local/state")) } }
+    .None
+}
+
+/// The folder of the sessions' records.
+pub fn records_folder(state_home: str) -> str { std.path.join(state_home, "chord/records") }
+
+/// The user's own settings file.
+pub fn user_file(config_home: str) -> str { std.path.join(std.path.join(config_home, "chord"), "settings.json") }
+
+/// The person's keybindings file under a config directory; a project has none.
+pub fn keybindings_file(config_home: str) -> str { std.path.join(std.path.join(config_home, "chord"), "keybindings.json") }
+
+/// The settings file of the project chord works in.
+pub fn project_file(cwd: str) -> str { std.path.join(std.path.join(cwd, ".chord"), "settings.json") }
+
+/// A path as chord shows it: under the working directory relative to it, under the home directory
+/// from `~`, elsewhere whole.
+pub fn shown_path(file: str, place: Place) -> str {
+    let path = relative(file, place.cwd, place.current)
+    if path == "." || path.starts_with("..") { home_path(file, place) } else { path }
+}
+
+/// A path shortened against the home directory alone: `~` for the directory itself, from `~` under
+/// it, elsewhere whole.
+pub fn home_path(file: str, place: Place) -> str {
+    let .Some(home) = place.home else { return file.clone() }
+    let path = relative(file, home, place.current)
+    if path == "." { "~" } else if path.starts_with("..") { file.clone() } else { "~/$path" }
+}
+
+priv fn relative(file: str, from: str, current: str) -> str { std.path.relative(std.path.join(current, from), std.path.join(current, file)) }
+
+/// What is said of a name in `offeredAgents` that no agent has.
+pub fn unknown_offered(name: str) -> str { "\"offeredAgents\": no agent named $name, left out" }

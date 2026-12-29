@@ -1,0 +1,56 @@
+selaside-above.80x24 4 21
+selaside-below.80x24 4 21
+selaside-left.80x24 4 21
+selaside-other.80x24 4 21
+selaside-right.80x24 4 21
+selback-0.80x24 14 21
+selcover-across.120x40 5 37
+selcover-across.80x24 5 21
+selcover-in.120x40 5 37
+selcover-in.80x24 5 21
+selcover-over.120x40 5 37
+selcover-over.80x24 5 21
+selcut-0.80x24 none
+selcut-hidden.80x24 none
+seldraft-0.80x24 17 21
+seldraft-all.80x24 17 21
+seldraft-z.80x24 18 21
+selheld-0.120x40 14 37
+selheld-0.80x24 14 21
+selheld-back.120x40 14 37
+selheld-back.80x24 14 21
+selheld-up.120x40 14 37
+selheld-up.80x24 14 21
+selhelp-0.80x24 4 21
+selkeys-chord.80x24 none
+selkeys-esc.80x24 4 21
+selkeys-held.80x24 6 21
+selkeys-letter.80x24 5 21
+selkeys-page.80x24 4 21
+sellight-0.80x24 4 21
+selnone-0.80x24 4 21
+selnone-click.80x24 4 21
+selnone-free.80x24 4 21
+selnone-mark.80x24 4 21
+selnone-second.80x24 4 21
+selnone-shift.80x24 4 21
+selpalette-0.80x24 8 3
+selpalette-across.80x24 8 3
+selplain-0.80x24 4 21
+selplan-0.120x40 6 37
+selplan-0.80x24 6 21
+selrequest-0.120x40 none
+selrequest-0.80x24 none
+selrequest-across.120x40 none
+selrequest-across.80x24 none
+selrequest-down.120x40 none
+selrequest-down.80x24 none
+selrequest-up.120x40 none
+selrequest-up.80x24 none
+selsize-0.80x24 4 21
+selsize-wide.90x24 4 21
+selwheel-0.80x24 4 21
+selwheel-after.80x24 4 21
+selwheel-away.80x24 4 21
+selwheel-end.80x24 4 21
+selwheel-up.80x24 4 21

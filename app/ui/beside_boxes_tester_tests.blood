@@ -1,0 +1,257 @@
+namespace chord.ui
+
+/// Main and its neighbour have the same request and wait numbers. Nothing
+/// received by one can stand in for a response from the other.
+priv fn twin_waits() -> Hand fails { chord.app.NotOpened } {
+    // The teller needs main's ready event too, for Ctrl+X A to find it.
+    let h = opening(80, 24)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("stand-in"))
+    for name in ["main", "one", "idle"] {
+        if name != "main" {
+            let key = h.w.app.open_beside("codex", name, "id-$name", .None, h.now())?
+            h.w.settle(h.now())
+            h.is(key)
+        }
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    }
+    for key in [1u64, 2] {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("go$key\r")
+        h.asks_now(7, "Only $key")
+        h.pass(REST_MS)
+        assert h.w.ask_id == 1
+    }
+    assert h.w.app.teller.roster.wanting().len() == 2
+    h.sent_to.clear()
+    h
+}
+
+priv fn Hand.only_answer(mut h: Hand, key: u64, expected: str) {
+    let replies = std.mem.take(mut h.sent_to)
+    assert replies.len() == 1 && replies[0].0 == key && replies[0].1.contains("\"id\":7") && replies[0].1.contains(expected)
+}
+
+test "beside routing: each box keeps the Enter after its own letters across list and attention keys" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = twin_waits()?
+    let first = seed % 2 + 1
+    let second = 3u64 - first
+    let both = seed % 4 >= 2
+    for key in [first, second] {
+        h.goes_to(key)
+        h.pass(REST_MS)
+        if key == first || both { h.reads("letters") }
+        h.reads("$DOWN$DOWN")
+        assert h.w.has_list_keys()
+        h.reads(if key == 1 { "j" } else { "k" })
+        assert h.w.key == 3 - key
+        h.pass(if seed % 8 < 4 { 80 } else { 800 })
+        h.reads(if key == 1 { "k" } else { "j" })
+        assert h.w.key == key
+        h.reads(if rng.below(2) == 0 { ESC } else { "\r" })
+        assert !h.w.has_list_keys() && h.lit() == "2. No"
+        h.reads(UP)
+    }
+    // A close changes the front to main, then attention walks both waits.
+    h.reads("$DOWN$DOWN")
+    h.reads(if second == 1 { "jj" } else { "j" })
+    assert h.w.key == 3
+    h.reads("x")
+    assert h.w.key == 1 && h.w.app.session_at(3).is_none()
+    assert h.w.has_list_keys()
+
+    h.reads(ESC)
+    assert h.w.app.sessions[0].waits.len() == 1 && h.w.app.sessions[1].waits.len() == 1
+    h.reads(ATTENTION)
+    assert h.w.key == 2
+    h.pass(if seed % 8 < 4 { 80 } else { 800 })
+    assert h.w.app.sessions[0].waits.len() == 1 && h.w.app.sessions[1].waits.len() == 1
+    h.reads(ATTENTION)
+    assert h.w.key == 1
+    assert h.sent_to.is_empty()
+    for key in [first, second] {
+        h.goes_to(key)
+        h.pass(REST_MS)
+        h.reads("\r")
+        if key == first || both {
+            assert h.sent_to.is_empty()
+            h.pass(REST_MS)
+            h.reads("\r")
+        }
+        h.only_answer(key, if key == second { "\"optionId\":\"n\"" } else { "\"optionId\":\"y\"" })
+    }
+}
+
+test "beside routing: simultaneous questions, permission, plan, form and link answer their own process" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["ann", "bob", "cid", "dee", "eve", "fox"], 120, 40)?
+    let available: Vec<u64> = [2, 3, 4, 5, 6, 7]
+    let approve = available.remove(rng.below(6))?
+    let plan = available.remove(rng.below(5))?
+    let form = available.remove(rng.below(4))?
+    let quiz = available.remove(rng.below(3))?
+    let link = available.remove(rng.below(2))?
+    let permit = available[0]
+    for key in 2u64..=7 {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("task-$key\r")
+        if key == form { h.forms(7, r#"{"type":"object","properties":{"name":{"type":"string"}}}"#) }
+        else if key == quiz { h.quizzes(7) }
+        else if key == plan || key == approve { h.puts_plan_now(7) }
+        else if key == link { h.links_now(7, "https://example.invalid/never") }
+        else { h.asks_now(7, "For $key") }
+        h.pass(REST_MS)
+        assert h.w.ask_id == 1
+        if key == form { h.pastes("field-$key-$seed"); h.reads(DOWN) }
+        if key == quiz { h.reads("213 ") }
+        if key == plan { h.reads("${NOTED}note-"); h.pastes("$key-$seed") }
+        if key == link { h.reads(DOWN) }
+    }
+    for s in h.w.app.sessions[1..] { assert s.waits.len() == 1 }
+    assert h.w.app.teller.roster.wanting().len() == 4
+    h.sent_to.clear()
+    let order: Vec<u64> = [plan, quiz, permit, form, link, approve]
+    while !order.is_empty() {
+        let key = order.remove(rng.below(order.len()))?
+        h.goes_to(key)
+        h.pass(REST_MS)
+        if key == form || key == link || key == plan {
+            h.reads(DOWN)
+            assert h.w.has_list_keys()
+            h.reads("k")
+            h.reads("j")
+            h.reads(ESC)
+            assert h.w.key == key && !h.w.has_list_keys()
+            h.pass(REST_MS)
+        }
+        if key == quiz { h.reads("\r1") } else { h.reads("\r") }
+        let expected = if key == quiz { r#""question_0":"B","question_1":["X"]"# }
+            else if key == form { "field-$key-$seed" }
+            else if key == approve { r#""outcome":"approved""# }
+            else if key == plan { "note-$key-$seed" }
+            else if key == link { "\"action\":\"decline\"" }
+            else { "\"optionId\":\"y\"" }
+        h.only_answer(key, expected)
+    }
+    for s in h.w.app.sessions { assert s.waits.is_empty() }
+}
+
+test "beside routing: the frame, ignored letter and list Enter each have a separate boundary" {
+    // reads advances the clock one millisecond.
+    for (delay, accepted) in [(VIEW_MS - 2, false), (VIEW_MS - 1, true)] {
+        let h = twin_waits()?
+        h.goes_to(1)
+        h.pass(delay)
+        h.reads("1")
+        if accepted { h.only_answer(1, "\"optionId\":\"y\"") } else { assert h.sent_to.is_empty() }
+    }
+    for (delay, accepted) in [(REST_MS - 2, false), (REST_MS - 1, true)] {
+        for letter in [true, false] {
+            let h = twin_waits()?
+            h.reads("$DOWN$DOWN")
+            if letter { h.reads("q") }
+            let at = h.ms
+            h.reads("k")
+            h.reads("\r")
+            assert h.w.key == 1 && !h.w.has_list_keys() && h.sent_to.is_empty()
+            h.pass(if letter { delay - (h.ms - at) } else { delay })
+            h.reads(if letter { "1" } else { "\r" })
+            if accepted { h.only_answer(1, "\"optionId\":\"y\"") } else { assert h.sent_to.is_empty() }
+        }
+    }
+}
+
+test "beside routing: a withdrawal or exit before the frame cannot give the next box a key" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = twin_waits()?
+    let old = seed % 2 + 1
+    let next = 3u64 - old
+    h.goes_to(old)
+    h.is(old)
+    h.pass(REST_MS)
+    h.is_still = true
+    if seed % 4 < 2 {
+        h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+        h.sends()
+        h.only_answer(old, "cancelled")
+    } else {
+        let _ = h.hears([.Gone { proc: old, exit: .Code { code: 1 }, words: .{} }])
+        h.sends()
+        assert h.sent_to.is_empty()
+    }
+    h.w.show(next, h.now())
+    h.is_still = false
+    h.reads(if rng.below(2) == 0 { "\r" } else { "1" })
+    assert h.sent_to.is_empty() && h.w.key == next && h.w.app.sessions[next - 1].waits.len() == 1
+    h.pass(REST_MS)
+    h.reads("1")
+    h.only_answer(next, "\"optionId\":\"y\"")
+}
+
+test "beside routing: closing, clearing or resuming cancels each child request once" {
+    for how in ["close", "clear", "resume"] {
+        let h = crew(["one", "two"])?
+        for key in [2u64, 3] {
+            h.goes_to(key)
+            h.is(key)
+            h.reads("work\r")
+            h.asks_now(7, "Only $key")
+            h.pass(REST_MS)
+        }
+        h.sent_to.clear()
+        if how == "close" {
+            h.reads("$DOWN$DOWN")
+            h.reads("xx")
+            assert h.w.key == 1 && h.w.app.session_at(3).is_none()
+        } else {
+            h.goes_to(1)
+            if how == "clear" { h.reads("/clear\r") }
+            else {
+                h.reads("/resume\r")
+                let id = h.looked()
+                let _ = h.hears([.Sessions { id, found: found() }])
+                h.reads("1")
+                assert h.w.app.sessions[0].spec.resume.is_some()
+            }
+        }
+        let cancelled = [proc for (proc, line) in h.sent_to if line.contains("\"id\":7") && line.contains("cancelled")]
+        assert cancelled.len() == if how == "close" { 1 } else { 2 }
+        assert cancelled.contains(3) && cancelled.contains(2) == (how != "close")
+        assert !h.sent_to.any({ pair => pair.1.contains("optionId") })
+        if how == "close" {
+            h.sent_to.clear()
+            if h.w.has_list_keys() { h.reads(ESC) }
+            h.goes_to(2)
+            h.pass(REST_MS)
+            h.reads("1")
+            h.only_answer(2, "\"optionId\":\"y\"")
+        }
+    }
+}
+
+test "beside routing: the child's subagent asks between turns and only that child receives the answer" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = crew(["parser", "docs"], width, height)?
+        h.goes_to(2)
+        h.is(2)
+        h.reads("go\r")
+        h.tells(r#"{"sessionUpdate":"subagent_spawned","subagentSessionId":"nested","name":"Scout","task":"Look","capabilities":{}}"#)
+        h.ends(2)
+        h.goes_to(1)
+        h.asks_now(7, "Inspect", YES_NO, "nested")
+        h.sent_to.clear()
+        h.reads(ATTENTION)
+        assert h.w.key == 2 && h.shows("Agent(Scout) asks · between turns")
+        assert !h.shows("parser asks") && h.shows("ctrl+x a to answer")
+        h.pass(REST_MS)
+        h.reads("\r")
+        assert h.sent_to.is_empty()
+        h.reads(ATTENTION)
+        h.pass(REST_MS)
+        h.reads("1")
+        h.only_answer(2, "\"optionId\":\"y\"")
+    }
+}

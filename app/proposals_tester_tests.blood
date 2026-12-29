@@ -1,0 +1,48 @@
+namespace chord.app
+
+priv fn asking_about_docs() -> App {
+    let a = resting()
+    a.settings_file = .Some("/home/fake/settings.json")
+    a.goes(MAIN, "go")
+    assert a.proposes(1) == "" && a.reads_teams([]) == ""
+    a
+}
+
+test "proposal consent: closing before the answer cancels it, closing afterwards leaves exactly one write" {
+    for yes_first in [false, true] {
+        let a = asking_about_docs()
+        let wait = a.sessions[0].waits[0].id
+        if yes_first { let _ = a.want(MAIN, .Answer { wait, option: .Some("user") }, AT) }
+        a.close(AT)
+        let _ = a.want(MAIN, .Answer { wait, option: .Some("project") }, AT)
+        let files = [file.clone() for each in a.records if each is .SaveTeam { file, .. }]
+        assert a.sessions[0].waits.is_empty()
+        if yes_first { assert files == ["/home/fake/teams/docs.md"] } else { assert files.is_empty() }
+    }
+}
+
+test "proposal consent: old answers cannot approve settings or a later proposal of the same name" {
+    let a = asking_about_docs()
+    let _ = a.calls(2, .Settings { action: .Set { value: .Some("\"light\"") }, path: ["theme"] })
+    let _ = a.saw("{\"theme\":\"dark\"}", .Missing)
+    let _ = a.proposes(3)
+    let _ = a.reads_teams([])
+    let ids = [w.id for w in a.sessions[0].waits]
+    assert ids.len() == 3 && ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]
+    a.heard(.Withdrawn { ask: 1 }, AT)
+    let _ = a.want(MAIN, .Answer { wait: ids[0], option: .Some("project") }, AT)
+    assert a.sessions[0].waits.len() == 2
+    let _ = a.want(MAIN, .Answer { wait: ids[1], option: .Some("no") }, AT)
+    let _ = a.want(MAIN, .Answer { wait: ids[1], option: .Some("yes") }, AT)
+    let _ = a.want(MAIN, .Answer { wait: ids[0], option: .Some("user") }, AT)
+    assert a.sessions[0].waits.len() == 1 && a.sessions[0].waits[0].id == ids[2]
+    assert !a.records.any({ each => each is .Save { .. } | .SaveTeam { .. } })
+    let _ = a.want(MAIN, .Answer { wait: ids[2], option: .Some("project") }, AT)
+    let writes = [id for each in a.records if each is .SaveTeam { id, .. }]
+    assert writes.len() == 1
+    let _ = a.served_now()
+    a.heard(.Saved { id: writes[0], why: .None }, AT)
+    assert a.served_now().starts_with("3 {")
+    a.heard(.Saved { id: writes[0], why: .None }, AT)
+    assert a.served_now() == "" && a.pending.is_empty()
+}

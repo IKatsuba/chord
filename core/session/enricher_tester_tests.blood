@@ -1,0 +1,27 @@
+namespace chord.session
+
+test "a repeated mode fits by encoded bytes including escapes and multibyte text" {
+    let doc = chord.json.read(r#"[{"type":"select","id":"m"},{"type":"select","id":"m"}]"#)?
+    let value = "界\n\""
+    let expected = r#"[{"type":"select","id":"m","currentValue":"界\n\""},{"type":"select","id":"m","currentValue":"界\n\""}]"#
+    assert with_value(doc.root(), .Some("m"), value, expected.len())? == expected
+    assert (try with_value(doc.root(), .Some("m"), value, expected.len() - 4)).is_err()
+}
+
+test "a new peer and enricher reuse request numbers without a previous mode offer" {
+    let first = Enricher.new()
+    let old = chord.acp.Peer.new()
+    let (id, _) = old.call("session/new", "{}")
+    first.asked(id, "session/new", "{}")
+    let _ = fills(mut first, mut old, r#"{"jsonrpc":"2.0","id":0,"result":{"sessionId":"s"}}"#)
+    let next = Enricher.new()
+    let fresh = chord.acp.Peer.new()
+    let params = r#"{"sessionId":"s","modeId":"plan"}"#
+    let (again, _) = fresh.call("session/set_mode", params)
+    assert again == id
+    next.asked(again, "session/set_mode", params)
+    assert fills(mut next, mut fresh, r#"{"jsonrpc":"2.0","id":0,"result":{}}"#) is .Nothing
+    let (later, _) = old.call("session/set_mode", params)
+    first.asked(later, "session/set_mode", params)
+    assert fills(mut first, mut old, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#) is .First { .. }
+}

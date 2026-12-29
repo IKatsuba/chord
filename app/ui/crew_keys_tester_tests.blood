@@ -1,0 +1,97 @@
+namespace chord.ui
+
+test "crew routing: the wheel and both arrows keep the block with its agent and r only fills that draft" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = crew(["one", "two"], cols, rows)?
+        h.reads("main draft")
+        h.goes_to(2)
+        h.is(2)
+        h.reads("go\r")
+        h.replies("line  \n".repeat(70))
+        h.replies("\n```sh\necho first\n```\n\n```sh\necho second\n```")
+        h.reads(DOWN)
+        h.reads("\u{18}b")
+        h.sent_to.clear()
+        for wheel in ["\u{1b}[<64;5;5M", "\u{1b}[<65;5;5M"] {
+            let before = h.screen()
+            h.reads(wheel)
+            assert h.screen() != before
+            assert h.w.picked is .Some(p) && p.text.contains("second")
+            h.reads(UP)
+            assert h.w.picked is .Some(p) && p.text.contains("first")
+            h.reads(DOWN)
+            assert h.w.picked is .Some(p) && p.text.contains("second")
+            assert h.w.has_list_keys() && h.w.key == 2
+        }
+        h.reads("r")
+        assert h.w.picked.is_none() && h.w.is_bash && h.draft() == "echo second"
+        assert h.w.key == 2 && h.ran.is_empty() && h.sent_to.is_empty()
+        h.goes_to(1)
+        assert h.draft() == "main draft"
+        h.goes_to(3)
+        assert h.draft().is_empty()
+        h.goes_to(2)
+        assert h.draft() == "echo second" && h.ran.is_empty()
+    }
+}
+
+test "crew routing: list Tab keeps the queue, prompt Tab sends its head and a busy close belongs to one child" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = opening(if rng.below(2) == 0 { 80 } else { 120 }, 24)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    for name in ["one", "two"] {
+        let key = h.w.app.open_beside("codex", name, "id-$name", .None, h.now())?
+        h.w.settle(h.now())
+        h.is(key)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    }
+    for key in 1u64..=3 {
+        h.goes_to(key)
+        h.is(key)
+        h.reads("go\r")
+        h.reads("first-$key\r")
+        h.reads("last-$key\r")
+        h.replies("```sh\necho $key\n```")
+    }
+    h.goes_to(1)
+    h.reads(DOWN)
+    h.sent_to.clear()
+    let front = 1u64
+    for step in 0..12u64 {
+        let next = if step < 3 { step + 1 } else { rng.below(3) + 1 }
+        while front != next {
+            if front < next { h.reads("j"); front += 1 }
+            else { h.reads("k"); front -= 1 }
+        }
+        assert h.w.key == front && h.w.has_list_keys()
+        h.reads("\u{18}b")
+        assert h.w.picked is .Some(p) && p.text.contains("echo $front")
+        h.reads("\t")
+        h.pastes("stray-$step")
+        assert h.w.has_list_keys() && h.w.picked.is_none() && h.w.key == front
+        assert h.sent_to.is_empty() && h.draft().is_empty()
+        for i in 0..3u64 {
+            assert h.w.app.sessions[i].queue.len() == 2 && h.w.app.sessions[i].queue.all({ q => q.stand is .Next })
+        }
+    }
+    while front > 1 { h.reads(UP); front -= 1 }
+    h.reads(ESC)
+    h.reads("\u{18}b")
+    assert h.w.picked.is_some() && !h.w.has_list_keys()
+    h.reads("\t")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 1
+    assert h.sent_to[0].1.contains("_session/steering") && h.sent_to[0].1.contains("first-1")
+    h.reads("$DOWN$DOWN")
+    h.reads("\u{18}b")
+    assert h.w.picked.is_some() && h.w.key == 2
+    h.reads("x")
+    assert h.w.picked.is_none() && h.w.closing.is_some() && h.w.app.session_at(2).is_some()
+    h.reads("j")
+    assert h.w.closing.is_none() && h.w.key == 3
+    h.reads("x")
+    assert h.w.closing.is_some() && h.w.app.session_at(3).is_some()
+    h.reads("x")
+    assert h.w.app.session_at(3).is_none() && h.w.app.session_at(2).is_some()
+}

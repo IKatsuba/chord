@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      out 9
+      Exit code 2
+
+ ⏺ Bash(make cut)
+   ⎿  kept 1
+      kept 2
+      kept 3
+      kept 4
+      kept 5
+      kept 6
+      Killed by SIGKILL
+
+ ⏺ Bash(make three)
+   ⎿  a
+      b
+      c
+
+ ⏺ Bash(make empty)
+   ⎿  (No output)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:6-11 - - dim
+1:6-17 #ff6b80
+3:1-2 #4eba65
+3:3-7 - - bold
+4:3-12 - - dim
+5:6-12 - - dim
+6:6-12 - - dim
+7:6-12 - - dim
+8:6-12 - - dim
+9:6-12 - - dim
+10:6-23 #ff6b80
+12:1-2 #4eba65
+12:3-7 - - bold
+13:3-7 - - dim
+14:6-7 - - dim
+15:6-7 - - dim
+17:1-2 #4eba65
+17:3-7 - - bold
+18:3-17 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

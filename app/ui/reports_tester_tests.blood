@@ -1,0 +1,71 @@
+namespace chord.ui
+
+test "reports during startup survive the greeting without gaining a session time or becoming prompts" {
+    let h = opening(80, 24)
+    h.reads("/cost now please\r")
+    h.reads("/context\r")
+    assert h.shows("fake has not reported what this session has used.")
+    assert !h.shows("Session time:") && !h.shows("now please")
+    assert h.w.history.prompts == ["/cost now please", "/context"]
+    h.opens_next("s")
+    h.pass(2000)
+    assert h.shows("fake has not reported how full its context window is.")
+    assert !h.shows("Session time:") && h.prompts().is_empty()
+    h.reads("/cost\r")
+    assert h.shows("Session time:") && h.shows("2s")
+}
+
+test "reports bypass the queue and keep the count seen when asked across a narrow resize" {
+    let h = hand(120, 40)
+    h.reads("first\r")
+    h.reads("second\r")
+    h.tells(r#"{"sessionUpdate":"usage_update","used":801,"size":1000,"_meta":{"chord/filled":["used"]}}"#)
+    h.reads("/context\r")
+    h.reads("/cost\r")
+    assert h.w.app.sessions[0].queue.len() == 1
+    assert h.prompts() == ["first"]
+    h.a.resize(24, 16)
+    h.frame()
+    h.tells(r#"{"sessionUpdate":"usage_update","used":900,"size":1000}"#)
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("801 of 1,000 tokens (81%) (chord's estimate)") && h.shows("199 tokens (19%)")
+    assert h.shows("counted when it ends") && !h.shows("900 of 1,000")
+    h.ends(2)
+    h.pass(1500)
+    assert h.prompts() == ["second"]
+}
+
+test "a repeated session id counts only where open and the newest closed copy wins" {
+    let h = hand(120, 40)
+    for (name, amount) in [("t", "1"), ("s", "2"), ("u", "4")] {
+        h.reads("go\r")
+        h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":${amount},\"currency\":\"USD\"}}")
+        h.ends(2)
+        h.reads("/clear\r")
+        h.opens_next(name)
+        if name == "s" { assert h.w.app.spent().len() == 2 }
+    }
+    assert h.w.app.spent().len() == 3
+    h.reads("/cost\r")
+    assert h.shows("$$6.00") && !h.shows("$$7.00")
+}
+
+test "a closing turn corrects its own record without changing the table saved at clear" {
+    let h = hand(120, 40)
+    h.reads("first\r")
+    h.reads("/clear\r")
+    h.opens_next("next")
+    let _ = h.hears([.Lines { proc: 1, lines: [
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":7,"currency":"USD"}}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled","usage":{"inputTokens":5}}}"#,
+    ] }])
+    let old = ""
+    for each in h.w.app.records {
+        if each is .Append { session, text } { if session == 1 { old.push(text) } }
+    }
+    assert old.contains(r#""cost":{"amount":7,"currency":"USD"}"#)
+    assert old.contains(r#""type":"usage","turnId":"turn-1""#)
+    h.reads("/cost\r")
+    assert h.shows("before /clear") && !h.shows("$$7.00")
+}

@@ -1,0 +1,36 @@
+namespace cellkit
+
+test "a linker across spans and escapes gives the same one-cell rows and copy boundaries as Dart" {
+    for start in ["a", ""] {
+        let s = Styled.of("$start\u{1B}[3")
+        s.push("1m\u{94D}", bold())
+        s.push("क")
+        let left = "$start\u{94D}"
+        let r = laid(s, 1)
+        assert r.copy == "${left}क" && r.len() == 2
+        assert r.offset_at(0, 0, true) == left.len() && r.offset_at(1, 0) == left.len()
+        let g = terminal.new_grid(1, 1)
+        r.paint(mut g, 1, 0, 0, 1, range: Range { from: left.len(), to: r.copy.len() })
+        assert line_of(g, 0) == "क" && reversed(g) == "x"
+    }
+}
+
+test "selection still covers the split conjunct after changing the row width" {
+    let s = Styled.of("xक")
+    s.push("\u{94D}", bold())
+    s.push("षy")
+    for width in [80u64, 1, 0, 120] {
+        let r = laid(s, width)
+        assert r.copy == "xक्षy"
+        if width == 0 {
+            assert r.len() == 1
+            continue
+        }
+        let (y, x) = if width == 1 { (1u64, 0u64) } else { (0u64, 1u64) }
+        let end = r.offset_at(y, x, true)
+        assert r.copy[r.offset_at(y, x)..end] == "क्ष"
+        let g = terminal.new_grid(width, 1)
+        r.paint(mut g, y, 0, 0, width, range: Range { from: 1, to: end })
+        assert terminal.cell_text(g, x, 0) == "क्ष" && terminal.verify_invariants(g)
+    }
+}

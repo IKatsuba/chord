@@ -1,0 +1,26 @@
+namespace chord.cases
+
+/// What each case's params are read as, or why they are refused.
+fn params(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        let method = if root.get("method") is .Some(m) { m.as_str() ?? "" } else { "" }
+        match chord.acp.checked(method, root.get("params")) {
+            .None => out.push("not served\n"),
+            .Some(.Err(fault)) => out.push("refuses ${fault.code} ${fault.message} ${fault.data}\n"),
+            .Some(.Ok(text)) => {
+                let read = chord.json.read(text)?
+                let said = chord.json.shown(read.root(), text.len() * 7 + 60)
+                // No string of the cases says `Infinity`.
+                out.push(if said.contains("Infinity") { "takes a number beyond a double\n" } else { "takes $said\n" })
+            },
+        }
+    }
+    chord.json.plain(out)
+}
+
+test "what a client asks with" {
+    provide { std.sys.SystemFs } { check_answers("params", params(cases_of("params")?)?)? }
+}

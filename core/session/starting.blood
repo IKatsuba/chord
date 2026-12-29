@@ -1,0 +1,162 @@
+/// The model, effort and mode a session starts on: asked for once it exists and before it is ready, one after
+/// another, as a model decides which efforts and modes there are.
+namespace chord.session
+
+@derive(Copy, Eq)
+enum Part { Model, Effort, Mode }
+
+priv const PARTS: [Part; 3] = [.Model, .Effort, .Mode]
+
+priv fn Session.wanted_of(s: Session, part: Part) -> Option<Starting> {
+    if s.overridden is .Some(parts) { if parts.contains(part) { return .None } }
+    match part { .Model => s.spec.model.clone(), .Effort => s.spec.effort.clone(), .Mode => s.spec.mode.clone() }
+}
+
+/// Whether the client brought a value for the first option of this category: then chord asks for none of its own.
+priv fn Session.is_brought(s: Session, category: str) -> bool {
+    if s.spec.brought.entries.is_empty() { return false }
+    let doc = read(s.offer.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if text_of(each, "category") != .Some(category.clone()) { continue }
+        let .Some(id) = text_of(each, "id") else { return false }
+        return s.brings(id)
+    }
+    false
+}
+
+priv fn Session.brings(s: Session, id: str) -> bool {
+    for each in s.spec.brought.entries {
+        let doc = read(each)
+        if text_of(doc.root(), "configId") == .Some(id.clone()) { return true }
+    }
+    false
+}
+
+/// What a refusal says could not be done.
+priv fn part_words(part: Part, id: str) -> str {
+    match part { .Model => "start on $id", .Effort => "start on $id effort", .Mode => "start in $id mode" }
+}
+
+/// What `session/new` may be told of them, where the agent takes options in it: a member of its params, or "". Of Claude's adapter chord
+/// knows the ids; what the client brought goes as it came, in the place of chord's.
+fn Session.initial_options(s: Session) -> str {
+    let entries: Vec<str> = []
+    if s.is_claude { for part in PARTS {
+        let name = match part { .Model => "model", .Effort => "effort", .Mode => "mode" }
+        if s.brings(name) { continue }
+        if s.wanted_of(part) is .Some(want) { entries.push("{\"configId\":\"$name\",\"value\":${chord.json.encoded(want.id)}}") }
+    } }
+    for each in s.spec.brought.entries { entries.push(each.clone()) }
+    if entries.is_empty() { "" } else { ",\"configOptions\":[${std.text.join(entries, ",")}]" }
+}
+
+/// Whether the session is there and only what it starts on is still asked for.
+fn Session.is_put(s: Session) -> bool { s.phase is .Opening && s.has_id && s.fault.is_none() }
+
+/// Which of them the client's options stand for, by what the agent offers before the first is asked for: a model may bring or take the others.
+priv fn Session.override_starts(mut s: Session) {
+    if s.overridden.is_some() { return }
+    let parts: Vec<Part> = []
+    for part in PARTS { if s.is_brought(match part { .Model => "model", .Effort => "thought_level", .Mode => "mode" }) { parts.push(part) } }
+    s.overridden = .Some(parts)
+}
+
+/// Asks for the next of them, passing over what the session is on already or cannot be put on; false when none is left.
+fn Session.next_start(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
+    s.override_starts()
+    while s.started < PARTS.len() {
+        let part = PARTS[s.started]
+        if s.wanted_of(part) is .Some(want) {
+            let on = s.standing(part)
+            if on.current != .Some(want.id.clone()) {
+                // A model is asked for even where the agent lists none.
+                let why = if on.ids.is_empty() { if part is .Model { "" } else { "the agent offers no ${if part is .Effort { "efforts" } else { "modes" }}" } } else if on.ids.contains(want.id) { "" } else { "the agent offers ${std.text.join(on.ids, ", ")}" }
+                if why.is_empty() {
+                    s.put(on.goal, want.id, now, mut out)
+                    return true
+                }
+                s.not_started(part, want, mut out, why)
+                if s.fault.is_some() { return true }
+            }
+        }
+        s.started += 1
+    }
+    while s.started - PARTS.len() < s.spec.brought.entries.len() {
+        let entry = read(s.spec.brought.entries[s.started - PARTS.len()])
+        if s.value_of(entry.root()) is .Some(current) { if current != asked_value(entry.root()) {
+            s.put_entry(entry.root(), now, mut out)
+            return true
+        } }
+        s.started += 1
+    }
+    false
+}
+
+/// What a client wants for an option, in JSON as chord writes it.
+priv fn asked_value(entry: std.json.DocNode) -> str { if entry.get("value") is .Some(value) { chord.json.written(value) } else { "null" } }
+
+/// The value that the option of an entry is at; none where the agent does not list it.
+priv fn Session.value_of(s: Session, entry: std.json.DocNode) -> Option<str> {
+    let id = text_of(entry, "configId")?
+    let doc = read(s.offer.options)
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if text_of(each, "id") == .Some(id.clone()) { return .Some(if each.get("currentValue") is .Some(value) { chord.json.written(value) } else { "null" }) }
+    }
+    .None
+}
+
+/// A value that the client brought was refused, or the agent went to another: the session does not start.
+priv fn Session.entry_put(mut s: Session, refusal: Option<Refusal>, mut out: Vec<Act>) {
+    let doc = read(s.spec.brought.entries[s.started - PARTS.len()])
+    let entry = doc.root()
+    s.started += 1
+    let now_is = s.value_of(entry) ?? "null"
+    let why = if refusal is .Some(r) { r.details.clone() } else if now_is != "null" && now_is != asked_value(entry) { "the agent is in ${bare_value(now_is)}" } else { return }
+    s.unopened(StartFault { why: "Could not start with ${text_of(entry, "configId") ?? ""} ${bare_value(asked_value(entry))}, set by the client: $why", is_gone: false }, mut out)
+}
+
+priv fn bare_value(value: str) -> str {
+    let doc = read(value)
+    chord.json.bare(doc.root())
+}
+
+/// What was asked for last is answered. One the agent takes and does not go to is its choice, but for one that is required.
+fn Session.start_put(mut s: Session, refusal: Option<Refusal>, mut out: Vec<Act>) {
+    if s.started >= PARTS.len() { return s.entry_put(refusal, mut out) }
+    let part = PARTS[s.started]
+    s.started += 1
+    let .Some(want) = s.wanted_of(part) else { return }
+    if refusal is .Some(why) { return s.not_started(part, want, mut out, why.details) }
+    if !want.is_required { return }
+    if s.standing(part).current is .Some(on) { if on != want.id { s.not_started(part, want, mut out, "the agent is in $on") } }
+}
+
+priv fn Session.not_started(mut s: Session, part: Part, want: Starting, mut out: Vec<Act>, why: str) {
+    let from = if want.from.is_empty() { "" } else { ", ${want.from}" }
+    let said = "${part_words(part, want.id)}$from: $why"
+    // The Dart app says the kind of its error before what it says; copied.
+    if want.is_required { return s.turned_away(StartFault { why: "Bad state: Could not $said", is_gone: false }, mut out) }
+    if part is .Effort { s.effort_refused = .Some("Could not $said") }
+    s.refusals += 1
+    s.transcript.failed("starting-${s.refusals}", chord.transcript.Failure { message: "Could not $said" })
+    if !s.is_task() { s.up(.Warned { why: "Could not $said" }, mut out) }
+    if s.spec.who is .Nobody { .. } || s.is_task() { out.push(.Tell { news: .NotStarted { why: move said } }) }
+}
+
+/// Where the session stands with one of them: what it is on, what there is, and how it is set.
+priv struct Standing { current: Option<str>, ids: Vec<str>, goal: Goal }
+
+priv fn Session.standing(s: Session, part: Part) -> Standing {
+    match part {
+        .Model => if s.offer.models() is .Some(models) { Standing { current: models.current.clone(), ids: models.available.map { m => m.id.clone() }, goal: .Model } } else { Standing { current: .None, ids: [], goal: .Model } },
+        .Effort => if s.offer.efforts() is .Some(efforts) { Standing { current: .Some(efforts.current.clone()), ids: efforts.available.map { e => e.value.clone() }, goal: .Option { id: efforts.option.clone() } } } else { Standing { current: .None, ids: [], goal: .Model } },
+        .Mode => {
+            let current: Option<str> = s.offer.mode() catch { Odd { .. } => .None }
+            Standing { current: move current, ids: s.modes.map { m => m.id.clone() }, goal: .Mode }
+        },
+    }
+}

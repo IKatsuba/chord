@@ -1,0 +1,119 @@
+// Which MCP servers an agent is given: those of a transport that it says it takes, stdio always. The rest is held back, and that is said.
+namespace chord.session
+
+pub const NO_SERVERS: str = "--no-mcp-servers"
+
+/// A server that was not given, and over what it would have gone. `is_own` of chord's own.
+pub struct HeldBack { pub name: str, pub transport: str, pub is_own: bool = false }
+
+/// The way to chord's own server for one launch of an agent. It holds a token: it goes to the agent and nowhere else.
+pub struct Door { port: u16, token: str }
+
+pub fn Door.new(port: u16, token: str) -> Door { Door { port, token: token.clone() } }
+
+/// `servers` are JSON, chord's own not among them; `takes` is empty for an agent that is to be given none, as `barred` says. `own` is what chord's own is
+/// called there and its address, where it was given.
+pub struct Given { pub servers: Vec<str> = [], pub held: Vec<HeldBack> = [], pub takes: Vec<str> = [], pub barred: Option<str> = .None, pub own: Option<(str, str)> = .None, door: Option<Door> = .None }
+
+/// Of these, in JSON, the last of each name, in the place of the first.
+pub fn by_name(servers: Vec<str>) -> Vec<str> {
+    let names: Vec<str> = []
+    let out: Vec<str> = []
+    for each in servers {
+        let doc = read(each)
+        let name = text_of(doc.root(), "name") ?? ""
+        let at: Option<u64> = .None
+        for i in 0..names.len() { if names[i] == name { at = .Some(i) } }
+        if at is .Some(i) { out[i] = each.clone() } else {
+            names.push(move name)
+            out.push(each.clone())
+        }
+    }
+    out
+}
+
+/// Which of `servers` go to the agent whose answer to `initialize` this is, and chord's own by `door`, where there is one. One of the person's that is given
+/// keeps the name `chord`: chord's own is then `chord-2` or the next that is free.
+pub fn Given.of(servers: Vec<str>, barred: Option<str>, info: std.json.DocNode, move door: Option<Door> = .None) -> Given {
+    let out = Given { barred: barred.clone() }
+    if barred.is_none() {
+        out.takes.push("stdio")
+        for each in ["http", "sse", "acp"] { if is_true(info, "mcpCapabilities", each) { out.takes.push(each.clone()) } }
+    }
+    for each in servers {
+        let doc = read(each)
+        let transport = text_of(doc.root(), "type") ?? "stdio"
+        if out.takes.contains(transport) { out.servers.push(each.clone()) } else { out.held.push(HeldBack { name: text_of(doc.root(), "name") ?? "", transport: move transport }) }
+    }
+    if door is .Some(its) {
+        let taken: Vec<str> = []
+        for each in out.servers {
+            let doc = read(each)
+            taken.push(text_of(doc.root(), "name") ?? "")
+        }
+        let name = "chord"
+        let n: u64 = 2
+        while taken.contains(name) {
+            name = "chord-$n"
+            n += 1
+        }
+        if out.takes.contains("http") {
+            out.own = .Some((move name, chord.serving.address(its.port)))
+            out.door = move door
+        } else { out.held.push(HeldBack { name: move name, transport: "http", is_own: true }) }
+    }
+    out
+}
+
+/// What the agent is told of, as one array in JSON: chord's own last, with its token, which is said this once and kept no longer.
+pub fn Given.list(mut g: Given) -> str {
+    let all = g.servers.clone()
+    if std.mem.take(mut g.door) is .Some(door) { if g.own is .Some((name, _)) { all.push(chord.serving.entry(name, door.port, door.token)) } }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Whether the agent's `initialize` says true of `what` in this group of its abilities.
+fn is_true(info: std.json.DocNode, group: str, what: str) -> bool {
+    let .Some(agent) = info.get("agentCapabilities") else { return false }
+    let .Some(its) = agent.get(group) else { return false }
+    let .Some(said) = its.get(what) else { return false }
+    said.as_bool() == .Some(true)
+}
+
+/// Those held back, as `_meta["chord/held_back"]` has them: each an object in JSON.
+pub fn Given.held_back(g: Given, agent: str) -> Vec<str> {
+    let takes = "[${std.text.join(g.takes.map { each => chord.json.encoded(each) }, ",")}]"
+    let by = g.barred ?? ""
+    let from = if by.is_empty() { "" } else { ",\"from\":${chord.json.encoded(by)}" }
+    g.held.map { each => "{\"server\":${chord.json.encoded(each.name)},\"agent\":${chord.json.encoded(agent)},\"transport\":${chord.json.encoded(each.transport)},\"takes\":$takes$from${if each.is_own { ",\"own\":true" } else { "" }}}" }
+}
+
+/// What is said of them as the session opens, or "".
+pub fn Given.held_line(g: Given, agent: str) -> str {
+    if g.held.is_empty() { return "" }
+    // An agent that lacks one transport holds back only servers of that one, so that need not be said of each.
+    let is_bare = g.takes.is_empty() || g.takes.len() == 3
+    let (names, others): (Vec<str>, Vec<str>) = ([], [])
+    for each in g.held {
+        let notes: Vec<str> = []
+        if !is_bare { notes.push(each.transport.clone()) }
+        if each.is_own { notes.push("chord's own") }
+        let name = if notes.is_empty() { each.name.clone() } else { "${each.name} (${std.text.join(notes, ", ")})" }
+        if each.is_own { names.push(move name) } else { others.push(move name) }
+    }
+    let count = g.held.len()
+    let lists = "/mcp lists ${if count == 1 { "it" } else { "them" }}."
+    if !names.is_empty() { lists = "Without ${if count == 1 { "it" } else { "chord's own" }}, $agent cannot start other agents or use chord's tools. $lists" }
+    for each in others { names.push(each.clone()) }
+    let names = std.text.join(names, ", ")
+    if g.barred == .Some(NO_SERVERS.clone()) { return "$NO_SERVERS held back $count MCP ${if count == 1 { "server" } else { "servers" }} from $agent: $names. $lists" }
+    "$count MCP ${if count == 1 { "server was" } else { "servers were" }} not passed to $agent, which ${if g.takes.is_empty() { "takes none" } else { "takes them over ${taken_words(g.takes)} only" }}: $names. $lists"
+}
+
+/// `stdio and HTTP`, `stdio, SSE and ACP`.
+pub fn taken_words(takes: Vec<str>) -> str {
+    let words: Vec<str> = []
+    for each in takes { words.push(match each { "http" => "HTTP", "sse" => "SSE", "acp" => "ACP", _ => each.clone() }) }
+    if words.len() < 2 { return std.text.join(words, "") }
+    "${std.text.join(words.slice(0, words.len() - 1), ", ")} and ${words[words.len() - 1]}"
+}

@@ -1,0 +1,48 @@
+namespace chord.session
+
+priv fn Stage.from_watch(mut t: Stage, run: u64, line: str) {
+    let event = chord.monitors.Event {}
+    event.add([line.clone()])
+    let _ = t.give(.Batch { run, event })
+}
+
+test "monitors: equal names coalesce by id across a person's message, cancellation and a late end" {
+    let t = ready()
+    let _ = t.send("work")
+    for run in 1..=2u64 { let _ = t.watches("same", run) }
+    for run in [2u64, 1] { let _ = t.give(.Watching { run }) }
+    assert t.s.monitors()[0].id == "m2" && t.s.monitors()[1].id == "m1"
+    t.from_watch(1, "discard")
+    let _ = t.send("keep")
+    t.from_watch(2, "first")
+    let removed = t.s.queue[0].turn.clone()
+    let _ = t.want(.CancelPrompt { turn: removed.clone() })
+    t.from_watch(1, "again")
+    t.from_watch(2, "second")
+    let _ = t.want(.StopMonitor { id: "m2", is_person: true })
+    let last = chord.monitors.Event {}
+    last.add(["tail"])
+    let _ = t.give(.Unwatched { run: 2, end: .Some(.Stopped), rest: last })
+    t.from_watch(2, "late")
+    assert t.s.queue.len() == 3 && t.s.queue[0].prompt.text == "keep"
+    assert t.s.queue[1].prompt.text == "first\nsecond\ntail\nThe person stopped it after 0s."
+    assert t.s.queue[2].prompt.text == "again" && t.s.queue[2].turn != removed
+    assert t.s.ended_monitors().len() == 1 && t.s.ended_monitors()[0].events == 2
+    assert t.s.monitors().len() == 1 && t.s.monitors()[0].events == 2
+}
+
+test "monitors: a thousand batches leave one bounded message and keep counting after it fills" {
+    let t = ready()
+    let _ = t.send("busy")
+    let _ = t.watches("watch", 1)
+    let _ = t.give(.Watching { run: 1 })
+    for i in 0..1000 {
+        t.ms += 201
+        t.from_watch(1, "row $i")
+    }
+    assert t.s.queue.len() == 1 && t.s.monitors()[0].events == 1000
+    let body = t.s.queue[0].prompt.text
+    assert body.starts_with("row 0\nrow 1\n") && body.contains("row 99\n") && body.contains("900 more lines")
+    assert !body.contains("row 100\n")
+    assert t.s.monitors()[0].last is .Some(batch) && batch.lines == ["row 999"]
+}

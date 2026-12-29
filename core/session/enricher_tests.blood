@@ -1,0 +1,145 @@
+/// What values do not show: what a message costs, what is kept from one process of the
+/// agent to the next, and what becomes of what no part of the chain can read. The rest is in `core/cases/enrich.cases`.
+namespace chord.session
+
+const MODES: str = "\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"D\"},{\"id\":\"plan\",\"name\":\"P\"}]}"
+
+priv fn update_line(update: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}" }
+
+/// 2026-12-24, 12:00 UTC.
+const NOON: u64 = 1_798_113_600_000
+
+/// What becomes of a line of the agent's.
+fn fills(mut e: Enricher, mut p: chord.acp.Peer, line: str) -> Filled {
+    let .Some(message) = chord.acp.message(line) else { return .Nothing }
+    e.hear(p.hear(line, message.root()), message.root(), NOON)
+}
+
+/// The line chord reads in place of one of the agent's, or the line itself.
+priv fn line_read(mut e: Enricher, mut p: chord.acp.Peer, line: str) -> str {
+    match fills(mut e, mut p, line) {
+        .Nothing => line.clone(),
+        .Instead { line: new } => new.clone(),
+        .First { line: new } => "$new\n$line",
+    }
+}
+
+priv fn asked_with(mut e: Enricher, mut p: chord.acp.Peer, method: str, params: str) {
+    let (call, _) = p.call(method, params)
+    e.asked(call, method, params)
+}
+
+/// A session with modes, and a mode asked for.
+priv fn mode_asked(mut e: Enricher, mut p: chord.acp.Peer) {
+    asked_with(mut e, mut p, "session/new", "{}")
+    let _ = line_read(mut e, mut p, "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"sessionId\":\"s\",$MODES}}")
+    asked_with(mut e, mut p, "session/set_mode", "{\"sessionId\":\"s\",\"modeId\":\"plan\"}")
+}
+
+const TAKEN: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"
+
+test "a mode taken without a word is told ahead of its answer, once" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    mode_asked(mut e, mut p)
+    let told = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"plan\",\"_meta\":{\"chord/filled\":[\"currentModeId\"]}}}}"
+    assert line_read(mut e, mut p, TAKEN) == "$told\n$TAKEN"
+    assert line_read(mut e, mut p, TAKEN) == TAKEN
+}
+
+test "the agent's own word on its mode wins, and a refusal adds nothing" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    mode_asked(mut e, mut p)
+    let _ = line_read(mut e, mut p, update_line("{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"default\"}"))
+    assert line_read(mut e, mut p, TAKEN) == TAKEN
+    let refused = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-1,\"message\":\"no\"}}"
+    asked_with(mut e, mut p, "session/set_mode", "{\"sessionId\":\"s\",\"modeId\":\"plan\"}")
+    assert line_read(mut e, mut p, refused) == refused
+}
+
+test "a new process of the agent is not known by what the last one said" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    let _ = line_read(mut e, mut p, update_line("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"Read\"}"))
+    let later = update_line("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t\"}")
+    assert line_read(mut e, mut p, later).contains("\"title\":\"Read\"")
+    let afresh = Enricher.new()
+    assert line_read(mut afresh, mut p, later) == later
+}
+
+test "a message no part can read goes on as it came, and is not remembered" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    let odd = update_line("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"Read\",\"rawOutput\":[1e999]}")
+    assert line_read(mut e, mut p, odd) == odd
+    let deep = update_line("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t\",\"title\":\"Read\",\"rawOutput\":${"[".repeat(5000)}${"]".repeat(5000)}}")
+    assert line_read(mut e, mut p, deep) == deep
+    let later = update_line("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t\"}")
+    assert line_read(mut e, mut p, later) == later
+}
+
+test "a request withdrawn, broken lines and other methods are nobody's to fill in" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    for line in ["{\"torn", "[]", "{\"jsonrpc\":\"2.0\",\"method\":\"later\"}", "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"fs/x\"}"] { assert line_read(mut e, mut p, line) == line }
+}
+
+@budget(max_heap_allocs: 60, max_buffer_copies: 60)
+priv fn hear_often(mut e: Enricher, heard: chord.acp.Heard, root: std.json.DocNode) { for _ in 0..2000 { let _ = e.hear(heard, root, NOON) } }
+
+priv fn hear_line(mut e: Enricher, mut p: chord.acp.Peer, line: str) needs { std.test.Asserts } {
+    let read = chord.acp.message(line)
+    assert read.is_some()
+    let .Some(message) = read else { return }
+    let heard = p.hear(line, message.root())
+    hear_often(mut e, heard, message.root())
+}
+
+test "a chunk and a terminal's output cost the same however many calls are known" {
+    let e = Enricher.new()
+    let p = chord.acp.Peer.new()
+    for i in 0..3000 { let _ = line_read(mut e, mut p, update_line("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$i\",\"title\":\"Run\",\"kind\":\"execute\",\"content\":[1]}")) }
+    let chunk = update_line("{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"more\"}}")
+    hear_line(mut e, mut p, chunk)
+    let output = update_line("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c2999\",\"title\":\"Run\",\"kind\":\"execute\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"x\",\"data\":\"more\"}}}")
+    hear_line(mut e, mut p, output)
+    assert e.tools.len() == 1
+}
+
+test "a mode's value in many options is given up past the room there is" {
+    let options = chord.json.read("[${"{\"type\":\"select\"},".repeat(99)}{\"type\":\"select\"}]")?
+    let mode = "m".repeat(1000)
+    assert (try with_value(options.root(), .None, mode, 200000)).is_ok()
+    assert (try with_value(options.root(), .None, mode, 5000)).is_err()
+}
+
+/// A session on a model with prices, by its option.
+priv fn on_opus(mut e: Enricher, mut p: chord.acp.Peer) {
+    asked_with(mut e, mut p, "session/new", "{}")
+    let _ = line_read(mut e, mut p, "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"sessionId\":\"s\",\"configOptions\":[{\"type\":\"select\",\"id\":\"model\",\"name\":\"M\",\"category\":\"model\",\"currentValue\":\"claude-opus-5-6\",\"options\":[]}]}}")
+}
+
+/// The answer to a prompt that took these tokens, and what chord reads of it.
+priv fn answered_with(mut e: Enricher, mut p: chord.acp.Peer, id: u64, input: u64) -> str {
+    asked_with(mut e, mut p, "session/prompt", "{\"sessionId\":\"s\",\"prompt\":[]}")
+    line_read(mut e, mut p, "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":$input,\"outputTokens\":0}}}")
+}
+
+test "a turn is priced by its tokens ahead of its answer, on top of those before it, and never where the agent gave a cost" {
+    let price = chord.prices.turn_cost("claude-opus-5-6", [(.Input, .Whole { n: 100_000 })], NOON.to_i64()) ?? 0.0
+    assert price > 0.0
+    for agent in ["claude", "dirac"] {
+        let e = Enricher.of(agent)
+        let p = chord.acp.Peer.new()
+        on_opus(mut e, mut p)
+        let first = answered_with(mut e, mut p, 1, 100_000)
+        assert first.contains("\"used\":100000") && first.contains("\"amount\":$price,\"currency\":\"USD\"") && first.contains("[\"used\",\"cost\",\"size\"]")
+        // The second total of an agent that gives those grew by nothing.
+        assert answered_with(mut e, mut p, 2, 100_000).contains("\"amount\":${if agent == "dirac" { price } else { price + price }},")
+        assert line_read(mut e, mut p, update_line("{\"sessionUpdate\":\"usage_update\",\"used\":5,\"size\":9}")).contains("[\"cost\"]")
+        let own = update_line("{\"sessionUpdate\":\"usage_update\",\"used\":5,\"size\":9,\"cost\":{\"amount\":1,\"currency\":\"USD\"}}")
+        assert line_read(mut e, mut p, own) == own
+        assert answered_with(mut e, mut p, 3, 100_000).starts_with("{\"jsonrpc\":\"2.0\",\"id\":3")
+    }
+}

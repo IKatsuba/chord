@@ -1,0 +1,32 @@
+namespace chord.cli
+
+test "ACP: only launch settings stay cached and each folder warns once" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-servers-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for folder in ["config/chord", "a/.chord", "b/.chord"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+        let off = r#"{"agents":{"fx":{"mcpServers":false}}}"#
+        let on = r#"{"agents":{"fx":{"mcpServers":true}}}"#
+        let shared = r#"{"mcpServers":{"ok":{"command":"local","env":{"A":"hidden"}},"bad":{"type":"http","url":"https://host.invalid","headers":{"K":["hidden"]}}}}"#
+        let user = "$root/config/chord/settings.json"
+        std.sys.write_text(user, off)?
+        for folder in ["a", "b"] { std.sys.write_text("$root/$folder/.mcp.json", shared)? }
+        let result = run(Caller { args: ["acp", "fx"], cwd: "$root/a", home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false })
+        let .Some(s) = result.serves else { assert false; return }
+        let serving = s.clone()
+        for folder in ["a", "b"] {
+            let placed = serving.place("$root/$folder")
+            assert placed.lines.len() == 1 && placed.lines[0].contains("bad.headers.K") && !placed.lines[0].contains("hidden")
+            let .Ok(spec) = placed.spec else { assert false; return }
+            assert spec.brought.barred == .Some(user.clone()) && spec.brought.servers[0].contains("hidden")
+            std.sys.write_text("$root/$folder/.chord/settings.json", on)?
+            std.sys.write_text("$root/$folder/.mcp.json", shared.replace("local", "changed"))?
+            let again = serving.place("$root/$folder")
+            assert again.lines.is_empty()
+            let .Ok(next) = again.spec else { assert false; return }
+            assert next.brought.servers[0].contains("changed")
+            assert next.brought.barred.is_some() == (folder == "a")
+        }
+    }
+}

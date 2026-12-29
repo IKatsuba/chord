@@ -1,0 +1,153 @@
+namespace chord.ui
+
+priv const OFFER_FORK: str = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#
+
+/// No process other than a session is requested in these histories. The first
+/// four session numbers, keys and process numbers therefore agree.
+priv fn Hand.finish_fork(mut h: Hand, key: u64, source: str, clock: str) {
+    h.is(key)
+    h.frame()
+    h.sent_to = []
+    h.agent([OFFER_FORK])
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == key
+    let line = h.sent_to[0].1
+    assert line.contains("\"method\":\"session/fork\"") && line.contains("\"sessionId\":\"$source\"")
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s$key\"}}"])
+    h.w.app.date(key, clock)
+    h.frame()
+    assert h.w.app.session(key) is .Some(s) && s.takes_prompts()
+}
+
+/// Each record starts at the split, including a fork of a fork. Even a late
+/// write of its source would be visible here.
+priv fn Hand.check_fork_record(mut h: Hand, key: u64, from: str) {
+    let saved = ""
+    let heads: u64 = 0
+    for each in std.mem.take(mut h.w.app.records) {
+        match each {
+            .Head { session, text } => {
+                heads += 1
+                assert session == key && text.contains("\"sessionId\":\"s$key\"") && !text.contains("\"parent\"")
+            },
+            .Append { session, text } => {
+                assert session == key
+                saved.push(text)
+            },
+            .Beside { session, first } => assert session == key && first == key,
+            _ => {},
+        }
+    }
+    assert heads == 1 && saved.contains("\"from\":\"$from\"") && !saved.contains("source text")
+    assert saved.split("\"type\":\"forked\"").len() == 2 && saved.split("\"type\":\"prompt\"").len() == 2
+    assert saved.contains("own-$key")
+}
+
+test "fork window: siblings and a nested fork keep snapshots, records and identical permission ids separate" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew([], 120, 40)?
+    h.w.warn(["source warning"])
+    h.reads("source text\r")
+    h.ends(2)
+    h.pass(REST_MS)
+    h.w.say_to(1, .Noted { text: "shared note", has_failed: false })
+    h.w.app.records = []
+    let first = h.w.fork_beside(1, "first", "a", h.now())?
+    h.w.say_to(1, .Noted { text: "after first", has_failed: true })
+    let second = h.w.fork_beside(1, "second", "b", h.now())?
+    let opening: Vec<u64> = [first, second]
+    while !opening.is_empty() {
+        let key = opening.remove(rng.below(opening.len()))?
+        h.finish_fork(key, "s", "08:0$key")
+        h.goes_to(key)
+        assert h.shows("source text") && h.shows("source warning") && h.shows("shared note")
+        assert h.shows("after first") == (key == second)
+        assert h.shows("forked from main · 08:0$key")
+    }
+    for each in std.mem.take(mut h.w.app.records) { assert each is .Beside { .. } }
+    h.goes_to(first)
+    h.reads("own-$first\r")
+    h.is(first)
+    h.ends(2)
+    h.pass(REST_MS)
+    h.check_fork_record(first, "main")
+    h.w.say_to(first, .Noted { text: "first only", has_failed: false })
+    h.goes_to(second)
+    let nested = h.w.fork_beside(first, "nested", "c", h.now())?
+    h.finish_fork(nested, "s$first", "09:04")
+    for each in std.mem.take(mut h.w.app.records) { assert each is .Beside { session, first: initial } && session == nested && initial == nested }
+    h.goes_to(nested)
+    assert h.shows("first only") && h.shows("own-$first") && !h.shows("after first")
+    assert h.shows("forked from first · 09:04") && h.shows("forked from main · 08:02")
+    for key in [second, nested] {
+        h.goes_to(key)
+        h.reads("own-$key\r")
+        h.check_fork_record(key, if key == second { "main" } else { "first" })
+    }
+    h.goes_to(1)
+    assert !h.shows("first only") && !h.shows("own-") && !h.shows("forked from")
+    h.reads("source again\r")
+    h.goes_to(first)
+    h.reads("first again\r")
+    let waiting: Vec<u64> = [1, first, second, nested]
+    for key in waiting {
+        h.is(key)
+        h.asks_now(7, "only-$key", YES_NO, if key == 1 { "s" } else { "s$key" })
+    }
+    h.sent_to = []
+    while !waiting.is_empty() {
+        let key = waiting.remove(rng.below(waiting.len()))?
+        h.goes_to(key)
+        h.pass(REST_MS)
+        assert h.shows("only-$key") && h.w.ask_id == 1
+        h.reads(if key == 1 { "2" } else { "1" })
+        assert h.sent_to.len() == 1 && h.sent_to[0].0 == key && h.sent_to[0].1.contains("\"id\":7")
+        assert h.sent_to[0].1.contains("\"optionId\":\"y\"") == (key != 1)
+        h.sent_to = []
+        for s in h.w.app.sessions { assert s.waits.len() == if waiting.contains(s.number) { 1 } else { 0 } }
+    }
+}
+
+test "fork window: a fork whose source closes or clears during startup uses the original session and snapshot" {
+    for close in [false, true] {
+        let h = crew([], 80, 24)?
+        let parent = h.w.fork_beside(1, "parent", "p", h.now())?
+        h.finish_fork(parent, "s", "11:01")
+        h.goes_to(parent)
+        h.reads("a remembered turn\r")
+        h.ends(2)
+        h.pass(REST_MS)
+        h.w.say_to(parent, .Noted { text: "remember this", has_failed: false })
+        let child = h.w.fork_beside(parent, "child", "c", h.now())?
+        h.goes_to(1)
+        if close { h.w.app.close_beside(parent, h.now()) } else { h.w.app.clear(parent, h.now()) }
+        h.w.settle(h.now())
+        let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+        assert h.w.app.agent_of(2).is_none()
+        h.finish_fork(child, "s2", "11:02")
+        h.goes_to(child)
+        assert h.shows("a remembered turn") && h.shows("remember this")
+        assert h.shows("forked from main · 11:01") && h.shows("forked from parent · 11:02")
+        h.goes_to(1)
+        assert !h.shows("a remembered turn") && !h.shows("remember this")
+    }
+}
+
+test "fork window: a failed start keeps the draft with the fork whether shown or behind" {
+    for behind in [false, true] {
+        let h = crew([])?
+        h.reads("my draft")
+        let child = h.w.fork_beside(1, "branch", "b", h.now())?
+        h.goes_to(child)
+        h.reads("unsent")
+        h.pastes(" words")
+        if behind { h.goes_to(1) }
+        h.is(child)
+        h.agent([OFFER_FORK, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"missing source"}}"#])
+        let _ = h.hears([.Gone { proc: child, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+        assert h.w.app.session_at(child) == .Some(2) && h.w.app.sessions[1].phase is .Failed { .. }
+        h.goes_to(child)
+        assert h.draft() == "unsent words" && h.sent_each().is_empty()
+        h.goes_to(1)
+        assert h.draft() == "my draft"
+    }
+}

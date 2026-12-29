@@ -1,0 +1,26 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────
+  ── ↑ 40 lines above ──────────────────
+  tab ← → ↑ ↓ space to answer forms
+  ctrl + c to stop the turn and its form
+  /vim for vim mode
+  ctrl + p for commands
+  ? for shortcuts
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-39 - - dim
+1:2-40 - - dim
+2:2-35 - - dim
+3:2-40 - - dim
+4:2-19 - - dim
+5:2-23 - - dim
+6:2-17 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,119 @@
+namespace chord.session
+
+test "a remote takeover and the prompt it overtook each keep their own figures exactly once" {
+    let k = kept()
+    k.t.s.is_claude = true
+    k.send()
+    k.send()
+    k.stops(2, ",\"usage\":{\"inputTokens\":3}")
+    k.t.ms += 7
+    k.remote()
+    k.costs("0")
+    k.t.ms += 20
+    k.give(.Want { want: .Interrupt })
+    let lines = k.text.lines()
+    assert lines[4].starts_with("{\"type\":\"update\",\"turnId\":\"cycle-1005000-1\",")
+    assert lines[4].ends_with(",\"remote\":true}")
+    assert lines[5] == "{\"type\":\"result\",\"turnId\":\"turn-1\",\"result\":{\"status\":\"completed\",\"stopReason\":\"end_turn\"}}"
+    assert lines[6] == "{\"type\":\"usage\",\"turnId\":\"turn-1\",\"usage\":{\"inputTokens\":3}}"
+    assert lines[7].contains("\"turnId\":\"cycle-1005000-1\"")
+    assert lines[8] == "{\"type\":\"cancel\",\"turnId\":\"cycle-1005000-1\",\"at\":1005027}"
+    assert lines[9].starts_with("{\"type\":\"result\",\"turnId\":\"cycle-1005000-1\",")
+    assert lines[10] == "{\"type\":\"usage\",\"turnId\":\"cycle-1005000-1\",\"usage\":{},\"cost\":{\"amount\":0,\"currency\":\"USD\"}}"
+    assert lines.len() == 11
+}
+
+test "a late cost goes only to the retired session even when the new one has the same turn id" {
+    let old = kept()
+    old.send()
+    old.give(.Want { want: .Close })
+    let fresh = kept()
+    fresh.send()
+    old.costs("2")
+    fresh.stops(2, "")
+    old.stops(2, ",\"usage\":{\"inputTokens\":1}")
+    old.costs("3")
+    assert old.kinds() == "session opened state prompt update turn-1 update turn-1"
+    assert fresh.kinds() == "session opened state prompt result"
+}
+
+test "an update is recorded with its own number spelling and escapes and no extra time" {
+    let k = kept()
+    k.send()
+    let update = "{ \"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"\\u754c\"},\"_meta\":{\"v\":1e3} }"
+    k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}")
+    assert k.text.ends_with("{\"type\":\"update\",\"turnId\":\"turn-1\",\"update\":$update}\n")
+}
+
+test "a permission and its answer write no part of the record" {
+    let k = kept()
+    k.send()
+    k.says("{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"a\",\"title\":\"Read\"},\"options\":$OPTIONS}}")
+    assert k.t.s.waits.len() == 1
+    k.give(.Want { want: .Answer { wait: 1, option: .Some("no") } })
+    assert k.t.s.waits.is_empty()
+    k.stops(2, "")
+    assert k.kinds() == "session opened state prompt result"
+}
+
+test "the recovery head keeps the supplied past through the first state and nothing later" {
+    let k = kept()
+    let past = "{\"type\":\"prompt\",\"turnId\":\"history-1\",\"at\":1,\"prompt\":\"past\",\"images\":0}\n"
+    k.t.s.keep_open([past.clone()], k.t.now())
+    k.costs("1")
+    k.send()
+    let head = k.t.s.record_head()
+    assert head.lines().len() == 4 && k.text.starts_with(head)
+    assert head.ends_with("$past{\"type\":\"opened\",\"at\":1005000}\n{\"type\":\"state\",\"options\":{}}\n")
+    assert k.kinds() == "session prompt opened state update prompt"
+    assert k.t.s.record_head().is_empty()
+}
+
+test "reopened acceptance keeps public answers but no secret, accompanying note or ordinary form value" {
+    for (form, public) in [(SECRET, true), (FORM, false)] {
+        let k = kept()
+        k.send()
+        k.elicits(7, form)
+        let fields: Vec<(str, chord.forms.Value)> = [("token", .Text { text: "hidden-token" }), ("note", .Text { text: "hidden-note" }), ("name", .Text { text: "界👩‍💻" })]
+        k.give(.Want { want: .AnswerInput { wait: k.t.s.waits[0].id, reply: .Accept { content: .Some(chord.forms.Content { fields }) } } })
+        assert !k.text.contains("hidden-token") && !k.text.contains("hidden-note") && k.text.contains("界👩‍💻") == public
+        let t = k.past()?.transcript()
+        assert t.entries.len() == 2 && t.turn == .Idle
+        if t.entries[1].body is .Input { outcome, content, .. } {
+            assert outcome == .Accepted
+            if content is .Some(given) { assert public && given.json() == r#"{"name":"界👩‍💻"}"# } else { assert !public }
+        } else { assert false }
+    }
+}
+
+test "a form open at close settles in place before a later answer when reopened" {
+    let k = kept()
+    k.send()
+    k.elicits(5, FORM)
+    k.elicits(6, LINK)
+    k.give(.Want { want: .AnswerInput { wait: k.t.s.waits[1].id, reply: .Decline } })
+    k.give(.Want { want: .Leave })
+    assert k.text.lines().filter({ l => l.contains("\"type\":\"answered\"") }).len() == 1
+    let t = k.past()?.transcript()
+    assert t.turn == .Idle && t.entries.len() == 3
+    assert t.entries[1].body is .Input { asked, outcome: .Cancelled, content: .None } && asked.message == "Fill"
+    assert t.entries[2].body is .Input { asked, outcome: .Declined, content: .None } && asked.message == "Look"
+}
+
+test "steering a prompt into a monitor message records the same destination as its cost" {
+    let k = Kept { t: steerable() }
+    let _ = k.t.watches("build", 1)
+    k.give(.Watching { run: 1 })
+    let event = chord.monitors.Event {}
+    event.add(["finished"])
+    k.give(.Batch { run: 1, event })
+    k.send()
+    let _ = k.t.steers()
+    k.says(r#"{"jsonrpc":"2.0","id":3,"result":{"outcome":"injected"}}"#)
+    k.costs("3")
+    k.stops(2, "")
+    assert k.text.contains(r#""type":"prompt","turnId":"message-1005000-1""#)
+    assert k.text.contains(r#""type":"prompt","turnId":"turn-1","at":1005000,"prompt":"go","images":0,"into":"message-1005000-1""#)
+    assert k.text.contains(r#""type":"usage","turnId":"message-1005000-1","usage":{},"cost":{"amount":3,"currency":"USD"}"#)
+    assert !k.text.contains(r#""type":"usage","turnId":"turn-1""#)
+}

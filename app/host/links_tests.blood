@@ -1,0 +1,34 @@
+/// The PATH of every script that the tests of the app start.
+namespace chord.host
+
+/// tool/links of the checkout, where the tests run: links to the few programs that the scripts use, and nothing else. Never /bin or
+/// /usr/bin, where a script that came to call `open` or `pbcopy` would reach the person's desktop.
+fn links() -> str needs { std.sys.Fs } { (std.sys.Fs.resolve("tool/links") catch { std.sys.IoError { .. } => "/nowhere" }) }
+
+test "links: a script finds its tools, and none that reaches the desktop, the clipboard or the network" {
+    let seen: Vec<Seen> = []
+    let names: Vec<str> = []
+    let at: Vec<str> = []
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for each in std.sys.Fs.list(links())? { names.push(each.name.clone()) }
+        names.sort()
+        for each in names { at.push("${links()}/$each") }
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, [
+                "for each in cat head mkfifo od perl seq sh sleep tr yes; do command -v $$each || echo no $$each; done",
+                "for each in open osascript pbcopy pbpaste curl ssh; do command -v $$each && echo found; done; echo none",
+            ])
+            seen = heard(link, 2)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+    }
+    let wanted: Vec<str> = ["cat", "head", "mkfifo", "od", "perl", "seq", "sh", "sleep", "tr", "yes"]
+    assert names == wanted
+    assert seen[0].lines == at
+    assert seen[1].lines == ["none"]
+}

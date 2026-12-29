@@ -1,0 +1,46 @@
+/// `chord upgrade` of this build can reach this machine alone, and no manager but the stand-ins.
+namespace fake
+
+test "fake: the registry's address is this machine's, spelled one way" {
+    for base in ["http://127.0.0.1:1/", "http://127.0.0.1:65535/", "https://127.0.0.1:65535/"] { assert is_of_this_machine(base) }
+    for base in ["", "http://127.0.0.1:1", "http://127.0.0.1:/", "http://127.0.0.1/", "http://localhost:1/", "http://127.0.0.1:1@other/", "http://127.0.0.1:1/x/", "http://127.0.0.1:1:2/", "http://127.0.0.10:1/", "HTTP://127.0.0.1:1/", "https://registry.npmjs.org/", "http://127.0.0.1:0/", "http://127.0.0.1:00001/", "http://127.0.0.1:65536/", "http://127.0.0.1:99999/", "http://127.0.0.1:100000/"] { assert !is_of_this_machine(base) }
+}
+
+/// What a start of `npm` with this PATH comes to: the file, or why there is none.
+priv fn starts(path: str) -> str needs { std.sys.Env, std.sys.Fs, chord.host.Kernel } {
+    let got = try held(["npm"], chord.host.Environment.of(["PATH=$path"]))
+    match got { .Ok(file) => file.clone(), .Err(e) => e.how.line(["npm"]) }
+}
+
+test "fake: a manager is one of the folder, or none" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-fake-")?
+        let place = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let box = std.sys.Fs.resolve(place)?
+        for each in ["in", "out", "in-too"] {
+            std.sys.Fs.make_dir_all("$box/$each")?
+            std.sys.write_text("$box/$each/npm", "")?
+            let fd = std.os.into_raw(move std.os.open("$box/$each/npm", std.os.O_RDONLY, 0)?)
+            std.os.fchmod(fd, 0o755)?
+            std.os.close_quiet(move std.os.from_raw(fd))
+        }
+        std.sys.Fs.make_dir_all("$box/in/links")?
+        std.sys.Fs.symlink("$box/out/npm", "$box/in/links/npm")?
+        provide { std.sys.Env.Test } {
+            assert starts("$box/in") == "npm: CHORD_FAKE_MANAGERS names no folder"
+            for bad in ["", "in"] {
+                std.sys.Env.Test.set("CHORD_FAKE_MANAGERS", bad)
+                assert starts("$box/in") == "npm: CHORD_FAKE_MANAGERS names no folder"
+            }
+            for bad in ["/", "$box/none"] {
+                std.sys.Env.Test.set("CHORD_FAKE_MANAGERS", bad)
+                assert starts("$box/in") == "npm: npm is outside CHORD_FAKE_MANAGERS"
+            }
+            std.sys.Env.Test.set("CHORD_FAKE_MANAGERS", "$box/in")
+            assert starts("$box/in") == "$box/in/npm"
+            assert starts("$box/none") == "npm is not on PATH."
+            for other in ["out", "in-too", "in/links"] { assert starts("$box/$other") == "npm: npm is outside CHORD_FAKE_MANAGERS" }
+        }
+    }
+}

@@ -1,0 +1,43 @@
+namespace cellkit
+
+test "hits: the lit one stays in sight, and what is new is seen from the first" {
+    let h = Hits {}
+    h.fit(10, 0, 1, 4, "")
+    assert h.height() == 4 && h.seen == 0
+    h.fit(10, 5, 1, 4, "")
+    assert h.seen == 2
+    h.fit(10, 4, 1, 4, "")
+    assert h.seen == 2
+    h.fit(10, 1, 1, 4, "")
+    assert h.seen == 1
+    h.fit(10, 0, 2, 4, "")
+    assert h.seen == 0
+    h.fit(0, 0, 3, 4, "")
+    assert h.height() == 0
+}
+
+test "hits: the wheel moves what is seen and not what is lit, until that changes" {
+    let h = Hits {}
+    h.fit(10, 0, 1, 4, "")
+    assert h.turns_at(3) && !h.turns_at(4) && h.turn(3, false) && h.seen == 3
+    h.fit(10, 0, 1, 4, "")
+    assert h.seen == 3 && h.turn(30, false) && h.seen == 6 && !h.turn(1, false)
+    h.fit(10, 1, 1, 4, "")
+    assert h.seen == 0
+    h.fit(4, 0, 2, 4, "")
+    assert !h.turns_at(0)
+}
+
+test "hits: a note takes a row of the names, but not the only one" {
+    let h = Hits {}
+    h.fit(10, 0, 1, 4, "wait")
+    assert h.height() == 4 && h.shown() == 3
+    h.fit(3, 0, 1, 1, "wait")
+    assert h.height() == 1 && h.shown() == 1
+    h.fit(0, 0, 1, 1, "wait")
+    assert h.height() == 1 && h.shown() == 0
+    h.fit(1, 0, 1, 4, "wait")
+    assert h.height() == 2 && h.shown() == 1
+    h.fit(1, 0, 1, 0, "wait")
+    assert h.height() == 0
+}

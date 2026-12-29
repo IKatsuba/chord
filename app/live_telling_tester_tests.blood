@@ -1,0 +1,76 @@
+namespace chord
+
+priv const TELL_AT: chord.session.Now = chord.session.Now { ms: 1, wall: 1 }
+priv const FINISHED_LINE: str = r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#
+
+priv fn sending_stage() -> Stage {
+    let a = chord.app.App.new(chord.host.Environment {})
+    let _ = a.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, TELL_AT)
+    a.tell_of("x", .Osc9)
+    let s = Stage { window: chord.ui.Window.new(move a, .None, false, "", TELL_AT) }
+    let _ = s.take([.Lines { proc: 1, lines: [
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#,
+    ] }], TELL_AT)
+    assert s.window.app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, TELL_AT)
+    let before = cellkit.Cues {}
+    s.tells(mut before)
+    assert before.raw.ends_with("\u{1b}]7501;state=working:app=chord:title=Z28=\u{1b}\\")
+    s.window.app.records.clear()
+    s
+}
+
+test "live: a final answer with leave or failure reaches the record exactly once without telling the terminal" {
+    let ends: Vec<chord.host.FromIo> = [.Leaving, .Failed]
+    for end in ends {
+        for overtook in [false, true] {
+            let s = sending_stage()
+            let link = chord.host.Link.open()
+            link.is_leaving.store(true, .Release)
+            let cues = cellkit.Cues {}
+            if overtook {
+                let flush: Vec<chord.host.FromIo> = [.Flushed { session: 1 }]
+                s.hushes(flush, link)
+                assert !s.take(flush, TELL_AT)
+                s.tells(mut cues)
+                assert cues.raw.is_empty()
+            }
+            let batch: Vec<chord.host.FromIo> = [.Lines { proc: 1, lines: [FINISHED_LINE] }, end.clone()]
+            s.hushes(batch, link)
+            assert s.take(batch, TELL_AT)
+            chord.host.Link.close(move link)
+            s.tells(mut cues)
+            assert cues.raw.is_empty()
+            assert s.window.app.sessions[0].transcript.turn is .Idle
+            let saved = ""
+            for each in s.window.app.records {
+                if each is .Append { session, text } { assert session == 1; saved.push(text) }
+            }
+            assert saved.split("\"type\":\"result\"").len() == 2
+            assert saved.contains(r#""turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}"#)
+        }
+    }
+}
+
+test "live: the editor gets the note once, the new session id precedes done and clear forgets it" {
+    let s = sending_stage()
+    s.window.app.lent(true)
+    let away = cellkit.Cues {}
+    assert !s.take([.Flushed { session: 1 }], TELL_AT)
+    s.tells(mut away)
+    assert away.raw.is_empty()
+    assert !s.take([.Lines { proc: 1, lines: [FINISHED_LINE] }], TELL_AT)
+    s.tells(mut away)
+    assert away.raw == "\u{1b}]9;x is waiting for your input\u{7}"
+    let back = cellkit.Cues {}
+    s.returns(true, mut back)
+    assert back.raw == "\u{1b}]1337;SetUserVar=chord_session=cw==\u{7}\u{1b}]7501;state=done:app=chord:title=Z28=:msg=eCBpcyB3YWl0aW5nIGZvciB5b3VyIGlucHV0\u{1b}\\"
+    s.window.app.replace(.None, TELL_AT)
+    let cleared = cellkit.Cues {}
+    s.tells(mut cleared)
+    assert cleared.raw == "\u{1b}]1337;SetUserVar=chord_session=\u{7}\u{1b}]7501;state=idle:app=chord\u{1b}\\"
+    let stale = cellkit.Cues {}
+    assert !s.take([.Flushed { session: 1 }], TELL_AT)
+    s.tells(mut stale)
+    assert stale.raw.is_empty()
+}

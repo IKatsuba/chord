@@ -1,0 +1,60 @@
+case same id and time, distinct named record
+ all 3
+  "a.jsonl" "a" "dup" "fake" "/w" 11 "first" null null null false
+  "newer.jsonl" "newer" "child" "fake" "/w" 18 "working" "p" "kid" null false
+  "z.jsonl" "z" "dup" "fake" "/w" 11 "last" null null null false
+ ask "fake" "/w" "dup"
+ id 2
+  "a.jsonl" "a" "dup" "fake" "/w" 11 "first" null null null false
+  "z.jsonl" "z" "dup" "fake" "/w" 11 "last" null null null false
+ named 1
+  "dup.jsonl" "dup" "other" "fake" "/w" 2 "" null null null false
+ latest 1
+  "a.jsonl" "a" "dup" "fake" "/w" 11 "first" null null null false
+ row "newer" true "kid · working" "56 years ago"
+ quit "z"
+ quit "a"
+ ask "fake" "/w" "other"
+ id 0
+ named 0
+ latest 1
+  "a.jsonl" "a" "dup" "fake" "/w" 11 "first" null null null false
+ row "newer" true "kid · working" "56 years ago"
+ row "a" true "first" "56 years ago"
+ quit "dup"
+case link points at the winning record
+ all 1
+  "z.jsonl" "z" "a" "fake" "/w" 20 "win" null null null false
+ ask "fake" "/w" "a"
+ id 1
+  "z.jsonl" "z" "a" "fake" "/w" 20 "win" null null null false
+ named 0
+ latest 1
+  "z.jsonl" "z" "a" "fake" "/w" 20 "win" null null null false
+ quit "z"
+ ask "fake" "/w" "b"
+ id 0
+ named 0
+ latest 1
+  "z.jsonl" "z" "a" "fake" "/w" 20 "win" null null null false
+ row "z" true "win" "56 years ago"
+case later bytes hide the latest prompt
+ all 2
+  "a.jsonl" "a" "s1" "fake" "/w" 24 "early" null null null false
+  "b.jsonl" "b" "s2" "fake" "/w" 22 "other" null null null false
+ ask "fake" "/w" "s1"
+ id 1
+  "a.jsonl" "a" "s1" "fake" "/w" 24 "early" null null null false
+ named 0
+ latest 1
+  "a.jsonl" "a" "s1" "fake" "/w" 24 "early" null null null false
+ row "b" true "other" "56 years ago"
+ quit "a"
+ ask "fake" "/w" "a"
+ id 0
+ named 1
+  "a.jsonl" "a" "s1" "fake" "/w" 24 "early" null null null false
+ latest 1
+  "a.jsonl" "a" "s1" "fake" "/w" 24 "early" null null null false
+ row "a" true "early" "56 years ago"
+ row "b" true "other" "56 years ago"

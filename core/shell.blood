@@ -1,0 +1,122 @@
+/// A command of the person's in words: what is drawn of its output and its end, and what the agent is told of it.
+namespace chord.shell
+
+/// Said where the output went past its limit.
+pub const CUT: str = "… output cut"
+
+const STOPPED: str = "Stopped by the user"
+
+/// Output as it is read: without escapes, without what a carriage return wrote over, without blanks at its end.
+pub fn clean(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in cells.stripped(text).replace("\r\n", "\n").split("\n") {
+        let from: u64 = 0
+        for i in 0..line.len() { if line.byte(i) == '\r' { from = i + 1 } }
+        lines.push(line[from..].clone())
+    }
+    let out = std.text.join(lines, "\n")
+    let end = out.len()
+    while end > 0 {
+        let at = out.floor_char_boundary(end - 1)
+        let c = std.text.decode_char(out, at).c
+        // JavaScript's `\s`, which leaves U+0085 out.
+        if c == 0x85 || !chord.json.is_blank(c) { break }
+        end = at
+    }
+    out[..end].clone()
+}
+
+/// How it ended, where that is news: nothing while it runs or after a success.
+pub fn ending(run: chord.transcript.ShellRun) -> Option<str> {
+    if run.is_running { return .None }
+    if run.error is .Some(why) { return .Some("Error: $why") }
+    if run.is_stopped { return .Some(STOPPED) }
+    let code = run.code ?? 0
+    if code == 0 { .None } else { .Some("Exit code $code") }
+}
+
+/// The commands of these turns, in this order, as the agent is told of them: in Claude Code's own envelopes.
+pub fn context(t: chord.transcript.Transcript, turns: Vec<str>) -> str {
+    let runs: Vec<chord.transcript.ShellRun> = []
+    for turn in turns { for e in t.entries { if e.turn == turn { if e.body is .Shell { run } { runs.push(run.clone()) } } } }
+    told(runs)
+}
+
+/// The same of these commands.
+pub fn told(runs: Vec<chord.transcript.ShellRun>) -> str {
+    let out: Vec<str> = []
+    for run in runs { out.push(envelope(run)) }
+    std.text.join(out, "\n")
+}
+
+priv fn envelope(run: chord.transcript.ShellRun) -> str {
+    let cut = if run.is_cut { "\n$CUT" } else { "" }
+    let status = if ending(run) is .Some(note) { "<bash-status>$note</bash-status>" } else { "" }
+    "<bash-input>${run.command}</bash-input>\n<bash-stdout>${clean(run.out)}$cut</bash-stdout><bash-stderr>${clean(run.err)}</bash-stderr>$status"
+}
+
+/// A prompt after what is held for it.
+pub fn with_context(context: str, prompt: str) -> str { if context.is_empty() { prompt.clone() } else { "$context\n\n$prompt" } }
+
+/// A script of a code block without the `$ ` of a shell's prompt at the start of its lines.
+pub fn without_prompts(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") { lines.push(if line.starts_with("$ ") { line[2..].clone() } else { line.clone() }) }
+    std.text.join(lines, "\n")
+}
+
+/// The commands `context` put ahead of a prompt, and the prompt itself.
+pub fn split_context(text: str) -> (Vec<chord.transcript.ShellRun>, str) {
+    let runs: Vec<chord.transcript.ShellRun> = []
+    let from: u64 = 0
+    while read_envelope(text, from) is .Some(read) {
+        runs.push(read.0.clone())
+        from = read.1
+    }
+    (move runs, text[from..].clone())
+}
+
+/// The command told of at `from`, and where what follows it starts.
+priv fn read_envelope(s: str, from: u64) -> Option<(chord.transcript.ShellRun, u64)> {
+    if !std.text.matches_at(s, from, "<bash-input>") { return .None }
+    let (command, out_at) = part(s, from + "<bash-input>".len(), "</bash-input>\n<bash-stdout>")?
+    let (out, err_at) = part(s, out_at, "</bash-stdout><bash-stderr>")?
+    let (err, end) = part(s, err_at, "</bash-stderr>")?
+    let run = chord.transcript.ShellRun { command: command.clone(), is_running: false, out: out.clone(), err: err.clone(), code: .Some(0) }
+    if std.text.matches_at(s, end, "<bash-status>") {
+        if part(s, end + "<bash-status>".len(), "</bash-status>") is .Some(read) {
+            read_ending(mut run, read.0)
+            end = read.1
+        }
+    }
+    let cut = "\n$CUT"
+    if run.out.ends_with(cut) {
+        run.out = run.out[..run.out.len() - cut.len()].clone()
+        run.is_cut = true
+    }
+    while end < s.len() && s.byte(end) == '\n' { end += 1 }
+    .Some((move run, end))
+}
+
+/// What stands from `from` up to `close`, and where what follows that starts.
+priv fn part(s: str, from: u64, close: str) -> Option<(str, u64)> {
+    let at = s.find_from(close, from) catch { NotFound { .. } => return .None }
+    .Some((s[from..at].clone(), at + close.len()))
+}
+
+/// The words of `ending` read back.
+priv fn read_ending(mut run: chord.transcript.ShellRun, note: str) {
+    run.code = .None
+    if note == STOPPED {
+        run.is_stopped = true
+        return
+    }
+    if note.starts_with("Exit code ") && !note.contains("+") {
+        let code = std.num.parse_i64(note["Exit code ".len()..]) catch { std.Malformed { .. } => std.i64.MAX, std.Overflow => std.i64.MAX }
+        if code >= std.i32.MIN.to_i64() && code <= std.i32.MAX.to_i64() {
+            run.code = .Some(code.to_i32())
+            return
+        }
+    }
+    run.error = .Some(if note.starts_with("Error: ") { note["Error: ".len()..].clone() } else { note.clone() })
+}

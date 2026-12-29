@@ -1,0 +1,27 @@
+/// Escaped halves of a character in a team file. What is read and what is refused is what the Dart app says of each text.
+namespace chord.yaml_value
+
+priv fn keys_of(text: str) -> str {
+    let held = read(text) catch { Refused { why, .. } => return "refused: $why" }
+    let keys: Vec<str> = []
+    if held is .Map(members) { for (key, _) in members { keys.push(key.clone()) } }
+    std.text.join(keys, " ")
+}
+
+test "yaml: an escaped half of a character is refused in double quotes alone" {
+    // In single quotes and without any they are letters like others, and the two keys are two.
+    assert keys_of("'\\ud800': 1\n'\\U0000d800': 2\n") == "\\ud800 \\U0000d800"
+    assert keys_of("a: x\\ud83d\\ude00\n") == "a"
+    // A backslash that is escaped itself escapes nothing.
+    assert read("a: \"\\\\ud83d\"\n")? == .Map { members: [("a", .Text("\\ud83d"))] }
+    assert keys_of("\"\\\\ud800\": 1\n\"\\\\U0000d800\": 2\n") == "\\ud800 \\U0000d800"
+    for text in ["\"\\ud83d\\ude00\": 1\n", "a: \"\\\\\\ud83d\"\n", "'\\ud800': 1\n'\\U0000d800': 2\na: \"\\ud83d\\ude00\"\n"] {
+        assert keys_of(text).starts_with("refused: invalid Unicode")
+    }
+}
+
+test "yaml: what else is wrong is said of the text as it stands" {
+    let plain = keys_of("'\\ud800': 1\n'\\ud800': 2\n")
+    assert plain.starts_with("refused: duplicate")
+    assert keys_of("a: *no\nb: '\\ud800'\n") == keys_of("a: *no\nb: c\n")
+}

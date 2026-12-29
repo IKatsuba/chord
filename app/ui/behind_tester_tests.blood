@@ -1,0 +1,193 @@
+namespace chord.ui
+
+/// Each history has the same four waits, in a different order. The keys, process
+/// numbers and session numbers agree until any session closes in these runs.
+test "behind: two permissions, a form and a note all numbered one keep their choice and answer" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["one", "two", "three", "four"], 80, 24)?
+    let available: Vec<u64> = [2, 3, 4, 5]
+    let form = available.remove(rng.below(4))?
+    let plan = available.remove(rng.below(3))?
+    let yes = available.remove(rng.below(2))?
+    let no = available[0]
+    let order: Vec<u64> = [form, plan, yes, no]
+    while !order.is_empty() {
+        let key = order.remove(rng.below(order.len()))?
+        h.goes_to(key)
+        h.is(key)
+        h.reads("go$key\r")
+        assert h.sent_each() == "$key go$key"
+        if key == form {
+            h.forms(7, r#"{"type":"object","properties":{"name":{"type":"string"}}}"#)
+        } else if key == plan { h.puts_plan_now(7) } else { h.asks_now(7, "Run $key") }
+        h.pass(REST_MS)
+        assert h.w.ask_id == 1
+        if key == form { h.reads("entry"); h.pastes("F$form") }
+        if key == plan { h.reads("${NOTED}note"); h.pastes("P$plan") }
+        if key == no { h.reads(DOWN) }
+    }
+    h.goes_to(1)
+    for s in h.w.app.sessions[1..] { assert s.waits.len() == 1 }
+    // A plan has no notification.
+    assert h.w.app.teller.roster.wanting().len() == 3 && h.sent_to.is_empty()
+    h.pass(REST_MS)
+    // An old request, newly in front. Try Enter before paint and a digit just before 300 ms.
+    h.w.show(yes, h.now())
+    h.reads("\r")
+    assert h.sent_to.is_empty() && h.lit() == "1. Yes"
+    h.pass(VIEW_MS - 2)
+    h.reads("1")
+    assert h.sent_to.is_empty()
+    h.pass(REST_MS)
+    h.reads("1")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == yes && h.sent_to[0].1.contains("\"optionId\":\"y\"")
+    h.sent_to = []
+    h.goes_to(no)
+    assert h.lit() == "2. No"
+    h.pass(VIEW_MS)
+    h.reads("1")
+    assert h.sent_to.is_empty() && h.lit() == "2. No"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == no && h.sent_to[0].1.contains("\"optionId\":\"n\"")
+    h.sent_to = []
+    let left: Vec<u64> = [form, plan]
+    while !left.is_empty() {
+        let key = left.remove(rng.below(left.len()))?
+        h.goes_to(key)
+        h.pass(REST_MS)
+        let text = if key == form { "entryF$form" } else { "noteP$plan" }
+        assert h.shows(text)
+        if key == plan { assert h.w.chosen == 3 }
+        if key == form { h.reads(DOWN) }
+        h.reads("\r")
+        assert h.sent_to.len() == 1 && h.sent_to[0].0 == key && h.sent_to[0].1.contains(text) && h.sent_to[0].1.contains("\"id\":7")
+        h.sent_to = []
+    }
+    for s in h.w.app.sessions { assert s.waits.is_empty() }
+}
+
+test "behind: editor, clipboard and file replies cross switches in any order" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["one", "two", "three"], 120, 40)?
+    let available: Vec<u64> = [2, 3, 4]
+    let edit = available.remove(rng.below(3))?
+    let clip = available.remove(rng.below(2))?
+    let file = available[0]
+    h.goes_to(edit)
+    h.reads("draft$edit")
+    h.reads("\u{7}")
+    assert h.w.asked_editor() == .Some("draft$edit")
+    h.goes_to(clip)
+    h.pastes("clip$clip ")
+    h.reads("\u{16}")
+    assert h.pasted.len() == 1
+    let proc = h.pasted[0]
+    h.goes_to(file)
+    h.reads("see /w/f$file.png \r")
+    let reads = [id for each in h.w.app.finds if each is .Read { id, .. }]
+    assert reads.len() == 1 && h.w.is_sending()
+    h.goes_to(1)
+    h.reads("main")
+    let left: Vec<u64> = [edit, clip, file]
+    while !left.is_empty() {
+        let key = left.remove(rng.below(left.len()))?
+        if key == edit {
+            h.w.edited(.Some("edited$edit"), "", h.now())
+            h.frame()
+        } else if key == clip {
+            let _ = h.hears([.Pasted { proc, clip: .Image { kind: "image/png", data: "QQ==" } }])
+        } else {
+            let _ = h.hears([.Images { id: reads[0], found: [.Some(("image/png", "Qg=="))] }])
+        }
+        assert h.draft() == "main" && h.w.images.held.is_empty() && h.sent_to.is_empty()
+    }
+    h.goes_to(file)
+    assert h.draft() == "see /w/f$file.png " && !h.w.is_sending() && h.w.images.held.is_empty()
+    h.goes_to(edit)
+    assert h.draft() == "edited$edit" && h.w.images.held.is_empty()
+    h.goes_to(clip)
+    assert h.draft() == "clip$clip [Image #1] " && h.w.images.held.len() == 1
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == clip && h.sent_to[0].1.contains("QQ==") && !h.sent_to[0].1.contains("Qg==")
+}
+
+test "behind: a picker and a pending Enter cannot accept for a different agent with the same file query" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = crew(["one", "two", "three"], 60, 16)?
+    let available: Vec<u64> = [2, 3, 4]
+    let picker = available.remove(rng.below(3))?
+    let old = available.remove(rng.below(2))?
+    let next = available[0]
+    h.goes_to(picker)
+    h.reads("/model\r")
+    h.reads(DOWN)
+    assert h.w.picker.is_some() && h.shows("Its Other")
+    h.goes_to(old)
+    assert !h.w.has_open_picker() && h.sent_to.is_empty()
+    let id = h.walk_for("a-old.txt")
+    h.reads("a")
+    let number = h.pending_match()
+    assert id != 0 && number != 0 && h.w.is_finding()
+    h.reads("\r")
+    assert h.draft() == "@a"
+    h.goes_to(next)
+    let fresh = h.walk_for("a-new.txt")
+    h.reads("a")
+    let current = h.pending_match()
+    assert fresh != 0 && fresh != id && current != 0 && current != number
+    h.reads("\r")
+    let files: Vec<str> = if rng.below(2) == 0 { [] } else { ["a-old.txt"] }
+    let _ = h.hears([.Matched { id, number, files: move files }])
+    assert h.draft() == "@a" && h.sent_to.is_empty() && h.finds().is_empty()
+    let _ = h.hears([.Matched { id: fresh, number: current, files: ["a-new.txt"] }])
+    assert h.draft() == "@a-new.txt "
+    h.goes_to(old)
+    assert h.draft() == "@a" && h.w.draft.caret() == 2
+    h.goes_to(picker)
+    assert !h.w.has_open_picker() && h.draft() == "" && h.sent_to.is_empty()
+}
+
+priv fn Hand.pending_match(mut h: Hand) -> u64 {
+    let last: u64 = 0
+    for each in std.mem.take(mut h.w.app.finds) { if each is .Match { number, .. } { last = number } }
+    last
+}
+
+priv fn Hand.walk_for(mut h: Hand, name: str) -> u64 {
+    h.reads("@")
+    for each in std.mem.take(mut h.w.app.finds) { if each is .List { id, .. } {
+        let _ = h.hears([.Listed { id, files: [name.clone()] }])
+        return id
+    } }
+    0
+}
+
+test "behind: late clipboard and editor results cannot reach a replacement under the same key or name" {
+    for replace in [false, true] {
+        let h = crew(["one", "two"])?
+        h.goes_to(2)
+        h.reads("first\u{16}\u{7}")
+        assert h.pasted.len() == 1 && h.w.asked_editor() == .Some("first")
+        h.goes_to(3)
+        h.reads("other")
+        if replace {
+            h.w.app.clear(2, h.now())
+            h.w.settle(h.now())
+        } else {
+            h.w.app.close_beside(2, h.now())
+            h.w.settle(h.now())
+        }
+        let key = if replace { 2 } else { h.w.app.open_beside("codex", "one", "new", .None, h.now())? }
+        h.goes_to(key)
+        h.is(h.started)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        assert h.w.number() == 4 && h.w.key == key
+        let draft = h.draft()
+        h.w.edited(.Some("stale"), "", h.now())
+        let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "QQ==" } }])
+        assert h.draft() == draft && h.w.images.held.is_empty()
+        h.goes_to(3)
+        assert h.draft() == "other" && h.w.images.held.is_empty()
+    }
+}

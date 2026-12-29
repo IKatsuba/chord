@@ -1,0 +1,14 @@
+namespace chord.forms
+
+/// The lookahead takes the stepping engine. Each class accepts just the letters fields.dart accepts.
+test "form patterns: escaped controls, hex ranges and a negated class under lookahead" {
+    let texts = ["a", "8", "\u{8}", "\u{1}", "\u{0}", "A", "9", "!"]
+    for (part, want) in [(r"[\b]", "00100000"), (r"[\cA]", "00010000"), (r"[\0]", "00001000"), (r"[\x41-\x5A]", "00000100"), (r"[^\D]", "01000010"), (r"\cA", "00010000")] {
+        let .Read { pattern } = pattern_of("^(?=.)$part$$") else { assert false; continue }
+        let waited = false
+        let got = ""
+        for text in texts { got.push(if pattern.takes(text, mut waited) { "1" } else { "0" }) }
+        assert !waited && got == want
+    }
+    assert pattern_of(r"^(?=.)[\8]$") is .Refused
+}

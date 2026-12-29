@@ -1,0 +1,314 @@
+/// Entries where the recorded ones do not go. What each looks like is what the Dart app drew of the same entry.
+namespace chord.ui
+
+/// The rows of an entry in 34 cells, with `·` before one that is not empty, and the styles of its cells.
+priv fn entry(body: chord.transcript.Body, stage: Stage = .Over) -> (str, str) {
+    let r = entry_rows(body, stage, chord.words.Bases {}, Look.of("dark", false), 34, "fake")
+    let g = terminal.new_grid(34, 16)
+    for i in 0..r.len() { r.paint(mut g, i, 0, i, 34) }
+    let parts = cellkit.golden(g).split("--- styles\n")
+    let rows = parts[0].split("\n")
+    (std.text.join(rows.slice(0, r.len()), "\n"), parts[1].clone())
+}
+
+priv fn step(content: str, status: str) -> chord.transcript.PlanStep { chord.transcript.PlanStep { content: content.clone(), priority: "", status: status.clone() } }
+
+test "a step of a plan is the first line of its text, cut in the middle" {
+    let steps: Vec<chord.transcript.PlanStep> = [step("one\ntwo", "completed"), step("\u{1b}[31mred\u{1b}[0m and a long step that does not fit here", "in_progress"), step("", "pending"), step("a\tb", "completed"), step("exactly this many cells w\r\nx", "completed"), step("\nafter", "odd")]
+    let (text, styles) = entry(.FinishedPlan { steps: move steps })
+    assert text == "\n⏺ Plan\n  ⎿  ☒ one\n     ◐ red and a lo...not fit here\n     ☐\n     ☒ a    b\n     ☒ exactly this many cells w\n     ☐"
+    assert styles.contains("2:7-10 - - dim+strike\n") && styles.contains("3:7-10 a1 - dim\n")
+    assert entry(.FinishedPlan { steps: [] }).0 == "\n⏺ Plan"
+    let (one, red) = entry(.FinishedPlan { steps: [step("A\u{1b}]0;title\nmore\u{7}\u{1b}[31mB\nC", "pending")] })
+    assert one == "\n⏺ Plan\n  ⎿  ☐ AB"
+    assert red.contains("2:8-9 a1 - dim\n") && !red.contains("2:9")
+}
+
+priv fn notice(severity: chord.transcript.Severity, title: str, description: str) -> (str, str) {
+    entry(.Notice { notice: chord.transcript.Notice { severity, title: title.clone(), description: .Some(description.clone()) } })
+}
+
+test "a notice keeps its title's empty lines and not its description's" {
+    assert notice(.Info, "", " \n\n ").0 == "\n⏺\n"
+    let (text, styles) = notice(.Warning, "T\n\nU", "\n a \n \t\n\n b\r\n\r\nc\n\n")
+    assert text == "\n⏺ T\n\n  U\n  a\n   b\n\n  c"
+    assert styles.starts_with("1:0-1 #ffc107\n1:2-3 - - dim\n")
+    let green = notice(.Error, "\u{1b}[31mred", "\u{1b}[32mgreen\nstill")
+    assert green.0 == "\n⏺ red\n  green\n  still" && green.1 == "1:0-1 #ff6b80\n1:2-5 a1 - dim\n2:2-7 a2 - dim\n3:2-7 a2 - dim\n"
+}
+
+test "a warning, a failure without words and a reason of several lines" {
+    assert entry(.Warning { message: "\u{1b}[32mgreen\n\nstill" }).0 == "\n⏺ green\n\n  still"
+    let (none, red) = entry(.Failed { failure: chord.transcript.Failure { message: "" } })
+    assert none == "\n⏺"
+    assert red == "1:0-1 #ff6b80\n"
+    let (text, styles) = entry(.Stopped { reason: "\u{1b}[32mgr\neen" })
+    assert text == "  ⎿  Stopped: gr\n     een"
+    assert styles == "0:2-13 - - dim\n0:14-16 a2 - dim\n1:5-8 a2 - dim\n"
+}
+
+priv fn compaction(status: str, error: str, is_unasked: bool, stage: Stage = .Over) -> (str, str) {
+    entry(.Compaction { compaction: chord.transcript.Compaction { id: "k", status: status.clone(), error: .Some(error.clone()), is_unasked } }, stage)
+}
+
+test "a compaction that ended hangs, and one that goes on stands apart unless the working line tells of it" {
+    assert compaction("failed", " \u{1b}[32mgr\n\neen \n", false).0 == "  ⎿  Compaction failed: gr\n\n     een"
+    assert compaction("failed", " \n", true).0 == "  ⎿  Compaction failed while idle"
+    assert compaction("cancelled", "x", true).0 == "  ⎿  Compaction cancelled while\n     idle"
+    let done = compaction("completed", "x", false)
+    assert done.0 == "  ⎿  Conversation compacted"
+    assert done.1 == "0:2-27 - - dim\n"
+    let (text, styles) = compaction("odd", "", true)
+    assert text == "\n✻ Compacting conversation while\n  idle…"
+    assert styles.starts_with("1:0-31 #47e7a5\n")
+    assert compaction("in_progress", "", false, .Hidden).0 == ""
+}
+
+test "the working line tells of a compaction in its turn, and of the agent's own in any" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"in_progress"}"#)
+    assert h.shows("Compacting conversation… (") && !h.shows("✻")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"completed"}"#)
+    assert h.shows("Working… (") && h.shows("⎿  Conversation compacted\n")
+    h.ends(2)
+    h.pass(2_000)
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"b","status":"in_progress"}"#)
+    assert h.shows("\n ✻ Compacting conversation while idle…\n")
+    h.reads("on\r")
+    assert h.shows("Compacting conversation… (") && !h.shows("✻")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"b","status":"cancelled"}"#)
+    assert h.shows("Working… (") && h.shows("⎿  Compaction cancelled while idle\n")
+}
+
+test "a request that is shown between turns takes the row of the agent's own compaction with it" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(2_000)
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"b","status":"in_progress"}"#)
+    assert h.shows("\n ✻ Compacting conversation while idle…\n")
+    h.asks(7, "Run")
+    assert h.shows("Waiting for permission… (") && !h.shows("Compacting")
+    h.reads(ATTENTION)
+    h.reads("1")
+    assert !h.shows("Waiting for permission") && h.shows("\n ✻ Compacting conversation while idle…\n")
+    h.asks(8, "Run")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"b","status":"completed"}"#)
+    assert h.shows("Waiting for permission… (") && h.shows("⎿  Conversation compacted while idle\n")
+}
+
+test "a compaction of the turn stays away while a request that the turn left open is shown" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"in_progress"}"#)
+    h.asks(7, "Run")
+    h.ends(2)
+    assert h.shows("Waiting for permission… (") && !h.shows("Compacting")
+    h.reads(ATTENTION)
+    h.reads("1")
+    assert !h.shows("Waiting for permission") && h.shows("\n ✻ Compacting conversation…\n")
+}
+
+test "a compaction of the agent's own cycle stays away while a request from before the cycle is open after it" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.pass(2_000)
+    h.asks(7, "Run")
+    h.tells(r#"{"sessionUpdate":"session_info_update","_meta":{"codebuddy.ai/unsolicitedTurn":true}}"#)
+    assert h.w.app.sessions[0].transcript.turn is .Running { .. }
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"in_progress"}"#)
+    assert !h.shows("Compacting")
+    h.tells(r#"{"sessionUpdate":"session_end"}"#)
+    assert h.w.app.sessions[0].transcript.turn is .Idle
+    assert h.shows("Waiting for permission… (") && !h.shows("Compacting")
+    h.reads(ATTENTION)
+    h.reads("1")
+    assert !h.shows("Waiting for permission") && h.shows("\n ✻ Compacting conversation…\n")
+}
+
+priv fn ended(state: chord.transcript.AgentState, is_by_person: bool, to: Option<u64>, error: str) -> (str, str) {
+    entry(.AgentEnded { ended: chord.transcript.AgentEnded { name: "Look", state, is_by_person, started: .Some(1_000), ended: to, error: .Some(error.clone()) } })
+}
+
+test "an agent that ended after its turn says how, in how long, and the first line of why" {
+    assert ended(.Completed, false, .Some(62_000), "").0 == "\n✓ Look · agent · done in 1m 1s"
+    assert ended(.Completed, false, .None, "").0 == "\n✓ Look · agent · done"
+    let (text, styles) = ended(.Failed, false, .Some(3_000), " no way \nmore")
+    assert text == "\n✗ Look · agent · failed after 2s:"
+    assert styles == "1:0-1 #ff6b80\n1:7-16 - - dim\n1:17-33 #ff6b80\n"
+    assert ended(.Disconnected, false, .None, "").0 == "\n✗ Look · agent · disconnected"
+    assert ended(.Cancelled, true, .Some(0), "").0 == "\n■ Look · agent · stopped with x af"
+    assert ended(.Cancelled, false, .Some(2_000), "").0 == "\n■ Look · agent · stopped after 1s"
+    assert ended(.Ended, false, .Some(2_000), "").0 == "\n■ Look · agent · ended after 1s"
+    assert ended(.Ended, true, .None, "").0 == "\n■ Look · agent · stopped with x"
+}
+
+priv fn message(is_to_agent: bool, title: Option<str>, text: str, is_task: bool) -> (str, str) {
+    entry(.AgentMessage { message: chord.transcript.AgentMessage { id: "m", is_to_agent, agent: "a", title: title.clone(), text: text.clone(), is_task } })
+}
+
+test "a message stands whole under who it is from or to, and a task no taller than six rows" {
+    let (text, styles) = message(false, .Some("Find\nit"), "> quoted\n\n**bold**", false)
+    assert text == "\n← from Agent(Find\n  ⎿  quoted\n\n     bold"
+    assert styles == "1:2-6 - - dim\n1:7-17 - - bold\n2:2-11 - - dim\n4:5-9 - - bold+dim\n"
+    assert message(true, .None, "", true).0 == "\n→ to Agent\n  ⎿"
+    let long = "1\n\n2\n\n3\n\n4\n\n5"
+    assert message(true, .Some(""), long, true).0 == "\n→ to Agent()\n  ⎿  1\n\n     2\n\n     3\n\n     … +3 lines"
+    let six = message(true, .Some(""), "1\n\n2\n\n- 3\n- 4", true).0
+    assert six.lines().len() == 8 && six.ends_with("4") && !six.contains("…")
+    assert message(true, .Some(""), long, false).0.ends_with("\n     5")
+    let sent: chord.transcript.Body = .ChildMessage { id: "m", from: "Other", text: "Go", is_by_agent: false }
+    assert entry(sent).0 == "\n← from Other\n  ⎿  Go"
+    assert entry(.ChildMessage { id: "m", from: "", text: "Go", is_by_agent: true }).0 == "\n← from fake\n  ⎿  Go"
+}
+
+test "a call that comes while a request between turns is shown is drawn as one of a turn that is over" {
+    for is_asked in [false, true] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        if is_asked { h.asks(7, "Run") }
+        if is_asked { h.ends(2) }
+        h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"Look\",\"status\":\"pending\"}")
+        assert h.shows("⏺ Look") && h.shows("Waiting…") != is_asked
+    }
+}
+
+test "so is a call of the agent's own cycle, which runs, while a request between turns is shown" {
+    for is_asked in [false, true] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        h.ends(2)
+        h.pass(2_000)
+        if is_asked { h.asks(7, "Run") }
+        h.tells(r#"{"sessionUpdate":"session_info_update","_meta":{"codebuddy.ai/unsolicitedTurn":true}}"#)
+        h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Look","status":"pending"}"#)
+        let s = h.w.app.sessions[0]
+        assert s.transcript.turn is .Running { .. } && s.waits.any({ each => each.is_shown && each.place is .Between { .. } }) == is_asked
+        assert h.shows("⏺ Look") && h.shows("Waiting…") != is_asked
+        if !is_asked { continue }
+        h.reads(ATTENTION)
+        h.reads("1")
+        assert h.shows("⏺ Look") && h.shows("Waiting…")
+    }
+}
+
+priv fn Hand.agent_starts(mut h: Hand, id: str) { h.tells("{\"sessionUpdate\":\"subagent_spawned\",\"subagentSessionId\":\"$id\",\"name\":\"$id\",\"task\":\"Look\",\"capabilities\":{}}") }
+
+test "subagents that follow each other are one group, whatever is not drawn between them" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.agent_starts("a")
+    assert h.shows("\n ⏺ Agent(a)\n   ⎿  Initializing…\n")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"g","title":"Review","status":"in_progress","_meta":{"chord/guardian":"inProgress"}}"#)
+    h.agent_starts("b")
+    assert h.shows("\n ⏺ Agent(a)\n   ⎿  Initializing…\n\n   Guardian reviewing…\n\n ⏺ Agent(b)\n   ⎿  Initializing…\n")
+    h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"g","_meta":{"chord/guardian":"approved"}}"#)
+    let both = "\n ⏺ Running 2 agents… (ctrl+o to expand)\n   ├─ Agent(a) · 0 tool uses\n   │  ⎿  Initializing…\n   └─ Agent(b) · 0 tool uses\n      ⎿  Initializing…\n"
+    assert h.shows(both) && !h.shows("Guardian") && !h.shows("⏺ Agent(")
+    // What the window says parts them.
+    h.w.said.push(Said { after: h.w.app.sessions[0].transcript.entries[h.w.app.sessions[0].transcript.entries.len() - 1].id, kind: .Noted { text: "Model set to Large", has_failed: false } })
+    h.agent_starts("c")
+    assert h.shows(both) && h.shows("\n ⏺ Agent(c)\n")
+    h.agent_starts("d")
+    assert h.shows(both) && h.shows("\n   ├─ Agent(c)") && h.shows("\n   └─ Agent(d)")
+}
+
+test "a group that falls apart is drawn anew, whatever request comes in the same read" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.agent_starts("a")
+    h.tells_in("a", r#"{"sessionUpdate":"tool_call","toolCallId":"c7","title":"Read c7","status":"pending"}"#)
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"g","title":"Review","status":"in_progress","_meta":{"chord/guardian":"approved"}}"#)
+    h.agent_starts("b")
+    let asks = r#"{"jsonrpc":"2.0","id":ID,"method":"session/request_permission","params":{"sessionId":"a","toolCall":{"toolCallId":"c7","title":"Read c7"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"}]}}"#
+    h.agent([asks.replace("ID", "7")])
+    assert h.shows("⏺ Running 2 agents…") && h.shows("\n   └─ Agent(b)")
+    h.agent([
+        r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#,
+        asks.replace("ID", "8"),
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"g","_meta":{"chord/guardian":"inProgress"}}}}"#,
+    ])
+    assert !h.shows("Running 2 agents…") && h.shows("Guardian reviewing…") && h.screen().split("Agent(b)").len() == 2
+}
+
+test "a request picks the call that one of a group shows, until it is answered" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.agent_starts("a")
+    h.agent_starts("b")
+    for id in ["c7", "last"] { h.tells_in("a", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"Read $id\",\"status\":\"pending\"}") }
+    assert h.shows("\n   │  ⎿  Read(last)\n")
+    h.asks(7, "Read c7", YES_NO, "a")
+    assert h.shows("\n   │  ⎿  Read(c7) · waiting for permission\n")
+    h.reads("1")
+    assert h.shows("\n   │  ⎿  Read(last)\n") && !h.shows("waiting for permission")
+}
+
+/// The revisions of the entries, by which their heights are kept or forgotten.
+priv fn Hand.revs(h: Hand) -> Vec<cellkit.Rev> {
+    let p = Items.of(h.w.app.sessions[0], h.w.said, Heading {}, false)
+    p.revs[1..].to_vec()
+}
+
+test "the last entry of a turn is measured anew once another follows it, and no other is" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    for id in ["c1", "c2"] { h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"Read $id\",\"status\":\"completed\"}") }
+    let was = h.revs()
+    let n = was.len()
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c3","title":"Read c3","status":"completed"}"#)
+    let now = h.revs()
+    assert now.len() == n + 1 && now[n - 1] != was[n - 1]
+    for i in 0..n - 1 { assert now[i] == was[i] }
+}
+
+test "a call that stays asked about is measured anew as its turn ends" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    for id in ["c7", "c8"] { h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"Read $id\",\"status\":\"pending\"}") }
+    h.asks(7, "Read c7")
+    let was = h.revs()
+    h.ends(2)
+    assert h.w.app.sessions[0].waits.any({ w => w.is_shown && w.call.id == "c7" })
+    let now = h.revs()
+    assert was.len() == now.len()
+    for i in 0..now.len() { assert now[i] != was[i] }
+}
+
+test "every subagent of a group is measured anew with its own news, another request and the end of the turn" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    for id in ["a", "b", "c"] { h.agent_starts(id) }
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Read c1","status":"pending"}"#)
+    let was = h.revs()
+    let from = was.len() - 4
+    h.tells(r#"{"sessionUpdate":"subagent_update","sessionId":"b","state":{"state":"idle","stopReason":"end_turn"}}"#)
+    let told = h.revs()
+    assert told[from] != was[from] && told[from + 1] != was[from + 1] && told[from + 2] == was[from + 2]
+    h.asks(7, "Read c1")
+    let asked = h.revs()
+    h.ends(2)
+    let over = h.revs()
+    for i in from..from + 3 { assert asked[i] != told[i] && over[i] != asked[i] }
+}
+
+test "a view that is scrolled up stands while a turn goes on and ends below it" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    for i in 0..12u64 { h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$i\",\"title\":\"Read c$i\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"$i one\\ntwo\\nthree\"}}]}") }
+    h.reads("\x1b[5~")
+    let rows = h.screen().lines()[..12].to_vec()
+    assert std.text.join(rows, "\n").contains("Read(c")
+    for i in 0..6u64 {
+        h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m${i / 2}\",\"content\":{\"type\":\"text\",\"text\":\"a reply $i\\n\\nthat grows\\n\\n\"}}")
+        assert h.screen().lines()[..12].to_vec() == rows
+        h.agent_starts("a$i")
+        assert h.screen().lines()[..12].to_vec() == rows
+    }
+    h.ends(2)
+    assert h.screen().lines()[..12].to_vec() == rows && h.shows("lines below")
+}
+
+test "what was left out of a past is said in one line, two cells in" { assert entry(.Omitted).0.starts_with("\n  Some saved history is not") }

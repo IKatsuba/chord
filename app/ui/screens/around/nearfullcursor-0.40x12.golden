@@ -1,0 +1,31 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your answer to the pla
+  ⎿  … 2 done
+     ◐ Build the first part
+     … +6 more
+ › queued one
+ › queued two
+╭──────────────────────────────────────╮
+│ Approve Plan                         │
+│                                      │
+│ fake has a plan. Do you want to      │
+│ proceed?                             │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-39 #47e7a5
+2:2-13 - - dim
+3:5-27 - - bold
+4:5-14 - - dim
+5:1-13 - - dim
+6:1-13 - - dim
+7:0-40 #b1b9f9
+8:0-1 #b1b9f9
+8:2-14 #b1b9f9 - bold
+8:39-40 #b1b9f9
+9:0-40 #b1b9f9
+10:0-1 #b1b9f9
+10:39-40 #b1b9f9
+11:0-1 #b1b9f9
+11:39-40 #b1b9f9

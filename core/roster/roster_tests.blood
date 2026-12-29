@@ -1,0 +1,191 @@
+/// The roster case by case.
+namespace chord.roster
+
+priv fn plain() -> Child { Child { id: "x", runtime: "codex" } }
+priv fn fork_of(name: str) -> Child { Child { id: "x", runtime: "codex", forked_from: .Some(name.clone()) } }
+
+/// Main and those of these names, main shown.
+priv fn with(names: [str]) -> Roster {
+    let r = Roster.of("claude")
+    for name in names { let _ = r.open(name, plain()) }
+    r
+}
+
+/// As the list has them, the one shown with a star.
+priv fn listed(r: Roster) -> str { std.text.join([if each.key == r.front { "${each.name}*" } else { each.name.clone() } for each in r.agents], " ") }
+
+/// A turn of it that ends by `last` a second after `at`.
+priv fn turn(mut r: Roster, key: u64, last: chord.telling.Moment, at: u64) {
+    let is_front = r.front == key
+    let .Some(i) = r.at(key) else { return }
+    let _ = r.agents[i].standing.hear(.Up, at, is_front)
+    let _ = r.agents[i].standing.hear(.Prompted { turn: "t", is_message: false }, at, is_front)
+    let _ = r.agents[i].standing.hear(last, at + 1_000, is_front)
+}
+
+priv fn ends() -> chord.telling.Moment { .Ended { turn: "t", is_cancelled: false, has_failed: false } }
+priv fn fails_so() -> chord.telling.Moment { .Ended { turn: "t", is_cancelled: false, has_failed: true } }
+priv fn asks() -> chord.telling.Moment { .Asked { wait: 1, ask: .Permission { title: .None } } }
+
+test "roster: one that opens comes under the next key and colour, before the forks, and is not shown" {
+    let r = with(["parser"])
+    assert r.open("fork", fork_of("main")) == .Some(3)
+    assert r.open("docs", plain()) == .Some(4)
+    assert listed(r) == "claude* parser docs fork"
+    assert [if each.child is .Some(child) { child.colour } else { 99 } for each in r.agents] == [99, 0, 2, 1]
+}
+
+test "roster: main has eight of its own at most, and forks beside them" {
+    let r = with(["1", "2", "3", "4", "5", "6", "7"])
+    assert r.has_room()
+    let _ = r.open("8", plain())
+    assert !r.has_room() && r.open("9", plain()).is_none() && r.agents.len() == 9
+    assert r.open("fork", fork_of("main")).is_some()
+    r.close(2)
+    assert r.has_room()
+}
+
+test "roster: closing shows main where the one shown went, and neither key nor colour is given again" {
+    let r = with(["parser", "docs"])
+    r.pick(2)
+    r.close(2)
+    assert listed(r) == "claude* docs"
+    assert r.open("parser", plain()) == .Some(4) && r.at(2).is_none()
+    r.pick(3)
+    r.close(4)
+    assert listed(r) == "claude docs*"
+    // Main stays.
+    r.close(1)
+    assert listed(r) == "claude docs*"
+}
+
+test "roster: down the list to its last, and up to main, over which there is nothing" {
+    let r = with(["a", "b"])
+    assert !r.move_by(false) && r.move_by(true) && listed(r) == "claude a* b"
+    assert r.move_by(true) && r.move_by(true) && listed(r) == "claude a b*"
+    assert r.move_by(false) && r.move_by(false) && listed(r) == "claude* a b" && !r.move_by(false)
+}
+
+test "roster: those that ask come first, the longest before the others, then news, and each press goes on to the next" {
+    let r = with(["b", "c", "d", "e"])
+    r.pick(5)
+    turn(mut r, 1, ends(), 0)
+    turn(mut r, 2, asks(), 10_000)
+    turn(mut r, 3, fails_so(), 1_000)
+    turn(mut r, 4, asks(), 5_000)
+    assert r.wanting() == [4, 2, 1, 3]
+    let shown: Vec<u64> = []
+    for _ in 0..6 {
+        assert r.attend()
+        shown.push(r.front)
+    }
+    // News are seen once, what is asked stays.
+    assert shown == [4, 2, 1, 3, 4, 2]
+}
+
+test "roster: from one picked by hand it goes to the longest that asks" {
+    let r = with(["b", "c"])
+    turn(mut r, 1, asks(), 0)
+    turn(mut r, 2, asks(), 5_000)
+    r.pick(2)
+    turn(mut r, 3, ends(), 9_000)
+    let shown: Vec<u64> = []
+    for _ in 0..3 {
+        assert r.attend()
+        shown.push(r.front)
+    }
+    assert shown == [1, 2, 3]
+    let quiet = with(["a"])
+    assert !quiet.attend() && quiet.front == 1
+}
+
+test "roster: a name is numbered from the second on, never main or chord, and main's agent takes none" {
+    let r = with(["codex"])
+    for (asked, otherwise, name) in [("parser", "codex", "parser"), ("", "codex", "codex 2"), (" ", "gemini", "gemini"), ("main", "x", "main 2"), ("chord", "x", "chord 2"), ("claude", "x", "claude"), (" a\u{85} ", "x", "a\u{85}")] {
+        assert r.name_for(asked, otherwise)? == name
+    }
+    let _ = r.open("codex 2", plain())
+    assert r.name_for("codex", "")? == "codex 3"
+    for (asked, otherwise) in [("a\u{7}b", "x"), ("", "a\u{7}b")] {
+        let why = try { r.name_for(asked, otherwise)? } catch { BadName { why } => why.clone() }
+        assert why == "must not contain the control character U+0007"
+    }
+    assert name_fault("a\"b") == .Some("must not contain the character \"") && name_fault("a\u{7f}") == .Some("must not contain the control character U+007F") && name_fault("a'b\\é").is_none()
+}
+
+test "roster: /new takes an agent, then a name that is the rest of the line" {
+    let flag = "--name needs a name · /new [agent] --name <name>"
+    let word = "/new takes an agent, then --name <name> · /new [agent] --name <name>"
+    for (typed, agent, name) in [("", "", ""), ("codex", "codex", ""), ("--name scout", "", "scout"), ("  codex\t--name  code  review ", "codex", "code  review"), ("--name a --name b", "", "a --name b"), ("--namex", "--namex", "")] {
+        assert read_new(typed) == .New { agent: agent.clone(), name: name.clone() }
+    }
+    for (typed, why) in [("codex --name", flag.clone()), ("--name ", flag), ("codex --name=x", word.clone()), ("codex scout", word)] { assert read_new(typed) == .Fault { why: why.clone() } }
+}
+
+test "roster: one that was closed but for its row counts for none, keeps its name and is told of once" {
+    let r = with(["a", "b"])
+    let key = r.agents[1].key
+    r.shut(key)
+    r.shut(key)
+    r.shut(r.main_key())
+    assert r.is_closed(key) && !r.is_closed(r.main_key()) && r.agents.len() == 3 && r.closed.len() == 1
+    assert r.name_for("a", "x")? == "a 2"
+    for i in 0..MOST - 1 { assert r.has_room() && r.open("n$i", plain()).is_some() }
+    assert !r.has_room()
+    r.close(key)
+    assert r.at(key).is_none() && r.closed.len() == 1 && !r.has_room()
+}
+
+/// Main with `parser`, a run of `bugfix` with two members, one of `docs` with one, and a fork.
+priv fn with_teams() -> Roster {
+    let r = with(["parser"])
+    for (id, name, team, lead) in [("b", "bugfix", "bugfix", ""), ("d", "docs", "docs", ""), ("t1", "tester", "bugfix", "b"), ("t2", "tester", "docs", "d"), ("c", "coder", "bugfix", "b")] {
+        let _ = r.open(name, Child { id: id.clone(), runtime: "codex", team: .Some(team.clone()), lead: if lead.is_empty() { .None } else { .Some(lead.clone()) } })
+    }
+    let _ = r.open("fork", fork_of("main"))
+    r
+}
+
+priv fn reached(r: Roster, from: u64) -> str { std.text.join([each.name.clone() for each in r.recipients(from)], " ") }
+
+test "roster: a member comes behind the last of its lead's, and counts for none of main's eight" {
+    let r = with_teams()
+    assert listed(r) == "claude* parser bugfix tester coder docs tester fork"
+    for i in 0..5u64 { assert r.open("n$i", plain()).is_some() }
+    assert !r.has_room() && r.open("reviewer", Child { id: "v", runtime: "codex", team: .Some("bugfix"), lead: .Some("b") }) == .Some(14)
+    assert listed(r) == "claude* parser bugfix tester coder reviewer docs tester n0 n1 n2 n3 n4 fork"
+    // Without its lead there is no place for one.
+    assert r.open("lost", Child { id: "l", runtime: "codex", team: .Some("bugfix"), lead: .Some("gone") }).is_none()
+}
+
+test "roster: main reaches its own, a lead main, its members and the other leads, a member its lead and the others of its run, a fork nobody" {
+    let r = with_teams()
+    let told = [reached(r, key) for key in 1..=8u64]
+    assert told == ["parser bugfix docs", "main", "main tester coder docs", "main tester bugfix", "bugfix coder", "docs", "bugfix tester", ""]
+    // One of a run is never another run's of the same name.
+    assert r.recipients(3)[1].id == .Some("t1") && r.recipients(4)[1].id == .Some("t2")
+    // One that is closed but for its row reaches nobody, and nobody it.
+    r.shut(5)
+    assert reached(r, 5) == "" && reached(r, 3) == "main coder docs" && reached(r, 7) == "bugfix"
+    r.shut(3)
+    assert reached(r, 7) == "" && reached(r, 1) == "parser docs" && reached(r, 4) == "main tester"
+}
+
+test "roster: a member is told with its run while another open one has its name, and in a notification always" {
+    let r = with_teams()
+    assert [told_name(r.agents, i) for i in 0..r.agents.len()] == ["claude", "parser", "bugfix", "tester · bugfix", "coder", "docs", "tester · docs", "fork"]
+    assert [notified_name(r.agents, i) for i in 2..5u64] == ["bugfix", "tester (bugfix)", "coder (bugfix)"]
+    r.shut(5)
+    assert told_name(r.agents, 6) == "tester" && notified_name(r.agents, 6) == "tester (docs)"
+}
+
+test "roster: the name of a run is given once in a window, whatever closes, and past every name that is taken" {
+    let r = with_teams()
+    assert r.run_name("bugfix")? == "bugfix 2" && r.run_name("tester")? == "tester 2" && r.run_name("new")? == "new"
+    r.close(3)
+    // As `/clear` on main has it: who was closed is forgotten, the names stay.
+    r.closed = []
+    assert r.run_name("bugfix")? == "bugfix 2" && r.name_for("bugfix", "")? == "bugfix"
+    let _ = r.open("bugfix 2", Child { id: "b2", runtime: "codex", team: .Some("bugfix") })
+    assert r.run_name("bugfix")? == "bugfix 3"
+}

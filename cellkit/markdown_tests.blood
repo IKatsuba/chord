@@ -1,0 +1,195 @@
+namespace cellkit
+
+priv fn said(mut d: Doc, text: str) {
+    let p = d.open(.Paragraph)
+    d.put(.Text, text)
+    d.close(p)
+}
+
+/// The rows of `r` as they are painted in 20 cells.
+priv fn painted(r: Rows) -> str {
+    let g = terminal.new_grid(20, r.len())
+    for y in 0..r.len() { r.paint(mut g, y, 0, y, 20) }
+    std.text.join([line_of(g, y).trim_end().clone() for y in 0..r.len()], "\n")
+}
+
+test "blocks are drawn after the caller's lead, and only what shows" {
+    let d = Doc {}
+    said(mut d, "one two")
+    let image = d.open(.Paragraph)
+    d.put(.Image, "u")
+    d.close(image)
+    let list = d.open(.Numbers(9, false))
+    for text in ["a", "", "漢字 b"] {
+        let item = d.open(.Item(.None))
+        if !text.is_empty() { said(mut d, text) }
+        d.close(item)
+    }
+    d.close(list)
+    let r = Rows {}
+    let last = r.blocks(d, Look {}, 9, Styled.of("> "), Styled.of("  "))
+    assert painted(r) == "> one two\n\n  9. a\n  10.\n  11. 漢\n      字\n      b"
+    assert last.node == list && last.is_led && last.mark.rows == 1
+    let none = Rows {}
+    assert none.blocks(Doc {}, Look {}, 20) == Last {}
+    assert none.len() == 0
+}
+
+test "text that grew is drawn from its last block on, after a lead only where a row was" {
+    for (is_image, short, long) in [(true, "after", "afterwards"), (false, "> hello\n\n  after", "> hello\n\n  afterwards")] {
+        let r = Rows {}
+        r.text(Styled.of("before"), 20)
+        let last = Last {}
+        for (text, all) in [("after", short.clone()), ("afterwards", long.clone())] {
+            let d = Doc {}
+            if is_image {
+                let p = d.open(.Paragraph)
+                d.put(.Image, "u")
+                d.close(p)
+            } else { said(mut d, "hello") }
+            said(mut d, text)
+            if last.node > 0 { r.cut(last.mark) }
+            last = r.blocks(d, Look {}, 20, if is_image { Styled {} } else { Styled.of("> ") }, if is_image { Styled {} } else { Styled.of("  ") }, last)
+            assert painted(r) == "before\n$all"
+            assert last.node == 2 && last.is_led != is_image
+        }
+    }
+}
+
+test "a tab in the label of code takes four cells, over its frame" {
+    for (label, width, top) in [("a\tb", 8u64, "┌─ a"), ("a\tb", 9, "┌─ a    b"), ("a\u{1B}[31m\tb", 9, "┌─ a    b"), ("漢\t漢", 10, "┌─ 漢"), ("sh", 9, "┌─ sh ─┐")] {
+        let d = Doc {}
+        let code = d.open(.Code(true), label)
+        d.put(.Text, "abc")
+        d.close(code)
+        let r = Rows {}
+        let _ = r.blocks(d, Look {}, width)
+        let g = terminal.new_grid(width, 1)
+        r.paint(mut g, 0, 0, 0, width)
+        assert line_of(g, 0).trim_end() == top
+    }
+}
+
+test "code is copied without its box, a table with it" {
+    let d = Doc {}
+    let code = d.open(.Code(true), "sh")
+    d.put(.Text, "a\tb\n\u{1}c")
+    d.close(code)
+    let table = d.open(.Table)
+    for text in ["head", "x"] {
+        let row = d.open(.Row)
+        let cell = d.open(.Cell(.Right))
+        d.put(.Text, text)
+        d.close(cell)
+        d.close(row)
+    }
+    d.close(table)
+    let r = Rows {}
+    let _ = r.blocks(d, Look {}, 20)
+    let grid = "┌──────┐\n│ head │\n├──────┤\n│    x │\n└──────┘"
+    assert painted(r) == "┌─ sh ─┐\n│ a  b │\n│ c    │\n└──────┘\n\n$grid"
+    // The empty row between them is a text of its own.
+    assert r.texts(20) == ["a\tb\nc", " ", grid] && r.parts[1].is_gap
+}
+
+test "a list and code in a quote are copied as they are drawn, paragraphs there as their text" {
+    let b = Body { width: 30 }
+    markdown(mut b, "> one *two*\n>\n> - a\n>   - b\n>\n> ```sh\n> x\n> ```\n\n- c\n- d", Look { has_copy: true })
+    assert b.rows.texts(30) == ["one two", "- a\n  - b", "┌─ sh ─┐\n│ x    │\n└──────┘", " ", "c", "d"]
+    // It counts as code of the quote, and has no [copy].
+    assert b.rows.codes.len() == 1 && b.rows.codes[0].text == "x" && b.rows.codes[0].copy.is_none()
+    assert b.rows.codes[0].place == Spot { x: 0, y: 0, width: 30, height: 6 } && b.rows.codes[0].frame.y == 3
+}
+
+test "[copy] is in the frame of code that is done and has room for it, and is not selected with it" {
+    let look = Look { has_copy: true }
+    for (text, width, top) in [("```sh\na\tb\n```", 30u64, "┌─ sh ─[copy]─┐"), ("```\nab\n```", 30, "┌─[copy]─┐"), ("```sh\na\tb", 30, "┌─ sh ─┐"), ("```sh\na\tb\n```", 6, "┌────┐")] {
+        let b = Body { width }
+        markdown(mut b, text, look)
+        let g = terminal.new_grid(width, 1)
+        b.rows.paint(mut g, 0, 0, 0, width)
+        let c = b.rows.codes[0]
+        assert line_of(g, 0).trim_end().starts_with(top)
+        assert c.copy.is_some() == top.contains(COPY) && !b.rows.copy.contains(COPY)
+        assert c.is_complete == text.ends_with("```")
+    }
+    // Without the option there is none.
+    let b = Body { width: 30 }
+    markdown(mut b, "```\nab\n```", Look {})
+    assert b.rows.codes[0].copy.is_none() && !painted(b.rows).contains(COPY)
+}
+
+test "[run] stands after [copy] in a shell's code, where there is room for both" {
+    let look = Look { has_copy: true, has_run: true }
+    for (label, width, top) in [("sh", 21u64, "┌─ sh ─[copy]─[run]─┐"), ("sh", 20, "┌─ sh ─[copy]─┐"), ("bash", 23, "┌─ bash ─[copy]─[run]─┐"), ("bash", 22, "┌─ bash ─[copy]─┐"), ("sh", 14, "┌─ sh ─┐"), ("SH", 30, "┌─ SH ─[copy]─┐"), ("zsh", 30, "┌─ zsh ─[copy]─┐")] {
+        let b = Body { width }
+        markdown(mut b, "```$label\nx\n```", look)
+        let g = terminal.new_grid(width, 1)
+        b.rows.paint(mut g, 0, 0, 0, width)
+        assert line_of(g, 0).trim_end() == top && b.rows.codes[0].run.is_some() == top.contains(RUN)
+    }
+    // None before the end is there, and none in a quote.
+    for text in ["```sh\nx", "> ```sh\n> x\n> ```"] {
+        let b = Body { width: 40 }
+        markdown(mut b, text, look)
+        assert b.rows.codes[0].run.is_none()
+    }
+}
+
+test "the blocks of code of growing Markdown are those of the whole" {
+    let text = "```\na\n```\n\nb\n\n> - ```sh\n>   c\n>   ```\n\n```\nd\n\ne\n```\n\nf"
+    let b = Body { width: 20 }
+    for end in 1..=text.len() { markdown(mut b, text[0..end].clone(), Look { has_copy: true }, end < text.len()) }
+    let whole = Body { width: 20 }
+    markdown(mut whole, text, Look { has_copy: true })
+    assert [c.text.clone() for c in b.rows.codes] == ["a", "c", "d\n\ne"]
+    assert [c.place for c in b.rows.codes] == [c.place for c in whole.rows.codes]
+    assert b.rows.texts(20) == whole.rows.texts(20)
+}
+
+test "no depth is too much" {
+    let d = Doc {}
+    for i in 0u64..200_000 { let _ = d.open(if i % 2 == 0 { .Bullets(false) } else { .Item(.None) }) }
+    said(mut d, "deep")
+    for i in 0u64..200_000 { d.close(i) }
+    let r = Rows {}
+    let _ = r.blocks(d, Look {}, 10)
+    assert painted(r) == "- - - - -"
+}
+
+test "growing Markdown draws the rows of the whole, after what stood there" {
+    let text = "# One [d]\n\ntwo\n\n- a\n- b\n\n![i](u)\n\n> c\n\n[d]: u\n\nend\n\n1. x\n\n2. y"
+    let (lead, hang) = (Styled {}, Styled {})
+    lead.push("* ")
+    hang.push("  ")
+    let b = Body { width: 12 }
+    b.rows.text(Styled.of("above", tui.Style {}), 12)
+    for at in 1u64..=text.len() {
+        let cut = text[0..at].clone()
+        markdown(mut b, cut, Look {}, at < text.len(), lead, hang)
+        let whole = Body { width: 12 }
+        whole.rows.text(Styled.of("above", tui.Style {}), 12)
+        markdown(mut whole, cut, Look {}, false, lead, hang)
+        assert b.rows.copy == whole.rows.copy
+        assert b.rows.rows == whole.rows.rows
+        assert b.rows.runs == whole.rows.runs
+        assert b.tail.growing == (at < text.len())
+    }
+}
+
+test "blank lines after a block that is closed draw nothing anew" {
+    let b = Body { width: 12 }
+    let text = "```\nabcd\nabcd\n```\n\n\n"
+    markdown(mut b, text, Look {}, true, Styled.of("* "), Styled.of("  "))
+    assert b.tail.last.node == b.tail.text.doc.nodes.len()
+    assert b.tail.last.mark == b.rows.mark()
+    for more in ["\n", "\n", "![i](u)\n\n\n", "e", "nd\n\n\n", "\n", "- a\n"] {
+        text.push(more)
+        markdown(mut b, text, Look {}, true, Styled.of("* "), Styled.of("  "))
+        let whole = Body { width: 12 }
+        markdown(mut whole, text, Look {}, false, Styled.of("* "), Styled.of("  "))
+        assert b.rows.copy == whole.rows.copy
+        assert b.rows.rows == whole.rows.rows
+        assert b.rows.runs == whole.rows.runs
+    }
+}

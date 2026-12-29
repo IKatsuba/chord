@@ -1,0 +1,36 @@
+/// What the numbers leave through and what not; the words are in `core/cases/monitors.cases`.
+namespace chord.monitors
+
+test "monitors: a message has the first lines without a gap" {
+    let e = Event {}
+    e.add(["y".repeat(1000) for _ in 0..20])
+    assert e.lines.len() == 16 && e.dropped == 4
+    e.add(["short"], 2)
+    assert e.lines.len() == 16 && e.dropped == 7
+    let whole = Event {}
+    whole.add(["${"😀".repeat(4095)}abc"])
+    assert whole.dropped == 0
+    whole.add([""])
+    assert whole.lines.len() == 1 && whole.dropped == 1
+}
+
+test "monitors: a flood is what comes within ten seconds" {
+    let f = Flood {}
+    for i in 0..5000 { assert f.add(i * 10, 10).is_none() }
+    // Those of the last ten seconds alone are kept.
+    assert f.seen.len() < 3000
+    let burst = Flood {}
+    for i in 0..1000 { assert burst.add(i, 10).is_none() }
+    assert burst.add(1000, 10) == .Some(.Lines)
+    let heavy = Flood {}
+    assert heavy.add(0, 262_144).is_none() && heavy.add(9_999, 1) == .Some(.Bytes) && heavy.add(10_000, 262_143).is_none()
+}
+
+test "monitors: a past goes on from its highest number and left those that no end was told of" {
+    let p = Past {}
+    for (id, what) in [("m2", "logs"), ("m10", "build"), ("m3", "tests")] { p.began(id, what) }
+    p.ended("m3", "exit code 1")
+    p.ended("m2", "stopped")
+    assert p.last() == 10 && p.end_of("m3") == .Some("exit code 1") && p.end_of("m10").is_none()
+    assert left_line(p.left()) == "build was running when this session was left and is not restarted"
+}

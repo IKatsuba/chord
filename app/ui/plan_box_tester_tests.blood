@@ -1,0 +1,172 @@
+namespace chord.ui
+
+priv const TAKE_PLAN_BACK: str = r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#
+
+/// The results of Dart's planKey, planPaste and planResponse for the same endings.
+test "plan answers: a pasted final newline waits for a key and feedback belongs only to keep" {
+    for (grok, ending, result) in [
+        (false, "enter", r#"{"outcome":"rejected","reason":"1界 2👩‍💻"}"#),
+        (false, "escape", r#"{"outcome":"rejected"}"#),
+        (false, "1", r#"{"outcome":"accepted"}"#),
+        (false, "2", r#"{"outcome":"rejected","reason":"1界 2👩‍💻"}"#),
+        (false, "interrupt", r#"{"outcome":"cancelled"}"#),
+        (false, "withdraw", r#"{"outcome":"cancelled"}"#),
+        (true, "enter", r#"{"outcome":"revise","feedback":"1界 2👩‍💻"}"#),
+        (true, "escape", r#"{"outcome":"revise"}"#),
+        (true, "1", r#"{"outcome":"approved"}"#),
+        (true, "2", r#"{"outcome":"revise","feedback":"1界 2👩‍💻"}"#),
+        (true, "3", r#"{"outcome":"abandoned"}"#),
+        (true, "interrupt", r#"{"outcome":"cancelled"}"#),
+        (true, "withdraw", r#"{"outcome":"cancelled"}"#),
+    ] {
+        let h = planned()
+        h.puts_plan(7, grok)
+        h.reads(if grok { NOTED } else { "$DOWN$DOWN" })
+        h.pastes("  1界\r\n2👩‍💻\n")
+        assert h.sent.is_empty() && h.shows("1界 2👩‍💻")
+        match ending {
+            "enter" => h.reads("\r"),
+            "escape" => h.reads(ESC),
+            "interrupt" => h.reads("\u{3}"),
+            "withdraw" => h.agent([TAKE_PLAN_BACK]),
+            _ => {
+                h.reads(UP)
+                h.pass(698)
+                assert h.sent.is_empty()
+                h.reads(ending)
+            },
+        }
+        assert h.sent.filter({ line => line.contains("\"id\":7") }).len() == 1
+        assert h.told() == result
+        h.agent([TAKE_PLAN_BACK])
+        h.ends(2)
+        assert h.told().is_empty()
+    }
+}
+
+test "plan answers: a covered Cursor plan starts its own view time and a held approval never counts" {
+    for key in ["1", "\r"] {
+        for wait in [299u64, 300] {
+            let h = planned()
+            h.reads("?")
+            h.puts_plan(7, false)
+            assert h.w.is_help
+            h.reads("1\r")
+            h.pass(1000)
+            h.reads(ESC)
+            assert !h.w.is_help && h.sent.is_empty()
+            h.pass(wait - 1)
+            h.reads(key)
+            if wait == 299 {
+                assert h.sent.is_empty()
+                for _ in 0u64..3 {
+                    h.pass(698)
+                    h.reads(key)
+                    assert h.sent.is_empty()
+                }
+                h.pass(699)
+                h.reads(key)
+            }
+            assert h.told() == r#"{"outcome":"accepted"}"#
+        }
+    }
+}
+
+test "plan answers: 699 ms after the note never approves and Enter on it only keeps planning" {
+    for grok in [false, true] {
+        for key in ["1", "\r"] {
+            for wait in [699u64, 700] {
+                let h = planned()
+                h.puts_plan(7, grok)
+                h.reads(if grok { NOTED } else { "$DOWN$DOWN" })
+                h.pastes("stay\r\n")
+                h.reads(if grok { "$UP$UP$UP" } else { "$UP$UP" })
+                h.pass(wait - 2)
+                h.reads(key)
+                if wait == 699 {
+                    assert h.sent.is_empty()
+                    h.reads(if grok { NOTED } else { "$DOWN$DOWN" })
+                    h.pass(700)
+                    h.reads("\r")
+                    assert h.told() == (if grok { r#"{"outcome":"revise","feedback":"stay"}"# } else { r#"{"outcome":"rejected","reason":"stay"}"# })
+                } else {
+                    assert h.told() == (if grok { r#"{"outcome":"approved"}"# } else { r#"{"outcome":"accepted"}"# })
+                }
+            }
+        }
+    }
+}
+
+priv fn Hand.first_again(mut h: Hand, kind: str) {
+    match kind {
+        "form" => h.forms(7, r#"{"type":"object","properties":{"name":{"type":"string"}}}"#),
+        "questions" => h.quizzes(7),
+        "secret" => h.quizzes(7, OF_CODEX),
+        _ => h.puts_plan(7, kind == "grok"),
+    }
+    assert h.w.app.sessions[0].waits[0].id == 1
+}
+
+test "after agent death a reused first wait gets no old feedback, form text, note or secret" {
+    for (kind, before, after, result) in [
+        ("grok", "${NOTED}oldwords", "2", r#"{"outcome":"revise"}"#),
+        ("cursor", "$DOWN${DOWN}oldwords", "2", r#"{"outcome":"rejected"}"#),
+        ("form", "oldwords", "fresh\t\r", r#""content":{"name":"fresh"}"#),
+        ("questions", "$DOWN${DOWN}oldwords", "1\t", r#""content":{"question_0":"A"}"#),
+        ("secret", "oldwords", "fresh\r", r#""content":{"token":"fresh"}"#),
+    ] {
+        for resume in [true, false] {
+            let h = planned()
+            h.first_again(kind)
+            h.reads(before)
+            assert h.sent.is_empty() && h.shows(if kind == "secret" { "••••" } else { "oldwords" })
+            let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+            assert h.w.plan_note.is_none() && !h.shows("oldwords")
+            h.pass(1200)
+            h.reads(if resume { "/resume\r" } else { "/clear\r" })
+            if resume {
+                let _ = h.hears([.Sessions { id: h.looked(), found: found() }])
+                h.reads("\r")
+                let _ = h.hears([.Recalled { session: 2, past: chord.record.Reading.done(chord.record.Reading.new()) }])
+                h.proc = h.started
+                h.session = "b"
+                h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+            } else {
+                h.opens_next("t")
+            }
+            assert h.proc == 2
+            h.reads("go\r")
+            h.pass(1000)
+            h.sent.clear()
+            h.first_again(kind)
+            assert !h.shows("oldwords") && !h.shows("••••")
+            h.reads(after)
+            if kind == "questions" || kind == "secret" { h.reads("\r") }
+            assert h.sent.len() == 1 && h.sent[0].contains(result) && !h.sent[0].contains("oldwords")
+        }
+    }
+}
+
+test "a cancelled plan leaves no feedback for the next agent's choice two" {
+    for grok in [false, true] {
+        for withdrawn in [true, false] {
+            let h = planned()
+            h.puts_plan(7, grok)
+            h.reads(if grok { NOTED } else { "$DOWN$DOWN" })
+            h.pastes("oldwords")
+            if withdrawn { h.agent([TAKE_PLAN_BACK]) } else { h.reads("\u{3}") }
+            assert h.told() == r#"{"outcome":"cancelled"}"#
+            h.ends(2)
+            h.pass(1200)
+            h.reads("/clear\r")
+            h.opens_next("t")
+            h.reads("go\r")
+            h.pass(1000)
+            h.sent.clear()
+            h.puts_plan(7, !grok)
+            assert !h.shows("oldwords")
+            h.reads("2")
+            assert h.told() == (if grok { r#"{"outcome":"rejected"}"# } else { r#"{"outcome":"revise"}"# })
+        }
+    }
+}

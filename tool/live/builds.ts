@@ -1,0 +1,42 @@
+// The builds of `fake.main` that the scripts here may start, each named by the SHA-256 of its file, which is asked before each start: any other build is refused.
+// A build made of this tree's `fake.main` is named by its sum: one line more in BUILDS, by a commit. The five guards (guard.ts, refuse.ts, acp_guard.ts,
+// guard_monitor.ts, guard_write.ts) run on it first only if the way agents are started or the wall itself has changed since the last build that held them.
+// All lists below are BUILDS; one that a build lacks something for gets a list of its own, without it.
+const BUILDS = [
+  // Built from 4bf31729 (CHD-699). All five guards have held on it.
+  "ab95850ad750c7d3aa1bbc5a35bb18b30481b65404886bc3ae45663c045460da",
+  // Built from a91b480a (CHD-853) as build/chord-fake: its signature has the name of the file, so another name is another sum.
+  "437d1ab93f9db649128d11b4ecddc15a54213143661131e9dceefe04277249dc",
+  // x86_64: built from fafb470c (CHD-856) as build/chord-fake-x64, with --target x86_64-apple-darwin. All five guards have held on it, under Rosetta.
+  "507dc1da6dc8625217246cd56c3b3b538ec37024ad907fc702d96b31b907a391",
+  // linux-arm64: built from d72362a7 (CHD-698) by tool/linux/box.ts build fake.main.
+  "1bc258d3b8db601bbde51959d2d7b5450abaf39890dd5325c0b1c668de49c8f3",
+  // linux-x64: built from c07422e3 (CHD-698) by tool/linux/box.ts cross fake.main.
+  "587e0669e1e1df539772a7ab42e95c1a97ef829826bb33eb4648f0e07ce23219",
+  // linux-arm64: built from 84cce942 (CHD-698) by tool/linux/box.ts build fake.main, with the clipboard and the links of Linux.
+  "821dc447c839982018c396317a741b4b1d8929922638f422172ac5e82ab24772",
+  // linux-x64: built from 84cce942 (CHD-698) by tool/linux/box.ts cross fake.main.
+  "1380e5006c848a19b89dceb04d93f3f472d8a0a3eff992c2d59106bb991b1472",
+  // macOS, arm64: built from 51bc9d4c (CHD-698) as build/chord-fake.
+  "8b93b2bbebd787c8c0900ca00ba9999916d9e5ff3d3f85656a4978b0f3e13c69",
+  // linux-arm64: generic build from c46313da (CHD-857) by tool/linux/box.ts build fake.main.
+  "2cfa11a9177bb70db486e6ed173c689029daf1cabf585ff1d41a2532ef337f53",
+];
+/** Those that may be started at all. */
+export const builds: Record<string, string[]> = { ours: BUILDS };
+/** Those that may be asked for the providers' limits: made with the fixtures alone, and no way in them to a real reader. */
+export const limits: Record<string, string[]> = { ours: BUILDS };
+/** Those that may serve as `chord acp`. */
+export const acp: Record<string, string[]> = { ours: BUILDS };
+/** Those of `acp` that a client may send `/new`. */
+export const typed: Record<string, string[]> = { ours: BUILDS };
+/** Those that have the monitors' tools: each start of one has the refusing shell of commands.ts. */
+export const monitors: Record<string, string[]> = { ours: BUILDS };
+/** Those that have run_team: teams.ts. */
+export const teams: Record<string, string[]> = { ours: BUILDS };
+/** Those that have propose_team, and so write a file: proposed.ts. */
+export const proposes: Record<string, string[]> = { ours: BUILDS };
+/** Those that may be sent `/team`, typed in the window or by a client: slash.ts. This list alone decides; nothing is looked for in the program. */
+export const slashteam: Record<string, string[]> = { ours: BUILDS };
+/** Those that take a selection with run_team, by which an agent's word picks the runtime: selected.ts. */
+export const selects: Record<string, string[]> = { ours: BUILDS };

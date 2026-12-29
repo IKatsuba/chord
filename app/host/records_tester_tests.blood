@@ -1,0 +1,245 @@
+namespace chord.host
+
+test "records: a full disk or a short write closes once, and a close error takes precedence over either" {
+    let link = Link.open()
+    provide { Driven(link.records) } {
+        Drives.plan([Turn { code: 28 }, Turn { most: 2 }, Turn { code: 28, close: 5 }, Turn { most: 0, close: 5 }])
+        for i in 0..4 {
+            let why = ""
+            append("/r/a", "界😀\nnext\n", 8) catch { NotKept { why: message } => why = message.clone() }
+            if i == 0 {
+                assert why == "FileSystemException: writeFrom failed, path = '/r/a' (OS Error: words, errno = 28)"
+            } else if i == 1 {
+                assert why == "FileSystemException: writeFrom failed, path = '/r/a' (2 of 8 bytes written)"
+            } else {
+                assert why == "FileSystemException: Cannot close file, path = '/r/a'"
+            }
+            assert Drives.open() == 0 && Drives.asked().len() == i + 1
+        }
+        // No suffix of the broken character or later line was tried.
+        assert Drives.asked() == ["0 界😀\n", "0 界😀\n", "0 \n界😀\n", "0 \n界😀\n"]
+        assert (try append("/r/a", "later\n")).is_ok()
+        assert Drives.asked()[4] == "0 \nlater\n" && Drives.open() == 0
+    }
+    Link.close(move link)
+}
+
+test "records: three descriptors opened before any write append whole batches at the current end" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-three-")?
+        let file = "${dir.path()}/r.jsonl"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let big = ""
+        for _ in 0..1024 { big.push("界😀") }
+        let expected = ""
+        let first = Disk.open_end(file)?
+        defer Disk.shut(first) catch { std.os.Errno { .. } => assert false }
+        let second = Disk.open_end(file)?
+        defer Disk.shut(second) catch { std.os.Errno { .. } => assert false }
+        let third = Disk.open_end(file)?
+        defer Disk.shut(third) catch { std.os.Errno { .. } => assert false }
+        for i in 0..8 {
+            for (fd, text) in [(first, "a$i\n"), (second, "$big$i\nb$i\n"), (third, "c$i\n")] {
+                assert Disk.add(fd, std.bytes.of_str(text))? == text.len()
+                expected.push(text)
+            }
+        }
+        assert std.sys.Fs.read_text(file)? == expected
+    }
+}
+
+pub layer DelayedAppend(step: std.sync.Atomic<u64>): Disk needs { Disk, std.sys.Clock } {
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        step.store(1, .Release)
+        reached(step, 2)
+        step.store(3, .Release)
+        Disk.add(fd, bytes)?
+    }
+    ..
+}
+
+test "leave: the deadline restores the terminal while the record writer is still in its write" {
+    let normal = Limits {}
+    assert normal.all == 15_000 * MS
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { stalled_writer(std.sync.Atomic.new(0)) }
+}
+
+priv fn stalled_writer(step: std.sync.Atomic<u64>) needs { std.os.Libc, Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    provide { Driven(link.records), DelayedAppend(step) } {
+        scope {
+            let io = fork { serve(link, -1, Limits { all: 350 * MS }) }
+            assert first(link) == .Up
+            link.ask(.Terminal { modes: Termios { iflag: 19 } })
+            let writer = fork { keep_records(link, "/r") { } }
+            link.record(.Append { session: 1, text: "last\n" })
+            reached(step, 1)
+            let from = std.perf.now_ns()
+            link.ask(.Leave { why: .Quit })
+            until_done(link)
+            link.record(.Leave)
+            std.tasks.Task.join_ok(move io)
+            let blocked = step.load(.Acquire) == 1
+            step.store(2, .Release)
+            std.tasks.Task.join_ok(move writer)
+            let (did, ms) = acts(from)
+            assert blocked && did == ["put back 19", "exit 1"]
+            assert ms[1] >= 350 && ms[1] < 1500
+            let names = link.next()
+            assert names.len() == 1 && names[0] is .Named { session: 1, .. }
+            assert link.next() == [.Kept]
+            assert Drives.open() == 0 && Faults.account().open.is_empty()
+        }
+    }
+    Link.close(move link)
+}
+
+/// Give the real file a prefix of one batch, as on a full disk.
+pub layer PrefixWrite(count: u64): Disk needs { Disk } {
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        if count == 0 { return 0 }
+        Disk.add(fd, bytes[..count])?
+    }
+    ..
+}
+
+const SESSION_LINE: str = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"fake\",\"cwd\":\"/w\",\"at\":1}"
+const PAST_LINE: str = "{\"type\":\"prompt\",\"turnId\":\"history-1\",\"at\":2,\"prompt\":\"past\",\"images\":0}\n"
+const NEXT_LINE: str = "{\"type\":\"prompt\",\"turnId\":\"turn-2\",\"at\":4,\"prompt\":\"next\",\"images\":0}\n"
+
+test "records: a short first write leaves at most two files and restores only the head in an empty one" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-head-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let head = "$SESSION_LINE\n$PAST_LINE{\"type\":\"opened\",\"at\":2}\n{\"type\":\"state\",\"options\":{}}\n"
+        let lost = "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":3,\"prompt\":\"lost\",\"images\":0}\n"
+        for name in ["missing", "zero", "torn", "twice", "whole", "after"] {
+            let folder = "$root/$name/records"
+            let r = Recorder { folder: folder.clone() }
+            r.obey(.Head { session: 1, text: head.clone() })
+            r.obey(.Append { session: 1, text: "$head$lost" })
+            let count = match name {
+                "whole" => SESSION_LINE.len(),
+                "after" => SESSION_LINE.len() + 1,
+                "torn" | "twice" => SESSION_LINE.len() - 1,
+                _ => 0,
+            }
+            if name == "missing" {
+                std.sys.Fs.make_dir_all("$root/$name")?
+                std.sys.write_text(folder, "obstacle")?
+                assert (try r.write()).is_err()
+                std.sys.Fs.remove(folder)?
+            } else {
+                provide { PrefixWrite(count) } { assert (try r.write()).is_err() }
+            }
+            let .Named { path: first_file, .. } = r.named[0].clone() else { return assert false }
+            if name == "twice" {
+                r.obey(.Append { session: 1, text: lost.clone() })
+                provide { PrefixWrite(count) } { assert (try r.write()).is_err() }
+            }
+            r.obey(.Append { session: 1, text: NEXT_LINE.clone() })
+            assert (try r.write()).is_ok()
+            let file = r.paths.get(1)?.clone()
+            let replaced = name == "torn" || name == "twice"
+            let files = std.sys.Fs.list(folder)?
+            assert files.len() == (if replaced { 2 } else { 1 }) && r.named.len() == files.len()
+            assert (first_file != file) == replaced
+            if replaced {
+                assert std.sys.Fs.read_text(first_file)? == SESSION_LINE[..count]
+                assert r.named[1] is .Named { path, .. } && path == file
+            }
+            let expected = match name {
+                "whole" | "after" => "$SESSION_LINE\n$NEXT_LINE",
+                "twice" => "${SESSION_LINE[..count]}\n$NEXT_LINE",
+                _ => "$head$NEXT_LINE",
+            }
+            assert std.sys.Fs.read_text(file)? == expected
+        }
+    }
+}
+
+test "records: a reopened record keeps its path and only a missing newline separates the next batch" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-tail-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in ["empty", "lf", "complete", "broken", "deleted"] {
+            let folder = "$root/$name/records"
+            std.sys.Fs.make_dir_all(folder)?
+            let path = "$folder/existing.jsonl"
+            let old = match name {
+                "empty" => "",
+                "complete" => "$SESSION_LINE\n${PAST_LINE[..PAST_LINE.len() - 1]}",
+                "broken" => "$SESSION_LINE\n$PAST_LINE{\"type\":\"pro",
+                _ => "$SESSION_LINE\n$PAST_LINE",
+            }
+            std.sys.write_text(path, old)?
+            let r = Recorder { folder: folder.clone() }
+            let _ = r.paths.insert(1, path.clone())
+            if name == "deleted" {
+                r.obey(.Append { session: 1, text: NEXT_LINE.clone() })
+                assert (try r.write()).is_ok()
+                std.sys.Fs.remove(path)?
+            }
+            r.obey(.Append { session: 1, text: NEXT_LINE.clone() })
+            assert (try r.write()).is_ok()
+            assert r.named.is_empty() && std.sys.Fs.list(folder)?.len() == 1
+            let prefix = if name == "deleted" { "" } else if old.is_empty() || old.ends_with("\n") { old.clone() } else { "$old\n" }
+            assert std.sys.Fs.read_text(path)? == "$prefix$NEXT_LINE"
+        }
+    }
+}
+
+test "records: a retry while leaving tells main the replacement name before Kept" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan([Turn { most: 5 }, Turn {}])
+        link.record(.Head { session: 8, text: "$SESSION_LINE\n" })
+        link.record(.Append { session: 8, text: "$SESSION_LINE\n$PAST_LINE" })
+        let n: u64 = 0
+        keep_records(link, "/r") {
+            if n == 0 {
+                link.record(.Append { session: 8, text: NEXT_LINE.clone() })
+                link.record(.Leave)
+            }
+            n += 1
+        }
+        let first = link.next()
+        let last = link.next()
+        assert first.len() == 2 && first[0] is .Named { session: 8, .. } && first[1] is .NotKept { .. }
+        assert last.len() == 1 && last[0] is .Named { session: 8, .. } && last[0] != first[0]
+        assert link.next() == [.Kept] && n == 3
+        assert Drives.asked() == ["0 $SESSION_LINE\n$PAST_LINE", "1 $SESSION_LINE\n$NEXT_LINE"]
+    }
+    Link.close(move link)
+}
+
+test "records: reading old records and torn waits changes no byte on disk" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-waits-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$folder/old.jsonl"
+        let head = r#"{"type":"session","version":1,"sessionId":"s","agent":"fake","cwd":"/w","at":1}"#
+        let prompt = r#"{"type":"prompt","turnId":"t","at":2,"prompt":"界","images":0}"#
+        let form = r#"{"type":"asked","turnId":"t","wait":{"id":"a","mode":"form","message":"First","schema":{}}}"#
+        let plan = r#"{"type":"plan_asked","turnId":"t","wait":{"agent":"grok","toolCallId":"call","id":"p","plan":"go"}}"#
+        for (tail, torn) in [("", false), (form.clone(), false), ("$form\n$plan", false), ("{\"type\":\"asked\",\"turn", true), ("$form\n{\"type\":\"answered\",\"id\":\"a\",\"answer\":", true), ("{\"type\":\"plan_asked\",\"wait\":", true), ("$plan\n{\"type\":\"plan_answered\",\"id\":\"p", true)] {
+            let bytes = "$head\r\n$prompt\n$tail"
+            std.sys.write_text(file, bytes)?
+            let r = Recorder { folder: folder.clone() }
+            r.obey(.Recall { session: 1, path: file.clone() })
+            let got: Vec<FromIo> = []
+            while !r.recalls.is_empty() { if r.recall() is .Some(end) { got.push(move end) } }
+            assert got.len() == 1
+            if got[0] is .Recalled { past, .. } {
+                assert past.is_partial == torn && past.has_lines
+                assert past.actions.filter({ a => a is .Answered { outcome: .Cancelled, .. } }).len() == if tail.contains(form) { 1 } else { 0 }
+                assert past.actions.filter({ a => a is .PlanAnswered { answer: .Withdrawn, .. } }).len() == if tail.contains(plan) { 1 } else { 0 }
+                assert past.transcript().turn == .Idle
+            } else { assert false }
+            assert std.sys.Fs.read_text(file)? == bytes
+        }
+    }
+}

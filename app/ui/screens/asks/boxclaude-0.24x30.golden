@@ -1,0 +1,89 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › form:claude hold
+
+ ⏺ Asking(for your
+   input)
+
+ ››› Waiting for your i
+
+╭──────────────────────╮
+│ fake asks you 2      │
+│ questions            │
+│                      │
+│ ← ◉ Language   ○ Che │
+│                      │
+│ Which language       │
+│ should helper        │
+│ scripts use?         │
+│                      │
+│ ❯ 1. Deno (TypeScrip │
+│      Runs from       │
+│      source with     │
+│      inline npm: and │
+│       jsr: imports,  │
+│      no package      │
+│      manager         │
+│   ↓ 2 more           │
+│                      │
+│ Enter to pick · 1–2  │
+╰──────────────────────╯
+       Opus 5.6 · high
+--- styles
+1:1-2 - - dim
+3:1-2 - - dim
+3:3-9 - - bold
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-23 #47e7a5
+8:0-24 #b1b9f9
+9:0-1 #b1b9f9
+9:2-17 #b1b9f9 - bold
+9:23-24 #b1b9f9
+10:0-1 #b1b9f9
+10:2-11 #b1b9f9 - bold
+10:23-24 #b1b9f9
+11:0-24 #b1b9f9
+12:0-1 #b1b9f9
+12:4-5 #b1b9f9
+12:6-14 - - bold
+12:23-24 #b1b9f9
+13:0-24 #b1b9f9
+14:0-1 #b1b9f9
+14:2-16 - - bold
+14:23-24 #b1b9f9
+15:0-1 #b1b9f9
+15:2-15 - - bold
+15:23-24 #b1b9f9
+16:0-1 #b1b9f9
+16:2-14 - - bold
+16:23-24 #b1b9f9
+17:0-24 #b1b9f9
+18:0-24 #b1b9f9
+19:0-1 #b1b9f9
+19:7-16 - - dim
+19:23-24 #b1b9f9
+20:0-1 #b1b9f9
+20:7-18 - - dim
+20:23-24 #b1b9f9
+21:0-1 #b1b9f9
+21:7-22 - - dim
+21:23-24 #b1b9f9
+22:0-1 #b1b9f9
+22:8-21 - - dim
+22:23-24 #b1b9f9
+23:0-1 #b1b9f9
+23:7-17 - - dim
+23:23-24 #b1b9f9
+24:0-1 #b1b9f9
+24:7-14 - - dim
+24:23-24 #b1b9f9
+25:0-1 #b1b9f9
+25:4-12 - - dim
+25:23-24 #b1b9f9
+26:0-24 #b1b9f9
+27:0-1 #b1b9f9
+27:2-21 - - dim
+27:23-24 #b1b9f9
+28:0-24 #b1b9f9
+29:7-22 - - dim

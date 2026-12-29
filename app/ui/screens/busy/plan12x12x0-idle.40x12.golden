@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      ☒ Bring the documents in line
+      ☒ Look at the screens
+      ☒ Ask for a review
+      ☒ Mend what it finds
+      ☒ Run everything once more
+      ☒ Hand it over
+   ⎿  Interrupted by user
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:6-7 - - dim
+0:8-35 - - dim+strike
+1:6-7 - - dim
+1:8-27 - - dim+strike
+2:6-7 - - dim
+2:8-24 - - dim+strike
+3:6-7 - - dim
+3:8-26 - - dim+strike
+4:6-7 - - dim
+4:8-32 - - dim+strike
+5:6-7 - - dim
+5:8-20 - - dim+strike
+6:3-4 - - dim
+6:6-25 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

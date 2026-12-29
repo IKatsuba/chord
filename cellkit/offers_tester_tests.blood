@@ -1,0 +1,40 @@
+namespace cellkit
+
+test "offers draw a dim inset rule and clear only their part of the grid" {
+    let o = Offers {}
+    o.search("", [Offer { name: "命令", about: "👩‍💻 tools" }])
+    o.fit(1)
+    for width in [0u64, 1, 2, 3, 5, 12, 80, 120] {
+        let g = terminal.new_grid(width + 2, 4)
+        terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+        o.paint(mut g, 1, 1, width, "/", tui.Style { dim: true }, tui.Style { bold: true })
+        for x in 0..g.cols {
+            assert terminal.cell_text(g, x, 0) == "#" && terminal.cell_text(g, x, 3) == "#"
+            if x == 0 || x == width + 1 {
+                assert terminal.cell_text(g, x, 1) == "#" && terminal.cell_text(g, x, 2) == "#"
+            } else if x == 1 || x == width {
+                assert terminal.cell_text(g, x, 1) == " " && terminal.cell_text(g, x, 2) == " "
+            } else {
+                assert terminal.cell_text(g, x, 1) == "─"
+                assert terminal.attr_has(terminal.cell_style(g, x, 1).attr, terminal.ATTR_DIM)
+            }
+        }
+    }
+}
+
+test "offers keep the highlighted name through a hidden frame and a changed list" {
+    let o = Offers {}
+    let all: Vec<Offer> = [Offer { name: "compact" }, Offer { name: "config" }, Offer { name: "model" }, Offer { name: "mcp:命令" }, Offer { name: "review", about: "model" }]
+    o.fit(10)
+    o.search("m", all)
+    assert o.height() == 3 && o.lit() == .Some(0)
+    o.fit(1)
+    o.step(false)
+    assert o.lit() == .Some(2)
+    o.fit(0)
+    o.step(true)
+    o.fit(6)
+    assert o.lit() == .Some(2)
+    o.refresh(all.slice(1, all.len()))
+    assert o.height() == 2 && o.lit() == .Some(1)
+}

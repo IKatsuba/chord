@@ -1,0 +1,147 @@
+namespace chord.app
+
+/// A task for main and one for ann. Both runtimes choose the same session and ask with id 70.
+priv fn matching_jobs() -> App fails { NotOpened } {
+    let a = with_main()
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = a.beside("ann", "s")?
+    for owner in [1u64, 2] {
+        a.goes(owner, "go")
+        let _ = a.open_task(owner, "codex", "Fix", AT)?
+        let _ = a.up(owner + 2, "t")
+    }
+    assert a.tasks[0].id != a.tasks[1].id
+    a.out.clear()
+    a
+}
+
+priv fn App.from_job(mut a: App, launch: u64, text: str) -> str {
+    a.heard(.Called { ask: 9, launch, role: .Task, call: .SendMessage { to: .None, text: text.clone() }, input: "{}" }, AT)
+    a.served_now()
+}
+
+test "tasks: matching permissions and messages stay with their own launch as another owner leaves" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for way in ["clear", "close", "esc", "leave"] {
+        let a = matching_jobs()?
+        let first = rng.below(2) + 1
+        let gone = if way == "close" { 2u64 } else { rng.below(2) + 1 }
+        let kept = 3 - gone
+        let lost = a.launches[gone + 1]
+        let live = a.launches[kept + 1]
+        for owner in [first, 3 - first] {
+            a.heard(.Lines { proc: owner + 2, lines: [TASK_ASKS] }, AT)
+            assert a.from_job(a.launches[owner + 1], "note$owner") == "9 {\"delivered\":\"queued\"}"
+            assert a.messages(owner - 1) == "waits note$owner"
+        }
+        let wait = a.sessions[0].waits[0].id
+        assert wait == a.sessions[1].waits[0].id
+        a.out.clear()
+        if way == "clear" { a.clear(gone, AT) }
+        if way == "close" { a.close_beside(gone, AT) }
+        if way == "leave" { a.close(AT) }
+        if way == "esc" {
+            let _ = a.want(gone, .Interrupt, AT)
+            assert a.out.any({ e => e is .Write { proc, line } && proc == gone + 2 && line.contains("session/cancel") })
+            a.heard(.Lines { proc: gone + 2, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#] }, AT)
+            a.due(at(9000))
+        }
+        assert !a.callers.may_call(lost) && a.from_job(lost, "late").contains(STALE)
+        if way == "leave" || (way == "clear" && gone == MAIN) {
+            assert a.tasks.is_empty() && !a.callers.may_call(live)
+            for proc in [3u64, 4] { assert a.out.any({ e => e is .Stop { proc: n } && n == proc }) }
+            continue
+        }
+        assert a.callers.may_call(live) && a.messages(kept - 1) == "waits note$kept"
+        assert !a.out.any({ e => e is .Write { proc, .. } && proc == kept + 2 })
+        assert a.from_job(live, "again") == "9 {\"delivered\":\"queued\"}"
+        assert a.messages(kept - 1) == "waits note$kept; waits again"
+        a.out.clear()
+        for who in [gone, kept, kept] { let _ = a.want(who, .Answer { wait, option: .Some("yes") }, AT) }
+        let replies = [proc for e in a.out if e is .Write { proc, line } && line.contains("\"optionId\":\"yes\"")]
+        assert replies == [kept + 2]
+    }
+}
+
+/// Whole files from the Dart shots in CHD-694, 80x24. Only the directory, clock
+/// and generated ids are those of this test. An extra line anywhere matters.
+priv fn dart_task(shot: str) -> Vec<str> {
+    if shot == "taskcost" { return [
+        r#"{"type":"session","version":1,"sessionId":"s2","agent":"codex","cwd":"/w","at":9000,"parent":"s1","name":"Fix the tests","task":"TASK"}"#,
+        r#"{"type":"opened","at":9000}"#,
+        r#"{"type":"state","model":"opus","mode":"default","options":{"effort":"high"}}"#,
+        r#"{"type":"prompt","turnId":"turn-1","at":9000,"prompt":"used:1200/200000 cost:0.0125/USD cue:it say","images":0}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":20000,"size":200000,"cost":{"amount":0.0125,"currency":"USD"}}}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Free up context","input":null},{"name":"review","description":"Review a pull request","input":{"hint":"[pr]"}}]}}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Done."}}}"#,
+        r#"{"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}"#,
+    ] }
+    if shot == "taskform" { return [
+        r#"{"type":"session","version":1,"sessionId":"s2","agent":"codex","cwd":"/w","at":9000,"parent":"s1","name":"Fix the tests","task":"TASK"}"#,
+        r#"{"type":"opened","at":9000}"#,
+        r#"{"type":"state","model":"opus","mode":"default","options":{"effort":"high"}}"#,
+        r#"{"type":"prompt","turnId":"turn-1","at":9000,"prompt":"form:one say","images":0}"#,
+        r#"{"type":"asked","turnId":"turn-1","wait":{"id":"input-9000-1","message":"Name the branch","mode":"form","schema":{"type":"object","properties":{"branch":{"type":"string","title":"Branch"}}}}}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Free up context","input":null},{"name":"review","description":"Review a pull request","input":{"hint":"[pr]"}}]}}"#,
+        r#"{"type":"answered","turnId":"turn-1","id":"input-9000-1","answer":{"type":"cancelled"}}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Done."}}}"#,
+        r#"{"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}"#,
+    ] }
+    if shot == "taskdies" { return [
+        r#"{"type":"session","version":1,"sessionId":"s2","agent":"codex","cwd":"/w","at":9000,"parent":"s1","name":"Fix the tests","task":"TASK"}"#,
+        r#"{"type":"opened","at":9000}"#,
+        r#"{"type":"state","model":"opus","mode":"default","options":{"effort":"high"}}"#,
+        r#"{"type":"prompt","turnId":"turn-1","at":9000,"prompt":"say die","images":0}"#,
+        r#"{"type":"update","turnId":"turn-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Done."}}}"#,
+        r#"{"type":"disconnected","at":9000}"#,
+    ] }
+    []
+}
+
+priv fn App.task_lines(a: App, session: u64) -> Vec<str> {
+    let rows: Vec<str> = []
+    for e in a.records {
+        if e is .Append { session: n, text } && n == session {
+            for line in text.lines() { rows.push(line.clone()) }
+        }
+    }
+    rows
+}
+
+priv fn App.task_update_line(mut a: App, update: str) {
+    let _ = a.says(2, ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s2\",\"update\":$update}}"])
+}
+
+test "tasks: every line of a task that spends, asks or disconnects matches its Dart record" {
+    for (shot, job) in [("taskform", "form:one say"), ("taskcost", "used:1200/200000 cost:0.0125/USD cue:it say"), ("taskdies", "say die")] {
+        let a = App.new(chord.host.Environment {})
+        a.starts = .Some(chord.cli.scripted("agent"))
+        let _ = a.open(chord.session.Spec { agent: "fake", command: .Line { line: "agent" }, cwd: "/w" }, AT)
+        let _ = a.up(1, "s1")
+        a.goes(MAIN, "go")
+        let _ = a.open_task(MAIN, "codex", job, AT, .Some(chord.serving.Job { name: .Some("Fix the tests"), agent: "codex", prompt: job.clone() }))?
+        let id = a.tasks[0].id.clone()
+        let _ = a.says(2, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s2\",\"configOptions\":$CHOICES,\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"Default\"}]}}}"])
+        if shot == "taskform" {
+            let _ = a.says(2, [r#"{"jsonrpc":"2.0","id":71,"method":"elicitation/create","params":{"sessionId":"s2","mode":"form","message":"Name the branch","requestedSchema":{"type":"object","properties":{"branch":{"type":"string","title":"Branch"}}}}}"#])
+            let owner = a.task_lines(1).filter({ line => line.contains("\"type\":\"asked\"") })
+            assert owner == [dart_task(shot)[4].replace("\"mode\":", "\"subagentId\":\"$id\",\"mode\":")]
+        }
+        if shot == "taskcost" {
+            a.task_update_line(r#"{"sessionUpdate":"usage_update","used":1200,"size":200000}"#)
+            a.task_update_line(r#"{"sessionUpdate":"usage_update","used":20000,"size":200000,"cost":{"amount":0.0125,"currency":"USD"}}"#)
+        }
+        if shot != "taskdies" {
+            a.task_update_line(r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Free up context","input":null},{"name":"review","description":"Review a pull request","input":{"hint":"[pr]"}}]}"#)
+        }
+        if shot == "taskform" { let _ = a.want(1, .AnswerInput { wait: a.sessions[0].waits[0].id, reply: .Cancel }, AT) }
+        a.task_update_line(r#"{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Done."}}"#)
+        if shot != "taskdies" { let _ = a.says(2, [r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#]) }
+        a.went(2)
+        let want = dart_task(shot)
+        let got = a.task_lines(2)
+        assert got.len() == want.len()
+        for i in 0..got.len() { assert got[i] == want[i].replace("TASK", id) }
+    }
+}

@@ -1,0 +1,227 @@
+/// The start page against its saved screens: `app/ui/screens/page` has the list, the files, what is
+/// typed and the screens.
+namespace chord.ui
+
+const PAGES: str = "app/ui/screens/page"
+
+/// The page with a terminal's part done for it.
+struct Front {
+    a: tui.TestApp<u64>
+    p: StartPage
+    filter: cellkit.Filter = cellkit.Filter {}
+    ms: u64 = 1_000
+}
+
+priv fn front(labels: [str], lit: u64, unknown: [str], folder: str, file: str, is_plain: bool, theme: str, is_light: bool, cols: u64, rows: u64) -> Front {
+    let map = if file.is_empty() { default_keys() } else { read_keys(file).map.clone() }
+    let f = Front { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), p: StartPage.new(labels, lit, unknown, folder, map, is_plain, "", 1_000, theme) }
+    f.a.rt.set_theme(tui.Theme {})
+    f.frame()
+    f.reads(if is_light { "\u{1B}]11;rgb:ffff/ffff/ffff\u{1B}\\" } else { "\u{1B}[?62c" })
+    f
+}
+
+fn three(cols: u64, rows: u64, file: str = "") -> Front { front(["mine", "claude\u{1B}[2m · Claude Agent\u{1B}[22m", "other"], 1, [], "~/work", file, false, "auto", false, cols, rows) }
+
+fn Front.frame(mut f: Front) {
+    f.p.fit(f.a.rt.cols.to_u64(), f.a.rt.rows.to_u64())
+    let _ = f.a.rt.render_with_canvas(f.ms * 1_000_000, { v => v.canvas("page", width: .Fill, height: .Fill) }, { d, l, g => tui.paint_each_canvas(d, l, mut g) { _, _, g => f.p.paint(mut g) } })
+}
+
+/// One read, taken key by key until the page has its answer, as the loop does.
+fn Front.reads(mut f: Front, bytes: str) {
+    f.ms += 1
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    f.filter.feed(bytes, f.ms * 1_000_000, mut keys, mut pastes)
+    if keys.is_empty() && pastes.is_empty() {
+        f.ms += 200
+        f.filter.feed([], f.ms * 1_000_000, mut keys, mut pastes)
+    }
+    let events: Vec<terminal.Event> = []
+    f.a.rt.compact_rx()
+    f.a.rt.step_bytes(keys.view_of(), f.ms * 1_000_000, mut events)
+    for ev in events {
+        if f.p.answer.is_some() { break }
+        let _ = f.p.event(ev, f.ms)
+    }
+    f.frame()
+}
+
+fn Front.passes(mut f: Front, ms: u64) {
+    f.ms += ms
+    if f.p.wake(f.ms) == .Some(0) { let _ = f.p.due(f.ms) }
+    f.frame()
+}
+
+priv fn pressed_key(c: str) -> terminal.Event {
+    let code = if c == "\r" { terminal.KEY_ENTER } else { c.byte(0).to_u32() }
+    .Key { code, mods: 0, kind: terminal.KEY_PRESS, key: code }
+}
+
+fn Front.screen(f: Front) -> str { cellkit.golden(f.a.rt.grid) }
+
+priv fn word_of(n: std.json.DocNode, i: u64) -> Option<str> { if n.at(i) is .Some(v) { if v.as_str() is .Some(s) { return .Some(s.clone()) } }; .None }
+
+priv fn flag_of(n: Option<std.json.DocNode>) -> Option<bool> { if n is .Some(v) { v.as_bool() } else { .None } }
+
+/// Plays a line of steps.jsonl; what differs.
+priv fn page_shoots(line: str, carets: Map<str, str>, cols: u64, rows: u64, mut seen: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return ["no JSON"] }
+    let root = doc.root()
+    let name = text_at(root, "name")
+    let (.Some(list), .Some(steps)) = (root.get("list"), root.get("steps")) else { return ["$name: no list or steps"] }
+    let agents: Vec<chord.cli.Listed> = []
+    if list.get("agents") is .Some(all) {
+        for i in 0..all.len() {
+            let .Some(row) = all.at(i) else { continue }
+            agents.push(chord.cli.Listed { name: word_of(row, 0) ?? "", title: word_of(row, 1), start: "", from: .Npx, found: flag_of(row.at(2)) })
+        }
+    }
+    let offered: Option<Vec<str>> = .None
+    if root.get("offered") is .Some(o) { if !o.is_null() { offered = .Some([word_of(o, i) ?? "" for i in 0..o.len()]) } }
+    let choices = chord.cli.offered(agents, offered)
+    let labels: Vec<str> = [c.label.clone() for c in choices]
+    let f = front(labels, chord.cli.lit_of(choices, text_at(list, "preferred")), chord.cli.unknown_names(offered ?? [], agents), text_at(root, "directory"), text_at(root, "keys"), flag_of(root.get("plain")) ?? false, text_at(root, "theme"), flag_of(root.get("light")) ?? false, cols, rows)
+    let size = (cols, rows)
+    for i in 0..steps.len() {
+        let .Some(step) = steps.at(i) else { continue }
+        if f.p.answer.is_some() { return out }
+        if step.get("type") is .Some(t) {
+            f.reads(t.as_str() ?? "")
+            f.passes(40)
+        } else if step.get("wait") is .Some(ms) { f.passes(ms.as_u64() ?? 0) } else if step.get("until") is .Some(t) {
+            if t.as_str() is .Some("left ") { out.push("$name at ${size.0}x${size.1} has no answer"); return out }
+        } else if step.get("size") is .Some(t) {
+            let sides = (t.as_str() ?? "").split("x")
+            size = if sides.len() == 2 { (std.num.parse_u64(sides[0]) ?? 0, std.num.parse_u64(sides[1]) ?? 0) } else { (cols, rows) }
+            f.a.resize(size.0.to_u16(), size.1.to_u16())
+            f.frame()
+        } else if step.get("snap").is_some() {
+            let shot = "$name-${text_at(step, "snap")}.${size.0}x${size.1}"
+            let golden = try { std.sys.Fs.read_text("$PAGES/$shot.golden")? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => "not UTF-8" }
+            let _ = seen.insert(shot.clone())
+            let why = unlike("page/$shot", golden, f.screen())
+            if !why.is_empty() { out.push(why) }
+            if f.a.rt.grid.cursor_visible || carets.lookup(shot) != .Some("none") { out.push("$shot: a caret") }
+        }
+    }
+    out
+}
+
+test "page: every screen of the start page is as saved" {
+    provide { std.sys.Host } {
+        let carets: Map<str, str> = Map.new()
+        for line in std.sys.Fs.read_text("$PAGES/carets.txt")?.lines() {
+            let at = line.find(" ") ?? 0
+            carets.insert(line[..at].clone(), line[at + 1..].clone())
+        }
+        let out: Vec<str> = []
+        let seen: Set<str> = Set.new()
+        for line in std.sys.Fs.read_text("$PAGES/steps.jsonl")?.lines() {
+            let doc = chord.json.read(line)?
+            let name = text_at(doc.root(), "name")
+            let sizes: Vec<str> = []
+            for shot in carets.keys_view() {
+                let size = shot[(shot.find(".") ?? 0) + 1..].clone()
+                if shot.starts_with("$name-") && !sizes.contains(size) { sizes.push(size) }
+            }
+            // One that changes the size itself begins at this one.
+            if line.contains("{\"size\":") { sizes = [if name == "resizes" { "120x40" } else { "80x24" }] }
+            for size in sizes {
+                let sides = size.split("x")
+                for each in page_shoots(line, carets, std.num.parse_u64(sides[0])?, std.num.parse_u64(sides[1])?, mut seen) { out.push(each.clone()) }
+            }
+        }
+        for shot in carets.keys_view() { if !seen.contains(shot) { out.push("$shot was not looked at") } }
+        assert told_of(out) == "" && seen.len() > 300
+    }
+}
+
+test "page: Tab does nothing, and Enter after it takes the lit agent" {
+    let f = three(80, 24)
+    let before = f.screen()
+    f.reads("\t")
+    f.reads("\u{1B}[Z")
+    assert f.screen() == before && f.p.answer.is_none()
+    f.reads("\t\r")
+    assert f.p.answer == .Some(.Picked(1))
+}
+
+test "page: the first answer counts, and what follows it in the same read does not" {
+    let f = three(80, 24)
+    f.reads("j\r1\u{1B}")
+    assert f.p.answer == .Some(.Picked(2))
+    let g = three(80, 24)
+    g.reads("\u{3}")
+    let _ = g.p.event(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, g.ms)
+    assert g.p.answer == .Some(.Cancelled)
+}
+
+/// A page of two agents that nothing was drawn of yet.
+priv fn unseen() -> StartPage { StartPage.new(["a", "b"], 0, [], "~", default_keys(), false, "", 1_000, "auto") }
+
+test "page: keys typed before the page is seen wait for its first frame, and are heard once and in order" {
+    let p = unseen()
+    p.fit(80, 24)
+    for key in ["j", "\r"] { assert !p.event(pressed_key(key), 1_010) }
+    // The ground is not known, so the frame was empty; and then it is known, but not drawn yet.
+    assert !p.due(1_050) && p.answer.is_none()
+    assert p.event(.DeviceAttrs, 1_060)
+    assert p.wake(1_060) == .None && !p.due(1_060) && p.answer.is_none()
+    // One more read, of text that the page has no use for.
+    let _ = p.event(pressed_key("x"), 1_061)
+    p.fit(80, 24)
+    assert p.wake(1_062) == .Some(0) && p.answer.is_none()
+    assert p.due(1_062) && p.answer == .Some(.Picked(1))
+    assert !p.due(1_063) && p.early.is_empty()
+}
+
+test "page: early keys that a later one catches up with are drawn, though that one does nothing" {
+    let p = unseen()
+    p.fit(80, 24)
+    let _ = p.event(pressed_key("j"), 1_010)
+    assert p.due(1_100)
+    p.fit(80, 24)
+    assert p.event(pressed_key("x"), 1_101) && p.choices.lit == 1
+    assert !p.event(pressed_key("x"), 1_102)
+}
+
+test "page: early keys wait for a terminal that never tells its ground too, and go before a later one" {
+    let p = unseen()
+    p.fit(80, 24)
+    let _ = p.event(pressed_key("j"), 1_010)
+    assert p.wake(1_010) == .Some(90)
+    assert p.due(1_100) && p.answer.is_none()
+    p.fit(80, 24)
+    let _ = p.event(pressed_key("\r"), 1_101)
+    assert p.answer == .Some(.Picked(1))
+}
+
+test "page: the key that picked the agent, still down, answers no request of the window after it" {
+    // Drawn at once, and typed ahead of the first frame.
+    for (key, is_early) in [("1", false), ("\r", false), ("1", true), ("\r", true)] {
+        let p = unseen()
+        p.fit(80, 24)
+        if !is_early { let _ = p.event(.DeviceAttrs, 1_000); p.fit(80, 24) }
+        let _ = p.event(pressed_key(key), 1_001)
+        if is_early { let _ = p.event(.DeviceAttrs, 1_002); p.fit(80, 24); let _ = p.due(1_003) }
+        assert p.answer == .Some(.Picked(0))
+        let h = hand(80, 24)
+        h.w.follow(p)
+        h.asks(7, "Run")
+        h.sent.clear()
+        h.reads(ATTENTION)
+        assert h.lit() == "1. Yes"
+        h.ms = 1_500
+        h.reads(key)
+        assert h.answers() == ""
+        h.pass(REST_MS - 2)
+        h.reads(key)
+        assert h.answers() == ""
+        h.pass(REST_MS)
+        h.reads(key)
+        assert h.answers() == "7 \"y\""
+    }
+}

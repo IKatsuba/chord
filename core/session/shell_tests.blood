@@ -1,0 +1,100 @@
+/// The person's commands beside a session, what is held of them, and prompts that name files. Whole conversations of these
+/// are in `core/cases/session.cases`.
+namespace chord.session
+
+priv fn Stage.runs(mut t: Stage, command: str) -> str {
+    let did = t.want(.Run { command: command.clone() })
+    let _ = t.give(.Ran { code: .Some(0), is_stopped: false })
+    did
+}
+
+/// The text of the prompt that a step wrote, and the number of its blocks.
+priv fn Stage.wrote(mut t: Stage, move e: Event) -> (str, u64) {
+    for act in t.s.step(move e, t.now()) { if act is .Write { line } {
+        let doc = read(line)
+        let .Some(params) = doc.root().get("params") else { continue }
+        let .Some(blocks) = params.get("prompt") else { continue }
+        let .Some(first) = blocks.at(0) else { continue }
+        return (text_of(first, "text") ?? "", blocks.len())
+    } }
+    ("", 0)
+}
+
+priv fn asks_for(text: str) -> Event { .Want { want: .Send { prompt: Prompt { text: text.clone() } } } }
+
+priv const LS: str = "<bash-input>ls</bash-input>\n<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"
+
+test "one command at a time, in every phase but the last" {
+    let t = staged()
+    assert t.want(.Run { command: "ls" }) == "run ls"
+    assert t.want(.Run { command: "ls" }) == ""
+    assert t.want(.StopRun) == "stop run"
+    let _ = t.give(.Ran { code: .None, is_stopped: true })
+    assert t.want(.StopRun) == ""
+    let r = ready()
+    assert r.runs("ls") == "run ls"
+    assert r.want(.Run { command: "pwd" }) == "run pwd"
+    assert r.want(.Close) == "stop run; stop"
+    assert r.want(.Run { command: "ls" }) == ""
+    assert r.drawn() == "shell-1 ! ls | shell-2 ! pwd… | idle"
+}
+
+test "what is held goes with the person's next prompt, once" {
+    let t = ready()
+    let _ = t.runs("ls")
+    let _ = t.want(.Run { command: "slow" })
+    // Another agent's message takes nothing, and what still runs is held when it ends.
+    assert t.wrote(.Want { want: .Send { prompt: Prompt { text: "from it", from: .Some(.{ name: "kid" }) } } }) == ("<message from=\"kid\">\nfrom it\n</message>", 1)
+    let _ = t.stops(2, "end_turn")
+    assert t.wrote(asks_for("say")) == ("$LS\n\nsay", 1)
+    assert t.drawn().contains("> say")
+    let _ = t.stops(3, "end_turn")
+    let _ = t.give(.Ran { code: .Some(2), is_stopped: false })
+    assert t.wrote(asks_for("more")).0.contains("<bash-input>slow</bash-input>")
+    let _ = t.stops(4, "end_turn")
+    assert t.wrote(asks_for("last")) == ("last", 1)
+}
+
+test "a prompt out of the queue gives back what it took, ahead of what is held since" {
+    let t = ready()
+    let _ = t.send("one")
+    let _ = t.runs("ls")
+    let _ = t.send("two")
+    let _ = t.runs("pwd")
+    let _ = t.want(.Interrupt)
+    let _ = t.stops(2, "cancelled")
+    let (text, _) = t.wrote(asks_for("two"))
+    assert text.starts_with(LS) && text.contains("<bash-input>pwd</bash-input>")
+}
+
+test "a prompt that names files goes when it is known which are there" {
+    let t = ready()
+    assert t.send("see @a.txt, @\"b c.txt\" and mail a@b") == "find 1 a.txt,,b c.txt; taken turn-1"
+    assert t.wrote(.Found { search: 9, names: ["b c.txt"] }) == ("", 0)
+    assert t.wrote(.Found { search: 1, names: ["b c.txt"] }).1 == 2
+    let _ = t.stops(2, "end_turn")
+    // One that waits is looked for when it plays.
+    let _ = t.send("two")
+    assert t.send("@a") == "taken turn-3"
+    assert t.stops(3, "end_turn") == ""
+    assert t.wait(1000) == "over turn-2 end_turn; find 2 a"
+}
+
+test "an interrupt while files are looked for sends nothing, and nobody waits for them" {
+    let t = ready()
+    let _ = t.send("@a")
+    assert t.want(.Interrupt) == "stop find 1; over turn-1 cancelled"
+    assert t.give(.Found { search: 1, names: ["a"] }) == ""
+    let _ = t.send("@b")
+    assert t.want(.Close) == "stop find 2; stop"
+}
+
+test "a command of the person's goes as what it means and is drawn as it was typed: what is held and the files it names wait for the next prompt" {
+    let t = ready()
+    let _ = t.runs("ls")
+    let command: Event = .Want { want: .Send { prompt: Prompt { text: "/team new for @a.txt", meant: "Propose one.\n\nfor @a.txt" } } }
+    assert t.wrote(move command) == ("Propose one.\n\nfor @a.txt", 1)
+    assert t.drawn().contains("> /team new for @a.txt") && t.s.search.is_none()
+    let _ = t.stops(2, "end_turn")
+    assert t.wrote(asks_for("say")) == ("$LS\n\nsay", 1)
+}

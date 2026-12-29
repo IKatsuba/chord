@@ -1,0 +1,151 @@
+/// The agent of the shots of CHD-687, where it is not that of CHD-686, and those shots: prompts that go into a
+/// turn, the search of the prompts and the verbose view.
+namespace chord.ui
+
+fn is_of_steering(group: str) -> bool { is_of_reports(group) || group is "steer" | "into" | "search" | "verbose" | "rows" }
+
+/// Before a line of `Saved.late` that the agent does then: a prompt that came into the turn, and a request of a turn it began.
+priv const INTO: str = "@into "
+priv const BEGAN: str = "@began "
+
+/// The words that a prompt which came into a turn may be made of; another is answered whole.
+priv const KNOWN: [str; 16] = ["hold", "text", "tool", "think", "open", "close", "say", "wait", "end", "die", "ask", "asks", "askof", "play", "list", "plan"]
+
+/// A message with an id of its own, as this agent has them all.
+priv fn Shot.says_text(mut s: Shot, text: str) {
+    s.said += 1
+    s.h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m${s.said}\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}")
+}
+
+/// What it answers otherwise than CHD-686's; false for all else.
+fn Shot.answers_steering(mut s: Shot, id: u64, method: str, root: std.json.DocNode) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    let head = "{\"jsonrpc\":\"2.0\",\"id\":$id"
+    match method {
+        "session/cancel" => return own.does("deaf").is_some(),
+        "_session/steering" => {},
+        _ => return false,
+    }
+    let text = ""
+    if root.get("params") is .Some(p) { if p.get("prompt") is .Some(b) { if b.at(0) is .Some(first) { text = without_commands(text_at(first, "text")) } } }
+    let wait = own.waits("slowly")
+    if own.does("dies").is_some() { s.later(wait, "@dies") } else if own.does("fails").is_some() { s.later(wait, "$head,\"error\":{\"code\":-32603,\"message\":\"No.\"}}") } else {
+        s.later(wait, "@steers $id $text")
+    }
+    true
+}
+
+priv fn Shot.outcome(mut s: Shot, id: str, what: str) { s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"outcome\":\"$what\"}}"]) }
+
+/// Does a line that waited and is no message; false for a message.
+fn Shot.does_late(mut s: Shot, line: str) -> bool {
+    if !line.starts_with("@") { return false }
+    let own = s.saved.clone() ?? Saved { how: [], records: Map.new() }
+    if line == "@dies" {
+        s.words = []
+        s.turn = .None
+        let _ = s.h.hears([.Gone { proc: s.h.proc, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    } else if line.starts_with(INTO) {
+        let text = line[INTO.len()..].clone()
+        let words = text.split(" ")
+        if words.all({ w => KNOWN.any({ k => w == k || w.starts_with("$k:") }) }) {
+            // The turn goes on after them, whoever ends it.
+            for each in words { s.words.push(each.clone()) }
+            s.words.push("hold")
+            s.is_waited = false
+            s.at = std.num.max(s.at, s.h.ms)
+        } else { s.says_text("Heard: $text") }
+    } else if line.starts_with(BEGAN) {
+        s.words = ["ask:${line[BEGAN.len()..]}", "asked", "hold"]
+        s.at = s.h.ms
+    } else if line == "@begins" { s.says_text("I begin with it.") } else {
+        let words = line.split(" ")
+        let text = line[words[0].len() + words[1].len() + 2..].clone()
+        if s.turn.is_some() {
+            if own.does("begins") is .Some(kind) {
+                s.outcome(words[1], "startedNewTurn")
+                s.later(80, "$BEGAN$kind")
+            } else if own.does("refuses").is_some() { s.outcome(words[1], "promptRequired") } else {
+                s.outcome(words[1], "injected")
+                s.later(80, "$INTO$text")
+            }
+        } else if own.does("starts").is_some() {
+            s.outcome(words[1], "startedNewTurn")
+            if own.does("mute").is_none() { s.later(80, "@begins") }
+        } else { s.outcome(words[1], "promptRequired") }
+    }
+    true
+}
+
+/// A word of the prompt that only this agent has.
+fn Shot.steers(mut s: Shot, what: str, rest: str) -> bool {
+    if !s.is_steering { return false }
+    match what {
+        // The rest of the prompt never comes; what came into the turn meanwhile stands after it.
+        "hold" => s.words = [],
+        "say" => s.says_text("Done."),
+        // Of a turn that it began.
+        "asked" => s.says_text("Asked and answered."),
+        "think" => {
+            s.said += 1
+            s.h.tells("{\"sessionUpdate\":\"agent_thought_chunk\",\"messageId\":\"m${s.said}\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(rest.replace("_", " "))}}}")
+        },
+        "open" => s.h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"o-$rest\",\"status\":\"in_progress\",${s.part("open:$rest", "call")[1..]}"),
+        "close" => {
+            let end = s.part("close:$rest", "end")
+            s.h.tells("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"o-$rest\",\"status\":\"completed\"${if end == "{}" { "}" } else { ",${end[1..]}" }}")
+        },
+        "asks" => {
+            // The turn's end is written right after it, and no frame shows the request within the turn.
+            s.h.is_still = s.words == ["end"]
+            let _ = s.asks(rest)
+            s.h.is_still = false
+        },
+        "askof" => {
+            let id = s.asked
+            s.asked += 1
+            let of = rest.split(".")
+            s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"${of[0]}\",\"toolCall\":{\"toolCallId\":\"${of[1]}\",\"title\":\"make it so\",\"kind\":\"execute\",\"status\":\"pending\"},\"options\":${s.part("askof:$rest", "options")}}}"])
+            s.waits = .Some(id)
+            s.open.push((id, ""))
+        },
+        "play" => {
+            let doc = chord.json.read(s.says.lookup("play:$rest") ?? "{}") catch { std.json.Bad { .. } => return true }
+            let .Some(all) = doc.root().get("updates") else { return true }
+            for i in 0..all.len() {
+                let .Some(each) = all.at(i) else { continue }
+                let (of, update) = (each.at(0), each.at(1))
+                if of is .Some(id) && update is .Some(u) {
+                    let to = (id.as_str() ?? "").clone()
+                    s.h.tells_in(if to == "s" { s.h.session } else { to }, chord.json.written(u))
+                }
+                s.h.ms += 3
+            }
+        },
+        _ => {
+            if KNOWN.any({ k => k == what }) { return false }
+            s.says_text("Done.")
+        },
+    }
+    true
+}
+
+test "shots: the search of the prompts, what it finds and what is done with that are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("search", { _ => true })?) == "" }
+}
+
+test "shots: tab and the prompts that go into a turn are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("steer", { _ => true })?) == "" }
+}
+
+test "shots: a record of prompts that went into a turn and of turns that the agent began is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("into", { _ => true })?) == "" }
+}
+
+test "shots: the transcript opened, what is scrolled, selected and picked in it, and the hints of the folded one are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("verbose", { _ => true })?) == "" }
+}
+
+test "shots: the shortcuts and the palette with the keys of steering, the search and the open view are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("rows", { _ => true })?) == "" }
+}

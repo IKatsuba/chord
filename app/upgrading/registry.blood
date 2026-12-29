@@ -1,0 +1,45 @@
+/// npm's registry, read as the Dart app reads it.
+namespace chord.upgrading
+
+/// Nothing changes it: no variable, no option, no file.
+const REGISTRY: str = "https://registry.npmjs.org/"
+
+/// Who asks, and no more: neither the version nor the machine.
+const AGENT: str = "chord"
+
+pub layer Npm: Registry needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+    fn read(running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } { read_at(REGISTRY, running)? }
+}
+
+/// The versions by the registry at `base`, which ends in `/`.
+pub fn read_at(base: str, running: str) -> chord.upgrade.Versions needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { chord.upgrade.NotRead } {
+    let channel = chord.upgrade.tag_of(running)?
+    let env = chord.host.Environment.now()
+    let got = try { provide { http.DnsLookup, http.tls.Live } { fetched("$base${chord.upgrade.PACKAGE}", AGENT) { host, is_secure => try proxy_for(host, is_secure, env) }? } }
+    let answer = match got { .Ok(answer) => answer, .Err(e) => fail chord.upgrade.not_read(e.why) }
+    // Text that cannot be read is no document; the Dart app crashes there.
+    answered(channel, answer.status, text_of(answer) ?? "")?
+}
+
+/// The versions by an answer of the registry.
+pub fn answered(channel: Option<str>, status: u16, text: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } {
+    if status < 200 || status > 299 { fail chord.upgrade.status_fault(channel, status) }
+    chord.upgrade.read_document(text, channel)?
+}
+
+/// The body as text, by the rules of Dart's `http` package: UTF-8 where the type says so or is JSON, else Latin-1.
+fn text_of(answer: Answer) -> Option<str> {
+    let kind = std.text.lower(field(answer.headers, "content-type") ?? "")
+    let is_json = kind.split(";")[0].trim() == "application/json"
+    let charset: Option<str> = .None
+    for part in kind.split(";") {
+        let given: str = part.trim().clone()
+        if given.starts_with("charset=") { charset = .Some(given.replace("charset=", "").replace("\"", "")) }
+    }
+    if charset == .Some("utf-8") || charset == .Some("utf8") || charset.is_none() && is_json {
+        return if (try std.text.from_utf8_slice(answer.body)).is_ok() { .Some(chord.json.text_of(answer.body)) } else { .None }
+    }
+    let out = ""
+    for b in answer.body { std.text.push_scalar(mut out, b.to_u32()) }
+    .Some(out)
+}

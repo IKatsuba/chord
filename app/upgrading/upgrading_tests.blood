@@ -1,0 +1,110 @@
+/// The order of things in `chord upgrade`, with a registry and managers that only take notes. What each line says is beside `chord.upgrade`.
+namespace chord.upgrading
+
+priv shareable service Notes {
+    fn note(line: str)
+    fn all() -> str
+}
+
+priv layer Noted: Notes {
+    let state: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex([])
+    fn note(line: str) { std.sync.Shared.with_mutex(state) { mut s => s.push(line.clone()) } }
+    fn all() -> str { std.sync.Shared.with_mutex(state) { mut s => std.text.join(s, "\n") } }
+}
+
+priv layer Answers(latest: Vec<str>): Registry needs { Notes } {
+    let reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    fn read(_running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } {
+        let at = reads.fetch_add(1, .AcqRel)
+        Notes.note("GET")
+        if at >= latest.len() { fail chord.upgrade.not_read("gone") }
+        chord.upgrade.Versions { latest: latest[at].clone(), versions: ["3.0.0", "2.0.0", "1.0.0"] }
+    }
+}
+
+/// `list` is what brew prints; `fault` how every manager ends that is to install.
+priv layer Scripted(list: Vec<u8>, fault: Option<chord.upgrade.Ending>): Managers needs { Notes } {
+    fn inherit(argv: Vec<str>, _env: chord.host.Environment) fails { Ended } {
+        Notes.note("RUN ${std.text.join(argv, " ")}")
+        if fault is .Some(how) { fail Ended { how: how.clone() } }
+    }
+    fn capture(argv: Vec<str>, _env: chord.host.Environment) -> std.bytes.Bytes fails { Ended } {
+        Notes.note("ASK ${std.text.join(argv, " ")}")
+        std.bytes.Bytes.from_vec(list.clone())
+    }
+}
+
+const BY_NPM: str = "/lib/node_modules/@chorded/chord/node_modules/@chorded/chord-darwin-arm64/bin/chord"
+const BY_BREW: str = "/opt/homebrew/Cellar/chord/1.0.0/libexec/chord"
+const V: chord.upgrade.Request = chord.upgrade.Request { is_verbose: true }
+
+priv struct Case { path: std.Result<str, str> = .Ok(BY_NPM), latest: Vec<str> = ["2.0.0", "2.0.0"], list: Vec<u8> = [], fault: Option<chord.upgrade.Ending> = .None, is_official: bool = false }
+
+/// All that happened to a chord of 1.0.0, a line each, and the status.
+priv fn played(request: chord.upgrade.Request, case: Case = Case {}) -> str {
+    provide { Noted } { provide { Answers(case.latest.clone()), Scripted(case.list.clone(), case.fault.clone()) } {
+        let status = flow(request, "1.0.0", case.path, chord.host.Environment.of([]), case.is_official) { said => match said { .Out { text } => Notes.note("out: ${text.trim()}"), .Err { text } => Notes.note("err: ${text.trim()}") } }
+        "${Notes.all()}\n$status"
+    } }
+}
+
+test "upgrading: the registry is read twice for the latest, the command is said before it runs" {
+    assert played(V) == "GET\nout: Upgrading chord to the latest version\nGET\nout: Upgrading chord:\n  - current version: 1.0.0\n  - target version: 2.0.0\nout: $$ npm install --global @chorded/chord@2.0.0\nRUN npm install --global @chorded/chord@2.0.0\nout: A chord already running keeps 1.0.0 until it is started again.\nSuccessfully upgraded chord from version 1.0.0 to 2.0.0! (https://npmjs.org/package/@chorded/chord/v/2.0.0)\n0"
+}
+
+test "upgrading: how often the registry is read" {
+    let table: Vec<(chord.upgrade.Request, Case, u64)> = [
+        (chord.upgrade.Request { to: "3.0.0" }, Case {}, 1),
+        (chord.upgrade.Request { to: "9.9.9" }, Case {}, 1),
+        (chord.upgrade.Request { to: "9.9.9", is_forced: true }, Case {}, 0),
+        (chord.upgrade.Request { is_forced: true }, Case {}, 1),
+        (chord.upgrade.Request {}, Case { latest: ["1.0.0"] }, 1),
+        (chord.upgrade.Request { is_list: true }, Case {}, 1),
+        (chord.upgrade.Request { is_list: true }, Case { path: .Ok(BY_BREW) }, 0),
+        (chord.upgrade.Request {}, Case { path: .Ok(BY_BREW) }, 0),
+    ]
+    for (request, case, reads) in table { assert played(request, case).split("GET").len() == reads + 1 }
+}
+
+test "upgrading: nothing to do is no failure, and what there is not is one" {
+    assert played(V, Case { latest: ["1.0.0"] }) == "GET\nerr: You're already using the latest available version 1.0.0 of chord.\n0"
+    assert played(chord.upgrade.Request { to: "9.9.9" }).ends_with("command.\n1")
+    let gone = "err: chord could not read the versions of @chorded/chord from the npm registry: gone\n1"
+    assert played(chord.upgrade.Request {}, Case { latest: [] }) == "GET\n$gone"
+    // The second read fails before the target is known: no word of an upgrade that failed.
+    assert played(chord.upgrade.Request {}, Case { latest: ["2.0.0"] }) == "GET\nGET\n$gone"
+}
+
+test "upgrading: the machine is the one chord is built for" {
+    assert machine_of(.MacOs, .Some(.X86_64)) == "darwin-x64"
+    assert machine_of(.MacOs, .Some(.Aarch64)) == "darwin-arm64"
+    assert machine_of(.Linux, .Some(.X86_64)) == "linux-x64"
+    assert machine_of(.Linux, .Some(.Aarch64)) == "linux-arm64"
+}
+
+test "upgrading: a manager that fails, or that nobody knows" {
+    let failed = "err: Failed to upgrade chord from version 1.0.0 to 2.0.0.\n"
+    let forced = chord.upgrade.Request { to: "2.0.0", is_forced: true }
+    assert played(forced, Case { fault: .Some(.NotFound) }) == "RUN npm install --global @chorded/chord@2.0.0\n${failed}npm is not on PATH. Install npm, or upgrade chord with the manager that installed it.\n1"
+    assert played(forced, Case { path: .Ok("/x/chord") }) == "$failed${chord.upgrade.unidentified("/x/chord", "2.0.0", machine())}\n1"
+    assert played(forced, Case { path: .Ok("/x/chord"), is_official: true }) == "$failed${chord.upgrade.released(machine(), "2.0.0")}\n1"
+    assert played(forced, Case { path: .Err("no path") }) == "${failed}no path\n1"
+    // The list needs no path.
+    assert played(chord.upgrade.Request { is_list: true }, Case { path: .Err("no path") }) == "GET\nout: 3.0.0\n  2.0.0\n* 1.0.0\n0"
+}
+
+test "upgrading: Homebrew" {
+    let ran = "RUN brew upgrade ikatsuba/tap/chord\n"
+    let asked = "${ran}ASK brew list --versions chord\n"
+    let by_brew = Case { path: .Ok(BY_BREW) }
+    by_brew.list = std.bytes.of_str("chord 1.0.0 2.0.0\n")
+    assert played(chord.upgrade.Request {}, by_brew) == "${asked}out: A chord already running keeps 1.0.0 until it is started again.\nSuccessfully upgraded chord from version 1.0.0 to 2.0.0! (https://github.com/IKatsuba/chord/releases/tag/v2.0.0)\n0"
+    by_brew.list = std.bytes.of_str("chord 1.0.0\n")
+    assert played(chord.upgrade.Request {}, by_brew) == "${asked}err: You're already using the latest available version 1.0.0 of chord.\n0"
+    // With its bytes replaced this would name a version.
+    by_brew.list = b"chord 2.0.0 \xFF\n".to_vec()
+    assert played(chord.upgrade.Request {}, by_brew) == "${asked}err: ${chord.upgrade.unobserved("brew's answer is not UTF-8")}\n1"
+    by_brew.fault = .Some(.NotStarted { why: "Permission denied" })
+    assert played(chord.upgrade.Request {}, by_brew) == "${ran}err: Failed to upgrade chord from version 1.0.0 to latest.\nbrew: Permission denied\n1"
+    assert played(chord.upgrade.Request { to: "2.0.0" }, by_brew) == "err: ${chord.upgrade.homebrew_only(false, "2.0.0")}\n1"
+}

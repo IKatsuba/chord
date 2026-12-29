@@ -1,0 +1,118 @@
+/// The transcript's first item: the mark, and beside it chord's version, the agent with its model, and the directory.
+namespace chord.ui
+
+const HEADER_LEFT: u64 = 7
+
+/// What the header says of the session, each once it is known, and the same from then on.
+pub struct Heading {
+    /// The first model the agent said it is on once it was ready, `--model` and the like asked for.
+    pub model: Option<str> = .None
+    /// Of a session that was opened again.
+    pub again: Option<Again> = .None
+    /// Of an agent beside main, which has one row in the place of all that.
+    pub child: Option<ChildLine> = .None
+    /// How often that row became another, or the session came to the front.
+    turns: u64 = 0
+}
+
+/// Who an agent beside main is, in its colour, and what it runs on, who opened it and when.
+@derive(Eq)
+pub struct ChildLine { pub name: str, pub rest: str, pub colour: u64 }
+
+/// `run` is a member's, by its lead's name, and `ago` how long it has been there. A lead and a member name who opened them as a message to that one does.
+pub fn ChildLine.of(name: str, child: chord.roster.Child, run: str, model: str, ago: u64) -> ChildLine {
+    let parts: Vec<str> = [""]
+    if child.is_lead() { parts.push("team") }
+    parts.push(child.runtime.clone())
+    if !model.is_empty() { parts.push(model.clone()) }
+    if !run.is_empty() { parts.push("$run's member") }
+    parts.push("${if child.forked_from is .Some(from) { "forked from $from" } else if child.team.is_none() { "opened by main" } else if run.is_empty() { "opened by @main" } else { "opened by @$run" }} ${chord.words.briefly(ago)} ago")
+    ChildLine { name: name.clone(), rest: std.text.join(parts, " · "), colour: child.colour }
+}
+
+fn Heading.introduce(mut h: Heading, move child: Option<ChildLine>) {
+    if h.child == child { return }
+    h.child = move child
+    h.turns += 1
+}
+
+/// When a session was last used, and what it is called. A title of its own takes all the rows it needs, anything else is cut to one.
+pub struct Again { text: str, is_whole: bool }
+
+/// `first` is its first prompt, for one that chord has no record of.
+pub fn Again.of(was: Option<chord.record.Earlier>, first: Option<str>, wall: u64) -> Again {
+    let parts: Vec<str> = ["resumed"]
+    let label = ""
+    let is_whole = false
+    if was is .Some(it) {
+        parts.push(chord.record.ago(it.used, wall))
+        is_whole = it.title.is_some()
+        label = if is_whole { it.label() } else if it.name is .Some(name) { name.clone() } else { it.prompt.clone() }
+    } else if first is .Some(prompt) { label = chord.record.prompt_line(prompt) }
+    if !label.is_empty() { parts.push(move label) }
+    Again { text: std.text.join(parts, " · "), is_whole }
+}
+
+/// Takes from a session that is open what the header does not have yet.
+fn Heading.learn(mut h: Heading, s: chord.session.Session, wall: u64) {
+    if h.model is .None { h.model = s.model.clone() }
+    if h.again is .Some(_) { return }
+    let .Some(from) = s.spec.resume else { return }
+    let first: Option<str> = .None
+    for each in s.transcript.entries { if each.body is .User { prompt } { first = .Some(prompt.text.clone()); break } }
+    h.again = .Some(Again.of(from.was, first, wall))
+}
+
+/// Tells its versions apart.
+fn Heading.base(h: Heading) -> u64 { (if h.model is .Some(_) { 1 } else { 0 }) + (if h.again is .Some(_) { 2 } else { 0 }) + 4 * h.turns }
+
+/// The fourth row names the key `help`, and the command, which no file takes away.
+pub fn header_rows(spec: chord.session.Spec, heading: Heading, help: str, bases: chord.words.Bases, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    if heading.child is .Some(child) {
+        let line = cellkit.Styled.ansi(chord.json.plain(child.name), bold(look.agent(.Some(child.colour))))
+        line.push_ansi(chord.json.plain(child.rest), look.dim)
+        r.label(line, width, .{}, .{}, .{ wrap: .None, cut: .Middle })
+        return r
+    }
+    let name = cellkit.Styled.of("chord", .{ bold: true })
+    name.push(" v${chord.VERSION}", look.dim)
+    let agent = if heading.model is .Some(m) { "${spec.agent} · $m" } else { spec.agent.clone() }
+    let texts = [move name, header_line(agent, look), header_line(cut_path(home_path(spec.cwd, bases), width.saturating_sub(HEADER_LEFT)), look), cellkit.Styled.of(if help.is_empty() { "/help" } else { "${help_hint(help)} · /help" }, look.dim)]
+    let mark = small_mark().rows(look)
+    for y in 0..texts.len() {
+        mark[y].push("   ")
+        if y > 0 { r.unseen("\n") }
+        r.text(texts[y], width, mark[y], .{}, .{ wrap: .None, cut: .Middle, dots: if y == 0 { tui.Style {} } else { look.dim } })
+    }
+    let .Some(again) = heading.again else { return r }
+    let text = chord.json.plain(again.text)
+    let lead = cellkit.Styled.of(" ".repeat(HEADER_LEFT))
+    let rows: Vec<str> = if again.is_whole { cellkit.width.wrapped(text, std.num.max(width.saturating_sub(HEADER_LEFT), 1)) } else { [text] }
+    for row in rows {
+        r.unseen("\n")
+        r.text(header_line(row, look), width, lead, .{}, .{ wrap: .None, cut: if again.is_whole { .Clip } else { .Middle }, dots: look.dim })
+    }
+    r
+}
+
+/// The session's folder, from the home directory as it was given.
+priv fn home_path(folder: str, bases: chord.words.Bases) -> str { chord.settings.home_path(folder, chord.settings.Place { cwd: "/", home: bases.homes.get_cloned(0), current: "/" }) }
+
+/// The first line of `text`: a row is all it has. A break inside an escape sequence is none.
+priv fn header_line(text: str, look: Look) -> cellkit.Styled {
+    let shown = cells.stripped(chord.json.plain(text))
+    let end = shown.find("\n") catch { NotFound { .. } => shown.len() }
+    cellkit.Styled.of(shown[..end], look.dim)
+}
+
+/// A path cut from its front to `width` cells, at a `/` where that leaves something.
+fn cut_path(path: str, width: u64) -> str {
+    let shown = chord.json.plain(path)
+    if cellkit.width.cells(shown) <= width { return shown }
+    let cut = cellkit.width.cut_start(shown, std.num.max(width, 1))
+    let dots = "…".len()
+    if cut.len() <= dots { return cut }
+    let at = cut.find_from("/", dots) catch { NotFound { .. } => return cut }
+    if at > dots && at + 1 < cut.len() { "…${cut[at..]}" } else { cut }
+}

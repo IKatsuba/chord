@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      and 0 removals
+      1 + notes
+
+ ⏺ Bash(rm -rf build && make all)
+   ⎿  Rejected Write notes.txt
+   ⎿  Rejected `rm -rf build && make
+      all`
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:6-20 - - dim
+1:6-7 - #1f3b24 dim
+1:7-8 - #1f3b24
+1:8-9 #86e08a #1f3b24
+1:9-10 - #1f3b24
+1:10-15 #e4e4e4 #1f3b24
+1:15-39 - #1f3b24
+3:1-2 #4eba65
+3:3-7 - - bold
+4:3-4 - - dim
+4:6-30 #ff6b80
+5:3-4 - - dim
+5:6-36 #ff6b80
+6:6-10 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

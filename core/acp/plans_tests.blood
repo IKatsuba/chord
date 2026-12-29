@@ -1,0 +1,30 @@
+namespace chord.acp
+
+priv fn plan_of(method: str, params: str) -> Option<Plan> {
+    let doc = chord.json.read(params) catch { std.json.Bad { .. } => return .None }
+    Plan.of(method, .Some(doc.root()))
+}
+
+priv const CURSOR: str = "cursor/create_plan"
+priv const GROK: str = "x.ai/exit_plan_mode"
+
+test "cursor's plan is drawn whole: overview, plan, todos and phases" {
+    let .Some(plan) = plan_of(CURSOR, "{\"toolCallId\":\"p\",\"name\":\"N\",\"overview\":\"O\",\"plan\":\"P\",\"todos\":[{\"id\":\"1\",\"content\":\"a\",\"status\":\"completed\"},{\"id\":\"2\",\"content\":\"b\",\"status\":\"pending\"}],\"phases\":[{\"name\":\"First\",\"todos\":[{\"id\":\"3\",\"content\":\"c\",\"status\":\"in_progress\"}]}]}") else { assert false }
+    assert plan.markdown == "O\n\nP\n\n- [x] a\n- [ ] b\n\n## First\n- [ ] c"
+    let params = plan.permission("s")
+    assert params.contains("\"title\":\"N\"") && params.contains("\"optionId\":\"accepted\"") && !params.contains("\"left\"")
+}
+
+test "a plan that is not sound is none" {
+    for params in ["{}", "[]", "{\"toolCallId\":\"p\",\"plan\":\"P\"}", "{\"toolCallId\":1,\"plan\":\"P\",\"todos\":[]}", "{\"toolCallId\":\"p\",\"plan\":\"P\",\"todos\":[{\"id\":\"1\",\"content\":\"a\",\"status\":\"odd\"}]}", "{\"toolCallId\":\"p\",\"plan\":\"P\",\"todos\":[],\"name\":1}", "{\"toolCallId\":\"p\",\"plan\":\"P\",\"todos\":[],\"phases\":{}}"] { assert plan_of(CURSOR, params).is_none() }
+    for params in ["{}", "{\"toolCallId\":\"p\"}", "{\"sessionId\":\"s\"}", "{\"sessionId\":\"s\",\"toolCallId\":\"p\",\"planContent\":1}"] { assert plan_of(GROK, params).is_none() }
+    assert Plan.of(CURSOR, .None).is_none()
+}
+
+test "no option, and one of the other agent's, is no decision" {
+    let .Some(cursor) = plan_of(CURSOR, "{\"toolCallId\":\"p\",\"plan\":\"P\",\"todos\":[]}") else { assert false }
+    let .Some(grok) = plan_of(GROK, "{\"sessionId\":\"s\",\"toolCallId\":\"p\"}") else { assert false }
+    assert grok.markdown == "" && grok.permission("s").contains("\"left\"")
+    for each in [cursor.clone(), grok.clone()] { for option in [Option<str>.None, .Some(""), .Some("Accepted"), .Some("approved"), .Some("allow_once")] { assert each.respond(each.chosen(option)) == NO_PLAN } }
+    assert cursor.respond(cursor.chosen(.Some("left"))) == NO_PLAN && grok.respond(grok.chosen(.Some("left"))) != NO_PLAN
+}

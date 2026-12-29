@@ -1,0 +1,35 @@
+/// The background case by case.
+namespace chord.background
+
+priv fn told(mut t: chord.transcript.Transcript, id: str, at: u64) fails { std.json.Bad } {
+    let doc = chord.json.read("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":${chord.json.encoded(id)},\"title\":\"Look\"}")?
+    let _ = t.apply("t", doc.root(), chord.transcript.Came { at: .Some(at) })
+}
+
+priv fn ids(s: Source, t: chord.transcript.Transcript, now: u64) -> str {
+    let items: Vec<Item> = []
+    gather(mut items, s, t, 0, now)
+    std.text.join([each.at.id.clone() for each in listed(move items, .None)], " ")
+}
+
+test "background: what a record tells of is past, though its times are of the calendar" {
+    let t = chord.transcript.Transcript.new()
+    told(mut t, "past", 1_790_000_000_000)?
+    told(mut t, "before", 99)?
+    told(mut t, "now", 100)?
+    assert ids(Source { key: 1, up_at: .Some(100) }, t, 5_000) == "now"
+}
+
+test "background: a session that is not up has none, but for its monitors" {
+    let t = chord.transcript.Transcript.new()
+    told(mut t, "a", 100)?
+    let watch = Monitor { id: "m1", description: "watch", command: "tail", started: 5, timeout_ms: 1_000 }
+    assert ids(Source { key: 1, monitors: [move watch] }, t, 5_000) == "m1"
+}
+
+test "background: a view opened over a request stays over it and gives way to the next" {
+    let v = View.opened([3])
+    assert v.is_shown([]) && v.is_shown([3])
+    assert !v.is_shown([3, 4])
+    assert !v.is_shown([4])
+}

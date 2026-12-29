@@ -1,0 +1,294 @@
+// Prompts sent into the turn that runs: the person's queued ones, and the messages of other agents. One goes after another, each once the one before it
+// has its answer.
+namespace chord.session
+
+/// How long the agent has to take a prompt before its row says where it is going.
+const STEER_SHOWN_MS: u64 = 500
+
+/// A row of the queue on its way into the turn `into`. `calls` are those it waits for: the ones open as it was sent.
+/// `is_looked` once it was first in line. `text` and `links`, as JSON, are what the agent was sent beside the prompt's parts.
+struct Steer { turn: str, into: str, calls: Set<str>, is_looked: bool = false, sent: Option<Sent> = .None, text: str = "", links: str = "" }
+
+/// Whether the agent was asked to take it.
+fn Steer.is_asked(s: Steer) -> bool { if s.sent is .Some(sent) { sent.at.is_some() } else { false } }
+
+/// Whether the prompt of this turn is on its way into the one that runs.
+pub fn Session.is_on_its_way(s: Session, turn: str) -> bool { s.steers.any({ each => each.turn == turn }) }
+
+/// What of a steer has gone out, `since` when: first the search for the files it names, then, `at`, the request.
+struct Sent { since: u64, at: Option<u64> = .None, search: Option<Search> = .None, is_named: bool }
+
+/// The oldest prompt that waits for nothing but the turn goes into it, or the one of the turn that is named.
+fn Session.steer(mut s: Session, named: Option<str>, mut out: Vec<Act>) {
+    if !s.takes_prompts() || s.turn.is_none() { return }
+    let .Some(i) = s.row_where({ row => row.can_steer() && (named.is_none() || named == .Some(row.turn.clone())) }) else { return }
+    if !s.takes_steers {
+        if named.is_none() { out.push(.Tell { news: .NotSteered { is_refused: false } }) }
+        return
+    }
+    let into = if s.turn is .Some(turn) { turn.id.clone() } else { return }
+    if !s.is_open_to(into) { return }
+    // Claude's adapter cuts off the calls that run when a message comes in.
+    let calls: Set<str> = if s.is_claude { s.open_calls.clone() } else { Set.new() }
+    s.stand_as(i, if calls.is_empty() { .Taken } else { .Held { is_for_answer: false } })
+    s.steers.push(Steer { turn: s.queue[i].turn.clone(), into: move into, calls: move calls })
+}
+
+/// A message of another agent's. While the turn waits for the person it stands in the queue till they answer.
+fn Session.tell(mut s: Session, move prompt: Prompt, now: Now, mut out: Vec<Act>) {
+    let into = if s.turn is .Some(turn) { turn.id.clone() } else { "" }
+    if !s.takes_prompts() || !s.takes_steers || !s.is_open_to(into) { return s.send(move prompt, now, mut out) }
+    let mark = prompt.mark
+    let turn = s.new_turn(prompt)
+    let next = Queued { turn: move turn, prompt: move prompt, stand: .Unseen, held: [], context: "" }
+    if s.asks_itself() {
+        next.stand = .AfterAnswer
+        s.mark_queued(next)
+        s.queue.push(move next)
+        return went(mark, .Queue, mut out)
+    }
+    s.queue.push(move next)
+    s.send_into(s.queue.len() - 1, move into)
+    went(mark, .OnItsWay, mut out)
+}
+
+/// The messages that waited for the person's answer go into the turn now.
+fn Session.tell_held(mut s: Session) {
+    let into = if s.turn is .Some(turn) { turn.id.clone() } else { return }
+    if !s.takes_steers || !s.is_open_to(into) { return }
+    for i in 0..s.queue.len() {
+        if s.queue[i].prompt.from.is_none() || !(s.queue[i].stand is .AfterAnswer) { continue }
+        // Its sender was told that it waits, and hears no more of it.
+        s.queue[i].prompt.mark = 0
+        // The row says so until the agent has it.
+        s.queue[i].stand = .Held { is_for_answer: true }
+        s.send_into(i, into.clone())
+    }
+}
+
+/// The message at `i` is on its way. Its row is there only while it waits for something.
+priv fn Session.send_into(mut s: Session, i: u64, move into: str) {
+    let calls: Set<str> = if s.is_claude { s.open_calls.clone() } else { Set.new() }
+    if !calls.is_empty() { s.stand_as(i, .Held { is_for_answer: false }) }
+    s.steers.push(Steer { turn: s.queue[i].turn.clone(), into: move into, calls: move calls })
+}
+
+/// Who sent the messages of others that go with the session if it closes now: those that wait, then those yet to go into the turn. One that is out
+/// is the agent's.
+pub fn Session.senders(s: Session) -> Vec<str> {
+    let waiting: Vec<str> = []
+    let going: Vec<str> = []
+    for row in s.queue {
+        let .Some(from) = row.prompt.from else { continue }
+        let steer = s.steers.filter({ each => each.turn == row.turn })
+        if steer.is_empty() { waiting.push(from.name.clone()) } else if steer[0].sent.is_none() { going.push(from.name.clone()) }
+    }
+    for name in going { waiting.push(name.clone()) }
+    waiting
+}
+
+fn Session.row_where(s: Session, is_it: |Queued| -> bool) -> Option<u64> {
+    for i in 0..s.queue.len() { if is_it(s.queue[i]) { return .Some(i) } }
+    .None
+}
+
+/// Whether the turn still takes messages: it runs, the agent has its prompt, and nothing asked it to stop or was refused by it.
+priv fn Session.is_open_to(s: Session, id: str) -> bool {
+    let .Some(turn) = s.turn else { return false }
+    turn.id == id && turn.is_sent && turn.end.is_none() && !turn.is_sealed && s.quiet.is_none()
+}
+
+/// Whether a steer has no answer yet, or a turn the agent started for one is waited out.
+fn Session.is_steering(s: Session) -> bool {
+    if !s.steers.is_empty() { return true }
+    if s.quiet is .Some(quiet) { if quiet.after == .Steer { return true } }
+    s.older.any({ quiet => quiet.after == .Steer })
+}
+
+/// Lets the first steer go as far as it can: looked at once everything else that came with an event is done. One that is held is
+/// looked at again only when something it can wait for is over. As in the Dart app a request that comes meanwhile is not that.
+fn Session.drive_steers(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let is_roused = std.mem.replace(mut s.is_roused, false)
+    while !s.steers.is_empty() {
+        if s.steers[0].sent.is_some() || s.steers[0].is_looked && !is_roused { return }
+        s.steers[0].is_looked = true
+        let row = s.steers[0].turn.clone()
+        let .Some(i) = s.row_where({ each => each.turn == row }) else { return }
+        if !s.is_open_to(s.steers[0].into) {
+            s.steer_over(.Refused, now, mut out)
+            continue
+        }
+        if s.asks_itself() { return s.hold_steer(i, true) }
+        if s.steers[0].calls.items_view().any({ id => s.open_calls.contains(id) }) { return s.hold_steer(i, false) }
+        return s.send_steer(i, now, mut out)
+    }
+}
+
+/// A row that was not shown until now comes behind the others.
+priv fn Session.hold_steer(mut s: Session, at: u64, is_for_answer: bool) {
+    let i = at
+    if s.queue[at].stand is .Unseen {
+        let row = s.queue.remove(at) catch { NotFound { .. } => return }
+        s.queue.push(move row)
+        i = s.queue.len() - 1
+    }
+    s.stand_as(i, .Held { is_for_answer })
+}
+
+/// One that was held says at once that it is on its way, any other only if that takes a while.
+priv fn Session.send_steer(mut s: Session, i: u64, now: Now, mut out: Vec<Act>) {
+    // The row of a message never says that it goes in.
+    let is_message = s.queue[i].prompt.from.is_some()
+    let is_named = is_message || s.queue[i].stand is .Held { .. }
+    if is_named && !is_message { s.stand_as(i, .Into) }
+    let text = chord.shell.with_context(s.queue[i].context, s.queue[i].prompt.kept())
+    let names: Vec<str> = if s.spec.who is .Person { s.queue[i].prompt.named() } else { [] }
+    let parts = s.queue[i].prompt.parts.clone()
+    if names.is_empty() {
+        s.steers[0].sent = .Some(Sent { since: now.ms, is_named })
+        let sent = chord.shell.with_context(s.queue[i].context, s.queue[i].prompt.sent())
+        return s.ask_steer(text, sent, parts, "", now, mut out)
+    }
+    s.searches += 1
+    out.push(.Find { search: s.searches, names: names.clone() })
+    s.steers[0].sent = .Some(Sent { since: now.ms, search: .Some(Search { number: s.searches, text: move text, names: move names, parts: move parts }), is_named })
+}
+
+/// Both texts as for `Session.prompt`. Where the connection is over it waits for its failure with the rest.
+priv fn Session.ask_steer(mut s: Session, text: str, sent: str, parts: Parts, links: str, now: Now, mut out: Vec<Act>) {
+    if s.steers[0].sent is .Some(sent) { s.steers[0].sent = .Some(Sent { since: sent.since, at: .Some(now.ms), is_named: sent.is_named }) }
+    s.steers[0].text = text.clone()
+    s.steers[0].links = links.clone()
+    if s.shut_at.is_some() { return }
+    s.call(.Steer, "_session/steering", "{\"sessionId\":${chord.json.encoded(s.id)},\"prompt\":[${blocks(sent, parts, links)}],\"_meta\":{\"steering\":{\"idleBehavior\":\"promptRequired\"}}}", mut out)
+}
+
+/// The files that a steer names were looked for. False where the search was not its.
+fn Session.steer_found(mut s: Session, search: u64, names: Vec<str>, now: Now, mut out: Vec<Act>) -> bool {
+    if s.steers.is_empty() { return false }
+    let .Some(sent) = s.steers[0].sent else { return false }
+    let .Some(open) = sent.search else { return false }
+    if open.number != search { return false }
+    let text = open.text.clone()
+    let links = chord.mentions.links(open.names, names, chord.json.as_held(s.spec.cwd))
+    let parts = open.parts.clone()
+    s.ask_steer(text, text, parts, links, now, mut out)
+    if s.phase is .Gone { .. } { s.steer_over(.Refused, now, mut out) }
+    true
+}
+
+fn Session.stop_steers(mut s: Session, mut out: Vec<Act>) {
+    for each in s.steers { if each.sent is .Some(sent) { if sent.search is .Some(open) { out.push(.StopFind { search: open.number }) } } }
+    s.steers = []
+    s.older = []
+    s.own = .None
+}
+
+/// When the row of the steer that is out says so.
+fn Session.steer_shown_at(s: Session) -> Option<u64> {
+    if s.steers.is_empty() { return .None }
+    let sent = s.steers[0].sent?
+    if sent.is_named { .None } else { .Some(sent.since + STEER_SHOWN_MS) }
+}
+
+fn Session.name_steer(mut s: Session) {
+    if s.steers[0].sent is .Some(sent) { s.steers[0].sent = .Some(Sent { is_named: true, ..sent.clone() }) }
+    let row = s.steers[0].turn.clone()
+    if s.row_where({ each => each.turn == row }) is .Some(i) { s.stand_as(i, .Into) }
+}
+
+/// When a steer fails that the end of the connection left without an answer.
+fn Session.steer_lost_at(s: Session) -> Option<u64> {
+    let shut = s.shut_at?
+    if s.steers.is_empty() { return .None }
+    let sent = s.steers[0].sent?
+    .Some(std.num.max(shut, sent.at?) + EXIT_MS)
+}
+
+/// The agent is gone: a steer that is out, and not looking for files still, has no answer.
+fn Session.fail_steer(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.steers.is_empty() { return }
+    let is_out = if s.steers[0].sent is .Some(sent) { sent.at.is_some() } else { false }
+    if is_out { s.steer_over(.Refused, now, mut out) }
+}
+
+/// What the agent did with a steer.
+@derive(Copy, Eq)
+enum Outcome { Injected, StartedNewTurn, Refused }
+
+fn Session.steer_answered(mut s: Session, result: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    if s.steers.is_empty() { return }
+    let said = if result is .Some(answer) { text_of(answer, "outcome") ?? "" } else { "" }
+    s.steer_over(match said {
+        "injected" => .Injected,
+        "startedNewTurn" => .StartedNewTurn,
+        _ => .Refused,
+    }, now, mut out)
+}
+
+/// The first steer is over. One the agent did not take goes back to its place, a message behind all others, and the turn takes no other.
+priv fn Session.steer_over(mut s: Session, outcome: Outcome, now: Now, mut out: Vec<Act>) {
+    let steer = s.steers.remove(0) catch { NotFound { .. } => return }
+    let .Some(i) = s.row_where({ row => row.turn == steer.turn }) else { return }
+    if outcome == .Injected {
+        let row = s.queue.remove(i) catch { NotFound { .. } => return }
+        s.prompts += 1
+        s.transcript.append(steer.into, .User { prompt: chord.transcript.Prompt { text: row.prompt.text.clone(), from: row.prompt.from.clone() } })
+        s.mark(.Prompted { turn: row.turn.clone(), is_message: row.prompt.from.is_some() })
+        s.mark(.Sent { id: s.id.clone(), text: steer.text.clone() })
+        s.up(.Prompted { turn: row.turn.clone(), text: row.prompt.text.clone(), is_into: true, from: row.prompt.sender() }, mut out)
+        s.keep_prompt(row.turn, steer.text, row.prompt.parts, steer.links, .Some(steer.into), now, row.prompt.from)
+        s.is_resumable = true
+        went(row.prompt.mark, .Into, mut out)
+        return s.advance(now, mut out)
+    }
+    if s.turn is .Some(turn) { if turn.id == steer.into { s.seal() } }
+    let from = s.queue[i].prompt.from.clone()
+    went(s.queue[i].prompt.mark, .Queue, mut out)
+    if outcome == .StartedNewTurn {
+        // The agent has it as a turn that nobody asked for: that is stopped, and the prompt goes as the next turn.
+        s.selves += 1
+        let own = "self-${s.selves}"
+        s.own = .Some(own.clone())
+        s.tell_cancel(now, mut out)
+        s.up(.ByAgent { turn: own.clone() }, mut out)
+        s.transcript.self_started(own, from)
+        s.keep_self_started(own, from)
+        s.wait_quiet(.Steer, now)
+        s.put_back(i)
+        // The stop took back the requests between turns: what waited for them waits no more.
+        return s.release(now, mut out)
+    }
+    s.put_back(i)
+    let is_running = if s.turn is .Some(turn) { turn.id == steer.into } else { false }
+    if is_running && from.is_none() { out.push(.Tell { news: .NotSteered { is_refused: true } }) }
+    s.advance(now, mut out)
+}
+
+priv fn Session.put_back(mut s: Session, at: u64) {
+    let i = at
+    if s.queue[at].prompt.from.is_some() {
+        let row = s.queue.remove(at) catch { NotFound { .. } => return }
+        row.prompt.mark = 0
+        s.queue.push(move row)
+        i = s.queue.len() - 1
+    }
+    s.stand_as(i, if s.turn.is_none() && s.waits_between() { .AfterAnswer } else { .Next })
+}
+
+/// Nothing more goes into the turn.
+fn Session.seal(mut s: Session) { if s.turn is .Some(turn) { s.turn = .Some(Ours { is_sealed: true, ..turn.clone() }) } }
+
+/// The tool calls that run in the turn, by the agent's updates.
+fn Session.track_call(mut s: Session, kind: str, update: std.json.DocNode) {
+    if kind != "tool_call" && kind != "tool_call_update" { return }
+    let .Some(id) = text_of(update, "toolCallId") else { return }
+    if s.turn.is_some() { let _ = s.told_calls.insert(id.clone()) }
+    let status = text_of(update, "status") ?? ""
+    if status == "completed" || status == "failed" {
+        if s.open_calls.remove(id) { s.is_roused = true }
+        return
+    }
+    let has_status = if update.get("status") is .Some(value) { !value.is_null() } else { false }
+    if s.turn.is_some() && (kind == "tool_call" || has_status) { let _ = s.open_calls.insert(move id) }
+}

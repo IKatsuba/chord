@@ -1,0 +1,77 @@
+"dimcode can start other agents"
+["With its permission option at full-access, dimcode may start other agent CLIs it finds on your PATH, such as claude, codex and cursor, as subagents of its own, with their approvals bypassed and on your own accounts. At workspace-write it asks you first, and once you allow it, the same holds. Nothing those agents do reaches chord's permission box.","To turn a CLI off, set externalAgents.<type>.enabled to false in ~/.dimcode/v2/config.json (claude-code, codex, cursor, …), or use /external-agents in dimcode's own TUI. Or keep the permission option at read-only in /config, where dimcode refuses its agent tool."]
+["Got it, don't show this again","Show it again next time"]
+case 1
+ hears
+ read
+case 2
+ read
+ gone
+ later
+ hears asks
+ hears
+ later
+ written
+ read open
+ read open
+ dismiss writes
+case 3
+[""]
+{
+  "dismissed": [
+    "",
+    "dimcode-agents"
+  ]
+}
+case 4
+[]
+{
+  "dismissed": [
+    "dimcode-agents"
+  ]
+}
+case 5
+ read
+ read
+ dismiss
+ hears asks
+ dismiss
+ hears asks
+ written
+ hears
+ read open
+ written open
+ read open
+ hears open
+ read open
+ hears asks open
+case 6
+["a","dimcode-agents","b"]
+{
+  "dismissed": [
+    "a",
+    "dimcode-agents",
+    "b"
+  ]
+}
+case 7
+ dismiss
+ read
+ hears
+ later
+case 8
+ dismiss
+ written
+ dismiss
+case 9
+ read
+ read
+ written
+ later
+ read
+case 10
+ hears
+ read
+case 11
+ hears
+ read

@@ -1,0 +1,115 @@
+/// The app's loop turned inside out, for a terminal that is no tty: an emulator on a web page, say. The host brings typed bytes, a size and
+/// the time, asks for a turn, and takes away the bytes for its terminal. Frames, the wheel, keys and pastes go as in `run`.
+namespace cellkit
+
+pub struct Hosted {
+    rt: tui.Runtime<u64>
+    typed: Vec<u8> = []
+    filter: Filter = Filter {}
+    /// What the wheel did since the last frame.
+    kept: Vec<Wheel> = []
+    times: Times = Times {}
+    /// When a frame may be drawn, and whether the last one wrote nothing and did not count.
+    next: u64 = 0
+    is_free: bool = false
+    is_shaped: bool = false
+    out: std.bytes.Bytes
+}
+
+/// A terminal of that size with nothing on it. It is told to show another screen, to mark pastes, and with `has_mouse` to report the buttons,
+/// their moves while one is held and the wheel, by cells.
+pub fn Hosted.new(cols: u64, rows: u64, caps: terminal.Caps, has_mouse: bool) -> Hosted {
+    let rt: tui.Runtime<u64> = tui.Runtime.new(cell_count(cols), cell_count(rows), .Dark, caps, tui.RunConfig { mouse: false, kitty: false, probes: false })
+    // The screen keeps the terminal's own colours: the app names each one it wants.
+    rt.set_theme(tui.Theme {})
+    let out = std.bytes.Bytes.new()
+    out.push_str("\u{1b}[?1049h\u{1b}[?25l\u{1b}[?2004h")
+    if has_mouse { out.push_str("\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h") }
+    Hosted { rt, out }
+}
+
+priv fn cell_count(n: u64) -> u16 { std.num.clamp(n, 1, std.u16.MAX.to_u64()).to_u16() }
+
+pub fn Hosted.resize(mut h: Hosted, cols: u64, rows: u64) { h.rt.resize(cell_count(cols), cell_count(rows)) }
+
+/// Has the next turn draw.
+pub fn Hosted.redraw(mut h: Hosted) { h.rt.mark_dirty() }
+
+/// Keeps what the terminal sent for the next turn, which is to follow at once: its time is what tells Escape from the start of a longer key.
+pub fn Hosted.type(mut h: Hosted, bytes: [u8]) { for b in bytes { h.typed.push(b) } }
+
+/// What the terminal is to be sent since this was last asked.
+pub fn Hosted.take(mut h: Hosted) -> std.bytes.Bytes { std.mem.replace(mut h.out, std.bytes.Bytes.new()) }
+
+/// What is on the screen.
+pub fn Hosted.grid(h: Hosted) -> view terminal.Grid from { h } { h.rt.grid }
+
+/// Takes in what was typed and what is due, and draws where that is wanted and a frame may be. In how many ms the next turn is to come at the
+/// latest; `.None` where nothing is waited for. The callbacks are those of `run`; of `cues` only `redraw` and `raw` are carried out here, and
+/// `title` and `copy` are the host's to see to.
+pub fn Hosted.turn<S: std.Storable>(
+    mut h: Hosted,
+    mut state: S,
+    now: Now,
+    mut cues: Cues,
+    event: |mut S, terminal.Event, str, mut Cues| -> bool,
+    wheel: |mut S, Wheel, mut Cues| -> bool,
+    clock: |S, Now| -> Option<u64>,
+    due: |mut S, Now, mut Cues| -> (),
+    fit: |mut S, u64, u64, Now| -> (),
+    paint: |S, mut terminal.Grid| -> (),
+) -> Option<u64> {
+    let ns = now.ms * 1_000_000
+    cues.now = now
+    if h.times.own != 0 && ns >= h.times.own {
+        due(mut state, now, mut cues)
+        h.times.served = ns
+        h.times.own = 0
+    }
+    h.hear(mut state, ns, event, wheel, mut cues)
+    if ns >= h.next { hand_over(mut state, mut h.kept, wheel, mut cues) }
+    if cues.redraw { h.rt.mark_dirty(); cues.redraw = false }
+    h.out.push_str(cues.raw)
+    cues.raw = ""
+    if ns >= h.next && h.rt.is_dirty() {
+        fit(mut state, h.rt.cols.to_u64(), h.rt.rows.to_u64(), now)
+        let _ = h.rt.render_with_canvas(ns, { v => v.canvas("page", width: .Fill, height: .Fill) }, { d, l, g => tui.paint_each_canvas(d, l, mut g) { _, _, g => paint(state, mut g) } })
+        // A block, from the first frame that shows a caret; it goes out with the next.
+        if !h.is_shaped && h.rt.grid.cursor_visible {
+            h.rt.set_cursor_shape(.Block)
+            h.is_shaped = true
+        }
+        end_plain(mut h.rt)
+        h.is_free = !h.is_free && h.rt.last_len() == 0
+        if !h.is_free { h.next = ns + FRAME_NS }
+        h.out.push_bytes(h.rt.out.view_of())
+    }
+    h.times.ask(clock(state, now), ns)
+    let frame = if h.rt.is_dirty() || !h.kept.is_empty() { std.num.max(h.next, 1) } else { 0 }
+    let until = sooner(sooner(frame, h.times.own), h.filter.deadline)
+    if until == 0 { return .None }
+    // Up to a whole ms, or the host would come a little early.
+    .Some((until.saturating_sub(ns) + 999_999) / 1_000_000)
+}
+
+/// Reads what was typed, each key and paste after what the wheel did before it.
+priv fn Hosted.hear<S: std.Storable>(mut h: Hosted, mut state: S, ns: u64, event: |mut S, terminal.Event, str, mut Cues| -> bool, wheel: |mut S, Wheel, mut Cues| -> bool, mut cues: Cues) {
+    let typed = std.mem.replace(mut h.typed, [])
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    h.filter.feed(typed, ns, mut keys, mut pastes)
+    let events: Vec<terminal.Event> = []
+    h.rt.step_bytes(keys.view_of(), ns, mut events)
+    let pasted: u64 = 0
+    for ev in events {
+        if keep(mut h.kept, ev) { continue }
+        if !(ev is .Mouse { .. } | .Key { .. } | .Paste { .. }) { continue }
+        hand_over(mut state, mut h.kept, wheel, mut cues)
+        let text = ""
+        if ev is .Paste { .. } {
+            text = std.mem.replace(mut pastes[pasted], "")
+            pasted += 1
+        }
+        if event(mut state, ev, text, mut cues) { cues.redraw = true }
+    }
+}

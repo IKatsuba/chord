@@ -1,0 +1,144 @@
+/// ctrl+o's view by its key: what opens and folds it, what it puts away, and when what is open is drawn anew. docs/design/CHD-687.md, part C;
+/// its screens are in steer_shots_tests.blood.
+namespace chord.ui
+
+const VERBOSE: str = "\u{0F}"
+
+priv fn Hand.reads_file(mut h: Hand, lines: u64) {
+    h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"r\",\"title\":\"Read a\",\"kind\":\"read\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"${std.text.join(["row $i" for i in 1..lines + 1], "\\n")}\"}}]}")
+}
+
+priv fn Hand.thinks(mut h: Hand, text: str, session: str = "s") { h.tells_in(session, "{\"sessionUpdate\":\"agent_thought_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}") }
+
+priv fn Hand.spawns(mut h: Hand, id: str, under: str = "s") { h.tells_in(under, "{\"sessionUpdate\":\"subagent_spawned\",\"subagentSessionId\":\"$id\",\"name\":\"$id\",\"task\":\"Look\",\"capabilities\":{}}") }
+
+priv fn read_of(lines: u64) -> Hand {
+    let h = hand(80, 30)
+    h.reads("go\r")
+    h.reads_file(lines)
+    h
+}
+
+const FOLDED: str = "… +2 lines (ctrl+o to expand)"
+
+test "verbose: a press opens and the next folds, and puts away what is selected and picked" {
+    let h = read_of(5)
+    h.replies(fenced("a"))
+    assert h.shows(FOLDED) && !h.shows("row 5")
+    h.drags("row 1", "row 2")
+    assert h.w.transcript.is_any()
+    h.reads(VERBOSE)
+    assert !h.shows(FOLDED) && h.shows("row 5") && !h.w.transcript.is_any()
+    h.reads(PICK)
+    assert h.w.picked.is_some()
+    h.reads(VERBOSE)
+    assert h.shows(FOLDED) && h.w.picked.is_none()
+}
+
+test "verbose: it goes behind a request, a picker, the shortcuts and a search, and changes nothing of theirs" {
+    let h = read_of(5)
+    h.reads("draft")
+    h.asks(7, "Run")
+    h.reads(DOWN)
+    let chosen = h.w.chosen
+    h.sent.clear()
+    h.reads(VERBOSE)
+    assert h.shows("row 5") && h.w.chosen == chosen && h.answers() == "" && h.draft() == "draft"
+    h.reads("\u{1b}")
+    h.w.set_draft("")
+    h.reads("?")
+    h.reads(VERBOSE)
+    assert h.w.is_help && !h.w.is_open
+    h.reads("\u{1b}")
+    h.reads("\u{12}")
+    h.reads("go")
+    h.reads(VERBOSE)
+    assert h.w.search.is_some() && h.shows("search prompts: go") && h.w.is_open
+}
+
+test "verbose: under the palette the key does nothing, and its row does it and puts the selection away" {
+    let h = read_of(5)
+    h.drags("row 1", "row 2")
+    h.reads("\u{10}")
+    h.reads(VERBOSE)
+    assert !h.w.is_open && h.w.seek.is_some()
+    h.reads("Toggle\r")
+    assert h.w.is_open && h.w.seek.is_none() && !h.w.transcript.is_any()
+}
+
+test "verbose: it stays for the session that comes after /clear" {
+    let h = read_of(5)
+    h.ends(2)
+    h.reads(VERBOSE)
+    h.reads("/clear\r")
+    h.opens_next("n")
+    h.reads("go\r")
+    h.reads_file(5)
+    assert h.shows("row 5") && !h.shows("to expand")
+}
+
+test "verbose: the hints have the key that is bound, and none where none is" {
+    for (blocks, hint) in [("", FOLDED), ("{\"context\":\"Global\",\"bindings\":{\"ctrl+o\":null,\"ctrl+x t\":\"app:toggleTranscript\"}}", "… +2 lines (ctrl+x t to expand)"), ("{\"context\":\"Global\",\"bindings\":{\"ctrl+o\":null}}", "… +2 lines\n")] {
+        let h = read_of(5)
+        if !blocks.is_empty() { h.takes_file(blocks) }
+        h.reads("x")
+        assert h.shows(hint)
+        h.reads(VERBOSE)
+        assert h.w.is_open == (hint == FOLDED)
+    }
+}
+
+test "verbose: a thought that grows is drawn with each piece, its own and one of a subagent in a subagent's work" {
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.thinks("  **one**")
+    assert !h.shows("one")
+    h.reads(VERBOSE)
+    assert h.shows("\n ∴ Thinking…\n   **one**\n")
+    h.thinks(" two")
+    assert h.shows("\n   **one** two\n")
+    h.spawns("a")
+    h.thinks("inside", "a")
+    assert h.shows("\n ⏺ Agent(a)\n   ⎿  Look\n\n      ∴ Thinking…\n        inside\n")
+    h.thinks(" more", "a")
+    assert h.shows("\n        inside more\n")
+}
+
+test "verbose: a request about a call of a subagent in a subagent is seen in the open one, and gone with its answer" {
+    let h = hand(80, 40)
+    h.reads("go\r")
+    h.spawns("a")
+    h.spawns("b", "a")
+    h.tells_in("b", r#"{"sessionUpdate":"tool_call","toolCallId":"c7","title":"Read c7","status":"pending"}"#)
+    h.reads(VERBOSE)
+    assert h.shows("⎿  Read(c7)\n")
+    h.asks(7, "Read c7", YES_NO, "b")
+    assert h.shows("⎿  Read(c7) · waiting for permission")
+    h.reads("1")
+    assert !h.shows("waiting for permission")
+}
+
+test "verbose: a summary shows open alone, under the outcome, and its code can be picked" {
+    let look = Look.of("dark", false)
+    let done = chord.transcript.Compaction { id: "c", status: "completed", summary: " kept\n\n${fenced("ts")}\n" }
+    let folded = entry_rows(.Compaction { compaction: done.clone() }, .Live, .{}, look, 60, "", Detail { key: "ctrl+o" })
+    assert folded.len() == 1 && folded.parts.is_empty() && folded.codes.is_empty()
+    let open = entry_rows(.Compaction { compaction: done.clone() }, .Live, .{}, look, 60, "", Detail { is_open: true, key: "ctrl+o" })
+    assert open.codes.len() == 1 && open.codes[0].frame.x == 5 && open.copied(60).starts_with("kept")
+    // One that runs keeps it to itself, and one of blanks says no key.
+    done.status = "in_progress"
+    assert entry_rows(.Compaction { compaction: done.clone() }, .Live, .{}, look, 60, "", Detail { is_open: true }).codes.is_empty()
+    done.status = "completed"
+    done.summary = " \n"
+    assert entry_rows(.Compaction { compaction: done.clone() }, .Live, .{}, look, 60, "", Detail { key: "ctrl+o" }).len() == 1
+}
+
+test "verbose: in a subagent's work nothing can be selected after an entry that the Dart app has no text for" {
+    let work = chord.transcript.Transcript.new()
+    for body in [chord.transcript.Body.Assistant { said: .{ text: "before" } }, .Noted { command: "x", text: "noted", has_failed: false }, .Assistant { said: .{ text: "after" } }] { work.entries.push(chord.transcript.Entry { id: work.entries.len() + 1, turn: "t", body: body.clone() }) }
+    let a = chord.transcript.Subagent { id: "a", title: .Some("a"), work: move work }
+    let t = chord.transcript.Transcript.new()
+    t.entries.push(chord.transcript.Entry { id: 1, turn: "t", body: .Subagent { agent: std.Box.new(move a) } })
+    let r = agent_rows(t, [0], [], Look.of("dark", false), 60, "fake", Detail { is_open: true })
+    assert r.copied(60) == "Agent(a)\nbefore" && r.len() == 9
+}

@@ -1,0 +1,56 @@
+/// The index of the recorded sessions on chord's page. Nothing is fetched for it.
+namespace site
+
+/// Each recording's name, what it shows, and how long it plays at 120x36.
+const FLOWS: [(str, str, str); 10] = [
+    ("start", "the title page above the agent picker", "STILL"),
+    ("team", "an issue handed to a team: lead, coder, tester, reviewer", "0:12"),
+    ("proposal", "a proposed team, and where to save it", "0:03"),
+    ("edit", "an Edit tool call drawn as a coloured diff", "0:04"),
+    ("permission", "the permission prompt: allow, always allow, deny", "0:04"),
+    ("subagents", "two subagents running in parallel under one block", "0:05"),
+    ("agents", "the agents list, with one waiting on a permission", "0:07"),
+    ("resume", "chord --resume, above the earlier sessions", "0:38"),
+    ("codeblocks", "a reply's code blocks, with copy and run buttons", "0:26"),
+    ("fork", "a fork beside main in the agents list", "0:06"),
+]
+
+/// Below so many columns a caption stands under its name.
+priv const CAPTIONS: u64 = 96
+
+/// One ruled row each. The one that is `lit`, if any, is what Enter opens.
+fn Leaf.flows(mut l: Leaf, lit: Option<u64>, is_stacked: bool) {
+    let line = "─".repeat(l.content)
+    l.say(line, rule())
+    for i in 0..FLOWS.len() {
+        let (name, caption, length) = FLOWS[i]
+        let is_lit = lit == .Some(i)
+        let row = Line {}
+        row.push("${if i < 9 { "0" } else { "" }}${i + 1}  ", strong_accent())
+        let word = std.text.ascii_upper_str(name)
+        row.push(word, if is_lit { tui.Style { reverse: true, ..strong_accent() } } else { strong() })
+        row.push(" ".repeat(14 - word.len()))
+        if !is_stacked { row.push(caption, muted()) }
+        let end = Line {}
+        if is_lit { end.push(if length == "STILL" { "ENTER SHOWS" } else { "ENTER PLAYS" }, strong_accent()) } else { end.push(length, muted()) }
+        row.join(end, l.content.saturating_sub(row.width + end.width))
+        let from = l.at
+        l.line(row)
+        if is_stacked {
+            let under = cellkit.Rows {}
+            under.text(cellkit.Styled.of(caption, muted()), std.num.max(l.content.saturating_sub(4), 1))
+            l.put(move under, 4)
+        }
+        l.taps.push(Tap { x: l.margin, y: from, width: l.content, height: l.at - from, act: .Flow(i), is_button: true })
+        l.say(line, if is_lit { accent() } else { rule() })
+        l.flows.push(Spread { at: from, rows: l.at - from })
+    }
+}
+
+fn is_stacked_at(cols: u64) -> bool { cols < CAPTIONS }
+
+/// Which of them has that name.
+fn flow_at(name: str) -> u64 {
+    for i in 0..FLOWS.len() { if FLOWS[i].0 == name { return i } }
+    0
+}

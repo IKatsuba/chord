@@ -1,0 +1,47 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+
+      ∴ Thinking…
+        What is there to see?
+
+      ⏺ Read(lib/a.dart)
+        ⎿  row 1
+           row 2
+           row 3
+           row 4
+ ── ↓ 18 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+3:3-5 - - dim
+3:6-27 - - bold
+4:3-17 - - dim
+6:6-17 - - dim
+8:1-2 #4eba65
+8:3-8 - - bold
+10:6-7 - - dim
+10:8-17 - - dim+italic
+11:8-29 - - dim+italic
+13:6-7 #4eba65
+13:8-12 - - bold
+14:8-16 - - dim
+15:11-16 - - dim
+16:11-16 - - dim
+17:11-16 - - dim
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

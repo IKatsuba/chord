@@ -1,0 +1,273 @@
+/// The start of an agent: its process, leader of a session and a group of its own, and three pipes.
+namespace chord.host
+
+/// What to start: the words, the first of them the program; the environment as `NAME=value`; the
+/// directory it runs in, whole.
+@derive(Eq, Show)
+pub struct Program {
+    pub argv: Vec<str>
+    pub env: Vec<str>
+    /// Entries of the environment that are not UTF-8, given on as they are.
+    pub raw_env: Vec<Vec<u8>> = []
+    pub cwd: str
+}
+
+/// chord's own environment, `NAME=value` each, as it was once.
+pub struct Environment {
+    entries: Vec<Vec<u8>> = []
+    /// What a link is opened by where it is chord's: `Opener.here` finds it.
+    pub opens_by: Opener = .Open
+}
+
+pub fn Environment.now() -> Environment needs { std.sys.Env } {
+    let entries: Vec<Vec<u8>> = []
+    for entry in std.sys.Env.vars_bytes() {
+        let whole = std.bytes.Bytes.new()
+        whole.push_bytes(entry.key.view_of())
+        whole.push_str("=")
+        whole.push_bytes(entry.value.view_of())
+        entries.push(whole.view_of().to_vec())
+    }
+    Environment { entries: move entries }
+}
+
+/// One of these `NAME=value` alone.
+pub fn Environment.of(pairs: Vec<str>) -> Environment { Environment { entries: pairs.map({ pair => std.bytes.of_str(pair) }) } }
+
+/// Without it Claude has no task list, and sends no plan.
+const TODO_TOOLS: str = "CLAUDE_CODE_ENABLE_TODO_TOOLS="
+
+/// It for an agent, with what chord gives that agent alone. Claude's task list is on, unless the person has said a word of it.
+pub fn Environment.for_agent(e: Environment, own: Vec<str>) -> (Vec<str>, Vec<Vec<u8>>) {
+    let over = own.clone()
+    if !e.entries.any({ entry => std.bytes.starts_with(entry, std.bytes.of_str(TODO_TOOLS)) }) { over.push("${TODO_TOOLS}1") }
+    e.with(over)
+}
+
+/// It with `over`, each `NAME=value`, laid over it. What is not UTF-8 comes apart.
+pub fn Environment.with(e: Environment, over: Vec<str>) -> (Vec<str>, Vec<Vec<u8>>) {
+    let (env, raw): (Vec<str>, Vec<Vec<u8>>) = ([], [])
+    for entry in e.entries {
+        let is_over = false
+        for each in over { if std.bytes.starts_with(entry, std.bytes.of_str(name_of(each))) { is_over = true } }
+        if is_over { continue }
+        let read = try std.text.from_utf8_slice(entry)
+        if read.ok() is .Some(text) { env.push(text.clone()) } else { raw.push(entry.clone()) }
+    }
+    for each in over { env.push(each.clone()) }
+    (move env, move raw)
+}
+
+/// What a variable of it is set to.
+pub fn Environment.value(e: Environment, name: str) -> Option<str> {
+    let start = std.bytes.of_str("$name=")
+    for entry in e.entries { if std.bytes.starts_with(entry, start) { return .Some(std.text.from_utf8_lossy(entry[start.len()..])) } }
+    .None
+}
+
+/// Whether that is set to anything.
+fn Environment.has(e: Environment, name: str) -> bool { !(e.value(name) ?? "").is_empty() }
+
+/// The name of `NAME=value`, with its `=`.
+priv fn name_of(pair: str) -> str {
+    let end = pair.find("=") catch { NotFound { .. } => return pair.clone() }
+    pair[..end + 1].clone()
+}
+
+/// A process that runs, or whose gate waits to have it run, and our ends of its pipes and of the gate, none of which ever blocks.
+@derive(Copy)
+struct Child { pid: i32, stdin: i32 = -1, stdout: i32 = -1, stderr: i32 = -1, gate: i32 = -1 }
+
+/// Both ends of a pipe; -1 once an end is closed or given away.
+@derive(Copy)
+struct Ends { read: i32 = -1, write: i32 = -1 }
+
+fn shut(fd: i32) needs { Kernel } { if fd >= 0 { Kernel.close(fd) } }
+
+priv fn Ends.shut(e: Ends) needs { Kernel } {
+    shut(e.read)
+    shut(e.write)
+}
+
+/// A pipe no child of ours gets by itself. Its ends are past stderr: were chord started without a
+/// stdin, its number would be handed out again, and the child's own stdio would be mixed up.
+fn pipe() -> Ends needs { Kernel } fails { std.os.Errno } {
+    let low: Vec<Ends> = []
+    let made = try { high(mut low)? } catch {
+        std.os.Errno { code } => {
+            for ends in low { ends.shut() }
+            fail std.os.Errno { code }
+        },
+    }
+    for ends in low { ends.shut() }
+    made
+}
+
+priv fn high(mut low: Vec<Ends>) -> Ends needs { Kernel } fails { std.os.Errno } {
+    loop {
+        // No child of ours starts between the pipe and its flags.
+        let held = std.sys.WatchedSpawn.hold()
+        defer std.sys.WatchedSpawn.release(move held)
+        let pair = std.sys.PipePair { read: -1, write: -1 }
+        Kernel.pipe(mut pair)?
+        let ends = Ends { read: pair.read, write: pair.write }
+        try {
+            Kernel.close_on_exec(ends.read)?
+            Kernel.close_on_exec(ends.write)?
+        } catch {
+            std.os.Errno { code } => {
+                ends.shut()
+                fail std.os.Errno { code }
+            },
+        }
+        if ends.read > 2 && ends.write > 2 { return ends }
+        low.push(ends)
+    }
+}
+
+/// The whole path of the program's file, found as a shell in `cwd` would; fails with the system's
+/// error for one that is not there or that nobody may run.
+pub fn file_of(program: Program) -> str needs { std.sys.Fs } fails { std.os.Errno } {
+    let name = program.argv[0]
+    if name.contains("/") {
+        let file = std.path.normalize(std.path.join(program.cwd, name))
+        match may_run(file) {
+            .Some(true) => return file,
+            .Some(false) => fail std.os.Errno { code: std.os.EACCES },
+            .None => fail std.os.Errno { code: std.os.ENOENT },
+        }
+    }
+    // Of a name given twice the last counts, as where the environment is laid over chord's.
+    let path: Option<str> = .None
+    for pair in program.env { if pair.starts_with("PATH=") { path = .Some(pair[5..].clone()) } }
+    if path is .Some(dirs) { if found_on_path(name, dirs, program.cwd) is .Some(file) { return file } }
+    fail std.os.Errno { code: std.os.ENOENT }
+}
+
+/// Starts the program, or its gate. Whatever fails, nothing is left of it.
+fn start(program: Program, at: Where = .Apart, is_gated: bool = false) -> Child needs { Kernel, std.sys.Fs } fails { std.os.Errno } {
+    let file = file_of(program)?
+    let (i, o, e, g) = (Ends {}, Ends {}, Ends {}, Ends {})
+    try {
+        i = pipe()?
+        o = pipe()?
+        e = pipe()?
+        Kernel.nonblocking(i.write)?
+        Kernel.quiet_on_epipe(i.write)?
+        Kernel.nonblocking(o.read)?
+        Kernel.nonblocking(e.read)?
+        if is_gated { g = gate()? }
+        let pid = spawn(file, program, .Some([i.read, o.write, e.write]), at, g.write)?
+        shut(i.read)
+        shut(o.write)
+        shut(e.write)
+        shut(g.write)
+        Child { pid, stdin: i.write, stdout: o.read, stderr: e.read, gate: g.read }
+    } catch {
+        std.os.Errno { code } => {
+            for ends in [i, o, e, g] { ends.shut() }
+            fail std.os.Errno { code }
+        },
+    }
+}
+
+/// Starts the program where chord is: with its stdin, stdout and stderr, in its session and group. `err` is that stderr where chord's own is another by now.
+fn start_here(program: Program, err: i32, is_gated: bool = false) -> Child needs { Kernel, std.sys.Fs } fails { std.os.Errno } {
+    let file = file_of(program)?
+    let g = if is_gated { gate()? } else { Ends {} }
+    defer shut(g.write)
+    errdefer shut(g.read)
+    Child { pid: spawn(file, program, if err < 0 { .None } else { .Some([0, 1, err]) }, .Here, g.write)?, gate: g.read }
+}
+
+/// The window's end of a gate, which never blocks, and the gate's.
+priv fn gate() -> Ends needs { Kernel } fails { std.os.Errno } {
+    let ends = Kernel.pair()?
+    errdefer ends.shut()
+    Kernel.nonblocking(ends.read)?
+    Kernel.quiet_on_epipe(ends.read)?
+    ends
+}
+
+/// Starts the program in a session of its own, without anything to read and with nobody to hear it.
+fn start_apart(program: Program) -> i32 needs { Kernel, std.sys.Fs } fails { std.os.Errno } {
+    let file = file_of(program)?
+    let nothing = dev_null()?
+    defer shut(nothing)
+    spawn(file, program, .Some([nothing, nothing, nothing]), .Apart)?
+}
+
+/// Where a program is started. `Apart` leads a session of its own, `Still` too, but stands still until it gets a SIGCONT; the others are in chord's session and group, `Plain` with every signal
+/// that chord ignores ignored in it too. `Held` has all signals as chord has them, with this mask, and
+/// stands still until it gets a SIGCONT.
+@derive(Copy, Eq)
+enum Where { Apart, Still, Here, Plain, Held { mask: u64 } }
+
+/// Runs the file to its end, with chord's own stdin, stdout and stderr, as the Dart app runs a package manager: whatever chord ignores it
+/// ignores too, and SIGPIPE as well. Chord waits and does nothing else, so that a Ctrl+C ends both.
+pub fn run_plainly(file: str, program: Program) -> Exit needs { Kernel, std.sys.Process } fails { std.os.Errno } { Kernel.wait(spawn_plainly(file, program, .None)?)? }
+
+/// The same with nobody to hear it: the end, and what it wrote to stdout. Its stdin is a pipe that says nothing.
+pub fn read_plainly(file: str, program: Program) -> (Exit, std.bytes.Bytes) needs { Kernel, std.sys.Fs, std.sys.Process } fails { std.os.Errno } {
+    let nothing = dev_null()?
+    defer shut(nothing)
+    let (i, o) = (pipe()?, Ends {})
+    defer shut(i.write)
+    try { o = pipe()? } catch {
+        std.os.Errno { code } => {
+            shut(i.read)
+            fail std.os.Errno { code }
+        },
+    }
+    defer shut(o.read)
+    let started = try spawn_plainly(file, program, .Some([i.read, o.write, nothing]))
+    shut(i.read)
+    shut(o.write)
+    let pid = started?
+    let out = std.bytes.Bytes.new()
+    loop { if Kernel.read(o.read, mut out)? == .Some(0) { break } }
+    (Kernel.wait(pid)?, move out)
+}
+
+priv fn spawn_plainly(file: str, program: Program, stdio: Option<[i32; 3]>) -> i32 needs { Kernel, std.sys.Process } fails { std.os.Errno } {
+    let quiet = std.sys.ignore_sigpipe_scoped()?
+    defer std.sys.SigpipeGuard.restore(move quiet)
+    spawn(file, program, stdio, .Plain)?
+}
+
+fn dev_null() -> i32 needs { std.sys.Fs } fails { std.os.Errno } {
+    std.os.into_raw(move std.sys.Fs.open("/dev/null", .ReadWrite) catch { std.sys.IoError { .. } => fail std.os.Errno { code: std.os.ENOENT } })
+}
+
+/// Without `stdio` it has chord's own three. With `gate`, that end of one, chord itself is started in its place, in all as the program would be, and
+/// becomes it once it may.
+fn spawn(file: str, program: Program, stdio: Option<[i32; 3]>, at: Where, gate: i32 = -1) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let acts = std.sys.SpawnActions { words: [0; 12] }
+    Kernel.actions_init(mut acts)?
+    defer Kernel.actions_destroy(mut acts)
+    if stdio is .Some(fds) { for i in 0..3 { Kernel.actions_dup(mut acts, fds[i], i.to_i32())? } }
+    // Onto itself, which has it stay open in this child and in no other.
+    if gate >= 0 { Kernel.actions_dup(mut acts, gate, gate)? }
+    if !program.cwd.is_empty() { Kernel.actions_dir(mut acts, program.cwd)? }
+    let attrs = std.sys.SpawnAttrs { words: [0; 48] }
+    Kernel.attrs_init(mut attrs)?
+    defer Kernel.attrs_destroy(mut attrs)
+    let held = std.sys.WatchedSpawn.hold()
+    defer std.sys.WatchedSpawn.release(move held)
+    // What chord ignores must not stay ignored in the child, nor what this thread blocks stay
+    // blocked: an agent deaf to SIGTERM would make every stop wait for its SIGKILL.
+    let defaults = std.sys.SigSet { words: [0; 16] }
+    defaults.words[0] = if at == .Plain { held.sigdef & ~(1 << (std.os.SIGPIPE - 1).to_u64()) } else { held.sigdef }
+    // What has the terminal hears Ctrl+C, also where whoever started chord ignored it (CHD-778).
+    if at == .Here { defaults.words[0] = defaults.words[0] | 1 << (std.os.SIGINT - 1).to_u64() }
+    let none = std.sys.SigSet { words: [0; 16] }
+    Kernel.attrs_defaults(mut attrs, mut defaults)?
+    if at is .Held { mask } { none.words[0] = mask }
+    Kernel.attrs_mask(mut attrs, mut none)?
+    let apart: i16 = if at == .Apart { std.sys.SPAWN_SETSID } else if at == .Still { std.sys.SPAWN_SETSID | SPAWN_START_SUSPENDED } else { 0 }
+    Kernel.attrs_flags(mut attrs, std.sys.SPAWN_SETSIGMASK | (if at is .Held { .. } { SPAWN_START_SUSPENDED } else { apart | std.sys.SPAWN_SETSIGDEF }))?
+    if gate < 0 { return Kernel.spawn(file, acts, attrs, program)? }
+    let argv: Vec<str> = ["chord", GATE, "$gate", file.clone()]
+    for each in program.argv { argv.push(each.clone()) }
+    Kernel.spawn(OWN_FILE, acts, attrs, Program { argv: move argv, ..program.clone() })?
+}

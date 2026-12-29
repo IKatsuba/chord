@@ -1,0 +1,38 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      out 4
+      out 5
+      out 6
+      out 7
+      out 8
+      out 9
+      Exit code 2
+
+ ⏺ Bash(make cut)
+   ⎿  kept 1
+      kept 2
+      kept 3
+ ── ↓ 12 lines below ──────────────────────
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:6-11 - - dim
+1:6-11 - - dim
+2:6-11 - - dim
+3:6-11 - - dim
+4:6-11 - - dim
+5:6-11 - - dim
+6:6-17 #ff6b80
+8:1-2 #4eba65
+8:3-7 - - bold
+9:3-12 - - dim
+10:6-12 - - dim
+11:6-12 - - dim
+12:1-43 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

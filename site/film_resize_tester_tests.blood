@@ -1,0 +1,71 @@
+namespace site
+
+priv fn resize_frames(cols: u64, rows: u64, end: u64) -> Vec<u8> {
+    std.bytes.of_str("{\"version\":1,\"cols\":$cols,\"rows\":$rows,\"frames\":[{\"at\":0,\"rows\":[]},{\"at\":$end,\"rows\":[]}]}")
+}
+
+test "film: two resizes and a late answer keep the place from the first resize" {
+    let s = Site.new("/", "/")
+    s.fit(55, 60)
+    s.fetched("edit.48x32.rec.json", .Some(resize_frames(48, 32, 4000).view_of()))
+    s.fit(55, 60, 100)
+    let _ = s.press(cellkit.sequence("w")?)
+    s.fit(100, 60, 750)
+    s.fit(140, 60, 9000)
+    s.fetched("edit.120x36.rec.json", .Some(resize_frames(120, 36, 5000).view_of()))
+    s.fit(140, 60, 12000)
+    assert s.film.player.at == 650 && s.film.player.is_playing()
+    s.fetched("edit.80x20.rec.json", .None)
+    s.fetched("edit.120x36.rec.json", .None)
+    s.fit(140, 60, 12100)
+    assert s.film.is_ready() && s.film.asked.is_empty() && s.film.player.position(12100) == 750
+}
+
+test "film: reaching the end between ticks survives a different step count" {
+    let s = Site.new("/", "/")
+    s.fit(55, 60)
+    s.fetched("edit.48x32.rec.json", .Some(resize_frames(48, 32, 1000).view_of()))
+    s.fit(55, 60)
+    let _ = s.press(cellkit.sequence("w")?)
+    s.fit(100, 60, 1001)
+    s.fetched("edit.80x20.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":80,\"rows\":20,\"frames\":[{\"at\":0,\"rows\":[]},{\"at\":20,\"rows\":[]},{\"at\":3000,\"rows\":[]}]}")))
+    s.fit(100, 60, 2000)
+    assert s.film.player.step() == (3, 3) && s.film.player.is_ended()
+}
+
+test "film: reopening the same page at another size drops its pan and requests autoplay after retry" {
+    let f = Film {}
+    f.open("edit", true)
+    let _ = f.fit(45, 50, 0)
+    f.fetched("edit.48x32.rec.json", .Some(resize_frames(48, 32, 4000).view_of()))
+    f.is_wanted = false
+    f.player.restart(0)
+    f.pan_on(false)
+    assert f.pan > 0
+    f.open("edit", true)
+    let file = "edit.80x20.rec.json"
+    assert f.fit(100, 50, 500) == .Some(file.clone())
+    assert f.pan == 0 && f.place.is_none() && f.is_wanted
+    f.fetched(file, .Some(std.bytes.of_str("bad")))
+    assert f.state == .Failed
+    f.retry()
+    assert f.fit(100, 50, 600) == .Some(file.clone()) && f.fit(100, 50, 700).is_none()
+    f.fetched(file, .Some(resize_frames(80, 20, 5000).view_of()))
+    assert f.is_ready() && f.is_wanted && f.player.has_clock && f.place.is_none()
+}
+
+test "film: both marks cut wide characters without shifting the styled text between them" {
+    let f = Film {}
+    f.open("edit", true)
+    let _ = f.fit(13, 40, 0)
+    f.fetched("edit.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[\"abcde漢\\u001b[31mé12345\\u001b[0m漢\"]}]}")))
+    f.pan_on(false)
+    assert f.pan == 5 && f.shown == 10
+    let l = Leaf.new(13)
+    l.recorded(f, 0, 0)
+    let g = terminal.new_grid(10, 1)
+    let all = cellkit.Scroll {}
+    all.fit(1, 1)
+    all.paint(l.sheet, mut g, 0, 0)
+    assert cellkit.golden(g).split("\n")[0] == "‹ é12345 ›"
+}

@@ -1,0 +1,341 @@
+/// A session's record: one JSON object a line, in the Dart app's format of version 1. Pure: lines are written and read
+/// here, files elsewhere.
+///
+/// A line is checked as a whole before anything in it is believed. One that is JSON but not sound, or of a type chord does
+/// not know, stays in the file and counts as left out. Texts are held as in `chord.json`.
+namespace chord.record
+
+/// What a sound line says. A `DocNode` is a part that is read where it is used.
+pub enum Entry {
+    /// The first line of a record. `parent` and what follows are of an agent that another one started.
+    Session { id: str, agent: str, cwd: str, at: chord.json.Number, parent: Option<str>, name: Option<str>, task: Option<str>, child: Option<str>, team: Option<str> }
+    Opened { at: chord.json.Number }
+    State
+    /// `into` is the turn it was steered into. `from`, `links` and `resources` are read from `root`.
+    Prompt { turn: str, text: str, images: chord.json.Number, at: chord.json.Number, into: Option<str>, root: std.json.DocNode }
+    Update { turn: str, update: std.json.DocNode, at: Option<chord.json.Number>, whose: Whose, is_unasked: bool, is_remote: bool }
+    Result { turn: str, result: Result }
+    /// A call that chord's own server answered, and one the person made by a command.
+    Served { turn: str, call: std.json.DocNode, subagent: Option<str> }
+    Ran { turn: str, call: std.json.DocNode }
+    /// A long-lived agent, by chord's id for it.
+    Closed { agent: str }
+    Cancel { turn: str, at: chord.json.Number }
+    Stopping { subagent: str, is_stopping: bool }
+    /// `from` is who sent what the agent began on, where that is said.
+    SelfStarted { turn: str, from: Option<std.json.DocNode> }
+    Forked { turn: str, from: str, at: chord.json.Number }
+    Disconnected { at: chord.json.Number }
+    /// `is_pending` where the agent has not been told yet.
+    Renamed { title: str, at: chord.json.Number, is_pending: bool }
+    Usage { turn: str, root: std.json.DocNode }
+    Asked { turn: str, wait: std.json.DocNode }
+    Answered { turn: str, id: str, answer: std.json.DocNode }
+    PlanAsked { turn: str, wait: std.json.DocNode }
+    PlanAnswered { turn: str, id: str, answer: std.json.DocNode }
+    Other { kind: str }
+}
+
+/// Whose an update is. One whose subagent has no text for an id belongs to nobody that could be found.
+pub enum Whose { Ours, Subagent { id: str }, Unknown }
+
+/// How a turn ended. `code` is text on disk, as an error's code may be anything. `sign_in` is how to sign in, as JSON, empty where the agent did not ask for it.
+@derive(Eq, Show)
+pub enum Result {
+    Answered { is_cancelled: bool, reason: str }
+    Failed { message: str, code: Option<str>, sign_in: str }
+}
+
+/// What a line that is JSON says; none where it is no sound line of its type.
+pub fn entry_of(root: std.json.DocNode) -> Option<Entry> from { root } {
+    if !root.is_object() { return .None }
+    let kind = text(root, "type")?
+    match kind {
+        "session" => {
+            if number(root, "version")?.value() != 1.0 { return .None }
+            .Some(.Session { id: text(root, "sessionId")?, agent: text(root, "agent")?, cwd: text(root, "cwd")?, at: number(root, "at")?, parent: text(root, "parent"), name: text(root, "name"), task: text(root, "task"), child: text(root, "id"), team: text(root, "team") })
+        },
+        "opened" => .Some(.Opened { at: number(root, "at")? }),
+        "state" => {
+            let _ = object(root, "options")?
+            .Some(.State)
+        },
+        "prompt" => .Some(.Prompt { turn: text(root, "turnId")?, text: text(root, "prompt")?, images: number(root, "images")?, at: number(root, "at")?, into: text_or_none(root, "into")?, root }),
+        "update" => {
+            let at: Option<chord.json.Number> = if set(root, "at").is_some() { .Some(number(root, "at")?) } else { .None }
+            let whose: Whose = match set(root, "subagentId") {
+                .None => .Ours,
+                .Some(id) => if id.as_str() is .Some(named) { .Subagent { id: named } } else { .Unknown },
+            }
+            .Some(.Update { turn: text(root, "turnId")?, update: object(root, "update")?, at, whose: move whose, is_unasked: is_on(root, "unasked"), is_remote: is_on(root, "remote") })
+        },
+        "result" => .Some(.Result { turn: text(root, "turnId")?, result: result_of(root)? }),
+        "served" => .Some(.Served { turn: text(root, "turnId")?, call: call_of(root)?, subagent: text_or_none(root, "subagentId")? }),
+        "ran" => {
+            let _ = text_or_none(root, "subagentId")?
+            .Some(.Ran { turn: text(root, "turnId")?, call: call_of(root)? })
+        },
+        "closed" => .Some(.Closed { agent: text(root, "agent")? }),
+        "cancel" => .Some(.Cancel { turn: text(root, "turnId")?, at: number(root, "at")? }),
+        "stopping" => .Some(.Stopping { subagent: text(root, "subagentId")?, is_stopping: root.get("stopping")?.as_bool()? }),
+        "self_started" => .Some(.SelfStarted { turn: text(root, "turnId")?, from: set(root, "from") }),
+        "forked" => .Some(.Forked { turn: text(root, "turnId")?, from: text(root, "from")?, at: number(root, "at")? }),
+        "disconnected" => .Some(.Disconnected { at: number(root, "at")? }),
+        "renamed" => .Some(.Renamed { title: text(root, "title")?, at: number(root, "at")?, is_pending: is_on(root, "pending") }),
+        "usage" => {
+            let _ = object(root, "usage")?
+            .Some(.Usage { turn: text(root, "turnId")?, root })
+        },
+        "asked" => {
+            let wait = object(root, "wait")?
+            if !is_form(wait) { return .None }
+            .Some(.Asked { turn: text(root, "turnId")?, wait })
+        },
+        "answered" => {
+            let answer = object(root, "answer")?
+            if !is_among(text(answer, "type")?, ["accepted", "declined", "cancelled", "withdrawn", "timed_out"]) { return .None }
+            .Some(.Answered { turn: text(root, "turnId")?, id: text(root, "id")?, answer })
+        },
+        "plan_asked" => {
+            let wait = object(root, "wait")?
+            if !is_plan(wait) { return .None }
+            .Some(.PlanAsked { turn: text(root, "turnId")?, wait })
+        },
+        "plan_answered" => {
+            let answer = object(root, "answer")?
+            let type = text(answer, "type")?
+            if type == "kept" { let _ = text_or_none(answer, "note")? } else if !is_among(type, ["accepted", "left", "cancelled", "withdrawn"]) { return .None }
+            .Some(.PlanAnswered { turn: text(root, "turnId")?, id: text(root, "id")?, answer })
+        },
+        _ => .Some(.Other { kind: kind.clone() }),
+    }
+}
+
+/// The version a record says it has where that is not ours, as Dart writes it: such a record is not read at all. It stands in
+/// the first line that is JSON.
+pub fn other_version(root: std.json.DocNode) -> Option<str> {
+    let version = root.get("version")?
+    if text(root, "type")? != "session" { return .None }
+    if chord.json.number_of(version) is .Some(n) { if n.value() == 1.0 { return .None } }
+    .Some(chord.json.bare(version))
+}
+
+priv fn result_of(root: std.json.DocNode) -> Option<Result> {
+    let n = object(root, "result")?
+    let status = text(n, "status")?
+    if status == "completed" || status == "cancelled" { return .Some(.Answered { is_cancelled: status == "cancelled", reason: text(n, "stopReason")? }) }
+    if status != "failed" { return .None }
+    let error = object(n, "error")?
+    .Some(.Failed { message: text(error, "message")?, code: text_or_none(error, "code")?, sign_in: if object(error, "signIn") is .Some(s) { chord.json.written(s) } else { "" } })
+}
+
+priv fn call_of(root: std.json.DocNode) -> Option<std.json.DocNode> from { root } {
+    let call = object(root, "call")?
+    if !chord.transcript.is_tool(text(call, "tool")?) { return .None }
+    let _ = object(call, "input")?
+    for key in ["error", "task", "asked"] { let _ = text_or_none(call, key)? }
+    .Some(call)
+}
+
+/// Whether it is a form or a link that an agent asked the person for.
+priv fn is_form(wait: std.json.DocNode) -> bool {
+    if text(wait, "id").is_none() || text(wait, "message").is_none() { return false }
+    let mode = text(wait, "mode") ?? ""
+    mode == "form" || mode == "url" && text(wait, "url").is_some()
+}
+
+/// Whether it is a plan an agent put to the person, read as strictly as the request was.
+priv fn is_plan(wait: std.json.DocNode) -> bool {
+    if text(wait, "id").is_none() || text(wait, "toolCallId").is_none() || !is_text_if_there(wait, "sessionId") { return false }
+    let agent = text(wait, "agent") ?? ""
+    if agent == "grok" { return set(wait, "plan").is_none() && is_text_if_there(wait, "planContent") || text(wait, "plan").is_some() }
+    if agent != "cursor" || text(wait, "plan").is_none() || !is_text_if_there(wait, "name") || !is_text_if_there(wait, "overview") || !are_todos(wait) { return false }
+    let .Some(phases) = wait.get("phases") else { return true }
+    if !phases.is_array() { return false }
+    let it = phases.elems()
+    while it.next(phases) is .Some(phase) { if text(phase, "name").is_none() || !are_todos(phase) { return false } }
+    true
+}
+
+priv fn are_todos(n: std.json.DocNode) -> bool {
+    let .Some(todos) = n.get("todos") else { return false }
+    if !todos.is_array() { return false }
+    let it = todos.elems()
+    while it.next(todos) is .Some(todo) {
+        if text(todo, "id").is_none() || text(todo, "content").is_none() || !is_among(text(todo, "status") ?? "", ["pending", "in_progress", "completed", "cancelled"]) { return false }
+    }
+    true
+}
+
+/// A field that is not there is well; one that is null is not.
+priv fn is_text_if_there(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.is_str() } else { true } }
+
+priv fn is_among(s: str, words: [str]) -> bool {
+    for word in words { if word == s { return true } }
+    false
+}
+
+priv fn text(n: std.json.DocNode, key: str) -> Option<str> { n.get(key)?.as_str() }
+
+/// None where it is there and no text; a null is as good as nothing.
+priv fn text_or_none(n: std.json.DocNode, key: str) -> Option<Option<str>> {
+    let .Some(v) = set(n, key) else { return .Some(.None) }
+    if v.as_str() is .Some(s) { .Some(.Some(s)) } else { .None }
+}
+
+priv fn object(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } {
+    let v = n.get(key)?
+    if v.is_object() { .Some(v) } else { .None }
+}
+
+priv fn set(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } {
+    let v = n.get(key)?
+    if v.is_null() { .None } else { .Some(v) }
+}
+
+priv fn number(n: std.json.DocNode, key: str) -> Option<chord.json.Number> {
+    let x = chord.json.number_of(n.get(key)?)?
+    if x.value().is_finite() { .Some(x) } else { .None }
+}
+
+priv fn is_on(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+/// A line to append, its newline too: the type first, as whoever lists the records looks for it there, then the fields in this
+/// order, each with its value's JSON.
+pub fn line(kind: str, fields: Vec<(str, str)>) -> str {
+    let all: Vec<(str, str)> = [("type", chord.json.encoded(kind))]
+    for f in fields { all.push((f.0.clone(), f.1.clone())) }
+    "${chord.json.with_members(.None, all)}\n"
+}
+
+/// A prompt without what chord said to the agent ahead of it. What anybody else said stays.
+pub fn without_asides(prompt: str) -> str {
+    let out = ""
+    let rest: str = prompt.clone()
+    while message_head(rest) is .Some(head) {
+        let end = after(rest, head.end, "\n</message>\n\n") ?? 0
+        if end == 0 { break }
+        if head.name != "chord" { out.push(rest[..end]) }
+        rest = rest[end..].clone()
+    }
+    out.push(rest)
+    out
+}
+
+/// The opening tag of a message, and where its words start.
+priv struct Head { name: str, monitor: Option<str>, end: u64 }
+
+priv fn message_head(s: str) -> Option<Head> {
+    let r = Reader { at: 0 }
+    r.word(s, "<message from=\"")?
+    let name = r.until_quote(s)?
+    let monitor: Option<str> = if r.word(s, " monitor=\"").is_some() { .Some(r.until_quote(s)?) } else { .None }
+    r.word(s, ">\n")?
+    .Some(Head { name: move name, monitor: move monitor, end: r.at })
+}
+
+/// How far a tag is read.
+@derive(Copy)
+priv struct Reader { at: u64 }
+
+priv fn Reader.word(mut r: Reader, s: str, word: str) -> Option<bool> {
+    if !std.text.matches_at(s, r.at, word) { return .None }
+    r.at += word.len()
+    .Some(true)
+}
+
+/// Up to the next quote and past it.
+priv fn Reader.until_quote(mut r: Reader, s: str) -> Option<str> {
+    let from = r.at
+    r.at = after(s, from, "\"")?
+    .Some(s[from..r.at - 1].clone())
+}
+
+/// Right behind the first `word` from `from` on.
+priv fn after(s: str, from: u64, word: str) -> Option<u64> {
+    let at = s.find_from(word, from) catch { NotFound { .. } => return .None }
+    .Some(at + word.len())
+}
+
+/// What a team's lead or member was told of the team, ahead of its first message.
+@derive(Eq, Show)
+pub struct TeamPart { pub team: str, pub member: Option<str>, pub text: str }
+
+/// As it stands ahead of a prompt in the record.
+pub fn TeamPart.block(p: TeamPart) -> str { p.around(p.text) }
+
+/// The same as the agent is sent it: no word in it ends the frame it stands in.
+pub fn TeamPart.framed(p: TeamPart) -> str { p.around(chord.transcript.escaped(p.text)) }
+
+priv fn TeamPart.around(p: TeamPart, text: str) -> str { "<team name=\"${p.team}\" role=\"${if p.member.is_some() { "member" } else { "lead" }}\"${if p.member is .Some(name) { " member=\"$name\"" } else { "" }}>\n$text\n</team>" }
+
+/// A prompt that is a message to an agent, from another or from chord: `monitor` is the id of the monitor whose events it tells.
+pub struct Message { pub name: str, pub monitor: Option<str>, pub text: str, pub team: Option<TeamPart> }
+
+/// The message a prompt is; none where a person typed it.
+pub fn message_of(prompt: str) -> Option<Message> {
+    let candidate: str = prompt.clone()
+    if without_asides(prompt).is_empty() {
+        // Nothing but asides: the first of them.
+        if message_head(prompt) is .Some(head) { if head.name == "chord" && head.monitor.is_none() { if after(prompt, head.end, "\n</message>") is .Some(end) { candidate = prompt[..end].clone() } } }
+    }
+    let (team, from) = team_of(candidate)
+    let s = candidate[from..]
+    let head = message_head(s)?
+    if s.len() < head.end + END.len() || !s.ends_with(END) { return .None }
+    .Some(Message { name: head.name.clone(), monitor: head.monitor.clone(), text: s[head.end..s.len() - END.len()].clone(), team: move team })
+}
+
+const END: str = "\n</message>"
+
+/// The team's part at the start, and where it ends.
+priv fn team_of(s: str) -> (Option<TeamPart>, u64) {
+    if read_team(s) is .Some(found) { (.Some(found.0.clone()), found.1) } else { (.None, 0) }
+}
+
+priv fn read_team(s: str) -> Option<(TeamPart, u64)> {
+    let r = Reader { at: 0 }
+    r.word(s, "<team name=\"")?
+    let team = r.until_quote(s)?
+    r.word(s, " role=\"")?
+    if r.word(s, "lead").is_none() { r.word(s, "member")? }
+    r.word(s, "\"")?
+    let member: Option<str> = if r.word(s, " member=\"").is_some() { .Some(r.until_quote(s)?) } else { .None }
+    r.word(s, ">\n")?
+    let close = "\n</team>\n"
+    let next = after(s, r.at, "$close<message ")? - "<message ".len()
+    .Some((TeamPart { team: move team, member: move member, text: s[r.at..next - close.len()].clone() }, next))
+}
+
+/// Who sent a message, for a record from before its line kept that: of a monitor's its id, and not that it ended.
+pub fn sender(m: Message) -> chord.transcript.Sender {
+    let its = chord.transcript.Sender.of_tag(m.name)
+    if m.monitor is .Some(id) { chord.transcript.Sender { name: its.name.clone(), monitor: .Some(chord.transcript.OfMonitor { id: id.clone() }) } } else { its }
+}
+
+/// What a list of sessions shows of a prompt, on one line: what was typed or, where that is nothing, the first command run before it.
+pub fn prompt_line(prompt: str) -> str {
+    if message_of(prompt) is .Some(m) { return chord.json.trimmed(one_line(m.text)) }
+    let (runs, typed) = chord.shell.split_context(without_asides(prompt))
+    let shown = if !runs.is_empty() && chord.json.trimmed(typed).is_empty() { "!${runs[0].command}" } else { typed.clone() }
+    chord.json.trimmed(one_line(shown))
+}
+
+/// A session's title on one line, without control characters.
+pub fn title_line(title: str) -> str {
+    let out = ""
+    for c in one_line(title).chars() { if c >= 0x20 && (c < 0x7F || c > 0x9F) { std.text.push_scalar(mut out, c) } }
+    chord.json.trimmed(out)
+}
+
+/// Each run of JavaScript's `\s`, which leaves U+0085 out, as one blank.
+pub fn one_line(s: str) -> str {
+    let out = ""
+    let was_blank = false
+    for c in s.chars() {
+        let is_blank = c != 0x85 && chord.json.is_blank(c)
+        if !is_blank { std.text.push_scalar(mut out, c) } else if !was_blank { out.push(" ") }
+        was_blank = is_blank
+    }
+    out
+}

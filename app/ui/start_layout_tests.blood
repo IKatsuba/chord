@@ -1,0 +1,18 @@
+namespace chord.ui
+
+test "start page: the head shrinks with the terminal, and the list keeps a row" {
+    // 34 agents, a hint of one row.
+    assert start_place(120, 40, 34, 1) == StartPlace { art: .Full, list: 14, top: 4, column: 62, note: false }
+    assert start_place(80, 24, 34, 1) == StartPlace { art: .Compact, list: 12, top: 0, column: 62, note: false }
+    assert start_place(59, 40, 34, 1).art == .Compact && start_place(39, 40, 34, 1).art == .Line
+    assert start_place(80, 10, 34, 1).art == .Line && start_place(80, 9, 34, 1).art == .None
+    for rows in 0..8u64 { assert start_place(1, rows, 34, 1) == StartPlace { art: .None, list: std.num.max(rows, 6) - 5, top: 0, column: 1, note: false } }
+}
+
+test "start page: a note stands only where the whole list does beside it" {
+    assert start_place(80, 24, 11, 1, 2).note && !start_place(80, 24, 12, 1, 2).note
+    assert unknown_note(["one", "two", "three"], 60) == "Unknown in offeredAgents: one, two, three"
+    assert unknown_note(["one", "two", "three"], 40) == "Unknown in offeredAgents: one, +2 more"
+    assert unknown_note(["one", "two"], 5) == "Unknown in offeredAgents: one, +1 more"
+    assert version_line("1.0.0", "~/projects/chord", 18) == "v1.0.0 · …/chord"
+}

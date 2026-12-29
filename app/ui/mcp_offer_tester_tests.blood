@@ -1,0 +1,48 @@
+namespace chord.ui
+
+test "mcp: chord comes last on the wire and first on screen, even after a resize during startup" {
+    for names in 0..3 {
+        for why in ["http", "stdio", "flag", "settings"] {
+            let h = opening(80, 24)
+            h.w.app.tell_of("fake", .Off)
+            h.w.app.callers = chord.host.Callers.new(4321, [7; 32])
+            let files: Vec<str> = []
+            for i in 0..names {
+                let name = if i == 0 { "chord" } else { "chord-2" }
+                let server = "{\"name\":\"$name\",\"command\":\"file$i\",\"args\":[],\"env\":[]}"
+                h.w.servers.all.push(chord.servers.Defined { name: name.clone(), server: server.clone(), from: ".mcp.json" })
+                files.push(move server)
+            }
+            let barred: Option<str> = if why == "flag" { .Some(chord.session.NO_SERVERS.clone()) } else if why == "settings" { .Some("settings") } else { .None }
+            h.w.app.sessions[0].spec.brought = chord.session.Brought { servers: files.clone(), barred: barred.clone() }
+            h.w.app.clear(chord.app.MAIN, h.now())
+            h.frame()
+            h.proc = h.started
+            let events = std.mem.take(mut h.w.app.callers.out)
+            let .Admit { token, .. } = events[0] else { return assert false }
+            h.reads("/mcp\r")
+            assert h.shows("fake is starting") && !h.shows(token)
+            h.a.resize(120, 40)
+            h.frame()
+            let hello = if why == "stdio" { chord.app.FORKING } else { chord.app.OVER_HTTP }
+            h.agent([hello, chord.app.created("same")])
+            let own = ["chord", "chord-2", "chord-3"][names]
+            let passed = if barred.is_none() { files.clone() } else { [] }
+            if why == "http" { passed.push(chord.serving.entry(own, 4321, token)) }
+            let wire = "\"mcpServers\":[${std.text.join(passed, ",")}]"
+            assert h.sent.any({ line => line.contains(wire) })
+            assert !h.shows(token) && !h.shows("Bearer") && !h.shows("Authorization")
+            if why == "http" {
+                assert h.shows("$own  http") && h.shows("chord itself")
+                let at = h.screen().find("chord itself") ?? return assert false
+                if names > 0 { assert at < (h.screen().find("file0") ?? 0) }
+            } else {
+                assert h.shows("not passed")
+                let reason = if why == "flag" { "command line held it back" } else if why == "settings" { "takes no MCP servers" } else { "does not take MCP servers over HTTP" }
+                assert h.shows(reason)
+            }
+            h.reads(ESC)
+            assert !h.shows(token) && !h.w.has_mcp()
+        }
+    }
+}

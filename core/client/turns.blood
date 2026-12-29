@@ -1,0 +1,158 @@
+/// Which `session/prompt` each turn answers. A prompt is bound to its turn before it is sent, as an agent's own turn may run with prompts
+/// queued behind it, so that the order they come in says nothing.
+namespace chord.client
+
+/// Who began a turn: a prompt or a steer of the client's, a message no client sent, or the agent itself.
+@derive(Copy, Eq, Show)
+pub enum Origin { Client, Message, Agent }
+
+/// `ask` is `Peer`'s number for the request.
+priv struct Bound { turn: str, ask: u64 }
+
+priv struct Running { turn: str, origin: Origin }
+
+pub struct Turns {
+    /// The prompts not yet answered, in the order they came.
+    priv bound: Vec<Bound> = []
+    priv running: Option<Running> = .None
+    /// The bound turn that ran when its agent went. Its end is still to come, and answers it.
+    priv lost: Option<str> = .None
+    /// Turns the client steered: they answer nothing, and are not told back to the client.
+    priv steered: Vec<str> = []
+}
+
+pub fn Turns.new() -> Turns { Turns {} }
+
+pub enum Heard {
+    /// A prompt that is about to be sent, and one that was not taken after all.
+    Bound { ask: u64, turn: str }
+    Unbound { turn: str }
+    /// A steer that is about to be sent.
+    Steered { turn: str }
+    /// A prompt went to the agent. `from` is who sent a message, in JSON, or "". One that went `into` a running turn has no end of its own.
+    Prompted { turn: str, text: str, from: str = "", into: bool = false }
+    Ended { turn: str }
+    /// Taken out of the queue unsent.
+    Withdrawn { turns: Vec<str> }
+    /// The agent began a turn itself.
+    ByAgent { turn: str }
+    /// The agent went.
+    Disconnected
+    Closing
+}
+
+/// What there is to say about it.
+@derive(Eq, Show)
+pub enum Say {
+    /// The prompt gets its turn's end.
+    Answer { ask: u64 }
+    Cancelled { ask: u64 }
+    /// It waited when the agent went: it has no session any more, and its turn is still in the queue.
+    Gone { ask: u64, turn: str }
+    /// What began a turn that no client did.
+    Message { text: str, from: str }
+}
+
+/// The turn a request is bound to, until it is answered.
+pub fn Turns.of(t: Turns, ask: u64) -> Option<str> {
+    for b in t.bound { if b.ask == ask { return .Some(b.turn.clone()) } }
+    .None
+}
+
+/// The request a turn is to answer.
+pub fn Turns.ask_of(t: Turns, turn: str) -> Option<u64> {
+    for b in t.bound { if b.turn == turn { return .Some(b.ask) } }
+    .None
+}
+
+/// Whether the end of a turn is awaited though its agent has gone.
+pub fn Turns.is_awaited(t: Turns) -> bool { t.lost.is_some() }
+
+pub fn Turns.take(mut t: Turns, heard: Heard) -> Vec<Say> {
+    let out: Vec<Say> = []
+    match heard {
+        .Bound { ask, turn } => t.bound.push(Bound { ask, turn: turn.clone() }),
+        .Unbound { turn } => {
+            let _ = t.unbind(turn)
+            let _ = t.is_steered(turn)
+        },
+        .Steered { turn } => if !t.steered.contains(turn) { t.steered.push(turn.clone()) },
+        .Prompted { turn, text, from, into } => {
+            if t.is_steered(turn) {
+                if !into { t.running = .Some(Running { turn: turn.clone(), origin: .Client }) }
+                return out
+            }
+            let is_bound = false
+            for b in t.bound { if b.turn == turn { is_bound = true } }
+            // A prompt takes over a turn of the agent's own, which then has no end.
+            if !into { t.running = .Some(Running { turn: turn.clone(), origin: if is_bound { .Client } else { .Message } }) }
+            if into || !is_bound { out.push(.Message { text: text.clone(), from: from.clone() }) }
+        },
+        .Ended { turn } => {
+            if t.unbind(turn) is .Some(ask) { out.push(.Answer { ask }) }
+            let _ = t.is_steered(turn)
+            if t.runs(turn) { t.running = .None }
+            if t.lost == .Some(turn.clone()) { t.lost = .None }
+        },
+        .Withdrawn { turns } => for turn in turns {
+            if t.unbind(turn) is .Some(ask) { out.push(.Cancelled { ask }) }
+            let _ = t.is_steered(turn)
+        },
+        .ByAgent { turn } => t.running = .Some(Running { turn: turn.clone(), origin: .Agent }),
+        .Disconnected => {
+            let lost: Option<str> = if t.running is .Some(r) { .Some(r.turn.clone()) } else { t.lost.clone() }
+            t.running = .None
+            t.lost = .None
+            let kept: Vec<Bound> = []
+            for b in t.bound {
+                if lost == .Some(b.turn.clone()) {
+                    t.lost = lost.clone()
+                    kept.push(b.clone())
+                } else { out.push(.Gone { ask: b.ask, turn: b.turn.clone() }) }
+            }
+            t.bound = move kept
+        },
+        .Closing => {
+            for b in t.bound { out.push(.Cancelled { ask: b.ask }) }
+            t = Turns {}
+        },
+    }
+    out
+}
+
+priv fn Turns.runs(t: Turns, turn: str) -> bool { if t.running is .Some(r) { r.turn == turn } else { false } }
+
+/// Takes a turn out of the table: the request it was bound to.
+priv fn Turns.unbind(mut t: Turns, turn: str) -> Option<u64> {
+    for i in 0..t.bound.len() {
+        if t.bound[i].turn == turn {
+            let b = t.bound.remove(i) catch { NotFound { .. } => return .None }
+            return .Some(b.ask)
+        }
+    }
+    .None
+}
+
+/// Whether the client steered it, which is asked once.
+priv fn Turns.is_steered(mut t: Turns, turn: str) -> bool {
+    for i in 0..t.steered.len() { if t.steered[i] == turn { return (try t.steered.remove(i)).is_ok() } }
+    false
+}
+
+/// What a session is at, as `_chord/session/state` says it. With no turn there is no `origin`.
+@derive(Copy, Eq, Show)
+pub enum State { Idle, Running { origin: Origin }, Asking { origin: Option<Origin> } }
+
+/// `is_asking` is whether an ask of the session's waits for the client.
+pub fn Turns.state(t: Turns, is_asking: bool) -> State {
+    let origin: Option<Origin> = if t.running is .Some(r) { .Some(r.origin) } else { .None }
+    if is_asking { return .Asking { origin } }
+    if origin is .Some(its) { .Running { origin: its } } else { .Idle }
+}
+
+/// The params of `_chord/session/state`.
+pub fn State.params(s: State, session: str) -> str {
+    let (word, origin) = match s { .Idle => ("idle", Option<Origin>.None), .Running { origin } => ("running", Option<Origin>.Some(origin)), .Asking { origin } => ("requires_action", origin) }
+    let who = if origin is .Some(its) { ",\"origin\":\"${match its { .Client => "client", .Message => "message", .Agent => "agent" }}\"" } else { "" }
+    "{\"sessionId\":${chord.json.encoded(session)},\"state\":\"$word\"$who}"
+}

@@ -1,0 +1,8 @@
+namespace cellkit.width
+
+test "a text cut from its front keeps the whole graphemes that fit its end" {
+    for (text, width, want) in [
+        ("abcdef", 6u64, "abcdef"), ("abcdef", 5, "…cdef"), ("abcdef", 1, "…"), ("abcdef", 0, ""), ("", 3, ""),
+        ("a漢字", 4, "…字"), ("a漢字", 3, "…字"), ("a漢字", 2, "…"), ("ab👨‍👩‍👧e\u{301}", 4, "…👨‍👩‍👧e\u{301}"), ("\u{1b}[31mabcd\u{1b}[0m", 3, "…cd"),
+    ] { assert cut_start(text, width) == want }
+}

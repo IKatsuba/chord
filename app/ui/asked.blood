@@ -1,0 +1,117 @@
+/// What stays in the transcript of a form, a link, questions or a plan that was put to the person.
+namespace chord.ui
+
+/// What the agent asked, where no call of its stands above, and how it ended.
+fn input_rows(asked: chord.transcript.Input, outcome: chord.transcript.Outcome, content: Option<chord.forms.Content>, look: Look, width: u64, agent: str, is_open: bool) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    if asked.kind is .Form { questions: .Some(questions), .. } {
+        question_rows(mut r, questions, outcome, content ?? chord.forms.Content {}, look, width, if asked.call.is_some() { "" } else { "$agent asked · " })
+        return r
+    }
+    if asked.call.is_none() {
+        r.row()
+        r.text(coloured("$agent asked: ${asked.message}"), width, cellkit.Styled.of("⏺ "), cellkit.Styled.of("  "))
+    }
+    let (text, style) = match outcome {
+        .Accepted => match asked.kind {
+            .Link { url } => ("Opened $url", look.markdown.link),
+            .Form { .. } => (chord.forms.answered_text(if content is .Some(sent) { sent.fields.len() } else { 0 }), look.success),
+        },
+        .Declined => ("Declined", look.error),
+        .Cancelled | .TimedOut => ("Cancelled", look.error),
+    }
+    r.text(coloured(text, style), width, cellkit.Styled.of("  ⎿  ", look.dim), cellkit.Styled.of("     "))
+    if !is_open || outcome != .Accepted { return r }
+    let .Form { schema, .. } = asked.kind else { return r }
+    let doc = chord.json.read(schema) catch { std.json.Bad { .. } => return r }
+    let rows = chord.forms.answered_rows(doc.root(), content ?? chord.forms.Content {})
+    let column = label_column(rows)
+    for (label, value) in rows { answered_row(mut r, cellkit.Styled.of("     "), label, value, column, width) }
+    r
+}
+
+/// The cells of the labels, with those that stay free after them.
+priv fn label_column(rows: Vec<(str, str)>) -> u64 {
+    let widest: u64 = 0
+    for (label, _) in rows { widest = std.num.max(widest, cellkit.width.cells(label)) }
+    widest + 2
+}
+
+/// A label and its value on one row, both in the colours they ask for.
+priv fn answered_row(mut r: cellkit.Rows, move lead: cellkit.Styled, label: str, value: str, column: u64, width: u64) {
+    lead.push_ansi(chord.json.plain(label))
+    lead.push(" ".repeat(column.saturating_sub(cellkit.width.cells(label))))
+    r.text(coloured(value).first_line(), width, lead, .{}, .{ wrap: .None })
+}
+
+/// A row for each question that was answered, or how all of them ended. `who` stands before the first where no call of the agent's is above.
+priv fn question_rows(mut r: cellkit.Rows, questions: chord.forms.Questions, outcome: chord.transcript.Outcome, content: chord.forms.Content, look: Look, width: u64, who: str) {
+    let first = cellkit.Styled.of("  ⎿  ", look.dim)
+    let blank = cellkit.Styled.of("     ")
+    if outcome != .Accepted {
+        let line = styled("$who${std.text.join([questions.header(i) for i in 0..questions.all.len()], ", ")} · ")
+        line.push(match outcome {
+            .Declined => "Skipped",
+            .TimedOut => "Timed out",
+            _ => "Cancelled",
+        }, look.error)
+        return r.text(line, width, first, blank)
+    }
+    let rows = questions.answered(content)
+    let column = label_column(rows)
+    first.push(who)
+    blank.push(" ".repeat(cellkit.width.cells(who)))
+    for i in 0..rows.len() { answered_row(mut r, if i == 0 { first.clone() } else { blank.clone() }, rows[i].0, rows[i].1, column, width) }
+}
+
+/// A plan under its call: where it stands, which no selection takes, then its overview and its text as any message is drawn, and Cursor's todos.
+fn asked_plan_rows(mut r: cellkit.Rows, put: chord.transcript.PlanAsked, look: Look, width: u64, agent: str) {
+    let next = cellkit.Styled.of("     ")
+    r.label(styled(standing(put.answer), look.dim).first_line(), width, cellkit.Styled.of("  ⎿  ", look.dim), .{}, .{ wrap: .None })
+    let parts: Vec<str> = []
+    for part in [put.plan.overview.clone(), put.plan.plan.clone()] { if part is .Some(text) { if !chord.json.trimmed(text).is_empty() { parts.push(text.clone()) } } }
+    if parts.is_empty() {
+        r.unseen("\n")
+        r.text(styled("$agent has written no plan."), width, next, next)
+    } else {
+        let b = cellkit.Body { width: width.saturating_sub(HUNG) }
+        let quiet = look.markdown
+        quiet.has_copy = false
+        cellkit.markdown(mut b, cells.stripped(chord.json.plain(std.text.join(parts, "\n\n"))), quiet, false, .{}, .{})
+        b.rows.codes.clear()
+        r.nest(b.rows, next)
+    }
+    todo_rows(mut r, put.plan, look, width, next)
+}
+
+priv fn standing(answer: Option<chord.acp.PlanAnswer>) -> str {
+    match answer {
+        .None => "Waiting…",
+        .Some(.Accepted) => "Accepted",
+        .Some(.Kept { note: .None }) => "Kept planning",
+        .Some(.Kept { note: .Some(note) }) => "Kept planning: $note",
+        .Some(.Left) => "Left plan mode",
+        .Some(.Cancelled) | .Some(.Withdrawn) => "Cancelled",
+    }
+}
+
+/// Each phase by its name, then the todos that are in none, a blank row before each group.
+priv fn todo_rows(mut r: cellkit.Rows, plan: chord.acp.Plan, look: Look, width: u64, next: cellkit.Styled) {
+    let groups: Vec<(str, Vec<chord.acp.Todo>)> = [(phase.name.clone(), phase.todos.clone()) for phase in plan.phases]
+    groups.push(("Todos", plan.todos.clone()))
+    let gone = look.dim
+    gone.strike = true
+    let is_first = true
+    for (name, todos) in groups {
+        if todos.is_empty() { continue }
+        r.unseen(if is_first { "\n" } else { "\n\n" })
+        is_first = false
+        r.row()
+        r.text(styled(name), width, next, next)
+        for todo in todos {
+            r.unseen("\n")
+            let mark = match todo.status { "completed" => "☒", "in_progress" => "◐", _ => "☐" }
+            r.text(styled("$mark ${todo.content}", if todo.status == "cancelled" { gone } else { .{} }), width, next, next)
+        }
+    }
+}

@@ -1,0 +1,344 @@
+/// The person's answers to an agent's questions as they give them: one question at a time, then a last step to send or skip them all. What
+/// each key does to them, what stands in the way of sending, and what goes back. How it is drawn is not here.
+namespace chord.forms
+
+/// Where the person is and what they gave so far.
+pub struct Answering {
+    pub questions: Questions
+    /// The question it is at, or how many there are for the last step.
+    pub step: u64 = 0
+    /// The row in it that the keys are on.
+    pub row: u64 = 0
+    priv answers: Map<str, Answer> = Map.new()
+    /// What the form's own schema checks.
+    priv fields: Fields
+    /// What stands in the way of sending, for each question.
+    priv lacks: Vec<Option<Lack>> = []
+}
+
+@derive(Eq, Show)
+pub enum Lack {
+    /// It has to be answered.
+    Answer
+    /// What is wrong with the answer.
+    Wrong(str)
+}
+
+/// A row that the keys go through.
+@derive(Copy, Eq, Show)
+pub enum AnswerRow {
+    Option(u64)
+    /// The answer to a question without options, typed.
+    Text
+    /// The person's own words beside the options or in place of them.
+    Own
+}
+
+@derive(Copy, Eq, Show)
+pub enum AnswerKey {
+    Cancel
+    Before
+    After
+    Up
+    Down
+    Enter
+    Blank
+    /// From 1.
+    Digit(u64)
+    /// Deletes the last character, all of the text, or its last word.
+    Back
+    Clear
+    Word
+}
+
+@derive(Eq, Show)
+pub enum AnswerEnd {
+    Sent { content: Content }
+    Skipped
+    Cancelled
+    /// Down from the last row.
+    Left
+}
+
+/// The rows of the last step.
+priv const SEND: u64 = 0
+priv const SKIP: u64 = 1
+
+/// The person's own words are an option with a number, and no note beside the options.
+pub fn Question.has_own_option(q: Question) -> bool { if q.own is .Some(own) { own.how != .Beside } else { false } }
+
+/// They are a note in which the caret can go anywhere. What must not be seen is typed at its end only.
+pub fn Question.has_note(q: Question) -> bool { q.own.is_some() && !q.has_own_option() && !q.options.is_empty() && !q.is_secret() }
+
+pub fn Question.rows(q: Question) -> Vec<AnswerRow> {
+    let out: Vec<AnswerRow> = []
+    for i in 0..q.options.len() { out.push(.Option(i)) }
+    if q.options.is_empty() { out.push(.Text) }
+    if q.own.is_some() { out.push(.Own) }
+    out
+}
+
+/// How many digits choose one of its rows.
+pub fn Question.digits(q: Question) -> u64 { std.num.min(q.options.len() + (if q.has_own_option() { 1 } else { 0 }), 9) }
+
+/// Opens them, with the schema of the form they came in.
+pub fn Answering.new(questions: Questions, schema: std.json.DocNode) -> Answering {
+    let a = Answering { questions: questions.clone(), fields: fields_of(schema) }
+    a.look()
+    a
+}
+
+/// The question it is at; none at the last step.
+pub fn Answering.question(a: Answering) -> Option<Question> { a.questions.all.get_cloned(a.step) }
+
+pub fn Answering.place(a: Answering) -> Option<AnswerRow> { a.question()?.rows().get_cloned(a.row) }
+
+/// The keys are on a note that has a caret.
+pub fn Answering.is_on_note(a: Answering) -> bool { if a.question() is .Some(q) { q.has_note() && a.place() == .Some(.Own) } else { false } }
+
+/// They are on a text that is typed at its end.
+pub fn Answering.is_on_text(a: Answering) -> bool { (a.place() == .Some(.Text) || a.place() == .Some(.Own)) && !a.is_on_note() }
+
+/// What was given to a question so far.
+pub fn Answering.answer(a: Answering, at: u64) -> Answer { a.answers.lookup(a.questions.all[at].id) ?? Answer {} }
+
+pub fn Answering.lack(a: Answering, at: u64) -> Option<Lack> { a.lacks[at].clone() }
+
+pub fn Answering.can_send(a: Answering) -> bool { a.lacks.all({ each => each.is_none() }) }
+
+/// Whether a question has an answer that would be sent.
+pub fn Answering.is_answered(a: Answering, at: u64) -> bool {
+    let sent = Content {}
+    a.questions.all[at].fill(a.answer(at), mut sent)
+    !sent.fields.is_empty()
+}
+
+/// Works out what stands in the way: a required question without an answer, and what the agent's own schema finds wrong with what would be
+/// sent, each at the question that its field belongs to.
+priv fn Answering.look(mut a: Answering) {
+    let sent = a.questions.content(a.answers)
+    let faults: Vec<(str, Lack)> = []
+    for i in 0..a.fields.all.len() {
+        let name = a.fields.all[i].name.clone()
+        let value: Option<Value> = .None
+        for each in sent.fields { if each.0 == name { value = .Some(each.1.clone()) } }
+        if value is .Some(its) { if a.fields.problem(i, its) is .Some(words) { faults.push((name, .Wrong(words))) } } else if a.fields.all[i].is_required { faults.push((name, .Answer)) }
+    }
+    let lacks: Vec<Option<Lack>> = []
+    for at in 0..a.questions.all.len() {
+        let q = a.questions.all[at].clone()
+        let found = fault_of(faults, q.id)
+        if found.is_none() { if q.own is .Some(own) { found = fault_of(faults, own.field) } }
+        if q.is_required && !a.is_answered(at) { found = .Some(.Answer) }
+        lacks.push(move found)
+    }
+    a.lacks = move lacks
+}
+
+priv fn fault_of(faults: Vec<(str, Lack)>, field: str) -> Option<Lack> {
+    for each in faults { if each.0 == field { return .Some(each.1.clone()) } }
+    .None
+}
+
+/// Goes to a step, and in it to the row that was picked, else the first.
+priv fn Answering.go(mut a: Answering, step: u64) {
+    a.step = std.num.min(step, a.questions.all.len())
+    a.row = 0
+    let .Some(q) = a.question() else { return }
+    let its = a.answer(a.step)
+    let rows = q.rows()
+    for i in 0..rows.len() {
+        let is_picked = match rows[i] {
+            .Option(at) => its.picks.contains(q.options[at].value),
+            .Own => its.is_own_chosen && q.has_own_option(),
+            .Text => false,
+        }
+        if is_picked {
+            a.row = i
+            return
+        }
+    }
+}
+
+priv fn Answering.give(mut a: Answering, move its: Answer) {
+    a.answers.insert(a.questions.all[a.step].id.clone(), move its)
+    a.look()
+}
+
+/// Picks an option, or where several may be picked turns it over.
+priv fn Answering.pick(mut a: Answering, at: u64) {
+    let q = a.questions.all[a.step].clone()
+    let its = a.answer(a.step)
+    let value = q.options[at].value.clone()
+    if q.takes_many {
+        let was = std.mem.take(mut its.picks)
+        for each in q.options { if was.contains(each.value) != (each.value == value) { its.picks.push(each.value.clone()) } }
+        // dimcode refuses the person's own answer beside a pick.
+        if q.own is .Some(own) { if own.how == .Instead { its.is_own_chosen = false } }
+    } else {
+        its.picks = [move value]
+        if q.has_own_option() { its.is_own_chosen = false }
+    }
+    a.give(move its)
+}
+
+/// Puts the person's own words, whole. Where they stand for an option they are the one that is chosen, unless there are none.
+pub fn Answering.put_own(mut a: Answering, words: str) {
+    let q = a.questions.all[a.step].clone()
+    let its = a.answer(a.step)
+    its.own = words.clone()
+    if q.has_own_option() {
+        its.is_own_chosen = !words.is_empty()
+        let is_instead = if q.own is .Some(own) { own.how == .Instead } else { false }
+        if its.is_own_chosen && (is_instead || !q.takes_many) { its.picks = [] }
+    }
+    a.give(move its)
+}
+
+/// What the text that the keys are on holds.
+priv fn Answering.typed(a: Answering) -> str {
+    let its = a.answer(a.step)
+    if a.place() == .Some(.Text) { its.text.clone() } else { its.own.clone() }
+}
+
+priv fn Answering.retype(mut a: Answering, text: str) {
+    if a.place() == .Some(.Own) { return a.put_own(text) }
+    let its = a.answer(a.step)
+    its.text = text.clone()
+    a.give(move its)
+}
+
+/// Types or pastes at the end of the text that the keys are on, a line break as a blank; false where there is none.
+pub fn Answering.insert(mut a: Answering, text: str) -> bool {
+    if !a.is_on_text() { return false }
+    if !text.is_empty() { a.retype("${a.typed()}${in_one_line(text)}") }
+    true
+}
+
+pub fn in_one_line(text: str) -> str { text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ") }
+
+/// Without its last word and the blanks after it.
+pub fn less_word(text: str) -> str {
+    let kept = chord.json.trimmed_end(text)
+    let end = kept.len()
+    while end > 0 {
+        let from = kept.floor_char_boundary(end - 1)
+        if chord.json.is_blank(std.text.decode_char(kept, from).c) { break }
+        end = from
+    }
+    kept[..end].clone()
+}
+
+pub fn Answering.press(mut a: Answering, key: AnswerKey) -> Option<AnswerEnd> {
+    match key {
+        .Cancel => return .Some(.Cancelled),
+        .Before => {
+            a.go(a.step.saturating_sub(1))
+            return .None
+        },
+        .After => {
+            a.go(a.step + 1)
+            return .None
+        },
+        _ => {},
+    }
+    let .Some(q) = a.question() else { return a.press_last(key) }
+    match key {
+        .Up => { a.row = a.row.saturating_sub(1) },
+        .Down => { if a.row + 1 >= q.rows().len() { return .Some(.Left) } else { a.row += 1 } },
+        .Digit(n) => { if a.place() is .Some(.Option(_)) { a.press_digit(q, n - 1) } },
+        .Back => {
+            if a.is_on_text() {
+                let text = a.typed()
+                a.retype(if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() })
+            }
+        },
+        .Clear => { if a.is_on_text() { a.retype("") } },
+        .Word => { if a.is_on_text() { a.retype(less_word(a.typed())) } },
+        .Enter => {
+            if a.place() is .Some(.Option(at)) { if !q.takes_many { a.pick(at) } }
+            a.go(a.step + 1)
+        },
+        .Blank => { if a.place() is .Some(.Option(at)) { a.pick(at) } },
+        .Cancel | .Before | .After => {},
+    }
+    .None
+}
+
+priv fn Answering.press_digit(mut a: Answering, q: Question, at: u64) {
+    if at < q.options.len() {
+        a.pick(at)
+        if q.takes_many { a.row = at } else { a.go(a.step + 1) }
+    } else if at == q.options.len() && q.has_own_option() {
+        // It is there to be typed in, and chosen if something was before.
+        a.row = at
+        let own = a.answer(a.step).own.clone()
+        if !own.is_empty() { a.put_own(own) }
+    }
+}
+
+priv fn Answering.press_last(mut a: Answering, key: AnswerKey) -> Option<AnswerEnd> {
+    let can_send = a.can_send()
+    match key {
+        .Up => { if can_send { a.row = SEND } },
+        .Down => { if a.row == SKIP { return .Some(.Left) } else { a.row = SKIP } },
+        .Enter => return .Some(if can_send && a.row == SEND { a.sent() } else { .Skipped }),
+        .Digit(1) => { if can_send { return .Some(a.sent()) } },
+        .Digit(2) => return .Some(.Skipped),
+        _ => {},
+    }
+    .None
+}
+
+priv fn Answering.sent(a: Answering) -> AnswerEnd { .Sent { content: a.questions.content(a.answers) } }
+
+/// `•` for each character of what must not be seen.
+pub fn Question.shown(q: Question, text: str) -> str {
+    if !q.is_secret() { return text.clone() }
+    let out = ""
+    for _ in text.chars() { out.push("•") }
+    out
+}
+
+/// An answer in a row: the titles of what was picked and the text, the note after ` · `. None without one.
+pub fn Answering.told(a: Answering, at: u64) -> Option<str> {
+    if !a.is_answered(at) { return .None }
+    let q = a.questions.all[at].clone()
+    let its = a.answer(at)
+    let (text, own) = (chord.json.trimmed(its.text), chord.json.trimmed(its.own))
+    let has_own = !own.is_empty() && q.own.is_some() && (!q.has_own_option() || its.is_own_chosen)
+    let is_instead = if q.own is .Some(each) { each.how == .Instead } else { false }
+    let parts: Vec<str> = []
+    if !(is_instead && has_own) { for value in its.picks { parts.push(title_of(q.options, value)) } }
+    if !text.is_empty() { parts.push(q.shown(text)) }
+    if has_own && q.has_own_option() { parts.push(q.shown(own)) }
+    let out = std.text.join(parts, ", ")
+    if has_own && !q.has_own_option() {
+        if !out.is_empty() { out.push(" · ") }
+        out.push(q.shown(own))
+    }
+    .Some(move out)
+}
+
+/// The width from which the line that names the keys says more, where it has the room.
+priv const WIDE: u64 = 100
+
+/// What the keys do where they are now.
+pub fn Answering.hint(a: Answering, width: u64) -> str {
+    let (long, short) = a.hints()
+    // Each of its characters takes one cell.
+    let n: u64 = 0
+    for _ in long.chars() { n += 1 }
+    if width >= WIDE && n <= width { long } else { short }
+}
+
+priv fn Answering.hints(a: Answering) -> (str, str) {
+    let away = "←→ or Tab for the questions · Esc to cancel"
+    let off = "←→ questions · Esc to cancel"
+    let .Some(q) = a.question() else { return ("Enter to choose · $away", "Enter to choose · $off") }
+    let place = a.place()
+    if place == .Some(.Text) || place == .Some(.Own) && q.has_own_option() { return ("Type your answer · Enter for the next · $away", "Type your answer · Enter for the next · $off") }
+    if place == .Some(.Own) { return ("Enter for the next · ↑ to the options · $away", "Enter for the next · ↑ options · $off") }
+    if q.takes_many { return ("Space to toggle · Enter for the next · ↑↓ to move · $away", "Space to toggle · Enter for the next · ↑↓ · $off") }
+    ("Enter to pick · 1–${q.digits()} · ↑↓ to move · $away", "Enter to pick · 1–${q.digits()} · ↑↓ · $off")
+}

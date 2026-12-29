@@ -1,0 +1,25 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ──────────────────────────────────────────────────────────────────────────────
+  /fast     Turn the agent's fast mode on or off for this session
+  /fork     Fork the conversation into a new agent
+  /help     Show keyboard shortcuts
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › /                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands                                   Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-79 - - dim
+2:2-65 #b1b9f9
+3:2-50 - - dim
+4:2-35 - - dim
+6:0-80 p244
+7:0-1 p244
+7:79-80 p244
+8:0-80 p244
+9:2-78 - - dim

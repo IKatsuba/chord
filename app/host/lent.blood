@@ -1,0 +1,73 @@
+/// A program that has the terminal while chord does not: the person's editor. It is started and reaped on the thread of the agents,
+/// but is none of theirs to end: chord waits for it, however long it takes, also when chord leaves. It has chord's own stdin, stdout
+/// and stderr and stays in its process group, so that the terminal stops and goes on with both, as in the Dart app.
+namespace chord.host
+
+struct Lent {
+    proc: u64
+    pid: i32
+    /// Nothing wakes the thread at its exit, or something did: it is asked for by the clock.
+    is_unwatched: bool = true
+    look_at: u64 = 0
+    gate: Gate = Gate {}
+    /// Why it did not start, by the system's number.
+    refusal: Option<i32> = .None
+}
+
+/// Starts it, or says why not. Main has given the terminal back before it asks.
+fn Io.lend(mut io: Io, proc: u64, program: Program) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    if io.left_at != 0 { return io.news.push(.Returned { proc, code: .None, why: "chord is leaving" }) }
+    let child = start_here(program, io.keeper.real, io.keeper.has_gate) catch {
+        std.os.Errno { code } => return io.news.push(.Returned { proc, code: .None, why: Kernel.message(code) }),
+    }
+    let pid = child.pid
+    let its = seen(pid)
+    if its is .Some(it) { io.say(.Lent { it: it.member() }) }
+    if child.gate >= 0 && (its.is_none() || !io.unsaid.is_empty() || !child.goes_on()) {
+        // It has run nothing, and is still ours to reap.
+        let _ = (try Kernel.kill(pid, std.sys.SIGKILL)).is_ok()
+        let _ = (try Kernel.wait(pid)).is_ok()
+        shut(child.gate)
+        return io.news.push(.Returned { proc, code: .None, why: Kernel.message(std.os.EAGAIN) })
+    }
+    let one = Lent { proc, pid, gate: io.gate_of(proc, child) }
+    // The watch only wakes the thread, and fails for one that is gone already.
+    if io.exits >= 0 { one.is_unwatched = (try Kernel.watch(io.exits, pid)).is_err() }
+    io.lent.push(move one)
+}
+
+/// Tells of each that is over, and takes it out.
+fn Io.turn_lent(mut io: Io, now: u64) needs { Kernel } {
+    let is_blind = io.eyes.are_shut()
+    let i: u64 = 0
+    while i < io.lent.len() {
+        let .Some((code, why)) = io.lent[i].over(now, is_blind) else { i += 1; continue }
+        io.news.push(.Returned { proc: io.lent[i].proc, code, why })
+        // From here on chord may end as it does without one.
+        io.lent_at = now
+        let _ = io.lent.remove(i) catch { std.NotFound { .. } => return }
+    }
+}
+
+/// What it came to, once it is over: as a shell's `$?` has it, or none and why it cannot be told. Only the kernel's answer that it is
+/// reaped, or no child of ours, says so. However long there is none, it may live and read the terminal, and is asked for again.
+priv fn Lent.over(mut l: Lent, now: u64, is_blind: bool) -> Option<(Option<i32>, str)> needs { Kernel } {
+    if l.gate.is_shut() { return .None }
+    if !l.is_unwatched && !is_blind || now < l.look_at { return .None }
+    l.look_at = now + TURN
+    let status = std.sys.SpawnStatus { value: 0 }
+    loop {
+        let reaped = try Kernel.reap(l.pid, mut status)
+        match reaped {
+            .Ok(true) => return if l.refusal is .Some(code) { .Some((.None, Kernel.message(code))) } else { .Some((.Some(if status.value % 128 == 0 { status.value / 256 % 256 } else { 128 + status.value % 128 }), "")) },
+            .Ok(false) => return .None,
+            .Err(e) => {
+                if e.code == std.os.EINTR { continue }
+                return if e.code == std.os.ECHILD { .Some((.None, Kernel.message(e.code))) } else { .None }
+            },
+        }
+    }
+}
+
+/// When it wants to be looked at again, if nothing happens before.
+fn Lent.next(l: Lent, now: u64) -> u64 { if l.gate.is_shut() { l.gate.until } else if l.is_unwatched { std.num.max(l.look_at, now + 1) } else { now + 3_600_000 * MS } }

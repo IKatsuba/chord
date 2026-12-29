@@ -1,0 +1,914 @@
+// The checks of a text, their order and their words follow `_ChunkedJsonParser` of the Dart SDK:
+// https://github.com/dart-lang/sdk, sdk/lib/_internal/vm/lib/convert_patch.dart
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+/// JSON read as the Dart app reads it, whose words a person sees when a file is wrong.
+///
+/// `std.json` gives the values. What it cannot give is here: which of Dart's errors a text has,
+/// an object's members as a Dart map keeps them, and a value written as Dart writes it.
+///
+/// A Dart string may hold half a surrogate pair, a Blood `str` may not. A lone half, U+D800 to
+/// U+DFFF, is held here as U+10D800 to U+10DFFF, so names stay distinct and lengths right; `encoded`,
+/// `written` and `plain` undo it on the way out. A character that is itself of that private range is held
+/// as its two halves, which to Dart are the same string: so no two texts Dart tells apart are held alike.
+/// A text put together from pieces may hold any character so, its halves having come apart; whatever
+/// writes a text out joins them.
+namespace chord.json
+
+const UNEXPECTED: str = "Unexpected character"
+const ENDED: str = "Unexpected end of input"
+const CUT: str = "Unterminated number literal"
+const DIGIT: str = "Missing expected digit"
+const OPEN: str = "Unterminated string"
+const CONTROL: str = "Control character in string"
+
+/// What the text may hold next; `Value` is the whole text's.
+@derive(Copy, Eq)
+priv enum Next { Value, FirstItem, Item, AfterItem, FirstKey, Key, Colon, Member, AfterMember, End }
+
+/// How a token ended: right before `at`, or with the text wrong.
+priv enum Scan { To { at: u64 }, Bad { why: str } }
+
+priv fn takes_value(n: Next) -> bool { n is .Value | .FirstItem | .Item | .Member }
+
+/// What follows a value or a key read where `n` was.
+priv fn after(n: Next) -> Next {
+    match n {
+        .FirstItem | .Item => .AfterItem,
+        .FirstKey | .Key => .Colon,
+        .Member => .AfterMember,
+        .Value | .AfterItem | .Colon | .AfterMember | .End => .End,
+    }
+}
+
+/// A file's bytes as text, as the Dart app reads them: a malformed byte is replaced and a byte order
+/// mark at the start is dropped.
+pub fn text_of(bytes: [u8]) -> str {
+    let marked = bytes.len() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+    let from: u64 = if marked { 3 } else { 0 }
+    std.text.from_utf8_lossy(bytes[from..])
+}
+
+/// A text's values, once `fault` has found nothing wrong with it. As deep as the text can be: the
+/// reader keeps no stack of calls.
+pub fn read(text: str) -> std.json.Doc fails { std.json.Bad } {
+    let doc = std.json.Doc.new()
+    doc.parse_into_with(with_halves(text), std.json.ParseOptions { max_depth: text.len() + 1 })?
+    doc
+}
+
+/// A file's text that is no JSON, and what is wrong with it.
+@derive(Eq, Show)
+pub struct NotJson { pub why: str }
+
+/// The values of a file's text.
+pub fn of_file(text: str) -> std.json.Doc fails { NotJson } {
+    if fault(text) is .Some(why) { fail NotJson { why } }
+    // `fault` has read it already, so this is a fault of ours. It must not stop chord, and the person is told what the reader says.
+    read(text) catch { std.json.Bad { at, field, expected, found } => fail unread(std.json.Bad { at, field, expected, found }) }
+}
+
+priv fn unread(bad: std.json.Bad) -> NotJson { NotJson { why: bad.format() } }
+
+/// What a lone half is moved by to be a character a `str` holds.
+const HELD: u32 = 0x100000
+
+priv fn is_half(unit: u32) -> bool { unit >= 0xD800 && unit < 0xE000 }
+
+/// Whether a character holds a half.
+pub fn is_held(c: u32) -> bool { c > HELD && is_half(c - HELD) }
+
+/// The character two halves make.
+priv fn pair(high: u32, low: u32) -> u32 { 0x10000 + (high - 0xD800 << 10) + (low - 0xDC00) }
+
+/// A character beyond one UTF-16 unit as its two halves, held.
+priv fn push_halves(mut out: str, c: u32) {
+    std.text.push_scalar(mut out, first_half(c))
+    std.text.push_scalar(mut out, HELD + 0xDC00 + (c & 0x3FF))
+}
+
+/// The character whose halves are held one after the other at `at`, if they are.
+priv fn joined_at(s: str, at: u64) -> Option<u32> {
+    let high = std.text.decode_char(s, at)
+    if !is_held(high.c) || high.c >= HELD + 0xDC00 || at + high.len == s.len() { return .None }
+    let low = std.text.decode_char(s, at + high.len)
+    if is_held(low.c) && low.c >= HELD + 0xDC00 { .Some(pair(high.c - HELD, low.c - HELD)) } else { .None }
+}
+
+/// How many bytes two held halves take.
+const HELD_PAIR: u64 = 8
+
+/// The text with each escape of a lone half as the character that holds it, where `std.json` would read
+/// U+FFFD, and each character that would pass for a held half as its own two.
+priv fn with_halves(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) == 0xF4 {
+            let c = std.text.decode_char(text, at)
+            if is_held(c.c) {
+                out.push(text[from..at])
+                push_halves(mut out, c.c)
+                from = at + c.len
+            }
+            at += c.len
+            continue
+        }
+        if text.byte(at) != '\\' {
+            at += 1
+            continue
+        }
+        if text.byte(at + 1) != 'u' {
+            at += 2
+            continue
+        }
+        let unit = hex4(text, at + 2)
+        let paired = unit >= 0xD800 && unit < 0xDC00 && std.text.matches_at(text, at + 6, "\\u") && hex4(text, at + 8) >> 10 == 0xDC00 >> 10
+        if is_half(unit) && !paired {
+            out.push(text[from..at])
+            std.text.push_scalar(mut out, HELD + unit)
+            from = at + 6
+        }
+        if paired {
+            let c = pair(unit, hex4(text, at + 8))
+            if is_held(c) {
+                out.push(text[from..at])
+                push_halves(mut out, c)
+                from = at + 12
+            }
+        }
+        at += if paired { 12 } else { 6 }
+    }
+    out.push(text[from..])
+    out
+}
+
+priv fn hex4(s: str, at: u64) -> u32 {
+    let n: u32 = 0
+    for i in at..at + 4 {
+        let c = s.byte(i).to_u32()
+        n = n * 16 + if c < 58 { c - 48 } else { (c | 32) - 87 }
+    }
+    n
+}
+
+/// A text from anywhere but JSON as it is held here: a character that would pass for a held half as its own two.
+pub fn as_held(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if is_held(c) { push_halves(mut out, c) } else { std.text.push_scalar(mut out, c) } }
+    out
+}
+
+/// Whether there may be a held half: each starts with this byte, and few other characters do.
+priv fn may_hold(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) == 0xF4 { return true } }
+    false
+}
+
+/// A text as Dart's UTF-8 encoder writes it to a terminal or a file: a lone half is U+FFFD.
+pub fn plain(s: str) -> str {
+    if !may_hold(s) { return s.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        if joined_at(s, at) is .Some(c) {
+            std.text.push_scalar(mut out, c)
+            at += HELD_PAIR
+            continue
+        }
+        let c = std.text.decode_char(s, at)
+        std.text.push_scalar(mut out, if is_held(c.c) { 0xFFFD } else { c.c })
+        at += c.len
+    }
+    out
+}
+
+/// A text with its pairs of halves joined, and for each character of the halves' own range that is then in it whether it
+/// is still half of one.
+pub fn joined(s: str) -> (str, Vec<bool>) {
+    let out = ""
+    let halves: Vec<bool> = []
+    let at: u64 = 0
+    while at < s.len() {
+        let whole = joined_at(s, at)
+        let c = std.text.decode_char(s, at)
+        let shown: u32 = if whole is .Some(both) { both } else { c.c }
+        if is_held(shown) { halves.push(whole.is_none()) }
+        std.text.push_scalar(mut out, shown)
+        at += if whole.is_some() { HELD_PAIR } else { c.len }
+    }
+    (move out, move halves)
+}
+
+/// Whether a byte is the same in a JSON string, whatever stands around it. Every held half begins with 0xF4.
+priv fn is_as_it_is(b: u8) -> bool { b >= 32 && b != 34 && b != 92 && b != 0xF4 }
+
+/// A text as Dart's `jsonEncode` writes it, quotes included: a lone half is `\ud800`.
+pub fn encoded(s: str) -> str {
+    let out = "\""
+    let at: u64 = 0
+    while at < s.len() {
+        // What stands as it is goes in one piece: the data of an image is some millions of characters.
+        let from = at
+        while at < s.len() && is_as_it_is(s.byte(at)) { at += 1 }
+        if at > from {
+            out.push(s[from..at])
+            continue
+        }
+        if joined_at(s, at) is .Some(whole) {
+            if !is_held(whole) {
+                std.text.push_scalar(mut out, whole)
+                at += HELD_PAIR
+                continue
+            }
+        }
+        let c = std.text.decode_char(s, at)
+        push_escaped(mut out, c.c)
+        at += c.len
+    }
+    out.push("\"")
+    out
+}
+
+/// A value's JSON as it came, each held half an escape again and each held character itself: what may
+/// go back to where it came from.
+pub fn written(n: std.json.DocNode) -> str {
+    let text = std.text.from_utf8_lossy(n.raw_bytes())
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        // Every held half begins with this byte.
+        if text.byte(at) != 0xF4 {
+            at += 1
+            continue
+        }
+        if joined_at(text, at) is .Some(whole) {
+            out.push(text[from..at])
+            std.text.push_scalar(mut out, whole)
+            at += HELD_PAIR
+            from = at
+            continue
+        }
+        let c = std.text.decode_char(text, at)
+        if is_held(c.c) {
+            out.push(text[from..at])
+            push_escaped(mut out, c.c)
+            from = at + c.len
+        }
+        at += c.len
+    }
+    if from == 0 { return move text }
+    out.push(text[from..])
+    out
+}
+
+/// One character as it stands inside a JSON string.
+priv fn push_escaped(mut out: str, c: u32) {
+    if is_held(c) {
+        out.push("\\u")
+        for shift in [12u32, 8, 4, 0] {
+            let d = c - HELD >> shift & 15
+            std.text.push_scalar(mut out, if d < 10 { d + 48 } else { d + 87 })
+        }
+    } else if c < 32 || c == 34 || c == 92 {
+        let one = ""
+        std.text.push_scalar(mut one, c)
+        let quoted = std.json.encode(one)
+        out.push(quoted[1..quoted.len() - 1])
+    } else { std.text.push_scalar(mut out, c) }
+}
+
+/// Why Dart's `jsonDecode` refuses a text, in its `FormatException`'s words, or nothing when it
+/// reads it. The checks and their order are those of the SDK's parser, `_ChunkedJsonParser`.
+pub fn fault(b: [u8]) -> Option<str> {
+    // For each open list or object, what was awaited where it began: no recursion, so no depth is too deep.
+    let open: Vec<Next> = []
+    let next: Next = .Value
+    let at: u64 = 0
+    while at < b.len() {
+        let c = b[at]
+        if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
+            at += 1
+            continue
+        }
+        if c == '"' {
+            if !takes_value(next) && !(next is .FirstKey | .Key) { return .Some(UNEXPECTED) }
+            match string_end(b, at + 1) {
+                .To(end) => at = end,
+                .Bad(why) => return .Some(why.clone()),
+            }
+            next = after(next)
+        } else if c == '[' || c == '{' {
+            if !takes_value(next) { return .Some(UNEXPECTED) }
+            open.push(next)
+            next = if c == '[' { .FirstItem } else { .FirstKey }
+            at += 1
+        } else if c == ']' || c == '}' {
+            let closes = if c == ']' { next is .FirstItem | .AfterItem } else { next is .FirstKey | .AfterMember }
+            if !closes { return .Some(UNEXPECTED) }
+            next = after(open[open.len() - 1])
+            open.truncate(open.len() - 1)
+            at += 1
+        } else if c == ':' {
+            if next != .Colon { return .Some(UNEXPECTED) }
+            next = .Member
+            at += 1
+        } else if c == ',' {
+            if next == .AfterItem { next = .Item } else if next == .AfterMember { next = .Key } else { return .Some(UNEXPECTED) }
+            at += 1
+        } else {
+            if !takes_value(next) { return .Some(UNEXPECTED) }
+            let end = if c == 'n' { word_end(b, at, b"null") } else if c == 't' { word_end(b, at, b"true") } else if c == 'f' { word_end(b, at, b"false") } else { number_end(b, at) }
+            match end {
+                .To(end) => at = end,
+                .Bad(why) => return .Some(why.clone()),
+            }
+            next = after(next)
+        }
+    }
+    if next == .End { .None } else { .Some(ENDED) }
+}
+
+/// From right after the opening quote to right after the closing one.
+priv fn string_end(b: [u8], from: u64) -> Scan {
+    let at = from
+    // The SDK names a control character only before the string's first escape.
+    let escaped = false
+    while at < b.len() {
+        let c = b[at]
+        at += 1
+        if c == '"' { return .To(at) }
+        if c < ' ' { return .Bad(if escaped { UNEXPECTED } else { CONTROL }) }
+        if c != '\\' { continue }
+        escaped = true
+        if at == b.len() { break }
+        let e = b[at]
+        at += 1
+        if e == 'u' {
+            for _ in 0..4 {
+                if at == b.len() { return .Bad(OPEN) }
+                if !is_hex(b[at]) { return .Bad("Invalid unicode escape") }
+                at += 1
+            }
+        } else if e < ' ' {
+            return .Bad(CONTROL)
+        } else if !(e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't') {
+            return .Bad("Unrecognized string escape")
+        }
+    }
+    .Bad(OPEN)
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_hex(c: u8) -> bool { is_digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+/// Past `null`, `true` or `false`. A text that ends inside the word has ended too early.
+priv fn word_end(b: [u8], from: u64, word: [u8]) -> Scan {
+    for i in 0..word.len() {
+        if from + i == b.len() { return .Bad(ENDED) }
+        if b[from + i] != word[i] { return .Bad(UNEXPECTED) }
+    }
+    .To(from + word.len())
+}
+
+/// Past a number; anything that starts none is read as one by the SDK too.
+priv fn number_end(b: [u8], from: u64) -> Scan {
+    let at = from
+    let signed = b[at] == '-'
+    if signed {
+        at += 1
+        if at == b.len() { return .Bad(CUT) }
+    }
+    if !is_digit(b[at]) { return .Bad(if signed { DIGIT } else { UNEXPECTED }) }
+    if b[at] == '0' {
+        at += 1
+        if at < b.len() && is_digit(b[at]) { return .Bad(UNEXPECTED) }
+    } else { at = digits_end(b, at) }
+    if at < b.len() && b[at] == '.' {
+        at += 1
+        if at == b.len() { return .Bad(CUT) }
+        if !is_digit(b[at]) { return .Bad(UNEXPECTED) }
+        at = digits_end(b, at)
+    }
+    if at < b.len() && (b[at] == 'e' || b[at] == 'E') {
+        at += 1
+        if at < b.len() && (b[at] == '+' || b[at] == '-') { at += 1 }
+        if at == b.len() { return .Bad(CUT) }
+        if !is_digit(b[at]) { return .Bad(DIGIT) }
+        at = digits_end(b, at)
+    }
+    .To(at)
+}
+
+priv fn digits_end(b: [u8], from: u64) -> u64 {
+    let at = from
+    while at < b.len() && is_digit(b[at]) { at += 1 }
+    at
+}
+
+/// An object's members as a Dart map keeps them: each key once, where it first stood, with the
+/// last value given to it.
+pub struct Members {
+    pub keys: Vec<str>
+    priv last: Vec<u64>
+    priv values: Vec<std.json.DocNode>
+}
+
+pub fn Members.of(n: std.json.DocNode) -> Members {
+    let keys: Vec<str> = []
+    let last: Vec<u64> = []
+    let values: Vec<std.json.DocNode> = []
+    let slots: Map<str, u64> = []
+    let it = n.fields()
+    while it.next(n) is .Some(f) {
+        let key = f.key_str()
+        if slots.get_cloned(key) is .Some(slot) { last[slot] = values.len() } else {
+            slots.insert(key.clone(), keys.len())
+            keys.push(move key)
+            last.push(values.len())
+        }
+        values.push(f.value)
+    }
+    Members { keys: move keys, last: move last, values: move values }
+}
+
+/// The value of the key at `i`.
+pub fn Members.value(m: Members, i: u64) -> std.json.DocNode { m.values[m.last[i]] }
+
+/// How many UTF-16 units a character has; a held half is one.
+priv fn width(c: u32) -> u64 { if c > 0xFFFF && !is_held(c) { 2 } else { 1 } }
+
+/// How many UTF-16 units a text has: what Dart calls its length.
+pub fn units(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += width(c) }
+    n
+}
+
+/// A text in its UTF-16 units, as Dart splits it: a character beyond them in its two halves.
+pub fn split_units(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in s.chars() {
+        let one = ""
+        if width(c) == 1 { std.text.push_scalar(mut one, c) } else {
+            std.text.push_scalar(mut one, first_half(c))
+            out.push(move one)
+            one = ""
+            std.text.push_scalar(mut one, HELD + 0xDC00 + (c & 0x3FF))
+        }
+        out.push(move one)
+    }
+    out
+}
+
+/// The first `most` UTF-16 units of a text; a character cut in two leaves its first half.
+pub fn first_units(s: str, most: u64) -> str {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && n < most {
+        let c = std.text.decode_char(s, at)
+        if n + width(c.c) > most { return "${s[..at]}${split_units(s[at..at + c.len])[0]}" }
+        n += width(c.c)
+        at += c.len
+    }
+    s[..at].clone()
+}
+
+/// A text without its first UTF-16 unit.
+pub fn after_unit(s: str) -> str {
+    if s.is_empty() { return "" }
+    let c = std.text.decode_char(s, 0)
+    if width(c.c) == 1 { return s[c.len..].clone() }
+    "${split_units(s[..c.len])[1]}${s[c.len..]}"
+}
+
+/// The first UTF-16 unit of a character, or the half it holds.
+pub fn first_unit(c: u32) -> u32 { if c < 0x10000 { c } else if is_held(c) { c - HELD } else { first_half(c) - HELD } }
+
+/// The first half of a character beyond one unit, held.
+priv fn first_half(c: u32) -> u32 { HELD + 0xD800 + (c - 0x10000 >> 10) }
+
+/// A text that takes no more than `room` UTF-16 units and remembers that there was more.
+priv struct Shown { text: str, room: u64, cut: bool = false }
+
+priv fn Shown.put(mut o: Shown, c: u32) {
+    if o.cut { return }
+    let wide = width(c)
+    if o.room >= wide {
+        std.text.push_scalar(mut o.text, c)
+        o.room -= wide
+    } else {
+        // Dart cuts between the two halves and keeps the first.
+        if o.room == 1 { std.text.push_scalar(mut o.text, first_half(c)) }
+        o.cut = true
+    }
+}
+
+priv fn Shown.put_text(mut o: Shown, s: str) {
+    for c in s.chars() { if !o.cut { o.put(c) } }
+}
+
+/// A value as Dart's `jsonEncode` writes it, cut after `room` UTF-16 units with `…`.
+pub fn shown(n: std.json.DocNode, room: u64) -> str {
+    let o = Shown { text: "", room }
+    put_value(mut o, n)
+    if o.cut { o.text.push("…") }
+    o.text
+}
+
+/// No deeper than the room there is: every level writes something before it goes on.
+priv fn put_value(mut o: Shown, n: std.json.DocNode) {
+    if o.cut { return }
+    match n.kind() {
+        .Null => o.put_text("null"),
+        .Bool => o.put_text(if n.as_bool() ?? false { "true" } else { "false" }),
+        .Number => o.put_text(number(std.text.from_utf8_lossy(n.raw_bytes()))),
+        .Str => put_string(mut o, n.as_str() ?? ""),
+        .Array => {
+            o.put('[')
+            let it = n.elems()
+            let first = true
+            while !o.cut && it.next(n) is .Some(item) {
+                if !first { o.put(',') }
+                first = false
+                put_value(mut o, item)
+            }
+            o.put(']')
+        },
+        .Object => {
+            o.put('{')
+            let seen: Vec<str> = []
+            let it = n.fields()
+            while !o.cut && it.next(n) is .Some(f) {
+                let key = f.key_str()
+                if seen.contains(key) { continue }
+                if !seen.is_empty() { o.put(',') }
+                put_string(mut o, key)
+                o.put(':')
+                if n.get(key) is .Some(value) { put_value(mut o, value) }
+                seen.push(move key)
+            }
+            o.put('}')
+        },
+    }
+}
+
+/// Character by character: a string may be far longer than the room.
+priv fn put_string(mut o: Shown, s: str) {
+    o.put('"')
+    let at: u64 = 0
+    while at < s.len() && !o.cut {
+        let c = std.text.decode_char(s, at)
+        // Dart writes a whole character as it is, and may cut between its halves.
+        if joined_at(s, at) is .Some(whole) {
+            if is_held(whole) { o.put_text(s[at..at + HELD_PAIR]) } else { o.put(whole) }
+            at += HELD_PAIR
+            continue
+        }
+        let escaped = ""
+        push_escaped(mut escaped, c.c)
+        o.put_text(escaped)
+        at += c.len
+    }
+    if o.cut { return }
+    o.put('"')
+}
+
+/// A number as Dart reads it: a whole one in 64 bits exactly, anything else as a double.
+@derive(Copy, Eq, Show)
+pub enum Number { Whole { n: i64 }, Real { x: f64 } }
+
+pub fn number_of(n: std.json.DocNode) -> Option<Number> {
+    if !n.is_number() { return .None }
+    let text = std.text.from_utf8_lossy(n.raw_bytes())
+    if (try std.num.parse_i64(text)).ok() is .Some(whole) { return .Some(.Whole { n: whole }) }
+    .Some(.Real { x: std.num.parse_f64(text) ?? 0.0 })
+}
+
+/// Its value as a double: what Dart compares numbers by.
+pub fn Number.value(number: Number) -> f64 {
+    match number {
+        .Whole { n } => n.to_f64(),
+        .Real { x } => x,
+    }
+}
+
+/// Two numbers added as Dart adds them: whole ones stay whole, and wrap beyond 64 bits.
+pub fn Number.plus(a: Number, b: Number) -> Number {
+    if a is .Whole { n } { if b is .Whole { n: other } { return .Whole { n: n.wrapping_add(other) } } }
+    .Real { x: a.value() + b.value() }
+}
+
+/// One number less another, in the same way.
+pub fn Number.minus(a: Number, b: Number) -> Number {
+    if a is .Whole { n } { if b is .Whole { n: other } { return .Whole { n: n.wrapping_sub(other) } } }
+    .Real { x: a.value() - b.value() }
+}
+
+/// The number in Dart's words, as `number` has them.
+pub fn Number.shown(number: Number) -> str {
+    match number {
+        .Whole { n } => "$n",
+        .Real { x } => double(x),
+    }
+}
+
+/// A JSON number as Dart's `num.toString` writes the value it reads: a whole number in 64 bits as
+/// it is, anything else as a double, always with a point or an exponent.
+pub fn number(text: str) -> str {
+    if !text.contains(".") && !text.contains("e") && !text.contains("E") {
+        if (try std.num.parse_i64(text)).ok() is .Some(n) { return "$n" }
+    }
+    double(std.num.parse_f64(text) ?? 0.0)
+}
+
+/// Dart writes a double out between 1e-6 and 1e21 and with an exponent beyond, from the same
+/// shortest digits as Blood's.
+priv fn double(x: f64) -> str {
+    let plain = "$x"
+    let negative = plain.starts_with("-")
+    // The Dart app falls over a number beyond a double; this is the word it has for one.
+    if plain.ends_with("inf") { return if negative { "-Infinity" } else { "Infinity" } }
+    let digits = ""
+    // Where the point stands, counted from the first digit kept.
+    let point: i64 = 0
+    let exponent: i64 = 0
+    let seen_point = false
+    let mantissa = plain
+    if (try plain.find("e")).ok() is .Some(e) {
+        exponent = std.num.parse_i64(plain[e + 1..]) ?? 0
+        mantissa = plain[..e]
+    }
+    for c in mantissa.chars() {
+        if c == '.' { seen_point = true } else if c >= '0' && c <= '9' {
+            if digits.is_empty() && c == '0' {
+                if seen_point { point -= 1 }
+            } else {
+                std.text.push_scalar(mut digits, c)
+                if !seen_point { point += 1 }
+            }
+        }
+    }
+    let sign = if negative { "-" } else { "" }
+    let kept = std.text.trim_bytes(digits, { b => b == '0' })
+    if kept.is_empty() { return "${sign}0.0" }
+    let whole = kept.len().to_i64()
+    let power = point + exponent
+    if power > 21 || power < -5 {
+        let e = power - 1
+        let tail = if whole > 1 { ".${kept[1..]}" } else { "" }
+        return "$sign${kept[..1]}${tail}e${if e < 0 { "-" } else { "+" }}${if e < 0 { 0 - e } else { e }}"
+    }
+    if power <= 0 { return "${sign}0.${"0".repeat((0 - power).to_u64())}$kept" }
+    if power >= whole { return "$sign$kept${"0".repeat((power - whole).to_u64())}.0" }
+    "$sign${kept[..power.to_u64()]}.${kept[power.to_u64()..]}"
+}
+
+/// An object's JSON with `sets`, each a key and its value's JSON: where the key stands, or after all the others.
+/// The rest is as it came. None, or anything but an object, counts as an empty one.
+pub fn with_members(n: Option<std.json.DocNode>, sets: Vec<(str, str)>) -> str {
+    let had = if n is .Some(object) { Members.of(object) } else { Members { keys: [], last: [], values: [] } }
+    let out = "{"
+    for i in 0..had.keys.len() {
+        if i > 0 { out.push(",") }
+        let new = set_at(sets, had.keys[i])
+        out.push("${encoded(had.keys[i])}:")
+        if new is .Some(at) { out.push(sets[at].1) } else { out.push(written(had.value(i))) }
+    }
+    for i in 0..sets.len() {
+        if had.keys.contains(sets[i].0) || set_at(sets, sets[i].0) != .Some(i) { continue }
+        if out.len() > 1 { out.push(",") }
+        out.push("${encoded(sets[i].0)}:${sets[i].1}")
+    }
+    out.push("}")
+    out
+}
+
+/// A value with the keys of every object in order: two are alike where these are. None for a text that is none, or one too deep.
+pub fn ordered(text: str) -> Option<str> {
+    let doc = read(text) catch { std.json.Bad { .. } => return .None }
+    let out = ""
+    if put_ordered(mut out, doc.root(), 0) { .Some(move out) } else { .None }
+}
+
+priv fn put_ordered(mut out: str, n: std.json.DocNode, depth: u64) -> bool {
+    if depth > DEEPEST { return false }
+    if n.is_object() {
+        let its = Members.of(n)
+        let order: Vec<u64> = [i for i in 0..its.keys.len()]
+        order.sort_by({ a, b => its.keys[a].cmp(its.keys[b]) })
+        out.push("{")
+        for i in 0..order.len() {
+            out.push("${if i > 0 { "," } else { "" }}${encoded(its.keys[order[i]])}:")
+            if !put_ordered(mut out, its.value(order[i]), depth + 1) { return false }
+        }
+        out.push("}")
+    } else if n.is_array() {
+        out.push("[")
+        let is_next = false
+        let it = n.elems()
+        while it.next(n) is .Some(each) {
+            if is_next { out.push(",") }
+            is_next = true
+            if !put_ordered(mut out, each, depth + 1) { return false }
+        }
+        out.push("]")
+    } else if n.is_str() { out.push(encoded(n.as_str() ?? "")) } else { out.push(shown(n, std.u64.MAX)) }
+    true
+}
+
+priv fn set_at(sets: Vec<(str, str)>, key: str) -> Option<u64> {
+    for i in 0..sets.len() { if sets[i].0 == key { return .Some(i) } }
+    .None
+}
+
+/// How deep a value `indented` writes may be: each level is a call within another, and indents all in it.
+const DEEPEST: u64 = 1000
+
+/// What chord writes may be longer than the agent's text it comes from by more than a constant factor: an
+/// indentation, a value repeated. Such a text is given up past this many bytes. A line of the agent's, 32 MiB at
+/// most, that is not nested stays below it.
+pub const LONGEST: u64 = 268435456
+
+/// A value as Dart's `JsonEncoder.withIndent("  ")` writes it. None where it holds a number beyond a double,
+/// which Dart refuses to write, is too deep, or takes more than `room` bytes; its depth is known before
+/// anything is written.
+pub fn indented(n: std.json.DocNode, room: u64) -> Option<str> {
+    if is_deeper(n, DEEPEST) { return .None }
+    let o = Shown { text: "", room: std.u64.MAX }
+    if put_indented(mut o, n, 0, room) && o.text.len() <= room { .Some(o.text) } else { .None }
+}
+
+priv fn is_deeper(n: std.json.DocNode, levels: u64) -> bool {
+    if !n.is_array() && !n.is_object() { return false }
+    if n.is_object() {
+        let members = Members.of(n)
+        for i in 0..members.keys.len() { if levels == 0 || is_deeper(members.value(i), levels - 1) { return true } }
+        return false
+    }
+    let it = n.elems()
+    while it.next(n) is .Some(each) { if levels == 0 || is_deeper(each, levels - 1) { return true } }
+    false
+}
+
+/// False once it is given up.
+priv fn put_indented(mut o: Shown, n: std.json.DocNode, depth: u64, room: u64) -> bool {
+    if o.text.len() > room || n.is_number() && !(n.as_f64() ?? std.f64.INFINITY).is_finite() { return false }
+    let count: u64 = 0
+    if n.is_object() {
+        let members = Members.of(n)
+        for i in 0..members.keys.len() {
+            put_line(mut o, if i == 0 { "{" } else { "," }, depth + 1)
+            put_string(mut o, members.keys[i])
+            o.put_text(": ")
+            if !put_indented(mut o, members.value(i), depth + 1, room) { return false }
+        }
+        count = members.keys.len()
+    } else if n.is_array() {
+        let it = n.elems()
+        while it.next(n) is .Some(each) {
+            put_line(mut o, if count == 0 { "[" } else { "," }, depth + 1)
+            if !put_indented(mut o, each, depth + 1, room) { return false }
+            count += 1
+        }
+    } else {
+        put_value(mut o, n)
+        return true
+    }
+    if count == 0 { o.put_text(if n.is_object() { "{}" } else { "[]" }) } else { put_line(mut o, "", depth) }
+    if count > 0 { o.put(if n.is_object() { '}' } else { ']' }) }
+    true
+}
+
+priv fn put_line(mut o: Shown, before: str, depth: u64) {
+    o.put_text(before)
+    o.put('\n')
+    for _ in 0..depth { o.put_text("  ") }
+}
+
+/// A value on one line as Dart's `jsonEncode` writes it, and always JSON: a number beyond a double, which Dart
+/// refuses to write, stays as it came, and so does all of a value deeper than what `indented` writes.
+pub fn whole(n: std.json.DocNode) -> str {
+    if is_deeper(n, DEEPEST) { return written(n) }
+    let o = Shown { text: "", room: std.u64.MAX }
+    put_whole(mut o, n)
+    o.text
+}
+
+priv fn put_whole(mut o: Shown, n: std.json.DocNode) {
+    if n.is_object() {
+        let members = Members.of(n)
+        o.put('{')
+        for i in 0..members.keys.len() {
+            if i > 0 { o.put(',') }
+            put_string(mut o, members.keys[i])
+            o.put(':')
+            put_whole(mut o, members.value(i))
+        }
+        o.put('}')
+    } else if n.is_array() {
+        let first = true
+        o.put('[')
+        let it = n.elems()
+        while it.next(n) is .Some(each) {
+            if !first { o.put(',') }
+            first = false
+            put_whole(mut o, each)
+        }
+        o.put(']')
+    } else if n.is_number() && !(n.as_f64() ?? std.f64.INFINITY).is_finite() { o.put_text(std.text.from_utf8_lossy(n.raw_bytes())) } else { put_value(mut o, n) }
+}
+
+/// A value as Dart prints it in a sentence: like JSON, but texts are bare and blanks follow `:` and `,`. One
+/// deeper than what `indented` writes is `…`.
+pub fn bare(n: std.json.DocNode) -> str {
+    if is_deeper(n, DEEPEST) { return "…" }
+    let out = ""
+    put_bare(mut out, n)
+    out
+}
+
+priv fn put_bare(mut out: str, n: std.json.DocNode) {
+    if n.is_object() {
+        let members = Members.of(n)
+        out.push("{")
+        for i in 0..members.keys.len() {
+            if i > 0 { out.push(", ") }
+            out.push(members.keys[i])
+            out.push(": ")
+            put_bare(mut out, members.value(i))
+        }
+        out.push("}")
+    } else if n.is_array() {
+        let first = true
+        out.push("[")
+        let it = n.elems()
+        while it.next(n) is .Some(each) {
+            if !first { out.push(", ") }
+            first = false
+            put_bare(mut out, each)
+        }
+        out.push("]")
+    } else if n.is_str() { out.push(n.as_str() ?? "") } else { out.push(shown(n, std.u64.MAX)) }
+}
+
+/// Without what Dart's `trimRight` drops at the end.
+pub fn trimmed_end(s: str) -> str {
+    let end = s.len()
+    while end > 0 {
+        let at = s.floor_char_boundary(end - 1)
+        if !is_blank(std.text.decode_char(s, at).c) { break }
+        end = at
+    }
+    s[..end].clone()
+}
+
+/// Without what Dart's `trim` drops at both ends.
+pub fn trimmed(s: str) -> str {
+    let from = s.len()
+    let to: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.decode_char(s, at)
+        if !is_blank(c.c) {
+            from = std.num.min(from, at)
+            to = at + c.len
+        }
+        at += c.len
+    }
+    if from < to { s[from..to].clone() } else { "" }
+}
+
+/// What Dart's `trim` drops.
+pub fn is_blank(c: u32) -> bool {
+    c >= 9 && c <= 13 || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF
+}

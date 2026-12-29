@@ -1,0 +1,105 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   dimcode · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › moves:full-access wait:900 ask:diff say
+
+ ⏺ Write(notes.txt)
+   ⎿  Updated notes.txt with 1 addition and 0 removals
+      1 + notes
+   ⎿  Rejected Write notes.txt
+
+ ⏺ Done.
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ dimcode can start other agents                                                                                       │
+│                                                                                                                      │
+│ With its permission option at full-access, dimcode may start other agent CLIs it finds on your PATH, such as claude, │
+│ codex and cursor, as subagents of its own, with their approvals bypassed and on your own accounts. At                │
+│ workspace-write it asks you first, and once you allow it, the same holds. Nothing those agents do reaches chord's    │
+│ permission box.                                                                                                      │
+│                                                                                                                      │
+│ To turn a CLI off, set externalAgents.<type>.enabled to false in ~/.dimcode/v2/config.json (claude-code, codex,      │
+│ cursor, …), or use /external-agents in dimcode's own TUI. Or keep the permission option at read-only in /config,     │
+│ where dimcode refuses its agent tool.                                                                                │
+│                                                                                                                      │
+│ ❯ 1. Got it, don't show this again                                                                                   │
+│   2. Show it again next time                                                                                         │
+│                                                                                                                      │
+│ Enter to pick · 1–2 · ↑↓ to move · Esc to show it again next time                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                               Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-26 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+7:1-2 #4eba65
+7:3-8 - - bold
+8:3-54 - - dim
+9:6-7 - #1f3b24 dim
+9:7-8 - #1f3b24
+9:8-9 #86e08a #1f3b24
+9:9-10 - #1f3b24
+9:10-15 #e4e4e4 #1f3b24
+9:15-119 - #1f3b24
+10:3-4 - - dim
+10:6-30 #ff6b80
+18:0-120 #b1b9f9
+19:0-1 #b1b9f9
+19:2-32 #b1b9f9 - bold
+19:119-120 #b1b9f9
+20:0-120 #b1b9f9
+21:0-1 #b1b9f9
+21:119-120 #b1b9f9
+22:0-1 #b1b9f9
+22:119-120 #b1b9f9
+23:0-1 #b1b9f9
+23:119-120 #b1b9f9
+24:0-1 #b1b9f9
+24:119-120 #b1b9f9
+25:0-120 #b1b9f9
+26:0-1 #b1b9f9
+26:119-120 #b1b9f9
+27:0-1 #b1b9f9
+27:119-120 #b1b9f9
+28:0-1 #b1b9f9
+28:119-120 #b1b9f9
+29:0-120 #b1b9f9
+30:0-120 #b1b9f9
+31:0-1 #b1b9f9
+31:119-120 #b1b9f9
+32:0-120 #b1b9f9
+33:0-1 #b1b9f9
+33:2-67 - - dim
+33:119-120 #b1b9f9
+34:0-120 #b1b9f9
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

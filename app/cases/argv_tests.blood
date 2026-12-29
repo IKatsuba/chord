@@ -1,0 +1,19 @@
+namespace chord.app.cases
+
+/// The words of each command line, or why it is refused.
+fn argv(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let given: str = std.json.decode(line)?
+        out.push(try {
+            let shown: Vec<str> = []
+            for word in chord.cli.argv_of(.Line { line: move given })? { shown.push(chord.json.encoded(word)) }
+            "[${std.text.join(shown, ",")}]\n"
+        } catch { chord.cli.Unusable { why } => "refused ${chord.json.encoded(why)}\n" })
+    }
+    out
+}
+
+test "a command line cut into words" {
+    provide { std.sys.SystemFs } { check_answers("argv", argv(cases_of("argv")?)?)? }
+}

@@ -1,0 +1,110 @@
+# what chord draws; the first mark of the working line is the lit one
+      Report paths and line numbers, and write what you find to notes/routing.md.
+
+ → to Agent(Review the transcript reducer)
+   ⎿  Review src/session/transcript/reducer.ts for updates it drops.
+
+ → to Agent(Run the tests)
+   ⎿  Run bun test and report what fails.
+
+ → to Agent(Watch the build)
+   ⎿  Watch the build and say when it breaks.
+
+ ⏺ Running 4 agents… (ctrl+o to expand)
+   ├─ Agent(Find the session layer) · 3 tool uses
+   │  ⎿  Write(notes/routing.md) · waiting for permission
+   ├─ Agent(Review the transcript reducer) · 1 tool use · 0s
+   │  ⎿  Failed
+   │     API Error: 529 Overloaded
+   ├─ Agent(Run the tests) · 1 tool use · 0s
+   │  ⎿  Cancelled
+   └─ Agent(Watch the build) · 1 tool use
+      ⎿  Read(package.json)
+
+ ››› Waiting for permission… (1s)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Agent(Find the session layer) asks                                                                                   │
+│ Write notes/routing.md                                                                                               │
+│                                                                                                                      │
+│ Do you want to proceed?                                                                                              │
+│ ❯ 1. Allow                                                                                                           │
+│   2. Deny                                                                                                            │
+│                                                                                                                      │
+│ Esc to reject                                                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                  Fake Large with a 1M context window · medium effort
+    background  ● main's agent asking · main's agent running
+--- styles
+0:6-81 - - dim
+2:3-5 - - dim
+2:6-42 - - bold
+3:3-68 - - dim
+5:3-5 - - dim
+5:6-26 - - bold
+6:3-41 - - dim
+8:3-5 - - dim
+8:6-28 - - bold
+9:3-45 - - dim
+11:1-2 #47e7a5
+11:21-39 - - dim
+12:3-5 - - dim
+12:6-11 - - bold
+12:36-49 - - dim
+13:3-4 p244
+13:6-7 - - dim
+13:9-14 - - bold
+13:33-57 - - dim
+14:3-5 - - dim
+14:6-11 - - bold
+14:43-60 - - dim
+15:3-4 p244
+15:6-7 - - dim
+15:9-15 #ff6b80
+16:3-4 p244
+16:9-34 #ff6b80
+17:3-5 - - dim
+17:6-11 - - bold
+17:27-44 - - dim
+18:3-4 p244
+18:6-18 - - dim
+19:3-5 - - dim
+19:6-11 - - bold
+19:29-41 - - dim
+20:6-7 - - dim
+20:9-13 - - bold
+22:1-2 #d2ffe4
+22:2-4 #0a7470
+22:5-28 #47e7a5
+22:29-33 - - dim
+24:0-120 #b1b9f9
+25:0-1 #b1b9f9
+25:2-7 #47e7a5 - bold
+25:7-36 #47e7a5
+25:119-120 #b1b9f9
+26:0-1 #b1b9f9
+26:2-24 #b1b9f9 - bold
+26:119-120 #b1b9f9
+27:0-120 #b1b9f9
+28:0-1 #b1b9f9
+28:119-120 #b1b9f9
+29:0-120 #b1b9f9
+30:0-1 #b1b9f9
+30:119-120 #b1b9f9
+31:0-120 #b1b9f9
+32:0-1 #b1b9f9
+32:2-15 - - dim
+32:119-120 #b1b9f9
+33:0-120 #b1b9f9
+35:0-120 p244
+36:0-1 p244
+36:119-120 p244
+37:0-120 p244
+38:2-118 - - dim
+39:4-14 - - dim
+39:16-37 #ffc107
+39:38-60 - - dim

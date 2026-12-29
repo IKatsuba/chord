@@ -1,0 +1,34 @@
+namespace chord.ui
+
+test "queue: a repeated prompt in one read is sent twice even though history keeps it once" {
+    for (width, height) in [(120u64, 40u64), (80, 24)] {
+        let h = hand(width, height)
+        h.reads("hold\rsame\rsame\rlive")
+        assert h.prompts() == ["hold"] && h.w.history.prompts == ["hold", "same"]
+        for id in [2u64, 3] {
+            h.ends(id)
+            h.pass(1000)
+            assert h.prompts() == ["same"] && h.draft() == "live"
+        }
+        h.ends(4)
+        h.pass(6000)
+        assert h.prompts().is_empty() && h.draft() == "live"
+    }
+}
+
+test "queue: a late cancellation sends only the replacement typed after clearing the returned draft" {
+    let h = hand(80, 24)
+    h.reads("hold\rfirst\rsecond\rlive")
+    assert h.prompts() == ["hold"]
+    h.reads(ESC)
+    assert h.draft() == "first\nsecond\nlive"
+    assert h.sent.len() == 1 && h.sent[0].contains("session/cancel")
+    h.reads("${CTRL_C}fresh\r")
+    assert h.prompts().is_empty()
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    h.pass(1000)
+    assert h.prompts() == ["fresh"]
+    h.ends(3)
+    h.pass(6000)
+    assert h.prompts().is_empty() && h.draft() == ""
+}

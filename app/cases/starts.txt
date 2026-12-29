@@ -1,0 +1,30 @@
+cannot start /root/l/tool: No such file or directory
+ran "mysh 0 /root/w"
+cannot start bare: Exec format error
+cannot start ./sub: Permission denied
+cannot start TOOL: No such file or directory
+cannot start /root/none: No such file or directory
+is /root/a/lost
+cannot start ../shut/tool: No such file or directory
+is /root/e/tool
+is /root/w/tool
+is /root/w/sub/tool
+cannot start é: No such file or directory
+cannot start /root/b/tool: Permission denied
+cannot start /root/f/tool: No such file or directory
+cannot start /root/a/tool/x: No such file or directory
+is /root/h/tool
+is /root/s p/tool
+cannot start /: Permission denied
+cannot start sub/: Permission denied
+cannot start tool: Permission denied
+cannot start sub//tool: No such file or directory
+cannot start /root/c/tool: Permission denied
+is /root/g/tool
+cannot start ./: Permission denied
+cannot start .: No such file or directory
+cannot start ~: No such file or directory
+cannot start ..: No such file or directory
+cannot start ./: No such file or directory
+cannot start sub/: No such file or directory
+cannot start ./sub: No such file or directory

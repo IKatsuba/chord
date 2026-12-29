@@ -1,0 +1,4 @@
+* text=auto eol=lf
+**/cases/*.txt -whitespace
+core/serving/server.txt -whitespace
+tool/licences/* -text -whitespace

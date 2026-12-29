@@ -1,0 +1,84 @@
+namespace chord.cases
+
+/// What each case's subagents say, alone and in a group.
+fn agent_words(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        let t = chord.transcript.Transcript.new()
+        if root.get("actions") is .Some(actions) {
+            let it = actions.elems()
+            while it.next(actions) is .Some(each) { act(mut t, each) }
+        }
+        let states: Vec<chord.transcript.AgentState> = []
+        for each in t.entries { if each.body is .Subagent { agent } { states.push(agent.view().state) } }
+        let (text, tone) = chord.words.group_header(states)
+        out.push("  ${tone_name(tone)} $text\n")
+        say_agents(t, root, mut out)
+    }
+    chord.json.plain(out)
+}
+
+priv fn say_agents(t: chord.transcript.Transcript, given: std.json.DocNode, mut out: str) {
+    for each in t.entries {
+        let .Subagent { agent } = each.body else { continue }
+        let a = agent.view()
+        out.push("  ${a.id} ${tone_name(chord.words.agent_tone(a.state))} ${work_line(chord.words.WorkLine { headline: chord.words.of_agent(a) })}\n")
+        let asked: Vec<str> = []
+        if given.get("asked") is .Some(all) {
+            let it = all.elems()
+            while it.next(all) is .Some(one) { if word(one, "under") == a.id { asked.push(word(one, "call")) } }
+        }
+        match chord.words.agent_fold(a, asked) {
+            .Work { lines, more } => {
+                for line in lines { out.push("   work ${work_line(line)}\n") }
+                out.push("   more $more\n")
+            },
+            .Starting => out.push("   starting\n"),
+            .Ended { text, has_failed } => out.push("   ended $has_failed $text\n"),
+        }
+        match chord.words.agent_below(a, asked) {
+            .Call { line } => out.push("   below ${work_line(line)}\n"),
+            .Starting => out.push("   below starting\n"),
+            .Ended { ending } => out.push("   below ended ${ending.has_failed} ${ending.word}\n"),
+        }
+        if given.get("widths") is .Some(widths) {
+            let it = widths.elems()
+            while it.next(widths) is .Some(one) {
+                let width = one.as_u64() ?? 0
+                for row in chord.words.group_row(a, width, { s => cellkit.width.cells(s) }) {
+                    out.push("   $width")
+                    for p in row {
+                        let ink = match p.ink { .Bold => "bold", .Dim => "dim", .Plain => "plain" }
+                        out.push(" ${if p.is_count { "+" } else { "" }}$ink ${chord.json.encoded(p.text)}")
+                    }
+                    out.push("\n")
+                }
+            }
+        }
+        say_agents(a.work, given, mut out)
+    }
+}
+
+priv fn tone_name(tone: chord.words.Tone) -> str {
+    match tone {
+        .Pending => "pending",
+        .Running => "running",
+        .Done => "done",
+        .Failed => "failed",
+    }
+}
+
+priv fn work_line(line: chord.words.WorkLine) -> str {
+    let h = line.headline.clone()
+    let arg = if h.arg is .Some(arg) { chord.json.encoded(arg) } else { "null" }
+    "${chord.json.encoded(h.name)} ${chord.json.encoded(h.tag)} $arg${if line.has_failed { " failed" } else { "" }}${if line.is_waiting { " waiting" } else { "" }}${if line.is_reviewing { " reviewing" } else { "" }}"
+}
+
+test "what is said of agents and tasks" {
+    provide { std.sys.SystemFs } { check_answers("agentwords", agent_words(cases_of("agentwords")?)?)? }
+}

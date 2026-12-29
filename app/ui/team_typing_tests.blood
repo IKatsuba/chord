@@ -1,0 +1,136 @@
+/// `/team` as it is typed in the window: where it is said, the names it offers, and what runs. The files are told by the test, and every agent is in
+/// the process. docs/design/CHD-696.md, 9 and 11.
+namespace chord.ui
+
+
+/// The folders are read, with these teams in them; how often they were asked for.
+fn Hand.reads_teams(mut h: Hand, teams: Vec<str>) -> u64 {
+    let found: Vec<chord.teams.Found> = []
+    for name in teams {
+        let its = chord.app.found(name.replace("!", ""), chord.app.team_of(["tester"]))
+        if name.ends_with("!") { its.held = .Broken { why: "no body" } }
+        found.push(move its)
+    }
+    let ids = h.asked_teams()
+    for id in ids { let _ = h.hears([.SawTeams { id, found: .Some(found.clone()) }]) }
+    ids.len()
+}
+
+/// The readings of the folders that are asked for, each once.
+fn Hand.asked_teams(mut h: Hand) -> Vec<u64> {
+    let ids = [id for each in h.w.app.records if each is .LookAtTeams { id, .. }]
+    h.w.app.records.retain { each => !(each is .LookAtTeams { .. }) }
+    ids
+}
+
+priv fn Hand.teams_offered(h: Hand) -> Vec<str> { if h.w.is_completing() { [h.w.offered[each.index].name.clone() for each in h.w.offers.found] } else { [] } }
+
+test "team: what cannot be read is said in main's transcript wherever it was typed, and the note that it talks to main comes once" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = crew(["ann"], cols, rows)?
+        h.reads("/team new\r")
+        assert h.says("› /team new ⎿ /team new takes a few words about the work the team does") && !h.shows("talks to main") && h.draft() == ""
+        h.goes_to(2)
+        h.reads("/team fly away\r")
+        assert h.shows("/team talks to main") && !h.shows("› /team fly")
+        h.reads("x")
+        assert !h.shows("talks to main")
+        h.reads("\u{7f}/team stop\r")
+        assert !h.shows("talks to main")
+        h.goes_to(1)
+        assert h.says("› /team fly away ⎿ /team has no fly; it takes list, new, show, run or stop") && h.says("⎿ Which run? The list under the prompt names them")
+        assert h.w.history.prompts == ["/team new", "/team fly away", "/team stop"]
+    }
+}
+
+test "team: /team new is a prompt for main that is drawn as typed, queued while a turn runs, and gone without a word where main takes none" {
+    let h = crew(["ann"])?
+    h.goes_to(2)
+    h.reads("a draft")
+    h.goes_to(1)
+    h.reads("/team new two\\\r")
+    h.reads("words\r")
+    assert h.shows("› /team new two") && h.draft() == ""
+    let sent = h.prompts()
+    assert sent.len() == 1 && sent[0].starts_with("The person asks for a team of agents through /team new: ") && sent[0].ends_with("\n\ntwo\nwords")
+    h.goes_to(2)
+    assert h.draft() == "a draft"
+    h.reads("\u{15}/team new more\r")
+    assert h.w.app.sessions[0].queue.len() == 1 && h.w.app.sessions[0].queue[0].prompt.text == "/team new more" && h.w.key == 2
+    let early = opening(80, 24)
+    early.reads("/team new more\r")
+    assert early.draft() == "" && early.w.app.sessions[0].queue.is_empty() && !early.shows("/team new")
+    early.reads(UP)
+    assert early.draft() == "/team new more"
+}
+
+test "team: names are offered of the teams that can run and of the open runs, read as the draft comes to one and not at each key" {
+    let h = crew([])?
+    h.reads("/team")
+    assert h.teams_offered() == ["team"] && h.shows("/team  Describe, keep and run teams of agents")
+    h.reads(" run ")
+    assert h.teams_offered().is_empty() && h.reads_teams(["bugfix", "broken!", "docs"]) == 1
+    assert h.teams_offered() == ["bugfix", "docs"] && h.shows("  bugfix") && !h.shows("/bugfix")
+    h.reads("doc")
+    assert h.teams_offered() == ["docs"] && h.reads_teams([]) == 0
+    // Enter does what Tab does, as the job is missing.
+    h.reads("\r")
+    assert h.draft() == "/team run docs " && h.teams_offered().is_empty() && h.w.history.prompts.is_empty()
+    h.reads("\u{7f}")
+    assert h.teams_offered() == ["docs"]
+    h.reads("\t")
+    assert h.draft() == "/team run docs "
+    // Come to anew it is read anew, the old names there until then; only the last reading counts.
+    h.reads("\u{7f}")
+    let first = h.asked_teams()
+    h.reads("\u{15}/team show ")
+    assert h.teams_offered() == ["bugfix", "docs"]
+    let last = h.asked_teams()
+    assert first.len() == 2 && last.len() == 1
+    for (id, name) in [(last[0], "new"), (first[1], "old")] { let _ = h.hears([.SawTeams { id, found: .Some([chord.app.found(name, chord.app.team_of([]))]) }]) }
+    assert h.teams_offered() == ["new"]
+    // A folder that cannot be read leaves them and says nothing.
+    h.reads("\u{15}/team show ")
+    let _ = h.hears([.SawTeams { id: h.asked_teams()[0], found: .None, unread: .{ folder: "/x", why: "Permission denied" } }])
+    assert h.teams_offered() == ["new"] && !h.shows("cannot be read")
+    // In a command for the shell they are no names.
+    h.reads("\u{15}!/team show ")
+    assert h.teams_offered().is_empty() && h.asked_teams().is_empty()
+}
+
+test "team: a run begins from the window without coming to the front, its row in main's transcript, and stops by its name" {
+    let h = crew(["ann"])?
+    h.goes_to(2)
+    h.reads("/team run docs Fix it\r")
+    // The first reading was for the name as it was typed.
+    assert h.reads_teams(["docs"]) == 2 && h.w.key == 2 && h.w.app.teams.len() == 1
+    h.goes_to(1)
+    assert h.shows("› /team run docs Fix it") && h.says("⏺ Team(docs) · codex ⎿ Fix it")
+    h.reads("/team stop ")
+    let _ = h.reads_teams(["docs"])
+    assert h.teams_offered() == ["docs"]
+    h.reads("\r")
+    assert h.w.app.teams.is_empty() && h.says("› /team stop docs ⎿ Stopped docs: its lead is closed · /resume lists it") && h.w.history.prompts == ["/team run docs Fix it", "/team stop docs"]
+    h.reads("/team stop  bugfix   2\r")
+    assert h.says("⎿ No run named bugfix 2 is open · the list under the prompt names them")
+}
+
+test "team: what the files refuse and a folder that cannot be read are said under the command, and nothing starts" {
+    let h = crew([], 120, 40)?
+    h.reads("/team run gone x\r")
+    let _ = h.reads_teams(["bad!"])
+    assert h.says("› /team run gone x ⎿ No team named gone · /team lists them")
+    h.reads("/team show bad\r")
+    let _ = h.reads_teams(["bad!"])
+    assert h.says("bad.md is not a team chord can run: no body")
+    for command in ["/team", "/team show docs", "/team run docs x"] {
+        h.reads("$command\r")
+        for id in h.asked_teams() { let _ = h.hears([.SawTeams { id, found: .None, unread: .{ folder: chord.teams.project_folder("/w"), why: "Permission denied" } }]) }
+        assert h.says("› $command ⎿ .chord/teams cannot be read (Permission denied)")
+    }
+    assert h.w.app.teams.is_empty() && h.started == 1
+    // What was asked in a session that is gone is dropped.
+    h.reads("/team run docs x\r")
+    h.reads("/clear\r")
+    assert h.reads_teams(["docs"]) == 2 && h.w.app.teams.is_empty() && !h.shows("/team run")
+}

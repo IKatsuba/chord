@@ -1,0 +1,38 @@
+case 1
+ report
+  session ""
+  record idle null "" ""
+ up
+ opens
+ opens
+ up
+ up
+ asked
+  note osc777 "chord" "two needs your permission: read"
+  record blocked permission "" "two needs your permission: read"
+ asked
+  note osc777 "chord" "one needs your permission: write"
+  record blocked permission "" "one needs your permission: write"
+ gone
+ settled
+  record blocked permission "" "two needs your permission: read"
+ settled
+  record error null "" "main exited"
+ key
+case 2
+ report
+  session ""
+  record idle null "" ""
+ up
+ prompted
+  record working null "" ""
+ sent
+ report
+  record working null "test" ""
+ lend
+ leave
+ ended
+ asked
+ kept
+ back
+ report

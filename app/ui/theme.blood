@@ -1,0 +1,165 @@
+/// `/theme` in the window: the themes listed in a frame over the transcript, the window drawn meanwhile in the one that is lit, as
+/// ThemePicker of the Dart app. docs/design/CHD-690.md, part A.
+namespace chord.ui
+
+/// What told whether the terminal's ground is light.
+@derive(Copy, Eq, Show)
+enum Teller { Terminal, Variable, Nobody }
+
+@derive(Copy)
+struct Ground { is_light: bool = false, told_by: Teller = .Nobody }
+
+/// The open list. What is lit and what the window is drawn in part where the list was out of sight: it begins anew at the theme in use,
+/// and the window goes on in the other. A fault of the Dart app copied.
+struct Themes { shown: str, list: Option<cellkit.Choices> = .None }
+
+/// The seven rows of the frame that are no theme: its edge, a title, a line under it, a hint and the blank rows between.
+priv const FRAME: u64 = 7
+/// The rows of the sample and the blank one above it, where none of them wraps.
+priv const SAMPLE: u64 = 4
+
+priv fn theme_label(theme: str) -> str {
+    match theme {
+        "auto" => "Auto",
+        "dark" => "Dark",
+        "light" => "Light",
+        "dark-daltonized" => "Dark, colour-blind friendly",
+        "light-daltonized" => "Light, colour-blind friendly",
+        "dark-ansi" => "Dark, the terminal's 16 colours",
+        _ => "Light, the terminal's 16 colours",
+    }
+}
+
+/// `auto` says what it comes to here, and who told.
+priv fn Ground.label(g: Ground, theme: str) -> str {
+    if theme != "auto" { return theme_label(theme) }
+    let tone = if g.is_light { "light" } else { "dark" }
+    match g.told_by { .Terminal => "Auto ($tone, from the terminal)", .Variable => "Auto ($tone, from COLORFGBG)", .Nobody => "Auto (dark: the terminal did not say)" }
+}
+
+/// The theme that a setting comes to on this ground.
+fn Ground.theme(g: Ground, setting: str) -> str { if setting != "auto" { setting.clone() } else if g.is_light { "light" } else { "dark" } }
+
+/// Opens the list in the theme in use.
+fn Window.open_themes(mut w: Window) { w.themes = .Some(Themes { shown: w.theme.clone() }) }
+
+/// Whether it is there with the keys, which it is too where the window has no row for it. The shortcuts and a request that has the keys go
+/// before it.
+fn Window.has_themes(w: Window) -> bool { w.themes.is_some() && !w.is_help && w.heard_by().is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Draws the window in the theme that is to be seen now.
+fn Window.dress(mut w: Window) {
+    if w.look.is_none() { return }
+    let setting = if w.has_themes() { if w.themes is .Some(t) { t.shown.clone() } else { "" } } else { w.theme.clone() }
+    let theme = w.ground.theme(setting)
+    if theme == w.dressed { return }
+    w.look = .Some(Look.of(theme, w.is_plain))
+    w.dressed = move theme
+    // The request's rows are kept in their colours.
+    w.ask = Ask {}
+}
+
+/// The theme that is seen, as a number that a list goes by.
+fn Window.dress_number(w: Window) -> u64 { theme_place(w.dressed) }
+
+priv fn theme_place(theme: str) -> u64 {
+    for i in 0..chord.settings.THEMES.len() { if chord.settings.THEMES[i] == theme { return i } }
+    0
+}
+
+/// How many themes the list has now.
+fn Window.themes_listed(w: Window) -> u64 {
+    if w.themes is .Some(t) { if t.list.is_some() { return chord.settings.THEMES.len() } }
+    0
+}
+
+/// Lays the list out where it is in sight. Out of sight it forgets which is lit, and also without a row.
+fn Window.fit_themes(mut w: Window) -> Framed {
+    let is_there = w.has_themes()
+    let .Some(was) = std.mem.replace(mut w.themes, .None) else { return Framed {} }
+    let t = was
+    let out = Framed {}
+    if is_there { out = t.framed(w.theme, w.ground, w.is_plain, w.keys.leave, w.look.clone() ?? Look {}, w.cols, w.area.h.to_u64(), std.num.min(w.above, w.rows)) } else { t.list = .None }
+    w.themes = .Some(move t)
+    out
+}
+
+/// What a key does while the list has the keys.
+fn Window.pick_theme(mut w: Window, action: Action, now: chord.session.Now) {
+    let what: cellkit.Choosing = match action {
+        .ChoiceUp => .Up,
+        .ChoiceDown => .Down,
+        .Choose => .Lit,
+        .Pick(n) => .Number(n),
+        .Leave => {
+            w.themes = .None
+            return
+        },
+        _ => return w.act(action, .None, now),
+    }
+    let .Some(was) = w.themes.clone() else { return }
+    let t = was
+    let .Some(list) = t.list else { return }
+    let before = list.lit
+    if list.act(what) is .Some(i) { return w.keep_theme(chord.settings.THEMES[i]) }
+    if list.lit != before { t.shown = chord.settings.THEMES[list.lit].clone() }
+    t.list = .Some(list)
+    w.themes = .Some(move t)
+}
+
+/// Closes the list and keeps a theme: the window has it at once, whatever comes of the file.
+priv fn Window.keep_theme(mut w: Window, theme: str) {
+    w.themes = .None
+    if theme == w.theme { return }
+    w.theme = theme.clone()
+    w.keep("theme", "\"$theme\"", Telling { command: "theme", done: "Theme set to ${theme_label(theme)}", failing: "Could not save the theme to" })
+}
+
+/// Lays it out in a window `cols` wide. What is in it goes by the `room` that the transcript has, but it is cut only where the `above` rows
+/// over the prompt end, so it covers a request there.
+priv fn Themes.framed(mut t: Themes, current: str, ground: Ground, is_plain: bool, leave: str, look: Look, cols: u64, room: u64, above: u64) -> Framed {
+    let inside = cols.saturating_sub(4)
+    let count = chord.settings.THEMES.len()
+    // All of them, or as many as there is room for with the row that counts the others.
+    let listed = if room >= FRAME + count { count } else { room.saturating_sub(FRAME + 1) }
+    let has_sample = room >= FRAME + count + SAMPLE
+    if listed == 0 { t.list = .None } else {
+        let list = t.list ?? cellkit.Choices { lit: theme_place(current) }
+        list.fit(count, listed)
+        t.list = .Some(list)
+    }
+
+    let clip = cellkit.Flow { wrap: .None }
+    let title = cellkit.Rows {}
+    title.text(cellkit.Styled.of("Theme", bold(look.permission)), std.num.max(inside, 1))
+    let words = cellkit.Rows {}
+    words.text(cellkit.Styled.of(if is_plain { "NO_COLOR is set, so chord draws no colour." } else { "Choose the colours that read best on this terminal." }, look.dim), inside, .{}, .{}, clip)
+    let sample = cellkit.Rows {}
+    if has_sample { cellkit.diff_rows(mut sample, cellkit.Changes.of(SAMPLE_OLD, SAMPLE_NEW, 3, 3), cellkit.path_language("greet.js"), inside.saturating_sub(1), cellkit.DiffLook { is_kept: true, ..look.diff }) }
+    let says: Vec<str> = []
+    if listed > 0 { for each in ["↑↓ to preview", "Enter to keep"] { says.push(each.clone()) } }
+    if !leave.is_empty() { says.push("${capital(leave)} to go back to ${theme_label(current)}") }
+    let hint = cellkit.Rows {}
+    hint.text(cellkit.Styled.of(std.text.join(says, " · "), look.dim), inside, .{}, .{}, clip)
+
+    let list_y = 2 + title.len() + words.len()
+    let sample_y = if listed > 0 { list_y + listed + 1 } else { list_y }
+    let hint_y = if has_sample { sample_y + sample.len() + 1 } else { sample_y }
+    let out = Framed { width: cols, height: std.num.min(hint_y + hint.len() + 1, above) }
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    let end = out.height.saturating_sub(1)
+    let words_y = 1 + title.len()
+    out.plate(move title, 2, 1, end, inside)
+    out.plate(move words, 2, words_y, end, inside)
+    if t.list is .Some(list) {
+        let labels: Vec<str> = [cellkit.numbered(i, count, "${ground.label(chord.settings.THEMES[i])}${if chord.settings.THEMES[i] == current { " ✔" } else { "" }}") for i in 0..count]
+        out.plate(list.rows(inside, labels, .{ lit: look.permission, dim: look.dim, has_numbers: true, cut: .Clip }), 2, list_y, end, inside)
+    }
+    if has_sample { out.plate(move sample, 3, sample_y, end, inside.saturating_sub(1)) }
+    out.plate(move hint, 2, hint_y, end, inside)
+    out
+}
+
+/// What the sample shows as changed.
+priv const SAMPLE_OLD: str = "function greet(name) {\n  return \"hello \" + name;\n}\n"
+priv const SAMPLE_NEW: str = "function greet(name) {\n  return `hello, $${name}`;\n}\n"

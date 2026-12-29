@@ -1,0 +1,22 @@
+a read-only folder still permits appending an existing file
+ kept
+ kept
+ "{\"type\":\"renamed\",\"title\":\"old\",\"at\":1,\"pending\":true}\n{\"type\":\"renamed\",\"title\":\"new\",\"at\":1,\"pending\":true}\n"
+no way through the folder above
+ PathAccessException: Exists failed, path = '…/state/chord/records' (OS Error: Permission denied, errno = 13)
+ null
+the record is for reading only
+ PathAccessException: Cannot open file, path = '…/records/r.jsonl' (OS Error: Permission denied, errno = 13)
+ "{}\n"
+a link that leads to itself in place of a folder
+ FileSystemException: Creation failed, path = '…/chord/records' (OS Error: Too many levels of symbolic links, errno = 62)
+ null
+a link to a folder
+ kept
+ "{\"type\":\"renamed\",\"title\":\"a\",\"at\":1,\"pending\":true}\n"
+a folder named as the record
+ FileSystemException: Cannot open file, path = '…/records/r.jsonl' (OS Error: Is a directory, errno = 21)
+ null
+a folder's name is too long
+ FileSystemException: Creation failed, path = '…/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' (OS Error: File name too long, errno = 63)
+ null

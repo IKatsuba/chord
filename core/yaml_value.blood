@@ -1,0 +1,76 @@
+/// A team file's frontmatter read into values, by Blood's own `yaml`. Where it reads otherwise than the Dart app's is in CHD-674 section 13.
+namespace chord.yaml_value
+
+/// What the check of a team tells apart. A number is `zero`, `some`, `NaN`, `Infinity` or `-Infinity`.
+@derive(Eq, Show)
+pub enum Value { Nothing, Truth { is: bool }, Number { is: str }, Text { text: str }, List { items: Vec<Value> }, Map { members: Vec<(str, Value)> } }
+
+/// Why a text is not YAML, and in which of its lines, 0 where nobody knows.
+pub struct Refused { pub why: str, pub line: u64 }
+
+/// A text without anything in it is nothing.
+pub fn read(text: str) -> Value fails { Refused } {
+    // Dart ends the last line of a text; here a block at the end would stay without its line break.
+    let whole = if text.is_empty() || text.ends_with("\n") { text.clone() } else { "$text\n" }
+    // Two halves of a character, each escaped, are none to the Dart app; `yaml` joins them. Written with eight digits it refuses them too.
+    // This asks for such an escape alone: all else is said of the text as it stands.
+    let apart = halves_apart(whole)
+    if apart != whole {
+        let tried = try yaml.parse_with(apart, yaml.Options { allow_duplicate_keys: true, validate_aliases: false })
+        if tried is .Err(e) { if e.kind is .InvalidEscape { fail Refused { why: e.msg.clone(), line: e.line } } }
+    }
+    let doc = yaml.parse_with(whole, yaml.Options { allow_duplicate_keys: false, validate_aliases: true }) catch { yaml.Error { msg, line, .. } => fail Refused { why: msg.clone(), line } }
+    let .Some(root) = doc.root_id() else { return .Nothing }
+    value_of(doc, root, [])?
+}
+
+/// `text` with each `\uD800` to `\uDFFF` as `\U0000D800` to `\U0000DFFF`. Its lines stay where they are.
+priv fn halves_apart(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if i + 3 < text.len() && text.byte(i) == '\\' && text.byte(i + 1) == 'u' && (text.byte(i + 2) == 'd' || text.byte(i + 2) == 'D') && text.byte(i + 3) > '7' {
+            out.push(text[from..i])
+            out.push("\\U0000")
+            from = i + 2
+        }
+    }
+    out.push(text[from..])
+    out
+}
+
+/// `under` are the lists and maps it is in: an alias of one of them would have no end.
+priv fn value_of(doc: yaml.Doc, id: yaml.NodeId, under: Vec<yaml.NodeId>) -> Value fails { Refused } {
+    let kind = doc.kind(id)
+    if kind is .Alias {
+        let .Some(to) = doc.resolve(id) else { fail Refused { why: "undefined alias", line: 0 } }
+        if under.contains(to) { fail Refused { why: "a list or mapping cannot hold itself", line: 0 } }
+        return value_of(doc, to, under)?
+    }
+    let inner = under.clone()
+    inner.push(id)
+    if kind is .Seq {
+        let items: Vec<Value> = []
+        let next = doc.first_child(id)
+        while next is .Some(item) {
+            items.push(value_of(doc, item, inner)?)
+            next = doc.next_child(id, item)
+        }
+        return .List(move items)
+    }
+    if kind is .Map {
+        let members: Vec<(str, Value)> = []
+        let next = doc.first_child(id)
+        while next is .Some(key) {
+            let .Some(held) = doc.next_child(id, key) else { break }
+            members.push((if doc.is_null(key) { "null" } else { doc.as_str(key) ?? "" }, value_of(doc, held, inner)?))
+            next = doc.next_child(id, held)
+        }
+        return .Map(move members)
+    }
+    if doc.is_null(id) { return .Nothing }
+    if doc.as_bool(id) is .Some(is) { return .Truth(is) }
+    if doc.as_f64(id) is .Some(x) { return .Number(if x != x { "NaN" } else if x == std.f64.INFINITY { "Infinity" } else if x == std.f64.NEG_INFINITY { "-Infinity" } else if x == 0.0 { "zero" } else { "some" }) }
+    if doc.as_i64(id) is .Some(n) { return .Number(if n == 0 { "zero" } else { "some" }) }
+    .Text(doc.as_str(id) ?? "")
+}

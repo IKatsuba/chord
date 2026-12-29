@@ -1,0 +1,108 @@
+namespace chord.host
+
+test "a refused change leaves even invalid bytes intact with no temporary sibling" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-refused-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        let path: Vec<str> = ["theme"]
+        for text in ["{", " [0,1]\n", "false", "null", "3", "\"x\""] {
+            let bytes = std.bytes.of_str(text)
+            if text == "{" { bytes.push(255) }
+            std.sys.Fs.write(file, bytes)?
+            for change in [chord.settings.Change.Set { value: "\"light\"" }, .Remove] {
+                assert save_setting(.Some(file.clone()), path, change).is_some()
+                assert std.sys.Fs.read(file)? == bytes
+                assert std.sys.Fs.list(root)?.len() == 1
+            }
+        }
+    }
+}
+
+test "a full disk leaves the unedited bytes and a retry reads the next version" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-retry-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        let path: Vec<str> = ["theme"]
+        let original = "{ \"mouse\":true, \"theme\":\"dark\" }\r\n"
+        std.sys.write_text(file, original)?
+        let why = provide { Failing("add") } { save_setting(.Some(file.clone()), path, .Remove) }
+        assert why.is_some()
+        assert std.sys.Fs.read_text(file)? == original && std.sys.Fs.list(root)?.len() == 1
+        std.sys.write_text(file, r#"{"mouse":false,"theme":"dark"}"#)?
+        assert save_setting(.Some(file.clone()), path, .Remove).is_none()
+        assert std.sys.Fs.read_text(file)? == "{\n  \"mouse\": false\n}\n"
+        assert std.sys.Fs.list(root)?.len() == 1
+    }
+}
+
+test "quit: a failed save between two choices leaves the last theme and reports both before Kept" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-choices-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        let bad = "$root/broken.json"
+        std.sys.write_text(file, "{\"mouse\":false}")?
+        std.sys.write_text(bad, "{")?
+        let link = Link.open()
+        for (id, name, theme) in [(7u64, file.clone(), "light"), (2, bad.clone(), "dark"), (3, file.clone(), "auto")] {
+            link.record(.Save { id, file: .Some(name.clone()), path: ["theme"], change: .Set { value: "\"$theme\"" } })
+        }
+        link.record(.Leave)
+        keep_records(link, root) {}
+        let replies: Vec<FromIo> = []
+        loop { match move link.news.try_recv() { .Ok(batch) => replies.append_cloned(batch), .Err(_) => break } }
+        Link.close(move link)
+        assert replies == [.Saved { id: 7, why: .None }, .Saved { id: 2, why: .Some("it is not valid JSON") }, .Saved { id: 3, why: .None }, .Kept]
+        assert is_of_finder(replies[1..2])
+        assert std.sys.Fs.read_text(file)? == "{\n  \"mouse\": false,\n  \"theme\": \"auto\"\n}\n"
+        assert std.sys.Fs.read_text(bad)? == "{" && std.sys.Fs.list(root)?.len() == 2
+    }
+}
+
+test "notices: replacing a link keeps its target and neighbouring settings intact" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-notice-link-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let settings = "$root/settings.json"
+        let file = chord.notices.file_beside(settings)
+        let original = "{\"dismissed\":[\"old\",\"old\"],\"other\":1}\n"
+        std.sys.write_text(settings, "{}\n")?
+        std.sys.write_text("$root/target", original)?
+        std.sys.Fs.symlink("target", file)?
+        dismiss(file, chord.notices.DIMCODE)?
+        assert std.sys.Fs.read_text("$root/target")? == original
+        assert std.sys.Fs.read_text(settings)? == "{}\n"
+        assert std.sys.Fs.read_text("$root/notices.json")? == "{\n  \"dismissed\": [\n    \"old\",\n    \"dimcode-agents\"\n  ]\n}\n"
+        assert std.sys.Fs.list(root)?.len() == 3
+    }
+}
+
+test "settings choice: saving through linked directories and files keeps outside edits, both links and the mode" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-choice-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let target = "$root/real/preferences"
+        let file = "$root/config/settings.json"
+        std.sys.Fs.create_dir("$root/real")?
+        std.sys.Fs.symlink("real", "$root/config")?
+        std.sys.Fs.symlink("preferences", "$root/real/settings.json")?
+        std.sys.write_text(target, r#"{"theme":"dark"}"#)?
+        let fd = std.os.into_raw(move std.os.open(target, std.os.O_RDONLY, 0)?)
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        std.os.fchmod(fd, 0o600)?
+        std.sys.write_text(target, r#"{"theme":"auto","mouse":false}"#)?
+        assert save_setting(.Some(file.clone()), ["theme"], .Set { value: "\"light\"" }).is_none()
+        let saved = std.sys.Fs.read_text(target)?
+        assert saved.contains("\"mouse\": false") && saved.contains("\"theme\": \"light\"")
+        assert std.sys.Fs.read_link("$root/config")? == "real" && std.sys.Fs.read_link(file)? == "preferences"
+        assert (std.sys.stat_mode(std.os.lstat(target)?).to_u32() & 0o7777) == 0o600
+        assert std.sys.Fs.list("$root/real")?.len() == 2
+    }
+}

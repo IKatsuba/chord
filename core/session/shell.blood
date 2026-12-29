@@ -1,0 +1,36 @@
+// The person's commands: one at a time, beside the agent. What has ended is held for the agent until the person's next prompt.
+namespace chord.session
+
+/// Starts a command where none runs. It is in no turn, and the agent's phase is nothing to it.
+fn Session.run(mut s: Session, command: str, mut out: Vec<Act>) {
+    if s.shell.is_some() || s.phase is .Closing | .Closed { return }
+    s.shells += 1
+    let turn = "shell-${s.shells}"
+    s.transcript.shell_started(turn, command)
+    s.shell = .Some(move turn)
+    out.push(.Run { command: command.clone() })
+}
+
+fn Session.printed(mut s: Session, is_error: bool, text: str) { if s.shell is .Some(turn) { s.transcript.shell_said(turn, is_error, text) } }
+
+fn Session.ran(mut s: Session, code: Option<i32>, is_stopped: bool, error: Option<str>) {
+    let .Some(turn) = std.mem.replace(mut s.shell, .None) else { return }
+    // One from before a session was opened again went with what stood there.
+    if !s.transcript.runs_shell(turn) { return }
+    s.transcript.shell_ended(turn, code, is_stopped, error)
+    s.held.push(move turn)
+}
+
+/// Its output is still taken, and so is its end.
+fn Session.stop_run(s: Session, mut out: Vec<Act>) { if s.shell.is_some() { out.push(.StopRun) } }
+
+/// What is held goes with a prompt that is sent or queued now.
+fn Session.take_held(mut s: Session) -> Vec<str> { std.mem.replace(mut s.held, []) }
+
+/// A prompt that comes back out of the queue brings what it took back, before what is held since.
+fn Session.hold_again(mut s: Session, prompts: Vec<Queued>) {
+    let held: Vec<str> = []
+    for each in prompts { for turn in each.held { held.push(turn.clone()) } }
+    held.append_move(std.mem.replace(mut s.held, []))
+    s.held = move held
+}

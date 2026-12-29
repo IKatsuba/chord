@@ -1,0 +1,87 @@
+namespace cellkit
+
+test "a diff over 256 edit runs keeps the last change and each shared line once at maximum context" {
+    let old = ""
+    let now = ""
+    let expected = ""
+    for i in 0u64..100 {
+        old.push("old$i\r\nsame$i\r\n")
+        now.push("new$i\nsame$i\n")
+        expected.push("old$i\nnew$i\nsame$i\n")
+    }
+    old.push("tail\r")
+    now.push("tail")
+    expected.push("tail")
+    let c = Changes.of(old, now, std.u64.MAX)
+    assert c.count == DiffCount { added: 100, removed: 100 }
+    let r = Rows {}
+    diff_rows(mut r, c, .Plain, 20)
+    assert r.len() == 301 && r.copy == expected
+    let g = terminal.new_grid(20, 1)
+    r.paint(mut g, 300, 0, 0, 20)
+    assert line_of(g, 0).trim_end() == "201   tail"
+}
+
+test "a limit on a gap leaves the same copy across widths even when the gutter cannot fit" {
+    let old = "a\n1\n2\n3\n4\n5\n6\n7\n8\ntail"
+    let now = "漢字👩‍💻\n1\n2\n3\n4\n5\n6\n7\n8\nend"
+    for (most, left, expected) in [(2u64, 2u64, "a\n漢字👩‍💻"), (3, 2, "a\n漢字👩‍💻"), (4, 1, "a\n漢字👩‍💻\ntail")] {
+        let c = Changes.of(old, now, 0, most)
+        assert c.count == DiffCount { added: 2, removed: 2, left }
+        for width in [0u64, 1, 2, 3, 4, 5, 6, 8, 20, 80, 120] {
+            let r = Rows {}
+            diff_rows(mut r, c, .Plain, width)
+            assert r.copy == expected && r.parts.len() == 1
+            if width >= 20 {
+                let g = terminal.new_grid(width, r.len())
+                for y in 0..r.len() { r.paint(mut g, y, 0, y, width) }
+                assert line_of(g, 0).trim_end() == (if most == 4 { " 1 - a" } else { "1 - a" })
+                if most == 4 { assert line_of(g, 2).trim_end() == "   …" } else { assert r.len() == 2 }
+            }
+        }
+    }
+}
+
+test "both tints reach the right inset on every continuation without covering the indent" {
+    let red = tui.Color { raw: terminal.pack_color(terminal.ansi(1)) }
+    let green = tui.Color { raw: terminal.pack_color(terminal.ansi(2)) }
+    let r = Rows {}
+    let c = Changes.of("ab\tcd efgh", "ab\tcd \u{1B}[31m漢👩‍💻\u{1B}[0m")
+    diff_rows(mut r, c, .Plain, 12, DiffLook { indent: 2, inset_right: 2, added_fill: green, removed_fill: red })
+    assert r.copy == "ab\tcd efgh\nab\tcd 漢👩‍💻"
+    assert copy_of(r, 0, Range { from: 0, to: r.copy.len() }, 12) == r.copy
+    let g = terminal.new_grid(14, r.len())
+    let adds = false
+    let removed: u64 = 0
+    for y in 0..r.len() {
+        r.paint(mut g, y, 1, y, 12)
+        let sign = terminal.cell_text(g, 5, y)
+        if sign == "+" { adds = true } else if y == 0 { assert sign == "-" } else { assert sign == " " }
+        if !adds { removed += 1 }
+        let bg = if adds { terminal.ansi(2) } else { terminal.ansi(1) }
+        for x in 0u64..14 { assert (terminal.cell_style(g, x, y).bg == bg) == (x >= 3 && x < 13) }
+    }
+    assert removed > 1 && r.len() > removed + 1 && terminal.verify_invariants(g)
+}
+
+test "kept diff reflows whole graphemes and trailing blanks between the indent and inset" {
+    let text = "é  界 👩‍💻  x  "
+    let change = Changes.of("", text)
+    let look = DiffLook { is_kept: true, indent: 2, inset_right: 2 }
+    let full = Rows {}
+    diff_rows(mut full, change, .Plain, std.u64.MAX, look)
+    assert full.len() == 1 && full.copy == text
+    for (width, height) in [(80u64, 1u64), (11, 5), (8, 1), (9, 11), (12, 4), (120, 1)] {
+        let r = Rows {}
+        diff_rows(mut r, change, .Plain, width, look)
+        assert r.len() == height
+        assert r.copy == text
+        let g = terminal.new_grid(width, height)
+        for y in 0..height { r.paint(mut g, y, 0, y, width) }
+        assert terminal.verify_invariants(g)
+        if width == 11 {
+            assert line_of(g, 3).trim_end() == "       x"
+            assert line_of(g, 4).trim_end() == ""
+        }
+    }
+}

@@ -1,0 +1,75 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭────────────────────────────╮
+│ Theme                      │
+│ Choose the colours that re │
+│                            │
+│   1. Auto (dark: the termi │
+│   2. Dark                  │
+│   3. Light                 │
+│   4. Dark, colour-blind fr │
+│   5. Light, colour-blind f │
+│   6. Dark, the terminal's  │
+│ ❯ 7. Light, the terminal's │
+│                            │
+│  1   function greet(name)  │
+│      {                     │
+│  2 -   return "hello " +   │
+│      name;                 │
+│  2 +   return `hello,      │
+│      ${name}`;             │
+╰────────────────────────────╯
+
+╭────────────────────────────╮
+│ ›                          │
+╰────────────────────────────╯
+  ? for shortcuts   Opus 5.6
+--- styles
+0:0-30 a4
+1:0-1 a4
+1:2-7 a4 - bold
+1:29-30 a4
+2:0-1 a4
+2:2-28 - - dim
+2:29-30 a4
+3:0-30 a4
+4:0-1 a4
+4:29-30 a4
+5:0-1 a4
+5:29-30 a4
+6:0-1 a4
+6:29-30 a4
+7:0-1 a4
+7:29-30 a4
+8:0-1 a4
+8:29-30 a4
+9:0-1 a4
+9:29-30 a4
+10:0-30 a4
+11:0-30 a4
+12:0-1 a4
+12:3-4 - - dim
+12:7-15 a5
+12:16-21 a4
+12:29-30 a4
+13:0-1 a4
+13:29-30 a4
+14:0-1 a4
+14:3-4 - - dim
+14:5-26 a1
+14:29-30 a4
+15:0-1 a4
+15:7-12 a1
+15:29-30 a4
+16:0-1 a4
+16:3-4 - - dim
+16:5-23 a2
+16:29-30 a4
+17:0-1 a4
+17:7-16 a2
+17:29-30 a4
+18:0-30 a4
+20:0-30 p244
+21:0-1 p244
+21:29-30 p244
+22:0-30 p244
+23:2-28 - - dim

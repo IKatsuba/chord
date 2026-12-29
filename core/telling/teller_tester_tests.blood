@@ -1,0 +1,20 @@
+namespace chord.telling
+
+test "notifications: namesakes ask with the same id and the record follows the oldest outstanding request" {
+    for channel in [Channel.Osc9, Channel.Osc777] {
+        let t = Teller { channel, roster: chord.roster.Roster.of("main") }
+        for (run, id) in [("work", "a"), ("work 2", "b")] {
+            assert t.roster.open(run, chord.roster.Child { id: id.clone(), runtime: "fake", team: .Some("work") }).is_some()
+            assert t.roster.open("read", chord.roster.Child { id: "m$id", runtime: "fake", team: .Some("work"), lead: .Some(id.clone()) }).is_some()
+        }
+        for key in 1..=5 { let _ = t.hear(key, .Up, 0) }
+        let title = if channel == .Osc777 { "chord: " } else { "" }
+        let first = "read (work 2) needs your permission: list"
+        let next = "read (work) needs your permission: list"
+        assert told(t.hear(5, asked(1, "list"), 1)) == "[$title$first] permission<|$first>"
+        assert told(t.hear(3, asked(1, "list"), 2)) == "[$title$next]"
+        assert record_of(t.roster.agents, "").message == first
+        let _ = t.hear(5, .Settled { wait: 1 }, 3)
+        assert record_of(t.roster.agents, "").message == next
+    }
+}

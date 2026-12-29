@@ -1,0 +1,242 @@
+/// The tasks: agents that do one job each for another, whose session draws their work and asks for them. docs/design/CHD-694.md, `spawn_task`.
+namespace chord.app
+
+/// One, from its start on, for as long as the session is there that started it. Its own session goes once it is over.
+struct TaskRun {
+    id: str
+    name: str
+    agent: str
+    /// The numbers of the session it works for and of its own, and the launch of its agent.
+    owner: u64
+    number: u64
+    launch: u64 = 0
+    prompt: str
+    model: Option<str> = .None
+    has_effort: bool = false
+    /// Whether its agent has the job, and in which turn.
+    is_sent: bool = false
+    turn: str = ""
+    cost: Option<chord.session.Cost> = .None
+    /// It was told to stop, by whom where somebody did: the first counts.
+    is_stopped: bool = false
+    by: Option<chord.transcript.TaskStop> = .None
+    is_over: bool = false
+}
+
+/// What a task is called: as asked for, else by the first line of its job.
+priv fn task_name(name: Option<str>, prompt: str) -> str {
+    let asked = chord.json.trimmed(name.clone() ?? "")
+    if !asked.is_empty() { return asked }
+    let lines = chord.json.trimmed(prompt).split("\n")
+    let first = chord.json.trimmed(lines[0])
+    if first.is_empty() { "task" } else { first }
+}
+
+priv fn TaskRun.sender(t: TaskRun, note: Option<chord.transcript.Note> = .None) -> chord.transcript.Sender { chord.transcript.Sender { name: t.name.clone(), runtime: .Some(t.agent.clone()), note } }
+
+/// How it stands, as its owner's session hears it.
+priv fn TaskRun.told(t: TaskRun, effort: Option<str> = .None) -> chord.session.OfTask {
+    .Stands { update: chord.transcript.task_update(t.id, .Running, chord.transcript.Task { name: t.name.clone(), agent: t.agent.clone(), model: t.model.clone(), effort: effort.clone() }, .Some(t.prompt.clone())) }
+}
+
+/// The task whose own session this is.
+fn App.task_of(a: App, session: u64) -> Option<u64> {
+    for i in 0..a.tasks.len() { if a.tasks[i].number == session { return .Some(i) } }
+    .None
+}
+
+/// Starts an agent for one job of the agent of the key `parent`: the number of its session. It has a server with no tool but the one that writes to who started
+/// it, and what it asks is asked there. `more` is what was asked for beside the runtime and the job.
+pub fn App.open_task(mut a: App, parent: u64, runtime: str, prompt: str, now: chord.session.Now, move more: Option<chord.serving.Job> = .None) -> u64 fails { NotOpened } {
+    let .Some(at) = a.current(parent) else { fail .NoSource }
+    let spec = a.spec_of(runtime)?
+    let run = TaskRun { id: a.new_uuid(), name: task_name(if more is .Some(job) { job.name.clone() } else { .None }, prompt), agent: runtime.clone(), owner: a.sessions[at].number, number: a.after(a.numbered), prompt: prompt.clone() }
+    if more is .Some(job) {
+        run.model = job.model.clone()
+        run.has_effort = job.effort.is_some()
+        if job.model is .Some(model) { spec.model = .Some(chord.session.Starting { id: model.clone(), from: "asked by spawn_task", is_required: true }) }
+        if job.effort is .Some(effort) { spec.effort = .Some(chord.session.Starting { id: effort.clone(), from: "asked by spawn_task" }) }
+    }
+    spec.beside = .Some(chord.session.Beside { name: run.name.clone(), task: .Some(run.id.clone()) })
+    let owner = run.owner
+    let id = run.id.clone()
+    let begun = run.told()
+    a.records.push(.Beside { session: run.number, first: run.number, is_told: true })
+    a.tasks.push(move run)
+    let _ = a.want(owner, .HearTask { id, told: move begun }, now)
+    a.open_aside(move spec, now, [chord.session.Prompt { text: prompt.clone() }])
+}
+
+/// What has just happened in the task's own session, in order.
+fn App.hear_task(mut a: App, i: u64, said: Vec<chord.session.News>, now: chord.session.Now) {
+    let .Some(k) = a.task_of(a.sessions[i].number) else { return }
+    let its = a.sessions[i].id.clone()
+    for each in said {
+        if a.tasks[k].is_over { return }
+        match each {
+            .Ready => {
+                a.tasks[k].is_sent = true
+                a.tasks[k].launch = a.launches[i]
+                if a.tasks[k].has_effort { if a.sessions[i].offer.efforts() is .Some(on) { a.tell_owner(k, a.tasks[k].told(.Some(on.current.clone())), now) } }
+            },
+            .Failed { why, .. } => a.end_task(k, .Failed, why, now),
+            .Gone { .. } => a.end_task(k, .Disconnected, "${a.tasks[k].agent} exited", now),
+            .Taken { turn } => a.tasks[k].turn = turn.clone(),
+            .Relayed { update, subagent, is_unasked } => {
+                if subagent.is_empty() && update.contains("usage_update") {
+                    let doc = chord.json.read(update) catch { std.json.Bad { .. } => continue }
+                    if chord.session.Cost.of(doc.root()) is .Some(cost) { a.tasks[k].cost = .Some(move cost) }
+                }
+                a.tell_owner(k, .Worked { update: update.clone(), subagent: subagent.clone(), is_unasked }, now)
+            },
+            .NotStarted { why } => if !a.tasks[k].is_sent { a.tell_owner(k, .NotOn { why: "${a.tasks[k].name}: Could not $why" }, now) },
+            .Up { up: .Warned { why } } => a.tell_owner(k, .Warned { why: "${a.tasks[k].name}: $why" }, now),
+            .Up { up: .Followed { params } } => a.tell_owner(k, .Followed { params: params.clone() }, now),
+            .Asked { wait } => for its_own in a.sessions[i].waits.clone() {
+                // Its own session is not one of its subagents. A plan stays with it, neither shown nor answered, and the task runs until it is stopped: a
+                // fault of the Dart app, copied (CHD-807).
+                if its_own.id == wait && !(its_own.of is .Plan { .. }) { a.tell_owner(k, .Asks { wait: chord.session.Wait { from: if its_own.from == its { "" } else { its_own.from.clone() }, ..its_own.clone() } }, now) }
+            },
+            .TurnOver { turn, end, tokens } => if turn == a.tasks[k].turn {
+                match end {
+                    .Failed { failure } => a.end_task(k, .Failed, failure.message, now, tokens.clone()),
+                    .Stopped { reason } => if reason == "cancelled" { a.end_task(k, .Cancelled, "", now, tokens.clone()) } else { a.end_task(k, .Completed, a.sessions[i].transcript.last_word(turn), now, tokens.clone()) },
+                }
+            },
+            _ => {},
+        }
+    }
+    if a.tasks[k].is_over { return }
+    let .Some(at) = a.at(a.tasks[k].owner) else { return }
+    for ask in a.sessions[at].asked_by_task(a.tasks[k].id) { if !a.sessions[i].waits.any({ w => w.id == ask }) { a.tell_owner(k, .AsksNoMore { wait: ask }, now) } }
+}
+
+fn App.tell_owner(mut a: App, k: u64, move told: chord.session.OfTask, now: chord.session.Now) { let _ = a.want(a.tasks[k].owner, .HearTask { id: a.tasks[k].id.clone(), told: move told }, now) }
+
+/// The person's answer to what a task asked.
+fn App.pass_answer(mut a: App, id: str, wait: u64, answer: chord.session.Passed, now: chord.session.Now) {
+    for i in 0..a.tasks.len() {
+        if a.tasks[i].id != id { continue }
+        let _ = a.want(a.tasks[i].number, match answer { .Option { option } => .Answer { wait, option: option.clone() }, .Input { reply } => .AnswerInput { wait, reply: reply.clone() } }, now)
+        return
+    }
+}
+
+/// Stops a task, which then sends no report: it ends with its turn, or at once where its agent has nothing of the job yet. `by` is none where a client closed it.
+fn App.stop_task(mut a: App, k: u64, by: Option<chord.transcript.TaskStop>, now: chord.session.Now) {
+    if a.tasks[k].is_over { return }
+    if !a.tasks[k].is_stopped { a.tasks[k].by = by.clone() }
+    a.tasks[k].is_stopped = true
+    if !a.tasks[k].is_sent { return a.end_task(k, .Cancelled, "", now) }
+    let _ = a.want(a.tasks[k].number, .Interrupt, now)
+}
+
+/// Stops the task `id` that this session gave, by the person's word. Whether one runs there.
+fn App.stop_task_of(mut a: App, owner: u64, id: str, now: chord.session.Now) -> bool {
+    for k in 0..a.tasks.len() {
+        if a.tasks[k].owner != owner || a.tasks[k].id != id || a.tasks[k].is_over { continue }
+        a.stop_task(k, .Some(.X), now)
+        return true
+    }
+    false
+}
+
+/// A client closes the task `id` that this session gave: its name, and whether it ran until now. None where there never was one.
+fn App.close_task_of(mut a: App, owner: u64, id: str, now: chord.session.Now) -> Option<(str, bool)> {
+    for k in 0..a.tasks.len() {
+        if a.tasks[k].owner != owner || a.tasks[k].id != id { continue }
+        let (name, ran) = (a.tasks[k].name.clone(), !a.tasks[k].is_over)
+        a.stop_task(k, .None, now)
+        return .Some((name, ran))
+    }
+    // Of those from before the session was opened again only the blocks are left.
+    for (its, name) in a.session(owner)?.transcript.ended_tasks() { if its == id { return .Some((name.clone(), false)) } }
+    .None
+}
+
+/// The person stopped the work of this session with Esc, and its tasks with it.
+fn App.stop_tasks(mut a: App, owner: u64, now: chord.session.Now) { for i in 0..a.tasks.len() { if a.tasks[i].owner == owner { a.stop_task(i, .Some(.Esc), now) } } }
+
+/// This session is over, and its tasks with it: none of them says another word but how it ended.
+fn App.end_tasks(mut a: App, owner: u64, now: chord.session.Now) {
+    for i in 0..a.tasks.len() {
+        if a.tasks[i].owner != owner || a.tasks[i].is_over { continue }
+        a.tasks[i].is_stopped = true
+        a.end_task(i, .Cancelled, "", now)
+    }
+    a.tasks.retain { each => each.owner != owner }
+}
+
+/// A task is over: its report goes to who started it, and its agent closes.
+priv fn App.end_task(mut a: App, k: u64, how: chord.transcript.AgentState, text: str, now: chord.session.Now, tokens: Option<Vec<(chord.session.Tokens, chord.json.Number)>> = .None) {
+    let run = a.tasks[k].clone()
+    a.tasks[k].is_over = true
+    // Its agent was told to close, however it then ended.
+    let is_by_agent = run.by is .Some(.Agent { .. })
+    let state: chord.transcript.AgentState = if is_by_agent { .Cancelled } else { how }
+    let spent: Option<chord.transcript.TaskSpent> = if tokens.is_none() && run.cost.is_none() { .None } else { .Some(chord.transcript.TaskSpent { tokens: tokens.clone(), cost: run.cost.clone() }) }
+    let task = chord.transcript.Task { name: run.name.clone(), agent: run.agent.clone(), spent: move spent, stopped: if state == .Cancelled { run.by.clone() } else { .None } }
+    a.tell_owner(k, .Stands { update: chord.transcript.task_update(run.id, state, task, .None) }, now)
+    if state == .Cancelled || run.is_stopped {
+        // An agent that stopped it knows by the answer to its call.
+        if !is_by_agent { a.tell_owner(k, .Ahead { from: run.sender(), text: "The person stopped this task before it reported." }, now) }
+    } else if a.at(run.owner) is .Some(at) {
+        if a.sessions[at].takes_prompts() { a.give(at, .Want { want: .Send { prompt: chord.session.Prompt { text: if text.is_empty() { "(no report)" } else { text.clone() }, from: .Some(run.sender(.Some(if state == .Completed { .Report } else { .Failed }))) } } }, now) }
+    }
+    a.tell_owner(k, .Over, now)
+    let _ = a.want(run.number, .Close, now)
+}
+
+/// `spawn_task` of the agent whose session is at `i`.
+fn App.spawn_called(mut a: App, i: u64, job: chord.serving.Job, now: chord.session.Now) -> Begun {
+    if a.start_refusal(i, job.agent, job.model, "task") is .Some(why) { return refused(why) }
+    let number = a.open_task(a.owners[i].key, job.agent, job.prompt, now, .Some(job.clone())) catch { e => return refused(a.not_opened(job.agent, e)) }
+    let .Some(k) = a.task_of(number) else { return refused("This session has closed") }
+    let (id, name) = (a.tasks[k].id.clone(), a.tasks[k].name.clone())
+    if job.effort.is_none() { return .Done { value: .Started { id, name, runtime: job.agent.clone(), model: job.model.clone(), effort: .None, note: .None } } }
+    .Waits { awaits: .Task { session: number, id, name } }
+}
+
+/// `close_agent` of a task of the caller's own; none where it has none of that id or name.
+fn App.close_task_called(mut a: App, i: u64, whom: str, now: chord.session.Now) -> Option<Begun> {
+    let owner = a.sessions[i].number
+    let running: Vec<u64> = []
+    let ended: Vec<(str, str)> = []
+    for k in 0..a.tasks.len() {
+        if a.tasks[k].owner != owner || a.tasks[k].id != whom && a.tasks[k].name != whom { continue }
+        if a.tasks[k].is_over { ended.push((a.tasks[k].id.clone(), a.tasks[k].name.clone())) } else { running.push(k) }
+    }
+    // Of those from before the session was opened again only the blocks are left.
+    for (id, name) in a.sessions[i].transcript.ended_tasks() { if (id == whom || name == whom) && !a.tasks.any({ each => each.id == id }) { ended.push((id.clone(), name.clone())) } }
+    let ids: Vec<str> = [a.tasks[k].id.clone() for k in running]
+    for each in ended { ids.push(each.0.clone()) }
+    if ids.len() > 1 { return .Some(refused("${ids.len()} of your tasks are named $whom; close_agent one by its id: ${and_list(ids)}")) }
+    if !running.is_empty() {
+        let name = a.tasks[running[0]].name.clone()
+        a.stop_task(running[0], .Some(.Agent { name: if a.owners[i].name.is_empty() { "main" } else { a.owners[i].name.clone() } }), now)
+        return .Some(.Done { value: .Closed { name } })
+    }
+    if ended.is_empty() { return .None }
+    .Some(.Done { value: .Ended { name: ended[0].1.clone() } })
+}
+
+/// What became of a message of a task that is over by now goes into its record and its block.
+fn App.note_ended(mut a: App, launch: u64, call: chord.transcript.Served, now: chord.session.Now) {
+    for k in 0..a.tasks.len() {
+        if a.tasks[k].launch != launch || !a.tasks[k].is_over { continue }
+        if a.keeps_none.is_none() { a.records.push(.Append { session: a.tasks[k].number, text: chord.session.served_line(a.tasks[k].turn, call) }) }
+        return a.tell_owner(k, .Served { call: call.clone() }, now)
+    }
+}
+
+/// Texts as a sentence has them.
+priv fn and_list(all: Vec<str>) -> str { "${std.text.join(all.slice(0, all.len() - 1), ", ")} and ${all[all.len() - 1]}" }
+
+/// A task's message to who started it.
+fn App.task_message(mut a: App, k: u64, text: str, mark: u64, now: chord.session.Now) -> chord.serving.Value {
+    if a.tasks[k].is_over { return .Refused { why: "Your task has ended; nothing more reaches its parent" } }
+    let gone: chord.serving.Value = .Refused { why: "The session that started you has closed" }
+    let .Some(at) = a.at(a.tasks[k].owner) else { return gone }
+    if !a.sessions[at].takes_prompts() { return gone }
+    .Delivered { is_queued: a.passes(at, chord.session.Prompt { text: text.clone(), from: .Some(a.tasks[k].sender()), mark }, now), to: .None }
+}

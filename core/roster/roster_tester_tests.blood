@@ -1,0 +1,28 @@
+namespace chord.roster
+
+test "roster: simultaneous waits follow opening order across forks and ignore a closed namesake" {
+    let t = chord.telling.Teller { channel: .Bell, roster: Roster.of("main") }
+    assert t.roster.open("fork", Child { id: "f", runtime: "fake", forked_from: .Some("main") }) == .Some(2)
+    assert t.roster.open("reader", Child { id: "a", runtime: "fake" }) == .Some(3)
+    assert [a.key for a in t.roster.agents] == [1, 3, 2]
+    let order: Vec<u64> = [3, 2, 1]
+    for key in order {
+        let _ = t.hear(key, .Up, 1)
+        let _ = t.hear(key, .Asked { wait: 1, ask: .Permission { title: .Some("ask $key") } }, 2)
+    }
+    assert t.roster.wanting() == [1, 2, 3]
+    assert t.roster.attend() && t.roster.front == 2
+    assert t.roster.attend() && t.roster.front == 3
+    t.roster.close(3)
+    assert t.roster.front == 1 && t.roster.name_for("reader", "fake")? == "reader"
+    assert t.roster.open("reader", Child { id: "b", runtime: "fake" }) == .Some(4)
+    let _ = t.hear(4, .Up, 3)
+    let _ = t.hear(4, .Asked { wait: 1, ask: .Permission { title: .None } }, 4)
+    assert t.hear(3, .Settled { wait: 1 }, 5).is_empty()
+    assert t.hear(3, .Asked { wait: 2, ask: .Permission { title: .None } }, 6).is_empty()
+    t.roster.pick(3)
+    assert t.roster.front == 1 && t.roster.wanting() == [1, 2, 4]
+    let _ = t.hear(2, .Settled { wait: 1 }, 7)
+    assert t.roster.wanting() == [1, 4]
+    assert t.roster.attend() && t.roster.front == 4
+}

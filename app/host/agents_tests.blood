@@ -1,0 +1,754 @@
+namespace chord.host
+
+priv fn sh(script: str) -> Program needs { std.sys.Fs } { Program { argv: ["sh", "-c", script.clone()], env: ["PATH=${links()}"], cwd: "/" } }
+
+/// Everything told of one agent, up to its answer.
+@derive(Show)
+priv struct Seen {
+    lines: Vec<str> = []
+    closed: Option<Shut> = .None
+    exit: Option<Exit> = .None
+    refused: str = ""
+    stuck: str = ""
+    words: Words = Words {}
+    /// How long until the answer.
+    ms: u64 = 0
+}
+
+/// Takes batches until each of the agents 1 to `n` has its answer.
+priv fn heard(link: Link, n: u64) -> Vec<Seen> {
+    let from = std.perf.now_ns()
+    let out: Vec<Seen> = []
+    for _ in 0..n { out.push(Seen {}) }
+    let left = n
+    while left > 0 {
+        for told in link.next() {
+            match told {
+                .Up | .Watching { .. } | .Batch { .. } | .Unwatched { .. } | .Failed | .Leaving | .Done | .Printed { .. } | .Ran { .. } | .Listed { .. } | .NotListed { .. } | .Matched { .. } | .Found { .. } | .Images { .. } | .Pasted { .. } | .Named { .. } | .NotKept { .. } | .Flushed { .. } | .Put { .. } | .Saved { .. } | .SawSettings { .. } | .SawTeams { .. } | .Noticed { .. } | .NotDismissed | .Sessions { .. } | .NoSessions { .. } | .Recalled { .. } | .NotRecalled { .. } | .Kept | .Serving { .. } | .NotServing { .. } | .Called { .. } | .Answered { .. } | .Withdrawn { .. } | .Heard { .. } | .Parted { .. } | .Returned { .. } | .Interrupted { .. } => (),
+                .Lines { proc, lines } => for line in lines { out[proc - 1].lines.push(line.clone()) },
+                .Closed { proc, shut, .. } => out[proc - 1].closed = .Some(shut),
+                .Gone { proc, exit, words } => {
+                    out[proc - 1].exit = .Some(exit.clone())
+                    out[proc - 1].words = words.clone()
+                    out[proc - 1].ms = (std.perf.now_ns() - from) / 1_000_000
+                    left -= 1
+                },
+                .Refused { proc, why } => {
+                    out[proc - 1].refused = why.clone()
+                    left -= 1
+                },
+                .Stuck { proc, why, .. } => {
+                    out[proc - 1].stuck = why.clone()
+                    out[proc - 1].ms = (std.perf.now_ns() - from) / 1_000_000
+                    left -= 1
+                },
+            }
+        }
+        link.handled()
+    }
+    out
+}
+
+priv fn started(link: Link, scripts: [str]) needs { std.sys.Fs } { for i in 0..scripts.len() { link.ask(.Start { proc: i + 1, program: sh(scripts[i]) }) } }
+
+priv fn first(link: Link) -> FromIo {
+    let batch = link.next()
+    link.handled()
+    batch[0].clone()
+}
+
+priv fn code(n: i32) -> Option<Exit> { .Some(.Code { code: n }) }
+priv fn signal(n: i32) -> Option<Exit> { .Some(.Signal { number: n }) }
+
+/// Whether the process or group is still there; one that waits to be reaped counts.
+priv fn is_there(pid: i32) -> bool needs { Kernel } { (try Kernel.kill(pid, 0)).is_ok() }
+
+test "agents: an end is the exit, with every line said before it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, [
+                "exit 0",
+                "printf 'a\\nlast'",
+                "sleep 1000 & echo held; exit 3",
+                "exec 0<&- 1>&- 2>&-; sleep 0.3; exit 4",
+                "kill -TERM $$$$; echo survived",
+                "echo said >&2; exit 9",
+            ])
+            link.ask(.Start { proc: 7, program: Program { argv: ["no-such-agent"], env: ["PATH=/bin"], cwd: "/" } })
+            link.ask(.Start { proc: 8, program: Program { argv: ["./etc"], env: [], cwd: "/" } })
+            link.ask(.Start { proc: 9, program: Program { argv: ["sh"], env: ["PATH=:x"], cwd: "/bin" } })
+            link.ask(.Start { proc: 10, program: Program { argv: ["/bin/sh"], env: [], cwd: "/no/such/place" } })
+            link.ask(.Stop { proc: 9 })
+            seen = heard(link, 10)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(0)
+        assert seen[1].lines == ["a", "last"]
+        // What it left behind held its pipes, for no longer than a second, and is gone.
+        assert seen[2].exit == code(3)
+        assert seen[2].lines == ["held"]
+        assert seen[2].ms >= 1000 && seen[2].ms < 1900
+        assert seen[3].exit == code(4)
+        assert seen[3].ms >= 300
+        // A signal reaches it whatever this thread blocks.
+        assert seen[4].exit == signal(15)
+        assert seen[4].lines.is_empty()
+        assert seen[5].words == Words { tail: "said\n", lines: ["said"] }
+        assert seen[6].refused == "cannot start no-such-agent: No such file or directory"
+        assert seen[7].refused == "cannot start ./etc: Permission denied"
+        assert seen[8].exit == code(0)
+        assert seen[9].refused == "cannot start /bin/sh: No such file or directory"
+        for s in seen { assert s.closed.is_some() == s.exit.is_some() }
+        let a = Faults.account()
+        assert a.open.is_empty()
+        assert a.strays == 0
+        assert a.late_kills == 0
+        assert a.reaped.len() == a.pids.len()
+        for pid in a.pids { assert !is_there(0 - pid) }
+    }
+}
+
+test "agents: a stop ends stdin, then the group by SIGTERM, then by SIGKILL" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // Each leaves a child in its group that holds the pipes. The last has ended by itself.
+            started(link, [
+                "sleep 1000 & cat; echo end",
+                "sleep 1000 & exec sleep 1000",
+                "trap '' TERM; sleep 1000 & while :; do sleep 1; done",
+                "sleep 1000 & exit 5",
+            ])
+            std.sys.Clock.sleep(std.time.millis(400))
+            link.ask(.Write { proc: 1, line: "asked before\n" })
+            for i in 1..=4u64 { link.ask(.Stop { proc: i }) }
+            seen = heard(link, 4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(0)
+        assert seen[0].lines == ["asked before", "end"]
+        assert seen[0].ms < 500
+        assert seen[1].exit == signal(15)
+        assert seen[1].ms >= 2000 && seen[1].ms < 2900
+        assert seen[2].exit == signal(9)
+        assert seen[2].ms >= 4000 && seen[2].ms < 4900
+        assert seen[3].exit == code(5)
+        assert seen[3].ms < 500
+        let a = Faults.account()
+        for pid in a.pids { assert !is_there(0 - pid) }
+        assert a.late_kills == 0
+        assert a.open.is_empty()
+    }
+}
+
+test "agents: one that reads limits is stopped faster, and past its bound nothing more is taken" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for (i, script, most) in [(1u64, "sleep 1000 & exec sleep 1000", 0u64), (2, "trap '' TERM; for i in `seq 60`; do sleep 0.1; done", 0), (3, "echo 1234567; exec sleep 1000", 8), (4, "echo 12345678; exec sleep 1000", 8)] {
+                link.ask(.Collect { proc: i, program: sh(script), most })
+            }
+            std.sys.Clock.sleep(std.time.millis(300))
+            for i in 1..=4u64 { link.ask(.Stop { proc: i }) }
+            seen = heard(link, 4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == signal(15) && seen[0].ms >= 500 && seen[0].ms < 1400
+        assert seen[1].exit == signal(9) && seen[1].ms >= 1000 && seen[1].ms < 1900
+        assert seen[2].lines == ["1234567"] && seen[2].closed != .Some(.TooLong)
+        assert seen[3].lines.is_empty() && seen[3].closed == .Some(.TooLong)
+        let a = Faults.account()
+        for pid in a.pids { assert !is_there(0 - pid) }
+        assert a.open.is_empty()
+    }
+}
+
+test "agents: a reader of limits is gone when chord leaves, and none begins after" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Collect { proc: 1, program: sh("trap '' TERM; for i in `seq 60`; do sleep 0.1; done"), most: 0 })
+            std.sys.Clock.sleep(std.time.millis(200))
+            link.ask(.Leave { why: .Quit })
+            link.ask(.Collect { proc: 2, program: sh("exec sleep 1000"), most: 0 })
+            until_done(link)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let a = Faults.account()
+        assert a.pids.len() == 1 && !is_there(0 - a.pids[0])
+        assert a.open.is_empty()
+    }
+}
+
+test "agents: each call of a start made to fail in turn leaves nothing" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let hits: Vec<str> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            let n: u64 = 0
+            loop {
+                n += 1
+                Faults.arm(n)
+                link.ask(.Start { proc: 1, program: sh("sleep 1000 & exec sleep 1000") })
+                if n > 100 { break }
+                std.sys.Clock.sleep(std.time.millis(20))
+                let a = Faults.account()
+                if a.hit == "" { break }
+                let seen = heard(link, 1)
+                assert seen[0].refused == "cannot start sh: Too many open files"
+                let b = Faults.account()
+                // The queue of exits is the thread's own.
+                assert b.open.len() == 1
+                assert b.strays == 0
+                assert b.reaped.len() == b.pids.len()
+                assert b.late_kills == 0
+                for pid in b.pids { assert !is_there(0 - pid) }
+                hits.push(a.hit.clone())
+            }
+            link.ask(.Stop { proc: 1 })
+            let last = heard(link, 1)
+            assert last[0].exit == signal(15)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert std.text.join(hits, " ") == "pipe close_on_exec close_on_exec pipe close_on_exec close_on_exec pipe close_on_exec close_on_exec nonblocking quiet_on_epipe nonblocking nonblocking actions_init actions_dup actions_dup actions_dup actions_dir attrs_init attrs_defaults attrs_mask attrs_flags spawn watch"
+    }
+}
+
+test "agents: one that can be neither killed nor reaped does not hold up another" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["exec sleep 1000", "exec sleep 1000", "cat", "exit 6"])
+            std.sys.Clock.sleep(std.time.millis(200))
+            Faults.break_calls(["kill", "reap"])
+            for i in 1..=4u64 { link.ask(.Stop { proc: i }) }
+            seen = heard(link, 4)
+            // It is still ours, and still asked to go.
+            assert Faults.account().count("kill") > 0
+            Faults.break_calls([])
+            all_reaped(4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == .None
+        assert seen[0].stuck == "it cannot be killed: Invalid argument"
+        assert seen[0].ms >= 6000 && seen[0].ms < 6900
+        assert seen[1].exit == signal(15)
+        assert seen[1].ms < 2900
+        assert seen[2].exit == code(0)
+        assert seen[2].ms < 500
+        assert seen[3].exit == code(6)
+        let a = Faults.account()
+        assert a.reaped.len() == 4
+        assert a.late_kills == 0
+        assert a.open.is_empty()
+    }
+}
+
+/// Waits until so many are reaped, for no longer than three seconds.
+fn all_reaped(n: u64) needs { Faults, std.sys.Clock, std.test.Asserts } {
+    for _ in 0..300 { if Faults.account().reaped.len() < n { std.sys.Clock.sleep(std.time.millis(10)) } }
+    assert Faults.account().reaped.len() == n
+}
+
+/// Two agents end by themselves while this call fails for the first.
+priv fn run_unsure(call: str, why: str) needs { Kernel, Ending, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let seen: Vec<Seen> = []
+    scope {
+        let t = fork { serve(link, -1, Limits {}) }
+        assert first(link) == .Up
+        started(link, ["sleep 0.3; exit 0", "sleep 0.3; exit 7"])
+        std.sys.Clock.sleep(std.time.millis(100))
+        Faults.break_calls([call.clone()])
+        seen = heard(link, 2)
+        let asked = Faults.account().count(call)
+        assert asked > 0
+        // Told once, it is asked for no more than once a second.
+        std.sys.Clock.sleep(std.time.millis(1500))
+        let more = Faults.account().count(call) - asked
+        assert more >= 1 && more <= 2
+        assert link.news.len() == 0
+        Faults.break_calls([])
+        all_reaped(2)
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    assert seen[0].exit == .None
+    assert seen[0].stuck == why
+    assert seen[1].exit == code(7)
+    assert seen[1].ms < 900
+}
+
+test "agents: an exit that cannot be reaped is no success" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unsure("reap", "it cannot be reaped: Invalid argument") }
+}
+
+test "agents: an exit that cannot be seen is told, and asked for again" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { run_unsure("has_exited", "its exit cannot be seen: Invalid argument") }
+}
+
+test "agents: once the queue of exits fails, those that run and those to come are asked for" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["exit 1", "sleep 0.3; exit 2"])
+            Faults.break_calls(["ended"])
+            std.sys.Clock.sleep(std.time.millis(100))
+            link.ask(.Start { proc: 3, program: sh("exit 3") })
+            seen = heard(link, 3)
+            assert Faults.account().count("ended") == 1
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        for i in 0..3u64 { assert seen[i].exit == code(i.to_i32() + 1) }
+        assert Faults.account().open.is_empty()
+    }
+}
+
+test "agents: blank lines hold up nothing, and what an exit leaves in the pipe is read" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["printf '\\n\\n'; sleep 0.1; head -c 2097152 /dev/zero | tr '\\0' a; echo; echo after"])
+            seen = heard(link, 1)
+            // 9 MB in one line while main has not handled the batch before; the last words in a
+            // write of their own.
+            link.ask(.Start { proc: 1, program: sh("echo first; head -c 9000000 /dev/zero | tr '\\0' b; echo; sleep 0.3; echo last") })
+            let kept = link.next()
+            assert kept == [.Lines { proc: 1, lines: ["first"] }]
+            std.sys.Clock.sleep(std.time.millis(2500))
+            link.handled()
+            let rest = heard(link, 1)
+            assert rest[0].lines.len() == 2
+            assert rest[0].lines[0].len() == 9_000_000
+            assert rest[0].lines[1] == "last"
+            assert rest[0].exit == code(0)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].lines.len() == 2
+        assert seen[0].lines[0].len() == 2_097_152
+        assert seen[0].lines[1] == "after"
+        assert seen[0].ms < 1500
+    }
+}
+
+test "agents: a group that refuses a signal while its leader runs is not taken for empty" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // SIGTERM reaches the first alone; the child it leaves behind is not reached.
+            started(link, ["sleep 1000 & exec sleep 1000", "exec sleep 1000"])
+            std.sys.Clock.sleep(std.time.millis(200))
+            Faults.break_calls(["group"])
+            for i in 1..=2u64 { link.ask(.Stop { proc: i }) }
+            seen = heard(link, 2)
+            let a = Faults.account()
+            assert a.reaped == [a.pids[1]]
+            Faults.break_calls([])
+            all_reaped(2)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == .None
+        assert seen[0].stuck == "it cannot be killed: Operation not permitted"
+        assert seen[0].ms >= 5000 && seen[0].ms < 5900
+        assert seen[1].exit == signal(15)
+        assert seen[1].ms < 2900
+        for pid in Faults.account().pids { assert !is_there(0 - pid) }
+    }
+}
+
+test "agents: a group that refuses a signal after its leader's exit is empty" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // Of the first exit is not heard: the stop finds it out by the refusal.
+            Faults.break_calls(["word"])
+            started(link, ["exit 3"])
+            std.sys.Clock.sleep(std.time.millis(200))
+            link.ask(.Stop { proc: 1 })
+            seen = heard(link, 1)
+            Faults.break_calls(["group"])
+            link.ask(.Start { proc: 1, program: sh("exit 4") })
+            let next = heard(link, 1)
+            assert next[0].exit == code(4)
+            assert next[0].ms < 500
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(3)
+        assert seen[0].ms >= 1900 && seen[0].ms < 2900
+        assert Faults.account().reaped.len() == 2
+    }
+}
+
+test "agents: an absent PATH finds nothing, an empty one what is in the directory" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            let env: Vec<Vec<str>> = [["PATH="], [], ["PATH=/bin", "PATH="], ["PATH=", "PATH=/etc"]]
+            for i in 0..env.len() { link.ask(.Start { proc: i + 1, program: Program { argv: ["sh", "-c", "exit 0"], env: env[i].clone(), cwd: "/bin" } }) }
+            seen = heard(link, 4)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(0)
+        assert seen[1].refused == "cannot start sh: No such file or directory"
+        assert seen[2].exit == code(0)
+        assert seen[3].refused == "cannot start sh: No such file or directory"
+    }
+}
+
+test "agents: lines written while the first still wait all arrive, in order" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let sent: Vec<str> = []
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // What waits is written in parts, and more comes while it is.
+            started(link, ["sleep 0.3; exec cat"])
+            for i in 0..60u64 {
+                sent.push("$i:${"x".repeat(100_000 + i)}")
+                link.ask(.Write { proc: 1, line: "${sent[i]}\n" })
+                std.sys.Clock.sleep(std.time.millis(10))
+            }
+            link.ask(.Stop { proc: 1 })
+            seen = heard(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(0)
+        assert seen[0].lines == sent
+    }
+}
+
+/// A thread that can wait for nothing starts nobody.
+priv fn run_blind() needs { Kernel, Ending, Endings, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let seen: Vec<Seen> = []
+    scope {
+        let t = fork { serve(link, -1, Limits {}) }
+        assert first(link) == .Failed
+        started(link, ["exit 0"])
+        seen = heard(link, 1)
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    assert seen[0].refused == "cannot start sh: chord is leaving"
+    assert Faults.account().open.is_empty()
+    assert Endings.acts()[0].0 == "exit 1"
+}
+
+test "agents: without a poller or a queue of exits the thread says so first" {
+    for n in [0u64, 1] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } { provide { Blinded(n) } { run_blind() } }
+    }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        Faults.break_calls(["queue"])
+        run_blind()
+    }
+}
+
+test "agents: a poller that fails later leaves no agent alone" {
+    // The first registration is the queue of exits, the second and the fourth pipes of agents.
+    for n in [2u64, 4] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+            provide { Blinded(n) } {
+                let link = Link.open()
+                let seen: Vec<Seen> = []
+                // Asked before the thread runs, all of it is taken in one turn.
+                started(link, ["echo one; read l; echo \"got $$l\"; exit 2", "sleep 1000 & exec sleep 1000", "exit 0"])
+                link.ask(.Write { proc: 1, line: "it\n" })
+                scope {
+                    let t = fork { serve(link, -1, Limits {}) }
+                    seen = heard(link, 3)
+                    over(link)
+                    std.tasks.Task.join_ok(move t)
+                }
+                Link.close(move link)
+                assert seen[0].exit == code(2)
+                assert seen[0].lines == ["one", "got it"]
+                assert seen[1].exit == signal(15)
+                assert seen[1].ms < 2900
+                assert seen[2].exit == code(0)
+                let a = Faults.account()
+                assert a.open.is_empty()
+                assert a.reaped.len() == 3
+                for pid in a.pids { assert !is_there(0 - pid) }
+                assert Endings.acts()[0].0 == "exit 1"
+            }
+        }
+    }
+}
+
+const MEBI: str = "head -c 33554432 /dev/zero | tr '\\0' a"
+
+test "agents: a line of 32 MiB passes, one byte more ends the connection" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, [
+                "echo before; $MEBI; printf '\\r'; sleep 0.2; printf '\\nafter\\n'",
+                "echo before; $MEBI; printf 'a\\nafter\\n'; exit 0",
+                "echo before; $MEBI; printf a; exit 0",
+            ])
+            seen = heard(link, 3)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].lines.len() == 3
+        assert seen[0].lines[1].len() == LINE_MAX
+        assert seen[0].lines[2] == "after"
+        assert seen[0].closed == .Some(.Ended)
+        for i in 1..=2u64 {
+            assert seen[i].lines == ["before"]
+            assert seen[i].closed == .Some(.TooLong)
+            assert seen[i].exit == code(0)
+        }
+    }
+}
+
+test "agents: one batch until it is handled, the rest waits, and stdin goes on" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let lines: u64 = 0
+        let most: u64 = 0
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // 4 MB of lines while main takes one batch and handles nothing for a second.
+            started(link, ["yes 0123456789012345678901234567890123456789012345678 | head -80000 & read l; echo \"$$l\" >&2; wait"])
+            let kept = link.next()
+            std.sys.Clock.sleep(std.time.millis(500))
+            link.ask(.Write { proc: 1, line: "read all the same\n" })
+            std.sys.Clock.sleep(std.time.millis(500))
+            assert link.news.len() == 0
+            let is_over = false
+            while !is_over {
+                let here: u64 = 0
+                for told in kept {
+                    match told {
+                        .Lines { lines: some, .. } => {
+                            lines += some.len()
+                            for line in some { here += line.len() + 1 }
+                        },
+                        .Gone { exit, words, .. } => {
+                            assert exit == .Code { code: 0 }
+                            assert words.tail == "read all the same\n"
+                            is_over = true
+                        },
+                        _ => (),
+                    }
+                }
+                most = std.num.max(most, here)
+                link.handled()
+                if !is_over { kept = link.next() }
+            }
+            // A line of 2 MB in pieces: alone it never stops the reading.
+            link.ask(.Start { proc: 1, program: sh("for i in 1 2 3 4 5 6 7 8; do head -c 262144 /dev/zero | tr '\\0' b; sleep 0.02; done; echo; echo next") })
+            seen = heard(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert lines == 80_000
+        assert most >= 1_000_000 && most < 1_100_000
+        assert seen[0].lines.len() == 2
+        assert seen[0].lines[0].len() == 2_097_152
+        assert seen[0].lines[1] == "next"
+    }
+}
+
+test "agents: a stdin nobody reads holds up nobody, a closed one ends the connection" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["exec sleep 1000", "exec 0<&-; echo gone; sleep 0.5; echo later", "read l; echo \"$$l\""])
+            std.sys.Clock.sleep(std.time.millis(200))
+            link.ask(.Write { proc: 1, line: "x".repeat(1_000_000) })
+            link.ask(.Write { proc: 2, line: "x\n" })
+            link.ask(.Write { proc: 3, line: "yes\n" })
+            link.ask(.Stop { proc: 1 })
+            seen = heard(link, 3)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == signal(15)
+        assert seen[1].closed == .Some(.Deaf)
+        assert seen[1].lines == ["gone", "later"]
+        assert seen[1].exit == code(0)
+        assert seen[2].lines == ["yes"]
+        assert seen[2].ms < 500
+    }
+}
+
+test "agents: Leave stops them all and refuses a start after it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            started(link, ["cat", "exec sleep 1000"])
+            link.ask(.Leave { why: .Quit })
+            link.ask(.Start { proc: 3, program: sh("exit 0") })
+            seen = heard(link, 3)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(0)
+        assert seen[1].exit == signal(15)
+        assert seen[2].refused == "cannot start sh: chord is leaving"
+        let a = Faults.account()
+        assert a.open.is_empty()
+        for pid in a.pids { assert !is_there(0 - pid) }
+    }
+}
+
+test "agents: one that is gone before it is watched, started by a thread deaf to SIGTERM" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        Faults.be_late()
+        scope {
+            let t = fork {
+                let (term, was, none) = (std.sys.SigSet { words: [0; 16] }, std.sys.SigSet { words: [0; 16] }, std.sys.SigSet { words: [0; 16] })
+                term.words[0] = 1u64 << (std.os.SIGTERM - 1).to_u64()
+                let _ = std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut term, mut was)
+                serve(link, -1, Limits {})
+                let _ = std.sys.ProcSys.sigmask(std.sys.SIG_SETMASK, mut was, mut none)
+            }
+            assert first(link) == .Up
+            started(link, ["printf 'a\nlast'; exit 5", "kill -TERM $$$$; echo survived"])
+            seen = heard(link, 2)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].exit == code(5)
+        assert seen[0].lines == ["a", "last"]
+        assert seen[1].exit == signal(15)
+        assert seen[1].lines.is_empty()
+    }
+}
+
+test "agents: a script without an interpreter, or whose interpreter is not there" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-agents-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (name, text) in [("bare", "echo ran\n"), ("lost", "#!/no/such/shell\n")] {
+            let fd = std.os.open("$root/$name", std.os.O_CREAT | std.os.O_WRONLY, 0o755)?
+            let written = try std.sys.Fs.write_all(fd, text)
+            std.os.close_quiet(move fd)
+            written?
+        }
+        let link = Link.open()
+        let seen: Vec<Seen> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: Program { argv: ["./bare"], env: [], cwd: root.clone() } })
+            link.ask(.Start { proc: 2, program: Program { argv: ["lost"], env: ["PATH=$root"], cwd: "/" } })
+            seen = heard(link, 2)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0].refused == "cannot start ./bare: Exec format error"
+        assert seen[1].refused == "cannot start lost: No such file or directory"
+    }
+}
+
+/// How often the thread went to sleep in a second in which its agent said nothing.
+priv fn waits_in_silence(waits: std.sync.Atomic<u64>) -> u64 needs { Kernel, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let n: u64 = 0
+    provide { Counted(waits) } {
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["exec sleep 1000"])
+            std.sys.Clock.sleep(std.time.millis(200))
+            let before = waits.load(.Acquire)
+            std.sys.Clock.sleep(std.time.millis(1000))
+            n = waits.load(.Acquire) - before
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+    }
+    Link.close(move link)
+    n
+}
+
+test "agents: a silent agent wakes nobody" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+        assert waits_in_silence(waits) == 0
+        assert waits.load(.Acquire) > 0
+    }
+}

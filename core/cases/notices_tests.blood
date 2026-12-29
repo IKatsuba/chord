@@ -1,0 +1,69 @@
+namespace chord.cases
+
+fn notices(cases: str) -> str fails { std.json.Bad } {
+    let out = "${chord.json.encoded(chord.notices.TITLE)}\n${name_list(chord.notices.paragraphs())}\n${name_list(chord.notices.choices())}\n"
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        if root.get("file") is .Some(file) {
+            let text = chord.json.text_of(std.bytes.of_str(file.as_str() ?? ""))
+            out.push("${name_list(chord.notices.dismissed(text))}\n${chord.notices.with_dismissed(text, chord.notices.DIMCODE)}")
+            continue
+        }
+        let .Some(steps) = root.get("steps") else { continue }
+        let notice = chord.notices.Notice {}
+        let reads: Vec<u64> = []
+        let writes: u64 = 0
+        let it = steps.elems()
+        while it.next(steps) is .Some(step) {
+            let does = word(step, "do")
+            let session = whole_in(step, "session")
+            let at = whole_in(step, "at")
+            let said = ""
+            match does {
+                "hears" => {
+                    let offer = chord.session.Offer {}
+                    let _ = offer.take_options(step.get("options"))
+                    if notice.hear(session, chord.notices.is_at_risk(word(step, "agent"), offer)) is .Some(asked) {
+                        reads.push(asked)
+                        said = " asks"
+                    }
+                },
+                "gone" => notice.gone(session),
+                "read" => if at < reads.len() {
+                    let asked = reads.remove(at) catch { NotFound { .. } => 0 }
+                    let has = false
+                    if step.get("has") is .Some(names) { if names.is_array() {
+                        let all = names.elems()
+                        while all.next(names) is .Some(each) { if each.as_str() == .Some(chord.notices.DIMCODE.clone()) { has = true } }
+                    } }
+                    notice.answered(asked, has)
+                },
+                "dismiss" => if notice.is_open() {
+                    notice.close(true)
+                    writes += 1
+                    said = " writes"
+                },
+                "later" => notice.close(false),
+                "written" => if at < writes {
+                    writes -= 1
+                    if step.get("fails") is .Some(fails) { if fails.as_bool() == .Some(true) { notice.not_kept() } }
+                },
+                _ => {},
+            }
+            out.push(" $does$said${if notice.is_open() { " open" } else { "" }}\n")
+        }
+    }
+    out
+}
+
+priv fn whole_in(n: std.json.DocNode, key: str) -> u64 { if n.get(key) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }
+
+priv fn name_list(all: Vec<str>) -> str { "[${std.text.join([chord.json.encoded(each) for each in all], ",")}]" }
+
+test "notices and their dismissal" {
+    provide { std.sys.SystemFs } { check_answers("notices", notices(cases_of("notices")?)?)? }
+}

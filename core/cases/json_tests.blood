@@ -1,0 +1,22 @@
+namespace chord.cases
+
+/// A line for each case: why it is refused, or the value as JSON.
+fn json(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let text: str = std.json.decode(line)?
+        if chord.json.fault(text) is .Some(why) {
+            out.push("refused $why\n")
+            continue
+        }
+        let doc = chord.json.read(text)?
+        // No string of the cases says `Infinity`.
+        let is_beyond = chord.json.shown(doc.root(), text.len() * 7 + 60).contains("Infinity")
+        out.push(if is_beyond { "read with a number beyond a double\n" } else { "read ${chord.json.plain(chord.json.shown(doc.root(), 60))}\n" })
+    }
+    out
+}
+
+test "texts that are JSON, and why others are not" {
+    provide { std.sys.SystemFs } { check_answers("json", json(cases_of("json")?)?)? }
+}

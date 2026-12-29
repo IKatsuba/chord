@@ -56,8 +56,8 @@ then the picker.
   all, and a keybindings file moves them.
 - **Nothing to set up.** One binary, no account, no daemon. chord starts the
   agent, keeps the session, and gives it back with `chord --continue`.
-- **Open source.** MIT, built in Dart on
-  [chord_tui](packages/chord_tui/README.md).
+- **Open source.** MIT, built in [Blood](https://github.com/anomalyco/blood)
+  on its `tui` and `terminal` packages.
 
 ## A tour
 
@@ -77,8 +77,8 @@ Each permission the agent asks for is a choice under the transcript, answered
 with a number or the arrows. Proposed diffs scroll above the choices.
 Between turns, it leaves your typing alone:
 ctrl+x a moves into the box to answer. `shift+tab` cycles permission modes.
-Claude opens in Auto, where Claude decides permissions;
-[the guide](docs/guide.md#settings) explains how to start in another mode.
+In Auto, Claude decides permissions.
+[The guide](docs/guide.md#settings) explains how to set the starting mode.
 
 <img src="docs/images/permission.png" alt="The permission prompt: Allow, Always allow, Deny" width="900">
 
@@ -112,9 +112,9 @@ each on the runtime, model and mode you want. Save it once, then hand it any
 job with `/team run bugfix <job>` using its saved composition. In conversation,
 its instructions can ask the launching agent to read provider limits and select
 supported settings for that run, leaving the saved team unchanged. Limits are
-read on request on Apple silicon Macs with installed official Codex or native
-Claude Code; see
-[the guide](docs/guide.md#resource-facts-and-team-selection) for their limits.
+read on request on Apple silicon and Intel Macs with installed official
+Codex or native Claude Code. On Linux, limits are unavailable. See
+[the guide](docs/guide.md#resource-facts-and-team-selection) for team selection.
 
 <img src="docs/images/proposal.png" alt="A proposed team as a table of agents, with a box asking where to save it" width="900">
 
@@ -135,45 +135,40 @@ npm install -g @chorded/chord   # or bun, pnpm, yarn
 brew install ikatsuba/tap/chord
 ```
 
-The package is a small shim around a prebuilt binary for macOS and Linux,
-arm64 and x64; the macOS binaries are signed and notarised. `chord upgrade`
-updates it through the package manager that installed it.
+The package is a small shim around a prebuilt binary for arm64 and x64.
+It requires macOS 15 or later, or Linux with glibc 2.34 or later and a
+readable `/proc`. Linux with musl, including Alpine, is unsupported.
+`chord upgrade` updates it through the package manager that installed it.
 
 chord starts agents through `npx`, `uvx` or their own CLI; sign in to
 Claude Code, Codex or Gemini as you normally would.
 
-Build from source with [Dart](https://dart.dev) 3.12 or newer:
+From the Blood source tree on an Apple silicon Mac, build with Blood 0.0.25:
 
 ```sh
-git clone https://github.com/IKatsuba/chord && cd chord
-dart pub get
+blood pkg fetch
 mkdir -p build
-dart compile exe bin/chord.dart -o build/chord
+blood build chord.main -o build/chord
 ./build/chord
 ```
 
-The binary needs no Dart runtime. [Development](docs/development.md) covers
-fixtures, benchmarks and release tooling. The [website source](site/) is a
-chord_tui app compiled to WebAssembly and drawn full-window by wterm, with
-an ink, cream and green poster layout, live framework examples and chord
-screens, and recorded flows. Build and preview it with:
+The website runs chord screens and recordings in WebAssembly, drawn by
+wterm. Build and preview it with Deno and Homebrew's `lld@21`:
 
 ```sh
-cd site
-dart pub get
-dart run tool/build.dart build
-dart run tool/build.dart serve
+export PATH="$(brew --prefix lld@21)/bin:$PATH"
+export DENO_NO_UPDATE_CHECK=1
+deno run --no-remote --no-lock -A site/tool/build.ts build
+deno run --no-remote --no-lock -A site/tool/build.ts serve
 ```
 
 Open `http://127.0.0.1:8080/`. F1 lists keys. Outside live frames, Ctrl+Q
-and Ctrl+C return home. On the chord page, Tab selects a plate and Enter
-enters it; on framework articles, Tab enters directly. Follow the plate's
-caption to leave: Esc, or Ctrl+Q where the example owns Esc. Ctrl+C follows
-Ctrl+Q. Framework articles include source and live examples; phones have
-a tappable key row. The build writes `site/build/`; `--base=/chord/` on both
-commands previews a subpath. A static host must serve `.wasm` as
-`application/wasm` and return `index.html` for page paths so direct links
-and browser Back work.
+and Ctrl+C return home. On `/chord`, press P for the
+prompt, A for a permission, L for a plan or S for the start page. Ctrl+Q
+leaves the live screen. The build writes `build/site/` by default. Use
+`--base=/chord/` on both commands to preview a subpath. A static host
+must serve `.wasm` as `application/wasm` and return `index.html` for page
+paths so direct links and browser Back work.
 
 ## Use
 
@@ -227,7 +222,7 @@ Reads return only checked settings, with `env`, `headers`, `command`,
 left out; values under real setting names and agent, server and `env` key
 names can reach the model.
 
-**[The guide](docs/guide.md)** has everything else: every flag, setting, key,
+**[The guide](docs/guide.md)** covers flags, settings, keys,
 saved teams, chord's MCP tools for agents, and how sessions are
 recorded.
 
@@ -241,16 +236,19 @@ prints the full list. Any other ACP agent runs with
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has
-how to run chord from source against its scripted test agent, choose checks
-for a change, and follow the code conventions. Found a security issue?
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+bug reports and pull requests. Found a security issue?
 See [SECURITY.md](SECURITY.md).
 
-The screenshots show chord itself, captured with
-`dart run tool/screenshots.dart` using fixture settings and sessions and
-the scripted Dart agent. It also saves terminal recordings at 120x36,
-80x20 and 48x32 in `docs/images/<shot>.<size>.rec.json` for the website.
-[Development](docs/development.md#screenshots) has the capture commands.
+The screenshots show the Dart app. To record the Blood app for the website,
+use tmux and the scripted agent. Check the build checksum as described
+in the source tree's `AGENTS.md`.
+
+```sh
+DENO_NO_UPDATE_CHECK=1 deno run --no-remote --no-lock -A tool/recordings.ts
+```
+
+Recordings at 120x36, 80x20 and 48x32 go in `site/recordings/`.
 
 ## Licence
 
@@ -263,8 +261,7 @@ workspace for agent sessions driven by key chords.
 
 ## Credits
 
-The CHORD wordmark rows come from [OpenTUI](https://github.com/anomalyco/opentui)'s `block` and `tiny` fonts, under the MIT licence; its notice is retained in [wordmark.dart](lib/ui/header/wordmark.dart).
+The CHORD wordmark rows come from [OpenTUI](https://github.com/anomalyco/opentui)'s `block` and `tiny` fonts, under the MIT licence.
 
-Record scans use [byte_search](https://pub.dev/packages/byte_search) 0.1.0,
-under the BSD-3-Clause licence; release archives and npm packages retain
-its licence in `NOTICES`.
+Release archives and platform npm packages include `NOTICES` with the
+licences for Blood, its packages and code ported from other projects.

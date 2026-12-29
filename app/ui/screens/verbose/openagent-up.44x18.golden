@@ -1,0 +1,41 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+           row 4
+           row 5
+
+      ⏺ Plan
+        ⎿  ☒ One
+           ☐ Two
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+ ── ↓ 9 lines below ───────────────────────
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+    background  main's agent running
+--- styles
+0:11-16 - - dim
+1:11-16 - - dim
+3:6-12 - - dim
+4:8-12 - - dim
+4:13-16 - - dim+strike
+5:11-16 - - dim
+7:6-7 #ff6b80
+7:8-12 - - bold
+8:8-9 - - dim
+8:11-30 #ff6b80
+9:1-43 - - dim
+11:1-2 #d2ffe4
+11:2-4 #0a7470
+11:5-13 #47e7a5
+11:14-37 - - dim
+13:0-44 p244
+14:0-1 p244
+14:43-44 p244
+15:0-44 p244
+16:2-42 - - dim
+17:4-36 - - dim

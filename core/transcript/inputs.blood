@@ -1,0 +1,96 @@
+// Forms, links and plans that were put to the person: what became of them, and the calls they came out of.
+namespace chord.transcript
+
+/// How early a withdrawal still reads as the agent's own time running out, in milliseconds: the request reached chord a moment after it was
+/// sent.
+const EARLY_MS: f64 = 1000.0
+
+/// What a request asks, whatever is not sound in it left out. A link without an address is a form that asks nothing.
+pub fn Input.of(params: std.json.DocNode, asker: Option<str>) -> Input {
+    let url: Option<str> = if (word_in(params, "mode") ?? "") == "url" { word_in(params, "url") } else { .None }
+    let kind: InputKind = if move url is .Some(address) { .Link { url: move address } } else {
+        let schema = if params.get("requestedSchema") is .Some(its) { if its.is_object() { chord.json.written(its) } else { "{}" } } else { "{}" }
+        .Form { schema: move schema, questions: chord.forms.Questions.in_params(params) }
+    }
+    Input { message: word_in(params, "message") ?? "", call: word_in(params, "toolCallId"), asker: asker.clone(), kind: move kind }
+}
+
+/// As a record keeps it, but for its id and what became of its place: `between` where it was asked with no turn running.
+pub fn Input.json(i: Input, is_between: bool) -> str {
+    let kind = match i.kind {
+        .Form { schema, questions } => "\"mode\":\"form\",\"schema\":$schema${if questions is .Some(its) { ",\"questions\":${its.json()}" } else { "" }}",
+        .Link { url } => "\"mode\":\"url\",\"url\":${chord.json.encoded(url)}",
+    }
+    "\"message\":${chord.json.encoded(i.message)}${member("toolCallId", i.call)}${member("subagentId", i.task)}${if is_between { ",\"between\":true" } else { "" }}${member("asker", i.asker)},$kind"
+}
+
+priv fn member(key: str, value: Option<str>) -> str { if value is .Some(words) { ",\"$key\":${chord.json.encoded(words)}" } else { "" } }
+
+/// Reads what `Input.json` wrote, of a line that was found sound.
+pub fn Input.recorded(wait: std.json.DocNode) -> Input {
+    let kind: InputKind = if (word_in(wait, "mode") ?? "") == "url" { .Link { url: word_in(wait, "url") ?? "" } } else {
+        let schema = if wait.get("schema") is .Some(its) { if its.is_object() { chord.json.written(its) } else { "{}" } } else { "{}" }
+        .Form { schema: move schema, questions: if wait.get("questions") is .Some(its) { chord.forms.Questions.of(its) } else { .None } }
+    }
+    Input { message: word_in(wait, "message") ?? "", call: word_in(wait, "toolCallId"), task: word_in(wait, "subagentId"), asker: word_in(wait, "asker"), kind: move kind }
+}
+
+/// Whether one withdrawn after this long was so because the agent's time was up.
+pub fn Input.has_run_out(i: Input, waited: u64) -> bool {
+    let .Form { questions: .Some(questions), .. } = i.kind else { return false }
+    let .Some(most) = questions.expires_in else { return false }
+    waited.to_f64() >= most.value() - EARLY_MS
+}
+
+/// The person is asked. Questions mark the call they came out of.
+pub fn Transcript.input_asked(mut t: Transcript, asked: Input) {
+    let .Form { questions: .Some(_), .. } = asked.kind else { return }
+    let .Some(call) = asked.call else { return }
+    let .Some(at) = t.places.calls.get_cloned(call) else { return }
+    if t.entries[at].body is .Tool { call: its } { if its.is_asked { return } }
+    if move t.take(at) is .Tool { call: found } {
+        found.is_asked = true
+        t.put(at, .Tool { call: move found })
+    }
+}
+
+/// It is over. The call may have been told of only after the questions.
+pub fn Transcript.input_settled(mut t: Transcript, turn: str, asked: Input, outcome: Outcome, content: Option<chord.forms.Content>) {
+    t.input_asked(asked)
+    t.above_line(turn) { t => t.append(turn, .Input { asked: asked.clone(), outcome, content: content.clone() }) }
+}
+
+/// As `input_asked`, for one of the subagent `agent`, whose calls have ids of their own. A subagent that is not here has no call to mark.
+pub fn Transcript.input_asked_under(mut t: Transcript, agent: str, asked: Input) {
+    let _ = t.change_agent(agent) { a =>
+        let before = a.work.version
+        a.work.input_asked(asked)
+        did_change(a.work.version > before)
+    }
+}
+
+/// As `input_settled`: questions that came out of a call are a part of the subagent's work, as the call is, and all else is of the session's.
+pub fn Transcript.input_settled_under(mut t: Transcript, agent: str, turn: str, asked: Input, outcome: Outcome, content: Option<chord.forms.Content>) {
+    let is_its = if asked.kind is .Form { questions: .Some(_), .. } { asked.call.is_some() } else { false }
+    let is_under = is_its && t.has_agent(agent)
+    if is_under {
+        let _ = t.change_agent(agent) { a =>
+            a.work.input_settled(turn, asked, outcome, content.clone())
+            .Change
+        }
+    }
+    if !is_under { t.above_line(turn) { t => t.append(turn, .Input { asked: asked.clone(), outcome, content: content.clone() }) } }
+}
+
+/// A plan waits for the person, under the latest call it names.
+pub fn Transcript.plan_asked(mut t: Transcript, plan: chord.acp.Plan) { t.put_plan(PlanAsked { plan: plan.clone() }) }
+
+pub fn Transcript.plan_settled(mut t: Transcript, plan: chord.acp.Plan, answer: chord.acp.PlanAnswer) { t.put_plan(PlanAsked { plan: plan.clone(), answer: .Some(answer.clone()) }) }
+
+priv fn Transcript.put_plan(mut t: Transcript, move plan: PlanAsked) {
+    let .Some(at) = t.places.calls.get_cloned(plan.plan.call) else { return }
+    if move t.take(at) is .Tool { call: found } {
+        found.plan = .Some(move plan)
+        t.put(at, .Tool { call: move found })
+    }
+}

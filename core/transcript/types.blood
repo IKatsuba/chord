@@ -1,0 +1,513 @@
+/// The transcript: what a session's turns have produced, as plain state the screens draw, and the
+/// only ways it changes. Where the Dart app keeps an absent value from an empty one, so does this.
+namespace chord.transcript
+
+/// One entry. `id` is never used again in its transcript; `version` rises with every change to the
+/// entry or to anything under it, so a screen's cache compares the two.
+pub struct Entry { pub id: u64, pub version: u64 = 0, pub turn: str, pub body: Body }
+
+/// What an entry holds. A match on it has no `_` arm where it draws or prints: a new kind then does
+/// not compile until it is there.
+pub enum Body {
+    User { prompt: Prompt }
+    /// What a lead or a member was told of its team, ahead of the message below it.
+    TeamPart { part: chord.record.TeamPart }
+    Assistant { said: Said }
+    Thought { said: Said }
+    /// A plan whose every step was completed when its turn ended.
+    FinishedPlan { steps: Vec<PlanStep> }
+    Cancelled
+    /// The agent's reason, where it is neither the usual end nor a cancel.
+    Stopped { reason: str }
+    Failed { failure: Failure }
+    Warning { message: str }
+    Notice { notice: Notice }
+    Compaction { compaction: Compaction }
+    Subagent { agent: Box<Subagent> }
+    /// Between the transcript's agent and a subagent of its: a task given, a message, a reply or a report.
+    AgentMessage { message: AgentMessage }
+    /// Sent to a subagent after its task, among its work. `from` names the subagent that sent it; empty where
+    /// that is its parent's agent, as `is_by_agent` says, or nobody known.
+    ChildMessage { id: str, from: str, text: str, is_by_agent: bool }
+    /// A subagent that ended after the turn that started it: one that ends in it is said by its own entry.
+    AgentEnded { ended: AgentEnded }
+    Tool { call: ToolCall }
+    /// What a command of the person's goes through and comes to, under the command without its slash. Its turn is the
+    /// note's id: the next one of that id takes its place.
+    Noted { command: str, text: str, has_failed: bool }
+    /// What `/team` said, under the command as it was typed.
+    TeamSaid { command: str, text: str, has_failed: bool }
+    /// `/team` alone, there as long as the list of the teams is open.
+    TeamListed { command: str }
+    /// The team that `/team show` found, as it was then.
+    TeamShown { command: str, shown: Box<ShownTeam> }
+    /// The run with a selection that `/team show` found by its id, as the last call told of it.
+    TeamRecorded { command: str, call: Served }
+    /// What a command of the person's tells, as it stood when it ran.
+    Report { command: str, rows: Vec<ReportRow> }
+    /// A command the person ran themselves.
+    Shell { run: ShellRun }
+    /// How a permission was answered; one withdrawn leaves none. `title` is the request's, empty where it had
+    /// none. No `option` where the person refused and the agent offered no way to.
+    Permission { title: str, option: Option<Choice>, review: Option<Review> }
+    /// What became of a form or a link. `content` is what an accepted form sent.
+    Input { asked: Input, outcome: Outcome, content: Option<chord.forms.Content> }
+    /// The end of a turn that the agent began itself, on a prompt meant for the turn that ran; `from` is who sent that, none for the
+    /// person. `is_alone` where nothing of it stands above.
+    SelfStarted { is_alone: bool, from: Option<Sender> }
+    /// An agent that the person opened with `command`, beside the one of this transcript.
+    Opened { command: str, name: str, agent: str }
+    /// A run of a team that the person began with `command`, drawn as the call of `run_team` that it stands for.
+    Ran { command: str, call: ToolCall }
+    /// After the past of a session that was opened again: the agents that were open beside it as it was left, and are not now.
+    LeftOpen { agents: Vec<Left> }
+    /// The same of its monitors that ran as it was left, which nothing starts again.
+    MonitorsLeft { monitors: Vec<chord.monitors.Known> }
+    /// Where a fork parted from the agent of this name; `clock` is the time of day.
+    Forked { from: str, clock: str }
+    /// After the past of a session that was opened again: something of it is not shown.
+    Omitted
+}
+
+/// An agent that was open when a session was left; `agent` is its runtime. With a `team`, by the name of its file, it is a run of it: its
+/// lead with the members, `agents` in all, as far as the lead's record tells.
+@derive(Eq, Show)
+pub struct Left { pub name: str, pub agent: str, pub team: Option<str> = .None, pub agents: u64 = 1 }
+
+/// "a", "a and b", "a, b, and c".
+priv fn in_words(move names: Vec<str>) -> str {
+    let last = names.pop() catch { NotFound { .. } => return "" }
+    if names.is_empty() { return last }
+    "${std.text.join(names, ", ")}${if names.len() > 1 { "," } else { "" }} and $last"
+}
+
+/// What is said of them, one or more; each team among them once, with how to start it again.
+pub fn left_open(agents: Vec<Left>) -> str {
+    let names: Vec<str> = [if each.team.is_some() { "team ${each.name} (${each.agents} ${if each.agents == 1 { "agent" } else { "agents" }})" } else { "${each.name} (${each.agent})" } for each in agents]
+    let starts: Vec<str> = []
+    for each in agents { if each.team is .Some(team) && !starts.contains("/team run $team") { starts.push("/team run $team") } }
+    let is_one = names.len() == 1
+    let left = if is_one { "was open when this session was left and is not reopened" } else { "were open when this session was left and are not reopened" }
+    let listed = if is_one && starts.is_empty() { "it" } else { "them" }
+    let again = if starts.is_empty() { "" } else if starts.len() == 1 { " · ${starts[0]} starts the team again" } else { " · ${in_words(move starts)} start the teams again" }
+    "${in_words(move names)} $left · /resume lists $listed$again"
+}
+
+/// Both may be ""; a row without a label begins where the labels do.
+@derive(Eq, Show)
+pub struct ReportRow { pub label: str, pub text: str }
+
+/// A prompt as it was sent. `message` is the agent's id for one it reports from elsewhere: the next
+/// piece of that message runs on into it. `from` is who sent it, where that is no person.
+@derive(Eq, Show)
+pub struct Prompt { pub text: str, pub images: u64 = 0, pub message: Option<str> = .None, pub from: Option<Sender> = .None }
+
+/// A block of a reply or a thought. Its text only grows at its end, so what a screen made of the start
+/// stays true; but `plan` marks a reply that is the agent's plan of that id, replaced whole by each update
+/// to it. Like any text of the agent's it is drawn through `chord.json.plain`: a character that came
+/// in two pieces is two halves in it.
+pub struct Said { pub text: str, pub message: Option<str> = .None, pub plan: Option<str> = .None }
+
+/// The agent's words; `priority` and `status` may be ones chord does not know.
+pub struct PlanStep { pub content: str, pub priority: str, pub status: str }
+
+/// `sign_in` is there where the agent wants somebody to sign in first.
+pub struct Failure { pub message: str, pub code: Option<i64> = .None, pub sign_in: Option<chord.account.SignIn> = .None }
+
+@derive(Copy, Eq)
+pub enum Severity { Info, Warning, Error }
+
+pub struct Notice { pub severity: Severity, pub title: str, pub description: Option<str> = .None }
+
+/// A compaction of the session's context, merged from the updates of its id. `status` is `in_progress`,
+/// `completed`, `failed`, `cancelled` or a word chord does not know; `summary` is what the agent kept.
+/// `is_unasked` where the agent ran it with nothing of the person's or chord's under way.
+pub struct Compaction { pub id: str, pub status: str, pub summary: str = "", pub error: Option<str> = .None, pub is_unasked: bool = false }
+
+/// Where a subagent stands. `Ended` is an end for another reason than those named, or for none said;
+/// `Untracked` one its agent lost sight of, which a later update may take back.
+@derive(Copy, Eq)
+pub enum AgentState { Running, Completed, Failed, Cancelled, Disconnected, Ended, Untracked }
+
+/// A session of its own that the agent started for a part of its work, held apart from the parent's. Times
+/// are when the updates that told of it came, on chord's clock.
+pub struct Subagent {
+    pub id: str
+    pub title: Option<str> = .None
+    /// What it was asked to do in short; a role where `is_named_by_title`, as with Claude's adapter.
+    pub description: Option<str> = .None
+    pub is_named_by_title: bool = false
+    /// Its whole task, from the first message it got, and that message's id.
+    pub prompt: Option<str> = .None
+    pub prompt_message: Option<str> = .None
+    /// An entry before it says what it was asked.
+    pub is_addressed: bool = false
+    pub state: AgentState = .Running
+    /// It can be cancelled alone, so it tells its end itself and a cancel of the turn leaves it be.
+    pub can_cancel: bool = false
+    /// It could at some time, if not now.
+    pub could_cancel: bool = false
+    /// The person stopped it, and its agent has not said yet that it ended.
+    pub is_stopping: bool = false
+    /// It waits on the person.
+    pub waiting: Option<Waiting> = .None
+    /// What went wrong, while it stands failed.
+    pub error: Option<str> = .None
+    pub started: Option<u64> = .None
+    pub ended: Option<u64> = .None
+    /// Its messages, calls and subagents, and its plan. Its turn, usage and mode are never set: they are its
+    /// parent's session's to say.
+    pub work: Transcript
+    /// Before which entry of its work its plan is drawn.
+    pub plan_at: Option<u64> = .None
+    /// Where it is one that chord started itself.
+    pub task: Option<Task> = .None
+}
+
+@derive(Copy, Eq)
+pub struct Waiting { pub since: Option<u64> }
+
+/// `agent` is the subagent's id and `title` its title as last told; `is_task` marks the first sent to it.
+pub struct AgentMessage { pub id: str, pub is_to_agent: bool, pub agent: str, pub title: Option<str>, pub text: str, pub is_task: bool }
+
+/// `state` is never `Running` or `Untracked`. `is_by_person` where the person had stopped it. A task is said of only where it was stopped, and `stopped`
+/// by whom, if that is known.
+pub struct AgentEnded { pub name: str, pub state: AgentState, pub is_by_person: bool, pub started: Option<u64>, pub ended: Option<u64>, pub error: Option<str>, pub is_task: bool = false, pub stopped: Option<TaskStop> = .None }
+
+/// One tool call, merged from its `tool_call` and every update to it. What the agent never said is empty.
+pub struct ToolCall {
+    pub id: str
+    pub title: str = ""
+    pub kind: str = ""
+    /// `pending`, `in_progress`, `completed`, `failed`, or a word chord does not know.
+    pub status: Option<str> = .None
+    pub locations: Vec<Location> = []
+    pub content: Vec<Content> = []
+    /// What the tool was given and what it gave, as JSON; empty where that is absent or null.
+    pub raw_input: str = ""
+    pub raw_output: str = ""
+    /// Where a Codex Guardian review of the call stands, as chord's enricher files it.
+    pub guardian: Option<str> = .None
+    pub mcp: Option<Mcp> = .None
+    /// The safety review its permission request carried, kept after the request is answered.
+    pub review: Option<Review> = .None
+    /// In the order the agent first named them.
+    pub terminals: Vec<Terminal> = []
+    /// The agent asked the person its questions out of it: their entry stands in for its output.
+    pub is_asked: bool = false
+    /// The plan it put to the person.
+    pub plan: Option<PlanAsked> = .None
+    /// What chord's own server made of it.
+    pub served: Option<Served> = .None
+    /// The agent cut the call off before it ran, as Claude's adapter does to a batch a steer interrupts.
+    pub is_cut: bool = false
+    /// Where each terminal stands, so output finds its own among however many.
+    priv places: Map<str, u64> = Map.new()
+}
+
+/// A call of which nothing else is known.
+pub fn ToolCall.new(id: str, title: str) -> ToolCall { ToolCall { id: id.clone(), title: title.clone() } }
+
+/// `line` is the agent's number, unchanged.
+pub struct Location { pub path: str, pub line: Option<chord.json.Number> = .None }
+
+/// A piece of what a tool call produced.
+pub enum Content {
+    Text { text: str }
+    /// A block that is no text, as JSON: an image, a resource.
+    Block { json: str }
+    /// `old` is none for a new file.
+    Diff { path: str, old: Option<str>, new: str }
+    Terminal { id: str }
+    /// A kind chord does not know, as JSON.
+    Other { json: str }
+}
+
+/// An MCP call, where the agent wrapped it in its `rawInput`. `input` is JSON, empty where there is none.
+pub struct Mcp { pub server: Option<str>, pub tool: str, pub input: str }
+
+/// An agent's safety review of what a permission asks: `outcome` is `caution`, `incomplete` or `failed`.
+pub struct Review { pub outcome: str, pub reason: str }
+
+/// A terminal a tool call ran a command in, as its `_meta` told of it.
+pub struct Terminal {
+    pub id: str
+    pub screen: cells.Screen
+    pub folder: Option<str> = .None
+    pub is_over: bool = false
+    pub exit_code: Option<chord.json.Number> = .None
+    /// The signal that ended it, as plain as the output.
+    pub signal: Option<str> = .None
+}
+
+/// A command of the person's, run in the session's folder: each of its streams up to `SHELL_LIMIT`, as it came.
+@derive(Eq, Show)
+pub struct ShellRun {
+    pub command: str
+    pub is_running: bool = true
+    pub out: str = ""
+    pub err: str = ""
+    pub code: Option<i32> = .None
+    pub is_stopped: bool = false
+    /// Why it never ran.
+    pub error: Option<str> = .None
+    /// One of its streams went past the limit.
+    pub is_cut: bool = false
+    /// The UTF-16 units of each.
+    out_units: u64 = 0
+    err_units: u64 = 0
+}
+
+/// A form or a link that the agent asks the person for. `call` is the call it names, and `asker` the subagent's session where one asks between
+/// turns. `task` is the one that asks, in its owner's session.
+@derive(Eq, Show)
+pub struct Input { pub message: str, pub call: Option<str> = .None, pub task: Option<str> = .None, pub asker: Option<str> = .None, pub kind: InputKind }
+
+/// `schema` is JSON. `questions` are there where chord could read the form as its agent's questions.
+@derive(Eq, Show)
+pub enum InputKind { Link { url: str }, Form { schema: str, questions: Option<chord.forms.Questions> } }
+
+/// `TimedOut` is a withdrawal once the time was up that the agent gave the person.
+@derive(Copy, Eq, Show)
+pub enum Outcome { Accepted, Declined, Cancelled, TimedOut }
+
+/// No `answer` while it waits.
+pub struct PlanAsked { pub plan: chord.acp.Plan, pub answer: Option<chord.acp.PlanAnswer> = .None }
+
+/// An answer the agent offers, in its words.
+pub struct Choice { pub id: str, pub name: str, pub kind: str }
+
+/// How full the context window is, in tokens, as the agent says. `is_estimated` where one of the two is chord's own figure.
+@derive(Copy, Eq)
+pub struct Usage { pub used: chord.json.Number, pub size: chord.json.Number, pub is_estimated: bool = false }
+
+/// Where the turn stands. `since` and `at` are the monotonic milliseconds of chord's clock. Whether
+/// it waits for the person is not here: the session's waits say so.
+@derive(Eq)
+pub enum Turn {
+    Idle
+    Running { turn: str, since: u64 }
+    /// Asked to stop; it ends with its answer.
+    Cancelling { turn: str, since: u64, at: u64 }
+}
+
+pub struct Transcript {
+    pub entries: Vec<Entry> = []
+    /// The latest plan; it stays after its turn until every step is done.
+    pub plan: Vec<PlanStep> = []
+    /// The id the agent gave that plan, if it did.
+    pub plan_id: Option<str> = .None
+    pub turn: Turn = .Idle
+    /// While none runs and a request is shown: the turn it holds open, the last that ended or the one it was asked after.
+    pub held: str = ""
+    pub usage: Option<Usage> = .None
+    pub mode: Option<str> = .None
+    /// Rises with every change to any part of the transcript.
+    pub version: u64 = 0
+    /// How often its entries have changed: a turn that is cancelled, a plan or how full the context is change none.
+    pub changes: u64 = 0
+    /// How many of them were words of chord's own, of nothing the agent did.
+    pub own: u64 = 0
+    priv next_id: u64 = 1
+    priv places: Places = Places {}
+    /// The subagents that stand in more than one place: two of them each told of one of the same id.
+    twins: Vec<str> = []
+    /// How deep this work is: that of the session is 0, that of a subagent of its 1.
+    level: u64 = 0
+    /// Those this subagent announced at the deepest level, which stand beside it.
+    beside: Map<str, Beside> = Map.new()
+    /// Whether it is a past that is played, and no entry of it was put between others or taken out yet. The Dart app then says nothing
+    /// of the end of a subagent that outlives its turn: it looks at entries that it has changed by then for what had been at work.
+    is_past: bool = false
+    /// Calls that were served before the agent told of them.
+    untied: Vec<Served> = []
+    /// The calls in whose place the task stands that each started.
+    replaced: Set<str> = Set.new()
+    /// The first entry that changed since this was last set to none.
+    touched: Option<u64> = .None
+}
+
+pub fn Transcript.new() -> Transcript { Transcript {} }
+
+/// Plays a past into it, by `play`.
+pub fn Transcript.recall(mut t: Transcript, play: |mut Transcript| -> ()) {
+    t.is_past = true
+    play(mut t)
+    t.is_past = false
+}
+
+/// An empty one in the place of another: its entries' ids go on, so that nothing drawn of the other is taken for one of its own.
+pub fn Transcript.after(t: Transcript) -> Transcript { Transcript { version: t.version + 1, changes: t.changes + 1, own: t.own, next_id: t.next_id, touched: .Some(0) } }
+
+/// How deep subagents nest at most. All that goes through them calls itself for each level, so an agent
+/// could end chord with a few thousand. One announced deeper stands beside the subagent that announced it. The Dart app
+/// has no limit. No agent known goes beyond a few levels.
+pub const DEEPEST_AGENT: u64 = 100
+
+/// What the messages with a subagent that stands beside this one need to know of it.
+struct Beside { title: Option<str>, is_addressed: bool }
+
+/// Where entries stand by the ids updates name them by, so that an update finds its own at once in a long
+/// transcript.
+struct Places {
+    /// The latest call of each id.
+    calls: Map<str, u64> = Map.new()
+    compactions: Map<str, u64> = Map.new()
+    /// The reply each plan became.
+    plans: Map<str, u64> = Map.new()
+    /// The entries that are each subagent or have it somewhere under them, in order.
+    agents: Map<str, Vec<u64>> = Map.new()
+    /// The subagents right here, not under another.
+    children: Map<str, u64> = Map.new()
+    /// The messages between this agent and those, and the messages it was itself told.
+    messages: Map<str, u64> = Map.new()
+    told: Map<str, u64> = Map.new()
+    /// By turn, the calls that switched the mode, or did once, in order.
+    switches: Map<str, Vec<u64>> = Map.new()
+}
+
+priv fn Places.note(mut p: Places, at: u64, turn: str, body: Body) {
+    match body {
+        .Tool { call } => {
+            p.calls.insert(call.id.clone(), at)
+            if call.kind == SWITCH { p.note_switch(at, turn) }
+        },
+        .Compaction { compaction } => p.compactions.insert(compaction.id.clone(), at),
+        .Assistant { said } => { if said.plan is .Some(plan) { p.plans.insert(plan.clone(), at) } },
+        .Subagent { agent } => {
+            let a = agent.view()
+            p.note_agent(at, a.id)
+            if !p.children.contains(a.id) { p.children.insert(a.id.clone(), at) }
+            for id in a.work.places.agents.keys_view() { p.note_agent(at, id) }
+        },
+        .AgentMessage { message } => p.messages.insert(message.id.clone(), at),
+        .ChildMessage { id, .. } => p.told.insert(id.clone(), at),
+        _ => {},
+    }
+}
+
+const SWITCH: str = "switch_mode"
+
+fn Places.note_agent(mut p: Places, at: u64, id: str) { note_in(mut p.agents, id, at) }
+
+fn Places.note_switch(mut p: Places, at: u64, turn: str) { note_in(mut p.switches, turn, at) }
+
+/// Into the list under `key`, once and in its order. One after all the others, the usual, costs no search.
+priv fn note_in(mut lists: Map<str, Vec<u64>>, key: str, at: u64) {
+    let slot = lists.ensure_str(key, [])
+    lists.with_value_mut(slot) { list =>
+        let from: u64 = 0
+        let to = list.len()
+        if to > 0 && list[to - 1] < at { from = to }
+        while from < to {
+            let middle = from + (to - from) / 2
+            if list[middle] < at { from = middle + 1 } else { to = middle }
+        }
+        if from == list.len() { list.push(at) } else if list[from] != at { list.insert(from, at) catch { std.NotFound { .. } => return } }
+    }
+}
+
+/// The `n`th entry that is the subagent `id` or has it under it.
+fn Places.agent_at(p: Places, id: str, n: u64) -> Option<u64> {
+    if p.agents.get_view(id) is .Some(list) { return list.get_cloned(n) }
+    .None
+}
+
+/// How often it changed by what is not of chord's own.
+pub fn Transcript.heard_changes(t: Transcript) -> u64 { t.changes - t.own }
+
+fn Transcript.touch(mut t: Transcript, at: u64) {
+    t.version += 1
+    t.changes += 1
+    t.touched = if t.touched is .Some(first) { .Some(std.num.min(first, at)) } else { .Some(at) }
+}
+
+/// A new entry at the end, under `turn`.
+pub fn Transcript.append(mut t: Transcript, turn: str, move body: Body) {
+    let at = t.entries.len()
+    t.touch(at)
+    t.places.note(at, turn, body)
+    let id = t.next_id
+    t.next_id += 1
+    t.entries.push(Entry { id, turn: turn.clone(), body: move body })
+}
+
+/// A new entry before the one at `at`. This and `remove` go through the whole transcript: no part of a
+/// stream may need them.
+fn Transcript.insert(mut t: Transcript, at: u64, turn: str, move body: Body) {
+    t.touch(at)
+    let id = t.next_id
+    t.next_id += 1
+    t.is_past = false
+    try { t.entries.insert(at, Entry { id, turn: turn.clone(), body: move body })? } catch { std.NotFound { .. } => return }
+    t.find_places()
+}
+
+fn Transcript.remove(mut t: Transcript, at: u64) {
+    t.touch(at)
+    t.is_past = false
+    try { let _ = t.entries.remove(at)? } catch { std.NotFound { .. } => return }
+    t.find_places()
+}
+
+/// Takes away each row of a `/team` that lists the teams.
+pub fn Transcript.unlist_teams(mut t: Transcript) {
+    let at = t.entries.len()
+    while at > 0 {
+        at -= 1
+        if t.entries[at].body is .TeamListed { .. } { t.remove(at) }
+    }
+}
+
+fn Transcript.find_places(mut t: Transcript) {
+    t.places = Places {}
+    for at in 0..t.entries.len() { t.places.note(at, t.entries[at].turn, t.entries[at].body) }
+}
+
+/// Takes what the entry at `at` holds, to change it: only handles move, so its size costs nothing. It
+/// goes back by `put`, or by `restore` where nothing changed.
+pub fn Transcript.take(mut t: Transcript, at: u64) -> Body { std.mem.replace(mut t.entries[at].body, .Cancelled) }
+
+fn Transcript.restore(mut t: Transcript, at: u64, move body: Body) { t.entries[at].body = move body }
+
+/// Gives an entry what it holds now, and counts the change.
+pub fn Transcript.put(mut t: Transcript, at: u64, move body: Body) {
+    t.touch(at)
+    t.entries[at].body = move body
+    t.entries[at].version += 1
+}
+
+/// Gives where it parted last its time of day.
+pub fn Transcript.date(mut t: Transcript, clock: str) {
+    let at = t.entries.len()
+    while at > 0 {
+        at -= 1
+        if t.entries[at].body is .Forked { from, .. } { return t.put(at, .Forked { from: from.clone(), clock: clock.clone() }) }
+    }
+}
+
+/// The prompt as it is drawn: after its words an `[Image #n]` for each image they do not show yet.
+pub fn Prompt.drawn(p: Prompt) -> str {
+    let shown = images_shown(p.text)
+    let out = p.text.clone()
+    for i in shown..std.num.max(shown, p.images) {
+        if !out.is_empty() { out.push(" ") }
+        out.push("[Image #${i + 1}]")
+    }
+    out
+}
+
+const IMAGE: str = "[Image #"
+
+priv fn images_shown(text: str) -> u64 {
+    let n: u64 = 0
+    let from: u64 = 0
+    while (try text.find_from(IMAGE, from)).ok() is .Some(at) {
+        let digits = at + IMAGE.len()
+        let end = digits
+        while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1 }
+        if end > digits && end < text.len() && text.byte(end) == ']' { n += 1 }
+        from = end
+    }
+    n
+}

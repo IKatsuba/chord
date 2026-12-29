@@ -1,0 +1,560 @@
+/// A window over several agents, none of them a process: each one's own is its own over every change of the front, and what is late or comes of one
+/// that is behind goes there or nowhere. All of them have a session `s` and count their calls and requests alike.
+namespace chord.ui
+
+const UNDO: str = "\u{1a}"
+
+/// Main and one beside it for each name, their keys from 2 on and their processes the same; all ready, main in front.
+fn crew(names: [str], cols: u64 = 80, rows: u64 = 24) -> Hand fails { chord.app.NotOpened } {
+    let h = hand(cols, rows)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    for name in names {
+        let key = h.w.app.open_beside("codex", name, "id-$name", .None, h.now())?
+        h.w.settle(h.now())
+        h.frame()
+        h.is(key)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"Its Model"},{"modelId":"n","name":"Its Other"}]}}}"#])
+    }
+    h.is(1)
+    h.sent = []
+    h.sent_to = []
+    h
+}
+
+/// Whose words the next lines are.
+fn Hand.is(mut h: Hand, key: u64) { h.proc = key }
+
+/// Another agent comes to the front.
+fn Hand.goes_to(mut h: Hand, key: u64) {
+    h.w.show(key, h.now())
+    h.frame()
+}
+
+/// What each agent was sent of prompts since the last call, as "PROC TEXT".
+fn Hand.sent_each(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for (proc, line) in std.mem.take(mut h.sent_to) {
+        if !line.contains("\"session/prompt\"") { continue }
+        let at = line.find("\"text\":\"") catch { std.NotFound {} => continue }
+        let end = line.find_from("\"", at + 8) catch { std.NotFound {} => continue }
+        out.push("$proc ${line[at + 8..end]}")
+    }
+    std.text.join(out, "; ")
+}
+
+test "behind: each agent has its draft with the caret, those set aside and its bash mode, and no undo goes back over a change" {
+    let h = crew(["ann", "bob"])?
+    h.reads("first")
+    h.reads("\u{1b}[B")
+    h.reads("main's\u{1b}[D\u{1b}[D")
+    h.goes_to(2)
+    assert h.draft() == "" && !h.w.is_bash
+    h.reads("!ls")
+    h.goes_to(1)
+    assert h.draft() == "main's" && h.w.draft.caret() == 4 && !h.w.is_bash
+    h.reads(UNDO)
+    assert h.draft() == "main's"
+    h.reads("X")
+    h.reads(UNDO)
+    assert h.draft() == "main's"
+    h.goes_to(2)
+    assert h.draft() == "ls" && h.w.is_bash && h.shows("! for bash mode")
+    // One agent's own set aside is none of another's.
+    h.goes_to(3)
+    h.reads("\u{1b}[A")
+    assert h.draft() == ""
+    h.goes_to(1)
+    h.reads("\u{5}\u{15}")
+    assert h.draft() == ""
+    h.reads("\u{1b}[A")
+    assert h.draft() == "first"
+}
+
+test "behind: a prompt goes to the agent in front, its turn and its queue go on behind, and all share what was sent" {
+    let h = crew(["ann"])?
+    h.reads("one\r")
+    h.reads("later\r")
+    h.goes_to(2)
+    h.reads("two\r")
+    assert h.sent_each() == "1 one; 2 two"
+    h.is(1)
+    h.replies("of main")
+    assert !h.shows("of main")
+    h.ends(2)
+    h.pass(1_000)
+    assert h.sent_each() == "1 later" && h.shows("› two") && !h.shows("later")
+    // The last that was sent, to whomever.
+    h.reads("\u{1b}[A\u{1b}[A")
+    assert h.draft() == "later"
+    h.goes_to(1)
+    assert h.shows("of main") && h.shows("later") && h.draft() == ""
+}
+
+test "behind: a request keeps its lit row, is new to the person as it comes to the front, and is answered by its own agent" {
+    let h = crew(["ann"])?
+    h.reads("go\r")
+    h.goes_to(2)
+    h.reads("go\r")
+    for key in [1u64, 2] {
+        h.is(key)
+        h.asks(7, "Run $key")
+    }
+    h.sent_to = []
+    // Both are of the same number.
+    assert h.lit() == "1. Yes" && h.shows("Run 2")
+    h.reads("\u{1b}[B")
+    assert h.lit() == "2. No"
+    // No key is held any more, and nothing was typed for long.
+    h.pass(REST_MS)
+    h.goes_to(1)
+    h.goes_to(2)
+    // What is pressed before a frame has shown it does not move in it.
+    h.w.show(1, h.now())
+    h.reads("\u{1b}[B")
+    assert h.lit() == "1. Yes" && h.shows("Run 1")
+    // It has been there for long, but the person has only come to it.
+    h.reads("\r")
+    assert h.sent_to.is_empty()
+    h.goes_to(2)
+    assert h.lit() == "2. No"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 2 && h.sent_to[0].1.contains("\"n\"")
+    h.goes_to(1)
+    assert h.lit() == "1. Yes" && h.w.app.sessions[0].waits.len() == 1
+}
+
+test "behind: a form half filled in, and a plan's note with the choice on it, are there on coming back" {
+    let h = crew(["ann", "bob"])?
+    for key in [1u64, 2, 3] {
+        h.goes_to(key)
+        h.reads("go\r")
+        h.is(key)
+        if key == 1 { h.agent([r#"{"jsonrpc":"2.0","id":5,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Who?","requestedSchema":{"type":"object","properties":{"name":{"type":"string"}}}}}"#]) } else { h.puts_plan(5) }
+        h.pass(REST_MS)
+        h.reads(if key == 1 { "half" } else { "${NOTED}note $key" })
+    }
+    h.goes_to(1)
+    assert h.shows("half") && h.w.plan_note.is_none()
+    h.reads("!")
+    h.goes_to(2)
+    assert h.shows("note 2") && !h.shows("note 3") && h.w.chosen == 3
+    h.goes_to(3)
+    assert h.shows("note 3")
+    h.goes_to(1)
+    assert h.shows("half!")
+}
+
+test "behind: what is open for one agent closes as another comes to the front, with no choice made; what is the window's stays" {
+    for (open, shown) in [("/model\r", "Its Other"), ("/mcp\r", "MCP servers"), ("\u{10}", "Search commands"), ("\u{12}", "before"), ("/", "/clear")] {
+        let h = crew(["ann"])?
+        h.goes_to(2)
+        h.reads("before\r")
+        h.is(2)
+        h.ends(2)
+        h.sent_to = []
+        h.reads(open)
+        assert h.shows(shown) && (h.w.has_open_picker() || h.w.seek.is_some() || h.w.search.is_some() || h.w.is_completing())
+        let draft = h.draft()
+        h.goes_to(1)
+        assert !h.w.has_open_picker() && h.w.seek.is_none() && h.w.search.is_none() && !h.w.has_offers()
+        h.reads("\r")
+        assert h.sent_to.is_empty()
+        h.goes_to(2)
+        assert h.draft() == draft && h.w.picker.is_none() && !h.w.is_mcp && h.w.seek.is_none() && h.w.search.is_none()
+        // The commands are looked for again by the draft.
+        assert h.w.is_completing() == (open == "/")
+    }
+    let h = crew(["ann"])?
+    h.reads("/theme\r")
+    h.reads("\u{1b}[B")
+    let lit = h.w.dressed.clone()
+    h.goes_to(2)
+    assert h.w.has_themes() && h.w.dressed == lit
+    h.reads(ESC)
+    h.reads("?")
+    h.goes_to(1)
+    assert h.w.is_help
+}
+
+test "behind: a picker asked for before the agent was there, the earlier sessions while they are read and what waits on nobody are given up" {
+    let h = opening(80, 24)
+    h.w.app.tell_of("fake", .Off)
+    h.w.app.starts = .Some(chord.cli.scripted("agent"))
+    let ann = h.w.app.open_beside("codex", "ann", "a", .None, h.now())?
+    h.reads("/model\r")
+    assert h.w.asked_picker.is_some()
+    h.goes_to(ann)
+    h.goes_to(1)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"m","availableModels":[{"modelId":"m","name":"M"}]}}}"#])
+    assert h.w.picker.is_none()
+    h.reads("/resume\r")
+    let .Some(id) = h.w.looking else { return assert false }
+    h.goes_to(ann)
+    let _ = h.hears([.Sessions { id, found: [] }])
+    assert h.w.earlier.is_none() && h.w.app.sessions[1].transcript.entries.is_empty()
+    h.goes_to(1)
+    h.reads(ATTENTION)
+    assert h.shows("Nothing waits on you")
+    h.goes_to(ann)
+    assert !h.shows("Nothing waits on you")
+}
+
+test "behind: a transcript stays where it was scrolled to and tells of what came meanwhile; one never shown stands at its end" {
+    let h = crew(["ann"])?
+    h.reads("go\r")
+    for i in 0..60u64 { h.replies("row $i  \n") }
+    h.reads("\u{1b}[5~")
+    let was = h.over_list()
+    assert h.shows("lines below") && !h.shows("new output")
+    h.is(2)
+    let _ = h.w.app.want(2, .Send { prompt: chord.session.Prompt { text: "go" } }, h.now())
+    for i in 0..60u64 { h.replies("of ann $i  \n") }
+    assert h.over_list() == was
+    h.goes_to(2)
+    assert h.shows("of ann 59") && h.w.transcript.follows()
+    h.is(1)
+    h.replies("more")
+    h.goes_to(1)
+    assert h.shows("new output") && h.shows("row 20") == was.contains("row 20") && !h.w.transcript.follows()
+}
+
+/// What the last row says is below, and the rows over it.
+priv fn Hand.stands(mut h: Hand) -> (str, str) {
+    let all = h.screen()
+    let at = all.find(" ── ↓ ") catch { std.NotFound {} => return ("", all) }
+    (all[at..all.find_from(" below", at) ?? all.len()].clone(), all[..at].clone())
+}
+
+priv fn said_in(id: str, text: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"$id\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}}}" }
+
+test "behind: how many rows are below, where one of them came meanwhile, is guessed as the Dart app does, by the frames that the replies fell into, and nothing moves" {
+    let long = ""
+    for i in 1..61u64 { long.push("paragraph $i\n\n") }
+    let (one, two, end) = (said_in("a", long), said_in("b", long), r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#)
+    // The numbers are the Dart app's: at once; and with 300 ms before the end, or between the replies.
+    for (first, then, below) in [(0u64, 0u64, "~98"), (0, 2, "~157"), (1, 1, "~157")] {
+        let h = crew([])?
+        h.reads("go\r")
+        let all: Vec<str> = [one.clone(), two.clone(), end.clone()]
+        if first > 0 { h.agent(all[..first]) }
+        if then > first { h.agent(all[first..then]) }
+        h.agent(all[then..])
+        h.pass(1_000)
+        h.reads("\u{1b}[5~")
+        h.reads("\u{1b}[5~")
+        h.reads("/new codex --name ann")
+        let was = h.stands()
+        h.reads("\r")
+        assert h.w.key == 2
+        h.goes_to(1)
+        let now = h.stands()
+        assert was.0 == " ── ↓ 35 lines" && now.0 == " ── ↓ $below lines"
+        // The list of agents takes rows below; the row on top stays.
+        assert now.1.contains("paragraph 34") && was.1.starts_with(now.1)
+    }
+}
+
+priv fn image(data: str) -> chord.host.Clip { .Image { kind: "image/png", data: data.clone() } }
+
+test "behind: an image that was read late goes into the draft it was asked for, at its caret, and an error is said nowhere" {
+    let h = crew(["ann", "bob"])?
+    h.goes_to(2)
+    h.reads("look here\u{1b}[D\u{1b}[D\u{1b}[D\u{1b}[D")
+    h.reads("\u{16}\u{16}")
+    let procs = std.mem.take(mut h.pasted)
+    assert procs.len() == 2
+    h.goes_to(3)
+    h.reads("bob's")
+    let _ = h.hears([.Pasted { proc: procs[0], clip: image("QQ==") }, .Pasted { proc: procs[1], clip: .Nothing { why: "no image there" } }])
+    assert h.draft() == "bob's" && h.w.images.held.is_empty() && !h.shows("no image there")
+    // Another's prompt takes nothing of it away.
+    h.reads("\r")
+    h.goes_to(2)
+    assert h.draft() == "look [Image #1] here"
+    h.sent_to = []
+    h.reads("\r")
+    assert h.sent_to.len() == 1 && h.sent_to[0].0 == 2 && h.sent_to[0].1.contains("QQ==")
+    // The numbers go on, over all.
+    h.goes_to(3)
+    h.reads("\u{16}")
+    let _ = h.hears([.Pasted { proc: std.mem.take(mut h.pasted)[0], clip: image("Qg==") }])
+    assert h.draft() == "[Image #2] "
+}
+
+test "behind: a command for the shell takes no late image, a prompt whose files are read late is not sent, and nothing reaches an agent's next session or none" {
+    let h = crew(["ann"])?
+    h.goes_to(2)
+    h.reads("\u{16}")
+    h.reads("!ls")
+    h.goes_to(1)
+    let _ = h.hears([.Pasted { proc: std.mem.take(mut h.pasted)[0], clip: image("QQ==") }])
+    h.goes_to(2)
+    assert h.draft() == "ls" && h.w.images.held.is_empty()
+    h.reads("\u{15}\u{7f}")
+    h.reads("see /w/a.png \r")
+    let id: u64 = 0
+    for each in h.w.app.finds { if each is .Read { id: its, .. } { id = its } }
+    assert id != 0 && h.w.is_sending()
+    h.goes_to(1)
+    h.sent_to = []
+    let _ = h.hears([.Images { id, found: [.Some(("image/png", "QQ=="))] }])
+    assert h.sent_to.is_empty() && h.draft() == "" && !h.w.is_sending()
+    h.goes_to(2)
+    assert h.draft() == "see /w/a.png "
+    h.reads("\u{16}")
+    let proc = std.mem.take(mut h.pasted)[0]
+    h.w.app.close_beside(2, h.now())
+    let _ = h.hears([.Pasted { proc, clip: image("QQ==") }])
+    assert h.w.key == 1 && h.draft() == "" && h.w.behind.is_empty() && h.w.images.held.is_empty()
+}
+
+test "behind: a prompt whose file is read with another agent in front goes to nobody, and what is lit there does not run (CHD-798)" {
+    let h = crew(["ann", "bob"])?
+    h.goes_to(2)
+    h.reads("see /w/a.png \r")
+    let id: u64 = 0
+    for each in h.w.app.finds { if each is .Read { id: its, .. } { id = its } }
+    h.reads("\u{15}")
+    h.reads("/cos")
+    h.goes_to(3)
+    h.reads("/cos")
+    h.sent_to = []
+    let _ = h.hears([.Images { id, found: [.Some(("image/png", "QQ=="))] }])
+    assert id != 0 && h.sent_to.is_empty() && h.draft() == "/cos" && h.w.lit().is_some() && h.w.history.prompts.is_empty()
+    h.goes_to(2)
+    assert h.draft() == "/cos" && h.sent_to.is_empty() && h.w.history.prompts.is_empty() && h.w.app.sessions.len() == 3
+}
+
+test "behind: what an editor left is the draft of the agent that opened it, and that it failed is said nowhere" {
+    for text in [Option.Some("from the editor"), .None] {
+        let h = crew(["ann"])?
+        h.reads("mine")
+        h.reads("\u{7}")
+        assert h.w.asked_editor() == .Some("mine")
+        h.goes_to(2)
+        h.reads("hers")
+        h.w.edited(text, "it broke", h.now())
+        h.frame()
+        assert h.draft() == "hers" && !h.shows("it broke")
+        h.goes_to(1)
+        assert h.draft() == (text ?? "mine") && h.w.draft.caret() == h.draft().len() && !h.shows("it broke")
+        // Once more, and the agent is gone.
+        h.goes_to(2)
+        h.reads("\u{7}")
+        assert h.w.asked_editor() == .Some("hers")
+        h.w.app.close_beside(2, h.now())
+        h.w.settle(h.now())
+        h.w.edited(.Some("late"), "", h.now())
+        assert h.w.key == 1 && h.draft() == (text ?? "mine")
+    }
+}
+
+test "behind: what became of a setting is said under its command, where that was typed" {
+    let h = crew(["ann"])?
+    h.w.settings_file = .Some("/f")
+    h.reads("/vim\r")
+    h.goes_to(2)
+    let id: u64 = 0
+    for each in h.w.app.records { if each is .Save { id: its, .. } { id = its } }
+    let _ = h.hears([.Saved { id, why: .None }])
+    assert !h.shows("Vim mode on")
+    h.goes_to(1)
+    assert h.shows("Vim mode on")
+}
+
+test "behind: an agent that fails, gives back its prompts or does not end tells of it where it is, and to main, whose draft stays" {
+    let h = crew(["ann", "bob"])?
+    h.goes_to(2)
+    h.reads("run\r")
+    h.reads("queued\r")
+    h.reads("draft")
+    h.goes_to(1)
+    h.reads("mine")
+    let _ = h.w.app.want(2, .Interrupt, h.now())
+    h.w.settle(h.now())
+    let _ = h.hears([.Stuck { proc: 3, pid: 9, words: chord.host.Words {}, why: "it holds on" }])
+    assert h.shows("✗ bob exited · ctrl+x a to go") && h.shows(" ← from chord\n   ⎿  bob's agent exited. open_agent opens it again.\n") && !h.shows("it holds on") && h.draft() == "mine"
+    h.goes_to(2)
+    assert h.draft() == "queued\ndraft" && h.w.draft.caret() == 12
+    h.goes_to(3)
+    assert h.shows("The agent did not end: it holds on")
+    // One that does not start.
+    let key = h.w.app.open_beside("codex", "cat", "c", .None, h.now())?
+    h.w.settle(h.now())
+    h.frame()
+    let _ = h.hears([.Refused { proc: h.started, why: "no such program" }])
+    assert !h.shows("no such program")
+    h.goes_to(key)
+    assert h.shows("no such program")
+}
+
+test "behind: with the agent in front closed main is there with its own, what the other had is gone, and a new one under its name begins anew" {
+    let h = crew(["ann"])?
+    h.reads("mine")
+    h.goes_to(2)
+    h.reads("run\r")
+    h.reads("queued\r")
+    h.reads("hers")
+    h.reads("/model")
+    h.w.app.close_beside(2, h.now())
+    h.w.settle(h.now())
+    h.frame()
+    assert h.w.key == 1 && h.draft() == "mine" && h.w.behind.is_empty()
+    let ann = h.w.app.open_beside("codex", "ann", "a", .None, h.now())?
+    h.goes_to(ann)
+    assert ann == 3 && h.draft() == ""
+}
+
+test "behind: another session of main's takes the prompts back that main had, and none of the agents that close with it" {
+    let h = crew(["ann"])?
+    h.reads("run\r")
+    h.reads("main's\r")
+    h.goes_to(2)
+    h.reads("run\r")
+    h.reads("ann's\r")
+    h.reads("hers")
+    h.w.replace(.Some(chord.session.Resume { id: "old" }), h.now())
+    h.frame()
+    assert h.w.key == 1 && h.draft() == "main's" && h.w.behind.is_empty() && h.w.app.teller.roster.agents.len() == 1
+}
+
+test "behind: what is selected, a picked block, the keys of a sequence and the words on a copy end with a change of the front" {
+    let h = crew(["ann"])?
+    h.reads("go\r")
+    h.replies("some words\n\n```sh\nls\n```\n")
+    let lines = h.screen().lines()
+    let y: u64 = 1
+    while !lines[y - 1].contains("some words") { y += 1 }
+    h.reads("\u{1b}[<0;4;${y}M\u{1b}[<32;9;${y}M\u{1b}[<0;9;${y}m")
+    assert h.w.has_selected()
+    h.goes_to(2)
+    assert !h.w.has_selected() && h.w.copied.is_none()
+    h.goes_to(1)
+    assert !h.w.has_selected()
+    h.reads("\u{18}b")
+    assert h.w.picked.is_some()
+    h.goes_to(2)
+    assert h.w.picked.is_none()
+    h.reads("\u{18}")
+    assert !h.w.held.keys.is_empty()
+    h.goes_to(1)
+    assert h.w.held.keys.is_empty()
+}
+
+/// What an agent's own words are made of in the run below: the letter of its key.
+priv fn letter(key: u64) -> str { "abcdefgh"[key - 1..key].clone() }
+
+test "behind: over any run of keys, switches and late results nothing of one agent is ever another's" {
+    for seed in 1..25u64 {
+        let h = crew(["ann", "bob", "cat"], 60, 16)?
+        // Everything here has a letter of its agent only: the drafts, the prompts, the replies, the images and what the editor leaves.
+        let rng = seed * 7_919 % 0x8000_0000
+        let images: Vec<(u64, u64)> = []
+        let editing: Option<u64> = .None
+        for step in 0..120u64 {
+            rng = (rng * 1_103_515_245 + 12_345) % 0x8000_0000
+            let (what, other) = (rng / 7 % 12, rng / 97 % 4 + 1)
+            let own = letter(h.w.key)
+            match what {
+                0 | 1 | 2 => h.goes_to(other),
+                3 | 4 => h.reads("$own$own"),
+                5 => {
+                    h.reads("\r")
+                    h.reads("\r")
+                },
+                6 => {
+                    h.reads("\u{16}")
+                    for proc in std.mem.take(mut h.pasted) { images.push((proc, h.w.key)) }
+                },
+                7 => if !images.is_empty() {
+                    let (proc, key) = images.remove(0)?
+                    let _ = h.hears([.Pasted { proc, clip: image("${letter(key)}${letter(key)}==") }])
+                },
+                8 => if editing.is_none() {
+                    h.reads("\u{7}")
+                    if h.w.asked_editor().is_some() { editing = .Some(h.w.key) }
+                } else if editing.take() is .Some(key) {
+                    h.w.edited(.Some(letter(key)), "", h.now())
+                    h.frame()
+                },
+                9 => {
+                    h.is(other)
+                    h.replies(letter(other))
+                },
+                10 => {
+                    // A turn that is called off gives its queue back.
+                    let _ = h.w.app.want(other, .Interrupt, h.now())
+                    h.w.settle(h.now())
+                    h.frame()
+                },
+                _ => {
+                    h.is(other)
+                    h.asks(100 + step, letter(other))
+                    h.reads("\r")
+                },
+            }
+            for key in 1..5u64 {
+                let at = h.w.app.place(key)
+                let text = if key == h.w.key { h.draft() } else { let i = h.w.behind_at(key); h.w.behind[i].text.clone() }
+                for other in 1..5u64 {
+                    if other == key { continue }
+                    // `[Image #1]` has an `a` of its own.
+                    assert !text.replace("[Image #", "").contains(letter(other))
+                    for each in h.w.app.sessions[at].queue { assert !each.prompt.text.replace("[Image #", "").contains(letter(other)) }
+                }
+            }
+            for (proc, line) in std.mem.take(mut h.sent_to) {
+                if !line.contains("\"session/prompt\"") { continue }
+                for other in 1..5u64 { if other != proc { assert !line.contains("${letter(other)}${letter(other)}==") && !line.contains("\"text\":\"${letter(other)}") } }
+            }
+        }
+    }
+}
+
+test "behind: a fork shows what its source showed, with nothing of the source's draft, and each goes on by itself" {
+    let h = crew([])?
+    h.reads("before\r")
+    h.agent([r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"the answer"}}}}"#, r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#])
+    h.frame()
+    h.reads("main's draft")
+    let key = h.w.fork_beside(1, "twig", "t", h.now())?
+    h.goes_to(key)
+    assert h.shows("before") && h.shows("the answer") && h.draft() == "" && h.shows("twig · fake · forked from main 0s ago") && !h.shows("── forked")
+    h.is(key)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"f"}}"#])
+    h.w.app.date(key, "08:51")
+    h.frame()
+    assert h.shows("── forked from main · 08:51 ──")
+    h.reads("onward\r")
+    assert h.shows("onward")
+    h.goes_to(1)
+    assert h.draft() == "main's draft" && h.shows("the answer") && !h.shows("onward") && !h.shows("forked from")
+}
+
+test "behind: a fork shows what the window said in its source, and so does a fork of that, but not why an agent did not start" {
+    let h = crew([])?
+    h.w.warn(["settings.json: no such theme"])
+    h.reads("before\r")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#])
+    h.w.say_to(1, .Noted { text: "it did not end", has_failed: true })
+    h.w.say_to(1, .NoStart { why: "it is broken", pinned: "", words: .None, way: "" })
+    h.frame()
+    assert h.shows("no such theme") && h.shows("it did not end") && h.shows("it is broken")
+    let twig = h.w.fork_beside(1, "twig", "t", h.now())?
+    // Of one that is behind.
+    let bud = h.w.fork_beside(twig, "bud", "b", h.now())?
+    for key in [twig, bud] {
+        h.goes_to(key)
+        assert h.shows("no such theme") && h.shows("before") && h.shows("it did not end") && !h.shows("it is broken")
+    }
+    // Each has its own from there on.
+    h.w.say_to(twig, .Noted { text: "of the twig", has_failed: false })
+    h.frame()
+    assert !h.shows("of the twig")
+    h.goes_to(twig)
+    assert h.shows("of the twig")
+    h.goes_to(1)
+    assert h.shows("no such theme") && h.shows("it is broken") && !h.shows("of the twig")
+}

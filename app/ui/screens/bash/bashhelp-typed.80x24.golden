@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────────────────────────
+  enter to send                           esc to close completions
+  tab to send the oldest queued now       ! for bash mode
+  shift or \ + enter for a newline        backspace to leave bash mode
+  ctrl + g to edit in $EDITOR             esc to interrupt or stop a command
+  ctrl + v to paste an image              shift + tab to cycle modes
+  alt + ← → to move by word               ctrl + o for verbose output
+  cmd + ← → to line start or end          ctrl + c to clear input
+  cmd + a to select all input             ctrl + d or ctrl + c twice to quit
+  cmd + z to undo, with shift to redo     ctrl + x a for what waits on you
+  ↑ ↓ for prompts, agents, background     ctrl + x b to pick a code block
+  x to close an agent, stop background    c r to copy or put in the prompt
+  enter for background, details, a call   1–9 to pick a choice
+  ctrl + r to search prompts              ↑ ↓ j k ← → to move or change a value
+  tab enter to take a match               enter to pick the highlighted choice
+  esc to cancel a search                  esc to reject a permission
+  pgup pgdn or wheel to scroll            esc ← to leave a picker or shortcuts
+  shift + ↑ ↓ to scroll a line            ctrl + a to show all directories
+  ── ↓ 6 lines below · pagedown to scroll ──────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ !                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ! for bash mode                                       Opus 5.6 · high effort
+--- styles
+0:1-79 - - dim
+1:2-66 - - dim
+2:2-57 - - dim
+3:2-70 - - dim
+4:2-76 - - dim
+5:2-68 - - dim
+6:2-69 - - dim
+7:2-65 - - dim
+8:2-76 - - dim
+9:2-74 - - dim
+10:2-73 - - dim
+11:2-74 - - dim
+12:2-62 - - dim
+13:2-79 - - dim
+14:2-78 - - dim
+15:2-68 - - dim
+16:2-78 - - dim
+17:2-74 - - dim
+18:2-80 - - dim
+20:0-80 #fd5db1
+21:0-80 #fd5db1
+22:0-80 #fd5db1
+23:2-17 #fd5db1
+23:56-78 - - dim

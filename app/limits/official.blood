@@ -1,0 +1,233 @@
+/// The real source: the provider's own program, found on the PATH and run in the way its own tools run it, asked for the limits and for nothing else. It
+/// never has a prompt. As the Dart app's `platform/resource_executable.dart`, `platform/resource_worker.dart` and `session/codex_resources.dart`.
+///
+/// Only `chord.main` has this. No test starts it but with a PATH and an environment of its own.
+namespace chord.limits
+
+/// How long a step may take, in milliseconds.
+const VERSION_MS: u64 = 3000
+const HELLO_MS: u64 = 8000
+const ASK_MS: u64 = 3000
+
+/// How much is taken of what a program says to `--version`, and of all that Claude says.
+const VERSION_MOST: u64 = 4096
+const CLAUDE_MOST: u64 = 262_144
+
+/// The version of Claude's SDK whose words these are.
+const SDK_VERSION: str = "0.3.325"
+
+const NOT_VERIFIED: str = "Official provider executable could not be verified."
+const NO_VERSION: str = "Native provider version could not be read."
+const NOT_STARTED: str = "The collector process failed to start."
+const NOT_CLEANED: str = "Collector cleanup could not verify process-group exit."
+const UNSUPPORTED: str = "The experimental usage getter is unavailable or unsupported."
+const NO_FACTS: str = "The collector failed to return supported resource facts."
+
+pub layer Official: Source needs { std.sys.Fs, std.sys.Random } {
+    fn begin(agent: str, cwd: str, has_command: bool, env: chord.host.Environment, now: u64) -> Begun {
+        match found(agent, cwd, has_command, env) {
+            .Ok(path) => {
+                let reader = Reader { agent: agent.clone(), path: path.clone(), cwd: cwd.clone(), env: env.clone(), until: .Some(now + VERSION_MS) }
+                let start = reader.start(["--version"], VERSION_MOST)
+                .Reads { reader: move reader, deeds: [move start] }
+            },
+            .Err(why) => .Is { its: chord.budgets.not_read(agent, why) },
+        }
+    }
+    fn hear(mut reader: Reader, what: Heard, now: u64) -> Vec<Deed> { reader.hears(what, now) }
+}
+
+/// The program's file with its links resolved, or why it is not used.
+fn found(agent: str, cwd: str, has_command: bool, env: chord.host.Environment) -> Result<str, str> needs { std.sys.Fs } {
+    if has_command { return .Err("Custom ACP command has no verified association with the official native provider authentication.") }
+    if !is_supported(std.os.target(), std.os.host_arch_raw()) { return .Err("Resource collector compatibility is not verified on this platform.") }
+    let dirs = env.value("PATH") ?? ""
+    let .Some(there) = chord.host.found_on_path(agent, dirs, cwd) else { return .Err("Official native provider executable is missing from PATH.") }
+    let path = std.sys.Fs.resolve(there) catch { std.sys.IoError { .. } => return .Err(NOT_VERIFIED) }
+    let is_native = head_of(path) catch { std.sys.IoError { .. } => return .Err(NOT_VERIFIED) }
+    if !is_native {
+        if agent != "codex" { return .Err("The Claude collector requires the official native executable.") }
+        // codex by npm is a script, which node runs.
+        if chord.host.found_on_path("node", dirs, cwd).is_none() { return .Err("The official npm Codex launcher requires an existing Node installation.") }
+    }
+    .Ok(path)
+}
+
+/// Whether the providers' programs are read there: on macOS, by Apple's processors and Intel's. Not on Linux: so the owner decided on 29 December 2026 (Q551).
+fn is_supported(os: std.os.Os, arch: Option<std.os.CpuArch>) -> bool { os is .MacOs && arch is .Some(.Aarch64) | .Some(.X86_64) }
+
+/// Whether the file is a program of the machine's own.
+priv fn head_of(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Read)?
+    let head = (try std.sys.Fs.read_exact_at(file, 0, 8)).ok() ?? []
+    std.sys.Fs.close_quiet(move file)
+    is_native(head)
+}
+
+/// Whether a file that begins so is Mach-O or ELF. A Java class begins as a Mach-O of several machines does, whose count of them is small.
+fn is_native(head: [u8]) -> bool {
+    if head.len() < 4 { return false }
+    let magic = head[0].to_u32() << 24 | head[1].to_u32() << 16 | head[2].to_u32() << 8 | head[3].to_u32()
+    if magic == 0x7F454C46 || magic == 0xFEEDFACE || magic == 0xFEEDFACF || magic == 0xCEFAEDFE || magic == 0xCFFAEDFE { return true }
+    if magic != 0xCAFEBABE || head.len() < 8 { return false }
+    let count = head[4].to_u32() << 24 | head[5].to_u32() << 16 | head[6].to_u32() << 8 | head[7].to_u32()
+    count > 0 && count <= 30
+}
+
+/// The version of a program that says it as the provider's own does.
+fn version_in(agent: str, said: str) -> Option<str> {
+    let (ahead, behind) = if agent == "codex" { ("codex-cli ", "") } else { ("", " (Claude Code)") }
+    if !said.starts_with(ahead) || !said.ends_with(behind) || said.len() <= ahead.len() + behind.len() { return .None }
+    let version = said[ahead.len()..said.len() - behind.len()].clone()
+    for c in version.chars() { if chord.json.is_blank(c) { return .None } }
+    .Some(version)
+}
+
+/// What Claude runs with: no tools, no settings of anybody's, no servers, nothing kept.
+const CLAUDE_ARGS: [str; 11] = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--tools=", "--setting-sources=", "--strict-mcp-config", "--no-session-persistence", "--settings", "{\"disableAllHooks\":true}"]
+
+/// chord's environment as Claude's SDK hands it on.
+fn for_usage(env: chord.host.Environment) -> (Vec<str>, Vec<Vec<u8>>) {
+    let entry = env.value("CLAUDE_CODE_ENTRYPOINT") ?? ""
+    let over: Vec<str> = ["CLAUDE_CODE_ENTRYPOINT=${if entry.is_empty() { "sdk-ts" } else { entry }}", "CLAUDE_AGENT_SDK_VERSION=$SDK_VERSION"]
+    let (all, raw) = env.with(over)
+    let kept: Vec<str> = []
+    let reads_state = false
+    for pair in all {
+        let name = if (try pair.find("=")).ok() is .Some(end) { pair[..end].clone() } else { pair.clone() }
+        if std.text.ascii_upper_str(name) == "CLAUDE_CODE_SDK_READS_SESSION_STATE" { reads_state = true }
+        if name != "NODE_OPTIONS" && name != "DEBUG" { kept.push(pair.clone()) }
+    }
+    if !reads_state { kept.push("CLAUDE_CODE_SDK_READS_SESSION_STATE=1") }
+    (move kept, move raw)
+}
+
+priv fn Reader.start(r: Reader, args: Vec<str>, most: u64) -> Deed {
+    let argv: Vec<str> = [r.path.clone()]
+    for each in args { argv.push(each.clone()) }
+    let (env, raw_env) = if r.stage != .Version && r.agent == "claude" { for_usage(r.env) } else { r.env.with([]) }
+    .Start { program: chord.host.Program { argv: move argv, env: move env, raw_env: move raw_env, cwd: r.cwd.clone() }, most }
+}
+
+/// Another request, and until when its answer may come.
+priv fn Reader.ask(mut r: Reader, stage: Stage, now: u64) -> Deed needs { std.sys.Random } {
+    r.stage = stage
+    r.until = .Some(now + (if stage == .Hello { HELLO_MS } else { ASK_MS }))
+    if r.agent == "codex" {
+        r.asked = if stage == .Hello { "0" } else if stage == .Account { "1" } else { "2" }
+        return .Write { line: match stage {
+            .Hello => "{\"method\":\"initialize\",\"id\":0,\"params\":{\"capabilities\":null,\"clientInfo\":{\"name\":\"chord-resource-reader\",\"title\":\"Chord resource facts\",\"version\":\"1\"}}}\n",
+            .Account => "{\"method\":\"initialized\"}\n{\"method\":\"account/read\",\"id\":1,\"params\":{\"refreshToken\":false}}\n",
+            _ => "{\"method\":\"account/rateLimits/read\",\"id\":2}\n",
+        } }
+    }
+    r.asked = new_id()
+    .Write { line: "{\"request_id\":\"${r.asked}\",\"type\":\"control_request\",\"request\":${if stage == .Hello { "{\"subtype\":\"initialize\",\"systemPrompt\":[\"\"]}" } else { "{\"subtype\":\"get_usage\",\"skip_behaviors\":true}" }}}\n" }
+}
+
+/// Thirteen letters and digits. They keep nobody out: without random bytes they are all the same.
+priv fn new_id() -> str needs { std.sys.Random } {
+    let bytes = std.sys.Random.bytes(13) catch { std.os.Errno { .. } => [] }
+    let out = ""
+    for i in 0..13u64 {
+        let n = if i < bytes.len() { bytes[i].to_u64() % 36 } else { 0 }
+        out.push("0123456789abcdefghijklmnopqrstuvwxyz"[n..n + 1])
+    }
+    out
+}
+
+/// This is what came of it; it is told once the process is gone, which it is asked to be.
+priv fn Reader.closes(mut r: Reader, move found: chord.budgets.Provider) -> Vec<Deed> {
+    r.found = .Some(move found)
+    r.stage = .Closing
+    r.until = .None
+    [.Stop]
+}
+
+priv fn Reader.gives_up(mut r: Reader, why: str) -> Vec<Deed> { r.closes(chord.budgets.not_read(r.agent, why)) }
+
+/// Nothing runs any more.
+priv fn Reader.ends(mut r: Reader, why: str) -> Vec<Deed> {
+    if r.found.is_none() { r.found = .Some(chord.budgets.not_read(r.agent, why)) }
+    r.stage = .Over
+    r.until = .None
+    []
+}
+
+/// Why nothing is known where its words ended too early.
+priv fn Reader.cut_short(r: Reader) -> str { if r.stage == .Version { NOT_VERIFIED } else if r.agent == "claude" { UNSUPPORTED } else { NO_FACTS } }
+
+fn Reader.hears(mut r: Reader, what: Heard, now: u64) -> Vec<Deed> needs { std.sys.Random } {
+    if r.stage == .Over { return [] }
+    match what {
+        .Dropped => return if r.stage == .Closing { [] } else { r.closes(chord.budgets.not_read(r.agent, "Resource read cancelled.")) },
+        .Stuck => {
+            r.found = .Some(chord.budgets.not_read(r.agent, NOT_CLEANED))
+            return r.ends(NOT_CLEANED)
+        },
+        .NotStarted => return r.ends(if r.stage == .Version { NOT_VERIFIED } else { NOT_STARTED }),
+        .Gone { code } => {
+            if r.stage != .Version { return r.ends(r.cut_short()) }
+            let said = chord.json.trimmed(std.text.join(r.said, "\n"))
+            if code != .Some(0) || version_in(r.agent, said).is_none() { return r.ends(NO_VERSION) }
+            let hello = r.ask(.Hello, now)
+            let start = if r.agent == "codex" { r.start(["app-server"], 0) } else { r.start([each.clone() for each in CLAUDE_ARGS], CLAUDE_MOST) }
+            return [move start, move hello]
+        },
+        .Due => return if r.stage == .Closing { [] } else { r.gives_up(if r.stage == .Version { NOT_VERIFIED } else if r.agent == "claude" { "The isolated usage read exceeded its deadline." } else { "Resource acquisition exceeded its deadline." }) },
+        .Shut { is_over_bound } => {
+            if r.stage == .Closing { return [] }
+            if r.stage == .Version { return if is_over_bound { r.gives_up(NO_VERSION) } else { [] } }
+            return r.gives_up(if is_over_bound && r.agent == "claude" { "The isolated worker result exceeds its output bound." } else { r.cut_short() })
+        },
+        .Lines { lines } => {
+            if r.stage == .Version {
+                for line in lines { r.said.push(line.clone()) }
+                return []
+            }
+            let out: Vec<Deed> = []
+            for line in lines {
+                if r.stage == .Closing { break }
+                let doc = chord.json.read(line) catch { std.json.Bad { .. } => {
+                    out.append_move(r.gives_up(r.cut_short()))
+                    break
+                } }
+                out.append_move(if r.agent == "codex" { r.codex_said(doc.root(), now) } else { r.claude_said(doc.root(), now) })
+            }
+            return move out
+        },
+    }
+}
+
+/// Codex's app server speaks JSON-RPC without saying so. What is no answer to the request at hand goes by.
+priv fn Reader.codex_said(mut r: Reader, said: std.json.DocNode, now: u64) -> Vec<Deed> needs { std.sys.Random } {
+    if !said.is_object() { return r.gives_up(NO_FACTS) }
+    let .Some(id) = said.get("id") else { return [] }
+    if !id.is_number() || std.text.from_utf8_lossy(id.raw_bytes()) != r.asked { return [] }
+    if said.get("result") is .Some(result) {
+        if r.stage == .Hello { return [r.ask(.Account, now)] }
+        if r.stage == .Account {
+            if !chord.budgets.is_chatgpt(result) { return r.closes(chord.budgets.codex(result, .None)) }
+            return [r.ask(.Limits, now)]
+        }
+        return r.closes(chord.budgets.codex_limits(result))
+    }
+    let .Some(error) = said.get("error") else { return [] }
+    let code = if error.get("code") is .Some(its) { its.as_i64() } else { Option<i64>.None }
+    let has_words = if error.get("message") is .Some(words) { words.is_str() } else { false }
+    if code.is_none() || !has_words { return [] }
+    r.gives_up(if code == .Some(401) || code == .Some(403) { "The provider refused the existing authentication." } else if code == .Some(429) { "The provider rate-limited the resource read." } else { NO_FACTS })
+}
+
+priv fn Reader.claude_said(mut r: Reader, said: std.json.DocNode, now: u64) -> Vec<Deed> needs { std.sys.Random } {
+    let is_answer = if said.get("type") is .Some(kind) { kind.as_str() == .Some("control_response") } else { false }
+    if !is_answer { return [] }
+    let .Some(response) = said.get("response") else { return [] }
+    let is_ours = if response.get("request_id") is .Some(id) { id.as_str() == .Some(r.asked.clone()) } else { false }
+    if !is_ours { return [] }
+    let is_success = if response.get("subtype") is .Some(kind) { kind.as_str() == .Some("success") } else { false }
+    if !is_success { return r.gives_up(UNSUPPORTED) }
+    if r.stage == .Hello { return [r.ask(.Usage, now)] }
+    // Without one there is nothing that can be read as a usage.
+    r.closes(if response.get("response") is .Some(usage) { chord.budgets.claude(usage) } else { chord.budgets.claude(response) })
+}

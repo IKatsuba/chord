@@ -1,0 +1,126 @@
+/// The layouts, numbers and calls of the system that chord relies on, asked of it by the program that is built. It starts `sleep` and signals that alone. On
+/// Linux it stands as its own gate too, as chord does.
+namespace hosting
+
+const TERM: i32 = 15
+const KILL: i32 = 9
+
+priv fn so(mut bad: u8, what: str, is: bool) needs { std.sys.Stdio } {
+    if !is { bad = 1 }
+    let _ = (try std.sys.Stdio.write_out("${if is { "ok" } else { "not ok" }}: $what\n")).is_ok()
+}
+
+/// No registry and no manager: nothing here asks for one.
+priv layer NoRegistry: chord.upgrading.Registry { fn read(_running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } { fail chord.upgrade.not_read("none") } }
+priv layer NoManagers: chord.upgrading.Managers {
+    fn inherit(_argv: Vec<str>, _env: chord.host.Environment) fails { chord.upgrading.Ended } { fail chord.upgrading.Ended { how: .NotFound } }
+    fn capture(_argv: Vec<str>, _env: chord.host.Environment) -> std.bytes.Bytes fails { chord.upgrading.Ended } { fail chord.upgrading.Ended { how: .NotFound } }
+}
+
+/// What `chord upgrade` says where no manager installed it: it names the machine of the build.
+priv fn upgrade_says() -> str {
+    let out = ""
+    provide { NoRegistry, NoManagers } { let _ = chord.upgrading.flow(chord.upgrade.Request { to: "9.9.9", is_forced: true }, "0.0.0", .Ok("/x/chord"), chord.host.Environment.of([]), true) { said => match said { .Out { text } | .Err { text } => out.push(text) } } }
+    std.text.join(out.trim().split("\n"), " ")
+}
+
+/// A child that waits before its first instruction, still on macOS and at the gate on Linux, and ends by itself in any case.
+priv fn sleeper() -> chord.host.Child needs { chord.host.Kernel, std.sys.Fs } fails { std.os.Errno } { chord.host.start(chord.host.Program { argv: ["/bin/sleep", "10"], env: [], cwd: "/" }, if std.os.linux() { .Apart } else { .Still }, std.os.linux())? }
+
+/// Whether the number is that of a child of ours that lives, and so nobody else's: only then may it be signalled. Where the system does not say so nobody is, as
+/// the number may be another's by now. macOS names the parent by an id that it gives out once; asked for its exit it takes a child that has never run for
+/// one that has ended. On Linux a child that has not ended is not reaped either.
+priv fn is_child(pid: i32) -> bool needs { std.sys.Process, chord.host.Keep, chord.host.Kernel } {
+    if std.os.linux() { return (try chord.host.Kernel.exited(pid)) == .Ok(.None) }
+    let .Some(me) = chord.host.identity(std.sys.Process.pid().to_i32()) else { return false }
+    if chord.host.seen(pid) is .Some(it) { it.parent == me.id } else { false }
+}
+
+/// Leaves none behind after a fault: a child that lives is killed, one that has ended is reaped, and what is no child of ours is let be. It waits two seconds at
+/// most, and never for one that it did not kill.
+fn tidied(pid: i32) needs { std.sys.Clock, std.sys.Process, chord.host.Keep, chord.host.Kernel } {
+    if is_child(pid) { let _ = (try chord.host.Kernel.kill(pid, KILL)).is_ok() }
+    let status = std.sys.SpawnStatus { value: 0 }
+    for _ in 0..200 {
+        if (try chord.host.Kernel.reap(pid, mut status)) != .Ok(false) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+/// Who the child is, that it ends, and a signal to this one alone. True once it is reaped. With any doubt whose the number is it goes no further.
+fn asked_of(mut bad: u8, child: chord.host.Child) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Process, chord.host.Keep, chord.host.Kernel, chord.host.Strike } fails { std.os.Errno } {
+    let one = child.pid
+    let own = chord.host.identity(std.sys.Process.pid().to_i32())
+    let .Some(it) = chord.host.seen(one) else {
+        so(mut bad, "a child is seen", false)
+        return false
+    }
+    let is_ours = is_child(one) && own is .Some(me) && it.id != me.id && if std.os.linux() { chord.host.Kernel.is_adopted(one, it.id) == .Some(true) } else { it.parent == me.id && it.is_still }
+    so(mut bad, "a child is known: its parent, its group, its session, that it waits", is_ours && it.group == one && it.leads_session && it.is_told)
+    if !is_ours { return false }
+    so(mut bad, "its group has it alone", chord.host.Kernel.listed(one) == .Some([one]))
+    let queue = chord.host.Kernel.queue()?
+    chord.host.Kernel.watch(queue, one)?
+    let is_let_go = child.goes_on()
+    std.sys.Clock.sleep(std.time.millis(200))
+    let .Some(now) = chord.host.seen(one) else {
+        so(mut bad, "it runs", false)
+        return false
+    }
+    let is_same = now.id == it.id && is_child(one)
+    so(mut bad, "it runs, the same", is_let_go && !now.is_still && is_same && chord.host.Kernel.exited(one)? == .None && chord.host.Kernel.ended(queue)? == .None)
+    if !is_same { return false }
+    so(mut bad, "another version of it is not signalled", !chord.host.Strike.at(one, now.version + 1, TERM))
+    // Linux has no versions: there a child that is not reaped is signalled by its number.
+    so(mut bad, "this one is", if std.os.linux() { (try chord.host.Kernel.kill(one, TERM)).is_ok() } else { chord.host.Strike.at(one, now.version, TERM) })
+    let gone: Option<i32> = .None
+    for _ in 0..200 {
+        gone = chord.host.Kernel.ended(queue)?
+        if gone.is_some() { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    so(mut bad, "its end is told", gone == .Some(one))
+    if gone.is_none() { return false }
+    let before = chord.host.Kernel.exited(one)?
+    let after = chord.host.Kernel.wait(one)?
+    so(mut bad, "and by which signal, before and after it is reaped", before == .Some(.Signal { number: TERM }) && after == .Signal { number: TERM })
+    so(mut bad, "then nobody has its number", chord.host.Kernel.look(one) is .Gone)
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } fails { std.os.Errno } { provide { std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.Paths, chord.host.Finds, chord.host.Kernel.Live, chord.host.Strike.Live } {
+    if chord.host.stands_as_gate(std.os.args_bytes()) is .Some(status) { return status }
+    let bad: u8 = 0
+
+    // Files, by `stat` and `realpath`.
+    so(mut bad, "a program is one, a folder is none", chord.host.may_run("/bin/sleep") == .Some(true) && chord.host.may_run("/bin") == .Some(false) && chord.host.may_run("/bin/none") == .None)
+    so(mut bad, "a link leads where it does", chord.host.resolved("/tmp") == if std.os.linux() { "/tmp" } else { "/private/tmp" })
+
+    // Pipes, by `select`.
+    let ends = chord.host.pipe()?
+    so(mut bad, "an empty pipe has nothing, and takes some", !chord.host.Kernel.has_more(ends.read)? && chord.host.Kernel.takes(ends.write, 0)?)
+    let at = std.perf.now_ns()
+    let full = b"0123456789abcdef"
+    chord.host.Kernel.nonblocking(ends.write)?
+    while chord.host.Kernel.write(ends.write, full)? > 0 {}
+    so(mut bad, "a full one takes none, and is waited for as long as was said", !chord.host.Kernel.takes(ends.write, 200)? && std.perf.now_ns() - at >= 200_000_000 && std.perf.now_ns() - at < 2_000_000_000)
+    so(mut bad, "and has more", chord.host.Kernel.has_more(ends.read)? && chord.host.Kernel.either(ends.read, ends.write)? == ends.read)
+
+    // A process, which is still this one's child, and so still its number, until it is reaped. Whatever fails, none is left.
+    // Where SIGCHLD is ignored by who started this, a child would be reaped by itself, and its number free.
+    if !chord.host.waits_for_children() {
+        so(mut bad, "children are kept until they are waited for", false)
+        return bad
+    }
+    let one = sleeper()?
+    let ran = try asked_of(mut bad, one)
+    if ran != .Ok(true) {
+        so(mut bad, "all was asked of the child", false)
+        tidied(one.pid)
+    }
+    // With a PATH that has no folder: no provider's program is found, and none is started.
+    let none = if std.os.linux() { "Resource collector compatibility is not verified on this platform." } else { "Official native provider executable is missing from PATH." }
+    so(mut bad, "the limits are read on macOS and not on Linux", ["claude", "codex"].all({ agent => chord.limits.found(agent, "/", false, chord.host.Environment.of(["PATH=/none"])) == .Err(none.clone()) }))
+    let _ = (try std.sys.Stdio.write_out("upgrade: ${upgrade_says()}\n")).is_ok()
+    bad
+} } }

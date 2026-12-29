@@ -1,0 +1,132 @@
+namespace chord.ui
+
+priv fn at_text(h: Hand, text: str) -> (u64, u64) {
+    let rows = rows_of(h)
+    for y in 0..rows.len() {
+        let row = rows[y]
+        let at = row.find(text) ?? row.len()
+        if at < row.len() { return (cellkit.width.cells(row[..at]), y) }
+    }
+    (900, 900)
+}
+
+test "select: a reverse drag copies whole graphemes and the manual copy leaves another window alone" {
+    let a = hand(120, 40)
+    let b = talk(80, 24)
+    a.reads("go\r")
+    a.replies("漢e\u{301}👩‍💻")
+    a.reads("tail")
+    a.w.copies_on_select = false
+    a.w.is_in_tmux = true
+    let (x, y) = at_text(a, "漢")
+    let (p, q) = at_text(a, "tail")
+    a.reads("${report(0, p + 1, q)}${report(32, x + 1, y)}${report(0, p, q, true)}")
+    assert a.w.has_selected() && a.copied == ""
+    let (u, v) = at_text(b, "first")
+    b.reads("${report(0, u, v)}${report(32, u + 6, v)}${report(0, u + 6, v, true)}")
+    assert b.copied == "first w" && !b.is_wrapped
+    a.reads(CTRL_C)
+    assert a.copied == "漢e\u{301}👩‍💻\nta" && a.is_wrapped
+    assert a.shows("sent 6 chars") && !a.w.has_selected() && a.draft() == "tail"
+    a.pass(2999)
+    assert a.shows("sent 6 chars")
+    a.pass(1)
+    assert !a.shows("sent 6 chars")
+    assert b.w.has_selected() && b.shows("sent 7 chars")
+}
+
+test "select: losing capture ends a held drag but keeps a released selection available for copying" {
+    let h = talk()
+    let (p, q) = at_text(h, "words")
+    let (a, b) = at_text(h, "line")
+    let drag = "${report(0, p, q)}${report(32, a, b)}"
+    h.reads(drag)
+    assert h.w.transcript.is_held()
+    let gone: terminal.Event = .Mouse { kind: terminal.MOUSE_LEAVE, button: 3, col: 0, row: 0, mods: 0 }
+    h.takes(gone, "")
+    h.reads("${report(32, a, b)}${report(0, a, b, true)}")
+    assert !h.w.has_selected() && h.copied == "" && !h.w.transcript.is_any()
+    h.reads("$drag${report(0, a, b, true)}")
+    assert std.mem.replace(mut h.copied, "") == "words\n \nsecond l"
+    h.takes(gone, "")
+    h.reads(CTRL_C)
+    assert std.mem.replace(mut h.copied, "") == "words\n \nsecond l" && !h.has_quit
+}
+
+test "select: the eight MiB limit counts UTF-8 bytes including a wrap's blanks" {
+    let h = talk()
+    // Model a wrap with blanks between its visible ends, without drawing a screenful per line.
+    for extra in 0u64..2 {
+        let r = cellkit.Rows {}
+        let start = r.mark()
+        r.text(cellkit.Styled.of("a"), 1)
+        r.unseen(" ".repeat(8 * 1024 * 1024 - 3 + extra))
+        r.text(cellkit.Styled.of("é"), 1)
+        r.join(start)
+        let all: Vec<cellkit.Outside> = []
+        all.push(cellkit.Outside { id: 2, rows: r, y: 30, width: 1, to: 2 })
+        h.w.transcript.surround(move all, [])
+        assert h.w.transcript.press(0, 30)
+        h.w.transcript.drag(0, 31)
+        assert h.w.transcript.release()
+        let cues = cellkit.Cues {}
+        assert h.w.copy_selected(h.now(), mut cues) == (extra == 0)
+        if extra == 0 {
+            let .Some(clip) = cues.copy else { assert false; return }
+            assert clip.text.len() == 8 * 1024 * 1024 && clip.text.ends_with("é")
+        } else {
+            assert cues.copy.is_none() && h.w.has_selected()
+        }
+        h.w.clear_selection()
+    }
+}
+
+test "copy button: a width change cancels a held click even when the button stays in its cell" {
+    let h = with_block(120, 40)
+    for width in [80u16, 120] {
+        let (x, y) = at_text(h, "[copy]")
+        assert x < 80 && y < 40
+        h.reads(report(0, x, y))
+        h.a.resize(width, 40)
+        h.frame()
+        assert at_text(h, "[copy]") == (x, y)
+        h.reads(report(0, x, y, true))
+        assert h.copied.is_empty()
+        h.reads("${report(0, x, y)}${report(0, x, y, true)}")
+        assert std.mem.replace(mut h.copied, "") == "const a = 1;\n\tb();"
+    }
+}
+
+test "copy button: modified clicks preserve the source while a move at that cell cancels even with Alt" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("```\n漢e\u{301}  \n\n\t👩‍💻\n```")
+    h.w.copies_on_select = false
+    h.w.is_in_tmux = true
+    let (x, y) = at_text(h, "[copy]")
+    assert x < 80 && y < 24
+    for mods in [8u64, 16, 28] {
+        let down = report(mods, x, y)
+        let up = report(mods, x, y, true)
+        h.reads("$down${report(32 + mods, x, y)}$up")
+        assert h.copied.is_empty()
+        h.reads("$down$up")
+        assert std.mem.replace(mut h.copied, "") == "漢e\u{301}  \n\n\t👩‍💻" && h.is_wrapped
+    }
+}
+
+test "copy button: a multibyte last character fits at eight MiB and the next byte changes the note" {
+    let h = with_block()
+    let cues = cellkit.Cues {}
+    let text = "a".repeat(8 * 1024 * 1024 - 3)
+    text.push("漢")
+    h.w.copy_block(text, h.now(), mut cues)
+    let .Some(clip) = std.mem.replace(mut cues.copy, .None) else { assert false; return }
+    assert clip.text == text
+    text.push("!")
+    h.w.copy_block(text, h.now(), mut cues)
+    h.frame()
+    assert cues.copy.is_none() && h.shows("too large to copy") && !h.shows("try again")
+    h.pass(3000)
+    assert !h.shows("too large to copy")
+}

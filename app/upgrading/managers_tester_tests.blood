@@ -1,0 +1,27 @@
+namespace chord.upgrading
+
+test "managers: held text is plain at exec, and raw bytes in the environment survive" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-argv-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let script = "$box/stand-in"
+        std.sys.write_text(script, "printf '%s\\n' \"$$#\" \"$$1\" \"$$2\" \"$$RAW\" \"$$PATH\" > \"$$HOME/log\"\n")?
+        let env = chord.host.Environment.of([])
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("HOME", box)
+            std.sys.Env.Test.set_bytes("RAW", b"v\xff")?
+            std.sys.Env.Test.set_bytes("PATH", b"/nothing/\xfe")?
+            env = chord.host.Environment.now()
+        }
+        assert env.value("PATH") == .Some("/nothing/\u{fffd}")
+        let args: Vec<str> = ["sh", script.clone(), chord.json.as_held("x \u{10d800}"), "\u{10d800}"]
+        let want = std.bytes.of_str("2\nx \u{10d800}\n\u{fffd}\nv")
+        for b in b"\xff\n/nothing/\xfe\n" { want.push(b) }
+        inherit_at("/bin/sh", args, env)?
+        assert std.sys.Fs.read("$box/log")? == want
+        std.sys.Fs.remove("$box/log")?
+        assert capture_at("/bin/sh", args, env)?.is_empty()
+        assert std.sys.Fs.read("$box/log")? == want
+    }
+}

@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      row 2 of 4
+      row 3 of 4
+      row 4 of 4
+
+ ⏺ Read(5.txt)
+   ⎿  row 1 of 5
+      row 2 of 5
+      row 3 of 5
+      row 4 of 5
+      row 5 of 5
+
+ ⏺ Read(gone.txt)
+   ⎿  Error: why 1
+      why 2
+      why 3
+      why 4
+      why 5
+
+ ── ↓ ~386 lines below · end to jump to the bottom ────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:6-16 - - dim
+1:6-16 - - dim
+2:6-16 - - dim
+4:1-2 #4eba65
+4:3-7 - - bold
+5:3-16 - - dim
+6:6-16 - - dim
+7:6-16 - - dim
+8:6-16 - - dim
+9:6-16 - - dim
+11:1-2 #ff6b80
+11:3-7 - - bold
+12:3-4 - - dim
+12:6-18 #ff6b80
+13:6-11 #ff6b80
+14:6-11 #ff6b80
+15:6-11 #ff6b80
+16:6-11 #ff6b80
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

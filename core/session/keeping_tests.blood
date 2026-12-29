@@ -1,0 +1,445 @@
+/// What a session keeps of itself: when a turn's
+/// figures are written, and what they are.
+namespace chord.session
+
+/// A session whose record is gathered; its clock stands 1000000 ahead of its timer.
+struct Kept { t: Stage, text: str = "" }
+
+fn kept() -> Kept {
+    let k = Kept { t: ready() }
+    // Not told what the start brought: nothing of it is written yet.
+    assert !k.t.s.keeper.is_begun && !k.t.s.keeper.held.is_empty()
+    k
+}
+
+fn Kept.give(mut k: Kept, move e: Event) {
+    for act in k.t.s.step(move e, k.t.now()) { if act is .Keep { text } { k.text.push(text) } }
+}
+fn Kept.send(mut k: Kept) { k.give(.Want { want: .Send { prompt: Prompt { text: "go" } } }) }
+fn Kept.says(mut k: Kept, line: str) { k.give(.Said { line: line.clone() }) }
+fn Kept.costs(mut k: Kept, amount: str) { k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":$amount,\"currency\":\"USD\"}}}}") }
+/// The answer to chord's request of this number: the first prompt's is 2.
+fn Kept.stops(mut k: Kept, call: u64, more: str) { k.says("{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"stopReason\":\"end_turn\"$more}}") }
+
+/// The types of the lines, a turn's figures by the turn.
+fn Kept.kinds(k: Kept) -> str {
+    let out: Vec<str> = []
+    for line in k.text.lines() {
+        let doc = read(line)
+        let kind = text_of(doc.root(), "type") ?? ""
+        let turn = text_of(doc.root(), "turnId") ?? ""
+        out.push(if kind == "usage" { turn } else { kind })
+    }
+    std.text.join(out, " ")
+}
+
+const HEAD: str = "session opened state prompt"
+
+test "a session that was only looked at leaves nothing" {
+    let k = kept()
+    k.costs("1")
+    k.give(.Want { want: .Close })
+    k.costs("2")
+    assert k.text.is_empty()
+}
+
+test "a record begins with what stands as the session opens: what comes before the first prompt is kept, and is not of it" {
+    let k = kept()
+    k.costs("1")
+    // Nothing is given before there is a record.
+    assert k.t.s.record_head().is_empty()
+    k.send()
+    assert k.kinds() == "session opened state update prompt"
+    let head = k.t.s.record_head()
+    assert k.text.starts_with(head) && head.lines().len() == 3 && !head.contains("usage_update")
+    assert k.t.s.record_head().is_empty()
+}
+
+test "what a turn cost is told right after its end, and again when that moves" {
+    let k = kept()
+    k.send()
+    k.costs("1")
+    k.costs("2")
+    k.stops(2, "")
+    k.costs("3")
+    k.costs("3")
+    assert k.kinds() == "$HEAD update update result turn-1 update turn-1 update"
+    for amount in ["2", "3"] { assert k.text.contains("{\"type\":\"usage\",\"turnId\":\"turn-1\",\"usage\":{},\"cost\":{\"amount\":$amount,\"currency\":\"USD\"}}\n") }
+    k.send()
+    k.costs("3.5")
+    k.stops(3, ",\"usage\":{\"inputTokens\":1}")
+    assert k.text.ends_with("{\"type\":\"usage\",\"turnId\":\"turn-2\",\"usage\":{\"inputTokens\":1},\"cost\":{\"amount\":0.5,\"currency\":\"USD\"}}\n")
+    let spent = k.t.s.spent
+    assert spent.turns.len() == 1 && spent.costs.is_some() && spent.total.is_none()
+}
+
+test "a turn with tokens has figures, and one without either has none" {
+    let k = kept()
+    k.send()
+    k.stops(2, "")
+    k.send()
+    k.stops(3, ",\"usage\":{\"inputTokens\":1}")
+    assert k.kinds() == "$HEAD result prompt result turn-2"
+}
+
+test "a cost that comes after the end is told of then" {
+    let k = kept()
+    k.send()
+    k.stops(2, "")
+    k.costs("1")
+    k.costs("2")
+    assert k.kinds() == "$HEAD result update turn-1 update turn-1"
+}
+
+test "a cost from before the first turn is no turn's" {
+    let k = kept()
+    k.costs("1")
+    k.send()
+    k.stops(2, "")
+    assert k.kinds() == "session opened state update prompt result"
+}
+
+test "a session that is closing still keeps what its last turn cost, and no more" {
+    let k = kept()
+    k.send()
+    k.give(.Want { want: .Close })
+    k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"late\"}}}}")
+    k.costs("1")
+    k.stops(2, "")
+    assert k.kinds() == "$HEAD update turn-1"
+}
+
+test "an earlier record goes on with its opening, and has no head again" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD]) })
+    let _ = t.gives(0, AGENT_OFFERS)
+    let _ = t.gives(1, "{}")
+    let k = Kept { t: move t }
+    k.send()
+    assert k.kinds() == "opened state prompt"
+}
+
+/// A prompt sent from elsewhere.
+fn Kept.remote(mut k: Kept) { k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":\"far\",\"content\":{\"type\":\"text\",\"text\":\"hi\"}}}}") }
+
+test "a turn whose end is waited for keeps its cost when a prompt from elsewhere takes over" {
+    let k = kept()
+    k.t.s.is_claude = true
+    k.send()
+    k.send()
+    k.costs("1")
+    k.stops(2, "")
+    k.remote()
+    // As in the Dart app a turn that another began over has no cost, and without tokens no figures.
+    assert k.kinds() == "$HEAD update update result"
+}
+
+test "a cycle's figures have its id as the record has it" {
+    let k = kept()
+    k.t.s.is_claude = true
+    k.remote()
+    k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":1,\"currency\":\"USD\"},\"_meta\":{\"_claude/origin\":{\"kind\":\"human\"}}}}}")
+    assert k.kinds().ends_with("update update result cycle-1005000-1")
+}
+
+test "a turn of a message has an id that no other opening gives, and the person's prompts are counted without it" {
+    let k = kept()
+    let from: chord.transcript.Sender = chord.transcript.chord_sender()
+    k.give(.Want { want: .Send { prompt: Prompt { text: "note", from: .Some(move from) } } })
+    k.costs("1")
+    k.stops(2, "")
+    k.t.ms += 2000
+    k.give(.Clock)
+    k.send()
+    k.costs("3")
+    k.stops(3, "")
+    assert k.kinds() == "$HEAD update result message-1005000-1 prompt update result turn-1"
+}
+
+test "what a cycle cost that runs as its session is left is told, whether it comes before that or after it" {
+    for is_early in [true, false] {
+        let k = kept()
+        k.t.s.is_claude = true
+        k.remote()
+        if is_early { k.costs("1") }
+        k.give(.Want { want: .Leave })
+        let mark = "cycle-1005000-1"
+        assert k.kinds() == if is_early { "session opened state update update $mark" } else { "session opened state update" }
+        k.costs("2")
+        k.costs("3")
+        assert k.kinds() == if is_early { "session opened state update update $mark update $mark update $mark" } else { "session opened state update update $mark update $mark" }
+        // What the next session writes has nothing of it.
+        let fresh = kept()
+        fresh.send()
+        fresh.stops(2, "")
+        assert fresh.kinds() == "$HEAD result"
+    }
+}
+
+/// How long after it was left a session's agent is told to stop.
+priv fn Stage.stopped_after(mut t: Stage) -> u64 {
+    let from = t.ms
+    let said = t.want(.Leave)
+    while !said.contains("stop") {
+        assert t.ms < from + 20000
+        t.ms += t.s.due(t.now()) ?? 20000
+        said = t.give(.Clock)
+    }
+    t.ms - from
+}
+
+test "the agent of a session that is left has the whole time where something waited for the quiet after its answer, and else until it is quiet" {
+    let idle = ready()
+    let _ = idle.send("go")
+    let _ = idle.chunk("done")
+    let _ = idle.stops(2, "end_turn")
+    assert idle.stopped_after() == 1000
+    let long = ready()
+    let _ = long.send("go")
+    let _ = long.stops(2, "end_turn")
+    long.ms += 3000
+    assert long.stopped_after() == 0
+    let running = ready()
+    let _ = running.send("go")
+    let _ = running.send("next")
+    assert !running.want(.Leave).contains("stop") && running.wait(300).is_empty()
+    let _ = running.stops(2, "end_turn")
+    assert !running.wait(999).contains("stop") && running.wait(1).contains("stop")
+    // The one that waits, by when after the answer it is left.
+    for ms in [0u64, 400, 999] {
+        let t = ready()
+        let _ = t.send("go")
+        let _ = t.send("next")
+        let _ = t.stops(2, "end_turn")
+        assert t.wait(ms).is_empty() && t.stopped_after() == 5000
+    }
+    // Its next prompt has gone.
+    let gone = ready()
+    let _ = gone.send("go")
+    let _ = gone.send("next")
+    let _ = gone.stops(2, "end_turn")
+    assert gone.wait(1000).contains("session/prompt") && gone.stopped_after() == 5000
+    // Chord that leaves meanwhile waits for none of it.
+    let left = ready()
+    let _ = left.send("go")
+    let _ = left.send("next")
+    let _ = left.stops(2, "end_turn")
+    assert !left.want(.Leave).contains("stop") && left.wait(1500).is_empty() && left.want(.Close).contains("stop") && left.s.due(left.now()).is_none()
+}
+
+test "of what the agent says late in a session that was left only its cost is kept, once" {
+    let k = kept()
+    k.send()
+    k.send()
+    k.costs("1")
+    k.stops(2, "")
+    k.give(.Want { want: .Leave })
+    let entries = k.t.s.transcript.entries.len()
+    k.t.ms += 3000
+    k.give(.Clock)
+    assert k.t.chunk("late").is_empty() && k.t.s.transcript.entries.len() == entries
+    k.costs("3")
+    // Without figures, as its turn never came to its end: a fault of the Dart app copied.
+    assert k.kinds() == "$HEAD update update" && k.text.split("\"amount\":3").len() == 2 && k.t.s.transcript.entries.len() == entries
+}
+
+test "a cycle without a cost has no figures as its session is left" {
+    let k = kept()
+    k.t.s.is_claude = true
+    k.remote()
+    k.give(.Want { want: .Leave })
+    assert k.kinds() == "session opened state update"
+}
+
+test "a client's plan is kept as asked and as answered: chosen, taken back, or left when the turn ends" {
+    let PLAN = "\"toolCallId\":\"p\",\"plan\":\"P\",\"todos\":[]"
+    for (end, answer) in [("accepted", "accepted"), ("odd", "cancelled"), ("back", "withdrawn"), ("over", "cancelled"), ("stop", "cancelled")] {
+        let k = kept()
+        k.t.s.spec.who = .Client { takes_notices: false }
+        k.send()
+        k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"p\",\"title\":\"Plan\"}}}")
+        k.says("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"cursor/create_plan\",\"params\":{$PLAN}}")
+        match end {
+            "back" => k.says("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":7}}"),
+            "over" => k.stops(2, ""),
+            "stop" => k.give(.Want { want: .Interrupt }),
+            _ => k.give(.Want { want: .Answer { wait: 1, option: .Some(end.clone()) } }),
+        }
+        let lines = k.text.lines().filter { line => line.contains("\"plan_") }
+        assert lines.len() == 2
+        assert lines[0].contains("\"type\":\"plan_asked\"") && lines[0].contains("\"wait\":{\"id\":\"plan-") && lines[0].contains("\"agent\":\"cursor\",$PLAN}")
+        assert lines[1].contains("\"type\":\"plan_answered\"") && lines[1].contains("\"answer\":{\"type\":\"$answer\"}")
+    }
+}
+
+test "a prompt that nobody answers any more has what it cost once its agent is gone" {
+    let k = kept()
+    k.send()
+    k.costs("1")
+    k.give(.Want { want: .Close })
+    assert k.kinds() == "$HEAD update"
+    k.give(.Exited { exit: .Code { code: 0 }, words: Words {} })
+    assert k.kinds() == "$HEAD update turn-1"
+}
+
+const SECRET: str = "\"mode\":\"form\",\"message\":\"Say\",\"toolCallId\":\"t1\",\"requestedSchema\":{},\"_meta\":{\"chord/questions\":{\"agent\":\"codex\",\"questions\":[{\"id\":\"token\",\"text\":\"Token?\",\"secret\":true,\"options\":[],\"own\":{\"field\":\"note\",\"mode\":\"beside\"}},{\"id\":\"name\",\"text\":\"Name?\",\"options\":[]}]}}"
+
+fn Kept.elicits(mut k: Kept, id: u64, more: str) { k.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",$more}}") }
+
+/// The record read again.
+fn Kept.past(k: Kept) -> chord.record.Past fails { chord.record.OtherVersion } {
+    let r = chord.record.Reading.new()
+    for line in k.text.lines() { r.line(line)? }
+    r.done()
+}
+
+test "what is given for a secret is in no line of the record, nor anything given to a form that cannot tell of one" {
+    for (form, is_told) in [(SECRET, true), (FORM, false)] {
+        let k = kept()
+        k.send()
+        k.elicits(5, form)
+        let wait = k.t.s.waits[0].id
+        k.give(.Want { want: .AnswerInput { wait, reply: .Accept { content: .Some(chord.forms.Content { fields: [("token", .Text { text: "hunter2" }), ("note", .Text { text: "hunter2" }), ("name", .Text { text: "ann" })] }) } } })
+        assert !k.text.contains("hunter2") && k.text.contains("ann") == is_told
+        let last = k.text.lines()[k.text.lines().len() - 1].clone()
+        assert last.contains("\"type\":\"answered\"") && last.contains(if is_told { "\"content\":{\"name\":\"ann\"}" } else { "{\"type\":\"accepted\"}" })
+    }
+}
+
+test "a session opened again has the form, the link and the plan as they ended, and what was open is withdrawn" {
+    let k = kept()
+    k.send()
+    k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t1\",\"title\":\"Run\"}}}")
+    k.elicits(5, SECRET)
+    k.give(.Want { want: .AnswerInput { wait: k.t.s.waits[0].id, reply: .Decline } })
+    k.elicits(6, LINK)
+    k.says("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"x.ai/exit_plan_mode\",\"params\":{\"sessionId\":\"s\",\"toolCallId\":\"t1\",\"planContent\":\"# P\"}}")
+    let past = k.past()?
+    assert !past.is_partial
+    let t = past.transcript()
+    assert t.turn == .Idle
+    assert t.entries.len() == 4
+    let ends = t.entries.filter({ e => e.body is .Input { .. } }).map({ e => if e.body is .Input { asked, outcome, .. } { if outcome == .Declined { "${asked.message} declined" } else if outcome == .Cancelled { "${asked.message} cancelled" } else { asked.message.clone() } } else { "" } })
+    assert ends == ["Say declined", "Look cancelled"]
+    let call: Option<chord.transcript.ToolCall> = if t.entries[1].body is .Tool { call } { .Some(call.clone()) } else { .None }
+    let .Some(its) = call else { fail chord.record.OtherVersion { version: "no call" } }
+    let .Some(plan) = its.plan else { fail chord.record.OtherVersion { version: "no plan" } }
+    assert its.is_asked && plan.answer == .Some(.Withdrawn)
+}
+
+test "who was opened beside a session and closed again is in its record, after its first prompt at the earliest, and a turn is not needed for it" {
+    let k = kept()
+    k.give(.Want { want: .NoteOpened { command: "new codex --name ann", id: "c1", name: "ann", agent: "codex" } })
+    k.give(.Want { want: .NoteClosed { id: "c1" } })
+    assert k.text.is_empty()
+    k.send()
+    assert k.kinds() == "session opened state ran closed prompt"
+    let lines = k.text.lines()
+    assert lines[3] == r#"{"type":"ran","turnId":"session","call":{"tool":"open_agent","input":{"agent":"codex","typed":"/new"},"answer":{"id":"c1","name":"ann","agent":"codex"}}}"#
+    assert lines[4].contains(r#""type":"closed","agent":"c1""#)
+    k.stops(2, "")
+    k.text = ""
+    k.give(.Want { want: .NoteOpened { command: "new", id: "c2", name: "co\"dex", agent: "codex" } })
+    k.give(.Want { want: .NoteClosed { id: "c2" } })
+    assert k.kinds() == "ran closed"
+    assert k.text.contains(r#""turnId":"turn-1""#) && k.text.contains(r#""name":"co\"dex""#)
+}
+
+priv fn ran(tool: str, input: str) -> chord.transcript.Served { chord.transcript.Served { tool: tool.clone(), input: input.clone(), answer: "{\"ok\":true}" } }
+
+fn Kept.calls(mut k: Kept, id: str, title: str, input: str) { k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"$title\",\"kind\":\"other\",\"status\":\"pending\",\"rawInput\":$input}}}") }
+
+/// The tools that were served, by the ids of the agent's calls.
+fn Kept.tied(k: Kept) -> str {
+    let out: Vec<str> = []
+    for each in k.t.s.transcript.entries { if each.body is .Tool { call } { if call.served is .Some(served) { out.push("${call.id}=${served.tool}") } } }
+    std.text.join(out, " ")
+}
+
+test "a call that chord served is in the record, and is tied to the agent's whichever of the two is told of first" {
+    for is_before in [false, true] {
+        let k = kept()
+        k.send()
+        if is_before { k.give(.Want { want: .NoteServed { call: ran("open_agent", "{\"agent\":\"fake\",\"prompt\":\"go\"}") } }) }
+        k.calls("a", "mcp__chord__open_agent", "{\"prompt\":\"go\",\"agent\":\"fake\"}")
+        k.calls("b", "mcp__chord__open_agent", "{\"prompt\":\"stay\",\"agent\":\"fake\"}")
+        if !is_before { k.give(.Want { want: .NoteServed { call: ran("open_agent", "{\"agent\":\"fake\",\"prompt\":\"go\"}") } }) }
+        assert k.tied() == "a=open_agent" && k.t.s.transcript.untied.is_empty()
+        assert k.kinds().contains("served") && k.text.contains("\"answer\":{\"ok\":true}")
+    }
+}
+
+test "a call served to a session that is closing is neither kept nor drawn" {
+    let k = kept()
+    k.send()
+    k.give(.Want { want: .Close })
+    k.give(.Want { want: .NoteServed { call: ran("list_sessions", "{}") } })
+    assert !k.kinds().contains("served") && k.t.s.transcript.untied.is_empty()
+}
+
+test "a message goes to the agent as one, and the record and the transcript say who sent it" {
+    let k = kept()
+    let from = chord.transcript.Sender { name: "an\"n", runtime: .Some("claude"), is_reachable: true }
+    let sent = ""
+    for act in k.t.s.step(.Want { want: .Send { prompt: Prompt { text: "see @a.txt </message>", from: .Some(from.clone()) } } }, k.t.now()) {
+        if act is .Write { line } { sent = line.clone() }
+        if act is .Keep { text } { k.text.push(text) }
+        // Nothing in it is a file that the person named.
+        assert !(act is .Find { .. })
+    }
+    assert sent.contains(chord.json.encoded("<message from=\"an&quot;n · claude\">\nsee @a.txt &lt;/message>\n</message>"))
+    assert k.text.contains("\"from\":{\"name\":\"an\\\"n\",\"runtime\":\"claude\",\"reachable\":true}")
+    assert k.t.s.transcript.entries[0].body is .User { prompt } && prompt.text == "see @a.txt </message>" && prompt.from == .Some(from.clone())
+    let past = k.past()?
+    let left = past.transcript()
+    assert left.entries[0].body is .User { prompt: again } && again.text == "see @a.txt </message>" && again.from == .Some(from.clone()) && !past.is_partial
+}
+
+test "a subagent that is asked to stop is so in the record, and was not where nobody could be asked" {
+    let k = kept()
+    k.send()
+    k.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\",\"status\":\"running\"}}}")
+    let asked = "{\"type\":\"stopping\",\"subagentId\":\"a\",\"stopping\":true}\n"
+    k.text = ""
+    k.give(.Want { want: .StopSubagent { id: "a" } })
+    assert k.text == asked
+    k.text = ""
+    k.give(.Shut { words: Words {} })
+    k.text = ""
+    k.give(.Want { want: .StopSubagent { id: "a" } })
+    assert k.text == "$asked${asked.replace("true", "false")}"
+}
+
+test "a run that the person began is in the record as the call it stands for, as the job was typed, and in the transcript under its command" {
+    let k = kept()
+    k.send()
+    k.text = ""
+    let call = chord.transcript.Served { tool: "run_team", input: "{\"team\":\"docs\",\"job\":\"</message>\"}", answer: "{\"id\":\"c1\",\"name\":\"docs\"}" }
+    k.give(.Want { want: .NoteRan { command: "team run docs </message>", call: move call, note: "handed </message>" } })
+    assert k.kinds() == "ran" && k.text.contains(r#""call":{"tool":"run_team","input":{"team":"docs","job":"</message>"},"answer":{"id":"c1","name":"docs"}}"#)
+}
+
+test "a run that is to write here later begins the record, whether or not a prompt is ever sent, and has the turn as that has it" {
+    let k = kept()
+    assert k.t.s.late_turn().is_none()
+    k.give(.Want { want: .Bind })
+    assert k.kinds() == "session opened state" && k.t.s.record_head() == k.text && k.t.s.late_turn().is_some()
+    k.send()
+    assert k.kinds() == HEAD && k.t.s.late_turn() == .Some("turn-1")
+    k.give(.Want { want: .Bind })
+    assert k.kinds() == HEAD
+    k.give(.Want { want: .Close })
+    k.give(.Want { want: .Bind })
+    assert k.t.s.late_turn().is_none()
+}
+
+test "a call served once the agent has gone is kept and drawn" {
+    let k = kept()
+    k.send()
+    k.calls("a", "mcp__chord__run_team", "{\"team\":\"docs\"}")
+    k.give(.Exited { exit: .Code { code: 1 }, words: Words {} })
+    assert k.t.s.phase is .Gone { .. }
+    k.give(.Want { want: .NoteServed { call: ran("run_team", "{\"team\":\"docs\"}") } })
+    assert k.kinds().ends_with("served") && k.tied() == "a=run_team"
+}

@@ -1,0 +1,60 @@
+# what chord draws; the first mark of the working line is the lit one
+ › mainbetween
+
+ ⏺ I will write the report once the build is done.
+
+ ⏺ Write(notes/report.md)
+   ⎿  Waiting…
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ main asks · between turns                                                    │
+│ Write notes/report.md                                                        │
+│                                                                              │
+│ Do you want to proceed?                                                      │
+│   1. Allow                                                                   │
+│   2. Deny                                                                    │
+│                                                                              │
+│ ctrl+x a to answer                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ● permission · ctrl+x a to answer        Fake Large with a 1M context window
+--- styles
+0:1-2 - - dim
+4:1-2 - - dim
+4:3-8 - - bold
+5:3-14 - - dim
+7:1-2 #d2ffe4
+7:2-4 #0a7470
+7:5-28 #47e7a5
+7:29-33 - - dim
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-6 - - bold
+10:12-27 - - dim
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:2-23 #b1b9f9 - bold
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-20 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-35 #ffc107
+23:43-78 - - dim

@@ -1,0 +1,63 @@
+namespace chord.app.cases
+
+/// What we give an editor and make of what it leaves. No editor runs.
+fn editor(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, chord.host.Disk, std.sys.Random } fails { std.json.Bad, std.sys.IoError, std.os.Errno } {
+    let dir = std.r#test.TempDir.with_prefix("chord-cases-")?
+    let root = dir.path().clone()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    for each in ["tmp", "shut"] { std.sys.Fs.make_dir_all("$root/$each")? }
+    std.sys.write_text("$root/file", "")?
+    std.os.symlink("/bin/sh", "$root/link")?
+    std.os.symlink("/nowhere", "$root/lost")?
+    let shut_one = fd_of("$root/shut")?
+    allow(shut_one, "555")?
+    let out = ""
+    for line in cases.lines() {
+        let doc = chord.json.read(line)?
+        let it = doc.root()
+        let env: Vec<str> = ["TMPDIR=${(if it.get("tmp").is_some() { word_of(it, "tmp") } else { "ROOT/tmp" }).replace("ROOT", root)}"]
+        for (name, key) in [("VISUAL", "visual"), ("EDITOR", "editor"), ("SHELL", "shell")] { if it.get(key).is_some() { env.push("$name=${word_of(it, key).replace("ROOT", root)}") } }
+        // The folder's name is any; the same words in a draft are the person's.
+        let name = "chord-prompt-X"
+        let said = edited(it, env, mut name)?
+        said = said.replace(name, "chord-prompt-X")
+        said.push(" | left ${std.sys.Fs.list("$root/tmp")?.len()}\n")
+        out.push(said.replace(root, "ROOT"))
+    }
+    allow(shut_one, "755")?
+    shut(shut_one)
+    out
+}
+
+priv fn edited(it: std.json.DocNode, env: Vec<str>, mut name: str) -> str needs { std.sys.Fs, std.os.Libc, chord.host.Disk, std.sys.Random } fails { std.sys.IoError, std.os.Errno } {
+    let one = chord.host.Editing.open(chord.host.Environment.of(env), "/", word_of(it, "draft")) catch { chord.host.NotEdited { why } => return "not $why" }
+    let file = one.program.argv[4].clone()
+    let folder = file[..file.len() - "/prompt.md".len()].clone()
+    name = folder[folder.len() - "chord-prompt-123456".len()..].clone()
+    let mode = std.sys.Fs.stat(folder)?.mode & 0o777
+    let command = one.program.argv[2]
+    let got = "${chord.json.encoded(command[..command.len() - 5])} $file ${mode / 64}${mode / 8 % 8}${mode % 8} ${chord.json.encoded(chord.json.text_of(std.sys.Fs.read(file)?))} "
+    if it.get("hex").is_some() { std.sys.Fs.write(file, bytes(word_of(it, "hex")))? }
+    match word_of(it, "act") {
+        "gone" => std.sys.Fs.remove(file)?,
+        "folder" => {
+            std.sys.Fs.remove(file)?
+            std.sys.Fs.make_dir_all(file)?
+            std.sys.write_text("$file/more", "")?
+        },
+        "shut" => {
+            let fd = fd_of(file)?
+            allow(fd, "000")?
+            shut(fd)
+        },
+        "all" => std.sys.Fs.remove_tree(folder)?,
+        _ => {},
+    }
+    let code: Option<i32> = if it.get("code") is .Some(n) { .Some((n.as_i64() ?? 0).to_i32()) } else { .None }
+    let text = chord.host.Editing.back(move one, code, word_of(it, "why")) catch { chord.host.NotEdited { why } => return "${got}not $why" }
+    "${got}text ${chord.json.encoded(text)}"
+}
+
+test "a draft in the person's editor" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } { check_answers("editor", editor(cases_of("editor")?)?)? }
+}

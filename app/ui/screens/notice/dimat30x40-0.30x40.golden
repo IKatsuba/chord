@@ -1,0 +1,112 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭────────────────────────────╮
+│ dimcode can start other ag │
+│                            │
+│ With its permission option │
+│ at full-access, dimcode    │
+│ may start other agent CLIs │
+│ it finds on your PATH,     │
+│ such as claude, codex and  │
+│ cursor, as subagents of    │
+│ its own, with their        │
+│ approvals bypassed and on  │
+│ your own accounts. At      │
+│ workspace-write it asks    │
+│ you first, and once you    │
+│ allow it, the same holds.  │
+│ Nothing those agents do    │
+│ reaches chord's permission │
+│ box.                       │
+│                            │
+│ To turn a CLI off, set     │
+│ externalAgents.<type>.enab │
+│ to false in                │
+│ ~/.dimcode/v2/config.json  │
+│ (claude-code, codex,       │
+│ cursor, …), or use         │
+│ /external-agents in        │
+│ dimcode's own TUI. Or keep │
+│ the permission option at   │
+│ read-only in /config,      │
+│                            │
+│ ❯ 1. Got it, don't show th │
+│   2. Show it again next ti │
+│                            │
+│ Enter to pick · 1–2 · ↑↓ t │
+╰────────────────────────────╯
+
+╭────────────────────────────╮
+│ ›                          │
+╰────────────────────────────╯
+  ? for shortcuts   Opus 5.6
+--- styles
+0:0-30 #b1b9f9
+1:0-1 #b1b9f9
+1:2-28 #b1b9f9 - bold
+1:29-30 #b1b9f9
+2:0-30 #b1b9f9
+3:0-1 #b1b9f9
+3:29-30 #b1b9f9
+4:0-1 #b1b9f9
+4:29-30 #b1b9f9
+5:0-1 #b1b9f9
+5:29-30 #b1b9f9
+6:0-1 #b1b9f9
+6:29-30 #b1b9f9
+7:0-1 #b1b9f9
+7:29-30 #b1b9f9
+8:0-1 #b1b9f9
+8:29-30 #b1b9f9
+9:0-1 #b1b9f9
+9:29-30 #b1b9f9
+10:0-1 #b1b9f9
+10:29-30 #b1b9f9
+11:0-1 #b1b9f9
+11:29-30 #b1b9f9
+12:0-1 #b1b9f9
+12:29-30 #b1b9f9
+13:0-1 #b1b9f9
+13:29-30 #b1b9f9
+14:0-1 #b1b9f9
+14:29-30 #b1b9f9
+15:0-1 #b1b9f9
+15:29-30 #b1b9f9
+16:0-1 #b1b9f9
+16:29-30 #b1b9f9
+17:0-1 #b1b9f9
+17:29-30 #b1b9f9
+18:0-30 #b1b9f9
+19:0-1 #b1b9f9
+19:29-30 #b1b9f9
+20:0-1 #b1b9f9
+20:29-30 #b1b9f9
+21:0-1 #b1b9f9
+21:29-30 #b1b9f9
+22:0-1 #b1b9f9
+22:29-30 #b1b9f9
+23:0-1 #b1b9f9
+23:29-30 #b1b9f9
+24:0-1 #b1b9f9
+24:29-30 #b1b9f9
+25:0-1 #b1b9f9
+25:29-30 #b1b9f9
+26:0-1 #b1b9f9
+26:29-30 #b1b9f9
+27:0-1 #b1b9f9
+27:29-30 #b1b9f9
+28:0-1 #b1b9f9
+28:29-30 #b1b9f9
+29:0-30 #b1b9f9
+30:0-30 #b1b9f9
+31:0-1 #b1b9f9
+31:29-30 #b1b9f9
+32:0-30 #b1b9f9
+33:0-1 #b1b9f9
+33:2-28 - - dim
+33:29-30 #b1b9f9
+34:0-30 #b1b9f9
+36:0-30 p244
+37:0-1 p244
+37:29-30 p244
+38:0-30 p244
+39:2-28 - - dim

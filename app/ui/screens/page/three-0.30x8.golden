@@ -1,0 +1,20 @@
+# what chord draws
+  Select agent
+
+  ❯ ↑ 2. claude ·...de Agent
+      … +2 more
+
+  ↑↓ or j/k to move · Enter
+  or 1–9 to select · Esc to
+  cancel
+--- styles
+2:2-3 #b1b9f9
+2:4-5 - - dim
+2:6-15 #b1b9f9
+2:16-17 #b1b9f9 - dim
+2:17-20 #b1b9f9
+2:20-28 #b1b9f9 - dim
+3:6-15 - - dim
+5:2-27 - - dim
+6:2-27 - - dim
+7:2-8 - - dim

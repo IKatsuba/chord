@@ -1,0 +1,41 @@
+namespace chord.host
+
+test "spawn: an agent has chord's environment, what is no UTF-8 too, with its own over it" {
+    let seen: Vec<Seen> = []
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let made: (Vec<str>, Vec<Vec<u8>>) = ([], [])
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", links())
+            std.sys.Env.Test.set("OVER", "old")
+            std.sys.Env.Test.set("OVERT", "kept")
+            std.sys.Env.Test.set_bytes("RAW", b"a\xFFb")?
+            made = Environment.now().with(["OVER=new"])
+        }
+        assert made.1.len() == 1
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 1, program: Program { argv: ["sh", "-c", "echo $$OVER $$OVERT; printf %s \"$$RAW\" | od -An -tx1 | tr -d ' '"], env: made.0.clone(), raw_env: made.1.clone(), cwd: "/" } })
+            seen = heard(link, 1)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+    }
+    assert seen[0].lines == ["new kept", "61ff62"]
+}
+
+test "spawn: Claude's task list is on for every agent, unless the person has said a word of it" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/h")
+        let (env, _) = Environment.now().for_agent(["A=1"])
+        assert env == ["HOME=/h", "A=1", "CLAUDE_CODE_ENABLE_TODO_TOOLS=1"]
+        std.sys.Env.Test.set("CLAUDE_CODE_ENABLE_TODO_TOOLS", "")
+        let (said, _) = Environment.now().for_agent([])
+        assert said == ["HOME=/h", "CLAUDE_CODE_ENABLE_TODO_TOOLS="]
+        // No command of the person's gets it from chord.
+        let (theirs, _) = Environment {}.with([])
+        assert theirs.is_empty()
+    }
+}

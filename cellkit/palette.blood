@@ -1,0 +1,291 @@
+/// Everything that can be done, in groups, in a box over the window: typed at to find one, the lit one taken.
+namespace cellkit
+
+/// One thing to do. `aside` stands on the right, as its key does, and is searched with the label.
+pub struct Entry {
+    pub label: str
+    pub aside: str = ""
+    /// Why it cannot be taken now, in place of `aside`; empty where it can.
+    pub refusal: str = ""
+}
+
+pub struct EntryGroup { pub label: str, pub entries: Vec<Entry> }
+
+/// What a key asks of the list.
+@derive(Copy, Eq, Show)
+pub enum Seeking {
+    Up
+    Down
+    /// As many entries as are in sight.
+    PageUp
+    PageDown
+    Lit
+}
+
+/// The keys of the list, for the caller to bind while it is open. All others are its field's: see `field_keys`.
+pub fn palette_keys() -> Vec<(str, Seeking)> { [("up", .Up), ("down", .Down), ("pageup", .PageUp), ("pagedown", .PageDown), ("enter", .Lit)] }
+
+/// The styles of a palette: of its frame and the lit entry, of the others, and of what stands beside them.
+@derive(Copy)
+pub struct PaletteLook {
+    pub lit: tui.Style = tui.Style { bold: true }
+    pub text: tui.Style = tui.Style {}
+    pub dim: tui.Style = tui.Style { dim: true }
+}
+
+/// Where its box may stand in a window: `most` rows from `y`, its frame with them.
+@derive(Copy, Eq, Show)
+pub struct PaletteBox { pub x: u64 = 0, pub y: u64 = 0, pub width: u64 = 0, pub most: u64 = 0 }
+
+/// In a window of `cols` cells and `rows` rows, a wide one 76 cells at most.
+pub fn palette_box(cols: u64, rows: u64) -> PaletteBox {
+    let is_narrow = cols < 40 || rows < 12
+    let width = if is_narrow { cols.saturating_sub(2) } else { std.num.min(76, cols - 8) }
+    let y = rows * 12 / 100
+    let most = rows.saturating_sub(4 + y)
+    PaletteBox { x: (cols - width) / 2, y, width, most: if is_narrow { std.num.max(most, std.num.min(rows - y, 7)) } else { most } }
+}
+
+/// A row of the list. An entry is named by its place in `found`.
+@derive(Copy, Eq, Show)
+priv enum PaletteLine {
+    Name(u64)
+    Gap
+    Entry(u64)
+    /// How many are out of sight.
+    Above(u64)
+    Below(u64)
+}
+
+pub struct Palette {
+    groups: Vec<EntryGroup> = []
+    /// Of every entry its group and its place there.
+    places: Vec<(u64, u64)> = []
+    field: Field = Field {}
+    /// The entries the field finds, and of these the lit one and the first in sight.
+    found: Vec<cellkit.fuzzy.Found> = []
+    lit: u64 = 0
+    top: u64 = 0
+    /// The rows of the list, no fewer than 3: in less room its last ones are not drawn.
+    room: u64 = 3
+}
+
+pub fn Palette.new(groups: Vec<EntryGroup>) -> Palette {
+    let p = Palette { groups: groups.clone() }
+    for i in 0..groups.len() { for j in 0..groups[i].entries.len() { p.places.push((i, j)) } }
+    p.seek()
+    p
+}
+
+/// Finds what the field asks for, the first of it lit and in sight.
+priv fn Palette.seek(mut p: Palette) {
+    let labels: Vec<str> = []
+    for (i, j) in p.places {
+        let one = p.groups[i].entries[j].clone()
+        labels.push(if one.aside.is_empty() { one.label.clone() } else { "${one.label} ${one.aside}" })
+    }
+    p.found = cellkit.fuzzy.find(p.field.text(), labels)
+    p.lit = 0
+    p.top = 0
+}
+
+pub fn Palette.query(p: Palette) -> str { p.field.text() }
+
+/// Types `text` into the field.
+pub fn Palette.insert(mut p: Palette, text: str) {
+    if text.is_empty() { return }
+    p.field.insert(text)
+    p.seek()
+}
+
+/// Does what a key asks of the field.
+pub fn Palette.edit(mut p: Palette, what: Typing) {
+    let before = p.field.text()
+    p.field.act(what)
+    if p.field.text() != before { p.seek() }
+}
+
+/// Does what a key asks of the list; the entry it takes, by its group and its place there, if it takes one. The lit one stops
+/// at both ends.
+pub fn Palette.act(mut p: Palette, what: Seeking) -> Option<(u64, u64)> {
+    if p.found.is_empty() { return .None }
+    let page: u64 = 0
+    if what == .PageUp || what == .PageDown { for line in p.lines(p.top) { if line is .Entry(_) { page += 1 } } }
+    let to = match what {
+        .Lit => {
+            let place = p.places[p.found[p.lit].index]
+            return if p.groups[place.0].entries[place.1].refusal.is_empty() { .Some(place) } else { .None }
+        }
+        .Up => p.lit.saturating_sub(1),
+        .Down => p.lit + 1,
+        .PageUp => p.lit.saturating_sub(std.num.max(page, 1)),
+        .PageDown => p.lit + std.num.max(page, 1),
+    }
+    to = std.num.min(to, p.found.len() - 1)
+    if to != p.lit {
+        p.lit = to
+        p.show()
+    }
+    .None
+}
+
+/// Scrolls by `rows` entries, as the wheel does, no further than shows the last. If the lit one leaves the sight, the nearest
+/// in sight is lit.
+pub fn Palette.scroll(mut p: Palette, rows: u64, is_up: bool) {
+    if p.found.is_empty() { return }
+    let last: u64 = 0
+    while last + 1 < p.found.len() && !p.is_seen(p.found.len() - 1, last) { last += 1 }
+    let top = std.num.min(if is_up { p.top.saturating_sub(rows) } else { p.top + rows }, last)
+    if top == p.top { return }
+    p.top = top
+    let seen: Vec<u64> = []
+    for line in p.lines(top) { if line is .Entry(i) { seen.push(i) } }
+    if seen.is_empty() { return }
+    let lit = std.num.clamp(p.lit, seen[0], seen[seen.len() - 1])
+    if lit != p.lit {
+        p.lit = lit
+        p.show()
+    }
+}
+
+/// Fits it to its box. Before the first frame and whenever that changes.
+pub fn Palette.fit(mut p: Palette, box: PaletteBox) {
+    // With nothing found there is no list to fit.
+    if p.found.is_empty() { return }
+    p.room = std.num.max(box.most.saturating_sub(4), 3)
+    p.show()
+}
+
+/// Brings the lit one into sight by the least scrolling.
+priv fn Palette.show(mut p: Palette) {
+    p.top = std.num.min(p.top, p.lit)
+    while p.top < p.lit && !p.is_seen(p.lit, p.top) { p.top += 1 }
+}
+
+priv fn Palette.is_seen(p: Palette, at: u64, top: u64) -> bool { p.lines(top).any({ line => line == .Entry(at) }) }
+
+/// The rows of the list from entry `top` on. A name stands over the first of its group in sight; in fewer than 4 rows, and over
+/// what is searched for, there are none.
+priv fn Palette.lines(p: Palette, top: u64) -> Vec<PaletteLine> {
+    let (all, end) = p.fill(top, p.room)
+    if end == p.found.len() { return all }
+    let (some, shown) = p.fill(top, p.room - 1)
+    some.push(.Below(p.found.len() - shown))
+    some
+}
+
+/// What fits `room` rows from entry `top` on, and the entry after the last of them.
+priv fn Palette.fill(p: Palette, top: u64, room: u64) -> (Vec<PaletteLine>, u64) {
+    let out: Vec<PaletteLine> = []
+    if top > 0 { out.push(.Above(top)) }
+    let is_named = p.room >= 4 && p.field.text.is_empty()
+    let group: Option<u64> = .None
+    let at = top
+    while at < p.found.len() {
+        let of = p.places[p.found[at].index].0
+        let is_first = is_named && group != .Some(of)
+        let head: u64 = if !is_first { 0 } else if group.is_none() { 1 } else { 2 }
+        if out.len() + head + 1 > room { break }
+        if head == 2 { out.push(.Gap) }
+        if is_first { out.push(.Name(of)) }
+        group = .Some(of)
+        out.push(.Entry(at))
+        at += 1
+    }
+    (move out, at)
+}
+
+/// How many rows of its box it takes now.
+pub fn Palette.height(p: Palette, box: PaletteBox) -> u64 { std.num.min(box.most, 4 + std.num.max(if p.found.is_empty() { 0 } else { p.lines(p.top).len() }, 1)) }
+
+/// Draws it in its box over whatever is there, and gives the caret's cell in the window. `closing` is the key that closes it,
+/// `hint` what the empty field says and `nothing` what stands there when nothing is found.
+pub fn Palette.paint(p: Palette, mut g: terminal.Grid, box: PaletteBox, look: PaletteLook, hint: str, nothing: str, closing: str) -> Option<(u64, u64)> {
+    let lines = if p.found.is_empty() { [] } else { p.lines(p.top) }
+    let height = p.height(box)
+    if box.width == 0 || height == 0 { return .None }
+    terminal.fill_rect(mut g, terminal.rect(box.x, box.y, box.width, height), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    // No room for a frame.
+    if box.width < 2 || height < 2 { return .None }
+    let end = box.y + height - 1
+    let across = "─".repeat(box.width - 2)
+    put_at(mut g, box.x, box.y, box.width, Styled.of("╭$across╮", look.lit))
+    for y in box.y + 1..end { for x in [box.x, box.x + box.width - 1] { put_at(mut g, x, y, 1, Styled.of("│", look.lit)) } }
+    put_at(mut g, box.x, end, box.width, Styled.of("╰$across╯", look.lit))
+    // A blank before the frame on the right.
+    let width = box.width.saturating_sub(3)
+    let x = box.x + 1
+    if width == 0 || height < 3 { return .None }
+    let key = if closing.is_empty() { "" } else { " $closing" }
+    let wide = std.num.min(cells.across(key), width)
+    put_at(mut g, x + width - wide, box.y + 1, wide, Styled.of(key, look.dim))
+    let caret = p.field.paint(mut g, x, box.y + 1, width - wide, Styled.of(" › ", look.lit), Styled.of(hint, look.dim))
+    let y = box.y + 3
+    if lines.is_empty() && y < end { put_at(mut g, x, y, width, Styled.of("   $nothing", look.dim)) }
+    let bold = look.dim
+    bold.bold = true
+    for line in lines {
+        if y >= end { break }
+        match line {
+            .Gap => {}
+            .Name(i) => put_at(mut g, x, y, width, Styled.of(" ${p.groups[i].label}", bold), .End),
+            .Above(n) => put_at(mut g, x, y, width, Styled.of(" ${hidden_rule("↑ $n more ", "", width - 1)}", look.dim)),
+            .Below(n) => put_at(mut g, x, y, width, Styled.of(" ${hidden_rule("↓ $n more ", "· pgdn ", width - 1)}", look.dim)),
+            .Entry(i) => p.put_entry(mut g, i, x, y, width, look),
+        }
+        y += 1
+    }
+    if caret is .Some(cell) { .Some((x + cell, box.y + 1)) } else { .None }
+}
+
+/// A rule that says `text`, and `more` where there is room for it.
+priv fn hidden_rule(text: str, more: str, width: u64) -> str {
+    let whole = "── $text$more"
+    let said = if cells.across(whole) <= width { whole } else { "── $text" }
+    "$said${"─".repeat(width.saturating_sub(cells.across(said)))}"
+}
+
+priv fn Palette.put_entry(p: Palette, mut g: terminal.Grid, i: u64, x: u64, y: u64, width: u64, look: PaletteLook) {
+    let hit = p.found[i]
+    let (group, place) = p.places[hit.index]
+    let one = p.groups[group].entries[place].clone()
+    let is_on = one.refusal.is_empty()
+    let is_lit = i == p.lit
+    let style = if !is_on { look.dim } else if is_lit { look.lit } else { look.text }
+    if is_on && is_lit { style.bold = true }
+    let aside = Styled {}
+    let words = if is_on { one.aside.clone() } else { one.refusal.clone() }
+    if !words.is_empty() {
+        aside.push(" ")
+        let from = one.label.len() + 1
+        push_marked(mut aside, words, if is_on { [at - from for at in hit.at if at >= from] } else { [] }, if is_on && is_lit { look.lit } else { look.dim })
+    }
+    if is_lit { put_at(mut g, x, y, std.num.min(width, 2), Styled.of("▌", look.lit)) }
+    let label = Styled {}
+    push_marked(mut label, one.label, [at for at in hit.at if at < one.label.len()], style)
+    let inner = width.saturating_sub(2)
+    let wide = std.num.min(cellkit.width.cells(aside.text), inner)
+    put_at(mut g, x + 2, y, inner - wide, label, .End)
+    put_at(mut g, x + 2 + inner - wide, y, wide, aside)
+}
+
+/// Adds `text` in `style`, bold the characters that start at the bytes `at`.
+priv fn push_marked(mut s: Styled, text: str, at: Vec<u64>, style: tui.Style) {
+    let from: u64 = 0
+    let bold = style
+    bold.bold = true
+    for place in at {
+        let end = place + std.text.decode_char(text, place).len
+        s.push(text[from..place], style)
+        s.push(text[place..end], bold)
+        from = end
+    }
+    s.push(text[from..], style)
+}
+
+priv fn put_at(mut g: terminal.Grid, x: u64, y: u64, width: u64, s: Styled, cut: Cut = .Clip) {
+    if width == 0 { return }
+    let r = Rows {}
+    r.text(s, width, .{}, .{}, .{ wrap: .None, cut })
+    r.paint(mut g, 0, x, y, width)
+}

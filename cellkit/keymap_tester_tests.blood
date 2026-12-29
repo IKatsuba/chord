@@ -1,0 +1,47 @@
+namespace cellkit
+
+test "a held sequence takes a complete outer binding before a longer inner one" {
+    let h = hand()
+    h.map.binds.push(Bind { context: .Draft, keys: sequence("ctrl+x a b")?, action: .Find })
+    let live = [Place.Draft, .Window]
+    assert press(mut h, "\u{18}", live, true)? == "Press.Waiting"
+    h.now = 2999
+    assert press(mut h, "a", live, true)? == "Press.Act { action: Deed.Ask }"
+    assert h.held.keys.is_empty()
+    h.off = [.Ask]
+    assert press(mut h, "\u{18}", live, true)? == "Press.Waiting"
+    h.now += 2999
+    assert press(mut h, "a", live, true)? == "Press.Waiting"
+    assert h.held.until == h.now + 3000 && hint(h.held.keys) == "ctrl+x a"
+    h.now += 2999
+    assert press(mut h, "b", live, true)? == "Press.Act { action: Deed.Find }"
+    assert press(mut h, "\u{18}a", live, true)? == "Press.Waiting Press.Waiting"
+    h.now += 3000
+    assert press(mut h, "b", live, true)? == "Press.Free"
+}
+
+test "bare and placed readings leave a shadowed whole key to the text until the inner action is disabled" {
+    let h = hand()
+    h.map.binds.push(Bind { context: .List, keys: sequence("? b")?, action: .Close })
+    let live = [Place.List, .Draft]
+    for key in ["\u{1b}[63;2u", "\u{1b}[44::47;2u"] {
+        h.off.clear()
+        assert press(mut h, key, live, true)? == "Press.Free"
+        assert h.held.keys.is_empty()
+        h.off.push(.Close)
+        assert press(mut h, key, live, true)? == "Press.Act { action: Deed.Help }"
+    }
+}
+
+test "private text and its alt form dispatch separately from named arrow keys" {
+    let h = hand()
+    for (keys, action) in [("\u{e008}", Deed.Code), ("alt+\u{e008}", .Ask), ("up", .Find), ("alt+up", .Send)] {
+        h.map.binds.push(Bind { context: .Window, keys: sequence(keys)?, action })
+    }
+    let live = [Place.Window]
+    assert press(mut h, "\u{e008}\u{1b}\u{e008}", live, true)? == "Press.Act { action: Deed.Code } Press.Act { action: Deed.Ask }"
+    assert press(mut h, "\u{1b}[A\u{1b}[1;3A", live, true)? == "Press.Act { action: Deed.Find } Press.Act { action: Deed.Send }"
+    for (literal_key, named) in [("\u{1b}", "escape"), ("\u{7f}", "backspace")] {
+        assert sequence("alt+$literal_key")? != sequence("alt+$named")?
+    }
+}

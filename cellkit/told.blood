@@ -1,0 +1,101 @@
+/// What a terminal is told beside the screen: a notification, a variable of its own, where the program stands. The bytes are the Dart
+/// framework's. `terminal` has other notifications (their end, a digit first, a semicolon), and neither of the rest.
+namespace cellkit
+
+/// How a terminal is told of something for the person.
+@derive(Copy, Eq, Show)
+pub enum Channel { Bell, Osc9, Osc777 }
+
+/// Tells the person outside the window. Controls are blanks; only `Osc777` has a title. In tmux all but the bell goes out so that tmux
+/// hands it to the terminal outside.
+pub fn notification(channel: Channel, title: str, message: str, is_in_tmux: bool) -> str {
+    match channel {
+        .Bell => "\u{7}",
+        .Osc9 => handed_on("\u{1b}]9;${flat(message, false)}\u{7}", is_in_tmux),
+        .Osc777 => handed_on("\u{1b}]777;notify;${flat(title, true)};${flat(message, true)}\u{7}", is_in_tmux),
+    }
+}
+
+/// Sets a variable of the terminal's, as iTerm2 and WezTerm have them (OSC 1337). None for a name with anything but ASCII letters, digits and `_`.
+pub fn user_variable(name: str, value: str, is_in_tmux: bool) -> Option<str> {
+    if name.is_empty() || !std.bytes.of_str(name).all({ c => is_letter(c) || c == '_' }) { return .None }
+    .Some(handed_on("\u{1b}]1337;SetUserVar=$name=${coded(value)}\u{7}", is_in_tmux))
+}
+
+/// Where a program stands, by the Program Status Protocol (OSC 7501). Each report takes the place of the one before, whole. A text that is
+/// empty is left out. No multiplexer is told to hand it on.
+@derive(Eq, Show)
+pub struct Status { pub state: State, pub app: str = "", pub title: str = "", pub message: str = "" }
+
+@derive(Copy, Eq, Show)
+pub enum State { Idle, Working, Done, Blocked(Option<Need>), Error }
+
+/// What a blocked program waits for.
+@derive(Copy, Eq, Show)
+pub enum Need { Permission, Question, Auth }
+
+/// The most bytes of a status's title and of its message.
+pub const TITLE_BYTES: u64 = 192
+pub const MESSAGE_BYTES: u64 = 2048
+
+/// None where the protocol does not take it: a title or a message too long or with controls, or an `app` of more than 32 bytes or with
+/// anything but ASCII letters, digits and `_.+-`.
+pub fn Status.bytes(s: Status) -> Option<str> {
+    let app = std.bytes.of_str(s.app)
+    if app.len() > 32 || !app.all({ c => is_letter(c) || c == '_' || c == '.' || c == '+' || c == '-' }) { return .None }
+    if !is_line(s.title, TITLE_BYTES) || !is_line(s.message, MESSAGE_BYTES) { return .None }
+    let state = match s.state {
+        .Idle => "idle",
+        .Working => "working",
+        .Done => "done",
+        .Blocked(.None) => "blocked",
+        .Blocked(.Some(.Permission)) => "blocked:kind=permission",
+        .Blocked(.Some(.Question)) => "blocked:kind=question",
+        .Blocked(.Some(.Auth)) => "blocked:kind=auth",
+        .Error => "error",
+    }
+    let out = "\u{1b}]7501;state=$state"
+    if !s.app.is_empty() { out.push(":app=${s.app}") }
+    if !s.title.is_empty() { out.push(":title=${coded(s.title)}") }
+    if !s.message.is_empty() { out.push(":msg=${coded(s.message)}") }
+    out.push("\u{1b}\\")
+    .Some(out)
+}
+
+/// Takes the status off.
+const NO_STATUS: str = "\u{1b}]7501;state=clear\u{1b}\\"
+
+priv fn handed_on(bytes: str, is_in_tmux: bool) -> str {
+    if !is_in_tmux { return bytes.clone() }
+    let out = std.bytes.Bytes.new()
+    terminal.write_passthrough(mut out, std.bytes.of_str(bytes), .Tmux)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn coded(text: str) -> str { std.enc.base64_str(std.bytes.of_str(text), .Standard) }
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' }
+
+priv fn is_line(text: str, limit: u64) -> bool {
+    if text.len() > limit { return false }
+    for c in text.chars() { if is_control(c) { return false } }
+    true
+}
+
+/// `text` with a blank for each control and, as one of several fields, a comma for each semicolon.
+priv fn flat(text: str, is_field: bool) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    for c in text.chars() {
+        let next = at + (if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 })
+        if is_control(c) || is_field && c == ';' {
+            out.push(text[from..at])
+            out.push(if c == ';' { "," } else { " " })
+            from = next
+        }
+        at = next
+    }
+    out.push(text[from..])
+    out
+}

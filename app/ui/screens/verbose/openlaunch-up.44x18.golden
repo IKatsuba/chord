@@ -1,0 +1,39 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ⏺ Agent(Launched)
+   ⎿  Done (0 tool uses · 0s)
+
+ ← from Agent(Launched)
+   ⎿  1. told
+      2. told
+      3. told
+      4. told
+      5. told
+      6. told
+      7. told
+      8. told
+ ── ↓ 12 lines below ──────────────────────
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:1-2 #4eba65
+0:3-8 - - bold
+1:3-29 - - dim
+3:3-7 - - dim
+3:8-23 - - bold
+4:3-13 - - dim
+5:6-13 - - dim
+6:6-13 - - dim
+7:6-13 - - dim
+8:6-13 - - dim
+9:6-13 - - dim
+10:6-13 - - dim
+11:6-13 - - dim
+12:1-43 - - dim
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

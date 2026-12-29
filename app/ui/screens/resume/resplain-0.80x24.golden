@@ -1,0 +1,57 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ █▄     chord v0.78.0
+ ▀██▄   fake · Opus 5.6
+ ▄██▀   ~/work
+ █▀     ? for shortcuts · /help
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Resume a session                                                             │
+│ fake's earlier sessions in this directory.                                   │
+│                                                                              │
+│ ❯   1. just now       say hello                                              │
+│     2. 5 minutes ago  Look at how the records of a session are read and      │
+│                       written, then say in a few sentences what could be     │
+│                       lost when two windows write to one of them             │
+│   ↓ 3. 2 hours ago    Fixing the build on macOS                              │
+│     … +4 more                                                                │
+│                                                                              │
+│ Enter to resume · Ctrl+a for all directories · Esc to close                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:8-13 - - bold
+0:14-21 - - dim
+1:8-23 - - dim
+2:8-14 - - dim
+3:8-31 - - dim
+6:0-80 - - dim
+7:0-1 - - dim
+7:2-18 - - bold
+7:79-80 - - dim
+8:0-80 - - dim
+9:0-80 - - dim
+10:0-1 - - dim
+10:2-33 - - bold
+10:79-80 - - dim
+11:0-1 - - dim
+11:79-80 - - dim
+12:0-1 - - dim
+12:79-80 - - dim
+13:0-1 - - dim
+13:79-80 - - dim
+14:0-5 - - dim
+14:79-80 - - dim
+15:0-80 - - dim
+16:0-80 - - dim
+17:0-80 - - dim
+18:0-80 - - dim
+20:0-80 - - dim
+21:0-1 - - dim
+21:79-80 - - dim
+22:0-80 - - dim
+23:2-78 - - dim

@@ -1,0 +1,39 @@
+/// The site and the terminal it is shown in, as the page keeps them between its calls.
+namespace site
+
+pub struct Program { host: cellkit.Hosted, site: Site }
+
+/// The page's terminal shows every colour.
+pub fn Program.new(base: str, pathname: str, cols: u64, rows: u64) -> Program {
+    Program { host: cellkit.Hosted.new(cols, rows, terminal.caps_for("xterm-256color", "truecolor", .None, .None), true), site: Site.new(base, pathname) }
+}
+
+pub fn Program.type(mut p: Program, bytes: [u8]) { p.host.type(bytes) }
+
+pub fn Program.resize(mut p: Program, cols: u64, rows: u64) { p.host.resize(cols, rows) }
+
+pub fn Program.pan(mut p: Program, x: i64, y: i64, cols: i64) { if p.site.pan(x, y, cols) { p.host.redraw() } }
+
+pub fn Program.went(mut p: Program, pathname: str) { p.site.went(pathname); p.host.redraw() }
+
+pub fn Program.fetched(mut p: Program, file: str, body: Option<[u8]>) { p.site.fetched(file, body); p.host.redraw() }
+
+pub fn Program.copied(mut p: Program, is_there: bool) { if p.site.copied(is_there) { p.host.redraw() } }
+
+/// See `cellkit.Hosted.turn`.
+pub fn Program.turn(mut p: Program, now: cellkit.Now) -> Option<u64> {
+    let cues = cellkit.Cues {}
+    p.host.turn(mut p.site, now, mut cues,
+        { s, ev, text, cues => s.event(ev, text, cues.now.ms) },
+        { s, at, _ => s.wheel(at) },
+        { s, now => s.wake(now.ms) },
+        { s, now, cues => { if s.due(now.ms) { cues.redraw = true } } },
+        { s, cols, rows, now => s.fit(cols, rows, now.ms) },
+        { s, g => s.paint(mut g) })
+}
+
+/// What the page is to do since this was last asked: see `parcel`.
+pub fn Program.take(mut p: Program) -> std.bytes.Bytes {
+    let screen = p.host.take()
+    parcel(screen.view_of(), std.mem.replace(mut p.site.asks, []))
+}

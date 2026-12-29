@@ -1,0 +1,149 @@
+/// What is read out of the words themselves, before and beside the options.
+namespace chord.cli
+
+/// `chord agents`' words, a short cluster taken apart: `-abc` is `-a -b -c`; one that ends in a
+/// digit or a blank is its first letter and the rest; each piece is read again, so `-C` takes the
+/// next one as its directory, and `-C=dir` is `-C` with `dir`. A word with a dot third is no option
+/// and gets a word to stand for it, kept in `dotted`.
+priv fn agents_words(words: Vec<str>, mut dotted: Vec<(str, str)>) -> Vec<str> {
+    let out: Vec<str> = []
+    // Still to be read, the next word last.
+    let left = words.clone()
+    left.reverse()
+    while !left.is_empty() {
+        let word = left.pop() ?? ""
+        if word == "--" {
+            out.push(move word)
+            left.reverse()
+            out.append_move(std.mem.take(mut left))
+            break
+        }
+        if word == "-C" || word == "--cwd" {
+            out.push(move word)
+            if !left.is_empty() { out.push(left.pop() ?? "") }
+            continue
+        }
+        let units = chord.json.split_units(word)
+        // `-=x` names no letter: the Dart app falls over it, here it is an option no one knows.
+        if units.len() < 3 || units[0] != "-" || units[1] == "-" || units[1] == "=" {
+            out.push(move word)
+        } else if units[2] == "." {
+            out.push(stand_in(mut dotted, "agents_word", words, word))
+        } else if units[2] == "=" {
+            if units[1] == "C" {
+                out.push("-C")
+                out.push(word[3..].clone())
+            } else { out.push(move word) }
+        } else {
+            let cluster = word[1..].clone()
+            let (name, value) = halves(cluster)
+            let tail = if value is .Some(v) { "=$v" } else { "" }
+            let letters = chord.json.split_units(name)
+            let pieces: Vec<str> = []
+            if ends_as_number(units[units.len() - 1]) {
+                pieces.push("-${letters[0]}")
+                let rest = chord.json.after_unit(name)
+                if !rest.is_empty() { pieces.push(move rest) }
+            } else {
+                for letter in letters { pieces.push("-$letter") }
+            }
+            pieces[pieces.len() - 1].push(tail)
+            pieces.reverse()
+            left.append_move(move pieces)
+        }
+    }
+    out
+}
+
+/// Whether JavaScript reads the character as a number: a digit, or a blank, which it reads as 0.
+priv fn ends_as_number(unit: str) -> bool {
+    let c = std.text.scalar_at(unit, 0)
+    c >= '0' && c <= '9' || cellkit.width.is_js_space(c)
+}
+
+/// What the options do not say themselves: the first option given twice, as typed, and the last of
+/// help and version, neither of which goes with another. A word that names no option ends the look:
+/// `read` refuses it first.
+priv struct Noticed { twice: Option<str> = .None, alone: Option<str> = .None, terminator: Option<u64> = .None }
+
+priv fn notice(options: [Opt], words: Vec<str>) -> Noticed {
+    let n = Noticed {}
+    let seen: Vec<str> = []
+    let skip = false
+    for i in 0..words.len() {
+        let word = words[i]
+        if skip {
+            skip = false
+            continue
+        }
+        if word == "--" {
+            n.terminator = .Some(i)
+            return n
+        }
+        if word.len() < 2 || !word.starts_with("-") { continue }
+        let is_long = word.starts_with("--")
+        let (long, _) = halves(word)
+        let typed: Vec<str> = []
+        if is_long { typed.push(move long) } else { for letter in chord.json.split_units(word[1..]) { typed.push("-$letter") } }
+        for j in 0..typed.len() {
+            let found = if is_long { named(options, typed[j][2..]) } else { short(options, typed[j][1..]) }
+            let .Some(o) = found else { return n }
+            if seen.contains(o.name) {
+                n.twice = .Some(typed[j].clone())
+                return n
+            }
+            seen.push(o.name.clone())
+            if o.name == "help" || o.name == "version" { n.alone = .Some("--${o.name}") }
+            if !o.is_flag() {
+                // A short option's value is the rest of its cluster, else the next word.
+                skip = if is_long { !word.contains("=") } else { j + 1 == typed.len() }
+                break
+            }
+        }
+    }
+    n
+}
+
+/// The option of `options` a person may have meant: the nearest by edits, letter case aside, the
+/// first of equally near ones, its long name before its short one.
+priv fn nearest(typed: str, options: [Opt]) -> str {
+    let best = ""
+    let least: Option<u64> = .None
+    let given = lower(typed)
+    for o in options {
+        for name in [ "--${o.name}", "-${o.abbr}" ] {
+            if name == "-" { continue }
+            let d = distance(given, lower(name))
+            if least is .Some(l) { if l <= d { continue } }
+            least = .Some(d)
+            best = name.clone()
+        }
+    }
+    best
+}
+
+/// In lower case as far as it matters beside the names of options, which are ASCII: two characters
+/// from elsewhere become ASCII letters in Dart.
+priv fn lower(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        let u: u32 = c
+        out.push(if u >= 'A' && u <= 'Z' { u + 32 } else if u == 0x130 { 'i' } else if u == 0x212A { 'k' } else { u })
+    }
+    out
+}
+
+/// The Levenshtein distance.
+priv fn distance(a: Vec<u32>, b: Vec<u32>) -> u64 {
+    let before: Vec<u64> = []
+    for j in 0..=b.len() { before.push(j) }
+    for i in 0..a.len() {
+        let row: Vec<u64> = [i + 1]
+        for j in 0..b.len() {
+            let swapped = before[j] + if a[i] == b[j] { 0 } else { 1 }
+            row.push(std.num.min(swapped, std.num.min(before[j + 1], row[j]) + 1))
+        }
+        before = move row
+    }
+    before[b.len()]
+}

@@ -1,0 +1,217 @@
+/// The clipboard by stand-ins for osascript, each the only program on its PATH: the person's own is never asked.
+namespace chord.host
+
+/// PNG's first bytes.
+const PNG: str = "89504e470d0a1a0a"
+
+/// This program in the folder of that name.
+priv fn standing(box: str, name: str, program: str, script: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Fs.make_dir_all("$box/$name")?
+    std.sys.write_text("$box/$name/$program", "#!/bin/sh\n$script\n")?
+    let fd = std.os.into_raw(move std.os.open("$box/$name/$program", std.os.O_RDONLY, 0)?)
+    std.os.fchmod(fd, 0o755)?
+    std.os.close_quiet(move std.os.from_raw(fd))
+}
+
+/// A folder with this osascript in it, and the program as chord starts it there.
+priv fn asking(box: str, name: str, script: str) -> Program needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    standing(box, name, "osascript", script)?
+    Environment.of(["PATH=$box/$name", "HOME=$box"]).clipboard(cellkit.clipboard.Asking.of_mac(), box)
+}
+
+/// What 1 to `n` came to.
+priv fn pasted(link: Link, n: u64) -> Vec<Clip> {
+    let all: Vec<Clip> = [.Nothing { why: "?" } for _ in 0..n]
+    let left = n
+    while left > 0 {
+        for told in link.next() {
+            if told is .Pasted { proc, clip } {
+                all[proc - 1] = clip.clone()
+                left -= 1
+            }
+        }
+        link.handled()
+    }
+    all
+}
+
+test "pasting: the clipboard's image, or why there is none" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let programs: Vec<Program> = [
+            // It is asked for what the Dart app asks, and both its ends of a piece are put together.
+            asking(box, "a", "[ \"$$1 $$2\" = '-e the clipboard as «class PNGf»' ] || exit 9; printf '«data PNGf8950'; /bin/sleep 0.1; printf '4e470d0a1a0a»\\n'")?,
+            asking(box, "b", "echo 'execution error: (-1700)' >&2; exit 1")?,
+            asking(box, "c", "echo '«data PNGf424d»'")?,
+            asking(box, "d", "echo '  no leave ' >&2; exit 1")?,
+            asking(box, "e", "kill -KILL $$$$")?,
+            asking(box, "f", "")?,
+            asking(box, "g", "")?,
+        ]
+        std.sys.Fs.remove("$box/g/osascript")?
+        let link = Link.open()
+        let seen: Vec<Clip> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for i in 0..programs.len() { link.ask(.Paste { proc: i + 1, program: programs[i].clone(), asking: cellkit.clipboard.Asking.of_mac() }) }
+            seen = pasted(link, programs.len())
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen == [
+            .Image { kind: "image/png", data: "iVBORw0KGgo=" },
+            .Nothing { why: "No image in the clipboard" },
+            .Nothing { why: "The clipboard holds an image chord cannot send" },
+            .Nothing { why: "The clipboard could not be read: no leave" },
+            .Nothing { why: "The clipboard could not be read: " },
+            .Nothing { why: "No image in the clipboard" },
+            .Nothing { why: "The clipboard cannot be read here: osascript was not found" },
+        ]
+        assert is_clean_end()
+    }
+}
+
+/// How a desktop of Linux is asked, in the folder of that name.
+priv fn asked_there(box: str, name: str, wayland: bool, x11: bool) -> ToIo {
+    let asking = cellkit.clipboard.Asking.of(wayland, x11)
+    .Paste { proc: 1, program: Environment.of(["PATH=$box/$name", "HOME=$box"]).clipboard(asking, box), asking }
+}
+
+/// Says what there is, and has it.
+priv const XCLIP: str = "echo \"$$*\" >> \"$$HOME/asked\"; case \"$$4\" in TARGETS) printf 'TARGETS\\ntext/html\\nimage/png\\n' ;; *) printf '\\211PNG\\r\\n\\032\\n' ;; esac"
+priv const WL_PASTE: str = "echo \"$$*\" >> \"$$HOME/asked\"; if [ \"$$1\" = --list-types ]; then printf 'text/plain\\nimage/jpeg\\nimage/webp\\n'; else printf '\\377\\330\\000'; fi"
+
+test "pasting: a desktop of Linux is asked what there is and then for that, and a tool that is not there gives way" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$box/none")?
+        standing(box, "x", "xclip", XCLIP)?
+        standing(box, "w", "wl-paste", WL_PASTE)?
+        standing(box, "both", "xclip", XCLIP)?
+        standing(box, "both", "wl-paste", "echo nothing copied >&2; exit 1")?
+        // One that goes away between its two runs.
+        standing(box, "gone", "wl-paste", "/bin/rm \"$$HOME/gone/wl-paste\"; echo image/png")?
+        standing(box, "bad", "wl-paste", "[ \"$$1\" = --list-types ] && echo image/png || { echo '  no such type ' >&2; exit 1; }")?
+        standing(box, "odd", "wl-paste", "echo image/tiff")?
+        let png: Clip = .Image { kind: "image/png", data: "iVBORw0KGgo=" }
+        let cases: Vec<(str, bool, bool, Clip, str)> = [
+            ("x", false, true, png.clone(), "-selection clipboard -t TARGETS -o\n-selection clipboard -t image/png -o\n"),
+            ("w", true, true, .Image { kind: "image/jpeg", data: "/9gA" }, "--list-types\n--type image/jpeg\n"),
+            ("x", true, true, png.clone(), "-selection clipboard -t TARGETS -o\n-selection clipboard -t image/png -o\n"),
+            ("both", true, true, .Nothing { why: "No image in the clipboard" }, ""),
+            ("gone", true, true, .Nothing { why: "The clipboard could not be read: wl-paste was not found" }, ""),
+            ("bad", true, false, .Nothing { why: "The clipboard could not be read: no such type" }, ""),
+            ("odd", true, false, .Nothing { why: "The clipboard holds an image chord cannot send" }, ""),
+            ("none", true, true, .Nothing { why: "The clipboard cannot be read here: found neither wl-paste nor xclip" }, ""),
+            ("none", false, true, .Nothing { why: "The clipboard cannot be read here: xclip was not found" }, ""),
+            ("x", false, false, .Nothing { why: "The clipboard cannot be read here: no Wayland or X display" }, ""),
+        ]
+        let link = Link.open()
+        let seen: Vec<(Clip, str)> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for (name, wayland, x11, _, _) in cases {
+                let _ = (try std.sys.write_text("$box/asked", "")).is_ok()
+                link.ask(asked_there(box, name, wayland, x11))
+                seen.push((pasted(link, 1)[0].clone(), (try std.sys.Fs.read_text("$box/asked")).ok() ?? ""))
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        for i in 0..cases.len() { assert seen[i].0 == cases[i].3 && seen[i].1 == cases[i].4 }
+        assert is_clean_end()
+    }
+}
+
+test "pasting: a reading that is stopped, or that chord leaves, runs nothing more" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for is_stopped in [true, false] {
+            let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+            let box = dir.path().clone()
+            defer std.r#test.TempDir.close_quiet(move dir)
+            standing(box, "w", "wl-paste", "echo \"$$1\" >> \"$$HOME/asked\"; trap 'echo image/png; exit 0' TERM; echo image/png; for i in 1 2 3 4 5 6 7 8 9 10; do /bin/sleep 0.2; done")?
+            let link = Link.open()
+            let seen: Vec<Clip> = []
+            scope {
+                let t = fork { serve(link, -1, Limits {}) }
+                assert first(link) == .Up
+                link.ask(asked_there(box, "w", true, false))
+                for _ in 0..300 {
+                    if (try std.sys.Fs.read_text("$box/asked")).ok() is .Some(_) { break }
+                    std.sys.Clock.sleep(std.time.millis(10))
+                }
+                if is_stopped {
+                    link.ask(.Stop { proc: 1 })
+                    seen = pasted(link, 1)
+                }
+                over(link)
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+            assert std.sys.Fs.read_text("$box/asked")? == "--list-types\n"
+            if is_stopped { assert seen.len() == 1 && seen[0] is .Nothing { why } && why.starts_with("The clipboard could not be read: ") }
+        }
+        assert is_clean_end()
+    }
+}
+
+test "pasting: an image of many megabytes comes whole, and chord leaves without waiting for a read" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.write_text("$box/hex", "$PNG${"0".repeat(8_000_000)}")?
+        let great = asking(box, "a", "printf '«data PNGf'; /bin/cat \"$$HOME/hex\"; printf '»'")?
+        let slow = asking(box, "b", "exec /bin/sleep 8")?
+        let link = Link.open()
+        let seen: Vec<Clip> = []
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Paste { proc: 1, program: great.clone(), asking: cellkit.clipboard.Asking.of_mac() })
+            seen = pasted(link, 1)
+            link.ask(.Paste { proc: 2, program: slow.clone(), asking: cellkit.clipboard.Asking.of_mac() })
+            std.sys.Clock.sleep(std.time.millis(100))
+            from = std.perf.now_ns()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert seen[0] is .Image { data, .. } && data.len() == (4_000_008 + 2) / 3 * 4
+        assert (std.perf.now_ns() - from) / MS < 3000 && is_clean_end()
+    }
+}
+
+test "pasting: the images of files, one in a step, and none for what is no image or no file" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.write("$box/a.txt", [0xFF, 0xD8, 0x00])?
+        std.sys.write_text("$box/b.png", "text")?
+        std.sys.Fs.make_dir_all("$box/c.png")?
+        std.sys.Fs.symlink("a.txt", "$box/d.png")?
+        let f = Finder {}
+        f.obey(.Read { id: 1, paths: ["$box/$name" for name in ["a.txt", "b.png", "c.png", "d.png", "e.png"]] })
+        f.obey(.Read { id: 2, paths: ["$box/b.png", "$box/a.txt"] })
+        f.obey(.Read { id: 3, paths: ["$box/a.txt", "$box/a.txt"] })
+        f.obey(.Read { id: 4, paths: [] })
+        f.obey(.Forget { id: 3 })
+        let jpeg: Option<(str, str)> = .Some(("image/jpeg", "/9gA"))
+        f.step()
+        assert std.mem.take(mut f.news) == [.Images { id: 4, found: [] }]
+        f.step()
+        assert std.mem.take(mut f.news) == [.Images { id: 2, found: [.None, jpeg.clone()] }]
+        for _ in 0..3 { f.step() }
+        assert f.news == [.Images { id: 1, found: [jpeg.clone(), .None, .None, jpeg.clone(), .None] }] && f.reads.is_empty() && is_of_finder(f.news)
+    }
+}

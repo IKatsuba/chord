@@ -1,0 +1,78 @@
+namespace cellkit
+
+/// What a field holds after `keys`, its caret as `|`.
+priv fn typed(text: str, keys: [Typing]) -> str {
+    let f = Field {}
+    f.insert(text)
+    for key in keys { f.act(key) }
+    let all = f.text()
+    "${all[..f.caret]}|${all[f.caret..]}"
+}
+
+test "field: keys move the caret and delete by characters, words and all there is" {
+    assert typed("ab cd", [.Left, .Left, .Back]) == "ab|cd" && typed("ab", [.Start, .Delete]) == "|b"
+    assert typed("ab", [.Right]) == "ab|" && typed("ab", [.Start, .Left, .Back]) == "|ab" && typed("ab", [.Delete]) == "ab|"
+    assert typed("one two  ", [.Word]) == "one |" && typed("one-two", [.Word]) == "|" && typed("  ", [.Word]) == "|" && typed("", [.Word]) == "|"
+    assert typed("abcd", [.Left, .ToStart]) == "|d" && typed("abcd", [.Left, .ToEnd]) == "abc|"
+    assert typed("ab", [.Left, .Newline]) == "a\n|b" && typed("ab", [.Start, .End]) == "ab|"
+}
+
+test "field: a character of several stays whole" {
+    assert typed("a👨‍👩‍👧", [.Left]) == "a|👨‍👩‍👧" && typed("a👨‍👩‍👧b", [.Left, .Back]) == "a|b"
+    let f = Field {}
+    f.insert("e")
+    f.insert("\u{301}")
+    f.act(.Back)
+    assert f.text().is_empty()
+}
+
+priv fn field_row(f: Field, width: u64) -> (str, Option<u64>) {
+    let g = terminal.new_grid(width, 1)
+    let caret = f.paint(mut g, 0, 0, width, Styled.of("> "), Styled.of("Search it"))
+    let row = ""
+    for x in 0..width { row.push(terminal.cell_text(g, x, 0)) }
+    (move row, caret)
+}
+
+test "field: it is one row, and a caret out of it is nowhere" {
+    let f = Field {}
+    assert field_row(f, 12) == ("> Search it ", .Some(2))
+    f.insert("字a")
+    assert field_row(f, 12) == ("> 字a       ", .Some(5))
+    f.insert(" b\nc")
+    assert field_row(f, 12) == ("> 字a b     ", .None)
+    f.act(.Start)
+    assert field_row(f, 12).1 == .Some(2)
+}
+
+test "field: the caret stands where the text is drawn, past a tab and at a break" {
+    let f = Field {}
+    f.insert("a\tb")
+    assert field_row(f, 12) == ("> a    b    ", .Some(8))
+    f.act(.Left)
+    assert field_row(f, 12).1 == .Some(7)
+    f.act(.Left)
+    assert field_row(f, 12).1 == .Some(3)
+    let long = Field {}
+    long.insert("ab cd")
+    // The caret after the last word is on a row that is not seen.
+    assert field_row(long, 6) == ("> ab  ", .None)
+    long.act(.Start)
+    assert field_row(long, 6) == ("> ab  ", .Some(2))
+}
+
+test "field: a caret anywhere in a text with escape sequences and controls is drawn or nowhere" {
+    for text in ["\u{1B}[31m字", "字\u{1B}[31m字\t👨‍👩‍👧\u{1}é", "\u{1B}]8;;x\u{7}字\u{1B}]8;;\u{7}", "a\u{9B}31m字\u{1B}", "\r\n字\u{85}\u{1B}["] {
+        for width in 1..12 {
+            let f = Field {}
+            f.insert(text)
+            f.act(.Start)
+            // More steps than it has characters.
+            for _ in 0..text.len() {
+                assert (field_row(f, width).1 ?? 0) < width
+                f.act(.Right)
+            }
+            assert f.caret == f.text.len()
+        }
+    }
+}

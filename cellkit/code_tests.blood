@@ -1,0 +1,70 @@
+namespace cellkit
+
+priv fn toned(n: u8) -> tui.Style { tui.Style { foreground: tui.Color.palette(n) } }
+
+test "a label names a language by its first word, a path by its extension or whole name" {
+    assert label_language(" TS twoslash") == .WebScript
+    assert label_language("Py\u{a0}3") == .Python
+    // `syntax` knows some of these, the Dart app does not.
+    for label in ["", " ", "blood", "fish", "jsonc", "rust,ignore"] { assert label_language(label) == .Plain }
+    assert path_language("a.b/c.d.RS") == .Rust
+    assert path_language("a\\bash") == .Shell
+    for path in ["a.sh/b", ".sh", "b.", "", "Makefile", "x/bash sh", "a.js jsx"] { assert path_language(path) == .Plain }
+}
+
+test "code keeps its text, and its colours lie over the style it has" {
+    let tones = Tones { keyword: toned(1), comment: toned(2) }
+    let text = "let a = 1\n\n/* b\nc */ return"
+    let s = highlighted(text, .WebScript, tui.Style { bold: true }, tones)
+    assert s.text == text
+    let at: u64 = 0
+    let seen = ""
+    for x in s.spans {
+        assert x.style.resolved_attributes() == tui.Style { bold: true }.resolved_attributes()
+        if x.style.foreground == toned(1).foreground { seen.push("[${text[at..x.end]}]") }
+        if x.style.foreground == toned(2).foreground { seen.push("(${text[at..x.end]})") }
+        at = x.end
+    }
+    assert at == text.len()
+    assert seen == "[let](/* b)(c */)[return]"
+}
+
+test "a shell's echo is plain like its other commands, and a name where it is defined" {
+    for (line, want) in [("if echo a", "[if]"), ("a.echo", ""), ("echo \"(\"", ""), ("echo() {", "(echo)"), ("echo () {", "(echo)"), ("echo \t\r\u{c}() {", "(echo)"), ("echo echo (", "(echo)")] {
+        let s = highlighted(line, .Shell, tui.Style {}, Tones { keyword: toned(1), title: toned(2) })
+        let at: u64 = 0
+        let seen = ""
+        for x in s.spans {
+            if x.style.foreground == toned(1).foreground { seen.push("[${line[at..x.end]}]") }
+            if x.style.foreground == toned(2).foreground { seen.push("(${line[at..x.end]})") }
+            at = x.end
+        }
+        assert seen == want
+    }
+}
+
+test "a block of code that grows ends in the colours of the whole" {
+    let look = Look { tones: Tones { keyword: toned(1), string: toned(2), comment: toned(3), number: toned(4) } }
+    let text = "```ts\nlet a = `b\nc d`\n/* e\nf */ g = 1\n```\n\nh"
+    let b = Body { width: 20 }
+    for at in 1u64..=text.len() {
+        let cut = text[0..at].clone()
+        markdown(mut b, cut, look, at < text.len())
+        let whole = Body { width: 20 }
+        markdown(mut whole, cut, look)
+        assert b.rows.copy == whole.rows.copy
+        assert b.rows.runs == whole.rows.runs
+    }
+    assert b.rows.runs.any { x => x.style.foreground == toned(3).foreground }
+}
+
+test "a long line of what is no JSON is gone through once" {
+    // At a step for each pair of characters this would take minutes.
+    for start in ["_", "a", "\"", "-", "1e", "/*", "\"a\" ", "true"] {
+        let text = "```json\n$start"
+        for _ in 0u64..300_000 { text.push("1") }
+        let b = Body { width: 80 }
+        markdown(mut b, text, Look { tones: Tones { number: toned(1) } }, true)
+        assert b.rows.len() == (300_000 + start.len() + 75) / 76 + 2
+    }
+}

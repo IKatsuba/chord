@@ -1,0 +1,55 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+╭──────────────────────────────────────────────────────────╮
+│ Select model                                             │
+│ Switch fake's model for this session.                    │
+│                                                          │
+│ ❯ 1. Opus 5.6 ✔                                          │
+│   2. 界😀é 界😀é 界😀é 界😀...é 界😀é 界😀é 界😀é 界😀é  │
+│   3. a model with a rather ...l with a rather long name  │
+│   4. red and plain                                       │
+│   5. two                                                 │
+│   6. nothing                                             │
+│                                                          │
+│ A rather long name of an effort effort ←/→ · /config…    │
+│                                                          │
+│ Enter to switch · ←/→ effort · Esc to close              │
+╰──────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ? for shortcuts                   Opus 5.6 · high effort
+--- styles
+0:0-60 #b1b9f9
+1:0-1 #b1b9f9
+1:2-14 #b1b9f9 - bold
+1:59-60 #b1b9f9
+2:0-1 #b1b9f9
+2:2-39 - - dim
+2:59-60 #b1b9f9
+3:0-60 #b1b9f9
+4:0-60 #b1b9f9
+5:0-1 #b1b9f9
+5:59-60 #b1b9f9
+6:0-1 #b1b9f9
+6:59-60 #b1b9f9
+7:0-1 #b1b9f9
+7:7-10 a1
+7:59-60 #b1b9f9
+8:0-1 #b1b9f9
+8:59-60 #b1b9f9
+9:0-1 #b1b9f9
+9:59-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-60 #b1b9f9
+13:0-1 #b1b9f9
+13:2-45 - - dim
+13:59-60 #b1b9f9
+14:0-60 #b1b9f9
+16:0-60 p244
+17:0-1 p244
+17:59-60 p244
+18:0-60 p244
+19:2-58 - - dim

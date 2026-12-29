@@ -1,0 +1,324 @@
+/// The box of a permission request, as in the Dart app: who asks and the title on top, what is asked for in a
+/// room of its own that scrolls, and the question and the options below. That of a link is made in `link_box.blood`, that of a form in `form_box.blood`, that of questions in
+/// `question_box.blood`, that of a plan in `plan_box.blood`.
+namespace chord.ui
+
+pub struct Ask {
+    /// The request it is for, 0 for none.
+    pub wait: u64 = 0
+    /// Its keys are heard, so an option is lit.
+    pub has_keys: bool = false
+    /// Who asks, where that has to be said.
+    who: cellkit.Rows = cellkit.Rows {}
+    /// The title, whose first row stands still.
+    title: cellkit.Rows = cellkit.Rows {}
+    /// What scrolls after the title. It is kept from frame to frame: a change may be long.
+    body: cellkit.Rows = cellkit.Rows {}
+    band: cellkit.Band = cellkit.Band {}
+    /// The rules that take a row of the room, and what stands beside the title in no room.
+    above: cellkit.Rows = cellkit.Rows {}
+    below: cellkit.Rows = cellkit.Rows {}
+    count: cellkit.Rows = cellkit.Rows {}
+    count_cells: u64 = 0
+    foot: cellkit.Rows = cellkit.Rows {}
+    /// The options of a permission are the rows of the foot from this one,
+    options_from: u64 = 0
+    /// to before this one.
+    options_to: u64 = 0
+    /// The cell and the row of the foot where the caret of a note is.
+    caret: Option<(u64, u64)> = .None
+    /// The cells inside the box.
+    width: u64 = 0
+    /// The blank rows over it.
+    over: u64 = 1
+}
+
+/// Who has the keys of the request in front instead of it. Where it is `is_held`, it was asked between turns and the draft has them until ctrl+x a; the
+/// box says less then. Where it is `is_away`, the list of agents has them: the box is laid out as it was, but marks nothing and names no key.
+@derive(Copy, Eq)
+pub struct Grip { pub is_held: bool = false, pub is_away: bool = false }
+
+/// Its keys are heard.
+fn Grip.is_here(g: Grip) -> bool { !g.is_held && !g.is_away }
+
+/// The list alone has the keys that are the box's.
+fn Grip.is_lent(g: Grip) -> bool { g.is_away && !g.is_held }
+
+/// The rows it takes: the blank one over it, its two edges and what is inside.
+fn Ask.height(q: Ask) -> u64 { if q.wait == 0 { 0 } else { q.over + 2 + q.who.len() + 1 + q.band.height() + q.foot.len() } }
+
+/// The rows of the body that are drawn, from the second number up to the third, and in which row of the window the first of
+/// them stands. The box is drawn from `top`.
+fn Ask.changes(q: Ask, top: u64) -> (u64, u64, u64) {
+    let more = q.title.len() - 1
+    let y = top + 2 + q.who.len() + 1 + q.above.len()
+    let from = std.num.max(q.band.top, more)
+    let to = std.num.max(q.band.top + q.band.shown, more)
+    (y + from - q.band.top, std.num.min(from, to) - more, to - more)
+}
+
+/// Whether `(x, y)` is on the rows that scroll, where they do. The box is drawn from `top`; the band may have gone on
+/// since, and a rule come or gone with it.
+fn Ask.has_at(q: Ask, x: u64, y: u64, top: u64) -> bool {
+    let from = top + 2 + q.who.len() + 1 + (if q.band.above { 1 } else { 0 })
+    q.wait != 0 && q.band.overflows() && x >= 2 && x < 2 + q.width && y >= from && y < from + q.band.shown
+}
+
+/// Lays the box out for a window of `cols` and `rows`, of which `room` are left to it. The view of the request
+/// begins at `top` or as near as it goes. `was` is the box of the last frame.
+fn Ask.of(move was: Ask, who: Asker, w: chord.session.Wait, bases: chord.words.Bases, look: Look, cols: u64, rows: u64, room: u64, top: u64, chosen: u64, grip: Grip, keys: Keys, is_tall: bool = false) -> Ask {
+    let width = std.num.max(cols.saturating_sub(4), 1)
+    if is_in_place(w) { return Ask.of_link(who, w, look, width, room, chosen, grip, keys) }
+    if w.save is .Some(save) { return Ask.of_own(w.id, w.options, save, look, width, chosen, grip, keys, is_tall) }
+    let has_keys = !grip.is_held
+    let q = Ask { wait: w.id, has_keys: grip.is_here(), width }
+    q.body = if was.wait == w.id && was.width == width { std.mem.replace(mut was.body, cellkit.Rows {}) } else { body_rows(w, bases, look, width) }
+    who_rows(who, who.is_between, look, width, mut q.who)
+    let hint = hint_of(w, has_keys, keys)
+    if grip.is_away && !hint.is_empty() { hint = " " }
+    let (options_from, options_to) = foot_rows(w, grip.is_here(), chosen, hint, look, width, mut q.foot)
+    q.options_from = options_from
+    q.options_to = options_to
+    q.title = title_rows(w, look, width)
+    let total = q.scrolled()
+    let most = std.num.min(std.num.max(rows / 2, 1), room.saturating_sub(4 + q.who.len() + q.foot.len()))
+    let own = std.num.min(total, most)
+    if cols <= 4 { q.empty(w, !hint.is_empty()) }
+    // The count takes a part of the title's row, so more of the title may go below.
+    if own <= 1 && total > own {
+        q.title = title_rows(w, look, std.num.max(width.saturating_sub(count_room(total) + 1), 1))
+        total = q.scrolled()
+    }
+    q.band = cellkit.band(total, own, top)
+    if own <= 1 && total > own {
+        let words = count_of(q.band.top, q.band.hidden_below())
+        q.count_cells = std.num.min(cells.across(words), width)
+        q.count.text(cellkit.Styled.of(words, look.dim), width, .{}, .{}, .{ wrap: .None, cut: .Middle, dots: look.dim })
+        return q
+    }
+    if q.band.above { q.above = one_row(cellkit.Styled.of(rule("↑", q.band.top, "above", if has_keys { "pageup" } else { "" }, width), look.dim), width) }
+    if q.band.below { q.below = one_row(cellkit.Styled.of(rule("↓", q.band.hidden_below(), "below", if has_keys { "pagedown" } else { "" }, width), look.dim), width) }
+    q
+}
+
+/// A question of chord's own: what it asks, the choices and what Esc does. Nothing of it gives way or scrolls; where the change that it is about
+/// `is_tall`, more than the transcript has rows for, the hint names the key that brings the rest.
+priv fn Ask.of_own(wait: u64, options: Vec<chord.transcript.Choice>, save: chord.session.Save, look: Look, width: u64, chosen: u64, grip: Grip, keys: Keys, is_tall: bool) -> Ask {
+    let q = Ask { wait, has_keys: grip.is_here(), width }
+    // The last row stands where a title does, and those above it where it is said who asks.
+    q.title.text(styled(save.question, bold(look.permission)), width)
+    let above = q.title.len() - 1
+    if above > 0 {
+        q.title.skip(above)
+        q.who.text(styled(save.question, bold(look.permission)), width)
+        let _ = q.who.keep(above)
+    }
+    q.foot.row()
+    choice_rows(mut q.foot, save_names(options, save), grip.is_here(), chosen, look, width)
+    if keys.reject.is_empty() { return q }
+    q.foot.row()
+    let hint = "${capital(keys.reject)} to ${save.escape}${if is_tall && !keys.page_up.is_empty() { " · ${keys.page_up} to read the whole change" } else { "" }}"
+    q.foot.text(cellkit.Styled.of(if grip.is_away { " " } else { hint }, look.dim), width)
+    q
+}
+
+/// That box alone in `cols` columns: for the comparison with the Dart app.
+pub fn save_box_drawn(options: Vec<chord.transcript.Choice>, save: chord.session.Save, look: Look, cols: u64, chosen: u64, is_tall: bool) -> terminal.Grid {
+    let q = Ask.of_own(1, options, save, look, std.num.max(cols.saturating_sub(4), 1), chosen, .{}, Keys.of(default_keys()), is_tall)
+    let g = terminal.new_grid(cols, q.height())
+    q.paint(mut g, 0, look, cellkit.List.new())
+    g
+}
+
+/// The choices, the file that one saves to two cells behind the longest of those that have one.
+priv fn save_names(options: Vec<chord.transcript.Choice>, save: chord.session.Save) -> Vec<str> {
+    let widest: u64 = 0
+    for each in options { if save.file_of(each.id).is_some() { widest = std.num.max(widest, cellkit.width.cells(each.name)) } }
+    [if save.file_of(each.id) is .Some(file) { "${padded(each.name, widest)}  $file" } else { each.name.clone() } for each in options]
+}
+
+/// With no cell for a text each takes one row and shows nothing, as in the Dart app; how much room is left for the change was
+/// counted in one cell before.
+priv fn Ask.empty(mut q: Ask, w: chord.session.Wait, has_hint: bool) {
+    if q.who.len() > 0 { q.who = blanks(1) }
+    let words: u64 = if w.review is .Some(review) { if review.outcome == "failed" { 2 } else { 3 } } else { 1 }
+    q.options_from = 1 + words
+    q.options_to = q.options_from + std.num.max(w.options.len(), 1)
+    q.foot = blanks(q.options_to + (if has_hint { 2 } else { 0 }))
+}
+
+priv fn blanks(n: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    for _ in 0..n { r.row() }
+    r
+}
+
+/// One row, cut in the middle where it does not fit.
+fn one_row(s: cellkit.Styled, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.text(s, width, .{}, .{}, .{ wrap: .None, cut: .Middle })
+    r
+}
+
+fn lines_word(n: u64) -> str { if n == 1 { "line" } else { "lines" } }
+
+fn count_of(above: u64, below: u64) -> str {
+    if above == 0 { "↓ $below ${lines_word(below)} below" } else if below == 0 { "↑ $above ${lines_word(above)} above" } else { "↑ $above above · ↓ $below below" }
+}
+
+/// The cells of the widest count there may be, however much more of the title goes below.
+fn count_room(total: u64) -> u64 {
+    let most: u64 = 1
+    for _ in 0.."${total * 2}".len() { most *= 10 }
+    cells.across(count_of(most - 1, most - 1))
+}
+
+/// A rule over rows that are out of sight, with the key that brings them where that fits.
+fn rule(way: str, n: u64, side: str, key: str, width: u64) -> str {
+    let words = "── $way $n ${lines_word(n)} $side"
+    let whole = if key.is_empty() { "$words " } else { "$words · $key to scroll " }
+    let text = if cells.across(whole) < width { whole } else { "$words " }
+    ruled(text, width)
+}
+
+/// The text and `─` up to the width.
+fn ruled(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in 0..width.saturating_sub(cells.across(text)) { out.push("─") }
+    out
+}
+
+/// The rows that scroll: the title's after its first, and the body's.
+priv fn Ask.scrolled(q: Ask) -> u64 { q.title.len() - 1 + q.body.len() }
+
+priv fn title_rows(w: chord.session.Wait, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    let title = if w.call.title.is_empty() { "Tool call" } else { w.call.title.clone() }
+    r.text(styled(title, bold(look.permission)), width, .{}, .{}, LINES)
+    r
+}
+
+priv fn body_rows(w: chord.session.Wait, bases: chord.words.Bases, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    for l in w.call.locations {
+        if w.call.title.ends_with(l.path) { continue }
+        r.label(styled(if w.call.kind == "execute" { "in ${chord.words.shown_folder(l.path, bases)}" } else { l.path.clone() }, look.dim), width, .{}, .{}, LINES)
+    }
+    let in_two = cellkit.Styled.of("  ")
+    for line in input_lines(w.call.raw_input) { r.label(styled(line), width, in_two, in_two, LINES) }
+    let diffs: u64 = 0
+    for c in w.call.content { if c is .Diff { .. } { diffs += 1 } }
+    if diffs > 0 { r.row() }
+    for c in w.call.content {
+        let .Diff { path, old, new } = c else { continue }
+        if diffs > 1 { r.label(styled(path, look.dim), width, .{}, .{}, LINES) }
+        let changes = cellkit.Changes.of(chord.json.plain(old ?? ""), chord.json.plain(new))
+        cellkit.diff_rows(mut r, changes, cellkit.path_language(path), width, cellkit.DiffLook { indent: 2, ..look.diff })
+    }
+    r
+}
+
+/// What the tool was given: a line for each of its fields.
+priv fn input_lines(json: str) -> Vec<str> {
+    if json.is_empty() { return [] }
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return [json.clone()] }
+    let root = doc.root()
+    let most = json.len() * 7 + 60
+    if !root.is_object() { return [value_of(root, most)] }
+    let out: Vec<str> = []
+    let it = root.fields()
+    while it.next(root) is .Some(field) { out.push("${field.key_str()}: ${value_of(field.value, most)}") }
+    out
+}
+
+priv fn value_of(n: std.json.DocNode, most: u64) -> str { if n.as_str() is .Some(text) { text.clone() } else { chord.json.shown(n, most) } }
+
+/// The way down to a subagent that asks, or the agent beside main that does, or that main does between turns.
+priv fn who_rows(who: Asker, is_between: bool, look: Look, width: u64, mut r: cellkit.Rows) {
+    let line = cellkit.Styled {}
+    let note = look.dim
+    if who.put_way(mut line, look) {
+        line.push(" asks", look.accent)
+        note = look.accent
+        note.dim = true
+    } else if who.put(mut line, .{}, look) { line.push(" asks") } else if is_between {
+        line.push("main", .{ bold: true })
+        line.push(" asks")
+    } else { return }
+    if is_between { line.push(" · between turns", note) }
+    r.text(line, width)
+}
+
+/// The keys that answer, or that give the request the keys; "" when nothing is bound to that.
+fn hint_of(w: chord.session.Wait, has_keys: bool, keys: Keys) -> str {
+    if !has_keys { return if keys.attend.is_empty() { "" } else { "${keys.attend} to answer" } }
+    if keys.reject.is_empty() { return "" }
+    "${capital(keys.reject)} to reject${if w.deadline_at.is_some() { " · denied by itself in 5 minutes" } else { "" }}"
+}
+
+fn capital(key: str) -> str {
+    let first = std.text.decode_char(key, 0)
+    let out = std.text.from_scalar(std.text.upper_char(std.text.Char(first.c)))
+    out.push(key[first.len..])
+    out
+}
+
+/// Which rows of it the options take.
+priv fn foot_rows(w: chord.session.Wait, has_keys: bool, chosen: u64, hint: str, look: Look, width: u64, mut r: cellkit.Rows) -> (u64, u64) {
+    r.row()
+    match w.review {
+        .None => r.text(cellkit.Styled.of("Do you want to proceed?"), width),
+        .Some(review) => {
+            if review.outcome == "failed" {
+                r.text(coloured("The safety review could not run (${review.reason}). Allow it yourself, or deny it.", look.error), width)
+            } else {
+                r.text(cellkit.Styled.of("The safety review held this:", look.warning), width)
+                r.text(coloured(review.reason), width)
+            }
+            r.row()
+        },
+    }
+    let from = r.len()
+    choice_rows(mut r, [each.name.clone() for each in w.options], has_keys, chosen, look, width)
+    if w.options.is_empty() { r.text(cellkit.Styled.of("No choices.", look.dim), width, .{}, .{}, .{ wrap: .None }) }
+    let to = r.len()
+    if hint.is_empty() { return (from, to) }
+    r.row()
+    r.text(cellkit.Styled.of(hint, look.dim), width)
+    (from, to)
+}
+
+/// Draws the box in the whole width of the window; `y` is the first row over it.
+fn Ask.paint(q: Ask, mut g: terminal.Grid, y: u64, look: Look, picked: cellkit.List) {
+    if q.wait == 0 { return }
+    let x: u64 = 2
+    frame(mut g, y + q.over, q.height() - q.over, look.permission)
+    if g.cols <= 4 { return }
+    let at = y + q.over + 1
+    for i in 0..q.who.len() { q.who.paint(mut g, i, x, at, q.width); at += 1 }
+    q.title.paint(mut g, 0, x, at, q.width - q.count_cells)
+    if q.count_cells > 0 { q.count.paint(mut g, 0, x + q.width - q.count_cells, at, q.count_cells) }
+    at += 1
+    if q.above.len() > 0 { q.above.paint(mut g, 0, x, at, q.width); at += 1 }
+    let more = q.title.len() - 1
+    for i in q.band.top..q.band.top + q.band.shown {
+        if i < more { q.title.paint(mut g, 1 + i, x, at, q.width) } else { q.body.paint(mut g, i - more, x, at, q.width, picked.pick(ASKED + q.wait, q.body, i - more, look.selection)) }
+        at += 1
+    }
+    if q.below.len() > 0 { q.below.paint(mut g, 0, x, at, q.width); at += 1 }
+    for i in 0..q.foot.len() { q.foot.paint(mut g, i, x, at, q.width); at += 1 }
+}
+
+/// A box as wide as the window, `height` rows with its edges, from row `y`. In one column it has no edges, as in the Dart app.
+fn frame(mut g: terminal.Grid, y: u64, height: u64, style: tui.Style) {
+    if g.cols < 2 { return }
+    let across = ruled("", g.cols.saturating_sub(2))
+    let r = cellkit.Rows {}
+    for text in ["╭$across╮", "│", "╰$across╯"] { r.row(); r.furniture(text, style) }
+    r.paint(mut g, 0, 0, y, g.cols)
+    for i in 1..height.saturating_sub(1) {
+        r.paint(mut g, 1, 0, y + i, 1)
+        r.paint(mut g, 1, g.cols - 1, y + i, 1)
+    }
+    r.paint(mut g, 2, 0, y + height - 1, g.cols)
+}

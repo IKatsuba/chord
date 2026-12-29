@@ -1,0 +1,18 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────────────────────────
+  /help     Show keyboard shortcuts
+  /mcp      Show the MCP servers chord passed to the agent
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › /                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands                                   Opus 5.6 · high effort
+--- styles
+0:1-79 - - dim
+1:2-35 - - dim
+2:2-58 #b1b9f9
+4:0-80 p244
+5:0-1 p244
+5:79-80 p244
+6:0-80 p244
+7:2-78 - - dim

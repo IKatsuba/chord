@@ -1,0 +1,86 @@
+namespace cellkit
+
+/// The text and the caret after `keys`, a character each, from normal mode.
+priv fn vimmed(mut v: Vim, text: str, caret: u64, keys: str) -> (str, u64) {
+    let (now, at) = (text.clone(), caret)
+    for c in keys.chars() {
+        let step = v.step(now, at, std.text.from_scalar(c), { _, from, to => (from, to) })
+        if step.text is .Some(t) { now = t.clone() }
+        at = step.caret
+    }
+    (now, at)
+}
+
+test "an operator, a count and a motion are one command" {
+    let v = Vim.new(.Normal)
+    assert vimmed(mut v, "one two three four", 0, "2d") == ("one two three four", 0)
+    assert v.pending == "2d"
+    assert vimmed(mut v, "one two three four", 0, "w") == ("three four", 0)
+    assert v.register == .Some(Register { text: "one two " })
+    assert vimmed(mut v, "three four", 0, "$$p") == ("three fourone two ", 17)
+    assert vimmed(mut v, "a\nb\nc", 2, "ddP") == ("a\nb\nc", 2)
+}
+
+test "escape leaves insert mode a character back, not past the line's start" {
+    let v = Vim.new()
+    assert v.escape("ab👨‍👩‍👧", 20) == 2
+    assert v.mode == .Normal
+    v.mode = .Insert
+    assert v.escape("ab\n", 3) == 3
+}
+
+test "the first line and the last hand up and down to the caller" {
+    let v = Vim.new(.Normal)
+    let up = v.step("a\nb", 0, "up", { _, from, to => (from, to) })
+    assert up.edge == .Some(.Up)
+    let down = v.step("a\nb", 2, "j", { _, from, to => (from, to) })
+    assert down.edge == .Some(.Down)
+    assert down.text.is_none()
+    let other = v.step("a", 0, "q", { _, from, to => (from, to) })
+    assert !other.is_taken
+}
+
+test "a deletion takes whole what has to go whole, and keeps all of it for p" {
+    let v = Vim.new(.Normal)
+    let step = v.step("a [x] b", 4, "x", { _, from, to => if to > 2 && from < 6 { (std.num.min(from, 2), std.num.max(to, 6)) } else { (from, to) } })
+    assert step.text == .Some("a b")
+    assert v.register == .Some(Register { text: "[x] " })
+}
+
+test "a count of any length is no more than the text has room for" {
+    let v = Vim.new(.Normal)
+    assert vimmed(mut v, "ab cd\nef", 0, "99999999999999999999999w") == ("ab cd\nef", 7)
+    assert vimmed(mut v, "ab", 0, "99999999999999999999999d99999999999999999999999l") == ("", 0)
+    assert vimmed(mut v, "ab", 0, "x99999999999999999999999p") == ("b", 0)
+    assert v.register == .Some(Register { text: "a" })
+}
+
+test "the other case leaves Georgian as it is written, between letters that have one" {
+    let v = Vim.new(.Normal)
+    assert vimmed(mut v, "aქართული BᲥ!", 0, "99~") == ("Aქართული bᲥ!", 27)
+}
+
+test "normal mode stands on a character, or on an empty line" {
+    let a = Area.new("ab👩‍💻\n\nc")
+    a.place(13)
+    a.stand()
+    assert a.caret() == 2
+    a.place(14)
+    a.stand()
+    assert a.caret() == 14
+    a.place(16)
+    a.stand()
+    assert a.caret() == 15
+}
+
+test "text too long to put in is not put in, and the next key works" {
+    let v = Vim.new(.Normal)
+    assert vimmed(mut v, "ab\ncd", 1, "yy") == ("ab\ncd", 1)
+    for key in ["p", "P"] {
+        assert vimmed(mut v, "ab\ncd", 1, "999999999$key") == ("ab\ncd", 1)
+        assert v.pending.is_empty()
+        assert v.mode == .Normal
+        assert v.register == .Some(Register { text: "ab\n", is_lines: true })
+    }
+    assert vimmed(mut v, "ab\ncd", 1, "2P") == ("ab\nab\nab\ncd", 0)
+}

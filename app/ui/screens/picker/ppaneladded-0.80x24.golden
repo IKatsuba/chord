@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────────────────────────
+  enter to send
+  tab to send the oldest queued now
+  shift or \ + enter for a newline
+  ctrl + g to edit in $EDITOR
+  ctrl + v to paste an image
+  alt + ← → to move by word
+  cmd + ← → to line start or end
+  cmd + a to select all input
+  cmd + z to undo, with shift to redo
+  ↑ ↓ for prompts, agents, background
+  x to close an agent, stop background
+  enter for background, details, a call
+  ctrl + r to search prompts
+  tab enter to take a match
+  esc to cancel a search
+  pgup pgdn or wheel to scroll
+  shift + ↑ ↓ to scroll a line
+  ── ↓ 28 lines below · pagedown to scroll ─────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-79 - - dim
+1:2-15 - - dim
+2:2-35 - - dim
+3:2-34 - - dim
+4:2-29 - - dim
+5:2-28 - - dim
+6:2-27 - - dim
+7:2-32 - - dim
+8:2-29 - - dim
+9:2-37 - - dim
+10:2-37 - - dim
+11:2-38 - - dim
+12:2-39 - - dim
+13:2-28 - - dim
+14:2-27 - - dim
+15:2-24 - - dim
+16:2-30 - - dim
+17:2-30 - - dim
+18:2-80 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

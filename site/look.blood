@@ -1,0 +1,25 @@
+/// The site's colours and the looks made of them. site/web/index.html has the same ground, `#0c0c0c`, and text, `#f2ead9`: every cell that names no
+/// colour shows those.
+namespace site
+
+/// The ground, for text on a colour.
+const INK: u32 = 0x0c0c0c
+/// The text's, as the ground of the recording's plate.
+const CREAM: u32 = 0xf2ead9
+const ACCENT: u32 = 0x47e7a5
+const MUTED: u32 = 0x8a8478
+/// Rules, and the ground of a button that is not the main one.
+const RULE: u32 = 0x2e2b26
+/// The ground of a block of commands.
+const RAISED: u32 = 0x171614
+/// The ground of the help row.
+const BAR: u32 = 0x141312
+
+fn colour(hex: u32) -> tui.Color { tui.Color.hex(hex) }
+
+fn strong() -> tui.Style { tui.Style { bold: true } }
+fn accent() -> tui.Style { tui.Style { foreground: colour(ACCENT) } }
+fn strong_accent() -> tui.Style { tui.Style { foreground: colour(ACCENT), bold: true } }
+fn muted() -> tui.Style { tui.Style { foreground: colour(MUTED) } }
+fn rule() -> tui.Style { tui.Style { foreground: colour(RULE) } }
+fn link(is_lit: bool) -> tui.Style { tui.Style { foreground: colour(ACCENT), underline: true, reverse: is_lit } }

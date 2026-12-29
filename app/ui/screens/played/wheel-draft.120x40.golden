@@ -1,0 +1,118 @@
+# what chord draws; the first mark of the working line is the lit one
+   │ session.ts    │ opening, prompting and closing         │ session_test.ts    │
+   │               │ a session                              │                    │
+   │ processes.ts  │ the promise that a closed agent is     │ processes_test.ts  │
+   │               │ gone                                   │                    │
+   │ transcript.ts │ the reducer from events to what is     │ transcript_test.ts │
+   │               │ drawn                                  │                    │
+   └───────────────┴────────────────────────────────────────┴────────────────────┘
+
+   ┌─ ts ──────────────────────────────────────────────────[copy]─┐
+   │ const session = await openSession({ agent: 'claude', cwd }); │
+   │ const turn = session.prompt('hello');                        │
+   │ await turn.result;                                           │
+   └──────────────────────────────────────────────────────────────┘
+
+   That is the whole loop. To land a change:
+
+   1. Run the checks:
+      ┌─ sh ─[copy]─[run]─┐
+      │ bun quality       │
+      └───────────────────┘
+   2. Commit on main once every check has passed and the tree is clean, so whoever picks the work up next starts from a
+      build that runs.
+
+   Then build the binary with:
+
+   ┌─ sh ───────────────────────────────────[copy]─[run]─┐
+   │ bun dev compile --all                               │
+   │ for bin in dist/*/chord; do echo "built $bin"; done │
+   └─────────────────────────────────────────────────────┘
+
+ › edit
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+ ── ↓ 7 lines below · end to jump to the bottom ───────────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:3-4 - - dim
+0:5-15 #b1b9f9
+0:19-20 - - dim
+0:60-61 - - dim
+0:62-77 #b1b9f9
+0:81-82 - - dim
+1:3-20 - - dim
+1:60-82 - - dim
+2:3-4 - - dim
+2:5-17 #b1b9f9
+2:19-20 - - dim
+2:60-61 - - dim
+2:62-79 #b1b9f9
+2:81-82 - - dim
+3:3-20 - - dim
+3:60-82 - - dim
+4:3-4 - - dim
+4:5-18 #b1b9f9
+4:19-20 - - dim
+4:60-61 - - dim
+4:62-80 #b1b9f9
+4:81-82 - - dim
+5:3-20 - - dim
+5:60-82 - - dim
+6:3-82 - - dim
+8:3-59 p244
+8:65-67 p244
+9:3-4 p244
+9:5-10 #d7a6ff
+9:21-26 #d7a6ff
+9:27-38 #8cc8ff
+9:41-46 #f5a3c7
+9:48-56 #f2d38a
+9:66-67 p244
+10:3-4 p244
+10:5-10 #d7a6ff
+10:26-32 #8cc8ff
+10:33-40 #f2d38a
+10:66-67 p244
+11:3-4 p244
+11:5-10 #d7a6ff
+11:16-22 #f5a3c7
+11:66-67 p244
+12:3-67 p244
+16:3-5 - - dim
+17:6-13 p244
+17:19-20 p244
+17:25-27 p244
+18:6-7 p244
+18:26-27 p244
+19:6-27 p244
+20:3-5 - - dim
+20:16-20 #b1b9f9
+25:3-44 p244
+25:50-51 p244
+25:56-58 p244
+26:3-4 p244
+26:57-58 p244
+27:3-4 p244
+27:5-8 #d7a6ff
+27:13-15 #d7a6ff
+27:30-32 #d7a6ff
+27:38-50 #f2d38a
+27:52-56 #d7a6ff
+27:57-58 p244
+28:3-58 p244
+30:1-2 - - dim
+32:1-2 #4eba65
+32:3-7 - - bold
+33:3-60 - - dim
+34:1-119 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

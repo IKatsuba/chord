@@ -1,0 +1,152 @@
+/// The shots of CHD-690 with the person's editor, and the editor they have: it does what the shot's `edit` says to
+/// the file. No test starts one.
+namespace chord.ui
+
+/// The editor of a shot, and what is typed while the terminal is its.
+struct Editor {
+    /// The script; the variables that name the editor; and the file, while it is out.
+    does: str = ""
+    visual: str = "editor"
+    second: str = "editor"
+    shell: str = "/bin/sh"
+    file: Option<str> = .None
+    /// The keys that wait, and those of a line without its end: alone a terminal gives them on with the next key only.
+    typed: str = ""
+    late: str = ""
+    /// A signal that ended it.
+    signal: i32 = 0
+    is_set: bool = false
+    /// From the key until the shots go on: one of the Dart app's was slow, and its agent further.
+    takes: u64 = 400
+}
+
+/// The end of a script that waits for the shot's `go`.
+priv const GONE_ON: str = "rm -f \"$$HOME/go\"; "
+
+fn Editor.of(root: std.json.DocNode) -> Editor {
+    let out = Editor { does: text_at(root, "edit"), is_set: true, takes: if text_at(root, "name") == "ed1turn" { 2_100 } else { 400 } }
+    let env = text_at(root, "env")
+    if env.contains("VISUAL=") { out.visual = value_in(env, "VISUAL=") }
+    if env.contains("EDITOR=") { out.second = value_in(env, "EDITOR=") }
+    if env.contains("SHELL=") { out.shell = value_in(env, "SHELL=") }
+    out
+}
+
+/// What a line of assignments gives a name, as the shell reads it.
+priv fn value_in(env: str, name: str) -> str {
+    let from = (env.find(name) ?? 0) + name.len()
+    if from < env.len() && env.byte(from) == '\'' { env[from + 1..env.find_from("'", from + 1) ?? env.len()].clone() } else { env[from..env.find_from(" ", from) ?? env.len()].clone() }
+}
+
+fn Editor.is_out(e: Editor) -> bool { e.file.is_some() }
+
+/// Hands the draft over where the window has asked for the editor, and back at once unless the script waits.
+fn Shot.edits(mut s: Shot) {
+    let .Some(draft) = s.h.w.asked_editor() else { return }
+    if !s.editor.is_set { return }
+    if s.editor.shell.starts_with("/nowhere") {
+        s.h.w.edited(.None, "${s.editor.name()} did not start: ${s.editor.shell} was not found", s.h.now())
+        s.h.frame()
+        return
+    }
+    s.editor.file = .Some(chord.editor.file_of(draft))
+    if !s.editor.does.contains("EDITING") { s.is_edited() }
+}
+
+priv fn Editor.name(e: Editor) -> str { chord.editor.name_of(chord.editor.command(e.visual, e.second)) }
+
+/// The editor ends. The keys that waited are read after the frame and before its text, as `Stage.edited` has it.
+fn Shot.is_edited(mut s: Shot) {
+    let .Some(file) = std.mem.replace(mut s.editor.file, .None) else { return }
+    let (code, text) = s.editor.made_of(file)
+    s.h.frame()
+    let typed = std.mem.replace(mut s.editor.typed, "")
+    let end: u64 = 0
+    for i in 0..typed.len() { if typed.byte(i) == '\n' { end = i + 1 } }
+    if end > 0 { s.h.finds_left(typed) } else { s.editor.late = typed.clone() }
+    if code == 0 { s.h.w.edited(.Some(chord.editor.draft_of(text)), "", s.h.now()) } else { s.h.w.edited(.None, chord.editor.failure(s.editor.name(), code), s.h.now()) }
+    s.h.frame()
+}
+
+/// What the script makes of the file, with its code as a shell has it. The few things that the shots' scripts do.
+priv fn Editor.made_of(mut e: Editor, file: str) -> (i32, str) {
+    if e.name() == "nowhere" || e.visual.contains("nowhere") || e.visual.is_empty() && e.second.contains("nowhere") { return (127, file.clone()) }
+    if e.signal != 0 { return (128 + std.mem.replace(mut e.signal, 0), file.clone()) }
+    let from = if (try e.does.find(GONE_ON)) is .Ok(at) { at + GONE_ON.len() } else { 0 }
+    let does = e.does[from..].clone()
+    let code: i32 = 0
+    for (name, n) in [("TERM", 15i32), ("KILL", 9), ("HUP", 1), ("INT", 2), ("ABRT", 6), ("SEGV", 11)] { if does.starts_with("kill -$name ") { return (128 + n, file.clone()) } }
+    if (try does.find("exit ")) is .Ok(at) { code = (std.num.parse_i64(does[at + 5..]) ?? 0).to_i32() }
+    if does.contains("read x") {
+        let line = e.typed.find("\n") ?? e.typed.len()
+        let read = e.typed[..line].clone()
+        e.typed = ""
+        return (code, "$read\n")
+    }
+    if does.starts_with("echo moved") { return (code, "moved\n") }
+    if does.contains("line $$i") { return (code, std.text.join(["line $i\n" for i in 0..40], "")) }
+    // `$(cat …)` takes the line feeds off the end.
+    if (try does.find(") more")) is .Ok(at) { return (code, "${without_feeds(file)}${does[at + 1..does.find_from("\"", at) ?? does.len()]}\n") }
+    if does.starts_with("echo \"") { return (code, "${does[6..does.find_from("\"", 6) ?? does.len()].clone()}\n") }
+    if does.starts_with("printf '") { return (code, printed(does[8..does.find_from("' > ", 8) ?? does.len()])) }
+    (code, file.clone())
+}
+
+priv fn without_feeds(text: str) -> str {
+    let end = text.len()
+    while end > 0 && text.byte(end - 1) == '\n' { end -= 1 }
+    text[..end].clone()
+}
+
+/// The text of a `printf`, with the escapes that the shots use.
+priv fn printed(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) != '\\' || i + 1 == text.len() {
+            out.push_byte(text.byte(i))
+            i += 1
+            continue
+        }
+        let c = text.byte(i + 1)
+        if c >= '0' && c <= '7' {
+            out.push_byte((c - '0') * 64 + (text.byte(i + 2) - '0') * 8 + (text.byte(i + 3) - '0'))
+            i += 4
+            continue
+        }
+        out.push_byte(match c { 'n' => '\n', 'r' => '\r', 't' => '\t', _ => c })
+        i += 2
+    }
+    out.to_str() catch { std.Malformed { .. } => "not UTF-8" }
+}
+
+/// Does a step that is the editor's, or that finds the terminal with it; false for all others.
+fn Shot.is_editors(mut s: Shot, step: std.json.DocNode) -> bool {
+    if !s.editor.is_set { return false }
+    if step.get("edited").is_some() {
+        s.passes(s.editor.takes)
+        // The shots wait for the prompt.
+        while s.h.w.is_splash { s.passes(100) }
+    } else if step.get("edit").is_some() { s.editor.does = text_at(step, "edit") } else if step.get("sh").is_some() { if text_at(step, "sh") == "touch ../go" { s.is_edited() } } else if step.get("signals").is_some() {
+        s.editor.signal = match text_at(step, "signals") { "TERM" => 15, "HUP" => 1, "KILL" => 9, _ => 0 }
+        if s.editor.signal != 0 { s.is_edited() }
+    } else if s.editor.is_out() && step.get("type").is_some() {
+        // The terminal makes a line feed of Enter.
+        s.editor.typed.push(text_at(step, "type").replace("\r", "\n"))
+        s.passes(40)
+        if s.editor.does.contains("read x") && s.editor.typed.contains("\n") { s.is_edited() }
+    } else if s.editor.is_out() && step.get("until").is_some() { s.passes(100) } else { return false }
+    true
+}
+
+/// Not here: what a terminal's jobs do, and those where a key that the editor left unread answers a request, which it does not here on purpose
+/// (CHD-773): `left over` in editor_tests.blood.
+priv fn is_left_out(name: str) -> bool { name is "edasksearly" | "edaskskeys" | "edasksone" | "edctrlz" | "edctrlzwork" }
+
+test "shots: what an editor leaves, or why it does not, is in the window" {
+    provide { std.sys.Host } { assert told_of(differing("editor", { name => !is_left_out(name) }, 0, 2)?) == "" }
+}
+
+test "shots: the other half of the editor's shots is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("editor", { name => !is_left_out(name) }, 1, 2)?) == "" }
+}

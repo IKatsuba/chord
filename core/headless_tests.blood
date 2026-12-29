@@ -1,0 +1,79 @@
+/// The cases that say most; `core/cases/headless.cases` has more.
+namespace chord.headless
+
+priv fn doc_of(json: str) -> std.json.Doc { chord.json.read(json) catch { std.json.Bad { .. } => std.json.Doc.new() } }
+
+/// What each update adds to stdout, each after a `|`.
+priv fn Reply.hears(mut r: Reply, updates: Vec<str>) -> str {
+    let out = ""
+    for each in updates {
+        let doc = doc_of(each)
+        out.push("|${r.take(doc.root())}")
+    }
+    out
+}
+
+priv fn says(text: str) -> str { "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}" }
+
+priv fn plans(id: str, content: str) -> str { "{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"$id\",\"content\":${chord.json.encoded(content)}}}" }
+
+priv const THINKS: str = "{\"sessionUpdate\":\"agent_thought_chunk\",\"content\":{\"type\":\"text\",\"text\":\"hmm\"}}"
+priv const CALLS: str = "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c1\",\"title\":\"Read notes.txt\"}"
+priv const FORGETS: str = "{\"sessionUpdate\":\"plan_removed\",\"planId\":\"a\"}"
+
+test "piped input follows the prompt on a line of its own" {
+    assert join_piped("Explain", "some code\n") == "Explain\nsome code\n"
+    assert join_piped("Explain", "") == "Explain"
+    assert join_piped("", "only piped") == "only piped"
+}
+
+test "the reply leaves thoughts out, and text after a call starts a paragraph" {
+    let r = Reply.new()
+    assert r.end() == ""
+    assert r.hears([THINKS, CALLS, says("Hel"), says(""), says("lo")]) == "|||Hel||lo"
+    assert r.end() == "\n"
+    assert r.hears([CALLS, THINKS, says(""), CALLS, says("Next.\n")]) == "|||||\n\nNext.\n"
+    assert r.end() == ""
+    assert r.hears([CALLS, says("One break more.\n"), says("\n"), CALLS, says("None.")]) == "||\nOne break more.\n|\n||None."
+    assert r.text() == "Hello\n\nNext.\n\nOne break more.\n\nNone."
+}
+
+test "a plan reaches stdout as it grows, and JSON has it as last sent" {
+    let r = Reply.new()
+    assert r.hears([plans("a", ""), plans("a", "1. Read"), plans("a", "1. Read"), plans("a", "1. Read\n2. Write"), CALLS, plans("a", "anew"), says("Done.")]) == "||1. Read||\n2. Write|||\n\nDone."
+    assert r.text() == "anew\n\nDone."
+    assert r.hears([FORGETS, plans("b", "B")]) == "||B"
+    assert r.text() == "\n\nDone.B"
+    assert r.hears([plans("a", "1. Read\n2. Write!")]) == "|!"
+    assert r.text() == "1. Read\n2. Write!\n\nDone.B"
+}
+
+priv fn ended(reason: str) -> str { Outcome { session: "s", end: .Stopped { reason: reason.clone() } }.failure() ?? "none" }
+
+test "only a turn that ended by itself is a finished answer" {
+    assert ended("end_turn") == "none"
+    assert ended("cancelled") == "The turn was cancelled."
+    assert ended("max_tokens") == "The agent stopped: max_tokens."
+}
+
+test "the JSON has Claude Code's names, and nothing the agent did not say" {
+    let answer = doc_of("{\"stopReason\":\"end_turn\",\"usage\":{\"cachedReadTokens\":5,\"inputTokens\":0,\"outputTokens\":2.5,\"totalTokens\":null,\"thoughtTokens\":1e999}}")
+    let dollars = doc_of("{\"sessionUpdate\":\"usage_update\",\"cost\":{\"amount\":0.5,\"currency\":\"USD\"}}")
+    let done = Outcome { session: "s", end: .Stopped { reason: "end_turn" }, tokens: chord.session.tokens_of(answer.root()), cost: chord.session.Cost.of(dollars.root()) }
+    assert done.json("Hi.\n") == "{\"type\":\"result\",\"is_error\":false,\"result\":\"Hi.\\n\",\"session_id\":\"s\",\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":0,\"output_tokens\":2.5,\"cache_read_input_tokens\":5},\"total_cost_usd\":0.5}"
+    let euros = doc_of("{\"sessionUpdate\":\"usage_update\",\"cost\":{\"amount\":3,\"currency\":\"EUR\"},\"_meta\":{\"chord/filled\":[\"cost\"]}}")
+    let failed = Outcome { session: "s", end: .Failed { failure: chord.transcript.Failure { message: "It broke." } }, cost: chord.session.Cost.of(euros.root()) }
+    assert failed.json("") == "{\"type\":\"result\",\"is_error\":true,\"result\":\"\",\"session_id\":\"s\",\"cost\":{\"amount\":3,\"currency\":\"EUR\"},\"cost_estimated\":true,\"error\":\"It broke.\"}"
+}
+
+test "each line on stderr names what it is about" {
+    let notice = doc_of("{\"title\":\"\\u001b[1mMCP server\\u001b[0m failed\",\"description\":\"one\\n\\n  two\"}")
+    assert notice_line(notice.root()) == .Some("chord: MCP server failed: one two\n")
+    assert notice_line(doc_of("{\"title\":\"Alone\",\"description\":\" \"}").root()) == .Some("chord: Alone\n")
+    assert notice_line(doc_of("{\"title\":1}").root()).is_none()
+    assert refusal_line(.Some("Write notes.txt"), "c1") == "chord: refused Write notes.txt: -p cannot ask for permission.\n"
+    assert allowed_line(.None, "c1") == "chord: allowed c1.\n"
+    let words = chord.session.Words { lines: ["last"], before: 2 }
+    assert skipped_line("mine", "Which one?") == "chord: mine asked: Which one? — skipped (no one to answer under -p)\n"
+    assert unstarted_lines("codex", "it said no.", chord.session.why_lines("codex-acp@1", .Some(words), "Do this.")) == "chord: codex did not start: it said no.\nchord: chord ran codex-acp@1, the version this chord pins.\nchord: The end of its stderr:\nchord:   … +2 lines\nchord:   last\nchord: Do this.\n"
+}

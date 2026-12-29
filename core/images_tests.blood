@@ -1,0 +1,26 @@
+/// More is in `core/cases/images.cases`.
+namespace chord.images
+
+test "images: a placeholder is of the number it reads as, and one too great is none" {
+    let all = placed_in("a[Image #2][Image #02] [Image #] [Image #x] [Image #99999999999999999999] [Image #3")
+    assert [each.id for each in all] == [2u64, 2]
+    assert all[0].from == 1 && all[0].to == 11
+}
+
+test "images: a deletion takes what it cuts into whole, only of what is held, and leaves the rest of the draft" {
+    let text = "é [Image #1] b [Image #2]"
+    let at = text.find("[")?
+    assert whole(text, at + 3, at + 4, [1]) == (at, at + 10) && whole(text, at + 3, at + 4, [2]) == (at + 3, at + 4)
+    assert whole(text, at + 10, at + 11, [1]) == (at + 10, at + 11)
+    assert cut(text, "é [Image #1 b [Image #2]", [1]) == .Some(("é  b [Image #2]", at))
+    assert cut(text, "é [Image #1] c", [1, 2]).is_none()
+}
+
+test "images: a path that becomes one leaves those behind it in their place" {
+    let text = "see /a.png, /none.png and '~/b c.JPG'"
+    let named = named_in(text, .Some("/h"))
+    assert [each.path.clone() for each in named] == ["/a.png", "/none.png", "/h/b c.JPG"]
+    let (now, all) = taken(text, named, 3, [.Some(("image/png", "x")), .None, .Some(("image/jpeg", "y"))])
+    assert now == "see [Image #3], /none.png and [Image #4]" && [each.data.clone() for each in all] == ["x", "y"]
+    assert sent_with("[Image #4] [Image #4] [Image #9] [Image #3]", [3, 4]) == [4u64, 3]
+}

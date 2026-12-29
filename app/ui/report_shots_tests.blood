@@ -1,0 +1,78 @@
+/// The agent of the shots of CHD-689, where it is not that of CHD-687, and those shots: `/cost`, `/context` and
+/// the table of the window. The line's estimates have a test of their own, estimate_shots_tester_tests.blood.
+namespace chord.ui
+
+fn is_of_reports(group: str) -> bool { is_of_servers(group) || group is "report" | "table" | "offer" | "account" | "theme" | "vim" | "editor" | "image" | "keyed" | "notice" | "work" | "entry" | "link" | "form" | "asks" | "plan" | "around" }
+
+/// What an agent of CHD-686's to CHD-689's starts with.
+fn Saved.settings(s: Saved, is_steering: bool) -> Settings {
+    let out = Settings.slash("")
+    if is_steering { out.offer = "steering" }
+    if s.does("permission") is .Some(_) { for each in s.how { if each.starts_with("permission:") { out.now.insert("permission", each[11..].clone()) } } }
+    if s.does("slim").is_some() { out.offer = "none" }
+    if s.does("model") is .Some(id) {
+        out.offer = "own"
+        out.now.insert("model", id.clone())
+        out.how.push(id.clone())
+    }
+    out
+}
+
+const SPENT: [str; 6] = ["inputTokens", "outputTokens", "cachedReadTokens", "cachedWriteTokens", "thoughtTokens", "totalTokens"]
+
+/// A word of the prompt that only this agent has.
+fn Shot.spends(mut s: Shot, what: str, rest: str) -> bool {
+    if s.tells_account(what, rest) { return true }
+    // Without a colon they are words as any other.
+    if s.saved.is_none() { return false }
+    // But for this one, of which nothing is heard of the agents that know it.
+    if rest == what { return what == "more" && s.knows_more }
+    let sides = rest.split("/")
+    match what {
+        "used" => s.h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":${sides[0]},\"size\":${sides[1]}}"),
+        "cost" => {
+            let (used, size) = (sides.get_cloned(2) ?? "20000", sides.get_cloned(3) ?? "200000")
+            s.h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":$used,\"size\":$size,\"cost\":{\"amount\":${sides[0]},\"currency\":\"${sides[1]}\"}}")
+        },
+        // `-` for one that it leaves out.
+        "spent" => {
+            let all: Vec<str> = []
+            for i in 0..sides.len() { if sides[i] != "-" { all.push("\"${SPENT[i]}\":${sides[i]}") } }
+            s.usage = std.text.join(all, ",")
+        },
+        "more" => s.h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m${s.said}\",\"content\":{\"type\":\"text\",\"text\":${s.part("text:$rest", "says")}}}"),
+        _ => return false,
+    }
+    true
+}
+
+/// The time a session has run, as goldens.ts puts it.
+fn untimed(line: str) -> str {
+    let at = line.find("Session time:") ?? line.len()
+    if at == line.len() { return line.clone() }
+    let from = at + 13
+    while from < line.len() && line.byte(from) == ' ' { from += 1 }
+    let end = from
+    for word in line[from..].clone().split(" ") {
+        if word.is_empty() || !(word.byte(0) >= '0' && word.byte(0) <= '9') { break }
+        end += word.len() + 1
+        if word.ends_with("s") { break }
+    }
+    if end == from { line.clone() } else { "${line[..from]}0s${line[end - 1..]}" }
+}
+
+test "shots: /cost and /context in one session, opened again and among all else, are as saved: part 1" {
+    provide { std.sys.Host } { assert told_of(differing("report", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: /cost and /context in one session, opened again and among all else, are as saved: part 2" {
+    provide { std.sys.Host } { assert told_of(differing("report", { _ => true }, 1, 2)?) == "" }
+}
+
+test "shots: the table of /cost after /clear and /resume, at every width, is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("table", { _ => true })?) == "" }
+}
+
+test "shots: /cost and /context in the list, in the palette, at the start and in a turn are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("offer", { _ => true })?) == "" }
+}

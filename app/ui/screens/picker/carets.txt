@@ -1,0 +1,574 @@
+pansi-0.80x24 none
+pask-0.120x40 none
+pask-0.40x12 none
+pask-0.80x24 none
+pask-after.120x40 none
+pask-after.40x12 none
+pask-after.80x24 none
+pask-set.120x40 4 37
+pask-set.40x12 none
+pask-set.80x24 4 21
+pasklate-0.40x12 none
+pasklate-0.80x24 none
+pasklate-after.40x12 none
+pasklate-after.80x24 none
+pasklate-given.40x12 none
+pasklate-given.80x24 none
+pboth-0.40x12 none
+pboth-0.80x24 4 21
+pboth-end.40x12 none
+pboth-end.80x24 none
+pbothhaiku-0.40x12 none
+pbothhaiku-0.80x24 none
+pbothhaiku-set.40x12 none
+pbothhaiku-set.80x24 4 21
+pbothlow-0.40x12 none
+pbothlow-0.80x24 4 21
+pcancelchord-0.40x12 none
+pcancelchord-0.80x24 none
+pcancelchord-closed.40x12 4 9
+pcancelchord-closed.80x24 4 21
+pcancelchord-held.40x12 none
+pcancelchord-held.80x24 none
+pcanceldown-0.40x12 none
+pcanceldown-0.80x24 none
+pcanceldown-down.40x12 4 9
+pcanceldown-down.80x24 4 21
+pcancelkey-0.40x12 none
+pcancelkey-0.80x24 none
+pcancelkey-back.40x12 4 9
+pcancelkey-back.80x24 none
+pcancelkey-closed.40x12 4 9
+pcancelkey-closed.80x24 4 21
+pcancelkey-esc.40x12 none
+pcancelkey-esc.80x24 none
+pcancelkey-in.40x12 none
+pcancelkey-in.80x24 none
+pcancelnone-0.40x12 none
+pcancelnone-0.80x24 none
+pcancelnone-esc.40x12 none
+pcancelnone-esc.80x24 none
+pcancelone-0.40x12 none
+pcancelone-0.80x24 none
+pcancelone-two.40x12 4 9
+pcancelone-two.80x24 4 21
+pcolour-0.80x24 none
+pconfig-0.10x3 4 2
+pconfig-0.120x40 none
+pconfig-0.20x5 4 2
+pconfig-0.24x14 none
+pconfig-0.30x20 none
+pconfig-0.30x8 none
+pconfig-0.40x12 none
+pconfig-0.50x16 none
+pconfig-0.60x20 none
+pconfig-0.80x10 none
+pconfig-0.80x12 none
+pconfig-0.80x14 none
+pconfig-0.80x24 none
+pconfig-back.10x3 4 2
+pconfig-back.120x40 none
+pconfig-back.20x5 4 2
+pconfig-back.24x14 none
+pconfig-back.30x20 none
+pconfig-back.30x8 4 5
+pconfig-back.40x12 4 9
+pconfig-back.50x16 none
+pconfig-back.60x20 none
+pconfig-back.80x10 4 7
+pconfig-back.80x12 4 9
+pconfig-back.80x14 none
+pconfig-back.80x24 none
+pconfig-down.10x3 4 2
+pconfig-down.120x40 none
+pconfig-down.20x5 4 2
+pconfig-down.24x14 none
+pconfig-down.30x20 none
+pconfig-down.30x8 none
+pconfig-down.40x12 none
+pconfig-down.50x16 none
+pconfig-down.60x20 none
+pconfig-down.80x10 none
+pconfig-down.80x12 none
+pconfig-down.80x14 none
+pconfig-down.80x24 none
+pconfig-in-down.10x3 4 2
+pconfig-in-down.120x40 none
+pconfig-in-down.20x5 4 2
+pconfig-in-down.24x14 none
+pconfig-in-down.30x20 none
+pconfig-in-down.30x8 none
+pconfig-in-down.40x12 none
+pconfig-in-down.50x16 none
+pconfig-in-down.60x20 none
+pconfig-in-down.80x10 none
+pconfig-in-down.80x12 none
+pconfig-in-down.80x14 none
+pconfig-in-down.80x24 none
+pconfig-in.10x3 4 2
+pconfig-in.120x40 none
+pconfig-in.20x5 4 2
+pconfig-in.24x14 none
+pconfig-in.30x20 none
+pconfig-in.30x8 none
+pconfig-in.40x12 none
+pconfig-in.50x16 none
+pconfig-in.60x20 none
+pconfig-in.80x10 none
+pconfig-in.80x12 none
+pconfig-in.80x14 none
+pconfig-in.80x24 none
+pconfig-set.10x3 5 2
+pconfig-set.120x40 4 37
+pconfig-set.20x5 5 2
+pconfig-set.24x14 4 11
+pconfig-set.30x20 4 17
+pconfig-set.30x8 5 5
+pconfig-set.40x12 5 9
+pconfig-set.50x16 4 13
+pconfig-set.60x20 4 17
+pconfig-set.80x10 5 7
+pconfig-set.80x12 5 9
+pconfig-set.80x14 4 11
+pconfig-set.80x24 4 21
+pctrlc-0.80x24 none
+pctrlcdraft-0.80x24 none
+pctrlcdraft-up.80x24 none
+pdies-0.40x12 none
+pdies-0.80x24 none
+pdies-gone.40x12 none
+pdies-gone.80x24 none
+pdies-picked.40x12 none
+pdies-picked.80x24 4 21
+pdraft-0.40x12 none
+pdraft-0.80x24 none
+peffort-0.10x3 4 2
+peffort-0.20x5 4 2
+peffort-0.24x14 none
+peffort-0.30x20 none
+peffort-0.30x8 none
+peffort-0.40x12 none
+peffort-0.50x16 none
+peffort-0.60x20 none
+peffort-0.80x10 none
+peffort-0.80x12 none
+peffort-0.80x14 none
+peffort-0.80x24 none
+peffort-set.10x3 4 2
+peffort-set.20x5 4 2
+peffort-set.24x14 4 11
+peffort-set.30x20 4 17
+peffort-set.30x8 none
+peffort-set.40x12 none
+peffort-set.50x16 4 13
+peffort-set.60x20 4 17
+peffort-set.80x10 none
+peffort-set.80x12 none
+peffort-set.80x14 4 11
+peffort-set.80x24 4 21
+peffort-up.10x3 none
+peffort-up.20x5 11 2
+peffort-up.24x14 none
+peffort-up.30x20 none
+peffort-up.30x8 none
+peffort-up.40x12 none
+peffort-up.50x16 none
+peffort-up.60x20 none
+peffort-up.80x10 none
+peffort-up.80x12 none
+peffort-up.80x14 none
+peffort-up.80x24 none
+peffortkey-0.40x12 none
+peffortkey-0.80x24 none
+peffortkey-h.40x12 none
+peffortkey-h.80x24 none
+peffortkey-l.40x12 none
+peffortkey-l.80x24 none
+peffortkey-right.40x12 none
+peffortkey-right.80x24 none
+peffortkeychord-0.40x12 none
+peffortkeychord-0.80x24 none
+peffortkeychord-held.40x12 none
+peffortkeychord-held.80x24 none
+peffortkeychord-m.40x12 none
+peffortkeychord-m.80x24 none
+peffortkeynone-0.40x12 none
+peffortkeynone-0.80x24 none
+peffortkeynone-right.40x12 none
+peffortkeynone-right.80x24 none
+peffortkeyone-0.40x12 none
+peffortkeyone-0.80x24 none
+peffortkeyone-left.40x12 none
+peffortkeyone-left.80x24 none
+peffortkeyone-right.40x12 none
+peffortkeyone-right.80x24 none
+peffortkeyup-0.40x12 none
+peffortkeyup-0.80x24 none
+peffortkeyup-down.40x12 none
+peffortkeyup-down.80x24 none
+peffortkeyup-one.40x12 none
+peffortkeyup-one.80x24 none
+peffortonly-0.40x12 none
+peffortonly-0.80x24 4 21
+peffortonly-moved.40x12 none
+peffortonly-moved.80x24 none
+pfirst-effort.40x12 none
+pfirst-effort.80x24 4 21
+pfirst-in.40x12 none
+pfirst-in.80x24 none
+pfirst-same.40x12 none
+pfirst-same.80x24 4 21
+pgroups-0.40x12 none
+pgroups-0.80x24 none
+pheld-0.80x24 4 21
+pheldesc-0.80x24 4 21
+pheldmodel-0.80x24 4 21
+phelp-closed.120x40 none
+phelp-closed.40x12 none
+phelp-closed.80x24 none
+phelp-open.120x40 4 37
+phelp-open.40x12 4 9
+phelp-open.80x24 4 21
+phelp-typed.120x40 5 37
+phelp-typed.40x12 5 9
+phelp-typed.80x24 5 21
+phelpfirst-closed.40x12 none
+phelpfirst-closed.80x24 none
+phelpfirst-open.40x12 4 9
+phelpfirst-open.80x24 4 21
+phelpfirst-typed.40x12 6 9
+phelpfirst-typed.80x24 6 21
+pkeys-a.80x24 none
+pkeys-altright.80x24 none
+pkeys-backtab.80x24 none
+pkeys-ctrldown.80x24 none
+pkeys-ctrlj.80x24 none
+pkeys-ctrlo.80x24 none
+pkeys-ctrlu.80x24 none
+pkeys-ctrlx.80x24 none
+pkeys-cyr.80x24 none
+pkeys-end.80x24 none
+pkeys-home.80x24 none
+pkeys-j.80x24 none
+pkeys-k.80x24 none
+pkeys-nine.80x24 none
+pkeys-pgdn.80x24 none
+pkeys-question.80x24 4 21
+pkeys-release.80x24 none
+pkeys-sdown.80x24 none
+pkeys-senter.80x24 none
+pkeys-slash.80x24 none
+pkeys-space.80x24 none
+pkeys-x.80x24 none
+plate-0.40x12 none
+plate-0.80x24 none
+plate-closed.40x12 none
+plate-closed.80x24 4 21
+plight-0.80x24 none
+pmany-0.10x3 4 2
+pmany-0.120x40 none
+pmany-0.20x5 4 2
+pmany-0.24x14 none
+pmany-0.30x20 none
+pmany-0.30x8 none
+pmany-0.40x12 none
+pmany-0.50x16 none
+pmany-0.60x20 none
+pmany-0.80x10 none
+pmany-0.80x12 none
+pmany-0.80x14 none
+pmany-0.80x24 none
+pmany-last.10x3 4 2
+pmany-last.120x40 none
+pmany-last.20x5 4 2
+pmany-last.24x14 none
+pmany-last.30x20 none
+pmany-last.30x8 none
+pmany-last.40x12 none
+pmany-last.50x16 none
+pmany-last.60x20 none
+pmany-last.80x10 none
+pmany-last.80x12 none
+pmany-last.80x14 none
+pmany-last.80x24 none
+pmany-twelve.10x3 4 2
+pmany-twelve.120x40 none
+pmany-twelve.20x5 4 2
+pmany-twelve.24x14 none
+pmany-twelve.30x20 none
+pmany-twelve.30x8 none
+pmany-twelve.40x12 none
+pmany-twelve.50x16 none
+pmany-twelve.60x20 none
+pmany-twelve.80x10 none
+pmany-twelve.80x12 none
+pmany-twelve.80x14 none
+pmany-twelve.80x24 none
+pmany-two.10x3 none
+pmany-two.120x40 4 37
+pmany-two.20x5 11 2
+pmany-two.24x14 4 11
+pmany-two.30x20 4 17
+pmany-two.30x8 none
+pmany-two.40x12 none
+pmany-two.50x16 4 13
+pmany-two.60x20 4 17
+pmany-two.80x10 none
+pmany-two.80x12 none
+pmany-two.80x14 4 11
+pmany-two.80x24 4 21
+pmany-up.10x3 none
+pmany-up.120x40 none
+pmany-up.20x5 10 2
+pmany-up.24x14 none
+pmany-up.30x20 none
+pmany-up.30x8 none
+pmany-up.40x12 none
+pmany-up.50x16 none
+pmany-up.60x20 none
+pmany-up.80x10 none
+pmany-up.80x12 none
+pmany-up.80x14 none
+pmany-up.80x24 none
+pmanyconfig-0.40x12 none
+pmanyconfig-0.80x24 none
+pmanyconfig-back.40x12 4 9
+pmanyconfig-back.80x24 none
+pmanyconfig-in.40x12 none
+pmanyconfig-in.80x24 none
+pmanyconfig-nine.40x12 none
+pmanyconfig-nine.80x24 none
+pmodel-0.10x3 4 2
+pmodel-0.120x40 none
+pmodel-0.20x5 4 2
+pmodel-0.24x14 none
+pmodel-0.30x20 none
+pmodel-0.30x8 none
+pmodel-0.40x12 none
+pmodel-0.50x16 none
+pmodel-0.60x20 none
+pmodel-0.80x10 none
+pmodel-0.80x12 none
+pmodel-0.80x14 none
+pmodel-0.80x24 none
+pmodel-down.10x3 4 2
+pmodel-down.120x40 none
+pmodel-down.20x5 4 2
+pmodel-down.24x14 none
+pmodel-down.30x20 none
+pmodel-down.30x8 none
+pmodel-down.40x12 none
+pmodel-down.50x16 none
+pmodel-down.60x20 none
+pmodel-down.80x10 none
+pmodel-down.80x12 none
+pmodel-down.80x14 none
+pmodel-down.80x24 none
+pmodel-left.10x3 4 2
+pmodel-left.120x40 none
+pmodel-left.20x5 4 2
+pmodel-left.24x14 none
+pmodel-left.30x20 none
+pmodel-left.30x8 none
+pmodel-left.40x12 none
+pmodel-left.50x16 none
+pmodel-left.60x20 none
+pmodel-left.80x10 none
+pmodel-left.80x12 none
+pmodel-left.80x14 none
+pmodel-left.80x24 none
+pmodel-right.10x3 4 2
+pmodel-right.120x40 none
+pmodel-right.20x5 4 2
+pmodel-right.24x14 none
+pmodel-right.30x20 none
+pmodel-right.30x8 none
+pmodel-right.40x12 none
+pmodel-right.50x16 none
+pmodel-right.60x20 none
+pmodel-right.80x10 none
+pmodel-right.80x12 none
+pmodel-right.80x14 none
+pmodel-right.80x24 none
+pmodel-up.10x3 none
+pmodel-up.120x40 none
+pmodel-up.20x5 10 2
+pmodel-up.24x14 none
+pmodel-up.30x20 none
+pmodel-up.30x8 none
+pmodel-up.40x12 none
+pmodel-up.50x16 none
+pmodel-up.60x20 none
+pmodel-up.80x10 none
+pmodel-up.80x12 none
+pmodel-up.80x14 none
+pmodel-up.80x24 none
+pmodelist-g.40x12 none
+pmodelist-g.80x24 none
+pmodelist-j.40x12 none
+pmodelist-j.80x24 none
+pmodelist-right.40x12 none
+pmodelist-right.80x24 none
+pmodelist-two.40x12 none
+pmodelist-two.80x24 4 21
+pmodemoved-0.40x12 none
+pmodemoved-0.80x24 none
+pmodemoved-1.40x12 none
+pmodemoved-1.80x24 none
+pmodemoved-closed.40x12 4 9
+pmodemoved-closed.80x24 4 21
+pmodeslow-0.40x12 none
+pmodeslow-0.80x24 none
+pmodeslow-asked.40x12 none
+pmodeslow-asked.80x24 none
+pnoeffort-0.40x12 none
+pnoeffort-0.80x24 none
+pnoeffort-down.40x12 none
+pnoeffort-down.80x24 none
+pnomodels-0.40x12 none
+pnomodels-0.80x24 none
+pnone-closed.20x5 6 2
+pnone-closed.30x8 4 5
+pnone-closed.40x12 4 9
+pnone-closed.80x24 4 21
+pnone-config.20x5 4 2
+pnone-config.30x8 none
+pnone-config.40x12 none
+pnone-config.80x24 none
+pnone-model.20x5 4 2
+pnone-model.30x8 none
+pnone-model.40x12 none
+pnone-model.80x24 none
+pnone-typed.20x5 6 2
+pnone-typed.30x8 none
+pnone-typed.40x12 none
+pnone-typed.80x24 none
+pold-0.40x12 none
+pold-0.80x24 none
+pold-config.40x12 none
+pold-config.80x24 none
+pold-set.40x12 none
+pold-set.80x24 4 21
+poptionslow-0.40x12 none
+poptionslow-0.80x24 4 21
+poptionslow-asked.40x12 none
+poptionslow-asked.80x24 4 21
+pown-0.40x12 none
+pown-0.80x24 none
+pown-before.40x12 none
+pown-before.80x24 none
+pown-model.40x12 none
+pown-model.80x24 none
+pown-none.40x12 none
+pown-none.80x24 none
+pown-plain.40x12 none
+pown-plain.80x24 none
+pownconfig-enter.40x12 none
+pownconfig-enter.80x24 none
+pownconfig-gone.40x12 none
+pownconfig-gone.80x24 none
+pownconfig-in.40x12 none
+pownconfig-in.80x24 none
+pownconfig-plain.40x12 none
+pownconfig-plain.80x24 none
+ppanel-0.80x24 4 21
+ppaneladded-0.80x24 4 21
+ppanelnone-0.80x24 4 21
+ppanelone-0.80x24 4 21
+ppaste-closed.80x24 4 21
+ppaste-jj.80x24 none
+ppaste-two.80x24 none
+ppick-0.40x12 none
+ppick-0.80x24 4 21
+ppick-again.40x12 none
+ppick-again.80x24 none
+ppick-same.40x12 none
+ppick-same.80x24 4 21
+ppickslow-0.40x12 none
+ppickslow-0.80x24 4 21
+ppickslow-asked.40x12 none
+ppickslow-asked.80x24 4 21
+ppickslow-half.40x12 none
+ppickslow-half.80x24 4 21
+pplain-0.40x12 none
+pplain-0.80x24 none
+pplain-config.40x12 none
+pplain-config.80x24 none
+pplain-right.40x12 none
+pplain-right.80x24 none
+pread-0.80x24 4 21
+pread-typed.80x24 9 21
+prefuse-effort.40x12 none
+prefuse-effort.80x24 4 21
+prefuse-model.40x12 none
+prefuse-model.80x24 4 21
+prefuse-option.40x12 none
+prefuse-option.80x24 4 21
+pscroll-end.40x12 none
+pscroll-end.80x24 none
+pscroll-home.40x12 none
+pscroll-home.80x24 none
+pscroll-line.40x12 none
+pscroll-line.80x24 none
+pscroll-page.40x12 none
+pscroll-page.80x24 none
+psize-0.120x40 none
+psize-0.80x24 none
+psize-back.120x40 none
+psize-back.80x24 none
+psize-small.60x14 none
+psize-tiny.80x9 none
+pstays-model.40x12 none
+pstays-model.80x24 4 21
+pstays-option.40x12 none
+pstays-option.80x24 4 21
+pturn-0.40x12 none
+pturn-0.80x24 none
+punlisted-0.40x12 none
+punlisted-0.80x24 none
+punlisted-config.40x12 none
+punlisted-config.80x24 none
+punlisted-effort.40x12 none
+punlisted-effort.80x24 none
+punlisted-left.40x12 none
+punlisted-left.80x24 none
+punlisted-right.40x12 none
+punlisted-right.80x24 none
+pwheel-0.120x40 none
+pwheel-0.80x24 none
+pwheel-above.120x40 none
+pwheel-above.80x24 none
+pwheel-down.120x40 none
+pwheel-down.80x24 none
+pwheel-key.120x40 none
+pwheel-key.80x24 none
+pwheel-over.120x40 none
+pwheel-over.80x24 none
+pwide-0.30x20 none
+pwide-0.40x12 none
+pwide-0.60x20 none
+pwide-0.80x24 none
+pwide-config.30x20 none
+pwide-config.40x12 none
+pwide-config.60x20 none
+pwide-config.80x24 none
+pwide-effort.30x20 none
+pwide-effort.40x12 none
+pwide-effort.60x20 none
+pwide-effort.80x24 none
+pwide-long.30x20 none
+pwide-long.40x12 none
+pwide-long.60x20 none
+pwide-long.80x24 none
+pwide-nothing.30x20 none
+pwide-nothing.40x12 none
+pwide-nothing.60x20 none
+pwide-nothing.80x24 none
+pwide-red.30x20 none
+pwide-red.40x12 none
+pwide-red.60x20 none
+pwide-red.80x24 none
+pwide-wide.30x20 none
+pwide-wide.40x12 none
+pwide-wide.60x20 none
+pwide-wide.80x24 none

@@ -1,0 +1,58 @@
+namespace chord.ui
+
+priv fn Hand.finish_file_search(mut h: Hand) {
+    for _ in 0..3 {
+        for each in std.mem.take(mut h.w.app.finds) {
+            match each {
+                .List { id, .. } => { let _ = h.hears([.Listed { id, files: ["first", "file"] }]) },
+                .Match { id, number, .. } => { let _ = h.hears([.Matched { id, number, files: ["first", "file"] }]) },
+                _ => {},
+            }
+        }
+    }
+    h.frame()
+}
+
+test "crew keys: returning to a draft keeps the arrows and completion keys with the agents until the list is left" {
+    for text in ["/mo", "/", "ask @fi", "ask @@"] {
+        for key in ["\r", "\t", UP, DOWN, ESC] {
+            for together in [false, true] {
+                let h = crew(["ann"])?
+                h.reads(text)
+                h.finish_file_search()
+                h.goes_to(2)
+                if together { h.reads("$DOWN$UP$key") } else {
+                    h.reads(DOWN)
+                    h.reads(UP)
+                    h.finish_file_search()
+                    assert h.w.has_list_keys() && h.w.key == 1 && h.draft() == text
+                    assert if text.starts_with("ask ") { h.w.is_finding() && h.w.files.lit == 0 } else { h.w.lit().is_some() }
+                    h.reads(key)
+                }
+                h.pass(1000)
+                if together && key == ESC { h.reads("") }
+                if key == DOWN {
+                    assert h.w.has_list_keys() && h.w.key == 2 && h.draft().is_empty()
+                    h.reads(UP)
+                }
+                assert h.w.has_list_keys() == (key == DOWN || key == "\t")
+                if h.w.has_list_keys() { h.reads("\r") }
+                h.finish_file_search()
+                assert h.w.key == 1 && h.draft() == text && h.w.history.prompts.is_empty()
+                assert h.prompts().is_empty() && h.w.picker.is_none()
+                if text == "ask @@" {
+                    assert h.w.files.is_agents() && h.w.files.found == ["ann"] && h.w.files.lit == 0
+                    h.reads("\t")
+                    assert h.draft() == "ask @@ann "
+                } else if text == "ask @fi" {
+                    assert h.w.files.lit == 0 && h.w.is_finding()
+                    h.reads("$DOWN\t")
+                    assert h.draft() == "ask @file "
+                } else {
+                    h.reads("\t")
+                    assert h.draft() == (if text == "/" { "/clear " } else { "/model " })
+                }
+            }
+        }
+    }
+}

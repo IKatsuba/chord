@@ -1,0 +1,82 @@
+boxlink-0.120x40 none
+boxlink-0.24x30 none
+boxlink-0.40x10 none
+boxlink-0.60x14 none
+boxlink-0.80x24 none
+boxlinkcolour-0.120x40 none
+boxlinkcolour-0.24x30 none
+boxlinkcolour-0.40x10 none
+boxlinkcolour-0.60x14 none
+boxlinkcolour-0.80x24 none
+boxlinkfile-0.120x40 none
+boxlinkfile-0.24x30 none
+boxlinkfile-0.40x10 none
+boxlinkfile-0.60x14 none
+boxlinkfile-0.80x24 none
+boxlinkjs-0.120x40 none
+boxlinkjs-0.24x30 none
+boxlinkjs-0.40x10 none
+boxlinkjs-0.60x14 none
+boxlinkjs-0.80x24 none
+boxlinklike-0.120x40 none
+boxlinklike-0.24x30 none
+boxlinklike-0.40x10 none
+boxlinklike-0.60x14 none
+boxlinklike-0.80x24 none
+boxlinklong-0.120x40 none
+boxlinklong-0.24x30 none
+boxlinklong-0.40x10 none
+boxlinklong-0.60x14 none
+boxlinklong-0.80x24 none
+boxlinknone-0.120x40 none
+boxlinknone-0.24x30 none
+boxlinknone-0.40x10 none
+boxlinknone-0.60x14 none
+boxlinknone-0.80x24 none
+boxlinksix-0.120x40 none
+boxlinksix-0.24x30 none
+boxlinksix-0.40x10 none
+boxlinksix-0.60x14 none
+boxlinksix-0.80x24 none
+boxlinkspace-0.120x40 none
+boxlinkspace-0.24x30 none
+boxlinkspace-0.40x10 none
+boxlinkspace-0.60x14 none
+boxlinkspace-0.80x24 none
+boxlinkuser-0.120x40 none
+boxlinkuser-0.24x30 none
+boxlinkuser-0.40x10 none
+boxlinkuser-0.60x14 none
+boxlinkuser-0.80x24 none
+lifelinkidle-0.80x24 4 21
+lifelinkidle-again.80x24 none
+lifelinkidle-attended.80x24 none
+lifelinkidle-draft.80x24 11 21
+lifelinkidle-esc.80x24 11 21
+lifelinksub-0.80x24 none
+lifelinksub-esc.80x24 4 20
+lifelinksub-open.80x24 4 20
+lifelinksubidle-0.80x24 4 20
+lifelinksubidle-attended.80x24 none
+lifelinksubidle-esc.80x24 4 20
+lifelinkunder-0.80x24 none
+lifelinkunder-back.80x24 4 21
+link-0.120x40 none
+link-0.80x24 none
+link-open.120x40 4 37
+link-open.80x24 4 21
+link-opened.120x40 4 37
+link-opened.80x24 4 21
+linkfails-0.80x24 4 21
+linkkeys-down.80x24 none
+linkkeys-jk.80x24 none
+linkkeys-open.80x24 4 21
+linkkeys-round.80x24 none
+linkkeys-three.80x24 none
+linkkeys-two.80x24 4 21
+linkkeys-up.80x24 none
+linknot-0.80x24 4 21
+linkopen-0.120x40 4 37
+linkopen-0.80x24 4 21
+linkopen-open.120x40 4 37
+linkopen-open.80x24 4 21

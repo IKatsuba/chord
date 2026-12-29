@@ -1,0 +1,107 @@
+/// What may complete the word being typed, listed over the field it is typed in: names with a word about each, one of them lit.
+namespace cellkit
+
+pub struct Offer { pub name: str, pub about: str = "" }
+
+/// The offers whose names a query matches, the best first, seen through the rows there are for them.
+pub struct Offers {
+    offers: Vec<Offer> = []
+    query: str = ""
+    /// The name that is typed in full stands before all others.
+    is_exact_first: bool = false
+    found: Vec<cellkit.fuzzy.Found> = []
+    /// Of `found`, the lit one and the first in sight.
+    lit: u64 = 0
+    top: u64 = 0
+    room: u64 = 0
+}
+
+/// Another query, seen from its top. The first offer of all is lit while the query matches it, else the best.
+pub fn Offers.search(mut o: Offers, query: str, offers: Vec<Offer>, is_exact_first: bool = false) {
+    o.is_exact_first = is_exact_first
+    o.query = query.clone()
+    o.offers = offers.clone()
+    o.rank()
+    o.lit = if offers.is_empty() { 0 } else { o.place_of(offers[0].name) }
+    o.top = 0
+}
+
+/// Other offers for the same query. The lit one stays by its name; if that is gone the first is lit.
+pub fn Offers.refresh(mut o: Offers, offers: Vec<Offer>) {
+    let name = if o.lit() is .Some(i) { o.offers[i].name.clone() } else { "" }
+    let had = !o.found.is_empty()
+    o.offers = offers.clone()
+    o.rank()
+    o.lit = if had { o.place_of(name) } else { 0 }
+}
+
+priv fn Offers.rank(mut o: Offers) {
+    let names: Vec<str> = [each.name.clone() for each in o.offers]
+    o.found = cellkit.fuzzy.find(o.query, names)
+    if !o.is_exact_first { return }
+    for i in 0..o.found.len() { if names[o.found[i].index] == o.query {
+        let first = o.found[i].clone()
+        for k in 0..i { o.found[i - k] = o.found[i - k - 1].clone() }
+        o.found[0] = move first
+        return
+    } }
+}
+
+/// The first of `found` with this name, or the first of all.
+priv fn Offers.place_of(o: Offers, name: str) -> u64 {
+    for i in 0..o.found.len() { if o.offers[o.found[i].index].name == name { return i } }
+    0
+}
+
+/// Sets the most rows the offers may take. Before the first frame and whenever it changes.
+pub fn Offers.fit(mut o: Offers, room: u64) { o.room = room }
+
+/// The rows its offers take, without the rule above them. With none it is not drawn and hears no key.
+pub fn Offers.height(o: Offers) -> u64 { std.num.min(o.found.len(), o.room) }
+
+pub fn Offers.is_empty(o: Offers) -> bool { o.found.is_empty() }
+
+/// The lit one, by its place in the offers given.
+pub fn Offers.lit(o: Offers) -> Option<u64> { if o.lit < o.found.len() { .Some(o.found[o.lit].index) } else { .None } }
+
+/// Lights the next one, or the one before, round past the ends. Of offers with one name only the first can be lit.
+pub fn Offers.step(mut o: Offers, is_up: bool) {
+    let count = o.found.len()
+    if o.height() == 0 { return }
+    o.lit = (o.lit + (if is_up { count - 1 } else { 1 })) % count
+    o.top = o.first_shown()
+    o.lit = o.place_of(o.offers[o.found[o.lit].index].name)
+}
+
+/// The first in sight, moved from `top` no further than shows the lit one.
+priv fn Offers.first_shown(o: Offers) -> u64 {
+    if o.found.len() <= o.room { return 0 }
+    std.num.min(std.num.max(o.top, (o.lit + 1).saturating_sub(o.room)), std.num.min(o.lit, o.found.len() - o.room))
+}
+
+/// Draws it from `(x, y)`, a rule and then `height` rows, over whatever is there. `lead` stands before every name.
+/// The names' column is as wide as the widest that matches, in sight or not, but at most a third.
+pub fn Offers.paint(o: Offers, mut g: terminal.Grid, x: u64, y: u64, width: u64, lead: str, text: tui.Style, lit: tui.Style) {
+    let shown = o.height()
+    if shown == 0 || width == 0 { return }
+    terminal.fill_rect(mut g, terminal.rect(x, y, width, shown + 1), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    let inner = width.saturating_sub(4)
+    let widest: u64 = 0
+    for each in o.found { widest = std.num.max(widest, cellkit.width.cells(o.offers[each.index].name)) }
+    let column = std.num.min(cells.across(lead) + widest + 2, inner / 3)
+    let r = Rows {}
+    r.row()
+    r.furniture("─".repeat(width.saturating_sub(2)), text)
+    r.paint(mut g, 0, x + 1, y, width.saturating_sub(2))
+    let top = o.first_shown()
+    for i in 0..shown {
+        let each = o.offers[o.found[top + i].index]
+        let style = if top + i == o.lit { lit } else { text }
+        let flow = Flow { wrap: .None, cut: .Middle, dots: style }
+        let at = r.len()
+        r.text(Styled.ansi("$lead${each.name}", style).first_line(), column, .{}, .{}, flow)
+        r.text(Styled.ansi(each.about, style).first_line(), inner - column, .{}, .{}, flow)
+        r.paint(mut g, at, x + 2, y + 1 + i, column)
+        r.paint(mut g, at + 1, x + 2 + column, y + 1 + i, inner - column)
+    }
+}

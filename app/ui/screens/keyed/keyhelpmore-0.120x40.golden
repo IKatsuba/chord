@@ -1,0 +1,80 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter to send                           pgup pgdn or wheel to scroll           ctrl + d or ctrl + c twice to quit
+  tab to send the oldest queued now       shift + ↑ ↓ to scroll a line           ctrl + x a for what waits on you
+  shift or \ + enter for a newline        home end for the top and the bottom    ctrl + x b to pick a code block
+  ctrl + g ctrl + e to edit in $EDITOR    ctrl + c to copy                       c r to copy or put in the prompt
+  ctrl + v ctrl + y to paste an image     / @ @@ for commands, files or agents   1–9 to pick a choice
+  alt + ← → to move by word               ↑ ↓ to pick a completion               ↑ ↓ j k ← → to move or change a value
+  cmd + ← → to line start or end          tab to complete a command              enter to pick the highlighted choice
+  cmd + a to select all input             tab enter to add a file or agent       esc to reject a permission
+  cmd + z to undo, with shift to redo     esc to close completions               esc ← to leave a picker or shortcuts
+  ↑ ↓ for prompts, agents, background     ! for bash mode                        ctrl + a to show all directories
+  x to close an agent, stop background    backspace to leave bash mode           tab ← → ↑ ↓ space to answer forms
+  enter for background, details, a call   esc to interrupt or stop a command     ctrl + c to stop the turn and its form
+  ctrl + r to search prompts              shift + tab to cycle modes             /vim for vim mode
+  tab enter to take a match               ctrl + o for verbose output            ctrl + p for commands
+  esc to cancel a search                  ctrl + c to clear input                ? for shortcuts
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+19:1-119 - - dim
+20:2-115 - - dim
+21:2-113 - - dim
+22:2-112 - - dim
+23:2-113 - - dim
+24:2-101 - - dim
+25:2-118 - - dim
+26:2-117 - - dim
+27:2-107 - - dim
+28:2-117 - - dim
+29:2-113 - - dim
+30:2-114 - - dim
+31:2-119 - - dim
+32:2-98 - - dim
+33:2-102 - - dim
+34:2-96 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

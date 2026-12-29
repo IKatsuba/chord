@@ -1,0 +1,105 @@
+// The view of the background while it is open: where its mark is, which detail is open, and what it says of a stop.
+namespace chord.background
+
+/// What the view says of a subagent whose agent takes no stop of it alone.
+pub const NO_STOP: str = "this agent offers no stop"
+
+/// What it says of a stop that nobody could be asked for.
+pub fn could_not_stop(why: str) -> str { "could not stop: $why" }
+
+/// The line of all the rows that stands on top, which holds for the size it was laid out in.
+@derive(Copy, Eq, Show)
+pub struct Top { pub line: u64, pub width: u64, pub height: u64 }
+
+@derive(Eq, Show)
+pub struct View {
+    /// Where the mark was put; until then, and where that is not listed, it is on the first.
+    pub focus: Option<ItemRef> = .None
+    pub top: Option<Top> = .None
+    /// The requests that waited as it opened: it stays over these, and gives way to any other.
+    pub over: Vec<u64> = []
+    /// What became of a stop, in place of the keys, while the mark stays.
+    pub hint: Option<str> = .None
+    /// The last stop asked for with the mark where it is, by a number of its own: only what becomes of that one is said.
+    pub stop: Option<(ItemRef, u64)> = .None
+    /// The item whose detail stands in place of the rows.
+    pub detail: Option<ItemRef> = .None
+}
+
+/// Opened over what waits for the person.
+pub fn View.opened(over: Vec<u64>) -> View { View { over: over.clone() } }
+
+/// Whether it is drawn and has the keys, with these requests open now.
+pub fn View.is_shown(v: View, waiting: [u64]) -> bool { waiting.all({ each => v.over.contains(each) }) }
+
+/// The window has another size.
+pub fn View.resized(mut v: View) { v.top = .None }
+
+/// Puts the mark there, and an open detail with it. `top` is where that leaves the rows; without one they stay while the mark does.
+pub fn View.put(mut v: View, at: ItemRef, top: Option<Top> = .None) {
+    let stays = v.focus == .Some(at.clone())
+    if top.is_some() || !stays { v.top = top }
+    if !stays { v.hint = .None }
+    if v.stop is .Some((of, _)) { if of != at { v.stop = .None } }
+    if v.detail.is_some() { v.detail = .Some(at.clone()) }
+    v.focus = .Some(at.clone())
+}
+
+pub fn View.open_detail(mut v: View, at: ItemRef) {
+    v.focus = .Some(at.clone())
+    v.detail = .Some(at.clone())
+    v.top = .None
+    v.hint = .None
+}
+
+/// Back to the rows, with the mark where it was.
+pub fn View.close_detail(mut v: View) {
+    if v.detail.is_none() { return }
+    v.detail = .None
+    v.hint = .None
+}
+
+/// A stop of the item was asked for, under this number.
+pub fn View.stopping(mut v: View, at: ItemRef, number: u64) { v.stop = .Some((at.clone(), number)) }
+
+/// The stop of that number came to nothing.
+pub fn View.not_stopped(mut v: View, number: u64, why: str) {
+    if v.stop is .Some((_, last)) { if last == number {
+        v.hint = .Some(why.clone())
+        v.stop = .None
+    } }
+}
+
+/// What has become of the list since it was `before`. The mark of a row that left goes to the one in its place, or above it if it was the last. That
+/// an agent takes no stop is no longer said once it does. False where nothing is left: then the view closes.
+pub fn View.follow(mut v: View, before: [Item], items: [Item]) -> bool {
+    if items.is_empty() { return false }
+    let is_untrue = if v.hint is .Some(hint) { hint == NO_STOP } else { false }
+    if is_untrue { if lit(items, v.focus) is .Some(i) { is_untrue = items[i].kind == .Agent && items[i].can_stop && v.focus == .Some(items[i].at.clone()) } }
+    if v.focus is .Some(focus) { if focus_after(before, items, focus) is .Some(next) { v.put(next) } }
+    if is_untrue { v.hint = .None }
+    true
+}
+
+/// Where the mark goes from `focus`, whose row left. None while it is listed.
+pub fn focus_after(before: [Item], items: [Item], focus: ItemRef) -> Option<ItemRef> {
+    if items.is_empty() || place_of(items, focus).is_some() { return .None }
+    let was = place_of(before, focus)?
+    let above: u64 = 0
+    for each in before[..was] { if place_of(items, each.at).is_some() { above += 1 } }
+    .Some(items[std.num.min(above, items.len() - 1)].at.clone())
+}
+
+@derive(Eq, Show)
+pub enum DetailStep { To { at: ItemRef }, Close }
+
+/// Where a step down or up takes an open detail; none where it stays. One that ended leaves with its detail: at the end of the list the step goes
+/// to what takes its place, and closes the view if nothing does.
+pub fn step_detail(items: [Item], detail: ItemRef, is_down: bool) -> Option<DetailStep> {
+    let i = place_of(items, detail)?
+    if is_down && i + 1 < items.len() { return .Some(.To { at: items[i + 1].at.clone() }) }
+    if !is_down && i > 0 { return .Some(.To { at: items[i - 1].at.clone() }) }
+    if !items[i].is_over() { return .None }
+    let rest: Vec<Item> = [each.clone() for each in items if each.at != detail]
+    if focus_after(items, rest, detail) is .Some(at) { .Some(.To { at: move at }) } else { .Some(.Close) }
+}

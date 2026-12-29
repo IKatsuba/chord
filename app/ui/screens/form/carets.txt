@@ -1,0 +1,164 @@
+boxall-0.120x40 none
+boxall-0.24x30 none
+boxall-0.40x10 none
+boxall-0.60x14 none
+boxall-0.80x24 none
+boxcolours-0.120x40 none
+boxcolours-0.24x30 none
+boxcolours-0.40x10 none
+boxcolours-0.60x14 none
+boxcolours-0.80x24 none
+boxfilled-0.120x40 none
+boxfilled-0.24x30 none
+boxfilled-0.40x10 none
+boxfilled-0.60x14 none
+boxfilled-0.80x24 none
+boxmany-0.120x40 none
+boxmany-0.24x30 none
+boxmany-0.40x10 none
+boxmany-0.60x14 none
+boxmany-0.80x24 none
+boxmust-0.120x40 none
+boxmust-0.24x30 none
+boxmust-0.40x10 none
+boxmust-0.60x14 none
+boxmust-0.80x24 none
+boxnamed-0.120x40 none
+boxnamed-0.24x30 none
+boxnamed-0.40x10 none
+boxnamed-0.60x14 none
+boxnamed-0.80x24 none
+boxnone-0.120x40 none
+boxnone-0.24x30 none
+boxnone-0.40x10 none
+boxnone-0.60x14 none
+boxnone-0.80x24 none
+boxodd-0.120x40 none
+boxodd-0.24x30 none
+boxodd-0.40x10 none
+boxodd-0.60x14 none
+boxodd-0.80x24 none
+boxone-0.120x40 none
+boxone-0.24x30 none
+boxone-0.40x10 none
+boxone-0.60x14 none
+boxone-0.80x24 none
+boxoptions-0.120x40 none
+boxoptions-0.24x30 none
+boxoptions-0.40x10 none
+boxoptions-0.60x14 none
+boxoptions-0.80x24 none
+boxyes-0.120x40 none
+boxyes-0.24x30 none
+boxyes-0.40x10 none
+boxyes-0.60x14 none
+boxyes-0.80x24 none
+formbuttons-0.80x24 none
+formbuttons-accept.80x24 none
+formbuttons-decline.80x24 none
+formbuttons-declined.80x24 4 21
+formbuttons-down.80x24 none
+formbuttons-open.80x24 4 21
+formbuttons-still.80x24 none
+formcolours-0.80x24 none
+formcolours-tab.80x24 none
+formedit-0.80x24 none
+formedit-end.80x24 none
+formedit-home.80x24 none
+formedit-left.80x24 none
+formedit-none.80x24 none
+formedit-paste.80x24 none
+formedit-tail.80x24 none
+formedit-wide.80x24 none
+formedit-word.80x24 none
+formfill-bool.120x40 none
+formfill-bool.80x24 none
+formfill-buttons.120x40 none
+formfill-buttons.80x24 none
+formfill-email.120x40 none
+formfill-email.80x24 none
+formfill-list.120x40 none
+formfill-list.80x24 none
+formfill-mended.120x40 none
+formfill-mended.80x24 none
+formfill-picked.120x40 none
+formfill-picked.80x24 none
+formfill-refused.120x40 none
+formfill-refused.80x24 none
+formfill-ticked.120x40 none
+formfill-ticked.80x24 none
+formfill-ticks.120x40 none
+formfill-ticks.80x24 none
+formlist-0.120x40 none
+formlist-0.60x12 none
+formlist-0.80x24 none
+formlist-12.120x40 none
+formlist-12.60x12 none
+formlist-12.80x24 none
+formlist-5.120x40 none
+formlist-5.60x12 none
+formlist-5.80x24 none
+formlist-clear.120x40 none
+formlist-clear.60x12 none
+formlist-clear.80x24 none
+formlist-esc.120x40 none
+formlist-esc.60x12 none
+formlist-esc.80x24 none
+formlist-last.120x40 none
+formlist-last.60x12 none
+formlist-last.80x24 none
+formlist-shut.120x40 none
+formlist-shut.60x12 none
+formlist-shut.80x24 none
+formlist-third.120x40 none
+formlist-third.60x12 none
+formlist-third.80x24 none
+formlist-ticks.120x40 none
+formlist-ticks.60x12 none
+formlist-ticks.80x24 none
+formlong-0.80x24 none
+formlong-home.80x24 none
+formmany-14.120x40 none
+formmany-14.80x24 none
+formmany-8.120x40 none
+formmany-8.80x24 none
+formmany-end.120x40 none
+formmany-end.80x24 none
+formmany-refused.120x40 none
+formmany-refused.80x24 none
+formnumber-back.80x24 none
+formnumber-int.80x24 none
+formnumber-left.80x24 none
+formodd-esc.80x24 4 21
+formodd-last.80x24 none
+formodd-refused.80x24 none
+formrefuse-emptied.120x40 none
+formrefuse-emptied.80x24 none
+formrefuse-left.120x40 none
+formrefuse-left.80x24 none
+formrefuse-open.120x40 4 37
+formrefuse-open.80x24 4 21
+formrefuse-refused.120x40 none
+formrefuse-refused.80x24 none
+formrefuse-sent.120x40 4 37
+formrefuse-sent.80x24 4 21
+formrefuse-typed.120x40 none
+formrefuse-typed.80x24 none
+formsize-back.80x24 none
+formsize-small.50x12 none
+keepform-0.80x24 none
+keepform-back.80x24 none
+keepformclaude-0.80x24 none
+lifeformidle-0.80x24 4 21
+lifeformidle-again.80x24 none
+lifeformidle-attended.80x24 none
+lifeformidle-draft.80x24 11 21
+lifeformidle-esc.80x24 11 21
+lifeformsub-0.80x24 none
+lifeformsub-esc.80x24 4 20
+lifeformsub-open.80x24 4 20
+lifeformsubidle-0.80x24 4 20
+lifeformsubidle-attended.80x24 none
+lifeformsubidle-esc.80x24 4 20
+lifeformunder-0.80x24 none
+lifeformunder-back.80x24 4 21

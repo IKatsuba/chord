@@ -1,0 +1,98 @@
+quitask-armed.120x40 none
+quitask-armed.40x12 none
+quitask-armed.80x24 none
+quitask-down.120x40 none
+quitask-down.40x12 none
+quitask-down.80x24 none
+quitask-over.120x40 none
+quitask-over.40x12 none
+quitask-over.80x24 none
+quitaskdraft-armed.40x12 none
+quitaskdraft-armed.80x24 none
+quitaskdraft-cleared.40x12 none
+quitaskdraft-cleared.80x24 none
+quitaskdraft-d.40x12 none
+quitaskdraft-d.80x24 none
+quitaskdraft-given.40x12 none
+quitaskdraft-given.80x24 none
+quitbound-0.80x24 4 21
+quitbound-armed.80x24 4 21
+quitchord-a.40x12 5 9
+quitchord-a.80x24 5 21
+quitchord-armed.40x12 4 9
+quitchord-armed.80x24 4 21
+quitchorddraft-cleared.40x12 4 9
+quitchorddraft-cleared.80x24 4 21
+quitdraft-armed.40x12 4 9
+quitdraft-armed.80x24 4 21
+quitdraft-cleared.40x12 4 9
+quitdraft-cleared.80x24 4 21
+quitdraft-d.40x12 7 9
+quitdraft-d.80x24 7 21
+quitgone-armed.40x12 4 9
+quitgone-armed.80x24 4 21
+quithelp-help.40x12 4 9
+quithelp-help.80x24 4 21
+quithelpover-over.40x12 4 9
+quithelpover-over.80x24 4 21
+quithold-held.40x12 none
+quithold-held.80x24 none
+quithold-over.40x12 none
+quithold-over.80x24 none
+quitidle-armed.10x3 4 2
+quitidle-armed.120x40 4 37
+quitidle-armed.20x5 4 2
+quitidle-armed.24x8 4 5
+quitidle-armed.40x12 4 9
+quitidle-armed.80x24 4 21
+quitidle-over.10x3 4 2
+quitidle-over.120x40 4 37
+quitidle-over.20x5 4 2
+quitidle-over.24x8 4 5
+quitidle-over.40x12 4 9
+quitidle-over.80x24 4 21
+quitkeys-esc.40x12 4 9
+quitkeys-esc.80x24 4 21
+quitkeys-over.40x12 7 9
+quitkeys-over.80x24 7 21
+quitkeys-page.40x12 4 9
+quitkeys-page.80x24 4 21
+quitkeys-up.40x12 7 9
+quitkeys-up.80x24 7 21
+quitkeysbad-armed.40x12 4 9
+quitkeysbad-armed.80x24 4 21
+quitkeysbad-cleared.40x12 4 9
+quitkeysbad-cleared.80x24 4 21
+quitkeysbad-over.40x12 4 9
+quitkeysbad-over.80x24 4 21
+quitkitty-armed.80x24 4 21
+quitlate-armed.40x12 none
+quitlate-armed.80x24 4 21
+quitlate-over.40x12 none
+quitlate-over.80x24 4 21
+quitnote-over.40x12 4 9
+quitnote-over.80x24 4 21
+quitpanel-armed.40x12 4 9
+quitpanel-armed.80x24 4 21
+quitpanel-over.40x12 4 9
+quitpanel-over.80x24 4 21
+quitqueue-armed.40x12 4 9
+quitqueue-armed.80x24 4 21
+quitrefused-armed.40x12 4 9
+quitrefused-armed.80x24 4 21
+quitstarting-armed.40x12 4 9
+quitstarting-armed.80x24 4 21
+quitstarting-over.40x12 4 9
+quitstarting-over.80x24 4 21
+quitturn-armed.40x12 4 9
+quitturn-armed.80x24 4 21
+quitturn-esc.40x12 4 9
+quitturn-esc.80x24 4 21
+quitturn-over.40x12 4 9
+quitturn-over.80x24 4 21
+quittyped-cleared.40x12 4 9
+quittyped-cleared.80x24 4 21
+quittyped-d.40x12 5 9
+quittyped-d.80x24 5 21
+quittyped-typed.40x12 5 9
+quittyped-typed.80x24 5 21

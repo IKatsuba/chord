@@ -1,0 +1,94 @@
+namespace chord.host
+
+test "watching: every split of UTF-8, escapes and CRLF gives the same lines and one deadline" {
+    let raw = std.bytes.of_str("漢😀\r\n\u{1b}[31mé\u{1b}[0m\n\nnext\rpart\r")
+    for at in 1..raw.len() {
+        let w = Watch { timeout_ms: 1000, until: 1000 * MS }
+        w.hear(raw[..at], 5 * MS)
+        let due = if w.goes_at == 0 { 395 * MS } else { 205 * MS }
+        assert w.goes_at == (if at >= "漢😀\r\n".len() { 205 * MS } else { 0 })
+        w.hear(raw[at..], 195 * MS)
+        assert w.batch.lines == ["漢😀", "é", ""]
+        w.hear([], 199 * MS)
+        assert w.goes_at == due && w.batch.lines == ["漢😀", "é", "", "next\rpart\r"]
+    }
+}
+
+test "watching: an incomplete scalar at EOF counts as one replacement and the first flood ends input" {
+    let w = Watch { timeout_ms: 1000, until: 1000 * MS }
+    w.hear([0xf0, 0x9f, 0x98], MS)
+    assert w.goes_at == 0
+    w.hear([], 2 * MS)
+    assert w.batch.lines == ["�"] && w.batch.bytes == 4
+    let f = Watch { timeout_ms: 1000, until: 1000 * MS }
+    f.hear(std.bytes.of_str("x\r\n".repeat(1000)), MS)
+    assert f.cause.is_none() && f.batch.dropped == 900
+    f.hear(std.bytes.of_str("last\nignored\n"), 2 * MS)
+    f.hear(std.bytes.of_str("later\n"), 3 * MS)
+    assert f.cause == .Some(.Told { end: .Flooded { by: .Lines } })
+    assert f.batch.dropped == 901 && f.batch.lines.len() == 100
+}
+
+priv fn bounded(box: str, script: str) -> Program {
+    Program { argv: ["/bin/sh", "-c", script.clone()], env: ["HOME=$box", "PATH=$box/tools", "XDG_CONFIG_HOME=$box/config", "XDG_STATE_HOME=$box/state", "TMPDIR=$box"], cwd: box.clone() }
+}
+
+test "watching: ten concurrent monitors keep their own tails and a flood leaves the agent pipe readable" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-ten-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$box/tools")?
+        std.sys.Fs.symlink("/bin/sleep", "$box/tools/sleep")?
+        let link = Link.open()
+        let lines: Vec<Vec<str>> = []
+        let ends: Vec<Option<chord.background.MonitorEnd>> = []
+        for _ in 0..10 { lines.push([]); ends.push(.None) }
+        let agent: Vec<str> = []
+        let gone = false
+        let begun = 0u64
+        let done = 0u64
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            for proc in 1..=8u64 {
+                let script = "printf 'p$proc\\r'; sleep 0.1; printf '\\ntail$proc'; exit $proc"
+                link.ask(.Watch { proc, program: bounded(box, script), timeout_ms: 4000 })
+            }
+            link.ask(.Watch { proc: 9, program: bounded(box, "sleep 1; exit 7"), timeout_ms: 1000 })
+            link.ask(.Watch { proc: 10, program: bounded(box, "i=0; while [ $$i -lt 1100 ]; do echo y; i=$$((i+1)); done; sleep 1"), timeout_ms: 4000 })
+            link.ask(.Start { proc: 11, program: bounded(box, "echo first; sleep 0.1; echo last") })
+            let from = std.perf.now_ns()
+            while done < 10 || !gone {
+                let ms = (std.perf.now_ns() - from) / MS
+                if ms >= 5000 { break }
+                for told in link.next_within(.Some(5000 - ms)) {
+                    match told {
+                        .Watching { .. } => begun += 1,
+                        .Batch { proc, event } => lines[proc - 1].append_move(event.lines.clone()),
+                        .Unwatched { proc, end, rest } => {
+                            lines[proc - 1].append_move(rest.lines.clone())
+                            ends[proc - 1] = end.clone()
+                            done += 1
+                        },
+                        .Lines { proc: 11, lines: words } => agent.append_move(words.clone()),
+                        .Gone { proc: 11, .. } => gone = true,
+                        _ => (),
+                    }
+                }
+                link.handled()
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_clean_end()
+        assert begun == 10 && done == 10 && gone && agent == ["first", "last"]
+        for proc in 1..=8u64 {
+            assert lines[proc - 1] == ["p$proc", "tail$proc"]
+            assert ends[proc - 1] == .Some(.Exited { code: proc.to_i64() })
+        }
+        assert ends[8] == .Some(.TimedOut { ms: 1000 }) || ends[8] == .Some(.Exited { code: 7 })
+        assert ends[9] == .Some(.Flooded { by: .Lines }) && lines[9].len() >= 100
+    }
+}

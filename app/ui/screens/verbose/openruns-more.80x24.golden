@@ -1,0 +1,57 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › play:running wait:1800 play:runningmore hold
+
+ ⏺ Bash(make runs)
+   ⎿  out 1
+      out 2
+      out 3
+      out 4
+      out 5
+      out 6
+      out 7
+      out 8
+      out 9
+      and 10
+      and 11
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+5:1-2 #47e7a5
+5:3-7 - - bold
+6:3-11 - - dim
+7:6-11 - - dim
+8:6-11 - - dim
+9:6-11 - - dim
+10:6-11 - - dim
+11:6-11 - - dim
+12:6-11 - - dim
+13:6-11 - - dim
+14:6-11 - - dim
+15:6-12 - - dim
+16:6-12 - - dim
+18:1-2 #d2ffe4
+18:2-4 #0a7470
+18:5-13 #47e7a5
+18:14-37 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

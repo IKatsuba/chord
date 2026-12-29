@@ -1,0 +1,160 @@
+/// The list of commands over the prompt: docs/design/CHD-683.md, part A.
+namespace chord.ui
+
+const OFFERED: str = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"compact\",\"description\":\"Free up context\"},{\"name\":\"review\",\"description\":\"Review current changes\"},{\"name\":\"simplify\",\"description\":\"\"}]}"
+
+priv fn completing(cols: u64 = 80, rows: u64 = 24, blocks: str = "") -> Hand {
+    let h = hand(cols, rows)
+    if !blocks.is_empty() { h.takes_file(blocks) }
+    h.tells(OFFERED)
+    let _ = h.prompts()
+    h
+}
+
+/// The name of the lit command, "" where the list is not there.
+priv fn Hand.offered(h: Hand) -> str { if h.w.lit() is .Some(item) { item.name.clone() } else { "" } }
+
+test "offers: Enter sends the lit command and not what is typed, and Tab puts it into the draft" {
+    let h = completing()
+    h.reads("/revi")
+    assert h.offered() == "review" && h.shows("  /review  Review current changes")
+    h.reads("\r")
+    assert h.prompts() == ["/review"] && h.draft().is_empty() && h.w.history.prompts == ["/review"]
+    h.reads("/sim\t")
+    assert h.draft() == "/simplify " && h.w.draft.caret() == 10 && h.offered().is_empty() && h.prompts().is_empty()
+    // The first command there is stays lit as long as it matches, wherever it stands then: `/e` and `/r` light /clear.
+    for (typed, want, shown) in [("/m", "mcp", "  /model"), ("/mo", "model", "  /model"), ("/e", "clear", "  /effort"), ("/r", "clear", "  /rename"), ("/re", "rename", "  /rename"), ("/res", "resume", "  /resume")] {
+        for is_apart in [false, true] {
+            let first = completing()
+            if is_apart { for i in 0..typed.len() { first.reads(typed[i..i + 1]) } } else { first.reads(typed) }
+            assert "$typed ${first.offered()}" == "$typed $want" && first.shows(shown)
+        }
+    }
+}
+
+test "offers: keys of one read each count, the arrows go round and walk through no history" {
+    let h = completing()
+    h.reads("/")
+    let all = ["clear", "compact", "config", "context", "cost", "effort", "exit", "fast", "fork", "help", "mcp", "model", "new", "rename", "resume", "review", "simplify", "status", "team", "theme", "vim"]
+    assert h.offered() == all[0]
+    h.reads("\u{1b}[A")
+    assert h.offered() == all[20]
+    for i in 0..21 {
+        h.reads("\u{1b}[B")
+        assert h.offered() == all[i]
+    }
+    // With another key held they do nothing.
+    h.reads("\u{1b}[1;5A\u{1b}[1;3B\u{1b}[1;9A")
+    assert h.offered() == all[20] && h.draft() == "/"
+    h.reads("\u{3}")
+    h.reads("/\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\r")
+    assert h.w.is_help && h.w.history.prompts == ["/help"]
+}
+
+test "offers: Esc puts the list away until the text changes, and only the next one interrupts" {
+    let h = completing()
+    h.reads("go\r")
+    let _ = h.prompts()
+    h.reads("/rev")
+    assert h.offered() == "review"
+    h.reads("\u{1b}")
+    assert h.offered().is_empty() && h.w.app.sessions[0].transcript.turn is .Running { .. }
+    h.reads("\u{1b}[D")
+    h.tells(OFFERED)
+    assert h.offered().is_empty()
+    h.reads("\u{1b}")
+    assert h.w.app.sessions[0].transcript.turn is .Cancelling { .. }
+    h.reads("\u{5}i\u{7f}")
+    assert h.draft() == "/rev" && h.offered() == "review"
+    // As it stands it goes to the agent, once put away.
+    h.reads("\u{1b}")
+    h.reads("\r")
+    assert h.w.app.sessions[0].queue.len() == 1 && h.w.app.sessions[0].queue[0].prompt.text == "/rev"
+}
+
+test "offers: it is not there under the shortcuts or a request with the keys, nor without a row, and Enter then sends what is typed" {
+    let h = completing()
+    h.reads("?/revi")
+    assert h.w.is_help && h.offered().is_empty()
+    h.reads("\r")
+    assert h.prompts() == ["/revi"]
+    let low = completing(80, 6)
+    low.reads("/revi")
+    assert low.offered().is_empty() && low.shows("not enough space")
+    low.reads("\t")
+    assert low.draft() == "/revi"
+    low.reads("\r")
+    assert low.prompts() == ["/revi"]
+    let asked = completing()
+    asked.reads("go\r")
+    asked.reads("/revi")
+    assert asked.offered() == "review"
+    asked.asks(9, "Edit notes")
+    assert asked.offered().is_empty() && asked.draft() == "/revi"
+}
+
+test "offers: without a row its keys go before the window's and do nothing, and Esc does not put it away" {
+    let h = completing(80, 6, "{\"context\":\"Autocomplete\",\"bindings\":{\"ctrl+p\":\"autocomplete:accept\"}}")
+    h.reads("/revi\u{10}")
+    assert h.w.seek.is_none() && h.draft() == "/revi" && h.shows("not enough space")
+    h.reads("\u{1b}")
+    assert h.shows("not enough space") && h.draft() == "/revi"
+    h.reads("\u{15}x\u{10}")
+    assert h.w.seek.is_some()
+}
+
+test "offers: the list stays by the lit name when the agent offers others" {
+    let h = completing()
+    h.reads("/\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A")
+    assert h.offered() == "review"
+    h.tells("{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"abc\",\"description\":\"\"},{\"name\":\"review\",\"description\":\"\"}]}")
+    assert h.offered() == "review"
+    h.tells("{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"abc\",\"description\":\"\"}]}")
+    assert h.offered() == "abc"
+}
+
+test "offers: a file moves its keys, which go before the draft's and the window's, and the old ones do nothing" {
+    let h = completing(80, 24, "{\"context\":\"Autocomplete\",\"bindings\":{\"j\":\"autocomplete:next\",\"down\":null,\"enter\":\"autocomplete:accept\",\"tab\":null,\"ctrl+k d\":\"autocomplete:dismiss\",\"escape\":null}}")
+    h.reads("/j\u{1b}[B\t")
+    h.reads("\u{1b}")
+    assert h.draft() == "/" && h.offered() == "compact"
+    h.reads("\u{b}")
+    assert h.shows("d close completions")
+    h.reads("d")
+    assert h.offered().is_empty()
+    h.reads("j\u{7f}j\r")
+    assert h.draft() == "/compact " && h.prompts().is_empty()
+    // Without the list they are the draft's again.
+    h.reads("j\r")
+    assert h.prompts() == ["/compact j"]
+}
+
+/// The one command of an agent, whose words it may have a hint for.
+fn reviewing(hint: str = "") -> str { "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"review\",\"description\":\"Review changes\"$hint}]}" }
+
+const HINTED: str = ",\"input\":{\"hint\":\"branch\"}"
+
+test "offers: a list that was put away stays away when the agent tells its commands anew, and a key brings it back with what they say now" {
+    let h = hand(80, 24)
+    h.tells(reviewing())
+    let _ = h.prompts()
+    h.reads("/rev")
+    assert h.offered() == "review"
+    h.reads("\u{1b}")
+    assert h.offered().is_empty() && h.draft() == "/rev"
+    h.tells(reviewing(HINTED))
+    assert h.offered().is_empty()
+    for key in ["\u{1b}[D", "\u{1b}[C"] {
+        h.reads(key)
+        assert h.offered().is_empty()
+    }
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.offered().is_empty()
+    h.reads("i")
+    assert h.offered() == "review"
+    h.reads("\t")
+    assert h.draft() == "/review "
+    h.reads("main\r")
+    assert h.prompts() == ["/review main"] && h.draft().is_empty()
+}

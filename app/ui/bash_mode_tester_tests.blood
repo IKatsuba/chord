@@ -1,0 +1,35 @@
+namespace chord.ui
+
+test "redo after leaving empty bash restores the pasted command without running it" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("!")
+        h.pastes("!echo ok")
+        assert h.w.is_bash && h.draft() == "!echo ok"
+        h.reads("\u{1a}")
+        assert h.w.is_bash && h.draft().is_empty()
+        h.reads("\u{7f}")
+        assert !h.w.is_bash && h.draft().is_empty()
+        h.reads("\u{19}")
+        assert h.w.is_bash && h.draft() == "echo ok" && h.w.draft.caret() == 7
+        h.reads("\u{1a}")
+        assert h.w.is_bash && h.draft() == "echo ok" && h.ran.is_empty()
+    }
+}
+
+test "a repeat can run a recalled command, but recall, a release and a mouse click cannot" {
+    let h = hand(80, 24)
+    h.pastes("!echo ok")
+    assert h.ran.is_empty()
+    h.reads("\r")
+    assert h.ran == [(2, "echo ok")]
+    let _ = h.hears([.Ran { proc: 2, code: .Some(0), is_stopped: false }])
+    h.reads("\u{1b}[A")
+    assert h.w.is_bash && h.draft() == "echo ok"
+    h.reads("\u{1b}[<0;4;22M\u{1b}[<0;4;22m")
+    h.reads("\u{1b}[13;1:3u")
+    assert h.ran.len() == 1
+    h.reads("\u{1b}[13;1:2u")
+    assert h.ran == [(2, "echo ok"), (3, "echo ok")]
+    assert !h.w.is_bash && h.draft().is_empty()
+}

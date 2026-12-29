@@ -1,0 +1,119 @@
+namespace chord.json
+
+/// What a JSON string of one text holds, as `chord` keeps it.
+priv fn held(json: str) -> str fails { std.json.Bad } {
+    let doc = read(json)?
+    let root = doc.root()
+    root.as_str() ?? ""
+}
+
+// Dart: jsonDecode of each; the last three are one string to it, the first is another.
+test "a character of the range that holds halves is told from the half" {
+    let half = held("\"\\ud800\"")?
+    let whole = held("\"\u{10D800}\"")?
+    assert half != whole
+    assert held("\"\\udbf6\\udc00\"")? == whole
+    assert held("\"\\uDBF6\\uDC00\"")? == whole
+    assert units(half) == 1 && units(whole) == 2
+    assert split_units(whole).len() == 2
+}
+
+test "each comes out as itself" {
+    for last in ["\u{10D800}", "\u{10DFFF}"] {
+        let whole = held("\"a${last}b\"")?
+        assert plain(whole) == "a${last}b"
+        assert held(encoded(whole))? == whole
+    }
+    let doc = read("[\"\u{10D800}\",\"\\ud800\",\"\u{1F600}\",\"\\ud800\\ud800\\udc00\"]")?
+    assert written(doc.root()) == "[\"\u{10D800}\",\"\\ud800\",\"\u{1F600}\",\"\\ud800\\ud800\\udc00\"]"
+    assert plain(shown(doc.root(), 100)) == "[\"\u{10D800}\",\"\\ud800\",\"\u{1F600}\",\"\\ud800\u{10000}\"]"
+    assert plain(held("\"\\ud800\"")?) == "\u{FFFD}"
+}
+
+test "a character whose halves came apart is written whole" {
+    let text = "a"
+    text.push(held("\"\\ud83d\"")?)
+    text.push(held("\"\\ude00\"")?)
+    assert plain(text) == "a😀" && units(text) == 3
+    assert encoded(text) == "\"a😀\""
+}
+
+test "members are set where they stand or at the end, and the rest is as it came" {
+    let doc = read("{\"a\":1.0,\"b\":2,\"c\":[1e3]}")?
+    assert with_members(.Some(doc.root()), [("b", "3"), ("d", "4"), ("d", "5")]) == "{\"a\":1.0,\"b\":3,\"c\":[1e3],\"d\":4}"
+    assert with_members(.None, []) == "{}"
+    assert with_members(.None, [("é\n", "null")]) == "{\"é\\n\":null}"
+}
+
+test "values that differ in the order of keys alone, at any depth, are ordered alike" {
+    assert ordered("{\"b\": [ {\"y\":1.0,\"x\":\"\\u0061\"} ], \"a\":null}") == .Some("{\"a\":null,\"b\":[{\"x\":\"a\",\"y\":1.0}]}")
+    assert ordered("[2,1]") == .Some("[2,1]")
+    assert ordered("{").is_none()
+    assert ordered("${"[".repeat(1002)}${"]".repeat(1002)}").is_none()
+}
+
+test "a value is indented as Dart does, up to a depth" {
+    let doc = read("{\"a\":[1,{}],\"b\":[]}")?
+    assert indented(doc.root(), LONGEST) == .Some("{\n  \"a\": [\n    1,\n    {}\n  ],\n  \"b\": []\n}")
+    let deep = read("${"[".repeat(1002)}${"]".repeat(1002)}")?
+    assert indented(deep.root(), LONGEST).is_none()
+    let edge = read("${"[".repeat(1000)}1${"]".repeat(1000)}")?
+    assert indented(edge.root(), LONGEST).is_some()
+    let beyond = read("[1e999]")?
+    assert indented(beyond.root(), LONGEST).is_none()
+}
+
+test "an indented value is given up past its room, and one too deep before it is written" {
+    let doc = read("[1,[2]]")?
+    let whole = "[\n  1,\n  [\n    2\n  ]\n]"
+    assert indented(doc.root(), whole.len()) == .Some(whole.clone())
+    assert indented(doc.root(), whole.len() - 1).is_none()
+    let wide = read("${"[".repeat(900)}${"0,".repeat(20000)}0${"]".repeat(900)}")?
+    cut_off(wide.root())
+    let deep = read("${"[".repeat(1000)}${"0,".repeat(20000)}[0]${"]".repeat(1000)}")?
+    refused(deep.root())
+}
+
+/// Written whole they would take 36 MB and 40 MB, some 25 buffers each twice the last.
+@budget(max_heap_allocs: 18)
+priv fn cut_off(n: std.json.DocNode) needs { std.test.Asserts } { assert indented(n, 10000).is_none() }
+
+@budget(max_heap_allocs: 2)
+priv fn refused(n: std.json.DocNode) needs { std.test.Asserts } { assert indented(n, LONGEST).is_none() }
+
+test "a value in a sentence is as Dart prints it" {
+    for (text, words) in [("{}", "{}"), ("[]", "[]"), (r#"{"a":"b\nc","d":[1,1.0,null,true],"a":{"e":""}}"#, "{a: {e: }, d: [1, 1.0, null, true]}")] { assert bare(read(text)?.root()) == words }
+    assert bare(read("${"[".repeat(1200)}${"]".repeat(1200)}")?.root()) == "…"
+}
+
+test "a whole value is on one line, and JSON whatever it holds" {
+    let cases = [
+        ("{ \"a\" : [1.0, 1e2, true, null, \"\\u00e9\\n\"], \"b\":{}, \"a\" : [ ] }", "{\"a\":[],\"b\":{}}"),
+        ("[1.50, 1e999, -1E999, 12345678901234567890]", "[1.5,1e999,-1E999,12345678901234567000.0]"),
+        ("[\"\\ud800\", \"\\ud83d\\ude00\"]", "[\"\\ud800\",\"\u{1f600}\"]"),
+    ]
+    for (json, want) in cases { assert whole(read(json)?.root()) == want }
+    let deep = "${"[".repeat(200000)}1e999${"]".repeat(200000)}"
+    assert whole(read(deep)?.root()) == deep
+    let wide = "{"
+    for i in 0..100000 { wide.push("\"k$i\":$i,") }
+    wide.push("\"k0\":7}")
+    let got = whole(read(wide)?.root())
+    assert got.starts_with("{\"k0\":7,\"k1\":1,") && got.ends_with("\"k99999\":99999}")
+}
+
+test "json: what is written in one piece ends where a character has to be written another way" {
+    let long = "aGVsbG8=".repeat(1_000)
+    for (one, want) in [("\"", "\\\""), ("\\", "\\\\"), ("\n", "\\n"), ("\u{1}", "\\u0001"), ("\u{7f}", "\u{7f}"), ("é漢", "é漢"), ("😀", "😀"), ("", "")] {
+        assert encoded("$one$long$one$long$one") == "\"$want$long$want$long$want\""
+    }
+}
+
+test "json: a file that is no JSON says why, also where only the reader finds it" {
+    assert of_file("{\"a\":1}")?.root().is_object()
+    assert (try of_file("{")).err() == .Some(NotJson { why: "Unexpected end of input" })
+    // No text is known that the check lets through and the reader refuses.
+    let refused = (try read("{\"a\"")).err()
+    let .Some(bad) = refused else { assert false }
+    assert unread(bad) == NotJson { why: "expected `:`, found Token.End at byte 4" }
+}

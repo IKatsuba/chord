@@ -1,0 +1,223 @@
+/// The agent of the shots of CHD-682: its options and what it does when one is changed.
+namespace chord.ui
+
+/// A change that chord asked for, and when it is answered.
+struct Change { id: u64, method: str, key: str, value: str, at: u64 }
+
+struct Settings {
+    /// Which options there are, "" where the agent is that of CHD-680, and what it does with a change: `refuse`, `later:900`.
+    offer: str = ""
+    how: Vec<str> = []
+    now: Map<str, str> = Map.new()
+    asked: Vec<Change> = []
+}
+
+fn Settings.of(offer: str) -> Settings {
+    let parts = offer.split("+")
+    let now: Map<str, str> = Map.new()
+    for (key, value) in [("mode", "default"), ("model", "opus"), ("effort", "high"), ("fast", "off"), ("style", "plain"), ("speed", "off"), ("thinking", "on"), ("tone", "soft")] { now.insert(key.clone(), value.clone()) }
+    Settings { offer: parts[0].clone(), how: parts[1..].to_vec(), now: move now }
+}
+
+const MODES: [(str, str); 6] = [("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan"), ("auto", "Auto"), ("bypassPermissions", "Bypass Permissions"), ("review", "Careful Review")]
+const MODELS: [(str, str); 3] = [("opus", "Opus 5.6"), ("sonnet", "Sonnet 5.6"), ("haiku", "Haiku 5.5")]
+const EFFORTS: [(str, str); 5] = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra High"), ("max", "Max")]
+const IS_FAST: str = ",\"_meta\":{\"chord/parameter\":\"fast\"}"
+
+priv fn values_of(all: [(str, str)]) -> str { "[${std.text.join(["{\"value\":${chord.json.encoded(v.0)},\"name\":${chord.json.encoded(v.1)}}" for v in all], ",")}]" }
+
+priv fn Settings.select(s: Settings, id: str, name: str, category: str, options: str, more: str = "", of: str = "") -> str {
+    let value = s.now.lookup(if of.is_empty() { id } else { of }) ?? ""
+    "{\"id\":\"$id\",\"name\":${chord.json.encoded(name)},\"category\":\"$category\",\"type\":\"select\",\"currentValue\":${chord.json.encoded(value)},\"options\":$options$more}"
+}
+
+/// What the session offers, as members of the answer that opens it or of an update.
+fn Settings.offers(s: Settings) -> str {
+    let on = s.now.lookup("model") ?? ""
+    let mode = s.select("mode", "Mode", "mode", values_of(MODES))
+    let model = s.select("model", "Model", "model", values_of(MODELS))
+    let effort = if on == "haiku" { "" } else { s.select("effort", "Effort", "thought_level", values_of(if on == "sonnet" { EFFORTS[..3] } else { EFFORTS[..] })) }
+    let fast = s.select("fast", "Fast mode", "model_config", values_of([("on", "On"), ("off", "Off")]), IS_FAST)
+    let styles = values_of([("plain", "Plain"), ("rich", "Rich"), ("terse", "Terse and to the point")])
+    let style = s.select("style", "Output style", "other", styles)
+    let all: Vec<str> = match s.offer {
+        "none" => return "",
+        "old" => return "\"modes\":{\"currentModeId\":\"${s.now.lookup("mode") ?? ""}\",\"availableModes\":[${std.text.join(["{\"id\":\"${m.0}\",\"name\":\"${m.1}\"}" for m in MODES], ",")}]},\"models\":{\"currentModelId\":\"$on\",\"availableModels\":[${std.text.join(["{\"modelId\":\"${m.0}\",\"name\":\"${m.1}\"}" for m in MODELS], ",")}]}",
+        "claude" => [mode, model, effort, fast],
+        "full" => [mode, model, effort, fast, style, s.select("thinking", "Thinking", "other", values_of([("on", "On"), ("off", "Off")]))],
+        "codex" => [mode, model, effort, s.select("speed", "Speed", "speed", values_of([("off", "Standard"), ("fast", "Fast"), ("ultrafast", "Ultrafast")]), IS_FAST)],
+        "ultra" => [model, s.select("speed", "Speed", "speed", values_of([("off", "Standard"), ("ultrafast", "Ultrafast")]), IS_FAST)],
+        "three" => [model, s.select("speed", "Speed", "speed", values_of([("off", "Off"), ("on", "On"), ("auto", "Auto")]), IS_FAST)],
+        "modes" => [mode],
+        // The one it is said to be on, which no list of CHD-687's has.
+        "own" => [s.select("mode", "Mode", "mode", values_of(MODES[..3])), s.select("model", "Model", "model", values_of([(s.how[0].clone(), "Model ${s.how[0]}"), ("claude-sonnet-5-6", "Sonnet 5.6"), ("mystery", "Mystery")])), s.select("effort", "Effort", "thought_level", values_of(EFFORTS[..3]))],
+        "steering" => [s.select("mode", "Mode", "mode", values_of(MODES[..3])), model, s.select("effort", "Effort", "thought_level", values_of(EFFORTS[..3]))],
+        "slash" => [s.select("mode", "Mode", "mode", values_of(MODES[..3])), model, s.select("effort", "Effort", "thought_level", values_of(EFFORTS[..3])), fast],
+        "onemode" => [s.select("mode", "Mode", "mode", values_of(MODES[..1])), model],
+        "twomodes" => [s.select("mode", "Mode", "mode", values_of(MODES[..2])), model],
+        "plain" => [model],
+        "noeffort" => [mode, model, style],
+        "effortonly" => [effort],
+        "nomodels" => [mode, s.select("model", "Model", "model", "[]")],
+        "many" => {
+            let models: Vec<(str, str)> = [m.clone() for m in MODELS]
+            for i in 1..28 { models.push(("model-$i", "model number $i")) }
+            let out = [mode, s.select("model", "Model", "model", values_of(models)), effort]
+            for i in 0..14 {
+                let name = "Option "
+                for _ in 0..i + 1 { std.text.push_scalar(mut name, 'a' + i.to_u32()) }
+                out.push(s.select("o$i", name, "other", styles, "", "style"))
+            }
+            out
+        },
+        "wide" => {
+            let (wide, long) = ("", "")
+            for _ in 0..20 { wide.push("界😀é ") }
+            for _ in 0..5 { long.push("a model with a rather long name ") }
+            [mode, s.select("model", "Model", "model", values_of([("opus", "Opus 5.6"), ("wide", wide), ("long", long), ("red", "\u{1b}[31mred\u{1b}[39m and plain"), ("lines", "two\nlines"), ("", "nothing")])),
+                s.select("effort", "Effort of 界😀", "thought_level", values_of([("low", "Low 界"), ("high", "A rather long name of an effort")])),
+                s.select("style", "An option with a rather long name of its own", "other", values_of([("plain", "A value with a rather long name of its own as well"), ("b", "b")]))]
+        },
+        "groups" => [s.select("model", "Model", "model", "[{\"group\":\"a\",\"name\":\"First\",\"options\":${values_of([("opus", "Opus 5.6")])}},{\"group\":\"b\",\"name\":\"Second\",\"options\":${values_of([("sonnet", "Sonnet 5.6"), ("haiku", "")])}}]"), effort],
+        "unlisted" => [s.select("mode", "Mode", "mode", values_of(MODES[1..4])), s.select("model", "Model", "model", values_of(MODELS[1..])), s.select("effort", "Effort", "thought_level", values_of(EFFORTS[..2]))],
+        "twice" => [s.select("it", "Mode", "mode", values_of(MODES), "", "mode"), s.select("it", "Tone", "other", values_of([("soft", "Soft"), ("loud", "Loud")]), "", "tone"), model],
+        _ => ["no such offer: ${s.offer}"],
+    }
+    if s.now.lookup("permission") is .Some(on) { all.push(permission_of(on)) }
+    all.retain { each => !each.is_empty() }
+    "\"configOptions\":[${std.text.join(all, ",")}]"
+}
+
+/// How it does `what`: "" for just so, and `900` of `later:900`; none where it does not.
+fn Shot.does(s: Shot, what: str) -> Option<str> {
+    for each in s.settings.how { if each == what { return .Some("") } else if each.starts_with("$what:") { return .Some(each[what.len() + 1..].clone()) } }
+    .None
+}
+
+/// chord asks for a change.
+fn Shot.changes(mut s: Shot, id: u64, method: str, p: std.json.DocNode) {
+    let key = match method { "session/set_mode" => "mode", "session/set_model" => "model", _ => text_at(p, "configId") }
+    let value = text_at(p, match method { "session/set_mode" => "modeId", "session/set_model" => "modelId", _ => "value" })
+    if s.does("dies").is_some() { return s.dies() }
+    let at = s.h.ms + (std.num.parse_u64(s.does("later") ?? "0") ?? 0)
+    s.settings.asked.push(Change { id, method: method.clone(), key: move key, value: move value, at })
+}
+
+/// Answers the first change whose time has come; false when none has.
+fn Shot.answers_change(mut s: Shot) -> bool {
+    let next: Option<Change> = .None
+    for i in 0..s.settings.asked.len() { if s.settings.asked[i].at <= s.h.ms {
+        next = .Some(s.settings.asked.remove(i) catch { NotFound { .. } => return false })
+        break
+    } }
+    let .Some(c) = next else { return false }
+    let head = "{\"jsonrpc\":\"2.0\",\"id\":${c.id}"
+    if s.does("refuse").is_some() { s.h.agent(["$head,\"error\":{\"code\":-32602,\"message\":\"No ${c.value} today.\"}}"]); return true }
+    if s.does("details").is_some() { s.h.agent(["$head,\"error\":{\"code\":-32603,\"message\":\"Internal error\",\"data\":{\"details\":\"  ${c.value} is not for this account.  \"}}}"]); return true }
+    if s.does("stays").is_none() { s.set(c.key, c.value) }
+    let result = "{${s.offers()}}"
+    if c.method == "session/set_mode" {
+        result = if s.does("null").is_some() { "null" } else { "{}" }
+        if s.does("quiet").is_none() && s.does("null").is_none() { s.reports_old() }
+    } else if c.method == "session/set_model" || s.does("empty").is_some() { result = "{}" } else if s.does("says").is_some() { s.pushes() }
+    s.h.agent(["$head,\"result\":$result}"])
+    true
+}
+
+priv fn Shot.set(mut s: Shot, key: str, value: str) {
+    s.puts(key, value)
+    // Sonnet has not the last two.
+    if s.settings.now.lookup("model") == .Some("sonnet") && (s.settings.now.lookup("effort") ?? "") is "xhigh" | "max" { s.puts("effort", "high") }
+}
+
+fn Shot.pushes(mut s: Shot) {
+    let offers = s.offers()
+    s.h.tells("{\"sessionUpdate\":\"config_option_update\",${if offers.starts_with("\"config") { offers } else { "\"configOptions\":[]" }}}")
+}
+
+priv fn Shot.reports_old(mut s: Shot) {
+    let mode = s.settings.now.lookup("mode") ?? ""
+    s.h.tells("{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"$mode\"}")
+}
+
+priv fn Shot.dies(mut s: Shot) {
+    s.words = []
+    s.turn = .None
+    let _ = s.h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+}
+
+/// A word of the prompt that this agent has for itself; false for any other.
+fn Shot.sets(mut s: Shot, what: str, rest: str) -> bool {
+    if s.settings.offer.is_empty() { return false }
+    match what {
+        "mode" | "model" | "effort" => { s.puts(what, rest); s.pushes() },
+        "set" => {
+            let at = rest.find("=") ?? 0
+            s.puts(rest[..at].clone(), rest[at + 1..].clone())
+            s.pushes()
+        },
+        "offer" => {
+            s.settings.offer = rest.clone()
+            s.pushes()
+        },
+        "old" => {
+            s.puts("mode", rest)
+            s.reports_old()
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// As told by a prompt: nothing else follows from it.
+priv fn Shot.puts(mut s: Shot, key: str, value: str) { s.settings.now.insert(key.clone(), value.clone()) }
+
+test "shots: /effort with a value and /fast do what they are for, and say so in words" {
+    provide { std.sys.Host } { assert told_of(differing("commands", { name => !name.starts_with("cmd") && !name.starts_with("chain") })?) == "" }
+}
+
+test "shots: a command goes in any state of the window, and its note comes when its turn does" {
+    provide { std.sys.Host } { assert told_of(differing("commands", { name => name.starts_with("cmd") || name.starts_with("chain") })?) == "" }
+}
+
+test "shots: shift+tab goes on through the modes, and the status line tells of them" {
+    provide { std.sys.Host } { assert told_of(differing("mode", { name => !name.starts_with("modekey") })?) == "" }
+}
+
+test "shots: the key that goes to the next mode is the file's" {
+    provide { std.sys.Host } { assert told_of(differing("mode", { name => name.starts_with("modekey") })?) == "" }
+}
+
+/// The first letters of the shots of each of the tests below, which go side by side.
+priv const FIRST: [str; 6] = ["pmodel pwide", "pmany", "peffort pconfig", "pg pu po pp pn", "pf pr ps pb", ""]
+
+priv fn is_among(name: str, part: u64) -> bool {
+    let last = FIRST.len() - 1
+    let at = last
+    for i in 0..last { if at == last && FIRST[i].split(" ").any({ each => name.starts_with(each) }) { at = i } }
+    at == part
+}
+
+test "shots: the models are listed and moved through at every size" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 0) })?) == "" }
+}
+
+test "shots: more choices than there is room for, and wide ones, are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 1) })?) == "" }
+}
+
+test "shots: the efforts and the other settings are listed at every size" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 2) })?) == "" }
+}
+
+test "shots: a picker of what little an agent offers is as saved, and what is picked is asked for" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 3) })?) == "" }
+}
+
+test "shots: a choice refused, one with an effort, and another size are" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 4) })?) == "" }
+}
+
+test "shots: a picker keeps its keys to itself, and gives way and comes back" {
+    provide { std.sys.Host } { assert told_of(differing("picker", { name => is_among(name, 5) })?) == "" }
+}

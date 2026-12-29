@@ -1,0 +1,17 @@
+/// A terminal as a killed window leaves it, and what the keeper does then. It starts nothing and signals itself alone.
+namespace ending
+
+/// Some of what a window has on, and the last it drew.
+const WINDOW: str = "\u{1b}[?1049h\u{1b}[?2004h\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h the last of the window"
+
+/// With a word behind its name it draws until the terminal takes no more.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } { provide { std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.TtySys, chord.host.Tty.Live, chord.host.Kernel.Live, chord.host.Ending.Live } {
+    let modes = chord.host.Termios {}
+    if (try chord.host.Tty.get(0, mut modes)).is_err() || (try chord.host.Tty.set(0, 0, modes.raw())).is_err() { return 2 }
+    if (try chord.host.Kernel.write(1, std.bytes.of_str(WINDOW))).is_err() { return 3 }
+    if !std.os.args().is_empty() { for _ in 0..10_000 { if (try chord.host.Kernel.takes(1, 0)) != .Ok(true) || (try chord.host.Kernel.write(1, b"0123456789abcdef")).is_err() { break } } }
+    chord.host.Ending.recover(modes)
+    chord.host.Ending.drain()
+    chord.host.Ending.die(9)
+    4
+} } }

@@ -1,0 +1,38 @@
+# what chord draws; the first mark of the working line is the lit one
+   row 13
+   row 14
+   row 15
+   row 16
+   row 17
+   row 18
+   row 19
+   row 20
+   row 21
+   row 22
+   row 23
+   row 24
+   row 25
+   row 26
+ ── ↓ 14 lines below · end to jump to the bottom ──────────────────────────────
+
+ ››› Working… (9s · esc to interrupt)
+ › markdown
+ › markdown
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts    Fake Large with a 1M context window
+--- styles
+14:1-79 - - dim
+16:1-2 #d2ffe4
+16:2-4 #0a7470
+16:5-13 #47e7a5
+16:14-37 - - dim
+17:1-11 - - dim
+18:1-11 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

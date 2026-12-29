@@ -1,0 +1,71 @@
+namespace chord.ui
+
+/// A mention is text. Even a launch under the same name must see none of it.
+priv fn Hand.only_front(mut h: Hand, front: u64, text: str) {
+    let prompts = [(n, line.clone()) for (n, line) in h.sent_to if line.contains("session/prompt") || line.contains("_session/steering")]
+    assert prompts.len() == 1
+    assert prompts[0].0 == front && prompts[0].1.contains("session/prompt") && prompts[0].1.contains(chord.json.encoded(text))
+    h.sent_to.clear()
+}
+
+test "mentions: a name is text for the writer's agent through clear, close and a new launch under that name" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for way in ["clear", "close", "reuse"] {
+        let h = crew(["ann", "ann 2", "bob"], if rng.below(2) == 0 { 80 } else { 120 }, 24)?
+        let _ = h.w.app.fork_beside(chord.app.MAIN, "twig", "f", h.now())?
+        h.w.settle(h.now())
+        h.reads("ask @@")
+        assert h.w.files.found == ["ann", "ann 2", "bob"]
+        h.reads(DOWN)
+        let before = rng.below(2) == 1
+        let pick = if rng.below(2) == 0 { "\r" } else { "\t" }
+        if before { h.reads(pick); assert h.draft() == "ask @@\"ann 2\" " }
+        if way == "clear" { h.w.app.clear(3, h.now()) } else { h.w.app.close_beside(3, h.now()) }
+        h.w.settle(h.now())
+        h.frame()
+        if way == "clear" { h.opens_next("fresh") }
+        if !before && way != "clear" { assert h.w.files.found == ["ann", "bob"] }
+        if way == "reuse" {
+            let again = h.w.app.open_beside("codex", "ann 2", "another", .None, h.now())?
+            assert again != 3
+            h.w.settle(h.now())
+            h.frame()
+            h.opens_next("fresh")
+        }
+        let _ = h.hears([.Gone { proc: 3, exit: .Code { code: 0 }, words: .{} }])
+        h.goes_to(4)
+        h.reads("tell @@")
+        assert h.w.files.found == ["main"]
+        h.reads(pick)
+        h.reads("mine$seed\r")
+        h.only_front(4, "tell @@main mine$seed")
+        h.goes_to(1)
+        if !before {
+            assert h.draft() == "ask @@"
+            let names: Vec<str> = if way == "reuse" { ["ann", "bob", "ann 2"] } else if way == "clear" { ["ann", "ann 2", "bob"] } else { ["ann", "bob"] }
+            assert h.w.files.found == names && h.w.files.lit == 0
+            h.reads(DOWN)
+            if way == "reuse" { h.reads(DOWN) }
+            h.reads(pick)
+        }
+        let word = if !before && way == "close" { "bob" } else { "\"ann 2\"" }
+        assert h.draft() == "ask @@$word "
+        h.reads("here$seed\r")
+        h.only_front(1, "ask @@$word here$seed")
+    }
+}
+
+test "mentions: a closed child stays with its draft but is no longer a completion" {
+    let h = called(["ann", "bob"])?
+    h.goes_to(2)
+    h.reads("kept")
+    h.goes_to(1)
+    h.reads("ask @@an")
+    assert h.w.files.found == ["ann"]
+    let _ = h.calls_tool(.CloseAgent { to: "ann" })
+    assert h.w.files.found.is_empty() && h.shows("No matching agents")
+    h.reads("\r")
+    h.only_front(1, "ask @@an")
+    h.goes_to(2)
+    assert h.draft() == "kept"
+}

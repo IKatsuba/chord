@@ -1,0 +1,451 @@
+/// The program that has the terminal, started here in the test's own group: none reads or writes, and each ends by itself.
+namespace chord.host
+
+/// A shell at work in a folder of the test's own, which is its home too.
+priv fn sh_in(home: str, script: str) -> Program needs { std.sys.Fs } { Program { argv: ["sh", "-c", script.clone()], env: ["PATH=${links()}", "HOME=$home"], cwd: home.clone() } }
+
+/// Not there to be started.
+priv fn nowhere(home: str) -> Program { Program { argv: ["/nowhere/sh"], env: ["PATH=/bin"], cwd: home.clone() } }
+
+priv struct Back { code: Option<i32> = .None, why: str = "", ms: u64 = 0 }
+
+/// What the programs 1 to `n` came to, and how long after `from`.
+priv fn returned(link: Link, n: u64, from: u64) -> Vec<Back> {
+    let all: Vec<Back> = []
+    for _ in 0..n { all.push(Back {}) }
+    let left = n
+    while left > 0 {
+        for told in link.next() {
+            if told is .Returned { proc, code, why } {
+                all[proc - 1] = Back { code, why: why.clone(), ms: (std.perf.now_ns() - from) / MS }
+                left -= 1
+            }
+        }
+        link.handled()
+    }
+    all
+}
+
+test "lent: it comes back with what a shell's $$? says, or why it did not start" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let all: Vec<Back> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            let scripts = ["exit 0", "exit 7", "nosuchprogram 2>/dev/null", "kill -TERM $$$$"]
+            for i in 0..scripts.len() { link.ask(.Lend { proc: i + 1, program: sh_in(home, scripts[i]) }) }
+            link.ask(.Lend { proc: 5, program: nowhere(home) })
+            all = returned(link, 5, 0)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert all_gone()
+        assert all.map({ each => each.code ?? -1 }) == [0, 7, 127, 143, -1]
+        assert all[4].why == "No such file or directory" && all[0].why == ""
+        assert Faults.account().open.is_empty()
+    }
+}
+
+/// Whether a child of ours that still runs is in our own group, as the kernel has it: a wait for 0 is for those alone.
+priv fn has_one_in_group() -> bool needs { std.sys.ProcSys } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    (try std.sys.ProcSys.wait(0, mut status, std.sys.WNOHANG)).ok() == .Some(0)
+}
+
+test "lent: it is in chord's own group, and an agent is read and a command run beside it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let order = ""
+        let code: Option<i32> = .None
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Start { proc: 2, program: sh_in(home, "echo here; sleep 0.4; echo said") })
+            assert told(link, .Lines { proc: 2, lines: ["here"] })
+            // The agent runs, but in a group of its own.
+            assert !has_one_in_group()
+            link.ask(.Lend { proc: 1, program: sh_in(home, "sleep 1") })
+            link.ask(.Run { proc: 3, program: sh_in(home, "true") })
+            while code.is_none() {
+                for told in link.next() {
+                    match told {
+                        .Lines { .. } => { order.push("agent "); assert has_one_in_group() },
+                        .Ran { .. } => order.push("command "),
+                        .Returned { code: c, .. } => { order.push("editor"); code = .Some(c ?? -1) },
+                        _ => {},
+                    }
+                }
+                link.handled()
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert order == "command agent editor" && code == .Some(0)
+    }
+}
+
+/// chord leaves by `signal` while the program runs for two seconds more, longer than all is given else. What the thread did and when,
+/// when the agent was over and when the program.
+priv fn left_beside(home: str, signal: i32, is_stuck: bool) -> (Vec<str>, Vec<u64>, u64, u64) needs { Kernel, Ending, Endings, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let link = Link.open()
+    let (from, agent, program): (u64, u64, u64) = (0, 0, 0)
+    scope {
+        let t = fork { serve(link, -1, SHORT) }
+        assert first(link) == .Up
+        link.ask(.Terminal { modes: Termios { iflag: 7 } })
+        link.ask(.Start { proc: 2, program: sh_in(home, "cat") })
+        link.ask(.Lend { proc: 1, program: sh_in(home, "sleep 2.3") })
+        std.sys.Clock.sleep(std.time.millis(300))
+        from = std.perf.now_ns()
+        signalled(link, signal)
+        assert told(link, .Leaving)
+        // A second one changes nothing, and nothing starts any more.
+        signalled(link, 1)
+        link.ask(.Lend { proc: 3, program: sh_in(home, "true") })
+        link.ask(.Leave { why: .Quit })
+        let is_done = false
+        while !is_done {
+            for each in link.next() {
+                match each {
+                    .Gone { .. } => agent = (std.perf.now_ns() - from) / MS + 1,
+                    .Returned { proc: 1, .. } => program = (std.perf.now_ns() - from) / MS,
+                    .Returned { code, why, .. } => { assert code.is_none() && why == "chord is leaving" },
+                    .Done => { assert agent != 0 && program != 0; is_done = true },
+                    _ => {},
+                }
+            }
+            link.handled()
+        }
+        if !is_stuck { link.ask(.Flushed { has_failed: false }) }
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    let (did, ms) = acts(from)
+    (move did, move ms, agent, program)
+}
+
+test "lent: chord that is to leave stops its agents at once and waits for the program, however long that takes" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let (did, ms, agent, program) = left_beside(home, 15, false)
+        assert did == ["die 15", "exit 143"]
+        assert agent < 1000 && program >= 1900 && ms[0] >= program && ms[0] < program + 500
+        assert all_gone()
+    }
+}
+
+/// Ctrl+C in an editor that waits (CHD-778): `signals` come while the program runs, one each 100 ms, and `after` once main has the terminal
+/// again. What the program came to, whether the agent went on, and what the thread did at the end.
+priv fn interrupted(home: str, script: str, signals: [i32], after: i32) -> (Option<i32>, bool, Vec<str>) needs { Kernel, Ending, Endings, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let before = Endings.acts().len()
+    let link = Link.open()
+    let code: Option<i32> = .None
+    let is_on = false
+    scope {
+        let t = fork { serve(link, -1, SHORT) }
+        assert first(link) == .Up
+        link.ask(.Start { proc: 2, program: sh_in(home, "cat") })
+        // Main says it before the terminal is given back, and before anything runs there.
+        link.lends()
+        signalled(link, 2)
+        std.sys.Clock.sleep(std.time.millis(50))
+        link.ask(.Lend { proc: 1, program: sh_in(home, script) })
+        for signal in signals {
+            std.sys.Clock.sleep(std.time.millis(100))
+            signalled(link, signal)
+        }
+        code = returned(link, 1, 0)[0].code
+        // The program is over, and the terminal not chord's yet.
+        signalled(link, 2)
+        link.ask(.Write { proc: 2, line: "still\n" })
+        is_on = told(link, .Lines { proc: 2, lines: ["still"] })
+        signalled(link, 2)
+        link.retakes()
+        std.sys.Clock.sleep(std.time.millis(100))
+        if after != 0 {
+            signalled(link, after)
+            assert told(link, .Leaving)
+        }
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    let (did, _) = acts(0)
+    (code, is_on, did[before..].to_vec())
+}
+
+test "lent: a SIGINT ends nothing until main has the terminal again, and from then on it does" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        assert interrupted(home, "sleep 0.4; exit 3", [2, 2], 0) == (.Some(3), true, ["exit 0"])
+        assert interrupted(home, "sleep 0.2", [2], 2) == (.Some(0), true, ["die 2", "exit 130"])
+        assert all_gone()
+    }
+}
+
+test "lent: main hears when each SIGINT came while the program had the terminal, and of none after" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let sent: Vec<u64> = []
+        let heard: Vec<u64> = []
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "sleep 0.5") })
+            for _ in 0..2 {
+                std.sys.Clock.sleep(std.time.millis(150))
+                sent.push(std.sys.Clock.now() / MS)
+                signalled(link, 2)
+            }
+            let is_back = false
+            while !is_back {
+                for told in link.next() {
+                    if told is .Interrupted { at } { heard.push(at) }
+                    if told is .Returned { .. } { is_back = true }
+                }
+                link.handled()
+            }
+            link.retakes()
+            std.sys.Clock.sleep(std.time.millis(50))
+            signalled(link, 2)
+            let last = link.next()
+            link.handled()
+            assert last.any({ told => told is .Leaving }) && !last.any({ told => told is .Interrupted { .. } })
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert heard.len() == 2
+        assert heard[0] >= sent[0] && heard[0] < sent[1] && heard[1] >= sent[1] && heard[1] < sent[1] + 150
+    }
+}
+
+/// A SIGINT comes just as a program is found to be over.
+priv layer Late: Kernel needs { Kernel, Endings } {
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        let is_over = Kernel.reap(pid, mut status)?
+        if is_over { Endings.raise(2) }
+        is_over
+    }
+    ..
+}
+
+test "lent: main hears of a SIGINT that came as the program ended together with its end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, Late, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let told: Vec<str> = []
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "exit 0") })
+            while told.is_empty() {
+                for each in link.next() {
+                    if each is .Interrupted { .. } { told.push("interrupted") }
+                    if each is .Returned { .. } { told.push("returned") }
+                }
+                link.handled()
+            }
+            link.retakes()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert told.contains("interrupted") && told.contains("returned")
+    }
+}
+
+/// The same for signals after which chord does not go on.
+priv fn ended_beside(home: str, signals: [i32]) -> Vec<str> needs { Kernel, Ending, Endings, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } {
+    let before = Endings.acts().len()
+    let link = Link.open()
+    scope {
+        let t = fork { serve(link, -1, SHORT) }
+        assert first(link) == .Up
+        link.ask(.Lend { proc: 1, program: sh_in(home, "sleep 0.5") })
+        for signal in signals {
+            std.sys.Clock.sleep(std.time.millis(50))
+            signalled(link, signal)
+        }
+        assert told(link, .Leaving)
+        over(link)
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    let (did, _) = acts(0)
+    did[before..].to_vec()
+}
+
+test "lent: a SIGINT is not the first signal, and TERM and HUP decide as ever, before it or after" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        assert ended_beside(home, [2, 15]) == ["die 15", "exit 143"]
+        assert ended_beside(home, [15, 2]) == ["die 15", "exit 143"]
+        assert ended_beside(home, [2, 1, 2]) == ["die 1", "exit 129"]
+        assert all_gone()
+    }
+}
+
+test "lent: the program hears SIGINT, also where chord was started with it ignored, and its children too" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let codes: Vec<i32> = []
+        // SIG_IGN, as `nohup` and a script's `&` leave it.
+        let was = std.sys.ProcSys.signal(std.os.SIGINT, 1)
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "kill -INT $$$$; exit 7") })
+            link.ask(.Lend { proc: 2, program: sh_in(home, "sh -c 'kill -INT $$$$; exit 7'; exit $$?") })
+            codes = returned(link, 2, 0).map({ each => each.code ?? -1 })
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        let _ = std.sys.ProcSys.signal(std.os.SIGINT, was)
+        Link.close(move link)
+        assert codes == [130, 130]
+    }
+}
+
+test "lent: a main that is stuck has its whole time from the program's end on" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let (did, ms, _, program) = left_beside(home, 15, true)
+        assert did == ["put back 7", "die 15", "exit 143"]
+        assert ms[0] >= program + 1400 && ms[0] < program + 1900
+    }
+}
+
+test "lent: one that was over before chord leaves, or never started, leaves the time as it is" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let from: u64 = 0
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "true") })
+            link.ask(.Lend { proc: 2, program: nowhere(home) })
+            let _ = returned(link, 2, 0)
+            std.sys.Clock.sleep(std.time.millis(300))
+            from = std.perf.now_ns()
+            signalled(link, 15)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        assert did == ["die 15", "exit 143"] && ms[0] >= 1450 && ms[0] < 1800
+    }
+}
+
+test "lent: one that is no child of chord's any more gives the terminal back too" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        Faults.break_calls(["lost"])
+        let link = Link.open()
+        let all: Vec<Back> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "true") })
+            all = returned(link, 1, 0)
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert all[0].code.is_none() && all[0].why == "No child processes"
+    }
+}
+
+test "lent: while it cannot be told whether it is over it has the terminal, and chord does not end" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        // What tells of exits breaks too, and all the times chord has else go by.
+        Faults.break_calls(["ended", "reap"])
+        let link = Link.open()
+        let (from, failed): (u64, u64) = (0, 0)
+        let all: Vec<Back> = []
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            from = std.perf.now_ns()
+            link.ask(.Lend { proc: 1, program: sh_in(home, "sleep 0.3; exit 5") })
+            std.sys.Clock.sleep(std.time.millis(100))
+            signalled(link, 15)
+            std.sys.Clock.sleep(std.time.millis(2200))
+            failed = Faults.account().count("reap")
+            Faults.break_calls([])
+            all = returned(link, 1, from)
+            link.ask(.Leave { why: .Quit })
+            until_done(link)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        let account = Faults.account()
+        assert failed > 2 && all[0].code == .Some(5) && all[0].ms >= 2300
+        assert did == ["die 15", "exit 143"] && ms[0] >= all[0].ms
+        assert account.reaped == account.pids && account.pids.len() == 1 && account.late_kills == 0
+    }
+}
+
+test "lent: a terminal that goes away under a program that stays leaves chord there until it ends" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        // A test cannot lose its terminal: the program is signalled by itself, as the kernel does it with the whole group.
+        let link = Link.open()
+        let (from, program): (u64, u64) = (0, 0)
+        scope {
+            let t = fork { serve(link, -1, SHORT) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(home, "trap '' HUP; (sleep 0.5; kill -HUP $$$$) & sleep 1; sleep 1.2; exit 5") })
+            std.sys.Clock.sleep(std.time.millis(300))
+            from = std.perf.now_ns()
+            signalled(link, 1)
+            let all = returned(link, 1, from)
+            program = all[0].ms
+            assert all[0].code == .Some(5)
+            link.ask(.Leave { why: .Loss })
+            until_done(link)
+            link.ask(.Flushed { has_failed: false })
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let (did, ms) = acts(from)
+        assert did == ["die 1", "exit 129"] && program >= 1800 && ms[0] >= program && ms[0] < program + 500
+    }
+}

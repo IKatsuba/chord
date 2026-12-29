@@ -1,0 +1,148 @@
+// The tools that end an agent of main's or give it another session: what each is answered and when, and what becomes of what was on its way there.
+// docs/design/CHD-694.md, section B2.
+namespace chord.app
+
+priv fn closes(whom: str) -> chord.serving.Call { .CloseAgent { to: whom.clone() } }
+priv fn clears(whom: str) -> chord.serving.Call { .ClearAgent { to: whom.clone() } }
+priv fn sends(whom: str, text: str) -> chord.serving.Call { .SendMessage { to: .Some(whom.clone()), text: text.clone() } }
+
+priv fn App.ends(mut a: App, proc: u64, call: u64) { a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"stopReason\":\"end_turn\"}}"] }, AT) }
+
+priv const NO_WAY: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"No way in.\"}}"
+priv const FRESH: str = " has a fresh session; it knows nothing of earlier turns."
+
+/// Main with a record, and ann, whose first turn still runs or is over.
+priv fn one_beside(works: bool = true, takes: bool = false) -> App {
+    let a = caller()
+    a.goes(MAIN, "go")
+    a.ends(1, 2)
+    let _ = a.calls(1, opens_agent("codex"))
+    let _ = a.says(2, [if takes { STEERED } else { OVER_HTTP }, choosing("a")])
+    if !works { a.ends(2, 2) }
+    a.due(at(9000))
+    let _ = a.told()
+    a.records.clear()
+    a
+}
+
+priv fn App.crowd(a: App) -> str { std.text.join([each.name.clone() for each in a.teller.roster.agents], " ") }
+
+/// What main's record was given, the kind of each line.
+priv fn App.kept_kinds(a: App) -> str {
+    let all: Vec<str> = []
+    for each in a.records { if each is .Append { session: 1, text } { for line in text.lines() { for kind in ["closed", "served"] { if line.contains("\"type\":\"$kind\"") { all.push(kind.clone()) } } } } }
+    std.text.join(all, " ")
+}
+
+test "closes: an agent of main's own goes at once, by its name or its id, whatever it does, and main is told no more than the answer" {
+    for state in ["works", "rests", "starts", "failed", "clears"] {
+        for by_id in [true, false] {
+            let a = if state == "starts" || state == "failed" { caller() } else { one_beside(state == "works") }
+            if state == "starts" || state == "failed" { let _ = a.calls(1, opens_agent("codex")) }
+            if state == "failed" {
+                let _ = a.says(2, [OVER_HTTP, NO_WAY])
+                a.went(2)
+            }
+            if state == "clears" { a.clear(a.teller.roster.agents[1].key, AT) }
+            let id = a.id_at(1)
+            let _ = a.told()
+            // That one did not start it hears, and before this.
+            let heard = a.messages(0)
+            assert heard.is_empty() == (state != "failed")
+            assert a.calls(3, closes(if by_id { id } else { "ann" })) == "3 {\"closed\":\"ann\"}"
+            assert a.crowd() == "fake" && a.messages(0) == heard && a.is_front_main()
+            assert a.told().contains("session/cancel") == (state == "works")
+            for whom in ["ann", id] {
+                assert a.calls(4, closes(whom)) == "4 {\"error\":\"ann is closed; open_agent starts another\"}"
+                assert a.calls(5, clears(whom)) == "5 {\"error\":\"ann is closed; open_agent starts another\"}"
+            }
+        }
+    }
+}
+
+priv fn App.is_front_main(a: App) -> bool { a.front() == MAIN }
+
+test "closes: main's record says who was closed before what the call was answered, and that one of the same name is another" {
+    let a = one_beside()
+    let _ = a.calls(3, closes("ann"))
+    assert a.kept_kinds() == "closed served"
+    let old = a.teller.roster.closed[0].id.clone()
+    let _ = a.calls(4, opens_agent("codex"))
+    assert a.id_at(1) != old && a.calls(5, closes(old)).contains("ann is closed") && a.crowd() == "fake ann"
+    assert a.calls(6, closes("ann")) == "6 {\"closed\":\"ann\"}" && a.crowd() == "fake"
+}
+
+test "closes: nobody closes or clears what is not main's own" {
+    let a = one_beside()
+    let _ = a.fork_beside(MAIN, "twig", "f", AT)?
+    for whom in ["twig", "f", "main", "bob"] {
+        assert a.calls(3, closes(whom)) == "3 {\"error\":\"No agent $whom is open in this session; list_sessions names them\"}"
+        assert a.calls(4, clears(whom)) == "4 {\"error\":\"No agent $whom is open in this session; list_sessions names them\"}"
+    }
+    for whom in ["ann", "main", "bob"] {
+        a.heard(.Called { ask: 5, launch: 2, role: .Child, call: closes(whom), input: "{}" }, AT)
+        assert a.served_now() == "5 {\"error\":\"No task $whom of yours; spawn_task's answer names them\"}"
+    }
+    assert a.crowd() == "fake ann twig"
+}
+
+test "clears: it is answered once the new session is there, with what was lost on the way to the old one, and has the same id and name" {
+    for (sent, takes, dropped) in [(0u64, false, ""), (1, false, "1 queued message from main was not delivered."), (3, false, "3 queued messages from main were not delivered."), (2, true, "1 queued message from main was not delivered.")] {
+        let a = one_beside(true, takes)
+        let id = a.id_at(1)
+        // Into a turn the first is out, and the second waits behind it.
+        for i in 0..sent { let _ = a.calls(3 + i, sends("ann", "one")) }
+        assert a.calls(9, clears("ann")).is_empty() && a.is_clearing(a.teller.roster.agents[1].key)
+        assert a.calls(10, clears("ann")) == "10 {\"error\":\"Could not clear ann: it is being cleared already\"}"
+        // What comes meanwhile goes to the new session, and is none of those.
+        assert a.calls(11, sends("ann", "new")).contains("queued")
+        a.records.clear()
+        let _ = a.up(3, "b")
+        assert a.served_now() == "9 {\"cleared\":\"ann\",\"id\":\"$id\"${if dropped.is_empty() { "" } else { ",\"dropped\":\"$dropped\"" }}}"
+        assert a.id_at(1) == id && a.messages(a.place(a.teller.roster.agents[1].key)) == "main: new" && a.kept_kinds() == "served" && a.pending.is_empty()
+    }
+}
+
+test "clears: one that starts loses its first prompt too, one that did not start is started again, and one that does not come back says why" {
+    let a = caller()
+    let _ = a.calls(1, opens_agent("codex"))
+    let _ = a.calls(2, sends("ann", "two"))
+    assert a.calls(3, clears("ann")).is_empty()
+    assert a.calls(4, sends("ann", "three")).contains("queued")
+    let _ = a.says(3, [OVER_HTTP, NO_WAY])
+    a.went(3)
+    assert a.served_now() == "3 {\"error\":\"Could not clear ann: it refused session/new: No way in.. 3 queued messages from main were not delivered.\"}"
+    assert a.calls(5, clears("ann")).is_empty()
+    let _ = a.up(4, "b")
+    assert a.served_now() == "5 {\"cleared\":\"ann\",\"id\":\"${a.id_at(1)}\"}"
+}
+
+test "clears: one closed meanwhile was not cleared, whoever closed it, and a session that main has since hears nothing" {
+    let a = one_beside()
+    let _ = a.calls(3, sends("ann", "one"))
+    let _ = a.calls(4, clears("ann"))
+    a.close_beside(a.teller.roster.agents[1].key, AT)
+    a.settle_calls(AT)
+    assert a.served_now() == "4 {\"error\":\"Could not clear ann: it was closed. 1 queued message from main was not delivered.\"}"
+    let b = one_beside()
+    let _ = b.calls(4, clears("ann"))
+    b.clear(MAIN, AT)
+    b.records.clear()
+    b.settle_calls(AT)
+    assert b.kept_kinds().is_empty() && b.pending.is_empty()
+}
+
+test "closes: in the quiet after its turn, what waits for an agent neither goes to it nor into its record" {
+    for keeps_row in [false, true] {
+        let a = one_beside()
+        a.leaves_rows = keeps_row
+        let _ = a.calls(3, sends("ann", "more"))
+        a.ends(2, 2)
+        let _ = a.told()
+        a.records.clear()
+        let number = a.sessions[1].number
+        assert a.calls(4, closes("ann")) == "4 {\"closed\":\"ann\"}"
+        assert !a.told().contains("session/prompt")
+        for each in a.records { if each is .Append { session, text } { assert session != number || !text.contains("\"type\":\"prompt\"") } }
+    }
+}

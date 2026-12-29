@@ -1,0 +1,608 @@
+/// The calls of chord's own tools, which the server's thread hands to main: what each does, and what it is answered. docs/design/CHD-694.md, B1 and B2.
+namespace chord.app
+
+/// What a call is told whose agent was let go before it was begun.
+const STALE: str = "Your session was cleared or closed; nothing more goes from it"
+
+/// What an agent beside main is told whose main takes no messages.
+priv const GONE: str = "The session that opened you has closed"
+
+/// A call that has no answer yet.
+/// `asked` ties what is said of a change of the settings to its row, from the box to its end.
+struct Pending { ask: u64, launch: u64, call: chord.serving.Call, input: str, awaits: Awaits, asked: Option<str> = .None }
+
+/// `Start` waits for the session that the agent of `key` starts, a fresh one where it was cleared, whatever becomes of that; `value` is the answer but for the effort. `lost` are those whose messages do not
+/// come to a cleared one. `Policy`, `Admission` and `Chosen` are of a run with a selection. `later` are those whose go with its new session if that does not start. A proposed team waits for the folders, the person's leave and its file.
+enum Awaits { Offer { runtime: str }, Start { key: u64, value: chord.serving.Value }, Fresh { key: u64, session: u64, id: str, name: str, lost: Vec<str>, later: Vec<str> }, Task { session: u64, id: str, name: str }, Limits { number: u64 }, Files { number: u64, path: Vec<str> }, Teams { number: u64, runs: Vec<chord.serving.TeamRun> }, Word { session: u64, plan: chord.settings.Planned }, Written { number: u64, plan: chord.settings.Planned }, Folders { number: u64, name: str, team: chord.teams.Team }, Leave { session: u64, plan: Proposed }, Kept { number: u64, plan: Proposed, shown: str }, Monitor, Policy { number: u64, file: chord.teams.Found }, Admission { number: u64, run: str, member: str, prompt: str }, Chosen { run: str, number: u64, value: chord.serving.Value } }
+
+/// What came of a call that was begun.
+/// `Held` stands among `pending` already.
+enum Begun { Done { value: chord.serving.Value }, Waits { awaits: Awaits }, Held }
+
+/// Carries out a call. What does so later goes through here as well, so nothing else asks whether its launch still stands.
+fn App.called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, now: chord.session.Now) {
+    let caller: Option<u64> = if a.callers.may_call(launch) { a.launched(launch) } else { .None }
+    let .Some(i) = caller else { return a.callers.out.push(.Served { ask, value: .Refused { why: STALE } }) }
+    if a.is_used_up() { return a.callers.out.push(.Served { ask, value: .Refused { why: NO_NUMBERS } }) }
+    let begun: Begun = match call {
+        .ListAgents { agent } => if agent is .Some(runtime) { a.read_agent(ask, launch, call, input, runtime, now) } else { .Done { value: .Agents { rows: a.all_agents() } } },
+        .GetBudgets { agents } => .Waits { awaits: .Limits { number: a.read_limits(agents, now) } },
+        .ListSessions => .Done { value: .Sessions { rows: a.all_sessions(i) } },
+        .ListTeams => .Waits { awaits: .Teams { number: a.look_at_teams(), runs: a.runs(i) } },
+        .OpenAgent { job } => a.open_called(i, job, now),
+        .RunTeam { .. } => .Waits { awaits: .Teams { number: a.look_at_teams(), runs: [] } },
+        .OpenMember { member, prompt } => a.member_called(i, member, prompt, now),
+        .ProposeTeam => return a.proposal_called(ask, launch, call, input, now),
+        .Settings { action, path } => if action is .Read { a.settings_called(path) } else { return a.change_called(ask, launch, call, input, path, now) },
+        .SendMessage { to, text } => return a.send_called(ask, launch, call, input, i, to, text, now),
+        .CloseAgent { to } => a.close_called(i, to, now),
+        .ClearAgent { to } => a.clear_called(i, to, now),
+        .SpawnTask { job } => a.spawn_called(i, job, now),
+        .Monitor { asked } => a.monitor_called(ask, launch, call, input, i, asked, now),
+        .StopMonitor { id } => a.stop_monitor_called(i, id, now),
+        .ListMonitors => .Done { value: .Monitors { rows: [chord.serving.MonitorRow { ran: now.ms.saturating_sub(each.started), monitor: each.clone() } for each in a.sessions[i].monitors()] } },
+    }
+    a.go_on(ask, launch, call, input, move begun, now)
+}
+
+priv fn App.go_on(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, move begun: Begun, now: chord.session.Now) {
+    match move begun {
+        .Done { value } => a.finish(ask, launch, call, input, move value, now),
+        .Waits { awaits } => {
+            a.pending.push(Pending { ask, launch, call: call.clone(), input: input.clone(), awaits: move awaits })
+            // A start that failed at once has nothing more to say.
+            a.settle_calls(now)
+        },
+        .Held => {},
+    }
+}
+
+/// Where the session is whose agent this launch is.
+fn App.launched(a: App, launch: u64) -> Option<u64> {
+    for i in 0..a.launches.len() { if a.launches[i] == launch { return .Some(i) } }
+    .None
+}
+
+fn App.finish(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, move value: chord.serving.Value, now: chord.session.Now, asked: Option<str> = .None) {
+    // The answer to a run with a selection is told as its receipt is.
+    let run: Option<str> = match value {
+        .Started { id, receipt: .Some(_), .. } => .Some(id.clone()),
+        .LaunchRefused { id, .. } => .Some(id.clone()),
+        _ => asked.clone(),
+    }
+    a.note_served(launch, call, input, value, now, run)
+    a.callers.out.push(.Served { ask, value: move value })
+}
+
+/// Where a run's own lines go, whatever becomes of the session: into the record it had when this was made, under the turn it was in then.
+struct Writer { session: u64, turn: str }
+
+/// One for the session at `i`, whose record is kept from now on. None where there is none: it is not open, or nothing is recorded.
+fn App.writer(mut a: App, i: u64, now: chord.session.Now) -> Option<Writer> {
+    if a.keeps_none.is_some() { return .None }
+    a.give(i, .Want { want: .Bind }, now)
+    .Some(Writer { session: a.sessions[i].number, turn: a.sessions[i].late_turn()? })
+}
+
+/// While the session is there it is told as of any call, also once its agent has gone; afterwards the line goes into its record alone.
+fn App.write(mut a: App, w: Writer, call: chord.transcript.Served, now: chord.session.Now) {
+    if a.at(w.session) is .Some(i) { if a.sessions[i].takes_prompts() { return a.give(i, .Want { want: .NoteServed { call: call.clone() } }, now) } }
+    a.records.push(.Append { session: w.session, text: chord.session.served_line(w.turn, call) })
+}
+
+/// Has the caller's transcript and record say what was served, while its launch still stands: a session cleared since gets none of the old calls.
+fn App.note_served(mut a: App, launch: u64, call: chord.serving.Call, input: str, value: chord.serving.Value, now: chord.session.Now, asked: Option<str> = .None, is_late: bool = false) {
+    let caller: Option<u64> = if a.callers.may_call(launch) { a.launched(launch) } else { .None }
+    let (answer, error): (str, Option<str>) = match value {
+        .Refused { why } => ("", .Some(why.clone())),
+        .LaunchRefused { why, .. } => (value.json(), .Some(why.clone())),
+        _ => (value.json(), .None),
+    }
+    let task: Option<str> = if call is .SpawnTask { .. } && value is .Started { id, .. } { .Some(id.clone()) } else { .None }
+    let served = chord.transcript.Served { tool: call.tool().wire(), input: input.clone(), answer: move answer, error: move error, task: move task, asked: asked.clone(), is_queued: is_late || value is .Delivered { is_queued: true, .. }, files: if value is .Settings { told } { .Some((told.user.clone(), told.project.clone())) } else { .None } }
+    let .Some(i) = caller else { return a.note_ended(launch, served, now) }
+    a.give(i, .Want { want: .NoteServed { call: served.clone() } }, now)
+    if a.task_of(a.sessions[i].number) is .Some(k) { a.tell_owner(k, .Served { call: move served }, now) }
+}
+
+/// Answers the calls whose wait is over.
+fn App.settle_calls(mut a: App, now: chord.session.Now) {
+    if a.pending.is_empty() { return }
+    let offered = std.mem.replace(mut a.offered, [])
+    let read = std.mem.replace(mut a.limits.done, [])
+    // An answer is noted in a session, which comes back here: each call is taken out first.
+    let done: Vec<(Pending, chord.serving.Value)> = []
+    let left: Vec<Pending> = []
+    for each in std.mem.replace(mut a.pending, []) {
+        if a.settled(each, offered, read) is .Some(value) { done.push((each.clone(), move value)) } else { left.push(each.clone()) }
+    }
+    a.pending = move left
+    for (its, value) in done { a.finish(its.ask, its.launch, its.call, its.input, value.clone(), now, its.asked) }
+}
+
+/// The files are read anew: what is told is what is in them now.
+priv fn App.settings_called(mut a: App, path: Vec<str>) -> Begun {
+    if chord.settings.no_read(path) is .Some(why) { return refused(why) }
+    .Waits { awaits: .Files { number: a.look(), path: path.clone() } }
+}
+
+/// Has the files read: the number that they come with.
+fn App.look(mut a: App) -> u64 {
+    let number = a.look_number()
+    a.records.push(.LookAtSettings { id: number, user: a.settings_file.clone(), project: chord.settings.project_file(a.shown_from().cwd) })
+    number
+}
+
+fn App.look_number(mut a: App) -> u64 {
+    a.looked = a.after(a.looked)
+    a.looked
+}
+
+/// Where the paths of files are shown from.
+fn App.shown_from(a: App) -> chord.settings.Place { if a.starts is .Some(starts) { starts.place() } else { chord.settings.Place { cwd: ".", home: .None, current: "." } } }
+
+/// The files are here that a call asked for.
+fn App.saw_settings(mut a: App, id: u64, sources: Vec<chord.settings.Source>, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        let of: u64 = match a.pending[i].awaits {
+            .Policy { number, .. } | .Admission { number, .. } => number,
+            _ => 0,
+        }
+        if of != id || of == 0 { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        let begun = match its.awaits.clone() {
+            .Policy { file, .. } => a.choose_by(its.launch, its.input, file, sources, now),
+            .Admission { run, member, prompt, .. } => a.admit_member(its.launch, run, member, prompt, sources, now),
+            _ => return,
+        }
+        return a.go_on(its.ask, its.launch, its.call, its.input, move begun, now)
+    }
+    for i in 0..a.pending.len() {
+        let .Files { number, path } = a.pending[i].awaits.clone() else { continue }
+        if number != id { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        if !(its.call is .Settings { action: .Read, .. }) { return a.plan_change(move its, path, sources, now) }
+        let told = chord.settings.told(sources, a.settings_file, a.shown_from(), path)
+        return a.finish(its.ask, its.launch, its.call, its.input, .Settings { told: move told }, now)
+    }
+}
+
+/// Has the team files read: the number that they come with.
+fn App.look_at_teams(mut a: App) -> u64 {
+    let number = a.look_number()
+    a.records.push(.LookAtTeams { id: number, user: a.settings_file.clone().map({ move file => chord.teams.folder_beside(file) }), project: chord.teams.project_folder(a.shown_from().cwd), runtimes: a.names() })
+    number
+}
+
+/// The teams are here that a call asked for.
+fn App.saw_teams(mut a: App, id: u64, found: Option<Vec<chord.teams.Found>>, unread: chord.teams.Unread, now: chord.session.Now) {
+    a.saw_folders(id, found, now)
+    a.saw_typed(id, found, unread, now)
+    for i in 0..a.pending.len() {
+        let .Teams { number, runs } = a.pending[i].awaits.clone() else { continue }
+        if number != id { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        // As in the Dart app the agent reads no more of a folder that cannot be read, and no row tells of the call.
+        let .Some(teams) = found else { return a.callers.out.push(.Served { ask: its.ask, value: .Refused { why: "Tool execution failed." } }) }
+        if its.call is .RunTeam { team, job, .. } {
+            let begun = if has_choices(its.input) { a.choose(its.launch, team, teams) } else { a.run_called(.Call { launch: its.launch }, team, job, teams, now) }
+            return a.go_on(its.ask, its.launch, its.call, its.input, move begun, now)
+        }
+        return a.finish(its.ask, its.launch, its.call, its.input, .Teams { found: teams.clone(), runs: move runs }, now)
+    }
+}
+
+/// The runs of the one that asks, open as it does, in the order of their leads. They are main's: a fork has none.
+fn App.runs(a: App, i: u64) -> Vec<chord.serving.TeamRun> {
+    let out: Vec<chord.serving.TeamRun> = []
+    if a.owners[i].key != a.teller.roster.main_key() { return out }
+    for each in a.teller.roster.agents {
+        let .Some(child) = each.child else { continue }
+        if child.is_lead() && !each.is_closed { out.push(chord.serving.TeamRun { team: child.team.clone() ?? "", name: each.name.clone(), id: child.id.clone() }) }
+    }
+    out
+}
+
+/// The agent took a call back, or its session with the server is over. As in the Dart app its row says so, and nobody is answered.
+fn App.withdrawn(mut a: App, ask: u64, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        if a.pending[i].ask != ask { continue }
+        if a.pending[i].call is .Settings { .. } | .ProposeTeam { return a.withdraw_own(i, now) }
+        let .Limits { number } = a.pending[i].awaits else { return }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        a.drop_limits(number)
+        return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: chord.serving.NO_LIMITS }, now)
+    }
+}
+
+/// The answer to a call that waited; none while it still does.
+priv fn App.settled(a: App, its: Pending, offered: [Offered], read: [(u64, chord.budgets.Budgets)]) -> Option<chord.serving.Value> {
+    match its.awaits {
+        .Limits { number } => {
+            for (of, budgets) in read { if of == number { return .Some(.Budgets { budgets: budgets.clone() }) } }
+            .None
+        },
+        // `saw_settings`, `saw_teams` and `own_saved` answer these.
+        .Files { .. } | .Teams { .. } | .Written { .. } | .Folders { .. } | .Kept { .. } | .Policy { .. } | .Admission { .. } => .None,
+        .Chosen { run, number, value } => a.chosen_answer(run, number, value),
+        // `monitor_told` does.
+        .Monitor => .None,
+        .Word { .. } | .Leave { .. } => if a.is_unasked(its) { .Some(unasked()) } else { .None },
+        .Offer { runtime } => {
+            for each in offered {
+                match each {
+                    .Read { runtime: of, offer } => if of == runtime { return .Some(.Agents { rows: [(runtime.clone(), if offer.is_empty() { .Broken { why: "it offers no models or modes" } } else { .Read { offer: offer.clone() } })] }) },
+                    .NotRead { runtime: of, why } => if of == runtime { return .Some(.Agents { rows: [(runtime.clone(), .Broken { why: why.clone() })] }) },
+                }
+            }
+            .None
+        },
+        .Start { key, value } => {
+            // Cleared while it starts, it is the start of its fresh session that is waited for.
+            if a.current(key) is .Some(i) { if !a.teller.roster.is_closed(key) && a.sessions[i].phase is .New | .Opening { return .None } }
+            let .Started { id, name, runtime, model, mode, team, .. } = value.clone() else { return .None }
+            if its.call is .RunTeam { .. } { if a.lost_run(its.launch, key, id) is .Some(why) { return .Some(.Refused { why }) } }
+            // Of the session that the agent has by now.
+            let effort: Option<str> = .None
+            let note: Option<str> = .None
+            if a.current(key) is .Some(i) {
+                if a.sessions[i].has_session() { if a.sessions[i].offer.efforts() is .Some(on) { effort = .Some(on.current.clone()) } }
+                note = a.sessions[i].effort_refused.clone()
+            }
+            .Some(.Started { id, name, runtime, model, effort: move effort, note: move note, mode, team })
+        },
+        .Task { session, id, name } => {
+            let .SpawnTask { job } = its.call else { return .None }
+            let effort: Option<str> = .None
+            let note: Option<str> = .None
+            if a.at(session) is .Some(i) {
+                if a.sessions[i].phase is .New | .Opening { return .None }
+                if a.sessions[i].has_session() { if a.sessions[i].offer.efforts() is .Some(on) { effort = .Some(on.current.clone()) } }
+                note = a.sessions[i].effort_refused.clone()
+            }
+            .Some(.Started { id: id.clone(), name: name.clone(), runtime: job.agent.clone(), model: job.model.clone(), effort: move effort, note: move note })
+        },
+        .Fresh { key, session, id, name, lost, later } => {
+            let failed: Option<str> = .Some("it was closed")
+            if a.current(key) is .Some(i) { if !a.teller.roster.is_closed(key) {
+                if a.sessions[i].number == session && a.sessions[i].phase is .New | .Opening { return .None }
+                failed = match a.sessions[i].phase {
+                    .Failed { why, .. } => .Some(why.clone()),
+                    // Main went meanwhile, and all with it.
+                    .Closing | .Closed => .Some("it was closed"),
+                    _ => .None,
+                }
+            } }
+            let .Some(why) = failed else { return .Some(.Cleared { name: name.clone(), id: id.clone(), dropped: chord.serving.dropped(lost) }) }
+            let all = lost.clone()
+            for each in later { all.push(each.clone()) }
+            .Some(.Refused { why: "Could not clear $name: $why${if chord.serving.dropped(all) is .Some(which) { ". $which" } else { "" }}" })
+        },
+    }
+}
+
+/// `monitor`: answered once it is known whether its shell started. The limit is over main and all beside it.
+priv fn App.monitor_called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, i: u64, asked: chord.monitors.Asked, now: chord.session.Now) -> Begun {
+    let held: u64 = 0
+    for each in a.teller.roster.agents { if !each.is_closed { if a.current(each.key) is .Some(at) { held += a.sessions[at].monitors_held() } } }
+    if asked.refusal(held) is .Some(why) { return refused(why) }
+    // One of a session that closes is refused before `give` is back.
+    a.pending.push(Pending { ask, launch, call: call.clone(), input: input.clone(), awaits: .Monitor })
+    a.give(i, .Want { want: .Monitor { asked: asked.clone(), mark: ask } }, now)
+    .Held
+}
+
+/// What became of the start that `ask` waits for.
+fn App.monitor_told(mut a: App, ask: u64, move value: chord.serving.Value, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        if a.pending[i].ask != ask { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        return a.finish(its.ask, its.launch, its.call, its.input, move value, now)
+    }
+}
+
+/// `stop_monitor`: one of its own.
+priv fn App.stop_monitor_called(mut a: App, i: u64, id: str, now: chord.session.Now) -> Begun { .Done { value: a.stop_own_monitor(i, id, now) } }
+
+/// Stops a monitor of the session at `i` as its agent does, which hears no more of it: what a call is answered with.
+fn App.stop_own_monitor(mut a: App, i: u64, id: str, now: chord.session.Now) -> chord.serving.Value {
+    if a.sessions[i].no_stop(id) is .Some(why) { return .Refused { why: move why } }
+    for each in a.sessions[i].monitors() {
+        if each.id != id { continue }
+        a.give(i, .Want { want: .StopMonitor { id: id.clone(), is_person: false } }, now)
+        return .Unwatched { id: id.clone(), description: each.description.clone(), events: each.events, ran: now.ms.saturating_sub(each.started) }
+    }
+    .Refused { why: chord.session.CLOSED }
+}
+
+/// The same for a session by its number.
+fn App.stop_watch_of(mut a: App, session: u64, id: str, now: chord.session.Now) -> chord.serving.Value { if a.at(session) is .Some(i) { a.stop_own_monitor(i, id, now) } else { .Refused { why: chord.session.CLOSED } } }
+
+/// Keeps what the open sessions of a runtime offer by now, which is asked for only here: of the last that says anything, main's before the others'.
+pub fn App.hear_offers(mut a: App, runtime: str) {
+    let places: Vec<u64> = []
+    for each in a.teller.roster.agents { if each.key != MAIN { if a.current(each.key) is .Some(i) { places.push(i) } } }
+    if a.current(MAIN) is .Some(i) { places.push(i) }
+    for i in places {
+        if a.sessions[i].spec.agent != runtime || !a.sessions[i].has_session() || a.sessions[i].offer.is_empty() { continue }
+        a.known.insert(runtime.clone(), a.sessions[i].offer.clone())
+    }
+}
+
+fn App.names(a: App) -> Vec<str> { if a.starts is .Some(starts) { starts.names() } else { [] } }
+
+priv fn App.all_agents(mut a: App) -> Vec<(str, chord.serving.Reading)> {
+    let rows: Vec<(str, chord.serving.Reading)> = []
+    for name in a.names() {
+        a.hear_offers(name)
+        rows.push((name.clone(), if a.known.get_cloned(name) is .Some(offer) { .Read { offer } } else { .Unread }))
+    }
+    rows
+}
+
+/// What one runtime offers. One that nothing is known of is started to be read, whoever asked for it before.
+priv fn App.read_agent(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, runtime: str, now: chord.session.Now) -> Begun {
+    if !a.names().contains(runtime) { return .Done { value: .NoRuntime { name: runtime.clone() } } }
+    a.hear_offers(runtime)
+    if a.known.get_cloned(runtime) is .Some(offer) { return .Done { value: .Agents { rows: [(runtime.clone(), .Read { offer })] } } }
+    // One that cannot start says so before read_offer is back, and whoever waits by then is answered: this call has to be among them.
+    a.pending.push(Pending { ask, launch, call: call.clone(), input: input.clone(), awaits: .Offer { runtime: runtime.clone() } })
+    let started = try a.read_offer(runtime, now)
+    if started is .Err(e) {
+        a.pending.retain { each => each.ask != ask }
+        return .Done { value: .Agents { rows: [(runtime.clone(), .Broken { why: a.not_opened(runtime, e) })] } }
+    }
+    .Held
+}
+
+/// Main's session with its agents, and each fork's as one of its own. `caller` is where the one that asks is.
+priv fn App.all_sessions(a: App, caller: u64) -> Vec<chord.serving.SessionRow> {
+    let rows: Vec<chord.serving.SessionRow> = []
+    let own: Vec<chord.serving.ChildRow> = []
+    let forks: Vec<chord.serving.SessionRow> = []
+    for each in a.teller.roster.agents {
+        if each.is_closed { continue }
+        let .Some(i) = a.current(each.key) else { continue }
+        let .Some(child) = each.child else { continue }
+        let model = a.model_at(i)
+        if model.is_none() { model = child.model.clone() }
+        if child.forked_from.is_some() { forks.push(a.session_row(i, move model, caller)) } else { own.push(chord.serving.ChildRow { id: child.id.clone(), name: each.name.clone(), runtime: child.runtime.clone(), model: move model }) }
+    }
+    if a.current(MAIN) is .Some(i) { rows.push(chord.serving.SessionRow { children: move own, ..a.session_row(i, a.model_at(i), caller) }) }
+    for each in forks { rows.push(each.clone()) }
+    rows
+}
+
+priv fn App.session_row(a: App, i: u64, move model: Option<str>, caller: u64) -> chord.serving.SessionRow {
+    chord.serving.SessionRow { id: if a.sessions[i].has_session() { .Some(a.sessions[i].id.clone()) } else { .None }, runtime: a.sessions[i].spec.agent.clone(), model: move model, is_callers: i == caller, children: [] }
+}
+
+/// The model by its id, where the session is there and says it.
+fn App.model_at(a: App, i: u64) -> Option<str> {
+    if !a.sessions[i].has_session() { return .None }
+    let models = a.sessions[i].offer.models()?
+    models.current.clone()
+}
+
+/// `open_agent` of the agent whose session is at `i`: main's, as a fork is refused before and no other has the tool.
+priv fn App.open_called(mut a: App, i: u64, job: chord.serving.Job, now: chord.session.Now) -> Begun {
+    let asked = job.name.clone() ?? ""
+    if chord.roster.name_fault(if chord.json.trimmed(asked).is_empty() { job.agent.clone() } else { chord.json.trimmed(asked) }) is .Some(bad) { return refused("An agent name $bad") }
+    if a.start_refusal(i, job.agent, job.model, "agent") is .Some(why) { return refused(why) }
+    if !a.teller.roster.has_room() { return refused(a.not_opened(job.agent, .Full)) }
+    let name = a.teller.roster.name_for(asked, job.agent) catch { chord.roster.BadName { why } => return refused("An agent name $why") }
+    let id = a.new_id()
+    let key = a.open_beside(job.agent, name, id, .None, now, .Some(job.clone())) catch { e => return refused(a.not_opened(job.agent, e)) }
+    a.opened_as(key, .Started { id, name, runtime: job.agent.clone(), model: job.model.clone(), effort: .None, note: .None }, job.effort.is_some())
+}
+
+/// An agent that the person opened by typing, and what it is called.
+pub struct Typed { pub key: u64, pub name: str, pub agent: str }
+
+/// Why none was.
+pub struct NotTyped { pub why: str }
+
+/// `/new [agent] --name <name>`, in the window or by a client: an agent of main's, which waits for its first words. `command` is what was typed.
+pub fn App.open_typed(mut a: App, args: str, command: str, now: chord.session.Now) -> Typed fails { NotTyped } {
+    let (agent, name) = match chord.roster.read_new(args) {
+        .New { agent, name } => (if agent.is_empty() { a.sessions[0].spec.agent.clone() } else { agent }, name),
+        .Fault { why } => fail NotTyped { why },
+    }
+    if chord.roster.name_fault(if name.is_empty() { agent } else { name }) is .Some(bad) { fail NotTyped { why: "An agent name $bad" } }
+    // A name that was not asked for is numbered instead.
+    if !name.is_empty() && a.teller.roster.has_name(name) { fail NotTyped { why: "The name $name is taken in this window" } }
+    if !a.sessions[0].takes_prompts() { fail NotTyped { why: "This session is closing; no agent can start from it" } }
+    a.hear_offers(agent)
+    let id = a.new_id()
+    let its = a.teller.roster.name_for(name, agent) catch { chord.roster.BadName { why } => fail NotTyped { why: "An agent name $why" } }
+    let key = a.open_beside(agent, its, id, .None, now) catch { e => fail NotTyped { why: a.not_opened(agent, e) } }
+    let _ = a.want(a.sessions[0].number, .NoteOpened { command: command.clone(), id, name: its.clone(), agent: agent.clone() }, now)
+    Typed { key, name: its, agent }
+}
+
+/// `close_agent`: an agent of the caller's own, main's or a lead's, closes at once, whatever it does. Nothing more is said of it.
+priv fn App.close_called(mut a: App, i: u64, whom: str, now: chord.session.Now) -> Begun {
+    if a.close_task_called(i, whom, now) is .Some(done) { return done }
+    if a.owners[i].key != MAIN && !a.leads(i) { return refused("No task $whom of yours; spawn_task's answer names them") }
+    let .Some((key, name)) = a.child_of(i, whom) else { return refused(a.no_child(i, whom)) }
+    // A run that is told of after its lead is closed counts as open again where the session is resumed.
+    a.falls(key, now)
+    if a.teller.roster.at(key) is .Some(at) { if a.teller.roster.agents[at].child is .Some(child) { a.give(i, .Want { want: .NoteClosed { id: child.id.clone() } }, now) } }
+    let by: str = if a.owners[i].name.is_empty() { "main" } else { a.owners[i].name.clone() }
+    if a.leaves_rows { a.shut_beside(key, by, now) } else { a.close_beside(key, now) }
+    .Done { value: .Closed { name } }
+}
+
+/// `clear_agent`: answered once the new session is there or did not come to be.
+priv fn App.clear_called(mut a: App, i: u64, whom: str, now: chord.session.Now) -> Begun {
+    let .Some((key, name)) = a.child_of(i, whom) else { return refused(a.no_child(i, whom)) }
+    let .Some(at) = a.current(key) else { return refused(a.no_child(i, whom)) }
+    if a.is_clearing(key) { return refused("Could not clear $name: it is being cleared already") }
+    let lost = a.waiting_from(at)
+    let id = if a.teller.roster.at(key) is .Some(n) { if a.teller.roster.agents[n].child is .Some(child) { child.id.clone() } else { "" } } else { "" }
+    a.cleared.push((key, a.sessions[at].number))
+    a.clear(key, now)
+    .Waits { awaits: .Fresh { key, session: a.session_at(key) ?? 0, id, name, lost: move lost, later: [] } }
+}
+
+/// Whether the session at `i` is that of an open lead.
+priv fn App.leads(a: App, i: u64) -> bool { if a.child_at(a.owners[i].key) is .Some((_, child)) { child.is_lead() } else { false } }
+
+/// The key and the name of the agent that the session at `i` calls by its id or its name: main one that it opened, a lead a member of its. No other has any.
+priv fn App.child_of(a: App, i: u64, whom: str) -> Option<(u64, str)> {
+    if a.owners[i].key != MAIN && !a.leads(i) { return .None }
+    let lead: Option<str> = if a.child_at(a.owners[i].key) is .Some((_, its)) { .Some(its.id.clone()) } else { .None }
+    for each in a.teller.roster.agents {
+        if each.child is .Some(child) { if (if lead.is_some() { child.lead == lead } else { child.is_mains() }) && !each.is_closed && (child.id == whom || each.name == whom) { return .Some((each.key, each.name.clone())) } }
+    }
+    .None
+}
+
+/// A message on its way into a turn: the call it came by, and what that was answered. `asked` ties what is said of it later to the same row.
+struct Sent { mark: u64, launch: u64, call: chord.serving.Call, input: str, value: chord.serving.Value, asked: str }
+
+priv fn App.send_called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, i: u64, to: Option<str>, text: str, now: chord.session.Now) {
+    let asked = a.new_uuid()
+    a.marked += 1
+    let mark = a.marked
+    a.whither = []
+    let value: chord.serving.Value = if to is .Some(whom) { if a.is_of_team(a.owners[i].key) { a.tell_team(i, whom, text, mark, now) } else { a.tell_child(i, whom, text, mark, now) } } else { a.tell_main(i, text, mark, now) }
+    let whither = std.mem.replace(mut a.whither, [])
+    a.finish(ask, launch, call, input, value.clone(), now, .Some(asked.clone()))
+    if whither.is_empty() || whither[0] != .OnItsWay { return }
+    // Of one whose session is gone nothing more is heard.
+    let sent: Vec<Sent> = []
+    for each in std.mem.replace(mut a.sent, []) { if a.callers.may_call(each.launch) || a.tasks.any({ task => task.launch == each.launch }) { sent.push(each.clone()) } }
+    a.sent = move sent
+    a.sent.push(Sent { mark, launch, call: call.clone(), input: input.clone(), value: move value, asked: move asked })
+    if whither.len() > 1 { a.told_where(mark, whither[1], now) }
+}
+
+/// Of what is on its way into a turn of the session at `i` nothing more is heard: it closes or is cleared, and its messages go with it.
+fn App.forget_sent(mut a: App, i: u64) { for row in a.sessions[i].queue { a.sent.retain { each => each.mark != row.prompt.mark } } }
+
+/// A session says where a message is. The answer of the call was given as it set out: only its row can still change.
+fn App.told_where(mut a: App, mark: u64, whither: chord.session.Whither, now: chord.session.Now) {
+    let at: Option<u64> = .None
+    for i in 0..a.sent.len() { if a.sent[i].mark == mark { at = .Some(i) } }
+    let .Some(i) = at else { return a.whither.push(whither) }
+    let its = a.sent.remove(i) catch { std.NotFound { .. } => return }
+    if whither == .Queue { a.note_served(its.launch, its.call, its.input, its.value, now, .Some(its.asked), true) }
+}
+
+/// Main's message to one of its own; `i` is where the session is that sends it.
+priv fn App.tell_child(mut a: App, i: u64, whom: str, text: str, mark: u64, now: chord.session.Now) -> chord.serving.Value {
+    let .Some((key, name)) = a.child_of(i, whom) else { return .Refused { why: a.no_child(i, whom) } }
+    a.pass_on(key, name, chord.session.Prompt { text: text.clone(), from: .Some(chord.transcript.main_sender()), mark }, now)
+}
+
+/// A message to the agent of this key, which waits where that is on its way to a session.
+fn App.pass_on(mut a: App, key: u64, name: str, move prompt: chord.session.Prompt, now: chord.session.Now) -> chord.serving.Value {
+    let why = "$name is closing; nothing reaches it"
+    let .Some(at) = a.current(key) else { return .Refused { why } }
+    let sender = if prompt.from is .Some(from) { from.name.clone() } else { "" }
+    if a.sessions[at].phase is .New | .Opening {
+        prompt.mark = 0
+        a.owners[at].early.push(move prompt)
+        for each in mut a.wiped { if each.key == key { each.later.push(sender.clone()) } }
+        for each in mut a.pending { if each.awaits is .Fresh { key: of, session, id, name: its, lost, later } { if of == key {
+            let more = later.clone()
+            more.push(sender.clone())
+            each.awaits = .Fresh { key, session, id: id.clone(), name: its.clone(), lost: lost.clone(), later: move more }
+        } } }
+        return .Delivered { is_queued: true, to: .Some(name.clone()) }
+    }
+    if !a.sessions[at].takes_prompts() { return .Refused { why } }
+    .Delivered { is_queued: a.passes(at, move prompt, now), to: .Some(name.clone()) }
+}
+
+/// The message of an agent beside main to main, whoever is in front.
+priv fn App.tell_main(mut a: App, i: u64, text: str, mark: u64, now: chord.session.Now) -> chord.serving.Value {
+    if a.task_of(a.sessions[i].number) is .Some(k) { return a.task_message(k, text, mark, now) }
+    let from = chord.transcript.Sender { name: a.owners[i].name.clone(), runtime: .Some(a.sessions[i].spec.agent.clone()), is_reachable: true }
+    let .Some(at) = a.current(MAIN) else { return .Refused { why: GONE } }
+    if !a.sessions[at].takes_prompts() { return .Refused { why: GONE } }
+    .Delivered { is_queued: a.passes(at, chord.session.Prompt { text: text.clone(), from: .Some(move from), mark }, now), to: .None }
+}
+
+/// Whether it waits in the queue.
+fn App.passes(mut a: App, i: u64, move prompt: chord.session.Prompt, now: chord.session.Now) -> bool {
+    a.give(i, .Want { want: .Tell { prompt: move prompt } }, now)
+    !a.whither.is_empty() && a.whither[0] == .Queue
+}
+
+/// Why main has none of this id or name: closed since its session began, open as the one it went on from was left, or never there. A lead is told no more than that.
+priv fn App.no_child(a: App, i: u64, whom: str) -> str {
+    if a.leads(i) { return "No member $whom of yours is open" }
+    if a.owners[i].key == MAIN {
+        let n = a.teller.roster.closed.len()
+        while n > 0 {
+            n -= 1
+            let gone = a.teller.roster.closed[n]
+            if gone.lead.is_none() && (gone.id == whom || gone.name == whom) { return "${gone.name} is closed; open_agent starts another" }
+        }
+    }
+    for each in a.sessions[i].transcript.entries {
+        if each.body is .LeftOpen { agents } { for one in agents { if one.name == whom { return "$whom was closed when this session was left; ${if one.team.is_some() { "run_team starts the team again" } else { "open_agent starts another" }}" } } }
+    }
+    "No agent $whom is open in this session; list_sessions names them"
+}
+
+fn refused(why: str) -> Begun { .Done { value: .Refused { why: why.clone() } } }
+
+/// Why no agent of a runtime starts from the session at `i`, on the model and in the mode asked for, as far as chord knows without starting it.
+fn App.start_refusal(mut a: App, i: u64, runtime: str, model: Option<str>, kind: str, mode: Option<str> = .None) -> Option<str> {
+    if !a.sessions[i].has_session() || a.sessions[i].phase is .Closing | .Closed { return .Some("This session is closing; no $kind can start from it") }
+    let spec = try a.spec_of(runtime)
+    if spec is .Err(e) { return .Some(a.not_opened(runtime, e)) }
+    a.hear_offers(runtime)
+    let offer = a.known.get_cloned(runtime)?
+    if model is .Some(wanted) && offer.models() is .Some(models) {
+        if !models.available.is_empty() && !models.available.any({ each => each.id == wanted }) { return .Some("$runtime offers no model $wanted; it offers ${std.text.join([each.id.clone() for each in models.available], ", ")}") }
+    }
+    let wanted = mode.clone()?
+    let modes = offer.modes_offered()
+    if modes.is_empty() || modes.any({ each => each.id == wanted }) { return .None }
+    .Some("$runtime has no mode $wanted · ${std.text.join([each.id.clone() for each in modes], ", ")}")
+}
+
+/// Why none of `agent` opened, as whoever asked for it is told.
+pub fn App.not_opened(a: App, agent: str, e: NotOpened) -> str {
+    match e {
+        .NoStart { why: .Unknown } => "No agent named $agent; chord knows ${std.text.join(a.names(), ", ")}",
+        .NoStart { why: .Refused { why } } => why.clone(),
+        .Full => "This session has ${chord.roster.MOST} agents open; close_agent one first",
+        .NoSource => "This session is closing; nothing can fork from it",
+    }
+}
+
+/// Eight hex digits for an agent that opens, no two of a window alike.
+pub fn App.new_id(mut a: App) -> str {
+    a.opened += 1
+    let n = mixed(a.seed, a.opened)
+    let out = ""
+    for i in 0..8u64 { out.push("0123456789abcdef"[(n >> (i * 4)) & 15..((n >> (i * 4)) & 15) + 1]) }
+    out
+}
+
+/// A whole one, version 4, for what a record keeps.
+fn App.new_uuid(mut a: App) -> str {
+    a.opened += 2
+    let hex = "${sixteen(mixed(a.seed, a.opened - 1))}${sixteen(mixed(a.seed, a.opened))}"
+    "${hex[..8]}-${hex[8..12]}-4${hex[13..16]}-a${hex[17..20]}-${hex[20..]}"
+}
+
+priv fn sixteen(n: u64) -> str {
+    let out = ""
+    for i in 0..16u64 { out.push("0123456789abcdef"[(n >> (i * 4)) & 15..((n >> (i * 4)) & 15) + 1]) }
+    out
+}
+
+/// The `n`th number after a seed; SplitMix64.
+@overflow(wrap)
+fn mixed(seed: u64, n: u64) -> u64 {
+    let z = seed + n * 0x9E3779B97F4A7C15
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}

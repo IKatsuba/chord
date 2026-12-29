@@ -1,0 +1,79 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Part { text: str, style: u64 }
+
+@derive(std.Json)
+priv struct Laid { parts: Vec<Part>, widths: Vec<u64> }
+
+priv const UNDER: u8 = terminal.ANSI_GREEN
+
+priv fn ink(idx: u8) -> tui.Color { tui.Color { raw: terminal.pack_color(terminal.ansi(idx)) } }
+
+priv fn style_at(n: u64) -> tui.Style {
+    match n {
+        1 => tui.Style { bold: true },
+        2 => tui.Style { foreground: ink(terminal.ANSI_RED), underline: true },
+        3 => tui.Style { background: ink(terminal.ANSI_BLUE) },
+        4 => tui.Style { dim: true, italic: true },
+        _ => tui.Style {},
+    }
+}
+
+priv fn style_name(s: terminal.Style) -> str {
+    for n in 0u64..5 {
+        let st = style_at(n)
+        let want = tui.to_term_style(st.foreground, st.background, st.resolved_attributes())
+        if s == want { return "$n" }
+        if st.background.is_default() && s == terminal.style_full(want.fg, terminal.ansi(UNDER), want.attr) { return if n == 0 { "0+" } else { "$n+" } }
+    }
+    "?"
+}
+
+/// The rows of each case, broken in every way, as the grid shows them over a background.
+fn rows(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Laid = std.json.decode(line)?
+        let s = cellkit.Styled {}
+        for part in given.parts { s.push(part.text, style_at(part.style)) }
+        for width in given.widths {
+            show_rows(mut out, "word", s, width, cellkit.Flow {})
+            show_rows(mut out, "cell", s, width, cellkit.Flow { wrap: .Cell, tab: 2 })
+            show_rows(mut out, "clip", s, width, cellkit.Flow { wrap: .None })
+            show_rows(mut out, "ellipsis", s, width, cellkit.Flow { wrap: .None, cut: .End })
+            show_rows(mut out, "middle", s, width, cellkit.Flow { wrap: .None, cut: .Middle })
+            show_rows(mut out, "ansi", s, width, cellkit.Flow { wrap: .Ansi, tab: 2 })
+        }
+    }
+    out
+}
+
+priv fn show_rows(mut out: str, name: str, s: cellkit.Styled, width: u64, flow: cellkit.Flow) {
+    let r = cellkit.Rows {}
+    r.text(s, width, cellkit.Styled {}, cellkit.Styled {}, flow)
+    out.push("$name $width")
+    for y in 0..r.len() {
+        // A cell more than the row has: nothing may be painted there.
+        let g = terminal.new_grid(width + 1, 1)
+        terminal.fill_rect(mut g, terminal.rect(0, 0, width + 1, 1), std.text.Char(32), terminal.style_fg_bg(terminal.Color.Default, terminal.ansi(UNDER)))
+        r.paint(mut g, y, 0, 0, width)
+        let text = ""
+        for x in 0..width + 1 { if terminal.cell_width(g, x, 0) > 0 { text.push(terminal.cell_text(g, x, 0)) } }
+        out.push(" ${std.json.encode(text)}")
+        let from: u64 = 0
+        for i in 1u64..=width + 1 {
+            if i <= width && terminal.cell_style(g, i, 0) == terminal.cell_style(g, from, 0) { continue }
+            out.push(" ${i - from}x${style_name(terminal.cell_style(g, from, 0))}")
+            from = i
+        }
+    }
+    out.push("\n")
+}
+
+test "rows of styled text at some widths" {
+    provide { std.sys.SystemFs } { check_answers("rows", rows(cases_of("rows")?)?)? }
+}

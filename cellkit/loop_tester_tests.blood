@@ -1,0 +1,480 @@
+namespace cellkit
+
+test "loop: a torn paste waits through a quiet message and an app deadline without drawing" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let a = Heard { turns: std.sync.Atomic.new(0) }
+        let (left, out) = played(mut a, [
+            .Types(40, "w\u{1b}[200~q\r"), .Tells(200, .Quiet(7)),
+            .Types(50, "\n\u{3}z\u{1b}[20"), .Types(200, "1~\u{1b}[200~\u{1b}[201~\nq"),
+        ], false)?
+        assert left == "quit" && a.log == "119/0 due 7 [q\n\u{3}z] [] 106/4 113/0 leaves"
+        assert a.dues == 1 && a.frames == 2
+        assert !out.contains("a title") && !out.contains("\u{1b}]52;")
+    }
+}
+
+test "loop: a thousand quiet messages are delivered without a second frame on the idle screen" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let a = Heard { turns: std.sync.Atomic.new(0) }
+        let steps: Vec<Happens> = [.Tells(0, .Quiet(n)) for n in 0u64..1000]
+        steps.push(.Tells(200, .Stop))
+        let (left, out) = played(mut a, steps, false)?
+        assert left == "quit" && a.told == 1001 && a.frames == 1 && a.dues == 0
+        assert a.log.starts_with("0 1 2 ") && a.log.ends_with("998 999 leaves")
+        assert out.ends_with("LEFT")
+    }
+}
+
+test "loop: losing the input with a paste open delivers no partial keys or pending writes" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let a = Heard { turns: std.sync.Atomic.new(0) }
+        let (left, out) = played(mut a, [.Types(20, "\u{1b}[200~zq\r\u{1b}[201")], false)?
+        assert left == "lost" && a.log == "loses" && a.frames == 1
+        assert out.ends_with("LEFT") && !out.contains("a title")
+    }
+}
+
+/// A second wake channel is inactive. It makes the first wait fail without a real terminal.
+test "loop: away and quit stop the drain before the next message and a failed wait leaves once" {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let owner = terminal.WakeChannel.open()
+        defer terminal.WakeChannel.close(move owner)
+        assert owner.is_open()
+        let dir = std.r#test.TempDir.with_prefix("loop-turn-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("screen")?
+        for action in ["away", "quit", "wait"] {
+            let fd = std.os.into_raw(std.sys.Fs.open(path, .ReadWriteCreateTrunc)?)
+            let w = terminal.WakeChannel.open()
+            assert !w.is_open()
+            let h = terminal.Host.from_fds(fd, fd)
+            let rx: std.sync.Channel<u64> = std.sync.Channel.new(4)
+            let _ = rx.try_send(1)
+            let _ = rx.try_send(2)
+            let log = ""
+            let rt: tui.Runtime<u64> = tui.Runtime.new(120, 40, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+            let stay = turn(mut rt, mut h, mut log, w, rx,
+                { a, _, _, _ => a.push("fit ") },
+                { _, v, _ => v.text("drawn") },
+                { _, _, _, _ => {} },
+                { a, move n, c => {
+                    a.push("$n ")
+                    c.raw.push("pending")
+                    c.quit = action == "quit"
+                    c.away = action == "away"
+                } },
+                { a, e, _, _ => {
+                    if e is .Mouse { kind, .. } && kind == terminal.MOUSE_LEAVE { a.push("leave") }
+                    false
+                } },
+                { _, _, _ => false },
+                { _ => {} },
+                { _, _ => .None },
+                { a, _, _ => a.push("due ") },
+                { a, why => a.push(match why { .Quit => "quit", .Lost => "lost", .Failed => "failed" }) })
+            let left = rx.len()
+            let _ = terminal.Host.close(move h)
+            terminal.WakeChannel.close(move w)
+            std.sync.Channel.close(rx)
+            std.sync.Channel.release(move rx)
+            std.os.close(std.os.from_raw(fd))?
+            let out = std.sys.Fs.read_text(path)?
+            if action == "quit" {
+                assert stay is .Leaves(.Quit, 0) && left == 1 && log == "1 quit"
+                assert out == "pending"
+            } else if action == "away" {
+                assert stay is .Away && left == 1 && log == "1 leave"
+                assert out == "pending"
+            } else {
+                assert stay is .Leaves(.Failed, code) && code == std.os.EBADF
+                assert log == "1 2 fit failed" && left == 0 && out.contains("drawn")
+            }
+        }
+    }
+}
+
+test "loop: repeated deadlines interrupt continuous input and never request an extra frame in silence" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let a = Heard { turns: std.sync.Atomic.new(0), every: .Some(40) }
+        let steps: Vec<Happens> = [.Types(3, "a") for _ in 0..100]
+        steps.push(.Types(0, "q"))
+        let (left, _) = played(mut a, steps, false)?
+        assert left == "quit" && a.dues >= 4
+        let b = Heard { turns: std.sync.Atomic.new(0), every: .Some(40) }
+        let _ = played(mut b, [.Tells(300, .Stop)], false)?
+        assert b.dues >= 3 && b.frames == 1
+        assert b.turns.load(.Relaxed) <= b.dues + 5
+    }
+}
+
+test "loop: a backward drag splits wheel batches and a release can quit before a queued copy key" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let a = Heard { turns: std.sync.Atomic.new(0) }
+        let (left, out) = played(mut a, [
+            .Types(30, "\u{1b}[<0;80;24M$UP$UP\u{1b}[<32;40;12M$UP\u{1b}[<32;2;8M"),
+            .Types(80, "\u{1b}[<0;1;9myq"),
+        ], false)?
+        assert left == "quit" && a.frames == 2
+        assert a.log == "press0 79,23/0 w2,4/0:-2 drag0 39,11/0 w2,4/0:-1 drag0 1,7/0 release0 0,8/0 leaves"
+        assert !out.contains("\u{1b}]52;")
+    }
+}
+
+test "loop: raw and tmux clipboard bytes carry the same wide and combining text with its final newline" {
+    let text = "界👩‍💻e\u{301}\n"
+    let raw = "\u{1b}]52;c;55WM8J+RqeKAjfCfkrtlzIEK\u{7}"
+    assert clip_bytes(Clip { text: text.clone() }) == raw
+    assert clip_bytes(Clip { text, is_in_tmux: true }) == "\u{1b}Ptmux;\u{1b}$raw\u{1b}\\"
+}
+
+test "loop: a thousand updates away leave the first message after return for the window" {
+    provide { std.sys.Host, std.os.Libc, terminal.TermWakeCtlSys } {
+        let w = terminal.WakeChannel.open()
+        defer terminal.WakeChannel.close(move w)
+        let rx: std.sync.Channel<u64> = std.sync.Channel.new(1002)
+        for n in 0u64..1002 { let _ = rx.try_send(n) }
+        let count = 0u64
+        let cues = Cues {}
+        let (why, error) = apart(mut count, w, rx,
+            { seen, move n, c => {
+                if n != seen { c.quit = true }
+                seen += 1
+                c.redraw = true
+                c.back = n == 1000
+            } },
+            { _ => {} },
+            { _, _ => .Some(1) },
+            { _, _, c => c.quit = true }, mut cues)
+        let left = rx.len()
+        let next = rx.try_recv()
+        std.sync.Channel.close(rx)
+        std.sync.Channel.release(move rx)
+        assert why.is_none() && error == 0 && count == 1001
+        assert left == 1 && next is .Ok(1001)
+    }
+}
+
+test "loop: the same runtime sets a block again after lending the terminal, once per stay across hidden frames" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let dir = std.r#test.TempDir.with_prefix("loop-caret-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("screen")?
+        let rt: tui.Runtime<u64> = tui.Runtime.new(80, 24, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+        for loan in [true, false] {
+            if !loan { rt.resize(120, 40) }
+            let fd = std.os.into_raw(std.sys.Fs.open(path, .ReadWriteCreateTrunc)?)
+            let ends = std.sys.PipePair { read: -1, write: -1 }
+            let _ = std.sys.ProcSys.pipe(mut ends)?
+            let w = terminal.WakeChannel.open()
+            let rx: std.sync.Channel<u64> = std.sync.Channel.new(4)
+            let h = terminal.Host.from_fds(ends.read, fd)
+            let _ = (try std.os.ExitCleanup.register(fd, [], -1, 0)).is_ok()
+            let frames = 0u64
+            let stay = turn(mut rt, mut h, mut frames, w, rx,
+                { n, _, _, _ => n += 1 },
+                { _, v, _ => v.canvas("caret", width: .Fill, height: .Fill) },
+                { n, _, _, grid => terminal.set_cursor(mut grid, 1, 1, n != 2) },
+                { _, move _, _ => {} },
+                { _, _, _, _ => false },
+                { _, _, _ => false },
+                { _ => {} },
+                { _, _ => .Some(25) },
+                { n, _, c => {
+                    if n < 3 { c.redraw = true } else if loan { c.away = true } else { c.quit = true }
+                } },
+                { _, _ => {} })
+            let _ = terminal.Host.close(move h)
+            terminal.WakeChannel.close(move w)
+            std.sync.Channel.close(rx)
+            std.sync.Channel.release(move rx)
+            std.os.close(std.os.from_raw(ends.read))?
+            std.os.close(std.os.from_raw(ends.write))?
+            std.os.close(std.os.from_raw(fd))?
+            let out = std.sys.Fs.read_text(path)?
+            if loan { assert stay is .Away } else { assert stay is .Leaves(.Quit, 0) }
+            assert frames == 3 && out.split("\u{1b}[2 q").len() == 2 && out.split("\u{1b}[0 q").len() == 2
+            assert out.find("\u{1b}[2 q")? < out.find("\u{1b}[0 q")?
+        }
+    }
+}
+
+test "loop: input loss restores a visible block and leaves a never shown caret alone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for first in [1u64, 1000] {
+            let a = Heard { turns: std.sync.Atomic.new(0), caret_from: first }
+            let (left, out) = played(mut a, [], false)?
+            assert left == "lost" && a.frames > 0 && a.frames < 1000
+            if first == 1 {
+                assert out.split("\u{1b}[2 q").len() == 2 && out.split("\u{1b}[0 q").len() == 2
+                assert out.find("\u{1b}[2 q")? < out.find("\u{1b}[0 q")?
+            } else {
+                assert !out.contains(" q")
+            }
+        }
+    }
+}
+
+test "loop: a timer takes the terminal back after a message and each notification goes out just once" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, terminal.TermWakeCtlSys } {
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = std.sys.ProcSys.pipe(mut ends)?
+        let w = terminal.WakeChannel.open()
+        let rx: std.sync.Channel<u64> = std.sync.Channel.new(1)
+        let _ = rx.try_send(1)
+        let cues = Cues {}
+        let count = 0u64
+        let (why, error) = apart(mut count, w, rx,
+            { seen, move n, c => {
+                seen += n
+                c.notify(notification(.Osc9, "", "first", false))
+                c.raw.push("old variable")
+                c.copy = .Some(Clip { text: "old copy" })
+                let _ = c.report(Status { state: .Working })
+            } },
+            { _ => {} },
+            { _, _ => .Some(0) },
+            { seen, _, c => {
+                seen += 1
+                c.notify(notification(.Osc9, "", "second", false))
+                c.raw.push("new variable")
+                let _ = c.report(Status { state: .Done })
+                c.back = true
+            } }, mut cues, ends.write)
+        terminal.WakeChannel.close(move w)
+        std.sync.Channel.close(rx)
+        std.sync.Channel.release(move rx)
+        std.os.close(std.os.from_raw(ends.write))?
+        let bytes: [u8; 128] = [0; 128]
+        let read = std.os.from_raw(ends.read)
+        let n = std.os.read(read, mut bytes) catch { std.os.Errno { .. } => 0 }
+        std.os.close(move read)?
+        assert why.is_none() && error == 0 && count == 2
+        assert std.text.from_utf8_slice(bytes[..n])? == "\u{1b}]9;first\u{7}\u{1b}]9;second\u{7}"
+        assert cues.notes.is_empty() && cues.copy.is_none()
+        assert cues.raw == "new variable\u{1b}]7501;state=done\u{1b}\\"
+        assert cues.status == "\u{1b}]7501;state=done\u{1b}\\"
+    }
+}
+
+test "loop: leaving starts before a pending notification can block the quit" {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let dir = std.r#test.TempDir.with_prefix("loop-quit-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("screen")?
+        let fd = std.os.into_raw(std.sys.Fs.open(path, .ReadWriteCreateTrunc)?)
+        let w = terminal.WakeChannel.open()
+        let h = terminal.Host.from_fds(fd, fd)
+        let rx: std.sync.Channel<u64> = std.sync.Channel.new(2)
+        let _ = rx.try_send(1)
+        let _ = rx.try_send(2)
+        let rt: tui.Runtime<u64> = tui.Runtime.new(80, 24, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+        let marked = false
+        let stay = turn(mut rt, mut h, mut marked, w, rx,
+            { _, _, _, _ => {} }, { _, v, _ => v.text("unused") }, { _, _, _, _ => {} },
+            { _, move n, c => {
+                if n == 1 { c.notify(notification(.Osc9, "", "ready", false)) } else { c.quit = true }
+            } },
+            { _, _, _, _ => false }, { _, _, _ => false }, { _ => {} },
+            { _, _ => .None }, { _, _, _ => {} },
+            { wrote, why => {
+                provide { std.os.Libc } {
+                    wrote = why is .Quit && (try std.os.write_raw_all(fd, std.bytes.of_str("leaving"))).is_ok()
+                }
+            } }, Begun {}, Cues {}, fd)
+        let _ = terminal.Host.close(move h)
+        terminal.WakeChannel.close(move w)
+        std.sync.Channel.close(rx)
+        std.sync.Channel.release(move rx)
+        std.os.close(std.os.from_raw(fd))?
+        assert stay is .Leaves(.Quit, 0) && marked
+        assert std.sys.Fs.read_text(path)? == "leaving\u{1b}]9;ready\u{7}"
+    }
+}
+
+test "loop: input ends while the second batch awaits its receipt and the next stays for the drain" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let dir = std.r#test.TempDir.with_prefix("loop-loss-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("screen")?
+        let fd = std.os.into_raw(std.sys.Fs.open(path, .ReadWriteCreateTrunc)?)
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = std.sys.ProcSys.pipe(mut ends)?
+        let write = ends.write
+        let w = terminal.WakeChannel.open()
+        let h = terminal.Host.from_fds(ends.read, fd)
+        let rx: std.sync.Channel<u64> = std.sync.Channel.new(2)
+        let _ = rx.try_send(1)
+        let rt: tui.Runtime<u64> = tui.Runtime.new(80, 24, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+        let log = ""
+        let stay = turn(mut rt, mut h, mut log, w, rx,
+            { _, _, _, _ => {} }, { _, v, _ => v.text("frame") }, { _, _, _, _ => {} },
+            { a, move n, _ => {
+                a.push("$n ")
+                if n == 2 { provide { std.os.Libc } { let _ = try std.os.close(std.os.from_raw(write)) } }
+            } },
+            { _, _, _, _ => false }, { _, _, _ => false },
+            { a => {
+                if a == "1 " { let _ = rx.try_send(2) }
+                if a == "1 taken 2 " { let _ = rx.try_send(3) }
+                if a == "1 " || a == "1 taken 2 " { a.push("taken ") }
+            } },
+            { _, _ => .Some(1000) }, { _, _, c => c.quit = true },
+            { a, why => if why is .Lost { a.push("lost") } }, Begun {}, Cues {}, fd)
+        if !log.contains("2 ") { let _ = try std.os.close(std.os.from_raw(write)) }
+        let pending = rx.try_recv()
+        let _ = terminal.Host.close(move h)
+        terminal.WakeChannel.close(move w)
+        std.sync.Channel.close(rx)
+        std.sync.Channel.release(move rx)
+        std.os.close(std.os.from_raw(ends.read))?
+        std.os.close(std.os.from_raw(fd))?
+        assert stay is .Leaves(.Lost, _) && log == "1 taken 2 taken lost"
+        assert pending is .Ok(3)
+    }
+}
+
+test "loop: a stalled last batch is given back once even when the quit also calls taken" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let first = paced(1, 40)?
+        assert first.log == "ng" && first.out == 0
+        let more = paced(4, 40)?
+        assert more.sent == 4 && more.most == 1 && more.out == 0
+        assert count_in(more.log, "g") == 4 && count_in(more.log, "k") == 3
+        assert more.log.ends_with("ng")
+    }
+}
+
+test "loop: a thousand messages keep their order and a coincident timer leaves no idle wake after the receipt" {
+    let rx: std.sync.Channel<u64> = std.sync.Channel.new(1024)
+    for i in 0u64..1000 { let _ = rx.try_send(i) }
+    let from = std.perf.now_ns()
+    let at = from + FRAME_NS - AHEAD_NS
+    let t = Times { drain: at, own: at, owes: false }
+    let cues = Cues {}
+    let seen: Vec<u64> = []
+    for now in [from, at - 1, at, at + FRAME_NS] {
+        take(mut seen, mut t, now, rx,
+            { a, move n, _ => a.push(n) },
+            { a => a.push(1000) },
+            { a, _, _ => a.push(1001) }, mut cues)
+        if now < at {
+            assert seen.len() == 1000 && t.owes && t.drain == at
+        } else {
+            assert seen.len() == 1002 && !t.owes && t.own == 0
+        }
+    }
+    std.sync.Channel.close(rx)
+    std.sync.Channel.release(move rx)
+    for i in 0u64..1002 { assert seen[i] == i }
+}
+
+test "loop: a visible change after an empty frame starts a fresh pair even when the next two frames are empty" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        for by in ["key", "message"] {
+            assert waited(["a", "a", "界", "界", "界", "b", "b", "c"], by)? == "waits free waits free waits waits free"
+        }
+    }
+}
+
+priv struct Bursts {
+    seen: Vec<u64> = []
+    receipts: Vec<u64> = []
+    keys: Vec<u64> = []
+    drawn: Vec<u64> = []
+    pending: bool = false
+    finished: bool = false
+}
+
+test "loop: a flood after an empty frame is handed back before waiting, with a key and one word before the next flood" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let dir = std.r#test.TempDir.with_prefix("loop-bursts-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let screen = std.os.into_raw(std.sys.Fs.open(dir.join("out")?, .ReadWriteCreateTrunc)?)
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = std.sys.ProcSys.pipe(mut ends)?
+        let write = ends.write
+        let rx: std.sync.Channel<u64> = std.sync.Channel.new(1024)
+        let w = terminal.WakeChannel.open()
+        let h = terminal.Host.from_fds(ends.read, screen)
+        let rt: tui.Runtime<u64> = tui.Runtime.new(120, 40, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+        let a = Bursts {}
+        let _ = turn(mut rt, mut h, mut a, w, rx,
+            { a, _, _, _ => {
+                a.drawn.push(a.seen.len())
+                // Ask for an identical frame, then send the first batch from that frame.
+                if a.drawn.len() == 1 { let _ = rx.try_send(0) }
+                if a.drawn.len() == 2 { for i in 1u64..501 { let _ = rx.try_send(i) } }
+                if a.seen.len() == 1000 { let _ = rx.try_send(1001) }
+            } },
+            { a, v, _ => v.text("words ${a.seen.len()}") },
+            { _, _, _, _ => {} },
+            { a, move n, c => {
+                if n == 1001 { a.finished = true; c.quit = true; return }
+                if n > 0 { a.seen.push(n); a.pending = true }
+                if n == 500 || n == 1000 { std.sys.Clock.sleep(std.time.millis(5)) }
+                c.redraw = true
+            } },
+            { a, ev, _, _ => {
+                if ev is .Key { .. } { a.keys.push(a.seen.len()) }
+                false
+            } },
+            { _, _, _ => false },
+            { a => {
+                let n = a.seen.len()
+                if !a.pending { return }
+                a.pending = false
+                a.receipts.push(n)
+                if n == 500 {
+                    let _ = rx.try_send(501)
+                    let _ = try std.os.Libc.write(write, std.bytes.of_str("x"))
+                }
+                if n == 501 { for i in 502u64..1001 { let _ = rx.try_send(i) } }
+            } },
+            // After showing the first flood, waiting without a receipt would cost another frame.
+            { a, _ => if a.drawn.len() == 3 && a.receipts.is_empty() { .Some(0) } else { .Some(1000) } },
+            { _, _, c => c.quit = true },
+            { _, _ => {} }, Begun {}, Cues {}, screen)
+        let _ = terminal.Host.close(move h)
+        terminal.WakeChannel.close(move w)
+        std.sync.Channel.close(rx)
+        std.sync.Channel.release(move rx)
+        std.os.close(std.os.from_raw(ends.read))?
+        std.os.close(std.os.from_raw(write))?
+        std.os.close(std.os.from_raw(screen))?
+        assert a.finished && a.receipts == [500, 501, 1000]
+        assert a.keys == [500] || a.keys == [501]
+        assert a.drawn[..3].to_vec() == [0, 0, 500] && a.seen.len() == 1000
+        for i in 0u64..1000 { assert a.seen[i] == i + 1 }
+    }
+}
+
+/// Like Dart's input.dart, hear a modified F3 even for a cursor position, and no key for the Kitty reply.
+test "loop: split cursor and Kitty reports beside F3 and a held letter" {
+    let rt: tui.Runtime<u64> = tui.Runtime.new(80, 24, .Dark, terminal.caps_for("xterm", "", .None, .None), tui.RunConfig {})
+    let (b, f) = (Begun {}, Filter {})
+    let events: Vec<terminal.Event> = []
+    let pastes: Vec<str> = []
+    let now: u64 = 1_000_000_000
+    for part in ["\u{1b}[12;", "34R", "\u{1b}[?", "1u", "\u{1b}OR", "\u{1b}[97;1:", "2u"] {
+        now += 1_000_000
+        let _ = b.read(mut f, std.bytes.of_str(part), now, mut events, mut pastes) { keys, out => rt.step_bytes(keys, now, mut out) }
+    }
+    let heard: Vec<(u32, u8, u8)> = []
+    for ev in events { if ev is .Key { code, mods, kind, .. } { heard.push((code, mods, kind)) } }
+    let f3 = terminal.KEY_F1 + 2
+    assert heard == [(f3, terminal.MOD_SHIFT | terminal.MOD_META, terminal.KEY_PRESS), (f3, 0, terminal.KEY_PRESS), ('a', 0, terminal.KEY_REPEAT)]
+    assert pastes.is_empty()
+}
+
+test "loop: two unchanged redraws after a plain reset write no more bytes" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let once = Heard { turns: std.sync.Atomic.new(0) }
+        let (left, first) = played(mut once, [.Types(60, "q")], false)?
+        assert left == "quit" && once.frames == 1
+        assert first.ends_with("\u{1b}[0mLEFT")
+        let again = Heard { turns: std.sync.Atomic.new(0) }
+        let (end, out) = played(mut again, [.Tells(60, .Loud(1)), .Tells(60, .Loud(2)), .Types(60, "q")], false)?
+        assert end == "quit" && again.frames == 3
+        assert out == first
+    }
+}

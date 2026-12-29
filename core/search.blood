@@ -1,0 +1,76 @@
+/// The search of the prompts that were sent, as lib/ui/prompt/search.dart: the words as they are, capitals and all, from the
+/// newest prompt back, each text once.
+namespace chord.search
+
+/// `found` is a place among the prompts. `has_failed` when the last look found nothing: what was found before it stays.
+@derive(Eq)
+pub struct Search { pub query: str = "", pub found: Option<u64> = .None, pub has_failed: bool = false }
+
+/// The newest prompt before `before` that has the query and is not there again after it.
+priv fn find(prompts: [str], query: str, before: u64) -> Option<u64> {
+    if query.is_empty() { return .None }
+    let i = std.num.min(before, prompts.len())
+    while i > 0 {
+        i -= 1
+        if prompts[i].contains(query) && !is_in(prompts[i + 1..], prompts[i]) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn is_in(prompts: [str], text: str) -> bool {
+    for each in prompts { if each == text { return true } }
+    false
+}
+
+/// Another query looks from the newest again.
+pub fn Search.changed(mut s: Search, prompts: [str], query: str) {
+    let found = find(prompts, query, prompts.len())
+    s.has_failed = found.is_none() && !query.is_empty()
+    if found.is_some() || query.is_empty() { s.found = found }
+    s.query = query.clone()
+}
+
+/// The next older one. After a look that found nothing it stays where it is.
+pub fn Search.older(mut s: Search, prompts: [str]) {
+    let found = find(prompts, s.query, s.found ?? prompts.len())
+    if found.is_some() {
+        s.found = found
+        s.has_failed = false
+    } else if !s.query.is_empty() { s.has_failed = true }
+}
+
+/// The prompt that is shown, none while the draft is.
+pub fn Search.shown(s: Search, prompts: [str]) -> Option<str> {
+    let i = s.found?
+    if i < prompts.len() { .Some(prompts[i].clone()) } else { .None }
+}
+
+/// The query with `text` typed or pasted after it: of that its first line, without control characters. None where nothing is left.
+pub fn Search.typed(s: Search, text: str) -> Option<str> {
+    let out = ""
+    for c in text.chars() {
+        if c == '\n' || c == '\r' { break }
+        if c >= 0x20 && !(c >= 0x7F && c < 0xA0) { std.text.push_scalar(mut out, c) }
+    }
+    if out.is_empty() { .None } else { .Some("${s.query}$out") }
+}
+
+/// The query without its last code point, which may be a part of a character, a fault of the Dart app copied.
+pub fn Search.shorter(s: Search) -> str {
+    if s.query.is_empty() { return "" }
+    s.query[..s.query.floor_char_boundary(s.query.len() - 1)].clone()
+}
+
+pub fn Search.label(s: Search) -> str { if s.has_failed { "no matching prompt:" } else { "search prompts:" } }
+
+/// Where the query stands in `text`, from the left, none over another.
+pub fn Search.hits(s: Search, text: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if s.query.is_empty() { return out }
+    let at: u64 = 0
+    while (try text.find_from(s.query, at)).ok() is .Some(from) {
+        at = from + s.query.len()
+        out.push((from, at))
+    }
+    out
+}

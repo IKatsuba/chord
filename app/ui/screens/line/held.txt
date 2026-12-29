@@ -1,0 +1,203 @@
+# the row of the status line while ctrl+x is held; the sequences bound, in their order
+== one {"ctrl+x a":"session:attention"}
+100|ctrl+x …  a the one that waits · esc never mind
+99|ctrl+x …  a the one that waits · esc never mind
+98|ctrl+x …  a the one that waits · esc never mind
+97|ctrl+x …  a the one that waits · esc never mind
+96|ctrl+x …  a the one that waits · esc never mind
+95|ctrl+x …  a the one that waits · esc never mind
+94|ctrl+x …  a the one that waits · esc never mind
+93|ctrl+x …  a the one that waits · esc never mind
+92|ctrl+x …  a the one that waits · esc never mind
+91|ctrl+x …  a the one that waits · esc never mind
+90|ctrl+x …  a the one that waits · esc never mind
+89|ctrl+x …  a the one that waits · esc never mind
+88|ctrl+x …  a the one that waits · esc never mind
+87|ctrl+x …  a the one that waits · esc never mind
+86|ctrl+x …  a the one that waits · esc never mind
+85|ctrl+x …  a the one that waits · esc never mind
+84|ctrl+x …  a the one that waits · esc never mind
+83|ctrl+x …  a the one that waits · esc never mind
+82|ctrl+x …  a the one that waits · esc never mind
+81|ctrl+x …  a the one that waits · esc never mind
+80|ctrl+x …  a the one that waits · esc never mind
+79|ctrl+x …  a the one that waits · esc never mind
+78|ctrl+x …  a the one that waits · esc never mind
+77|ctrl+x …  a the one that waits · esc never mind
+76|ctrl+x …  a the one that waits · esc never mind
+75|ctrl+x …  a the one that waits · esc never mind
+74|ctrl+x …  a the one that waits · esc never mind
+73|ctrl+x …  a the one that waits · esc never mind
+72|ctrl+x …  a the one that waits · esc never mind
+71|ctrl+x …  a the one that waits · esc never mind
+70|ctrl+x …  a the one that waits · esc never mind
+69|ctrl+x …  a the one that waits · esc never mind
+68|ctrl+x …  a the one that waits · esc never mind
+67|ctrl+x …  a the one that waits · esc never mind
+66|ctrl+x …  a the one that waits · esc never mind
+65|ctrl+x …  a the one that waits · esc never mind
+64|ctrl+x …  a the one that waits · esc never mind
+63|ctrl+x …  a the one that waits · esc never mind
+62|ctrl+x …  a the one that waits · esc never mind
+61|ctrl+x …  a the one that waits · esc never mind
+60|ctrl+x …  a the one that waits · esc never mind
+59|ctrl+x …  a the one that waits · esc never mind
+58|ctrl+x …  a the one that waits · esc never mind
+57|ctrl+x …  a the one that waits · esc never mind
+56|ctrl+x …  a the one that waits · esc never mind
+55|ctrl+x …  a the one that waits · esc never mind
+54|ctrl+x …  a the one that waits · esc never mind
+53|ctrl+x …  a the one that waits · esc never mind
+52|ctrl+x …  a the one that waits · esc never mind
+51|ctrl+x …  a the one that waits · esc never mind
+50|ctrl+x …  a the one that waits · esc never mind
+49|ctrl+x …  a the one that waits · esc never mind
+48|ctrl+x …  a the one that waits · esc never mind
+47|ctrl+x …  a the one that waits · esc never mind
+46|ctrl+x …  a waits
+45|ctrl+x …  a waits
+44|ctrl+x …  a waits
+43|ctrl+x …  a waits
+42|ctrl+x …  a waits
+41|ctrl+x …  a waits
+40|ctrl+x …  a waits
+39|ctrl+x …  a waits
+38|ctrl+x …  a waits
+37|ctrl+x …  a waits
+36|ctrl+x …  a waits
+35|ctrl+x …  a waits
+34|ctrl+x …  a waits
+33|ctrl+x …  a waits
+32|ctrl+x …  a waits
+31|ctrl+x …  a waits
+30|ctrl+x …  a waits
+29|ctrl+x …  a waits
+28|ctrl+x …  a waits
+27|ctrl+x …  a waits
+26|ctrl+x …  a waits
+25|ctrl+x …  a waits
+24|ctrl+x …  a waits
+23|ctrl+x …  a waits
+22|ctrl+x …  a waits
+21|ctrl+x …  a waits
+20|ctrl+x …  a waits
+19|ctrl+x …  a waits
+18|ctrl+x …  a waits
+17|ctrl+x …  a waits
+16|ctrl+x …
+15|ctrl+x …
+14|ctrl+x …
+13|ctrl+x …
+12|ctrl+x …
+11|ctrl+x …
+10|ctrl+x …
+9|ctrl+x …
+8|ctrl+x …
+7|ctrl+x
+6|ctrl+x
+5|ctrl+
+4|ctrl
+3|ctr
+2|ct
+1|c
+== more {"ctrl+x a":"session:attention","ctrl+x k k":"confirm:no","ctrl+x h":"help:toggle","ctrl+x u":"scroll:pageUp","ctrl+x l":"scroll:lineDown","ctrl+x b":"scroll:bottom"}
+100|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+99|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+98|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+97|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+96|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+95|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+94|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+93|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+92|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+91|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+90|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+89|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+88|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+87|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+86|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll · l scroll a line
+85|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+84|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+83|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+82|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+81|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+80|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+79|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+78|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+77|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+76|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+75|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+74|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+73|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+72|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+71|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+70|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+69|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+68|ctrl+x …  a waits · k k reject a permission · h shortcuts · u scroll
+67|ctrl+x …  a waits · k k reject a permission · h shortcuts
+66|ctrl+x …  a waits · k k reject a permission · h shortcuts
+65|ctrl+x …  a waits · k k reject a permission · h shortcuts
+64|ctrl+x …  a waits · k k reject a permission · h shortcuts
+63|ctrl+x …  a waits · k k reject a permission · h shortcuts
+62|ctrl+x …  a waits · k k reject a permission · h shortcuts
+61|ctrl+x …  a waits · k k reject a permission · h shortcuts
+60|ctrl+x …  a waits · k k reject a permission · h shortcuts
+59|ctrl+x …  a waits · k k reject a permission · h shortcuts
+58|ctrl+x …  a waits · k k reject a permission · h shortcuts
+57|ctrl+x …  a waits · k k reject a permission · h shortcuts
+56|ctrl+x …  a waits · k k reject a permission
+55|ctrl+x …  a waits · k k reject a permission
+54|ctrl+x …  a waits · k k reject a permission
+53|ctrl+x …  a waits · k k reject a permission
+52|ctrl+x …  a waits · k k reject a permission
+51|ctrl+x …  a waits · k k reject a permission
+50|ctrl+x …  a waits · k k reject a permission
+49|ctrl+x …  a waits · k k reject a permission
+48|ctrl+x …  a waits · k k reject a permission
+47|ctrl+x …  a waits · k k reject a permission
+46|ctrl+x …  a waits · k k reject a permission
+45|ctrl+x …  a waits · k k reject a permission
+44|ctrl+x …  a waits · k k reject a permission
+43|ctrl+x …  a waits · k k reject a permission
+42|ctrl+x …  a waits
+41|ctrl+x …  a waits
+40|ctrl+x …  a waits
+39|ctrl+x …  a waits
+38|ctrl+x …  a waits
+37|ctrl+x …  a waits
+36|ctrl+x …  a waits
+35|ctrl+x …  a waits
+34|ctrl+x …  a waits
+33|ctrl+x …  a waits
+32|ctrl+x …  a waits
+31|ctrl+x …  a waits
+30|ctrl+x …  a waits
+29|ctrl+x …  a waits
+28|ctrl+x …  a waits
+27|ctrl+x …  a waits
+26|ctrl+x …  a waits
+25|ctrl+x …  a waits
+24|ctrl+x …  a waits
+23|ctrl+x …  a waits
+22|ctrl+x …  a waits
+21|ctrl+x …  a waits
+20|ctrl+x …  a waits
+19|ctrl+x …  a waits
+18|ctrl+x …  a waits
+17|ctrl+x …  a waits
+16|ctrl+x …
+15|ctrl+x …
+14|ctrl+x …
+13|ctrl+x …
+12|ctrl+x …
+11|ctrl+x …
+10|ctrl+x …
+9|ctrl+x …
+8|ctrl+x …
+7|ctrl+x
+6|ctrl+x
+5|ctrl+
+4|ctrl
+3|ctr
+2|ct
+1|c

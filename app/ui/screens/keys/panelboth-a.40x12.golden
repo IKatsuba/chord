@@ -1,0 +1,26 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────
+  enter to send
+  tab to send the oldest queued now
+  shift or \ + enter for a newline
+  ctrl + g to edit in $EDITOR
+  ctrl + v to paste an image
+  ── ↓ 40 lines below ──────────────────
+
+╭──────────────────────────────────────╮
+│ › a                                  │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-39 - - dim
+1:2-15 - - dim
+2:2-35 - - dim
+3:2-34 - - dim
+4:2-29 - - dim
+5:2-28 - - dim
+6:2-40 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

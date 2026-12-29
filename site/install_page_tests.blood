@@ -1,0 +1,194 @@
+/// The install page: its words at each width, what is selected, and what a copy says.
+namespace site
+
+/// The rows from the one that says `first` on.
+priv fn Site.rows_from(s: Site, first: str, n: u64) -> Vec<str> {
+    let all = s.screen()
+    for y in 0..all.len() { if all[y].contains(first) { return [row.clone() for row in all[y..y + n]] } }
+    []
+}
+
+/// The buttons in sight, from the top down.
+priv fn Site.buttons(s: Site) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in s.screen() { for word in ["NOT COPIED", "COPIED", "COPY  c", "COPY"] { if row.trim_end().ends_with("  $word") { out.push(word.clone()); break } } }
+    out
+}
+
+/// Taps the button in the row of a place's name.
+priv fn Site.tap_button(mut s: Site, name: str) {
+    let lines = s.screen()
+    for y in 0..lines.len() {
+        if !lines[y].contains(name) { continue }
+        let x = cellkit.width.cells(lines[y].trim_end()) - 2
+        let _ = s.point(terminal.MOUSE_PRESS, x, y)
+        let _ = s.point(terminal.MOUSE_RELEASE, x, y)
+        s.fit(s.cols, s.rows, s.now)
+        return
+    }
+    assert "not on the screen" == name
+}
+
+test "install page: the cards stand side by side from 165 columns, and never two of them" {
+    let wide = opened("/install", 165, 60)
+    let rows = wide.rows_from("HOMEBREW", 8)
+    assert rows[0].contains("NPM") && rows[0].contains("FROM SOURCE") && rows[1] == "    ${"─".repeat(48)}      ${"─".repeat(48)}      ${"─".repeat(48)}"
+    assert rows[2].ends_with("      $ git clone https://github.com/IKatsuba/chord &&") && rows[4].ends_with("  dart compile exe bin/chord.dart -o build/chord")
+    assert opened("/install", 205, 56).rows_from("HOMEBREW", 2)[1] == "    ${"─".repeat(62)}      ${"─".repeat(61)}      ${"─".repeat(61)}"
+    let narrower = opened("/install", 164, 80)
+    assert !narrower.rows_from("HOMEBREW", 1)[0].contains("NPM") && narrower.page.places.len() == 4
+    // At 1440x900 all of it is in sight.
+    assert opened("/install", 205, 56).scroll.thumb().is_none()
+}
+
+test "install page: a phone's cards, and a command with no room goes on in the next row between words" {
+    let s = opened("/install", 55, 90)
+    assert s.rows_from("HOMEBREW", 6) == [
+        "  HOMEBREW                                  COPY  c", "  ${"─".repeat(50)}", "  $ brew install ikatsuba/tap/chord", "", "  macOS and Linux. chord upgrade brings later", "  versions.",
+    ]
+    assert s.rows_from("FROM SOURCE", 9)[2..] == [
+        "  $ git clone https://github.com/IKatsuba/chord &&", "    cd chord && dart pub get && mkdir -p build &&", "    dart compile exe bin/chord.dart -o build/chord", "",
+        "  Needs git and Dart 3.12 or later. The binary is", "  build/chord: put it on your PATH, or start it as", "  ./build/chord.",
+    ]
+    assert s.rows_from("THEN /", 8) == [
+        "  THEN / OPEN A SESSION", "", "    SHELL                                 COPY", "    # in your project's folder", "    chord claude", "", "", "  Starts Claude Code through npx, which comes with",
+    ]
+    assert opened("/install", 51, 90).rows_from("FROM SOURCE", 8)[2..] == [
+        "  $ git clone", "    https://github.com/IKatsuba/chord &&", "    cd chord && dart pub get && mkdir -p", "    build &&", "    dart compile exe bin/chord.dart", "    -o build/chord",
+    ]
+}
+
+test "install page: the arrows go through the places, and scroll where they lead to none" {
+    let s = opened("/install", 55, 30)
+    for (key, place) in [("left", 0u64), ("down", 1), ("right", 2), ("up", 1), ("down", 2), ("down", 3), ("right", 3)] {
+        s.keys(key)?
+        assert s.place == place
+        let spread = s.page.places[place]
+        assert key == "left" || spread.at >= s.scroll.top && spread.at + spread.rows <= s.scroll.top + s.scroll.view
+    }
+    // The page's last row, and its first, are within their reach.
+    for _ in 0..20 { s.keys("down")? }
+    assert s.place == 3 && s.scroll.top == s.page.at - s.scroll.view
+    s.keys("up up up")?
+    assert s.place == 0 && s.scroll.top > 0
+    for _ in 0..40 { s.keys("up")? }
+    assert s.scroll.top == 0
+    s.keys("pagedown end")?
+    assert s.place == 0
+    s.open(.Home)
+    s.open(.Install)
+    s.keys("right")?
+    assert s.place == 1
+}
+
+test "install page: side by side down leads to what comes then, and up to the card it came from" {
+    let s = opened("/install", 170, 30)
+    for (key, place) in [("right", 1u64), ("down", 3), ("up", 1), ("right", 2), ("right", 3), ("up", 2), ("left", 1), ("left", 0), ("down", 3), ("left", 2)] {
+        s.keys(key)?
+        assert s.place == place
+    }
+    s.keys("home up")?
+    assert s.place == 2 && s.scroll.top == 0
+    s.keys("down")?
+    let at = s.scroll.top
+    s.keys("down")?
+    assert s.place == 3 && s.scroll.top == at + 1
+}
+
+test "install page: each command is copied as it is, by c, Enter and its button" {
+    let commands = ["brew install ikatsuba/tap/chord", "npm i -g @chorded/chord", "git clone https://github.com/IKatsuba/chord &&\ncd chord && dart pub get && mkdir -p build &&\ndart compile exe bin/chord.dart -o build/chord", "chord claude"]
+    for cols in [55u64, 205] {
+        let s = opened("/install", cols, 100)
+        for i in 0..4 {
+            s.keys("c enter")?
+            assert s.place == i && s.asked() == [.Copy(commands[i].clone()), .Copy(commands[i].clone())]
+            s.keys("right")?
+        }
+    }
+    let s = opened("/install", 55, 100)
+    for (name, i) in [("SHELL", 3u64), ("NPM", 1), ("NPM", 1), ("HOMEBREW", 0), ("FROM SOURCE", 2)] {
+        s.tap_button(name)
+        assert s.place == i && s.asked() == [.Copy(commands[i].clone())]
+    }
+    // The link in the nav has Enter, not c.
+    let linked = opened("/install", 80, 40)
+    linked.keys("tab enter c right c")?
+    assert linked.asked() == [.Open("https://github.com/IKatsuba/chord"), .Copy(commands[0].clone()), .Copy(commands[1].clone())]
+}
+
+test "install page: a tap beside a button selects and copies nothing, a swipe does neither" {
+    let s = opened("/install", 55, 100)
+    for (words, place) in [("install it too", 1u64), ("$ git clone", 2), ("chord claude", 3), ("macOS and Linux. chord", 0)] {
+        s.tap(words)
+        assert s.place == place && s.asked() == []
+    }
+    // What is said under the raised block is no part of it.
+    s.tap("Starts Claude Code")
+    assert s.place == 0
+    let from = NAV_ROWS + s.page.places[1].at + 5
+    for x in [5u64, 46] {
+        let _ = s.point(terminal.MOUSE_PRESS, x, from)
+        let _ = s.point(terminal.MOUSE_DRAG, x, from + 2)
+        let _ = s.point(terminal.MOUSE_RELEASE, x, from + 2)
+        let _ = s.point(terminal.MOUSE_RELEASE, x, from)
+        assert s.place == 0 && s.asked() == []
+    }
+}
+
+test "install page: a button says for two seconds what became of the last copy, once that is known" {
+    for (is_there, word) in [(true, "COPIED"), (false, "NOT COPIED")] {
+        let s = opened("/install", 55, 100)
+        s.keys("c down")?
+        assert s.buttons() == ["COPY", "COPY  c", "COPY", "COPY"] && s.wake(0).is_none()
+        // The word stands on what was copied, whatever is selected meanwhile.
+        assert s.copied(is_there) && !s.copied(!is_there)
+        s.fit(55, 100, 500)
+        assert s.buttons() == [word.clone(), "COPY  c", "COPY", "COPY"] && s.wake(600) == .Some(1900)
+        let _ = s.due(2499)
+        s.fit(55, 100, 2499)
+        assert s.buttons()[0] == word
+        assert s.due(2500)
+        s.fit(55, 100, 2500)
+        assert s.buttons() == ["COPY", "COPY  c", "COPY", "COPY"] && s.wake(2500).is_none()
+        // The next one takes the word away.
+        s.keys("c")?
+        assert s.copied(is_there)
+        s.fit(55, 100, 3000)
+        assert s.buttons()[1] == word
+        s.keys("down c")?
+        assert s.buttons() == ["COPY", "COPY", "COPY  c", "COPY"]
+        assert s.copied(is_there)
+        s.fit(55, 100, 3100)
+        assert s.buttons() == ["COPY", "COPY", word.clone(), "COPY"]
+    }
+}
+
+test "install page: another window keeps the selected place in sight where it was, and scrolls for no other" {
+    let s = opened("/install", 170, 60)
+    s.keys("down")?
+    s.fit(55, 30)
+    let spread = s.page.places[3]
+    assert s.scroll.top > 0 && spread.at >= s.scroll.top && spread.at + spread.rows <= s.scroll.top + s.scroll.view
+    s.keys("home")?
+    s.fit(55, 25)
+    assert s.scroll.top == 0
+}
+
+test "install page: the panel names the page's keys after the site's, as on every page" {
+    let shared = "left/right select|up/down select, or scroll|tab next|shift+tab previous"
+    for (keys, first) in [("?", "c/enter copy"), ("tab ?", "enter open|c copy")] {
+        let of_page = "$first|$shared".split("|")
+        let s = opened("/install", 80, 60)
+        s.keys(keys)?
+        let rows = [std.text.join([word.clone() for word in row.split(" ") if !word.is_empty()], " ") for row in s.screen()]
+        let from = rows.len() - 1 - of_page.len()
+        assert rows[from - 1] == "1/2 section" && rows[from..from + of_page.len()] == of_page
+    }
+}
+
+test "not found: a path that has no room ends with a mark" {
+    let s = opened("/${"far/".repeat(30)}", 55, 40)
+    let said = s.rows_from("PAGE NOT FOUND.", 2)[1].clone()
+    assert said.starts_with("  /far/far/") && said.ends_with("…") && cellkit.width.cells(said) == 52
+    assert opened("/far", 55, 40).rows_from("PAGE NOT FOUND.", 2)[1] == "  /far"
+}

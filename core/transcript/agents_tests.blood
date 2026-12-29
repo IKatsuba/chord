@@ -1,0 +1,359 @@
+// What an update makes of a subagent, a plan or a compaction is in
+// `core/cases/transcript.cases`. Here is what values do not show, and what a person is told.
+namespace chord.transcript
+
+priv fn folded(mut t: Transcript, turn: str, update: str) needs { std.test.Asserts } fails { std.json.Bad } {
+    let doc = chord.json.read(update)?
+    assert t.apply(turn, doc.root(), Came { at: .Some(5) })
+}
+
+priv fn folded_under(mut t: Transcript, agent: str, update: str) needs { std.test.Asserts } fails { std.json.Bad } {
+    let doc = chord.json.read(update)?
+    assert t.apply_under(agent, "t1", doc.root(), Came { at: .Some(5) })
+}
+
+priv fn spawn(id: str) -> str { "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"title\":\"Title of $id\"}" }
+
+priv fn chunk(text: str) -> str { "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}" }
+
+priv fn stands(id: str, state: str) -> str { "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"state\":{\"state\":\"$state\"}}" }
+
+/// The work of the subagent at the end of `path`, each step an entry's place.
+priv fn work_of(t: Transcript, path: Vec<u64>) -> Transcript {
+    let work = t.clone()
+    for at in path { if work.entries[at].body is .Subagent { agent } { work = agent.view().work.clone() } }
+    work
+}
+
+test "a word deep under two subagents counts as a change of both, and of nothing beside them" {
+    let t = Transcript.new()
+    folded(mut t, "t1", spawn("a"))?
+    folded(mut t, "t1", spawn("b"))?
+    folded_under(mut t, "a", spawn("g"))?
+    folded_under(mut t, "a", chunk("beside"))?
+    folded_under(mut t, "g", chunk("deep"))?
+    let version = t.version
+    let first = t.entries[0].version
+    folded_under(mut t, "g", chunk("er"))?
+    assert t.version == version + 1 && t.entries[0].version == first + 1 && t.entries[1].version == 0
+    let a = work_of(t, [0])
+    let g = work_of(t, [0, 0])
+    assert a.entries[1].version == 0 && g.entries.len() == 1
+    assert (if g.entries[0].body is .Assistant { said } { said.text == "deeper" } else { false })
+}
+
+test "a mistake in an update of a subagent's changes nothing on the way down to it" {
+    let t = Transcript.new()
+    folded(mut t, "t1", spawn("a"))?
+    folded_under(mut t, "a", spawn("g"))?
+    let version = t.version
+    let first = t.entries[0].version
+    for update in ["{\"sessionUpdate\":\"agent_message_chunk\",\"content\":5}", "{\"sessionUpdate\":\"plan\",\"entries\":[{\"content\":\"a\"}]}", "{\"sessionUpdate\":\"subagent_update\"}"] {
+        let doc = chord.json.read(update)?
+        assert !t.apply_under("g", "t1", doc.root(), Came {})
+    }
+    folded_under(mut t, "nobody", chunk("lost"))?
+    folded_under(mut t, "g", "{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2}")?
+    assert t.version == version && t.entries[0].version == first && t.entries.len() == 1
+    assert work_of(t, [0, 0]).entries.is_empty()
+}
+
+test "a cancelled turn ends what cannot be cancelled alone; the agent's going ends the rest, and says so" {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "go" }, 1)
+    folded(mut t, "t1", spawn("a"))?
+    folded(mut t, "t1", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"b\",\"title\":\"Own\",\"capabilities\":{\"cancel\":{}}}")?
+    t.cancelled("t1", 9)
+    t.answered("t1", "cancelled")
+    assert (if t.entries[1].body is .Subagent { agent } { agent.view().state == .Cancelled && agent.view().ended == .Some(9) } else { false })
+    assert (if t.entries[2].body is .Subagent { agent } { agent.view().state == .Running } else { false })
+    t.stopping("b", true)
+    t.disconnected("", .Some(20))
+    t.disconnected("", .Some(30))
+    assert t.entries.len() == 5
+    assert (if t.entries[4].body is .AgentEnded { ended } { ended.name == "Own" && ended.state == .Disconnected && !ended.is_by_person && ended.ended == .Some(20) } else { false })
+}
+
+test "one the person stopped alone is said to have ended by them, once" {
+    let t = Transcript.new()
+    folded(mut t, "t1", spawn("a"))?
+    t.stopping("a", true)
+    let version = t.version
+    t.stopping("a", true)
+    t.stopping("nobody", true)
+    assert t.version == version
+    folded(mut t, "t1", stands("a", "cancelled"))?
+    folded(mut t, "t1", stands("a", "cancelled"))?
+    assert t.entries.len() == 2
+    assert (if t.entries[1].body is .AgentEnded { ended } { ended.is_by_person && ended.state == .Cancelled } else { false })
+}
+
+test "a task goes above the run of subagents, and what stands below it is still found" {
+    let t = Transcript.new()
+    folded(mut t, "t1", spawn("a"))?
+    folded(mut t, "t1", spawn("b"))?
+    folded(mut t, "t1", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"Run\"}")?
+    folded(mut t, "t1", "{\"sessionUpdate\":\"session_message\",\"messageId\":\"m\",\"recipientSessionId\":\"b\",\"content\":[{\"type\":\"text\",\"text\":\"Do\"}]}")?
+    assert (if t.entries[0].body is .AgentMessage { message } { message.is_task && message.agent == "b" } else { false })
+    folded(mut t, "t1", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c\",\"status\":\"completed\"}")?
+    folded_under(mut t, "b", chunk("Doing"))?
+    assert t.entries.len() == 4 && work_of(t, [2]).entries.len() == 1
+    assert (if t.entries[3].body is .Tool { call } { call.status == .Some("completed") } else { false })
+    let ids: Set<u64> = Set.new()
+    for e in t.entries { assert ids.insert(e.id) }
+}
+
+test "a permission of a subagent's is a part of its work; one of a stranger's, of the session's" {
+    let t = Transcript.new()
+    folded(mut t, "t1", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\"}")?
+    folded(mut t, "t1", spawn("a"))?
+    folded_under(mut t, "a", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\"}")?
+    let review = Review { outcome: "caution", reason: "why" }
+    t.reviewed_under("a", "c", review)
+    t.permitted_under("a", "t1", "Write", .None, .Some(review.clone()))
+    t.permitted_under("stranger", "t1", "Whose", .None, .None)
+    assert (if t.entries[0].body is .Tool { call } { call.review.is_none() } else { false })
+    let a = work_of(t, [1])
+    assert (if a.entries[0].body is .Tool { call } { call.review.is_some() } else { false })
+    assert a.entries.len() == 2 && t.entries.len() == 3
+}
+
+/// Folds 2000 of one update under a subagent.
+@budget(max_heap_allocs: 60, max_buffer_copies: 60)
+priv fn fold_often_under(mut t: Transcript, agent: str, update: std.json.DocNode) { for _ in 0..2000 { let _ = t.apply_under(agent, "t1", update, Came {}) } }
+
+/// The same in the session's own; the kind of a summary's chunk is itself a buffer, and read twice.
+@budget(max_heap_allocs: 4060, max_buffer_copies: 4060)
+priv fn fold_often(mut t: Transcript, update: std.json.DocNode) { for _ in 0..2000 { let _ = t.apply("t1", update, Came {}) } }
+
+test "a chunk under a nested subagent costs its depth, however much stands around it" {
+    let t = Transcript.new()
+    for i in 0..500 { t.append("t1", .Warning { message: "$i" }) }
+    for i in 0..200 { folded(mut t, "t1", spawn("s$i"))? }
+    folded_under(mut t, "s100", spawn("g"))?
+    for i in 0..500 { folded_under(mut t, "s100", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$i\"}")? }
+    let update = chord.json.read(chunk("more"))?
+    fold_often_under(mut t, "g", update.root())
+    let g = work_of(t, [600, 0])
+    assert (if g.entries[0].body is .Assistant { said } { said.text.len() == 8000 } else { false })
+}
+
+test "a piece of a compaction's summary costs what it says" {
+    let t = Transcript.new()
+    folded(mut t, "t1", "{\"sessionUpdate\":\"compaction_update\",\"compactionId\":\"k\",\"status\":\"in_progress\"}")?
+    for i in 0..2000 { t.append("t1", .Warning { message: "$i" }) }
+    let update = chord.json.read("{\"sessionUpdate\":\"compaction_summary_chunk\",\"compactionId\":\"k\",\"content\":{\"type\":\"text\",\"text\":\"more\"}}")?
+    fold_often(mut t, update.root())
+    assert (if t.entries[0].body is .Compaction { compaction } { compaction.summary.len() == 8000 } else { false })
+}
+
+test "a plan that is a reply keeps its entry when it is written anew, and leaves by its id" {
+    let t = Transcript.new()
+    folded(mut t, "t1", "{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"m\",\"content\":\"One\"}}")?
+    folded(mut t, "t1", chunk("after"))?
+    let id = t.entries[0].id
+    folded(mut t, "t2", "{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"m\",\"content\":\"Two\"}}")?
+    assert t.entries.len() == 2 && t.entries[0].id == id && t.entries[0].turn == "t1" && t.entries[0].version == 1
+    assert (if t.entries[0].body is .Assistant { said } { said.text == "Two" } else { false })
+    folded(mut t, "t2", "{\"sessionUpdate\":\"plan_removed\",\"planId\":\"m\"}")?
+    assert t.entries.len() == 1 && t.entries[0].version == 0
+}
+
+@budget(max_heap_allocs: 60, max_buffer_copies: 60)
+priv fn stream(mut t: Transcript, update: std.json.DocNode) { for _ in 0..2000 { let _ = t.apply("t1", update, Came {}) } }
+
+test "the last of many mode switches is noted once however much it prints, and a plan finds it" {
+    let t = Transcript.new()
+    for i in 0..3000 { folded(mut t, "t1", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c$i\",\"kind\":\"switch_mode\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"Plan\"}}]}")? }
+    let update = chord.json.read("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c2999\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"x\",\"data\":\"more\"}}}")?
+    stream(mut t, update.root())
+    assert (if t.places.switches.get_view("t1") is .Some(noted) { noted.len() == 3000 } else { false })
+    folded(mut t, "t1", "{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"m\",\"content\":\"Plan\"}}")?
+    assert (if t.entries[2999].body is .Tool { call } { call.content.is_empty() } else { false })
+    assert (if t.entries[2998].body is .Tool { call } { call.content.len() == 1 } else { false })
+}
+
+test "one id under two parents is found in each, and only then looked for again" {
+    let t = Transcript.new()
+    folded(mut t, "t1", spawn("a"))?
+    folded(mut t, "t1", spawn("b"))?
+    folded_under(mut t, "b", spawn("x"))?
+    assert t.twins.is_empty()
+    folded_under(mut t, "a", spawn("x"))?
+    assert t.twins.len() == 1
+    folded_under(mut t, "a", stands("x", "completed"))?
+    assert t.entries.len() == 4
+    folded(mut t, "t1", stands("b", "running"))?
+    assert t.entries.len() == 5
+}
+
+test "a mistake in an update stops at the first of its id" {
+    let t = Transcript.new()
+    for id in ["a", "b"] { folded(mut t, "t1", spawn(id))? }
+    for id in ["a", "b"] { folded_under(mut t, id, spawn("x"))? }
+    folded_under(mut t, "x", spawn("y"))?
+    let version = t.version
+    let versions = [t.entries[0].version, t.entries[1].version]
+    let doc = chord.json.read("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"y\",\"title\":5}")?
+    assert !t.apply_under("x", "t1", doc.root(), Came {})
+    assert t.version == version && t.entries[0].version == versions[0] && t.entries[1].version == versions[1]
+    assert work_of(t, [1, 0]).entries.is_empty() && t.twins.len() == 1
+}
+
+priv fn tells(id: str, more: str) -> str { "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\"$more}" }
+
+/// Subagents each announced by the one before it: `a1` to `a<n>`.
+priv fn nested(n: u64) -> Transcript needs { std.test.Asserts } fails { std.json.Bad } {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "go" }, 1)
+    folded(mut t, "t1", spawn("a1"))?
+    for i in 2..n + 1 { folded_under(mut t, "a${i - 1}", spawn("a$i"))? }
+    t
+}
+
+/// The ids by level, each with the count of those at that level.
+priv fn note_levels(t: Transcript, level: u64, mut into: Vec<Vec<str>>) {
+    for e in t.entries {
+        if e.body is .Subagent { agent } {
+            while into.len() < level { into.push([]) }
+            into[level - 1].push(agent.view().id.clone())
+            note_levels(agent.view().work, level + 1, mut into)
+        }
+    }
+}
+
+priv fn levels(t: Transcript) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    note_levels(t, 1, mut out)
+    out
+}
+
+/// The path to the `n`th entry of the subagent at level 99.
+priv fn deepest(n: u64) -> Vec<u64> {
+    let path: Vec<u64> = [1]
+    while path.len() < DEEPEST_AGENT - 1 { path.push(0) }
+    path.push(n)
+    path
+}
+
+test "subagents nest to level 100, and one announced deeper stands beside the one that announced it" {
+    assert levels(nested(100)?).len() == 100
+    for (n, last) in [(101u64, 2u64), (102, 3), (3000, 2901)] {
+        let by_level = levels(nested(n)?)
+        assert by_level.len() == 100
+        for i in 0u64..99 { assert by_level[i] == ["a${i + 1}"] }
+        assert by_level[99].len() == last && by_level[99][last - 1] == "a$n"
+    }
+}
+
+test "a mistake in what the deepest subagent tells of its own changes nothing" {
+    let t = nested(101)?
+    let version = t.version
+    for update in ["{\"sessionUpdate\":\"subagent_update\"}", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":5,\"title\":\"x\"}", tells("a101", ",\"title\":5")] {
+        let doc = chord.json.read(update)?
+        assert !t.apply_under("a100", "t1", doc.root(), Came {})
+    }
+    assert t.version == version && levels(t)[99].len() == 2
+}
+
+test "one that stands beside its parent hears its own work, and later updates by any session above it" {
+    let t = nested(101)?
+    folded_under(mut t, "a101", chunk("work"))?
+    folded_under(mut t, "a100", tells("a101", ",\"title\":\"Two\""))?
+    folded_under(mut t, "a99", tells("a101", ",\"description\":\"D\""))?
+    folded(mut t, "t1", tells("a101", ",\"state\":{\"state\":\"running\"}"))?
+    t.permitted_under("a101", "t1", "May I", .None, .None)
+    assert levels(t)[99] == ["a100", "a101"]
+    let work = work_of(t, deepest(1))
+    assert work.entries.len() == 2 && work.entries[0].body is .Assistant { .. } && work.entries[1].body is .Permission { .. }
+    let parent = work_of(t, deepest(1)[..99].to_vec())
+    assert (if parent.entries[1].body is .Subagent { agent } { agent.view().title == .Some("Two") && agent.view().description == .Some("D") } else { false })
+}
+
+priv fn message(id: str, from: str, to: str, text: str) -> str { "{\"sessionUpdate\":\"session_message\",\"messageId\":\"$id\",\"senderSessionId\":\"$from\",\"recipientSessionId\":\"$to\",\"content\":[{\"type\":\"text\",\"text\":\"$text\"}]}" }
+
+test "the messages of the deepest subagent with one of its own are its work, and not told to it" {
+    let t = nested(101)?
+    folded_under(mut t, "a100", message("m1", "a100", "a101", "task"))?
+    folded_under(mut t, "a100", message("m2", "a101", "a100", "reply"))?
+    folded_under(mut t, "a100", message("m3", "a100", "a101", "more"))?
+    folded_under(mut t, "a100", message("m3", "a100", "a101", "most"))?
+    folded_under(mut t, "a100", tells("a101", ",\"title\":\"New\""))?
+    folded_under(mut t, "a100", message("m4", "a100", "a101", "after"))?
+    folded_under(mut t, "a100", tells("a101", ",\"description\":\"D\""))?
+    folded_under(mut t, "a100", message("m5", "a100", "a101", "last"))?
+    folded_under(mut t, "a100", message("m6", "a100", "a101", ""))?
+    let said: Vec<str> = []
+    for e in work_of(t, deepest(0)).entries { if e.body is .AgentMessage { message: m } { said.push("${m.id} ${m.is_to_agent} ${m.agent} ${m.title ?? "none"} ${m.text} ${m.is_task}") } }
+    assert said == ["m1 true a101 New task true", "m2 false a101 New reply false", "m3 true a101 New most false", "m4 true a101 New after false", "m5 true a101 New last false"]
+    // As with one right under the session.
+    let near = nested(1)?
+    folded(mut near, "t1", message("m1", "s", "a1", "task"))?
+    folded(mut near, "t1", tells("a1", ",\"description\":\"D\""))?
+    assert (if near.entries[1].body is .AgentMessage { message: m } { m.title == .Some("Title of a1") } else { false })
+}
+
+/// By name, what the ends that got an entry of their own say.
+priv fn ends(t: Transcript) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in t.entries { if e.body is .AgentEnded { ended } { out.push(ended.name.clone()) } }
+    out
+}
+
+test "one that stands beside its parent is cancelled, stopped and disconnected as one under it, and its end said once" {
+    let cancelled = nested(102)?
+    folded_under(mut cancelled, "a101", tells("a102", ",\"capabilities\":{\"cancel\":{}}"))?
+    cancelled.cancelled("t1", 9)
+    cancelled.answered("t1", "cancelled")
+    let states: Vec<bool> = []
+    for e in work_of(cancelled, deepest(0)[..99].to_vec()).entries { if e.body is .Subagent { agent } { states.push(agent.view().state == .Cancelled) } }
+    assert states == [true, true, false]
+
+    let gone = nested(102)?
+    gone.answered("t1", "end_turn")
+    gone.disconnected("", .Some(9))
+    let names = ends(gone)
+    assert names.len() == 102 && names[99] == "Title of a100" && names[100] == "Title of a101" && names[101] == "Title of a102"
+    gone.disconnected("", .Some(10))
+    assert ends(gone).len() == 102
+
+    let late = nested(102)?
+    late.answered("t1", "end_turn")
+    late.stopping("a101", true)
+    let end = tells("a101", ",\"state\":{\"state\":\"idle\",\"stopReason\":\"cancelled\"}")
+    folded_under(mut late, "a100", end)?
+    folded_under(mut late, "a100", end)?
+    assert ends(late) == ["Title of a101"]
+}
+
+test "one id announced under two parents at the deepest level is one subagent, and two where their parents differ" {
+    let t = nested(101)?
+    folded_under(mut t, "a99", spawn("other"))?
+    folded_under(mut t, "other", tells("a101", ",\"title\":\"Again\""))?
+    assert levels(t)[99] == ["a100", "a101", "other"]
+    // Another branch down to level 100, where the id is new among those beside.
+    folded(mut t, "t1", spawn("b1"))?
+    for i in 2u64..101 { folded_under(mut t, "b${i - 1}", spawn("b$i"))? }
+    folded_under(mut t, "b100", spawn("a101"))?
+    assert levels(t).len() == 100 && levels(t)[99] == ["a100", "a101", "other", "b100", "a101"]
+    t.answered("t1", "end_turn")
+    folded(mut t, "t1", stands("a101", "completed"))?
+    // Two of one id each say an end, and the first answers for both, as anywhere.
+    assert ends(t) == ["Again", "Again"]
+}
+
+/// How many lines say that a subagent ended.
+priv fn ends_in(t: Transcript) -> u64 { t.entries.filter({ each => each.body is .AgentEnded { .. } }).len() }
+
+test "a past does not say the end of what outlived its turn, until an entry goes between its others" {
+    let t = Transcript.new()
+    t.recall { mut past =>
+        past.prompted("t1", Prompt { text: "go" }, 1)
+        let spawned = chord.json.read(spawn("a")) catch { std.json.Bad { .. } => return }
+        let _ = past.apply("t1", spawned.root(), Came {})
+        past.answered("t1", "end_turn")
+        let ended = chord.json.read(stands("a", "completed")) catch { std.json.Bad { .. } => return }
+        let _ = past.apply("t1", ended.root(), Came {})
+    }
+    assert ends_in(t) == 0 && !t.is_past
+}

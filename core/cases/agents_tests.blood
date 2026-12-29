@@ -1,0 +1,13 @@
+namespace chord.cases
+
+test "every known agent, as it is written down once more in agents.txt" {
+    let out = ""
+    for a in chord.agents.known() {
+        let runner = match a.runner { .Npx => "npx", .Uvx => "uvx", .Cli => "cli", .Settings => "settings" }
+        out.push("${a.name}\n  title ${a.title}\n  runner $runner\n")
+        for word in a.argv { out.push("  word $word\n") }
+        for pair in a.env { out.push("  env $pair\n") }
+        out.push("  install ${a.install ?? "null"}\n  pinned ${if a.pinned().is_empty() { "null" } else { a.pinned() }}\n  servers ${a.takes_mcp}\n  fast ${a.fast_option ?? "null"}\n")
+    }
+    provide { std.sys.SystemFs } { check_answers("agents", out)? }
+}

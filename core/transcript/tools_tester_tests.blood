@@ -1,0 +1,66 @@
+namespace chord.transcript
+
+priv fn tool_update(mut t: Transcript, turn: str, fields: str) -> bool fails { std.json.Bad } {
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call_update\",$fields}")?
+    t.apply(turn, doc.root(), Came {})
+}
+
+test "a late update keeps the first finished status and the review across a permission entry" {
+    let t = Transcript.new()
+    assert tool_update(mut t, "first", r#""toolCallId":"a","status":"failed","locations":[{"path":"old"}]"#)?
+    t.reviewed("a", Review { outcome: "caution", reason: "check" })
+    t.permitted("first", "Run", .None, .None)
+    assert tool_update(mut t, "next", r#""toolCallId":"b","status":"pending""#)?
+    let before = t.version
+    assert !tool_update(mut t, "next", r#""toolCallId":"a","status":"unknown","locations":[{"path":"new"},{"path":"bad","line":false}]"#)?
+    assert t.version == before
+    for status in ["completed", "in_progress", "pending"] {
+        assert tool_update(mut t, "next", "\"toolCallId\":\"a\",\"status\":\"$status\",\"kind\":\"future\"")?
+    }
+    assert t.entries.len() == 3 && t.entries[0].turn == "first"
+    assert t.entries[0].version == 4 && t.entries[1].version == 0 && t.entries[2].version == 0
+    if t.entries[0].body is .Tool { call } {
+        assert call.status == .Some("failed") && call.kind == "future"
+        assert call.locations.len() == 1 && call.locations[0].path == "old"
+        assert (if call.review is .Some(review) { review.reason == "check" } else { false })
+    } else { assert false }
+}
+
+test "a whole terminal snapshot resets a cut and an open escape before the final delta and exit" {
+    let t = Transcript.new()
+    let prefix = "\"toolCallId\":\"a\",\"_meta\":"
+    let chunk = "x".repeat(29999)
+    assert tool_update(mut t, "t", "$prefix{\"terminal_output\":{\"terminal_id\":\"x\",\"data\":\"😀$chunk\\u001b[\"}}")?
+    if t.entries[0].body is .Tool { call } {
+        let s = call.terminals[0].screen
+        assert s.is_cut && s.escape.is_some() && s.text() == chunk
+    } else { assert false }
+    let meta = r#"{"terminal_exit":{"terminal_id":"x","exit_code":7},"terminal_output_delta":{"terminal_id":"x","data":"m!"},"terminal_output":{"terminal_id":"x","data":"ok"},"terminal_info":{"terminal_id":"x","cwd":false}}"#
+    assert tool_update(mut t, "t", "$prefix$meta")?
+    if t.entries[0].body is .Tool { call } {
+        assert call.terminals.len() == 1
+        let x = call.terminals[0]
+        assert x.screen.text() == "okm!" && !x.screen.is_cut && x.screen.escape.is_none()
+        assert x.is_over && x.folder.is_none() && x.exit_code == .Some(.Whole { n: 7 })
+    } else { assert false }
+}
+
+test "terminal lookups stay local to each call when both lists are updated backwards" {
+    let t = Transcript.new()
+    for pass in 0..2 {
+        for i in 0..128 {
+            let at = if pass == 0 { i } else { 127 - i }
+            let id = at % 8
+            let terminal = at / 8
+            let data = "$id/$terminal/$pass"
+            assert tool_update(mut t, "t", "\"toolCallId\":\"$id\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"$terminal\",\"data\":\"$data\"}}")?
+        }
+    }
+    assert t.entries.len() == 8
+    for id in 0..8 {
+        if t.entries[id].body is .Tool { call } {
+            assert call.terminals.len() == 16
+            for n in 0..16 { assert call.terminals[n].screen.text() == "$id/$n/0$id/$n/1" }
+        } else { assert false }
+    }
+}

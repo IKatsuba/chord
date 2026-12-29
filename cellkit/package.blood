@@ -1,0 +1,14 @@
+/// A general terminal layer over Blood's own; it knows nothing of chord or of agents.
+Package {
+    name: "cellkit"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "cells", source: .Path { path: "../cells" } }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "syntax", source: .Blood }
+        Dep { name: "diff", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {}
+}

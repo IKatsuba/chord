@@ -1,0 +1,75 @@
+// The agent's account, and a start or a prompt that it refuses until somebody signs in: that is told together with the account, which is
+// waited for a moment where the agent has yet to say it.
+namespace chord.session
+
+/// How long a refusal waits for the account.
+const ACCOUNT_MS: u64 = 1000
+
+/// What the agent refused, until its account is there, or `until` at the latest.
+struct Unsigned { until: u64, of: Halted }
+enum Halted { Turn { failure: chord.transcript.Failure }, Start { fault: StartFault } }
+
+/// Whether the agent says that it can tell its account.
+priv fn tells_account(result: std.json.DocNode) -> bool {
+    let .Some(agent) = result.get("agentCapabilities") else { return false }
+    let .Some(auth) = agent.get("auth") else { return false }
+    if auth.get("status") is .Some(status) { is_truthy(status) } else { false }
+}
+
+/// Beside the start, and once. Nothing else waits for the answer.
+fn Session.ask_account(mut s: Session, result: std.json.DocNode, mut out: Vec<Act>) {
+    if !tells_account(result) { return }
+    s.account = s.account.asked()
+    s.is_account_pushed = false
+    s.call(.Account, "auth/status", "{}", mut out)
+}
+
+/// The agent tells of its account by itself. That is newer than an answer which comes after it.
+fn Session.pushed_account(mut s: Session, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    let .Some(status) = root.get("params") else { return }
+    if !status.is_object() { return }
+    s.is_account_pushed = true
+    s.account = chord.account.Account.heard(status)
+    s.tell_unsigned(now, mut out)
+}
+
+fn Session.answered_account(mut s: Session, status: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    if status is .Some(said) { if !s.is_account_pushed { s.account = chord.account.Account.heard(said) } } else { s.account = s.account.failed() }
+    s.tell_unsigned(now, mut out)
+}
+
+/// The connection is over: no answer will come.
+fn Session.lose_account(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.account is .Asked { s.account = .Unanswered }
+    s.tell_unsigned(now, mut out)
+}
+
+/// When that is known, if the agent's exit is not by then.
+fn Session.account_end_at(s: Session) -> Option<u64> {
+    if !(s.account is .Asked) || !(s.phase is .Opening || s.phase is .Ready) { return .None }
+    .Some(s.shut_at? + EXIT_MS)
+}
+
+fn Session.unsigned_at(s: Session) -> Option<u64> { if s.unsigned is .Some(it) { .Some(it.until) } else { .None } }
+
+/// The agent wants a sign-in. A turn that is already called off waits for nothing.
+fn Session.refuse_unsigned(mut s: Session, move of: Halted, now: Now, mut out: Vec<Act>) {
+    s.unsigned = .Some(Unsigned { until: now.ms + ACCOUNT_MS, of: move of })
+    if !(s.account is .Asked) || s.transcript.turn is .Cancelling { .. } { s.tell_unsigned(now, mut out) }
+}
+
+/// Tells what was refused, with what is known of the account.
+fn Session.tell_unsigned(mut s: Session, now: Now, mut out: Vec<Act>) {
+    let .Some(it) = std.mem.replace(mut s.unsigned, .None) else { return }
+    match move it.of {
+        .Turn { failure } => s.ended(.Failed { failure: chord.transcript.Failure { sign_in: s.with_account(failure.sign_in), ..failure.clone() } }, now, mut out),
+        .Start { fault } => s.unopened(StartFault { sign_in: s.with_account(fault.sign_in), ..fault.clone() }, mut out),
+    }
+}
+
+priv fn Session.with_account(s: Session, sign_in: Option<chord.account.SignIn>) -> Option<chord.account.SignIn> {
+    let .Some(it) = sign_in else { return .None }
+    .Some(chord.account.SignIn { account: s.account.clone(), ..it.clone() })
+}
+
+fn Session.sign_in(s: Session, message: str) -> chord.account.SignIn { chord.account.SignIn { message: message.clone(), ways: s.ways.clone() } }

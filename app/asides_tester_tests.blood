@@ -1,0 +1,113 @@
+namespace chord.app
+
+/// A hidden read must not acquire an identity even briefly, including while its process is stopping.
+priv fn alone_with_reads(mut a: App) {
+    assert a.front() == MAIN && a.session_at(MAIN) == .Some(1)
+    assert a.teller.roster.agents.len() == 1 && a.spent().len() == 1
+    assert a.sessions[0].transcript.entries.is_empty() && a.sessions[0].waits.is_empty()
+    assert a.news.is_empty() && a.records.is_empty() && a.tells_of().is_empty()
+    assert !a.notice.is_open()
+}
+
+test "asides: overlapping reads of all runtimes stay private through failures and late exits" (seed: u64) {
+    let a = with_main()
+    a.watch(.Some("/notices"))
+    let rng = std.rand.seeded(seed)
+    let pending: Vec<(str, u64)> = []
+    for runtime in chord.agents.known() {
+        let _ = a.read([])
+        a.read_offer(runtime.name, AT)?
+        let proc = a.made
+        a.read_offer(runtime.name, AT)?
+        assert a.made == proc && aside_commands(a) == ["agent"]
+        let .Some(session) = a.session_of(proc) else { return assert false }
+        assert session != proc && a.agent_of(session).is_none()
+        let .Some(s) = a.session(session) else { return assert false }
+        assert s.spec.brought.servers.is_empty() && s.spec.model.is_none() && s.spec.mode.is_none()
+        pending.push((runtime.name.clone(), proc))
+        let _ = a.told()
+        alone_with_reads(mut a)
+    }
+    assert pending.len() == 36 && a.readings.len() == 36
+    let stopping: Vec<u64> = []
+    while !pending.is_empty() {
+        let (name, proc) = pending.remove(rng.below(pending.len()))?
+        if name != "dimcode" && pending.len() % 3 == 0 {
+            a.heard(.Refused { proc, why: "gone" }, AT)
+            assert a.offered.get_cloned(0) is .Some(.NotRead { runtime, .. }) && runtime == name
+        } else {
+            a.heard(.Lines { proc, lines: [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${permission_at("full-access")}}}"] }, AT)
+            assert a.offered.get_cloned(0) is .Some(.Read { runtime, .. }) && runtime == name
+            assert a.out.any({ each => each is .Stop { proc: target } && target == proc })
+            stopping.push(proc)
+        }
+        assert a.offered.len() == 1 && a.readings.len() == pending.len()
+        a.offered.clear()
+        alone_with_reads(mut a)
+        let _ = a.told()
+    }
+    while !stopping.is_empty() {
+        let proc = stopping.remove(rng.below(stopping.len()))?
+        a.heard(.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+        assert a.offered.is_empty()
+        alone_with_reads(mut a)
+    }
+    assert a.sessions.len() == 1
+}
+
+test "asides: a task and a hidden read of dimcode share neither the job nor the warning" {
+    for first in [true, false] {
+        let a = with_main()
+        a.watch(.Some("/notices"))
+        assert a.records.is_empty()
+        a.read_offer("dimcode", AT)?
+        assert a.records.is_empty()
+        let read = a.made
+        a.goes(MAIN, "go")
+        let _ = a.open_task(MAIN, "dimcode", "only a task", AT)?
+        let task = a.made
+        assert read != task && aside_commands(a) == ["agent", "agent"]
+        let _ = a.told()
+        for proc in [if first { read } else { task }, if first { task } else { read }] {
+            let before = a.records.len()
+            let sent = a.says(proc, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${permission_at("full-access")}}}"])
+            if proc == read {
+                assert sent.contains("stop $read") && !sent.contains("session/prompt")
+                assert a.offered.len() == 1 && a.records.len() == before
+            } else {
+                assert sent.contains("$task < session/prompt") && !sent.contains("stop $task")
+                assert a.records.any({ e => e is .Beside { session: 3, .. } })
+                assert a.records.any({ e => e is .Append { session: 3, text } && text.contains("only a task") })
+                assert a.records.any({ e => e is .Append { session: 1, text } && text.contains(a.tasks[0].id) })
+                assert a.asked_notices() == "ask 1 /notices"
+            }
+        }
+        assert a.readings.is_empty() && a.teller.roster.agents.len() == 1
+    }
+}
+
+priv fn aside_commands(a: App) -> Vec<str> {
+    [std.text.join(program.argv, "|") for each in a.out if each is .Start { program, .. }]
+}
+
+test "asides: an existing child and fork cannot reuse an earlier command after the guard changes" {
+    let a = with_main()
+    let (child, _) = a.beside("reader", "child")?
+    let (forked, _) = a.beside("twig", "branch", .Some("main"))?
+    let before = a.made
+    let bare = chord.cli.scripted("stale")
+    bare.given = chord.cli.Given {}
+    a.starts = .Some(move bare)
+    let refused = NotOpened.NoStart { why: .Refused { why: chord.cli.fake_refusal("codex") } }
+    assert (try a.open_task(child, "codex", "job", AT)) is .Err(why) && why == refused
+    assert (try a.read_offer("codex", AT)) is .Err(why) && why == refused
+    assert (try a.open_beside("codex", "again", "again", .None, AT)) is .Err(why) && why == refused
+    assert (try a.fork_beside(forked, "another", "another", AT)) is .Err(why) && why == NotOpened.NoStart { why: .Refused { why: chord.cli.fake_refusal("fake") } }
+    assert a.made == before && a.out.is_empty() && a.readings.is_empty() && a.sessions.len() == 3
+    a.starts = .Some(chord.cli.scripted("new program"))
+    let _ = a.open_task(child, "codex", "job", AT)?
+    a.read_offer("codex", AT)?
+    let _ = a.open_beside("codex", "again", "again", .None, AT)?
+    let _ = a.fork_beside(forked, "another", "another", AT)?
+    assert aside_commands(a) == ["new|program", "new|program", "new|program", "new|program"]
+}

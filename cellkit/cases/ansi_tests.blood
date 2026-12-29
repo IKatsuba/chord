@@ -1,0 +1,90 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Coloured { text: str, under: u64, widths: Vec<u64> }
+
+priv fn under_of(n: u64) -> tui.Style {
+    match n {
+        1 => .{ dim: true },
+        2 => .{ foreground: tui.Color.ansi(6), bold: true },
+        3 => .{ background: tui.Color.rgb(1, 2, 3), underline: true },
+        _ => .{},
+    }
+}
+
+/// Each case's text in the styles its escapes ask for, broken as words are and as a tool's lines are.
+fn ansi(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Coloured = std.json.decode(line)?
+        let s = cellkit.Styled.ansi(given.text, under_of(given.under))
+        let has_broken = false
+        for c in s.text.chars() { if c < 9 || c >= 14 && c < 32 || c == 0x9B || c == 0x9D { has_broken = true } }
+        for width in given.widths {
+            show_coloured(mut out, "word $width", s, width, .{})
+            if !has_broken { show_coloured(mut out, "line $width", s, width, .{ wrap: .Ansi, tab: 8, stops: true }) }
+        }
+    }
+    out
+}
+
+priv fn show_coloured(mut out: str, name: str, s: cellkit.Styled, width: u64, flow: cellkit.Flow) {
+    let r = cellkit.Rows {}
+    r.text(s, width, .{}, .{}, flow)
+    out.push(name)
+    for y in 0..r.len() {
+        out.push(" |")
+        let text = ""
+        let style = ""
+        let end = if y + 1 < r.len() { r.rows[y + 1].first.to_u64() } else { r.runs.len() }
+        for run in r.runs[r.rows[y].first.to_u64()..end] {
+            let part = if run.at < run.end { r.decor[run.at.to_u64()..run.end.to_u64()].clone() } else { r.copy[run.from.to_u64()..run.to.to_u64()].clone() }
+            let shown = seen(part)
+            if shown.is_empty() { continue }
+            let next = pen_name(run.style)
+            if next != style {
+                if !style.is_empty() { out.push(" ${std.json.encode(text)} $style") }
+                text = ""
+                style = next
+            }
+            text.push(shown)
+        }
+        if !style.is_empty() { out.push(" ${std.json.encode(text)} $style") }
+    }
+    out.push("\n")
+}
+
+/// Without what takes no cell.
+priv fn seen(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        if cells.of(text[at..end]) > 0 { out.push(text[at..end]) }
+        at = end
+    }
+    out
+}
+
+priv fn pen_name(st: tui.Style) -> str {
+    let out = "${colour_name(st.foreground)}/${colour_name(st.background)}/"
+    let attributes = st.resolved_attributes()
+    for (bit, name) in [(ui.tokens.ATTR_BOLD, "b"), (ui.tokens.ATTR_DIM, "d"), (ui.tokens.ATTR_ITALIC, "i"), (ui.tokens.ATTR_UNDERLINE, "u"), (ui.tokens.ATTR_REVERSE, "r"), (ui.tokens.ATTR_STRIKE, "s")] { if attributes & bit != 0 { out.push(name) } }
+    out
+}
+
+priv fn colour_name(c: tui.Color) -> str {
+    match c.to_term() {
+        .Default => "-",
+        .Ansi { idx } => "$idx",
+        .Palette { idx } => "$idx",
+        .Rgb { r, g, b } => "$r.$g.$b",
+    }
+}
+
+test "the colours of a program's output" {
+    provide { std.sys.SystemFs } { check_answers("ansi", ansi(cases_of("ansi")?)?)? }
+}

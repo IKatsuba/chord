@@ -1,0 +1,151 @@
+/// A numbered list to choose from whose choices take as many rows as they need. `Choices` is the same with a row for each.
+namespace cellkit
+
+pub struct TallChoices {
+    /// The lit one, from 0.
+    pub lit: u64 = 0
+    /// The row each choice begins on when all are laid out, and the one after the last.
+    starts: Vec<u64> = [0]
+    width: u64 = 0
+    /// The most rows it may take, and the first in sight.
+    room: u64 = 0
+    top: u64 = 0
+}
+
+/// A row in sight: row `line` of a choice. `edge` stands in a column of its own where not everything is in sight.
+struct TallRow { choice: u64, line: u64, edge: str }
+
+/// Sets how many rows each choice takes in `width` cells, one at the least, and the most the list may. What changes brings the lit one
+/// into sight by the least scrolling; of one taller than the list, its first row.
+pub fn TallChoices.fit(mut c: TallChoices, heights: [u64], width: u64, room: u64) {
+    let starts: Vec<u64> = [0]
+    let end: u64 = 0
+    for h in heights {
+        end += std.num.max(h, 1)
+        starts.push(end)
+    }
+    if starts == c.starts && width == c.width && room == c.room { return }
+    let was = c.top
+    let was_drawn = c.count() > 0 && c.room > 0
+    let first = c.choice_at(was)
+    let into = was - std.num.min(was, c.starts[first])
+    c.starts = move starts
+    c.width = width
+    c.room = room
+    c.lit = std.num.min(c.lit, heights.len().saturating_sub(1))
+    if heights.is_empty() || room == 0 { return }
+    c.top = c.placed(c.lit, true)
+    // Where that comes to the same number as before, the row that was the first stays so instead, and the lit choice may be cut: a fault of
+    // the Dart app's framework copied.
+    if was_drawn && c.top == was && c.total() > room && first < c.count() { c.top = std.num.min(c.starts[first] + std.num.min(into, c.tall(first) - 1), c.total() - c.space(c.lit)) }
+}
+
+/// The choice that a row of all of them is of.
+priv fn TallChoices.choice_at(c: TallChoices, row: u64) -> u64 {
+    let (low, high) = (0u64, c.count().saturating_sub(1))
+    while low < high {
+        let mid = (low + high) / 2
+        if c.starts[mid + 1] <= row { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+priv fn TallChoices.count(c: TallChoices) -> u64 { c.starts.len() - 1 }
+
+priv fn TallChoices.total(c: TallChoices) -> u64 { c.starts[c.count()] }
+
+priv fn TallChoices.tall(c: TallChoices, i: u64) -> u64 { c.starts[i + 1] - c.starts[i] }
+
+/// The rows left for choices. Where not all are in sight one row says how many are not, unless the lit choice needs them all.
+priv fn TallChoices.space(c: TallChoices, i: u64) -> u64 { if c.total() <= c.room || c.tall(i) >= c.room { c.room } else { c.room - 1 } }
+
+/// The first row in sight with choice `i`, come to from above when it `is_down`, over `space` rows.
+priv fn TallChoices.placed(c: TallChoices, i: u64, is_down: bool) -> u64 {
+    let (total, start, end, space) = (c.total(), c.starts[i], c.starts[i + 1], c.space(i))
+    if total <= space { return 0 }
+    let top = c.top
+    if end - start <= space { top = std.num.max(std.num.min(top, start), end.saturating_sub(space)) } else if is_down {
+        top = if start < top { start } else { std.num.max(top, (start + 1).saturating_sub(space)) }
+    } else {
+        top = if end > top + space { end - space } else { std.num.min(top, end - 1) }
+    }
+    std.num.min(top, total - space)
+}
+
+/// Lights the next one. It scrolls by the rows there were for the last: from one that needed them all to the end, the last row stays out of
+/// sight, unless that would scroll nothing: a fault of the Dart app's framework copied.
+priv fn TallChoices.light(mut c: TallChoices, i: u64, is_down: bool) {
+    let space = c.space(c.lit)
+    c.lit = i
+    let to = c.placed(i, is_down)
+    let most = std.num.min(to, c.total().saturating_sub(space))
+    c.top = if most == c.top { to } else { most }
+}
+
+/// Whether a key does anything here. One it does not is another's.
+pub fn TallChoices.hears(c: TallChoices, what: Choosing) -> bool { c.count() > 0 && c.room > 0 && (if what is .Number(n) { n >= 1 && n <= c.count() } else { true }) }
+
+/// Does what a key asks; the choice it takes, from 0, if it takes one. One taller than the list is read row by row before the next is lit.
+pub fn TallChoices.act(mut c: TallChoices, what: Choosing) -> Option<u64> {
+    if !c.hears(what) { return .None }
+    match what {
+        .Lit => return .Some(c.lit),
+        .Number(n) => return .Some(n - 1),
+        .Up => {
+            if c.tall(c.lit) > c.room && c.starts[c.lit] < c.top { c.top -= 1 } else if c.lit > 0 { c.light(c.lit - 1, false) }
+        },
+        .Down => {
+            if c.tall(c.lit) > c.room && c.starts[c.lit + 1] > c.top + c.room { c.top += 1 } else if c.lit + 1 < c.count() { c.light(c.lit + 1, true) }
+        },
+    }
+    .None
+}
+
+/// What is in sight, and how many choices are wholly out of it.
+priv fn TallChoices.shown(c: TallChoices) -> (Vec<TallRow>, u64) {
+    let out: Vec<TallRow> = []
+    if c.count() == 0 || c.room == 0 { return (out, 0) }
+    let total = c.total()
+    let is_cut = total > c.room
+    let space = if is_cut { c.space(c.lit) } else { total }
+    let top = if is_cut { std.num.min(c.top, total - space) } else { 0 }
+    let seen: u64 = 0
+    for i in c.choice_at(top)..c.count() {
+        if c.starts[i] >= top + space { break }
+        seen += 1
+        for row in std.num.max(c.starts[i], top)..std.num.min(c.starts[i + 1], top + space) {
+            let edge = if !is_cut { "" } else if row == top && top > 0 { "↑ " } else if row + 1 == top + space && row + 1 < total { "↓ " } else { "  " }
+            out.push(TallRow { choice: i, line: row - c.starts[i], edge })
+        }
+    }
+    (out, if c.tall(c.lit) >= c.room { 0 } else { c.count() - seen })
+}
+
+/// How many cells of `width` a choice's own rows have: after the mark, the number, and the column of the arrows where not all is in sight.
+pub fn choice_cells(width: u64, count: u64, is_cut: bool) -> u64 { width.saturating_sub(3 + "$count.".len() + (if is_cut { 2 } else { 0 })) }
+
+/// The choices with a row in sight: the first, and the one after the last.
+pub fn TallChoices.in_sight(c: TallChoices) -> (u64, u64) {
+    let (shown, _) = c.shown()
+    if shown.is_empty() { (0, 0) } else { (shown[0].choice, shown[shown.len() - 1].choice + 1) }
+}
+
+/// Its rows. `its` has the rows of each choice of `in_sight`, as many as it was fitted with: how many blank cells each begins with, and its text.
+pub fn TallChoices.rows(c: TallChoices, width: u64, look: ChoiceLook, its: [Vec<(u64, str)>]) -> Rows {
+    let r = Rows {}
+    let (shown, hidden) = c.shown()
+    let first = if shown.is_empty() { 0 } else { shown[0].choice }
+    for row in shown {
+        let is_first = row.line == 0
+        let style = if row.choice == c.lit { look.lit } else { look.text }
+        let lead = Styled.of(if row.choice == c.lit && is_first { "❯ " } else { "  " }, look.lit)
+        lead.push(row.edge, look.dim)
+        let number = numbered(row.choice, c.count(), "")
+        lead.push(if is_first { number.clone() } else { " ".repeat(number.len()) }, if is_first { style } else { tui.Style {} })
+        let (blank, text) = its[row.choice - first].get_cloned(row.line) ?? (0, "")
+        lead.push(" ".repeat(blank))
+        r.text(Styled.of(text, style), width, lead, .{}, .{ wrap: .None })
+    }
+    if hidden > 0 { r.text(Styled.of("    … +$hidden more", look.dim), width, .{}, .{}, .{ wrap: .None }) }
+    r
+}

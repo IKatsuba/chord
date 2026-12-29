@@ -1,0 +1,30 @@
+# what chord draws; the first mark of the working line is the lit one
+   └─ Agent · 0 tool uses
+      ⎿  Initializing…
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  2 agents still running   Fake Large…
+    background  ● main's agent
+                asking ·
+                ? main's agent
+                untracked ·
+                main's agent running
+--- styles
+0:3-5 - - dim
+0:6-11 - - bold
+0:12-25 - - dim
+1:6-22 - - dim
+3:0-40 p244
+4:0-1 p244
+4:39-40 p244
+5:0-40 p244
+6:2-38 - - dim
+7:4-14 - - dim
+7:16-30 #ffc107
+8:16-22 #ffc107
+8:23-24 - - dim
+9:16-30 - - dim
+10:16-27 - - dim
+11:16-36 - - dim

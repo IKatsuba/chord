@@ -1,0 +1,115 @@
+mcpasked-0.120x40 none
+mcpasked-0.80x24 none
+mcpasked-back.120x40 none
+mcpasked-back.80x24 none
+mcpasked-before.120x40 none
+mcpasked-before.80x24 none
+mcpbusy-0.80x24 none
+mcpbusy-theme.80x24 none
+mcpctrlc-0.80x24 none
+mcpctrlc-c.80x24 none
+mcpctrld-0.80x24 none
+mcpfailed-0.80x24 none
+mcpfew-0.80x24 none
+mcpfew-80x14.80x14 none
+mcpfew-80x15.80x15 none
+mcpfew-80x16.80x16 none
+mcpfew-80x17.80x17 none
+mcpfew-80x18.80x18 none
+mcpfew-80x19.80x19 none
+mcpfew-80x20.80x20 none
+mcpflag-0.120x40 none
+mcpflag-0.80x24 none
+mcpflagone-0.80x24 none
+mcpform-0.80x24 none
+mcpform-back.80x24 none
+mcpgood-0.120x40 none
+mcpgood-0.80x24 none
+mcphelp-0.80x24 none
+mcphelp-esc.80x24 4 21
+mcphelp-help.80x24 none
+mcphelp-twice.80x24 4 21
+mcphttp-0.80x24 none
+mcpkeys-0.80x24 none
+mcpkeys-again.80x24 4 21
+mcpkeys-enter.80x24 none
+mcpkeys-esc.80x24 4 21
+mcpkeys-help.80x24 none
+mcpkeys-palette.80x24 none
+mcpkeys-typed.80x24 none
+mcpleft-0.80x24 4 21
+mcpleft-answered.80x24 none
+mcpleft-chord.80x24 none
+mcplight-0.80x24 none
+mcplost-0.120x40 none
+mcplost-0.80x24 none
+mcplostall-0.120x40 none
+mcplostall-0.80x24 none
+mcplostkey-0.80x24 none
+mcplostonly-0.120x40 none
+mcplostonly-0.80x24 none
+mcplosttwo-0.80x24 none
+mcpmany-.120x40 none
+mcpmany-.80x24 none
+mcpmany-0.120x40 none
+mcpmany-0.80x24 none
+mcpmany-24x24.24x24 none
+mcpmany-40x24.40x24 none
+mcpmany-80x10.80x10 none
+mcpmany-80x12.80x12 none
+mcpmany-80x16.80x16 none
+mcpmany-80x20.80x20 none
+mcpmany-80x3.80x3 4 2
+mcpmany-80x30.80x30 none
+mcpmany-80x4.80x4 4 2
+mcpmany-80x5.80x5 4 2
+mcpmany-80x6.80x6 none
+mcpmany-80x8.80x8 none
+mcpmore-0.80x24 none
+mcpmore-click.80x24 none
+mcpmore-closed.80x24 4 21
+mcpmore-down.80x24 none
+mcpmore-wheel.80x24 none
+mcpnone-0.120x40 none
+mcpnone-0.80x24 none
+mcpnotes-0.120x40 none
+mcpnotes-0.80x24 none
+mcpnotes-50x24.50x24 none
+mcpnotes-80x20.80x20 none
+mcpnotes-80x30.80x30 none
+mcpnotice-due.80x24 none
+mcpnotice-esc.80x24 none
+mcpone-0.120x40 none
+mcpone-0.80x24 none
+mcpopen-0.80x24 none
+mcpopen-args.80x24 19 21
+mcpopen-list.80x24 7 21
+mcpopen-palette.80x24 11 3
+mcpopen-picked.80x24 none
+mcpopen-up.80x24 19 21
+mcpplan-0.80x24 none
+mcpplan-back.80x24 none
+mcpqueue-0.80x24 none
+mcprebound-0.80x24 none
+mcprebound-esc.80x24 none
+mcprebound-q.80x24 4 21
+mcpset-0.120x40 none
+mcpset-0.80x24 none
+mcpstart-0.120x40 none
+mcpstart-0.80x24 none
+mcpstart-there.120x40 none
+mcpstart-there.80x24 none
+mcpstdio-0.120x40 none
+mcpstdio-0.80x24 none
+mcptall-0.80x24 none
+mcpturn-0.80x24 none
+mcpturn-esc.80x24 4 21
+mcpturn-twice.80x24 4 21
+mcpverbose-0.80x24 4 21
+mcpwide-0.120x40 none
+mcpwide-0.80x24 none
+mcpwide-12x40.12x40 none
+mcpwide-160x50.160x50 none
+mcpwide-20x40.20x40 none
+mcpwide-40x40.40x40 none
+mcpwide-60x30.60x30 none

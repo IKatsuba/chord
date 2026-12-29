@@ -1,0 +1,24 @@
+namespace chord.cases
+
+/// What the words of the providers come to, and what is said of that, for each case.
+fn budgets(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let given = doc.root()
+        let answer = if given.get("answer") is .Some(whole) { chord.json.written(whole) } else {
+            let its = if given.get("codex") is .Some(account) { chord.budgets.codex(account, given.get("limits")) } else { chord.budgets.claude(given.get("claude") ?? given) }
+            chord.budgets.Budgets { read_at: "2026-10-28T13:00:05.120Z", providers: [its] }.json()
+        }
+        if given.get("answer").is_none() { out.push("$answer\n") }
+        for each in chord.budgets.lines(answer) { out.push("  $each\n") }
+    }
+    out
+}
+
+test "the limits that providers tell" {
+    provide { std.sys.SystemFs } { check_answers("budgets", budgets(cases_of("budgets")?)?)? }
+}

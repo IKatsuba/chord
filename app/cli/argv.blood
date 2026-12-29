@@ -1,0 +1,285 @@
+// Follows shell-quote 1.12.0's `parse`, kept to what the Dart app calls.
+// https://github.com/ljharb/shell-quote/blob/v1.12.0/parse.js
+//
+// The MIT License
+//
+// Copyright (c) 2013 James Halliday (mail@substack.net)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+namespace chord.cli
+
+/// The words of the command a person gave for an agent, as a shell would split them, `$NAME` left as
+/// written: the shell that would expand it already did for a flag, and a settings file names no
+/// shell. Fails with what the Dart app says of a line that holds shell syntax or nothing.
+pub fn argv_of(command: chord.settings.Command) -> Vec<str> fails { Unusable } {
+    let words: Vec<str> = []
+    match command {
+        .Argv { argv } => words = argv.clone(),
+        .Line { line } => {
+            let is_plain = true
+            let c: Vec<std.text.Char> = []
+            for each in line.chars() { c.push(each) }
+            let split = Split { c: move c }
+            while split.next()? is .Some(word) { if word is .Word { text } { words.push(text.clone()) } else { is_plain = false } }
+            if !is_plain { fail Unusable { why: "The agent command \"$line\" holds shell syntax; give a plain command line." } }
+        },
+    }
+    if words.is_empty() || words[0].is_empty() { fail Unusable { why: "The agent command is empty." } }
+    let out: Vec<str> = []
+    for word in words { out.push(whole(word)) }
+    out
+}
+
+/// Why a command line cannot be run.
+pub struct Unusable { pub why: str }
+
+/// A word, or something a shell would act on: an operator, a glob, a comment.
+priv enum Piece { Word { text: str }, Syntax }
+
+/// What of the line is read.
+priv struct Split { c: Vec<std.text.Char>, at: u64 = 0, is_commented: bool = false }
+
+priv fn is_meta(c: u32) -> bool { c == '|' || c == '&' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>' || c == ' ' || c == '\t' }
+priv fn is_operator(c: u32) -> bool { c == '|' || c == '&' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>' }
+
+/// The character `n` on, or 0 past the end.
+priv fn Split.ahead(s: Split, n: u64) -> u32 { if n < s.c.len() { s.c[n] } else { 0 } }
+
+/// Past the quoted text whose opening quote stands right before `at`, or 0 when it never closes.
+/// With `escapes` a backslash keeps the next character from closing it.
+priv fn Split.closed(s: Split, at: u64, quote: u32, escapes: bool) -> u64 {
+    let i = at
+    while i < s.c.len() {
+        if s.c[i] == quote { return i + 1 }
+        i += if escapes && s.c[i] == '\\' { 2 } else { 1 }
+    }
+    0
+}
+
+/// Past a `$'…'` at `at`, or 0.
+priv fn Split.ansi(s: Split, at: u64) -> u64 { if s.ahead(at) == '$' && s.ahead(at + 1) == '\'' { s.closed(at + 2, '\'', true) } else { 0 } }
+
+/// Past the longest run of quoted and bare text at `at`; `at` when there is none.
+priv fn Split.run_end(s: Split, at: u64) -> u64 {
+    let i = at
+    while i < s.c.len() {
+        let c = s.c[i]
+        let next = s.ahead(i + 1)
+        let end = i + 1
+        if c == '$' {
+            let past = s.ansi(i)
+            if past > 0 { end = past } else if next == '$' { end = i + 2 }
+        } else if c == '\\' {
+            if i + 1 < s.c.len() && (next == '\'' || next == '"' || next == '$' || next == '\\' || is_meta(next)) { end = i + 2 }
+        } else if c == '"' || c == '\'' {
+            end = s.closed(i + 1, c, c == '"')
+            if end == 0 { return i }
+        } else if cellkit.width.is_js_space(c) || is_meta(c) { return i }
+        i = end
+    }
+    i
+}
+
+/// Past the operator at `at`, as long as a shell reads it.
+priv fn Split.operator_end(s: Split, at: u64) -> u64 {
+    let (a, b, c) = (s.c[at], s.ahead(at + 1), s.ahead(at + 2))
+    if a == '&' && b == '>' && c == '>' || a == ';' && b == ';' && c == '&' || a == '<' && b == '<' && (c == '<' || c == '-') { return at + 3 }
+    let is_two = match a {
+        '|' => b == '|' || b == '&',
+        '&' => b == '&' || b == '>',
+        ';' => b == ';' || b == '&',
+        '<' => b == '(' || b == '<' && c != '(' || b == '&' || b == '>',
+        '>' => b == '>' || b == '&' || b == '|' || b == '(',
+        _ => false,
+    }
+    at + (if is_two { 2 } else { 1 })
+}
+
+/// The next piece; what stands between pieces is passed over, a quote that never closes too.
+priv fn Split.next(mut s: Split) -> Option<Piece> fails { Unusable } {
+    while s.at < s.c.len() && !s.is_commented {
+        let from = s.at
+        if is_operator(s.c[from]) {
+            s.at = s.operator_end(from)
+            return .Some(.Syntax)
+        }
+        let end = s.run_end(from)
+        s.at = if end == from { from + 1 } else { end }
+        if end > from { return .Some(s.piece(from, end)?) }
+    }
+    .None
+}
+
+/// What the run from `at` to `end` says.
+priv fn Split.piece(mut s: Split, at: u64, end: u64) -> Piece fails { Unusable } {
+    let out = ""
+    let quote: u32 = 0
+    let is_escaped = false
+    let is_glob = false
+    let i = at
+    while i < end {
+        let c = s.c[i]
+        if quote == 0 && (c == '*' || c == '?') { is_glob = true }
+        if is_escaped {
+            std.text.push_scalar(mut out, c)
+            is_escaped = false
+        } else if quote != 0 {
+            if c == quote { quote = 0 } else if quote == '\'' { std.text.push_scalar(mut out, c) } else if c == '\\' {
+                i += 1
+                let next: u32 = if i < end { s.c[i] } else { 0 }
+                if next != '"' && next != '\\' && next != '$' { out.push("\\") }
+                if i < end { std.text.push_scalar(mut out, next) }
+            } else if c == '$' { i = s.variable(i, end, mut out)? } else { std.text.push_scalar(mut out, c) }
+        } else if c == '"' || c == '\'' { quote = s.ahead(i) } else if is_operator(c) { return .Syntax } else if c == '#' {
+            s.is_commented = true
+            return .Syntax
+        } else if c == '\\' { is_escaped = true } else if c == '$' {
+            let past = s.ansi(i)
+            if past > 0 && past <= end {
+                out.push(unescaped(s.c, i + 2, past - 1))
+                i = past - 1
+            } else { i = s.variable(i, end, mut out)? }
+        } else { std.text.push_scalar(mut out, c) }
+        i += 1
+    }
+    if is_glob { .Syntax } else { .Word { text: move out } }
+}
+
+/// Writes the variable at the `$` at `at` as `$NAME`, without its braces; gives where its last
+/// character stands.
+priv fn Split.variable(s: Split, at: u64, end: u64, mut out: str) -> u64 fails { Unusable } {
+    let i = at + 1
+    let c: u32 = if i < end { s.c[i] } else { 0 }
+    out.push("$$")
+    if c == '{' {
+        i += 1
+        if i < end && s.c[i] == '}' { fail Unusable { why: "Bad substitution: $${}" } }
+        // A brace inside it closes its own.
+        let (depth, last): (u64, u64) = (1, i)
+        while depth > 0 && last < end {
+            if s.c[last] == '{' && s.c[last - 1] == '$' { depth += 1 } else if s.c[last] == '}' { depth -= 1 }
+            last += 1
+        }
+        if depth != 0 {
+            let rest = ""
+            for j in i..end { std.text.push_scalar(mut rest, s.c[j]) }
+            fail Unusable { why: "Bad substitution: $rest" }
+        }
+        for j in i..last - 1 { std.text.push_scalar(mut out, s.c[j]) }
+        return last - 1
+    }
+    if i < end && (c == '*' || c == '@' || c == '#' || c == '?' || c == '$' || c == '!' || c == '-') {
+        std.text.push_scalar(mut out, c)
+        return i
+    }
+    while i < end && (s.c[i] >= 'a' && s.c[i] <= 'z' || s.c[i] >= 'A' && s.c[i] <= 'Z' || s.c[i] >= '0' && s.c[i] <= '9' || s.c[i] == '_') {
+        std.text.push_scalar(mut out, s.c[i])
+        i += 1
+    }
+    i - 1
+}
+
+/// The digits at `at`, at most `most` of them, in this base, and past the last.
+priv fn digits(c: Vec<std.text.Char>, at: u64, end: u64, most: u64, base: u32) -> (u32, u64) {
+    let (value, i): (u32, u64) = (0, at)
+    while i < end && i < at + most {
+        let each = c[i]
+        let digit: u32 = if each >= '0' && each <= '9' { each - '0' } else if each >= 'a' && each <= 'f' { each - 'a' + 10 } else if each >= 'A' && each <= 'F' { each - 'A' + 10 } else { 99 }
+        if digit >= base { break }
+        value = value.wrapping_mul(base).wrapping_add(digit)
+        i += 1
+    }
+    (value, i)
+}
+
+/// What stands between the quotes of a `$'…'`. As in bash a NUL ends it.
+priv fn unescaped(c: Vec<std.text.Char>, from: u64, end: u64) -> str {
+    let out: Vec<u32> = []
+    let i = from
+    while i < end {
+        let kind: u32 = if c[i] == '\\' && i + 1 < end { c[i + 1] } else { 0 }
+        let (value, past): (u32, u64) = match kind {
+            'x' => digits(c, i + 2, end, 2, 16),
+            'u' => digits(c, i + 2, end, 4, 16),
+            'U' => digits(c, i + 2, end, 8, 16),
+            '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' => digits(c, i + 1, end, 3, 8),
+            // Two backslashes are one, as elsewhere.
+            'c' => if i + 2 >= end { (0, i) } else if c[i + 2] == '\\' && i + 3 < end && c[i + 3] == '\\' { (0, i + 4) } else { (0, i + 3) },
+            'a' => (0x07, i + 2),
+            'b' => (0x08, i + 2),
+            'e' | 'E' => (0x1B, i + 2),
+            'f' => (0x0C, i + 2),
+            'n' => (0x0A, i + 2),
+            'r' => (0x0D, i + 2),
+            't' => (0x09, i + 2),
+            'v' => (0x0B, i + 2),
+            '\\' | '\'' | '"' | '?' => (kind, i + 2),
+            _ => (0, i),
+        }
+        let is_number = kind == 'x' || kind == 'u' || kind == 'U'
+        if past <= i || is_number && (past == i + 2 || value > 0x10FFFF) {
+            // No escape after all: as written, a number too large too.
+            let to = if is_number && past > i + 2 { past } else { i + 1 }
+            for j in i..to {
+                let same: u32 = c[j]
+                out.push(same)
+            }
+            i = to
+            continue
+        }
+        if kind == 'c' {
+            let of = c[i + 2]
+            if of == '?' { out.push(0x7F) } else if of > 0xFFFF {
+                // Only the first half of the pair is meant.
+                out.push((0xD800 + ((of - 0x10000) >> 10)) & 0x1F)
+                out.push(0xDC00 + ((of - 0x10000) & 0x3FF))
+            } else { out.push(of & 0x1F) }
+        } else if kind >= '0' && kind <= '7' { out.push(value & 0xFF) } else { out.push(value) }
+        i = past
+    }
+    let text = ""
+    for each in out {
+        if each == 0 { return text }
+        std.text.push_scalar(mut text, if each >= 0xD800 && each < 0xE000 { each + HELD } else { each })
+    }
+    text
+}
+
+/// What a lone half of a pair is moved by to be held, as in chord.json.
+const HELD: u32 = 0x10_0000
+
+/// The word as the program gets it: two held halves one after the other are one character, wherever
+/// each was written; a lone one is U+FFFD.
+priv fn whole(word: str) -> str {
+    let out = ""
+    let high: u32 = 0
+    for c in word.chars() {
+        let half: u32 = if c >= HELD + 0xD800 && c < HELD + 0xE000 { c - HELD } else { 0 }
+        if high != 0 && half >= 0xDC00 {
+            std.text.push_scalar(mut out, 0x10000 + ((high - 0xD800) << 10) + (half - 0xDC00))
+            high = 0
+            continue
+        }
+        if high != 0 { std.text.push_scalar(mut out, 0xFFFD) }
+        high = if half < 0xDC00 { half } else { 0 }
+        if high == 0 { std.text.push_scalar(mut out, if half != 0 { 0xFFFD } else { c }) }
+    }
+    if high != 0 { std.text.push_scalar(mut out, 0xFFFD) }
+    out
+}

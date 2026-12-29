@@ -1,0 +1,188 @@
+/// `/resume` in the window: the list of the agent's earlier sessions over the prompt, and another session in the place of the one that is
+/// there. docs/design/CHD-686.md, parts B and C.
+namespace chord.ui
+
+/// Why no other session can be opened now, "" where one can. The one place that says whose turn counts: that of the agent in front, as in the Dart
+/// app, and that of main, whose session goes (CHD-793).
+priv fn Window.resume_refusal(w: Window) -> str {
+    let key = if w.keys.interrupt.is_empty() { "" } else { capital(w.keys.interrupt) }
+    if is_running(w.app.sessions[w.here()]) { return if key.is_empty() { "A turn is running. Wait for it to end, then /resume." } else { "A turn is running. Wait for it to end, or press $key to interrupt it, then /resume." } }
+    if !is_running(w.app.sessions[0]) { return "" }
+    if key.is_empty() { "main's turn is running. Wait for it to end, then /resume." } else { "main's turn is running. Wait for it to end, or pick main and press $key to interrupt it, then /resume." }
+}
+
+priv fn is_running(s: chord.session.Session) -> bool { !(s.transcript.turn is .Idle) || s.waits_between() }
+
+priv fn Window.say_resume(mut w: Window, text: str) { w.report("resume", [chord.transcript.ReportRow { label: "", text: text.clone() }]) }
+
+/// Asks for the sessions there are. The window goes on till they are there.
+fn Window.open_earlier(mut w: Window) {
+    let why = w.resume_refusal()
+    if !why.is_empty() { return w.say_resume(why) }
+    w.forget_earlier()
+    if w.app.no_records() is .Some(none) { return w.say_resume("Could not read the earlier sessions: $none") }
+    w.looks += 1
+    w.looking = .Some(w.looks)
+    w.app.records.push(.Look { id: w.looks })
+}
+
+/// Nobody waits for them any more.
+fn Window.forget_earlier(mut w: Window) { if std.mem.replace(mut w.looking, .None) is .Some(id) { w.app.records.push(.Forget { id }) } }
+
+/// Takes what was found, or why nothing could be read.
+fn Window.hear_earlier(mut w: Window, told: chord.host.FromIo, now: chord.session.Now) {
+    let (id, found, failed): (u64, Vec<chord.record.Earlier>, str) = match told {
+        .Sessions { id, found } => (id, found.clone(), ""),
+        .NoSessions { id, why } => (id, [], "Could not read the earlier sessions: ${chord.json.as_held(why)}"),
+        _ => return,
+    }
+    if w.looking != .Some(id) { return }
+    w.looking = .None
+    // Main's, whoever is in front.
+    let s = w.app.sessions[0]
+    let agent = s.spec.agent.clone()
+    let cwd = chord.json.as_held(s.spec.cwd)
+    // But for the session of the one in front, so main's own is there for a child.
+    let own = w.app.sessions[w.here()].id
+    let all = chord.record.earlier_of(found, agent, if own.is_empty() { .None } else { .Some(own.clone()) })
+    let why = w.resume_refusal()
+    if why.is_empty() { why = failed }
+    if why.is_empty() && all.is_empty() { why = "No earlier $agent session to resume, here or in any other directory." }
+    if !why.is_empty() { return w.say_resume(why) }
+    let home: Option<str> = if w.bases.homes.is_empty() { .None } else { .Some(chord.json.as_held(w.bases.homes[0])) }
+    w.earlier = .Some(EarlierList.new(all, agent, cwd, home, now.wall, false, [id.clone() for (id, _) in w.open_now()]))
+}
+
+/// The sessions of the agents beside main, by the agent's key.
+priv fn Window.open_now(w: Window) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for each in w.app.teller.roster.agents {
+        if each.child.is_none() { continue }
+        let s = w.app.sessions[w.app.place(each.key)]
+        if s.takes_prompts() && !s.id.is_empty() { out.push((s.id.clone(), each.key)) }
+    }
+    out
+}
+
+/// Whether the list is the one that is open over the prompt, with nothing before it.
+fn Window.has_earlier(w: Window) -> bool { w.earlier.is_some() && w.picker.is_none() && !w.is_help && w.heard_by().is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Lays it out, for the next key or for a frame.
+fn Window.fit_earlier(mut w: Window) -> Framed {
+    let .Some(was) = std.mem.replace(mut w.earlier, .None) else { return Framed {} }
+    let list = was
+    let out = list.framed(hint_key(w.keys.file, "select:toggleScope") ?? "", w.keys.leave, w.look.clone() ?? Look {}, w.cols, std.num.max(w.rows / 4, 3), std.num.min(w.above, w.rows))
+    w.earlier = .Some(move list)
+    out
+}
+
+/// What a key does while the list has the keys.
+fn Window.pick_earlier(mut w: Window, action: Action, now: chord.session.Now) {
+    let what: cellkit.Choosing = match action {
+        .ChoiceUp => .Up,
+        .ChoiceDown => .Down,
+        .Choose => .Lit,
+        .Pick(n) => .Number(n),
+        .Leave => {
+            w.earlier = .None
+            return
+        },
+        .Scope => {
+            if std.mem.replace(mut w.earlier, .None) is .Some(was) {
+                let list = was
+                list.turn(now.wall)
+                w.earlier = .Some(move list)
+            }
+            return
+        },
+        _ => return w.act(action, .None, now),
+    }
+    let .Some(was) = std.mem.replace(mut w.earlier, .None) else { return }
+    let list = was
+    let taken = list.act(what)
+    let .Some(i) = taken else {
+        w.earlier = .Some(move list)
+        return
+    }
+    w.reopen(list.all[i], now)
+}
+
+/// Opens an earlier session in the place of the one that is there, if it can.
+priv fn Window.reopen(mut w: Window, chosen: chord.record.Earlier, now: chord.session.Now) {
+    // One that is open is gone to, and nothing is opened a second time: ahead of every refusal.
+    for (id, key) in w.open_now() { if id == chosen.session { return w.show(key, now) } }
+    let why = w.resume_refusal()
+    if !why.is_empty() { return w.say_resume(why) }
+    let s = w.app.sessions[0]
+    if chosen.cwd != chord.json.as_held(s.spec.cwd) {
+        let place = chord.settings.Place { cwd: "/", home: if w.bases.homes.is_empty() { .None } else { .Some(chord.json.as_held(w.bases.homes[0])) }, current: "/" }
+        return w.say_resume("That session is in ${chord.settings.home_path(chosen.cwd, place)}. Quit and open it there with:\n${chord.cli.again(s.spec.agent, chosen.id(), w.agent_command, w.has_no_mcp)}")
+    }
+    w.replace(.Some(chord.session.Resume { id: chosen.session.clone(), record: .Some(chosen.path.clone()), was: .Some(chosen.clone()) }), now)
+}
+
+/// Puts another session in the place of main's, which then is in front. What was the window's of that goes with it; the draft stays, and behind
+/// what comes back of the queue.
+fn Window.replace(mut w: Window, resume: Option<chord.session.Resume>, now: chord.session.Now) {
+    let was = w.app.session_at(chord.app.MAIN)
+    w.app.replace(resume, now)
+    w.turn(now)
+    w.begin_anew(was, now)
+}
+
+/// Gives the agent in front another session, as `/clear` there does; the draft stays, and all else as for main's.
+fn Window.renew(mut w: Window, now: chord.session.Now) {
+    let was = w.app.session_at(w.key)
+    w.app.clear_by_person(w.key, now)
+    w.begin_anew(was, now)
+}
+
+/// Lets go of what the window had of the sessions that calls cleared. No key asked for it: what is open that is not of the session stays.
+fn Window.follow_clears(mut w: Window) {
+    let front: Option<u64> = .None
+    // Those behind first: in front all that is given back to a session that is over is let go.
+    for (key, was) in std.mem.replace(mut w.app.cleared, []) { if key == w.key { front = .Some(was) } else { w.clear_behind(key, was) } }
+    if front.is_some() {
+        w.forget_session(front)
+        w.focus_list(false)
+    }
+}
+
+/// Lets go of what the window had of the session `was` of the agent in front.
+priv fn Window.begin_anew(mut w: Window, was: Option<u64>, now: chord.session.Now) {
+    w.forget_session(was)
+    w.forget_earlier()
+    w.earlier = .None
+    w.picker = .None
+    w.asked_picker = .None
+    w.renew_files()
+    w.settle(now)
+}
+
+/// The same of the session alone. The view of the background goes with it, whoever has something there still.
+priv fn Window.forget_session(mut w: Window, was: Option<u64>) {
+    let news = std.mem.replace(mut w.app.news, [])
+    // What those had queued that closed with it goes with them.
+    for heard in news { if heard.news is .GivenBack { prompts } { if was == .Some(heard.session) { w.take_back(prompts) } else if w.app.agent_of(heard.session).is_some() { w.app.news.push(heard.clone()) } } else { w.app.news.push(heard.clone()) } }
+    w.background = .None
+    w.let_go()
+    w.end_search()
+    w.is_bash = false
+    let _ = w.reset_vim()
+    w.touched()
+    w.armed_until = 0
+    w.held_until = 0
+    w.steer_until = 0
+    w.copied = .None
+    w.pressed = .None
+    w.said = []
+    w.forget_asked()
+    w.show_help(false)
+    w.busy_from = .None
+    w.heading = Heading {}
+    w.transcript = cellkit.List.new()
+    w.has_news = false
+    w.seen_own = 0
+    w.seen_changes = 0
+    w.seen_prompts = 0
+}

@@ -1,0 +1,30 @@
+namespace chord.ui
+
+test "failed starts: the pin belongs to an agent with no session, never to a refused required model" {
+    for made in [false, true] {
+        let h = called([], 120, 40)?
+        assert h.calls_tool(chord.app.opens_agent("codex", "reader", "sonnet")).contains("\"name\":\"reader\"")
+        h.w.app.sessions[1].spec.pinned = "example-pin"
+        h.goes_to(2)
+        h.is(2)
+        h.reads("draft")
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#])
+        if made {
+            h.agent([
+                r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"a","configOptions":[{"type":"select","id":"model","name":"Model","category":"model","currentValue":"opus","options":[{"value":"opus","name":"Opus"},{"value":"sonnet","name":"Sonnet"}]}]}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"result":{}}"#,
+            ])
+            assert h.shows("Could not start on sonnet") && !h.shows("example-pin")
+        } else {
+            h.agent([r#"{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"Refused"}}"#])
+            assert !h.shows("example-pin")
+        }
+        let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+        for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+            h.resized(cols, rows)
+            assert h.draft() == "draft" && h.shows("chord ran example-pin") != made
+            assert h.shows("Could not start on sonnet") == made
+            assert h.screen().split("did not start:").len() == 2
+        }
+    }
+}

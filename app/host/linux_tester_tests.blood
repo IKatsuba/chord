@@ -1,0 +1,41 @@
+namespace chord.host
+
+test "linux: a newline and non-UTF-8 bytes in the name do not move the start time" {
+    let line = b"17 (a)\n\xFF (b)) S 2 17 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 2147483648 0\n"
+    assert row_of(17, line) == .Some(Row { state: 'S', group: 17, session: 42, threads: 1, id: 9_007_199_254_741_009 })
+    let head = "17 (worker) S 2 17 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0"
+    for start in ["-1", "unknown", "18446744073709551616"] {
+        assert row_of(17, std.bytes.of_str("$head $start 0")).is_none()
+    }
+}
+
+test "linux: adjacent identities above the exact range of doubles survive a split keeper message" {
+    let first = Member { pid: 16, id: 9_007_199_254_741_008 }
+    let next = Member { pid: 17, id: first.id + 1 }
+    let group = Word.Left { group: 16, members: [first, next] }
+    let editor = Word.Lent { it: next }
+    let line = editor.line()
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(group.line())
+    bytes.push_str(line[..line.len() - 1])
+    assert words_in(mut bytes) == [group]
+    bytes.push_str("\n")
+    assert words_in(mut bytes) == [editor]
+    assert bytes.len() == 0
+}
+
+test "linux: a successful write and an error other than EPIPE restore the signal mask" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let ends = pipe()?
+        defer shut(ends.read)
+        defer shut(ends.write)
+        let before = masked(std.sys.SIG_BLOCK, 0)
+        assert before.is_some()
+        assert Kernel.write(ends.write, b"ok")? == 2
+        assert masked(std.sys.SIG_BLOCK, 0) == before
+        let bad = try Kernel.write(-1, b"x")
+        assert bad is .Err(e) && e.code == std.os.EBADF
+        assert masked(std.sys.SIG_BLOCK, 0) == before
+    }
+}

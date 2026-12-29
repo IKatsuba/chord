@@ -1,0 +1,24 @@
+namespace chord.mentions
+
+test "mentions: what stands before the caret on its line is asked for, from the white space on" {
+    assert at("see @ma", 7) == .Some(Mention { asked: .File { query: "ma" }, from: 4 })
+    assert at("see @main now", 6) == .Some(Mention { asked: .File { query: "m" }, from: 4 })
+    assert at("a@ma", 4).is_none() && at("(@ma", 4).is_none() && at("@ma ", 4).is_none()
+    assert at("@a\n@", 4) == .Some(Mention { asked: .File { query: "" }, from: 3 })
+    // An agent's name comes before a file's, and one in quotes that is over asks for nothing.
+    assert at("@@re", 4) == .Some(Mention { asked: .Agent { query: "re" }, from: 0 })
+    assert at("@@\"a @b", 7) == .Some(Mention { asked: .Agent { query: "a @b" }, from: 0 })
+    assert at("@@\"a @b\"", 8).is_none()
+}
+
+test "mentions: a path takes the place of the whole word, in quotes where it has white space" {
+    assert insert("see @ma,x now", 7, 4, "lib/main.dart") == ("see @lib/main.dart now", 19)
+    assert insert("@ma\nnext", 3, 0, "a b.md") == ("@\"a b.md\" \nnext", 10)
+}
+
+test "mentions: an agent's name takes the place of its word, or of all up to the second quote or the end of the line" {
+    assert insert_agent("ask @@anx more", 8, 4, "ann") == ("ask @@ann more", 10)
+    assert insert_agent("@@", 2, 0, "two words") == ("@@\"two words\" ", 14)
+    assert insert_agent("@@\"tw o\" and\nnext", 5, 0, "two words") == ("@@\"two words\" and\nnext", 14)
+    assert insert_agent("@@\"tw all of it\nnext", 5, 0, "ann") == ("@@ann \nnext", 6)
+}

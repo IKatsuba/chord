@@ -1,0 +1,63 @@
+namespace chord.settings
+
+test "a number beyond a double is shown as Infinity and the rest still counts" {
+    let (layer, problems) = parse("f", "{\"agent\":\"a\",\"teamSelection\":{\"constraints\":{\"agents\":[\"b\",1e999,-1e999]}}}")
+    let issue = "invalid input: expected string, received number, left out"
+    assert problems == [
+        Problem { file: "f", message: "\"teamSelection.constraints.agents\": item 2 (Infinity), $issue" },
+        Problem { file: "f", message: "\"teamSelection.constraints.agents\": item 3 (-Infinity), $issue" },
+    ]
+    assert layer.settings.agent == .Some("a")
+    assert layer.settings.team_selection.agents == .Some(["b"])
+}
+
+test "a lone half of a pair is a name of its own" {
+    let place = Place { cwd: "/w", home: .None, current: "/" }
+    let loaded = load([Source { file: "f", user: true, found: .Text { text: "{\"agent\":\"\u{FFFD}\",\"agents\":{\"\\ud800\":{\"command\":\"other\"}}}" } }], place)
+    let start = resolve(Flags {}, loaded, "claude")
+    assert start.agent == "\u{FFFD}"
+    assert start.command.is_none()
+}
+
+test "an emoji cut by the limit keeps its first half in JSON and is U+FFFD as text" {
+    let letters = "a".repeat(37)
+    let (_, problems) = parse("f", "{\"teamSelection\":{\"constraints\":{\"agents\":[[\"$letters😀\"]]}}}")
+    let message = problems[0].message
+    assert chord.json.plain(message).contains("([\"$letters\u{FFFD}…)")
+    assert chord.json.encoded(message).contains("([\\\"$letters\\ud83d…)")
+}
+
+test "many refused agents are told once each, in order" {
+    let text = "{\"agents\":{"
+    for i in 0..200_000u64 { text.push("${if i > 0 { "," } else { "" }}\"${100_000_000 + i}\":{\"command\":null}") }
+    text.push("}}")
+    let layers: Vec<Layer> = []
+    for _ in 0..2 {
+        let (layer, _) = parse("f", text)
+        layers.push(move layer)
+    }
+    let refused = refused_agents(layers)
+    assert refused.len() == 200_000
+    assert refused[199_999] == "100199999"
+}
+
+test "settings: chord's state is under XDG_STATE_HOME, else in the home folder, and nowhere without either" {
+    assert state_home(.Some("/x"), .Some("/h")) == .Some("/x")
+    assert state_home(.Some(""), .Some("/h")) == .Some("/h/.local/state")
+    assert state_home(.None, .Some("/h")) == .Some("/h/.local/state")
+    assert state_home(.None, .Some("")) == .None && state_home(.Some(""), .None) == .None
+    assert records_folder("/x/") == "/x/chord/records"
+}
+
+test "what a run is held to has its keys in one order, whatever that of the files, and is none where a file cannot be read" {
+    let place = Place { cwd: "/w", home: .None, current: "/" }
+    let user = Source { file: "u", user: true, found: .Text { text: "{\"theme\":5,\"teamSelection\":{\"constraints\":{\"modes\":{\"a\":[\"x\"]},\"agents\":[\"a\",\"\"]},\"prefer\":{\"model\":null,\"agent\":\"a\"}}}" } }
+    let project = Source { file: "p", user: false, found: .Text { text: "{\"teamSelection\":{\"intent\":\"fixed\",\"constraints\":{\"models\":{\"a\":[]}}}}" } }
+    let .Some(policy) = policy_now([user.clone(), project], place) else { assert false; return }
+    assert policy.json() == "{\"intent\":\"fixed\",\"prefer\":{\"agent\":\"a\",\"model\":null},\"constraints\":{\"agents\":[\"a\"],\"models\":{\"a\":[]},\"modes\":{\"a\":[\"x\"]}}}"
+    let .Some(none) = policy_now([], place) else { assert false; return }
+    assert none.json() == "{}" && policy_now([user.clone(), Source { file: "p", user: false, found: .Missing }], place).is_some()
+    for bad in [Found.Unreadable { why: "EACCES" }, .Text { text: "{" }, .Text { text: "[]" }, .Text { text: "{\"teamSelection\":{\"more\":1}}" }] {
+        assert policy_now([user.clone(), Source { file: "p", user: false, found: bad.clone() }], place).is_none()
+    }
+}

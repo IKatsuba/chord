@@ -1,0 +1,62 @@
+namespace chord.settings
+
+test "a refused project command blocks the user's command but keeps both sources of options" {
+    let place = Place { cwd: "/p", home: .None, current: "/" }
+    let user = r#"{"agent":"x","agents":{"x":{"command":["prog",""],"model":"m"},"y":{"command":null}}}"#
+    let project = r#"{"agents":{"x":{"command":["",1],"effort":"e"},"y":{"command":"valid"}}}"#
+    let loaded = load([
+        Source { file: "user", user: true, found: .Text { text: user } },
+        Source { file: "project", user: false, found: .Text { text: project } },
+    ], place)
+    assert refused_agents(loaded.layers) == ["x"]
+    let start = resolve(Flags {}, loaded, "fallback")
+    assert start.command.is_none()
+    assert start.refused == .Some(Refusal { file: "project", cause: "expected a string, got a list with something not a string" })
+    let override = resolve(Flags { agent_command: .Some("replacement") }, loaded, "fallback")
+    assert override.refused.is_none()
+    assert override.command == .Some(.Line { line: "replacement" })
+    assert override.model == .Some(Sourced { id: "m", from: "user" })
+    assert override.effort == .Some(Sourced { id: "e", from: "project" })
+}
+
+test "a runtime key and a model id count UTF-16 units at the same boundary" {
+    let limit = "🪕".repeat(64)
+    let over = "$limit!"
+    let (layer, problems) = parse("f", "{\"teamSelection\":{\"constraints\":{\"models\":{\"$limit\":[\"$limit\",\"$over\"],\"$over\":[\"ignored\"]}}}}")
+    let models = layer.settings.team_selection.models
+    assert models.len() == 1
+    assert models.get_cloned(limit) == .Some([limit])
+    assert problems.len() == 2
+}
+
+test "a malformed project file keeps the user layer and Dart's incomplete number diagnostic" {
+    let loaded = load([
+        Source { file: "u", user: true, found: .Text { text: r#"{"agent":"a"}"# } },
+        Source { file: "p", user: false, found: .Text { text: r#"{"agent":2e-"# } },
+    ], Place { cwd: "/", home: .None, current: "/" })
+    assert loaded.settings.agent == .Some("a")
+    assert loaded.problems == [Problem { file: "p", message: "not valid JSON (Unterminated number literal); the file is ignored" }]
+}
+
+/// A policy for admission is read anew, while the receipt must be sound exactly as written.
+test "team selection: invalid lower layers still count, dropped list entries do not, and project lists replace only their own runtime" {
+    let place = Place { cwd: "/w", home: .None, current: "/" }
+    let lower = r#"{"prefer":{"agent":"claude","model":"old"},"constraints":{"models":{"claude":["a"],"codex":["b"]},"modes":{"codex":["plan"]}}}"#
+    let upper = r#"{"intent":"fixed","prefer":{"model":null},"constraints":{"models":{"codex":["x",null,"y"]},"modes":{"codex":[""]}}}"#
+    let user = Source { file: "user", user: true, found: .Text { text: "{\"teamSelection\":$lower}" } }
+    let project = Source { file: "project", user: false, found: .Text { text: "{\"theme\":false,\"teamSelection\":$upper}" } }
+    let raw = chord.json.read(upper)?
+    assert !is_sound_selection(raw.root())
+    let .Some(policy) = policy_now([user.clone(), project.clone()], place) else { assert false; return }
+    assert policy.prefer_agent == .Some("claude") && policy.prefer_model == .Some(.None)
+    assert policy.models.get_cloned("claude") == .Some(["a"]) && policy.models.get_cloned("codex") == .Some(["x", "y"])
+    assert policy.modes.get_cloned("codex") == .Some([])
+    let clean = chord.json.read(policy.json())?
+    assert is_sound_selection(clean.root())
+    let role = chord.selection.Config { agent: "codex", model: .Some("x"), mode: .Some("plan") }
+    assert chord.selection.role_refusal("tester", role, .None, policy, ["codex"], .None, true) == .Some("tester.mode: the choice is outside the configured allowlist. This member was not started.")
+    for bad in [lower.replace("\"old\"", "false"), lower.replace("[\"b\"]", "false"), lower.replace("\"modes\"", "\"unknown\"")] {
+        let broken = Source { file: "user", user: true, found: .Text { text: "{\"teamSelection\":$bad}" } }
+        assert policy_now([broken, project.clone()], place).is_none()
+    }
+}

@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ MCP servers                                                                  │
+│ chord's MCP servers for fake. ACP does not say whether fake connected to the │
+│ ones it was passed.                                                          │
+│                                                                              │
+│ Name      Transport  Command or URL              Defined in                  │
+│ server-1  http       https://host-1.invalid/mcp  .mcp.json                   │
+│ server-2  stdio      notes-mcp --port 4001       .mcp.json                   │
+│ … +2 more                                                                    │
+│                                                                              │
+│ Esc to close                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:0-80 #b1b9f9
+1:0-1 #b1b9f9
+1:2-13 #b1b9f9 - bold
+1:79-80 #b1b9f9
+2:0-1 #b1b9f9
+2:2-78 - - dim
+2:79-80 #b1b9f9
+3:0-1 #b1b9f9
+3:2-21 - - dim
+3:79-80 #b1b9f9
+4:0-80 #b1b9f9
+5:0-1 #b1b9f9
+5:2-61 - - dim
+5:79-80 #b1b9f9
+6:0-1 #b1b9f9
+6:79-80 #b1b9f9
+7:0-1 #b1b9f9
+7:79-80 #b1b9f9
+8:0-1 #b1b9f9
+8:2-11 - - dim
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-14 - - dim
+10:79-80 #b1b9f9
+11:0-80 #b1b9f9
+13:0-80 p244
+14:0-1 p244
+14:79-80 p244
+15:0-80 p244
+16:2-78 - - dim

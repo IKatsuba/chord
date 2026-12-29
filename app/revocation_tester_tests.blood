@@ -1,0 +1,130 @@
+/// CHD-696 §18. A run's own receipt must survive the loss of its caller.
+/// Read every served line so a stray tool result cannot hide behind an update.
+namespace chord.app
+
+priv fn App.after_revocation(mut a: App) -> Vec<(u64, chord.transcript.Served)> needs { std.test.Asserts } fails { std.json.Bad } {
+    let calls: Vec<(u64, chord.transcript.Served)> = []
+    for each in std.mem.take(mut a.records) {
+        let .Append { session, text } = each else { continue }
+        for line in text.lines() {
+            let doc = chord.json.read(line)?
+            if word_at(doc.root(), "type") != .Some("served") { continue }
+            let .Some(raw) = doc.root().get("call") else { assert false; continue }
+            let .Some(call) = chord.transcript.Served.read(raw) else { assert false; continue }
+            calls.push((session, move call))
+        }
+    }
+    move calls
+}
+
+priv fn App.waiting_run(mut a: App, ask: u64) -> (str, u64) needs { std.test.Asserts } {
+    assert a.chosen_run(ask, "{\"reason\":\"Run $ask\"}", [found("docs", team_of(["tester"]))]).is_empty()
+    let key = a.keyed_last()
+    (a.id_of(key), a.proc_at(key))
+}
+
+priv fn waiting_request(ask: u64, text: str) -> chord.serving.Event {
+    let headers: Vec<(str, str)> = [("host", "127.0.0.1:8080"), ("accept", "application/json, text/event-stream"), ("content-type", "application/json"), ("authorization", "Bearer test")]
+    if ask != 1 { headers.push(("mcp-session-id", "caller")) }
+    let body = std.bytes.Bytes.new()
+    body.push_str(text)
+    .Asked { ask, head: chord.serving.Head.of("POST", headers), body: move body, fresh: "caller" }
+}
+
+/// Run the app's queue through the socket-free server. A Served entry after
+/// Revoke is allowed in the queue, but must never become a tool answer.
+priv fn App.replies_to(mut a: App, launch: u64, role: chord.serving.Role, waiting: Vec<(u64, str, str)>) -> Vec<(u64, str)> needs { std.test.Asserts } {
+    let server = chord.serving.Server.new()
+    let _ = server.step(.Admit { launch, role, token: "test" })
+    let _ = server.step(waiting_request(1, r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#))
+    let _ = server.step(waiting_request(2, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
+    for (ask, name, args) in waiting {
+        let message = "{\"jsonrpc\":\"2.0\",\"id\":$ask,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$args}}"
+        let calls = server.step(waiting_request(ask, message))
+        assert calls.len() == 1 && calls[0] is .Serve { ask: n, .. } && n == ask
+    }
+    let replies: Vec<(u64, str)> = []
+    for e in std.mem.take(mut a.callers.out) {
+        let acts = match e {
+            .Revoke { launch: n } => server.step(.Revoke { launch: n }),
+            .Served { ask, value } => server.step(.Served { ask, value: value.clone() }),
+            _ => continue,
+        }
+        for act in acts { if act is .Answer { ask, answer } { replies.push((ask, answer.body.clone())) } }
+    }
+    move replies
+}
+
+test "revocation: clear or resume with two runs and a child waiting keeps only the two refusals in the original record" {
+    for resume in [true, false] {
+        let a = resting()
+        let (one, first) = a.waiting_run(21)
+        assert a.calls(22, opens_agent("codex", "reader", "", "low")).is_empty()
+        let child = a.proc_at(a.key_named("reader"))
+        let (two, last) = a.waiting_run(23)
+        assert one != two && a.pending.len() == 3
+        let _ = a.told()
+        assert a.after_revocation()?.len() == 2
+        a.callers.out.clear()
+        if resume { a.replace(.Some(chord.session.Resume { id: "elsewhere" }), AT) } else { a.clear(MAIN, AT) }
+        assert a.callers.out[0] is .Revoke { launch: 1 }
+        assert a.pending.len() == 0
+        let run = r#"{"team":"docs","job":"Fix it","selection":{"reason":"Check"}}"#
+        let replies = a.replies_to(1, .Main, [(21, "run_team", run.clone()), (22, "open_agent", r#"{"agent":"codex","prompt":"Look","name":"reader","effort":"low"}"#), (23, "run_team", run)])
+        assert replies == [(21, ""), (22, ""), (23, "")]
+        let kept = a.after_revocation()?
+        assert kept.len() == 2
+        for (id, reason) in [(one, "Run 21"), (two, "Run 23")] {
+            let matches = [call.clone() for (number, call) in kept if number == 1 && call.asked == .Some(id.clone())]
+            assert matches.len() == 1 && matches[0].tool == "run_team" && matches[0].error.is_some()
+            let .Some(r) = matches[0].recorded() else { return assert false }
+            assert r.run == id && r.reason == reason && r.roles[0].state == .Refused && r.roles[1].state == .Planned
+            assert r.roles[0].note == .Some("Cancelled before its first job; the attempted agent is closing.")
+        }
+        assert a.sessions[0].number != 1 && a.sessions[0].transcript.untied.is_empty()
+        for proc in [last, child, first] {
+            a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("late")] }, AT)
+            a.went(proc)
+            assert a.served_now().is_empty() && a.after_revocation()?.is_empty() && a.prompts_out().is_empty()
+        }
+        assert a.chosen.is_empty() && a.sessions[0].transcript.untied.is_empty()
+    }
+}
+
+test "revocation: closing a lead takes its waiting call away, closing only the member answers the lead exactly once" {
+    for keep_lead in [true, false] {
+        let a = resting()
+        let (id, proc) = a.waiting_run(41)
+        let lead = a.key_named("docs")
+        a.rests(lead)
+        assert a.served_now().contains(id)
+        let number = a.session_at(lead) ?? 0
+        let launch = a.launches[a.place(lead)]
+        assert a.opens_member(lead, "tester", 42).is_empty() && a.saw("{}", .Missing).is_empty()
+        let member = a.proc_at(a.keyed_last())
+        assert a.pending.len() == 1 && launch != 0
+        a.records.clear()
+        a.callers.out.clear()
+        let _ = a.told()
+        a.close_by_person(if keep_lead { a.key_named("tester") } else { lead }, AT)
+        assert a.pending.is_empty()
+        assert a.callers.out.any({ e => e is .Revoke { launch: n } && n == launch }) != keep_lead
+        let replies = a.replies_to(launch, .Lead, [(42, "open_agent", r#"{"member":"tester","prompt":"Test it"}"#)])
+        let kept = a.after_revocation()?
+        let receipts = [(n, call.clone()) for (n, call) in kept if call.tool == "run_team"]
+        assert receipts.len() == 2 && receipts[0].0 == 1 && receipts[1].0 == number && receipts[0].1 == receipts[1].1
+        let .Some(r) = receipts[0].1.recorded() else { return assert false }
+        assert r.run == id && r.roles[0].state == .Confirmed && r.roles[1].state == .Refused
+        if keep_lead {
+            assert replies.len() == 1 && replies[0].0 == 42 && replies[0].1.contains("tester was refused before its first job")
+            assert kept.len() == 3 && kept[2].0 == number && kept[2].1.tool == "open_agent"
+        } else {
+            assert replies == [(42, "")]
+            assert kept.len() == 2
+        }
+        a.heard(.Lines { proc: member, lines: [OVER_HTTP, choosing("late")] }, AT)
+        a.went(member)
+        if !keep_lead { a.went(proc) }
+        assert a.served_now().is_empty() && a.after_revocation()?.is_empty()
+    }
+}

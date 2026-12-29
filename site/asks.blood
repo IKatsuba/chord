@@ -1,0 +1,43 @@
+/// What the program asks of the page it runs on.
+namespace site
+
+@derive(Eq, Show)
+pub enum Ask {
+    /// The tab's title.
+    Title(str)
+    /// A new entry in the browser's history, by its whole path.
+    Push(str)
+    /// Another address for the entry that the browser is at, by its whole path.
+    Replace(str)
+    /// An address for a new tab.
+    Open(str)
+    /// Text for the clipboard. Whether that took it comes back as `site_copied`, for the last one asked for alone.
+    Copy(str)
+    /// A file under `recordings/`, which comes back as `site_fetched`.
+    Fetch(str)
+}
+
+/// What a letter and four bytes of length, the low one first, stand before: the letter names the kind, `w` being bytes for the terminal.
+priv fn push_part(mut out: std.bytes.Bytes, kind: str, body: [u8]) {
+    out.push_str(kind)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body)
+}
+
+/// Everything of one turn for the page, in the order in which it is to be carried out.
+pub fn parcel(screen: [u8], asks: Vec<Ask>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if !screen.is_empty() { push_part(mut out, "w", screen) }
+    for ask in asks {
+        let (kind, text) = match ask {
+            .Title(t) => ("t", t.clone()),
+            .Push(t) => ("p", t.clone()),
+            .Replace(t) => ("r", t.clone()),
+            .Open(t) => ("o", t.clone()),
+            .Copy(t) => ("c", t.clone()),
+            .Fetch(t) => ("f", t.clone()),
+        }
+        push_part(mut out, kind, std.bytes.of_str(text))
+    }
+    out
+}

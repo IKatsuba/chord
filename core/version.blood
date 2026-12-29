@@ -1,0 +1,5 @@
+/// Edited by hand for each release.
+namespace chord
+
+/// The version chord says it is.
+pub const VERSION: str = "0.78.0"

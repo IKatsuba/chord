@@ -1,0 +1,300 @@
+// The lookup and the arithmetic follow `calcPrice` of genai-prices for a model's name alone, as lib/session/prices.dart does:
+// https://github.com/pydantic/genai-prices, MIT License, Copyright (c) Pydantic Services Inc. 2025 to present. The notice is in
+// price_data.blood.
+
+/// What a model costs and how large its context window is. Nothing is fetched: the data is that of price_data.blood.
+///
+/// The data is read where it lies, line by line, and nothing of it is kept.
+namespace chord.prices
+
+/// The currency of every price here.
+pub const CURRENCY: str = "USD"
+
+/// Tokens the data refuses to price, such as more read from the cache than went in.
+@derive(Copy)
+priv struct Unpriced {}
+
+/// What a turn took, as the prices count it: the cache's tokens are part of what went in, and thoughts of what came out.
+@derive(Copy)
+priv struct Usage { input: chord.json.Number, output: chord.json.Number, read: chord.json.Number, written: chord.json.Number }
+
+/// What the data says of a model: its context window, and its prices at that time as they are written.
+priv struct Entry { window: Option<u64>, prices: str }
+
+/// What a turn's tokens cost on a model at `now`, in milliseconds since 1970; none for a model the data does not know, or tokens it
+/// cannot price.
+pub fn turn_cost(model: str, tokens: Vec<(chord.session.Tokens, chord.json.Number)>, now: i64) -> Option<f64> {
+    let entry = entry_of(model, now)?
+    (try total(usage_of(tokens), entry.prices)).ok()
+}
+
+/// A model's context window in tokens, where the data gives one.
+pub fn context_window(model: str) -> Option<u64> { entry_of(model, 0)?.window }
+
+/// The tokens that fill the context after a turn: what went in and what came out.
+pub fn context_from(tokens: Vec<(chord.session.Tokens, chord.json.Number)>) -> chord.json.Number {
+    let usage = usage_of(tokens)
+    usage.input.plus(usage.output)
+}
+
+/// An agent counts the cache's tokens, and those of thoughts, within what went in and came out, or apart from it. Its total says which
+/// of the two it did; without one they are taken as apart, the way ACP lists them.
+priv fn usage_of(tokens: Vec<(chord.session.Tokens, chord.json.Number)>) -> Usage {
+    let input = count(tokens, .Input)
+    let output = count(tokens, .Output)
+    let read = count(tokens, .CachedRead)
+    let written = count(tokens, .CachedWrite)
+    let thought = count(tokens, .Thought)
+    let both = input.plus(output)
+    let is_cache_inside = false
+    let is_thought_inside = false
+    for (which, n) in tokens {
+        if which != .Total { continue }
+        is_cache_inside = n.value() == both.plus(thought).value() || n.value() == both.value()
+        is_thought_inside = n.value() == both.plus(read).plus(written).value() || n.value() == both.value()
+    }
+    Usage {
+        input: if is_cache_inside { input } else { input.plus(read).plus(written) },
+        output: if is_thought_inside { output } else { output.plus(thought) },
+        read,
+        written,
+    }
+}
+
+priv fn count(tokens: Vec<(chord.session.Tokens, chord.json.Number)>, of: chord.session.Tokens) -> chord.json.Number {
+    for (which, n) in tokens { if which == of { return n } }
+    .Whole { n: 0 }
+}
+
+/// The data's entry for a model. Agents name models their own way: Codex's adapter adds the effort after a slash, Claude's a `[1m]`, a
+/// router puts the provider first; each shorter name is tried after the whole one.
+priv fn entry_of(model: str, now: i64) -> Option<Entry> {
+    let bare = without_brackets(model)
+    let parts = bare.split("/")
+    for name in [model.clone(), bare.clone(), parts[0].clone(), parts[parts.len() - 1].clone()] {
+        let found = entry_at(std.text.lower(chord.json.trimmed(name)), now)
+        if found.is_some() { return found }
+    }
+    .None
+}
+
+/// A name without what stands in square brackets at its end.
+priv fn without_brackets(model: str) -> str {
+    if !model.ends_with("]") { return model.clone() }
+    let from: u64 = 0
+    for i in 0..model.len() - 1 { if model.byte(i) == ']' { from = i + 1 } }
+    for i in from..model.len() - 1 { if model.byte(i) == '[' { return model[..i].clone() } }
+    model.clone()
+}
+
+/// The first provider whose rule takes the name has it or nobody does.
+priv fn entry_at(id: str, now: i64) -> Option<Entry> {
+    let at: u64 = 0
+    while at < DATA.len() {
+        let from = at
+        at = end_of(at) + 1
+        if DATA.byte(from) != '>' { continue }
+        let line = "${DATA[from..at - 1]}"
+        let words = line.split(" ")
+        if !is_taken(words[1], id) { continue }
+        for name in [id.clone(), with_dashes(id)] {
+            if model_in(at, name, now) is .Some(found) { return .Some(found) }
+            for i in 2..words.len() {
+                if models_of(words[i]) is .Some(other) { if model_in(other, name, now) is .Some(found) { return .Some(found) } }
+            }
+        }
+        return .None
+    }
+    .None
+}
+
+/// Where the line of the data that begins at `from` ends.
+priv fn end_of(from: u64) -> u64 { std.text.find_byte_in(DATA, from, DATA.len(), '\n') }
+
+/// Where a provider's models begin.
+priv fn models_of(provider: str) -> Option<u64> {
+    let at: u64 = 0
+    while at < DATA.len() {
+        let line: view str = DATA[at..end_of(at)]
+        at += line.len() + 1
+        if line.starts_with(">$provider ") { return .Some(at) }
+    }
+    .None
+}
+
+/// The first of the models from `from` on, up to the next provider, whose rule takes the name.
+priv fn model_in(from: u64, id: str, now: i64) -> Option<Entry> {
+    let at = from
+    while at < DATA.len() {
+        let line: view str = DATA[at..end_of(at)]
+        if line.starts_with(">") { return .None }
+        at += line.len() + 1
+        let rule = std.bytes.find_byte_opt(line, ' ') ?? line.len()
+        if !is_taken(line[..rule], id) { continue }
+        let window = std.text.find_byte_in(line, rule + 1, line.len(), ' ')
+        return .Some(Entry { window: (try std.num.parse_u64(line[rule + 1..window])).ok(), prices: prices_at(line[window + 1..], now) })
+    }
+    .None
+}
+
+/// Whether one of a rule's alternatives takes the name, with all of its terms.
+priv fn is_taken(rule: str, id: str) -> bool {
+    let at: u64 = 0
+    let holds = true
+    while at < rule.len() {
+        let end = at
+        while end < rule.len() && rule.byte(end) != '|' && rule.byte(end) != '&' { end += 1 }
+        holds = holds && is_met(rule[at..end], id)
+        if end == rule.len() || rule.byte(end) == '|' {
+            if holds { return true }
+            holds = true
+        }
+        at = end + 1
+    }
+    false
+}
+
+/// A term of a rule: `=` the name is the text, `^` starts, `$$` ends with it, `*` has it somewhere; `!` in front for not.
+priv fn is_met(term: str, id: str) -> bool {
+    if term.byte(0) == '!' { return !is_met(term[1..], id) }
+    let text: view str = term[1..]
+    if text.len() > id.len() { return false }
+    let last = id.len() - text.len()
+    match term.byte(0) {
+        '=' => last == 0 && stands_at(id, 0, text),
+        '^' => stands_at(id, 0, text),
+        '$' => stands_at(id, last, text),
+        _ => {
+            for i in 0..=last { if stands_at(id, i, text) { return true } }
+            false
+        },
+    }
+}
+
+/// Whether the text stands at `at`; `#` in it is any digit.
+priv fn stands_at(id: str, at: u64, text: str) -> bool {
+    for i in 0..text.len() {
+        let c = id.byte(at + i)
+        if text.byte(i) == '#' { if c < '0' || c > '9' { return false } } else if text.byte(i) != c { return false }
+    }
+    true
+}
+
+/// A name's compact dates, `-20250514`, written with dashes, where the date is a real one.
+priv fn with_dashes(id: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at + 9 <= id.len() {
+        let is_whole = at + 9 == id.len() || id.byte(at + 9) == '-' || id.byte(at + 9) == ':'
+        if !is_whole || !stands_at(id, at, "-20######") || !is_date(id[at + 1..at + 9]) {
+            at += 1
+            continue
+        }
+        out.push("${id[from..at + 5]}-${id[at + 5..at + 7]}-${id[at + 7..at + 9]}")
+        at += 9
+        from = at
+    }
+    out.push(id[from..])
+    out
+}
+
+priv fn is_date(digits: str) -> bool {
+    let year = std.num.parse_u64(digits[..4]) ?? 0
+    let month = std.num.parse_u64(digits[4..6]) ?? 0
+    let day = std.num.parse_u64(digits[6..]) ?? 0
+    month >= 1 && month <= 12 && day >= 1 && day <= std.time.days_in_month(year.to_i32(), std.time.Month(month.to_u8())).to_u64()
+}
+
+const DAY: i64 = 86_400_000
+
+/// A model's prices at `now`: the first of its lists that holds then. The last has no condition.
+priv fn prices_at(lists: str, now: i64) -> str {
+    let at: u64 = 0
+    while at < lists.len() {
+        let end = std.text.find_byte_in(lists, at, lists.len(), ' ')
+        let from = std.text.find_byte_in(lists, at, end, ':')
+        if from == end { return lists[at..end].clone() }
+        if holds(lists[at..from], now) { return lists[from + 1..end].clone() }
+        at = end + 1
+    }
+    ""
+}
+
+/// `d` from a day on, in days since 1970; `t` between two times of a day, in seconds.
+priv fn holds(condition: str, now: i64) -> bool {
+    if condition.byte(0) == 'd' { return now >= whole(condition[1..]) * DAY }
+    let dash = std.bytes.find_byte_opt(condition, '-') ?? 0
+    let start = whole(condition[1..dash]) * 1000
+    let end = whole(condition[dash + 1..]) * 1000
+    let time = (now % DAY + DAY) % DAY
+    if end < start { time >= start || time < end } else { time >= start && time < end }
+}
+
+priv fn whole(digits: str) -> i64 { std.num.parse_i64(digits) ?? 0 }
+
+/// What the usage costs by a list of prices, added up in the list's order.
+priv fn total(usage: Usage, prices: str) -> f64 fails { Unpriced } {
+    if prices.is_empty() { return 0.0 }
+    let input = usage.input.value()
+    let read = usage.read.value()
+    let written = usage.written.value()
+    let each: Vec<view str> = std.text.split_views(prices, ",")
+    let priced: u64 = 0
+    // Units that no turn counts: the data looks at all of the usage for each.
+    let others: u64 = 0
+    let has_steps = false
+    for price in each {
+        if price.byte(0) == '+' { others = std.num.parse_u64(price[1..]) ?? 0 } else if price.byte(0) != 'q' { priced += 1 }
+        if price.contains("<") { has_steps = true }
+    }
+    if (others > 0 || has_steps || has(each, 'i')) && !is_count(input) { fail Unpriced {} }
+    if (others > 0 || has(each, 'o')) && !is_count(usage.output.value()) { fail Unpriced {} }
+    if (others > 0 || has(each, 'r')) && !is_count(read) { fail Unpriced {} }
+    if (others > 0 || has(each, 'w')) && !is_count(written) { fail Unpriced {} }
+    // What went in less what of it has a price of its own.
+    let inside: f64 = (if has(each, 'r') { read } else { 0.0 }) + if has(each, 'w') { written } else { 0.0 }
+    let fresh = input - inside
+    if has(each, 'i') && fresh < 0.0 {
+        let slack = 2.220446049250313e-16 * std.num.max(1.0, std.num.max(input, inside)) * (priced + others + 1).to_f64()
+        if 0.0 - fresh > slack { fail Unpriced {} }
+        fresh = 0.0
+    }
+    let sum: f64 = 0.0
+    for price in each {
+        match price.byte(0) {
+            'i' => sum += cost(price[1..], fresh, input),
+            'o' => sum += cost(price[1..], usage.output.value(), input),
+            'r' => sum += cost(price[1..], read, input),
+            'w' => sum += cost(price[1..], written, input),
+            'q' => sum += amount(price[1..]) / 1000.0,
+            _ => {},
+        }
+    }
+    sum
+}
+
+priv fn has(prices: Vec<view str>, unit: u8) -> bool {
+    for price in prices { if price.byte(0) == unit { return true } }
+    false
+}
+
+priv fn is_count(n: f64) -> bool { n.is_finite() && n >= 0.0 }
+
+const MILLION: f64 = 1000000.0
+
+/// What `n` tokens cost by a price for a million. One with steps, `3<200000=6`, goes by all that went in, and its arithmetic is the
+/// data's own, so that the last digit is too.
+priv fn cost(price: str, n: f64, input: f64) -> f64 {
+    if !price.contains("<") { return amount(price) * n / MILLION }
+    if n <= 0.0 { return 0.0 }
+    let steps: Vec<view str> = std.text.split_views(price, "<")
+    let rate = amount(steps[0])
+    for i in 1..steps.len() {
+        let equals = std.bytes.find_byte_opt(steps[i], '=') ?? 0
+        if input > amount(steps[i][..equals]) { rate = amount(steps[i][equals + 1..]) }
+    }
+    rate * n / MILLION * MILLION / MILLION
+}
+
+priv fn amount(digits: str) -> f64 { std.num.parse_f64(digits) ?? 0.0 }

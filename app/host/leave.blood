@@ -1,0 +1,232 @@
+/// How chord ends. The thread of the agents ends the process, always and alone, so that chord goes
+/// even where main is stuck; this is what it, and main before it, do to the process and the terminal.
+namespace chord.host
+
+/// A terminal's modes, with room for those of either system.
+pub struct Termios { pub iflag: u64 = 0, pub oflag: u64 = 0, pub cflag: u64 = 0, pub lflag: u64 = 0, pub line: u8 = 0, pub cc: [u8; 32] = [0; 32], pub ispeed: u64 = 0, pub ospeed: u64 = 0 }
+
+/// Darwin's `struct termios`: four words of flags, 20 characters and 4 bytes of nothing, two speeds.
+@repr(C)
+priv struct DarwinModes { flags: [u64; 4] = [0; 4], cc: [u8; 24] = [0; 24], speeds: [u64; 2] = [0; 2] }
+
+/// That of Linux: four halves of flags, the line discipline, 32 characters, two speeds.
+@repr(C)
+priv struct LinuxModes { flags: [u32; 4] = [0; 4], line: u8 = 0, cc: [u8; 32] = [0; 32], speeds: [u32; 2] = [0; 2] }
+
+const TCSANOW: i32 = 0
+/// Asks how much output nobody has read yet.
+const TIOCOUTQ: u64 = 0x4004_7473
+/// The kernel throws away all output, that of a write already under way too. Linux has both flags and does nothing by them.
+const FLUSHO: u64 = if std.os.linux() { 0 } else { 0x0080_0000 }
+const PENDIN: u64 = if std.os.linux() { 0 } else { 0x2000_0000 }
+const VMIN: u64 = if std.os.linux() { 6 } else { 16 }
+const VTIME: u64 = if std.os.linux() { 5 } else { 17 }
+const SIGTTOU: u64 = 22
+
+/// The terminal's modes, and who leads its session.
+pub shareable service Tty default Tty.Live {
+    fn get(fd: i32, mut modes: Termios) fails { std.os.Errno }
+    fn set(fd: i32, when: i32, modes: Termios) fails { std.os.Errno }
+    fn flush(fd: i32, queue: i32) fails { std.os.Errno }
+    fn leader(pid: i32) -> i32 fails { std.os.Errno }
+    /// The group that has the terminal, and chord's.
+    fn front(fd: i32) -> i32
+    fn group() -> i32
+    /// How wide it is; none where that cannot be told.
+    fn columns(_fd: i32) -> Option<u64> { .None }
+}
+
+pub shareable extern service TtySys {
+    @target(os = "macos")
+    fn get(fd: i32, mut modes: DarwinModes) -> i32 fails { std.os.Errno } = "tcgetattr";
+    @target(os = "linux")
+    fn linux_get(fd: i32, mut modes: LinuxModes) -> i32 fails { std.os.Errno } = "tcgetattr";
+    @target(os = "macos")
+    fn set(fd: i32, when: i32, modes: DarwinModes) -> i32 fails { std.os.Errno } = "tcsetattr";
+    @target(os = "linux")
+    fn linux_set(fd: i32, when: i32, modes: LinuxModes) -> i32 fails { std.os.Errno } = "tcsetattr";
+    @target(os = "linux", os = "macos")
+    fn flush(fd: i32, queue: i32) -> i32 fails { std.os.Errno } = "tcflush";
+    @target(os = "linux", os = "macos")
+    fn leader(pid: i32) -> i32 fails { std.os.Errno } = "getsid";
+    @target(os = "linux", os = "macos")
+    fn front(fd: i32) -> i32 = "tcgetpgrp";
+    @target(os = "linux", os = "macos")
+    fn group() -> i32 = "getpgrp";
+}
+
+pub layer Tty.Live: Tty needs { TtySys, std.os.Libc } {
+    fn columns(fd: i32) -> Option<u64> { if (try std.os.term_winsize(fd)).ok() is .Some(size) { .Some(size.cols.to_u64()) } else { .None } }
+    fn get(fd: i32, mut modes: Termios) fails { std.os.Errno } {
+        if std.os.linux() {
+            let has = LinuxModes {}
+            let _ = TtySys.linux_get(fd, mut has)?
+            modes = Termios { iflag: has.flags[0].to_u64(), oflag: has.flags[1].to_u64(), cflag: has.flags[2].to_u64(), lflag: has.flags[3].to_u64(), line: has.line, cc: has.cc, ispeed: has.speeds[0].to_u64(), ospeed: has.speeds[1].to_u64() }
+        } else {
+            let has = DarwinModes {}
+            let _ = TtySys.get(fd, mut has)?
+            modes = Termios { iflag: has.flags[0], oflag: has.flags[1], cflag: has.flags[2], lflag: has.flags[3], ispeed: has.speeds[0], ospeed: has.speeds[1] }
+            for i in 0..24 { modes.cc[i] = has.cc[i] }
+        }
+    }
+    fn set(fd: i32, when: i32, modes: Termios) fails { std.os.Errno } {
+        if std.os.linux() {
+            let _ = TtySys.linux_set(fd, when, LinuxModes { flags: [modes.iflag.to_u32(), modes.oflag.to_u32(), modes.cflag.to_u32(), modes.lflag.to_u32()], line: modes.line, cc: modes.cc, speeds: [modes.ispeed.to_u32(), modes.ospeed.to_u32()] })?
+        } else {
+            let to = DarwinModes { flags: [modes.iflag, modes.oflag, modes.cflag, modes.lflag], speeds: [modes.ispeed, modes.ospeed] }
+            for i in 0..24 { to.cc[i] = modes.cc[i] }
+            let _ = TtySys.set(fd, when, to)?
+        }
+    }
+    fn flush(fd: i32, queue: i32) fails { std.os.Errno } { let _ = TtySys.flush(fd, queue)? }
+    fn leader(pid: i32) -> i32 fails { std.os.Errno } { TtySys.leader(pid)? }
+    fn front(fd: i32) -> i32 { TtySys.front(fd) }
+    fn group() -> i32 { TtySys.group() }
+}
+
+/// The same terminal as `stty raw -echo` leaves it, as in the Dart app.
+pub fn Termios.raw(t: Termios) -> Termios {
+    let r = t
+    r.oflag = t.oflag & ~0x1
+    if std.os.linux() {
+        r.iflag = 0
+        // ISIG, ICANON, XCASE and ECHO.
+        r.lflag = t.lflag & ~0xF
+    } else {
+        r.iflag = (t.iflag & ~0x27FE) | 0x1
+        r.cflag = (t.cflag & ~0x1300) | 0xB00
+        r.lflag = t.lflag & ~0xA040_059E
+    }
+    r.cc[VMIN] = 1
+    r.cc[VTIME] = 0
+    r
+}
+
+/// Gives the terminal these modes without waiting for output nobody reads.
+pub fn set_modes(fd: i32, modes: Termios) needs { Tty, std.os.Libc } fails { std.os.Errno } {
+    loop {
+        let set = try Tty.set(fd, TCSANOW, modes)
+        let .Err(e) = set else { break }
+        if e.code != std.os.EINTR { fail std.os.Errno { code: e.code } }
+    }
+    // On the way back macOS sets PENDIN by itself; asking how much input waits clears it.
+    if !std.os.linux() && modes.lflag & (PENDIN | 0x100) == 0x100 {
+        let n = std.os.SockValue { bytes: [0; 128] }
+        let _ = std.os.Libc.ioctl(fd, std.os.FIONREAD, mut n)?
+    }
+}
+
+/// Gives the terminal back at the end, from the background too, where the kernel would stop chord for
+/// it. From here on this thread is not stopped for any use of the terminal.
+pub fn give_back(fd: i32, modes: Termios) needs { Tty, std.os.Libc, std.sys.ProcSys } fails { std.os.Errno } {
+    if masked(std.sys.SIG_BLOCK, 1u64 << (SIGTTOU - 1)).is_none() { fail std.os.Errno { code: std.os.EINVAL } }
+    set_modes(fd, modes)?
+}
+
+/// For a main that leaves, ahead of all it does to the terminal for that. Where the keeper was killed the shell has the terminal by then: its modes, which
+/// are to be given back in the place of those from before chord. From here on this thread is not stopped for any use of the terminal.
+pub fn taken_over(fd: i32) -> Option<Termios> needs { Tty, std.sys.ProcSys } {
+    let _ = masked(std.sys.SIG_BLOCK, 1u64 << (SIGTTOU - 1))
+    let modes = Termios {}
+    if Tty.front(fd) != Tty.group() && (try Tty.get(fd, mut modes)).is_ok() { .Some(modes) } else { .None }
+}
+
+/// What a terminal is told that a dead window had: no mouse, no marked pastes, no word of focus or size, its own keys, its first screen, a cursor.
+const PLAIN: str = "\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1006l\u{1b}[?2004l\u{1b}[?1004l\u{1b}[?2048l\u{1b}[<u\u{1b}[?1049l\u{1b}[?25h\u{1b}[0m"
+
+priv fn Termios.is_as(a: Termios, b: Termios) -> bool { a.iflag == b.iflag && a.oflag == b.oflag && a.cflag == b.cflag && a.lflag & ~(PENDIN | FLUSHO) == b.lflag & ~(PENDIN | FLUSHO) }
+
+/// Whether a dead window has left the terminal as its own: not where it has the modes from before, unless those were raw already and say nothing.
+fn Termios.is_left(has: Termios, was: Termios) -> bool { !has.is_as(was) || was.is_as(was.raw()) }
+
+/// Why main leaves.
+@derive(Copy, Eq, Show)
+pub enum Why {
+    Quit
+    /// The terminal is gone. A SIGHUP should follow, and is waited for.
+    Loss
+    Failure
+    /// Nobody reads what chord writes any more: it dies by SIGPIPE, as one that has no agent does at once.
+    Unread
+}
+
+/// The times of an end, in nanoseconds. Others than these only in tests.
+@derive(Copy)
+pub struct Limits {
+    /// From the first word of leaving to the end, whatever is missing.
+    pub all: u64 = 15_000_000_000
+    /// How long a client has, from there on, to take the last answers, and main to say `Leave` where there is one.
+    pub drain: u64 = 500_000_000
+    /// How long the SIGHUP of a lost terminal is waited for.
+    pub hangup: u64 = 2_000_000_000
+    /// How long a signal chord sends itself has to end it.
+    pub raise: u64 = 500_000_000
+}
+
+/// What the thread does to the process itself; a test lives on instead.
+pub shareable service Ending default Ending.Live {
+    /// The next signal that came, or 0. Whoever reads it is the only one to see it.
+    fn heard(signals: i32) -> i32 fails { std.os.Errno }
+    /// The terminal's modes as they were, when main no longer can. Fails silently: nothing may stop
+    /// the end. `keeper` is chord's, or 0.
+    fn put_back(modes: Termios, keeper: i32)
+    /// The same for a window that is dead, and tells the terminal. Does nothing where that has been given back, or is the shell's by now.
+    fn recover(_modes: Termios) {}
+    /// Gives whoever reads the terminal the time to, where chord could not end before all is read.
+    fn drain() {}
+    /// Ends the process by the signal; comes back only if that did nothing.
+    fn die(signal: i32)
+    fn exit(status: i32)
+}
+
+priv fn put_modes(modes: Termios, keeper: i32) needs { std.sys.Process, std.sys.ProcSys, std.os.Libc, Tty } {
+    // macOS, not Linux, keeps a dead leader of the terminal's session until its output is read, so there it is
+    // thrown away. Under a shell this would swallow the shell's own.
+    let leader = Tty.leader(0) catch { std.os.Errno { .. } => 0i32 }
+    let to = modes
+    if leader == std.sys.Process.pid().to_i32() || leader != 0 && leader == keeper { to.lflag = to.lflag | FLUSHO }
+    if (try give_back(0, to)).is_err() { return }
+    if to.lflag & FLUSHO != modes.lflag & FLUSHO { let _ = (try Tty.flush(0, TCOFLUSH)).is_ok() }
+}
+
+/// Whether chord leads the terminal's session: macOS then keeps it at its end until its output is read.
+priv fn is_leader() -> bool needs { std.sys.Process, Tty } { (try Tty.leader(0)).ok() == .Some(std.sys.Process.pid().to_i32()) }
+
+/// The process itself.
+pub layer Ending.Live: Ending needs { std.sys.ProcSys, std.sys.Process, std.sys.Clock, std.os.Libc, Tty, Kernel } {
+    fn heard(signals: i32) -> i32 fails { std.os.Errno } {
+        if signals < 0 { 0 } else { Kernel.heard(signals)? }
+    }
+    fn put_back(modes: Termios, keeper: i32) { put_modes(modes, keeper) }
+    fn recover(modes: Termios) {
+        let has = Termios {}
+        if (try Tty.get(0, mut has)).is_err() || !has.is_left(modes) || Tty.front(0) != Tty.group() { return }
+        if (try give_back(0, modes)).is_err() { return }
+        // Nothing is thrown away, before or after: `drain` does that where nobody reads. Nor is a terminal waited for that takes nothing now.
+        let (said, at) = (std.bytes.of_str(PLAIN), 0u64)
+        let until = std.perf.now_ns() + 500 * MS
+        while at < said.len() {
+            let now = std.perf.now_ns()
+            if now >= until || (try Kernel.takes(1, ((until - now) / MS).to_i32())) != .Ok(true) { return }
+            at += (try Kernel.write(1, said[at..])).ok() ?? return
+        }
+    }
+    fn drain() {
+        if std.os.linux() || !is_leader() { return }
+        for _ in 0..50 {
+            let left = std.os.SockValue { bytes: [0; 128] }
+            if (try std.os.Libc.ioctl(0, TIOCOUTQ, mut left)).is_err() || left.bytes[..4] == [0, 0, 0, 0] { return }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        let _ = (try Tty.flush(0, TCOFLUSH)).is_ok()
+    }
+    fn die(signal: i32) {
+        let _ = std.sys.ProcSys.signal(signal, 0)
+        let _ = std.sys.ProcSys.kill(std.sys.Process.pid().to_i32(), signal)
+        if !std.os.linux() { return }
+        // It is held back there, as that is how it was heard: here it is let through. After a stop chord is back and hears the next one again.
+        let was = masked(std.os.SIG_UNBLOCK, 1u64 << (signal - 1).to_u64())
+        if was is .Some(was) { let _ = masked(SIG_SETMASK, was) }
+    }
+    fn exit(status: i32) { std.sys.ProcSys._exit(status) }
+}

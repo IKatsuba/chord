@@ -1,0 +1,23 @@
+namespace chord.ui
+
+test "splash: slow hint survives a resize, clearing a hidden paste and arming quit" {
+    let h = opening(120, 40)
+    h.w.open_splash()
+    h.frame()
+    h.pass(4_999)
+    assert !h.shows("esc for the window")
+    h.a.resize(80, 24)
+    h.pass(1)
+    assert h.shows("Starting fake… 5s") && h.shows("esc for the window")
+    h.pastes("界e\u{301}👩🏿‍💻")
+    h.reads("\r\u{4}")
+    assert !h.has_quit && h.draft() == "界e\u{301}👩🏿‍💻" && !h.shows("界")
+    h.reads("\u{3}")
+    assert h.draft().is_empty() && !h.shows("Press ctrl+c again")
+    h.reads("\u{3}")
+    assert h.shows("Press ctrl+c again") && h.shows("esc for the window")
+    h.pass(2_000)
+    assert h.shows("Starting fake… 7s") && !h.has_quit
+    h.reads("\u{4}")
+    assert h.has_quit
+}

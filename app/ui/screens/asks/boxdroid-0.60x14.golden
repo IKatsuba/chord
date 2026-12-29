@@ -1,0 +1,43 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────╮
+│ fake asks you 3 questions                                │
+│                                                          │
+│ ← * ◉ Storage   * ○ Formats   * ○ Bucket   ○ Submit →    │
+│                                                          │
+│ Where should uploads be kept?                            │
+│                                                          │
+│ ❯ 1. Local disk                                          │
+│   2. S3 bucket                                           │
+│   3. Other answer:                                       │
+│                                                          │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-60 #b1b9f9
+4:0-1 #b1b9f9
+4:2-27 #b1b9f9 - bold
+4:59-60 #b1b9f9
+5:0-60 #b1b9f9
+6:0-1 #b1b9f9
+6:4-5 #ffc107
+6:6-7 #b1b9f9
+6:8-15 - - bold
+6:18-19 #ffc107
+6:32-33 #ffc107
+6:59-60 #b1b9f9
+7:0-60 #b1b9f9
+8:0-1 #b1b9f9
+8:2-31 - - bold
+8:59-60 #b1b9f9
+9:0-60 #b1b9f9
+10:0-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-1 #b1b9f9
+12:59-60 #b1b9f9
+13:0-60 #b1b9f9

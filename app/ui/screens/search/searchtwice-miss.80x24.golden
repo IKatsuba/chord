@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › say one
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › say two
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › say one
+
+ ⏺ Done.
+ ──────────────────────────────────────────────────────────────────────────────
+  no matching prompt: sayx
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › say two                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+8:1-2 - - dim
+14:1-2 - - dim
+17:1-79 - - dim
+18:2-21 - - dim
+18:26-27 - - reverse
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

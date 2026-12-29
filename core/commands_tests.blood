@@ -1,0 +1,52 @@
+/// What counts as a command: docs/design/CHD-682.md, U4.
+namespace chord.commands
+
+/// `name|value`, or `none`.
+priv fn read(draft: str) -> str { if typed(draft) is .Some(t) { "${t.name}|${t.value}" } else { "none" } }
+
+test "a command is a name after the slash and the rest as its value, in any white space of Dart's" {
+    for (draft, want) in [
+        ("/effort low", "effort|low"), ("  /effort   low  ", "effort|low"), ("/effort\nlow", "effort|low"), ("\u{a0}/effort\u{a0}low\u{3000}", "effort|low"), ("/effort\tlow\nx", "effort|low\nx"),
+        ("/fast", "fast|"), ("/fast \n ", "fast|"), ("/effort: low", "effort:|low"), ("//effort low", "/effort|low"), ("/界 é", "界|é"),
+        // U+0085 goes at the ends and parts nothing.
+        ("/effort\u{85}low", "effort\u{85}low|"), ("\u{85}/effort low\u{85}", "effort|low"),
+        ("/", "none"), ("/ low", "none"), ("a /effort low", "none"), ("effort", "none"), ("", "none"),
+    ] { assert "$draft: ${read(draft)}" == "$draft: $want" }
+}
+
+test "only the names of the table to the letter are chord's, and each is said with one blank before its value" {
+    for (draft, want, shown) in [("/model", Command.Model, "/model"), ("/model  opus", .Model, "/model opus"), ("/effort", .Effort { value: "" }, "/effort"), ("/effort  low", .Effort { value: "low" }, "/effort low"), ("/config\nx y", .Config, "/config x y"), ("/fast on", .Fast, "/fast on"), ("/help me", .Help, "/help me"), ("/exit", .Exit, "/exit"), ("/resume s-1", .Resume, "/resume s-1"), ("/clear", .Clear, "/clear"), ("/clear all", .Clear, "/clear all"), ("/rename  a b", .Rename { title: "a b" }, "/rename a b"), ("/rename", .Rename { title: "" }, "/rename"), ("/team run a  b\nc", .Team { args: "run a  b\nc" }, "/team run a  b\nc")] {
+        let t = typed(draft) ?? Typed { name: "", value: "" }
+        assert command(t) == .Some(want.clone()) && t.shown() == shown
+    }
+    for draft in ["/Effort low", "/effortlow", "/effort: low", "//effort", "/mod", "/Clear", "/res", "/Exit"] { assert command(typed(draft) ?? Typed { name: "", value: "" }).is_none() }
+}
+
+test "each command of the table runs, by name and with a title for the palette" {
+    let names = own().map { each => each.name.clone() }
+    for each in own() {
+        assert command(Typed { name: each.name.clone(), value: "" }).is_some() && each.is_own() && !each.about.is_empty()
+    }
+    let sorted = names.clone()
+    sorted.sort_by({ a, b => order(a, b) })
+    assert names == sorted
+}
+
+test "a name is being typed until the first white space, which U+0085 is not" {
+    for (draft, want) in [("/", Option.Some("")), ("/mod", .Some("mod")), ("/a/b", .Some("a/b")), ("/a\u{85}b", .Some("a\u{85}b")), ("/mod ", .None), ("/mod\n", .None), ("/\u{feff}", .None), (" /mod", .None), ("mod", .None), ("", .None)] {
+        assert query(draft) == want
+    }
+}
+
+test "names go by their small letters, and by UTF-16 units" {
+    for (a, b) in [("a", "B"), ("B", "b"), ("A", "a"), ("a", "ab"), ("É", "é"), ("é", "É2"), ("\u{10D800}", "\u{e000}"), ("😀", "\u{ff5a}"), ("", "a")] {
+        assert order(a, b) is .Less && order(b, a) is .Greater && order(a, a) is .Equal
+    }
+}
+
+test "a team is being named after a form that takes one until the next word, and a run to the end of its line" {
+    for (draft, want) in [("/team show ", "show|"), ("/team  run   bug", "run|bug"), ("/team stop bugfix 2", "stop|bugfix 2"), ("/team stop bugfix 2 ", "stop|bugfix 2 "), ("/team show a\u{85}b", "show|a\u{85}b"),
+        ("/team show a ", "-"), ("/team run a job", "-"), ("/team show a\u{a0}", "-"), ("/team stop a\nb", "-"), ("/team show", "-"), ("/team shows a", "-"), ("/team list a", "-"), ("/team new a", "-"), ("/teams show a", "-"), ("/team\tshow a", "-"), (" /team show a", "-"), ("/team Show a", "-")] {
+        assert "$draft: ${if team_query(draft) is .Some(its) { "${its.form}|${its.name}" } else { "-" }}" == "$draft: $want"
+    }
+}

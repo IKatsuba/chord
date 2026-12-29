@@ -1,0 +1,27 @@
+// What a command leaves is in `core/cases/shell.cases`. Here is what values do not show.
+namespace chord.transcript
+
+test "a command changes its own entry and no turn, and once over its limit or over nothing more" {
+    let t = Transcript.new()
+    t.prompted("t1", Prompt { text: "p" }, 100)
+    t.shell_started("shell-1", "ls")
+    let id = t.entries[1].id
+    t.shell_said("shell-1", false, "a\n")
+    assert t.entries[1].id == id && t.entries[1].version == 1 && t.entries[0].version == 0
+    let long = ""
+    for _ in 0..3000 { long.push("0123456789") }
+    t.shell_said("shell-1", false, long)
+    let version = t.version
+    // `yes` is read to its end, and costs no redraw.
+    for _ in 0..100 { t.shell_said("shell-1", false, long) }
+    assert t.version == version
+    t.shell_said("shell-1", true, "oops")
+    t.shell_ended("shell-1", .Some(2), false, .None)
+    let ended = t.version
+    t.shell_said("shell-1", true, "late")
+    t.shell_ended("shell-1", .Some(3), true, .None)
+    t.shell_ended("shell-2", .Some(3), true, .None)
+    assert t.version == ended && t.turn == .Running { turn: "t1", since: 100 }
+    let .Shell { run } = t.entries[1].body else { return }
+    assert run.out.len() == SHELL_LIMIT && run.err == "oops" && run.is_cut && run.code == .Some(2)
+}

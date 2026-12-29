@@ -1,0 +1,57 @@
+namespace chord.cases
+
+/// What is said and counted of monitors, for each case.
+fn monitors(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        if root.get("command").is_some() {
+            let asked = chord.monitors.Asked { command: word(root, "command"), description: word(root, "description"), timeout_ms: if root.get("timeout") is .Some(ms) { chord.json.number_of(ms) } else { .None } }
+            out.push(" ${nullable(asked.refusal(count_in(root, "running")))}\n")
+        } else if root.get("raw").is_some() { out.push(" ${chord.json.encoded(chord.monitors.line(word(root, "raw")))}\n") } else if root.get("batches") is .Some(batches) {
+            let event = chord.monitors.Event {}
+            for batch in elems_of(batches) {
+                event.add([chord.monitors.line(raw.as_str() ?? "") for raw in elems_of(batch)])
+                out.push(" ${event.lines.len()} ${event.dropped}\n")
+            }
+            event.add([], count_in(root, "dropped"))
+            out.push(" ${chord.json.encoded(event.text(word(root, "sentence")))}\n")
+        } else if root.get("flood") is .Some(bursts) {
+            let watch = chord.monitors.Flood.new()
+            for burst in elems_of(bursts) {
+                let of: Vec<u64> = [each.as_u64() ?? 0 for each in elems_of(burst)]
+                let (first, at): (str, u64) = ("null", 0)
+                for i in 0..of[1] {
+                    let by = watch.add(of[0] + i * of[2], of[3])
+                    if first == "null" { if by is .Some(what) {
+                        first = if what == .Lines { "lines" } else { "bytes" }
+                        at = i
+                    } }
+                }
+                out.push(" $first $at\n")
+            }
+        } else if root.get("end") is .Some(end) {
+            let its = chord.background.MonitorEnd.read(end) ?? .Stopped
+            out.push(" ${its.word()}\n ${its.sentence(count_in(root, "ran"))}\n ${its.json()}\n")
+        } else if root.get("record").is_some() {
+            let reading = chord.record.Reading.new()
+            for each in word(root, "record").lines() { reading.line(each) catch { chord.record.OtherVersion { .. } => break } }
+            let past = reading.done().monitors
+            out.push(" last ${past.last()}\n")
+            for id in ["m1", "m2", "m3", "m4", "m7", "m12", "m", "x"] { if past.end_of(id) is .Some(end) { out.push(" $id $end\n") } }
+            for each in past.left() { out.push(" left ${each.id} ${chord.json.encoded(each.description)}\n") }
+        } else if root.get("left") is .Some(all) {
+            let left: Vec<chord.monitors.Known> = [chord.monitors.Known { id: word(each, "id"), description: word(each, "description") } for each in elems_of(all)]
+            out.push(" ${chord.json.encoded(chord.monitors.left_line(left))}\n ${chord.json.encoded(chord.monitors.left_note(left))}\n")
+        }
+    }
+    chord.json.plain(out)
+}
+
+test "monitors and what they say" {
+    provide { std.sys.SystemFs } { check_answers("monitors", monitors(cases_of("monitors")?)?)? }
+}

@@ -1,0 +1,1391 @@
+case 1
+width 12
+"│ - ┌──────┐ " 4x2d 8x5 1x
+"│   │ 漢   │ " 4x2d 1x5 1x 4x1 1x 1x5 1x
+"│   │ x👩‍💻  │ " 4x2d 1x5 1x 3x1 2x 1x5 1x
+"│   └──────┘ " 4x2d 8x5 1x
+width 18
+"│ - ┌─ é    🇪🇸     " 4x2d 11x5 4x
+"│   │ 漢  x👩‍💻 │    " 4x2d 1x5 1x 7x1 1x 1x5 4x
+"│   └─────────┘    " 4x2d 11x5 4x
+case 2
+width 5
+"————— " 5x2d 1x
+"      " 6x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ ✓   " 2x2d 1x3bdiu 3x
+"│ │   " 4x2d 2x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ x " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ a " 4x2d 1x1di 1x
+"│ │   " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ x " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ ┌ " 5x2d 1x
+"│ │ │ " 5x2d 1x
+"│ │ ├ " 5x2d 1x
+"│ │ └ " 5x2d 1x
+"│ …   " 2x2d 1x1bdi 3x
+"│ The " 2x2d 3x1bdi 1x
+"      " 6x
+"————— " 5x2d 1x
+"      " 6x
+"1. of " 3x2d 2x1i 1x
+"   a  " 3x2d 1x1i 2x
+"   漢 " 3x2d 2x1i 1x
+"   🇩🇪 " 3x2d 2x1i 1x
+"   ガ " 3x2d 2x1b 1x
+"   a, " 3x2d 2x1b 1x
+"   b; " 3x2d 2x1b 1x
+"   c: " 3x2d 2x1b 1x
+"   d  " 3x2d 1x1b 2x
+"2. ht " 3x2d 2x4u 1x
+"   tp " 3x2d 2x4u 1x
+"   :/ " 3x2d 2x4u 1x
+"   /  " 3x2d 1x4u 2x
+"   ww " 3x2d 2x4u 1x
+"   w. " 3x2d 2x4u 1x
+"   e. " 3x2d 2x4u 1x
+"   x/ " 3x2d 2x4u 1x
+"   a  " 3x2d 1x4u 2x
+width 5
+"————— " 5x2d 1x
+"      " 6x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ 字  " 2x2d 2x3bdiu 2x
+"│ 漢  " 2x2d 2x3bdiu 2x
+"│ ✓   " 2x2d 1x3bdiu 3x
+"│ │   " 4x2d 2x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ x " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ a " 4x2d 1x1di 1x
+"│ │   " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ x " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ b " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │   " 4x2d 2x
+"│ │   " 4x2d 1x1di 1x
+"│ │ < " 4x2d 1x1di 1x
+"│ │ / " 4x2d 1x1di 1x
+"│ │ d " 4x2d 1x1di 1x
+"│ │ i " 4x2d 1x1di 1x
+"│ │ v " 4x2d 1x1di 1x
+"│ │ > " 4x2d 1x1di 1x
+"│ │ ┌ " 5x2d 1x
+"│ │ │ " 5x2d 1x
+"│ │ ├ " 5x2d 1x
+"│ │ └ " 5x2d 1x
+"│ …   " 2x2d 1x1bdi 3x
+"│ The " 2x2d 3x1bdi 1x
+"      " 6x
+"————— " 5x2d 1x
+"      " 6x
+"1. of " 3x2d 2x1i 1x
+"   a  " 3x2d 1x1i 2x
+"   漢 " 3x2d 2x1i 1x
+"   🇩🇪 " 3x2d 2x1i 1x
+"   ガ " 3x2d 2x1b 1x
+"   a, " 3x2d 2x1b 1x
+"   b; " 3x2d 2x1b 1x
+"   c: " 3x2d 2x1b 1x
+"   d  " 3x2d 1x1b 2x
+"2. ht " 3x2d 2x4u 1x
+"   tp " 3x2d 2x4u 1x
+"   :/ " 3x2d 2x4u 1x
+"   /  " 3x2d 1x4u 2x
+"   ww " 3x2d 2x4u 1x
+"   w. " 3x2d 2x4u 1x
+"   e. " 3x2d 2x4u 1x
+"   x/ " 3x2d 2x4u 1x
+"   a  " 3x2d 1x4u 2x
+width 40
+"———————————————————————————————————————— " 40x2d 1x
+"                                         " 41x
+"│ 漢字漢字漢字漢 ✓                       " 2x2d 16x3bdiu 23x
+"│ │  <div> <b>x</b> 漢a  🇩🇪 </div> <div> " 4x2d 36x1di 1x
+"│ │ <b>x</b> ❤️ ❤️ </div>                " 4x2d 21x1di 16x
+"│ │ ┌──────────────┬───────────────┐     " 36x2d 5x
+"│ │ │         (see │   。  of  ❤️  │     " 5x2d 14x1bdi 1x2d 15x1bdi 1x2d 5x
+"│ │ │   the  why?! │ words  ❤️  👨‍👩‍👧 │     " 5x2d 14x1bdi 1x2d 15x1bdi 1x2d 5x
+"│ │ ├──────────────┼───────────────┤     " 36x2d 5x
+"│ │ └──────────────┴───────────────┘     " 36x2d 5x
+"│ … The                                  " 2x2d 5x1bdi 34x
+"                                         " 41x
+"———————————————————————————————————————— " 40x2d 1x
+"                                         " 41x
+"1. of a漢 🇩🇪 ガ a,b;c:d                  " 3x2d 9x1i 1x1 10x1b 18x
+"2. http://www.e.x/a                      " 3x2d 16x4u 1x1 21x
+case 3
+width 0
+" " 1x
+" " 1x
+width 20
+"a,b;c:d              " 7x1s 1x1 13x
+"ガ 漢a a,b;c:d ，    " 17x1 4x
+"end. … 漢a           " 10x1 11x
+"yyyyyyyyyyyyyyyyyyyy " 20x1 1x
+"yyyyyyyyyyyyyyyyyyyy " 20x1 1x
+"yyyyy 🇩🇪 of          " 11x1 10x
+width 80
+"a,b;c:d                                                                          " 7x1s 1x1 73x
+"ガ 漢a a,b;c:d ， end. … 漢a yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy 🇩🇪 of " 80x1 1x
+case 4
+width 19
+"┌──────┬──────┐     " 15x2d 5x
+"│ One  │  Two │     " 1x2d 6x1b 1x2d 6x1b 1x2d 5x
+"├──────┼──────┤     " 15x2d 5x
+"│ one… │ one… │     " 1x2d 6x1 1x2d 6x1 1x2d 5x
+"│ a b… │   xy │     " 1x2d 6x1 1x2d 6x1 1x2d 5x
+"└──────┴──────┘     " 15x2d 5x
+width 22
+"┌───────┬────────┐     " 18x2d 5x
+"│  One  │    Two │     " 1x2d 7x1b 1x2d 8x1b 1x2d 5x
+"├───────┼────────┤     " 18x2d 5x
+"│  one  │    one │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"│  for  │    two │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"│  the  │  three │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"│ thing │        │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"│ a b c │     xy │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"│   d   │        │     " 1x2d 7x1 1x2d 8x1 1x2d 5x
+"└───────┴────────┘     " 18x2d 5x
+width 25
+"┌─────────┬─────────┐     " 21x2d 5x
+"│   One   │     Two │     " 1x2d 9x1b 1x2d 9x1b 1x2d 5x
+"├─────────┼─────────┤     " 21x2d 5x
+"│   one   │ one two │     " 1x2d 9x1 1x2d 9x1 1x2d 5x
+"│ for the │   three │     " 1x2d 9x1 1x2d 9x1 1x2d 5x
+"│  thing  │         │     " 1x2d 9x1 1x2d 9x1 1x2d 5x
+"│ a b c d │      xy │     " 1x2d 9x1 1x2d 9x1 1x2d 5x
+"└─────────┴─────────┘     " 21x2d 5x
+case 5
+width 5
+"┌───┐ " 5x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ 。│ " 1x5 1x 2x1 1x5 1x
+"│   │ " 1x5 1x 2x1 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ i │ " 1x5 1x 1x1 1x 1x5 1x
+"│ n │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ w │ " 1x5 1x 1x1 1x 1x5 1x
+"│ h │ " 1x5 1x 1x1 1x 1x5 1x
+"│ y │ " 1x5 1x 1x1 1x 1x5 1x
+"│ ? │ " 1x5 1x 1x1 1x 1x5 1x
+"│ ! │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ é │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ 👍🏽│ " 1x5 1x 2x1 1x5 1x
+"└───┘ " 5x5 1x
+"      " 6x
+"│ ┌─┐ " 2x2d 3x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ │ │ " 2x2d 1x5 1x 1x5 1x
+"│ └─┘ " 2x2d 3x5 1x
+width 6
+"┌─  ─┐ " 6x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 1x1 2x 1x5 1x
+"│ 。 │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│ in │ " 1x5 1x 2x1 1x 1x5 1x
+"│  w │ " 1x5 1x 2x1 1x 1x5 1x
+"│ hy │ " 1x5 1x 2x1 1x 1x5 1x
+"│ ?! │ " 1x5 1x 2x1 1x 1x5 1x
+"│    │ " 1x5 1x 2x1 1x 1x5 1x
+"│ é  │ " 1x5 1x 2x1 1x 1x5 1x
+"│ 👍🏽 │ " 1x5 1x 2x1 1x 1x5 1x
+"└────┘ " 6x5 1x
+"       " 7x
+"│ ┌──┐ " 2x2d 4x5 1x
+"│ │ i│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ n│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ e│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ n│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ d│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ .│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ <│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ b│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ >│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ i│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ n│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 2x 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ t│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ h│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ e│ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │  │ " 2x2d 1x5 1x 1x1 1x5 1x
+"│ │ ア " 2x2d 1x5 1x 2x1 1x
+"│ │ ・ " 2x2d 1x5 1x 2x1 1x
+"│ │ イ " 2x2d 1x5 1x 2x1 1x
+"│ └──┘ " 2x2d 4x5 1x
+width 12
+"┌─  ───────┐ " 12x5 1x
+"│          │ " 1x5 1x 2x1 7x 1x5 1x
+"│      。  │ " 1x5 1x 9x1 1x5 1x
+"│     in w │ " 1x5 1x 8x1 1x 1x5 1x
+"│ hy?!     │ " 1x5 1x 4x1 5x 1x5 1x
+"│   é 👍🏽   │ " 1x5 1x 6x1 3x 1x5 1x
+"└──────────┘ " 12x5 1x
+"             " 13x
+"│ ┌────────┐ " 2x2d 10x5 1x
+"│ │ in  en │ " 2x2d 1x5 1x 6x1 1x 1x5 1x
+"│ │ d.     │ " 2x2d 1x5 1x 2x1 5x 1x5 1x
+"│ │     <b │ " 2x2d 1x5 1x 6x1 1x 1x5 1x
+"│ │ >  in  │ " 2x2d 1x5 1x 5x1 2x 1x5 1x
+"│ │        │ " 2x2d 1x5 8x 1x5 1x
+"│ │   the  │ " 2x2d 1x5 1x 6x1 1x 1x5 1x
+"│ │ ア・イ │ " 2x2d 1x5 1x 6x1 1x 1x5 1x
+"│ └────────┘ " 2x2d 10x5 1x
+case 6
+width 14
+"┌────┬────┐    " 11x2d 4x
+"│ x  │ y  │    " 1x2d 4x1b 1x2d 4x1b 1x2d 4x
+"├────┼────┤    " 11x2d 4x
+"│ a… │ a… │    " 1x2d 4x1 1x2d 4x1 1x2d 4x
+"└────┴────┘    " 11x2d 4x
+width 17
+"┌─────┬─────┐     " 13x2d 5x
+"│ x   │ y   │     " 1x2d 5x1b 1x2d 5x1b 1x2d 5x
+"├─────┼─────┤     " 13x2d 5x
+"│ ab… │ ab… │     " 1x2d 5x1 1x2d 5x1 1x2d 5x
+"└─────┴─────┘     " 13x2d 5x
+width 20
+"┌──────┬───────┐     " 16x2d 5x
+"│ x    │ y     │     " 1x2d 6x1b 1x2d 7x1b 1x2d 5x
+"├──────┼───────┤     " 16x2d 5x
+"│ abc… │ abcd… │     " 1x2d 6x1 1x2d 7x1 1x2d 5x
+"└──────┴───────┘     " 16x2d 5x
+width 74
+"┌─────────┬─────────┐                                                      " 21x2d 54x
+"│ x       │ y       │                                                      " 1x2d 9x1b 1x2d 9x1b 1x2d 54x
+"├─────────┼─────────┤                                                      " 21x2d 54x
+"│ abcdefg │ abcdefg │                                                      " 1x2d 9x1 1x2d 9x1 1x2d 54x
+"└─────────┴─────────┘                                                      " 21x2d 54x
+case 7
+width 3
+"wel " 3x3 1x
+"l-  " 2x3 2x
+"kno " 3x3 1x
+"wn  " 2x3 2x
+"wel " 3x3 1x
+"l-  " 2x3 2x
+"kno " 3x3 1x
+"wn  " 2x3 2x
+"u   " 1x4u 3x
+"    " 4x
+"ガ  " 2x4bu 2x
+"b ( " 1x4u 2x2d 1x
+"htt " 3x2d 1x
+"p:/ " 3x2d 1x
+"/e. " 3x2d 1x
+"x)  " 2x2d 2x
+"u   " 1x4u 3x
+"The " 3x1 1x
+"🇩🇪  " 2x1 2x
+"it) " 3x1 1x
+"a漢 " 3x1 1x
+"end " 3x1 1x
+".   " 1x1 3x
+"，  " 2x1 2x
+"ab  " 2x1 2x
+"of  " 2x1 2x
+"the " 3x1 1x
+"。  " 2x1 2x
+"C:\\ " 3x1 1x
+"dir " 3x1 1x
+"…   " 1x1 3x
+"    " 4x
+"    " 4x
+"C:\\ " 3x1 1x
+"dir " 3x1 1x
+"u   " 1x4u 3x
+"The " 3x4u 1x
+"it) " 3x4u 1x
+width 5
+"well- " 5x3 1x
+"known " 5x3 1x
+"well- " 5x3 1x
+"known " 5x3 1x
+"u     " 1x4u 5x
+"      " 6x
+"ガ b  " 2x4bu 2x4u 2x
+"(     " 1x2d 5x
+"http: " 5x2d 1x
+"//e.  " 4x2d 2x
+"x) u  " 2x2d 1x1 1x4u 2x
+"The   " 3x1 3x
+"🇩🇪    " 2x1 4x
+"it) a " 5x1 1x
+"漢    " 2x1 4x
+"end.  " 4x1 2x
+"， ab " 5x1 1x
+"of    " 2x1 4x
+"the   " 3x1 3x
+"。 C: " 5x1 1x
+"\\dir  " 4x1 2x
+"…     " 1x1 5x
+"      " 6x
+"      " 6x
+"C:\\   " 3x1 3x
+"dir u " 4x1 1x4u 1x
+"The   " 3x4u 3x
+"it)   " 3x4u 3x
+width 12
+"well-known   " 10x3 3x
+"well-known u " 10x3 1x1 1x4u 1x
+"             " 13x
+"ガ b (http:/ " 2x4bu 2x4u 8x2d 1x
+"/e.x) u The  " 5x2d 1x1 1x4u 4x1 2x
+"🇩🇪 it) a漢   " 10x1 3x
+"end. ， ab   " 10x1 3x
+"of the 。 C: " 12x1 1x
+"\\dir …       " 6x1 7x
+"             " 13x
+"             " 13x
+"C:\\dir u The " 7x1 1x4u 1x1 3x4u 1x
+"it)          " 3x4u 10x
+case 8
+width 3
+"│ ┌ " 3x2d 1x
+"│ │ " 3x2d 1x
+"│ ├ " 3x2d 1x
+"│ │ " 3x2d 1x
+"│ │ " 3x2d 1x
+"│ └ " 3x2d 1x
+width 8
+"│ ┌────┬ " 8x2d 1x
+"│ │ A  │ " 3x2d 4x1bdi 1x2d 1x
+"│ ├────┼ " 8x2d 1x
+"│ │ 🇪🇸 │ " 3x2d 4x1di 1x2d 1x
+"│ │ x… │ " 3x2d 4x1di 1x2d 1x
+"│ └────┴ " 8x2d 1x
+width 13
+"│ ┌────┬────┐ " 13x2d 1x
+"│ │ A  │  B │ " 3x2d 4x1bdi 1x2d 4x1bdi 1x2d 1x
+"│ ├────┼────┤ " 13x2d 1x
+"│ │ 🇪🇸 │ b… │ " 3x2d 4x1di 1x2d 4x1di 1x2d 1x
+"│ │ x… │  a │ " 3x2d 4x1di 1x2d 4x1di 1x2d 1x
+"│ └────┴────┘ " 13x2d 1x
+case 9
+width 4
+"- wo " 2x2d 2x1s 1x
+"  rd " 2x2d 2x1s 1x
+"- Th " 2x2d 2x4bu 1x
+"  e  " 2x2d 1x4bu 2x
+"  b  " 2x2d 1x4u 2x
+"  (  " 3x2d 2x
+"  ht " 4x2d 1x
+"  tp " 4x2d 1x
+"  :/ " 4x2d 1x
+"  /  " 3x2d 2x
+"  e. " 4x2d 1x
+"  x) " 4x2d 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  yy " 2x2d 2x1i 1x
+"  y  " 2x2d 1x1i 2x
+"-  a " 2x2d 1x1 1x1b 1x
+"  en " 2x2d 2x1bi 1x
+"  d. " 2x2d 2x1bi 1x
+"  b  " 2x2d 1x1b 2x
+"- \\  " 2x2d 1x1 2x
+"     " 5x
+"[e]: " 4x1 1x
+"http " 4x1 1x
+"://  " 3x1 2x
+"e.x  " 3x1 2x
+"\"wit " 4x1 1x
+"h    " 1x1 4x
+"I\"   " 2x1 3x
+"     " 5x
+"1. [ " 3x2d 1x1 1x
+"   e " 3x2d 1x1 1x
+"   ] " 3x2d 1x1 1x
+"   : " 3x2d 1x1 1x
+"   h " 3x2d 1x1 1x
+"   t " 3x2d 1x1 1x
+"   t " 3x2d 1x1 1x
+"   p " 3x2d 1x1 1x
+"   : " 3x2d 1x1 1x
+"   / " 3x2d 1x1 1x
+"   / " 3x2d 1x1 1x
+"   e " 3x2d 1x1 1x
+"   . " 3x2d 1x1 1x
+"   x " 3x2d 1x1 1x
+"   \" " 3x2d 1x1 1x
+"   w " 3x2d 1x1 1x
+"   o " 3x2d 1x1 1x
+"   r " 3x2d 1x1 1x
+"   d " 3x2d 1x1 1x
+"   C " 3x2d 1x1 1x
+"   : " 3x2d 1x1 1x
+"   \\ " 3x2d 1x1 1x
+"   d " 3x2d 1x1 1x
+"   i " 3x2d 1x1 1x
+"   r " 3x2d 1x1 1x
+"   \" " 3x2d 1x1 1x
+"2.   " 3x2d 2x
+"     " 5x
+"┌──┐ " 4x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│ ·│ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│  │ " 1x5 1x 1x1 1x5 1x
+"│ i│ " 1x5 1x 1x1 1x5 1x
+"│ t│ " 1x5 1x 1x1 1x5 1x
+"│ )│ " 1x5 1x 1x1 1x5 1x
+"└──┘ " 4x5 1x
+width 8
+"- word   " 2x2d 4x1s 3x
+"- The b  " 2x2d 3x4bu 2x4u 2x
+"  (http: " 8x2d 1x
+"  //e.x) " 8x2d 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyyyyy " 2x2d 6x1i 1x
+"  yyy    " 2x2d 3x1i 4x
+"-  a     " 2x2d 1x1 1x1b 5x
+"  end. b " 2x2d 4x1bi 2x1b 1x
+"- \\      " 2x2d 1x1 6x
+"         " 9x
+"[e]:     " 4x1 5x
+"http://  " 7x1 2x
+"e.x      " 3x1 6x
+"\"with    " 5x1 4x
+"I\"       " 2x1 7x
+"         " 9x
+"1. [e]:  " 3x2d 4x1 2x
+"   http: " 3x2d 5x1 1x
+"   //e.x " 3x2d 5x1 1x
+"   \"word " 3x2d 5x1 1x
+"   C:\\   " 3x2d 3x1 3x
+"   dir\"  " 3x2d 4x1 2x
+"2.       " 3x2d 6x
+"         " 9x
+"┌──────┐ " 8x5 1x
+"│   ·  │ " 1x5 1x 3x1 2x 1x5 1x
+"│      │ " 1x5 1x 5x1 1x5 1x
+"│  it) │ " 1x5 1x 4x1 1x 1x5 1x
+"└──────┘ " 8x5 1x
+width 20
+"- word               " 2x2d 4x1s 15x
+"- The b (http://e.x) " 2x2d 3x4bu 2x4u 13x2d 1x
+"  yyyyyyyyyyyyyyyyyy " 2x2d 18x1i 1x
+"  yyyyyyyyyyyyyyyyyy " 2x2d 18x1i 1x
+"  yyyyyyyyy          " 2x2d 9x1i 10x
+"-  a end. b          " 2x2d 1x1 2x1b 4x1bi 2x1b 10x
+"- \\                  " 2x2d 1x1 18x
+"                     " 21x
+"[e]: http://e.x      " 15x1 6x
+"\"with  I\"            " 9x1 12x
+"                     " 21x
+"1. [e]: http://e.x   " 3x2d 15x1 3x
+"   \"word C:\\dir\"     " 3x2d 13x1 5x
+"2.                   " 3x2d 18x
+"                     " 21x
+"┌──────────┐         " 12x5 9x
+"│   ·      │         " 1x5 1x 3x1 6x 1x5 9x
+"│      it) │         " 1x5 1x 8x1 1x 1x5 9x
+"└──────────┘         " 12x5 9x
+case 10
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+width 1
+"│ " 1x2d 1x
+"  " 2x
+"[ " 1x2d 1x
+"  " 2x
+"- " 1x2d 1x
+width 8
+"│ │ │ │  " 8x2d 1x
+"         " 9x
+"[x] befo " 4x2d 4x1 1x
+"    re   " 4x2d 2x1 3x
+"         " 9x
+"- after  " 2x2d 5x1 2x
+width 20
+"│ │ │ │ │ │ │ │ │ │  " 20x2d 1x
+"                     " 21x
+"[x] before           " 4x2d 6x1 11x
+"                     " 21x
+"- after              " 2x2d 5x1 14x
+width 74
+"│ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ é世                        " 48x2d 3x1bdi 24x
+"                                                                           " 75x
+"[x] before                                                                 " 4x2d 6x1 65x
+"                                                                           " 75x
+"- after                                                                    " 2x2d 5x1 68x
+width 80
+"│ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ é世                              " 48x2d 3x1bdi 30x
+"                                                                                 " 81x
+"[x] before                                                                       " 4x2d 6x1 71x
+"                                                                                 " 81x
+"- after                                                                          " 2x2d 5x1 74x
+width 116
+"│ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ é世                                                                  " 48x2d 3x1bdi 66x
+"                                                                                                                     " 117x
+"[x] before                                                                                                           " 4x2d 6x1 107x
+"                                                                                                                     " 117x
+"- after                                                                                                              " 2x2d 5x1 110x
+width 120
+"│ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ │ é世                                                                      " 48x2d 3x1bdi 70x
+"                                                                                                                         " 121x
+"[x] before                                                                                                               " 4x2d 6x1 111x
+"                                                                                                                         " 121x
+"- after                                                                                                                  " 2x2d 5x1 114x
+case 11
+width 6
+"a ア・ " 2x1b 4x1bi 1x
+"イ b   " 2x1bi 2x1b 3x
+"       " 7x
+"1. htt " 3x2d 3x4u 1x
+"   p:/ " 3x2d 3x4u 1x
+"   /e. " 3x2d 3x4u 1x
+"   x   " 3x2d 1x4u 3x
+"2. htt " 3x2d 3x4u 1x
+"   p:/ " 3x2d 3x4u 1x
+"   /e. " 3x2d 3x4u 1x
+"   x   " 3x2d 1x4u 3x
+"       " 7x
+"┌────┬ " 6x2d 1x
+"│ i… │ " 1x2d 4x1b 1x2d 1x
+"├────┼ " 6x2d 1x
+"│ …  │ " 1x2d 4x1 1x2d 1x
+"└────┴ " 6x2d 1x
+"       " 7x
+"·      " 1x3 6x
+"http:/ " 6x4u 1x
+"/www.  " 5x4u 2x
+"e.x/a  " 5x4u 2x
+"世 漢  " 5x1 2x
+"字漢字 " 6x1 1x
+"漢字漢 " 6x1 1x
+"\\      " 1x1 6x
+width 12
+"a ア・イ b   " 2x1b 6x1bi 2x1b 3x
+"             " 13x
+"1. http://e. " 3x2d 9x4u 1x
+"   x         " 3x2d 1x4u 9x
+"2. http://e. " 3x2d 9x4u 1x
+"   x         " 3x2d 1x4u 9x
+"             " 13x
+"┌────┬────┬─ " 12x2d 1x
+"│ i… │ l… │  " 1x2d 4x1b 1x2d 4x1b 1x2d 1x1b 1x
+"├────┼────┼─ " 12x2d 1x
+"│ …  │ a… │  " 1x2d 4x1 1x2d 4x1 1x2d 1x1 1x
+"└────┴────┴─ " 12x2d 1x
+"             " 13x
+"· http://    " 1x3 1x1 7x4u 4x
+"www.e.x/a    " 9x4u 4x
+"世 漢字漢字  " 11x1 2x
+"漢字漢 \\     " 8x1 5x
+width 80
+"a ア・イ b                                                                       " 2x1b 6x1bi 2x1b 71x
+"                                                                                 " 81x
+"1. http://e.x                                                                    " 3x2d 10x4u 68x
+"2. http://e.x                                                                    " 3x2d 10x4u 68x
+"                                                                                 " 81x
+"┌─────────┬────────────────────────────────────────┬─────┬───────┐               " 66x2d 15x
+"│ in 漢字 │ lib/src/layout.dart a b yyyyyyyyyyyyy… │ it) │ I red │               " 1x2d 9x1b 1x2d 40x1b 1x2d 1x1b 3x1bs 1x1b 1x2d 7x1b 1x2d 15x
+"├─────────┼────────────────────────────────────────┼─────┼───────┤               " 66x2d 15x
+"│ 。 & ·  │                                    a漢 │     │ &     │               " 1x2d 9x1 1x2d 40x1 1x2d 5x1 1x2d 7x1 1x2d 15x
+"└─────────┴────────────────────────────────────────┴─────┴───────┘               " 66x2d 15x
+"                                                                                 " 81x
+"· http://www.e.x/a  世 漢字漢字漢字漢 \\                                          " 1x3 1x1 16x4u 21x1 42x
+case 12
+width 14
+"┌────┬────┐    " 11x2d 4x
+"│ a  │ b  │    " 1x2d 4x1b 1x2d 4x1b 1x2d 4x
+"├────┼────┤    " 11x2d 4x
+"│ x… │ o… │    " 1x2d 4x1 1x2d 4x1 1x2d 4x
+"└────┴────┘    " 11x2d 4x
+width 17
+"┌─────┬─────┐     " 13x2d 5x
+"│ a   │ b   │     " 1x2d 5x1b 1x2d 5x1b 1x2d 5x
+"├─────┼─────┤     " 13x2d 5x
+"│ xx… │ on… │     " 1x2d 5x1 1x2d 5x1 1x2d 5x
+"└─────┴─────┘     " 13x2d 5x
+width 20
+"┌──────┬───────┐     " 16x2d 5x
+"│ a    │ b     │     " 1x2d 6x1b 1x2d 7x1b 1x2d 5x
+"├──────┼───────┤     " 16x2d 5x
+"│ xxx… │ one…  │     " 1x2d 6x1 1x2d 7x1 1x2d 5x
+"└──────┴───────┘     " 16x2d 5x
+width 74
+"┌────────────────────────────────────────┬───────────────┐                 " 58x2d 17x
+"│ a                                      │ b             │                 " 1x2d 40x1b 1x2d 15x1b 1x2d 17x
+"├────────────────────────────────────────┼───────────────┤                 " 58x2d 17x
+"│ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… │ one two three │                 " 1x2d 40x1 1x2d 15x1 1x2d 17x
+"└────────────────────────────────────────┴───────────────┘                 " 58x2d 17x
+case 13
+width 6
+"│ ┌─── " 6x2d 1x
+"│ │ A  " 3x2d 3x1bdi 1x
+"│ ├─── " 6x2d 1x
+"│ │ é  " 3x2d 3x1di 1x
+"│ │    " 3x2d 3x1di 1x
+"│ │ xé " 3x2d 3x1di 1x
+"│ └─── " 6x2d 1x
+width 9
+"│ ┌────┬─ " 9x2d 1x
+"│ │ A  │  " 3x2d 4x1bdi 1x2d 1x1bdi 1x
+"│ ├────┼─ " 9x2d 1x
+"│ │ é  │  " 3x2d 4x1di 1x2d 1x1di 1x
+"│ │    │  " 3x2d 4x1di 1x2d 1x1di 1x
+"│ │ xé │  " 3x2d 4x1di 1x2d 1x1di 1x
+"│ └────┴─ " 9x2d 1x
+width 13
+"│ ┌────┬────┐ " 13x2d 1x
+"│ │ A  │  B │ " 3x2d 4x1bdi 1x2d 4x1bdi 1x2d 1x
+"│ ├────┼────┤ " 13x2d 1x
+"│ │ é  │  b │ " 3x2d 4x1di 1x2d 4x1di 1x2d 1x
+"│ │    │  é │ " 3x2d 4x1di 1x2d 4x1di 1x2d 1x
+"│ │ xé │  a │ " 3x2d 4x1di 1x2d 4x1di 1x2d 1x
+"│ └────┴────┘ " 13x2d 1x
+width 17
+"│ ┌────┬────┐     " 13x2d 5x
+"│ │ A  │  B │     " 3x2d 4x1bdi 1x2d 4x1bdi 1x2d 5x
+"│ ├────┼────┤     " 13x2d 5x
+"│ │ é  │  b │     " 3x2d 4x1di 1x2d 4x1di 1x2d 5x
+"│ │    │  é │     " 3x2d 4x1di 1x2d 4x1di 1x2d 5x
+"│ │ xé │  a │     " 3x2d 4x1di 1x2d 4x1di 1x2d 5x
+"│ └────┴────┘     " 13x2d 5x
+case 14
+width 6
+"of     " 2x1i 5x
+"why?!  " 5x1i 2x
+"red    " 3x1i 4x
+"http:/ " 6x4u 1x
+"/www.  " 5x4u 2x
+"e.x/a  " 5x4u 2x
+"       " 7x
+"(see   " 4x1 3x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyyyyy " 6x1 1x
+"yyy    " 3x1 4x
+width 7
+"of why? " 7x1i 1x
+"! red   " 5x1i 3x
+"http:// " 7x4u 1x
+"www.e.  " 6x4u 2x
+"x/a     " 3x4u 5x
+"        " 8x
+"(see    " 4x1 4x
+"yyyyyyy " 7x1 1x
+"yyyyyyy " 7x1 1x
+"yyyyyyy " 7x1 1x
+"yyyyyyy " 7x1 1x
+"yyyyyyy " 7x1 1x
+"yyyyyyy " 7x1 1x
+"yyy     " 3x1 5x
+width 40
+"of why?! red http://www.e.x/a            " 12x1i 1x1 16x4u 12x
+"                                         " 41x
+"(see                                     " 4x1 37x
+"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy " 40x1 1x
+"yyyyy                                    " 5x1 36x
+case 15
+width 1
+"a " 1x1b 1x
+"( " 1x1bi 1x
+"s " 1x1bi 1x
+"e " 1x1bi 1x
+"e " 1x1bi 1x
+"b " 1x1b 1x
+"h " 1x4u 1x
+"t " 1x4u 1x
+"t " 1x4u 1x
+"p " 1x4u 1x
+": " 1x4u 1x
+"/ " 1x4u 1x
+"/ " 1x4u 1x
+"w " 1x4u 1x
+"w " 1x4u 1x
+"w " 1x4u 1x
+". " 1x4u 1x
+"e " 1x4u 1x
+". " 1x4u 1x
+"x " 1x4u 1x
+"/ " 1x4u 1x
+"a " 1x4u 1x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"  " 2x
+"C " 1x1b 1x
+": " 1x1b 1x
+"\\ " 1x1b 1x
+"d " 1x1b 1x
+"i " 1x1b 1x
+"r " 1x1b 1x
+"t " 1x1b 1x
+"h " 1x1b 1x
+"e " 1x1b 1x
+"u " 1x4u 1x
+"h " 1x4u 1x
+"t " 1x4u 1x
+"t " 1x4u 1x
+"p " 1x4u 1x
+": " 1x4u 1x
+"/ " 1x4u 1x
+"/ " 1x4u 1x
+"e " 1x4u 1x
+". " 1x4u 1x
+"x " 1x4u 1x
+"h " 1x4u 1x
+"t " 1x4u 1x
+"t " 1x4u 1x
+"p " 1x4u 1x
+": " 1x4u 1x
+"/ " 1x4u 1x
+"/ " 1x4u 1x
+"w " 1x4u 1x
+"w " 1x4u 1x
+"w " 1x4u 1x
+". " 1x4u 1x
+"e " 1x4u 1x
+". " 1x4u 1x
+"x " 1x4u 1x
+"/ " 1x4u 1x
+"a " 1x4u 1x
+"  " 2x
+"- " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"- " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+"  " 1x2d 1x
+width 7
+"a (see  " 2x1b 4x1bi 2x
+"b       " 1x1b 7x
+"http:// " 7x4u 1x
+"www.e.  " 6x4u 2x
+"x/a     " 3x4u 5x
+"        " 8x
+"┌─────┐ " 7x5 1x
+"│     │ " 1x5 1x 3x1 1x 1x5 1x
+"│  xx │ " 1x5 1x 3x1 1x 1x5 1x
+"│ xxx │ " 1x5 1x 3x1 1x 1x5 1x
+"│ xxx │ " 1x5 1x 3x1 1x 1x5 1x
+"│ x   │ " 1x5 1x 2x1 2x 1x5 1x
+"│     │ " 1x5 1x 2x1 2x 1x5 1x
+"│ a a │ " 1x5 1x 3x1 1x 1x5 1x
+"│ 漢  │ " 1x5 1x 3x1 1x 1x5 1x
+"│ ガ  │ " 1x5 1x 3x1 1x 1x5 1x
+"│ the │ " 1x5 1x 3x1 1x 1x5 1x
+"│     │ " 1x5 5x 1x5 1x
+"└─────┘ " 7x5 1x
+"        " 8x
+"C:\\dir  " 6x1b 2x
+"the u   " 3x1b 1x1 1x4u 3x
+"http:// " 7x4u 1x
+"e.x     " 3x4u 5x
+"http:// " 7x4u 1x
+"www.e.  " 6x4u 2x
+"x/a     " 3x4u 5x
+"        " 8x
+"- │ 1.  " 7x2d 1x
+"  │     " 4x2d 4x
+"  │ 2.  " 7x2d 1x
+"  │     " 4x2d 4x
+"  │ 3.  " 7x2d 1x
+"  │     " 7x2d 1x
+"  │     " 7x2d 1x
+"  │ ——— " 4x2d 3x2di 1x
+"  │ ┌── " 7x2d 1x
+"  │ │   " 5x2d 2x1bdi 1x
+"  │ ├── " 7x2d 1x
+"  │ │ … " 5x2d 2x1di 1x
+"  │ │   " 5x2d 2x1di 1x
+"  │ │   " 5x2d 2x1di 1x
+"  │ └── " 7x2d 1x
+"- [ ]   " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"        " 6x2d 2x
+"  1.    " 5x2d 3x
+"  2. C: " 5x2d 2x4u 1x
+"     \\  " 5x2d 1x4u 2x
+"     di " 5x2d 2x4u 1x
+"     r  " 5x2d 1x4u 2x
+"     (  " 6x2d 2x
+"     u) " 7x2d 1x
+"  3. a  " 5x2d 1x1b 2x
+"     th " 5x2d 2x1bi 1x
+"     e  " 5x2d 1x1bi 2x
+"     b  " 5x2d 1x1b 2x
+width 40
+"a (see b  http://www.e.x/a               " 2x1b 4x1bi 2x1b 2x1 16x4u 15x
+"                                         " 41x
+"┌─ 漢    漢 ─────┐                       " 18x5 23x
+"│     xxxxxxxxx  │                       " 1x5 1x 14x1 1x 1x5 23x
+"│                │                       " 1x5 1x 2x1 13x 1x5 23x
+"│ a a漢 ガ the   │                       " 1x5 1x 12x1 3x 1x5 23x
+"│                │                       " 1x5 16x 1x5 23x
+"└────────────────┘                       " 18x5 23x
+"                                         " 41x
+"C:\\dir the u http://e.x http://www.e.x/a " 10x1b 1x1 1x4u 1x1 10x4u 1x1 16x4u 1x
+"                                         " 41x
+"- │ 1. a word b ， The red lib/src/      " 7x2d 8x1bdi 12x1di 8x1dis 6x
+"  │    layout.dart                       " 7x2d 11x1dis 23x
+"  │                                      " 4x2d 37x
+"  │ 2.                                   " 7x2d 34x
+"  │                                      " 4x2d 37x
+"  │ 3. yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy " 7x2d 33x4bdiu 1x
+"  │    yyyyyyyyyyyy b (http://e.x)       " 7x2d 12x4bdiu 2x4diu 13x2di 7x
+"  │                                      " 7x2d 34x
+"  │    한글 end. well-known ́ C:\\dir      " 7x2d 28x1di 6x
+"  │ ———————————————————————————————————— " 4x2d 36x2di 1x
+"  │ ┌─────┬──────────┬───────────┐       " 34x2d 7x
+"  │ │     │        é │           │       " 5x2d 5x1bdi 1x2d 10x1bdi 1x2d 11x1bdi 1x2d 7x
+"  │ ├─────┼──────────┼───────────┤       " 34x2d 7x
+"  │ │ 漢a │     with │           │       " 5x2d 5x1di 1x2d 10x1di 1x2d 11x1di 1x2d 7x
+"  │ │     │          │   漢字    │       " 5x2d 5x1di 1x2d 10x1di 1x2d 11x1di 1x2d 7x
+"  │ │     │ lib/src… │ in well-… │       " 5x2d 5x1di 1x2d 10x1di 1x2d 11x1di 1x2d 7x
+"  │ └─────┴──────────┴───────────┘       " 34x2d 7x
+"- [ ] ┌─ 漢    漢 ────────┐              " 6x2d 21x5 14x
+"      │ The é             │              " 6x2d 1x5 1x 5x1 13x 1x5 14x
+"      │   ， I &amp; 。   │              " 6x2d 1x5 1x 15x1 3x 1x5 14x
+"      │                   │              " 6x2d 1x5 1x 6x1 12x 1x5 14x
+"      │       한글  I  👍🏽 │              " 6x2d 1x5 1x 17x1 1x 1x5 14x
+"      └───────────────────┘              " 6x2d 21x5 14x
+"  1.                                     " 5x2d 36x
+"  2. C:\\dir (u)                          " 5x2d 6x4u 4x2d 26x
+"  3. a the b                             " 5x2d 2x1b 3x1bi 2x1b 29x
+case 16
+width 4
+"┌─── " 4x2d 1x
+"│ é  " 1x2d 3x1b 1x
+"├─── " 4x2d 1x
+"│ u  " 1x2d 1x1 1x4u 1x1 1x
+"└─── " 4x2d 1x
+width 9
+"┌────┬─── " 9x2d 1x
+"│ é  │ i… " 1x2d 4x1b 1x2d 3x1b 1x
+"├────┼─── " 9x2d 1x
+"│ u  │    " 1x2d 1x1 1x4u 2x1 1x2d 3x1 1x
+"└────┴─── " 9x2d 1x
+width 12
+"┌────┬────┬─ " 12x2d 1x
+"│ é  │ i… │  " 1x2d 4x1b 1x2d 4x1b 1x2d 1x1b 1x
+"├────┼────┼─ " 12x2d 1x
+"│ u  │    │  " 1x2d 1x1 1x4u 2x1 1x2d 4x1 1x2d 1x1 1x
+"└────┴────┴─ " 12x2d 1x
+case 17
+width 10
+"│ ┌─ X     " 2x2d 8x5 1x
+"│ │ 漢   │ " 2x2d 1x5 1x 4x1 1x 1x5 1x
+"│ │ x👩‍💻  │ " 2x2d 1x5 1x 3x1 2x 1x5 1x
+"│ └──────┘ " 2x2d 8x5 1x
+width 20
+"│ ┌─ X    A ┐        " 2x2d 11x5 8x
+"│ │ 漢  x👩‍💻 │        " 2x2d 1x5 1x 7x1 1x 1x5 8x
+"│ └─────────┘        " 2x2d 11x5 8x
+case 18
+width 2
+"┌┐ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"││ " 2x5 1x
+"└┘ " 2x5 1x
+width 5
+"┌───┐ " 5x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ … │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ t │ " 1x5 1x 1x1 1x 1x5 1x
+"│ h │ " 1x5 1x 1x1 1x 1x5 1x
+"│ e │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ i │ " 1x5 1x 1x11 1x 1x5 1x
+"│ n │ " 1x5 1x 1x11 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ w │ " 1x5 1x 1x1 1x 1x5 1x
+"│ i │ " 1x5 1x 1x1 1x 1x5 1x
+"│ t │ " 1x5 1x 1x1 1x 1x5 1x
+"│ h │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ ，│ " 1x5 1x 2x1 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│   │ " 1x5 1x 1x1 1x 1x5 1x
+"│ 🇩🇪│ " 1x5 1x 2x1 1x5 1x
+"└───┘ " 5x5 1x
+width 12
+"┌─ sh ─────┐ " 12x5 1x
+"│   … the  │ " 1x5 1x 8x1 1x 1x5 1x
+"│ in with  │ " 1x5 1x 2x11 5x1 2x 1x5 1x
+"│   ，  🇩🇪 │ " 1x5 1x 8x1 1x 1x5 1x
+"└──────────┘ " 12x5 1x
+case 19
+width 2
+"✓  " 1x1s 2x
+"👍🏽 " 2x1b 1x
+"a  " 1x1b 2x
+width 7
+"✓ 👍🏽 a  " 1x1s 1x1 4x1b 2x
+width 80
+"✓ 👍🏽 a                                                                           " 1x1s 1x1 4x1b 75x
+case 20
+width 5
+"-  漢 " 2x2d 3x1s 1x
+"  字  " 2x2d 2x1s 2x
+"  漢  " 2x2d 2x1s 2x
+"  字  " 2x2d 2x1s 2x
+"  漢  " 2x2d 2x1s 2x
+"  字  " 2x2d 2x1s 2x
+"  漢  " 2x2d 2x1s 2x
+"  I   " 2x2d 1x1 3x
+"  wor " 2x2d 3x1 1x
+"  d   " 2x2d 1x1 3x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  yyy " 2x2d 3x1 1x
+"  漢a " 2x2d 3x1 1x
+"  wel " 2x2d 3x1 1x
+"  l-  " 2x2d 2x1 2x
+"  kno " 2x2d 3x1 1x
+"  wn  " 2x2d 2x1 2x
+"  the " 2x2d 3x1 1x
+"- wor " 2x2d 3x1 1x
+"  ds  " 2x2d 2x1 2x
+"  The " 2x2d 3x1 1x
+"  ❤️  " 2x2d 2x1 2x
+"  ア  " 2x2d 2x1 2x
+"  ・  " 2x2d 2x1 2x
+"  イ  " 2x2d 2x1 2x
+"  ❤️  " 2x2d 2x1 2x
+"  👍🏽  " 2x2d 2x1b 2x
+"  a,  " 2x2d 2x1b 2x
+"  b;  " 2x2d 2x1b 2x
+"  c:d " 2x2d 3x1b 1x
+width 6
+"-  漢  " 2x2d 3x1s 2x
+"  字漢 " 2x2d 4x1s 1x
+"  字漢 " 2x2d 4x1s 1x
+"  字漢 " 2x2d 4x1s 1x
+"  I    " 2x2d 1x1 4x
+"  word " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  yyyy " 2x2d 4x1 1x
+"  y 漢 " 2x2d 4x1 1x
+"  a    " 2x2d 1x1 4x
+"  well " 2x2d 4x1 1x
+"  -    " 2x2d 1x1 4x
+"  know " 2x2d 4x1 1x
+"  n    " 2x2d 1x1 4x
+"  the  " 2x2d 3x1 2x
+"- word " 2x2d 4x1 1x
+"  s    " 2x2d 1x1 4x
+"  The  " 2x2d 3x1 2x
+"  ❤️   " 2x2d 2x1 3x
+"  ア・ " 2x2d 4x1 1x
+"  イ   " 2x2d 2x1 3x
+"  ❤️   " 2x2d 2x1 3x
+"  👍🏽   " 2x2d 2x1b 3x
+"  a,b; " 2x2d 4x1b 1x
+"  c:d  " 2x2d 3x1b 2x
+width 20
+"-  漢字漢字漢字漢 I  " 2x2d 15x1s 2x1 2x
+"  word               " 2x2d 4x1 15x
+"  yyyyyyyyyyyyyyyyyy " 2x2d 18x1 1x
+"  yyyyyyyyyyyyyyyyyy " 2x2d 18x1 1x
+"  yyyyyyyyy 漢a      " 2x2d 13x1 6x
+"  well-known the     " 2x2d 14x1 5x
+"- words The ❤️ ア・  " 2x2d 17x1 2x
+"  イ ❤️ 👍🏽 a,b;c:d   " 2x2d 6x1 10x1b 3x
+case 21
+width 1
+width 20
+width 116
+case 22
+width 4
+"┌─── " 4x2d 1x
+"│ é… " 1x2d 1x1b 2x4bu 1x
+"├─── " 4x2d 1x
+"│ …  " 1x2d 3x1 1x
+"└─── " 4x2d 1x
+width 7
+"┌────┬─ " 7x2d 1x
+"│ é… │  " 1x2d 1x1b 2x4bu 1x1b 1x2d 1x1b 1x
+"├────┼─ " 7x2d 1x
+"│ …  │  " 1x2d 4x1 1x2d 1x1 1x
+"└────┴─ " 7x2d 1x
+width 12
+"┌────┬────┐  " 11x2d 2x
+"│ é… │ w… │  " 1x2d 1x1b 2x4bu 1x1b 1x2d 4x1b 1x2d 2x
+"├────┼────┤  " 11x2d 2x
+"│ …  │ w… │  " 1x2d 4x1 1x2d 4x1 1x2d 2x
+"└────┴────┘  " 11x2d 2x
+case 23
+width 0
+" " 1x
+width 5
+"————— " 5x2d 1x
+width 80
+"————————————————————————————————————————                                         " 40x2d 41x
+case 24
+width 0
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+" " 1x
+width 9
+"of with b " 2x1i 1x1 4x4bu 2x4u 1x
+"(http://  " 8x2d 2x
+"e.x)      " 4x2d 6x
+"http://e. " 9x4u 1x
+"x         " 1x4u 9x
+"          " 10x
+"… ，      " 4x1bus 6x
+"          " 10x
+"[e]:      " 4x1 6x
+"http://e. " 9x1 1x
+"x \"é 한   " 7x1 3x
+"글\"       " 3x1 7x
+"          " 10x
+"👍🏽 ·      " 4x3b 6x
+"          " 10x
+"C:\\dir ·  " 8x1bs 2x
+width 116
+"of with b (http://e.x) http://e.x                                                                                    " 2x1i 1x1 4x4bu 2x4u 13x2d 1x1 10x4u 84x
+"                                                                                                                     " 117x
+"… ，                                                                                                                 " 4x1bus 113x
+"                                                                                                                     " 117x
+"[e]: http://e.x \"é 한글\"                                                                                             " 24x1 93x
+"                                                                                                                     " 117x
+"👍🏽 ·                                                                                                                 " 4x3b 113x
+"                                                                                                                     " 117x
+"C:\\dir ·                                                                                                             " 8x1bs 109x

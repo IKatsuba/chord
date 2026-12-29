@@ -1,0 +1,212 @@
+namespace chord.app
+
+priv fn moment(ms: u64) -> chord.session.Now { chord.session.Now { ms, wall: 1_800_000_000_000 + ms } }
+
+/// Codex's reader starts one program and has its answer with the first line of it; Claude's never says anything.
+layer Scripted: chord.limits.Source {
+    fn begin(agent: str, cwd: str, has_command: bool, env: chord.host.Environment, now: u64) -> chord.limits.Begun {
+        if agent == "claude" { return .Never }
+        .Reads { reader: chord.limits.Reader { agent: agent.clone(), path: "/x", cwd: cwd.clone(), env: env.clone(), until: .Some(now + 50) }, deeds: [.Start { program: chord.host.Program { argv: ["/x"], env: [], cwd: cwd.clone() }, most: 9 }] }
+    }
+    fn hear(mut reader: chord.limits.Reader, what: chord.limits.Heard, now: u64) -> Vec<chord.limits.Deed> {
+        match what {
+            .Lines { lines } => {
+                reader.found = .Some(chord.budgets.not_read(reader.agent, lines[0]))
+                reader.stage = .Closing
+                reader.until = .None
+                [.Stop]
+            },
+            .Dropped => {
+                if reader.stage == .Closing { return [] }
+                reader.stage = .Closing
+                [.Stop]
+            },
+            .Gone { .. } => {
+                reader.stage = .Over
+                []
+            },
+            _ => [],
+        }
+    }
+}
+
+/// What the thread was asked since.
+priv fn App.asks(mut a: App) -> str {
+    let out: Vec<str> = []
+    for each in std.mem.replace(mut a.out, []) { out.push(match each { .Collect { proc, most, .. } => "collect $proc $most", .Stop { proc } => "stop $proc", _ => "?" }) }
+    std.text.join(out, " ")
+}
+
+priv fn whys(b: chord.budgets.Budgets) -> str {
+    let out: Vec<str> = []
+    for each in b.providers { out.push("${each.agent}: ${if each.found is .Not { why } { why } else { "read" }}") }
+    std.text.join(out, "|")
+}
+
+test "limits: a read has its answer once each of its providers has, and time ends the one that has not" {
+    provide { Scripted } {
+        let a = App.new(chord.host.Environment {})
+        assert a.limits_wake(moment(0)).is_none()
+        let one = a.read_limits(.Some(["codex", "nobody", "codex"]), moment(0))
+        let both = a.read_limits(.None, moment(0))
+        let none = a.read_limits(.Some([]), moment(0))
+        a.turn_limits(moment(0))
+        assert a.asks() == "collect 1 9 collect 2 9"
+        assert a.limits.done.len() == 1 && a.limits.done[0].0 == none && a.limits.done[0].1.providers.is_empty()
+        assert a.limits_wake(moment(0)) == .Some(50)
+        a.heard(.Lines { proc: 1, lines: ["its own"] }, moment(10))
+        a.heard(.Lines { proc: 2, lines: ["the other's"] }, moment(10))
+        a.turn_limits(moment(10))
+        assert a.asks() == "stop 1 stop 2" && a.limits.done.len() == 1
+        a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, moment(20))
+        a.turn_limits(moment(20))
+        assert a.limits.done[1].0 == one && a.limits.done[1].1.read_at == "2027-01-15T08:00:00.000Z"
+        assert whys(a.limits.done[1].1) == "codex: its own|nobody: No limits reader for this runtime."
+        a.turn_limits(moment(9_999))
+        assert a.limits.done.len() == 2
+        // The other one's process is not gone yet; its answer does not wait for that.
+        a.turn_limits(moment(10_000))
+        assert a.limits.done[2].0 == both && whys(a.limits.done[2].1) == "claude: Timed out after 10 s.|codex: Timed out after 10 s."
+        assert a.limits.running.len() == 1
+        a.heard(.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }, moment(10_500))
+        a.turn_limits(moment(10_500))
+        assert a.limits.running.is_empty() && a.limits.done.len() == 3 && a.limits_wake(moment(10_500)).is_none()
+    }
+}
+
+/// What `Official` does with what comes, but it finds a program wherever it is asked for one, and none is ever started here.
+layer Found: chord.limits.Source needs { std.sys.Random } {
+    fn begin(agent: str, cwd: str, has_command: bool, env: chord.host.Environment, now: u64) -> chord.limits.Begun {
+        .Reads { reader: chord.limits.Reader { agent: agent.clone(), path: "/x", cwd: cwd.clone(), env: env.clone(), until: .Some(now + 20_000) }, deeds: [.Start { program: chord.host.Program { argv: ["/x"], env: [], cwd: cwd.clone() }, most: 0 }] }
+    }
+    fn hear(mut reader: chord.limits.Reader, what: chord.limits.Heard, now: u64) -> Vec<chord.limits.Deed> { reader.hears(what, now) }
+}
+
+test "limits: what came before a read was given up or late starts no other program and asks nothing" {
+    provide { std.sys.Random.Live, Found } {
+        for (is_greeted, is_dropped) in [(false, false), (false, true), (true, false), (true, true)] {
+            let a = App.new(chord.host.Environment {})
+            let number = a.read_limits(.Some(["codex"]), moment(0))
+            a.turn_limits(moment(0))
+            a.heard(.Lines { proc: 1, lines: ["codex-cli 1.2.3"] }, moment(10))
+            let gone: chord.host.FromIo = .Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }
+            if is_greeted {
+                a.heard(gone.clone(), moment(10))
+                a.turn_limits(moment(10))
+                assert a.asks() == "collect 1 0 collect 2 0 ?"
+                a.heard(.Lines { proc: 2, lines: ["{\"id\":0,\"result\":{}}"] }, moment(20))
+            } else {
+                assert a.asks() == "collect 1 0"
+                a.heard(gone.clone(), moment(20))
+            }
+            if is_dropped { a.drop_limits(number) }
+            a.turn_limits(moment(if is_dropped { 30 } else { 10_000 }))
+            assert a.asks() == (if is_greeted { "stop 2" } else { "stop 1" })
+            let said: Vec<str> = [whys(each.1) for each in a.limits.done]
+            assert said == (if is_dropped { [] } else { ["codex: Timed out after 10 s."] })
+            assert a.limits.running.len() == (if is_greeted { 1 } else { 0 })
+            if is_greeted {
+                a.heard(.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }, moment(10_100))
+                a.turn_limits(moment(10_100))
+                assert a.limits.running.is_empty() && a.asks() == ""
+            }
+        }
+        // What a reader came to in time stays; what it says after that is not its answer any more.
+        for is_late in [false, true] {
+            provide { Scripted } {
+                let a = App.new(chord.host.Environment {})
+                let _ = a.read_limits(.None, moment(0))
+                a.turn_limits(moment(0))
+                a.heard(.Lines { proc: 1, lines: ["its own"] }, moment(10))
+                a.turn_limits(moment(10))
+                a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, moment(9_990))
+                if !is_late { a.turn_limits(moment(9_990)) }
+                a.turn_limits(moment(10_000))
+                assert whys(a.limits.done[0].1) == "claude: Timed out after 10 s.|codex: ${if is_late { "Timed out after 10 s." } else { "its own" }}"
+            }
+        }
+        // One that was never looked at in its time begins nothing.
+        let a = App.new(chord.host.Environment {})
+        let _ = a.read_limits(.Some(["codex"]), moment(0))
+        a.turn_limits(moment(10_000))
+        assert a.asks() == "" && whys(a.limits.done[0].1) == "codex: Timed out after 10 s."
+    }
+}
+
+/// One turn of the loop, as `chord.window` has it.
+priv fn App.turns(mut a: App, link: chord.host.Link) needs { chord.limits.Source } {
+    let now = moment(std.perf.now_ns() / 1_000_000)
+    a.turn_limits(now)
+    for each in std.mem.replace(mut a.out, []) { link.ask(each.clone()) }
+    let batch = link.next_within(.Some(20))
+    for told in batch { a.heard(told.clone(), now) }
+    if !batch.is_empty() { link.handled() }
+}
+
+/// Codex as the real reader meets it, but a script of ours. It writes down who it is, and ends by itself in a few seconds whatever becomes of the test.
+const CODEX: str = """
+[ "$$1" = --version ] && { echo codex-cli 1.2.3; exit; }
+echo $$$$ >> "$$0.pids"
+while read -r line; do case $$line in
+*'"id":0'*) echo '{"id":0,"result":{}}' ;;
+*'"id":1'*) [ -e "$$0.hangs" ] && { trap '' TERM; /bin/sleep 6 & echo $$! >> "$$0.pids"; wait; exit; }; echo '{"id":1,"result":{"account":{"type":"chatgpt"}}}' ;;
+*'"id":2'*) echo '{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":7,"windowDurationMins":60,"resetsAt":1800000000}}}}}' ;;
+esac; done
+"""
+
+test "limits: the real reader on a stand-in of ours, its answer and its end when nobody waits any more, and on Linux its refusal" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-reader-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(given)?
+        chord.limits.stand_in("$root/codex", CODEX)?
+        chord.limits.stand_in("$root/node", "exit 1\n")?
+        // Nothing else is on its PATH, and its homes are empty.
+        let a = App.new(chord.host.Environment.of(["PATH=$root", "HOME=$root", "CODEX_HOME=$root"]))
+        // There it is answered at once, and the thread is asked for no process.
+        if std.os.linux() {
+            chord.limits.stand_in("$root/claude", "exit 1\n")?
+            provide { chord.limits.Official } {
+                let _ = a.read_limits(.Some(["claude", "codex"]), moment(0))
+                a.turn_limits(moment(0))
+            }
+            assert a.asks() == "" && a.limits.is_empty() && a.limits.done.len() == 1
+            assert whys(a.limits.done[0].1) == "claude: ${chord.limits.REFUSED}|codex: ${chord.limits.REFUSED}"
+            return
+        }
+        let link = chord.host.Link.open()
+        let answers: Vec<str> = []
+        let (left, took): (u64, u64) = (1, 0)
+        provide { chord.limits.Official } {
+            scope {
+                let t = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+                let from = std.perf.now_ns()
+                let _ = a.read_limits(.Some(["codex"]), moment(from / 1_000_000))
+                while a.limits.done.is_empty() && std.perf.now_ns() - from < 9_000_000_000 { a.turns(link) }
+                for (_, its) in a.limits.done { answers.push(its.json()) }
+                a.limits.done.clear()
+                // The next hangs, with a child, and heeds no SIGTERM; its caller takes the call back.
+                let _ = try std.sys.write_text("$root/codex.hangs", "")
+                let number = a.read_limits(.Some(["codex"]), moment(std.perf.now_ns() / 1_000_000))
+                let begun = std.perf.now_ns()
+                while std.perf.now_ns() - begun < 5_000_000_000 && ((try std.sys.Fs.read_text("$root/codex.pids")).ok() ?? "").lines().len() < 3 { a.turns(link) }
+                a.drop_limits(number)
+                let dropped = std.perf.now_ns()
+                while !a.limits.running.is_empty() && std.perf.now_ns() - dropped < 5_000_000_000 { a.turns(link) }
+                took = (std.perf.now_ns() - dropped) / 1_000_000
+                left = a.limits.running.len()
+                chord.host.over(link)
+                std.tasks.Task.join_ok(move t)
+            }
+        }
+        chord.host.Link.close(move link)
+        assert answers.len() == 1
+        assert answers[0].ends_with("\"providers\":[{\"agent\":\"codex\",\"windows\":[{\"name\":\"codex.primary\",\"usedPercent\":7,\"windowSeconds\":3600,\"resetsAt\":\"2027-01-15T08:00:00.000Z\",\"models\":null}]}]}")
+        // Half a second to its SIGTERM and as much to its SIGKILL.
+        assert left == 0 && took >= 1000 && took < 2500 && a.limits.done.is_empty()
+        let pids = std.sys.Fs.read_text("$root/codex.pids")?.lines()
+        assert pids.len() == 3
+        for pid in pids { assert (try chord.host.Kernel.kill(std.num.parse_i64(pid)?.to_i32(), 0)).is_err() }
+    }
+}

@@ -1,0 +1,24 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+  ❯   1.  claude · Claude Agent
+      2.  codex · Codex
+    ↓ 3.  gemini · Gemini CLI
+      … +14 more
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+4:2-16 #b1b9f9
+4:17-31 #b1b9f9 - dim
+5:16-23 - - dim
+6:4-5 - - dim
+6:17-29 - - dim
+7:6-16 - - dim
+9:2-37 - - dim
+10:2-24 - - dim

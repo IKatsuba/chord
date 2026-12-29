@@ -1,0 +1,834 @@
+case 1
+ step 0
+  0 {"turnId":"t","kind":"user","text":"go"}
+  turn running "t" 10
+ step 1
+  plan [["A\u001b]0;title\nmore\u0007\u001b[31m界👋🏽é\r\nextra","high","completed"]]
+ step 2
+  1 {"turnId":"t","kind":"plan","entries":[["A\u001b]0;title\nmore\u0007\u001b[31m界👋🏽é\r\nextra","high","completed"]]}
+  turn idle
+  plan []
+case 2
+ step 0
+  0 {"turnId":"turn-1","kind":"user","text":"work"}
+  turn running "turn-1" 100
+ step 1
+  1 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a3","title":"Agent3","state":"running","entries":[],"plan":[]}}
+ step 2
+  2 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a1","title":"Agent1","state":"running","entries":[],"plan":[]}}
+ step 3
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"in_progress","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"","cwd":"/w","exited":false}]}}
+ step 4
+  4 {"turnId":"turn-1","kind":"compaction","compaction":{"id":"cc","status":"in_progress","summary":""}}
+ step 5
+  4 {"turnId":"turn-1","kind":"compaction","compaction":{"id":"cc","status":"in_progress","summary":"SUM"}}
+ step 6
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"in_progress","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"BEGIN\n","cwd":"/w","exited":false}]}}
+ step 7
+  4 {"turnId":"turn-1","kind":"compaction","compaction":{"id":"cc","status":"in_progress","summary":"SUMMARY"}}
+ step 8
+  4 {"turnId":"turn-1","kind":"compaction","compaction":{"id":"cc","status":"failed","summary":"SUMMARY"}}
+ step 9
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"in_progress","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"BEGIN\n","escape":{"kind":"csi","params":"3"},"cwd":"/w","exited":false}]}}
+ step 10
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"in_progress","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"BEGIN\nOUT界\n","cwd":"/w","exited":false}]}}
+ step 11
+  plan [["CHECK","high","in_progress"]]
+ step 12
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"in_progress","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"BEGIN\nOUT界\nrow3\nrow4\nTAIL","cwd":"/w","exited":false}]}}
+ step 13
+  3 {"turnId":"turn-1","kind":"tool","call":{"id":"run","title":"Run","kind":"execute","status":"failed","content":[["terminal","tty"]],"terminals":[{"id":"tty","output":"BEGIN\nOUT界\nrow3\nrow4\nTAIL","cwd":"/w","exited":true,"exitCode":1}]}}
+ step 14
+  plan [["CHECK","high","completed"]]
+ step 15
+  5 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a2","title":"Agent2","state":"running","entries":[],"plan":[]}}
+ step 16
+  6 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a0","title":"Agent0","state":"running","entries":[],"plan":[]}}
+ step 17
+  6 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a0","title":"Agent0","state":"running","entries":[{"turnId":"turn-1","kind":"subagent","subagent":{"id":"a4","title":"Agent4","state":"running","entries":[],"plan":[]}}],"plan":[]}}
+  under 6.0
+ step 18
+  6 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a0","title":"Agent0","state":"running","entries":[{"turnId":"turn-1","kind":"subagent","subagent":{"id":"a4","title":"Agent4","state":"running","entries":[{"turnId":"turn-1","kind":"assistant","text":"NESTED"}],"plan":[]}}],"plan":[]}}
+  under 6.0 6.0.0
+ step 19
+  2 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a1","title":"Agent1","state":"running","entries":[],"plan":[],"stopping":true}}
+ step 20
+  2 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a1","title":"Agent1","state":"running","entries":[],"plan":[]}}
+ step 21
+  2 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a1","title":"Agent1","state":"cancelled","entries":[],"plan":[]}}
+ step 22
+  1 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a3","title":"Agent3","state":"completed","entries":[],"plan":[]}}
+ step 23
+  6 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a0","title":"Agent0","state":"running","entries":[{"turnId":"turn-1","kind":"subagent","subagent":{"id":"a4","title":"Agent4","state":"completed","entries":[{"turnId":"turn-1","kind":"assistant","text":"NESTED"}],"plan":[]}}],"plan":[]}}
+  under 6.0
+ step 24
+  5 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a2","title":"Agent2","state":"completed","entries":[],"plan":[]}}
+ step 25
+  6 {"turnId":"turn-1","kind":"subagent","subagent":{"id":"a0","title":"Agent0","state":"completed","entries":[{"turnId":"turn-1","kind":"subagent","subagent":{"id":"a4","title":"Agent4","state":"completed","entries":[{"turnId":"turn-1","kind":"assistant","text":"NESTED"}],"plan":[]}}],"plan":[]}}
+case 3
+ step 0
+  0 {"turnId":"t1","kind":"assistant","text":"drop","planId":"a"}
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"old","kind":"switch_mode","content":[["text"," \ud83d"],["diff","src/greeting.ts","old","new"],["text","\ude00 "]]}}
+ step 2
+  2 {"turnId":"t1","kind":"tool","call":{"id":"new","kind":"switch_mode","content":[["text"," \ud83d"],["diff","src/greeting.ts","old","new"],["text","\ude00 "]]}}
+ step 3
+  3 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"failed","summary":"kept","error":"old"}}
+ step 4
+  entries 3
+  0 {"turnId":"t1","kind":"tool","call":{"id":"old","kind":"switch_mode","content":[["text"," \ud83d"],["diff","src/greeting.ts","old","new"],["text","\ude00 "]]}}
+  1 {"turnId":"t1","kind":"tool","call":{"id":"new","kind":"switch_mode","content":[["text"," \ud83d"],["diff","src/greeting.ts","old","new"],["text","\ude00 "]]}}
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"failed","summary":"kept","error":"old"}}
+ step 5
+  1 {"turnId":"t1","kind":"tool","call":{"id":"new","kind":"edit","content":[["text"," \ud83d"],["diff","src/greeting.ts","old","new"],["text","\ude00 "]]}}
+ step 6
+  0 {"turnId":"t1","kind":"tool","call":{"id":"old","kind":"switch_mode","content":[["diff","src/greeting.ts","old","new"]]}}
+  3 {"turnId":"t1","kind":"assistant","text":"😀","planId":"b"}
+ step 7
+  same
+ step 8
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"failed","summary":"kept!","error":"old"}}
+ step 9
+  entries 3
+ step 10
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"completed","summary":"","error":"old"}}
+ step 11
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"completed","summary":""}}
+case 4
+ step 0
+  0 {"turnId":"t","kind":"user","text":"go"}
+  turn running "t" 10
+ step 1
+  1 {"turnId":"t","kind":"notice","severity":"error","title":"A\n\nB","description":"\n 👋🏽\n\t \n\n界 \n"}
+ step 2
+  2 {"turnId":"t","kind":"error","message":"x\n\u001b[31mY"}
+  turn idle
+case 5
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"work"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"assistant","text":"first","planId":"m"}
+ step 2
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[],"plan":[]}}
+ step 3
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","startedAt":2,"entries":[],"plan":[]}}
+ step 4
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","startedAt":2,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"running","startedAt":3,"entries":[],"plan":[]}}],"plan":[]}}
+  under 3.0
+ step 5
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"running","startedAt":4,"entries":[],"plan":[]}}],"plan":[]}}
+  under 2.0
+ step 6
+  4 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":""}}
+ step 7
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"running","startedAt":4,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read"}}],"plan":[]}}],"plan":[]}}
+  under 2.0 2.0.0
+ step 8
+  4 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":"sum"}}
+ step 9
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","startedAt":2,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"cancelled","startedAt":3,"endedAt":6,"entries":[],"plan":[]}}],"plan":[]}}
+  under 3.0
+ step 10
+  5 {"turnId":"t1","kind":"agent_message","messageId":"msg","direction":"from","agentId":"a","title":"A","text":"hello"}
+ step 11
+  entries 5
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"running","startedAt":4,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read"}}],"plan":[]}}],"plan":[]}}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","startedAt":2,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"cancelled","startedAt":3,"endedAt":6,"entries":[],"plan":[]}}],"plan":[]}}
+  3 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":"sum"}}
+  4 {"turnId":"t1","kind":"agent_message","messageId":"msg","direction":"from","agentId":"a","title":"A","text":"hello"}
+  under 1.0 1.0.0 2.0
+ step 12
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"running","startedAt":4,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","review":{"outcome":"caution","reason":"reason"}}},{"turnId":"t1","kind":"permission","title":"Read","option":{"optionId":"no","name":"Name of no","kind":"allow_once"},"review":{"outcome":"caution","reason":"reason"}}],"plan":[]}}],"plan":[]}}
+  under 1.0 1.0.0 1.0.1
+ step 13
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"disconnected","startedAt":1,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"disconnected","startedAt":4,"endedAt":8,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","review":{"outcome":"caution","reason":"reason"}}},{"turnId":"t1","kind":"permission","title":"Read","option":{"optionId":"no","name":"Name of no","kind":"allow_once"},"review":{"outcome":"caution","reason":"reason"}}],"plan":[]}}],"plan":[]}}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"disconnected","startedAt":2,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"cancelled","startedAt":3,"endedAt":6,"entries":[],"plan":[]}}],"plan":[]}}
+  under 1.0
+ step 14
+  3 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"completed","summary":"sum"}}
+ step 15
+  same
+ step 16
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"disconnected","startedAt":1,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"disconnected","startedAt":4,"endedAt":8,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","review":{"outcome":"caution","reason":"reason"}}},{"turnId":"t1","kind":"permission","title":"Read","option":{"optionId":"no","name":"Name of no","kind":"allow_once"},"review":{"outcome":"caution","reason":"reason"}},{"turnId":"t1","kind":"assistant","text":"ok"}],"plan":[]}}],"plan":[]}}
+  under 1.0 1.0.2
+ step 17
+  same
+ step 18
+  5 {"turnId":"t1","kind":"assistant","text":"new","planId":"m"}
+ step 19
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"disconnected","startedAt":2,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"cancelled","startedAt":3,"endedAt":6,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"y","title":"Y","description":"Y, in full.","state":"running","startedAt":9,"entries":[],"plan":[]}}],"plan":[]}}
+  under 2.1
+ step 20
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"disconnected","startedAt":2,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"X","description":"X, in full.","state":"cancelled","startedAt":3,"endedAt":6,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"y","title":"Y","description":"Y, in full.","state":"disconnected","startedAt":9,"endedAt":7,"entries":[],"plan":[]}}],"plan":[]}}
+  under 2.1
+ step 21
+  6 {"turnId":"t1","kind":"cancelled"}
+  turn idle
+ step 22
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"disconnected","startedAt":1,"endedAt":8,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"x","title":"Y","description":"Y, in full.","state":"completed","startedAt":4,"endedAt":8,"entries":[{"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","review":{"outcome":"caution","reason":"reason"}}},{"turnId":"t1","kind":"permission","title":"Read","option":{"optionId":"no","name":"Name of no","kind":"allow_once"},"review":{"outcome":"caution","reason":"reason"}},{"turnId":"t1","kind":"assistant","text":"ok"}],"plan":[]}}],"plan":[]}}
+  under 1.0
+case 6
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"p"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c1","title":"Before","content":[["text","kept"]]}}
+ step 2
+  2 {"turnId":"t1","kind":"assistant","text":"one","messageId":"m1"}
+ step 3
+  plan [["keep","medium","in_progress"]]
+ step 4
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c1","title":"Title","kind":"edit","status":"completed","locations":[{"path":"a","line":1}],"content":[["text","x"],["diff","a","o","n"],["terminal","x"],["other",{"type":"new","x":1}]],"rawInput":[null],"rawOutput":[1],"guardian":"approved","mcp":{"server":"s","tool":"t","input":{"q":1}},"terminals":[{"id":"x","output":"whole more","cwd":"/w","exited":true,"exitCode":1,"signal":"SIGINT"}],"cut":true}}
+ step 5
+  2 {"turnId":"t1","kind":"assistant","text":"one two","messageId":"m1"}
+ step 6
+  turn idle
+case 7
+ step 0
+  0 {"turnId":"t","kind":"user","text":"go"}
+  turn running "t" 10
+ step 1
+  1 {"turnId":"t","kind":"stopped","reason":"max_tokens"}
+  turn idle
+ step 2
+  2 {"turnId":"t","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":"","unasked":true}}
+ step 3
+  2 {"turnId":"t","kind":"compaction","compaction":{"id":"k","status":"cancelled","summary":"","unasked":true}}
+case 8
+ step 0
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"New","description":"More","namedByTitle":true,"state":"failed","cancellable":true,"offeredCancel":true,"error":"why","entries":[],"plan":[]}}
+case 9
+ step 0
+  same
+ step 1
+  0 {"turnId":"t1","kind":"thought","text":"\ude00"}
+ step 2
+  same
+ step 3
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c1","rawInput":{"b":1,"a":["Hello"],"b2":1}}}
+ step 4
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c1","title":"Read","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]],"rawInput":{"b":1,"a":["Hello"],"b2":1}}}
+ step 5
+  2 {"turnId":"t2","kind":"notice","severity":"info","title":"[Image #1]","description":" more"}
+case 10
+ step 0
+  usage 809580 0
+ step 1
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Renamed","state":"completed","startedAt":158,"endedAt":158,"entries":[],"plan":[]}}
+ step 2
+  same
+ step 3
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c2","title":"Run","kind":"execute","rawOutput":"","guardian":"approved","terminals":[{"id":"x","output":"\ude00\ud83d31m","cursor":{"row":0,"column":5},"cwd":"/w","exited":true}]}}
+ step 4
+  2 {"turnId":"c1","kind":"tool","call":{"id":"c1","terminals":[{"id":"y","output":"","exited":false}]}}
+ step 5
+  mode "\ud83d"
+case 11
+ step 0
+  0 {"turnId":"t","kind":"user","text":"go"}
+  turn running "t" 10
+ step 1
+  turn cancelling "t" 10 135
+ step 2
+  1 {"turnId":"t","kind":"cancelled"}
+  turn idle
+case 12
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"plan"}
+  turn running "t1" 100
+ step 1
+  plan [["Read the code","medium","in_progress"],["Write the change","medium","pending"],["Run the tests","medium","pending"]]
+ step 2
+  1 {"turnId":"t1","kind":"assistant","text":"Planning."}
+ step 3
+  plan [["Write the change","medium","pending"],["Run the tests","medium","pending"]]
+ step 4
+  plan []
+case 13
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"look"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Worker","description":"Worker, in full.","state":"running","entries":[],"plan":[]}}
+ step 2
+  turn idle
+ step 3
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Worker","description":"Worker, in full.","state":"running","entries":[],"plan":[],"stopping":true}}
+ step 4
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Worker","description":"Worker, in full.","state":"ended","endedAt":12,"entries":[],"plan":[]}}
+  2 {"turnId":"t1","kind":"item_ended","name":"Worker, in full.","end":"ended","endedAt":12,"byPerson":true}
+ step 5
+  same
+ step 6
+  same
+ step 7
+  same
+case 14
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"tools"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"read-1","status":"completed","content":[["text","# chord"]],"rawOutput":{"lines":1}}}
+ step 2
+  1 {"turnId":"t1","kind":"tool","call":{"id":"read-1","status":"completed","content":[["text","# chord"]],"rawOutput":{"lines":1}}}
+ step 3
+  1 {"turnId":"t1","kind":"tool","call":{"id":"read-1","title":"Read README.md","kind":"read","status":"completed","locations":[{"path":"README.md"}],"content":[["text","# chord"]],"rawInput":{"path":"README.md"},"rawOutput":{"lines":1}}}
+case 15
+ step 0
+  0 {"turnId":"t","kind":"user","text":"go"}
+  turn running "t" 10
+ step 1
+  1 {"turnId":"t","kind":"compaction","compaction":{"id":"k","status":"unknown","summary":""}}
+ step 2
+  1 {"turnId":"t","kind":"compaction","compaction":{"id":"k","status":"failed","summary":"","error":" \u001b[32mproblem\u001b[0m "}}
+ step 3
+  1 {"turnId":"t","kind":"compaction","compaction":{"id":"k","status":"completed","summary":"","error":" \u001b[32mproblem\u001b[0m "}}
+ step 4
+  turn idle
+case 16
+ step 0
+  0 {"turnId":"t2","kind":"user","text":"[audio]","messageId":"m1"}
+ step 1
+  1 {"turnId":"t2","kind":"error","message":"é😀","code":0}
+ step 2
+  2 {"turnId":"t2","kind":"subagent","subagent":{"id":"b","title":"Find","state":"running","entries":[],"plan":[]}}
+ step 3
+  3 {"turnId":"t2","kind":"tool","call":{"id":"c1","status":"in_progress","terminals":[{"id":"x","output":"","exited":false}]}}
+ step 4
+  4 {"turnId":"t1","kind":"tool","call":{"id":"c3"}}
+case 17
+ step 0
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c","title":"Run","kind":"execute","status":"","locations":[{"path":"a","line":3}],"content":[["text","one"]],"rawInput":{"command":"ls"},"rawOutput":"out"}}
+ step 1
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c","title":"Run ls","kind":"execute","status":"","rawOutput":"out"}}
+case 18
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"p"}
+  turn running "t1" 100
+ step 1
+  plan [["keep","medium","pending"]] by "p"
+ step 2
+  1 {"turnId":"t1","kind":"assistant","text":"kept","planId":"m"}
+ step 3
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":"kept"}}
+ step 4
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[],"plan":[]}}
+ step 5
+  4 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","entries":[],"plan":[]}}
+ step 6
+  3 {"turnId":"t1","kind":"agent_message","messageId":"q","direction":"to","agentId":"b","title":"B","text":"Task","launch":true}
+  4 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[],"plan":[]}}
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 7
+  3 {"turnId":"t1","kind":"agent_message","messageId":"q","direction":"to","agentId":"b","title":"B","text":"words","launch":true}
+ step 8
+  turn idle
+ step 9
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","prompt":"words","promptId":"q","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 10
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","prompt":"words","promptId":"q","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"assistant","text":"on"}],"plan":[]}}
+  under 5.0
+case 19
+ step 0
+  0 {"turnId":"t1","kind":"error","message":"Could not send."}
+ step 1
+  1 {"turnId":"t1","kind":"warning","message":"Careful."}
+case 20
+ step 0
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","state":"running","waiting":{},"entries":[],"plan":[]}}
+ step 1
+  1 {"turnId":"t1","kind":"assistant","text":"Another","planId":"n"}
+case 21
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"look"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[],"plan":[]}}
+ step 2
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c1"}}],"plan":[]}}
+  under 1.0
+ step 3
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c1"}},{"turnId":"t1","kind":"permission","title":"Write a","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"}}],"plan":[]}}
+  under 1.1
+ step 4
+  2 {"turnId":"t1","kind":"tool","call":{"id":"c1"}}
+ step 5
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c1","review":{"outcome":"caution","reason":"Outside."}}},{"turnId":"t1","kind":"permission","title":"Write a","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"}},{"turnId":"t1","kind":"permission","title":"Write","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"},"review":{"outcome":"caution","reason":"Outside."}}],"plan":[]}}
+  under 1.0 1.2
+ step 6
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c1","review":{"outcome":"caution","reason":"Outside."}}},{"turnId":"t1","kind":"permission","title":"Write a","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"}},{"turnId":"t1","kind":"permission","title":"Write","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"},"review":{"outcome":"caution","reason":"Outside."}},{"turnId":"t1","kind":"permission"}],"plan":[]}}
+  under 1.3
+ step 7
+  3 {"turnId":"t1","kind":"permission","title":"Whose","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"},"review":{"outcome":"caution","reason":"Why"}}
+ step 8
+  4 {"turnId":"t1","kind":"permission","title":"Write main","option":{"optionId":"allow","name":"Name of allow","kind":"allow_once"}}
+case 22
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"text"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"assistant","text":"Hello"}
+ step 2
+  1 {"turnId":"t1","kind":"assistant","text":"Hello, world"}
+ step 3
+  1 {"turnId":"t1","kind":"assistant","text":"Hello, world. This reply"}
+ step 4
+  1 {"turnId":"t1","kind":"assistant","text":"Hello, world. This reply came in chunks."}
+ step 5
+  turn idle
+ step 6
+  2 {"turnId":"t2","kind":"user","text":"again"}
+  turn running "t2" 200
+ step 7
+  3 {"turnId":"t1","kind":"assistant","text":" Late."}
+case 23
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"slow"}
+  turn running "t1" 100
+ step 1
+  turn cancelling "t1" 100 150
+ step 2
+  1 {"turnId":"t1","kind":"error","message":"The agent exited."}
+  turn idle
+case 24
+ step 0
+  same
+ step 1
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","rawInput":5}}
+ step 2
+  1 {"turnId":"t1","kind":"assistant","text":"Plan","planId":"p"}
+case 25
+ step 0
+  0 {"turnId":"c1","kind":"user","text":"One"}
+ step 1
+  1 {"turnId":"c1","kind":"user","text":"Two"}
+case 26
+ step 0
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c1","kind":"edit","content":[["terminal","x"]],"terminals":[{"id":"x","output":"","exited":false}]}}
+ step 1
+  turn running "t1" 338
+ step 2
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c1","kind":"edit","status":"something_new","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]],"terminals":[{"id":"x","output":"","exited":false}]}}
+ step 3
+  1 {"turnId":"t1","kind":"notice","severity":"info","title":"1]"}
+ step 4
+  same
+ step 5
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"New","description":"More","namedByTitle":true,"state":"failed","cancellable":true,"offeredCancel":true,"error":"why","entries":[],"plan":[]}}
+ step 6
+  3 {"turnId":"t1","kind":"assistant","text":" more","messageId":"m2"}
+ step 7
+  4 {"turnId":"t2","kind":"tool","call":{"id":"c2","kind":"edit"}}
+ step 8
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c1","kind":"edit","status":"something_new","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]],"rawInput":"text","terminals":[{"id":"x","output":"","exited":false}]}}
+ step 9
+  5 {"turnId":"t2","kind":"cancelled"}
+ step 10
+  6 {"turnId":"t1","kind":"tool","call":{"id":"c3","rawOutput":""}}
+ step 11
+  7 {"turnId":"t2","kind":"notice","severity":"info","title":"Title","description":"More"}
+ step 12
+  plan [["a","medium","completed"],["b","odd","odd"]]
+ step 13
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c1","kind":"edit","status":"in_progress","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]],"rawInput":{},"terminals":[{"id":"x","output":"","exited":false}]}}
+case 27
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"look"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}}
+ step 2
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"running","cancellable":true,"offeredCancel":true,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"g","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}}],"plan":[]}}
+  under 1.0
+ step 3
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"running","cancellable":true,"offeredCancel":true,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"g","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"h","state":"running","entries":[],"plan":[]}}],"plan":[]}}
+  under 1.1
+ step 4
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Draw","description":"Draw, in full.","state":"running","entries":[],"plan":[]}}
+ step 5
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Draw","description":"Draw, in full.","state":"running","waiting":{"since":5},"entries":[],"plan":[]}}
+ step 6
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"u","title":"Lost","description":"Lost, in full.","state":"running","entries":[],"plan":[]}}
+ step 7
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"u","title":"Lost","description":"Lost, in full.","state":"untracked","endedAt":6,"entries":[],"plan":[]}}
+ step 8
+  turn cancelling "t1" 100 12
+ step 9
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"running","cancellable":true,"offeredCancel":true,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"g","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"h","state":"cancelled","endedAt":12,"entries":[],"plan":[]}}],"plan":[]}}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Draw","description":"Draw, in full.","state":"cancelled","waiting":{"since":5},"endedAt":12,"entries":[],"plan":[]}}
+  4 {"turnId":"t1","kind":"cancelled"}
+  under 1.1
+  turn idle
+ step 10
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"completed","cancellable":true,"offeredCancel":true,"endedAt":20,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"g","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"h","state":"cancelled","endedAt":12,"entries":[],"plan":[]}}],"plan":[]}}
+  5 {"turnId":"t1","kind":"item_ended","name":"a","end":"done","endedAt":20}
+ step 11
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"a","state":"completed","cancellable":true,"offeredCancel":true,"endedAt":20,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"g","state":"running","offeredCancel":true,"entries":[],"plan":[]}},{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"h","state":"cancelled","endedAt":12,"entries":[],"plan":[]}}],"plan":[]}}
+  under 1.0
+case 28
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"p"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"exit","kind":"switch_mode","content":[["text","Read  and write"]]}}
+ step 2
+  2 {"turnId":"t1","kind":"assistant","text":"Read and write","planId":"m"}
+ step 3
+  2 {"turnId":"t1","kind":"assistant","text":"Read and write","planId":"m"}
+case 29
+ step 0
+  0 {"turnId":"first","kind":"user","text":"/compact"}
+  turn running "first" 100
+ step 1
+  1 {"turnId":"first","kind":"compaction","compaction":{"id":"c","status":"in_progress","summary":""}}
+ step 2
+  2 {"turnId":"second","kind":"user","text":"next"}
+  turn running "second" 100
+ step 3
+  3 {"turnId":"second","kind":"compaction","compaction":{"id":"d","status":"in_progress","summary":""}}
+ step 4
+  1 {"turnId":"first","kind":"compaction","compaction":{"id":"c","status":"in_progress","summary":"界\ud83d"}}
+ step 5
+  1 {"turnId":"first","kind":"compaction","compaction":{"id":"c","status":"in_progress","summary":"界🙂é\u001b[31m"}}
+ step 6
+  1 {"turnId":"first","kind":"compaction","compaction":{"id":"c","status":"completed","summary":"界🙂é\u001b[31m"}}
+case 30
+ step 0
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c3","kind":"execute","locations":[{"path":"a"}]}}
+ step 1
+  1 {"turnId":"t2","kind":"subagent","subagent":{"id":"a","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}}
+ step 2
+  2 {"turnId":"t2","kind":"tool","call":{"id":"c1","rawInput":{"b":1,"a":["Hello"],"b2":1},"rawOutput":""}}
+ step 3
+  same
+case 31
+ step 0
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c"}}
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"d","mcp":{"tool":"search","input":null}}}
+ step 2
+  2 {"turnId":"t1","kind":"tool","call":{"id":"e"}}
+case 32
+ step 0
+  same
+ step 1
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","locations":[{"path":"a"}]}}
+ step 2
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","locations":[{"path":"a"}]}}
+ step 3
+  1 {"turnId":"c1","kind":"tool","call":{"id":"c3","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]]}}
+ step 4
+  same
+ step 5
+  same
+ step 6
+  1 {"turnId":"c1","kind":"tool","call":{"id":"c3","status":"in_progress","content":[["block",{"type":"image","data":"","mimeType":"image/png"}]]}}
+ step 7
+  same
+ step 8
+  same
+ step 9
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","locations":[{"path":"a"}],"rawOutput":false}}
+case 33
+ step 0
+  0 {"turnId":"c1","kind":"user","text":"start","messageId":"m1"}
+ step 1
+  same
+ step 2
+  0 {"turnId":"c1","kind":"user","text":"start tail","messageId":"m1"}
+case 34
+ step 0
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","rawInput":{}}}
+ step 1
+  same
+ step 2
+  1 {"turnId":"t2","kind":"subagent","subagent":{"id":"b","state":"running","startedAt":873,"entries":[],"plan":[]}}
+ step 3
+  1 {"turnId":"t2","kind":"subagent","subagent":{"id":"b","promptId":"q2","state":"running","startedAt":873,"entries":[],"plan":[]}}
+ step 4
+  2 {"turnId":"c1","kind":"assistant","text":"\ud83d","planId":"m"}
+case 35
+ step 0
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","state":"running","entries":[],"plan":[]}}
+ step 1
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Second","description":"Second, in full.","state":"running","entries":[],"plan":[]}}
+ step 2
+  0 {"turnId":"t1","kind":"agent_message","messageId":"m","direction":"to","agentId":"b","title":"Second","text":"Do","launch":true}
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","state":"running","entries":[],"plan":[]}}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Second","description":"Second, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 3
+  1 {"turnId":"t1","kind":"agent_message","messageId":"n","direction":"to","agentId":"a","title":"First","text":"Do too","launch":true}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Second","description":"Second, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 4
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[],"plan":[]}}],"plan":[]}}
+  under 2.0
+ step 5
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"Deep","description":"Deep, in full.","state":"running","entries":[],"plan":[]}}],"plan":[]}}],"plan":[]}}
+  under 2.0 2.0.0
+ step 6
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"Deep","description":"Deep, in full.","state":"running","entries":[],"plan":[]}},{"turnId":"t1","kind":"agent_message","messageId":"x","direction":"from","agentId":"h","title":"Deep","text":"Up"}],"plan":[]}}],"plan":[]}}
+  under 2.0 2.0.1
+ step 7
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","prompt":"Task","promptId":"p1","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"Deep","description":"Deep, in full.","state":"running","entries":[],"plan":[]}},{"turnId":"t1","kind":"agent_message","messageId":"x","direction":"from","agentId":"h","title":"Deep","text":"Up"}],"plan":[]}}],"plan":[]}}
+ step 8
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","prompt":"Task","promptId":"p1","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"Deep","description":"Deep, in full.","state":"running","entries":[],"plan":[]}},{"turnId":"t1","kind":"agent_message","messageId":"x","direction":"from","agentId":"h","title":"Deep","text":"Up"}],"plan":[]}},{"turnId":"t1","kind":"message","from":"Agent(Deep)","text":"From below","messageId":"p2"}],"plan":[]}}
+  under 2.1
+ step 9
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"First","description":"First, in full.","prompt":"Task","promptId":"p1","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"Under","description":"Under, in full.","state":"running","entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"h","title":"Deep","description":"Deep, in full.","state":"running","entries":[],"plan":[]}},{"turnId":"t1","kind":"agent_message","messageId":"x","direction":"from","agentId":"h","title":"Deep","text":"Up"}],"plan":[]}},{"turnId":"t1","kind":"message","from":"Agent(Deep)","text":"From below","messageId":"p2"},{"turnId":"t1","kind":"agent_message","messageId":"p3","direction":"from","agentId":"g","title":"Under","text":"Reply"}],"plan":[]}}
+  under 2.2
+case 36
+ step 0
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c2","terminals":[{"id":"x","output":"a","exited":true}]}}
+ step 1
+  1 {"turnId":"t1","kind":"assistant","text":"[Image #","messageId":"m2"}
+ step 2
+  plan [["[Image #","medium","completed"]]
+ step 3
+  usage 967978 0.75
+ step 4
+  2 {"turnId":"t1","kind":"tool","call":{"id":"c1","content":[["text","1]"]]}}
+ step 5
+  3 {"turnId":"t1","kind":"assistant","text":"\u0000\u001b[1m"}
+ step 6
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c2","title":"Run","status":"failed","rawInput":"text","terminals":[{"id":"x","output":"a","exited":true}]}}
+ step 7
+  same
+ step 8
+  same
+ step 9
+  4 {"turnId":"t1","kind":"tool","call":{"id":"c3","title":"Read","locations":[{"path":"a"}],"guardian":"approved","terminals":[{"id":"x","output":"","cursor":{"row":0,"column":0},"exited":false},{"id":"y","output":"\ud83d\ud83d","exited":false}]}}
+ step 10
+  5 {"turnId":"c1","kind":"user","text":""}
+  turn running "c1" 810
+case 37
+ step 0
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","state":"cancelled","startedAt":348,"endedAt":348,"entries":[],"plan":[]}}
+ step 1
+  1 {"turnId":"t2","kind":"compaction","compaction":{"id":"k1","status":"completed","summary":""}}
+ step 2
+  2 {"turnId":"c1","kind":"tool","call":{"id":"c2","status":"pending","rawOutput":false}}
+ step 3
+  same
+ step 4
+  3 {"turnId":"t2","kind":"tool","call":{"id":"c1","locations":[{"path":"b","line":1.5}]}}
+ step 5
+  same
+ step 6
+  4 {"turnId":"t1","kind":"error","message":"\n\n","code":0}
+ step 7
+  0 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","state":"cancelled","startedAt":348,"endedAt":348,"entries":[{"turnId":"t1","kind":"subagent","subagent":{"id":"g","title":"\ud83d","description":"More","state":"running","startedAt":109,"entries":[],"plan":[]}}],"plan":[]}}
+  under 0.0
+ step 8
+  3 {"turnId":"t2","kind":"tool","call":{"id":"c1","locations":[{"path":"b","line":1.5}]}}
+case 38
+ step 0
+  same
+ step 1
+  0 {"turnId":"c1","kind":"tool","call":{"id":"c1","kind":"execute","status":"","rawInput":{}}}
+ step 2
+  1 {"turnId":"t1","kind":"compaction","compaction":{"id":"k1","status":"in_progress","summary":"","error":"","unasked":true}}
+ step 3
+  2 {"turnId":"t1","kind":"assistant","text":"1]","messageId":"m2"}
+ step 4
+  3 {"turnId":"t2","kind":"subagent","subagent":{"id":"a","title":"Find","description":"","state":"running","cancellable":true,"offeredCancel":true,"entries":[],"plan":[]}}
+case 39
+ step 0
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","kind":"edit","rawInput":5}}
+ step 1
+  0 {"turnId":"t2","kind":"tool","call":{"id":"c1","kind":"execute","content":[["text","\n\n"]],"rawInput":5,"rawOutput":""}}
+case 40
+ step 0
+  turn running "c1" 100
+ step 1
+  0 {"turnId":"c1","kind":"assistant","text":"Working"}
+ step 2
+  turn idle
+case 41
+ step 0
+  0 {"turnId":"c1","kind":"assistant","text":" Plan\n","planId":"n"}
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c2","rawOutput":""}}
+ step 2
+  2 {"turnId":"t1","kind":"tool","call":{"id":"c1","title":"Run","rawInput":{}}}
+ step 3
+  3 {"turnId":"t1","kind":"user","text":"\u0000\u001b[1m"}
+ step 4
+  4 {"turnId":"t1","kind":"assistant","text":"é😀","messageId":"m1"}
+ step 5
+  5 {"turnId":"c1","kind":"tool","call":{"id":"c3","kind":"edit","mcp":{"tool":"t","input":null},"terminals":[{"id":"x","output":"","cursor":{"row":0,"column":0},"exited":false}],"cut":true}}
+ step 6
+  same
+ step 7
+  same
+ step 8
+  5 {"turnId":"c1","kind":"tool","call":{"id":"c3","title":"Run","kind":"edit","status":"","mcp":{"tool":"t","input":null},"terminals":[{"id":"x","output":"","cursor":{"row":0,"column":0},"exited":false}],"cut":true}}
+ step 9
+  same
+ step 10
+  6 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Renamed","state":"running","waiting":{},"entries":[],"plan":[]}}
+ step 11
+  7 {"turnId":"c1","kind":"assistant","text":"1]"}
+case 42
+ step 0
+  0 {"turnId":"t1","kind":"compaction","compaction":{"id":"k1","status":"in_progress","summary":""}}
+ step 1
+  0 {"turnId":"t1","kind":"compaction","compaction":{"id":"k1","status":"in_progress","summary":"raw <summary>"}}
+ step 2
+  0 {"turnId":"t1","kind":"compaction","compaction":{"id":"k1","status":"completed","summary":""}}
+case 43
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"look"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[],"plan":[]}}
+ step 2
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Draw","description":"Draw, in full.","state":"running","entries":[],"plan":[]}}
+ step 3
+  1 {"turnId":"t1","kind":"agent_message","messageId":"m1","direction":"to","agentId":"b","title":"Draw","text":"Draw it.","launch":true}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","state":"running","entries":[],"plan":[]}}
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Draw","description":"Draw, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 4
+  4 {"turnId":"t1","kind":"agent_message","messageId":"m2","direction":"from","agentId":"a","title":"Find","text":"Found it."}
+ step 5
+  4 {"turnId":"t1","kind":"agent_message","messageId":"m2","direction":"from","agentId":"a","title":"Find","text":"Found it, here."}
+ step 6
+  same
+ step 7
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","prompt":"Your task.","promptId":"p1","state":"running","entries":[],"plan":[]}}
+ step 8
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","prompt":"Your task.","promptId":"p1","state":"running","entries":[{"turnId":"t1","kind":"message","from":"","text":"More.","messageId":"p2","byAgent":true}],"plan":[]}}
+  under 2.0
+ step 9
+  5 {"turnId":"t1","kind":"agent_message","messageId":"m4","direction":"to","agentId":"b","title":"Draw","text":"Another."}
+ step 10
+  1 {"turnId":"t1","kind":"agent_message","messageId":"m1","direction":"to","agentId":"b","title":"Painter","text":"Draw it.","launch":true}
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Painter","description":"Draw, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+  5 {"turnId":"t1","kind":"agent_message","messageId":"m4","direction":"to","agentId":"b","title":"Painter","text":"Another."}
+ step 11
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Painter","description":"Draw, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 12
+  entries 5
+  4 {"turnId":"t1","kind":"agent_message","messageId":"m4","direction":"to","agentId":"b","title":"Painter","text":"Another."}
+ step 13
+  same
+ step 14
+  entries 4
+  1 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","prompt":"Your task.","promptId":"p1","state":"running","entries":[{"turnId":"t1","kind":"message","from":"","text":"More.","messageId":"p2","byAgent":true}],"plan":[]}}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Painter","description":"Draw, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+  3 {"turnId":"t1","kind":"agent_message","messageId":"m4","direction":"to","agentId":"b","title":"Painter","text":"Another."}
+  under 1.0
+ step 15
+  1 {"turnId":"t1","kind":"agent_message","messageId":"m5","direction":"to","agentId":"a","title":"Find","text":"Across","launch":true}
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"Find","description":"Find, in full.","prompt":"Your task.","promptId":"p1","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"message","from":"","text":"More.","messageId":"p2","byAgent":true}],"plan":[]}}
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"Painter","description":"Draw, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+  4 {"turnId":"t1","kind":"agent_message","messageId":"m4","direction":"to","agentId":"b","title":"Painter","text":"Another."}
+  under 2.0
+case 44
+ step 0
+  0 {"turnId":"t2","kind":"subagent","subagent":{"id":"b","title":"Renamed","state":"failed","error":"界","entries":[],"plan":[]}}
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c1","kind":"execute","rawOutput":"","terminals":[{"id":"x","output":"","cursor":{"row":0,"column":0},"exited":false}]}}
+ step 2
+  mode "界"
+ step 3
+  2 {"turnId":"t1","kind":"tool","call":{"id":"c3","rawInput":{},"rawOutput":false}}
+ step 4
+  2 {"turnId":"t1","kind":"tool","call":{"id":"c3","rawInput":{},"rawOutput":false,"terminals":[{"id":"x","output":"","exited":false},{"id":"y","output":"","exited":false}]}}
+ step 5
+  3 {"turnId":"t1","kind":"tool","call":{"id":"c2","rawOutput":false,"terminals":[{"id":"y","output":"aline\n","escape":{"kind":"csi","params":""},"exited":false},{"id":"x","output":"","exited":true,"signal":"SIGINT"}]}}
+case 45
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"p"}
+  turn running "t1" 100
+ step 1
+  plan [["keep","medium","pending"]] by "p"
+ step 2
+  1 {"turnId":"t1","kind":"assistant","text":"kept","planId":"m"}
+ step 3
+  2 {"turnId":"t1","kind":"compaction","compaction":{"id":"k","status":"in_progress","summary":"kept"}}
+ step 4
+  3 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[],"plan":[]}}
+ step 5
+  4 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","state":"running","entries":[],"plan":[]}}
+ step 6
+  3 {"turnId":"t1","kind":"agent_message","messageId":"q","direction":"to","agentId":"b","title":"B","text":"Task","launch":true}
+  4 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","title":"A","description":"A, in full.","state":"running","startedAt":1,"entries":[],"plan":[]}}
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","addressed":true,"state":"running","entries":[],"plan":[]}}
+ step 7
+  plan [["a","medium","completed"]] by ""
+ step 8
+  6 {"turnId":"t1","kind":"plan","entries":[["a","medium","completed"]]}
+  turn idle
+  plan [] by ""
+ step 9
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","addressed":true,"state":"running","entries":[],"plan":[["a","medium","completed"]],"planId":"","planAt":0}}
+ step 10
+  5 {"turnId":"t1","kind":"subagent","subagent":{"id":"b","title":"B","description":"B, in full.","addressed":true,"state":"running","entries":[{"turnId":"t1","kind":"assistant","text":"on"}],"plan":[["a","medium","completed"]],"planId":"","planAt":0}}
+  under 5.0
+case 46
+ step 0
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1"}}
+ step 1
+  1 {"turnId":"t1","kind":"cancelled"}
+ step 2
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","status":""}}
+ step 3
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","status":"","content":[["diff","src/greeting.ts","old","new"],["diff","n",null,""]]}}
+ step 4
+  2 {"turnId":"t2","kind":"tool","call":{"id":"c2","terminals":[{"id":"y","output":"\ud83d","exited":true,"signal":"SIGINT"}]}}
+ step 5
+  same
+ step 6
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","status":"","locations":[{"path":"b","line":0.5}],"content":[["diff","src/greeting.ts","old","new"],["diff","n",null,""]]}}
+ step 7
+  3 {"turnId":"t1","kind":"tool","call":{"id":"c3","title":"Read","locations":[{"path":"b","line":2}],"content":[["block",{"type":"image","data":"","mimeType":"image/png"}]]}}
+ step 8
+  4 {"turnId":"t1","kind":"assistant","text":"Plan","planId":"m"}
+ step 9
+  5 {"turnId":"t2","kind":"user","text":" more"}
+  turn running "t2" 653
+ step 10
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","status":"","locations":[{"path":"b","line":0.5}],"content":[["block",{"type":"image","data":"","mimeType":"image/png"}]]}}
+ step 11
+  6 {"turnId":"t1","kind":"user","text":"\n\n"}
+ step 12
+  7 {"turnId":"c1","kind":"assistant","text":"\ud83d"}
+ step 13
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","kind":"execute","status":"","locations":[{"path":"b","line":0.5}],"content":[["block",{"type":"image","data":"","mimeType":"image/png"}]],"rawInput":{}}}
+case 47
+ step 0
+  0 {"turnId":"t1","kind":"user","text":"calls"}
+  turn running "t1" 100
+ step 1
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","status":"completed"}}
+ step 2
+  turn idle
+ step 3
+  2 {"turnId":"t2","kind":"user","text":"again"}
+  turn running "t2" 200
+ step 4
+  3 {"turnId":"t2","kind":"tool","call":{"id":"c2","title":"Other"}}
+ step 5
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c","title":"Read","status":"completed","rawOutput":"late"}}
+case 48
+ step 0
+  same
+ step 1
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","kind":"edit","rawInput":"text","guardian":"approved","mcp":{"tool":"t","input":null},"terminals":[{"id":"y","output":"","exited":true,"exitCode":1}]}}
+ step 2
+  same
+ step 3
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","kind":"edit","content":[["text","界"]],"rawInput":5,"rawOutput":"","guardian":"approved","mcp":{"tool":"t","input":null},"terminals":[{"id":"y","output":"ine\n","escape":{"kind":"csi","params":""},"exited":true,"exitCode":1}]}}
+ step 4
+  1 {"turnId":"t1","kind":"tool","call":{"id":"c2","title":"Run","status":"","content":[["terminal","x"]],"terminals":[{"id":"x","output":"","exited":false}]}}
+ step 5
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","state":"completed","entries":[],"plan":[]}}
+ step 6
+  0 {"turnId":"t1","kind":"tool","call":{"id":"c1","title":"Read","kind":"edit","content":[["text","界"]],"rawInput":{},"guardian":"approved","mcp":{"tool":"t","input":null},"terminals":[{"id":"y","output":"ine\n","escape":{"kind":"csi","params":""},"exited":true,"exitCode":1}]}}
+ step 7
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","state":"completed","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c3","status":"pending","rawInput":{},"guardian":"approved","terminals":[{"id":"y","output":"","cwd":"/w","exited":false},{"id":"x","output":"","exited":true}],"cut":true}}],"plan":[]}}
+  under 2.0
+ step 8
+  2 {"turnId":"t1","kind":"subagent","subagent":{"id":"a","promptId":"q2","state":"completed","entries":[{"turnId":"t1","kind":"tool","call":{"id":"c3","status":"pending","rawInput":{},"guardian":"approved","terminals":[{"id":"y","output":"","cwd":"/w","exited":false},{"id":"x","output":"","exited":true}],"cut":true}}],"plan":[]}}

@@ -1,0 +1,74 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   │  ⎿  Done
+   ├─ Agent(Agent failed) · 1 tool use · 0s
+   │
+   │     ⏺ Bash(true)
+   │  ⎿  Failed
+   │       The build still fails.
+   │     and a second line of why
+   ├─ Agent(Agent cancelled) · 1 tool use · 0s
+   │
+   │     ⏺ Bash(true)
+   │  ⎿  Cancelled
+   ├─ Agent(Agent cut) · 1 tool use · 0s
+   │
+   │     ⏺ Bash(true)
+   │  ⎿  Ended
+   │     The agent did not say how it ended.
+ ── ↓ 16 lines below · end to jump to the bottom ──────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  2 agents still running                                Opus 5.6 · high effort
+    background  ● main's agent asking · ? main's agent untracked ·
+                main's agent running
+--- styles
+0:3-4 p244
+0:6-13 - - dim
+1:3-5 - - dim
+1:6-11 - - bold
+1:26-43 - - dim
+2:3-4 p244
+3:3-4 p244
+3:9-10 #4eba65
+3:11-15 - - bold
+4:3-4 p244
+4:6-7 - - dim
+4:9-15 #ff6b80
+5:3-4 p244
+5:11-14 #ff6b80
+5:15-20 a1
+5:21-33 #ff6b80
+6:3-4 p244
+6:9-33 #ff6b80
+7:3-5 - - dim
+7:6-11 - - bold
+7:29-46 - - dim
+8:3-4 p244
+9:3-4 p244
+9:9-10 #4eba65
+9:11-15 - - bold
+10:3-4 p244
+10:6-18 - - dim
+11:3-5 - - dim
+11:6-11 - - bold
+11:23-40 - - dim
+12:3-4 p244
+13:3-4 p244
+13:9-10 #4eba65
+13:11-15 - - bold
+14:3-4 p244
+14:6-14 - - dim
+15:3-4 p244
+15:9-44 - - dim
+16:1-79 - - dim
+18:0-80 p244
+19:0-1 p244
+19:79-80 p244
+20:0-80 p244
+21:2-78 - - dim
+22:4-14 - - dim
+22:16-37 #ffc107
+22:38-66 - - dim
+23:16-36 - - dim

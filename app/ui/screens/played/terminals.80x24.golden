@@ -1,0 +1,44 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ › shell
+
+ ⏺ Run(bun dev test)
+   ⎿  3/3
+      ok | 2 passed
+      FAILED | 1 failed
+      … +2 lines (ctrl+o to expand)
+      Exit code 1
+
+ ⏺ The tests failed.
+
+ › bash
+
+ ⏺ Bash(git status --short)
+   ⎿   M src/main.tsx
+      ?? notes.md
+
+ ⏺ Two files changed.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+1:1-2 - - dim
+3:1-2 #ff6b80
+3:3-6 - - bold
+4:3-9 - - dim
+5:6-19 - - dim
+6:6-23 - - dim
+7:6-35 - - dim
+8:6-17 #ff6b80
+12:1-2 - - dim
+14:1-2 #4eba65
+14:3-7 - - bold
+15:3-21 - - dim
+16:6-17 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

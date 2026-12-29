@@ -1,0 +1,56 @@
+/// `chord acp` once its call is accepted: how a session of its one agent starts in a folder that a client names.
+namespace chord.cli
+
+pub struct Serving {
+    /// As it was called; the command it found stays the one of every session.
+    pub agent: str
+    command: Option<chord.settings.Command>
+    given: Given
+    config: Option<str>
+    /// The folder of the call, whose settings are read once.
+    place: chord.settings.Place
+    launched: chord.settings.Loaded
+    /// The problems of files that were said.
+    said: Vec<chord.settings.Problem>
+    /// The folder of the records.
+    pub records: str
+    /// As of the `Caller`.
+    is_fake: bool
+}
+
+/// The person's settings file; none without a home.
+pub fn Serving.settings_file(s: Serving) -> Option<str> { if s.config is .Some(home) { .Some(chord.settings.user_file(home)) } else { .None } }
+
+/// How a session starts there, or why none does, and what stderr is told of it: whole lines without an end.
+/// Behind them, by what the agents of that session start others in the same folder.
+pub struct Placed { pub lines: Vec<str>, pub spec: Result<chord.session.Spec, str>, pub starts: Option<Starts> = .None }
+
+/// What stderr says where a person has called what is a client's to call.
+const BY_HAND: [str; 2] = ["chord: acp serves ACP on stdin and stdout, for a client that starts it.", "chord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window."]
+
+/// The files of the folder give the model, the effort and the mode, over which go the call's own flags, and the MCP servers, and may refuse the
+/// command. They are read on each call, but for the settings of chord's own folder, a fault of the Dart app copied: its `.mcp.json` is. Whether the command is there shows when it is started.
+pub fn Serving.place(mut s: Serving, held: str) -> Placed needs { std.sys.Fs, std.os.Libc } {
+    let cwd = chord.json.plain(held)
+    let place = chord.settings.Place { cwd: cwd.clone(), home: s.place.home.clone(), current: s.place.current.clone() }
+    let there = if cwd == s.place.cwd { s.launched.clone() } else { chord.host.load_settings(s.config, place) }
+    let chord.servers.Servers { all, problems, .. } = chord.host.load_servers(there.layers, cwd)
+    let lines: Vec<str> = []
+    for found in [there.problems.clone(), move problems] {
+        let added = unseen(s.said, found)
+        for p in added { lines.push(p.line()) }
+        s.said.append_move(move added)
+    }
+    if s.is_fake && !s.given.has("agent-command") { return Placed { lines: move lines, spec: .Err(fake_refusal(s.agent)) } }
+    let its = chord.settings.resolve(flags_of(s.given, .Some(s.agent.clone())), there, DEFAULT_AGENT)
+    if its.refused is .Some(refusal) { return Placed { lines: move lines, spec: .Err(chord.settings.refusal_line(s.agent, refusal, place)) } }
+    its.command = s.command.clone()
+    let read = try spec_of(s.agent, its, there.layers, all, place, s.given.has("no-mcp-servers"))
+    let invoked = chord.settings.resolve(flags_of(s.given, .Some(s.agent.clone())), s.launched, DEFAULT_AGENT)
+    invoked.command = s.command.clone()
+    match read {
+        .Ok(spec) => Placed { lines: move lines, spec: .Ok(spec.clone()), starts: .Some(Starts { invoked: move invoked, given: s.given.clone(), there: move there, place: move place, servers: move all, is_fake: s.is_fake }) },
+        // Its name was looked up as chord was called.
+        .Err(_) => Placed { lines: move lines, spec: .Err(unknown_agent(s.agent)) },
+    }
+}

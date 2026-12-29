@@ -1,0 +1,113 @@
+/// The first page.
+namespace site
+
+const SLOGANS: str = "MANY AGENTS, ONE WINDOW  ✦  EVERY ACTION HAS A KEY  ✦  CLAUDE · CODEX · GEMINI · CURSOR  ✦  OPEN SOURCE  ✦  "
+const INTRODUCTION: str = "Claude, Codex, Gemini and Cursor side by side, every action on a key. Hand a job to a team of them, and what they ask comes to you."
+
+/// The statement's cells with the room after it, where the paragraph stands beside it.
+const STATEMENT: u64 = 50
+
+fn Leaf.home(mut l: Leaf, cols: u64, film: Film, has_focus: bool) {
+    l.giant("CHORD")
+    l.gap()
+    l.hero()
+    l.gap()
+    l.band(SLOGANS, cols.saturating_sub(1))
+    l.gap()
+    l.columns(cols >= NARROW)
+    l.gap()
+    l.say("FIG. 1 / CHORD AT WORK, RECORDED", strong_accent())
+    l.plate(film, cols.saturating_sub(1), has_focus)
+    l.gap()
+    if film.is_moving() {
+        l.controls(film.controls(), 0, has_focus)
+        l.gap()
+    }
+    l.foot()
+}
+
+/// The paragraph and the buttons stand beside the statement where they get 60 cells there.
+priv fn Leaf.hero(mut l: Leaf) {
+    let top = l.at
+    l.say("A TERMINAL WINDOW", strong())
+    l.say("FOR CODING AGENTS.", strong())
+    let is_beside = l.content >= STATEMENT + 60
+    let x = if is_beside { STATEMENT } else { 0 }
+    if is_beside { l.at = top } else { l.gap() }
+    l.paragraph(INTRODUCTION, x)
+    l.gap()
+    let (install, watch) = (Line {}, Line {})
+    install.button("INSTALL", "i", .Install, true)
+    watch.button("WATCH IT RUN", "w", .Watch, false)
+    if install.width + 3 + watch.width <= l.content { install.join(watch, 3); l.line(install, x); return }
+    l.line(install, x)
+    l.gap()
+    l.line(watch, x)
+}
+
+/// Green from edge to edge.
+fn Leaf.band(mut l: Leaf, slogans: str, width: u64) {
+    let rows = cellkit.Rows {}
+    rows.row(colour(ACCENT))
+    let line = "  ${slogans.repeat(width / cellkit.width.cells(slogans) + 1)}"
+    rows.text(cellkit.Styled.of(line, tui.Style { foreground: colour(INK), bold: true }), width, .{}, .{}, .{ wrap: .None, fill: colour(ACCENT) })
+    rows.row(colour(ACCENT))
+    l.wide(move rows, width)
+}
+
+/// The sections, side by side or one under the other. A tap anywhere on one opens it.
+priv fn Leaf.columns(mut l: Leaf, is_side_by_side: bool) {
+    let all = [("01", "THE APP", "Sessions, agents, teams, permissions and plans, in one window.", Act.App), ("02", "INSTALL", "Homebrew, npm, or from source.", Act.Install)]
+    let half = l.content.saturating_sub(4) / 2
+    let widths = if is_side_by_side { [l.content.saturating_sub(4) - half, half] } else { [l.content, l.content] }
+    // Side by side the texts take as many rows, for what is under them to stand on one line.
+    let tallest: u64 = 0
+    if is_side_by_side { for i in 0..2 { tallest = std.num.max(tallest, wrapped(all[i].2, widths[i]).len()) } }
+    let top = l.at
+    for i in 0..2 {
+        let (number, title, text, act) = all[i]
+        let rows = cellkit.Rows {}
+        rows.display(cellkit.Styled.of(number, accent()), .Numeral)
+        rows.row()
+        rows.text(cellkit.Styled.of(title, strong()), widths[i])
+        rows.row()
+        rows.furniture("─".repeat(widths[i]), rule())
+        let words = wrapped(text, widths[i])
+        rows.nest(words, cellkit.Styled {})
+        for _ in words.len()..std.num.max(tallest, words.len()) { rows.row() }
+        rows.row()
+        rows.row()
+        rows.furniture("→ ")
+        // A phone has no digits to press.
+        if is_side_by_side {
+            rows.furniture("PRESS ", strong())
+            rows.furniture("${i + 1}", strong_accent())
+        } else { rows.furniture("TAP TO OPEN", strong()) }
+        let x = l.margin + (if is_side_by_side && i == 1 { widths[0] + 4 } else { 0 })
+        if is_side_by_side { l.at = top }
+        l.taps.push(Tap { x, y: l.at, width: widths[i], height: rows.len(), act })
+        let height = rows.len()
+        l.sheet.put(move rows, x, l.at, widths[i])
+        l.at += height + 1
+    }
+}
+
+priv fn wrapped(text: str, width: u64) -> cellkit.Rows {
+    let rows = cellkit.Rows {}
+    rows.text(cellkit.Styled.of(text, muted()), std.num.max(width, 1))
+    rows
+}
+
+priv fn Leaf.foot(mut l: Leaf) {
+    let line = cellkit.Rows {}
+    line.row()
+    line.furniture("─".repeat(l.content), rule())
+    l.put(move line)
+    let (left, right) = ("MIT  ·  DRAWN BY WTERM", "?  ALL KEYS")
+    let row = Line {}
+    row.push(left, muted())
+    row.push(" ".repeat(l.content.saturating_sub(cellkit.width.cells(left) + cellkit.width.cells(right))))
+    row.push(right)
+    l.line(row)
+    l.gap()
+}

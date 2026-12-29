@@ -1,0 +1,27 @@
+namespace cellkit
+
+test "stops count wide and combining text from the indent and restart on a new line" {
+    let s = Styled.ansi("  \u{1B}[31m界e\u{301}\tX\n\t👩‍💻\tY")
+    for (tab, first, second) in [(0u64, 6u64, 3u64), (1, 7, 5), (3, 9, 7), (8, 11, 17)] {
+        let r = Rows {}
+        r.text(s, 80, .{}, .{}, .{ wrap: .Ansi, tab: tab, stops: true })
+        assert r.len() == 2 && r.cells(0) == first && r.cells(1) == second
+    }
+}
+
+test "a thousand coloured additions keep their own style and leave the next push plain" {
+    let s = Styled {}
+    for i in 0..1000 {
+        s.push_ansi(if i % 2 == 0 { "\u{1B}[31mx" } else { "y" })
+    }
+    assert s.spans.len() == 1000
+    for i in 0..1000 {
+        let colour = s.spans[i].style.foreground
+        if i % 2 == 0 { assert colour == tui.Color.ansi(1) } else { assert colour.is_default() }
+    }
+    for width in [120u64, 80, 1, 200, 120] {
+        let r = Rows {}
+        r.text(s, width, .{}, .{}, .{ wrap: .Ansi, tab: 0, stops: true })
+        assert r.copy == s.text && r.len() == (1000 + width - 1) / width
+    }
+}

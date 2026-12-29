@@ -1,0 +1,65 @@
+namespace cellkit.cases
+
+/// What our filter and Blood's decoder make of a case, by the names of the keys.
+fn input(cases: str) -> str {
+    let out = ""
+    for line in cases.lines() {
+        let f = cellkit.Filter {}
+        let s = terminal.input_stream()
+        let rx = std.bytes.Bytes.new()
+        let pastes: Vec<str> = []
+        // Far from 0, which means no deadline.
+        let now: u64 = 1_000_000_000
+        let heard: Vec<str> = []
+        for read in line.split(" ") {
+            let colon = read.find(":") catch { std.NotFound => 0 }
+            now += (std.num.parse_u64(read[0..colon]) catch { std.Malformed => 0, std.Overflow { .. } => 0 }) * 1_000_000
+            let bytes: Vec<u8> = []
+            for i in 0..(read.len() - colon - 1) / 2 {
+                bytes.push(digit(read.byte(colon + 1 + 2 * i)) * 16 + digit(read.byte(colon + 2 + 2 * i)))
+            }
+            f.feed(bytes, now, mut rx, mut pastes)
+            take_events(mut s, mut rx, now, mut pastes, mut heard)
+        }
+        f.feed([], now + 1_000_000_000, mut rx, mut pastes)
+        take_events(mut s, mut rx, now, mut pastes, mut heard)
+        out.push(std.text.join(heard, " "))
+        out.push("\n")
+    }
+    out
+}
+
+priv fn take_events(mut s: terminal.InputStream, mut rx: std.bytes.Bytes, now: u64, mut pastes: Vec<str>, mut heard: Vec<str>) {
+    let taken: u64 = 0
+    loop {
+        match terminal.decode(mut s, rx.view_of(), now) {
+            .None => break,
+            .Paste { .. } => {
+                heard.push(std.json.encode(pastes[taken]))
+                taken += 1
+            },
+            .Key { code, mods, key, us_key, .. } => heard.push(key_name(code, mods, key, us_key)),
+            _ => (),
+        }
+    }
+    pastes.clear()
+    terminal.compact_input(mut s, mut rx)
+}
+
+/// A key held with shift goes by its own name.
+priv fn key_name(code: u32, mods: u8, key: u32, us_key: Option<u32>) -> str {
+    let c = if (mods & terminal.MOD_SHIFT) != 0 && key != 0 { key } else { code }
+    let known = if key == 0 { hex(code) } else { code_name(c) }
+    let name = if known == hex(c) { "U$known" } else { known }
+    "${if (mods & terminal.MOD_CTRL) != 0 { "^" } else { "" }}${if (mods & terminal.MOD_ALT) != 0 { "!" } else { "" }}${if (mods & terminal.MOD_SHIFT) != 0 { "+" } else { "" }}${if mods >= 8 { "#" } else { "" }}$name${if us_key is .Some(at) && at != c { "@${hex(at)}" } else { "" }}"
+}
+
+priv fn hex(c: u32) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_hex(c.to_u64(), 0, .Lower)
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+test "what comes from a terminal, read as keys" {
+    provide { std.sys.SystemFs } { check_answers("input", input(cases_of("input")?))? }
+}

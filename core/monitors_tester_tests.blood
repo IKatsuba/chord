@@ -1,0 +1,24 @@
+namespace chord.monitors
+
+test "monitors: stripping colour precedes counting characters and the last character may be wide" {
+    let edge = "漢".repeat(999)
+    assert line("\u{1b}[32m${edge}😀\u{1b}[0m") == "${edge}😀"
+    assert line("${edge}😀é") == "${edge}😀… (+2 characters)"
+}
+
+test "monitors: a full UTF-8 event counts newlines, keeps its end and reports later drops" {
+    let e = Event {}
+    let full = "😀".repeat(1000)
+    e.add([full.clone() for _ in 0..4])
+    e.add(["漢".repeat(126)])
+    assert e.bytes == 16_383 && e.lines.len() == 5
+    e.add(["", "", "late"], 1)
+    assert e.bytes == 16_384 && e.lines.len() == 6 && e.dropped == 3
+    assert e.text("Done.").ends_with("\n\n… 3 more lines not delivered (an event carries at most 100)\nDone.")
+}
+
+test "monitors: an absent timeout gives ten minutes without changing the command" {
+    let asked = Asked { command: "  true ", description: "logs" }
+    assert asked.refusal(7).is_none() && asked.timeout() == 600_000
+    assert asked.command == "  true "
+}

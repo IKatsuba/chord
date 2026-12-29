@@ -1,0 +1,108 @@
+/// A page taller than its window: which of its rows are in sight, and the scrollbar beside them.
+namespace cellkit
+
+/// `view` rows of `content`, from `top`.
+@derive(Copy, Eq, Show)
+pub struct Scroll {
+    pub top: u64 = 0
+    pub view: u64 = 0
+    pub content: u64 = 0
+    /// The row of the thumb that a pointer holds it by.
+    held: Option<u64> = .None
+}
+
+/// A page of parts that are laid out one by one, each where it is to stand.
+pub struct Sheet {
+    parts: Vec<Placed> = []
+    pub height: u64 = 0
+}
+
+struct Placed { rows: Rows, x: u64, y: u64, width: u64 }
+
+/// Puts rows laid out in `width` cells at `(x, y)`, over what stands there.
+pub fn Sheet.put(mut s: Sheet, move rows: Rows, x: u64, y: u64, width: u64) {
+    s.height = std.num.max(s.height, y + rows.len())
+    s.parts.push(Placed { rows: move rows, x, y, width })
+}
+
+/// A scrollbar's thumb: `length` rows of the bar from row `top`.
+@derive(Copy, Eq, Show)
+pub struct Thumb { pub top: u64, pub length: u64 }
+
+/// The last row that can be on top.
+priv fn Scroll.last(s: Scroll) -> u64 { s.content.saturating_sub(s.view) }
+
+/// Takes how many rows there are and how many have room. The top one stays as far as it can.
+pub fn Scroll.fit(mut s: Scroll, view: u64, content: u64) {
+    s.view = view
+    s.content = content
+    s.go(s.top)
+    if s.last() == 0 { s.held = .None }
+}
+
+/// Brings row `top` to the top, or as near to it as it goes.
+pub fn Scroll.go(mut s: Scroll, top: u64) { s.top = std.num.min(top, s.last()) }
+
+/// A page leaves two rows of what was in sight.
+pub fn Scroll.step(mut s: Scroll, by: Step, is_up: bool) {
+    let rows = match by {
+        .Line => 1,
+        .Page => std.num.max(s.view.saturating_sub(2), 1),
+        .Top => return s.go(0),
+        .End => return s.go(s.content),
+    }
+    s.go(if is_up { s.top.saturating_sub(rows) } else { s.top + rows })
+}
+
+/// Down where `rows` is more than 0, as `Wheel.rows`.
+pub fn Scroll.turn(mut s: Scroll, rows: i64) { s.go(if rows < 0 { s.top.saturating_sub(rows.unsigned_abs()) } else { s.top + rows.to_u64() }) }
+
+/// Brings `rows` rows from `at` into sight by the least way; where they are more than have room, the first of them to the top.
+pub fn Scroll.reveal(mut s: Scroll, at: u64, rows: u64) {
+    if at < s.top || rows > s.view { s.go(at) } else if at + rows > s.top + s.view { s.go(at + rows - s.view) }
+}
+
+/// Nothing where everything is in sight.
+pub fn Scroll.thumb(s: Scroll) -> Option<Thumb> {
+    if s.view == 0 || s.last() == 0 { return .None }
+    let length = std.num.max(rounded_div(s.view * s.view, s.content), 1)
+    .Some(Thumb { top: rounded_div((s.view - length) * s.top, s.last()), length })
+}
+
+/// `a / b` to the nearest.
+priv fn rounded_div(a: u64, b: u64) -> u64 { (2 * a + b) / (2 * b) }
+
+/// The pointer goes down on row `y` of the bar: on the thumb it takes hold of it, beside it that is a page. False without a thumb.
+pub fn Scroll.press(mut s: Scroll, y: u64) -> bool {
+    let .Some(thumb) = s.thumb() else { return false }
+    if y < thumb.top { s.step(.Page, true) } else if y >= thumb.top + thumb.length { s.step(.Page, false) } else { s.held = .Some(y - thumb.top) }
+    true
+}
+
+/// The pointer goes to row `y` of the bar, also above or below it. False where it holds no thumb.
+pub fn Scroll.drag(mut s: Scroll, y: i64) -> bool {
+    let (.Some(held), .Some(thumb)) = (s.held, s.thumb()) else { return false }
+    let room = s.view - thumb.length
+    let top = std.num.min(std.num.max(y - held.to_i64(), 0).to_u64(), room)
+    s.go(if room == 0 { 0 } else { rounded_div(top * s.last(), room) })
+    true
+}
+
+/// The pointer lets go. False where it held no thumb.
+pub fn Scroll.release(mut s: Scroll) -> bool { std.mem.replace(mut s.held, .None).is_some() }
+
+/// Draws what of `sheet` is in sight, from `(x, y)`.
+pub fn Scroll.paint(s: Scroll, sheet: Sheet, mut g: terminal.Grid, x: u64, y: u64) {
+    for p in sheet.parts {
+        for row in std.num.max(s.top, p.y)..std.num.min(s.top + s.view, p.y + p.rows.len()) { p.rows.paint(mut g, row - p.y, x + p.x, y + row - s.top, p.width) }
+    }
+}
+
+/// Draws the scrollbar in the one column `x`, from row `y`.
+pub fn Scroll.paint_bar(s: Scroll, mut g: terminal.Grid, x: u64, y: u64, style: tui.Style) {
+    let .Some(thumb) = s.thumb() else { return }
+    let r = Rows {}
+    r.row()
+    r.furniture("┃", style)
+    for i in 0..thumb.length { r.paint(mut g, 0, x, y + thumb.top + i, 1) }
+}

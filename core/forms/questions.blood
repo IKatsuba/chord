@@ -1,0 +1,270 @@
+/// What an agent asks through a form: its questions in one shape whichever adapter sent them, the fields of any other form, what the
+/// person gave, and what goes back. All of it is pure.
+///
+/// Each adapter lays its questions out in a form of its own. `asked_in` reads that layout by the adapter's own marks, and the
+/// session's `Enricher` leaves the shape beside the form under `_meta`, the form as it was sent. So the answer goes back under the
+/// adapter's own field ids, and whatever does not read the shape answers the same form.
+namespace chord.forms
+
+/// Where a request's `_meta` holds its questions.
+pub const QUESTIONS_KEY: str = "chord/questions"
+
+/// The adapters whose question forms are read.
+@derive(Copy, Eq, Show)
+pub enum Asker { Claude, Codex, Droid, Opencode, Dimcode }
+
+pub fn Asker.name(a: Asker) -> str {
+    match a {
+        .Claude => "claude",
+        .Codex => "codex",
+        .Droid => "droid",
+        .Opencode => "opencode",
+        .Dimcode => "dimcode",
+    }
+}
+
+priv fn Asker.of(name: str) -> Option<Asker> {
+    for each in [Asker.Claude, Asker.Codex, Asker.Droid, Asker.Opencode, Asker.Dimcode] { if each.name() == name { return .Some(each) } }
+    .None
+}
+
+/// `expires_in` is how many milliseconds after the request the agent answers for the person.
+@derive(Eq, Show)
+pub struct Questions { pub asker: Asker, pub all: Vec<Question>, pub expires_in: Option<chord.json.Number> = .None }
+
+@derive(Eq, Show)
+pub struct Question {
+    /// The field that takes the pick, or with no options the typed answer.
+    pub id: str
+    pub header: Option<str> = .None
+    pub text: str
+    pub takes_many: bool = false
+    pub is_required: bool = false
+    /// Whether what is typed must not be seen.
+    pub secret: Option<bool> = .None
+    /// None for a question that is answered by typing.
+    pub options: Vec<Pick> = []
+    /// What the person may type beside a pick, or in place of one.
+    pub own: Option<Own> = .None
+}
+
+pub fn Question.is_secret(q: Question) -> bool { q.secret ?? false }
+
+/// An option of a question. `value` is what is sent; `preview` is claude's, and is not drawn.
+@derive(Eq, Show)
+pub struct Pick { pub value: str, pub title: str, pub description: Option<str> = .None, pub preview: Option<str> = .None }
+
+/// How the person's own words go with a pick.
+@derive(Copy, Eq, Show)
+pub enum With {
+    /// Both are sent.
+    Beside
+    /// One or the other: the agent refuses both.
+    Instead
+    /// They go with `Own.value` as the pick, an option that is taken out of those shown.
+    Value
+}
+
+priv fn With.name(w: With) -> str {
+    match w {
+        .Beside => "beside",
+        .Instead => "instead",
+        .Value => "withValue",
+    }
+}
+
+/// The field for the person's own words. `placeholder` shows while it is empty.
+@derive(Eq, Show)
+pub struct Own { pub field: str, pub how: With, pub value: Option<str> = .None, pub placeholder: Option<str> = .None }
+
+/// The questions an elicitation's params hold, where they were read.
+pub fn Questions.in_params(params: std.json.DocNode) -> Option<Questions> { Questions.of(params.get("_meta")?.get(QUESTIONS_KEY)?) }
+
+/// Reads what `Questions.json` wrote. What of the questions or their options is not sound is left out by itself.
+pub fn Questions.of(n: std.json.DocNode) -> Option<Questions> {
+    let asker = Asker.of(text_in(n, "agent")?)?
+    let list = n.get("questions")?
+    if !list.is_array() { return .None }
+    let all: Vec<Question> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if question_of(each) is .Some(q) { all.push(move q) } }
+    .Some(Questions { asker, all: move all, expires_in: number_in(n, "expiresInMs") })
+}
+
+priv fn question_of(n: std.json.DocNode) -> Option<Question> {
+    let (id, text, list) = (text_in(n, "id")?, text_in(n, "text")?, n.get("options")?)
+    if !list.is_array() { return .None }
+    let options: Vec<Pick> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        if text_in(each, "value") is .Some(value) { if text_in(each, "title") is .Some(title) { options.push(Pick { value: move value, title: move title, description: text_in(each, "description"), preview: text_in(each, "preview") }) } }
+    }
+    .Some(Question { id: move id, header: text_in(n, "header"), text: move text, takes_many: is_true(n, "multiSelect"), is_required: is_true(n, "required"), secret: if n.get("secret") is .Some(v) { v.as_bool() } else { .None }, options: move options, own: if n.get("own") is .Some(own) { own_of(own) } else { .None } })
+}
+
+priv fn own_of(n: std.json.DocNode) -> Option<Own> {
+    let (name, field) = (text_in(n, "mode")?, text_in(n, "field")?)
+    for how in [With.Beside, With.Instead, With.Value] { if how.name() == name { return .Some(Own { field: move field, how, value: text_in(n, "value"), placeholder: text_in(n, "placeholder") }) } }
+    .None
+}
+
+/// As they go under `_meta` and into a record.
+pub fn Questions.json(q: Questions) -> str {
+    let all = q.all.map { each => question_json(each) }
+    "{\"agent\":\"${q.asker.name()}\",\"questions\":[${std.text.join(all, ",")}]${if q.expires_in is .Some(ms) { ",\"expiresInMs\":${ms.shown()}" } else { "" }}}"
+}
+
+priv fn question_json(q: Question) -> str {
+    let options = q.options.map { each => "{\"value\":${chord.json.encoded(each.value)},\"title\":${chord.json.encoded(each.title)}${member("description", each.description)}${member("preview", each.preview)}}" }
+    let secret = if q.secret is .Some(is_secret) { ",\"secret\":$is_secret" } else { "" }
+    let own = if q.own is .Some(own) { ",\"own\":{\"field\":${chord.json.encoded(own.field)},\"mode\":\"${own.how.name()}\"${member("value", own.value)}${member("placeholder", own.placeholder)}}" } else { "" }
+    "{\"id\":${chord.json.encoded(q.id)}${member("header", q.header)},\"text\":${chord.json.encoded(q.text)},\"multiSelect\":${q.takes_many},\"required\":${q.is_required}$secret,\"options\":[${std.text.join(options, ",")}]$own}"
+}
+
+priv fn member(key: str, value: Option<str>) -> str { if value is .Some(words) { ",\"$key\":${chord.json.encoded(words)}" } else { "" } }
+
+/// What the person gave one question: the options picked, by value; the text typed where there are none; their own words; and where
+/// those stand for an option, whether their row is the one chosen.
+@derive(Eq, Show)
+pub struct Answer { pub picks: Vec<str> = [], pub text: str = "", pub own: str = "", pub is_own_chosen: bool = false }
+
+/// What a field of a form is given.
+@derive(Eq, Show)
+pub enum Value { Text { text: str }, Texts { all: Vec<str> }, Number { n: chord.json.Number }, Flag { is_on: bool } }
+
+/// What an accepted form sends, each field once.
+@derive(Eq, Show)
+pub struct Content { pub fields: Vec<(str, Value)> = [] }
+
+pub fn Content.put(mut c: Content, field: str, move value: Value) {
+    for i in 0..c.fields.len() {
+        if c.fields[i].0 == field {
+            c.fields[i].1 = move value
+            return
+        }
+    }
+    c.fields.push((field.clone(), move value))
+}
+
+/// What a record or an answer holds; a value that no field gives is left out.
+pub fn Content.of(n: std.json.DocNode) -> Content {
+    let out = Content {}
+    if !n.is_object() { return out }
+    let members = chord.json.Members.of(n)
+    for i in 0..members.keys.len() { if value_of(members.value(i)) is .Some(value) { out.fields.push((members.keys[i].clone(), move value)) } }
+    out
+}
+
+pub fn Content.json(c: Content) -> str {
+    let all = c.fields.map { each => "${chord.json.encoded(each.0)}:${each.1.json()}" }
+    "{${std.text.join(all, ",")}}"
+}
+
+pub fn Value.json(v: Value) -> str {
+    match v {
+        .Text { text } => chord.json.encoded(text),
+        .Texts { all } => "[${std.text.join(all.map { each => chord.json.encoded(each) }, ",")}]",
+        .Number { n } => n.shown(),
+        .Flag { is_on } => if is_on { "true" } else { "false" },
+    }
+}
+
+/// What goes back for the answers, each by its question's id. A question without an answer sends nothing.
+pub fn Questions.content(q: Questions, answers: Map<str, Answer>) -> Content {
+    let out = Content {}
+    for each in q.all { if answers.get_view(each.id) is .Some(answer) { each.fill(answer, mut out) } }
+    out
+}
+
+fn Question.fill(q: Question, answer: Answer, mut out: Content) {
+    let typed = chord.json.trimmed(answer.own)
+    let picks = answer.picks.clone()
+    let sent: Option<str> = .None
+    if q.own is .Some(own) {
+        if !typed.is_empty() && (own.how == .Beside || answer.is_own_chosen) {
+            sent = .Some(own.field.clone())
+            if own.how == .Instead { picks = [] }
+            if own.how == .Value { if own.value is .Some(value) { picks.push(value.clone()) } }
+        }
+    }
+    if q.options.is_empty() {
+        let text = chord.json.trimmed(answer.text)
+        if !text.is_empty() { out.put(q.id, .Text { text }) }
+    } else if !picks.is_empty() { out.put(q.id, if q.takes_many { .Texts { all: picks.clone() } } else { .Text { text: picks[picks.len() - 1].clone() } }) }
+    if sent is .Some(field) { out.put(field, .Text { text: typed }) }
+}
+
+/// The fields whose values must not reach a file: a secret question's own, and the one of the person's own words beside it.
+pub fn Questions.hidden(q: Questions) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in q.all {
+        if !each.is_secret() { continue }
+        out.push(each.id.clone())
+        if each.own is .Some(own) { out.push(own.field.clone()) }
+    }
+    out
+}
+
+/// Without what was given for a secret question.
+pub fn Content.without(c: Content, hidden: Vec<str>) -> Content {
+    let out = Content {}
+    for each in c.fields { if !hidden.contains(each.0) { out.fields.push(each.clone()) } }
+    out
+}
+
+/// A question's name: its header, or its number.
+pub fn Questions.header(q: Questions, at: u64) -> str { q.all[at].header.clone() ?? "Question ${at + 1}" }
+
+/// What an accepted box sent, a row for each question: its name and the titles of what was picked with the person's own words, those after
+/// ` · ` where they went beside a pick.
+pub fn Questions.answered(q: Questions, content: Content) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..q.all.len() { out.push((q.header(i), q.all[i].answered(content))) }
+    out
+}
+
+priv fn Question.answered(q: Question, content: Content) -> str {
+    if q.is_secret() { return "(hidden)" }
+    let parts: Vec<str> = []
+    for value in sent_in(content, q.id) {
+        if q.own is .Some(own) { if own.value is .Some(its) { if its == value { continue } } }
+        parts.push(title_of(q.options, value))
+    }
+    let beside = ""
+    if q.own is .Some(own) {
+        for (name, value) in content.fields {
+            if name != own.field { continue }
+            if value is .Text { text } { if own.how == .Beside { beside = text.clone() } else if !text.is_empty() { parts.push(text.clone()) } }
+        }
+    }
+    let out = std.text.join(parts, ", ")
+    if !out.is_empty() && !beside.is_empty() { out.push(" · ") }
+    out.push(beside)
+    if out.is_empty() { "skipped" } else { out }
+}
+
+/// What a field was given, as texts.
+priv fn sent_in(content: Content, field: str) -> Vec<str> {
+    for (name, value) in content.fields {
+        if name != field { continue }
+        return match value {
+            .Text { text } => [text.clone()],
+            .Texts { all } => all.clone(),
+            .Number { n } => [short(n)],
+            .Flag { is_on } => ["$is_on"],
+        }
+    }
+    []
+}
+
+fn text_in(n: std.json.DocNode, key: str) -> Option<str> { n.get(key)?.as_str() }
+
+/// A text that holds something.
+fn words_in(n: std.json.DocNode, key: str) -> Option<str> {
+    let words = text_in(n, key)?
+    if words.is_empty() { .None } else { .Some(move words) }
+}
+
+fn number_in(n: std.json.DocNode, key: str) -> Option<chord.json.Number> { chord.json.number_of(n.get(key)?) }
+
+fn is_true(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.as_bool() ?? false } else { false } }

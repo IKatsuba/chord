@@ -1,0 +1,59 @@
+namespace chord.app
+
+priv fn reopen_team(lines: Vec<str>) -> App fails { chord.record.OtherVersion } {
+    let r = chord.record.Reading.new()
+    for line in lines { r.line(line)? }
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [5; 32])
+    let s = spec("agent")
+    s.resume = .Some(chord.session.Resume { id: "s", record: .Some("/r/s.jsonl") })
+    let _ = a.open(move s, AT)
+    a.heard(.Recalled { session: 1, past: r.done() }, AT)
+    a.heard(.Lines { proc: 1, lines: [
+        OVER_HTTP.replace("\"fork\":{}", "\"resume\":{}"),
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}",
+    ] }, AT)
+    a
+}
+
+priv const REOPEN_HEAD: str = r#"{"type":"session","version":1,"sessionId":"s","agent":"fake","cwd":"/w","at":1FIELDS}"#
+
+test "reopening a lead or a member alone keeps the team part in history and makes the new caller main" {
+    for lead in [true, false] {
+        let fields = if lead { ",\"parent\":\"p\",\"id\":\"r\",\"name\":\"docs 2\",\"team\":\"docs\"" } else { ",\"parent\":\"l\",\"id\":\"m\",\"name\":\"tester\"" }
+        let role = if lead { "role=\"lead\"" } else { "role=\"member\" member=\"tester\"" }
+        let from = if lead { "main" } else { "docs 2" }
+        let text = chord.json.encoded("<team name=\"docs\" $role>\nWork.\n</team>\n<message from=\"$from\">\nFirst\n</message>")
+        let lines: Vec<str> = [REOPEN_HEAD.replace("FIELDS", fields), "{\"type\":\"prompt\",\"turnId\":\"t\",\"at\":2,\"prompt\":$text,\"images\":0,\"from\":{\"name\":\"$from\"}}"]
+        if lead { lines.push(r#"{"type":"served","turnId":"t","call":{"tool":"open_agent","input":{},"answer":{"id":"m","name":"tester","agent":"fake"}}}"#) }
+        let a = reopen_team(lines)?
+        assert a.sessions.len() == 1 && a.teams.is_empty()
+        assert a.callers.out.any { e => e is .Admit { role: .Main, .. } }
+        let entries = a.sessions[0].transcript.entries
+        assert entries.any { e => e.body is .TeamPart { part } && part.text == "Work." && part.member.is_none() == lead }
+        assert entries.any { e => e.body is .User { prompt } && prompt.text == "First" }
+        if lead {
+            assert entries.any { e => e.body is .LeftOpen { agents } && agents == [chord.transcript.Left { name: "tester", agent: "fake" }] }
+            assert a.calls(1, .CloseAgent { to: "tester" }) == "1 {\"error\":\"tester was closed when this session was left; open_agent starts another\"}"
+        }
+        a.goes(MAIN, "Second")
+        assert a.prompts_out() == ["1 Second"]
+    }
+}
+
+test "all three tools refuse a run left open and a new run may take its name again" {
+    let a = reopen_team([
+        REOPEN_HEAD.replace("FIELDS", ""),
+        r#"{"type":"prompt","turnId":"t","at":2,"prompt":"Start","images":0}"#,
+        r#"{"type":"served","turnId":"t","call":{"tool":"run_team","input":{},"answer":{"id":"r","name":"docs","agent":"codex","team":"docs"}}}"#,
+    ])?
+    let calls: Vec<chord.serving.Call> = [.SendMessage { to: .Some("docs"), text: "go" }, .CloseAgent { to: "docs" }, .ClearAgent { to: "docs" }]
+    for i in 0..calls.len() {
+        let ask = i + 1
+        assert a.calls(ask, calls[i]) == "$ask {\"error\":\"docs was closed when this session was left; run_team starts the team again\"}"
+    }
+    assert a.asks_run(4, "docs", [found("docs", team_of(["tester"]))]).contains("\"name\":\"docs\"")
+    assert a.key_named("docs") != 0 && a.teams.len() == 1
+}

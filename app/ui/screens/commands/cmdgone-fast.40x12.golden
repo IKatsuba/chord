@@ -1,0 +1,25 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › /effort low
+ ⏺ Could not set Effort to Low: The
+   agent exited.
+
+ › /fast
+ ⏺ Could not set Fast mode to On: The
+   agent exited.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Opus 5.6 · high
+--- styles
+0:1-2 - - dim
+1:1-35 #ff6b80
+2:3-16 #ff6b80
+4:1-2 - - dim
+5:1-37 #ff6b80
+6:3-16 #ff6b80
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

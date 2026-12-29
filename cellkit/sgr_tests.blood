@@ -1,0 +1,43 @@
+namespace cellkit
+
+priv fn spans(s: Styled) -> Vec<(str, tui.Style)> {
+    let out: Vec<(str, tui.Style)> = []
+    let from: u64 = 0
+    for sp in s.spans {
+        out.push((s.text[from..sp.end].clone(), sp.style))
+        from = sp.end
+    }
+    out
+}
+
+test "SGR turns into styles, and every other sequence goes" {
+    let red = tui.Style { bold: true, foreground: tui.Color.ansi(1) }
+    assert spans(Styled.ansi("a\u{1B}[1;31mb\u{1B}[0mc")) == [("a", tui.Style {}), ("b", red), ("c", tui.Style {})]
+    assert spans(Styled.ansi("\u{1B}[Ka\u{1B}]0;title\u{7}b\u{1B}[38:5:1mc")) == [("abc", tui.Style {})]
+}
+
+test "the style a text is drawn in stays under its own" {
+    let dim = tui.Style { dim: true, foreground: tui.Color.ansi(4) }
+    let red = tui.Style { dim: true, foreground: tui.Color.ansi(1) }
+    assert spans(Styled.ansi("a\u{1B}[31mb\u{1B}[22;39mc", dim)) == [("a", dim), ("b", red), ("c", dim)]
+}
+
+test "a style goes on over a line feed, and ends with what is pushed" {
+    let red = tui.Style { foreground: tui.Color.ansi(1) }
+    let s = Styled.ansi("\u{1B}[31ma\nb")
+    s.push_ansi("c")
+    assert spans(s) == [("a\nb", red), ("c", tui.Style {})]
+}
+
+test "a tab after the indent goes to the next stop, one in it takes the whole tab" {
+    let flow = Flow { wrap: .Ansi, tab: 8, stops: true }
+    for (text, wide) in [("ab\tc", 9u64), ("\tab\tc", 17), ("  ab\tc", 11), ("  \u{7F}ab\tc", 11), ("ab\nabc\td", 9)] {
+        let r = Rows {}
+        r.text(Styled.of(text), 40, Styled {}, Styled {}, flow)
+        assert r.cells(r.len() - 1) == wide
+    }
+    flow.tab = 0
+    let r = Rows {}
+    r.text(Styled.of("\ta\tb"), 40, Styled {}, Styled {}, flow)
+    assert r.cells(0) == 2
+}

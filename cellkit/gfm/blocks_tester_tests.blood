@@ -1,0 +1,43 @@
+namespace cellkit.gfm
+
+test "a short table row draws and copies like a padded one without storing its missing cells" {
+    let count: u64 = 1024
+    let header = ""
+    let aligns = ""
+    let tail = ""
+    for _ in 0..count {
+        header.push("h|")
+        aligns.push("-:|")
+        tail.push("|")
+    }
+    let short = parse("$header\n$aligns\nx\n漢\ne\u{301}")
+    let full = parse("$header\n$aligns\nx$tail\n漢$tail\ne\u{301}$tail")
+    let cells: u64 = 0
+    for node in short.nodes { if node.kind is .Cell(_) { cells += 1 } }
+    assert cells == count + 3 && full.nodes.len() > short.nodes.len() + count
+    for width in [0u64, 1, 2, 4, 7, 20, 80, 120] {
+        let a = cellkit.Rows {}
+        let b = cellkit.Rows {}
+        let _ = a.blocks(short, cellkit.Look {}, width)
+        let _ = b.blocks(full, cellkit.Look {}, width)
+        assert a.len() == 7 && b.len() == 7 && a.copy == b.copy
+        let actual = terminal.new_grid(width, 7)
+        let expected = terminal.new_grid(width, 7)
+        for y in 0u64..7 {
+            a.paint(mut actual, y, 0, y, width)
+            b.paint(mut expected, y, 0, y, width)
+        }
+        assert cellkit.golden(actual) == cellkit.golden(expected)
+    }
+}
+
+test "an unfinished title on the address line lets a later definition win, on the next line it does not" {
+    for (separator, address) in [(" ", "fallback"), ("\n   ", "one")] {
+        let d = parse("[a] ![x][a]\n\n[a]: <one>${separator}\"open\n\n[a]: fallback")
+        let link = d.nodes[1]
+        let image = d.nodes[4]
+        assert link.kind == .Link && image.kind == .Image
+        assert d.text[link.from.to_u64()..link.to.to_u64()] == address
+        assert image.from == link.from && image.to == link.to
+    }
+}

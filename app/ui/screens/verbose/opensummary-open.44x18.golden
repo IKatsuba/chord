@@ -1,0 +1,39 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+      What was said before.
+
+      ┌─ sh ─[copy]─[run]─┐
+      │ ls                │
+      └───────────────────┘
+
+      │ quoted
+   ⎿  Conversation compacted
+   ⎿  Conversation compacted
+   ⎿  Compaction failed
+      Half of it
+
+ ✻ Compacting conversation…
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+--- styles
+0:15-19 - - bold
+2:6-13 p244
+2:19-20 p244
+2:25-27 p244
+3:6-7 p244
+3:26-27 p244
+4:6-27 p244
+6:6-7 - - dim
+6:8-14 - - dim+italic
+7:3-28 - - dim
+8:3-28 - - dim
+9:3-4 - - dim
+9:6-23 #ff6b80
+12:1-27 #47e7a5
+14:0-44 p244
+15:0-1 p244
+15:43-44 p244
+16:0-44 p244
+17:2-42 - - dim

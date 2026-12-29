@@ -1,0 +1,73 @@
+/// Lines out of texts whose own shape is to be seen in them: the indent they begin with, or the parts they are made of.
+namespace cellkit.width
+
+/// The start of `s` that fits in `width` cells before the `…` that stands for the rest; all of it where that fits. Escape sequences are left out
+/// of what is cut.
+pub fn cut_end(s: str, width: u64) -> str {
+    if cells(s) <= width { return s.clone() }
+    if width == 0 { return "" }
+    let text = cells.stripped(s)
+    let (at, used): (u64, u64) = (0, 1)
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        let wide = cells.of(text[at..end])
+        if used + wide > width { break }
+        used += wide
+        at = end
+    }
+    "${text[..at]}…"
+}
+
+/// As `wrapped`, with the indent of the first line kept, as much of it as leaves a cell beside it. A tab in it takes eight cells.
+pub fn wrapped_indented(s: str, columns: u64) -> Vec<str> requires columns > 0 {
+    let text = cells.stripped(s)
+    let indent: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        let c = std.text.decode_char(text, at).c
+        if c == '\n' || c == '\r' && end - at == 2 { break }
+        if c == '\t' { for _ in 0..8 { indent.push(" ") } } else if c >= 0x20 {
+            if !is_blank_text(text[at..end]) { break }
+            indent.push(text[at..end].clone())
+        }
+        at = end
+    }
+    let taken: u64 = 0
+    for each in indent { taken += cells.of(each) }
+    while taken + 1 > columns { if indent.try_pop() is .Some(last) { taken -= cells.of(last) } else { break } }
+    let from: u64 = 0
+    while from < text.len() {
+        let c = std.text.decode_char(text, from)
+        if !is_js_space(c.c) { break }
+        from += c.len
+    }
+    let out = wrapped(text[from..], std.num.max(columns - taken, 1))
+    out[0] = "${std.text.join(indent, "")}${out[0]}"
+    out
+}
+
+priv fn is_blank_text(s: str) -> bool {
+    for c in s.chars() { if !is_js_space(c) { return false } }
+    true
+}
+
+/// `s` in lines of at most `columns` cells, broken after a ` · ` that parts it: the `·` ends its line, or begins the next where it has no room. A
+/// part wider than a line breaks as in `wrapped`.
+pub fn wrapped_parts(s: str, columns: u64) -> Vec<str> requires columns > 0 {
+    let out: Vec<str> = []
+    for part in s.split(" · ") {
+        let .Some(last) = out.try_pop() else {
+            for line in wrapped(part, columns) { out.push(line.clone()) }
+            continue
+        }
+        if cells("$last · $part") <= columns {
+            out.push("$last · $part")
+            continue
+        }
+        let ends = cells("$last ·") <= columns
+        out.push(if ends { "$last ·" } else { last })
+        for line in wrapped(if ends { part } else { "· $part" }, columns) { out.push(line.clone()) }
+    }
+    out
+}

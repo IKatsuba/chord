@@ -1,0 +1,94 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ › text:code tool:output tool:diff
+
+ ⏺ one
+
+   ┌─ ts ─[copy]─┐
+   │ first();    │
+   └─────────────┘
+
+   two
+
+   ┌─ sh ─[copy]─[run]─┐
+   │ $ go              │
+   │   go x            │
+   └───────────────────┘
+
+   ┌─[copy]─┐
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                                                                │
+│ NO_COLOR is set, so chord draws no colour.                                                                           │
+│                                                                                                                      │
+│   1. Auto (dark: the terminal did not say) ✔                                                                         │
+│   2. Dark                                                                                                            │
+│ ❯ 3. Light                                                                                                           │
+│   4. Dark, colour-blind friendly                                                                                     │
+│   5. Light, colour-blind friendly                                                                                    │
+│   6. Dark, the terminal's 16 colours                                                                                 │
+│   7. Light, the terminal's 16 colours                                                                                │
+│                                                                                                                      │
+│  1   function greet(name) {                                                                                          │
+│  2 -   return "hello " + name;                                                                                       │
+│  2 +   return `hello, ${name}`;                                                                                      │
+│                                                                                                                      │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                                                               Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+5:3-10 - - dim
+5:16-18 - - dim
+6:3-4 - - dim
+6:17-18 - - dim
+7:3-18 - - dim
+11:3-10 - - dim
+11:16-17 - - dim
+11:22-24 - - dim
+12:3-4 - - dim
+12:23-24 - - dim
+13:3-4 - - dim
+13:23-24 - - dim
+14:3-24 - - dim
+16:3-5 - - dim
+16:11-13 - - dim
+17:0-120 - - dim
+18:0-1 - - dim
+18:2-7 - - bold
+18:119-120 - - dim
+19:0-120 - - dim
+20:0-120 - - dim
+21:0-1 - - dim
+21:119-120 - - dim
+22:0-1 - - dim
+22:119-120 - - dim
+23:0-1 - - dim
+23:2-12 - - bold
+23:119-120 - - dim
+24:0-1 - - dim
+24:119-120 - - dim
+25:0-1 - - dim
+25:119-120 - - dim
+26:0-1 - - dim
+26:119-120 - - dim
+27:0-1 - - dim
+27:119-120 - - dim
+28:0-120 - - dim
+29:0-4 - - dim
+29:119-120 - - dim
+30:0-4 - - dim
+30:119-120 - - dim
+31:0-4 - - dim
+31:119-120 - - dim
+32:0-120 - - dim
+33:0-120 - - dim
+34:0-120 - - dim
+36:0-120 - - dim
+37:0-1 - - dim
+37:119-120 - - dim
+38:0-120 - - dim
+39:2-118 - - dim

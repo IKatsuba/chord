@@ -1,0 +1,19 @@
+/// The files of a folder, as the list after `@` has them.
+namespace chord.files
+
+/// Sorts paths: the ones less deep first, then as names are.
+pub fn sort(move paths: Vec<str>) -> Vec<str> {
+    let keyed: Vec<Keyed> = []
+    for path in paths {
+        let depth: u64 = 0
+        for b in std.bytes.of_str(path) { if b == '/' { depth += 1 } }
+        keyed.push(Keyed { depth, small: std.text.lower(path), path: path.clone() })
+    }
+    keyed.sort_by({ a, b => if a.depth != b.depth { a.depth.cmp(b.depth) } else {
+        let folded = chord.commands.by_units(a.small, b.small)
+        if folded is .Equal { chord.commands.by_units(a.path, b.path) } else { folded }
+    } })
+    [each.path.clone() for each in keyed]
+}
+
+priv struct Keyed { depth: u64, small: str, path: str }

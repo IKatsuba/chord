@@ -1,0 +1,151 @@
+case 1
+ past true partial false
+ title "fresh"
+ pending "queued"
+ learnt session_info_update session_info_update
+ prompt ["history-t","go",1,null]
+ answered ["history-t","end_turn","completed"]
+  0 {"turnId":"history-t","kind":"user","text":"go"}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 2
+ past true partial false
+ title null
+ pending "queued"
+ learnt session_info_update
+ prompt ["history-t","go",1,null]
+ answered ["history-t","end_turn","completed"]
+  0 {"turnId":"history-t","kind":"user","text":"go"}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 3
+ past true partial false
+ title null
+ pending null
+ learnt tool_call
+ prompt ["history-t","go",1,null]
+ update ["history-t",{"sessionUpdate":"tool_call","toolCallId":"guardian_assessment:t","title":"Review","rawInput":{"review":{"status":"approved"}},"_meta":{"chord/filled":["chord/guardian"],"chord/guardian":"approved"}},null,null,false,false]
+ answered ["history-t","end_turn","completed"]
+  0 {"turnId":"history-t","kind":"user","text":"go"}
+  1 {"turnId":"history-t","kind":"tool","call":{"id":"guardian_assessment:t","title":"Review","rawInput":{"review":{"status":"approved"}},"guardian":"approved"}}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 4
+ past false partial true
+ title null
+ pending null
+ prompt ["history-1","go[audio]file:///example [Image #1]",17,null]
+ answered ["history-1","end_turn","completed"]
+ prompt ["history-2","next",17,null]
+ answered ["history-2","end_turn","completed"]
+  0 {"turnId":"history-1","kind":"user","text":"go[audio]file:///example [Image #1]"}
+  1 {"turnId":"history-2","kind":"user","text":"next"}
+  turn idle
+  plan []
+  usage none
+  mode none
+ line {"type":"prompt","turnId":"history-1","at":17,"prompt":"go[audio]file:///example [Image #1]","images":0}
+ line {"type":"result","turnId":"history-1","result":{"status":"completed","stopReason":"end_turn"}}
+ line {"type":"prompt","turnId":"history-2","at":17,"prompt":"next","images":0}
+ line {"type":"result","turnId":"history-2","result":{"status":"completed","stopReason":"end_turn"}}
+case 5
+ past false partial false
+ title null
+ pending null
+ prompt ["history-1","one",17,null]
+ answered ["history-1","end_turn","completed"]
+ prompt ["history-2","two",17,null]
+ answered ["history-2","end_turn","completed"]
+  0 {"turnId":"history-1","kind":"user","text":"one"}
+  1 {"turnId":"history-2","kind":"user","text":"two"}
+  turn idle
+  plan []
+  usage none
+  mode none
+ line {"type":"prompt","turnId":"history-1","at":17,"prompt":"one","images":0}
+ line {"type":"result","turnId":"history-1","result":{"status":"completed","stopReason":"end_turn"}}
+ line {"type":"prompt","turnId":"history-2","at":17,"prompt":"two","images":0}
+ line {"type":"result","turnId":"history-2","result":{"status":"completed","stopReason":"end_turn"}}
+case 6
+ past true partial false
+ title null
+ pending null
+ learnt 
+ disconnected ["history",null]
+ prompt ["history-turn-1","first",5000,null]
+ cancel ["history-turn-1",5000]
+ answered ["history-turn-1","end_turn","completed"]
+ prompt ["history-turn-2","second",5000,"history-turn-1"]
+ prompt ["history-turn-3","third",5000,null]
+ answered ["history-turn-3","end_turn","completed"]
+  0 {"turnId":"history-turn-1","kind":"user","text":"first"}
+  1 {"turnId":"history-turn-1","kind":"user","text":"second"}
+  2 {"turnId":"history-turn-3","kind":"user","text":"third"}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 7
+ past true partial false
+ title null
+ pending null
+ learnt 
+ disconnected ["history",null]
+ prompt ["history-turn-1","first",5000,null]
+ cancel ["history-turn-1",5000]
+ answered ["history-turn-1","end_turn","completed"]
+ prompt ["history-turn-2","second",5000,null]
+ answered ["history-turn-2","end_turn","completed"]
+ prompt ["history-turn-3","third",7000,null]
+ answered ["history-turn-3","end_turn","completed"]
+  0 {"turnId":"history-turn-1","kind":"user","text":"first"}
+  1 {"turnId":"history-turn-2","kind":"user","text":"second"}
+  2 {"turnId":"history-turn-3","kind":"user","text":"third"}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 8
+ past true partial false
+ title null
+ pending null
+ learnt agent_message_chunk
+ disconnected ["history",null]
+ prompt ["history-turn-1","first",5000,null]
+ answered ["history-turn-1","end_turn","completed"]
+ self_started "history-self-1"
+ update ["history-self-1",{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"tail"}},null,null,false,false]
+ prompt ["history-turn-2","second",6999,null]
+ answered ["history-turn-2","end_turn","completed"]
+  0 {"turnId":"history-turn-1","kind":"user","text":"first"}
+  1 {"turnId":"history-self-1","kind":"assistant","text":"tail"}
+  2 {"turnId":"history-self-1","kind":"self_started","alone":false}
+  3 {"turnId":"history-turn-2","kind":"user","text":"second"}
+  turn idle
+  plan []
+  usage none
+  mode none
+case 9
+ past true partial false
+ title null
+ pending null
+ learnt 
+ disconnected ["history",null]
+ prompt ["history-turn-1","first",5000,null]
+ answered ["history-turn-1","end_turn","completed"]
+ prompt ["history-turn-2","second",5501,"history-turn-1"]
+ prompt ["history-turn-3","third",5501,null]
+ answered ["history-turn-3","end_turn","completed"]
+  0 {"turnId":"history-turn-1","kind":"user","text":"first"}
+  1 {"turnId":"history-turn-1","kind":"user","text":"second"}
+  2 {"turnId":"history-turn-3","kind":"user","text":"third"}
+  turn idle
+  plan []
+  usage none
+  mode none

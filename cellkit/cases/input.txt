@@ -1,0 +1,36 @@
+^!U6a escape enter
+up "\u001bOA\u001b[Mabc" ^U6a
+!U5d U31 U3b U7b tab backspace ^space Ufffd right
+home escape left end
+up ^U6a
+"�" enter
+"" "\n" ^U6a
+"\u001b[201\u001b[200~"
+"" ^!U6a
+U1f469 "💻"
+^U6a enter ^!U6a !enter ^U6a !enter
+enter !U5d U31 U31 U3b U61 U62 ^U67 ^U6a
+down
+pageup end
++delete
+U5d
+!U5e
+f4
+^!U61
+U5b
+!space
+Ue9
+up
+^!U6a
+!Ue9
+!U6f22
+U6f22
+escape U7b
+escape ^U6a
+escape U31
+escape Ue9
+escape up
+^U61
+Ufffd Ufffd Ufffd
+^insert
+escape U5b U41

@@ -1,0 +1,10 @@
+/// The shots of CHD-690: vim mode in the window.
+namespace chord.ui
+
+test "shots: the first half of vim mode, its keys and its mark at every size are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("vim", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the other half of vim mode is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("vim", { _ => true }, 1, 2)?) == "" }
+}

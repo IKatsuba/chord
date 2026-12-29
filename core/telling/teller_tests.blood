@@ -1,0 +1,149 @@
+/// What the terminal is told, case by case; two whole orders are in `core/cases/standing.cases`.
+namespace chord.telling
+
+priv fn window(count: u64 = 1, channel: Channel = .Osc9) -> Teller {
+    let t = Teller { channel }
+    for key in 0..count {
+        t.roster.agents.push(chord.roster.Agent { key, name: "a$key" })
+        let _ = t.hear(key, .Up, 0)
+    }
+    t
+}
+
+/// One word a thing, as they come.
+priv fn told(tells: Vec<Tell>) -> str {
+    let out: Vec<str> = []
+    for each in tells {
+        out.push(match each {
+            .Bell => "bell",
+            .Note { text, is_titled } => if is_titled { "[chord: $text]" } else { "[$text]" },
+            .Record { record } => {
+                let state = match record.state {
+                    .Blocked { by } => match by { .Permission => "permission", .Question => "question", .Auth => "auth" },
+                    .Error => "error",
+                    .Working => "working",
+                    .Done => "done",
+                    .Idle => "idle",
+                }
+                "$state<${record.title}|${record.message}>"
+            },
+            .Session { id } => "session=$id",
+        })
+    }
+    std.text.join(out, " ")
+}
+
+priv fn prompted(turn: str) -> Moment { .Prompted { turn: turn.clone(), is_message: false } }
+priv fn ended(turn: str, has_failed: bool = false) -> Moment { .Ended { turn: turn.clone(), is_cancelled: false, has_failed } }
+priv fn asked(wait: u64, title: str) -> Moment { .Asked { wait, ask: .Permission { title: .Some(title.clone()) } } }
+
+test "a first prompt: working, then under its name, and the session once it is in the record" {
+    let t = Teller { channel: .Osc9, roster: chord.roster.Roster { agents: [chord.roster.Agent { key: 0, name: "a0" }] } }
+    assert told(t.report()) == "session= idle<|>"
+    assert told(t.hear(0, .Up, 1)) == ""
+    assert told(t.hear(0, prompted("t"), 2)) == "working<|>"
+    assert told(t.hear(0, .Sent { id: "s", text: "hello\nthere" }, 2)) == ""
+    assert told(t.report()) == "working<hello there|>"
+    assert told(t.kept()) == "session=s"
+    assert told(t.kept()) == ""
+    assert told(t.hear(0, ended("t"), 9)) == "[a0 is waiting for your input] done<hello there|a0 is waiting for your input>"
+    assert told(t.keyed()) == "idle<hello there|>"
+    assert told(t.hear(0, .Titled { title: .Some("Named") }, 10)) == "idle<Named|>"
+    // Another session takes its place.
+    assert told(t.hear(0, .Left { has_withdrawn: false }, 11)) == "session= idle<|>"
+}
+
+test "one opened again has its title and is told at once" {
+    let t = Teller { channel: .Osc9, roster: chord.roster.Roster { agents: [chord.roster.Agent { key: 0, name: "a0" }] } }
+    assert told(t.hear(0, .Reopened { id: "s", title: .None, first: .Some("first") }, 1)) == "idle<first|> session=s"
+    assert told(t.hear(0, .Up, 1)) == ""
+}
+
+test "no news of a turn that was stopped, or that a queued prompt follows, or before the agent is up" {
+    let t = window()
+    let _ = t.hear(0, prompted("t"), 1)
+    let _ = t.hear(0, .Queued { turn: "u", is_message: false }, 2)
+    assert told(t.hear(0, ended("t"), 3)) == "idle<|>"
+    assert told(t.hear(0, prompted("u"), 3)) == "working<|>"
+    let _ = t.hear(0, .Cancelled { turn: "u" }, 4)
+    assert told(t.hear(0, ended("u"), 5)) == "idle<|>"
+    let early = Teller { channel: .Osc9, roster: chord.roster.Roster { agents: [chord.roster.Agent { key: 0, name: "a0" }] } }
+    assert told(early.hear(0, asked(1, "ls"), 1)) == "session= idle<|>"
+}
+
+test "a second request while one is open is the same wait, and its box says what is told" {
+    let t = window()
+    let _ = t.hear(0, prompted("t"), 1)
+    assert told(t.hear(0, asked(1, "ls"), 2)) == "[a0 needs your permission: ls] permission<|a0 needs your permission: ls>"
+    assert told(t.hear(0, asked(2, "rm"), 3)) == ""
+    assert told(t.hear(0, .Settled { wait: 1 }, 4)) == "permission<|a0 needs your permission: rm>"
+    assert told(t.hear(0, .Settled { wait: 2 }, 5)) == "working<|>"
+}
+
+test "a failed start, a failed turn and a death are errors, and a key takes back all but the death" {
+    let t = window()
+    assert told(t.hear(0, .Failed, 1)) == "error<|a0 failed to start>"
+    assert told(t.keyed()) == "idle<|>"
+    let _ = t.hear(0, prompted("t"), 2)
+    assert told(t.hear(0, ended("t", true), 3)) == "[a0 is waiting for your input] error<|a0's turn failed>"
+    assert told(t.keyed()) == "idle<|>"
+    assert told(t.hear(0, .Gone, 4)) == "error<|a0 exited>"
+    assert told(t.keyed()) == ""
+    assert told(t.hear(0, .Up, 5)) == "idle<|>"
+}
+
+test "of several agents the gravest is told, and of equals the one that is so the longest" {
+    let t = window(3)
+    let _ = t.hear(1, prompted("t"), 5)
+    let _ = t.hear(2, prompted("u"), 4)
+    // The later key asked first.
+    assert told(t.hear(2, asked(1, "ls"), 6)) == "[a2 needs your permission: ls] permission<|a2 needs your permission: ls>"
+    assert told(t.hear(1, asked(1, "rm"), 7)) == "[a1 needs your permission: rm]"
+    assert told(t.hear(2, .Settled { wait: 1 }, 8)) == "permission<|a1 needs your permission: rm>"
+    assert told(t.hear(1, .Settled { wait: 1 }, 9)) == "working<|>"
+    let _ = t.hear(1, ended("t"), 10)
+    assert told(t.hear(2, ended("u", true), 11)) == "[a2 is waiting for your input] error<|a2's turn failed>"
+    // A key is seen only by the one that is shown.
+    assert told(t.keyed()) == ""
+}
+
+test "while the terminal is lent only notifications are told, and the rest when it is back" {
+    let t = window()
+    let _ = t.hear(0, prompted("t"), 1)
+    let _ = t.hear(0, .Sent { id: "s", text: "hello" }, 1)
+    let _ = t.report()
+    t.lend()
+    assert told(t.kept()) == ""
+    assert told(t.hear(0, ended("t"), 2)) == "[a0 is waiting for your input]"
+    assert told(t.back()) == "session=s done<hello|a0 is waiting for your input>"
+    assert told(t.back()) == ""
+    t.leave()
+    assert told(t.hear(0, .Gone, 3)) == ""
+}
+
+test "each channel has its own notification" {
+    for (channel, wants) in [(Channel.Bell, "bell done"), (Channel.Osc9, "[a0 is"), (Channel.Osc777, "[chord: a0 is"), (Channel.Off, "done")] {
+        let t = window(1, channel)
+        let _ = t.hear(0, prompted("t"), 1)
+        assert told(t.hear(0, ended("t"), 2)).starts_with(wants)
+    }
+}
+
+test "the channel is the settings', else the terminal's, and in tmux a bell" {
+    assert channel(.Some("osc777"), "", "", true) == .Osc777
+    assert channel(.Some("off"), "ghostty", "", false) == .Off
+    assert channel(.Some("auto"), "ghostty", "", true) == .Bell
+    assert channel(.None, "WezTerm", "", false) == .Osc9
+    assert channel(.None, "", "xterm-kitty", false) == .Osc9
+    assert channel(.None, "", "foot-extra", false) == .Osc777
+    assert channel(.None, "Apple_Terminal", "xterm-256color", false) == .Bell
+}
+
+test "a title is cut between whole characters, and a control character is a blank" {
+    let long = ""
+    for _ in 0..100 { long.push("é") }
+    assert record_of([], "a\n\u{1b}b").title == "a  b"
+    assert record_of([], long).title.len() == 192
+    assert record_of([], "x$long").title.len() == 191
+    assert record_of([], " \n ").title == ""
+}

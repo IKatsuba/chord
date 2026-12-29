@@ -1,0 +1,306 @@
+/// Code in colours.
+namespace cellkit
+
+/// The styles of what is told apart in code. Laid over the style that the code has.
+@derive(Copy)
+pub struct Tones {
+    pub keyword: tui.Style = tui.Style {}
+    pub string: tui.Style = tui.Style {}
+    pub number: tui.Style = tui.Style {}
+    pub comment: tui.Style = tui.Style {}
+    /// Names being defined.
+    pub title: tui.Style = tui.Style {}
+    /// Types, and what is built in.
+    pub type_name: tui.Style = tui.Style {}
+    pub name: tui.Style = tui.Style {}
+    /// Annotations and lines for a preprocessor.
+    pub meta: tui.Style = tui.Style {}
+}
+
+/// Which language the first word of a fence's label names. `syntax` has some of the Dart app's 192; the names are the
+/// Dart app's, so one that only `syntax` knows is plain here too.
+pub fn label_language(label: str) -> syntax.Lang {
+    // Dart's `trim` takes U+0085 off both ends; between words it is no blank.
+    let word = ""
+    let held = ""
+    for c in label.chars() {
+        let is_blank = is_space(c)
+        if word.is_empty() && (is_blank || c == 0x85) { continue }
+        if is_blank || c == 0x85 { std.text.push_scalar(mut held, c) } else {
+            word.push(held)
+            held.clear()
+            std.text.push_scalar(mut word, c)
+        }
+    }
+    let end: u64 = 0
+    while end < word.len() {
+        let c = std.text.decode_char(word, end)
+        if is_space(c.c) { break }
+        end += c.len
+    }
+    named(std.text.lower(word[0..end].clone()))
+}
+
+/// Which language the file at `path` is in, by its extension or else by its whole name.
+pub fn path_language(path: str) -> syntax.Lang {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' || path.byte(i) == '\\' { from = i + 1 } }
+    let name = std.text.lower(path[from..path.len()].clone())
+    let dot = name.len()
+    while dot > 0 && name.byte(dot - 1) != '.' { dot -= 1 }
+    let by_end = if dot > 1 { named(name[dot..name.len()]) } else { syntax.Lang.Plain }
+    if by_end == .Plain { named(name) } else { by_end }
+}
+
+priv fn named(name: str) -> syntax.Lang {
+    for (lang, names) in [
+        (syntax.Lang.Shell, " bash sh shell console shellsession "),
+        (.C, " c h cpp cc c++ h++ hpp hh hxx cxx objectivec mm objc obj-c obj-c++ objective-c++ "),
+        (.Python, " python py gyp ipython "),
+        (.Rust, " rust rs "),
+        (.WebScript, " javascript js jsx mjs cjs typescript ts tsx mts cts "),
+        (.Json, " json "),
+        (.Sql, " sql "),
+        (.Diff, " diff patch "),
+    ] {
+        if is_one(name, names) { return lang }
+    }
+    .Plain
+}
+
+/// Whether `word` is one of `words`, which have a space around each.
+priv fn is_one(word: str, words: str) -> bool { !word.is_empty() && !word.contains(" ") && words.contains(" $word ") }
+
+/// `text` with its lines in the colours of `lang`, on `base`.
+pub fn highlighted(text: str, lang: syntax.Lang, base: tui.Style, tones: Tones) -> Styled {
+    if lang == .Plain { return Styled.of(text, base) }
+    if lang == .Json { return json(text, base, tones) }
+    let out = Styled {}
+    let lexer = syntax.start("")
+    lexer.language = lang
+    let spans: Vec<syntax.Span> = []
+    let is_first = true
+    for line in text.split("\n") {
+        if !is_first { out.push("\n", base) }
+        is_first = false
+        if lang == .Diff {
+            let to = hunk_end(line)
+            let is_head = to == 0 && ["diff --git", "index", "Index: ", "---", "+++", "*** ", "==="].any { x => line.starts_with(x) }
+            out.push(line[0..to].clone(), merged(base, tones.meta))
+            out.push(line[to..line.len()].clone(), if is_head { merged(base, tones.comment) } else { base })
+            continue
+        }
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        let before = ""
+        let head: u64 = 0
+        while head < line.len() && (line.byte(head) == ' ' || line.byte(head) == '\t') { head += 1 }
+        let marks: Vec<str> = match lang { .C => ["#"], .Python => ["@"], .Rust => ["#[", "#!["], _ => [] }
+        let is_marked = marks.any { x => line[head..line.len()].starts_with(x) }
+        for x in spans {
+            let piece = line[x.start..x.end].clone()
+            // A keyword to `syntax`; like the shell's other commands it is plain, unless it is being defined.
+            let tone = if lang == .Shell && x.tone == .Keyword && piece == "echo" { if is_called(line, x.end) { syntax.Tone.Function } else { syntax.Tone.Plain } } else { x.tone }
+            let style = if lang == .WebScript && x.tone == .Variable && is_key(line, x.end, before) { tones.name } else { tone_of(tones, lang, piece, tone, before, is_marked) }
+            out.push(piece, merged(base, style))
+            if x.tone != .Space { before = piece }
+        }
+    }
+    out
+}
+
+/// Whether a parenthesis opens in `line` from `end` on, behind spaces or none: those that `syntax` skips.
+priv fn is_called(line: str, end: u64) -> bool {
+    let at = end
+    while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '\t' || line.byte(at) == '\r' || line.byte(at) == 12) { at += 1 }
+    at < line.len() && line.byte(at) == '('
+}
+
+/// Where the marks end that open `line` of a diff, `@@ -1,2 +3,4 @@`, or 0. With a count left out the Dart app sees none.
+priv fn hunk_end(line: str) -> u64 {
+    if !line.starts_with("@@ ") { return 0 }
+    let at: u64 = 2
+    // A minus, then a plus.
+    for sign in [45u8, 43] {
+        let from = at
+        while at < line.len() && line.byte(at) == ' ' { at += 1 }
+        if at == from || at == line.len() || line.byte(at) != sign { return 0 }
+        at += 1
+        for part in 0u8..2 {
+            if part == 1 {
+                if at == line.len() || line.byte(at) != ',' { return 0 }
+                at += 1
+            }
+            let digits = at
+            while at < line.len() && line.byte(at) >= '0' && line.byte(at) <= '9' { at += 1 }
+            if at == digits { return 0 }
+        }
+    }
+    let from = at
+    while at < line.len() && line.byte(at) == ' ' { at += 1 }
+    if at > from && line[at..line.len()].starts_with("@@") { at + 2 } else { 0 }
+}
+
+/// Whether the word that ends at `end` of `line` is a key: a colon after it, and before it nothing, a brace or a comma.
+priv fn is_key(line: str, end: u64, before: str) -> bool {
+    if !before.is_empty() && !before.ends_with("{") && !before.ends_with(",") { return false }
+    let at = end
+    while at < line.len() && line.byte(at) == ' ' { at += 1 }
+    at < line.len() && line.byte(at) == ':'
+}
+
+/// The Dart app's colour for `piece`, as near as `syntax`'s tone tells it. `before` is the last piece of its line that is not
+/// blank, and `is_marked` whether the line is for the preprocessor or an annotation.
+priv fn tone_of(t: Tones, lang: syntax.Lang, piece: str, tone: syntax.Tone, before: str, is_marked: bool) -> tui.Style {
+    let none = tui.Style {}
+    let is_named = is_one(before, " def class struct enum trait type union ")
+    match tone {
+        .Comment => return t.comment,
+        .Space => return none,
+        _ => {}
+    }
+    match lang {
+        .Shell => if is_one(piece, " exit return shift export unset trap ") { return t.type_name },
+        _ => {}
+    }
+    if is_marked {
+        let is_word = lang == .C && (tone == .Keyword || before.is_empty() || before == "#")
+        return if is_word { t.keyword } else if tone == .StringLit && lang != .Python { t.string } else { t.meta }
+    }
+    if is_one(piece, " true false null undefined NaN Infinity True False None Some Ok Err NULL nullptr ") && lang != .Sql { return t.number }
+    match tone {
+        .Keyword => if lang == .WebScript && is_one(piece, " string number boolean any unknown void never object bigint symbol ") { t.type_name } else if piece == "this" { t.name } else { t.keyword },
+        .StringLit => if lang == .Sql && !piece.starts_with("'") { none } else { t.string },
+        .Number => if lang == .Shell { none } else { t.number },
+        .Function => match lang { .Sql => none, .Python => if is_named { t.title } else { none }, _ => t.title },
+        .Type => match lang {
+            .WebScript => t.title,
+            .Python => if is_named { t.title } else { none },
+            .Rust => if is_named { t.title } else if is_one(piece, " i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 str char bool Box Option Result String Vec ") { t.type_name } else { none },
+            _ => t.type_name,
+        },
+        .Property => if lang == .WebScript { t.name } else { none },
+        .Variable => if lang == .Shell && piece.starts_with("$$") || lang == .Rust && (before == "let" || before == "mut") { t.name } else { none },
+        .Constant => match lang { .WebScript => t.name, .Sql => t.keyword, _ => none },
+        .Info => t.meta,
+        _ => none,
+    }
+}
+
+/// JSON as the Dart app reads it: comments are told apart too, a string goes on over lines until it is closed, and what is
+/// no JSON is plain. `syntax` knows no comments there.
+priv fn json(text: str, base: tui.Style, t: Tones) -> Styled {
+    let out = Styled {}
+    // The plain text not yet put out starts here.
+    let kept: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        let next: u8 = if at + 1 < text.len() { text.byte(at + 1) } else { 0 }
+        let is_after_word = at > 0 && is_word(text.byte(at - 1).to_u32())
+        let (end, tone) = (at, t.string)
+        if c == '"' {
+            end = json_string(text, at)
+            if is_json_key(text, at, end) { tone = t.name }
+        } else if c == '/' && next == '/' {
+            while end < text.len() && text.byte(end) != '\n' && text.byte(end) != '\r' && !is_parting(text, end) { end += 1 }
+            tone = t.comment
+        } else if c == '/' && next == '*' {
+            end = text.find_from("*/", at + 2) catch { NotFound => text.len() }
+            end = std.num.min(end + 2, text.len())
+            tone = t.comment
+        } else if c == '-' || c == '.' || is_digit(c) {
+            end = json_number(text, at, is_after_word)
+            tone = t.number
+        } else if is_word(c.to_u32()) && (!is_after_word || at == kept) {
+            let to = at
+            while to < text.len() && is_word(text.byte(to).to_u32()) { to += 1 }
+            if is_one(text[at..to].clone(), " true false null ") {
+                end = to
+                // Next to a dot or right after a number it is another class there, of the numbers' colour.
+                let is_beside = is_after_word || at > 0 && text.byte(at - 1) == '.' || to < text.len() && text.byte(to) == '.'
+                tone = if is_beside { t.number } else { t.keyword }
+            }
+        }
+        if end == at { at += 1 } else {
+            out.push(text[kept..at].clone(), base)
+            out.push(text[at..end].clone(), merged(base, tone))
+            at = end
+            kept = end
+        }
+    }
+    out.push(text[kept..text.len()].clone(), base)
+    out
+}
+
+/// Whether U+2028 or U+2029 is at byte `at`, which end a line for a Dart regular expression.
+priv fn is_parting(text: str, at: u64) -> bool { at + 2 < text.len() && text.byte(at) == 0xE2 && text.byte(at + 1) == 0x80 && (text.byte(at + 2) == 0xA8 || text.byte(at + 2) == 0xA9) }
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Where the string that starts at `at` ends.
+priv fn json_string(text: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '"' { return i + 1 }
+        i += if c == '\\' { 2 } else { 1 }
+    }
+    text.len()
+}
+
+/// Whether the string at `from..to` is on one line and has a colon after it, on whichever line.
+priv fn is_json_key(text: str, from: u64, to: u64) -> bool {
+    if to == from + 1 || text.byte(to - 1) != '"' { return false }
+    let i = from
+    while i < to {
+        if text.byte(i) == '\n' || text.byte(i) == '\r' { return false }
+        i += 1
+        if text.byte(i - 1) == '\\' {
+            if text.byte(i) == '\n' || text.byte(i) == '\r' || is_parting(text, i) { return false }
+            i += 1
+        }
+    }
+    i = to
+    while i < text.len() {
+        let c = std.text.decode_char(text, i)
+        if !is_space(c.c) { return c.c == ':' }
+        i += c.len
+    }
+    false
+}
+
+/// Where the number that starts at `from` ends; `from` if none does.
+priv fn json_number(text: str, from: u64, is_after_word: bool) -> u64 {
+    let at = if text.byte(from) == '-' { from + 1 } else { from }
+    // Before the digits are gone through: each of them is asked in turn.
+    if at == text.len() || at == from && is_after_word && text.byte(at) != '.' { return from }
+    let digits = past_digits(text, at)
+    if digits == at {
+        if text.byte(at) != '.' { return from }
+        digits = past_digits(text, at + 1)
+        if digits == at + 1 { return from }
+    } else {
+        if text.byte(at) == '0' {
+            let hex = at + 2
+            while hex < text.len() && is_hex(text.byte(hex)) { hex += 1 }
+            if hex > at + 2 && (text.byte(at + 1) == 'x' || text.byte(at + 1) == 'X') { return hex }
+        }
+        if digits < text.len() && text.byte(digits) == '.' { digits = past_digits(text, digits + 1) }
+    }
+    if digits < text.len() && (text.byte(digits) == 'e' || text.byte(digits) == 'E') {
+        let sign = digits + 1
+        if sign < text.len() && (text.byte(sign) == '-' || text.byte(sign) == '+') { sign += 1 }
+        let end = past_digits(text, sign)
+        if end > sign { return end }
+    }
+    digits
+}
+
+priv fn past_digits(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() && is_digit(text.byte(i)) { i += 1 }
+    i
+}
+
+priv fn is_hex(c: u8) -> bool { is_digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }

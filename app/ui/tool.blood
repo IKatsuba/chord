@@ -1,0 +1,129 @@
+/// A tool call as it is drawn: its headline, and below it the review, the output, the terminals and the changes.
+namespace chord.ui
+
+/// Whether the transcript is drawn open, the key that opens it for the hints, "" where none does, and the name the session gave chord's own server.
+/// `is_log`: it stands in a log, of which nothing is selected. `is_low`: the window has few rows.
+struct Detail { is_open: bool = false, key: str = "", server: str = "", tints: Vec<Tint> = [], is_log: bool = false, is_low: bool = false }
+
+fn to_expand(key: str) -> str { if key.is_empty() { "" } else { " ($key to expand)" } }
+
+/// How a line of a tool's own breaks, a tab going on to its stop.
+const LINES: cellkit.Flow = .{ wrap: .Ansi, tab: 8, stops: true }
+/// The same for output, right of which some cells stay free.
+const OUTPUT: cellkit.Flow = .{ wrap: .Ansi, tab: 8, stops: true, inset: FREE }
+/// `  ⎿  ` and the cells that stay free at the right of the output.
+const HUNG: u64 = 5
+const FREE: u64 = 2
+
+/// What the row of the call that started a monitor is found by.
+fn monitor_name(id: str) -> str { "monitor:$id" }
+
+fn tool_rows(call: chord.transcript.ToolCall, stage: Stage, bases: chord.words.Bases, look: Look, width: u64, detail: Detail = .{}, agent: str = "") -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    match chord.words.guardian(call) {
+        .Hidden => return r,
+        .Reviewing => {
+            r.row()
+            r.label(cellkit.Styled.of("Guardian reviewing…", look.dim), width, cellkit.Styled.of("  "), .{}, .{ wrap: .None, cut: .Middle, dots: look.dim })
+            return r
+        },
+        .Block => {},
+    }
+    let is_asked = stage == .Asked || stage == .Reviewed
+    let is_over = stage == .Over
+    let tone = chord.words.tone(call, is_asked)
+    let mark = match tone {
+        .Pending => look.dim,
+        .Running => if is_over { look.dim } else { look.accent },
+        .Done => look.success,
+        .Failed => look.error,
+    }
+    let headline = chord.words.headline(call, detail.server)
+    if headline.is_sent { if chord.words.sent_text(call, detail.server) is .Some(text) { return told_rows(headline, tone, text, chord.words.sent_ending(call, detail.server), look, width, detail.tints) } }
+    r.row()
+    if chord.words.monitor_of(call) is .Some(id) { r.name(monitor_name(id)) }
+    let head = r.mark()
+    // A read of every key says the key that opens it.
+    if call.served is .Some(own) { if !detail.is_open && chord.words.reads_every(own) { headline.note.push(to_expand(detail.key)) } }
+    let line = if headline.is_sent { told_header(headline, look, detail.tints) } else { coloured(headline.text()) }
+    let lead = if headline.is_sent { cellkit.Styled.of("→ ", told_mark(headline, tone, look, detail.tints)) } else { cellkit.Styled.of("⏺ ", mark) }
+    // The Dart app breaks what can be selected in another way than what cannot, which has a cell even where there is none.
+    r.text(line, width, lead, cellkit.Styled.of("  "), if detail.is_log { LINES } else { .{} })
+    if !headline.is_sent && tone == .Running && !is_over { r.beat(head, call.id) }
+    if call.plan is .Some(put) {
+        asked_plan_rows(mut r, put, look, width, agent)
+        return r
+    }
+    let is_first = true
+    if call.review is .Some(review) {
+        hang(mut r, styled("Reviewed: ${review.outcome}", if review.outcome == "failed" { look.error } else { look.warning }), mut is_first, look, width, .{}, true)
+    }
+    // It stands where the lines of another call would.
+    if call.served is .Some(own) { if chord.teams.Proposed.of(own) is .Some(proposed) {
+        proposal_rows(mut r, proposed, look, width, detail.is_open)
+        return r
+    } }
+    if call.served is .Some(own) { if chord.words.setting_rows(own, detail.is_open) is .Some(rows) {
+        let above = r.mark()
+        for each in rows { setting_row(mut r, each, mut is_first, look, width) }
+        // One text for a selection, as it stands there.
+        r.as_drawn(above, HUNG, "\n")
+        return r
+    } }
+    let o = chord.words.output(call, is_asked, is_over, detail.is_open, detail.server)
+    let above = r.mark()
+    // A colour ends with its line.
+    for line in o.lines { hang(mut r, coloured(line, if tone == .Failed { look.error } else { look.dim }), mut is_first, look, width, OUTPUT) }
+    // The Dart app has its rows as one text, broken where the window breaks them.
+    if !o.lines.is_empty() { r.as_drawn(above, HUNG, "\n") }
+    folded(mut r, o.hidden, look, width, detail.key)
+    // As in the Dart app a review stands apart from what is not text.
+    if o.lines.is_empty() { is_first = true }
+    for t in o.terminals {
+        if !t.lines.is_empty() { r.unseen("\n") }
+        let before = r.mark()
+        for i in 0..t.lines.len() {
+            if i > 0 { r.unseen("\n") }
+            hang(mut r, styled(t.lines[i], look.dim), mut is_first, look, width, .{ inset: FREE })
+        }
+        r.join(before)
+        folded(mut r, t.hidden, look, width, detail.key)
+        if !t.note.is_empty() { hang(mut r, styled(t.note, if t.has_failed { look.error } else { look.dim }), mut is_first, look, width, .{}, true) }
+    }
+    for at in o.edits {
+        let .Diff { path, old, new } = call.content[at] else { continue }
+        let changes = cellkit.Changes.of(chord.json.plain(old ?? ""), chord.json.plain(new))
+        r.unseen("\n")
+        hang(mut r, styled("Updated ${chord.words.shown_file(path, bases)} with ${chord.words.counted(changes.count.added, "addition")} and ${chord.words.counted(changes.count.removed, "removal")}", look.dim), mut is_first, look, width)
+        if changes.count.added + changes.count.removed > 0 { r.unseen("\n") }
+        cellkit.diff_rows(mut r, changes, cellkit.path_language(path), width, cellkit.DiffLook { indent: HUNG, inset_right: FREE, ..look.diff })
+    }
+    r
+}
+
+/// Under the headline, the first with `⎿`. `is_label`: no selection takes it.
+fn hang(mut r: cellkit.Rows, text: cellkit.Styled, mut is_first: bool, look: Look, width: u64, flow: cellkit.Flow = .{}, is_label: bool = false) {
+    let blank = cellkit.Styled.of("     ")
+    let lead = if is_first { cellkit.Styled.of("  ⎿  ", look.dim) } else { blank.clone() }
+    if is_label { r.label(text, width, lead, blank, flow) } else { r.text(text, width, lead, blank, flow) }
+    is_first = false
+}
+
+/// Its value goes on under its beginning, cut wherever the row is full.
+priv fn setting_row(mut r: cellkit.Rows, row: chord.words.SettingRow, mut is_first: bool, look: Look, width: u64) {
+    let style = match row.tone {
+        .Value => tui.Style {},
+        .Dim => look.dim,
+        .Warning => look.warning,
+        .Success => look.success,
+    }
+    let lead = if is_first { cellkit.Styled.of("  ⎿  ", look.dim) } else { cellkit.Styled.of("     ") }
+    lead.push(chord.json.plain(row.label), look.dim)
+    r.text(styled(row.text, style), width, lead, cellkit.Styled.of("     ${" ".repeat(row.label.len())}"), .{ wrap: .Cell, inset: FREE })
+    is_first = false
+}
+
+/// How many lines more there are, and the key that shows them.
+fn folded(mut r: cellkit.Rows, n: u64, look: Look, width: u64, key: str) {
+    if n > 0 { r.label(cellkit.Styled.of("… +${chord.words.counted(n, "line")}${to_expand(key)}", look.dim), width, cellkit.Styled.of("     "), .{}, .{ wrap: .None, cut: .Middle, dots: look.dim }) }
+}

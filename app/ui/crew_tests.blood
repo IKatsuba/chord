@@ -1,0 +1,211 @@
+/// The list of agents in the window: where it stands, what it says as the agents work and the time goes on, and that it shares a low window with
+/// what is asked.
+namespace chord.ui
+
+/// The rows under the status line, without the blanks after them.
+fn Hand.listed(h: Hand) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in h.screen().split("\n--- styles")[0].lines() { if !out.is_empty() || line.starts_with("    main ") { out.push(line.trim_end().clone()) } }
+    while !out.is_empty() && out[out.len() - 1].is_empty() { let _ = out.try_pop() }
+    out
+}
+
+/// What stands over the list.
+fn Hand.over_list(h: Hand) -> str {
+    let all = h.screen().split("\n--- styles")[0].clone()
+    all[..all.find("\n    main ") ?? all.len()].clone()
+}
+
+priv const FOUR: [str; 4] = [
+    "    main    fake · Fake Large with a 1M context window  ◦ idle 0s",
+    "    parser  codex · Its Model                           ◦ idle 0s",
+    "    docs    codex · Its Model                           ◦ idle 0s",
+    "    other   codex · Its Model                           ◦ idle 0s",
+]
+
+/// Main in a turn, with three beside it, and nothing typed for long; the time of the list begins anew.
+fn busy_crew(rows: u64) -> Hand fails { chord.app.NotOpened } {
+    let h = crew(["parser", "docs", "other"], 80, rows)?
+    h.reads("go\r")
+    h
+}
+
+/// The agents that are shown, by their names, and how many are not.
+fn Hand.names_listed(h: Hand) -> str {
+    let out: Vec<str> = []
+    for line in h.listed() {
+        let at: u64 = if line.contains("… +") { 1 } else { 0 }
+        out.push(line.trim().split(" ")[at].clone())
+    }
+    std.text.join(out, " ")
+}
+
+fn Hand.resized(mut h: Hand, cols: u64, rows: u64) {
+    h.a.rt.resize(cols.to_u16(), rows.to_u16())
+    h.frame()
+}
+
+priv const TALL: str = r#"{"toolCallId":"tall","title":"Write it all","kind":"edit","rawInput":{"a":"#
+
+/// A permission for something of 40 lines.
+fn Hand.asks_much(mut h: Hand, id: u64) {
+    let text = std.text.join(["line $i" for i in 0..40u64], "\n")
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":$TALL${chord.json.encoded(text)}}},\"options\":$ALL}}"])
+}
+
+test "crew: the list stands under the status line while an agent is open beside main, whole where it fits" {
+    let alone = crew([])?
+    assert alone.listed().is_empty() && alone.w.wake(alone.now()).is_none()
+    for rows in [24u64, 40] {
+        let h = crew(["parser", "docs", "other"], 80, rows)?
+        assert h.listed() == FOUR.to_vec()
+        let lines = h.screen().lines()
+        assert lines[rows - 5].contains("? for shortcuts") && lines[rows - 6].starts_with("╰")
+        // Closed by hand they are out at once, and the list with the last.
+        h.w.app.close_beside(3, h.now())
+        h.w.settle(h.now())
+        h.frame()
+        assert h.names_listed() == "main parser other"
+        for key in [2u64, 4] { h.w.app.close_beside(key, h.now()) }
+        h.w.settle(h.now())
+        h.frame()
+        assert h.listed().is_empty()
+    }
+}
+
+test "crew: each row says what its agent does, and what it did behind the one in front" {
+    let h = crew(["parser", "docs"], 120, 40)?
+    h.reads("go\r")
+    h.ends(2)
+    h.goes_to(2)
+    h.is(2)
+    h.reads("go\r")
+    assert h.listed()[1].ends_with("✻ working 0s")
+    h.goes_to(1)
+    h.pass(65_999)
+    assert h.listed()[1].ends_with("✻ working 1m 5s") && h.listed()[0].ends_with("◦ idle 1m")
+    h.ends(2)
+    assert h.listed()[1].ends_with("◦ idle 0s  ✓ new reply")
+    h.asks_now(9, "Run it")
+    assert h.listed()[1].ends_with("● permission 0s  ✓ new reply")
+    h.goes_to(2)
+    assert h.listed()[1].ends_with("● permission 0s")
+    h.goes_to(1)
+    let _ = h.hears([.Gone { proc: 3, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    assert h.listed()[2].ends_with("✗ exited")
+}
+
+test "crew: the times go on once a second, in all rows at once, and not where nobody has one" {
+    let h = crew(["parser"])?
+    h.reads("go\r")
+    h.ends(2)
+    h.goes_to(2)
+    h.is(2)
+    h.reads("go\r")
+    let from = h.w.counts_from ?? 0
+    h.goes_to(1)
+    h.pass(5_300)
+    h.pass(1000 - (h.ms - from) % 1000 - 1)
+    let was = h.listed()
+    assert h.w.wake(h.now()) == .Some(1)
+    h.pass(1)
+    let next = h.listed()
+    assert was[0] != next[0] && was[1] != next[1]
+    assert h.w.wake(h.now()) == .Some(1000)
+}
+
+test "crew: an agent beside main has one row for a header, which counts from when it was opened" {
+    let h = crew(["parser"])?
+    let twig = h.w.fork_beside(1, "twig", "t", h.now())?
+    h.goes_to(2)
+    assert h.screen().starts_with(" parser · codex · Its Model · opened by main 0s ago") && !h.shows("chord v")
+    h.pass(125_000)
+    assert h.screen().starts_with(" parser · codex · Its Model · opened by main 2m ago")
+    h.goes_to(twig)
+    assert h.screen().starts_with(" twig · fake · forked from main 2m ago")
+    // Its seconds pass with those of the list, whenever it was opened.
+    h.pass(300)
+    let bud = h.w.fork_beside(1, "bud", "b", h.now())?
+    h.goes_to(bud)
+    h.pass(1000 - (h.ms - (h.w.counts_from ?? 0)) % 1000)
+    h.pass(999)
+    let was = h.screen().lines()[0].clone()
+    h.pass(1)
+    assert was.contains("bud") && was != h.screen().lines()[0]
+    h.goes_to(1)
+    assert h.shows("chord v") && !h.shows("opened by")
+    h.goes_to(2)
+    h.resized(30, 24)
+    assert h.screen().lines()[0].contains("...")
+}
+
+test "crew: the list gives its rows before a permission does, and has them again once that is answered" {
+    for rows in [24u64, 40] {
+        let h = busy_crew(rows)?
+        h.asks_much(7)
+        assert h.names_listed() == "main +3" && h.shows("lines below") && h.shows("3. No") && h.shows("to reject")
+        h.pass(VIEW_MS)
+        h.reads("\u{1b}")
+        assert h.names_listed() == "main parser docs other" && !h.shows("lines below")
+    }
+    // One that is short takes nothing of it.
+    let h = busy_crew(24)?
+    h.asks(7, "Run it")
+    assert h.names_listed() == "main parser docs other"
+}
+
+test "crew: a plan's note and the list give way together, each by its height" {
+    for (words, is_folded) in [(0u64, false), (35, false), (58, true)] {
+        let h = busy_crew(24)?
+        h.puts_plan(7, false)
+        h.reads("$DOWN$DOWN${std.text.join(["word" for _ in 0..words], " ")}")
+        assert h.shows("Enter to keep planning with this note")
+        assert h.names_listed() == (if is_folded { "main parser +2" } else { "main parser docs other" })
+    }
+}
+
+test "crew: a form with the keys gives no row, and the list gives them" {
+    let h = busy_crew(20)?
+    h.forms(7)
+    assert h.shows("Accept") && h.shows("Decline") && h.names_listed() == "main parser +2"
+    h.resized(80, 40)
+    assert h.names_listed() == "main parser docs other"
+    // Too low for both, and the list has its least.
+    h.resized(80, 18)
+    assert h.names_listed() == "main +3" && h.shows("asks for input")
+}
+
+test "room: a half of a row goes to what stands above" {
+    assert room_of(60, 41, 10, 2, .Some(Need { least: 1, whole: 10, gives: .WithList })) == Room { list: 9, limit: 9, box: 10 }
+}
+
+test "crew: whatever the window's size and what is asked, the status line stands over the list and nothing is drawn over another" {
+    for rows in 1..60u64 {
+        let h = busy_crew(rows)?
+        if rows % 3 == 1 { h.asks_much(7) } else if rows % 3 == 2 { h.forms(7) }
+        let all = h.listed().len()
+        assert all <= list_limit(rows)
+        let taken = h.w.area.h.to_u64() + h.w.ask.height() + all + (if h.w.has_prompt { 4 } else { 0 }) + 3
+        assert h.w.area.h == 0 || taken == rows
+    }
+}
+
+test "crew: a drag over the list selects nothing of it" {
+    let h = crew(["parser", "docs"])?
+    h.w.copies_on_select = true
+    h.drags("parser", "docs")
+    assert h.copied == ""
+    h.reads("a draft")
+    h.drags("draft", "docs")
+    assert h.copied == "draft"
+}
+
+test "crew: the name of the agent in front stands out, whoever has the keys" {
+    let h = crew(["parser"])?
+    for (key, name) in [(1u64, "main"), (2, "parser"), (1, "main")] {
+        h.goes_to(key)
+        for y in 0..h.a.rt.rows.to_u64() { for (word, is_lit) in [("main", name == "main"), ("parser", name == "parser")] {
+            if h.screen().lines()[y].starts_with("    $word ") { assert terminal.attr_has(terminal.cell_style(h.a.rt.grid, 4, y).attr, terminal.ATTR_BOLD) == is_lit }
+        } }
+    }
+}

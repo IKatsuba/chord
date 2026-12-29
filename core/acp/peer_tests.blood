@@ -1,0 +1,128 @@
+// What a line means and what goes back is in `core/cases/wire.cases`. Here is what a comparison of values does not show.
+namespace chord.acp
+
+priv const ASK: str = "\"method\":\"m\",\"params\":{}"
+
+priv fn heard(mut p: Peer, line: str) -> Heard {
+    let .Some(message) = message(line) else { return .Broken { reply: UNREADABLE } }
+    p.hear(line, message.root())
+}
+
+/// The number a request got, or 0 where the line was none.
+priv fn asked(mut p: Peer, id: str) -> u64 {
+    match heard(mut p, "{\"jsonrpc\":\"2.0\",\"id\":$id,$ASK}") { .Asked { ask, .. } => ask, _ => 0 }
+}
+
+test "an answer carries the id as it was written" {
+    for id in ["1", "\"a\\u0062\"", "1.50", "12345678901234567890123", "null", "\"\\ud83d\""] {
+        let p = Peer.new()
+        let ask = asked(mut p, id)
+        assert p.answer(ask, "{\"a\":1.0}") == .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"a\":1.0}}\n")
+    }
+}
+
+// U+10D800 is how `chord.json` holds the lone half U+D800, and a character an agent may send.
+test "an id that looks like a held half goes back as itself" {
+    for id in ["\"\u{10D800}\"", "\"\\udbf6\\udc00\""] {
+        let p = Peer.new()
+        let ask = asked(mut p, id)
+        assert p.answer(ask, "1") == .Some("{\"jsonrpc\":\"2.0\",\"id\":\"\u{10D800}\",\"result\":1}\n")
+    }
+}
+
+priv fn withdraws(mut p: Peer, id: str) -> Option<u64> {
+    match heard(mut p, "{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":$id}}") { .Withdrawn { ask } => .Some(ask), _ => .None }
+}
+
+test "a lone half and the character that would hold it are two ids" {
+    let p = Peer.new()
+    let whole = asked(mut p, "\"\u{10D800}\"")
+    p.hold(whole)
+    assert withdraws(mut p, "\"\\ud800\"").is_none()
+    let half = asked(mut p, "\"\\ud800\"")
+    p.hold(half)
+    assert withdraws(mut p, "\"\\ud800\"") == .Some(half)
+    assert withdraws(mut p, "\"\\udbf6\\udc00\"") == .Some(whole)
+    assert withdraws(mut p, "\"\u{10D800}\"") == .Some(whole)
+    assert p.answer(half, "1") == .Some("{\"jsonrpc\":\"2.0\",\"id\":\"\\ud800\",\"result\":1}\n")
+}
+
+test "a request is answered once, whatever the answer" {
+    let p = Peer.new()
+    let first = asked(mut p, "1")
+    let second = asked(mut p, "1")
+    assert first != second
+    assert p.answer(first, "null").is_some()
+    assert p.answer(first, "null").is_none()
+    assert p.refuse(first, Fault.unknown_method("m")).is_none()
+    assert p.refuse(second, Fault.unknown_method("m")) == .Some("{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"\\\"Method not found\\\": m\",\"data\":{\"method\":\"m\"}}}\n")
+    assert p.answer(second, "null").is_none()
+}
+
+test "a request is withdrawn only while it is held" {
+    let p = Peer.new()
+    let ask = asked(mut p, "7")
+    let line = "{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":7.0}}"
+    assert heard(mut p, line) is .Nothing
+    p.hold(ask)
+    assert (if heard(mut p, line) is .Withdrawn { ask: which } { which == ask } else { false })
+    assert p.answer(ask, "null").is_some()
+    assert heard(mut p, line) is .Nothing
+}
+
+test "our calls are numbered from 0 and written whole" {
+    let p = Peer.new()
+    let (a, first) = p.call("session/new", "{\"cwd\":\"/w\"}")
+    let (b, _) = p.call("x", "{}")
+    assert a == 0 && b == 1
+    assert first == "{\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"id\":0,\"params\":{\"cwd\":\"/w\"}}\n"
+    assert told("session/cancel", "{\"sessionId\":\"s\"}") == "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"s\"}}\n"
+}
+
+test "an answer to a request that was forgotten means nothing, and its number does not come again" {
+    let p = Peer.new()
+    let (first, _) = p.call("a", "{}")
+    let (second, _) = p.call("b", "{}")
+    p.forget(first)
+    assert heard(mut p, "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":1}") is .Nothing
+    let (third, _) = p.call("c", "{}")
+    assert second == 1 && third == 2
+    assert p.close() == [1, 2]
+}
+
+test "the other side gone, what was asked either way is over" {
+    let p = Peer.new()
+    let _ = p.call("a", "{}")
+    let _ = p.call("b", "{}")
+    let ask = asked(mut p, "1")
+    assert p.close() == [0, 1]
+    assert p.close().is_empty()
+    assert p.answer(ask, "null").is_none()
+    assert heard(mut p, "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":1}") is .Nothing
+}
+
+test "a line that is no JSON is not read, however it is torn" {
+    for line in ["{\"torn", "nul", "[1,]", r#""\udbf6\u""#, r#""\ud800\u12""#, r#"{"a":"\u"#, "\"\\", "", "\"\u{1}\""] { assert message(line).is_none() }
+    assert message("{}").is_some()
+}
+
+test "of a client's requests under one id the first answer is the only one, and one is taken back once" {
+    let p = Peer.of_client()
+    let first = asked(mut p, "1")
+    let second = asked(mut p, "1")
+    assert p.id_of(first) == "1"
+    p.hold(second)
+    assert withdraws(mut p, "1") == .Some(second) && withdraws(mut p, "1") == .None
+    assert p.answer(first, "1").is_some() && p.answer(second, "2").is_none()
+    assert p.id_of(first) == "null"
+}
+
+test "a client's message that is nothing chord knows is answered, and one of its answers is not" {
+    for (line, is_stray) in [("{}", true), ("{\"jsonrpc\":\"2.0\"}", true), ("{\"method\":\"m\"}", true), ("{\"jsonrpc\":\"2.0\",\"method\":7}", true), ("{\"jsonrpc\":\"2.0\",\"method\":\"m\"}", false), ("{\"id\":7}", false), ("{\"result\":1}", false), ("[]", false)] {
+        let .Some(doc) = message(line) else {
+            assert false
+            return
+        }
+        assert stray(line, doc.root()).is_some() == is_stray
+    }
+}

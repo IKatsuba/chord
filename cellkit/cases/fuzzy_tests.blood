@@ -1,0 +1,40 @@
+namespace cellkit.cases
+
+/// The labels that each query finds, in order, and by their numbers the characters it is found in.
+fn fuzzy(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = read(line)?
+        let labels = texts_of(doc.root(), "labels")
+        for query in texts_of(doc.root(), "queries") {
+            let found = [
+                "${each.index}:${std.text.join([number_at(labels[each.index], at) for at in each.at], ",")}"
+                for each in cellkit.fuzzy.find(query, labels)
+            ]
+            out.push(" ${std.text.join(found, " ")}\n")
+        }
+    }
+    out
+}
+
+priv fn texts_of(root: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if root.get(key) is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(each) { out.push(each.as_str() ?? "") }
+    }
+    out
+}
+
+priv fn number_at(text: str, at: u64) -> str {
+    let n: u64 = 0
+    for _ in text[..at].chars() { n += 1 }
+    "$n"
+}
+
+test "what a query finds, and in which order" {
+    provide { std.sys.SystemFs } { check_answers("fuzzy", fuzzy(cases_of("fuzzy")?)?)? }
+}

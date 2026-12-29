@@ -1,0 +1,818 @@
+namespace chord.host
+
+/// What one write comes to, and what main asks while it is under way.
+priv struct Turn { code: i32 = 0, most: u64 = 1000, close: i32 = 0, meanwhile: Vec<ToRecords> = [] }
+
+/// A disk whose writes go as they are told to.
+priv struct Drive { turns: Vec<Turn> = [], files: Vec<str> = [], lasts: Map<str, u8> = Map.new(), looks: u64 = 0, is_blind: bool = false, is_sizeless: bool = false,  asked: Vec<str> = [], open: u64 = 0, close: i32 = 0, pasts: Vec<Past> = [] }
+
+/// One read of a past: what it gives, or the error it fails with, and what main asks while it is under way.
+priv struct Past { text: str = "", code: i32 = 0, meanwhile: Vec<ToRecords> = [] }
+
+pub shareable service Drives {
+    /// Each write that was asked for, with the number of its file, by which came first.
+    fn asked() -> Vec<str>
+    fn open() -> u64
+    /// How often it was looked what a file ends with.
+    fn looks() -> u64
+    /// From now on no file can be read.
+    fn blind()
+    /// Whether it cannot be told how long a file is.
+    fn sizeless(is_so: bool)
+    fn plan(turns: Vec<Turn>)
+    fn plan_pasts(pasts: Vec<Past>)
+}
+
+pub layer Driven(records: std.sync.Channel<ToRecords>): Disk, Drives {
+    let state: std.sync.Shared<std.sync.Mutex<Drive>> = std.sync.Shared.new_mutex<Drive>(Drive {})
+    fn asked() -> Vec<str> { std.sync.Shared.with_mutex(state) { mut d => d.asked.clone() } }
+    fn plan(turns: Vec<Turn>) { std.sync.Shared.with_mutex(state) { mut d => d.turns = turns.clone() } }
+    fn plan_pasts(pasts: Vec<Past>) { std.sync.Shared.with_mutex(state) { mut d => d.pasts = pasts.clone() } }
+    fn open_start(path: str) -> i32 fails { std.os.Errno } {
+        let code = std.sync.Shared.with_mutex(state) { mut d => if d.pasts.is_empty() { 2 } else { d.pasts[0].code } }
+        if path.ends_with("/shut") { fail std.os.Errno { code } }
+        // Nothing has it open, so its close closes nothing.
+        1_000_000
+    }
+    fn take(fd: i32, mut into: [u8]) -> u64 fails { std.os.Errno } {
+        let past = std.sync.Shared.with_mutex(state) { mut d => d.pasts.remove(0) catch { std.NotFound { .. } => Past {} } }
+        for each in past.meanwhile { let _ = records.try_send(each.clone()) }
+        if past.code != 0 { fail std.os.Errno { code: past.code } }
+        for i in 0..past.text.len() { into[i] = past.text.byte(i) }
+        past.text.len()
+    }
+    fn open() -> u64 { std.sync.Shared.with_mutex(state) { mut d => d.open } }
+    fn looks() -> u64 { std.sync.Shared.with_mutex(state) { mut d => d.looks } }
+    fn is_folder(path: str) -> bool fails { std.os.Errno } { true }
+    fn make_folder(path: str) fails { std.os.Errno } { fail std.os.Errno { code: 1 } }
+    fn open_end(path: str) -> i32 fails { std.os.Errno } {
+        std.sync.Shared.with_mutex(state) { mut d =>
+            d.open += 1
+            for i in 0..d.files.len() { if d.files[i] == path { return i.to_i32() } }
+            d.files.push(path.clone())
+            (d.files.len() - 1).to_i32()
+        }
+    }
+    fn sizeless(is_so: bool) { std.sync.Shared.with_mutex(state) { mut d => d.is_sizeless = is_so } }
+    fn blind() { std.sync.Shared.with_mutex(state) { mut d => d.is_blind = true } }
+    fn size(fd: i32) -> u64 fails { std.os.Errno } {
+        let size: Option<u64> = std.sync.Shared.with_mutex(state) { mut d =>
+            d.looks += 1
+            if d.is_sizeless { Option<u64>.None } else if d.lasts.contains(d.files[fd.to_u64()]) { Option.Some(9u64) } else { Option.Some(0u64) }
+        }
+        if size is .Some(n) { n } else { fail std.os.Errno { code: 5 } }
+    }
+    fn byte_at(fd: i32, at: u64) -> u8 fails { std.os.Errno } {
+        let last: Option<u8> = std.sync.Shared.with_mutex(state) { mut d =>
+            let last = try d.lasts.get(d.files[fd.to_u64()])
+            if last is .Ok(byte) { if d.is_blind || at != 8 { Option<u8>.None } else { Option.Some(byte) } } else { Option<u8>.None }
+        }
+        if last is .Some(byte) { byte } else { fail std.os.Errno { code: 5 } }
+    }
+    fn add(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => "?" }
+        let turn = std.sync.Shared.with_mutex(state) { mut d =>
+            d.asked.push("$fd $text")
+            let turn = d.turns.remove(0) catch { std.NotFound { .. } => Turn {} }
+            d.close = turn.close
+            let n = if turn.code != 0 { 0 } else { std.num.min(turn.most, bytes.len()) }
+            if n > 0 { let _ = d.lasts.insert(d.files[fd.to_u64()].clone(), bytes[n - 1]) }
+            turn
+        }
+        for each in turn.meanwhile { let _ = records.try_send(each.clone()) }
+        if turn.code != 0 { fail std.os.Errno { code: turn.code } }
+        std.num.min(turn.most, bytes.len())
+    }
+    fn shut(fd: i32) fails { std.os.Errno } {
+        let code = std.sync.Shared.with_mutex(state) { mut d =>
+            d.open -= 1
+            d.close
+        }
+        if code != 0 { fail std.os.Errno { code } }
+    }
+    fn why_shut(folder: str) -> i32 { 13 }
+    fn words(code: i32) -> str { "words" }
+}
+
+priv fn line(session: u64, text: str) -> ToRecords { .Append { session, text: "$text\n" } }
+
+/// All that main was told by now, but for the names of files.
+priv fn all_told(link: Link) -> Vec<FromIo> {
+    let out: Vec<FromIo> = []
+    loop { match move link.news.try_recv() { .Ok(batch) => for each in batch { if !(each is .Named { .. }) { out.push(each.clone()) } }, .Err(_) => return out } }
+}
+
+test "records: what waits goes out as one write for each file, in order, and the last is written before the end" {
+    let link = Link.open()
+    for each in [line(1, "a"), line(2, "b"), line(1, "c")] { link.record(each.clone()) }
+    let turns: Vec<Turn> = [Turn { meanwhile: [line(2, "d"), line(1, "e")] }, Turn { meanwhile: [line(2, "f"), .Leave] }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        keep_records(link, "/r") { }
+        assert Drives.asked() == ["0 a\nc\n", "1 b\n", "1 d\nf\n", "0 e\n"]
+        assert Drives.open() == 0
+    }
+    assert all_told(link) == [.Kept]
+    Link.close(move link)
+}
+
+test "records: a write that takes half, or fails, is gone with what waits behind it, is told once, and the next is tried" {
+    let link = Link.open()
+    for each in [line(1, "a"), line(2, "never")] { link.record(each.clone()) }
+    let turns: Vec<Turn> = [Turn { most: 1, meanwhile: [line(1, "never")] }, Turn { meanwhile: [line(1, "c"), line(2, "never")] }, Turn { code: 13, meanwhile: [line(1, "never"), .Leave] }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        let n: u64 = 0
+        keep_records(link, "/r") {
+            n += 1
+            if n == 1 { link.record(line(1, "b")) }
+        }
+        assert Drives.asked() == ["0 a\n", "0 \nb\n", "0 c\n"]
+        assert Drives.open() == 0
+        // Of the failure and of the end.
+        assert n == 2
+    }
+    let told = all_told(link)
+    assert told.len() == 2 && told[1] == .Kept
+    let .NotKept { why, .. } = told[0].clone() else { return assert false }
+    assert why.starts_with("FileSystemException: writeFrom failed, path = '/r/") && why.ends_with(".jsonl' (1 of 2 bytes written)")
+    Link.close(move link)
+}
+
+test "records: a file that says only as it is closed that nothing was kept is a write that failed, and is closed once" {
+    let link = Link.open()
+    for each in [line(1, "a"), line(2, "never")] { link.record(each.clone()) }
+    let turns: Vec<Turn> = [Turn { close: 5, meanwhile: [line(1, "never"), .Leave] }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        keep_records(link, "/r") { }
+        assert Drives.asked() == ["0 a\n"] && Drives.open() == 0
+    }
+    let told = all_told(link)
+    assert told.len() == 2
+    let .NotKept { why, .. } = told[0].clone() else { return assert false }
+    assert why.starts_with("FileSystemException: Cannot close file, path = '/r/") && why.ends_with(".jsonl'")
+    Link.close(move link)
+}
+
+test "records: more than one call takes is parted between lines, and a line never" {
+    let link = Link.open()
+    provide { Driven(link.records) } {
+        assert (try append("/r/a", "one\ntwo\nthree is long\nfour\nfive\n", 10)).is_ok()
+        assert Drives.asked() == ["0 one\ntwo\n", "0 three is long\n", "0 four\nfive\n"]
+    }
+    Link.close(move link)
+}
+
+/// Says when the other process is over.
+priv fn write_beside(file: str, is_over: std.sync.Atomic<bool>) needs { std.sys.Process } {
+    let shell = std.sys.command("/bin/sh")
+    shell.args = ["-c", "for i in 1 2 3 4 5 6 7 8 9; do for j in 1 2 3 4 5 6 7 8 9 0; do echo \"theirs $$i$$j\" >> \"$$0\"; done; done", file.clone()]
+    let _: Option<std.sys.Output> = try std.sys.Process.run_status(shell)
+    is_over.store(true, .Release)
+}
+
+test "records: two processes that write to one record at once lose no line, and break none" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-records-")?
+        let file = "${dir.path()}/records/r.jsonl"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        append(file, "ours 0\n")?
+        let is_over = std.sync.Atomic.new(false)
+        let n: u64 = 1
+        scope {
+            // A shell opens the file for each line, at its end by then, as we do.
+            let other = fork { write_beside(file, is_over) }
+            while !is_over.load(.Acquire) && n < 100_000 {
+                if (try append(file, "ours $n\n")).is_err() { break }
+                n += 1
+            }
+            std.tasks.Task.join_ok(move other)
+        }
+        let (ours, theirs, turns) = (0u64, 0u64, 0u64)
+        let was_ours = true
+        for line in std.sys.Fs.read_text(file)?.lines() {
+            let is_ours = line == "ours $ours"
+            assert is_ours || line == "theirs ${theirs / 10 + 1}${(theirs + 1) % 10}"
+            if is_ours { ours += 1 } else { theirs += 1 }
+            if is_ours != was_ours { turns += 1 }
+            was_ours = is_ours
+        }
+        assert ours == n && theirs == 90
+        // They did write at once.
+        assert turns > 10
+    }
+}
+
+/// `n` records in a folder, each with a prompt; the second is long.
+priv fn some_records(folder: str, n: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for i in 0..n {
+        let long = if i == 1 { "x".repeat(STEP_BYTES) } else { "" }
+        std.sys.write_text("$folder/r$i.jsonl", "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s$i\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}\n$long\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":$i,\"prompt\":\"p$i\",\"images\":0}\n")?
+    }
+}
+
+test "records: what is to be written does not wait for a look, and a look goes on between two writes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-looks-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 3)?
+        let link = Link.open()
+        provide { Driven(link.records) } {
+            // Each write brings the next: there is always one that waits.
+            Drives.plan([Turn { meanwhile: [line(1, "more")] } for _ in 0..100])
+            link.record(line(1, "first"))
+            link.record(.Look { id: 7 })
+            let (at, n) = (0u64, 0u64)
+            keep_records(link, folder) {
+                n += 1
+                // The file's name came with the first write.
+                if n == 2 {
+                    at = Drives.asked().len()
+                    link.record(.Leave)
+                }
+            }
+            // The folder, then two pieces of a short record and three of the long one, a write before each.
+            assert at == 8
+            let told = all_told(link)
+            let .Sessions { id: 7, found } = told[0].clone() else { return assert false }
+            assert found.map({ e => "${e.id()} ${e.session} ${e.prompt}" }) == ["r0 s0 p0", "r1 s1 p1", "r2 s2 p2"]
+        }
+        Link.close(move link)
+    }
+}
+
+test "records: a look that nobody wants any more ends in the middle of a record, whose file is closed" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-looks-")?
+        let r = Recorder { folder: dir.path().clone() }
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(r.folder, 2)?
+        let link = Link.open()
+        provide { Driven(link.records) } {
+            r.obey(.Look { id: 1 })
+            assert r.look().is_none() && r.look().is_none() && r.look.fd >= 0
+            r.obey(.Forget { id: 2 })
+            assert r.look.fd >= 0
+            r.obey(.Forget { id: 1 })
+            assert r.look.fd == -1 && r.look().is_none() && !r.is_listed
+            // The next look begins anew, and takes the place of one that is under way.
+            r.obey(.Look { id: 3 })
+            assert r.look().is_none() && r.look().is_none() && r.look.fd >= 0
+            r.obey(.Look { id: 4 })
+            assert r.look.fd == -1
+            let end: Option<FromIo> = .None
+            while end.is_none() { end = r.look() }
+            let .Some(.Sessions { id: 4, found }) = end else { return assert false }
+            assert found.len() == 2 && r.wanted.is_none()
+        }
+        Link.close(move link)
+    }
+}
+
+test "records: a folder that cannot be read is said, one that is not there has no sessions, and a failed write takes no look with it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-looks-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 1)?
+        let link = Link.open()
+        provide { Driven(link.records) } {
+            Drives.plan([Turn { code: 28, meanwhile: [line(1, "never"), .Look { id: 1 }] }])
+            link.record(line(1, "a"))
+            let n: u64 = 0
+            keep_records(link, "$folder/r0.jsonl") {
+                n += 1
+                if n == 1 { link.record(.Leave) }
+            }
+            let told = all_told(link)
+            assert told.len() == 3 && told[0] is .NotKept { .. }
+            assert told[1] == .NoSessions { id: 1, why: "FileSystemException: Directory listing failed, path = '$folder/r0.jsonl/' (OS Error: words, errno = 13)" }
+            let none = try records_in("$folder/none")
+            assert none is .Ok(names) && names.is_empty()
+        }
+        Link.close(move link)
+    }
+}
+
+test "records: after a write that failed or took half, the next begins a line of its own, in the same one write; then nobody looks again" {
+    let link = Link.open()
+    link.record(line(1, "a"))
+    let turns: Vec<Turn> = [Turn {}, Turn { most: 3 }, Turn { most: 2 }, Turn { code: 28 }, Turn { close: 5 }, Turn {}, Turn { meanwhile: [.Leave] }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        let r = Recorder { folder: "/r" }
+        for text in ["one", "two", "three", "four", "five", "six", "seven"] {
+            r.obey(line(1, text))
+            let _ = try r.write()
+        }
+        // "two" is torn, and "\nt" of the next: what comes after goes behind half a line until one has gone in whole.
+        assert Drives.asked() == ["0 one\n", "0 two\n", "0 \nthree\n", "0 \nfour\n", "0 \nfive\n", "0 six\n", "0 seven\n"]
+        // Before the first, and after each that failed: "seven" follows one that went well.
+        assert Drives.looks() == 5
+        assert Drives.open() == 0
+    }
+    Link.close(move link)
+}
+
+test "records: behind half a line, or a whole one without its end, the next begins a new line, and all but the half is read again" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-records-")?
+        let file = "${dir.path()}/r.jsonl"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let first = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}\n"
+        let opened = "{\"type\":\"opened\",\"at\":2}"
+        let next = "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":3,\"prompt\":\"p\",\"images\":0}\n"
+        // What is there, what stands between it and the next, and how many lines are read of it at the end.
+        let cases: Vec<(str, str, i32)> = [("$first${opened[..9]}", "\n", 3), ("$first$opened", "\n", 4), ("$first$opened\n", "", 4), (first, "", 3), ("\n", "", 2), ("", "", 2), ("{\"x\":\"é", "\n", 2)]
+        for (was, between, n) in cases {
+            std.sys.write_text(file, was)?
+            append(file, "$opened\n")?
+            append(file, next)?
+            let text = std.sys.Fs.read_text(file)?
+            // Not a byte of what was there has changed.
+            assert text == "$was$between$opened\n$next"
+            let read: i32 = 0
+            for each in text.lines() { if chord.json.fault(std.bytes.of_str(each)).is_none() { read += 1 } }
+            assert read == n
+        }
+    }
+}
+
+/// The first batch of a new record.
+priv fn begun(session: u64) -> Vec<ToRecords> { [.Head { session, text: "session\nopened\n" }, .Append { session, text: "session\nopened\nprompt\n" }] }
+
+test "records: what a new record begins with goes in ahead of the first lines that are kept, and only once" {
+    let link = Link.open()
+    let turns: Vec<Turn> = [Turn { code: 28 }, Turn { close: 5, code: 28 }, Turn {}, Turn {}, Turn {}, Turn { most: 12 }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        let r = Recorder { folder: "/r" }
+        let batches: Vec<Vec<ToRecords>> = [begun(1), [line(1, "lost")], [line(1, "kept")], [line(1, "more")], begun(2), begun(3), [line(3, "more")]]
+        for batch in batches {
+            for each in batch { r.obey(each.clone()) }
+            let _ = try r.write()
+        }
+        let first = "session\nopened\nprompt\n"
+        // The third time a whole `session` line got in before the write broke off: it needs no other.
+        assert Drives.asked() == ["0 $first", "0 session\nopened\nlost\n", "0 session\nopened\nkept\n", "0 more\n", "1 $first", "2 $first", "2 \nmore\n"]
+        assert r.heads.len() == 0
+    }
+    Link.close(move link)
+}
+
+test "records: a new record whose first lines went with another's failure begins as it should too" {
+    let link = Link.open()
+    link.record(line(1, "a"))
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let turns: Vec<Turn> = [Turn { code: 28, meanwhile: begun(2) }, Turn { meanwhile: [.Leave] }]
+        Drives.plan(turns)
+        let n: u64 = 0
+        keep_records(link, "/r") {
+            n += 1
+            if n == 1 { link.record(line(2, "b")) }
+        }
+        assert Drives.asked() == ["0 a\n", "1 session\nopened\nb\n"]
+    }
+    Link.close(move link)
+}
+
+test "records: a file that is there keeps every byte, and one that went after a good write gets no beginning" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-records-")?
+        let folder = "${dir.path()}/records"
+        let stands = "${dir.path()}/records"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // The folder cannot be made: something stands there.
+        std.sys.write_text(stands, "x")?
+        let r = Recorder { folder: move folder }
+        for _ in 0..2 {
+            for each in begun(1) { r.obey(each.clone()) }
+            assert (try r.write()).is_err()
+        }
+        std.sys.Fs.remove(stands)?
+        r.obey(line(1, "one"))
+        assert (try r.write()).is_ok()
+        let file = r.paths.get(1)?.clone()
+        assert std.sys.Fs.read_text(file)? == "session\nopened\none\n"
+        std.sys.Fs.remove(file)?
+        r.obey(line(1, "two"))
+        assert (try r.write()).is_ok() && std.sys.Fs.read_text(file)? == "two\n"
+        // Not even an empty one that was there before gets one.
+        std.sys.write_text(file, "")?
+        let opened = Recorder { folder: "" }
+        let _ = opened.paths.insert(1, file.clone())
+        opened.obey(line(1, "three"))
+        assert (try opened.write()).is_ok() && std.sys.Fs.read_text(file)? == "three\n"
+    }
+}
+
+test "records: a new record whose very first line was cut goes on in a second file, and main hears its name; there is no third" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        // "session" has 7 bytes: 6 is half a line, 7 is all of it without its end.
+        let turns: Vec<Turn> = [Turn { most: 6 }, Turn {}, Turn {}, Turn { most: 6 }, Turn { code: 28 }, Turn { most: 6 }, Turn {}, Turn { most: 7 }, Turn {}, Turn { most: 6, close: 5 }, Turn {}]
+        Drives.plan(turns)
+        let r = Recorder { folder: "/r" }
+        let batches: Vec<Vec<ToRecords>> = [begun(1), [line(1, "a")], [line(1, "b")], begun(2), [line(2, "lost")], [line(2, "lost")], [line(2, "a")], begun(3), [line(3, "a")], begun(4), [line(4, "a")]]
+        for batch in batches {
+            for each in batch { r.obey(each.clone()) }
+            let _ = try r.write()
+        }
+        let first = "session\nopened\nprompt\n"
+        let head = "session\nopened\n"
+        assert Drives.asked() == ["0 $first", "1 ${head}a\n", "1 b\n", "2 $first", "3 ${head}lost\n", "3 ${head}lost\n", "3 \na\n", "4 $first", "4 \na\n", "5 $first", "6 ${head}a\n"]
+        // Each file by its session; the last named is where it is.
+        let named = [if each is .Named { session, .. } { session } else { 0 } for each in r.named]
+        assert named == [1, 1, 2, 2, 3, 4, 4]
+        let last = try r.paths.get(1)
+        assert r.named[1] is .Named { path, .. } && last is .Ok(at) && path == at && r.named[0] != r.named[1]
+        assert Drives.open() == 0
+    }
+    Link.close(move link)
+}
+
+test "records: a record that was there before stays in its file, whatever is cut" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let turns: Vec<Turn> = [Turn { most: 3 }, Turn {}]
+        Drives.plan(turns)
+        let r = Recorder { folder: "/r" }
+        let _ = r.paths.insert(1, "/r/old.jsonl")
+        for text in ["one more", "two"] {
+            r.obey(line(1, text))
+            let _ = try r.write()
+        }
+        assert Drives.asked() == ["0 one more\n", "0 \ntwo\n"] && r.named.is_empty()
+    }
+    Link.close(move link)
+}
+
+test "records: where a file cannot be read, an empty one gets its beginning all the same, and behind other lines nothing is added" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let turns: Vec<Turn> = [Turn { code: 28 }, Turn { most: 10 }, Turn {}]
+        Drives.plan(turns)
+        Drives.blind()
+        let r = Recorder { folder: "/r" }
+        let batches: Vec<Vec<ToRecords>> = [begun(1), [line(1, "a")], [line(1, "b")]]
+        for batch in batches {
+            for each in batch { r.obey(each.clone()) }
+            let _ = try r.write()
+        }
+        assert Drives.asked() == ["0 session\nopened\nprompt\n", "0 session\nopened\na\n", "0 b\n"]
+    }
+    Link.close(move link)
+}
+
+test "records: where it cannot be told whether a file is empty nothing is written, and the next write brings the beginning" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let turns: Vec<Turn> = [Turn { code: 28 }]
+        Drives.plan(turns)
+        let r = Recorder { folder: "/r" }
+        for each in begun(1) { r.obey(each.clone()) }
+        let _ = try r.write()
+        Drives.sizeless(true)
+        r.obey(line(1, "lost"))
+        let unsized = try r.write()
+        assert unsized is .Err(e) && e.why.starts_with("FileSystemException: Cannot open file, path = '/r/") && e.why.ends_with("(OS Error: words, errno = 5)")
+        assert Drives.asked().len() == 1 && Drives.open() == 0
+        Drives.sizeless(false)
+        for text in ["a", "b"] {
+            r.obey(line(1, text))
+            assert (try r.write()).is_ok()
+        }
+        assert Drives.asked() == ["0 session\nopened\nprompt\n", "0 session\nopened\na\n", "0 b\n"] && Drives.open() == 0
+    }
+    Link.close(move link)
+}
+
+/// Reads all that is asked for; what main is told of it.
+priv fn Recorder.recalled(mut r: Recorder) -> Vec<FromIo> needs { Disk, std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    let out: Vec<FromIo> = []
+    while !r.recalls.is_empty() { if r.recall() is .Some(end) { out.push(move end) } }
+    out
+}
+
+test "records: a past is read a piece at a time, a cut end and a file that is not there are none, and writes go on in that file" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-recall-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 2)?
+        let file = "$folder/r1.jsonl"
+        // The last line has no end, and one before it is cut.
+        std.sys.write_text(file, "${std.sys.Fs.read_text(file)?}{\"type\":\n{\"type\":\"prompt\",\"turnId\":\"turn-2\",\"at\":3,\"prompt\":\"é😀\",\"images\":0}")?
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Recall { session: 1, path: file.clone() })
+        r.obey(.Recall { session: 2, path: "$folder/none.jsonl" })
+        assert r.recall().is_none() && r.recalls[0].fd >= 0
+        // A write between two pieces goes into the same file.
+        r.obey(line(1, "more"))
+        assert (try r.write()).is_ok() && r.named.is_empty()
+        let told = r.recalled()
+        assert told.len() == 2
+        let .Recalled { session: 1, past } = told[0].clone() else { return assert false }
+        let prompts: Vec<str> = []
+        for each in past.actions { if each is .Prompt { prompt, .. } { prompts.push(prompt.text.clone()) } }
+        assert prompts == ["p1", "é😀"]
+        let .Recalled { session: 2, past: none } = told[1].clone() else { return assert false }
+        assert !none.has_lines && none.actions.is_empty()
+    }
+}
+
+/// The first line of the record of the task `id` of a session, a word it said and one that was served, with a prompt between them.
+priv fn task_record(owner: str, id: str, at: u64, word: str) -> str {
+    let says = "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$word\"}}"
+    "{\"type\":\"session\",\"version\":1,\"sessionId\":\"own-$word\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":$at,\"parent\":\"$owner\",\"name\":\"Fix\",\"task\":\"$id\"}\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":4,\"prompt\":\"Do it.\",\"images\":0}\n{\"type\":\"update\",\"turnId\":\"turn-1\",\"at\":5,\"update\":$says}\n"
+}
+
+test "records: the work of a task is read from its own record where the task begins, the latest of its owner's, and one with none is told as lost" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-recall-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let task = chord.transcript.Task { name: "Fix", agent: "fake" }
+        let told: Vec<str> = []
+        for id in ["k", "gone"] { told.push("{\"type\":\"update\",\"turnId\":\"turn-1\",\"at\":3,\"update\":${chord.transcript.task_update(id, .Running, task, .Some("Do it."))}}\n") }
+        let after = "{\"type\":\"update\",\"turnId\":\"turn-1\",\"at\":6,\"update\":${chord.transcript.task_update("k", .Completed, task, .None)}}\n"
+        std.sys.write_text("$folder/main.jsonl", "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":2,\"prompt\":\"go\",\"images\":0}\n${told[0]}${told[1]}$after")?
+        for (file, owner, at, word) in [("a", "s", 2u64, "early"), ("b", "s", 3, "late"), ("c", "other", 9, "foreign")] { std.sys.write_text("$folder/$file.jsonl", task_record(owner, "k", at, word))? }
+        for is_for_client in [false, true] {
+            let r = Recorder { folder: folder.clone() }
+            r.obey(.Recall { session: 1, path: "$folder/main.jsonl", is_for_client })
+            let all = r.recalled()
+            assert all.len() == 1
+            let .Recalled { past, .. } = all[0].clone() else { return assert false }
+            assert !past.is_partial
+            let seen = ""
+            for each in past.transcript().entries { if each.body is .Subagent { agent } {
+                let a = agent.view()
+                seen.push("${a.id} ${if a.task is .Some(its) { if its.is_lost { "lost" } else { "kept" } } else { "?" }} ${a.work.entries.len()}; ")
+            } }
+            assert seen == "k kept 1; gone lost 0; "
+            let raw = [each.clone() for each in past.raw if each.subagent == .Some("k")]
+            assert raw.len() == (if is_for_client { 1u64 } else { 0 })
+            if is_for_client { assert raw[0].update.contains("late") }
+        }
+    }
+}
+
+test "records: a record of another version, and one that cannot be opened, are told as such; one nobody waits for is closed" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-recall-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 2)?
+        std.sys.write_text("$folder/new.jsonl", "{\"type\":\"session\",\"version\":2,\"sessionId\":\"s\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}\n")?
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Recall { session: 1, path: "$folder/new.jsonl" })
+        r.obey(.Recall { session: 2, path: "$folder/r0.jsonl/under" })
+        let told = r.recalled()
+        assert told.len() == 2 && told[0] is .NotRecalled { session: 1, why } && why == "Unsupported session record version: 2."
+        assert told[1] is .NotRecalled { session: 2, why: shut } && shut == "FileSystemException: Cannot open file, path = '$folder/r0.jsonl/under' (OS Error: Not a directory, errno = 20)"
+        r.obey(.Recall { session: 3, path: "$folder/r1.jsonl" })
+        assert r.recall().is_none() && r.recalls[0].fd >= 0
+        r.obey(.StopRecall { session: 4 })
+        assert r.recalls.len() == 1
+        r.obey(.StopRecall { session: 3 })
+        assert r.recalls.is_empty() && r.recall().is_none()
+    }
+}
+
+test "records: a past whose file fails to open, or in the middle, says what the system said of that call" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let r = Recorder { folder: "/r" }
+        Drives.plan_pasts([Past { code: 5 }])
+        r.obey(.Recall { session: 1, path: "/r/shut" })
+        let shut = r.recalled()
+        assert shut.len() == 1 && shut[0] is .NotRecalled { session: 1, why } && why == "FileSystemException: Cannot open file, path = '/r/shut' (OS Error: words, errno = 5)"
+        Drives.plan_pasts([Past { text: "{\"type\":\"session\"," }, Past { code: 5 }])
+        r.obey(.Recall { session: 2, path: "/r/a" })
+        let broken = r.recalled()
+        assert broken.len() == 1 && broken[0] is .NotRecalled { session: 2, why: read } && read == "FileSystemException: read failed, path = '/r/a' (OS Error: words, errno = 5)"
+        Drives.plan_pasts([])
+        r.obey(.Recall { session: 3, path: "/r/shut" })
+        let none = r.recalled()
+        assert none.len() == 1 && none[0] is .Recalled { session: 3, .. }
+    }
+    Link.close(move link)
+}
+
+test "records: while a past is read and a look waits, what comes to be written waits for one piece alone" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-looks-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 1)?
+        let link = Link.open()
+        provide { Driven(link.records) } {
+            // Each piece, the last one too, brings something to write.
+            Drives.plan_pasts([Past { text: "\n", meanwhile: [line(1, "one")] }, Past { text: "\n", meanwhile: [line(1, "two")] }, Past { meanwhile: [line(1, "three")] }])
+            link.record(.Look { id: 7 })
+            link.record(.Recall { session: 1, path: "/r/a" })
+            let steps: Vec<str> = []
+            keep_records(link, folder) {
+                for each in all_told(link) { steps.push(if each is .Recalled { .. } { "past ${Drives.asked().len()}" } else if each is .Sessions { .. } { "look ${Drives.asked().len()}" } else { "?" }) }
+                if steps.len() == 2 { link.record(.Leave) }
+            }
+            // The look begins only once all three are written.
+            assert steps[..2] == ["past 2", "look 3"]
+            assert Drives.asked() == ["0 one\n", "0 two\n", "0 three\n"]
+        }
+        Link.close(move link)
+    }
+}
+
+test "records: where sessions are apart a failed write loses only what its own has waiting, and each says so once" {
+    let link = Link.open()
+    for each in [line(1, "a"), line(2, "b"), line(3, "c")] { link.record(each.clone()) }
+    let turns: Vec<Turn> = [Turn { code: 13, meanwhile: [line(1, "never"), line(2, "d")] }, Turn {}, Turn { code: 13 }, Turn { code: 13 }]
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        let n: u64 = 0
+        keep_records(link, "/r", true) {
+            n += 1
+            if n == 1 { link.record(line(3, "e")) }
+            // The first of 3 came to nothing.
+            if n == 2 { for each in [line(3, "f"), line(1, "g"), .Leave] { link.record(each.clone()) } }
+        }
+        let asked = Drives.asked()
+        for each in ["0 a\n", "1 b\nd\n"] { assert asked.contains(each) }
+        assert !asked.any({ each => each.contains("never") }) && asked.any({ each => each.contains("g\n") })
+        assert Drives.open() == 0
+    }
+    let sessions: Vec<u64> = []
+    for each in all_told(link) { if each is .NotKept { session, .. } { sessions.push(session) } }
+    assert sessions == [1, 3]
+    Link.close(move link)
+}
+
+test "records: an agent beside main that cannot write loses nothing of main's or of another's, is said nowhere, and main still says its own" {
+    let link = Link.open()
+    // 3 is what the agent of 2 has after a clear.
+    for each in [ToRecords.Beside { session: 2, first: 2 }, .Beside { session: 3, first: 2 }, .Beside { session: 4, first: 4 }, line(2, "a"), line(3, "never"), line(1, "prompt"), line(4, "b"), .Flush { session: 1 }] { link.record(each.clone()) }
+    let turns: Vec<Turn> = [Turn { code: 13, meanwhile: [line(3, "never"), line(1, "more")] }, Turn {}, Turn {}, Turn { code: 13, meanwhile: [line(5, "never"), line(4, "c")] }]
+    let told: Vec<str> = []
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan(turns)
+        let n: u64 = 0
+        keep_records(link, "/r") {
+            n += 1
+            // Main's own fails, and what waits for its next session goes with it.
+            if n == 2 { for each in [line(1, "lost"), .Leave] { link.record(each.clone()) } }
+            for each in all_told(link) { told.push(match each { .Flushed { session } => "flushed $session", .NotKept { session, .. } => "not kept $session", .Kept => "kept", _ => "?" }) }
+        }
+        assert Drives.asked() == ["0 a\n", "1 prompt\nmore\n", "2 b\n", "1 lost\n", "2 c\n"]
+        assert Drives.open() == 0
+    }
+    assert told == ["flushed 1", "not kept 1", "kept"]
+    Link.close(move link)
+}
+
+test "records: lines for a record nobody has open go in behind what waits and before the next look, and why not is said" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-put-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 3)?
+        let link = Link.open()
+        let title = "{\"type\":\"renamed\",\"title\":\"T\",\"at\":9,\"pending\":true}\n"
+        link.record(.Look { id: 4, only: .Some("s1") })
+        link.record(.Put { id: 5, path: "$folder/r1.jsonl", text: title.clone() })
+        link.record(.Put { id: 6, path: "$folder/r1.jsonl/x", text: title.clone() })
+        keep_records(link, folder, true) { link.record(.Leave) }
+        let told = all_told(link)
+        Link.close(move link)
+        assert told.len() >= 2 && told[0] == .Put { id: 5, why: .None }
+        assert told[1] is .Put { id: 6, why: .Some(why) } && why.contains("Exception: ")
+        assert std.sys.Fs.read_text("$folder/r1.jsonl")?.ends_with(title)
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Look { id: 7, only: .Some("s1") })
+        let end: Option<FromIo> = .None
+        while end.is_none() { end = r.look() }
+        let .Some(.Sessions { id: 7, found }) = end else { return assert false }
+        assert found.map({ e => "${e.session} ${e.title ?? "-"}" }) == ["s1 T"]
+    }
+}
+
+test "records: behind a write that failed a look still finds what others had written before it was asked for" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-behind-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        some_records(folder, 3)?
+        let link = Link.open()
+        // Nothing can be written where 1 writes.
+        link.record(.Recall { session: 1, path: "$folder/r0.jsonl/x" })
+        link.record(.StopRecall { session: 1 })
+        link.record(line(1, "a"))
+        link.record(.Append { session: 2, text: "{\"type\":\"session\",\"version\":1,\"sessionId\":\"new\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}\n{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":9,\"prompt\":\"p\",\"images\":0}\n" })
+        link.record(.Put { id: 5, path: "$folder/r1.jsonl", text: "{\"type\":\"renamed\",\"title\":\"T\",\"at\":9,\"pending\":true}\n" })
+        link.record(.Look { id: 4 })
+        let told: Vec<FromIo> = []
+        keep_records(link, folder, true) {
+            for each in all_told(link) {
+                if each is .Sessions { .. } { link.record(.Leave) }
+                told.push(each.clone())
+            }
+        }
+        Link.close(move link)
+        assert told.len() == 4 && told[0] is .NotKept { session: 1, .. } && told[1] == .Put { id: 5, why: .None } && told[3] == .Kept
+        let .Sessions { found, .. } = told[2].clone() else { return assert false }
+        let ids = found.map { e => "${e.session} ${e.title ?? "-"}" }
+        ids.sort()
+        assert ids == ["new -", "s0 -", "s1 T", "s2 -"]
+    }
+}
+
+test "records: who waits for a session's lines hears once they are written, or could not be" {
+    let link = Link.open()
+    for each in begun(1) { link.record(each.clone()) }
+    link.record(.Flush { session: 1 })
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        let turns: Vec<Turn> = [Turn { meanwhile: [line(1, "b"), .Flush { session: 1 }] }, Turn { code: 28, meanwhile: [.Flush { session: 2 }, .Leave] }]
+        Drives.plan(turns)
+        let told: Vec<str> = []
+        keep_records(link, "/r") {
+            for each in all_told(link) { told.push(match each { .Flushed { session } => "flushed $session", .NotKept { .. } => "not kept", .Kept => "kept", _ => "" }) }
+        }
+        told.retain { each => !each.is_empty() }
+        assert told == ["flushed 1", "not kept", "flushed 1", "flushed 2", "kept"]
+    }
+    Link.close(move link)
+}
+
+/// A zone two and a half hours west of UTC, that says nothing of what was before 1970.
+priv layer West: std.sys.Clock needs { std.sys.Clock } {
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        if t.ns < 0 { fail std.sys.io(std.sys.IoKind.Invalid, "") }
+        -9000
+    }
+    ..
+}
+
+test "records: where a fork parted has the time of day of this machine, and a number that is no time ends nothing" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live, West } {
+        let times: Vec<(chord.json.Number, str)> = [(.Whole { n: 946_716_660_000 }, "06:21"), (.Real { x: 946_716_719_999.9 }, "06:21"), (.Whole { n: -60_000 }, "23:59")]
+        for (at, want) in times { assert clock_at(at) == want }
+        // 400 years on, and 800 back, the clock is the same.
+        for at in [chord.json.Number.Whole { n: 946_716_660_000 + 12_622_780_800_000 }, .Whole { n: 946_716_660_000 - 2 * 12_622_780_800_000 }, .Real { x: 13_569_497_460_000.5 }] { assert clock_at(at) == "06:21" }
+        for n in [std.i64.MAX, std.i64.MIN] { assert clock_at(.Whole { n }).len() == 5 }
+        assert clock_at(.Real { x: 0.0 / 0.0 }) == clock_at(.Whole { n: 0 })
+        for x in [1e300f64, -1e300, 1.0 / 0.0, -1.0 / 0.0] { assert clock_at(.Real { x }).len() == 5 }
+        let dir = std.r#test.TempDir.with_prefix("chord-forked-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$folder/f.jsonl"
+        std.sys.write_text(file, "$SESSION_LINE\n{\"type\":\"forked\",\"turnId\":\"forked-1\",\"from\":\"main\",\"at\":946716660000}\n")?
+        let r = Recorder { folder: folder.clone() }
+        r.obey(.Recall { session: 1, path: move file })
+        let told = r.recalled()
+        assert told.len() == 1
+        let .Recalled { past, .. } = told[0].clone() else { return assert false }
+        assert past.actions.len() == 1 && past.actions[0] is .Forked { from, clock, .. } && from == "main" && clock == "06:21"
+    }
+}
+
+test "records: two sessions of one record write whole lines into it, each its own in order, and neither goes on behind half a line of the other's" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        Drives.plan([Turn {}, Turn {}, Turn { most: 3 }, Turn {}, Turn {}])
+        let r = Recorder { folder: "/r" }
+        let _ = r.paths.insert(1, "/r/a")
+        let _ = r.paths.insert(2, "/r/a")
+        let all: Vec<(u64, str)> = [(1, "one"), (2, "new"), (1, "late"), (2, "on"), (1, "last")]
+        for (session, text) in all {
+            r.obey(line(session, text))
+            let _ = try r.write()
+        }
+        assert Drives.asked() == ["0 one\n", "0 new\n", "0 late\n", "0 \non\n", "0 last\n"]
+    }
+    Link.close(move link)
+}
+
+test "records: what waits as chord leaves is written, also of a session that is gone" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-late-")?
+        let folder = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let link = Link.open()
+        for each in [line(1, "old"), line(2, "new"), line(1, "receipt"), line(2, "more")] { link.record(each.clone()) }
+        link.record(.Leave)
+        keep_records(link, folder) { }
+        Link.close(move link)
+        let all = [std.sys.Fs.read_text("$folder/${each.name}")? for each in std.sys.Fs.list(folder)?]
+        assert all.len() == 2 && all.contains("old\nreceipt\n") && all.contains("new\nmore\n")
+    }
+}
+
+test "records: a refusal of the system keeps its own words, one for want of rights and one that nobody may" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        assert [Disk.words(code_of(kind)) for kind in [std.sys.IoKind.NotFound, .Denied, .NotPermitted, .Other { code: std.os.ELOOP }]] == ["No such file or directory", "Permission denied", "Operation not permitted", "Too many levels of symbolic links"]
+        assert std.sys.IoKind.NotPermitted.message() == "Operation not permitted" && std.sys.IoKind.Denied.message() == "Permission denied"
+    }
+}

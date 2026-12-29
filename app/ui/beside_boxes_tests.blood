@@ -1,0 +1,390 @@
+/// The boxes of a window over several agents: who asks in them, how the keys go from one to the list of agents and back, and when an answer counts
+/// over a switch. As in the Dart app's agents_keys_test and child_asker_window_test, and where the two differ by CHD-777. docs/design/CHD-694.md, section 5.
+namespace chord.ui
+
+priv const TWO_SIZES: [(u64, u64); 2] = [(120, 40), (80, 24)]
+priv const NAME_FORM: str = r#"{"type":"object","properties":{"name":{"type":"string","title":"Name"}}}"#
+
+/// `parser` and `docs` beside main, the agent `key` in front and in a turn.
+priv fn working_for(key: u64, cols: u64 = 80, rows: u64 = 24) -> Hand fails { chord.app.NotOpened } {
+    let h = crew(["parser", "docs"], cols, rows)?
+    h.goes_working(key)
+    h
+}
+
+/// The agent `key` comes to the front and has a turn of its own.
+priv fn Hand.goes_working(mut h: Hand, key: u64) {
+    h.goes_to(key)
+    h.is(key)
+    h.reads("go\r")
+    h.pass(REST_MS)
+    h.sent = []
+    h.sent_to = []
+}
+
+/// Whose row the list's mark is at, "" while the list has not got the keys.
+priv fn Hand.picked_in_list(h: Hand) -> str {
+    if !h.w.has_list_keys() { return "" }
+    let at = h.w.app.teller.roster.at(h.w.key) ?? 0
+    if at == 0 { "main" } else { h.w.app.teller.roster.agents[at].name.clone() }
+}
+
+/// The answers that went out, as "PROC"; whatever they say.
+priv fn Hand.answers_to(mut h: Hand) -> str { std.text.join(["$proc" for (proc, line) in std.mem.take(mut h.sent_to) if line.contains("\"result\"")], " ") }
+
+/// The heading that the box begins with, and its style as the screen has it.
+priv fn Hand.box_row(h: Hand, text: str) -> str {
+    let lines = h.screen().split("\n--- styles")[0].lines()
+    for line in lines { if line.contains(text) { return line.replace("│", "").trim().clone() } }
+    ""
+}
+
+test "beside boxes: a box names the agent beside main that asks, main only between turns, and a plan its runtime" {
+    for (cols, rows) in TWO_SIZES {
+        for (key, turn, between) in [(1u64, "", "main asks · between turns"), (2, "parser asks", "parser asks · between turns")] {
+            let h = working_for(key, cols, rows)?
+            h.asks(7, "Run it")
+            assert h.box_row(" asks") == turn
+            let idle = crew(["parser", "docs"], cols, rows)?
+            idle.goes_to(key)
+            idle.is(key)
+            idle.asks(7, "Run it")
+            assert idle.box_row(" asks ·") == between
+        }
+        for (key, who) in [(1u64, "fake"), (3, "docs")] {
+            let h = working_for(key, cols, rows)?
+            h.forms(7, NAME_FORM)
+            assert h.shows("│ $who asks for input ")
+            let of_link = working_for(key, cols, rows)?
+            of_link.links_now(7)
+            assert of_link.shows("│ $who asks you to open a link ")
+            let of_two = working_for(key, cols, rows)?
+            of_two.quizzes(7)
+            assert of_two.shows("│ $who asks you 2 questions ")
+        }
+        let h = working_for(2, cols, rows)?
+        h.puts_plan(7)
+        assert h.shows("codex has") && !h.shows("parser has")
+    }
+}
+
+test "beside boxes: ↓ on the last choice of a permission goes into the list, by j too, and it gets its place back" {
+    for (cols, rows) in TWO_SIZES {
+        for last in [DOWN, "j"] {
+            let h = working_for(2, cols, rows)?
+            h.asks(7, "Run it")
+            h.reads(DOWN)
+            assert h.lit() == "2. No" && h.picked_in_list() == ""
+            h.reads(last)
+            assert h.picked_in_list() == "parser" && h.lit() == "" && h.shows("2. No") && !h.shows("to reject")
+            h.reads("\u{1b}[A")
+            h.reads(DOWN)
+            assert h.picked_in_list() == "parser" && h.answers_to() == ""
+            h.reads("\r")
+            assert h.picked_in_list() == "" && h.lit() == "2. No"
+            h.reads("\u{1b}[A")
+            assert h.lit() == "1. Yes"
+            // Only the last row lets go of it.
+            h.reads("\u{1b}[A")
+            assert h.lit() == "2. No" && h.answers_to() == ""
+        }
+    }
+    // With nobody beside main it goes round.
+    let alone = hand(80, 24)
+    alone.reads("go\r")
+    alone.asks(7, "Run it")
+    alone.reads("$DOWN$DOWN")
+    assert alone.lit() == "1. Yes" && !alone.w.is_listing
+}
+
+test "beside boxes: a link, a form, a plan and questions give the keys to the list from their last row, and have them back where they were" {
+    for (cols, rows) in TWO_SIZES {
+        let link = working_for(2, cols, rows)?
+        link.links_now(7)
+        link.reads(DOWN)
+        assert link.lit() == "2. Decline"
+        link.reads(DOWN)
+        assert link.picked_in_list() == "parser" && link.lit() == "" && !link.shows("Enter to choose")
+        link.reads(ESC)
+        assert link.picked_in_list() == "" && link.lit() == "2. Decline" && link.answers_to() == ""
+
+        let form = working_for(2, cols, rows)?
+        form.forms(7, NAME_FORM)
+        form.reads("kept")
+        form.reads(DOWN)
+        assert form.picked_in_list() == ""
+        form.reads(DOWN)
+        assert form.picked_in_list() == "parser"
+        // Another agent stands in front for a while.
+        form.reads(DOWN)
+        assert form.picked_in_list() == "docs" && !form.shows("kept")
+        form.reads("\u{1b}[A")
+        assert form.shows("kept")
+        form.reads("\r")
+        form.reads("\u{1b}[A")
+        form.reads("!")
+        assert form.shows("kept!") && form.answers_to() == ""
+
+        let plan = working_for(2, cols, rows)?
+        plan.puts_plan(7)
+        plan.reads("${NOTED}smaller")
+        plan.reads(DOWN)
+        assert plan.picked_in_list() == "parser" && !plan.shows("❯ Note") && plan.shows("smaller")
+        plan.reads("\r")
+        assert plan.shows("❯ Note")
+        plan.reads(" still")
+        assert plan.shows("smaller still") && plan.answers_to() == ""
+
+        let asks = working_for(2, cols, rows)?
+        asks.quizzes(7)
+        let presses: u64 = 0
+        while asks.picked_in_list().is_empty() && presses < 12 {
+            asks.reads(DOWN)
+            presses += 1
+        }
+        assert presses > 1 && presses < 12 && asks.picked_in_list() == "parser"
+        // The list's mark alone.
+        assert asks.screen().split("\n--- styles")[0].lines().filter({ line => line.contains("❯") }).len() == 1
+        asks.reads(ESC)
+        assert asks.picked_in_list() == ""
+        asks.reads(DOWN)
+        assert asks.picked_in_list() == "parser" && asks.answers_to() == ""
+    }
+}
+
+test "beside boxes: a box between turns has no keys as its agent comes to the front, gets them by ctrl+x a once more and keeps them" {
+    let h = crew(["parser", "docs"])?
+    h.is(2)
+    h.asks(7, "Run it")
+    h.reads(ATTENTION)
+    assert h.w.key == 2 && h.lit() == "" && h.shows("ctrl+x a to answer")
+    h.pass(REST_MS)
+    h.reads("\r")
+    h.reads("1")
+    assert h.answers_to() == ""
+    h.reads("\u{15}")
+    h.reads(ATTENTION)
+    assert h.lit() == "1. Yes"
+    h.goes_to(1)
+    h.goes_to(2)
+    assert h.lit() == "1. Yes"
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers_to() == "2"
+}
+
+test "beside boxes: the second Enter, a held one and a digit do not answer a box that a switch has just brought (CHD-777)" {
+    // Two fast ones in the list.
+    let h = working_for(2)?
+    h.asks(7, "Run it")
+    h.goes_to(1)
+    h.pass(REST_MS)
+    h.reads("$DOWN$DOWN")
+    assert h.picked_in_list() == "parser"
+    h.reads("\r")
+    h.pass(50)
+    h.reads("\r")
+    assert h.picked_in_list() == "" && h.answers_to() == ""
+    // Held on it answers nothing however long the box is in view.
+    for _ in 0..10 {
+        h.pass(100)
+        h.reads("\u{1b}[13;1:2u")
+    }
+    assert h.answers_to() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers_to() == "2"
+
+    // A digit right after ctrl+x a.
+    let of_digit = working_for(2)?
+    of_digit.asks(7, "Run it")
+    of_digit.goes_to(1)
+    of_digit.pass(REST_MS)
+    of_digit.reads(ATTENTION)
+    of_digit.reads("1")
+    assert of_digit.w.key == 2 && of_digit.answers_to() == ""
+    of_digit.pass(REST_MS)
+    of_digit.reads("1")
+    assert of_digit.answers_to() == "2"
+
+    // Looked at in the list, and then Enter twice, the second not held.
+    let seen = working_for(2)?
+    seen.asks(7, "Run it")
+    seen.goes_to(1)
+    seen.reads("$DOWN$DOWN")
+    seen.pass(REST_MS)
+    seen.reads("\r")
+    seen.pass(REST_MS)
+    seen.reads("\r")
+    assert seen.answers_to() == "2"
+
+    // After x the Enter that was meant for the list finds main's box.
+    let closed = working_for(1)?
+    closed.asks(7, "Run it")
+    closed.goes_to(2)
+    closed.w.focus_list(true)
+    closed.reads("x")
+    assert closed.w.key == 1
+    closed.reads("\r")
+    closed.pass(50)
+    closed.reads("\r")
+    assert closed.answers_to() == ""
+}
+
+test "beside boxes: letters typed at one agent keep a digit off another's box, and the Enter of letters that fell on a box is that box's" {
+    let h = working_for(2)?
+    h.asks(7, "Run it")
+    h.goes_to(1)
+    h.reads("so")
+    h.goes_to(2)
+    h.pass(VIEW_MS)
+    h.reads("1")
+    assert h.answers_to() == ""
+    // They fall on the box, and their Enter comes only after another agent was written to.
+    h.reads("no")
+    h.goes_to(1)
+    h.reads("\r")
+    assert h.sent_each() == "1 so"
+    h.goes_to(2)
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers_to() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers_to() == "2"
+}
+
+test "beside boxes: no key of the list, nor ctrl+x a, takes the Enter of letters that fell on a box from it, or gives it to another (CHD-777)" {
+    // Letters on the box of the second, then the list from its last choice, by j and k to another and back, by a letter that does nothing
+    // there or by nothing; out of it by Esc or by Enter.
+    for between in ["jk", "q", "x", ""] {
+        for out in [ESC, "\r"] {
+            let h = working_for(2)?
+            h.asks(7, "Run it")
+            h.pass(REST_MS)
+            h.reads("no")
+            h.reads(DOWN)
+            h.reads(DOWN)
+            assert h.picked_in_list() == "parser"
+            if between == "x" {
+                h.reads(DOWN)
+                h.reads("x")
+            } else { h.reads(between) }
+            if between == "x" { h.goes_to(2) }
+            h.reads(out)
+            assert h.w.key == 2 && h.picked_in_list() == ""
+            h.reads("\u{1b}[A")
+            h.pass(REST_MS + 100)
+            h.reads("\r")
+            assert h.answers_to() == ""
+            h.pass(REST_MS)
+            h.reads("\r")
+            assert h.answers_to() == "2"
+        }
+    }
+    // The box of the one that they lead to has no such letters, and keeps its own.
+    for has_list in [true, false] {
+        let way: Vec<str> = if has_list { [DOWN, DOWN, "j", ESC] } else { [ATTENTION] }
+        let h = working_for(3)?
+        h.asks(8, "Run that")
+        h.goes_working(2)
+        h.asks(7, "Run it")
+        h.pass(REST_MS)
+        h.reads("no")
+        for key in way { h.reads(key) }
+        assert h.w.key == 3 && h.picked_in_list() == ""
+        h.pass(REST_MS + 100)
+        h.reads("\r")
+        assert h.answers_to() == "3"
+        h.goes_to(2)
+        h.pass(REST_MS + 100)
+        h.reads("\r")
+        assert h.answers_to() == ""
+    }
+}
+
+test "beside boxes: a letter that the list lets fall keeps a digit off the box for a while, one that it or ctrl+x a goes by does not (CHD-777)" {
+    for (key, answered) in [("j", "3"), ("q", ""), (ATTENTION, "3")] {
+        let h = working_for(3)?
+        h.asks(8, "Run that")
+        h.goes_working(2)
+        h.reads("so")
+        if key != ATTENTION { h.w.focus_list(true) }
+        h.pass(REST_MS - 100)
+        h.reads(key)
+        if key == "q" { h.reads(DOWN) }
+        if key != ATTENTION { h.reads(ESC) }
+        h.pass(VIEW_MS + 50)
+        h.reads("1")
+        assert h.w.key == 3 && h.answers_to() == answered
+    }
+}
+
+test "beside boxes: a box that comes while the list has the keys leaves them there, for the agent in front and for one that is stepped to" {
+    let h = working_for(2)?
+    h.w.focus_list(true)
+    h.asks(7, "Run it")
+    assert h.picked_in_list() == "parser" && h.lit() == ""
+    h.reads(DOWN)
+    h.reads("\u{1b}[A")
+    assert h.picked_in_list() == "parser" && h.lit() == "" && h.shows("Run it")
+    h.reads(ESC)
+    assert h.picked_in_list() == "" && h.lit() == "1. Yes" && h.answers_to() == ""
+}
+
+test "beside boxes: the name in a heading is bold in its agent's colour, and the rest of it as it was" {
+    for is_form in [false, true] {
+        let h = working_for(3)?
+        if is_form { h.forms(7, NAME_FORM) } else { h.asks(7, "Run it") }
+        let lines = h.screen().split("\n--- styles")
+        let y: u64 = 0
+        for line in lines[0].lines() {
+            if line.contains("│ docs asks") { break }
+            y += 1
+        }
+        let styles = lines[1].lines()
+        assert styles.contains("$y:2-6 #c49cff - bold")
+        assert styles.any({ line => line.starts_with("$y:7-") }) == is_form && (!is_form || styles.contains("$y:7-21 #b1b9f9 - bold"))
+    }
+}
+
+test "beside boxes: two that have the same number are two: neither the keys nor the time in view of one is the other's" {
+    let h = crew(["parser", "docs"])?
+    for key in [2u64, 3] {
+        h.goes_to(key)
+        h.is(key)
+        h.asks(7, "Run $key")
+    }
+    h.goes_to(2)
+    h.reads(ATTENTION)
+    assert h.lit() == "1. Yes"
+    h.goes_to(3)
+    assert h.lit() == "" && h.shows("ctrl+x a to answer")
+    h.reads(ATTENTION)
+    h.goes_to(2)
+    h.pass(REST_MS)
+    h.goes_to(3)
+    // A frame that shows it is the first of its time in view, with the other's behind it.
+    assert h.lit() == "1. Yes"
+    h.reads("1")
+    assert h.answers_to() == ""
+    h.pass(REST_MS)
+    h.reads("1")
+    assert h.answers_to() == "3"
+}
+
+test "beside boxes: a request in front is cancelled as its agent is closed, and the one that comes to the front has its own" {
+    let h = crew(["parser", "docs"])?
+    for key in [1u64, 2] {
+        h.goes_working(key)
+        h.asks(7, "Run $key")
+    }
+    h.sent_to = []
+    h.w.focus_list(true)
+    h.reads("x")
+    assert h.w.key == 2 && h.answers_to() == ""
+    h.reads("x")
+    let told = std.mem.take(mut h.sent_to)
+    assert told.any({ each => each.0 == 2 && each.1.contains("cancelled") }) && !told.any({ each => each.0 == 1 })
+    assert h.w.key == 1 && h.shows("Run 1") && h.w.app.sessions[0].waits.len() == 1
+}

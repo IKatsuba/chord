@@ -1,0 +1,41 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › text:short hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ ! echo one
+   ⎿  one
+   ⎿  Interrupted by user
+
+ › look at that
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  Not taken into the running turn · it stays queued     Opus 5.6 · high effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+8:1-2 #fd5db1
+9:3-4 - - dim
+10:3-4 - - dim
+10:6-25 #ff6b80
+12:1-2 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-51 #ffc107
+23:56-78 - - dim

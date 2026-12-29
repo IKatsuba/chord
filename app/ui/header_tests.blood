@@ -1,0 +1,54 @@
+namespace chord.ui
+
+priv fn beside(cwd: str, model: Option<str>, width: u64, look: Look = Look {}) -> str {
+    let r = header_rows(chord.session.Spec { agent: "fake", command: .Argv { argv: ["x"] }, cwd: cwd.clone() }, Heading { model: model.clone() }, "", chord.words.Bases { homes: ["/home/x"] }, look, width)
+    let g = terminal.new_grid(width, r.len())
+    for y in 0..r.len() { r.paint(mut g, y, 0, y, width) }
+    cellkit.golden(g)
+}
+
+test "header: the mark in every theme is that of app/ui/mark.txt" {
+    provide { std.sys.Host } {
+        let theme = ""
+        let y: u64 = 0
+        let seen: u64 = 0
+        for line in std.sys.Fs.read_text("app/ui/mark.txt")?.lines() {
+            if line.is_empty() { continue }
+            if !line.starts_with(" ") {
+                theme = line.clone()
+                y = 0
+                continue
+            }
+            let got = beside("/", .None, 7, Look.of(theme, theme == "plain"))
+            let (row, styles) = ("", got[(got.find("--- styles") catch { std.NotFound {} => 0 })..].lines())
+            let at: u64 = 0
+            for part in line.trim().split(" | ") {
+                let end = part.find_from("\"", 1)?
+                let glyphs = part[1..end]
+                row.push(glyphs)
+                let to = at + cellkit.width.cells(glyphs)
+                let colours = part[end + 1..].trim().replace("greenBright", "a10").replace("green", "a2")
+                let look = if colours.ends_with(" -") { colours[..colours.len() - 2].clone() } else { colours }
+                // The spaces at a row's end have no look of their own.
+                if look != "-" { assert styles.contains("$y:$at-$to $look") }
+                at = to
+            }
+            assert got.lines()[y] == row.trim_end()
+            y += 1
+            seen += 1
+        }
+        assert seen == 28
+    }
+}
+
+test "header: a row that is too long loses its middle, a directory its front, at a / where it can" {
+    let text = beside("/home/x/projects/chord", .Some("Large\nand more"), 40)
+    assert text.lines()[1..4].to_vec() == ["▀██▄   fake · Large", "▄██▀   ~/projects/chord", "█▀     /help"]
+    assert beside("/home/x/projects/chord", .None, 20).lines()[1..3].to_vec() == ["▀██▄   fake", "▄██▀   …/chord"]
+    assert beside("/", .Some("A\u{1b}]0;title\nmore\u{7}B\nC"), 40).lines()[1] == "▀██▄   fake · AB"
+    // Nothing is left after the last `/`, or none is in what is left.
+    assert cut_path("/a/averylongname", 6) == "…gname" && cut_path("/averylong/", 6) == "…long/"
+    assert cut_path("/a/b", 0) == "…" && cut_path("/a/漢字/b", 5) == "…/b"
+    assert beside("/", .Some("a model with a long name"), 20).lines()[1] == "▀██▄   fake ... name"
+    for width in 1..8u64 { assert beside("/home/x", .Some("m"), width).lines()[1] == ["▀", "▀█", "▀██", "▀██▄", "▀██▄", "▀██▄", "▀██▄"][width - 1] }
+}

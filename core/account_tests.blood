@@ -1,0 +1,52 @@
+/// The shapes of an account, one by one.
+namespace chord.account
+
+priv fn heard(status: str) -> Account fails { std.json.Bad } {
+    let doc = chord.json.read(status)?
+    Account.heard(doc.root())
+}
+
+test "an account is asked for once, and what was heard stays when the question fails" {
+    assert Account.Untold.asked() == .Asked
+    assert Account.Asked.failed() == .Unanswered
+    let said = heard("{\"state\":\"authenticated\"}")?
+    assert said.asked() == said
+    assert said.failed() == said
+}
+
+test "a state that ACP has no word for is unknown, and then nothing is reported" {
+    for (status, state) in [("{\"state\":\"not_required\"}", "not_required"), ("{\"state\":\"later\",\"x\":1}", "unknown"), ("{\"state\":5}", "unknown"), ("{}", "unknown")] {
+        let account = heard(status)?
+        assert (if account is .Heard { status: kept } { chord.account.state(kept) } else { "" }) == state
+        assert reported("fake", account).is_none()
+    }
+    for each in [Account.Untold, .Asked, .Unanswered] { assert reported("fake", each).is_none() }
+}
+
+test "the active accounts are told, or all where none is, each on one line without its colours" {
+    let a = "{\"label\":\" Max \",\"email\":\"a@example.com\"}"
+    let b = "{\"active\":true,\"label\":\"\\u001b[31mRed\\u001b[39m\\n  one\",\"organization\":\"Org\"}"
+    assert lines("{\"accounts\":[$a,5]}") == ["Max · a@example.com"]
+    assert lines("{\"accounts\":[$a,$b]}") == ["Red one · Org"]
+    assert lines("{\"accounts\":5}").is_empty()
+    assert reported("fake", heard("{\"state\":\"authenticated\",\"accounts\":[$a]}")?) == .Some("fake reports Max · a@example.com.")
+    assert reported("fake", heard("{\"state\":\"authenticated\"}")?) == .Some("fake reports signed in.")
+    assert reported("fake", heard("{\"state\":\"unauthenticated\"}")?) == .Some("fake reports that no account is signed in.")
+}
+
+test "a record gets the agent's words and its ways in, never the account, and gives them back" {
+    let sign = SignIn { message: "No \"key\"", ways: [Way { name: .Some("Log in"), description: .Some("A page") }, Way { description: .Some("only") }], account: heard("{\"state\":\"unauthenticated\",\"accounts\":[{\"email\":\"a@example.com\"}]}")? }
+    let text = sign.recorded()
+    assert text == "{\"message\":\"No \\\"key\\\"\",\"ways\":[{\"name\":\"Log in\",\"description\":\"A page\"},{\"description\":\"only\"}]}"
+    assert SignIn.read(text) == .Some(SignIn { account: .Untold, ..sign.clone() })
+    for odd in ["", "5", "{", "{\"message\":\"m\"}", "{\"message\":5,\"ways\":[]}", "{\"message\":\"m\",\"ways\":[5]}", "{\"message\":\"m\",\"ways\":[{\"name\":5}]}"] { assert SignIn.read(odd).is_none() }
+}
+
+test "the ways in are named with what they are for, before what the person can do" {
+    let doc = chord.json.read("{\"authMethods\":[{\"name\":\"Log in\",\"description\":\"A page\"},{\"name\":\" Key \"},{\"description\":\"only\"},{\"id\":\"x\",\"name\":\" \"}]}")?
+    let sign = SignIn { message: "m", ways: ways_of(doc.root()) }
+    assert sign.lines("fake") == ["fake offers: Log in (A page), Key, only", way_on("fake")]
+    assert SignIn { message: "m" }.lines("fake") == [way_on("fake")]
+    assert offers_line("fake", 1) == "fake offers this sign-in:"
+    assert offers_line("fake", 2) == "fake offers these sign-ins:"
+}

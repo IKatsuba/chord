@@ -1,0 +1,273 @@
+/// What can be opened over an agent's request, and what the window says around it: a form, a link and questions stand in the prompt's place, a
+/// plan beside it. How it looks is in `ask_shots_tests.blood`.
+namespace chord.ui
+
+priv const FORM: str = r#"{"type":"object","properties":{"on":{"type":"boolean","title":"On"}}}"#
+
+/// A window in a turn with one of the four in front and `draft` in the prompt, nothing typed for long.
+priv fn besides(kind: str, draft: str = "", cols: u64 = 80) -> Hand {
+    let h = opening(cols, 40)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"plan","name":"Plan"}]}}}"#])
+    h.reads("go\r")
+    h.reads(draft)
+    h.pass(1_000)
+    h.sent.clear()
+    h.brings(kind)
+    h
+}
+
+/// The agent asks with the number 7, in view for long enough.
+priv fn Hand.brings(mut h: Hand, kind: str) {
+    if kind == "plan" {
+        h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"p\",\"title\":\"Plan\",\"status\":\"in_progress\"}")
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"x.ai/exit_plan_mode\",\"params\":{\"sessionId\":\"${h.session}\",\"toolCallId\":\"p\",\"planContent\":\"# Do it\"}}"])
+    } else {
+        let what = if kind == "link" { "\"mode\":\"url\",\"elicitationId\":\"e\",\"url\":\"https://ask.invalid/\"" } else { "\"mode\":\"form\",\"requestedSchema\":${if kind == "form" { FORM } else { OF_CLAUDE }}" }
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"message\":\"Say it\",$what}}"])
+    }
+    h.pass(VIEW_MS)
+}
+
+test "beside: in the prompt's place no search, palette or editor opens, and beside a plan its keys work" {
+    for kind in ["form", "link", "questions", "plan"] {
+        let is_beside = kind == "plan"
+        let h = besides(kind)
+        // A form's first field here is no text, and questions begin at an option.
+        h.reads("?")
+        assert h.w.is_help
+        h.reads("?")
+        assert !h.w.is_help
+        h.reads("\u{10}")
+        assert h.w.seek.is_none()
+        h.reads("\u{12}")
+        assert h.w.search.is_some() == is_beside
+        if is_beside { h.reads(ESC) }
+        h.reads(SHIFT_TAB)
+        assert h.w.app.sessions[0].pending_mode.is_some() == (is_beside || kind == "link")
+        let was_open = h.w.is_open
+        h.reads("\u{f}")
+        assert h.w.is_open != was_open
+        h.reads("\u{7}")
+        assert h.w.editing.is_some() == is_beside
+        // None of them answered.
+        for sent in h.sent { assert !sent.contains("\"id\":7") }
+    }
+}
+
+test "beside: a search that was opened beside a plan has the keys until it is closed, and answers nothing" {
+    let h = besides("plan")
+    h.reads("\u{12}g")
+    assert h.w.search.is_some() && h.shows("search prompts: g") && h.shows("❯ 1. Yes, start implementing")
+    h.reads(ESC)
+    assert h.w.search.is_none() && h.shows("❯ 1. Yes, start implementing") && h.draft() == ""
+    h.reads("\u{12}g\r")
+    assert h.w.search.is_none() && h.draft() == "go"
+    for sent in h.sent { assert !sent.contains("\"id\":7") }
+    // The plan has them again.
+    h.pass(1_000)
+    h.reads("\r")
+    assert h.sent.any({ sent => sent.contains("approved") }) && h.draft() == "go"
+}
+
+test "beside: a search and the shortcuts from before give a request that comes its keys, and the draft stays" {
+    for kind in ["form", "link", "questions", "plan"] {
+        let h = hand(80, 40)
+        h.reads("go\r")
+        h.pass(1_000)
+        h.reads("mine\u{12}g")
+        h.brings(kind)
+        assert h.w.search.is_none() && h.draft() == "mine" && !h.shows("search prompts")
+        h.pass(1_000)
+        h.sent.clear()
+        h.reads(ESC)
+        assert h.sent.any({ sent => sent.contains("\"id\":7") }) && h.shows("mine")
+    }
+}
+
+test "beside: Tab sends the queue on while a plan waits, and in the prompt's place it does not" {
+    for kind in ["link", "plan"] {
+        let h = besides(kind, "next\r")
+        h.reads("\t")
+        // The key was heard: this agent takes nothing into a turn.
+        assert h.shows(NO_STEER) == (kind == "plan")
+        for sent in h.sent { assert !sent.contains("\"id\":7") }
+    }
+}
+
+test "beside: a ? in a box's text is text, and with a draft there it opens nothing" {
+    let note = besides("plan")
+    note.reads("${NOTED}?")
+    assert !note.w.is_help && note.shows("Note  ?")
+    let own = besides("questions")
+    own.reads("$DOWN${DOWN}?")
+    assert !own.w.is_help
+    for kind in ["link", "plan"] {
+        let h = besides(kind, "mine")
+        h.reads("?")
+        assert !h.w.is_help && h.draft() == "mine"
+    }
+}
+
+test "beside: a plan's choices leave ! and Backspace to an empty draft, and its note takes both" {
+    let h = besides("plan")
+    h.reads("!")
+    assert h.w.is_bash && h.draft() == ""
+    h.reads("\u{7f}")
+    assert !h.w.is_bash
+    h.reads("!")
+    h.reads("${NOTED}!a\u{7f}")
+    assert h.w.is_bash && h.shows("❯ Note  !") && !h.shows("!a")
+    // The mode stays after the answer.
+    h.pass(1_000)
+    h.sent.clear()
+    h.reads(ESC)
+    assert h.sent.any({ sent => sent.contains("revise") }) && h.w.is_bash && h.ran.is_empty()
+    let noted = besides("plan")
+    noted.reads("$NOTED!")
+    assert !noted.w.is_bash && noted.shows("❯ Note  !")
+    // In the prompt's place there is no draft to turn.
+    let link = besides("link")
+    link.reads("!")
+    assert !link.w.is_bash
+}
+
+test "beside: Ctrl+V or an empty paste beside a plan puts the image into the draft, from its note too, and none in bash mode" {
+    for (keys, asks, is_pasted) in [("", 1u64, false), (NOTED, 1, false), ("!", 0, false), ("", 1, true), (NOTED, 1, true), ("!", 0, true)] {
+        let h = besides("plan")
+        h.w.app.sessions[0].takes_images = true
+        h.reads(keys)
+        if is_pasted { h.pastes("") } else { h.reads("\u{16}") }
+        assert h.pasted.len() == asks
+        if asks == 0 { continue }
+        let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "AAAA" } }])
+        assert h.draft().contains("[Image #1]") && h.shows("Approve Plan")
+    }
+}
+
+test "beside: Ctrl+W beside a plan cuts in its note alone, and an image right before the draft's caret goes with the next prompt (Q525)" {
+    // The marker on a choice, on an empty note and on one with words; what the plan is answered then.
+    for (keys, answer) in [("", "{\"outcome\":\"approved\"}"), (NOTED, "{\"outcome\":\"revise\"}"), ("${NOTED}one two", "{\"outcome\":\"revise\",\"feedback\":\"one\"}")] {
+        let h = besides("plan")
+        h.w.app.sessions[0].takes_images = true
+        h.reads("\u{16}")
+        let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "QQ==" } }])
+        assert h.draft() == "[Image #1] " && h.w.draft.caret() == h.draft().len()
+        h.reads(keys)
+        h.reads("\u{17}")
+        assert h.draft() == "[Image #1] " && h.w.held_ids() == [1u64] && !h.shows("two")
+        h.pass(1_000)
+        h.sent.clear()
+        h.reads("\r")
+        assert h.told() == answer
+        h.ends(2)
+        h.pass(1_000)
+        h.reads("\r")
+        let prompts = h.sent.filter { line => line.contains("\"session/prompt\"") }
+        assert prompts.len() == 1 && prompts[0].contains("[Image #1]") && prompts[0].contains("QQ==")
+    }
+}
+
+test "beside: letters and a paste beside a plan go nowhere" {
+    let h = besides("plan", "mine")
+    h.reads("abc!/")
+    h.pastes("pasted")
+    assert h.draft() == "mine" && !h.w.is_bash && !h.shows("pasted")
+}
+
+/// A permission with the number 8, seen by no one while a plan is in front.
+priv fn Hand.asks_behind(mut h: Hand) {
+    h.asks_now(8, "Run")
+    h.pass(1_000)
+}
+
+test "beside: a permission that waits behind a plan takes the draft's keys, and what was typed stays whole" {
+    // With no permission there `!`, Ctrl+V, Ctrl+R and Ctrl+G do what they do in the prompt.
+    for (is_behind, draft) in [(false, ""), (true, ""), (false, "mine too"), (true, "mine too")] {
+        for keys in ["!", "\u{12}", "\u{16}", "\u{07}", "ab", "\u{17}", "\u{15}", "\u{7f}", "\u{1b}[A\u{1b}[A", "\t"] {
+            let h = besides("plan", draft)
+            h.w.app.sessions[0].takes_images = true
+            if is_behind { h.asks_behind() }
+            h.reads(keys)
+            assert h.draft() == draft && h.told() == "" && h.shows("Approve Plan")
+            assert h.w.is_bash == (keys == "!" && !is_behind && draft.is_empty())
+            assert h.w.search.is_some() == (keys == "\u{12}" && !is_behind)
+            assert h.pasted.is_empty() == (keys != "\u{16}" || is_behind)
+            assert h.w.asks_editor == (keys == "\u{07}" && !is_behind)
+        }
+        let h = besides("plan", draft)
+        h.w.app.sessions[0].takes_images = true
+        if is_behind { h.asks_behind() }
+        h.pastes("")
+        assert h.pasted.is_empty() == is_behind && h.draft() == draft
+    }
+}
+
+test "beside: after a search the plan has to be in view anew before Enter or a digit answers it, however the search ended" {
+    let approved = "{\"outcome\":\"approved\"}"
+    // Esc, and Ctrl+C.
+    for end in [ESC, "\u{03}"] {
+        for key in ["\r", "1"] {
+            for ms in [VIEW_MS - 1, VIEW_MS] {
+                let h = besides("plan", "mine too")
+                h.reads("\u{12}")
+                h.pass(1_000)
+                h.reads(end)
+                assert h.w.search.is_none() && h.draft() == "mine too"
+                // A read comes a millisecond later.
+                h.pass(ms - 1)
+                h.reads(key)
+                assert h.told() == (if ms < VIEW_MS { "" } else { approved })
+            }
+        }
+        // All before a frame.
+        let h = besides("plan", "mine too")
+        h.reads("\u{12}")
+        h.is_still = true
+        h.reads("$end\r")
+        assert h.told() == ""
+    }
+    // The Enter that takes what was found is held till 700 ms are over, and a digit waits for the plan alone.
+    for (key, ms, is_yes) in [("\r", VIEW_MS, false), ("\r", REST_MS - 1, false), ("\r", REST_MS, true), ("1", VIEW_MS - 1, false), ("1", VIEW_MS, true)] {
+        let h = besides("plan", "mine too")
+        h.reads("\u{12}")
+        h.pastes("g")
+        h.pass(1_000)
+        h.reads("\r")
+        assert h.w.search.is_none() && h.draft() == "go" && h.told() == ""
+        h.pass(ms - 1)
+        h.reads(key)
+        assert h.told() == (if is_yes { approved } else { "" })
+    }
+    // Esc says no at once.
+    let h = besides("plan", "mine too")
+    h.reads("\u{12}")
+    h.pass(1_000)
+    h.reads("\u{03}")
+    h.reads(ESC)
+    assert h.told() == "{\"outcome\":\"revise\"}"
+    let twice = besides("plan", "mine too")
+    twice.reads("\u{12}")
+    twice.pass(1_000)
+    twice.reads(ESC)
+    twice.reads(ESC)
+    assert twice.told() == "{\"outcome\":\"revise\"}" && twice.draft() == "mine too"
+}
+
+test "beside: a permission that comes behind a plan closes the search, and a key meant for the query answers neither" {
+    for key in ["\r", "1"] {
+        let h = besides("plan", "mine too")
+        h.reads("\u{12}g")
+        h.pass(1_000)
+        assert h.w.search.is_some()
+        h.asks_now(8, "Run")
+        // A read comes a millisecond later.
+        h.pass(VIEW_MS - 2)
+        assert h.w.search.is_none() && h.draft() == "mine too"
+        h.reads(key)
+        assert h.told() == ""
+        h.pass(1_000)
+        h.reads(key)
+        // The plan, and not the permission that nobody has seen.
+        assert h.told() == "{\"outcome\":\"approved\"}"
+    }
+}

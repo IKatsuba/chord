@@ -1,0 +1,70 @@
+namespace chord.ui
+
+test "a replacement wait follows its own agent across a split and a rejoined group" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    for id in ["a", "b"] {
+        h.tells("{\"sessionUpdate\":\"subagent_spawned\",\"subagentSessionId\":\"$id\",\"name\":\"$id\",\"task\":\"Look\",\"capabilities\":{}}")
+        for key in ["same", "last"] {
+            h.tells_in(id, "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$key\",\"title\":\"Read $id-$key\",\"status\":\"pending\"}")
+        }
+        if id == "a" { h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"g","title":"Review","_meta":{"chord/guardian":"approved"}}"#) }
+    }
+    let ask = r#"{"jsonrpc":"2.0","id":ID,"method":"session/request_permission","params":{"sessionId":"WHO","toolCall":{"toolCallId":"same","title":"Read WHO-same"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"}]}}"#
+    h.agent([ask.replace("ID", "7").replace("WHO", "a")])
+    assert h.shows("Read(a-same) · waiting for permission") && h.shows("Read(b-last)")
+    h.agent([
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"g","_meta":{"chord/guardian":"inProgress"}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#,
+        ask.replace("ID", "8").replace("WHO", "b"),
+    ])
+    assert !h.shows("Running 2 agents") && h.shows("Guardian reviewing…")
+    assert h.shows("Read(b-same) · waiting for permission") && !h.shows("Read(a-same) · waiting")
+    h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"g","_meta":{"chord/guardian":"approved"}}"#)
+    assert h.shows("Running 2 agents…") && !h.shows("Guardian")
+    assert h.shows("Read(a-last)") && h.shows("Read(b-same) · waiting for permission")
+    let _ = h.answers()
+    h.pass(700)
+    h.reads("1")
+    assert h.answers() == "8 \"y\"" && h.shows("Read(b-last)") && !h.shows("waiting for permission")
+}
+
+test "a subagent message keeps both ends of a resize and its task stays folded" {
+    provide { std.sys.Host } {
+        let h = shot("claudelong", 120, 40)?
+        let full = h.screen()
+        assert full.contains("→ to Agent") && full.contains(" lines")
+        for width in 1..=200 {
+            h.a.resize(width.to_u16(), 24)
+            h.frame()
+            assert terminal.verify_invariants(h.a.rt.grid)
+        }
+        h.a.resize(120, 40)
+        h.frame()
+        assert h.screen() == full
+    }
+}
+
+test "the same end rows appear with the turn answer and in a later read" {
+    provide { std.sys.Host } {
+        let lines = std.sys.Fs.read_text("$PLAYS/agentends.jsonl")?.trim().lines()
+        let split: u64 = 0
+        for line in lines {
+            split += 1
+            if line.contains("\"stopReason\":\"end_turn\"") { break }
+        }
+        assert split > 1 && split < lines.len()
+        let together = hand(120, 40)
+        let apart = hand(120, 40)
+        together.reads("go\r")
+        apart.reads("go\r")
+        together.agent(lines)
+        apart.agent(lines[..split])
+        apart.pass(30)
+        apart.agent(lines[split..])
+        assert together.screen() == apart.screen()
+        assert together.shows("✓ Agent done · agent · done in 0s")
+        assert together.shows("✗ Agent lost · agent · disconnected after 0s")
+        assert together.shows("■ Agent cancelled · agent · stopped after 0s")
+    }
+}

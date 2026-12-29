@@ -1,0 +1,79 @@
+namespace cellkit
+
+test "a slow paste has no deadline and emits its entire large payload only at the last byte" {
+    let f = Filter {}
+    let rx = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    let chunk = "👩‍💻\u{0}\u{3}\u{4}\r\n\u{1b}[A\u{1b}[201"
+    let bytes = std.bytes.of_str(chunk.repeat(1024))
+    f.feed(std.bytes.of_str(OPEN), 1, mut rx, mut pastes)
+    for i in 1u64..=64 {
+        let now = i * 60_000_000_000
+        f.feed([], now, mut rx, mut pastes)
+        f.feed(bytes, now + 1, mut rx, mut pastes)
+        assert f.deadline == 0 && rx.is_empty() && pastes.is_empty()
+    }
+    f.feed(std.bytes.of_str(SHUT[..5]), 4_000_000_000_000, mut rx, mut pastes)
+    f.feed([], 5_000_000_000_000, mut rx, mut pastes)
+    assert f.deadline == 0 && rx.is_empty() && pastes.is_empty()
+    f.feed(b"~", 6_000_000_000_000, mut rx, mut pastes)
+    assert pastes.len() == 1 && pastes[0] == chunk.replace("\r\n", "\n").repeat(65536)
+    assert rx.to_str()? == "$OPEN$SHUT" && f.deadline == 0
+}
+
+test "empty reads expire a key exactly once at the deadline without moving it" {
+    for pair in [("\u{1b}", 30u64), ("\u{1b}O", 30u64), ("\u{1b}[2", 100u64), ("\u{1b}]11;x", 100u64), ("\u{1b}P1+r", 250u64)] {
+        let f = Filter {}
+        let rx = std.bytes.Bytes.new()
+        let pastes: Vec<str> = []
+        let until = 123 + pair.1 * 1_000_000
+        f.feed(std.bytes.of_str(pair.0), 123, mut rx, mut pastes)
+        assert f.deadline == until
+        f.feed([], until - 1, mut rx, mut pastes)
+        assert f.deadline == until && rx.is_empty()
+        f.feed([], until, mut rx, mut pastes)
+        let n = rx.len()
+        assert f.deadline == 0
+        f.feed([], until + 1, mut rx, mut pastes)
+        assert f.deadline == 0 && rx.len() == n && pastes.is_empty()
+    }
+    assert heard_at([("\u{1b}", 0), ("", 30), ("\n", 0), ("\r", 0)]) == "27/0 106/4 13/0 "
+    assert heard_at([("\u{1b}", 0), ("", 29), ("\n", 0), ("\u{1b}\r", 0)]) == "106/6 13/2 "
+}
+
+test "a raw opener survives every marker cut and a timer wake inside another sequence" {
+    let body = "\u{3}\r\u{4}\u{1b}[A"
+    let want = "[\u{3}\n\u{4}\u{1b}[A] [] [x] 106/4 13/0 "
+    for prefix in ["\u{1b}O", "\u{1b}[Ma", "\u{1b}]11;x", "\u{1b}P>|x", "\u{1b}P0+rx", "\u{1b}P1+rx"] {
+        for i in 1u64..6 {
+            for j in 1u64..6 {
+                for ms in [29u64, 30, 100, 250, 6000] {
+                    let got = heard_at([(prefix.clone(), 0), (OPEN[..i].clone(), 5), ("", ms),
+                        ("${OPEN[i..]}$body${SHUT[..j]}", 1), ("", 60_000),
+                        ("${SHUT[j..]}$OPEN$SHUT${pasted("x")}\n\r", 1)])
+                    assert got.ends_with(want)
+                    let before = got[..got.len() - want.len()]
+                    for code in ["99/4 ", "13/0 ", "100/4 ", "57352/0 "] { assert !before.contains(code) }
+                }
+            }
+        }
+    }
+}
+
+test "keys emitted before an SS3 timeout stay emitted when a paste finally opens" {
+    for ms in [25u64, 60] {
+        let got = heard_at([("\u{1b}O", 0), ("\u{1b}[2", 5), ("", ms), ("00~hello\r$SHUT", 0)])
+        assert got == (if ms == 25 { "27/0 79/0 [hello\n] " } else { "91/0 50/0 [hello\n] " })
+    }
+}
+
+test "bytewise input keeps torn UTF-8 and unfinished closing marks inside the right paste" {
+    let text = "${OPEN}é👩‍💻\u{1b}[201\r\n$SHUT${OPEN}漢\u{85}\u{3}$SHUT"
+    let pieces: Vec<Vec<u8>> = []
+    let gaps: Vec<u64> = []
+    for byte in std.bytes.of_str(text) {
+        pieces.push([byte])
+        gaps.push(6001)
+    }
+    assert heard_bytes(pieces, gaps) == "27/0 91/0 50/0 48/0 48/0 [é👩‍💻\u{1b}[201\n] 27/0 91/0 50/0 48/0 48/0 [漢\u{85}\u{3}] "
+}

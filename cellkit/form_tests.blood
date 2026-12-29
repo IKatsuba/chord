@@ -1,0 +1,100 @@
+namespace cellkit
+
+/// A form as it looks, without its styles and the rows after its fields.
+priv fn fields_seen(f: Form, width: u64, most: u64) -> Vec<str> {
+    let rows = form_seen(f, width, most)
+    let end = rows.len() - 4
+    rows[..end].to_vec()
+}
+
+priv fn form_seen(f: Form, width: u64, most: u64, has_keys: bool = true) -> Vec<str> {
+    let r = f.rows(width, most, FormLook {}, FormWords { accept: "Accept" }, has_keys)
+    let g = terminal.new_grid(width, r.len())
+    for y in 0..r.len() { r.paint(mut g, y, 0, y, width) }
+    let all = golden(g)
+    let text = all.split("--- styles")[0].clone()
+    [line.clone() for line in text.lines()]
+}
+
+/// Presses a key as `form_keys` has it; false where the place has no such key.
+priv fn Form.press(mut f: Form, key: str) -> bool {
+    for (name, what) in form_keys(f.place()) {
+        if name == key {
+            let _ = f.act(what)
+            return true
+        }
+    }
+    false
+}
+
+priv fn some_fields() -> Vec<FormField> {
+    [FormField { label: "Name", description: .Some("What it is called"), is_required: true, kind: .Text }, FormField { label: "Copies", kind: .Number { is_whole: true } },
+        FormField { label: "Public", kind: .YesNo }, FormField { label: "Region", kind: .One { options: ["Europe", "Asia"] } },
+        FormField { label: "Checks", kind: .Many { options: ["lint", "test", "build"] } }, FormField { label: "Else", kind: .Closed }]
+}
+
+priv fn empty_form() -> Form { Form.new(some_fields(), [.None, .None, .None, .None, .None, .None]) }
+
+test "form: each kind of field is filled in by its own keys" {
+    let f = empty_form()
+    assert fields_seen(f, 40, 20) == ["❯ * Name", "            What it is called", "    Copies  not set", "    Public  not set", "    Region  not set", "    Checks  not set", "    Else    can't be filled in here"]
+    assert f.insert("a\r\nb") && f.value(0) == .Some(.Text("a b"))
+    assert f.press("enter") && f.focused() == .Some(1)
+    assert f.insert("12") && f.insert("1.5") && f.insert("x") && f.value(1) == .Some(.Text("12"))
+    assert f.press("down") && !f.insert("y") && f.press("space") && f.value(2) == .Some(.Yes(true)) && f.press("space") && f.value(2) == .Some(.Yes(false))
+    assert f.press("tab") && f.press("right") && f.place() == .OpenOne && !f.hears(.Number(3)) && f.press("3") && f.value(3).is_none()
+    assert f.press("2") && f.value(3) == .Some(.One(1)) && f.place() == .List
+    assert f.press("enter") && f.press("space") && f.press("j") && f.press("space") && f.press("k") && f.press("space") && f.value(4) == .Some(.Many([0, 1]))
+    assert f.press("space") && f.press("esc") && f.value(4) == .Some(.Many([1])) && f.focused() == .Some(4)
+    assert fields_seen(f, 40, 20) == ["  ✔ Name    a b", "  ✔ Copies  12", "  ✔ Public  ☐ No", "  ✔ Region  Asia", "❯ ✔ Checks  test", "    Else    can't be filled in here"]
+    assert f.press("backspace") && f.value(4).is_none() && f.press("down") && !f.press("space") && f.press("down") && f.place() == .Accept
+    assert f.act(.Accept) == .Some(.Accepted) && f.act(.Leave) == .Some(.Left) && f.act(.Cancel) == .Some(.Cancelled)
+}
+
+test "form: what is wrong is shown once a field is left, or the form refused, and an empty one only then" {
+    let f = empty_form()
+    let _ = f.press("down")
+    assert fields_seen(f, 40, 20)[0] == "  * Name    not set"
+    let _ = f.insert("7")
+    f.blame(1, .Some("Two digits"))
+    assert fields_seen(f, 40, 20)[1] == "❯   Copies  7"
+    let _ = f.press("down")
+    assert fields_seen(f, 40, 20)[1..3] == ["  ⚠ Copies  7", "            Two digits"]
+    for _ in 0..4 { let _ = f.press("tab") }
+    assert f.place() == .Accept && f.act(.Accept).is_none() && f.focused() == .Some(0)
+    let rows = form_seen(f, 40, 20)
+    assert rows[0] == "❯ ⚠ Name" && rows[1] == "            Required" && rows[rows.len() - 3] == "  Accept   Decline     2 fields to fix"
+    let _ = f.insert("a")
+    f.blame(1, .None)
+    let fixed = form_seen(f, 40, 20)
+    assert fixed[0] == "❯ ✔ Name    a" && fixed[fixed.len() - 3] == "  Accept   Decline"
+}
+
+test "form: fields scroll whole, and one that is too tall is cut around its lit option" {
+    let f = empty_form()
+    assert fields_seen(f, 40, 4) == ["❯ * Name", "            What it is called", "    Copies  not set", "    ↓ 4 more fields"]
+    for _ in 0..3 { let _ = f.press("down") }
+    assert fields_seen(f, 40, 4) == ["    ↑ 2 more fields", "    Public  not set", "❯   Region  not set", "    ↓ 2 more fields"]
+    let _ = f.press("down")
+    let _ = f.press("space")
+    let _ = f.press("down")
+    assert fields_seen(f, 40, 5) == ["    ↑ 4 more fields", "❯   Checks  ▾", "            ❯ ☐ test", "    ↓ 1 more field"]
+    assert fields_seen(f, 40, 1) == ["❯   Checks  ▾"] && form_seen(f, 40, 0).len() == 3
+}
+
+test "form: without the keys nothing is lit and nothing is lost" {
+    let f = empty_form()
+    let _ = f.insert("ab")
+    let rows = form_seen(f, 40, 20, false)
+    assert rows[0] == "  ✔ Name    ab" && rows[rows.len() - 1] == "  Accept   Decline"
+    assert f.press("left") && f.insert("c") && f.value(0) == .Some(.Text("acb"))
+}
+
+test "form: a value of nothing at all is none: it does not do for a required field, and the list opens on its first option" {
+    let f = Form.new([FormField { label: "Name", is_required: true, kind: .Text }, FormField { label: "Checks", is_required: true, kind: .Many { options: ["lint", "test"] } }], [.Some(.Text("")), .Some(.Many([]))])
+    assert f.value(0).is_none() && f.value(1).is_none() && fields_seen(f, 40, 20)[1] == "  * Checks  not set"
+    let _ = f.insert("a")
+    assert f.press("down") && f.press("tab") && f.act(.Accept).is_none() && f.focused() == .Some(1)
+    assert f.press("space") && f.press("space") && f.value(1) == .Some(.Many([0]))
+    assert f.press("esc") && f.press("tab") && f.act(.Accept) == .Some(.Accepted)
+}

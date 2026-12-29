@@ -1,0 +1,21 @@
+# what chord draws
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+    1. mine
+  ❯ 2. claude · Claude Agent
+    3. other
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Ctrl+alt+shift+pagedown
+  ctrl+alt+shift+pageup to cancel
+
+--- styles
+0:9-14 - - bold
+0:15-31 - - dim
+5:2-13 #b1b9f9
+5:14-28 #b1b9f9 - dim
+8:2-37 - - dim
+9:2-34 - - dim
+10:2-33 - - dim

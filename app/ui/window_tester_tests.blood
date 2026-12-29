@@ -1,0 +1,271 @@
+namespace chord.ui
+
+test "a replacement wait takes no key before its frame and inherits no highlight" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        h.asks(7, "First")
+        h.asks(8, "Second")
+        h.reads("j")
+        assert h.lit() == "2. No"
+        let _ = h.w.hear([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#] }], h.now())
+        h.sends()
+        let _ = h.answers()
+        h.reads("1")
+        assert h.draft() == "1" && h.answers() == ""
+        assert h.lit() == "1. Yes" && h.shows("Second")
+        h.pass(700)
+        h.reads("2\u{1b}[200~1\r\u{1b}[201~1\r")
+        assert h.answers() == "8 \"n\"" && h.draft() == "1"
+    }
+}
+
+test "a paste started in the draft and finished over a request never answers it" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("keep\u{1b}[200~1\r")
+    h.asks(3, "Allow?")
+    h.pass(6001)
+    h.reads("\u{3}\u{4}\u{1b}[20")
+    h.pass(6001)
+    h.reads("1~")
+    assert h.answers() == "" && h.draft() == "keep" && h.lit() == "1. Yes"
+    assert !h.has_quit
+    h.reads("j")
+    h.a.resize(1, 1)
+    h.frame()
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.lit() == "2. No"
+    h.reads("\r")
+    assert h.answers() == "3 \"n\""
+}
+
+test "a request between turns gets no answer from the same read as attention" {
+    let h = between(120, 40)
+    h.reads("\u{18}a1")
+    assert h.answers() == "" && h.draft() == "1" && h.lit() == "1. Allow"
+    h.pass(700)
+    h.reads("\u{1b}[200~1\r\u{1b}[201~2")
+    assert h.answers() == "5 \"deny\"" && h.draft() == "1"
+}
+
+test "an interrupted queue comes back ahead of the live draft after a resize" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.pastes("漢\r\n👩‍💻")
+    h.reads("\r")
+    h.reads("next\r")
+    h.pastes("e\u{301}")
+    h.a.resize(20, 5)
+    h.frame()
+    h.reads(ESC)
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    h.a.resize(80, 24)
+    h.pass(5000)
+    assert h.prompts() == ["go"] && h.draft() == "漢\n👩‍💻\nnext\ne\u{301}"
+    h.reads("\u{7f}!")
+    assert h.draft() == "漢\n👩‍💻\nnext\n!"
+}
+
+test "a remote prompt during cancellation keeps its own request when the old answer arrives" {
+    let h = opening(80, 24)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentInfo":{"name":"@agentclientprotocol/claude-agent-acp"}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.reads("local\r")
+    h.reads(ESC)
+    h.tells(r#"{"sessionUpdate":"user_message_chunk","messageId":"m1","content":{"type":"text","text":"phone"}}"#)
+    h.asks(90, "Remote")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    h.pass(6000)
+    assert h.shows("phone") && h.shows("Remote") && h.lit() == "1. Yes"
+    h.reads("2")
+    assert h.answers() == "90 \"n\""
+}
+
+test "CHD-677/Q489, decided: as the Dart app, a request keeps the keys with its choices out of sight" {
+    for (cols, rows) in [(24u64, 8u64), (20, 5), (1, 1)] {
+        for shrink in [true, false] {
+            for (key, answer) in [("1", "allow"), ("\r", "allow"), (ESC, "deny")] {
+                let h = if shrink { writes(80, 24) } else { writes(cols, rows) }
+                if shrink {
+                    assert h.lit() == "1. Allow"
+                    h.a.resize(cols.to_u16(), rows.to_u16())
+                    h.frame()
+                }
+                assert h.lit() == "" && !h.shows("1. Allow") && !h.shows("2. Always allow") && !h.shows("3. Deny")
+                h.reads("x")
+                assert h.draft() == "" && h.answers() == ""
+                h.pass(700)
+                if key == "\r" {
+                    h.reads(key)
+                    assert h.answers() == "" && h.draft() == ""
+                    h.pass(700)
+                }
+                h.reads(key)
+                assert h.answers() == "0 \"$answer\"" && h.draft() == "" && !h.has_quit
+            }
+        }
+    }
+}
+
+test "the refusal stays visible below a wrapped option through selection, scrolling and resize" {
+    provide { std.sys.SystemFs } {
+        for (cols, rows) in [(60u64, 24u64), (50, 30)] {
+            let h = state("bigask", cols, rows)?
+            assert h.shows("3. No, and tell Claude") && h.shows("commands")
+            h.reads("jj\u{1b}[6~")
+            assert h.lit().starts_with("3. No") && h.w.ask.band.top > 0
+            h.pastes("1\r\u{1b}[H\u{3}\u{4}")
+            assert h.answers() == "" && !h.has_quit && h.lit().starts_with("3. No")
+            h.a.resize((cols - 1).to_u16(), rows.to_u16())
+            h.frame()
+            assert h.lit().starts_with("3. No") && h.shows("Esc to reject")
+            h.reads("\r")
+            assert h.answers() == "0 \"deny\""
+        }
+    }
+}
+
+test "the title stays pinned while scrolling from its continuation into the change" {
+    let h = hand(40, 24)
+    h.reads("go\r")
+    let title = "Pinned"
+    let lines = ""
+    for i in 1u64..24 {
+        title.push("\nTitle $i")
+        lines.push("Change $i\n")
+    }
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":${chord.json.encoded(title)},\"content\":[{\"type\":\"diff\",\"path\":\"a.txt\",\"newText\":${chord.json.encoded(lines)}}]},\"options\":$YES_NO}}"])
+    assert h.shows("Pinned") && h.shows("Title 1 ") && !h.shows("Change 1")
+    for _ in 0..21 { h.reads("\u{1b}[1;2B") }
+    assert h.shows("Pinned") && h.shows("Title 23") && h.shows("1 + Change 1")
+    h.reads("j\u{1b}[F")
+    assert h.shows("Pinned") && h.shows("23 + Change 23") && h.lit() == "2. No"
+    h.reads("\u{1b}[H")
+    assert h.shows("Title 1 ") && h.lit() == "2. No" && h.answers() == ""
+}
+
+test "undo after a queue interruption stops at the returned draft" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pastes("one\r\n漢")
+    h.reads("\r\u{1a}")
+    assert h.draft().is_empty()
+    h.pastes("e\u{301}👩‍💻")
+    h.reads("\u{1b}[D")
+    h.pastes("insert")
+    h.reads("\u{1a}")
+    assert h.draft() == "e\u{301}👩‍💻"
+    h.reads(ESC)
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    let returned = "one\n漢\ne\u{301}👩‍💻"
+    h.reads("\u{1a}")
+    assert h.draft() == returned
+    h.reads("\u{19}")
+    assert h.draft() == returned
+    h.reads("\u{7f}")
+    assert h.draft() == "one\n漢\ne\u{301}"
+    h.reads("\u{1a}\r")
+    assert h.prompts() == ["go", returned] && h.draft().is_empty()
+}
+
+test "the list keeps its place through zero height and follows again after losing its width" {
+    for narrow in [1u16, 2] {
+        let h = reading(80, 24, 50)
+        h.pastes("draft 漢👩‍💻")
+        h.reads("\u{1b}[5~")
+        let top = h.screen().lines()[0].clone()
+        h.a.resize(80, 1)
+        h.frame()
+        h.replies("  \nnewest")
+        h.a.resize(80, 24)
+        h.frame()
+        assert h.screen().lines()[0] == top && h.shows("new output")
+        h.a.resize(narrow, 24)
+        h.frame()
+        h.a.resize(120, 40)
+        h.frame()
+        assert h.shows("newest") && !h.shows("lines below") && h.w.transcript.follows()
+        assert h.draft() == "draft 漢👩‍💻"
+    }
+}
+
+test "a paste before the first request frame edits the draft, a paste after it never answers" {
+    let h = hand(80, 24)
+    h.reads("go\rab\u{1b}[D")
+    let _ = h.w.hear([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"Run"},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}]}}"#] }], h.now())
+    h.pastes("1\r\n漢👩‍💻")
+    assert h.draft() == "a1\n漢👩‍💻b" && h.lit() == "1. Yes" && h.answers() == ""
+    h.pastes("1\r\u{1b}\u{3}\u{4}")
+    assert !h.has_quit && h.answers() == "" && h.draft() == "a1\n漢👩‍💻b"
+    h.reads(ESC)
+    assert h.answers() == "9 \"n\""
+    h.reads("\u{1a}")
+    assert h.draft() == "ab"
+    h.reads("X")
+    assert h.draft() == "aXb"
+}
+
+test "streamed Markdown and split terminal escapes match one reply through resize and completion" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        let all = ""
+        for chunk in ["See [it][d].\n\n> foo\n*", "*bar**\n\n", "~~~json\n{\"a\": \"", "👩", "\u{200D}", "💻漢\", \"n\":1}\n~~~\n\n", "\u{1b}[3", "1m# E", "\u{301}\u{1b}[0m", "\n\n> [d]: u", " \"title", "\"\n\n", "end"] {
+            all.push(chunk)
+            h.replies(chunk)
+            let whole = hand(width, height)
+            whole.reads("go\r")
+            whole.replies(all)
+            assert h.screen() == whole.screen()
+        }
+        assert h.shows("See it (u).") && h.shows("👩‍💻漢") && !h.shows("[31m")
+        h.a.resize(7, 5)
+        h.frame()
+        h.ends(2)
+        h.a.resize(width.to_u16(), height.to_u16())
+        h.pass(1000)
+        let done = hand(width, height)
+        done.reads("go\r")
+        done.replies(all)
+        done.ends(2)
+        done.pass(1000)
+        assert h.screen() == done.screen() && h.w.wake(h.now()).is_none()
+    }
+}
+
+test "window: a paste and a wheel leave done alone until a key sees it" {
+    for (cols, rows) in [(12u64, 4u64), (80, 24), (120, 40)] {
+        let h = opening(cols, rows)
+        h.w.app.tell_of("fake", .Bell)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        h.reads("go\r")
+        h.w.app.tells.clear()
+        h.ends(2)
+        assert h.w.app.tells.len() == 2 && h.w.app.tells[0] is .Bell
+        assert h.w.app.tells[1] is .Record { record } && record.state == .Done
+        h.w.app.tells.clear()
+        h.reads("\u{1b}[200~draft\u{1b}[201~")
+        h.reads("\u{1b}[<64;2;2M")
+        assert h.draft() == "draft" && h.w.app.tells.is_empty()
+        h.reads("\u{1b}[D")
+        assert h.w.app.tells.len() == 1
+        assert h.w.app.tells[0] is .Record { record } && record.state == .Idle && record.title == "go"
+    }
+}
+
+test "two attempts while starting leave the edited draft and count once each" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = opening(width, height)
+        h.reads("first\r")
+        assert h.draft() == "first" && h.prompts().is_empty()
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#])
+        h.reads(" edit\r")
+        assert h.draft() == "first edit" && h.prompts().is_empty()
+        h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        assert h.draft() == "first edit"
+        h.reads("\r")
+        assert h.draft().is_empty() && h.prompts() == ["first edit"]
+        assert h.w.app.sessions[0].transcript.turn is .Running { turn: "turn-3", .. }
+    }
+}

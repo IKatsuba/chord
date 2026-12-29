@@ -1,0 +1,72 @@
+namespace chord.teams
+
+priv fn file_problem(text: str) -> str {
+    try { let _ = parsed("work", text, ["fake"])?; "" } catch { Problem { why } => why.clone() }
+}
+
+test "team files: member checks precede duplicate names, extra keys and an empty body" {
+    let first = "  - {name: read, role: r, agent: fake, instructions: i}"
+    let head = "---\nextra: true\ndescription: d\nlead: {agent: fake}\nmembers:\n$first"
+    assert file_problem("$head\n$first\n  - {name: last, role: false}\n---\n") == "members.2.role: invalid input: expected string, received boolean"
+    assert file_problem("$head\n$first\n---\n") == "members.1.name: read is named twice"
+    assert file_problem("$head\n---\n") == "unrecognized key: \"extra\""
+    assert file_problem("$head\n---\n".replace("extra: true\n", "")) == "the body is empty"
+}
+
+test "team files: a tab alone is read and an unindented flow mapping names the physical line" {
+    let text = "---\ndescription: d\n\t\nlead: {\n  agent: fake\n }\nmembers: [{name: read, role: r, agent: fake, instructions: i}]\n---\nx"
+    assert file_problem(text) == ""
+    for end in ["\n", "\r", "\r\n"] {
+        let wrong = text.replace(" }", "}").replace("\n", end)
+        assert file_problem("\u{FEFF}$wrong") == "the frontmatter is not valid YAML (flow continuation line not indented enough, line 6)"
+    }
+}
+
+test "team files: numbered runs keep their own instructions across a write and a read" {
+    for n in 1..=8 {
+        let members: Vec<Member> = []
+        for i in 0..n {
+            members.push(Member { name: "m$i", agent: "fake", role: "Reader $i", model: .Some("007"), instructions: "Read: $i\nCheck 🧪\n" })
+        }
+        let team = Team { description: "true", lead: Lead { agent: "fake", instructions: .Some("Lead only") }, members: move members, body: "# Check\n\nReport." }
+        let read = parsed("work", team.text(), ["fake"])?
+        assert read == team
+        let lead = read.lead_part("work", "work 2", ["work", "work 3"], "here")
+        assert lead.member.is_none() && lead.text.contains("running as work 2:") && lead.text.contains("by these names: work and work 3.")
+        for i in 0..n {
+            let part = read.member_part("work", read.members[i], "work 2", "here")
+            assert part.team == "work" && part.member == .Some("m$i")
+            assert part.text.contains("opened by its lead, work 2.") && part.text.contains("reaches your lead, work 2,")
+            assert part.text.contains("Your role: Reader $i\n\nYour instructions:\nRead: $i\nCheck 🧪\n\nThe members:")
+            assert !part.text.contains("Lead only") && part.text.ends_with("How the team works:\n# Check\n\nReport.")
+        }
+    }
+}
+
+test "team files: the closing marker takes the last break of the final literal block" {
+    let text = "---\ndescription: d\nlead: {agent: fake}\nmembers:\n  - name: read\n    role: r\n    agent: fake\n    instructions: \"follow up\\n\\n\"\n---\nBody"
+    let before = parsed("work", text, ["fake"])?
+    assert before.members[0].instructions == "follow up\n\n"
+    assert before.text().contains("instructions: |+\n      follow up\n\n---")
+    // The marker takes one break. One is left after |+.
+    let after = parsed("work", before.text(), ["fake"])?
+    assert after.members[0].instructions == "follow up\n"
+    assert before.member_part("work", before.members[0], "work", "here").text == after.member_part("work", after.members[0], "work", "here").text
+}
+
+/// Dart refuses these frontmatters. Q538 adds the physical line in the team file.
+test "team files: repeated keys point to the second occurrence even through aliases and escapes" {
+    for keys in ["lead: a\nlead: b", "&key lead: a\n*key : b", "lead: a\n\"le\\u0061d\": b", "1: a\n0x1: b"] {
+        let why = file_problem("---\ndescription: ok\n$keys\n---\nx")
+        assert why.starts_with("the frontmatter is not valid YAML (duplicate") && why.ends_with(", line 4)")
+    }
+}
+
+test "team files: spacing after properties and a pair of escaped surrogate halves" {
+    for value in ["&a[b]", "!!str[a]", "\"\\uD83D\\uDE00\""] {
+        let why = file_problem("---\ndescription: ok\nlead: $value\n---\nx")
+        assert why.starts_with("the frontmatter is not valid YAML (") && why.ends_with(", line 3)")
+    }
+    let rest = "lead: {agent: fake}\nmembers: [{name: read, role: r, agent: fake, instructions: i}]\n---\nx"
+    for value in ["!!str \"ok\"", "&a \"ok\""] { assert file_problem("---\ndescription: $value\n$rest") == "" }
+}

@@ -1,0 +1,101 @@
+namespace cellkit.gfm
+
+/// The blocks and pieces of `text`, each as a letter and what it holds in brackets.
+priv fn outline(text: str) -> str {
+    let d = parse(text)
+    let out = ""
+    let ends: Vec<u64> = []
+    for i in 0..d.nodes.len() {
+        while ends.len() > 0 && ends[ends.len() - 1] <= i {
+            ends.truncate(ends.len() - 1)
+            out.push(")")
+        }
+        let n = d.nodes[i]
+        let said = d.text[n.from.to_u64()..n.to.to_u64()].clone().replace("\n", "/")
+        ends.push(n.end.to_u64())
+        if n.kind == .Text {
+            out.push("'$said'")
+            ends.truncate(ends.len() - 1)
+            continue
+        }
+        out.push(match n.kind { .Paragraph => "p", .Heading(level) => "h$level", .Code(is_closed) => if is_closed { "code" } else { "open" }, .Rule => "rule", .Quote => "q", .Bullets(is_loose) => if is_loose { "loose" } else { "ul" }, .Numbers(first, _) => "ol$first", .Item(task) => match task { .None => "li", .Open => "todo", .Done => "done" }, .Table => "table", .Row => "row", .Cell(align) => match align { .Left => "l", .Center => "c", .Right => "r" }, .Definition => "def", .Link => "link", .Break => "br", _ => "?" })
+        out.push(if said.is_empty() { "(" } else { "<$said>(" })
+    }
+    for _ in ends { out.push(")") }
+    out
+}
+
+test "the blocks of a text, and the package's faults with them" {
+    for (text, want) in [
+        ("a\nb\n---\n\n***", "h2('a b')rule()"),
+        ("- a\n- [x] b\n\n  c", "loose(li(p('a'))done(p('b')p('c')))"),
+        ("> a\nb\n>\n> 2. c\n> 3. d", "q(p('a b')ol2(li(p('c'))li(p('d'))))"),
+        ("```sh x\n a\n```\n    b\n\n    c", "code<sh>(' a')code('b//c')"),
+        ("a | b\n:-: | -:\nc", "table(row(c('a')r('b'))row(c('c')))"),
+        ("[A]: u 't'\n\n> see [a]", "def<[A]: u 't'>()q(p('see 'link<u>('a')))"),
+        ("<div>\nx", "p('<div>'br()'x')"),
+        // A lone dash is the start of a list before it is a line under a heading: what stood over it is gone.
+        ("a\n-", "ul(li())"),
+        // The dashes of a table make a row of the blank line over them.
+        ("a\n\n\n|-|", "p('a')table(row(l()))"),
+        // A mark behind a backslash is one of the fence's.
+        ("~~~\\~\nb\n~~~", "open('b/~~~')"),
+        // A paragraph after another block in a tight item starts with a space.
+        ("- # a\n  b", "ul(li(h1('a')p(' b')))"),
+    ] {
+        assert outline(text) == want
+    }
+}
+
+test "where the package fails, the text stays a paragraph" {
+    assert outline("[a|b|c\n|-|-|") == "p('[a|b|c |-|-|')"
+    assert outline("[a]: <") == "p('[a]: <')"
+}
+
+test "no text is too much, and no depth" {
+    let n: u64 = 200_000
+    for (first, middle, line) in [(">", "a", ""), ("- ", "a", ""), ("1. ", "a", ""), ("> - ", "a", ""), (">", "a\n", "b\n"), ("- ", "a\n", " b\n"), ("1. > ", "a\n", "  b\n"), ("> -   ", "a\n", "  b\n c\n"), ("- ", "a\n\n", "b\n"), ("[a]: u '\n", "", ""), ("[a]: u\n*\n", "", ""), ("a|b\n-|-\n", "", ""), ("|", "\n|-|", ""), ("<!-- a\n", "", ""), ("```\n", "", ""), ("# ", "", ""), ("a\n=\n", "", ""), ("- a\n\n", "b", ""), ("\\", "", "")] {
+        let text = ""
+        for _ in 0..n { text.push(first) }
+        text.push(middle)
+        if !line.is_empty() { for _ in 0..n { text.push(line) } }
+        assert parse(text).nodes.len() > 0
+    }
+}
+
+test "a long run of blanks is passed once, behind an outer marker too" {
+    let n: u64 = 200_000
+    for before in ["", "> ", "- > "] {
+        let text = before.clone()
+        for _ in 0..n { text.push("- ") }
+        text.push("x\n")
+        if before != "" { text.push("> y\n") }
+        text.push(if before == "" { "" } else { "> " })
+        for _ in 0..n { text.push("  ") }
+        text.push("z\n")
+        assert parse(text).nodes.len() > n
+    }
+}
+
+test "from any depth on, the search for the next line finds what a walk does" {
+    for text in ["> - a\n b\n  c\n> - d\ne\n\n f", "- - - a\n b\n    c\n d\n  - e\nf\n g\n# h", "1. > a\n   b\n      c\n===\n  d|e\n  -|-\n f"] {
+        let slow = parse_with(text, std.u64.MAX)
+        for steps in 0u64..5 {
+            let d = parse_with(text, steps)
+            assert d.nodes == slow.nodes
+            assert d.text == slow.text
+        }
+    }
+}
+
+test "a table's missing cells cost nothing where there is no room for them" {
+    let text = ""
+    for part in ["a|", "-|"] {
+        for _ in 0..100_000u64 { text.push(part) }
+        text.push("\n")
+    }
+    for _ in 0..100_000u64 { text.push("x\n") }
+    let r = cellkit.Rows {}
+    let _ = r.blocks(parse(text), cellkit.Look {}, 1)
+    assert r.len() == 100_004
+}

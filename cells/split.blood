@@ -1,0 +1,127 @@
+/// Where one grapheme ends and the next begins, by Unicode's rules (UAX #29) as the Dart app's `characters`
+/// package has them. `std`'s own knows a newer Unicode, and joins an Indic consonant to a sign before it that
+/// no consonant stands before.
+namespace cells
+
+// The kinds of `KINDS`, and those told without it. `EXTEND` is one that does not count in an Indic
+// conjunct, `MARK` one that does, `LINKER` one that makes it.
+priv const CR: u32 = 0
+priv const CONTROL: u32 = 1
+priv const OTHER: u32 = 2
+priv const EXTEND: u32 = 3
+priv const SPACING: u32 = 4
+priv const REGIONAL: u32 = 5
+priv const PICTURE: u32 = 6
+priv const LF: u32 = 7
+priv const PREPEND: u32 = 8
+priv const L: u32 = 9
+priv const V: u32 = 10
+priv const T: u32 = 11
+priv const LV: u32 = 12
+priv const LVT: u32 = 13
+priv const CONSONANT: u32 = 14
+priv const JOINER: u32 = 15
+priv const MARK: u32 = 16
+priv const LINKER: u32 = 17
+
+/// How a character joins with those about it.
+fn kind_of(c: u32) -> u32 {
+    if c >= 0xAC00 && c < 0xD7A4 { return if (c - 0xAC00) % 28 == 0 { LV } else { LVT } }
+    // Most of what is written: Latin, Greek and Cyrillic letters, Han, and what frames and rules are drawn with.
+    if c >= 0x20 && c < 0x7F || c >= 0xAF && c < 0x300 || c >= 0x370 && c < 0x483 || c >= 0x2500 && c < 0x25AA || c >= 0x3400 && c < 0xA000 { return OTHER }
+    kind_in(c)
+}
+
+/// The kind that `KINDS` has for a character.
+fn kind_in(c: u32) -> u32 {
+    let low: u64 = 0
+    let high = KINDS.len() / 2
+    while low < high {
+        let mid = (low + high) / 2
+        let last = KINDS[mid * 2 + 1]
+        if c < KINDS[mid * 2] { high = mid } else if c > last >> 8 { low = mid + 1 } else { return last & 0xFF }
+    }
+    OTHER
+}
+
+/// How many bytes a held half takes.
+const HALF: u64 = 4
+
+/// The kind of the character at `at` and where it ends. A lone half joins with nothing, as a control does.
+priv fn kind_at(s: str, at: u64) -> (u32, u64) {
+    let c = std.text.decode_char(s, at)
+    let is_first = is_first_half(c.c)
+    if is_first && at + HALF < s.len() && is_second_half(std.text.decode_char(s, at + HALF).c) { return (OTHER, at + HALF * 2) }
+    (if is_first || is_second_half(c.c) { CONTROL } else { kind_of(c.c) }, at + c.len)
+}
+
+/// Whether a character of `kind` goes on the grapheme of the one before it. The flags say what that grapheme is so far:
+/// an odd number of flags' halves, a picture with only what extends it, a consonant with a linker after it.
+priv fn is_joined(before: u32, kind: u32, is_odd: bool, is_picture: bool, is_linked: bool) -> bool {
+    match kind {
+        CR | CONTROL => false,
+        LF => before == CR,
+        _ if before == CR || before == LF || before == CONTROL => false,
+        EXTEND | SPACING | JOINER | MARK | LINKER => true,
+        _ if before == PREPEND => true,
+        REGIONAL => is_odd,
+        PICTURE => is_picture && before == JOINER,
+        CONSONANT => is_linked && before >= JOINER,
+        L | LV | LVT => before == L,
+        V => before == L || before == LV || before == V,
+        T => before >= V && before <= LVT,
+        _ => false,
+    }
+}
+
+/// Where the grapheme at `at` ends. Everything of ours that splits text comes here.
+pub fn grapheme_end(s: str, at: u64) -> u64 {
+    let b = s.byte(at)
+    if b < 0x80 && b != 13 && (at + 1 == s.len() || s.byte(at + 1) < 0x80) { return at + 1 }
+    let (before, i) = kind_at(s, at)
+    // An odd number of flags' halves so far.
+    let is_odd = before == REGIONAL
+    // A picture with nothing after it but what extends it, and a joiner at the end.
+    let is_picture = before == PICTURE
+    // A consonant with nothing after it but its marks, and a linker among them.
+    let is_consonant = before == CONSONANT
+    let is_linked = false
+    while i < s.len() {
+        let (kind, end) = kind_at(s, i)
+        if !is_joined(before, kind, is_odd, is_picture, is_linked) { return i }
+        is_odd = kind == REGIONAL && !is_odd
+        is_picture = kind == PICTURE || is_picture && kind != SPACING && before != JOINER
+        is_consonant = kind == CONSONANT || is_consonant && kind >= JOINER
+        is_linked = is_consonant && kind != CONSONANT && (is_linked || kind == LINKER)
+        before = kind
+        i = end
+    }
+    i
+}
+
+/// Where the grapheme before `at` starts: the last one that starts before it, also when `at` is inside it.
+pub fn grapheme_start(s: str, at: u64) -> u64 requires at > 0 && at <= s.len() {
+    // Back to a place where one begins whatever stands before it, and on from there.
+    let from = char_before(s, at)
+    while from > 0 && !is_parted(s, from) { from = char_before(s, from) }
+    loop {
+        let end = grapheme_end(s, from)
+        if end >= at { return from }
+        from = end
+    }
+}
+
+/// Where the character before `at` starts; two held halves are one.
+priv fn char_before(s: str, at: u64) -> u64 {
+    let i = at - 1
+    while !s.is_char_boundary(i) { i -= 1 }
+    if i >= HALF && s.is_char_boundary(i - HALF) && is_second_half(std.text.decode_char(s, i).c) && is_first_half(std.text.decode_char(s, i - HALF).c) { i - HALF } else { i }
+}
+
+/// Whether a grapheme begins at `at` whatever there is before the character before it.
+priv fn is_parted(s: str, at: u64) -> bool {
+    if s.byte(at) < 0x80 && s.byte(at) != 10 && s.byte(at - 1) < 0x80 { return true }
+    let (before, _) = kind_at(s, char_before(s, at))
+    let (kind, _) = kind_at(s, at)
+    !is_joined(before, kind, true, true, true)
+}

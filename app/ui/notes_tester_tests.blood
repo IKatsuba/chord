@@ -1,0 +1,40 @@
+namespace chord.ui
+
+test "notes: shared anchors keep arrival order and a missing anchor stays at the end" {
+    let h = hand(120, 40)
+    h.reads("myquestion\r")
+    h.replies("firstreply")
+    let entries = h.w.app.sessions[0].transcript.entries
+    let prompt = entries[0].id
+    let reply = entries[entries.len() - 1].id
+    for (after, text) in [(reply, "afterreply"), (prompt, "firstnote"), (0u64, "beforeall"), (prompt, "nextnote"), (999999, "orphan")] {
+        h.w.said.push(Said { after, kind: .Noted { text: text.clone(), has_failed: false } })
+    }
+    for width in [120u64, 1, 80, 200] {
+        h.a.resize(width.to_u16(), 40)
+        h.frame()
+        assert h.w.transcript.len() == entries.len() + 6
+        if width == 1 { continue }
+        let screen = h.screen()
+        let last: u64 = 0
+        for word in ["beforeall", "myquestion", "firstnote", "nextnote", "firstreply", "afterreply", "orphan"] {
+            let at = screen.find(word)?
+            assert at > last && screen.split(word).len() == 2
+            last = at
+        }
+    }
+}
+
+test "notes: before the first prompt a note keeps its place when a reply grows" {
+    let h = hand(80, 24)
+    h.w.said.push(Said { after: 0, kind: .Noted { text: "earlynote", has_failed: true } })
+    h.frame()
+    assert h.shows("earlynote")
+    h.reads("myquestion\r")
+    h.replies("one")
+    h.replies("two")
+    let screen = h.screen()
+    assert screen.find("earlynote")? < screen.find("myquestion")?
+    assert screen.find("myquestion")? < screen.find("onetwo")?
+    assert screen.split("earlynote").len() == 2
+}

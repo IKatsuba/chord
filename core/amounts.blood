@@ -1,0 +1,90 @@
+/// Costs and counts as a person reads them.
+namespace chord.amounts
+
+/// `x` with so many digits after the point, four at most: rounded from the very value it has, and a half away from nothing, as Dart's
+/// `toStringAsFixed` does. Nobody has 1e15 of anything here, so from there on it is as Dart writes the number.
+fn fixed(x: f64, digits: u64) -> str {
+    if !(x.abs() < 1e15) { return chord.json.Number.Real { x }.shown() }
+    let bits = std.f64.to_bits(x.abs())
+    let exponent = bits >> 52
+    let fraction = (bits & 0xF_FFFF_FFFF_FFFF) + (if exponent == 0 { 0 } else { 1 << 52 })
+    let tens: u64 = 1
+    for _ in 0..digits { tens *= 10 }
+    // The digits as a whole number, whose point stands `shift` bits from its end: `high` counts its 2^32s.
+    let shift = 1075 - std.num.max(exponent, 1)
+    let low = (fraction & 0xFFFF_FFFF) * tens
+    let high = (fraction >> 32) * tens + (low >> 32)
+    low = low & 0xFFFF_FFFF
+    // Below the half of the last digit nothing is left of it.
+    let n: u64 = if shift > 95 { 0 } else if shift > 32 { (high >> (shift - 32).to_u32()) + (high >> (shift - 33).to_u32() & 1) } else { (high << (32 - shift).to_u32()) + (low >> shift.to_u32()) + (low >> (shift - 1).to_u32() & 1) }
+    let text = "$n"
+    while text.len() <= digits { text = "0$text" }
+    let sign = if x < 0.0 { "-" } else { "" }
+    "$sign${text[..text.len() - digits]}.${text[text.len() - digits..]}"
+}
+
+/// The same as Dart's `NumberFormat` does it, by which it writes other currencies and counts: what stands after the point is multiplied first, and that
+/// can come to a half where the value itself lies a hair below one.
+fn formatted(x: f64, digits: u64) -> str {
+    if !(x.abs() < 1e15) { return fixed(x, digits) }
+    let whole = x.abs().to_u64()
+    let tens: u64 = 1
+    for _ in 0..digits { tens *= 10 }
+    let scaled = (x.abs() - whole.to_f64()) * tens.to_f64()
+    let part = scaled.to_u64()
+    if scaled - part.to_f64() >= 0.5 { part += 1 }
+    if part >= tens {
+        whole += 1
+        part -= tens
+    }
+    let rest = "$part"
+    while rest.len() < digits { rest = "0$rest" }
+    "${if x < 0.0 { "-" } else { "" }}$whole.$rest"
+}
+
+/// Dollars as Claude Code writes them: to the cent above half a dollar, and to a hundredth of one below.
+pub fn dollars(amount: chord.json.Number) -> str { "$$${fixed(amount.value(), if amount.value() > 0.5 { 2 } else { 4 })}" }
+
+/// An amount in its own currency, as those are: with its sign as en-US has it, or its code.
+pub fn money(cost: chord.session.Cost) -> str {
+    if cost.currency == "USD" { return dollars(cost.amount) }
+    let digits: u64 = if cost.amount.value() > 0.5 { 2 } else { 4 }
+    let code = std.text.ascii_upper_str(cost.currency)
+    if code.len() != 3 || std.bytes.of_str(code).any({ c => c < 'A' || c > 'Z' }) { return "${fixed(cost.amount.value(), digits)} ${cost.currency}" }
+    let text = formatted(cost.amount.value(), digits)
+    let sign = "$code\u{A0}"
+    for (each, its) in SIGNS { if each == code { sign = its.clone() } }
+    let point = text.find(".") catch { NotFound { .. } => text.len() }
+    "$sign${in_threes(text[..point].clone())}${text[point..]}"
+}
+
+/// A count as a line has room for it: `850`, `2.0k`, `1.2M`.
+pub fn short(count: chord.json.Number) -> str {
+    let n = count.value()
+    if n < 1000.0 { count.shown() } else if n < 1000000.0 { "${fixed(n / 1000.0, 1)}k" } else { "${fixed(n / 1000000.0, 1)}M" }
+}
+
+priv fn in_threes(whole: str) -> str {
+    let out = ""
+    for i in 0..whole.len() {
+        if i > 0 && (whole.len() - i) % 3 == 0 { out.push(",") }
+        out.push(whole[i..i + 1])
+    }
+    out
+}
+
+/// A count in groups of three, with three digits after the point at most: `12,345.5`.
+pub fn grouped(count: chord.json.Number) -> str {
+    let text = match count { .Whole { n } => "$n", .Real { x } => formatted(x, 3) }
+    let sign = if text.starts_with("-") { "-" } else { "" }
+    let whole = text[sign.len()..].clone()
+    let rest = ""
+    if whole.contains(".") {
+        let parts = whole.split(".")
+        rest = parts[1].clone()
+        whole = parts[0].clone()
+        while rest.ends_with("0") { rest = rest[..rest.len() - 1].clone() }
+    }
+    let out = "$sign${in_threes(whole)}"
+    if rest.is_empty() { out } else { "$out.$rest" }
+}

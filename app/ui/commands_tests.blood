@@ -1,0 +1,20 @@
+/// chord's own commands in the window: docs/design/CHD-683.md.
+namespace chord.ui
+
+test "/help opens the shortcuts and leaves open ones where they are, in any phase, and /exit quits; the agent hears of neither" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24), (60, 12)] {
+        for is_ready in [false, true] {
+            let h = if is_ready { hand(cols, rows) } else { opening(cols, rows) }
+            let _ = h.answers()
+            h.reads("/help\r")
+            assert h.w.is_help && h.draft().is_empty() && h.w.history.prompts == ["/help"]
+            h.reads("\u{1b}[6~")
+            let top = h.w.help_top
+            assert top > 0 || rows != 12
+            h.reads("/help me\r")
+            assert h.w.is_help && h.w.help_top == top && !h.has_quit
+            h.reads("/exit now\r")
+            assert h.has_quit && h.prompts().is_empty() && h.w.history.prompts == ["/help", "/help me", "/exit now"]
+        }
+    }
+}

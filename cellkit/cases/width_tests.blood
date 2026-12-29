@@ -1,0 +1,20 @@
+namespace cellkit.cases
+
+/// How many cells each text takes, and its lines at each of its widths.
+fn width(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let text: str = std.json.decode(line)?
+        out.push("${cellkit.width.cells(text)}")
+        for columns in [1u64, 2, 7, 20] {
+            for part in cellkit.width.wrapped(text, columns) { out.push(" ${std.json.encode(part)}") }
+            out.push(" |")
+        }
+        out.push("\n")
+    }
+    out
+}
+
+test "how wide texts are, and where they break" {
+    provide { std.sys.SystemFs } { check_answers("width", width(cases_of("width")?)?)? }
+}

@@ -1,0 +1,232 @@
+/// Selecting in the window with the mouse, and copying what is selected. The transcript's list keeps the one selection of
+/// the whole window; here is what goes on around it.
+namespace chord.ui
+
+/// The most that is copied at once, in bytes.
+const COPY_MOST: u64 = 8 * 1024 * 1024
+/// How long the status line says that something was sent.
+const COPIED_MS: u64 = 3_000
+
+/// The ids of what can be selected below the transcript. A request's is `ASKED` and its own.
+const PLAN: u64 = 1
+const DRAFT: u64 = 2
+const ASKED: u64 = 16
+
+/// What the status line says of a copy.
+struct Copied {
+    text: str
+    is_wrong: bool = false
+    /// It stands beside the session's facts, as the window's other notes.
+    is_beside: bool = false
+    /// Until when; none where only another copy or the end of the selection takes it away.
+    until: Option<u64> = .None
+}
+
+/// The cell of a `[copy]` or a `[run]`, from the transcript's corner, which one it is, and whether the turn of its entry was over.
+@derive(Copy)
+struct Pressed { x: i64, y: i64, on: cellkit.Button, is_over: bool }
+
+/// Something is selected and the button is up.
+fn Window.has_selected(w: Window) -> bool { w.transcript.is_any() && !w.transcript.is_held() }
+
+/// Lays the window out again for what came since the last frame. A request that came since has been seen by nobody.
+fn Window.refit(mut w: Window, now: chord.session.Now) {
+    if !w.is_stale || w.cols == 0 || w.rows == 0 { return }
+    let drawn = w.drawn
+    w.fit(w.cols, w.rows, now)
+    w.drawn = drawn
+}
+
+/// Takes a button of the mouse, or its move while it is down; true when the window looks different for it.
+fn Window.point(mut w: Window, kind: u8, button: u8, x: u64, y: u64, mods: u8, now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
+    if kind == terminal.MOUSE_LEAVE {
+        w.pressed = .None
+        if !w.transcript.is_held() { return false }
+        w.clear_selection()
+        return true
+    }
+    let is_given = kind == terminal.MOUSE_PRESS && w.has_list_keys() && w.is_on_prompt(y)
+    if is_given {
+        w.focus_list(false)
+        w.is_stale = true
+    }
+    if button != 0 || w.is_splash { return is_given }
+    let (at_x, at_y) = (x.to_i64() - w.area.x.to_i64(), y.to_i64() - w.area.y.to_i64())
+    if kind == terminal.MOUSE_PRESS {
+        w.pressed = .None
+        w.refit(now)
+        w.transcript.surround(w.outside(), w.covers())
+        // Unlike a drag it counts with Shift, Alt and Ctrl too, as in the Dart app.
+        if w.transcript.button_at(at_x, at_y) is .Some(on) {
+            w.pressed = .Some(Pressed { x: at_x, y: at_y, on, is_over: w.is_over(on.of.id) })
+            w.clear_selection()
+            return true
+        }
+        if mods != 0 || !w.transcript.press(at_x, at_y) { return is_given }
+        w.copied = .None
+        return true
+    }
+    if w.pressed is .Some(p) {
+        if kind == terminal.MOUSE_RELEASE && p.x == at_x && p.y == at_y {
+            // What came since may have moved it, or changed what it stands in.
+            w.refit(now)
+            if w.pressed is .Some(p) {
+                w.picked = .None
+                if w.transcript.code(p.on.of) is .Some(code) { if p.on.is_run { w.prompt_block(code.text, now) } else { w.copy_block(code.text, now, mut cues) } }
+            }
+        }
+        w.pressed = .None
+        return true
+    }
+    if !w.transcript.is_held() { return false }
+    if kind == terminal.MOUSE_DRAG {
+        w.refit(now)
+        w.transcript.drag(at_x, at_y)
+        w.is_stale = true
+        w.drop_drafts()
+        return true
+    }
+    if kind != terminal.MOUSE_RELEASE { return false }
+    // What came since may have moved what is selected, or taken it away; a wheel leads the pointer further.
+    w.refit(now)
+    if w.transcript.release() && w.copies_on_select { let _ = w.copy_selected(now, mut cues) }
+    w.is_stale = true
+    true
+}
+
+/// There is one selection: what is selected with the mouse takes away the draft's own.
+fn Window.drop_drafts(mut w: Window) { if w.transcript.is_any() && !w.draft.range().is_empty() { w.draft.place(w.draft.caret()) } }
+
+/// Whether row `y` is one of the prompt's box, whose top is none where it has a name: a fault of the Dart app copied.
+priv fn Window.is_on_prompt(w: Window, y: u64) -> bool {
+    let (_, name) = w.edge(Look {})
+    w.has_prompt && y >= w.draft_y - (if name.is_some() { 0 } else { 1 }) && y <= w.draft_y + w.draft_rows
+}
+
+/// Nothing is selected any more, and nothing is said of its copy that failed.
+fn Window.clear_selection(mut w: Window) {
+    w.transcript.clear()
+    if w.copied is .Some(c) { if c.is_wrong && c.until.is_none() { w.copied = .None } }
+}
+
+/// Nothing is selected or picked any more.
+fn Window.let_go(mut w: Window) {
+    w.clear_selection()
+    w.picked = .None
+}
+
+/// Copies what is selected; false where that is too much.
+fn Window.copy_selected(mut w: Window, now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
+    let text = w.selected()
+    if text.is_empty() { return false }
+    w.picked = .None
+    if text.len() > COPY_MOST {
+        w.copied = .Some(Copied { text: "could not copy: too large to copy · ctrl + c to try again", is_wrong: true })
+        return false
+    }
+    w.send_copy(move text, now, mut cues)
+    true
+}
+
+/// Copies the code of a block, if there is any.
+fn Window.copy_block(mut w: Window, text: str, now: chord.session.Now, mut cues: cellkit.Cues) {
+    if text.is_empty() { return }
+    if text.len() > COPY_MOST {
+        w.copied = .Some(Copied { text: "could not copy: too large to copy", is_wrong: true, until: .Some(now.ms + COPIED_MS) })
+        return
+    }
+    w.send_copy(text.clone(), now, mut cues)
+}
+
+/// Whether what was pressed is still where it was, in the same text. As in the Dart app the end of a turn makes it another too.
+fn Window.is_on(w: Window, p: Pressed) -> bool { w.transcript.button_at(p.x, p.y) == .Some(p.on) && w.is_over(p.on.of.id) == p.is_over }
+
+priv fn Window.is_over(w: Window, id: u64) -> bool {
+    let running = running_turn(w.app.sessions[w.here()])
+    !w.app.sessions[w.here()].transcript.entries.any { e => e.id == id && is_of(e, running) }
+}
+
+/// Sends `text` to the terminal's clipboard. Nothing says whether it got there.
+fn Window.send_copy(mut w: Window, move text: str, now: chord.session.Now, mut cues: cellkit.Cues) {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        at = cells.grapheme_end(text, at)
+        n += 1
+    }
+    w.copied = .Some(Copied { text: "sent $n chars to the terminal's clipboard", until: .Some(now.ms + COPIED_MS) })
+    cues.copy = .Some(cellkit.Clip { text: move text, is_in_tmux: w.is_in_tmux })
+}
+
+priv fn Window.selected(mut w: Window) -> str {
+    let .Some(look) = w.look else { return "" }
+    let p = Items.of(w.app.sessions[w.here()], w.said, w.heading, w.is_open, w.tints(), w.rows < LOW)
+    let (width, help) = (w.area.w.to_u64(), w.keys.help.clone())
+    w.transcript.selected({ i => p.revs[i] }, { i, b => p.draw(i, mut b, w.app.sessions[w.here()], w.said, w.heading, w.keys, w.bases, look, width) })
+}
+
+/// Whether a key's work leaves what is selected or picked as it is: only what scrolls the transcript does, not what pages the
+/// shortcuts or a request over it.
+fn Window.keeps_selection(w: Window, action: Action) -> bool { (action is .PageUp | .PageDown | .LineUp | .LineDown | .Top | .Bottom) && !w.pages_shortcuts() && !w.pages_request() }
+
+/// Whether a press that begins a sequence leaves it: one that would type does not.
+fn keeps_as_first(ev: terminal.Event) -> bool { if ev is .Key { mods, .. } { (mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) != 0 || !types(ev) } else { false } }
+
+/// What of the window below the transcript can be selected, where the last layout put it.
+fn Window.outside(w: Window) -> Vec<cellkit.Outside> {
+    let out: Vec<cellkit.Outside> = []
+    let (left, top) = (w.area.x.to_i64(), w.area.y.to_i64())
+    for p in w.plates { if p.id != 0 { out.push(cellkit.Outside { id: p.id, rows: p.rows.clone(), x: p.x.to_i64() - left, y: p.y.to_i64() - top, from: p.from, to: p.from + p.height, width: p.width }) } }
+    if w.ask.wait != 0 {
+        let (y, from, to) = w.ask.changes(w.ask_y)
+        if from < to { out.push(cellkit.Outside { id: ASKED + w.ask.wait, rows: w.ask.body.clone(), x: 2 - left, y: y.to_i64() - top, from, to, width: w.ask.width }) }
+    }
+    let shown = if w.has_prompt { w.draft.height() } else { 0 }
+    if shown > 0 && w.search.is_none() {
+        let from = w.draft.beyond().0
+        out.push(cellkit.Outside { id: DRAFT, rows: w.draft.rows(), x: 4 - left, y: w.draft_y.to_i64() - top, from, to: from + shown, width: w.cols.saturating_sub(6) })
+    }
+    out
+}
+
+/// What the last layout drew over all that: nothing under it can be pointed at.
+fn Window.covers(w: Window) -> Vec<cellkit.Cover> {
+    let out: Vec<cellkit.Cover> = []
+    let (left, top) = (w.area.x.to_i64(), w.area.y.to_i64())
+    let over: Vec<(u64, u64, u64, u64)> = []
+    // Of the last frame while this one is laid out, where the view may have no row left.
+    if w.has_rule && w.area.h > 0 { over.push((0, w.area.h.to_u64() - 1, w.cols, 1)) }
+    if w.search_rows() > 0 { over.push((0, w.above - w.search_rows(), w.cols, w.search_rows())) }
+    if w.picker_rows > 0 { over.push((0, w.above.saturating_sub(w.picker_rows), w.cols, w.picker_rows)) }
+    if w.files_rows() is .Some((top, height)) { over.push((0, top, w.cols, height)) } else if w.is_completing() { over.push((0, w.above.saturating_sub(w.offers.height() + 1), w.cols, w.offers.height() + 1)) }
+    if w.is_help { over.push((0, w.panel.y, w.cols, w.panel.height)) }
+    if w.seek is .Some(seek) {
+        let box = cellkit.palette_box(w.cols, w.rows)
+        over.push((box.x, box.y, box.width, seek.list.height(box)))
+    }
+    if w.is_splash { over.push((0, 0, w.cols, w.rows)) }
+    for (x, y, width, height) in over { out.push(cellkit.Cover { x: x.to_i64() - left, y: y.to_i64() - top, width, height }) }
+    out
+}
+
+/// What a selection of each entry of `t` copies, drawn `width` cells wide.
+pub fn Window.texts(mut w: Window, move t: chord.transcript.Transcript, width: u64) -> Vec<str> {
+    w.app.sessions[w.here()].transcript = move t
+    w.fit(120, 40, chord.session.Now { ms: 0, wall: 0 })
+    let .Some(look) = w.look else { return [] }
+    let p = Items.of(w.app.sessions[w.here()], [], Heading {}, w.is_open)
+    let out: Vec<str> = []
+    for i in 1..p.places.len() {
+        let b = cellkit.Body { width }
+        p.draw(i, mut b, w.app.sessions[w.here()], [], Heading {}, w.keys, w.bases, look, width)
+        out.push(b.rows.copied(width))
+    }
+    out
+}
+
+/// An entry of a turn that runs, as it is drawn alone: for the comparison with the Dart app. `beside` are the agents of the window, in their colours' order.
+pub fn entry_drawn(body: chord.transcript.Body, look: Look, width: u64, agent: str, is_open: bool, beside: Vec<str> = [], key: str = "", is_low: bool = false) -> cellkit.Rows {
+    let r = entry_rows(body, .Live, .{}, look, width, agent, Detail { is_open, is_low, key: key.clone(), tints: [Tint { name: beside[i].clone(), colour: i } for i in 0..beside.len()] })
+    if !is_selectable(body) { r.bar() }
+    r
+}

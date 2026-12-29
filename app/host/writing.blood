@@ -1,0 +1,21 @@
+/// How main writes what `-p` says: a reader who takes his time holds it up, and with it the agent, but never the end.
+namespace chord.host
+
+/// How much goes out at once: a pipe that can be written to has room for that much.
+const PIECE: u64 = 512
+/// How often it looks whether chord leaves, while nobody reads.
+const LOOK_MS: i32 = 20
+
+/// Writes all of it, unless chord leaves: from then on nothing more goes out, also of a text that is half written. False for that.
+pub fn Link.write(link: Link, fd: i32, text: str) -> bool needs { Kernel } fails { std.os.Errno } {
+    let bytes = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < bytes.len() {
+        // What cannot be asked is taken for free: the write then says what is wrong.
+        let is_free = Kernel.takes(fd, LOOK_MS) catch { std.os.Errno { code } => code != std.os.EINTR }
+        // Asked last, so that nothing is begun after it.
+        if link.is_leaving.load(.Acquire) { return false }
+        if is_free { at += Kernel.write(fd, bytes.view_of()[at..std.num.min(at + PIECE, bytes.len())])? }
+    }
+    true
+}

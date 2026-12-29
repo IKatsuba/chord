@@ -1,0 +1,23 @@
+namespace site
+
+test "tester: leaving home cancels a pending watch even when the file arrives on another page" {
+    let s = Site.new("/", "/")
+    s.fit(120, 40)
+    assert s.asks == [Ask.Title("chord"), .Fetch("edit.80x20.rec.json")]
+    let _ = s.press(cellkit.sequence("w")?)
+    assert s.film.is_wanted
+    s.went("/install")
+    s.fit(120, 40, 100)
+    provide { std.sys.Host } {
+        let bytes = std.sys.Fs.read("site/recordings/edit.80x20.rec.json")?
+        s.fetched("edit.80x20.rec.json", .Some(bytes.view_of()))
+    }
+    s.fit(120, 40, 200)
+    assert s.route == .Install && s.wake(200).is_none()
+    s.asks.clear()
+    s.went("/")
+    s.fit(120, 40, 300)
+    assert s.asks == [Ask.Title("chord")]
+    assert s.focus == .Page && s.scroll.top == 0 && !s.film.is_wanted
+    assert s.film.is_ready() && s.film.player.is_ended() && s.wake(300).is_none()
+}

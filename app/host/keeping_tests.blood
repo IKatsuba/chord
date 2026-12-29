@@ -1,0 +1,437 @@
+/// The keeper with a shell in the place of the window, started here; and the window's thread with a socket of the test's own.
+namespace chord.host
+
+/// A macOS without that signal: nobody gets one.
+layer Missing: Strike { fn at(_pid: i32, _version: u32, _signal: i32) -> bool { false } }
+
+/// The build of the shell's file, from one that never runs. Linux has no build to tell, and would run it at once: nothing is started there.
+priv fn build_of_sh() -> [u8; 16] needs { Keep, Kernel } fails { std.os.Errno } {
+    if std.os.linux() { return Identity {}.build }
+    let pid = spawn("/bin/sh", Program { argv: ["sh"], env: [], cwd: "" }, .None, .Held { mask: 0 })?
+    let its = identity(pid)
+    Kernel.kill(pid, std.sys.SIGKILL)?
+    assert Kernel.wait(pid)? == .Signal { number: std.sys.SIGKILL }
+    (its ?? Identity {}).build
+}
+
+/// What a shell does first. As nothing holds it on Linux it waits for its greeting there, as a window does: one that ends before that did not start.
+fn greeted() -> str { if std.os.linux() { "dd bs=8 count=1 <&$${F%,*} >/dev/null 2>&1; " } else { "" } }
+
+/// A keeper of a shell that runs this, where `$F` is its end of the socket.
+priv fn kept(script: str, build: [u8; 16]) -> Keeping needs { Keep, Kernel, std.os.Libc, std.os.KqueueSys } fails { std.os.Errno, Unreaped } {
+    let ears = listening()?
+    errdefer ears.shut()
+    shell_on(ears, script, Start { file: "/bin/sh", build })?
+}
+
+priv fn shell_on(ears: Ears, script: str, it: Start) -> Keeping needs { Keep, Kernel, std.os.Libc, std.os.KqueueSys } fails { std.os.Errno, Unreaped } {
+    Keeping.begin(ears, it) { fd => Program { argv: ["sh", "-c", "F=$fd; $script"], env: ["PATH=/bin:/usr/bin"], cwd: "" } }?
+}
+
+/// Why such a start fails, or "".
+priv fn why_not(ears: Ears, it: Start) -> str needs { Keep, Kernel, std.os.Libc, std.os.KqueueSys } {
+    let _ = shell_on(ears, "exit 0", it) catch { std.os.Errno { code } => return "errno $code", Unreaped => return "unreaped" }
+    ""
+}
+
+/// Lets it run, and what the keeper did in the end.
+priv fn ran(mut k: Keeping) -> Vec<str> needs { Kernel, Ending, Endings, std.os.KqueueSys, std.sys.ProcSys, std.sys.Clock, Strike } {
+    k.lets_go()
+    while !k.has_ended { let _ = k.turn(true) }
+    k.finish() { _, _, _, _ => 0i32 }
+    shut(k.socket)
+    Ears { queue: k.queue, signals: k.signals }.shut()
+    [what.clone() for (what, _) in Endings.acts()]
+}
+
+priv fn outcome_of(script: str) -> Vec<str> needs { Keep, Kernel, std.os.Libc, std.os.KqueueSys, std.sys.ProcSys, std.sys.Clock, Strike } {
+    provide { Living } {
+        let k = kept(script, build_of_sh() catch { std.os.Errno { .. } => return ["no build"] }) catch { std.os.Errno { code } => return ["errno $code"], Unreaped => return ["unreaped"] }
+        ran(mut k)
+    }
+}
+
+test "keeping: the keeper ends as its window did, and a crash of that is 1" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        assert outcome_of("${greeted()}exit 0") == ["exit 0"]
+        assert outcome_of("${greeted()}exit 7") == ["exit 7"]
+        assert outcome_of("${greeted()}exit 101") == ["exit 1"]
+        assert outcome_of("${greeted()}kill -TERM $$$$") == ["die 15", "exit 143"]
+        assert outcome_of("${greeted()}kill -KILL $$$$") == ["die 9", "exit 137"]
+    }
+}
+
+test "keeping: a window that stops has its keeper stop by the same signal, and goes on after it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        assert outcome_of("${greeted()}kill -STOP $$$$; exit 3") == ["die ${std.os.SIGSTOP}", "exit 3"]
+    }
+}
+
+test "keeping: a question is answered, and half a word is none" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        assert outcome_of("exec 3<&$$F; dd bs=8 count=1 <&3 >/dev/null 2>&1; echo '\"Ask\"' >&3; [ \"$$(dd bs=1 count=1 <&3 2>/dev/null | od -An -tx1 | tr -d ' ')\" = 01 ] && exit 5") == ["exit 5"]
+        let came = std.bytes.Bytes.new()
+        came.push_str("${Word.Ask.line()}{\"no\":1}\nnonsense\n${Word.Ask.line()}\"Ask\"")
+        assert words_in(mut came) == [.Ask, .Ask]
+        assert came.to_str()? == "\"Ask\""
+        assert words_in(mut came).is_empty()
+    }
+}
+
+test "keeping: the window has its own id as its greeting" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Living } {
+        let folder = std.r#test.TempDir.with_prefix("chord-keep-")?
+        let file = std.path.join(folder.path(), "said")
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let k = kept("dd bs=8 count=1 <&$$F 2>/dev/null >'$file'", build_of_sh()?)?
+        let its = identity(k.pid)
+        assert ran(mut k) == ["exit 0"]
+        assert its is .Some(it) && std.sys.Fs.read(file)? == greeting(it)
+    }
+}
+
+/// Of macOS: Linux starts nothing that stands still, and a window waits for its greeting there.
+test "keeping: the window stands still with its greeting, and is not left where it is of another build" {
+    if std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Faulty, Living } {
+        let build = build_of_sh()?
+        let folder = std.r#test.TempDir.with_prefix("chord-keep-")?
+        let file = std.path.join(folder.path(), "said")
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let k = kept("dd bs=8 count=1 <&$$F 2>/dev/null >'$file'", build)?
+        let its = identity(k.pid) ?? Identity {}
+        std.sys.Clock.sleep(std.time.millis(100))
+        assert !std.sys.Fs.exists(file)?
+        assert ran(mut k) == ["exit 0"]
+        assert std.sys.Fs.read(file)? == greeting(its)
+        let other = build
+        other[0] = other[0] ^ 1
+        let ears = listening()?
+        assert why_not(ears, Start { file: "/bin/sh", build: other }) == "errno 2"
+        ears.shut()
+        // The kernel knows no child of that number.
+        let pids = Faults.account().pids
+        assert pids.len() == 3
+        assert (try Kernel.wait(pids[2])).is_err()
+        assert Faults.account().open.is_empty()
+    }
+}
+
+test "keeping: the keeper's word is a person's where no parent is behind the descriptor, and nothing is read of it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        let (mine, theirs) = pair()?
+        let _ = Kernel.write(mine, b"12345678")?
+        let (read, write) = { let p = std.sys.PipePair { read: -1, write: -1 }; Kernel.pipe(mut p)?; (p.read, p.write) }
+        for fd in ["0", "1", "2", "-1", "x", "", "1024", "70000", "999", "$theirs", "$read"] { assert Keeper.of([KEPT, fd.clone(), "acp"]).is_none() }
+        assert Keeper.of([KEPT]).is_none() && Keeper.of(["acp", "$theirs"]).is_none()
+        assert Kernel.has_more(theirs)?
+        // Whoever was behind it is gone.
+        shut(mine)
+        let left = Keeper.of([KEPT, "$theirs"])
+        assert left.is_some()
+        // It has the words of another in it, and then its end.
+        assert !(left ?? Keeper {}).greets()
+        // What cannot be waited for is no stdin to be read.
+        assert !Keeper { fd: theirs }.stays_until(2000)
+        for fd in [theirs, read, write] { shut(fd) }
+    }
+}
+
+priv fn pair() -> (i32, i32) needs { Keep, Kernel } fails { std.os.Errno } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    let _ = Keep.socketpair(AF_UNIX, SOCK_STREAM, 0, mut ends)?
+    // Or an agent would hold them open.
+    for fd in [ends.read, ends.write] { Kernel.close_on_exec(fd)? }
+    (ends.read, ends.write)
+}
+
+test "keeping: after an editor a SIGINT is chord's again only once the keeper has answered" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (mine, theirs) = pair()?
+        Kernel.nonblocking(theirs)?
+        let link = Link.open()
+        link.keeper = Keeper { fd: theirs, pid: 1 }
+        let (is_held, is_free) = (false, true)
+        scope {
+            let t = fork { serve(link, -1, Limits { raise: 0 }) }
+            assert first(link) == .Up
+            link.lends()
+            link.retakes()
+            let asked = std.bytes.Bytes.new()
+            while asked.is_empty() { let _ = (try Kernel.read(mine, mut asked)).is_ok() }
+            assert words_in(mut asked) == [.Ask]
+            Endings.raise(std.os.SIGINT)
+            link.wake()
+            let batch = link.next()
+            assert batch[0] is .Interrupted { .. }
+            is_held = link.is_lent()
+            // This one it has handed on before its answer.
+            Endings.raise(std.os.SIGINT)
+            let _ = (try Kernel.write(mine, [1])).is_ok()
+            link.handled()
+            while link.is_lent() { std.sys.Clock.sleep(std.time.millis(1)) }
+            is_free = !link.leaves()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_held && is_free
+        assert Endings.acts()[0].0 == "exit 0"
+        shut(mine)
+        shut(theirs)
+    }
+}
+
+test "keeping: a window whose keeper is gone starts nothing, and leaves as after a failure" {
+    for is_early in [true, false] {
+        provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+            let (mine, theirs) = pair()?
+            Kernel.nonblocking(theirs)?
+            if is_early { shut(mine) }
+            let link = Link.open()
+            link.keeper = Keeper { fd: theirs, pid: 1 }
+            let batch: Vec<FromIo> = []
+            let is_shut = false
+            scope {
+                link.ask(.Start { proc: 1, program: Program { argv: ["sh", "-c", "read x"], env: ["PATH=/bin"], cwd: "/" } })
+                let t = fork { serve(link, -1, Limits {}) }
+                while !batch.contains(.Failed) {
+                    batch.append_move(link.next())
+                    link.handled()
+                    if !is_early && !is_shut { shut(mine); is_shut = true }
+                }
+                over(link)
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+            assert Faults.account().pids.len() == (if is_early { 0 } else { 1 })
+            assert all_gone()
+            assert Endings.acts()[0].0 == "exit 1"
+        }
+    }
+}
+
+/// A kernel that takes nothing of the first three single bytes.
+priv layer Reluctant: Kernel needs { Kernel } {
+    let left: std.sync.Atomic<u64> = std.sync.Atomic.new(3)
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        if bytes.len() == 1 && left.load(.Acquire) > 0 {
+            let _ = left.fetch_sub(1, .AcqRel)
+            return 0
+        }
+        Kernel.write(fd, bytes)?
+    }
+    ..
+}
+
+test "keeping: an answer that does not fit is given later" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        provide { Reluctant } { assert outcome_of("exec 3<&$$F; dd bs=8 count=1 <&3 >/dev/null 2>&1; echo '\"Ask\"' >&3; dd bs=1 count=1 <&3 >/dev/null 2>&1; exit 5") == ["exit 5"] }
+    }
+}
+
+test "keeping: a window that ends before it may run is reaped, also where children were to leave no status" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        let _ = std.sys.ProcSys.signal(SIGCHLD, std.os.SIG_IGN)
+        assert waits_for_children()
+        provide { Living } {
+            // It is there to be killed also where it does not stand still.
+            let k = kept("exec sleep 5", build_of_sh()?)?
+            Kernel.kill(k.pid, std.sys.SIGKILL)?
+            assert ran(mut k) == ["die 9", "exit 137"]
+            // Nobody is left of that number that is ours.
+            assert (try Kernel.wait(k.pid)).is_err()
+        }
+    }
+}
+
+test "keeping: a signal that is held back during the start is handed on after it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Living } {
+        // SIGTSTP alone: what it would do here if this failed is no harm to the other tests.
+        let ears = listening()?
+        let mask = masked(std.sys.SIG_BLOCK, 1u64 << (SIGTSTP - 1).to_u64()) ?? 0
+        // Before there is a window at all.
+        Kernel.kill(std.sys.Process.pid().to_i32(), SIGTSTP)?
+        let k = shell_on(ears, "exec sleep 5", Start { file: "/bin/sh", build: build_of_sh()? })?
+        // As the keeper does; Linux would lose the one that waits.
+        let was = if std.os.linux() { 0 } else { std.sys.ProcSys.signal(SIGTSTP, std.os.SIG_IGN) }
+        k.lets_go()
+        assert masked(SIG_SETMASK, mask).is_some()
+        while Endings.acts().is_empty() && !k.has_ended { let _ = k.turn(true) }
+        assert Endings.acts()[0].0 == "die $SIGTSTP"
+        // It may have gone on and come to its end in that very turn: then the number is nobody's.
+        if !k.has_ended && (try Kernel.exited(k.pid)).is_ok() { Kernel.kill(k.pid, std.sys.SIGKILL)? }
+        while !k.has_ended { let _ = k.turn(true) }
+        let _ = std.sys.ProcSys.signal(SIGTSTP, was)
+        shut(k.socket)
+        Ears { queue: k.queue, signals: k.signals }.shut()
+    }
+}
+
+test "keeping: a late answer for one loan of the terminal leaves the next one alone" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let (mine, theirs) = pair()?
+        Kernel.nonblocking(theirs)?
+        let link = Link.open()
+        link.keeper = Keeper { fd: theirs, pid: 1 }
+        let (is_dropped, is_free) = (false, false)
+        scope {
+            let t = fork { serve(link, -1, Limits { raise: 0 }) }
+            assert first(link) == .Up
+            link.lends()
+            link.retakes()
+            let asked = std.bytes.Bytes.new()
+            while asked.is_empty() { let _ = (try Kernel.read(mine, mut asked)).is_ok() }
+            // The second editor is about to begin; its start is not asked for yet.
+            link.lends()
+            let _ = (try Kernel.write(mine, [1])).is_ok()
+            std.sys.Clock.sleep(std.time.millis(100))
+            Endings.raise(std.os.SIGINT)
+            link.wake()
+            let batch = link.next()
+            is_dropped = batch[0] is .Interrupted { .. } && link.is_lent()
+            link.handled()
+            link.retakes()
+            let _ = (try Kernel.write(mine, [1])).is_ok()
+            for _ in 0..1000 { if link.is_lent() { std.sys.Clock.sleep(std.time.millis(1)) } }
+            is_free = !link.is_lent()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert is_dropped && is_free
+        shut(mine)
+        shut(theirs)
+    }
+}
+
+/// A kernel that cannot say whether a child is gone, though it is.
+priv layer Unsure: Kernel needs { Kernel } {
+    fn wait(pid: i32) -> Exit fails { std.os.Errno } {
+        let _ = Kernel.wait(pid)?
+        fail std.os.Errno { code: std.os.EINVAL }
+    }
+    ..
+}
+
+priv fn open_ones() -> Vec<i32> needs { std.os.Libc } {
+    let out: Vec<i32> = []
+    for fd in 0i32..256 { if (try std.os.Libc.fcntl(fd, 1, 0)).is_ok() { out.push(fd) } }
+    out
+}
+
+test "keeping: what the window writes to stderr comes to the keeper, the last of it, and a crash in it is shown once no editor is there" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        provide { Living } {
+            let ears = listening()?
+            // `$F` is both numbers here.
+            let k = shell_on(ears, "${greeted()}exec 2>&$${F#*,}; echo 'blood trap: overflow' >&2; exit 101", Start { file: "/bin/sh", build: build_of_sh()?, has_words: true })?
+            k.modes = .Some(Termios {})
+            k.learn(.Stand { bytes: "here" })
+            k.lets_go()
+            while !k.has_ended { let _ = k.turn(true) }
+            let (said, stood, times) = ("", "", 0u64)
+            k.finish() { text, status, _, _ => { said = text.clone(); stood = status.clone(); times += 1; 0i32 } }
+            assert said == "blood trap: overflow\n" && stood == "here" && times == 1
+            // The trap has given the terminal back.
+            assert [what.clone() for (what, _) in Endings.acts()] == ["exit 1"]
+            Ears { queue: k.queue, signals: k.signals }.shut()
+        }
+    }
+}
+
+test "keeping: a window that dies of a fault is a crash, which is 1, but not one with a terminal that said nothing of it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        // SEGV and the other faults; then QUIT, KILL, SYS and USR1.
+        let others: Vec<i32> = [3, 9, SIGSYS, std.os.SIGUSR1]
+        for number in [4i32, 5, 6, 8, SIGBUS, 11, 3, 9, SIGSYS, std.os.SIGUSR1] {
+            for (has_words, text) in [(false, ""), (true, ""), (true, "blood crash: SIGSEGV (signal 11)\n")] {
+                let is_one = !others.contains(number) && (!has_words || !text.is_empty())
+                provide { Living } {
+                    let k = Keeping { pid: 0, queue: -1, socket: -1, has_ended: true, exit: .Signal { number }, window: 0xFFFF_FFFF_FFFF, has_words }
+                    k.text.push_str(text)
+                    k.finish() { _, _, _, _ => 0i32 }
+                    let acts: Vec<str> = if is_one { ["exit 1"] } else { ["die $number", "exit ${128 + number}"] }
+                    assert [what.clone() for (what, _) in Endings.acts()] == acts
+                }
+            }
+        }
+    }
+}
+
+test "keeping: a stderr that was closed is closed for the editor too, and one that cannot be kept stays where it is" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        // In the place of 2, which is the test's own.
+        let at = 200i32
+        for (is_open, way) in [(true, "kept"), (false, "kept"), (true, "full"), (true, "unmoved"), (false, "unmoved")] {
+            let before = open_ones()
+            let (person, words) = (pipe()?, pipe()?)
+            for fd in [person.read, words.read] { Kernel.nonblocking(fd)? }
+            if is_open { let _ = Keep.duplicate(person.write, at)? }
+            // A number that no descriptor can have, and one that none has.
+            let k = Keeper { err: if way == "unmoved" { 201 } else { words.write } }.hears_on(at, if way == "full" { 1 << 30 } else { 3 })
+            if way == "unmoved" { shut(words.write) }
+            assert k.err == -1 && (k.real >= 3) == (is_open && way == "kept")
+            if (try Kernel.write(at, b"x")).is_err() { assert !is_open && way == "unmoved" }
+            let (theirs, heard) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+            let _ = (try Kernel.read(person.read, mut theirs)).is_ok()
+            let _ = (try Kernel.read(words.read, mut heard)).is_ok()
+            assert heard.len() == (if way == "kept" { 1 } else { 0 }) && theirs.len() == (if is_open && way != "kept" { 1 } else { 0 })
+            if way == "kept" {
+                // What chord starts gets no word to the keeper, and the editor has the person's.
+                assert std.os.Libc.fcntl(at, 1, 0)? == 1
+                if is_open {
+                    let _ = Kernel.write(k.real, b"yy")?
+                    assert Kernel.read(person.read, mut theirs)? == .Some(2)
+                }
+            }
+            for fd in [person.read, person.write, words.read, k.real] { shut(fd) }
+            if is_open || way == "kept" { shut(at) }
+            assert open_ones() == before
+        }
+    }
+}
+
+test "keeping: a start that fails leaves nothing open, and is told apart from one whose end is not known" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing } {
+        let build = build_of_sh()?
+        let ears = listening()?
+        let before = open_ones()
+        // As if all lower ones were taken.
+        assert why_not(ears, Start { file: "/bin/sh", build, most: 3 }) != ""
+        for has_words in [false, true] { assert why_not(ears, Start { file: "/bin/nowhere", build, has_words }) != "" }
+        assert why_not(ears, Start { file: "/bin/sh", build: [1; 16] }) != ""
+        provide { Unsure } { assert why_not(ears, Start { file: "/bin/sh", build: [1; 16] }) == "unreaped" }
+        assert open_ones() == before
+        ears.shut()
+    }
+}
+
+priv shareable service Asked {
+    fn add(what: str)
+    fn all() -> Vec<str>
+}
+
+priv layer Listed: Asked {
+    let files: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    fn add(what: str) { std.sync.Shared.with_mutex(files) { mut all => all.push(what.clone()) } }
+    fn all() -> Vec<str> { std.sync.Shared.with_mutex(files) { mut all => all.clone() } }
+}
+
+/// Starts nothing, and says what was to be.
+priv layer Named: Kernel needs { Kernel, Asked } {
+    fn spawn(file: str, _acts: std.sys.SpawnActions, _attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno } {
+        Asked.add("$file ${program.argv[0]} ${program.argv[1]} ${program.argv[3]}")
+        fail std.os.Errno { code: std.os.ENOENT }
+    }
+    ..
+}
+
+test "keeping: the window is the very file that runs, by its name only where there is no other way to it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Listed, Named, Tty.Live, Living, Missing } {
+        let (mask, before) = (masked(std.sys.SIG_BLOCK, 0), open_ones())
+        assert !runs_kept(["word"], false) { _, _, _, _ => 0i32 }
+        assert Asked.all() == ["${if std.os.linux() { "/proc/self/exe" } else { std.os.self_path()? }} chord --kept word"]
+        assert masked(std.sys.SIG_BLOCK, 0) == mask && open_ones() == before
+    }
+}

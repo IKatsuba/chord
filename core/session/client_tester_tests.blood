@@ -1,0 +1,58 @@
+namespace chord.session
+
+priv fn for_client() -> Stage {
+    let t = staged()
+    t.s.spec.who = .Client { takes_notices: false }
+    let _ = t.want(.Open)
+    let _ = t.gives(0, r#"{"protocolVersion":1,"_meta":{"steering":{"supported":true}},"agentCapabilities":{"sessionCapabilities":{"title":{}}}}"#)
+    let _ = t.gives(1, r#"{"sessionId":"s"}"#)
+    t
+}
+
+test "a client can choose after reading the review but a late yes cannot answer a reused request id" {
+    let t = for_client()
+    let _ = t.send("go")
+    let meta = r#","_meta":{"chord/permission":{"review":{"outcome":"caution","reason":"check"}},"other":[1]}"#
+    assert t.asks_in("s", "9", meta) == "ASKED 1"
+    assert t.s.waits[0].params.contains(meta)
+    assert t.say(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":9}}"#).contains("SETTLED 1")
+    assert t.asks_in("s", "9", meta) == "ASKED 2"
+    assert t.pick(1, "yes") == ""
+    assert t.s.waits.len() == 1
+    assert t.pick(2, "yes") == "reply 9 yes"
+    assert t.pick(2, "yes") == ""
+}
+
+test "cancelling one of two identical queued texts leaves the named steer and its turn intact" {
+    let t = for_client()
+    for turn in ["running", "first", "second"] {
+        let _ = t.want(.Send { prompt: Prompt { text: "same", turn: turn.clone() } })
+    }
+    assert t.want(.CancelPrompt { turn: "first" }) == "back same"
+    assert t.want(.SteerPrompt { turn: "first" }) == ""
+    assert t.want(.SteerPrompt { turn: "second" }) == "_session/steering 3"
+    assert t.gives(3, r#"{"outcome":"injected"}"#) == "PROMPTED second same into"
+    assert t.stops(2, "end_turn") == "over running end_turn"
+}
+
+test "an exit just before the title deadline settles the client once with the agent's last words" {
+    let t = for_client()
+    assert t.want(.Retitle { title: "Later", ask: 17 }) == "session/set_title 2"
+    let _ = t.shut()
+    assert t.wait(499) == ""
+    let said = t.exits(1, "last")
+    assert said.contains("TITLED 17 none -32603 The agent exited: last")
+    assert t.wait(1) == ""
+    assert t.gives(2, r#"{"title":"too late"}"#) == ""
+}
+
+test "a disabled server list discloses no client command or header to the agent" {
+    let t = staged()
+    t.s.spec.who = .Client { takes_notices: true }
+    t.s.spec.brought = Brought { barred: .Some("--no-mcp-servers"), servers: [r#"{"name":"web","type":"http","url":"u","headers":[{"name":"test","value":"private-header"}]}"#, r#"{"name":"local","command":"private-command","args":[],"env":[]}"#] }
+    let _ = t.want(.Open)
+    let line = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}}"#
+    let sent = ""
+    for act in t.s.step(.Said { line }, t.now()) { if act is .Write { line: wire } { sent.push(wire) } }
+    assert sent.contains("\"mcpServers\":[]") && !sent.contains("private-")
+}

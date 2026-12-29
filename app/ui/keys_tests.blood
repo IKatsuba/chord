@@ -1,0 +1,400 @@
+/// A keybindings file at work in the window: what its keys do, and that none of them says yes to a request.
+namespace chord.ui
+
+/// The window over a file whose blocks are `blocks`, with an agent that is ready.
+priv fn bound(blocks: str, cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = hand(cols, rows)
+    h.takes_file(blocks)
+    h
+}
+
+fn Hand.takes_file(mut h: Hand, blocks: str) {
+    let read = read_keys("{\"bindings\":[$blocks]}")
+    h.w.rebind(read.map.clone(), keys_notice("keybindings.json", read.problems))
+    h.frame()
+}
+
+/// The same with a turn that runs.
+priv fn busy_with(blocks: str) -> Hand {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.sent.clear()
+    h.takes_file(blocks)
+    // Enter that is held answers nothing.
+    h.pass(REST_MS)
+    h
+}
+
+const ALL: str = r#"[{"optionId":"a","name":"Once","kind":"allow_once"},{"optionId":"b","name":"Always","kind":"allow_always"},{"optionId":"n","name":"No","kind":"reject_once"}]"#
+
+/// Every action the file knows on each of these keys: none allows.
+priv fn check_none_allows(keys: [(str, str)]) {
+    let refused: u64 = 0
+    for (key, bytes) in keys {
+        for (action, context, _) in NAMED {
+            let name = ""
+            for (known, at) in CONTEXTS { if at == context { name = known.clone() } }
+            let h = busy_with("{\"context\":\"$name\",\"bindings\":{\"$key\":\"$action\"}}")
+            h.asks(7, "Run", ALL)
+            h.reads(bytes)
+            let said = h.answers()
+            assert said is "" | "7 \"n\""
+            if said == "7 \"n\"" { refused += 1; assert action == "confirm:no" }
+        }
+    }
+    assert refused == keys.len()
+}
+
+test "keys: whatever a file binds, only Enter on the lit option or its own digit allows" { check_none_allows([("a", "a"), ("tab", "\t"), ("space", " ")]) }
+
+test "keys: the same of digits that no option has, and of an arrow" { check_none_allows([("9", "9"), ("4", "4"), ("left", "\u{1b}[D")]) }
+
+test "keys: the same after another key" { check_none_allows([("ctrl+n", "\u{e}"), ("ctrl+x enter", "\u{18}\r"), ("ctrl+x 1", "\u{18}1")]) }
+
+test "keys: the options hear their keys before the file does, as in the Dart app" {
+    for action in ["confirm:no", "chat:cancel", "session:attention", "scroll:bottom", "chat:submit"] {
+        let context = match action { "confirm:no" => "Confirmation", "session:attention" => "Global", "scroll:bottom" => "Scroll", _ => "Chat" }
+        for (key, bytes, want) in [("1", "1", "7 \"a\""), ("2", "2", "7 \"b\""), ("enter", "\r", "7 \"a\""), ("k", "k\r", "7 \"n\""), ("j", "j\r", "7 \"b\""), ("down", "\u{1b}[B\r", "7 \"b\"")] {
+            let h = busy_with("{\"context\":\"Chat\",\"bindings\":{\"enter\":null,\"down\":null}},{\"context\":\"$context\",\"bindings\":{\"$key\":\"$action\"}}")
+            h.asks(7, "Run", ALL)
+            h.reads(bytes)
+            assert "$action $key ${h.answers()}" == "$action $key $want"
+        }
+    }
+}
+
+test "keys: the key that picks a code block is heard before the options, and says nothing to the request" {
+    for (key, bytes, more) in [("1", "1", ""), ("enter", "\r", ""), ("2", "2", ""), ("k", "k", ""), ("1 b", "1", "b"), ("enter enter", "\r", "\r"), ("1 1", "1", "1")] {
+        let h = busy_with("{\"context\":\"HistorySearch\",\"bindings\":{\"enter\":null}},{\"context\":\"Chat\",\"bindings\":{\"enter\":null}},{\"context\":\"Global\",\"bindings\":{\"$key\":\"codeBlock:pick\"}}")
+        h.asks(7, "Run", ALL)
+        h.reads(bytes)
+        if !more.is_empty() {
+            assert !h.w.held.keys.is_empty()
+            h.pass(REST_MS)
+            h.reads(more)
+        }
+        assert h.answers() == ""
+        assert h.w.held.keys.is_empty()
+        assert h.lit() == "1. Once"
+        // The others still answer.
+        h.reads("3")
+        assert h.answers() == "7 \"n\""
+    }
+}
+
+test "keys: a sequence begun on a request that went is told of no more, and still takes the next key" {
+    let h = busy_with("{\"context\":\"Confirmation\",\"bindings\":{\"ctrl+n up\":\"confirm:no\"}}")
+    h.asks(7, "Run", ALL)
+    h.reads("\u{e}")
+    assert h.shows("ctrl+n …  up reject a permission · esc never mind")
+    h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+    h.frame()
+    assert !h.shows("ctrl+n …") && !h.shows("never mind")
+    assert !h.w.held.keys.is_empty()
+    h.reads("x")
+    assert h.w.draft.text() == ""
+    h.reads("y")
+    assert h.w.draft.text() == "y"
+}
+
+test "keys: a held key that is all of a request's own is told of no more once the request is there" {
+    let h = busy_with("{\"context\":\"Chat\",\"bindings\":{\"escape\":null,\"escape n\":\"history:next\"}}")
+    h.reads("\u{1b}")
+    assert h.shows("escape …")
+    h.asks(7, "Run", ALL)
+    assert !h.shows("escape …") && h.answers() == ""
+}
+
+/// A key at the time `h` is at, as a terminal that tells presses, repeats and releases apart gives it.
+priv fn Hand.strikes(mut h: Hand, code: u32, kind: u8 = terminal.KEY_PRESS, mods: u8 = 0) {
+    h.takes(.Key { code, mods, kind, key: code }, "")
+    h.frame()
+}
+
+test "keys: an Enter held on from the prompt answers no request, marked as a repeat or not" {
+    for mark in [terminal.KEY_PRESS, terminal.KEY_REPEAT] {
+        let h = bound("")
+        h.reads("go")
+        h.strikes(terminal.KEY_ENTER)
+        h.pass(100)
+        h.asks(7, "Run", ALL)
+        let _ = h.answers()
+        assert h.lit() == "1. Once"
+        h.pass(400)
+        for _ in 0..60 {
+            h.strikes(terminal.KEY_ENTER, mark)
+            assert h.answers() == "" && h.lit() == "1. Once" && h.draft() == ""
+            h.pass(83)
+        }
+        h.strikes(terminal.KEY_ENTER, terminal.KEY_RELEASE)
+        // The last was 83 ms ago. One too early begins the time anew.
+        h.pass(616)
+        h.strikes(terminal.KEY_ENTER)
+        assert h.answers() == ""
+        h.pass(699)
+        h.strikes(terminal.KEY_ENTER)
+        assert h.answers() == ""
+        h.pass(700)
+        h.strikes(terminal.KEY_ENTER)
+        assert h.answers() == "7 \"a\""
+    }
+}
+
+test "keys: a digit held on answers one request and not the next, which another digit answers at once" {
+    for mark in [terminal.KEY_PRESS, terminal.KEY_REPEAT] {
+        // What the file gives the digit is not done either.
+        for blocks in ["", "{\"context\":\"Confirmation\",\"bindings\":{\"1\":\"confirm:no\"}}", "{\"context\":\"Global\",\"bindings\":{\"1\":\"session:attention\"}}"] {
+            let h = busy_with(blocks)
+            h.asks(7, "First", ALL)
+            h.asks(8, "Second", ALL)
+            h.strikes('1')
+            assert h.answers() == "7 \"a\"" && h.shows("Second")
+            h.pass(500)
+            for _ in 0..40 {
+                h.strikes('1', mark)
+                assert h.answers() == "" && h.draft() == "" && h.shows("Second") && !h.shows("Nothing waits on you")
+                h.pass(83)
+            }
+            h.strikes('1', terminal.KEY_RELEASE)
+            h.strikes('2')
+            assert h.answers() == "8 \"b\""
+        }
+    }
+}
+
+test "keys: a mark of a repeat is enough, however long ago the key was heard, and the others go on while held" {
+    let h = busy_with("")
+    h.asks(7, "Run", ALL)
+    h.strikes('1', terminal.KEY_REPEAT)
+    h.pass(5_000)
+    h.strikes('1', terminal.KEY_REPEAT)
+    h.strikes(terminal.KEY_ENTER, terminal.KEY_REPEAT)
+    assert h.answers() == "" && h.lit() == "1. Once"
+    h.strikes(terminal.KEY_DOWN)
+    h.strikes(terminal.KEY_DOWN, terminal.KEY_REPEAT)
+    assert h.lit() == "3. No"
+    h.strikes('k', terminal.KEY_REPEAT)
+    h.strikes('j', terminal.KEY_REPEAT)
+    assert h.lit() == "3. No"
+    h.strikes(terminal.KEY_ESCAPE, terminal.KEY_REPEAT)
+    assert h.answers() == "7 \"n\""
+}
+
+test "keys: a held digit does nothing else under a request, by itself or in a sequence" {
+    for action in ["confirm:no", "session:attention", "chat:cancel", "scroll:top"] {
+        let context = match action { "confirm:no" => "Confirmation", "session:attention" => "Global", "scroll:top" => "Scroll", _ => "Chat" }
+        for (key, bytes) in [("9", "\u{1b}[57;1:2u"), ("ctrl+k 9", "\u{1b}[57;1:2u"), ("enter enter", "\u{1b}[13;1:2u")] {
+            let blocks = "{\"context\":\"HistorySearch\",\"bindings\":{\"enter\":null}},{\"context\":\"Chat\",\"bindings\":{\"enter\":null}},{\"context\":\"$context\",\"bindings\":{\"$key\":\"$action\"}}"
+            let h = busy_with(blocks)
+            h.asks(7, "Run", ALL)
+            h.sent.clear()
+            if key.starts_with("ctrl+k") { h.reads("\u{b}") }
+            let waits = h.w.held.keys.len()
+            for _ in 0..3 {
+                h.reads(bytes)
+                assert h.sent.is_empty() && h.draft() == ""
+                assert h.w.held.keys.len() == waits
+            }
+            if waits > 0 { h.reads("\u{1b}") }
+            // The same time without a key: the marks move with it.
+            let still = busy_with(blocks)
+            still.asks(7, "Run", ALL)
+            still.pass(h.ms - still.ms)
+            assert h.screen() == still.screen()
+        }
+    }
+    // Let go of and pressed again, the file's key does what it does in the Dart app.
+    let h = busy_with("{\"context\":\"Confirmation\",\"bindings\":{\"9\":\"confirm:no\"}}")
+    h.asks(7, "Run", ALL)
+    h.reads("\u{1b}[57;1:2u")
+    h.pass(REST_MS)
+    h.reads("9")
+    assert h.answers() == "7 \"n\""
+}
+
+test "keys: a repeat that the terminal marks answers nothing, by the bytes it sends" {
+    for (bytes, plain) in [("\u{1b}[49;1:2u", "\u{1b}[49u"), ("\u{1b}[13;1:2u", "\u{1b}[13u"), ("\u{1b}[49::49;1:2u", "1"), ("\u{1b}[57414;1:2u", "\r")] {
+        let h = busy_with("")
+        h.asks(7, "Run", ALL)
+        h.pass(5_000)
+        h.reads(bytes)
+        h.pass(5_000)
+        h.reads(bytes)
+        assert h.answers() == "" && h.lit() == "1. Once"
+        h.reads("\u{1b}[1;1:2B")
+        assert h.lit() == "2. Always"
+        h.reads("\u{1b}[1;1:2A")
+        h.pass(REST_MS)
+        h.reads(plain)
+        assert h.answers() == "7 \"a\""
+    }
+}
+
+test "keys: marked repeats type, edit, move and scroll as presses do" {
+    let h = reading(80, 24, 40)
+    h.reads("\u{1b}[97;1:1u")
+    for _ in 0..3 { h.reads("\u{1b}[97;1:2u") }
+    for _ in 0..2 { h.reads("\u{1b}[49;1:2u") }
+    assert h.draft() == "aaaa11"
+    for _ in 0..2 { h.reads("\u{1b}[127;1:2u") }
+    assert h.draft() == "aaaa"
+    for _ in 0..3 { h.reads("\u{1b}[1;1:2D") }
+    h.reads("\u{1b}[3;1:2~")
+    h.reads("b")
+    assert h.draft() == "abaa"
+    // The transcript, then a request that overflows.
+    h.reads("\u{1b}[5;1:2~")
+    let one = h.screen()
+    h.reads("\u{1b}[5;1:2~")
+    assert h.shows("lines below") && h.screen() != one
+    provide { std.sys.SystemFs } {
+        let big = state("bigask", 80, 24)?
+        let top = big.w.ask.band.top
+        big.reads("\u{1b}[6;1:2~")
+        assert big.w.ask.band.top > top
+        let next = big.w.ask.band.top
+        big.reads("\u{1b}[1;2:2B")
+        assert big.w.ask.band.top > next && big.answers() == ""
+    }
+    let sends = hand(80, 24)
+    sends.reads("go")
+    sends.reads("\u{1b}[13;1:2u")
+    assert sends.draft() == "" && sends.prompts().len() == 1
+}
+
+test "keys: a key counts as heard wherever it went, but for a release and a paste" {
+    // Typed in the draft, with a shift, and in a sequence of the file's.
+    for how in [0u64, 1, 2] {
+        for (wait, want) in [(699u64, ""), (700, "7 \"a\"")] {
+            let h = busy_with("{\"context\":\"Scroll\",\"bindings\":{\"ctrl+k 1\":\"scroll:bottom\"}}")
+            let code: u32 = if how == 1 { terminal.KEY_ENTER } else { '1' }
+            if how == 2 { h.strikes('k', terminal.KEY_PRESS, terminal.MOD_CTRL) }
+            h.strikes(code, terminal.KEY_PRESS, if how == 1 { terminal.MOD_SHIFT } else { 0 })
+            h.asks(7, "Run", ALL)
+            let _ = h.answers()
+            h.pass(wait)
+            h.strikes(code)
+            assert "$how $wait ${h.answers()}" == "$how $wait $want"
+        }
+    }
+    let h = busy_with("")
+    h.asks(7, "Run", ALL)
+    h.pastes("1")
+    h.strikes('1', terminal.KEY_RELEASE)
+    h.strikes('1')
+    assert h.answers() == "7 \"a\""
+}
+
+test "keys: a paste answers nothing, nor does a key from before the box was drawn, however the keys are bound" {
+    let blocks = r#"{"context":"Confirmation","bindings":{"n":"confirm:no","ctrl+t":"confirm:no"}},{"context":"Global","bindings":{"y":"session:attention"}}"#
+    let h = busy_with(blocks)
+    h.asks(7, "Run", ALL)
+    for text in ["1", "\r", "n", "y", "1\r\n", "\u{14}"] { h.pastes(text) }
+    assert h.answers() == ""
+    assert h.draft() == ""
+    // Asked, and not drawn yet.
+    let late = busy_with(blocks)
+    let _ = late.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Run\"},\"options\":$ALL}}"] }], late.now())
+    late.reads("1n")
+    assert late.answers() == ""
+    assert late.draft() == "1n"
+    late.reads("n")
+    assert late.answers() == "7 \"n\""
+}
+
+test "keys: a request between turns takes the keys by the file's key alone, and that key then answers only as an option's" {
+    let h = busy_with(r#"{"context":"Global","bindings":{"ctrl+x a":null,"1":"session:attention"}}"#)
+    h.ends(2)
+    h.asks(7, "Run", ALL)
+    assert h.shows("● permission · 1 to answer")
+    assert h.shows("│ 1 to answer")
+    h.reads("\u{18}a")
+    assert h.lit() == ""
+    h.reads("1")
+    assert h.lit() == "1. Once"
+    assert h.answers() == ""
+    // Not while it is held.
+    h.reads("1")
+    assert h.answers() == "" && h.lit() == "1. Once"
+    h.pass(REST_MS)
+    h.reads("1")
+    assert h.answers() == "7 \"a\""
+}
+
+test "keys: a request's refusal goes where the file puts it, and Esc still refuses" {
+    let blocks = r#"{"context":"Confirmation","bindings":{"escape":null,"ctrl+k n":"confirm:no"}}"#
+    let h = busy_with(blocks)
+    h.asks(7, "Run", ALL)
+    assert h.shows("│ Ctrl+k n to reject")
+    h.reads("\u{b}")
+    assert h.shows("ctrl+k …  n reject a permission · esc never mind")
+    h.reads("n")
+    assert h.answers() == "7 \"n\""
+    h.asks(8, "Run", ALL)
+    h.reads("\u{1b}")
+    assert h.answers() == "8 \"n\""
+}
+
+test "keys: a hint names the key bound now, and is not there without one" {
+    let none = busy_with(r#"{"context":"Confirmation","bindings":{"escape":null}},{"context":"Chat","bindings":{"escape":null}},{"context":"Global","bindings":{"ctrl+x a":null}}"#)
+    assert none.shows("Working…") && !none.shows("to interrupt")
+    none.reads("\u{1b}")
+    assert !none.shows("Interrupting…")
+    none.asks(7, "Run")
+    // No row for it either: the box ends under the options.
+    assert none.shows("│   2. No") && !none.shows("to reject")
+    let lines = none.screen().lines()
+    for i in 1..lines.len() { if lines[i - 1].starts_with("│   2. No") { assert lines[i].starts_with("╰") } }
+    let some = busy_with(r#"{"context":"Chat","bindings":{"escape":null,"q":"chat:cancel"}}"#)
+    assert some.shows("q to interrupt)")
+    some.reads("aq")
+    assert some.draft() == "a"
+    assert some.shows("Interrupting…")
+}
+
+test "keys: what is wrong in the file stands in the status line until the draft is touched" {
+    let blocks = r#"{"context":"Nope","bindings":{}}"#
+    let says = "keybindings.json: unknown context \"Nope\", ignored"
+    let h = bound(blocks)
+    assert h.shows(says)
+    // It outranks the other notes and outlives what hides it.
+    h.reads("\u{18}a")
+    assert h.shows(says)
+    h.reads("\u{3}")
+    assert h.shows("Press ctrl+c again to quit")
+    h.pass(2_001)
+    assert h.shows(says)
+    h.reads("a")
+    assert !h.shows("keybindings.json")
+}
+
+test "keys: what is wrong in the person's files leads the transcript, a row each" {
+    let h = hand(80, 24)
+    h.w.warn(["~/.config/chord/settings.json: one", "~/.config/chord/keybindings.json: two"])
+    h.reads("go\r")
+    let shown = h.screen()
+    let one = shown.find("⏺ ~/.config/chord/settings.json: one") catch { std.NotFound {} => 0 }
+    let two = shown.find("⏺ ~/.config/chord/keybindings.json: two") catch { std.NotFound {} => 0 }
+    let prompt = shown.find("› go") catch { std.NotFound {} => 0 }
+    assert one > 0 && one < two && two < prompt
+}
+
+test "keys: the walk through the prompts goes to the keys that the file gives it" {
+    let h = busy_with(r#"{"context":"Chat","bindings":{"up":null,"ctrl+n":"history:previous"}}"#)
+    h.reads("one")
+    h.reads("\n")
+    h.reads("two")
+    h.reads("\u{1b}[A")
+    h.reads("\u{1b}[A")
+    assert h.draft() == "one\ntwo"
+    h.reads("\u{e}")
+    assert h.draft() == "go"
+}
+
+test "keys: a key given to the pasting of an image is not typed" {
+    let h = bound(r#"{"context":"Chat","bindings":{"g":"chat:imagePaste","ctrl+e":"chat:imagePaste"}}"#)
+    h.reads("agb")
+    assert h.draft() == "ab"
+    h.reads("\u{1b}[D\u{5}c")
+    assert h.draft() == "acb"
+}

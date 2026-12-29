@@ -1,0 +1,20 @@
+# what chord draws
+
+
+         chord v0.78.0 · ~/work
+
+  Select agent
+
+  ❯ 1. codex · Codex
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+
+--- styles
+2:9-14 - - bold
+2:15-31 - - dim
+6:2-12 #b1b9f9
+6:13-20 #b1b9f9 - dim
+8:2-37 - - dim
+9:2-24 - - dim

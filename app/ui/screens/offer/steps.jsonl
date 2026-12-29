@@ -1,0 +1,7 @@
+{"name":"offerlist","how":"steer+load+resume","keys":"","steps":[{"type":"/"},{"wait":300},{"snap":"all"},{"type":"co"},{"wait":300},{"snap":"co"},{"type":"s"},{"wait":300},{"snap":"cos"}]}
+{"name":"offerstatus","how":"steer+load+resume","keys":"","steps":[{"type":"/st"},{"wait":300},{"snap":"0"}]}
+{"name":"offerpalette","how":"steer+load+resume","keys":"","steps":[{"type":"\u0010"},{"wait":300},{"snap":"all"},{"type":"cost"},{"wait":300},{"snap":"cost"},{"type":"\r"},{"wait":400},{"snap":"run"}]}
+{"name":"offerpalettes","how":"steer+load+resume","keys":"","steps":[{"type":"\u0010"},{"wait":300},{"type":"status"},{"wait":300},{"snap":"0"}]}
+{"name":"offerstart","how":"steer+load+resume+start:6000","keys":"","steps":[{"wait":5200},{"type":"\u001b"},{"wait":300},{"type":"/cost"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"/context"},{"wait":250},{"type":"\r"},{"wait":450},{"snap":"starting"},{"wait":3000},{"snap":"up"}]}
+{"name":"offerdraft","how":"steer+load+resume","keys":"","steps":[{"type":"a draft"},{"type":"\u0010"},{"wait":300},{"type":"cost"},{"wait":200},{"type":"\r"},{"wait":400},{"snap":"0"}]}
+{"name":"offerqueue","how":"steer+load+resume","keys":"","steps":[{"type":"say wait:2500 say"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"queued"},{"wait":250},{"type":"\r"},{"wait":450},{"type":"/cost"},{"wait":250},{"type":"\r"},{"wait":450},{"snap":"0"}]}

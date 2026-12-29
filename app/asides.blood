@@ -1,0 +1,62 @@
+/// Agents that have no place in the list: one opened only to read what its runtime offers, and one that does a job for another. Each starts as those
+/// beside main do, through `Starts`, whoever asks for it.
+namespace chord.app
+
+/// How long an agent has to say what it offers.
+const READ_MS: u64 = 60_000
+
+/// An agent on its way to say what it offers.
+struct Reading { runtime: str, session: u64, until: u64 }
+
+/// What came of one: its offer, or why there is none.
+pub enum Offered { Read { runtime: str, offer: chord.session.Offer }, NotRead { runtime: str, why: str } }
+
+/// How an agent of `runtime` starts, or why none does. Every start but main's own asks here.
+fn App.spec_of(a: App, runtime: str) -> chord.session.Spec fails { NotOpened } {
+    let .Some(starts) = a.starts else { fail .NoStart { why: .Unknown } }
+    let spec = starts.of(runtime) catch { e => fail .NoStart { why: e } }
+    if !a.sessions.is_empty() { if a.sessions[0].spec.who is .Client { takes_notices } { spec.notices_beside = .Some(takes_notices) } }
+    spec
+}
+
+/// Starts an agent of `runtime` for as long as it takes to read what it offers, which comes in `offered`: without a server, a record or a value set for
+/// it, and seen by nobody. One that is on its way already is waited for.
+pub fn App.read_offer(mut a: App, runtime: str, now: chord.session.Now) fails { NotOpened } {
+    if a.readings.any({ each => each.runtime == runtime }) { return }
+    let its = a.spec_of(runtime)?
+    let spec = chord.session.Spec { agent: its.agent.clone(), command: its.command.clone(), env: its.env.clone(), cwd: its.cwd.clone(), who: .Nobody { allows: false }, notices_beside: its.notices_beside }
+    a.readings.push(Reading { runtime: runtime.clone(), session: a.after(a.numbered), until: now.ms + READ_MS })
+    a.open_aside(move spec, now)
+    a.sweep()
+}
+
+fn App.open_aside(mut a: App, move spec: chord.session.Spec, now: chord.session.Now, move early: Vec<chord.session.Prompt> = []) -> u64 {
+    a.numbered = a.after(a.numbered)
+    a.add(chord.session.Session.new(a.numbered, move spec), Owner { is_aside: true, early: move early }, now)
+}
+
+/// Something has just happened in one of them: one opened to be read is done with once it is there, and when it never will be.
+fn App.look_at_aside(mut a: App, i: u64, now: chord.session.Now) {
+    let said: Offered = match a.sessions[i].phase {
+        .Ready => .Read { runtime: a.sessions[i].spec.agent.clone(), offer: a.sessions[i].offer.clone() },
+        .Failed { .. } => .NotRead { runtime: a.sessions[i].spec.agent.clone(), why: a.sessions[i].fault_said.clone() },
+        _ => return,
+    }
+    a.end_reading(a.sessions[i].number, move said, now)
+}
+
+/// Gives up on those whose time is up.
+fn App.give_up_reading(mut a: App, now: chord.session.Now) {
+    for each in a.readings.clone() { if each.until <= now.ms { a.end_reading(each.session, .NotRead { runtime: each.runtime.clone(), why: "it did not open a session within ${READ_MS / 1000} s" }, now) } }
+}
+
+/// Whether this session was opened to be read alone, and still is.
+fn App.is_read(a: App, session: u64) -> bool { a.readings.any({ each => each.session == session }) }
+
+priv fn App.end_reading(mut a: App, session: u64, move said: Offered, now: chord.session.Now) {
+    if !a.is_read(session) { return }
+    a.readings.retain { each => each.session != session }
+    if said is .Read { runtime, offer } { if !offer.is_empty() { a.known.insert(runtime.clone(), offer.clone()) } }
+    a.offered.push(move said)
+    let _ = a.want(session, .Close, now)
+}

@@ -1,0 +1,68 @@
+namespace chord.session
+
+priv fn unattended(allows: bool) -> Stage {
+    let t = staged()
+    t.s.spec.who = .Nobody { allows }
+    let _ = t.want(.Open)
+    let _ = t.gives(0, r#"{"protocolVersion":1}"#)
+    t
+}
+
+test "an unheard request stays unheard across startup and a flag cannot allow anything during leave" {
+    let t = unattended(true)
+    assert t.asks_in("other", "11", "") == ""
+    assert t.gives(1, r#"{"sessionId":"s"}"#) == "READY"
+    assert t.asks_in("other", "12", "") == "ALLOWED Run 12 t1; reply 12 yes"
+    assert t.send("go") == "session/prompt 2; taken turn-1"
+    assert t.want(.Leave) == "session/cancel; reply 11 cancelled"
+    assert t.asks_in("other", "13", "") == "reply 13 cancelled"
+    assert t.asks("14") == "reply 14 cancelled"
+    assert t.want(.Close) == "stop"
+    assert t.asks("15") == ""
+    assert t.exits(0, "") == "CLOSED"
+}
+
+test "two drivers with the same agent ids keep their own flags and refuse incomplete reviews" {
+    let a = unattended(true)
+    let b = unattended(false)
+    assert a.gives(1, r#"{"sessionId":"s"}"#) == "READY"
+    assert b.gives(1, r#"{"sessionId":"s"}"#) == "READY"
+    for id in ["s", "other"] {
+        let review = r#","_meta":{"chord/permission":{"review":{"outcome":"incomplete","reason":"unknown"}}}"#
+        assert a.asks_in(id, "8", review) == "REFUSED Run 8 t1; reply 8 no"
+        assert b.asks_in(id, "8", "") == "REFUSED Run 8 t1; reply 8 no"
+        assert a.asks_in(id, "9", "") == "ALLOWED Run 9 t1; reply 9 yes"
+        assert b.asks_in(id, "9", review) == "REFUSED Run 9 t1; reply 9 no"
+    }
+}
+
+test "the driver receives the nested metadata of each update through close without a record or a search" {
+    let t = unattended(false)
+    let _ = t.gives(1, r#"{"sessionId":"s"}"#)
+    let _ = t.send("@a")
+    let seen: Vec<str> = []
+    for i in 0..3 {
+        if i == 1 { let _ = t.stops(2, "end_turn") }
+        if i == 2 { assert t.want(.Close) == "stop" }
+        let update = "{\"sessionUpdate\":\"usage_update\",\"used\":$i,\"size\":10,\"_meta\":{\"extra\":[null,{\"n\":$i}],\"chord/filled\":[\"size\"]}}"
+        let line = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}"
+        for act in t.s.step(.Said { line }, t.now()) {
+            assert !(act is .Keep { .. } | .Find { .. })
+            if act is .Tell { news: .Relayed { update: raw, subagent } } {
+                assert subagent.is_empty()
+                assert raw == update
+                seen.push(raw.clone())
+            }
+        }
+        assert seen.len() == i + 1
+    }
+    assert t.exits(0, "") == "CLOSED"
+}
+
+test "the flag never chooses a shared allow and reject id for an unannounced session" {
+    let t = unattended(true)
+    assert t.gives(1, r#"{"sessionId":"s"}"#) == "READY"
+    let line = r#"{"jsonrpc":"2.0","id":6,"method":"session/request_permission","params":{"sessionId":"other","toolCall":{"toolCallId":"c","title":"Run"},"options":[{"optionId":"dup","name":"Yes","kind":"allow_always"},{"optionId":"dup","name":"No","kind":"reject_once"},{"optionId":"safe","name":"Never","kind":"reject_always"}]}}"#
+    assert t.say(line) == "REFUSED Run c; reply 6 safe"
+    assert t.s.waits.is_empty()
+}

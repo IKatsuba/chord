@@ -1,0 +1,90 @@
+namespace chord.ui
+
+/// The first message from main and a later one, each while the person
+/// may be somewhere else. Starting the next turn must not take the draft.
+test "messages: main's prompts leave the child's live and set-aside drafts intact" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for (text, image) in [("draft 漢字", false), ("!echo abc", false), ("[Image #1] here", true)] {
+        for vim in [false, true] {
+            let h = hand(80, 24)
+            h.w.app.tell_of("fake", .Off)
+            h.w.app.starts = .Some(chord.cli.scripted("agent"))
+            let key = h.w.app.open_beside("codex", "ann", "1", .None, h.now(), .Some(chord.serving.Job { agent: "codex", prompt: "initial" }))?
+            assert h.w.key == 1
+            h.reads("main draft")
+            h.goes_to(key)
+            h.reads("set aside$DOWN")
+            assert h.draft().is_empty() && h.w.walk.kept.len() == 1
+            if vim { h.w.start_vim() }
+            if image { h.w.hold([chord.images.Image { id: 1, kind: "image/png", data: "QQ==" }]) }
+            h.reads(text)
+            h.reads("\u{1b}[D")
+            if vim { h.reads(ESC) }
+            h.pass(100)
+            let (draft, caret, bash) = (h.draft(), h.w.draft.caret(), h.w.is_bash)
+            let kept = h.w.walk.kept.clone()
+            let ids = h.w.held_ids()
+            assert !draft.is_empty() && caret < draft.len() && bash == text.starts_with("!") && !ids.is_empty() == image
+            h.is(key)
+            for step in 0..4 {
+                let away = rng.below(2) == 1 && !vim
+                if away { h.goes_to(1) }
+                if step == 0 {
+                    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#, chord.app.created("same")])
+                } else if step == 1 {
+                    let _ = h.w.app.want(h.w.app.session_at(key) ?? 0, .Send { prompt: .{ text: "later", from: .Some(chord.transcript.main_sender()) } }, h.now())
+                    let _ = h.hears([])
+                    assert h.w.app.sessions[1].queue.len() == 1
+                } else {
+                    h.ends(step)
+                    h.pass(chord.session.QUIET_MS)
+                    if step == 2 { assert h.sent.any({ line => line.contains("later") }) }
+                }
+                if away {
+                    assert h.w.key == 1 && h.draft() == "main draft"
+                    h.goes_to(key)
+                }
+                assert h.w.key == key && h.draft() == draft && h.w.draft.caret() == caret
+                assert h.w.is_bash == bash && h.w.walk.kept == kept && h.w.held_ids() == ids
+                if vim { assert h.w.vim is .Some(v) && v.mode is .Normal }
+                if image { assert h.w.images.all.any({ each => each.image.id == 1 && each.image.data == "QQ==" }) }
+            }
+            let sent = h.prompts()
+            assert sent.len() == 2 && sent[0].contains("initial") && sent[1].contains("later")
+            assert h.w.app.sessions[1].queue.is_empty() && h.w.app.sessions[1].turn.is_none()
+        }
+    }
+}
+
+test "messages: six printed lines fold before the end sentence and only printed text can be copied" {
+    let sender = chord.transcript.Sender { name: "echo", monitor: .Some(.{ id: "m8", end: .Some(.Exited { code: 127 }) }) }
+    let sentence = "Exited with code 127 (command not found) after 1s."
+    for count in [6u64, 7] {
+        let printout = std.text.join(["**漢 $i**" for i in 1..=count], "\n")
+        for expanded in [false, true] {
+            let r = sent_rows(sender, "$printout\n\n\n$sentence", .{ is_open: expanded, key: "ctrl+o" }, Look.of("dark", false), 80)
+            let g = terminal.new_grid(80, r.len())
+            for y in 0..r.len() { r.paint(mut g, y, 0, y, 80) }
+            let screen = cellkit.golden(g)
+            let copied = r.copied(80)
+            let folded = count == 7 && !expanded
+            assert screen.contains(sentence) && !copied.contains("Exited")
+            assert screen.contains("**漢 6**") && copied.contains("**漢 6**")
+            assert screen.contains("**漢 7**") == (count == 7 && expanded)
+            assert screen.contains("ctrl+o to expand") == folded
+        }
+    }
+}
+
+test "messages: a monitor turn preserves the draft and never enters the person's prompt history" {
+    let h = hand(80, 24)
+    h.reads("typed\rlive draft")
+    let sender = chord.transcript.Sender { name: "log", monitor: .Some(.{ id: "m1" }) }
+    let _ = h.w.app.want(h.w.app.sessions[0].number, .Send { prompt: .{ text: "# output", from: .Some(sender) } }, h.now())
+    let _ = h.hears([])
+    assert h.shows("← from log · monitor: # output")
+    h.ends(2)
+    h.pass(1_000)
+    assert h.shows("⎿  # output") && h.draft() == "live draft"
+    assert h.w.history.prompts == ["typed"]
+}

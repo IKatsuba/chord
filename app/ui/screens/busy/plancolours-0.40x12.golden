@@ -1,0 +1,31 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › plan:colours hold
+
+ ››› Working… (0s · esc to interrupt)
+  ⎿  ☒ A red step
+     ◐ A bold green one
+     ☐ 日本語 👍🏽 step
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+1:1-2 - - dim
+3:1-2 #d2ffe4
+3:2-4 #0a7470
+3:5-13 #47e7a5
+3:14-37 - - dim
+4:2-6 - - dim
+4:7-8 - - dim+strike
+4:9-12 a1 - dim+strike
+4:13-17 - - dim+strike
+5:5-8 - - bold
+5:9-19 a2 - bold
+5:20-23 - - bold
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

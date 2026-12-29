@@ -1,0 +1,20 @@
+namespace cellkit.width
+
+test "raw width counts printable escape bytes while terminal width removes them" {
+    let styled = "\u{1B}[31m界e\u{301}👩‍💻\u{1B}[0m"
+    assert cells.across(styled) == 12
+    assert cells(styled) == 5
+    assert cells.across("\u{9B}1m") == 2
+    assert cells("\u{9B}1m") == 0
+}
+
+test "stripping escapes reunites graphemes before measuring and wrapping" {
+    let styled = "e\u{1B}[1m\u{301} 👩\u{1B}[0m‍💻 界"
+    let text = "e\u{301} 👩‍💻 界"
+    assert cells(styled) == 7
+    assert cells.across(text) == 7
+    let widths: [u64; 6] = [1, 2, 3, 7, 80, 120]
+    for columns in widths {
+        assert wrapped(styled, columns) == wrapped(text, columns)
+    }
+}

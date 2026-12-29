@@ -1,0 +1,52 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Theme                                                                        │
+│ Choose the colours that read best on this terminal.                          │
+│                                                                              │
+│   1. Auto (dark: the terminal did not say) ✔                                 │
+│   2. Dark                                                                    │
+│   3. Light                                                                   │
+│   4. Dark, colour-blind friendly                                             │
+│   5. Light, colour-blind friendly                                            │
+│   6. Dark, the terminal's 16 colours                                         │
+│ ❯ 7. Light, the terminal's 16 colours                                        │
+│                                                                              │
+│ ↑↓ to preview · Enter to keep · Esc to go back to Auto                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:0-80 a4
+1:0-1 a4
+1:2-7 a4 - bold
+1:79-80 a4
+2:0-1 a4
+2:2-53 - - dim
+2:79-80 a4
+3:0-80 a4
+4:0-1 a4
+4:79-80 a4
+5:0-1 a4
+5:79-80 a4
+6:0-1 a4
+6:79-80 a4
+7:0-1 a4
+7:79-80 a4
+8:0-1 a4
+8:79-80 a4
+9:0-1 a4
+9:79-80 a4
+10:0-80 a4
+11:0-80 a4
+12:0-1 a4
+12:2-56 - - dim
+12:79-80 a4
+13:0-80 a4
+15:0-80 p244
+16:0-1 p244
+16:79-80 p244
+17:0-80 p244
+18:2-78 - - dim

@@ -1,0 +1,213 @@
+/// What runs in the background of the window: the tasks that its agents started, the subagents of theirs that work by themselves, and their
+/// monitors. Here is which of them are listed, in what order, and what the row under the status line counts of them.
+namespace chord.background
+
+/// In the order in which the summary names them.
+@derive(Copy, Eq, Show)
+pub enum Kind { Monitor, Task, Agent }
+
+/// Where an item stands, the most urgent first.
+@derive(Copy, Eq, Show)
+pub enum Group { Asking, Failed, Untracked, Running, Done, Stopped }
+
+pub const GROUPS: [Group; 6] = [.Asking, .Failed, .Untracked, .Running, .Done, .Stopped]
+
+pub fn Group.word(g: Group) -> str { match g { .Asking => "asking", .Failed => "failed", .Untracked => "untracked", .Running => "running", .Done => "done", .Stopped => "stopped" } }
+
+/// The sign before it, "" for what runs.
+pub fn Group.sign(g: Group) -> str { match g { .Asking => "●", .Failed => "✗", .Untracked => "?", .Running => "", .Done => "✓", .Stopped => "■" } }
+
+/// What an item asks for; `Waiting` is a subagent that says it waits for the person, with nothing of its here to answer.
+@derive(Copy, Eq, Show)
+pub enum AsksFor { Permission, Input, Waiting }
+
+/// What is to be said of a subagent's end beside its group.
+@derive(Copy, Eq, Show)
+pub enum EndWord { Ended, Disconnected }
+
+/// One that `is_stopping` was stopped by the person, and has not said yet that it ended. `Over` is an end, or that its agent lost sight of it: its
+/// time stands still there.
+@derive(Copy, Eq, Show)
+pub enum Status { Running { is_stopping: bool }, Asking { on: AsksFor, since: u64 }, Over { group: Group, at: u64, word: Option<EndWord> } }
+
+pub fn Status.group(s: Status) -> Group {
+    match s {
+        .Running { .. } => .Running,
+        .Asking { .. } => .Asking,
+        .Over { group, .. } => group,
+    }
+}
+
+/// An agent beside main, by its name and its place among the theme's colours of agents.
+@derive(Eq, Show)
+pub struct Owner { pub name: str, pub colour: u64 }
+
+/// An item by the key of its agent in the window and its id there: a monitor's `m1`, or that of its session.
+@derive(Eq, Show)
+pub struct ItemRef { pub key: u64, pub id: str }
+
+@derive(Eq, Show)
+pub struct Item {
+    pub kind: Kind
+    pub at: ItemRef
+    /// None for main.
+    pub owner: Option<Owner> = .None
+    pub name: str
+    pub started: u64
+    pub status: Status
+    /// The agent and the model that a task runs on.
+    pub runtime: Option<str> = .None
+    pub model: Option<str> = .None
+    /// What only a monitor has.
+    pub monitor: Option<Monitor> = .None
+    /// Of a subagent: whether its agent takes a stop of it alone.
+    pub can_stop: bool = false
+    /// The place of its agent in the window's list.
+    pub place: u64 = 0
+}
+
+/// A request for the person's answer that a task or a subagent has open.
+@derive(Eq, Show)
+pub struct Asked { pub id: str, pub on: AsksFor, pub since: u64 }
+
+/// What an agent of the window has in the background.
+pub struct Source {
+    pub key: u64
+    pub owner: Option<Owner> = .None
+    /// When its session came up; until then it has only monitors here.
+    pub up_at: Option<u64> = .None
+    /// In any order.
+    pub monitors: Vec<Monitor> = []
+    /// Permissions before the rest, each in the order of asking.
+    pub asked: Vec<Asked> = []
+}
+
+/// The name of the first agent, which has no `Owner`.
+pub const MAIN: str = "main"
+
+pub fn Item.owner_name(i: Item) -> str { if i.owner is .Some(owner) { owner.name.clone() } else { MAIN } }
+
+/// What a session that is of the agent `key` has.
+pub fn Source.of(s: chord.session.Session, key: u64, owner: Option<Owner>) -> Source {
+    let asked: Vec<Asked> = []
+    for is_permission in [true, false] { for w in s.waits {
+        // A form or a link of a subagent of the agent's own is not said to be its.
+        let is_one = if is_permission { w.is_permission() } else { w.of is .Input { .. } && !w.task.is_empty() }
+        if is_one && w.is_shown { asked.push(Asked { id: w.from.clone(), on: if is_permission { .Permission } else { .Input }, since: w.since.ms }) }
+    } }
+    let monitors = s.monitors()
+    monitors.append_cloned(s.ended_monitors())
+    Source { key, owner: owner.clone(), up_at: s.up_at, monitors: move monitors, asked: move asked }
+}
+
+/// The items of one agent, at `place` in the window's list, after those there are: its monitors, its tasks, its subagents. What began before its
+/// session came up is past; that of a record has the time of the calendar, which is far above any `now`.
+pub fn gather(mut items: Vec<Item>, s: Source, t: chord.transcript.Transcript, place: u64, now: u64) {
+    let monitors: Vec<Monitor> = s.monitors.clone()
+    // As they began, whichever ended first.
+    monitors.sort_by { a, b => if a.number() < b.number() { .Less } else if a.number() > b.number() { .Greater } else { .Equal } }
+    for m in monitors {
+        let status: Status = if m.end is .Some((how, at)) { .Over { group: how.group(), at, word: .None } } else { .Running { is_stopping: false } }
+        items.push(Item { kind: .Monitor, at: ItemRef { key: s.key, id: m.id.clone() }, owner: s.owner.clone(), name: m.description.clone(), started: m.started, status, monitor: .Some(m.clone()), place })
+    }
+    let .Some(up_at) = s.up_at else { return }
+    // By their ids, as one that is told of in two places is one.
+    let stopping: Vec<str> = []
+    t.each_agent { a => if a.is_stopping && a.task.is_none() { stopping.push(a.id.clone()) } }
+    for is_task in [true, false] { t.each_agent { a =>
+        if a.task.is_some() != is_task { return }
+        let .Some(started) = a.started else { return }
+        if started < up_at || started > now { return }
+        let item = Item { kind: .Agent, at: ItemRef { key: s.key, id: a.id.clone() }, owner: s.owner.clone(), name: "", started, status: status_of(a, started, stopping.contains(a.id), s.asked), can_stop: a.can_cancel && !is_task, place }
+        if a.task is .Some(task) {
+            item.kind = .Task
+            item.name = task.name.clone()
+            item.runtime = .Some(task.agent.clone())
+            item.model = task.model.clone()
+        } else { item.name = a.short_name() }
+        items.push(move item)
+    } }
+}
+
+priv fn status_of(a: chord.transcript.Subagent, started: u64, is_stopping: bool, asked: [Asked]) -> Status {
+    let at = a.ended ?? started
+    let is_task = a.task.is_some()
+    match a.state {
+        .Running => {
+            if is_stopping && !is_task { return .Running { is_stopping: true } }
+            // The one it has had open the longest.
+            let first: Option<Status> = .None
+            let least: u64 = 0
+            for each in asked { if each.id == a.id && (first.is_none() || each.since < least) {
+                first = .Some(.Asking { on: each.on, since: each.since })
+                least = each.since
+            } }
+            if first is .Some(asks) { return asks }
+            if a.waiting is .Some(waiting) { if !is_task { return .Asking { on: .Waiting, since: waiting.since ?? started } } }
+            .Running { is_stopping: false }
+        },
+        .Completed => .Over { group: .Done, at, word: .None },
+        .Failed => .Over { group: .Failed, at, word: .None },
+        .Disconnected => .Over { group: .Failed, at, word: if is_task { .None } else { .Some(.Disconnected) } },
+        .Cancelled => .Over { group: .Stopped, at, word: .None },
+        .Ended => .Over { group: .Stopped, at, word: if is_task { .None } else { .Some(.Ended) } },
+        // No task of chord's is lost sight of.
+        .Untracked => .Over { group: if is_task { .Stopped } else { .Untracked }, at, word: .None },
+    }
+}
+
+/// Whether it ended: then it leaves the list, as the transcript says its end. One that its agent lost sight of may come back, and stays.
+pub fn Item.is_over(i: Item) -> bool { i.status.group() is .Done | .Failed | .Stopped }
+
+/// What is listed of those gathered: the oldest first, those that began at once as they were gathered. `keep` is the one whose detail is open, which
+/// stays when it ends.
+pub fn listed(move items: Vec<Item>, keep: Option<ItemRef>) -> Vec<Item> {
+    items.retain { each => !each.is_over() || keep == .Some(each.at.clone()) }
+    items.sort_by { a, b => if a.started < b.started { .Less } else if a.started > b.started { .Greater } else { .Equal } }
+    items
+}
+
+pub fn place_of(items: [Item], at: ItemRef) -> Option<u64> {
+    for i in 0..items.len() { if items[i].at == at { return .Some(i) } }
+    .None
+}
+
+/// The one that the mark stands on: the one it was put on, else the first; none in an empty list.
+pub fn lit(items: [Item], focus: Option<ItemRef>) -> Option<u64> {
+    if focus is .Some(at) { if place_of(items, at) is .Some(i) { return .Some(i) } }
+    if items.is_empty() { .None } else { .Some(0) }
+}
+
+/// The groups that there are and the words of each: its kinds, each counted, subagents by the agent whose they are.
+pub fn summary(items: [Item]) -> Vec<(Group, str)> {
+    let out: Vec<(Group, str)> = []
+    for group in GROUPS {
+        let (monitors, tasks): (u64, u64) = (0, 0)
+        // By their place in the window's list.
+        let agents: Vec<(u64, str, u64)> = []
+        for each in items {
+            if each.status.group() != group { continue }
+            match each.kind {
+                .Monitor => monitors += 1,
+                .Task => tasks += 1,
+                .Agent => {
+                    let known = false
+                    for i in 0..agents.len() { if agents[i].1 == each.owner_name() {
+                        agents[i] = (each.place, each.owner_name(), agents[i].2 + 1)
+                        known = true
+                    } }
+                    if !known { agents.push((each.place, each.owner_name(), 1)) }
+                },
+            }
+        }
+        agents.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+        let parts: Vec<str> = []
+        if monitors > 0 { parts.push(chord.words.counted(monitors, "monitor")) }
+        if tasks > 0 { parts.push(chord.words.counted(tasks, "task")) }
+        for (_, name, n) in agents { parts.push(if n == 1 { "$name's agent" } else { "$name's $n agents" }) }
+        if parts.is_empty() { continue }
+        let sign = group.sign()
+        out.push((group, "${if sign.is_empty() { "" } else { "$sign " }}${std.text.join(parts, " and ")} ${group.word()}"))
+    }
+    out
+}

@@ -1,0 +1,453 @@
+// Subagents: each an entry where its first update came among its parent's, with its own work under it.
+namespace chord.transcript
+
+/// Set on a subagent whose title is its name and whose description only a role: Claude's. The wire cannot
+/// tell, so chord's enricher files it in the update's `_meta`.
+pub const NAMED_BY_TITLE_KEY: str = "chord/named_by_title"
+
+/// Whether the subagent `id` is here, at any depth.
+pub fn Transcript.has_agent(t: Transcript, id: str) -> bool { t.places.agents.contains(id) }
+
+/// How many subagents are at work, at every depth.
+pub fn Transcript.agents_at_work(t: Transcript) -> u64 {
+    if t.places.agents.is_empty() { return 0 }
+    let count: u64 = 0
+    for each in t.entries { if each.body is .Subagent { agent } { count += (if agent.view().state == .Running { 1 } else { 0 }) + agent.view().work.agents_at_work() } }
+    count
+}
+
+/// Marks the subagent `id` as being stopped while it runs, or takes the mark back where the stop could not
+/// be sent.
+pub fn Transcript.stopping(mut t: Transcript, id: str, is_on: bool) {
+    let _ = t.change_agent(id) { a =>
+        if a.is_stopping == is_on || is_on && a.state != .Running { .Nothing } else {
+            a.is_stopping = is_on
+            .Change
+        }
+    }
+}
+
+/// The agent went away: what still ran, or was lost sight of, is disconnected, at any depth, and each that
+/// outlived its turn is said once.
+pub fn Transcript.disconnected(mut t: Transcript, turn: str, at: Option<u64>) { t.above_line(turn) { t => t.end_all(at) } }
+
+priv fn Transcript.end_all(mut t: Transcript, at: Option<u64>) {
+    let told: Vec<Told> = []
+    for i in 0..t.entries.len() {
+        let turn = t.entries[i].turn.clone()
+        t.end_agent(i, .Disconnected, at) { id, was_stopping => told.push(Told { id: id.clone(), turn: turn.clone(), was_stopping, path: [] }) }
+    }
+    t.say_ends(told, .None)
+}
+
+/// A cancelled turn ends every subagent that runs and that cannot be cancelled alone; a task never, whose end chord itself tells.
+fn Transcript.cancel_agents(mut t: Transcript, at: Option<u64>) {
+    for i in 0..t.entries.len() { t.end_agent(i, .Cancelled, at) { _, _ => {} } }
+}
+
+/// Ends the subagent at `i` and those under it, where `state` is one it may be ended with. `each`
+/// hears of every one, and whether the person had stopped it, a parent before its own.
+priv fn Transcript.end_agent(mut t: Transcript, i: u64, state: AgentState, at: Option<u64>, each: |str, bool| -> ()) {
+    if !(t.entries[i].body is .Subagent { .. }) { return }
+    if move t.take(i) is .Subagent { agent } {
+        let a = agent.take()
+        let ends = a.state == .Running && (state == .Disconnected || !a.can_cancel && a.task.is_none()) || a.state == .Untracked && state == .Disconnected
+        if ends {
+            each(a.id, a.is_stopping)
+            a.state = state
+            if at.is_some() { a.ended = at }
+        }
+        let before = a.work.version
+        for j in 0..a.work.entries.len() { a.work.end_agent(j, state, at, each) }
+        let has_changed = ends || a.work.version > before
+        agent.set(move a)
+        if has_changed { t.put(i, .Subagent { agent: move agent }) } else { t.restore(i, .Subagent { agent: move agent }) }
+    }
+}
+
+/// What a line about it calls it: by its task in short, or by its title where that is its name.
+pub fn Subagent.short_name(a: Subagent) -> str {
+    let (first, other) = if a.is_named_by_title { (a.title.clone(), a.description.clone()) } else { (a.description.clone(), a.title.clone()) }
+    first ?? other ?? "agent"
+}
+
+/// Shows `each` the subagents at every depth, a parent before its own.
+pub fn Transcript.each_agent(t: Transcript, each: |Subagent| -> ()) {
+    if t.places.agents.is_empty() { return }
+    for entry in t.entries { if entry.body is .Subagent { agent } {
+        each(agent.view())
+        agent.view().work.each_agent(each)
+    } }
+}
+
+/// What is said of a subagent that has ended.
+priv fn Subagent.ending(a: Subagent) -> AgentEnded {
+    if a.task is .Some(task) { return AgentEnded { name: task.name.clone(), state: a.state, is_by_person: task.stopped == .Some(.X), started: a.started, ended: a.ended, error: .None, is_task: true, stopped: task.stopped.clone() } }
+    AgentEnded { name: a.short_name(), state: a.state, is_by_person: false, started: a.started, ended: a.ended, error: if a.state == .Failed { a.error.clone() } else { .None } }
+}
+
+/// A subagent at work before an update that may end it: whether the person was stopping it, the turn of the
+/// entry it is in, and the entries down to it.
+struct Told { id: str, turn: str, was_stopping: bool, path: Vec<u64> }
+
+/// Those at work, or lost sight of, that an update of the subagent `id` may say the end of, in the transcript's order.
+/// That is the one it names, and as in the Dart app each that stands in two places too, however often it was
+/// said: its end is looked up by its id, and the first place answers for all.
+fn Transcript.told_agents(t: Transcript, id: str) -> Vec<Told> {
+    let told: Vec<Told> = []
+    t.at_work(id, mut told)
+    for twin in t.twins { if twin != id { t.at_work(twin, mut told) } }
+    if told.len() > 1 { told.sort_by({ a, b => order_of(a.path, b.path) }) }
+    told
+}
+
+/// Each place of the subagent `id` where it is at work.
+priv fn Transcript.at_work(t: Transcript, id: str, mut into: Vec<Told>) {
+    let n: u64 = 0
+    while t.places.agent_at(id, n) is .Some(at) {
+        n += 1
+        if t.entries[at].body is .Subagent { agent } { agent.view().at_work(id, t.entries[at].turn, [at], mut into) }
+    }
+}
+
+/// `path` leads to `a`, and `turn` is that of the outermost entry on it.
+priv fn Subagent.at_work(a: Subagent, id: str, turn: str, path: Vec<u64>, mut into: Vec<Told>) {
+    if a.id == id && a.state is .Running | .Untracked { into.push(Told { id: id.clone(), turn: turn.clone(), was_stopping: a.is_stopping, path: path.clone() }) }
+    let n: u64 = 0
+    while a.work.places.agent_at(id, n) is .Some(at) {
+        n += 1
+        let here = path.clone()
+        here.push(at)
+        if a.work.entries[at].body is .Subagent { agent } { agent.view().at_work(id, turn, here, mut into) }
+    }
+}
+
+/// An outer place before those within it.
+priv fn order_of(a: Vec<u64>, b: Vec<u64>) -> std.Ordering {
+    for i in 0..std.num.min(a.len(), b.len()) { if a[i] != b[i] { return if a[i] < b[i] { .Less } else { .Greater } } }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
+}
+
+/// Notes the subagent an update may just have added, where one of its id was here before.
+fn Transcript.note_twin(mut t: Transcript, id: str) {
+    if !t.twins.contains(id) && t.places_of(id) > 1 { t.twins.push(id.clone()) }
+}
+
+priv fn Transcript.places_of(t: Transcript, id: str) -> u64 {
+    let n: u64 = 0
+    let found: u64 = 0
+    while t.places.agent_at(id, n) is .Some(at) {
+        n += 1
+        if t.entries[at].body is .Subagent { agent } {
+            if agent.view().id == id { found += 1 }
+            found += agent.view().work.places_of(id)
+        }
+    }
+    found
+}
+
+/// The first of its id.
+priv struct Standing { title: Option<str>, ending: AgentEnded }
+
+priv fn Transcript.standing(t: Transcript, id: str) -> Option<Standing> {
+    let .Some(at) = t.places.agent_at(id, 0) else { return .None }
+    if t.entries[at].body is .Subagent { agent } {
+        let a = agent.view()
+        if a.id == id { return .Some(Standing { title: a.title.clone(), ending: a.ending() }) }
+        return a.work.standing(id)
+    }
+    .None
+}
+
+/// The end of a subagent that outlived its turn gets an entry of its own, at the end; within that turn its
+/// own entry says it. `open` is a turn that is over and that a request holds open.
+fn Transcript.say_ends(mut t: Transcript, told: Vec<Told>, open: Option<str>) {
+    if t.is_past { return }
+    for each in told {
+        if t.runs(each.turn) || open == .Some(each.turn.clone()) { continue }
+        let .Some(now) = t.standing(each.id) else { continue }
+        let ended = now.ending.clone()
+        if ended.state is .Running | .Untracked { continue }
+        // Of any other end of a task its report tells, or its failure.
+        if ended.is_task { if ended.state != .Cancelled { continue } } else { ended.is_by_person = each.was_stopping && ended.state is .Cancelled | .Ended }
+        t.append(each.turn, .AgentEnded { ended: move ended })
+    }
+}
+
+/// What became of a subagent that was to change.
+@derive(Copy, Eq)
+enum Did { Change, Nothing, Refuse }
+
+/// Changes the subagent `id`, at any depth, and with it each entry it is under; says what `change` did. The cost is that of the depth. Where one that is under another did not change, the next of its id
+/// is tried, as in the Dart app; not where `change` refused, as at a malformed update.
+fn Transcript.change_agent(mut t: Transcript, id: str, change: |mut Subagent| -> Did) -> Did { t.change_at(id, .None, change) }
+
+/// As `change_agent`; with a `level`, changes the one at that level that the subagent `id` is under.
+priv fn Transcript.change_at(mut t: Transcript, id: str, level: Option<u64>, change: |mut Subagent| -> Did) -> Did {
+    let n: u64 = 0
+    while t.places.agent_at(id, n) is .Some(at) {
+        n += 1
+        if move t.take(at) is .Subagent { agent } {
+            let a = agent.take()
+            let is_it = if level is .Some(n) { a.work.level == n } else { a.id == id }
+            let known = a.work.places.agents.len()
+            let done = if is_it { change(mut a) } else { a.work.change_at(id, level, change) }
+            // One update brings one new subagent at most.
+            if a.work.places.agents.len() > known { t.places.note_agent(at, a.work.places.agents.keys_view()[known]) }
+            agent.set(move a)
+            if done == .Change { t.put(at, .Subagent { agent: move agent }) } else { t.restore(at, .Subagent { agent: move agent }) }
+            if is_it || done != .Nothing { return done }
+        }
+    }
+    .Nothing
+}
+
+fn did_change(yes: bool) -> Did { if yes { .Change } else { .Nothing } }
+
+/// An update of the subagent `id`'s session. False where it is malformed.
+fn Transcript.fold_under(mut t: Transcript, id: str, turn: str, update: std.json.DocNode, came: Came) -> bool {
+    let kind = word_in(update, "sessionUpdate") ?? ""
+    if kind == "subagent_update" && t.level_of(id) == .Some(DEEPEST_AGENT) { return t.fold_beside(id, turn, update, came) }
+    let is_message = kind == "session_message"
+    let sender: Option<str> = if is_message { word_in(update, "senderSessionId") } else { .None }
+    // Another subagent of the same session may be the one that writes.
+    let from: Option<str> = if sender is .Some(s) { if t.standing(s) is .Some(who) { .Some("Agent(${who.title ?? ""})") } else { .None } } else { .None }
+    let did = t.change_agent(id) { a =>
+        if is_message && !a.is_own(sender, update) { did_change(a.hear(turn, update, from)) } else {
+            let changed = a.fold(turn, update, came) catch { Malformed { .. } => return .Refuse }
+            did_change(changed)
+        }
+    }
+    did != .Refuse
+}
+
+/// The level of the first subagent `id`.
+priv fn Transcript.level_of(t: Transcript, id: str) -> Option<u64> {
+    let .Some(at) = t.places.agent_at(id, 0) else { return .None }
+    if t.entries[at].body is .Subagent { agent } {
+        let a = agent.view()
+        return if a.id == id { .Some(a.work.level) } else { a.work.level_of(id) }
+    }
+    .None
+}
+
+/// What the subagent `id`, at the deepest level, tells of one of its own: that one stands beside it, as if
+/// their parent had told of it. False where the update is malformed.
+priv fn Transcript.fold_beside(mut t: Transcript, id: str, turn: str, update: std.json.DocNode, came: Came) -> bool {
+    let did = t.change_at(id, .Some(DEEPEST_AGENT - 1)) { parent =>
+        let changed = parent.fold(turn, update, came) catch { Malformed { .. } => return .Refuse }
+        did_change(changed)
+    }
+    if did == .Refuse { return false }
+    let _ = t.change_agent(id) { a =>
+        a.work.note_beside(update)
+        .Change
+    }
+    true
+}
+
+priv fn Transcript.note_beside(mut t: Transcript, update: std.json.DocNode) {
+    let id = word_in(update, "sessionId") ?? ""
+    let was_addressed = if t.beside.get_view(id) is .Some(known) { known.is_addressed } else { false }
+    if update.get("title").is_none() {
+        if !t.beside.contains(id) { t.beside.insert(move id, Beside { title: .None, is_addressed: false }) }
+        return
+    }
+    let title = word_in(update, "title")
+    t.retitle(id, title)
+    t.beside.insert(move id, Beside { title: move title, is_addressed: was_addressed })
+}
+
+/// Whether a message on the subagent's session is its own side of an exchange, sent by it or by a subagent
+/// of its, and not one it was told.
+priv fn Subagent.is_own(a: Subagent, sender: Option<str>, update: std.json.DocNode) -> bool {
+    if sender is .Some(s) { if s == a.id || a.work.places.children.contains(s) || a.work.beside.contains(s) { return true } }
+    let .Some(id) = word_in(update, "messageId") else { return false }
+    a.work.places.messages.contains(id)
+}
+
+/// An update folded into a subagent's work as into a session's. What it says of usage or modes is its
+/// parent's session's to say, and dropped.
+priv fn Subagent.fold(mut a: Subagent, turn: str, update: std.json.DocNode, came: Came) -> bool fails { Malformed } {
+    let kind = text_in(update, "sessionUpdate")?
+    if kind == "usage_update" || kind == "current_mode_update" { return false }
+    let n = a.work.entries.len()
+    let before = a.work.version
+    a.work.touched = .None
+    a.work.fold(turn, update, Came { at: came.at })?
+    if a.work.version == before { return false }
+    if a.plan_at is .Some(at) {
+        // As the Dart app moves it: by what was added or taken, where the first entry that changed is before it.
+        if a.work.touched is .Some(first) { if first < at { a.plan_at = .Some(at + a.work.entries.len() - n) } }
+    } else if !a.work.plan.is_empty() { a.plan_at = .Some(n) }
+    true
+}
+
+/// A message the subagent was sent, by its id: the first is its whole task, each later one is among its work.
+/// One without content says nothing new, and an empty one goes away.
+priv fn Subagent.hear(mut a: Subagent, turn: str, update: std.json.DocNode, from: Option<str>) -> bool {
+    let .Some(id) = word_in(update, "messageId") else { return false }
+    let text = message_text(update)
+    if a.prompt_message.is_none() || a.prompt_message == .Some(id.clone()) {
+        a.prompt_message = .Some(move id)
+        if move text is .Some(prompt) { a.prompt = if prompt.is_empty() { .None } else { .Some(move prompt) } }
+        return true
+    }
+    let at = a.work.places.told.get_cloned(id)
+    let .Some(words) = text else { return false }
+    if words.is_empty() {
+        let .Some(i) = at else { return false }
+        a.work.remove(i)
+        if a.plan_at is .Some(plan) { if i < plan { a.plan_at = .Some(plan - 1) } }
+        return true
+    }
+    let is_sender_said = if update.get("senderSessionId") is .Some(s) { !s.is_null() } else { false }
+    let sent: Body = if from is .Some(name) { .ChildMessage { id: id.clone(), from: name.clone(), text: words.clone(), is_by_agent: false } } else { .ChildMessage { id: id.clone(), from: "", text: words.clone(), is_by_agent: true } }
+    let .Some(i) = at else {
+        a.work.append(turn, move sent)
+        return true
+    }
+    if from.is_none() && !is_sender_said {
+        // It names nobody: whom it was from stays.
+        if a.work.entries[i].body is .ChildMessage { from: was, is_by_agent, .. } { sent = .ChildMessage { id: id.clone(), from: was.clone(), text: words.clone(), is_by_agent } }
+    }
+    a.work.entries[i].turn = turn.clone()
+    a.work.put(i, move sent)
+    true
+}
+
+/// The words of a message; none where the update has no content to say.
+priv fn message_text(update: std.json.DocNode) -> Option<str> {
+    let .Some(content) = update.get("content") else { return .None }
+    let out = ""
+    if content.is_array() {
+        let it = content.elems()
+        while it.next(content) is .Some(block) { if (word_in(block, "type") ?? "") == "text" { out.push(word_in(block, "text") ?? "") } }
+    }
+    .Some(out)
+}
+
+/// A message between the transcript's agent and a subagent right under it, or beside it at the deepest level, by its id: one without content
+/// changes nothing, an empty one goes away. One that names no such subagent is none of this transcript's.
+fn Transcript.agent_message(mut t: Transcript, turn: str, update: std.json.DocNode) fails { Malformed } {
+    let id = text_in(update, "messageId")?
+    let .Some(text) = message_text(update) else { return }
+    if t.places.messages.get_cloned(id) is .Some(at) {
+        if text.is_empty() {
+            t.remove(at)
+        } else if move t.take(at) is .AgentMessage { message } {
+            message.text = move text
+            t.put(at, .AgentMessage { message: move message })
+        }
+        return
+    }
+    let to: Option<u64> = if word_in(update, "recipientSessionId") is .Some(r) { t.places.children.get_cloned(r) } else { .None }
+    let from: Option<u64> = if word_in(update, "senderSessionId") is .Some(s) { t.places.children.get_cloned(s) } else { .None }
+    let .Some(at) = (if to.is_some() { to } else { from }) else { return t.message_beside(turn, id, update, text) }
+    if text.is_empty() { return }
+    let message = AgentMessage { id: move id, is_to_agent: to.is_some(), agent: "", title: .None, text: move text, is_task: false }
+    if t.entries[at].body is .Subagent { agent } {
+        let a = agent.view()
+        message.agent = a.id.clone()
+        message.title = a.title.clone()
+        message.is_task = to.is_some() && !a.is_addressed
+    }
+    if !message.is_task {
+        t.append(turn, .AgentMessage { message: move message })
+        return
+    }
+    if move t.take(at) is .Subagent { agent } {
+        let a = agent.take()
+        a.is_addressed = true
+        agent.set(move a)
+        t.put(at, .Subagent { agent: move agent })
+    }
+    // Above the run of subagents this one is in, so no task splits a group of them.
+    let above = at
+    while above > 0 && t.entries[above - 1].body is .Subagent { .. } { above -= 1 }
+    t.insert(above, turn, .AgentMessage { message: move message })
+}
+
+/// A new message with a subagent that stands beside this one. There is no entry here to put its task above.
+priv fn Transcript.message_beside(mut t: Transcript, turn: str, id: str, update: std.json.DocNode, text: str) {
+    if text.is_empty() || t.beside.is_empty() { return }
+    let to = word_in(update, "recipientSessionId") ?? ""
+    let is_to_agent = t.beside.contains(to)
+    let agent = if is_to_agent { move to } else { word_in(update, "senderSessionId") ?? "" }
+    let .Some(known) = t.beside.get_cloned(agent) else { return }
+    let title = known.title.clone()
+    let is_task = is_to_agent && !known.is_addressed
+    if is_task { t.beside.insert(agent.clone(), Beside { title: title.clone(), is_addressed: true }) }
+    t.append(turn, .AgentMessage { message: AgentMessage { id: id.clone(), is_to_agent, agent: move agent, title: move title, text: text.clone(), is_task } })
+}
+
+/// What an update says of a subagent: what it leaves out stays, null clears it.
+fn Transcript.merge_agent(mut t: Transcript, turn: str, update: std.json.DocNode, at: Option<u64>) fails { Malformed } {
+    let id = text_in(update, "sessionId")?
+    if !t.has_agent(id) {
+        let a = Subagent { id: move id, started: at, work: Transcript { level: t.level + 1 } }
+        a.patch(update, at)
+        t.append(turn, .Subagent { agent: Box.new(move a) })
+        return
+    }
+    let title = maybe_text_in(update, "title")?
+    let _ = t.change_agent(id) { a =>
+        a.patch(update, at)
+        .Change
+    }
+    if update.get("title").is_some() { t.retitle(id, title) }
+}
+
+/// The messages with a subagent say the title it now goes by.
+priv fn Transcript.retitle(mut t: Transcript, id: str, title: Option<str>) {
+    for i in t.places.messages.values() {
+        if !(if t.entries[i].body is .AgentMessage { message } { message.agent == id } else { false }) { continue }
+        if move t.take(i) is .AgentMessage { message } {
+            message.title = title.clone()
+            t.put(i, .AgentMessage { message: move message })
+        }
+    }
+}
+
+priv fn Subagent.patch(mut a: Subagent, update: std.json.DocNode, at: Option<u64>) {
+    if update.get("title").is_some() { a.title = word_in(update, "title") }
+    if update.get("description").is_some() { a.description = word_in(update, "description") }
+    if update.get("capabilities") is .Some(able) {
+        a.can_cancel = if able.get("cancel") is .Some(cancel) { !cancel.is_null() } else { false }
+        if a.can_cancel { a.could_cancel = true }
+    }
+    if update.get("_meta") is .Some(meta) { if meta.get(NAMED_BY_TITLE_KEY) is .Some(is_so) { if is_so.as_bool() ?? false { a.is_named_by_title = true } } }
+    a.patch_task(update)
+    let .Some(state) = update.get("state") else { return }
+    let .Some(next) = state_of(state) else { return }
+    let is_asking = (word_in(state, "state") ?? "") == "requires_action"
+    a.waiting = if !is_asking { .None } else if a.waiting.is_some() { a.waiting } else { .Some(Waiting { since: at }) }
+    a.error = error_of(state)
+    // It is being stopped until it says that it is not at work.
+    if next != .Running { a.is_stopping = false }
+    // One lost sight of may have worked on: its time stands there, and runs again to what is told next.
+    if next == .Running { a.ended = .None } else if a.state == .Running || a.state == .Untracked && next != .Untracked { a.ended = at }
+    a.state = next
+}
+
+/// A state in ACP's words, or in those the adapters had before it. One chord does not know says nothing.
+priv fn state_of(state: std.json.DocNode) -> Option<AgentState> {
+    let .Some(word) = word_in(state, "state") else { return .None }
+    if word == "idle" {
+        let reason = word_in(state, "stopReason") ?? ""
+        return .Some(if reason == "end_turn" { .Completed } else if reason == "error" { .Failed } else if reason == CANCELLED { .Cancelled } else { .Ended })
+    }
+    if word == "running" || word == "requires_action" { .Some(.Running) }
+    else if word == "unknown" { .Some(.Untracked) }
+    else if word == COMPLETED { .Some(.Completed) }
+    else if word == "failed" { .Some(.Failed) }
+    else if word == CANCELLED { .Some(.Cancelled) }
+    else if word == "disconnected" { .Some(.Disconnected) } else { .None }
+}
+
+priv fn error_of(state: std.json.DocNode) -> Option<str> {
+    if (word_in(state, "state") ?? "") != "idle" || (word_in(state, "stopReason") ?? "") != "error" { return .None }
+    let .Some(error) = state.get("error") else { return .None }
+    let message = word_in(error, "message") ?? ""
+    if message.is_empty() { .None } else { .Some(move message) }
+}

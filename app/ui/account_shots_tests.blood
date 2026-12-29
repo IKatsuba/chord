@@ -1,0 +1,91 @@
+/// What the agent of the shots of CHD-689 says of its account, how it refuses for want of a sign-in, and those shots: `/status`, and the block
+/// under a turn or a start that was refused.
+namespace chord.ui
+
+/// Whether it says that it can tell of its account.
+priv fn Saved.has_account(s: Saved) -> bool { ["account", "accountfails", "mute-account"].any({ each => s.does(each).is_some() }) }
+
+/// What `account:NAME.MS` says and when, or `pushes:NAME.MS`.
+priv fn Shot.account(s: Shot, own: Saved, what: str) -> (str, u64) {
+    let sides = (own.does(what) ?? "").split(".")
+    (s.part("account:${sides[0]}", "says"), if sides.len() > 1 { std.num.parse_u64(sides[1]) ?? 0 } else { 0 })
+}
+
+/// What it says of that in its answer to `initialize`: a member of what it can do, and one beside that.
+fn Shot.ways_in(s: Shot, own: Saved) -> (str, str) {
+    (if own.has_account() { ",\"auth\":{\"status\":{}}" } else { "" }, if own.does("ways") is .Some(name) { ",\"authMethods\":${s.part("ways:$name", "says")}" } else { "" })
+}
+
+/// It tells of an account that nobody asked for, some time after `initialize`.
+fn Shot.pushes_account(mut s: Shot, own: Saved) {
+    if own.does("pushes").is_none() { return }
+    let (status, ms) = s.account(own, "pushes")
+    s.later(ms, "{\"jsonrpc\":\"2.0\",\"method\":\"auth/status_update\",\"params\":$status}")
+}
+
+/// The error by which it wants a sign-in.
+priv fn Shot.wants_sign_in(mut s: Shot, id: u64) {
+    let words = if s.saved is .Some(own) { own.does("words") ?? "Authentication required" } else { "" }
+    s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":${chord.json.encoded(words)}}}"])
+}
+
+/// What it answers otherwise than the others for want of a sign-in, and of its account; false for all else.
+fn Shot.answers_account(mut s: Shot, id: u64, method: str) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    match method {
+        "auth/status" => {
+            let (status, ms) = s.account(own, "account")
+            let head = "{\"jsonrpc\":\"2.0\",\"id\":$id"
+            if own.does("accountfails").is_some() { s.later(0, "$head,\"error\":{\"code\":-32603,\"message\":\"No.\"}}") } else if own.does("mute-account").is_none() { s.later(ms, "$head,\"result\":$status}") }
+        },
+        "session/new" | "session/load" | "session/resume" => {
+            if own.does("signin") != .Some("start") { return false }
+            s.wants_sign_in(id)
+        },
+        "session/prompt" => {
+            let how = own.does("signin")
+            if how.is_none() || how == .Some("once") && own.has_refused { return false }
+            own.has_refused = true
+            s.saved = .Some(move own)
+            s.wants_sign_in(id)
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// One whose start was refused ends when chord closes its input; false where nothing ends.
+fn Shot.ends_unsigned(mut s: Shot) -> bool {
+    let .Some(own) = s.saved.clone() else { return false }
+    let proc = s.h.proc
+    if own.does("signin") != .Some("start") || !s.h.stopped.contains(proc) { return false }
+    s.h.stopped.retain { each => each != proc }
+    let _ = s.h.hears([.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+    true
+}
+
+/// A word of the prompt that only this agent has.
+fn Shot.tells_account(mut s: Shot, what: str, rest: str) -> bool {
+    if s.saved.is_none() { return false }
+    match what {
+        "push" => s.h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"auth/status_update\",\"params\":${s.part("account:$rest", "says")}}"]),
+        "refuse" => {
+            s.words = []
+            if std.mem.replace(mut s.turn, .None) is .Some(id) { s.wants_sign_in(id) }
+        },
+        _ => return false,
+    }
+    true
+}
+
+test "shots: /status with every account an agent can tell of, early and late, is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("account", { name => name.starts_with("status") })?) == "" }
+}
+
+test "shots: a turn refused for want of a sign-in, its block, its cost and what is copied of it are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("account", { name => name.starts_with("sign") || name.starts_with("table") })?) == "" }
+}
+
+test "shots: a start refused for want of a sign-in, with a pinned agent too, is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("account", { name => name.starts_with("start") })?) == "" }
+}

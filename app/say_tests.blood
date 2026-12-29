@@ -1,0 +1,64 @@
+namespace chord
+
+/// A stderr nobody takes; stdout still works. A second try shows in stdout.
+priv layer NoStderr: std.sys.Stdio needs { std.sys.Stdio } {
+    let tried: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { std.sys.Stdio.read_in(mut into)? }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { std.sys.Stdio.write_out(bytes)? }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {
+        if tried.load(.Acquire) { std.sys.Stdio.write_out("again")? }
+        tried.store(true, .Release)
+        let _ = bytes
+        fail std.sys.io_of(std.os.EPIPE, "<stderr>")
+    }
+    fn eprintln(s: str) { let _ = try std.sys.Stdio.write_out("again: $s") }
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+/// A stdout nobody takes; stderr still works.
+priv layer NoStdout: std.sys.Stdio needs { std.sys.Stdio } {
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { std.sys.Stdio.read_in(mut into)? }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {
+        let _ = bytes
+        fail std.sys.io_of(std.os.EPIPE, "<stdout>")
+    }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } { std.sys.Stdio.write_err_bytes(bytes)? }
+    fn eprintln(s: str) { std.sys.Stdio.eprintln(s) }
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+priv fn warned(status: u8) -> chord.cli.Outcome {
+    chord.cli.Outcome { said: [.Err { text: "warning 1\n" }, .Out { text: "answer\n" }, .Err { text: "warning 2\n" }], status }
+}
+
+test "say: a warning nobody takes does not keep the answer back, and is no success" {
+    provide { std.sys.Stdio.Capture } {
+        let status: u8 = 0
+        provide { std.sys.Stdio = NoStderr } { status = deliver(warned(0)) }
+        assert status == 1
+        assert std.sys.Stdio.Capture.stdout_text()? == "answer\n"
+    }
+}
+
+test "say: an answer nobody takes is said on stderr, and is no success" {
+    provide { std.sys.Stdio.Capture } {
+        let (status, refused): (u8, u8) = (0, 0)
+        provide { std.sys.Stdio = NoStdout } {
+            status = deliver(warned(0))
+            refused = deliver(chord.cli.Outcome { said: [.Out { text: "help\n" }], status: 2 })
+        }
+        assert status == 1
+        assert refused == 2
+        let why = std.sys.io_of(std.os.EPIPE, "").kind.message()
+        assert std.sys.Stdio.Capture.stderr_text()? == "warning 1\nwarning 2\nchord: the output cannot be written ($why)\nchord: the output cannot be written ($why)\n"
+    }
+}
+
+test "say: a word that is not UTF-8 is named, not replaced" {
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes([0x61, 0xFF])
+    let good = std.bytes.Bytes.new()
+    good.push_str("é\u{FFFD}")
+    assert words([good.clone(), bad.clone()]) == .Err(2)
+    assert words([good.clone()]) == .Ok(["é\u{FFFD}"])
+}

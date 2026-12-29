@@ -1,0 +1,38 @@
+namespace cellkit
+
+test "tester: a joined emoji split across styles takes one box with plain gaps at every size" {
+    let marked = tui.Style { bold: true }
+    let word = Styled.of("漢")
+    word.push("👩", marked)
+    word.push("\u{200d}")
+    word.push("💻e")
+    word.push("\u{301}", marked)
+    for (size, dot) in [(Display.Half, 1u64), (.Numeral, 2), (.Large, 2), (.Huge, 4)] {
+        let r = Rows {}
+        r.display(word, size)
+        let width = 17 * dot
+        assert size.width(word.text) == width
+        let g = terminal.new_grid(width + 1, size.height())
+        for y in 0..size.height() {
+            r.paint(mut g, y, 0, y, width + 1)
+            let plain = terminal.cell_style(g, width, y)
+            for x in 0..5 * dot {
+                assert terminal.cell_text(g, x, y) == terminal.cell_text(g, x + 6 * dot, y)
+                assert terminal.cell_text(g, x, y) == terminal.cell_text(g, x + 12 * dot, y)
+            }
+            for x in 0..width {
+                assert (terminal.cell_style(g, x, y) != plain) == (x >= 6 * dot && x < 11 * dot)
+            }
+        }
+    }
+}
+
+test "tester: clipping a display to zero or one cell leaves its neighbours alone" {
+    let r = Rows {}
+    r.display(Styled.of("\u{1b}T"), .Huge)
+    let g = terminal.new_grid(3, 1)
+    r.paint(mut g, 0, 1, 0, 0)
+    assert terminal.cell_text(g, 1, 0) == " "
+    r.paint(mut g, 0, 1, 0, 1)
+    assert golden(g) == " █\n--- styles\n"
+}

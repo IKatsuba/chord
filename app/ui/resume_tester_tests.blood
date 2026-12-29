@@ -1,0 +1,104 @@
+namespace chord.ui
+
+test "resume: entering a choice while a new permission waits neither replaces the session nor answers the permission" {
+    let h = listing_earlier()
+    h.reads("j")
+    h.asks(19, "Review", YES_NO)
+    h.reads("\r")
+    assert h.shows("A turn is running.") && h.w.app.sessions[0].spec.resume.is_none()
+    assert h.answers().is_empty() && h.stopped.is_empty() && h.started == 1
+    h.reads("\u{18}a")
+    h.pass(1_000)
+    h.reads("2")
+    assert h.answers() == "19 \"n\""
+    h.reads("/resume ignored\r")
+    let _ = h.hears([.Sessions { id: (h.w.looking ?? 0), found: found() }])
+    h.reads("2")
+    assert h.w.app.sessions[0].spec.resume is .Some(from) && from.id == "a"
+}
+
+test "resume: a cached mention list and its late replacement cannot supply the new session" {
+    let h = hand(80, 24)
+    h.reads("@")
+    let walk = std.mem.take(mut h.w.app.finds)
+    let .List { id: old, .. } = walk[0].clone() else { return assert false }
+    let _ = h.hears([.Listed { id: old, files: ["old.txt"] }])
+    assert old != 0 && h.shows("old.txt")
+    h.reads(ESC)
+    h.reads(CTRL_C)
+    h.reads("/resume\r")
+    let id = (h.w.looking ?? 0)
+    assert id > 0
+    let _ = h.hears([.Sessions { id, found: found() }])
+    h.reads("1")
+    assert h.w.app.sessions[0].spec.resume is .Some(from) && from.id == "b"
+    assert std.mem.take(mut h.w.app.finds).any({ a => a is .Forget { id: n } && n == old })
+    let _ = h.hears([.Recalled { session: 2, past: chord.record.Past {} }])
+    let _ = h.hears([.Lines { proc: 2, lines: [
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ] }])
+    h.reads("@")
+    assert !h.shows("old.txt")
+    let requests = std.mem.take(mut h.w.app.finds)
+    assert requests.len() == 1
+    let .List { id: current, .. } = requests[0].clone() else { return assert false }
+    assert current != old
+    let _ = h.hears([.Listed { id: old, files: ["late.txt"] }, .Listed { id: current, files: ["new.txt"] }])
+    assert h.shows("new.txt") && !h.shows("late.txt") && !h.shows("old.txt")
+}
+
+test "resume: a late read failure and a stuck old process do not replace the new error or consume the draft" {
+    let h = hand(120, 40)
+    h.reads("/resume\r")
+    let first = (h.w.looking ?? 0)
+    h.reads("/resume\r")
+    let second = (h.w.looking ?? 0)
+    h.reads("界😀draft")
+    let _ = h.hears([.Sessions { id: second, found: found() }, .NoSessions { id: first, why: "late scan" }])
+    assert h.shows("Resume a session") && !h.shows("late scan")
+    h.reads("1")
+    h.reads(" more\r")
+    assert h.draft() == "界😀draft more"
+    let _ = h.hears([.NotRecalled { session: 2, why: "record refused" }, .Stuck { proc: 1, why: "late stuck", words: chord.host.Words {} }])
+    assert h.shows("record refused") && !h.shows("late stuck") && h.w.app.sessions.len() == 1
+    h.reads("\r")
+    assert h.draft() == "界😀draft more" && h.started == 1
+}
+
+test "resume: another folder gives a quoted command without touching the current session" {
+    let h = hand(120, 40)
+    h.w.agent_command = .Some("fake --acp")
+    h.w.has_no_mcp = true
+    h.reads("/resume\r")
+    let _ = h.hears([.Sessions { id: (h.w.looking ?? 0), found: [once("-other id", "$HOME/other", 1_000, "there")] }])
+    h.reads("\r")
+    assert h.shows("No earlier sessions in this directory.")
+    h.reads("$CTRL_A\r")
+    assert h.shows("That session is in ~/other. Quit and open it there with:")
+    assert h.shows("chord fake --agent-command 'fake --acp' --no-mcp-servers --resume='-other id'")
+    assert h.w.app.sessions[0].spec.resume.is_none() && h.started == 1 && h.stopped.is_empty()
+}
+
+test "resume: long history opens at its end and remains navigable after an old process exits" {
+    let h = listing_earlier()
+    h.reads("1")
+    let reading = chord.record.Reading.new()
+    for i in 1..=64 {
+        reading.line("{\"type\":\"prompt\",\"turnId\":\"turn-$i\",\"at\":$i,\"prompt\":\"entry $i!\",\"images\":0}") catch { chord.record.OtherVersion { .. } => return assert false }
+    }
+    let _ = h.hears([.Recalled { session: 2, past: chord.record.Reading.done(move reading) }])
+    let _ = h.hears([.Lines { proc: 2, lines: [
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ] }])
+    assert h.shows("entry 64!") && !h.shows("entry 1!") && h.w.transcript.follows()
+    h.reads("\u{1b}[H")
+    assert h.shows("entry 1!") && h.shows("lines below") && h.shows("resumed")
+    let _ = h.hears([.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.shows("entry 1!") && !h.shows("exited")
+    h.reads("\u{1b}[F")
+    assert h.shows("entry 64!") && !h.shows("lines below") && h.w.transcript.follows()
+}

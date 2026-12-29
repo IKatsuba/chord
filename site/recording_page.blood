@@ -1,0 +1,137 @@
+/// The page of one recording: its plate, the bar and buttons under it, and what stands there until it comes.
+namespace site
+
+/// A button under a recording. One that `is_there` no more, or not yet, leaves its place empty, so that nothing moves under a finger.
+struct Control { label: str, key: str, act: Act, is_main: bool = false, is_there: bool = true }
+
+/// Buttons side by side from `x` cells after the margin, in as many rows as they take. Without `has_keys` the room of their keys is empty,
+/// but for an arrow, which says what the button does.
+fn Leaf.controls(mut l: Leaf, all: Vec<Control>, x: u64, has_keys: bool) {
+    let row = Line {}
+    for c in all {
+        let button = Line {}
+        if has_keys { button.button(c.label, c.key, c.act, c.is_main) } else {
+            let arrow = if c.key.ends_with("←") { "←" } else if c.key.ends_with("→") { "→" } else { "" }
+            button.push(" ${c.label}  ${" ".repeat(cellkit.width.cells(c.key) - cellkit.width.cells(arrow))}$arrow ", button_face(c.is_main))
+            button.tap(0, c.act, true)
+        }
+        if row.width > 0 && x + row.width + 2 + button.width > l.content {
+            l.line(row, x)
+            l.gap()
+            row = Line {}
+        }
+        let apart: u64 = if row.width > 0 { 2 } else { 0 }
+        if c.is_there { row.join(button, apart) } else { row.push(" ".repeat(apart + button.width)) }
+    }
+    l.line(row, x)
+}
+
+/// What plays it. The two that pan follow where the window cuts it.
+fn Film.controls(f: Film) -> Vec<Control> {
+    let is_there = f.is_moving()
+    let out = [
+        Control { label: if f.player.is_playing() { "PAUSE" } else { "PLAY " }, key: "space", act: .Pause, is_main: true, is_there },
+        Control { label: "STEP", key: "←", act: .Step(true), is_there },
+        Control { label: "STEP", key: "→", act: .Step(false), is_there },
+        Control { label: "RESTART", key: "r", act: .Restart, is_there },
+    ]
+    if f.shown < f.cols {
+        out.push(Control { label: "PAN", key: "shift ←", act: .Pan(true), is_there: f.is_cut() })
+        out.push(Control { label: "PAN", key: "shift →", act: .Pan(false), is_there: f.is_cut() })
+    }
+    out
+}
+
+/// "STEP 2 OF 7", or nothing where there is none.
+fn Film.step(f: Film) -> str {
+    if !f.is_moving() { return "" }
+    let (step, steps) = f.player.step()
+    if step == 0 { "" } else { "STEP $step OF $steps" }
+}
+
+fn clock(ms: u64) -> str {
+    let s = ms / 1000
+    "${s / 60}:${s % 60 / 10}${s % 10}"
+}
+
+priv fn Film.bar(f: Film) -> cellkit.Styled {
+    let out = cellkit.Styled {}
+    if !f.is_ready() { out.push("LOADING…", muted()); return out }
+    if !f.is_moving() { out.push("STILL", strong()); return out }
+    let p = f.player
+    let mark = if p.is_playing() { " ► " } else if p.is_ended() { " ■ " } else { " ❚❚ " }
+    out.push(mark, tui.Style { foreground: colour(ACCENT), bold: true, reverse: true })
+    // The time stays where it is, whatever the mark takes.
+    out.push("${" ".repeat(5 - cellkit.width.cells(mark))}${clock(p.at)} / ${clock(p.recording.length())}", strong())
+    if p.is_ended() { out.push(" · ENDED", muted()) }
+    // At the end only a step that begins there is named.
+    let label = if p.is_ended() { p.recording.frames[p.recording.frames.len() - 1].label.clone() } else { p.label() }
+    // The bar is one row: what stands under it keeps its place.
+    if label is .Some(words) { out.push(" · ${std.text.ascii_upper_str(words).replace("\r\n", " ").replace("\n", " ")}", muted()) }
+    out
+}
+
+fn Leaf.recording(mut l: Leaf, f: Film, name: str, cols: u64) {
+    let at = flow_at(name)
+    let word = std.text.ascii_upper_str(name)
+    let is_stacked = is_stacked_at(cols)
+    let step = f.step()
+    let head = cellkit.Styled.of(if cols < NARROW { "01 / $word" } else { "01 / THE APP / $word" }, strong_accent())
+    if !is_stacked { head.push("  ${FLOWS[at].1}", muted()) }
+    let end = cellkit.width.cells(step)
+    let rows = cellkit.Rows {}
+    rows.text(head, std.num.max(l.content.saturating_sub(end + 2), 1), .{}, .{}, .{ wrap: .None, cut: .End })
+    l.put(move rows)
+    if end > 0 {
+        let right = cellkit.Rows {}
+        right.row()
+        right.furniture(step, strong())
+        l.sheet.put(move right, l.margin + l.content.saturating_sub(end), l.at - 1, std.num.min(end, l.content))
+    }
+    if is_stacked {
+        let under = cellkit.Rows {}
+        under.text(cellkit.Styled.of(FLOWS[at].1, muted()), l.content)
+        l.put(move under)
+    }
+    l.gap()
+    let others: Vec<Control> = [
+        Control { label: "PREVIOUS", key: "p", act: .Flow(at.saturating_sub(1)), is_there: at > 0 },
+        Control { label: "NEXT", key: "n", act: .Flow(at + 1), is_there: at + 1 < FLOWS.len() },
+        Control { label: "INDEX", key: "esc", act: .Up },
+    ]
+    if f.state == .Failed {
+        l.say("COULDN'T LOAD THIS RECORDING.", strong())
+        l.paragraph("It did not arrive, or could not be read.")
+        l.gap()
+        l.controls([Control { label: "TRY AGAIN", key: "r", act: .Retry, is_main: true }], 0, true)
+        l.gap()
+        l.controls(others, 0, true)
+        l.gap()
+        return
+    }
+    let is_wide = f.cols + 2 > l.content
+    let across = if is_wide { cols.saturating_sub(1) } else { f.cols + 2 }
+    // The bar and the buttons stand under the plate's left edge, but not in the margin.
+    let x = if is_wide { 0 } else { (l.content - across) / 2 }
+    let left = if is_wide { 0 } else { l.margin + x }
+    let plate = Spread { at: l.at, rows: f.rows + 2 }
+    let cream = cellkit.Rows {}
+    for _ in 0..plate.rows { cream.row(colour(CREAM)) }
+    l.sheet.put(move cream, left, plate.at, across)
+    let ground = cellkit.Rows {}
+    for _ in 0..f.rows { ground.row(colour(INK)) }
+    l.sheet.put(move ground, left + 1, plate.at + 1, f.shown)
+    if f.is_ready() { l.recorded(f, left + 1, plate.at + 1) }
+    if f.is_moving() { l.taps.push(Tap { x: left, y: plate.at, width: across, height: plate.rows, act: .Pause, is_button: true }) }
+    l.plate = .Some(plate)
+    l.at += plate.rows
+    l.gap()
+    let bar = cellkit.Rows {}
+    bar.text(f.bar(), std.num.max(l.content - x, 1), .{}, .{}, .{ wrap: .None, cut: .End })
+    l.put(move bar, x)
+    l.gap()
+    l.controls(f.controls(), x, true)
+    l.gap()
+    l.controls(others, x, true)
+    l.gap()
+}

@@ -1,0 +1,148 @@
+/// chord's page: what it says, its own screens live in four plates, and the index of what was recorded.
+namespace site
+
+const LEDE: str = "Every agent you run in one window, every action on a key. The four screens below are chord's own, live in this page with no agent behind them. The sessions further down are recordings, made with a scripted agent."
+const LIVE_SLOGANS: str = "LIVE  ✦  NO AGENT BEHIND IT  ✦  TYPE, ANSWER, PICK  ✦  "
+
+/// From so many columns a plate of `BESIDE` cells stands beside its text, `APART` cells from it.
+priv const TWO_COLUMNS: u64 = 139
+priv const BESIDE: u64 = 84
+priv const APART: u64 = 6
+/// The rows of a plate over its screen: the caption's with a blank one on either side. One more is under it.
+const PLATE_TOP: u64 = 3
+
+/// A plate on the page: its first row and how many it takes, and where its screen stands.
+@derive(Copy, Eq)
+struct Plate { screen: Screen, spread: Spread, x: u64, width: u64 }
+
+/// A plate's title and key, and what is said beside it.
+priv fn Screen.section(s: Screen) -> (str, str, str) {
+    match s {
+        .Prompt => ("THE PROMPT", "p", "Write, edit, send. It grows with what you write, and ↑ brings back what you sent."),
+        .Permission => ("PERMISSIONS", "a", "When an agent asks, the diff or the command stands in front of you. Allow it once, always, or deny it. Here nothing is changed."),
+        .Plan => ("PLANS", "l", "The agent's plan as a live checklist. Steps tick off as the work goes. Here the work is played on a loop, and begins anew for what you send."),
+        .Start => ("START", "s", "chord asks which agent to start. Pick one with the arrows, a digit or Enter. Here nothing starts."),
+    }
+}
+
+fn Screen.key(s: Screen) -> str { s.section().1 }
+
+priv fn Screen.name(s: Screen) -> str { match s { .Prompt => "PROMPT", .Permission => "PERMISSION", .Plan => "PLAN", .Start => "START" } }
+
+/// How wide a plate is where `content` cells stand between the margins, and the cream on either side of its screen.
+priv fn plate_width(cols: u64, content: u64) -> (u64, u64) { (if cols >= TWO_COLUMNS { BESIDE } else { content }, if cols < NARROW { 1 } else { 2 }) }
+
+/// How wide the screens are in a window of `cols` columns.
+fn screen_width(cols: u64) -> u64 {
+    let (width, side) = plate_width(cols, Leaf.new(cols).content)
+    std.num.max(width.saturating_sub(2 * side), 1)
+}
+
+/// `heights` are those of the screens.
+fn Leaf.chord(mut l: Leaf, s: Site, cols: u64, heights: Vec<u64>) {
+    l.say("01 / THE APP", strong_accent())
+    l.gap()
+    l.giant("APP")
+    l.gap()
+    l.paragraph(LEDE)
+    l.gap()
+    l.band(LIVE_SLOGANS, cols.saturating_sub(1))
+    for i in 0..SCREENS.len() {
+        l.gap(2)
+        let screen = SCREENS[i]
+        let (width, side) = plate_width(cols, l.content)
+        if cols < TWO_COLUMNS {
+            l.section(screen, i + 1, l.content)
+            l.gap()
+            l.screen(s, screen, i + 1, heights[i], 0, width, side)
+            continue
+        }
+        let top = l.at
+        let aside = l.content.saturating_sub(BESIDE + APART)
+        l.section(screen, i + 1, aside)
+        let below = l.at
+        l.at = top
+        l.screen(s, screen, i + 1, heights[i], aside + APART, width, side)
+        l.at = std.num.max(l.at, below)
+    }
+    l.gap(2)
+    l.say("05 / WHOLE FLOWS, RECORDED", strong_accent())
+    l.gap()
+    l.flows(if s.focus == .Index { .Some(s.flow) } else { .None }, is_stacked_at(cols))
+    l.gap()
+}
+
+priv fn Leaf.section(mut l: Leaf, screen: Screen, number: u64, width: u64) {
+    let (title, key, text) = screen.section()
+    let rows = cellkit.Rows {}
+    let head = cellkit.Styled.of("0$number  ", strong_accent())
+    head.push(title, strong())
+    rows.text(head, width, .{}, .{}, .{ wrap: .None })
+    rows.row()
+    rows.furniture("─".repeat(std.num.min(width, 40)), rule())
+    rows.text(cellkit.Styled.of(text, muted()), std.num.clamp(width, 1, PARAGRAPH))
+    l.put(move rows)
+    l.gap()
+    let line = Line {}
+    line.push("→ TRY IT  ")
+    line.push(std.text.ascii_upper_str(key), strong_accent())
+    line.tap(0, .Enter(screen), true)
+    l.line(line)
+}
+
+/// The cream round a screen of `height` rows, its caption, and where it can be tapped. The screen itself is drawn over it: see `Site.paint_screens`.
+priv fn Leaf.screen(mut l: Leaf, s: Site, screen: Screen, number: u64, height: u64, x: u64, width: u64, side: u64) {
+    let has_keys = s.is_in(screen)
+    let is_phone = side == 1
+    let key = screen.key()
+    let caption = if has_keys { screen.name() } else if is_phone { "TAP TO TRY" } else { "PRESS ${std.text.ascii_upper_str(key)}" }
+    let words = s.live.answer(screen)
+    let tag = if has_keys { if is_phone { " TAP TO LEAVE " } else if screen.is_escaped() || words.is_some() { " ESC LEAVES " } else { " CTRL+Q LEAVES " } } else if s.focus == .Plate(screen) { " ENTER TRIES IT " } else { "" }
+    let cream = colour(CREAM)
+    let rows = cellkit.Rows {}
+    rows.row(cream)
+    rows.row(cream)
+    rows.furniture("${" ".repeat(side)}FIG. 0$number LIVE · $caption", tui.Style { foreground: colour(INK), bold: true })
+    for _ in 0..height + 2 { rows.row(cream) }
+    let plate = Plate { screen, spread: Spread { at: l.at, rows: rows.len() }, x: l.margin + x + side, width: std.num.max(width.saturating_sub(2 * side), 1) }
+    l.sheet.put(move rows, l.margin + x, l.at, width)
+    if !tag.is_empty() {
+        let across = cellkit.width.cells(tag)
+        let at = l.margin + x + width.saturating_sub(across)
+        let face = cellkit.Rows {}
+        face.row(colour(ACCENT))
+        face.furniture(tag, tui.Style { foreground: colour(INK), bold: true })
+        l.sheet.put(move face, at, l.at + 1, std.num.min(across, width))
+        if has_keys { l.taps.push(Tap { x: at, y: l.at + 1, width: std.num.min(across, width), act: .Leave, is_button: true }) }
+    }
+    if words is .Some(said) { l.taps.push(Tap { x: plate.x + cellkit.width.cells(answered(said).text) - 11, y: l.at + PLATE_TOP, width: 11, act: .Again(screen), is_button: true }) }
+    l.taps.push(Tap { x: l.margin + x, y: l.at, width, height: plate.spread.rows, act: .Enter(screen), is_button: true })
+    l.at += plate.spread.rows
+    l.plates.push(plate)
+}
+
+/// Whether Escape leaves it at any time, and is not a key of its own.
+fn Screen.is_escaped(s: Screen) -> bool { s == .Prompt || s == .Plan }
+
+/// Draws what is in sight of the screens over their plates.
+fn Site.paint_screens(s: Site, mut g: terminal.Grid) {
+    for plate in s.page.plates {
+        let from = plate.spread.at + PLATE_TOP
+        let rows = plate.spread.rows - PLATE_TOP - 1
+        if from >= s.scroll.top + s.scroll.view || from + rows <= s.scroll.top { continue }
+        let has_keys = s.is_in(plate.screen) && s.panel.is_none() && s.menu.is_none()
+        let screen = s.live.drawn(plate.screen, plate.width, rows, has_keys, s.now)
+        let extra = screen.rows - rows
+        for i in 0..rows {
+            if from + i < s.scroll.top || from + i >= s.scroll.top + s.scroll.view { continue }
+            let y = NAV_ROWS + from + i - s.scroll.top
+            if y >= g.rows { continue }
+            for x in 0..screen.cols {
+                if plate.x + x >= g.cols { break }
+                let text = terminal.cell_text(screen, x, i + extra)
+                if !text.is_empty() { terminal.put_grapheme(mut g, plate.x + x, y, text, terminal.cell_style(screen, x, i + extra)) }
+            }
+            if screen.cursor_visible && screen.cursor_row == i + extra { terminal.set_cursor(mut g, plate.x + screen.cursor_col, y, true) }
+        }
+    }
+}

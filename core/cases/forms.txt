@@ -1,0 +1,120 @@
+case 1
+  {"tag":7,"codex":{"autoResolutionMs":0},"chord/questions":{"agent":"codex","questions":[{"id":"key2","text":"Public","multiSelect":false,"required":false,"options":[],"own":{"field":"note2","mode":"beside","placeholder":"Note"}},{"id":"key","text":"Private","multiSelect":false,"required":false,"secret":true,"options":[],"own":{"field":"note","mode":"beside","placeholder":"Note"}}],"expiresInMs":0},"chord/filled":["chord/questions"]}
+  sent {"key2":"é","note2":"🙂","key":"hidden","note":"private"}
+  kept {"key2":"é","note2":"🙂"}
+case 2
+  {"agent":"dimcode","questions":[{"id":"quote \" \\ back","text":"(other)","multiSelect":true,"required":false,"options":[{"value":"None of the above","title":"Deno (Recommended)"},{"value":"tab\there","title":"\u001b[31mred","description":"Language"}],"own":{"field":" ","mode":"withValue","value":"other"}}]}
+case 3
+  {"lody":{"elicitation":{"questions":[]}},"chord/questions":{"agent":"dimcode","questions":[{"id":"deploy0","header":"日本語 🙂","text":"Which one?","multiSelect":true,"required":true,"options":[{"value":" ","title":"Other","description":"é"},{"value":"Deno (Recommended)","title":"quote \" \\ back","description":"Other","preview":"print(1)"}],"own":{"field":"__custom_0","mode":"instead"}}]},"chord/filled":["chord/questions"]}
+  sent {"deploy0":["Deno (Recommended)"]}
+  kept {"deploy0":["Deno (Recommended)"]}
+case 4
+  {"chord/questions":{"agent":"claude","questions":[{"id":"question_0","header":"two\nlines","text":"Please answer the following questions.","multiSelect":false,"required":true,"options":[{"value":"None of the above","title":"None of the above","description":"Language"},{"value":"é","title":"other"},{"value":"Other","title":"\u001b[31mred"}],"own":{"field":"question_0_custom","mode":"beside","placeholder":"two\nlines"}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0_custom":"a"}
+  kept {"question_0_custom":"a"}
+case 5
+  {"agent":"opencode","questions":[{"id":"tab\there","text":"\u001b[31mred","multiSelect":true,"required":true,"secret":true,"options":[]}]}
+case 6
+  as it came
+case 7
+  {"codex":{"autoResolutionMs":null},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"token","text":"Deno (Recommended)","multiSelect":false,"required":false,"options":[],"own":{"field":"token_note","mode":"beside","placeholder":"é"}}]},"chord/filled":["chord/questions"]}
+  sent {"token":"two\nlines","token_note":"mine"}
+  kept {"token":"two\nlines","token_note":"mine"}
+case 8
+  {"chord/questions":{"agent":"droid","questions":[{"id":"question_0","header":"Language","text":"a","multiSelect":true,"required":false,"options":[{"value":"option_3","title":"a"}],"own":{"field":"question_0_other","mode":"withValue","value":"other"}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":["other","other"],"question_0_other":"é"}
+  kept {"question_0":["other","other"],"question_0_other":"é"}
+case 9
+  -
+case 10
+  {"codex":{"autoResolutionMs":300000},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"next0","header":"(other)","text":"a","multiSelect":false,"required":false,"secret":true,"options":[]}],"expiresInMs":300000},"chord/filled":["chord/questions"]}
+  sent {"next0":"main"}
+  kept {}
+case 11
+  {"agent":"droid","questions":[]}
+case 12
+  {"codex":{"autoResolutionMs":null},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"next0","header":"None of the above","text":"a","multiSelect":true,"required":true,"options":[{"value":"(other)","title":"tab\there"},{"value":"\u001b[31mred","title":"\u001b[31mred","description":"Which one?"},{"value":"quote \" \\ back","title":"option_1"}],"own":{"field":"next0_note","mode":"beside","placeholder":"Language"}}]},"chord/filled":["chord/questions"]}
+  sent {"next0":["(other)","\u001b[31mred"]}
+  kept {"next0":["(other)","\u001b[31mred"]}
+case 13
+  {"agent":"claude","questions":[],"expiresInMs":2.5}
+case 14
+  {"chord/questions":{"agent":"opencode","questions":[{"id":"q0","header":" ","text":"a","multiSelect":true,"required":false,"options":[{"value":"option_1","title":"quote \" \\ back"},{"value":"日本語 🙂","title":"Other"}],"own":{"field":"q0_custom","mode":"beside"}}]},"chord/filled":["chord/questions"]}
+  sent {"q0":["option_1"],"q0_custom":"é"}
+  kept {"q0":["option_1"],"q0_custom":"é"}
+case 15
+  {"chord/questions":{"agent":"droid","questions":[{"id":"question_0","header":"Deno (Recommended)","text":"Deno (Recommended)","multiSelect":false,"required":false,"options":[]}]},"chord/filled":["chord/questions"]}
+  sent {}
+  kept {}
+case 16
+  {"tag":7,"codex":{"autoResolutionMs":0},"chord/questions":{"agent":"codex","questions":[{"id":"key2","text":"Public","multiSelect":false,"required":false,"options":[],"own":{"field":"note2","mode":"beside","placeholder":"Note"}},{"id":"key","text":"Private","multiSelect":false,"required":false,"secret":true,"options":[],"own":{"field":"note","mode":"beside","placeholder":"Note"}}],"expiresInMs":0},"chord/filled":["chord/questions"]}
+  sent {"key2":"é","note2":"🙂","note":"private"}
+  kept {"key2":"é","note2":"🙂"}
+case 17
+  {"chord/questions":{"agent":"claude","questions":[{"id":"question_0","header":"None of the above","text":"Which?","multiSelect":true,"required":false,"options":[{"value":"Deno (Recommended)","title":"Language"},{"value":"日本語 🙂","title":"é"},{"value":"None of the above","title":"a"}],"own":{"field":"question_0_custom","mode":"beside","placeholder":" "}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":["Deno (Recommended)","日本語 🙂","None of the above"],"question_0_custom":"Deno (Recommended)"}
+  kept {"question_0":["Deno (Recommended)","日本語 🙂","None of the above"],"question_0_custom":"Deno (Recommended)"}
+case 18
+  {"agent":"codex","questions":[],"expiresInMs":0}
+case 19
+  {"codex":{"autoResolutionMs":-1},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"q0","header":"Language","text":"Which one?","multiSelect":false,"required":false,"options":[],"own":{"field":"q0_note","mode":"beside","placeholder":"quote \" \\ back"}}]},"chord/filled":["chord/questions"]}
+  sent {}
+  kept {}
+case 20
+  {"lody":{"elicitation":{"questions":[]}},"chord/questions":{"agent":"dimcode","questions":[{"id":"question_0","text":"Which one?","multiSelect":true,"required":false,"options":[{"value":"\u001b[31mred","title":"Other"},{"value":"None of the above","title":"None of the above"},{"value":"Other","title":"(other)"},{"value":"option_1","title":"Which one?"}],"own":{"field":"__custom_0","mode":"instead"}}]},"chord/filled":["chord/questions"]}
+  sent {}
+  kept {}
+case 21
+  {"agent":"codex","questions":[{"id":"Language","header":"Language","text":"(other)","multiSelect":false,"required":true,"secret":false,"options":[{"value":"option_1","title":"Language"},{"value":"日本語 🙂","title":"Deno (Recommended)","description":"é"}],"own":{"field":"two\nlines","mode":"beside"}}],"expiresInMs":2.5}
+case 22
+  {"codex":{"autoResolutionMs":0},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"q0","header":"日本語 🙂","text":"Which one?","multiSelect":true,"required":true,"options":[{"value":"Which one?","title":"Which one?"}],"own":{"field":"q0_note","mode":"beside","placeholder":"a"}},{"id":"q1","header":"Which one?","text":"a","multiSelect":false,"required":true,"secret":true,"options":[{"value":"Other","title":" "}],"own":{"field":"q1_note","mode":"beside","placeholder":"other"}},{"id":"token","header":"two\nlines","text":"Deno (Recommended)","multiSelect":false,"required":true,"options":[{"value":"\u001b[31mred","title":"日本語 🙂","description":"two\nlines"}],"own":{"field":"token_note","mode":"beside"}}],"expiresInMs":0},"chord/filled":["chord/questions"]}
+  sent {"q0":["Which one?"],"q1_note":"日本語 🙂","token":"\u001b[31mred","token_note":"(other)"}
+  kept {"q0":["Which one?"],"token":"\u001b[31mred","token_note":"(other)"}
+case 23
+  {"agent":"opencode","questions":[{"id":"tab\there","text":"","multiSelect":false,"required":false,"options":[]}]}
+case 24
+  {"chord/questions":{"agent":"droid","questions":[{"id":"question_0","header":"\u001b[31mred","text":"Language","multiSelect":false,"required":false,"options":[]},{"id":"question_1","header":"other","text":"a","multiSelect":true,"required":true,"options":[{"value":"option_1","title":"quote \" \\ back"},{"value":"option_0","title":"é"}],"own":{"field":"question_1_other","mode":"withValue","value":"other"}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":"\u001b[31mred","question_1":["option_0","other"]}
+  kept {"question_0":"\u001b[31mred","question_1":["option_0","other"]}
+case 25
+  as it came
+case 26
+  {"chord/questions":{"agent":"opencode","questions":[{"id":"q0","header":"option_1","text":"a","multiSelect":false,"required":false,"options":[{"value":"日本語 🙂","title":" ","description":"Which one?"}],"own":{"field":"q0_custom","mode":"beside"}},{"id":"q1","header":"option_1","text":"Deno (Recommended)","multiSelect":true,"required":false,"options":[{"value":"日本語 🙂","title":"(other)"},{"value":"two\nlines","title":"é"},{"value":"two\nlines","title":"(other)"}],"own":{"field":"q1_custom","mode":"beside"}}]},"chord/filled":["chord/questions"]}
+  sent {"q0":"日本語 🙂","q0_custom":"(other)","q1":["日本語 🙂","two\nlines"],"q1_custom":"option_1"}
+  kept {"q0":"日本語 🙂","q0_custom":"(other)","q1":["日本語 🙂","two\nlines"],"q1_custom":"option_1"}
+case 27
+  {"agent":"dimcode","questions":[{"id":"","text":"None of the above","multiSelect":true,"required":true,"options":[{"value":"other","title":"Which one?"}]}]}
+case 28
+  {"agent":"opencode","questions":[{"id":"option_1","text":"日本語 🙂","multiSelect":true,"required":false,"options":[{"value":"tab\there","title":"option_1","preview":"option_1"}]}]}
+case 29
+  {"codex":{"autoResolutionMs":1.5},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"token","header":"Language","text":"Deno (Recommended)","multiSelect":false,"required":false,"options":[],"own":{"field":"token_note","mode":"beside","placeholder":" "}},{"id":"next1","header":" ","text":"Which one?","multiSelect":true,"required":true,"options":[{"value":"tab\there","title":"日本語 🙂","description":"Language"},{"value":"option_1","title":"tab\there","description":"Language"}],"own":{"field":"next1_note","mode":"beside","placeholder":"a"}},{"id":"q2","header":"other","text":"a","multiSelect":false,"required":false,"options":[]}],"expiresInMs":1.5},"chord/filled":["chord/questions"]}
+  sent {"token":"x","token_note":"é","next1":["tab\there"]}
+  kept {"token":"x","token_note":"é","next1":["tab\there"]}
+case 30
+  {"chord/questions":{"agent":"opencode","questions":[{"id":"q0","header":"日本語 🙂","text":"a","multiSelect":true,"required":false,"options":[{"value":"None of the above","title":"other"},{"value":"Which one?","title":"quote \" \\ back","preview":"print(1)"},{"value":" ","title":"Deno (Recommended)"},{"value":"Language","title":"Language","description":"option_1","preview":"print(1)"}],"own":{"field":"q0_custom","mode":"beside"}},{"id":"q1","header":" ","text":"a","multiSelect":false,"required":false,"options":[{"value":"a","title":"tab\there"},{"value":"(other)","title":"(other)"},{"value":"a","title":"a","description":"日本語 🙂"}],"own":{"field":"q1_custom","mode":"beside"}}]},"chord/filled":["chord/questions"]}
+  sent {"q0":["None of the above"," "],"q0_custom":"mine","q1":"a","q1_custom":"Which one?"}
+  kept {"q0":["None of the above"," "],"q0_custom":"mine","q1":"a","q1_custom":"Which one?"}
+case 31
+  {"chord/questions":{"agent":"claude","questions":[{"id":"question_0","header":"日本語 🙂","text":"a","multiSelect":false,"required":true,"options":[{"value":"\u001b[31mred","title":"option_1","description":"None of the above"},{"value":"other","title":"é","description":"Deno (Recommended)"},{"value":"Other","title":"two\nlines","description":"é"}],"own":{"field":"question_0_custom","mode":"beside","placeholder":"Which one?"}},{"id":"question_1","text":"a","multiSelect":true,"required":true,"options":[{"value":"tab\there","title":"quote \" \\ back","description":"é"},{"value":"a","title":"tab\there"}],"own":{"field":"question_1_custom","mode":"beside"}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":"\u001b[31mred","question_1":["tab\there","a"],"question_1_custom":"Deno (Recommended)"}
+  kept {"question_0":"\u001b[31mred","question_1":["tab\there","a"],"question_1_custom":"Deno (Recommended)"}
+case 32
+  {"codex":{"autoResolutionMs":60000},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"token","header":" ","text":"Which one?","multiSelect":true,"required":false,"options":[{"value":"\u001b[31mred","title":"Which one?"},{"value":"two\nlines","title":"Deno (Recommended)","description":"\u001b[31mred"}],"own":{"field":"token_note","mode":"beside","placeholder":"None of the above"}},{"id":"q1","header":"Other","text":"Which one?","multiSelect":true,"required":false,"options":[{"value":"None of the above","title":"\u001b[31mred"}],"own":{"field":"q1_note","mode":"beside","placeholder":"Deno (Recommended)"}}],"expiresInMs":60000},"chord/filled":["chord/questions"]}
+  sent {"token":["\u001b[31mred","two\nlines"],"token_note":"日本語 🙂","q1":["None of the above"]}
+  kept {"token":["\u001b[31mred","two\nlines"],"token_note":"日本語 🙂","q1":["None of the above"]}
+case 33
+  {"chord/questions":{"agent":"droid","questions":[{"id":"question_0","text":"a","multiSelect":false,"required":false,"options":[]}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":"x"}
+  kept {"question_0":"x"}
+case 34
+  {"codex":{"autoResolutionMs":60000},"own":1,"chord/questions":{"agent":"codex","questions":[{"id":"q0","text":"Language","multiSelect":false,"required":false,"options":[],"own":{"field":"q0_note","mode":"beside","placeholder":"tab\there"}},{"id":"next1","header":" ","text":"a","multiSelect":true,"required":false,"options":[{"value":"Deno (Recommended)","title":"option_1","description":"Deno (Recommended)"},{"value":"","title":"日本語 🙂","description":"a"},{"value":"Which one?","title":"Which one?"}]},{"id":"next2","header":"(other)","text":"Deno (Recommended)","multiSelect":false,"required":true,"options":[],"own":{"field":"next2_note","mode":"beside","placeholder":"two\nlines"}}],"expiresInMs":60000},"chord/filled":["chord/questions"]}
+  sent {"q0":"tab\there","next1":["Deno (Recommended)"],"next2":"Other"}
+  kept {"q0":"tab\there","next1":["Deno (Recommended)"],"next2":"Other"}
+case 35
+  {"lody":{"elicitation":{"questions":[]}},"chord/questions":{"agent":"dimcode","questions":[{"id":"question_0","header":" ","text":"Language","multiSelect":false,"required":false,"options":[{"value":"quote \" \\ back","title":"quote \" \\ back"},{"value":"None of the above","title":"tab\there"},{"value":"option_1","title":"é"}],"own":{"field":"__custom_0","mode":"instead"}},{"id":"question_1","header":"other","text":"Deno (Recommended)","multiSelect":true,"required":false,"options":[{"value":"None of the above","title":"a"},{"value":"Which one?","title":"quote \" \\ back"},{"value":" ","title":"other"}],"own":{"field":"__custom_1","mode":"instead"}}]},"chord/filled":["chord/questions"]}
+  sent {"question_0":"option_1","question_1":["None of the above","Which one?"," "]}
+  kept {"question_0":"option_1","question_1":["None of the above","Which one?"," "]}
+case 36
+  {"chord/questions":{"agent":"opencode","questions":[{"id":"q0","header":"Which one?","text":"Which one?","multiSelect":true,"required":false,"options":[{"value":"Language","title":"option_1"}],"own":{"field":"q0_custom","mode":"beside"}},{"id":"q1","header":"None of the above","text":"Language","multiSelect":false,"required":false,"options":[{"value":"","title":"a"},{"value":"None of the above","title":"None of the above"}],"own":{"field":"q1_custom","mode":"beside"}},{"id":"q2","header":"tab\there","text":"Deno (Recommended)","multiSelect":true,"required":true,"options":[{"value":"é","title":"Which one?","description":"Deno (Recommended)"},{"value":"Language","title":"two\nlines"},{"value":"Other","title":" "}],"own":{"field":"q2_custom","mode":"beside","placeholder":"two\nlines"}}]},"chord/filled":["chord/questions"]}
+  sent {"q0":["Language"],"q0_custom":"Language","q2":["é","Other"],"q2_custom":"日本語 🙂"}
+  kept {"q0":["Language"],"q0_custom":"Language","q2":["é","Other"],"q2_custom":"日本語 🙂"}

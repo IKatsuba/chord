@@ -1,0 +1,100 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▀     ? for ... /help
+
+ › form:many hold
+
+ ››› Waiting for your i
+
+╭──────────────────────╮
+│ fake asks for input  │
+│ A good many fields   │
+│                      │
+│ ❯ * Field 1          │
+│             What fie │
+│     Field 2 not set  │
+│     Field 3 not set  │
+│     Field 4 not set  │
+│     Field 5 not set  │
+│     Field 6 not set  │
+│     Field 7 not set  │
+│     Field 8 not set  │
+│   * Field 9 not set  │
+│     Field 10not set  │
+│     Field 11not set  │
+│     Field 12not set  │
+│     ↓ 8 more fields  │
+│                      │
+│   Accept   Decline   │
+│                      │
+│ Type to fill in · ↑↓ │
+╰──────────────────────╯
+       Opus 5.6 · high
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-23 - - dim
+2:1-2 - - dim
+4:1-2 #d2ffe4
+4:2-4 #0a7470
+4:5-23 #47e7a5
+6:0-24 #b1b9f9
+7:0-1 #b1b9f9
+7:2-21 #b1b9f9 - bold
+7:23-24 #b1b9f9
+8:0-1 #b1b9f9
+8:23-24 #b1b9f9
+9:0-24 #b1b9f9
+10:0-3 #b1b9f9
+10:4-5 #ff6b80
+10:6-13 #b1b9f9 - bold
+10:14-15 - - reverse
+10:23-24 #b1b9f9
+11:0-1 #b1b9f9
+11:14-22 - - dim
+11:23-24 #b1b9f9
+12:0-1 #b1b9f9
+12:14-21 - - dim
+12:23-24 #b1b9f9
+13:0-1 #b1b9f9
+13:14-21 - - dim
+13:23-24 #b1b9f9
+14:0-1 #b1b9f9
+14:14-21 - - dim
+14:23-24 #b1b9f9
+15:0-1 #b1b9f9
+15:14-21 - - dim
+15:23-24 #b1b9f9
+16:0-1 #b1b9f9
+16:14-21 - - dim
+16:23-24 #b1b9f9
+17:0-1 #b1b9f9
+17:14-21 - - dim
+17:23-24 #b1b9f9
+18:0-1 #b1b9f9
+18:14-21 - - dim
+18:23-24 #b1b9f9
+19:0-1 #b1b9f9
+19:4-5 #ff6b80
+19:14-21 - - dim
+19:23-24 #b1b9f9
+20:0-1 #b1b9f9
+20:14-21 - - dim
+20:23-24 #b1b9f9
+21:0-1 #b1b9f9
+21:14-21 - - dim
+21:23-24 #b1b9f9
+22:0-1 #b1b9f9
+22:14-21 - - dim
+22:23-24 #b1b9f9
+23:0-1 #b1b9f9
+23:6-21 - - dim
+23:23-24 #b1b9f9
+24:0-24 #b1b9f9
+25:0-1 #b1b9f9
+25:23-24 #b1b9f9
+26:0-24 #b1b9f9
+27:0-1 #b1b9f9
+27:2-22 - - dim
+27:23-24 #b1b9f9
+28:0-24 #b1b9f9
+29:7-22 - - dim

@@ -1,0 +1,459 @@
+namespace cellkit
+
+/// An entry `tall` rows high, its text `name` and the row's number.
+@derive(Copy)
+priv struct Item { id: u64, tall: u64, rev: Rev = Rev {} }
+
+priv fn items(n: u64, tall: u64) -> Vec<Item> { [Item { id: i + 1, tall } for i in 0..n] }
+
+/// A frame of 10 cells by `height`: the rows as `id.row`, and in `built` each entry built, `+` where it went on.
+priv fn frame(mut l: List, all: Vec<Item>, height: u64, mut built: Vec<str>, width: u64 = 10, look: u64 = 0) -> str {
+    l.sync(all.len()) { i => all[i].id }
+    l.layout(width, height, look, { i => all[i].rev }) { i, b => built.push("${all[i].id}${if b.rows.len() > 0 { "+" } else { "" }}"); draw_item(all[i], mut b) }
+    let g = terminal.new_grid(12, height + 2)
+    l.paint(mut g, ui.tokens.Area.new(1, 1, 10, height.to_u16()))
+    std.text.join([line_of(g, y + 1).trim().clone() for y in 0..height], " ")
+}
+
+priv fn draw_item(it: Item, mut b: Body) {
+    for row in b.rows.len()..it.tall { b.rows.text(Styled.of("${it.id}.$row"), b.width) }
+    b.tail.growing = it.rev.growing
+}
+
+test "a list builds what is near the view once, and nothing for a frame that changed nothing" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(5000, 1)
+    assert frame(mut l, all, 4, mut built) == "4997.0 4998.0 4999.0 5000.0"
+    // The view and a page above it, from the end up.
+    assert built == ["5000", "4999", "4998", "4997", "4996", "4995"]
+    built.clear()
+    assert frame(mut l, all, 4, mut built) == "4997.0 4998.0 4999.0 5000.0" && built.is_empty()
+    // What a page up brings in is there already; the page above that is new.
+    l.step(.Page, true)
+    assert frame(mut l, all, 4, mut built) == "4995.0 4996.0 4997.0 4998.0" && built == ["4994", "4993"]
+    assert !l.follows() && l.hidden() == Hidden { above: 4994, below: 2 }
+    // Rows go with the distance.
+    l.step(.Top, true)
+    let _ = frame(mut l, all, 4, mut built)
+    assert l.kept.len() == 6
+}
+
+test "an entry that grows is gone on with, also below the view, and built anew when it is another or finished" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(20, 1)
+    all[19].rev.growing = true
+    let _ = frame(mut l, all, 4, mut built)
+    built.clear()
+    all[19] = Item { id: 20, tall: 3, rev: Rev { step: 1, growing: true } }
+    assert frame(mut l, all, 4, mut built) == "19.0 20.0 20.1 20.2" && built == ["20+"]
+    for _ in 0..3 { l.step(.Page, true) }
+    let up = frame(mut l, all, 4, mut built)
+    built.clear()
+    let below = l.hidden().below
+    all[19] = Item { id: 20, tall: 9, rev: Rev { step: 2, growing: true } }
+    assert frame(mut l, all, 4, mut built) == up && built == ["20+"] && l.hidden() == Hidden { above: l.hidden().above, below: below + 6 }
+    // Finished, it keeps no rows out there.
+    built.clear()
+    all[19] = Item { id: 20, tall: 9, rev: Rev { step: 2 } }
+    assert frame(mut l, all, 4, mut built) == up && built == ["20+"]
+    l.step(.End, false)
+    built.clear()
+    assert frame(mut l, all, 4, mut built) == "20.5 20.6 20.7 20.8" && built[0] == "20"
+    built.clear()
+    all[19] = Item { id: 20, tall: 2, rev: Rev { base: 1, step: 2, growing: true } }
+    assert frame(mut l, all, 4, mut built) == "18.0 19.0 20.0 20.1" && built.contains("20")
+    // Another look draws all afresh, the growing one too.
+    built.clear()
+    let _ = frame(mut l, all, 4, mut built, 10, 1)
+    assert built == ["18", "19", "20", "17", "16"]
+}
+
+test "the view stays as entries above it grow, and goes by its place as some come and go there" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(30, 3)
+    let _ = frame(mut l, all, 5, mut built)
+    for _ in 0..2 { l.step(.Page, true) }
+    l.step(.Line, true)
+    let seen = frame(mut l, all, 5, mut built)
+    assert seen == "27.0 27.1 27.2 28.0 28.1"
+    all[24] = Item { id: 25, tall: 7, rev: Rev { base: 1 } }
+    assert frame(mut l, all, 5, mut built) == seen
+    // As in the Dart app, the 27th entry is on top still, now another. What has rows is not drawn for that again.
+    all.insert(3, Item { id: 100, tall: 4 })?
+    built.clear()
+    assert frame(mut l, all, 5, mut built) == "26.0 26.1 26.2 27.0 27.1" && !built.contains("27") && !built.contains("28")
+    let _ = all.remove(3)?
+    assert frame(mut l, all, 5, mut built) == seen
+    // It is taken out itself, and then so many that the rest fit and are followed.
+    let _ = all.remove(26)?
+    assert frame(mut l, all, 5, mut built) == "28.0 28.1 28.2 29.0 29.1"
+    all.truncate(1)
+    assert frame(mut l, all, 5, mut built) == "1.0 1.1 1.2  " && l.follows()
+    assert frame(mut l, [], 5, mut built).trim().is_empty() && l.hidden() == Hidden {}
+}
+
+test "in no height the place is kept, in no width the end is followed again, and neither draws" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(30, 3)
+    let _ = frame(mut l, all, 5, mut built)
+    l.step(.Page, true)
+    let seen = frame(mut l, all, 5, mut built)
+    assert frame(mut l, all, 0, mut built).is_empty() && frame(mut l, all, 5, mut built) == seen && !l.follows()
+    for (width, height) in [(10u64, 0u64), (0, 5), (0, 0)] {
+        l.layout(width, height, 0, { i => all[i].rev }) { i, b => draw_item(all[i], mut b) }
+        let g = terminal.new_grid(12, 7)
+        l.paint(mut g, ui.tokens.Area.new(1, 1, 10, 5))
+        for y in 0..7u64 { assert line_of(g, y).trim().is_empty() }
+        assert l.follows() == (width == 0)
+    }
+    assert frame(mut l, all, 5, mut built) == "29.1 29.2 30.0 30.1 30.2"
+    // An empty list, and one that was never laid out, take every step.
+    let empty = List.new()
+    empty.sync(0) { i => i }
+    empty.layout(10, 5, 0, { _ => Rev {} }) { _, _ => {} }
+    let both: Vec<List> = [List.new(), move empty]
+    for each in mut both {
+        for by in [Step.Line, .Page, .Top, .End] { for up in [true, false] { each.step(by, up) } }
+        assert each.follows()
+    }
+}
+
+test "a list is painted inside its area alone, wide glyphs and all" {
+    let l = List.new()
+    l.sync(3) { i => i }
+    l.layout(5, 3, 0, { _ => Rev {} }) { i, b => b.rows.text(Styled.of(["漢字漢", "", "ab👨‍👩‍👧cd"][i]), b.width) }
+    let g = terminal.new_grid(9, 5)
+    l.paint(mut g, ui.tokens.Area.new(2, 1, 3, 2))
+    // Of the five rows the last three were laid out, and two of them are in this area.
+    assert golden(g).lines()[0].is_empty() && golden(g).lines()[1].is_empty()
+    assert line_of(g, 2) == "  ab     " && line_of(g, 3).trim().is_empty()
+}
+
+priv fn copied(mut l: List, all: Vec<Item>) -> str { l.selected({ i => all[i].rev }) { i, b => draw_item(all[i], mut b) } }
+
+/// The cells of row `y` of the list that are selected, as `^`.
+priv fn picked_row(l: List, y: u64) -> str {
+    let g = terminal.new_grid(12, 12)
+    l.paint(mut g, ui.tokens.Area.new(1, 1, 10, 10))
+    std.text.join([if terminal.attr_has(terminal.cell_style(g, x + 1, y + 1).attr, terminal.ATTR_REVERSE) { "^" } else { " " } for x in 0..10u64], "").trim_end().clone()
+}
+
+test "a drag selects from grapheme to grapheme, both ends with it, and holds the view" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(9, 2)
+    let _ = frame(mut l, all, 4, mut built)
+    // Beside the text nothing starts, and a click selects nothing.
+    assert !l.press(7, 0) && !l.press(-1, 0) && !l.press(0, 4) && !l.is_held()
+    assert l.press(1, 0) && l.is_held() && !l.release() && !l.is_held() && l.follows()
+    assert l.press(2, 1) && !l.follows()
+    l.drag(0, 2)
+    assert copied(mut l, all) == "1\n9" && picked_row(l, 1) == "  ^" && picked_row(l, 2) == "^"
+    // Out and back is nothing. Beside a text it goes to the end of the one it was over, whatever row that is.
+    l.drag(2, 1)
+    assert copied(mut l, all).is_empty() && picked_row(l, 1).is_empty()
+    l.drag(9, 2)
+    assert copied(mut l, all) == "1"
+    l.drag(0, 2)
+    l.drag(9, 2)
+    assert copied(mut l, all) == "1\n9.0"
+    // What comes meanwhile moves nothing. Then the view follows again.
+    all.push(Item { id: 10, tall: 2 })
+    assert frame(mut l, all, 4, mut built) == "8.0 8.1 9.0 9.1" && l.hidden().below == 2
+    assert l.release() && !l.is_held() && l.follows()
+    assert frame(mut l, all, 4, mut built) == "9.0 9.1 10.0 10.1" && copied(mut l, all) == "1\n9.0"
+    l.clear()
+    assert copied(mut l, all).is_empty()
+}
+
+test "a selection stays with its entries, whatever comes, goes or grows between them" {
+    let l = List.new()
+    let built: Vec<str> = []
+    let all = items(4, 1)
+    let _ = frame(mut l, all, 9, mut built)
+    assert l.press(0, 1)
+    l.drag(2, 3)
+    assert l.release() && copied(mut l, all) == "2.0\n3.0\n4.0"
+    // New text is not selected by itself.
+    all[2] = Item { id: 3, tall: 2, rev: Rev { step: 1 } }
+    all.insert(2, Item { id: 7, tall: 1 })?
+    all.insert(0, Item { id: 8, tall: 1 })?
+    let _ = frame(mut l, all, 9, mut built)
+    assert copied(mut l, all) == "2.0\n3.0\n4.0" && picked_row(l, 3).is_empty()
+    // An end that goes leaves the rest; nothing left, nothing selected.
+    let _ = all.remove(5)?
+    let _ = frame(mut l, all, 9, mut built)
+    assert copied(mut l, all) == "2.0\n3.0"
+    all.truncate(1)
+    let _ = frame(mut l, all, 9, mut built)
+    assert copied(mut l, all).is_empty() && l.chosen.is_none()
+}
+
+test "what is copied has the blanks a wrap dropped between words, and nothing that a cut hides" {
+    let r = Rows {}
+    r.text(Styled.of("ab  cd  \nef"), 3)
+    r.unseen("\n\n")
+    r.text(Styled.of("abcdefgh"), 5, Styled {}, Styled {}, Flow { wrap: .None, cut: .End })
+    let all = Range { from: 0, to: r.copy.len() }
+    assert copy_of(r, 0, all, 5) == "ab  cd\nef" && copy_of(r, 1, all, 5) == "abcd"
+    assert copy_of(r, 0, Range { from: 1, to: 5 }, 5) == "b  c"
+    // Nor the blanks beside a grapheme that no cell shows.
+    let narrow = Rows {}
+    narrow.text(Styled.of("a 漢 b"), 1)
+    assert copy_of(narrow, 0, Range { from: 0, to: narrow.copy.len() }, 1) == "ab"
+}
+
+test "an end stays at its grapheme when its text is replaced, and with nothing left the selection is over" {
+    let l = List.new()
+    replaced(mut l, "漢字 one two", 0)
+    assert l.press(5, 0)
+    l.drag(7, 0)
+    assert chosen_of(mut l, "漢字 one two", 0) == "one" && l.release()
+    replaced(mut l, "x👨‍👩‍👧é12345", 1)
+    assert chosen_of(mut l, "x👨‍👩‍👧é12345", 1) == "123"
+    // Held, it lets go, and the view follows again.
+    assert l.press(6, 0)
+    l.drag(5, 0)
+    assert l.is_held() && chosen_of(mut l, "x👨‍👩‍👧é12345", 1) == "23"
+    replaced(mut l, "ab", 2)
+    assert !l.is_held() && l.follows() && chosen_of(mut l, "ab", 2).is_empty()
+}
+
+test "another look cuts a selection as another text does, and does not bring it back" {
+    let l = List.new()
+    replaced(mut l, "abcdef", 0)
+    assert l.press(3, 0)
+    l.drag(5, 0)
+    assert l.release() && chosen_of(mut l, "abcdef", 0) == "def"
+    replaced(mut l, "a", 0, 1)
+    assert chosen_of(mut l, "a", 0).is_empty() && l.chosen.is_none()
+    replaced(mut l, "abcdef", 0, 2)
+    assert chosen_of(mut l, "abcdef", 0).is_empty()
+}
+
+test "in no width a selection stays only by its line feeds" {
+    assert in_no_width("ab") == "ab,," && in_no_width("a\nb") == "a\nb,\n,a\nb"
+}
+
+/// What is selected before it, then, and after it.
+priv fn in_no_width(text: str) -> str {
+    let l = List.new()
+    replaced(mut l, text, 0)
+    let _ = l.press(0, 0)
+    l.drag(1, 2)
+    let _ = l.release()
+    let all: Vec<str> = [chosen_of(mut l, text, 0)]
+    for width in [0u64, 20] {
+        replaced(mut l, text, 0, 0, width)
+        all.push(chosen_of(mut l, text, 0))
+    }
+    std.text.join(all, ",")
+}
+
+test "a character without a cell is counted and not copied" {
+    for text in ["x\u{200B}y", "x\u{7F}y", "x\u{85}y", "x\u{1}y"] {
+        let l = List.new()
+        replaced(mut l, text, 0)
+        assert l.press(1, 0)
+        l.drag(0, 0)
+        assert chosen_of(mut l, text, 0) == "xy" && l.release()
+        // The end is the third of them.
+        replaced(mut l, "1234", 1)
+        assert chosen_of(mut l, "1234", 1) == "123"
+    }
+}
+
+priv fn replaced(mut l: List, text: str, base: u64, look: u64 = 0, width: u64 = 20) {
+    l.sync(1) { _ => 0 }
+    l.layout(width, 3, look, { _ => Rev { base } }) { _, b => b.rows.text(Styled.of(text), b.width) }
+}
+
+priv fn chosen_of(mut l: List, text: str, base: u64) -> str { l.selected({ _ => Rev { base } }) { _, b => b.rows.text(Styled.of(text), b.width) } }
+
+/// A window of a list of one entry in a row, a text under it with a row that cannot be selected, and the draft.
+priv fn about(mut l: List, note: str, draft: str, covers: Vec<Cover> = []) {
+    let title = Rows {}
+    title.text(Styled.of("title"), 20)
+    title.bar()
+    title.text(Styled.of(note), 20)
+    let a = Area.new(draft)
+    let shown = a.fit(20, 1)
+    let from = a.beyond().0
+    let all: Vec<Outside> = []
+    all.push(Outside { id: 1, y: 3, to: title.len(), rows: title, width: 20 })
+    all.push(Outside { id: 2, x: 2, y: 5, from, to: from + shown, rows: a.rows(), width: 20 })
+    l.surround(move all, covers.clone())
+}
+
+test "a selection goes from the list into what is under it, and starts there too" {
+    let l = List.new()
+    about(mut l, "note", "one\ntwo")
+    replaced(mut l, "abc", 0)
+    assert l.press(1, 0)
+    l.drag(3, 5)
+    assert !l.is_open() && chosen_of(mut l, "abc", 0) == "bc\nnote\none\ntw"
+    // The title is no part, nor is a cell that is covered.
+    assert l.release() && !l.press(0, 3)
+    about(mut l, "note", "one\ntwo", [Cover { x: 0, y: 4, width: 20, height: 1 }])
+    assert !l.press(0, 4) && chosen_of(mut l, "abc", 0) == "bc\nnote\none\ntw"
+    about(mut l, "note", "one\ntwo")
+    assert l.press(2, 4)
+    l.drag(0, 4)
+    assert l.release() && chosen_of(mut l, "abc", 0) == "not"
+    let note = Rows {}
+    note.text(Styled.of("note"), 20)
+    let pick = l.pick(1, note, 0)
+    assert pick.range.from == 0 && pick.range.to == 3 && l.pick(2, note, 0).range.is_empty()
+}
+
+test "what goes from under the list is not selected any more, and what is left of it is" {
+    let l = List.new()
+    about(mut l, "note", "draft")
+    replaced(mut l, "abc", 0)
+    assert l.press(2, 0)
+    l.drag(4, 5)
+    assert l.release() && chosen_of(mut l, "abc", 0) == "c\nnote\ndra"
+    about(mut l, "no", "d")
+    replaced(mut l, "abc", 0)
+    assert chosen_of(mut l, "abc", 0) == "c\nno\nd"
+    l.surround([], [])
+    replaced(mut l, "abc", 0)
+    assert chosen_of(mut l, "abc", 0) == "c"
+    // With all of it gone, or no row of it to be seen, there is no selection.
+    about(mut l, "note", "")
+    assert l.press(0, 4)
+    l.drag(1, 4)
+    assert l.release()
+    let note = Rows {}
+    note.text(Styled.of("a\nb\nc"), 20)
+    let all: Vec<Outside> = []
+    all.push(Outside { id: 1, y: 3, from: 1, to: 1, rows: note, width: 20 })
+    l.surround(move all, [])
+    replaced(mut l, "abc", 0)
+    assert l.chosen.is_none()
+}
+
+test "a drag over entries that were not in view needs a layout before its end" {
+    let l = List.new()
+    let all = items(30, 1)
+    let built: Vec<str> = []
+    let _ = frame(mut l, all, 3, mut built)
+    about(mut l, "note", "draft")
+    assert l.press(3, 5)
+    l.step(.Top, true)
+    let _ = frame(mut l, all, 3, mut built)
+    l.drag(0, 0)
+    assert l.is_open()
+    let _ = frame(mut l, all, 3, mut built)
+    assert !l.is_open() && l.release()
+    let text = copied(mut l, all)
+    assert text.lines().len() == 32 && text.ends_with("\nnote\ndr")
+}
+
+/// A list of 30 cells by `height` with Markdown in it, `[copy]` in its frames.
+priv fn said_in(mut l: List, texts: Vec<str>, height: u64) {
+    l.sync(texts.len()) { i => i + 1 }
+    l.layout(30, height, 0, { _ => Rev {} }) { i, b => markdown(mut b, texts[i], Look { has_copy: true }) }
+}
+
+test "the blocks of code in view are told with their rows, and [copy] where the pointer is on it" {
+    let l = List.new()
+    let texts: Vec<str> = ["```\nab\n```\n\nx\n\n```sh\ncd\nef\n```", "```\ng\n```"]
+    said_in(mut l, texts, 6)
+    // Of the first entry's rows, 9, the last 3 are in view.
+    let (first, second) = (CodeId { id: 1, nth: 1 }, CodeId { id: 2, nth: 0 })
+    assert l.codes() == [(first, -1), (second, 3)]
+    assert l.button(2, 3) == .Some(second) && l.button(7, 3) == .Some(second)
+    assert l.button(1, 3).is_none() && l.button(8, 3).is_none() && l.button(2, 4).is_none() && l.button(2, -1).is_none()
+    let c = l.code(first) ?? Code { text: "none" }
+    assert c.text == "cd\nef" && c.label == "sh"
+    assert l.code(CodeId { id: 1, nth: 2 }).is_none() && l.code(CodeId { id: 9, nth: 0 }).is_none()
+    // One that is all covered is not in view; a [copy] of which one cell is, is no button.
+    l.surround([], [Cover { x: 6, y: 3, width: 1, height: 1 }])
+    assert l.codes().len() == 2 && l.button(2, 3).is_none()
+    l.surround([], [Cover { x: 0, y: 3, width: 30, height: 3 }])
+    assert l.codes() == [(first, -1)]
+}
+
+test "on an empty line in a frame the pointer is on the text only between the borders" {
+    let l = List.new()
+    let texts: Vec<str> = ["```\nab\n\ncd\n```"]
+    said_in(mut l, texts, 5)
+    assert !l.press(0, 2) && !l.press(8, 2) && !l.press(20, 2)
+    assert l.press(3, 2)
+    l.drag(3, 3)
+    assert l.selected({ _ => Rev {} }) { i, b => markdown(mut b, texts[i], Look { has_copy: true }) } == "\ncd"
+}
+
+test "an empty line of code is pointed at between its frame's sides, and nowhere where they have no room" {
+    for (width, is_held) in [(4u64, false), (5, true)] {
+        let l = List.new()
+        l.sync(1) { i => i + 1 }
+        l.layout(width, 6, 0, { _ => Rev {} }) { _, b => markdown(mut b, "```\na\n\nb\n```", Look {}) }
+        assert !l.press(1, 2) && l.press(2, 2) == is_held && !l.press(3, 2)
+    }
+}
+
+test "a block of code is brought into view only if it is not all there, and the view then follows no more" {
+    let l = List.new()
+    let texts: Vec<str> = [if i % 5 == 0 { "word\n\n```ts\na\nb\n```" } else { "text $i" } for i in 0..60]
+    said_in(mut l, texts, 8)
+    assert l.follows()
+    // The block of entry 55 is all in view: rows 2 to 5 of it, the first of the view.
+    assert l.codes() == [(CodeId { id: 56, nth: 0 }, 0)]
+    l.reveal(55, 2, 4)
+    assert l.follows()
+    // A jump goes there all the same, and stays as more comes.
+    l.jump(50, 2)
+    said_in(mut l, texts, 8)
+    assert l.codes()[0] == (CodeId { id: 51, nth: 0 }, 0) && !l.follows()
+    l.jump(60, 0)
+    said_in(mut l, texts, 8)
+    assert l.codes()[0] == (CodeId { id: 51, nth: 0 }, 0)
+    for at in [0u64, 30, 50, 5, 55] {
+        l.reveal(at, 2, 4)
+        said_in(mut l, texts, 8)
+        let first = l.codes()[0]
+        assert first == (CodeId { id: at + 1, nth: 0 }, 0) && !l.follows()
+    }
+    // Taller than the view it stands at its first row; near the end the view stays full.
+    said_in(mut l, texts, 3)
+    l.reveal(30, 2, 4)
+    said_in(mut l, texts, 3)
+    assert l.codes()[0] == (CodeId { id: 31, nth: 0 }, 0)
+    l.reveal(59, 0, 9)
+    said_in(mut l, texts, 3)
+    assert l.hidden().below == 0 && !l.follows()
+    texts.push("more")
+    said_in(mut l, texts, 3)
+    assert l.hidden().below == 1
+    // All that fits stays as it is.
+    said_in(mut l, texts, 900)
+    l.reveal(3, 0, 1)
+    said_in(mut l, texts, 900)
+    assert l.follows()
+}
+
+test "the frame of a lit block is drawn in its style, a bold [copy] with it, and the code as ever" {
+    let accent = tui.Style { foreground: tui.Color.palette(3) }
+    let l = List.new()
+    said_in(mut l, ["```ts\na│b\n```", "> ```ts\n> c\n> ```"], 9)
+    for (id, want) in [(1u64, "┌─ ts ─[copy]─┐││└─────────────┘"), (2, "┌─ ts ─┐││└──────┘")] {
+        let g = terminal.new_grid(30, 9)
+        l.paint(mut g, ui.tokens.Area.new(0, 0, 30, 9), tui.Color {}, .Some(Lit { of: CodeId { id, nth: 0 }, style: accent }))
+        let (lit, bold) = ("", "")
+        for y in 0..9 {
+            for x in 0..30 {
+                let st = terminal.cell_style(g, x, y)
+                if st.fg == terminal.Color.Palette(3) { lit.push(terminal.cell_text(g, x, y)) }
+                if terminal.attr_has(st.attr, terminal.ATTR_BOLD) { bold.push(terminal.cell_text(g, x, y)) }
+            }
+        }
+        assert lit == want
+        assert bold == if id == 1 { "[copy]" } else { "" }
+    }
+}

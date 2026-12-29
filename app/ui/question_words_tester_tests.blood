@@ -1,0 +1,36 @@
+namespace chord.ui
+
+/// The same paste, Alt+Left presses, Ctrl+W and insertion as in Dart's QuestionBox.
+priv fn after_word(q: str, moves: u64, field: str, want: str) {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.pass(1000)
+    h.sent.clear()
+    let qs = "{\"agent\":\"codex\",\"questions\":[{\"id\":\"q\",\"text\":\"Which?\",\"header\":\"Q\",$q}]}"
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"mode\":\"form\",\"message\":\"M\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}},\"_meta\":{\"chord/questions\":$qs}}}"])
+    if field == "own" { h.reads(DOWN) }
+    h.pastes("始   中界   末尾   ")
+    for _ in 0..moves { h.reads("\u{1b}[1;3D") }
+    h.reads("\u{17}")
+    h.pastes("X")
+    if q.contains("secret") { assert h.shows("•••") && !h.shows("始") && !h.shows("中界") }
+    h.reads("\r1")
+    assert h.sent.len() == 1
+    assert h.sent[0].contains("\"result\":{\"action\":\"accept\",\"content\":{\"$field\":\"$want\"}}")
+}
+
+test "question Note: Ctrl+W at the end, before blanks, in the middle and at the start" {
+    let note = r#""options":[{"value":"a","title":"Alpha"}],"own":{"field":"own","mode":"beside"}"#
+    for (moves, want) in [(0u64, "始   中界   末尾  X"), (2, "始   中界   X"), (5, "始   X  末尾"), (10, "X始   中界   末尾")] {
+        after_word(note, moves, "own", want)
+    }
+}
+
+test "own words, plain and secret answers: Ctrl+W still edits the end after Alt+Left" {
+    for moves in [0u64, 2, 5, 10] {
+        let want = "始   中界   X"
+        after_word(r#""options":[{"value":"a","title":"Alpha"}],"own":{"field":"own","mode":"instead"}"#, moves, "own", want)
+        after_word(r#""options":[],"secret":true"#, moves, "q", want)
+        after_word(r#""options":[]"#, moves, "q", want)
+    }
+}

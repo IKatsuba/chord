@@ -1,0 +1,12 @@
+replayinto-0.80x24 4 21
+replayintolate-0.80x24 4 21
+replayintotwo-0.80x24 4 21
+replayself-0.120x40 4 37
+replayself-0.44x18 4 15
+replayself-0.80x24 4 21
+replayselfalone-0.120x40 4 37
+replayselfalone-0.44x18 4 15
+replayselfalone-0.80x24 4 21
+replayselflast-0.120x40 4 37
+replayselflast-0.44x18 4 15
+replayselflast-0.80x24 4 21

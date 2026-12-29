@@ -1,0 +1,179 @@
+/// The shortcuts, in a panel that lies over what stands above the prompt: which rows it has with the keys of a file, and how
+/// they are laid out, as lib/ui/shortcuts of the Dart app.
+namespace chord.ui
+
+/// How a row names its keys once a file has moved one of them.
+@derive(Copy, Eq)
+priv enum Naming {
+    /// The keys of its actions, two of each at most.
+    Bound
+    /// The first of them, or a backslash before the key that sends.
+    Break
+    /// The keys of its actions, or the wheel, which always scrolls.
+    Wheel
+    /// The first key of its action, or ctrl+c, which always copies.
+    Copies
+    /// The keys of its actions, or the arrows and letters that no file moves.
+    Moves
+}
+
+/// The rows in the Dart app's order and words: the keys, what they do, and the actions whose keys they are, "" for what no
+/// file moves. The rows of what the port has not built come with it.
+const SHORTCUTS: [(str, str, str, Naming); 45] = [
+    ("enter", "to send", "chat:submit", .Bound),
+    ("tab", "to send the oldest queued now", "chat:steer", .Bound),
+    ("shift or \\ + enter", "for a newline", "chat:newline", .Break),
+    ("ctrl + g", "to edit in $$EDITOR", "chat:externalEditor", .Bound),
+    ("ctrl + v", "to paste an image", "chat:imagePaste", .Bound),
+    ("alt + ← →", "to move by word", "", .Bound),
+    ("cmd + ← →", "to line start or end", "", .Bound),
+    ("cmd + a", "to select all input", "", .Bound),
+    ("cmd + z", "to undo, with shift to redo", "", .Bound),
+    ("↑ ↓", "for prompts, agents, background", "history:previous history:next", .Bound),
+    ("x", "to close an agent, stop background", "agents:close", .Bound),
+    ("enter", "for background, details, a call", "", .Bound),
+    ("ctrl + r", "to search prompts", "history:search", .Bound),
+    ("tab enter", "to take a match", "historySearch:accept", .Bound),
+    ("esc", "to cancel a search", "historySearch:cancel", .Bound),
+    ("pgup pgdn or wheel", "to scroll", "scroll:pageUp scroll:pageDown", .Wheel),
+    ("shift + ↑ ↓", "to scroll a line", "scroll:lineUp scroll:lineDown", .Bound),
+    ("home end", "for the top and the bottom", "scroll:top scroll:bottom", .Bound),
+    ("ctrl + c", "to copy", "selection:copy", .Copies),
+    ("/ @ @@", "for commands, files or agents", "", .Bound),
+    ("↑ ↓", "to pick a completion", "autocomplete:previous autocomplete:next", .Bound),
+    ("tab", "to complete a command", "autocomplete:accept", .Bound),
+    ("tab enter", "to add a file or agent", "autocomplete:accept", .Bound),
+    ("esc", "to close completions", "autocomplete:dismiss", .Bound),
+    ("!", "for bash mode", "", .Bound),
+    ("backspace", "to leave bash mode", "", .Bound),
+    ("esc", "to interrupt or stop a command", "chat:cancel", .Bound),
+    ("shift + tab", "to cycle modes", "chat:cycleMode", .Bound),
+    ("ctrl + o", "for verbose output", "app:toggleTranscript", .Bound),
+    ("ctrl + c", "to clear input", "", .Bound),
+    ("ctrl + d or ctrl + c", "twice to quit", "", .Bound),
+    ("ctrl + x a", "for what waits on you", "session:attention", .Bound),
+    ("ctrl + x b", "to pick a code block", "codeBlock:pick", .Bound),
+    ("c r", "to copy or put in the prompt", "codeBlock:copy codeBlock:prompt", .Bound),
+    ("1–9", "to pick a choice", "", .Bound),
+    ("↑ ↓ j k ← →", "to move or change a value", "modelPicker:decreaseEffort modelPicker:increaseEffort", .Moves),
+    ("enter", "to pick the highlighted choice", "", .Bound),
+    ("esc", "to reject a permission", "confirm:no", .Bound),
+    ("esc ←", "to leave a picker or shortcuts", "select:cancel help:dismiss", .Bound),
+    ("ctrl + a", "to show all directories", "select:toggleScope", .Bound),
+    ("tab ← → ↑ ↓ space", "to answer forms", "", .Bound),
+    ("ctrl + c", "to stop the turn and its form", "", .Bound),
+    ("/vim", "for vim mode", "", .Bound),
+    ("ctrl + p", "for commands", PALETTE, .Bound),
+    ("?", "for shortcuts", "help:toggle", .Bound),
+]
+
+/// The contexts whose keys are heard with the panel, by which the palette's key gives way in it.
+priv const SHOWN: [Context; 4] = [.Global, .Scroll, .Chat, .Help]
+
+/// The rows with the keys of `file`. One whose actions have none goes.
+fn shortcuts(file: cellkit.Keymap<Context, u64>) -> Vec<str> {
+    let out: Vec<str> = []
+    for (key, does, actions, naming) in SHORTCUTS { if shortcut_key(file, key, actions, naming) is .Some(named) { out.push("$named $does") } }
+    out
+}
+
+/// What a row names: its own words while all its actions have their own keys.
+priv fn shortcut_key(file: cellkit.Keymap<Context, u64>, own: str, actions: str, naming: Naming) -> Option<str> {
+    if actions.is_empty() { return .Some(own.clone()) }
+    let all = actions.split(" ")
+    if naming == .Break { all.push("chat:submit") }
+    if !all.any({ name => is_moved(file, name) || name == PALETTE && palette_keys(file, SHOWN).len() != keys_named(file, name).len() }) { return .Some(own.clone()) }
+    let names: Vec<str> = []
+    for name in actions.split(" ") {
+        let keys = if name == PALETTE { palette_keys(file, SHOWN) } else { keys_named(file, name) }
+        for i in 0..std.num.min(keys.len(), if naming == .Break || naming == .Copies { 1 } else { 2 }) {
+            let each = panel(keys[i])
+            if !names.contains(each) { names.push(each) }
+        }
+    }
+    let ways: Vec<str> = []
+    if !names.is_empty() { ways.push(std.text.join(names, " ")) }
+    match naming {
+        .Bound => {},
+        .Break => if keys_named(file, "chat:submit").get_cloned(0) is .Some(keys) { ways.push("\\ + ${panel(keys)}") },
+        .Copies => ways.push("ctrl + c"),
+        .Wheel => ways.push("wheel"),
+        .Moves => ways.push("↑ ↓ j k"),
+    }
+    if ways.is_empty() { .None } else { .Some(std.text.join(ways, " or ")) }
+}
+
+priv fn is_moved(file: cellkit.Keymap<Context, u64>, name: str) -> bool { if action_named(name) is .Some(a) { !is_default(file, a) } else { false } }
+
+/// `lines` in the most columns that fit into `width`, three at most, read down; the last may be the shorter. Two cells are
+/// free before the first and three between two.
+fn in_columns(lines: [str], width: u64) -> Vec<str> {
+    for count in [3u64, 2, 1] {
+        let height = (lines.len() + count - 1) / count
+        if height == 0 { return [] }
+        let widths: Vec<u64> = []
+        let taken: u64 = 2
+        for i in 0..lines.len() {
+            if i % height == 0 {
+                if i > 0 { taken += widths[widths.len() - 1] + 3 }
+                widths.push(0)
+            }
+            let last = widths.len() - 1
+            widths[last] = std.num.max(widths[last], cells.across(lines[i]))
+        }
+        taken += widths[widths.len() - 1]
+        if taken > width && count > 1 { continue }
+        let out: Vec<str> = []
+        for y in 0..height {
+            let row = ""
+            for x in 0..widths.len() {
+                let at = x * height + y
+                if at >= lines.len() { continue }
+                if x > 0 { row.push("   ") }
+                row.push(lines[at])
+                for _ in cells.across(lines[at])..widths[x] { row.push(" ") }
+            }
+            out.push(row.trim_end())
+        }
+        return out
+    }
+    []
+}
+
+/// The panel as the last frame laid it out.
+struct Panel {
+    band: cellkit.Band = cellkit.Band {}
+    y: u64 = 0
+    /// The rows it takes, its rules with them; none where there is no room for it.
+    height: u64 = 0
+}
+
+/// Lays it out with its last row above row `end`, from `top` or as near as it goes: a rule of its own, and what fits of the rows.
+/// Under the notice, whose frame is its edge, it has no `has_rule`, and `end` is how many rows are left for it. It is never higher than the window's `rows`; what of it lies below them is not seen, as in the Dart app.
+fn Panel.of(lines: [str], look: Look, cols: u64, rows: u64, end: u64, top: u64, has_rule: bool = true) -> (Panel, cellkit.Rows) {
+    let r = cellkit.Rows {}
+    let all = in_columns(lines, cols)
+    let band = cellkit.band(all.len(), std.num.min(end, rows).saturating_sub(if has_rule { 1 } else { 0 }), top)
+    // Too high also where nothing of it is seen: then the keys that scroll are still its own.
+    if end == 0 || rows == 0 || cols == 0 { return (Panel { band }, r) }
+    let inside = cols.saturating_sub(2)
+    let shown: Vec<str> = if has_rule { [" ${ruled("", inside)}"] } else { [] }
+    if band.above { shown.push("  ${rule("↑", band.top, "above", "pageup", inside)}") }
+    for i in band.top..band.top + band.shown { shown.push("  ${all[i]}") }
+    if band.below { shown.push("  ${rule("↓", band.hidden_below(), "below", "pagedown", inside)}") }
+    for each in shown {
+        r.row()
+        r.furniture(each, look.dim)
+    }
+    let height = r.len()
+    (Panel { band, y: end - height, height }, r)
+}
+
+/// Whether row `y` is under it, over the whole width of the window.
+fn Panel.covers(p: Panel, y: u64) -> bool { y >= p.y && y < p.y + p.height }
+
+/// Whether `(x, y)` is on its rows that scroll, where they do.
+fn Panel.has_at(p: Panel, x: u64, y: u64) -> bool {
+    let from = p.y + 1 + (if p.band.above { 1 } else { 0 })
+    p.height > 0 && p.band.overflows() && x >= 2 && y >= from && y < from + p.band.shown
+}

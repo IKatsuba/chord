@@ -1,0 +1,140 @@
+/// The reads of the providers' limits that are under way: each asks its providers side by side and has its answer once all have theirs. A reader whose
+/// time is up answers nobody, but is looked after until its process is gone.
+namespace chord.app
+
+/// How long a provider may take.
+const LIMITS_MS: u64 = 10_000
+
+/// `reads` are those that were asked for, `done` those that have their answer, until `App.settle_calls` takes them.
+pub struct Limits { priv reads: Vec<Read> = [], priv running: Vec<Running> = [], priv heard: Vec<(u64, chord.limits.Heard)> = [], done: Vec<(u64, chord.budgets.Budgets)> = [], priv last: u64 = 0 }
+
+/// `number` names it to whoever waits.
+priv struct Read { number: u64, at: u64, until: u64, rows: Vec<Row> }
+
+/// A provider of it: not begun, on its way, or what it came to.
+priv struct Row { agent: str, is_begun: bool = false, found: Option<chord.budgets.Provider> = .None }
+
+/// A reader and the process it has now, for one row of one read.
+priv struct Running { read: u64, proc: u64 = 0, reader: chord.limits.Reader }
+
+/// Asks for the limits of these, or of all there is a reader for: the number that the answer comes with.
+pub fn App.read_limits(mut a: App, agents: Option<Vec<str>>, now: chord.session.Now) -> u64 {
+    a.limits.last = a.after(a.limits.last)
+    let rows: Vec<Row> = []
+    for agent in agents ?? chord.budgets.PROVIDERS.to_vec() {
+        if rows.any({ row => row.agent == agent }) { continue }
+        rows.push(Row { agent: agent.clone(), found: if chord.budgets.has_reader(agent) { .None } else { .Some(chord.budgets.not_read(agent, chord.budgets.NO_READER)) } })
+    }
+    a.limits.reads.push(Read { number: a.limits.last, at: now.wall, until: now.ms + LIMITS_MS, rows: move rows })
+    a.limits.last
+}
+
+/// Nobody waits for that answer any more. Its processes end.
+fn App.drop_limits(mut a: App, number: u64) {
+    a.limits.reads.retain { each => each.number != number }
+    a.limits.done.retain { each => each.0 != number }
+}
+
+/// Whether none is under way, and no process of one is left.
+fn Limits.is_empty(l: Limits) -> bool { l.reads.is_empty() && l.running.is_empty() }
+
+/// Whether what the thread tells is of a reader's process, and then keeps it for `turn_limits`.
+fn Limits.takes(mut l: Limits, told: chord.host.FromIo) -> bool {
+    let (its, what): (u64, chord.limits.Heard) = match told {
+        .Lines { proc, lines } => (proc, .Lines { lines: lines.clone() }),
+        .Closed { proc, shut, .. } => (proc, .Shut { is_over_bound: shut == .TooLong }),
+        .Gone { proc, exit, .. } => (proc, .Gone { code: if exit is .Code { code } { .Some(code) } else { .None } }),
+        .Stuck { proc, .. } => (proc, .Stuck),
+        .Refused { proc, .. } => (proc, .NotStarted),
+        _ => return false,
+    }
+    if its == 0 || !l.running.any({ each => each.proc == its }) { return false }
+    l.heard.push((its, move what))
+    true
+}
+
+/// Goes on with all of them, as far as what came and the time let it. The loop calls this ahead of handing on what the sessions want.
+pub fn App.turn_limits(mut a: App, now: chord.session.Now) needs { chord.limits.Source } {
+    if a.limits.reads.is_empty() && a.limits.running.is_empty() { return }
+    // Before anything that came is looked at: of what nobody waits for no other program is started, and nothing more is asked.
+    for i in 0..a.limits.running.len() {
+        let read = a.limits.running[i].read
+        if !a.limits.reads.any({ each => each.number == read && now.ms < each.until }) { a.tell_reader(i, .Dropped, now.ms) }
+    }
+    for (proc, what) in std.mem.replace(mut a.limits.heard, []) {
+        for i in 0..a.limits.running.len() { if a.limits.running[i].proc == proc { a.tell_reader(i, what, now.ms) } }
+    }
+    a.begin_limits(now.ms)
+    for i in 0..a.limits.running.len() {
+        let (read, agent) = (a.limits.running[i].read, a.limits.running[i].reader.agent.clone())
+        if a.limits.running[i].reader.until is .Some(at) { if now.ms >= at { a.tell_reader(i, .Due, now.ms) } }
+        if a.limits.running[i].reader.stage != .Over { continue }
+        for each in mut a.limits.reads { if each.number == read && now.ms < each.until { for row in mut each.rows { if row.agent == agent && row.found.is_none() { row.found = a.limits.running[i].reader.found.clone() } } } }
+    }
+    a.limits.running.retain { each => each.reader.stage != .Over }
+    for each in mut a.limits.reads {
+        if now.ms < each.until { continue }
+        for row in mut each.rows { if row.found.is_none() { row.found = .Some(chord.budgets.not_read(row.agent, "Timed out after ${LIMITS_MS / 1000} s.")) } }
+    }
+    let left: Vec<Read> = []
+    for each in std.mem.replace(mut a.limits.reads, []) {
+        if each.rows.any({ row => row.found.is_none() }) {
+            left.push(each.clone())
+            continue
+        }
+        let providers: Vec<chord.budgets.Provider> = []
+        for row in each.rows { if row.found is .Some(found) { providers.push(found.clone()) } }
+        a.limits.done.push((each.number, chord.budgets.Budgets { read_at: chord.budgets.iso(each.at.to_i64()), providers: move providers }))
+    }
+    a.limits.reads = move left
+}
+
+/// Has each row that was not looked at yet begin.
+priv fn App.begin_limits(mut a: App, now: u64) needs { chord.limits.Source } {
+    for i in 0..a.limits.reads.len() {
+        if now >= a.limits.reads[i].until { continue }
+        for k in 0..a.limits.reads[i].rows.len() {
+            if a.limits.reads[i].rows[k].is_begun || a.limits.reads[i].rows[k].found.is_some() { continue }
+            a.limits.reads[i].rows[k].is_begun = true
+            let agent = a.limits.reads[i].rows[k].agent.clone()
+            let (cwd, has_command) = if a.starts is .Some(starts) { (starts.cwd(), starts.has_command(agent)) } else { (".", false) }
+            match chord.limits.Source.begin(agent, cwd, has_command, a.env, now) {
+                .Is { its } => a.limits.reads[i].rows[k].found = .Some(its.clone()),
+                .Never => {},
+                .Reads { reader, deeds } => {
+                    a.limits.running.push(Running { read: a.limits.reads[i].number, reader: reader.clone() })
+                    a.do_for_reader(a.limits.running.len() - 1, deeds)
+                },
+            }
+        }
+    }
+}
+
+priv fn App.tell_reader(mut a: App, i: u64, what: chord.limits.Heard, now: u64) needs { chord.limits.Source } {
+    let deeds = chord.limits.Source.hear(mut a.limits.running[i].reader, what, now)
+    a.do_for_reader(i, deeds)
+}
+
+priv fn App.do_for_reader(mut a: App, i: u64, deeds: Vec<chord.limits.Deed>) {
+    for each in deeds {
+        match each {
+            .Start { program, most } => {
+                a.made = a.after(a.made)
+                a.limits.running[i].proc = a.made
+                a.out.push(.Collect { proc: a.made, program: program.clone(), most })
+            },
+            .Write { line } => a.out.push(.Write { proc: a.limits.running[i].proc, line: line.clone() }),
+            .Stop => a.out.push(.Stop { proc: a.limits.running[i].proc }),
+        }
+    }
+}
+
+/// Milliseconds until the next of the reads wants `turn_limits`, none where there is none.
+pub fn App.limits_wake(a: App, now: chord.session.Now) -> Option<u64> { a.limits.wake(now.ms) }
+
+priv fn Limits.wake(l: Limits, now: u64) -> Option<u64> {
+    let least: Option<u64> = .None
+    for each in l.reads { let ms = each.until.saturating_sub(now); least = .Some(std.num.min(ms, least ?? ms)) }
+    for each in l.running { if each.reader.until is .Some(at) { let ms = at.saturating_sub(now); least = .Some(std.num.min(ms, least ?? ms)) } }
+    least
+}

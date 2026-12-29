@@ -1,0 +1,72 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waitin
+
+╭──────────╮
+│ main     │
+│ asks ·   │
+│ between  │
+│ turns    │
+│ ↓ ...low │
+│          │
+│ Do you   │
+│ want to  │
+│ proceed? │
+│   1.     │
+│   Allow  │
+│   2.     │
+│   Deny   │
+│          │
+│ ctrl+x a │
+│ to       │
+│ answer   │
+╰──────────╯
+
+╭──────────╮
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-11 #47e7a5
+3:0-12 #b1b9f9
+4:0-1 #b1b9f9
+4:2-6 - - bold
+4:11-12 #b1b9f9
+5:0-1 #b1b9f9
+5:7-8 - - dim
+5:11-12 #b1b9f9
+6:0-1 #b1b9f9
+6:2-9 - - dim
+6:11-12 #b1b9f9
+7:0-1 #b1b9f9
+7:2-7 - - dim
+7:11-12 #b1b9f9
+8:0-1 #b1b9f9
+8:2-10 - - dim
+8:11-12 #b1b9f9
+9:0-12 #b1b9f9
+10:0-1 #b1b9f9
+10:11-12 #b1b9f9
+11:0-1 #b1b9f9
+11:11-12 #b1b9f9
+12:0-1 #b1b9f9
+12:11-12 #b1b9f9
+13:0-1 #b1b9f9
+13:11-12 #b1b9f9
+14:0-1 #b1b9f9
+14:11-12 #b1b9f9
+15:0-1 #b1b9f9
+15:11-12 #b1b9f9
+16:0-1 #b1b9f9
+16:11-12 #b1b9f9
+17:0-12 #b1b9f9
+18:0-1 #b1b9f9
+18:2-10 - - dim
+18:11-12 #b1b9f9
+19:0-1 #b1b9f9
+19:2-4 - - dim
+19:11-12 #b1b9f9
+20:0-1 #b1b9f9
+20:2-8 - - dim
+20:11-12 #b1b9f9
+21:0-12 #b1b9f9
+23:0-12 p244

@@ -1,0 +1,82 @@
+namespace chord.host
+
+test "pasting: a broken link, folder and unreadable image keep their positions among readable links" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/pic.png")?
+        std.sys.Fs.symlink("pic.png", "$root/folder")?
+        std.sys.Fs.symlink("gone", "$root/lost.png")?
+        std.sys.write_text("$root/a", "GIF87a")?
+        std.sys.Fs.symlink("a", "$root/link 1")?
+        std.sys.Fs.symlink("link 1", "$root/link 2")?
+        std.sys.write_text("$root/shut.png", "GIF89a")?
+        let fd = std.os.into_raw(move std.os.open("$root/shut.png", std.os.O_RDONLY, 0)?)
+        std.os.fchmod(fd, 0)?
+        std.os.close_quiet(move std.os.from_raw(fd))
+        let f = Finder {}
+        f.obey(.Read { id: 8, paths: ["$root/$name" for name in ["link 2", "lost.png", "folder", "shut.png", "a"]] })
+        f.obey(.Read { id: 9, paths: ["$root/a", "$root/link 1"] })
+        f.step()
+        assert f.news.is_empty()
+        f.obey(.Forget { id: 9 })
+        for _ in 0..4 { f.step() }
+        let gif: Option<(str, str)> = .Some(("image/gif", "R0lGODdh"))
+        assert f.news == [.Images { id: 8, found: [gif.clone(), .None, .None, .None, gif.clone()] }]
+        assert f.reads.is_empty()
+    }
+}
+
+test "pasting: overlapping reads keep their own output and errors while an agent answers" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let slow = asking(root, "slow", "printf '«data PNGfFF'; for i in 1 2 3 4 5 6 7 8 9 10; do if test -f agent && test -f second; then break; fi; /bin/sleep 0.2; done; test -f agent && test -f second || exit 1; printf 'D8A»'")?
+        let fast = asking(root, "fast", "echo '«data PNGf474946383761»'; : > second; echo denied >&2; exit 1")?
+        let link = Link.open()
+        let got: Vec<Clip> = [.Nothing { why: "missing" }, .Nothing { why: "missing" }]
+        let lines: Vec<str> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            link.ask(.Paste { proc: 1, program: slow.clone(), asking: cellkit.clipboard.Asking.of_mac() })
+            link.ask(.Paste { proc: 2, program: fast.clone(), asking: cellkit.clipboard.Asking.of_mac() })
+            link.ask(.Start { proc: 3, program: sh_in(root, ": > agent; echo alive") })
+            let count = 0u64
+            while count < 2 || lines.is_empty() {
+                let batch = link.next_within(.Some(3000))
+                if batch.is_empty() { break }
+                for msg in batch {
+                    match msg {
+                        .Pasted { proc, clip } => { got[proc - 1] = clip.clone(); count += 1 },
+                        .Lines { proc: 3, lines: said } => for line in said { lines.push(line.clone()) },
+                        _ => {},
+                    }
+                }
+                link.handled()
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert lines == ["alive"] && is_clean_end()
+        assert got == [.Image { kind: "image/jpeg", data: "/9g=" }, .Nothing { why: "The clipboard could not be read: denied" }]
+    }
+}
+
+test "pasting: a twelve megabyte image reaches the last byte even with another extension" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pasting-")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = dir.join("large.dat")?
+        let bytes = "GIF89a"
+        bytes.push("abc".repeat(4_000_000))
+        bytes.push("!")
+        std.sys.write_text(file, bytes)?
+        let .Some((kind, data)) = image_at(file) else { assert false; return }
+        assert kind == "image/gif" && data.len() == 16_000_012
+        assert data.starts_with("R0lGODlhYWJj") && data.ends_with("YWJjIQ==")
+    }
+}

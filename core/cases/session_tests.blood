@@ -1,0 +1,30 @@
+namespace chord.cases
+
+/// What each step of a session does: the lines for the agent, what is told, and what changes on the screen.
+fn session(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let steps = chord.json.read(line)?
+        let root = steps.root()
+        let run = Run { s: chord.session.Session.new(1, chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w" }) }
+        run.seen = Seen.of(run.s.transcript)
+        let at: u64 = 0
+        let it = root.elems()
+        while it.next(root) is .Some(step) {
+            out.push(" step $at\n")
+            at += 1
+            run.take(step)
+            // Nobody here closes a session whose agent went.
+            run.wait(0)
+            run.tell(mut out)
+        }
+    }
+    out
+}
+
+test "whole sessions, step by step" {
+    provide { std.sys.SystemFs } { check_answers("session", session(cases_of("session")?)?)? }
+}

@@ -1,0 +1,228 @@
+// How each adapter lays its questions out in a form. A form is read only where every mark of the adapter's is there and every field has
+// its place: so no field that the person must fill in is hidden.
+namespace chord.forms
+
+/// The questions of an elicitation's params, by the first adapter whose layout it is.
+pub fn asked_in(params: std.json.DocNode) -> Option<Questions> {
+    if text_in(params, "mode") != .Some("form") { return .None }
+    let schema = params.get("requestedSchema")?
+    let required = names_in(schema.get("required"))
+    let held = schema.get("properties")?
+    if !held.is_object() { return .None }
+    let properties = chord.json.Members.of(held)
+    if properties.keys.is_empty() { return .None }
+    if claude(params, properties, required) is .Some(q) { return .Some(move q) }
+    if codex(params, properties, required) is .Some(q) { return .Some(move q) }
+    if droid(params, properties, required) is .Some(q) { return .Some(move q) }
+    if opencode(params, properties, required) is .Some(q) { return .Some(move q) }
+    dimcode(params, properties, required)
+}
+
+/// The texts of a list, whatever else is in it.
+fn names_in(list: Option<std.json.DocNode>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(all) = list else { return out }
+    if !all.is_array() { return out }
+    let it = all.elems()
+    while it.next(all) is .Some(each) { if each.as_str() is .Some(name) { out.push(move name) } }
+    out
+}
+
+/// Whether it takes any text.
+priv fn is_text(schema: std.json.DocNode) -> bool { text_in(schema, "type") == .Some("string") && schema.get("oneOf").is_none() && schema.get("enum").is_none() }
+
+/// What there is to pick, and whether several can be.
+priv struct Picks { options: Vec<Pick> = [], takes_many: bool = false }
+
+/// The titled options of a field, as the adapters send them: `oneOf` of a text, `anyOf` of a list's items, each with a `const`. None for
+/// anything else.
+priv fn picks_of(schema: std.json.DocNode) -> Option<Picks> {
+    let kind = text_in(schema, "type")?
+    let takes_many = kind == "array"
+    let list = if takes_many { schema.get("items")?.get("anyOf")? } else if kind == "string" { schema.get("oneOf")? } else { return .None }
+    if !list.is_array() || list.len() == 0 { return .None }
+    let options: Vec<Pick> = []
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let value = text_in(each, "const")?
+        let title = words_in(each, "title") ?? value.clone()
+        options.push(Pick { value: move value, title: move title, description: words_in(each, "description"), preview: preview_of(each) })
+    }
+    .Some(Picks { options: move options, takes_many })
+}
+
+priv fn preview_of(option: std.json.DocNode) -> Option<str> { words_in(option.get("_meta")?.get("_claude/askUserQuestionOption")?, "preview") }
+
+/// What is typed, or what is picked.
+priv fn typed_or_picked(schema: std.json.DocNode) -> Option<Picks> { if is_text(schema) { .Some(Picks {}) } else { picks_of(schema) } }
+
+/// A question's field and that of the person's own words, by their places among the form's.
+@derive(Copy)
+priv struct Pair { question: u64, own: Option<u64> }
+
+/// `question_3` and `question_3_custom`: every key is `head` and a number, or that and `tail`, and none of the latter is without its question.
+priv fn paired(all: chord.json.Members, head: str, tail: str) -> Option<Vec<Pair>> {
+    let owns: Map<str, u64> = Map.new()
+    let out: Vec<Pair> = []
+    for i in 0..all.keys.len() {
+        let key = all.keys[i].clone()
+        if is_numbered(key, head) { out.push(Pair { question: i, own: .None }) } else {
+            if !key.ends_with(tail) { return .None }
+            let of = key[..key.len() - tail.len()]
+            if !is_numbered(of, head) { return .None }
+            owns.insert(of.clone(), i)
+        }
+    }
+    let found: u64 = 0
+    for i in 0..out.len() {
+        if owns.get_cloned(all.keys[out[i].question]) is .Some(at) {
+            out[i].own = .Some(at)
+            found += 1
+        }
+    }
+    if found == owns.len() { .Some(move out) } else { .None }
+}
+
+/// Whether a key is these letters and then digits alone.
+priv fn is_numbered(key: str, head: str) -> bool {
+    if !key.starts_with(head) || key.len() == head.len() { return false }
+    for i in head.len()..key.len() { if key.byte(i) < '0' || key.byte(i) > '9' { return false } }
+    true
+}
+
+/// claude's AskUserQuestion: `question_<n>` with its header as the title and the question as the description or, alone, as the form's
+/// message; then `question_<n>_custom`, titled `Other`, the own words beside the pick.
+priv fn claude(params: std.json.DocNode, all: chord.json.Members, required: Vec<str>) -> Option<Questions> {
+    let pairs = paired(all, "question_", "_custom")?
+    let out: Vec<Question> = []
+    for pair in pairs {
+        let (id, its) = (all.keys[pair.question].clone(), all.value(pair.question))
+        let own = all.value(pair.own?)
+        let picks = picks_of(its)?
+        let text = words_in(its, "description") ?? (if pairs.len() == 1 { words_in(params, "message")? } else { return .None })
+        if text_in(own, "title") != .Some("Other") || !is_text(own) { return .None }
+        out.push(question(id, its, "title", move text, picks, required, .Some(Own { field: all.keys[pair.own?].clone(), how: .Beside, placeholder: words_in(own, "description") })))
+    }
+    .Some(Questions { asker: .Claude, all: move out })
+}
+
+priv fn question(id: str, its: std.json.DocNode, header: str, move text: str, picks: Picks, required: Vec<str>, move own: Option<Own>) -> Question {
+    Question { id: id.clone(), header: words_in(its, header), text: move text, takes_many: picks.takes_many, is_required: required.contains(id), options: picks.options.clone(), own: move own }
+}
+
+/// codex's `request_user_input`: each field carries `_meta.codex`, with the question as its title and the header as its description,
+/// options or none; its note, marked a `user_note` for its `questionId`, goes beside the pick. The request's own `_meta.codex` says how
+/// long codex waits for the person.
+priv fn codex(params: std.json.DocNode, all: chord.json.Members, required: Vec<str>) -> Option<Questions> {
+    let wait = codex_mark(params)?.wait
+    let notes: Map<str, u64> = Map.new()
+    let asked: Vec<u64> = []
+    for i in 0..all.keys.len() {
+        let mark = codex_mark(all.value(i))?
+        if mark.is_note {
+            let id = mark.question?
+            if !is_text(all.value(i)) || notes.contains(id) { return .None }
+            notes.insert(move id, i)
+        } else { asked.push(i) }
+    }
+    let out: Vec<Question> = []
+    let found: u64 = 0
+    for i in asked {
+        let (id, its) = (all.keys[i].clone(), all.value(i))
+        let picks = typed_or_picked(its)?
+        let text = words_in(its, "title")?
+        let own: Option<Own> = .None
+        if notes.get_cloned(id) is .Some(at) {
+            found += 1
+            own = .Some(Own { field: all.keys[at].clone(), how: .Beside, placeholder: if words_in(all.value(at), "description") is .Some(words) { .Some(words) } else { words_in(all.value(at), "title") } })
+        }
+        let q = question(id, its, "description", move text, picks, required, move own)
+        if codex_mark(its)?.is_secret { q.secret = .Some(true) }
+        out.push(move q)
+    }
+    if found != notes.len() { return .None }
+    if wait is .Some(ms) { if !(ms.value() >= 0.0 && ms.value().is_finite()) { wait = .None } }
+    .Some(Questions { asker: .Codex, all: move out, expires_in: move wait })
+}
+
+/// What codex files on a request or on one of its fields.
+priv struct CodexMark { is_note: bool, question: Option<str>, is_secret: bool, wait: Option<chord.json.Number> }
+
+priv fn codex_mark(n: std.json.DocNode) -> Option<CodexMark> {
+    let mark = n.get("_meta")?.get("codex")?
+    if !mark.is_object() { return .None }
+    .Some(CodexMark { is_note: text_in(mark, "role") == .Some("user_note"), question: text_in(mark, "questionId"), is_secret: is_true(mark, "isSecret"), wait: number_in(mark, "autoResolutionMs") })
+}
+
+/// The message the forms of factory-droid's questions open with.
+const DROID: str = "Droid needs your answers to continue."
+
+/// factory-droid's: `question_<i>`, its topic as the title and the question as the description, the options `option_<k>` and a last `other`,
+/// whose text `question_<i>_other` gives; or a question to type an answer to.
+priv fn droid(params: std.json.DocNode, all: chord.json.Members, required: Vec<str>) -> Option<Questions> {
+    if text_in(params, "message") != .Some(DROID) { return .None }
+    let out: Vec<Question> = []
+    for pair in paired(all, "question_", "_other")? {
+        let (id, its) = (all.keys[pair.question].clone(), all.value(pair.question))
+        let picks = typed_or_picked(its)?
+        let text = words_in(its, "description")?
+        let before = picks.options.len()
+        picks.options = picks.options.filter { each => each.value != "other" }
+        if picks.options.any({ each => !is_numbered(each.value, "option_") }) || (picks.options.len() != before) != pair.own.is_some() { return .None }
+        let own: Option<Own> = .None
+        if pair.own is .Some(at) {
+            if !is_text(all.value(at)) { return .None }
+            own = .Some(Own { field: all.keys[at].clone(), how: .Value, value: .Some("other") })
+        }
+        out.push(question(id, its, "title", move text, picks, required, move own))
+    }
+    .Some(Questions { asker: .Droid, all: move out })
+}
+
+/// opencode's, under the message `Questions`: `q<i>`, its header as the title and the question as the description, then `q<i>_custom`,
+/// titled `(other)`, the own words beside the pick.
+priv fn opencode(params: std.json.DocNode, all: chord.json.Members, required: Vec<str>) -> Option<Questions> {
+    if text_in(params, "message") != .Some("Questions") { return .None }
+    let out: Vec<Question> = []
+    for pair in paired(all, "q", "_custom")? {
+        let (id, its) = (all.keys[pair.question].clone(), all.value(pair.question))
+        let own = all.value(pair.own?)
+        let picks = picks_of(its)?
+        let text = words_in(its, "description")?
+        if text_in(own, "title") != .Some("(other)") || !is_text(own) { return .None }
+        out.push(question(id, its, "title", move text, picks, required, .Some(Own { field: all.keys[pair.own?].clone(), how: .Beside, placeholder: words_in(own, "description") })))
+    }
+    .Some(Questions { asker: .Opencode, all: move out })
+}
+
+/// dimcode's, the request marked `_meta.lody.elicitation`: each question's field by its id, its header as the title and the question as the
+/// description, and `__custom_<i>`, whose mark names the question it answers in place of a pick.
+priv fn dimcode(params: std.json.DocNode, all: chord.json.Members, required: Vec<str>) -> Option<Questions> {
+    if !params.get("_meta")?.get("lody")?.get("elicitation")?.is_object() { return .None }
+    let owns: Map<str, u64> = Map.new()
+    let asked: Vec<u64> = []
+    for i in 0..all.keys.len() {
+        if answered_by(all.value(i)) is .Some(id) {
+            if !is_numbered(all.keys[i], "__custom_") || !is_text(all.value(i)) || owns.contains(id) { return .None }
+            owns.insert(id.clone(), i)
+        } else { asked.push(i) }
+    }
+    let out: Vec<Question> = []
+    let found: u64 = 0
+    for i in asked {
+        let (id, its) = (all.keys[i].clone(), all.value(i))
+        let picks = picks_of(its)?
+        let text = words_in(its, "description")?
+        let own: Option<Own> = .None
+        if owns.get_cloned(id) is .Some(at) {
+            found += 1
+            own = .Some(Own { field: all.keys[at].clone(), how: .Instead })
+        }
+        out.push(question(id, its, "title", move text, picks, required, move own))
+    }
+    if found != owns.len() { return .None }
+    .Some(Questions { asker: .Dimcode, all: move out })
+}
+
+/// The question that a field is dimcode's own answer to.
+priv fn answered_by(schema: std.json.DocNode) -> Option<str> { text_in(schema.get("_meta")?.get("lody")?.get("elicitation")?, "customAnswerFor") }

@@ -1,0 +1,611 @@
+Usage: chord [agent]
+Version: <version>
+
+A full-screen terminal client for ACP coding agents. A new unnamed interactive start asks which agent to use for this invocation; explicit commands, headless and resume routes keep their existing behavior.
+
+Options:
+  -h, --help                            Show this help.
+  -V, --version                         Show the version number for this program.
+  -C, --cwd=<dir>                       Directory the session works in.
+      --agent-command=<command>         Start this ACP agent command instead of chord's own; [agent] must name it.
+  -m, --model=<model>                   Start each of [agent]'s sessions on this model, by its id for it.
+      --effort=<effort>                 Start each of [agent]'s sessions on this effort, by its id for it.
+      --permission-mode=<mode>          Start each of [agent]'s sessions in this mode, by its id for it.
+      --no-mcp-servers                  Start each of [agent]'s sessions with no MCP servers, chord's own included.
+  -c, --continue                        Open the agent's latest session in this directory again.
+  -r, --resume [id]                     Open a session by the id chord prints on quit; with no id, pick one.
+  -p, --print=<prompt>                  Send this prompt, print the reply and exit; piped input joins it.
+      --dangerously-skip-permissions    Allow every permission the agent asks for. Only with -p.
+      --output-format=<format>          How -p prints: the reply as it streams, or one JSON object at the end.
+
+Commands:
+  agents   List the agents chord can start: name, title, command, and for those started by their own CLI whether PATH has it.
+  acp      Serve ACP on stdin and stdout, for a client that starts chord as its agent; draws nothing.
+  upgrade  Upgrade chord executable to latest or given version.
+
+Examples:
+  Claude Code                   chord claude
+  Pick up where you left off    chord claude --continue
+  Pick an earlier session       chord --resume
+  Codex in another directory    chord codex -C ~/src/app
+  One question, for a script    chord -p "What does this do?"
+  Piped input with the prompt   git diff | chord -p "Review this" --output-format json
+  An agent chord does not know  chord my-agent --agent-command "my-agent --acp"
+Usage: chord agents
+Version: <version>
+
+List the agents chord can start: name, title, command, and for those started by their own CLI whether PATH has it.
+
+Options:
+  -h, --help         Show this help.
+  -C, --cwd=<dir>    Directory whose settings to read.
+      --json         Print one JSON object instead: the preferred agent, each agent with how it starts and whether it is offered and startable, and the settings problems.
+Usage: chord acp [agent]
+Version: <version>
+
+Serve ACP on stdin and stdout, for a client that starts chord as its agent; draws nothing.
+
+Options:
+  -h, --help                       Show this help.
+      --agent-command=<command>    Start this ACP agent command instead of chord's own; [agent] must name it.
+  -m, --model=<model>              Start each of [agent]'s sessions on this model, by its id for it.
+      --effort=<effort>            Start each of [agent]'s sessions on this effort, by its id for it.
+      --permission-mode=<mode>     Start each of [agent]'s sessions in this mode, by its id for it.
+      --no-mcp-servers             Start each of [agent]'s sessions with no MCP servers, chord's own included.
+Usage: chord upgrade
+Version: <version>
+
+Upgrade chord executable to latest or given version.
+
+Options:
+  -h, --help                 Show this help.
+  -l, --list-versions        Show available versions.
+      --version=<version>    The version to upgrade to.
+                             (defaults to "latest")
+  -f, --force                Replace current installation even if not out-of-date.
+  -v, --verbose              Log verbose output.
+case 1 1
+err chord: /root/config/chord/settings.json: "agent": invalid input: expected string, received number, ignored
+err chord: /root/config/chord/settings.json: unknown key "nope", ignored
+err chord: bob runs "npx", which is not on PATH; npx comes with Node.js: https://nodejs.org/en/download
+err 
+page "claude" "~/work/sub" [] "auggie\u001b[2m · Auggie CLI\u001b[22m" "bob\u001b[2m · Bob\u001b[22m" "claude\u001b[2m · Claude Agent\u001b[22m" "cline\u001b[2m · Cline\u001b[22m" "codebuddy-code\u001b[2m · Codebuddy Code\u001b[22m" "codex\u001b[2m · Codex\u001b[22m" "cursor-cloud\u001b[2m · Cursor Cloud Agents\u001b[22m" "deepagents\u001b[2m · DeepAgents\u001b[22m" "dimcode\u001b[2m · DimCode\u001b[22m" "dirac\u001b[2m · Dirac\u001b[22m" "factory-droid\u001b[2m · Factory Droid\u001b[22m" "fast-agent" "gemini\u001b[2m · Gemini CLI\u001b[22m" "github-copilot-cli\u001b[2m · GitHub Copilot\u001b[22m" "glm-acp-agent\u001b[2m · GLM Agent\u001b[22m" "grok-build\u001b[2m · Grok Build\u001b[22m" "kilo\u001b[2m · Kilo\u001b[22m" "kimi\u001b[2m · Kimi Code\u001b[22m" "minimax-code\u001b[2m · MiniMax Code\u001b[22m" "minion-code\u001b[2m · Minion Code\u001b[22m" "nova\u001b[2m · Nova\u001b[22m" "pi-acp\u001b[2m · pi ACP\u001b[22m" "qoder\u001b[2m · Qoder CLI\u001b[22m" "qwen-code\u001b[2m · Qwen Code\u001b[22m" "sigit\u001b[2m · siGit Code\u001b[22m" "cursor\u001b[2m · Cursor\u001b[22m" "fx"
+case 2 0
+err chord: /root/config/chord/settings.json: "offeredAgents": expected a list of one or more agent names, ignored
+err chord: /root/work/.chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err chord: /root/work/.chord/settings.json: "offeredAgents" is read only from ~/config/chord/settings.json, ignored
+err 
+out auggie              Auggie CLI           npx                    AUGMENT_DISABLE_AUTO_UPDATE=1 npx -y @augmentcode/auggie@1.3.1 --acp
+out bob                 Bob                  npx                    npx -y @ibm/bob@2.2.0 acp
+out claude              Claude Agent         npx                    npx -y @agentclientprotocol/claude-agent-acp@0.119.1
+out cline               Cline                npx                    npx -y cline@3.0.77 --acp
+out codebuddy-code      Codebuddy Code       npx                    npx -y @tencent-ai/codebuddy-code@2.191.3 --acp
+out codex               Codex                settings               'my agent' '' "it's" 'a"b' c:\= c\:x \$HOME 'it'"'"'s!' 'back\slash' \~/x é漢字 \[31mred
+out cursor-cloud        Cursor Cloud Agents  npx                    npx -y @chorded/cursor-cloud-acp@0.2.0
+out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.47
+out dimcode             DimCode              npx                    npx -y dimcode@0.5.50 acp
+out dirac               Dirac                npx                    npx -y dirac-cli@0.6.7 --acp
+out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_UPDATE=true FACTORY_DROID_AUTO_UPDATE_ENABLED=false npx -y droid@1.39.0 exec --output-format acp-daemon
+out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=codexplan uvx fast-agent-acp@0.11.2 -x
+out gemini              Gemini CLI           npx                    npx -y @google/gemini-cli@0.74.1 --acp
+out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copilot@1.0.129 --acp
+out glm-acp-agent       GLM Agent            npx                    npx -y glm-acp-agent@1.21.1
+out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.116 agent stdio
+out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.10.0 acp
+out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.10.2 acp
+out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.2 acp
+out minion-code         Minion Code          uvx                    uvx minion-code@0.1.45 acp
+out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.71 acp
+out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
+out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.2 --acp
+out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.31.0 --acp
+out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.12
+out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
+out cursor              Cursor               own CLI · found        agent acp
+out devin               Devin                own CLI · not on PATH  devin acp
+out fx                  fx                   settings                 fx
+out goose               goose                own CLI · not on PATH  goose acp
+out junie               Junie                own CLI · not on PATH  junie --acp true
+out kiro                Kiro                 own CLI · not on PATH  kiro-cli acp --agent-engine=v3
+out openclaw            OpenClaw             own CLI · not on PATH  openclaw acp
+out opencode            OpenCode             own CLI · not on PATH  opencode acp
+out poolside            Poolside             own CLI · not on PATH  pool acp
+out zeroclaw            ZeroClaw             own CLI · not on PATH  zeroclaw acp
+out zed                 from settings        settings               zed  --acp	--x
+out next longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong
+out wide漢字            from settings        settings               漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x
+out �                   from settings        settings               half �
+out [1mbold                from settings        settings               ' '  'tail '
+out blank               from settings        settings
+out 
+case 3 2
+out <upgrade help>
+out 
+err 
+err   error: Option "-h" can only occur once, but was found several times.
+err 
+err 
+case 4 1
+err FileSystemException: Directory listing failed, path = '/root/shut/chord/records/' (OS Error: Permission denied, errno = 13)
+err 
+err 
+case 5 0
+err chord: /root/config/chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err chord: acp serves ACP on stdin and stdout, for a client that starts it.
+err chord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window.
+err 
+serve "zed"
+place "/root/work" "it's"  [["p","set by --permission-mode"]] "" null
+said chord: /root/else/.chord/settings.json: unknown key "nope", ignored
+said chord: /root/else/.chord/settings.json: "theme" is read only from ~/config/chord/settings.json, ignored
+place "/root/else" "it's"  [["p","set by --permission-mode"]] "" null
+said chord: /root/refusing/.chord/settings.json: "agents.fx.command": expected a string, got a number · fx will not start
+place "/root/refusing" "it's"  [["p","set by --permission-mode"]] "" null
+place "/root/mending" "it's"  [["p","set by --permission-mode"]] "" null
+place "/root/nowhere" "it's"  [["p","set by --permission-mode"]] "" null
+place "/root/else" "it's"  [["p","set by --permission-mode"]] "" null
+place "/root/work" "it's"  [["p","set by --permission-mode"]] "" null
+case 6 2
+out <upgrade help>
+out 
+err 
+err   error: Unknown option "--dangerously-skip-permissions". Did you mean option "--list-versions"?
+err 
+err 
+case 7 1
+start "fx" "/root/gone" ["fx","acp"] 
+resume "s-gone" "/root/state/chord/records/gone.jsonl" [] "chord fx --no-mcp-servers --resume s-gone" []
+case 8 1
+err chord: /root/config/chord/settings.json: "agents.fx.command": expected a string, got a number · fx will not start
+err chord: goose runs "goose", which is not on PATH; install it from https://goose-docs.ai/docs/getting-started/installation
+err 
+sessions "goose" "~/work" "/root/work" "/root" "s9" "/root/work" "p"
+case 9 2
+err chord: /root/config/chord/settings.json: "agents.goose.command": expected a string, got an empty list · goose will not start
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named x, left out
+err 
+out <chord help>
+out 
+err 
+err   error: Unknown agent "nobody". `chord agents` lists them.
+err 
+err 
+case 10 2
+out <chord help>
+out 
+err 
+err   error: Option "--output-format" must be of type "format", but got "dir". Expected values: "text", "json"
+err 
+err 
+case 11 0
+err chord: /root/config/chord/settings.json: "agents.fx.command": expected a string, got an empty list · fx will not start
+err 
+out auggie              Auggie CLI           npx                    AUGMENT_DISABLE_AUTO
+out                                                                 _UPDATE=1 npx -y
+out                                                                 @augmentcode/auggie@
+out                                                                 1.3.1 --acp
+out bob                 Bob                  npx                    npx -y
+out                                                                 @ibm/bob@2.2.0 acp
+out claude              Claude Agent         npx                    npx -y @agentclientp
+out                                                                 rotocol/claude-agent
+out                                                                 -acp@0.119.1
+out cline               Cline                npx                    npx -y cline@3.0.77
+out                                                                 --acp
+out codebuddy-code      Codebuddy Code       npx                    npx -y
+out                                                                 @tencent-ai/codebudd
+out                                                                 y-code@2.191.3 --acp
+out codex               Codex                npx                    npx -y
+out                                                                 @agentclientprotocol
+out                                                                 /codex-acp@2.16.1
+out cursor-cloud        Cursor Cloud Agents  npx                    npx -y @chorded/curs
+out                                                                 or-cloud-acp@0.2.0
+out deepagents          DeepAgents           npx                    npx -y deepagents-ac
+out                                                                 p@0.1.47
+out dimcode             DimCode              npx                    npx -y
+out                                                                 dimcode@0.5.50 acp
+out dirac               Dirac                npx                    npx -y
+out                                                                 dirac-cli@0.6.7
+out                                                                 --acp
+out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_U
+out                                                                 PDATE=true
+out                                                                 FACTORY_DROID_AUTO_U
+out                                                                 PDATE_ENABLED=false
+out                                                                 npx -y droid@1.39.0
+out                                                                 exec --output-format
+out                                                                 acp-daemon
+out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=cod
+out                                                                 explan uvx fast-agen
+out                                                                 t-acp@0.11.2 -x
+out gemini              Gemini CLI           npx                    npx -y @google/gemin
+out                                                                 i-cli@0.74.1 --acp
+out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copil
+out                                                                 ot@1.0.129 --acp
+out glm-acp-agent       GLM Agent            npx                    npx -y
+out                                                                 glm-acp-agent@1.21.1
+out grok-build          Grok Build           npx                    npx -y @xai-official
+out                                                                 /grok@1.0.116 agent
+out                                                                 stdio
+out kilo                Kilo                 npx                    npx -y
+out                                                                 @kilocode/cli@7.10.0
+out                                                                 acp
+out kimi                Kimi Code            npx                    npx -y @moonshot-ai/
+out                                                                 kimi-code@2.10.2 acp
+out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/c
+out                                                                 ode-acp@0.9.2 acp
+out minion-code         Minion Code          uvx                    uvx
+out                                                                 minion-code@0.1.45
+out                                                                 acp
+out nova                Nova                 npx                    npx -y @compass-ai/n
+out                                                                 ova@1.1.71 acp
+out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
+out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qod
+out                                                                 ercli@1.2.2 --acp
+out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qw
+out                                                                 en-code@0.31.0 --acp
+out sigit               siGit Code           npx                    npx -y @smbcloud/sig
+out                                                                 it@1.7.12
+out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
+out cursor              Cursor               own CLI · found        agent acp
+out devin               Devin                own CLI · not on PATH  devin acp
+out fx                  fx                   own CLI · found        fx acp
+out goose               goose                settings               g
+out junie               Junie                own CLI · not on PATH  junie --acp true
+out kiro                Kiro                 own CLI · not on PATH  kiro-cli acp
+out                                                                 --agent-engine=v3
+out openclaw            OpenClaw             own CLI · not on PATH  openclaw acp
+out opencode            OpenCode             own CLI · not on PATH  opencode acp
+out poolside            Poolside             own CLI · not on PATH  pool acp
+out zeroclaw            ZeroClaw             own CLI · not on PATH  zeroclaw acp
+out 
+case 12 2
+out <chord help>
+out 
+err 
+err   error: Option "--version" cannot be combined with other options.
+err 
+err 
+case 13 2
+out <chord help>
+out 
+err 
+err   error: Session сеанс belongs to another agent (fx).
+err 
+err 
+case 14 2
+out <chord help>
+out 
+err 
+err   error: Too many arguments: -dash
+err 
+err 
+case 15 2
+err chord: /root/work/.chord/settings.json: "agents.�.command": expected a string, got a list with something not a string · � will not start
+err 
+out <chord help>
+out 
+err 
+err   error: --resume needs an id when not in a terminal
+err 
+err 
+case 16 2
+err chord: Could not find an option with short name "-V".
+err 
+case 17 2
+err chord: Flag option "--help" should not be given a value.
+err 
+case 18 2
+out <chord help>
+out 
+err 
+err   error: No earlier claude session in /root/work to continue.
+err 
+err 
+case 19 1
+sessions "fx" "~/work" "/root/work" "/root" "s-task" "/root/work" "kid · p" "s-child" "/root/work" "kid · p" "s-gone" "/root/gone" "p" "s-else" "/root/else" "p" "s2" "/root/work" "p" "s1" "/root/work" "p" "s3" "/root/work" "p" "сеанс" "/root/work" "p" "it's a 'b' $HOME" "/root/work" "p" "-s" "/root/work" "p" "s-mending" "/root/mending" "p" "s-refusing" "/root/refusing" "p"
+start "fx" "/root/work" "f x" 
+resume "s2" "/root/state/chord/records/a2.jsonl" [["mine","set in ~/config/chord/settings.json"],["low","set in ~/config/chord/settings.json"]] "chord fx --resume s2" []
+case 20 2
+out <chord help>
+out 
+err 
+err   error: Option "--print" conflicts with option "--resume".
+err 
+err 
+case 21 2
+out <upgrade help>
+out 
+err 
+err   error: Option "--force" doesn't take a value, but got "1".
+err 
+err 
+case 22 2
+out <chord help>
+out 
+err 
+err   error: Missing value for option "--cwd".
+err 
+err 
+case 23 2
+out <chord help>
+out 
+err 
+err   error: Unknown agent "--model=a
+err b". `chord agents` lists them.
+err 
+err 
+case 24 2
+err chord: Option "-h" is a flag and cannot handle value ".x".
+err 
+case 25 2
+err chord: Cannot negate option "--no-help".
+err 
+case 26 0
+err chord: /root/config/chord/settings.json: "agents.�.command": expected a string, got a list with something not a string · � will not start
+err 
+serve "fx"
+place "/root/work" ["fx","acp"]  [] "" null
+said chord: /root/else/.chord/settings.json: unknown key "nope", ignored
+said chord: /root/else/.chord/settings.json: "theme" is read only from ~/config/chord/settings.json, ignored
+place "/root/else" ["fx","acp"]  [["there","set in .chord/settings.json"],["plan","set in .chord/settings.json"]] "" null
+said chord: /root/refusing/.chord/settings.json: "agents.fx.command": expected a string, got a number · fx will not start
+place "/root/refusing" "fx not started: agents.fx.command in .chord/settings.json: expected a string, got a number"
+place "/root/mending" ["fx","acp"]  [] "" null
+place "/root/nowhere" ["fx","acp"]  [] "" null
+place "/root/else" ["fx","acp"]  [["there","set in .chord/settings.json"],["plan","set in .chord/settings.json"]] "" null
+place "/root/work" ["fx","acp"]  [] "" null
+case 27 2
+err chord: /root/config/chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named none, left out
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named gone
+err , left out
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named refused, left out
+err 
+out <chord help>
+out 
+err 
+err   error: Session looked belongs to another agent (fx).
+err 
+err 
+case 28 1
+start "fast-agent" "/root/work" ["uvx","fast-agent-acp@0.11.2","-x"] FAST_AGENT_MODEL=codexplan
+resume "abc" null [] "chord fast-agent --resume abc" []
+case 29 1
+print "/root/work" ["agent","acp"] 
+case 30 2
+out <agents help>
+out 
+err 
+err   error: No arguments allowed for command "chord agents".
+err 
+err 
+case 31 0
+err chord: /root/work/.chord/settings.json: "offeredAgents": expected a list of one or more agent names, ignored
+err 
+out {"version":1,"preferred":"claude","agents":[{"name":"auggie","title":"Auggie CLI","via":"npx","found":null,"offered":true,"startable":true},{"name":"bob","title":"Bob","via":"npx","found":null,"offered":true,"startable":true},{"name":"claude","title":"Claude Agent","via":"npx","found":null,"offered":true,"startable":true},{"name":"cline","title":"Cline","via":"npx","found":null,"offered":true,"startable":true},{"name":"codebuddy-code","title":"Codebuddy Code","via":"npx","found":null,"offered":true,"startable":true},{"name":"codex","title":"Codex","via":"npx","found":null,"offered":true,"startable":true},{"name":"cursor-cloud","title":"Cursor Cloud Agents","via":"npx","found":null,"offered":true,"startable":true},{"name":"deepagents","title":"DeepAgents","via":"npx","found":null,"offered":true,"startable":true},{"name":"dimcode","title":"DimCode","via":"npx","found":null,"offered":true,"startable":true},{"name":"dirac","title":"Dirac","via":"npx","found":null,"offered":true,"startable":true},{"name":"factory-droid","title":"Factory Droid","via":"npx","found":null,"offered":true,"startable":true},{"name":"fast-agent","title":"fast-agent","via":"uvx","found":null,"offered":true,"startable":true},{"name":"gemini","title":"Gemini CLI","via":"npx","found":null,"offered":true,"startable":true},{"name":"github-copilot-cli","title":"GitHub Copilot","via":"npx","found":null,"offered":true,"startable":true},{"name":"glm-acp-agent","title":"GLM Agent","via":"npx","found":null,"offered":true,"startable":true},{"name":"grok-build","title":"Grok Build","via":"npx","found":null,"offered":true,"startable":true},{"name":"kilo","title":"Kilo","via":"npx","found":null,"offered":true,"startable":true},{"name":"kimi","title":"Kimi Code","via":"npx","found":null,"offered":true,"startable":true},{"name":"minimax-code","title":"MiniMax Code","via":"npx","found":null,"offered":true,"startable":true},{"name":"minion-code","title":"Minion Code","via":"uvx","found":null,"offered":true,"startable":true},{"name":"nova","title":"Nova","via":"npx","found":null,"offered":true,"startable":true},{"name":"pi-acp","title":"pi ACP","via":"npx","found":null,"offered":true,"startable":true},{"name":"qoder","title":"Qoder CLI","via":"npx","found":null,"offered":true,"startable":true},{"name":"qwen-code","title":"Qwen Code","via":"npx","found":null,"offered":true,"startable":true},{"name":"sigit","title":"siGit Code","via":"npx","found":null,"offered":true,"startable":true},{"name":"cursor","title":"Cursor","via":"cli","found":true,"offered":true,"startable":true},{"name":"fx","title":"fx","via":"cli","found":true,"offered":true,"startable":true},{"name":"autohand","title":"Autohand Code","via":"cli","found":false,"offered":false,"startable":true},{"name":"devin","title":"Devin","via":"cli","found":false,"offered":false,"startable":true},{"name":"goose","title":"goose","via":"cli","found":false,"offered":false,"startable":true},{"name":"junie","title":"Junie","via":"cli","found":false,"offered":false,"startable":true},{"name":"kiro","title":"Kiro","via":"cli","found":false,"offered":false,"startable":true},{"name":"openclaw","title":"OpenClaw","via":"cli","found":false,"offered":false,"startable":true},{"name":"opencode","title":"OpenCode","via":"cli","found":false,"offered":false,"startable":true},{"name":"poolside","title":"Poolside","via":"cli","found":false,"offered":false,"startable":true},{"name":"zeroclaw","title":"ZeroClaw","via":"cli","found":false,"offered":false,"startable":true}],"problems":[{"file":"/root/work/.chord/settings.json","message":"\"offeredAgents\": expected a list of one or more agent names, ignored"}]}
+out 
+case 32 2
+out <chord help>
+out 
+err 
+err   error: Option "--output-format" depends on option "--print".
+err 
+err 
+case 33 2
+out <chord help>
+out 
+err 
+err   error: Session stranger belongs to another agent (stranger).
+err 
+err 
+case 34 2
+out <chord help>
+out 
+err 
+err   error: Option "-C" must be a flag to be in a collapsed "-".
+err 
+err 
+case 35 2
+err chord: Could not find an option named "--jsn".
+err 
+case 36 2
+err chord: Missing value for option "--effort".
+err 
+case 37 2
+out <chord help>
+out 
+err 
+err   error: Unknown option "--hel".
+err 
+err 
+case 38 1
+page "x" "~" [] "devin\u001b[2m · Devin · not on PATH\u001b[22m" "cursor\u001b[2m · Cursor\u001b[22m"
+start "cursor" "/root" ["agent","acp"] 
+resume null null [] "chord cursor --resume='-it'\\''s'" []
+case 39 2
+out <chord help>
+out 
+err 
+err   error: Unknown agent "-C
+err x". `chord agents` lists them.
+err 
+err 
+case 40 2
+out <chord help>
+out 
+err 
+err   error: Unknown agent "--x
+err y". `chord agents` lists them.
+err 
+err 
+case 41 2
+err chord: Unknown agent "__chord_agents_word_0__". `chord agents` lists them.
+err 
+case 42 2
+out <chord help>
+out 
+err 
+err   error: --dangerously-skip-permissions works only with -p
+err 
+err 
+case 43 1
+start "fx" "/root/work" "f x" 
+resume "bad" null [["mine","set in ~/config/chord/settings.json"],["low","set in ~/config/chord/settings.json"]] "chord fx --no-mcp-servers --resume bad" []
+case 44 0
+err chord: /root/config/chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err 
+out auggie              Auggie CLI           npx                    AUGMENT_DISABLE_AUTO_UPDATE=1 npx -y
+out                                                                 @augmentcode/auggie@1.3.1 --acp
+out bob                 Bob                  npx                    npx -y @ibm/bob@2.2.0 acp
+out claude              Claude Agent         npx                    npx -y @agentclientprotocol/claude-a
+out                                                                 gent-acp@0.119.1
+out cline               Cline                npx                    npx -y cline@3.0.77 --acp
+out codebuddy-code      Codebuddy Code       npx                    npx -y
+out                                                                 @tencent-ai/codebuddy-code@2.191.3
+out                                                                 --acp
+out codex               Codex                settings               'my agent' '' "it's" 'a"b' c:\= c\:x
+out                                                                 \$HOME 'it'"'"'s!' 'back\slash' \~/x
+out                                                                 é漢字 \[31mred
+out cursor-cloud        Cursor Cloud Agents  npx                    npx -y
+out                                                                 @chorded/cursor-cloud-acp@0.2.0
+out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.47
+out dimcode             DimCode              npx                    npx -y dimcode@0.5.50 acp
+out dirac               Dirac                npx                    npx -y dirac-cli@0.6.7 --acp
+out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_UPDATE=true FACTO
+out                                                                 RY_DROID_AUTO_UPDATE_ENABLED=false
+out                                                                 npx -y droid@1.39.0 exec
+out                                                                 --output-format acp-daemon
+out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=codexplan uvx
+out                                                                 fast-agent-acp@0.11.2 -x
+out gemini              Gemini CLI           npx                    npx -y @google/gemini-cli@0.74.1
+out                                                                 --acp
+out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copilot@1.0.129 --acp
+out glm-acp-agent       GLM Agent            npx                    npx -y glm-acp-agent@1.21.1
+out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.116
+out                                                                 agent stdio
+out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.10.0 acp
+out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.10.2
+out                                                                 acp
+out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.2
+out                                                                 acp
+out minion-code         Minion Code          uvx                    uvx minion-code@0.1.45 acp
+out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.71 acp
+out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
+out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.2
+out                                                                 --acp
+out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.31.0
+out                                                                 --acp
+out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.12
+out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
+out cursor              Cursor               own CLI · found        agent acp
+out devin               Devin                own CLI · not on PATH  devin acp
+out fx                  fx                   settings               fx
+out goose               goose                own CLI · not on PATH  goose acp
+out junie               Junie                own CLI · not on PATH  junie --acp true
+out kiro                Kiro                 own CLI · not on PATH  kiro-cli acp --agent-engine=v3
+out openclaw            OpenClaw             own CLI · not on PATH  openclaw acp
+out opencode            OpenCode             own CLI · not on PATH  opencode acp
+out poolside            Poolside             own CLI · not on PATH  pool acp
+out zeroclaw            ZeroClaw             own CLI · not on PATH  zeroclaw acp
+out zed                 from settings        settings               zed  --acp      --x
+out                                                                 next longlonglonglonglonglonglonglon
+out                                                                 glonglonglonglonglonglonglonglonglon
+out                                                                 glonglonglonglonglonglonglonglonglon
+out                                                                 glonglonglonglong
+out wide漢字            from settings        settings               漢字漢字漢字漢字漢字漢字漢字漢字漢字
+out                                                                 漢字漢字漢字漢字漢字漢字漢字漢字漢字
+out                                                                 漢字漢字 😀 👨‍👩‍👧 x
+out �                   from settings        settings               half �
+out [1mbold                from settings        settings               ' '  'tail '
+out blank               from settings        settings
+out 
+case 45 0
+upgrade
+case 46 1
+err chord: /root/config/chord/settings.json: unknown key "nope", ignored
+err 
+start "zed" "/root/work" "x --acp" 
+resume "s-old" null [] "chord zed --agent-command 'x --acp' --resume s-old" ["~/config/chord/settings.json: unknown key \"nope\", ignored"]
+case 47 1
+err chord: /root/config/chord/settings.json: unknown key "nope", ignored
+err 
+start "fx" "/root/work" ["fx","acp"] 
+resume "it's a 'b' $HOME" "/root/state/chord/records/quoted.jsonl" [] "chord fx --resume 'it'\\''s a '\\''b'\\'' $HOME'" ["~/config/chord/settings.json: unknown key \"nope\", ignored"]
+case 48 1
+err chord: /root/work/.chord/settings.json: "agents.goose.command": expected a string, got an empty list · goose will not start
+err chord: /root/work/.chord/settings.json: "offeredAgents" is read only from ~/config/chord/settings.json, ignored
+err chord: devin runs "devin", which is not on PATH; install it from https://docs.devin.ai/cli
+err 
+case 49 1
+err chord: /root/work/.chord/settings.json: "agents.fx.command": expected a string, got an empty list · fx will not start
+err chord: /root/work/.chord/settings.json: "offeredAgents" is read only from ~/config/chord/settings.json, ignored
+err chord: fx not started: agents.fx.command in .chord/settings.json: expected a string, got an empty list
+err 
+case 50 2
+out <chord help>
+out 
+err 
+err   error: Option "--agent-command" needs an agent name to go with it: chord <name> --agent-command "..."
+err 
+err 
+case 51 2
+err chord: /root/config/chord/settings.json: unknown key "nope", ignored
+err chord: /root/work/.chord/settings.json: "agent": invalid input: expected string, received number, ignored
+err chord: /root/work/.chord/settings.json: unknown key "nope", ignored
+err chord: /root/work/.chord/settings.json: "theme" is read only from ~/config/chord/settings.json, ignored
+err 
+out <chord help>
+out 
+err 
+err   error: Session s2 belongs to another agent (goose).
+err 
+err 
+case 52 0
+out <version>
+out 
+case 53 1
+err chord: /root/config/chord/settings.json: "agents.fx.command": expected a string, got a number · fx will not start
+err chord: fx not started: agents.fx.command in ~/config/chord/settings.json: expected a string, got a number
+err 
+case 54 0
+out chord <version>
+out 
+case 55 1
+err chord: /root/config/chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named refused, left out
+err 
+page "claude" "~" ["refused"] "claude\u001b[2m · Claude Agent\u001b[22m"
+start "claude" "/root" "c" 
+resume null null [] "chord claude --resume='-it'\\''s'" ["config/chord/settings.json: \"agents.refused.command\": expected a string, got a number · refused will not start","config/chord/settings.json: \"offeredAgents\": no agent named refused, left out"]
+case 56 1
+err chord: /root/config/chord/settings.json: unknown key "nope", ignored
+err 
+start "fx" "/root/work" ["fx","acp"] 
+resume "empty" null [["m","set by --model"],["p","set by --permission-mode"]] "chord fx --resume empty" ["~/config/chord/settings.json: unknown key \"nope\", ignored"]
+case 57 0
+serve "fx"
+place "/root/work" "x --acp"  [] "" null
+said chord: /root/else/.chord/settings.json: unknown key "nope", ignored
+said chord: /root/else/.chord/settings.json: "theme" is read only from ~/config/chord/settings.json, ignored
+place "/root/else" "x --acp"  [["there","set in .chord/settings.json"],["plan","set in .chord/settings.json"]] "" null
+said chord: /root/refusing/.chord/settings.json: "agents.fx.command": expected a string, got a number · fx will not start
+place "/root/refusing" "x --acp"  [] "" null
+place "/root/mending" "x --acp"  [] "" null
+place "/root/nowhere" "x --acp"  [] "" null
+place "/root/else" "x --acp"  [["there","set in .chord/settings.json"],["plan","set in .chord/settings.json"]] "" null
+place "/root/work" "x --acp"  [] "" null
+case 58 2
+err chord: Could not find an option or flag "-V".
+err 
+case 59 1
+err chord: /root/config/chord/settings.json: "agents.refused.command": expected a string, got a number · refused will not start
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named none, left out
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named gone
+err , left out
+err chord: /root/config/chord/settings.json: "offeredAgents": no agent named refused, left out
+err 
+page "codex" "~" ["none","gone\n","refused"] "zed" "codex\u001b[2m · Codex\u001b[22m" "fx" "goose\u001b[2m · not on PATH\u001b[22m" "\ud800"
+start "codex" "/root" ["my agent","","it's","a\"b","c:=","c:x","$HOME","it's!","back\\slash","~/x","é漢字","\u001b[31mred"] 
+resume null null [] "chord codex --resume='-it'\\''s'" ["config/chord/settings.json: \"agents.refused.command\": expected a string, got a number · refused will not start","config/chord/settings.json: \"offeredAgents\": no agent named none, left out","config/chord/settings.json: \"offeredAgents\": no agent named gone\n, left out","config/chord/settings.json: \"offeredAgents\": no agent named refused, left out"]
+case 60 2
+err chord: Could not find an option named "--JSON".
+err 

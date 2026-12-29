@@ -1,0 +1,27 @@
+namespace chord.ui
+
+test "commands: a request over a pasted effort keeps Enter and the next Enter submits only the change" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        let h = opening(cols, rows)
+        h.reads("/fast ignored\r")
+        h.reads("/fast  ignored\r")
+        assert h.draft().is_empty() && h.w.history.prompts == ["/fast ignored"]
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","configOptions":[{"type":"select","id":"level","name":"Effort","category":"thought_level","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}}"#])
+        h.reads("go\r")
+        assert h.prompts() == ["go"]
+        h.pastes("/effort\u{a0} high")
+        h.asks(7, "Run")
+        h.pass(900)
+        h.reads("\r")
+        assert h.sent.len() == 1 && h.answers() == "7 \"y\""
+        assert h.draft() == "/effort\u{a0} high"
+        h.reads("\r")
+        assert h.sent.len() == 1 && h.sent[0].contains("\"configId\":\"level\",\"value\":\"high\"")
+        assert h.draft().is_empty() && h.shows("Setting Effort to High…")
+        h.agent([r#"{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"busy","data":{"details":"private reason"}}}"#])
+        assert h.shows("Could not set Effort to High: busy") && !h.shows("Setting Effort to High…")
+        assert h.screen().split("/effort high").len() == 2 && !h.shows("private reason")
+        h.reads(UP)
+        assert h.draft() == "/effort high" && h.w.history.prompts == ["/fast ignored", "go", "/effort high"]
+    }
+}

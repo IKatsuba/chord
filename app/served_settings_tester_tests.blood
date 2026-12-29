@@ -1,0 +1,60 @@
+namespace chord.app
+
+// The reads for the two proposals can finish in either order. The server sees
+// only its own file numbers and a client reply, never a choice of session.
+priv fn Rig.propose_in(mut r: Rig, ask: u64, launch: u64) -> u64 {
+    let path = if launch == 1 { "theme" } else { "editorMode" }
+    let value = if launch == 1 { "\"light\"" } else { "\"vim\"" }
+    let _ = r.crew_calls(ask, launch, .Settings { action: .Set { value: .Some(value.clone()) }, path: [path.clone()] })
+    let ids: Vec<u64> = [id for each in std.mem.take(mut r.s.to_records) if each is .LookAtSettings { id, .. }]
+    assert ids.len() == 1
+    ids[0]
+}
+
+priv fn Rig.dark_file(mut r: Rig, id: u64) {
+    r.s.take([.SawSettings { id, sources: [chord.settings.Source { file: "settings.json", user: true, found: .Text { text: "{\"theme\":\"dark\"}" } }] }], NOW)
+}
+
+priv fn Rig.allowed_in(mut r: Rig, id: u64) -> Vec<str> {
+    let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"yes\"}}}")
+    [path[0].clone() for each in std.mem.take(mut r.s.to_records) if each is .Save { path, .. }]
+}
+
+test "served: a late yes cannot allow the other session's next change, whichever file was read first" {
+    for first in [1u64, 2] { for end in ["error", "withdraw", "cancel"] {
+        let r = crew()
+        r.s.settings_file = .Some("settings.json")
+        let sessions = ["s", "s~2"]
+        let keys = ["theme", "editorMode"]
+        for n in 1..=2u64 {
+            assert r.crew_opens(n, "s") == n
+            let _ = r.calls(10 + n, "session/prompt", "{\"sessionId\":\"${sessions[n - 1]}\",\"prompt\":[{\"type\":\"text\",\"text\":\"hold\"}]}")
+        }
+        let x = r.propose_in(1, 1)
+        let y = r.propose_in(2, 2)
+        assert x != y
+        let looks = [x, y]
+        let second = 3 - first
+        r.dark_file(looks[first - 1])
+        let first_ask = r.heard()
+        assert first_ask.contains("Settings(${keys[first - 1]})")
+        r.dark_file(looks[second - 1])
+        assert !r.heard().contains("session/request_permission")
+        assert r.s.to_server.any({ one => one is .Served { ask, value: .Refused { why } } && ask == second && why.contains("Another settings change") })
+        match end {
+            "withdraw" => r.s.take([.Withdrawn { ask: first }], NOW),
+            "cancel" => { let _ = r.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"${sessions[first - 1]}\"}}") },
+            _ => { let _ = r.says(r#"{"jsonrpc":"2.0","id":0,"error":{"code":-1,"message":"no"}}"#) },
+        }
+        let _ = r.heard()
+        assert !r.s.to_records.any({ each => each is .Save { .. } })
+        let again = r.propose_in(3, second)
+        r.dark_file(again)
+        let next = r.heard()
+        assert next.contains("Settings(${keys[second - 1]})")
+        assert next.contains("\"sessionId\":\"${sessions[second - 1]}\"")
+        assert r.allowed_in(0).is_empty()
+        assert r.allowed_in(1) == [keys[second - 1].clone()]
+        assert r.allowed_in(1).is_empty()
+    } }
+}

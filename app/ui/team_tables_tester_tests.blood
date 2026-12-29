@@ -1,0 +1,40 @@
+namespace chord.ui
+
+test "team tables: even a one cell column carries a whole grapheme at a time" {
+    let parts: Vec<str> = ["界", "👩‍💻", "e\u{301}", "語", "👨‍👧"]
+    assert cell_lines([RowCell { text: std.text.join(parts, "") }], [1]) == parts
+}
+
+test "team tables: a change behind a wide model keeps the mode and its old value separate at every width" {
+    let before = chord.teams.Team {
+        description: "Docs"
+        lead: chord.teams.Lead { agent: "codex", mode: .Some("plan") }
+        members: [chord.teams.Member { name: "reader", agent: "claude", role: "Read", mode: .Some("bypassPermissions"), instructions: "Read" }]
+        body: "Docs"
+    }
+    let now = before.clone()
+    now.lead.mode = .Some("full-access")
+    for model in ["語界", "e\u{301}👩‍💻", "👨‍👧 語"] {
+        now.lead.model = .Some(model.clone())
+        now.members[0].model = .Some(model.clone())
+        let rows = team_agent_rows(now, .Some(before.clone()))
+        for width in 0..121u64 {
+            for opened in [false, true] {
+                let modes: Vec<str> = []
+                let old = ""
+                for line in team_table(rows, width, true, opened) {
+                    if !line.mode.is_empty() {
+                        assert !line.is_role && line.row == modes.len()
+                        modes.push(line.text[line.mode.from..line.mode.to].clone())
+                    }
+                    if !line.old_mode.is_empty() {
+                        assert line.row == 0 && !line.is_role
+                        old.push(line.text[line.old_mode.from..line.old_mode.to])
+                    }
+                }
+                assert modes == ["full-access", "bypassPermissions"]
+                assert old.replace(" ", "") == "wasplan"
+            }
+        }
+    }
+}

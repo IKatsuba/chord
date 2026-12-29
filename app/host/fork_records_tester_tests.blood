@@ -1,0 +1,35 @@
+namespace chord.host
+
+test "recalling main, a fork and its fork together appends only to the last record" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-forks-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let r = Recorder { folder: root.clone() }
+        let originals: Vec<str> = []
+        for (id, name, from) in [(1u64, "main", ""), (2, "fork", "main"), (3, "deep", "fork")] {
+            let text = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s$id\",\"agent\":\"fake\",\"cwd\":\"/w\",\"at\":1,\"name\":\"$name\"}\n"
+            if id > 1 { text.push("{\"type\":\"forked\",\"turnId\":\"f$id\",\"from\":\"$from\",\"at\":946716660000}\n") }
+            text.push("{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"prompt\":\"$name\",\"at\":2,\"images\":0}\n")
+            std.sys.write_text("$root/$id.jsonl", text)?
+            originals.push(move text)
+            r.obey(.Recall { session: id, path: "$root/$id.jsonl" })
+        }
+        let seen: Vec<u64> = []
+        while !r.recalls.is_empty() {
+            if r.recall() is .Some(end) {
+                let .Recalled { session, past } = end else { return assert false }
+                seen.push(session)
+                assert !past.is_partial && past.actions.len() == (if session == 1 { 2 } else { 3 })
+                if session == 3 { assert past.actions[0] is .Forked { from, clock, .. } && from == "fork" && clock.len() == 5 }
+            }
+        }
+        assert seen.len() == 3
+        let more = "{\"type\":\"opened\",\"at\":3}\n"
+        r.obey(.Append { session: 3, text: more.clone() })
+        assert (try r.write()).is_ok()
+        originals[2].push(more)
+        for id in 1..=3 { assert std.sys.Fs.read_text("$root/$id.jsonl")? == originals[id - 1] }
+        assert std.sys.Fs.list(root)?.len() == 3
+    }
+}

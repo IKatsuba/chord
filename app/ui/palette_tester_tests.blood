@@ -1,0 +1,47 @@
+namespace chord.ui
+
+test "palette: search by a moved sequence opens the editor with the draft and an image goes to its caret" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = opening(cols, rows)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        h.takes_file(r#"{"context":"Chat","bindings":{"ctrl+g":null,"ctrl+v":null,"ctrl+x e":"chat:externalEditor","ctrl+x v":"chat:imagePaste"}}"#)
+        h.reads("one\u{7}\u{16}")
+        assert h.w.asked_editor().is_none() && h.pasted.is_empty()
+        h.reads(CTRL_P)
+        h.reads("ctrl+x e")
+        assert h.shows("Edit the prompt in $$EDITOR") && !h.shows("Paste an image")
+        h.reads("\r")
+        assert h.w.asked_editor() == .Some("one")
+        h.w.edited(.Some("one two"), "", h.now())
+        h.reads("\u{1b}[D\u{1b}[D\u{1b}[D")
+        h.reads(CTRL_P)
+        h.reads("image")
+        assert h.shows("Paste an image") && h.shows("ctrl+x v")
+        h.reads("\r")
+        assert h.pasted.len() == 1
+        let _ = h.hears([.Pasted { proc: h.pasted[0], clip: .Image { kind: "image/png", data: "QQ==" } }])
+        assert h.draft() == "one [Image #1] two" && h.w.draft.caret() == 15
+    }
+}
+
+test "palette: removing both keys keeps vim and theme available without giving up the draft" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(cols, rows)
+        h.takes_file(r#"{"context":"Chat","bindings":{"ctrl+g":null,"ctrl+v":null}}"#)
+        h.reads("draft")
+        for query in ["edit", "image"] {
+            h.reads(CTRL_P)
+            h.reads(query)
+            assert !h.shows("Edit the prompt in $$EDITOR") && !h.shows("Paste an image")
+            h.reads(ESC)
+        }
+        h.reads("\u{10}/theme\r")
+        assert h.w.has_themes() && h.draft() == "draft"
+        h.reads("3")
+        assert !h.w.has_themes() && h.w.theme == "light"
+        h.reads("\u{10}/vim\r")
+        assert h.shows("-- INSERT --") && h.draft() == "draft"
+        h.reads(ESC)
+        assert h.shows("-- NORMAL --") && h.prompts().is_empty()
+    }
+}

@@ -1,0 +1,183 @@
+/// `/resume` in the window beside what else goes on there. Its screens are in `app/ui/screens/resume`.
+namespace chord.ui
+
+priv const CTRL_A: str = "\u{1}"
+
+priv fn once(session: str, cwd: str, used: u64, prompt: str) -> chord.record.Earlier {
+    chord.record.Earlier { path: "/r/$session.jsonl", session: session.clone(), agent: "fake", cwd: cwd.clone(), used: used.to_f64(), prompt: prompt.clone() }
+}
+
+/// Two of this folder, one of another used last of all, the open one, and one of another agent.
+fn found() -> Vec<chord.record.Earlier> {
+    let all: Vec<chord.record.Earlier> = [once("b", WORK, 3_000, "the second"), once("a", WORK, 2_000, "the first"), once("c", "/tmp/else", 4_000, "elsewhere"), once("s", WORK, 5_000, "the open one")]
+    all.push(chord.record.Earlier { agent: "codex", ..once("d", WORK, 6_000, "not the agent's") })
+    all
+}
+
+/// The number it was asked for by, 0 where nothing is asked; each once.
+fn Hand.looked(mut h: Hand) -> u64 {
+    let id: u64 = 0
+    for each in std.mem.replace(mut h.w.app.records, []) { if each is .Look { id: n } { id = n } }
+    id
+}
+
+/// The id of the session that is being opened again, "" where it is a new one.
+priv fn Hand.reopens(h: Hand) -> str { if h.w.app.sessions[0].spec.resume is .Some(each) { each.id.clone() } else { "" } }
+
+priv fn listing_earlier(keys: str = "") -> Hand {
+    let h = hand(80, 24)
+    if !keys.is_empty() { h.takes_file(keys) }
+    h.reads("/resume\r")
+    let _ = h.hears([.Sessions { id: h.looked(), found: found() }])
+    h
+}
+
+test "resume: the list has the agent's sessions of this folder but the open one, and the draft stands under it" {
+    let h = hand(80, 24)
+    h.reads("/resume\r")
+    let id = h.looked()
+    // Till they are there the window goes on.
+    assert id > 0 && !h.shows("Resume a session") && h.w.history.prompts == ["/resume"]
+    h.reads("a draft")
+    let _ = h.hears([.Sessions { id, found: found() }])
+    assert h.shows("the second") && h.shows("the first") && !h.shows("elsewhere") && !h.shows("the open one") && !h.shows("not the agent's")
+    h.reads("xyz")
+    assert h.draft() == "a draft"
+    h.reads("$CTRL_A")
+    assert h.shows("elsewhere") && !h.shows("the open one")
+    h.reads(ESC)
+    assert !h.shows("Resume a session") && h.draft() == "a draft" && h.stopped.is_empty()
+}
+
+test "resume: a key read together with the one that turns the list is the new list's" {
+    // Of this folder's the first is `b`; of all it is `c`, which cannot be opened here.
+    let h = listing_earlier()
+    h.reads("$CTRL_A\r")
+    assert h.shows("That session is in /tmp/else. Quit and open it there with:") && h.shows("chord fake --resume c") && h.stopped.is_empty()
+    let two = listing_earlier()
+    two.reads("$CTRL_A${CTRL_A}\u{1b}[B\r")
+    assert two.reopens() == "a"
+    let three = listing_earlier()
+    three.reads("${CTRL_A}3")
+    assert three.reopens() == "a"
+}
+
+test "resume: what was asked for before is not listed, nor by one that has gone" {
+    let h = hand(80, 24)
+    h.reads("/resume\r")
+    let first = h.looked()
+    h.reads("/resume\r")
+    let second = h.looked()
+    assert second != first
+    let _ = h.hears([.Sessions { id: first, found: found() }])
+    assert !h.shows("Resume a session")
+    let _ = h.hears([.NoSessions { id: first, why: "no" }])
+    assert !h.shows("Could not read")
+    let _ = h.hears([.Sessions { id: second, found: found() }])
+    assert h.shows("Resume a session")
+    h.reads("\r")
+    assert !h.shows("Resume a session") && h.reopens() == "b"
+    let _ = h.hears([.Sessions { id: second, found: found() }])
+    assert !h.shows("Resume a session")
+}
+
+test "resume: a turn keeps it from opening, whenever that begins" {
+    let running = busy_with("")
+    running.reads("/resume\r")
+    assert running.shows("A turn is running.") && running.looked() == 0
+    let asked = hand(80, 24)
+    asked.asks(7, "Run", YES_NO)
+    asked.reads("/resume\r")
+    assert asked.shows("A turn is running.") && asked.looked() == 0
+    // While they are read.
+    let h = hand(80, 24)
+    h.reads("/resume\r")
+    let id = h.looked()
+    h.reads("go\r")
+    let _ = h.hears([.Sessions { id, found: found() }])
+    assert h.shows("A turn is running.") && !h.shows("the first")
+    // While the list is there: only the choice is refused.
+    let late = hand(80, 24)
+    late.reads("one\r")
+    late.reads("two\r")
+    late.ends(2)
+    let _ = late.prompts()
+    late.reads("/resume\r")
+    let _ = late.hears([.Sessions { id: late.looked(), found: found() }])
+    late.pass(1_100)
+    assert late.w.app.sessions[0].transcript.turn is .Running { .. }
+    late.reads("\r")
+    assert late.stopped.is_empty() && late.started == 1 && !late.shows("Resume a session")
+}
+
+test "resume: a request takes the place of the list, which is there again after the answer" {
+    let h = listing_earlier()
+    h.reads("\u{1b}[B")
+    h.asks(7, "Run", YES_NO)
+    // Between turns it waits for its key.
+    assert h.shows("Resume a session") && h.shows("ctrl+x a to answer")
+    h.reads("\u{18}a")
+    assert h.shows("Do you want to proceed?") && !h.shows("Resume a session")
+    h.pass(1_000)
+    h.reads("1")
+    assert h.answers() == "7 \"y\""
+    assert h.shows("Resume a session")
+    // The same is lit.
+    h.reads("\r")
+    assert h.reopens() == "a"
+}
+
+test "resume: the new session has nothing of the old one, whose agent is not heard of again" {
+    let h = hand(80, 24)
+    h.reads("one\r")
+    h.replies("OLD WORDS")
+    h.ends(2)
+    h.pass(1_100)
+    h.reads("/resume\ra draft")
+    let _ = h.hears([.Sessions { id: h.looked(), found: found() }])
+    h.reads("\r")
+    // Its record is read before its agent is started.
+    let _ = h.hears([.Recalled { session: 2, past: chord.record.Reading.done(chord.record.Reading.new()) }])
+    h.sends()
+    assert h.reopens() == "b" && h.started == 2 && !h.shows("OLD WORDS") && h.shows("Starting fake") && h.draft() == "a draft"
+    h.replies("LATE WORDS")
+    assert !h.shows("LATE WORDS")
+    h.pass(1_100)
+    assert h.stopped == [1]
+    let _ = h.hears([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+    assert h.w.app.sessions.len() == 1 && !h.shows("exited") && !h.has_quit
+}
+
+test "resume: that the agent of the one before does not end is not said, that the new one's does not is" {
+    let h = listing_earlier()
+    h.reads("\r")
+    let _ = h.hears([.Recalled { session: 2, past: chord.record.Reading.done(chord.record.Reading.new()) }])
+    h.sends()
+    h.pass(6_000)
+    assert h.started == 2 && h.stopped == [1] && h.w.app.sessions.len() == 2
+    let _ = h.hears([.Stuck { proc: 1, why: "it lives", words: chord.host.Words {} }])
+    assert !h.shows("did not end") && h.w.app.sessions.len() == 1
+    let _ = h.hears([.Stuck { proc: 2, why: "it lives", words: chord.host.Words {} }])
+    assert h.shows("The agent did not end: it lives")
+}
+
+test "resume: a file moves the key that turns the list, and without one nothing names it" {
+    let h = listing_earlier("{\"context\":\"Select\",\"bindings\":{\"ctrl+a\":null,\"t\":\"select:toggleScope\"}}")
+    assert h.shows("T for all directories")
+    h.reads(CTRL_A)
+    assert !h.shows("elsewhere")
+    h.reads("t")
+    assert h.shows("elsewhere") && h.shows("T for this directory")
+    let none = listing_earlier("{\"context\":\"Select\",\"bindings\":{\"ctrl+a\":null}}")
+    none.reads("$CTRL_A?")
+    assert !none.shows("all directories")
+}
+
+test "resume: what it says in a turn parts the reply under way, as in the Dart app" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("before")
+    h.reads("/resume\r")
+    h.replies("behind")
+    assert h.shows("⏺ before") && h.shows("⏺ behind") && !h.shows("beforebehind")
+}

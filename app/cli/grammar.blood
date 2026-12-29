@@ -1,0 +1,281 @@
+// The reading and the usage follow Dart's `args` 2.7.0: https://pub.dev/packages/args/versions/2.7.0
+//
+// Copyright 2013, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+/// chord's options and how a command line is read by them: the port of Dart's `args` 2.7.0, whose
+/// rules and words a person meets when something is wrong.
+namespace chord.cli
+
+/// One option. Without `value` it is a flag; with it, that names its value in the help.
+pub struct Opt { pub name: str, pub abbr: str = "", pub value: str = "", pub help: str, pub otherwise: str = "" }
+
+pub fn Opt.is_flag(o: Opt) -> bool { o.value.is_empty() }
+
+priv fn help_flag() -> Opt { Opt { name: "help", abbr: "h", help: "Show this help." } }
+
+/// What `chord` and `chord acp` both take of how an agent starts.
+priv fn start_options() -> Vec<Opt> {
+    [
+        Opt { name: "agent-command", value: "command", help: "Start this ACP agent command instead of chord's own; [agent] must name it." },
+        Opt { name: "model", abbr: "m", value: "model", help: "Start each of [agent]'s sessions on this model, by its id for it." },
+        Opt { name: "effort", value: "effort", help: "Start each of [agent]'s sessions on this effort, by its id for it." },
+        Opt { name: "permission-mode", value: "mode", help: "Start each of [agent]'s sessions in this mode, by its id for it." },
+        Opt { name: "no-mcp-servers", help: "Start each of [agent]'s sessions with no MCP servers, chord's own included." },
+    ]
+}
+
+/// `chord`'s own options, in the order the help lists them.
+pub fn chord_options() -> Vec<Opt> {
+    let out = [
+        help_flag(),
+        Opt { name: "version", abbr: "V", help: "Show the version number for this program." },
+        Opt { name: "cwd", abbr: "C", value: "dir", help: "Directory the session works in." },
+    ]
+    out.append_move(start_options())
+    out.append_move([
+        Opt { name: "continue", abbr: "c", help: "Open the agent's latest session in this directory again." },
+        Opt { name: "resume", abbr: "r", help: "Open a session by the id chord prints on quit; with no id, pick one." },
+        Opt { name: "print", abbr: "p", value: "prompt", help: "Send this prompt, print the reply and exit; piped input joins it." },
+        Opt { name: "dangerously-skip-permissions", help: "Allow every permission the agent asks for. Only with -p." },
+        Opt { name: "output-format", value: "format", help: "How -p prints: the reply as it streams, or one JSON object at the end." },
+    ])
+    out
+}
+
+/// `chord agents`' options.
+pub fn agents_options() -> Vec<Opt> {
+    [
+        help_flag(),
+        Opt { name: "cwd", abbr: "C", value: "dir", help: "Directory whose settings to read." },
+        Opt { name: "json", help: "Print one JSON object instead: the preferred agent, each agent with how it starts and whether it is offered and startable, and the settings problems." },
+    ]
+}
+
+/// `chord acp`'s options.
+pub fn acp_options() -> Vec<Opt> {
+    let out = [help_flag()]
+    out.append_move(start_options())
+    out
+}
+
+/// `chord upgrade`'s options.
+pub fn upgrade_options() -> Vec<Opt> {
+    [
+        help_flag(),
+        Opt { name: "list-versions", abbr: "l", help: "Show available versions." },
+        Opt { name: "version", value: "version", help: "The version to upgrade to.", otherwise: "latest" },
+        Opt { name: "force", abbr: "f", help: "Replace current installation even if not out-of-date." },
+        Opt { name: "verbose", abbr: "v", help: "Log verbose output." },
+    ]
+}
+
+/// The option of a long name.
+pub fn named(options: [Opt], name: str) -> Option<Opt> {
+    for o in options { if o.name == name { return .Some(o.clone()) } }
+    .None
+}
+
+/// The option of a short name.
+pub fn short(options: [Opt], letter: str) -> Option<Opt> {
+    for o in options { if o.abbr == letter && !letter.is_empty() { return .Some(o.clone()) } }
+    .None
+}
+
+/// The options in columns, as `args` prints its usage.
+pub fn usage(options: [Opt]) -> str {
+    let wide: u64 = 0
+    for o in options { wide = std.num.max(wide, long_form(o).len()) }
+    let out = ""
+    for o in options {
+        if !out.is_empty() { out.push("\n") }
+        let long = long_form(o)
+        out.push(if o.abbr.is_empty() { "    " } else { "-${o.abbr}, " })
+        out.push("$long${" ".repeat(wide + 4 - long.len())}${o.help}")
+        if !o.otherwise.is_empty() { out.push("\n${" ".repeat(wide + 8)}(defaults to \"${o.otherwise}\")") }
+    }
+    out
+}
+
+priv fn long_form(o: Opt) -> str { if o.is_flag() { "--${o.name}" } else { "--${o.name}=<${o.value}>" } }
+
+/// The options one command was given.
+pub struct Given { flags: Map<str, bool> = Map.new(), values: Map<str, str> = Map.new() }
+
+pub fn Given.has(g: Given, name: str) -> bool { g.flags.contains(name) || g.values.contains(name) }
+
+pub fn Given.value(g: Given, name: str) -> Option<str> { g.values.get_cloned(name) }
+
+/// A command line that was read: `inner` is what `agents` was given, when it was called.
+pub struct Read { pub outer: Given = Given {}, pub inner: Option<Given> = .None, pub rest: Vec<str> = [] }
+
+/// Why a command line cannot be read, in `args`' words, and the option it names. `inner` when it
+/// was found among the words after `agents`.
+pub struct Wrong { pub message: str, pub name: str, pub inner: bool = false }
+
+/// The reading under way. An option the command does not know is looked for in `chord`'s own.
+priv struct Reader { words: Vec<str>, at: u64 = 0, outer: Given = Given {}, inner: Given = Given {}, in_command: bool = false }
+
+/// Reads a command line. `command` holds the options of `agents`, the one command there is; none
+/// where commands have no meaning.
+pub fn read(options: [Opt], command: Option<Vec<Opt>>, words: Vec<str>) -> Read fails { Wrong } {
+    let r = Reader { words: words.clone() }
+    let rest: Vec<str> = []
+    let inner: Vec<Opt> = []
+    let has_command = command.is_some()
+    if command is .Some(own) { inner = own.clone() }
+    while r.at < r.words.len() {
+        let word = r.words[r.at].clone()
+        if word == "--" {
+            r.at += 1
+            break
+        }
+        if has_command && !r.in_command && word == "agents" {
+            if !rest.is_empty() { fail Wrong { message: "Cannot specify arguments before a command.", name: "agents" } }
+            r.in_command = true
+            r.at += 1
+            continue
+        }
+        let taken = try r.take(options, inner, word)
+        match move taken {
+            .Ok(was_option) => if !was_option {
+                rest.push(move word)
+                r.at += 1
+            },
+            .Err(wrong) => fail Wrong { message: wrong.message.clone(), name: wrong.name.clone(), inner: r.in_command },
+        }
+    }
+    while r.at < r.words.len() {
+        rest.push(r.words[r.at].clone())
+        r.at += 1
+    }
+    let Reader { outer, inner: given, in_command, .. } = move r
+    Read { outer: move outer, inner: if in_command { .Some(move given) } else { .None }, rest: move rest }
+}
+
+priv fn is_letter(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+/// Reads the word as an option, with the value it takes from the next one; false when it is none.
+priv fn Reader.take(mut r: Reader, outer: [Opt], inner: [Opt], word: str) -> bool fails { Wrong } {
+    if word.len() < 2 || word.byte(0) != '-' { return false }
+    if word.byte(1) != '-' {
+        let end: u64 = 1
+        while end < word.len() && is_letter(word.byte(end)) { end += 1 }
+        if end == 1 { return false }
+        let tail = word[end..]
+        if tail.contains("\n") || tail.contains("\r") { return false }
+        r.take_short(outer, inner, word, end)?
+        return true
+    }
+    let given = word[2..].clone()
+    let (name, value) = halves(given)
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(is_letter(c) || c == '-' || c == '_') { return false }
+    }
+    if value is .Some(v) { if v.contains("\n") || v.contains("\r") { return false } }
+    r.take_long(outer, inner, name, value)?
+    true
+}
+
+/// A word before and after its first `=`.
+priv fn halves(word: str) -> (str, Option<str>) {
+    let at: u64 = 0
+    while at < word.len() && word.byte(at) != '=' { at += 1 }
+    if at == word.len() { (word.clone(), .None) } else { (word[..at].clone(), .Some(word[at + 1..].clone())) }
+}
+
+/// The option, and whether it is the command's own rather than `chord`'s.
+priv fn Reader.find(r: Reader, outer: [Opt], inner: [Opt], name: str, is_long: bool) -> Option<(Opt, bool)> {
+    if r.in_command {
+        let own = if is_long { named(inner, name) } else { short(inner, name) }
+        if own is .Some(o) { return .Some((o, true)) }
+    }
+    let above = if is_long { named(outer, name) } else { short(outer, name) }
+    if above is .Some(o) { .Some((o, false)) } else { .None }
+}
+
+priv fn Reader.set(mut r: Reader, own: bool, name: str, move value: str, is_flag: bool) {
+    if is_flag {
+        if own { r.inner.flags.insert(name.clone(), true) } else { r.outer.flags.insert(name.clone(), true) }
+    } else if own { r.inner.values.insert(name.clone(), move value) } else { r.outer.values.insert(name.clone(), move value) }
+}
+
+/// The word after the option at `at` as its value.
+priv fn Reader.next_value(mut r: Reader, o: Opt, own: bool, typed: str) fails { Wrong } {
+    r.at += 1
+    if r.at == r.words.len() { fail Wrong { message: "Missing argument for \"$typed\".", name: typed.clone() } }
+    let value = r.words[r.at].clone()
+    r.set(own, o.name, move value, false)
+    r.at += 1
+}
+
+/// `-x`, `-xyz` or `-xvalue`; the letters and digits end at `end`.
+priv fn Reader.take_short(mut r: Reader, outer: [Opt], inner: [Opt], word: str, end: u64) fails { Wrong } {
+    let c = word[1..2].clone()
+    let .Some((first, own)) = r.find(outer, inner, c, false) else {
+        fail Wrong { message: if word.len() == 2 { "Could not find an option or flag \"-$c\"." } else { "Could not find an option with short name \"-$c\"." }, name: "-$c" }
+    }
+    if !first.is_flag() {
+        if word.len() == 2 { r.next_value(first, own, word)? } else {
+            r.set(own, first.name, word[2..].clone(), false)
+            r.at += 1
+        }
+        return
+    }
+    if end < word.len() { fail Wrong { message: "Option \"-$c\" is a flag and cannot handle value \"${word[2..]}\".", name: "-$c" } }
+    for i in 1..end {
+        let letter = word[i..i + 1].clone()
+        let .Some((o, mine)) = r.find(outer, inner, letter, false) else {
+            fail Wrong { message: "Could not find an option with short name \"-$letter\".", name: "-$letter" }
+        }
+        if !o.is_flag() { fail Wrong { message: "Option \"-$letter\" must be a flag to be in a collapsed \"-\".", name: "-$letter" } }
+        r.set(mine, o.name, "", true)
+    }
+    r.at += 1
+}
+
+/// `--name`, `--name=value` or `--name value`.
+priv fn Reader.take_long(mut r: Reader, outer: [Opt], inner: [Opt], name: str, value: Option<str>) fails { Wrong } {
+    let typed = "--$name"
+    let .Some((o, own)) = r.find(outer, inner, name, true) else {
+        if name.starts_with("no-") {
+            if r.find(outer, inner, name[3..], true) is .Some((negated, _)) {
+                fail Wrong { message: if negated.is_flag() { "Cannot negate option \"$typed\"." } else { "Cannot negate non-flag option \"$typed\"." }, name: move typed }
+            }
+        }
+        fail Wrong { message: "Could not find an option named \"$typed\".", name: move typed }
+    }
+    if o.is_flag() {
+        if value.is_some() { fail Wrong { message: "Flag option \"$typed\" should not be given a value.", name: move typed } }
+        r.set(own, o.name, "", true)
+        r.at += 1
+    } else if value is .Some(v) {
+        r.set(own, o.name, v.clone(), false)
+        r.at += 1
+    } else { r.next_value(o, own, typed)? }
+}

@@ -1,0 +1,1058 @@
+/// `chord acp`: chord as an ACP agent, each session of its client's with a process of the one agent behind it. `Server` is all of it but the
+/// threads: the client's lines and what the agents did come in, and what is for the client, for stderr and for the agents goes out, in order.
+///
+/// A yes to an agent comes from the client alone: the option it chose of those of this very request. Requests to the client are numbered
+/// through and no number comes again, so that a late answer finds nothing.
+namespace chord.app
+
+/// Somebody has to look how a session starts in this folder, and say it to `Server.placed`.
+pub struct Look { pub ask: u64, pub cwd: str }
+
+pub struct Server {
+    /// What every agent gets.
+    env: chord.host.Environment
+    /// For the thread of the agents, the one that looks for files and that of the records, of all sessions in order. Whoever sends them leaves all empty.
+    pub to_agents: Vec<chord.host.ToIo> = []
+    pub to_finder: Vec<chord.host.ToFinder> = []
+    pub to_records: Vec<chord.host.ToRecords> = []
+    /// For the thread of chord's own server. It goes there ahead of the program that it lets call.
+    pub to_server: Vec<chord.host.ToServer> = []
+    /// Where that server listens, if it does; each session lets its own agents in there.
+    pub callers: chord.host.Callers = chord.host.Callers.shut()
+    /// What the ids of all their agents are made of, and the person's settings file.
+    pub seed: u64 = 0
+    pub settings_file: Option<str> = .None
+    /// The agent's name.
+    agent: str
+    /// Lines for the client, each with its end, and for stderr, without one: held as in `chord.json`. Whoever writes them leaves both empty.
+    pub out: Vec<str> = []
+    pub err: Vec<str> = []
+    pub looks: Vec<Look> = []
+    client: chord.acp.Peer = chord.acp.Peer.of_client()
+    /// Whether an `initialize` was answered well, and what the client said in the first one that it takes.
+    is_initialized: bool = false
+    takes: chord.client.Takes = chord.client.Takes {}
+    placing: Vec<Placing> = []
+    /// The first is looked for; the number is that of the last thing asked of the records.
+    searches: Vec<Search> = []
+    titlings: Vec<Titling> = []
+    asked_records: u64 = 0
+    /// Every session until its agent is gone, in the order they began.
+    entries: Vec<Entry> = []
+    /// What is left of the sessions the client is done with, for as long as something of theirs runs or is on its way.
+    resting: Vec<App> = []
+    /// Requests that wait for the end of a change, whose number a session has as `ask`.
+    changes: Vec<(u64, Change)> = []
+    /// How many prompts and steers there were: the ids of their turns count on over all sessions.
+    turns: u64 = 0
+    /// The account the client was last told, its keys in order, so that a change of value alone is told.
+    told_account: str = NO_ACCOUNT
+    started: u64 = 0
+    /// The way out has begun: no new work.
+    pub is_leaving: bool = false
+    /// Something did not end well, which the status tells.
+    pub has_failed: bool = false
+    /// Nothing more is said to the client.
+    is_cut: bool = false
+}
+
+/// A session the client asks for until it is known how it starts.
+struct Placing { ask: u64, servers: Vec<str>, entries: Vec<str>, is_withdrawn: bool = false, resume: Option<chord.session.Resume> = .None }
+
+@derive(Copy, Eq)
+enum Change { Option, Mode, Title }
+
+/// What waits until the client has the session's id.
+enum Held { Update { update: str, subagent: str }, Ask { wait: u64 }, Watched { running: Vec<str>, ended: Vec<str> } }
+
+/// A request that is out with the client: `call` is its number, and `offered` the options it may choose.
+/// One of a form is there until the read is done in which it was withdrawn.
+struct Out { wait: u64, call: i64, method: str, offered: Vec<str>, is_withdrawn: bool = false }
+
+/// The same of an agent beside main, by the number of the session that asks.
+struct Beside { session: u64, out: Out }
+
+struct Entry {
+    /// The session and all that is its own, as the window has main and its agents. No other's is reached from here.
+    app: App
+    /// `app`'s number of it, and what stderr calls it before it has an id.
+    session: u64
+    name: str
+    /// The request that waits for it to be ready.
+    opening: Option<u64> = .None
+    /// The id the client asked for, of an earlier session, and what it is told of that one's past before it has its answer.
+    reopens: Option<str> = .None
+    past: Vec<chord.record.Told> = []
+    /// The agents beside it that were open when it was left. None is opened again with it.
+    left: Vec<chord.transcript.Left> = []
+    /// None until it is.
+    upstream: Option<chord.client.Upstream> = .None
+    /// Whether the client can name it.
+    is_named: bool = false
+    /// Whether the client has its id; until then `held` waits.
+    is_live: bool = false
+    held: Vec<Held> = []
+    turns: chord.client.Turns = chord.client.Turns.new()
+    asks: Vec<Out> = []
+    /// The agents that main has open, once the client can name main; none any more once `is_parted`, as the client then heard that they are closed.
+    routes: Vec<Route> = []
+    is_parted: bool = false
+    /// What they ask. As in the Dart app one that was cleared or closed meanwhile leaves its requests with the client, whose answer then reaches nobody.
+    asks_beside: Vec<Beside> = []
+    /// What the client last heard that it is at.
+    told: chord.client.State = .Idle
+    /// Whether dimcode's notice was said of it.
+    is_noticed: bool = false
+    /// Closed by the client or by the way out: it hears no state any more.
+    is_closed: bool = false
+    /// Its agent went by itself.
+    is_gone: bool = false
+    /// What is owed once it is closed: the answer to a `session/close`, or to an opening that was withdrawn.
+    closing: Option<u64> = .None
+    withdrawn: Option<u64> = .None
+    /// Its own agent is over, and what is left are those beside it.
+    is_over: bool = false
+    /// Its agents, by their pids, that were killed and are still there.
+    stuck: Vec<i32> = []
+    /// Its requests of `/team` that wait for the team files, by which each is asked for.
+    commands: Vec<u64> = []
+    /// What its agent had last said of its account.
+    account: chord.account.Account = .Untold
+}
+
+const INVALID_PARAMS: i64 = -32602
+const INTERNAL: i64 = -32603
+const NOT_FOUND: i64 = -32002
+const NOT_SIGNED_IN: i64 = -32000
+const CANCELLED: i64 = -32800
+
+const NO_NUMBERS: str = "chord has no more numbers for this; start it again"
+
+const PERMISSION: str = "session/request_permission"
+const FORM: str = "elicitation/create"
+
+/// An account that nobody has said anything of.
+const NO_ACCOUNT: str = "{\"state\":\"unknown\"}"
+
+const DOES: str = "{\"auth\":{\"status\":{}},\"loadSession\":true,\"promptCapabilities\":{\"image\":true,\"audio\":false,\"embeddedContext\":true},\"mcpCapabilities\":{\"http\":true,\"sse\":true},\"sessionCapabilities\":{\"list\":{},\"resume\":{},\"close\":{},\"title\":{}}}"
+
+pub fn Server.new(agent: str, env: chord.host.Environment) -> Server { Server { env: env.clone(), agent: agent.clone() } }
+
+/// Whether every agent is gone.
+pub fn Server.is_over(s: Server) -> bool { s.entries.is_empty() && s.resting.is_empty() }
+
+/// Milliseconds until something wants `due`, none where nothing waits for a time.
+pub fn Server.wake(s: Server, now: chord.session.Now) -> Option<u64> {
+    let least: Option<u64> = .None
+    for each in s.entries { if each.app.wake(now) is .Some(ms) { least = .Some(std.num.min(ms, least ?? ms)) } }
+    for each in s.resting { if each.wake(now) is .Some(ms) { least = .Some(std.num.min(ms, least ?? ms)) } }
+    least
+}
+
+/// Goes on with the reads of the providers' limits, and answers the calls that waited for them. The loop calls this ahead of handing on what there is for the threads.
+pub fn Server.turn_limits(mut s: Server, now: chord.session.Now) needs { chord.limits.Source } {
+    if s.entries.all({ each => each.app.limits.is_empty() }) && s.resting.all({ each => each.limits.is_empty() }) { return }
+    for each in mut s.entries {
+        each.app.turn_limits(now)
+        each.app.settle_calls(now)
+    }
+    // Of these nobody waits for an answer, but for the end of their readers.
+    for each in mut s.resting { each.turn_limits(now) }
+    s.settle(now)
+}
+
+/// Milliseconds until `due` or `turn_limits` is wanted. `wake` does not have the second, as `due` does nothing for it.
+pub fn Server.next_wake(s: Server, now: chord.session.Now) -> Option<u64> {
+    let least = s.wake(now)
+    for each in s.entries { if each.app.limits_wake(now) is .Some(ms) { least = .Some(std.num.min(ms, least ?? ms)) } }
+    for each in s.resting { if each.limits_wake(now) is .Some(ms) { least = .Some(std.num.min(ms, least ?? ms)) } }
+    least
+}
+
+/// Tells it to the one App whose number it names, a session's or what is left of one. A number that none of them has is nobody's.
+priv fn Server.hand(mut s: Server, told: chord.host.FromIo, now: chord.session.Now) {
+    // The numbers of calls are the server's own: whoever has it waiting knows it.
+    if told is .Withdrawn { .. } {
+        for each in mut s.entries { each.app.heard(told.clone(), now) }
+        for each in mut s.resting { each.heard(told.clone(), now) }
+        return
+    }
+    let number: u64 = match told {
+        .Lines { proc, .. } | .Closed { proc, .. } | .Gone { proc, .. } | .Stuck { proc, .. } | .Refused { proc, .. } | .Printed { proc, .. } | .Ran { proc, .. } | .Watching { proc } | .Batch { proc, .. } | .Unwatched { proc, .. } => proc,
+        .Named { session, .. } | .Flushed { session } | .Recalled { session, .. } | .NotRecalled { session, .. } | .NotKept { session, .. } => session,
+        .Found { id, .. } | .SawSettings { id, .. } | .SawTeams { id, .. } | .Saved { id, .. } => id,
+        .Called { launch, .. } | .Answered { launch, .. } => launch,
+        _ => return,
+    }
+    if index_of(number) is .Some(index) {
+        if told is .SawSettings { .. } {
+            // One client is asked for all sessions, so there is one place for a change that waits on it.
+            let is_taken = s.entries.any({ each => each.app.index != index && each.app.has_box() }) || s.resting.any({ each => each.index != index && each.has_box() })
+            for each in mut s.entries { if each.app.index == index { each.app.is_box_elsewhere = is_taken } }
+        }
+        for each in mut s.entries { if each.app.index == index { return each.app.heard(told.clone(), now) } }
+        for each in mut s.resting { if each.index == index { return each.heard(told.clone(), now) } }
+    }
+    // The agent waits for a word all the same.
+    if told is .Called { ask, .. } { s.to_server.push(.Served { ask, value: .Refused { why: STALE } }) }
+}
+
+/// Hands over what the App has for the threads.
+priv fn App.yields(mut a: App, mut agents: Vec<chord.host.ToIo>, mut finder: Vec<chord.host.ToFinder>, mut records: Vec<chord.host.ToRecords>, mut server: Vec<chord.host.ToServer>) {
+    agents.append_move(std.mem.replace(mut a.out, []))
+    finder.append_move(std.mem.replace(mut a.finds, []))
+    records.append_move(std.mem.replace(mut a.records, []))
+    server.append_move(std.mem.take(mut a.callers.out))
+    // These are for a window.
+    a.tells = []
+    a.undated = []
+    a.cleared = []
+    a.changed = []
+}
+
+/// The session of an entry, and what the client wants of it.
+priv fn Server.its(s: Server, i: u64) -> Option<view chord.session.Session> { s.entries[i].app.session(s.entries[i].session) }
+
+priv fn Server.want(mut s: Server, i: u64, move want: chord.session.Want, now: chord.session.Now) {
+    let session = s.entries[i].session
+    let _ = s.entries[i].app.want(session, move want, now)
+}
+
+/// A line of the client's, without the blanks around it and not empty.
+pub fn Server.hear(mut s: Server, line: str, now: chord.session.Now) {
+    if s.is_cut { return }
+    let read = chord.acp.message(line)
+    if read is .None { return s.say(chord.acp.UNREADABLE) }
+    let .Some(doc) = read else { return }
+    let root = doc.root()
+    if chord.acp.stray(line, root) is .Some(reply) { return s.say(reply) }
+    match s.client.hear(line, root) {
+        .Asked { ask, method } => s.asked(ask, method, root.get("params"), now),
+        .Withdrawn { ask } => s.withdrawn(ask, now),
+        .Told { method } => if method == "session/cancel" { s.cancel(root.get("params"), now) },
+        .Answered { call, fault } => s.answered(call, fault, root.get("result"), now),
+        .Broken { reply } => s.say(reply),
+        .Nothing => {},
+    }
+    s.settle(now)
+    s.fade()
+}
+
+/// What the threads told. Lines that came with one read go one by one: the client hears of each before the next changes anything.
+pub fn Server.take(mut s: Server, batch: Vec<chord.host.FromIo>, now: chord.session.Now) {
+    for told in batch {
+        if told is .Lines { proc, lines } {
+            for line in lines {
+                s.hand(.Lines { proc, lines: [line.clone()] }, now)
+                s.settle(now)
+            }
+            s.fade()
+            continue
+        }
+        match told {
+            .Sessions { id, found } => s.found(id, .Ok(found.clone()), now),
+            .NoSessions { id, why } => s.found(id, .Err(why.clone()), now),
+            .Put { id, why } => s.entitled(id, why),
+            .Stuck { proc, pid, .. } => {
+                // A task's is nobody's to name, nor one's that was closed before.
+                for each in mut s.entries { if each.app.session_of(proc) is .Some(its) { if each.app.agent_of(its).is_some() { each.stuck.push(pid) } } }
+                s.hand(told, now)
+            },
+            _ => s.hand(told, now),
+        }
+        s.settle(now)
+        s.fade()
+        // The end of the turn that ran is told and kept before the client can say anything else, to leave among others.
+        if told is .Gone { .. } { while s.wake(now) == .Some(0) { s.due(now) } }
+    }
+}
+
+/// The time `wake` gave has come.
+pub fn Server.due(mut s: Server, now: chord.session.Now) {
+    for each in mut s.entries { each.app.due(now) }
+    for each in mut s.resting { each.due(now) }
+    s.settle(now)
+    s.fade()
+}
+
+/// The way out: every agent is asked to end. With `answers` the client still hears what becomes of its requests, until `cut`.
+pub fn Server.leave(mut s: Server, answers: bool, now: chord.session.Now) {
+    if s.is_leaving { return }
+    s.is_leaving = true
+    if !answers { s.is_cut = true }
+    for each in std.mem.replace(mut s.placing, []) { s.refuse(each.ask, closing()) }
+    for each in s.searches { if each.what is .Open { .. } { s.refuse(each.ask, closing()) } }
+    for i in 0..s.entries.len() { for ask in std.mem.replace(mut s.entries[i].commands, []) { s.answer(ask, "{\"stopReason\":\"cancelled\"}") } }
+    for i in 0..s.entries.len() {
+        s.close_turns(i)
+        if std.mem.replace(mut s.entries[i].opening, .None) is .Some(ask) { s.refuse(ask, closing()) }
+    }
+    for i in 0..s.entries.len() {
+        s.part(i)
+        s.entries[i].app.close(now)
+    }
+    for each in mut s.resting { each.close(now) }
+    s.settle(now)
+}
+
+/// Nothing more is said to the client, and nothing heard of it.
+pub fn Server.cut(mut s: Server) {
+    s.is_cut = true
+    s.out = []
+}
+
+// What the client is told.
+
+fn Server.say(mut s: Server, line: str) { if !s.is_cut { s.out.push(line.clone()) } }
+
+fn Server.tell(mut s: Server, method: str, params: str) { s.say(chord.acp.told(method, params)) }
+
+fn Server.answer(mut s: Server, ask: u64, result: str) { if s.client.answer(ask, result) is .Some(line) { s.say(line) } }
+
+fn Server.refuse(mut s: Server, ask: u64, why: chord.acp.Fault) { if s.client.refuse(ask, why) is .Some(line) { s.say(line) } }
+
+/// On stderr.
+fn Server.note(mut s: Server, text: str) { s.err.push("chord: $text") }
+
+/// dimcode's notice, once for each session: its lines, and the update.
+fn Server.notice(mut s: Server, i: u64, now: chord.session.Now) {
+    if s.entries[i].is_noticed { return }
+    s.entries[i].is_noticed = true
+    for each in chord.notices.paragraphs() { s.note(each) }
+    s.relay(i, .Update { update: chord.notices.update(), subagent: "" }, now)
+}
+
+fn invalid(why: str) -> chord.acp.Fault { chord.acp.Fault { code: INVALID_PARAMS, message: "Invalid params: $why" } }
+
+priv fn closing() -> chord.acp.Fault { chord.acp.Fault { code: INTERNAL, message: "chord is closing" } }
+
+/// Every number that chord could give is given. None is given twice.
+priv fn used_up() -> chord.acp.Fault { chord.acp.Fault { code: INTERNAL, message: NO_NUMBERS.clone() } }
+
+fn not_found(session: str) -> chord.acp.Fault { chord.acp.Fault { code: NOT_FOUND, message: "Resource not found", data: "{\"sessionId\":${chord.json.encoded(session)}}" } }
+
+priv fn Server.cancelled(s: Server, ask: u64) -> chord.acp.Fault { chord.acp.Fault { code: CANCELLED, message: "Request cancelled", data: "{\"requestId\":${s.client.id_of(ask)}}" } }
+
+// Its requests.
+
+priv fn Server.asked(mut s: Server, ask: u64, method: str, params: Option<std.json.DocNode>, now: chord.session.Now) {
+    if !s.is_initialized && method != "initialize" {
+        return s.refuse(ask, chord.acp.Fault { code: -32600, message: "Invalid request: ACP connection must be initialized before '$method'" })
+    }
+    if !(method is "initialize" | "session/new" | "session/list" | "session/load" | "session/resume" | "session/close" | "session/prompt" | "_chord/session/steer" | "_chord/agents/send" | "_chord/agents/close" | "_chord/monitors/stop" | "session/set_config_option" | "session/set_mode" | "session/set_title" | "auth/status") { return s.refuse(ask, chord.acp.Fault.unknown_method(method)) }
+    let its = match chord.acp.checked(method, params) {
+        .Some(.Ok(text)) => text.clone(),
+        .Some(.Err(fault)) => return s.refuse(ask, fault),
+        .None => return s.refuse(ask, chord.acp.Fault.unknown_method(method)),
+    }
+    let doc = chord.json.read(its) catch { std.json.Bad { .. } => return }
+    let p = doc.root()
+    if method == "initialize" { return s.initialize(ask, p) }
+    if method == "session/list" { return s.search(ask, .List { cwd: if p.get("cwd") is .Some(cwd) { cwd.as_str() } else { .None } }) }
+    if method == "auth/status" { return s.answer(ask, s.account()) }
+    if s.is_leaving { return s.refuse(ask, closing()) }
+    if method == "session/new" { return s.create(ask, p) }
+    if method is "session/load" | "session/resume" { return s.reopen(ask, p, method == "session/load") }
+    let id = word(p, "sessionId")
+    if method == "_chord/agents/send" { return s.send_beside(ask, id, p, now) }
+    if method == "_chord/agents/close" { return s.close_by_client(ask, id, now) }
+    if method == "_chord/monitors/stop" { return s.stop_watched(ask, id, word(p, "id"), now) }
+    if method == "session/set_title" {
+        let title = chord.json.trimmed(chord.record.one_line(word(p, "title")))
+        if title.is_empty() { return s.refuse(ask, invalid("The title is empty.")) }
+        return if s.named(id) is .Some(i) { s.change(i, ask, .Title, .Retitle { title: move title, ask }, now) } else { s.search(ask, .Title { session: move id, title: move title }) }
+    }
+    let .Some(i) = s.named(id) else { return s.refuse(ask, not_found(id)) }
+    match method {
+        "session/close" => s.close(i, ask, now),
+        "session/prompt" => s.prompt(i, ask, p, now),
+        "_chord/session/steer" => s.steer(i, ask, p, now),
+        "session/set_config_option" => s.set_option(i, ask, p, now),
+        _ => s.change(i, ask, .Mode, .SetMode { id: word(p, "modeId"), ask }, now),
+    }
+}
+
+fn word(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+/// Each of a list in JSON.
+fn each_of(list: Option<std.json.DocNode>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(all) = list else { return out }
+    let it = all.elems()
+    while it.next(all) is .Some(each) { out.push(chord.json.written(each)) }
+    out
+}
+
+/// Where the session that the client names so is.
+fn Server.named(s: Server, id: str) -> Option<u64> {
+    for i in 0..s.entries.len() { if s.entries[i].is_named { if s.entries[i].upstream is .Some(u) { if u.clients == id { return .Some(i) } } } }
+    .None
+}
+
+/// Where the session of this number is.
+priv fn Server.at(s: Server, session: u64) -> Option<u64> {
+    for i in 0..s.entries.len() { if s.entries[i].session == session { return .Some(i) } }
+    .None
+}
+
+priv fn Server.initialize(mut s: Server, ask: u64, p: std.json.DocNode) {
+    // What a client takes is what it said first.
+    if !s.is_initialized { s.takes = chord.client.Takes.of(p.get("clientCapabilities")) }
+    s.is_initialized = true
+    s.answer(ask, "{\"protocolVersion\":1,\"agentInfo\":{\"name\":\"chord\",\"version\":${chord.json.encoded(chord.VERSION)}},\"authMethods\":[],\"agentCapabilities\":$DOES,\"_meta\":{\"chord/acp\":{\"version\":1,\"extensions\":{\"session/state\":1,\"session/steer\":1,\"agents\":1,\"monitors\":1},\"agent\":{\"name\":${chord.json.encoded(s.agent)}}}}}")
+}
+
+/// The name of the first server that the client would serve itself.
+fn refused_server(p: std.json.DocNode) -> Option<str> {
+    let servers = p.get("mcpServers")?
+    let it = servers.elems()
+    while it.next(servers) is .Some(each) { if word(each, "type") == "acp" { return .Some(word(each, "name")) } }
+    .None
+}
+
+fn no_transport(name: str) -> chord.acp.Fault { invalid("MCP server $name has an acp transport, which chord does not take from a client.") }
+
+priv fn Server.create(mut s: Server, ask: u64, p: std.json.DocNode) {
+    if refused_server(p) is .Some(name) { return s.refuse(ask, no_transport(name)) }
+    s.client.hold(ask)
+    s.placing.push(Placing { ask, servers: each_of(p.get("mcpServers")), entries: each_of(p.get("configOptions")) })
+    s.looks.push(Look { ask, cwd: word(p, "cwd") })
+}
+
+/// How the session starts that a `Look` was for.
+/// The client's own is laid over it. An error is why no session starts there. By `starts` its agents start others there, which get none of the client's servers.
+pub fn Server.placed(mut s: Server, ask: u64, move place: Result<chord.session.Spec, str>, now: chord.session.Now, move starts: Option<chord.cli.Starts> = .None) {
+    for i in 0..s.placing.len() {
+        if s.placing[i].ask != ask { continue }
+        let its = s.placing.remove(i) catch { NotFound { .. } => return }
+        match move place {
+            .Err(why) => s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: chord.json.as_held(why) }),
+            .Ok(spec) => if its.is_withdrawn { s.refuse(ask, s.cancelled(ask)) } else {
+                spec.who = .Client { takes_notices: s.takes.notices }
+                // The client's go over those of the files.
+                let both = spec.brought.servers.clone()
+                for each in its.servers { both.push(each.clone()) }
+                spec.brought = chord.session.Brought { servers: chord.session.by_name(both), barred: spec.brought.barred.clone(), entries: its.entries.clone() }
+                spec.resume = its.resume.clone()
+                // No number of a session that was is given again.
+                if s.started == SESSIONS_MAX { return s.refuse(ask, used_up()) }
+                let app = App.of_client(s.env, s.started, s.callers, s.seed)
+                app.tell_of(s.agent, .Off)
+                app.starts = move starts
+                app.settings_file = s.settings_file.clone()
+                s.started += 1
+                let session = app.open(move spec, now)
+                s.entries.push(Entry { app: move app, session, name: "session ${s.started}", opening: .Some(ask), reopens: if its.resume is .Some(from) { .Some(from.id.clone()) } else { .None } })
+            },
+        }
+        return s.settle(now)
+    }
+}
+
+/// The client takes a request back: the prompt alone, also when it runs, or the session that still starts.
+priv fn Server.withdrawn(mut s: Server, ask: u64, now: chord.session.Now) {
+    for i in 0..s.placing.len() { if s.placing[i].ask == ask { s.placing[i].is_withdrawn = true } }
+    for i in 0..s.searches.len() {
+        if s.searches[i].ask == ask { if s.searches[i].what is .Open { session, cwd, servers, transport, is_loaded, .. } { s.searches[i].what = .Open { session: session.clone(), cwd: cwd.clone(), servers: servers.clone(), transport: transport.clone(), is_loaded, is_withdrawn: true } } }
+    }
+    for i in 0..s.entries.len() {
+        if s.entries[i].opening == .Some(ask) {
+            s.entries[i].opening = .None
+            s.entries[i].withdrawn = .Some(ask)
+            return s.entries[i].app.close(now)
+        }
+        if s.entries[i].turns.of(ask) is .Some(turn) { return s.want(i, .CancelPrompt { turn: move turn }, now) }
+    }
+}
+
+priv fn Server.close(mut s: Server, i: u64, ask: u64, now: chord.session.Now) {
+    s.entries[i].closing = .Some(ask)
+    s.close_turns(i)
+    s.part(i)
+    s.entries[i].app.close(now)
+}
+
+/// No name, no turn and no request to the client is left of a session: its prompts are cancelled, its requests withdrawn.
+priv fn Server.close_turns(mut s: Server, i: u64) {
+    s.entries[i].is_named = false
+    s.entries[i].is_closed = true
+    for each in s.entries[i].turns.take(.Closing) { if each is .Cancelled { ask } { s.answer(ask, "{\"stopReason\":\"cancelled\"}") } }
+    for each in std.mem.replace(mut s.entries[i].asks, []) { if !each.is_withdrawn { s.withdraw(each.call) } }
+    for each in std.mem.replace(mut s.entries[i].asks_beside, []) { s.withdraw(each.out.call) }
+}
+
+fn Server.withdraw(mut s: Server, call: i64) {
+    s.client.forget(call)
+    s.tell("$$/cancel_request", "{\"requestId\":$call}")
+}
+
+/// What a request asks to send; none where this agent cannot be given it, which is then said.
+priv fn Server.read_prompt(mut s: Server, i: u64, ask: u64, p: std.json.DocNode) -> Option<chord.client.Prompt> {
+    if s.entries[i].app.is_used_up() {
+        s.refuse(ask, used_up())
+        return .None
+    }
+    let (images, resources) = if s.its(i) is .Some(its) { (its.takes_images, its.takes_resources) } else { (false, false) }
+    s.read_blocks(ask, p, s.agent, images, resources)
+}
+
+/// The same for an agent that takes these.
+fn Server.read_blocks(mut s: Server, ask: u64, p: std.json.DocNode, agent: str, images: bool, resources: bool) -> Option<chord.client.Prompt> {
+    let blocks = p.get("prompt")?
+    .Some(chord.client.prompt(blocks, agent, images, resources) catch {
+        chord.client.Refused { why } => {
+            s.refuse(ask, invalid(why))
+            return .None
+        },
+    })
+}
+
+priv fn Server.prompt(mut s: Server, i: u64, ask: u64, p: std.json.DocNode, now: chord.session.Now) {
+    let new_team: Option<str> = .None
+    if p.get("prompt") is .Some(blocks) { if chord.client.typed_in(blocks) is .Some(typed) {
+        if !typed.is_alone { return s.commanded(i, ask, typed.name, chord.client.not_alone(typed.name), true) }
+        if typed.name == "new" { return s.open_new(i, ask, typed.args, now) }
+        let asked = chord.teams.read_command(typed.args, chord.client.places())
+        // This one is a turn of the agent's.
+        let .New { words } = asked else { return s.team_typed(i, ask, asked, typed.args, now) }
+        new_team = .Some(chord.teams.new_team_prompt(words))
+    } }
+    let .Some(read) = s.read_prompt(i, ask, p) else { return }
+    if new_team is .Some(its) { read.text = its.clone() }
+    s.turns += 1
+    let turn = "acp-${s.turns}"
+    // Ahead of the sending, which may begin the turn at once.
+    let _ = s.entries[i].turns.take(.Bound { ask, turn: turn.clone() })
+    s.client.hold(ask)
+    s.send(i, turn, read, now)
+}
+
+/// `/new` of the client's is done at once and no turn of the agent's, also while one runs. The client hears of the new agent behind the answer, as from the Dart app.
+priv fn Server.open_new(mut s: Server, i: u64, ask: u64, args: str, now: chord.session.Now) {
+    if s.entries[i].app.is_used_up() { return s.refuse(ask, used_up()) }
+    let opened = try s.entries[i].app.open_typed(args, if args.is_empty() { "new" } else { "new $args" }, now)
+    match opened {
+        .Ok(its) => s.commanded(i, ask, "new", chord.client.opened_words(its.name, its.agent), false),
+        .Err(e) => s.commanded(i, ask, "new", e.why, true),
+    }
+}
+
+/// What came of a command of chord's own, which is no turn of the agent's: one piece of text, and then the answer.
+priv fn Server.commanded(mut s: Server, i: u64, ask: u64, name: str, words: str, has_failed: bool) {
+    s.tell("session/update", chord.client.said_of(name, s.clients(i), words, has_failed))
+    s.answer(ask, "{\"stopReason\":\"end_turn\"}")
+}
+
+/// `/team` of the client's, but for `new`. Those that read the team files are answered in `tell_teams`.
+priv fn Server.team_typed(mut s: Server, i: u64, ask: u64, asked: chord.teams.Command, args: str, now: chord.session.Now) {
+    let want: chord.app.TeamWant = match asked {
+        .Fault { why } => return s.commanded(i, ask, "team", why, true),
+        .Stop { name } => {
+            let .Some((key, members)) = s.entries[i].app.run_to_stop(name) else { return s.commanded(i, ask, "team", chord.teams.no_run_words(name, chord.client.places()), true) }
+            let session = s.entries[i].session
+            s.entries[i].app.close_by_person(key, now)
+            // As in the Dart app the client hears first which agents are closed.
+            s.settle(now)
+            let at = s.at(session) ?? i
+            return s.commanded(at, ask, "team", chord.teams.stopped_words(name, members, chord.client.places()), false)
+        },
+        .Show { name } => {
+            // Asked now and not as the files are read, which look for any run of the team.
+            if s.entries[i].app.chosen_named(name) is .Some(run) { return s.commanded(i, ask, "team", chord.client.selected_words(name, run), true) }
+            .Show { name: name.clone() }
+        },
+        .Run { name, job } => .Run { name: name.clone(), job: job.clone(), command: "team $args" },
+        .List | .New { .. } => .List,
+    }
+    if s.entries[i].app.is_used_up() { return s.refuse(ask, used_up()) }
+    s.client.hold(ask)
+    s.entries[i].commands.push(ask)
+    s.entries[i].app.want_team(ask, move want)
+}
+
+/// Answers the `/team` whose files are read. A folder of teams that cannot be read is an error of the protocol's, as in the Dart app.
+priv fn Server.tell_teams(mut s: Server, now: chord.session.Now) {
+    for i in 0..s.entries.len() {
+        for told in std.mem.take(mut s.entries[i].app.team_told) {
+            if !s.entries[i].commands.contains(told.ask) { continue }
+            s.entries[i].commands = [each for each in s.entries[i].commands if each != told.ask]
+            match told.said {
+                .Listed { listing } => s.commanded(i, told.ask, "team", chord.client.teams_text(listing, now.wall), false),
+                .Shown { shown } => {
+                    let words = if shown.run is .Some(run) {
+                        chord.client.run_text(chord.client.ShownRun { name: run.name.clone(), file: shown.file.clone(), job: run.job.clone(), since: run.since, open: [each.0.clone() for each in run.members] }, shown.team, now.wall)
+                    } else { chord.client.team_text(shown.name, shown.file, shown.team) }
+                    s.commanded(i, told.ask, "team", words, false)
+                },
+                // It was found by its id, so that is what was typed.
+                .Recorded { call } => s.commanded(i, told.ask, "team", chord.client.selected_words(call.asked ?? "", call.asked ?? ""), true),
+                .Ran { team, lead, note } => s.commanded(i, told.ask, "team", chord.client.started_words(team, lead, note), false),
+                .Refused { why } => s.commanded(i, told.ask, "team", why, true),
+                .Unread { why } => s.refuse(told.ask, chord.acp.Fault { code: INTERNAL, message: "Internal error", data: "{\"details\":${chord.json.encoded(why)}}" }),
+                .Closed => s.commanded(i, told.ask, "team", chord.session.CLOSED, true),
+            }
+        }
+    }
+}
+
+priv fn Server.send(mut s: Server, i: u64, turn: str, read: chord.client.Prompt, now: chord.session.Now) {
+    s.want(i, .Send { prompt: chord.session.Prompt { text: read.text.clone(), parts: read.parts.clone(), turn: turn.clone() } }, now)
+}
+
+/// Words for the turn that runs. Where the agent takes none into a turn, or none runs, they are a turn of their own.
+priv fn Server.steer(mut s: Server, i: u64, ask: u64, p: std.json.DocNode, now: chord.session.Now) {
+    let .Some(read) = s.read_prompt(i, ask, p) else { return }
+    s.turns += 1
+    let turn = "acp-${s.turns}"
+    let _ = s.entries[i].turns.take(.Steered { turn: turn.clone() })
+    s.send(i, turn, read, now)
+    s.follow(now)
+    s.want(i, .SteerPrompt { turn: turn.clone() }, now)
+    let is_sent = if s.its(i) is .Some(its) { its.is_on_its_way(turn) } else { false }
+    s.answer(ask, "{\"delivery\":\"${if is_sent { "sent" } else { "queued" }}\"}")
+}
+
+/// The agent's own options are set as the agent has them, the mode and the model by the way it has for them.
+priv fn Server.set_option(mut s: Server, i: u64, ask: u64, p: std.json.DocNode, now: chord.session.Now) {
+    let id = word(p, "configId")
+    let setter: Option<chord.client.Setter> = if s.its(i) is .Some(its) { chord.client.setter(its.offer, id) } else { .None }
+    let value: Option<str> = if p.get("value") is .Some(its) { its.as_str() } else { .None }
+    let is_flag = word(p, "type") == "boolean"
+    if setter is .Some(way) { if value is .Some(its) { if !is_flag {
+        return s.change(i, ask, .Option, match way { .Mode => .SetMode { id: its.clone(), ask }, .Model => .SetModel { id: its.clone(), ask }, .Option => .SetOption { id: move id, value: its.clone(), ask } }, now)
+    } } }
+    s.refuse(ask, invalid("No option $id takes that value."))
+}
+
+priv fn Server.change(mut s: Server, i: u64, ask: u64, what: Change, move want: chord.session.Want, now: chord.session.Now) {
+    s.changes.push((ask, what))
+    s.want(i, move want, now)
+}
+
+/// What a request that waits for the end of a change was for, asked once.
+priv fn Server.changed(mut s: Server, ask: u64) -> Option<Change> {
+    for i in 0..s.changes.len() {
+        if s.changes[i].0 == ask { return .Some((s.changes.remove(i) catch { NotFound { .. } => return .None }).1) }
+    }
+    .None
+}
+
+/// `session/cancel`, of a session or of a subagent of its.
+priv fn Server.cancel(mut s: Server, params: Option<std.json.DocNode>, now: chord.session.Now) {
+    let its = match chord.acp.checked("session/cancel", params) {
+        .Some(.Ok(text)) => text.clone(),
+        .Some(.Err(fault)) => return s.note("the client sent session/cancel: ${fault.message}"),
+        .None => return,
+    }
+    let doc = chord.json.read(its) catch { std.json.Bad { .. } => return }
+    let id = word(doc.root(), "sessionId")
+    if s.named(id) is .Some(i) { return s.want(i, .Interrupt, now) }
+    for i in 0..s.entries.len() { if s.cancel_in(i, id, now) { return } }
+}
+
+/// The client's answer to a request of an agent's. One that is withdrawn is not there any more. An error, or what is no answer, chooses nothing.
+priv fn Server.answered(mut s: Server, call: i64, fault: Option<chord.acp.Fault>, result: Option<std.json.DocNode>, now: chord.session.Now) {
+    for i in 0..s.entries.len() {
+        for k in 0..s.entries[i].asks.len() {
+            if s.entries[i].asks[k].call != call { continue }
+            let its = s.entries[i].asks.remove(k) catch { NotFound { .. } => return }
+            if fault is .Some(f) { s.note("the client answered ${its.method} with an error: ${f.message}") }
+            s.entries[i].app.settle_ask(s.entries[i].session, its, if fault.is_some() { .None } else { result }, now)
+            return s.tell_state(i)
+        }
+        for k in 0..s.entries[i].asks_beside.len() {
+            if s.entries[i].asks_beside[k].out.call != call { continue }
+            let its = s.entries[i].asks_beside.remove(k) catch { NotFound { .. } => return }
+            if fault is .Some(f) { s.note("the client answered ${its.out.method} with an error: ${f.message}") }
+            s.entries[i].app.settle_ask(its.session, its.out, if fault.is_some() { .None } else { result }, now)
+            s.follow(now)
+            if s.route_of(its.session) is .Some((of, at)) {
+                s.entries[of].routes[at].has_heard(its.out.wait)
+                s.report(of, at)
+            }
+            return
+        }
+    }
+}
+
+// What the sessions tell.
+
+/// Does what their news ask for, and first what comes of each before the next.
+fn Server.follow(mut s: Server, now: chord.session.Now) {
+    s.meet(now)
+    let all: Vec<Heard> = []
+    for each in mut s.entries { all.append_move(std.mem.replace(mut each.app.news, [])) }
+    for heard in all {
+        if s.at(heard.session) is .Some(i) { s.heard(i, heard.news, now) } else if s.route_of(heard.session) is .Some((i, k)) { s.heard_beside(i, k, heard, now) }
+        s.follow(now)
+    }
+}
+
+priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord.session.Now) {
+    let is_end = news is .Gone { .. } | .TurnOver { .. }
+    match news {
+        .Ready => s.ready(i, now),
+        .Failed { why, words, way, sign_in, .. } => return s.unstarted(i, why, chord.session.unstarted_whys(s.agent, s.pinned(i), words, way, sign_in), sign_in.is_some()),
+        .Relayed { update, subagent } => s.relay(i, .Update { update: update.clone(), subagent: subagent.clone() }, now),
+        .Asked { wait } => s.relay(i, .Ask { wait }, now),
+        .TurnOver { turn, end, tokens } => {
+            for each in s.entries[i].turns.take(.Ended { turn: turn.clone() }) { if each is .Answer { ask } { s.over(ask, end, tokens) } }
+        },
+        .GivenBack { prompts } => for each in s.entries[i].turns.take(.Withdrawn { turns: prompts.map { each => each.turn.clone() } }) { if each is .Cancelled { ask } { s.answer(ask, "{\"stopReason\":\"cancelled\"}") } },
+        .NotTaken { prompt } => {
+            let ask = s.entries[i].turns.ask_of(prompt.turn)
+            let _ = s.entries[i].turns.take(.Unbound { turn: prompt.turn.clone() })
+            if ask is .Some(its) { s.refuse(its, not_found(s.clients(i))) }
+        },
+        .Gone { .. } => {
+            s.entries[i].is_gone = true
+            s.entries[i].is_named = false
+            s.tell_account()
+            for each in s.entries[i].turns.take(.Disconnected) {
+                if each is .Gone { ask, turn } {
+                    s.refuse(ask, not_found(s.clients(i)))
+                    s.want(i, .CancelPrompt { turn: turn.clone() }, now)
+                    s.follow(now)
+                }
+            }
+        },
+        .Up { up } => s.upped(i, up, now),
+        // Those beside it end too before anybody hears that it is closed.
+        .Closed => return s.entries[i].is_over = true,
+        .Taken { .. } | .Went { .. } | .NotSteered { .. } | .Decided { .. } | .Skipped { .. } | .NotStarted { .. } | .Noted { .. } | .Passed { .. } | .Picked { .. } | .MonitorStarted { .. } | .MonitorRefused { .. } => {},
+    }
+    // The end of a turn that ran as its agent went may be still to come.
+    if is_end && s.entries[i].is_gone && !s.entries[i].turns.is_awaited() { s.part(i) }
+    s.tell_state(i)
+}
+
+priv fn Server.upped(mut s: Server, i: u64, up: chord.session.Up, now: chord.session.Now) {
+    match up {
+        .Past { told, left } => {
+            s.entries[i].past = told.clone()
+            s.entries[i].left = left.clone()
+        },
+        .Prompted { turn, text, is_into, from } => {
+            for each in s.entries[i].turns.take(.Prompted { turn: turn.clone(), text: text.clone(), from: from.clone(), into: is_into }) {
+                if each is .Message { text, from } { s.relay(i, .Update { update: chord.client.message(text, from), subagent: "" }, now) }
+            }
+        },
+        .ByAgent { turn } => { let _ = s.entries[i].turns.take(.ByAgent { turn: turn.clone() }) },
+        .Settled { wait } => {
+            let asks = std.mem.replace(mut s.entries[i].asks, [])
+            for each in asks {
+                if each.wait != wait { s.entries[i].asks.push(each.clone()) } else {
+                    s.withdraw(each.call)
+                    if each.method == FORM { s.entries[i].asks.push(Out { is_withdrawn: true, ..each.clone() }) }
+                }
+            }
+        },
+        .Followed { params } => s.tell("elicitation/complete", params),
+        .Watched { running, ended } => s.relay(i, .Watched { running: running.clone(), ended: ended.clone() }, now),
+        // What the session is at is said after each of its news, so with this one too.
+        .Cancelled { .. } => {},
+        .Warned { why } => {
+            s.note(why)
+            s.relay(i, .Update { update: "{\"sessionUpdate\":\"notice\",\"severity\":\"warning\",\"title\":${chord.json.encoded(why)}}", subagent: "" }, now)
+        },
+        .Set { ask, fault } => {
+            let .Some(what) = s.changed(ask) else { return }
+            s.tell_configuration(i)
+            if s.its(i) is .Some(its) { if chord.notices.is_at_risk(s.agent, its.offer) { s.notice(i, now) } }
+            if fault is .Some(f) { return s.refuse(ask, f) }
+            s.answer(ask, if what == .Mode { "{}" } else { "{\"configOptions\":${s.configuration(i)}}" })
+        },
+        .Titled { ask, title, fault } => {
+            if s.changed(ask).is_none() { return }
+            if fault is .Some(f) { return s.refuse(ask, f) }
+            if title is .Some(its) { s.answer(ask, "{\"title\":${chord.json.encoded(its)}}") } else { s.refuse(ask, not_found(s.clients(i))) }
+        },
+    }
+}
+
+/// The client's id of a session, "" before it has one.
+fn Server.clients(s: Server, i: u64) -> str { if s.entries[i].upstream is .Some(u) { u.clients.clone() } else { "" } }
+
+priv fn Server.pinned(s: Server, i: u64) -> str { if s.its(i) is .Some(its) { its.pinned() } else { "" } }
+
+/// A session is there: its id goes first, and then what came before the client had it.
+priv fn Server.ready(mut s: Server, i: u64, now: chord.session.Now) {
+    let .Some(ask) = std.mem.replace(mut s.entries[i].opening, .None) else { return }
+    let is_at_risk = if s.its(i) is .Some(its) { chord.notices.is_at_risk(s.agent, its.offer) } else { false }
+    // Its past is read while the agent is there already.
+    if is_at_risk && s.entries[i].reopens.is_some() { s.notice(i, now) }
+    let .Some(its) = s.its(i) else { return }
+    // The client's own id of an earlier session is kept for it.
+    let taken = s.claimed()
+    for each in s.entries { if each.is_named { if each.upstream is .Some(u) { taken.push(u.clients.clone()) } } }
+    let upstream = chord.client.Upstream.new(its.id, s.entries[i].reopens.clone() ?? chord.client.free_id(taken, its.id))
+    let held = its.held_back()
+    let account = its.account.clone()
+    let of_agent = "\"image\":${its.takes_images},\"embeddedContext\":${its.takes_resources}"
+    let options = upstream.answered(its.offer)
+    let id = upstream.clients.clone()
+    s.entries[i].upstream = .Some(move upstream)
+    s.entries[i].is_named = true
+    // What came before this is told with it, and is no news later.
+    s.entries[i].account = account
+    s.tell_account()
+    s.tell_past(i)
+    let names = if s.entries[i].reopens.is_some() { "" } else { "\"sessionId\":${chord.json.encoded(id)}," }
+    s.answer(ask, "{$names\"configOptions\":$options,\"_meta\":{\"chord/acp\":{$of_agent}${if held.is_empty() { "" } else { ",\"chord/held_back\":[${std.text.join(held, ",")}]" }}${left_named(s.entries[i].left)}}}")
+    s.entries[i].is_live = true
+    if is_at_risk { s.notice(i, now) }
+    for each in std.mem.replace(mut s.entries[i].held, []) { s.relay(i, each, now) }
+    s.tell_configuration(i)
+    s.tell_state(i)
+    s.tell_commands(i)
+}
+
+/// The agents that were left open, for the answer that opens their session again; "" for none.
+priv fn left_named(all: Vec<chord.transcript.Left>) -> str {
+    if all.is_empty() { return "" }
+    let each = all.map { one => "{\"name\":${chord.json.encoded(one.name)},\"runtime\":${chord.json.encoded(one.agent)}${if one.team is .Some(team) { ",\"team\":${chord.json.encoded(team)},\"agents\":${one.agents}" } else { "" }}}" }
+    ",\"chord/left_open\":[${std.text.join(each, ",")}]"
+}
+
+/// The commands of chord's own, for an agent that has told of none by now.
+priv fn Server.tell_commands(mut s: Server, i: u64) {
+    let .Some(upstream) = s.entries[i].upstream.clone() else { return }
+    let params = upstream.commands()
+    s.entries[i].upstream = .Some(move upstream)
+    if params is .Some(its) { s.tell("session/update", its) }
+}
+
+/// The client loads a session under an id it knows: what was goes ahead of the answer.
+priv fn Server.tell_past(mut s: Server, i: u64) {
+    let .Some(upstream) = s.entries[i].upstream.clone() else { return }
+    for each in std.mem.replace(mut s.entries[i].past, []) {
+        let doc = chord.json.read(each.update) catch { std.json.Bad { .. } => continue }
+        if upstream.mapped(s.takes, doc.root(), each.subagent ?? "") is .Some(params) { s.tell("session/update", params) }
+    }
+    s.entries[i].upstream = .Some(move upstream)
+}
+
+/// The end of a start that failed. The client may try again.
+priv fn Server.unstarted(mut s: Server, i: u64, why: str, lines: Vec<chord.session.Why>, is_unsigned: bool) {
+    s.entries[i].is_closed = true
+    s.tell_account()
+    if s.entries[i].opening is .Some(ask) {
+        let all = lines.map { each => chord.json.encoded("${if each.is_theirs { "  " } else { "" }}${each.text}") }
+        s.refuse(ask, chord.acp.Fault { code: if is_unsigned { NOT_SIGNED_IN } else { INTERNAL }, message: why.clone(), data: "{\"lines\":[${std.text.join(all, ",")}]}" })
+    }
+    s.drop(i)
+}
+
+/// Its agents are gone, or cannot be ended, and nobody can name it.
+priv fn Server.closed(mut s: Server, i: u64) {
+    s.tell_account()
+    if !s.entries[i].stuck.is_empty() {
+        let why = std.text.join(["Agent process $pid did not exit after SIGKILL." for pid in s.entries[i].stuck], "; ")
+        if s.entries[i].closing is .Some(ask) { s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: why.clone() }) }
+        if s.is_leaving {
+            s.has_failed = true
+            s.note("${if s.entries[i].upstream.is_some() { s.clients(i) } else { s.entries[i].name.clone() }}: $why")
+        }
+    } else if s.entries[i].closing is .Some(ask) { s.answer(ask, "{}") }
+    if s.entries[i].withdrawn is .Some(ask) { s.refuse(ask, s.cancelled(ask)) }
+    s.drop(i)
+}
+
+/// The client is done with the session. What of it still runs is looked after until it ends.
+priv fn Server.drop(mut s: Server, i: u64) {
+    for ask in std.mem.replace(mut s.entries[i].commands, []) { s.commanded(i, ask, "team", chord.session.CLOSED, true) }
+    let its = s.entries.remove(i) catch { NotFound { .. } => return }
+    s.resting.push(move its.app)
+}
+
+/// The account of the oldest session that is still there, as ACP asks for no session's own: that of no other is mixed in. One that its agent
+/// has opened counts before the client can name it, while the settings it starts on are put.
+priv fn Server.account(s: Server) -> str {
+    for each in s.entries {
+        if each.is_gone || each.is_closed || each.withdrawn.is_some() { continue }
+        let .Some(its) = each.app.session(each.session) else { continue }
+        if !its.has_id || its.fault.is_some() { continue }
+        return if its.account is .Heard { status } { status.clone() } else { NO_ACCOUNT }
+    }
+    NO_ACCOUNT
+}
+
+/// Tells the client of the account where it is another than it last heard, but not on the way out.
+priv fn Server.tell_account(mut s: Server) {
+    if s.is_leaving { return }
+    let status = s.account()
+    let said = chord.json.ordered(status) ?? status.clone()
+    if said == s.told_account { return }
+    s.told_account = move said
+    s.tell("auth/status_update", status)
+}
+
+/// What the agents said of their accounts goes ahead of all else that it brought.
+priv fn Server.follow_accounts(mut s: Server) {
+    let is_new = false
+    for i in 0..s.entries.len() {
+        if s.entries[i].upstream.is_none() { continue }
+        let .Some(its) = s.its(i) else { continue }
+        if its.account == s.entries[i].account { continue }
+        s.entries[i].account = its.account.clone()
+        is_new = true
+    }
+    if is_new { s.tell_account() }
+}
+
+/// The forms that were withdrawn are gone.
+priv fn Server.fade(mut s: Server) {
+    for i in 0..s.entries.len() {
+        if !s.entries[i].asks.any({ each => each.is_withdrawn }) { continue }
+        for each in std.mem.replace(mut s.entries[i].asks, []) { if !each.is_withdrawn { s.entries[i].asks.push(each.clone()) } }
+        s.tell_state(i)
+    }
+}
+
+/// Does what the news ask for, and closes the sessions whose agent went, each once all that its going brought is told and the end of its
+/// turn is not to come any more. What the threads are to do is ready behind it.
+priv fn Server.settle(mut s: Server, now: chord.session.Now) {
+    s.tell_teams(now)
+    s.follow_accounts()
+    s.follow(now)
+    let gone: Vec<u64> = []
+    for each in s.entries { if each.is_gone && !each.turns.is_awaited() { gone.push(each.session) } }
+    for session in gone {
+        if s.at(session) is .Some(i) { s.entries[i].app.close(now) }
+        s.follow(now)
+    }
+    s.look_beside(now)
+    let over: Vec<u64> = []
+    for each in s.entries { if each.is_over && !each.app.has_agent() { over.push(each.session) } }
+    for session in over { if s.at(session) is .Some(i) { s.closed(i) } }
+    for i in 0..s.entries.len() { s.entries[i].app.yields(mut s.to_agents, mut s.to_finder, mut s.to_records, mut s.to_server) }
+    for i in 0..s.resting.len() {
+        s.resting[i].yields(mut s.to_agents, mut s.to_finder, mut s.to_records, mut s.to_server)
+        s.resting[i].news = []
+        s.resting[i].parted = []
+    }
+    s.resting.retain { each => !each.is_at_rest() }
+}
+
+/// A prompt's answer: how its turn ended, and with which tokens, as the agent counted them.
+priv fn Server.over(mut s: Server, ask: u64, end: chord.session.End, tokens: Option<Vec<(chord.session.Tokens, chord.json.Number)>>) {
+    let reason = match end {
+        .Failed { failure } => return s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: failure.message.clone() }),
+        .Stopped { reason } => reason.clone(),
+    }
+    let usage = if tokens is .Some(its) { ",\"usage\":${chord.session.written_tokens(its)}" } else { "" }
+    s.answer(ask, "{\"stopReason\":${chord.json.encoded(reason)}$usage}")
+}
+
+/// Passes an update or a request on, once the client has the session's id.
+priv fn Server.relay(mut s: Server, i: u64, what: Held, now: chord.session.Now) {
+    if !s.entries[i].is_live { return s.entries[i].held.push(what.clone()) }
+    match what {
+        .Update { update, subagent } => s.update(i, update, subagent, now),
+        .Ask { wait } => s.ask(i, wait, now),
+        // Its close stops them, which is no news to who closed it.
+        .Watched { running, ended } => if !s.entries[i].is_closed { s.tell_monitors(s.clients(i), running, ended) },
+    }
+}
+
+priv fn Server.update(mut s: Server, i: u64, update: str, subagent: str, now: chord.session.Now) {
+    let doc = chord.json.read(update) catch { std.json.Bad { .. } => return }
+    let root = doc.root()
+    let .Some(upstream) = s.entries[i].upstream.clone() else { return }
+    let params = upstream.mapped(s.takes, root, subagent)
+    s.entries[i].upstream = .Some(move upstream)
+    if params is .Some(its) { s.tell("session/update", its) }
+    if subagent.is_empty() && (word(root, "sessionUpdate") is "config_option_update" | "current_mode_update") { s.tell_configuration(i) }
+    if subagent.is_empty() && chord.notices.is_moved(s.agent, root) { s.notice(i, now) }
+}
+
+/// What the agent asks goes to the client as it is, but for the session's id. Refused, and never let through, is what the client could not
+/// tell whose it is. `beside` is the place of the agent beside main that asks, none where it is main or a task of main's.
+fn Server.ask(mut s: Server, i: u64, wait: u64, now: chord.session.Now, beside: Option<u64> = .None) {
+    let main = s.entries[i].upstream.clone()
+    let its_own: Option<chord.client.Upstream> = if beside is .Some(k) { .Some(s.entries[i].routes[k].upstream.clone()) } else { move main }
+    let .Some(upstream) = its_own else { return }
+    let session = if beside is .Some(k) { s.entries[i].routes[k].session } else { s.entries[i].session }
+    let params = ""
+    let offered: Vec<str> = []
+    let from = ""
+    let is_form = false
+    let is_plan = false
+    if s.entries[i].app.session(session) is .Some(its) { for each in its.waits { if each.id == wait {
+        params = each.params.clone()
+        offered = each.options.map { option => option.id.clone() }
+        from = each.from.clone()
+        is_form = each.of is .Form | .Input { .. }
+        // A plan is always of the session itself.
+        is_plan = each.of is .Plan { .. }
+        if is_plan { from = upstream.agents.clone() }
+        // The task of an agent is never that agent, whatever it says; and a form of no session is not asked.
+        if !each.task.is_empty() && (from == upstream.agents || is_form && is_of_no_session(each.params)) { from = "" }
+    } } }
+    // Taken back while the client did not have the session's id.
+    if params.is_empty() { return }
+    let is_known = upstream.knows(from)
+    if !is_known || (beside.is_some() || from != upstream.agents) && !s.takes.subagents {
+        if is_known { s.note("refused a subagent's ${if is_form { "form" } else if is_plan { "plan" } else { "permission" }}: the client takes no subagents") } else if !is_form { s.note("refused a permission for a session it does not know") }
+        if beside is .Some(k) { s.entries[i].routes[k].has_heard(wait) }
+        return s.entries[i].app.settle_ask(session, Out { wait, call: 0, method: if is_form { FORM } else { PERMISSION }, offered: [] }, .None, now)
+    }
+    let doc = chord.json.read(params) catch { std.json.Bad { .. } => return }
+    let method = if is_form { FORM } else { PERMISSION }
+    let (call, line) = s.client.call(method, chord.json.with_members(.Some(doc.root()), [("sessionId", chord.json.encoded(upstream.id_of(from)))]))
+    let its = Out { wait, call, method: move method, offered: move offered }
+    s.say(line)
+    if beside.is_some() { return s.entries[i].asks_beside.push(Beside { session, out: move its }) }
+    s.entries[i].asks.push(move its)
+    s.tell_state(i)
+}
+
+priv fn is_of_no_session(params: str) -> bool {
+    let doc = chord.json.read(params) catch { std.json.Bad { .. } => return true }
+    word(doc.root(), "sessionId").is_empty()
+}
+
+/// What the client said to a request of this session, or none: never a yes. It goes to that session alone, and there to who asked.
+priv fn App.settle_ask(mut a: App, session: u64, its: Out, result: Option<std.json.DocNode>, now: chord.session.Now) {
+    if its.method != FORM {
+        let _ = a.want(session, .Answer { wait: its.wait, option: chord.client.chosen(its.offered, result) }, now)
+        return
+    }
+    let answer = chord.client.filled_in(result)
+    let is_input = false
+    if a.session(session) is .Some(of) { is_input = of.waits.any({ w => w.id == its.wait && w.of is .Input { .. } }) }
+    if !is_input {
+        let _ = a.want(session, .FillIn { wait: its.wait, answer: move answer }, now)
+        return
+    }
+    let doc = chord.json.read(answer) catch { std.json.Bad { .. } => return }
+    let _ = a.want(session, .AnswerInput { wait: its.wait, reply: chord.session.Reply.of(doc.root()) }, now)
+}
+
+/// Says what the session is at, where that is not what the client last heard.
+priv fn Server.tell_state(mut s: Server, i: u64) {
+    if !s.entries[i].is_live || s.entries[i].is_closed { return }
+    let state = s.entries[i].turns.state(!s.entries[i].asks.is_empty())
+    if state == s.entries[i].told { return }
+    s.entries[i].told = state
+    s.tell("_chord/session/state", state.params(s.clients(i)))
+}
+
+/// Says how the session is set, where that is not what the client last heard.
+priv fn Server.tell_configuration(mut s: Server, i: u64) {
+    if !s.entries[i].is_live { return }
+    let .Some(upstream) = s.entries[i].upstream.clone() else { return }
+    let .Some(its) = s.its(i) else { return }
+    let params = upstream.change(its.offer)
+    s.entries[i].upstream = .Some(move upstream)
+    if params is .Some(change) { s.tell("session/update", change) }
+}
+
+/// How the session is set, for an answer.
+priv fn Server.configuration(mut s: Server, i: u64) -> str {
+    let .Some(upstream) = s.entries[i].upstream.clone() else { return "[]" }
+    let .Some(its) = s.its(i) else { return "[]" }
+    let all = upstream.answered(its.offer)
+    s.entries[i].upstream = .Some(move upstream)
+    all
+}

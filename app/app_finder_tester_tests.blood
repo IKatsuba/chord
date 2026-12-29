@@ -1,0 +1,43 @@
+namespace chord.app
+
+test "a queued prompt links only files still offered when its turn starts" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-queued-files-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.write_text("$root/old", "")?
+        let a = App.new(chord.host.Environment {})
+        assert a.open(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: root.clone() }, AT) == 1
+        a.heard(.Lines { proc: 1, lines: [INITIALIZED.clone(), CREATED.clone()] }, AT)
+        for text in ["busy", "@old @new @\"a b\" @new"] {
+            assert a.want(1, .Send { prompt: chord.session.Prompt { text: text.clone() } }, AT)
+        }
+        assert a.finds.is_empty() && a.sessions[0].queue.len() == 1
+        a.out = []
+        std.sys.write_text("$root/.gitignore", "old\n")?
+        std.sys.write_text("$root/a b", "")?
+        std.sys.write_text("$root/new", "")?
+        a.heard(.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#] }, AT)
+        let now = chord.session.Now { ms: 2000, wall: 10000 }
+        a.due(now)
+        assert a.finds.len() == 1 && a.out.is_empty()
+        let link = chord.host.Link.open()
+        scope {
+            let t = fork { chord.host.find_files(link) { } }
+            link.find(a.finds[0].clone())
+            if move link.news.recv_timeout(2_000_000_000) is .Ok(batch) {
+                for event in batch { a.heard(event.clone(), now) }
+            }
+            link.find(.Leave)
+            std.tasks.Task.join_ok(move t)
+        }
+        chord.host.Link.close(move link)
+        assert a.out.len() == 1
+        if a.out[0] is .Write { proc, line } {
+            assert proc == 1 && line.contains("\"method\":\"session/prompt\"")
+            assert line.split("\"type\":\"resource_link\"").len() == 3
+            assert line.contains("/new\"},{\"type\":\"resource_link\",\"name\":\"a b\"")
+            assert line.contains("/a%20b\"")
+        } else { assert false }
+    }
+}

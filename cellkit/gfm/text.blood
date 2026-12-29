@@ -1,0 +1,318 @@
+// Follows `util.dart` and `patterns.dart` of `markdown` 7.3.1, as the Dart app calls them:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+namespace cellkit.gfm
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+priv fn is_alnum(c: u8) -> bool { is_letter(c) || is_digit(c) }
+
+/// What the name of a mailbox holds.
+priv fn is_local(c: u8) -> bool { is_alnum(c) || c == '-' || c == '_' || c == '.' || c == '+' }
+
+priv fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// Whether `c` is one of `set`, which is ASCII.
+priv fn is_one(c: u8, set: str) -> bool {
+    for i in 0..set.len() { if set.byte(i) == c { return true } }
+    false
+}
+
+/// ASCII punctuation, which a backslash can escape.
+priv fn is_mark(c: u8) -> bool { c > ' ' && c < 0x7F && !is_alnum(c) }
+
+/// What `\s` matches in a Dart regular expression.
+priv fn is_space(c: u32) -> bool { c == ' ' || c >= 9 && c <= 13 || c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF }
+
+priv fn is_white(text: str) -> bool {
+    for c in text.chars() { if !is_space(c) { return false } }
+    true
+}
+
+/// Dart's `trim`, which takes U+0085 off too.
+priv fn trimmed(text: str) -> view str {
+    let from: u64 = 0
+    let to = text.len()
+    while from < to {
+        let c = std.text.decode_char(text, from).c
+        if !is_space(c) && c != 0x85 { break }
+        from = end_of(text, from)
+    }
+    while to > from {
+        let at = text.floor_char_boundary(to - 1)
+        let c = std.text.decode_char(text, at).c
+        if !is_space(c) && c != 0x85 { break }
+        to = at
+    }
+    text[from..to]
+}
+
+priv fn is_punctuation(c: u32) -> bool {
+    let low: u64 = 0
+    let high = PUNCTUATION.len() / 2
+    while low < high {
+        let mid = (low + high) / 2
+        if c < PUNCTUATION[mid * 2] { high = mid } else if c > PUNCTUATION[mid * 2 + 1] { low = mid + 1 } else { return true }
+    }
+    false
+}
+
+/// Past the character at `at`.
+priv fn end_of(text: str, at: u64) -> u64 {
+    let to = at + 1
+    while to < text.len() && text.byte(to) & 0xC0 == 0x80 { to += 1 }
+    to
+}
+
+/// Whether `start`, in small letters, stands at `at` in letters of any size.
+priv fn begins(text: str, at: u64, start: str) -> bool {
+    if at + start.len() > text.len() { return false }
+    for i in 0..start.len() {
+        let c = text.byte(at + i)
+        if c != start.byte(i) && !(is_letter(c) && c | 0x20 == start.byte(i)) { return false }
+    }
+    true
+}
+
+/// `c` as text. Half of a surrogate pair is held as U+10D800 to U+10DFFF (cells/width.blood).
+priv fn as_text(c: u32) -> str {
+    let held = if c >= 0xD800 && c < 0xE000 { c + 0x100000 } else { c }
+    std.text.from_scalar(held)
+}
+
+priv fn is_half(c: u32) -> bool { c >= 0xD800 && c < 0xE000 || c >= 0x10D800 && c < 0x10E000 }
+
+/// `text` with two halves that have come to stand side by side as the character they make.
+priv fn rejoined(text: str) -> str {
+    let out = ""
+    let first: u32 = 0
+    for c in text.chars() {
+        if first > 0 && c >= 0x10DC00 && c < 0x10E000 {
+            out.push(as_text(0x10000 + (first - 0x10D800 << 10) + (c - 0x10DC00)))
+            first = 0
+            continue
+        }
+        if first > 0 { out.push(as_text(first)) }
+        first = if c >= 0x10D800 && c < 0x10DC00 { c } else { 0 }
+        if first == 0 { out.push(as_text(c)) }
+    }
+    if first > 0 { out.push(as_text(first)) }
+    out
+}
+
+/// An entity that takes `size` bytes, and its characters.
+priv struct Entity { size: u64, chars: Vec<u32> }
+
+priv fn entity_at(text: str, at: u64) -> Option<Entity> {
+    let from = at + 1
+    let is_number = from < text.len() && text.byte(from) == '#'
+    if is_number { from += 1 }
+    let is_hex = is_number && from < text.len() && text.byte(from) | 0x20 == 'x'
+    if is_hex { from += 1 }
+    let to = from
+    let value: u32 = 0
+    while to < text.len() && is_alnum(text.byte(to)) {
+        if is_number {
+            let c = text.byte(to)
+            if to - from == (if is_hex { 6u64 } else { 7u64 }) { return .None }
+            if is_digit(c) { value = value * (if is_hex { 16u32 } else { 10u32 }) + (c - '0').to_u32() } else if is_hex && c | 0x20 <= 'f' { value = value * 16 + ((c | 0x20) - 'a').to_u32() + 10 } else { return .None }
+        }
+        to += 1
+    }
+    if to == from || to == text.len() || text.byte(to) != ';' { return .None }
+    let size = to + 1 - at
+    if !is_number {
+        let .Some(chars) = named(text[from..to]) else { return .None }
+        return .Some(Entity { size, chars })
+    }
+    // In decimal, 1 is replaced as 0 is.
+    if value == 0 || value > 0x10FFFF || !is_hex && value == 1 { value = 0xFFFD }
+    .Some(Entity { size, chars: [value] })
+}
+
+priv fn named(name: str) -> Option<Vec<u32>> {
+    let low: u64 = 0
+    let high = ENTITIES.len() - 1
+    // A line starts after `low`, and one ends at `high`.
+    while low < high {
+        let from = (low + high) / 2
+        while ENTITIES.byte(from) != '\n' { from -= 1 }
+        let at = from + 1
+        let i: u64 = 0
+        while i < name.len() && ENTITIES.byte(at) == name.byte(i) {
+            i += 1
+            at += 1
+        }
+        if i == name.len() && ENTITIES.byte(at) == ' ' {
+            let out: Vec<u32> = []
+            while ENTITIES.byte(at) != '\n' {
+                let c = ENTITIES.byte(at)
+                let last = out.len()
+                if c == ' ' { out.push(0) } else { out[last - 1] = out[last - 1] * 16 + (if is_digit(c) { (c - '0').to_u32() } else { (c - 'a').to_u32() + 10 }) }
+                at += 1
+            }
+            return .Some(out)
+        }
+        if i == name.len() || name.byte(i) < ENTITIES.byte(at) { high = from } else {
+            while ENTITIES.byte(at) != '\n' { at += 1 }
+            low = at
+        }
+    }
+    .None
+}
+
+/// `text` without the backslashes that escape.
+priv fn unescaped(text: str) -> str {
+    let out = ""
+    let since: u64 = 0
+    let at: u64 = 0
+    while at + 1 < text.len() {
+        if text.byte(at) == '\\' && is_mark(text.byte(at + 1)) {
+            out.push(text[since..at])
+            since = at + 1
+            at += 1
+        }
+        at += 1
+    }
+    out.push(text[since..text.len()])
+    out
+}
+
+/// An address with its entities read and what it cannot hold in percents; percents that are there stay.
+priv fn cleaned(url: str) -> str {
+    let out = ""
+    let part = ""
+    let since: u64 = 0
+    let at: u64 = 0
+    let has_halves = false
+    while at < url.len() {
+        let c = url.byte(at)
+        if c == '%' && at + 2 < url.len() && is_hex(url.byte(at + 1)) && is_hex(url.byte(at + 2)) {
+            part.push(url[since..at])
+            push_encoded(mut out, if has_halves { rejoined(part) } else { part })
+            part = ""
+            out.push(url[at..at + 3])
+            at += 3
+            since = at
+            continue
+        }
+        if c == '&' {
+            if entity_at(url, at) is .Some(e) {
+                part.push(url[since..at])
+                for char in e.chars { part.push(as_text(char)) }
+                has_halves = has_halves || is_half(e.chars[0])
+                at += e.size
+                since = at
+                continue
+            }
+        }
+        at += 1
+    }
+    part.push(url[since..url.len()])
+    push_encoded(mut out, if has_halves { rejoined(part) } else { part })
+    out
+}
+
+priv fn is_hex(c: u8) -> bool { is_digit(c) || c | 0x20 >= 'a' && c | 0x20 <= 'f' }
+
+/// Dart's `Uri.encodeFull`.
+priv fn encoded(url: str) -> str {
+    let out = ""
+    push_encoded(mut out, url)
+    out
+}
+
+priv fn push_encoded(mut out: str, url: str) {
+    let digits = "0123456789ABCDEF"
+    let since: u64 = 0
+    let at: u64 = 0
+    while at < url.len() {
+        let c = url.byte(at)
+        if is_alnum(c) || is_one(c, "!#$&'()*+,-./:;=?@_~") {
+            at += 1
+            continue
+        }
+        if since < at { out.push(url[since..at]) }
+        if c >= 0xF0 && is_half(std.text.decode_char(url, at).c) {
+            out.push("%EF%BF%BD")
+            at += 4
+            since = at
+            continue
+        }
+        let high = (c >> 4).to_u64()
+        let low = (c & 15).to_u64()
+        out.push("%")
+        out.push(digits[high..high + 1])
+        out.push(digits[low..low + 1])
+        at += 1
+        // Inside a character no slice may start, but the bytes there are all encoded.
+        since = at
+    }
+    if since < at { out.push(url[since..at]) }
+}
+
+/// A label as definitions are looked up by: its case folded, white space as one space.
+priv fn folded(label: str) -> str {
+    let out = ""
+    let was_blank = false
+    for c in trimmed(label).chars() {
+        let is_blank = c == ' ' || c == '\t' || c == '\n' || c == '\r'
+        if is_blank {
+            if !was_blank { out.push(" ") }
+        } else if c < 0x80 {
+            out.push(as_text(if c >= 'A' && c <= 'Z' { c + 32 } else { c }))
+        } else { push_folded(mut out, c) }
+        was_blank = is_blank
+    }
+    out
+}
+
+priv fn push_folded(mut out: str, c: u32) {
+    for i in 0..UNFOLDED.len() / 4 {
+        if UNFOLDED[i * 4] != c { continue }
+        for j in 1u64..4 { if UNFOLDED[i * 4 + j] > 0 { out.push(as_text(UNFOLDED[i * 4 + j])) } }
+        return
+    }
+    let low: u64 = 0
+    let high = FOLDED.len() / 4
+    while low < high {
+        let mid = (low + high) / 2
+        let first = FOLDED[mid * 4]
+        if c < first { high = mid } else if c > FOLDED[mid * 4 + 1] { low = mid + 1 } else {
+            let step = FOLDED[mid * 4 + 2]
+            if step > 1 && (c - first) % step != 0 { break }
+            return out.push(as_text(FOLDED[mid * 4 + 3] + (c - first)))
+        }
+    }
+    out.push(as_text(c))
+}

@@ -1,0 +1,55 @@
+namespace chord.ui
+
+test "a pinned start names the cleaned account before the pin and ways, and omits stderr" {
+    let h = opening_of(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, pinned: "fake@1", cwd: WORK }, 80, 24, false, 8_000)
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"authMethods":[{"name":"Browser","description":"Opens a page"}]}}"#,
+        r#"{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"authenticated","accounts":[{"label":"\u001b[31mRed\u001b[0m\nplan","description":"team\r\nnext"}]}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Sign in first"}}"#,
+    ])
+    let words = chord.host.Listener {}
+    words.add(std.bytes.of_str("private stderr\n"))
+    let _ = h.hears([.Gone { proc: h.proc, exit: .Code { code: 1 }, words: words.words() }])
+    assert h.shows("fake reports Red plan · team next.\n      chord ran fake@1, the version this chord pins.\n      fake offers this sign-in:\n        Browser · Opens a page")
+    assert !h.shows("private stderr") && !h.shows("[31m")
+    h.reads("/status\r")
+    assert h.shows("starting…") && !h.shows("Account:")
+}
+
+test "at 80 columns status and a refused turn wrap the same cleaned address at different insets" {
+    let h = opening(80, 40)
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#,
+        r#"{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"authenticated","accounts":[{"label":"\u001b[31mChatGPT\u001b[0m Enterprise\nwith a long name","description":"signed in through the\nbrowser on this computer","name":"Person With A Long Name","email":"person.with.a.long.address@example.com","organization":"An Example Organization With Many Words"}]}}"#,
+    ])
+    h.reads("/status\r")
+    assert h.shows("Account:   ChatGPT Enterprise with a long name · signed in through the\n                 browser on this computer · Person With A Long Name · person.\n                 with.a.long.address@example.com")
+    h.reads("go\r")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Sign in first"}}"#])
+    assert h.shows("fake reports ChatGPT Enterprise with a long name · signed in through the\n      browser on this computer · Person With A Long Name · person.with.a.long.\n      address@example.com")
+    assert !h.shows("[31m")
+}
+
+test "signback restores the failed turn and its ways without borrowing the reopened account" {
+    let was = chord.record.Earlier { path: "/records/r.jsonl", session: "s", agent: "fake", cwd: WORK, used: 0.0, prompt: "one" }
+    let h = opening_of(again_of(was), 80, 40, false, 119_000)
+    let reading = chord.record.Reading.new()
+    for line in [
+        r#"{"type":"session","version":1,"sessionId":"s","agent":"fake","cwd":"/w","at":5000}"#,
+        r#"{"type":"opened","at":5000}"#,
+        r#"{"type":"state","options":{}}"#,
+        r#"{"type":"prompt","turnId":"turn-1","at":5000,"prompt":"one","images":0}"#,
+        r#"{"type":"result","turnId":"turn-1","result":{"status":"failed","error":{"message":"Authentication required","code":"-32000","signIn":{"message":"Authentication required","ways":[{"name":"Log in","description":"Opens a page"},{"name":"API key"}]}}}}"#,
+    ] { reading.line(line) catch { chord.record.OtherVersion { .. } => break } }
+    let _ = h.hears([.Recalled { session: 1, past: chord.record.Reading.done(move reading) }])
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"authenticated","accounts":[{"label":"New account"}]}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ])
+    assert h.shows("fake needs a sign-in: Authentication required\n   ⎿  fake offers these sign-ins:\n        Log in · Opens a page\n        API key")
+    assert !h.shows("New account") && !h.shows("person@example.com")
+    h.reads("/status\r")
+    assert h.shows("Account:   New account") && !h.shows("fake reports New account")
+}

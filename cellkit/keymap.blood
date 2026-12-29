@@ -1,0 +1,270 @@
+/// Key sequences bound to actions in contexts; it knows no action of the app's.
+namespace cellkit
+
+/// One press: a character or a `KEY_*` code, a letter in lower case, and the `MOD_*` held with it. A character
+/// that is a control or in Unicode's private area carries `LITERAL`, as its number may also be a key's.
+@derive(Copy, Eq, Show)
+pub struct Stroke { pub code: u32, pub mods: u8 = 0 }
+
+/// Marks a code as the character itself: U+E008 is not the key up, nor U+001B escape.
+pub const LITERAL: u32 = 0x8000_0000
+
+/// `given` is a binding that a file stated; the others are the defaults.
+@derive(Eq)
+pub struct Bind<C, A> { pub context: C, pub keys: Vec<Stroke>, pub action: A, pub given: bool = false }
+
+/// Every binding, in the order they were bound.
+pub struct Keymap<C, A> { pub binds: Vec<Bind<C, A>> }
+
+/// The strokes of a sequence pressed so far. It lets go by itself at `until`, in monotonic milliseconds:
+/// that is a time for the app's clock, and `expire` is for its `due`.
+pub struct Held { pub keys: Vec<Stroke> = [], pub until: u64 = 0 }
+
+/// How long a sequence waits for its next key.
+pub const HOLD_MS: u64 = 3000
+
+/// What a press did.
+@derive(Copy, Eq, Show)
+pub enum Press<A> {
+    /// It is bound to nothing: the event goes on to the text or the list.
+    Free
+    /// A sequence began or went on.
+    Waiting
+    /// It ended a held sequence and is bound to nothing after it: it is swallowed. An app whose ctrl+c
+    /// does its own work even then calls `Held.let_go` before `press`.
+    Dropped
+    Act { action: A }
+}
+
+/// Where a reading of a press comes from.
+@derive(Copy, Eq, Show)
+pub enum Origin {
+    /// A character that is no letter without the shift that was reported with it: `?` for shift and `?`.
+    Bare
+    /// As typed.
+    Typed
+    /// The key in the same place on a US layout: ctrl+x for ctrl+ч.
+    Placed
+}
+
+/// One of the strokes that a press may mean.
+@derive(Copy, Eq, Show)
+pub struct Reading { pub stroke: Stroke, pub origin: Origin = .Typed }
+
+/// What a press may mean, the best first; nothing for any other event. `by_place` gives the US characters in the
+/// place of a typed one, for terminals that do not name the place themselves.
+pub fn readings(ev: terminal.Event, by_place: u32 -> Vec<u32>) -> Vec<Reading> {
+    let .Key { code, mods, kind, key, us_key } = ev else { return [] }
+    if kind == terminal.KEY_RELEASE { return [] }
+    // Text without a key: the filter passes on so a typed character whose number is a key's.
+    if key == 0 { return [Reading { stroke: Stroke { code: literal(code), mods } }] }
+    // Kitty's protocol names the key under a shift, and the shift by itself.
+    let c = if (mods & terminal.MOD_SHIFT) != 0 && key != 0 && is_char(key) { key } else { code }
+    let typed = stroke(c, mods)
+    let out: Vec<Reading> = []
+    if (mods & terminal.MOD_SHIFT) != 0 && is_char(c) && !has_case(c) {
+        out.push(Reading { stroke: stroke(c, mods ^ terminal.MOD_SHIFT), origin: .Bare })
+    }
+    out.push(Reading { stroke: typed })
+    let places: Vec<Stroke> = []
+    if us_key is .Some(us) {
+        let shifted = if (mods & terminal.MOD_SHIFT) != 0 { us_shifted(us) } else { Option<u32>.None }
+        places.push(if shifted is .Some(s) { stroke(s, mods ^ terminal.MOD_SHIFT) } else { stroke(us, mods) })
+    }
+    if is_char(c) { for us in by_place(c) { places.push(stroke(us, mods)) } }
+    for s in places {
+        if s != typed && !out.any({ r => r.origin == .Placed && r.stroke == s }) { out.push(Reading { stroke: s, origin: .Placed }) }
+    }
+    out
+}
+
+/// A key in lower case. Its capital stands for shift, but not with ctrl: there a terminal cannot tell the two.
+priv fn stroke(c: u32, mods: u8) -> Stroke {
+    let small = if is_char(c) { lower(c) } else { c }
+    Stroke { code: small, mods: if small != c && (mods & terminal.MOD_CTRL) == 0 { mods | terminal.MOD_SHIFT } else { mods } }
+}
+
+/// A character that no key's code may be taken for.
+priv fn literal(c: u32) -> u32 { if is_typed(c.to_u64()) { c } else { c | LITERAL } }
+
+/// Whether it is a character with a shape of its own, not the space nor a key with a name.
+priv fn is_char(c: u32) -> bool { c > 32 && is_typed(c.to_u64()) }
+
+priv fn lower(c: u32) -> u32 { std.text.lower_char(std.text.Char(c)) }
+
+priv fn has_case(c: u32) -> bool { lower(c) != c || std.text.upper_char(std.text.Char(c)) != c }
+
+/// What a US keyboard types with shift in the place of a character.
+priv fn us_shifted(c: u32) -> Option<u32> {
+    let at = "`1234567890-=[]\\;',./".find(std.text.from_scalar(c)) catch { std.NotFound => return .None }
+    .Some("~!@#$$%^&*()_+{}|:\"<>?".byte(at).to_u32())
+}
+
+/// Whether a sequence is `start` or goes on from it.
+pub fn starts_with(keys: [Stroke], start: [Stroke]) -> bool {
+    if start.len() > keys.len() { return false }
+    for i in 0..start.len() { if keys[i] != start[i] { return false } }
+    true
+}
+
+/// Lets the held sequence go; true when there was one.
+pub fn Held.let_go(mut h: Held) -> bool {
+    let had = !h.keys.is_empty()
+    h.keys.clear()
+    had
+}
+
+/// Lets the held sequence go when its time has passed; true when it did.
+pub fn Held.expire(mut h: Held, now: u64) -> bool { now >= h.until && h.let_go() }
+
+/// What a press does.
+///
+/// - `live` is the contexts heard now, the innermost first. A context's own binding goes before those further
+///   out, and in it a whole sequence before a longer one that begins with it. Once a sequence is held, a whole
+///   one in any context goes first.
+/// - `on` says whether an action can run now. One that cannot is as if unbound.
+/// - `typing` is for a text field that takes what is typed. A character is then its key's place on a US layout
+///   only where that is all of a binding, or inside a held sequence.
+pub fn Keymap.press<C: std.Copy + std.Eq, A: std.Copy>(
+    map: Keymap<C, A>, mut held: Held, readings: [Reading], live: [C], typing: bool, now: u64, on: A -> bool,
+) -> Press<A> {
+    if readings.is_empty() { return .Free }
+    let _ = held.expire(now)
+    let waited = !held.keys.is_empty()
+    for r in readings {
+        let is_text = (r.stroke.mods & (255 ^ terminal.MOD_SHIFT)) == 0
+        let is_whole = match r.origin { .Typed => false, .Bare => true, .Placed => typing && !waited && is_text }
+        let keys = held.keys.clone()
+        keys.push(r.stroke)
+        let begins = false
+        // A longer sequence further in keeps the key from a whole one further out, for a reading that begins none too.
+        let is_shadowed = false
+        for context in live {
+            for b in map.binds {
+                if b.context != context || !starts_with(b.keys, keys) || !on(b.action) { continue }
+                if b.keys.len() == keys.len() {
+                    held.keys.clear()
+                    return .Act(b.action.clone())
+                }
+                if is_whole { is_shadowed = true } else { begins = true }
+            }
+            if (begins || is_shadowed) && !waited { break }
+        }
+        if begins {
+            held.keys = move keys
+            held.until = now + HOLD_MS
+            return .Waiting
+        }
+    }
+    if held.let_go() { .Dropped } else { .Free }
+}
+
+/// Every sequence of an action, in the order they were bound.
+pub fn Keymap.keys_of<C, A: std.Copy + std.Eq>(map: Keymap<C, A>, action: A) -> Vec<Vec<Stroke>> {
+    let out: Vec<Vec<Stroke>> = []
+    for b in map.binds { if b.action == action { out.push(b.keys.clone()) } }
+    out
+}
+
+/// Leaves the bindings of the actions that `keep` lets through.
+pub fn Keymap.only<C, A: std.Copy>(mut map: Keymap<C, A>, keep: A -> bool) { map.binds.retain { b => keep(b.action) } }
+
+/// Why what a file says is no key.
+@derive(Eq, Show)
+pub struct BadKey { pub why: str }
+
+/// A sequence as a file writes it: `ctrl+x a`, `ctrl+shift+p`.
+pub fn sequence(text: str) -> Vec<Stroke> fails { BadKey } {
+    let out: Vec<Stroke> = []
+    for word in words(text) { out.push(parse_stroke(word)?) }
+    if out.is_empty() { fail BadKey { why: "no key" } }
+    out
+}
+
+/// The text at Dart's white space. U+0085 is that only at the ends.
+priv fn words(text: str) -> Vec<str> {
+    let chars: Vec<std.text.Char> = []
+    for c in text.chars() { chars.push(c) }
+    let from: u64 = 0
+    let to = chars.len()
+    while from < to && (is_space(chars[from]) || chars[from] == 0x85) { from += 1 }
+    while to > from && (is_space(chars[to - 1]) || chars[to - 1] == 0x85) { to -= 1 }
+    let out: Vec<str> = []
+    let word = ""
+    for i in from..to {
+        if !is_space(chars[i]) { word.push(std.text.from_scalar(chars[i])) } else if !word.is_empty() { out.push(std.mem.replace(mut word, "")) }
+    }
+    if !word.is_empty() { out.push(move word) }
+    out
+}
+
+priv fn is_space(c: u32) -> bool {
+    c >= 9 && c <= 13 || c == 32 || c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF
+}
+
+priv fn parse_stroke(text: str) -> Stroke fails { BadKey } {
+    let small = std.text.lower(text)
+    let parts: Vec<str> = []
+    // A `+` at the end after another is the plus key itself.
+    if small.ends_with("++") {
+        let front = small[..small.len() - 2].clone()
+        parts = front.split("+")
+        parts.push("+")
+    } else { parts = small.split("+") }
+    let name = parts.try_pop() ?? ""
+    let mods: u8 = 0
+    for part in parts {
+        mods |= match part {
+            "ctrl" | "control" => terminal.MOD_CTRL,
+            "alt" | "opt" | "option" | "meta" => terminal.MOD_ALT,
+            "shift" => terminal.MOD_SHIFT,
+            "cmd" | "command" | "super" | "win" => terminal.MOD_SUPER,
+            _ => fail BadKey { why: "\"$part\" is not a modifier" },
+        }
+    }
+    if name == "wheelup" || name == "wheeldown" {
+        fail BadKey { why: "the wheel always scrolls the transcript and cannot be bound" }
+    }
+    for (code, spelling, _) in NAMED { if spelling == name { return Stroke { code, mods } } }
+    match name {
+        "esc" => return Stroke { code: terminal.KEY_ESCAPE, mods },
+        "return" => return Stroke { code: terminal.KEY_ENTER, mods },
+        _ => {},
+    }
+    if name.is_empty() || std.text.decode_char(name, 0).len != name.len() { fail BadKey { why: "\"$name\" is not a key" } }
+    Stroke { code: literal(std.text.decode_char(name, 0).c), mods }
+}
+
+/// A key's code, its name in a file and its name in the panel.
+priv const NAMED: [(u32, str, str); 14] = [
+    (terminal.KEY_ESCAPE, "escape", "esc"), (terminal.KEY_ENTER, "enter", "enter"),
+    (terminal.KEY_TAB, "tab", "tab"), (32, "space", "space"),
+    (terminal.KEY_BACKSPACE, "backspace", "backspace"), (terminal.KEY_DELETE, "delete", "delete"),
+    (terminal.KEY_UP, "up", "↑"), (terminal.KEY_DOWN, "down", "↓"),
+    (terminal.KEY_LEFT, "left", "←"), (terminal.KEY_RIGHT, "right", "→"),
+    (terminal.KEY_PAGE_UP, "pageup", "pgup"), (terminal.KEY_PAGE_DOWN, "pagedown", "pgdn"),
+    (terminal.KEY_HOME, "home", "home"), (terminal.KEY_END, "end", "end"),
+]
+
+/// A sequence as a hint or the status line names it: `ctrl+x a`, `esc`.
+pub fn hint(keys: [Stroke]) -> str { spelled(keys, "+", false) }
+
+/// A sequence as a panel of keys names it: `ctrl + x a`, `↑`.
+pub fn panel(keys: [Stroke]) -> str { spelled(keys, " + ", true) }
+
+priv fn spelled(keys: [Stroke], plus: str, is_short: bool) -> str {
+    let out = ""
+    for k in keys {
+        if !out.is_empty() { out.push(" ") }
+        for (bit, name) in [(terminal.MOD_CTRL, "ctrl"), (terminal.MOD_ALT, "alt"), (terminal.MOD_SHIFT, "shift"), (terminal.MOD_SUPER, "cmd")] {
+            if (k.mods & bit) != 0 { out.push(name); out.push(plus) }
+        }
+        out.push(name_of(k.code, is_short || k.code == terminal.KEY_ESCAPE))
+    }
+    out
+}
+
+priv fn name_of(code: u32, is_short: bool) -> str {
+    for (at, name, short) in NAMED { if at == code { return if is_short { short.clone() } else { name.clone() } } }
+    std.text.from_scalar(code & (std.u32.MAX ^ LITERAL))
+}

@@ -1,0 +1,99 @@
+namespace chord.ui
+
+test "vim: a held digit pending as a count cannot accept an arriving request" {
+    for (wait, want) in [(699u64, ""), (700, "7 \"y\"")] {
+        let h = completing()
+        h.w.start_vim()
+        h.reads("go\r")
+        h.reads("界é")
+        h.reads(ESC)
+        h.takes(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, "")
+        h.asks(7, "Write")
+        let _ = h.answers()
+        h.pass(wait)
+        h.takes(.Key { code: '1', mods: 0, kind: terminal.KEY_PRESS, key: '1' }, "")
+        assert h.answers() == want && h.draft() == "界é" && h.w.is_normal()
+    }
+}
+
+test "vim: a request owns Esc and a marked repeat while a replacement waits" {
+    for key in ["\u{1b}[49;1:2u", "\u{1b}[13;1:2u"] {
+        let h = completing(120, 40)
+        h.w.start_vim()
+        h.reads("go\r")
+        h.reads("word")
+        h.reads(ESC)
+        h.reads("r")
+        h.asks(7, "Write")
+        let _ = h.answers()
+        h.pass(1_000)
+        h.reads(key)
+        assert h.answers().is_empty() && h.shows("Write") && h.draft() == "word"
+        h.reads(ESC)
+        assert h.answers() == "7 \"n\"" && h.w.is_normal()
+        h.reads("ж")
+        assert h.draft() == "worж"
+    }
+}
+
+test "vim: an ignored editing key preserves the following literal or word object" {
+    for (op, last, expected) in [("r", "ц", "ц界 цde"), ("f", "цx", "a界 de"), ("di", "w", " цde")] {
+        let h = completing()
+        h.w.start_vim()
+        h.reads("a界 цde")
+        h.reads(ESC)
+        h.reads("0$op")
+        h.reads("\u{17}")
+        h.a.resize(30, 8)
+        h.frame()
+        h.reads(last)
+        assert "$op: ${h.draft()}" == "$op: $expected"
+    }
+}
+
+test "vim: a Russian layout reaches a rebound key on a recalled bash line" {
+    let h = completing(120, 40, r#"{"context":"Agents","bindings":{"x":null}},{"context":"Global","bindings":{"x":"history:search"}}"#)
+    h.w.start_vim()
+    h.reads("!echo safe\r")
+    assert h.ran.len() == 1
+    let _ = h.hears([.Ran { proc: 2, code: .Some(0), is_stopped: false }])
+    h.reads(ESC)
+    h.reads("x")
+    assert h.w.is_searching()
+    h.reads("safe\t")
+    assert h.w.is_bash && h.w.is_normal() && h.draft() == "echo safe"
+    h.reads("рч")
+    assert h.w.is_searching() && h.draft() == "echo safe" && h.ran.len() == 1
+}
+
+test "vim: a refused resume separates two chunks with the same message id" {
+    let h = completing()
+    h.w.start_vim()
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"first chunk"}}"#)
+    h.reads("/resume\r")
+    h.reads(ESC)
+    h.tells(r#"{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"last chunk"}}"#)
+    let screen = h.screen()
+    let refusal = screen.find("A turn is running")?
+    assert screen.find("first chunk")? < refusal && refusal < screen.find("last chunk")?
+    assert h.w.is_normal() && h.started == 1
+}
+
+test "vim: late output of the discarded process cannot mark a pending save as news" {
+    let h = completing(80, 24)
+    h.reads("/clear\r")
+    h.opens_next("next")
+    for i in 0..40 { h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m$i\",\"content\":{\"type\":\"text\",\"text\":\"row $i\"}}") }
+    h.reads("\u{1b}[H")
+    h.w.settings_file = .Some("/config/settings.json")
+    h.reads("/vim\r")
+    let id = h.w.keeping[0].id
+    let _ = h.hears([.Saved { id, why: .None }])
+    assert h.shows("lines below") && !h.shows("new output")
+    let old = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late"}}}}"#
+    let _ = h.hears([.Lines { proc: 1, lines: [old] }])
+    assert !h.shows("new output")
+    h.replies("current")
+    assert h.shows("new output")
+}

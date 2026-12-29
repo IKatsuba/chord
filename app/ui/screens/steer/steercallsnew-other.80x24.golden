@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › text:short open:a wait:1800 open:b close:a wait:1500 close:b hold
+
+ ⏺ reply words here
+
+   second paragraph
+
+ ⏺ Bash(make all)
+
+ ⏺ Read(notes.txt)
+   ⎿  Running…
+
+ › also look at the tests
+
+ ⏺ Heard: also look at the tests
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+9:1-2 #4eba65
+9:3-7 - - bold
+11:1-2 #47e7a5
+11:3-7 - - bold
+12:3-14 - - dim
+14:1-2 - - dim
+18:1-2 #d2ffe4
+18:2-4 #0a7470
+18:5-13 #47e7a5
+18:14-37 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

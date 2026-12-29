@@ -1,0 +1,393 @@
+// A `pattern` of a form's schema, which is JavaScript's with its `u` flag, read for Blood's `regex`, whose letters mean other things: `\w` and `\b`
+// there know every script, `$` stands before a last newline too, and `.` takes more. So what is common in such patterns is read here and
+// written out in what both of the package's engines take alike.
+namespace chord.forms
+
+/// What became of a pattern. `Refused` is one that the Dart app cannot read either, and then it checks nothing in the whole form; `Unread`
+/// one that it can and this cannot, whose values go to the agent unchecked.
+pub enum Reading { Read { pattern: Pattern }, Refused, Unread }
+
+pub struct Pattern { priv linear: Option<regex.Matcher> = .None, priv stepping: Option<regex.PcreMatcher> = .None }
+
+@derive(Copy)
+priv struct Wrong { is_unread: bool }
+
+const REFUSED: Wrong = Wrong { is_unread: false }
+const UNREAD: Wrong = Wrong { is_unread: true }
+
+pub fn pattern_of(text: str) -> Reading {
+    let all: Vec<u32> = []
+    for c in text.chars() {
+        let one: u32 = c
+        all.push(one)
+    }
+    let r = Reader { all, at: 0 }
+    try {
+        r.alternatives()?
+        // A `)` that closes nothing.
+        if r.at < r.all.len() { fail REFUSED }
+        if !r.looks_around { return .Read { pattern: Pattern { linear: .Some(regex.Matcher.compile(r.out, regex.CompileOptions { budget: .Runtime })?) } } }
+        // The engine that can look around goes back and forth, up to some 0.2 s from each place that it starts at: so only from one.
+        if !r.out.starts_with("\\A") || r.has_choice { return .Unread }
+        .Read { pattern: Pattern { stepping: .Some(regex.compile_pcre(r.out)?) } }
+    } catch {
+        Wrong { is_unread } => if is_unread { .Unread } else { .Refused },
+        regex.Refused { .. } => .Unread,
+    }
+}
+
+/// Whether a text is right by it. One that looks around can take some 0.1 s before `regex` gives up, a limit that nobody but the package can
+/// set. That sets `has_waited`, and with it none that looks around is asked: whatever it is given counts as right.
+fn Pattern.takes(p: Pattern, text: str, mut has_waited: bool) -> bool {
+    let bytes = std.bytes.of_str(chord.json.plain(text))
+    if p.linear is .Some(m) { return m.is_match_bytes_at(bytes.view_of(), 0) }
+    let .Some(m) = p.stepping else { return true }
+    if has_waited { return true }
+    try { m.try_is_match(bytes.view_of())? } catch {
+        regex.MatchLimitExceeded { .. } => {
+            has_waited = true
+            true
+        },
+    }
+}
+
+/// `out` is what is written so far. `has_choice` where a `|` stands outside every group.
+/// `copies` is how many times a part of the thing just read stands in it once its counts are written out.
+priv struct Reader { all: Vec<u32> = [], at: u64, out: str = "", depth: u64 = 0, names: Vec<str> = [], looks_around: bool = false, has_choice: bool = false, copies: u64 = 1 }
+
+/// The engine that never goes back writes counts in counts out and is slow at each character for it, `(a{0,200}){200}` 1 s on 2,000 of them, and
+/// nothing ends that. With as many copies it takes some 10 ms.
+priv const COPIES: u64 = 1_000
+
+priv fn Reader.next(r: Reader) -> u32 { if r.at < r.all.len() { r.all[r.at] } else { 0 } }
+
+priv fn Reader.takes(mut r: Reader, word: str) -> bool {
+    let at = r.at
+    for c in word.chars() {
+        if at == r.all.len() || r.all[at] != c { return false }
+        at += 1
+    }
+    r.at = at
+    true
+}
+
+priv fn Reader.alternatives(mut r: Reader) fails { Wrong } {
+    // Two groups may have one name only on two sides of a `|`.
+    let before = r.names.len()
+    let others: Vec<str> = []
+    let most: u64 = 1
+    while r.at < r.all.len() && r.next() != ')' {
+        if r.takes("|") {
+            if r.depth == 0 { r.has_choice = true }
+            while r.names.len() > before { others.push(r.names.pop() ?? "") }
+            r.out.push("|")
+            continue
+        }
+        r.copies = 1
+        if r.term()? { r.repeat()? }
+        if r.copies > most { most = r.copies }
+    }
+    r.copies = most
+    for each in others { r.names.push(each.clone()) }
+}
+
+/// Reads one thing; whether it may be repeated.
+priv fn Reader.term(mut r: Reader) -> bool fails { Wrong } {
+    if r.takes("^") {
+        r.out.push("\\A")
+        return false
+    }
+    if r.takes("$") {
+        r.out.push("\\z")
+        return false
+    }
+    if r.takes(".") {
+        r.out.push("[^\\x{a}\\x{d}\\x{2028}\\x{2029}]")
+        return true
+    }
+    if r.takes("(") { return r.group()? }
+    if r.takes("[") {
+        r.class()?
+        return true
+    }
+    let c = r.next()
+    if c is '*' | '+' | '?' | '{' | '}' | ']' { fail REFUSED }
+    if c == '\\' {
+        let letter = if r.at + 1 < r.all.len() { r.all[r.at + 1] } else { 0 }
+        if letter is 'b' | 'B' {
+            r.at += 2
+            r.out.push(if letter == 'b' { "(?-u:\\b)" } else { "(?-u:\\B)" })
+            return false
+        }
+        if letter >= '1' && letter <= '9' || letter == 'k' { fail UNREAD }
+        let set = Set {}
+        r.escaped(mut set, false)?
+        set.write(false, mut r.out)
+        return true
+    }
+    r.at += 1
+    write_one(c, mut r.out)
+    true
+}
+
+priv fn Reader.group(mut r: Reader) -> bool fails { Wrong } {
+    let looks = false
+    if r.takes("?:") { r.out.push("(?:") }
+    else if r.takes("?=") || r.takes("?!") || r.takes("?<=") || r.takes("?<!") {
+        let is_behind = r.all[r.at - 2] == '<'
+        r.out.push(if is_behind { "(?<" } else { "(?" })
+        std.text.push_scalar(mut r.out, r.all[r.at - 1])
+        looks = true
+        r.looks_around = true
+    } else if r.takes("?<") {
+        // What goes back to a group is not read, so its name only has to be its own.
+        let name = ""
+        while r.next() != '>' {
+            if !is_name(r.next()) { fail UNREAD }
+            std.text.push_scalar(mut name, r.next())
+            r.at += 1
+        }
+        r.at += 1
+        if r.names.contains(name) { fail REFUSED }
+        r.names.push(move name)
+        r.out.push("(?:")
+    } else if r.next() == '?' {
+        // The flags of a part, or what is none in JavaScript.
+        if r.takes("?>") || r.takes("?#") { fail REFUSED }
+        fail UNREAD
+    } else { r.out.push("(?:") }
+    r.depth += 1
+    // As deep as the calls here may go.
+    if r.depth > 100 { fail UNREAD }
+    r.alternatives()?
+    if !r.takes(")") { fail REFUSED }
+    r.depth -= 1
+    r.out.push(")")
+    !looks
+}
+
+priv fn is_name(c: u32) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' }
+
+/// How often the thing before it comes.
+priv fn Reader.repeat(mut r: Reader) fails { Wrong } {
+    let c = r.next()
+    if c is '*' | '+' | '?' {
+        r.at += 1
+        std.text.push_scalar(mut r.out, c)
+    } else if r.takes("{") {
+        let least = r.number()?
+        let most: Option<u64> = .Some(least)
+        if r.takes(",") { most = if r.next() == '}' { .None } else { .Some(r.number()?) } }
+        if !r.takes("}") { fail REFUSED }
+        if most is .Some(n) { if n < least { fail REFUSED } }
+        r.out.push(if most is .Some(n) { "{$least,$n}" } else { "{$least,}" })
+        let count = std.num.max(most ?? least, 1)
+        if r.copies > 1 && count > COPIES / r.copies { fail UNREAD }
+        r.copies *= count
+    } else { return }
+    // Whether it takes little or much says nothing about whether it matches.
+    let _ = r.takes("?")
+}
+
+priv fn Reader.number(mut r: Reader) -> u64 fails { Wrong } {
+    let digits = ""
+    while r.next() >= '0' && r.next() <= '9' {
+        std.text.push_scalar(mut digits, r.next())
+        r.at += 1
+    }
+    if digits.is_empty() { fail REFUSED }
+    if digits.len() > 9 { fail UNREAD }
+    std.num.parse_u64(digits) ?? 0
+}
+
+/// Characters as ranges, and properties of Unicode by the names both engines have for them.
+priv struct Set { ranges: Vec<(u32, u32)> = [], properties: Vec<str> = [] }
+
+priv const LAST: u32 = 0x10FFFF
+
+priv fn digits() -> Vec<(u32, u32)> { [('0', '9')] }
+
+priv fn letters() -> Vec<(u32, u32)> { [('0', '9'), ('A', 'Z'), ('_', '_'), ('a', 'z')] }
+
+priv fn blanks() -> Vec<(u32, u32)> { [(9, 13), (32, 32), (0xa0, 0xa0), (0x1680, 0x1680), (0x2000, 0x200a), (0x2028, 0x2029), (0x202f, 0x202f), (0x205f, 0x205f), (0x3000, 0x3000), (0xfeff, 0xfeff)] }
+
+/// Every other character. The ranges are in order.
+priv fn all_but(ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    let from: u32 = 0
+    for (first, last) in ranges {
+        if first > from { out.push((from, first - 1)) }
+        from = last + 1
+    }
+    out.push((from, LAST))
+    out
+}
+
+/// From after its `[` to after its `]`.
+priv fn Reader.class(mut r: Reader) fails { Wrong } {
+    let is_not = r.takes("^")
+    let set = Set {}
+    while !r.takes("]") {
+        if r.at == r.all.len() { fail REFUSED }
+        let first = r.member(mut set)?
+        if !(r.next() == '-' && r.at + 1 < r.all.len() && r.all[r.at + 1] != ']') {
+            if first is .Some(c) { set.ranges.push((c, c)) }
+            continue
+        }
+        r.at += 1
+        let last = r.member(mut set)?
+        let (.Some(from), .Some(to)) = (first, last) else { fail REFUSED }
+        if from > to { fail REFUSED }
+        set.ranges.push((from, to))
+    }
+    if set.ranges.is_empty() && set.properties.is_empty() {
+        // Nothing at all, which neither engine has a word for, or anything.
+        if !is_not { fail UNREAD }
+        set.ranges.push((0, LAST))
+        is_not = false
+    }
+    set.write(is_not, mut r.out)
+}
+
+/// One character of a class, or none where it is a set, which goes in.
+priv fn Reader.member(mut r: Reader, mut set: Set) -> Option<u32> fails { Wrong } {
+    let c = r.next()
+    if c != '\\' {
+        r.at += 1
+        return .Some(c)
+    }
+    if r.takes("\\b") { return .Some(8) }
+    if r.takes("\\-") { return .Some('-') }
+    let its = Set {}
+    let one = r.escaped(mut its, true)?
+    if one.is_none() {
+        for each in its.ranges { set.ranges.push(each) }
+        for each in its.properties { set.properties.push(each.clone()) }
+    }
+    one
+}
+
+/// From a `\` on: what it says goes into the set, and where it is one character, that comes back, and goes in only outside a class.
+priv fn Reader.escaped(mut r: Reader, mut set: Set, in_class: bool) -> Option<u32> fails { Wrong } {
+    r.at += 1
+    if r.at == r.all.len() { fail REFUSED }
+    let letter = r.next()
+    r.at += 1
+    match letter {
+        'd' => { set.ranges = digits(); return .None },
+        'D' => { set.ranges = all_but(digits()); return .None },
+        'w' => { set.ranges = letters(); return .None },
+        'W' => { set.ranges = all_but(letters()); return .None },
+        's' => { set.ranges = blanks(); return .None },
+        'S' => { set.ranges = all_but(blanks()); return .None },
+        'p' | 'P' => {
+            set.properties.push(r.property(letter)?)
+            return .None
+        },
+        _ => {},
+    }
+    let c: u32 = match letter {
+        'n' => 10,
+        'r' => 13,
+        't' => 9,
+        'f' => 12,
+        'v' => 11,
+        '0' => if r.next() >= '0' && r.next() <= '9' { fail REFUSED } else { 0 },
+        'c' => {
+            let of = r.next()
+            if !(of >= 'a' && of <= 'z' || of >= 'A' && of <= 'Z') { fail REFUSED }
+            r.at += 1
+            of % 32
+        },
+        'x' => r.hex(2)?,
+        'u' => r.unicode()?,
+        '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => letter,
+        _ => fail REFUSED,
+    }
+    if !in_class { set.ranges.push((c, c)) }
+    .Some(c)
+}
+
+priv fn Reader.hex(mut r: Reader, count: u64) -> u32 fails { Wrong } {
+    let n: u32 = 0
+    for _ in 0..count {
+        let c = r.next()
+        let digit: u32 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { fail REFUSED }
+        n = n * 16 + digit
+        r.at += 1
+    }
+    n
+}
+
+/// `1F600` in braces, or four digits, of which two halves are one character.
+priv fn Reader.unicode(mut r: Reader) -> u32 fails { Wrong } {
+    if r.takes("{") {
+        let from = r.at
+        while r.at < r.all.len() && r.next() != '}' { r.at += 1 }
+        let count = r.at - from
+        if count == 0 || r.at == r.all.len() { fail REFUSED }
+        if count > 6 { fail UNREAD }
+        r.at = from
+        let c = r.hex(count)?
+        r.at += 1
+        if c > LAST { fail REFUSED }
+        if is_half(c) { fail UNREAD }
+        return c
+    }
+    let c = r.hex(4)?
+    if !is_half(c) { return c }
+    if c < 0xDC00 && r.takes("\\u") {
+        let low = r.hex(4)?
+        if low >= 0xDC00 && low <= 0xDFFF { return 0x10000 + (c - 0xD800) * 0x400 + (low - 0xDC00) }
+    }
+    fail UNREAD
+}
+
+priv fn is_half(c: u32) -> bool { c >= 0xD800 && c <= 0xDFFF }
+
+/// `{L}` or `{Script=Greek}`, as the engines write it. Another name may be one all the same.
+priv fn Reader.property(mut r: Reader, letter: u32) -> str fails { Wrong } {
+    if !r.takes("{") { fail REFUSED }
+    let name = ""
+    while !r.takes("}") {
+        if !is_name(r.next()) && r.next() != '=' { fail REFUSED }
+        std.text.push_scalar(mut name, r.next())
+        r.at += 1
+    }
+    let short = match name {
+        "Letter" => "L",
+        "Uppercase_Letter" => "Lu",
+        "Lowercase_Letter" => "Ll",
+        "Mark" => "M",
+        "Number" => "N",
+        "Decimal_Number" => "Nd",
+        "Punctuation" => "P",
+        "Symbol" => "S",
+        "Separator" => "Z",
+        _ => name.clone(),
+    }
+    let is_known = short is "L" | "Lu" | "Ll" | "Lt" | "Lm" | "Lo" | "M" | "Mn" | "Mc" | "Me" | "N" | "Nd" | "Nl" | "No" | "P" | "S" | "Z" | "Zs" | "C" | "Cc"
+    if !is_known { fail UNREAD }
+    "\\${if letter == 'p' { "p" } else { "P" }}{$short}"
+}
+
+priv fn Set.write(s: Set, is_not: bool, mut out: str) {
+    out.push(if is_not { "[^" } else { "[" })
+    for (first, last) in s.ranges {
+        write_code(first, mut out)
+        if last != first {
+            out.push("-")
+            write_code(last, mut out)
+        }
+    }
+    for each in s.properties { out.push(each) }
+    out.push("]")
+}
+
+priv fn write_one(c: u32, mut out: str) { if is_name(c) { std.text.push_scalar(mut out, c) } else { write_code(c, mut out) } }
+
+priv fn write_code(c: u32, mut out: str) {
+    let digits = std.bytes.Bytes.new()
+    digits.push_hex(c.to_u64(), 1, .Lower)
+    out.push("\\x{${digits.to_str() ?? "0"}}")
+}

@@ -1,0 +1,22 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ╭────────────────╮
+╭│ › Search   esc │╮
+││                ││
+╰│ ── ↑ 32 more ─ │╯
+ ╰────────────────╯
+--- styles
+0:1-19 #b1b9f9
+1:0-1 p244
+1:1-4 #b1b9f9
+1:5-17 - - dim
+1:18-19 #b1b9f9
+1:19-20 p244
+2:0-1 p244
+2:1-19 #b1b9f9
+2:19-20 p244
+3:0-1 p244
+3:1-2 #b1b9f9
+3:3-17 - - dim
+3:18-19 #b1b9f9
+3:19-20 p244
+4:1-19 #b1b9f9

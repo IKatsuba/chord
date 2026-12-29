@@ -1,0 +1,502 @@
+/// What only Linux has: `/proc`, the exit through a descriptor, the keeper's orphans. What needs no Linux is tested everywhere.
+namespace chord.host
+
+test "linux: a process is read behind the last bracket of its name, its id whole after years of uptime" {
+    let rest = " S 7 42 40 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 3 0"
+    let row = row_of(4_194_303, std.bytes.of_str("4194303 (a) (b))$rest 9007199254740 1 2 3\n"))
+    assert row == .Some(Row { state: 'S', group: 42, session: 40, threads: 3, id: 9_007_199_254_740 << 22 | 4_194_303 })
+    assert row_of(1, std.bytes.of_str("1 (x)$rest")).is_none() && row_of(1, b"").is_none() && row_of(1, std.bytes.of_str("1 x S 1 2")).is_none()
+    let it = Row { state: 'Z', group: 1, session: 1, threads: 1, id: 1 }
+    assert it.has_ended() && Row { state: 'X', ..it }.has_ended()
+    // Only its first thread has ended.
+    assert !Row { threads: 2, ..it }.has_ended() && !Row { state: 'S', ..it }.has_ended()
+    // To the last digit, through what the window tells.
+    let id = (9_007_199_254_740u64 << 22 | 4_194_303) + 2
+    let came = std.bytes.Bytes.new()
+    came.push_str(Word.Began { group: 5, id, is_agent: true }.line())
+    assert words_in(mut came) == [.Began { group: 5, id, is_agent: true }]
+}
+
+/// What these walks come to, and how many were taken.
+priv fn walked_over(is_killed: bool, walks: Vec<Round>) -> (bool, u64) {
+    let n: u64 = 0
+    let is = is_left(is_killed) {
+        n += 1
+        walks[std.num.min(n, walks.len()) - 1].clone()
+    }
+    (is, n)
+}
+
+test "linux: a group is empty after two walks that agree, or one after a KILL" {
+    let (one, two) = (Member { pid: 5, id: 50 }, Member { pid: 6, id: 60 })
+    let dead = Round { members: [one] }
+    let gone = Round { members: [one], has_vanished: true }
+    assert walked_over(false, [dead.clone()]) == (true, 2)
+    assert walked_over(false, [Round { members: [one], is_alive: true }]) == (false, 1)
+    assert walked_over(false, [dead.clone(), Round { members: [one, two], is_alive: true }]) == (false, 2)
+    // Other members, the same number for another, one that slipped through, whosever it was.
+    assert walked_over(false, [dead.clone(), Round { members: [one, two] }]) == (true, 3)
+    assert walked_over(false, [dead.clone(), Round { members: [Member { pid: 5, id: 51 }] }]) == (true, 3)
+    assert walked_over(false, [gone.clone(), dead.clone()]) == (true, 3)
+    assert walked_over(false, [gone.clone()]) == (false, 4)
+    assert walked_over(true, [gone.clone()]) == (true, 1)
+    assert walked_over(true, [Round { is_alive: true }]) == (false, 1)
+}
+
+/// The leader of a group, which runs this.
+priv fn shell(script: str) -> Child needs { Kernel, std.sys.Fs } fails { std.os.Errno } { start(Program { argv: ["sh", "-c", script.clone()], env: ["PATH=/bin:/usr/bin"], cwd: "/" })? }
+
+priv fn has_exited_soon(pid: i32) -> bool needs { Kernel, std.sys.Clock } {
+    for _ in 0..1000 {
+        if (try Kernel.exited(pid)) is .Ok(.Some(_)) { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+/// The errno of it, or 0.
+priv fn killed(pid: i32, signal: i32) -> i32 needs { Kernel } { if (try Kernel.kill(pid, signal)) is .Err(e) { e.code } else { 0 } }
+
+/// Ends it with all it started. Only while it is a child that nobody has reaped is the number its group's: after that nothing is signalled.
+priv fn done(c: Child) needs { Kernel } {
+    if (try Kernel.exited(c.pid)).is_ok() {
+        let _ = killed(0 - c.pid, std.sys.SIGKILL)
+        let _ = (try Kernel.wait(c.pid)).is_ok()
+    }
+    for fd in [c.stdin, c.stdout, c.stderr] { shut(fd) }
+}
+
+test "linux: who runs, by any name, and a group of which only the dead are left" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-linux-")?
+        let path = dir.path().clone()
+        let looked: Result<(i32, Option<Alive>), std.os.Errno> = try {
+            let copies = shell("cp /bin/sleep '$path/a) (b'")?
+            let _ = Kernel.wait(copies.pid)?
+            done(copies)
+            let named = start(Program { argv: ["$path/a) (b", "3"], env: [], cwd: "/" })?
+            let it = seen(named.pid)
+            done(named)
+            (named.pid, it)
+        }
+        std.r#test.TempDir.close(move dir)?
+        assert looked is .Ok((pid, .Some(it))) && it.pid == pid && it.group == pid && it.leads_session && it.id & 0x3F_FFFF == pid.to_u64() && Kernel.look(pid) == .Gone
+
+        let c = shell("exit 3")?
+        let has_exited = has_exited_soon(c.pid)
+        let (told, listed) = (killed(0 - c.pid, 0), Kernel.listed(c.pid))
+        let killed_too = killed(0 - c.pid, std.sys.SIGKILL)
+        let (look, end) = (Kernel.look(c.pid), try Kernel.exited(c.pid))
+        done(c)
+        assert has_exited && look == .Gone && end == .Ok(.Some(.Code { code: 3 }))
+        assert told == std.os.ESRCH && killed_too == std.os.ESRCH && listed == .Some([c.pid])
+
+        // Its worker lives on, and is ended after it.
+        let left = shell("sleep 5 >/dev/null 2>&1 & exit 0")?
+        let has_left = has_exited_soon(left.pid)
+        let before = killed(0 - left.pid, 0)
+        let after = killed(0 - left.pid, std.sys.SIGKILL)
+        for _ in 0..200 { if after != std.os.ESRCH { after = killed(0 - left.pid, std.sys.SIGKILL); std.sys.Clock.sleep(std.time.millis(5)) } }
+        done(left)
+        assert has_left && before == 0 && after == std.os.ESRCH
+    }
+}
+
+test "linux: a group that forks and ends over and over is never called empty, and is over after one KILL" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        // Each starts the next one and ends: the group is one process that is always another. After some five seconds none starts a next one.
+        let c = shell("read -r u _ </proc/uptime; export E=$$(($${u%.*} + 5)) P='read -r u _ </proc/uptime; [ \"$${u%.*}\" -lt \"$$E\" ] && sh -c \"$$P\" & exit 0'; sh -c \"$$P\"; exit 0")?
+        let has_left = has_exited_soon(c.pid)
+        let calls: Vec<i32> = [killed(0 - c.pid, 0) for _ in 0..100]
+        let _ = killed(0 - c.pid, std.sys.SIGKILL)
+        let after = 0i32
+        for _ in 0..400 { if after != std.os.ESRCH { after = killed(0 - c.pid, 0); std.sys.Clock.sleep(std.time.millis(5)) } }
+        done(c)
+        assert has_left && !calls.contains(std.os.ESRCH) && after == std.os.ESRCH
+    }
+}
+
+/// A system without `pidfd_open`, and maybe without a timer too.
+priv layer Without(code: i32, has_timer: bool): Kernel needs { Kernel, Linux, std.os.Libc, std.os.EpollSys } {
+    fn watch(queue: i32, pid: i32) fails { std.os.Errno } {
+        watch_child(queue, pid, { => .Err(std.os.Errno { code }) }, { => if has_timer { try timer() } else { .Err(std.os.Errno { code: std.os.EMFILE }) } })?
+    }
+    ..
+}
+
+/// Watches one that ends and one that runs on; who is told of, in what order, and whether nobody is told of twice.
+priv fn told_of() -> bool needs { Kernel, std.sys.Fs, std.sys.Clock } fails { std.os.Errno } {
+    let queue = Kernel.queue()?
+    let (on, off) = (shell("exec sleep 3")?, shell("exit 0")?)
+    for c in [on, off] { Kernel.watch(queue, c.pid)? }
+    let told: Vec<i32> = []
+    for _ in 0..60 {
+        while Kernel.ended(queue)? is .Some(pid) { told.push(pid) }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    let first = told.clone()
+    // One that is reaped before it is asked for is told of too.
+    done(on)
+    for _ in 0..60 {
+        while Kernel.ended(queue)? is .Some(pid) { told.push(pid) }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    done(off)
+    shut(queue)
+    first == [off.pid] && told == [off.pid, on.pid]
+}
+
+test "linux: an exit is told of once, by a pidfd, and by a timer where there is none" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Linux, std.os.EpollSys } {
+        provide { Kernel.Live } { assert told_of()? }
+        for code in [std.os.ENOSYS, std.os.EPERM] { provide { Kernel.Live, Without(code, true) } { assert told_of()? } }
+        provide { Kernel.Live, Without(std.os.ENOSYS, false) } {
+            let c = shell("exit 0")?
+            let queue = Kernel.queue()?
+            let watched = try Kernel.watch(queue, c.pid)
+            done(c)
+            shut(queue)
+            assert watched is .Err(e) && e.code == std.os.EMFILE
+        }
+    }
+}
+
+/// Without `pidfd_open`, and where `waitid` fails for good: only a wait by the number says how a child ended.
+priv layer Barred: Kernel needs { Kernel, Linux, std.os.Libc, std.os.EpollSys, std.os.FdAtSys } {
+    fn watch(queue: i32, pid: i32) fails { std.os.Errno } { watch_child(queue, pid, { => .Err(std.os.Errno { code: std.os.ENOSYS }) }, { => try timer() })? }
+    fn ended(queue: i32) -> Option<i32> fails { std.os.Errno } { ended_child(queue, { _ => .Err(std.os.Errno { code: std.os.EPERM }) })? }
+    fn exited(_pid: i32) -> Option<Exit> fails { std.os.Errno } { fail std.os.Errno { code: std.os.EPERM } }
+    ..
+}
+
+/// Whether the watch on a child fails once, and what comes after it.
+priv fn failed_watch(pid: i32) -> (Result<Option<i32>, std.os.Errno>, Result<Option<i32>, std.os.Errno>) needs { Kernel, std.sys.Clock } fails { std.os.Errno } {
+    let queue = Kernel.queue()?
+    defer shut(queue)
+    Kernel.watch(queue, pid)?
+    std.sys.Clock.sleep(std.time.millis(100))
+    let first = try Kernel.ended(queue)
+    std.sys.Clock.sleep(std.time.millis(100))
+    (first, try Kernel.ended(queue))
+}
+
+test "linux: where nobody can say whether a child runs its watch fails and is gone, and what has the terminal comes back all the same" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Linux, std.os.EpollSys, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        provide { Kernel.Live } {
+            let c = shell("exec sleep 3")?
+            let told = provide { Barred } { try failed_watch(c.pid) }
+            done(c)
+            // The second time there is no timer left that could tick.
+            assert told is .Ok((.Err(e), .Ok(.None))) && e.code == std.os.EPERM
+        }
+        provide { Kernel.Live, Barred } {
+            let link = Link.open()
+            let back: Vec<Option<i32>> = []
+            scope {
+                let t = fork { serve(link, -1, Limits { raise: 0 }) }
+                assert first(link) == .Up
+                link.ask(.Lend { proc: 1, program: Program { argv: ["sh", "-c", "sleep 0.2; exit 7"], env: ["PATH=/bin:/usr/bin"], cwd: "/" } })
+                let until = std.perf.now_ns() + 5_000 * MS
+                while back.is_empty() && std.perf.now_ns() < until {
+                    let batch = link.next_within(.Some(200))
+                    if batch.is_empty() { continue }
+                    for told in batch { if told is .Returned { code, .. } { back.push(code) } }
+                    link.handled()
+                }
+                over(link)
+                std.tasks.Task.join_ok(move t)
+            }
+            Link.close(move link)
+            assert back == [.Some(7)]
+        }
+    }
+}
+
+test "linux: what hears the signals takes none of the first three numbers where chord was started without them" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let own: Vec<i32> = []
+        for fd in 0i32..3 { own.push(std.os.Libc.fcntl(fd, F_DUPFD_CLOEXEC, 10)?) }
+        for fd in 0i32..3 { shut(fd) }
+        let ears = try listening()
+        // As `silence` does, where nobody is to wait for the end of them.
+        let nothing = (try dev_null()).ok() ?? -1
+        for fd in 0i32..3 { let _ = (try Keep.duplicate(nothing, fd)).is_ok() }
+        let came: Vec<Option<Came>> = []
+        if ears is .Ok(it) {
+            // It does nothing where it is not heard.
+            let _ = (try Kernel.kill(std.sys.Process.pid().to_i32(), SIGCHLD)).is_ok()
+            if (try Kernel.next(it.queue, .Some(1000 * MS))) is .Ok(one) { came.push(one) }
+        }
+        for i in 0..3u64 { let _ = (try Keep.duplicate(own[i], i.to_i32())).is_ok() }
+        for fd in own { shut(fd) }
+        assert ears is .Ok(it) && it.queue > 2 && it.signals > 2
+        assert came == [.Some(.Signal { number: SIGCHLD })]
+    }
+}
+
+test "linux: a signal is heard from what is read for signals alone, once" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Tty.Live, Ending.Live } {
+        let was = masked(std.sys.SIG_BLOCK, 0) ?? 0
+        let ears = Kernel.listen([SIGCHLD])?
+        assert Ending.heard(ears.signals)? == 0
+        // It does nothing where it is not heard.
+        Kernel.kill(std.sys.Process.pid().to_i32(), SIGCHLD)?
+        let came = 0i32
+        for _ in 0..100 {
+            came = Ending.heard(ears.signals)?
+            if came != 0 { break }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        assert came == SIGCHLD && Ending.heard(ears.signals)? == 0
+        ears.shut()
+        let _ = masked(SIG_SETMASK, was)
+    }
+}
+
+test "linux: a write that nobody reads fails, and leaves no signal behind" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let ends = pipe()?
+        shut(ends.read)
+        let mask = masked(std.sys.SIG_BLOCK, 0)
+        let wrote = try Kernel.write(ends.write, b"x")
+        let waits = std.sys.SigSet { words: [0; 16] }
+        let _ = std.sys.ProcSys.sigpending(mut waits)
+        assert wrote is .Err(e) && e.code == std.os.EPIPE
+        assert waits.words[0] == 0 && masked(std.sys.SIG_BLOCK, 0) == mask
+        shut(ends.write)
+    }
+}
+
+// The keeper that adopts, with a system that is made up.
+
+struct Fate {
+    /// Its children: number, id, and whether it runs.
+    own: Vec<(i32, u64, bool)> = []
+    is_blind: bool = false
+    /// Groups of which nobody is left.
+    empty: Vec<i32> = []
+    sent: Vec<(i32, i32)> = []
+    reaped: Vec<i32> = []
+    /// What the socket has, once the next peek is over; the window dies with it.
+    late: Vec<str> = []
+    lines: Vec<str> = []
+}
+
+pub shareable service Fates {
+    fn set(it: Fate)
+    fn now() -> Fate
+    fn change(f: fn(mut Fate) -> ())
+}
+
+layer Woven: Fates {
+    let state: std.sync.Shared<std.sync.Mutex<Fate>> = std.sync.Shared.new_mutex<Fate>(Fate {})
+    fn set(it: Fate) { std.sync.Shared.with_mutex(state) { mut f => f = it.clone() } }
+    fn now() -> Fate { std.sync.Shared.with_mutex(state) { mut f => f.clone() } }
+    fn change(f: fn(mut Fate) -> ()) { std.sync.Shared.with_mutex(state) { mut it => f(mut it) } }
+}
+
+layer Adopting: Kernel needs { Kernel, Fates } {
+    fn adopts() -> bool { true }
+    fn is_adopted(pid: i32, id: u64) -> Option<bool> {
+        let f = Fates.now()
+        if f.is_blind { .None } else { .Some(f.own.any({ each => each.0 == pid && each.1 == id })) }
+    }
+    fn exited(pid: i32) -> Option<Exit> fails { std.os.Errno } {
+        for (number, _, runs) in Fates.now().own { if number == pid { return if runs { .None } else { .Some(.Code { code: 0 }) } } }
+        fail std.os.Errno { code: std.os.ECHILD }
+    }
+    fn any_exited() -> Option<i32> {
+        let f = Fates.now()
+        Fates.change({ mut f => f.lines = std.mem.take(mut f.late) })
+        for (number, _, runs) in f.own { if !runs { return .Some(number) } }
+        .None
+    }
+    fn reap(pid: i32, mut _status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        let f = Fates.now()
+        f.reaped.push(pid)
+        f.own = f.own.filter({ each => each.0 != pid })
+        Fates.set(f)
+        true
+    }
+    fn has_more(_fd: i32) -> bool fails { std.os.Errno } { !Fates.now().lines.is_empty() }
+    fn read(_fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno } {
+        let f = Fates.now()
+        if f.lines.is_empty() { return .None }
+        let text = std.text.join(f.lines, "")
+        f.lines = []
+        Fates.set(f)
+        into.push_str(text)
+        .Some(text.len())
+    }
+    fn kill(pid: i32, signal: i32) fails { std.os.Errno } {
+        let f = Fates.now()
+        f.sent.push((pid, signal))
+        let is_empty = f.empty.contains(0 - pid)
+        Fates.set(f)
+        if is_empty { fail std.os.Errno { code: std.os.ESRCH } }
+    }
+    ..
+}
+
+priv fn swept(group: i32, id: u64, is_agent: bool = false) -> Sweep { Sweep { window: 0, died_at: 0, groups: [Group { number: group, is_agent, ours: [Member { pid: group, id }] }] } }
+
+test "linux: a dead window's group is signalled only while its leader is the one that was told of" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Woven, Adopting, Missing } {
+        // SIGTERM once, then KILL at every turn, until nobody is left.
+        Fates.set(Fate { own: [(100, 11, false)] })
+        let s = swept(100, 11)
+        for at in [0u64, 1, STEP, STEP + 1] { assert s.turn(at) }
+        assert Fates.now().sent == [(-100, 15), (-100, 0), (-100, 9), (-100, 9)]
+        Fates.set(Fate { own: [(100, 11, false)], empty: [100] })
+        assert !s.turn(STEP + 2)
+        assert Fates.now().sent.len() == 1
+
+        // An agent has its time, and is over at once when it uses none.
+        Fates.set(Fate { own: [(100, 11, false)], empty: [100] })
+        let quick = swept(100, 11, true)
+        assert !quick.turn(0)
+        assert Fates.now().sent == [(-100, 0)]
+
+        // The window had reaped it, and its `Gone` never came; the number is another child's of the keeper by now, or nobody's.
+        let others: Vec<Vec<(i32, u64, bool)>> = [[(100, 12, false)], []]
+        for own in others {
+            Fates.set(Fate { own: own.clone() })
+            let old = swept(100, 11)
+            assert !old.turn(0)
+            assert Fates.now().sent.is_empty()
+        }
+
+        // Where it cannot be told it is asked again, for as long as anything is tried.
+        Fates.set(Fate { own: [(100, 11, false)], is_blind: true })
+        let blind = swept(100, 11, true)
+        assert blind.turn(0) && blind.turn(3 * STEP - 1) && !blind.turn(3 * STEP)
+        assert Fates.now().sent.is_empty()
+    }
+}
+
+test "linux: an editor holds the screen while it is the one that was told of and runs, or while that cannot be told" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Woven, Adopting, Missing } {
+        let s = Sweep { window: 0, died_at: 0, groups: [], editor: .Some(Member { pid: 200, id: 21 }) }
+        let _ = s.turn(0)
+        let cases: Vec<(Vec<(i32, u64, bool)>, bool, bool)> = [([(200, 21, true)], false, false), ([(200, 21, false)], false, true), ([(200, 22, true)], false, true), ([], false, true), ([(200, 21, true)], true, false)]
+        for (own, is_blind, is_free) in cases {
+            Fates.set(Fate { own: own.clone(), is_blind })
+            assert s.is_free() == is_free
+        }
+    }
+}
+
+test "linux: orphans are reaped, but no leader that was told of, even if that is heard after the look" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Woven, Adopting, Living } {
+        let began = Word.Began { group: 100, id: 11, is_agent: false }.line()
+        Fates.set(Fate { own: [(300, 31, false), (301, 32, false), (100, 11, false), (302, 33, false)] })
+        let k = Keeping { pid: 50, queue: -1, socket: 999 }
+        k.learn(.Began { group: 100, id: 11, is_agent: false })
+        k.reap_orphans()
+        assert Fates.now().reaped == [300, 301]
+
+        // The window told of it, let it go and died, all after the socket was last read.
+        Fates.set(Fate { own: [(100, 11, false)], late: [began] })
+        let late = Keeping { pid: 50, queue: -1, socket: 999 }
+        late.reap_orphans()
+        assert Fates.now().reaped.is_empty() && late.groups.len() == 1
+        // Another one with that number is an orphan like any.
+        Fates.set(Fate { own: [(100, 12, false)] })
+        late.reap_orphans()
+        assert Fates.now().reaped == [100]
+        // One that nobody can tell may be the leader, an editor may be told of too, and the window ends the round.
+        Fates.set(Fate { own: [(100, 11, false)], is_blind: true })
+        late.reap_orphans()
+        late.learn(.Lent { it: Member { pid: 200, id: 21 } })
+        Fates.set(Fate { own: [(200, 21, false), (303, 34, false)] })
+        late.reap_orphans()
+        Fates.set(Fate { own: [(50, 5, false), (303, 34, false)] })
+        late.reap_orphans()
+        assert Fates.now().reaped.is_empty()
+    }
+}
+
+/// What the shell in the window's place runs. `told PID IS_AGENT` tells the keeper of a leader. As a shell reaps whatever ends, it turns into a `sleep` at last,
+/// which reaps nobody. The first leader ends once there is a file `end`, the second with its stdin, which is the window's death. Of the third nobody is told: it
+/// is what an opener has left, and ends with a file `over`. Each ends by itself in a few seconds, whatever becomes of the others, and signals nobody.
+const DYING: str = """
+[ "$$F" -lt 8 ] && cd "$$D" && mkfifo in && exec 9<>in 8<in || exit 9
+told() {
+    p=$$1 a=$$2 n=2000
+    while [ $$n -gt 0 ] && read -r s <"/proc/$$p/stat" && set -- $${s##*) } && [ "$$4" != "$$p" ]; do n=$$((n - 1)); done
+    printf '{"Began":{"group":%s,"id":%s,"is_agent":%s}}\\n' "$$p" "$$(($${20} << 22 | p))" "$$a" >&"$$F"
+}
+till='n=60; while [ $$n -gt 0 ] && ! [ -e "$$0" ]; do n=$$((n - 1)); sleep 0.1; done'
+setsid sh -c 'sleep 8 & echo $$! >one; eval "$$1"' end "$$till" >/dev/null 2>&1 </dev/null 8<&- 9<&- & told $$! false
+setsid sh -c 'sleep 8 & echo $$! >two; exec cat' >/dev/null 2>&1 <&8 8<&- 9<&- & told $$! true
+setsid sh -c "$$till" over >/dev/null 2>&1 </dev/null 8<&- 9<&- & echo $$! >three
+exec sleep 8
+"""
+
+/// The number in a file, to look at and to wait for and never to signal; 0 where there is none.
+priv fn noted(path: str) -> i32 needs { std.sys.Fs } {
+    try { std.num.parse_i64(read_of(path))?.to_i32() } catch { std.Malformed { .. } => 0, std.Overflow => 0 }
+}
+
+/// What is in a file, or "".
+priv fn read_of(path: str) -> str needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    if text is .Some(it) { it.trim().clone() } else { "" }
+}
+
+/// Waits for some five seconds at most, and hears what the window tells meanwhile.
+priv fn heard_until(mut k: Keeping, is_so: |Keeping| -> bool) -> bool needs { Kernel, Ending, std.sys.ProcSys, std.sys.Clock } {
+    for _ in 0..1000 {
+        if k.has_ended { return false }
+        if is_so(k) { return true }
+        if !k.turn(false) { std.sys.Clock.sleep(std.time.millis(5)) }
+    }
+    false
+}
+
+test "linux: a killed window has the groups that it told of ended, whoever leads them still, and nobody else" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Missing, Living } {
+        assert adopts_orphans(true)
+        let dir = std.r#test.TempDir.with_prefix("chord-linux-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let ears = listening()?
+        let k = shell_on(ears, "D='$box'; $DYING", Start { file: "/bin/sh", build: build_of_sh()? })?
+        // From here to the end nothing leaves this test early.
+        let is_up = heard_until(mut k) { it => it.groups.len() == 2 && noted("$box/three") > 1 && noted("$box/two") > 1 && read_of("/proc/${it.pid}/comm") == "sleep" }
+        let _ = (try std.sys.write_text("$box/end", "")).is_ok()
+        let has_left = is_up && heard_until(mut k) { it => found(it.groups[0].number) is .Row(row) && row.has_ended() }
+        // The window is this process's child that nobody has reaped, and only that makes the number its own.
+        if !k.has_ended && (try Kernel.exited(k.pid)).is_ok() { let _ = killed(k.pid, std.sys.SIGKILL) }
+        let said = ran(mut k)
+        let pids: Vec<i32> = []
+        for name in ["one", "two", "three"] { pids.push(noted("$box/$name")) }
+        let left = pids.map({ pid => Kernel.look(pid) })
+        let _ = (try std.sys.write_text("$box/over", "")).is_ok()
+        // Whoever is left is a child of this process by now, and ends by itself.
+        for pid in pids { if pid > 1 { let _ = (try Kernel.wait(pid)).is_ok() } }
+        assert is_up && has_left && pids.all({ pid => pid > 1 })
+        assert said == ["die 9", "exit 137"]
+        assert left[0] == .Gone && left[1] == .Gone && left[2] is .Here(_)
+    }
+}
+
+test "linux: chord can tell its processes where /proc has its own number, and nowhere else" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let own = std.sys.Process.pid().to_i32()
+        assert Kernel.tells(own) && Kernel.tells(own + 1) == !std.os.linux()
+        let dir = std.r#test.TempDir.with_prefix("chord-proc-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let rest = "(chord) S 7 42 40 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 3 0 99 1 2 3\n"
+        for (name, text) in [("own", "77 $rest"), ("another", "770 $rest"), ("cut", "77 (cho"), ("empty", "")] { std.sys.write_text("$root/$name", text)? }
+        assert tells_of("$root/own", 77)
+        for name in ["another", "cut", "empty", "none"] { assert !tells_of("$root/$name", 77) }
+    }
+}

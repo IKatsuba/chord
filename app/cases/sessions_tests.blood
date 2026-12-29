@@ -1,0 +1,101 @@
+namespace chord.app.cases
+
+priv const NOW: u64 = 1_766_570_000_000
+
+/// What is found in the folders of the cases, in the ways chord looks for a session.
+fn sessions(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, chord.host.Disk } fails { std.json.Bad, std.sys.IoError, std.os.Errno } {
+    let out = ""
+    for line in cases.lines() {
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        out.push("case ${named(root, "what")}\n")
+        let dir = std.r#test.TempDir.with_prefix("chord-sessions-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let state = std.sys.Fs.resolve(made)?
+        let folder = "$state/records"
+        let names: Vec<str> = []
+        if root.get("entries") is .Some(entries) {
+            if entries.as_str() is .Some(_) { std.sys.write_text(folder, "x")? } else if !entries.is_null() {
+                std.sys.Fs.make_dir_all(folder)?
+                let it = entries.elems()
+                while it.next(entries) is .Some(each) {
+                    let path = "$folder/${named(each, "name")}"
+                    names.push(path.clone())
+                    if each.get("link") is .Some(to) { std.sys.Fs.symlink(to.as_str() ?? "", path)? } else if each.get("folder").is_some() { std.sys.Fs.make_dir_all(path)? } else if each.get("text") is .Some(pieces) {
+                        put_quick(path, bytes_of(pieces))?
+                        if each.get("shut").is_some() { set_mode(path, 0)? }
+                    }
+                }
+            }
+        }
+        let is_shut = root.get("is_shut").is_some()
+        let held = if is_shut { std.os.into_raw(move std.os.open(folder, std.os.O_RDONLY, 0)?) } else { -1 }
+        if is_shut { set_mode(folder, 0)? }
+        let all = try chord.host.read_records(folder)
+        tell_found(mut out, "all", all, state)
+        if root.get("asks") is .Some(asks) {
+            let it = asks.elems()
+            while it.next(asks) is .Some(ask) {
+                let (agent, cwd, id) = (word_at(ask, 0), word_at(ask, 1), word_at(ask, 2))
+                out.push(" ask ${quoted(agent)} ${quoted(cwd)} ${quoted(id)}\n")
+                tell_found(mut out, "id", try chord.host.records_of(folder, id), state)
+                tell_found(mut out, "named", .Ok(one_or_none(chord.host.record_named(folder, id))), state)
+                let latest = try chord.host.latest_record(folder, agent, cwd)
+                tell_found(mut out, "latest", match latest { .Ok(it) => .Ok(one_or_none(it)), .Err(e) => .Err(e) }, state)
+                if all is .Ok(all) { for each in chord.record.earlier_of(all, agent, .Some(id.clone())) { out.push(" row ${quoted(each.id())} ${each.cwd == cwd} ${quoted(each.label())} ${quoted(chord.record.ago(each.used, NOW))}\n") } }
+                for path in names { if path.ends_with(".jsonl") { if chord.host.resumable_id(path, agent, id) is .Some(quit) { out.push(" quit ${quoted(quit)}\n") } } }
+            }
+        }
+        if held >= 0 {
+            std.os.fchmod(held, 0o700)?
+            std.os.close_quiet(move std.os.from_raw(held))
+        }
+    }
+    out
+}
+
+priv fn one_or_none(found: Option<chord.record.Earlier>) -> Vec<chord.record.Earlier> { if found is .Some(it) { [it.clone()] } else { [] } }
+
+priv fn set_mode(path: str, mode: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.into_raw(move std.os.open(path, std.os.O_RDONLY, 0)?)
+    let set = try std.os.fchmod(fd, mode)
+    std.os.close_quiet(move std.os.from_raw(fd))
+    set?
+}
+
+/// Without waiting for the disk, which would take most of the time.
+priv fn put_quick(path: str, bytes: Vec<u8>) needs { chord.host.Disk } fails { std.os.Errno } {
+    let fd = chord.host.Disk.open_end(path)?
+    let _ = chord.host.Disk.add(fd, bytes)?
+    chord.host.Disk.shut(fd)?
+}
+
+priv fn bytes_of(pieces: std.json.DocNode) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let it = pieces.elems()
+    while it.next(pieces) is .Some(piece) {
+        if piece.as_str() is .Some(text) { for b in std.bytes.of_str(text) { out.push(b) } } else {
+            let n = piece.as_i64() ?? 0
+            if n < 0 { out.push((0 - n).to_u8()) } else { for _ in 0..n { out.push(120) } }
+        }
+    }
+    out
+}
+
+priv fn tell_found(mut out: str, what: str, found: Result<Vec<chord.record.Earlier>, chord.host.NotRead>, state: str) {
+    match found {
+        .Err(e) => out.push(" $what ${e.why.replace(state, "…")}\n"),
+        .Ok(all) => {
+            out.push(" $what ${all.len()}\n")
+            for r in all {
+                let name = std.path.file_name(r.path) catch { NotFound { .. } => r.path.clone() }
+                out.push("  ${quoted(name)} ${quoted(r.id())} ${quoted(r.session)} ${quoted(r.agent)} ${quoted(r.cwd)} ${(r.used * 2.0).trunc().to_i64()} ${quoted(r.prompt)} ${quoted_or_null(r.parent)} ${quoted_or_null(r.name)} ${quoted_or_null(r.title)} ${r.is_task}\n")
+            }
+        },
+    }
+}
+
+test "earlier sessions, found among the records" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } { check_answers("sessions", sessions(cases_of("sessions")?)?)? }
+}

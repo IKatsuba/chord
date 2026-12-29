@@ -1,0 +1,58 @@
+namespace chord.host
+
+/// A sibling made by someone else just before the temporary file would be opened.
+layer LinkedSibling: Disk needs { Disk, std.sys.Fs } {
+    fn open_own(path: str, rights: u32) -> i32 fails { std.os.Errno } {
+        std.sys.Fs.symlink("other", path) catch { std.sys.IoError { .. } => fail std.os.Errno { code: std.os.EIO } }
+        Disk.open_own(path, rights)?
+    }
+    ..
+}
+
+test "saving through a link: a temporary name taken by another link leaves both links and both targets alone" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-sibling-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.create_dir("$root/real")?
+        std.sys.write_text("$root/real/other", "untouched")?
+        std.sys.write_text("$root/real/file", "{}")?
+        let file = "$root/settings.json"
+        std.sys.Fs.symlink("real/file", file)?
+        let why = provide { LinkedSibling } { save_setting(.Some(file.clone()), ["editorMode"], .Set { value: "\"vim\"" }) } ?? "saved"
+        assert why.starts_with("PathExistsException:")
+        let siblings = [each.name.clone() for each in std.sys.Fs.list("$root/real")? if each.name.ends_with(".tmp")]
+        assert siblings.len() == 1 && std.sys.Fs.read_link("$root/real/${siblings[0]}")? == "other"
+        assert std.sys.Fs.read_text("$root/real/other")? == "untouched"
+        assert std.sys.Fs.read_link(file)? == "real/file" && std.sys.Fs.read_text(file)? == "{}"
+    }
+}
+
+test "saving through a link: a failed nested change and retry keep the previous editor choice and exact mode" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, Spawn, Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-linked-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "$root/settings.json"
+        let target = "$root/choices"
+        std.sys.write_text(target, "{}")?
+        std.sys.Fs.symlink("choices", file)?
+        let fd = std.os.into_raw(move std.os.open(target, std.os.O_RDONLY, 0)?)
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        std.os.fchmod(fd, 0o600)?
+        let keys: Vec<str> = ["agents", "fake", "model"]
+        let set = chord.settings.Change.Set { value: "\"example\"" }
+        provide { Narrow(0o600) } {
+            assert save_setting(.Some(file.clone()), ["editorMode"], .Set { value: "\"vim\"" }).is_none()
+            provide { Failing("rename") } { assert save_setting(.Some(file.clone()), keys, set).is_some() }
+            assert std.sys.Fs.read_text(target)? == "{\n  \"editorMode\": \"vim\"\n}\n"
+            assert std.sys.Fs.list(root)?.len() == 2 && Disk.rights(target, false)? == 0o600
+            assert save_setting(.Some(file.clone()), keys, set).is_none()
+            assert std.sys.Fs.read_text(target)?.contains("\"model\": \"example\"")
+            assert save_setting(.Some(file.clone()), keys, .Remove).is_none()
+        }
+        assert std.sys.Fs.read_link(file)? == "choices" && Disk.rights(target, false)? == 0o600
+        assert std.sys.Fs.read_text(target)? == "{\n  \"editorMode\": \"vim\"\n}\n"
+        assert std.sys.Fs.list(root)?.len() == 2
+    }
+}

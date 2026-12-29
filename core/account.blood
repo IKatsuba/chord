@@ -1,0 +1,174 @@
+/// What an agent says of the account it is signed in to, and what chord says where it wants a sign-in first: chord signs nobody in.
+/// The account is the session's alone and never written; the agent's words and its ways in are, with the turn they ended.
+namespace chord.account
+
+/// Where an agent's account stands, as chord heard it. `status` is what it said last, in JSON, its `state` one of ACP's words.
+@derive(Eq, Show)
+pub enum Account {
+    /// It does not say that it has one, and has told of none.
+    Untold
+    Asked
+    Heard { status: str }
+    /// It was asked, and could not say.
+    Unanswered
+}
+
+/// A way in that the agent offers, in its own words: one of the two at least.
+@derive(Eq, Show)
+pub struct Way { pub name: Option<str> = .None, pub description: Option<str> = .None }
+
+/// A session or a prompt was refused for want of a sign-in. `message` is the agent's, and `account` what it had said of that by then.
+@derive(Eq, Show)
+pub struct SignIn { pub message: str, pub ways: Vec<Way> = [], pub account: Account = .Untold }
+
+/// The code of ACP by which an agent asks for one.
+pub const REQUIRED: i64 = -32000
+
+/// The account once the agent was asked for it.
+pub fn Account.asked(a: Account) -> Account { if a is .Untold { .Asked } else { a.clone() } }
+
+/// What the agent says is the last word. A state that ACP has no word for is as good as none.
+pub fn Account.heard(status: std.json.DocNode) -> Account {
+    let is_known = if status.get("state") is .Some(state) { (state.as_str() ?? "") is "authenticated" | "unauthenticated" | "not_required" | "unknown" } else { false }
+    .Heard { status: if is_known { chord.json.written(status) } else { chord.json.with_members(.Some(status), [("state", "\"unknown\"")]) } }
+}
+
+/// The account once the question failed: what was heard before that stays.
+pub fn Account.failed(a: Account) -> Account { if a is .Heard { .. } { a.clone() } else { .Unanswered } }
+
+/// The ways in that the answer to `initialize` names.
+pub fn ways_of(result: std.json.DocNode) -> Vec<Way> {
+    let out: Vec<Way> = []
+    let .Some(all) = result.get("authMethods") else { return out }
+    let it = all.elems()
+    while it.next(all) is .Some(each) {
+        let way = Way { name: part(each, "name"), description: part(each, "description") }
+        if way.name.is_some() || way.description.is_some() { out.push(move way) }
+    }
+    out
+}
+
+priv fn part(of: std.json.DocNode, key: str) -> Option<str> {
+    let text = chord.json.trimmed(of.get(key)?.as_str()?)
+    if text.is_empty() { .None } else { .Some(move text) }
+}
+
+/// As a record has it, without the account.
+pub fn SignIn.recorded(s: SignIn) -> str {
+    let ways: Vec<str> = []
+    for way in s.ways {
+        let sets: Vec<(str, str)> = []
+        if way.name is .Some(name) { sets.push(("name", chord.json.encoded(name))) }
+        if way.description is .Some(text) { sets.push(("description", chord.json.encoded(text))) }
+        ways.push(chord.json.with_members(.None, sets))
+    }
+    "{\"message\":${chord.json.encoded(s.message)},\"ways\":[${std.text.join(ways, ",")}]}"
+}
+
+/// The sign-in that a record has; none where the text is of another shape.
+pub fn SignIn.read(text: str) -> Option<SignIn> {
+    if text.is_empty() { return .None }
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return .None }
+    let root = doc.root()
+    let message = root.get("message")?.as_str()?
+    let all = root.get("ways")?
+    if !all.is_array() { return .None }
+    let ways: Vec<Way> = []
+    let it = all.elems()
+    while it.next(all) is .Some(each) {
+        if !each.is_object() { return .None }
+        ways.push(Way { name: kept(each, "name")?, description: kept(each, "description")? })
+    }
+    .Some(SignIn { message: message.clone(), ways: move ways })
+}
+
+/// A part of a way in a record, which may not be there; none where it is no text.
+priv fn kept(of: std.json.DocNode, key: str) -> Option<Option<str>> {
+    let .Some(value) = of.get(key) else { return .Some(.None) }
+    if value.is_null() { return .Some(.None) }
+    .Some(.Some(value.as_str()?.clone()))
+}
+
+/// The accounts of a status, each on a line: the active ones, or all where none is.
+pub fn lines(status: str) -> Vec<str> {
+    let (all, active): (Vec<str>, Vec<str>) = ([], [])
+    let doc = chord.json.read(status) catch { std.json.Bad { .. } => return all }
+    let .Some(accounts) = doc.root().get("accounts") else { return all }
+    if !accounts.is_array() { return all }
+    let it = accounts.elems()
+    while it.next(accounts) is .Some(each) {
+        if !each.is_object() { continue }
+        let parts: Vec<str> = []
+        for key in ["label", "description", "name", "email", "organization"] {
+            let text = if each.get(key) is .Some(value) { clean(value.as_str() ?? "") } else { "" }
+            if !text.is_empty() { parts.push(move text) }
+        }
+        let line = std.text.join(parts, " · ")
+        if each.get("active") is .Some(is) { if is.as_bool() == .Some(true) { active.push(line.clone()) } }
+        all.push(move line)
+    }
+    if active.is_empty() { all } else { active }
+}
+
+priv fn clean(text: str) -> str { chord.json.trimmed(chord.record.one_line(cells.stripped(text))) }
+
+/// What `/status` says of it, a row for each account; none where the agent has not said that it has one.
+pub fn Account.rows(a: Account, agent: str) -> Vec<str> {
+    match a {
+        .Untold => [],
+        .Asked => ["checking…"],
+        .Unanswered => ["not reported by $agent"],
+        .Heard { status } => match state(status) {
+            "authenticated" => {
+                let all = lines(status)
+                if all.is_empty() { ["signed in"] } else { move all }
+            },
+            "unauthenticated" => ["not signed in"],
+            "not_required" => ["none needed"],
+            _ => ["not reported by $agent"],
+        },
+    }
+}
+
+/// The state in a status.
+pub fn state(status: str) -> str {
+    let doc = chord.json.read(status) catch { std.json.Bad { .. } => return "unknown" }
+    if doc.root().get("state") is .Some(state) { state.as_str() ?? "unknown" } else { "unknown" }
+}
+
+/// What the agent says of its account, as a refused sign-in has it first; none where it says nothing of use.
+pub fn reported(agent: str, account: Account) -> Option<str> {
+    let .Heard { status } = account else { return .None }
+    match state(status) {
+        "unauthenticated" => .Some("$agent reports that no account is signed in."),
+        "authenticated" => {
+            let all = lines(status)
+            .Some("$agent reports ${if all.is_empty() { "signed in" } else { std.text.join(all, ", ") }}.")
+        },
+        _ => .None,
+    }
+}
+
+/// What the person can do.
+pub fn way_on(agent: str) -> str { "chord does not sign agents in. Sign in with $agent's own CLI in a terminal, or set its API key where it offers one." }
+
+/// The line before the ways in.
+pub fn offers_line(agent: str, count: u64) -> str { "$agent offers ${if count == 1 { "this sign-in" } else { "these sign-ins" }}:" }
+
+/// What follows a failed start where only plain lines go.
+pub fn SignIn.lines(s: SignIn, agent: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.ways.is_empty() { out.push("$agent offers: ${std.text.join([way.words() for way in s.ways], ", ")}") }
+    out.push(way_on(agent))
+    out
+}
+
+/// What an agent is told of one that it started and that wants a sign-in, behind other sentences.
+pub fn SignIn.note(s: SignIn, agent: str) -> str {
+    "${if s.ways.is_empty() { "" } else { " It offers: ${std.text.join([way.words() for way in s.ways], ", ")}." }} chord does not sign agents in: the person signs in with $agent's own CLI in a terminal, or sets its API key where it offers one."
+}
+
+priv fn Way.words(w: Way) -> str {
+    let .Some(name) = w.name else { return (w.description ?? "").clone() }
+    if w.description is .Some(text) { "$name ($text)" } else { name.clone() }
+}

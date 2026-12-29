@@ -1,0 +1,26 @@
+# what chord draws
+ ▀▀     ? for shortcuts · /help
+
+ ⏺ shut did not start: it closed its
+   connection before answering
+   initialize.
+   ⎿  The end of its stderr:
+        going
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-36 #ff6b80
+3:3-30 #ff6b80
+4:3-14 #ff6b80
+5:3-4 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

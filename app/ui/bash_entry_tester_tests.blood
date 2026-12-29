@@ -1,0 +1,44 @@
+namespace chord.ui
+
+test "a cut on stderr is copied after cleaned stdout and before the error, without the stop note" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        let keys = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"escape":null,"q":"chat:cancel"}}]}"#)
+        h.w.rebind(keys.map.clone(), "")
+        h.reads("!echo sample\r")
+        assert h.shows("Running… (q to stop)")
+        let _ = h.hears([.Printed { proc: 2, is_error: true, text: "err" }])
+        let _ = h.hears([.Printed { proc: 2, is_error: false, text: "old\r\u{1b}[3" }])
+        let pad = " ".repeat(29997)
+        let _ = h.hears([.Printed { proc: 2, is_error: false, text: "1m漢e\u{301}👩‍💻\u{1b}[0m\n" }, .Printed { proc: 2, is_error: true, text: "${pad}discard" }])
+        h.a.resize(9, 8)
+        h.frame()
+        assert terminal.verify_invariants(h.a.rt.grid)
+        h.a.resize(width.to_u16(), height.to_u16())
+        let _ = h.hears([.Ran { proc: 2, code: .None, is_stopped: true }])
+        assert h.shows("⎿  漢e\u{301}👩‍💻\n      … output cut\n      err\n      Stopped by the user")
+        let rows = h.screen().lines()
+        let from: u64 = 0
+        for i in 0..height { if rows[i] == " ! echo sample" { from = i + 1 } }
+        assert from > 0
+        h.reads("\u{1b}[<0;4;${from}M")
+        for y in (from + 1)..=(from + 3) { h.reads("\u{1b}[<32;9;${y}M") }
+        h.reads("\u{1b}[<32;14;${from + 4}M")
+        h.reads("\u{1b}[<0;14;${from + 4}m")
+        assert h.copied == "echo sample\n漢e\u{301}👩‍💻\n… output cut\nerr"
+    }
+}
+
+test "shell news below the view leaves the top in place and the end follows again" {
+    let h = hand(80, 24)
+    h.reads("!echo many\r")
+    let lines = "line\n".repeat(90)
+    let _ = h.hears([.Printed { proc: 2, is_error: false, text: "first\n$lines" }])
+    assert !h.shows("first") && h.shows("Running…")
+    h.reads("\u{1b}[H")
+    assert h.shows("first") && !h.w.transcript.follows()
+    let _ = h.hears([.Printed { proc: 2, is_error: true, text: "last" }, .Ran { proc: 2, code: .Some(137), is_stopped: false }])
+    assert h.shows("first") && !h.shows("Exit code 137")
+    h.reads("\u{1b}[F")
+    assert h.shows("last\n      Exit code 137") && h.w.transcript.follows()
+}

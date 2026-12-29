@@ -1,0 +1,90 @@
+namespace chord.ui
+
+/// Start from a saved summary, then hear the record itself and the agent's answer.
+priv fn saved_heading(title: Option<str>, name: Option<str>, prompt: str, cols: u64) -> Hand {
+    let was = chord.record.Earlier { path: "/records/r.jsonl", session: "s", agent: "fake", cwd: "$HOME/work", used: 0.0, prompt: prompt.clone(), title: title.clone(), name: name.clone() }
+    let h = opening_of(again_of(was), cols, 40, false, 119_000)
+    let reading = chord.record.Reading.new()
+    for line in [
+        r#"{"type":"prompt","turnId":"turn-1","at":1,"prompt":"previous turn","images":0}"#,
+        r#"{"type":"future"}"#,
+        r#"{"type":"other"}"#,
+    ] { reading.line(line) catch { chord.record.OtherVersion { .. } => break } }
+    let _ = h.hears([.Recalled { session: 1, past: chord.record.Reading.done(move reading) }])
+    h.agent([
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{"models":{"currentModelId":"a","availableModels":[{"modelId":"a","name":"First"}]}}}"#,
+    ])
+    h
+}
+
+test "resumed header: copying from the previous turn back across a wrapped title keeps whole graphemes and one omission" {
+    let h = saved_heading(.Some("First line 界e\u{301}👩‍💻 following words to wrap lastword"), .None, "unused", 39)
+    assert h.shows("previous turn") && h.shows("lastword") && !h.shows("unused")
+    let (a, b) = at_text(h, "界")
+    let (x, y) = at_text(h, "turn")
+    assert a < 39 && x < 39 && b < y
+    h.reads("${report(0, x + 3, y)}${report(32, a + 1, b)}${report(0, a + 1, b, true)}")
+    assert h.copied.starts_with("界e\u{301}👩‍💻") && h.copied.contains("lastword\n") && h.copied.ends_with("previous turn")
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.screen().lines().filter({ row => row.contains("Some saved history is not shown in this version.") }).len() == 1
+}
+
+test "resumed header: a helper name excludes the prompt and survives a late title and model after a narrow frame" {
+    let h = saved_heading(.None, .Some("helper"), "not the name", 80)
+    assert h.shows("resumed · 2 minutes ago · helper\n") && !h.shows("not the name")
+    h.a.resize(1, 1)
+    h.frame()
+    h.tells(r#"{"sessionUpdate":"session_info_update","title":"Replacement"}"#)
+    h.tells(r#"{"sessionUpdate":"config_option_update","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"b","options":[{"value":"b","name":"Second"}]}]}"#)
+    h.pass(3_600_000)
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.w.app.sessions[0].model == .Some("Second")
+    assert h.shows("fake · First\n") && h.shows("resumed · 2 minutes ago · helper\n")
+    assert !h.shows("Replacement") && terminal.verify_invariants(h.a.rt.grid)
+}
+
+test "resumed header: a loaded first prompt loses its shell wrapper and a later prompt cannot replace it" {
+    let spec = chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "$HOME/work", resume: .Some(chord.session.Resume { id: "s" }) }
+    let h = opening_of(move spec, 80, 24, false, 10_000)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#])
+    h.tells(r#"{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<bash-input>ls</bash-input>\n<bash-stdout>file</bash-stdout><bash-stderr></bash-stderr>\n\nExplain this"}}"#)
+    assert !h.shows("resumed")
+    h.agent([r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+    assert h.shows("resumed · Explain this\n")
+    h.reads("next\r")
+    assert h.shows("next") && h.shows("resumed · Explain this\n")
+}
+
+test "resumed header: the same words wrap as a title and lose their middle as a prompt" {
+    let words = "begin ${"界😀e\u{301} ".repeat(9)}tail"
+    for titled in [true, false] {
+        let h = saved_heading(if titled { .Some(words.clone()) } else { .None }, .None, words, 44)
+        assert h.shows("tail")
+        let rows = rows_of(h).filter { row => row.contains("resumed") }
+        assert rows.len() == 1 && rows[0].contains("...") == !titled && rows[0].contains("tail") == !titled
+        for width in [7u16, 8, 24, 80, 120] {
+            h.a.resize(width, 40)
+            h.frame()
+            assert terminal.verify_invariants(h.a.rt.grid)
+        }
+        assert h.shows("resumed · 2 minutes ago · $words")
+    }
+}
+
+test "resumed header: a code block stays picked when its long title wraps to a different height" {
+    let h = saved_heading(.Some("A long title ${"for the earlier session ".repeat(5)}ends here"), .None, "", 120)
+    h.reads("go\r")
+    h.replies("```text\nfirst 界e\u{301}👩‍💻\nsecond\n```")
+    h.reads("draft")
+    h.reads(PICK)
+    assert h.shows(HINT)
+    h.a.resize(44, 18)
+    h.frame()
+    assert h.shows("second") && terminal.verify_invariants(h.a.rt.grid)
+    h.reads("c")
+    assert h.copied == "first 界e\u{301}👩‍💻\nsecond"
+    assert h.w.picked.is_none() && h.draft() == "draft"
+}

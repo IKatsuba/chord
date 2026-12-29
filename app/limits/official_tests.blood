@@ -1,0 +1,168 @@
+namespace chord.limits
+
+/// What was done, in short.
+priv fn told(deeds: Vec<Deed>) -> str {
+    let out: Vec<str> = []
+    for each in deeds {
+        out.push(match each {
+            .Start { program, most } => "start ${std.text.join(program.argv[1..].to_vec(), " ")} most $most",
+            .Write { line } => "write $line",
+            .Stop => "stop",
+        })
+    }
+    std.text.join(out, "|")
+}
+
+priv fn why(r: Reader) -> str { if r.found is .Some(its) { if its.found is .Not { why } { return why.clone() } else { return "read" } } else { "" } }
+
+priv fn reader(agent: str) -> Reader { Reader { agent: agent.clone(), path: "/x/$agent", cwd: "/", env: chord.host.Environment.of(["PATH=/x"]), until: .Some(3000) } }
+
+/// One whose version was read, and that has said hello.
+priv fn greeted(agent: str) -> Reader needs { std.sys.Random } {
+    let r = reader(agent)
+    let _ = r.hears(.Lines { lines: [if agent == "codex" { "codex-cli 1.2.3" } else { "1.2.3 (Claude Code)" }] }, 0)
+    let _ = r.hears(.Gone { code: .Some(0) }, 100)
+    r
+}
+
+priv fn said(mut r: Reader, line: str, now: u64) -> str needs { std.sys.Random } { told(r.hears(.Lines { lines: [line.clone()] }, now)) }
+
+/// Claude's answer to what was asked last.
+priv fn answer(r: Reader, body: str) -> str { "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"${r.asked}\",\"response\":$body}}" }
+
+test "official: the versions that are the providers' own" {
+    let cases: Vec<(str, str, Option<str>)> = [
+        ("codex", "codex-cli 0.9.1", .Some("0.9.1")), ("codex", "codex-cli ", .None), ("codex", "codex 1", .None), ("codex", "codex-cli 1 2", .None),
+        ("claude", "2.1.0 (Claude Code)", .Some("2.1.0")), ("claude", " (Claude Code)", .None), ("claude", "2.1.0", .None), ("claude", "a b (Claude Code)", .None),
+    ]
+    for (agent, said, version) in cases { assert version_in(agent, said) == version }
+}
+
+test "official: a program of the machine's own by its first bytes" {
+    let cases: Vec<(Vec<u8>, bool)> = [
+        ([0xCF, 0xFA, 0xED, 0xFE], true), ([0x7F, 0x45, 0x4C, 0x46], true), ([0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 2], true),
+        ([0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 52], false), ([0xCA, 0xFE, 0xBA, 0xBE], false), ([0x23, 0x21, 0x2F, 0x62], false), ([0xCF], false),
+    ]
+    for (head, is_it) in cases { assert is_native(head) == is_it }
+}
+
+test "official: Claude gets chord's environment without what would change its answer" {
+    let (env, _) = for_usage(chord.host.Environment.of(["PATH=/x", "DEBUG=1", "NODE_OPTIONS=--inspect", "CLAUDE_CODE_ENTRYPOINT=cli"]))
+    for each in ["PATH=/x", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_AGENT_SDK_VERSION=0.3.325", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1"] { assert env.contains(each) }
+    assert env.len() == 4
+    let (bare, _) = for_usage(chord.host.Environment.of(["claude_code_sdk_reads_session_state=0"]))
+    assert bare.contains("CLAUDE_CODE_ENTRYPOINT=sdk-ts") && !bare.contains("CLAUDE_CODE_SDK_READS_SESSION_STATE=1")
+}
+
+test "official: codex is asked for its account and then its limits, and answers once it is gone" {
+    provide { std.sys.Random.Live } {
+        let r = reader("codex")
+        assert told(r.hears(.Lines { lines: ["codex-cli 1.2.3"] }, 0)) == ""
+        assert told(r.hears(.Gone { code: .Some(0) }, 100)).starts_with("start app-server most 0|write {\"method\":\"initialize\",\"id\":0,")
+        assert r.until == .Some(8100)
+        // An answer to nothing that was asked goes by.
+        assert said(mut r, "{\"id\":7,\"result\":{}}", 150) == "" && said(mut r, "{\"method\":\"news\"}", 150) == ""
+        assert said(mut r, "{\"id\":0,\"result\":{}}", 200) == "write {\"method\":\"initialized\"}\n{\"method\":\"account/read\",\"id\":1,\"params\":{\"refreshToken\":false}}\n"
+        assert r.until == .Some(3200)
+        assert said(mut r, "{\"id\":1,\"result\":{\"account\":{\"type\":\"chatgpt\"}}}", 300) == "write {\"method\":\"account/rateLimits/read\",\"id\":2}\n"
+        assert said(mut r, "{\"id\":2,\"result\":{\"rateLimitsByLimitId\":{}}}", 400) == "stop"
+        assert r.stage == .Closing && r.until.is_none()
+        // Its time is no matter any more, nor what else it says.
+        assert told(r.hears(.Due, 9000)) == "" && told(r.hears(.Shut { is_over_bound: false }, 9000)) == ""
+        let _ = r.hears(.Gone { code: .None }, 9001)
+        assert r.stage == .Over && why(r) == "read"
+    }
+}
+
+test "official: codex's refusals, each by its code" {
+    provide { std.sys.Random.Live } {
+        let cases: Vec<(str, str)> = [
+            ("{\"id\":0,\"error\":{\"code\":401,\"message\":\"m\"}}", "The provider refused the existing authentication."),
+            ("{\"id\":0,\"error\":{\"code\":429,\"message\":\"m\"}}", "The provider rate-limited the resource read."),
+            ("{\"id\":0,\"error\":{\"code\":5,\"message\":\"m\"}}", NO_FACTS), ("no JSON", NO_FACTS), ("[]", NO_FACTS),
+        ]
+        for (line, refusal) in cases {
+            let r = greeted("codex")
+            assert said(mut r, line, 200) == "stop" && why(r) == refusal
+        }
+        // An account without a subscription is asked for no limits.
+        let r = greeted("codex")
+        let _ = said(mut r, "{\"id\":0,\"result\":{}}", 200)
+        assert said(mut r, "{\"id\":1,\"result\":{\"account\":{\"type\":\"apiKey\"}}}", 200) == "stop"
+        assert why(r) == "Subscription account metadata is unavailable or unsupported."
+    }
+}
+
+test "official: claude is asked for its usage and never has a prompt" {
+    provide { std.sys.Random.Live } {
+        let r = reader("claude")
+        let _ = r.hears(.Lines { lines: ["1.2.3 (Claude Code)"] }, 0)
+        let start = told(r.hears(.Gone { code: .Some(0) }, 100))
+        assert start.starts_with("start --output-format stream-json") && start.contains("--tools= --setting-sources= --strict-mcp-config --no-session-persistence") && start.contains("most 262144|write ")
+        assert start.contains("\"request\":{\"subtype\":\"initialize\",\"systemPrompt\":[\"\"]}")
+        assert r.asked.len() == 13
+        assert said(mut r, "{\"type\":\"system\"}", 150) == "" && said(mut r, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"another\"}}", 150) == ""
+        let hello = answer(r, "{}")
+        assert said(mut r, hello, 200).contains("\"request\":{\"subtype\":\"get_usage\",\"skip_behaviors\":true}")
+        // The same answer again is none to this request.
+        assert said(mut r, hello, 200) == ""
+        let usage = answer(r, "{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":5,\"resets_at\":null}}}")
+        assert said(mut r, usage, 300) == "stop"
+        assert why(r) == "read"
+        let s = greeted("claude")
+        let refusal = answer(s, "{}").replace("success", "error")
+        assert said(mut s, refusal, 200) == "stop" && why(s) == UNSUPPORTED
+    }
+}
+
+test "official: a reader that fails says why, by where it was" {
+    provide { std.sys.Random.Live } {
+        let cases: Vec<(str, bool, Heard, str, str)> = [
+            ("codex", false, .Gone { code: .Some(1) }, "", NO_VERSION), ("codex", false, .Gone { code: .Some(0) }, "", NO_VERSION),
+            ("codex", false, .NotStarted, "", NOT_VERIFIED), ("codex", false, .Due, "stop", NOT_VERIFIED), ("codex", false, .Shut { is_over_bound: true }, "stop", NO_VERSION),
+            ("codex", false, .Shut { is_over_bound: false }, "", ""),
+            ("codex", true, .NotStarted, "", NOT_STARTED), ("codex", true, .Gone { code: .Some(0) }, "", NO_FACTS), ("codex", true, .Shut { is_over_bound: false }, "stop", NO_FACTS),
+            ("codex", true, .Due, "stop", "Resource acquisition exceeded its deadline."), ("codex", true, .Stuck, "", NOT_CLEANED), ("codex", true, .Dropped, "stop", "Resource read cancelled."),
+            ("claude", true, .Due, "stop", "The isolated usage read exceeded its deadline."), ("claude", true, .Shut { is_over_bound: true }, "stop", "The isolated worker result exceeds its output bound."),
+            ("claude", true, .Shut { is_over_bound: false }, "stop", UNSUPPORTED),
+        ]
+        for (agent, is_greeted, what, does, refusal) in cases {
+            let r = if is_greeted { greeted(agent) } else { reader(agent) }
+            assert told(r.hears(what, 5000)) == does
+            assert why(r) == refusal
+        }
+    }
+}
+
+test "official: the limits are read on macOS, by either processor, and nowhere else" {
+    for arch in [std.os.CpuArch.Aarch64, std.os.CpuArch.X86_64] {
+        assert is_supported(.MacOs, .Some(arch))
+        for os in [std.os.Os.Linux, std.os.Os.Windows, std.os.Os.Wasm] { assert !is_supported(os, .Some(arch)) }
+    }
+    assert !is_supported(.MacOs, .None)
+}
+
+/// What Linux is told, whatever is on its PATH.
+const REFUSED: str = "Resource collector compatibility is not verified on this platform."
+
+test "official: a provider's program is looked for on the PATH that is given and nowhere else, and on Linux not at all" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-found-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(given)?
+        let env = chord.host.Environment.of(["PATH=$root"])
+        assert found("codex", "/", true, env) == .Err("Custom ACP command has no verified association with the official native provider authentication.")
+        assert found("codex", "/", false, env) == .Err(if std.os.linux() { REFUSED } else { "Official native provider executable is missing from PATH." })
+        for name in ["claude", "codex"] { stand_in("$root/$name", "exit 1\n")? }
+        if std.os.linux() {
+            stand_in("$root/node", "exit 1\n")?
+            for agent in ["claude", "codex"] { assert found(agent, "/", false, env) == .Err(REFUSED) }
+            return
+        }
+        assert found("claude", "/", false, env) == .Err("The Claude collector requires the official native executable.")
+        assert found("codex", "/", false, env) == .Err("The official npm Codex launcher requires an existing Node installation.")
+        stand_in("$root/node", "exit 1\n")?
+        assert found("codex", "/", false, env) == .Ok("$root/codex")
+    }
+}

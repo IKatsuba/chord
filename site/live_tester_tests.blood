@@ -1,0 +1,82 @@
+namespace site
+
+priv fn Live.strike(mut l: Live, screen: Screen, code: u32, now: u64) {
+    let _ = l.event(screen, .Key { code, key: code, mods: 0, kind: terminal.KEY_PRESS }, "", now)
+}
+
+priv fn Live.picture(mut l: Live, screen: Screen, cols: u64, now: u64) -> str {
+    let rows = l.fit(screen, cols)
+    if screen == .Permission { l.ask.sees(true, now) }
+    let grid = l.drawn(screen, cols, rows, true, now)
+    assert grid.cols == cols && grid.rows >= rows
+    if cols == 0 { return "" }
+    cellkit.golden(grid).split("--- styles")[0].clone()
+}
+
+test "live screens: another start accepts Escape or a fourth agent before the next frame" {
+    let l = Live.new()
+    let _ = l.picture(.Start, 48, 0)
+    l.strike(.Start, '2', 1000)
+    assert l.answer(.Start) == .Some("Picked codex")
+    for (code, answer) in [(terminal.KEY_ESCAPE, "Canceled"), ('4', "Picked cursor"), (terminal.KEY_ENTER, "Picked claude")] {
+        l.again(.Start)
+        l.strike(.Start, '5', 1000)
+        assert l.answer(.Start).is_none()
+        l.strike(.Start, code, 1000)
+        l.strike(.Start, '3', 1000)
+        assert l.answer(.Start) == .Some(answer.clone())
+        assert l.picture(.Start, 80, 1000).starts_with(" $answer  ·  r ask again")
+    }
+}
+
+test "live screens: a new permission waits for its own frame even after a long pause" {
+    let l = Live.new()
+    let _ = l.picture(.Permission, 48, 0)
+    l.strike(.Permission, '2', 300)
+    assert l.answer(.Permission) == .Some("Always allowed")
+    l.again(.Permission)
+    l.strike(.Permission, '1', 5000)
+    assert l.answer(.Permission).is_none()
+    let _ = l.picture(.Permission, 48, 6000)
+    l.strike(.Permission, '3', 6299)
+    assert l.answer(.Permission).is_none()
+    let _ = l.picture(.Permission, 80, 6300)
+    l.strike(.Permission, terminal.KEY_ENTER, 6300)
+    assert l.answer(.Permission) == .Some("Allowed once")
+}
+
+test "live screens: pausing one millisecond before each plan transition preserves the remaining tick" {
+    let l = Live.new()
+    for (i, next) in [(0u64, "◐ Write the change"), (1, "◐ Run the tests"), (2, "Plan · 3 of 3 done"), (3, "◐ Read the code")] {
+        let start = 100000 * i
+        l.sees_plan(true, start)
+        l.sees_plan(true, start + 3000)
+        let before = l.picture(.Plan, 48, start + 3999)
+        assert !before.contains(next) && l.wake(start + 3999) == .Some(1)
+        l.sees_plan(false, start + 3999)
+        assert l.wake(start + 90000).is_none() && l.picture(.Plan, 48, start + 90000) == before
+        l.sees_plan(true, start + 99999)
+        assert l.picture(.Plan, 48, start + 100000).contains(next)
+    }
+}
+
+test "live screens: zero and one column draws preserve both drafts and answers on widening" {
+    let l = Live.new()
+    for screen in [Screen.Prompt, .Plan] { l.strike(screen, '界', 0) }
+    for cols in [0u64, 1, 6, 48] {
+        for screen in SCREENS { let _ = l.picture(screen, cols, 100) }
+    }
+    for screen in [Screen.Prompt, .Plan] {
+        assert l.picture(screen, 48, 200).contains("界")
+        l.strike(screen, terminal.KEY_ENTER, 300)
+    }
+    l.strike(.Permission, '3', 400)
+    l.strike(.Start, '4', 400)
+    for cols in [1u64, 0, 6] {
+        for screen in SCREENS { let _ = l.picture(screen, cols, 500) }
+    }
+    assert l.picture(.Prompt, 48, 600).starts_with(" › 界  ·  sent, no agent to answer")
+    assert l.picture(.Plan, 48, 600).starts_with(" › 界\n")
+    assert l.picture(.Permission, 48, 600).starts_with(" Denied")
+    assert l.picture(.Start, 48, 600).starts_with(" Picked cursor")
+}

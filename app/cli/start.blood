@@ -1,0 +1,431 @@
+/// The calls that would start an agent, up to where the port ends: what the Dart app checks and
+/// says before it does.
+namespace chord.cli
+
+/// What a call has said so far, and more with it.
+priv fn Outcome.after(move o: Outcome, move said: Vec<Said>) -> Outcome {
+    let Outcome { said: more, status, launch, asks, serves, upgrades } = move o
+    said.append_move(move more)
+    Outcome { said: move said, status, launch: move launch, asks: move asks, serves: move serves, upgrades: move upgrades }
+}
+
+priv fn failed(line: str) -> Outcome { Outcome { said: [.Err { text: "$line\n" }], status: 1 } }
+
+priv fn known_agent(name: str) -> Option<chord.agents.KnownAgent> {
+    for agent in chord.agents.known() { if agent.name == name { return .Some(agent.clone()) } }
+    .None
+}
+
+/// Why the build of `tool/fake` starts nothing without `--agent-command`, in the words of the Dart app built on its fake.
+fn fake_refusal(agent: str) -> str { "$agent does not start: this chord starts only the fake agent, given with --agent-command" }
+
+priv fn unknown_agent(name: str) -> str { "Unknown agent \"$name\". `chord agents` lists them." }
+
+/// Why chord's own command for an agent cannot run here, or nothing when PATH has it.
+priv fn missing_command(agent: chord.agents.KnownAgent, caller: Caller) -> Option<str> needs { std.sys.Fs } {
+    let command = agent.argv[0]
+    if chord.host.on_path(command, caller.path, caller.cwd) { return .None }
+    let line = "chord: ${agent.name} runs \"$command\", which is not on PATH"
+    // chord fetches the agent itself, so what a person lacks is what runs it, not the agent.
+    .Some(match agent.runner {
+        .Npx => "$line; npx comes with Node.js: https://nodejs.org/en/download",
+        .Uvx => "$line; uvx comes with uv: https://docs.astral.sh/uv/getting-started/installation/",
+        .Cli | .Settings => if agent.install is .Some(site) { "$line; install it from $site" } else { "$line." },
+    })
+}
+
+/// How the call names the agent and its settings.
+priv fn flags_of(given: Given, agent: Option<str>) -> chord.settings.Flags {
+    chord.settings.Flags { agent: agent.clone(), agent_command: given.value("agent-command"), model: given.value("model"), effort: given.value("effort"), permission_mode: given.value("permission-mode") }
+}
+
+/// The names in `offeredAgents` that no agent has, each once.
+fn unknown_names(offered: Vec<str>, agents: Vec<Listed>) -> Vec<str> {
+    let seen: Map<str, bool> = Map.new()
+    for agent in agents { seen.insert(agent.name.clone(), true) }
+    let out: Vec<str> = []
+    for name in offered {
+        if seen.contains(name) { continue }
+        seen.insert(name.clone(), true)
+        out.push(name.clone())
+    }
+    out
+}
+
+/// A call that would start an agent, with the settings read for it.
+priv struct Call {
+    caller: Caller
+    given: Given
+    resume: Resume
+    loaded: chord.settings.Loaded
+    problems: Vec<chord.settings.Problem>
+    place: chord.settings.Place
+}
+
+/// The person's keys over chord's, and what is wrong in their file.
+priv struct Keys { map: cellkit.Keymap<chord.ui.Context, u64>, wrong: Vec<chord.settings.Problem> }
+
+/// The question which agent to start, or which of an agent's sessions to open again, and the call that goes on with the answer.
+pub struct Asking {
+    call: Call
+    /// Read once: the page and the window have the same.
+    keys: Keys
+    pub choices: Vec<Choice>
+    /// The agent whose choice is lit first.
+    pub preferred: str
+    /// The names in `offeredAgents` that no agent has.
+    pub unknown: Vec<str>
+    /// The folder to work in, as it is shown.
+    pub folder: str
+    /// The `theme` setting, `auto` where there is none.
+    pub theme: str
+    pub mouse: bool
+    /// The sessions it asks for instead of an agent.
+    pub earlier: Option<Sessions> = .None
+}
+
+/// An agent's sessions to choose from, the one used last first. The folders are as records name them.
+pub struct Sessions {
+    pub all: Vec<chord.record.Earlier>
+    pub agent: str
+    pub cwd: str
+    pub home: Option<str>
+    startup: chord.settings.Startup
+}
+
+pub fn Asking.keymap(a: Asking) -> cellkit.Keymap<chord.ui.Context, u64> { a.keys.map.clone() }
+
+/// What the call comes to once `name` is chosen, as if it had named that agent. What was said before the question is not
+/// said again.
+pub fn Asking.picked(a: Asking, name: str) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } { a.call.go_on(.Some(name.clone()), .Some(a.keys.clone())) }
+
+/// What the call comes to with the answer at `i`: of the sessions where it asks for one, and else of the choices.
+pub fn Asking.taken(a: Asking, i: u64) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } {
+    if a.earlier is .Some(its) { a.call.launch(its.startup.clone(), .Some(its.all[i].clone()), .Some(a.keys.clone())) } else { a.picked(a.choices[i].name) }
+}
+
+/// `chord` itself, its options understood: `named` is the agent's name when one was given.
+priv fn start(caller: Caller, given: Given, resume: Resume, named: Option<str>) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } {
+    let place = chord.settings.Place { cwd: std.path.normalize(std.path.join(caller.cwd, given.value("cwd") ?? ".")), home: caller.home.clone(), current: caller.cwd.clone() }
+    let config = chord.settings.config_home(caller.xdg, caller.home)
+    let loaded = chord.host.load_settings(config, place)
+    let problems = loaded.problems.clone()
+    let prints = given.has("print")
+    // The start page and `/new` offer the names, so `-p` has no use for them.
+    if !prints && config is .Some(home) {
+        if loaded.settings.offered_agents is .Some(names) {
+            for name in unknown_names(names, listed(loaded.settings, caller.path, caller.cwd)) {
+                problems.push(chord.settings.Problem { file: chord.settings.user_file(home), message: chord.settings.unknown_offered(name) })
+            }
+        }
+    }
+    let said = lines_of(problems)
+    let is_asked = named.is_none() && resume == .Absent && !prints && !given.has("agent-command") && caller.stdin_tty && caller.stdout_tty
+    let call = Call { caller: caller.clone(), given: given.clone(), resume: resume.clone(), loaded: move loaded, problems: move problems, place: move place }
+    let ended = if is_asked { call.ask() } else { call.go_on(named, .None) }
+    ended.after(move said)
+}
+
+/// The problems as stderr says them.
+priv fn lines_of(problems: [chord.settings.Problem]) -> Vec<Said> { [Said.Err { text: "${p.line()}\n" } for p in problems] }
+
+/// Those of `found` that were not said yet, told by file and message.
+fn unseen(said: [chord.settings.Problem], found: Vec<chord.settings.Problem>) -> Vec<chord.settings.Problem> {
+    found.filter({ p => !said.any({ old => old.file == p.file && old.message == p.message }) })
+}
+
+/// The keys with the person's file read over them, and what is wrong in it.
+priv fn keys_of(config: Option<str>) -> Keys needs { std.sys.Fs, std.os.Libc } {
+    let .Some(home) = config else { return Keys { map: chord.ui.default_keys(), wrong: [] } }
+    let file = chord.settings.keybindings_file(home)
+    match chord.host.found_at(file) {
+        .Missing => Keys { map: chord.ui.default_keys(), wrong: [] },
+        .Unreadable { why } => Keys { map: chord.ui.default_keys(), wrong: [chord.settings.unreadable(file, why)] },
+        .Text { text } => {
+            let chord.ui.ReadKeys { map, problems } = chord.ui.read_keys(text)
+            Keys { map: move map, wrong: [chord.settings.Problem { file: file.clone(), message: m.clone() } for m in problems] }
+        },
+    }
+}
+
+/// Asks which agent to start.
+priv fn Call.ask(c: Call) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    let settings = c.loaded.settings.clone()
+    let agents = listed(settings, c.caller.path, c.caller.cwd)
+    c.asking(offered(agents, settings.offered_agents), settings.agent.clone() ?? DEFAULT_AGENT.clone(), unknown_names(settings.offered_agents ?? [], agents), .None)
+}
+
+priv fn Call.asking(c: Call, move choices: Vec<Choice>, move preferred: str, move unknown: Vec<str>, move earlier: Option<Sessions>) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    Outcome { said: [], status: 0, asks: .Some(Asking {
+        call: c.clone(),
+        keys: keys_of(chord.settings.config_home(c.caller.xdg, c.caller.home)),
+        choices: move choices,
+        preferred: move preferred,
+        unknown: move unknown,
+        folder: chord.settings.home_path(c.place.cwd, c.place),
+        theme: c.loaded.settings.theme.clone() ?? "auto",
+        mouse: c.loaded.settings.mouse ?? true,
+        earlier: move earlier,
+    }) }
+}
+
+/// The rest of `start`, once the settings' problems are said. `keys` where they are read already.
+priv fn Call.go_on(c: Call, named: Option<str>, keys: Option<Keys>) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.os.Libc } {
+    let Call { caller, given, resume, loaded, .. } = c
+    let chosen = named.clone()
+    // Looked for once: a record that changes or goes meanwhile would give an agent that is not the session's.
+    let named_so: Option<Vec<chord.record.Earlier>> = .None
+    // The session's record names its agent.
+    if chosen.is_none() && !given.has("agent-command") {
+        if resume is .Id { id } {
+            let found = records_by(caller, id) catch { NotFound { why } => return failed(why) }
+            if !found.is_empty() { chosen = .Some(found[0].agent.clone()) }
+            named_so = .Some(move found)
+        }
+    }
+    let startup = chord.settings.resolve(flags_of(given, chosen), loaded, DEFAULT_AGENT)
+    if caller.is_fake && !given.has("agent-command") { return failed("chord: ${fake_refusal(startup.agent)}") }
+    if known_agent(startup.agent).is_none() && startup.command.is_none() && startup.refused.is_none() { return misused(chord_help(), unknown_agent(startup.agent)) }
+    if given.has("print") {
+        // As in the Dart app the settings' model is not put on.
+        startup.model = .None
+        // Nobody presses a key, so the person's are not read.
+        let ended = c.launch(startup, .None, .Some(Keys { map: chord.ui.default_keys(), wrong: [] }))
+        if ended.launch is .Some(launch) {
+            let its = launch.clone()
+            its.print = .Some(Print { prompt: given.value("print") ?? "", is_json: given.value("output-format") == .Some("json"), allows: given.has("dangerously-skip-permissions") })
+            ended.launch = .Some(move its)
+        }
+        return ended
+    }
+    if resume is .Pick {
+        if !caller.stdin_tty || !caller.stdout_tty { return misused(chord_help(), "--resume needs an id when not in a terminal") }
+        let folder = caller.records() catch { NotFound { why } => return failed(why) }
+        let all = chord.host.read_records(folder) catch { chord.host.NotRead { why } => return failed(ended_on(why)) }
+        let its = chord.record.earlier_of(all, startup.agent, .None)
+        if its.is_empty() { return misused(chord_help(), "No earlier ${startup.agent} session to resume.") }
+        let home: Option<str> = if caller.home is .Some(home) { .Some(chord.json.as_held(home)) } else { .None }
+        return c.asking([], "", [], .Some(Sessions { all: move its, agent: startup.agent.clone(), cwd: chord.json.as_held(c.place.cwd), home: move home, startup: move startup }))
+    }
+    let found = c.earlier(startup.agent, move named_so) catch {
+        NotFound { why } => return failed(why),
+        NotOurs { message } => return misused(chord_help(), message),
+    }
+    c.launch(startup, found, keys)
+}
+
+/// The start of an agent, in the folder of the session that is opened again: whose files may refuse what those of the call's own
+/// would not. The agent and its command stay those that found the session.
+priv fn Call.launch(c: Call, move startup: chord.settings.Startup, found: Option<chord.record.Earlier>, keys: Option<Keys>) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    let Call { caller, given, loaded, .. } = c
+    let invoked = startup.clone()
+    let place = c.place.clone()
+    let problems = c.problems.clone()
+    let said: Vec<Said> = []
+    let there = loaded.clone()
+    if found is .Some(earlier) {
+        let cwd = chord.json.plain(earlier.cwd)
+        if cwd != place.cwd {
+            place.cwd = move cwd
+            there = chord.host.load_settings(chord.settings.config_home(caller.xdg, caller.home), place)
+            let added = unseen(problems, there.problems)
+            said = lines_of(added)
+            problems.append_move(move added)
+            let its = chord.settings.resolve(flags_of(given, .Some(startup.agent.clone())), there, DEFAULT_AGENT)
+            let command = startup.command.clone()
+            // Refused where it was found and not here, it still has no command but chord's own.
+            if its.refused.is_some() || command.is_some() || known_agent(startup.agent).is_some() { startup.refused = its.refused.clone() }
+            startup.model = its.model.clone()
+            startup.effort = its.effort.clone()
+            startup.permission_mode = its.permission_mode.clone()
+        }
+    }
+    // With `-p` a start that is refused has not read them: a file that never ends would keep the person from the reason.
+    let is_print = given.has("print")
+    if is_print { if stopped_by(startup, caller, place) is .Some(stopped) { return stopped.after(move said) } }
+    let chord.servers.Servers { all, problems: faults, lost } = chord.host.load_servers(there.layers, place.cwd)
+    let added = unseen(problems, faults)
+    said.append_move(lines_of(added))
+    if !is_print { if stopped_by(startup, caller, place) is .Some(stopped) { return stopped.after(move said) } }
+    problems.append_move(move added)
+    let own: Vec<str> = []
+    let pinned = ""
+    let command: chord.settings.Command = .Argv { argv: [] }
+    if startup.command is .Some(given) { command = given.clone() } else if known_agent(startup.agent) is .Some(agent) {
+        own = agent.env.clone()
+        pinned = agent.pinned()
+        command = .Argv { argv: agent.argv.clone() }
+    }
+    // Read last, as they are the window's: a call that opens none says nothing of them.
+    let Keys { map, wrong } = keys.clone() ?? keys_of(chord.settings.config_home(caller.xdg, caller.home))
+    let warnings = [p.note(place) for p in problems]
+    for p in wrong { warnings.push(p.note(place)) }
+    let messages: Vec<str> = [p.message.clone() for p in wrong]
+    let file: Option<str> = if chord.settings.config_home(caller.xdg, caller.home) is .Some(home) { .Some(chord.settings.user_file(home)) } else { .None }
+    said.append_move(lines_of(wrong))
+    Outcome { said: move said, status: 0, launch: .Some(Launch {
+        name: startup.agent.clone(),
+        command: move command,
+        pinned: move pinned,
+        env: move own,
+        cwd: place.cwd.clone(),
+        resume: if found is .Some(earlier) { .Some(chord.session.Resume { id: earlier.session.clone(), record: if earlier.path.is_empty() { .None } else { .Some(earlier.path.clone()) }, was: if earlier.path.is_empty() { .None } else { .Some(earlier.clone()) } }) } else { .None },
+        agent_command: given.value("agent-command"),
+        has_no_mcp: given.has("no-mcp-servers"),
+        model: starting(startup.model, place),
+        effort: starting(startup.effort, place),
+        mode: starting(startup.permission_mode, place),
+        theme: loaded.settings.theme.clone() ?? "auto",
+        is_vim: loaded.settings.editor_mode == .Some("vim"),
+        notif_channel: loaded.settings.notif_channel.clone(),
+        settings_file: file.clone(),
+        settings_shown: if file is .Some(file) { chord.settings.shown_path(file, place) } else { "" },
+        mouse: loaded.settings.mouse ?? true,
+        copies_on_select: loaded.settings.copy_on_select ?? true,
+        keys: map.clone(),
+        keys_failed: chord.ui.keys_notice("keybindings.json", messages),
+        warnings: move warnings,
+        servers: chord.servers.Servers {
+            all: all.map { each => chord.servers.Defined { from: chord.json.as_held(chord.settings.shown_path(each.from, place)), ..each.clone() } },
+            lost: lost.map { each => chord.servers.Lost { from: chord.json.as_held(chord.settings.shown_path(each.from, place)), count: each.count } },
+        },
+        brought: chord.session.Brought { servers: all.map { each => each.server.clone() }, barred: chord.servers.barred(startup.agent, there.layers, given.has("no-mcp-servers"), known_agent(startup.agent)) },
+        starts: .Some(Starts { invoked: move invoked, given: given.clone(), there: there.clone(), place: place.clone(), servers: all.clone(), is_fake: caller.is_fake }),
+        agents: if is_print { [] } else { listed(there.settings, caller.path, place.cwd) },
+        offered_agents: loaded.settings.offered_agents.clone(),
+    }) }
+}
+
+/// Why the agent cannot be started: its command is refused, or is not there.
+priv fn stopped_by(startup: chord.settings.Startup, caller: Caller, place: chord.settings.Place) -> Option<Outcome> needs { std.sys.Fs } {
+    if startup.refused is .Some(refusal) { return .Some(failed("chord: ${chord.settings.refusal_line(startup.agent, refusal, place)}")) }
+    missing_for(startup, caller)
+}
+
+/// Why chord's own command of the agent cannot run; none with a command of the person's.
+priv fn missing_for(startup: chord.settings.Startup, caller: Caller) -> Option<Outcome> needs { std.sys.Fs } {
+    if startup.command.is_some() { return .None }
+    let .Some(agent) = known_agent(startup.agent) else { return .None }
+    if missing_command(agent, caller) is .Some(line) { .Some(failed(line)) } else { .None }
+}
+
+/// The records cannot be read, in the Dart app's words.
+priv struct NotFound { why: str }
+
+/// The call asks for no session that there is, or for another agent's.
+priv struct NotOurs { message: str }
+
+/// Nothing catches it in the Dart app: it ends on it, with a line for a stack that has nothing in it.
+priv fn ended_on(why: str) -> str { "$why\n" }
+
+/// The folder of the records.
+priv fn Caller.records(c: Caller) -> str fails { NotFound } {
+    let .Some(home) = chord.settings.state_home(c.state, c.home) else { fail NotFound { why: "Bad state: HOME or XDG_STATE_HOME must be set to keep chord's state." } }
+    chord.settings.records_folder(home)
+}
+
+/// What the person may mean by the id: the record of this name, else those of the agent's session with it, the one used last first.
+priv fn records_by(caller: Caller, typed: str) -> Vec<chord.record.Earlier> needs { chord.host.Disk, std.sys.Fs, std.os.Libc } fails { NotFound } {
+    let id = chord.json.as_held(typed)
+    let folder = caller.records()?
+    if chord.host.record_named(folder, id) is .Some(it) { return [it.clone()] }
+    chord.record.newest(chord.host.records_of(folder, id) catch { chord.host.NotRead { why } => fail NotFound { why: ended_on(why) } })
+}
+
+/// The session that the call asks for; none for a new one. An id that chord has no record of goes to the agent as it is, and has no
+/// path here. `named_so` is what `records_by` found, where it was asked already.
+priv fn Call.earlier(c: Call, agent: str, move named_so: Option<Vec<chord.record.Earlier>>) -> Option<chord.record.Earlier> needs { chord.host.Disk, std.sys.Fs, std.os.Libc } fails { NotFound, NotOurs } {
+    let cwd = chord.json.as_held(c.place.cwd)
+    match c.resume {
+        .Absent | .Pick => .None,
+        .Continuing => {
+            let folder = c.caller.records()?
+            let latest = chord.host.latest_record(folder, agent, cwd) catch { chord.host.NotRead { why } => fail NotFound { why: ended_on(why) } }
+            if latest.is_none() { fail NotOurs { message: "No earlier $agent session in $cwd to continue." } }
+            latest
+        },
+        .Id { id: typed } => {
+            let id = chord.json.as_held(typed)
+            let found: Vec<chord.record.Earlier> = match move named_so { .Some(all) => all, .None => records_by(c.caller, typed)? }
+            for each in found { if each.agent == agent { return .Some(each.clone()) } }
+            if !found.is_empty() { fail NotOurs { message: "Session $id belongs to another agent (${found[0].agent})." } }
+            .Some(chord.record.Earlier { path: "", session: move id, agent: agent.clone(), cwd: move cwd, used: 0.0, prompt: "" })
+        },
+    }
+}
+
+/// A model, an effort or a mode, and where it was set as a person is told it.
+priv fn starting(chosen: Option<chord.settings.Sourced>, place: chord.settings.Place) -> Option<chord.session.Starting> {
+    let .Some(given) = chosen else { return .None }
+    let is_flag = given.from.starts_with("-")
+    .Some(chord.session.Starting { id: if is_flag { chord.json.as_held(given.id) } else { given.id.clone() }, from: if is_flag { "set by ${given.from}" } else { "set in ${chord.json.as_held(chord.settings.shown_path(given.from, place))}" } })
+}
+
+/// `chord acp`: stdout is the protocol, so all it says goes to stderr.
+priv fn acp(caller: Caller, words: Vec<str>) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    let options = acp_options()
+    let noticed = notice(options, words)
+    if noticed.twice is .Some(typed) { return misused_acp(twice(typed)) }
+    let reading = try read(options, .None, words)
+    let read = match move reading {
+        .Ok(r) => r,
+        .Err(wrong) => return misused_acp(if wrong.message.starts_with("Missing argument for") { missing_value(long_name(wrong.name)) } else { wrong.message.clone() }),
+    }
+    if noticed.alone is .Some(name) {
+        for o in options { if o.name != "help" && read.outer.has(o.name) { return misused_acp(not_alone(name)) } }
+    }
+    if read.outer.has("help") { return printed(acp_help()) }
+    if read.rest.len() > 1 { return misused_acp(too_many(read.rest)) }
+    if read.rest.is_empty() && read.outer.has("agent-command") { return misused_acp(UNNAMED) }
+
+    let place = chord.settings.Place { cwd: caller.cwd.clone(), home: caller.home.clone(), current: caller.cwd.clone() }
+    let loaded = chord.host.load_settings(chord.settings.config_home(caller.xdg, caller.home), place)
+    let said: Vec<Said> = []
+    for problem in loaded.problems { said.push(.Err { text: "${problem.line()}\n" }) }
+    let named: Option<str> = if read.rest.is_empty() { .None } else { .Some(read.rest[0].clone()) }
+    let startup = chord.settings.resolve(flags_of(read.outer, named), loaded, DEFAULT_AGENT)
+    let ended = if startup.refused is .Some(refusal) { failed(chord.settings.refusal_line(startup.agent, refusal, place)) } else if startup.command.is_none() && known_agent(startup.agent).is_none() { misused_acp(unknown_agent(startup.agent)) } else { caller.serving(read.outer, startup, loaded, place) }
+    ended.after(move said)
+}
+
+/// The call is accepted. Without a folder for the records nothing is served, as in the Dart app, which crashes there.
+priv fn Caller.serving(c: Caller, given: Given, startup: chord.settings.Startup, loaded: chord.settings.Loaded, place: chord.settings.Place) -> Outcome {
+    let said: Vec<Said> = if c.stdin_tty { [Said.Err { text: "$line\n" } for line in BY_HAND] } else { [] }
+    let folder = c.records() catch { NotFound { why } => return failed(why).after(move said) }
+    Outcome { said: move said, status: 0, serves: .Some(Serving { agent: startup.agent.clone(), command: startup.command.clone(), given: given.clone(), config: chord.settings.config_home(c.xdg, c.home), place: place.clone(), launched: loaded.clone(), said: loaded.problems.clone(), records: move folder, is_fake: c.is_fake }) }
+}
+
+priv fn misused_acp(message: str) -> Outcome { Outcome { said: [.Err { text: "chord: $message\n" }], status: 2 } }
+
+/// `chord upgrade`, up to what it is asked for.
+priv fn upgrade(words: Vec<str>) -> Outcome {
+    let options = upgrade_options()
+    let noticed = notice(options, words)
+    if noticed.twice is .Some(typed) { return misused(upgrade_help(), twice(typed)) }
+    let reading = try read(options, .None, words)
+    let read = match move reading {
+        .Ok(r) => r,
+        .Err(wrong) => return misused(upgrade_help(), told_upgrade(wrong, words)),
+    }
+    if read.outer.has("help") {
+        for o in options { if o.name != "help" && read.outer.has(o.name) { return misused(upgrade_help(), not_alone("--help")) } }
+    }
+    // What follows `--` counts for nothing.
+    let literal = if noticed.terminator is .Some(at) { words.len() - at - 1 } else { 0 }
+    if read.rest.len() > literal { return misused(upgrade_help(), "No arguments allowed for command \"chord upgrade\".") }
+    if read.outer.has("help") { return printed(upgrade_help()) }
+    let to = if read.outer.value("version") is .Some(version) { chord.json.as_held(version) } else { "latest" }
+    let request = chord.upgrade.Request { is_list: read.outer.has("list-versions"), to, is_forced: read.outer.has("force"), is_verbose: read.outer.has("verbose") }
+    Outcome { said: [], status: 0, upgrades: .Some(move request) }
+}
+
+priv fn told_upgrade(wrong: Wrong, words: Vec<str>) -> str {
+    let message = wrong.message
+    let name = wrong.name
+    if message.starts_with("Could not find") || message.starts_with("Cannot negate") { return unknown_option(name, upgrade_options()) }
+    if message.starts_with("Missing argument for") { return missing_value(name) }
+    if message.ends_with("should not be given a value.") {
+        for word in words { if word.starts_with("$name=") { return "Option \"$name\" doesn't take a value, but got \"${word[name.len() + 1..]}\"." } }
+    }
+    message.clone()
+}

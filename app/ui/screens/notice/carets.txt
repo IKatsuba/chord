@@ -1,0 +1,237 @@
+dimarmed-0.80x24 none
+dimask-after.120x40 none
+dimask-after.80x24 none
+dimask-asked.120x40 none
+dimask-asked.80x24 none
+dimask-before.120x40 none
+dimask-before.80x24 none
+dimask-two.120x40 4 37
+dimask-two.80x24 4 21
+dimaskat-0.80x24 none
+dimaskbetween-0.80x24 4 21
+dimaskbetween-after.80x24 none
+dimasked-0.80x24 none
+dimasked-after.80x24 none
+dimaskenter-0.80x24 4 21
+dimat100x30-0.100x30 none
+dimat10x24-0.10x24 none
+dimat20x24-0.20x24 none
+dimat30x24-0.30x24 none
+dimat30x40-0.30x40 none
+dimat40x16-0.40x16 none
+dimat40x24-0.40x24 none
+dimat5x24-0.5x24 none
+dimat60x24-0.60x24 none
+dimat80x10-0.80x10 none
+dimat80x11-0.80x11 none
+dimat80x12-0.80x12 none
+dimat80x13-0.80x13 none
+dimat80x14-0.80x14 none
+dimat80x15-0.80x15 none
+dimat80x16-0.80x16 none
+dimat80x17-0.80x17 none
+dimat80x18-0.80x18 none
+dimat80x19-0.80x19 none
+dimat80x20-0.80x20 none
+dimat80x21-0.80x21 none
+dimat80x22-0.80x22 none
+dimat80x23-0.80x23 none
+dimat80x5-0.80x5 4 2
+dimat80x6-0.80x6 none
+dimat80x7-0.80x7 none
+dimat80x8-0.80x8 none
+dimat80x9-0.80x9 none
+dimback-0.80x24 none
+dimback-open.80x24 none
+dimblind-0.80x9 4 6
+dimblindone-0.80x6 4 3
+dimblindtwo-0.80x6 5 3
+dimbound-0.80x24 none
+dimbound-ctrlq.80x24 4 21
+dimbound-esc.80x24 none
+dimbox-0.120x40 none
+dimbox-0.80x24 none
+dimbox-down.120x40 none
+dimbox-down.80x24 none
+dimbox-end.120x40 none
+dimbox-end.80x24 none
+dimbox-esc.120x40 4 37
+dimbox-esc.80x24 4 21
+dimbox-top.120x40 none
+dimbox-top.80x24 none
+dimbox-up.120x40 none
+dimbox-up.80x24 none
+dimclear-0.80x24 none
+dimclear-kept.80x24 4 21
+dimconfig-0.120x40 none
+dimconfig-0.80x24 none
+dimconfig-list.120x40 none
+dimconfig-list.80x24 none
+dimconfig-values.120x40 none
+dimconfig-values.80x24 none
+dimctrlc-0.80x24 none
+dimctrlcdraft-0.80x24 none
+dimctrlcdraft-ctrlc.80x24 none
+dimdies-0.80x24 none
+dimdies-two.80x24 4 21
+dimdigits-0.80x24 none
+dimdigits-j.80x24 none
+dimdigits-k.80x24 none
+dimdigits-np.80x24 none
+dimdownenter-0.80x24 4 21
+dimdraft-0.120x40 none
+dimdraft-0.80x24 none
+dimdraft-esc.120x40 10 37
+dimdraft-esc.80x24 10 21
+dimdraft-typed.120x40 none
+dimdraft-typed.80x24 none
+dimdraft-x.120x40 11 37
+dimdraft-x.80x24 11 21
+dimenter-0.80x24 4 21
+dimfilebom-0.80x24 4 21
+dimfilebom-after.80x24 5 21
+dimfilebroken-0.80x24 none
+dimfilebroken-after.80x24 4 21
+dimfileempty-0.80x24 none
+dimfileempty-after.80x24 4 21
+dimfilefolder-0.80x24 none
+dimfilefolder-after.80x24 4 21
+dimfilefolder-clear.80x24 none
+dimfilelink-0.80x24 4 21
+dimfilelist-0.80x24 none
+dimfilelist-after.80x24 4 21
+dimfilelocked-0.80x24 none
+dimfilelocked-after.80x24 4 21
+dimfilelocked-clear.80x24 none
+dimfilemixed-0.80x24 none
+dimfilemixed-after.80x24 4 21
+dimfileother-0.80x24 none
+dimfileother-after.80x24 4 21
+dimfilesame-0.80x24 4 21
+dimfilesame-after.80x24 5 21
+dimfiletwice-0.80x24 none
+dimfiletwice-after.80x24 4 21
+dimfileunread-0.80x24 none
+dimfileunread-after.80x24 4 21
+dimfive-one.80x5 6 2
+dimfive-x.80x5 5 2
+dimfive-y.80x5 7 2
+dimfiveback-0.80x24 none
+dimfiveback-again.80x5 6 2
+dimfivebang-before.80x5 5 2
+dimfivebang-high.80x24 none
+dimfivebang-left.80x24 5 21
+dimfivebang-mark.80x5 4 2
+dimfivebang-none.80x5 4 2
+dimfivebang-pasted.80x5 7 2
+dimfivebang-typed.80x5 4 2
+dimfivekeys-bang.80x5 4 2
+dimfivekeys-ctrlgv.80x5 4 2
+dimfivekeys-ctrlp.80x5 4 2
+dimfivekeys-ctrlr.80x5 4 2
+dimfivekeys-enter.80x5 4 2
+dimfivekeys-esc.80x5 11 2
+dimfivekeys-help.80x5 4 2
+dimfivekeys-high.80x24 none
+dimfivekeys-paste.80x5 11 2
+dimfivekeys-slash.80x5 7 2
+dimfivekeys-tabs.80x5 4 2
+dimfivevim-0.80x5 13 2
+dimfour-0.80x4 6 2
+dimhelp-0.120x40 none
+dimhelp-0.80x24 none
+dimhelp-before.120x40 4 37
+dimhelp-before.80x24 4 21
+dimhelp-esc.120x40 4 37
+dimhelp-esc.80x24 4 21
+dimhelp-key.120x40 none
+dimhelp-key.80x24 none
+dimhelp-page.120x40 none
+dimhelp-page.80x24 none
+dimhelp-two.120x40 4 37
+dimhelp-two.80x24 4 21
+dimhelpkey-0.120x40 none
+dimhelpkey-0.80x24 none
+dimhelpkey-esc.120x40 4 37
+dimhelpkey-esc.80x24 4 21
+dimhelpsmall-0.60x20 none
+dimhelpsmall-0.80x16 none
+dimhelpsmall-0.80x30 none
+dimhelpsmall-page.60x20 none
+dimhelpsmall-page.80x16 none
+dimhelpsmall-page.80x30 none
+dimkeys-ctrlgv.80x24 none
+dimkeys-ctrlo.80x24 none
+dimkeys-ctrlp.80x24 none
+dimkeys-ctrlr.80x24 none
+dimkeys-esc.80x24 4 21
+dimkeys-letters.80x24 none
+dimkeys-page.80x24 none
+dimkeys-paste.80x24 none
+dimkeys-shifttab.80x24 none
+dimkeys-tab.80x24 none
+dimlight-0.120x40 none
+dimlight-0.80x24 none
+dimlist-0.120x40 none
+dimlist-0.80x24 none
+dimlist-before.120x40 7 37
+dimlist-before.80x24 7 21
+dimlist-two.120x40 7 37
+dimlist-two.80x24 7 21
+dimlist-typed.120x40 none
+dimlist-typed.80x24 none
+dimmine-0.80x24 4 21
+dimmodel-0.120x40 none
+dimmodel-0.80x24 none
+dimmodel-before.120x40 none
+dimmodel-before.80x24 none
+dimmodel-esc.120x40 none
+dimmodel-esc.80x24 none
+dimmodel-two.120x40 4 37
+dimmodel-two.80x24 4 21
+dimnocolor-0.80x24 none
+dimone-0.80x24 4 21
+dimpalette-0.120x40 none
+dimpalette-0.80x24 none
+dimpalette-before.120x40 26 5
+dimpalette-before.80x24 8 3
+dimpalette-esc.120x40 26 5
+dimpalette-esc.80x24 8 3
+dimpalette-typed.120x40 none
+dimpalette-typed.80x24 none
+dimpick-0.80x24 none
+dimpick-before.80x24 4 21
+dimpick-c.80x24 none
+dimpick-esc.80x24 4 21
+dimplan-0.120x40 none
+dimplan-0.80x24 none
+dimqueue-0.80x24 none
+dimqueue-after.80x24 none
+dimread-0.80x24 4 21
+dimread-moved.80x24 none
+dimresume-0.80x24 none
+dimreturn-0.80x24 4 21
+dimreturn-back.80x24 none
+dimreturn-kept.80x24 4 21
+dimsame-0.80x24 4 21
+dimsearch-0.80x24 none
+dimsearch-before.80x24 none
+dimsearch-esc.80x24 none
+dimsearch-typed.80x24 none
+dimsize-back.80x24 none
+dimsize-none.80x9 none
+dimsize-small.50x14 none
+dimtheme-0.80x24 none
+dimtheme-esc.80x24 none
+dimtwo-0.80x24 4 21
+dimunbound-0.80x24 none
+dimunbound-esc.80x24 none
+dimvim-0.80x24 none
+dimvim-esc.80x24 4 21
+dimvim-normal.80x24 4 21
+dimwheel-click.80x24 none
+dimwheel-wheel.80x24 none
+dimworking-0.80x24 none
+dimworking-esc.80x24 4 21
+dimworking-two.80x24 4 21
+dimwrite-0.80x24 none

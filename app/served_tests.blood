@@ -1,0 +1,531 @@
+// What the server says and does: its rules, each on its own.
+namespace chord.app
+
+const NOW: chord.session.Now = chord.session.Now { ms: 1000, wall: 1000 }
+
+priv const HELLO: str = "{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"subagents\":{}}}}"
+
+/// What the client and the agents of a server hear, and nothing else of it.
+struct Rig { s: Server, agents: Vec<str> = [] }
+
+fn rig() -> Rig {
+    let r = Rig { s: Server.new("fake", chord.host.Environment {}) }
+    let _ = r.says(HELLO)
+    r
+}
+
+/// The client's lines, and what it hears of them.
+fn Rig.says(mut r: Rig, line: str) -> str {
+    r.s.hear(line, NOW)
+    for look in std.mem.replace(mut r.s.looks, []) { r.s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW) }
+    r.heard()
+}
+
+fn Rig.calls(mut r: Rig, id: u64, method: str, params: str) -> str { r.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":$params}") }
+
+/// The answer to a request of chord's.
+priv fn Rig.chooses(mut r: Rig, call: u64, option: str) -> str { r.says("{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"$option\"}}}") }
+
+fn Rig.agent(mut r: Rig, proc: u64, line: str) -> str {
+    r.s.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",$line}"] }], NOW)
+    r.heard()
+}
+
+fn Rig.ends(mut r: Rig, proc: u64) -> str {
+    r.s.take([.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+    r.heard()
+}
+
+/// What the client heard since the last time. What the agents did is kept, as `PROC LINE`.
+fn Rig.heard(mut r: Rig) -> str {
+    for each in std.mem.replace(mut r.s.to_agents, []) {
+        match each {
+            .Write { proc, line } => r.agents.push("$proc ${line.trim()}"),
+            .Stop { proc } => r.agents.push("$proc stop"),
+            _ => {},
+        }
+    }
+    std.text.join(std.mem.replace(mut r.s.out, []), "")
+}
+
+/// What agent `proc` was answered with under this id.
+fn Rig.answers(r: Rig, proc: u64, id: u64) -> Vec<str> {
+    let head = "$proc {\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":"
+    let all: Vec<str> = []
+    for each in r.agents { if each.starts_with(head) { all.push(each[head.len()..each.len() - 1].clone()) } }
+    all
+}
+
+/// Session `s` of the agent `proc`, whose opening is request `proc` too.
+fn Rig.opens(mut r: Rig, proc: u64, id: str) -> str {
+    let _ = r.calls(proc, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    r.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"$id\"}")
+}
+
+priv fn Rig.asks(mut r: Rig, proc: u64, id: u64, session: str) -> str {
+    r.agent(proc, "\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+}
+
+priv fn prompt_of(session: str) -> str { "{\"sessionId\":\"$session\",\"prompt\":[{\"type\":\"text\",\"text\":\"go\"}]}" }
+
+const YES: str = "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"yes\"}}"
+const NO: str = "{\"outcome\":{\"outcome\":\"cancelled\"}}"
+/// The agent's own way to refuse.
+const REFUSED: str = "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"no\"}}"
+
+test "served: nothing is taken before initialize, and what a later one says it takes changes nothing" {
+    let r = Rig { s: Server.new("fake", chord.host.Environment {}) }
+    assert r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}").contains("must be initialized before 'session/new'")
+    assert r.calls(2, "initialize", "{}").contains("-32602")
+    assert r.says(HELLO).contains("\"loadSession\":true")
+    assert r.calls(4, "initialize", "{\"protocolVersion\":1,\"clientCapabilities\":{}}").contains("\"id\":4,\"result\"")
+    assert r.s.takes.subagents
+}
+
+test "served: the session's id is the first the client hears of it" {
+    let r = rig()
+    let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    assert r.agent(1, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"early\"}}}") == ""
+    let said = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\"}")
+    let lines = said.lines()
+    assert lines[0].contains("\"id\":1,\"result\":{\"sessionId\":\"s\"") && lines[1].contains("early")
+    // The agent has told of no commands: chord's own come last.
+    assert lines.len() == 3 && lines[2].contains("\"availableCommands\":[{\"name\":\"team\",")
+}
+
+test "served: an agent gets the option the client chose, and a no for all else" {
+    for (reply, answer) in [
+        ("\"result\":$YES", YES),
+        ("\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"maybe\"}}", REFUSED),
+        ("\"result\":{\"outcome\":{\"outcome\":\"selected\"}}", REFUSED),
+        ("\"result\":$NO", REFUSED),
+        ("\"result\":null", REFUSED),
+        ("\"error\":{\"code\":1,\"message\":\"no\"}", REFUSED),
+        ("\"result\":$YES,\"error\":{\"code\":1,\"message\":\"no\"}", REFUSED),
+    ] {
+        let r = rig()
+        let _ = r.opens(1, "s")
+        let _ = r.calls(8, "session/prompt", prompt_of("s"))
+        assert r.asks(1, 7, "s").contains("\"id\":0,") && r.answers(1, 7) == []
+        let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":0,$reply}")
+        assert r.answers(1, 7) == [answer.clone()]
+        // A second answer is none.
+        let _ = r.chooses(0, "yes")
+        assert r.answers(1, 7) == [answer.clone()]
+    }
+}
+
+test "served: a client that closes the session, leaves or takes its prompt back has allowed nothing" {
+    for end in ["close", "cancel", "leave", "end"] {
+        let r = rig()
+        let _ = r.opens(1, "s")
+        let _ = r.calls(8, "session/prompt", prompt_of("s"))
+        let _ = r.asks(1, 7, "s")
+        if end == "close" { let _ = r.calls(9, "session/close", "{\"sessionId\":\"s\"}") }
+        if end == "cancel" { let _ = r.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"s\"}}") }
+        if end == "leave" { r.s.leave(true, NOW) }
+        if end == "end" { r.s.leave(false, NOW) }
+        let _ = r.heard()
+        let _ = r.chooses(0, "yes")
+        assert r.answers(1, 7) == [NO]
+    }
+}
+
+test "served: a late answer to one session's request is no answer to another's" {
+    let r = rig()
+    let _ = r.opens(1, "a")
+    let _ = r.opens(2, "b")
+    assert r.asks(1, 7, "a").contains("\"id\":0,")
+    let _ = r.calls(9, "session/close", "{\"sessionId\":\"a\"}")
+    let _ = r.ends(1)
+    assert r.asks(2, 7, "b").contains("\"id\":1,")
+    let _ = r.chooses(0, "yes")
+    assert r.answers(2, 7) == []
+    let _ = r.chooses(1, "no")
+    assert r.answers(2, 7) == [REFUSED]
+}
+
+test "served: what the client could not tell whose it is, is refused and said on stderr" {
+    let r = rig()
+    let _ = r.opens(1, "s")
+    assert r.asks(1, 7, "other") == ""
+    assert r.answers(1, 7) == [REFUSED]
+    assert r.s.err == ["chord: refused a permission for a session it does not know"]
+}
+
+test "served: lines the client did not take yet hold back neither an answer to an agent nor a stop" {
+    let r = rig()
+    let _ = r.opens(1, "s")
+    let _ = r.asks(1, 7, "s")
+    // From here nobody empties `out`.
+    for i in 0..50 { r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$i\"}}}}"] }], NOW) }
+    assert r.s.out.len() >= 50
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":$YES}", NOW)
+    assert r.s.to_agents.any({ each => if each is .Write { line, .. } { line.contains(YES) } else { false } })
+    r.s.leave(true, NOW)
+    assert r.s.to_agents.any({ each => each is .Stop { proc: 1 } })
+}
+
+test "served: a session is there until its agent is gone, and its name is free at once" {
+    let r = rig()
+    let _ = r.opens(1, "s")
+    assert r.calls(8, "session/close", "{\"sessionId\":\"s\"}") == ""
+    assert !r.s.is_over() && r.s.entries.len() == 1
+    assert r.calls(9, "session/prompt", prompt_of("s")).contains("-32002")
+    assert r.opens(2, "s").contains("\"sessionId\":\"s\"")
+    assert r.ends(1) == "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}\n"
+    assert r.s.entries.len() == 1 && r.s.resting.is_empty()
+    r.s.leave(true, NOW)
+    let _ = r.ends(2)
+    assert r.s.is_over() && r.s.entries.is_empty()
+}
+
+test "served: on a signal every request has its answer before the agents are gone, and after the end of input none" {
+    for answers in [true, false] {
+        let r = rig()
+        let _ = r.opens(1, "s")
+        let _ = r.calls(8, "session/prompt", prompt_of("s"))
+        let _ = r.calls(9, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+        r.s.leave(answers, NOW)
+        let said = r.heard()
+        assert said.contains("\"id\":8,\"result\":{\"stopReason\":\"cancelled\"}") == answers && said.contains("\"id\":9,\"error\":{\"code\":-32603,\"message\":\"chord is closing\"}") == answers
+        assert said.is_empty() == !answers
+        assert r.agents.contains("1 stop") && r.agents.contains("2 stop")
+        r.s.cut()
+        assert r.ends(1) == "" && r.ends(2) == "" && r.s.is_over()
+    }
+}
+
+test "served: no agent is started for a request that was taken back while its folder was read" {
+    let r = rig()
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", NOW)
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":1}}", NOW)
+    assert r.says("{\"jsonrpc\":\"2.0\",\"method\":\"nothing\"}") == "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32800,\"message\":\"Request cancelled\",\"data\":{\"requestId\":1}}}\n"
+    assert r.agents == [] && r.s.is_over()
+}
+
+test "served: a place that starts no session is the request's error, in its words" {
+    let r = rig()
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", NOW)
+    assert r.s.looks.len() == 1 && r.s.looks[0].cwd == "/w"
+    r.s.placed(r.s.looks[0].ask, .Err("Unknown agent \"x\"."), NOW)
+    assert r.heard() == "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"Unknown agent \\\"x\\\".\"}}\n"
+}
+
+test "served: the client hears of every line of one read as of lines that come one by one" {
+    let mode = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"ID\"}}}"
+    let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}}"
+    let back = "{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":7}}"
+    let lines: Vec<str> = [mode.replace("ID", "plan"), mode.replace("ID", "default"), ask, back]
+    let heard: Vec<str> = []
+    for is_one_read in [true, false] {
+        let r = rig()
+        let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+        let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+        let _ = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\",\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"D\"},{\"id\":\"plan\",\"name\":\"P\"}]}}")
+        if is_one_read { r.s.take([.Lines { proc: 1, lines: lines.clone() }], NOW) } else { for each in lines { r.s.take([.Lines { proc: 1, lines: [each.clone()] }], NOW) } }
+        heard.push(r.heard())
+        assert r.answers(1, 7) == ["{\"outcome\":{\"outcome\":\"cancelled\"}}"]
+    }
+    assert heard[0] == heard[1]
+    assert heard[0].split("config_option_update").len() == 3
+    assert heard[0].contains("session/request_permission") && heard[0].contains("$$/cancel_request")
+}
+
+/// A turn runs that has told of a call.
+priv fn Rig.runs(mut r: Rig) {
+    let _ = r.opens(1, "s")
+    let _ = r.calls(8, "session/prompt", prompt_of("s"))
+    let _ = r.agent(1, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"p\",\"title\":\"Plan\"}}")
+}
+
+const FORM_ASK: str = "\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"mode\":\"form\",\"sessionId\":\"s\",\"message\":\"F\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}"
+const CURSOR_ASK: str = "\"id\":7,\"method\":\"cursor/create_plan\",\"params\":{\"toolCallId\":\"p\",\"plan\":\"Go\",\"todos\":[]}"
+const GROK_ASK: str = "\"id\":7,\"method\":\"x.ai/exit_plan_mode\",\"params\":{\"sessionId\":\"s\",\"toolCallId\":\"p\",\"planContent\":\"Go\"}"
+const UNFILLED: str = "{\"action\":\"cancel\"}"
+const UNPLANNED: str = "{\"outcome\":\"cancelled\"}"
+
+test "served: a form is filled in by the client's answer alone, whatever it said it takes" {
+    for (reply, answer) in [
+        ("\"result\":{\"action\":\"accept\",\"content\":{\"a\":\"x\"}}", "{\"action\":\"accept\",\"content\":{\"a\":\"x\"}}"),
+        ("\"result\":{\"action\":\"decline\"}", "{\"action\":\"decline\"}"),
+        ("\"result\":{\"action\":\"yes\"}", UNFILLED),
+        ("\"result\":{}", UNFILLED),
+        ("\"result\":null", UNFILLED),
+        ("\"error\":{\"code\":1,\"message\":\"no\"}", UNFILLED),
+        ("\"result\":{\"action\":\"accept\",\"content\":{}},\"error\":{\"code\":1,\"message\":\"no\"}", UNFILLED),
+    ] {
+        let r = rig()
+        r.runs()
+        let said = r.agent(1, FORM_ASK)
+        assert said.contains("\"method\":\"elicitation/create\"") && said.contains("requires_action") && r.answers(1, 7) == []
+        let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":0,$reply}")
+        assert r.answers(1, 7) == [answer.clone()]
+        let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"action\":\"accept\",\"content\":{}}}")
+        assert r.answers(1, 7) == [answer.clone()]
+    }
+}
+
+test "served: a plan is taken only by the option for it, in the agent's own words" {
+    for (ask, option, answer) in [
+        (CURSOR_ASK, "accepted", "{\"outcome\":\"accepted\"}"), (CURSOR_ASK, "kept", "{\"outcome\":\"rejected\"}"), (CURSOR_ASK, "left", UNPLANNED), (CURSOR_ASK, "yes", UNPLANNED),
+        (GROK_ASK, "accepted", "{\"outcome\":\"approved\"}"), (GROK_ASK, "kept", "{\"outcome\":\"revise\"}"), (GROK_ASK, "left", "{\"outcome\":\"abandoned\"}"), (GROK_ASK, "approved", UNPLANNED),
+    ] {
+        let r = rig()
+        r.runs()
+        assert r.agent(1, ask).contains("\"method\":\"session/request_permission\"") && r.answers(1, 7) == []
+        let _ = r.chooses(0, option)
+        assert r.answers(1, 7) == [answer.clone()]
+        let _ = r.chooses(0, "accepted")
+        assert r.answers(1, 7) == [answer.clone()]
+    }
+    for ask in [CURSOR_ASK, GROK_ASK] {
+        for reply in ["\"result\":null", "\"error\":{\"code\":1,\"message\":\"no\"}"] {
+            let r = rig()
+            r.runs()
+            let _ = r.agent(1, ask)
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":0,$reply}")
+            assert r.answers(1, 7) == [UNPLANNED]
+        }
+    }
+}
+
+test "served: a form or a plan that is open when the client closes, stops or goes is not taken, nor by a late yes" {
+    for (ask, late, answer) in [(FORM_ASK, "{\"action\":\"accept\",\"content\":{}}", UNFILLED), (CURSOR_ASK, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"accepted\"}}", UNPLANNED), (GROK_ASK, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"accepted\"}}", UNPLANNED)] {
+        for end in ["close", "cancel", "leave", "end"] {
+            let r = rig()
+            r.runs()
+            let _ = r.agent(1, ask)
+            if end == "close" { let _ = r.calls(9, "session/close", "{\"sessionId\":\"s\"}") }
+            if end == "cancel" { let _ = r.says("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"s\"}}") }
+            if end == "leave" { r.s.leave(true, NOW) }
+            // Nothing more is said to a client that has ended.
+            if end == "end" { r.s.leave(false, NOW) }
+            let said = r.heard()
+            assert end != "end" || said.is_empty()
+            let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":$late}")
+            assert r.answers(1, 7) == [answer.clone()]
+        }
+    }
+}
+
+test "served: a plan is not even asked about without a turn, for a call nobody told of, or for another session" {
+    for (ask, runs) in [(CURSOR_ASK, false), (GROK_ASK, false), (CURSOR_ASK.replace("\"p\"", "\"q\""), true), (GROK_ASK.replace("\"p\"", "\"q\""), true), (GROK_ASK.replace("\"s\"", "\"other\""), true), (CURSOR_ASK.replace("\"todos\":[]", "\"todos\":1"), true)] {
+        let r = rig()
+        if runs { r.runs() } else { let _ = r.opens(1, "s") }
+        assert !r.agent(1, ask).contains("request_permission")
+        assert r.answers(1, 7) == [UNPLANNED]
+    }
+}
+
+test "served: when the agent goes, `idle` stands behind the first prompt whose cancelling did something" {
+    // `is_over`: whether the prompt that the agent's own turn took the place of has its answer, and is waited out.
+    for is_over in [false, true] {
+        let r = rig()
+        let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+        let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1,\"_meta\":{\"steering\":{\"supported\":true}}}")
+        let _ = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\"}")
+        let _ = r.calls(8, "session/prompt", prompt_of("s"))
+        let _ = r.calls(9, "_chord/session/steer", prompt_of("s"))
+        let _ = r.calls(10, "session/prompt", prompt_of("s"))
+        if is_over { let _ = r.agent(1, "\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}") }
+        let _ = r.agent(1, "\"id\":3,\"result\":{\"outcome\":\"startedNewTurn\"}")
+        if !is_over { r.s.due(chord.session.Now { ms: 3000, wall: 3000 }) }
+        let _ = r.heard()
+        r.s.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], chord.session.Now { ms: if is_over { 1000 } else { 3000 }, wall: 3000 })
+        let order = r.heard().lines().map { each => if each.contains("\"id\":8,") { "8" } else if each.contains("\"id\":10,") { "10" } else if each.contains("\"idle\"") { "idle" } else { "?" } }
+        assert std.text.join(order, " ") == if is_over { "8 10 idle" } else { "8 idle 10" }
+    }
+}
+
+test "served: a turn that runs as its agent goes has ended before anything else is heard" {
+    let r = rig()
+    r.runs()
+    let said = r.ends(1)
+    assert said.contains("\"id\":8,\"error\":{\"code\":-32603,\"message\":\"The agent exited.\"") && r.s.entries.is_empty()
+}
+
+test "served: an agent that SIGKILL does not end is the error of the close, and on the way out a line of its session's and no success" {
+    for is_named in [true, false] {
+        let r = rig()
+        if is_named { let _ = r.opens(1, "s") } else { let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}") }
+        if is_named { let _ = r.calls(9, "session/close", "{\"sessionId\":\"s\"}") }
+        let stuck: chord.host.FromIo = .Stuck { proc: 1, why: "it is still there after SIGKILL", words: chord.host.Words {}, pid: 77 }
+        if is_named {
+            r.s.take([stuck.clone()], NOW)
+            assert r.heard() == "{\"jsonrpc\":\"2.0\",\"id\":9,\"error\":{\"code\":-32603,\"message\":\"Agent process 77 did not exit after SIGKILL.\"}}\n"
+            assert r.s.is_over() && !r.s.has_failed && r.s.err.is_empty()
+            let _ = r.opens(2, "t")
+            r.s.leave(true, NOW)
+            r.s.take([.Stuck { proc: 2, why: "", words: chord.host.Words {}, pid: 78 }], NOW)
+            assert r.s.has_failed && r.s.err == ["chord: t: Agent process 78 did not exit after SIGKILL."]
+        } else {
+            r.s.leave(true, NOW)
+            r.s.take([stuck.clone()], NOW)
+            assert r.s.has_failed && r.s.err == ["chord: session 1: Agent process 77 did not exit after SIGKILL."]
+        }
+    }
+}
+
+/// An agent tells of its account.
+priv fn Rig.accounts(mut r: Rig, proc: u64, status: str) -> str { r.agent(proc, "\"method\":\"auth/status_update\",\"params\":$status") }
+
+test "served: how to sign in is in the lines of a start refused for that" {
+    let r = rig()
+    let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1,\"authMethods\":[{\"id\":\"a\",\"name\":\"Browser\"}]}")
+    let _ = r.agent(1, "\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Log in\"}")
+    let heard = r.ends(1)
+    assert heard.contains("\"code\":-32000,\"message\":\"Log in\",\"data\":{\"lines\":[\"fake offers: Browser\",\"chord does not sign agents in. Sign in with fake's own CLI in a terminal, or set its API key where it offers one.\"]}")
+}
+
+test "served: the account is that of the oldest session still there, and only another one is told" {
+    let r = rig()
+    assert r.calls(9, "auth/status", "{}").contains("\"result\":{\"state\":\"unknown\"}")
+    let _ = r.opens(1, "one")
+    let _ = r.opens(2, "two")
+    assert r.accounts(1, "{\"state\":\"unknown\"}") == ""
+    assert r.accounts(2, "{\"state\":\"unauthenticated\"}") == ""
+    let first = "{\"state\":\"authenticated\",\"accounts\":[]}"
+    assert r.accounts(1, first) == "{\"jsonrpc\":\"2.0\",\"method\":\"auth/status_update\",\"params\":$first}\n"
+    assert r.accounts(1, "{\"accounts\":[],\"state\":\"authenticated\"}") == ""
+    assert r.calls(9, "auth/status", "{}").contains("authenticated")
+    // Closed, it is no source any more; that it is another one is told once it is gone.
+    assert !r.calls(8, "session/close", "{\"sessionId\":\"one\"}").contains("auth/status_update")
+    assert r.calls(9, "auth/status", "{}").contains("unauthenticated")
+    let gone = r.ends(1)
+    assert gone.contains("auth/status_update") && gone.contains("unauthenticated")
+    assert r.ends(2).contains("{\"state\":\"unknown\"}")
+}
+
+test "served: a session that still puts what it starts on is the oldest too, and its account is told once it is there" {
+    let r = rig()
+    let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[],\"configOptions\":[{\"configId\":\"effort\",\"value\":\"high\"}]}")
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    let effort = "\"configOptions\":[{\"type\":\"select\",\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"currentValue\":\"low\",\"options\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}]"
+    let _ = r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"one\",$effort}")
+    assert r.accounts(1, "{\"state\":\"not_required\"}") == ""
+    assert r.calls(9, "auth/status", "{}").contains("not_required")
+    assert r.opens(2, "two").contains("\"method\":\"auth/status_update\",\"params\":{\"state\":\"not_required\"}")
+    assert r.accounts(2, "{\"state\":\"unauthenticated\"}") == ""
+    assert r.calls(9, "auth/status", "{}").contains("not_required")
+}
+
+priv fn risk_options(value: str) -> str { "[{\"id\":\"permission\",\"name\":\"P\",\"type\":\"select\",\"currentValue\":\"$value\",\"options\":[{\"value\":\"read-only\",\"name\":\"R\"},{\"value\":\"full-access\",\"name\":\"F\"}]}]" }
+
+/// Which of what the client hears: `answer` for one, else the kind of the update.
+priv fn kinds_of(heard: str) -> str {
+    let all: Vec<str> = []
+    for line in heard.lines() {
+        if line.contains("\"id\":") && !line.contains("\"method\":") { all.push("answer") } else {
+            for kind in ["\"notice\"", "\"config_option_update\"", "\"available_commands_update\""] { if line.contains("\"sessionUpdate\":$kind") { all.push(kind[1..kind.len() - 1].clone()) } }
+        }
+    }
+    std.text.join(all, " ")
+}
+
+test "server: dimcode's notice is said once for each session, to a client that takes notices as an update too" {
+    for takes in [true, false] {
+        let r = Rig { s: Server.new("dimcode", chord.host.Environment {}) }
+        let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"session\":{${if takes { "\"notices\":{}" } else { "" }}}}}}")
+        for (proc, at) in [(1u64, "full-access"), (2, "read-only"), (3, "workspace-write")] {
+            let _ = r.calls(proc, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+            let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+            let heard = r.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"s$proc\",\"configOptions\":${risk_options(at)}}")
+            let kinds = kinds_of(heard)
+            let is_risk = proc != 2
+            assert kinds.starts_with(if is_risk && takes { "answer notice" } else { "answer" }) && kinds.contains("notice") == (takes && is_risk)
+            assert std.mem.replace(mut r.s.err, []).len() == (if is_risk { 2 } else { 0 })
+            if takes && is_risk { assert heard.contains(chord.json.encoded(chord.notices.TITLE)) && heard.contains("permission box.\\n\\nTo turn") }
+            // It moves there and back in one read, and there again.
+            let moves = [risk_options(each) for each in ["full-access", "read-only", "full-access"]].map { each => "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s$proc\",\"update\":{\"sessionUpdate\":\"config_option_update\",\"configOptions\":$each}}}" }
+            r.s.take([.Lines { proc, lines: move moves }], NOW)
+            assert kinds_of(r.heard()).contains("notice") == (takes && !is_risk)
+            assert std.mem.replace(mut r.s.err, []).len() == (if is_risk { 0 } else { 2 })
+        }
+    }
+}
+
+test "served: a client's MCP server goes over one of the same name of the folder's files, in its place, and the others stay" {
+    let r = rig()
+    let (mine, other, theirs, more) = ("{\"name\":\"a\",\"command\":\"file-a\",\"args\":[],\"env\":[]}", "{\"name\":\"b\",\"command\":\"file-b\",\"args\":[],\"env\":[]}", "{\"name\":\"a\",\"command\":\"client-a\",\"args\":[],\"env\":[]}", "{\"name\":\"c\",\"command\":\"client-c\",\"args\":[],\"env\":[]}")
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[$more,$theirs]}}", NOW)
+    r.s.placed(r.s.looks[0].ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w", brought: chord.session.Brought { servers: [mine, other.clone()] } }), NOW)
+    assert r.s.entries[0].app.sessions[0].spec.brought.servers == [theirs, other, more]
+}
+
+/// Each list of commands that the client was told: whose, and the names in it.
+priv fn command_lists(heard: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in heard.lines() {
+        if !line.contains("available_commands_update") { continue }
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        let Option.Some(params) = doc.root().get("params") else { continue }
+        let Option.Some(update) = params.get("update") else { continue }
+        let Option.Some(all) = update.get("availableCommands") else { continue }
+        let names: Vec<str> = []
+        let it = all.elems()
+        while it.next(all) is .Some(each) { names.push(word(each, "name")) }
+        out.push("${word(params, "sessionId")} ${std.text.join(names, ",")}")
+    }
+    out
+}
+
+/// The commands that an agent tells of its session, one by its name.
+priv fn commands_of(session: str, name: str) -> str { "\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"$name\",\"description\":\"$name\"}]}}" }
+
+test "commands: a child's list is its own, and main's has chord's though main told none" {
+    let r = rig()
+    let _ = r.calls(1, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(1, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    let kid = "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"kid\",\"title\":\"Child\",\"state\":{\"state\":\"running\"}}}"
+    r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",$each}" for each in ["\"id\":1,\"result\":{\"sessionId\":\"s\"}", kid, commands_of("kid", "inspect")]] }], NOW)
+    assert command_lists(r.heard()) == ["s team,new", "s/kid inspect"]
+}
+
+test "commands: two agents that call their session the same have a list each, under the name the client has for it" {
+    let r = rig()
+    for proc in [1u64, 2] {
+        let _ = r.calls(proc, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+        let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    }
+    r.s.take([.Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",$each}" for each in ["\"id\":1,\"result\":{\"sessionId\":\"s\"}", commands_of("s", "second")]] }], NOW)
+    assert command_lists(r.heard()) == ["s team,new", "s team,new,second"]
+    assert command_lists(r.agent(1, "\"id\":1,\"result\":{\"sessionId\":\"s\"}")) == ["s~2 team,new"]
+    assert command_lists(r.agent(2, commands_of("s", "more"))) == ["s team,new,more"]
+    assert command_lists(r.agent(1, commands_of("s", "first"))) == ["s~2 team,new,first"]
+}
+
+priv fn two_models(at: str) -> str { "[{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"$at\",\"options\":[{\"value\":\"claude-opus-5-6\",\"name\":\"claude-opus-5-6\"},{\"value\":\"gpt-5.4\",\"name\":\"gpt-5.4\"}]}]" }
+
+priv fn update_of(what: str) -> str { "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{$what}}" }
+
+/// The usage that a client hears of three turns: the first on one model, the second on another, the third with a cost that the agent gives.
+priv fn priced(agent: str, tokens: [u64; 3]) -> Vec<str> {
+    let r = Rig { s: Server.new(agent, chord.host.Environment {}) }
+    let now = chord.session.Now { ms: 1000, wall: 1_798_113_600_000 }
+    r.s.hear(HELLO, now)
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", now)
+    for look in std.mem.replace(mut r.s.looks, []) { r.s.placed(look.ask, .Ok(chord.session.Spec { agent: agent.clone(), command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), now) }
+    let says = ["\"id\":0,\"result\":{\"protocolVersion\":1}", "\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${two_models("claude-opus-5-6")}}"]
+    let before = ["", update_of("\"sessionUpdate\":\"config_option_update\",\"configOptions\":${two_models("gpt-5.4")}"), update_of("\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":3,\"currency\":\"USD\"}")]
+    for say in says { r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",$say}"] }], now) }
+    let out: Vec<str> = []
+    for i in 0..3 {
+        r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":${10 + i},\"method\":\"session/prompt\",\"params\":${prompt_of("s")}}", now)
+        if !before[i].is_empty() { r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",${before[i]}}"] }], now) }
+        r.s.take([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":${2 + i},\"result\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":${tokens[i]}}}}"] }], now)
+        for line in r.heard().lines() { if line.contains("\"usage_update\"") { out.push(line[line.find("\"used\"") catch { NotFound { .. } => 0 }..].clone()) } }
+    }
+    out
+}
+
+test "usage: what a turn costs is estimated for the client, at the price of the model it ran on, until the agent gives a cost" {
+    let filled = "\"_meta\":{\"chord/filled\":[\"used\",\"cost\",\"size\"]}}}}"
+    let given = "\"used\":1,\"size\":2,\"cost\":{\"amount\":3,\"currency\":\"USD\"}}}}"
+    assert priced("claude", [10669, 20906, 30046]) == ["\"used\":10669,\"size\":1000000,\"cost\":{\"amount\":0.042676,\"currency\":\"USD\"},$filled", "\"used\":20906,\"size\":1050000,\"cost\":{\"amount\":0.094941,\"currency\":\"USD\"},$filled", given.clone()]
+    // This one tells its counts of the whole session, so only what they grew by is priced.
+    assert priced("dirac", [10053, 20854, 30909]) == ["\"used\":10053,\"size\":1000000,\"cost\":{\"amount\":0.040212,\"currency\":\"USD\"},$filled", "\"used\":20854,\"size\":1050000,\"cost\":{\"amount\":0.0672145,\"currency\":\"USD\"},$filled", given]
+}

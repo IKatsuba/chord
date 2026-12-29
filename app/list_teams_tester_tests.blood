@@ -1,0 +1,39 @@
+namespace chord.app
+
+priv fn listed_team(name: str, runs: str) -> str {
+    "{\"name\":\"$name\",\"description\":\"d\",\"body\":\"Body\",\"lead\":{\"agent\":\"fake\"},\"members\":[{\"name\":\"read\",\"agent\":\"fake\",\"instructions\":\"Check\",\"role\":\"Reader\"}],\"runs\":[$runs]}"
+}
+
+test "list_teams: out of order reads keep the global and per-file runs of each caller at the time it asked" {
+    let a = caller()
+    a.goes(MAIN, "go")
+    let fork = a.teller.roster.open("side", chord.roster.Child { id: "F", runtime: "fake", forked_from: .Some("main") }) ?? 0
+    let spec = spec("agent")
+    spec.agent = "fake"
+    a.add(chord.session.Session.new(9, move spec), Owner { key: fork }, AT)
+    let launch = a.launches[1]
+    let first = a.teller.roster.open("docs", chord.roster.Child { id: "a", runtime: "fake", team: .Some("docs") }) ?? 0
+    assert a.teller.roster.open("read", chord.roster.Child { id: "m", runtime: "fake", team: .Some("docs"), lead: .Some("a") }).is_some()
+    assert a.teller.roster.open("code", chord.roster.Child { id: "b", runtime: "fake", team: .Some("code") }).is_some()
+    assert a.teller.roster.open("docs 2", chord.roster.Child { id: "c", runtime: "fake", team: .Some("docs") }).is_some()
+    a.records.clear()
+    assert a.calls(1, .ListTeams) == ""
+    a.heard(.Called { ask: 2, launch, role: .Fork, call: .ListTeams, input: "{}" }, AT)
+    a.teller.roster.shut(first)
+    assert a.calls(3, .ListTeams) == ""
+    let asked = [id for each in a.records if each is .LookAtTeams { id, .. }]
+    assert asked.len() == 3
+    let team = chord.teams.parsed("docs", "---\ndescription: d\nlead: {agent: fake}\nmembers: [{name: read, role: Reader, agent: fake, instructions: Check}]\n---\nBody", ["fake"])?
+    let files = [chord.teams.Found { name: name.clone(), file: "$name.md", is_project: true, held: .Sound { team: team.clone() } } for name in ["code", "docs"]]
+    let old = r#"{"team":"docs","name":"docs","id":"a"}"#
+    let code = r#"{"team":"code","name":"code","id":"b"}"#
+    let docs = r#"{"team":"docs","name":"docs 2","id":"c"}"#
+    for (i, runs, names, other) in [(2u64, "$code,$docs", "\"docs 2\"", "\"code\""), (1, "", "", ""), (0, "$old,$code,$docs", "\"docs\",\"docs 2\"", "\"code\"")] {
+        a.heard(.SawTeams { id: asked[i], found: .Some(files.clone()) }, AT)
+        let rows = listed_team("code", other)
+        let last = listed_team("docs", names)
+        let ask = i + 1
+        assert a.served_now() == "$ask {\"runs\":[$runs],\"teams\":[$rows,$last]}"
+    }
+    assert a.pending.is_empty()
+}

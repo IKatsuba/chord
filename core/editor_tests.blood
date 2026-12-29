@@ -1,0 +1,22 @@
+namespace chord.editor
+
+test "editor: VISUAL before EDITOR before vi, and a blank one is none" {
+    assert command(" code --wait ", "nano") == "code --wait"
+    assert command(" \t", "nano") == "nano" && command("", " ") == "vi"
+}
+
+test "editor: it is called by its program alone" {
+    assert name_of("/usr/local/bin/code --wait") == "code" && name_of("bin/") == "bin/" && name_of("\"my editor\"") == "\"my"
+}
+
+test "editor: the file ends with a line feed the draft has not" {
+    assert file_of("") == "" && file_of("a\n") == "a\n\n"
+    assert draft_of("a\n\n") == "a\n" && draft_of("a\r\n") == "a" && draft_of("a\r") == "a\r" && draft_of("\n") == ""
+}
+
+test "editor: what is said of an end that is no good one" {
+    assert failure("vi", 127) == "vi was not found; the draft is unchanged"
+    assert failure("vi", 143) == "vi was stopped by SIGTERM; the draft is unchanged"
+    assert failure("vi", 139) == "vi was stopped by signal 11; the draft is unchanged"
+    for code in [1i32, 128, 193] { assert failure("vi", code) == "vi exited with code $code; the draft is unchanged" }
+}

@@ -1,0 +1,11 @@
+namespace cellkit.clipboard
+
+test "clipboard: the first complete marker wins even with no full byte or a different error on stderr" {
+    let line = std.bytes.of_str("«data PNGfzz»«data PNGf0»«data PNGfFFd8»")
+    assert held(.Some(0), line, []) == .None
+    let pair = std.bytes.of_str("«data PNGfx» «data PNGfFfD80» «data PNGf00»")
+    let err = std.bytes.of_str("first\n(-1700)\nlast")
+    assert held(.Some(0), pair, err) == .Image { bytes: [0xFF, 0xD8] }
+    assert held(.Some(1), pair, err) == .None
+    assert held(.None, pair, std.bytes.of_str(" denied ")) == .Failed { why: " denied " }
+}

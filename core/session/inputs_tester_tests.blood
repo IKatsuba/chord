@@ -1,0 +1,101 @@
+namespace chord.session
+
+/// At /clear the retiring agent gets one cancellation per id. Dart closes permissions first, Blood uses wait order.
+/// Only these simultaneous replies are compared as a set, with the count checked separately.
+test "inputs: clearing between turns cancels each remaining request once" {
+    let t = turning()
+    let _ = t.elicit(31, FORM)
+    let _ = t.asks("32")
+    let _ = t.elicit(33, QUESTIONS)
+    let _ = t.elicit(34, LINK)
+    assert t.takes_back(33) == "reply 33 $CANCELLED_INPUT"
+    let _ = t.stops(2, "end_turn")
+    assert t.s.waits.len() == 3
+    let replies = t.want(.Leave).split("; ")
+    assert replies.len() == 3
+    for each in ["reply 31 $CANCELLED_INPUT", "reply 32 cancelled", "reply 34 $CANCELLED_INPUT"] { assert replies.contains(each) }
+    assert t.s.waits.is_empty() && t.want(.Close) == "stop"
+    assert t.fills(1, .Accept { content: .None }) == "" && t.pick(2, "yes") == ""
+}
+
+test "inputs: each input settles once when a plan is withdrawn and the agent dies" {
+    let t = turning()
+    let _ = t.s.take_moments()
+    let _ = t.elicit(11, LINK)
+    let _ = t.plan(12, true)
+    let _ = t.elicit(13, QUESTIONS)
+    assert t.takes_back(12) == "reply 12 cancelled"
+    assert t.takes_back(13) == "reply 13 $CANCELLED_INPUT"
+    assert !t.shut().contains("reply") && t.s.waits.is_empty()
+    let asked: Vec<u64> = []
+    let settled: Vec<u64> = []
+    for m in t.s.take_moments() {
+        if m is .Asked { wait, .. } { asked.push(wait) }
+        if m is .Settled { wait } { settled.push(wait) }
+    }
+    assert asked == [1, 3]
+    assert settled == [3, 1]
+}
+
+/// Plans have no terminal notification. An input or permission has one, even if a different box covers it.
+/// Leaving or closing drops the entire session, so no individual settlement is required then.
+test "inputs: no settlement without a matching notification on any way out" {
+    let faults: Vec<str> = []
+    for kind in ["permission", "form", "link", "questions", "cursor", "grok"] {
+        let plan = kind is "cursor" | "grok"
+        for how in ["accept", "decline", "escape", "withdraw", "timeout", "interrupt", "end", "death", "clear", "quit", "abandon"] {
+            if how == "abandon" && kind != "grok" { continue }
+            if how == "timeout" && kind != "questions" { continue }
+            let t = turning()
+            let _ = t.s.take_moments()
+            let request = match kind {
+                "permission" => t.asks("11"),
+                "form" => t.elicit(11, FORM),
+                "link" => t.elicit(11, LINK),
+                "questions" => t.elicit(11, QUESTIONS),
+                _ => t.plan(11, kind == "grok"),
+            }
+            assert request == "ASKED 1" && t.front() == 1
+            let _ = match how {
+                "withdraw" => t.takes_back(11),
+                "timeout" => { t.ms += 60_000; t.takes_back(11) },
+                "interrupt" => t.want(.Interrupt),
+                "end" => {
+                    let _ = t.stops(2, "end_turn")
+                    if !plan { assert t.s.waits.len() == 1 }
+                    t.takes_back(11)
+                },
+                "death" => t.shut(),
+                "clear" => t.want(.Leave),
+                "quit" => t.want(.Close),
+                "abandon" => t.judges(1, .Left),
+                _ => {
+                    if plan {
+                        if how == "escape" { t.escape(1) } else { t.judges(1, if how == "accept" { .Accepted } else { .Kept { note: .None } }) }
+                    } else if kind == "permission" {
+                        if how == "escape" { t.escape(1) } else { t.pick(1, if how == "accept" { "yes" } else { "no" }) }
+                    } else {
+                        let content: Option<chord.forms.Content> = match kind {
+                            "link" => .None,
+                            "questions" => .Some(chord.forms.Content { fields: [("q", .Text { text: "answer" })] }),
+                            _ => .Some(named("answer")),
+                        }
+                        t.fills(1, if how == "accept" { .Accept { content: move content } } else if how == "decline" { .Decline } else { .Cancel })
+                    }
+                },
+            }
+            assert t.s.waits.is_empty()
+            let events = ""
+            for m in t.s.take_moments() {
+                if m is .Asked { wait, .. } { events.push("ask$wait") }
+                if m is .Settled { wait } { events.push("end$wait") }
+            }
+            if plan {
+                if !events.is_empty() { faults.push("$kind $how $events") }
+            } else if events != "ask1end1" && !(how is "clear" | "quit" && events == "ask1") {
+                faults.push("$kind $how $events")
+            }
+        }
+    }
+    assert std.text.join(faults, ", ") == ""
+}

@@ -1,0 +1,47 @@
+/// The index of recordings against the files that are shipped, and its keys.
+namespace site
+
+test "flows: each row names a recording that is shipped at all three sizes, and its length as it plays" {
+    provide { std.sys.Host } {
+        for (name, _, length) in FLOWS {
+            for (cols, rows) in SIZES {
+                let .Some(r) = Recording.read(std.sys.Fs.read("site/recordings/$name.${cols}x$rows.rec.json")?) else { assert "no recording" == name; return }
+                let s = r.length() / 1000
+                assert r.cols == cols && r.rows == rows
+                if cols == 120 { assert length == (if r.length() == 0 { "STILL" } else { "${s / 60}:${s % 60 / 10}${s % 10}" }) }
+            }
+        }
+        assert std.sys.Fs.list("site/recordings")?.len() == FLOWS.len() * SIZES.len()
+    }
+}
+
+test "flows: Tab goes to the index, the arrows stop at its ends with the row in sight, and Enter opens it" {
+    let s = opened("/chord", 100, 24)
+    s.keys("tab tab tab tab tab")?
+    assert s.focus == .Index && s.screen()[23] == " enter open  up/down move  tab next  escape back  ? keys"
+    let lit = s.screen().filter({ row => row.contains("ENTER SHOWS") })
+    assert lit.len() == 1 && lit[0] == "    01  START         the title page above the agent picker${" ".repeat(25)}ENTER SHOWS"
+    s.keys("up")?
+    assert s.flow == 0
+    for i in 0..FLOWS.len() {
+        s.keys("down")?
+        assert s.flow == std.num.min(i + 1, 9) && s.screen().any({ row => row.contains(std.text.ascii_upper_str(FLOWS[s.flow].0)) && row.contains(if FLOWS[s.flow].2 == "STILL" { "ENTER SHOWS" } else { "ENTER PLAYS" }) })
+    }
+    s.keys("escape")?
+    assert s.focus == .Page && s.route == .App && s.asked() == []
+    s.keys("shift+tab shift+tab up enter")?
+    assert s.asked() == [.Push("/chord/codeblocks"), .Title("codeblocks · chord")]
+}
+
+test "flows: a tap anywhere on a row opens it, and a phone has the caption under the name" {
+    // Several may be as long: the first of them is hit.
+    let length = FLOWS[flow_at("resume")].2.clone()
+    let same: Vec<str> = [name.clone() for (name, _, each) in FLOWS if each == length]
+    for (cols, words, name) in [(96u64, "two subagents", "subagents"), (95, "one block", "subagents"), (55, "chord --resume", "resume"), (55, length.clone(), same[0].clone())] {
+        let s = opened("/chord", cols, 200)
+        s.tap(words)
+        assert s.asked() == [.Push("/chord/$name"), .Title("$name · chord")]
+    }
+    let rows = opened("/chord", 55, 200).screen()
+    for y in 0..rows.len() { if rows[y].starts_with("  02  TEAM") { assert rows[y].ends_with(" ${FLOWS[1].2}") && rows[y + 1] == "      an issue handed to a team: lead, coder," && rows[y + 2] == "      tester, reviewer" } }
+}

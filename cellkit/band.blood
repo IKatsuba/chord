@@ -1,0 +1,59 @@
+/// Rows seen through a window of their own inside the window.
+namespace cellkit
+
+/// `total` rows seen through `room`, from `top`. A rule takes a row above or below where rows are hidden there.
+@derive(Copy, Eq, Show)
+pub struct Band {
+    pub total: u64 = 0
+    pub room: u64 = 0
+    pub top: u64 = 0
+    pub shown: u64 = 0
+    pub above: bool = false
+    pub below: bool = false
+}
+
+/// The rows from `top`, or as near to it as they go. In 2 rows only one rule fits, in 1 none.
+pub fn band(total: u64, room: u64, top: u64) -> Band {
+    if total <= room { return Band { total, room, shown: total } }
+    if room <= 2 {
+        let at = std.num.min(top, total - 1)
+        let below = room == 2 && at + 1 < total
+        return Band { total, room, top: at, shown: std.num.min(room, 1), above: room == 2 && !below, below }
+    }
+    let end = total - (room - 1)
+    if top == 0 { return Band { total, room, shown: room - 1, below: true } }
+    if top >= end { return Band { total, room, top: end, shown: room - 1, above: true } }
+    Band { total, room, top, shown: room - 2, above: true, below: true }
+}
+
+pub fn Band.overflows(b: Band) -> bool { b.total > b.room }
+
+/// The rows it takes, its rules with them.
+pub fn Band.height(b: Band) -> u64 { std.num.min(b.total, b.room) }
+
+pub fn Band.hidden_below(b: Band) -> u64 { b.total - b.top - b.shown }
+
+/// How far a key scrolls.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    Line
+    /// As far as passes over no row.
+    Page
+    /// To the first row, whatever the direction.
+    Top
+    /// To the last.
+    End
+}
+
+/// The top that a key leads to.
+pub fn Band.step(b: Band, by: Step, is_up: bool) -> u64 {
+    let to = match by {
+        .Line => if is_up { b.top.saturating_sub(1) } else { b.top + 1 },
+        // Down passes what is shown now. Up may show a row less, for the rule that comes in below, and at
+        // the very top a row more, as the rule above goes.
+        .Page => if !is_up { b.top + b.shown } else if b.room >= 3 && b.top < b.room { 0 } else { b.top.saturating_sub(std.num.max(b.room.saturating_sub(2), 1)) },
+        .Top => 0,
+        .End => b.total,
+    }
+    band(b.total, b.room, to).top
+}

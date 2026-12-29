@@ -1,0 +1,464 @@
+/// Selecting with the mouse and copying, by the bytes a terminal sends. No clipboard is touched: what would go to it is
+/// looked at in `Cues`.
+namespace chord.ui
+
+/// The cell where `text` stands on the screen, in columns and rows from 0; far outside where it does not.
+priv fn Hand.where(h: Hand, text: str) -> (u64, u64) {
+    let y: u64 = 0
+    for row in rows_of(h) {
+        let at = row.find(text) catch { NotFound { .. } => row.len() }
+        if at < row.len() { return (cellkit.width.cells(row[..at]), y) }
+        y += 1
+    }
+    (900, 900)
+}
+
+priv fn rows_of(h: Hand) -> Vec<str> { [line.clone() for line in h.screen().lines()[0..h.a.rt.rows.to_u64()]] }
+
+priv fn report(button: u64, x: u64, y: u64, is_up: bool = false) -> str { "\u{1b}[<$button;${x + 1};${y + 1}${if is_up { "m" } else { "M" }}" }
+
+/// Presses on the first cell of `from`, goes to the first of `to` and lets go there.
+fn Hand.drags(mut h: Hand, from: str, to: str) {
+    h.holds(from, to)
+    let (x, y) = h.where(to)
+    h.reads(report(0, x, y, true))
+}
+
+priv fn Hand.holds(mut h: Hand, from: str, to: str) {
+    let (a, b) = h.where(from)
+    h.reads(report(0, a, b))
+    let (x, y) = h.where(to)
+    h.reads(report(32, x, y))
+}
+
+/// What went to the clipboard since; each once.
+priv fn Hand.copies(mut h: Hand) -> str { std.mem.replace(mut h.copied, "") }
+
+/// The cells of the ground of what is selected, as text.
+priv fn Hand.lit_up(h: Hand) -> str {
+    let out = ""
+    for y in 0..h.a.rt.rows.to_u64() { for x in 0..h.a.rt.cols.to_u64() { if is_marked(terminal.cell_style(h.a.rt.grid, x, y).bg) { out.push(terminal.cell_text(h.a.rt.grid, x, y)) } } }
+    out
+}
+
+priv fn is_marked(c: terminal.Color) -> bool { if c is .Palette(i) { i == 66 || i == 152 } else { false } }
+
+priv fn talk(cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("go\r")
+    h.replies("first words\n\nsecond line")
+    h
+}
+
+test "select: the end of a drag copies and stays, and the note says so for three seconds" {
+    let h = talk()
+    h.drags("words", "line")
+    assert h.copies() == "words\n \nsecond l"
+    assert h.lit_up() == "wordssecond l"
+    assert h.shows("sent 16 chars to the terminal's clipboard")
+    assert !h.shows("ctrl + c to copy")
+    h.pass(2_900)
+    assert h.shows("sent 16 chars")
+    h.pass(200)
+    assert !h.shows("sent 16 chars") && h.shows("ctrl + c to copy")
+    assert h.w.has_selected()
+}
+
+test "select: Ctrl+C and Ctrl+Shift+C copy what is selected, put it away and do nothing else" {
+    let h = talk()
+    h.reads("draft")
+    h.drags("first", "words")
+    assert h.copies() == "first w"
+    h.reads(CTRL_C)
+    assert h.copies() == "first w" && !h.w.has_selected() && h.lit_up() == ""
+    assert h.draft() == "draft" && h.sent.filter { line => line.contains("session/cancel") }.is_empty()
+    h.drags("first", "words")
+    let _ = h.copies()
+    h.reads("\u{1b}[99;6u")
+    assert h.copies() == "first w" && !h.w.has_selected()
+    h.reads("\u{1b}[99;6u")
+    assert h.copies() == "" && h.draft() == "draft"
+    h.reads(CTRL_C)
+    assert h.copies() == "" && h.draft() == ""
+}
+
+test "select: with copyOnSelect off only a key copies" {
+    let h = talk()
+    h.w.copies_on_select = false
+    h.drags("first", "words")
+    assert h.copies() == "" && h.shows("ctrl + c to copy")
+    h.reads(CTRL_C)
+    assert h.copies() == "first w" && h.shows("sent 7 chars")
+}
+
+test "select: what scrolls and the first key of a sequence keep it, all else puts it away and does its own" {
+    let h = reading(80, 24, 60)
+    h.drags("row 50", "row 52")
+    for keys in ["\u{1b}[5~", "\u{1b}[6~", "\u{1b}[1;2A", "\u{1b}[1;2B", "\u{1b}[H", "\u{1b}[F", "\u{18}"] {
+        h.reads(keys)
+        assert h.w.has_selected()
+    }
+    h.reads("x")
+    assert !h.w.has_selected()
+    h.drags("row 50", "row 52")
+    h.reads("a")
+    assert !h.w.has_selected() && h.draft().ends_with("a")
+    h.drags("row 50", "row 52")
+    h.pastes("more")
+    assert !h.w.has_selected() && h.draft().ends_with("amore")
+    h.drags("row 50", "row 52")
+    h.reads("\u{1b}[A")
+    assert !h.w.has_selected()
+}
+
+test "select: Esc puts it away and interrupts the turn, as in the Dart app" {
+    let h = talk()
+    h.drags("first", "words")
+    h.sent.clear()
+    h.reads(ESC)
+    assert !h.w.has_selected() && !h.sent.filter { line => line.contains("session/cancel") }.is_empty()
+}
+
+test "select: a key while the button is down ends the drag, and what comes of the mouse then does nothing" {
+    let h = talk()
+    h.holds("first", "words")
+    assert h.w.transcript.is_held() && h.copies() == ""
+    h.reads("a")
+    assert !h.w.transcript.is_held() && h.lit_up() == ""
+    let (x, y) = h.where("second")
+    h.reads("${report(32, x, y)}${report(0, x, y, true)}")
+    assert h.copies() == "" && !h.w.has_selected()
+}
+
+test "select: Ctrl+C while the button is down copies nothing and does its own" {
+    let h = talk()
+    h.reads("draft")
+    h.holds("first", "words")
+    h.reads(CTRL_C)
+    assert h.copies() == "" && !h.w.transcript.is_held() && h.draft() == ""
+}
+
+test "select: only the first button without a modifier starts one, and another leaves what is there" {
+    let h = talk()
+    let (x, y) = h.where("second")
+    for button in [1u64, 2, 4, 8, 16] {
+        h.reads("${report(button, x, y)}${report(button + 32, x + 3, y)}${report(button, x + 3, y, true)}")
+        assert !h.w.has_selected() && h.copies() == ""
+    }
+    h.drags("first", "words")
+    h.reads("${report(2, x, y)}${report(2, x, y, true)}")
+    assert h.w.has_selected()
+    // A press on nothing leaves it too, one on a text does not.
+    h.reads("${report(0, 60, y)}${report(0, 60, y, true)}")
+    assert h.w.has_selected()
+    h.reads(report(0, x, y))
+    assert !h.w.has_selected() && !h.shows("sent ")
+    h.reads(report(0, x, y, true))
+    assert h.copies() == "first w"
+}
+
+test "select: another size puts it away, held or not" {
+    let h = talk()
+    h.drags("first", "words")
+    h.a.resize(100, 24)
+    h.frame()
+    assert !h.w.has_selected()
+    h.holds("first", "words")
+    h.a.resize(80, 24)
+    h.frame()
+    assert !h.w.transcript.is_held()
+}
+
+test "select: a held button keeps the transcript still, and it follows again after" {
+    let h = reading(80, 24, 40)
+    h.holds("row 30", "row 32")
+    h.replies("  \nrow 41  \nrow 42")
+    assert !h.shows("row 42") && h.shows("3 lines below")
+    let (x, y) = h.where("row 32")
+    h.reads(report(0, x, y, true))
+    assert h.shows("row 42") && h.copies() == "row 30\nrow 31\nr"
+}
+
+test "select: the header, the draft and what lies between go in one drag, and the draft's own selection gives way" {
+    let h = talk()
+    h.reads("a draft")
+    h.drags("second", "draft")
+    assert h.copies() == "second line\na d"
+    h.reads("s")
+    assert h.draft() == "a drafts"
+    h.drags("fake", "first")
+    assert h.copies().starts_with("fake") && h.w.has_selected()
+}
+
+test "select: of the plan over the prompt the steps, each on its line" {
+    let h = talk()
+    h.tells(r#"{"sessionUpdate":"plan","entries":[{"content":"Look around","priority":"medium","status":"in_progress"},{"content":"Change it","priority":"medium","status":"pending"}]}"#)
+    h.drags("Look", "ange")
+    assert h.copies() == "Look around\nCha"
+}
+
+test "select: of a request the code of its diff, and Ctrl+C there copies and answers nothing" {
+    let h = writes(120, 40)
+    let (x, y) = h.where("+ notes")
+    h.reads(report(0, x + 2, y))
+    h.reads("${report(32, x + 4, y)}${report(0, x + 4, y, true)}")
+    assert h.copies() == "not"
+    h.sent.clear()
+    h.reads(CTRL_C)
+    assert h.copies() == "not" && h.answers() == "" && h.shows("Always allow")
+    // Its words are nothing to select.
+    h.drags("Always", "Deny")
+    assert h.copies() == "" && !h.w.has_selected()
+}
+
+test "select: nothing is pointed at under the shortcuts and the palette" {
+    let h = reading(80, 24, 60)
+    h.reads("?")
+    let (x, y) = h.where("to scroll a line")
+    h.reads("${report(0, x, y)}${report(32, x + 5, y)}${report(0, x + 5, y, true)}")
+    assert h.copies() == "" && !h.w.has_selected()
+    h.reads(ESC)
+    h.reads("\u{10}")
+    let (a, b) = h.where("Switch")
+    h.reads("${report(0, a, b)}${report(32, a + 5, b)}${report(0, a + 5, b, true)}")
+    assert h.copies() == "" && !h.w.has_selected()
+}
+
+test "select: what is too large is not sent, and that is said until the selection goes" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("begin\n\n```\n${std.text.join(["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" for _ in 0..140_000], "\n")}\n```\n\nend here")
+    let (x, y) = h.where("end here")
+    h.reads(report(0, x + 2, y))
+    h.reads("\u{1b}[H")
+    let (a, b) = h.where("begin")
+    h.reads(report(32, a, b))
+    h.reads(report(0, a, b, true))
+    assert h.copies() == "" && h.shows("could not copy: too large to copy · ctrl + c to try again")
+    h.pass(10_000)
+    assert h.shows("could not copy")
+    h.reads(CTRL_C)
+    assert h.copies() == "" && h.w.has_selected()
+    h.reads("a")
+    assert !h.shows("could not copy")
+}
+
+test "select: what is said of a copy gives way to the key that quits and to a sequence" {
+    let h = hand(80, 24)
+    h.drags("fake", "fake")
+    h.drags("? for", "shortcuts")
+    assert h.shows("sent 7 chars")
+    h.reads("\u{18}")
+    assert !h.shows("sent 7 chars")
+    h.reads(ESC)
+    h.reads(CTRL_C)
+    assert h.shows("again to quit") && !h.shows("sent 7 chars")
+}
+
+test "select: in tmux the copy says so" {
+    let h = talk()
+    h.w.is_in_tmux = true
+    h.drags("first", "words")
+    assert h.is_wrapped
+}
+
+const TS_BLOCK: str = "before\n\n```ts\nconst a = 1;\n\tb();\n```\n\nafter words"
+
+priv fn with_block(cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = hand(cols, rows)
+    h.reads("go\r")
+    h.replies(TS_BLOCK)
+    h
+}
+
+test "copy button: a press and a release on one cell copy the code as its source stands, over a selection and with Shift too" {
+    let h = with_block()
+    assert h.shows("┌─ ts ──[copy]─┐")
+    h.drags("before", "const")
+    let _ = h.copies()
+    let (x, y) = h.where("[copy]")
+    h.reads(report(0, x + 5, y))
+    assert !h.w.has_selected() && h.copies() == ""
+    h.reads(report(0, x + 5, y, true))
+    assert h.copies() == "const a = 1;\n\tb();" && h.shows("sent 18 chars")
+    h.reads("${report(4, x, y)}${report(4, x, y, true)}")
+    assert h.copies() == "const a = 1;\n\tb();"
+    // A letter in between stops nothing.
+    h.reads(report(0, x, y))
+    h.reads("q")
+    h.reads(report(0, x, y, true))
+    assert h.copies() == "const a = 1;\n\tb();" && h.draft() == "q"
+}
+
+test "copy button: a move, another button, a drag from elsewhere and a paste copy nothing" {
+    let h = with_block()
+    let (x, y) = h.where("[copy]")
+    h.reads("${report(0, x, y)}${report(32, x + 1, y)}${report(32, x, y)}${report(0, x, y, true)}")
+    h.reads("${report(0, x, y)}${report(0, x + 1, y, true)}")
+    h.reads("${report(2, x, y)}${report(2, x, y, true)}")
+    h.reads("${report(0, x - 1, y)}${report(0, x - 1, y, true)}")
+    h.reads("${report(0, x + 6, y)}${report(0, x + 6, y, true)}")
+    h.reads(report(0, x, y, true))
+    h.pastes("[copy]")
+    assert h.copies() == ""
+    h.drags("words", "[copy]")
+    assert h.copies() == "after w" && h.w.has_selected()
+}
+
+test "copy button: a block that moved away or is covered in between is not copied" {
+    let h = with_block()
+    let (x, y) = h.where("[copy]")
+    h.reads(report(0, x, y))
+    h.replies("\n\n${std.text.join(["row $i  " for i in 0..30], "\n")}")
+    h.reads(report(0, x, y, true))
+    assert h.copies() == ""
+    let other = with_block()
+    let (a, b) = other.where("[copy]")
+    other.reads(report(0, a, b))
+    other.reads("?")
+    assert !other.shows("[copy]")
+    other.reads(ESC)
+    assert other.shows("[copy]")
+    other.reads(report(0, a, b, true))
+    assert other.copies() == ""
+}
+
+test "copy button: none while the block arrives, none in a narrow window, and an empty one does nothing" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("```ts\nconst")
+    assert !h.shows("[copy]")
+    h.replies(" a\n```\n\n```\n```")
+    let (x, y) = h.where("┌─[copy]─┐")
+    h.reads("${report(0, x + 3, y)}${report(0, x + 3, y, true)}")
+    assert h.shows("┌─ ts ─[copy]─┐") && y < 24 && h.copies() == "" && !h.shows("sent ")
+    assert !with_block(18, 24).shows("[copy]") && with_block(19, 24).shows("[copy]")
+}
+
+test "copy button: a block too large to copy is not sent, and that is said for three seconds" {
+    let h = with_block()
+    let cues = cellkit.Cues {}
+    h.w.copy_block("x".repeat(COPY_MOST + 1), h.now(), mut cues)
+    h.frame()
+    assert cues.copy.is_none() && h.shows("could not copy: too large to copy") && !h.shows("to try again")
+    h.pass(COPIED_MS + 1)
+    assert !h.shows("could not copy")
+}
+
+test "copy button: a launch that is folded has none, and one that fits has" {
+    let look = Look.of("dark", false)
+    let short = message_rows("→", "a", "```ts\nx\n```", true, look, 60)
+    assert short.codes.len() == 1 && short.codes[0].copy.is_some()
+    let long = message_rows("→", "a", "```ts\n1\n2\n3\n4\n5\n6\n7\n```", true, look, 60)
+    assert long.codes.is_empty()
+    assert message_rows("→", "a", "```ts\n1\n2\n3\n4\n5\n6\n7\n```", false, look, 60).codes[0].copy.is_some()
+}
+
+/// News that no frame has shown yet.
+priv fn Hand.unseen(mut h: Hand, update: str) { let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}"] }], h.now()) }
+
+priv fn plan_of(id: str, text: str) -> str { "{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"$id\",\"content\":\"$text\"}}" }
+
+test "select: what went away or moved before the button came up is not copied for another, with no frame in between" {
+    let h = talk()
+    h.tells(plan_of("a", "alpha plan"))
+    h.tells(plan_of("b", "gamma plan"))
+    h.holds("alpha", "plan")
+    let (x, y) = h.where("plan")
+    h.unseen("{\"sessionUpdate\":\"plan_removed\",\"planId\":\"a\"}")
+    h.reads(report(0, x, y, true))
+    assert !h.copies().contains("gamma") && !h.w.transcript.is_held()
+    // The last there is.
+    h.holds("gamma", "plan")
+    let (a, b) = h.where("plan")
+    h.unseen("{\"sessionUpdate\":\"plan_removed\",\"planId\":\"b\"}")
+    h.reads(report(0, a, b, true))
+    assert !h.copies().contains("plan") && !h.w.transcript.is_held()
+}
+
+test "select: a wheel right before the button comes up leads the selection on" {
+    let (h, slow) = (reading(80, 24, 60), reading(80, 24, 60))
+    h.holds("row 52", "row 50")
+    slow.holds("row 52", "row 50")
+    let (x, y) = h.where("row 50")
+    let up = "\u{1b}[<64;5;5M\u{1b}[<64;5;5M\u{1b}[<64;5;5M"
+    h.reads("$up${report(0, x, y, true)}")
+    slow.reads(up)
+    slow.reads(report(0, x, y, true))
+    let text = h.copies()
+    assert text.starts_with("row 47\n") && text == slow.copies()
+}
+
+test "select: a request that leaves the transcript no row may come over a selection in a scrolled one" {
+    let h = reading(80, 12, 60)
+    h.reads("\u{1b}[5~")
+    h.reads("${report(0, 3, 1)}${report(32, 5, 3)}${report(0, 5, 3, true)}")
+    assert h.w.has_rule && h.w.has_selected()
+    let options = std.text.join(["{\"optionId\":\"$i\",\"name\":\"Way $i\",\"kind\":\"allow_once\"}" for i in 0..12], ",")
+    h.asks(7, "Run", "[$options]")
+    assert h.w.area.h == 0
+    h.asks(8, "Run")
+}
+
+test "select: a paste that is typed nowhere takes it from the screen all the same" {
+    let h = talk()
+    h.asks(7, "Run")
+    h.drags("first", "words")
+    assert h.w.has_selected()
+    let cues = cellkit.Cues {}
+    assert h.w.event(.Paste { span: std.bytes.Span { off: 0, len: 1 } }, "1", h.now(), mut cues) && !h.w.has_selected() && h.answers() == ""
+    assert !h.w.event(.Paste { span: std.bytes.Span { off: 0, len: 1 } }, "1", h.now(), mut cues)
+}
+
+test "select: a file's ctrl+p copies while something is selected, and opens the palette else" {
+    let h = talk()
+    h.w.copies_on_select = false
+    h.takes_file(r#"{"context":"Selection","bindings":{"ctrl+p":"selection:copy"}}"#)
+    h.drags("first", "words")
+    h.reads("\u{10}")
+    assert h.copies() == "first w" && h.w.seek.is_none() && !h.w.has_selected()
+    h.reads("\u{10}")
+    assert h.copies() == "" && h.w.seek.is_some()
+}
+
+test "copy button: anything that changes the reply it stands in stops it, with the block as it was" {
+    let more = "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\" more\"}}"
+    for how in 0..4 {
+        let h = with_block(80, 40)
+        h.replies("\n\n```ts\nlast\n```")
+        let (x, y) = h.where("[copy]")
+        h.reads(report(0, x, y))
+        match how {
+            // Below it, in its place, and with no frame in between.
+            0 => h.replies("\n\nmore"),
+            1 => h.unseen(more),
+            // The turn is over.
+            2 => h.ends(2),
+            _ => {},
+        }
+        assert h.where("[copy]") == (x, y)
+        h.reads(report(0, x, y, true))
+        assert h.copies() == if how == 3 { "const a = 1;\n\tb();" } else { "" }
+        h.reads("${report(0, x, y)}${report(0, x, y, true)}")
+        assert h.copies() == "const a = 1;\n\tb();"
+    }
+}
+
+test "copy button: a block that is another by the release is not copied" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.tells(plan_of("a", "```ts\\none\\n```"))
+    let (x, y) = h.where("[copy]")
+    h.reads(report(0, x, y))
+    h.tells(plan_of("a", "```ts\\ntwo\\n```"))
+    assert h.where("[copy]") == (x, y)
+    h.reads(report(0, x, y, true))
+    assert h.copies() == ""
+}
+
+test "copy button: a move told of the very cell it went down on stops it too" {
+    let h = with_block()
+    let (x, y) = h.where("[copy]")
+    h.reads("${report(0, x, y)}${report(32, x, y)}${report(0, x, y, true)}")
+    assert h.copies() == ""
+}

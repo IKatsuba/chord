@@ -1,0 +1,204 @@
+/// The four of chord's own screens that live on its page. No agent, process or file is behind them: what is sent and answered stays here.
+namespace site
+
+@derive(Copy, Eq, Show)
+enum Screen { Prompt, Permission, Plan, Start }
+
+const SCREENS: [Screen; 4] = [.Prompt, .Permission, .Plan, .Start]
+
+/// The agents that START offers.
+priv const AGENTS: [str; 4] = ["claude", "codex", "gemini", "cursor"]
+/// The least that keeps its mark.
+priv const START_ROWS: u64 = 18
+/// What the agent of PLAN is to do, and how long it takes for each step and then stands at the end.
+priv const TASK: str = "Greet people by name"
+priv const STEPS: [str; 3] = ["Read the code", "Write the change", "Run the tests"]
+priv const STEP_MS: u64 = 4000
+/// The prompt sent, the plan, and the draft of `PLAN_DRAFT` rows, a blank row before each of the last two.
+priv const PLAN_ROWS: u64 = 12
+priv const PLAN_DRAFT: u64 = 3
+priv const PROMPT_DRAFT: u64 = 5
+
+/// The screens, from the time that the page is opened until it is left.
+struct Live {
+    look: chord.ui.Look
+    prompt: chord.ui.PromptAlone
+    /// What was sent last.
+    said: Option<str> = .None
+    ask: chord.ui.AskAlone
+    draft: chord.ui.PromptAlone
+    task: str = TASK
+    /// How long the agent of PLAN has been at it, up to `since` while it is at it.
+    ran: u64 = 0
+    since: Option<u64> = .None
+    start: chord.ui.StartPage
+    /// The width that START was last laid out for.
+    cols: u64 = 0
+    picked: Option<chord.ui.Answer> = .None
+}
+
+fn Live.new() -> Live {
+    let look = chord.ui.Look.of("dark", false)
+    Live { prompt: chord.ui.PromptAlone.new(look, true), ask: chord.ui.AskAlone.new(an_edit(), look), draft: chord.ui.PromptAlone.new(look, false), start: agent_list(0), look: move look }
+}
+
+priv fn an_edit() -> chord.session.Wait {
+    let call = chord.transcript.ToolCall.new("edit", "Edit greet.ts")
+    let (head, foot) = ("export function greet(name: string) {\n", "}\n")
+    call.content = [.Diff { path: "greet.ts", old: .Some("$head  return \"Hello, \" + name + \"!\";\n$foot"), new: "$head  return `Hello, $${name}!`;\n$foot" }]
+    chord.session.Wait.of_nobody(move call, [
+        chord.transcript.Choice { id: "once", name: "Allow once", kind: "allow_once" },
+        chord.transcript.Choice { id: "always", name: "Always allow", kind: "allow_always" },
+        chord.transcript.Choice { id: "deny", name: "Deny", kind: "reject_once" },
+    ])
+}
+
+/// Laid out at once: the page keeps the keys that come before that for later.
+priv fn agent_list(cols: u64) -> chord.ui.StartPage {
+    let page = chord.ui.StartPage.new(AGENTS, 0, [], "/workspace/demo", chord.ui.default_keys(), false, "", 0, "dark")
+    // The ground is known here: that is the last thing the page waits for.
+    let _ = page.event(.DeviceAttrs, 0)
+    page.fit(cols, START_ROWS)
+    page
+}
+
+/// What a screen was answered; `.None` for one that waits for it or asks nothing.
+fn Live.answer(l: Live, screen: Screen) -> Option<str> {
+    match screen {
+        .Prompt | .Plan => .None,
+        .Permission => {
+            let .Some(verdict) = l.ask.answer else { return .None }
+            .Some(match verdict { .Rejected => "Rejected", .Chose(id) => if id == "once" { "Allowed once" } else if id == "always" { "Always allowed" } else { "Denied" } })
+        },
+        .Start => {
+            let .Some(answer) = l.picked else { return .None }
+            .Some(match answer { .Cancelled => "Canceled", .Picked(i) => "Picked ${AGENTS[i]}" })
+        },
+    }
+}
+
+/// Has an answered screen ask again.
+fn Live.again(mut l: Live, screen: Screen) {
+    if screen == .Permission { l.ask.again() }
+    if screen == .Start {
+        l.start = agent_list(l.cols)
+        l.picked = .None
+    }
+}
+
+/// Takes a key, or a paste with its `text`; true where the screen is to be drawn anew.
+fn Live.event(mut l: Live, screen: Screen, ev: terminal.Event, text: str, now: u64) -> bool {
+    match screen {
+        .Prompt => {
+            let is_changed = l.prompt.event(ev, text, now)
+            if std.mem.replace(mut l.prompt.sent, .None) is .Some(sent) { l.said = .Some(sent.clone()) }
+            is_changed
+        },
+        .Plan => {
+            let is_changed = l.draft.event(ev, text, now)
+            if std.mem.replace(mut l.draft.sent, .None) is .Some(sent) {
+                l.task = sent.clone()
+                l.ran = 0
+                if l.since.is_some() { l.since = .Some(now) }
+            }
+            is_changed
+        },
+        .Permission => l.ask.event(ev, now),
+        .Start => {
+            if l.picked.is_some() { return false }
+            let is_changed = l.start.event(ev, now)
+            l.picked = l.start.answer
+            is_changed || l.picked.is_some()
+        },
+    }
+}
+
+/// Lays a screen out; how many rows it takes.
+fn Live.fit(mut l: Live, screen: Screen, cols: u64) -> u64 {
+    match screen {
+        .Prompt => l.prompt.fit(cols, PROMPT_DRAFT) + 2,
+        // Less the blank row over the box. An answer leaves it as high as it was.
+        .Permission => l.ask.fit(cols) - 1,
+        .Plan => { let _ = l.draft.fit(cols, PLAN_DRAFT); PLAN_ROWS },
+        .Start => { l.cols = cols; l.start.fit(cols, START_ROWS); START_ROWS },
+    }
+}
+
+/// Draws a screen as it was laid out. Its caret shows where it `has_keys`. The grid may be higher than the screen, which is its last rows.
+fn Live.drawn(l: Live, screen: Screen, cols: u64, rows: u64, has_keys: bool, now: u64) -> terminal.Grid {
+    if l.answer(screen) is .Some(words) {
+        let g = terminal.new_grid(cols, rows)
+        let line = cellkit.Rows {}
+        line.row()
+        line.prefix(answered(words))
+        line.paint(mut g, 0, 0, 0, cols)
+        return g
+    }
+    let g = terminal.new_grid(cols, if screen == .Permission { rows + 1 } else { rows })
+    match screen {
+        .Prompt => {
+            if l.said is .Some(text) { l.sent(mut g, text, "  ·  sent, no agent to answer", cols) } else { plain_row(" Nothing sent yet.", l.look.dim).paint(mut g, 0, 0, 0, cols) }
+            l.prompt.paint(mut g, 2, has_keys)
+        },
+        .Permission => l.ask.paint(mut g, 0),
+        .Plan => {
+            l.sent(mut g, l.task, "", cols)
+            let ms = l.ran_by(now)
+            let at = ms / STEP_MS
+            let steps = [chord.transcript.PlanStep { content: STEPS[i], priority: "", status: if i < at { "completed" } else if i == at { "in_progress" } else { "pending" } } for i in 0..3]
+            let height = l.draft.draft.height() + 2
+            // A blank row is over the plan, its line and its steps, and one under it.
+            let _ = chord.ui.paint_plan(mut g, rows.saturating_sub(height + 6), steps, if at < 3 { .Some(ms) } else { .None }, l.look, cols, 24)
+            l.draft.paint(mut g, rows.saturating_sub(height), has_keys)
+        },
+        .Start => l.start.paint(mut g),
+    }
+    g
+}
+
+priv fn plain_row(text: str, style: tui.Style) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.row()
+    r.furniture(text, style)
+    r
+}
+
+/// The first line of what was sent, with dots where there is more of it, and `after` it dim words that always stay.
+priv fn Live.sent(l: Live, mut g: terminal.Grid, text: str, after: str, cols: u64) {
+    plain_row(" ›", l.look.dim).paint(mut g, 0, 0, 0, cols)
+    let line = cellkit.Styled.of(text).first_line()
+    if line.text.len() < text.trim_end().len() { line.push("…") }
+    let r = cellkit.Rows {}
+    r.text(line, std.num.max(cols.saturating_sub(4 + cellkit.width.cells(after)), 1), .{}, .{}, .{ wrap: .None, cut: .End })
+    r.paint(mut g, 0, 3, 0, cols.saturating_sub(3))
+    let x = 3 + r.cells(0)
+    plain_row(after, l.look.dim).paint(mut g, 0, x, 0, cols.saturating_sub(x))
+}
+
+/// The line that an answer leaves.
+fn answered(words: str) -> cellkit.Styled {
+    let s = cellkit.Styled.of(" $words", strong())
+    let dim = tui.Style { dim: true }
+    s.push("  ·  ", dim)
+    s.push("r", strong())
+    s.push(" ask again", dim)
+    s
+}
+
+/// How long the agent has been at the plan by `now`, which begins again when it has stood at its end.
+priv fn Live.ran_by(l: Live, now: u64) -> u64 { (l.ran + (if l.since is .Some(since) { now.saturating_sub(since) } else { 0 })) % (4 * STEP_MS) }
+
+/// The agent is at the plan only while that is in sight.
+fn Live.sees_plan(mut l: Live, is_seen: bool, now: u64) {
+    if is_seen == l.since.is_some() { return }
+    l.ran = l.ran_by(now)
+    l.since = if is_seen { .Some(now) } else { .None }
+}
+
+/// In how many ms the plan looks another way.
+fn Live.wake(l: Live, now: u64) -> Option<u64> {
+    if l.since.is_none() { return .None }
+    let ms = l.ran_by(now)
+    let step = STEP_MS - ms % STEP_MS
+    .Some(if ms < 3 * STEP_MS { std.num.min(step, chord.ui.working_wait(ms)) } else { step })
+}

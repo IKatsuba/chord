@@ -1,0 +1,69 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+                            ▀▄
+                            ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+                            ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+                            ▀▀
+                            v0.78.0 · fake · ~/work
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ Resume a session                                                           │
+ │ Pick one of fake's earlier sessions to open.                               │
+ │                                                                            │
+ │   1. just now       say hello                                              │
+ │ ❯ 2. 5 minutes ago  Look at how the records of a session are read and      │
+ │                     written, then say in a few sentences what could be     │
+ │                     lost when two windows write to one of them             │
+ │   3. 2 hours ago    Fixing the build on macOS                              │
+ │   4. 5 hours ago    helper · the task's words                              │
+ │   5. yesterday      改名 wide 名前                                         │
+ │   6. last week      !ls                                                    │
+ │   7. last year      an old one                                             │
+ │                                                                            │
+ │ Enter to resume · Ctrl+a for all directories · Esc to quit                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+--- styles
+1:28-29 #befada #a4f4ce
+1:29-30 #96f1c7
+2:28-29 #8beec1
+2:29-30 #7cebba #63e5ad
+2:30-31 #6ee7b3 #55e1a7
+2:31-32 #47dea0
+2:34-53 #3fdc9c
+3:28-29 #3eda9b
+3:29-30 #49dea1 #38ce96
+3:30-31 #3dd89b #32c291
+3:31-32 #37cc95
+3:34-53 #3fdc9c
+4:28-29 #33c492 #27ae88
+4:29-30 #2db88d
+5:28-51 - - dim
+7:1-79 #b1b9f9
+8:1-2 #b1b9f9
+8:3-19 #b1b9f9 - bold
+8:78-79 #b1b9f9
+9:1-2 #b1b9f9
+9:3-47 - - dim
+9:78-79 #b1b9f9
+10:1-79 #b1b9f9
+11:1-2 #b1b9f9
+11:78-79 #b1b9f9
+12:1-79 #b1b9f9
+13:1-79 #b1b9f9
+14:1-79 #b1b9f9
+15:1-2 #b1b9f9
+15:78-79 #b1b9f9
+16:1-2 #b1b9f9
+16:78-79 #b1b9f9
+17:1-2 #b1b9f9
+17:78-79 #b1b9f9
+18:1-2 #b1b9f9
+18:78-79 #b1b9f9
+19:1-2 #b1b9f9
+19:78-79 #b1b9f9
+20:1-79 #b1b9f9
+21:1-2 #b1b9f9
+21:3-61 - - dim
+21:78-79 #b1b9f9
+22:1-79 #b1b9f9

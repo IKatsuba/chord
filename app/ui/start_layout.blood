@@ -1,0 +1,57 @@
+/// Where things go on the start page, by the size of the terminal alone.
+namespace chord.ui
+
+/// How the page is headed: the large mark and the name in tall letters, the small ones, a line, or nothing.
+@derive(Copy, Eq, Show)
+pub enum Art { Full, Compact, Line, None }
+
+/// The rows of a head, without the blank one under it.
+priv fn Art.rows(a: Art) -> i64 { match a { .Full => 11, .Compact => 5, .Line => 1, .None => 0 } }
+
+/// What stands under the name on the large head.
+pub const TAGLINE: str = "One terminal for every coding agent."
+
+/// `list`: the rows for choices, the one that counts the hidden not among them. `note`: the note under the hint has room.
+@derive(Copy, Eq, Show)
+pub struct StartPlace { pub art: Art, pub list: u64, pub top: u64, pub column: u64, pub note: bool }
+
+/// The cells of the page's column, a blank one at each side of its text; or of the frame in its place.
+pub fn start_column(cols: u64, is_framed: bool = false) -> u64 { std.num.max(std.num.min(cols.saturating_sub(2), if is_framed { 84 } else { 62 }), 1) }
+
+/// The rows a hint takes.
+pub fn hint_rows(hint: str, width: u64) -> u64 { cellkit.width.wrapped(hint, std.num.max(width, 1)).len() }
+
+/// Lays the page out for `lines` rows of list and a hint of `hint` rows. The note's `note` rows are never taken from the list.
+/// With `is_framed` the list stands in a frame, as wide as the column.
+pub fn start_place(cols: u64, rows: u64, lines: u64, hint: u64, note: u64 = 0, is_framed: bool = false) -> StartPlace {
+    let (tall, wanted) = (rows.to_i64(), lines.to_i64())
+    // The title with the blank row under it, the one over the hint, and the hint. A frame has three more, and a blank one over it without a head too.
+    let around = (if is_framed { 6 } else { 3 }) + hint.to_i64()
+    let art: Art = if rows >= 32 && cols >= 60 { .Full } else if rows >= 18 && cols >= 40 { .Compact } else if tall - around - 3 >= 3 { .Line } else { .None }
+    let is_headed = art != .None
+    let fits = tall - around - (if is_headed { art.rows() + 2 } else if is_framed { 1 } else { 0 })
+    let cap: i64 = if art == .Full { 14 } else { std.i64.MAX }
+    let is_whole = wanted <= std.num.min(fits, cap)
+    let list = std.num.max(if is_whole { wanted } else { std.num.min(cap, fits - 1) }, 1)
+    let has_note = note > 0 && is_headed && wanted <= std.num.min(fits - note.to_i64(), cap)
+    let height = art.rows() + (if is_headed || is_framed { 1 } else { 0 }) + around + list + (if is_whole { 0 } else { 1 }) + (if has_note { note.to_i64() } else { 0 })
+    StartPlace { art, list: list.to_u64(), top: (std.num.max(tall - height, 0) / 2).to_u64(), column: start_column(cols, is_framed), note: has_note }
+}
+
+/// The names in `offeredAgents` that chord lacks, on one row: as many as fit, the first in any case, and how many more.
+pub fn unknown_note(names: [str], width: u64) -> str {
+    let shown = names.len()
+    loop {
+        let parts: Vec<str> = [n.clone() for n in names[..shown]]
+        if shown < names.len() { parts.push("+${names.len() - shown} more") }
+        let note = "Unknown in offeredAgents: ${std.text.join(parts, ", ")}"
+        if shown <= 1 || cellkit.width.cells(note) <= width { return note }
+        shown -= 1
+    }
+}
+
+/// The version, the agent where there is one already, and the folder, of which only the folder is cut.
+pub fn version_line(version: str, folder: str, width: u64, agent: str = "") -> str {
+    let rest = "v$version · ${if agent.is_empty() { "" } else { "$agent · " }}"
+    "$rest${cut_path(folder, std.num.max(width.saturating_sub(cellkit.width.cells(rest)), 1))}"
+}

@@ -1,0 +1,420 @@
+namespace chord
+
+test "live: a batch is given back whatever it holds, or the thread would wait for ever" {
+    let at = chord.session.Now { ms: 1, wall: 1 }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+    let s = Stage { window: chord.ui.Window.new(move app, .None, false, "", at) }
+    let link = chord.host.Link.open()
+    let cases: Vec<(Vec<chord.host.FromIo>, bool)> = [
+        ([.Up, .Refused { proc: 1, why: "cannot" }, .Stuck { proc: 9, why: "it lives", words: chord.host.Words {} }], false),
+        ([.Leaving], true),
+        ([.Failed], true),
+    ]
+    for (batch, leaves) in cases {
+        link.is_out.store(true, .Release)
+        assert s.take(batch, at) == leaves
+        assert link.is_out.load(.Acquire)
+        s.give_back(link)
+        assert !link.is_out.load(.Acquire)
+        // A turn of the loop without a batch gives nothing back.
+        link.is_out.store(true, .Release)
+        s.give_back(link)
+        assert link.is_out.load(.Acquire)
+    }
+    chord.host.Link.close(move link)
+}
+
+test "live: what the thread told between the page and the window ends chord, and is given back" {
+    let cases: Vec<(Vec<chord.host.FromIo>, bool)> = [([.Leaving], true), ([.Failed], true), ([.Up], false)]
+    for (batch, leaves) in cases {
+        let link = chord.host.Link.open()
+        link.is_out.store(true, .Release)
+        let _ = link.news.try_send(batch.clone())
+        let end = halted(link, true, 0)
+        assert end.is_some() == leaves
+        // The thread has not heard main's word yet.
+        if end is .Some(e) { assert !e.is_said && e.why == .Quit && !e.has_failed }
+        assert !link.is_out.load(.Acquire) && link.news.len() == 0
+        chord.host.Link.close(move link)
+    }
+}
+
+test "live: a terminal lost between the page and the window is a loss, and a refusal said before it still counts" {
+    let link = chord.host.Link.open()
+    for status in [0u8, 1] {
+        let end = halted(link, false, status)
+        assert end.is_some()
+        if end is .Some(e) { assert e.why == .Loss && !e.is_said && e.has_failed == (status == 1) }
+    }
+    // Without a batch there is nothing to give back.
+    link.is_out.store(true, .Release)
+    assert halted(link, true, 1).is_none()
+    assert link.is_out.load(.Acquire)
+    chord.host.Link.close(move link)
+}
+
+test "live: what the finder tells is no batch of the agents' thread, whose own may still be on its way" {
+    let at = chord.session.Now { ms: 1, wall: 1 }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+    let s = Stage { window: chord.ui.Window.new(move app, .None, false, "", at) }
+    let link = chord.host.Link.open()
+    link.is_out.store(true, .Release)
+    assert !s.take([.Found { id: 1, names: [] }], at)
+    s.give_back(link)
+    assert link.is_out.load(.Acquire)
+    chord.host.Link.close(move link)
+}
+
+test "live: a finder's word that comes while chord leaves does not give back the thread's own batch" {
+    provide { std.sys.Clock.Live } {
+        let app = chord.app.App.new(chord.host.Environment {})
+        let link = chord.host.Link.open()
+        link.is_out.store(true, .Release)
+        let _ = link.news.try_send([.Found { id: 1, names: [] }])
+        let _ = link.news.try_send([.Up])
+        let _ = link.news.try_send([.Done])
+        assert !drained(link, mut app) && link.is_out.load(.Acquire)
+        assert !drained(link, mut app) && !link.is_out.load(.Acquire)
+        link.is_out.store(true, .Release)
+        assert drained(link, mut app) && !link.is_out.load(.Acquire)
+        chord.host.Link.close(move link)
+    }
+}
+
+test "live: what an agent says of its cost while chord leaves still goes into its record" {
+    provide { std.sys.Clock.Live } {
+        let at = chord.session.Now { ms: 1, wall: 1 }
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+        app.heard(.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"] }, at)
+        let _ = app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, at)
+        app.close(at)
+        app.records.clear()
+        let link = chord.host.Link.open()
+        let _ = link.news.try_send([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"usage_update\",\"used\":1,\"size\":2,\"cost\":{\"amount\":1,\"currency\":\"USD\"}}}}"] }])
+        assert !drained(link, mut app)
+        let asked = move link.records.try_recv()
+        assert asked is .Ok(.Append { session: 1, text }) && text.contains("usage_update")
+        chord.host.Link.close(move link)
+    }
+}
+
+test "live: chord left with a change's box open writes nothing and its row stays as it was asked; after a yes the file is still written" {
+    provide { std.sys.Clock.Live } {
+        for is_yes in [false, true] {
+            let at = chord.session.Now { ms: 1, wall: 1 }
+            let app = chord.app.App.new(chord.host.Environment {})
+            app.settings_file = .Some("/h/settings.json")
+            app.callers = chord.host.Callers.new(4321, [5; 32])
+            let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+            app.heard(.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"] }, at)
+            let _ = app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, at)
+            let (launch, _) = app.callers.admit(.Main)
+            app.launches[0] = launch
+            app.heard(.Called { ask: 1, launch, role: .Main, call: .Settings { action: .Set { value: .Some("\"light\"") }, path: ["theme"] }, input: "{}" }, at)
+            let looked: Vec<u64> = [id for each in app.records if each is .LookAtSettings { id, .. }]
+            app.heard(.SawSettings { id: looked[0], sources: [chord.settings.Source { file: "/h/settings.json", user: true, found: .Text { text: "{}" } }] }, at)
+            let link = chord.host.Link.open()
+            if is_yes { let _ = app.want(1, .Answer { wait: app.sessions[0].waits[0].id, option: .Some("yes") }, at) }
+            app.close(at)
+            let _ = link.news.try_send([.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+            assert !drained(link, mut app)
+            let saves: u64 = 0
+            let rows = ""
+            while true {
+                match move link.records.try_recv() {
+                    .Ok(.Save { .. }) => { saves += 1 },
+                    .Ok(.Append { text, .. }) => rows.push(text),
+                    .Ok(_) => {},
+                    .Err(_) => break,
+                }
+            }
+            assert "$is_yes $saves" == "$is_yes ${if is_yes { "1" } else { "0" }}"
+            assert rows.contains("\"pending\":true") && !rows.contains("nothing was saved") && !rows.contains("\"saved\"")
+            chord.host.Link.close(move link)
+        }
+    }
+}
+
+test "live: the way back names the record where that says what chord knows of it, and else the agent's own id" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-again-")?
+        let path = "${dir.path()}/r-1.jsonl"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 1, wall: 1 }
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/", resume: .Some(chord.session.Resume { id: "a b", record: .Some(path.clone()) }) }, at)
+        assert reopened_by(app, Typed {}).is_none()
+        app.heard(.Recalled { session: 1, past: chord.record.Past {} }, at)
+        for line in ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"] { app.heard(.Lines { proc: 1, lines: [line.clone()] }, at) }
+        assert reopened_by(app, Typed {}) == .Some("Resume this session with:\nchord x --resume 'a b'")
+        std.sys.write_text(path, "{\"type\":\"session\",\"version\":1,\"sessionId\":\"a b\",\"agent\":\"x\",\"cwd\":\"/\",\"at\":1}\n")?
+        assert reopened_by(app, Typed { agent_command: .Some("x --acp"), has_no_mcp: true }) == .Some("Resume this session with:\nchord x --agent-command 'x --acp' --no-mcp-servers --resume r-1")
+    }
+}
+
+/// A stage whose editor is out with the draft `one`, in a folder under `root`.
+priv fn lent_stage(root: str) -> Stage needs { chord.host.Disk, std.sys.Fs, std.sys.Random } fails { chord.host.NotEdited } {
+    let at = chord.session.Now { ms: 1, wall: 1 }
+    let app = chord.app.App.new(chord.host.Environment {})
+    let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+    let s = Stage { window: chord.ui.Window.new(move app, .None, false, "", at) }
+    typed(mut s, "one", 0)
+    typed(mut s, "g", terminal.MOD_CTRL)
+    assert s.window.asked_editor() == .Some("one")
+    s.editing = .Some(chord.host.Editing.open(chord.host.Environment.of(["TMPDIR=$root", "VISUAL=ed", "SHELL=/bin/sh"]), root, "one")?)
+    s.is_lent = true
+    s
+}
+
+priv fn typed(mut s: Stage, keys: str, mods: u8) {
+    let cues = cellkit.Cues {}
+    for c in keys.chars() { let _ = s.window.event(.Key { code: c, mods, kind: terminal.KEY_PRESS, key: c }, keys, chord.session.Now { ms: 1, wall: 1 }, mut cues) }
+}
+
+/// The folder of the draft that is out.
+priv fn folder_of(s: Stage) -> str { if s.editing is .Some(out) { out.program.argv[4][..out.program.argv[4].len() - "/prompt.md".len()].clone() } else { "" } }
+
+// As in the Dart app: only what those keys may answer is another matter here (CHD-773).
+test "live: what an editor left takes its place only after the keys that waited in the terminal" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 2, wall: 2 }
+        let s = lent_stage(root)?
+        let folder = folder_of(s)
+        std.sys.write_text("$folder/prompt.md", "two\n")?
+        assert !s.take([.Returned { proc: 0, code: .Some(0), why: "" }], at)
+        assert !s.is_lent && s.came.is_some() && s.window.draft.text() == "one"
+        typed(mut s, "x", 0)
+        assert s.window.draft.text() == "onex"
+        s.edited(at)
+        assert s.window.draft.text() == "two" && s.editing.is_none() && s.came.is_none()
+        assert !std.sys.Fs.exists(folder)?
+        // And only once.
+        typed(mut s, "y", 0)
+        s.edited(at)
+        assert s.window.draft.text() == "twoy"
+    }
+}
+
+test "live: chord that ends waits for the editor, and the draft's file goes only where an agent outlives that" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for has_agent in [true, false] {
+            let s = lent_stage(root)?
+            let folder = folder_of(s)
+            let app = std.mem.replace(mut s.window.app, chord.app.App.new(chord.host.Environment {}))
+            let .Some(out) = s.editing else { assert false; return }
+            let link = chord.host.Link.open()
+            let gone: chord.host.FromIo = .Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }
+            if has_agent { let _ = link.news.try_send([.Lines { proc: 1, lines: [] }]) } else { let _ = link.news.try_send([gone]) }
+            // The thread may have no more to tell by then.
+            let last: Vec<chord.host.FromIo> = [.Returned { proc: 0, code: .Some(0), why: "" }]
+            if !has_agent { last.push(.Done) }
+            let _ = link.news.try_send(last)
+            let is_done = outlasted(link, mut app, out)
+            chord.host.Link.close(move link)
+            assert is_done == !has_agent && std.sys.Fs.exists(folder)? == !has_agent
+        }
+    }
+}
+
+test "live: in a terminal that cannot be given back no editor runs, the terminal is taken again and the draft stays" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, std.sys.ProcSys, chord.host.Spawn, chord.host.Disk.Live, chord.host.TtySys, chord.host.Tty.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = chord.session.Now { ms: 2, wall: 2 }
+        let s = lent_stage(root)?
+        s.is_lent = false
+        let folder = folder_of(s)
+        let link = chord.host.Link.open()
+        // No descriptor at all, so that the test's own terminal is not touched.
+        s.lend(link, chord.host.Termios {}, -1)
+        let is_asked = (move link.cmds.try_recv()).is_ok()
+        chord.host.Link.close(move link)
+        assert !is_asked && !s.is_lent && s.is_kept
+        s.edited(at)
+        assert s.window.draft.text() == "one" && !std.sys.Fs.exists(folder)? && s.editing.is_none()
+        assert s.window.editor_failed.contains("did not start")
+    }
+}
+
+test "live: a draft that was put in its file and never lent goes when chord leaves, one that is out stays" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for is_lent in [true, false] {
+            let s = lent_stage(root)?
+            s.is_lent = is_lent
+            let folder = folder_of(s)
+            s.put_away(chord.session.Now { ms: 2, wall: 2 })
+            assert std.sys.Fs.exists(folder)? == is_lent && s.window.draft.text() == "one"
+        }
+    }
+}
+
+priv fn bytes_of(tell: chord.telling.Tell, is_in_tmux: bool = false) -> str {
+    let cues = cellkit.Cues {}
+    tell_by(tell, is_in_tmux, mut cues)
+    cues.raw.clone()
+}
+
+test "live: what is told goes to the terminal in the Dart app's bytes" {
+    assert bytes_of(.Bell) == "\u{7}" && bytes_of(.Bell, true) == "\u{7}"
+    assert bytes_of(.Note { text: "a;b", is_titled: false }) == "\u{1b}]9;a;b\u{7}"
+    assert bytes_of(.Note { text: "a;b", is_titled: true }) == "\u{1b}]777;notify;chord;a,b\u{7}"
+    assert bytes_of(.Session { id: "s1" }) == "\u{1b}]1337;SetUserVar=chord_session=czE=\u{7}"
+    assert bytes_of(.Session { id: "" }) == "\u{1b}]1337;SetUserVar=chord_session=\u{7}"
+    assert bytes_of(.Session { id: "" }, true) == "\u{1b}Ptmux;\u{1b}\u{1b}]1337;SetUserVar=chord_session=\u{7}\u{1b}\\"
+    let record = chord.telling.Record { state: .Blocked { by: .Permission }, title: "t", message: "m" }
+    assert bytes_of(.Record { record }, true) == "\u{1b}]7501;state=blocked:kind=permission:app=chord:title=dA==:msg=bQ==\u{1b}\\"
+}
+
+test "live: when the editor is over the terminal is told anew where the session stands" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = lent_stage(root)?
+        s.window.app.tell_of("x", .Bell)
+        let cues = cellkit.Cues {}
+        s.tells(mut cues)
+        assert cues.raw == "${bytes_of(.Session { id: "" })}\u{1b}]7501;state=idle:app=chord\u{1b}\\"
+        s.window.app.lent(true)
+        let away = cellkit.Cues {}
+        s.returns(false, mut away)
+        assert away.raw == "" && !away.back
+        s.returns(true, mut away)
+        assert away.raw == "\u{1b}]7501;state=idle:app=chord\u{1b}\\" && away.back
+        s.edited(chord.session.Now { ms: 2, wall: 2 })
+    }
+}
+
+test "live: what comes with the word that chord leaves, or overtakes it, is not told; the session has it" {
+    let at = chord.session.Now { ms: 1, wall: 1 }
+    let ask = r#"{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Write notes.txt"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}"#
+    let over = r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#
+    let failed: chord.host.FromIo = .Failed
+    // The line; the word behind it, if any; whether the thread has it that chord leaves.
+    let cases: Vec<(Vec<chord.host.FromIo>, bool, bool)> = [
+        ([.Lines { proc: 1, lines: [ask.clone()] }, .Leaving], false, false),
+        ([.Lines { proc: 1, lines: [over] }, .Leaving], false, false),
+        ([.Lines { proc: 1, lines: [ask.clone()] }, failed], false, false),
+        ([.Flushed { session: 1 }], true, false),
+        ([.Flushed { session: 1 }], false, true),
+        // Read before the word, it is told.
+        ([.Lines { proc: 1, lines: [ask.clone()] }], true, true),
+    ]
+    for (batch, leaves, is_told) in cases {
+        let app = chord.app.App.new(chord.host.Environment {})
+        let _ = app.open(chord.session.Spec { agent: "x", command: .Argv { argv: ["x"] }, cwd: "/" }, at)
+        let link = chord.host.Link.open()
+        let s = Stage { window: chord.ui.Window.new(move app, .None, false, "", at) }
+        s.window.app.tell_of("x", .Bell)
+        let _ = s.take([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }], at)
+        assert s.window.app.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, at)
+        let before = cellkit.Cues {}
+        s.window.app.report()
+        s.tells(mut before)
+        link.is_leaving.store(leaves, .Release)
+        let is_ask = batch.any({ told => told is .Lines { lines, .. } && lines[0] == ask })
+        s.hushes(batch, link)
+        let is_over = s.take(batch, at)
+        s.window.app.report()
+        let cues = cellkit.Cues {}
+        s.tells(mut cues)
+        assert is_over == batch.any({ told => told is .Leaving | .Failed })
+        assert (cues.raw != "") == is_told
+        // By then chord leaves, and nobody is asked any more.
+        if is_ask { assert s.window.app.sessions[0].waits.len() == (if is_over { 0 } else { 1 }) }
+        chord.host.Link.close(move link)
+    }
+}
+
+test "live: a fork that parted has its time of day before anything is drawn" {
+    provide { std.sys.Host, std.os.Libc } {
+        let app = chord.app.with_main()
+        let key = app.fork_beside(chord.app.MAIN, "twig", "1", chord.app.AT)?
+        let _ = app.says(2, [chord.app.FORKING, chord.app.created("f1")])
+        app.records = []
+        app.finds = []
+        let link = chord.host.Link.open()
+        send(link, mut app)
+        assert app.undated.is_empty() && app.sessions[app.place(key)].transcript.entries[0].body is .Forked { clock, .. } && clock == chord.host.clock_at(.Whole { n: chord.app.AT.wall.to_i64() })
+        chord.host.Link.close(move link)
+    }
+}
+
+test "live: chord goes on once its server listens, and says why it does not where it cannot" {
+    provide { std.sys.Host } {
+        let cases: Vec<(Vec<chord.host.FromIo>, bool, chord.host.Why)> = [([.NotServing { why: "too many open files" }], true, .Quit), ([.Leaving], false, .Quit)]
+        for (batch, has_failed, why) in cases {
+            let link = chord.host.Link.open()
+            let _ = link.news.try_send(batch.clone())
+            let end = admitting(link)
+            assert end is .Err(e) && e.has_failed == has_failed && e.why == why && !e.is_said
+            chord.host.Link.close(move link)
+        }
+        let link = chord.host.Link.open()
+        let _ = link.news.try_send([.Up])
+        let _ = link.news.try_send([.Serving { port: 4321 }])
+        let callers = admitting(link)
+        assert callers is .Ok(c) && c.port == 4321
+        chord.host.Link.close(move link)
+    }
+}
+
+/// What is said on stderr goes to a file.
+priv layer SaidIn(path: str): std.sys.Stdio needs { std.sys.Fs } {
+    fn read_in(mut _into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(_bytes: [u8]) fails { std.sys.IoError } {}
+    fn write_err_bytes(_bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) { let _ = try std.sys.write_text(path, s) }
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+priv fn answers_the_bell(link: chord.host.Link) {
+    if (move link.bell.recv_timeout(5_000_000_000)).is_ok() { let _ = link.news.try_send([.NotServing { why: "too many open files" }]) }
+}
+
+test "live: after a pick on the start page chord goes no further either where its server cannot listen" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-live-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/config/chord")?
+        std.sys.write_text("$root/config/chord/settings.json", "{\"agents\":{\"mine\":{\"command\":\"/nowhere/stand-in\"}}}")?
+        let end: Option<Ended> = .None
+        let is_started = true
+        provide { std.tasks.PoolTasks, chord.host.TtySys, chord.host.Tty.Live, SaidIn("$root/said"), std.os.FdAtSys, std.sys.FsSys, std.sys.ProcSys, chord.host.Paths, chord.host.Disk.Live, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, chord.limits.Silent } {
+            let caller = chord.cli.Caller { args: [], cwd: root.clone(), home: .Some(root.clone()), state: .Some("$root/state"), xdg: .Some("$root/config"), path: "", columns: .Some(80), stdin_tty: true, stdout_tty: true }
+            let .Some(asking) = chord.cli.run(caller).asks else { return assert false }
+            let at: u64 = 0
+            while asking.choices[at].name != "mine" { at += 1 }
+            let link = chord.host.Link.open()
+            let wake = terminal.WakeChannel.open()
+            let last = chord.app.App.new(chord.host.Environment {})
+            // The server says it once it is asked to listen; what it had said before would be the page's.
+            scope {
+                let server = fork { answers_the_bell(link) }
+                end = .Some(goes_on(link, wake, asking.taken(at), 0, true, move asked(asking, true), chord.host.Termios {}, mut last))
+                let _ = link.bell.try_send(())
+                std.tasks.Task.join_ok(move server)
+            }
+            is_started = (move link.cmds.try_recv()).is_ok() || !last.sessions.is_empty()
+            terminal.WakeChannel.close(move wake)
+            chord.host.Link.close(move link)
+        }
+        // The same as with a name given: nothing is asked of the agents' thread, and the status is that of a failure.
+        assert !is_started && end is .Some(e) && e.why == .Quit && e.has_failed && !e.is_said && e.closed == 0
+        assert std.sys.Fs.read_text("$root/said")? == "chord: its MCP server cannot listen on 127.0.0.1 (too many open files)"
+    }
+}

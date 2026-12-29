@@ -1,0 +1,111 @@
+/// chord's own way in, where the system cannot tell it which processes are its own, as Linux without `/proc`.
+namespace chord
+
+/// It cannot tell, and whatever would be started ends the test.
+priv layer Blind: chord.host.Kernel needs { chord.host.Kernel } {
+    fn tells(_pid: i32) -> bool { false }
+    fn pair() -> chord.host.Ends fails { std.os.Errno } {
+        assert false
+        fail std.os.Errno { code: std.os.ENOSYS }
+    }
+    fn spawn(_file: str, _acts: std.sys.SpawnActions, _attrs: std.sys.SpawnAttrs, _program: chord.host.Program) -> i32 fails { std.os.Errno } {
+        assert false
+        fail std.os.Errno { code: std.os.ENOSYS }
+    }
+    ..
+}
+
+/// A terminal of 100 columns, of which nothing else is asked.
+priv layer Narrow: chord.host.Tty {
+    fn get(_fd: i32, mut _modes: chord.host.Termios) fails { std.os.Errno } { assert false }
+    fn set(_fd: i32, _when: i32, _modes: chord.host.Termios) fails { std.os.Errno } { assert false }
+    fn flush(_fd: i32, _queue: i32) fails { std.os.Errno } { assert false }
+    fn leader(_pid: i32) -> i32 fails { std.os.Errno } {
+        assert false
+        0
+    }
+    fn front(_fd: i32) -> i32 { 0 }
+    fn group() -> i32 { 0 }
+    fn columns(fd: i32) -> Option<u64> { if fd == STDOUT { .Some(100) } else { .None } }
+}
+
+/// The folder chord is in is `home/work`, and nothing outside of `home` is looked at.
+priv layer Within(home: str): std.sys.Fs needs { std.sys.Fs } {
+    fn resolve(path: str) -> str fails { std.sys.IoError } {
+        if path == "." { return "$home/work" }
+        assert path.starts_with(home)
+        std.sys.Fs.resolve(path)?
+    }
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        assert path.starts_with(home)
+        std.sys.Fs.read(path)?
+    }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+        assert path.starts_with(home)
+        std.sys.Fs.read_into(path, mut into)?
+    }
+    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } {
+        assert path.starts_with(home)
+        std.sys.Fs.read_text(path)?
+    }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        assert path.starts_with(home)
+        std.sys.Fs.open(path, how)?
+    }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        assert dir.starts_with(home)
+        std.sys.Fs.list(dir)?
+    }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        assert path.starts_with(home)
+        std.sys.Fs.stat(path)?
+    }
+    fn exists(path: str) -> bool fails { std.sys.IoError } {
+        assert path.starts_with(home)
+        std.sys.Fs.exists(path)?
+    }
+    ..
+}
+
+priv layer NoRegistry: chord.upgrading.Registry { fn read(_running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } { fail chord.upgrade.not_read("none") } }
+priv layer NoManagers: chord.upgrading.Managers {
+    fn inherit(_argv: Vec<str>, _env: chord.host.Environment) fails { chord.upgrading.Ended } { fail chord.upgrading.Ended { how: .NotFound } }
+    fn capture(_argv: Vec<str>, _env: chord.host.Environment) -> std.bytes.Bytes fails { chord.upgrading.Ended } { fail chord.upgrading.Ended { how: .NotFound } }
+}
+
+/// How chord ends with these words, and what it says to stdout and to stderr. No agent has a name here: one is only started by `--agent-command`.
+priv fn ended(args: [str], home: str) -> (u8, str, str) needs { chord.limits.Source, chord.upgrading.Registry, chord.upgrading.Managers, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.sys.ProcSys, std.sys.Process, std.tasks.Tasks, chord.host.Spawn, chord.host.Keep, chord.host.Paths, chord.host.Kernel, chord.host.Strike, chord.host.Ending, std.sys.FsSys, chord.host.Disk, std.sys.Random, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.Malformed } {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        for arg in args { std.sys.Env.Test.push_arg(arg) }
+        for name in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "TMPDIR", "PATH"] { std.sys.Env.Test.set(name, home) }
+        // All its ends are a terminal's, and nothing is typed.
+        std.sys.Stdio.Capture.set_tty(true)
+        let status: u8 = 0
+        provide { chord.host.Kernel = Blind, chord.host.Tty = Narrow, std.sys.Fs = Within(home) } { status = entered(true, false) }
+        (status, std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?)
+    }
+}
+
+test "main: where chord cannot tell its processes nothing that stays is started, and what only says something says it" {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.Unsafe } { provide { Live, NoLimits, NoRegistry, NoManagers } {
+        let dir = std.r#test.TempDir.with_prefix("chord-main-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = std.sys.Fs.resolve(given)?
+        std.sys.Fs.make_dir_all("$home/work/.chord")?
+        let words = std.text.join(Vec.filled<str>(12, "a-long-word"), " ")
+        // A setting of the project, which `agents` tells: it is that of the test.
+        std.sys.write_text("$home/work/.chord/settings.json", "{\"agents\":{\"of-the-test\":{\"command\":\"/nowhere/x $words\"}}}")?
+        let agent = ["claude", "--agent-command", "/nowhere/agent --acp"]
+        let stays: Vec<Vec<str>> = [[], agent.to_vec(), [agent[0].clone(), agent[1].clone(), agent[2].clone(), "-p", "hi"], ["acp"]]
+        for args in stays { assert ended(args, home)? == (1, "", "chord: /proc cannot be read, and without it chord cannot tell which processes are its own\n") }
+        for (word, says) in [("--help", "Usage"), ("--version", VERSION), ("agents", "of-the-test")] {
+            let (status, out, err) = ended([word.clone()], home)?
+            assert status == 0 && out.contains(says) && err == ""
+            // As wide as the terminal of the test.
+            let its = out.lines().filter({ line => line.contains("a-long-word") })
+            if word == "agents" { assert its.len() > 1 && its.all({ line => line.len() <= 100 }) }
+        }
+        assert std.sys.Fs.list(home)?.len() == 1 && std.sys.Fs.list("$home/work")?.len() == 1 && std.sys.Fs.list("$home/work/.chord")?.len() == 1
+    } }
+}

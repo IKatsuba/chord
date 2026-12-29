@@ -1,0 +1,108 @@
+namespace chord.cases
+
+/// What each conversation writes, asks and hears, with the answers `chord.session` gives where nobody
+/// has to be asked.
+fn wire(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let steps = chord.json.read(line)?
+        let root = steps.root()
+        let peer = chord.acp.Peer.new()
+        let asked: Vec<Put> = []
+        let at: u64 = 0
+        let calls: u64 = 0
+        let it = root.elems()
+        while it.next(root) is .Some(step) {
+            out.push(" step $at\n")
+            at += 1
+            if step.get("in") is .Some(said) { hear(mut out, mut peer, mut asked, chord.json.plain(said.as_str() ?? "")) }
+            if step.get("call") is .Some(method) {
+                let (_, asks) = peer.call(method.as_str() ?? "", "{\"n\":$calls}")
+                calls += 1
+                writes(mut out, .Some(move asks))
+            }
+            if step.get("answer") is .Some(answer) {
+                let which = if answer.at(0) is .Some(i) { i.as_u64() ?? 0 } else { 0 }
+                let option: Option<str> = if answer.at(1) is .Some(o) { o.as_str() } else { .None }
+                if which < asked.len() {
+                    // The session looks at what was offered; the wire takes what it is given.
+                    let is_offered = if option is .Some(id) { asked[which].offered.contains(id) } else { false }
+                    let result = if is_offered { "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":${chord.json.encoded(option ?? "")}}}" } else { "{\"outcome\":{\"outcome\":\"cancelled\"}}" }
+                    writes(mut out, peer.answer(asked[which].ask, result))
+                }
+            }
+        }
+    }
+    chord.json.plain(out)
+}
+
+/// A permission put to the person, and the options it offers.
+priv struct Put { ask: u64, offered: Vec<str> }
+
+priv fn hear(mut out: str, mut peer: chord.acp.Peer, mut asked: Vec<Put>, line: str) {
+    let .Some(message) = chord.acp.message(line) else { return writes(mut out, .Some(chord.acp.UNREADABLE)) }
+    let root = message.root()
+    match peer.hear(line, root) {
+        .Nothing => {},
+        .Broken { reply } => writes(mut out, .Some(reply.clone())),
+        .Withdrawn { ask } => writes(mut out, peer.answer(ask, "{\"outcome\":{\"outcome\":\"cancelled\"}}")),
+        .Told { method } => {
+            if method == "session/update" && is_update(root) { out.push("  update ${shown_json(root.get("params"))}\n") }
+        },
+        .Answered { call, fault } => {
+            match fault {
+                .None => out.push("  call $call gives ${shown_json(root.get("result"))}\n"),
+                .Some(f) => out.push("  call $call fails ${f.code} ${chord.json.encoded(f.message)} ${normal(if f.data.is_empty() { "null" } else { f.data.clone() })}\n"),
+            }
+        },
+        .Asked { ask, method } => {
+            match method {
+                "session/request_permission" => {
+                    if chord.acp.wrong_permission(root.get("params")) is .Some(why) { writes(mut out, peer.refuse(ask, chord.acp.Fault.invalid_params(why))) } else {
+                        let ids = offered(root)
+                        peer.hold(ask)
+                        asked.push(Put { ask, offered: move ids })
+                        out.push("  asks\n")
+                    }
+                },
+                "elicitation/create" => writes(mut out, peer.answer(ask, "{\"action\":\"cancel\"}")),
+                "cursor/create_plan" | "x.ai/exit_plan_mode" => writes(mut out, peer.answer(ask, "{\"outcome\":\"cancelled\"}")),
+                _ => writes(mut out, peer.refuse(ask, chord.acp.Fault.unknown_method(method))),
+            }
+        },
+    }
+}
+
+priv fn offered(root: std.json.DocNode) -> Vec<str> {
+    let ids: Vec<str> = []
+    let .Some(params) = root.get("params") else { return ids }
+    let .Some(options) = params.get("options") else { return ids }
+    let it = options.elems()
+    while it.next(options) is .Some(o) { if o.get("optionId") is .Some(id) { ids.push(id.as_str() ?? "") } }
+    ids
+}
+
+/// Whether it has the shape of an update.
+priv fn is_update(root: std.json.DocNode) -> bool {
+    let .Some(params) = root.get("params") else { return false }
+    let .Some(update) = params.get("update") else { return false }
+    let is_named = if params.get("sessionId") is .Some(id) { id.is_str() } else { false }
+    is_named && (if update.get("sessionUpdate") is .Some(kind) { kind.is_str() } else { false })
+}
+
+priv fn writes(mut out: str, line: Option<str>) { if line is .Some(l) { out.push("  writes ${normal(l)}\n") } }
+
+/// A value as JSON.
+priv fn normal(text: str) -> str {
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return "not JSON: $text" }
+    chord.json.shown(doc.root(), std.u64.MAX)
+}
+
+priv fn shown_json(n: Option<std.json.DocNode>) -> str { if n is .Some(v) { chord.json.shown(v, std.u64.MAX) } else { "null" } }
+
+test "messages on the wire" {
+    provide { std.sys.SystemFs } { check_answers("wire", wire(cases_of("wire")?)?)? }
+}

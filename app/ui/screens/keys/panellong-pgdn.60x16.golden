@@ -1,0 +1,34 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────────────────────────
+  ── ↑ 9 lines above · pageup to scroll ────────────────────
+  ↑ ↓ for prompts, agents, background
+  x to close an agent, stop background
+  enter for background, details, a call
+  ctrl + r to search prompts
+  tab enter to take a match
+  esc to cancel a search
+  pgup pgdn or wheel to scroll
+  shift + ↑ ↓ to scroll a line
+  ── ↓ 28 lines below · pagedown to scroll ─────────────────
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-59 - - dim
+1:2-60 - - dim
+2:2-37 - - dim
+3:2-38 - - dim
+4:2-39 - - dim
+5:2-28 - - dim
+6:2-27 - - dim
+7:2-24 - - dim
+8:2-30 - - dim
+9:2-30 - - dim
+10:2-60 - - dim
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

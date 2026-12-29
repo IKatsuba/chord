@@ -1,0 +1,83 @@
+namespace chord.ui
+
+priv fn wheel_request(id: u64) -> str {
+    let lines = ""
+    for i in 0..80 { lines.push("change $i\\n") }
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"call$id\",\"title\":\"Edit\",\"content\":[{\"type\":\"diff\",\"path\":\"a.txt\",\"newText\":\"$lines\"}]},\"options\":$YES_NO}}"
+}
+
+priv fn wheel_room(width: u64, height: u64) -> Hand {
+    let h = hand(width, height)
+    h.reads("go\rkeep")
+    let text = ""
+    for i in 0..64 { text.push("line $i\n\n") }
+    h.replies(text)
+    h.agent([wheel_request(7)])
+    h
+}
+
+priv fn body_start(h: Hand) -> u64 {
+    for y in 0..h.w.rows { if h.w.ask.has_at(2, y, h.w.ask_y) { return y } }
+    h.w.rows
+}
+
+test "wheel: a cancellation and replacement in one agent read retire the old hit area before fit" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = wheel_room(width, height)
+        let y = body_start(h)
+        let old = h.w.ask.wait
+        let above = h.w.transcript.hidden().above
+        assert y < height && above > 0
+        let _ = h.w.hear([.Lines { proc: 1, lines: [
+            r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#,
+            wheel_request(8),
+        ] }], h.now())
+        assert h.w.asked().is_some() && h.w.app.sessions[0].waits[0].id != old
+        assert h.w.ask.wait == old
+        assert h.w.wheel(cellkit.Wheel { x: 2, y, mods: 0, rows: -1 })
+        assert h.w.transcript.hidden().above + 1 == above
+        h.frame()
+        assert h.w.ask.wait != old && h.w.ask.band.top == 0
+        h.reads("\u{1b}[<65;3;${body_start(h) + 1}M")
+        assert h.w.ask.band.top == 1 && h.draft() == "keep"
+        let _ = h.answers()
+        h.pass(700)
+        h.reads("2")
+        assert h.answers() == "8 \"n\""
+    }
+}
+
+test "wheel: opposite modified reports at either edge hit the new rule before the next frame" {
+    for col in [3u64, 78] {
+        let h = wheel_room(80, 24)
+        let row = body_start(h) + 1
+        let above = h.w.transcript.hidden().above
+        assert row <= 24 && above > 2
+        h.reads("\u{1b}[<93;$col;${row}M\u{1b}[<92;$col;${row}M")
+        assert h.w.ask.band.top == 1 && h.w.transcript.hidden().above + 1 == above
+        // Both margins are outside, even on a visible body row.
+        h.reads("\u{1b}[<64;2;${row + 1}M\u{1b}[<64;79;${row + 1}M")
+        assert h.w.ask.band.top == 1 && h.w.transcript.hidden().above + 3 == above
+        assert h.answers() == "" && h.draft() == "keep"
+    }
+}
+
+test "wheel: resizing a scrolled transcript keeps reports beyond the right edge out" {
+    let h = hand(80, 24)
+    h.reads("go\rdraft")
+    let text = ""
+    for i in 0..64 { text.push("界 $i\n\n") }
+    h.replies(text)
+    h.reads("\u{1b}[<64;1;1M")
+    for width in 1..201 {
+        h.a.resize(width.to_u16(), 24)
+        h.frame()
+        let above = h.w.transcript.hidden().above
+        h.reads("\u{1b}[<64;${width + 1};1M\u{1b}[<66;${width};1M\u{1b}[<67;${width};1M")
+        assert h.w.transcript.hidden().above == above && h.draft() == "draft"
+    }
+    h.a.resize(120, 40)
+    h.frame()
+    h.reads("\u{1b}[<65;120;40M")
+    assert h.draft() == "draft"
+}

@@ -1,0 +1,160 @@
+// What is told, and when: over all agents of the window, in the order in which the terminal hears it.
+namespace chord.telling
+
+/// Something for the terminal. A notification is told at any time, the others only while the terminal is chord's.
+@derive(Eq, Show)
+pub enum Tell {
+    Bell
+    /// By OSC 9, or by OSC 777 under chord's name.
+    Note { text: str, is_titled: bool }
+    Record { record: Record }
+    /// The session that `--resume` opens, "" for none.
+    Session { id: str }
+}
+
+/// How a notification goes out. `Off` is none at all.
+@derive(Copy, Eq, Show)
+pub enum Channel { Bell, Osc9, Osc777, Off }
+
+/// The channel by the settings' name for it, none being `auto`. That is a bell in tmux, which drops what it does not know, and the terminal
+/// outside of it cannot be told.
+pub fn channel(name: Option<str>, term_program: str, term: str, is_in_tmux: bool) -> Channel {
+    match name ?? "auto" {
+        "bell" => return .Bell,
+        "osc9" => return .Osc9,
+        "osc777" => return .Osc777,
+        "off" => return .Off,
+        _ => {},
+    }
+    if is_in_tmux { return .Bell }
+    if term_program is "iTerm.app" | "WezTerm" | "ghostty" || term is "xterm-kitty" | "xterm-ghostty" { return .Osc9 }
+    if term.starts_with("foot") { .Osc777 } else { .Bell }
+}
+
+pub struct Teller {
+    pub channel: Channel
+    pub roster: chord.roster.Roster = chord.roster.Roster {}
+    /// Main's session: what it is called, by the first prompt sent in it where nobody named it, and its id once it can be opened again.
+    title: Option<str> = .None
+    first: Option<str> = .None
+    id: str = ""
+    /// Whether its record has the first prompt by now, or is there from before.
+    is_kept: bool = false
+    /// The id as the last report had it: the record is waited for from then on.
+    reported: str = ""
+    /// What the terminal has.
+    record: Option<Record> = .None
+    session: Option<str> = .None
+    is_away: bool = false
+    is_over: bool = false
+}
+
+/// Takes in what happened to the agent of this key at `now`. What only changes what the window is called waits for the next `report`.
+pub fn Teller.hear(mut t: Teller, key: u64, moment: Moment, now: u64) -> Vec<Tell> {
+    let out: Vec<Tell> = []
+    let .Some(i) = t.roster.at(key) else { return out }
+    if i == 0 { t.take_name(moment) }
+    if moment is .Sent { .. } { return out }
+    if moment is .Left { has_withdrawn: true } {
+        let _ = t.roster.agents[i].standing.hear(.Withdrawn, now, t.roster.front == key)
+        t.tell_changes(mut out)
+    }
+    if t.roster.agents[i].standing.hear(moment, now, t.roster.front == key) is .Some(cause) { if !t.is_over {
+        match t.channel {
+            .Bell => out.push(.Bell),
+            .Osc9 | .Osc777 => out.push(.Note { text: chord.json.plain(cause.words(chord.roster.notified_name(t.roster.agents, i))), is_titled: t.channel is .Osc777 }),
+            .Off => {},
+        }
+    } }
+    t.tell_changes(mut out)
+    out
+}
+
+priv fn Teller.take_name(mut t: Teller, moment: Moment) {
+    match moment {
+        .Reopened { id, title, first } => {
+            t.title = title.clone()
+            t.id = id.clone()
+            t.first = if first is .Some(text) { .Some(chord.record.prompt_line(text)) } else { .None }
+            t.is_kept = true
+        },
+        .Sent { id, text } => {
+            t.id = id.clone()
+            if t.first.is_none() { t.first = .Some(chord.record.prompt_line(text)) }
+        },
+        .Titled { title } => t.title = title.clone(),
+        .Left { .. } => {
+            t.title = .None
+            t.first = .None
+            t.id = ""
+            t.is_kept = false
+        },
+        _ => {},
+    }
+}
+
+/// What has changed since the terminal was told.
+pub fn Teller.report(mut t: Teller) -> Vec<Tell> {
+    let out: Vec<Tell> = []
+    t.tell_changes(mut out)
+    out
+}
+
+/// A key was pressed: the end of the turn that is shown is seen.
+pub fn Teller.keyed(mut t: Teller) -> Vec<Tell> {
+    if t.roster.at(t.roster.front) is .Some(i) { t.roster.agents[i].standing.seen() }
+    t.report()
+}
+
+/// The first prompt of main's session is in its record.
+pub fn Teller.kept(mut t: Teller) -> Vec<Tell> {
+    let out: Vec<Tell> = []
+    if t.id.is_empty() { return out }
+    t.is_kept = true
+    if t.reported == t.id { t.tell_session(mut out) }
+    out
+}
+
+/// Whether `kept` has yet to be said of this session.
+pub fn Teller.waits_for_record(t: Teller) -> bool { !t.roster.agents.is_empty() && !t.is_kept }
+
+/// The terminal is another's, until `back`.
+pub fn Teller.lend(mut t: Teller) {
+    t.is_away = true
+    t.record = .None
+}
+
+/// The terminal is chord's again, and has no record.
+pub fn Teller.back(mut t: Teller) -> Vec<Tell> {
+    let out: Vec<Tell> = []
+    if !t.is_away || t.is_over { return out }
+    t.is_away = false
+    // What came due meanwhile goes ahead of the record, and what has changed since then behind it.
+    if t.reported.is_empty() || t.is_kept && t.reported == t.id { t.tell_session(mut out) }
+    t.tell_changes(mut out)
+    out
+}
+
+/// chord leaves: nothing more is told.
+pub fn Teller.leave(mut t: Teller) { t.is_over = true }
+
+/// That there is no session goes first, and which one there is last: the Dart app waits a moment for the record, even where that is there.
+priv fn Teller.tell_changes(mut t: Teller, mut out: Vec<Tell>) {
+    if t.roster.agents.is_empty() { return }
+    t.reported = t.id.clone()
+    if t.id.is_empty() { t.tell_session(mut out) }
+    if !t.is_away && !t.is_over {
+        let record = record_of(t.roster.agents, t.title ?? t.first ?? "")
+        if t.record != .Some(record.clone()) {
+            t.record = .Some(record.clone())
+            out.push(.Record { record: move record })
+        }
+    }
+    if !t.id.is_empty() && t.is_kept { t.tell_session(mut out) }
+}
+
+priv fn Teller.tell_session(mut t: Teller, mut out: Vec<Tell>) {
+    if t.is_away || t.is_over || t.session == .Some(t.reported.clone()) { return }
+    t.session = .Some(t.reported.clone())
+    out.push(.Session { id: t.reported.clone() })
+}

@@ -1,0 +1,199 @@
+/// What a list of earlier sessions shows of each record, and which of them is meant: the Dart app's `sessions.dart`, without
+/// the files. Texts are held as in `chord.json`.
+namespace chord.record
+
+/// An earlier session, by its record.
+@derive(Eq, Show)
+pub struct Earlier {
+    /// The record's path.
+    pub path: str
+    pub session: str
+    pub agent: str
+    pub cwd: str
+    /// When it was last used, in milliseconds of the calendar.
+    pub used: f64
+    /// The first prompt on one line, empty without one.
+    pub prompt: str
+    /// The session that started it.
+    pub parent: Option<str> = .None
+    pub name: Option<str> = .None
+    pub title: Option<str> = .None
+    pub is_task: bool = false
+}
+
+/// The id `--resume` takes: the name of the file, without its ending.
+pub fn Earlier.id(e: Earlier) -> str { record_id(e.path) }
+
+pub fn record_id(path: str) -> str {
+    let .Ok(name) = try std.path.file_name(path) else { return path.clone() }
+    if is_record_name(name) { name[..name.len() - ENDING.len()].clone() } else { move name }
+}
+
+const ENDING: str = ".jsonl"
+
+pub fn is_record_name(name: str) -> bool { name.len() > ENDING.len() && name.ends_with(ENDING) }
+
+/// Whether an id may be a file's name: nothing outside the folder of the records is one.
+pub fn may_be_name(id: str) -> bool { !id.is_empty() && !id.contains("/") && !id.contains("\\") && !id.contains("..") && !id.contains("\0") }
+
+/// A record as it is looked through, a line at a time.
+pub struct Summary {
+    has_first: bool = false
+    header: Option<Header> = .None
+    first: Option<str> = .None
+    last_at: Option<f64> = .None
+    /// The last `opened`, its time none where it has no number for one.
+    opened_at: Option<Option<f64>> = .None
+    title: Option<str> = .None
+    /// The team of the last run that was let in: a record may begin with that, without a prompt.
+    team: Option<str> = .None
+}
+
+/// A record's first line. `task` is chord's id for one, `id` that for a long-lived agent, and `team` the team that a lead runs.
+pub struct Header { pub session: str, pub agent: str, pub cwd: str, pub at: f64, pub parent: Option<str>, pub name: Option<str>, pub task: Option<str>, pub id: Option<str>, pub team: Option<str> }
+
+/// What a line that a summary reads begins with. Whoever writes a record puts the type first.
+const PROMPT: str = "{\"type\":\"prompt\""
+const OPENED: str = "{\"type\":\"opened\""
+const RENAMED: str = "{\"type\":\"renamed\""
+const UPDATE: str = "{\"type\":\"update\""
+const SERVED: str = "{\"type\":\"served\""
+
+/// Whether the summary has anything of this line, which it is then given as text. Most lines are told by their first bytes.
+pub fn Summary.wants(s: Summary, line: [u8]) -> bool {
+    if !s.has_first || std.bytes.starts_with(line, PROMPT) || std.bytes.starts_with(line, OPENED) || std.bytes.starts_with(line, RENAMED) { return true }
+    if std.bytes.starts_with(line, UPDATE) { return std.bytes.find(line, 0, line.len(), "\"session_info_update\"") < line.len() }
+    // A run's receipt names a record that has no prompt, and nothing else of the list comes from such a line.
+    s.first.is_none() && std.bytes.starts_with(line, SERVED) && std.bytes.find(line, 0, line.len(), "\"run_team\"") < line.len()
+}
+
+/// The next line that it wants.
+pub fn Summary.line(mut s: Summary, text: str) {
+    let is_first = !s.has_first
+    s.has_first = true
+    let .Some(doc) = doc_of(text) else { return }
+    let root = doc.root()
+    if is_first { s.header = header_in(root) }
+    if text.starts_with(OPENED) {
+        s.opened_at = .Some(if set(root, "at") is .Some(at) { if chord.json.number_of(at) is .Some(n) { .Some(n.value()) } else { .Some(std.f64.NAN) } } else { .None })
+        return
+    }
+    if text.starts_with(SERVED) {
+        if team_in(root) is .Some(team) { s.team = .Some(move team) }
+        return
+    }
+    if !(text.starts_with(PROMPT) || text.starts_with(RENAMED) || text.starts_with(UPDATE)) { return }
+    let .Some(entry) = entry_of(root) else { return }
+    match entry {
+        .Prompt { text: prompt, at, .. } => {
+            if s.first.is_none() { s.first = .Some(prompt.clone()) }
+            s.last_at = .Some(at.value())
+        },
+        .Renamed { title, .. } => s.retitle(title),
+        .Update { update, whose: .Ours, .. } => if text_in(update, "sessionUpdate") == "session_info_update" {
+            if update.get("title") is .Some(title) { if title.is_null() { s.title = .None } else { s.retitle(title.as_str() ?? "") } }
+        },
+        _ => {},
+    }
+}
+
+/// A blank one is as good as none.
+priv fn Summary.retitle(mut s: Summary, title: str) { if !chord.json.trimmed(title).is_empty() { s.title = .Some(title_line(title)) } }
+
+/// The team of a run that chord's own tool began, as its receipt has it.
+priv fn team_in(root: std.json.DocNode) -> Option<str> {
+    let call = call_of(root)?
+    if text(call, "tool")? != "run_team" { return .None }
+    let its = chord.selection.recorded(text(call, "asked")?, object(call, "answer")?)?
+    .Some(its.name.clone())
+}
+
+priv fn header_in(root: std.json.DocNode) -> Option<Header> {
+    let .Session { id, agent, cwd, at, parent, name, task, .. } = entry_of(root)? else { return .None }
+    .Some(Header { session: id.clone(), agent: agent.clone(), cwd: cwd.clone(), at: at.value(), parent: parent.clone(), name: name.clone(), task: task.clone(), id: text(root, "id"), team: text(root, "team") })
+}
+
+/// What a record's first line says; none where it is no record's.
+pub fn header_of(line: str) -> Option<Header> {
+    let doc = doc_of(line)?
+    header_in(doc.root())
+}
+
+priv fn doc_of(line: str) -> Option<std.json.Doc> { if chord.json.fault(line).is_none() { try chord.json.read(line) } else { .None } }
+
+/// When a line's prompt was sent; none where it is no prompt.
+pub fn prompt_time(line: str) -> Option<f64> {
+    if !line.starts_with(PROMPT) { return .None }
+    let doc = doc_of(line)?
+    let .Prompt { at, .. } = entry_of(doc.root())? else { return .None }
+    .Some(at.value())
+}
+
+/// What the list has of the record at `path`: nothing where no work was done in it, unless it `is_named` by the person.
+pub fn Summary.done(move s: Summary, path: str, is_named: bool = false) -> Option<Earlier> {
+    let head = s.header?
+    if !is_named && s.first.is_none() && s.team.is_none() { return .None }
+    let used = s.last_at ?? (s.opened_at ?? .None) ?? head.at
+    if used.is_nan() { return .None }
+    let prompt = if s.first is .Some(first) { prompt_line(first) } else if s.team is .Some(team) { "Team attempt: $team" } else { "" }
+    .Some(Earlier { path: path.clone(), session: head.session.clone(), agent: head.agent.clone(), cwd: head.cwd.clone(), used, prompt: move prompt, parent: head.parent.clone(), name: head.name.clone(), title: if head.task.is_some() { .None } else { s.title.clone() }, is_task: head.task.is_some() })
+}
+
+/// The one used last first, and of two at one time the one whose file's name comes first; `all` are in the order of their names.
+pub fn newest(move all: Vec<Earlier>) -> Vec<Earlier> {
+    all.sort_by({ a, b => if a.used > b.used { .Less } else if a.used < b.used { .Greater } else { chord.commands.by_units(a.path, b.path) } })
+    all
+}
+
+/// The agent's sessions, each once, the one used last first.
+pub fn earlier_of(all: Vec<Earlier>, agent: str, except: Option<str>) -> Vec<Earlier> {
+    let seen: Set<str> = Set.new()
+    let out: Vec<Earlier> = []
+    for e in newest(all.filter { e => e.agent == agent && !(except is .Some(open) && open == e.session) }) { if seen.insert(e.session.clone()) { out.push(e.clone()) } }
+    out
+}
+
+/// What the list calls it.
+pub fn Earlier.label(e: Earlier) -> str {
+    let words: str = e.title.clone() ?? e.prompt.clone()
+    if e.name is .Some(name) { "$name · $words" } else { move words }
+}
+
+/// When that was, as Dart's `toIso8601String` has it; none for a time beyond its calendar.
+pub fn Earlier.used_at(e: Earlier) -> Option<str> {
+    if !(e.used.abs() < 8640000000000001.0) { return .None }
+    let ms = e.used.trunc().to_i64()
+    let days = ms / DAY_MS
+    let rest = ms % DAY_MS
+    if rest < 0 {
+        rest += DAY_MS
+        days -= 1
+    }
+    let day = std.time.civil_from_days(days)
+    let year = day.year.to_i64()
+    let size = if year < 0 { -year } else { year }
+    let years = if size > 9999 { "${if year < 0 { "-" } else { "+" }}${padded(size, 6)}" } else { "${if year < 0 { "-" } else { "" }}${padded(size, 4)}" }
+    let time = "${padded(rest / 3600000, 2)}:${padded(rest / 60000 % 60, 2)}:${padded(rest / 1000 % 60, 2)}.${padded(rest % 1000, 3)}Z"
+    .Some("$years-${padded(day.month.to_i64(), 2)}-${padded(day.day.to_i64(), 2)}T$time")
+}
+
+const DAY_MS: i64 = 86400000
+
+priv fn padded(n: i64, width: u64) -> str {
+    let out = "$n"
+    while out.len() < width { out = "0$out" }
+    out
+}
+
+/// How long ago that was, in words.
+pub fn ago(used: f64, now: u64) -> str {
+    let seconds = ((now.to_f64() - used.trunc()) / 1000.0).floor()
+    let units: Vec<(str, f64, str)> = [("year", 31536000.0, "last year"), ("month", 2592000.0, "last month"), ("week", 604800.0, "last week"), ("day", 86400.0, "yesterday"), ("hour", 3600.0, ""), ("minute", 60.0, "")]
+    for (unit, size, special) in units {
+        if seconds < size { continue }
+        let count = (seconds / size).floor().to_u64()
+        if count == 1 { return if special.is_empty() { "1 $unit ago" } else { special.clone() } }
+        return "$count ${unit}s ago"
+    }
+    "just now"
+}

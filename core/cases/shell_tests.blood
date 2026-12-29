@@ -1,0 +1,45 @@
+namespace chord.cases
+
+/// What each case's commands leave in the transcript, how they read, and what the agent is told of them.
+fn shell(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        let t = chord.transcript.Transcript.new()
+        if root.get("actions") is .Some(all) {
+            let it = all.elems()
+            while it.next(all) is .Some(each) { run_on(mut t, each) }
+        }
+        for e in t.entries {
+            out.push("  entry ${shown_entry(e)}\n")
+            if e.body is .Shell { run } {
+                out.push("  stdout ${chord.json.encoded(chord.shell.clean(run.out))}\n")
+                out.push("  stderr ${chord.json.encoded(chord.shell.clean(run.err))}\n")
+                out.push("  ending ${if chord.shell.ending(run) is .Some(note) { chord.json.encoded(note) } else { "null" }}\n")
+            }
+        }
+        out.push("  sent ${chord.json.encoded(chord.shell.with_context(chord.shell.context(t, texts_in(root, "held")), word(root, "prompt")))}\n")
+        out.push("  script ${chord.json.encoded(chord.shell.without_prompts(word(root, "script")))}\n")
+    }
+    out
+}
+
+priv fn run_on(mut t: chord.transcript.Transcript, action: std.json.DocNode) {
+    let turn = word(action, "turn")
+    match word(action, "do") {
+        "start" => t.shell_started(turn, word(action, "command")),
+        "said" => t.shell_said(turn, yes(action, "err"), word(action, "text")),
+        _ => {
+            let code: Option<i32> = if action.get("code") is .Some(c) { if c.as_i64() is .Some(i) { .Some(i.to_i32()) } else { .None } } else { .None }
+            t.shell_ended(turn, code, yes(action, "stopped"), if action.get("error") is .Some(why) { why.as_str() } else { .None })
+        },
+    }
+}
+
+test "commands of the person" {
+    provide { std.sys.SystemFs } { check_answers("shell", shell(cases_of("shell")?)?)? }
+}

@@ -1,0 +1,252 @@
+// What the client hears of the agents of its sessions, and that no word of one is told as another's.
+namespace chord.app
+
+/// Where the agent beside main of the `n`th session runs, the `k`th there.
+priv fn beside_proc(n: u64, k: u64 = 1) -> u64 { n + k * SESSIONS_MAX }
+
+/// What the client is told: whose each update is, its kind, and what is particular in it.
+priv fn Rig.tales(mut r: Rig) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in r.heard().trim().split("\n") {
+        if line.is_empty() { continue }
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => { out.push("?"); continue } }
+        let Option.Some(method) = doc.root().get("method") else { out.push("answer"); continue }
+        let Option.Some(params) = doc.root().get("params") else { continue }
+        let whose = word(params, "sessionId")
+        if method.as_str() != .Some("session/update") {
+            out.push("$whose ${method.as_str() ?? ""} ${word(params, "state")}")
+            continue
+        }
+        let Option.Some(update) = params.get("update") else { continue }
+        let kind = word(update, "sessionUpdate")
+        let more = if kind == "subagent_update" { "${word(update, "sessionId")} ${if update.get("state") is .Some(state) { chord.json.written(state) } else { "" }}${if update.get("capabilities").is_some() { " can" } else { "" }} ${if update.get("_meta") is .Some(meta) { chord.json.written(meta) } else { "" }}" } else if update.get("content") is .Some(content) { "${word(content, "text")}${if update.get("_meta") is .Some(meta) { " ${chord.json.written(meta)}" } else { "" }}" } else { "" }
+        out.push("$whose $kind $more".trim().clone())
+    }
+    out
+}
+
+/// A rig with a session `a` whose main has opened `ann`: her id for the client. Her agent is not up.
+priv fn with_ann() -> (Rig, str) {
+    let r = crew()
+    let launch = r.crew_opens(1, "a")
+    let _ = r.heard()
+    let _ = r.crew_calls(1, launch, opens_agent("codex", "ann"))
+    let id = "a/${r.s.entries[0].app.id_at(1)}"
+    (move r, id)
+}
+
+priv fn Rig.words_of(mut r: Rig, proc: u64, session: str, text: str) { r.s.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}}"] }], NOW) }
+
+priv fn stands(id: str, state: str, more: str = "", runtime: str = "codex") -> str { "a subagent_update $id {\"state\":\"$state\"} can {\"chord/agent\":{\"runtime\":\"$runtime\"$more}}" }
+
+priv const MAIN_SAYS: str = " {\"chord/from\":{\"name\":\"main\",\"reachable\":true}}"
+
+/// The number of the last request of this kind that an agent was sent.
+priv fn Rig.asked_last(r: Rig, proc: u64, method: str) -> u64 {
+    let out: u64 = 0
+    for each in r.agents { if each.starts_with("$proc {") && each.contains("\"method\":\"$method\"") {
+        let doc = chord.json.read(each[each.find("{") catch { NotFound { .. } => continue }..]) catch { std.json.Bad { .. } => continue }
+        if doc.root().get("id") is .Some(id) { out = id.as_u64() ?? 0 }
+    } }
+    out
+}
+
+test "routes: an agent beside main is told of at once, its early words are held, and then its prompt and its state come in order" {
+    let (r, id) = with_ann()
+    assert r.tales() == [stands(id, "idle")]
+    r.s.take([.Lines { proc: beside_proc(1), lines: [OVER_HTTP] }], NOW)
+    r.words_of(beside_proc(1), "x", "early")
+    assert r.tales().is_empty()
+    r.s.take([.Lines { proc: beside_proc(1), lines: ["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"x\"}}"] }], NOW)
+    let said = r.tales()
+    assert said == ["$id agent_message_chunk early", "$id user_message_chunk Look$MAIN_SAYS", stands(id, "running")]
+    r.words_of(beside_proc(1), "x", "hello")
+    let ask = r.asked_last(beside_proc(1), "session/prompt")
+    r.s.take([.Lines { proc: beside_proc(1), lines: ["{\"jsonrpc\":\"2.0\",\"id\":$ask,\"result\":{\"stopReason\":\"end_turn\"}}"] }], NOW)
+    let last = r.tales()
+    assert last == ["$id agent_message_chunk hello", "a subagent_update $id {\"state\":\"idle\",\"stopReason\":\"end_turn\"} can {\"chord/agent\":{\"runtime\":\"codex\"}}"]
+}
+
+test "routes: two sessions whose agents all call their sessions alike are told apart" {
+    let r = crew()
+    let (a, b) = (r.crew_opens(1, "s"), r.crew_opens(2, "s"))
+    let _ = r.crew_calls(1, a, opens_agent("codex", "ann"))
+    let _ = r.crew_calls(2, b, opens_agent("codex", "ann"))
+    let ids = ["s/${r.s.entries[0].app.id_at(1)}", "s~2/${r.s.entries[1].app.id_at(1)}"]
+    for n in 1..=2u64 { r.crew_up(beside_proc(n), "s") }
+    let _ = r.tales()
+    for n in 1..=2u64 {
+        r.words_of(beside_proc(n), "s", "of $n")
+        assert r.tales() == ["${ids[n - 1]} agent_message_chunk of $n"]
+        r.words_of(n, "s", "main $n")
+        assert r.tales() == ["${if n == 1 { "s" } else { "s~2" }} agent_message_chunk main $n"]
+    }
+    // The first is closed: nothing of the other's is told of, and of the closed one nothing more.
+    let _ = r.calls(9, "session/close", "{\"sessionId\":\"s\"}")
+    r.words_of(beside_proc(1), "s", "late")
+    assert r.tales().is_empty()
+    r.words_of(beside_proc(2), "s", "still")
+    assert r.tales() == ["${ids[1]} agent_message_chunk still"]
+}
+
+test "routes: one that is closed gets a last word without abilities, one that exits or fails says so, and one that is cleared begins anew" {
+    let (r, id) = with_ann()
+    r.crew_up(beside_proc(1), "x")
+    let _ = r.tales()
+    r.s.entries[0].app.clear(2, NOW)
+    r.s.due(NOW)
+    assert r.tales() == [stands(id, "idle")]
+    r.words_of(beside_proc(1), "x", "of before")
+    let _ = r.s.take([.Gone { proc: beside_proc(1), exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+    assert r.tales().is_empty()
+    r.crew_up(beside_proc(1, 2), "y")
+    r.words_of(beside_proc(1, 2), "y", "anew")
+    assert r.tales() == ["$id agent_message_chunk anew"]
+    let launch = r.s.entries[0].app.launches[0]
+    let _ = r.crew_calls(3, launch, .CloseAgent { to: "ann" })
+    assert r.tales() == ["a subagent_update $id {\"state\":\"idle\"} {\"chord/agent\":{\"runtime\":\"codex\",\"closed\":true}}"]
+    r.words_of(beside_proc(1, 2), "y", "late")
+    assert r.tales().is_empty()
+
+    let (gone, its) = with_ann()
+    gone.crew_up(beside_proc(1), "x")
+    let _ = gone.tales()
+    let _ = gone.s.take([.Gone { proc: beside_proc(1), exit: .Code { code: 1 }, words: chord.host.Words {} }], NOW)
+    assert gone.tales().contains(stands(its, "unknown", ",\"gone\":\"exited\""))
+
+    let (bad, whose) = with_ann()
+    let _ = bad.tales()
+    bad.s.take([.Lines { proc: beside_proc(1), lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":\"no room\"}}"] }], NOW)
+    // It is told once its process is gone, with what that said.
+    let _ = bad.s.take([.Gone { proc: beside_proc(1), exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+    let said = bad.tales()
+    assert said.contains(stands(whose, "idle", ",\"failed\":\"it refused session/new: no room\""))
+}
+
+/// The number of the session's agent of this name, and its id for the client.
+priv fn Rig.beside_named(r: Rig, name: str) -> (u64, str) {
+    for i in 0..r.s.entries[0].app.teller.roster.agents.len() { if r.s.entries[0].app.teller.roster.agents[i].name == name { return (r.s.entries[0].app.teller.roster.agents[i].key, "a/${r.s.entries[0].app.id_at(i)}") } }
+    (0, "")
+}
+
+test "routes: a lead and its members are told with their team, and one that the client closes takes its members along, told ahead of it" {
+    let r = crew()
+    let _ = r.crew_opens(1, "a")
+    let _ = r.heard()
+    let team = team_of(["tester", "coder"])
+    let _ = r.s.entries[0].app.asks_run(1, "bugfix", [found("bugfix", team)])
+    r.s.due(NOW)
+    let (lead, its) = r.beside_named("bugfix")
+    let of_team = ",\"team\":\"bugfix\""
+    assert lead != 0 && r.tales() == [stands(its, "idle", of_team)]
+    r.crew_up(beside_proc(1), "s")
+    let _ = r.tales()
+    for each in ["tester", "coder"] {
+        assert r.s.entries[0].app.opens_member(lead, each).contains("\"name\":\"$each\"")
+        r.s.due(NOW)
+        assert r.tales() == [stands(r.beside_named(each).1, "idle", of_team)]
+    }
+    let (tester, coder) = (r.beside_named("tester").1, r.beside_named("coder").1)
+    let said = r.calls(9, "_chord/agents/close", "{\"sessionId\":\"$its\"}")
+    let places = [said.find("\"sessionId\":\"$each\"") ?? 0 for each in [tester, coder, its]]
+    assert places[0] > 0 && places[0] < places[1] && places[1] < places[2]
+    assert said.lines().filter({ l => l.contains("\"closed\":true") }).len() == 3 && said.contains("{\"closed\":[\"bugfix\"]}")
+    assert r.s.entries[0].app.teller.roster.agents.all({ each => each.is_closed || each.child.is_none() })
+}
+
+test "routes: a task is told of as a subagent that chord can stop, its work under its id, and it makes a child run" {
+    let r = crew()
+    let launch = r.crew_opens(1, "a")
+    let _ = r.heard()
+    let _ = r.crew_calls(1, launch, spawns("Fix it", "Fix"))
+    let id = "a/${r.s.entries[0].app.tasks[0].id}"
+    let begun = r.heard()
+    assert begun.contains("{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$id\",\"state\":{\"state\":\"running\"},\"title\":\"Fix\",\"description\":\"Fix it\",\"_meta\":{\"chord/task\":{\"name\":\"Fix\",\"runtime\":\"codex\"}},\"capabilities\":{\"cancel\":{}}}}")
+    r.crew_up(beside_proc(1), "x")
+    // The job is no word to the client: it stands in the update.
+    assert r.tales().is_empty()
+    r.words_of(beside_proc(1), "x", "at it")
+    assert r.tales() == ["$id agent_message_chunk at it"]
+    let ask = r.asked_last(beside_proc(1), "session/prompt")
+    r.s.take([.Lines { proc: beside_proc(1), lines: ["{\"jsonrpc\":\"2.0\",\"id\":$ask,\"result\":{\"stopReason\":\"end_turn\"}}"] }], NOW)
+    let said = r.tales()
+    assert said[0] == "a subagent_update $id {\"state\":\"idle\",\"stopReason\":\"end_turn\"} {\"chord/agent\":{\"state\":\"completed\"}}"
+    assert said[1] == "a user_message_chunk at it {\"chord/from\":{\"name\":\"Fix\",\"runtime\":\"codex\",\"note\":\"report\"}}"
+
+    // One of a child's makes that one run, and is told of under it.
+    let (of_ann, ann) = with_ann()
+    of_ann.crew_up(beside_proc(1), "x")
+    let turn = of_ann.tales().len()
+    assert turn == 3
+    let its = of_ann.asked_last(beside_proc(1), "session/prompt")
+    let child = of_ann.s.entries[0].app.launches[1]
+    let _ = of_ann.crew_calls(4, child, spawns("Look", "Look"))
+    let under = "$ann/${of_ann.s.entries[0].app.tasks[0].id}"
+    assert of_ann.tales() == ["$ann subagent_update $under {\"state\":\"running\"} can {\"chord/task\":{\"name\":\"Look\",\"runtime\":\"codex\"}}"]
+    of_ann.s.take([.Lines { proc: beside_proc(1), lines: ["{\"jsonrpc\":\"2.0\",\"id\":$its,\"result\":{\"stopReason\":\"end_turn\"}}"] }], NOW)
+    assert of_ann.tales().is_empty()
+    of_ann.crew_up(beside_proc(1, 2), "x")
+    let _ = of_ann.s.take([.Gone { proc: beside_proc(1, 2), exit: .Code { code: 1 }, words: chord.host.Words {} }], NOW)
+    let end = of_ann.tales()
+    assert end[0] == "$ann subagent_update $under {\"state\":\"unknown\"} {\"chord/agent\":{\"state\":\"disconnected\"}}"
+}
+
+test "routes: a client that takes no subagents hears nothing of them, and main's own work all the same" {
+    let r = Rig { s: Server.new("fake", chord.host.Environment {}) }
+    let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}")
+    r.s.callers = chord.host.Callers.new(4321, [5; 32])
+    let launch = r.crew_opens(1, "a")
+    let _ = r.heard()
+    let _ = r.crew_calls(1, launch, opens_agent("codex", "ann"))
+    let _ = r.crew_calls(2, launch, spawns("Fix it", "Fix"))
+    for k in 1..=2u64 {
+        r.crew_up(beside_proc(1, k), "x")
+        r.words_of(beside_proc(1, k), "x", "hello")
+    }
+    assert r.tales().is_empty()
+    // The agent of a client that takes no notices is told so.
+    assert r.agents.any({ each => each.starts_with("${beside_proc(1)} ") && each.contains("\"subagents\":{},\"plan\":{},\"session\":{\"compaction\":{}},") })
+}
+
+/// What an agent was sent as answers, by its process.
+priv fn Rig.answers_to(mut r: Rig, proc: u64) -> Vec<str> {
+    let _ = r.heard()
+    let out: Vec<str> = []
+    for each in r.agents { if each.starts_with("$proc {") && each.contains("\"result\":") { out.push(each[each.find("\"id\":") catch { NotFound { .. } => continue }..].clone()) } }
+    out
+}
+
+priv fn Rig.asks_all(mut r: Rig, proc: u64, session: str) {
+    r.s.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Q\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}}"] }], NOW)
+}
+
+priv fn Rig.replies(mut r: Rig, call: u64, option: str) { let _ = r.says("{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"$option\"}}}") }
+
+test "routes: an answer goes to the one agent that asked, though all ask by one id, and a late one to nobody" {
+    let r = crew()
+    let (a, b) = (r.crew_opens(1, "s"), r.crew_opens(2, "s"))
+    let _ = r.crew_calls(1, a, opens_agent("codex", "ann"))
+    let _ = r.crew_calls(2, b, opens_agent("codex", "ann"))
+    for n in 1..=2u64 {
+        r.crew_up(beside_proc(n), "s")
+        r.asks_all(beside_proc(n), "s")
+    }
+    let _ = r.heard()
+    r.agents = []
+    // The second first, with a yes: the first still waits.
+    r.replies(1, "yes")
+    assert r.answers_to(beside_proc(2)) == ["\"id\":7,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"yes\"}}}"]
+    for proc in [1u64, 2, beside_proc(1)] { assert r.answers_to(proc).is_empty() }
+    // The first is cleared, and its next session asks by that id again: the answer to the one before is no answer to this one.
+    r.s.entries[0].app.clear(2, NOW)
+    r.s.due(NOW)
+    r.crew_up(beside_proc(1, 2), "s")
+    let _ = r.crew_calls(3, a, .SendMessage { to: .Some("ann"), text: "on" })
+    r.asks_all(beside_proc(1, 2), "s")
+    let _ = r.heard()
+    r.agents = []
+    r.replies(0, "yes")
+    for proc in [1u64, 2, beside_proc(1), beside_proc(2), beside_proc(1, 2)] { assert r.answers_to(proc).is_empty() }
+    r.replies(2, "yes")
+    assert r.answers_to(beside_proc(1, 2)).len() == 1
+}

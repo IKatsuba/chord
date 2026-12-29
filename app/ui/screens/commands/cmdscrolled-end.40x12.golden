@@ -1,0 +1,22 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › say
+
+ ⏺ Done.
+
+ › /effort low
+   ⎿  Effort set to Low
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands   Opus 5.6 · low
+--- styles
+1:1-2 - - dim
+5:1-2 - - dim
+6:3-23 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

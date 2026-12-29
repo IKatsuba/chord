@@ -1,0 +1,40 @@
+namespace cells.cases
+
+/// What a screen holds after each piece of a case is written to it: a line for each piece.
+fn screen(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let given = read(line)?
+        let root = given.root()
+        let limit = if root.get("limit") is .Some(n) { n.as_u64() ?? std.u64.MAX } else { std.u64.MAX }
+        let s = cells.Screen.new()
+        let .Some(pieces) = root.get("pieces") else { continue }
+        let it = pieces.elems()
+        while it.next(pieces) is .Some(piece) {
+            s.write(piece.as_str() ?? "", limit)
+            out.push(shown(s))
+            if s.is_cut { out.push(CUT) }
+            out.push("\n")
+        }
+    }
+    out
+}
+
+/// Said of a terminal whose first output is gone.
+priv const CUT: str = ",\"truncated\":true"
+
+/// The text, the cursor and an escape that is not over.
+priv fn shown(s: cells.Screen) -> str {
+    let cursor = if s.cursor is .Some(c) { ",\"cursor\":{\"row\":${c.row},\"column\":${c.column}}" } else { "" }
+    let escape = match s.escape {
+        .None => "",
+        .Some(.Started { has_intermediates }) => if has_intermediates { ",\"escape\":{\"kind\":\"escape\",\"intermediates\":true}" } else { ",\"escape\":{\"kind\":\"escape\"}" },
+        .Some(.Csi { params, is_ignored }) => ",\"escape\":{\"kind\":\"csi\",\"params\":${std.json.encode(params)}${if is_ignored { ",\"ignored\":true" } else { "" }}}",
+        .Some(.String) => ",\"escape\":{\"kind\":\"string\"}",
+    }
+    "\"output\":${std.json.encode(s.text())}$cursor$escape"
+}
+
+test "what a screen holds after each piece that is written to it" {
+    provide { std.sys.SystemFs } { check_answers("screen", screen(cases_of("screen")?)?)? }
+}

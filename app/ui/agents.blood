@@ -1,0 +1,392 @@
+/// Subagents: one alone, those that follow each other as one group, what is sent between them and the session's
+/// agent, and one that ended after its turn.
+namespace chord.ui
+
+/// The rows of a task that are shown while it is folded.
+const TASK: u64 = 6
+
+/// Whether a subagent is a task of chord's; none for what is no subagent. Tasks and an agent's own come from different places, so they never make one group.
+fn is_task(body: chord.transcript.Body) -> Option<bool> { if body is .Subagent { agent } { .Some(agent.view().task.is_some()) } else { .None } }
+
+/// Whether an entry is drawn as nothing wherever it stands, so that it parts no group.
+fn is_passed_over(body: chord.transcript.Body) -> bool { if body is .Tool { call } { chord.words.guardian(call) == .Hidden } else { false } }
+
+/// The `base` of a group's `Rev` with one subagent more. Above `MEMBER` it counts them, so no request makes a smaller
+/// group pass for a larger one; below it has the ids of the requests about their calls mixed in, open those of all subagents, for theirs are drawn then too.
+fn with_member(base: u64, waits: Vec<chord.session.Wait>, agent: str, is_open: bool) -> u64 {
+    let asked = base % MEMBER
+    for w in waits { if w.is_shown && (w.from == agent || is_open && !w.from.is_empty()) { asked = (asked * 1_000_003 + w.id) % MEMBER } }
+    (base / MEMBER + 1) * MEMBER + asked
+}
+
+priv const MEMBER: u64 = 0x100_0000_0000
+
+/// The subagents at `members` of the entries. Each row is whole before it is drawn: nothing of a running one tells a time.
+fn agent_rows(t: chord.transcript.Transcript, members: Vec<u64>, waits: Vec<chord.session.Wait>, look: Look, width: u64, name: str, detail: Detail) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.row()
+    // How much could be selected before an entry that is not the Dart app's to select: after it nothing can.
+    let most: Option<u64> = .None
+    if members.len() == 1 {
+        let .Subagent { agent } = t.entries[members[0]].body else { return r }
+        lone(mut r, agent.view(), waits, look, width, name, detail, mut most)
+        if most is .Some(n) { r.parts.truncate(n) }
+        return r
+    }
+    let states: Vec<chord.transcript.AgentState> = []
+    for at in members { if t.entries[at].body is .Subagent { agent } { states.push(agent.view().state) } }
+    let (text, tone) = chord.words.group_header(states)
+    let header = styled(text)
+    if !detail.is_open { header.push(to_expand(detail.key), look.dim) }
+    let head = r.mark()
+    clipped(mut r, header, width, cellkit.Styled.of("⏺ ", tone_style(tone, look)))
+    // One that another joins begins anew.
+    if tone == .Running { if t.entries[members[0]].body is .Subagent { agent } { r.beat(head, "group ${agent.view().id}") } }
+    for i in 0..members.len() { if t.entries[members[i]].body is .Subagent { agent } { branch(mut r, agent.view(), i + 1 == members.len(), waits, look, width, name, detail, mut most) } }
+    if most is .Some(n) { r.parts.truncate(n) }
+    r
+}
+
+priv fn tone_style(tone: chord.words.Tone, look: Look) -> tui.Style {
+    match tone {
+        .Pending => look.dim,
+        .Running => look.accent,
+        .Done => look.success,
+        .Failed => look.error,
+    }
+}
+
+/// The calls of a subagent's that a request on the screen is about.
+priv fn asked_calls(a: chord.transcript.Subagent, waits: Vec<chord.session.Wait>) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in waits { if w.is_shown && w.from == a.id { out.push(w.call.id.clone()) } }
+    out
+}
+
+/// The first line of `text`, clipped at the edge. No selection takes it.
+priv fn clipped(mut r: cellkit.Rows, text: cellkit.Styled, width: u64, lead: cellkit.Styled) { r.label(text.first_line(), width, lead, .{}, .{ wrap: .None }) }
+
+priv fn lone(mut r: cellkit.Rows, a: chord.transcript.Subagent, waits: Vec<chord.session.Wait>, look: Look, width: u64, name: str, detail: Detail, mut most: Option<u64>) {
+    let head = r.mark()
+    r.name(agent_name(a.id))
+    r.text(coloured(chord.words.of_agent(a).text()), width, cellkit.Styled.of("⏺ ", tone_style(chord.words.agent_tone(a.state), look)), cellkit.Styled.of("  "))
+    if chord.words.agent_tone(a.state) == .Running { r.beat(head, "agent ${a.id}") }
+    let first = cellkit.Styled.of("  ⎿  ", look.dim)
+    let next = cellkit.Styled.of("     ")
+    if detail.is_open {
+        opened(mut r, a, waits, look, width, first, next, name, detail, mut most)
+        if chord.words.agent_fold(a, []) is .Ended { text, has_failed } { r.label(cellkit.Styled.of(text, if has_failed { look.error } else { look.dim }), width, first, next) }
+        return noted(mut r, a, look, width, next)
+    }
+    match chord.words.agent_fold(a, asked_calls(a, waits)) {
+        .Work { lines, more } => {
+            for i in 0..lines.len() {
+                let text = line_of(lines[i], look)
+                if i == 0 { clipped(mut r, text, width, first) } else { clipped(mut r, text, width, next) }
+            }
+            if more > 0 { clipped(mut r, cellkit.Styled.of("+$more more tool ${if more == 1 { "use" } else { "uses" }}${to_expand(detail.key)}", look.dim), width, next) }
+        },
+        .Starting => r.label(cellkit.Styled.of("Initializing…", look.dim), width, first, next),
+        .Ended { text, has_failed } => {
+            r.label(cellkit.Styled.of(text, if has_failed { look.error } else { look.dim }), width, first, next)
+            why_failed(mut r, a, look, width, next)
+        },
+    }
+}
+
+/// One of a group: its row or rows, and what stands below them.
+priv fn branch(mut r: cellkit.Rows, a: chord.transcript.Subagent, is_last: bool, waits: Vec<chord.session.Wait>, look: Look, width: u64, name: str, detail: Detail, mut most: Option<u64>) {
+    r.name(agent_name(a.id))
+    let rows = chord.words.group_row(a, width.saturating_sub(5), { s => cellkit.width.cells(s) })
+    for i in 0..rows.len() {
+        // What it did is not selected with its name; it stands after that.
+        let text = cellkit.Styled {}
+        let counts = cellkit.Styled {}
+        for p in rows[i] {
+            let ink: tui.Style = match p.ink {
+                .Bold => .{ bold: true },
+                .Dim => look.dim,
+                .Plain => .{},
+            }
+            if p.is_count { counts.push(chord.json.plain(p.text), ink) } else { text.push(chord.json.plain(p.text), ink) }
+        }
+        let lead = if i == 0 { if is_last { "  └─ " } else { "  ├─ " } } else { if is_last { "     " } else { "  │  " } }
+        if text.text.is_empty() { clipped(mut r, counts, width, cellkit.Styled.of(lead, look.dim)) } else {
+            r.unseen("\n")
+            r.text(text.first_line(), width, cellkit.Styled.of(lead, look.dim), .{}, .{ wrap: .None })
+            r.prefix(counts.first_line())
+        }
+    }
+    let next = if is_last { cellkit.Styled.of("   ") } else {
+        let rail = cellkit.Styled.of("  ")
+        rail.push("│", look.border)
+        rail
+    }
+    let first = next.clone()
+    first.push("  ⎿  ", look.dim)
+    next.push("     ")
+    if detail.is_open {
+        opened(mut r, a, waits, look, width, first, next, name, detail, mut most)
+        if chord.words.ending(a.state) is .Some(end) { r.label(cellkit.Styled.of(end.word, if end.has_failed { look.error } else { look.dim }), width, first, next) }
+        return noted(mut r, a, look, width, next)
+    }
+    match chord.words.agent_below(a, asked_calls(a, waits)) {
+        .Call { line } => clipped(mut r, line_of(line, look), width, first),
+        .Starting => r.label(cellkit.Styled.of("Initializing…", look.dim), width, first, next),
+        .Ended { ending } => r.label(cellkit.Styled.of(ending.word, if ending.has_failed { look.error } else { look.dim }), width, first, next),
+    }
+    why_failed(mut r, a, look, width, next)
+}
+
+/// Its task and its work, which stands in as far as `next` takes. What it started itself stays folded, as in the Dart app, whose hint nothing answers there.
+priv fn opened(mut r: cellkit.Rows, a: chord.transcript.Subagent, waits: Vec<chord.session.Wait>, look: Look, width: u64, first: cellkit.Styled, next: cellkit.Styled, name: str, detail: Detail, mut most: Option<u64>) {
+    if chord.words.task_of(a) is .Some(task) {
+        r.unseen("\n")
+        r.text(coloured(task), width, first, next)
+    }
+    worked(mut r, a, waits, look, width, next, name, detail, mut most)
+}
+
+/// By what the row of a subagent is found that says who it is.
+fn agent_name(id: str) -> str { "agent:$id" }
+
+/// What the details of a subagent say of it: its whole task, where its name does not, and its work as in an open block. Nothing of it is selected, and no
+/// block of code has a button. The marks that beat are not those of its block.
+fn work_log(a: chord.transcript.Subagent, given: Option<str>, waits: Vec<chord.session.Wait>, look: Look, width: u64, name: str, detail: Detail) -> cellkit.Rows {
+    let quiet = look.clone()
+    quiet.markdown.has_copy = false
+    quiet.markdown.has_run = false
+    let r = cellkit.Rows {}
+    if given is .Some(task) { r.text(coloured(task), width, cellkit.Styled.of("› ", look.dim), cellkit.Styled.of("  ")) }
+    let most: Option<u64> = .None
+    worked(mut r, a, waits, quiet, width, .{}, name, detail, mut most)
+    r.bar()
+    for b in mut r.beats { b.of = "log ${b.of}" }
+    r
+}
+
+/// Its work alone.
+priv fn worked(mut r: cellkit.Rows, a: chord.transcript.Subagent, waits: Vec<chord.session.Wait>, look: Look, width: u64, next: cellkit.Styled, name: str, detail: Detail, mut most: Option<u64>) {
+    if chord.words.is_lost(a) { return r.label(cellkit.Styled.of(chord.words.LOST, look.dim), width, next, next) }
+    let room = width.saturating_sub(cellkit.width.cells(next.text))
+    let asked = asked_calls(a, waits)
+    let i: u64 = 0
+    // Subagents on the two sides of the plan are two groups.
+    let plan_at: Option<u64> = if a.work.plan.is_empty() { .None } else { a.plan_at }
+    loop {
+        if plan_at == .Some(i) { r.nest(plan_rows(a.work.plan, look, room), next) }
+        if i >= a.work.entries.len() { return }
+        if is_passed_over(a.work.entries[i].body) {
+            i += 1
+            continue
+        }
+        if a.work.entries[i].body is .Subagent { .. } {
+            let members: Vec<u64> = []
+            let kind = is_task(a.work.entries[i].body)
+            loop {
+                if is_task(a.work.entries[i].body) == kind { members.push(i) } else if !is_passed_over(a.work.entries[i].body) { break }
+                i += 1
+                if i >= a.work.entries.len() || plan_at == .Some(i) { break }
+            }
+            r.nest(agent_rows(a.work, members, waits, look, room, name, Detail { key: detail.key.clone() }), next)
+            continue
+        }
+        if a.work.entries[i].body is .SelfStarted { .. } | .Noted { .. } | .Report { .. } | .Omitted | .AgentEnded { .. } && most.is_none() { most = .Some(r.parts.len()) }
+        r.nest(piece(a, i, asked, look, room, name, detail), next)
+        i += 1
+    }
+}
+
+/// An entry of a subagent's work, drawn open.
+priv fn piece(a: chord.transcript.Subagent, i: u64, asked: Vec<str>, look: Look, width: u64, name: str, detail: Detail) -> cellkit.Rows {
+    if a.work.entries[i].body is .Assistant { said } {
+        let b = cellkit.Body { width }
+        reply_rows(mut b, said.text, look, false)
+        return b.rows
+    }
+    let stage: Stage = if a.work.entries[i].body is .Tool { call } { if asked.contains(call.id) { .Asked } else if a.state == .Running { .Live } else { .Over } } else { .Live }
+    // The Dart app shows whole paths here, and a call of chord's own that it did not serve as one of any server.
+    let r = entry_rows(a.work.entries[i].body, stage, .{}, look, width, name, Detail { server: "", ..detail.clone() })
+    if !is_selectable(a.work.entries[i].body) { r.bar() }
+    // Another subagent may have a call of the same id.
+    for b in mut r.beats { b.of = "${a.id} ${b.of}" }
+    r
+}
+
+priv fn noted(mut r: cellkit.Rows, a: chord.transcript.Subagent, look: Look, width: u64, lead: cellkit.Styled) { if chord.words.end_note(a) is .Some((text, has_failed)) { r.label(coloured(text, if has_failed { look.error } else { look.dim }), width, lead, lead) } }
+
+/// Where no call of the session's stands for a subagent, this alone says what went wrong.
+priv fn why_failed(mut r: cellkit.Rows, a: chord.transcript.Subagent, look: Look, width: u64, lead: cellkit.Styled) {
+    if !a.is_addressed || a.state != .Failed { return }
+    if a.error is .Some(why) { r.label(coloured(why, look.error), width, lead, lead) }
+}
+
+priv fn line_of(line: chord.words.WorkLine, look: Look) -> cellkit.Styled {
+    if line.is_reviewing { return cellkit.Styled.of(line.headline.name, look.dim) }
+    let text = coloured(line.headline.text(), if line.has_failed { look.error } else { .{} })
+    if line.is_waiting { text.push(" · waiting for permission", if line.has_failed { merged_dim(look) } else { look.dim }) }
+    text
+}
+
+/// Dim over the colour of a line that failed.
+priv fn merged_dim(look: Look) -> tui.Style {
+    let s = look.error
+    s.dim = true
+    s
+}
+
+/// Who sent a message, in their colour, on one row: `from @ann · claude`.
+fn sender_words(from: chord.transcript.Sender, tints: Vec<Tint>, look: Look) -> cellkit.Styled {
+    let header = cellkit.Styled.of("from ", look.dim)
+    let style = look.agent(tint_of(tints, from.name))
+    style.bold = true
+    header.push_ansi(chord.json.plain(from.shown()), style)
+    header.push_ansi(chord.json.plain(from.rest()), look.dim)
+    header
+}
+
+/// A message that another agent, a task or chord sent the session's agent.
+fn sent_rows(from: chord.transcript.Sender, text: str, detail: Detail, look: Look, width: u64) -> cellkit.Rows {
+    let b = cellkit.Body { width }
+    b.rows.row()
+    let plain = look.agent(tint_of(detail.tints, from.name))
+    let end: Option<chord.background.MonitorEnd> = if from.monitor is .Some(its) { its.end.clone() } else { .None }
+    let arrow = match end {
+        .Some(.Exited { code: 0 }) => plain,
+        .Some(.Stopped) | .Some(.TimedOut { .. }) => look.dim,
+        .Some(_) => look.error,
+        .None => if from.note == .Some(.Failed) { look.error } else if from.name == "chord" { look.dim } else { plain },
+    }
+    b.rows.label(sender_words(from, detail.tints, look).first_line(), width, cellkit.Styled.of("← ", arrow), .{}, .{ wrap: .None, cut: .Middle })
+    if from.monitor.is_some() {
+        printed_rows(mut b.rows, text, end.is_some(), detail, look, width)
+        return b.rows
+    }
+    quoted(mut b, text, if from.note == .Some(.Failed) { look.error } else { look.dim }, false, look, width, "")
+    b.rows
+}
+
+/// What a monitor printed, as it did, its first rows alone while the transcript is shut; and where it `has_ended` the last line of `text` under it, which
+/// is chord's: whole, and for no selection.
+priv fn printed_rows(mut r: cellkit.Rows, text: str, has_ended: bool, detail: Detail, look: Look, width: u64) {
+    let lines = text.split("\n")
+    let sentence: Option<str> = if has_ended { try lines.pop() } else { .None }
+    let room = std.num.max(width.saturating_sub(HUNG), 1)
+    let lead = cellkit.Styled.of("  ⎿  ", look.dim)
+    let blank = cellkit.Styled.of("     ")
+    let whole: tui.Style = look.dim
+    let clipped: cellkit.Flow = .{ wrap: .None }
+    if !lines.is_empty() {
+        let rows = chord.json.trimmed_end(wrapped(std.text.join(lines, "\n"), room)).split("\n")
+        let hidden: u64 = 0
+        if !detail.is_open && rows.len() > TASK {
+            // No blank row stands before the line that says how many are left out.
+            let shown = chord.json.trimmed_end(std.text.join(rows.slice(0, TASK), "\n")).split("\n")
+            hidden = rows.len() - shown.len()
+            rows = move shown
+        }
+        r.text(cellkit.Styled.of(std.text.join([if each.is_empty() { " " } else { each.clone() } for each in rows], "\n"), whole), width, lead, blank, clipped)
+        folded(mut r, hidden, look, width, detail.key)
+    }
+    if sentence is .Some(said) { r.label(cellkit.Styled.of(wrapped(said, room), whole), width, if lines.is_empty() { lead } else { blank.clone() }, blank, clipped) }
+}
+
+/// Each line of it in rows of their own, as the output of a tool has them.
+priv fn wrapped(text: str, width: u64) -> str {
+    let r = cellkit.Rows {}
+    let above = r.mark()
+    r.text(styled(text), width, .{}, .{}, LINES)
+    r.as_drawn(above, 0)
+    r.copied(width)
+}
+
+/// Whom a call of the session's agent sent a message, their name in their colour: `to @ann · queued`.
+fn told_header(line: chord.words.Headline, look: Look, tints: Vec<Tint>) -> cellkit.Styled {
+    let header = cellkit.Styled.of("to ", look.dim)
+    let style = look.agent(tint_of(tints, line.name))
+    style.bold = true
+    header.push_ansi(chord.json.plain("@${line.name}"), style)
+    header.push_ansi(chord.json.plain(line.note), look.dim)
+    header
+}
+
+/// Its arrow stands where another call has its mark, and does not pulse.
+fn told_mark(line: chord.words.Headline, tone: chord.words.Tone, look: Look, tints: Vec<Tint>) -> tui.Style {
+    match tone {
+        .Pending | .Running => look.dim,
+        .Failed => look.error,
+        .Done => look.agent(tint_of(tints, line.name)),
+    }
+}
+
+/// The message under it, whole, and then why it did not get there.
+fn told_rows(line: chord.words.Headline, tone: chord.words.Tone, text: str, ending: str, look: Look, width: u64, tints: Vec<Tint>) -> cellkit.Rows {
+    let b = cellkit.Body { width }
+    b.rows.row()
+    b.rows.text(told_header(line, look, tints), width, cellkit.Styled.of("→ ", told_mark(line, tone, look, tints)), cellkit.Styled.of("  "))
+    // The person has the code of what comes in to copy and to run; what goes out can only be picked.
+    quoted(mut b, text, look.dim, false, look, width, "", false)
+    if !ending.is_empty() { b.rows.label(coloured(ending, look.error), width, cellkit.Styled.of("     "), cellkit.Styled.of("     ")) }
+    b.rows
+}
+
+/// What was sent to or by an agent, all of it quiet, under who it was. `is_folded`: only its first rows.
+fn message_rows(arrow: str, name: str, text: str, is_folded: bool, look: Look, width: u64, key: str = "") -> cellkit.Rows {
+    let b = cellkit.Body { width }
+    b.rows.row()
+    let header = cellkit.Styled.of(if arrow == "→" { "to " } else { "from " }, look.dim)
+    header.push(chord.json.plain(name), .{ bold: true })
+    clipped(mut b.rows, header, width, cellkit.Styled.of("$arrow "))
+    quoted(mut b, text, look.dim, is_folded, look, width, key)
+    b.rows
+}
+
+/// A message's words under its header, in one style.
+priv fn quoted(mut b: cellkit.Body, text: str, style: tui.Style, is_folded: bool, look: Look, width: u64, key: str, has_buttons: bool = true) {
+    let quiet = look.markdown
+    quiet.text = style
+    quiet.quote_bars = false
+    // One whose rows are folded has no buttons.
+    let can_copy = has_buttons && quiet.has_copy
+    quiet.has_copy = can_copy && !is_folded
+    let above = b.rows.len()
+    let before = b.rows.mark()
+    let first = cellkit.Styled.of("  ⎿  ", look.dim)
+    let said = cells.stripped(chord.json.plain(text))
+    cellkit.markdown(mut b, said, quiet, false, first, cellkit.Styled.of("     "))
+    if is_folded && b.rows.len() <= above + TASK && !b.rows.codes.is_empty() {
+        b.rows.cut(before)
+        quiet.has_copy = can_copy
+        cellkit.markdown(mut b, said, quiet, false, first, cellkit.Styled.of("     "))
+    }
+    if b.rows.len() == above {
+        b.rows.row()
+        b.rows.prefix(first)
+    }
+    if is_folded && b.rows.len() > above + TASK {
+        // Nor can any be picked.
+        b.rows.codes.clear()
+        folded(mut b.rows, b.rows.fold(above + TASK), look, width, key)
+    }
+}
+
+fn ended_rows(e: chord.transcript.AgentEnded, look: Look, width: u64) -> cellkit.Rows {
+    let took: Option<str> = if e.started is .Some(from) { if e.ended is .Some(to) { .Some(chord.words.elapsed(to.saturating_sub(from))) } else { .None } } else { .None }
+    let after = if took is .Some(t) { " after $t" } else { "" }
+    let (mark, style, how) = match e.state {
+        .Completed => ("✓", look.success, if took is .Some(t) { "done in $t" } else { "done" }),
+        .Failed => ("✗", look.error, "failed$after"),
+        .Disconnected => ("✗", look.error, "disconnected$after"),
+        .Cancelled => ("■", look.dim, "stopped${if e.stopped is .Some(by) { match by { .X => " with x", .Esc => " with esc", .Agent { name } => " by $name" } } else if e.is_by_person { " with x" } else { "" }}$after"),
+        .Running | .Ended | .Untracked => ("■", look.dim, "${if e.is_by_person { "stopped with x" } else { "ended" }}$after"),
+    }
+    let text = styled(e.name)
+    text.push(if e.is_task { " · task · " } else { " · agent · " }, look.dim)
+    text.push(how, style)
+    let why = chord.json.trimmed((e.error ?? "").split("\n")[0])
+    if !why.is_empty() { text.push(": ${chord.json.plain(why)}", style) }
+    let r = cellkit.Rows {}
+    r.row()
+    clipped(mut r, text, width, cellkit.Styled.of("$mark ", style))
+    r
+}

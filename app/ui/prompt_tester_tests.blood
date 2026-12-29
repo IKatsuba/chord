@@ -1,0 +1,19 @@
+namespace chord.ui
+
+test "draft: Enter refused during startup preserves the vertical goal in a single read" {
+    for (width, height) in [(120u64, 40u64), (80, 24)] {
+        let h = opening(width, height)
+        h.reads("$ESC[200~12345\nx\nabcde$ESC[201~$UP\r${UP}Z")
+        assert h.draft() == "12345Z\nx\nabcde"
+        assert h.prompts().is_empty() && h.w.history.prompts.is_empty()
+    }
+}
+
+test "draft: continuation in the middle resets undo before a second edit in the same read" {
+    let h = hand(80, 24)
+    h.reads("$ESC[200~漢👩‍💻\\é$ESC[201~$ESC[D\r\u{1a}X\u{1a}")
+    assert h.draft() == "漢👩‍💻\né"
+    assert h.w.draft.caret() == "漢👩‍💻\n".len()
+    h.reads("\u{19}")
+    assert h.draft() == "漢👩‍💻\nXé"
+}

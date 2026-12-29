@@ -1,0 +1,32 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ ⏺ Plan
+   ⎿  ☒ Short
+      ☒ A step that has a red word
+      ☒ Two lines
+      ☒ A step whose t...o its very end
+      ☒ Short
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+1:1-7 - - dim
+2:3-7 - - dim
+2:8-13 - - dim+strike
+3:6-7 - - dim
+3:8-25 - - dim+strike
+3:26-29 a1 - dim+strike
+3:30-34 - - dim+strike
+4:6-7 - - dim
+4:8-17 - - dim+strike
+5:6-7 - - dim
+5:8-39 - - dim+strike
+6:6-7 - - dim
+6:8-13 - - dim+strike
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

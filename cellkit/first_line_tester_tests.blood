@@ -1,0 +1,24 @@
+namespace cellkit
+
+test "first line crosses a split OSC, keeps styles and links, and drops a split CRLF" {
+    let a = tui.Style { bold: true }
+    let b = tui.Style { italic: true }
+    let s = Styled.of("界\u{1B}]8;;title", a, "one")
+    s.push("\nhidden\u{1B}", b)
+    s.push("\\👩‍💻e\u{301}", b, "two")
+    s.push("\r", a)
+    s.push("\nnext", b)
+    let line = s.first_line()
+    assert line.text == "界👩‍💻e\u{301}" && line.spans.len() == 2
+    assert line.spans[0] == Span { end: "界".len(), style: a, link: 1 }
+    assert line.spans[1] == Span { end: line.text.len(), style: b, link: 2 }
+    assert line.links == ["one", "two"] && s.text.ends_with("\r\nnext")
+    assert line.first_line().spans == line.spans
+}
+
+test "a title alone before a line break leaves no text or span" {
+    for text in ["", "\r\nsecond", "\u{1B}]0;line\nmore\u{7}\nrest", "\u{1B}[31m\nnext"] {
+        let line = Styled.of(text, .{ strike: true }).first_line()
+        assert line.text.is_empty() && line.spans.is_empty()
+    }
+}

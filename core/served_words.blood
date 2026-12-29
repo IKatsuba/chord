@@ -1,0 +1,266 @@
+// What a call of chord's own server says, read from what the server made of it and not from how an adapter titles it.
+namespace chord.words
+
+/// How many names a list gives before `+N more`.
+const NAMED: u64 = 4
+/// How many lines a task's prompt has under its call.
+const TASK_LINES: u64 = 6
+
+/// The call of chord's own that an agent's call is: as it was served, or else as the agent told of it, with `server` the name the session gave
+/// chord's own, "" where it has none.
+fn own_call(call: chord.transcript.ToolCall, server: str) -> Option<chord.transcript.Served> {
+    if call.served is .Some(served) { return .Some(served.clone()) }
+    let (named, tool, input) = server_call(call)?
+    if server.is_empty() || named != server || !chord.transcript.is_tool(tool) { return .None }
+    .Some(chord.transcript.Served { tool, input: if input.starts_with("{") { input } else { "{}" } })
+}
+
+/// The same where it was cut off before it reached chord.
+fn cut_call(call: chord.transcript.ToolCall, server: str) -> Option<chord.transcript.Served> { if call.is_cut && call.served.is_none() { own_call(call, server) } else { .None } }
+
+/// The id of the monitor that the call started; none for any other call, or one that started none.
+pub fn monitor_of(call: chord.transcript.ToolCall) -> Option<str> {
+    let served = call.served?
+    if served.tool != "monitor" { return .None }
+    Fields.of(served.answer).raw("id")
+}
+
+/// JSON that is an object, and nothing in it where it is none.
+struct Fields { doc: Option<std.json.Doc> }
+
+fn Fields.of(json: str) -> Fields {
+    if json.is_empty() { return Fields { doc: .None } }
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return Fields { doc: .None } }
+    Fields { doc: .Some(move doc) }
+}
+
+/// Without the blanks around it; none where nothing is left, or it is no text.
+priv fn Fields.text(f: Fields, key: str) -> Option<str> {
+    let .Some(doc) = f.doc else { return .None }
+    text_of(doc.root(), key)
+}
+
+priv fn text_of(n: std.json.DocNode, key: str) -> Option<str> {
+    let said = chord.json.trimmed(n.get(key)?.as_str()?)
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+/// As it stands there; none where it is no text.
+priv fn Fields.raw(f: Fields, key: str) -> Option<str> {
+    let .Some(doc) = f.doc else { return .None }
+    doc.root().get(key)?.as_str()
+}
+
+/// None where it is no whole number.
+priv fn Fields.whole(f: Fields, key: str) -> Option<u64> {
+    let .Some(doc) = f.doc else { return .None }
+    if chord.json.number_of(doc.root().get(key)?)? is .Whole { n } { .Some(std.num.max(n, 0).to_u64()) } else { .None }
+}
+
+/// Under `key`, one row of each.
+fn Fields.rows(f: Fields, key: str, say: |std.json.DocNode| -> str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(doc) = f.doc else { return out }
+    let .Some(all) = doc.root().get(key) else { return out }
+    if !all.is_array() { return out }
+    let it = all.elems()
+    while it.next(all) is .Some(each) { out.push(say(each)) }
+    out
+}
+
+fn own_headline(call: chord.transcript.Served) -> Headline {
+    let input = Fields.of(call.input)
+    let answer = Fields.of(call.answer)
+    // The name chord answered with, whatever the agent called it by.
+    let name = either(answer.text("name"), either(answer.text("to"), either(answer.text("closed"), either(answer.text("ended"), answer.text("cleared")))))
+    // The effort asked for, until it is known which one it started on.
+    let after = noted([input.text("agent"), input.text("model"), if call.answer.is_empty() { input.text("effort") } else { answer.text("effort") }])
+    // A lead or member runs as its file says, which is what chord answered with; the mode is said of a member alone.
+    let opened = noted([answer.text("agent"), answer.text("model"), answer.text("effort"), if call.tool == "open_agent" { answer.text("mode") } else { .None }])
+    if opened.is_empty() { opened = after.clone() }
+    match call.tool {
+        "get_budgets" => Headline { name: "Resources" },
+        "list_agents" => Headline { name: "List agents", arg: input.text("agent") },
+        "list_sessions" => Headline { name: "List sessions" },
+        "list_teams" => Headline { name: "List teams" },
+        "list_monitors" => Headline { name: "List monitors" },
+        "propose_team" => Headline { name: "Team", arg: input.text("name"), note: if call.answer.is_empty() { "" } else if answer.text("proposal") == .Some("change") { " · change" } else { " · proposal" } },
+        "run_team" => Headline { name: "Team", arg: either(name, input.text("team")), note: opened },
+        "settings" => Headline { name: "Settings", arg: setting_named(input), note: setting_note(call) },
+        "monitor" => Headline { name: "Monitor", arg: input.text("description") },
+        "stop_monitor" => Headline { name: "Stop monitor", arg: either(answer.text("description"), input.text("id")) },
+        "spawn_task" => {
+            let first: Option<str> = if input.text("prompt") is .Some(prompt) { .Some(prompt.split("\n")[0].clone()) } else { .None }
+            Headline { name: "Agent", arg: either(input.text("name"), first), note: after }
+        },
+        "open_agent" => if input.text("member") is .Some(member) { Headline { name: "Open", arg: either(name, .Some(member)), note: opened } } else { Headline { name: "Open", arg: either(name, either(input.text("name"), input.text("agent"))), note: after } },
+        "send_message" => Headline { name: name ?? input.text("to") ?? "main", is_sent: true, note: if call.is_queued { " · queued" } else { "" } },
+        "close_agent" => Headline { name: "Close", arg: either(name, either(input.text("to"), input.text("id"))) },
+        _ => Headline { name: "Clear", arg: either(name, input.text("to")) },
+    }
+}
+
+priv fn either(a: Option<str>, b: Option<str>) -> Option<str> { if a.is_some() { a.clone() } else { b.clone() } }
+
+priv fn noted(parts: Vec<Option<str>>) -> str {
+    let out = ""
+    for part in parts { if part is .Some(said) { out.push(" · $said") } }
+    out
+}
+
+priv fn setting_named(input: Fields) -> Option<str> {
+    let path = path_in(input)
+    if path.is_empty() { .None } else { .Some(chord.settings.shown_keys(path)) }
+}
+
+/// What it says after what was asked for, where it did nothing.
+fn cut_line(tool: str) -> str { if tool == "send_message" { "Not delivered: cut off before it reached chord. chord tells the agent at its next turn." } else { "Cut off before it reached chord, so it did nothing. chord tells the agent at its next turn." } }
+
+/// The text of a call that sends a message, as it was sent; none where that is empty, or for any other call.
+pub fn sent_text(call: chord.transcript.ToolCall, server: str) -> Option<str> {
+    let own = own_call(call, server)?
+    if own.tool != "send_message" || call.served.is_none() && !call.is_cut { return .None }
+    let .Some(doc) = Fields.of(own.input).doc else { return .None }
+    let text = doc.root().get("text")?.as_str()?
+    if chord.json.trimmed(text).is_empty() { .None } else { .Some(text) }
+}
+
+/// What such a call says after its text, where it did not get there.
+pub fn sent_ending(call: chord.transcript.ToolCall, server: str) -> str {
+    if cut_call(call, server) is .Some(own) { return cut_line(own.tool) }
+    if tone(call, false) != .Failed { return "" }
+    if call.served is .Some(own) { (own.error ?? "Failed").clone() } else { "Failed" }
+}
+
+/// The lines under it, before any are folded: why it was refused, what was handed over or what the answer comes to. None while a listing has no answer.
+fn own_lines(call: chord.transcript.Served, is_open: bool = false) -> Vec<str> {
+    if call.error is .Some(why) {
+        let lines: Vec<str> = [why.clone()]
+        if call.tool == "run_team" { for each in told_receipt(call, is_open) { lines.push(each.clone()) } }
+        return lines
+    }
+    let input = Fields.of(call.input)
+    let answer = Fields.of(call.answer)
+    let is_listing = call.tool == "get_budgets" || call.tool == "list_agents" || call.tool == "list_sessions" || call.tool == "list_monitors" || call.tool == "list_teams"
+    if is_listing && call.answer.is_empty() { return [] }
+    match call.tool {
+        "get_budgets" => chord.budgets.lines(call.answer),
+        "list_agents" => {
+            if input.text("agent").is_none() { return [counted_names(answer.rows("agents", { row => said_in(row, "name") }), "runtime")] }
+            let told = answer.rows("agents") { row =>
+                let .Some(models) = row.get("models") else { return text_of(row, "note") ?? "No models" }
+                if !models.is_array() { return text_of(row, "note") ?? "No models" }
+                let ids: Vec<str> = []
+                let it = models.elems()
+                while it.next(models) is .Some(model) { ids.push(said_in(model, "id")) }
+                counted_names(ids, "model")
+            }
+            [told.get_cloned(0) ?? "No models"]
+        },
+        "list_teams" => [counted_names(answer.rows("teams", { row => said_in(row, "name") }), "team")],
+        "list_sessions" => {
+            let open = answer.rows("sessions") { row =>
+                let agents: u64 = 0
+                if row.get("agents") is .Some(all) {
+                    let it = all.elems()
+                    while it.next(all) is .Some(_) { agents += 1 }
+                }
+                let is_yours = if row.get("you") is .Some(yes) { yes.as_bool() ?? false } else { false }
+                "${said_in(row, "runtime")}${if is_yours { " (you)" } else { "" }}${if agents == 0 { "" } else { ", ${chord.words.counted(agents, "agent")}" }}"
+            }
+            ["${open.len()} open · ${std.text.join(open, ", ")}"]
+        },
+        "spawn_task" => {
+            let lines = (input.text("prompt") ?? "").split("\n")
+            lines.slice(0, std.num.min(lines.len(), TASK_LINES))
+        },
+        "open_agent" => if input.text("typed") is .Some(typed) { ["opened with $typed"] } else { (input.text("prompt") ?? "").split("\n") },
+        "run_team" => {
+            let lines = (input.text("job") ?? "").split("\n")
+            for each in told_receipt(call, is_open) { lines.push(each.clone()) }
+            lines
+        },
+        "send_message" => if input.text("text") is .Some(text) { text.split("\n") } else { [] },
+        "close_agent" => [if answer.text("ended").is_some() { "Already ended" } else { "Closed" }],
+        "clear_agent" => {
+            let lines = ["Fresh session${if answer.text("id") is .Some(id) { " · id $id" } else { "" }}"]
+            if answer.text("dropped") is .Some(which) { lines.push(which) }
+            lines
+        },
+        "monitor" => {
+            let lines = ["$$ ${input.text("command") ?? ""}"]
+            if answer.whole("timeout_ms") is .Some(ms) { if answer.raw("id") is .Some(id) { lines.push("$id · times out after ${chord.background.stretch(ms)}") } }
+            lines
+        },
+        "stop_monitor" => {
+            let .Some(ran) = answer.whole("ran_ms") else { return [] }
+            let .Some(events) = answer.whole("events") else { return [] }
+            ["Stopped after ${elapsed(ran)} · ${if events == 0 { "no events" } else { counted(events, "event") }}"]
+        },
+        "list_monitors" => {
+            let all = answer.rows("monitors") { row => said_in(row, "description") }
+            [if all.is_empty() { "None running" } else { "${all.len()} running · ${names(all)}" }]
+        },
+        _ => [],
+    }
+}
+
+/// `2 models · opus, sonnet`.
+priv fn counted_names(all: Vec<str>, noun: str) -> str { "${counted(all.len(), noun)} · ${names(all)}" }
+
+/// `a, b`; after four of them how many more there are.
+priv fn names(all: Vec<str>) -> str {
+    let shown = all.slice(0, std.num.min(all.len(), NAMED))
+    if all.len() > NAMED { shown.push("+${all.len() - NAMED} more") }
+    std.text.join(shown, ", ")
+}
+
+priv fn said_in(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(its) { its.as_str() ?? "" } else { "" } }
+
+/// The lines of the receipt that such a call has, whichever run it says it is of; none where it has no sound one.
+priv fn told_receipt(call: chord.transcript.Served, is_open: bool) -> Vec<str> {
+    if !call.answer.contains("\"receipt\"") { return [] }
+    let .Some(doc) = Fields.of(call.answer).doc else { return [] }
+    let .Some(its) = doc.root().get("receipt") else { return [] }
+    if chord.selection.Receipt.of(its) is .Some(receipt) { receipt_lines(receipt, is_open) } else { [] }
+}
+
+/// The job that a run was called with, as it was given; none where that is no text.
+pub fn job_lines(call: chord.transcript.Served) -> Vec<str> { if Fields.of(call.input).raw("job") is .Some(job) { job.split("\n") } else { [] } }
+
+/// What was selected for a run and why, and each role as it was planned and as it came up. `is_open`: with the saved team and what is other than there.
+/// `is_recorded`: how it stood when it was told last, and not how it stands.
+pub fn receipt_lines(r: chord.selection.Receipt, is_open: bool, is_recorded: bool = false) -> Vec<str> {
+    let actual = if is_recorded { "Actual at recording" } else { "Actual" }
+    let out = ["Selection: agent-selected · this run", "Reason: ${r.reason}"]
+    for each in r.warnings { out.push("Warning: $each") }
+    out.push("Billing: unknown · advisory")
+    out.push("Planned for this run:")
+    for each in r.roles {
+        out.push("${each.name}${if each.is_lead { " (lead)" } else { "" }}: ${config_words(each.planned)}")
+        let its = each.actual.clone() ?? chord.selection.Actual {}
+        let state = match each.state { .Planned => "", .Confirmed => "confirmed", .Refused => "refused" }
+        out.push(if state.is_empty() { "$actual: not opened · configuration unconfirmed" } else { "$actual: $state · session runtime ${its.agent ?? "unknown"} · model ${its.model ?? "unknown"} · effort ${its.effort ?? "unknown"} · mode ${its.mode ?? "unknown"}" })
+        if each.note is .Some(note) { out.push("${each.name}: $note") }
+    }
+    if r.decision is .Some(read) { out.push("Read ${read.read_at.replace("T", " ").replace("Z", " UTC")} · advisory") }
+    if !is_open {
+        out.push("ctrl+o for saved definition and changes")
+        return out
+    }
+    out.push("Run: ${r.run} · saved definition: ${r.name} (${if r.is_project { "project" } else { "user" }})")
+    for each in r.roles {
+        out.push("${each.name} saved: ${config_words(each.saved)}")
+        let changed: Vec<str> = []
+        if each.saved.agent != each.planned.agent { changed.push("agent") }
+        if each.saved.model != each.planned.model { changed.push("model") }
+        if each.saved.effort != each.planned.effort { changed.push("effort") }
+        if each.saved.mode != each.planned.mode { changed.push("mode") }
+        out.push("Changes from saved: ${if changed.is_empty() { "none" } else { std.text.join(changed, ", ") }}")
+    }
+    out
+}
+
+priv fn config_words(c: chord.selection.Config) -> str { "${c.agent} · model ${c.model ?? UNSET} · effort ${c.effort ?? UNSET} · mode ${c.mode ?? UNSET}" }
+
+priv const UNSET: str = "agent default (unconfirmed)"

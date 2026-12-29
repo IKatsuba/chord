@@ -1,0 +1,185 @@
+search-back.120x40 none
+search-back.44x18 none
+search-back.80x24 none
+search-enter.120x40 20 37
+search-enter.44x18 20 15
+search-enter.80x24 20 21
+search-last.120x40 none
+search-last.44x18 none
+search-last.80x24 none
+search-miss.120x40 none
+search-miss.44x18 none
+search-miss.80x24 none
+search-older.120x40 none
+search-older.44x18 none
+search-older.80x24 none
+search-open.120x40 none
+search-open.44x18 none
+search-open.80x24 none
+search-p.120x40 none
+search-p.44x18 none
+search-p.80x24 none
+search-parser.120x40 none
+search-parser.44x18 none
+search-parser.80x24 none
+searchask-0.120x40 none
+searchask-0.80x24 none
+searchask-answered.120x40 11 37
+searchask-answered.80x24 11 21
+searchask-asked.120x40 none
+searchask-asked.80x24 none
+searchask-keys.120x40 none
+searchask-keys.80x24 none
+searchasklate-0.80x24 none
+searchasklate-attend.80x24 none
+searchasklate-esc.80x24 11 21
+searchasklate-older.80x24 none
+searchbash-0.80x24 none
+searchbash-enter.80x24 15 21
+searchbash-mark.80x24 none
+searchbashdraft-0.80x24 none
+searchbashdraft-enter.80x24 14 21
+searchbashdraft-esc.80x24 9 21
+searchbashdraft-open.80x24 none
+searchcase-0.80x24 none
+searchcase-older.80x24 none
+searchclear-0.80x24 none
+searchctrlddraft-0.80x24 none
+searchctrlddraft-esc.80x24 11 21
+searchempty-a.80x24 none
+searchempty-back.80x24 none
+searchempty-back2.80x24 none
+searchempty-enter.80x24 4 21
+searchempty-open.80x24 none
+searchemptyenter-enter.80x24 11 21
+searchesc-again.80x24 none
+searchesc-ctrlc.80x24 10 21
+searchesc-esc.80x24 10 21
+searchfailed-0.80x24 none
+searchheld-0.80x24 4 21
+searchheldbash-0.80x24 4 21
+searchhelp-0.80x24 4 21
+searchhelp-closed.80x24 4 21
+searchhelpopen-0.80x24 none
+searchhits-aa.80x24 none
+searchhits-dot.80x24 none
+searchkept-0.80x24 none
+searchkept-enter.80x24 20 21
+searchkept-kept.80x24 4 21
+searchkeys-arrows.80x24 none
+searchkeys-delete.80x24 none
+searchkeys-line.80x24 none
+searchkeys-mark.80x24 none
+searchkeys-palette.80x24 none
+searchkeys-signs.80x24 none
+searchkeysfile-0.80x24 none
+searchkeysfile-accept.80x24 18 21
+searchkeysfile-cancel.80x24 18 21
+searchkeysfile-ctrlr.80x24 11 21
+searchkeysfile-next.80x24 none
+searchkeysfile-old.80x24 none
+searchkeysprompt-0.80x24 none
+searchlight-0.80x24 none
+searchlines-0.120x40 none
+searchlines-0.44x18 none
+searchlines-0.80x24 none
+searchlines-miss.120x40 none
+searchlines-miss.44x18 none
+searchlines-miss.80x24 none
+searchlines-tab.120x40 16 37
+searchlines-tab.44x18 16 15
+searchlines-tab.80x24 16 21
+searchlist-0.80x24 none
+searchlist-esc.80x24 7 21
+searchlist-list.80x24 7 21
+searchlist-open.80x24 none
+searchlong-0.44x18 none
+searchlong-0.80x24 none
+searchlong-enter.44x18 29 15
+searchlong-enter.80x24 33 21
+searchmode-0.80x24 none
+searchmouse-line.80x24 none
+searchmouse-prompt.80x24 none
+searchmouse-x.80x24 none
+searchnewline-alt.80x24 none
+searchnewline-ctrlj.80x24 none
+searchnone-enter.44x18 11 15
+searchnone-enter.80x24 11 21
+searchnone-none.44x18 none
+searchnone-none.80x24 none
+searchnone-older.44x18 none
+searchnone-older.80x24 none
+searchpalette-0.80x24 8 3
+searchpalette-open.80x24 none
+searchpalette-row.80x24 14 3
+searchpart-0.80x24 none
+searchpaste-0.80x24 none
+searchpaste-1.80x24 none
+searchpick-0.80x24 none
+searchpick-open.80x24 none
+searchpick-pick.80x24 none
+searchpicker-0.80x24 none
+searchplain-0.80x24 none
+searchquery-0.120x40 none
+searchquery-0.44x18 none
+searchquery-0.80x24 none
+searchscroll-esc.80x24 4 21
+searchscroll-home.80x24 none
+searchscroll-page.80x24 none
+searchscroll-wheel.80x24 none
+searchselect-ctrlc.80x24 4 21
+searchselect-prompt.80x24 4 21
+searchselect-sel.80x24 none
+searchselecthold-esc.80x24 4 21
+searchselecthold-esc2.80x24 4 21
+searchsize-size0.44x18 none
+searchsize-size1.30x10 none
+searchsize-size2.20x8 none
+searchsize-size3.12x6 none
+searchsize-size4.10x5 none
+searchsize-size5.8x4 none
+searchsize-size6.8x3 none
+searchsize-size7.160x50 none
+searchsize-size8.80x24 none
+searchslash-0.80x24 none
+searchslash-enter.80x24 14 21
+searchslashbare-enter.80x24 12 21
+searchslashbare-sent.80x24 4 21
+searchstart-esc.80x24 none
+searchstart-open.80x24 none
+searchstart-ready.80x24 none
+searchtab-down.80x24 20 21
+searchtab-tab.80x24 20 21
+searchtab-up.80x24 20 21
+searchtab-up2.80x24 25 21
+searchturn-0.120x40 none
+searchturn-0.80x24 none
+searchturn-esc.120x40 17 37
+searchturn-esc.80x24 17 21
+searchturn-open.120x40 none
+searchturn-open.80x24 none
+searchturn-tab.120x40 17 37
+searchturn-tab.80x24 17 21
+searchturnends-0.80x24 none
+searchturnesc-esc2.80x24 4 21
+searchtwice-0.80x24 none
+searchtwice-1.80x24 none
+searchtwice-2.80x24 none
+searchtwice-back.80x24 none
+searchtwice-miss.80x24 none
+searchtyped-sent.80x24 4 21
+searchtyped-typed.80x24 29 21
+searchundo-down.80x24 4 21
+searchundo-undo.80x24 20 21
+searchundo-up.80x24 20 21
+searchwalk-down.80x24 18 21
+searchwalk-enter.80x24 18 21
+searchwalk-open.80x24 none
+searchwalk-up.80x24 20 21
+searchwalk-walk.80x24 25 21
+searchwide-0.44x18 none
+searchwide-0.80x24 none
+searchwide-back.44x18 none
+searchwide-back.80x24 none
+searchwide-family.44x18 none
+searchwide-family.80x24 none

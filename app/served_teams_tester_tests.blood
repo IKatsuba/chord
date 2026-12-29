@@ -1,0 +1,86 @@
+namespace chord.app
+
+// Both mains, both leads and both testers give every session the same id.
+priv fn matching_teams() -> Rig {
+    let r = crew()
+    for n in 1..=2u64 {
+        let _ = r.crew_opens(n, "s")
+        let i = n - 1
+        let _ = r.s.entries[i].app.asks_run(10 + n, "docs", [found("docs", team_of(["tester"]))])
+        r.s.due(NOW)
+        let lead = r.s.entries[i].app.key_named("docs")
+        assert lead != 0
+        r.crew_up(n + SESSIONS_MAX, "s")
+        let _ = r.s.entries[i].app.opens_member(lead, "tester", 20 + n)
+        r.s.due(NOW)
+        assert r.s.entries[i].app.key_named("tester") != 0
+        r.crew_up(n + 2 * SESSIONS_MAX, "s")
+    }
+    let _ = r.heard()
+    r
+}
+
+priv fn Rig.team_word(mut r: Rig, proc: u64, text: str) -> str {
+    r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}")
+}
+
+test "team routes: the cleared process has no reader and the replacement and other run keep their own routes" {
+    for slot in [1u64, 2] {
+        let r = matching_teams()
+        let old = 1 + slot * SESSIONS_MAX
+        let id = "s/${r.s.entries[0].app.id_at(slot)}"
+        let other = "s~2/${r.s.entries[1].app.id_at(slot)}"
+        let owner = r.s.entries[0].app.launches[slot - 1]
+        assert r.crew_calls(30, owner, .ClearAgent { to: if slot == 1 { "docs" } else { "tester" } }).is_empty()
+        let _ = r.heard()
+        assert r.team_word(old, "while opening").is_empty()
+        let fresh = 1 + 3 * SESSIONS_MAX
+        r.crew_up(fresh, "s")
+        let _ = r.heard()
+        assert r.team_word(old, "after opening").is_empty()
+        assert r.agent(old, r#""method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"subagent_update","sessionId":"inner","title":"late","state":{"state":"running"}}}"#).is_empty()
+        let said = r.team_word(old + 1, "other")
+        assert said.lines().len() == 1 && said.contains("\"sessionId\":\"$other\"") && said.contains("\"text\":\"other\"")
+        let _ = r.ends(old)
+        let now = r.team_word(fresh, "fresh")
+        assert now.lines().len() == 1 && now.contains("\"sessionId\":\"$id\"") && now.contains("\"text\":\"fresh\"")
+    }
+}
+
+test "team routes: late cost belongs to the old member and quitting stops it even within the quiet after an answer" {
+    for quiet in [true, false] { for signal in [true, false] {
+        let r = matching_teams()
+        let old = 1 + 2 * SESSIONS_MAX
+        let number = r.s.entries[0].app.sessions[2].number
+        let id = "s/${r.s.entries[0].app.id_at(2)}"
+        let queued = r.calls(31, "_chord/agents/send", "{\"sessionId\":\"$id\",\"prompt\":[{\"type\":\"text\",\"text\":\"waiting\"}]}")
+        assert queued.contains("\"delivery\":\"queued\"")
+        let answer = r#""id":2,"result":{"stopReason":"end_turn","usage":{"inputTokens":23}}"#
+        if quiet { let _ = r.agent(old, answer) }
+        let owner = r.s.entries[0].app.launches[1]
+        assert r.crew_calls(32, owner, .ClearAgent { to: "tester" }).is_empty()
+        let fresh = 1 + 3 * SESSIONS_MAX
+        r.crew_up(fresh, "s")
+        let _ = r.heard()
+        r.s.to_records.clear()
+        assert r.team_word(old, "discarded").is_empty()
+        assert r.agent(old, r#""method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":7,"currency":"USD"}}}"#).is_empty()
+        if !quiet { assert r.agent(old, answer).is_empty() }
+        let record = ""
+        for each in r.s.to_records { if each is .Append { session, text } {
+            assert session == number
+            record.push(text)
+        } }
+        assert !record.contains("discarded") && record.split("usage_update").len() == 2
+        let figures = record.lines().filter { line => line.starts_with("{\"type\":\"usage\"") }
+        if quiet { assert figures.is_empty() } else {
+            assert figures.len() == 1 && figures[0].contains("\"inputTokens\":23") && figures[0].contains("\"amount\":7")
+        }
+        assert !r.agents.contains("$old stop")
+        r.s.leave(signal, NOW)
+        let _ = r.heard()
+        for proc in [1u64, 2, 1 + SESSIONS_MAX, 2 + SESSIONS_MAX, old, old + 1, fresh] {
+            assert r.agents.count({ line => line == "$proc stop" }) == 1
+        }
+    } }
+}

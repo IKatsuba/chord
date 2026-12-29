@@ -1,0 +1,34 @@
+namespace chord.host
+
+test "prefilled client input keeps split UTF-8, CRLF and a final line across two pauses" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live } {
+        let folder = std.r#test.TempDir.with_prefix("chord-resume-")?
+        let path = "${folder.path()}/input"
+        defer std.r#test.TempDir.close_quiet(move folder)
+        // Each read takes 64 KiB. Split a scalar at the first boundary and CRLF at the sixteenth.
+        let first = "a".repeat(65_535)
+        first.push("🪕")
+        first.push("b".repeat(983_036))
+        let second = "界".repeat(350_000)
+        std.sys.write_text(path, "$first\r\n$second\n \t\nlast é")?
+        let fd = std.os.into_raw(move std.sys.Fs.open(path, .Read)?)
+        defer shut(fd)
+        let c = Client.new(fd, -1, -1)
+        let eyes = Eyes {}
+        let news: Vec<FromIo> = []
+        for line in [first, second] {
+            for _ in 0..20 {
+                if c.held >= HELD_MAX { break }
+                assert c.next(7) == 7
+                c.turn(mut eyes, mut news)
+            }
+            assert c.held >= HELD_MAX && c.next(7) > 7
+            c.turn(mut eyes, mut news)
+            assert news == [.Heard { lines: [line.clone()] }]
+            news.clear()
+            c.held = 0
+        }
+        for _ in 0..3 { c.turn(mut eyes, mut news) }
+        assert news == [.Heard { lines: ["last é"] }, .Parted { how: .Ended }]
+    }
+}

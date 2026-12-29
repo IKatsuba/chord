@@ -1,0 +1,50 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+      ∴ Thinking…
+        What is there to see?
+
+      ⏺ Read(lib/a.dart)
+        ⎿  row 1
+           row 2
+           row 3
+           row 4
+           row 5
+
+      ⏺ Plan
+        ⎿  ☒ One
+           ☐ Two
+
+      ⏺ Bash(dart test)
+        ⎿  Error: no such file
+
+ ── ↓ 129 lines below · end to jump to the bottom ─────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+1:6-7 - - dim
+1:8-17 - - dim+italic
+2:8-29 - - dim+italic
+4:6-7 #4eba65
+4:8-12 - - bold
+5:8-16 - - dim
+6:11-16 - - dim
+7:11-16 - - dim
+8:11-16 - - dim
+9:11-16 - - dim
+11:6-12 - - dim
+12:8-12 - - dim
+12:13-16 - - dim+strike
+13:11-16 - - dim
+15:6-7 #ff6b80
+15:8-12 - - bold
+16:8-9 - - dim
+16:11-30 #ff6b80
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

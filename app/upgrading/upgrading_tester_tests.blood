@@ -1,0 +1,51 @@
+namespace chord.upgrading
+
+/// Record raw writes, reads and calls together so an extra line, a late
+/// verbose message or a second call after failure changes the transcript.
+priv shareable service Trail {
+    fn append(text: str)
+    fn seen() -> str
+}
+priv layer Track: Trail {
+    let log: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex("")
+    fn append(text: str) { std.sync.Shared.with_mutex(log) { mut s => s.push(text) } }
+    fn seen() -> str { std.sync.Shared.with_mutex(log) { mut s => s.clone() } }
+}
+priv layer Moving: Registry needs { Trail } {
+    let n: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    fn read(running: str) -> chord.upgrade.Versions {
+        Trail.append("read $running\n")
+        chord.upgrade.Versions { latest: if n.fetch_add(1, .AcqRel) == 0 { "2.0.0" } else { "3.0.0" }, versions: ["2.0.0", "3.0.0"] }
+    }
+}
+priv layer Replies: Managers needs { Trail } {
+    fn inherit(argv: Vec<str>, env: chord.host.Environment) {
+        Trail.append("run ${env.value("TEST") ?? "-"} ${std.text.join(argv, " ")}\n")
+    }
+    fn capture(argv: Vec<str>, env: chord.host.Environment) -> std.bytes.Bytes fails { Ended } {
+        Trail.append("capture ${env.value("TEST") ?? "-"} ${std.text.join(argv, " ")}\n")
+        fail Ended { how: .Killed { signal: "SIGTERM" } }
+    }
+}
+
+priv fn recorded(path: str, request: chord.upgrade.Request) -> str {
+    provide { Track } { provide { Moving, Replies } {
+        let status = flow(request, "1.0.0", .Ok(path.clone()), chord.host.Environment.of(["TEST=kept"]), false) { said =>
+            match said { .Out { text } => Trail.append("out $text"), .Err { text } => Trail.append("err $text") }
+        }
+        "${Trail.seen()}$status"
+    } }
+}
+
+test "upgrading: latest uses the second answer even when a manager path also ends in a Cellar" {
+    let path = "/yarn/global/node_modules/@chorded/chord-darwin-x64/Cellar/chord/1/bin/chord"
+    assert recorded(path, chord.upgrade.Request {}) == "read 1.0.0\nread 1.0.0\nrun kept yarn global add @chorded/chord@3.0.0\nout A chord already running keeps 1.0.0 until it is started again.\nSuccessfully upgraded chord from version 1.0.0 to 3.0.0! (https://npmjs.org/package/@chorded/chord/v/3.0.0)\n0"
+    assert recorded(path, chord.upgrade.Request { is_list: true, is_forced: true, is_verbose: true, to: "other" }) == "read 1.0.0\nout   3.0.0\n  2.0.0\n0"
+}
+
+test "upgrading: a cache leaves the Cellar visible, and losing brew list is not losing reinstall" {
+    let path = "/_npx/1/node_modules/@chorded/chord-darwin-x64/Cellar/chord/1/bin/chord"
+    let request = chord.upgrade.Request { is_forced: true, is_verbose: true }
+    let why = chord.upgrade.unobserved("brew list --versions chord was killed by SIGTERM.")
+    assert recorded(path, request) == "out Upgrading chord to the latest version\nout $$ brew reinstall ikatsuba/tap/chord\nrun kept brew reinstall ikatsuba/tap/chord\ncapture kept brew list --versions chord\nerr $why\n1"
+}

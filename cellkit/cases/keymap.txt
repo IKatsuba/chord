@@ -1,0 +1,48 @@
+none: "\"b\" is not a key"
+1 free
+a-e008 | alt+ | alt + 
+999999 1 true false 0 999998 999999 999998 999999 0 999999
+c-1b | ctrl+ | ctrl + 
+none: "the wheel always scrolls the transcript and cannot be bound"
+bare:act-33,sact-33,placed:act-7e
+a-7f | alt+ | alt + 
+ac-escape am-home s-451 | ctrl+alt+esc alt+cmd+home shift+ё | ctrl + alt + esc alt + cmd + home shift + ё
+-pageup | pageup | pgup
+bare:cmt-2f,scmt-2f
+bare:aht-38,saht-38
+bare:cht-3b,scht-3b
+... 1
+samh-61,placed:amh-29
+0 1
+samt-78,placed:amt-2a
+free free
+sacm-79,placed:acm-7b
+... 1 free
+0 2 1
+bare:acmht-32,sacmht-32,placed:acmht-25
+... ... 0
+... free free
+bare:acmt-5d,sacmt-5d,placed:sacmt-63
+... dropped
+-tab
+c-space
+s-end
+sm-down
+mht-61
+cmh-e9
+sht-7a
+-enter,placed:-61
+smh-7a,placed:smh-61
+bare:cmht-33,scmht-33
+bare:amht-27,samht-27
+s-left,placed:s-61
+c-backspace,placed:c-61
+bare:acmh-32,sacmh-32
+acht-21,placed:acht-3d
+bare:mt-31,smt-31,placed:smt-79
+bare:ach-35,sach-35,placed:ach-5f
+bare:cm-27,scm-27,placed:scm-61
+-61 | a | a
+free
+0
+-21

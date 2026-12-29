@@ -1,0 +1,26 @@
+namespace chord.history
+
+test "history: a second agent appends during a long walk without moving the first agent" {
+    let h = History {}
+    let first = Walk {}
+    let other = Walk {}
+    for i in 0..1024 {
+        h.record(mut other, "line $i")
+        h.record(mut other, "line $i")
+    }
+    assert h.prompts.len() == 1024
+    for i in 0..1024 {
+        assert first.older(h, "mine", 0) == .Some(Shown { text: "line ${1023 - i}" })
+        h.record(mut other, "new $i")
+    }
+    assert first.older(h, "", 0) == .None
+    assert first.is_free(h, "line 0")
+    for i in 1..1024 {
+        assert first.newer(h, "", 0) == .Some(Shown { text: "line $i" })
+    }
+    for i in 0..1024 {
+        assert first.newer(h, "", 0) == .Some(Shown { text: "new $i" })
+    }
+    assert first.newer(h, "", 0) == .Some(Shown { text: "mine" })
+    assert first.at == .None && first.draft.is_empty()
+}

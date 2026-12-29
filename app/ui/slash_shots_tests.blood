@@ -1,0 +1,157 @@
+/// The agent of the shots of CHD-683, and those shots: the list of commands, what is
+/// sent from it, the palette and the status line's hint.
+namespace chord.ui
+
+/// The commands that the agent offers.
+struct Slash {
+    /// Which list there is once the session is, and when it comes; none after it came.
+    first: str
+    at: Option<u64> = .None
+    /// It comes before the answer that opens the session.
+    is_before: bool = false
+    later: u64 = 0
+}
+
+/// The agent of an offer `LIST[+HOW...]`.
+fn Slash.of(offer: str) -> Slash {
+    let parts = offer.split("+")
+    let s = Slash { first: parts[0].clone() }
+    for how in parts[1..].to_vec() {
+        if how == "before" { s.is_before = true } else if how.starts_with("later:") { s.later = std.num.parse_u64(how[6..]) ?? 0 }
+    }
+    s
+}
+
+/// What CHD-682's agent has of this one: its options, and that it refuses a session.
+fn Settings.slash(offer: str) -> Settings {
+    let s = Settings.of("slash")
+    for how in offer.split("+") {
+        if how == "fail" { s.how.push("fail") } else if how.starts_with("modes:") { s.now.insert("mode", how[6..].clone()) }
+    }
+    s
+}
+
+const CLAUDE: str = r#"[{"name":"compact","description":"Free up context by summarizing the conversation so far","input":{"hint":"<optional custom summarization instructions>"}},{"name":"init","description":"Initialize a new CLAUDE.md file with codebase documentation","input":null},{"name":"review","description":"Review a pull request","input":{"hint":"[pr]"}},{"name":"security-review","description":"Complete a security review of the pending changes on the current branch","input":null},{"name":"simplify","description":"Review the changed code for reuse, simplification and efficiency","input":null},{"name":"data:analyze","description":"Answer data questions -- from quick lookups to full analyses. Use when looking up a single metric, investigating what's driving a trend or drop, or preparing a formal data report","input":null},{"name":"loop","description":"Run a prompt or slash command on a recurring interval\nand a second line","input":{"hint":"[interval] <prompt>"}}]"#
+const FEW: str = r#"[{"name":"compact","description":"Free up context","input":null},{"name":"review","description":"Review a pull request","input":{"hint":"[pr]"}}]"#
+const SAME: str = r#"[{"name":"help","description":"The agent's help","input":null},{"name":"model","description":"The agent's model","input":null},{"name":"clear","description":"The agent's clear","input":null},{"name":"status","description":"The agent's status","input":{"hint":"x"}},{"name":"new","description":"The agent's new","input":null},{"name":"team","description":"The agent's team","input":null},{"name":"review","description":"The first review","input":null},{"name":"review","description":"The second review","input":null},{"name":"Exit","description":"With a capital","input":null}]"#
+const ODD: str = r#"[{"name":"good","description":"A good one","input":null},{"name":5,"description":"a number for a name"},{"name":"nodescription"},{"description":"no name"},"text",null,{"name":"badinput","description":"Input is text","input":"x"},{"name":"badhint","description":"The hint is a number","input":{"hint":5}},{"name":"empty","description":"","input":null},{"name":"blank","description":"   \n second","input":null},{"name":"nohint","description":"An empty hint","input":{"hint":""}}]"#
+const WIDE: str = r#"[{"name":"界面","description":"日本語のコマンド 👩\u200d👩\u200d👧\u200d👦","input":null},{"name":"a-name-that-is-much-longer-than-a-third-of-any-window-one-would-have","description":"And a description that goes on for a good while, longer than any one row of the list can hold at every one of the sizes that are looked at here, to its very end","input":null},{"name":"\u001b[31mred\u001b[39m","description":"\u001b[32mgreen\u001b[39m and plain","input":null},{"name":"café","description":"Accents","input":null},{"name":"two words","description":"A blank in the name","input":null},{"name":"tab","description":"one\ttwo","input":null}]"#
+const STEPS: str = r#"[{"content":"Read the code that is there","priority":"medium","status":"completed"},{"content":"Write down what is missing","priority":"medium","status":"in_progress"},{"content":"Build the first part","priority":"medium","status":"pending"},{"content":"Test it","priority":"medium","status":"pending"}]"#
+
+priv fn commands_of(name: str) -> str {
+    match name {
+        "none" => "[]",
+        "text" => "\"no list\"",
+        "claude" => CLAUDE,
+        "few" => FEW,
+        "same" => SAME,
+        "odd" => ODD,
+        "wide" => WIDE,
+        "many" => {
+            let all: Vec<str> = []
+            for i in 0..30 { all.push("{\"name\":\"task-${if i < 9 { "0" } else { "" }}${i + 1}\",\"description\":\"Does the task of number ${i + 1}\",\"input\":${if i % 3 == 0 { "{\"hint\":\"what\"}" } else { "null" }}}") }
+            "[${std.text.join(all, ",")}]"
+        },
+        // As the agent, which then has none.
+        _ => "null",
+    }
+}
+
+fn Shot.tells_list(mut s: Shot, name: str) { s.h.tells("{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":${commands_of(name)}}") }
+
+/// The session is there, or about to be: the first list comes now or later.
+fn Shot.opens_list(mut s: Shot, is_answered: bool) {
+    let .Some(slash) = s.slash.clone() else { return }
+    if slash.is_before {
+        if !is_answered { s.tells_list(slash.first) }
+        return
+    }
+    if !is_answered { return }
+    slash.at = .Some(s.h.ms + slash.later)
+    s.slash = .Some(slash)
+}
+
+/// The first list, if its time has come; false when not.
+fn Shot.lists(mut s: Shot) -> bool {
+    let .Some(slash) = s.slash.clone() else { return false }
+    let .Some(at) = slash.at else { return false }
+    if at > s.h.ms { return false }
+    slash.at = .None
+    let first = slash.first.clone()
+    s.slash = .Some(slash)
+    s.tells_list(first)
+    true
+}
+
+/// The words of a prompt to this agent: a `/` before the first is passed over, and any blanks part them.
+fn slash_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let is_blank = false
+    for c in (if text.starts_with("/") { text[1..] } else { text[..] }).chars() {
+        if c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0xa0 {
+            if !is_blank { out.push(std.mem.replace(mut word, "")) }
+            is_blank = true
+            continue
+        }
+        is_blank = false
+        std.text.push_scalar(mut word, c)
+    }
+    out.push(word)
+    out
+}
+
+/// A word that this agent does otherwise than the others; false for any other word.
+fn Shot.slashes(mut s: Shot, what: str, rest: str) -> bool {
+    if s.slash.is_none() { return false }
+    match what {
+        "hold" | "end" | "wait" | "ask" | "ask+" | "withdraw" | "die" => return false,
+        "list" => s.tells_list(rest),
+        "plan" => s.h.tells("{\"sessionUpdate\":\"plan\",\"entries\":$STEPS}"),
+        _ => s.h.replies("Done."),
+    }
+    true
+}
+
+test "shots: the list of commands under / shows, moves, fills in and goes at every size" {
+    provide { std.sys.Host } { assert told_of(differing("list", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the list under / is the same in the other half of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("list", { _ => true }, 1, 2)?) == "" }
+}
+
+test "shots: what is sent from the list or typed in full, /help and unknown names are" {
+    provide { std.sys.Host } { assert told_of(differing("send", { _ => true })?) == "" }
+}
+
+test "shots: the palette opens, searches, scrolls, runs and closes at every size" {
+    provide { std.sys.Host } { assert told_of(differing("palette", { _ => true }, 0, 4)?) == "" }
+}
+
+test "shots: the palette is the same in the second part of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("palette", { _ => true }, 1, 4)?) == "" }
+}
+
+test "shots: the palette is the same in the third part of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("palette", { _ => true }, 2, 4)?) == "" }
+}
+
+test "shots: the palette is the same in the last part of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("palette", { _ => true }, 3, 4)?) == "" }
+}
+
+test "shots: the hint of the palette's key, and that key given by a file, are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("hint", { _ => true })?) == "" }
+}
+
+test "shots: every golden of the list, what is sent, the palette and the hint is one that is played" {
+    provide { std.sys.Host } {
+        for group in ["list", "send", "palette", "hint"] {
+            let played = std.sys.Fs.read_text("$SHOTS/$group/carets.txt")?.lines().map { line => line[..line.find(" ") ?? 0].clone() }
+            let saved = std.sys.Fs.list("$SHOTS/$group")?.filter { e => e.name.ends_with(".golden") }
+            for each in saved { assert played.contains(each.name[..each.name.len() - 7]) }
+            assert saved.len() == played.len() && saved.len() >= 50
+        }
+    }
+}

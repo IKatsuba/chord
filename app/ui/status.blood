@@ -1,0 +1,242 @@
+/// The status line: what is most worth saying now on the left, the session's facts on the right.
+namespace chord.ui
+
+/// A thing the line says, in its own colour.
+struct Part { text: str, style: tui.Style }
+
+/// What the line is made of.
+struct Status {
+    /// Vim mode's mark, before all else, so that the mode the keys are in is never the part that goes. "" where it is off, or the line stands alone.
+    vim: str = ""
+    /// Takes the place of all else on the left, in the warning colour where something is wrong.
+    note: str = ""
+    is_wrong: bool = false
+    /// An agent wants the person.
+    waits: Option<Wanted> = .None
+    mode: Option<Part> = .None
+    /// The key that goes on to the next mode, "" for none or where there is no other.
+    cycle: str = ""
+    hint: str = ""
+    /// What of the hint stays where not all of it fits; "" where that is no shorter one.
+    short_hint: str = ""
+    model: str = ""
+    effort: str = ""
+    /// How full the context window is, in percent.
+    used: Option<u64> = .None
+    /// That is by a figure of chord's own, which a `~` says.
+    is_estimated: bool = false
+}
+
+/// The line as it fits: the two sides, and how wide the right one is.
+struct StatusRow { left: cellkit.Rows, right: cellkit.Rows, right_cells: u64 }
+
+const APART: str = " · "
+
+/// The left side of one try. `is_last` lets the model be cut to make room.
+/// `is_whole` has it stand only beside the whole right side.
+struct Side { parts: Vec<Part>, is_last: bool, is_whole: bool = false }
+
+/// Lays the line out in `width` cells: the first of its shorter and shorter forms that fits.
+fn Status.row(s: Status, look: Look, width: u64) -> StatusRow {
+    let sides = s.sides(look)
+    for side in sides {
+        let left = parts_cells(side.parts, " ")
+        for (is_short, effort) in [(false, s.effort.clone()), (true, s.effort.clone()), (true, "")] {
+            let right = s.facts(is_short, s.model, effort, look)
+            if fits(left, right, width) { return row_of(side.parts, right, look, width) }
+            if side.is_whole { break }
+        }
+        if !side.is_last || s.model.is_empty() { continue }
+        let bare = s.facts(true, "", "", look)
+        let taken = left + (if left > 0 { 2 } else { 0 }) + (if bare.is_empty() { 0 } else { parts_cells(bare, APART) + 3 })
+        if width >= taken + 6 { return row_of(side.parts, s.facts(true, cut_name(s.model, width - taken), "", look), look, width) }
+    }
+    let left = sides[sides.len() - 1].parts.clone()
+    let right = s.facts(true, "", "", look)
+    if !left.is_empty() && !fits(parts_cells(left, " "), right, width) { right = [] }
+    row_of(left, right, look, width)
+}
+
+/// What may stand on the left, the whole of it first.
+priv fn Status.sides(s: Status, look: Look) -> Vec<Side> {
+    let all = s.unmarked(look)
+    if s.vim.is_empty() { return all }
+    let out: Vec<Side> = []
+    for side in all {
+        let parts: Vec<Part> = [Part { text: s.vim.clone(), style: look.dim }]
+        parts.append_cloned(side.parts)
+        out.push(Side { parts: move parts, is_last: side.is_last, is_whole: side.is_whole })
+    }
+    out
+}
+
+priv fn Status.unmarked(s: Status, look: Look) -> Vec<Side> {
+    if !s.note.is_empty() { return [Side { parts: [Part { text: s.note.clone(), style: if s.is_wrong { look.warning } else { look.dim } }], is_last: true }] }
+    let bases: Vec<Side> = []
+    let has_hint = s.mode.is_none() && !s.hint.is_empty()
+    if s.mode is .Some(mode) {
+        // Its key goes before anything on the right is cut.
+        if !s.cycle.is_empty() { bases.push(Side { parts: [mode.clone(), Part { text: "(${s.cycle} to cycle)", style: look.dim }], is_last: false }) }
+        bases.push(Side { parts: [mode.clone()], is_last: true })
+    } else {
+        if has_hint && !s.short_hint.is_empty() {
+            bases.push(Side { parts: [Part { text: s.hint.clone(), style: look.dim }], is_last: false, is_whole: true })
+            bases.push(Side { parts: [Part { text: s.short_hint.clone(), style: look.dim }], is_last: true })
+        } else if has_hint { bases.push(Side { parts: [Part { text: s.hint.clone(), style: look.dim }], is_last: true }) }
+        bases.push(Side { parts: [], is_last: true })
+    }
+    let out: Vec<Side> = []
+    for i in 0..bases.len() {
+        let .Some(wanted) = s.waits else {
+            out.push(bases[i].clone())
+            continue
+        }
+        for is_whole in [true, false] {
+            let how = if wanted.key.is_empty() { "" } else { "$APART${wanted.key}${if wanted.is_answered { " to answer" } else if is_whole { " to go" } else { "" }}" }
+            let parts: Vec<Part> = [Part { text: "${if is_whole { wanted.text } else { wanted.short }}$how", style: wanted.style }]
+            if !bases[i].parts.is_empty() { parts.push(Part { text: "·", style: look.dim }) }
+            for part in bases[i].parts { parts.push(part.clone()) }
+            // The hint goes before the model is cut.
+            out.push(Side { parts: move parts, is_last: bases[i].is_last && !is_whole && !(has_hint && i == 0), is_whole: bases[i].is_whole })
+        }
+    }
+    out
+}
+
+/// The right side: the model, how much it thinks and how full the context is, in few words with `is_short`.
+priv fn Status.facts(s: Status, is_short: bool, model: str, effort: str, look: Look) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if !model.is_empty() { out.push(Part { text: model.clone(), style: look.dim }) }
+    if !effort.is_empty() { out.push(Part { text: if is_short { effort.clone() } else { "$effort effort" }, style: look.dim }) }
+    if s.used is .Some(used) { out.push(Part { text: "${if s.is_estimated { "~" } else { "" }}$used% ${if is_short { "used" } else { "context used" }}", style: if used > 80 { look.warning } else { look.dim } }) }
+    out
+}
+
+priv fn parts_cells(parts: [Part], between: str) -> u64 { cellkit.width.cells(std.text.join([p.text.clone() for p in parts], between)) }
+
+priv fn fits(left: u64, right: [Part], width: u64) -> bool { left + (if left > 0 && !right.is_empty() { 2 } else { 0 }) + parts_cells(right, APART) <= width }
+
+priv fn row_of(left: [Part], right: [Part], look: Look, width: u64) -> StatusRow {
+    let right_cells = std.num.min(parts_cells(right, APART), width)
+    let taken = right_cells + (if left.is_empty() || right.is_empty() { 0 } else { 2 })
+    StatusRow { left: joined(left, " ", look, width.saturating_sub(taken)), right: joined(right, APART, look, right_cells), right_cells }
+}
+
+priv fn joined(parts: [Part], between: str, look: Look, width: u64) -> cellkit.Rows {
+    let s = cellkit.Styled {}
+    for i in 0..parts.len() {
+        if i > 0 { s.push(between, look.dim) }
+        s.push(parts[i].text, parts[i].style)
+    }
+    one_row(s.first_line(), width)
+}
+
+/// A name cut at its end to `width` cells, after a word where one ends in the last cells of them.
+priv fn cut_name(name: str, width: u64) -> str {
+    if cellkit.width.cells(name) <= width { return name.clone() }
+    let text = cells.stripped(name)
+    let room = width.saturating_sub(1)
+    // How much of the text fits, and where its last space stands that is near the end.
+    let (at, used, end): (u64, u64, u64) = (0, 0, 0)
+    let space: Option<u64> = .None
+    while at < text.len() && used <= room {
+        if text.byte(at) == ' ' && room - used <= 3 { space = .Some(at) }
+        let next = cells.grapheme_end(text, at)
+        used += cells.of(text[at..next])
+        at = next
+        if used <= room { end = at }
+    }
+    "${text[..space ?? end]}…"
+}
+
+/// The mode in Claude's words, or the agent's own name for it; none for the usual one.
+priv fn mode_part(mode: chord.session.Mode, look: Look) -> Option<Part> {
+    .Some(match mode.id {
+        "default" => return .None,
+        "plan" => Part { text: "⏸ plan mode on", style: look.plan },
+        "acceptEdits" => Part { text: "⏵⏵ accept edits on", style: look.edits },
+        "auto" => Part { text: "⏵⏵ auto mode on", style: look.auto },
+        "bypassPermissions" => Part { text: "⏵⏵ bypass permissions on", style: look.error },
+        _ => Part { text: "⏵⏵ ${std.text.lower(chord.json.plain(if mode.name.is_empty() { mode.id } else { mode.name }))} mode on", style: look.dim },
+    })
+}
+
+/// How full the window is: 100 less the whole percents that are left. None where its size is not known.
+fn percent_used(usage: chord.transcript.Usage) -> Option<u64> {
+    let (used, size) = (double_of(usage.used), double_of(usage.size))
+    if !(size > 0.0) { return .None }
+    let left = (size - used) / size * 100.0
+    .Some(if left >= 100.0 { 0 } else if left > 0.0 { 100 - left.to_u64() } else { 100 })
+}
+
+priv fn double_of(number: chord.json.Number) -> f64 { match number { .Whole { n } => n.to_f64(), .Real { x } => x } }
+
+const ARMED: str = "Press ctrl+c again to quit"
+priv const NOT_STEERED: str = "Not taken into the running turn · it stays queued"
+priv const NO_STEERS: str = "This agent does not take messages into a running turn · it stays queued"
+priv const HOLDS: str = "The prompt holds a draft · ctrl+c clears it"
+
+/// The line for what goes on now.
+fn Window.status(w: Window, asked: Option<u64>, is_held: bool, look: Look, width: u64, now: chord.session.Now) -> Status {
+    let closing = w.closing_line(now)
+    if !closing.is_empty() { return Status { note: move closing } }
+    if w.armed_until > now.ms { return Status { note: ARMED } }
+    let .Some(s) = w.app.sessions.get_view(w.here()) else { return Status {} }
+    let note = if !w.editor_failed.is_empty() { chord.json.plain(w.editor_failed) } else if !w.paste_failed.is_empty() { chord.json.plain(w.paste_failed) } else if !w.keys_failed.is_empty() { chord.json.plain(w.keys_failed) } else if w.steer_until > now.ms { if w.takes_no_steers { NO_STEERS } else { NOT_STEERED } } else if w.held_until > now.ms { HOLDS } else if w.copied is .Some(c) && c.is_beside { c.text.clone() } else if !w.note.is_empty() { w.note.clone() } else if s.phase is .New | .Opening { "Starting ${s.spec.agent}…" } else { "" }
+    let is_listing = w.has_list_keys()
+    let waits: Option<Wanted> = if asked is .Some(i) && is_held { .Some(asked_between(if is_in_place(s.waits[i]) { "input" } else { "permission" }, w.keys.attend, look)) } else if is_listing { .None } else { others_wanted(w.app.teller.roster, w.keys.attend, look) { key => if w.app.current(key) is .Some(at) { task_asking(w.app.sessions[at]) } else { "" } } }
+    let (hint, short_hint) = if is_listing { (if w.lights_running() { running_hint(width) } else { list_hint(w.keys.close, width) }, "") } else { w.hints(waits.is_none()) }
+    Status {
+        // The mark is the draft's; the keys of a picked block stand alone.
+        vim: if w.picked.is_some() { "" } else { w.vim_mark() },
+        note: move note, is_wrong: !w.editor_failed.is_empty() || !w.paste_failed.is_empty() || !w.keys_failed.is_empty() || w.steer_until > now.ms || w.held_until > now.ms,
+        waits: move waits,
+        // Bash mode hides the agent's, which can be changed there all the same.
+        mode: if w.is_bash { .Some(Part { text: "! for bash mode", style: look.bash }) } else if s.reported_mode() is .Some(mode) { mode_part(mode, look) } else { .None },
+        cycle: if s.modes.len() > 1 && !w.is_bash { w.keys.cycle.clone() } else { "" },
+        hint: move hint, short_hint: move short_hint,
+        model: chord.json.plain(s.model.clone() ?? ""), effort: chord.json.plain(s.effort.clone() ?? ""),
+        used: if s.transcript.usage is .Some(usage) { percent_used(usage) } else { .None },
+        is_estimated: if s.transcript.usage is .Some(usage) { usage.is_estimated } else { false },
+    }
+}
+
+/// What the line hints at, and the first of it alone where it is two. Beside a request there is no room for the palette.
+priv fn Window.hints(w: Window, has_palette: bool) -> (str, str) {
+    if w.files.is_there() && w.files_room == 0 || w.has_offers() && w.offers.height() == 0 { return ("not enough space", "") }
+    if w.has_selected() { return ("ctrl + c to copy", "") }
+    // Those that a turn left at work may be out of sight. A permission between turns is a turn to the Dart app.
+    let has_permission = if w.asked() is .Some(i) { w.app.sessions[w.here()].waits[i].is_permission() } else { false }
+    if w.app.sessions[w.here()].transcript.turn is .Idle && !has_permission {
+        let count = w.app.sessions[w.here()].transcript.agents_at_work()
+        if count > 0 { return ("$count ${if count == 1 { "agent" } else { "agents" }} still running", "") }
+    }
+    let palette = if has_palette { w.palette_hint() } else { "" }
+    let help = if w.draft.is_empty() { help_hint(w.keys.help) } else { "" }
+    if palette.is_empty() || help.is_empty() { (if palette.is_empty() { help } else { palette.clone() }, "") } else { ("$palette$APART$help", palette.clone()) }
+}
+
+/// How the shortcuts are opened, "" where no key does it.
+fn help_hint(key: str) -> str { if key.is_empty() { "" } else { "$key for shortcuts" } }
+
+/// The sequence that is held, and what can follow: whole, then in short words, then less of it.
+fn leader_row(held: [cellkit.Stroke], follow: [(str, str, str)], look: Look, width: u64) -> cellkit.Rows {
+    let lead = "${combos(held)} …"
+    let items: Vec<(str, str)> = [(key.clone(), whole.clone()) for (key, whole, _) in follow]
+    items.push(("esc", "never mind"))
+    if leader_cells(lead, items) > width {
+        items = [(key.clone(), short.clone()) for (key, _, short) in follow]
+        while !items.is_empty() && leader_cells(lead, items) > width { let _ = items.try_pop() }
+    }
+    let line = cellkit.Styled.of("$lead  ")
+    for i in 0..items.len() {
+        if i > 0 { line.push(APART, look.dim) }
+        line.push(items[i].0)
+        line.push(" ${items[i].1}", look.dim)
+    }
+    let r = cellkit.Rows {}
+    r.text(line, width, .{}, .{}, .{ wrap: .None })
+    r
+}
+
+priv fn leader_cells(lead: str, items: [(str, str)]) -> u64 { cells.across("$lead  ${std.text.join(["${i.0} ${i.1}" for i in items], APART)}") }

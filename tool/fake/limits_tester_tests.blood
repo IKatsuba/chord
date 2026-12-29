@@ -1,0 +1,51 @@
+namespace fake
+
+/// A fixed wall clock for the same four states as the capture program.
+layer Scenario(name: str): chord.limits.Source {
+    fn begin(agent: str, _cwd: str, _has_command: bool, _env: chord.host.Environment, _now: u64) -> chord.limits.Begun {
+        state(name, agent, 1_800_000_000_000)
+    }
+    fn hear(mut _reader: chord.limits.Reader, _what: chord.limits.Heard, _now: u64) -> Vec<chord.limits.Deed> { [] }
+}
+
+test "limits: no fixture starts a process and only a nonempty supported request can wait" {
+    let now = chord.session.Now { ms: 500, wall: 1_800_000_000_000 }
+    let inputs = ["{}", r#"{"agents":[]}"#, r#"{"agents":["other","codex","codex"]}"#]
+    for role in [chord.serving.Role.Main, .Child, .Fork, .Task] {
+        for name in ["normal", "partial", "timeout", "unavailable"] {
+            for i in 0..inputs.len() {
+                let doc = chord.json.read(inputs[i])?
+                let tool = chord.serving.tool_named(role, "get_budgets")
+                if role == .Task { assert tool.is_none(); continue }
+                let .Some(which) = tool else { return assert false }
+                let call = chord.serving.called(which, role, .Some(doc.root()))
+                assert chord.serving.answer_unasked(role, call).is_none()
+                let .GetBudgets { agents } = call else { return assert false }
+                if i == 0 { assert agents.is_none() }
+                if i == 1 { assert agents == .Some([]) }
+                if i == 2 { assert agents == .Some(["other", "codex", "codex"]) }
+                let a = chord.app.App.new(chord.host.Environment {})
+                let _ = a.read_limits(agents, now)
+                provide { Scenario(name) } {
+                    a.turn_limits(now)
+                    assert a.out.is_empty()
+                    assert a.limits_wake(now) == (if name == "timeout" && i != 1 { .Some(10_000) } else { .None })
+                    a.turn_limits(chord.session.Now { ms: 10_500, wall: now.wall + 10_000 })
+                    assert a.out.is_empty() && a.limits_wake(now).is_none()
+                }
+            }
+        }
+    }
+}
+
+test "limits: the fake still answers normally with the crash switch absent or off" {
+    provide { std.sys.Host } { provide { std.sys.Env.Test, Fixtures } {
+        let env = chord.host.Environment {}
+        assert chord.limits.Source.begin("fake", "/", false, env, 0) is .Is { its } && its.agent == "fake"
+        std.sys.Env.Test.set("CHORD_FAKE_RESOURCE_CASE", "timeout")
+        for off in ["", "0", "false"] {
+            std.sys.Env.Test.set("CHORD_FAKE_TRAP", off)
+            assert chord.limits.Source.begin("fake", "/", false, env, 0) is .Never
+        }
+    } }
+}

@@ -1,0 +1,29 @@
+/// What stands below the line that an agent did not start, in the window and on the stderr of `-p`.
+namespace chord.session
+
+/// One line of it. `is_theirs` is said of what the agent wrote, which stands further in, and `is_cut` of how much of that is left out.
+pub struct Why { pub text: str, pub is_theirs: bool = false, pub is_cut: bool = false }
+
+/// What chord says of the version of the agent that it chose.
+pub fn pin_line(pinned: str) -> str { "chord ran $pinned, the version this chord pins." }
+
+/// `pinned` is what chord chose to run, `words` the end of the agent's stderr where it went away by itself, and `way` what the person
+/// can do.
+pub fn why_lines(pinned: str, words: Option<Words>, way: str) -> Vec<Why> {
+    let out: Vec<Why> = []
+    if !pinned.is_empty() { out.push(Why { text: pin_line(pinned) }) }
+    if words is .Some(w) {
+        out.push(Why { text: "The end of its stderr:" })
+        if w.before > 0 { out.push(Why { text: "… +${w.before} ${if w.before == 1 { "line" } else { "lines" }}", is_theirs: true, is_cut: true }) }
+        for line in w.lines { out.push(Why { text: line.clone(), is_theirs: true }) }
+    }
+    if !way.is_empty() { out.push(Why { text: way.clone() }) }
+    out
+}
+
+/// The same where only plain lines go, with how to sign in at the end where the agent wants that.
+pub fn unstarted_whys(agent: str, pinned: str, words: Option<Words>, way: str, sign_in: Option<chord.account.SignIn>) -> Vec<Why> {
+    let out = why_lines(pinned, words, way)
+    if sign_in is .Some(its) { for line in its.lines(agent) { out.push(Why { text: line.clone() }) } }
+    out
+}

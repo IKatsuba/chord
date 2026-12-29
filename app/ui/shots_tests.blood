@@ -1,0 +1,696 @@
+/// Whole windows against the screens saved of them, which `unlike` makes anew: `app/ui/screens/GROUP` has what is typed, the keybindings
+/// file, what the agent says and the screens. The agent is played here, under the test's clock.
+namespace chord.ui
+
+const SHOTS: str = "app/ui/screens"
+
+/// The agent, and the window it speaks to.
+struct Shot {
+    h: Hand
+    offer: str
+    /// What it says for `ask:KIND`, `plan:WHAT`, `text:NAME` and `tool:NAME`, a line of says.jsonl each.
+    says: Map<str, str>
+    /// How many of those messages and tools it has said.
+    said: u64 = 0
+    /// What is left of the prompt, when it goes on, and the request it waits for.
+    words: Vec<str> = []
+    at: u64 = 0
+    waits: Option<u64> = .None
+    turn: Option<u64> = .None
+    /// What the turn took, as members of its `usage`.
+    usage: str = ""
+    /// One that ends 2 s after a cancel.
+    is_stubborn: bool = false
+    ends_at: Option<u64> = .None
+    /// Its last word is a wait.
+    is_waited: bool = false
+    asked: u64 = 1_000
+    /// What the offer's options stand at.
+    mode: str = "default"
+    model: str = "opus"
+    /// When it answers for the first time, and what has come till then.
+    slow_until: u64 = 0
+    early: Vec<str> = []
+    /// The requests that wait, and whose they are.
+    open: Vec<(u64, str)> = []
+    /// The forms and plans among them.
+    answered: Vec<Answered> = []
+    /// The settings of CHD-682's agent, that takes changes of them.
+    settings: Settings = Settings {}
+    /// The commands of CHD-683's.
+    slash: Option<Slash> = .None
+    /// The shell, which plays what commands.jsonl has of a command, a line each.
+    shell: Shell = Shell {}
+    /// The files of the folder it runs in, in order.
+    files: Vec<str> = []
+    /// The sessions there are for CHD-686's.
+    saved: Option<Saved> = .None
+    /// The person's editor, for those of CHD-690 that have one.
+    editor: Editor = Editor {}
+    /// The clipboard, for those with images.
+    clip: Clipboard = Clipboard {}
+    /// It is CHD-687's.
+    is_steering: bool = false
+    /// It knows the words of CHD-689's.
+    knows_more: bool = false
+    /// The person's settings file, none where there is none.
+    settings_text: Option<str> = .None
+    /// The record of the dismissed notices, for those of CHD-691.
+    notices: Notices = Notices {}
+}
+
+/// How long the agent of a shot takes to start: `slow` in shots.ts.
+priv fn slow_of(name: str) -> u64 { match name { "starting" | "startingkeys" => 6_000, "panelstarting" => 5_000, "startfails" => 1_500, "quitstarting" | "quitstartingd" => 9_000, "quitrefused" => 1_000, _ => 0 } }
+
+/// What the session offers, as members of the answer that opens it or of an update.
+fn Shot.offers(s: Shot) -> str {
+    if !s.settings.offer.is_empty() { return s.settings.offers() }
+    let modes = [("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan"), ("auto", "Auto"), ("bypassPermissions", "Bypass"), ("review", "Careful Review")]
+    if s.offer == "modes" { return "\"modes\":{\"currentModeId\":\"${s.mode}\",\"availableModes\":[${std.text.join(["{\"id\":\"${m.0}\",\"name\":\"${m.1}\"}" for m in modes], ",")}]}" }
+    let mode = select_of("mode", "mode", s.mode, modes)
+    let model = select_of("model", "model", s.model, [("opus", "Opus 5.6"), ("sonnet", "Sonnet 5.6 with a long context window")])
+    let effort = select_of("effort", "thought_level", "high", [("low", "Low"), ("medium", "Medium"), ("high", "High")])
+    match s.offer { "claude" => "\"configOptions\":[$mode,$model,$effort]", "options" => "\"configOptions\":[$model,$effort]", "plain" => "\"configOptions\":[$model]", _ => "" }
+}
+
+priv fn select_of(id: str, category: str, value: str, choices: [(str, str)]) -> str {
+    "{\"id\":\"$id\",\"name\":\"$id\",\"category\":\"$category\",\"type\":\"select\",\"currentValue\":\"$value\",\"options\":[${std.text.join(["{\"value\":\"${c.0}\",\"name\":\"${c.1}\"}" for c in choices], ",")}]}"
+}
+
+/// Changes the settings file, as the thread of the records does; false where nothing is asked of it.
+fn Shot.keeps(mut s: Shot) -> bool {
+    let told: Vec<chord.host.FromIo> = []
+    for each in s.h.w.app.records {
+        let .Save { id, path, change, .. } = each else { continue }
+        let after = try chord.settings.edited(s.settings_text, path, change)
+        let why: Option<str> = match after {
+            .Ok(text) => {
+                if text.is_some() { s.settings_text = text.clone() }
+                .None
+            },
+            .Err(e) => .Some(e.why.clone()),
+        }
+        told.push(.Saved { id, why })
+    }
+    if told.is_empty() { return false }
+    s.h.w.app.records.retain { each => !(each is .Save { .. }) }
+    let _ = s.h.hears(told)
+    true
+}
+
+/// Plays the agent as far as it goes now.
+fn Shot.plays(mut s: Shot) {
+    while true {
+        if s.ends_unsigned() || s.keeps() || s.notes() || s.shells() || s.finds() || s.pastes() || s.recalls() || s.says_late() { continue }
+        if s.h.ms < s.slow_until {
+            for line in std.mem.replace(mut s.h.sent, []) { s.early.push(line.clone()) }
+            return
+        }
+        if !s.early.is_empty() { for line in std.mem.replace(mut s.early, []) { s.answers(line) } }
+        if !s.h.sent.is_empty() {
+            for line in std.mem.replace(mut s.h.sent, []) { s.answers(line) }
+            continue
+        }
+        if s.answers_change() || s.lists() { continue }
+        if s.ends_at is .Some(at) { if s.h.ms >= at {
+            s.ends_at = .None
+            s.over("cancelled")
+            continue
+        } }
+        if s.waits.is_some() || s.h.ms < s.at { return }
+        if s.words.is_empty() { return }
+        let word = s.words.remove(0) ?? ""
+        s.says(word)
+        if s.words.is_empty() && !(word is "hold" | "stubborn") && s.waits.is_none() && s.h.ms >= s.at { s.over("end_turn") }
+    }
+}
+
+/// The time goes on, stopping where the agent does something.
+fn Shot.passes(mut s: Shot, ms: u64) {
+    let end = s.h.ms + ms
+    while true {
+        s.plays()
+        if s.h.ms >= end { return }
+        let next = end
+        if s.slow_until > s.h.ms { next = std.num.min(next, s.slow_until) }
+        if s.waits.is_none() && (!s.words.is_empty() || s.is_waited) && s.at > s.h.ms { next = std.num.min(next, s.at) }
+        if s.slash is .Some(own) { if own.at is .Some(at) { next = std.num.min(next, std.num.max(at, s.h.ms + 1)) } }
+        for each in s.clip.runs { next = std.num.min(next, std.num.max(each.0, s.h.ms + 1)) }
+        if s.shell.due() is .Some(at) { next = std.num.min(next, std.num.max(at, s.h.ms + 1)) }
+        if s.saved is .Some(own) { for each in own.late { next = std.num.min(next, std.num.max(each.0, s.h.ms + 1)) } }
+        for each in s.settings.asked { next = std.num.min(next, std.num.max(each.at, s.h.ms + 1)) }
+        if s.ends_at is .Some(at) { next = std.num.min(next, std.num.max(at, s.h.ms + 1)) }
+        // One wait of the window's may begin where another ends.
+        if s.is_steering { next = std.num.min(next, s.h.ms + 100) }
+        s.h.pass(next - s.h.ms)
+        // The last word was a wait: with it the turn ends.
+        if s.turn.is_some() && s.is_waited && s.h.ms >= s.at { s.is_waited = false; s.over("end_turn") }
+    }
+}
+
+fn Shot.over(mut s: Shot, reason: str) {
+    let .Some(id) = s.turn else { return }
+    s.turn = .None
+    s.is_stubborn = false
+    s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"$reason\"${if s.usage.is_empty() { "" } else { ",\"usage\":{${s.usage}}" }}}}"])
+    s.usage = ""
+}
+
+/// What chord sent.
+fn Shot.answers(mut s: Shot, line: str) {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return }
+    let root = doc.root()
+    let id = if root.get("id") is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+    let method = if root.get("method") is .Some(m) { (m.as_str() ?? "").clone() } else { "" }
+    if s.answers_account(id, method) || s.is_steering && s.answers_steering(id, method, root) || s.saved.is_some() && s.answers_saved(id, method, root) { return }
+    match method {
+        "initialize" => s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1}}"]),
+        "session/new" => if s.offer == "refuse" || s.does("fail").is_some() {
+            s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32602,\"message\":\"No session today.\"}}"])
+            // chord closes its input, and with that it ends.
+            let _ = s.h.hears([.Gone { proc: s.h.proc, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+        } else {
+            let offers = s.offers()
+            s.opens_list(false)
+            s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s\"${if offers.is_empty() { "" } else { ",$offers" }}}}"])
+            s.opens_list(true)
+        },
+        "session/prompt" => {
+            let text = ""
+            if root.get("params") is .Some(p) { if p.get("prompt") is .Some(b) { if b.at(0) is .Some(first) { if first.get("text") is .Some(t) { text = without_commands(t.as_str() ?? "") } } } }
+            s.turn = .Some(id)
+            s.words = if s.slash.is_some() { slash_words(text) } else if !s.settings.offer.is_empty() { text.replace("\n", " ").split(" ") } else { text.split(" ") }
+            s.waits = .None
+            s.is_waited = false
+            s.at = s.h.ms
+        },
+        "session/cancel" => if s.turn.is_some() {
+            s.words = []
+            s.waits = .None
+            s.is_waited = false
+            if s.is_stubborn { s.ends_at = .Some(s.h.ms + 2_000) } else { s.over("cancelled") }
+        },
+        "session/set_config_option" | "session/set_mode" | "session/set_model" => if root.get("params") is .Some(p) { s.changes(id, method, p) },
+        "" => {
+            if s.is_told_of_input(id) { return }
+            for i in 0..s.open.len() {
+                if s.open[i].0 != id { continue }
+                let from = s.open[i].1.clone()
+                s.open.retain { o => o.0 != id }
+                s.h.tells_in(from, "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"call-$id\",\"status\":\"completed\"}")
+                if s.waits == .Some(id) {
+                    s.waits = .None
+                    if s.words.is_empty() { s.over("end_turn") }
+                }
+                return
+            }
+        },
+        _ => {},
+    }
+}
+
+/// A word of the prompt.
+fn Shot.says(mut s: Shot, word: str) {
+    let what = word.split(":")[0].clone()
+    let rest = if what.len() < word.len() { word[what.len() + 1..].clone() } else { word.clone() }
+    if s.asks_input(what, rest) || s.spends(what, rest) || s.moves(what, rest) || s.steers(what, rest) || s.tells_of(what, rest) || s.saves(what, rest) || s.slashes(what, rest) || s.sets(what, rest) { return }
+    match what {
+        "hold" => {},
+        "stubborn" => s.is_stubborn = true,
+        "end" => s.over("end_turn"),
+        "wait" => {
+            s.at = s.h.ms + (std.num.parse_u64(rest) ?? 0)
+            s.is_waited = s.words.is_empty()
+        },
+        "ask" | "ask+" => {
+            let id = s.asks(rest)
+            if what == "ask" { s.waits = .Some(id) }
+        },
+        "withdraw" => if s.open.try_pop() is .Some(last) {
+            s.h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":${last.0}}}"])
+            s.h.tells_in(last.1, "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"call-${last.0}\",\"status\":\"completed\"}")
+        },
+        "compact" => s.h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"c","status":"in_progress"}"#),
+        "usage" => {
+            let sides = rest.split("/")
+            s.h.tells("{\"sessionUpdate\":\"usage_update\",\"used\":${sides[0]},\"size\":${sides[1]}}")
+        },
+        "mode" => {
+            s.mode = rest.clone()
+            s.h.tells(if s.offer == "modes" { "{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"$rest\"}" } else { "{\"sessionUpdate\":\"config_option_update\",${s.offers()}}" })
+        },
+        "model" => {
+            s.model = rest.clone()
+            s.h.tells("{\"sessionUpdate\":\"config_option_update\",${s.offers()}}")
+        },
+        "die" => {
+            s.words = []
+            s.turn = .None
+            let _ = s.h.hears([.Gone { proc: s.h.proc, exit: .Code { code: 1 }, words: chord.host.Words {} }])
+        },
+        _ => s.h.replies("Done."),
+    }
+}
+
+/// A message, a tool or a plan that says.jsonl has; false where it has none.
+fn Shot.tells_of(mut s: Shot, what: str, rest: str) -> bool {
+    if !(what is "text" | "tool" | "plan") || !s.says.contains("$what:$rest") { return false }
+    if what == "plan" {
+        s.h.tells("{\"sessionUpdate\":\"plan\",\"entries\":${s.part("plan:$rest", "entries")}}")
+        return true
+    }
+    s.said += 1
+    // Of a name that this agent does not have it says so much.
+    if what == "text" {
+        let says = s.part("text:$rest", "says")
+        s.h.tells("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"m${s.said}\",\"content\":{\"type\":\"text\"${if says.is_empty() { "" } else { ",\"text\":$says" }}}}")
+    } else {
+        let call = s.part("tool:$rest", "call")
+        s.h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t${s.said}\"${if call.is_empty() { "}" } else { ",${call[1..]}" }}")
+    }
+    true
+}
+
+/// A field of what says.jsonl has, as JSON.
+fn Shot.part(s: Shot, what: str, name: str) -> str {
+    let doc = chord.json.read(s.says.lookup(what) ?? "{}") catch { std.json.Bad { .. } => return "null" }
+    if doc.root().get(name) is .Some(v) { chord.json.written(v) } else { "" }
+}
+
+fn Shot.asks(mut s: Shot, kind: str) -> u64 {
+    let id = s.asked
+    s.asked += 1
+    let from = s.part("ask:$kind", "from").replace("\"", "")
+    if from == "s" { from = s.h.session.clone() }
+    let call = s.part("ask:$kind", "call")
+    // As the agent, which has no such request: a file's keys can take letters out of its name.
+    if call.is_empty() { return id }
+    // A deadline is given as so long from now.
+    let meta = s.part("ask:$kind", "meta").replace("\"deadlineAt\":300500", "\"deadlineAt\":${s.h.wall + s.h.ms + 300_500}")
+    let whole = "\"toolCallId\":\"call-$id\",\"status\":\"pending\",${call[1..]}"
+    if from != s.h.session { s.h.tells("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"$from\",\"title\":\"Look for secrets\",\"state\":{\"state\":\"running\"}}") }
+    s.h.tells_in(from, "{\"sessionUpdate\":\"tool_call\",$whole")
+    s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$from\",\"toolCall\":{$whole,\"options\":${s.part("ask:$kind", "options")}${if meta.is_empty() { "" } else { ",\"_meta\":$meta" }}}}"])
+    s.open.push((id, from))
+    id
+}
+
+/// The two colours of the marks in the dark theme, and in the light one, which screen.ts writes as the dark one's.
+priv const MARKS: [str; 4] = ["#d2ffe4", "#0a7470", "#1e9a5e", "#0a5e57"]
+
+/// The screen with the first of the working line's marks lit, whichever is.
+fn first_lit(screen: str) -> str {
+    let rows = screen.split("--- styles\n")[0].lines()
+    let at = rows.len()
+    for y in 0..rows.len() { if rows[y].starts_with(" ›››") { at = y } }
+    let out = ""
+    let marks: Vec<str> = ["$at:1-", "$at:2-", "$at:3-"]
+    let is_told = false
+    for line in screen.lines() {
+        if !marks.any({ m => line.starts_with(m) }) || !MARKS.any({ c => line.ends_with(c) }) { out.push("$line\n"); continue }
+        if !is_told { out.push("$at:1-2 #d2ffe4\n$at:2-4 #0a7470\n") }
+        is_told = true
+    }
+    out
+}
+
+/// The screen with what moves by itself put to one value, as in the saved ones: the seconds, and which mark is lit.
+priv fn stilled(screen: str) -> str {
+    let out = ""
+    let row: u64 = 0
+    let busy: Option<(u64, u64, u64)> = .None
+    let is_text = true
+    // Of a line cut within its marks nothing else is left.
+    let cut: Vec<u64> = []
+    for line in first_lit(screen).lines() {
+        let now = line.clone()
+        if is_text && [" ›", " ››", " ›››"].any({ x => line.trim_end() == x }) { cut.push(row) }
+        if !is_text && (line.contains("#d2ffe4") || line.contains("#0a7470")) && cut.any({ y => line.starts_with("$y:") }) { continue }
+        if line == "--- styles" { is_text = false } else if is_text && line.starts_with(" ›››") {
+            let open = line.find("(") ?? line.len()
+            let end = line.find_from("s", open) ?? line.len()
+            if end < line.len() {
+                now = "${line[..open]}(0${line[end..]}"
+                busy = .Some((row, cells.across(line), end - open - 2))
+            }
+            let left = now.find("denied in 4m 5") ?? now.len()
+            if left + 16 <= now.len() && now[left + 15..].starts_with("s") { now = "${now[..left]}denied in 5m 0s ${now[left + 16..]}" }
+        } else if !is_text {
+            if busy is .Some(b) { if line.starts_with("${b.0}:") { now = line.replace("-${b.1} ", "-${b.1 - b.2} ") } }
+        }
+        row += 1
+        out.push(untimed(uncounted(now)))
+        out.push("\n")
+    }
+    out
+}
+
+/// Questions that answer themselves in five minutes, as they came.
+priv fn uncounted(line: str) -> str {
+    let words = "answers itself in 4:"
+    let .Some(at) = (try line.find(words)).ok() else { return line.clone() }
+    let rest = line[at + words.len()..]
+    let is_whole = rest.starts_with("5")
+    "${line[..at]}answers itself in 5:${if is_whole { "00" } else { "" }}${if is_whole { rest[2..] } else { rest }}"
+}
+
+
+/// Plays a line of steps.jsonl from a size; what differs, and how many screens were looked at.
+priv fn shoots(line: str, says: Map<str, str>, commands: Map<str, str>, group: str, carets: Map<str, str>, cols: u64, rows: u64, mut seen: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return ["no JSON"] }
+    let root = doc.root()
+    let name = text_at(root, "name")
+    let is_tiny = rows < 10 || cols < 30
+    let h = if is_of_saved(group) { saved_opening(root, says, if is_tiny { 80 } else { cols }, if is_tiny { 24 } else { rows }) } else { opening(if is_tiny { 80 } else { cols }, if is_tiny { 24 } else { rows }, "$HOME/work", if text_at(root, "args") == "--permission-mode plan" { .Some(.{ id: "plan", from: "set by --permission-mode" }) } else { .None }, !text_at(root, "env").is_empty()) }
+    let file = text_at(root, "keys")
+    if !file.is_empty() {
+        let read = read_keys(file)
+        h.w.rebind(read.map.clone(), keys_notice("keybindings.json", read.problems))
+        let warned: Vec<str> = ["~/config/chord/keybindings.json: $p" for p in read.problems]
+        h.w.warn(warned)
+    }
+    let s = Shot { h: move h, offer: text_at(root, "offer"), says: says.clone(), shell: Shell { commands: commands.clone() } }
+    s.h.is_lit = true
+    if group is "mode" | "commands" | "picker" { s.settings = Settings.of(s.offer) }
+    if group is "list" | "send" | "palette" | "hint" | "select" | "copy" | "code" | "bash" | "files" | "run" {
+        s.settings = Settings.slash(s.offer)
+        s.slash = .Some(Slash.of(s.offer))
+    }
+    if group is "image" | "keyed" | "plan" { s.clip = Clipboard.of(root) }
+    if group == "notice" || group is "around" | "mcp" && text_at(root, "agent") == "dimcode" {
+        s.notices = Notices.of(text_at(root, "before"))
+        s.h.w.app.watch(.Some("/config/chord/notices.json"))
+    }
+    // An empty folder has nothing to list.
+    if group == "work" { s.shell.commands.insert("ls", "{\"events\":[{\"ms\":0,\"end\":0}]}") }
+    if group is "editor" | "keyed" || group == "image" && root.get("edit").is_some() {
+        s.editor = Editor.of(root)
+        // What commands.jsonl does not have.
+        for (command, out, ms) in [("echo two", "two", 0u64), ("sleep 1; echo shell done", "shell done", 1_000)] { s.shell.commands.insert(command.clone(), "{\"events\":[{\"ms\":$ms,\"out\":\"$out\\n\"},{\"ms\":$ms,\"end\":0}]}") }
+    }
+    s.is_steering = is_of_steering(group)
+    s.knows_more = is_of_reports(group)
+    // What they show goes by when it was pressed, and a terminal's own wait is short.
+    if s.is_steering { s.h.alone = 30 }
+    if is_of_saved(group) { s.has_saved(root) }
+    // The one file there, which steps.jsonl does not have.
+    if name == "steerfiles" { s.files.push("main.dart") }
+    if name == "edfile" { s.files.push("notes.txt") }
+    if name == "vimfiles" { for each in ["note.md", "notes.txt"] { s.files.push(each.clone()) } }
+    if is_of_servers(group) {
+        let its = Served.of(root)
+        s.h.w.servers = its.servers.clone()
+        s.h.w.warn(its.warned)
+    } else if root.get("files") is .Some(files) { for i in 0..files.len() { if files.at(i) is .Some(file) { s.files.push((file.as_str() ?? "").clone()) } } }
+    s.h.w.settings_file = .Some("/config/chord/settings.json")
+    s.h.w.settings_shown = "~/config/chord/settings.json"
+    if root.get("settings") is .Some(own) {
+        s.settings_text = .Some((own.as_str() ?? chord.json.written(own)).clone())
+        if own.get("theme").is_some() { s.h.w.theme = text_at(own, "theme") }
+        for each in chord.settings.parse("~/config/chord/settings.json", own.as_str() ?? chord.json.written(own)).1 { s.h.w.warn(["${each.file}: ${each.message}"]) }
+        if text_at(own, "editorMode") == "vim" { s.h.w.start_vim() }
+        if own.get("copyOnSelect") is .Some(v) { s.h.w.copies_on_select = v.as_bool() ?? true }
+    }
+    // The setting's themes, which steps.jsonl does not have.
+    if name is "plight" | "pansi" { s.h.w.theme = if name == "plight" { "light" } else { "dark-ansi" } }
+    s.h.w.settle_ground(ground_of(root))
+    let slow = if root.get("slow") is .Some(ms) { ms.as_u64() ?? 0 } else if s.is_steering { std.num.max(Saved.of(root, says).waits("start"), if name == "vimfailed" { 1_500 } else { 0 }) } else { slow_of(name) }
+    if slow > 0 {
+        s.slow_until = s.h.ms + slow
+        // The others go past it with Esc.
+        if name.ends_with("splash") || s.is_steering { s.h.w.open_splash() }
+        if !s.is_steering { s.passes(900) }
+    } else { s.passes(400 + if is_of_servers(group) { Saved.of(root, says).waits("slownew") } else { 0 }) }
+    if is_tiny {
+        s.h.a.resize(cols.to_u16(), rows.to_u16())
+        s.h.frame()
+        s.passes(500)
+    }
+    s.follows(root, 0, group, carets, (cols, rows), mut seen)
+}
+
+/// What the terminal says of its ground, or the environment.
+priv fn ground_of(root: std.json.DocNode) -> Ground {
+    let ground = text_at(root, "ground")
+    if !ground.is_empty() { return Ground { is_light: ground == "#ffffff", told_by: .Terminal } }
+    let env = text_at(root, "env")
+    if env.starts_with("COLORFGBG=") { Ground { is_light: names_light(env[11..env.len() - 1]), told_by: .Variable } } else { Ground {} }
+}
+
+/// Does the steps of a shot from the one at `from` on, in a window that began at `first`; what differs.
+fn Shot.follows(mut s: Shot, root: std.json.DocNode, from: u64, group: str, carets: Map<str, str>, first: (u64, u64), mut seen: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let name = text_at(root, "name")
+    let .Some(steps) = root.get("steps") else { return ["no steps"] }
+    let size = first
+    for i in from..steps.len() {
+        let .Some(step) = steps.at(i) else { continue }
+        if s.is_editors(step) || s.is_clipboards(step) { continue }
+        if step.get("type") is .Some(t) {
+            let late = std.mem.replace(mut s.editor.late, "")
+            if !late.is_empty() { s.h.finds_left(late) }
+            // The guard for a key that comes soon (CHD-777) has tests of its own.
+            s.h.has_looked()
+            s.h.reads(t.as_str() ?? "")
+            s.edits()
+            s.passes(40)
+        } else if step.get("mouse") is .Some(m) {
+            s.h.reads(mouse_of(m, size.1))
+            s.passes(40)
+        } else if step.get("wait") is .Some(ms) { s.passes(ms.as_u64() ?? 0) } else if step.get("until") is .Some(t) {
+            // What the shell says then is no screen of ours.
+            if t.as_str() is .Some("left ") {
+                if !s.h.has_quit { out.push("$name at ${size.0}x${size.1} has not quit") }
+                return out
+            }
+            for _ in 0..100 { if s.h.shows(t.as_str() ?? "") { break } else { s.passes(100) } }
+        } else if step.get("size") is .Some(t) {
+            let sides = (t.as_str() ?? "").split("x")
+            size = if sides.len() == 2 { (std.num.parse_u64(sides[0]) ?? 0, std.num.parse_u64(sides[1]) ?? 0) } else { first }
+            s.h.a.resize(size.0.to_u16(), size.1.to_u16())
+            s.h.frame()
+        } else {
+            // And what tmux took for the picture before it, which one of them shows: 10 ms are enough and 20 not too many.
+            s.passes((if step.get("at") is .Some(ms) { ms.as_u64() ?? 250 } else { 250 }) + 15)
+            let shot = "$name-${text_at(step, "snap")}.${size.0}x${size.1}"
+            // Both beginnings of one that comes back to its own size go through here; the screen is the first one's.
+            if first.0 == 40 && size != first { continue }
+            let golden = try { std.sys.Fs.read_text("$SHOTS/$group/$shot.golden")? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => "not UTF-8" }
+            let _ = seen.insert(shot.clone())
+            // It is the editor's screen.
+            if s.editor.is_out() { continue }
+            // What the shell says after it is no screen of ours.
+            if golden.contains("\nleft 0\n") {
+                if !s.h.has_quit { out.push("$shot has not quit") }
+                continue
+            }
+            let why = unlike("$group/$shot", golden, stilled(s.h.screen()))
+            if !why.is_empty() { out.push(why) }
+            let g = s.h.a.rt.grid
+            let caret = if g.cursor_visible { "${g.cursor_col} ${g.cursor_row}" } else { "none" }
+            let its = carets.lookup(shot) ?? "?"
+            if caret != its { out.push("$shot: the caret at $caret and not $its") }
+        }
+    }
+    out
+}
+
+/// What differs between the screen saved as app/ui/screens/NAME.golden, below its first line, and this one; "" where nothing does. Where something does, what is
+/// drawn now is put in build/screens/NAME.golden: if that is as it is to be, it takes the place of the old one. A new screen begins as a file with its first line alone.
+fn unlike(name: str, golden: str, screen: str) -> str needs { std.sys.Fs } {
+    let head = golden[..golden.find("\n") ?? golden.len()].clone()
+    let want = golden[std.num.min(head.len() + 1, golden.len())..].lines()
+    let got = screen.lines()
+    for y in 0..std.num.max(want.len(), got.len()) {
+        let (a, b) = (got.get_cloned(y) ?? "nothing", want.get_cloned(y) ?? "nothing")
+        if a == b { continue }
+        let kept = try {
+            std.sys.Fs.make_dir_all(if name.contains("/") { "build/screens/${name.split("/")[0]}" } else { "build/screens" })?
+            std.sys.write_text("build/screens/$name.golden", "$head\n$screen")?
+            ""
+        } catch { std.sys.IoError { .. } => " (it could not be put in build/screens)" }
+        return "$name, line $y: '$a' and not '$b'$kept"
+    }
+    ""
+}
+
+/// The report of a mouse step, `[what, x, y, button]`: a negative y counts from the bottom, and no button is the first.
+fn mouse_of(m: std.json.DocNode, rows: u64) -> str {
+    let what = if m.at(0) is .Some(v) { (v.as_str() ?? "").clone() } else { "" }
+    let x = if m.at(1) is .Some(v) { v.as_i64() ?? 0 } else { 0 }
+    let y = if m.at(2) is .Some(v) { v.as_i64() ?? 0 } else { 0 }
+    let button = if m.at(3) is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+    "\u{1b}[<${button + (if what == "move" { 32 } else { 0 })};${x + 1};${(if y < 0 { rows.to_i64() + y } else { y }) + 1}${if what == "up" { "m" } else { "M" }}"
+}
+
+fn text_at(n: std.json.DocNode, name: str) -> str { if n.get(name) is .Some(v) { (v.as_str() ?? "").clone() } else { "" } }
+
+/// The name of the first screen that a line of steps.jsonl takes.
+priv fn first_snap(root: std.json.DocNode) -> str {
+    if root.get("steps") is .Some(steps) { for i in 0..steps.len() { if steps.at(i) is .Some(step) { if step.get("snap").is_some() { return text_at(step, "snap") } } } }
+    ""
+}
+
+/// And of the last.
+priv fn last_snap(root: std.json.DocNode) -> str {
+    let out = ""
+    if root.get("steps") is .Some(steps) { for i in 0..steps.len() { if steps.at(i) is .Some(step) { if step.get("snap").is_some() { out = text_at(step, "snap") } } } }
+    out
+}
+
+/// What the agent of a group says, by `ask:KIND` and the like, and its records' texts by `record:ID`.
+fn saids_of(group: str) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let says: Map<str, str> = Map.new()
+    // A group whose agent asks nothing has no such file.
+    let said = if std.sys.Fs.exists("$SHOTS/$group/says.jsonl")? { std.sys.Fs.read_text("$SHOTS/$group/says.jsonl")? } else { "" }
+    for line in said.lines() {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        for kind in ["ask", "plan", "text", "tool", "past", "open", "close", "askof", "play", "account", "ways", "form", "put"] { if !text_at(doc.root(), kind).is_empty() { says.insert("$kind:${text_at(doc.root(), kind)}", line.clone()) } }
+    }
+    if std.sys.Fs.exists("$SHOTS/$group/records.jsonl")? {
+        for line in std.sys.Fs.read_text("$SHOTS/$group/records.jsonl")?.lines() {
+            let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+            says.insert("record:${text_at(doc.root(), "id")}", text_at(doc.root(), "text").replace("@WORK@", "$HOME/work").replace("@OTHER@", "$HOME/other"))
+        }
+    }
+    says
+}
+
+/// Where the caret stands on each screen of a group.
+fn carets_of(group: str) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let carets: Map<str, str> = Map.new()
+    for line in std.sys.Fs.read_text("$SHOTS/$group/carets.txt")?.lines() {
+        let at = line.find(" ") ?? 0
+        carets.insert(line[..at].clone(), line[at + 1..].clone())
+    }
+    carets
+}
+
+/// Plays the shots of a group whose names `wants` lets through, each at every size it has a screen of; what differs. Of `parts`
+/// parts only the one of number `part`, from 0: a shot at a size is in one of them.
+fn differing(group: str, wants: str -> bool, part: u64 = 0, parts: u64 = 1) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let says = saids_of(group)?
+    let commands: Map<str, str> = Map.new()
+    if std.sys.Fs.exists("$SHOTS/$group/commands.jsonl")? {
+        for line in std.sys.Fs.read_text("$SHOTS/$group/commands.jsonl")?.lines() {
+            let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+            commands.insert(text_at(doc.root(), "command"), line.clone())
+        }
+    }
+    let carets = carets_of(group)?
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let wanted: Set<str> = Set.new()
+    let names: Set<str> = Set.new()
+    let job: u64 = 0
+    for line in std.sys.Fs.read_text("$SHOTS/$group/steps.jsonl")?.lines() {
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => continue }
+        let name = text_at(doc.root(), "name")
+        if !wants(name) { continue }
+        let _ = names.insert(name.clone())
+        let sizes: Vec<str> = []
+        let its: Vec<str> = []
+        for shot in carets.keys_view() {
+            if !shot.starts_with("$name-") { continue }
+            its.push(shot.clone())
+            let size = shot[(shot.find(".") ?? 0) + 1..].clone()
+            if !sizes.contains(size) { sizes.push(size) }
+        }
+        // One that changes the size itself begins at the usual one, where it has a screen of that, and is one job.
+        let is_resized = line.contains("{\"size\":")
+        if is_resized && sizes.contains("80x24") {
+            let has_large = sizes.contains("120x40")
+            sizes = if line.contains("{\"size\":\"\"}") { ["80x24", "40x12"] } else { ["80x24", "120x24"] }
+            if has_large { sizes.push("120x40") }
+            // One whose first screen is there at the large size alone begins at that alone.
+            let first = "$name-${first_snap(doc.root())}."
+            if its.filter({ shot => shot.starts_with(first) }) == ["${first}120x40"] { sizes = ["120x40"] }
+        }
+        // And one that is never at the usual size begins where its first screen is.
+        if is_resized && !sizes.contains("80x24") {
+            let first = "$name-${first_snap(doc.root())}."
+            sizes = [shot[first.len()..].clone() for shot in its if shot.starts_with(first)]
+        }
+        // One that is made narrow before its first screen began at the size it comes back to.
+        if line.contains("{\"size\":\"\"}") && (line.find("{\"size\":") ?? 0) < (line.find("{\"snap\":") ?? 0) {
+            let last = "$name-${last_snap(doc.root())}."
+            sizes = [shot[last.len()..].clone() for shot in its if shot.starts_with(last)]
+        }
+        // And one that says where it began.
+        if !text_at(doc.root(), "from").is_empty() { sizes = [text_at(doc.root(), "from")] }
+        if is_resized { job += 1 }
+        for size in sizes {
+            if !is_resized { job += 1 }
+            if job % parts != part { continue }
+            for shot in its { if is_resized || shot.ends_with(".$size") { let _ = wanted.insert(shot.clone()) } }
+            let sides = size.split("x")
+            for each in shoots(line, says, commands, group, carets, std.num.parse_u64(sides[0]) ?? 80, std.num.parse_u64(sides[1]) ?? 24, mut seen) { out.push(each.clone()) }
+        }
+    }
+    for shot in wanted.items_view() { if !seen.contains(shot) { out.push("$shot was not looked at") } }
+    for shot in carets.keys_view() {
+        let name = shot.split("-")[0].clone()
+        if wants(name) && !names.contains(name) { out.push("$shot has no steps") }
+    }
+    if seen.len() != wanted.len() || wanted.is_empty() { out.push("${wanted.len()} screens and ${seen.len()} looked at") }
+    out
+}
+
+/// The first few, for a failure that can be read.
+fn told_of(all: Vec<str>) -> str { if all.is_empty() { "" } else { "${all.len()} differ:\n${std.text.join(all[..std.num.min(all.len(), 12)].to_vec(), "\n")}" } }
+
+/// The shots of the permission box that press its keys or scroll it.
+priv fn is_ask_moved(name: str) -> bool { name is "askkeys" | "askscroll" | "askscrollone" | "askpages" | "askenter" | "asktwo" | "askwithdrawn" }
+
+/// Those with a word of the safety review, or a name for what is asked.
+priv fn is_ask_worded(name: str) -> bool { name.starts_with("askheld") || name.starts_with("askunread") || name.starts_with("asktitle") || name is "asktiny" | "asksoon" }
+
+test "shots: the permission box is as saved at every size, under a turn" {
+    provide { std.sys.Host } { assert told_of(differing("ask", { name => name.starts_with("ask") && !is_ask_moved(name) && !is_ask_worded(name) })?) == "" }
+}
+
+test "shots: the permission box with a title of its own, a review and a time to answer in is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("ask", { name => is_ask_worded(name) })?) == "" }
+}
+
+test "shots: the keys and the wheel in the permission box do what they are for" {
+    provide { std.sys.Host } { assert told_of(differing("ask", { name => is_ask_moved(name) })?) == "" }
+}
+
+test "shots: the permission box is as saved between turns, and with keys of a file" {
+    provide { std.sys.Host } { assert told_of(differing("ask", { name => !name.starts_with("ask") })?) == "" }
+}
+
+test "shots: the working line and what names the keys to interrupt and to jump are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("busy", { name => !name.starts_with("plan") })?) == "" }
+}
+
+test "shots: the live checklist is as saved, with a turn and between turns" {
+    provide { std.sys.Host } { assert told_of(differing("busy", { name => name.starts_with("plan") })?) == "" }
+}
+
+test "shots: the status line's facts, modes and notes are as saved" {
+    provide { std.sys.Host } { assert told_of(differing("line", { name => !name.starts_with("narrow") })?) == "" }
+}
+
+test "shots: the status line is as saved in windows that grow narrow" {
+    provide { std.sys.Host } { assert told_of(differing("line", { name => name.starts_with("narrow") })?) == "" }
+}
+
+test "shots: the shortcuts open, close and scroll" {
+    provide { std.sys.Host } { assert told_of(differing("keys", { name => !name.starts_with("panelask") && !name.starts_with("panell") && !name.starts_with("paneldraft") })?) == "" }
+}
+
+test "shots: the shortcuts over a long transcript, a draft and a request are as saved" {
+    provide { std.sys.Host } {
+        assert told_of(differing("keys", { name => name.starts_with("panelask") || name.starts_with("panell") || name.starts_with("paneldraft") })?) == ""
+    }
+}
+
+test "shots: quitting, by the shortcuts too, is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("quit", { name => !name.starts_with("quitask") && name != "quitlate" })?) == "" }
+}
+
+test "shots: quitting with a request there is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("quit", { name => name.starts_with("quitask") || name == "quitlate" })?) == "" }
+}

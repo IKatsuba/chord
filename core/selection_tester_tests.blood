@@ -1,0 +1,274 @@
+/// A later bad receipt must neither make a record eligible nor hide an earlier good one.
+/// CHD-696 §§18–19, team_selection.dart and sessions.dart.
+namespace chord.selection
+
+priv const SAVED_TEAM: str = r#"{"name":"second","place":"user"}"#
+priv const PREFER: str = r#"{"agent":"fav","model":"fav-model"}"#
+priv const LIMITS: str = r#"{"agents":["allowed"],"models":{"runtime-m":["allowed-model"]},"modes":{"runtime-p":["allowed-mode"]}}"#
+priv const BEFORE: str = r#"{"agent":"old-a","model":"old-m","mode":"old-p","effort":"old-e"}"#
+priv const AFTER: str = r#"{"agent":"new-a","model":"new-m","mode":"new-p","effort":"new-e"}"#
+priv const SEEN: str = r#"{"agent":"seen-a","model":"seen-m","mode":"seen-p","effort":"seen-e"}"#
+priv const WHEN: str = r#"{"readAt":"2000-02-29T12:34:56.123Z","observationRefs":["source"]}"#
+
+priv fn receipt_policy() -> str { "{\"intent\":\"balanced\",\"prefer\":$PREFER,\"constraints\":$LIMITS}" }
+
+priv fn last_role() -> str {
+    "{\"role\":\"member\",\"name\":\"reader\",\"saved\":$BEFORE,\"planned\":$AFTER,\"state\":\"confirmed\",\"actual\":$SEEN,\"note\":\"observed\"}"
+}
+
+priv fn attempt() -> str {
+    let first = LEAD.replace("ACTUAL", "null")
+    "{\"schemaVersion\":1,\"runId\":\"run-b\",\"saved\":$SAVED_TEAM,\"reason\":\"because\",\"policy\":${receipt_policy()},\"roles\":[$first,${last_role()}],\"decisionRead\":$WHEN,\"warnings\":[\"careful\"]}"
+}
+
+priv fn as_answer(body: str, id: str) -> str { "{\"id\":\"$id\",\"receipt\":$body}" }
+
+priv fn as_served(said: str, asked: str, tool: str = "run_team") -> str {
+    "{\"type\":\"served\",\"turnId\":\"t\",\"call\":{\"tool\":\"$tool\",\"input\":{},\"asked\":\"$asked\",\"answer\":$said}}"
+}
+
+priv fn listing(lines: [str]) -> Option<str> {
+    let s = chord.record.Summary {}
+    s.line(r#"{"type":"session","version":1,"sessionId":"s","agent":"a","cwd":"/w","at":1}"#)
+    for line in lines { if s.wants(line) { s.line(line) } }
+    chord.record.Summary.done(move s, "r.jsonl").map({ move item => item.prompt.clone() })
+}
+
+priv fn previous() -> str {
+    as_served(as_answer(attempt().replace("run-b", "run-a").replace("second", "first"), "run-a"), "run-a")
+}
+
+priv fn check_attempt(label: str, body: str, valid: bool, id: str = "run-b") needs { std.test.Asserts } fails { std.json.Bad } {
+    let said = as_answer(body, id)
+    let doc = chord.json.read(said)?
+    let got = recorded(id, doc.root()).is_some()
+    assert "$label $got" == "$label $valid"
+    let line = as_served(said, id)
+    let sole = listing([line.clone()])
+    let both = listing([previous(), line])
+    if valid {
+        assert sole.is_some() && both == sole
+    } else {
+        assert sole.is_none() && both == .Some("Team attempt: first")
+    }
+}
+
+/// Each object occurs once, so replacing it changes only the field under test.
+test "receipts: each absent, null, mistyped or additional field is checked even after a valid receipt" {
+    let whole = attempt()
+    check_attempt("whole", whole, true)?
+    let count: u64 = 0
+    for object in [whole.clone(), SAVED_TEAM, receipt_policy(), PREFER, LIMITS, last_role(), BEFORE, AFTER, SEEN, WHEN] {
+        assert whole.split(object).len() == 2
+        let doc = chord.json.read(object)?
+        let fields = chord.json.Members.of(doc.root())
+        let pairs = ["\"${fields.keys[i]}\":${chord.json.written(fields.value(i))}" for i in 0..fields.keys.len()]
+        let extra = "{${std.text.join(pairs, ",")},\"other\":null}"
+        check_attempt("extra $object", whole.replace(object, extra), false)?
+        for i in 0..pairs.len() {
+            let key = fields.keys[i]
+            let optional = object == receipt_policy() || object == PREFER || object == LIMITS || ((object == BEFORE || object == AFTER) && key != "agent") || (object == SEEN && key == "agent")
+            let nullable = object == SEEN || (object == PREFER && key == "model") || (object == last_role() && (key == "actual" || key == "note")) || (object == whole && key == "decisionRead")
+            let left = [pairs[j].clone() for j in 0..pairs.len() if j != i]
+            check_attempt("omit $key in $object", whole.replace(object, "{${std.text.join(left, ",")}}"), optional)?
+            for value in ["null", "false"] {
+                let changed = object.replace(pairs[i], "\"$key\":$value")
+                check_attempt("$key=$value in $object", whole.replace(object, changed), value == "null" && nullable)?
+            }
+            count += 1
+        }
+    }
+    assert count == 39
+}
+
+test "receipts: UTF-16 limits also apply to the last member and each policy key and item" {
+    let ids: Vec<str> = ["run-b", "second", "reader", "fav", "fav-model", "allowed", "runtime-m", "allowed-model", "runtime-p", "allowed-mode", "source",
+        "old-a", "old-m", "old-e", "old-p", "new-a", "new-m", "new-e", "new-p", "seen-a", "seen-m", "seen-e", "seen-p"]
+    let words: Vec<str> = ["because", "observed", "careful"]
+    let whole = attempt()
+    let count: u64 = 0
+    for (keys, limit) in [(ids, 128u64), (words, 500)] {
+        for key in keys {
+            let from = "\"$key\""
+            assert whole.split(from).len() == 2
+            let edge = "😀".repeat(limit / 2 - 1)
+            for (text, valid) in [("", false), ("x", true), ("$edge?", true), ("$edge😀", true), ("${edge}\u{301}😀", false)] {
+                let body = whole.replace(from, "\"$text\"")
+                check_attempt("$key $valid", body, valid, if key == "run-b" { text.clone() } else { "run-b" })?
+                count += 1
+            }
+        }
+    }
+    assert count == 130
+}
+
+test "receipts: bounds on roles, warnings, references and runtime lists include the last item" {
+    let whole = attempt()
+    let count: u64 = 0
+    for (item, limit) in [("careful", 256u64), ("source", 256), ("allowed", 128), ("allowed-mode", 128), ("allowed-model", 128)] {
+        let old = "[\"$item\"]"
+        assert whole.split(old).len() == 2
+        for n in [0u64, 1, limit - 1, limit, limit + 1] {
+            let items = ["\"id-$i\"" for i in 0..n]
+            check_attempt("$item $n", whole.replace(old, "[${std.text.join(items, ",")}]"), n <= limit)?
+            count += 1
+        }
+        for bad in ["[null,\"id\"]", "[\"id\",\"\", \"end\"]", "[\"id\",false]"] {
+            check_attempt("$item $bad", whole.replace(old, bad), false)?
+            count += 1
+        }
+    }
+    let roles = "[${LEAD.replace("ACTUAL", "null")},${last_role()}]"
+    assert whole.split(roles).len() == 2
+    for n in [0u64, 1, 8, 9, 10] {
+        let parts = [if i == 0 { LEAD.replace("ACTUAL", "null") } else { last_role().replace("reader", "person-$i") } for i in 0..n]
+        check_attempt("roles $n", whole.replace(roles, "[${std.text.join(parts, ",")}]"), n >= 1 && n <= 9)?
+        count += 1
+    }
+    assert count == 45
+}
+
+test "receipts: the last valid run wins only until a prompt, regardless of neighbouring calls" {
+    let a = previous()
+    let b = as_served(as_answer(attempt(), "run-b"), "run-b")
+    let prompt = r#"{"type":"prompt","turnId":"t","at":5,"prompt":"real job","images":0}"#
+    let count: u64 = 0
+    for line in [as_served(as_answer(attempt(), "run-b"), "run-a"), as_served(as_answer(attempt(), "run-a"), "run-b"),
+        as_served(as_answer(attempt(), "run-a"), "run-a"), as_served(as_answer(attempt(), "run-b"), "run-b", "open_agent"),
+        as_served("{\"id\":\"run-b\"}", "run-b"), as_served(as_answer(attempt().replace("because", " "), "run-b"), "run-b")] {
+        assert listing([line.clone()]).is_none()
+        assert listing([a.clone(), line.clone()]) == .Some("Team attempt: first")
+        assert listing([a.clone(), line.clone(), b.clone()]) == .Some("Team attempt: second")
+        assert listing([b.clone(), a.clone(), line.clone()]) == .Some("Team attempt: first")
+        assert listing([prompt.clone(), b.clone(), line.clone(), a.clone()]) == .Some("real job")
+        assert listing([b.clone(), line.clone(), a.clone(), prompt.clone()]) == .Some("real job")
+        count += 1
+    }
+    assert count == 6
+}
+
+test "resume: only a valid prompt stops receipt reads, even when its displayed text is empty" {
+    let head = r#"{"type":"session","version":1,"sessionId":"s","agent":"a","cwd":"/w","at":1}"#
+    let prompt = r#"{"type":"prompt","turnId":"t","at":5,"prompt":"first job","images":0}"#
+    let next = r#"{"type":"prompt","turnId":"u","at":17,"prompt":"next job","images":0}"#
+    let title = r#"{"type":"update","turnId":"u","update":{"sessionUpdate":"session_info_update","title":"Later"}}"#
+    let a = previous()
+    let b = as_served(as_answer(attempt(), "run-b"), "run-b")
+    for broken in [prompt[..prompt.len() - 1].clone(), prompt.replace("\"first job\"", "null"), prompt.replace("\"images\":0", "\"images\":false")] {
+        assert listing([broken.clone()]).is_none()
+        assert listing([a.clone(), broken.clone(), b.clone()]) == .Some("Team attempt: second")
+        for (first, shown) in [(prompt.clone(), "first job"), (prompt.replace("first job", ""), ""), (prompt.replace("first job", "  "), "")] {
+            let fast = chord.record.Summary {}
+            let full = chord.record.Summary {}
+            for line in [head.clone(), a.clone(), broken.clone(), b.clone(), first.clone()] {
+                assert fast.wants(line)
+                fast.line(line)
+                full.line(line)
+            }
+            for line in [a.clone(), title.clone(), next.clone(), b.clone()] {
+                let wanted = fast.wants(line)
+                assert wanted == (line == title || line == next)
+                if wanted { fast.line(line) }
+                full.line(line)
+            }
+            let .Some(item) = chord.record.Summary.done(move fast, "s.jsonl") else { assert false; return }
+            assert item.prompt == shown && item.used == 17.0 && item.title == .Some("Later")
+            assert chord.record.Summary.done(move full, "s.jsonl") == .Some(item)
+        }
+    }
+}
+
+/// All eight ways the three roles can share a runtime. The selection names
+/// members backwards, while the decision and the refusal follow file order.
+test "selected runs: runtime refusals and mode changes follow the chosen roles, including nonadjacent ones" {
+    let count: u64 = 0
+    for lead in ["claude", "codex"] {
+        for tester in ["claude", "codex"] {
+            for writer in ["claude", "codex"] {
+                let input = "{\"reason\":\"run-$count\",\"lead\":{\"agent\":\"$lead\",\"model\":\"a\",\"mode\":\"plan\"},\"members\":{\"writer\":{\"agent\":\"$writer\",\"model\":\"b\",\"mode\":\"ask\"},\"tester\":{\"agent\":\"$tester\",\"model\":\"c\",\"mode\":\"ask\"}}}"
+                let .Ok(plan) = frozen(input, team()) else { assert false; return }
+                let changes: Vec<ModeChange> = []
+                if lead != "claude" { changes.push(ModeChange { role: "lead", agent: "codex", from: .Some("plan"), to: .Some("plan") }) }
+                for (name, agent) in [("tester", tester.clone()), ("writer", writer.clone())] {
+                    if agent != "codex" { changes.push(ModeChange { role: name.clone(), agent: "claude", from: .Some("ask"), to: .Some("ask") }) }
+                    assert unavailable_member(name) == "$name.agent: The selected runtime configuration is unavailable."
+                }
+                assert plan.mode_changes() == changes && decide_modes(changes) == .GoOn
+                let runtimes = plan.runtimes()
+                assert runtimes[0] == lead && runtimes.len() == if lead == tester && tester == writer { 1 } else { 2 }
+                for agent in ["claude", "codex"] {
+                    let names: Vec<str> = []
+                    if lead == agent { names.push("lead") }
+                    if tester == agent { names.push("tester") }
+                    if writer == agent { names.push("writer") }
+                    assert runtimes.contains(agent) == !names.is_empty()
+                    if !names.is_empty() {
+                        assert plan.unavailable(agent) == "${std.text.join(names, ", ")}.agent: The selected runtime configuration is unavailable. No run started."
+                    }
+                }
+                count += 1
+            }
+        }
+    }
+    assert count == 8
+}
+
+test "selected runs: a refusal and a fresh confirmation of tester change only its own receipt" {
+    let runs: Vec<Receipt> = []
+    let saved = team()
+    for i in 0..3 {
+        let input = "{\"reason\":\"reason-$i\",\"members\":{\"tester\":{\"effort\":\"low\",\"model\":\"m-$i\"}}}"
+        let .Ok(plan) = frozen(input, saved) else { assert false; return }
+        runs.push(plan.receipt("id-$i", if i == 2 { "build" } else { "docs" }, i != 2))
+    }
+    assert saved == team()
+    let expected = runs.clone()
+    let seen: Vec<u64> = [2, 0, 1]
+    for i in seen {
+        let wrong = Actual { agent: .Some("codex"), model: .Some("other"), mode: .Some("ask") }
+        let note = "tester.model: the runtime did not confirm the requested model m-$i."
+        assert runs[i].confirm(false, "tester", wrong, false) == .Some(note.clone())
+        let planned = expected[i].roles[1].clone()
+        assert planned.planned.model == .Some("m-$i") && planned.saved.model == .Some("m")
+        expected[i].roles[1] = Role { state: .Refused, actual: .Some(wrong.clone()), note: .Some(note), ..planned.clone() }
+        assert runs == expected
+        runs[i].refuse(false, "tester", "policy-$i")
+        expected[i].roles[1].note = .Some("policy-$i")
+        assert runs == expected
+        let actual = Actual { model: .Some("m-$i"), effort: .Some("high"), ..wrong }
+        assert runs[i].confirm(false, "tester", actual, false).is_none()
+        expected[i].roles[1] = Role { state: .Confirmed, actual: .Some(actual.clone()), note: .Some("The requested effort was not confirmed; the runtime effort remains advisory."), ..planned.clone() }
+        assert runs == expected
+        let fine = Actual { effort: .Some("low"), ..actual }
+        assert runs[i].confirm(false, "tester", fine, false).is_none()
+        expected[i].roles[1] = Role { state: .Confirmed, actual: .Some(fine), ..planned }
+        assert runs == expected
+        for j in 0..3 {
+            let doc = chord.json.read(as_answer(runs[j].json(), "id-$j"))?
+            assert recorded("id-$j", doc.root()) == .Some(expected[j].clone())
+            assert recorded("id-9", doc.root()).is_none()
+        }
+    }
+}
+
+test "selected runs: only explicit effort on the matching model can be refused, after model and mode checks" {
+    let policy = chord.settings.TeamSelection {}
+    let count: u64 = 0
+    for model in [Option.Some("a"), .Some("b"), .None] {
+        let role = Config { agent: "codex", model: model.clone(), mode: .Some("ask"), effort: .Some("high") }
+        for current in [Option.Some("a"), .Some("b"), .None] {
+            let known = Known { models: ["a", "b"], modes: ["ask"], efforts: ["low"], efforts_of: current.clone() }
+            assert role_refusal("tester", role, .None, policy, ["codex"], .Some(known.clone())).is_none()
+            let why = role_refusal("tester", role, .Some("high"), policy, ["codex"], .Some(known.clone()))
+            if model == current {
+                assert why == .Some("tester.effort: high is not supported by the selected model. No run started. Choose a supported configuration.")
+            } else { assert why.is_none() }
+            let conflict = Known { models: ["other"], modes: ["plan"], ..known }
+            let first = role_refusal("tester", role, .Some("high"), policy, ["codex"], .Some(conflict), true)
+            let field = if model is .Some(m) { "model: $m" } else { "mode: ask" }
+            assert first == .Some("tester.$field is not supported by the selected runtime. This member was not started.")
+            count += 1
+        }
+    }
+    assert count == 9
+}

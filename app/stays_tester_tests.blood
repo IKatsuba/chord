@@ -1,0 +1,156 @@
+/// CHD-696 §17. An acknowledgement need not say that the setting changed.
+namespace chord.app
+
+priv fn App.wrote_session(a: App, number: u64) -> bool {
+    a.records.any({ e => match e {
+        .Head { session, .. } | .Append { session, .. } => session == number,
+        _ => false,
+    } })
+}
+
+priv fn App.last_attempt(a: App, id: str) -> Option<chord.selection.Receipt> {
+    a.sessions[0].transcript.told_run(id)?.recorded()
+}
+
+test "starting mismatch: the actual choice survives a late correction, without any further request, first job or agent record" {
+    for member in [false, true] {
+        for model in [false, true] {
+            let a = resting()
+            let choice = if model { r#"{"model":"sonnet","effort":"low","mode":"plan"}"# } else { r#"{"mode":"plan"}"# }
+            let role = if member { "tester" } else { "lead" }
+            let part = if member { "\"members\":{\"tester\":$choice}" } else { "\"lead\":$choice" }
+            assert a.chosen_run(7, "{\"reason\":\"Check\",$part}", [found("docs", team_of(["tester"]))]) == ""
+            let lead = a.key_named("docs")
+            let id = a.id_of(lead)
+            if member {
+                a.rests(lead)
+                assert a.served_now().contains("\"state\":\"confirmed\"")
+                assert a.opens_member(lead, "tester", 8).is_empty()
+                assert a.saw("{}", .Missing).is_empty()
+            }
+            let key = a.keyed_last()
+            let proc = a.proc_at(key)
+            let number = a.session_at(key) ?? 0
+            let _ = a.told()
+            let offer = if model { choosing("l") } else { in_mode("ask", "ask plan auto") }
+            let method = if model { "session/set_config_option" } else { "session/set_mode" }
+            assert a.says(proc, [OVER_HTTP, offer]) == "$proc < session/new; $proc < $method"
+            let lines: Vec<str> = if model { [option_back("{}")] } else { [tells_mode("auto"), option_back("{}")] }
+            a.heard(.Lines { proc, lines: move lines }, AT)
+            assert a.out.any({ e => e is .Stop { proc: n } && n == proc }) && !a.out.any({ e => e is .Write { .. } })
+            let .Some(receipt) = a.last_attempt(id) else { return assert false }
+            let tried = receipt.roles[if member { 1 } else { 0 }]
+            let note = if model { "$role.model: the runtime did not confirm the requested model sonnet." } else { "$role.mode: the runtime did not confirm the requested mode plan." }
+            let actual = if model { chord.selection.Actual { agent: .Some("codex"), model: .Some("opus"), effort: .Some("high") } } else { chord.selection.Actual { agent: .Some("codex"), mode: .Some("auto") } }
+            assert tried.name == role && tried.state == .Refused && tried.actual == .Some(actual) && tried.note == .Some(note)
+            let reply = a.served_now()
+            assert reply.contains("was refused before its first job") && reply.contains(receipt.json()) != member
+            if member {
+                let .Some(kept) = a.sessions[a.place(lead)].transcript.told_run(id) else { return assert false }
+                assert kept.recorded() == .Some(receipt.clone())
+            }
+            assert !a.wrote_session(number) && number > 1
+            let _ = a.told()
+            let late = if model { option_back("{\"configOptions\":$CHOICES}".replace("\"currentValue\":\"opus\"", "\"currentValue\":\"sonnet\"")) } else { tells_mode("plan") }
+            a.heard(.Lines { proc, lines: [late, option_back("{}")] }, AT)
+            a.went(proc)
+            assert !a.out.any({ e => e is .Write { .. } }) && !a.wrote_session(number) && a.served_now().is_empty()
+            assert a.last_attempt(id) == .Some(receipt)
+            assert !a.messages(0).contains("did not start")
+            if member { assert !a.messages(a.place(lead)).contains("did not start") }
+        }
+    }
+}
+
+test "starting acknowledgement: legacy model and silent mode requests go on, a different effort is advisory" {
+    for way in ["model", "mode", "option", "effort"] {
+        let a = resting()
+        let field = match way { "model" => "\"model\":\"sonnet\"", "effort" => "\"effort\":\"low\"", _ => "\"mode\":\"plan\"" }
+        assert a.chosen_run(9, "{\"reason\":\"Silent\",\"lead\":{$field}}", [found("docs", team_of(["tester"]))]) == ""
+        let key = a.key_named("docs")
+        let id = a.id_of(key)
+        let proc = a.proc_at(key)
+        let _ = a.told()
+        let (offer, method) = match way {
+            "model" => (r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"l","models":{"currentModelId":"opus","availableModels":[{"modelId":"opus","name":"Opus"},{"modelId":"sonnet","name":"Sonnet"}]}}}"#, "session/set_model"),
+            "mode" => (in_mode("ask", "ask plan"), "session/set_mode"),
+            "option" => (mode_option("ask"), "session/set_config_option"),
+            _ => (choosing("l"), "session/set_config_option"),
+        }
+        assert a.says(proc, [OVER_HTTP, offer]) == "$proc < session/new; $proc < $method"
+        a.heard(.Lines { proc, lines: [option_back("{}")] }, AT)
+        let sent = a.prompts_out()
+        assert sent.len() == 1 && sent[0].starts_with("$proc ") && sent[0].contains("Fix it")
+        let .Some(receipt) = a.last_attempt(id) else { return assert false }
+        let lead = receipt.roles[0]
+        let .Some(actual) = lead.actual else { return assert false }
+        assert lead.state == .Confirmed && a.served_now().contains(receipt.json())
+        if way == "model" { assert actual.model == .Some("sonnet") }
+        if way == "mode" || way == "option" { assert actual.mode == .Some("plan") }
+        if way == "effort" {
+            assert actual.effort == .Some("high") && lead.note == .Some("The requested effort was not confirmed; the runtime effort remains advisory.")
+        } else { assert lead.note.is_none() }
+    }
+}
+
+test "starting mismatch: an ordinary member's failure goes once to its own lead and no other run" {
+    let a = resting()
+    let other = a.with_run("build", ["tester"])
+    let team = team_of(["tester"])
+    team.members[0].model = .Some("sonnet")
+    team.members[0].mode = .Some("plan")
+    let _ = a.asks_run(31, "docs", [found("docs", team)])
+    let lead = a.key_named("docs")
+    a.rests(lead)
+    let _ = a.opens_member(lead, "tester", 32)
+    let key = a.keyed_last()
+    let proc = a.proc_at(key)
+    let number = a.session_at(key) ?? 0
+    let _ = a.told()
+    assert a.says(proc, [OVER_HTTP, choosing("l")]) == "$proc < session/new; $proc < session/set_config_option"
+    let said = a.says(proc, [option_back("{\"configOptions\":$CHOICES}")])
+    assert said.contains("stop $proc") && !said.contains("$proc < ")
+    a.went(proc)
+    let why = "tester (codex) did not start: Bad state: Could not start on sonnet, set by team docs: the agent is in opus"
+    assert a.messages(a.place(lead)).split(why).len() == 2
+    assert !a.messages(0).contains("did not start") && !a.messages(a.place(other)).contains("did not start")
+    assert !a.wrote_session(number) && number > 1
+}
+
+test "starting mismatch: optional model and advisory effort both stay put before the selected mode decides the job" {
+    for takes in [true, false] {
+        let a = resting()
+        let starts = chord.cli.scripted("agent")
+        let _ = starts.given.values.insert("model", "sonnet")
+        a.starts = .Some(move starts)
+        let selection = r#"{"reason":"Mixed","lead":{"effort":"low","mode":"plan"}}"#
+        assert a.chosen_run(10, selection, [found("docs", team_of(["tester"]))]) == ""
+        let key = a.key_named("docs")
+        let id = a.id_of(key)
+        let proc = a.proc_at(key)
+        let _ = a.told()
+        let options = mode_options("ask")
+        let all = CHOICES[..CHOICES.len() - 1].clone()
+        all.push(",")
+        all.push(options[1..])
+        let first = choosing("l").replace(CHOICES, all)
+        assert a.says(proc, [OVER_HTTP]) == "$proc < session/new"
+        a.heard(.Lines { proc, lines: [first] }, AT)
+        for (call, option) in [(2u64, "model"), (3, "effort"), (4, "how")] {
+            let sent = [line.clone() for e in std.mem.take(mut a.out) if e is .Write { line, .. }]
+            assert sent.len() == 1 && sent[0].contains("\"configId\":\"$option\"")
+            assert a.served_now().is_empty()
+            let reply = if call == 4 && takes { "{}" } else { "{\"configOptions\":$all}" }
+            a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":$reply}"] }, AT)
+        }
+        let .Some(receipt) = a.last_attempt(id) else { return assert false }
+        let lead = receipt.roles[0]
+        assert lead.planned.model.is_none() && lead.planned.effort == .Some("low")
+        let .Some(actual) = lead.actual else { return assert false }
+        assert actual.model == .Some("opus") && actual.effort == .Some("high")
+        assert actual.mode == .Some(if takes { "plan" } else { "ask" })
+        assert lead.state == if takes { chord.selection.State.Confirmed } else { .Refused }
+        assert a.served_now().contains(receipt.json())
+        assert a.prompts_out().len() == if takes { 1 } else { 0 }
+    }
+}

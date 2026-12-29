@@ -1,0 +1,38 @@
+namespace chord.search
+
+test "a miss keeps the older multiline prompt until deletion restarts at the newest command" {
+    let prompts: Vec<str> = ["!echo .*", "a\n.*", "!echo .*", "/review anything"]
+    let s = Search {}
+    s.changed(prompts, ".*")
+    assert s.found == .Some(2)
+    s.older(prompts)
+    assert s.shown(prompts) == .Some("a\n.*")
+    s.older(prompts)
+    assert s.has_failed && s.found == .Some(1)
+    s.changed(prompts, ".*界")
+    s.older(prompts)
+    assert s.label() == "no matching prompt:" && s.found == .Some(1)
+    let query = s.shorter()
+    s.changed(prompts, query)
+    assert s.label() == "search prompts:" && s.shown(prompts) == .Some("!echo .*")
+}
+
+test "literal hits use byte boundaries without folding accents or treating brackets as a pattern" {
+    let s = Search { query: "[é]" }
+    assert s.hits("界[é][é]e[e\u{301}]") == [(3, 7), (7, 11)]
+    assert (Search { query: "💡💡" }).hits("é💡💡💡") == [(2, 10)]
+}
+
+test "a paste keeps the edges outside the control ranges and deletion walks through the joiner" {
+    let s = Search {}
+    assert s.typed("\u{1f} \u{7e}\u{7f}\u{80}\u{9f}\u{a0}\r\nnext") == .Some(" ~\u{a0}")
+    let prompts: Vec<str> = ["👩", "👩‍💻"]
+    s.changed(prompts, "👩‍💻")
+    for query in ["👩‍", "👩", ""] {
+        assert s.shorter() == query
+        s.changed(prompts, query)
+        assert !s.has_failed
+        if !query.is_empty() { assert s.found == .Some(1) }
+    }
+    assert s == Search {}
+}

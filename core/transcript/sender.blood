@@ -1,0 +1,61 @@
+// Who a message to an agent is from, where that is no person: another agent of the window, a task, or chord.
+namespace chord.transcript
+
+/// What a task's message is beside its words: its report, or why it failed.
+@derive(Copy, Eq, Show)
+pub enum Note { Report, Failed }
+
+/// The monitor whose lines a message has, by its id, and how it ended on the one that says so.
+@derive(Eq, Show)
+pub struct OfMonitor { pub id: str, pub end: Option<chord.background.MonitorEnd> = .None }
+
+/// Of a monitor's message `name` is its description. `is_reachable` where `send_message` reaches it by its name: main and the agents beside it, no task and not chord.
+@derive(Eq, Show)
+pub struct Sender { pub name: str, pub runtime: Option<str> = .None, pub note: Option<Note> = .None, pub is_reachable: bool = false, pub monitor: Option<OfMonitor> = .None }
+
+/// What each agent beside main gets its first prompt from.
+pub fn main_sender() -> Sender { Sender { name: "main", is_reachable: true } }
+
+/// chord itself, which no message reaches.
+pub fn chord_sender() -> Sender { Sender { name: "chord" } }
+
+/// As a row names it: bare for whom no message reaches.
+pub fn Sender.shown(s: Sender) -> str { if s.is_reachable { "@${s.name}" } else { s.name.clone() } }
+
+/// What stands behind the name.
+pub fn Sender.rest(s: Sender) -> str {
+    if s.monitor is .Some(its) { return " · monitor${if its.end is .Some(end) { " · ${end.word()}" } else { "" }}" }
+    "${if s.runtime is .Some(runtime) { " · $runtime" } else { "" }}${match s.note { .Some(.Report) => " · report", .Some(.Failed) => " · failed", .None => "" }}"
+}
+
+/// A message as its reader gets it: never as the person's own words, with the text as it was written: so the record has it. The agent is sent `framed`.
+pub fn Sender.wrap(s: Sender, text: str) -> str { "<message from=\"${"${s.name}${s.rest()}".replace("\"", "&quot;")}\"${if s.monitor is .Some(its) { " monitor=\"${its.id}\"" } else { "" }}>\n$text\n</message>" }
+
+/// As a record keeps it.
+pub fn Sender.json(s: Sender) -> str {
+    let fields: Vec<(str, str)> = [("name", chord.json.encoded(s.name))]
+    if s.runtime is .Some(runtime) { fields.push(("runtime", chord.json.encoded(runtime))) }
+    if s.note is .Some(note) { fields.push(("note", match note { .Report => "\"report\"", .Failed => "\"failed\"" })) }
+    if s.is_reachable { fields.push(("reachable", "true")) }
+    if s.monitor is .Some(its) {
+        let sets: Vec<(str, str)> = [("id", chord.json.encoded(its.id))]
+        if its.end is .Some(end) { sets.push(("end", end.json())) }
+        fields.push(("monitor", chord.json.with_members(.None, sets)))
+    }
+    chord.json.with_members(.None, fields)
+}
+
+/// From a line that `chord.record` found sound.
+pub fn Sender.read(from: std.json.DocNode) -> Option<Sender> {
+    let is_reachable = if from.get("reachable") is .Some(on) { on.as_bool() ?? false } else { false }
+    if from.get("monitor") is .Some(its) { if !its.is_null() { return .Some(Sender { name: word_in(from, "name")?, is_reachable, monitor: .Some(OfMonitor { id: word_in(its, "id")?, end: if its.get("end") is .Some(end) { chord.background.MonitorEnd.read(end) } else { .None } }) }) } }
+    let note: Option<Note> = match word_in(from, "note") ?? "" { "report" => .Some(.Report), "failed" => .Some(.Failed), _ => .None }
+    .Some(Sender { name: word_in(from, "name")?, runtime: word_in(from, "runtime"), note, is_reachable })
+}
+
+/// From what stands in a message's tag, as records from before the sender was kept have nothing else.
+pub fn Sender.of_tag(tag: str) -> Sender {
+    let parts = tag.replace("&quot;", "\"").split(" · ")
+    let note: Option<Note> = match if parts.len() > 2 { parts[2].clone() } else { "" } { "report" => .Some(.Report), "failed" => .Some(.Failed), _ => .None }
+    Sender { name: parts[0].clone(), runtime: parts.get_cloned(1), note }
+}

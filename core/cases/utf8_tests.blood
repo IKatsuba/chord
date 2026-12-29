@@ -1,0 +1,29 @@
+namespace chord.cases
+
+/// Each case's bytes as they are read, in hex.
+fn utf8(cases: str) -> str {
+    let out = ""
+    for line in cases.lines() {
+        out.push(in_hex(chord.json.text_of(bytes(line))))
+        out.push("\n")
+    }
+    out
+}
+
+priv fn in_hex(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() { for half in [text.byte(i) / 16, text.byte(i) % 16] { out.push("0123456789abcdef"[half.to_u64()..half.to_u64() + 1]) } }
+    out
+}
+
+fn bytes(hex: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..hex.len() / 2 { out.push(digit(hex.byte(2 * i)) * 16 + digit(hex.byte(2 * i + 1))) }
+    out
+}
+
+fn digit(c: u8) -> u8 { if c < 58 { c - 48 } else { c - 87 } }
+
+test "bytes read as text" {
+    provide { std.sys.SystemFs } { check_answers("utf8", utf8(cases_of("utf8")?))? }
+}

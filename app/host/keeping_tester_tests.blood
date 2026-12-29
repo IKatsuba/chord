@@ -1,0 +1,42 @@
+namespace chord.host
+
+test "keeping: a whole greeting lets the window go and every truncated greeting stops it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let .Some(own) = identity(std.sys.Process.pid().to_i32()) else { assert false; return }
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_u64_le(own.id)
+        for n in 0u64..=8 {
+            let (send, receive) = pair()?
+            defer shut(receive)
+            if n > 0 { assert Kernel.write(send, bytes.view_of()[..n])? == n }
+            if n == 8 {
+                defer shut(send)
+                assert Keeper { fd: receive }.greets()
+            } else {
+                shut(send)
+                assert !Keeper { fd: receive }.greets()
+            }
+        }
+    }
+}
+
+test "keeping: loss of the keeper wins over readable prompt input without taking a byte" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let (send, receive) = pair()?
+        defer shut(receive)
+        let input = std.sys.PipePair { read: -1, write: -1 }
+        Kernel.pipe(mut input)?
+        defer shut(input.read)
+        assert Kernel.write(input.write, b"go")? == 2
+        shut(input.write)
+        let k = Keeper { fd: receive }
+        assert k.stays_until(input.read)
+        shut(send)
+        assert !k.stays_until(input.read)
+        let text = std.bytes.Bytes.new()
+        assert Kernel.read(input.read, mut text)? == .Some(2)
+        assert text.to_str()? == "go"
+        assert !k.stays_until(input.read)
+        assert Keeper {}.stays_until(input.read)
+    }
+}

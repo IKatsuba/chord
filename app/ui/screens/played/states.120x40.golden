@@ -1,0 +1,124 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▀▀▄   fake · Fake Large with a 1M context window
+ ▄▀▀▀   /tmp/chd678/work
+ ▀▀     ? for shortcuts · /help
+
+ › states
+
+ ⏺ Edit(a)
+   ⎿  Updated src/a.txt with 1 addition and 1 removal
+      1   one
+      2 - two
+      2 + three
+
+ ⏺ Edit(b)
+   ⎿  Updated src/b.txt with 1 addition and 1 removal
+      1   one
+      2 - two
+      2 + three
+
+ ⏺ Edit(c)
+   ⎿  Updated /etc/somewhere/else/c.txt with 1 addition and 1 removal
+      1   one
+      2 - two
+      2 + three
+
+ ⏺ Bash(ls --color)
+   ⎿  red bold plain
+              one     tab
+          green that goes on past the end of its line and wraps somewhere in the middle of a word or not underlined
+       still green?
+
+      after a blank line
+
+ ⏺ Look(at it)
+   ⎿  [image]
+      漢字 and 👩‍💻 wide
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-50 - - dim
+1:1-2 #3eda9b
+1:2-3 #49dea1 #38ce96
+1:3-4 #3dd89b #32c291
+1:4-5 #37cc95
+1:8-24 - - dim
+2:1-2 #33c492 #27ae88
+2:2-3 #2db88d
+2:8-31 - - dim
+4:1-2 - - dim
+6:1-2 #4eba65
+6:3-7 - - bold
+7:3-53 - - dim
+8:6-7 - - dim
+9:6-7 - #4a1f27 dim
+9:7-8 - #4a1f27
+9:8-9 #ff8e8e #4a1f27
+9:9-10 - #4a1f27
+9:10-13 #e4e4e4 #4a1f27
+9:13-119 - #4a1f27
+10:6-7 - #1f3b24 dim
+10:7-8 - #1f3b24
+10:8-9 #86e08a #1f3b24
+10:9-10 - #1f3b24
+10:10-15 #e4e4e4 #1f3b24
+10:15-119 - #1f3b24
+12:1-2 #4eba65
+12:3-7 - - bold
+13:3-53 - - dim
+14:6-7 - - dim
+15:6-7 - #4a1f27 dim
+15:7-8 - #4a1f27
+15:8-9 #ff8e8e #4a1f27
+15:9-10 - #4a1f27
+15:10-13 #e4e4e4 #4a1f27
+15:13-119 - #4a1f27
+16:6-7 - #1f3b24 dim
+16:7-8 - #1f3b24
+16:8-9 #86e08a #1f3b24
+16:9-10 - #1f3b24
+16:10-15 #e4e4e4 #1f3b24
+16:15-119 - #1f3b24
+18:1-2 #4eba65
+18:3-7 - - bold
+19:3-69 - - dim
+20:6-7 - - dim
+21:6-7 - #4a1f27 dim
+21:7-8 - #4a1f27
+21:8-9 #ff8e8e #4a1f27
+21:9-10 - #4a1f27
+21:10-13 #e4e4e4 #4a1f27
+21:13-119 - #4a1f27
+22:6-7 - #1f3b24 dim
+22:7-8 - #1f3b24
+22:8-9 #86e08a #1f3b24
+22:9-10 - #1f3b24
+22:10-15 #e4e4e4 #1f3b24
+22:15-119 - #1f3b24
+24:1-2 #4eba65
+24:3-7 - - bold
+25:3-4 - - dim
+25:6-9 a1 - dim
+25:10-14 a1 - bold+dim
+25:15-20 - - dim
+26:14-25 - - dim
+27:10-104 a2 - dim
+27:105-115 a2 - dim+underline
+28:7-19 - - dim
+30:6-24 - - dim
+32:1-2 #4eba65
+32:3-7 - - bold
+33:3-13 - - dim
+34:6-22 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

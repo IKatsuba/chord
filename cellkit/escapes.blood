@@ -1,0 +1,28 @@
+/// Texts that may hold escape sequences, measured without them.
+namespace cellkit.width
+
+/// The cells `s` takes on one line, its escape sequences not counted.
+pub fn cells(s: str) -> u64 { cells.across(cells.stripped(s)) }
+
+/// The end of `s` that fits in `width` cells after the `…` that stands for the rest; all of it where that fits. Escape
+/// sequences are left out of what is cut.
+pub fn cut_start(s: str, width: u64) -> str {
+    if width == 0 { return "" }
+    if cells(s) <= width { return s.clone() }
+    let text = cells.stripped(s)
+    let ends: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < text.len() {
+        at = cells.grapheme_end(text, at)
+        ends.push(at)
+    }
+    let used: u64 = 1
+    let from = ends.len() - 1
+    while from > 0 {
+        let wide = cells.of(text[ends[from - 1]..ends[from]])
+        if used + wide > width { break }
+        used += wide
+        from -= 1
+    }
+    "…${text[ends[from]..]}"
+}

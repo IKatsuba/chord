@@ -1,0 +1,210 @@
+/// `/new`, `/fork` and `/clear` of one beside main in the window: what they refuse, what they open, and what comes of that later.
+/// docs/design/CHD-694.md, section 4.
+namespace chord.ui
+
+/// A fork on its way: its agent, the session it was made of, and the command it was asked by.
+struct Forking { key: u64, source: u64, command: str }
+
+/// An agent beside main that gets another session, by that one's number.
+@derive(Copy)
+struct Clearing { key: u64, session: u64 }
+
+/// The agents that may be named after `/new `, those that are sure to start first; with the setting `offeredAgents` those it names, in its order.
+pub fn agents_offered(agents: [chord.cli.Listed], names: [str], wanted: Option<Vec<str>>) -> Vec<chord.commands.Item> {
+    let place: Map<str, u64> = Map.new()
+    for i in 0..agents.len() { place.insert(agents[i].name.clone(), i) }
+    let out: Vec<chord.commands.Item> = []
+    if wanted is .Some(only) {
+        for name in only { if place.remove(name) is .Some(i) { out.push(item_of(name, .Some(agents[i].clone()))) } }
+    } else {
+        for sure in 0..4u64 {
+            for name in names {
+                let its: Option<chord.cli.Listed> = if place.lookup(name) is .Some(i) { .Some(agents[i].clone()) } else { .None }
+                if sureness(its) == sure { out.push(item_of(name, its)) }
+            }
+        }
+    }
+    out
+}
+
+/// One that no list has, as `--agent-command` starts, is as sure as the settings'.
+priv fn sureness(agent: Option<chord.cli.Listed>) -> u64 {
+    let .Some(its) = agent else { return 0 }
+    match its.from {
+        .Settings => 0,
+        .Cli => if its.found == .Some(true) { 1 } else { 3 },
+        .Npx | .Uvx => 2,
+    }
+}
+
+priv fn item_of(name: str, agent: Option<chord.cli.Listed>) -> chord.commands.Item {
+    let about = if agent is .Some(its) { "${its.title.clone() ?? "from settings"}${if its.found == .Some(false) { " · not on PATH" } else { "" }}" } else { "" }
+    chord.commands.Item { name: name.clone(), about: move about }
+}
+
+/// Says under a command what came of it, in the session where it was typed if an agent still has that.
+fn Window.say_of(mut w: Window, session: u64, command: str, text: str, has_failed: bool) {
+    let .Some(key) = w.app.agent_of(session) else { return }
+    w.told += 1
+    let at = w.app.place(key)
+    w.app.sessions[at].noted("command-${w.told}", command, text, has_failed)
+}
+
+/// `/new [agent] --name <name>`: an agent of main's, wherever it was typed, which is in front at once.
+fn Window.open_new(mut w: Window, args: str, now: chord.session.Now) {
+    let command = if args.is_empty() { "new" } else { "new $args" }
+    let its = w.app.open_typed(args, command, now) catch { chord.app.NotTyped { why } => return w.say_of(w.number(), command, why, true) }
+    w.show(its.key, now)
+}
+
+/// `/fork [name]`: the agent in front goes on in another, behind it until that is there.
+fn Window.open_fork(mut w: Window, asked: str, now: chord.session.Now) {
+    let command = if asked.is_empty() { "fork" } else { "fork $asked" }
+    let source = w.number()
+    let why = w.fork_refusal(asked)
+    if !why.is_empty() { return w.say_of(source, command, why, true) }
+    let name = w.app.teller.roster.name_for(asked, "fork") catch { chord.roster.BadName { why: bad } => return w.say_of(source, command, "An agent name $bad", true) }
+    let id = w.app.new_id()
+    let key = w.fork_beside(w.key, name, id, now) catch { e => return w.say_of(source, command, w.app.not_opened(w.app.sessions[w.here()].spec.agent, e), true) }
+    w.forking.push(Forking { key, source, command })
+    w.settle(now)
+}
+
+priv fn Window.fork_refusal(w: Window, asked: str) -> str {
+    let s = w.app.sessions[w.here()]
+    let name = "main"
+    if w.app.teller.roster.at(w.key) is .Some(at) { if w.app.teller.roster.agents[at].child is .Some(child) {
+        if child.forked_from.is_none() { return "/fork forks main or a fork" }
+        name = w.app.teller.roster.agents[at].name.clone()
+    } }
+    if !s.takes_prompts() { return "This session is closing; nothing can fork from it" }
+    if !s.can_fork() { return "This agent does not fork sessions" }
+    if w.busy_with().is_some() { return "$name is working · /fork once its turn ends" }
+    if chord.roster.name_fault(asked) is .Some(bad) { "An agent name $bad" } else { "" }
+}
+
+/// `/clear` of the agent in front, main or another.
+fn Window.clear_front(mut w: Window, now: chord.session.Now) {
+    if w.key == chord.app.MAIN { return w.replace(.None, now) }
+    let key = w.key
+    if w.app.teller.roster.is_closed(key) { return w.say_of(w.number(), "clear", "Could not clear ${w.name_of(key)}: it was closed", true) }
+    if w.app.is_clearing(key) { return w.say_of(w.number(), "clear", "Could not clear ${w.name_of(key)}: it is being cleared already", true) }
+    // Nobody waits for the fork that it was to be any more, as in the Dart app.
+    w.forking.retain { each => each.key != key }
+    w.renew(now)
+    w.clearing.push(Clearing { key, session: w.number() })
+}
+
+priv fn Window.name_of(w: Window, key: u64) -> str { if w.app.teller.roster.at(key) is .Some(at) { w.app.teller.roster.agents[at].name.clone() } else { "" } }
+
+/// What the start of a session came to, `failed` why it did not: for whoever asked for it.
+fn Window.hear_start(mut w: Window, session: u64, failed: Option<(str, str)>, now: chord.session.Now) {
+    let .Some(key) = w.app.agent_of(session) else { return }
+    let was_clearing = w.clearing.any({ each => each.session == session })
+    w.clearing.retain { each => each.session != session }
+    if was_clearing { if failed is .Some((why, _)) { w.say_of(session, "clear", "Could not clear ${w.name_of(key)}: $why${w.app.lost_by_clear(session)}", true) } }
+    let asked: Option<Forking> = .None
+    for i in 0..w.forking.len() { if w.forking[i].key == key {
+        asked = w.forking.try_remove(i)
+        break
+    } }
+    let .Some(it) = asked else { return }
+    let has_source = w.app.agent_of(it.source).is_some()
+    if failed is .Some((_, said)) {
+        w.say_of(it.source, it.command, "Could not fork: $said", true)
+        if w.may_go(key) {
+            w.app.close_beside(key, now)
+            w.settle(now)
+        }
+        return
+    }
+    w.say_of(it.source, it.command, "Forked into ${w.name_of(key)}", false)
+    // Nobody's key has asked for this switch now: it may take no text and no choice from where the person is.
+    if has_source && w.is_at_rest() { w.show(key, now) }
+}
+
+/// Says of the forks that were closed before they were there.
+fn Window.end_forks(mut w: Window) {
+    if w.forking.is_empty() && w.clearing.is_empty() { return }
+    let there = [each.key for each in w.app.teller.roster.agents]
+    for it in w.forking.clone() { if !there.contains(it.key) { w.say_of(it.source, it.command, "Could not fork: it was closed before it started", true) } }
+    w.forking.retain { each => there.contains(each.key) }
+    w.clearing.retain { each => there.contains(each.key) }
+}
+
+/// Whether a failed fork may go by itself: not with a draft, one set aside or walked away from too, nor from under what the person has open.
+priv fn Window.may_go(w: Window, key: u64) -> bool {
+    if key == w.key { return w.is_at_rest() && !w.walk.holds() }
+    let .Some(number) = w.app.session_at(key) else { return true }
+    if w.fills(number) { return false }
+    !w.behind.any({ each => each.key == key && (each.is_bash || !each.text.is_empty() || each.walk.holds()) })
+}
+
+/// Has the row of an agent that a call closed stay only where the person has something in its box. What of theirs waited in its queue is a draft from
+/// then on. (CHD-802)
+fn Window.follow_closed(mut w: Window, now: chord.session.Now) {
+    if w.app.remains.is_empty() { return }
+    // What a clear gave back is of the box too.
+    w.follow_clears()
+    for each in std.mem.replace(mut w.app.remains, []) {
+        w.clearing.retain { it => it.key != each.key }
+        w.fill_instead(each.was, each.number, given_back(each.prompts, ""))
+        let has_text = if each.key == w.key { w.keep_closed(each.prompts) } else { w.keep_closed_behind(each.key, each.prompts) }
+        if has_text || w.fills(each.number) { w.say_to(each.key, .LeftClosed { name: w.name_of(each.key), by: each.by.clone() }) } else { w.app.close_beside(each.key, now) }
+    }
+    w.settle(now)
+}
+
+/// Lets go of what was its agent's in front, and says whether the box has something of the person's.
+priv fn Window.keep_closed(mut w: Window, prompts: Vec<chord.session.Queued>) -> bool {
+    w.forget_asked()
+    if !prompts.is_empty() {
+        w.take_back(prompts)
+        w.is_bash = false
+    }
+    let has_text = w.is_bash || !w.draft.is_empty() || w.walk.holds()
+    if has_text || w.fills(w.number()) {
+        w.picker = .None
+        w.asked_picker = .None
+    }
+    has_text
+}
+
+priv fn Window.keep_closed_behind(mut w: Window, key: u64, prompts: Vec<chord.session.Queued>) -> bool {
+    let at = w.behind_at(key)
+    w.behind[at].forms = []
+    w.behind[at].replies = []
+    w.behind[at].plan_note = .None
+    if !prompts.is_empty() {
+        w.give_behind(at, prompts)
+        w.behind[at].is_bash = false
+    }
+    w.behind[at].is_bash || !w.behind[at].text.is_empty() || w.behind[at].walk.holds()
+}
+
+/// What was on its way into the draft of a session that is closed is for that of another, behind what came back of the queue. Nothing is sent any more.
+priv fn Window.fill_instead(mut w: Window, was: u64, number: u64, ahead: str) {
+    if w.editing == .Some(was) {
+        w.editing = .Some(number)
+        w.edit_ahead = ahead.clone()
+    }
+    for each in mut w.images.pastes { if each.session == was { each.session = number; each.is_late = true } }
+    for each in mut w.images.reads {
+        if each.session != was { continue }
+        each.session = number
+        each.is_sent = false
+        each.late = .Some(if ahead.is_empty() { "" } else { "$ahead\n" })
+    }
+}
+
+/// Whether something is on its way into the draft of this session.
+priv fn Window.fills(w: Window, session: u64) -> bool { w.editing == .Some(session) || w.images.pastes.any({ each => each.session == session }) || w.images.reads.any({ each => each.session == session }) }
+
+/// Whether the draft in front is empty and nothing is open: then another agent may come to the front without a key.
+priv fn Window.is_at_rest(w: Window) -> bool {
+    if w.is_bash || !w.draft.is_empty() || w.editing.is_some() || !w.images.pastes.is_empty() || !w.images.reads.is_empty() { return false }
+    if w.is_help || w.is_listing || w.background.is_some() || w.seek.is_some() || w.search.is_some() || w.looking.is_some() { return false }
+    if w.has_notice() || w.has_open_picker() || w.asked_picker.is_some() || w.is_mcp || w.is_completing() || w.files_rows().is_some() { return false }
+    // Also one that no frame has drawn yet.
+    if w.asked() is .Some(i) { !w.gives_keys(i) } else { true }
+}

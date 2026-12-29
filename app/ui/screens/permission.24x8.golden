@@ -1,0 +1,23 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ ››› Waiting for permis
+
+╭──────────────────────╮
+│ W   ↓ 15 lines below │
+│                      │
+│ Do you want to       │
+│ proceed?             │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-23 #47e7a5
+3:0-24 #b1b9f9
+4:0-1 #b1b9f9
+4:2-3 #b1b9f9 - bold
+4:6-22 - - dim
+4:23-24 #b1b9f9
+5:0-24 #b1b9f9
+6:0-1 #b1b9f9
+6:23-24 #b1b9f9
+7:0-1 #b1b9f9
+7:23-24 #b1b9f9

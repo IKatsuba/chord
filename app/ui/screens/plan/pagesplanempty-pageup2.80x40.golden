@@ -1,0 +1,99 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+   └─────────────┘
+
+   two
+
+   ┌─ sh ─[copy]─[run]─┐
+   │ $ go              │
+   │   go x            │
+   └───────────────────┘
+
+   ┌─[copy]─┐
+   │ plain  │
+   └────────┘
+
+ ⏺ one
+
+   ┌─ ts ─[copy]─┐
+   │ first();    │
+   └─────────────┘
+
+ ── ↓ 37 lines below · end to jump to the bottom ──────────────────────────────
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                 │
+│                                                                              │
+│ fake has a plan. Do you want to proceed?                                     │
+│   1. Yes, start implementing                                                 │
+│   2. No, keep planning                                                       │
+│   3. No, and leave plan mode                                                 │
+│                                                                              │
+│ ❯ Note    Tell fake what to change, sent with 2 (optional)                   │
+│                                                                              │
+│ Enter to keep planning with this note · ↑ to the options · Esc to keep       │
+│ planning                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:3-18 p244
+4:3-10 p244
+4:16-17 p244
+4:22-24 p244
+5:3-4 p244
+5:23-24 p244
+6:3-4 p244
+6:23-24 p244
+7:3-24 p244
+9:3-5 p244
+9:11-13 p244
+10:3-4 p244
+10:12-13 p244
+11:3-13 p244
+15:3-10 p244
+15:16-18 p244
+16:3-4 p244
+16:5-10 #8cc8ff
+16:17-18 p244
+17:3-18 p244
+19:1-79 - - dim
+21:1-2 #d2ffe4
+21:2-4 #0a7470
+21:5-41 #47e7a5
+21:42-46 - - dim
+22:0-80 #b1b9f9
+23:0-1 #b1b9f9
+23:2-14 #b1b9f9 - bold
+23:79-80 #b1b9f9
+24:0-80 #b1b9f9
+25:0-1 #b1b9f9
+25:79-80 #b1b9f9
+26:0-1 #b1b9f9
+26:79-80 #b1b9f9
+27:0-1 #b1b9f9
+27:79-80 #b1b9f9
+28:0-1 #b1b9f9
+28:79-80 #b1b9f9
+29:0-80 #b1b9f9
+30:0-3 #b1b9f9
+30:4-8 #b1b9f9 - bold
+30:10-11 - - reverse
+30:12-60 - - dim
+30:79-80 #b1b9f9
+31:0-80 #b1b9f9
+32:0-1 #b1b9f9
+32:2-72 - - dim
+32:79-80 #b1b9f9
+33:0-1 #b1b9f9
+33:2-10 - - dim
+33:79-80 #b1b9f9
+34:0-80 #b1b9f9
+36:0-80 p244
+37:0-1 p244
+37:79-80 p244
+38:0-80 p244
+39:2-78 - - dim

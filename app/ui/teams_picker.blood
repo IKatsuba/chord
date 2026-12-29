@@ -1,0 +1,132 @@
+/// The picker of `/team` in the window: the saved teams with the runs that are open, in a frame over the prompt, as TeamsPicker of the Dart
+/// app. docs/design/CHD-696.md, 11.
+namespace chord.ui
+
+/// The rows of the frame that are no team, and not the line under the title: its edge, the title, a hint and the blank rows between.
+priv const TEAMS_AROUND: u64 = 6
+
+/// The open picker, over what was read for it: that is not read again. Its first row is lit each time it comes into sight, and the times stand
+/// still from then on.
+pub struct TeamsPicker { listing: chord.teams.Listing, seen_at: Option<u64> = .None, list: Option<cellkit.Choices> = .None }
+
+/// What is wrong with a file may name a value with a line break in it; in the Dart app such a row takes two, and the list is cut short.
+pub fn TeamsPicker.new(listing: chord.teams.Listing) -> TeamsPicker {
+    let its = listing.clone()
+    for each in mut its.teams { if each.found.held is .Broken { why } { each.found.held = .Broken { why: why.replace("\n", " ") } } }
+    TeamsPicker { listing: move its }
+}
+
+/// Whether it is there with the keys, which it is too where the window has no row for it. The shortcuts and a request that has the keys go
+/// before it.
+fn Window.has_teams(w: Window) -> bool { w.teams.picker.is_some() && w.picker.is_none() && !w.is_help && w.heard_by().is_none() && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Opens it for main's session, under a row with the command that stands there as long.
+fn Window.open_teams(mut w: Window, session: u64, command: str, listing: chord.teams.Listing) {
+    let .Some(key) = w.app.agent_of(session) else { return }
+    if key != w.app.teller.roster.main_key() { return }
+    w.close_teams()
+    w.told += 1
+    let at = w.app.place(key)
+    w.app.sessions[at].team_listed("team-${w.told}", command)
+    w.teams.picker = .Some(TeamsPicker.new(listing))
+}
+
+priv fn Window.close_teams(mut w: Window) {
+    w.teams.picker = .None
+    w.app.sessions[0].team_unlisted()
+}
+
+/// How many teams it lists now.
+fn Window.teams_listed(w: Window) -> u64 { if w.teams.picker is .Some(p) { if p.list.is_some() { return p.listing.teams.len() } }; 0 }
+
+/// Lets the times stand from the first frame in which it is in sight.
+fn Window.time_teams(mut w: Window, now: chord.session.Now) {
+    if !w.has_teams() { return }
+    let .Some(p) = std.mem.replace(mut w.teams.picker, .None) else { return }
+    p.seen_at = .Some(p.seen_at ?? now.wall)
+    w.teams.picker = .Some(move p)
+}
+
+/// Lays it out where it is in sight. Out of sight it forgets which is lit.
+fn Window.fit_teams(mut w: Window) -> Framed {
+    let is_there = w.has_teams()
+    let .Some(was) = std.mem.replace(mut w.teams.picker, .None) else { return Framed {} }
+    let p = was
+    let out = Framed {}
+    if is_there { out = p.framed(w.keys.leave, w.look.clone() ?? Look {}, w.cols, w.rows, std.num.min(w.above, w.rows), w.cols) } else {
+        p.list = .None
+        p.seen_at = .None
+    }
+    w.teams.picker = .Some(move p)
+    out
+}
+
+/// What a key does while it has the keys.
+fn Window.pick_team(mut w: Window, action: Action, now: chord.session.Now) {
+    let what: cellkit.Choosing = match action { .ChoiceUp => .Up, .ChoiceDown => .Down, .Choose => .Lit, .Pick(n) => .Number(n), .Leave => return w.close_teams(), _ => return w.act(action, .None, now) }
+    let .Some(p) = w.teams.picker.clone() else { return }
+    let next = p
+    if next.choose(what) is .Some(draft) {
+        w.close_teams()
+        return w.set_draft(draft)
+    }
+    w.teams.picker = .Some(move next)
+}
+
+/// Moves the lit one, or says what stands in the box once a team is taken. One that is refused is not.
+pub fn TeamsPicker.choose(mut p: TeamsPicker, what: cellkit.Choosing) -> Option<str> {
+    let .Some(list) = p.list else { return .None }
+    let taken = list.act(what)
+    p.list = .Some(list)
+    if taken is .Some(i) { picked_draft(p.listing.teams[i].found) } else { .None }
+}
+
+/// Lays it out in a window of `cols` and `rows`, of which `room` stand above the blank row over the prompt. The teams are in columns for a window of
+/// `laid_for`.
+priv fn TeamsPicker.framed(mut p: TeamsPicker, leave: str, look: Look, cols: u64, rows: u64, room: u64, laid_for: u64) -> Framed {
+    let inside = std.num.max(cols.saturating_sub(4), 1)
+    let count = p.listing.teams.len()
+    let title = cellkit.Rows {}
+    title.text(cellkit.Styled.of("Teams", bold(look.permission)), inside)
+    let words = cellkit.Rows {}
+    words.text(styled(teams_where(p.listing, cols), look.dim), inside)
+    // `framed_rows` counts one row for the line under the title.
+    let listed = if count == 0 { 0 } else { cellkit.framed_rows(std.num.max(rows / 4, 3), (room + 1).saturating_sub(words.len()), count) }
+    if listed == 0 { p.list = .None } else {
+        let list = p.list ?? cellkit.Choices { counts_below_alone: true }
+        list.fit(count, listed)
+        p.list = .Some(list)
+    }
+    let says: Vec<str> = []
+    if p.list is .Some(list) { says = teams_hint(.Some(p.listing.teams[list.lit].found.clone()), cols) }
+    if !leave.is_empty() { says.push("${capital(leave)} to close") }
+    let body = cellkit.Rows {}
+    if count == 0 { body.text(cellkit.Styled.of(chord.teams.NO_TEAMS), inside) } else if p.list is .Some(list) {
+        let labels = team_choices(p.listing, p.seen_at ?? 0, laid_for)
+        for i in 0..count { labels[i] = cellkit.numbered(i, count, chord.json.plain(labels[i])) }
+        body = list.rows(inside, labels, .{ lit: look.permission, dim: look.dim, has_numbers: true })
+    }
+    let hint = cellkit.Rows {}
+    hint.text(styled(std.text.join(says, " · "), look.dim), inside, .{}, .{}, .{ wrap: .None, cut: .Clip })
+
+    let body_y = 1 + title.len() + words.len() + 1
+    let hint_y = if body.len() > 0 { body_y + body.len() + 1 } else { body_y }
+    let out = Framed { width: cols, height: std.num.min(hint_y + 2, room) }
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    let (end, across) = (out.height.saturating_sub(1), std.num.min(inside, cols.saturating_sub(4)))
+    let words_y = 1 + title.len()
+    out.plate(move title, 2, 1, end, across)
+    out.plate(move words, 2, words_y, end, across)
+    out.plate(move body, 2, body_y, end, across)
+    out.plate(move hint, 2, hint_y, end, across)
+    out
+}
+
+/// The picker alone at the foot of a grid, its columns laid for the width `laid_for`. In the window that is the width it is drawn in, so they are laid anew
+/// for each.
+pub fn TeamsPicker.paint(mut p: TeamsPicker, mut g: terminal.Grid, now: u64, rows: u64, look: Look, laid_for: u64) {
+    if p.seen_at.is_none() { p.seen_at = .Some(now) }
+    let f = p.framed("esc", look, g.cols, rows, g.rows, laid_for)
+    let top = g.rows - f.height
+    for each in f.plates { for y in 0..each.height { each.rows.paint(mut g, each.from + y, each.x, top + each.y + y, each.width) } }
+}

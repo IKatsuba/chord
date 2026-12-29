@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › fix the parser
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › say nothing
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › Parser with a capital
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › the parser again
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ ⏺ Done.
+
+ › wait:2200 ask:diff
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  search prompts: parser
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › the parser again                                                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                                Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+8:1-2 - - dim
+14:1-2 - - dim
+24:1-2 - - dim
+32:1-2 - - dim
+33:1-119 - - dim
+34:2-17 - - dim
+34:24-25 - - reverse
+36:0-120 p244
+37:0-1 p244
+37:8-14 - - reverse
+37:119-120 p244
+38:0-120 p244
+39:96-118 - - dim

@@ -1,0 +1,120 @@
+namespace chord.host
+
+/// Takes steps until something is told, no more than `most`.
+priv fn Finder.tells(mut f: Finder, most: u64 = 10_000) -> Vec<FromIo> needs { std.sys.Fs } {
+    for _ in 0..most {
+        f.step()
+        if !f.news.is_empty() { return std.mem.take(mut f.news) }
+    }
+    []
+}
+
+/// A folder where two links lead back to it: a walk of it does not end in anybody's time.
+priv fn endless(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/endless/in")?
+    std.sys.write_text("$dir/endless/a.txt", "")?
+    for name in ["one", "two"] { std.sys.Fs.symlink("..", "$dir/endless/in/$name")? }
+    "$dir/endless"
+}
+
+test "finder: a walk that nobody wants any more ends, and holds up no other" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-finder-")?
+        let box = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let long = endless(box)?
+        std.sys.Fs.make_dir_all("$box/short")?
+        std.sys.write_text("$box/short/b.txt", "")?
+        let f = Finder {}
+        f.obey(.List { id: 1, cwd: long.clone() })
+        f.obey(.Find { id: 2, names: ["a.txt"], cwd: long.clone() })
+        assert f.tells(2000).is_empty() && f.walks.len() == 2 && f.walks[0].files.len() > 100
+        // A prompt's walk is not behind them.
+        f.obey(.Find { id: 3, names: ["b.txt", "c.txt", "b.txt"], cwd: "$box/short" })
+        assert f.tells() == [.Found { id: 3, names: ["b.txt", "b.txt"] }]
+        f.obey(.Forget { id: 1 })
+        f.obey(.Forget { id: 2 })
+        assert f.walks.is_empty() && f.tells(10).is_empty()
+    }
+}
+
+test "finder: a query comes to the files of its list, the last one alone, and to none that is forgotten" {
+    provide { std.sys.Host } {
+        let f = Finder {}
+        f.lists.push(Files { id: 1, files: ["src/${n}_main.dart" for n in 0..1000] })
+        f.obey(.Match { id: 1, number: 1, query: "main" })
+        assert f.tells(3).is_empty()
+        f.obey(.Match { id: 1, number: 2, query: "77" })
+        let told = f.tells(4)
+        assert told.len() == 1
+        let .Matched { number, files, .. } = told[0].clone() else { return assert false }
+        // The shorter first where two are equal, as they came where they are as long.
+        assert number == 2 && files.slice(0, 3) == ["src/77_main.dart", "src/770_main.dart", "src/771_main.dart"]
+        f.obey(.Match { id: 1, number: 3, query: "a" })
+        assert f.tells(4)[0] is .Matched { files: all, .. } && all.len() == FILES_MAX
+        f.obey(.Match { id: 1, number: 4, query: "a" })
+        f.obey(.Forget { id: 1 })
+        f.obey(.Match { id: 1, number: 5, query: "a" })
+        assert f.tells(10).is_empty() && f.lists.is_empty() && f.searches.is_empty()
+    }
+}
+
+test "finder: one folder or file of rules that cannot be read, and there is no list and no link" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-finder-")?
+        let box = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in ["shut", "rule", "bytes", "marked", "left_out/shut"] { std.sys.Fs.make_dir_all("$box/$name")? }
+        std.sys.write_text("$box/rule/.gitignore", "[z-a]\n")?
+        std.sys.Fs.write("$box/bytes/.gitignore", [0x61, 0xFF, 0x0A])?
+        std.sys.write_text("$box/marked/.gitignore", "\u{feff}a.txt\n")?
+        std.sys.write_text("$box/marked/a.txt", "")?
+        std.sys.write_text("$box/left_out/.gitignore", "shut/\n")?
+        let shut = std.os.open("$box/shut", std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move shut)
+        let inner = std.os.open("$box/left_out/shut", std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move inner)
+        for fd in [shut.borrow().raw_fd(), inner.borrow().raw_fd()] { std.os.fchmod(fd, 0)? }
+        let f = Finder {}
+        let said: Vec<Vec<FromIo>> = []
+        for name in ["shut", "rule", "bytes", "marked", "left_out", "gone"] {
+            f.obey(.List { id: 1, cwd: "$box/$name" })
+            said.push(f.tells())
+            f.obey(.Forget { id: 1 })
+        }
+        f.obey(.Find { id: 2, names: [".gitignore"], cwd: "$box/rule" })
+        let linked = f.tells()
+        for fd in [shut.borrow().raw_fd(), inner.borrow().raw_fd()] { std.os.fchmod(fd, 0o755)? }
+        for i in 0..3 { assert said[i] == [.NotListed { id: 1 }] }
+        for i in 3..5 { assert said[i] == [.Listed { id: 1, files: [".gitignore"] }] }
+        // As the Dart app says of a folder that is gone.
+        assert said[5] == [.Listed { id: 1, files: ["."] }]
+        assert linked == [.Found { id: 2, names: [] }]
+    }
+}
+
+test "finder: the thread tells main beside the agents' batches, and ends in the middle of a walk" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-finder-")?
+        let box = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let long = endless(box)?
+        std.sys.Fs.make_dir_all("$box/short")?
+        std.sys.write_text("$box/short/b.txt", "")?
+        let link = Link.open()
+        let told: Vec<FromIo> = []
+        let is_out = false
+        scope {
+            let t = fork { find_files(link) { } }
+            link.find(.List { id: 1, cwd: long.clone() })
+            link.find(.List { id: 2, cwd: "$box/short" })
+            // Without the short one's word the long one ends all the same.
+            if move link.news.recv_timeout(5_000_000_000) is .Ok(batch) { told = batch }
+            is_out = link.is_out.load(.Acquire)
+            link.find(.Leave)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert told == [.Listed { id: 2, files: ["b.txt"] }] && is_of_finder(told) && !is_out && !is_of_finder([.Up])
+    }
+}

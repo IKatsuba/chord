@@ -1,0 +1,104 @@
+/// The loop that a host turns, by its bytes and times.
+namespace cellkit
+
+priv struct Told { log: str = "", wait: Option<u64> = .None, cols: u64 = 0, rows: u64 = 0, frames: u64 = 0 }
+
+priv fn turned(mut h: Hosted, mut t: Told, ms: u64) -> Option<u64> {
+    let cues = Cues {}
+    let next = h.turn(mut t, Now { ms }, mut cues,
+        { t, ev, text, c => {
+            match ev {
+                .Key { code, .. } => t.log.push("k$code "),
+                .Paste { .. } => t.log.push("p<$text> "),
+                .Mouse { col, row, .. } => { t.log.push("m$col,$row "); c.raw = "<raw>" },
+                _ => t.log.push("? "),
+            }
+            true
+        } },
+        { t, w, _ => { t.log.push("w${w.rows} "); true } },
+        { t, _ => t.wait },
+        { t, now, c => { t.log.push("due${now.ms} "); t.wait = .None; c.redraw = true } },
+        { t, cols, rows, _ => { t.cols = cols; t.rows = rows; t.frames += 1 } },
+        { t, g => { let _ = terminal.put_str(mut g, 0, 0, "frame ${t.frames}", terminal.style_full(.Default, .Default, terminal.Attr { bits: 0 })) } })
+    next
+}
+
+priv fn hosted() -> Hosted { Hosted.new(20, 4, terminal.caps_for("xterm-256color", "truecolor", .None, .None), true) }
+
+priv fn sent(mut h: Hosted) -> str { std.text.from_utf8_lossy(h.take().view_of()) }
+
+test "hosted: it opens its screen, draws once, and then waits for nothing" {
+    let h = hosted()
+    let t = Told {}
+    assert turned(mut h, mut t, 100) == .None
+    let bytes = sent(mut h)
+    assert bytes.starts_with("\u{1b}[?1049h\u{1b}[?25l\u{1b}[?2004h\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h")
+    assert bytes.contains("frame 1") && t.cols == 20 && t.rows == 4
+    assert turned(mut h, mut t, 200) == .None
+    assert sent(mut h) == "" && t.frames == 1
+}
+
+test "hosted: a key is heard at once and drawn no sooner than 16 ms after the last frame" {
+    let h = hosted()
+    let t = Told {}
+    let _ = turned(mut h, mut t, 100)
+    h.type("a")
+    assert turned(mut h, mut t, 105) == .Some(11)
+    assert t.log == "k97 " && t.frames == 1
+    assert turned(mut h, mut t, 116) == .None
+    assert t.frames == 2
+}
+
+test "hosted: escape alone is a key when nothing follows it in time" {
+    let h = hosted()
+    let t = Told {}
+    let _ = turned(mut h, mut t, 100)
+    h.type("\u{1b}")
+    assert turned(mut h, mut t, 200) == .Some(30)
+    assert t.log == ""
+    let _ = turned(mut h, mut t, 230)
+    assert t.log == "k${terminal.KEY_ESCAPE} "
+}
+
+test "hosted: the wheel comes together until a frame, and before a key that follows it" {
+    let h = hosted()
+    let t = Told {}
+    let _ = turned(mut h, mut t, 100)
+    for _ in 0..3 { h.type("\u{1b}[<65;2;2M"); let _ = turned(mut h, mut t, 104) }
+    assert t.log == ""
+    let _ = turned(mut h, mut t, 116)
+    assert t.log == "w3 "
+    h.type("\u{1b}[<64;2;2Ma")
+    let _ = turned(mut h, mut t, 117)
+    assert t.log == "w3 w-1 k97 "
+}
+
+test "hosted: a paste comes as its text, a button with its cell, and raw bytes go out" {
+    let h = hosted()
+    let t = Told {}
+    h.type("\u{1b}[200~a\rb\u{1b}[201~\u{1b}[<0;3;2M")
+    let _ = turned(mut h, mut t, 100)
+    assert t.log == "p<a\nb> m2,1 "
+    assert sent(mut h).contains("<raw>")
+}
+
+test "hosted: what the app waits for by itself comes in its time and only once" {
+    let h = hosted()
+    let t = Told { wait: .Some(50) }
+    assert turned(mut h, mut t, 100) == .Some(50)
+    h.type("a")
+    // An earlier time is not put off by a later answer.
+    assert turned(mut h, mut t, 120) == .Some(30)
+    assert turned(mut h, mut t, 150) == .None
+    assert t.log == "k97 due150 "
+}
+
+test "hosted: another size draws everything anew" {
+    let h = hosted()
+    let t = Told {}
+    let _ = turned(mut h, mut t, 100)
+    let _ = sent(mut h)
+    h.resize(30, 5)
+    let _ = turned(mut h, mut t, 200)
+    assert t.cols == 30 && t.rows == 5 && sent(mut h).contains("frame 2")
+}

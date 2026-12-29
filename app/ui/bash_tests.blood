@@ -1,0 +1,146 @@
+/// Bash mode by hand: what starts a command and what does not, the mode of each draft, and what Esc takes first.
+namespace chord.ui
+
+/// The commands that were to be run, each once.
+priv fn Hand.runs(mut h: Hand) -> Vec<str> { [command.clone() for (_, command) in std.mem.replace(mut h.ran, [])] }
+
+priv fn Hand.ends_run(mut h: Hand, proc: u64) { let _ = h.hears([.Ran { proc, code: .Some(0), is_stopped: false }]) }
+
+test "bash: only Enter on a draft in bash mode starts a command, never a paste, a walk, what comes back or an agent" {
+    let h = hand(80, 24)
+    h.pastes("!echo one\necho two\n")
+    assert h.w.is_bash && h.draft() == "echo one\necho two\n" && h.runs().is_empty()
+    h.reads("$CTRL_C")
+    assert h.w.is_bash && h.draft() == ""
+    // Blanks alone are no command.
+    h.reads("  \r")
+    assert h.draft() == "  " && h.runs().is_empty()
+    h.reads("$CTRL_C echo a \r")
+    assert h.runs() == [" echo a "] && !h.w.is_bash && h.draft() == ""
+    // Another waits until that one is over, and nothing keeps it for later.
+    h.reads("!echo b\r")
+    assert h.runs().is_empty() && h.w.is_bash && h.draft() == "echo b"
+    h.ends_run(2)
+    assert h.runs().is_empty()
+    h.reads("${CTRL_C}\u{1b}[A")
+    assert h.w.is_bash && h.draft() == " echo a " && h.runs().is_empty()
+    h.reads("$CTRL_C\u{7f}go\r")
+    assert h.runs().is_empty() && h.prompts().len() == 1
+    h.replies("!echo c\n\n```sh\necho c\n```")
+    h.reads("!!\r")
+    h.reads("x\r")
+    assert h.runs() == ["!"]
+    // One that comes back out of the queue is only a draft.
+    h.reads(ESC)
+    h.ends_run(3)
+    h.reads(ESC)
+    assert h.draft() == "x" && !h.w.is_bash && h.runs().is_empty()
+}
+
+test "bash: with a request that has the keys Enter is the request's, and a command goes on beside the turn" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("!echo a")
+    h.asks(7, "Run")
+    h.reads("\r")
+    assert h.runs().is_empty() && h.w.is_bash && h.draft() == "echo a"
+}
+
+test "bash: the mode is the draft's own, set aside, on a walk and out of the queue" {
+    let h = hand(80, 24)
+    h.reads("a\u{1}!")
+    assert !h.w.is_bash && h.draft() == "!a"
+    // Set aside it comes back as it was.
+    h.reads("\u{1b}[B!ls\u{1b}[B")
+    assert !h.w.is_bash && h.draft() == ""
+    h.reads("\u{1b}[A")
+    assert h.w.is_bash && h.draft() == "ls"
+    h.reads("\u{1b}[1;5H\u{1b}[1;9A")
+    assert !h.w.is_bash && h.draft() == "!a"
+    let g = hand(80, 24)
+    g.reads("hold\r")
+    g.reads("a\u{1}!\r")
+    assert g.draft() == "" && g.w.app.sessions[0].queue.len() == 1
+    g.reads(ESC)
+    assert g.w.is_bash && g.draft() == "a"
+}
+
+test "bash: undo and redo that bring a text with ! into an empty draft enter the mode, and into another do not" {
+    let h = hand(80, 24)
+    h.reads("echo ok\u{1}!\u{5}\u{15}")
+    assert !h.w.is_bash && h.draft() == ""
+    h.reads("\u{1a}")
+    assert h.w.is_bash && h.draft() == "echo ok" && h.w.draft.caret() == 7
+    h.reads("\u{1a}")
+    assert h.w.is_bash && h.draft() == "echo ok"
+    h.reads("\r")
+    assert h.runs() == ["echo ok"]
+    let g = hand(80, 24)
+    g.reads("a \u{1}!\u{5}b\u{17}")
+    assert g.draft() == "!a "
+    g.reads("\u{1a}")
+    assert !g.w.is_bash && g.draft().starts_with("!a")
+}
+
+test "bash: Backspace leaves only an empty draft, and a key that a file gives goes before the mode's" {
+    let h = hand(80, 24)
+    h.reads("!a\u{7f}")
+    assert h.w.is_bash
+    h.reads("\u{7f}")
+    assert !h.w.is_bash
+    h.reads("!!")
+    assert h.w.is_bash && h.draft() == "!"
+    let g = hand(80, 24)
+    let read = read_keys(r#"{"bindings":[{"context":"Chat","bindings":{"!":"help:toggle"}}]}"#)
+    g.w.rebind(read.map.clone(), "")
+    g.reads("!")
+    assert !g.w.is_bash && g.w.is_help
+}
+
+test "bash: Esc stops the command before it interrupts the turn or puts the list of commands away" {
+    let h = hand(80, 24)
+    h.tells(r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review"}]}"#)
+    h.reads("go\r")
+    h.reads("!sleep 5\r")
+    assert h.runs() == ["sleep 5"]
+    h.reads("/")
+    assert h.w.is_completing()
+    h.sent.clear()
+    h.reads(ESC)
+    assert h.stopped == [2] && h.w.is_completing() && h.sent.is_empty()
+    let _ = h.hears([.Ran { proc: 2, code: .None, is_stopped: true }])
+    assert h.shows("Stopped by the user")
+    h.reads(ESC)
+    assert !h.w.is_completing() && h.sent.is_empty()
+    h.reads(ESC)
+    assert h.sent.any({ line => line.contains("session/cancel") })
+}
+
+test "bash: a copy takes the command and all it said, line by line, and not what chord says of it" {
+    let h = hand(40, 24)
+    h.reads("!echo a\r")
+    let _ = h.hears([.Printed { proc: 2, is_error: false, text: "a line that is longer than the window is wide\ntwo\n" }, .Printed { proc: 2, is_error: true, text: "err\n" }, .Ran { proc: 2, code: .Some(3), is_stopped: false }])
+    assert h.shows("Exit code 3")
+    let rows = h.screen().lines()
+    let (from, to): (u64, u64) = (0, 0)
+    for y in 0..rows.len() {
+        if rows[y].starts_with(" ! echo a") { from = y + 1 }
+        if rows[y].contains("Exit code 3") { to = y + 1 }
+    }
+    assert from > 0 && to > from
+    h.reads("\u{1b}[<0;4;${from}M")
+    h.reads("\u{1b}[<32;8;${to - 1}M")
+    h.reads("\u{1b}[<32;30;${to}M")
+    h.reads("\u{1b}[<0;30;${to}m")
+    assert h.copied == "echo a\na line that is longer than the window is wide\ntwo\nerr"
+}
+
+test "bash: no undo goes back over the way into the mode" {
+    for way in ["!", "\u{1b}[200~!\u{1b}[201~", "\u{10}bash\r"] {
+        let h = hand(80, 24)
+        h.reads("a\u{7f}$way")
+        assert h.w.is_bash && h.draft() == ""
+        h.reads("\u{1a}")
+        assert h.w.is_bash && h.draft() == ""
+    }
+}

@@ -1,0 +1,25 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▄     chord v0.78.0
+ ──────────────────────────────────────────────────────────────────────────────
+  /team     Describe, keep and run teams of agents
+  /theme    Choose chord's colours for a dark or light terminal
+  /vim      Turn vim mode for the prompt on or off
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › /                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands                                   Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-79 - - dim
+2:2-50 - - dim
+3:2-63 - - dim
+4:2-50 #b1b9f9
+6:0-80 p244
+7:0-1 p244
+7:79-80 p244
+8:0-80 p244
+9:2-78 - - dim

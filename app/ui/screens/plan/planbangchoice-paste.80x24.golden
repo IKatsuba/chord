@@ -1,0 +1,55 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+      Todos
+      ☒ Read the connection
+      ◐ Move the routing
+      ☐ Run the tests
+      ☐ Left out
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                 │
+│                                                                              │
+│ fake has a plan. Do you want to proceed?                                     │
+│ ❯ 1. Yes, accept the plan                                                    │
+│   2. No, keep planning                                                       │
+│                                                                              │
+│   Note  Tell fake what to change, sent with 2 (optional)                     │
+│                                                                              │
+│ Enter to pick · 1–2 · ↑↓ to move · Esc to keep planning                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ !                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ! for bash mode                                       Opus 5.6 · high effort
+--- styles
+5:6-16 - - dim+strike
+7:1-2 #d2ffe4
+7:2-4 #0a7470
+7:5-41 #47e7a5
+7:42-46 - - dim
+8:0-80 #b1b9f9
+9:0-1 #b1b9f9
+9:2-14 #b1b9f9 - bold
+9:79-80 #b1b9f9
+10:0-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-80 #b1b9f9
+15:0-1 #b1b9f9
+15:10-58 - - dim
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-57 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 #fd5db1
+21:0-80 #fd5db1
+22:0-80 #fd5db1
+23:2-17 #fd5db1
+23:56-78 - - dim

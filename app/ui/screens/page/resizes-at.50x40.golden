@@ -1,0 +1,84 @@
+# what chord draws
+
+
+             ▀▄
+             ▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+             ▄▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+             ▀▀
+                 v0.78.0 · ~/work
+
+  Select agent
+
+    1.  auggie · Auggie CLI
+    2.  bob · Bob
+    3.  claude · Claude Agent
+    4.  cline · Cline
+    5.  codebuddy-code · Codebuddy Code
+    6.  codex · Codex
+    7.  cursor-cloud · Cursor Cloud Agents
+    8.  deepagents · DeepAgents
+    9.  dimcode · DimCode
+    10. dirac · Dirac
+    11. factory-droid · Factory Droid
+    12. fast-agent
+    13. gemini · Gemini CLI
+    14. github-copilot-cli · GitHub Copilot
+    15. glm-acp-agent · GLM Agent
+    16. grok-build · Grok Build
+    17. kilo · Kilo
+    18. kimi · Kimi Code
+  ❯ 19. minimax-code · MiniMax Code
+    20. minion-code · Minion Code
+    21. nova · Nova
+    22. pi-acp · pi ACP
+    23. qoder · Qoder CLI
+    24. qwen-code · Qwen Code
+    25. sigit · siGit Code
+
+  ↑↓ or j/k to move · Enter or 1–9 to select ·
+  Esc to cancel
+
+
+--- styles
+2:13-14 #befada #a4f4ce
+2:14-15 #96f1c7
+3:13-14 #8beec1
+3:14-15 #7cebba #63e5ad
+3:15-16 #6ee7b3 #55e1a7
+3:16-17 #47dea0
+3:19-38 #3fdc9c
+4:13-14 #3eda9b
+4:14-15 #49dea1 #38ce96
+4:15-16 #3dd89b #32c291
+4:16-17 #37cc95
+4:19-38 #3fdc9c
+5:13-14 #33c492 #27ae88
+5:14-15 #2db88d
+6:17-33 - - dim
+10:15-27 - - dim
+11:12-17 - - dim
+12:15-29 - - dim
+13:14-21 - - dim
+14:23-39 - - dim
+15:14-21 - - dim
+16:21-42 - - dim
+17:19-31 - - dim
+18:16-25 - - dim
+19:14-21 - - dim
+20:22-37 - - dim
+22:15-27 - - dim
+23:27-43 - - dim
+24:22-33 - - dim
+25:19-31 - - dim
+26:13-19 - - dim
+27:13-24 - - dim
+28:2-20 #b1b9f9
+28:21-35 #b1b9f9 - dim
+29:20-33 - - dim
+30:13-19 - - dim
+31:15-23 - - dim
+32:14-25 - - dim
+33:18-29 - - dim
+34:14-26 - - dim
+36:2-46 - - dim
+37:2-15 - - dim

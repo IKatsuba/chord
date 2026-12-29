@@ -1,0 +1,212 @@
+/// Parts of the window that stand alone, with the window's own keys and looks: the box of a permission, the prompt, and the plan under the working
+/// line. For a program that shows them without a session; what they are answered and what is sent is for it to read.
+namespace chord.ui
+
+/// The keys of a part, as nobody has moved them.
+priv fn lone_moment(options: Option<u64>) -> Moment {
+    // As over a draft: what opens the shortcuts over an empty one types here.
+    Moment { options, can_steer: false, has_draft: true }
+}
+
+/// The table of that moment with only what a part can do: a sequence of the window's other actions, as ctrl+x a, would hold back the key after it.
+priv fn lone_table(keys: Keys, options: Option<u64>) -> cellkit.Keymap<Place, Action> {
+    let map = keys.table(lone_moment(options))
+    map.only { action => if options.is_some() { action is .Reject | .ChoiceUp | .ChoiceDown | .Choose | .Pick(_) } else { action is .Submit | .Newline | .Older | .Newer | .Climb(_) } }
+    map
+}
+
+/// How a permission was answered.
+@derive(Eq, Show)
+pub enum Verdict {
+    Rejected
+    /// The id of the option.
+    Chose(str)
+}
+
+pub struct AskAlone {
+    wait: chord.session.Wait
+    look: Look
+    keys: Keys = Keys.of(default_keys())
+    held: cellkit.Held = cellkit.Held {}
+    heard: Heard = Heard {}
+    typed: Typed = Typed {}
+    /// Since when it is in view, none before a frame has shown it.
+    from: Option<u64> = .None
+    chosen: u64 = 0
+    box: Ask = Ask {}
+    /// The first answer; no later one counts.
+    pub answer: Option<Verdict> = .None
+}
+
+pub fn AskAlone.new(move wait: chord.session.Wait, look: Look) -> AskAlone { AskAlone { wait: move wait, look: look.clone() } }
+
+/// Asks the same again. What was pressed and typed before still counts as that.
+pub fn AskAlone.again(mut a: AskAlone) {
+    a.from = .None
+    a.chosen = 0
+    a.answer = .None
+}
+
+/// Takes a key; true when the box changes.
+pub fn AskAlone.event(mut a: AskAlone, ev: terminal.Event, now: u64) -> bool {
+    let .Key { kind, .. } = ev else { return false }
+    if kind == terminal.KEY_RELEASE { return false }
+    let readings = cellkit.readings(ev, layout_keys)
+    let count = choices(a.wait)
+    let is_letter = types(ev)
+    let press = Struck {
+        is_held: a.heard.hears(readings, kind == terminal.KEY_REPEAT, now),
+        is_enter: readings.any({ r => r.stroke == cellkit.Stroke { code: terminal.KEY_ENTER } }),
+        is_digit: is_letter && readings.any({ r => r.stroke.code >= '1' && r.stroke.code <= '9' && (r.stroke.code - '1').to_u64() < count }),
+    }
+    if a.answer.is_some() { return false }
+    let is_going = a.typed.is_going(now)
+    if is_too_soon(press, a.held, a.typed, a.from, now) {
+        if press.is_enter { a.typed.has_fallen = false }
+        if is_letter && (!press.is_digit || is_going) { a.typed.takes(true, now) }
+        return false
+    }
+    let did = pressed(lone_table(a.keys, .Some(count)), mut a.held, readings, true, is_letter, now)
+    if did is .Free && is_letter || is_letter && is_going { a.typed.takes(true, now) }
+    if press.is_enter { a.typed.has_fallen = false }
+    let .Act(action) = did else { return false }
+    if reply_of(action, a.chosen, count) is .Some(reply) {
+        a.answer = .Some(match reply { .Reject => .Rejected, .Option(at) => .Chose(a.wait.options[at].id.clone()) })
+        return true
+    }
+    if count == 0 || !(action is .ChoiceUp | .ChoiceDown) { return false }
+    a.chosen = next_choice(a.chosen, count, action == .ChoiceUp)
+    true
+}
+
+/// Whether the frame that follows shows its options. No Enter or digit answers a box whose options are out of view, or came into it a moment ago.
+pub fn AskAlone.sees(mut a: AskAlone, is_seen: bool, now: u64) { if !is_seen { a.from = .None } else if a.from.is_none() { a.from = .Some(now) } }
+
+/// Lays it out whole, however high that is; how many rows it takes, a blank one over it among them.
+pub fn AskAlone.fit(mut a: AskAlone, cols: u64) -> u64 {
+    a.box = Ask.of(std.mem.replace(mut a.box, Ask {}), Asker { runtime: "" }, a.wait, .{}, a.look, cols, std.u64.MAX, std.u64.MAX, 0, a.chosen, .{}, a.keys)
+    a.box.height()
+}
+
+/// Its rows with the options as it was laid out, from the first to before the last; the blank one over the box is row 0.
+pub fn AskAlone.options(a: AskAlone) -> (u64, u64) {
+    let foot = a.box.height() - 1 - a.box.foot.len()
+    (foot + a.box.options_from, foot + a.box.options_to)
+}
+
+pub fn AskAlone.paint(a: AskAlone, mut g: terminal.Grid, y: u64) { a.box.paint(mut g, y, a.look, cellkit.List.new()) }
+
+/// The prompt with its draft, and the walk through what was sent where it `keeps` that. It knows no commands, files or images: `/`, `@`, `!` and `?` are text.
+pub struct PromptAlone {
+    look: Look
+    keys: Keys = Keys.of(default_keys())
+    edits: Vec<(cellkit.Stroke, Edit)> = edits(default_keys())
+    held: cellkit.Held = cellkit.Held {}
+    pub draft: cellkit.Area
+    keeps: bool
+    history: chord.history.History = .{}
+    walk: chord.history.Walk = .{}
+    /// What was sent last, until it is taken.
+    pub sent: Option<str> = .None
+    cols: u64 = 0
+}
+
+pub fn PromptAlone.new(look: Look, keeps: bool) -> PromptAlone { PromptAlone { look: look.clone(), keeps, draft: cellkit.Area.new() } }
+
+/// Takes a key, or a paste with its `text`; true when the prompt changes.
+pub fn PromptAlone.event(mut p: PromptAlone, ev: terminal.Event, text: str, now: u64) -> bool {
+    if ev is .Paste { .. } { return p.draft.insert(text) }
+    let .Key { kind, code, .. } = ev else { return false }
+    if kind == terminal.KEY_RELEASE { return false }
+    let readings = cellkit.readings(ev, layout_keys)
+    match pressed(lone_table(p.keys, .None), mut p.held, readings, false, types(ev), now) {
+        .Act(.Submit) => p.submit(),
+        .Act(.Newline) => p.draft.newline(),
+        .Act(.Older) => p.walk_on(true),
+        .Act(.Newer) => p.walk_on(false),
+        .Act(.Climb(stroke)) => if p.draft.is_at_edge(stroke.code == terminal.KEY_UP) { p.walk_on(stroke.code == terminal.KEY_UP) },
+        .Free => p.edit(code, types(ev), readings),
+        _ => return false,
+    }
+    true
+}
+
+priv fn PromptAlone.submit(mut p: PromptAlone) {
+    let (typed, at) = (p.draft.text(), p.draft.caret())
+    if ends_in_break(typed, at) {
+        p.draft.set("${typed[..at - 1]}\n${typed[at..]}")
+        p.draft.place(at)
+        return
+    }
+    if chord.host.trimmed(typed).is_empty() { return }
+    p.walk.leave()
+    if p.keeps { p.history.record(mut p.walk, typed) }
+    p.draft.set("")
+    p.sent = .Some(typed)
+}
+
+priv fn PromptAlone.edit(mut p: PromptAlone, code: u32, is_text: bool, readings: [cellkit.Reading]) {
+    for r in readings {
+        if r.origin != .Typed { continue }
+        if r.stroke.mods == 0 && (r.stroke.code == terminal.KEY_UP || r.stroke.code == terminal.KEY_DOWN) {
+            let is_up = r.stroke.code == terminal.KEY_UP
+            // A row on first, but over a prompt that nobody has edited always a step of the walk, as in a place too
+            // narrow for the draft.
+            if p.walk.is_free(p.history, p.draft.text()) || p.draft.height() == 0 || !p.draft.go(if is_up { .Up } else { .Down }) { p.walk_on(is_up) }
+            return
+        }
+        for (stroke, edit) in p.edits { if stroke == r.stroke { let _ = edit.apply(mut p.draft); return } }
+    }
+    if !is_text { return }
+    let one = ""
+    std.text.push_scalar(mut one, code)
+    let _ = p.draft.insert(one)
+}
+
+priv fn PromptAlone.walk_on(mut p: PromptAlone, is_up: bool) {
+    if !p.keeps { return }
+    let (text, caret) = (p.draft.text(), p.draft.caret())
+    let step = if is_up { p.walk.older(p.history, text, caret) } else { p.walk.newer(p.history, text, caret) }
+    let .Some(shown) = step else { return }
+    // There are no commands here: the sign that the walk takes off one goes back on.
+    let whole = chord.history.typed(shown.text, shown.is_bash)
+    p.draft.set(whole)
+    p.draft.place(std.num.min(shown.caret ?? whole.len(), whole.len()))
+}
+
+/// The keys that edit a draft, and those that break its line, as chord spells them.
+pub fn draft_edits() -> Vec<(str, Edit)> { [(key.clone(), edit) for (key, edit) in EDITS] }
+pub fn break_keys() -> Vec<str> { [hint(keys) for keys in keys_named(default_keys(), "chat:newline")] }
+
+/// Lays it out with `most` rows of the draft in sight; how many rows it takes with its edges.
+pub fn PromptAlone.fit(mut p: PromptAlone, cols: u64, most: u64) -> u64 {
+    p.cols = cols
+    p.draft.fit(cols.saturating_sub(6), most) + 2
+}
+
+/// Draws it from row `y`, with its caret where it `has_keys`.
+pub fn PromptAlone.paint(p: PromptAlone, mut g: terminal.Grid, y: u64, has_keys: bool) {
+    let shown = p.draft.height()
+    frame(mut g, y, shown + 2, p.look.border)
+    let edge = gutter(p.draft.beyond(), shown, p.look, false)
+    for i in 0..shown { edge.paint(mut g, i, 2, y + 1 + i, 1) }
+    p.draft.paint(mut g, 4, y + 1, .{}, p.look.selection)
+    let (x, row) = p.draft.caret_cell()
+    if has_keys && p.held.keys.is_empty() && shown > 0 && x + 6 < p.cols { terminal.set_cursor(mut g, 4 + x, y + 1 + row, true) }
+}
+
+/// The plan as a window of `rows` rows shows it, in `cols` columns: under the working line for `working` ms already, or by itself. A blank row is
+/// over it. Draws it from row `y`; how many rows that were.
+pub fn paint_plan(mut g: terminal.Grid, y: u64, steps: Vec<chord.transcript.PlanStep>, working: Option<u64>, look: Look, cols: u64, rows: u64) -> u64 {
+    let at = y
+    if working is .Some(ms) {
+        working_row("Working…", chord.words.elapsed(ms), ms, look).paint(mut g, 0, 1, at + 1, cols.saturating_sub(2))
+        at += 2
+    }
+    let list = checklist(steps, working.is_some(), look, cols.saturating_sub(2), rows)
+    for i in 0..list.len() { list.paint(mut g, i, 2, at + i, cols.saturating_sub(2)) }
+    at + list.len() - y
+}
+
+/// In how many ms the working line looks another way.
+pub fn working_wait(ms: u64) -> u64 { std.num.min(MARK_MS - ms % MARK_MS, 1000 - ms % 1000) }

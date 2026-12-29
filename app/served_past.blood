@@ -1,0 +1,119 @@
+// What the client of `chord acp` asks of sessions that no agent has open: which there are, to open one again, and another title. All of it is in
+// the records, which are looked through for one request after another.
+namespace chord.app
+
+/// A request that waits for the records.
+struct Search { ask: u64, what: Sought }
+
+enum Sought {
+    /// `cwd` where only the sessions of that folder are asked for.
+    List { cwd: Option<str> }
+    /// `transport` is the name of a server that no session takes, which is said only once the session is known to be ours.
+    Open { session: str, cwd: str, servers: Vec<str>, transport: Option<str>, is_loaded: bool, is_withdrawn: bool }
+    Title { session: str, title: str }
+}
+
+/// A title that is on its way into a record.
+struct Titling { id: u64, ask: u64, title: str }
+
+fn Server.search(mut s: Server, ask: u64, move what: Sought) {
+    s.searches.push(Search { ask, what: move what })
+    if s.searches.len() == 1 { s.look_on() }
+}
+
+/// Has the records looked through for the request that waits longest. For one session those of others are not read.
+priv fn Server.look_on(mut s: Server) {
+    if s.searches.is_empty() { return }
+    let only: Option<str> = match s.searches[0].what { .List { .. } => .None, .Open { session, .. } | .Title { session, .. } => .Some(session.clone()) }
+    s.asked_records += 1
+    s.to_records.push(.Look { id: s.asked_records, only: move only })
+}
+
+/// The client asks for an earlier session, with its past or without. Its id is taken from now on.
+fn Server.reopen(mut s: Server, ask: u64, p: std.json.DocNode, is_loaded: bool) {
+    let session = word(p, "sessionId")
+    if s.named(session).is_some() || s.claimed().contains(session) { return s.refuse(ask, invalid("Session $session is already open here.")) }
+    s.client.hold(ask)
+    s.search(ask, .Open { session, cwd: word(p, "cwd"), servers: each_of(p.get("mcpServers")), transport: refused_server(p), is_loaded, is_withdrawn: false })
+}
+
+/// The ids that the client asked for and has no answer about yet.
+fn Server.claimed(s: Server) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in s.searches { if each.what is .Open { session, .. } { out.push(session.clone()) } }
+    for each in s.placing { if each.resume is .Some(from) { out.push(from.id.clone()) } }
+    for each in s.entries { if each.reopens is .Some(id) { if each.opening.is_some() || each.withdrawn.is_some() { out.push(id.clone()) } } }
+    out
+}
+
+/// The records have been looked through; an error is why they could not be.
+fn Server.found(mut s: Server, id: u64, move all: Result<Vec<chord.record.Earlier>, str>, now: chord.session.Now) {
+    if id != s.asked_records || s.searches.is_empty() { return }
+    let Search { ask, what } = s.searches.remove(0) catch { NotFound { .. } => return }
+    // One to open that waited as the way out began has its answer, and starts nothing.
+    match move all {
+        .Err(why) => s.refuse(ask, unreadable(why)),
+        .Ok(found) => match what {
+            .List { cwd } => match listed_sessions(chord.record.earlier_of(if cwd is .Some(folder) { found.filter { e => e.cwd == folder } } else { found.clone() }, s.agent, .None)) {
+                .Some(text) => s.answer(ask, text),
+                .None => s.refuse(ask, unreadable("Invalid argument(s): a time that is none")),
+            },
+            .Title { session, title } => s.entitle(ask, session, title, found, now),
+            .Open { session, cwd, servers, transport, is_loaded, is_withdrawn } => if s.is_leaving { } else if s.earlier(ask, session, cwd, found) is .Some(from) {
+                if transport is .Some(name) { s.refuse(ask, no_transport(name)) } else {
+                    s.placing.push(Placing { ask, servers: servers.clone(), entries: [], is_withdrawn, resume: .Some(chord.session.Resume { is_loaded, ..from.clone() }) })
+                    s.looks.push(Look { ask, cwd: cwd.clone() })
+                }
+            },
+        },
+    }
+    s.look_on()
+}
+
+/// The session to open: as its record has it, or as the client names it where there is none. None where it may not be, which is then said.
+priv fn Server.earlier(mut s: Server, ask: u64, session: str, cwd: str, found: Vec<chord.record.Earlier>) -> Option<chord.session.Resume> {
+    let all = chord.record.newest(found.filter { e => e.session == session })
+    if all.is_empty() { return .Some(chord.session.Resume { id: session.clone() }) }
+    for each in all {
+        if each.agent != s.agent { continue }
+        if each.cwd == cwd { return .Some(chord.session.Resume { id: session.clone(), record: .Some(each.path.clone()), was: .Some(each.clone()) }) }
+        s.refuse(ask, invalid("Session $session is in ${each.cwd}."))
+        return .None
+    }
+    s.refuse(ask, invalid("Session $session belongs to another agent (${all[0].agent})."))
+    .None
+}
+
+/// The title goes into the session's record, and to its agent when that has the session open again.
+priv fn Server.entitle(mut s: Server, ask: u64, session: str, title: str, found: Vec<chord.record.Earlier>, now: chord.session.Now) {
+    for each in chord.record.earlier_of(found, s.agent, .None) {
+        if each.session != session { continue }
+        s.asked_records += 1
+        s.titlings.push(Titling { id: s.asked_records, ask, title: title.clone() })
+        return s.to_records.push(.Put { id: s.asked_records, path: each.path.clone(), text: chord.record.line("renamed", [("title", chord.json.encoded(title)), ("at", "${now.wall}"), ("pending", "true")]) })
+    }
+    s.refuse(ask, not_found(session))
+}
+
+fn Server.entitled(mut s: Server, id: u64, why: Option<str>) {
+    for i in 0..s.titlings.len() {
+        if s.titlings[i].id != id { continue }
+        let its = s.titlings.remove(i) catch { NotFound { .. } => return }
+        return if why is .Some(words) { s.refuse(its.ask, unreadable(words)) } else { s.answer(its.ask, "{\"title\":${chord.json.encoded(its.title)}}") }
+    }
+}
+
+/// None where a time of them is none that Dart can write.
+priv fn listed_sessions(all: Vec<chord.record.Earlier>) -> Option<str> {
+    let out: Vec<str> = []
+    for each in all { out.push("{\"sessionId\":${chord.json.encoded(each.session)},\"cwd\":${chord.json.encoded(each.cwd)},\"title\":${chord.json.encoded(each.label())},\"updatedAt\":\"${each.used_at()?}\"}") }
+    .Some("{\"sessions\":[${std.text.join(out, ",")}]}")
+}
+
+/// An error of the files, in Dart's words but without the name of its class.
+priv fn unreadable(why: str) -> chord.acp.Fault {
+    let words = chord.json.as_held(why)
+    let at = std.bytes.find(std.bytes.of_str(words), 0, words.len(), "Exception: ")
+    if at < words.len() && !words[..at].contains(" ") { words = words[at + "Exception: ".len()..].clone() }
+    chord.acp.Fault { code: INTERNAL, message: "Internal error", data: "{\"details\":${chord.json.encoded(words)}}" }
+}

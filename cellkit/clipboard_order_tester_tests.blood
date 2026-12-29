@@ -1,0 +1,20 @@
+namespace cellkit.clipboard
+
+test "clipboard order: two readings can choose different tools and image types at once" {
+    let wayland = Asking.of(true, true)
+    let x = wayland.clone()
+    assert x.missing() == .Run { argv: ["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"] }
+    assert wayland.begin() == .Run { argv: ["wl-paste", "--list-types"] }
+    assert x.ended(.Some(0), b"image/jpeg\r\nimage/png\r\n", []) == .Run { argv: ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"] }
+    assert wayland.ended(.Some(0), b"text/plain\nimage/svg+xml; charset=utf-8\nimage/gif", []) == .Run { argv: ["wl-paste", "--type", "image/svg+xml; charset=utf-8"] }
+    assert wayland.missing() == .Is { held: .Failed { why: "wl-paste was not found" } }
+    assert x.ended(.Some(0), [0, 255, 0], []) == .Is { held: .Image { bytes: [0, 255, 0] } }
+}
+
+test "clipboard order: a list with no image does not fall through to a second desktop" {
+    let codes: Vec<Option<i32>> = [.Some(0), .None]
+    for code in codes {
+        let asking = Asking.of(true, true)
+        assert asking.ended(code, b"text/plain\napplication/image/png\n", b"image/png") == .Is { held: .None }
+    }
+}

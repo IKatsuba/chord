@@ -1,0 +1,65 @@
+namespace cellkit
+
+/// The list in 20 cells without its styles. Row `n` of choice `i` says `i.n`, from 1.
+priv fn seen_tall(c: TallChoices) -> Vec<str> {
+    let (from, to) = c.in_sight()
+    let its: Vec<Vec<(u64, str)>> = [[(0, "${i + 1}.${n + 1}") for n in 0u64..9] for i in from..to]
+    [row.trim_end().clone() for row in texts_of(c.rows(20, ChoiceLook {}, its), 20)]
+}
+
+priv fn texts_of(r: Rows, width: u64) -> Vec<str> {
+    let g = terminal.new_grid(width, std.num.max(r.len(), 1))
+    for row in 0..r.len() { r.paint(mut g, row, 0, row, width) }
+    let all = golden(g)
+    [line.clone() for line in all.split("--- styles")[0].lines()]
+}
+
+test "tall choices: each has its rows, one at the least, and the number stands on the first" {
+    let c = TallChoices {}
+    c.fit([2, 0, 1], 20, 9)
+    assert seen_tall(c) == ["❯ 1. 1.1", "     1.2", "  2. 2.1", "  3. 3.1"]
+    assert c.act(.Down).is_none() && c.act(.Lit) == .Some(1) && c.act(.Number(3)) == .Some(2)
+    assert !c.hears(.Number(4)) && !c.hears(.Number(0)) && c.act(.Number(4)).is_none()
+    for _ in 0..4 { let _ = c.act(.Down) }
+    assert c.lit == 2
+}
+
+test "tall choices: the lit one comes whole into sight by the least, and the rest are counted" {
+    let c = TallChoices {}
+    c.fit([2, 2, 2, 2], 20, 5)
+    assert seen_tall(c) == ["❯   1. 1.1", "       1.2", "    2. 2.1", "  ↓    2.2", "    … +2 more"]
+    let _ = c.act(.Down)
+    assert seen_tall(c)[2] == "❯   2. 2.1" && c.top == 0
+    let _ = c.act(.Down)
+    assert seen_tall(c) == ["  ↑ 2. 2.1", "       2.2", "❯   3. 3.1", "  ↓    3.2", "    … +2 more"]
+    let _ = c.act(.Up)
+    assert c.top == 2
+}
+
+test "tall choices: one taller than the list is read row by row before the next is lit" {
+    let c = TallChoices {}
+    c.fit([4, 1], 20, 3)
+    assert seen_tall(c) == ["❯   1. 1.1", "       1.2", "  ↓    1.3"]
+    let _ = c.act(.Down)
+    assert seen_tall(c) == ["  ↑    1.2", "       1.3", "  ↓    1.4"] && c.lit == 0
+    let _ = c.act(.Down)
+    assert c.lit == 1
+    let _ = c.act(.Up)
+    assert c.lit == 0
+    for _ in 0..3 { let _ = c.act(.Up) }
+    assert seen_tall(c)[0] == "❯   1. 1.1"
+}
+
+test "tall choices: without a choice or a row nothing is shown and no key heard" {
+    let c = TallChoices {}
+    for (heights, room) in [(Vec<u64>.new(), 5u64), ([1, 2], 0)] {
+        c.fit(heights, 20, room)
+        assert c.in_sight() == (0, 0) && !c.hears(.Lit) && c.act(.Down).is_none()
+        assert c.rows(20, ChoiceLook {}, []).len() == 0
+    }
+    // Fewer choices than the lit one's place.
+    c.fit([1, 1, 1], 20, 5)
+    for _ in 0..2 { let _ = c.act(.Down) }
+    c.fit([1], 20, 5)
+    assert c.lit == 0
+}

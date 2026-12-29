@@ -1,0 +1,256 @@
+/// What the window has of each agent, and the change of the one that is in front. The state of that one stands in the fields of `Window` itself, that of
+/// each other in a `Behind`. docs/design/CHD-694.md, section 1.
+namespace chord.ui
+
+/// What a window has of an agent that is behind: its draft and what goes with it, what was begun on its requests, and where its transcript stood.
+struct Behind {
+    key: u64
+    text: str = ""
+    caret: u64 = 0
+    is_bash: bool = false
+    walk: chord.history.Walk = .{}
+    said: Vec<Said> = []
+    held: Vec<u64> = []
+    counted: u64 = 0
+    ask_id: u64 = 0
+    chosen: u64 = 0
+    lit_behind: Vec<(u64, u64)> = []
+    given: u64 = 0
+    kept: u64 = 0
+    forms: Vec<Filled> = []
+    replies: Vec<Answers> = []
+    plan_note: Option<PlanNote> = .None
+    /// Text fell on its box, so that the next Enter there is that text's.
+    has_fallen: bool = false
+    transcript: cellkit.List = cellkit.List.new()
+    heading: Heading = Heading {}
+    has_news: bool = false
+    seen_own: u64 = 0
+    seen_changes: u64 = 0
+    seen_prompts: u64 = 0
+}
+
+/// Where the session of the agent in front is among the app's.
+fn Window.here(w: Window) -> u64 { w.app.place(w.key) }
+
+/// Its number.
+fn Window.number(w: Window) -> u64 { w.app.sessions[w.here()].number }
+
+/// Brings an agent to the front.
+fn Window.show(mut w: Window, key: u64, now: chord.session.Now) {
+    w.app.show(key)
+    w.settle(now)
+}
+
+/// Opens a fork of the agent `source`, as `App.fork_beside` does. It shows also what the window itself said there, which in the Dart app is of the
+/// transcript; but why that agent did not start is of the agent alone.
+fn Window.fork_beside(mut w: Window, source: u64, name: str, id: str, now: chord.session.Now) -> u64 fails { chord.app.NotOpened } {
+    let key = w.app.fork_beside(source, name, id, now)?
+    let said = [each.clone() for each in if source == w.key { w.said } else { w.behind[w.behind_at(source)].said } if !(each.kind is .NoStart { .. })]
+    let at = w.behind_at(key)
+    w.behind[at].said = move said
+    key
+}
+
+/// The one place where another agent comes to the front, whatever caused it: the app has it there already. What was open for the one before and
+/// would act on this one closes, without a choice made, and what the person had of each agent is theirs again as it was left. Of an agent that is
+/// gone nothing stays.
+fn Window.turn(mut w: Window, now: chord.session.Now) {
+    let front = w.app.front()
+    if front != w.key {
+        w.shut_for_turn()
+        let next = Behind { key: front }
+        for i in 0..w.behind.len() { if w.behind[i].key == front {
+            next = w.behind.try_remove(i) ?? Behind { key: front }
+            break
+        } }
+        w.trade(mut next)
+        next.key = w.key
+        w.behind.push(move next)
+        w.key = front
+        // The Dart app forgets then how tall the header is, and so guesses from the other entries what is below.
+        w.heading.turns += 1
+        w.was_starting = w.is_starting()
+        w.is_stale = true
+    }
+    w.gather_running(now)
+    // With the session of main the window is left, and nothing of it is to come back.
+    if w.background.is_some() && w.app.sessions[w.app.place(w.app.teller.roster.main_key())].phase is .Closing | .Closed { w.background = .None }
+    if w.is_listing && !w.has_list() { w.focus_list(false) }
+    if w.behind.is_empty() { return }
+    let there = [each.key for each in w.app.teller.roster.agents]
+    w.behind.retain { each => there.contains(each.key) }
+}
+
+/// Closes what is open for the agent in front alone. The themes, the shortcuts and the list of earlier sessions are the window's and stay, as
+/// do vim's mode, ctrl+o and what the status line says of an editor, of a paste and of the keys.
+priv fn Window.shut_for_turn(mut w: Window) {
+    w.let_go()
+    let _ = w.held.let_go()
+    w.pressed = .None
+    w.copied = .None
+    w.held_until = 0
+    w.note = ""
+    w.picker = .None
+    w.asked_picker = .None
+    w.is_mcp = false
+    w.seek = .None
+    w.end_search()
+    w.forget_earlier()
+    // Both lists are looked for anew by the draft that comes.
+    w.offers = .{}
+    w.offered = []
+    w.offers_for = .None
+    w.is_put_away = false
+    w.renew_files()
+    // A request that comes to the front so is new to the person, and is seen from its top.
+    w.drawn = 0
+    w.clear_id = 0
+    w.clear_from = 0
+    w.ask = Ask {}
+    w.ask_top = 0
+    w.beats = []
+}
+
+/// Puts what the window has of the agent in front into `s`, and what was there in its place. No undo goes back over it.
+priv fn Window.trade(mut w: Window, mut s: Behind) {
+    let (text, caret) = (w.draft.text(), w.draft.caret())
+    w.draft.set(s.text)
+    w.draft.place(s.caret)
+    // What is in the draft was looked at as it came into it.
+    w.images.seen = w.draft.text()
+    s.text = move text
+    s.caret = caret
+    std.mem.swap(mut w.is_bash, mut s.is_bash)
+    std.mem.swap(mut w.walk, mut s.walk)
+    std.mem.swap(mut w.said, mut s.said)
+    std.mem.swap(mut w.images.held, mut s.held)
+    std.mem.swap(mut w.images.counted, mut s.counted)
+    w.images.last = std.num.max(w.images.last, w.images.counted)
+    std.mem.swap(mut w.ask_id, mut s.ask_id)
+    std.mem.swap(mut w.chosen, mut s.chosen)
+    std.mem.swap(mut w.lit_behind, mut s.lit_behind)
+    std.mem.swap(mut w.given, mut s.given)
+    std.mem.swap(mut w.kept, mut s.kept)
+    std.mem.swap(mut w.forms, mut s.forms)
+    std.mem.swap(mut w.replies, mut s.replies)
+    std.mem.swap(mut w.plan_note, mut s.plan_note)
+    std.mem.swap(mut w.typed.has_fallen, mut s.has_fallen)
+    std.mem.swap(mut w.transcript, mut s.transcript)
+    std.mem.swap(mut w.heading, mut s.heading)
+    std.mem.swap(mut w.has_news, mut s.has_news)
+    std.mem.swap(mut w.seen_own, mut s.seen_own)
+    std.mem.swap(mut w.seen_changes, mut s.seen_changes)
+    std.mem.swap(mut w.seen_prompts, mut s.seen_prompts)
+}
+
+/// The place of an agent's among those behind; one that was never shown gets its own.
+fn Window.behind_at(mut w: Window, key: u64) -> u64 {
+    for i in 0..w.behind.len() { if w.behind[i].key == key { return i } }
+    w.behind.push(Behind { key })
+    w.behind.len() - 1
+}
+
+/// Something came to the transcript of an agent behind.
+fn Behind.news(mut s: Behind) { if !s.transcript.follows() { s.has_news = true } }
+
+/// The agent that a process is of; none for one of a session that was let go.
+fn Window.agent_with(w: Window, proc: u64) -> Option<u64> { w.app.agent_of(w.app.session_of(proc)?) }
+
+/// Something of the window's own after what is last in an agent's transcript now.
+fn Window.say_to(mut w: Window, key: u64, move kind: SaidKind) {
+    let entries = w.app.sessions[w.app.place(key)].transcript.entries
+    let said = Said { after: if entries.is_empty() { 0 } else { entries[entries.len() - 1].id }, kind: move kind }
+    if key == w.key {
+        w.said.push(move said)
+        return w.news()
+    }
+    let at = w.behind_at(key)
+    w.behind[at].said.push(move said)
+    w.behind[at].news()
+}
+
+/// What was heard of an agent makes the words of chord's own there new.
+fn Window.hear_own_of(mut w: Window, key: u64) {
+    if key == w.key { return w.hear_own() }
+    let own = w.app.sessions[w.app.place(key)].transcript.own
+    let at = w.behind_at(key)
+    if own != w.behind[at].seen_own { w.behind[at].news() }
+    w.behind[at].seen_own = own
+}
+
+/// Lets go of what the window had of the session `was` of an agent behind, which has another now: its draft stays, and before it what comes back of
+/// the queue. A draft for the shell is one for the agent then, a fault of the Dart app copied.
+fn Window.clear_behind(mut w: Window, key: u64, was: u64) {
+    let at = w.behind_at(key)
+    let news = std.mem.replace(mut w.app.news, [])
+    for heard in news { if heard.session == was { if heard.news is .GivenBack { prompts } { w.give_behind(at, prompts) } } else { w.app.news.push(heard.clone()) } }
+    let its = w.behind[at].clone()
+    w.behind[at] = Behind { key, text: its.text, caret: its.caret, walk: its.walk, held: its.held, counted: its.counted, has_fallen: its.has_fallen }
+}
+
+/// Puts what comes back of the queue into the draft of an agent behind.
+fn Window.give_behind(mut w: Window, at: u64, prompts: Vec<chord.session.Queued>) {
+    for each in own_images(prompts) {
+        let k = w.keep_image(each)
+        w.behind[at].held = w.held_with(w.behind[at].held, k)
+        w.behind[at].counted = std.num.max(w.behind[at].counted, each.id)
+    }
+    let text = given_back(prompts, w.behind[at].text)
+    w.behind[at].caret = text.len()
+    w.behind[at].text = move text
+}
+
+/// What the news of the session `number` of an agent behind calls for: it changes nothing of the window's.
+fn Window.settle_behind(mut w: Window, number: u64, news: chord.session.News, now: chord.session.Now) {
+    let .Some(key) = w.app.agent_of(number) else { return }
+    match news {
+        .Failed { .. } => {
+            let .Some(said) = w.no_start(w.app.place(key), news) else { return }
+            let at = w.behind_at(key)
+            w.behind[at].said.push(move said)
+            w.behind[at].news()
+        },
+        .GivenBack { prompts } => {
+            let at = w.behind_at(key)
+            w.give_behind(at, prompts)
+        },
+        .Asked { wait } => w.turn_down(number, wait, now),
+        _ => {},
+    }
+}
+
+/// Puts an image that was read for the draft of an agent behind into it, at its caret. A command for the shell takes none; whether the agent
+/// does is not asked again, as in the Dart app.
+fn Window.image_behind(mut w: Window, key: u64, kind: str, data: str) {
+    let at = w.behind_at(key)
+    if w.behind[at].is_bash { return }
+    let id = w.behind[at].counted + 1
+    let k = w.keep_image(chord.images.Image { id, kind: kind.clone(), data: data.clone() })
+    w.behind[at].held = w.held_with(w.behind[at].held, k)
+    w.behind[at].counted = id
+    let (text, caret) = chord.images.put_in(w.behind[at].text, w.behind[at].caret, id)
+    w.behind[at].text = move text
+    w.behind[at].caret = caret
+}
+
+/// The same with the files that the draft of a closed one names. One that was changed since keeps their paths.
+fn Window.files_behind(mut w: Window, key: u64, r: Reading, found: [Option<(str, str)>]) {
+    let at = w.behind_at(key)
+    let (text, caret, images) = r.with(found)
+    if images.is_empty() || w.behind[at].is_bash || w.behind[at].text != r.now() { return }
+    for each in images {
+        let k = w.keep_image(each)
+        w.behind[at].held = w.held_with(w.behind[at].held, k)
+        w.behind[at].counted = std.num.max(w.behind[at].counted, each.id)
+    }
+    w.behind[at].text = move text
+    w.behind[at].caret = caret
+}
+
+/// The same with what an editor left.
+fn Window.edited_behind(mut w: Window, key: u64, text: str) {
+    let at = w.behind_at(key)
+    w.behind[at].text = cellkit.Area.new(text).text()
+    w.behind[at].caret = w.behind[at].text.len()
+}

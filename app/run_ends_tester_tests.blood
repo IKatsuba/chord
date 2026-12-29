@@ -1,0 +1,257 @@
+namespace chord.app
+
+/// A task and a monitor that never end on their own. No program is run.
+priv fn App.busy_pair(mut a: App, key: u64) -> (u64, u64) {
+    assert a.calls_as(key, 80, spawns("Watch", "watch")).contains("\"name\":\"watch\"")
+    let task = a.made
+    let _ = a.up(task, "t")
+    let _ = a.want(a.session_at(key) ?? 0, .Monitor { asked: chord.monitors.Asked { command: "hold", description: "waiting" }, mark: 1 }, AT)
+    let monitor = a.made
+    assert monitor != task
+    a.heard(.Watching { proc: monitor }, AT)
+    (task, monitor)
+}
+
+test "team ends: only the exited lead's own task lives on and its report fails at that lead" {
+    let a = resting()
+    let lead = a.with_run("docs", ["reader", "writer"])
+    let one = a.member(lead, "reader")
+    let two = a.member(lead, "writer")
+    let (job, watch) = a.busy_pair(lead)
+    let (job1, watch1) = a.busy_pair(one)
+    let (job2, watch2) = a.busy_pair(two)
+    let first = a.proc_at(one)
+    let last = a.proc_at(two)
+    a.out.clear()
+    a.went(a.proc_at(lead))
+    let stops = [proc for each in a.out if each is .Stop { proc }]
+    assert [proc for proc in stops if proc == first || proc == last] == [first, last]
+    assert [proc for proc in [job, watch, job1, watch1, job2, watch2] if !stops.contains(proc)] == [job]
+    assert a.tasks.len() == 1 && !a.tasks[0].is_over && a.tasks[0].owner == (a.session_at(lead) ?? 0)
+    for proc in [first, last, job1, job2] { a.went(proc) }
+    for proc in [watch, watch1, watch2] { a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT) }
+    assert a.monitors.is_empty() && a.current(one).is_none() && a.current(two).is_none()
+    a.out.clear()
+    a.heard(.Lines { proc: job, lines: [says_word("Late report")] }, AT)
+    a.ends_turn(job, 2)
+    assert a.prompts_out().is_empty() && !a.messages(0).contains("Late report")
+    let i = a.place(lead)
+    assert a.messages(i).contains("watch: Late report") && a.blocks(i) == "watch completed"
+    assert a.sessions[i].transcript.entries.any({ e => e.body is .Failed { .. } })
+    a.close_beside(lead, AT)
+    assert a.tasks.is_empty()
+}
+
+test "team ends: main and the person close members in list order before the lead and stop all their work" {
+    for how in ["main", "person", "after exit", "clear main", "resume"] {
+        let a = resting()
+        let lead = a.with_run("docs", ["reader", "writer"])
+        let one = a.member(lead, "reader")
+        let two = a.member(lead, "writer")
+        let (job, watch) = a.busy_pair(lead)
+        let (job1, watch1) = a.busy_pair(one)
+        let (job2, watch2) = a.busy_pair(two)
+        let (p, q, r) = (a.proc_at(one), a.proc_at(two), a.proc_at(lead))
+        a.out.clear()
+        match how {
+            "main" => assert a.calls(4, .CloseAgent { to: "docs" }).contains("\"closed\":\"docs\""),
+            "clear main" => a.clear(MAIN, AT),
+            "resume" => a.replace(.Some(chord.session.Resume { id: "again" }), AT),
+            "after exit" => {
+                a.went(r)
+                assert a.tasks.len() == 1 && !a.tasks[0].is_over
+                a.close_by_person(lead, AT)
+            },
+            _ => a.close_by_person(lead, AT),
+        }
+        let stops = [proc for each in a.out if each is .Stop { proc }]
+        let order: Vec<u64> = if how == "after exit" { [p, q] } else { [p, q, r] }
+        assert [proc for proc in stops if proc == p || proc == q || proc == r] == order
+        for proc in [job, job1, job2, watch, watch1, watch2] { assert stops.contains(proc) }
+        for proc in order { a.went(proc) }
+        for proc in [job, job1, job2] { a.went(proc) }
+        for proc in [watch, watch1, watch2] { a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT) }
+        assert a.tasks.is_empty() && a.monitors.is_empty() && a.teams.is_empty()
+    }
+}
+
+test "team ends: leaving waits for every task, agent and monitor even when the last to go belongs to a member" {
+    let a = resting()
+    let lead = a.with_run("docs", ["reader", "writer"])
+    let one = a.member(lead, "reader")
+    let two = a.member(lead, "writer")
+    let agents = [a.proc_at(MAIN), a.proc_at(lead), a.proc_at(one), a.proc_at(two)]
+    let watches: Vec<u64> = []
+    let jobs: Vec<u64> = []
+    for key in [MAIN, lead, one, two] {
+        let (job, watch) = a.busy_pair(key)
+        jobs.push(job)
+        watches.push(watch)
+    }
+    assert a.tasks.len() == 4 && a.monitors.len() == 4
+    a.out.clear()
+    a.close(AT)
+    let stops = [proc for each in a.out if each is .Stop { proc }]
+    assert stops.len() == 12 && a.tasks.is_empty()
+    for proc in agents { assert stops.contains(proc); a.went(proc) }
+    for proc in jobs { assert stops.contains(proc); a.went(proc) }
+    for proc in watches {
+        assert a.has_agent() && stops.contains(proc)
+        a.heard(.Unwatched { proc, end: .None, rest: chord.monitors.Event {} }, AT)
+    }
+    assert !a.has_agent() && a.monitors.is_empty()
+}
+
+priv struct Crew { lead: u64, reader: u64, writer: u64, name: str }
+
+priv fn App.crew_for_test(mut a: App, team: str) -> Crew {
+    let lead = a.with_run(team, ["reader", "writer"])
+    let reader = a.member(lead, "reader")
+    let writer = a.member(lead, "writer")
+    Crew { lead, reader, writer, name: a.name_of(lead) }
+}
+
+/// The wire and all queues, including those of the namesakes, are checked after each call.
+priv fn App.routed_once(mut a: App, from: u64, to: str, expected: u64, text: str) {
+    a.out.clear()
+    let said = a.calls_as(from, 10, .SendMessage { to: .Some(to.clone()), text: text.clone() })
+    let sent = a.prompts_out()
+    assert !a.sessions.any({ s => s.queue.any({ q => q.prompt.text == text }) })
+    if expected == 0 {
+        assert said.starts_with("10 {\"error\":") && sent.is_empty()
+        assert !a.sessions.any({ s => s.transcript.entries.any({ e => e.body is .User { prompt } && prompt.text == text }) })
+        return
+    }
+    let proc = a.proc_at(expected)
+    assert said.contains("\"delivered\":\"sent\"") && sent.len() == 1
+    assert sent[0].starts_with("$proc <message ") && sent[0].ends_with("\n$text\n</message>")
+    let seen = [s.number for s in a.sessions if s.transcript.entries.any({ e => e.body is .User { prompt } && prompt.text == text })]
+    assert seen == [a.session_at(expected) ?? 0]
+    a.ends_turn(proc, a.calls_of(expected))
+}
+
+priv fn App.one_report(mut a: App, key: u64, text: str) {
+    assert a.calls_as(key, 51, spawns("Read", "check")).contains("\"name\":\"check\"")
+    let task = a.made
+    let _ = a.up(task, "t")
+    a.out.clear()
+    a.heard(.Lines { proc: task, lines: [TASK_ASKS] }, AT)
+    let owner = a.session_at(key) ?? 0
+    assert [s.number for s in a.sessions if !s.waits.is_empty() && !s.is_task()] == [owner]
+    let wait = a.sessions[a.place(key)].waits[0].id
+    let _ = a.want(owner, .Answer { wait, option: .Some("yes") }, AT)
+    assert [proc for each in a.out if each is .Write { proc, line } && line.contains("\"optionId\":\"yes\"")] == [task]
+    a.heard(.Lines { proc: task, lines: [says_word(text)] }, AT)
+    a.ends_turn(task, 2)
+    let proc = a.proc_at(key)
+    assert a.prompts_out() == ["$proc <message from=\"check · codex · report\">\n$text\n</message>"]
+    assert [s.number for s in a.sessions if s.transcript.entries.any({ e => e.body is .User { prompt } && prompt.text == text })] == [owner]
+    a.went(task)
+    a.ends_turn(proc, a.calls_of(key))
+}
+
+/// Reopen one namesake and leave a message waiting while the replacement starts.
+priv fn App.replace_reader(mut a: App, crew: Crew, text: str) -> u64 {
+    let old = a.proc_at(crew.reader)
+    let id = a.id_of(crew.reader)
+    assert a.calls_as(crew.lead, 12, .CloseAgent { to: "reader" }) == "12 {\"closed\":\"reader\"}"
+    a.went(old)
+    assert a.opens_member(crew.lead, "reader").contains("\"name\":\"reader\"")
+    let fresh = a.keyed_last()
+    assert fresh != crew.reader && a.id_of(fresh) != id
+    a.out.clear()
+    assert a.calls_as(crew.writer, 13, .SendMessage { to: .Some("reader"), text: text.clone() }).contains("\"delivered\":\"queued\"")
+    assert a.prompts_out().is_empty()
+    let proc = a.proc_at(fresh)
+    a.heard(.Lines { proc, lines: [OVER_HTTP, choosing("again")] }, AT)
+    let first = a.prompts_out()
+    assert first.len() == 1 && first[0].starts_with("$proc <team ") && first[0].ends_with("Test it\n</message>")
+    a.ends_turn(proc, 2)
+    assert a.prompts_out() == ["$proc <message from=\"writer · codex\">\n$text\n</message>"]
+    a.ends_turn(proc, 3)
+    fresh
+}
+
+/// Each round shuffles every route and the task and replacement. The other run always has the same two member names.
+test "teams: mixed calls across runs before and after a clear, a close and an exit" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let a = resting()
+    let runs: Vec<Crew> = []
+    for team in ["docs", "fix", "docs", "test"] { runs.push(a.crew_for_test(team)) }
+    let counts: Vec<u64> = [0 for _ in 0..12]
+    let endings: Vec<u64> = [9, 10, 11]
+    for round in 0..4 {
+        let steps: Vec<u64> = [j for j in 0..9]
+        while !steps.is_empty() {
+            let at = rng.below(steps.len())
+            let step = steps.remove(at)?
+            let i = rng.below(runs.len())
+            let j = (i + 1 + rng.below(runs.len() - 1)) % runs.len()
+            let mine = runs[i].clone()
+            let other = runs[j].clone()
+            let text = "case-$seed-$round-$step!"
+            match step {
+                0 => a.routed_once(mine.lead, "reader", mine.reader, text),
+                1 => a.routed_once(mine.reader, mine.name, mine.lead, text),
+                2 => a.routed_once(mine.writer, "reader", mine.reader, text),
+                3 => a.routed_once(mine.lead, other.name, other.lead, text),
+                4 => a.routed_once(MAIN, mine.name, mine.lead, text),
+                5 => a.routed_once(mine.reader, a.id_of(other.writer), 0, text),
+                6 => a.routed_once(MAIN, "reader", 0, text),
+                7 => a.one_report(if rng.below(2) == 0 { mine.lead } else { mine.writer }, text),
+                _ => runs[i].reader = a.replace_reader(mine, text),
+            }
+            counts[step] += 1
+        }
+        if endings.is_empty() { break }
+        let how = endings.remove(rng.below(endings.len()))?
+        let index = rng.below(runs.len())
+        let mine = runs[index].clone()
+        a.finish_crew(mine, how, "waiting-$seed-$round!")
+        if how != 9 { let _ = runs.remove(index)? }
+        counts[how] += 1
+    }
+    assert counts == [4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1]
+}
+
+priv fn App.finish_crew(mut a: App, crew: Crew, how: u64, text: str) {
+    let (lead, reader, writer) = (crew.lead, crew.reader, crew.writer)
+    let proc = a.proc_at(lead)
+    let p = a.proc_at(reader)
+    let q = a.proc_at(writer)
+    let (task, monitor) = a.busy_pair(if how == 9 { lead } else { reader })
+    a.goes(lead, "Working")
+    a.out.clear()
+    assert a.calls_as(writer, 70, .SendMessage { to: .Some(crew.name.clone()), text: text.clone() }).contains("\"delivered\":\"queued\"")
+    assert a.prompts_out().is_empty()
+    assert [s.number for s in a.sessions if s.queue.any({ item => item.prompt.text == text })] == [a.session_at(lead) ?? 0]
+    let name = crew.name
+    if how == 9 { a.clear(lead, AT); a.due(at(9000)) }
+    if how == 10 { assert a.calls(71, .CloseAgent { to: name.clone() }) == "71 {\"closed\":\"$name\"}" }
+    if how == 11 { a.went(proc) }
+    let stopped = [n for each in a.out if each is .Stop { proc: n }]
+    let children = [n for n in stopped if n == p || n == q || n == proc]
+    let order: Vec<u64> = if reader < writer { [p, q] } else { [q, p] }
+    if how == 9 { order.clear() }
+    if how != 11 { order.push(proc) }
+    assert children == order && stopped.contains(task) && stopped.contains(monitor)
+    assert !a.prompts_out().any({ line => line.contains(text) })
+    a.went(task)
+    a.heard(.Unwatched { proc: monitor, end: .None, rest: chord.monitors.Event {} }, AT)
+    assert a.tasks.all({ each => each.is_over }) && a.monitors.is_empty()
+    if how == 9 {
+        a.went(proc)
+        a.rests_empty(lead)
+        assert a.proc_at(reader) == p && a.proc_at(writer) == q
+        a.goes(lead, "Fresh")
+        let sent = a.prompts_out()
+        assert sent.len() == 1 && sent[0].ends_with("</team>\nFresh")
+        a.ends_turn(a.proc_at(lead), 2)
+    } else {
+        a.went(p)
+        a.went(q)
+        assert a.current(reader).is_none() && a.current(writer).is_none()
+        if how == 10 { a.went(proc) } else { a.ends_turn(1, a.calls_of(MAIN)) }
+    }
+    assert !a.sessions.any({ s => s.queue.any({ item => item.prompt.text == text }) })
+}

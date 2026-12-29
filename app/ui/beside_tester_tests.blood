@@ -1,0 +1,56 @@
+namespace chord.ui
+
+test "Q525: repeated Ctrl+W beside either plan leaves both images for the next prompt in order" {
+    for grok in [true, false] {
+        let h = planned()
+        h.w.app.sessions[0].takes_images = true
+        h.reads("\u{16}")
+        send_image(mut h, "QQ==")
+        h.puts_plan(7, grok)
+        h.reads("\u{16}")
+        send_image(mut h, "Qg==")
+        assert h.draft() == "[Image #1] [Image #2] "
+        h.reads("\u{17}\u{17}")
+        assert h.w.held_ids() == [1u64, 2] && h.sent.is_empty()
+        h.reads(if grok { NOTED } else { "$DOWN$DOWN" })
+        h.pastes("keep one 界")
+        h.reads("\u{17}\u{17}")
+        assert h.draft() == "[Image #1] [Image #2] " && h.w.held_ids() == [1u64, 2]
+        h.reads("\r")
+        assert h.told() == (if grok { r#"{"outcome":"revise","feedback":"keep"}"# } else { r#"{"outcome":"rejected","reason":"keep"}"# })
+        h.ends(2)
+        h.pass(1000)
+        h.reads("\r")
+        assert image_blocks(h)? == ["prompt 3", "text", "[Image #1] [Image #2]", "image", "image/png", "QQ==", "image", "image/png", "Qg=="]
+    }
+}
+
+test "a permission behind either plan keeps Tab off the queue and has its own time in view" {
+    for grok in [false, true] {
+        let h = opening(80, 24)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+        h.reads("go\rnext\r")
+        h.pass(1000)
+        h.sent.clear()
+        h.puts_plan(7, grok)
+        h.reads("\u{12}g")
+        assert h.w.search.is_some()
+        h.asks_now(8, "Run")
+        assert h.w.search.is_none()
+        h.reads("!\t\u{16}\u{7}")
+        assert !h.w.is_bash && h.pasted.is_empty() && !h.w.asks_editor
+        assert h.sent.is_empty() && h.w.app.sessions[0].steers.is_empty()
+        h.pass(1000)
+        h.reads(ESC)
+        assert h.told() == (if grok { r#"{"outcome":"revise"}"# } else { r#"{"outcome":"rejected"}"# })
+        h.pass(298)
+        h.reads("1")
+        assert h.sent.is_empty() && h.shows("Run")
+        h.pass(1000)
+        h.reads("2")
+        assert h.answers() == "8 \"n\""
+        h.ends(2)
+        h.pass(1000)
+        assert h.prompts() == ["next"]
+    }
+}

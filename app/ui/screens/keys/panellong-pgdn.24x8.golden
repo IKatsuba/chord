@@ -1,0 +1,18 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────
+  tab to send the oldest
+  ── ↓ 43 lines below ──
+
+╭──────────────────────╮
+│ ›                    │
+╰──────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-23 - - dim
+1:2-24 - - dim
+2:2-24 - - dim
+4:0-24 p244
+5:0-1 p244
+5:23-24 p244
+6:0-24 p244
+7:2-21 - - dim

@@ -1,0 +1,66 @@
+# what chord draws; the first mark of the working line is the lit one
+      import { App } from './ui/App.tsx';
+      … +4 lines (ctrl+o to expand)
+
+ ⏺ Bash(deno test --allow-read --allow-write --allow-env --allow-run --allow-
+   sys lint/ tests/ --filter "tool calls draw their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+ › edit
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+      1 + /** Greets someone by name. */
+      2   export function greet(name: string): string {
+ ── ↓ 5 lines below · end to jump to the bottom ───────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+0:6-41 - - dim
+1:6-35 - - dim
+3:1-2 #4eba65
+3:3-7 - - bold
+5:3-37 - - dim
+7:1-2 #ff6b80
+7:3-7 - - bold
+8:3-4 - - dim
+8:6-33 #ff6b80
+12:1-2 - - dim
+14:1-2 #4eba65
+14:3-7 - - bold
+15:3-60 - - dim
+16:6-7 - #1f3b24 dim
+16:7-8 - #1f3b24
+16:8-9 #86e08a #1f3b24
+16:9-10 - #1f3b24
+16:10-13 #8f96a0 #1f3b24
+16:13-14 - #1f3b24
+16:14-20 #8f96a0 #1f3b24
+16:20-21 - #1f3b24
+16:21-28 #8f96a0 #1f3b24
+16:28-29 - #1f3b24
+16:29-31 #8f96a0 #1f3b24
+16:31-32 - #1f3b24
+16:32-37 #8f96a0 #1f3b24
+16:37-38 - #1f3b24
+16:38-40 #8f96a0 #1f3b24
+16:40-79 - #1f3b24
+17:6-7 - - dim
+17:10-25 #d7a6ff
+17:26-31 #8cc8ff
+17:38-44 #7fe0e8
+17:47-53 #7fe0e8
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

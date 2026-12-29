@@ -1,0 +1,69 @@
+/// The rows of a list of names over the field that asks for them, one of them lit, with a rule above. Who has the names keeps
+/// them; here is what of them is in sight.
+namespace cellkit
+
+pub struct Hits {
+    count: u64 = 0
+    lit: u64 = 0
+    version: u64 = 0
+    room: u64 = 0
+    /// What is said under the names, or in their place; "" for nothing.
+    note: str = ""
+    /// The first in sight by the keys, and by the wheel after them.
+    top: u64 = 0
+    seen: u64 = 0
+}
+
+/// Takes how many names there are and which is lit. Others, by their `version`, are seen from the first; the lit one comes into
+/// sight again when it changes or when their rows do.
+pub fn Hits.fit(mut h: Hits, count: u64, lit: u64, version: u64, room: u64, note: str) {
+    let is_other = version != h.version || count != h.count || lit != h.lit
+    let (was_top, was_shown) = (h.top, h.shown())
+    if version != h.version { h.top = 0 }
+    h.count = count
+    h.lit = lit
+    h.version = version
+    h.room = room
+    h.note = note.clone()
+    let shown = h.shown()
+    h.top = if count <= shown { 0 } else { std.num.min(std.num.max(h.top, (lit + 1).saturating_sub(shown)), std.num.min(lit, count - shown)) }
+    if is_other || h.top != was_top || shown != was_shown { h.seen = h.top }
+}
+
+/// In one row a name stands before the note.
+priv fn Hits.has_note(h: Hits) -> bool { !h.note.is_empty() && h.room > 0 && (h.count == 0 || h.room >= 2) }
+
+/// The names in sight. The note takes a row from them, also where there would be one for it.
+fn Hits.shown(h: Hits) -> u64 {
+    let n = std.num.min(h.count, h.room)
+    if h.has_note() && n > 1 { n - 1 } else { n }
+}
+
+/// The rows it takes, without the rule. With none it is not drawn.
+pub fn Hits.height(h: Hits) -> u64 { std.num.min(h.room, h.shown() + (if h.has_note() { 1 } else { 0 })) }
+
+/// Whether row `y`, from 0 under the rule, turns under the wheel.
+pub fn Hits.turns_at(h: Hits, y: u64) -> bool { y < h.shown() && h.count > h.shown() }
+
+/// Turns it and leaves lit what is; true when it looks different.
+pub fn Hits.turn(mut h: Hits, rows: u64, is_up: bool) -> bool {
+    let was = h.seen
+    h.seen = if is_up { h.seen.saturating_sub(rows) } else { std.num.min(h.seen + rows, h.count.saturating_sub(h.shown())) }
+    h.seen != was
+}
+
+/// Draws the rule and the rows from `(x, y)`, over whatever is there. A name that is too long ends at the edge. `text` is the look of the rule and the
+/// note, `lit` of the lit name, and `other` tells that of any other by its number.
+pub fn Hits.paint(h: Hits, mut g: terminal.Grid, x: u64, y: u64, width: u64, names: [str], text: tui.Style, lit: tui.Style, other: |u64| -> tui.Style) {
+    let height = h.height()
+    if height == 0 || width == 0 { return }
+    terminal.fill_rect(mut g, terminal.rect(x, y, width, height + 1), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    let inside = width.saturating_sub(4)
+    let r = Rows {}
+    r.row()
+    r.furniture("─".repeat(width.saturating_sub(2)), text)
+    for i in h.seen..h.seen + h.shown() { r.text(Styled.of(names[i], if i == h.lit { lit } else { other(i) }).first_line(), inside, .{}, .{}, .{ wrap: .None }) }
+    if h.has_note() { r.text(Styled.of(h.note, text), inside, .{}, .{}, .{ wrap: .None }) }
+    r.paint(mut g, 0, x + 1, y, width.saturating_sub(2))
+    for i in 0..height { r.paint(mut g, i + 1, x + 2, y + 1 + i, inside) }
+}

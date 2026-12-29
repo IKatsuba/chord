@@ -1,0 +1,108 @@
+/// `/team` as it was typed, and what chord says of teams and their runs, whoever shows it. docs/design/CHD-696.md, 9.
+namespace chord.teams
+
+/// What only the one that shows it can say, as each names where it shows things.
+pub struct Places {
+    /// What `stop` without a run is told.
+    pub which_run: str
+    /// Where to find a lead that was closed by itself; and one with members.
+    pub closed_lead: str
+    pub closed_run: str
+    /// Where the runs are named, for one that is not there.
+    pub no_run: str
+}
+
+/// What `/team` was asked, or why it cannot be read.
+@derive(Eq, Show)
+pub enum Command { List, New { words: str }, Show { name: str }, Run { name: str, job: str }, Stop { name: str }, Fault { why: str } }
+
+/// A run that is open: its lead's id and name, its team, and when it opened.
+@derive(Eq, Show)
+pub struct Open { pub id: str, pub name: str, pub team: str, pub since: u64 }
+
+/// A team file, and its path as it is shown.
+@derive(Eq, Show)
+pub struct Listed { pub found: Found, pub shown: str }
+
+/// The team files, the runs, and the two folders as they are shown.
+@derive(Eq, Show)
+pub struct Listing { pub teams: Vec<Listed> = [], pub runs: Vec<Open> = [], pub project: str, pub user: Option<str> = .None }
+
+const WHICH: str = "Which team? /team lists them"
+
+/// The words after `/team`: a form, then a team and what is left, which is the job. A run is named by all that is left, as one may be `bugfix 2`.
+pub fn read_command(args: str, places: Places) -> Command {
+    let (form, rest) = cut_word(chord.roster.trimmed(args))
+    let (name, job) = cut_word(rest)
+    match form {
+        "" | "list" => .List,
+        "new" => if rest.is_empty() { .Fault { why: "/team new takes a few words about the work the team does" } } else { .New { words: rest.clone() } },
+        "show" => if name.is_empty() { .Fault { why: WHICH.clone() } } else { .Show { name: name.clone() } },
+        "run" => if name.is_empty() { .Fault { why: WHICH.clone() } } else if job.is_empty() { .Fault { why: "/team run $name takes the job after the name" } } else { .Run { name: name.clone(), job: job.clone() } },
+        "stop" => if rest.is_empty() { .Fault { why: places.which_run.clone() } } else { .Stop { name: one_spaced(rest) } },
+        _ => .Fault { why: "/team has no $form; it takes list, new, show, run or stop" },
+    }
+}
+
+/// The first word, and what stands behind the blanks after it.
+priv fn cut_word(text: str) -> (str, str) {
+    let end: u64 = 0
+    while end < text.len() && !is_space_at(text, end) { end += std.text.decode_char(text, end).len }
+    let rest = end
+    while rest < text.len() && is_space_at(text, rest) { rest += std.text.decode_char(text, rest).len }
+    (text[..end].clone(), text[rest..].clone())
+}
+
+priv fn is_space_at(text: str, at: u64) -> bool { chord.roster.is_space(std.text.decode_char(text, at).c) }
+
+/// Each stretch of blanks as one space.
+pub fn one_spaced(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        let is_space = chord.roster.is_space(c.c)
+        if !is_space { out.push(text[at..at + c.len]) } else if at + c.len == text.len() || !is_space_at(text, at + c.len) { out.push(" ") }
+        at += c.len
+    }
+    out
+}
+
+/// What main is told ahead of its next prompt of a run that the person started. The job stands in it as it was typed.
+pub fn ran_note(team: str, lead: str, job: str) -> str { "The person handed team $team this job: \"$job\". Its lead is @$lead and reports to you; send_message reaches it." }
+
+/// Why there is no such team to run or to show; none for one there is.
+pub fn refusal(name: str, listed: Option<Listed>) -> Option<str> {
+    let .Some(its) = listed else { return .Some("No team named $name · /team lists them") }
+    if its.found.held is .Broken { why } { .Some("${its.shown} is not a team chord can run:\n$why") } else { .None }
+}
+
+/// What `/team stop` says of the run that it closed, by the members that were open.
+pub fn stopped_words(run: str, members: Vec<str>, places: Places) -> str {
+    if members.is_empty() { return "Stopped $run: its lead is closed · ${places.closed_lead}" }
+    let all: Vec<str> = ["its lead"]
+    for each in members { all.push(each.clone()) }
+    "Stopped $run: ${and_list(all)} are closed · ${places.closed_run}"
+}
+
+pub fn no_run_words(name: str, places: Places) -> str { "No run named $name is open · ${places.no_run}" }
+
+pub const NO_TEAMS: str = "No teams yet. /team new and a few words about the work makes one."
+
+/// The lead's role, which no file has.
+pub const LEAD_ROLE: str = "Splits the job, says who edits which files, reports to main"
+
+/// What main gets of `/team new`: a line that names the tool to propose one with, then the person's words.
+pub fn new_team_prompt(words: str) -> str { "The person asks for a team of agents through /team new: work out the team for what they describe below, then call chord's propose_team with it (list_agents gives each runtime's models and modes).\n\n$words" }
+
+pub fn Listing.saved_words(l: Listing) -> str { "Saved for this project in ${l.project}${if l.user is .Some(user) { ", and for every project in $user" } else { "" }}." }
+
+/// The runtimes of a team, each once, the lead's first.
+pub fn Team.runtimes(t: Team) -> Vec<str> {
+    let out: Vec<str> = [t.lead.agent.clone()]
+    for each in t.members { if !out.contains(each.agent) { out.push(each.agent.clone()) } }
+    out
+}
+
+/// Whom a team file is for.
+pub fn Found.place(f: Found) -> str { if !f.is_project { "every project" } else if f.hides { "this project · hides every project's" } else { "this project" } }

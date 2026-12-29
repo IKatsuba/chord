@@ -1,0 +1,116 @@
+/// What the person has in the boxes of a team as it closes, and the second press of `x`. docs/design/CHD-696.md, 4.
+namespace chord.ui
+
+fn of_docs(lead: Option<str>, name: str) -> chord.app.OfRun {
+    chord.app.OfRun { team: "docs", lead: lead.clone(), part: chord.record.TeamPart { team: "docs", member: if lead.is_some() { .Some(name.clone()) } else { .None }, text: "Work." }, from: chord.transcript.main_sender() }
+}
+
+/// Main (1) with a team's lead docs (2), its members ann (3) and bob (4), and a child eve (5), all there and at rest.
+fn team() -> Hand fails { chord.app.NotOpened } {
+    let h = called([], 100, 30)?
+    for (name, of) in [("docs", of_docs(.None, "docs")), ("ann", of_docs(.Some("id-docs"), "ann")), ("bob", of_docs(.Some("id-docs"), "bob"))] {
+        h.joins(name, .Some(of.clone()))?
+    }
+    h.joins("eve", .None)?
+    h.is(1)
+    h.sent = []
+    h
+}
+
+/// Another agent opens, by the id `id` or one made of its name, and comes up.
+fn Hand.joins(mut h: Hand, name: str, of: Option<chord.app.OfRun>, id: str = "") fails { chord.app.NotOpened } {
+    let key = h.w.app.open_beside("codex", name, if id.is_empty() { "id-$name" } else { id.clone() }, .None, h.now(), .None, of.clone())?
+    h.w.settle(h.now())
+    h.frame()
+    h.is(key)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, OFFERS.clone()])
+}
+
+priv fn Hand.names(h: Hand) -> str { std.text.join(["${each.name}${if each.is_closed { "*" } else { "" }}" for each in h.w.app.teller.roster.agents], " ") }
+
+test "a team closed by main keeps the rows of those alone that have words of the person's, also without its lead's, until x" {
+    for lead_has in [false, true] {
+        let h = team()?
+        if lead_has {
+            h.goes_to(2)
+            h.reads("for docs")
+        }
+        h.goes_to(4)
+        h.reads("go\r")
+        h.reads("queued\r")
+        h.reads("for bob")
+        h.goes_to(1)
+        h.reads("mains")
+        assert h.calls_tool(.CloseAgent { to: "docs" }) == "{\"closed\":\"docs\"}"
+        assert h.names() == (if lead_has { "fake docs* bob* eve" } else { "fake bob* eve" })
+        assert h.w.key == 1 && h.draft() == "mains"
+        h.goes_to(4)
+        assert h.draft() == "queued\nfor bob" && h.shows("main closed bob. Your draft stays here until you close it.")
+        h.sent = []
+        h.reads("\r")
+        assert h.prompts().is_empty()
+        h.w.focus_list(true)
+        h.reads("x")
+        assert h.names() == (if lead_has { "fake docs* eve" } else { "fake eve" })
+    }
+}
+
+test "a member closed by its lead with words of the person's in its box says who closed it" {
+    let h = team()?
+    let (launch, _) = h.w.app.callers.admit(.Lead)
+    h.w.app.launches[h.w.app.place(2)] = launch
+    h.goes_to(3)
+    h.reads("for ann")
+    let _ = h.hears([.Called { ask: 1, launch, role: .Lead, call: .CloseAgent { to: "ann" }, input: "{}" }])
+    assert h.answered() == "{\"closed\":\"ann\"}" && h.names() == "fake docs ann* bob eve"
+    h.frame()
+    assert h.draft() == "for ann" && h.shows("docs closed ann. Your draft stays here")
+}
+
+test "with a lead that exits, or that the person closes, the words in its members' boxes go, and nobody else gets them" {
+    for by_person in [false, true] {
+        for front in [3u64, 4] {
+            let h = team()?
+            h.reads("mains")
+            h.goes_to(3)
+            h.reads("for ann")
+            h.goes_to(front)
+            if by_person {
+                h.goes_to(2)
+                h.w.focus_list(true)
+                h.reads("x")
+            } else { let _ = h.hears([.Closed { proc: 2, shut: .Ended, words: chord.host.Words {} }, .Gone { proc: 2, exit: .Code { code: 1 }, words: chord.host.Words {} }]) }
+            h.frame()
+            assert h.names() == (if by_person { "fake eve" } else { "fake docs eve" })
+            assert h.w.key == 1 && h.draft() == "mains"
+            assert !h.w.behind.any({ each => each.text.contains("for ann") }) && !h.prompts().any({ each => each.contains("for ann") })
+        }
+    }
+}
+
+test "x on a lead asks first where it or any of its members works, and names how many go with it" {
+    let h = team()?
+    h.goes_to(4)
+    h.reads("go\r")
+    h.goes_to(2)
+    h.w.focus_list(true)
+    h.reads("x")
+    assert h.says("docs and its 2 members are working · x again to stop them and close") && h.names() == "fake docs ann bob eve"
+    h.reads("x")
+    assert h.names() == "fake eve"
+    let one = team()?
+    one.w.app.close_beside(3, one.now())
+    one.goes_to(2)
+    one.reads("go\r")
+    one.w.focus_list(true)
+    one.reads("x")
+    assert one.says("docs and its member are working · x again to stop them and close")
+    // Alone it is told of as any other.
+    let alone = team()?
+    for key in [3u64, 4] { alone.w.app.close_beside(key, alone.now()) }
+    alone.goes_to(2)
+    alone.reads("go\r")
+    alone.w.focus_list(true)
+    alone.reads("x")
+    assert alone.says("docs is working · x again to stop it and close")
+}

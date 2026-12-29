@@ -1,0 +1,64 @@
+/// Only a deliberate answer in main's box writes a team. CHD-696 §§10–11.
+namespace chord.ui
+
+priv fn docs_box(cols: u64, rows: u64) -> Hand fails { chord.app.NotOpened } {
+    let h = called(["ann"], cols, rows)?
+    h.goes_to(chord.app.MAIN)
+    h.is(1)
+    h.w.app.settings_file = .Some("/config/settings.json")
+    h.reads("go\r")
+    h.pass(1000)
+    assert h.w.app.proposes(1) == ""
+    assert h.reads_teams([]) == 1
+    h.frame()
+    assert h.shows("Save team docs?")
+    h
+}
+
+priv fn Hand.docs_writes(h: Hand) -> Vec<str> {
+    [file.clone() for each in h.w.app.records if each is .SaveTeam { file, .. }]
+}
+
+test "team proposal: a held key, typing or another agent in front cannot choose either file" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24)] {
+        for (key, repeat) in [("\r", "\u{1b}[13;1:2u"), ("1", "\u{1b}[49;1:2u"), ("2", "\u{1b}[50;1:2u")] {
+            for kind in ["held", "typed", "repeat", "another"] {
+                let h = docs_box(cols, rows)?
+                match kind {
+                    "held" => { h.reads(key); h.pass(698); h.reads(key) },
+                    "typed" => { h.pass(400); h.reads("more"); h.pass(698); h.reads(key) },
+                    "repeat" => { h.pass(1000); h.reads(repeat) },
+                    _ => {
+                        h.goes_to(2)
+                        h.pass(1000)
+                        assert !h.shows("Save team docs?")
+                        h.reads(key)
+                        h.goes_to(chord.app.MAIN)
+                        h.pass(298)
+                        h.reads(key)
+                    },
+                }
+                assert h.docs_writes().is_empty() && h.answered().is_empty() && h.shows("Save team docs?")
+                h.pass(1000)
+                h.reads(key)
+                let files = h.docs_writes()
+                assert files.len() == 1
+                if key == "2" { assert files[0] == "/config/teams/docs.md" } else { assert files[0].ends_with("/.chord/teams/docs.md") }
+                assert !h.shows("Save team docs?") && h.answered().is_empty()
+            }
+        }
+    }
+}
+
+test "team proposal: Escape refuses even on a yes and a later Enter cannot save" {
+    let h = docs_box(80, 24)?
+    h.pass(1000)
+    h.reads(DOWN)
+    assert h.shows("❯ 2. Yes, for every project")
+    h.reads(ESC)
+    assert !h.shows("Save team docs?")
+    assert h.answered().contains("\"saved\":false")
+    h.pass(1000)
+    h.reads("\r")
+    assert h.docs_writes().is_empty() && h.answered().is_empty()
+}

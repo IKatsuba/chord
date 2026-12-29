@@ -1,0 +1,19 @@
+namespace chord.cli
+
+test "agents JSON hides commands and separates offering from permission to start" {
+    let user = r#"{"agent":"x","offeredAgents":["x","x","y"],"agents":{"x":{"command":["demo","private-argument"]},"y":{"command":"old"}}}"#
+    let project = r#"{"agents":{"y":{"command":false}}}"#
+    let loaded = chord.settings.load([
+        chord.settings.Source { file: "u", user: true, found: .Text { text: user } },
+        chord.settings.Source { file: "p", user: false, found: .Text { text: project } },
+    ], chord.settings.Place { cwd: "/", home: .None, current: "/" })
+    provide { std.sys.Fs.Empty } {
+        let rows = listed(loaded.settings, "", "/")
+        let json = agents_json(rows, loaded)
+        assert !json.contains("private-argument")
+        assert json.starts_with(r#"{"version":1,"preferred":"x","agents":[{"name":"x","title":null,"via":"settings","found":null,"offered":true,"startable":true},"#)
+        assert json.split(r#""name":"x""#).len() == 2
+        assert json.contains(r#"{"name":"y","title":null,"via":"settings","found":null,"offered":false,"startable":false}"#)
+        assert json.contains(r#""problems":[{"file":"p""#)
+    }
+}

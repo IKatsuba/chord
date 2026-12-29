@@ -1,0 +1,19 @@
+wheel none 0,0 0,-1 +
+move primary 0,0 0,0 
+press secondary 0,0 0,0 ^
+release middle 39,11 0,0 +!^
+-
+wheel none 2,0 0,-1 +!^
+wheel none 79,23 0,1 !
+wheel none 119,39 -1,0 +!^
+wheel none 119,39 0,-1 ^
+wheel none 1,4 0,-1 
+wheel none 6,4 0,1 +
+wheel none 0,2 0,1 +!
+wheel none 1,0 0,1 +^
+wheel none 5,4 0,1 !^
+-
+-
+-
+-
+-

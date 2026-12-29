@@ -1,0 +1,18 @@
+namespace fake
+
+priv fn said(name: str, agent: str) -> str {
+    match state(name, agent, 1_800_000_000_000) {
+        .Is { its } => chord.budgets.Budgets { read_at: "", providers: [its.clone()] }.json(),
+        .Never => "never",
+        .Reads { .. } => "reads",
+    }
+}
+
+test "fake: the four states of the limits, each made up here" {
+    let five = "{\"name\":\"five_hour\",\"usedPercent\":12.345,\"windowSeconds\":18000,\"resetsAt\":\"2027-01-15T09:00:00.000Z\",\"models\":null}"
+    let week = "{\"name\":\"seven_day\",\"usedPercent\":null,\"windowSeconds\":604800,\"resetsAt\":null,\"models\":null}"
+    for (name, found) in [("normal", "\"windows\":[$five]"), ("", "\"windows\":[$five]"), ("partial", "\"windows\":[$five,$week]"), ("unavailable", "\"unavailable\":\"Scripted unavailable provider.\"")] {
+        for agent in ["claude", "codex"] { assert said(name, agent) == "{\"readAt\":\"\",\"providers\":[{\"agent\":\"$agent\",$found}]}" }
+    }
+    assert said("timeout", "claude") == "never"
+}

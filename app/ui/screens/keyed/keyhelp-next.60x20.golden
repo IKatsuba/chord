@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ──────────────────────────────────────────────────────────
+  ── ↑ 13 lines above · pageup to scroll ───────────────────
+  tab enter to take a match
+  esc to cancel a search
+  pgup pgdn or wheel to scroll
+  shift + ↑ ↓ to scroll a line
+  home end for the top and the bottom
+  ctrl + c to copy
+  / @ @@ for commands, files or agents
+  ↑ ↓ to pick a completion
+  tab to complete a command
+  tab enter to add a file or agent
+  esc to close completions
+  ! for bash mode
+  ── ↓ 20 lines below · pagedown to scroll ─────────────────
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands               Opus 5.6 · high effort
+--- styles
+0:1-59 - - dim
+1:2-60 - - dim
+2:2-27 - - dim
+3:2-24 - - dim
+4:2-30 - - dim
+5:2-30 - - dim
+6:2-37 - - dim
+7:2-18 - - dim
+8:2-38 - - dim
+9:2-26 - - dim
+10:2-27 - - dim
+11:2-34 - - dim
+12:2-26 - - dim
+13:2-17 - - dim
+14:2-60 - - dim
+16:0-60 p244
+17:0-1 p244
+17:59-60 p244
+18:0-60 p244
+19:2-58 - - dim

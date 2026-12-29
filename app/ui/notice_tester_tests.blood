@@ -1,0 +1,51 @@
+namespace chord.ui
+
+priv fn Hand.pending_notice(mut h: Hand) {
+    h.w.app.watch(.Some("notices.json"))
+    let _ = h.w.app.notice.hear(1, true)
+    h.w.app.notice.answered(1, false)
+    h.frame()
+}
+
+test "notice: shrinking below six rows gives the draft the keys and resets the choice" {
+    for height in [1u64, 4, 5] {
+        let h = hand(80, 24)
+        h.pending_notice()
+        h.reads("jj")
+        assert h.w.answers.lit == 1
+        h.a.resize(120, 40)
+        h.frame()
+        assert h.w.answers.lit == 1
+        h.a.resize(80, height.to_u16())
+        h.frame()
+        h.reads("1")
+        assert h.w.app.notice.is_open() && h.draft() == "1"
+        assert !h.w.app.records.any({ e => e is .Dismiss { .. } })
+        h.a.resize(80, 6)
+        h.frame()
+        assert h.w.answers.lit == 0 && !h.shows("Got it")
+        h.reads("\r")
+        assert !h.w.app.notice.is_open() && h.draft() == "1"
+        assert h.w.app.records.filter({ e => e is .Dismiss { .. } }).len() == 1
+    }
+}
+
+test "notice: an intervening permission takes the keys and the draft survives both answers" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        h.reads("draft")
+        h.pending_notice()
+        h.reads("j")
+        assert h.w.answers.lit == 1
+        h.asks(7, "Write notes")
+        assert !h.w.has_notice() && h.shows("Write notes")
+        h.reads("2")
+        assert h.answers() == "7 \"n\"" && h.w.has_notice() && h.w.answers.lit == 0
+        h.pastes("1\r")
+        assert h.w.has_notice() && h.draft() == "draft"
+        h.reads("\u{1b}")
+        assert !h.w.app.notice.is_open() && h.draft() == "draft"
+        assert !h.w.app.records.any({ e => e is .Dismiss { .. } })
+    }
+}

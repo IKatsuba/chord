@@ -1,0 +1,74 @@
+// Each session of a client's is an App of its own: what is one's reaches no other, and nothing stays of one that is over.
+namespace chord.app
+
+test "apps: every number is of one session alone, also of one that was opened after another had gone" {
+    let r = rig()
+    for proc in 1..=2 { let _ = r.opens(proc, "s$proc") }
+    // Looks at files, as they come to more than one of a session.
+    let looks: Vec<u64> = []
+    for _ in 0..2 { for i in 0..2 { looks.push(r.s.entries[i].app.look()) } }
+    assert looks == [1, 2, SESSIONS_MAX + 1, SESSIONS_MAX + 2]
+    for at in [SESSIONS_MAX + 1, 7 * SESSIONS_MAX + 1] { assert index_of(at) == .Some(0) }
+    assert index_of(3 * SESSIONS_MAX) == .Some(SESSIONS_MAX - 1) && index_of(0) == .None
+    let _ = r.calls(10, "session/close", "{\"sessionId\":\"s1\"}")
+    let _ = r.ends(1)
+    let _ = r.opens(3, "s3")
+    assert r.s.entries.map { each => each.session } == [2, 3]
+    // What is told of the first one now is nobody's.
+    r.agents = []
+    r.s.take([.SawSettings { id: SESSIONS_MAX + 1, sources: [] }, .NotKept { session: 1, why: "no" }, .Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"nope\"}"] }, .Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, .Withdrawn { ask: 1 }], NOW)
+    assert r.heard() == "" && r.agents.is_empty() && r.s.err.is_empty() && r.s.entries.len() == 2
+    r.s.take([.NotKept { session: 2, why: "no" }], NOW)
+    assert r.s.err.len() == 1
+}
+
+test "apps: where the numbers end a request is refused, and none is given twice" {
+    let r = rig()
+    let _ = r.opens(1, "s")
+    r.s.entries[0].app.made = NUMBERS_MAX
+    let _ = r.heard()
+    r.agents = []
+    for method in ["session/prompt", "_chord/session/steer"] { assert r.calls(8, method, prompt_of("s")).contains("\"code\":-32603,\"message\":\"chord has no more numbers") }
+    assert r.agents.is_empty()
+    r.s.started = SESSIONS_MAX
+    assert r.calls(9, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}").contains("\"id\":9,\"error\":{\"code\":-32603,\"message\":\"chord has no more numbers")
+    assert r.s.entries.len() == 1 && r.s.started == SESSIONS_MAX
+}
+
+test "apps: what is left of a session goes with the last that is on its way, and many leave nothing" {
+    let r = rig()
+    // One whose files are being read as it closes.
+    let _ = r.opens(1, "s")
+    let number = r.s.entries[0].app.look()
+    r.s.entries[0].app.pending.push(Pending { ask: 1, launch: 0, call: .Settings { path: [], action: .Read }, input: "{}", awaits: .Files { number, path: [] } })
+    let _ = r.calls(8, "session/close", "{\"sessionId\":\"s\"}")
+    assert r.ends(1).contains("\"id\":8,\"result\":{}") && r.s.entries.is_empty() && r.s.resting.len() == 1
+    r.s.take([.SawSettings { id: number + 1, sources: [] }], NOW)
+    assert r.s.resting.len() == 1
+    r.s.take([.SawSettings { id: number, sources: [] }], NOW)
+    assert r.s.is_over()
+    for proc in 2..=60 {
+        let _ = r.opens(proc, "s")
+        let _ = r.calls(8, "session/close", "{\"sessionId\":\"s\"}")
+        let _ = r.ends(proc)
+        let _ = r.heard()
+        assert r.s.is_over() && r.s.to_agents.is_empty() && r.s.to_finder.is_empty()
+    }
+}
+
+test "apps: on the way out every agent is asked to end in one step, one too whose session did not start" {
+    let r = rig()
+    for proc in 1..=3 { let _ = r.opens(proc, "s$proc") }
+    let _ = r.calls(4, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(4, "\"id\":0,\"error\":{\"code\":1,\"message\":\"no\"}")
+    r.agents = []
+    r.s.leave(true, NOW)
+    let stopped: Vec<u64> = []
+    for each in r.s.to_agents { if each is .Stop { proc } { stopped.push(proc) } }
+    assert [1u64, 2, 3].all({ proc => stopped.contains(proc) })
+    for proc in 1..=4 {
+        assert !r.s.is_over()
+        let _ = r.ends(proc)
+    }
+    assert r.s.is_over() && r.s.wake(NOW) == .None
+}

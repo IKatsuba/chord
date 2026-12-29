@@ -1,0 +1,108 @@
+/// A team that main proposes with `propose_team`: checked, drawn, asked about in a box of chord's own whatever mode the agent runs in, and written on
+/// the person's yes alone. docs/design/CHD-696.md, 10.
+namespace chord.app
+
+/// A proposal that passed the check: the team and its name, what it is to the folders, and by the id of each yes the file it writes and how that is shown.
+struct Proposed { name: str, team: chord.teams.Team, its: chord.teams.Proposal, files: Vec<(str, str, str)> }
+
+/// The check comes before all else, and what fails it is asked of nobody.
+fn App.proposal_called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, now: chord.session.Now) {
+    let asked = a.new_uuid()
+    let checked = try {
+        let doc = chord.json.read(input) catch { std.json.Bad { .. } => fail chord.teams.Problem { why: "name is missing" } }
+        chord.teams.proposed(doc.root(), a.names())?
+    }
+    match move checked {
+        .Err(e) => a.finish(ask, launch, call, input, .Refused { why: e.why.clone() }, now, .Some(move asked)),
+        .Ok((name, team)) => a.pending.push(Pending { ask, launch, call: call.clone(), input: input.clone(), awaits: .Folders { number: a.look_at_teams(), name: move name, team: move team }, asked: .Some(move asked) }),
+    }
+}
+
+/// The team files are here that a proposal waited for.
+fn App.saw_folders(mut a: App, id: u64, found: Option<Vec<chord.teams.Found>>, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        let .Folders { number, name, team } = a.pending[i].awaits.clone() else { continue }
+        if number != id { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        // As in the Dart app the agent reads no more of a folder that cannot be read, and no row tells of the call.
+        let .Some(teams) = found else { return a.callers.out.push(.Served { ask: its.ask, value: .Refused { why: "Tool execution failed." } }) }
+        return a.ask_leave(move its, a.proposal(name, team, teams), now)
+    }
+}
+
+/// What it is to the folders: a change where a team of that name is offered, one whose file is refused too.
+priv fn App.proposal(a: App, name: str, team: chord.teams.Team, teams: Vec<chord.teams.Found>) -> Proposed {
+    let here = a.shown_from()
+    for each in teams {
+        if each.name != name { continue }
+        let shown = if each.is_project { chord.settings.shown_path(each.file, here) } else { chord.settings.home_path(each.file, here) }
+        let (project, user): (Option<str>, Option<str>) = if each.is_project { (.Some(shown.clone()), .None) } else { (.None, .Some(shown.clone())) }
+        let before: Option<chord.teams.Team> = if each.held is .Sound { team: old } { .Some(old.clone()) } else { .None }
+        return Proposed { name: name.clone(), team: team.clone(), its: chord.teams.Proposal { is_change: true, project: move project, user: move user, before: move before }, files: [("replace", each.file.clone(), shown)] }
+    }
+    let project = chord.teams.file_in(chord.teams.project_folder(here.cwd), name)
+    let shown = chord.settings.shown_path(project, here)
+    let files: Vec<(str, str, str)> = [("project", move project, shown.clone())]
+    let users: Option<str> = .None
+    if a.settings_file is .Some(settings) {
+        let file = chord.teams.file_in(chord.teams.folder_beside(settings), name)
+        let shown_users = chord.settings.home_path(file, here)
+        users = .Some(shown_users.clone())
+        files.push(("user", move file, move shown_users))
+    }
+    Proposed { name: name.clone(), team: team.clone(), its: chord.teams.Proposal { is_change: false, project: .Some(move shown), user: move users }, files: move files }
+}
+
+/// Draws it and asks. Unlike a change of the settings it takes no place that there is one of: each has its box.
+priv fn App.ask_leave(mut a: App, move its: Pending, move plan: Proposed, now: chord.session.Now) {
+    let i: Option<u64> = if a.callers.may_call(its.launch) { a.launched(its.launch) } else { .None }
+    let .Some(at) = i else { return a.finish(its.ask, its.launch, its.call, its.input, unasked(), now, its.asked) }
+    let session = a.sessions[at].number
+    let asked = its.asked.clone() ?? ""
+    // Its row stands while the box is open: the person sees there what they answer.
+    a.give(at, .Want { want: .NoteServed { call: chord.transcript.Served { tool: its.call.tool().wire(), input: its.input.clone(), answer: plan.its.json(.Asked), asked: its.asked.clone(), is_pending: true } } }, now)
+    let ways: Vec<chord.session.Way> = []
+    for (id, _, shown) in plan.files {
+        ways.push(match id {
+            "replace" => chord.session.Way { id: id.clone(), name: "Yes, in $shown" },
+            "user" => chord.session.Way { id: id.clone(), name: "Yes, for every project", kind: "allow_always", file: .Some(shown.clone()) },
+            _ => chord.session.Way { id: id.clone(), name: "Yes, for this project", file: .Some(shown.clone()) },
+        })
+    }
+    let save = chord.session.Save { question: "${if plan.its.is_change { "Replace" } else { "Save" }} team ${plan.name}?", ways: move ways, no: "change", escape: "tell ${a.sessions[0].spec.agent} what to change", asked: move asked, detail: plan.team.text() }
+    let title = "Team(${plan.name})"
+    a.pending.push(Pending { awaits: .Leave { session, plan: move plan }, ..its })
+    a.give(at, .Want { want: .AskOwn { title: move title, save: move save } }, now)
+}
+
+/// The person answered the box of a proposal. A yes writes the file as it was found before the question: whatever came to be there since is replaced,
+/// as in the Dart app (CHD-833).
+fn App.proposal_answered(mut a: App, asked: str, way: Option<str>, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        if a.pending[i].asked != .Some(asked.clone()) { continue }
+        let .Leave { plan, .. } = a.pending[i].awaits.clone() else { continue }
+        for (id, file, shown) in plan.files {
+            if way != .Some(id.clone()) { continue }
+            let number = SAVES + a.look_number()
+            a.records.push(.SaveTeam { id: number, file: file.clone(), team: plan.team.clone() })
+            a.pending[i].awaits = .Kept { number, plan: plan.clone(), shown: shown.clone() }
+            return
+        }
+        return a.end_proposal(i, plan, .Not, now)
+    }
+}
+
+fn App.proposal_saved(mut a: App, id: u64, why: Option<str>, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        let .Kept { number, plan, shown } = a.pending[i].awaits.clone() else { continue }
+        if number != id { continue }
+        let .Some(fault) = why else { return a.end_proposal(i, plan, .In { file: shown }, now) }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: "$shown was not saved: ${chord.settings.reason(chord.json.as_held(fault))}" }, now, its.asked)
+    }
+}
+
+priv fn App.end_proposal(mut a: App, i: u64, plan: Proposed, kept: chord.teams.Kept, now: chord.session.Now) {
+    let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+    a.finish(its.ask, its.launch, its.call, its.input, .Proposed { json: plan.its.json(kept), words: kept.words() }, now, its.asked)
+}

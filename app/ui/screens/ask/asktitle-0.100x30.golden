@@ -1,0 +1,77 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › ask:title
+
+ ⏺ This(is a sentence that goes on for a good while, longer than any one row of the box can hold at
+   every one of the sizes that are looked at here. This is a sentence that goes on for a good
+   while, longer than any one row of the box can hold at every one of the sizes that are looked at
+   here.)
+   ⎿  Waiting…
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ This is a sentence that goes on for a good while, longer than any one row of the box can hold at │
+│ every one of the sizes that are looked at here. This is a sentence that goes on for a good       │
+│ while, longer than any one row of the box can hold at every one of the sizes that are looked at  │
+│ here.                                                                                            │
+│                                                                                                  │
+│ Do you want to proceed?                                                                          │
+│ ❯ 1. Allow                                                                                       │
+│   2. Deny                                                                                        │
+│                                                                                                  │
+│ Esc to reject                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:1-2 #33c492 #27ae88
+1:2-3 #2db88d
+1:8-31 - - dim
+3:1-2 - - dim
+5:1-2 - - dim
+5:3-7 - - bold
+9:3-14 - - dim
+11:1-2 #d2ffe4
+11:2-4 #0a7470
+11:5-28 #47e7a5
+11:29-33 - - dim
+13:0-100 #b1b9f9
+14:0-1 #b1b9f9
+14:2-98 #b1b9f9 - bold
+14:99-100 #b1b9f9
+15:0-1 #b1b9f9
+15:2-92 #b1b9f9 - bold
+15:99-100 #b1b9f9
+16:0-1 #b1b9f9
+16:2-97 #b1b9f9 - bold
+16:99-100 #b1b9f9
+17:0-1 #b1b9f9
+17:2-7 #b1b9f9 - bold
+17:99-100 #b1b9f9
+18:0-100 #b1b9f9
+19:0-1 #b1b9f9
+19:99-100 #b1b9f9
+20:0-100 #b1b9f9
+21:0-1 #b1b9f9
+21:99-100 #b1b9f9
+22:0-100 #b1b9f9
+23:0-1 #b1b9f9
+23:2-15 - - dim
+23:99-100 #b1b9f9
+24:0-100 #b1b9f9
+26:0-100 p244
+27:0-1 p244
+27:99-100 p244
+28:0-100 p244
+29:2-17 - - dim

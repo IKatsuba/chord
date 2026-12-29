@@ -1,0 +1,3 @@
+/// Pure: `caps: []` lets nothing here reach a clock, a file, a process or a terminal. Its tests read
+/// the answers kept beside them.
+Package { name: "chord_core", version: "0.1.0", caps: [], test_caps: [.Fs], deps: [Dep { name: "cells", source: .Path { path: "../cells" } }, Dep { name: "regex", source: .Blood }, Dep { name: "semver", source: .Blood }, Dep { name: "yaml", source: .Blood }] }

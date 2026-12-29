@@ -1,0 +1,161 @@
+/// What `/cost`, `/context` and `/status` say. The rows are made once, as the command runs.
+namespace chord.ui
+
+priv const ESTIMATE: str = "(chord's estimate)"
+priv const PART_ESTIMATE: str = "(part chord's estimate)"
+
+/// What `/cost` goes by. `running` is the turn under way, `since` when the session came up. `width` is that of the table, which is there once
+/// `parts`, the sessions of the window, are more than one.
+pub struct CostFacts {
+    pub agent: str
+    pub spent: chord.session.Spent
+    pub running: Option<str> = .None
+    pub since: Option<u64> = .None
+    pub now: u64 = 0
+    pub models: Option<chord.session.Models> = .None
+    pub parts: Vec<SpendPart> = []
+    pub width: u64 = 80
+}
+
+priv fn row(label: str, text: str) -> chord.transcript.ReportRow { chord.transcript.ReportRow { label: label.clone(), text: text.clone() } }
+
+/// `1 turn`, and with an s for all others.
+fn turns_of(n: u64) -> str { if n == 1 { "1 turn" } else { "$n turns" } }
+
+/// What the session has spent, and all of the window's where there were others.
+pub fn cost_report(facts: CostFacts) -> Vec<chord.transcript.ReportRow> {
+    let out = session_report(facts)
+    let count = facts.parts.len()
+    for each in facts.parts { count += each.tasks.len() }
+    if count > 1 {
+        out.push(row("", ""))
+        for line in spend_table(facts.parts, facts.width) { out.push(row("", line)) }
+    }
+    out
+}
+
+priv fn session_report(facts: CostFacts) -> Vec<chord.transcript.ReportRow> {
+    let agent = facts.agent
+    let figure = facts.spent.figure()
+    let f = figure.clone() ?? chord.session.Figure {}
+    let tokens = facts.spent.tokens()
+    // Of an agent that tells running totals and no cost, of a model without a price.
+    let unpriced: Option<str> = if f.totals is .Some(totals) && f.cost.is_none() {
+        let names = if totals.unpriced.is_empty() { facts.model_named(if totals.model.is_some() { totals.model } else if facts.models is .Some(models) { models.current } else { .None }) } else { facts.all_named(totals.unpriced) }
+        .Some("not reported: $agent's provider reports none, and chord has no price for $names")
+    } else { .None }
+    let is_marked = f.uncounted > 0 && unpriced.is_none()
+    let running: Vec<chord.transcript.ReportRow> = []
+    if facts.running is .Some(turn) { if !facts.spent.turns.contains(turn) { running.push(row("This turn:", "counted when it ends")) } }
+    let time: Vec<chord.transcript.ReportRow> = []
+    if facts.since is .Some(since) { time.push(row("Session time:", chord.words.elapsed(facts.now.saturating_sub(since)))) }
+
+    let out: Vec<chord.transcript.ReportRow> = []
+    if tokens.is_empty() && f.cost.is_none() && !is_marked {
+        out.push(row("", "$agent has not reported what this session has used."))
+        out.append_cloned(running)
+        out.append_cloned(time)
+        return out
+    }
+    let cost = if unpriced is .Some(why) { why.clone() } else if f.cost is .Some(amount) {
+        let shown = chord.amounts.dollars(amount)
+        match f.share { .None => shown, .Part => "$shown $PART_ESTIMATE", .All => "$shown $ESTIMATE" }
+    } else { "not reported by $agent" }
+    out.push(row("Total cost:", cost))
+    if is_marked { out.push(row("Not counted:", turns_of(f.uncounted))) }
+    out.append_cloned(running)
+    if tokens.is_empty() { out.push(row("Tokens:", "not reported by $agent")) } else {
+        let had = out.len()
+        let kinds: Vec<(chord.session.Tokens, str)> = [(.Input, "Tokens in:"), (.Output, "Tokens out:"), (.CachedRead, "Cache read:"), (.CachedWrite, "Cache written:"), (.Thought, "Thinking:")]
+        for (which, label) in kinds { for (kind, n) in tokens { if kind == which { out.push(row(label, chord.amounts.grouped(n))) } } }
+        // One that gives a total alone still said how many.
+        if out.len() == had { for (_, n) in tokens { out.push(row("Tokens:", chord.amounts.grouped(n))) } }
+    }
+    out.append_cloned(time)
+    if f.totals is .Some(totals) {
+        out.push(row("", "$agent reports these as the session's running total; chord shows the last it sent."))
+        if f.share == .All {
+            let price = if f.models.len() == 1 && totals.unpriced.is_empty() { "these tokens at ${facts.model_named(.Some(f.models[0].clone()))}'s price" } else {
+                "each answer's tokens at the price of the model that gave it${if totals.unpriced.is_empty() { "" } else { "; it has no price for ${facts.all_named(totals.unpriced)}" }}"
+            }
+            out.push(row("", "$agent's provider reports no cost, so chord priced $price."))
+        }
+    }
+    out
+}
+
+/// A model by the name its agent gives it, else by its id.
+priv fn CostFacts.model_named(facts: CostFacts, id: Option<str>) -> str {
+    let .Some(known) = id else { return "its model" }
+    if facts.models is .Some(models) { for each in models.available { if each.id == known { return each.name.clone() } } }
+    known.clone()
+}
+
+priv fn CostFacts.all_named(facts: CostFacts, ids: Vec<str>) -> str { std.text.join([facts.model_named(.Some(id.clone())) for id in ids], " and ") }
+
+/// How much of the context window is used and how much is free: the share as the status line has it.
+pub fn context_report(agent: str, usage: Option<chord.transcript.Usage>) -> Vec<chord.transcript.ReportRow> {
+    let unknown: Vec<chord.transcript.ReportRow> = [row("", "$agent has not reported how full its context window is.")]
+    let .Some(told) = usage else { return unknown }
+    let .Some(used) = percent_used(told) else { return unknown }
+    let left = told.size.minus(told.used)
+    if left.value() < 0.0 { left = .Whole { n: 0 } }
+    let note = if told.is_estimated { " $ESTIMATE" } else { "" }
+    [row("Used:", "${chord.amounts.grouped(told.used)} of ${chord.amounts.grouped(told.size)} tokens ($used%)$note"), row("Free:", "${chord.amounts.grouped(left)} tokens (${100 - used}%)$note")]
+}
+
+/// Who and where the session is. Until it is there, and after a start that failed, neither its account nor what it is set to is known, as in the
+/// Dart app, which calls it starting then too.
+pub fn status_report(s: chord.session.Session) -> Vec<chord.transcript.ReportRow> {
+    let agent = s.spec.agent
+    let is_there = s.takes_prompts()
+    let model: Option<str> = if is_there { s.offer.model() } else { .None }
+    let mode: Option<str> = if is_there { mode_named(s) } else { s.transcript.mode.clone() }
+    let unsaid = "not reported by $agent"
+    let out = [row("Agent:", agent)]
+    if is_there {
+        let accounts = s.account.rows(agent)
+        for i in 0..accounts.len() {
+            if i > 0 { out.push(row("", "")) }
+            // The label of one that follows is blank, and keeps it in the column.
+            out.push(row(if i == 0 { "Account:" } else { " " }, accounts[i]))
+        }
+    }
+    out.push(row("Title:", if s.title is .Some(title) { chord.json.trimmed(chord.record.one_line(cells.stripped(title))) } else { "not given" }))
+    out.push(row("Model:", model ?? unsaid))
+    out.push(row("Mode:", mode ?? unsaid))
+    out.push(row("Session:", if is_there { s.id } else { "starting…" }))
+    out.push(row("Directory:", s.spec.cwd))
+    out
+}
+
+/// The mode as its agent calls it, or else its id.
+priv fn mode_named(s: chord.session.Session) -> Option<str> {
+    let said = s.offer.mode() ?? .None
+    let id = (if said.is_some() { said } else { s.transcript.mode.clone() })?
+    for each in s.offer.modes_offered() { if each.id == id { return .Some(each.name.clone()) } }
+    .Some(move id)
+}
+
+/// Puts what the command says after all that is there. A reply under way is parted by it.
+fn Window.report(mut w: Window, command: str, rows: Vec<chord.transcript.ReportRow>) {
+    let at = w.here()
+    w.app.sessions[at].report(command, rows)
+    // It is new at once and, as in the Dart app, once more with the next that is heard of the agent.
+    w.app.sessions[at].transcript.own += 1
+    w.news()
+}
+
+fn Window.report_status(mut w: Window) { w.report("status", status_report(w.app.sessions[w.here()])) }
+
+fn Window.report_cost(mut w: Window, now: chord.session.Now) {
+    let s = w.app.sessions[w.here()]
+    let running: Option<str> = match s.transcript.turn {
+        .Idle => .None,
+        .Running { turn, .. } => .Some(turn.clone()),
+        .Cancelling { turn, .. } => .Some(turn.clone()),
+    }
+    // Under the `⎿`, and within the transcript's margins.
+    let facts = CostFacts { agent: s.spec.agent.clone(), spent: s.spent.clone(), running, since: s.up_at, now: now.ms, models: s.offer.models(), parts: w.app.spent().map { each => SpendPart { agent: each.agent.clone(), figure: each.figure.clone(), is_own: each.is_own, name: each.name.clone(), run: each.run.clone(), team: each.team.clone(), tasks: each.tasks.clone() } }, width: w.cols.saturating_sub(8) }
+    w.report("cost", cost_report(facts))
+}

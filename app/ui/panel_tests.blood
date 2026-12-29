@@ -1,0 +1,161 @@
+/// The rows of the shortcuts against those saved in `app/ui/screens/keys/panel.txt`.
+namespace chord.ui
+
+test "panel: the rows and their columns are as saved, with the keys of a file too" {
+    provide { std.sys.Host } {
+        let lines: Vec<str> = []
+        let width: u64 = 0
+        let looked: u64 = 0
+        let want: Vec<str> = []
+        let text = std.sys.Fs.read_text("app/ui/screens/keys/panel.txt")?
+        for line in "$text-- 0".lines() {
+            if line.starts_with("# ") { continue }
+            if line.starts_with("== ") || line.starts_with("-- ") {
+                if width > 0 {
+                    assert in_columns(lines, width) == want
+                    looked += 1
+                }
+                want.clear()
+                width = 0
+            }
+            if line.starts_with("== ") {
+                let at = line.find("{") ?? line.len()
+                let read = read_keys(if at < line.len() { line[at..].clone() } else { "{\"bindings\":[]}" })
+                assert read.problems.is_empty()
+                lines = shortcuts(read.map)
+            } else if line.starts_with("-- ") { width = std.num.parse_u64(line[3..])? } else { want.push(line.clone()) }
+        }
+        assert looked == 12
+    }
+}
+
+test "panel: a window too narrow for its rows has one column, and nothing has none" {
+    assert in_columns(["one", "two", "three"], 0) == ["one", "two", "three"]
+    assert in_columns(["one", "two", "three"], 19) == ["one   two   three"]
+    assert in_columns(["one", "two", "three"], 18) == ["one   three", "two"]
+    assert in_columns([], 80).is_empty()
+}
+
+test "panel: over a request Esc closes it first and answers nothing, and only then rejects" {
+    for file in ["", "{\"context\":\"Confirmation\",\"bindings\":{\"escape\":null}}", "{\"context\":\"Help\",\"bindings\":{\"escape\":null}}", "{\"context\":\"Help\",\"bindings\":{\"escape\":null,\"x\":\"help:dismiss\"}}"] {
+        let h = busy_with(file)
+        h.asks(7, "Run", ALL)
+        h.reads("?")
+        assert h.w.is_help
+        h.reads(ESC)
+        assert !h.w.is_help && h.answers() == ""
+        h.reads(ESC)
+        assert h.answers() == "7 \"n\""
+    }
+}
+
+test "panel: open over a request, no key that a file gives it allows, nor does a key of the options, which are covered" {
+    for action in ["help:dismiss", "help:toggle"] {
+        let context = if action == "help:dismiss" { "Help" } else { "Chat" }
+        for (key, bytes) in [("x", "x"), ("9", "9"), ("tab", "\t"), ("space", " "), ("left", "\u{1b}[D"), ("ctrl+n", "\u{e}"), ("ctrl+x enter", "\u{18}\r"), ("ctrl+x 1", "\u{18}1"), ("1", "1"), ("enter", "\r")] {
+            let h = busy_with("{\"context\":\"Chat\",\"bindings\":{\"enter\":null,\"tab\":null}},{\"context\":\"$context\",\"bindings\":{\"$key\":\"$action\"}}")
+            h.asks(7, "Run", ALL)
+            h.reads("?")
+            assert h.w.is_help
+            h.reads(bytes)
+            // What closes it answers nothing.
+            assert "$action $key ${h.answers()} ${h.w.is_help}" == "$action $key  false"
+        }
+    }
+}
+
+test "panel: nothing answers a request that it covers, whichever was there first, and Esc is the panel's" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.reads("?")
+    h.asks(7, "Run")
+    h.reads("\r")
+    assert h.answers() == "" && h.w.is_help
+    for key in ["\r", "1", "2", "\u{1b}[B", "\u{1b}[13;1:2u", "j", "y"] {
+        h.pass(REST_MS)
+        h.reads(key)
+        assert h.answers() == "" && h.w.is_help && h.w.chosen == 0 && h.draft() == ""
+    }
+    h.pass(REST_MS)
+    h.reads(ESC)
+    assert h.answers() == "" && !h.w.is_help && h.lit() == "1. Yes"
+    // The letter's own Enter, and then the person's.
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == ""
+    h.pass(REST_MS)
+    h.reads("\r")
+    assert h.answers() == "7 \"y\""
+}
+
+test "panel: the wheel over its rows moves it where it is too high, and over all else of it the transcript, not the request below" {
+    let h = reading(60, 20, 60)
+    let lines = ""
+    for i in 0..80 { lines.push("change $i\\n") }
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c\",\"title\":\"Edit\",\"content\":[{\"type\":\"diff\",\"path\":\"a.txt\",\"newText\":\"$lines\"}]},\"options\":$YES_NO}}"])
+    h.reads("?")
+    let p = h.w.panel
+    assert p.band.overflows() && !p.band.above && p.band.below
+    let above = h.w.transcript.hidden().above
+    // Its first row, then the one of the rule above, that has come.
+    assert h.w.wheel(cellkit.Wheel { x: 2, y: p.y + 1, mods: 0, rows: 1 }) && h.w.help_top == 1
+    assert h.w.wheel(cellkit.Wheel { x: 2, y: p.y + 1, mods: 0, rows: -1 }) && h.w.help_top == 1
+    assert h.w.wheel(cellkit.Wheel { x: 1, y: p.y + 3, mods: 0, rows: -1 }) && h.w.help_top == 1
+    assert h.w.wheel(cellkit.Wheel { x: 2, y: p.y, mods: 0, rows: -1 }) && h.w.help_top == 1
+    assert h.w.transcript.hidden().above + 3 == above && h.w.ask.band.top == 0
+    // At its end it keeps the wheel.
+    assert h.w.wheel(cellkit.Wheel { x: 2, y: p.y + 3, mods: 0, rows: 90 })
+    assert !h.w.wheel(cellkit.Wheel { x: 2, y: p.y + 3, mods: 0, rows: 1 })
+    assert h.w.transcript.hidden().above + 3 == above && h.w.ask.band.top == 0
+}
+
+test "panel: a key that scrolls moves it, then the request or the transcript once it is closed, and it opens at its top again" {
+    let h = reading(60, 12, 60)
+    h.reads("?")
+    h.reads("\u{1b}[6~")
+    let top = h.w.help_top
+    assert top > 0 && h.w.transcript.follows()
+    h.reads(ESC)
+    h.reads("\u{1b}[5~")
+    assert !h.w.transcript.follows() && h.w.help_top == 0
+    h.reads("?")
+    assert h.w.is_help && h.w.panel.band.top == 0
+}
+
+test "panel: with no size, one cell or no row above the prompt it is open and draws nothing that traps" {
+    for (cols, rows) in [(0u64, 0u64), (1, 1), (1, 24), (2, 24), (3, 6), (80, 1), (80, 5), (80, 6)] {
+        let h = hand(80, 24)
+        h.reads("?")
+        h.w.fit(cols, rows, h.now())
+        let g = terminal.new_grid(cols, rows)
+        h.w.paint(mut g)
+        assert h.w.is_help
+        h.reads(ESC)
+        assert !h.w.is_help
+    }
+}
+
+test "panel: the row for leaving names the keys of a picker first, then its own, each once" {
+    for (file, keys) in [
+        ("{\"context\":\"Help\",\"bindings\":{\"escape\":null}}", "esc"),
+        ("{\"context\":\"Help\",\"bindings\":{\"q\":\"help:dismiss\"}}", "esc q"),
+        ("{\"context\":\"Help\",\"bindings\":{\"escape\":null,\"ctrl+n\":\"help:dismiss\"}}", "esc ctrl + n"),
+        ("{\"context\":\"Select\",\"bindings\":{\"escape\":null,\"ctrl+q\":\"select:cancel\"}}", "ctrl + q esc"),
+        ("{\"context\":\"Select\",\"bindings\":{\"escape\":null}}", "esc"),
+    ] {
+        let rows = shortcuts(read_keys("{\"bindings\":[$file]}").map)
+        assert rows.any({ row => row == "$keys to leave a picker or shortcuts" })
+    }
+}
+
+test "panel: a sequence for it is one in the search too, where a draft keeps a single key from it" {
+    let h = busy_with("{\"context\":\"Chat\",\"bindings\":{\"ctrl+n n\":\"help:toggle\"}}")
+    h.reads("o")
+    h.reads("\u{12}")
+    h.reads("\u{0e}")
+    assert h.shows("n shortcuts")
+    h.reads("n")
+    assert h.w.is_searching() && !h.shows("matching prompt: n") && !h.w.is_help
+    h.reads("?")
+    assert h.shows("prompt: ?")
+}

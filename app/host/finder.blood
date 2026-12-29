@@ -1,0 +1,200 @@
+/// The thread that looks for files: it walks folders and finds paths in what it saw, a step at a time, and takes main's
+/// words between two steps. So a walk that nobody wants any more ends, whatever the folder.
+namespace chord.host
+
+/// How many files main is told of.
+const FILES_MAX: u64 = 100
+/// How many paths a query is held against in one step.
+const PATHS_STEP: u64 = 256
+
+/// Runs until main leaves; `told` runs after each batch for it.
+pub fn find_files(link: Link, told: || -> ()) needs { std.sys.Fs } {
+    let f = Finder {}
+    while !f.has_ended {
+        if f.walks.is_empty() && f.searches.is_empty() && f.reads.is_empty() { f.obey(link.finds.recv() catch { std.sync.ChannelClosed { .. } => .Leave }) }
+        loop { match move link.finds.try_recv() { .Ok(what) => f.obey(move what), .Err(_) => break } }
+        f.step()
+        if f.news.is_empty() { continue }
+        let _ = link.news.try_send(std.mem.take(mut f.news))
+        told()
+    }
+}
+
+struct Finder {
+    walks: Vec<Walk> = []
+    lists: Vec<Files> = []
+    searches: Vec<Search> = []
+    reads: Vec<Read> = []
+    news: Vec<FromIo> = []
+    has_ended: bool = false
+}
+
+/// What a folder had when it was walked.
+struct Files { id: u64, files: Vec<str> }
+
+/// A query on its way through a list.
+struct Search { id: u64, number: u64, at: u64 = 0, search: cellkit.fuzzy.Search, is_over: bool = false }
+
+/// Files whose images are read, one in a step.
+struct Read { id: u64, paths: Vec<str>, found: Vec<Option<(str, str)>> = [] }
+
+fn Finder.obey(mut f: Finder, move what: ToFinder) {
+    match move what {
+        .List { id, cwd } => f.walks.push(Walk.new(id, cwd, .None)),
+        .Find { id, names, cwd } => f.walks.push(Walk.new(id, cwd, .Some(move names))),
+        .Read { id, paths } => f.reads.push(Read { id, paths: move paths }),
+        .Match { id, number, query } => {
+            f.searches.retain({ s => s.id != id })
+            f.searches.push(Search { id, number, search: cellkit.fuzzy.Search.new(query) })
+        },
+        .Forget { id } => {
+            f.walks.retain({ w => w.id != id })
+            f.lists.retain({ l => l.id != id })
+            f.searches.retain({ s => s.id != id })
+            f.reads.retain({ r => r.id != id })
+        },
+        .Leave => f.has_ended = true,
+    }
+}
+
+/// A step of each thing that is under way.
+fn Finder.step(mut f: Finder) needs { std.sys.Fs } {
+    let i: u64 = 0
+    while i < f.walks.len() {
+        let has_failed = try { f.walks[i].step()?; false } catch { NoList => true }
+        if !has_failed && !f.walks[i].is_over() {
+            i += 1
+            continue
+        }
+        let w = f.walks.remove(i) catch { NotFound { .. } => return }
+        f.end(move w, has_failed)
+    }
+    i = 0
+    while i < f.searches.len() {
+        if f.look(i) { f.searches[i].is_over = true }
+        i += 1
+    }
+    f.searches.retain({ s => !s.is_over })
+    // The one place where images share this thread with the lists under `@` and the names that a prompt has: while a file on a slow folder is
+    // read, those wait, and so does the prompt. In the Dart app they do not. A thread of its own for images would mend it.
+    for r in mut f.reads {
+        if r.found.len() < r.paths.len() { r.found.push(image_at(r.paths[r.found.len()])) }
+        if r.found.len() == r.paths.len() { f.news.push(.Images { id: r.id, found: std.mem.take(mut r.found) }) }
+    }
+    // What is told has given its images away.
+    f.reads.retain({ r => !r.found.is_empty() })
+}
+
+priv fn Finder.end(mut f: Finder, move w: Walk, has_failed: bool) {
+    if w.names is .Some(names) {
+        let there: Set<str> = Set.new()
+        if !has_failed { for file in w.files { let _ = there.insert(file.clone()) } }
+        return f.news.push(.Found { id: w.id, names: names.filter { each => there.contains(each) } })
+    }
+    if has_failed { return f.news.push(.NotListed { id: w.id }) }
+    let id = w.id
+    let files = chord.files.sort(std.mem.take(mut w.files))
+    f.news.push(.Listed { id, files: files.slice(0, std.num.min(FILES_MAX, files.len())) })
+    f.lists.push(Files { id, files: move files })
+}
+
+/// Takes search `i` further; true once it is over.
+priv fn Finder.look(mut f: Finder, i: u64) -> bool {
+    let at = f.searches[i].at
+    for l in f.lists {
+        if l.id != f.searches[i].id { continue }
+        f.searches[i].search.look(l.files, at, at + PATHS_STEP)
+        f.searches[i].at = at + PATHS_STEP
+        if at + PATHS_STEP < l.files.len() { return false }
+        let files: Vec<str> = [l.files[n].clone() for n in f.searches[i].search.best(FILES_MAX)]
+        f.news.push(.Matched { id: l.id, number: f.searches[i].number, files: move files })
+    }
+    true
+}
+
+/// A walk of a folder: all its files that no `.gitignore` in it leaves out, as the Dart app has them. What a link leads to
+/// is under the link's name, even where that is a folder above it.
+struct Walk {
+    id: u64
+    root: str
+    /// The names a prompt has, where the walk is for one.
+    names: Option<Vec<str>>
+    /// What is left of each folder from the root to where it is.
+    open: Vec<Folder>
+    rules: Vec<chord.ignore.Placed> = []
+    scratch: chord.ignore.Scratch = chord.ignore.Scratch {}
+    files: Vec<str> = []
+}
+
+struct Folder { left: Vec<Entry>, has_rules: bool }
+
+struct Entry { path: str, kind: std.sys.FileKind }
+
+/// Something in the folder cannot be read, and then there is no list at all.
+@derive(Copy)
+struct NoList {}
+
+fn Walk.new(id: u64, root: str, move names: Option<Vec<str>>) -> Walk {
+    Walk { id, root: root.clone(), names: move names, open: [Folder { left: [Entry { path: "", kind: .Dir }], has_rules: false }] }
+}
+
+fn Walk.is_over(w: Walk) -> bool { w.open.is_empty() }
+
+/// Goes to the next entry, or out of a folder.
+fn Walk.step(mut w: Walk) needs { std.sys.Fs } fails { NoList } {
+    let last = w.open.len() - 1
+    let entry = w.open[last].left.pop() catch {
+        NotFound { .. } => {
+            if w.open[last].has_rules { w.rules.truncate(w.rules.len() - 1) }
+            return w.open.truncate(last)
+        },
+    }
+    let is_folder = match entry.kind {
+        .Dir => true,
+        .File => false,
+        .Symlink => match kind_at(w.at(entry.path)) { .Some(.Dir) => true, .Some(.File) => false, _ => return },
+        .Other => return,
+    }
+    let units = chord.ignore.units_of(entry.path)
+    if is_folder { units.push('/') }
+    if chord.ignore.is_ignored(w.rules, units, mut w.scratch) { return }
+    if is_folder { w.enter(entry.path, if entry.path.is_empty() { 0 } else { units.len() })? } else { w.files.push(entry.path) }
+}
+
+priv fn Walk.at(w: Walk, path: str) -> str { if path.is_empty() { w.root.clone() } else { std.path.join(w.root, path) } }
+
+priv fn Walk.enter(mut w: Walk, path: str, from: u64) needs { std.sys.Fs } fails { NoList } {
+    let folder = w.at(path)
+    let entries = std.sys.Fs.list(folder) catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound | .NotDir) { fail NoList {} }
+            // It is no folder any more.
+            return w.files.push(if path.is_empty() { "." } else { path.clone() })
+        },
+    }
+    let rules = rules_at(std.path.join(folder, ".gitignore"))?
+    let has_rules = rules.is_some()
+    if rules is .Some(found) { w.rules.push(chord.ignore.Placed { rules: found.clone(), from }) }
+    // As in the Dart app the rules of the folder itself are for it too, as `/`: `/` or `[^a]` leaves everything out.
+    if path.is_empty() && chord.ignore.is_ignored(w.rules, ['/'], mut w.scratch) { return }
+    let left: Vec<Entry> = []
+    for each in entries {
+        if folder.len() + 1 + each.name.len() > PATH_MAX { fail NoList {} }
+        if each.name != ".git" { left.push(Entry { path: if path.is_empty() { each.name.clone() } else { "$path/${each.name}" }, kind: each.kind }) }
+    }
+    w.open.push(Folder { left: move left, has_rules })
+}
+
+priv fn rules_at(file: str) -> Option<chord.ignore.Rules> needs { std.sys.Fs } fails { NoList } {
+    if kind_at(file) != .Some(.File) { return .None }
+    try {
+        let bytes = std.sys.Fs.read(file)?
+        let from: u64 = if bytes.len() > 2 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF { 3 } else { 0 }
+        .Some(chord.ignore.Rules.read(std.text.from_utf8_slice(bytes[from..])?)?)
+    } catch { std.sys.IoError { .. } => fail NoList {}, std.Malformed { .. } => fail NoList {}, chord.ignore.Broken { .. } => fail NoList {} }
+}
+
+/// What is there, a link followed.
+priv fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok() is .Some(st) { .Some(st.kind) } else { .None }
+}

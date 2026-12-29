@@ -1,0 +1,303 @@
+/// The images of a draft: what bytes are one, what stands for it in the text, the paths that name one, and which of them a prompt sends.
+namespace chord.images
+
+/// An image that is held, by the number in its placeholder.
+pub struct Image {
+    pub id: u64
+    pub kind: str
+    /// Its bytes as base64, as a prompt has them.
+    pub data: str
+}
+
+/// What the bytes say they are, whatever a file is called; none for what chord does not send.
+pub fn kind_of(b: [u8]) -> Option<str> {
+    if std.bytes.starts_with(b, [0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return .Some("image/png") }
+    if std.bytes.starts_with(b, [0xFFu8, 0xD8]) { return .Some("image/jpeg") }
+    if std.bytes.starts_with(b, std.bytes.of_str("GIF87a")) || std.bytes.starts_with(b, std.bytes.of_str("GIF89a")) { return .Some("image/gif") }
+    if b.len() >= 12 && std.bytes.starts_with(b, std.bytes.of_str("RIFF")) && b[8..12] == std.bytes.of_str("WEBP") { return .Some("image/webp") }
+    .None
+}
+
+pub fn placeholder(id: u64) -> str { "[Image #$id]" }
+
+/// A placeholder in a text, whether its image is held or not.
+@derive(Copy)
+pub struct Placed { pub id: u64, pub from: u64, pub to: u64 }
+
+priv const OPEN: str = "[Image #"
+
+/// The placeholders in a text, in its order. A number that no image can have is none.
+pub fn placed_in(text: str) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    let at: u64 = 0
+    loop {
+        let from = text.find_from(OPEN, at) catch { std.NotFound {} => break }
+        let end = from + OPEN.len()
+        while end < text.len() && is_digit(text.byte(end)) { end += 1 }
+        at = end
+        if end == from + OPEN.len() || end == text.len() || text.byte(end) != ']' { continue }
+        at = end + 1
+        let id = std.num.parse_u64(text[from + OPEN.len()..end]) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        out.push(Placed { id, from, to: at })
+    }
+    out
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// JavaScript's `\s`, which leaves U+0085 out.
+priv fn is_space(c: u32) -> bool { c != 0x85 && chord.json.is_blank(c) }
+
+priv fn holds(ids: [u64], id: u64) -> bool { ids.any({ each => each == id }) }
+
+/// `from` to `to`, widened to take whole each placeholder that it cuts into and whose image is held.
+pub fn whole(text: str, from: u64, to: u64, ids: [u64]) -> (u64, u64) {
+    let (a, b) = (from, to)
+    for each in placed_in(text) {
+        if !holds(ids, each.id) || b <= each.from || a >= each.to { continue }
+        a = std.num.min(a, each.from)
+        b = std.num.max(b, each.to)
+    }
+    (a, b)
+}
+
+/// The images that a text sends: those of its placeholders that are held, each once.
+pub fn sent_with(text: str, held: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for each in placed_in(text) { if holds(held, each.id) && !holds(out, each.id) { out.push(each.id) } }
+    out
+}
+
+/// The draft with a placeholder at `caret`, and the caret behind it. It stands apart from the words round it, as a word would.
+pub fn put_in(draft: str, caret: u64, id: u64) -> (str, u64) {
+    let is_after_word = caret > 0 && !is_space(std.text.decode_char(draft, draft.floor_char_boundary(caret - 1)).c)
+    let is_before_blank = caret < draft.len() && draft.byte(caret) == ' '
+    let own = "${if is_after_word { " " } else { "" }}${placeholder(id)}${if is_before_blank { "" } else { " " }}"
+    ("${draft[..caret]}$own${draft[caret..]}", caret + own.len())
+}
+
+/// How many bytes two texts begin with alike, in whole characters.
+priv fn alike(a: str, b: str) -> u64 {
+    let at: u64 = 0
+    while at < a.len() && at < b.len() {
+        let c = std.text.decode_char(a, at)
+        if at + c.len > b.len() || b[at..b.floor_char_boundary(at + c.len)] != a[at..at + c.len] { break }
+        at += c.len
+    }
+    at
+}
+
+/// Whether `b` is before `a_end` and `b_end` the same character in both, and how long it is; 0 where it is not.
+priv fn same_before(a: str, a_end: u64, b: str, b_end: u64) -> u64 {
+    if a_end == 0 || b_end == 0 { return 0 }
+    let from = a.floor_char_boundary(a_end - 1)
+    let len = a_end - from
+    if len > b_end || b.floor_char_boundary(b_end - 1) != b_end - len || a[from..a_end] != b[b_end - len..b_end] { return 0 }
+    len
+}
+
+/// What a change put into the draft, and where it ends in the new one, where that is two units longer or more, as by a paste; none for
+/// typing and taking out.
+pub fn pasted(before: str, after: str) -> Option<(str, u64)> {
+    if chord.json.units(after) < chord.json.units(before) + 2 { return .None }
+    let start = alike(before, after)
+    let end: u64 = 0
+    while end < before.len() - start {
+        let len = same_before(before, before.len() - end, after, after.len() - end)
+        if len == 0 || end + len > before.len() - start { break }
+        end += len
+    }
+    .Some((after[start..after.len() - end].clone(), after.len() - end))
+}
+
+/// A stretch taken out of the draft that cut into the placeholder of a held image, widened to take it whole, with the caret where it
+/// stood; none for any other change.
+pub fn cut(before: str, after: str, ids: [u64]) -> Option<(str, u64)> {
+    if after.len() >= before.len() { return .None }
+    let gone = before.len() - after.len()
+    let start = alike(before, after)
+    let end = before.len()
+    while end > start + gone {
+        let len = same_before(before, end, after, end - gone)
+        // It stops where the common beginning does, or a cut that ends in the character it began after looks one short.
+        if len == 0 || end - len < start + gone { break }
+        end -= len
+    }
+    if end - start != gone { return .None }
+    let (from, to) = whole(before, start, end, ids)
+    if from == start && to == end { return .None }
+    .Some(("${before[..from]}${before[to..]}", from))
+}
+
+/// How much before the caret is the placeholder of a held image and its blank, as a paste leaves it; 0 otherwise.
+pub fn behind(before: str, ids: [u64]) -> u64 {
+    if !before.ends_with("] ") { return 0 }
+    let all = placed_in(before)
+    if all.is_empty() { return 0 }
+    let last = all[all.len() - 1]
+    if last.to + 1 == before.len() && holds(ids, last.id) { before.len() - last.from } else { 0 }
+}
+
+/// A path in a text whose name is an image's: where it is written, and the file.
+pub struct Named { pub from: u64, pub to: u64, pub path: str }
+
+/// The paths of images in a text, as a terminal writes a file that is dropped in it: whole, with a backslash before a blank, or quoted.
+/// Others are the agent's to open. What ends a sentence after one is no part of it.
+pub fn named_in(text: str, home: Option<str>) -> Vec<Named> {
+    let out: Vec<Named> = []
+    let at: u64 = 0
+    let is_free = true
+    while at < text.len() {
+        let end = if is_free { path_end(text, at) } else { at }
+        if end == at {
+            let c = std.text.decode_char(text, at)
+            is_free = is_space(c.c)
+            at += c.len
+            continue
+        }
+        let to = without_stop(text, at, end)
+        if file_of(text[at..to], home) is .Some(path) { out.push(Named { from: at, to, path }) }
+        at = end
+        is_free = is_space(std.text.decode_char(text, text.floor_char_boundary(end - 1)).c)
+    }
+    out
+}
+
+/// Where a path that begins at `at` ends; `at` where none does.
+priv fn path_end(text: str, at: u64) -> u64 {
+    let sign = text.byte(at)
+    if sign == '\'' || sign == '"' {
+        let end = at + 1
+        while end < text.len() && text.byte(end) != sign && text.byte(end) != '\n' { end += 1 }
+        return if end > at + 1 && end < text.len() && text.byte(end) == sign { end + 1 } else { at }
+    }
+    let rest = text[at..]
+    let from = at + (if rest.starts_with("~/") { 2 } else if rest.starts_with("/") { 1 } else if rest.starts_with("file://") { 7 } else { return at })
+    let end = from
+    while end < text.len() {
+        let c = std.text.decode_char(text, end)
+        if is_space(c.c) { break }
+        end += c.len
+        // What stands behind a backslash is the name's, a blank too.
+        if c.c == '\\' && end < text.len() {
+            let next = std.text.decode_char(text, end)
+            if !is_line_end(next.c) { end += next.len }
+        }
+    }
+    if end == from { at } else { end }
+}
+
+/// What `.` leaves out in an expression.
+priv fn is_line_end(c: u32) -> bool { c == 0x0A || c == 0x0D || c == 0x2028 || c == 0x2029 }
+
+priv fn has_line_end(text: str) -> bool {
+    for c in text.chars() { if is_line_end(c) { return true } }
+    false
+}
+
+priv fn without_stop(text: str, from: u64, end: u64) -> u64 {
+    let to = end
+    while to > from && text.byte(to - 1) is '.' | ',' | ';' | ':' | '!' | '?' | ')' { to -= 1 }
+    if to < end && to > from && text.byte(to - 1) == '\\' { to + 1 } else { to }
+}
+
+/// The file that a path as it is written names, where that is an image's name.
+pub fn file_of(written: str, home: Option<str>) -> Option<str> {
+    let path = unquoted(written)
+    if path.starts_with("file://") { path = file_in(path)? } else if path.starts_with("~/") {
+        path = "${home.clone()?}${path[1..]}"
+    }
+    if path.starts_with("/") && is_image_name(path) { .Some(path) } else { .None }
+}
+
+priv fn unquoted(written: str) -> str {
+    let n = written.len()
+    let is_quoted = n > 1 && (written.byte(0) == '\'' || written.byte(0) == '"') && written.byte(n - 1) == written.byte(0)
+    if is_quoted && !has_line_end(written) { return written[1..n - 1].clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < n {
+        let c = std.text.decode_char(written, at)
+        let next = at + c.len
+        if c.c == '\\' && next < n {
+            let kept = std.text.decode_char(written, next)
+            if !is_line_end(kept.c) {
+                out.push(written[next..next + kept.len])
+                at = next + kept.len
+                continue
+            }
+        }
+        out.push(written[at..next])
+        at = next
+    }
+    out
+}
+
+priv fn is_image_name(path: str) -> bool {
+    let name = std.text.ascii_lower_str(path)
+    [".png", ".jpg", ".jpeg", ".gif", ".webp"].any({ end => name.ends_with(end) })
+}
+
+/// The path in a `file://` address, whose host is of no use here: up to a `?` or `#`, without `.` and `..`, its percent codes read. None
+/// where those are no text.
+priv fn file_in(address: str) -> Option<str> {
+    let rest = address["file://".len()..].clone()
+    let end: u64 = 0
+    while end < rest.len() && !(rest.byte(end) is '?' | '#') { end += 1 }
+    let from = rest[..end].find("/") ?? end
+    let steps: Vec<str> = []
+    let is_folder = false
+    // A backslash is read as a slash there.
+    let own = rest[from..end].clone()
+    let whole = own.replace("\\", "/")
+    for each in whole.split("/") {
+        let step = each.clone()
+        match step.replace("%2e", ".").replace("%2E", ".") {
+            "." => is_folder = true,
+            ".." => {
+                if steps.len() > 1 { let _ = steps.try_pop() }
+                is_folder = true
+            },
+            _ => {
+                steps.push(step)
+                is_folder = false
+            },
+        }
+    }
+    if is_folder { steps.push("") }
+    let path = ""
+    (try std.enc.push_percent_decode(mut path, with_strays_as_codes(std.text.join(steps, "/")))).ok()?
+    .Some(path)
+}
+
+/// Each `%` that begins no code as the code of one, as Dart has it before it reads them.
+priv fn with_strays_as_codes(path: str) -> str {
+    let out = ""
+    let parts = path.split("%")
+    for i in 0..parts.len() {
+        if i > 0 { out.push(if parts[i].len() > 1 && is_hex(parts[i].byte(0)) && is_hex(parts[i].byte(1)) { "%" } else { "%25" }) }
+        out.push(parts[i])
+    }
+    out
+}
+
+priv fn is_hex(c: u8) -> bool {
+    let low = c | 0x20
+    c >= '0' && c <= '9' || low >= 'a' && low <= 'f'
+}
+
+/// A text with the images that were found at its paths in their place, numbered from `next`: `found` has one for each of `named`, or none.
+pub fn taken(text: str, named: [Named], next: u64, found: [Option<(str, str)>]) -> (str, Vec<Image>) {
+    let (out, images) = ("", Vec<Image>.new())
+    let from: u64 = 0
+    for i in 0..named.len() {
+        let .Some((kind, data)) = found[i] else { continue }
+        let id = next + images.len()
+        images.push(Image { id, kind: kind.clone(), data: data.clone() })
+        out.push(text[from..named[i].from])
+        out.push(placeholder(id))
+        from = named[i].to
+    }
+    out.push(text[from..])
+    (out, images)
+}

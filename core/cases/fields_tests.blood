@@ -1,0 +1,102 @@
+namespace chord.cases
+
+/// The fields of each form, what is wrong with what is given to them, which texts a pattern takes, and where a link goes.
+fn fields(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        if root.get("schema") is .Some(schema) { form_filled(mut out, schema, root) }
+        if root.get("pattern") is .Some(pattern) { out.push("  ${pattern_said(pattern, each_text(root, "texts"))?}\n") }
+        if root.get("link") is .Some(link) {
+            let text = link.as_str() ?? ""
+            let host = if chord.forms.link_host(text) is .Some(host) { chord.json.encoded(host) } else { "null" }
+            out.push("  $host ${problem_of("{\"type\":\"string\",\"format\":\"uri\"}", text)?.is_none()}\n")
+        }
+    }
+    chord.json.plain(out)
+}
+
+priv fn each_text(n: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if n.get(key) is .Some(list) {
+        let it = list.elems()
+        while it.next(list) is .Some(each) { out.push(each.as_str() ?? "") }
+    }
+    out
+}
+
+/// What is wrong with a text in a form of this one property.
+priv fn problem_of(property: str, text: str) -> Option<str> fails { std.json.Bad } {
+    let doc = chord.json.read("{\"properties\":{\"a\":$property}}")?
+    let all = chord.forms.fields_of(doc.root())
+    all.problem(0, .Text { text: text.clone() })
+}
+
+priv fn pattern_said(pattern: std.json.DocNode, texts: Vec<str>) -> str fails { std.json.Bad } {
+    match chord.forms.pattern_of(pattern.as_str() ?? "") {
+        .Refused => return "refused",
+        .Unread => return "unread",
+        .Read { .. } => {},
+    }
+    let out = ""
+    let property = "{\"type\":\"string\",\"pattern\":${chord.json.written(pattern)}}"
+    for text in texts { out.push(if problem_of(property, text)?.is_none() { "1" } else { "0" }) }
+    out
+}
+
+priv fn or_null(text: Option<str>) -> str { if text is .Some(words) { chord.json.encoded(words) } else { "null" } }
+
+priv fn form_filled(mut out: str, schema: std.json.DocNode, root: std.json.DocNode) {
+    let all = chord.forms.fields_of(schema)
+    for i in 0..all.all.len() {
+        let field = all.all[i].clone()
+        let kind = match field.kind {
+            .Text => "text",
+            .Choice { options } => "choice ${options_said(options)}",
+            .Number { is_whole, .. } => if is_whole { "whole" } else { "number" },
+            .Flag => "flag",
+            .Choices { options } => "choices ${options_said(options)}",
+            .Unsupported => "unsupported",
+        }
+        out.push("  ${field.name} ${chord.json.encoded(field.label)} ${or_null(field.description)} ${field.is_required} $kind ${if field.first is .Some(first) { first.json() } else { "null" }}\n")
+        if field.kind is .Number { .. } { for text in each_text(root, "typed") { out.push("    $text: ${or_null(all.number_problem(i, text))}\n") } }
+        for value in given_to(field.kind, root) { out.push("    ${value.json()}: ${or_null(all.problem(i, value))}\n") }
+    }
+    let sent: chord.forms.Content = chord.forms.Content {}
+    if root.get("content") is .Some(content) { sent = chord.forms.Content.of(content) }
+    for (label, value) in chord.forms.answered_rows(schema, sent) { out.push("  sent ${chord.json.encoded(label)} ${chord.json.encoded(value)}\n") }
+    out.push("  ${chord.forms.answered_text(sent.fields.len())}\n")
+}
+
+/// Every choice of a list's first four options.
+priv fn given_to(kind: chord.forms.Kind, root: std.json.DocNode) -> Vec<chord.forms.Value> {
+    let given: Vec<chord.forms.Value> = []
+    match kind {
+        .Text => for text in each_text(root, "texts") { given.push(.Text { text: text.clone() }) },
+        .Choice { options } => for each in options { given.push(.Text { text: each.value.clone() }) },
+                    .Flag => {
+            given.push(.Flag { is_on: true })
+            given.push(.Flag { is_on: false })
+        },
+        .Choices { options } => {
+            let count = if options.len() < 4 { options.len() } else { 4 }
+            for bits in 0..(1 << count) {
+                let all: Vec<str> = []
+                for i in 0..count { if bits >> i & 1 == 1 { all.push(options[i].value.clone()) } }
+                given.push(.Texts { all: move all })
+            }
+        },
+        .Number { .. } | .Unsupported => {},
+    }
+    given
+}
+
+priv fn options_said(options: Vec<chord.forms.Pick>) -> str { std.text.join(options.map { each => "${chord.json.encoded(each.value)}=${chord.json.encoded(each.title)}" }, " ") }
+
+test "the fields of a form" {
+    provide { std.sys.SystemFs } { check_answers("fields", fields(cases_of("fields")?)?)? }
+}

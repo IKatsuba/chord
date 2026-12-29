@@ -1,0 +1,68 @@
+/// Titles in the session: which goes to the agent when, and what comes of the answer.
+namespace chord.session
+
+/// A session that is there; its agent keeps titles.
+priv fn keeps_titles() -> Stage {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, AGENT_OFFERS)
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    t
+}
+
+/// Asks for a title, and says what was sent for it.
+priv fn Stage.names(mut t: Stage, title: str) -> bool { t.want(.Rename { title: title.clone() }).contains("session/set_title") }
+
+test "naming: one title is out at a time, and each note says what became of its own" {
+    let t = keeps_titles()
+    assert t.names(" A  better\tname ") && !t.names("Second")
+    assert t.notes() == "rename-1 /rename A better name Renaming to A better name… | rename-2 /rename Second Renaming to Second…"
+    assert t.gives(2, "{\"title\":\"A BETTER NAME\"}").contains("session/set_title 3")
+    assert t.refuses(3, "-1", "Not that one").contains("session/set_title") == false
+    assert t.notes() == "rename-1 /rename A better name Renamed to A BETTER NAME | rename-2 /rename Second !Could not rename: fake refused it: Not that one"
+    assert !t.names("") && t.notes().ends_with("Name the session: /rename <title>. Now: A BETTER NAME")
+}
+
+test "naming: the end of the agent refuses the one that is out and those behind it, and after it there is none" {
+    let t = keeps_titles()
+    let _ = t.names("One")
+    let _ = t.names("Two")
+    let _ = t.exits(1, "")
+    assert t.notes() == "rename-1 /rename One !Could not rename: fake refused it: The agent exited. | rename-2 /rename Two !Could not rename: fake refused it: The agent exited."
+    let _ = t.names("Three")
+    assert t.notes().ends_with("/rename Three !main has exited; its session cannot be renamed.")
+}
+
+test "naming: after another session took its place an answer is nobody's, in the record too" {
+    let t = keeps_titles()
+    let _ = t.send("say")
+    let _ = t.names("One")
+    let _ = t.want(.Leave)
+    let acts = t.s.step(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"title\":\"One\"}}" }, t.now())
+    for act in acts { if act is .Keep { text } { assert !text.contains("renamed") } }
+    assert t.notes().ends_with("Renaming to One…")
+}
+
+test "naming: a title only chord keeps is the agent's to replace or to take away" {
+    let t = ready()
+    assert !t.names("Mine")
+    assert t.notes().ends_with("Renamed to Mine in chord only: fake takes no title, and its own may replace it")
+    for (said, then) in [("\"Its own\"", ". Now: Its own"), ("\" \"", ". Now: Its own"), ("null", "")] {
+        let _ = t.update_in("s", "{\"sessionUpdate\":\"session_info_update\",\"title\":$said}")
+        let _ = t.names("")
+        assert t.notes().ends_with("Name the session: /rename <title>$then")
+    }
+}
+
+test "naming: a title that the end of the connection cut off fails 500 ms later, also with no word of the exit" {
+    let t = keeps_titles()
+    assert t.names("One")
+    let _ = t.shut()
+    let _ = t.wait(499)
+    assert t.notes() == "rename-1 /rename One Renaming to One…"
+    let _ = t.wait(1)
+    let failed = "rename-1 /rename One !Could not rename: fake refused it: The agent exited."
+    assert t.notes() == failed
+    let _ = t.exits(0, "")
+    assert t.notes() == failed
+}

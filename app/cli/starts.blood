@@ -1,0 +1,88 @@
+/// How an agent starts, whoever asks for it: the one place that turns its name and the settings into a command.
+namespace chord.cli
+
+/// What the window's agents start by, each that is opened beside main: the call, and the settings and servers of the folder that main works in.
+pub struct Starts {
+    /// Main's agent as the call named it, before the folder of a session that is opened again had a word.
+    invoked: chord.settings.Startup
+    given: Given
+    there: chord.settings.Loaded
+    place: chord.settings.Place
+    servers: Vec<chord.servers.Defined>
+    /// As of the `Caller`.
+    is_fake: bool
+}
+
+/// Why no agent of a name starts.
+@derive(Eq, Show)
+pub enum NoStart {
+    /// chord knows none, and no file gives it a command.
+    Unknown
+    Refused { why: str }
+}
+
+/// All that `Starts.of` starts by name: main's first, then the settings' and chord's own.
+pub fn Starts.names(s: Starts) -> Vec<str> {
+    let out: Vec<str> = [s.invoked.agent.clone()]
+    for name in s.there.settings.agents.keys_view() { if command_of(s.there.settings, name).is_some() && !out.contains(name) { out.push(name.clone()) } }
+    for agent in chord.agents.known() { if !out.contains(agent.name) { out.push(agent.name.clone()) } }
+    out
+}
+
+/// Where the paths of files are shown from.
+pub fn Starts.place(s: Starts) -> chord.settings.Place { s.place.clone() }
+
+/// The folder they start in.
+pub fn Starts.cwd(s: Starts) -> str { s.place.cwd.clone() }
+
+/// Whether the person gave this one a command of their own, so that nothing says whose account it has.
+pub fn Starts.has_command(s: Starts, runtime: str) -> bool { s.names().contains(runtime) && s.startup(runtime).command.is_some() }
+
+/// How an agent of `runtime` starts beside main. The call's own flags, `--agent-command` among them, are main's agent's alone; in the build
+/// of `tool/fake` they are every agent's, and none starts without that command.
+pub fn Starts.of(s: Starts, runtime: str) -> chord.session.Spec fails { NoStart } {
+    if s.is_fake && !s.given.has("agent-command") { fail .Refused { why: fake_refusal(runtime) } }
+    if !s.names().contains(runtime) { fail .Unknown }
+    let its = s.startup(runtime)
+    if its.refused is .Some(refusal) { fail .Refused { why: chord.settings.refusal_line(runtime, refusal, s.place) } }
+    spec_of(runtime, its, s.there.layers, s.servers, s.place, s.is_own(runtime) && s.given.has("no-mcp-servers"))?
+}
+
+/// Whether the call's flags are of this one.
+priv fn Starts.is_own(s: Starts, runtime: str) -> bool { s.is_fake || runtime == s.invoked.agent }
+
+priv fn Starts.startup(s: Starts, runtime: str) -> chord.settings.Startup {
+    // The files of the folder may refuse the command still, unless a flag gave one.
+    let plain = chord.settings.resolve(chord.settings.Flags { agent: .Some(runtime.clone()) }, s.there, DEFAULT_AGENT)
+    let its = plain.clone()
+    if s.is_own(runtime) {
+        its = chord.settings.resolve(flags_of(s.given, .Some(s.invoked.agent.clone())), s.there, DEFAULT_AGENT)
+        its.command = s.invoked.command.clone()
+        its.refused = if s.invoked.refused is .Some(_) { s.invoked.refused.clone() } else if s.given.has("agent-command") { .None } else { plain.refused.clone() }
+    }
+    its
+}
+
+/// An agent that nothing refuses, by the person's command for it or by chord's own.
+fn spec_of(agent: str, its: chord.settings.Startup, layers: Vec<chord.settings.Layer>, servers: Vec<chord.servers.Defined>, place: chord.settings.Place, has_no_mcp: bool) -> chord.session.Spec fails { NoStart } {
+    let known = known_agent(agent)
+    let own: Vec<str> = []
+    let pinned = ""
+    let command: chord.settings.Command = .Argv { argv: [] }
+    if its.command is .Some(given) { command = given.clone() } else if known is .Some(one) {
+        own = one.env.clone()
+        pinned = one.pinned()
+        command = .Argv { argv: one.argv.clone() }
+    } else { fail .Unknown }
+    chord.session.Spec {
+        agent: agent.clone(),
+        command: move command,
+        env: move own,
+        cwd: place.cwd.clone(),
+        model: starting(its.model, place),
+        effort: starting(its.effort, place),
+        mode: starting(its.permission_mode, place),
+        pinned: move pinned,
+        brought: chord.session.Brought { servers: servers.map { each => each.server.clone() }, barred: chord.servers.barred(agent, layers, has_no_mcp, known) },
+    }
+}

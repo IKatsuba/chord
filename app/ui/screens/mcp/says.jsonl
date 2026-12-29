@@ -1,0 +1,7 @@
+{"ask":"diff","from":"s","call":{"title":"Write notes.txt","kind":"edit","locations":[{"path":"notes.txt"}],"content":[{"type":"diff","path":"notes.txt","newText":"notes\n"}]},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}
+{"form":"one","params":{"mode":"form","message":"Name the branch","requestedSchema":{"type":"object","properties":{"branch":{"type":"string","title":"Branch"}}}}}
+{"plan":"4.1.1","entries":[{"content":"Read the code that is there","priority":"medium","status":"completed"},{"content":"Write down what is missing","priority":"medium","status":"in_progress"},{"content":"Build the first part","priority":"medium","status":"pending"},{"content":"Test it","priority":"medium","status":"pending"}]}
+{"put":"cursorbare","method":"cursor/create_plan","params":{"toolCallId":"@CALL@","plan":"# Route updates by session\n\n1. Read src/acp/connection.ts.\n2. Move the routing into src/session/session.ts.\n3. Run the tests.","todos":[]}}
+{"text":"code","says":"one\n\n```ts\nfirst();\n```\n\ntwo\n\n```sh\n$ go\n  go x\n```\n\n```\nplain\n```"}
+{"text":"words","says":"Some words. "}
+{"tool":"output","call":{"title":"make all","kind":"execute","status":"completed","content":[{"type":"content","content":{"type":"text","text":"one\n\ntwo a line that goes on for a good while, longer than any one row of the window can hold at every one of the sizes that are looked at here\n  three"}}]}}

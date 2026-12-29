@@ -1,0 +1,48 @@
+{"text":"-😀\ndiff --git a/x b/x\n+++ b/x\nindex 12ab..34cd 100644\n--- a/x","label":"diff"}
+{"label":"json","text":"//\ud83d\udc69\u200d\ud83d\udcbb\u2028\u6f22"}
+{"path":"dir/unknown","text":"let x = 7; // why\ntrue 123 \"hello\""}
+{"label":"json","text":"// a\u2029true"}
+{"label":"json","text":"\"x\\\u0085\" : \"y\""}
+{"label":"json","text":"\"a\" \n: 42"}
+{"label":"json","text":"\"a\u2028\":// \u20280"}
+{"text":"@cached\ndef run(a, b=None):\n    '''Two\n    lines'''\n    return a + 1  # why","label":"python"}
+{"path":"folder/\u00e9.a.b.sql","text":""}
+{"label":"json","text":"\"a\\\u000bb\":3"}
+{"text":"+漢字 a","label":"diff"}
+{"label":"json","text":"\"a\nb\":true"}
+{"label":"json","text":"// \"a\" \u0085\n43"}
+{"text":"/* two\n lines */\nint main(void) {\n  return 0;\n}","label":"c"}
+{"text":"+++ b/x\nindex 12ab..34cd 100644\n@@ -61,4 +86,5 @@ fn a() {\n+b c // 漢字\n-b c\n@@ -36,0 +57,1 @@ \n// \\ 😀 😀\ndiff --git a/x b/x\n-//","label":"diff"}
+{"text":"[[[\"b c 😀 é\", {\"\":\"@@ 漢字\",\n  \"12 é 😀\": 42}, 42], \"\", \"// \\\\ 12\"]]","label":"json"}
+{"path":"..ts","text":""}
+{"path":"...sh","text":""}
+{"text":"0","label":"json"}
+{"text":"\"\\\\\"","label":"json"}
+{"label":"JSON\t 1","text":"{\"n\":1}"}
+{"label":"json","text":"\"a\" \t: 42"}
+{"label":"J\u0085SON","text":"{\"n\":1}"}
+{"label":"json","text":"\"a\\\nb\":3"}
+{"label":"json","text":"\"a\rb\":true"}
+{"label":"json","text":"// a\u0085 true"}
+{"label":"json","text":"\"a\\\u0085 b\":3"}
+{"label":"json","text":"\"a\" \u0085 : 42"}
+{"label":"json","text":"//1\u0085 //2\u0085 3"}
+{"label":"json","text":"/* a\u0085b */false"}
+{"label":"json","text":"/* a\u0085 b */false"}
+{"text":"--- a/x\n\n\n-true // b c \\\n","label":"diff"}
+{"text":"export async function run(a: string, b?: number): Promise<void> {\n  // why\n  const x = { name: 'a', on: true };\n  return null;\n}","label":"ts"}
+{"text":"-\n+++ b/x\n // é true 😀\n-12 12","label":"diff"}
+{"path":"JSON","text":""}
+{"text":"","label":"rust"}
+{"text":"@@ -47,8 +87,2 @@ fn a() {\n--- a/x\né é b c é\n-\n\n 漢字 b c a","label":"diff"}
+{"text":"/* two\nlines */\nlet a = `x\n${b} y` + 'z';\nif (a === undefined) f(1.5);","label":"js"}
+{"text":"@@ -35,6 +18,7 @@ @@ b\n@@ -16,6 +3,7 @@ @@ b\n @@ true é //\nb c\n\nindex 12ab..34cd 100644\n@@ -53,5 +14,1 @@ @@ b","label":"diff"}
+{"text":"-1.5e3","label":"json"}
+{"text":"[{\"😀 @@ \\\\\":[\"é a\"]}]","label":"json"}
+{"text":"{\"12 漢字 \\\\\": \"a é b c\"}","label":"json"}
+{"text":"","label":"sql"}
+{"text":"","path":"sh"}
+{"text":"","label":"go"}
+{"text":"","label":"json"}
+{"text":"true","label":"json"}
+{"text":".\n:0x1F a\r\n","label":"json"}

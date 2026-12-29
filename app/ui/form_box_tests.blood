@@ -1,0 +1,248 @@
+/// A form that the person fills in: what its keys do, what the agent gets, and that nothing typed is lost. How it looks is in
+/// `ask_shots_tests.blood`.
+namespace chord.ui
+
+/// Every kind of field.
+const FIELDS: str = r#"{"type":"object","required":["name"],"properties":{"name":{"type":"string","title":"Name","minLength":2},"count":{"type":"integer","title":"Count","minimum":1},"on":{"type":"boolean","title":"On"},"one":{"type":"string","title":"One","enum":["a","b","c"]},"many":{"type":"array","title":"Many","items":{"type":"string","enum":["x","y","z"]}}}}"#
+
+/// The agent asks with the number `id`, and the person has seen it.
+fn Hand.forms(mut h: Hand, id: u64, schema: str = FIELDS, message: str = "Set it up") {
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"${h.session}\",\"mode\":\"form\",\"message\":${chord.json.encoded(message)},\"requestedSchema\":$schema}}"])
+}
+
+/// What the agent was sent back, as it stands on the wire; each once.
+priv fn Hand.results(mut h: Hand) -> str {
+    let out: Vec<str> = []
+    for line in std.mem.replace(mut h.sent, []) { if (try line.find("\"result\":{\"action\"")).ok() is .Some(at) { out.push(line[at + 9..].trim().clone()) } }
+    std.text.join(out, "; ")
+}
+
+/// A window in a turn, nothing typed for long.
+priv fn filling_in(file: str = "", is_vim: bool = false) -> Hand {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    if !file.is_empty() { h.w.rebind(read_keys("{\"bindings\":$file}").map.clone(), "") }
+    h.pass(REST_MS)
+    if is_vim { h.w.vim = .Some(cellkit.Vim.new()) }
+    h.sent.clear()
+    h
+}
+
+test "form: what is filled in goes out by each field's name and kind, and what holds nothing does not" {
+    let h = filling_in()
+    h.forms(7)
+    // Name, count, yes, the second of one and two of many.
+    h.reads("my ?!name\r12\r \r ")
+    h.reads("2\r $DOWN$DOWN \u{1b}[A\u{1b}[A \r\r")
+    h.reads("\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"my ?!name","count":12,"on":true,"one":"b","many":["x","z"]}}}"#
+    assert h.draft() == "" && !h.shows("asks for input")
+    h.forms(8)
+    h.reads("ab$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab"}}}"#
+}
+
+test "form: nothing goes out while something is wrong, and it is said where" {
+    let h = filling_in()
+    h.forms(7)
+    h.reads("$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == "" && h.shows("Required") && h.shows("1 field to fix")
+    h.reads("a$DOWN")
+    assert h.shows("At least 2 characters")
+    h.reads("0$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == "" && h.shows("2 fields to fix")
+    h.reads("b$DOWN\u{7f}5$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab","count":5}}}"#
+}
+
+test "form: Decline and Esc say so and send nothing of it, and Esc shuts an open list first" {
+    let h = filling_in()
+    h.forms(7)
+    h.reads("ab$DOWN$DOWN$DOWN$DOWN$DOWN\u{1b}[C\r")
+    assert h.results() == r#"{"action":"decline"}}"#
+    h.forms(8)
+    h.reads("ab$DOWN$DOWN$DOWN ")
+    assert h.shows("❯ 1. a")
+    h.reads(ESC)
+    assert h.results() == "" && !h.shows("1. a")
+    h.reads(ESC)
+    assert h.results() == r#"{"action":"cancel"}}"#
+}
+
+test "form: a return that the terminal gives is Enter, and a line feed is ctrl+j, which it has no use for" {
+    let h = filling_in()
+    h.forms(7)
+    h.reads("ab\n")
+    assert h.shows("❯   Name") || h.shows("❯ ✔ Name")
+    h.reads("c\r7")
+    h.reads("$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"abc","count":7}}}"#
+}
+
+test "form: a paste goes into the text in focus, and nowhere from another field" {
+    let h = filling_in()
+    h.reads("kept")
+    h.forms(7)
+    h.pastes("one\ntwo")
+    h.reads("$DOWN$DOWN")
+    h.pastes("lost")
+    h.reads("$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"one two"}}}"# && h.draft() == "kept"
+}
+
+test "form: the draft is hidden, takes no key, and is back with its caret" {
+    let h = filling_in()
+    h.reads("a draft\u{1b}[D\u{1b}[D")
+    let caret = h.w.caret
+    h.forms(7)
+    assert !h.shows("a draft") && h.w.caret.is_none()
+    h.reads("xyz\u{15}ab\u{1}\u{5}\u{17}")
+    h.reads(ESC)
+    assert h.results() == r#"{"action":"cancel"}}"# && h.shows("› a draft") && h.w.caret == caret
+}
+
+test "form: before a frame has shown it the keys are the draft's, whole" {
+    let h = filling_in()
+    h.reads("abc")
+    h.is_still = true
+    h.forms(7)
+    h.is_still = false
+    h.reads("d")
+    assert h.draft() == "abcd" && h.results() == ""
+    h.reads("e")
+    assert h.draft() == "abcd" && h.shows("asks for input")
+}
+
+test "form: the rest of a read that answered it is dropped, and the next form is empty" {
+    let h = filling_in()
+    h.forms(7)
+    h.forms(8)
+    h.reads("ab$DOWN$DOWN$DOWN$DOWN$DOWN\rlost\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab"}}}"# && !h.shows("lost") && h.shows("asks for input")
+    h.reads("cd$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"cd"}}}"#
+}
+
+test "form: what a permission or a link covers comes back as it was left, and hears nothing meanwhile" {
+    let h = filling_in()
+    h.forms(7)
+    h.reads("ab$DOWN")
+    h.asks(8, "Run")
+    h.reads("9x")
+    h.pass(1_000)
+    h.reads("1")
+    assert h.answers() == "8 \"y\"" && h.results() == ""
+    h.reads("4$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab","count":4}}}"#
+    assert h.w.forms.is_empty()
+}
+
+test "form: ctrl+c stops the turn and cancels it, touches no draft and begins no quitting" {
+    let h = filling_in()
+    h.reads("kept")
+    h.forms(7)
+    h.reads("ab\u{3}")
+    assert h.results() == r#"{"action":"cancel"}}"# && h.draft() == "kept" && h.w.armed_until == 0 && !h.has_quit
+    // The same for a link.
+    let link = filling_in()
+    link.reads("kept")
+    link.links(7)
+    link.reads("\u{3}")
+    assert link.replied() == "7 cancel" && link.browsed() == "" && link.draft() == "kept" && link.w.armed_until == 0
+}
+
+test "form: a ctrl+c that was the editor's stops no turn under a form" {
+    for (wait, is_heard) in [(EDITORS_MS - 2, false), (EDITORS_MS - 1, true)] {
+        let h = filling_in()
+        h.forms(7)
+        h.w.interrupted_at = .Some(h.ms)
+        h.ms += wait
+        h.reads("\u{3}")
+        assert h.results().is_empty() == !is_heard
+    }
+}
+
+test "form: what the editor left unread goes to the draft, drawn or not" {
+    for is_drawn in [true, false] {
+        let h = filling_in()
+        h.is_still = !is_drawn
+        h.forms(7)
+        h.is_still = false
+        h.finds_left("1z\n")
+        assert h.results() == "" && h.draft() == "1z\n" && h.shows("asks for input")
+        h.reads("ab$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+        assert h.results() == r#"{"action":"accept","content":{"name":"ab"}}}"#
+    }
+}
+
+test "form: under the shortcuts it hears nothing, and is there as it was" {
+    let h = filling_in()
+    h.reads("?")
+    h.forms(7)
+    assert h.w.is_help
+    h.reads("ab\r")
+    h.pastes("cd")
+    h.reads(ESC)
+    assert !h.w.is_help && h.results() == ""
+    h.reads("ef$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ef"}}}"#
+}
+
+test "form: neither vim nor a keybindings file changes its keys" {
+    let h = filling_in(r#"[{"context":"Global","bindings":{"a":"app:toggleTranscript","down":"scroll:top"}},{"context":"Chat","bindings":{"enter":"chat:newline"}}]"#, true)
+    h.forms(7)
+    h.reads("ab\r3$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab","count":3}}}"#
+}
+
+test "form: between turns it leaves the prompt its keys until ctrl+x a" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.ends(2)
+    h.sent.clear()
+    h.forms(7)
+    assert h.shows("main asks for input · between turns") && h.shows("ctrl+x a to answer")
+    h.reads("hi")
+    assert h.draft() == "hi" && h.results() == ""
+    h.reads(ATTENTION)
+    h.reads("ab$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab"}}}"# && h.draft() == "hi"
+}
+
+test "form: one that is withdrawn is answered no more, and one without fields is accepted with none" {
+    let h = filling_in()
+    h.forms(7)
+    h.reads("ab")
+    h.agent([r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#])
+    let _ = h.results()
+    h.reads("\r")
+    assert h.results() == "" && !h.shows("asks for input") && h.w.forms.is_empty()
+    h.forms(8, "{}")
+    h.reads("\r")
+    assert h.results() == r#"{"action":"accept","content":{}}}"#
+}
+
+test "form: at every size it is drawn, and what was typed stays" {
+    let h = filling_in()
+    h.forms(7, FIELDS, std.text.join(["line $i" for i in 1..=20], "\n"))
+    h.reads("ab")
+    for (cols, rows) in [(1u16, 1u16), (4, 3), (12, 40), (80, 8), (30, 5), (200, 60), (80, 24)] {
+        h.a.resize(cols, rows)
+        h.frame()
+    }
+    assert h.shows("line 9…") || h.shows("…")
+    h.reads("$DOWN$DOWN$DOWN$DOWN$DOWN\r")
+    assert h.results() == r#"{"action":"accept","content":{"name":"ab"}}}"#
+}
+
+test "form: a title or a description of several lines takes one row, and the buttons stay where they are" {
+    let tops: Vec<u64> = []
+    for (title, says) in [("T", "First"), ("T\\nU", "First\\nSecond\\nThird")] {
+        let h = filling_in()
+        h.forms(7, "{\"type\":\"object\",\"title\":\"$title\",\"description\":\"$says\",\"properties\":{\"name\":{\"type\":\"string\"}}}")
+        assert h.shows("First") && !h.shows("Second") && !h.shows("Third")
+        let screen = h.screen()
+        tops.push(screen[..screen.find("Decline")?].lines().len())
+    }
+    assert tops[0] == tops[1]
+}

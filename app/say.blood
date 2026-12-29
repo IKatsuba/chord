@@ -1,0 +1,45 @@
+/// What a call says, written out, and the status that tells whether it all arrived.
+namespace chord
+
+/// Writes each text to its stream in order; gives the status to leave with. A stream that fails is
+/// not written to again, the other one still is: a warning nobody takes must not keep the answer
+/// back. An answer that did not arrive is never a success, though its reader has gone by choice.
+fn deliver(outcome: chord.cli.Outcome) -> u8 needs { std.sys.Stdio } {
+    let mouth = Mouth {}
+    for said in outcome.said { mouth.say(said) }
+    mouth.status(outcome.status)
+}
+
+/// What has been said, as far as somebody took it.
+struct Mouth { failed: Option<str> = .None, is_mute: bool = false }
+
+fn Mouth.say(mut m: Mouth, said: chord.cli.Said) needs { std.sys.Stdio } {
+    match said {
+        .Out { text } => if m.failed is .None {
+            if (try std.sys.Stdio.write_out(chord.json.plain(text))).err() is .Some(e) { m.failed = .Some(e.kind.message()) }
+        },
+        .Err { text } => if !m.is_mute {
+            if (try std.sys.Stdio.write_err_bytes(chord.json.plain(text))).err() is .Some(_) { m.is_mute = true }
+        },
+    }
+}
+
+/// The status to leave with after a call that ends with this one.
+fn Mouth.status(m: Mouth, status: u8) -> u8 needs { std.sys.Stdio } {
+    if m.failed is .Some(why) { if !m.is_mute { std.sys.Stdio.eprintln("chord: the output cannot be written ($why)") } }
+    if (m.failed.is_some() || m.is_mute) && status == 0 { 1 } else { status }
+}
+
+/// The words chord was called with, or which of them, counted from 1, is not UTF-8: read with its
+/// bytes replaced it could name another directory.
+fn words(given: Vec<std.bytes.Bytes>) -> std.Result<Vec<str>, u64> {
+    let out: Vec<str> = []
+    for i in 0..given.len() {
+        let read = try given[i].to_str()
+        match read {
+            .Ok(word) => out.push(word.clone()),
+            .Err(_) => return .Err(i + 1),
+        }
+    }
+    .Ok(out)
+}

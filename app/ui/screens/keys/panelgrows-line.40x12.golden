@@ -1,0 +1,28 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────
+  enter to send
+  tab to send the oldest queued now
+  ── ↓ 43 lines below ──────────────────
+
+╭──────────────────────────────────────╮
+│ › one                                │
+│   two                                │
+│   three                              │
+│                                      │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-39 - - dim
+1:2-15 - - dim
+2:2-35 - - dim
+3:2-40 - - dim
+5:0-40 p244
+6:0-1 p244
+6:39-40 p244
+7:0-1 p244
+7:39-40 p244
+8:0-1 p244
+8:39-40 p244
+9:0-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,17 @@
+namespace chord.telling
+
+test "record: the title and request keep the last whole grapheme even when a control shrinks" {
+    for cluster in ["e\u{301}", "👩‍💻", "界"] {
+        let prefix = std.text.join(["x" for _ in 0..(192 - cluster.len() - 1)], "")
+        assert record_of([], "$prefix\u{9c}${cluster}!").title == "$prefix $cluster"
+        assert record_of([], "$prefix !${cluster}").title == "$prefix !"
+        let start = "a0 needs your permission: "
+        let body = std.text.join(["y" for _ in 0..(2048 - start.len() - cluster.len())], "")
+        let t = window()
+        let _ = t.hear(0, asked(1, "$body${cluster}!"), 1)
+        assert record_of(t.roster.agents, "").message == "$start$body$cluster"
+        let _ = t.hear(0, .Settled { wait: 1 }, 2)
+        let _ = t.hear(0, asked(2, "$body!${cluster}"), 3)
+        assert record_of(t.roster.agents, "").message == "$start$body!"
+    }
+}

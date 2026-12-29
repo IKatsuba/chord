@@ -1,0 +1,30 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   ⎿  ☒ Read the code that is there
+      ☒ Write down what is missing
+      ☒ Build the first part
+
+ › hold
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:3-7 - - dim
+0:8-35 - - dim+strike
+1:6-7 - - dim
+1:8-34 - - dim+strike
+2:6-7 - - dim
+2:8-28 - - dim+strike
+4:1-2 - - dim
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-13 #47e7a5
+6:14-37 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

@@ -1,0 +1,213 @@
+// A link as Dart's `Uri` reads it, which is what the Dart app names a host by: https://github.com/dart-lang/sdk, sdk/lib/core/uri.dart.
+// `std.url` refuses much that `Uri` takes, so its host would be missing where the Dart app names one.
+namespace chord.forms
+
+/// `host` is as it stands between its marks, in small letters and its escapes in capitals; none without a `//`.
+struct Link { scheme: str = "", host: Option<str> = .None, port: Option<i64> = .None, path: str = "" }
+
+/// None for what `Uri` cannot read.
+fn link_of(text: str) -> Option<Link> {
+    let end = first_of(text, 0, ":/?#")
+    if end == text.len() || text.byte(end) != ':' { return .Some(Link {}) }
+    let scheme = std.text.lower(text[..end])
+    if !is_scheme(scheme) { return .None }
+    let at = end + 1
+    if !(at + 1 < text.len() && is_slash(text.byte(at)) && is_slash(text.byte(at + 1))) { return .Some(Link { scheme: move scheme, path: text[at..first_of(text, at, "?#")].clone() }) }
+    at += 2
+    let stop = first_of(text, at, "/\\?#")
+    let (host, port) = authority(text[at..stop])?
+    .Some(Link { scheme: move scheme, host: .Some(move host), port, path: text[stop..first_of(text, stop, "?#")].clone() })
+}
+
+priv fn first_of(text: str, from: u64, marks: str) -> u64 {
+    let at = from
+    while at < text.len() && !(text.byte(at) < 128 && std.bytes.of_str(marks).contains(text.byte(at))) { at += 1 }
+    at
+}
+
+priv fn is_slash(b: u8) -> bool { b == '/' || b == '\\' }
+
+priv fn is_scheme(s: str) -> bool {
+    if s.is_empty() || !std.text.is_ascii_alpha(s.byte(0)) { return false }
+    for b in std.bytes.of_str(s) { if !std.text.is_ascii_alnum(b) && b != '+' && b != '-' && b != '.' { return false } }
+    true
+}
+
+/// The host between who asks, up to the last `@`, and the port.
+priv fn authority(text: str) -> Option<(str, Option<i64>)> {
+    let from: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == '@' { from = i + 1 } }
+    if from > 0 { for b in std.bytes.of_str(text[..from - 1]) { if b == '@' || b == '[' || b == ']' { return .None } } }
+    let colon = text.len()
+    // The colons between brackets are the address's own.
+    let is_inside = false
+    for i in from..text.len() {
+        let b = text.byte(i)
+        if b == '[' { is_inside = true } else if b == ']' { is_inside = false } else if b == ':' && !is_inside && colon == text.len() { colon = i }
+    }
+    let port: Option<i64> = .None
+    if colon + 1 < text.len() { port = .Some(whole_of(text[colon + 1..])?) }
+    let host = text[from..colon].clone()
+    if host.is_empty() { return .Some(("", port)) }
+    if host.starts_with("[") {
+        if !host.ends_with("]") { return .None }
+        return .Some((address(std.text.lower(host[1..host.len() - 1]))?, port))
+    }
+    .Some((name(host)?, port))
+}
+
+/// A port, as `int.tryParse` takes one.
+priv fn whole_of(text: str) -> Option<i64> {
+    let digits = chord.json.trimmed(text)
+    let is_less = digits.starts_with("-")
+    if is_less || digits.starts_with("+") { digits = digits[1..].clone() }
+    let is_hex = digits.starts_with("0x") || digits.starts_with("0X")
+    if is_hex { digits = digits[2..].clone() }
+    if digits.is_empty() { return .None }
+    let from: u64 = 0
+    while from + 1 < digits.len() && digits.byte(from) == '0' { from += 1 }
+    if digits.len() - from > (if is_hex { 15 } else { 18 }) { return .None }
+    let n: i64 = 0
+    for b in std.bytes.of_str(digits[from..]) {
+        let digit = hex_of(b)?
+        if digit > 9 && !is_hex { return .None }
+        n = n * (if is_hex { 16 } else { 10 }) + digit.to_i64()
+    }
+    .Some(if is_less { -n } else { n })
+}
+
+fn hex_of(b: u8) -> Option<u8> {
+    if std.text.is_ascii_digit(b) { return .Some(b - '0') }
+    let small = std.text.ascii_lower(b)
+    if small >= 'a' && small <= 'f' { .Some(small - 'a' + 10) } else { .None }
+}
+
+/// An address of colons, perhaps with the name of a network after a `%`.
+priv fn address(text: str) -> Option<str> {
+    let end = first_of(text, 0, "%")
+    if !is_address(text[..end]) { return .None }
+    if end == text.len() { return .Some(text.clone()) }
+    let zone = if text[end + 1..].starts_with("25") { text[end + 3..] } else { text[end + 1..] }
+    if zone.contains("%") { return .None }
+    .Some("${text[..end]}%25${name(zone)?}")
+}
+
+/// Eight parts, of which one `::` stands for any number, and the last two may be four numbers with dots.
+priv fn is_address(text: str) -> bool {
+    let halves = text.split("::")
+    if halves.len() > 2 { return false }
+    let count: u64 = 0
+    for h in 0..halves.len() {
+        if halves[h].is_empty() { continue }
+        let parts = halves[h].split(":")
+        for i in 0..parts.len() {
+            if h + 1 == halves.len() && i + 1 == parts.len() && parts[i].contains(".") {
+                if !is_dotted(parts[i]) { return false }
+                count += 2
+                continue
+            }
+            if parts[i].is_empty() || parts[i].len() > 4 { return false }
+            for b in std.bytes.of_str(parts[i]) { if hex_of(b).is_none() { return false } }
+            count += 1
+        }
+    }
+    if halves.len() == 2 { count < 8 } else { count == 8 }
+}
+
+priv fn is_dotted(text: str) -> bool {
+    let parts = text.split(".")
+    if parts.len() != 4 { return false }
+    for each in parts {
+        if each.is_empty() || each.len() > 3 || each.len() > 1 && each.starts_with("0") { return false }
+        for b in std.bytes.of_str(each) { if !std.text.is_ascii_digit(b) { return false } }
+        if (std.num.parse_u64(each) ?? 256) > 255 { return false }
+    }
+    true
+}
+
+/// A host's name with its escapes made even: a character that needs none is written out, any other becomes one.
+priv fn name(text: str) -> Option<str> {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let one = std.text.decode_char(text, at)
+        let c: u32 = one.c
+        if c == '%' {
+            if escape_at(text, at) is .Some(b) {
+                if is_plain(b) { std.text.push_scalar(mut out, std.text.ascii_lower(b).to_u32()) } else { push_escape(mut out, b) }
+                at += 3
+                continue
+            }
+            out.push("%25")
+        } else if c == '[' || c == ']' { return .None } else if c < 127 && (is_plain(c.to_u8()) || "!$&'()*+,;=".contains(text[at..at + 1])) { std.text.push_scalar(mut out, std.text.ascii_lower(c.to_u8()).to_u32()) } else if chord.json.is_held(c) {
+            let half = chord.json.first_unit(c)
+            push_escape(mut out, 0xED)
+            push_escape(mut out, (0x80 + (half >> 6 & 0x3F)).to_u8())
+            push_escape(mut out, (0x80 + (half & 0x3F)).to_u8())
+        } else { for b in std.bytes.of_str(text[at..at + one.len]) { push_escape(mut out, b) } }
+        at += one.len
+    }
+    .Some(move out)
+}
+
+priv fn is_plain(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '-' || b == '.' || b == '_' || b == '~' }
+
+priv fn escape_at(text: str, at: u64) -> Option<u8> { if at + 2 < text.len() { .Some(hex_of(text.byte(at + 1))? * 16 + hex_of(text.byte(at + 2))?) } else { .None } }
+
+priv fn push_escape(mut out: str, b: u8) {
+    let digits = "0123456789ABCDEF"
+    out.push("%")
+    std.text.push_scalar(mut out, digits.byte((b >> 4).to_u64()).to_u32())
+    std.text.push_scalar(mut out, digits.byte((b & 15).to_u64()).to_u32())
+}
+
+/// The host a link opens, which is named under it so that a long or misleading one cannot hide where it goes; none for one that cannot
+/// be read or is not of the web, which is not offered.
+pub fn link_host(url: str) -> Option<str> {
+    let link = link_of(std.text.trim_bytes(url, { b => b <= 32 }))?
+    if link.scheme != "http" && link.scheme != "https" { return .None }
+    let host = link.host?
+    if host.is_empty() { return .None }
+    if host.contains(":") { return .Some("[$host]") }
+    // Other letters than ASCII's are named as a browser sends them, so that a look-alike cannot pass for the host it mimics.
+    .Some(ascii_host(host) ?? host)
+}
+
+/// With each escape as the byte it stands for; none where that is no text.
+fn unescaped(host: str) -> Option<str> {
+    let bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < host.len() {
+        if host.byte(at) == '%' {
+            bytes.push_byte(escape_at(host, at)?)
+            at += 3
+        } else {
+            bytes.push_byte(host.byte(at))
+            at += 1
+        }
+    }
+    (try bytes.to_str()).ok()
+}
+
+priv fn ascii_host(host: str) -> Option<str> {
+    let text = unescaped(host)?
+    let out = ""
+    let label = ""
+    for c in text.chars() {
+        if c is '.' | 0x3002 | 0xFF0E | 0xFF61 {
+            push_label(mut out, label)?
+            out.push(".")
+            label = ""
+        } else { std.text.push_scalar(mut label, c) }
+    }
+    push_label(mut out, label)?
+    .Some(move out)
+}
+
+priv fn push_label(mut out: str, label: str) -> Option<()> {
+    if std.text.is_ascii(label) { out.push(std.text.lower(label)) } else {
+        // Dart has one small letter for each capital, this one's dot left out.
+        out.push("xn--${(try std.url.punycode_encode(std.text.lower(label.replace("\u{130}", "i")))).ok()?}")
+    }
+    .Some(())
+}

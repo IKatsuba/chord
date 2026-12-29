@@ -1,0 +1,40 @@
+namespace cellkit.cases
+
+/// What our filter and Blood's decoder make of a mouse report without its `ESC [`.
+fn mouse(cases: str) -> str {
+    let out = ""
+    for line in cases.lines() {
+        let f = cellkit.Filter {}
+        let s = terminal.input_stream()
+        let rx = std.bytes.Bytes.new()
+        let pastes: Vec<str> = []
+        f.feed(std.bytes.of_str("\u{1b}[$line"), 1_000_000_000, mut rx, mut pastes)
+        let heard: Vec<str> = []
+        loop {
+            match terminal.decode(mut s, rx.view_of(), 1_000_000_000) {
+                .None => break,
+                .Mouse { kind, button, col, row, mods, .. } => {
+                    let held = if kind == terminal.MOUSE_PRESS || kind == terminal.MOUSE_DRAG || kind == terminal.MOUSE_RELEASE { ["primary", "middle", "secondary"][button.to_u64()] } else { "none" }
+                    let (name, way) = match kind {
+                        terminal.MOUSE_PRESS => ("press", "0,0"),
+                        terminal.MOUSE_RELEASE => ("release", "0,0"),
+                        terminal.MOUSE_SCROLL_UP => ("wheel", "0,-1"),
+                        terminal.MOUSE_SCROLL_DOWN => ("wheel", "0,1"),
+                        terminal.MOUSE_SCROLL_LEFT => ("wheel", "-1,0"),
+                        terminal.MOUSE_SCROLL_RIGHT => ("wheel", "1,0"),
+                        _ => ("move", "0,0"),
+                    }
+                    heard.push("$name $held $col,$row $way ${if (mods & terminal.MOD_SHIFT) != 0 { "+" } else { "" }}${if (mods & terminal.MOD_ALT) != 0 { "!" } else { "" }}${if (mods & terminal.MOD_CTRL) != 0 { "^" } else { "" }}")
+                },
+                _ => heard.push("other"),
+            }
+        }
+        out.push(if heard.is_empty() { "-" } else { std.text.join(heard, " | ") })
+        out.push("\n")
+    }
+    out
+}
+
+test "what comes from a terminal, read as a mouse" {
+    provide { std.sys.SystemFs } { check_answers("mouse", mouse(cases_of("mouse")?))? }
+}

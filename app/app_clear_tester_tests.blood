@@ -1,0 +1,34 @@
+namespace chord.app
+
+test "clear: costs heard before and after replacement go only to the process that incurred them" {
+    let init = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentInfo":{"name":"@agentclientprotocol/claude-agent-acp"}}}"#
+    let remote = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"user_message_chunk","messageId":"far","content":{"type":"text","text":"far prompt"}}}}"#
+    let cost = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":7,"currency":"USD"}}}}"#
+    for timing in ["before", "after", "none"] {
+        let a = App.new(chord.host.Environment {})
+        let _ = a.open(spec("fake"), AT)
+        a.heard(.Lines { proc: 1, lines: [init.clone(), CREATED, remote.clone()] }, AT)
+        if timing == "before" { a.heard(.Lines { proc: 1, lines: [cost.clone()] }, AT) }
+        a.replace(.None, at(1_100))
+        // Even the same agent session id cannot make the late updates belong to the new process.
+        a.heard(.Lines { proc: 2, lines: [INITIALIZED, CREATED] }, at(1_200))
+        let _ = a.want(2, .Send { prompt: chord.session.Prompt { text: "new prompt" } }, at(1_300))
+        if timing != "none" { a.heard(.Lines { proc: 1, lines: [cost.clone(), cost.clone()] }, at(1_400)) }
+        let old = ""
+        let fresh = ""
+        for each in a.records {
+            if each is .Append { session, text } {
+                if session == 1 { old.push(text) } else { assert session == 2; fresh.push(text) }
+            }
+        }
+        assert old.contains("far prompt") && !old.contains("new prompt")
+        assert fresh.contains("new prompt") && !fresh.contains("far prompt")
+        assert !fresh.contains("usage_update") && !fresh.contains("\"type\":\"usage\"")
+        let marks = old.lines().filter { line => line.starts_with("{\"type\":\"usage\"") }
+        if timing == "none" { assert marks.is_empty() } else {
+            assert marks.len() == 1 && marks[0].contains("\"turnId\":\"cycle-9000-1\"") && marks[0].contains("\"cost\":{\"amount\":7,")
+            assert old.split("usage_update").len() == if timing == "before" { 4 } else { 3 }
+        }
+        assert !old.contains("\"type\":\"cancel\"") && !old.contains("\"type\":\"result\"")
+    }
+}

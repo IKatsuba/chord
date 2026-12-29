@@ -1,0 +1,35 @@
+namespace chord.cli
+
+priv fn placed_model(placed: Placed) -> str {
+    if placed.spec is .Ok(spec) { if spec.model is .Some(model) { return model.id.clone() } }
+    ""
+}
+
+test "ACP keeps launch settings but rereads both layers elsewhere and warns once per problem" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-places-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let user = "$root/config/chord/settings.json"
+        let project = "$root/b/.chord/settings.json"
+        for folder in ["config/chord", "a", "b/.chord"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+        std.sys.write_text(user, r#"{"agents":{"fx":{"model":"first"}}}"#)?
+        std.sys.write_text(project, r#"{"agents":{"fx":{"model":"project"}}}"#)?
+        let outcome = run(Caller { args: ["acp", "fx"], cwd: "$root/a", home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false })
+        let .Some(s) = outcome.serves else { assert false; return }
+        let serving = s.clone()
+        assert placed_model(serving.place("$root/a")) == "first"
+        assert placed_model(serving.place("$root/b")) == "project"
+        std.sys.write_text(user, r#"{"agents":{"fx":{"model":"second"}}}"#)?
+        std.sys.write_text(project, "{")?
+        let broken = serving.place("$root/b")
+        assert placed_model(broken) == "second" && broken.lines.len() == 1
+        assert serving.place("$root/b").lines.is_empty()
+        std.sys.write_text(project, "[]")?
+        let changed = serving.place("$root/b")
+        assert changed.lines.len() == 1 && changed.lines != broken.lines
+        assert placed_model(serving.place("$root/a")) == "first"
+        std.sys.write_text(project, r#"{"agents":{"fx":{"model":"repaired"}}}"#)?
+        assert placed_model(serving.place("$root/b")) == "repaired"
+    }
+}

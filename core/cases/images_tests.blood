@@ -1,0 +1,51 @@
+namespace chord.cases
+
+/// What we make of drafts with images.
+fn images(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    for line in cases.lines() {
+        let doc = chord.json.read(line)?
+        let it = doc.root()
+        let ids: Vec<u64> = []
+        if it.get("ids") is .Some(all) { for i in 0..all.len() { if all.at(i) is .Some(id) { ids.push(id.as_u64() ?? 0) } } }
+        if it.get("bytes").is_some() {
+            let b = bytes(word_of(it, "bytes"))
+            let kind = chord.images.kind_of(b)
+            out.push("bytes ${kind ?? "none"} ${if kind.is_some() { std.enc.base64_str(b, .Standard) } else { "" }}\n")
+        } else if it.get("parts") is .Some(parts) {
+            let (a, b, c) = (part_of(parts, 0), part_of(parts, 1), part_of(parts, 2))
+            let text = "$a$b$c"
+            let (from, to) = chord.images.whole(text, a.len(), a.len() + b.len(), ids)
+            let gone = a[a.len() - chord.images.behind(a, ids)..].clone()
+            let sent = std.text.join(["d$id" for id in chord.images.sent_with(text, ids)], " ")
+            out.push("parts ${listed_as([text[..from].clone(), text[to..].clone(), gone])} $sent\n")
+        } else if it.get("at") is .Some(parts) {
+            let (a, b) = (part_of(parts, 0), part_of(parts, 1))
+            let (text, caret) = chord.images.put_in("$a$b", a.len(), if it.get("id") is .Some(id) { id.as_u64() ?? 0 } else { 0 })
+            out.push("at ${chord.json.encoded(marked(text, caret))}\n")
+        } else if it.get("before").is_some() {
+            let (before, after) = (word_of(it, "before"), word_of(it, "after"))
+            let put = if chord.images.pasted(before, after) is .Some((text, end)) { listed_as([text.clone(), after[end..].clone()]) } else { "none" }
+            let cut = if chord.images.cut(before, after, ids) is .Some((text, caret)) { chord.json.encoded(marked(text, caret)) } else { "none" }
+            out.push("change $put $cut\n")
+        } else {
+            let text = word_of(it, "paths")
+            let named = chord.images.named_in(text, if it.get("home") is .Some(home) { home.as_str() } else { .Some("/home/me") })
+            let found: Vec<Option<(str, str)>> = []
+            for i in 0..named.len() { found.push(if named[i].path.contains("none") { .None } else { .Some(("k", "d${i + 1}")) }) }
+            let (now, all) = chord.images.taken(text, named, 5, found)
+            out.push("paths ${named.len()} ${listed_as([each.path.clone() for each in named])} ${chord.json.encoded(now)} ${std.text.join(["${image.id}=${image.data}" for image in all], " ")}\n")
+        }
+    }
+    out
+}
+
+priv fn part_of(parts: std.json.DocNode, i: u64) -> str { if parts.at(i) is .Some(v) { (v.as_str() ?? "").clone() } else { "" } }
+
+priv fn listed_as(texts: Vec<str>) -> str { "[${std.text.join([chord.json.encoded(t) for t in texts], ",")}]" }
+
+priv fn marked(text: str, caret: u64) -> str { "${text[..caret]}|${text[caret..]}" }
+
+test "images in a draft" {
+    provide { std.sys.SystemFs } { check_answers("images", images(cases_of("images")?)?)? }
+}

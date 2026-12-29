@@ -1,0 +1,72 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ MCP servers                                                                  │
+│ chord's MCP servers for fake. ACP does not say whether fake connected to the │
+│ ones it was passed.                                                          │
+│                                                                              │
+│ Name                              Transport  Command or URL    Defined in    │
+│ mine                              stdio      mine              …ettings.json │
+│ … +4 more                                                                    │
+│                                                                              │
+│ Esc to close                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+8:0-80 #b1b9f9
+9:0-1 #b1b9f9
+9:2-13 #b1b9f9 - bold
+9:79-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-78 - - dim
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:2-21 - - dim
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:2-75 - - dim
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:2-11 - - dim
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-14 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

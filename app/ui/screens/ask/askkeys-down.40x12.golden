@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────╮
+│ Write src/          ↓ 62 lines below │
+│                                      │
+│ Do you want to proceed?              │
+│   1. Yes                             │
+│ ❯ 2. Yes, and don't ask again for    │
+│   this session                       │
+│   3. No                              │
+│                                      │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+3:0-40 #b1b9f9
+4:0-1 #b1b9f9
+4:2-12 #b1b9f9 - bold
+4:22-38 - - dim
+4:39-40 #b1b9f9
+5:0-40 #b1b9f9
+6:0-1 #b1b9f9
+6:39-40 #b1b9f9
+7:0-1 #b1b9f9
+7:39-40 #b1b9f9
+8:0-40 #b1b9f9
+9:0-40 #b1b9f9
+10:0-1 #b1b9f9
+10:39-40 #b1b9f9
+11:0-40 #b1b9f9

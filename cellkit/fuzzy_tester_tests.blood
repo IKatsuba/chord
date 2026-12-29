@@ -1,0 +1,25 @@
+namespace cellkit.fuzzy
+
+test "tied matches keep the order of every command, including repeated names" {
+    let labels: Vec<str> = ["review", "security-review", "Review", "review"]
+    assert find("rev", labels) == [
+        Found { index: 0, at: [0, 1, 2] },
+        Found { index: 1, at: [9, 10, 11] },
+        Found { index: 2, at: [0, 1, 2] },
+        Found { index: 3, at: [0, 1, 2] },
+    ]
+    assert find("rr", labels) == [Found { index: 1, at: [4, 9] }]
+    assert find("revieww", labels).is_empty()
+}
+
+test "a palette match points to the original bytes after wide and joined characters" {
+    let labels: Vec<str> = ["🧑‍💻-réviser", "改訂-réviser", "réviser", "révision"]
+    assert find("rev", labels) == [
+        Found { index: 0, at: [12, 13, 15] },
+        Found { index: 1, at: [7, 8, 10] },
+        Found { index: 2, at: [0, 1, 3] },
+        Found { index: 3, at: [0, 1, 3] },
+    ]
+    assert find("🧑‍💻r", labels) == [Found { index: 0, at: [0, 4, 7, 12] }]
+    assert find("訂r", labels) == [Found { index: 1, at: [3, 7] }]
+}

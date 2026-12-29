@@ -1,0 +1,125 @@
+/// The image on the system's clipboard, as the system's own tools print it. The caller runs them, one after the other, as an `Asking` has it.
+namespace cellkit.clipboard
+
+/// What the clipboard has.
+@derive(Eq, Show)
+pub enum Held {
+    /// The bytes that were printed, whatever they are.
+    Image { bytes: Vec<u8> }
+    None
+    Failed { why: str }
+    /// Nothing here reads it.
+    Unavailable { why: str }
+}
+
+/// What comes next: a tool is to run with these words, the first of which is its name, or all is known.
+@derive(Eq, Show)
+pub enum Next {
+    Run { argv: Vec<str> }
+    Is { held: Held }
+}
+
+@derive(Copy, Eq, Show)
+priv enum Tool { Osascript, WlPaste, Xclip }
+
+priv fn Tool.name(t: Tool) -> str { match t { .Osascript => "osascript", .WlPaste => "wl-paste", .Xclip => "xclip" } }
+
+/// Which tools there may be, and how far it is with them. `begin` tells of the first run; each that is over is told by `ended`, one that is not there by `missing`.
+@derive(Eq, Show)
+pub struct Asking {
+    priv tools: Vec<Tool> = []
+    priv at: u64 = 0
+    /// What that tool is asked for now, once it has said what there is.
+    priv kind: str = ""
+}
+
+/// macOS, where one tool does all in one run.
+pub fn Asking.of_mac() -> Asking { Asking { tools: [.Osascript] } }
+
+/// Any other system, by the displays that there are.
+pub fn Asking.of(wayland: bool, x11: bool) -> Asking {
+    let tools: Vec<Tool> = []
+    if wayland { tools.push(.WlPaste) }
+    if x11 { tools.push(.Xclip) }
+    Asking { tools: move tools }
+}
+
+pub fn Asking.begin(a: Asking) -> Next {
+    if a.at >= a.tools.len() { return .Is { held: .Unavailable { why: a.not_found() } } }
+    let is_list = a.kind.is_empty()
+    .Run { argv: match a.tools[a.at] {
+        // AppleScript turns whatever image there is into PNG, and prints it as `«data PNGf…»` in hex.
+        .Osascript => ["osascript", "-e", "the clipboard as «class PNGf»"],
+        .WlPaste => if is_list { ["wl-paste", "--list-types"] } else { ["wl-paste", "--type", a.kind.clone()] },
+        .Xclip => ["xclip", "-selection", "clipboard", "-t", if is_list { "TARGETS" } else { a.kind.clone() }, "-o"],
+    } }
+}
+
+/// The tool is not there: the next one has its turn, unless this one was there before.
+pub fn Asking.missing(mut a: Asking) -> Next {
+    if !a.kind.is_empty() { return .Is { held: .Failed { why: "${a.tools[a.at].name()} was not found" } } }
+    a.at += 1
+    a.begin()
+}
+
+priv fn Asking.not_found(a: Asking) -> str {
+    match a.tools.len() {
+        0 => "no Wayland or X display",
+        1 => "${a.tools[0].name()} was not found",
+        _ => "found neither ${std.text.join([t.name() for t in a.tools], " nor ")}",
+    }
+}
+
+/// What it ended with and said; without a code it was ended by something else.
+pub fn Asking.ended(mut a: Asking, code: Option<i32>, out: [u8], err: [u8]) -> Next {
+    if a.at < a.tools.len() && a.tools[a.at] == .Osascript { return .Is { held: held(code, out, err) } }
+    if a.kind.is_empty() {
+        // An empty clipboard is a failure to both tools.
+        let kind: Option<str> = if code == .Some(0) { image_kind(out) } else { .None }
+        let .Some(it) = kind else { return .Is { held: .None } }
+        a.kind = it.clone()
+        return a.begin()
+    }
+    .Is { held: if code != .Some(0) { .Failed { why: std.text.from_utf8_lossy(err) } } else if out.is_empty() { .None } else { .Image { bytes: out.to_vec() } } }
+}
+
+/// The type to ask for of those listed, one in a line: PNG, else the first image there is.
+priv fn image_kind(listed: [u8]) -> Option<str> {
+    let first: Option<str> = .None
+    for line in std.text.from_utf8_lossy(listed).lines() {
+        let kind = line.trim()
+        if kind == "image/png" { return .Some(kind.clone()) }
+        if first is .None && kind.starts_with("image/") { first = .Some(kind.clone()) }
+    }
+    first
+}
+
+const OPENING: str = "«data PNGf"
+const CLOSING: str = "»"
+
+/// What osascript ended with and said comes to.
+pub fn held(code: Option<i32>, out: [u8], err: [u8]) -> Held {
+    if code != .Some(0) {
+        let said = std.text.from_utf8_lossy(err)
+        // What there is cannot be made an image.
+        return if said.contains("-1700") { .None } else { .Failed { why: move said } }
+    }
+    let .Some(digits) = digits_in(out) else { return .None }
+    let bytes = std.enc.hex_decode_vec(digits) catch { std.Malformed { .. } => return .None }
+    if bytes.is_empty() { .None } else { .Image { bytes: move bytes } }
+}
+
+/// The hex of the first image printed, in pairs: a last odd digit is no byte.
+priv fn digits_in(out: [u8]) -> Option<str> {
+    let (opening, closing) = (std.bytes.of_str(OPENING), std.bytes.of_str(CLOSING))
+    let at: u64 = 0
+    loop {
+        let found = std.bytes.find(out, at, out.len(), opening)
+        if found == out.len() { return .None }
+        let from = found + opening.len()
+        let to = from
+        while to < out.len() && std.enc.hex_nibble(out[to]).is_some() { to += 1 }
+        if std.bytes.starts_with(out[to..], closing) { return (try std.text.from_utf8_slice(out[from..to - (to - from) % 2])).ok() }
+        at = from
+    }
+}

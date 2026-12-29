@@ -1,0 +1,91 @@
+namespace chord.app.cases
+
+/// What a folder lists, what is found there, and what a mention in a draft asks for and becomes.
+fn files(cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    let link = chord.host.Link.open()
+    let out = ""
+    scope {
+        let finder = fork { chord.host.find_files(link) { } }
+        // The thread ends whatever a case comes to.
+        out = each_folder(link, cases) catch { std.json.Bad { .. } => "a case is not JSON\n", std.sys.IoError { path, kind, .. } => "$path: ${kind.message()}\n", std.os.Errno { .. } => "a file cannot be made\n" }
+        link.find(.Leave)
+        std.tasks.Task.join_ok(move finder)
+    }
+    chord.host.Link.close(move link)
+    out
+}
+
+priv fn each_folder(link: chord.host.Link, cases: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.json.Bad, std.sys.IoError, std.os.Errno } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        let dir = std.r#test.TempDir.with_prefix("chord-files-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = std.sys.Fs.resolve(made)?
+        if root.get("tree") is .Some(tree) {
+            let it = tree.elems()
+            while it.next(tree) is .Some(each) { plant(folder, each)? }
+        }
+        link.find(.List { id: n, cwd: folder.clone() })
+        if said(link) is .Some(files) {
+            out.push(" ${listed(files)}\n")
+            for query in texts_of(root, "queries") {
+                link.find(.Match { id: n, number: 0, query: query.clone() })
+                out.push(" ${listed(said(link) ?? [])}\n")
+            }
+            link.find(.Forget { id: n })
+        } else { out.push(" no list\n") }
+        if root.get("drafts") is .Some(drafts) {
+            let it = drafts.elems()
+            while it.next(drafts) is .Some(each) {
+                let before = word_at(each, 0)
+                out.push(" ${mention_line(before, "$before${word_at(each, 1)}")}\n")
+            }
+        }
+    }
+    out
+}
+
+/// The files that the thread tells of, none where there is no list.
+priv fn said(link: chord.host.Link) -> Option<Vec<str>> {
+    for told in link.next() {
+        match told {
+            .Listed { files, .. } | .Matched { files, .. } => return .Some(files.clone()),
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+/// Makes a file, a folder or a link.
+priv fn plant(folder: str, entry: std.json.DocNode) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let at = "$folder/${word_at(entry, 0)}"
+    let .Some(what) = entry.at(1) else { return }
+    if what.as_str() is .Some(text) { put(at, 0o644, text)? } else if what.get("to") is .Some(to) { std.sys.Fs.symlink(to.as_str() ?? "", at)? } else { std.sys.Fs.make_dir_all(at)? }
+}
+
+priv fn word_at(list: std.json.DocNode, i: u64) -> str { if list.at(i) is .Some(each) { each.as_str() ?? "" } else { "" } }
+
+priv fn mention_line(before: str, draft: str) -> str {
+    let .Some(mention) = chord.mentions.at(draft, before.len()) else { return "nothing" }
+    match mention.asked {
+        .Agent { query } => "agent ${listed([draft[..mention.from].clone(), query.clone()])}",
+        .File { query } => {
+            let out = "file ${listed([draft[..mention.from].clone(), query.clone()])}"
+            for path in ["lib/a.md", "a b.md"] {
+                let (text, caret) = chord.mentions.insert(draft, before.len(), mention.from, path)
+                out.push(" ${listed([text.clone(), text[..caret].clone()])}")
+            }
+            out
+        },
+    }
+}
+
+test "files under a folder that are not ignored" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live, std.tasks.Tasks = std.tasks.PoolTasks } { check_answers("files", files(cases_of("files")?))? }
+}

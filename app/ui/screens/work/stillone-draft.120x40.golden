@@ -1,0 +1,77 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › play:agent
+
+ ⏺ One goes.
+
+ → to Agent(Fix the parser)
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+   ⎿  Read(lib/a.dart)
+      Bash(dart test)
+      Agent(Inside)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › x                                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  1 agent still running                                                                         Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+9:3-5 - - dim
+9:6-27 - - bold
+10:3-17 - - dim
+12:6-17 - - dim
+14:1-2 #47e7a5
+14:3-8 - - bold
+15:3-4 - - dim
+15:6-10 - - bold
+16:6-10 #ff6b80 - bold
+16:10-21 #ff6b80
+17:6-11 - - bold
+35:0-120 p244
+36:0-1 p244
+36:119-120 p244
+37:0-120 p244
+38:2-118 - - dim
+39:4-36 - - dim

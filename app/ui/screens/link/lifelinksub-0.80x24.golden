@@ -1,0 +1,63 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+      - with care
+
+ ⏺ Agent(Fix the parser)
+   ⎿  Read(lib/a.dart)
+      Bash(dart test)
+      Agent(Inside)
+
+ ››› Waiting for your input… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ fake asks you to open a link                                                 │
+│ Sign in to Example to continue                                               │
+│                                                                              │
+│   https://ask.invalid/oauth/authorize?client=abc&state=9f2c                  │
+│   Opens ask.invalid                                                          │
+│                                                                              │
+│ ❯ 1. Open in the browser                                                     │
+│   2. Decline                                                                 │
+│                                                                              │
+│ Enter to choose · Esc to cancel                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+    background  main's agent running
+--- styles
+1:6-17 - - dim
+3:1-2 #47e7a5
+3:3-8 - - bold
+4:3-4 - - dim
+4:6-10 - - bold
+5:6-10 #ff6b80 - bold
+5:10-21 #ff6b80
+6:6-11 - - bold
+8:1-2 #d2ffe4
+8:2-4 #0a7470
+8:5-28 #47e7a5
+8:29-33 - - dim
+10:0-80 #b1b9f9
+11:0-1 #b1b9f9
+11:2-30 #b1b9f9 - bold
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-80 #b1b9f9
+14:0-1 #b1b9f9
+14:4-61 #8cc8ff
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:4-9 - - dim
+15:10-21 - - bold+dim
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-80 #b1b9f9
+18:0-1 #b1b9f9
+18:79-80 #b1b9f9
+19:0-80 #b1b9f9
+20:0-1 #b1b9f9
+20:2-33 - - dim
+20:79-80 #b1b9f9
+21:0-80 #b1b9f9
+22:2-78 - - dim
+23:4-36 - - dim

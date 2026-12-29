@@ -1,0 +1,20 @@
+namespace cellkit.width
+
+test "lines: a text is cut at its end by whole characters, and one that fits stays as it is" {
+    assert cut_end("漢字 text", 4) == "漢…"
+    assert cut_end("text", 4) == "text"
+    assert cut_end("text", 1) == "…"
+    assert cut_end("text", 0) == ""
+}
+
+test "lines: the indent of the first line stays, as much of it as leaves a cell for the text" {
+    assert wrapped_indented("  one two", 6) == ["  one", "two"]
+    assert wrapped_indented("\tx", 4) == ["   x"]
+    assert wrapped_indented("", 4) == [""]
+}
+
+test "lines: parts are broken after their dot, which begins a line only where it has no room" {
+    assert wrapped_parts("task · codex · Opus", 14) == ["task · codex ·", "Opus"]
+    assert wrapped_parts("task · codex · Opus", 13) == ["task · codex", "· Opus"]
+    assert wrapped_parts("task", 9) == ["task"]
+}

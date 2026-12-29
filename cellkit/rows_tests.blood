@@ -1,0 +1,511 @@
+namespace cellkit
+
+priv fn bold() -> tui.Style { tui.Style { bold: true } }
+
+priv fn laid(s: Styled, width: u64, flow: Flow = Flow {}) -> Rows {
+    let r = Rows {}
+    r.text(s, width, Styled {}, Styled {}, flow)
+    r
+}
+
+/// The rows as painted, each ended by `|`.
+priv fn shown(r: Rows, width: u64) -> str {
+    let out = ""
+    for row in 0..r.len() {
+        let g = terminal.new_grid(width, 1)
+        r.paint(mut g, row, 0, 0, width)
+        out.push("${line_of(g, 0)}|")
+    }
+    out
+}
+
+priv fn line_of(g: terminal.Grid, y: u64) -> str {
+    let out = ""
+    for x in 0..g.cols { if terminal.cell_width(g, x, y) > 0 { out.push(terminal.cell_text(g, x, y)) } }
+    out
+}
+
+priv fn reversed(g: terminal.Grid) -> str {
+    let out = ""
+    for x in 0..g.cols { out.push(if terminal.attr_has(terminal.cell_style(g, x, 0).attr, terminal.ATTR_REVERSE) { "x" } else { "." }) }
+    out
+}
+
+test "what a wrap drops stays in the copy, and cells lead back to it" {
+    let s = Styled.of("ab ")
+    s.push("cd", bold())
+    s.push("   abcdefghijkl z")
+    let r = laid(s, 6)
+    assert shown(r, 6) == "ab cd |abcdef|ghijkl|z     |"
+    assert r.copy == "ab cd   abcdefghijkl z"
+    assert r.copy[r.offset_at(0, 3)..r.offset_at(3, 0, true)] == "cd   abcdefghijkl z"
+    // Right of a row's text is its end; below the last row counts as the last.
+    assert r.offset_at(0, 5) == 5 && r.offset_at(9, 9) == r.copy.len()
+    assert Rows {}.offset_at(0, 0) == 0
+}
+
+test "either cell of a wide grapheme finds the whole of it" {
+    let r = laid(Styled.of("a世👩‍💻"), 9)
+    assert r.offset_at(0, 1) == 1 && r.offset_at(0, 2) == 1
+    assert r.offset_at(0, 1, true) == 4 && r.offset_at(0, 2, true) == 4
+    assert r.offset_at(0, 4, true) == r.copy.len()
+}
+
+test "what stands before a row is drawn and not copied, and the room is what it leaves" {
+    let r = Rows {}
+    r.text(Styled.of("one two\nx"), 7, Styled.of("1. ", bold()), Styled.of("   "))
+    assert shown(r, 7) == "1. one |   two |   x   |"
+    assert r.copy == "one two\nx"
+    assert r.offset_at(1, 0) == 4 && r.offset_at(1, 0, true) == 4 && r.offset_at(1, 3, true) == 5
+    // No room at all: each line still has its row, and what stands before it is cut.
+    let none = Rows {}
+    none.text(Styled.of("one two\nx"), 2, Styled.of("1. "), Styled.of("   "))
+    assert shown(none, 2) == "1.|  |"
+}
+
+test "what stands before a row may have an escape or a grapheme split between its styles" {
+    let lead = Styled.of("\u{1B}[3")
+    lead.push("1m>", bold())
+    let joined = Styled.of("👩")
+    joined.push("\u{200D}💻", bold())
+    let r = Rows {}
+    r.text(Styled.of("X\nY"), 4, lead, joined)
+    assert shown(r, 4) == ">X  |👩‍💻Y |" && r.copy == "X\nY"
+    let g = terminal.new_grid(4, 1)
+    r.paint(mut g, 0, 0, 0, 4)
+    assert terminal.attr_has(terminal.cell_style(g, 0, 0).attr, terminal.ATTR_BOLD)
+    r.paint(mut g, 1, 0, 0, 4)
+    assert !terminal.attr_has(terminal.cell_style(g, 0, 0).attr, terminal.ATTR_BOLD)
+    r.row()
+    r.furniture("🇩\u{7F}🇪")
+    assert r.runs.len() == 6
+}
+
+test "a tab is its cells on the screen and a tab in the copy, also where a row cuts it" {
+    let r = laid(Styled.of("a\tb"), 3, Flow { wrap: .Cell })
+    assert shown(r, 3) == "a  |  b|"
+    assert r.copy == "a\tb"
+    assert r.offset_at(0, 2) == 1 && r.offset_at(1, 0, true) == 2 && r.offset_at(1, 2) == 2
+}
+
+test "escapes and controls reach neither the screen nor the copy, however they come" {
+    let s = Styled.of("a\u{1B}[3")
+    s.push("1mb\u{1B}]0;ti", bold())
+    s.push("tle\u{7}c\u{7}d\u{9D}e\r\nf\rg")
+    let r = laid(s, 9)
+    r.furniture("\u{1B}[31m<\u{7}>")
+    r.unseen("\u{1B}[0m\n\u{8}.")
+    assert shown(r, 9) == "abcde    |fg<>     |"
+    assert r.copy == "abcde\nfg\n."
+    // An escape left out between the two joins them, a control does not.
+    assert laid(Styled.of("e\u{1B}[0m\u{301}"), 9).copy == "e\u{301}"
+    assert shown(laid(Styled.of("🇩\u{7F}🇪"), 9), 9) == "🇩🇪     |"
+}
+
+/// What the encoder writes for the first row of `text`.
+priv fn sent_for(text: str) -> str {
+    let g = terminal.new_grid(9, 1)
+    laid(Styled.of(text), 9).paint(mut g, 0, 0, 0, 9)
+    let e = terminal.new_encoder(false)
+    let out = std.bytes.Bytes.new()
+    let _ = terminal.diff(mut g, mut e, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "a sign of direction reaches the terminal, an escape or a control never does" {
+    let sent = sent_for("a\u{2066}b\u{61C}c\u{2069}d")
+    for sign in ["\u{2066}", "\u{61C}", "\u{2069}"] { assert sent.contains(sign) }
+    // With escapes and controls all through it the text is sent as if it had none.
+    let plain = sent_for("wxyz")
+    let bad: str = "\u{1B}]52;c;eA==\u{7}\u{1B}[2J\u{9B}2J\u{8}\u{7F}\u{85}\u{9D}"
+    assert sent_for("${bad}w${bad}xy${bad}z${bad}") == plain
+}
+
+test "half of a pair is the sign Dart writes" {
+    assert shown(laid(Styled.of("a\u{10D83D}b"), 3), 3) == "a\u{FFFD}b|"
+}
+
+test "a link is kept with its text and never reaches a cell" {
+    let s = Styled.of("see ")
+    s.push("docs", bold(), "https://x.y")
+    let r = laid(Styled.of("a", bold(), "https://a.b"), 20)
+    r.text(s, 20)
+    assert [run.link for run in r.runs] == [1, 0, 2] && r.links == ["https://a.b", "https://x.y"]
+    let g = terminal.new_grid(20, 1)
+    r.paint(mut g, 1, 0, 0, 20)
+    assert g.links.is_empty() && terminal.cell_link(terminal.cell(g, 5, 0).a) == 0
+}
+
+test "a selection shows on whole graphemes, a tab among them, and on nothing beside the text" {
+    let r = Rows {}
+    r.text(Styled.of("a世\tb"), 20, Styled.of("> "))
+    let g = terminal.new_grid(11, 1)
+    r.paint(mut g, 0, 0, 0, 11, range: Range { from: 0, to: 5 })
+    assert reversed(g) == "..xxxxxxx.."
+    r.paint(mut g, 0, 0, 0, 11, range: Range { from: 2, to: 3 })
+    assert reversed(g) == "...xx......"
+    let ink = tui.Color { raw: terminal.pack_color(terminal.ansi(4)) }
+    r.paint(mut g, 0, 0, 0, 11, range: Range { from: 0, to: 1 }, ink: ink)
+    assert reversed(g) == "..........." && terminal.cell_style(g, 2, 0).bg == terminal.ansi(4)
+    // Text already in reverse shows it by not being so.
+    let back = laid(Styled.of("ab", tui.Style { reverse: true }), 2)
+    let small = terminal.new_grid(2, 1)
+    back.paint(mut small, 0, 0, 0, 2, range: Range { from: 0, to: 1 })
+    assert reversed(small) == ".x"
+}
+
+test "a mark without a cell is a styled space at the end of its row, and nothing under what follows" {
+    let back = tui.Style { reverse: true }
+    for mark in ["\u{200B}", "\u{7F}"] {
+        let s = Styled.of("ab")
+        s.push(mark, back)
+        let g = terminal.new_grid(4, 1)
+        laid(s, 4).paint(mut g, 0, 0, 0, 2)
+        assert reversed(g) == "...."
+        laid(s, 4).paint(mut g, 0, 0, 0, 4)
+        assert reversed(g) == "..x." && line_of(g, 0) == "ab  "
+        s.push("c")
+        laid(s, 4).paint(mut g, 0, 0, 0, 4)
+        assert reversed(g) == "...." && line_of(g, 0) == "abc "
+    }
+}
+
+test "a tint fills its row from its cell to the edge, under text without a background" {
+    let fill = tui.Color { raw: terminal.pack_color(terminal.ansi(2)) }
+    let r = laid(Styled.of("abc"), 4, Flow { fill, fill_from: 1 })
+    let g = terminal.new_grid(6, 1)
+    r.paint(mut g, 0, 1, 0, 4)
+    let tinted = [terminal.cell_style(g, x, 0).bg == terminal.ansi(2) for x in 0u64..6]
+    assert tinted == [false, false, true, true, true, false]
+}
+
+test "nothing is painted outside the cells given, the grid or its clip" {
+    let r = laid(Styled.of("世世世"), 6)
+    let g = terminal.new_grid(8, 2)
+    r.paint(mut g, 0, 1, 0, 3)
+    assert line_of(g, 0) == " 世     "
+    r.paint(mut g, 0, 5, 1, 9)
+    assert line_of(g, 1) == "     世 "
+    r.paint(mut g, 0, 0, 2, 8)
+    r.paint(mut g, 0, 8, 0, 8)
+    r.paint(mut g, 0, 0, 0, 0)
+    assert line_of(g, 0) == " 世     "
+    terminal.clear(mut g)
+    terminal.push_clip(mut g, terminal.rect(1, 0, 3, 1))
+    r.paint(mut g, 0, 0, 0, 6)
+    r.paint(mut g, 0, 0, 1, 6)
+    assert line_of(g, 0) == "  世    " && line_of(g, 1) == "        "
+    assert terminal.verify_invariants(g)
+}
+
+test "text over half of a wide grapheme blanks its other half" {
+    let g = terminal.new_grid(4, 1)
+    laid(Styled.of("世世"), 4).paint(mut g, 0, 0, 0, 4)
+    laid(Styled.of("ab"), 2).paint(mut g, 0, 1, 0, 2)
+    assert line_of(g, 0) == " ab " && terminal.verify_invariants(g)
+}
+
+test "rows cut back to a mark are the rows that were there" {
+    let r = laid(Styled.of("one"), 9)
+    let m = r.mark()
+    let before = shown(r, 9)
+    r.text(Styled.of("two\tthree", bold(), "u"), 9)
+    r.furniture("!")
+    r.cut(m)
+    assert shown(r, 9) == before && r.mark() == m
+}
+
+test "an offset past 4 GB traps, it does not wrap" {
+    provide { std.test.TrapChild } {
+        std.test.expect_trap({ => { let _ = off(0xFFFF_FFFF + "x".len()) } })
+    }
+    assert off(0xFFFF_FFFF) == 0xFFFF_FFFF
+}
+
+/// Whether `text`, one line, has the rows that `break_marked` gives for all of it at once.
+priv fn is_as_whole(text: str, width: u64, lead: str) -> bool {
+    let line: Vec<cellkit.width.Unit> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = cells.grapheme_end(text, at)
+        line.push(cellkit.width.Unit { from: off(at), to: off(end), c: std.text.decode_char(text, at).c, cells: cells.of(text[at..end]).to_u32() })
+        at = end
+    }
+    let whole: Vec<cellkit.width.Piece> = []
+    break_marked(line, width.saturating_sub(cells.across(lead)), false, false, mut whole)
+    let r = Rows {}
+    put_words(mut r, Styled.of(text), width, Styled.of(lead), Styled.of(lead), .Marked)
+    if r.copy != text || r.rows.len() != whole.len() { return false }
+    for i in 0..whole.len() {
+        let p = whole[i]
+        let wanted = if p.from < p.to { text[line[p.from].from.to_u64()..line[p.to - 1].to.to_u64()].clone() } else { "" }
+        let shown = ""
+        let to = if i + 1 < r.rows.len() { r.rows[i + 1].first.to_u64() } else { r.runs.len() }
+        for run in r.runs[r.rows[i].first.to_u64()..to] { shown.push(r.copy[run.from.to_u64()..run.to.to_u64()]) }
+        if shown != wanted { return false }
+    }
+    true
+}
+
+priv fn times(text: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(text) }
+    out
+}
+
+/// Lines of about `n` graphemes, whose ends are blanks, words and wide or joined graphemes.
+priv fn drops_the_same(lengths: Vec<u64>) -> bool {
+    for n in lengths {
+        for head in [" ", "x", "世", "x "] {
+            for tail in ["x   ", "x", "   ", "世   ", "-x y   ", "👩‍💻  ", "e\u{301} z  "] {
+                for width in [1u64, 3, 12] {
+                    for lead in ["", "⏺ "] {
+                        if !is_as_whole("${times(head, if head.len() == 2 { n / 2 } else { n })}$tail", width, lead) { return false }
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+test "a long line that is broken before its end is known drops the same blanks" { assert drops_the_same([4093, 4094]) }
+
+test "a long line that is broken where its first part ends drops the same blanks" { assert drops_the_same([4095, 4096]) }
+
+test "a line broken just after its first part ends drops the same blanks" { assert drops_the_same([4097]) }
+
+test "a line broken just before its second part ends drops the same blanks" { assert drops_the_same([8191]) }
+
+test "a line broken where its second part ends drops the same blanks" { assert drops_the_same([8192]) }
+
+test "a line broken just after its second part ends drops the same blanks" { assert drops_the_same([8193]) }
+
+test "a line of any length has the rows that it has when it is broken as a whole" {
+    let seed: u64 = 7
+    for (kinds, width) in [("ab-c d  e世界,👩‍💻f", 12u64), ("abcdefgh", 7), ("世a", 5), ("a b", 1), ("a\u{301}b c", 9), ("ab c", 0), ("      a", 4), ("世", 1)] {
+        let units: Vec<str> = []
+        let at: u64 = 0
+        while at < kinds.len() {
+            let end = cells.grapheme_end(kinds, at)
+            units.push(kinds[at..end].clone())
+            at = end
+        }
+        // Words up to several rows long, and one line that has none that ends.
+        let text = ""
+        for _ in 0..11_000 {
+            seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+            text.push(units[seed / 65_536 % units.len()])
+        }
+        text.push("   ")
+        assert is_as_whole(text, width, "") && is_as_whole(text, width, "⏺ ")
+    }
+}
+
+test "code in a line whose first 4096 blanks go keeps none at its end, as in the Dart app" {
+    let b = Body { width: 12 }
+    markdown(mut b, "`${times(" ", 4096)}x   `", Look {}, false, Styled.of("⏺ "), Styled.of("  "))
+    assert b.rows.len() == 1
+    let shown = ""
+    for run in b.rows.runs { if run.from < run.to { shown.push(b.rows.copy[run.from.to_u64()..run.to.to_u64()]) } }
+    assert shown == "x"
+}
+
+test "keeping the first rows drops the others and says how many" {
+    let r = Rows {}
+    r.text(Styled.of("one two three"), 5)
+    r.text(Styled.of("last"), 5)
+    assert r.keep(4) == 0 && r.len() == 4
+    assert r.keep(2) == 2
+    assert r.len() == 2 && r.parts.len() == 1 && r.parts[0].end == 2 && r.runs.len() == 2
+    assert r.keep(0) == 2 && r.parts.is_empty() && r.runs.is_empty()
+}
+
+test "a label is drawn as text is, and is no part of what is copied" {
+    let r = Rows {}
+    r.text(Styled.of("one"), 9)
+    r.label(Styled.of("two words"), 5, Styled.of("- "), Styled.of("  "))
+    r.unseen("\n")
+    r.text(Styled.of("three"), 9)
+    assert shown(r, 9) == "one      |- two    |  wor    |  ds     |three    |"
+    assert r.parts.len() == 2 && r.copied(9) == "one\nthree"
+}
+
+test "joined texts are one, with what was put between them" {
+    let r = Rows {}
+    r.text(Styled.of("head"), 9)
+    r.unseen("\n")
+    let from = r.mark()
+    r.text(Styled.of("one"), 9)
+    r.unseen("\n")
+    r.text(Styled.of("two"), 9)
+    r.join(from)
+    assert r.parts.len() == 2 && r.copied(9) == "head\none\ntwo" && r.texts(9) == ["head", "one\ntwo"]
+}
+
+test "a text as it was drawn has a line for each row, without what stands at its left" {
+    let r = Rows {}
+    r.text(Styled.of("head"), 9)
+    let from = r.mark()
+    r.text(Styled.of("a\tb long"), 9, Styled.of("> "), Styled.of("  "))
+    r.as_drawn(from, 2, "\n")
+    assert r.parts.len() == 2 && r.texts(9) == ["head", "a    b\nlong"]
+    assert shown(r, 9) == "head     |> a    b |  long   |"
+}
+
+test "folded rows are hidden and still copied, where kept ones are gone" {
+    let r = Rows {}
+    r.text(Styled.of("one two three\nfour"), 5)
+    assert r.fold(2) == 2 && shown(r, 5) == "one  |two  |"
+    assert r.copied(5) == "one two three\nfour"
+    let whole = Rows {}
+    whole.text(Styled.of("one"), 5)
+    assert whole.fold(2) == 0 && whole.copied(5) == "one"
+}
+
+test "marks in an area are in reverse, a grapheme by its first byte, also where a row ends in one" {
+    let a = Area.new("ab e\u{301}f")
+    a.fit(3, 9)
+    let g = terminal.new_grid(8, 2)
+    a.paint(mut g, 0, 0, tui.Style {}, tui.Color {}, [(1, 4), (5, 7)])
+    assert line_of(g, 0).starts_with("ab") && reversed(g).starts_with(".x")
+    let b = Area.new("e\u{301}f")
+    b.fit(8, 9)
+    let first = terminal.new_grid(4, 1)
+    b.paint(mut first, 0, 0, tui.Style {}, tui.Color {}, [(0, 1)])
+    assert reversed(first) == "x..."
+    let second = terminal.new_grid(4, 1)
+    b.paint(mut second, 0, 0, tui.Style {}, tui.Color {}, [(1, 3)])
+    assert reversed(second) == "...."
+}
+
+test "rows nested in others stand under a lead on each row, and their texts are copied as before" {
+    let child = Rows {}
+    child.row()
+    child.label(Styled.of("name"), 9, Styled.of("* "))
+    child.text(Styled.of("one t\tx two"), 12, Styled.of("- "), Styled.of("  "))
+    child.unseen("\n")
+    child.text(Styled.of("three"), 9)
+    child.label(Styled.of("end"), 9)
+    let r = Rows {}
+    r.text(Styled.of("head"), 9)
+    r.nest(child, Styled.of("| "))
+    r.nest(child, Styled.of("| "), " + ")
+    let once = "|             || * name      || - one t    x||   two       || three       || end         |"
+    assert shown(r, 14) == "head          |$once$once"
+    assert r.copied(14) == "head\none t\tx two\nthree + one t\tx two\nthree"
+    // A cell leads to the text that it shows, behind the lead too.
+    assert r.copy[r.offset_at(3, 4)..r.offset_at(3, 6, true)] == "one" && r.copy[r.offset_at(9, 8)..r.offset_at(9, 13, true)] == "t\tx"
+}
+
+test "what no selection takes of nested rows is drawn and not copied" {
+    let barred = Rows {}
+    barred.text(Styled.of("gone"), 9)
+    barred.bar()
+    let half = Rows {}
+    half.text(Styled.of("Plan"), 9)
+    half.bar()
+    half.unseen("\n")
+    half.text(Styled.of("step"), 9)
+    let r = Rows {}
+    for _ in 0..2 {
+        r.nest(barred, Styled.of(" "))
+        r.nest(half, Styled.of(" "))
+    }
+    assert shown(r, 5) == " gone| Plan| step| gone| Plan| step|"
+    assert r.copied(5) == "step\nstep" && r.copy == "step\nstep"
+}
+
+test "a block of code in nested rows is where it is drawn, its links lead on, and a tint starts further in" {
+    let b = Body { width: 20 }
+    markdown(mut b, "a\n\n```ts\nx\n```", Look {})
+    let tinted = Rows {}
+    tinted.text(Styled.of("t", tui.Style {}, "http://a.b"), 9, Styled {}, Styled {}, Flow { fill: tui.Color.ansi(1), fill_from: 3 })
+    let r = Rows {}
+    r.text(Styled.of("b", tui.Style {}, "http://c.d"), 9)
+    r.nest(b.rows, Styled.of("  "))
+    r.nest(tinted, Styled.of("  "))
+    assert r.codes.len() == 1 && r.codes[0].frame == Spot { y: b.rows.codes[0].frame.y + 1, x: 2, ..b.rows.codes[0].frame }
+    assert r.codes[0].place == r.codes[0].frame && r.codes[0].copy == b.rows.codes[0].copy
+    let of_run: Vec<str> = [r.links[run.link.to_u64() - 1].clone() for run in r.runs if run.link > 0]
+    assert std.text.join(of_run, " ") == "http://c.d http://a.b"
+    assert "${r.rows[r.len() - 1].fill_from}" == "5"
+    let ends: Vec<u32> = [r.parts[1].top, r.parts[1].foot, r.parts[r.parts.len() - 1].row]
+    assert "${ends[0]} ${ends[1]} ${ends[2]}" == "1 ${r.len() - 1} ${r.len() - 1}"
+}
+
+test "marks that beat stay with their runs where rows are nested, kept and cut back to a mark" {
+    let child = Rows {}
+    let head = child.mark()
+    child.text(Styled.of("two"), 9, Styled.of("* "))
+    child.beat(head, "two")
+    let r = Rows {}
+    let first = r.mark()
+    r.text(Styled.of("one"), 9, Styled.of("* "))
+    r.beat(first, "one")
+    // There is nothing to beat after the last run.
+    r.beat(r.mark(), "none")
+    let m = r.mark()
+    r.nest(child, Styled.of("| "))
+    assert r.beats.len() == 2 && r.beats[0].of == "one" && r.beats[1].of == "two" && r.beats[1].run > r.beats[0].run
+    let rest = Rest { of: ["two"], style: bold() }
+    assert r.resting(0, rest) is .None && r.resting(1, rest) is .Some(_)
+    r.cut(m)
+    assert r.beats.len() == 1
+    r.nest(child, Styled.of("| "))
+    assert r.keep(1) == 1 && r.beats.len() == 1 && r.beats[0].of == "one"
+}
+
+test "rows that lose their first are drawn as before, nested too" {
+    let r = laid(Styled.of("one two\nthree"), 4)
+    r.skip(1)
+    let outer = Rows {}
+    outer.nest(r, Styled.of("> "))
+    assert shown(outer, 7) == "> two  |> thre |> e    |"
+}
+
+test "rows that are cut say so at the end of the last, in its style and in its width" {
+    for (text, n, width, want) in [("one two\nthree", 1u64, 7u64, "one tw…"), ("one two\nthree", 1, 8, "one two…"), ("one two three", 1, 4, "one…"), ("ab  \nc", 1, 9, "ab…"), ("日本\nc", 1, 4, "日…"), ("\nc", 1, 3, "…"), ("one\ntwo", 2, 9, "one\ntwo"), ("a\nb", 1, 1, "…")] {
+        let r = laid(Styled.of(text, bold()), width)
+        r.keep_dots(n, width)
+        let got = shown(r, width)
+        while got.contains(" |") { got = got.replace(" |", "|") }
+        assert got == "${want.replace("\n", "|")}|"
+    }
+}
+
+test "a row is found by its name where rows are nested, kept and cut back to a mark" {
+    let child = Rows {}
+    child.text(Styled.of("before"), 20)
+    child.name("two")
+    child.text(Styled.of("after"), 20)
+    let r = Rows {}
+    r.name("one")
+    r.text(Styled.of("first"), 20)
+    r.nest(child, Styled.of("  "))
+    assert r.row_of("one") == .Some(0) && r.row_of("two") == .Some(2) && r.row_of("three").is_none()
+    let to = r.mark()
+    r.name("last")
+    assert r.row_of("last").is_none()
+    r.text(Styled.of("gone"), 20)
+    assert r.row_of("last") == .Some(3)
+    r.cut(to)
+    r.text(Styled.of("another"), 20)
+    assert r.row_of("last").is_none() && r.row_of("two") == .Some(2)
+    let _ = r.keep(2)
+    assert r.row_of("two").is_none() && r.row_of("one") == .Some(0)
+    r.skip(1)
+    assert r.row_of("one").is_none()
+}
+
+test "rows that stand in no list tell which of their marks are in sight" {
+    let r = Rows {}
+    for name in ["a", "b", "c"] {
+        let from = r.mark()
+        r.text(Styled.of(name), 20)
+        r.beat(from, name)
+    }
+    assert r.beating(1, 1) == [("a", false), ("b", true), ("c", false)]
+    assert r.beating(0, 9) == [("a", true), ("b", true), ("c", true)]
+    assert r.beating(3, 2) == [("a", false), ("b", false), ("c", false)] && r.beating(0, 0)[0] == ("a", false)
+}

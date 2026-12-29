@@ -1,0 +1,74 @@
+namespace chord.cases
+
+/// What each action of a case changes in the transcript, by value: an entry whose version rose or that is
+/// new, and each other part that reads differently; `under` names the entries within subagents that did so, by
+/// their places, which another entry may have taken. `same` where nothing changed at all.
+fn transcript(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let actions = chord.json.read(line)?
+        let root = actions.root()
+        let t = chord.transcript.Transcript.new()
+        let seen = Seen.of(t)
+        let at: u64 = 0
+        let it = root.elems()
+        while it.next(root) is .Some(action) {
+            act(mut t, action)
+            out.push(" step $at\n")
+            at += 1
+            seen = seen.tell(t, mut out)
+        }
+    }
+    chord.json.plain(out)
+}
+
+priv fn word(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(v) { v.as_str() ?? "" } else { "" } }
+
+priv fn act(mut t: chord.transcript.Transcript, action: std.json.DocNode) {
+    let turn = word(action, "turn")
+    let at = if action.get("at") is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+    let what = word(action, "do")
+    if what == "update" {
+        let is_remote = action.get("remote").is_some()
+        let came = chord.transcript.Came { is_remote, is_unasked: action.get("unasked").is_some(), at: maybe_at(action) }
+        if action.get("update") is .Some(update) { let _ = if action.get("under").is_some() { t.apply_under(word(action, "under"), turn, update, came) } else { t.apply(turn, update, came) } }
+    } else if what == "permit" {
+        // The request is held while a turn runs and draws its answer: a session's part, stood in for here.
+        if !runs(t, turn) { return }
+        let review: Option<chord.transcript.Review> = if action.get("review").is_some() { .Some(chord.transcript.Review { outcome: "caution", reason: word(action, "review") }) } else { .None }
+        if action.get("under").is_some() {
+            let agent = word(action, "under")
+            if review is .Some(r) { t.reviewed_under(agent, word(action, "call"), r) }
+            t.permitted_under(agent, turn, word(action, "title"), choice(action), review)
+        } else {
+            if review is .Some(r) { t.reviewed(word(action, "call"), r.clone()) }
+            t.permitted(turn, word(action, "title"), choice(action), move review)
+        }
+    } else if what == "stopping" { t.stopping(word(action, "under"), action.get("off").is_none()) }
+    else if what == "disconnected" { t.disconnected(turn, maybe_at(action))
+    } else if what == "prompt" { t.prompted(turn, chord.transcript.Prompt { text: word(action, "text") }, at) }
+    else if what == "cycle" { t.cycle_started(turn, at) }
+    else if what == "cancel" { t.cancelled(turn, at) }
+    else if what == "answered" { t.answered(turn, word(action, "reason")) }
+    else if what == "failed" {
+        let code: Option<i64> = if action.get("code") is .Some(c) { c.as_i64() } else { .None }
+        t.failed(turn, chord.transcript.Failure { message: word(action, "message"), code })
+    } else if what == "error" { t.append(turn, .Failed { failure: chord.transcript.Failure { message: word(action, "message") } }) }
+    else if what == "warning" { t.append(turn, .Warning { message: word(action, "message") }) }
+}
+
+priv fn maybe_at(action: std.json.DocNode) -> Option<u64> { if action.get("at") is .Some(v) { v.as_u64() } else { .None } }
+
+priv fn runs(t: chord.transcript.Transcript, turn: str) -> bool { if t.turn is .Running { turn: running, .. } { running == turn } else { false } }
+
+priv fn choice(action: std.json.DocNode) -> Option<chord.transcript.Choice> {
+    let id = word(action, "option")
+    if id.is_empty() { .None } else { .Some(chord.transcript.Choice { name: "Name of $id", kind: "allow_once", id: move id }) }
+}
+
+test "updates that become a transcript" {
+    provide { std.sys.SystemFs } { check_answers("transcript", transcript(cases_of("transcript")?)?)? }
+}

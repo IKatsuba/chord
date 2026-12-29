@@ -1,0 +1,56 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+                                   █▄
+                                   ▀██▄
+                                   ▄██▀  chord
+                                   █▀
+                            v0.78.0 · fake · ~/work
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ Resume a session                                                           │
+ │ Pick one of fake's earlier sessions to open.                               │
+ │                                                                            │
+ │ ❯ 1. just now       say hello                                              │
+ │   2. 5 minutes ago  Look at how the records of a session are read and      │
+ │                     written, then say in a few sentences what could be     │
+ │                     lost when two windows write to one of them             │
+ │   3. 2 hours ago    Fixing the build on macOS                              │
+ │   4. 5 hours ago    helper · the task's words                              │
+ │   5. yesterday      改名 wide 名前                                         │
+ │   6. last week      !ls                                                    │
+ │   7. last year      an old one                                             │
+ │                                                                            │
+ │ Enter to resume · Ctrl+a for all directories · Esc to quit                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+--- styles
+3:41-46 - - bold
+5:28-51 - - dim
+7:1-79 - - dim
+8:1-2 - - dim
+8:3-19 - - bold
+8:78-79 - - dim
+9:1-79 - - dim
+10:1-79 - - dim
+11:1-2 - - dim
+11:3-32 - - bold
+11:78-79 - - dim
+12:1-2 - - dim
+12:78-79 - - dim
+13:1-2 - - dim
+13:78-79 - - dim
+14:1-2 - - dim
+14:78-79 - - dim
+15:1-2 - - dim
+15:78-79 - - dim
+16:1-2 - - dim
+16:78-79 - - dim
+17:1-2 - - dim
+17:78-79 - - dim
+18:1-2 - - dim
+18:78-79 - - dim
+19:1-2 - - dim
+19:78-79 - - dim
+20:1-79 - - dim
+21:1-79 - - dim
+22:1-79 - - dim

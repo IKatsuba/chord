@@ -1,0 +1,52 @@
+# what chord draws; the first mark of the working line is the lit one
+ › claudebackground
+
+ ⏺ The tests run in the background while I look.
+
+ → to Agent(Run the test suite)
+   ⎿  Run bun test in the background and report what fails.
+
+ → to Agent(Find the cancel path)
+   ⎿  Find where chord ends a turn on Esc.
+
+ ⏺ 2 agents finished (ctrl+o to expand)
+   ├─ Agent(Run the test suite) · 1 tool use · 0s
+   │  ⎿  Done
+   └─ Agent(Find the cancel path) · 1 tool use · 0s
+      ⎿  Done
+
+ ⏺ The tests run on; I will say when they end.
+
+ ✓ Run the test suite · agent · done in 0s
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 - - dim
+4:3-5 - - dim
+4:6-31 - - bold
+5:3-59 - - dim
+7:3-5 - - dim
+7:6-33 - - bold
+8:3-42 - - dim
+10:1-2 #4eba65
+10:21-39 - - dim
+11:3-5 - - dim
+11:6-11 - - bold
+11:32-49 - - dim
+12:3-4 p244
+12:6-13 - - dim
+13:3-5 - - dim
+13:6-11 - - bold
+13:34-51 - - dim
+14:6-13 - - dim
+18:1-2 #4eba65
+18:22-31 - - dim
+18:32-42 #4eba65
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

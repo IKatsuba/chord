@@ -1,0 +1,158 @@
+namespace chord.app
+
+/// All agents use the same request, wait and turn numbers. A pending image read between
+/// starts makes the process numbers different from the session numbers too.
+@derive(Copy)
+priv struct ExpectedAgent {
+    key: u64
+    session: u64
+    proc: u64
+    waiting: bool = true
+    unseen: bool = false
+}
+
+priv fn request_at(mut a: App, agent: ExpectedAgent) {
+    let _ = a.told()
+    let text = "prompt-${agent.session}!"
+    assert a.want(agent.session, .Send { prompt: chord.session.Prompt { text: text.clone() } }, AT)
+    assert a.out.len() == 1
+    assert a.out[0] is .Write { proc, line } && proc == agent.proc && line.contains(text)
+    let recorded = false
+    for each in std.mem.take(mut a.records) {
+        if each is .Append { session, text: saved } { if saved.contains(text) {
+            assert session == agent.session && !recorded
+            recorded = true
+        } }
+    }
+    assert recorded
+    let _ = a.says(agent.proc, [ASKED])
+}
+
+priv fn check_agents(a: App, expected: Vec<ExpectedAgent>, reports: Vec<str>) {
+    assert a.teller.roster.agents.len() == expected.len() + 1
+    let wanting = a.teller.roster.wanting()
+    for agent in expected {
+        assert a.session_at(agent.key) == .Some(agent.session)
+        assert a.agent_of(agent.session) == .Some(agent.key)
+        assert a.session_of(agent.proc) == .Some(agent.session)
+        let .Some(s) = a.session(agent.session) else { return assert false }
+        assert s.waits.len() == if agent.waiting { 1 } else { 0 }
+        let .Some(i) = a.teller.roster.at(agent.key) else { return assert false }
+        let standing = a.teller.roster.agents[i].standing
+        assert standing.asking.is_some() == agent.waiting
+        assert standing.unseen.is_some() == agent.unseen
+        assert wanting.contains(agent.key) == (agent.waiting || agent.unseen)
+    }
+    assert a.sessions[0].number == 1 && a.messages(0) == std.text.join(reports, "; ")
+    if reports.is_empty() { assert a.sessions[0].transcript.entries.is_empty() }
+}
+
+test "beside: each answer, prompt and late result belongs to one generation of one agent" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let a = with_main()
+    let agents: Vec<ExpectedAgent> = []
+    let reports: Vec<str> = []
+    for i in 0..5u64 {
+        let _ = a.read([])
+        let (key, proc) = a.beside("reader$i", "s")?
+        let agent = ExpectedAgent { key, proc, session: i + 2 }
+        request_at(mut a, agent)
+        agents.push(agent)
+    }
+    check_agents(a, agents, reports)
+    let next: u64 = 7
+    let old: Vec<u64> = []
+    let events: Vec<u64> = [0, 1, 2, 3, 4]
+    while !events.is_empty() {
+        let i = rng.below(agents.len())
+        let event = events.remove(rng.below(events.len()))?
+        let agent = agents[i]
+        let shown = agents[rng.below(agents.len())].key
+        a.teller.roster.pick(shown)
+        if event == 0 || event == 1 {
+            let _ = a.told()
+            for _ in 0..2 { assert a.want(agent.session, .Answer { wait: 1, option: .Some("yes") }, AT) }
+            assert a.out.len() == 1
+            assert a.out[0] is .Write { proc, line } && proc == agent.proc && line.contains("\"id\":7") && line.contains("\"optionId\":\"yes\"")
+            agents[i].waiting = false
+            check_agents(a, agents, reports)
+            a.heard(.Lines { proc: agent.proc, lines: [if event == 0 { OVER.clone() } else { r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"failed"}}"# }] }, AT)
+            if event == 1 {
+                let how = if reports.is_empty() { "chord:" } else { "waits" }
+                reports.push("$how reader$i's turn failed: failed. It is still open; send_message reaches it.")
+            }
+            agents[i].unseen = shown != agent.key
+            let ends = a.news.filter { each => each.news is .TurnOver { .. } }
+            assert ends.len() == 1 && ends[0].session == agent.session
+            assert ends[0].news is .TurnOver { end, .. } && (end is .Failed { .. }) == (event == 1)
+            check_agents(a, agents, reports)
+        }
+        let _ = a.read([])
+        if event == 3 {
+            a.heard(.Gone { proc: agent.proc, exit: .Code { code: 9 }, words: chord.host.Words {} }, AT)
+            let how = if reports.is_empty() { "chord:" } else { "waits" }
+            reports.push("$how reader$i's agent exited. open_agent opens it again.")
+            assert a.session_of(agent.proc).is_none()
+        }
+        if event == 2 || event == 3 {
+            a.close_beside(agent.key, AT)
+            assert a.session_at(agent.key).is_none()
+            assert a.teller.roster.front == if shown == agent.key { MAIN } else { shown }
+            let (key, proc) = a.beside("reader$i", "s")?
+            assert key != agent.key
+            agents[i] = ExpectedAgent { key, proc, session: next }
+        } else {
+            a.clear(agent.key, AT)
+            assert a.teller.roster.front == shown
+            let _ = a.says(a.made, [INITIALIZED, CREATED])
+            agents[i] = ExpectedAgent { key: agent.key, proc: a.made, session: next }
+        }
+        next += 1
+        assert a.agent_of(agent.session).is_none()
+        request_at(mut a, agents[i])
+        if event != 3 { old.push(agent.proc) }
+        check_agents(a, agents, reports)
+        let _ = a.tells_of()
+        let _ = a.says(agent.proc, [OVER])
+        assert a.tells_of().is_empty()
+        check_agents(a, agents, reports)
+    }
+    while !old.is_empty() {
+        let proc = old.remove(rng.below(old.len()))?
+        a.heard(.Gone { proc, exit: .Code { code: 9 }, words: chord.host.Words {} }, AT)
+        assert a.session_of(proc).is_none()
+        let _ = a.told()
+        assert a.says(proc, [ASKED, OVER]).is_empty()
+        check_agents(a, agents, reports)
+    }
+    assert a.sessions.len() == 6
+}
+
+test "beside: two retired sessions with the same name keep their late costs through either sweep order" {
+    for reverse in [false, true] {
+        let a = with_main()
+        let (key, first) = a.beside("reader", "s1")?
+        a.goes(key, "one")
+        a.clear(key, AT)
+        let second = a.made
+        let _ = a.says(second, [INITIALIZED, CREATED.replace("\"s\"", "\"s2\"")])
+        a.goes(key, "two")
+        a.close_beside(key, AT)
+        let (again, _) = a.beside("reader", "s3")?
+        a.goes(again, "three")
+        let _ = a.says(second, [COST.replace("s1", "s2").replace("amount\":7", "amount\":9"), OVER])
+        let _ = a.says(first, [COST, OVER])
+        for proc in [if reverse { second } else { first }, if reverse { first } else { second }] {
+            a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+            let spent = a.spent()
+            assert spent.len() == 4 && spent[0].figure.is_none()
+            assert spent[1].id == .Some("s3") && spent[1].is_own && spent[1].figure.is_none()
+            for id in ["s1", "s2"] {
+                let found = spent.filter { each => each.id == .Some(id.clone()) }
+                assert found.len() == 1 && !found[0].is_own && found[0].name == "reader"
+                assert found[0].figure is .Some(f) && f.cost == .Some(.Whole { n: if id == "s1" { 7 } else { 9 } })
+            }
+        }
+        assert a.sessions.len() == 2
+    }
+}

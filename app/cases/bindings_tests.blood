@@ -1,0 +1,37 @@
+namespace chord.app.cases
+
+/// What the keybindings files of the cases make of the keys, and what is said of them.
+fn bindings(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    let before = chord.ui.default_keys()
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let read = chord.ui.read_keys(chord.json.text_of(std.json.decode<str>(line)?))
+        for problem in read.problems { say(mut out, "  $problem") }
+        if !read.problems.is_empty() { say(mut out, "  says ${chord.ui.keys_notice("keybindings.json", read.problems)}") }
+        for b in before.binds { if !read.map.binds.any({ now => is_same(now, b) }) { out.push("  - ${bound(b)}\n") } }
+        for b in read.map.binds { if !before.binds.any({ was => is_same(was, b) }) { out.push("  + ${bound(b)}\n") } }
+        let action: u64 = 0
+        for (name, _, _) in chord.ui.NAMED {
+            if !chord.ui.is_default(read.map, action) {
+                let keys = [chord.ui.panel(keys) for keys in read.map.keys_of(action)]
+                out.push("  $name ${chord.ui.hint_key(read.map, name) ?? "none"} | ${std.text.join(keys, " | ")}\n")
+            }
+            action += 1
+        }
+        let places: [[chord.ui.Context]; 3] = [[.Global, .Scroll], [.Global, .Scroll, .Chat], [.Global, .Scroll, .Chat, .Help, .Autocomplete]]
+        let palette = [std.text.join([cellkit.hint(keys) for keys in chord.ui.palette_keys(read.map, on)], ", ") for on in places]
+        if palette.any({ keys => keys != "ctrl+p" }) { say(mut out, "  palette ${std.text.join(palette, " | ")}") }
+    }
+    out
+}
+
+priv fn is_same(a: cellkit.Bind<chord.ui.Context, u64>, b: cellkit.Bind<chord.ui.Context, u64>) -> bool { a.context == b.context && a.keys == b.keys && a.action == b.action }
+
+priv fn bound(b: cellkit.Bind<chord.ui.Context, u64>) -> str { "${b.context} ${chord.ui.hint(b.keys)}: ${chord.ui.NAMED[b.action].0}" }
+
+test "files of keybindings" {
+    provide { std.sys.SystemFs } { check_answers("bindings", bindings(cases_of("bindings")?)?)? }
+}

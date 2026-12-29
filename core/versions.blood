@@ -1,0 +1,72 @@
+/// Versions as npm reads them, and the release channel one is on: `node_semver.dart` and `channel.dart` of the Dart app. Blood's `semver` takes
+/// a version apart and orders two; npm also takes blanks around one, a `v` before it, 256 UTF-16 units and numbers of a JavaScript double.
+namespace chord.versions
+
+const MAX_UNITS: u64 = 256
+/// The greatest whole number JavaScript counts exactly.
+const MAX_SAFE: u64 = 9007199254740991
+
+/// Why a version has no channel, as a sentence.
+pub struct BadVersion { pub why: str }
+
+/// The version a text is, what stands behind `+` left out; none where npm finds none.
+pub fn parsed(text: str) -> Option<semver.Version> {
+    if chord.json.units(text) > MAX_UNITS { return .None }
+    let bare = chord.roster.trimmed(text)
+    let own = if bare.starts_with("v") { bare[1..].clone() } else { move bare }
+    let v = semver.Version.parse(own) catch { semver.Error { .. } => return .None }
+    if v.major > MAX_SAFE || v.minor > MAX_SAFE || v.patch > MAX_SAFE { return .None }
+    v.build = semver.BuildMetadata.EMPTY
+    .Some(move v)
+}
+
+/// The version as npm writes it, or none.
+pub fn valid(text: str) -> Option<str> { if parsed(text) is .Some(v) { .Some(v.to_str()) } else { .None } }
+
+/// The order of two versions. Numbers of 2^63 and more in a pre-release go by their value; the Dart app takes those for words.
+pub fn compare(a: semver.Version, b: semver.Version) -> std.Ordering { a.cmp_precedence(b) }
+
+/// The channel of a version: the word of a pre-release `<x.y.z>-<channel>.<n>`, none for a stable one.
+pub fn channel_of(version: str) -> Option<str> fails { BadVersion } {
+    let v = parsed(version) ?? fail BadVersion { why: "$version is no version" }
+    let whole = v.to_str()
+    let at = whole.find("-") catch { NotFound { .. } => return .None }
+    let label: str = whole[at + 1..].clone()
+    let ids: Vec<str> = label.split(".")
+    if ids.len() == 2 && !is_counter(ids[0]) && is_counter(ids[1]) && whole == version {
+        channel_fault(ids[0])?
+        return .Some(ids[0].clone())
+    }
+    fail BadVersion { why: "$version is not a release of a channel: a pre-release is written <x.y.z>-<channel>.<n>" }
+}
+
+/// Whether npm counts by it. A greater number is a word to it.
+priv fn is_counter(id: str) -> bool { (std.num.parse_u64(id) catch { std.Malformed { .. } | std.Overflow { .. } => return false }) < MAX_SAFE }
+
+/// A channel is a tag of npm's and a branch, and not every word can be both.
+fn channel_fault(name: str) fails { BadVersion } {
+    if !is_channel_shaped(name) { fail BadVersion { why: "$name is no channel name: a lower-case letter, then lower-case letters, digits and hyphens" } }
+    if is_range(name) { fail BadVersion { why: "$name is no channel name: npm refuses a tag that is a version range" } }
+    if name == "latest" { fail BadVersion { why: "latest is no channel name: it would publish over npm's latest" } }
+    if name == "main" { fail BadVersion { why: "main is no channel name: main is the stable branch" } }
+}
+
+priv fn is_channel_shaped(name: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let is_letter = b >= 'a' && b <= 'z'
+        if !is_letter && (i == 0 || b != '-' && !std.text.is_ascii_digit(b)) { return false }
+    }
+    !name.is_empty()
+}
+
+/// Whether npm takes a name of a channel's shape for a range of versions: `x` or a number, after any number of `v`.
+fn is_range(name: str) -> bool {
+    let at: u64 = 0
+    while at < name.len() && name.byte(at) == 'v' { at += 1 }
+    let rest = name[at..]
+    if rest == "x" { return true }
+    if rest.is_empty() || rest.len() > 1 && rest.byte(0) == '0' { return false }
+    for i in 0..rest.len() { if !std.text.is_ascii_digit(rest.byte(i)) { return false } }
+    is_counter(rest)
+}

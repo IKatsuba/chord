@@ -1,0 +1,60 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+      Todos
+      ☒ Read the connection
+      ◐ Move the routing
+      ☐ Run the tests
+      ☐ Left out
+
+ ››› Waiting for your answer to the plan… (0s)
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Approve Plan                                                                 │
+│                                                                              │
+│ fake has a plan. Do you want to proceed?                                     │
+│   1. Yes, accept the plan                                                    │
+│   2. No, keep planning                                                       │
+│                                                                              │
+│ ❯ Note  one two                                                              │
+│                                                                              │
+│ Enter to keep planning with this note · ↑ to the options · Esc to keep       │
+│ planning                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ › [Image #1]                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+                                                        Opus 5.6 · high effort
+--- styles
+4:6-16 - - dim+strike
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-41 #47e7a5
+6:42-46 - - dim
+7:0-80 #b1b9f9
+8:0-1 #b1b9f9
+8:2-14 #b1b9f9 - bold
+8:79-80 #b1b9f9
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-80 #b1b9f9
+14:0-3 #b1b9f9
+14:4-8 #b1b9f9 - bold
+14:17-18 - - reverse
+14:79-80 #b1b9f9
+15:0-80 #b1b9f9
+16:0-1 #b1b9f9
+16:2-72 - - dim
+16:79-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-10 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:56-78 - - dim

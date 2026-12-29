@@ -1,0 +1,15 @@
+namespace chord.background
+
+test "background: the current tick counts, the next tick waits and a replay stays out" {
+    let t = chord.transcript.Transcript.new()
+    for (id, at) in [("before", 99u64), ("start", 100), ("next", 101), ("record", 1_790_000_000_000)] {
+        let doc = chord.json.read("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"${id}\",\"title\":\"Look\"}")?
+        let _ = t.apply("t", doc.root(), chord.transcript.Came { at: .Some(at) })
+    }
+    for now in [100u64, 101u64] {
+        let items: Vec<Item> = []
+        gather(mut items, Source { key: 1, up_at: .Some(100) }, t, 0, now)
+        let seen = [each.at.id.clone() for each in items]
+        assert seen == (if now == 100 { ["start"] } else { ["start", "next"] })
+    }
+}

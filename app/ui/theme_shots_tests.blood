@@ -1,0 +1,10 @@
+/// The shots of CHD-690: `/theme`.
+namespace chord.ui
+
+test "shots: the themes are listed at every size" {
+    provide { std.sys.Host } { assert told_of(differing("theme", { name => name.starts_with("themeat") })?) == "" }
+}
+
+test "shots: the whole window is seen in the theme that is lit, Esc goes back and Enter keeps it" {
+    provide { std.sys.Host } { assert told_of(differing("theme", { name => !name.starts_with("themeat") })?) == "" }
+}

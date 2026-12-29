@@ -1,0 +1,106 @@
+/// The shots of CHD-692 of forms, links, questions and plans, and what its agent does for their words.
+namespace chord.ui
+
+/// What the agent of a shot does when its form or plan is answered: the call that it stands under is over, with what it says of it.
+struct Answered { id: u64, session: str, call: Option<str>, is_form: bool }
+
+/// The words `form:KIND`, `formof:ID.KIND`, `formin:CALL.KIND`, `formtask:ID.KIND` and `put:KIND`, each with an `s` after the first part to go
+/// on meanwhile, and `late:KIND`, `withdraw`; false for another word.
+fn Shot.asks_input(mut s: Shot, what: str, rest: str) -> bool {
+    if !s.is_steering { return false }
+    let parts = rest.split(".")
+    match what {
+        "form" | "forms" => s.form(rest, s.h.session.clone(), .None),
+        "formof" | "formsof" => s.form(parts[1], parts[0], .None),
+        "formin" | "formsin" => s.form(parts[1], s.h.session.clone(), .Some(parts[0].clone())),
+        "formtask" => s.form(parts[1], parts[0], .None, true),
+        "put" | "puts" => s.put(rest, true),
+        "late" => s.put(rest, false),
+        "withdraw" => if s.answered.is_empty() { return false } else { s.h.agent(["{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":${s.asked - 1}}}"]) },
+        _ => return false,
+    }
+    if what is "form" | "formof" | "formin" | "formtask" | "put" | "late" { s.waits = .Some(s.asked - 1) }
+    true
+}
+
+priv fn Shot.form(mut s: Shot, kind: str, session: str, call: Option<str>, is_task: bool = false) {
+    let under = call.clone()
+    let own: Option<str> = .None
+    // The call is told of in the session itself, whoever asks, but for a task's.
+    let caller = if is_task { session.clone() } else { s.h.session.clone() }
+    if is_task || call.is_none() && s.part("form:$kind", "called") == "true" {
+        s.said += 1
+        own = .Some("ask-${s.said}")
+        under = own.clone()
+        s.h.tells_in(caller, "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"ask-${s.said}\",\"title\":\"Asking for your input\",\"kind\":\"other\",\"status\":\"pending\"}")
+    }
+    let its = if under is .Some(id) { "\"toolCallId\":\"$id\"," } else { "" }
+    s.wants("elicitation/create", "{\"sessionId\":\"$session\",$its${s.part("form:$kind", "params")[1..]}", Answered { id: 0, session: move caller, call: move own, is_form: !is_task })
+}
+
+priv fn Shot.put(mut s: Shot, kind: str, is_told: bool) {
+    s.said += 1
+    let call = "plan-${s.said}"
+    if is_told { s.h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$call\",\"title\":\"Plan\",\"kind\":\"switch_mode\",\"status\":\"pending\"}") }
+    let params = s.part("put:$kind", "params").replace("@CALL@", call).replace("\"sessionId\":\"s\"", "\"sessionId\":\"${s.h.session}\"")
+    s.wants(s.part("put:$kind", "method").replace("\"", ""), params, Answered { id: 0, session: s.h.session.clone(), call: if is_told { .Some(call.clone()) } else { .None }, is_form: false })
+}
+
+priv fn Shot.wants(mut s: Shot, method: str, params: str, move then: Answered) {
+    then.id = s.asked
+    s.asked += 1
+    s.answered.push(move then)
+    s.h.agent(["{\"jsonrpc\":\"2.0\",\"id\":${s.asked - 1},\"method\":\"$method\",\"params\":$params}"])
+}
+
+/// An answer to one of these; false for another's.
+fn Shot.is_told_of_input(mut s: Shot, id: u64) -> bool {
+    for i in 0..s.answered.len() {
+        if s.answered[i].id != id { continue }
+        let it = s.answered.remove(i) catch { NotFound { .. } => return false }
+        if it.call is .Some(call) {
+            let says = if it.is_form { ",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"What it says of the answer.\"}}]" } else { "" }
+            s.h.tells_in(it.session, "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"$call\",\"status\":\"completed\"$says}")
+        }
+        if s.waits == .Some(id) {
+            s.waits = .None
+            if s.words.is_empty() { s.over("end_turn") }
+        }
+        return true
+    }
+    false
+}
+
+test "shots: what was asked stands in the transcript with what became of it" {
+    provide { std.sys.Host } {
+        assert told_of(differing("entry", { _ => true })?) == ""
+    }
+}
+
+test "shots: a form has its box, its keys and its answers" {
+    provide { std.sys.Host } { assert told_of(differing("form", { _ => true })?) == "" }
+}
+
+test "shots: questions have their box, their keys and their answers" {
+    provide { std.sys.Host } { assert told_of(differing("asks", { _ => true })?) == "" }
+}
+
+test "shots: a link that is to be opened has its box and its answers" {
+    provide { std.sys.Host } { assert told_of(differing("link", { _ => true })?) == "" }
+}
+
+test "shots: a plan has its box, its keys and its note" {
+    provide { std.sys.Host } { assert told_of(differing("plan", { _ => true }, 0, 3)?) == "" }
+}
+
+test "shots: a plan does the same in the second part of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("plan", { _ => true }, 1, 3)?) == "" }
+}
+
+test "shots: a plan does the same in the third part of the shots" {
+    provide { std.sys.Host } { assert told_of(differing("plan", { _ => true }, 2, 3)?) == "" }
+}
+
+test "shots: what is around an open box is drawn and heard" {
+    provide { std.sys.Host } { assert told_of(differing("around", { _ => true })?) == "" }
+}

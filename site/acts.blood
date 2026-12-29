@@ -1,0 +1,252 @@
+/// What keys and taps do, and which of them do something now.
+namespace site
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Home
+    Up
+    App
+    Install
+    GitHub
+    /// Plays the recording from its start and brings it into sight.
+    Watch
+    /// Plays it on, or stops it.
+    Pause
+    /// Plays it from its start where it stands.
+    Restart
+    /// Stops it at the next step, or the previous one where true.
+    Step(bool)
+    /// Shows what of it lies beyond the window's edge, to the left where true.
+    Pan(bool)
+    /// Asks for the recording that could not be had again.
+    Retry
+    /// Opens the menu, or closes it.
+    Menu
+    /// Moves the menu's mark, up where true.
+    Mark(bool)
+    /// Opens a row of the menu.
+    Choose(u64)
+    /// Opens the panel of keys, or closes it.
+    Keys
+    /// Scrolls the panel where it is open, else the page; up where true.
+    Scroll(cellkit.Step, bool)
+    /// Presses the key with that code, for a tap.
+    Key(u32)
+    /// Goes on to what Tab has next, or back where true.
+    Tab(bool)
+    /// Gives the keys to a live screen, and takes them back.
+    Enter(Screen)
+    Leave
+    /// Has an answered screen ask again.
+    Again(Screen)
+    /// The live screen's own: it hears the key.
+    Own
+    /// Selects a place of the install page, by its number.
+    Select(u64)
+    /// Selects it and copies its command.
+    Take(u64)
+    /// Gives the focus back to the page.
+    Back
+    /// Lights the row of the index above, or below.
+    Seek(bool)
+    /// Opens a recording's page.
+    Flow(u64)
+}
+
+/// Plates, rows and a recording's buttons take much of a phone's window: there a drag from one cell to another scrolls, and is no tap.
+fn Act.is_swiped(a: Act) -> bool { a is .Enter(_) | .Watch | .Flow(_) | .Pause | .Restart | .Step(_) | .Pan(_) | .Retry | .Up | .Select(_) | .Take(_) }
+
+/// Where a tap does something, in cells of the window or of the page.
+@derive(Copy, Eq)
+struct Tap {
+    x: u64
+    y: u64
+    width: u64
+    height: u64 = 1
+    act: Act
+    /// It does so when the pointer lets go within it.
+    is_button: bool = false
+}
+
+fn Tap.is_at(t: Tap, x: u64, y: u64) -> bool { x >= t.x && x < t.x + t.width && y >= t.y && y < t.y + t.height }
+
+/// Keys that belong together, each with what it does, and the words that stand beside them.
+struct Entry {
+    keys: Vec<(str, Act)>
+    words: str
+    /// Those of the help row, where they are not the same.
+    in_help: str = ""
+    /// The site's own stand first in the panel.
+    is_own: bool = false
+    /// How many of its keys the help row names, from the first.
+    in_row: u64 = 0
+}
+
+priv const SCROLLS: [(str, cellkit.Step, bool, str); 4] = [
+    ("pageup", .Page, true, "Scroll up a page"), ("pagedown", .Page, false, "Scroll down a page"),
+    ("home", .Top, true, "Scroll to the top"), ("end", .End, false, "Scroll to the bottom"),
+]
+
+fn keys_entry() -> Entry { Entry { keys: [("?", .Keys), ("f1", .Keys)], words: "keys", is_own: true, in_row: 1 } }
+fn home_entry() -> Entry { Entry { keys: [("ctrl+q", .Home), ("ctrl+c", .Home)], words: "home", is_own: true } }
+fn sections_entry(words: str, is_own: bool) -> Entry { Entry { keys: [("1", .App), ("2", .Install)], words: words.clone(), is_own, in_row: if is_own { 0 } else { 2 } } }
+
+/// The keys that work, in the order of the help row: those of the page, then the site's.
+fn Site.entries(s: Site) -> Vec<Entry> {
+    if s.menu is .Some(marked) { return menu_entries(marked) }
+    if s.focus is .Plate(screen) { if s.is_entered { return live_entries(screen, s.live.answer(screen).is_some()) } }
+    let (is_home, is_app, is_recording) = (s.route == .Home, s.route == .App, s.route is .Recording(_))
+    // Escape gives the focus back first.
+    let is_inside = s.focus is .Plate(_) | .Index
+    let out: Vec<Entry> = []
+    if s.focus == .Film && s.film.is_moving() {
+        out.push(Entry { keys: [("space", .Pause)], words: "play/pause", in_row: 1 })
+        out.push(Entry { keys: [("r", .Restart)], words: "restart", in_row: 1 })
+        out.push(step_entry(0))
+        if s.film.is_cut() { out.push(pan_entry()) }
+    }
+    if s.focus is .Plate(screen) { out.push(Entry { keys: [("enter", .Enter(screen))], words: "try it", in_row: 1 }) }
+    if s.focus == .Index { out.push(Entry { keys: [("enter", .Flow(s.flow))], words: "open", in_row: 1 }) }
+    if is_app && s.focus == .Page { out.push(tries_entry(4)) }
+    if s.focus == .Link { out.push(Entry { keys: [("enter", .GitHub)], words: "open", in_row: 1 }) }
+    if s.route is .Recording(name) { s.recording_entries(name, mut out) }
+    if s.route == .Install { s.install_entries(mut out) }
+    if is_home {
+        out.push(Entry { keys: [("i", .Install)], words: "install", in_row: 1 })
+        out.push(Entry { keys: [("w", .Watch)], words: "watch", in_row: 1 })
+        out.push(sections_entry("go", false))
+    } else if s.route is .Lost(_) && s.focus != .Link { out.push(Entry { keys: [("enter", .Home)], words: "home", in_row: 1 }) }
+    if s.focus == .Index { out.push(Entry { keys: [("up", .Seek(true)), ("down", .Seek(false))], words: "move", in_row: 2 }) }
+    if s.places().len() > 1 {
+        out.push(Entry { keys: [("tab", .Tab(false))], words: "next", in_row: if is_app { 1 } else { 0 } })
+        out.push(Entry { keys: [("shift+tab", .Tab(true))], words: "previous" })
+    }
+    if is_app && s.focus != .Page { out.push(tries_entry(0)) }
+    if s.focus != .Index && s.route != .Install { out.push(Entry { keys: [("up", .Scroll(.Line, true)), ("down", .Scroll(.Line, false))], words: "scroll", in_row: if is_recording { 0 } else { 2 } }) }
+    for (key, step, is_up, words) in SCROLLS { out.push(Entry { keys: [(key.clone(), .Scroll(step, is_up))], words: words.clone(), is_own: true }) }
+    if is_inside { out.push(Entry { keys: [("escape", .Back)], words: "back", in_row: 1 }) } else if !is_home { out.push(Entry { keys: [("escape", .Up)], words: match s.route { .Lost(_) => "home", .Recording(_) => "index", _ => "up" }, is_own: true, in_row: 1 }) }
+    out.push(home_entry())
+    out.push(keys_entry())
+    out.push(Entry { keys: [("g", .GitHub)], words: "open GitHub", is_own: true })
+    if !is_home { out.push(sections_entry("section", true)) }
+    if s.is_phone() { out.push(Entry { keys: [("m", .Menu)], words: "menu", is_own: true }) }
+    out
+}
+
+/// The keys of a recording's page go by what it shows, not by the moment: the previous step is offered on the first one too.
+priv fn Site.recording_entries(s: Site, name: str, mut out: Vec<Entry>) {
+    let f = s.film
+    let is_moving = f.is_moving()
+    if is_moving {
+        out.push(Entry { keys: [("space", .Pause)], words: "play/pause", in_row: 1 })
+        out.push(step_entry(2))
+        out.push(Entry { keys: [("r", .Restart)], words: "restart" })
+    }
+    if f.state == .Failed { out.push(Entry { keys: [("r", .Retry)], words: "try again", in_row: 1 }) }
+    if f.is_cut() { out.push(pan_entry()) }
+    let at = flow_at(name)
+    let (has_previous, has_next) = (at > 0, at + 1 < FLOWS.len())
+    let keys: Vec<(str, Act)> = []
+    if has_previous { keys.push(("p", .Flow(at - 1))) }
+    if has_next { keys.push(("n", .Flow(at + 1))) }
+    let words = if !has_next { "previous recording" } else if !has_previous { "next recording" } else { "previous/next recording" }
+    out.push(Entry { keys: move keys, words, in_row: if is_moving || f.state == .Failed { 0 } else { 2 } })
+}
+
+fn step_entry(in_row: u64) -> Entry { Entry { keys: [("left", .Step(true)), ("right", .Step(false)), ("h", .Step(true)), ("l", .Step(false))], words: "step", in_row } }
+fn pan_entry() -> Entry { Entry { keys: [("shift+left", .Pan(true)), ("shift+right", .Pan(false))], words: "pan" } }
+
+/// The letters of the live screens.
+priv fn tries_entry(in_row: u64) -> Entry { Entry { keys: [(screen.key(), Act.Enter(screen)) for screen in SCREENS], words: "try", in_row } }
+
+/// While a live screen has the keys only those that leave it, F1 and two that scroll are the site's.
+priv fn live_entries(screen: Screen, is_answered: bool) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    if is_answered { out.push(Entry { keys: [("r", .Again(screen))], words: "ask again", in_row: 1 }) } else {
+        out.push(Entry { keys: [("enter", .Own)], words: match screen { .Prompt | .Plan => "send", .Permission => "answer", .Start => "pick" }, in_row: 1 })
+    }
+    let is_escaped = is_answered || screen.is_escaped()
+    if is_escaped { out.push(Entry { keys: [("escape", .Leave)], words: "leave", in_row: 1 }) } else { out.push(Entry { keys: [("escape", .Own)], words: if screen == .Start { "cancel" } else { "reject" }, in_row: 1 }) }
+    out.push(Entry { keys: [("ctrl+q", .Leave), ("ctrl+c", .Leave)], words: "leave", is_own: true, in_row: if is_escaped { 0 } else { 1 } })
+    out.push(Entry { keys: [("f1", .Keys)], words: "keys", is_own: true, in_row: 1 })
+    for (key, step, is_up, words) in SCROLLS[..2] { out.push(Entry { keys: [(key.clone(), .Scroll(step, is_up))], words: words.clone(), is_own: true }) }
+    if is_answered { return out }
+    if screen.is_escaped() {
+        out.push(Entry { keys: [("up", .Own), ("down", .Own)], words: if screen == .Prompt { "move, or what you sent" } else { "move" } })
+        out.push(Entry { keys: [(key.clone(), Act.Own) for key in chord.ui.break_keys() if is_received(key)], words: "new line" })
+        for (key, edit) in chord.ui.draft_edits() {
+            if !is_received(key) { continue }
+            let words = edit_words(edit)
+            let has_it = false
+            for e in mut out { if e.words == words { e.keys.push((key.clone(), .Own)); has_it = true } }
+            if !has_it { out.push(Entry { keys: [(key.clone(), .Own)], words: move words }) }
+        }
+        return out
+    }
+    out.push(Entry { keys: [("up", .Own), ("down", .Own), ("j", .Own), ("k", .Own)], words: "move" })
+    let digits: Vec<(str, Act)> = [("1", .Own), ("2", .Own), ("3", .Own)]
+    if screen == .Start { digits.push(("4", .Own)) }
+    out.push(Entry { keys: move digits, words: if screen == .Start { "pick" } else { "answer" } })
+    out
+}
+
+/// Whether the page is sure to get a key. The browser keeps those with cmd, ctrl+w closes the tab on some systems, a Mac types signs with alt and a
+/// letter, and ctrl+enter comes as Enter.
+priv fn is_received(key: str) -> bool { !key.contains("cmd+") && !(key is "ctrl+w" | "alt+b" | "alt+f" | "ctrl+enter") }
+
+/// What a key does in a draft. Keys with the same words stand together.
+priv fn edit_words(edit: chord.ui.Edit) -> str {
+    match edit {
+        .Go(.Left) | .Go(.Right) => "a character back or on",
+        .Go(.WordLeft) | .Go(.WordRight) => "a word back or on",
+        .Go(.LineStart) | .Go(.LineEnd) => "start or end of the line",
+        .Go(_) => "elsewhere in the draft",
+        .Delete(.Left) | .Delete(.Right) => "delete a character",
+        .Delete(.WordLeft) | .Delete(.WordRight) => "delete a word",
+        .Delete(_) => "delete to the line's start or end",
+        .Undo => "undo",
+        .Redo => "redo",
+        .All => "select all",
+    }
+}
+
+/// While the menu is open the page's keys do nothing.
+priv fn menu_entries(marked: u64) -> Vec<Entry> {
+    [
+        Entry { keys: [("up", .Mark(true)), ("down", .Mark(false))], words: "move" },
+        Entry { keys: [("enter", .Choose(marked))], words: "open" },
+        sections_entry("section", true),
+        Entry { keys: [("g", .GitHub)], words: "open GitHub" },
+        Entry { keys: [("escape", .Menu), ("m", .Menu)], words: "close" },
+        home_entry(),
+        keys_entry(),
+    ]
+}
+
+/// While the panel is open nothing else does anything. Over a live screen that `is_entered` ctrl+q leaves that too.
+fn panel_entries(is_entered: bool) -> Vec<Entry> {
+    let out = [
+        Entry { keys: [("escape", .Keys)], words: "close" }, Entry { keys: [("f1", .Keys), ("?", .Keys)], words: "close" },
+        if is_entered { Entry { keys: [("ctrl+q", .Leave), ("ctrl+c", .Leave)], words: "leave" } } else { home_entry() },
+        Entry { keys: [("up", .Scroll(.Line, true)), ("down", .Scroll(.Line, false))], words: "scroll" },
+    ]
+    for (key, step, is_up, words) in SCROLLS { out.push(Entry { keys: [(key.clone(), .Scroll(step, is_up))], words: words.clone() }) }
+    out
+}
+
+/// What the first of `strokes` that means something does.
+fn act_of(entries: Vec<Entry>, strokes: [cellkit.Stroke]) -> Option<Act> {
+    for stroke in strokes {
+        for e in entries { for (key, act) in e.keys { if is_key(key, stroke) { return .Some(act) } } }
+    }
+    .None
+}
+
+priv fn is_key(name: str, stroke: cellkit.Stroke) -> bool {
+    if name == "f1" { return stroke.code == terminal.KEY_F1 && stroke.mods == 0 }
+    let keys = cellkit.sequence(name) catch { cellkit.BadKey { .. } => return false }
+    keys == [stroke]
+}
+
+/// Its keys as they are written, all of them or the first `n`.
+fn Entry.label(e: Entry, n: u64 = 9) -> str { std.text.join([key.0.clone() for key in e.keys[..std.num.min(n, e.keys.len())]], "/") }

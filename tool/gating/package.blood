@@ -1,0 +1,11 @@
+/// What only a real gate shows, on Linux alone and with no chord: `blood build gating.main -o build/gating`, then `build/gating FOLDER` with an empty folder
+/// of its own. `app/host/gating_tests.blood` has the window's side.
+Package {
+    name: "gating"
+    version: "0.1.0"
+    entry: "gating.main"
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

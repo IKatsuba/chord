@@ -1,0 +1,69 @@
+namespace chord.ui
+
+test "two shown requests hold a cycle's compaction until the last answer after a resize" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        h.ends(2)
+        h.pass(2000)
+        h.asks(7, "First")
+        h.asks(8, "Second")
+        h.tells(r#"{"sessionUpdate":"session_info_update","_meta":{"codebuddy.ai/unsolicitedTurn":true}}"#)
+        h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"k","status":"unknown"}"#)
+        h.tells(r#"{"sessionUpdate":"session_end"}"#)
+        assert h.shows("First") && !h.shows("Compacting")
+        h.reads(ATTENTION)
+        h.reads("1")
+        assert h.answers() == "7 \"y\"" && h.shows("Second") && !h.shows("Compacting")
+        h.a.resize(20, 5)
+        h.frame()
+        h.a.resize(width.to_u16(), height.to_u16())
+        h.frame()
+        assert !h.shows("Compacting")
+        h.reads(ATTENTION)
+        h.reads(ESC)
+        assert h.answers() == "8 \"n\"" && h.shows("\n ✻ Compacting conversation…\n")
+        h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"k","status":"failed","error":"  \u001b[32mproblem\u001b[0m  "}"#)
+        assert h.shows("⎿  Compaction failed: problem\n") && !h.shows("Compacting") && !h.shows("a2 -")
+    }
+}
+
+test "a finished plan and notice keep their text and styles after narrow layouts" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"notice","severity":"warning","title":"Title","description":"  first\n \t\n\nsecond  "}"#)
+    h.tells(r#"{"sessionUpdate":"plan","entries":[{"content":"A\u001b]0;title\nmore\u0007\u001b[31m界👋🏽e\u0301\r\nextra","priority":"high","status":"completed"}]}"#)
+    h.ends(2)
+    let before = h.screen()
+    assert before.contains("⏺ Title\n   first\n   second") && before.contains("☒ A界👋🏽e\u{301}") && !before.contains("extra")
+    for width in 1..=200 {
+        h.a.resize(width.to_u16(), 24)
+        h.frame()
+        assert terminal.verify_invariants(h.a.rt.grid) && !h.shows("extra")
+    }
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.screen() == before
+}
+
+test "a permission answered above the bottom keeps the view until Home reveals the heading" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        for i in 0..48u64 {
+            h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t$i\",\"title\":\"Read t$i\",\"status\":\"completed\"}")
+        }
+        h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c7","title":"Read c7","status":"pending"}"#)
+        h.reads("\x1b[5~")
+        let top = h.screen().lines()[..4].to_vec()
+        assert h.shows("lines below") && !h.shows("chord v")
+        h.asks_now(7, "Read c7")
+        h.pass(1000)
+        assert h.w.app.sessions[0].waits.any({ w => w.is_shown && w.call.id == "c7" })
+        h.reads("1")
+        assert h.answers() == "7 \"y\"" && h.w.app.sessions[0].waits.is_empty()
+        assert h.screen().lines()[..4].to_vec() == top && h.shows(if width == 80 { "~18 lines below" } else { "~34 lines below" })
+        h.reads("\x1b[H")
+        assert h.shows("chord v") && h.shows("Read(t0)") && h.shows(if width == 80 { "~91 lines below" } else { "~75 lines below" })
+    }
+}

@@ -1,0 +1,354 @@
+/// The window's side of the gate, on both systems: a test is not chord, so a shell stands as the gate. `GATE` of a program's environment says what
+/// that one does. Every program here ends by itself within ten seconds. `tool/gating` asks the real gate.
+namespace chord.host
+
+/// `run` runs the program, `hold` answers nothing for eight seconds, `split` says ENOEXEC in two pieces, `cut` only the first, a number is the errno it
+/// fails with.
+const AS_GATE: str = """
+F=$$1; shift 2; exec 250>&-
+IFS= read -r -n 1 b <&$$F || exit 1
+case "$$GATE" in
+run) eval "exec $$F>&-"; exec "$$@" ;;
+hold) exec sleep 8 ;;
+split) printf '\\10' >&$$F; sleep 0.3; printf '\\0\\0\\0' >&$$F; exit 127 ;;
+cut) printf '\\10' >&$$F; exit 127 ;;
+*) printf "\\\\$$(printf %03o "$$GATE")\\\\0\\\\0\\\\0" >&$$F; exit 127 ;;
+esac
+"""
+
+layer Stood: Kernel needs { Kernel } {
+    /// macOS leaves the flag on a descriptor that is put onto itself, so there it goes by way of another.
+    fn actions_dup(mut acts: std.sys.SpawnActions, from: i32, to: i32) fails { std.os.Errno } {
+        if from == to { Kernel.actions_dup(mut acts, from, 250)? }
+        Kernel.actions_dup(mut acts, if from == to { 250 } else { from }, to)?
+    }
+    fn spawn(file: str, acts: std.sys.SpawnActions, attrs: std.sys.SpawnAttrs, program: Program) -> i32 fails { std.os.Errno } {
+        if program.argv[1] != GATE { return Kernel.spawn(file, acts, attrs, program)? }
+        assert file == "/proc/self/exe"
+        let argv: Vec<str> = ["bash", "-c", AS_GATE.clone(), "gate"]
+        for i in 2..program.argv.len() { argv.push(program.argv[i].clone()) }
+        Kernel.spawn("/bin/bash", acts, attrs, Program { argv: move argv, ..program.clone() })?
+    }
+    ..
+}
+
+priv fn behind(how: str, script: str) -> Program { Program { argv: ["/bin/sh", "-c", script.clone()], env: ["PATH=/bin:/usr/bin", "GATE=$how"], cwd: "/" } }
+
+/// What is told until so many are over, or so many milliseconds are: the number, the word, what it says.
+priv fn said(link: Link, overs: u64, ms: u64) -> Vec<str> {
+    let (out, from, left): (Vec<str>, u64, u64) = ([], std.perf.now_ns(), overs)
+    while left > 0 {
+        let passed = (std.perf.now_ns() - from) / MS
+        if passed >= ms { break }
+        let batch = link.next_within(.Some(ms - passed))
+        if batch.is_empty() { continue }
+        for told in batch {
+            let (word, is_over) = match told {
+                .Lines { proc, lines } => ("$proc lines ${std.text.join(lines, "|")}", false),
+                .Printed { proc, text, .. } => ("$proc printed ${text.trim()}", false),
+                .Closed { proc, .. } => ("$proc closed", false),
+                .Watching { proc } => ("$proc watching", false),
+                .Batch { proc, event } => ("$proc batch ${std.text.join(event.lines, "|")}", false),
+                .Unwatched { proc, end, .. } => ("$proc unwatched $end", true),
+                .Gone { proc, exit, .. } => ("$proc gone $exit", true),
+                .Refused { proc, why } => ("$proc refused $why", true),
+                .Ran { proc, code, is_stopped } => ("$proc ran $code $is_stopped", true),
+                .Pasted { proc, clip } => ("$proc pasted $clip", true),
+                .Returned { proc, code, why } => ("$proc returned $code $why", true),
+                .Stuck { proc, .. } => ("$proc stuck", true),
+                _ => ("0 $told", false),
+            }
+            out.push(move word)
+            if is_over { left = left.saturating_sub(1) }
+        }
+        link.handled()
+    }
+    out
+}
+
+/// What is said of a clipboard whose program did not start.
+priv fn unread(code: i32, why: str) -> Clip { clip(if code == std.os.ENOENT { .Unavailable { why: "osascript was not found" } } else { .Failed { why: why.clone() } }) }
+
+priv fn of(all: [str], proc: u64) -> Vec<str> { [each[2..].clone() for each in all if each.starts_with("$proc ")] }
+
+/// One of each kind that goes through a gate, 1 to 6.
+priv fn ask_all(link: Link, how: str, script: str) {
+    let program = behind(how, script)
+    link.ask(.Start { proc: 1, program: program.clone() })
+    link.ask(.Collect { proc: 2, program: program.clone(), most: 1000 })
+    link.ask(.Run { proc: 3, program: program.clone() })
+    link.ask(.Watch { proc: 4, program: program.clone(), timeout_ms: 60_000 })
+    link.ask(.Paste { proc: 5, program: program.clone(), asking: cellkit.clipboard.Asking.of_mac() })
+    link.ask(.Lend { proc: 6, program: move program })
+}
+
+/// What `body` heard beside a thread whose keeper takes all and says nothing; it has the keeper's end.
+priv fn gated(body: |Link, i32| -> Vec<Vec<str>>) -> Vec<Vec<str>> needs { Keep, Kernel, Ending, Faults, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.os.Errno } {
+    let ends = Kernel.pair()?
+    for fd in [ends.read, ends.write] { Kernel.nonblocking(fd)? }
+    let link = Link.open()
+    link.keeper = Keeper { fd: ends.write, pid: 1, has_gate: true }
+    let heard: Vec<Vec<str>> = []
+    let begun: FromIo = .Failed
+    let took: u64 = 0
+    scope {
+        let t = fork { serve(link, -1, Limits { raise: 0 }) }
+        begun = first(link)
+        heard = body(link, ends.read)
+        let from = std.perf.now_ns()
+        over(link)
+        took = std.perf.now_ns() - from
+        std.tasks.Task.join_ok(move t)
+    }
+    Link.close(move link)
+    for fd in [ends.read, ends.write] { if Faults.account().open.contains(fd) { shut(fd) } }
+    assert begun == .Up && all_gone() && took < 4500 * MS
+    let account = Faults.account()
+    assert account.open.is_empty() && account.strays == 0 && account.late_kills == 0
+    heard
+}
+
+test "gating: a start that fails behind its gate is told once, in the words of its kind, and nothing before it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for code in [std.os.ENOENT, std.os.EACCES, 8, std.os.EAGAIN] {
+            let all = gated() { link, _ =>
+                ask_all(link, "$code", "echo never")
+                [said(link, 6, 4000)]
+            }?[0].clone()
+            let why = "refused cannot start /bin/sh: ${Kernel.message(code)}"
+            for proc in 1..=3 { assert of(all, proc) == [why.clone()] }
+            assert of(all, 4) == if code == std.os.EAGAIN { ["refused /bin/sh did not start"] } else { ["watching", "unwatched ${show_end(if code == std.os.ENOENT { 127 } else { 126 })}"] }
+            assert of(all, 5) == ["pasted ${unread(code, Kernel.message(code))}"]
+            assert of(all, 6) == ["returned ${show_none()} ${Kernel.message(code)}"]
+        }
+    }
+}
+
+/// Its gates cannot be read.
+priv layer Deaf: Kernel needs { Kernel } {
+    let gates: std.sync.Shared<std.sync.Mutex<Vec<i32>>> = std.sync.Shared.new_mutex<Vec<i32>>([])
+    fn pair() -> Ends fails { std.os.Errno } {
+        let ends = Kernel.pair()?
+        let fd = ends.read
+        std.sync.Shared.with_mutex(gates) { mut all => all.push(fd) }
+        ends
+    }
+    fn read(fd: i32, mut into: std.bytes.Bytes) -> Option<u64> fails { std.os.Errno } {
+        let is_gate = std.sync.Shared.with_mutex(gates) { mut all => all.contains(fd) }
+        if is_gate { fail std.os.Errno { code: std.os.EBADF } }
+        Kernel.read(fd, mut into)?
+    }
+    fn close(fd: i32) {
+        // Before its number can be another's.
+        std.sync.Shared.with_mutex(gates) { mut all => all = all.filter({ each => each != fd }) }
+        Kernel.close(fd)
+    }
+    ..
+}
+
+priv fn are_refused(all: [str], code: i32) needs { Kernel, std.test.Asserts } {
+    let why = Kernel.message(code)
+    for proc in 1..=3 { assert of(all, proc) == ["refused cannot start /bin/sh: $why"] }
+    assert of(all, 4) == ["watching", "unwatched ${show_end(126)}"]
+    assert of(all, 5) == ["pasted ${unread(code, why)}"]
+    assert of(all, 6) == ["returned ${show_none()} $why"]
+}
+
+test "gating: an errno in pieces is one errno, and what is none, or cannot be read, is no start either" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let cases: [(str, i32)] = [("split", 8), ("cut", std.os.EIO)]
+        for (how, code) in cases {
+            are_refused(gated() { link, _ =>
+                ask_all(link, how, "echo never")
+                [said(link, 6, 4000)]
+            }?[0], code)
+        }
+        provide { Deaf } {
+            are_refused(gated() { link, _ =>
+                ask_all(link, "run", "sleep 5; echo never")
+                [said(link, 6, 4000)]
+            }?[0], std.os.EBADF)
+        }
+    }
+}
+
+test "gating: only an end with nothing before it says that the program runs" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Faulty } {
+        let cases: [([[u8]], Option<Unstarted>)] = [
+            ([], .None),
+            ([[2, 0, 0, 0]], .Some(Unstarted { code: 2, ends: true })),
+            ([[1], [2, 0], [0]], .Some(Unstarted { code: 513, ends: true })),
+            ([[8, 0, 0]], .Some(Unstarted { code: std.os.EIO, ends: true })),
+            ([[8, 0, 0, 0, 0]], .Some(Unstarted { code: std.os.EIO, ends: false })),
+        ]
+        for (pieces, want) in cases {
+            let ends = Kernel.pair()?
+            Kernel.nonblocking(ends.read)?
+            let (g, eyes, came): (Gate, Eyes, Option<Unstarted>) = (Gate.of(ends.read), Eyes {}, .None)
+            for piece in pieces {
+                assert g.hear(0, mut eyes) == .None && g.is_shut() && came == .None
+                assert Kernel.write(ends.write, piece)? == piece.len()
+                came = g.hear(0, mut eyes)
+            }
+            shut(ends.write)
+            if g.is_shut() { came = g.hear(0, mut eyes) }
+            assert came == want && !g.is_shut()
+        }
+        // One that is held up half way is late as any other.
+        let ends = Kernel.pair()?
+        Kernel.nonblocking(ends.read)?
+        let (g, eyes) = (Gate.of(ends.read), Eyes {})
+        let _ = Kernel.write(ends.write, [8])?
+        assert g.hear(0, mut eyes) == .None && g.hear(g.until, mut eyes) == .Some(Unstarted { code: ETIMEDOUT, ends: false })
+        shut(ends.write)
+        assert Faults.account().open.is_empty() && Faults.account().strays == 0
+    }
+}
+
+priv fn show_end(code: i64) -> str { let end: Option<chord.background.MonitorEnd> = .Some(.Exited { code }); "$end" }
+
+test "gating: a gate that does not answer is given up after five seconds, and each kind says so in its words" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let heard = gated() { link, _ =>
+            ask_all(link, "hold", "echo never")
+            [said(link, 1, 4500), said(link, 6, 3000)]
+        }?
+        assert heard[0] == []
+        let all = heard[1].clone()
+        let why = Kernel.message(ETIMEDOUT)
+        for proc in 1..=3 { assert of(all, proc) == ["refused cannot start /bin/sh: $why"] }
+        assert of(all, 4) == ["refused /bin/sh did not start"]
+        assert of(all, 5) == ["pasted ${unread(ETIMEDOUT, why)}"]
+        assert of(all, 6) == ["returned ${show_none()} $why"]
+    }
+}
+
+test "gating: what runs behind one is told as ever, and a monitor that has begun says so at once" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let heard = gated() { link, _ =>
+            link.ask(.Watch { proc: 4, program: behind("run", "sleep 1; echo x; exit 3"), timeout_ms: 60_000 })
+            let first = said(link, 1, 800)
+            link.ask(.Start { proc: 1, program: behind("run", "read a; echo $$a; exit 5") })
+            link.ask(.Write { proc: 1, line: "hello\n" })
+            link.ask(.Run { proc: 3, program: behind("run", "echo out; exit 6") })
+            link.ask(.Lend { proc: 6, program: behind("run", "exit 7") })
+            [first, said(link, 4, 6000)]
+        }?
+        assert heard[0] == ["4 watching"]
+        let all = heard[1].clone()
+        assert of(all, 1) == ["lines hello", "closed", "gone ${show_exit(5)}"]
+        assert of(all, 3) == ["printed out", "ran ${show_code(6)} false"]
+        assert of(all, 6) == ["returned ${show_code(7)} "]
+        assert of(all, 4)[of(all, 4).len() - 1] == "unwatched ${show_end(3)}"
+    }
+}
+
+priv fn show_exit(code: i32) -> str { let exit: Exit = .Code { code }; "$exit" }
+priv fn show_code(code: i32) -> str { let given: Option<i32> = .Some(code); "$given" }
+
+test "gating: a stop is heard while a gate is held up, and ends it as it ends any other" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let heard = gated() { link, _ =>
+            let program = behind("hold", "echo never")
+            link.ask(.Collect { proc: 2, program: program.clone(), most: 1000 })
+            link.ask(.Run { proc: 3, program: program.clone() })
+            link.ask(.Watch { proc: 4, program: move program, timeout_ms: 60_000 })
+            let first = said(link, 1, 300)
+            link.ask(.Stop { proc: 2 })
+            link.ask(.Stop { proc: 3 })
+            link.ask(.Unwatch { proc: 4 })
+            [first, said(link, 3, 3000)]
+        }?
+        assert heard[0] == []
+        let all = heard[1].clone()
+        let killed: Exit = .Signal { number: std.os.SIGTERM }
+        let stopped: Option<chord.background.MonitorEnd> = .Some(.Stopped)
+        assert of(all, 2) == ["closed", "gone $killed"]
+        assert of(all, 3) == ["ran ${show_none()} true"]
+        assert of(all, 4) == ["watching", "unwatched $stopped"]
+    }
+}
+
+test "gating: a leave and the keeper's end are heard while gates are held up" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        for by_keeper in [false, true] {
+            let heard = gated() { link, mine =>
+                link.ask(.Start { proc: 1, program: behind("hold", "echo never") })
+                link.ask(.Run { proc: 3, program: behind("hold", "echo never") })
+                let first = said(link, 1, 300)
+                if by_keeper { shut(mine) }
+                [first, if by_keeper { said(link, 1, 200) } else { [] }]
+            }?
+            assert heard[0] == [] && (!by_keeper || heard[1][0] == "0 ${show_failed()}")
+        }
+    }
+}
+
+priv fn show_none() -> str { let none: Option<i32> = .None; "$none" }
+priv fn show_failed() -> str { let told: FromIo = .Failed; "$told" }
+
+test "gating: each call of a gated start made to fail leaves nothing" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty } {
+        let hits: Vec<str> = []
+        for is_here in [false, true] {
+            for n in 1u64..60 {
+                Faults.arm(n)
+                let made: Result<Child, std.os.Errno> = if is_here { try start_here(behind("run", "exit 0"), -1, true) } else { try start(behind("run", "exit 0"), .Apart, true) }
+                let hit = Faults.account().hit
+                if made is .Ok(c) {
+                    assert c.goes_on()
+                    for fd in [c.stdin, c.stdout, c.stderr, c.gate] { shut(fd) }
+                    assert Kernel.wait(c.pid)? == .Code { code: 0 }
+                    break
+                }
+                hits.push(hit)
+                assert Faults.account().open.is_empty()
+            }
+            assert Faults.account().open.is_empty()
+        }
+        assert hits.filter({ each => each == "pair" }).len() == 2 && hits.contains("spawn")
+    }
+}
+
+/// Two tools that are there and whose interpreter is not: only the gate finds that out. The second may get the number of the first, which was reaped: so
+/// here it gets it.
+test "gating: a tool that cannot run is told gone before the next one begins, which the keeper then still has under the same number" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live, Stood, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("chord-gating-")?
+        let box = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in ["wl-paste", "xclip"] {
+            std.sys.write_text("$box/$name", "#!/nowhere/sh\n")?
+            let fd = std.os.into_raw(move std.os.open("$box/$name", std.os.O_RDONLY, 0)?)
+            std.os.fchmod(fd, 0o755)?
+            std.os.close_quiet(move std.os.from_raw(fd))
+        }
+        let came = std.bytes.Bytes.new()
+        let heard = gated() { link, mine =>
+            let asking = cellkit.clipboard.Asking.of(true, true)
+            let program = Program { argv: if asking.begin() is .Run { argv } { argv.clone() } else { [] }, env: ["PATH=$box", "GATE=${std.os.ENOENT}"], cwd: "/" }
+            link.ask(.Paste { proc: 5, program: move program, asking })
+            let told = said(link, 1, 6000)
+            let _ = (try Kernel.read(mine, mut came)).is_ok()
+            [told]
+        }?
+        let none: Clip = .Nothing { why: "The clipboard cannot be read here: found neither wl-paste nor xclip" }
+        assert heard[0] == ["5 pasted $none"]
+        let words = words_in(mut came)
+        assert words.len() >= 3
+        let k = Keeping { pid: 0, queue: -1, socket: -1 }
+        let ids: Vec<u64> = []
+        for word in words[..3] {
+            match word {
+                .Began { id, is_agent, .. } => {
+                    ids.push(id)
+                    k.learn(.Began { group: 100, id, is_agent })
+                },
+                .Gone { .. } => k.learn(.Gone { group: 100 }),
+                _ => { assert false },
+            }
+        }
+        assert ids.len() == 2 && ids[0] != ids[1]
+        assert k.groups.len() == 1 && k.groups[0].ours[0].id == ids[1]
+    }
+}

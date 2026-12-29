@@ -1,0 +1,275 @@
+/// The runs with a selection for that run alone: what is checked before one begins, how its lead and its members are held to it before their first job, and
+/// the receipt of it, which goes into main's record and the lead's. docs/design/CHD-696.md, 15 to 18.
+namespace chord.app
+
+/// What a run with a selection is known by, from its beginning until the last agent of it is gone and its call has an answer. `input` is that of the call, and
+/// `main` and `lead` are where the receipt goes.
+struct Chosen { run: str, name: str, team: str, agent: str, frozen: chord.selection.Frozen, receipt: chord.selection.Receipt, input: str, main: Option<Writer>, lead: Option<Writer> = .None, tries: Vec<Try> = [], unsure: Vec<u64> = [] }
+
+/// An agent opened for a role, the lead's without `member`, and what came of it: it has its job once it is `Up`. While it is `Held` against
+/// the role its session hears of the receipt already, and must not have the job yet.
+struct Try { number: u64, member: Option<str>, came: Came = .Waits }
+
+@derive(Eq, Show)
+enum Came { Waits, Held, Up, Refused }
+
+priv const INVALID_TEAM: str = "The saved team is invalid. No run started."
+priv const NO_ADMISSION: str = "The selected lead cannot be admitted. No run started."
+priv const LET_FALL: str = "Cancelled before its first job; the attempted agent is closing."
+priv const ENDED: str = "Startup ended before the first job; the attempted agent is closing."
+priv const NOT_UP: str = "Initialization failed before the first job; the attempted agent is closing."
+priv const NOT_THERE: str = "The attempted agent could not be opened; no first job was delivered."
+
+/// Whether a call of `run_team` came with a selection.
+fn has_choices(input: str) -> bool { chord.session.read(input).root().get("selection").is_some() }
+
+/// `run_team` with a selection, once the teams are read.
+fn App.choose(mut a: App, launch: u64, team: str, found: Vec<chord.teams.Found>) -> Begun {
+    if !a.stands(.Call { launch }) { return refused(NO_LAUNCH) }
+    for each in found {
+        if each.name != team { continue }
+        if !(each.held is .Sound { .. }) { return refused(INVALID_TEAM) }
+        return .Waits { awaits: .Policy { number: a.look(), file: each.clone() } }
+    }
+    refused("No team named $team · list_teams lists them")
+}
+
+/// The settings are read: all is checked by what they say now, and the lead opens. Nothing is started before the last of it has passed.
+fn App.choose_by(mut a: App, launch: u64, input: str, file: chord.teams.Found, sources: Vec<chord.settings.Source>, now: chord.session.Now) -> Begun {
+    let by: Asker = .Call { launch }
+    let .Sound { team: saved } = file.held.clone() else { return refused(INVALID_TEAM) }
+    let .Some(policy) = chord.settings.policy_now(sources, a.shown_from()) else { return refused(chord.selection.NO_POLICY) }
+    let doc = chord.session.read(input)
+    let .Some(choices) = doc.root().get("selection") else { return refused(NO_ADMISSION) }
+    let first = chord.selection.freeze(saved, choices, policy, a.names(), Map.new()) catch { chord.selection.NotSelected { why } => return refused(why) }
+    let known: Map<str, chord.selection.Known> = Map.new()
+    for runtime in first.runtimes() {
+        if (try a.spec_of(runtime)).is_err() { return refused(first.unavailable(runtime)) }
+        if a.offer_now(runtime) is .Some(offer) { known.insert(runtime.clone(), move offer) }
+        if !a.stands(by) { return refused(NO_LAUNCH) }
+    }
+    let frozen = chord.selection.freeze(saved, choices, policy, a.names(), known) catch { chord.selection.NotSelected { why } => return refused(why) }
+    if chord.selection.decide_modes(frozen.mode_changes()) is .Refuse { why } { return refused(why) }
+    let lead = frozen.team.lead.clone()
+    let is_refused = a.start_refusal(0, lead.agent, lead.model, "agent", lead.mode).is_some() || !a.teller.roster.has_room()
+    if !a.stands(by) { return refused(NO_LAUNCH) }
+    if is_refused { return refused(NO_ADMISSION) }
+    let name = a.teller.roster.run_name(file.name) catch { chord.roster.BadName { .. } => return refused(NO_ADMISSION) }
+    let part = frozen.team.lead_part(file.name, name, [each.name.clone() for each in a.runs(0)], a.works_in())
+    let id = a.new_id()
+    let main = a.writer(0, now)
+    let doc = chord.session.read(input)
+    let job = word_in(doc.root(), "job")
+    a.teams.push(Run { lead: id.clone(), name: file.name.clone(), team: frozen.team.clone(), file: file.clone(), job: job.clone() })
+    a.chosen.push(Chosen { run: id.clone(), name: name.clone(), team: file.name.clone(), agent: lead.agent.clone(), receipt: frozen.receipt(id, file.name, file.is_project), frozen: move frozen, input: input.clone(), main })
+    a.publish(id, now)
+    let of = OfRun { team: file.name.clone(), mode: lead.mode.clone(), part: move part, from: chord.transcript.main_sender(), by, chosen: a.tries(id, .None) }
+    let asked = chord.serving.Job { agent: lead.agent.clone(), prompt: job, model: lead.model.clone(), effort: lead.effort.clone() }
+    let number = of.chosen
+    a.open_chosen(id, name, move asked, move of, now)
+    .Waits { awaits: .Chosen { run: id.clone(), number, value: .Started { id, name, runtime: lead.agent.clone(), model: lead.model.clone(), effort: .None, note: .None, mode: lead.mode.clone(), team: .Some(file.name.clone()) } } }
+}
+
+/// `open_agent` of the lead of such a run, for a member that may open: held to what the settings say by then.
+fn App.choose_member(mut a: App, i: u64, run: Run, its: chord.teams.Member, prompt: str, now: chord.session.Now) -> Begun {
+    if a.start_refusal(i, its.agent, its.model, "agent", its.mode).is_some() {
+        let why = "${its.name} cannot be admitted on the selected configuration; no first job was delivered."
+        a.refuse_role(run.lead, .Some(its.name.clone()), why, now)
+        return refused(why)
+    }
+    .Waits { awaits: .Admission { number: a.look(), run: run.lead.clone(), member: its.name.clone(), prompt: prompt.clone() } }
+}
+
+/// The settings are read that this member waits for.
+fn App.admit_member(mut a: App, launch: u64, id: str, member: str, prompt: str, sources: Vec<chord.settings.Source>, now: chord.session.Now) -> Begun {
+    let open: Option<Run> = .None
+    for each in a.teams { if each.lead == id { open = .Some(each.clone()) } }
+    let .Some(run) = open else { return refused(CLOSED_LEAD) }
+    let .Some(at) = chord.roster.lead_at(a.teller.roster.agents, id) else { return refused(CLOSED_LEAD) }
+    let lead = a.teller.roster.agents[at].name.clone()
+    if a.teller.roster.members(id).any({ each => each.name == member }) { return refused("$member is open; send_message reaches it") }
+    let .Some(its) = run.team.member(member) else { return refused(CLOSED_LEAD) }
+    let fault: Option<str> = if chord.settings.policy_now(sources, a.shown_from()) is .Some(policy) {
+        if (try a.spec_of(its.agent)).is_err() { .Some(chord.selection.unavailable_member(member)) } else {
+            let effort: Option<str> = if a.chosen_at(id) is .Some(k) { if a.chosen[k].frozen.selection.of_member(member) is .Some(choice) { choice.effort.clone() } else { .None } } else { .None }
+            let known = a.offer_now(its.agent)
+            chord.selection.role_refusal(member, chord.selection.of_member(its), effort, policy, a.names(), known, true)
+        }
+    } else { .Some(chord.selection.NO_POLICY) }
+    if fault.is_none() && !a.stands(.Member { launch }) { fault = .Some("The member request was cancelled before admission.") }
+    if fault is .Some(why) {
+        a.refuse_role(id, .Some(member.clone()), why, now)
+        return refused(why)
+    }
+    let of = OfRun { team: run.name.clone(), lead: .Some(id.clone()), mode: its.mode.clone(), part: run.team.member_part(run.name, its, lead, a.works_in()), from: chord.transcript.Sender { name: lead.clone(), is_reachable: true }, by: .Member { launch }, chosen: a.tries(id, .Some(member.clone())) }
+    let asked = chord.serving.Job { agent: its.agent.clone(), prompt: prompt.clone(), model: its.model.clone(), effort: its.effort.clone() }
+    let number = of.chosen
+    let own = a.new_id()
+    a.open_chosen(own, member, move asked, move of, now)
+    .Waits { awaits: .Chosen { run: id.clone(), number, value: .Started { id: own, name: member.clone(), runtime: its.agent.clone(), model: its.model.clone(), effort: .None, note: .None, mode: its.mode.clone() } } }
+}
+
+/// Opens an agent of such a run. What came of it is with its try, also where it never was there.
+priv fn App.open_chosen(mut a: App, id: str, name: str, move job: chord.serving.Job, move of: OfRun, now: chord.session.Now) {
+    let run = of.lead.clone() ?? id.clone()
+    let number = of.chosen
+    let opened = try a.open_beside(job.agent.clone(), name, id, .None, now, .Some(move job), .Some(move of))
+    if opened.is_err() { a.came_to_nothing(run, number, NOT_THERE, now) }
+}
+
+/// What is known of a runtime, of which nothing is asked.
+priv fn App.offer_now(mut a: App, runtime: str) -> Option<chord.selection.Known> {
+    a.hear_offers(runtime)
+    if a.known.get_cloned(runtime) is .Some(offer) { .Some(chord.selection.Known.of(offer)) } else { .None }
+}
+
+priv fn word_in(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(its) { its.as_str() ?? "" } else { "" } }
+
+fn App.chosen_at(a: App, run: str) -> Option<u64> {
+    for k in 0..a.chosen.len() { if a.chosen[k].run == run { return .Some(k) } }
+    .None
+}
+
+/// Another agent is about to open for the role: the number of that try.
+priv fn App.tries(mut a: App, run: str, member: Option<str>) -> u64 {
+    a.tried += 1
+    if a.chosen_at(run) is .Some(k) { a.chosen[k].tries.push(Try { number: a.tried, member: member.clone() }) }
+    a.tried
+}
+
+/// Tells the receipt as it stands, in the records of main and of the lead, as a call of `run_team` that the tool's own answer comes to as well.
+priv fn App.publish(mut a: App, run: str, now: chord.session.Now) {
+    let .Some(k) = a.chosen_at(run) else { return }
+    let c = a.chosen[k].clone()
+    let error: Option<str> = .None
+    for each in c.receipt.roles { if each.is_lead && each.state == .Refused { error = .Some("Team launch $run: ${each.note ?? "The lead was refused before its first job."}") } }
+    let answer = "{\"id\":${chord.json.encoded(run)},\"name\":${chord.json.encoded(c.name)},\"team\":${chord.json.encoded(c.team)},\"agent\":${chord.json.encoded(c.agent)},\"receipt\":${c.receipt.json()}}"
+    let call = chord.transcript.Served { tool: "run_team", input: c.input.clone(), answer: move answer, error: move error, asked: .Some(run.clone()) }
+    for to in [c.main, c.lead] { if to is .Some(w) { a.write(w, call, now) } }
+}
+
+/// The role is refused, whether an agent was opened for it or not.
+priv fn App.refuse_role(mut a: App, run: str, member: Option<str>, why: str, now: chord.session.Now) {
+    let .Some(k) = a.chosen_at(run) else { return }
+    a.chosen[k].receipt.refuse(member.is_none(), member ?? "lead", why)
+    a.publish(run, now)
+}
+
+/// The agent of this try does not get its job, for the first reason that is told of it.
+priv fn App.came_to_nothing(mut a: App, run: str, number: u64, why: str, now: chord.session.Now) {
+    let .Some((member, came)) = a.try_of(run, number) else { return }
+    if !(came is .Waits | .Held) { return }
+    // The call has its answer behind the receipt, and behind the line that the agent is closed.
+    a.settle_try(run, number, .Held)
+    a.refuse_role(run, member, why, now)
+    a.settle_try(run, number, .Refused)
+}
+
+/// The member that a try is for, and what came of it.
+priv fn App.try_of(a: App, run: str, number: u64) -> Option<(Option<str>, Came)> {
+    let k = a.chosen_at(run)?
+    for each in a.chosen[k].tries { if each.number == number { return .Some((each.member.clone(), each.came.clone())) } }
+    .None
+}
+
+/// Whether the agent at `i` must not have its job, as it is held against its role just now or was refused. One that was cleared since has other
+/// words, which it gets.
+fn App.is_held(a: App, i: u64) -> bool { if a.owners[i].chosen != 0 && !a.owners[i].is_anew && a.try_of(a.owners[i].run, a.owners[i].chosen) is .Some((_, came)) { came is .Held | .Refused } else { false } }
+
+priv fn App.settle_try(mut a: App, run: str, number: u64, came: Came) {
+    if a.chosen_at(run) is .Some(k) { for each in mut a.chosen[k].tries { if each.number == number { each.came = came.clone() } } }
+}
+
+/// The agent at `i` is up, or never will be: whether it is closed instead of getting its job. That it would not go to the model or the mode is told at once,
+/// with what it is on, and not only once its process is gone: whoever closes it meanwhile is not the reason. One that was cleared while it started is held to nothing any more, a fault of the
+/// Dart app copied: its call waits until it closes or its process ends.
+fn App.held_to(mut a: App, i: u64, now: chord.session.Now) -> bool {
+    let its = a.owners[i].clone()
+    if its.chosen == 0 || its.key == 0 || its.is_rest || a.sessions[i].phase is .New | .Opening | .Closing | .Closed { return false }
+    let .Some((member, came)) = a.try_of(its.run, its.chosen) else { return false }
+    if came != .Waits { return false }
+    let has_ended = a.sessions[i].phase is .Gone { .. }
+    if its.is_anew {
+        if has_ended { a.came_to_nothing(its.run, its.chosen, ENDED, now) }
+        return false
+    }
+    a.settle_try(its.run, its.chosen, .Held)
+    let why: Option<str> = if !a.stands(its.by) { .Some(LET_FALL) } else if has_ended { .Some(ENDED) } else {
+        let has_failed = a.sessions[i].phase is .Failed { .. }
+        if member.is_none() && !has_failed {
+            let to = a.writer(i, now)
+            if a.chosen_at(its.run) is .Some(k) { a.chosen[k].lead = to }
+        }
+        let found: Option<str> = if has_failed && !a.sessions[i].has_session() { .None } else { a.confirm(i, its.run, member, now) }
+        if found.is_none() && has_failed { .Some(NOT_UP) } else { found }
+    }
+    let .Some(reason) = why else {
+        a.settle_try(its.run, its.chosen, .Up)
+        return false
+    }
+    a.came_to_nothing(its.run, its.chosen, reason, now)
+    a.close_beside(its.key, now)
+    a.settle_calls(now)
+    true
+}
+
+/// Holds what the session at `i` came up on against the role: why it is refused, if it is.
+priv fn App.confirm(mut a: App, i: u64, run: str, member: Option<str>, now: chord.session.Now) -> Option<str> {
+    let k = a.chosen_at(run)?
+    let offer = a.sessions[i].offer.clone()
+    let mode: Option<str> = offer.mode() catch { chord.session.Odd { .. } => .None }
+    let actual = chord.selection.Actual { agent: .Some(a.sessions[i].spec.agent.clone()), model: a.model_at(i), mode: move mode, effort: if offer.efforts() is .Some(on) { .Some(on.current.clone()) } else { .None } }
+    let why = a.chosen[k].receipt.confirm(member.is_none(), member ?? "lead", actual, a.sessions[i].effort_refused.is_some())
+    a.publish(run, now)
+    why
+}
+
+/// The agent of this key is about to close, and those of its members before it: none of its calls counts any more, and a role whose agent has no job yet is refused.
+fn App.falls(mut a: App, key: u64, now: chord.session.Now) {
+    let .Some(i) = a.current(key) else { return }
+    a.end_launch(i)
+    for each in a.members_of(key) { a.falls(each, now) }
+    let its = a.owners[i].clone()
+    if its.chosen != 0 { a.came_to_nothing(its.run, its.chosen, LET_FALL, now) }
+}
+
+/// An agent that was closed may still be there: the receipt warns of it, each time, in the same words.
+fn App.not_gone(mut a: App, owner: Owner, now: chord.session.Now) {
+    if owner.chosen == 0 || owner.key != 0 { return }
+    let .Some(k) = a.chosen_at(owner.run) else { return }
+    if a.chosen[k].unsure.contains(owner.first) { return }
+    a.chosen[k].unsure.push(owner.first)
+    a.chosen[k].receipt.warn()
+    a.publish(owner.run, now)
+}
+
+/// Runs of which nothing more comes are forgotten. A row that stays of a closed agent holds none.
+fn App.forget_chosen(mut a: App) {
+    let over = [each.run.clone() for each in a.chosen if !a.teams.any({ run => run.lead == each.run }) && !a.owners.any({ owner => owner.run == each.run && !owner.is_rest }) && !a.pending.any({ its => its.awaits is .Chosen { run, .. } && run == each.run })]
+    a.chosen.retain { each => !over.contains(each.run) }
+}
+
+/// What the call is answered that opened the agent of this try, once it has its job or never will.
+fn App.chosen_answer(a: App, run: str, number: u64, value: chord.serving.Value) -> Option<chord.serving.Value> {
+    let k = a.chosen_at(run)?
+    let c = a.chosen[k]
+    let came: Came = .Refused
+    let member: Option<str> = .None
+    for each in c.tries { if each.number == number {
+        came = each.came.clone()
+        member = each.member.clone()
+    } }
+    if came is .Waits | .Held { return .None }
+    if came == .Refused {
+        if member is .Some(name) { return .Some(.Refused { why: "$name was refused before its first job; the attempted member is closing." }) }
+        return .Some(.LaunchRefused { why: "Team launch $run was refused before its first job; the attempted lead is closing.", id: run.clone(), receipt: c.receipt.json() })
+    }
+    let .Started { id, name, runtime, model, mode, team, .. } = value.clone() else { return .None }
+    let effort: Option<str> = .None
+    let note: Option<str> = .None
+    for role in c.receipt.roles { if role.is_lead == member.is_none() && (role.is_lead || role.name == (member ?? "")) {
+        note = role.note.clone()
+        if role.actual is .Some(actual) { effort = actual.effort.clone() }
+    } }
+    .Some(.Started { id, name, runtime, model, effort, note, mode, team, receipt: if member.is_none() { .Some(c.receipt.json()) } else { .None } })
+}

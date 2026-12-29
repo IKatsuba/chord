@@ -1,0 +1,73 @@
+namespace chord.ui
+
+test "resume page: a rebound scope key reaches the new list before a second key in the same read" {
+    let keys = r#"{"bindings":[{"context":"Select","bindings":{"ctrl+a":null,"ctrl+t":"select:toggleScope","escape":null,"ctrl+g":"select:cancel"}}]}"#
+    let outside = some_earlier().filter { e => e.cwd != "/home/me/work" }
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let f = asking(outside, keys, false, "dark", cols, rows)
+        assert f.screen().contains("No earlier sessions in this directory.")
+        assert f.screen().contains("Ctrl+t for all directories · Ctrl+g to quit")
+        f.reads("\u{1}\r\u{14}j\r")
+        assert f.p.answer == .Some(.Picked(1))
+        let g = asking(outside, keys, false, "dark", cols, rows)
+        g.reads("\u{14}j\u{14}\r")
+        assert g.p.answer.is_none() && g.screen().contains("No earlier sessions in this directory.")
+        g.reads("\u{14}\u{7}2")
+        assert g.p.answer == .Some(.Cancelled)
+    }
+}
+
+test "resume page: early Enter in an empty folder waits for scope and ignores keys after the answer" {
+    let p = asking_unseen(some_earlier().filter { e => e.cwd != "/home/me/work" })
+    for key in [pressed_key("\r"), terminal.Event.Key { code: 'a', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 'a' }, pressed_key("j"), pressed_key("\r"), pressed_key("1")] {
+        let _ = p.event(key, 1_001)
+        assert p.answer.is_none()
+    }
+    let _ = p.event(.DeviceAttrs, 1_002)
+    p.fit(80, 24)
+    let _ = p.due(1_003)
+    assert p.answer == .Some(.Picked(1))
+}
+
+test "resume page: Enter opens the lit session after moving at widths down to one and growing again" {
+    let sessions: Vec<chord.record.Earlier> = []
+    for i in 0u64..30 {
+        sessions.push(chord.record.Earlier { path: "/records/$i.jsonl", session: "$i", agent: "fake", cwd: "/home/me/work", used: (PICK_WALL - i).to_f64(), prompt: "row-$i! 界😀e\u{301} ${"wide ".repeat(i % 5)}" })
+    }
+    for width in [1u64, 5, 6, 7, 24, 44] {
+        let f = asking(sessions, "", false, "dark", 40, 14)
+        f.reads("jjjjjjjjjjjj")
+        f.a.resize(width.to_u16(), 14)
+        f.frame()
+        f.reads("\u{1B}[B\u{1B}[B\u{1B}[A")
+        assert terminal.verify_invariants(f.a.rt.grid)
+        f.a.resize(120, 40)
+        f.frame()
+        let lit = f.screen().lines().filter { row => row.contains("❯") }
+        assert lit.len() == 1
+        f.reads("\r")
+        let .Some(.Picked(i)) = f.p.answer else { return assert false }
+        assert lit[0].contains("row-$i!")
+    }
+    let many = asking(sessions, "", false, "dark", 80, 24)
+    many.reads("12")
+    assert many.p.answer == .Some(.Picked(0))
+}
+
+test "resume page: ages freeze across redraws and refresh when scope changes" {
+    let f = asking(some_earlier(), "", false, "dark", 100, 32)
+    assert f.screen().contains("just now")
+    f.passes(60_100)
+    f.reads("j")
+    assert f.screen().contains("just now")
+    f.reads("\u{1}")
+    assert f.screen().contains("1 minute ago") && !f.screen().contains("just now")
+    f.a.resize(44, 18)
+    f.frame()
+    f.reads("\u{1}")
+    f.a.resize(44, 39)
+    f.frame()
+    assert terminal.verify_invariants(f.a.rt.grid) && f.screen().contains("Do b")
+    f.reads("\r")
+    assert f.p.answer == .Some(.Picked(1))
+}

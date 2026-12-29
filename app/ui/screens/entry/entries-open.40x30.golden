@@ -1,0 +1,48 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+   ⎿  Answered · 4 fields
+      Project name  my-app
+      Replicas      2
+      Public        No
+      Region        Europe
+
+ ⏺ Done.
+
+ › form:link say
+
+ ⏺ fake asked: Sign in to Example to
+   continue
+   ⎿  Opened https://ask.invalid/oauth/
+      authorize?client=abc&state=9f2c
+
+ ⏺ Done.
+
+ › form:claude say
+
+ ⏺ Asking(for your input)
+   ⎿  What it says of the answer.
+   ⎿  Language  Deno (TypeScript) (Reco
+      Checks    Types
+
+ ⏺ Done.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Opus 5.6 · high
+--- styles
+0:3-4 - - dim
+0:6-25 #4eba65
+8:1-2 - - dim
+12:3-4 - - dim
+12:6-39 #8cc8ff
+13:6-37 #8cc8ff
+17:1-2 - - dim
+19:1-2 #4eba65
+19:3-9 - - bold
+20:3-33 - - dim
+21:3-4 - - dim
+26:0-40 p244
+27:0-1 p244
+27:39-40 p244
+28:0-40 p244
+29:2-38 - - dim

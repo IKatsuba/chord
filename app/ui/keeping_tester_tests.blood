@@ -1,0 +1,71 @@
+namespace chord.ui
+
+test "keeping: rapid choices queue distinct JSON writes and only their own replies produce notes" {
+    for (cols, rows) in [(80u64, 24u64), (120, 40)] {
+        let h = completing(cols, rows)
+        h.w.settings_file = .Some("/config/settings.json")
+        h.w.settings_shown = "~/settings.json"
+        h.reads("/theme\r")
+        h.reads("3")
+        assert h.w.theme == "light"
+        h.reads("/theme\r")
+        h.reads("1")
+        assert h.w.theme == "auto" && h.w.keeping.len() == 2
+        let ids: Vec<u64> = []
+        let values: Vec<str> = []
+        for what in std.mem.replace(mut h.w.app.records, []) {
+            let .Save { id, file, path, change } = what else { continue }
+            assert file == .Some("/config/settings.json") && path == ["theme"]
+            if change is .Set { value } { values.push(value.clone()) }
+            ids.push(id)
+        }
+        assert ids.len() == 2 && ids[0] < ids[1] && values == ["\"light\"", "\"auto\""]
+        assert !h.shows("Theme set to")
+        let _ = h.hears([.Saved { id: ids[0], why: .None }, .Saved { id: ids[1], why: .Some("denied") }])
+        assert h.screen().find("Theme set to Light")? < h.screen().find("Could not save the theme to ~/settings.json: denied")?
+        assert h.w.theme == "auto" && h.w.keeping.is_empty()
+        let _ = h.hears([.Saved { id: ids[1], why: .None }])
+        assert !h.shows("Theme set to Auto") && h.w.app.records.is_empty()
+    }
+}
+
+test "keeping: a late failure after clear or resume cannot consume the next session's save" {
+    for resume in [false, true] {
+        let h = completing(120, 40)
+        h.w.settings_file = .Some("/config/settings.json")
+        let old = lit(mut h)
+        if resume {
+            h.reads("/resume\r")
+            let _ = h.hears([.Sessions { id: h.w.looking ?? 0, found: found() }])
+            h.reads("1")
+            let _ = h.hears([.Recalled { session: 2, past: chord.record.Past {} }])
+        } else { h.reads("/clear\r") }
+        assert h.started == 2 && h.w.theme == "light"
+        h.opens_next("b")
+        h.reads("/theme\r")
+        h.reads("2")
+        assert h.w.theme == "dark" && h.w.keeping.len() == 2
+        let current = h.w.keeping[1].id
+        assert current != old[0]
+        let _ = h.hears([.Saved { id: old[0], why: .Some("stale") }])
+        assert !h.shows("stale") && h.w.keeping.len() == 1
+        let _ = h.hears([.Saved { id: current, why: .None }])
+        assert h.shows("Theme set to Dark") && h.w.keeping.is_empty()
+    }
+}
+
+test "keeping: a completed save splits a streaming reply without adding a record line" {
+    let h = completing(120, 40)
+    h.w.settings_file = .Some("/config/settings.json")
+    h.reads("go\r")
+    let asked = lit(mut h)
+    h.tells(r#"{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"before saving"}}"#)
+    assert h.shows("before saving") && !h.shows("Theme set to")
+    h.w.app.records.clear()
+    let _ = h.hears([.Saved { id: asked[0], why: .None }])
+    assert h.w.app.records.is_empty()
+    h.tells(r#"{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"after saving"}}"#)
+    let screen = h.screen()
+    let note = screen.find("Theme set to Light")?
+    assert screen.find("before saving")? < note && note < screen.find("after saving")?
+}

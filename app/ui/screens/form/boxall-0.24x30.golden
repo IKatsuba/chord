@@ -1,0 +1,98 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   fake · Opus 5.6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for ... /help
+
+ › form:all hold
+
+
+
+ ››› Waiting for your i
+
+╭──────────────────────╮
+│ fake asks for input  │
+│ Set up the deploy    │
+│ target               │
+│                      │
+│ ❯ * Project          │
+│             Lowercas │
+│     Contact not set  │
+│   ✔ Replicas2        │
+│     Traffic not set  │
+│   ✔ Public  ☐ No     │
+│   * Region  not set  │
+│     Tags    not set  │
+│                      │
+│   Accept   Decline   │
+│                      │
+│ Type to fill in · ↑↓ │
+╰──────────────────────╯
+       Opus 5.6 · high
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-23 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-23 - - dim
+5:1-2 - - dim
+9:1-2 #d2ffe4
+9:2-4 #0a7470
+9:5-23 #47e7a5
+11:0-24 #b1b9f9
+12:0-1 #b1b9f9
+12:2-21 #b1b9f9 - bold
+12:23-24 #b1b9f9
+13:0-1 #b1b9f9
+13:23-24 #b1b9f9
+14:0-1 #b1b9f9
+14:23-24 #b1b9f9
+15:0-24 #b1b9f9
+16:0-3 #b1b9f9
+16:4-5 #ff6b80
+16:6-13 #b1b9f9 - bold
+16:14-15 - - reverse
+16:23-24 #b1b9f9
+17:0-1 #b1b9f9
+17:14-22 - - dim
+17:23-24 #b1b9f9
+18:0-1 #b1b9f9
+18:14-21 - - dim
+18:23-24 #b1b9f9
+19:0-1 #b1b9f9
+19:4-5 - - dim
+19:23-24 #b1b9f9
+20:0-1 #b1b9f9
+20:14-21 - - dim
+20:23-24 #b1b9f9
+21:0-1 #b1b9f9
+21:4-5 - - dim
+21:23-24 #b1b9f9
+22:0-1 #b1b9f9
+22:4-5 #ff6b80
+22:14-21 - - dim
+22:23-24 #b1b9f9
+23:0-1 #b1b9f9
+23:14-21 - - dim
+23:23-24 #b1b9f9
+24:0-24 #b1b9f9
+25:0-1 #b1b9f9
+25:23-24 #b1b9f9
+26:0-24 #b1b9f9
+27:0-1 #b1b9f9
+27:2-22 - - dim
+27:23-24 #b1b9f9
+28:0-24 #b1b9f9
+29:7-22 - - dim

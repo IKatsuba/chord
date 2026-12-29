@@ -1,0 +1,15 @@
+namespace chord.editor
+
+test "editor: blank variables trim differently from whitespace between command words" {
+    let chosen = command("\u{85}\u{feff}", "\u{2003}C:\\bin\\ed\u{85}name\u{a0}-x\u{feff}")
+    assert chosen == "C:\\bin\\ed\u{85}name\u{a0}-x"
+    assert name_of(chosen) == "ed\u{85}name"
+    assert name_of("a/b/\t-x") == "a/b/"
+}
+
+test "editor: only the last line ending belongs to the file" {
+    assert draft_of(file_of("one\r")) == "one"
+    assert draft_of("one\r\r\n") == "one\r"
+    assert draft_of("one\r\n\n") == "one\r\n"
+    assert draft_of("\n界\u{2028}") == "\n界\u{2028}"
+}

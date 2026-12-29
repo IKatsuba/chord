@@ -1,0 +1,70 @@
+# what chord draws; the first mark of the working line is the lit one
+ █▄     chord v0.78.0
+ ▀██▄   fake · Fake Large with a 1M context window
+ ▄██▀   /tmp/chd678/work
+ █▀     ? for shortcuts · /help
+
+ › edit
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+      1 + /** Greets someone by name. */
+      2   export function greet(name: string): string {
+      2 -   return "hello " + name;
+      3 +   return `hello, ${name}`;
+      4   }
+
+ ⏺ Edited.
+
+ › calls
+
+ ⏺ Read(src/main.tsx)
+   ⎿  import { Command } from '@cliffy/command';
+      import { render } from 'ink';
+      import { App } from './ui/App.tsx';
+      … +4 lines (ctrl+o to expand)
+
+ ⏺ Bash(deno test --allow-read --allow-write --allow-env --allow-run --allow-sys lint/ tests/ --filter "tool calls draw
+   their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:8-13 - - bold
+0:14-21 - - dim
+1:8-50 - - dim
+2:8-24 - - dim
+3:8-31 - - dim
+5:1-2 - - dim
+7:3-7 - - bold
+8:3-60 - - dim
+9:6-7 - - dim
+10:6-7 - - dim
+11:6-7 - - dim
+12:6-7 - - dim
+13:6-7 - - dim
+17:1-2 - - dim
+19:3-7 - - bold
+20:3-48 - - dim
+21:6-35 - - dim
+22:6-41 - - dim
+23:6-35 - - dim
+25:3-7 - - bold
+27:3-37 - - dim
+29:3-7 - - bold
+30:3-4 - - dim
+36:0-120 - - dim
+37:0-1 - - dim
+37:119-120 - - dim
+38:0-120 - - dim
+39:2-118 - - dim

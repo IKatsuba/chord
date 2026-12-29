@@ -1,0 +1,26 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+ › say
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────╮
+│ ›                                                        │
+╰──────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:1-2 - - dim
+4:1-2 - - dim
+8:1-2 - - dim
+12:0-60 p244
+13:0-1 p244
+13:59-60 p244
+14:0-60 p244
+15:2-39 - - dim

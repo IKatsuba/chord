@@ -1,0 +1,90 @@
+/// The images a draft gets: that of the clipboard, by a program on the thread of the agents, and those of files, on the thread that
+/// looks for files. Either makes what goes to the agent of the bytes, so that main has nothing to do however many there are.
+namespace chord.host
+
+/// What the clipboard came to.
+@derive(Eq, Show)
+pub enum Clip {
+    /// An image, and its bytes in base64.
+    Image { kind: str, data: str }
+    /// None, and what is said of it.
+    Nothing { why: str }
+}
+
+/// Which programs can print the clipboard's image here.
+pub fn Environment.asking(e: Environment) -> cellkit.clipboard.Asking {
+    if !std.os.linux() { return cellkit.clipboard.Asking.of_mac() }
+    cellkit.clipboard.Asking.of(e.has("WAYLAND_DISPLAY"), e.has("DISPLAY"))
+}
+
+/// The first program that is asked, in the environment of chord; one without a word where there is none.
+pub fn Environment.clipboard(e: Environment, asking: cellkit.clipboard.Asking, cwd: str) -> Program {
+    let (env, raw_env) = e.with([])
+    Program { argv: if asking.begin() is .Run { argv } { argv.clone() } else { [] }, env: move env, raw_env: move raw_env, cwd: cwd.clone() }
+}
+
+/// A command that is one run of a reading: how far that is, and in what the next one runs.
+struct Reading { asking: cellkit.clipboard.Asking, program: Program }
+
+/// What it printed.
+struct Printout {
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    err: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Has the first of them run that is there. All that come after it, once it is over, have its number.
+fn Io.paste(mut io: Io, proc: u64, move program: Program, move asking: cellkit.clipboard.Asking) needs { Kernel, std.sys.Fs, std.sys.Poll } {
+    loop {
+        if io.left_at != 0 { return io.news.push(.Pasted { proc, clip: failed("chord is leaving") }) }
+        let next = if program.argv.is_empty() { asking.begin() } else {
+            match try io.launch(program, false) {
+                .Ok(child) => return io.follow(proc, child, name_in(program), .Some(Reading { asking: asking.clone(), program: program.clone() })),
+                .Err(std.os.Errno { code }) => after_unstarted(mut asking, code, Kernel.message(code)),
+            }
+        }
+        match next {
+            .Run { argv } => program.argv = argv.clone(),
+            .Is { held } => return io.news.push(.Pasted { proc, clip: clip(held) }),
+        }
+    }
+}
+
+/// What comes after a program that did not start, by the system's number and words.
+fn after_unstarted(mut a: cellkit.clipboard.Asking, code: i32, why: str) -> cellkit.clipboard.Next { if code == std.os.ENOENT { a.missing() } else { .Is { held: .Failed { why: why.clone() } } } }
+
+/// Says what a run of the reading came to, or has what comes next of it wait for this one's end. After one that was stopped nothing comes.
+fn Command.has_read(mut c: Command, mut news: Vec<FromIo>, move reading: Reading, move next: cellkit.clipboard.Next) {
+    match next {
+        .Is { held } => news.push(.Pasted { proc: c.s.proc, clip: clip(held) }),
+        .Run { argv } => {
+            if c.is_stopped { return news.push(.Pasted { proc: c.s.proc, clip: failed("") }) }
+            reading.program.argv = argv.clone()
+            c.after = .Some(move reading)
+        },
+    }
+}
+
+priv fn failed(why: str) -> Clip { .Nothing { why: "The clipboard could not be read: $why" } }
+
+/// What it holds, as main and the person have it.
+pub fn clip(held: cellkit.clipboard.Held) -> Clip {
+    match held {
+        .Image { bytes } => if image_of(bytes) is .Some((kind, data)) { .Image { kind: kind.clone(), data: data.clone() } } else { .Nothing { why: "The clipboard holds an image chord cannot send" } },
+        .None => .Nothing { why: "No image in the clipboard" },
+        .Failed { why } => failed(chord.json.trimmed(why)),
+        .Unavailable { why } => .Nothing { why: "The clipboard cannot be read here: $why" },
+    }
+}
+
+/// The type and the base64 of an image; none for bytes that are none.
+priv fn image_of(bytes: [u8]) -> Option<(str, str)> {
+    let .Some(kind) = chord.images.kind_of(bytes) else { return .None }
+    .Some((kind.clone(), std.enc.base64_str(bytes, .Standard)))
+}
+
+/// The image in a file. What is no file is not opened: a pipe would hold the thread for as long as nobody writes.
+pub fn image_at(path: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    if kind_at(path) != .Some(.File) { return .None }
+    let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
+    image_of(bytes)
+}

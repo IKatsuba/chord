@@ -1,0 +1,320 @@
+/// Forms, links and plans that the person is asked. Whatever else happens, a yes goes out only as the person's own word, and once.
+namespace chord.session
+
+fn Stage.elicit(mut t: Stage, id: u64, more: str, session: str = "s") -> str {
+    let its = if session.is_empty() { "" } else { "\"sessionId\":\"$session\"," }
+    t.say("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"elicitation/create\",\"params\":{$its$more}}")
+}
+
+const LINK: str = "\"mode\":\"url\",\"message\":\"Look\",\"url\":\"https://example.com\""
+const FORM: str = "\"mode\":\"form\",\"message\":\"Fill\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}}"
+/// With a call and a time to answer in.
+const QUESTIONS: str = "\"mode\":\"form\",\"message\":\"Ask\",\"toolCallId\":\"t1\",\"requestedSchema\":{},\"_meta\":{\"chord/questions\":{\"agent\":\"codex\",\"questions\":[{\"id\":\"q\",\"text\":\"Which?\",\"options\":[]}],\"expiresInMs\":60000}}"
+const CANCELLED_INPUT: str = "{\"action\":\"cancel\"}"
+
+fn Stage.plan(mut t: Stage, id: u64, is_grok: bool, call: str = "t1", session: str = "s") -> str {
+    if is_grok { return t.say("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"x.ai/exit_plan_mode\",\"params\":{\"sessionId\":\"$session\",\"toolCallId\":\"$call\",\"planContent\":\"# P\"}}") }
+    t.say("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"cursor/create_plan\",\"params\":{\"toolCallId\":\"$call\",\"name\":\"N\",\"overview\":\"O\",\"plan\":\"# P\",\"todos\":[]}}")
+}
+
+fn Stage.fills(mut t: Stage, wait: u64, reply: Reply) -> str { t.want(.AnswerInput { wait, reply: reply.clone() }) }
+fn Stage.judges(mut t: Stage, wait: u64, answer: chord.acp.PlanAnswer) -> str { t.want(.AnswerPlan { wait, answer: answer.clone() }) }
+fn Stage.takes_back(mut t: Stage, id: u64) -> str { t.say("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":$id}}") }
+fn Stage.has_call(mut t: Stage) { let _ = t.update_in("s", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t1\",\"title\":\"Run\"}") }
+
+fn named(name: str) -> chord.forms.Content { chord.forms.Content { fields: [("name", .Text { text: name.clone() })] } }
+
+/// In a turn, with a call told of.
+fn turning() -> Stage {
+    let t = ready()
+    let _ = t.send("go")
+    t.has_call()
+    t
+}
+
+test "an input has the person's answer, once, and its entry" {
+    let cases: Vec<(str, Reply, str, str)> = [
+        (LINK, .Accept { content: .None }, "{\"action\":\"accept\"}", "Look: accepted"),
+        (LINK, .Decline, "{\"action\":\"decline\"}", "Look: declined"),
+        (LINK, .Cancel, CANCELLED_INPUT, "Look: cancelled"),
+        (FORM, .Accept { content: .Some(named("a")) }, "{\"action\":\"accept\",\"content\":{\"name\":\"a\"}}", "Fill: accepted {\"name\":\"a\"}"),
+        (FORM, .Accept { content: .Some(chord.forms.Content {}) }, "{\"action\":\"accept\",\"content\":{}}", "Fill: accepted {}"),
+        (FORM, .Decline, "{\"action\":\"decline\"}", "Fill: declined"),
+    ]
+    for (asked, reply, sent, drawn) in cases {
+        let t = ready()
+        let _ = t.send("go")
+        assert t.elicit(9, asked) == "ASKED 1"
+        assert t.drawn() == "turn-1 > go | running turn-1"
+        assert t.fills(7, reply) == "" && t.judges(1, .Accepted) == "" && t.pick(1, "yes") == "" && t.escape(1) == ""
+        assert t.fills(1, reply) == "reply 9 $sent"
+        assert t.drawn() == "turn-1 > go | turn-1 input $drawn | running turn-1"
+        assert t.fills(1, .Accept { content: .None }) == "" && t.takes_back(9) == ""
+    }
+}
+
+test "what is neither a form nor a link, or comes before the session is there, is cancelled unseen" {
+    let t = ready()
+    for odd in ["\"mode\":\"other\",\"message\":\"m\"", "\"message\":\"m\""] { assert t.elicit(9, odd) == "reply 9 $CANCELLED_INPUT" }
+    assert t.elicit(9, "\"mode\":\"url\",\"message\":\"m\"") == "ASKED 1"
+    let is_form = if t.s.waits[0].of is .Input { input } { input.kind is .Form { questions: .None, .. } } else { false }
+    assert is_form
+    let early = staged()
+    let _ = early.want(.Open)
+    assert early.elicit(9, LINK) == "reply 9 $CANCELLED_INPUT"
+    assert early.s.waits.is_empty() && early.drawn() == "idle"
+}
+
+test "taken back, an input reads cancelled, or timed out once the agent's time was up" {
+    let cases: Vec<(str, u64, str)> = [(LINK, 90000, "Look: cancelled"), (QUESTIONS, 58999, "Ask: cancelled"), (QUESTIONS, 59000, "Ask: timed out"), (QUESTIONS, 70000, "Ask: timed out")]
+    for (asked, ms, drawn) in cases {
+        let t = ready()
+        let _ = t.send("go")
+        let _ = t.elicit(9, asked)
+        t.ms += ms
+        assert t.takes_back(9) == "reply 9 $CANCELLED_INPUT"
+        assert t.drawn() == "turn-1 > go | turn-1 input $drawn | running turn-1"
+        assert t.fills(1, .Accept { content: .None }) == ""
+    }
+}
+
+test "questions mark the call they came out of, a form does not" {
+    let t = turning()
+    let _ = t.elicit(9, QUESTIONS)
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 asked | running turn-1"
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t1\",\"status\":\"completed\"}")
+    let _ = t.fills(1, .Decline)
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 asked | turn-1 input Ask: declined | running turn-1"
+    let plain = turning()
+    let _ = plain.elicit(9, "\"toolCallId\":\"t1\",$FORM")
+    assert plain.drawn() == "turn-1 > go | turn-1 tool t1 | running turn-1"
+    // One told of only while its questions wait is marked as they are answered.
+    let late = ready()
+    let _ = late.send("go")
+    let _ = late.elicit(9, QUESTIONS)
+    late.has_call()
+    let _ = late.fills(1, .Cancel)
+    assert late.drawn() == "turn-1 > go | turn-1 tool t1 asked | turn-1 input Ask: cancelled | running turn-1"
+}
+
+test "an input that its turn leaves open waits on, and what is sent goes after its answer" {
+    let t = ready()
+    let _ = t.send("first")
+    let _ = t.elicit(9, FORM)
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+    assert t.s.waits[0].place is .Between { .. }
+    assert t.send("second") == "taken turn-2" && t.holds()
+    assert t.wait(60000) == ""
+    assert t.fills(1, .Decline) == "reply 9 {\"action\":\"decline\"}"
+    assert t.drawn() == "turn-1 > first | turn-1 input Fill: declined | idle"
+    assert t.wait(1000) == "session/prompt 3"
+}
+
+test "an input between turns holds the queue, and names the subagent that asks" {
+    let t = ready()
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"a\",\"title\":\"A\",\"status\":\"running\"}")
+    for (session, asker) in [("s", Option<str>.None), ("", .None), ("a", .Some("a"))] {
+        let _ = t.elicit(9, LINK, session)
+        let i = t.s.waits.len() - 1
+        let its: Option<str> = if t.s.waits[i].of is .Input { input } { input.asker.clone() } else { .Some("no input") }
+        assert its == asker
+    }
+    let _ = t.send("held")
+    assert t.holds()
+    let _ = t.fills(1, .Cancel)
+    let _ = t.fills(2, .Cancel)
+    assert t.wait(60000) == ""
+    let _ = t.fills(3, .Cancel)
+    assert t.wait(1000) == "session/prompt 2"
+    // In a turn it is as one of the session's own.
+    let _ = t.elicit(9, LINK, "a")
+    let is_named = if t.s.waits[0].of is .Input { input } { input.asker.is_some() } else { true }
+    assert !is_named
+}
+
+test "an interrupt cancels what is asked, after the word to stop, and never takes it" {
+    let t = turning()
+    let _ = t.elicit(9, LINK)
+    let _ = t.elicit(10, FORM, "stranger")
+    let _ = t.plan(11, false)
+    let _ = t.plan(12, true)
+    assert t.want(.Interrupt) == "session/cancel; reply 9 $CANCELLED_INPUT; reply 12 cancelled; reply 11 cancelled"
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan {\"type\":\"cancelled\"} | turn-1 input Look: cancelled | cancelling turn-1"
+    assert t.judges(3, .Accepted) == "" && t.fills(1, .Accept { content: .None }) == ""
+    // Of a session that nobody knows it waits on, as in the Dart app.
+    assert t.s.in_front() == .Some(0)
+}
+
+/// What comes while the turn is being cancelled: the ids 13 to 15, that no box shows.
+fn Stage.asks_late(mut t: Stage) {
+    assert t.want(.Interrupt) == "session/cancel"
+    for (id, asked) in [(13u64, LINK), (14, FORM), (15, QUESTIONS)] { assert t.elicit(id, asked) == "" }
+    // A plan is told at once.
+    assert t.plan(16, false) == "reply 16 cancelled" && t.plan(17, true) == "reply 17 cancelled"
+    assert !t.s.waits.any({ w => w.is_shown })
+}
+
+test "what is asked while a turn is cancelled is seen by nobody: a prompt waits for it past the turn's end, and to leave the session cancels it" {
+    let t = turning()
+    t.asks_late()
+    assert t.stops(2, "cancelled") == "over turn-1 cancelled"
+    // A fault of the Dart app copied (CHD-705).
+    assert t.send("more") == "taken turn-2" && t.s.queue.len() == 1 && !t.s.waits.any({ w => w.is_shown })
+    let said = t.want(.Leave)
+    assert replies(said) == ["reply 13 $CANCELLED_INPUT", "reply 14 $CANCELLED_INPUT", "reply 15 $CANCELLED_INPUT"]
+}
+
+test "what is asked while a turn is cancelled is cancelled by a second Esc, once" {
+    let t = turning()
+    t.asks_late()
+    assert replies(t.want(.Interrupt)) == ["reply 13 $CANCELLED_INPUT", "reply 14 $CANCELLED_INPUT", "reply 15 $CANCELLED_INPUT"]
+    assert replies(t.want(.Interrupt)) == []
+    assert t.stops(2, "cancelled") == "over turn-1 cancelled" && t.s.waits.is_empty()
+}
+
+/// The replies among what was done, by their numbers: whatever their order, as many as there are.
+fn replies(said: str) -> Vec<str> {
+    let out: Vec<str> = [each.clone() for each in said.split("; ") if each.starts_with("reply ")]
+    out.sort()
+    out
+}
+
+test "the end of the agent cancels what is asked, and nobody hears" {
+    let t = turning()
+    let _ = t.elicit(9, LINK)
+    let _ = t.plan(10, false)
+    assert !t.shut().contains("reply")
+    assert t.s.waits.is_empty()
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan {\"type\":\"withdrawn\"} | turn-1 input Look: cancelled | running turn-1"
+    assert t.fills(1, .Accept { content: .None }) == "" && t.judges(2, .Accepted) == ""
+}
+
+test "a session that is left or closed answers with a cancel, and its transcript says nothing of it" {
+    for is_left in [true, false] {
+        let t = turning()
+        let _ = t.elicit(9, LINK)
+        let _ = t.plan(10, true)
+        let said = t.want(if is_left { .Leave } else { .Close })
+        assert said.contains("reply 9 $CANCELLED_INPUT") && said.contains("reply 10 cancelled") && !said.contains("accept")
+        assert t.drawn().contains("tool t1 plan waits") && !t.drawn().contains("input")
+        assert t.fills(1, .Accept { content: .None }) == "" && t.judges(2, .Accepted) == ""
+        if is_left { assert t.elicit(11, LINK) == "reply 11 $CANCELLED_INPUT" && t.plan(12, false) == "reply 12 cancelled" }
+    }
+}
+
+test "a plan has the person's answer in its agent's words, once" {
+    let cases: Vec<(chord.acp.PlanAnswer, str, str)> = [
+        (.Accepted, "accepted", "approved"),
+        (.Kept { note: .None }, "rejected", "revise"),
+        (.Left, "cancelled", "abandoned"),
+        (.Cancelled, "cancelled", "cancelled"),
+    ]
+    for (answer, of_cursor, of_grok) in cases { for is_grok in [false, true] {
+        let t = turning()
+        assert t.plan(9, is_grok) == "ASKED 1"
+        assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan waits | running turn-1"
+        assert t.fills(1, .Accept { content: .None }) == "" && t.judges(7, .Accepted) == ""
+        assert t.judges(1, answer) == "reply 9 ${if is_grok { of_grok } else { of_cursor }}"
+        assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan ${answer.json()} | running turn-1"
+        assert t.judges(1, .Accepted) == "" && t.takes_back(9) == ""
+    } }
+    let noted = turning()
+    let _ = noted.plan(9, false)
+    let acts = noted.s.step(.Want { want: .AnswerPlan { wait: 1, answer: .Kept { note: .Some("shorter") } } }, noted.now())
+    let is_there = acts.any({ act => if act is .Write { line } { line.contains("{\"outcome\":\"rejected\",\"reason\":\"shorter\"}") } else { false } })
+    assert is_there
+}
+
+test "a plan that nobody could judge is not taken, and one is over with its turn" {
+    let idle = ready()
+    for is_grok in [false, true] { assert idle.plan(9, is_grok) == "reply 9 cancelled" }
+    let t = turning()
+    assert t.plan(9, true, "t1", "other") == "reply 9 cancelled"
+    assert t.plan(9, false, "t2") == "reply 9 cancelled"
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 | running turn-1"
+    let _ = t.plan(9, false)
+    assert t.takes_back(9) == "reply 9 cancelled"
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan {\"type\":\"withdrawn\"} | running turn-1"
+    let _ = t.plan(10, false)
+    assert t.stops(2, "end_turn") == "reply 10 cancelled; over turn-1 end_turn"
+    assert t.drawn() == "turn-1 > go | turn-1 tool t1 plan {\"type\":\"cancelled\"} | idle"
+    let _ = t.send("again")
+    t.has_call()
+    let _ = t.want(.Interrupt)
+    assert t.plan(11, false) == "reply 11 cancelled"
+}
+
+/// The number of the request in front, 0 for none.
+fn Stage.front(t: Stage) -> u64 { if t.s.in_front() is .Some(i) { t.s.waits[i].id } else { 0 } }
+
+test "a permission is in front, but a plan before one asked after it, then a plan, then an input" {
+    let t = turning()
+    assert t.front() == 0
+    let _ = t.elicit(11, LINK)
+    let _ = t.elicit(12, FORM)
+    assert t.front() == 1
+    let _ = t.asks("13")
+    let _ = t.plan(14, false)
+    let _ = t.plan(15, true)
+    let _ = t.asks("16")
+    assert t.front() == 3
+    let _ = t.pick(3, "no")
+    assert t.front() == 4
+    let _ = t.judges(4, .Cancelled)
+    assert t.front() == 5
+    let _ = t.judges(5, .Cancelled)
+    assert t.front() == 6
+    let _ = t.pick(6, "no")
+    assert t.front() == 1
+    let _ = t.fills(1, .Cancel)
+    assert t.front() == 2
+}
+
+test "each input is told as one, drawn or not, and a plan never" {
+    let t = turning()
+    let _ = t.s.take_moments()
+    let _ = t.elicit(9, LINK)
+    let _ = t.elicit(10, FORM)
+    let _ = t.plan(11, false)
+    let _ = t.judges(3, .Accepted)
+    let _ = t.fills(1, .Cancel)
+    let _ = t.takes_back(10)
+    let told: Vec<str> = []
+    for each in t.s.take_moments() {
+        if each is .Asked { wait, ask: .Input { message, is_link } } { told.push("asked $wait $message $is_link") }
+        if each is .Settled { wait } { told.push("settled $wait") }
+    }
+    assert std.text.join(told, ", ") == "asked 1 Look true, asked 2 Fill false, settled 1, settled 2"
+}
+
+test "an input leaves the turn as it runs, and a cancel before the prompt went leaves it open" {
+    let t = turning()
+    let _ = t.elicit(9, LINK)
+    assert !t.s.shows_wait()
+    let early = ready()
+    let _ = early.elicit(9, LINK)
+    let _ = early.fills(1, .Cancel)
+    let _ = early.send("see @a.ts")
+    let _ = early.elicit(10, LINK)
+    assert early.want(.Interrupt).contains("over turn-1 cancelled")
+    assert early.front() == 2 && early.s.waits[0].place is .Between { .. }
+}
+
+test "a plan tells of no moment, whatever ends it, and an input of two" {
+    for end in ["answer", "option", "take back", "interrupt", "end", "shut", "close"] {
+        let t = turning()
+        let _ = t.s.take_moments()
+        let _ = t.elicit(9, LINK)
+        let _ = t.plan(10, true)
+        if end == "answer" { let _ = t.judges(2, .Accepted) } else if end == "option" { let _ = t.escape(2) } else if end == "take back" { let _ = t.takes_back(10) } else if end == "interrupt" { let _ = t.want(.Interrupt) } else if end == "end" { let _ = t.stops(2, "end_turn") } else if end == "shut" { let _ = t.shut() } else { let _ = t.want(.Close) }
+        let told: Vec<str> = []
+        for each in t.s.take_moments() { match each {
+            .Asked { wait, .. } => told.push("asked $wait"),
+            .Settled { wait } => told.push("settled $wait"),
+            _ => {},
+        } }
+        // The link outlives an answer to the plan, its withdrawal and the turn. A session that closes tells of nothing.
+        let is_open = end is "answer" | "option" | "take back" | "end" | "close"
+        assert "$end ${std.text.join(told, " ")}" == "$end asked 1${if is_open { "" } else { " settled 1" }}"
+    }
+}

@@ -1,0 +1,276 @@
+besideaskhelp-0.80x24 none
+besideattend-0.80x24 none
+besidectrlb-0.80x24 none
+besideeditor-0.80x24 none
+besideeditor-x.80x24 none
+besidehelp-0.80x24 none
+besidemode-0.80x24 none
+besideopen-0.80x24 none
+besideopen-up.80x24 none
+besidepalette-0.80x24 none
+besidepalette-esc.80x24 4 21
+besidepaste-0.80x24 none
+besidesearch-0.80x24 none
+besidesearch-esc.80x24 none
+besidetyped-0.80x24 none
+besidevim-0.80x24 none
+dimask-0.120x40 none
+dimask-0.60x16 none
+dimask-0.80x24 none
+dimask-before.120x40 none
+dimask-before.60x16 none
+dimask-before.80x24 none
+dimask-down.120x40 none
+dimask-down.60x16 none
+dimask-down.80x24 none
+dimask-esc.120x40 none
+dimask-esc.60x16 none
+dimask-esc.80x24 none
+dimclaude-0.120x40 none
+dimclaude-0.60x16 none
+dimclaude-0.80x24 none
+dimclaude-before.120x40 none
+dimclaude-before.60x16 none
+dimclaude-before.80x24 none
+dimclaude-down.120x40 none
+dimclaude-down.60x16 none
+dimclaude-down.80x24 none
+dimclaude-esc.120x40 none
+dimclaude-esc.60x16 none
+dimclaude-esc.80x24 none
+dimcursor-0.120x40 none
+dimcursor-0.60x16 none
+dimcursor-0.80x24 none
+dimcursor-before.120x40 none
+dimcursor-before.60x16 none
+dimcursor-before.80x24 none
+dimcursor-down.120x40 none
+dimcursor-down.60x16 none
+dimcursor-down.80x24 none
+dimcursor-esc.120x40 none
+dimcursor-esc.60x16 none
+dimcursor-esc.80x24 none
+dimform-0.120x40 none
+dimform-0.60x16 none
+dimform-0.80x24 none
+dimform-before.120x40 none
+dimform-before.60x16 none
+dimform-before.80x24 none
+dimform-down.120x40 none
+dimform-down.60x16 none
+dimform-down.80x24 none
+dimform-esc.120x40 none
+dimform-esc.60x16 none
+dimform-esc.80x24 none
+dimlink-0.120x40 none
+dimlink-0.60x16 none
+dimlink-0.80x24 none
+dimlink-before.120x40 none
+dimlink-before.60x16 none
+dimlink-before.80x24 none
+dimlink-down.120x40 none
+dimlink-down.60x16 none
+dimlink-down.80x24 none
+dimlink-esc.120x40 none
+dimlink-esc.60x16 none
+dimlink-esc.80x24 none
+lifeclaudekeys-attend.80x24 none
+lifeclaudekeys-editor.80x24 none
+lifeclaudekeys-help.80x24 none
+lifeclaudekeys-open.80x24 none
+lifeclaudekeys-pageup.80x24 none
+lifeclaudekeys-palette.80x24 none
+lifeclaudekeys-search.80x24 none
+lifecursorkeys-attend.80x24 none
+lifecursorkeys-editor.80x24 none
+lifecursorkeys-help.80x24 none
+lifecursorkeys-open.80x24 none
+lifecursorkeys-pageup.80x24 none
+lifecursorkeys-palette.80x24 none
+lifecursorkeys-search.80x24 none
+lifeformkeys-attend.80x24 none
+lifeformkeys-editor.80x24 none
+lifeformkeys-help.80x24 none
+lifeformkeys-open.80x24 none
+lifeformkeys-pageup.80x24 none
+lifeformkeys-palette.80x24 none
+lifeformkeys-search.80x24 none
+lifegrokkeys-attend.80x24 none
+lifegrokkeys-editor.80x24 none
+lifegrokkeys-help.80x24 none
+lifegrokkeys-open.80x24 none
+lifegrokkeys-pageup.80x24 none
+lifegrokkeys-palette.80x24 none
+lifegrokkeys-search.80x24 none
+lifelinkkeys-attend.80x24 none
+lifelinkkeys-editor.80x24 none
+lifelinkkeys-help.80x24 none
+lifelinkkeys-open.80x24 none
+lifelinkkeys-pageup.80x24 none
+lifelinkkeys-palette.80x24 none
+lifelinkkeys-search.80x24 none
+nearbashclaude-0.80x24 none
+nearbashclaude-esc.80x24 6 21
+nearbashcursor-0.80x24 none
+nearbashcursor-esc.80x24 6 21
+nearbashform-0.80x24 none
+nearbashform-esc.80x24 6 21
+nearbashlink-0.80x24 none
+nearbashlink-esc.80x24 6 21
+nearcodeclaude-0.80x24 none
+nearcodeclaude-before.80x24 4 21
+nearcodeclaude-esc.80x24 none
+nearcodecursor-0.80x24 none
+nearcodecursor-before.80x24 4 21
+nearcodecursor-esc.80x24 none
+nearcodeform-0.80x24 none
+nearcodeform-before.80x24 4 21
+nearcodeform-esc.80x24 none
+nearcodelink-0.80x24 none
+nearcodelink-before.80x24 4 21
+nearcodelink-esc.80x24 none
+nearcodepickclaude-0.80x24 none
+nearcodepickclaude-esc.80x24 none
+nearcodepickcursor-0.80x24 none
+nearcodepickcursor-esc.80x24 none
+nearcodepickform-0.80x24 none
+nearcodepickform-esc.80x24 none
+nearcodepicklink-0.80x24 none
+nearcodepicklink-esc.80x24 none
+neardraftclaude-0.80x24 none
+neardraftclaude-esc.80x24 17 21
+neardraftclaude-typed.80x24 18 21
+neardraftcursor-0.80x24 none
+neardraftcursor-esc.80x24 17 21
+neardraftcursor-typed.80x24 18 21
+neardraftform-0.80x24 none
+neardraftform-esc.80x24 17 21
+neardraftform-typed.80x24 18 21
+neardraftlink-0.80x24 none
+neardraftlink-esc.80x24 17 21
+neardraftlink-typed.80x24 18 21
+nearfullclaude-0.120x40 none
+nearfullclaude-0.40x12 none
+nearfullclaude-0.60x16 none
+nearfullclaude-0.80x24 none
+nearfullcursor-0.120x40 none
+nearfullcursor-0.40x12 none
+nearfullcursor-0.60x16 none
+nearfullcursor-0.80x24 none
+nearfullform-0.120x40 none
+nearfullform-0.40x12 none
+nearfullform-0.60x16 none
+nearfullform-0.80x24 none
+nearfulllink-0.120x40 none
+nearfulllink-0.40x12 none
+nearfulllink-0.60x16 none
+nearfulllink-0.80x24 none
+nearhelpclaude-0.80x24 none
+nearhelpcursor-0.80x24 none
+nearhelpform-0.80x24 none
+nearhelplink-0.80x24 none
+nearmentionclaude-0.80x24 none
+nearmentionclaude-esc.80x24 9 21
+nearmentioncursor-0.80x24 none
+nearmentioncursor-esc.80x24 9 21
+nearmentionform-0.80x24 none
+nearmentionform-esc.80x24 9 21
+nearmentionlink-0.80x24 none
+nearmentionlink-esc.80x24 9 21
+nearmodelclaude-0.80x24 none
+nearmodelclaude-before.80x24 none
+nearmodelclaude-esc.80x24 none
+nearmodelclaude-esc2.80x24 4 21
+nearmodelcursor-before.80x24 none
+nearmodelform-0.80x24 none
+nearmodelform-before.80x24 none
+nearmodelform-esc.80x24 none
+nearmodelform-esc2.80x24 4 21
+nearmodellink-0.80x24 none
+nearmodellink-before.80x24 none
+nearmodellink-esc.80x24 none
+nearmodellink-esc2.80x24 4 21
+nearpaletteclaude-0.80x24 none
+nearpaletteclaude-before.80x24 8 3
+nearpaletteclaude-esc.80x24 4 21
+nearpalettecursor-0.80x24 none
+nearpalettecursor-before.80x24 8 3
+nearpalettecursor-esc.80x24 4 21
+nearpaletteform-0.80x24 none
+nearpaletteform-before.80x24 8 3
+nearpaletteform-esc.80x24 4 21
+nearpalettelink-0.80x24 none
+nearpalettelink-before.80x24 8 3
+nearpalettelink-esc.80x24 4 21
+nearscrollclaude-end.80x24 none
+nearscrollclaude-line.80x24 none
+nearscrollclaude-up.80x24 none
+nearscrollclaude-wheel.80x24 none
+nearscrollcursor-end.80x24 none
+nearscrollcursor-line.80x24 none
+nearscrollcursor-up.80x24 none
+nearscrollcursor-wheel.80x24 none
+nearscrollform-end.80x24 none
+nearscrollform-line.80x24 none
+nearscrollform-up.80x24 none
+nearscrollform-wheel.80x24 none
+nearslashclaude-0.80x24 none
+nearslashclaude-esc.80x24 7 21
+nearslashcursor-esc.80x24 7 21
+nearslashform-0.80x24 none
+nearslashform-esc.80x24 7 21
+nearslashlink-0.80x24 none
+nearslashlink-esc.80x24 7 21
+neartallclaude-0.60x16 none
+neartallclaude-0.80x24 none
+neartallcursor-0.60x16 none
+neartallcursor-0.80x24 none
+neartallform-0.60x16 none
+neartallform-0.80x24 none
+neartalllink-0.60x16 none
+neartalllink-0.80x24 none
+nearthemeclaude-before.80x24 none
+nearthemeclaude-esc2.80x24 4 21
+nearthemecursor-0.80x24 none
+nearthemecursor-before.80x24 none
+nearthemecursor-esc.80x24 none
+nearthemecursor-esc2.80x24 4 21
+nearthemeform-before.80x24 none
+nearthemelink-before.80x24 none
+nearthemelink-esc2.80x24 4 21
+nearvimclaude-0.80x24 none
+nearvimclaude-esc.80x24 4 21
+nearvimclaude-typed.80x24 4 21
+nearvimcursor-0.80x24 none
+nearvimcursor-esc.80x24 4 21
+nearvimcursor-typed.80x24 4 21
+nearvimform-0.80x24 none
+nearvimform-esc.80x24 4 21
+nearvimform-typed.80x24 4 21
+nearvimlink-0.80x24 none
+nearvimlink-esc.80x24 4 21
+nearvimlink-typed.80x24 4 21
+queueform-0.80x24 none
+queueform-1.80x24 4 21
+underhelpask-0.80x24 none
+underhelpask-x.80x24 none
+underhelpcursor-0.80x24 none
+underhelpcursor-x.80x24 none
+underhelpform-0.80x24 none
+underhelpform-enter.80x24 none
+underhelpform-x.80x24 none
+underhelplink-0.80x24 none
+underhelplink-x.80x24 none
+undermodelask-0.80x24 none
+undermodelask-x.80x24 none
+undermodelform-0.80x24 none
+undermodelform-enter.80x24 none
+undermodelform-x.80x24 none
+undermodellink-0.80x24 none
+undermodellink-x.80x24 none
+undersearchask-0.80x24 none
+undersearchask-x.80x24 none
+underthemeask-0.80x24 none
+underthemeask-x.80x24 none
+underthemecursor-0.80x24 none
+underthemecursor-x.80x24 none

@@ -1,0 +1,46 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ › wait:900 put:cursorbare text:words say
+
+ ⏺ Plan
+   ⎿  Kept planning
+      Route updates by session
+
+      1. Read src/acp/connection.ts.
+      2. Move the routing into src/session/session.ts.
+      3. Run the tests.
+
+ ⏺ Some words.
+
+ ⏺ Done.
+
+ › text:words next
+
+ ⏺ Some words.
+
+ ⏺ Done.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 - - dim
+2:1-2 #4eba65
+2:3-7 - - bold
+3:3-19 - - dim
+4:6-11 - - bold+underline
+4:11-12 - - underline
+4:12-19 - - bold+underline
+4:19-20 - - underline
+4:20-22 - - bold+underline
+4:22-23 - - underline
+4:23-30 - - bold+underline
+6:6-8 - - dim
+7:6-8 - - dim
+8:6-8 - - dim
+14:1-2 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

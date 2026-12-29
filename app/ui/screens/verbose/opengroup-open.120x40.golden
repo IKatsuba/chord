@@ -1,0 +1,117 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   │       ┌─ sh ─[copy]─[run]─┐
+   │       │ ls -l             │
+   │       └───────────────────┘
+   ├─ Agent(Look at the tests, all of them, and say which of them are slow and why that is so) · 3 tool uses · 0s
+   │
+   │     ∴ Thinking…
+   │       What is there to see?
+   │
+   │     ⏺ Read(lib/a.dart)
+   │       ⎿  row 1
+   │          row 2
+   │          row 3
+   │          row 4
+   │          row 5
+   │
+   │     ⏺ Plan
+   │       ⎿  ☒ One
+   │          ☐ Two
+   │
+   │     ⏺ Bash(dart test)
+   │       ⎿  Error: no such file
+   │
+   │     ⏺ Agent(Inside)
+   │       ⎿  Done (1 tool use · 0s)
+   │
+   │     ⏺ It is well.
+   │
+   │       ┌─ sh ─[copy]─[run]─┐
+   │       │ ls -l             │
+   │       └───────────────────┘
+   │  ⎿  Done
+   └─ Agent(Not begun) · 0 tool uses
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+    background  main's 2 agents running
+--- styles
+0:3-18 p244
+0:24-25 p244
+0:30-32 p244
+1:3-12 p244
+1:31-32 p244
+2:3-32 p244
+3:3-5 - - dim
+3:6-11 - - bold
+3:95-113 - - dim
+4:3-4 p244
+5:3-4 p244
+5:9-10 - - dim
+5:11-20 - - dim+italic
+6:3-4 p244
+6:11-32 - - dim+italic
+7:3-4 p244
+8:3-4 p244
+8:9-10 #4eba65
+8:11-15 - - bold
+9:3-4 p244
+9:11-19 - - dim
+10:3-4 p244
+10:14-19 - - dim
+11:3-4 p244
+11:14-19 - - dim
+12:3-4 p244
+12:14-19 - - dim
+13:3-4 p244
+13:14-19 - - dim
+14:3-4 p244
+15:3-4 p244
+15:9-15 - - dim
+16:3-4 p244
+16:11-15 - - dim
+16:16-19 - - dim+strike
+17:3-4 p244
+17:14-19 - - dim
+18:3-4 p244
+19:3-4 p244
+19:9-10 #ff6b80
+19:11-15 - - bold
+20:3-4 p244
+20:11-12 - - dim
+20:14-33 #ff6b80
+21:3-4 p244
+22:3-4 p244
+22:9-10 #4eba65
+22:11-16 - - bold
+23:3-4 p244
+23:11-36 - - dim
+24:3-4 p244
+25:3-4 p244
+25:17-21 - - bold
+26:3-4 p244
+27:3-18 p244
+27:24-25 p244
+27:30-32 p244
+28:3-12 p244
+28:31-32 p244
+29:3-32 p244
+30:3-4 p244
+30:6-13 - - dim
+31:3-5 - - dim
+31:6-11 - - bold
+31:23-36 - - dim
+33:1-2 #d2ffe4
+33:2-4 #0a7470
+33:5-13 #47e7a5
+33:14-37 - - dim
+35:0-120 p244
+36:0-1 p244
+36:119-120 p244
+37:0-120 p244
+38:2-118 - - dim
+39:4-39 - - dim

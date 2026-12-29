@@ -1,0 +1,34 @@
+namespace chord.app
+
+test "a pending sign-in left after 999 ms keeps the cost once across repeated close and late replies" {
+    let init = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"status":{}}}}}"#
+    let opened = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#
+    let cost = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":10,"size":100,"cost":{"amount":0.25,"currency":"USD"}}}}"#
+    let refusal = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"Sign in"}}"#
+    let late = r#"{"jsonrpc":"2.0","id":1,"result":{"state":"authenticated","accounts":[{"label":"private-689"}]}}"#
+    for replace in [true, false] {
+        let a = App.new(chord.host.Environment {})
+        let _ = a.open(spec("fake"), AT)
+        a.heard(.Lines { proc: 1, lines: [init.clone(), opened.clone()] }, AT)
+        let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "one" } }, AT)
+        a.heard(.Lines { proc: 1, lines: [cost.clone(), refusal.clone()] }, AT)
+        a.due(at(1_999))
+        if replace {
+            a.replace(.None, at(1_999))
+            let sessions = a.spent()
+            assert sessions.len() == 2 && sessions[0].figure.is_none()
+            if sessions[1].figure is .Some(before) { assert before.cost == .Some(.Real { x: 0.25 }) } else { assert false }
+        } else { a.close(at(1_999)) }
+        a.close(at(2_000))
+        a.heard(.Lines { proc: 1, lines: [late.clone(), cost.clone()] }, at(2_001))
+        a.close(at(2_002))
+        a.due(at(4_000))
+        let old = ""
+        for each in a.records {
+            if each is .Append { session, text } { assert session == 1; old.push(text) }
+        }
+        assert !old.contains("private-689") && !old.contains("\"type\":\"result\"")
+        let marks = old.lines().filter { line => line.starts_with("{\"type\":\"usage\"") }
+        assert marks.len() == 1 && marks[0].contains("\"amount\":0.25")
+    }
+}

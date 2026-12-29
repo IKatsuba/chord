@@ -1,0 +1,88 @@
+# what chord draws; the first mark of the working line is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › calls
+
+ ⏺ Read(src/main.tsx)
+   ⎿  import { Command } from '@cliffy/command';
+      import { render } from 'ink';
+      import { App } from './ui/App.tsx';
+      … +4 lines (ctrl+o to expand)
+
+ ⏺ Bash(deno test --allow-read --allow-write --allow-env --allow-run --allow-sys lint/ tests/ --filter "tool calls draw
+   their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+ › markdown
+
+ ⏺ Reading the session layer
+
+   The session layer wraps the SDK so the interface never touches a process. Start with src/session/session.ts, then
+   see the ACP spec (https://agentclientprotocol.com) for the wire format.
+
+   What it does
+
+   - opens one persistent session per chord session
+   - starts turns with startTurn and cancels them
+     1. a cancel stops the turn at once
+     2. the agent is told with session/cancel
+   - closes the agent and waits until its exit is seen
+
+ ── ↓ 49 lines below · end to jump to the bottom ──────────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                            Fake Large with a 1M context window · medium effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+4:1-2 #4eba65
+4:3-7 - - bold
+5:3-48 - - dim
+6:6-35 - - dim
+7:6-41 - - dim
+8:6-35 - - dim
+10:1-2 #4eba65
+10:3-7 - - bold
+12:3-37 - - dim
+14:1-2 #ff6b80
+14:3-7 - - bold
+15:3-4 - - dim
+15:6-33 #ff6b80
+19:1-2 - - dim
+21:3-10 - - bold+underline
+21:10-11 - - underline
+21:11-14 - - bold+underline
+21:14-15 - - underline
+21:15-22 - - bold+underline
+21:22-23 - - underline
+21:23-28 - - bold+underline
+23:7-20 - - bold
+23:27-34 - - italic
+23:88-110 #b1b9f9
+24:11-14 #8cc8ff - underline
+24:14-15 - - underline
+24:15-19 #8cc8ff - underline
+24:20-53 - - dim
+26:3-15 - - bold
+28:3-4 - - dim
+29:3-4 - - dim
+29:23-32 #b1b9f9
+30:5-7 - - dim
+31:5-7 - - dim
+31:31-45 #b1b9f9
+32:3-4 - - dim
+34:1-119 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

@@ -1,0 +1,48 @@
+/// The keeper's page once the window has crashed, over the end of what that had running.
+namespace chord
+
+/// What the page keeps between the loop's turns.
+struct Fallen {
+    page: chord.ui.CrashPage
+    sweep: chord.host.Sweep
+    signal: i32 = 0
+}
+
+/// How often a signal to the keeper, and what is left to end, are looked after.
+const FALLEN_MS: u64 = 20
+
+/// Shows what the window wrote as it crashed until a key, a signal, which it gives, or the loss of the terminal; 0 for the other two.
+/// `status` is what the terminal was last told of where chord stands.
+fn crashed(text: str, status: str, mut sweep: chord.host.Sweep, signals: i32, theme: str) -> i32 needs { chord.host.Kernel, chord.host.Strike, chord.host.Ending, std.sys.Env, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    let wake = terminal.WakeChannel.open()
+    let nobody: std.sync.Channel<u8> = std.sync.Channel.new(1)
+    let is_plain = has_no_color()
+    let first = cellkit.Cues {}
+    if !status.is_empty() { first.restate(status) }
+    let at = Fallen { page: chord.ui.CrashPage.new(text, is_plain, std.sys.Env.var("COLORFGBG") ?? "", now().ms, theme), sweep: std.mem.replace(mut sweep, chord.host.Sweep { window: 0, died_at: 0, groups: [] }) }
+    let _ = cellkit.run(mut at, tui.RunConfig { mouse: false }, caps_of(is_plain), wake, nobody,
+        { at, cols, rows, _ => at.page.fit(cols, rows) },
+        { _, v, _ => v.canvas("crash", width: .Fill, height: .Fill) },
+        { at, d, l, g => tui.paint_each_canvas(d, l, mut g) { _, _, g => at.page.paint(mut g) } },
+        { _, move _, _ => {} },
+        { at, ev, _, cues => {
+            let is_changed = at.page.event(ev, cues.now.ms)
+            if at.page.is_over() { cues.quit = true }
+            is_changed
+        } },
+        { _, _, _ => false },
+        { _ => {} },
+        { at, now => .Some(std.num.min(at.page.wake(now.ms) ?? FALLEN_MS, FALLEN_MS)) },
+        { at, now, cues => {
+            if at.page.due(now.ms) { cues.redraw = true }
+            let _ = at.sweep.turn(std.perf.now_ns())
+            at.signal = chord.host.ending_signal(signals)
+            if at.signal != 0 { cues.quit = true }
+        } },
+        { _ => {} },
+        { _, _ => {} }, move first)
+    sweep = at.sweep
+    terminal.WakeChannel.close(move wake)
+    std.sync.Channel.release(move nobody)
+    at.signal
+}

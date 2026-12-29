@@ -1,0 +1,26 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ ⏺ Planned. Step 2 done. Step 3 done.
+
+ ⏺ Plan
+   ⎿  ☒ Read the code
+      ☒ Write the change
+      ☒ Run the tests
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+--- styles
+3:1-7 - - dim
+4:3-7 - - dim
+4:8-21 - - dim+strike
+5:6-7 - - dim
+5:8-24 - - dim+strike
+6:6-7 - - dim
+6:8-21 - - dim+strike
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

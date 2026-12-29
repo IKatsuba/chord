@@ -1,0 +1,704 @@
+/// Styled text, and the rows it takes at a width.
+namespace cellkit
+
+/// Text with its styles, before it has a width. It keeps what it was given; `Rows.text` leaves out the
+/// escape sequences and control characters, as one may be split between two pushes.
+pub struct Styled {
+    pub text: str = ""
+    pub spans: Vec<Span> = []
+    /// The addresses the spans link to; `Span.link` counts from 1.
+    pub links: Vec<str> = []
+}
+
+/// The style of the text up to byte `end`, from where the span before it ends.
+@derive(Copy, Eq)
+pub struct Span { pub end: u64, pub style: tui.Style, pub link: u32 = 0 }
+
+pub fn Styled.of(text: str, style: tui.Style = tui.Style {}, link: str = "") -> Styled {
+    let s = Styled {}
+    s.push(text, style, link)
+    s
+}
+
+pub fn Styled.push(mut s: Styled, text: str, style: tui.Style = tui.Style {}, link: str = "") {
+    if text.is_empty() { return }
+    if !link.is_empty() && (s.links.is_empty() || s.links[s.links.len() - 1] != link) { s.links.push(link.clone()) }
+    s.text.push(text)
+    s.end_span(style, if link.is_empty() { 0 } else { off(s.links.len()) })
+}
+
+/// Gives the text since the last span `style`.
+priv fn Styled.end_span(mut s: Styled, style: tui.Style, link: u32) {
+    let n = s.spans.len()
+    if n > 0 && s.spans[n - 1].style == style && s.spans[n - 1].link == link { s.spans[n - 1].end = s.text.len() } else { s.spans.push(Span { end: s.text.len(), style, link }) }
+}
+
+priv fn unescaped(text: str) -> str { Styled.of(text).plain().text }
+
+/// The same without escape sequences, one that runs over several spans too.
+priv fn Styled.plain(s: Styled) -> Styled {
+    let out = Styled { links: s.links.clone() }
+    let gone = cells.escapes(s.text)
+    let next: u64 = 0
+    let from: u64 = 0
+    for sp in s.spans {
+        while from < sp.end {
+            while next < gone.len() && gone[next].1 <= from { next += 1 }
+            let (at, past) = if next < gone.len() { gone[next] } else { (s.text.len(), s.text.len()) }
+            if at <= from {
+                from = std.num.min(past, sp.end)
+                continue
+            }
+            let to = std.num.min(at, sp.end)
+            out.text.push(s.text[from..to])
+            out.end_span(sp.style, sp.link)
+            from = to
+        }
+    }
+    out
+}
+
+/// Its first line as it shows: a line feed within an escape sequence ends none.
+pub fn Styled.first_line(s: Styled) -> Styled {
+    let out = if has_escape(s.text) { s.plain() } else { s.clone() }
+    let at = out.text.find("\n") catch { std.NotFound {} => return out }
+    if at > 0 && out.text.byte(at - 1) == '\r' { at -= 1 }
+    out.text = out.text[0..at].clone()
+    let n: u64 = 0
+    while n < out.spans.len() && (n == 0 || out.spans[n - 1].end < at) { n += 1 }
+    if at == 0 { n = 0 }
+    out.spans.truncate(n)
+    if n > 0 { out.spans[n - 1].end = at }
+    out
+}
+
+/// A stretch of a row in one style. It stands for `Rows.copy[from..to]`, and shows it; or, when
+/// `at < end`, it shows `Rows.decor[at..end]`. What only decorates has `from == to`. One with nothing in
+/// either is a control character left out of the text, which can still show: see `Rows.paint`.
+@derive(Copy, Eq)
+pub struct Run { pub from: u32, pub to: u32, pub at: u32 = 0, pub end: u32 = 0, pub style: tui.Style, pub link: u32 = 0 }
+
+/// A row: its runs start at `first` and end where the next row's start. Its text starts at `from` in
+/// `Rows.copy`, also where it has none. `fill` tints it from cell `fill_from` to its right edge.
+/// Its text stops `inset` cells before that edge, whatever stands before the text. In a frame a row without text is
+/// pointed at on the cells from `lane` up to, not with, `lane_end`, and not outside them.
+@derive(Copy, Eq)
+pub struct Row { pub first: u32, pub from: u32, pub fill: tui.Color = tui.Color {}, pub fill_from: u32 = 0, pub inset: u32 = 0, pub lane: u32 = 0, pub lane_end: u32 = 0 }
+
+/// What one `Rows.text` laid out: `copy[from..to]`, on rows from `row` up to, not with, `end`. The control
+/// characters left out of it are `Rows.gone` from `gone` up to `gone_end`. `is_gap`: it is on an empty row, copied though
+/// nothing of it shows. `is_code`: every blank that wrapping dropped is copied too, as in a diff. In Markdown all of that
+/// text is on the rows from `top` up to, not with, `foot`.
+@derive(Copy, Eq)
+pub struct Part { pub from: u32 = 0, pub to: u32 = 0, pub row: u32 = 0, pub end: u32 = 0, pub gone: u32 = 0, pub gone_end: u32 = 0, pub is_gap: bool = false, pub is_code: bool = false, pub top: u32 = 0, pub foot: u32 = 0 }
+
+/// A control character left out of the text before byte `at` of `Rows.copy`. The ends of a selection are counted
+/// with it. `has_place`: it is on a row, though it takes no cell.
+@derive(Copy, Eq)
+pub struct Gone { pub at: u32, pub has_place: bool }
+
+/// Cells of rows: `y` is the first row.
+@derive(Copy, Eq)
+pub struct Spot { pub x: u64 = 0, pub y: u64 = 0, pub width: u64 = 0, pub height: u64 = 0 }
+
+/// A block of code in Markdown. `text` is its source; `is_complete` says that its end was there. `place` is its frame, or
+/// all of the outermost quote that it stands in. Where the frame has a `[copy]`, that starts at cell `copy` of its first row, and a `[run]` at cell `run`.
+pub struct Code { pub text: str, pub label: str = "", pub is_complete: bool = true, pub frame: Spot = Spot {}, pub place: Spot = Spot {}, pub copy: Option<u64> = .None, pub run: Option<u64> = .None }
+
+/// The mark of something that goes on: the run that is to be lit and dim in turn, and what it is the mark of. See `Rows.beat`.
+pub struct Beat { pub run: u32, pub of: str }
+
+/// A row that is looked for by what stands on it. See `Rows.name`.
+pub struct Named { pub row: u32, pub of: str }
+
+/// Text laid out. `copy` is the text itself, without what decorates it.
+pub struct Rows {
+    pub copy: str = ""
+    pub decor: str = ""
+    pub runs: Vec<Run> = []
+    pub rows: Vec<Row> = []
+    pub links: Vec<str> = []
+    pub parts: Vec<Part> = []
+    pub gone: Vec<Gone> = []
+    pub codes: Vec<Code> = []
+    pub beats: Vec<Beat> = []
+    pub names: Vec<Named> = []
+}
+
+/// `n` as rows keep offsets. One `Rows` holds under 4 GB; past it this traps, where `to_u32` would
+/// wrap round and other text be drawn.
+priv fn off(n: u64) -> u32 requires n <= 0xFFFF_FFFF { n.to_u32() }
+
+pub fn Rows.len(r: Rows) -> u64 { r.rows.len() }
+
+/// How much a `Rows` held, to cut it back to.
+@derive(Copy, Eq)
+pub struct Mark { copy: u64 = 0, decor: u64 = 0, runs: u64 = 0, rows: u64 = 0, links: u64 = 0, parts: u64 = 0, gone: u64 = 0, codes: u64 = 0 }
+
+pub fn Rows.mark(r: Rows) -> Mark { Mark { copy: r.copy.len(), decor: r.decor.len(), runs: r.runs.len(), rows: r.rows.len(), links: r.links.len(), parts: r.parts.len(), gone: r.gone.len(), codes: r.codes.len() } }
+
+pub fn Rows.cut(mut r: Rows, m: Mark) {
+    if r.copy.len() > m.copy { r.copy = r.copy[0..m.copy].clone() }
+    if r.decor.len() > m.decor { r.decor = r.decor[0..m.decor].clone() }
+    r.runs.truncate(m.runs)
+    r.rows.truncate(m.rows)
+    r.links.truncate(m.links)
+    r.parts.truncate(m.parts)
+    r.gone.truncate(m.gone)
+    r.codes.truncate(m.codes)
+    r.drop_marks()
+}
+
+/// Without the beats and the names of what has gone.
+priv fn Rows.drop_marks(mut r: Rows) {
+    while !r.beats.is_empty() && r.beats[r.beats.len() - 1].run.to_u64() >= r.runs.len() { let _ = r.beats.try_pop() }
+    while !r.names.is_empty() && r.names[r.names.len() - 1].row.to_u64() >= r.rows.len() { let _ = r.names.try_pop() }
+}
+
+/// The row that comes next is found by `of` from now on, also within other rows that it is nested in.
+pub fn Rows.name(mut r: Rows, of: str) { r.names.push(Named { row: off(r.rows.len()), of: of.clone() }) }
+
+pub fn Rows.row_of(r: Rows, of: str) -> Option<u64> {
+    for each in r.names { if each.of == of && each.row.to_u64() < r.rows.len() { return .Some(each.row.to_u64()) } }
+    .None
+}
+
+/// Lets the first run since `from` beat, as the mark of `of`: `List.beats` tells which of them are in sight, and `List.paint` takes those that
+/// are dim just then.
+pub fn Rows.beat(mut r: Rows, from: Mark, of: str) { if from.runs < r.runs.len() { r.beats.push(Beat { run: off(from.runs), of: of.clone() }) } }
+
+/// What it has so far cannot be selected.
+pub fn Rows.bar(mut r: Rows) { r.parts.clear() }
+
+/// Leaves the first `n` rows, and says how many went. `copy` keeps their text.
+pub fn Rows.keep(mut r: Rows, n: u64) -> u64 {
+    if r.rows.len() <= n { return 0 }
+    let gone = r.rows.len() - n
+    r.runs.truncate(r.rows[n].first.to_u64())
+    r.rows.truncate(n)
+    r.drop_marks()
+    let shown = off(n)
+    while !r.parts.is_empty() && r.parts[r.parts.len() - 1].row >= shown { let _ = r.parts.try_pop() }
+    for p in mut r.parts { if p.end > shown { p.end = shown } }
+    while !r.codes.is_empty() && r.codes[r.codes.len() - 1].place.y >= n { let _ = r.codes.try_pop() }
+    gone
+}
+
+/// Without its first `n` rows. No selection takes any of its text then.
+pub fn Rows.skip(mut r: Rows, n: u64) {
+    r.bar()
+    r.codes.clear()
+    r.names.clear()
+    let i: u64 = 0
+    r.rows.retain { _ =>
+        i += 1
+        i > n
+    }
+}
+
+/// Whether nothing but blanks is drawn on row `y`.
+pub fn Rows.is_blank(r: Rows, y: u64) -> bool {
+    for i in r.rows[y].first.to_u64()..end_run(r, y) {
+        let run = r.runs[i]
+        let text = if run.at < run.end { r.decor[run.at.to_u64()..run.end.to_u64()] } else { r.copy[run.from.to_u64()..run.to.to_u64()] }
+        if !text.trim().is_empty() { return false }
+    }
+    true
+}
+
+/// Row `y` alone. No selection takes any of its text then.
+pub fn Rows.only(r: Rows, y: u64) -> Rows {
+    let out = r.clone()
+    out.skip(y)
+    let _ = out.keep(1)
+    out
+}
+
+/// As `keep`, and the last row of those left ends with `…` where some went: what has no room beside it in `width` cells gives way, and the
+/// blanks before it. For rows with nothing before their text.
+pub fn Rows.keep_dots(mut r: Rows, n: u64, width: u64) {
+    if r.keep(n) == 0 || n == 0 || width == 0 { return }
+    let first = r.rows[n - 1].first.to_u64()
+    let style = if first < r.runs.len() { r.runs[first].style } else { tui.Style {} }
+    let taken: u64 = 0
+    for i in first..r.runs.len() { taken += cellkit.width.cells(run_text(r, r.runs[i])) }
+    while r.runs.len() > first {
+        let run = r.runs[r.runs.len() - 1]
+        let text = run_text(r, run)
+        if text.is_empty() {
+            let _ = r.runs.try_pop()
+            continue
+        }
+        let at = last_grapheme(text)
+        if taken < width && text[at..] != " " {
+            style = run.style
+            break
+        }
+        taken -= cellkit.width.cells(text[at..])
+        if run.at < run.end { run.end = run.at + off(at) } else { run.to = run.from + off(at) }
+        if at == 0 { let _ = r.runs.try_pop() } else { r.runs[r.runs.len() - 1] = run }
+    }
+    r.furniture("…", style)
+}
+
+priv fn run_text(r: Rows, run: Run) -> str { if run.at < run.end { r.decor[run.at.to_u64()..run.end.to_u64()].clone() } else { r.copy[run.from.to_u64()..run.to.to_u64()].clone() } }
+
+priv fn last_grapheme(text: str) -> u64 {
+    let (at, last) = (0u64, 0u64)
+    while at < text.len() {
+        last = at
+        at = cells.grapheme_end(text, at)
+    }
+    last
+}
+
+/// As `keep`, but what goes is still copied by a selection that goes over it.
+pub fn Rows.fold(mut r: Rows, n: u64) -> u64 {
+    if r.rows.len() <= n || n == 0 { return r.keep(n) }
+    let shown = off(n)
+    let cut = r.rows[n].from
+    let parts: Vec<Part> = []
+    for p in r.parts {
+        if p.end <= shown {
+            parts.push(p)
+            continue
+        }
+        let from = if p.row < shown { cut } else { p.from }
+        let gone = p.gone
+        while gone < p.gone_end && r.gone[gone.to_u64()].at < from { gone += 1 }
+        if p.row < shown { parts.push(Part { to: text_of(r, n - 1).to.to_u32(), end: shown, gone_end: gone, ..p }) }
+        if from < p.to { parts.push(Part { from, row: shown, end: shown, gone, is_gap: true, ..p }) }
+    }
+    r.parts.truncate(0)
+    let gone = r.keep(n)
+    r.parts = parts
+    gone
+}
+
+@derive(Copy, Eq)
+pub enum Wrap {
+    /// Where a word ends; the blanks there are dropped. For text.
+    Word
+    /// Wherever the row is full. For code in a frame.
+    Cell
+    /// The indent stays, words then break as in `cellkit.width.wrapped`. For diffs.
+    Ansi
+    /// At spaces and tabs, none dropped: those that do not fit start the next row. A word wider than a row is cut.
+    Kept
+    /// One row for each line, cut as `Cut` says.
+    None
+}
+
+/// What `Wrap.None` does with a line wider than its row.
+@derive(Copy, Eq)
+pub enum Cut {
+    Clip
+    /// `…` for the last cell.
+    End
+    /// The same, with the spaces before the `…` kept.
+    EndAsIs
+    /// `...` inside, both ends kept. Nothing in less than 4 cells.
+    Middle
+}
+
+/// How `Rows.text` breaks its rows, what a tab takes, and how it tints them.
+@derive(Copy, Eq)
+pub struct Flow {
+    pub wrap: Wrap = .Word
+    pub cut: Cut = .Clip
+    /// The style of `Cut.Middle`'s dots.
+    pub dots: tui.Style = tui.Style {}
+    /// The cells of a tab, wherever it stands: 4 in text, 2 in code and diffs.
+    pub tab: u64 = 4
+    /// A tab after the line's indent goes on to the next cell that `tab` divides, counted from there, as in
+    /// `cellkit.width.wrapped`. For `Wrap.Ansi`.
+    pub stops: bool = false
+    pub fill: tui.Color = tui.Color {}
+    /// The cell the tint starts at.
+    pub fill_from: u64 = 0
+    /// The cells at the right that the text leaves free, with a wide character too that has no room.
+    pub inset: u64 = 0
+}
+
+/// Starts a row by hand; `furniture` puts something on it.
+pub fn Rows.row(mut r: Rows, fill: tui.Color = tui.Color {}, fill_from: u64 = 0) {
+    r.rows.push(Row { first: off(r.runs.len()), from: off(r.copy.len()), fill, fill_from: off(fill_from) })
+}
+
+/// Cells on the last row that are drawn and never copied.
+pub fn Rows.furniture(mut r: Rows, text: str, style: tui.Style = tui.Style {}) {
+    r.prefix(Styled.of(text, style))
+}
+
+/// Adds the rows of `child`, laid out in as many cells less as `lead` takes, which stands before each of them. What of its
+/// text no selection takes is drawn all the same. `apart` parts its first text from the one before it.
+pub fn Rows.nest(mut r: Rows, child: Rows, lead: Styled, apart: str = "\n") {
+    let n = child.parts.len()
+    let from = if n == 0 { off(child.copy.len()) } else { child.parts[0].from }
+    let to = if n == 0 { from } else { child.parts[n - 1].to }
+    let here = off(r.copy.len())
+    if n > 0 {
+        if !r.parts.is_empty() { r.unseen(apart) }
+        here = off(r.copy.len())
+        r.copy.push(child.copy[from.to_u64()..to.to_u64()])
+    }
+    let decor = off(r.decor.len())
+    r.decor.push(child.decor)
+    let links = off(r.links.len())
+    for each in child.links { r.links.push(each.clone()) }
+    let gone = off(r.gone.len())
+    for g in child.gone { r.gone.push(Gone { at: moved(g.at, from, to, here), ..g }) }
+    let inset = off(cellkit.width.cells(lead.text))
+    let above = off(r.rows.len())
+    for each in child.names { r.names.push(Named { row: each.row + above, of: each.of.clone() }) }
+    let beat: u64 = 0
+    for y in 0..child.rows.len() {
+        let row = child.rows[y]
+        r.rows.push(Row { first: off(r.runs.len()), from: moved(row.from, from, to, here), fill_from: row.fill_from + inset, lane: row.lane + inset, lane_end: if row.lane_end == 0 { 0 } else { row.lane_end + inset }, ..row })
+        r.prefix(lead)
+        for i in row.first.to_u64()..end_run(child, y) {
+            let run = child.runs[i]
+            if beat < child.beats.len() && child.beats[beat].run.to_u64() == i {
+                r.beats.push(Beat { run: off(r.runs.len()), of: child.beats[beat].of.clone() })
+                beat += 1
+            }
+            let is_copy = run.at == run.end && run.from < run.to
+            if run.at < run.end {
+                run.at += decor
+                run.end += decor
+            } else if is_copy && (run.from < from || run.to > to) {
+                run.at = off(r.decor.len())
+                r.decor.push(child.copy[run.from.to_u64()..run.to.to_u64()])
+                run.end = off(r.decor.len())
+            }
+            r.runs.push(Run { from: moved(run.from, from, to, here), to: moved(run.to, from, to, here), link: if run.link == 0 { 0 } else { run.link + links }, ..run })
+        }
+    }
+    for p in child.parts {
+        let is_marked = p.foot > 0
+        r.parts.push(Part { from: moved(p.from, from, to, here), to: moved(p.to, from, to, here), row: p.row + above, end: p.end + above, gone: p.gone + gone, gone_end: p.gone_end + gone, top: if is_marked { p.top + above } else { 0 }, foot: if is_marked { p.foot + above } else { 0 }, ..p })
+    }
+    for c in child.codes { r.codes.push(Code { frame: c.frame.within(inset.to_u64(), above.to_u64()), place: c.place.within(inset.to_u64(), above.to_u64()), ..c.clone() }) }
+}
+
+/// Where byte `at` of a text is once its bytes from `from` to `to` stand at `here`, one outside them at their nearer end.
+priv fn moved(at: u32, from: u32, to: u32, here: u32) -> u32 { here + (std.num.clamp(at, from, to) - from) }
+
+priv fn Spot.within(s: Spot, x: u64, y: u64) -> Spot { Spot { x: s.x + x, y: s.y + y, ..s } }
+
+/// Text that is copied and not drawn, as what stands between two blocks.
+pub fn Rows.unseen(mut r: Rows, text: str) { push_clean(mut r.copy, text) }
+
+/// All of `s` as furniture. An escape sequence or a grapheme may be split between its spans, as in
+/// `Rows.text`; the grapheme is drawn in the style it starts in.
+pub fn Rows.prefix(mut r: Rows, s: Styled) {
+    if has_escape(s.text) { return r.decorate(s.plain()) }
+    r.decorate(s)
+}
+
+priv fn Rows.decorate(mut r: Rows, s: Styled) {
+    let at: u64 = 0
+    // Cells not yet on a run start here.
+    let from: u64 = 0
+    for sp in s.spans {
+        while at < sp.end {
+            let end = cells.grapheme_end(s.text, at)
+            if is_control(std.text.decode_char(s.text, at).c) {
+                // It parts what stands on its two sides, so they are runs of their own.
+                r.decor_run(s.text[from..at], sp.style)
+                from = end
+            }
+            at = end
+        }
+        r.decor_run(s.text[from..at], sp.style)
+        from = at
+    }
+}
+
+priv fn Rows.decor_run(mut r: Rows, text: str, style: tui.Style) {
+    if text.is_empty() { return }
+    let at = off(r.decor.len())
+    r.decor.push(text)
+    let to = off(r.copy.len())
+    r.runs.push(Run { from: to, to, at, end: off(r.decor.len()), style })
+}
+
+priv fn has_escape(text: str) -> bool { text.contains("\u{1B}") || text.contains("\u{9B}") }
+
+/// Adds `text` without escape sequences and controls; line feeds stay.
+priv fn push_clean(mut out: str, text: str) {
+    if !terminal.has_term_hazard(text) { return out.push(text) }
+    for c in cells.stripped(text).chars() { if c == '\n' || !is_control(c) { std.text.push_scalar(mut out, c) } }
+}
+
+fn is_control(c: u32) -> bool { c < 0x20 || c >= 0x7F && c < 0xA0 }
+
+/// Adds the rows `s` takes in `width` cells, `lead` before the first and `hang` before the others. A line
+/// feed ends a row; an empty text takes one. In no room each line is one empty row. What a wrap drops
+/// stays in `copy`.
+pub fn Rows.text(mut r: Rows, s: Styled, width: u64, lead: Styled = Styled {}, hang: Styled = Styled {}, flow: Flow = Flow {}) { r.part(s, width, lead, hang, flow, .Text) }
+
+/// The same as furniture: drawn like text, never pointed at and never copied.
+pub fn Rows.label(mut r: Rows, s: Styled, width: u64, lead: Styled = Styled {}, hang: Styled = Styled {}, flow: Flow = Flow {}) {
+    let m = r.mark()
+    r.part(s, width, lead, hang, flow, .Text)
+    let here = off(m.copy)
+    let at = off(r.decor.len())
+    r.decor.push(r.copy[m.copy..])
+    for i in m.runs..r.runs.len() {
+        let run = r.runs[i]
+        if run.from < run.to && run.at == run.end {
+            run.at = at + (run.from - here)
+            run.end = at + (run.to - here)
+        }
+        r.runs[i] = Run { from: here, to: here, ..run }
+    }
+    for i in m.rows..r.rows.len() { r.rows[i].from = here }
+    r.copy = r.copy[0..m.copy].clone()
+    r.parts.truncate(m.parts)
+    r.gone.truncate(m.gone)
+}
+
+/// Makes one text of those that came since `from`, with what `unseen` put between them.
+pub fn Rows.join(mut r: Rows, from: Mark) {
+    if r.parts.len() <= from.parts + 1 { return }
+    let last = r.parts[r.parts.len() - 1]
+    let first = r.parts[from.parts]
+    r.parts.truncate(from.parts)
+    r.parts.push(Part { to: last.to, end: last.end, gone_end: last.gone_end, ..first })
+}
+
+/// Makes one text of all that was drawn since `from`, as it was drawn: a line for each row, tabs as their blanks, furniture
+/// with it but for what stands left of cell `inset`. `apart` parts it from the text before it.
+pub fn Rows.as_drawn(mut r: Rows, from: Mark, inset: u64, apart: str = "") {
+    let text = r.copy[from.copy..r.copy.len()].clone()
+    let runs = r.runs.slice(from.runs, r.runs.len())
+    let ends: Vec<u64> = [end_run(r, row) - from.runs for row in from.rows..r.len()]
+    r.copy = r.copy[0..from.copy].clone()
+    r.runs.truncate(from.runs)
+    r.parts.truncate(from.parts)
+    r.gone.truncate(from.gone)
+    r.unseen(apart)
+    let (first, gone) = (off(r.copy.len()), off(r.gone.len()))
+    let i: u64 = 0
+    for y in 0..ends.len() {
+        if y > 0 { r.unseen("\n") }
+        r.rows[from.rows + y].first = off(r.runs.len())
+        r.rows[from.rows + y].from = off(r.copy.len())
+        let col: u64 = 0
+        while i < ends[y] {
+            let run = runs[i]
+            i += 1
+            let shown = if run.at < run.end { r.decor[run.at.to_u64()..run.end.to_u64()].clone() } else { text[run.from.to_u64() - from.copy..run.to.to_u64() - from.copy].clone() }
+            let at: u64 = 0
+            while at < shown.len() && col < inset {
+                let next = cells.grapheme_end(shown, at)
+                col += cells.of(shown[at..next])
+                at = next
+            }
+            let here = off(r.copy.len())
+            if at > 0 && run.at < run.end { r.runs.push(Run { from: here, to: here, end: run.at + off(at), ..run }) }
+            let line = ""
+            while at < shown.len() {
+                let next = cells.grapheme_end(shown, at)
+                // The one after it is drawn over one that takes no cell.
+                if cells.of(shown[at..next]) > 0 || next == shown.len() && i == ends[y] { line.push(shown[at..next]) }
+                at = next
+            }
+            // A character left out still has its style at a row's end.
+            if line.is_empty() && (i < ends[y] || run.from < run.to || run.at < run.end) { continue }
+            r.copy.push(line)
+            r.runs.push(Run { from: here, to: off(r.copy.len()), at: 0, end: 0, ..run })
+        }
+    }
+    r.parts.push(Part { from: first, to: off(r.copy.len()), row: off(from.rows), end: off(r.len()), gone, gone_end: gone })
+}
+
+/// The units of a line that rows are made of before its end is known.
+priv const LONG: u64 = 4096
+
+/// Where words break: in text, or as Markdown has it, in a line and in a cell of a table.
+@derive(Copy, Eq)
+priv enum Words { Text, Marked, Cells }
+
+/// Text of Markdown. `lead` and `hang` take the same cells.
+priv fn put_words(mut r: Rows, s: Styled, width: u64, lead: Styled, hang: Styled, words: Words) { r.part(s, width, lead, hang, Flow {}, words) }
+
+/// One line of a text that more belongs to: the caller adds its `Part`.
+priv fn put_line(mut r: Rows, s: Styled, width: u64, lead: Styled, hang: Styled, flow: Flow) { if has_escape(s.text) { r.lines(s.plain(), width, lead, hang, flow, .Text) } else { r.lines(s, width, lead, hang, flow, .Text) } }
+
+priv fn Rows.part(mut r: Rows, s: Styled, width: u64, lead: Styled, hang: Styled, flow: Flow, words: Words) {
+    let (from, row, gone) = (off(r.copy.len()), off(r.rows.len()), off(r.gone.len()))
+    if has_escape(s.text) { r.lines(s.plain(), width, lead, hang, flow, words) } else { r.lines(s, width, lead, hang, flow, words) }
+    r.parts.push(Part { from, to: off(r.copy.len()), row, end: off(r.rows.len()), gone, gone_end: off(r.gone.len()) })
+}
+
+priv fn Rows.lines(mut r: Rows, s: Styled, width: u64, lead: Styled, hang: Styled, flow: Flow, words: Words) {
+    let links = off(r.links.len())
+    for l in s.links { r.links.push(l.clone()) }
+    let first = beside(width.saturating_sub(flow.inset), lead)
+    let others = beside(width.saturating_sub(flow.inset), hang)
+    let is_first = true
+    let line: Vec<cellkit.width.Unit> = []
+    let pieces: Vec<cellkit.width.Piece> = []
+    let from = off(r.copy.len())
+    let parted = false
+    // Something of the line stood before these units: rows that are there, or blanks that were dropped.
+    let is_rest = false
+    // For `flow.stops`: the cells since the indent.
+    let is_indent = true
+    let column: u64 = 0
+    let long = LONG
+    // Text gone through but not yet in `copy` starts here.
+    let kept: u64 = 0
+    let span: u64 = 0
+    let at: u64 = 0
+    loop {
+        let is_end = at == s.text.len()
+        // Between ASCII characters graphemes always part, but for CR LF.
+        let is_ascii = at + 1 < s.text.len() && s.text.byte(at) >= 0x20 && s.text.byte(at) < 0x7F && s.text.byte(at + 1) < 0x80
+        let end = if is_end { at } else if is_ascii { at + 1 } else { cells.grapheme_end(s.text, at) }
+        let c: u32 = if is_end { '\n' } else if is_ascii { s.text.byte(at).to_u32() } else { std.text.decode_char(s.text, at).c }
+        // CR LF is one grapheme.
+        if c == '\n' || c == '\r' && end - at == 2 {
+            r.copy.push(s.text[kept..at])
+            pieces.clear()
+            let room = if is_first { first } else { others }
+            match flow.wrap {
+                .Word => if words == .Text { break_words(line, room, others, mut pieces) } else { break_marked(line, room, words == .Cells, is_rest, mut pieces) },
+                .Cell => break_cells(line, room, others, mut pieces),
+                .Kept => break_kept(line, room, others, mut pieces),
+                .Ansi => { line = break_ansi(line, std.num.max(std.num.min(room, others), 1), mut pieces) }
+                .None => pieces.push(cellkit.width.Piece { from: 0, to: line.len() }),
+            }
+            for p in pieces {
+                r.rows.push(Row { first: off(r.runs.len()), from: if p.from < line.len() { line[p.from].from } else { from }, fill: flow.fill, fill_from: off(flow.fill_from), inset: off(flow.inset) })
+                if is_first { r.prefix(lead) } else { r.prefix(hang) }
+                is_first = false
+                if flow.wrap == .None { r.cut_units(s, line, room, flow, links) } else { r.units(s, line, p, links) }
+            }
+            if is_end { return }
+            r.copy.push("\n")
+            kept = end
+            from = off(r.copy.len())
+            line.clear()
+            parted = false
+            is_rest = false
+            is_indent = true
+            column = 0
+        } else {
+            while s.spans[span].end <= at { span += 1 }
+            let to = r.copy.len() + end - kept
+            let u = cellkit.width.Unit { from: off(to + at - end), to: off(to), c, cells: 1, span: off(span), parted }
+            parted = false
+            if c == '\t' {
+                let wide = if flow.stops && flow.tab > 0 && !is_indent { flow.tab - column % flow.tab } else { flow.tab }
+                for _ in 0..wide { line.push(u) }
+                column += wide
+            } else if is_control(c) {
+                r.copy.push(s.text[kept..at])
+                r.gone.push(Gone { at: off(r.copy.len()), has_place: c >= 0x20 })
+                kept = end
+                parted = true
+                // It has no cell, yet blanks before it are not the last of their row.
+                u.to = u.from
+                u.cells = 0
+                if c >= 0x20 {
+                    line.push(u)
+                    if is_indent { column = 0 }
+                    is_indent = false
+                }
+            } else {
+                if !is_ascii { u.cells = cells.of(s.text[at..end]).to_u32() }
+                if is_indent && !u.is_blank() {
+                    is_indent = false
+                    column = 0
+                }
+                column += u.cells.to_u64()
+                line.push(u)
+            }
+            // A line may be megabytes long. All its rows but the last stay as they are, whatever comes, unless it is in
+            // blanks that go on.
+            if line.len() >= long && flow.wrap == .Word && words == .Marked && !is_white(line[line.len() - 1], false) {
+                let room = if is_first { first } else { others }
+                pieces.clear()
+                break_marked(line, room, false, is_rest, mut pieces)
+                let last = pieces.len() - 1
+                for p in pieces[0..last] {
+                    r.rows.push(Row { first: off(r.runs.len()), from: if p.from < line.len() { line[p.from].from } else { from }, fill: flow.fill, fill_from: off(flow.fill_from), inset: off(flow.inset) })
+                    if is_first { r.prefix(lead) } else { r.prefix(hang) }
+                    is_first = false
+                    r.units(s, line, p, links)
+                }
+                line = line.slice(pieces[last].from, line.len())
+                is_rest = is_rest || pieces[last].from > 0
+                // Where that is still long, as without room, it is not tried at each step.
+                long = std.num.max(LONG, line.len() * 2)
+            }
+        }
+        at = end
+    }
+}
+
+/// The cells left beside `s` in `width`.
+priv fn beside(width: u64, s: Styled) -> u64 {
+    let taken = cellkit.width.cells(s.text)
+    if width > taken { width - taken } else { 0 }
+}
+
+/// Puts a row's units on it, as few runs as show them.
+priv fn Rows.units(mut r: Rows, s: Styled, line: [cellkit.width.Unit], p: cellkit.width.Piece, links: u32) {
+    let i = p.from
+    while i < p.to {
+        let u = line[i]
+        let sp = s.spans[u.span.to_u64()]
+        let link = if sp.link == 0 { 0 } else { sp.link + links }
+        let end = i + 1
+        if u.c == '\t' {
+            while end < p.to && line[end].from == u.from { end += 1 }
+            let at = off(r.decor.len())
+            for _ in i..end { r.decor.push(" ") }
+            r.runs.push(Run { from: u.from, to: u.to, at, end: off(r.decor.len()), style: sp.style, link })
+        } else {
+            while end < p.to && line[end].span == u.span && line[end].c != '\t' && line[end].from == line[end - 1].to && line[end].from < line[end].to && !line[end].parted { end += 1 }
+            r.runs.push(Run { from: u.from, to: line[end - 1].to, style: sp.style, link })
+        }
+        i = end
+    }
+}
+
+/// Puts a line on its one row, cut to `room` as `flow.cut` says.
+priv fn Rows.cut_units(mut r: Rows, s: Styled, line: [cellkit.width.Unit], room: u64, flow: Flow, links: u32) {
+    let all = cellkit.width.Piece { from: 0, to: line.len() }
+    if flow.cut == .Clip || cellkit.width.cells_in(line, 0, line.len()) <= room { return r.units(s, line, all, links) }
+    if flow.cut == .End || flow.cut == .EndAsIs {
+        if room == 0 { return }
+        let to = fitting(line, room - 1)
+        while flow.cut == .End && to > 0 && (line[to - 1].c == ' ' || line[to - 1].c == '\t') && line[to - 1].to - line[to - 1].from == 1 { to -= 1 }
+        r.units(s, line, cellkit.width.Piece { from: 0, to }, links)
+        r.furniture("…", s.spans[line[if to > 0 { to - 1 } else { 0 }].span.to_u64()].style)
+        return
+    }
+    if room < 4 { return }
+    let head = (room - 3) / 2
+    r.units(s, line, cellkit.width.Piece { from: 0, to: fitting(line, head) }, links)
+    r.furniture("...", flow.dots)
+    let from = line.len()
+    let used: u64 = 0
+    while used + line[from - 1].cells.to_u64() <= room - 3 - head {
+        from -= 1
+        used += line[from].cells.to_u64()
+    }
+    r.units(s, line, cellkit.width.Piece { from, to: line.len() }, links)
+}
+
+/// How many of the first units fit in `room`.
+priv fn fitting(line: [cellkit.width.Unit], room: u64) -> u64 {
+    let to: u64 = 0
+    let used: u64 = 0
+    while to < line.len() && used + line[to].cells.to_u64() <= room {
+        used += line[to].cells.to_u64()
+        to += 1
+    }
+    to
+}

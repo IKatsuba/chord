@@ -1,0 +1,376 @@
+case 1
+"t" 0 "a界 a界 b界 a界" normal "t" goal -
+"界" 0 "a界 a界 b界 a界" normal "" goal - char
+";" 5 "a界 a界 b界 a界" normal "" goal -
+";" 10 "a界 a界 b界 a界" normal "" goal -
+"," 9 "a界 a界 b界 a界" normal "" goal -
+"2" 9 "a界 a界 b界 a界" normal "2" goal -
+"d" 9 "a界 a界 b界 a界" normal "2d" goal -
+"f" 9 "a界 a界 b界 a界" normal "2df" goal -
+"界" 6 "a界 a界" normal "" goal - text " b界 a界" char
+"P" 13 "a界 a b界 a界界" normal "" goal - text " b界 a界"
+"u" 13 "a界 a b界 a界界" normal "" goal - text " b界 a界" undo
+"escape" 12 "a界 a b界 a界界" normal "" goal - text " b界 a界"
+case 2
+"2" 0 "界\n\né👩‍💻\n" normal "2" goal -
+"y" 0 "界\n\né👩‍💻\n" normal "2y" goal -
+"y" 0 "界\n\né👩‍💻\n" normal "" goal - lines "界\n\n"
+"j" 4 "界\n\né👩‍💻\n" normal "" goal 0 lines "界\n\n"
+"p" 5 "界\n\n界\n\né👩‍💻\n" normal "" goal - lines "界\n\n"
+"k" 4 "界\n\n界\n\né👩‍💻\n" normal "" goal 0 lines "界\n\n"
+"J" 4 "界\n界\n\né👩‍💻\n" normal "" goal - lines "界\n\n"
+"u" 4 "界\n界\n\né👩‍💻\n" normal "" goal - lines "界\n\n" undo
+"2" 4 "界\n界\n\né👩‍💻\n" normal "2" goal - lines "界\n\n"
+"c" 4 "界\n界\n\né👩‍💻\n" normal "2c" goal - lines "界\n\n"
+"c" 4 "界\n\né👩‍💻\n" insert "" goal - lines "界\n\n"
+"ñ" 6 "界\nñ\né👩‍💻\n" insert "" goal - lines "界\n\n"
+"escape" 4 "界\nñ\né👩‍💻\n" normal "" goal - lines "界\n\n"
+"P" 4 "界\n界\n\nñ\né👩‍💻\n" normal "" goal - lines "界\n\n"
+case 3
+"9" 0 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" normal "9" goal -
+"9" 0 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" normal "99" goal -
+"9" 0 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" normal "999" goal -
+"~" 131 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя" normal "" goal -
+"0" 0 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя" normal "" goal -
+"9" 0 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя" normal "9" goal -
+"9" 0 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя" normal "99" goal -
+"9" 0 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя" normal "999" goal -
+"~" 131 "абвгдеёжзийклмнопрстуфхцчшщъыьэюя АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" normal "" goal -
+case 4
+"y" 0 "[Image #12] 👨‍👩‍👧  é" normal "y" goal -
+"a" 0 "[Image #12] 👨‍👩‍👧  é" normal "ya" goal -
+"W" 0 "[Image #12] 👨‍👩‍👧  é" normal "" goal - text "[Image "
+"$" 32 "[Image #12] 👨‍👩‍👧  é" normal "" goal 1073741824 text "[Image "
+"P" 38 "[Image #12] 👨‍👩‍👧  [Image é" normal "" goal - text "[Image "
+"0" 0 "[Image #12] 👨‍👩‍👧  [Image é" normal "" goal - text "[Image "
+"2" 0 "[Image #12] 👨‍👩‍👧  [Image é" normal "2" goal - text "[Image "
+"d" 0 "[Image #12] 👨‍👩‍👧  [Image é" normal "2d" goal - text "[Image "
+"i" 0 "[Image #12] 👨‍👩‍👧  [Image é" normal "2di" goal - text "[Image "
+"W" 0 " #12] 👨‍👩‍👧  [Image é" normal "" goal - text "[Image"
+"p" 6 " [Image#12] 👨‍👩‍👧  [Image é" normal "" goal - text "[Image"
+"u" 6 " [Image#12] 👨‍👩‍👧  [Image é" normal "" goal - text "[Image" undo
+case 5
+"6" 0 "პAᲞzჿᲿ" normal "6" goal -
+"~" 11 "პaᲞZჿᲿ" normal "" goal -
+"0" 0 "პaᲞZჿᲿ" normal "" goal -
+"6" 0 "პaᲞZჿᲿ" normal "6" goal -
+"~" 11 "პAᲞzჿᲿ" normal "" goal -
+"0" 0 "პAᲞzჿᲿ" normal "" goal -
+"f" 0 "პAᲞzჿᲿ" normal "f" goal -
+"Პ" 4 "პAᲞzჿᲿ" normal "" goal - char
+"r" 4 "პAᲞzჿᲿ" normal "r" goal -
+"é" 4 "პAézჿᲿ" normal "" goal - char
+case 6
+"$" 9 "漢字< c " normal "" goal 1073741824
+"9" 9 "漢字< c " normal "9" goal 1073741824
+"9" 9 "漢字< c " normal "99" goal 1073741824
+"E" 9 "漢字< c " normal "" goal -
+"escape" 8 "漢字< c " normal "" goal -
+"p" 8 "漢字< c " normal "" goal -
+"escape" 7 "漢字< c " normal "" goal -
+"d" 7 "漢字< c " normal "d" goal -
+"3" 7 "漢字< c " normal "d3" goal -
+"d" 0 "" normal "" goal - lines "漢字< c \n"
+"escape" 0 "" normal "" goal - lines "漢字< c \n"
+"C" 0 "" normal "" goal - lines "漢字< c \n"
+"escape" 0 "" normal "" goal - lines "漢字< c \n"
+"P" 0 "漢字< c \n" normal "" goal - lines "漢字< c \n"
+"enter" 0 "漢字< c \n" normal "" goal - lines "漢字< c \n" not left
+"escape" 0 "漢字< c \n" normal "" goal - lines "漢字< c \n"
+"right" 3 "漢字< c \n" normal "" goal - lines "漢字< c \n"
+"e" 6 "漢字< c \n" normal "" goal - lines "漢字< c \n"
+"escape" 3 "漢字< c \n" normal "" goal - lines "漢字< c \n"
+"2" 3 "漢字< c \n" normal "2" goal - lines "漢字< c \n"
+"c" 3 "漢字< c \n" normal "2c" goal - lines "漢字< c \n"
+"W" 3 "漢 \n" insert "" goal - text "字< c"
+"down" 7 "漢down \n" insert "" goal - text "字< c"
+"escape" 6 "漢down \n" normal "" goal - text "字< c"
+"r" 6 "漢down \n" normal "r" goal - text "字< c"
+"." 6 "漢dow. \n" normal "" goal - text "字< c" char
+"escape" 5 "漢dow. \n" normal "" goal - text "字< c"
+"c" 5 "漢dow. \n" normal "c" goal - text "字< c"
+"B" 0 "w. \n" insert "" goal - text "漢do"
+"escape" 0 "w. \n" normal "" goal - text "漢do"
+"y" 0 "w. \n" normal "y" goal - text "漢do"
+"2" 0 "w. \n" normal "y2" goal - text "漢do"
+"i" 0 "w. \n" normal "y2i" goal - text "漢do"
+"w" 0 "w. \n" normal "" goal - text "w"
+"y" 0 "w. \n" normal "y" goal - text "w"
+"j" 0 "w. \n" normal "" goal - lines "w. \n\n"
+"9" 0 "w. \n" normal "9" goal - lines "w. \n\n"
+"9" 0 "w. \n" normal "99" goal - lines "w. \n\n"
+"T" 0 "w. \n" normal "99T" goal - lines "w. \n\n"
+"." 0 "w. \n" normal "" goal - lines "w. \n\n" char
+case 7
+"9" 0 "Hello გამარჯობა World" normal "9" goal -
+"9" 0 "Hello გამარჯობა World" normal "99" goal -
+"9" 0 "Hello გამარჯობა World" normal "999" goal -
+"~" 38 "hELLO გამარჯობა wORLD" normal "" goal -
+"0" 0 "hELLO გამარჯობა wORLD" normal "" goal -
+"9" 0 "hELLO გამარჯობა wORLD" normal "9" goal -
+"9" 0 "hELLO გამარჯობა wORLD" normal "99" goal -
+"9" 0 "hELLO გამარჯობა wORLD" normal "999" goal -
+"~" 38 "Hello გამარჯობა World" normal "" goal -
+case 8
+"4" 1 ",   , 🇪🇸 \n f(g) " normal "4" goal -
+"J" 15 ",   , 🇪🇸  f(g) " normal "" goal -
+"escape" 14 ",   , 🇪🇸  f(g) " normal "" goal -
+"c" 14 ",   , 🇪🇸  f(g) " normal "c" goal -
+"c" 0 "" insert "" goal - lines ",   , 🇪🇸  f(g) \n"
+"q" 1 "q" insert "" goal - lines ",   , 🇪🇸  f(g) \n"
+"escape" 0 "q" normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"p" 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"3" 2 "q\n,   , 🇪🇸  f(g) " normal "3" goal - lines ",   , 🇪🇸  f(g) \n"
+"^" 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"f" 2 "q\n,   , 🇪🇸  f(g) " normal "f" goal - lines ",   , 🇪🇸  f(g) \n"
+"." 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n" char
+"left" 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"escape" 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"up" 0 "q\n,   , 🇪🇸  f(g) " normal "" goal 0 lines ",   , 🇪🇸  f(g) \n"
+"4" 0 "q\n,   , 🇪🇸  f(g) " normal "4" goal 0 lines ",   , 🇪🇸  f(g) \n"
+"r" 0 "q\n,   , 🇪🇸  f(g) " normal "4r" goal 0 lines ",   , 🇪🇸  f(g) \n"
+"." 0 "q\n,   , 🇪🇸  f(g) " normal "" goal 0 lines ",   , 🇪🇸  f(g) \n" char
+"escape" 0 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"E" 2 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"2" 2 "q\n,   , 🇪🇸  f(g) " normal "2" goal - lines ",   , 🇪🇸  f(g) \n"
+"E" 8 "q\n,   , 🇪🇸  f(g) " normal "" goal - lines ",   , 🇪🇸  f(g) \n"
+"d" 8 "q\n,   , 🇪🇸  f(g) " normal "d" goal - lines ",   , 🇪🇸  f(g) \n"
+"a" 8 "q\n,   , 🇪🇸  f(g) " normal "da" goal - lines ",   , 🇪🇸  f(g) \n"
+"W" 8 "q\n,   , f(g) " normal "" goal - text "🇪🇸  "
+"$" 12 "q\n,   , f(g) " normal "" goal 1073741824 text "🇪🇸  "
+"escape" 11 "q\n,   , f(g) " normal "" goal - text "🇪🇸  "
+"9" 11 "q\n,   , f(g) " normal "9" goal - text "🇪🇸  "
+"9" 11 "q\n,   , f(g) " normal "99" goal - text "🇪🇸  "
+"d" 11 "q\n,   , f(g) " normal "99d" goal - text "🇪🇸  "
+"backspace" 2 "q\n) " normal "" goal - text ",   , f(g"
+"P" 10 "q\n,   , f(g) " normal "" goal - text ",   , f(g"
+"escape" 9 "q\n,   , f(g) " normal "" goal - text ",   , f(g"
+"D" 8 "q\n,   , f" normal "" goal - text "(g) "
+"escape" 7 "q\n,   , f" normal "" goal - text "(g) "
+"X" 6 "q\n,    f" normal "" goal - text ","
+"d" 6 "q\n,    f" normal "d" goal - text ","
+"left" 5 "q\n,   f" normal "" goal - text " "
+"c" 5 "q\n,   f" normal "c" goal - text " "
+"^" 2 "q\n f" insert "" goal - text ",  "
+case 9
+"9" 7 "snake_case f(g) ñandú Привет<b> ñandú " normal "9" goal -
+"9" 7 "snake_case f(g) ñandú Привет<b> ñandú " normal "99" goal -
+"E" 47 "snake_case f(g) ñandú Привет<b> ñandú " normal "" goal -
+"escape" 45 "snake_case f(g) ñandú Привет<b> ñandú " normal "" goal -
+"d" 45 "snake_case f(g) ñandú Привет<b> ñandú " normal "d" goal -
+"d" 0 "" normal "" goal - lines "snake_case f(g) ñandú Привет<b> ñandú \n"
+"escape" 0 "" normal "" goal - lines "snake_case f(g) ñandú Привет<b> ñandú \n"
+"Y" 0 "" normal "" goal - lines "\n"
+"W" 0 "" normal "" goal - lines "\n"
+"y" 0 "" normal "y" goal - lines "\n"
+"t" 0 "" normal "yt" goal - lines "\n"
+"<" 0 "" normal "" goal - lines "\n" char
+"o" 1 "\n" insert "" goal - lines "\n"
+"O" 2 "\nO" insert "" goal - lines "\n"
+"escape" 1 "\nO" normal "" goal - lines "\n"
+"3" 1 "\nO" normal "3" goal - lines "\n"
+"y" 1 "\nO" normal "3y" goal - lines "\n"
+"2" 1 "\nO" normal "3y2" goal - lines "\n"
+"y" 1 "\nO" normal "" goal - lines "O\n"
+"y" 1 "\nO" normal "y" goal - lines "O\n"
+"i" 1 "\nO" normal "yi" goal - lines "O\n"
+"é" 1 "\nO" normal "" goal - lines "O\n"
+"escape" 1 "\nO" normal "" goal - lines "O\n"
+"d" 1 "\nO" normal "d" goal - lines "O\n"
+"b" 0 "O" normal "" goal - text "\n"
+"escape" 0 "O" normal "" goal - text "\n"
+"escape" 0 "O" normal "" goal - text "\n"
+"2" 0 "O" normal "2" goal - text "\n"
+"E" 0 "O" normal "" goal - text "\n"
+"c" 0 "O" normal "c" goal - text "\n"
+"i" 0 "O" normal "ci" goal - text "\n"
+"w" 0 "" insert "" goal - text "O"
+"Y" 1 "Y" insert "" goal - text "O"
+"c" 2 "Yc" insert "" goal - text "O"
+"e" 3 "Yce" insert "" goal - text "O"
+"k" 4 "Ycek" insert "" goal - text "O"
+"d" 5 "Ycekd" insert "" goal - text "O"
+"e" 6 "Ycekde" insert "" goal - text "O"
+"d" 7 "Ycekded" insert "" goal - text "O"
+"d" 8 "Ycekdedd" insert "" goal - text "O"
+case 10
+"9" 0 "Straße STRAẞE äöü" normal "9" goal -
+"9" 0 "Straße STRAẞE äöü" normal "99" goal -
+"9" 0 "Straße STRAẞE äöü" normal "999" goal -
+"~" 20 "sTRAßE straße ÄÖÜ" normal "" goal -
+"0" 0 "sTRAßE straße ÄÖÜ" normal "" goal -
+"9" 0 "sTRAßE straße ÄÖÜ" normal "9" goal -
+"9" 0 "sTRAßE straße ÄÖÜ" normal "99" goal -
+"9" 0 "sTRAßE straße ÄÖÜ" normal "999" goal -
+"~" 20 "Straße STRAßE äöü" normal "" goal -
+case 11
+"c" 0 "" normal "c" goal -
+"left" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"4" 0 "" normal "4" goal -
+"P" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"9" 0 "" normal "9" goal -
+"9" 0 "" normal "99" goal -
+"y" 0 "" normal "99y" goal -
+"l" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"F" 0 "" normal "F" goal -
+" " 0 "" normal "" goal - char
+"escape" 0 "" normal "" goal -
+"q" 0 "" normal "" goal - not left
+"escape" 0 "" normal "" goal -
+"^" 0 "" normal "" goal -
+"p" 0 "" normal "" goal -
+"^" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"3" 0 "" normal "3" goal -
+"d" 0 "" normal "3d" goal -
+"h" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"2" 0 "" normal "2" goal -
+"c" 0 "" normal "2c" goal -
+"," 0 "" normal "" goal -
+"up" 0 "" normal "" goal - up
+"escape" 0 "" normal "" goal -
+";" 0 "" normal "" goal -
+"~" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"2" 0 "" normal "2" goal -
+"x" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"escape" 0 "" normal "" goal -
+"2" 0 "" normal "2" goal -
+"r" 0 "" normal "2r" goal -
+"." 0 "" normal "" goal - char
+"J" 0 "" normal "" goal -
+case 12
+"d" 0 "" normal "d" goal -
+"3" 0 "" normal "d3" goal -
+"d" 0 "" normal "" goal - lines "\n"
+"escape" 0 "" normal "" goal - lines "\n"
+"0" 0 "" normal "" goal - lines "\n"
+"2" 0 "" normal "2" goal - lines "\n"
+"D" 0 "" normal "" goal - lines "\n"
+"g" 0 "" normal "" goal - lines "\n" not left
+"d" 0 "" normal "d" goal - lines "\n"
+"left" 0 "" normal "" goal - lines "\n"
+"1" 0 "" normal "1" goal - lines "\n"
+"0" 0 "" normal "10" goal - lines "\n"
+"d" 0 "" normal "10d" goal - lines "\n"
+"i" 0 "" normal "10di" goal - lines "\n"
+"é" 0 "" normal "" goal - lines "\n"
+"2" 0 "" normal "2" goal - lines "\n"
+"d" 0 "" normal "2d" goal - lines "\n"
+"right" 0 "" normal "" goal - lines "\n"
+"k" 0 "" normal "" goal - lines "\n" up
+"escape" 0 "" normal "" goal - lines "\n"
+"y" 0 "" normal "y" goal - lines "\n"
+"$" 0 "" normal "" goal - lines "\n"
+"y" 0 "" normal "y" goal - lines "\n"
+"left" 0 "" normal "" goal - lines "\n"
+"escape" 0 "" normal "" goal - lines "\n"
+"3" 0 "" normal "3" goal - lines "\n"
+"f" 0 "" normal "3f" goal - lines "\n"
+"," 0 "" normal "" goal - lines "\n" char
+"escape" 0 "" normal "" goal - lines "\n"
+"i" 0 "" insert "" goal - lines "\n"
+"J" 1 "J" insert "" goal - lines "\n"
+"c" 2 "Jc" insert "" goal - lines "\n"
+"b" 3 "Jcb" insert "" goal - lines "\n"
+"y" 4 "Jcby" insert "" goal - lines "\n"
+"i" 5 "Jcbyi" insert "" goal - lines "\n"
+"é" 7 "Jcbyié" insert "" goal - lines "\n"
+"r" 8 "Jcbyiér" insert "" goal - lines "\n"
+"世" 11 "Jcbyiér世" insert "" goal - lines "\n"
+"escape" 8 "Jcbyiér世" normal "" goal - lines "\n"
+"^" 0 "Jcbyiér世" normal "" goal - lines "\n"
+"escape" 0 "Jcbyiér世" normal "" goal - lines "\n"
+case 13
+"r" 19 "Привет   é " normal "r" goal -
+"1" 19 "Привет   é " normal "" goal - char
+"4" 19 "Привет   é " normal "4" goal -
+"y" 19 "Привет   é " normal "4y" goal -
+"down" 19 "Привет   é " normal "" goal -
+"d" 19 "Привет   é " normal "d" goal -
+"t" 19 "Привет   é " normal "dt" goal -
+"é" 19 "Привет   é " normal "" goal - char
+"escape" 18 "Привет   é " normal "" goal -
+"1" 18 "Привет   é " normal "1" goal -
+"2" 18 "Привет   é " normal "12" goal -
+"E" 18 "Привет   é " normal "" goal -
+"y" 18 "Привет   é " normal "y" goal -
+"y" 18 "Привет   é " normal "" goal - lines "Привет   é \n"
+"E" 18 "Привет   é " normal "" goal - lines "Привет   é \n"
+"2" 18 "Привет   é " normal "2" goal - lines "Привет   é \n"
+"y" 18 "Привет   é " normal "2y" goal - lines "Привет   é \n"
+"w" 18 "Привет   é " normal "" goal - text " "
+"P" 18 "Привет   é  " normal "" goal - text " "
+"escape" 15 "Привет   é  " normal "" goal - text " "
+"t" 15 "Привет   é  " normal "t" goal - text " "
+";" 15 "Привет   é  " normal "" goal - text " " char
+"escape" 14 "Привет   é  " normal "" goal - text " "
+"c" 14 "Привет   é  " normal "c" goal - text " "
+"down" 14 "Привет   é  " normal "" goal - text " "
+"D" 13 "Привет  " normal "" goal - text " é  "
+"escape" 12 "Привет  " normal "" goal - text " é  "
+"s" 12 "Привет " insert "" goal - text " "
+"2" 13 "Привет2 " insert "" goal - text " "
+"e" 14 "Привет2e " insert "" goal - text " "
+"J" 15 "Привет2eJ " insert "" goal - text " "
+"9" 16 "Привет2eJ9 " insert "" goal - text " "
+"9" 17 "Привет2eJ99 " insert "" goal - text " "
+"T" 18 "Привет2eJ99T " insert "" goal - text " "
+"." 19 "Привет2eJ99T. " insert "" goal - text " "
+"d" 20 "Привет2eJ99T.d " insert "" goal - text " "
+"a" 21 "Привет2eJ99T.da " insert "" goal - text " "
+"W" 22 "Привет2eJ99T.daW " insert "" goal - text " "
+"escape" 21 "Привет2eJ99T.daW " normal "" goal - text " "
+"1" 21 "Привет2eJ99T.daW " normal "1" goal - text " "
+"2" 21 "Привет2eJ99T.daW " normal "12" goal - text " "
+"c" 21 "Привет2eJ99T.daW " normal "12c" goal - text " "
+"1" 21 "Привет2eJ99T.daW " normal "12c1" goal - text " "
+"2" 21 "Привет2eJ99T.daW " normal "12c12" goal - text " "
+"i" 21 "Привет2eJ99T.daW " normal "12c12i" goal - text " "
+"é" 21 "Привет2eJ99T.daW " normal "" goal - text " "
+case 14
+"left" 44 "ñandú a<b>\n\n\t x.y... ... < cПривет<a1>word " normal "" goal -
+"B" 29 "ñandú a<b>\n\n\t x.y... ... < cПривет<a1>word " normal "" goal -
+"2" 29 "ñandú a<b>\n\n\t x.y... ... < cПривет<a1>word " normal "2" goal -
+"D" 28 "ñandú a<b>\n\n\t x.y... ... < " normal "" goal - text "cПривет<a1>word "
+"d" 28 "ñandú a<b>\n\n\t x.y... ... < " normal "d" goal - text "cПривет<a1>word "
+"l" 27 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - text " "
+"escape" 26 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - text " "
+"escape" 25 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - text " "
+"y" 25 "ñandú a<b>\n\n\t x.y... ... <" normal "y" goal - text " "
+"y" 25 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - lines "\t x.y... ... <\n"
+"down" 25 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - lines "\t x.y... ... <\n" down
+"escape" 24 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - lines "\t x.y... ... <\n"
+"1" 24 "ñandú a<b>\n\n\t x.y... ... <" normal "1" goal - lines "\t x.y... ... <\n"
+"0" 24 "ñandú a<b>\n\n\t x.y... ... <" normal "10" goal - lines "\t x.y... ... <\n"
+"d" 24 "ñandú a<b>\n\n\t x.y... ... <" normal "10d" goal - lines "\t x.y... ... <\n"
+"t" 24 "ñandú a<b>\n\n\t x.y... ... <" normal "10dt" goal - lines "\t x.y... ... <\n"
+"." 24 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - lines "\t x.y... ... <\n" char
+"escape" 23 "ñandú a<b>\n\n\t x.y... ... <" normal "" goal - lines "\t x.y... ... <\n"
+"D" 22 "ñandú a<b>\n\n\t x.y... " normal "" goal - text "... <"
+"A" 23 "ñandú a<b>\n\n\t x.y... " insert "" goal - text "... <"
+"^" 24 "ñandú a<b>\n\n\t x.y... ^" insert "" goal - text "... <"
+"B" 25 "ñandú a<b>\n\n\t x.y... ^B" insert "" goal - text "... <"
+"f" 26 "ñandú a<b>\n\n\t x.y... ^Bf" insert "" goal - text "... <"
+"世" 29 "ñandú a<b>\n\n\t x.y... ^Bf世" insert "" goal - text "... <"
+"d" 30 "ñandú a<b>\n\n\t x.y... ^Bf世d" insert "" goal - text "... <"
+"1" 31 "ñandú a<b>\n\n\t x.y... ^Bf世d1" insert "" goal - text "... <"
+"2" 32 "ñandú a<b>\n\n\t x.y... ^Bf世d12" insert "" goal - text "... <"
+"h" 33 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" insert "" goal - text "... <"
+"escape" 32 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "" goal - text "... <"
+"k" 13 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "" goal 16 text "... <"
+"r" 13 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "r" goal 16 text "... <"
+"世" 13 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "" goal 16 text "... <" char
+"up" 11 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "" goal 16 text "... <"
+"c" 11 "ñandú a<b>\n\n\t x.y... ^Bf世d12h" normal "c" goal 16 text "... <"
+"down" 0 "\n\t x.y... ^Bf世d12h" insert "" goal - lines "ñandú a<b>\n\n"
+"I" 1 "I\n\t x.y... ^Bf世d12h" insert "" goal - lines "ñandú a<b>\n\n"
+"y" 2 "Iy\n\t x.y... ^Bf世d12h" insert "" goal - lines "ñandú a<b>\n\n"
+"2" 3 "Iy2\n\t x.y... ^Bf世d12h" insert "" goal - lines "ñandú a<b>\n\n"
+"b" 4 "Iy2b\n\t x.y... ^Bf世d12h" insert "" goal - lines "ñandú a<b>\n\n"
+"escape" 3 "Iy2b\n\t x.y... ^Bf世d12h" normal "" goal - lines "ñandú a<b>\n\n"

@@ -1,0 +1,139 @@
+// Clients with records in real files.
+namespace chord.app
+
+priv fn earlier(session: str, agent: str = "fake", cwd: str = "/w", used: f64 = 5.0) -> chord.record.Earlier {
+    chord.record.Earlier { path: "/r/$session-$agent", session: session.clone(), agent: agent.clone(), cwd: cwd.clone(), used, prompt: "do it" }
+}
+
+/// Answers the look that is asked for, if one is, with these.
+priv fn Rig.finds(mut r: Rig, all: Vec<chord.record.Earlier>) -> str {
+    for each in std.mem.replace(mut r.s.to_records, []) {
+        if each is .Look { id, only } { r.s.take([.Sessions { id, found: if only is .Some(session) { all.filter { e => e.session == session } } else { all.clone() } }], NOW) }
+    }
+    for look in std.mem.replace(mut r.s.looks, []) { r.s.placed(look.ask, .Ok(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: look.cwd.clone() }), NOW) }
+    r.heard()
+}
+
+priv fn opening(session: str, cwd: str = "/w", servers: str = "[]") -> str { "{\"sessionId\":\"$session\",\"cwd\":\"$cwd\",\"mcpServers\":$servers}" }
+
+priv const LOADS: str = "\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"sessionCapabilities\":{\"resume\":{}}}}"
+priv const BEFORE: str = "{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"before\"}}"
+
+/// Opens `old`, which has no record, as request 1.
+priv fn Rig.reopens(mut r: Rig, method: str) -> str {
+    let _ = r.calls(1, method, opening("old"))
+    let _ = r.finds([])
+    let _ = r.agent(1, LOADS)
+    let _ = r.agent(1, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"old\",\"update\":$BEFORE}")
+    r.agent(1, "\"id\":1,\"result\":{}")
+}
+
+test "earlier: a loaded session tells its past ahead of an answer without an id, and a resumed one tells none" {
+    let r = rig()
+    let lines = r.reopens("session/load").lines()
+    assert lines.len() == 3 && lines[2].contains("available_commands_update") && lines[0].contains(BEFORE) && lines[0].contains("\"sessionId\":\"old\"")
+    assert lines[1].starts_with("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"configOptions\":[],")
+    let u = rig()
+    let said = u.reopens("session/resume")
+    assert said.lines().len() == 2 && said.lines()[0].contains("\"id\":1,\"result\":{\"configOptions\":[],")
+}
+
+test "earlier: what was left open is named with its team and how many agents that had" {
+    let one = chord.transcript.Left { name: "ann", agent: "codex", team: .None }
+    let run = chord.transcript.Left { name: "bugfix 2", agent: "claude", team: .Some("bug\"fix"), agents: 3 }
+    assert left_named([]) == "" && left_named([one, run]) == ",\"chord/left_open\":[{\"name\":\"ann\",\"runtime\":\"codex\"},{\"name\":\"bugfix 2\",\"runtime\":\"claude\",\"team\":\"bug\\\"fix\",\"agents\":3}]"
+}
+
+test "earlier: an id is taken from the first request for it until its session is closed, and no new session gets it" {
+    let r = rig()
+    assert r.calls(1, "session/load", opening("old")) == ""
+    assert r.calls(2, "session/resume", opening("old")).contains("-32602,\"message\":\"Invalid params: Session old is already open here.\"")
+    // An agent that gives a new session this id: the client hears another.
+    let _ = r.finds([])
+    let _ = r.calls(3, "session/new", "{\"cwd\":\"/w\",\"mcpServers\":[]}")
+    let _ = r.agent(2, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    assert r.agent(2, "\"id\":1,\"result\":{\"sessionId\":\"old\"}").contains("\"sessionId\":\"old~2\"")
+    let _ = r.agent(1, LOADS)
+    assert r.agent(1, "\"id\":1,\"result\":{}").contains("\"id\":1,\"result\"")
+    assert r.calls(4, "session/load", opening("old")).contains("already open here")
+    let _ = r.calls(5, "session/close", "{\"sessionId\":\"old\"}")
+    assert r.calls(6, "session/load", opening("old")) == ""
+}
+
+test "earlier: one of another agent or folder is not opened, nor one with a server of the client's own, and no agent runs" {
+    let mine = "[{\"type\":\"acp\",\"name\":\"m\",\"serverId\":\"x\"}]"
+    let cases: Vec<(str, str, Vec<chord.record.Earlier>, str)> = [
+        ("/w", "[]", [earlier("old", "other")], "Session old belongs to another agent (other)."),
+        ("/w", mine.clone(), [earlier("old", "other")], "Session old belongs to another agent (other)."),
+        ("/w", mine.clone(), [earlier("old", "fake", "/there")], "Session old is in /there."),
+        // The newest of this agent's tells.
+        ("/w", "[]", [earlier("old"), earlier("old", "fake", "/there", 9.0)], "Session old is in /there."),
+        ("/w", mine, [earlier("old")], "MCP server m has an acp transport"),
+    ]
+    for (cwd, servers, found, why) in cases {
+        let r = rig()
+        let _ = r.calls(1, "session/load", opening("old", cwd, servers))
+        let said = r.finds(found)
+        assert said.contains("\"code\":-32602,\"message\":\"Invalid params: $why")
+        assert r.s.entries.is_empty() && r.s.placing.is_empty() && r.s.claimed().is_empty()
+    }
+}
+
+test "earlier: one that is taken back, or that the way out finds, while the records are read starts no agent and has one answer" {
+    for is_leaving in [false, true] {
+        let r = rig()
+        let _ = r.calls(1, "session/load", opening("old"))
+        let said = if is_leaving {
+            r.s.leave(true, NOW)
+            r.heard()
+        } else { r.says("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":1}}") }
+        said.push(r.finds([earlier("old")]))
+        assert said.lines().len() == 1 && said.contains(if is_leaving { "chord is closing" } else { "-32800" })
+        assert r.s.entries.is_empty() && r.agents.is_empty()
+    }
+}
+
+test "earlier: the list has this agent's sessions, each once, and only those of a folder where one is named" {
+    let all: Vec<chord.record.Earlier> = [earlier("a", "fake", "/w", 1000.0), earlier("a", "fake", "/w", 2000.0), earlier("b", "fake", "/there", 3000.0), earlier("c", "other")]
+    let r = rig()
+    let _ = r.calls(1, "session/list", "{\"cwd\":\"/w\"}")
+    let a = "{\"sessionId\":\"a\",\"cwd\":\"/w\",\"title\":\"do it\",\"updatedAt\":\"1970-01-01T00:00:02.000Z\"}"
+    assert r.finds(all).contains("\"result\":{\"sessions\":[$a]}")
+    // Two at once are looked for one after the other.
+    let _ = r.calls(2, "session/list", "{}")
+    let _ = r.calls(3, "session/list", "{\"cwd\":\"/none\"}")
+    let said = r.finds(all)
+    assert said.lines().len() == 1 && said.contains("\"id\":2,\"result\":{\"sessions\":[{\"sessionId\":\"b\"") && said.contains(a)
+    assert r.finds(all).contains("\"id\":3,\"result\":{\"sessions\":[]}")
+    let _ = r.calls(4, "session/list", "{}")
+    r.s.take([.NoSessions { id: r.s.asked_records, why: "PathAccessException: no" }], NOW)
+    assert r.heard().contains("\"error\":{\"code\":-32603,\"message\":\"Internal error\",\"data\":{\"details\":\"no\"}}")
+}
+
+test "earlier: a title for a session that is not open goes into its record, for its agent to hear of later" {
+    let r = rig()
+    let titled = "{\"sessionId\":\"old\",\"title\":\" a \\n b \"}"
+    let _ = r.calls(1, "session/set_title", titled)
+    assert r.finds([earlier("old", "other")]).contains("\"code\":-32002")
+    for (why, said) in [(Option<str>.None, "\"result\":{\"title\":\"a b\"}"), (Option.Some("FileSystemException: full"), "\"data\":{\"details\":\"full\"}")] {
+        let _ = r.calls(2, "session/set_title", titled)
+        let .Some(.Look { id, only }) = (try r.s.to_records.pop()).ok() else { return assert false }
+        assert only == .Some("old")
+        r.s.take([.Sessions { id, found: [earlier("old")] }], NOW)
+        let .Some(.Put { id: put, path, text }) = (try r.s.to_records.pop()).ok() else { return assert false }
+        assert path == "/r/old-fake" && text == "{\"type\":\"renamed\",\"title\":\"a b\",\"at\":1000,\"pending\":true}\n"
+        assert r.heard() == ""
+        r.s.take([.Put { id: put, why: why.clone() }], NOW)
+        assert r.heard().contains(said)
+    }
+}
+
+test "earlier: a record that cannot be written is said of its own session" {
+    let r = rig()
+    let _ = r.opens(1, "a")
+    let _ = r.opens(2, "b")
+    r.s.take([.NotKept { session: r.s.entries[1].session, why: "no" }], NOW)
+    let _ = r.heard()
+    let warned = [r.s.entries[i].app.sessions[0].transcript.entries.any({ each => each.body is .Warning { .. } }) for i in 0..2]
+    assert warned == [false, true] && r.s.err.len() == 1
+}

@@ -1,0 +1,28 @@
+namespace chord.session
+
+test "a cancelled search cannot supply a later prompt, even for the same path" {
+    let t = ready()
+    assert t.send("@same") == "find 1 same; taken turn-1"
+    assert t.want(.Interrupt) == "stop find 1; over turn-1 cancelled"
+    assert t.send("new @same") == "find 2 same; taken turn-2"
+    assert t.give(.Found { search: 1, names: ["same"] }) == ""
+    assert t.send("next") == "taken turn-3"
+    assert t.rows() == "next"
+    let sent = t.s.step(.Found { search: 2, names: [] }, t.now())
+    assert sent.len() == 2
+    if sent[0] is .Write { line } {
+        assert line.contains("\"method\":\"session/prompt\"")
+        assert line.contains("\"prompt\":[{\"type\":\"text\",\"text\":\"new @same\"}]")
+    } else { assert false }
+    if sent[1] is .Keep { text } {
+        let lines = text.lines()
+        assert lines.len() == 4
+        assert lines[0].starts_with("{\"type\":\"session\",")
+        assert lines[1] == "{\"type\":\"opened\",\"at\":1005000}"
+        assert lines[2] == "{\"type\":\"state\",\"options\":{}}"
+        assert lines[3] == "{\"type\":\"prompt\",\"turnId\":\"turn-2\",\"at\":1005000,\"prompt\":\"new @same\",\"images\":0}"
+    } else { assert false }
+    assert t.give(.Found { search: 2, names: ["same"] }) == ""
+    assert t.stops(2, "end_turn") == ""
+    assert t.wait(1000) == "over turn-2 end_turn; session/prompt 3"
+}

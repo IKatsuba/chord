@@ -1,0 +1,28 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › wait:200 mode:plan wait:900 usage:
+   170000/200000 wait:900 mode:default
+   hold
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ⏸ plan mode on       Opus 5.6 · high
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-13 #47e7a5
+6:14-37 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-16 #48968c
+11:23-38 - - dim

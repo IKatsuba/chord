@@ -1,0 +1,60 @@
+namespace chord.session
+
+test "a malformed remote id restarts quiet but cannot take over a settling turn" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.send("two")
+    assert t.stops(2, "end_turn") == ""
+    let before = t.drawn()
+    let odd = r#"{"sessionUpdate":"user_message_chunk","messageId":{},"content":{"type":"text","text":"ignored"}}"#
+    assert t.wait(999) == ""
+    assert t.update_in("s", odd) == ""
+    assert t.s.due(t.now()) == .Some(1000)
+    assert t.s.owed == 0 && !t.s.has_remote() && t.drawn() == before
+    assert t.wait(999) == ""
+    assert t.update_in("other", odd) == ""
+    assert t.s.due(t.now()) == .Some(1)
+    assert t.wait(1) == "over turn-1 end_turn; session/prompt 3"
+}
+
+test "a cycle permission survives either end order and belongs only to that cycle" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let t = ready_as(CLAUDE)
+    let _ = t.send("one")
+    let _ = t.want(.Interrupt)
+    let _ = t.update_in("s", r#"{"sessionUpdate":"user_message_chunk","messageId":"m","content":{"type":"text","text":"phone"}}"#)
+    assert t.asks("90") == "ASKED 1"
+    let events: Vec<u64> = [0, 1, 2, 3, 4]
+    let sent: u64 = 0
+    let answered: u64 = 0
+    while !events.is_empty() {
+        let event = events.remove(rng.below(events.len()))?
+        let out = match event {
+            0 => t.stops(2, "cancelled"),
+            1 => t.update_in("s", r#"{"sessionUpdate":"session_end"}"#),
+            2 => t.send("two"),
+            3 | 4 => t.pick(1, "yes"),
+            _ => "",
+        }
+        if out.contains("session/prompt 3") { sent += 1 }
+        if out.contains("reply 90 yes") { answered += 1 }
+        if t.wait(rng.below(1200)).contains("session/prompt 3") { sent += 1 }
+    }
+    if t.wait(6000).contains("session/prompt 3") { sent += 1 }
+    assert sent == 1 && answered == 1 && t.s.waits.is_empty()
+    assert t.drawn().contains("cycle-1 permission Run 90: yes")
+    assert t.stops(3, "end_turn") == "over turn-2 end_turn"
+}
+
+test "a compaction opened in the quiet after a permission stays asked when idle" {
+    let t = ready()
+    let _ = t.asks("8")
+    let _ = t.send("work")
+    let _ = t.escape(1)
+    let update = r#"{"sessionUpdate":"compaction_update","compactionId":"x","status":"in_progress"}"#
+    let _ = t.update_in("s", update)
+    assert t.wait(1000) == "session/prompt 2"
+    let _ = t.stops(2, "end_turn")
+    let _ = t.update_in("s", update)
+    assert (if t.s.transcript.entries[1].body is .Compaction { compaction } { !compaction.is_unasked } else { false })
+}

@@ -1,0 +1,77 @@
+/// What a session has of the tasks it started: their work is drawn in its transcript, and what they ask is asked in it. The agent of a task has a
+/// session of its own, which `app` runs; here a task is known by its id alone.
+namespace chord.session
+
+/// What a task comes to, for the session that started it.
+pub enum OfTask {
+    /// How it stands: an update of a subagent, for the record too.
+    Stands { update: str }
+    /// A part of its work, or of that of a subagent of its own by this id, "" for none. Its own record has it.
+    Worked { update: str, subagent: str, is_unasked: bool }
+    Served { call: chord.transcript.Served }
+    /// What it could not be put on, and what else is to be known of it.
+    NotOn { why: str }
+    Warned { why: str }
+    /// A link it asked for has been followed: for a client, as `Up.Followed`.
+    Followed { params: str }
+    /// It asks this, as its own session has it; and waits for no answer to it any more, or to anything.
+    Asks { wait: Wait }
+    AsksNoMore { wait: u64 }
+    Over
+    /// What goes ahead of the person's next prompt, as from the task.
+    Ahead { from: chord.transcript.Sender, text: str }
+}
+
+/// An answer of the person's to what a task asks.
+pub enum Passed { Option { option: Option<str> }, Input { reply: Reply } }
+
+/// Whether it does one job for another.
+pub fn Session.is_task(s: Session) -> bool { if s.spec.beside is .Some(its) { its.task.is_some() } else { false } }
+
+/// The requests of the task `id` that are open here, by the numbers of its own session.
+pub fn Session.asked_by_task(s: Session, id: str) -> Vec<u64> { [w.ask for w in s.waits if w.task == id] }
+
+fn Session.hear_task(mut s: Session, id: str, told: OfTask, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing | .Closed { return s.hear_last_of_task(told, now) }
+    if !s.has_id || s.phase is .Failed { .. } { return }
+    let turn = s.stamp()
+    match told {
+        .Stands { update } => {
+            let doc = read(update)
+            let came = chord.transcript.Came { at: .Some(now.ms) }
+            let _ = s.transcript.apply(turn, doc.root(), came)
+            s.keep_update(turn, doc.root(), came, .None, now)
+            s.relay(s.id, doc.root(), mut out, false)
+        },
+        .Worked { update, subagent, is_unasked } => {
+            let doc = read(update)
+            let whose = if subagent.is_empty() { id } else { subagent }
+            let _ = s.transcript.apply_under(whose, turn, doc.root(), chord.transcript.Came { at: .Some(now.ms), is_unasked, is_asked: s.shows_wait() })
+            s.relay(whose, doc.root(), mut out, is_unasked)
+        },
+        .Served { call } => s.transcript.served_under(id, call),
+        .NotOn { why } => {
+            s.transcript.append(turn, .Failed { failure: chord.transcript.Failure { message: why.clone() } })
+            s.up(.Warned { why: why.clone() }, mut out)
+        },
+        .Warned { why } => {
+            s.transcript.append(turn, .Warning { message: why.clone() })
+            s.up(.Warned { why: why.clone() }, mut out)
+        },
+        .Followed { params } => s.up(.Followed { params: params.clone() }, mut out),
+        .Asks { wait } => s.ask_for_task(id, wait, now, mut out),
+        .AsksNoMore { wait } => s.let_go_of(now, mut out) { w => w.task == id && w.ask == wait },
+        .Over => s.let_go_of(now, mut out) { w => w.task == id },
+        .Ahead { from, text } => s.ahead.push(from.wrap(text)),
+    }
+}
+
+/// The session is over, and a task of its with it: how that ended goes into its record still, under its last turn.
+priv fn Session.hear_last_of_task(mut s: Session, told: OfTask, now: Now) {
+    let .Stands { update } = told else { return }
+    let turn = s.keeper.costs.last_turn() ?? ""
+    if turn.is_empty() { return }
+    let doc = read(update)
+    let _ = s.transcript.apply(turn, doc.root(), chord.transcript.Came { at: .Some(now.ms) })
+    s.keep_last(turn, update)
+}

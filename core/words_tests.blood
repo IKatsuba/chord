@@ -1,0 +1,124 @@
+/// The cases that say most; `core/cases/words.cases` has more.
+namespace chord.words
+
+/// The call that `fields`, the inside of a JSON object, tells of.
+priv fn called(fields: str) -> chord.transcript.ToolCall {
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",$fields}") catch { std.json.Bad { .. } => return called("\"title\":\"bad JSON\"") }
+    let t = chord.transcript.Transcript.new()
+    let _ = t.apply("t", doc.root(), chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+    if move t.take(0) is .Tool { call } { call } else { chord.transcript.asked_call(doc.root()) }
+}
+
+priv fn named(fields: str) -> str {
+    let h = headline(called(fields))
+    "${h.name}${h.tag}|${h.arg ?? "none"}"
+}
+
+/// The lines of an output, a terminal's after `term`, and what is folded after `+`.
+priv fn told(fields: str, is_asked: bool = false, is_over: bool = false) -> str {
+    let o = output(called(fields), is_asked, is_over)
+    let out = std.text.join(o.lines, "/")
+    if o.hidden > 0 { out.push(" +${o.hidden}") }
+    for t in o.terminals {
+        out.push(" term ${std.text.join(t.lines, "/")} +${t.hidden}")
+        if !t.note.is_empty() { out.push(" ${t.note}${if t.has_failed { "!" } else { "" }}") }
+    }
+    if !o.edits.is_empty() { out.push(" edits ${o.edits[0]}") }
+    out
+}
+
+priv fn text(words: str) -> str { "{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(words)}}}" }
+
+test "a call is named by its title's first word, else by its kind" {
+    for (title, kind, want) in [
+        ("Read src/main.tsx", "read", "Read|src/main.tsx"), ("Write `a b`", "edit", "Write|a b"), ("`ls -l`", "execute", "Bash|ls -l"),
+        ("ls -l", "execute", "Bash|ls -l"), ("", "search", "Search|none"), ("Terminal", "execute", "Terminal|none"), ("Edit2 a", "edit", "Update|Edit2 a"),
+        ("a`b`", "odd", "Tool|a`b`"), ("``", "", "Tool|``"), ("Run a\n  b", "execute", "Run|a\n  b"), ("Read\u{a0}a", "read", "Read|Read\u{a0}a"), ("Read\u{85}a", "read", "Read\u{85}a|none"),
+    ] { assert named("\"title\":${chord.json.encoded(title)},\"kind\":\"$kind\"") == want }
+}
+
+test "an MCP call is named by its server and tool, its arguments as JSON without the braces" {
+    let input = r#""rawInput":{"path":"a\nb","n":1.0,"path":"last"}"#
+    assert named("\"title\":\" mcp__files__write_file \",$input") == "files - write_file (MCP)|path: \"last\", n: 1.0"
+    for (title, want) in [("mcp____a", "Tool|mcp____a"), ("mcp_____a", "_ - a (MCP)|none"), ("mcp__a__b__c", "a - b__c (MCP)|none"), ("mcp__a__", "Tool|mcp__a__")] { assert named("\"title\":\"$title\"") == want }
+    assert named(r#""title":"Read a","_meta":{"chord/mcp":{"server":"","tool":"t","arguments":["\u007f"]}}"#) == " - t (MCP)|[\"\\u007f\"]"
+    assert named(r#""title":"Read a","_meta":{"chord/mcp":{"tool":"t"}}"#) == "Read|a"
+}
+
+test "a headline of one row has the first line of its argument, and a style opened in it goes on" {
+    let h = headline(called(r#""title":"Run \u001b[31mone  \ntwo""#))
+    assert h.text() == "\u{1b}[1mRun\u{1b}[22m(\u{1b}[31mone  \ntwo)"
+    assert h.first_line().text() == "\u{1b}[1mRun\u{1b}[22m(\u{1b}[31mone)"
+    assert Headline { name: "A", tag: " t", arg: .Some("") }.text() == "\u{1b}[1mA\u{1b}[22m\u{1b}[2m t\u{1b}[22m()"
+}
+
+test "a call without output says where it stands, until its turn is over" {
+    for (status, now, over) in [("pending", "Waiting…", ""), ("in_progress", "Running…", ""), ("failed", "Failed", "Failed"), ("completed", "", ""), ("odd", "Waiting…", "")] {
+        assert told("\"status\":\"$status\"") == now && told("\"status\":\"$status\"", false, true) == over
+    }
+    assert told("\"status\":\"in_progress\",\"content\":[${text("one\r\n\r\ntwo \n")}]", true) == "Waiting…/one//two"
+    assert told("\"status\":\"failed\",\"content\":[${text(" \n")},{\"type\":\"content\",\"content\":{\"type\":\"image\"}},${text("b")}]") == "Error: [image]/b"
+}
+
+test "what was read is folded after three lines, and nothing else is" {
+    let content = "\"content\":[${text("1\n2")},${text("3\n4\n5")},{\"type\":\"diff\",\"path\":\"a\",\"newText\":\"b\"}]"
+    assert told("\"kind\":\"read\",\"status\":\"completed\",$content") == "1/2/3 +2 edits 2"
+    assert told("\"kind\":\"search\",\"status\":\"completed\",$content") == "1/2/3/4/5 edits 2"
+}
+
+/// A failed call whose terminal wrote `data`, as JSON, and ended as `how` says, if it did.
+priv fn ran(data: str, how: Option<str> = .None) -> str {
+    let end = if how is .Some(how) { ",\"terminal_exit\":{\"terminal_id\":\"t\"$how}" } else { "" }
+    told("\"status\":\"failed\",\"content\":[{\"type\":\"terminal\",\"terminalId\":\"t\"}],\"_meta\":{\"terminal_output\":{\"terminal_id\":\"t\",\"data\":\"$data\"}$end}")
+}
+
+test "a terminal shows its last three lines and why it ended" {
+    assert ran("\\na\\n\\nb\\nc  \\n\\n", .Some(",\"exit_code\":3.0")) == " term /b/c +2 Exit code 3!"
+    assert ran("", .Some(",\"exit_code\":0")) == "Failed term  +0 (No output)"
+    assert ran("a", .Some(",\"exit_code\":1,\"signal\":\"SIG\\nKILL\\n\"")) == " term a +0 Killed by SIG KILL!"
+    assert ran("a") == "Failed term a +0" && ran("") == "Failed"
+}
+
+test "a path is shown from the session's folder, else from home, else whole" {
+    let bases = Bases { folders: ["/tmp/w", "/private/tmp/w"], homes: ["/home/x"] }
+    for (path, want) in [
+        ("/tmp/w/a/b", "a/b"), ("/private/tmp/w/a", "a"), ("/tmp/w", "."), ("/tmp/w/..x", "..x"), ("/tmp/wa", "/tmp/wa"), ("/home/x/n", "~/n"), ("/home/x", "~"), ("../a", "../a"), ("", ""),
+    ] { assert shown_file(path, bases) == want }
+    assert shown_file("/tmp/w/a", Bases {}) == "/tmp/w/a"
+}
+
+test "a folder is shown under the session's first name for it, and from home" {
+    let bases = Bases { folders: ["/home/x/w", "/private/w"], homes: ["/home/x", "/private/x"] }
+    for (path, want) in [
+        ("/private/w/a", "~/w/a"), ("/private/w", "~/w"), ("/home/x/w", "~/w"), ("/home/x", "~"), ("/private/x/n", "~/n"), ("/home/xy", "/home/xy"), ("a/b", "a/b"),
+    ] { assert shown_folder(path, bases) == want }
+    assert shown_folder("/a", Bases {}) == "/a"
+}
+
+/// A call `id` that waits to run.
+priv fn identified(id: str, title: str) -> chord.transcript.Body {
+    let call = called("\"title\":\"$title\",\"status\":\"pending\"")
+    call.id = id.clone()
+    .Tool { call: move call }
+}
+
+/// Whatever stands before the call that waits, no line is made of it.
+@budget(max_heap_allocs: 40)
+priv fn below(a: chord.transcript.Subagent, asked: Vec<str>) -> Below { agent_below(a, asked) }
+
+test "of a group's subagent the call that waits is found, however late, and only its line is made" {
+    let work = chord.transcript.Transcript.new()
+    for i in 0..500 { work.append("t", identified("c$i", "Call $i ${"long ".repeat(200)}")) }
+    // One waved through is no line, whatever is asked about it.
+    let waved = called("\"title\":\"Review\"")
+    waved.id = "g"
+    waved.guardian = .Some("approved")
+    work.append("t", .Tool { call: move waved })
+    work.append("t", identified("late", "Read late"))
+    work.append("t", identified("last", "Read last"))
+    let a = chord.transcript.Subagent { id: "a", work: move work }
+    for (asked, name, is_waiting) in [("late", "late", true), ("g", "last", false), ("none", "last", false)] {
+        let .Call { line } = below(a, [asked.clone()]) else { assert false; return }
+        assert line.headline.text().contains(name) && line.is_waiting == is_waiting
+    }
+}

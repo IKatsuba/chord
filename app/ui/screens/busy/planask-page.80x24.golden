@@ -1,0 +1,58 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ››› Waiting for permission… (0s)
+  ⎿  ☒ Read the code that is there
+     ☒ Write down what is missing
+     ◐ Build the first part
+     ☐ Test it
+     ☐ Build the second part
+     ☐ Test that too
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Write src/big.txt                                           ↓ 61 lines below │
+│                                                                              │
+│ Do you want to proceed?                                                      │
+│ ❯ 1. Yes                                                                     │
+│   2. Yes, and don't ask again for this session                               │
+│   3. No                                                                      │
+│                                                                              │
+│ Esc to reject                                                                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+2:2-6 - - dim
+2:7-34 - - dim+strike
+3:5-6 - - dim
+3:7-33 - - dim+strike
+4:5-27 - - bold
+9:0-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-19 #b1b9f9 - bold
+10:62-78 - - dim
+10:79-80 #b1b9f9
+11:0-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-15 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-17 - - dim

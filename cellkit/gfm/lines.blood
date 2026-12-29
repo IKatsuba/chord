@@ -1,0 +1,364 @@
+// Follows the patterns of `markdown` 7.3.1 that its block syntaxes tell a line by:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+namespace cellkit.gfm
+
+/// What a line can be, by its text alone; `ROW` by itself, as only the line before asks.
+const KNOWN: u32 = 1
+const BLANK: u32 = 2
+const FENCE: u32 = 4
+const LIST: u32 = 8
+/// Its marker is a number other than 1, and it has something after its marker.
+const NOT_ONE: u32 = 16
+const FULL: u32 = 32
+const HTML: u32 = 64
+/// It is a tag alone, which ends no paragraph.
+const TAG: u32 = 128
+const SETEXT: u32 = 256
+const HEADER: u32 = 512
+const CODE: u32 = 1024
+const QUOTE: u32 = 2048
+const RULE: u32 = 4096
+const DEFINITION: u32 = 8192
+const ROW_KNOWN: u32 = 16384
+const ROW: u32 = 32768
+
+/// A line: `text[from..to]`, after `tab` more spaces, which are left of a tab that was cut.
+///
+/// Up to `first` and past `ink` it is blank. `bar` is after its last character that a dot does not match. From `rule` on it holds one of
+/// `*-_` and blanks only, `third` right after the third last of them. Lines up to `blank_to` are blank.
+@derive(Copy)
+priv struct Source { from: u32, to: u32, tab: u32, marks: u32 = 0, first: u32, ink: u32, bar: u32, rule: u32, third: u32, blank_to: u32 = 0 }
+
+/// A number for each line, and over each pair of numbers the greater one, up to a single one at 1.
+priv struct Peaks { size: u64 = 1, at: Vec<u8> = [] }
+
+priv fn new_peaks(count: u64) -> Peaks {
+    let size: u64 = 1
+    while size < count { size *= 2 }
+    Peaks { size, at: [0 for _ in 0..2 * size] }
+}
+
+priv fn put_peak(mut p: Peaks, i: u64, value: u8) {
+    let at = i + p.size
+    p.at[at] = value
+    while at > 1 {
+        at /= 2
+        let most = std.num.max(p.at[2 * at], p.at[2 * at + 1])
+        if p.at[at] == most { return }
+        p.at[at] = most
+    }
+}
+
+/// The first line from `i` on, before `to`, with `least` or more; `to` if there is none.
+priv fn next_peak(p: Peaks, i: u64, to: u64, least: u8) -> u64 {
+    if i >= to { return to }
+    let at = i + p.size
+    while p.at[at] < least {
+        while at % 2 == 1 { at /= 2 }
+        if at == 0 { return to }
+        at += 1
+    }
+    while at < p.size { at = if p.at[2 * at] >= least { 2 * at } else { 2 * at + 1 } }
+    std.num.min(at - p.size, to)
+}
+
+priv fn line_of(text: str, from: u64, to: u64) -> Source {
+    let ink = to
+    while ink > from && is_blank(text.byte(ink - 1)) { ink -= 1 }
+    let bar: u64 = 0
+    let rule = to
+    let third: u64 = 0
+    let count: u64 = 0
+    let mark = if ink > from { text.byte(ink - 1) } else { ' ' }
+    let is_rule = mark == '*' || mark == '-' || mark == '_'
+    let at = ink
+    while at > from {
+        at -= 1
+        let c = text.byte(at)
+        if bar == 0 && (c == '\r' || c == 0xE2 && is_separator(text, at)) { bar = at + 1 }
+        if is_rule && c == mark {
+            count += 1
+            if count == 3 { third = at + 1 }
+        } else if !is_blank(c) { is_rule = false }
+        if is_rule { rule = at } else if bar > 0 { break }
+    }
+    Source { from: from.to_u32(), to: to.to_u32(), tab: 0, first: past_blanks(text, from, to).to_u32(), ink: ink.to_u32(), bar: bar.to_u32(), rule: rule.to_u32(), third: third.to_u32() }
+}
+
+/// The byte at `at`, a space from `to` on.
+priv fn byte_in(text: str, at: u64, to: u64) -> u8 { if at < to { text.byte(at) } else { ' ' } }
+
+/// Past at most three spaces.
+priv fn past_three(text: str, from: u64, to: u64) -> u64 {
+    let at = from
+    while at < to && at < from + 3 && text.byte(at) == ' ' { at += 1 }
+    at
+}
+
+priv fn past_blanks(text: str, from: u64, to: u64) -> u64 {
+    let at = from
+    while at < to && is_blank(text.byte(at)) { at += 1 }
+    at
+}
+
+priv fn past_all(text: str, from: u64, to: u64, char: u8) -> u64 {
+    let at = from
+    while at < to && text.byte(at) == char { at += 1 }
+    at
+}
+
+/// Past the white space that `trim` takes off.
+priv fn past_white_to(text: str, from: u64, to: u64) -> u64 {
+    let at = from
+    while at < to {
+        let c = std.text.decode_char(text, at).c
+        if !is_space(c) && c != 0x85 { break }
+        at = end_of(text, at)
+    }
+    at
+}
+
+/// Whether only what `\s` matches is left.
+priv fn is_spent(text: str, from: u64, to: u64) -> bool {
+    let at = from
+    while at < to {
+        if !is_space(std.text.decode_char(text, at).c) { return false }
+        at = end_of(text, at)
+    }
+    true
+}
+
+/// Whether blanks of `size` cells or more start the text, which `tab` cells stand before.
+priv fn is_indented(text: str, from: u64, to: u64, tab: u64, size: u64) -> bool {
+    let at = from
+    let cells: u64 = 0
+    while at < to && cells + tab < size && is_blank(text.byte(at)) {
+        cells += if text.byte(at) == '\t' { 4 - cells % 4 } else { 1 }
+        at += 1
+    }
+    cells + tab >= size
+}
+
+/// How many cells of blanks start the text, after `tab` of them. An item asks for no more than 20 (`Reader.list`).
+priv fn indent_of(text: str, from: u64, to: u64, tab: u64) -> u8 {
+    let at = from
+    let cells: u64 = 0
+    while at < to && cells + tab < 32 && is_blank(text.byte(at)) {
+        cells += if text.byte(at) == '\t' { 4 - cells % 4 } else { 1 }
+        at += 1
+    }
+    (cells + tab).to_u8()
+}
+
+/// Where the text starts after `size` cells of blanks, and how much of a tab is left there.
+priv fn dedent(text: str, from: u64, to: u64, size: u64) -> (u64, u64) {
+    let at = from
+    let cells: u64 = 0
+    let left: u64 = 0
+    while at < to && at < from + size && is_blank(text.byte(at)) {
+        let is_tab = text.byte(at) == '\t'
+        cells += if is_tab { 4 } else { 1 }
+        if is_tab { left = cells.saturating_sub(size) }
+        if cells >= size { return (at + 1, left) }
+        at += 1
+    }
+    (at, 0)
+}
+
+/// Adds `text` without the blanks each of its lines starts with; for that `\r` and the separators end a line too.
+priv fn push_flush(mut out: str, text: str) {
+    let at: u64 = 0
+    while at < text.len() {
+        at = past_blanks(text, at, text.len())
+        let from = at
+        while at < text.len() && text.byte(at) != '\n' && text.byte(at) != '\r' && !is_separator(text, at) { at += 1 }
+        if at < text.len() { at = end_of(text, at) }
+        out.push(text[from..at])
+    }
+}
+
+/// Whether a line is the dashes under a table's header. Up to `first` it is blank.
+priv fn is_row(text: str, from: u64, first: u64, to: u64) -> bool {
+    let at = past_three(text, from, to)
+    if at < to && text.byte(at) == '|' { at += 1 }
+    let has_pipe = false
+    loop {
+        at = past_blanks(text, std.num.max(at, first), to)
+        if at == to { return has_pipe }
+        if text.byte(at) == ':' { at += 1 }
+        let dashes = past_all(text, at, to, '-')
+        if dashes == at { return false }
+        at = if dashes < to && text.byte(dashes) == ':' { dashes + 1 } else { dashes }
+        at = past_blanks(text, at, to)
+        if at == to { return has_pipe }
+        if text.byte(at) != '|' { return false }
+        has_pipe = true
+        at += 1
+    }
+}
+
+priv fn aligns_of(text: str, from: u64, to: u64) -> Vec<cellkit.Align> {
+    let out: Vec<cellkit.Align> = []
+    let has_started = false
+    let has_dash = false
+    let align: cellkit.Align = .Left
+    let is_left = false
+    for at in from..to {
+        let c = text.byte(at)
+        if is_blank(c) || !has_started && c == '|' { continue }
+        has_started = true
+        if c == '|' {
+            out.push(align)
+            has_dash = false
+            align = .Left
+            is_left = false
+            continue
+        }
+        if c == ':' {
+            if !has_dash { is_left = true } else { align = if is_left { .Center } else { .Right } }
+            if has_dash { is_left = false }
+        }
+        has_dash = true
+    }
+    if has_dash { out.push(align) }
+    out
+}
+
+@derive(Copy)
+priv struct Header { level: u64, from: u64, to: u64 }
+
+/// The heading that starts at `at`, at a `#`, and where its text is. Marks that close it are no part of it, but a space
+/// after them makes them that if nothing stands before them.
+priv fn header(text: str, at: u64, to: u64) -> Option<Header> {
+    let from = past_all(text, at, to, '#')
+    let level = from - at
+    if level > 6 { return .None }
+    let h = Header { level, from, to }
+    if from == to { return .Some(h) }
+    let c = text.byte(from)
+    // Where only white space is left.
+    let end = to
+    while end > from {
+        let before = text.floor_char_boundary(end - 1)
+        if !is_space(std.text.decode_char(text, before).c) { break }
+        end = before
+    }
+    let hashes = end
+    while hashes > from && text.byte(hashes - 1) == '#' { hashes -= 1 }
+    let mark = if hashes > from { text.floor_char_boundary(hashes - 1) } else { from }
+    // The white space before the closing marks, if it is that.
+    let is_closed = hashes > from && hashes < end && is_space(std.text.decode_char(text, mark).c)
+    if c == ' ' || c == '\t' || c == 0xB || c == 0xC {
+        let stop = to
+        for i in from + 1..to {
+            if text.byte(i) == '\r' || is_separator(text, i) {
+                stop = i
+                break
+            }
+        }
+        if is_closed && mark > from && mark <= stop { return .Some(Header { level, from, to: hashes }) }
+        if end < to && std.num.max(end, from + 1) <= stop && std.num.max(end, from + 1) < to { return .Some(h) }
+        if stop == to {
+            let is_only = !trimmed(text[from..to]).is_empty() && past_all(text, past_white_to(text, from, to), to, '#') == to
+            return .Some(if is_only { Header { level, from, to: from } } else { h })
+        }
+    }
+    // Without a text: white space, marks and white space.
+    if is_closed && mark == from { return .Some(Header { level, from, to: hashes }) }
+    if end == from { return .Some(h) }
+    .None
+}
+
+/// The box of a task, `[ ] ` or `[x] `, if one starts the text.
+priv fn task_at(text: str, from: u64, to: u64) -> cellkit.Task {
+    let at = past_three(text, from, to)
+    if at + 4 > to || text.byte(at) != '[' || text.byte(at + 2) != ']' || !is_blank(text.byte(at + 3)) { return .None }
+    match text.byte(at + 1) { ' ' => .Open, 'x' | 'X' => .Done, _ => .None }
+}
+
+/// Which HTML starts at `at`: 1 `<pre>` and such, 2 a comment, 3 an instruction, 4 a declaration, 5 CDATA, 6 a tag that
+/// makes a block, 7 any other tag alone on its line; 0 for none.
+priv fn html_start(text: str, at: u64, to: u64) -> u64 {
+    let name = at + 1
+    let is_closing = byte_in(text, name, to) == '/'
+    if is_closing { name += 1 }
+    let end = name
+    while end < to && is_alnum(text.byte(end)) { end += 1 }
+    let is_ended = end == to || is_space(std.text.decode_char(text, end).c) || text.byte(end) == '>'
+    if end > name {
+        let word = lowered(text[name..end])
+        if is_ended && !is_closing && (word == "pre" || word == "script" || word == "style" || word == "textarea") { return 1 }
+        if (is_ended || end + 1 < to && text.byte(end) == '/' && text.byte(end + 1) == '>') && end - name <= 10 && BLOCK_TAGS.contains(" $word ") { return 6 }
+    }
+    let line = text[at..to].clone()
+    if line.starts_with("<!--") { return 2 }
+    if line.starts_with("<?") { return 3 }
+    if line.len() > 2 && line.byte(1) == '!' && is_letter(line.byte(2)) { return 4 }
+    if begins(line, 0, "<![") && begins(line, 3, "cdata[") { return 5 }
+    let known = Known { remembers: false }
+    if is_closing || end > name {
+        let past = html_end(mut known, line, 0)
+        if past > 0 && is_spent(line, past, line.len()) { return 7 }
+    }
+    0
+}
+
+const BLOCK_TAGS: str = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param section source summary table tbody td tfoot th thead title tr track ul "
+
+priv fn lowered(text: str) -> str {
+    let out = ""
+    for c in text.chars() { out.push(as_text(if c >= 'A' && c <= 'Z' { c + 32 } else { c })) }
+    out
+}
+
+priv fn ends_html(text: str, from: u64, to: u64, which: u64) -> bool {
+    let line = text[from..to].clone()
+    match which {
+        1 => {
+            line = lowered(line)
+            line.contains("</pre>") || line.contains("</script>") || line.contains("</style>") || line.contains("</textarea>")
+        }
+        2 => line.contains("-->"),
+        3 => line.contains("?>"),
+        4 => line.contains(">"),
+        _ => line.contains("]]>"),
+    }
+}
+
+/// Whether a line that is so ends the text before it whatever follows.
+priv fn is_start(m: u32) -> bool { m & (FENCE | BLANK | HEADER | QUOTE | RULE) != 0 || m & HTML != 0 && m & TAG == 0 }
+
+/// Whether a line of a quote may lack the marker, after a line that is `last`.
+priv fn goes_on(m: u32, last: u32) -> bool {
+    let is_words = m & (FENCE | LIST | BLANK | HTML | HEADER | CODE | QUOTE | RULE | DEFINITION) == 0 && last & (BLANK | FENCE) == 0
+    is_words || m & CODE != 0 && m & (LIST | BLANK) == 0 && last & CODE == 0
+}

@@ -1,0 +1,38 @@
+/// A proposal read, set against the saved team and kept. More are in `core/cases/teamsaid.cases`.
+namespace chord.teams
+
+priv const GOOD: str = "{\"name\":\"bugfix\",\"description\":\"d\",\"lead\":{\"agent\":\"claude\"},\"members\":[{\"name\":\"a\",\"role\":\"r\",\"agent\":\"codex\",\"instructions\":\"i\"},{\"name\":\"b\",\"role\":\"r\",\"agent\":\"codex\",\"effort\":\"high\",\"instructions\":\"i\"}],\"body\":\"\\nx\\n\"}"
+
+priv fn refused_for(text: str) -> str fails { std.json.Bad } {
+    let doc = chord.json.read(text)?
+    try { let _ = proposed(doc.root(), ["claude", "codex"])?; "" } catch { Problem { why } => why.clone() }
+}
+
+test "teams: a proposal is checked as its file would be, its name before all else" {
+    assert refused_for(GOOD)? == ""
+    assert refused_for(GOOD.replace("\"bugfix\"", "2"))? == "name is missing" && refused_for("{}")? == "name is missing"
+    assert refused_for(GOOD.replace("\"body\"", "\"more\":1,\"body\""))? == "unrecognized key: \"more\""
+}
+
+test "teams: what is kept of a proposal reads back as the same team" {
+    let doc = chord.json.read(GOOD)?
+    let (name, team) = proposed(doc.root(), ["claude", "codex"])?
+    assert name == "bugfix" && team.body == "x"
+    let kept = chord.json.read(team.json())?
+    assert Team.read(kept.root()) == .Some(team.clone())
+    let its = Proposal { is_change: true, project: .Some(".chord/teams/bugfix.md"), before: .Some(team.clone()) }
+    assert its.json(.Not) == "{\"proposal\":\"change\",\"files\":{\"project\":\".chord/teams/bugfix.md\"},\"before\":${team.json()},\"saved\":false}"
+    // A saved file that is refused leaves nothing to set it against.
+    assert (Proposal { is_change: true, user: .Some("~/b.md") }).json(.Asked) == "{\"proposal\":\"change\",\"files\":{\"user\":\"~/b.md\"}}"
+}
+
+test "teams: each member is new, changed, gone or the same" {
+    let doc = chord.json.read(GOOD)?
+    let (_, old) = proposed(doc.root(), ["claude", "codex"])?
+    let now = old.clone()
+    now.members[0].instructions = "other"
+    now.members[1].name = "c"
+    assert member_change(old, now, "a") == .Changed && member_change(old, now, "b") == .Removed && member_change(old, now, "c") == .Added && member_change(old, old, "a") == .Same
+    now.lead.mode = .Some("plan")
+    assert now.lead.change(old.lead) == .Changed && old.lead.change(old.lead) == .Same
+}

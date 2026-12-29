@@ -1,0 +1,129 @@
+/// What chord tells main of its agents that nothing else tells it: each a turn of its own, or in the queue, and never into one that runs. As in the
+/// Dart app nobody hears of a fork, and main nothing of what it did itself.
+namespace chord.app
+
+/// A clear by the person's key, of the agent `key`, which has the session `session` since. `lost` is who sent the messages that went
+/// with it, and `later` who sent those that came since and wait for it.
+struct Wiped { key: u64, session: u64, lost: Vec<str>, later: Vec<str> = [] }
+
+/// Who started an agent hears this, where it can be told anything: of a member its lead, while that is open, and of any other main.
+priv fn App.tell_parent(mut a: App, child: chord.roster.Child, text: str, now: chord.session.Now) {
+    let .Some(at) = a.parent_at(child) else { return }
+    if a.sessions[at].takes_prompts() { a.give(at, .Want { want: .Send { prompt: chord.session.Prompt { text: text.clone(), from: .Some(chord.transcript.chord_sender()) } } }, now) }
+}
+
+/// Where the session is of whoever started an agent.
+fn App.parent_at(a: App, child: chord.roster.Child) -> Option<u64> {
+    let .Some(id) = child.lead else { return a.current(MAIN) }
+    let lead = chord.roster.lead_at(a.teller.roster.agents, id)?
+    a.current(a.teller.roster.agents[lead].key)
+}
+
+/// The agent of this key, where it is one that another started and that is open.
+fn App.child_at(a: App, key: u64) -> Option<(str, chord.roster.Child)> {
+    if key == 0 || key == MAIN { return .None }
+    let at = a.teller.roster.at(key)?
+    let its = a.teller.roster.agents[at]
+    let child = its.child.clone()?
+    if its.is_closed || child.forked_from.is_some() { .None } else { .Some((its.name.clone(), move child)) }
+}
+
+/// The program chord brought for the agent at `i`, to be named where it did not start: one that has a session did, and stayed on what it was not to be on.
+fn App.pinned_at(a: App, i: u64) -> str { if a.sessions[i].has_session() { "" } else { a.sessions[i].pinned() } }
+
+/// What has just happened in the session at `i` ends the work of its agent, or the clear that the person asked for.
+fn App.hear_child(mut a: App, i: u64, said: Vec<chord.session.News>, now: chord.session.Now) {
+    let .Some((name, child)) = a.child_at(a.owners[i].key) else { return }
+    let number = a.sessions[i].number
+    let is_there = a.sessions[i].phase is .Ready && a.sessions[i].shut_at.is_none()
+    let is_first = !a.owners[i].is_anew
+    for each in said {
+        let .Some(i) = a.at(number) else { return }
+        let text: str = match each {
+            // One that was cleared is told of by who cleared it.
+            .Failed { why, words, way, sign_in, .. } => if is_first { unstarted_words(name, child.runtime, why, a.pinned_at(i), words, way, sign_in) } else { "" },
+            .Gone { words } => {
+                let why: str = if words.tail.is_empty() { "" } else { ": ${without_stop(words.tail)}" }
+                // Nobody is left whom its members could answer. What the person had in their boxes goes with them, as in the Dart app (CHD-832).
+                for key in a.members_of(a.owners[i].key) { a.close_beside(key, now) }
+                if child.is_lead() { "$name's lead exited$why. Its members are closed; run_team starts the team again." } else { "$name's agent exited$why. open_agent opens it again." }
+            },
+            // A turn that failed because the agent went is that to tell.
+            .TurnOver { end: .Failed { failure }, .. } => if is_there { "$name's turn failed: ${without_stop(failure.message)}. It is still open; send_message reaches it." } else { "" },
+            .Ready => if a.taken_wipe(number) is .Some(wiped) { "The person cleared $name's context (${a.described(i, child)}). It is open with a fresh session and knows nothing of earlier turns; your next message is its first.${if chord.serving.dropped(wiped.lost) is .Some(which) { " $which" } else { "" }}" } else { "" },
+            _ => "",
+        }
+        if !text.is_empty() { a.tell_parent(child, text, now) }
+    }
+}
+
+/// `claude · opus, id 53ef8376`: the model as the session has it, else the one that was asked for.
+priv fn App.described(a: App, i: u64, child: chord.roster.Child) -> str {
+    let model = a.model_at(i)
+    if model.is_none() { model = child.model.clone() }
+    "${child.runtime}${if model is .Some(its) { " · $its" } else { "" }}, id ${child.id}"
+}
+
+/// The person closes an agent beside main, and with a lead its members.
+pub fn App.close_by_person(mut a: App, key: u64, now: chord.session.Now) {
+    let its = a.child_at(key)
+    let text: str = if its is .Some((name, child)) && a.current(key) is .Some(i) {
+        let which = a.described(i, child)
+        if child.is_lead() {
+            let members = [each.name.clone() for each in a.teller.roster.members(child.id)]
+            "The person closed team $name: its lead ($which)${if members.is_empty() { "" } else { " and its members ${chord.teams.and_list(members)}" }}. It takes no more messages; run_team starts it again."
+        } else { "The person closed $name ($which). It takes no more messages; open_agent ${if child.lead.is_some() { "opens it again" } else { "starts another" }}." }
+    } else { "" }
+    a.falls(key, now)
+    // The record of who started it has it, so that the session opened again does not name it as left open.
+    if its is .Some((_, child)) && a.parent_at(child) is .Some(at) { a.give(at, .Want { want: .NoteClosed { id: child.id.clone() } }, now) }
+    a.close_beside(key, now)
+    if its is .Some((_, child)) && !text.is_empty() { a.tell_parent(child, text, now) }
+}
+
+/// The person clears an agent, main or another.
+pub fn App.clear_by_person(mut a: App, key: u64, now: chord.session.Now) {
+    let lost = if a.current(key) is .Some(i) { a.waiting_from(i) } else { [] }
+    a.clear(key, now)
+    if a.child_at(key).is_some() && a.session_at(key) is .Some(session) { a.wiped.push(Wiped { key, session, lost: move lost }) }
+}
+
+/// Who sent the messages that wait at the session at `i`, in it or for its start.
+fn App.waiting_from(a: App, i: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in a.owners[i].early { if each.from is .Some(from) { out.push(from.name.clone()) } }
+    for each in a.sessions[i].senders() { out.push(each.clone()) }
+    out
+}
+
+/// The messages that a clear of the person's lost, which has not come to be, as its answer says it; "" for none.
+pub fn App.lost_by_clear(mut a: App, session: u64) -> str {
+    let .Some(wiped) = a.taken_wipe(session) else { return "" }
+    let all = wiped.lost.clone()
+    for each in wiped.later { all.push(each.clone()) }
+    if chord.serving.dropped(all) is .Some(which) { ". $which" } else { "" }
+}
+
+priv fn App.taken_wipe(mut a: App, session: u64) -> Option<Wiped> {
+    for i in 0..a.wiped.len() { if a.wiped[i].session == session { return a.wiped.try_remove(i) } }
+    .None
+}
+
+/// Why an agent did not start, each part of it a sentence.
+fn unstarted_words(name: str, runtime: str, why: str, pinned: str, words: Option<chord.session.Words>, way: str, sign_in: Option<chord.account.SignIn>) -> str {
+    let out = "$name ($runtime) did not start: $why${if why.ends_with(".") || why.ends_with("!") || why.ends_with("?") { "" } else { "." }}"
+    if !pinned.is_empty() { out.push(" ${chord.session.pin_line(pinned)}") }
+    if words is .Some(w) { if !w.lines.is_empty() { out.push(" Its stderr ended: \"${chord.json.trimmed(w.lines[w.lines.len() - 1])}\".") } }
+    if way.starts_with(WAY) { out.push(" The person sets a default agent: ${way[WAY.len()..way.len()]}") }
+    if sign_in is .Some(its) { out.push(its.note(runtime)) }
+    out.push(" It takes no messages; open_agent starts another.")
+    out
+}
+
+priv const WAY: str = "Set a default agent: "
+
+/// Words that go on into a sentence of chord's.
+priv fn without_stop(words: str) -> str {
+    let its = chord.json.trimmed(words)
+    if its.ends_with(".") { its[..its.len() - 1].clone() } else { its }
+}

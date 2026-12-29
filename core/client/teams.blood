@@ -1,0 +1,104 @@
+/// What `/team` says to a client of `chord acp`: plain text for an interface of the client's own, one thing a line, without columns and angle brackets.
+/// docs/design/CHD-696.md, 9.
+namespace chord.client
+
+pub fn places() -> chord.teams.Places {
+    chord.teams.Places { which_run: "Which run? /team lists them", closed_lead: "chord with its agent's name and -r lists it", closed_run: "chord with each agent's name and -r lists them", no_run: "/team lists them" }
+}
+
+/// What a file says, in one line: it makes no lines of its own in what chord says.
+priv fn one_line(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        let end = break_end(text, at)
+        if end > at {
+            out.push(" ")
+            at = end
+        } else {
+            out.push(text[at..at + c.len])
+            at += c.len
+        }
+    }
+    chord.json.trimmed(out)
+}
+
+/// Where the blanks end that begin at `at` and have a line break among them; `at` where there is none.
+priv fn break_end(text: str, at: u64) -> u64 {
+    let to = at
+    let last: Option<u64> = .None
+    while to < text.len() {
+        let c = std.text.decode_char(text, to)
+        if ends_line(c.c) { last = .Some(to) }
+        if !chord.roster.is_space(c.c) { break }
+        to += c.len
+    }
+    let .Some(from) = last else { return at }
+    // One that is no blank to JavaScript ends the first stretch of them, and more such may follow it.
+    let end = from
+    while end < text.len() && ends_line(std.text.decode_char(text, end).c) { end += std.text.decode_char(text, end).len }
+    while end < text.len() && chord.roster.is_space(std.text.decode_char(text, end).c) { end += std.text.decode_char(text, end).len }
+    end
+}
+
+priv fn ends_line(c: u32) -> bool { c >= 10 && c <= 13 || c == 0x85 || c == 0x2028 || c == 0x2029 }
+
+priv fn parted(parts: Vec<Option<str>>) -> str {
+    let out: Vec<str> = []
+    for each in parts { if each is .Some(its) { out.push(one_line(its)) } }
+    std.text.join(out, " · ")
+}
+
+/// `/team list`: the teams, the runs, where they are saved, and what to type.
+pub fn teams_text(l: chord.teams.Listing, now: u64) -> str {
+    let teams = [team_row(each, l.runs, now) for each in l.teams]
+    let runs = ["- ${each.name} · team ${each.team} · working ${chord.words.briefly(now.saturating_sub(each.since))}" for each in l.runs]
+    let parts: Vec<str> = [
+        if teams.is_empty() { chord.teams.NO_TEAMS.clone() } else { "Teams:\n\n${std.text.join(teams, "\n")}" },
+        if runs.is_empty() { "No run is open." } else { "Runs open:\n\n${std.text.join(runs, "\n")}" },
+        l.saved_words(),
+    ]
+    if !teams.is_empty() { parts.push("/team show and a name shows a team; /team run, a name and a job starts one.") }
+    std.text.join(parts, "\n\n")
+}
+
+priv fn team_row(listed: chord.teams.Listed, runs: Vec<chord.teams.Open>, now: u64) -> str {
+    let its = listed.found
+    match its.held {
+        .Broken { why } => "- ${parted([.Some(its.name.clone()), .Some("not read: $why")])}",
+        .Sound { team } => {
+            let own = [each.since for each in runs if each.team == its.name]
+            let work: Option<str> = if own.is_empty() { .None } else if own.len() == 1 { .Some("working ${chord.words.briefly(now.saturating_sub(own[0]))}") } else { .Some("${own.len()} runs") }
+            "- ${parted([.Some(its.name.clone()), .Some("${team.members.len() + 1} agents"), .Some(std.text.join(team.runtimes(), ", ")), .Some(its.place()), move work, .Some(team.description.clone())])}"
+        },
+    }
+}
+
+/// `/team show` of a team that does not run.
+pub fn team_text(name: str, file: str, team: chord.teams.Team) -> str {
+    let agents: Vec<str> = [agent_row(.Some("lead"), .None, team.lead.agent, team.lead.model, team.lead.effort, team.lead.mode, chord.teams.LEAD_ROLE)]
+    for each in team.members { agents.push(agent_row(.Some(each.name.clone()), .None, each.agent, each.model, each.effort, each.mode, each.role)) }
+    "${parted([.Some(name.clone()), .Some(file.clone())])}\n\n${one_line(team.description)}\n\nAgents:\n\n${std.text.join(agents, "\n")}"
+}
+
+/// A run as `/team show` finds it: its lead's name, the file of its team, the job, when it began, and the names of its members that are open.
+pub struct ShownRun { pub name: str, pub file: str, pub job: str, pub since: u64, pub open: Vec<str> }
+
+/// `/team show` of a run.
+pub fn run_text(run: ShownRun, team: chord.teams.Team, now: u64) -> str {
+    let agents: Vec<str> = [agent_row(.Some("lead (${run.name})"), .Some("open"), team.lead.agent, team.lead.model, team.lead.effort, team.lead.mode, chord.teams.LEAD_ROLE)]
+    for each in team.members { agents.push(agent_row(.Some(each.name.clone()), .Some(if run.open.contains(each.name) { "open" } else { "not open" }), each.agent, each.model, each.effort, each.mode, each.role)) }
+    let job = chord.json.trimmed(chord.teams.one_spaced(run.job))
+    "${run.name} · ${run.file} · working ${chord.words.briefly(now.saturating_sub(run.since))} on \"$job\"\n\n${one_line(team.description)}\n\nAgents:\n\n${std.text.join(agents, "\n")}"
+}
+
+priv fn agent_row(name: Option<str>, state: Option<str>, agent: str, model: Option<str>, effort: Option<str>, mode: Option<str>, role: str) -> str {
+    "- ${parted([name.clone(), state.clone(), .Some(agent.clone()), model.clone(), effort.clone(), mode.clone(), .Some(role.clone())])}"
+}
+
+/// `/team run` began one.
+pub fn started_words(team: str, lead: str, note: Option<str>) -> str { "Team $team started. Its lead is $lead; /team stop $lead ends it.${if note is .Some(more) { "\n\n$more" } else { "" }}" }
+
+/// `/team show` of a run with a selection, by what was typed for it: no client shows its receipt.
+pub fn selected_words(typed: str, run: str) -> str { "$typed is a selected run, and only chord's window shows its receipt: chord -r with this session's id, then /team show $run there" }

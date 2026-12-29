@@ -1,0 +1,27 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ › hold
+
+ › /effort low
+   ⎿  Effort set to Low
+
+ ››› Working… (0s · esc to interrupt)
+ › next
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands   Opus 5.6 · low
+--- styles
+0:1-2 - - dim
+2:1-2 - - dim
+3:3-23 - - dim
+5:1-2 #d2ffe4
+5:2-4 #0a7470
+5:5-13 #47e7a5
+5:14-37 - - dim
+6:1-7 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-38 - - dim

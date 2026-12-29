@@ -1,0 +1,99 @@
+/// A Markdown text that grows at its end, read again only from where more text can still change it.
+namespace cellkit.gfm
+
+/// The text so far as its blocks. The first `settled` nodes of `doc` stay what they are for as long as the text only
+/// grows and defines no other links.
+///
+/// The Dart app settles all blocks but the last. There a line that is cut short can stay another block than it is
+/// once whole, so that what shows depends on where the text was cut. Here a block is settled only when the lines that
+/// decide where it ends are whole: the answer is always that of the whole text.
+pub struct Growing {
+    pub doc: cellkit.Doc = cellkit.Doc {}
+    pub settled: u64 = 0
+    priv text: str = ""
+    priv links: Links = Links {}
+    /// Where the text that is not settled starts, and how much of `doc.text` and `links` is from before it.
+    priv at: u64 = 0
+    priv said: u64 = 0
+    priv spent: u64 = 0
+    priv defined: u64 = 0
+    /// The labels that are defined after it.
+    priv labels: Vec<str> = []
+}
+
+pub fn Growing.new() -> Growing { Growing {} }
+
+/// Takes the whole text as it is now. Whether the nodes that were settled still stand.
+pub fn Growing.read(mut g: Growing, text: str) -> bool {
+    let is_kept = text.starts_with(g.text)
+    if is_kept { g.text.push(text[g.text.len()..text.len()]) } else { g = Growing { text: text.clone() } }
+    if g.goes_on(text[g.at..text.len()]) { return is_kept }
+    // Another link is defined, or one goes elsewhere: any line may show it.
+    g = Growing { text: text.clone() }
+    let _ = g.goes_on(text)
+    false
+}
+
+/// Reads `text`, all that is not settled, unless it defines other links than before and something is settled.
+priv fn Growing.goes_on(mut g: Growing, text: str) -> bool {
+    let r = read_blocks(text, DEEP)
+    let is_same = g.links.takes(r, g.defined, mut g.labels) || g.settled == 0
+    if is_same { g.settle(r) }
+    is_same
+}
+
+/// Puts what `r` has read after what is settled, and settles what it can.
+priv fn Growing.settle(mut g: Growing, r: Reader) {
+    g.doc.nodes.truncate(g.settled)
+    g.doc.text = g.doc.text[0..g.said].clone()
+    g.links.spent = g.spent
+    for i in std.mem.take(mut g.links.placed) {
+        if i < g.links.defined.len() { g.links.defined[i].at = .None }
+    }
+    let s = r.settled
+    let (nodes, said, spent, placed) = put_all(r, mut g.doc, mut g.links, s.blocks)
+    g.links.placed = g.links.placed.slice(placed, g.links.placed.len())
+    if s.at > 0 {
+        g.settled = nodes
+        g.said = said
+        g.spent = spent
+        g.at += s.at
+        // Those defined twice have no label here.
+        let known: u64 = 0
+        for x in r.found[0..s.found] { if g.links.places.lookup(folded(x.label)) is .Some(i) { known = std.num.max(known, i + 1) } }
+        if known > g.defined {
+            g.labels = g.labels.slice(known - g.defined, g.labels.len())
+            g.defined = known
+        }
+    }
+}
+
+/// Makes what `r` found all that is defined after the first `kept`. Whether that is what was there.
+priv fn Links.takes(mut l: Links, r: Reader, kept: u64, mut labels: Vec<str>) -> bool {
+    let next: Vec<str> = []
+    let is_same = true
+    let was = std.mem.take(mut labels)
+    let urls: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    for x in r.found {
+        let key = folded(x.label)
+        if l.places.lookup(key) is .Some(i) { if i < kept { continue } }
+        if !seen.insert(key.clone()) { continue }
+        let url = cleaned(unescaped(x.url))
+        let i = next.len()
+        is_same = is_same && i < was.len() && was[i] == key && l.defined[kept + i].url == url
+        next.push(key)
+        urls.push(url)
+    }
+    if !is_same || next.len() != was.len() {
+        is_same = false
+        for key in was { let _ = l.places.remove(key) }
+        l.defined.truncate(kept)
+        for i in 0..next.len() {
+            l.places.insert(next[i].clone(), kept + i)
+            l.defined.push(Defined { url: urls[i].clone() })
+        }
+    }
+    labels = next
+    is_same
+}

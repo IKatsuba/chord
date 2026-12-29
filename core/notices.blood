@@ -1,0 +1,120 @@
+/// The one thing chord tells the person once: that dimcode can start other agents with their approvals bypassed as soon as its option
+/// `permission` leaves `read-only`. What it says, when it is due, and the record of its dismissal. docs/design/CHD-691.md, B.
+namespace chord.notices
+
+/// Its name in the record.
+pub const DIMCODE: str = "dimcode-agents"
+
+pub const TITLE: str = "dimcode can start other agents"
+
+/// What it says below the title.
+pub fn paragraphs() -> Vec<str> {
+    [
+        "With its permission option at full-access, dimcode may start other agent CLIs it finds on your PATH, such as claude, codex and cursor, as subagents of its own, with their approvals bypassed and on your own accounts. At workspace-write it asks you first, and once you allow it, the same holds. Nothing those agents do reaches chord's permission box.",
+        "To turn a CLI off, set externalAgents.<type>.enabled to false in ~/.dimcode/v2/config.json (claude-code, codex, cursor, …), or use /external-agents in dimcode's own TUI. Or keep the permission option at read-only in /config, where dimcode refuses its agent tool.",
+    ]
+}
+
+/// Its answers: dismissed for good on this machine, or later.
+pub fn choices() -> Vec<str> { ["Got it, don't show this again", "Show it again next time"] }
+
+/// Its lines on stderr, where nobody can answer: without the title.
+pub fn lines() -> str { std.text.join([chord.headless.line(each) for each in paragraphs()], "") }
+
+/// The update a client gets that takes notices.
+pub fn update() -> str { "{\"sessionUpdate\":\"notice\",\"severity\":\"warning\",\"title\":${chord.json.encoded(TITLE)},\"description\":${chord.json.encoded(std.text.join(paragraphs(), "\n\n"))}}" }
+
+/// Whether the agent's own agents would run unasked, or with one yes: it goes by the name chord runs it under, whatever its command is.
+pub fn is_at_risk(agent: str, offer: chord.session.Offer) -> bool {
+    if agent != "dimcode" { return false }
+    for each in offer.settings() { if each.id == "permission" && !(each.category is "mode" | "model") { return each.value != "read-only" } }
+    false
+}
+
+/// Whether an update of the agent's puts it at risk.
+pub fn is_moved(agent: str, update: std.json.DocNode) -> bool {
+    if agent != "dimcode" { return false }
+    let .Some(kind) = update.get("sessionUpdate") else { return false }
+    if kind.as_str() != .Some("config_option_update") { return false }
+    let offer = chord.session.Offer {}
+    let _ = offer.take_options(update.get("configOptions"))
+    is_at_risk(agent, offer)
+}
+
+/// The notice in a window: when it is due, and whether it is open. The record is asked each time, and answers later; so each question has
+/// a number, and its answer counts only if nothing has changed meanwhile.
+pub struct Notice {
+    /// The sessions at risk now, with the number of the question asked as each got there.
+    at_risk: Vec<(u64, u64)> = []
+    asked: u64 = 0
+    /// Of the questions, the last one from before the last dismissal.
+    stale: u64 = 0
+    /// Whether it was dismissed here. No record is asked then, as it may not be written yet.
+    is_dismissed: bool = false
+    is_open: bool = false
+}
+
+/// What a session is at. Gives a number when the record is to be asked: the notice is due.
+pub fn Notice.hear(mut n: Notice, session: u64, is_at_risk: bool) -> Option<u64> {
+    if !is_at_risk {
+        n.gone(session)
+        return .None
+    }
+    if n.at_risk.any({ each => each.0 == session }) { return .None }
+    n.asked += 1
+    n.at_risk.push((session, n.asked))
+    // It is spent: should the dismissal not get into the record, this one does not come back.
+    if n.is_dismissed { .None } else { .Some(n.asked) }
+}
+
+/// A session is over, or let go.
+pub fn Notice.gone(mut n: Notice, session: u64) { n.at_risk.retain { each => each.0 != session } }
+
+/// The record's answer to a question.
+pub fn Notice.answered(mut n: Notice, number: u64, is_recorded: bool) {
+    if !is_recorded && !n.is_dismissed && number > n.stale && n.at_risk.any({ each => each.1 == number }) { n.is_open = true }
+}
+
+/// The person's answer: closed until it is due again, or for good, which goes into the record.
+pub fn Notice.close(mut n: Notice, for_good: bool) {
+    n.is_open = false
+    if !for_good { return }
+    n.is_dismissed = true
+    n.stale = n.asked
+}
+
+/// The record could not be written: it comes again when it is due the next time.
+pub fn Notice.not_kept(mut n: Notice) { n.is_dismissed = false }
+
+pub fn Notice.is_open(n: Notice) -> bool { n.is_open }
+
+/// The names in the record's text, each once; none where it says nothing that can be read, as then the notice is shown again rather than lost.
+pub fn dismissed(text: str) -> Vec<str> {
+    if chord.json.fault(std.bytes.of_str(text)).is_some() { return [] }
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return [] }
+    let root = doc.root()
+    if !root.is_object() { return [] }
+    let members = chord.json.Members.of(root)
+    let out: Vec<str> = []
+    for i in 0..members.keys.len() {
+        if members.keys[i] != "dismissed" { continue }
+        let list = members.value(i)
+        if !list.is_array() { return [] }
+        let it = list.elems()
+        while it.next(list) is .Some(each) {
+            let .Some(name) = each.as_str() else { return [] }
+            if !out.contains(name) { out.push(move name) }
+        }
+    }
+    out
+}
+
+/// The record with one name more; whatever else was in it is not kept.
+pub fn with_dismissed(text: str, name: str) -> str {
+    let all = dismissed(text)
+    if !all.contains(name) { all.push(name.clone()) }
+    "{\n  \"dismissed\": [\n    ${std.text.join([chord.json.encoded(each) for each in all], ",\n    ")}\n  ]\n}\n"
+}
+
+/// Where the record is: beside the person's `settings.json`.
+pub fn file_beside(settings: str) -> str { "${settings[..settings.len() - "settings.json".len()]}notices.json" }

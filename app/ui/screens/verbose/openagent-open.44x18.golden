@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+        ⎿  Error: no such file
+
+      ⏺ Agent(Inside)
+        ⎿  Done (1 tool use · 0s)
+
+      ⏺ It is well.
+
+        ┌─ sh ─[copy]─[run]─┐
+        │ ls -l             │
+        └───────────────────┘
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────╮
+│ ›                                        │
+╰──────────────────────────────────────────╯
+  ctrl+p for commands      Opus 5.6 · high
+    background  main's agent running
+--- styles
+0:8-9 - - dim
+0:11-30 #ff6b80
+2:6-7 #4eba65
+2:8-13 - - bold
+3:8-33 - - dim
+5:14-18 - - bold
+7:8-15 p244
+7:21-22 p244
+7:27-29 p244
+8:8-9 p244
+8:28-29 p244
+9:8-29 p244
+11:1-2 #d2ffe4
+11:2-4 #0a7470
+11:5-13 #47e7a5
+11:14-37 - - dim
+13:0-44 p244
+14:0-1 p244
+14:43-44 p244
+15:0-44 p244
+16:2-42 - - dim
+17:4-36 - - dim

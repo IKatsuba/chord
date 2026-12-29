@@ -1,0 +1,136 @@
+/// The page of `--resume` against its saved screens: `app/ui/screens/pick` has the records, what is typed and the screens.
+namespace chord.ui
+
+/// The home folder of the page's own tests. The shots go on into the window, which is in `HOME`.
+const PICK_HOME: str = "/home/me"
+
+priv fn asking_unseen(all: Vec<chord.record.Earlier>) -> StartPage {
+    StartPage.of_sessions(all, "fake", "$PICK_HOME/work", .Some(PICK_HOME), "~/work", default_keys(), false, "", chord.session.Now { ms: 1_000, wall: PICK_WALL }, "auto")
+}
+
+priv fn asking(all: Vec<chord.record.Earlier>, file: str, is_plain: bool, theme: str, cols: u64, rows: u64, home: str = PICK_HOME) -> Front {
+    let map = if file.is_empty() { default_keys() } else { read_keys(file).map.clone() }
+    let page = StartPage.of_sessions(chord.record.earlier_of(all, "fake", .None), "fake", "$home/work", .Some(home.clone()), "~/work", map, is_plain, "", chord.session.Now { ms: 1_000, wall: PICK_WALL }, theme)
+    let f = Front { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), p: move page }
+    f.a.rt.set_theme(tui.Theme {})
+    f.frame()
+    f.reads("\u{1B}[?62c")
+    f
+}
+
+/// Plays a line of steps.jsonl, up to the page's answer and on in the window after it; what differs.
+priv fn pick_shoots(line: str, group: str, says: Map<str, str>, carets: Map<str, str>, cols: u64, rows: u64, mut seen: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return ["no JSON"] }
+    let root = doc.root()
+    let name = text_at(root, "name")
+    let theme = if root.get("settings") is .Some(s) { text_at(s, "theme") } else { "auto" }
+    let all = chord.record.earlier_of(Saved.of(root, says).earlier(), "fake", .None)
+    let f = asking(all, text_at(root, "keys"), text_at(root, "env") == "NO_COLOR=1", theme, cols, rows, HOME)
+    let .Some(steps) = root.get("steps") else { return ["$name: no steps"] }
+    let size = (cols, rows)
+    for i in 0..steps.len() {
+        let .Some(step) = steps.at(i) else { continue }
+        if f.p.answer is .Some(answer) {
+            let .Picked(at) = answer else { return out }
+            let s = picked_shot(root, says, all[at], size)
+            for each in s.follows(root, if is_starting("$name-${text_at(step, "snap")}.") { i + 1 } else { i }, group, carets, size, mut seen) { out.push(each.clone()) }
+            return out
+        }
+        if step.get("type") is .Some(t) {
+            f.reads(t.as_str() ?? "")
+            f.passes(40)
+        } else if step.get("wait") is .Some(ms) { f.passes(ms.as_u64() ?? 0) } else if step.get("size") is .Some(t) {
+            let sides = (t.as_str() ?? "").split("x")
+            size = if sides.len() == 2 { (std.num.parse_u64(sides[0]) ?? 0, std.num.parse_u64(sides[1]) ?? 0) } else { (cols, rows) }
+            f.a.resize(size.0.to_u16(), size.1.to_u16())
+            f.frame()
+        } else if step.get("snap").is_some() {
+            let shot = "$name-${text_at(step, "snap")}.${size.0}x${size.1}"
+            let golden = try { std.sys.Fs.read_text("$SHOTS/$group/$shot.golden")? } catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => "not UTF-8" }
+            let _ = seen.insert(shot.clone())
+            let why = unlike("$group/$shot", golden, f.screen())
+            if !why.is_empty() { out.push(why) }
+            if f.a.rt.grid.cursor_visible { out.push("$shot: a caret") }
+        }
+    }
+    out
+}
+
+/// The one before the agent of the picked session is there, which here it is at once.
+priv fn is_starting(shot: str) -> bool { shot.starts_with("pickdigitmany-one.") }
+
+test "resume page: every screen of it, and of the window after it, is as saved" {
+    provide { std.sys.Host } {
+        let out: Vec<str> = []
+        let seen: Set<str> = Set.new()
+        for (group, wants) in [("pick", ""), ("opened", "headages")] {
+            let (says, carets) = (saids_of(group)?, carets_of(group)?)
+            let shots = [shot.clone() for shot in carets.keys_view() if shot.starts_with(wants)]
+            for line in std.sys.Fs.read_text("$SHOTS/$group/steps.jsonl")?.lines() {
+                let doc = chord.json.read(line)?
+                let name = text_at(doc.root(), "name")
+                if !name.starts_with(wants) { continue }
+                let sizes: Vec<str> = []
+                for shot in shots {
+                    let size = shot[(shot.find(".") ?? 0) + 1..].clone()
+                    if shot.starts_with("$name-") && !sizes.contains(size) { sizes.push(size) }
+                }
+                // One that changes the size itself begins at one of the usual ones.
+                if line.contains("{\"size\":") { sizes = ["120x40", "80x24"] }
+                for size in sizes {
+                    let sides = size.split("x")
+                    for each in pick_shoots(line, group, says, carets, std.num.parse_u64(sides[0])?, std.num.parse_u64(sides[1])?, mut seen) { out.push(each.clone()) }
+                }
+            }
+            for shot in shots { if !seen.contains(shot) && !is_starting(shot) { out.push("$shot was not looked at") } }
+        }
+        assert told_of(out) == "" && seen.len() > 75
+    }
+}
+
+priv fn some_earlier() -> Vec<chord.record.Earlier> {
+    [chord.record.Earlier { path: "/records/$id.jsonl", session: "$id", agent: "fake", cwd: "$cwd", used: PICK_WALL.to_f64(), prompt: "Do $id" } for (id, cwd) in [("a", "$PICK_HOME/other"), ("b", "$PICK_HOME/work"), ("c", "$PICK_HOME/work"), ("d", "/srv")]]
+}
+
+test "resume page: a pick is the place among all sessions, whichever of them are listed" {
+    let f = asking(some_earlier(), "", false, "auto", 80, 24)
+    f.reads("2")
+    assert f.p.answer == .Some(.Picked(2))
+    let g = asking(some_earlier(), "", false, "auto", 80, 24)
+    g.reads("j")
+    // The other list begins with its first.
+    g.reads("\u{1}")
+    g.reads("\r")
+    assert g.p.answer == .Some(.Picked(0))
+}
+
+test "resume page: a key in the same read as the one that turned it is the new list's" {
+    // Those of this folder are the second and the third of all.
+    for (keys, answer) in [("\u{1}\r", 0u64), ("\u{1}4", 3), ("\u{1}j\r", 1), ("\u{1}\u{1}\r", 1), ("\u{1}\u{1}2", 2)] {
+        let f = asking(some_earlier(), "", false, "auto", 80, 24)
+        f.reads(keys)
+        assert f.p.answer == .Some(.Picked(answer))
+        // Typed ahead of the first frame.
+        let early = asking_unseen(some_earlier())
+        for c in keys.chars() { let _ = early.event(if c == 1 { .Key { code: 'a', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 'a' } } else if c == '\r' { pressed_key("\r") } else { .Key { code: c, mods: 0, kind: terminal.KEY_PRESS, key: c } }, 1_001) }
+        let _ = early.event(.DeviceAttrs, 1_002)
+        early.fit(80, 24)
+        let _ = early.due(1_003)
+        assert early.answer == .Some(.Picked(answer))
+    }
+    // None in this folder.
+    let none = asking(some_earlier().filter { each => each.cwd != "$PICK_HOME/work" }, "", false, "auto", 80, 24)
+    none.reads("\r\u{1}\r")
+    assert none.p.answer == .Some(.Picked(0))
+}
+
+test "resume page: the file's keys turn and leave it, and ctrl+c and ctrl+d leave it in any case" {
+    let file = "{\"bindings\":[{\"context\":\"Select\",\"bindings\":{\"t\":\"select:toggleScope\",\"ctrl+a\":null,\"q\":\"select:cancel\",\"ctrl+d\":\"select:toggleScope\"}}]}"
+    let trials: Vec<(Vec<str>, Option<Answer>)> = [(["4"], .None), (["t", "4"], .Some(.Picked(3))), (["\u{1}", "4"], .None), (["q"], .Some(.Cancelled)), (["\u{3}"], .Some(.Cancelled)), (["\u{4}"], .Some(.Cancelled))]
+    for (keys, answer) in trials {
+        let f = asking(some_earlier(), file, false, "auto", 80, 24)
+        for key in keys { f.reads(key) }
+        assert f.p.answer == answer
+    }
+}

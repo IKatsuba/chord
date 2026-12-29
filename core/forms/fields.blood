@@ -1,0 +1,209 @@
+namespace chord.forms
+
+/// What a form asks for, one by one, in the order its schema lists it.
+pub struct Field {
+    pub name: str
+    pub label: str
+    pub description: Option<str> = .None
+    pub is_required: bool = false
+    pub kind: Kind
+    /// What it holds at first. A choice among options may not be one of them.
+    pub first: Option<Value> = .None
+    /// None where nothing is checked.
+    priv schema: Option<Schema> = .None
+    priv told: Option<Told> = .None
+}
+
+/// What was last said of a value: a box asks at each frame.
+priv struct Told { value: Value, words: Option<str> }
+
+pub enum Kind {
+    Text
+    Choice { options: Vec<Pick> }
+    /// `words` name its bounds.
+    Number { is_whole: bool, words: str }
+    Flag
+    Choices { options: Vec<Pick> }
+    /// Shown, and never set.
+    Unsupported
+}
+
+/// The fields of a form. `has_waited` is set once a pattern in one of them took too long: no other is to take as long again.
+pub struct Fields { pub all: Vec<Field>, has_waited: bool = false }
+
+/// The fields of a requested schema, with what their values are checked by. Where the schema of one of them is not sound, nothing is
+/// checked in the whole form.
+pub fn fields_of(schema: std.json.DocNode) -> Fields { Fields { all: checked_of(schema) } }
+
+priv fn checked_of(schema: std.json.DocNode) -> Vec<Field> {
+    let out = shapes_of(schema)
+    let .Some(properties) = schema.get("properties") else { return out }
+    if !properties.is_object() { return out }
+    let members = chord.json.Members.of(properties)
+    let schemas: Vec<Option<Schema>> = []
+    for i in 0..members.keys.len() { schemas.push(.Some(schema_of(members.value(i)) catch { Unsound => return out })) }
+    for i in 0..out.len() { out[i].schema = schemas[i].take() }
+    out
+}
+
+/// The fields without what checks them, for showing what was answered.
+priv fn shapes_of(schema: std.json.DocNode) -> Vec<Field> {
+    let out: Vec<Field> = []
+    let .Some(properties) = schema.get("properties") else { return out }
+    if !properties.is_object() { return out }
+    let required: Vec<str> = []
+    if schema.get("required") is .Some(list) { required = strings_of(list) }
+    let members = chord.json.Members.of(properties)
+    for i in 0..members.keys.len() { out.push(shape_of(members.keys[i], members.value(i), required.contains(members.keys[i]))) }
+    out
+}
+
+priv fn shape_of(name: str, property: std.json.DocNode, is_required: bool) -> Field {
+    let options = options_of(property)
+    let first: Option<Value> = if property.get("default") is .Some(given) { value_of(given) } else { .None }
+    let kind: Kind = match text_in(property, "type") ?? "" {
+        "string" => if options.is_empty() { .Text } else { .Choice { options: move options } },
+        "number" => .Number { is_whole: false, words: number_words(property, "A number") },
+        "integer" => .Number { is_whole: true, words: number_words(property, "A whole number") },
+        "boolean" => .Flag,
+        "array" => if options.is_empty() { .Unsupported } else { .Choices { options: move options } },
+        _ => .Unsupported,
+    }
+    let is_its_own = match first {
+        .Some(.Text { text }) => kind is .Choice { .. } || kind is .Text && !text.is_empty(),
+        .Some(.Number { .. }) => kind is .Number { .. },
+        .Some(.Flag { .. }) => kind is .Flag,
+        .Some(.Texts { .. }) => kind is .Choices { .. },
+        .None => false,
+    }
+    Field { name: name.clone(), label: words_in(property, "title") ?? name, description: words_in(property, "description"), is_required, kind: move kind, first: if is_its_own { move first } else { .None } }
+}
+
+/// The titled options, or the plain ones, of a property or of what its list holds.
+priv fn options_of(property: std.json.DocNode) -> Vec<Pick> {
+    let is_list = (text_in(property, "type") ?? "") == "array"
+    if !is_list { return options_in(property, "oneOf") }
+    if property.get("items") is .Some(items) { options_in(items, "anyOf") } else { [] }
+}
+
+priv fn options_in(n: std.json.DocNode, titled: str) -> Vec<Pick> {
+    let out: Vec<Pick> = []
+    if n.get(titled) is .Some(list) {
+        if !list.is_array() { return out }
+        let it = list.elems()
+        while it.next(list) is .Some(each) { if text_in(each, "const") is .Some(value) { out.push(Pick { title: text_in(each, "title") ?? value.clone(), value }) } }
+    } else if n.get("enum") is .Some(list) { for each in strings_of(list) { out.push(Pick { value: each.clone(), title: each.clone() }) } }
+    out
+}
+
+fn strings_of(list: std.json.DocNode) -> Vec<str> {
+    let out: Vec<str> = []
+    if !list.is_array() { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(each) { if each.as_str() is .Some(text) { out.push(move text) } }
+    out
+}
+
+/// `A whole number from 1 to 9`.
+priv fn number_words(property: std.json.DocNode, what: str) -> str {
+    match (number_in(property, "minimum"), number_in(property, "maximum")) {
+        (.Some(least), .Some(most)) => "$what from ${short(least)} to ${short(most)}",
+        (.Some(least), .None) => "$what of ${short(least)} or more",
+        (.None, .Some(most)) => "$what of ${short(most)} or less",
+        (.None, .None) => what.clone(),
+    }
+}
+
+/// A whole number without a point: 3, not 3.0.
+pub fn short(n: chord.json.Number) -> str {
+    if n is .Real { x } { if is_whole_double(x) { return "${if x < TOP { x.to_i64() } else { std.i64.MAX }}" } }
+    n.shown()
+}
+
+/// The double that the largest whole number of 64 bits comes to.
+priv const TOP: f64 = 9223372036854775808.0
+
+/// Whether a double is whole, which Dart says only of those that 64 bits hold.
+fn is_whole_double(x: f64) -> bool { x == std.f64.trunc(x) && x >= -TOP && x <= TOP }
+
+/// What a JSON value is to a form; none for one that no field gives.
+fn value_of(n: std.json.DocNode) -> Option<Value> {
+    if n.as_str() is .Some(text) { return .Some(.Text { text }) }
+    if n.as_bool() is .Some(is_on) { return .Some(.Flag { is_on }) }
+    if n.is_array() { return .Some(.Texts { all: strings_of(n) }) }
+    .Some(.Number { n: chord.json.number_of(n)? })
+}
+
+/// What is wrong with a value of the field at `at`, in words. Told once, it is not worked out again until another value is asked about.
+pub fn Fields.problem(mut f: Fields, at: u64, value: Value) -> Option<str> {
+    if f.all[at].told is .Some(told) { if told.value == value { return told.words.clone() } }
+    let words = f.look(at, value)
+    f.all[at].told = .Some(Told { value: value.clone(), words: words.clone() })
+    words
+}
+
+priv fn Fields.look(mut f: Fields, at: u64, value: Value) -> Option<str> {
+    let .Some(schema) = f.all[at].schema else { return .None }
+    let fault = schema.fault(value, mut f.has_waited)?
+    .Some(if f.all[at].kind is .Number { words, .. } { words.clone() } else { fault.words(value) })
+}
+
+/// What was typed as a number, where it is one.
+pub fn Fields.number(f: Fields, at: u64, text: str) -> Option<chord.json.Number> {
+    let .Number { is_whole, .. } = f.all[at].kind else { return .None }
+    let n = typed_number(text, is_whole)?
+    // JSON has no number past the largest.
+    if n.value().is_finite() { .Some(n) } else { .None }
+}
+
+/// The same as `problem` for what was typed as a number.
+pub fn Fields.number_problem(mut f: Fields, at: u64, text: str) -> Option<str> {
+    let .Number { is_whole, words } = f.all[at].kind else { return .None }
+    let .Some(n) = typed_number(text, is_whole) else { return .Some(words.clone()) }
+    f.problem(at, .Number { n })
+}
+
+/// A text of digits, a sign and points as Dart reads a number.
+priv fn typed_number(text: str, is_whole: bool) -> Option<chord.json.Number> {
+    let digits = if text.starts_with("+") || text.starts_with("-") { text[1..] } else { text[0..] }
+    if digits.is_empty() || digits == "." { return .None }
+    let points: u64 = 0
+    for b in std.bytes.of_str(digits) { if b == '.' { points += 1 } else if !std.text.is_ascii_digit(b) { return .None } }
+    let plain = if text.starts_with("-") { "-$digits" } else { digits.clone() }
+    if points == 0 { if (try std.num.parse_i64(plain)).ok() is .Some(n) { return .Some(.Whole { n }) } }
+    if is_whole || points > 1 { return .None }
+    // `.5` and `5.` are numbers to Dart, not to everyone.
+    .Some(.Real { x: std.num.parse_f64("${if text.starts_with("-") { "-" } else { "" }}0$digits${if points > 0 { "0" } else { "" }}") ?? 0.0 })
+}
+
+/// What an accepted form sent, as its box showed it: each field's label and its value, an option by its title.
+pub fn answered_rows(schema: std.json.DocNode, content: Content) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for field in shapes_of(schema) {
+        for (name, value) in content.fields { if name == field.name { out.push((field.label.clone(), shown_as(field.kind, value))) } }
+    }
+    out
+}
+
+priv fn shown_as(kind: Kind, value: Value) -> str {
+    let options: Vec<Pick> = match kind {
+        .Choice { options } | .Choices { options } => options.clone(),
+        _ => [],
+    }
+    match value {
+        .Text { text } => if kind is .Choice { .. } { title_of(options, text) } else { text.clone() },
+        .Texts { all } => std.text.join(all.map { each => title_of(options, each) }, ", "),
+        .Number { n } => short(n),
+        .Flag { is_on } => if is_on { "Yes" } else { "No" },
+    }
+}
+
+fn title_of(options: Vec<Pick>, value: str) -> str {
+    for each in options { if each.value == value { return each.title.clone() } }
+    value.clone()
+}
+
+/// `Answered · 7 fields`.
+pub fn answered_text(count: u64) -> str {
+    if count == 0 { "Answered" } else { "Answered · $count field${if count == 1 { "" } else { "s" }}" }
+}

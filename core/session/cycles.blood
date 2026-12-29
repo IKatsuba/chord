@@ -1,0 +1,155 @@
+// Work with no prompt of chord's: the agent's own cycles, and turns that a prompt sent from elsewhere starts.
+// It shows as a turn does. The rules and their names are those of the Dart app's `cycles.dart`.
+namespace chord.session
+
+/// A remote one was started by a prompt from elsewhere, and holds the queue as a turn of chord's does.
+/// `after` is when the turn began that it took over from, until a request comes with none open.
+struct Cycle { id: str, is_remote: bool, after: Option<u64> = .None }
+
+/// What an update says of a cycle.
+@derive(Copy, Eq)
+enum Mark { Start, End, None }
+
+/// Only an agent that marks the end of its cycles has any: codebuddy marks both ends, and of Claude's adapter
+/// the usage it reports says whose turn is over.
+priv fn mark_of(kind: str, update: std.json.DocNode) -> Mark {
+    if kind == "session_end" { return .End }
+    if kind != "session_info_update" && kind != "usage_update" { return .None }
+    let .Some(meta) = update.get("_meta") else { return .None }
+    if kind == "session_info_update" {
+        let .Some(starts) = meta.get("codebuddy.ai/unsolicitedTurn") else { return .None }
+        return if starts.is_null() { .None } else { .Start }
+    }
+    let .Some(origin) = meta.get("_claude/origin") else { return .None }
+    match text_of(origin, "kind") ?? "" {
+        "task-notification" | "peer" | "coordinator" | "observer" | "observer-activity" | "human" => .End,
+        _ => .None,
+    }
+}
+
+/// The agent at work, unlike an update that only reports its state.
+priv fn is_work(kind: str) -> bool {
+    match kind {
+        "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "plan" => true,
+        _ => false,
+    }
+}
+
+/// An update of the session's own, under the turn or the cycle it belongs to.
+fn Session.heard_own(mut s: Session, kind: str, update: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    // Silent since the last turn ended: what comes now is not its tail.
+    let is_quiet = s.is_past(s.heard_at, now) && s.is_past(s.ended_at, now)
+    let mark = mark_of(kind, update)
+    let is_unasked = s.opens_unasked(kind, update)
+    // Only Claude's adapter reports a prompt from elsewhere, and it never echoes chord's own.
+    let is_remote = s.is_claude && kind == "user_message_chunk"
+    s.heard_at = .Some(now.ms)
+    // The transcript cannot read it either: a cycle for it would hold the queue with nothing to show.
+    if is_remote && !has_sound_message(update) { return s.relay(s.id, update, mut out, is_unasked) }
+    let takes_over = false
+    if is_remote { takes_over = s.hear_remote(update, now, mut out) } else if s.cycle.is_none() && s.own.is_none() {
+        if s.owed > 0 && s.turn.is_none() && is_work(kind) {
+            s.owed -= 1
+            s.open_cycle(false, now, mut out)
+        } else if s.turn.is_none() && s.quiet.is_none() && !s.is_steering() && (mark == .Start || s.is_claude && is_quiet && is_work(kind)) { s.open_cycle(false, now, mut out) }
+    }
+    // After the turn that it begins.
+    s.relay(s.id, update, mut out, is_unasked)
+    s.track_call(kind, update)
+    s.title = chord.record.title_after(s.title, update)
+    s.mark_title()
+    let turn = s.stamp()
+    let came = chord.transcript.Came { at: .Some(now.ms), is_unasked, is_remote, is_asked: s.shows_wait() }
+    let _ = s.transcript.apply(turn, update, came)
+    s.keep_update(turn, update, came, .None, now)
+    if takes_over { s.let_go(now, mut out) }
+    if mark == .End { s.end_cycle("end_turn", now, mut out) }
+    s.keep_state()
+}
+
+/// Whether the message a chunk is of is named by a text, or not at all.
+priv fn has_sound_message(update: std.json.DocNode) -> bool { if update.get("messageId") is .Some(id) { id.is_null() || id.is_str() } else { true } }
+
+/// Whether the agent was quiet since `at`. Never heard is quiet too.
+priv fn Session.is_past(s: Session, at: Option<u64>, now: Now) -> bool { if at is .Some(ms) { now.ms >= ms + QUIET_MS } else { true } }
+
+/// Whether a turn of chord's runs that nobody has ended or asked to stop, or one that the agent began on a prompt of chord's.
+priv fn Session.is_unanswered(s: Session) -> bool { if s.turn is .Some(turn) { turn.end.is_none() && !turn.is_sealed || s.own.is_some() } else { s.own.is_some() } }
+
+/// The first word of a compaction that comes with nothing under way.
+priv fn Session.opens_unasked(mut s: Session, kind: str, update: std.json.DocNode) -> bool {
+    if kind != "compaction_update" { return false }
+    let .Some(id) = text_of(update, "compactionId") else { return false }
+    s.compactions.insert(move id) && s.turn.is_none() && s.own.is_none() && s.cycle.is_none() && s.quiet.is_none()
+}
+
+/// A piece of a prompt from elsewhere. The first of a message starts a remote cycle, or makes the agent's own
+/// one remote; under a turn that runs, the work it may get later is owed. Says whether what was waited for, the
+/// tail of a turn or a quiet, is waited for no more.
+priv fn Session.hear_remote(mut s: Session, update: std.json.DocNode, now: Now, mut out: Vec<Act>) -> bool {
+    let message = text_of(update, "messageId")
+    let is_fresh = message.is_none() || message != s.remote_message
+    s.remote_message = move message
+    if !is_fresh { return false }
+    let is_held = s.has_remote()
+    if s.is_unanswered() || is_held {
+        s.owed += 1
+        return false
+    }
+    if s.cycle is .Some(cycle) {
+        let id = cycle.id.clone()
+        s.cycle = .Some(Cycle { id: move id, is_remote: true })
+        return false
+    }
+    let is_waiting = s.quiet.is_some()
+    s.open_cycle(true, now, mut out)
+    is_waiting
+}
+
+/// Whether a remote cycle runs: it holds the queue.
+fn Session.has_remote(s: Session) -> bool { if s.cycle is .Some(cycle) { cycle.is_remote } else { false } }
+
+priv fn Session.open_cycle(mut s: Session, is_remote: bool, now: Now, mut out: Vec<Act>) {
+    s.cycles += 1
+    let id = "cycle-${s.cycles}"
+    let after: Option<u64> = if s.transcript.turn is .Running { since, .. } { .Some(since) } else { .None }
+    s.transcript.cycle_started(id, now.ms)
+    s.mark(.Begun)
+    s.keep_begun(id)
+    s.up(.ByAgent { turn: id.clone() }, mut out)
+    s.cycle = .Some(Cycle { id: move id, is_remote, after })
+}
+
+/// Over as a turn is over: what comes after it goes under it. Without one, nothing.
+priv fn Session.end_cycle(mut s: Session, reason: str, now: Now, mut out: Vec<Act>) {
+    let .Some(cycle) = std.mem.replace(mut s.cycle, .None) else { return }
+    s.last = cycle.id.clone()
+    s.ended_at = .Some(now.ms)
+    s.transcript.answered(cycle.id, reason)
+    s.keep_end(cycle.id, .Stopped { reason: reason.clone() }, .None, now)
+    s.mark(.Ended { turn: cycle.id.clone(), is_cancelled: reason == "cancelled", has_failed: false })
+    out.push(.Tell { news: .TurnOver { turn: cycle.id.clone(), end: .Stopped { reason: reason.clone() } } })
+    // What was sent while a remote one ran goes at once.
+    if cycle.is_remote { s.advance(now, mut out) }
+}
+
+/// There is no prompt whose answer would end it, so it is over as soon as the agent was told. False without one.
+fn Session.stop_cycle(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
+    let id = if s.cycle is .Some(cycle) { if s.turn.is_none() || cycle.is_remote { cycle.id.clone() } else { return false } } else { return false }
+    s.transcript.cancelled(id, now.ms)
+    s.mark(.Cancelled { turn: id.clone() })
+    s.keep_cancel(id, now)
+    let open = s.waits.len()
+    s.tell_cancel(now, mut out)
+    // Messages that waited for an answer go once it is quiet.
+    if s.waits.len() < open { s.release(now, mut out) }
+    s.end_cycle("cancelled", now, mut out)
+    true
+}
+
+/// The turn that what comes now goes under.
+fn Session.stamp(s: Session) -> str {
+    if s.own is .Some(own) { return own.clone() }
+    if s.cycle is .Some(cycle) { if cycle.is_remote || s.turn.is_none() { return cycle.id.clone() } }
+    if s.turn is .Some(turn) { turn.id.clone() } else { s.last.clone() }
+}

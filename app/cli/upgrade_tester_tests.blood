@@ -1,0 +1,18 @@
+namespace chord.cli
+
+test "upgrade: argument text is held exactly once and usage paths make no request" {
+    provide { std.sys.Fs.Empty, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let c = Caller { args: ["upgrade", "--version=\u{10d800}", "-f", "-v"], cwd: "/", home: .None, xdg: .None, path: "", columns: .None, stdin_tty: true, stdout_tty: true }
+        let outcome = run(c)
+        assert outcome.upgrades == .Some(chord.upgrade.Request { to: chord.json.as_held("\u{10d800}"), is_forced: true, is_verbose: true })
+        assert outcome.said.is_empty() && outcome.launch.is_none() && outcome.asks.is_none() && outcome.serves.is_none()
+        let cases: Vec<(Vec<str>, u8)> = [(["--help"], 0u8), (["--nonsense"], 2), (["-f", "--help"], 2), (["--version"], 2), (["extra"], 2)]
+        for (tail, status) in cases {
+            c.args = ["upgrade"]
+            for arg in tail { c.args.push(arg.clone()) }
+            let answer = run(c)
+            assert answer.status == status && !answer.said.is_empty() && answer.upgrades.is_none()
+            assert answer.launch.is_none() && answer.asks.is_none() && answer.serves.is_none()
+        }
+    }
+}

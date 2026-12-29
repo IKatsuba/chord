@@ -1,0 +1,66 @@
+# what chord draws; the first mark of the working line is the lit one
+      import { App } from './ui/App.tsx';
+      … +4 lines (ctrl+o to expand)
+
+ ⏺ Bash(deno test --allow-read --allow-write --allow-env --allow-run --allow-
+   sys lint/ tests/ --filter "tool calls draw their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+ › edit
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+      1 + /** Greets someone by name. */
+      2   export function greet(name: string): string {
+ ── ↓ 5 lines below · end to jump to the bottom ───────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+0:6-41 - - dim
+1:6-35 - - dim
+3:1-2 #2c7a39
+3:3-7 - - bold
+5:3-37 - - dim
+7:1-2 #c4162a
+7:3-7 - - bold
+8:3-4 - - dim
+8:6-33 #c4162a
+12:1-2 - - dim
+14:1-2 #2c7a39
+14:3-7 - - bold
+15:3-60 - - dim
+16:6-7 - #dcf5e0 dim
+16:7-8 - #dcf5e0
+16:8-9 #17702f #dcf5e0
+16:9-10 - #dcf5e0
+16:10-13 #626b75 #dcf5e0
+16:13-14 - #dcf5e0
+16:14-20 #626b75 #dcf5e0
+16:20-21 - #dcf5e0
+16:21-28 #626b75 #dcf5e0
+16:28-29 - #dcf5e0
+16:29-31 #626b75 #dcf5e0
+16:31-32 - #dcf5e0
+16:32-37 #626b75 #dcf5e0
+16:37-38 - #dcf5e0
+16:38-40 #626b75 #dcf5e0
+16:40-79 - #dcf5e0
+17:6-7 - - dim
+17:10-25 #8250df
+17:26-31 #0b5cad
+17:38-44 #00727a
+17:47-53 #00727a
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

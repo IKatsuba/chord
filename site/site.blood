@@ -1,0 +1,478 @@
+/// The site itself: which page is shown, and what is done to it.
+namespace site
+
+/// What Tab goes to. The page's own keys work wherever it is.
+@derive(Copy, Eq, Show)
+enum Focus {
+    Page
+    /// The recording, once it is there.
+    Film
+    /// The nav's link.
+    Link
+    /// A live screen's plate on chord's page. With `Site.is_entered` the screen has the keys.
+    Plate(Screen)
+    /// The index of recordings there.
+    Index
+}
+
+@derive(Copy, Eq, Show)
+enum Bring {
+    /// Whole into sight; its first rows where it has no room.
+    Near
+    Top
+    /// Whole into sight; its last rows where it has no room.
+    End
+}
+
+pub struct Site {
+    /// When it was last drawn or heard something, in ms.
+    now: u64 = 0
+    base: str
+    route: Route
+    asks: Vec<Ask> = []
+    /// The window, as it was last drawn.
+    cols: u64 = 0
+    rows: u64 = 0
+    page: Leaf
+    scroll: cellkit.Scroll = cellkit.Scroll {}
+    film: Film = Film {}
+    focus: Focus = .Page
+    /// The live screens, anew each time that a page is opened.
+    live: Live
+    is_entered: bool = false
+    /// When Enter was heard last since it gave the keys to a screen: it may still be held down.
+    entered_at: Option<u64> = .None
+    /// The lit row of the index.
+    flow: u64 = 0
+    /// What has the focus is to come into sight with the next frame.
+    brings: Option<Bring> = .None
+    /// The selected place of the install page, and the card that was selected last before the place under them.
+    place: u64 = 0
+    card: u64 = 0
+    copying: Option<Copying> = .None
+    /// The menu's marked row while it is open.
+    menu: Option<u64> = .None
+    /// The panel's first entry in sight while it is open.
+    panel: Option<u64> = .None
+    /// What the pointer went down on and has not let go of.
+    pressed: Option<Tap> = .None
+    /// The cell where it went down on that, or on nothing, as long as it stays on it.
+    down: Option<(u64, u64)> = .None
+}
+
+/// `pathname` is the browser's, with the base.
+pub fn Site.new(base: str, pathname: str) -> Site {
+    let s = Site { base: base.clone(), route: .Home, page: Leaf.new(0), live: Live.new() }
+    s.route = s.read(pathname)
+    s.asks.push(.Title(s.route.title()))
+    s.open_film()
+    s
+}
+
+/// The page at the browser's address. A former address gives way to the one of the page that it leads to, so that Back does not come to it again.
+priv fn Site.read(mut s: Site, pathname: str) -> Route {
+    let path = path_under(s.base, pathname)
+    let route = Route.parse(path)
+    if is_former(path) { s.asks.push(.Replace(route.pathname(s.base))) }
+    route
+}
+
+/// The recording that the page shows.
+priv fn Site.open_film(mut s: Site) {
+    match s.route {
+        .Home => s.film.open("edit", false),
+        .Recording(name) => s.film.open(name, true),
+        _ => s.film.leave(),
+    }
+}
+
+/// The person went Back or Forward: the browser is there already.
+pub fn Site.went(mut s: Site, pathname: str) {
+    let was = s.route.clone()
+    let route = s.read(pathname)
+    s.show(route)
+    s.back_from(was)
+}
+
+/// From a recording's page back to the index, its row there is lit and in sight.
+priv fn Site.back_from(mut s: Site, was: Route) {
+    let .Recording(name) = was else { return }
+    if s.route != .App { return }
+    s.focus = .Index
+    s.flow = flow_at(name)
+    s.brings = .Some(.Near)
+}
+
+/// Opens a page as a new entry in the history. The one shown stays as it is, but for what lay over it.
+fn Site.open(mut s: Site, route: Route) {
+    s.menu = .None
+    s.panel = .None
+    if route == s.route { return }
+    s.asks.push(.Push(route.pathname(s.base)))
+    s.show(route)
+}
+
+priv fn Site.show(mut s: Site, route: Route) {
+    s.asks.push(.Title(route.title()))
+    s.route = route.clone()
+    s.scroll = cellkit.Scroll {}
+    s.open_film()
+    s.focus = .Page
+    s.live = Live.new()
+    s.is_entered = false
+    s.flow = 0
+    s.brings = .None
+    s.place = 0
+    s.card = 0
+    s.copying = .None
+    s.menu = .None
+    s.panel = .None
+    s.pressed = .None
+    s.down = .None
+}
+
+/// Whether a live screen has the keys.
+fn Site.is_in(s: Site, screen: Screen) -> bool { s.is_entered && s.focus == .Plate(screen) }
+
+/// A file that was asked for, or that it could not be had.
+pub fn Site.fetched(mut s: Site, file: str, body: Option<[u8]>) { s.film.fetched(file, body) }
+
+/// Before the recording is there it is only noted, and `fit` comes back to it. One that could not be had is asked for again.
+priv fn Site.watch(mut s: Site) {
+    s.brings = .Some(.Top)
+    if s.film.state == .Loading { s.film.place = .None; s.film.is_wanted = true; return }
+    if s.film.state == .Failed { s.film.retry(); return }
+    s.film.start(s.now)
+    if !s.has_film() { s.brings = .Some(.Near) }
+}
+
+/// Whether there is a recording to play. On home whatever plays it gives it the focus.
+priv fn Site.has_film(mut s: Site) -> bool {
+    if !s.film.is_moving() { return false }
+    if s.route == .Home { s.focus = .Film }
+    true
+}
+
+fn Site.is_phone(s: Site) -> bool { s.cols < NARROW }
+
+/// The rows between the nav and the rows at the bottom.
+fn Site.room(s: Site) -> u64 { s.rows.saturating_sub(NAV_ROWS + (if s.is_phone() { 2 } else { 1 })) }
+
+/// True where the screen is to be drawn anew.
+pub fn Site.event(mut s: Site, ev: terminal.Event, text: str, now: u64) -> bool {
+    s.now = now
+    if ev is .Mouse { kind, button, col, row, .. } { return button == 0 && s.point(kind, col.to_u64(), row.to_u64()) }
+    let strokes = [r.stroke for r in cellkit.readings(ev, { _ => [] })]
+    if s.is_entered && s.panel.is_none() { if s.focus is .Plate(screen) { return s.give(screen, ev, strokes, text) } }
+    s.press(strokes)
+}
+
+/// How long Enter has not been heard when it is pressed anew, as in chord.
+priv const HELD_MS: u64 = 700
+
+/// A key or a paste while a live screen has the keys: it hears all but what the site keeps.
+priv fn Site.give(mut s: Site, screen: Screen, ev: terminal.Event, strokes: [cellkit.Stroke], text: str) -> bool {
+    if ev is .Paste { .. } {
+        if !screen.is_escaped() { return false }
+        s.entered_at = .None
+        return s.live.event(screen, ev, text, s.now)
+    }
+    if strokes.is_empty() { return false }
+    if act_of(s.entries(), strokes) is .Some(act) { if act != .Own { s.act(act); return true } }
+    // The Enter that gave it the keys answers nothing while it is held.
+    let was = std.mem.replace(mut s.entered_at, .None)
+    if was is .Some(at) { if strokes[0] == (cellkit.Stroke { code: terminal.KEY_ENTER }) && s.now.saturating_sub(at) < HELD_MS { s.entered_at = .Some(s.now); return false } }
+    s.live.event(screen, ev, "", s.now)
+}
+
+/// A key, by all that it may mean, the best first.
+fn Site.press(mut s: Site, strokes: [cellkit.Stroke]) -> bool {
+    if strokes.is_empty() { return false }
+    let entries = if s.panel.is_some() { panel_entries(s.is_entered) } else { s.entries() }
+    if act_of(entries, strokes) is .Some(act) {
+        s.act(act)
+        if act is .Enter(_) && strokes[0].code == terminal.KEY_ENTER { s.entered_at = .Some(s.now) }
+        return true
+    }
+    if strokes[0].code != terminal.KEY_TAB || s.panel.is_some() || s.menu.is_some() { return false }
+    s.act(.Tab((strokes[0].mods & terminal.MOD_SHIFT) != 0))
+    true
+}
+
+/// What Tab goes through, in its order. The page itself is always one.
+fn Site.places(s: Site) -> Vec<Focus> {
+    let places: Vec<Focus> = [.Page]
+    if s.route == .Home && s.film.is_moving() { places.push(.Film) }
+    if s.route == .App {
+        for screen in SCREENS { places.push(.Plate(screen)) }
+        places.push(.Index)
+    }
+    if has_link(s.nav()) { places.push(.Link) }
+    places
+}
+
+priv fn Site.tab(mut s: Site, is_back: bool) {
+    let places = s.places()
+    let at: u64 = 0
+    for i in 0..places.len() { if places[i] == s.focus { at = i } }
+    s.focus = places[(at + (if is_back { places.len() - 1 } else { 1 })) % places.len()]
+    s.brings = match s.focus { .Film | .Index => .Some(.Near), .Plate(_) => .Some(.End), _ => .None }
+}
+
+fn Site.act(mut s: Site, act: Act) {
+    match act {
+        .Home => s.open(.Home),
+        .Up => {
+            let was = s.route.clone()
+            s.open(was.parent())
+            s.back_from(was)
+        },
+        .App => s.open(.App),
+        .Install => s.open(.Install),
+        .GitHub => {
+            s.menu = .None
+            s.panel = .None
+            s.asks.push(.Open(REPOSITORY))
+        },
+        .Watch => s.watch(),
+        .Pause => { if !s.has_film() {} else if s.film.player.is_playing() { s.film.player.pause(s.now) } else { s.film.player.play(s.now) } },
+        .Restart => { if s.has_film() { s.film.player.restart(s.now) } },
+        // A tap may be on a page that is not drawn any more.
+        .Step(is_back) => { if s.has_film() { if is_back { s.film.player.previous_step(s.now) } else { s.film.player.next_step(s.now) } } },
+        .Pan(is_left) => {
+            let _ = s.has_film()
+            s.film.pan_on(is_left)
+        },
+        .Retry => s.film.retry(),
+        .Menu => {
+            s.panel = .None
+            s.menu = if s.menu.is_some() { .None } else { .Some(0) }
+        },
+        .Mark(is_up) => { if s.menu is .Some(row) { s.menu = .Some(if is_up { row.saturating_sub(1) } else { std.num.min(row + 1, MENU_ROWS - 1) }) } },
+        .Choose(row) => s.act(if row == 0 { .App } else if row == 1 { .Install } else { .GitHub }),
+        .Keys => { s.panel = if s.panel.is_some() { .None } else { .Some(0) } },
+        .Scroll(step, is_up) => {
+            if s.panel is .Some(top) {
+                let room = s.room()
+                // As on a page, two rows of what was in sight stay, whether a rule comes or goes or not.
+                let page = std.num.max(room.saturating_sub(3), 1)
+                let to = match step {
+                    .Line => if is_up { top.saturating_sub(1) } else { top + 1 },
+                    .Page => if is_up { top.saturating_sub(page) } else { top + page },
+                    .Top => 0,
+                    .End => std.u64.MAX,
+                }
+                s.panel = .Some(panel_band(s.entries().len(), room, to).0.top)
+            } else { s.scroll.step(step, is_up) }
+        },
+        .Key(code) => { let _ = s.event(.Key { code, mods: 0, kind: terminal.KEY_PRESS, key: code }, "", s.now) },
+        .Tab(is_back) => s.tab(is_back),
+        .Enter(screen) => {
+            if s.is_in(screen) { return }
+            s.menu = .None
+            s.focus = .Plate(screen)
+            s.is_entered = true
+            s.entered_at = .None
+            s.brings = .Some(.End)
+        },
+        .Leave => {
+            s.panel = .None
+            s.is_entered = false
+        },
+        .Again(screen) => {
+            s.live.again(screen)
+            s.act(.Enter(screen))
+        },
+        .Own => {},
+        .Select(place) => s.select(place),
+        .Take(place) => {
+            s.select(place)
+            s.to_clipboard(place)
+        },
+        .Back => s.focus = .Page,
+        .Seek(is_up) => {
+            s.flow = if is_up { s.flow.saturating_sub(1) } else { std.num.min(s.flow + 1, FLOWS.len() - 1) }
+            s.brings = .Some(.Near)
+        },
+        .Flow(i) => s.open(.Recording(FLOWS[i].0.clone())),
+    }
+}
+
+/// The main button goes down on a cell of the window, moves with it, or goes up.
+fn Site.point(mut s: Site, kind: u8, x: u64, y: u64) -> bool {
+    let top = NAV_ROWS
+    if kind == terminal.MOUSE_DRAG {
+        if s.down != .Some((x, y)) { s.down = .None }
+        return s.scroll.drag(y.to_i64() - top.to_i64())
+    }
+    if kind == terminal.MOUSE_RELEASE {
+        let was = s.pressed
+        s.pressed = .None
+        let is_still = std.mem.replace(mut s.down, .None) == .Some((x, y))
+        if was is .Some(tap) { if s.tap_at(x, y) == was && (is_still || !tap.act.is_swiped()) { s.tapped(tap.act); return true } }
+        if was.is_none() && is_still && s.is_entered { s.tapped(.Back); return true }
+        return s.scroll.release()
+    }
+    if kind != terminal.MOUSE_PRESS { return false }
+    if s.tap_at(x, y) is .Some(tap) {
+        if tap.is_button { s.pressed = .Some(tap); s.down = .Some((x, y)) } else { s.tapped(tap.act) }
+        return true
+    }
+    if s.menu.is_some() || s.panel.is_some() || y < top || y >= top + s.room() { return false }
+    if x + 1 != s.cols { s.down = .Some((x, y)); return false }
+    s.scroll.press(y - top)
+}
+
+/// Does what was tapped. Anywhere but on the screen that has the keys, or on a key for it, that leaves the screen.
+priv fn Site.tapped(mut s: Site, act: Act) {
+    if s.is_entered && !(act is .Key(_) | .Leave | .Enter(_) | .Again(_)) {
+        s.is_entered = false
+        s.focus = .Page
+    }
+    s.act(act)
+}
+
+/// What can be tapped at a cell of the window. The menu and the panel cover the page.
+priv fn Site.tap_at(s: Site, x: u64, y: u64) -> Option<Tap> {
+    if y < NAV_ROWS { return found(s.nav().taps, x, y, 1) }
+    if s.is_phone() && y + 2 == s.rows { return found(key_row().taps, x, y, y) }
+    if y >= NAV_ROWS + s.room() || s.panel.is_some() { return .None }
+    if s.menu is .Some(marked) { return found(menu(s.route, s.cols, marked).1, x, y, NAV_ROWS) }
+    if x + 1 >= s.cols { return .None }
+    found(s.page.taps, x, y + s.scroll.top, NAV_ROWS)
+}
+
+/// The tap at a cell of rows that begin on row `top`.
+priv fn found(taps: Vec<Tap>, x: u64, y: u64, top: u64) -> Option<Tap> {
+    for tap in taps { if y >= top && tap.is_at(x, y - top) { return .Some(tap) } }
+    .None
+}
+
+pub fn Site.wheel(mut s: Site, at: cellkit.Wheel) -> bool {
+    if s.menu.is_some() || s.panel.is_some() { return false }
+    let was = s.scroll.top
+    s.scroll.turn(at.rows)
+    s.scroll.top != was
+}
+
+/// A finger drags sideways what it went down on, a cell of the window: a plate that is cut, which goes over the whole width but the scrollbar's column.
+pub fn Site.pan(mut s: Site, x: i64, y: i64, cols: i64) -> bool {
+    let top = NAV_ROWS.to_i64()
+    if s.menu.is_some() || s.panel.is_some() || x < 0 || x + 1 >= s.cols.to_i64() || y < top || y >= top + s.room().to_i64() || !s.film.is_cut() { return false }
+    let .Some(plate) = s.page.plate else { return false }
+    let row = (y - top).to_u64() + s.scroll.top
+    if row < plate.at || row >= plate.at + plate.rows { return false }
+    let was = s.film.pan
+    s.film.pan_by(cols)
+    s.film.pan != was
+}
+
+/// In how many ms the next frame of the recording or of the live plan comes, or the install page's button is as before.
+pub fn Site.wake(s: Site, now: u64) -> Option<u64> { if s.route == .App { s.live.wake(now) } else if s.route == .Install { s.until_said(now) } else { s.film.player.wait(now) } }
+
+pub fn Site.due(mut s: Site, now: u64) -> bool {
+    if s.until_said(now) == .Some(0) { s.copying = .None; return true }
+    s.film.player.go_on(now) || s.route == .App && s.live.wake(now).is_some()
+}
+
+priv fn Site.nav(s: Site) -> Line { nav(s.route, s.cols, "V${chord.VERSION}", s.focus == .Link) }
+
+pub fn Site.fit(mut s: Site, cols: u64, rows: u64, now: u64 = 0) {
+    s.now = now
+    let is_resized = cols != s.cols || rows != s.rows
+    s.cols = cols
+    s.rows = rows
+    if !s.is_phone() { s.menu = .None }
+    if s.route is .Home | .Recording(_) { if s.film.fit(cols, s.room(), now) is .Some(file) { s.asks.push(.Fetch(file.clone())) } }
+    if s.film.is_ready() { if s.film.place is .Some(from) { s.film.place = .None; s.film.player.resume(from, now) } else if s.film.is_wanted { if s.route == .Home { s.watch() } else { s.film.start(now) } } }
+    if s.focus == .Link && !has_link(s.nav()) || s.focus == .Film && s.film.state != .Loading && !s.film.is_moving() { s.focus = .Page }
+    let heights: Vec<u64> = []
+    if s.route == .App { for screen in SCREENS { heights.push(s.live.fit(screen, screen_width(cols))) } }
+    if s.copying is .Some(last) { if last.is_there.is_some() && last.until.is_none() { s.copying = .Some(Copying { until: .Some(now + SAID_MS), ..last }) } }
+    let was = s.focused()
+    // The selected place stays in sight in another window, where it was: whole, or its first rows where it had no room.
+    if s.route == .Install && is_resized && s.brings.is_none() && was is .Some(old) && old.at >= s.scroll.top && old.at + std.num.min(old.rows, s.scroll.view) <= s.scroll.top + s.scroll.view { s.brings = .Some(.Near) }
+    s.page = s.leaf(cols, heights)
+    let is = s.focused()
+    // What is written in stays in sight as it grows, and over a phone's keyboard.
+    if s.is_entered && (is_resized || was is .Some(old) && is is .Some(new) && old.rows != new.rows) { s.brings = .Some(.End) }
+    s.scroll.fit(s.room(), s.page.at)
+    if s.page.plate is .Some(plate) {
+        if s.brings == .Some(.Top) { s.scroll.go(plate.at) }
+        if s.brings == .Some(.Near) { s.scroll.reveal(plate.at, plate.rows) }
+    }
+    if s.brings.is_some() { if is is .Some(spread) { if s.brings == .Some(.End) && spread.rows > s.scroll.view { s.scroll.go(spread.at + spread.rows - s.scroll.view) } else { s.scroll.reveal(spread.at, spread.rows) } } }
+    s.brings = .None
+    if s.route == .App {
+        let (from, to) = s.in_sight()
+        let at = s.page.plates[2].spread
+        s.live.sees_plan(std.num.max(at.at, from) < std.num.min(at.at + at.rows, to), now)
+        // All its options are to be in sight, or as many rows of them as the window has.
+        let (first, last) = s.live.ask.options()
+        let box = s.page.plates[1].spread.at + PLATE_TOP - 1
+        let shown = std.num.min(box + last, to).saturating_sub(std.num.max(box + first, from))
+        s.live.ask.sees(shown > 0 && shown >= std.num.min(last - first, s.scroll.view), now)
+    }
+}
+
+/// The rows of the page that are in sight, from the first to before the last: the menu lies over the upper ones, the panel over the lower.
+priv fn Site.in_sight(s: Site) -> (u64, u64) {
+    let above = if s.menu is .Some(marked) { menu(s.route, s.cols, marked).0.len() } else { 0 }
+    let below = if s.panel is .Some(first) { panel(s.entries(), s.cols, s.room(), first).len() } else { 0 }
+    (s.scroll.top + above, s.scroll.top + s.scroll.view.saturating_sub(below))
+}
+
+/// Where the live screen or the row of the index stands that has the focus, or the selected place of the install page.
+fn Site.focused(s: Site) -> Option<Spread> {
+    if s.route == .Install { return if s.place < s.page.places.len() { .Some(s.page.places[s.place]) } else { .None } }
+    if s.focus == .Index { return if s.flow < s.page.flows.len() { .Some(s.page.flows[s.flow]) } else { .None } }
+    let .Plate(screen) = s.focus else { return .None }
+    for plate in s.page.plates { if plate.screen == screen { return .Some(plate.spread) } }
+    .None
+}
+
+pub fn Site.paint(s: Site, mut g: terminal.Grid) {
+    let (cols, room) = (s.cols, s.room())
+    s.scroll.paint(s.page.sheet, mut g, 0, NAV_ROWS)
+    s.paint_screens(mut g)
+    if cols > 0 { s.scroll.paint_bar(mut g, cols - 1, NAV_ROWS, muted()) }
+    let top = cellkit.Rows {}
+    s.nav().end(mut top)
+    top.row()
+    top.row()
+    top.furniture("─".repeat(cols), rule())
+    lay(top, mut g, 1, cols)
+    if s.menu is .Some(marked) { lay(menu(s.route, cols, marked).0, mut g, NAV_ROWS, cols) }
+    if s.panel is .Some(first) {
+        let rows = panel(s.entries(), cols, room, first)
+        lay(rows, mut g, NAV_ROWS + room.saturating_sub(rows.len()), cols)
+    }
+    let foot = cellkit.Rows {}
+    if s.is_phone() { key_row().end(mut foot) }
+    // On a wide window the row has a ground of its own; a phone's stands under the row of keys.
+    foot.text(s.help(), cols, .{}, .{}, .{ wrap: .None, cut: .End, fill: if s.is_phone() { tui.Color {} } else { colour(BAR) } })
+    lay(foot, mut g, s.rows.saturating_sub(foot.len()), cols)
+}
+
+/// Draws rows over all that stands there.
+priv fn lay(rows: cellkit.Rows, mut g: terminal.Grid, y: u64, width: u64) {
+    terminal.fill_rect(mut g, terminal.rect(0, y, width, rows.len()), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    for i in 0..rows.len() { rows.paint(mut g, i, 0, y + i, width) }
+}
+
+/// A phone's row has room for what leads away and to the panel.
+fn Site.help(s: Site) -> cellkit.Styled {
+    if s.panel.is_some() {
+        let out: Vec<(str, str)> = [("escape", "close")]
+        if !s.is_phone() { out.push(("f1", "close")); out.push(("ctrl+q", if s.is_entered { "leave" } else { "home" })) }
+        if panel_band(s.entries().len(), s.room(), 0).0.overflows() { out.push(("up/down", "scroll")) }
+        return help(out)
+    }
+    if s.menu.is_some() { return help([("esc", "close")]) }
+    let out: Vec<(str, str)> = []
+    for e in s.entries() {
+        if e.in_row == 0 || s.is_phone() && !(e.keys[0].0 == "escape" || e.keys[0].0 == "?" || e.keys[0].0 == "f1") { continue }
+        out.push((e.label(e.in_row), if e.in_help.is_empty() { e.words.clone() } else { e.in_help.clone() }))
+    }
+    help(out)
+}

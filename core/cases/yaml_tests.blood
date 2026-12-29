@@ -1,0 +1,57 @@
+namespace chord.cases
+
+/// What our reader and writer of team files make of each case.
+fn yaml_values(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        let doc = chord.json.read(line)?
+        let given = doc.root()
+        out.push("case $n ${given_text(given, "kind")} ")
+        if given.get("value") is .Some(value) {
+            out.push("${chord.json.encoded(chord.yaml_text.written(as_yaml(value)))}\n")
+            continue
+        }
+        out.push("${try { "read ${yaml_shown(chord.yaml_value.read(given_text(given, "text"))?)}" } catch { chord.yaml_value.Refused { .. } => "refused" }}\n")
+    }
+    out
+}
+
+priv fn as_yaml(n: std.json.DocNode) -> chord.yaml_value.Value {
+    if n.is_array() {
+        let items: Vec<chord.yaml_value.Value> = []
+        for i in 0..n.len() { if n.at(i) is .Some(each) { items.push(as_yaml(each)) } }
+        return .List(move items)
+    }
+    if n.is_object() {
+        let its = chord.json.Members.of(n)
+        let members: Vec<(str, chord.yaml_value.Value)> = []
+        for i in 0..its.keys.len() { members.push((its.keys[i].clone(), as_yaml(its.value(i)))) }
+        return .Map(move members)
+    }
+    .Text(n.as_str() ?? "")
+}
+
+priv fn yaml_shown(value: chord.yaml_value.Value) -> str {
+    match value {
+        .Nothing => "null",
+        .Truth(is) => if is { "true" } else { "false" },
+        .Number(is) => "{\"number\":\"$is\"}",
+        .Text(text) => chord.json.encoded(text),
+        .List(items) => {
+            let all: Vec<str> = []
+            for each in items { all.push(yaml_shown(each)) }
+            "[${std.text.join(all, ",")}]"
+        },
+        .Map(members) => {
+            let all: Vec<str> = []
+            for (key, held) in members { all.push("${chord.json.encoded(key)}:${yaml_shown(held)}") }
+            "{${std.text.join(all, ",")}}"
+        },
+    }
+}
+
+test "YAML that is read and written" {
+    provide { std.sys.SystemFs } { check_answers("yaml", yaml_values(cases_of("yaml")?)?)? }
+}

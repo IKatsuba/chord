@@ -1,0 +1,114 @@
+// The one record of where the window's agents stand, and the words of it and of a notification.
+namespace chord.telling
+
+/// Where an agent stands. Of several the first in this order is told.
+@derive(Copy, Eq, Show)
+pub enum State { Blocked { by: Kind }, Error, Working, Done, Idle }
+@derive(Copy, Eq, Show)
+pub enum Kind { Permission, Question, Auth }
+
+/// `title` and `message` are "" for none, on one line, and no longer than the protocol lets them be.
+@derive(Eq, Show)
+pub struct Record { pub state: State, pub title: str = "", pub message: str = "" }
+
+const TITLE_BYTES: u64 = 192
+const MESSAGE_BYTES: u64 = 2048
+
+/// The state of the window: the first that any agent is in, and of those in it the one that is so the longest, then the one opened first.
+/// `title` is what the person knows its session by.
+pub fn record_of(agents: Vec<chord.roster.Agent>, title: str) -> Record {
+    let cut = one_line(title, TITLE_BYTES)
+    let named = if chord.json.trimmed(cut).is_empty() { "" } else { move cut }
+    let first: Option<u64> = .None
+    let least = (rank(.Idle), 0u64, 0u64)
+    for i in 0..agents.len() {
+        let its = (rank(agents[i].standing.state()), agents[i].standing.since(), agents[i].key)
+        if first.is_some() && !(its.0 < least.0 || its.0 == least.0 && (its.1 < least.1 || its.1 == least.1 && its.2 < least.2)) { continue }
+        first = .Some(i)
+        least = its
+    }
+    let .Some(i) = first else { return Record { state: .Idle, title: move named } }
+    let state = agents[i].standing.state()
+    let name = chord.roster.notified_name(agents, i)
+    let message = match state {
+        .Idle | .Working => "",
+        .Blocked { .. } => if agents[i].standing.asking is .Some((ask, _)) { ask.words(name) } else { "" },
+        .Error => match agents[i].standing.failure() ?? .Turn {
+            .Gone => "$name exited",
+            .Start => "$name failed to start",
+            .Turn => "$name's turn failed",
+        },
+        .Done => Cause.Ended.words(name),
+    }
+    Record { state, title: move named, message: one_line(message, MESSAGE_BYTES) }
+}
+
+priv fn rank(state: State) -> u64 {
+    match state {
+        .Blocked { .. } => 0,
+        .Error => 1,
+        .Working => 2,
+        .Done => 3,
+        .Idle => 4,
+    }
+}
+
+fn Standing.state(s: Standing) -> State {
+    if s.asking is .Some((ask, _)) {
+        return .Blocked { by: match ask {
+            .Permission { .. } => .Permission,
+            .Input { is_link, .. } => if is_link { .Auth } else { .Question },
+        } }
+    }
+    if s.failure().is_some() { return .Error }
+    if s.working.is_some() { return .Working }
+    if s.ended.is_some() || s.has_reply() { .Done } else { .Idle }
+}
+
+priv fn Standing.has_reply(s: Standing) -> bool { if s.unseen is .Some(unseen) { unseen.of is .Replied } else { false } }
+
+priv fn Standing.failure(s: Standing) -> Option<Failure> {
+    if s.is_gone { return .Some(.Gone) }
+    if s.unseen is .Some(unseen) { if unseen.of is .Failed { failure } { return .Some(failure) } }
+    if s.ended is .Some(ending) { ending.failure } else { .None }
+}
+
+/// Since when it is in that state; 0 where nobody asks.
+fn Standing.since(s: Standing) -> u64 {
+    match s.state() {
+        .Blocked { .. } => if s.asking is .Some((_, since)) { since } else { 0 },
+        .Error | .Done => if s.unseen is .Some(unseen) { unseen.since } else { s.stopped ?? 0 },
+        .Working => s.working ?? 0,
+        .Idle => 0,
+    }
+}
+
+/// What a notification says of it.
+pub fn Cause.words(c: Cause, agent: str) -> str {
+    match c {
+        .Ended => "$agent is waiting for your input",
+        .Asks { ask } => ask.words(agent),
+    }
+}
+
+priv fn Ask.words(a: Ask, agent: str) -> str {
+    match a {
+        .Permission { title } => if title is .Some(what) { "$agent needs your permission: $what" } else { "$agent needs your permission" },
+        .Input { message, .. } => "$agent asks for input: $message",
+    }
+}
+
+/// Its beginning, as far as whole characters go into `most` bytes, each control character a blank.
+priv fn one_line(text: str, most: u64) -> str {
+    // A control character of two bytes becomes one of one.
+    let from: str = text[..text.floor_char_boundary(std.num.min(text.len(), most * 2 + 8))].clone()
+    let flat = ""
+    for c in chord.json.plain(from).chars() { if c < 0x20 || c >= 0x7F && c <= 0x9F { flat.push(" ") } else { std.text.push_scalar(mut flat, c) } }
+    let end: u64 = 0
+    while end < flat.len() {
+        let next = cells.grapheme_end(flat, end)
+        if next > most { break }
+        end = next
+    }
+    flat[..end].clone()
+}

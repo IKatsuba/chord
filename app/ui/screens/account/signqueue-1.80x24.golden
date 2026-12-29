@@ -1,0 +1,42 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▀     ? for shortcuts · /help
+
+ › say one
+
+ ⏺ fake needs a sign-in: Authentication required
+   ⎿  fake reports Claude Max · person@example.com · Example.
+      fake offers this sign-in:
+        Log in with the browser · Opens a page to sign in
+      chord does not sign agents in. Sign in with fake's own CLI in a terminal,
+      or set its API key where it offers one.
+
+ › say two
+
+ ⏺ fake needs a sign-in: Authentication required
+   ⎿  fake reports Claude Max · person@example.com · Example.
+      fake offers this sign-in:
+        Log in with the browser · Opens a page to sign in
+      chord does not sign agents in. Sign in with fake's own CLI in a terminal,
+      or set its API key where it offers one.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+4:1-48 #ff6b80
+5:3-4 - - dim
+7:8-31 - - bold
+11:1-2 - - dim
+13:1-48 #ff6b80
+14:3-4 - - dim
+16:8-31 - - bold
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

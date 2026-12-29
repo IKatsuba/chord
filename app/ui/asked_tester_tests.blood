@@ -1,0 +1,90 @@
+namespace chord.ui
+
+test "entries: folded and expanded answers never show the password or its note and a drag omits all inputs" {
+    let params = chord.json.read(r#"{"mode":"form","message":"Choose","_meta":{"chord/questions":{"agent":"codex","questions":[{"id":"key","header":"Key","text":"Token?","secret":true,"options":[],"own":{"field":"note","mode":"beside"}},{"id":"name","header":"Public","text":"Name?","options":[]}]}}}"#)?
+    let questions = chord.transcript.Input.of(params.root(), .None)
+    let values = chord.forms.Content { fields: [("key", .Text { text: "private-token" }), ("note", .Text { text: "private-note" }), ("name", .Text { text: "界👩‍💻é" })] }
+    let link = chord.transcript.Input { message: "Visit", kind: .Link { url: "https://example.com" } }
+    let form = chord.transcript.Input { message: "Fill", kind: .Form { schema: r#"{"type":"object","properties":{"a":{"type":"string","title":"Region"}}}"#, questions: .None } }
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("firstword\r")
+        h.w.app.sessions[0].transcript.input_settled("turn-1", questions, .Accepted, .Some(values.clone()))
+        h.w.app.sessions[0].transcript.input_settled("turn-1", link, .Accepted, .None)
+        h.w.app.sessions[0].transcript.input_settled("turn-1", form, .Accepted, .Some(chord.forms.Content { fields: [("a", .Text { text: "Europe" })] }))
+        h.replies("lastword")
+        for expanded in [false, true, false] {
+            assert h.shows("(hidden)") && h.shows("界👩‍💻é") && !h.shows("private-")
+            assert h.shows("Opened https://example.com") && h.shows("Answered") && h.shows("Europe") == expanded
+            h.drags("firstword", "lastword")
+            assert std.mem.replace(mut h.copied, "") == "firstword\nl"
+            h.reads(VERBOSE)
+        }
+    }
+}
+
+test "entries: the plan overview, Markdown and todos copy in both views without the decision or its note" {
+    let doc = chord.json.read(r##"{"agent":"cursor","toolCallId":"c","overview":"Overview","plan":"# Heading\n\nBody","phases":[{"name":"Phase","todos":[{"id":"a","content":"Built","status":"completed"}]}],"todos":[{"id":"b","content":"Check","status":"in_progress"},{"id":"d","content":"Removed","status":"cancelled"}]}"##)?
+    let .Some(plan) = chord.acp.Plan.recorded(doc.root()) else { return assert false }
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("firstword\r")
+        h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Plan","kind":"switch_mode","status":"completed"}"#)
+        h.w.app.sessions[0].transcript.plan_settled(plan, .Kept { note: .Some("shorter") })
+        h.replies("lastword")
+        for _ in 0..2 {
+            assert h.shows("Kept planning: shorter") && h.shows("☐ Removed")
+            h.drags("Plan", "lastword")
+            let copied = std.mem.replace(mut h.copied, "")
+            assert copied == "Plan\nOverview\n \nHeading\n \nBody\nPhase\n☒ Built\n\nTodos\n◐ Check\n☐ Removed\nl"
+            assert !copied.contains("Kept planning") && !copied.contains("shorter")
+            h.reads(VERBOSE)
+        }
+    }
+}
+
+test "entries: a reopened child answer appears once on expansion and is skipped in a selection (Q523)" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let resume = chord.session.Resume { id: "s", record: .Some("/records/r.jsonl") }
+        let h = opening_of(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: WORK, resume: .Some(resume) }, width, height, false, 119_000)
+        let r = chord.record.Reading.new()
+        for line in [
+            r#"{"type":"prompt","turnId":"t","at":1,"prompt":"startword","images":0}"#,
+            r#"{"type":"update","turnId":"t","at":2,"update":{"sessionUpdate":"subagent_update","sessionId":"a","title":"Child","state":{"state":"running"}}}"#,
+            r#"{"type":"update","turnId":"t","subagentId":"a","update":{"sessionUpdate":"tool_call","toolCallId":"c","title":"Asking for your input","status":"completed"}}"#,
+            r#"{"type":"asked","turnId":"t","wait":{"id":"e","message":"Choose","mode":"form","schema":{},"toolCallId":"c","subagentId":"a","questions":{"agent":"codex","questions":[{"id":"q","text":"Which?","header":"Region","options":[]}]}}}"#,
+            r#"{"type":"answered","turnId":"t","id":"e","answer":{"type":"accepted","content":{"q":"Northland"}}}"#,
+            r#"{"type":"update","turnId":"t","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"endword"}}}"#,
+            r#"{"type":"result","turnId":"t","result":{"status":"completed","stopReason":"end_turn"}}"#,
+        ] { r.line(line)? }
+        let _ = h.hears([.Recalled { session: 1, past: r.done() }])
+        h.agent([
+            r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+        ])
+        h.reads(VERBOSE)
+        assert h.screen().split("Northland").len() == 2
+        assert h.shows("startword") && h.shows("endword") && h.shows("Region")
+        h.drags("startword", "endword")
+        assert h.copied.starts_with("startword") && h.copied.ends_with("e")
+        assert !h.copied.contains("Northland") && !h.copied.contains("Region")
+    }
+}
+
+test "entries: long question labels and answers paint no terminal controls and never reach a selection" {
+    let params = chord.json.read(r#"{"mode":"form","message":"Choose","_meta":{"chord/questions":{"agent":"codex","questions":[{"id":"q","header":"\u001b[31m界\u001b[0m","text":"Which?","options":[]}]}}}"#)?
+    let asked = chord.transcript.Input.of(params.root(), .None)
+    let text = "\u{1b}[32mgreen\u{1b}[0m\u{7}👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é👩‍💻界é"
+    let body = chord.transcript.Body.Input { asked, outcome: .Accepted, content: .Some(chord.forms.Content { fields: [("q", .Text { text })] }) }
+    for width in [1u64, 24, 78, 80, 118, 120] {
+        for expanded in [false, true] {
+            let r = entry_drawn(body, Look.of("dark", false), width, "fake", expanded)
+            assert r.copied(width).is_empty()
+            let grid = terminal.new_grid(width + 1, r.len())
+            for y in 0..r.len() { r.paint(mut grid, y, 0, y, width) }
+            let shown = cellkit.golden(grid)
+            assert terminal.verify_invariants(grid) && !shown.contains("\u{1b}") && !shown.contains("\u{7}")
+            if width >= 78 { assert shown.contains("green") && shown.contains("👩‍💻") }
+        }
+    }
+}

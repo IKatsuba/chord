@@ -1,0 +1,30 @@
+namespace chord.cases
+
+/// What our app makes of the team files of the cases: the problem, or the team written again and what its lead and members are told.
+fn teams(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        let doc = chord.json.read(line)?
+        let given = doc.root()
+        let name = given_text(given, "name")
+        out.push("case $n ")
+        let team = chord.teams.parsed(name, given_text(given, "text"), ["claude", "codex", "fake"]) catch { chord.teams.Problem { why } => {
+            // The YAML package's own words are left out.
+            let head = "the frontmatter is not valid YAML ("
+            out.push("${chord.json.encoded(if why.starts_with(head) { head.clone() } else { why.clone() })}\n")
+            continue
+        } }
+        let others: Vec<str> = []
+        for i in 0..n % 4 { others.push("run $i") }
+        out.push("${chord.json.encoded(team.text())}\n")
+        out.push("  ${chord.json.encoded(team.lead_part(name, if n % 2 == 0 { "$name 2" } else { name }, others, "/work").text)}\n")
+        for each in team.members { out.push("  ${chord.json.encoded(team.member_part(name, each, name, "/work").text)}\n") }
+    }
+    out
+}
+
+test "files of teams" {
+    provide { std.sys.SystemFs } { check_answers("teams", teams(cases_of("teams")?)?)? }
+}

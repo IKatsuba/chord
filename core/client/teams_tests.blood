@@ -1,0 +1,12 @@
+/// `/team` in words for a client. More are in `core/cases/teamsaid.cases`.
+namespace chord.client
+
+test "client: a team's words make no line of their own in a list" {
+    let l = chord.teams.Listing { teams: [chord.teams.Listed { found: chord.teams.Found { name: "bugfix", file: "/x/bugfix.md", is_project: true, held: .Broken { why: "a\n  b\r\n- c" } }, shown: "x" }], project: ".chord/teams" }
+    assert teams_text(l, 0) == "Teams:\n\n- bugfix · not read: a b - c\n\nNo run is open.\n\nSaved for this project in .chord/teams.\n\n/team show and a name shows a team; /team run, a name and a job starts one."
+    assert one_line("a \u{85}\u{85} b\u{A0}c \u{2028}") == "a b\u{A0}c"
+}
+
+test "client: without a team there is no word of how to run one" {
+    assert teams_text(chord.teams.Listing { project: ".chord/teams", user: .Some("~/t") }, 0) == "No teams yet. /team new and a few words about the work makes one.\n\nNo run is open.\n\nSaved for this project in .chord/teams, and for every project in ~/t."
+}

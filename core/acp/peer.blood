@@ -1,0 +1,274 @@
+/// One side of an ACP connection, pure: a line of the agent's in, what it means and the lines for it
+/// out. Requests are told apart as the Dart app does it, by an id's value and type.
+namespace chord.acp
+
+const INVALID_REQUEST: i64 = -32600
+
+/// Why a request failed. `data` is JSON, or "" where there is none.
+@derive(Eq, Show)
+pub struct Fault { pub code: i64, pub message: str, pub data: str = "" }
+
+/// The refusal of a method chord does not have.
+pub fn Fault.unknown_method(method: str) -> Fault {
+    Fault { code: -32601, message: "\"Method not found\": $method", data: "{\"method\":${chord.json.encoded(method)}}" }
+}
+
+/// The refusal of params that do not hold what chord reads.
+pub fn Fault.invalid_params(why: str) -> Fault { Fault { code: -32602, message: "Invalid params", data: chord.json.encoded(why) } }
+
+/// What a line meant. `params` and `result` are in the message it was read as.
+pub enum Heard {
+    /// A request. `ask` is our number for it, never used again: it goes back to `Peer.answer` or
+    /// `Peer.refuse`.
+    Asked { ask: u64, method: str }
+    /// The agent withdrew a request that waits. It is still owed its answer.
+    Withdrawn { ask: u64 }
+    Told { method: str }
+    /// Our request `call` is over: with a result, unless `fault` says why not.
+    Answered { call: i64, fault: Option<Fault> }
+    /// No message. `reply` goes back at once.
+    Broken { reply: str }
+    /// Nothing to act on.
+    Nothing
+}
+
+/// A request of theirs without its answer: its id as they wrote it, what it is matched by, and whether
+/// that names it.
+priv struct Open { ask: u64, id: str, key: Option<str>, is_held: bool = false }
+
+pub struct Peer {
+    priv next_call: i64 = 0
+    priv next_ask: u64 = 1
+    priv waiting: Vec<i64> = []
+    priv open: Vec<Open> = []
+    /// Whether requests that wait under one id have one answer, the first.
+    priv answers_once: bool = false
+}
+
+/// With an agent on the other side, each of whose requests is answered.
+pub fn Peer.new() -> Peer { Peer {} }
+
+/// With a client on the other side. As in the Dart app a second request under an id that waits gets no answer of its own.
+pub fn Peer.of_client() -> Peer { Peer { answers_once: true } }
+
+/// What goes back at once for a message of a client's that is neither a request nor a notification nor an answer. From an agent such
+/// a one is passed over.
+pub fn stray(line: str, root: std.json.DocNode) -> Option<str> {
+    if !root.is_object() || root.get("id").is_some() { return .None }
+    let is_sound = if root.get("method") is .Some(method) { is_version(root) && method.is_str() } else { root.get("result").is_some() || root.get("error").is_some() }
+    if is_sound { .None } else { .Some(refused(INVALID_REQUEST, "Invalid request", line)) }
+}
+
+/// The id of a request that waits, in JSON as it was written.
+pub fn Peer.id_of(p: Peer, ask: u64) -> str {
+    for o in p.open { if o.ask == ask { return o.id.clone() } }
+    "null"
+}
+
+/// A line of the agent's, read once for all who look into it. None where it is no JSON: then `UNREADABLE` goes
+/// back, and nothing else is done with it.
+pub fn message(line: str) -> Option<std.json.Doc> from { line } {
+    // First, as only a text without a fault can be read.
+    if chord.json.fault(line) is .Some(_) { return .None }
+    .Some(chord.json.read(line) catch { std.json.Bad { .. } => return .None })
+}
+
+/// The answer to a line that is no JSON.
+pub const UNREADABLE: str = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}\n"
+
+/// What a line of the agent's means; the line has no blanks around it and is not empty. `root` is that of
+/// its `message`.
+pub fn Peer.hear(mut p: Peer, line: str, root: std.json.DocNode) -> Heard {
+    // ACP has no batches: one is answered once, unread.
+    if root.is_array() { return broken(INVALID_REQUEST, "Invalid request: JSON-RPC batches are not supported", "") }
+    if !root.is_object() { return broken(INVALID_REQUEST, "Invalid request", line) }
+    // A line with a method is theirs, whatever its id: it never ends a call of ours.
+    let has_method = root.get("method").is_some()
+    let method: Option<str> = if root.get("method") is .Some(m) { m.as_str() } else { .None }
+    let is_sound = is_version(root)
+    let .Some(id) = root.get("id") else {
+        if method is .Some(name) {
+            if name == "$$/cancel_request" {
+                if !is_sound { return broken(INVALID_REQUEST, "Invalid request", line) }
+                if p.withdrawn(root) is .Some(ask) { return .Withdrawn { ask } }
+                return .Nothing
+            }
+            return .Told { method: name.clone() }
+        }
+        return .Nothing
+    }
+    let key = key_of(id)
+    if !has_method {
+        let .Some(call) = p.called(key) else { return .Nothing }
+        let fault = fault_of(root, line)
+        return .Answered { call, fault: move fault }
+    }
+    let .Some(name) = method else { return broken(INVALID_REQUEST, "Invalid request", line) }
+    if !is_sound || key.is_none() { return broken(INVALID_REQUEST, "Invalid request", line) }
+    let ask = p.next_ask
+    p.next_ask += 1
+    p.open.push(Open { ask, id: chord.json.written(id), key: move key })
+    .Asked { ask, method: name.clone() }
+}
+
+/// A request is not answered at once but waits, for the person: from now on the agent can withdraw it.
+/// An id names the last request that waits under it; an earlier one still gets its answer.
+pub fn Peer.hold(mut p: Peer, ask: u64) {
+    let key: Option<str> = .None
+    for o in p.open { if o.ask == ask { key = o.key.clone() } }
+    for i in 0..p.open.len() {
+        let is_it = p.open[i].ask == ask
+        if is_it || p.open[i].key == key { p.open[i].is_held = is_it }
+    }
+}
+
+priv fn is_version(root: std.json.DocNode) -> bool {
+    match root.get("jsonrpc") { .Some(v) => (v.as_str() ?? "") == "2.0", .None => false }
+}
+
+/// What an id is matched by, its value and its type: `1`, `1.0` and `1e0` are one, `"1"` is another
+/// and `"\u0031"` is `"1"`. A number is an exact 64-bit integer or else a double. Null, a string and a
+/// finite number are ids, nothing else is.
+priv fn key_of(id: std.json.DocNode) -> Option<str> {
+    match id.kind() {
+        .Null => .Some("null"),
+        .Str => .Some("s${id.as_str() ?? ""}"),
+        .Number => number_key(std.text.from_utf8_lossy(id.raw_bytes())),
+        .Bool | .Array | .Object => .None,
+    }
+}
+
+priv fn number_key(text: str) -> Option<str> {
+    if (try std.num.parse_i64(text)).ok() is .Some(n) { return .Some("n$n") }
+    let x = std.num.parse_f64(text) catch { std.Malformed { .. } => return .None }
+    if !x.is_finite() { return .None }
+    // To Dart 2^63 is the last integer too, so the bound is taken in.
+    let is_whole = x == x.floor() && x.abs() <= 9223372036854775808.0
+    .Some(if is_whole { "n${x.to_i64()}" } else { "f${x.to_bits()}" })
+}
+
+/// Takes our request of this id out of those that wait; none waits for an answer nobody asked for.
+priv fn Peer.called(mut p: Peer, key: Option<str>) -> Option<i64> {
+    let .Some(k) = key else { return .None }
+    for i in 0..p.waiting.len() {
+        let call = p.waiting[i]
+        if k == "n$call" {
+            let _ = p.waiting.remove(i) catch { NotFound { .. } => 0 }
+            return .Some(call)
+        }
+    }
+    .None
+}
+
+/// Why an answer is no result. One without the envelope, with both of `result` and `error` or with
+/// neither, or with an error chord cannot read, still ends its request: with the line as the reason.
+priv fn fault_of(root: std.json.DocNode, line: str) -> Option<Fault> {
+    let broken = Fault { code: INVALID_REQUEST, message: "Invalid request", data: line.clone() }
+    let has_result = root.get("result").is_some()
+    let error = root.get("error")
+    if !is_version(root) || has_result == error.is_some() { return .Some(move broken) }
+    let .Some(e) = error else { return .None }
+    let code: Option<i64> = if e.get("code") is .Some(c) { whole_of(c) } else { .None }
+    let message: Option<str> = if e.get("message") is .Some(m) { m.as_str() } else { .None }
+    let (.Some(number), .Some(words)) = (code, message) else { return .Some(move broken) }
+    let data = if e.get("data") is .Some(d) { chord.json.written(d) } else { "" }
+    .Some(Fault { code: number, message: words.clone(), data: move data })
+}
+
+/// The integer a number holds: `-32000.0` holds one, `1.5` does not. Past 64 bits it is the last there is.
+priv fn whole_of(n: std.json.DocNode) -> Option<i64> {
+    if !n.is_number() { return .None }
+    let text = std.text.from_utf8_lossy(n.raw_bytes())
+    if (try std.num.parse_i64(text)).ok() is .Some(whole) { return .Some(whole) }
+    let x = std.num.parse_f64(text) catch { std.Malformed { .. } => return .None }
+    if x.is_finite() && x == x.floor() { .Some(x.to_i64()) } else { .None }
+}
+
+/// The request `$$/cancel_request` names. No `requestId` names none, while null is an id.
+priv fn Peer.withdrawn(mut p: Peer, root: std.json.DocNode) -> Option<u64> {
+    let .Some(params) = root.get("params") else { return .None }
+    let .Some(id) = params.get("requestId") else { return .None }
+    let key = key_of(id)
+    for i in 0..p.open.len() {
+        if !p.open[i].is_held || p.open[i].key != key { continue }
+        // A client's request is taken back once.
+        if p.answers_once { p.open[i].is_held = false }
+        return .Some(p.open[i].ask)
+    }
+    .None
+}
+
+priv fn broken(code: i64, message: str, data: str) -> Heard { .Broken { reply: refused(code, message, data) } }
+
+priv fn refused(code: i64, message: str, data: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":${written_fault(Fault { code, message: message.clone(), data: data.clone() })}}\n" }
+
+priv fn written_fault(f: Fault) -> str {
+    let data = if f.data.is_empty() { "" } else { ",\"data\":${f.data}" }
+    "{\"code\":${f.code},\"message\":${chord.json.encoded(f.message)}$data}"
+}
+
+/// A request of ours with `params` in JSON: its number, and the line that asks.
+pub fn Peer.call(mut p: Peer, method: str, params: str) -> (i64, str) {
+    let id = p.next_call
+    p.next_call += 1
+    p.waiting.push(id)
+    (id, "{\"jsonrpc\":\"2.0\",\"method\":${chord.json.encoded(method)},\"id\":$id,\"params\":$params}\n")
+}
+
+/// An answer to this request of ours means nothing any more. Its number is not used again.
+pub fn Peer.forget(mut p: Peer, call: i64) { p.waiting.retain { each => each != call } }
+
+/// The line of a notification of ours.
+pub fn told(method: str, params: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":${chord.json.encoded(method)},\"params\":$params}\n" }
+
+/// The line that answers a request with a result in JSON. None when it has its answer already.
+pub fn Peer.answer(mut p: Peer, ask: u64, result: str) -> Option<str> {
+    let id = p.settle(ask)?
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}\n")
+}
+
+/// The line that refuses a request. None when it has its answer already.
+pub fn Peer.refuse(mut p: Peer, ask: u64, why: Fault) -> Option<str> {
+    let id = p.settle(ask)?
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":${written_fault(why)}}\n")
+}
+
+/// Takes a request out of those that are open: its id, as they wrote it.
+priv fn Peer.settle(mut p: Peer, ask: u64) -> Option<str> {
+    for i in 0..p.open.len() {
+        if p.open[i].ask == ask {
+            let taken = p.open.remove(i) catch { NotFound { .. } => return .None }
+            if p.answers_once { p.open.retain { each => each.key != taken.key } }
+            return .Some(taken.id.clone())
+        }
+    }
+    .None
+}
+
+/// The other side is gone: our requests that never get an answer.
+pub fn Peer.close(mut p: Peer) -> Vec<i64> {
+    p.open = []
+    std.mem.replace(mut p.waiting, [])
+}
+
+/// Why the params of `session/request_permission` do not hold what chord reads, in the Dart app's
+/// words. None when they do.
+pub fn wrong_permission(params: Option<std.json.DocNode>) -> Option<str> {
+    let .Some(p) = params else { return .Some("params must be an object") }
+    if !p.is_object() { return .Some("params must be an object") }
+    if !has_text(p, "sessionId") { return .Some("sessionId must be a string") }
+    let is_named = match p.get("toolCall") { .Some(call) => has_text(call, "toolCallId"), .None => false }
+    if !is_named { return .Some("toolCall.toolCallId must be a string") }
+    let .Some(options) = p.get("options") else { return .Some("options must be an array") }
+    if !options.is_array() { return .Some("options must be an array") }
+    let i: u64 = 0
+    let it = options.elems()
+    while it.next(options) is .Some(option) {
+        if !option.is_object() { return .Some("options[$i] must be an object") }
+        for field in ["optionId", "name", "kind"] { if !has_text(option, field) { return .Some("options[$i].$field must be a string") } }
+        i += 1
+    }
+    .None
+}
+
+priv fn has_text(n: std.json.DocNode, key: str) -> bool { match n.get(key) { .Some(v) => v.is_str(), .None => false } }

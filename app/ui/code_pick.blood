@@ -1,0 +1,220 @@
+/// Picking a block of code of the transcript by key: which there are, going from one to another, copying it or putting it into the draft, and the hint
+/// that stands in the status line meanwhile. As lib/ui/transcript/code_pick.dart of the Dart app.
+namespace chord.ui
+
+/// A block that can be picked: the item of the transcript it stands in, and where in that item's rows. `grows` where more may
+/// come to its text: in a reply, but not in a plan, which is replaced whole.
+priv struct Block { of: cellkit.CodeId, at: u64, place: cellkit.Spot, text: str, is_shell: bool, grows: bool = false }
+
+/// The one that is picked, and its text: another that comes to stand in its place is not it.
+struct Picked { of: cellkit.CodeId, text: str, is_shell: bool, grows: bool }
+
+/// How long the status line says that the draft is not empty.
+priv const HOLDS_MS: u64 = 3_000
+
+/// The `nth` of one that is gone.
+priv const GONE: u64 = std.u64.MAX
+
+/// What can be picked now, found as far as it is asked for: all finished blocks of the replies, seen or not, and of the other
+/// texts those in view.
+priv struct Blocks { items: Items, seen: Vec<cellkit.CodeId> }
+
+priv fn Window.blocks(w: Window) -> Blocks {
+    Blocks {
+        items: Items.of(w.app.sessions[w.here()], w.said, w.heading, w.is_open, w.tints(), w.rows < LOW),
+        seen: [of for (of, _) in w.transcript.codes() if if w.transcript.code(of) is .Some(code) { code.is_complete } else { false }],
+    }
+}
+
+priv fn Items.id(p: Items, i: u64, s: chord.session.Session) -> u64 { if p.places[i] >= OWN { p.places[i] } else { s.transcript.entries[p.places[i]].id } }
+
+/// The reply that item `i` is.
+priv fn Items.reply(p: Items, i: u64, s: chord.session.Session) -> Option<str> {
+    if p.places[i] >= OWN { return .None }
+    if s.transcript.entries[p.places[i]].body is .Assistant { said } { .Some(said.text.clone()) } else { .None }
+}
+
+/// Whether item `i` only ever gets longer at its end.
+priv fn Items.grows(p: Items, i: u64, s: chord.session.Session) -> bool { p.places[i] < OWN && (if s.transcript.entries[p.places[i]].body is .Assistant { said } { said.plan.is_none() } else { false }) }
+
+/// Whether Markdown may find code in it. Only then its rows are drawn to look.
+priv fn may_have_code(text: str) -> bool { text.contains("```") || text.contains("~~~") || text.contains("    ") || text.contains("\t") }
+
+/// Those of item `i`, in their order.
+priv fn Window.blocks_of(w: Window, b: Blocks, i: u64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let id = b.items.id(i, w.app.sessions[w.here()])
+    if b.items.reply(i, w.app.sessions[w.here()]) is .Some(text) {
+        let .Some(look) = w.look else { return out }
+        if !may_have_code(text) { return out }
+        let width = w.area.w.to_u64()
+        let body = cellkit.Body { width }
+        b.items.draw(i, mut body, w.app.sessions[w.here()], w.said, w.heading, w.keys, w.bases, look, width)
+        let grows = b.items.grows(i, w.app.sessions[w.here()])
+        for nth in 0..body.rows.codes.len() {
+            let code = body.rows.codes[nth].clone()
+            if code.is_complete { out.push(Block { of: .{ id, nth }, at: i, place: code.place, text: code.text, is_shell: cellkit.is_shell(code.label), grows }) }
+        }
+        return out
+    }
+    for of in b.seen {
+        if of.id != id { continue }
+        if w.transcript.code(of) is .Some(code) { out.push(Block { of, at: i, place: code.place, text: code.text, is_shell: cellkit.is_shell(code.label) }) }
+    }
+    out
+}
+
+/// The last of all.
+priv fn Window.last_block(w: Window, b: Blocks) -> Option<Block> {
+    for k in 0..b.items.places.len() {
+        let found = w.blocks_of(b, b.items.places.len() - 1 - k)
+        if !found.is_empty() { return .Some(found[found.len() - 1].clone()) }
+    }
+    .None
+}
+
+/// The one that is picked, while it is there to be picked: where it stood, or else the only one of its text that the same
+/// reply has, or else what stands in its place, if that is its text with more after it and more may come to it.
+priv fn Window.picked_block(w: Window, b: Blocks) -> Option<Block> {
+    let p = w.picked?
+    if p.of.nth == GONE { return .None }
+    for i in 0..b.items.places.len() {
+        if b.items.id(i, w.app.sessions[w.here()]) != p.of.id { continue }
+        let found = w.blocks_of(b, i)
+        for each in found { if each.of == p.of && each.text == p.text { return .Some(each.clone()) } }
+        let same = found.filter { each => each.text == p.text }
+        if same.len() == 1 { return .Some(same[0].clone()) }
+        if p.grows && !p.text.is_empty() { for each in found { if each.of == p.of && each.text.starts_with(p.text) { return .Some(each.clone()) } } }
+        return .None
+    }
+    .None
+}
+
+/// Goes with the picked block where the text it stands in has changed. Out of view that waits until a key asks for it.
+fn Window.follow_pick(mut w: Window) {
+    let .Some(p) = w.picked else { return }
+    if p.of.nth == GONE { return }
+    if w.transcript.code(p.of) is .Some(code) {
+        if code.text == p.text && cellkit.is_shell(code.label) == p.is_shell { return }
+    } else if !w.transcript.codes().any({ each => each.0.id == p.of.id }) { return }
+    w.picked = .Some(if w.picked_block(w.blocks()) is .Some(it) { Picked { of: it.of, text: it.text, is_shell: it.is_shell, grows: it.grows } } else { Picked { of: .{ id: p.of.id, nth: GONE }, text: "", is_shell: false, grows: false } })
+}
+
+/// The one before `from` or after it, at the ends itself.
+priv fn Window.block_beside(w: Window, b: Blocks, from: Block, is_up: bool) -> Block {
+    let here = w.blocks_of(b, from.at)
+    for k in 0..here.len() {
+        if here[k].of != from.of { continue }
+        if is_up && k > 0 { return here[k - 1].clone() }
+        if !is_up && k + 1 < here.len() { return here[k + 1].clone() }
+    }
+    let i = from.at
+    while if is_up { i > 0 } else { i + 1 < b.items.places.len() } {
+        i = if is_up { i - 1 } else { i + 1 }
+        let found = w.blocks_of(b, i)
+        if !found.is_empty() { return found[if is_up { found.len() - 1 } else { 0 }].clone() }
+    }
+    from.clone()
+}
+
+/// The window as it is now, to look for blocks in; false where nothing is to be picked any more.
+priv fn Window.may_pick(mut w: Window, now: chord.session.Now) -> bool {
+    if w.app.sessions[w.here()].phase is .Closing | .Closed { return false }
+    w.refit(now)
+    w.transcript.surround(w.outside(), w.covers())
+    true
+}
+
+/// Lights a block and brings it into view.
+priv fn Window.light(mut w: Window, b: Block) {
+    w.picked = .Some(Picked { of: b.of, text: b.text.clone(), is_shell: b.is_shell, grows: b.grows })
+    w.transcript.reveal(b.at, b.place.y, b.place.height)
+    w.is_stale = true
+}
+
+/// Picks the last block in view, or the last of all.
+fn Window.start_pick(mut w: Window, now: chord.session.Now) {
+    if !w.may_pick(now) { return }
+    let b = w.blocks()
+    let first: Option<Block> = .None
+    if !b.seen.is_empty() {
+        let last = b.seen[b.seen.len() - 1]
+        for i in 0..b.items.places.len() { if b.items.id(i, w.app.sessions[w.here()]) == last.id { for each in w.blocks_of(b, i) { if each.of == last { first = .Some(each.clone()) } } } }
+    }
+    if first is .None { first = w.last_block(b) }
+    w.picked = .None
+    if first is .Some(it) { w.light(it) } else { w.copied = .Some(Copied { text: "No code block to pick", is_beside: true, until: .Some(now.ms + COPIED_MS) }) }
+}
+
+/// Goes on to the block before or after; from one that is gone to the last there is.
+fn Window.move_pick(mut w: Window, is_up: bool, now: chord.session.Now) {
+    if w.picked.is_none() || !w.may_pick(now) { return }
+    let b = w.blocks()
+    let next: Option<Block> = if w.picked_block(b) is .Some(from) { .Some(w.block_beside(b, from, is_up)) } else { w.last_block(b) }
+    if next is .Some(it) { w.light(it) } else { w.picked = .None }
+}
+
+/// Copies the picked block, if it is still there, and is done.
+fn Window.copy_pick(mut w: Window, now: chord.session.Now, mut cues: cellkit.Cues) {
+    if w.picked.is_none() || !w.may_pick(now) { return }
+    let it = w.picked_block(w.blocks())
+    w.picked = .None
+    if it is .Some(block) { w.copy_block(block.text, now, mut cues) }
+}
+
+/// Puts the picked block into the draft and is done, if it is a shell's; any other stays picked.
+fn Window.prompt_pick(mut w: Window, now: chord.session.Now) {
+    if w.picked.is_none() || !w.may_pick(now) { return }
+    let .Some(block) = w.picked_block(w.blocks()) else { return }
+    if !block.is_shell { return }
+    w.picked = .None
+    w.prompt_block(block.text, now)
+}
+
+/// Puts the code of a block into an empty draft as a command, for the person's Enter to run. Nothing here runs it.
+fn Window.prompt_block(mut w: Window, text: str, now: chord.session.Now) {
+    if !w.draft.is_empty() {
+        w.held_until = now.ms + HOLDS_MS
+        return
+    }
+    w.is_bash = true
+    w.set_draft(command_of(chord.json.plain(text)))
+    w.stand()
+}
+
+/// A script without the `$ ` that a line of it begins with where it shows a shell's prompt.
+fn command_of(text: str) -> str { std.text.join(text.split("\n").map { line => if line.starts_with("$ ") { line[2..].clone() } else { line.clone() } }, "\n") }
+
+/// A key as the hint names it: `ctrl + x b`, `↑`.
+priv fn pick_label(keys: [cellkit.Stroke]) -> str {
+    let out: Vec<str> = []
+    for stroke in combos(keys).split(" ") { out.push(std.text.join([match key { "up" => "↑", "down" => "↓", "escape" => "esc", _ => key.clone() } for key in stroke.split("+")], " + ")) }
+    std.text.join(out, " ")
+}
+
+/// The status line while a block is picked.
+fn Keys.pick_row(k: Keys, at: Moment, is_shell: bool, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.text(cellkit.Styled.of(k.pick_hint(at, is_shell, width)), width, .{}, .{}, .{ wrap: .None, cut: .End })
+    r
+}
+
+/// What the keys of a picked block do, in `width` cells: whole, or what fits of it in short words, by whole items.
+priv fn Keys.pick_hint(k: Keys, at: Moment, is_shell: bool, width: u64) -> str {
+    let bound = k.window(at)
+    let key = Map.new<str, str>()
+    for name in ["codeBlock:previous", "codeBlock:next", "codeBlock:copy", "codeBlock:prompt", "codeBlock:cancel"] { for b in bound { if b.name == name && !key.contains(name) { key.insert(name.clone(), pick_label(b.keys)) } } }
+    let moves = "${key.lookup("codeBlock:previous") ?? ""} ${key.lookup("codeBlock:next") ?? ""}".trim()
+    let items: Vec<(str, str, str)> = []
+    for (keys, whole, short) in [(moves, "another block", "block"), (key.lookup("codeBlock:copy") ?? "", "copy", "copy"), (if is_shell { key.lookup("codeBlock:prompt") ?? "" } else { "" }, "put in the prompt", "prompt"), (key.lookup("codeBlock:cancel") ?? "", "done", "done")] { if !keys.is_empty() { items.push((keys.clone(), whole.clone(), short.clone())) } }
+    let none = "picking a code block"
+    if items.is_empty() { return none }
+    let full = std.text.join(["${i.0} ${i.1}" for i in items], APART)
+    if cellkit.width.cells(full) <= width { return full }
+    let kept = ""
+    for i in items {
+        let more = if kept.is_empty() { "${i.0} ${i.2}" } else { "$kept$APART${i.0} ${i.2}" }
+        if cellkit.width.cells(more) <= width { kept = more }
+    }
+    if kept.is_empty() { key.lookup("codeBlock:cancel") ?? none } else { kept }
+}

@@ -1,0 +1,31 @@
+namespace chord.teams
+
+test "proposal answers: a pending question has no saved field and a yes names exactly the chosen file" {
+    let project = ".chord/teams/docs.md"
+    let user = "~/My \"files\"/teams/docs.md"
+    let p = Proposal { is_change: false, project: .Some(project.clone()), user: .Some(user.clone()) }
+    let start = r#"{"proposal":"new","files":{"project":".chord/teams/docs.md","user":"~/My \"files\"/teams/docs.md"}"#
+    assert p.json(.Asked) == "$start}"
+    assert p.json(.Not) == "$start,\"saved\":false}"
+    assert Kept.Not.words() == "The person did not save it; they will say what to change."
+    for file in [project, user] {
+        let yes = Kept.In { file: file.clone() }
+        let doc = chord.json.read(p.json(yes))?
+        let .Some(saved) = doc.root().get("saved") else { return assert false }
+        assert saved.as_str() == .Some(file.clone()) && yes.words() == "Saved to $file."
+    }
+}
+
+test "proposal faults: name before fields, fields before extra keys, extra keys before a nontext body" {
+    let fields = r#""description":"Docs","lead":{"agent":"codex"},"members":[{"name":"reader","agent":"codex","role":"Read","instructions":"Read"}]"#
+    for (input, expected) in [
+        ("{\"name\":false,\"bad\":1,\"body\":[]}", "name is missing"),
+        ("{\"name\":\"docs\",\"bad\":1,\"body\":[]}", "description is missing"),
+        ("{\"name\":\"docs\",\"Z\":1,$fields,\"A\":2,\"body\":[]}", "unrecognized keys: \"z\", \"a\""),
+        ("{\"name\":\"docs\",$fields,\"body\":[]}", "the body is empty"),
+    ] {
+        let doc = chord.json.read(input)?
+        let problem = try { let _ = proposed(doc.root(), ["codex"])?; "" } catch { Problem { why } => why.clone() }
+        assert problem == expected
+    }
+}

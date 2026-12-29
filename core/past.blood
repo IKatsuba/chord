@@ -1,0 +1,658 @@
+// What a record, or an agent that loads a session itself, tells of its past.
+namespace chord.record
+
+/// One thing that happened, as the transcript takes it.
+@derive(Eq, Show)
+pub enum Action {
+    /// `into` is the turn it was steered into, which goes on. `team` are a team's instructions, that went ahead of the message.
+    Prompt { turn: str, prompt: chord.transcript.Prompt, at: chord.json.Number, into: Option<str>, team: Option<TeamPart> = .None }
+    /// A command of the person's that went with the prompt after it.
+    Shell { turn: str, run: chord.transcript.ShellRun }
+    /// `update` is JSON. One that is not drawn still says what the session is on.
+    Update { turn: str, update: str, at: Option<chord.json.Number>, subagent: Option<str>, is_unasked: bool, is_remote: bool, is_drawn: bool }
+    Cancel { turn: str, at: chord.json.Number }
+    Stopping { subagent: str, is_stopping: bool }
+    /// A turn that the agent began itself and that was stopped.
+    SelfStarted { turn: str, from: Option<chord.transcript.Sender> }
+    Disconnected { turn: str, at: Option<chord.json.Number> }
+    /// The session was forked here, off the agent of the name `from`. `clock` is the time of day at `at`, `08:51`, which is the host's to say.
+    Forked { turn: str, from: str, at: chord.json.Number, clock: str = "" }
+    Result { turn: str, result: Result }
+    /// A form or a link the person was asked for, by the `id` that its end names. `subagent` is one of chord's own that asked.
+    Asked { turn: str, id: str, subagent: Option<str>, is_between: bool, input: chord.transcript.Input }
+    Answered { turn: str, id: str, outcome: chord.transcript.Outcome, content: Option<chord.forms.Content> }
+    PlanAsked { id: str, plan: chord.acp.Plan }
+    PlanAnswered { id: str, answer: chord.acp.PlanAnswer }
+    /// A call that chord's own server answered. `subagent` is the task of the session's that made it.
+    Served { turn: str, call: chord.transcript.Served, subagent: Option<str> }
+    /// The last there is: the agents that were opened from here and that were still open.
+    LeftOpen { turn: str, agents: Vec<chord.transcript.Left> }
+    /// The monitors that ran as it was left, after them.
+    MonitorsLeft { turn: str, monitors: Vec<chord.monitors.Known> }
+    /// What a turn took and cost; `figures.turn` is it.
+    Spent { figures: chord.session.Figures }
+}
+
+@derive(Eq, Show)
+pub struct Past {
+    pub actions: Vec<Action> = []
+    /// Whether the record had a line at all, sound or not: then the agent is not asked for what was.
+    pub has_lines: bool = false
+    /// Something in it is not shown: a line chord cannot read, or what it has no entry for.
+    pub is_partial: bool = false
+    /// The title it was left with.
+    pub title: Option<str> = .None
+    /// The last rename, where the agent has yet to be told of it.
+    pub pending_title: Option<str> = .None
+    /// Those that chord's own tools began, and how they ended.
+    pub monitors: chord.monitors.Past = chord.monitors.Past {}
+    /// All of it as updates, for a client that loads the session: where it was asked for, and with what chord does not show.
+    pub raw: Vec<Told> = []
+}
+
+/// The record is of another version, and nothing of it is read.
+pub struct OtherVersion { pub version: str }
+
+/// A record as it is read, a line at a time.
+pub struct Reading {
+    priv is_for_client: bool = false
+    priv past: Past = Past {}
+    /// The agent's id for the session, as the first line has it, "" for none; and the tasks whose beginning was read.
+    priv session: str = ""
+    priv begun: Set<str> = Set.new()
+    /// The turn that runs.
+    priv open: Option<str> = .None
+    /// The long-lived agents that are open, by chord's id for each and in their order; and of which runs of a team the agents were counted.
+    priv agents: Map<str, chord.transcript.Left> = Map.new()
+    priv counted: Set<str> = Set.new()
+    /// The inputs and plans with no answer yet, by id: how many actions there were once each was asked, and what it ends with if none comes.
+    priv unanswered: Map<str, (u64, Action)> = Map.new()
+    /// The agents and the tasks that chord's own tools began, by name, and the turns of messages whose line does not say who sent them.
+    priv beside: Set<str> = Set.new()
+    priv tasks: Set<str> = Set.new()
+    priv untold: Set<str> = Set.new()
+}
+
+/// `is_for_client` where `Past.raw` is wanted.
+pub fn Reading.new(is_for_client: bool = false) -> Reading { Reading { is_for_client } }
+
+/// The next line, without its newline.
+pub fn Reading.line(mut r: Reading, text: str) fails { OtherVersion } {
+    let .Some(message) = chord.acp.message(text) else {
+        if !chord.json.trimmed(text).is_empty() { r.past.is_partial = true }
+        return
+    }
+    let root = message.root()
+    if !r.past.has_lines { if other_version(root) is .Some(version) { fail OtherVersion { version } } }
+    let is_first = !r.past.has_lines
+    r.past.has_lines = true
+    if entry_of(root) is .Some(entry) {
+        if is_first { if entry is .Session { id, .. } { r.session = id.clone() } }
+        if r.is_for_client { if raw_of(entry, root) is .Some(told) { r.past.raw.push(move told) } }
+        r.entry(entry)
+    } else { r.past.is_partial = true }
+}
+
+/// The agent's id for the session that the record is of, "" where it does not say.
+pub fn Reading.owner(r: Reading) -> str { r.session.clone() }
+
+/// The task that a line begins, whose work is in a record of its own: its id, and the turn. None for any
+/// line after the first of it, and in a record that does not say whose it is.
+pub fn Reading.task_begun(r: Reading, text: str) -> Option<(str, str)> {
+    if r.session.is_empty() || !text.contains("\"chord/task\"") { return .None }
+    let message = chord.acp.message(text)?
+    let .Update { turn, update, whose: .Ours, .. } = entry_of(message.root())? else { return .None }
+    let id = chord.transcript.task_begun(update)?
+    if r.begun.contains(id) { .None } else { .Some((move id, turn.clone())) }
+}
+
+/// The line that begins the task `id`, whose own record `is_there` or is gone.
+pub fn Reading.task_line(mut r: Reading, id: str, text: str, is_there: bool) {
+    let _ = r.begun.insert(id.clone())
+    let line = text.clone()
+    if !is_there { if chord.acp.message(text) is .Some(message) { if message.root().get("update") is .Some(update) { if chord.transcript.with_lost_work(update) is .Some(marked) { line = chord.json.with_members(.Some(message.root()), [("update", move marked)]) } } } }
+    // It is not the first of the record, which alone can be of another version.
+    let _ = try r.line(line)
+}
+
+/// A line of the record of the task `id`, whose work is shown under the block that `turn` began. What else that record says is the task's own.
+pub fn Reading.line_of_task(mut r: Reading, id: str, turn: str, text: str) {
+    let .Some(message) = chord.acp.message(text) else { return }
+    let root = message.root()
+    let entry: Entry = match entry_of(root) {
+        .Some(.Update { update, at, whose, is_unasked, is_remote, .. }) => .Update { turn: turn.clone(), update, at, whose: if whose is .Ours { .Subagent { id: id.clone() } } else { whose.clone() }, is_unasked, is_remote },
+        .Some(.Served { call, subagent, .. }) => .Served { turn: turn.clone(), call, subagent: if subagent.is_some() { subagent.clone() } else { .Some(id.clone()) } },
+        .Some(_) => return,
+        .None => {
+            let kind = text_in(root, "type")
+            r.past.is_partial = r.past.is_partial || kind == "update" || kind == "served"
+            return
+        },
+    }
+    if r.is_for_client { if raw_of(entry, root) is .Some(told) { r.past.raw.push(move told) } }
+    r.entry(entry)
+}
+
+/// What a client that loads the session is told of a line: a prompt, an update as it is, a new title.
+priv fn raw_of(e: Entry, root: std.json.DocNode) -> Option<Told> {
+    match e {
+        .Prompt { text, images, .. } => .Some(Told { update: prompt_told_of(text, images, object(root, "from")), subagent: .None }),
+        .Update { update, whose, .. } => {
+            let subagent: Option<str> = match whose {
+                .Ours => .None,
+                .Subagent { id } => .Some(id.clone()),
+                .Unknown => return .None,
+            }
+            .Some(Told { update: chord.session.with_review(update) ?? chord.json.written(update), subagent: move subagent })
+        },
+        .Renamed { title, .. } => .Some(Told { update: "{\"sessionUpdate\":\"session_info_update\",\"title\":${chord.json.encoded(title)}}", subagent: .None }),
+        _ => .None,
+    }
+}
+
+/// Without what chord put around it; a message with who sent it.
+priv fn prompt_told_of(text: str, images: chord.json.Number, from: Option<std.json.DocNode>) -> str {
+    if message_of(text) is .Some(m) { return chord.client.message(m.text, if from is .Some(its) { chord.json.written(its) } else { sender(m).json() }) }
+    let (_, typed) = chord.shell.split_context(without_asides(text))
+    chord.client.message(chord.transcript.Prompt { text: move typed, images: std.num.max(images.value(), 0.0).to_u64() }.drawn(), "")
+}
+
+/// A turn that no line ends has ended: its agent went with chord.
+pub fn Reading.done(move r: Reading) -> Past {
+    r.find_reachable()
+    r.withdraw()
+    r.end()
+    let left: Vec<chord.transcript.Left> = []
+    for id in r.agents.keys_view() { if r.agents.get_cloned(id) is .Some(each) { left.push(move each) } }
+    if !left.is_empty() { r.past.actions.push(.LeftOpen { turn: "history-left", agents: move left }) }
+    let monitors = r.past.monitors.left()
+    if !monitors.is_empty() { r.past.actions.push(.MonitorsLeft { turn: "history-monitors", monitors: move monitors }) }
+    r.past
+}
+
+/// A run of a team that is open after all lines so far and whose members are not counted yet, by the id of its lead: they are in the lead's own record.
+pub fn Reading.uncounted(r: Reading) -> Option<str> {
+    for id in r.agents.keys_view() { if r.agents.get_view(id) is .Some(each) { if each.team.is_some() && !r.counted.contains(id) { return .Some(id.clone()) } } }
+    .None
+}
+
+/// So many members of the run were open.
+pub fn Reading.count(mut r: Reading, id: str, members: u64) {
+    let _ = r.counted.insert(id.clone())
+    if r.agents.get_cloned(id) is .Some(run) { r.agents.insert(id.clone(), chord.transcript.Left { agents: members + 1, ..run }) }
+}
+
+/// The long-lived agents that a record's session has open, by chord's id for each, as the record is read a line at a time.
+pub struct Opened { priv ids: Set<str> = Set.new() }
+
+pub fn Opened.new() -> Opened { Opened {} }
+
+pub fn Opened.len(o: Opened) -> u64 { o.ids.len() }
+
+pub fn Opened.line(mut o: Opened, text: str) {
+    // Whoever writes a record puts the type first.
+    if !(text.starts_with("{\"type\":\"served\"") || text.starts_with("{\"type\":\"ran\"") || text.starts_with("{\"type\":\"closed\"")) { return }
+    let .Some(message) = chord.acp.message(text) else { return }
+    match entry_of(message.root()) {
+        .Some(.Served { call, .. } | .Ran { call, .. }) => if opened_by(call) is .Some((id, _)) { let _ = o.ids.insert(move id) },
+        .Some(.Closed { agent }) => { let _ = o.ids.remove(agent) },
+        _ => {},
+    }
+}
+
+/// The long-lived agent that a call opened, as its answer names it, and chord's id for it.
+priv fn opened_by(call: std.json.DocNode) -> Option<(str, chord.transcript.Left)> {
+    let tool = text(call, "tool")?
+    if tool != "open_agent" && tool != "run_team" { return .None }
+    let answer = object(call, "answer")?
+    .Some((text(answer, "id")?, chord.transcript.Left { name: text(answer, "name")?, agent: text(answer, "agent")?, team: if tool == "run_team" { text(answer, "team") } else { .None } }))
+}
+
+/// Of a sender whose line does not say so the answers of the whole record tell whether a message reached it by its name.
+priv fn Reading.find_reachable(mut r: Reading) {
+    if r.untold.is_empty() { return }
+    for i in 0..r.past.actions.len() {
+        if r.past.actions[i].clone() is .Prompt { turn, prompt, at, into, team } {
+            let .Some(from) = prompt.from else { continue }
+            if !r.untold.contains(turn) || from.note.is_some() || r.tasks.contains(from.name) || !(from.name == "main" || r.beside.contains(from.name)) { continue }
+            r.past.actions[i] = .Prompt { turn: turn.clone(), prompt: chord.transcript.Prompt { from: .Some(chord.transcript.Sender { is_reachable: true, ..from.clone() }), ..prompt.clone() }, at, into: into.clone(), team: team.clone() }
+        }
+    }
+}
+
+/// What was never answered, as chord ended while it waited, was withdrawn: each right after it was asked, as a later plan under the same
+/// call stays the call's.
+priv fn Reading.withdraw(mut r: Reading) {
+    if r.unanswered.is_empty() { return }
+    let ends: Map<u64, Action> = Map.new()
+    for id in r.unanswered.keys_view() { if r.unanswered.get_view(id) is .Some(each) { ends.insert(each.0, each.1.clone()) } }
+    let all: Vec<Action> = []
+    let n: u64 = 0
+    for action in std.mem.replace(mut r.past.actions, []) {
+        n += 1
+        all.push(action.clone())
+        if ends.get_cloned(n) is .Some(end) { all.push(move end) }
+    }
+    r.past.actions = move all
+}
+
+priv fn Reading.end(mut r: Reading) {
+    if std.mem.replace(mut r.open, .None) is .Some(turn) { r.past.actions.push(ended(turn)) }
+}
+
+priv fn ended(turn: str) -> Action { .Result { turn: turn.clone(), result: .Answered { is_cancelled: false, reason: "end_turn" } } }
+
+/// A turn of the past by its id, which none of the session's own can have.
+priv fn past_turn(turn: str) -> str { "history-$turn" }
+
+priv fn Reading.entry(mut r: Reading, e: Entry) {
+    match e {
+        .Session { .. } | .State => {},
+        .Usage { turn, root } => if chord.session.Figures.read(root, past_turn(turn)) is .Some(figures) { r.past.actions.push(.Spent { figures }) },
+        .Served { turn, call, subagent } => {
+            r.began(call, true)
+            if chord.transcript.Served.read(call) is .Some(served) { r.past.actions.push(.Served { turn: past_turn(turn), call: served, subagent: subagent.clone() }) }
+        },
+        .Ran { call, .. } => r.began(call, false),
+        .Closed { agent } => { let _ = r.agents.shift_remove(agent) },
+        .Renamed { title, is_pending, .. } => {
+            r.past.title = .Some(title.clone())
+            r.past.pending_title = if is_pending { .Some(title.clone()) } else { .None }
+        },
+        .Opened { .. } => {
+            r.end()
+            r.past.actions.push(.Disconnected { turn: "history", at: .None })
+        },
+        .Prompt { turn, text, images, at, into, root } => r.prompt(past_turn(turn), text, images, at, into, set(root, "from")),
+        .Update { turn, update, at, whose, is_unasked, is_remote } => r.update(past_turn(turn), update, at, whose, is_unasked, is_remote),
+        .Cancel { turn, at } => r.past.actions.push(.Cancel { turn: past_turn(turn), at }),
+        .Stopping { subagent, is_stopping } => r.past.actions.push(.Stopping { subagent: subagent.clone(), is_stopping }),
+        .Disconnected { at } => r.past.actions.push(.Disconnected { turn: r.open.clone() ?? "history", at: .Some(at) }),
+        .Result { turn, result } => {
+            let id = past_turn(turn)
+            let is_open = r.open == .Some(id.clone())
+            if result is .Failed { code: .Some(code), .. } { if !is_whole(code) { r.past.is_partial = true } }
+            if is_open { r.open = .None }
+            r.past.actions.push(.Result { turn: move id, result: result.clone() })
+        },
+        .SelfStarted { turn, from } => {
+            let sender = sender_in(from)
+            if from.is_some() && sender.is_none() { r.past.is_partial = true } else { r.past.actions.push(.SelfStarted { turn: past_turn(turn), from: move sender }) }
+        },
+        .Asked { turn, wait } => {
+            let id = text_in(wait, "id")
+            let turn = past_turn(turn)
+            r.past.actions.push(.Asked { turn: turn.clone(), id: id.clone(), subagent: text(wait, "subagentId"), is_between: is_on(wait, "between"), input: chord.transcript.Input.recorded(wait) })
+            r.waits(id, .Answered { turn, id: id.clone(), outcome: .Cancelled, content: .None })
+        },
+        .Answered { turn, id, answer } => {
+            let _ = r.unanswered.remove(id)
+            let content: Option<chord.forms.Content> = if object(answer, "content") is .Some(its) { .Some(chord.forms.Content.of(its)) } else { .None }
+            let (outcome, given): (chord.transcript.Outcome, Option<chord.forms.Content>) = match text_in(answer, "type") {
+                "accepted" => (.Accepted, move content),
+                "declined" => (.Declined, .None),
+                "timed_out" => (.TimedOut, .None),
+                _ => (.Cancelled, .None),
+            }
+            r.past.actions.push(.Answered { turn: past_turn(turn), id: id.clone(), outcome, content: move given })
+        },
+        .PlanAsked { wait, .. } => {
+            let .Some(plan) = chord.acp.Plan.recorded(wait) else { return }
+            let id = text_in(wait, "id")
+            r.past.actions.push(.PlanAsked { id: id.clone(), plan: move plan })
+            r.waits(id, .PlanAnswered { id: id.clone(), answer: .Withdrawn })
+        },
+        .PlanAnswered { id, answer, .. } => {
+            let _ = r.unanswered.remove(id)
+            r.past.actions.push(.PlanAnswered { id: id.clone(), answer: chord.acp.PlanAnswer.recorded(answer) })
+        },
+        .Forked { turn, from, at } => r.past.actions.push(.Forked { turn: past_turn(turn), from: from.clone(), at }),
+        .Other { .. } => r.past.is_partial = true,
+    }
+}
+
+/// The last action asked something, and `end` is what became of it unless an answer comes.
+priv fn Reading.waits(mut r: Reading, id: str, move end: Action) { r.unanswered.insert(id.clone(), (r.past.actions.len(), move end)) }
+
+priv fn is_whole(code: str) -> bool { whole(code).is_some() }
+
+priv fn whole(code: str) -> Option<i64> { try std.num.parse_i64(chord.json.trimmed(code)) }
+
+/// Whom a line names as the sender of a message.
+priv fn sender_in(from: Option<std.json.DocNode>) -> Option<chord.transcript.Sender> {
+    let its = from?
+    if is_sender(its) { chord.transcript.Sender.read(its) } else { .None }
+}
+
+/// What a call of chord's own tools began or ended, as its answer names it. A monitor is told of only by what the agent called.
+priv fn Reading.began(mut r: Reading, call: std.json.DocNode, by_agent: bool) {
+    let .Some(answer) = object(call, "answer") else { return }
+    if by_agent { if text(answer, "name") is .Some(name) {
+        if text(call, "tool") == .Some("open_agent") { let _ = r.beside.insert(name.clone()) }
+        if text(call, "tool") == .Some("spawn_task") { let _ = r.tasks.insert(name.clone()) }
+    } }
+    if opened_by(call) is .Some((id, left)) { r.agents.insert(move id, move left) }
+    let .Some(id) = text(answer, "id") else { return }
+    match text(call, "tool") ?? "" {
+        "monitor" => if by_agent && set(call, "error").is_none() { if text(answer, "description") is .Some(description) { r.past.monitors.began(id, description) } },
+        "stop_monitor" => if by_agent && set(call, "error").is_none() { r.past.monitors.ended(id, chord.background.MonitorEnd.word(.Stopped)) },
+        _ => {},
+    }
+}
+
+/// `from` is who sent it, where that is no person.
+priv fn Reading.prompt(mut r: Reading, turn: str, text: str, images: chord.json.Number, at: chord.json.Number, into: Option<str>, from: Option<std.json.DocNode>) {
+    if into.is_none() { r.end() }
+    let owner: Option<str> = if into is .Some(other) { .Some(past_turn(other)) } else { .None }
+    if message_of(text) is .Some(m) {
+        let named: Option<chord.transcript.Sender> = if from.is_some() { sender_in(from) } else { .Some(sender(m)) }
+        let .Some(its) = named else {
+            r.past.is_partial = true
+            return
+        }
+        if from.is_none() { let _ = r.untold.insert(turn.clone()) }
+        if its.monitor is .Some(of) { if of.end is .Some(how) { r.past.monitors.ended(of.id, how.word()) } }
+        r.past.actions.push(.Prompt { turn: turn.clone(), prompt: chord.transcript.Prompt { text: m.text.clone(), from: .Some(its.clone()) }, at, into: move owner, team: m.team.clone() })
+        if into.is_none() { r.open = .Some(turn.clone()) }
+        return
+    }
+    if from.is_some() {
+        r.past.is_partial = true
+        return
+    }
+    let (runs, typed) = chord.shell.split_context(without_asides(text))
+    push_runs(mut r.past.actions, turn, runs)
+    r.past.actions.push(.Prompt { turn: turn.clone(), prompt: chord.transcript.Prompt { text: move typed, images: std.num.max(images.value(), 0.0).to_u64() }, at, into: move owner })
+    if into.is_none() { r.open = .Some(turn.clone()) }
+}
+
+priv fn text_in(n: std.json.DocNode, key: str) -> str { text(n, key) ?? "" }
+
+/// Whether a line's sender is one chord knows how to name.
+priv fn is_sender(from: std.json.DocNode) -> bool {
+    if text(from, "name").is_none() { return false }
+    let .Some(monitor) = set(from, "monitor") else { return text_or_none(from, "runtime").is_some() }
+    if text(monitor, "id").is_none() { return false }
+    let .Some(end) = set(monitor, "end") else { return true }
+    chord.background.MonitorEnd.read(end).is_some()
+}
+
+priv fn push_runs(mut actions: Vec<Action>, turn: str, runs: Vec<chord.transcript.ShellRun>) {
+    for i in 0..runs.len() { actions.push(.Shell { turn: "$turn-shell-${i + 1}", run: runs[i].clone() }) }
+}
+
+priv fn Reading.update(mut r: Reading, turn: str, update: std.json.DocNode, at: Option<chord.json.Number>, whose: Whose, is_unasked: bool, is_remote: bool) {
+    let subagent: Option<str> = match whose {
+        .Ours => .None,
+        .Subagent { id } => .Some(id.clone()),
+        .Unknown => {
+            r.past.is_partial = true
+            return
+        },
+    }
+    // A record from before chord filed a Guardian review has it filed now.
+    let filed = chord.session.with_review(update) ?? chord.json.written(update)
+    let doc = chord.json.read(filed) catch { std.json.Bad { .. } => return }
+    let use = use_of(doc.root())
+    r.past.is_partial = r.past.is_partial || use.is_partial
+    if !use.is_known { return }
+    let is_own = subagent.is_none()
+    if is_own { r.past.title = title_after(r.past.title, doc.root()) }
+    let is_from_elsewhere = is_remote && is_own
+    let is_drawn = use.is_drawn || is_from_elsewhere
+    if is_drawn || is_own { r.past.actions.push(.Update { turn: turn.clone(), update: move filed, at, subagent: move subagent, is_unasked, is_remote: is_from_elsewhere, is_drawn }) }
+}
+
+/// What becomes of an update of the past.
+@derive(Copy)
+priv struct Use { is_known: bool, is_drawn: bool, is_partial: bool }
+
+priv fn use_of(update: std.json.DocNode) -> Use {
+    let unknown = Use { is_known: false, is_drawn: false, is_partial: true }
+    let kind = text(update, "sessionUpdate") ?? ""
+    match kind {
+        "user_message_chunk" | "config_option_update" | "available_commands_update" | "session_info_update" => return Use { is_known: true, is_drawn: false, is_partial: false },
+        "agent_message_chunk" | "agent_thought_chunk" => {
+            let .Some(content) = object(update, "content") else { return unknown }
+            if (text(content, "type") ?? "") != "text" || text(content, "text").is_none() { return unknown }
+        },
+        "tool_call" | "tool_call_update" | "plan" | "plan_update" | "plan_removed" | "usage_update" | "current_mode_update" | "notice" | "subagent_update" | "session_message" | "compaction_update" | "compaction_summary_chunk" => {},
+        _ => return unknown,
+    }
+    // Whether the transcript can read it.
+    let t = chord.transcript.Transcript.new()
+    if !t.apply("history", update, chord.transcript.Came {}) { return unknown }
+    Use { is_known: true, is_drawn: true, is_partial: (kind == "tool_call" || kind == "tool_call_update") && has_unknown_content(update) }
+}
+
+/// Whether a tool call has content of a kind chord does not draw.
+priv fn has_unknown_content(update: std.json.DocNode) -> bool {
+    let .Some(content) = update.get("content") else { return false }
+    if !content.is_array() { return false }
+    let it = content.elems()
+    while it.next(content) is .Some(item) {
+        let kind = text(item, "type") ?? ""
+        if kind == "diff" || kind == "terminal" { continue }
+        let .Some(block) = object(item, "content") else { return true }
+        if kind != "content" || !is_among(text(block, "type") ?? "", ["text", "image", "audio", "resource", "resource_link"]) { return true }
+    }
+    false
+}
+
+/// A session's title after an update: one left out or blank is kept, a null takes it back.
+pub fn title_after(title: Option<str>, update: std.json.DocNode) -> Option<str> {
+    if (text(update, "sessionUpdate") ?? "") != "session_info_update" { return title.clone() }
+    let .Some(new) = update.get("title") else { return title.clone() }
+    if new.is_null() { return .None }
+    let given = new.as_str() ?? ""
+    if chord.json.trimmed(given).is_empty() { title.clone() } else { .Some(given) }
+}
+
+/// An update an agent sent while it loaded a session, and the subagent it is of.
+@derive(Eq, Show)
+pub struct Told { pub update: str, pub subagent: Option<str> }
+
+/// The past an agent told of a session that chord has no record of. The pieces of one prompt come one after another; `wall`
+/// stands for when, which nobody knows.
+pub fn past_told(told: Vec<Told>, wall: u64) -> Past {
+    let past = Past {}
+    let typed: Vec<str> = []
+    let turns: u64 = 0
+    let has_agents = false
+    let at: chord.json.Number = .Whole { n: wall.to_i64() }
+    for each in told {
+        let doc = chord.json.read(each.update) catch { std.json.Bad { .. } => continue }
+        let update = doc.root()
+        let kind = text(update, "sessionUpdate") ?? ""
+        if kind == "subagent_update" { has_agents = true }
+        if kind == "user_message_chunk" && each.subagent.is_none() {
+            if object(update, "content") is .Some(block) { typed.push(chord.json.written(block)) } else { past.is_partial = true }
+            continue
+        }
+        past.prompt_told(mut typed, mut turns, at)
+        if turns == 0 { turns = 1 }
+        let use = use_of(update)
+        past.is_partial = past.is_partial || use.is_partial
+        if !use.is_known { continue }
+        if each.subagent.is_none() { past.title = title_after(past.title, update) }
+        if use.is_drawn || each.subagent.is_none() { past.actions.push(.Update { turn: past_turn("$turns"), update: each.update.clone(), at: .None, subagent: each.subagent.clone(), is_unasked: false, is_remote: false, is_drawn: use.is_drawn }) }
+    }
+    past.prompt_told(mut typed, mut turns, at)
+    if turns > 0 { past.actions.push(ended(past_turn("$turns"))) }
+    // None of those it told of runs in this process of it.
+    if has_agents { past.actions.push(.Disconnected { turn: if turns > 0 { past_turn("$turns") } else { "history" }, at: .None }) }
+    past
+}
+
+/// The prompt whose pieces have all come starts the next turn.
+priv fn Past.prompt_told(mut p: Past, mut typed: Vec<str>, mut turns: u64, at: chord.json.Number) {
+    if typed.is_empty() { return }
+    if turns > 0 { p.actions.push(ended(past_turn("$turns"))) }
+    turns += 1
+    let said = ""
+    let images: u64 = 0
+    for piece in typed {
+        let doc = chord.json.read(piece) catch { std.json.Bad { .. } => continue }
+        let block = doc.root()
+        match text(block, "type") ?? "" {
+            "text" => if text(block, "text") is .Some(words) { said.push(words) } else { p.is_partial = true },
+            "resource" => {
+                let uri: Option<str> = if object(block, "resource") is .Some(resource) { text(resource, "uri") } else { .None }
+                if uri is .Some(words) { said.push(words) } else { p.is_partial = true }
+            },
+            "audio" => said.push("[audio]"),
+            "image" => images += 1,
+            "resource_link" => {},
+            _ => p.is_partial = true,
+        }
+    }
+    typed.clear()
+    let turn = past_turn("$turns")
+    let (runs, words) = chord.shell.split_context(chord.transcript.Prompt { text: move said, images }.drawn())
+    push_runs(mut p.actions, turn, runs)
+    p.actions.push(.Prompt { turn: move turn, prompt: chord.transcript.Prompt { text: move words }, at, into: .None })
+}
+
+/// The agents that were opened from here and were still open when it was left.
+pub fn Past.left(p: Past) -> Vec<chord.transcript.Left> {
+    for action in p.actions { if action is .LeftOpen { agents, .. } { return agents.clone() } }
+    []
+}
+
+/// What was sent first, as the agent was sent it, but for the images, which are named behind it.
+pub fn Past.first(p: Past) -> Option<str> {
+    let runs: Vec<chord.transcript.ShellRun> = []
+    for action in p.actions {
+        match action {
+            .Shell { run, .. } => runs.push(run.clone()),
+            .Prompt { prompt, .. } => return .Some(chord.shell.with_context(chord.shell.told(runs), prompt.drawn())),
+            _ => {},
+        }
+    }
+    .None
+}
+
+/// The lines that a new record of such a past begins with, as if chord had been there.
+pub fn Past.lines(p: Past) -> Vec<str> {
+    let out: Vec<str> = []
+    let runs: Vec<chord.transcript.ShellRun> = []
+    for action in p.actions {
+        match action {
+            .Shell { run, .. } => runs.push(run.clone()),
+            .Prompt { turn, prompt, at, into, .. } => {
+                let fields: Vec<(str, str)> = [("turnId", chord.json.encoded(turn)), ("at", at.shown()), ("prompt", chord.json.encoded(chord.shell.with_context(chord.shell.told(runs), prompt.drawn())))]
+                if into is .Some(other) { fields.push(("into", chord.json.encoded(other))) }
+                fields.push(("images", "0"))
+                out.push(line("prompt", fields))
+                runs.clear()
+            },
+            .Update { turn, update, at, subagent, is_unasked, is_remote, is_drawn } => if is_drawn { out.push(update_line(turn, update, at, subagent, is_unasked, is_remote)) },
+            .Result { turn, result } => out.push(result_line(turn, result)),
+            .Cancel { .. } | .Asked { .. } | .Answered { .. } | .PlanAsked { .. } | .PlanAnswered { .. } | .Stopping { .. } | .SelfStarted { .. } | .Disconnected { .. } | .Forked { .. } | .Served { .. } | .LeftOpen { .. } | .MonitorsLeft { .. } | .Spent { .. } => {},
+        }
+    }
+    out
+}
+
+/// `update` is JSON as the agent wrote it.
+pub fn update_line(turn: str, update: str, at: Option<chord.json.Number>, subagent: Option<str>, is_unasked: bool, is_remote: bool) -> str {
+    let fields: Vec<(str, str)> = [("turnId", chord.json.encoded(turn)), ("update", update.clone())]
+    if subagent is .Some(id) { fields.push(("subagentId", chord.json.encoded(id))) }
+    if at is .Some(when) { fields.push(("at", when.shown())) }
+    if is_unasked { fields.push(("unasked", "true")) }
+    if is_remote { fields.push(("remote", "true")) }
+    line("update", fields)
+}
+
+pub fn result_line(turn: str, result: Result) -> str {
+    let said = match result {
+        .Answered { is_cancelled, reason } => "{\"status\":\"${if is_cancelled { "cancelled" } else { "completed" }}\",\"stopReason\":${chord.json.encoded(reason)}}",
+        .Failed { message, code, sign_in } => {
+            let number = if code is .Some(c) { ",\"code\":${chord.json.encoded(c)}" } else { "" }
+            let way = if sign_in.is_empty() { "" } else { ",\"signIn\":$sign_in" }
+            "{\"status\":\"failed\",\"error\":{\"message\":${chord.json.encoded(message)}$number$way}}"
+        },
+    }
+    line("result", [("turnId", chord.json.encoded(turn)), ("result", move said)])
+}
+
+/// The transcript it leaves, after what stands in `t`, with nothing running in it. Its times are of the calendar: only what lies
+/// between two of them is ever shown.
+pub fn Past.transcript(p: Past, move t: chord.transcript.Transcript = chord.transcript.Transcript.new()) -> chord.transcript.Transcript {
+    let open = Open {}
+    t.recall { t =>
+        for action in p.actions {
+            // What a turn leaves open waits between turns from then on.
+            if t.turn is .Idle { for each in mut open.inputs { each.is_free = true } }
+            match action {
+                .Prompt { turn, prompt, at, into, team } => t.above_line(turn) { t =>
+                    if team is .Some(part) { t.append(into.clone() ?? turn.clone(), .TeamPart { part: part.clone() }) }
+                    if into is .Some(owner) { t.append(owner, .User { prompt: prompt.clone() }) } else { t.prompted(turn, prompt.clone(), ms(at)) }
+                },
+                .Shell { turn, run } => t.above_line(turn) { t => t.append(turn, .Shell { run: run.clone() }) },
+                .Update { turn, update, at, subagent, is_unasked, is_remote, is_drawn } => {
+                    if !is_drawn { continue }
+                    let doc = chord.json.read(update) catch { std.json.Bad { .. } => continue }
+                    let came = chord.transcript.Came { is_remote, is_unasked, at: if at is .Some(when) { .Some(ms(when)) } else { .None } }
+                    let _ = if subagent is .Some(id) { t.apply_under(id, turn, doc.root(), came) } else { t.apply(turn, doc.root(), came) }
+                },
+                .Cancel { turn, at } => t.cancelled(turn, ms(at)),
+                .SelfStarted { turn, from } => t.self_started(turn, from),
+                .Stopping { subagent, is_stopping } => t.stopping(subagent, is_stopping),
+                .Disconnected { turn, at } => t.disconnected(turn, if at is .Some(when) { .Some(ms(when)) } else { .None }),
+                .Forked { turn, from, clock, .. } => t.append(turn, .Forked { from: from.clone(), clock: clock.clone() }),
+                .Served { call, subagent, .. } => if subagent is .Some(id) { t.served_under(id, call) } else { t.served(call) },
+                .LeftOpen { turn, agents } => t.append(turn, .LeftOpen { agents: agents.clone() }),
+                .MonitorsLeft { turn, monitors } => t.append(turn, .MonitorsLeft { monitors: monitors.clone() }),
+                .Spent { .. } => {},
+                .Asked { turn, id, subagent, is_between, input } => open.ask(mut t, turn, id, subagent, is_between, input),
+                .Answered { turn, id, outcome, content } => open.answer(mut t, turn, id, outcome, content),
+                .PlanAsked { id, plan } => if !open.plans.contains(id) {
+                    t.plan_asked(plan)
+                    open.plans.insert(id.clone(), .Some(plan.clone()))
+                },
+                .PlanAnswered { id, answer } => if open.plans.get_cloned(id) is .Some(.Some(plan)) {
+                    t.plan_settled(plan, answer)
+                    open.plans.insert(id.clone(), .None)
+                },
+                .Result { turn, result } => match result {
+                    .Answered { is_cancelled, reason } => t.closed_as(turn, is_cancelled, reason),
+                    .Failed { message, code, sign_in } => t.failed(turn, chord.transcript.Failure { message: message.clone(), code: if code is .Some(c) { whole(c) } else { .None }, sign_in: chord.account.SignIn.read(sign_in) }),
+                },
+            }
+        }
+    }
+    t
+}
+
+/// What is being asked while a past is played.
+priv struct Open {
+    inputs: Vec<OpenInput> = []
+    /// Every plan so far; none once it is answered.
+    plans: Map<str, Option<chord.acp.Plan>> = Map.new()
+}
+
+/// `is_free` where it waits whatever turn runs.
+priv struct OpenInput { id: str, subagent: Option<str>, is_free: bool, input: chord.transcript.Input }
+
+/// One that was never on the screen is not in the transcript either: it was asked in a turn that did not run, or was being cancelled.
+priv fn Open.ask(mut o: Open, mut t: chord.transcript.Transcript, turn: str, id: str, subagent: Option<str>, is_between: bool, input: chord.transcript.Input) {
+    let is_free = is_between || subagent.is_some()
+    let runs = if t.turn is .Running { turn: running, .. } { running == turn } else { false }
+    if !is_free && !runs || o.inputs.any({ each => each.id == id }) { return }
+    if subagent is .Some(agent) { t.input_asked_under(agent, input) } else { t.input_asked(input) }
+    o.inputs.push(OpenInput { id: id.clone(), subagent: subagent.clone(), is_free, input: input.clone() })
+}
+
+priv fn Open.answer(mut o: Open, mut t: chord.transcript.Transcript, turn: str, id: str, outcome: chord.transcript.Outcome, content: Option<chord.forms.Content>) {
+    let is_its = match t.turn { .Running { turn: running, .. } => running == turn, .Cancelling { turn: running, .. } => running == turn, .Idle => false }
+    for i in 0..o.inputs.len() {
+        if o.inputs[i].id != id { continue }
+        if !o.inputs[i].is_free && !is_its { return }
+        let it = o.inputs.remove(i) catch { NotFound { .. } => return }
+        if it.subagent is .Some(agent) { t.input_settled_under(agent, turn, it.input, outcome, content) } else { t.input_settled(turn, it.input, outcome, content) }
+        return
+    }
+}
+
+priv fn ms(at: chord.json.Number) -> u64 { std.num.max(at.value(), 0.0).to_u64() }

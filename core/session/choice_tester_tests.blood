@@ -1,0 +1,29 @@
+namespace chord.session
+
+test "choice: queued speed reads the new value and a refusal replaces only its own notice" {
+    let t = staged()
+    t.s.spec.agent = "codex"
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    let offer = r#"{"sessionId":"s","models":{"currentModelId":"g","availableModels":[]},"configOptions":[{"type":"select","id":"fast-mode","name":"Speed","currentValue":"off","options":[{"value":"off","name":"Standard"},{"value":"fast","name":"Fast"}]}]}"#
+    assert t.gives(1, offer) == "READY"
+    assert t.want(.ToggleFast) == "noted Setting Speed to Fast…; session/set_config_option 2"
+    assert t.want(.ToggleFast) == ""
+    assert t.gives(2, offer.replace("\"currentValue\":\"off\"", "\"currentValue\":\"fast\"")) == "noted Fast mode on for g; noted Setting Speed to Standard…; session/set_config_option 3"
+    assert t.refuses(3, "-1", "busy") == "refused Could not set Speed to Standard: busy"
+    assert t.notes() == "setting-1 /fast Fast mode on for g | setting-2 /fast !Could not set Speed to Standard: busy"
+    assert t.gives(3, offer) == "" && t.s.settings[0].value == "fast"
+}
+
+test "choice: a reported mode survives refusal of the pending legacy request" {
+    let t = staged()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{}")
+    assert t.gives(1, r#"{"sessionId":"s","modes":{"currentModeId":"default","availableModes":[{"id":"default"},{"id":"plan"},{"id":"auto"}]}}"#) == "READY"
+    assert t.want(.SetMode { id: "plan" }) == "session/set_mode 2"
+    let _ = t.update_in("s", r#"{"sessionUpdate":"current_mode_update","currentModeId":"auto"}"#)
+    assert t.s.mode == "auto" && t.s.pending_mode == .Some("plan")
+    assert t.refuses(2, "-1", "busy") == ""
+    assert t.s.mode == "auto" && t.s.pending_mode.is_none()
+    assert t.drawn() == "mode-1 failed Could not switch to plan mode: busy | idle"
+}

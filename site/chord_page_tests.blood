@@ -1,0 +1,407 @@
+/// chord's page: its plates, what enters and leaves them, and which keys are whose.
+namespace site
+
+/// The rows of the page from the plate of a screen on, in a window that has room for all.
+priv fn plate_rows(cols: u64, screen: u64) -> Vec<str> {
+    let s = opened("/chord", cols, 300)
+    let plate = s.page.plates[screen].spread
+    s.screen()[NAV_ROWS + plate.at..NAV_ROWS + plate.at + plate.rows].to_vec()
+}
+
+/// A paste, as the terminal sends it.
+priv fn Site.pastes(mut s: Site, text: str) -> bool { s.event(.Paste { span: std.bytes.Span { off: 0, len: 1 } }, text, s.now) }
+
+priv fn Site.last(s: Site) -> str { s.screen()[s.rows - 1].clone() }
+
+test "chord page: the plates stand beside their texts from 139 columns, else under them" {
+    for (cols, x, width) in [(205u64, 118u64, 80u64), (139, 52, 80), (138, 6, 125), (60, 6, 47), (59, 3, 52), (55, 3, 48)] {
+        let s = opened("/chord", cols, 300)
+        assert s.page.plates.len() == 4 && s.page.plates.all({ plate => plate.x == x && plate.width == width })
+        let rows = s.screen()
+        for i in 0..4 {
+            let y = NAV_ROWS + s.page.plates[i].spread.at
+            assert rows[y + 1].contains("FIG. 0${i + 1} LIVE · ") && !rows[y].contains("FIG")
+            assert rows[y].contains("0${i + 1}  ") == (cols >= 139) && (cols >= 139 || rows[y - 2].contains("→ TRY IT  "))
+        }
+    }
+    assert plate_rows(205, 1).len() == 19 && plate_rows(55, 1).len() == 19
+    assert plate_rows(55, 0) == ["", "   FIG. 01 LIVE · TAP TO TRY", "", "    Nothing sent yet.", "", "   ╭${"─".repeat(46)}╮", "   │ ›${" ".repeat(44)}│", "   ╰${"─".repeat(46)}╯", ""]
+    // Nothing is fetched for it.
+    assert opened("/chord", 80, 40).asks.is_empty()
+}
+
+test "chord page: a letter, Tab and Enter, or a tap gives a plate the keys, and its caption says so" {
+    for i in 0..4 {
+        let screen = SCREENS[i]
+        let name = ["PROMPT", "PERMISSION", "PLAN", "START"][i].clone()
+        let tag = if i % 2 == 0 && i < 3 { " ESC LEAVES" } else { " CTRL+Q LEAVES" }
+        let by_letter = opened("/chord", 80, 40)
+        by_letter.keys(screen.key())?
+        let by_tab = opened("/chord", 80, 40)
+        for _ in 0..i + 1 { by_tab.keys("tab")? }
+        assert !by_tab.is_entered && by_tab.screen().any({ row => row.contains("FIG. 0${i + 1} LIVE · PRESS ${std.text.ascii_upper_str(screen.key())}") && row.ends_with(" ENTER TRIES IT") })
+        assert by_tab.last() == " enter try it  tab next  up/down scroll  escape back  ? keys"
+        by_tab.keys("enter")?
+        let by_tap = opened("/chord", 80, 300)
+        by_tap.tap("FIG. 0${i + 1}")
+        for s in [by_letter, by_tab, by_tap] {
+            assert s.is_in(screen) && s.screen().any({ row => row.contains("FIG. 0${i + 1} LIVE · $name ") && row.trim_end().ends_with(tag) })
+        }
+        let by_words = opened("/chord", 80, 300)
+        by_words.tap("→ TRY IT  ${std.text.ascii_upper_str(screen.key())}")
+        assert by_words.is_in(screen)
+        let phone = opened("/chord", 55, 300)
+        phone.tap("FIG. 0${i + 1}")
+        assert phone.screen().any({ row => row.contains("LIVE · $name ") && row.trim_end().ends_with(" TAP TO LEAVE") })
+        phone.tap("TAP TO LEAVE")
+        assert !phone.is_entered && phone.focus == .Plate(screen)
+    }
+    // A swipe or a drag that begins on one is no tap.
+    let s = opened("/chord", 80, 300)
+    let plate = s.page.plates[0]
+    assert s.point(terminal.MOUSE_PRESS, 20, NAV_ROWS + plate.spread.at) && !s.point(terminal.MOUSE_RELEASE, 20, NAV_ROWS + plate.spread.at - 3)
+    assert !s.is_entered
+}
+
+test "chord page: Tab goes round and back, and Escape gives the focus back before it goes home" {
+    let s = opened("/chord", 80, 40)
+    let ring: Vec<Focus> = [.Plate(.Prompt), .Plate(.Permission), .Plate(.Plan), .Plate(.Start), .Index, .Link, .Page]
+    for each in ring { s.keys("tab")?; assert s.focus == each }
+    for i in 0..ring.len() { s.keys("shift+tab")?; assert s.focus == ring[(2 * ring.len() - 2 - i) % ring.len()] }
+    for steps in ["tab", "tab tab tab tab tab"] {
+        s.keys("$steps escape")?
+        assert s.focus == .Page && s.route == .App
+    }
+    s.keys("escape")?
+    assert s.route == .Home
+    // A phone's nav has no link.
+    let phone = opened("/chord", 55, 40)
+    phone.keys("shift+tab")?
+    assert phone.focus == .Index
+}
+
+test "chord page: what leaves a plate, which then keeps the focus and what was done in it" {
+    let s = opened("/chord", 80, 40)
+    for key in ["escape", "ctrl+q", "ctrl+c"] {
+        s.keys("p x $key")?
+        assert !s.is_entered && s.focus == .Plate(.Prompt) && s.route == .App
+    }
+    s.keys("enter tab")?
+    assert s.is_in(.Prompt) && s.live.prompt.draft.text() == "xxx"
+    s.keys("escape tab")?
+    assert s.focus == .Plate(.Permission)
+    // Two presses of Escape lead out of those that have a use for it.
+    for (screen, words) in [(Screen.Permission, "Rejected"), (.Start, "Canceled")] {
+        s.keys(screen.key())?
+        s.keys("escape")?
+        assert s.is_in(screen) && s.live.answer(screen) == .Some(words.clone()) && s.screen().any({ row => row.trim_end().ends_with(" ESC LEAVES") }) && s.last() == " r ask again  escape leave  f1 keys"
+        s.keys("r")?
+        assert s.is_in(screen) && s.live.answer(screen).is_none()
+        s.keys("escape escape")?
+        assert !s.is_entered && s.live.answer(screen) == .Some(words.clone()) && s.focus == .Plate(screen)
+    }
+    s.tap("r ask again")
+    assert s.is_in(.Start) && s.live.answer(.Start).is_none()
+    s.open(.Home)
+    s.open(.App)
+    s.fit(80, 40)
+    assert !s.is_entered && s.live.prompt.draft.is_empty()
+}
+
+test "chord page: a tap elsewhere leaves a plate and does what it hits, a phone's keys go to the plate" {
+    for (words, is_blank) in [("02  PERMISSIONS", true), ("GITHUB", false)] {
+        let s = opened("/chord", 80, 300)
+        s.keys("p")?
+        s.tap(words)
+        assert !s.is_entered && s.focus == .Page && s.asked().is_empty() == is_blank
+    }
+    let other = opened("/chord", 80, 300)
+    other.keys("p")?
+    other.tap("FIG. 03")
+    assert other.is_in(.Plan)
+    // On the plate itself it does nothing.
+    other.tap("Working…")
+    assert other.is_in(.Plan)
+    let phone = opened("/chord", 55, 300)
+    phone.keys("a")?
+    phone.now = 5_000
+    phone.tap("↓   →")
+    phone.tap("enter   f1")
+    assert phone.live.answer(.Permission) == .Some("Always allowed") && phone.is_in(.Permission)
+    phone.tap("esc   tab")
+    assert !phone.is_entered && phone.route == .App
+}
+
+test "chord page: a plate has the keys that are the site's elsewhere, and only a draft takes a paste" {
+    let s = opened("/chord", 80, 40)
+    s.keys("p")?
+    s.keys("1 2 g m ? / @ tab home a")?
+    assert s.live.prompt.draft.text() == "12gm?/@a" && s.asked() == [] && s.route == .App && s.panel.is_none()
+    assert s.pastes("b\nc") && s.live.prompt.draft.text() == "12gm?/@ab\nc"
+    s.keys("escape")?
+    assert !s.pastes("d")
+    for key in ["a", "s"] {
+        s.keys(key)?
+        assert !s.pastes("1") && s.live.answer(.Permission).is_none() && s.live.answer(.Start).is_none()
+        s.keys("g tab ? ctrl+q")?
+        assert s.asked() == [] && s.panel.is_none()
+    }
+    // Nothing but the site's two keys and the wheel scrolls.
+    let low = opened("/chord", 80, 16)
+    low.keys("p")?
+    let top = low.scroll.top
+    low.keys("up down home end")?
+    assert low.scroll.top == top
+    low.keys("pagedown")?
+    assert low.scroll.top == top + 9
+    low.keys("pageup")?
+    assert low.scroll.top == top && low.wheel(cellkit.Wheel { x: 20, y: 9, mods: 0, rows: 2 }) && low.scroll.top == top + 2 && low.is_entered
+}
+
+test "chord page: an Enter that is still held after it gave the keys answers nothing" {
+    let s = opened("/chord", 80, 40)
+    s.keys("tab tab enter")?
+    for now in [500u64, 900, 1_300] {
+        s.now = now
+        s.keys("enter")?
+        assert s.live.answer(.Permission).is_none()
+    }
+    s.now = 2_100
+    s.keys("enter")?
+    assert s.live.answer(.Permission) == .Some("Allowed once")
+}
+
+test "chord page: the help row and the panel of each plate" {
+    let all: Vec<(str, str, Vec<str>)> = [
+        ("p", " enter send  escape leave  f1 keys", ["ctrl+q/ctrl+c           leave", "f1                      keys", "pageup                  Scroll up a page", "pagedown                Scroll down a page", "enter                   send", "escape                  leave", "up/down                 move, or what you sent", "shift+enter/alt+enter/ctrl+j  new line"]),
+        ("l", " enter send  escape leave  f1 keys", ["up/down                 move"]),
+        ("a", " enter answer  escape reject  ctrl+q leave  f1 keys", ["ctrl+q/ctrl+c  leave", "f1             keys", "pageup         Scroll up a page", "pagedown       Scroll down a page", "enter          answer", "escape         reject", "up/down/j/k    move", "1/2/3          answer"]),
+        ("s", " enter pick  escape cancel  ctrl+q leave  f1 keys", ["ctrl+q/ctrl+c  leave", "f1             keys", "pageup         Scroll up a page", "pagedown       Scroll down a page", "enter          pick", "escape         cancel", "up/down/j/k    move", "1/2/3/4        pick"]),
+    ]
+    for (key, row, listed) in all {
+        let s = opened("/chord", 80, 60)
+        s.keys(key)?
+        assert s.last() == row
+        s.keys("f1")?
+        assert s.last() == " escape close  f1 close  ctrl+q leave"
+        let panel: Vec<str> = []
+        let is_in = false
+        for each in s.screen() { if is_in && !each.is_empty() { panel.push(each.trim()) } else if each == " Keys" { is_in = true } }
+        panel.truncate(panel.len() - 1)
+        for words in listed { assert panel.any({ each => squeezed(each) == squeezed(words) }) }
+        assert key is "p" | "l" || panel.len() == listed.len()
+        s.keys("escape")?
+        assert s.panel.is_none() && s.is_entered
+        s.keys("f1 ctrl+q")?
+        assert s.panel.is_none() && !s.is_entered && s.route == .App
+    }
+    let phone = opened("/chord", 55, 60)
+    for (keys, row) in [("tab", " escape back  ? keys"), ("enter", " escape leave  f1 keys"), ("escape s", " escape cancel  f1 keys"), ("f1", " escape close")] {
+        phone.keys(keys)?
+        assert phone.last() == row
+    }
+}
+
+/// With one space between the words.
+priv fn squeezed(text: str) -> str { std.text.join(text.split(" ").filter({ word => !word.is_empty() }), " ") }
+
+test "chord page: the keys of a draft are chord's, less those that the browser keeps" {
+    let edits: Vec<str> = []
+    let s = opened("/chord", 80, 60)
+    s.keys("p")?
+    for e in s.entries() { if !e.is_own && e.in_row == 0 { edits.push("${e.label()}: ${e.words}") } }
+    assert edits == [
+        "up/down: move, or what you sent", "shift+enter/alt+enter/ctrl+j: new line", "left/right: a character back or on", "alt+left/alt+right: a word back or on", "ctrl+a/ctrl+e: start or end of the line",
+        "backspace/delete: delete a character", "alt+backspace: delete a word", "ctrl+u/ctrl+k: delete to the line's start or end", "ctrl+z: undo", "ctrl+y: redo",
+    ]
+    s.keys("a b ctrl+a delete ctrl+e c alt+enter d ctrl+z ctrl+y left alt+left")?
+    assert s.live.prompt.draft.text() == "bc\nd"
+}
+
+test "chord page: what gets the keys or grows comes into sight, over a phone's keyboard its end" {
+    for cols in [55u64, 80, 205] {
+        for (rows, screen) in [(56u64, Screen.Start), (31, .Permission), (14, .Permission), (31, .Prompt)] {
+            let s = opened("/chord", cols, rows)
+            s.keys(screen.key())?
+            let .Some(at) = s.focused() else { assert false; return }
+            let view = s.scroll.view
+            assert at.at + at.rows <= s.scroll.top + view && (at.at >= s.scroll.top || at.at + at.rows == s.scroll.top + view)
+        }
+    }
+    // The caption and the whole box have room over a phone's keyboard.
+    let low = opened("/chord", 55, 31)
+    low.keys("a")?
+    let rows = low.screen()
+    assert rows.any({ row => row.contains("LIVE · PERMISSION") }) && rows.any({ row => row.trim().starts_with("╭") }) && rows.any({ row => row.trim().starts_with("╰") })
+    let s = opened("/chord", 55, 52)
+    s.keys("p")?
+    s.fit(55, 24)
+    for _ in 0..6 {
+        s.keys("alt+enter")?
+        let last = s.page.plates[0].spread
+        assert last.at + last.rows <= s.scroll.top + s.scroll.view
+    }
+    assert s.page.plates[0].spread.rows == 13
+}
+
+test "chord page: the caret is the screen's that has the keys, where that is in sight" {
+    let s = opened("/chord", 80, 40)
+    let g = terminal.new_grid(80, 40)
+    s.paint(mut g)
+    assert !g.cursor_visible
+    s.keys("p x")?
+    s.paint(mut g)
+    let plate = s.page.plates[0]
+    assert g.cursor_visible && g.cursor_col == plate.x + 5 && g.cursor_row == NAV_ROWS + plate.spread.at + PLATE_TOP + 3 - s.scroll.top
+    s.keys("f1")?
+    let h = terminal.new_grid(80, 40)
+    s.paint(mut h)
+    assert !h.cursor_visible
+}
+
+test "chord page: time goes on for the plan alone, and only while a row of it is in sight" {
+    let s = opened("/chord", 80, 24)
+    assert s.wake(0) == .None && !s.due(0)
+    let at = s.page.plates[2].spread
+    s.scroll.go(at.at + at.rows - 1)
+    s.fit(80, 24, 1_000)
+    assert s.wake(1_000) == .Some(140) && s.due(1_140)
+    s.scroll.go(at.at + at.rows)
+    s.fit(80, 24, 6_000)
+    assert s.wake(6_000) == .None
+    s.scroll.go(at.at)
+    s.fit(80, 24, 60_000)
+    assert s.screen().any({ row => row.contains("››› Working… (5s)") })
+    s.keys("tab tab tab enter h i")?
+    s.now = 61_000
+    s.keys("enter")?
+    assert s.live.task == "hi" && s.screen().any({ row => row.trim() == "› hi" }) && s.screen().any({ row => row.contains("Working… (0s)") })
+    s.open(.Install)
+    s.fit(80, 24, 62_000)
+    assert s.wake(62_000) == .None
+}
+
+test "chord page: a digit answers the permission only when its box has stood in sight for a moment" {
+    let s = opened("/chord", 80, 24)
+    for start in [1_000u64, 9_000] {
+        s.now = start
+        s.keys("a")?
+        s.now = start + 100
+        s.keys("1")?
+        assert s.is_in(.Permission) && s.live.answer(.Permission).is_none()
+        s.now = start + 1_000
+        s.keys("1")?
+        assert s.live.answer(.Permission) == .Some("Allowed once")
+        // Asked again it waits as at first.
+        s.now = start + 2_000
+        s.keys("r")?
+        s.now = start + 2_100
+        s.keys("2")?
+        assert s.live.answer(.Permission).is_none()
+        s.now = start + 3_000
+        s.keys("ctrl+q home")?
+    }
+}
+
+test "chord page: a line break or a paste right after the Enter that gave a draft the keys counts, and so does the Enter after a paste" {
+    for (tabs, screen) in [("tab enter", Screen.Prompt), ("tab tab tab enter", .Plan)] {
+        let s = opened("/chord", 80, 40)
+        s.keys("$tabs shift+enter x")?
+        let draft = if screen == .Prompt { s.live.prompt.draft.text() } else { s.live.draft.draft.text() }
+        assert s.is_in(screen) && draft == "\nx"
+        let t = opened("/chord", 80, 40)
+        t.keys(tabs)?
+        assert t.pastes("pasted")
+        t.keys("enter")?
+        assert (if screen == .Prompt { t.live.said ?? "" } else { t.live.task }) == "pasted"
+    }
+}
+
+test "chord page: a drag that begins and ends on one plate or row is no tap" {
+    let s = opened("/chord", 80, 300)
+    for (at, rows) in [(s.page.plates[1].spread.at, 5u64), (s.page.flows[1].at, 0)] {
+        let y = NAV_ROWS + at
+        for back in [false, true] {
+            let _ = s.point(terminal.MOUSE_PRESS, 20, y)
+            let _ = s.point(terminal.MOUSE_DRAG, 25, y + rows)
+            let _ = if back { s.point(terminal.MOUSE_RELEASE, 20, y) } else { s.point(terminal.MOUSE_RELEASE, 25, y + rows) }
+            assert !s.is_entered && s.route == .App
+        }
+        // Without a drag reported between them too.
+        let _ = s.point(terminal.MOUSE_PRESS, 20, y)
+        let _ = s.point(terminal.MOUSE_RELEASE, 25, y + rows)
+        assert !s.is_entered && s.route == .App
+    }
+}
+
+test "chord page: the plan's time stands still while the panel or the menu lies over all of it" {
+    let s = opened("/chord", 80, 16)
+    let at = s.page.plates[2].spread
+    s.scroll.go(at.at)
+    s.fit(80, 16, 1_000)
+    s.now = 2_000
+    s.keys("f1")?
+    assert s.wake(2_000) == .None
+    s.now = 7_000
+    s.keys("f1")?
+    assert s.screen().any({ row => row.contains("Working… (1s)") }) && s.wake(7_000).is_some()
+    // Where a row of it stands over the panel time goes on.
+    let t = opened("/chord", 80, 40)
+    t.scroll.go(at.at)
+    t.fit(80, 40, 1_000)
+    t.keys("f1")?
+    assert t.panel.is_some() && t.wake(2_000).is_some()
+    // A phone's menu lies over the upper rows of the page: one row more than it has is in sight.
+    let p = opened("/chord", 55, 31)
+    let end = p.page.plates[2].spread
+    let lies = menu(.App, 55, 0).0.len()
+    for (rows, is_seen) in [(1u64, false), (lies, false), (lies + 1, true)] {
+        p.menu = .None
+        p.scroll.go(end.at + end.rows - rows)
+        p.fit(55, 31, 1_000)
+        assert p.wake(1_000).is_some()
+        p.menu = .Some(0)
+        p.fit(55, 31, 1_000)
+        assert p.wake(1_000).is_some() == is_seen
+    }
+    // A window without a row for the page shows none of it.
+    let none = opened("/chord", 80, NAV_ROWS + 1)
+    none.scroll.top = none.page.plates[2].spread.at + 2
+    none.fit(80, NAV_ROWS + 1, 1_000)
+    assert none.room() == 0 && none.wake(1_000) == .None
+}
+
+test "chord page: the permission is answered while its options are in sight, whatever else of its box is" {
+    for cols in [80u64, 55, 14] {
+        let s = opened("/chord", cols, 16)
+        s.now = 1_000
+        s.keys("a")?
+        let box = s.page.plates[1].spread.at + PLATE_TOP - 1
+        let (first, last) = s.live.ask.options()
+        assert s.page.at > box + last
+        let view = s.scroll.view
+        // In 14 columns the options wrap to more rows than the window has, and so does the hint: there the window is to show nothing else.
+        assert (last - first > view) == (cols == 14)
+        let (low, high) = if cols == 14 { (box + first, box + last - view) } else { (box + last - view, box + first) }
+        for (top, is_heard) in [(low, true), (low - 1, false), (high, true), (high + 1, false), (box + last, false)] {
+            s.live.ask.again()
+            s.scroll.go(top)
+            s.fit(cols, 16, s.now + 2_000)
+            assert s.scroll.top == top
+            s.now += 1_000
+            s.keys("1")?
+            assert s.live.answer(.Permission).is_some() == is_heard
+        }
+    }
+}
+
+test "chord page: the options are where the box draws them" {
+    for cols in [80u64, 55, 20] {
+        let s = opened("/chord", cols, 60)
+        let (first, last) = s.live.ask.options()
+        let g = terminal.new_grid(cols, last + 6)
+        s.live.ask.paint(mut g, 0)
+        let rows = cellkit.golden(g).split("--- styles")[0].split("\n")
+        assert rows[first].contains("1.") && !rows[first - 1].contains("1.") && rows[last - 1].contains("Deny") && !rows[last].contains("Deny")
+    }
+}

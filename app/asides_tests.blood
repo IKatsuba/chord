@@ -1,0 +1,122 @@
+// No agent that another one asks for starts by its name in the build of `tool/fake`: what asks here is in the process, and starts are only noted.
+namespace chord.app
+
+/// Every way in which an agent, or the person, has another started.
+@derive(Copy, Eq, Show)
+priv enum Way { Read, Open, Task, Fork }
+
+const WAYS: [Way; 4] = [.Read, .Open, .Task, .Fork]
+
+/// Main of `runtime` with the call's `--agent-command`, or without it as if that had been lost on the way.
+priv fn main_of(runtime: str, has_command: bool) -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of(runtime, .Off)
+    let starts = chord.cli.scripted("stand-in x")
+    starts.invoked.agent = runtime.clone()
+    if !has_command { starts.given = chord.cli.Given {} }
+    a.starts = .Some(move starts)
+    let spec = spec("agent")
+    spec.agent = runtime.clone()
+    let _ = a.open(move spec, AT)
+    let _ = a.says(1, [FORKING, created("s")])
+    a.out.clear()
+    a
+}
+
+/// A window for `way` with `name`: a fork is of main's own runtime.
+priv fn main_by(way: Way, name: str, has_command: bool) -> App { if way == .Fork { main_of(name, has_command) } else { main_of("mine", has_command) } }
+
+priv fn App.by(mut a: App, way: Way, runtime: str) fails { NotOpened } {
+    match way {
+        .Read => a.read_offer(runtime, AT)?,
+        .Open => { let _ = a.open_beside(runtime, "ann", "1", .None, AT)? },
+        .Task => { let _ = a.open_task(MAIN, runtime, "a job", AT)? },
+        .Fork => { let _ = a.fork_beside(MAIN, "twig", "2", AT)? },
+    }
+}
+
+/// The programs asked for since main was there.
+priv fn App.programs(a: App) -> Vec<str> { [std.text.join(program.argv, "|") for each in a.out if each is .Start { program, .. }] }
+
+test "asides: every name that chord knows is refused to an agent without --agent-command, and is that command with it, whichever way it is asked for" {
+    let known: Vec<str> = [each.name.clone() for each in chord.agents.known()]
+    assert known.len() == 36
+    for name in known {
+        for way in WAYS {
+            let bare = main_by(way, name, false)
+            assert (try bare.by(way, name)) is .Err(e) && e == NotOpened.NoStart { why: .Refused { why: chord.cli.fake_refusal(name) } }
+            assert bare.out.is_empty() && bare.made == 1 && bare.sessions.len() == 1 && bare.teller.roster.agents.len() == 1 && bare.readings.is_empty() && bare.offered.is_empty()
+            let given = main_by(way, name, true)
+            given.by(way, name)?
+            assert given.programs() == ["stand-in|x"] && given.sessions.len() == 2
+        }
+    }
+    // No names at all, and one that nobody knows.
+    for way in [Way.Read, Way.Open, Way.Task] {
+        let a = main_of("mine", true)
+        assert (try a.by(way, "nobody")) is .Err(e) && e == NotOpened.NoStart { why: .Unknown }
+        a.starts = .None
+        assert (try a.by(way, "codex")) is .Err(why) && why == NotOpened.NoStart { why: .Unknown } && a.out.is_empty() && a.sessions.len() == 1
+    }
+}
+
+test "asides: one that is read is started once, says what it offers, and is gone, and nobody hears of it" {
+    let a = main_of("mine", true)
+    let front = a.front()
+    a.read_offer("codex", AT)?
+    a.read_offer("codex", AT)?
+    assert a.programs().len() == 1 && a.readings.len() == 1
+    let _ = a.told()
+    let proc = a.made
+    let told = a.says(proc, [INITIALIZED, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"r","models":{"availableModels":[{"modelId":"big","name":"Big"}],"currentModelId":"big"}}}"#])
+    let .Some(.Read { runtime, offer }) = a.offered.get_cloned(0) else { return assert false }
+    assert runtime == "codex" && offer.models() is .Some(models) && models.current == .Some("big") && a.offered.len() == 1 && a.readings.is_empty()
+    assert told.contains("stop $proc")
+    assert a.teller.roster.agents.len() == 1 && a.front() == front && a.records.is_empty() && a.news.is_empty() && a.spent().len() == 1
+    a.heard(.Gone { proc, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.sessions.len() == 1 && !a.procs.contains(proc)
+    // It may be read again.
+    a.read_offer("codex", AT)?
+    assert a.programs().len() == 1
+}
+
+test "asides: one that does not say in time what it offers, or cannot start, is given up and stopped" {
+    let a = main_of("mine", true)
+    a.read_offer("codex", AT)?
+    let proc = a.made
+    assert a.wake(AT) == .Some(READ_MS)
+    a.due(chord.session.Now { ms: AT.ms + READ_MS - 1, wall: AT.wall })
+    assert a.offered.is_empty()
+    a.due(chord.session.Now { ms: AT.ms + READ_MS, wall: AT.wall })
+    assert a.offered.get_cloned(0) is .Some(.NotRead { runtime, why }) && runtime == "codex" && why == "it did not open a session within 60 s"
+    assert a.out.any({ each => each is .Stop { proc: its } && its == proc })
+    a.heard(.Gone { proc, exit: .Signal { number: 15 }, words: chord.host.Words {} }, AT)
+    assert a.sessions.len() == 1 && a.offered.len() == 1
+    a.read_offer("claude", AT)?
+    a.heard(.Refused { proc: a.made, why: "no such file" }, AT)
+    assert a.offered.len() == 2 && a.offered.get_cloned(1) is .Some(.NotRead { runtime: other, .. }) && other == "claude" && a.sessions.len() == 1 && a.readings.is_empty()
+}
+
+test "asides: a task needs one that it is for, and closes with chord" {
+    let a = main_of("mine", true)
+    assert (try a.open_task(9, "codex", "a job", AT)) is .Err(e) && e == NotOpened.NoSource && a.programs().is_empty()
+    let _ = a.open_task(MAIN, "codex", "a job", AT)?
+    let proc = a.made
+    let sent = a.says(proc, [INITIALIZED, created("t")])
+    assert sent.ends_with("$proc < session/new; $proc < session/prompt")
+    a.close(AT)
+    assert a.out.any({ each => each is .Stop { proc: its } && its == proc })
+}
+
+test "asides: dimcode that may start others warns the person as it does a task, not as it is only read" {
+    for file in ["", "/n"] {
+        for way in [Way.Read, Way.Task, Way.Open] {
+            let a = main_of("mine", true)
+            a.watch(if file.is_empty() { .None } else { .Some(file.clone()) })
+            a.by(way, "dimcode")?
+            let _ = a.says(a.made, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"d\",\"configOptions\":${permission_at("full-access")}}}"])
+            let warns = way != .Read
+            assert a.notice.is_open() == (warns && file.is_empty()) && a.asked_notices() == if warns && !file.is_empty() { "ask 1 /n" } else { "" }
+        }
+    }
+}

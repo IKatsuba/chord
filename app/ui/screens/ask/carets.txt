@@ -1,0 +1,297 @@
+askbare-0.100x30 none
+askbare-0.30x20 none
+askbare-0.40x12 none
+askbare-0.50x12 none
+askbare-0.60x16 none
+askbare-0.80x24 none
+askbig-0.100x30 none
+askbig-0.120x40 none
+askbig-0.40x12 none
+askbig-0.50x12 none
+askbig-0.60x16 none
+askbig-0.80x24 none
+askchat-one.40x12 4 9
+askchat-one.80x24 4 21
+askchoices-0.100x30 none
+askchoices-0.30x20 none
+askchoices-0.40x12 none
+askchoices-0.50x12 none
+askchoices-0.60x16 none
+askchoices-0.80x24 none
+askcolours-0.100x30 none
+askcolours-0.30x20 none
+askcolours-0.40x12 none
+askcolours-0.50x12 none
+askcolours-0.60x16 none
+askcolours-0.80x24 none
+askcommand-0.100x30 none
+askcommand-0.120x40 none
+askcommand-0.40x12 none
+askcommand-0.50x12 none
+askcommand-0.60x16 none
+askcommand-0.80x24 none
+askdiff-0.100x30 none
+askdiff-0.30x20 none
+askdiff-0.40x12 none
+askdiff-0.50x12 none
+askdiff-0.60x16 none
+askdiff-0.80x24 none
+askenter-0.40x12 4 9
+askenter-0.80x24 4 21
+askfiles-0.100x30 none
+askfiles-0.120x40 none
+askfiles-0.30x20 none
+askfiles-0.40x12 none
+askfiles-0.50x12 none
+askfiles-0.60x16 none
+askfiles-0.80x24 none
+askfits-end.40x12 none
+askfits-end.80x24 none
+askfits-line.40x12 none
+askfits-line.80x24 none
+askfits-page.40x12 none
+askfits-page.80x24 none
+askheld-0.100x30 none
+askheld-0.30x20 none
+askheld-0.40x12 none
+askheld-0.50x12 none
+askheld-0.60x16 none
+askheld-0.80x24 none
+askheldbold-0.100x30 none
+askheldbold-0.30x20 none
+askheldbold-0.40x12 none
+askheldbold-0.50x12 none
+askheldbold-0.60x16 none
+askheldbold-0.80x24 none
+askkeys-2.40x12 4 9
+askkeys-2.80x24 4 21
+askkeys-7.40x12 none
+askkeys-7.80x24 none
+askkeys-ctrl-down.40x12 none
+askkeys-ctrl-down.80x24 none
+askkeys-down.40x12 none
+askkeys-down.80x24 none
+askkeys-j.40x12 none
+askkeys-j.80x24 none
+askkeys-k.40x12 none
+askkeys-k.80x24 none
+askkeys-paste.40x12 none
+askkeys-paste.80x24 none
+askkeys-round.40x12 none
+askkeys-round.80x24 none
+askkeys-tab.40x12 none
+askkeys-tab.80x24 none
+askkeys-typed.40x12 none
+askkeys-typed.80x24 none
+askkeys-up.40x12 none
+askkeys-up.80x24 none
+asknothing-0.100x30 none
+asknothing-0.30x20 none
+asknothing-0.40x12 none
+asknothing-0.50x12 none
+asknothing-0.60x16 none
+asknothing-0.80x24 none
+asknoway-0.100x30 none
+asknoway-0.30x20 none
+asknoway-0.40x12 none
+asknoway-0.50x12 none
+asknoway-0.60x16 none
+asknoway-0.80x24 none
+askpages-0.40x12 none
+askpages-0.80x24 none
+askpages-ctrl-f.40x12 none
+askpages-ctrl-f.80x24 none
+askpages-ctrl-u.40x12 none
+askpages-ctrl-u.80x24 none
+askpages-pagedown.40x12 none
+askpages-pagedown.80x24 none
+askscroll-end.40x12 none
+askscroll-end.80x24 none
+askscroll-home.40x12 none
+askscroll-home.80x24 none
+askscroll-line.40x12 none
+askscroll-line.80x24 none
+askscroll-lineup.40x12 none
+askscroll-lineup.80x24 none
+askscroll-page.40x12 none
+askscroll-page.80x24 none
+askscroll-page2.40x12 none
+askscroll-page2.80x24 none
+askscroll-shift-end.40x12 none
+askscroll-shift-end.80x24 none
+askscroll-shift-home.40x12 none
+askscroll-shift-home.80x24 none
+askscroll-shift-page.40x12 none
+askscroll-shift-page.80x24 none
+askscroll-up.40x12 none
+askscroll-up.80x24 none
+askscrollone-2.40x12 4 9
+askscrollone-2.80x24 4 21
+askscrollone-enter.40x12 4 9
+askscrollone-enter.80x24 4 21
+askscrollone-j.40x12 4 9
+askscrollone-j.80x24 4 21
+asksoon-0.100x30 none
+asksoon-0.30x20 none
+asksoon-0.40x12 none
+asksoon-0.50x12 none
+asksoon-0.60x16 none
+asksoon-0.80x24 none
+asktiny-0.10x3 none
+asktiny-0.20x5 none
+asktiny-0.24x8 none
+asktiny-down.10x3 none
+asktiny-down.20x5 none
+asktiny-down.24x8 none
+asktiny-page.10x3 none
+asktiny-page.20x5 none
+asktiny-page.24x8 none
+asktiny-refused.10x3 4 2
+asktiny-refused.20x5 4 2
+asktiny-refused.24x8 4 5
+asktitle-0.100x30 none
+asktitle-0.30x20 none
+asktitle-0.40x12 none
+asktitle-0.50x12 none
+asktitle-0.60x16 none
+asktitle-0.80x24 none
+asktitles-0.100x30 none
+asktitles-0.30x20 none
+asktitles-0.40x12 none
+asktitles-0.50x12 none
+asktitles-0.60x16 none
+asktitles-0.80x24 none
+asktwo-first.40x12 none
+asktwo-first.80x24 none
+asktwo-over.40x12 4 9
+asktwo-over.80x24 4 21
+asktwo-second.40x12 none
+asktwo-second.80x24 none
+askunread-0.100x30 none
+askunread-0.30x20 none
+askunread-0.40x12 none
+askunread-0.50x12 none
+askunread-0.60x16 none
+askunread-0.80x24 none
+askunreadbold-0.100x30 none
+askunreadbold-0.30x20 none
+askunreadbold-0.40x12 none
+askunreadbold-0.50x12 none
+askunreadbold-0.60x16 none
+askunreadbold-0.80x24 none
+askwide-0.100x30 none
+askwide-0.30x20 none
+askwide-0.40x12 none
+askwide-0.50x12 none
+askwide-0.60x16 none
+askwide-0.80x24 none
+askwithdrawn-gone.40x12 4 9
+askwithdrawn-gone.80x24 4 21
+askwithdrawn-there.40x12 none
+askwithdrawn-there.80x24 none
+attend-0.40x12 none
+attend-0.80x24 4 21
+attend-given.40x12 none
+attend-given.80x24 none
+attendenter-0.40x12 none
+attendenter-0.80x24 4 21
+attendenter-given.40x12 none
+attendenter-given.80x24 none
+attendenter-held.40x12 none
+attendenter-held.80x24 none
+attendnone-0.40x12 none
+attendnone-0.80x24 4 21
+attendnone-typed.40x12 none
+attendnone-typed.80x24 4 21
+attendone-0.40x12 none
+attendone-0.80x24 4 21
+attendone-one-again.40x12 4 9
+attendone-one-again.80x24 4 21
+attendone-one.40x12 none
+attendone-one.80x24 none
+latebig-0.40x12 none
+latebig-0.80x24 4 21
+latebig-given.40x12 none
+latebig-given.80x24 none
+latecolours-0.40x12 none
+latecolours-0.80x24 4 21
+latecolours-given.40x12 none
+latecolours-given.80x24 none
+latediff-0.120x40 4 37
+latediff-0.40x12 none
+latediff-0.80x24 4 21
+latediff-given.120x40 none
+latediff-given.40x12 none
+latediff-given.80x24 none
+latedraft-draft.40x12 none
+latedraft-draft.80x24 11 21
+latedraft-esc.40x12 none
+latedraft-esc.80x24 11 21
+latedraft-given.40x12 none
+latedraft-given.80x24 none
+latedraft-refused.40x12 4 9
+latedraft-refused.80x24 4 21
+latedraft-sent.40x12 none
+latedraft-sent.80x24 4 21
+latedraft-x.40x12 none
+latedraft-x.80x24 none
+lateheldbold-0.40x12 none
+lateheldbold-0.80x24 4 21
+lateheldbold-given.40x12 none
+lateheldbold-given.80x24 none
+latenothing-0.40x12 none
+latenothing-0.80x24 4 21
+latenothing-given.40x12 none
+latenothing-given.80x24 none
+latescroll-given.40x12 none
+latescroll-given.80x24 none
+latescroll-page.40x12 none
+latescroll-page.80x24 4 21
+latesoon-0.40x12 none
+latesoon-0.80x24 4 21
+latesoon-given.40x12 none
+latesoon-given.80x24 none
+latetwo-given.40x12 none
+latetwo-given.80x24 none
+latetwo-next-given.40x12 none
+latetwo-next-given.80x24 none
+latetwo-next.40x12 none
+latetwo-next.80x24 4 21
+noboth-0.40x12 none
+noboth-0.80x24 none
+noboth-ctrl-n.40x12 4 9
+noboth-ctrl-n.80x24 4 21
+nochord-0.40x12 none
+nochord-0.80x24 none
+nochord-done.40x12 4 9
+nochord-done.80x24 4 21
+nochord-held.40x12 none
+nochord-held.80x24 none
+nodown-0.40x12 none
+nodown-0.80x24 none
+nodown-down.40x12 none
+nodown-down.80x24 none
+noenter-0.40x12 none
+noenter-0.80x24 none
+noenter-enter.40x12 4 9
+noenter-enter.80x24 4 21
+nokey-0.40x12 none
+nokey-0.80x24 none
+nokey-ctrl-n.40x12 4 9
+nokey-ctrl-n.80x24 4 21
+nokey-esc.40x12 4 9
+nokey-esc.80x24 4 21
+noletter-0.40x12 none
+noletter-0.80x24 none
+noletter-n.40x12 4 9
+noletter-n.80x24 4 21
+nonesoon-0.40x12 none
+nonesoon-0.80x24 none
+nonone-0.40x12 none
+nonone-0.80x24 none
+nonone-esc.40x12 4 9
+nonone-esc.80x24 4 21
+noone-0.40x12 none
+noone-0.80x24 none
+noone-one.40x12 4 9
+noone-one.80x24 4 21

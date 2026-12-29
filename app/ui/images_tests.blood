@@ -1,0 +1,319 @@
+/// What the shots do not hold of images in the window: what goes to the agent, and what comes when something else has gone on.
+namespace chord.ui
+
+/// A window whose agent takes images, or says that it takes none.
+priv fn viewer(takes: bool = true) -> Hand {
+    let h = opening(80, 24)
+    h.agent(["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"promptCapabilities\":{\"image\":$takes}}}}", r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h.sent = []
+    h
+}
+
+priv fn Hand.clips(mut h: Hand, data: str) { for proc in std.mem.replace(mut h.pasted, []) { let _ = h.hears([.Pasted { proc, clip: .Image { kind: "image/png", data: data.clone() } }]) } }
+
+/// The files that are read, by the numbers of the readings.
+priv fn Hand.reads_of(mut h: Hand) -> Vec<(u64, Vec<str>)> {
+    let out: Vec<(u64, Vec<str>)> = []
+    for each in std.mem.replace(mut h.w.app.finds, []) { if each is .Read { id, paths } { out.push((id, paths.clone())) } }
+    out
+}
+
+/// The prompts that the agent was sent, from their first block on.
+priv fn Hand.sent_prompts(mut h: Hand) -> Vec<str> { [line[(line.find("\"prompt\":") ?? 0)..].clone() for line in std.mem.replace(mut h.sent, []) if line.contains("\"session/prompt\"")] }
+
+test "images: a prompt sends those that its text names, in that order and once, and a queued one has its own when it comes back" {
+    let h = viewer()
+    for data in ["QQ==", "Qg=="] {
+        h.reads("\u{16}")
+        h.clips(data)
+    }
+    h.reads("[Image #1]\r")
+    let sent = h.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("[Image #1] [Image #2] [Image #1]") && sent[0].split("\"type\":\"image\"").len() == 3
+    assert (sent[0].find("QQ==") ?? 999) < (sent[0].find("Qg==") ?? 0) && sent[0].contains("\"mimeType\":\"image/png\"")
+    // The next waits for the turn, and Esc brings it back whole.
+    h.reads("\u{16}")
+    h.clips("Qw==")
+    h.reads("\r")
+    assert h.draft() == "" && h.w.images.held.is_empty() && h.sent_prompts().is_empty()
+    h.reads("\u{1b}")
+    assert h.draft() == "[Image #3]" && h.w.held_ids() == [3u64]
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"cancelled"}}"#])
+    h.reads("\r")
+    let again = h.sent_prompts()
+    assert again.len() == 1 && again[0].contains("Qw==") && !again[0].contains("QQ==")
+}
+
+test "images: what nothing names any more is forgotten, and what a prompt sent before names is kept for it" {
+    let h = viewer()
+    for data in ["QQ==", "Qg=="] {
+        h.reads("\u{16}")
+        h.clips(data)
+    }
+    // The second is taken out of the draft, and stays the draft's until it goes.
+    h.reads("\u{17}")
+    assert h.draft() == "[Image #1] " && h.w.held_ids() == [1u64, 2] && h.w.images.all.len() == 2
+    h.reads("\r")
+    assert h.w.images.held.is_empty() && [each.image.id for each in h.w.images.all] == [1u64]
+    h.reads("\u{1b}[A")
+    assert h.draft() == "[Image #1]" && h.w.held_ids() == [1u64]
+}
+
+test "images: Enter reads the files a draft names before it goes, and what is typed meanwhile stays" {
+    let h = viewer()
+    for c in ["s", "e", "e", " ", "~", "/", "a", ".", "p", "n", "g"] { h.reads(c) }
+    h.reads("\r")
+    let all = h.reads_of()
+    assert all.len() == 1 && all[0].1 == ["$HOME/a.png"] && h.sent_prompts().is_empty() && h.draft() == "see ~/a.png"
+    // A second Enter waits, and an image pasted meanwhile takes the number after that of the file.
+    h.reads("\u{15}")
+    h.reads("next ")
+    h.reads("\r")
+    assert h.reads_of().is_empty() && h.sent_prompts().is_empty()
+    h.reads("\u{16}")
+    h.clips("Qg==")
+    assert h.draft() == "next [Image #2] "
+    let _ = h.hears([.Images { id: all[0].0, found: [.Some(("image/png", "QQ=="))] }])
+    let sent = h.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("see [Image #1]") && sent[0].contains("QQ==") && !sent[0].contains("Qg==")
+    assert h.draft() == "next [Image #2] " && h.w.held_ids() == [2u64]
+}
+
+test "images: files that were put in become images only while the draft is as it was" {
+    let h = viewer()
+    h.reads("\u{1b}[200~/a.png /b.png\u{1b}[201~")
+    let all = h.reads_of()
+    assert all.len() == 1 && all[0].1 == ["/a.png", "/b.png"]
+    h.reads("x")
+    let _ = h.hears([.Images { id: all[0].0, found: [.Some(("image/png", "QQ==")), .None] }])
+    assert h.draft() == "/a.png /b.pngx" && h.w.images.held.is_empty()
+    // And one that is no image leaves its path, and no number is lost for it.
+    h.reads("\u{15}")
+    h.reads("\u{1b}[200~/b.png /a.png\u{1b}[201~")
+    let more = h.reads_of()
+    let _ = h.hears([.Images { id: more[0].0, found: [.None, .Some(("image/png", "QQ=="))] }])
+    assert h.draft() == "/b.png [Image #1]"
+}
+
+test "images: what was read for a session that is gone comes to nothing, and the numbers go on" {
+    let h = viewer()
+    h.reads("\u{16}")
+    h.clips("QQ==")
+    h.reads("\u{16}")
+    h.w.replace(.None, h.now())
+    h.frame()
+    h.clips("Qg==")
+    assert h.draft() == "[Image #1] " && h.w.held_ids() == [1u64] && h.w.images.last == 1
+}
+
+test "images: an agent that takes none is not asked for one, an empty paste says so of an image alone" {
+    let h = viewer(false)
+    h.reads("\u{16}")
+    assert h.pasted.is_empty() && h.w.paste_failed == "fake does not take images"
+    h.reads("a")
+    assert h.w.paste_failed == ""
+    h.reads("\u{1b}[200~\u{1b}[201~")
+    let procs = std.mem.replace(mut h.pasted, [])
+    assert procs.len() == 1
+    let _ = h.hears([.Pasted { proc: procs[0], clip: .Nothing { why: "No image in the clipboard" } }])
+    assert h.w.paste_failed == ""
+    h.reads("\u{1b}[200~\u{1b}[201~")
+    h.clips("QQ==")
+    assert h.w.paste_failed == "fake does not take images" && h.draft() == "a"
+    // Its paths go as text.
+    h.reads("\u{1b}[200~ /a.png\u{1b}[201~")
+    h.reads("\r")
+    assert h.reads_of().is_empty() && h.sent_prompts().len() == 1
+}
+
+priv const PIC: str = "\"image/png\""
+
+/// Enter on a prompt that names a file, the box as it is after `typed`, and then the file is read.
+priv fn Hand.reads_over(mut h: Hand, typed: str) -> u64 {
+    h.reads("\u{1b}[200~see ~/a.png\u{1b}[201~")
+    let _ = h.reads_of()
+    h.reads("\r")
+    let id = h.reads_of()[0].0
+    h.sent = []
+    if !typed.is_empty() {
+        h.reads("\u{15}")
+        h.reads(typed)
+    }
+    id
+}
+
+test "images: a prompt whose file has been read is sent whatever is in the box by then, and no command that is lit runs without an Enter of its own (CHD-798)" {
+    for (typed, lit) in [("/cos", "cost"), ("/new clau", "claude"), ("/", ""), ("next", ""), ("", "")] {
+        let h = viewer()
+        h.w.agents = agents_offered([a_listed("codex", .Npx), a_listed("claude", .Npx)], ["fake", "codex", "claude"], .None)
+        let id = h.reads_over(typed)
+        // Another row than the first, which is not lit anew.
+        if typed == "/" { h.reads("\u{1b}[B") }
+        let was = (h.w.lit().map({ move item => item.name }) ?? "", h.w.offers.height())
+        assert if typed == "/" { h.w.offers.lit() == .Some(1) } else { was.0 == lit }
+        let caret = h.w.draft.caret()
+        let _ = h.hears([.Images { id, found: [.Some(("image/png", "QQ=="))] }])
+        let sent = h.sent_prompts()
+        assert sent.len() == 1 && sent[0].contains("see [Image #1]") && sent[0].split(PIC).len() == 2
+        assert h.draft() == typed && (typed.is_empty() || h.w.draft.caret() == caret)
+        assert (h.w.lit().map({ move item => item.name }) ?? "", h.w.offers.height()) == was
+        assert h.w.history.prompts == ["see [Image #1]"] && h.w.app.sessions.len() == 1 && h.w.key == 1
+        if typed != "/cos" { continue }
+        h.reads("\r")
+        assert h.sent_prompts().is_empty() && h.draft() == "" && h.w.history.prompts == ["see [Image #1]", "/cost"]
+    }
+}
+
+test "images: a prompt whose file is read once its session is gone, or as the window closes, is not sent, and what is in the box stays (CHD-798)" {
+    for is_closing in [false, true] {
+        let h = viewer()
+        let id = h.reads_over("/cos")
+        if is_closing { h.w.close(h.now()) } else {
+            h.w.replace(.None, h.now())
+            h.frame()
+        }
+        let was = h.draft()
+        let _ = h.hears([.Images { id, found: [.Some(("image/png", "QQ=="))] }])
+        assert h.sent_prompts().is_empty() && h.w.history.prompts.is_empty() && h.draft() == was && was == "/cos"
+    }
+}
+
+test "images: ctrl+w between two takes the one before it alone, and a prompt taken over from the search loses half of one with the caret at its end" {
+    let h = viewer()
+    for data in ["QQ==", "Qg=="] {
+        h.reads("\u{16}")
+        h.clips(data)
+    }
+    // Behind the first and its blank.
+    for _ in 0..11 { h.reads("\u{1b}[D") }
+    h.reads("\u{17}")
+    assert h.draft() == "[Image #2] " && h.w.draft.caret() == 0
+    // What is found is the draft without its last two characters.
+    h.reads("\u{0b}")
+    h.reads("x [Image #3")
+    h.reads("\r")
+    h.reads("x")
+    h.reads("\u{16}")
+    h.clips("Qw==")
+    assert h.draft() == "x [Image #3] "
+    h.reads("\u{12}")
+    h.reads("x")
+    h.reads("\t")
+    assert h.draft() == "x " && h.w.draft.caret() == 2
+}
+
+test "images: what is said of a paste stays till the draft is another, and goes with a caret that normal mode moves" {
+    let h = viewer()
+    h.w.start_vim()
+    let none = "No image in the clipboard"
+    // Typed and taken out: what is undone changes nothing.
+    h.reads("a")
+    h.reads("\u{7f}")
+    h.reads("\u{16}")
+    for proc in std.mem.replace(mut h.pasted, []) { let _ = h.hears([.Pasted { proc, clip: .Nothing { why: none.clone() } }]) }
+    h.reads("\u{1a}")
+    assert h.w.paste_failed == none && h.draft() == ""
+    // An image that comes in normal mode has the caret behind it until a key, whichever.
+    h.reads("\u{1b}")
+    h.reads("\u{16}")
+    h.reads("\u{16}")
+    let procs = std.mem.replace(mut h.pasted, [])
+    let _ = h.hears([.Pasted { proc: procs[0], clip: .Image { kind: "image/png", data: "QQ==" } }])
+    let _ = h.hears([.Pasted { proc: procs[1], clip: .Nothing { why: none.clone() } }])
+    assert h.w.paste_failed == none && h.w.draft.caret() == 11
+    h.reads("Z")
+    assert h.w.paste_failed == "" && h.w.draft.caret() == 10
+}
+
+test "images: a file that gets the number of an image pasted meanwhile and taken out goes in its place, and a prompt sent before keeps its own" {
+    let h = viewer()
+    h.reads("\u{1b}[200~see /a.png \u{1b}[201~")
+    let first = h.reads_of()
+    h.reads("\u{16}")
+    h.clips("QQ==")
+    assert h.draft() == "see /a.png [Image #1] "
+    // The history gets one with the pasted image, and the draft is again what was read for.
+    h.reads("\u{15}")
+    h.reads("[Image #1]")
+    h.reads("\r")
+    assert h.sent_prompts()[0].contains("QQ==")
+    h.agent([r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#])
+    h.reads("see /a.png ")
+    let _ = h.hears([.Images { id: first[0].0, found: [.Some(("image/png", "Qg=="))] }])
+    assert h.draft() == "see [Image #1] " && h.w.held_ids() == [1u64]
+    h.reads("\r")
+    let sent = h.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("Qg==") && !sent[0].contains("QQ==")
+    h.agent([r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#])
+    for data in ["Qg==", "QQ=="] {
+        h.reads("\u{1b}[A")
+        assert h.w.sent_images(h.w.images.held).map({ i => i.data.clone() }) == [data.clone()]
+    }
+}
+
+test "images: a file read while the image pasted meanwhile is taken out by ctrl+w goes to the agent, not that image" {
+    let h = viewer()
+    h.reads("\u{1b}[200~see /a.png \u{1b}[201~")
+    let all = h.reads_of()
+    h.reads("\u{16}")
+    h.clips("QQ==")
+    h.reads("\u{17}")
+    let _ = h.hears([.Images { id: all[0].0, found: [.Some(("image/png", "Qg=="))] }])
+    h.reads("\r")
+    let sent = h.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("Qg==") && !sent[0].contains("QQ==")
+}
+
+test "images: while a prompt's files are read the palette sends no command of the agent, and does one of chord's" {
+    let h = viewer()
+    h.reads("see /a.png")
+    h.reads("\r")
+    let all = h.reads_of()
+    h.w.send_beside("/review", h.now())
+    assert h.sent_prompts().is_empty() && h.w.history.prompts.is_empty() && h.w.app.sessions[0].queue.is_empty()
+    h.w.send_beside("/cost", h.now())
+    assert h.w.history.prompts == ["/cost"] && h.draft() == "see /a.png"
+    let _ = h.hears([.Images { id: all[0].0, found: [.Some(("image/png", "QQ=="))] }])
+    let sent = h.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("see [Image #1]")
+    h.w.send_beside("/review", h.now())
+    assert h.w.app.sessions[0].queue.len() == 1
+}
+
+test "images: the clipboard's program runs in chord's own folder, not in the session's" {
+    let h = viewer()
+    let _ = h.w.app.paste()
+    let cwds: Vec<str> = []
+    for each in h.w.app.out { if each is .Paste { program, .. } { cwds.push(program.cwd.clone()) } }
+    assert cwds == ["."]
+}
+
+test "images: the record has how many went with a prompt and none of their data, and a session opened again shows what stood for them and begins with the number 1" {
+    let h = viewer()
+    let _ = std.mem.replace(mut h.w.app.records, [])
+    for data in ["QQ==", "Qg=="] {
+        h.reads("\u{16}")
+        h.clips(data)
+    }
+    h.reads("\r")
+    let kept = ""
+    for each in std.mem.replace(mut h.w.app.records, []) { match each { .Head { text, .. } | .Append { text, .. } => kept.push(text), _ => {} } }
+    let prompts = kept.lines().filter({ l => l.contains("\"type\":\"prompt\"") })
+    assert prompts.len() == 1 && prompts[0].contains("\"prompt\":\"[Image #1] [Image #2]\",\"images\":2")
+    assert h.sent_prompts()[0].contains("QQ==") && !kept.contains("QQ==") && !kept.contains("Qg==") && !kept.contains("image/png")
+    // The record alone is what the next window has of it.
+    let was = chord.record.Earlier { path: "/r/a.jsonl", session: "s", agent: "fake", cwd: "$HOME/work", used: 0.0, prompt: "[Image #1] [Image #2]" }
+    let spec = chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "$HOME/work", resume: .Some(chord.session.Resume { id: "s", record: .Some("/r/a.jsonl"), was: .Some(move was) }) }
+    let again = opening_of(move spec, 80, 24, false, 8_000)
+    let reading = chord.record.Reading.new()
+    for line in kept.lines() { reading.line(line)? }
+    let _ = again.hears([.Recalled { session: 1, past: chord.record.Reading.done(move reading) }])
+    again.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true},"sessionCapabilities":{"resume":{}}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#])
+    assert again.shows("› [Image #1] [Image #2]") && again.w.images.all.is_empty()
+    again.reads("\u{16}")
+    again.clips("Qw==")
+    assert again.draft() == "[Image #1] "
+    again.reads("\r")
+    let sent = again.sent_prompts()
+    assert sent.len() == 1 && sent[0].contains("Qw==") && !sent[0].contains("QQ==")
+}

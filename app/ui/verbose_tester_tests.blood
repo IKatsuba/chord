@@ -1,0 +1,96 @@
+namespace chord.ui
+
+priv fn Hand.summary_status(mut h: Hand, status: str) {
+    h.tells("{\"sessionUpdate\":\"compaction_update\",\"compactionId\":\"test\",\"status\":\"$status\"}")
+}
+
+priv fn Hand.run_report(h: Hand) -> str {
+    let rows = h.screen().lines()
+    for y in 0..rows.len() {
+        let .Ok(at) = try rows[y].find("[run]") else { continue }
+        let x = cells.across(rows[y][..at]) + 2
+        return "\u{1b}[<0;$x;${y + 1}M\u{1b}[<0;$x;${y + 1}m"
+    }
+    ""
+}
+
+test "a summary arriving while open has no code target until completion and none after folding" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.summary_status("in_progress")
+    h.tells(r#"{"sessionUpdate":"compaction_summary_chunk","compactionId":"test","content":{"type":"text","text":"```sh\necho safe\n```"}}"#)
+    h.reads(VERBOSE)
+    assert h.run_report().is_empty() && !h.shows("echo safe")
+    h.summary_status("completed")
+    let click = h.run_report()
+    assert !click.is_empty() && h.shows("echo safe")
+    h.reads(PICK)
+    assert h.w.picked.is_some()
+    h.reads(VERBOSE)
+    assert h.w.picked.is_none() && h.run_report().is_empty()
+    h.reads(click)
+    assert !h.w.is_bash && h.draft().is_empty()
+    h.a.resize(80, 24)
+    h.frame()
+    h.reads(VERBOSE)
+    let moved = h.run_report()
+    assert !moved.is_empty()
+    h.reads(moved)
+    assert h.w.is_bash && h.draft() == "echo safe" && h.ran.is_empty()
+}
+
+test "a selected thought loses its highlight on folding and its new tail returns on reopening" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"first line\nother line"}}"#)
+    h.reads(VERBOSE)
+    h.drags("first line", "other line")
+    assert h.copied.starts_with("first line") && !h.copied.contains("Thinking")
+    assert h.w.has_selected()
+    h.reads(VERBOSE)
+    assert !h.w.has_selected() && !h.shows("first line")
+    h.tells(r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":" continued"}}"#)
+    assert !h.shows("continued")
+    h.reads(VERBOSE)
+    assert h.shows("other line continued") && !h.w.has_selected()
+}
+
+test "a rebound chord opens the summary behind a search without taking its query" {
+    let h = hand(80, 24)
+    h.takes_file(r#"{"context":"Global","bindings":{"ctrl+o":null,"ctrl+x t":"app:toggleTranscript"}}"#)
+    h.reads("parser\r")
+    h.summary_status("in_progress")
+    h.tells(r#"{"sessionUpdate":"compaction_summary_chunk","compactionId":"test","content":{"type":"text","text":"saved words"}}"#)
+    h.summary_status("completed")
+    assert h.shows("ctrl+x t for history")
+    h.reads("draft")
+    h.reads(FIND)
+    h.reads("pars")
+    h.reads(VERBOSE)
+    assert !h.w.is_open
+    h.reads("\u{18}t")
+    assert h.w.is_open && h.shows("search prompts: pars") && h.draft() == "draft"
+    h.reads(ESC)
+    assert h.shows("saved words") && h.draft() == "draft"
+}
+
+test "the code picker sees the outer agent's reply but never code behind a nested group hint" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"subagent_update","sessionId":"a","title":"Outer","state":{"state":"running"}}"#)
+    h.tells_in("a", r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"```sh\necho outer\n```"}}"#)
+    h.tells_in("a", r#"{"sessionUpdate":"subagent_update","sessionId":"b","title":"First","state":{"state":"running"}}"#)
+    h.tells_in("a", r#"{"sessionUpdate":"subagent_update","sessionId":"c","title":"Second","state":{"state":"running"}}"#)
+    h.tells_in("c", r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"```sh\necho inner\n```"}}"#)
+    h.reads(PICK)
+    assert h.w.picked.is_none()
+    h.reads(VERBOSE)
+    assert h.shows("Running 2 agents… (ctrl+o to expand)") && !h.shows("echo inner")
+    h.reads(PICK)
+    assert h.w.picked.is_some()
+    h.reads("c")
+    assert h.copied == "echo outer" && h.ran.is_empty()
+    h.reads(VERBOSE)
+    h.reads(PICK)
+    assert h.w.picked.is_none()
+}

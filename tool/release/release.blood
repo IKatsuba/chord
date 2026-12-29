@@ -1,0 +1,5 @@
+/// The entry of a release's binary, by the command `blood build release.main -o chord`. It is `chord.main` but for one thing: it knows that a person did
+/// not build it, so `chord upgrade` names an archive where no package manager installed it.
+namespace release
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } { provide { std.Unsafe } { provide { chord.Live, chord.limits.Official, chord.upgrading.Npm, chord.upgrading.OnPath } { chord.entered(false, true) } } }

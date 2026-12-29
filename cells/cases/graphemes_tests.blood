@@ -1,0 +1,32 @@
+namespace cells.cases
+
+/// Where each grapheme of a case ends, counted in characters.
+fn graphemes(cases: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for line in cases.lines() {
+        let text = ""
+        let c: u32 = 0
+        for i in 0..line.len() {
+            if line.byte(i) == ' ' {
+                std.text.push_scalar(mut text, c)
+                c = 0
+            } else { c = c * 16 + digit(line.byte(i)).to_u32() }
+        }
+        std.text.push_scalar(mut text, c)
+        let at: u64 = 0
+        let n: u64 = 0
+        while at < text.len() {
+            let end = cells.grapheme_end(text, at)
+            for _ in text[at..end].chars() { n += 1 }
+            if at > 0 { out.push_byte(' ') }
+            out.push_u64(n)
+            at = end
+        }
+        out.push_byte('\n')
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+test "where a character of a text ends" {
+    provide { std.sys.SystemFs } { check_answers("graphemes", graphemes(cases_of("graphemes")?))? }
+}

@@ -1,0 +1,69 @@
+/// What a client of `chord acp` can set a session to, whatever way its agent has for it: one list, the mode and the
+/// model first and then the agent's other options.
+namespace chord.client
+
+/// What an option of the list is put on.
+@derive(Copy, Eq, Show)
+pub enum Setter { Mode, Model, Option }
+
+/// `name` is JSON, as the agent's may be anything.
+priv struct Shown { setter: Setter, id: str, name: str, value: str, choices: Vec<chord.session.Choice> }
+
+priv fn shown(offer: chord.session.Offer) -> Vec<Shown> {
+    let out: Vec<Shown> = []
+    // Where the Dart app cannot read the id or the value, there is none here.
+    if (try offer.mode()).ok() is .Some(.Some(value)) {
+        let id = (try offer.mode_option()).ok() ?? .None
+        let choices: Vec<chord.session.Choice> = []
+        for each in offer.modes_offered() { choices.push(chord.session.Choice { value: each.id.clone(), name: each.name.clone() }) }
+        out.push(named(.Mode, offer, id ?? "mode", "Mode", value, move choices))
+    }
+    if offer.models() is .Some(models) { if models.current is .Some(value) {
+        let id = (try offer.model_option()).ok() ?? .None
+        let choices: Vec<chord.session.Choice> = []
+        for each in models.available { choices.push(chord.session.Choice { value: each.id.clone(), name: each.name.clone() }) }
+        out.push(named(.Model, offer, id ?? "model", "Model", value, move choices))
+    } }
+    for each in offer.settings() {
+        if !each.is_main() { out.push(Shown { setter: .Option, id: each.id.clone(), name: chord.json.encoded(each.name), value: each.value.clone(), choices: each.choices.clone() }) }
+    }
+    out
+}
+
+/// The mode or the model, with the agent's name for the option of that id.
+priv fn named(setter: Setter, offer: chord.session.Offer, id: str, usual: str, value: str, move choices: Vec<chord.session.Choice>) -> Shown {
+    let name = chord.json.encoded(usual)
+    let doc = chord.json.read(offer.options) catch { std.json.Bad { .. } => std.json.Doc.new() }
+    let options = doc.root()
+    let it = options.elems()
+    while it.next(options) is .Some(each) {
+        if each.get("id") is .Some(its) { if its.is_str() && (its.as_str() ?? "") == id {
+            if each.get("name") is .Some(said) { if !said.is_null() { name = chord.json.written(said) } }
+            break
+        } }
+    }
+    Shown { setter, id: id.clone(), name: move name, value: value.clone(), choices: move choices }
+}
+
+/// The list in JSON. Only the mode and the model have a category, as in the Dart app.
+pub fn configuration(offer: chord.session.Offer) -> str {
+    let out = "["
+    for each in shown(offer) {
+        if out.len() > 1 { out.push(",") }
+        let category = match each.setter { .Mode => ",\"category\":\"mode\"", .Model => ",\"category\":\"model\"", .Option => "" }
+        out.push("{\"type\":\"select\",\"id\":${chord.json.encoded(each.id)},\"name\":${each.name}$category,\"currentValue\":${chord.json.encoded(each.value)},\"options\":[")
+        for i in 0..each.choices.len() {
+            if i > 0 { out.push(",") }
+            out.push("{\"value\":${chord.json.encoded(each.choices[i].value)},\"name\":${chord.json.encoded(each.choices[i].name)}}")
+        }
+        out.push("]}")
+    }
+    out.push("]")
+    out
+}
+
+/// What the option `id` of the list is put on; none where the list does not have it.
+pub fn setter(offer: chord.session.Offer, id: str) -> Option<Setter> {
+    for each in shown(offer) { if each.id == id { return .Some(each.setter) } }
+    .None
+}

@@ -1,0 +1,47 @@
+/// The commands that chord itself serves to a client of `chord acp`, and what it says of them: plain text for an interface of the client's own, so without
+/// columns and without angle brackets.
+namespace chord.client
+
+/// One of chord's commands as a client typed it: its name, the words after it, and whether the prompt held nothing else.
+pub struct Typed { pub name: str, pub args: str, pub is_alone: bool }
+
+/// A prompt is one where its first block of text begins so. All else is the agent's.
+pub fn typed_in(blocks: std.json.DocNode) -> Option<Typed> {
+    let first: Option<str> = .None
+    let count: u64 = 0
+    let it = blocks.elems()
+    while it.next(blocks) is .Some(block) {
+        count += 1
+        if first.is_none() && text(block, "type") == .Some("text") { first = .Some(text(block, "text") ?? "") }
+    }
+    let typed = chord.roster.trimmed(first?)
+    for name in ["team", "new"] {
+        if !typed.starts_with("/$name") { continue }
+        let args = typed[name.len() + 1..].clone()
+        if args.is_empty() || chord.roster.is_space(std.text.decode_char(args, 0).c) { return .Some(Typed { name: name.clone(), args: chord.roster.trimmed(args), is_alone: count == 1 }) }
+    }
+    .None
+}
+
+const TEAM: str = "{\"name\":\"team\",\"description\":\"Show and run teams of agents\",\"input\":{\"hint\":\"list | run <name> <job> | show <name> | stop <run> | new <words>\"}}"
+
+const NEW: str = "{\"name\":\"new\",\"description\":\"Open a new agent beside main\",\"input\":{\"hint\":\"[agent] [--name <name>]\"}}"
+
+/// The agent's commands after chord's own. One of the agent's by the name of such a one is left out, as it is chord's that runs.
+fn with_own(agents: Option<std.json.DocNode>) -> str {
+    let all: Vec<str> = [TEAM.clone(), NEW.clone()]
+    if agents is .Some(its) {
+        let it = its.elems()
+        while it.next(its) is .Some(each) { if text(each, "name") != .Some("team") && text(each, "name") != .Some("new") { all.push(chord.json.written(each)) } }
+    }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// What came of the command `name`, under the session's id as the client knows it. A refusal is no error of the protocol's.
+pub fn said_of(name: str, session: str, text: str, has_failed: bool) -> str {
+    "{\"sessionId\":${chord.json.encoded(session)},\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}},\"_meta\":{\"chord/command\":{\"name\":\"$name\",\"failed\":$has_failed}}}}"
+}
+
+pub fn opened_words(name: str, runtime: str) -> str { "Opened $name ($runtime). It is idle, with no prompt yet; main's send_message starts it, so ask main to send it the work." }
+
+pub fn not_alone(name: str) -> str { "/$name takes text alone, and this prompt had other blocks beside it. Nothing ran; send the command by itself." }

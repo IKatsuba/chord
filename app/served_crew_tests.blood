@@ -1,0 +1,267 @@
+// Whom the agents of a client's sessions may start, and that nothing of one session's reaches another's. Every agent is in the process: starts are only noted.
+namespace chord.app
+
+/// A client whose agents are let into a server at 4321, and start others by `--agent-command`, as in the build with the fakes.
+fn crew() -> Rig {
+    let r = rig()
+    r.s.callers = chord.host.Callers.new(4321, [5; 32])
+    r.s.seed = 7
+    r
+}
+
+priv fn agent_spec(cwd: str, servers: Vec<str> = []) -> chord.session.Spec { chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: cwd.clone(), brought: chord.session.Brought { servers: servers.clone() } } }
+
+/// A session whose main is up, asked for by request `id`, which stands in the answer too: the client's own server is `theirs`.
+fn Rig.crew_opens(mut r: Rig, id: u64, session: str, is_bare: bool = false) -> u64 {
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[{\"name\":\"theirs\",\"type\":\"http\",\"url\":\"http://host.invalid\",\"headers\":[]}]}}", NOW)
+    let starts = chord.cli.scripted("agent")
+    if is_bare { starts.given = chord.cli.Given {} }
+    for look in std.mem.replace(mut r.s.looks, []) { r.s.placed(look.ask, .Ok(agent_spec(look.cwd)), NOW, .Some(starts.clone())) }
+    let i = r.s.entries.len() - 1
+    let proc = r.s.entries[i].app.procs[0]
+    r.crew_up(proc, session)
+    r.s.entries[i].app.launches[0]
+}
+
+/// An agent of this process that takes servers over HTTP comes up.
+fn Rig.crew_up(mut r: Rig, proc: u64, session: str) { r.s.take([.Lines { proc, lines: [OVER_HTTP, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"$session\"}}"] }], NOW) }
+
+/// The agent of a launch calls a tool: what is answered by now, as `ASK JSON`.
+fn Rig.crew_calls(mut r: Rig, ask: u64, launch: u64, call: chord.serving.Call) -> str {
+    r.s.to_server.clear()
+    r.s.take([.Called { ask, launch, role: .Main, call: call.clone(), input: "{}" }], NOW)
+    std.text.join(["$ask ${value.json()}${if value is .Refused { why } { why } else { "" }}" for each in r.s.to_server if each is .Served { ask, value }], "; ")
+}
+
+/// The programs that were started, each by its number and command, with the servers named that its first session was given.
+fn Rig.crew_started(mut r: Rig) -> Vec<str> { ["$proc ${std.text.join(program.argv, " ")}" for each in std.mem.replace(mut r.s.to_agents, []) if each is .Start { proc, program }] }
+
+fn Rig.crew_servers(r: Rig, proc: u64) -> str {
+    for each in r.s.to_agents { if each is .Write { proc: its, line } { if its == proc && line.contains("session/new") { return line.clone() } } }
+    ""
+}
+
+test "crew: no launch and no token is of two sessions, however many there are, and each leads back to its own" {
+    let main = chord.host.Callers.new(4321, [5; 32])
+    let (launches, tokens) = (Set<u64>.new(), Set<str>.new())
+    for index in [0u64, 1, 2, SESSIONS_MAX - 1] {
+        let its = main.of_one(index, SESSIONS_MAX)
+        for n in 0..50u64 {
+            let (launch, token) = its.admit(.Main)
+            assert launches.insert(launch) && tokens.insert(token.clone())
+            assert index_of(launch) == .Some(index) && its.may_call(launch) && launch == index + 1 + n * SESSIONS_MAX
+        }
+    }
+    assert launches.len() == 200 && tokens.len() == 200
+    // Where there is one alone, as in a window, they count from one on.
+    assert main.admit(.Main).0 == 1 && main.admit(.Child).0 == 2
+}
+
+test "crew: a call is of the session whose agent was let in with it, and of no other" {
+    let r = crew()
+    let a = r.crew_opens(1, "s")
+    let b = r.crew_opens(2, "s")
+    assert (a, b) == (1, 2)
+    let _ = r.crew_started()
+    let said = r.crew_calls(1, a, opens_agent("codex", "ann"))
+    assert said.starts_with("1 {") && r.crew_started() == ["${SESSIONS_MAX + 1} agent"]
+    assert r.s.entries[0].app.sessions.len() == 2 && r.s.entries[1].app.sessions.len() == 1
+    let id = r.s.entries[0].app.id_at(1)
+    // One of the same name is another agent, with an id of its own.
+    let _ = r.crew_calls(2, b, opens_agent("claude", "ann"))
+    assert r.crew_started() == ["${SESSIONS_MAX + 2} agent"] && r.s.entries[1].app.id_at(1) != id
+    let send: chord.serving.Call = .SendMessage { to: .Some(id.clone()), text: "hi" }
+    assert r.crew_calls(3, b, send).contains(id) && r.s.to_agents.is_empty()
+    let _ = r.crew_calls(4, b, .CloseAgent { to: id.clone() })
+    assert r.s.entries[0].app.teller.roster.agents.len() == 2 && !r.s.entries[0].app.teller.roster.agents[1].is_closed
+    assert !r.crew_calls(5, b, .ListSessions).contains(id) && r.crew_calls(6, a, .ListSessions).contains(id)
+    // The launch of nobody, of one that is over, and a number that was never given out.
+    let before = r.s.entries.map { each => each.app.sessions.len() }
+    for launch in [0u64, 3, 5 * SESSIONS_MAX + 1, 5 * SESSIONS_MAX + 2] { assert r.crew_calls(7, launch, opens_agent("codex", "x")).contains(STALE) }
+    assert r.crew_started().is_empty() && r.s.entries.map { each => each.app.sessions.len() } == before
+}
+
+test "crew: whatever its name, a child, a task and one that is read start by --agent-command, and without it nothing starts" {
+    for name in ["claude", "codex", "gemini", "fake"] {
+        for call in [opens_agent(name, "x"), .SpawnTask { job: chord.serving.Job { agent: name.clone(), prompt: "Look" } }, .ListAgents { agent: .Some(name.clone()) }] {
+            let r = crew()
+            let launch = r.crew_opens(1, "s")
+            r.s.entries[0].app.known = Map.new()
+            // What main itself offers is read of it.
+            if name == "fake" && call is .ListAgents { .. } { continue }
+            let _ = r.crew_started()
+            let _ = r.crew_calls(1, launch, call)
+            assert r.crew_started() == ["${SESSIONS_MAX + 1} agent"]
+            let bare = crew()
+            let its = bare.crew_opens(1, "s", true)
+            let _ = bare.crew_started()
+            assert bare.crew_calls(1, its, call).contains("--agent-command") && bare.crew_started().is_empty() && bare.s.entries[0].app.sessions.len() == 1
+        }
+    }
+}
+
+test "crew: the client's servers go to main alone, and each agent is told its own way to chord's" {
+    let r = crew()
+    let launch = r.crew_opens(1, "s")
+    let mains = r.crew_servers(1)
+    let _ = r.crew_calls(1, launch, opens_agent("codex", "ann"))
+    r.crew_up(SESSIONS_MAX + 1, "t")
+    let its = r.crew_servers(SESSIONS_MAX + 1)
+    assert mains.contains("theirs") && mains.contains("127.0.0.1:4321") && its.contains("127.0.0.1:4321") && !its.contains("theirs")
+    // No token goes to the client, to stderr or into a record.
+    for each in r.s.to_server { if each is .Admit { token, .. } {
+        assert mains.contains(token) != its.contains(token)
+        assert !r.s.out.any({ line => line.contains(token) }) && !r.s.err.any({ line => line.contains(token) })
+        assert !r.s.to_records.any({ e => match e { .Append { text, .. } | .Head { text, .. } => text.contains(token), _ => false } })
+    } }
+}
+
+test "crew: a session is closed once all its agents are gone, and from then on none of them calls" {
+    for way in ["close", "gone", "leave"] {
+        let r = crew()
+        let (a, b) = (r.crew_opens(1, "a"), r.crew_opens(2, "b"))
+        let _ = r.crew_calls(1, a, opens_agent("codex", "ann"))
+        let _ = r.crew_calls(2, a, spawns("Fix it", "Fix"))
+        let _ = r.heard()
+        r.agents = []
+        r.s.to_server.clear()
+        if way == "close" { assert !r.calls(9, "session/close", "{\"sessionId\":\"a\"}").contains("\"id\":9") }
+        if way == "gone" { let _ = r.ends(1) }
+        if way == "leave" { r.s.leave(true, NOW); let _ = r.heard() }
+        let over: Vec<u64> = [launch for each in r.s.to_server if each is .Revoke { launch }]
+        let (child, task) = (SESSIONS_MAX + 1, 2 * SESSIONS_MAX + 1)
+        for launch in [a, child, task] { assert over.contains(launch) }
+        for proc in [child, task] { assert r.agents.contains("$proc stop") }
+        assert over.contains(b) == (way == "leave")
+        for launch in [a, child] { assert r.crew_calls(3, launch, opens_agent("codex", "late")).contains(STALE) }
+        // Nobody hears of an end before the last is gone.
+        if way != "gone" { assert !r.ends(1).contains("\"id\":9") }
+        assert !r.ends(child).contains("\"id\":9") && !r.s.is_over()
+        let last = r.ends(task)
+        if way == "close" { assert last.contains("\"id\":9,\"result\":{}") }
+        assert r.s.entries.len() == 1 && r.s.entries[0].app.index == 1 && r.s.resting.is_empty()
+    }
+}
+
+test "crew: with no number left a call is refused, starts nothing and gives none twice" {
+    let r = crew()
+    let launch = r.crew_opens(1, "s")
+    let _ = r.crew_started()
+    r.s.entries[0].app.made = NUMBERS_MAX
+    for call in [opens_agent("codex", "ann"), spawns("Fix it", "Fix"), .GetBudgets { agents: .None }] { assert r.crew_calls(1, launch, call).contains(NO_NUMBERS) }
+    assert r.crew_started().is_empty() && r.s.entries[0].app.sessions.len() == 1
+}
+
+test "crew: a read of the limits whose time is up keeps nobody from ending" {
+    let r = crew()
+    let a = r.crew_opens(1, "a")
+    let _ = r.crew_opens(2, "b")
+    let _ = r.crew_calls(1, a, opens_agent("codex", "ann"))
+    r.crew_up(SESSIONS_MAX + 1, "t")
+    let _ = r.crew_calls(2, a, .GetBudgets { agents: .None })
+    let late = chord.session.Now { ms: NOW.ms + LIMITS_MS, wall: NOW.wall + LIMITS_MS }
+    assert r.s.entries[0].app.limits_wake(late) == .Some(0) && r.s.wake(late) != .Some(0)
+    // One of its own agents ends, and then all of another session's.
+    for proc in [SESSIONS_MAX + 1, 2] { r.s.take([.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words {} }], late) }
+    assert r.s.entries.len() == 1
+    r.s.leave(true, late)
+    r.s.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], late)
+    // The thread of the server says that nobody waits for the call any more.
+    r.s.take([.Withdrawn { ask: 2 }], late)
+    assert r.s.is_over()
+}
+
+/// `/new` of the client's in session `s`: the words it is told.
+priv fn Rig.types_new(mut r: Rig, id: u64, args: str, more: str = "") -> str {
+    let said = r.calls(id, "session/prompt", "{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"/new$args\"}$more]}")
+    for line in said.lines() { if line.contains("chord/command") {
+        assert said.contains("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\"}}")
+        let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "?" }
+        if doc.root().get("params") is .Some(params) { if params.get("update") is .Some(update) { if update.get("content") is .Some(content) { return word(content, "text") } } }
+    } }
+    ""
+}
+
+test "crew: /new of a client's starts by --agent-command, whatever the name, and without it nothing starts" {
+    for name in ["claude", "codex", "gemini", "fake", ""] {
+        let args = if name.is_empty() { "" } else { " $name --name ann" }
+        let r = crew()
+        let _ = r.crew_opens(1, "s")
+        let _ = r.crew_started()
+        r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"/new$args\"}]}}", NOW)
+        assert r.crew_started() == ["${SESSIONS_MAX + 1} agent"] && r.heard().contains("Opened ")
+        let bare = crew()
+        let _ = bare.crew_opens(1, "s", true)
+        let _ = bare.crew_started()
+        assert bare.types_new(2, args).contains("--agent-command")
+        assert bare.crew_started().is_empty() && bare.s.entries[0].app.sessions.len() == 1
+    }
+}
+
+test "crew: /new is no turn of the agent's, and opens one in the client's own session alone" {
+    let r = crew()
+    let _ = r.crew_opens(1, "s")
+    let _ = r.crew_opens(2, "s")
+    let _ = r.heard()
+    r.agents.clear()
+    assert r.types_new(3, " codex", ",{\"type\":\"text\",\"text\":\"x\"}") == chord.client.not_alone("new") && r.s.entries[0].app.sessions.len() == 1
+    assert r.types_new(4, " codex --name ann").starts_with("Opened ann (codex).")
+    assert r.s.entries[0].app.sessions.len() == 2 && r.s.entries[1].app.sessions.len() == 1
+    for each in r.agents { assert !each.contains("session/prompt") }
+}
+
+/// The client's words for the agent of this id, and what it is told.
+priv fn Rig.sends_beside(mut r: Rig, id: u64, to: str) -> str { r.calls(id, "_chord/agents/send", "{\"sessionId\":\"$to\",\"prompt\":[{\"type\":\"text\",\"text\":\"see @a.txt\"}]}") }
+
+priv fn Rig.closes_beside(mut r: Rig, id: u64, whom: str) -> str { r.calls(id, "_chord/agents/close", "{\"sessionId\":\"$whom\"}") }
+
+/// The agent's turn ends, asked for by its request `call`, and the time after it passes.
+priv fn Rig.rests_until(mut r: Rig, proc: u64, call: u64, ms: u64) {
+    let _ = r.agent(proc, "\"id\":$call,\"result\":{\"stopReason\":\"end_turn\"}")
+    r.s.due(chord.session.Now { ms, wall: ms })
+    let _ = r.heard()
+}
+
+test "crew: the client's words and its close reach the one agent named, in its own session" {
+    let r = crew()
+    let (a, b) = (r.crew_opens(1, "s"), r.crew_opens(2, "s"))
+    for launch in [a, b] { let _ = r.crew_calls(launch, launch, opens_agent("codex", "ann")) }
+    let (one, other) = (SESSIONS_MAX + 1, SESSIONS_MAX + 2)
+    let (its, others) = (r.s.entries[0].app.id_at(1), r.s.entries[1].app.id_at(1))
+    assert r.sends_beside(3, "s/$its").contains("ann is starting; send once its subagent_update says idle")
+    r.crew_up(one, "t")
+    r.crew_up(other, "t")
+    let _ = r.heard()
+    r.agents.clear()
+    // Main, the child of another by this one's name, one never made and nobody.
+    for to in ["s", "s/$others", "s~2/$its", "s/none", ""] {
+        assert r.sends_beside(4, to).contains("Resource not found") && r.closes_beside(5, to).contains("Resource not found")
+    }
+    assert r.agents.is_empty() && r.s.entries.all({ each => !each.app.teller.roster.agents[1].is_closed })
+    // While it works they wait, and are not put into the turn.
+    assert r.sends_beside(6, "s/$its").contains("\"id\":6,\"result\":{\"delivery\":\"queued\"}") && r.agents.is_empty()
+    r.rests_until(one, 2, 3000)
+    // They are a turn of their own there, and no file is looked for: the client gives those itself.
+    assert r.agents.len() == 1 && r.agents[0].starts_with("$one ") && r.agents[0].contains("session/prompt") && r.agents[0].contains("see @a.txt")
+    r.rests_until(one, 3, 6000)
+    assert r.sends_beside(7, "s/$its").contains("\"id\":7,\"result\":{\"delivery\":\"sent\"}") && r.agents.len() == 2
+    assert r.closes_beside(8, "s/$its").contains("\"id\":8,\"result\":{\"closed\":[\"ann\"]}")
+    assert r.s.entries[0].app.teller.roster.agents.len() == 1 && r.s.entries[1].app.teller.roster.agents.len() == 2
+    assert !r.agents.any({ each => each.starts_with("$other ") })
+    for id in [9u64, 10] { assert (if id == 9 { r.sends_beside(id, "s/$its") } else { r.closes_beside(id, "s/$its") }).contains("Resource not found") }
+}
+
+test "crew: a task that the client closes ends with nobody named for it, and takes no words" {
+    let r = crew()
+    let launch = r.crew_opens(1, "s")
+    let _ = r.crew_calls(1, launch, spawns("Fix it", "Fix"))
+    r.crew_up(SESSIONS_MAX + 1, "t")
+    let _ = r.heard()
+    let id = r.s.entries[0].app.tasks[0].id.clone()
+    assert r.sends_beside(2, "s/$id").contains("Resource not found")
+    assert r.closes_beside(3, "s/$id").contains("\"id\":3,\"result\":{\"closed\":[\"Fix\"]}")
+    assert r.s.entries[0].app.tasks[0].is_stopped && r.s.entries[0].app.tasks[0].by.is_none()
+    let last = r.ends(SESSIONS_MAX + 1)
+    assert !last.contains("chord/stopped")
+    assert r.closes_beside(4, "s/$id").contains("\"id\":4,\"result\":{\"closed\":[],\"ended\":[\"Fix\"]}")
+}

@@ -1,0 +1,147 @@
+/// `@path` in a prompt: which files a text names, and how the agent is given them.
+namespace chord.mentions
+
+/// JavaScript's `\s`, which leaves U+0085 out.
+priv fn is_space(c: u32) -> bool { c != 0x85 && chord.json.is_blank(c) }
+
+priv fn begins_line(text: str, at: u64) -> bool {
+    if at == 0 { return true }
+    let c = std.text.decode_char(text, text.floor_char_boundary(at - 1)).c
+    c == 0x0A || c == 0x0D || c == 0x2028 || c == 0x2029
+}
+
+/// Where the first character `is_it` says no to is, from `at` on.
+priv fn past(text: str, at: u64, is_it: |u32| -> bool) -> u64 {
+    let end = at
+    while end < text.len() {
+        let c = std.text.decode_char(text, end)
+        if !is_it(c.c) { break }
+        end += c.len
+    }
+    end
+}
+
+/// The paths a text names after `@`, in its order, each as often as it is there. An agent's name after `@@` is stepped over whole.
+pub fn within(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        let next = at + c.len
+        let sign = if c.c == '@' && begins_line(text, at) { at } else if is_space(c.c) && next < text.len() && text.byte(next) == '@' { next } else {
+            at = next
+            continue
+        }
+        let from = sign + 1
+        if from >= text.len() { break }
+        at = next
+        if text.byte(from) == '@' {
+            let name = from + 1
+            if name < text.len() && text.byte(name) == '"' {
+                let end = past(text, name + 1) { c => c != '"' && c != '\n' }
+                at = if end < text.len() && text.byte(end) == '"' { end + 1 } else { end }
+            } else { at = past(text, name) { c => !is_space(c) } }
+        } else if text.byte(from) == '"' {
+            let end = past(text, from + 1) { c => c != '"' && c != '\n' }
+            if end > from + 1 && end < text.len() && text.byte(end) == '"' {
+                out.push(text[from + 1..end].clone())
+                at = end + 1
+            }
+        } else {
+            let end = past(text, from) { c => !is_space(c) }
+            if end > from {
+                out.push(text[from..end].clone())
+                at = end
+            }
+        }
+    }
+    out
+}
+
+/// The blocks of those files that are there, each once, in the order they are named.
+pub fn links(names: Vec<str>, there: Vec<str>, cwd: str) -> str {
+    let out = ""
+    let (found, done): (Set<str>, Set<str>) = (Set.new(), Set.new())
+    for each in there { let _ = found.insert(each.clone()) }
+    for name in names { if found.contains(name) && done.insert(name.clone()) {
+        out.push(",{\"type\":\"resource_link\",\"name\":${chord.json.encoded(name)},\"uri\":${chord.json.encoded(uri_of(std.path.join(cwd, name)))}}")
+    } }
+    out
+}
+
+/// As Dart's `Uri.file` has it.
+priv fn uri_of(path: str) -> str {
+    let out = "file://"
+    std.enc.push_percent(mut out, chord.json.plain(path), .Path)
+    out
+}
+
+/// What a draft asks for at its caret.
+@derive(Eq, Show)
+pub enum Asked {
+    /// The files whose path `query` finds.
+    File { query: str }
+    /// The agents that a name after `@@` finds; one in quotes can have white space.
+    Agent { query: str }
+}
+
+/// The mention that is being written: what it asks for, and where its first `@` is.
+@derive(Eq, Show)
+pub struct Mention { pub asked: Asked, pub from: u64 }
+
+/// The mention that the caret stands in, by what is before the caret on its line. An agent's name that has its second quote
+/// asks for nothing more.
+pub fn at(text: str, caret: u64) -> Option<Mention> {
+    let start = caret
+    while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
+    let line = text[start..caret]
+    let open: Option<u64> = .None
+    let i: u64 = 0
+    while i < line.len() {
+        if begins_word(line, i) && line[i..].starts_with("@@\"") {
+            let end = past(line, i + 3) { c => c != '"' }
+            if end == line.len() { if open.is_none() { open = .Some(i) } } else if past(line, end, { c => !is_space(c) }) == line.len() { return .None }
+        }
+        i += std.text.decode_char(line, i).len
+    }
+    if open is .Some(at) { return .Some(Mention { asked: .Agent { query: line[at + 3..].clone() }, from: start + at }) }
+    let word = line.len()
+    while !begins_word(line, word) { word = line.floor_char_boundary(word - 1) }
+    let said = line[word..]
+    let asked: Asked = if said.starts_with("@@") {
+        if said.contains("\"") { return .None }
+        .Agent { query: said[2..].clone() }
+    } else if said.starts_with("@") { .File { query: said[1..].clone() } } else { return .None }
+    .Some(Mention { asked: move asked, from: start + word })
+}
+
+/// Whether a line begins at `at`, or white space ends there.
+priv fn begins_word(line: str, at: u64) -> bool { at == 0 || is_space(std.text.decode_char(line, line.floor_char_boundary(at - 1)).c) }
+
+/// The text with `path` in the place of the word from `from` on in which the caret stands, and where the caret is then: after
+/// the blank that follows it.
+pub fn insert(text: str, caret: u64, from: u64, path: str) -> (str, u64) {
+    let end = past(text, caret) { c => !is_space(c) }
+    written_in(text, from, end, "@${quoted(path)}")
+}
+
+/// The same with an agent's name. A quote that was begun ends with the next one of the line, or else with the line.
+pub fn insert_agent(text: str, caret: u64, from: u64, name: str) -> (str, u64) {
+    let end = past(text, caret) { c => !is_space(c) }
+    if text[from..caret].starts_with("@@\"") {
+        end = past(text, caret) { c => c != '"' && c != '\n' }
+        if end < text.len() && text.byte(end) == '"' { end += 1 }
+    }
+    written_in(text, from, end, "@@${quoted(name)}")
+}
+
+priv fn quoted(name: str) -> str {
+    for c in name.chars() { if is_space(c) { return "\"$name\"" } }
+    name.clone()
+}
+
+/// `written` in the place of what stands between, with a blank behind it.
+priv fn written_in(text: str, from: u64, end: u64, written: str) -> (str, u64) {
+    let rest = text[end..]
+    ("${text[..from]}$written${if rest.starts_with(" ") { "" } else { " " }}$rest", from + written.len() + 1)
+}

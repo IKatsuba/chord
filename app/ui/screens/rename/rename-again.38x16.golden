@@ -1,0 +1,30 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ⏺ Done.
+
+ › /rename A better name
+   ⎿  Renamed to A better name
+
+ › /rename
+   ⎿  Name the session: /rename
+      <title>. Now: A better name
+
+ › /rename Another one
+   ⎿  Renamed to Another one
+
+╭────────────────────────────────────╮
+│ ›                                  │
+╰────────────────────────────────────╯
+  ctrl+p for commands       Opus 5.6
+--- styles
+2:1-2 - - dim
+3:3-30 - - dim
+5:1-2 - - dim
+6:3-31 - - dim
+7:6-33 - - dim
+9:1-2 - - dim
+10:3-28 - - dim
+12:0-38 p244
+13:0-1 p244
+13:37-38 p244
+14:0-38 p244
+15:2-36 - - dim

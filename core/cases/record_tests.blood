@@ -1,0 +1,88 @@
+namespace chord.cases
+
+/// What each record says line by line, and what each prompt, title and context comes to.
+fn record(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for case in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(case)?
+        let root = doc.root()
+        if root.get("file") is .Some(file) { record_lines(mut out, chord.json.text_of(bytes(file.as_str() ?? ""))) }
+        if root.get("prompt") is .Some(prompt) { record_prompt(mut out, prompt.as_str() ?? "") }
+        if root.get("title") is .Some(title) { out.push(" title ${chord.json.encoded(chord.record.title_line(title.as_str() ?? ""))}\n") }
+    }
+    out
+}
+
+priv fn record_lines(mut out: str, text: str) {
+    let is_first = true
+    for line in text.split("\n") {
+        let .Some(message) = chord.acp.message(line) else { continue }
+        let root = message.root()
+        if is_first { if chord.record.other_version(root) is .Some(version) { out.push(" version ${chord.json.plain(version)}\n") } }
+        is_first = false
+        let .Some(entry) = chord.record.entry_of(root) else {
+            out.push(" left out\n")
+            continue
+        }
+        out.push(" ${entry_said(entry)}\n")
+        let fields: Vec<(str, str)> = []
+        let members = chord.json.Members.of(root)
+        for i in 0..members.keys.len() { if members.keys[i] != "type" { fields.push((members.keys[i].clone(), chord.json.whole(members.value(i)))) } }
+        let kind = if root.get("type") is .Some(k) { k.as_str() ?? "" } else { "" }
+        out.push(" ${chord.record.line(kind, fields)}")
+    }
+}
+
+fn quoted(s: str) -> str { chord.json.encoded(s) }
+
+fn quoted_or_null(s: Option<str>) -> str { if s is .Some(v) { chord.json.encoded(v) } else { "null" } }
+
+priv fn entry_said(e: chord.record.Entry) -> str {
+    match e {
+        .Session { id, agent, cwd, at, parent, name, task, child, team } => "session ${quoted(id)} ${quoted(agent)} ${quoted(cwd)} ${at.shown()} ${quoted_or_null(parent)} ${quoted_or_null(name)} ${quoted_or_null(task)} ${quoted_or_null(child)} ${quoted_or_null(team)}",
+        .Opened { at } => "opened ${at.shown()}",
+        .State => "state",
+        .Prompt { turn, text, images, at, into, .. } => "prompt ${quoted(turn)} ${quoted(text)} ${images.shown()} ${at.shown()} ${quoted_or_null(into)}",
+        .Update { turn, update, at, whose, is_unasked, is_remote } => {
+            let by = match whose { .Ours => "null", .Subagent { id } => quoted(id), .Unknown => "unknown" }
+            "update ${quoted(turn)} ${chord.json.whole(update)} ${if at is .Some(t) { t.shown() } else { "null" }} $by $is_unasked $is_remote"
+        },
+        .Result { turn, result } => "result ${quoted(turn)} ${match result {
+            .Answered { is_cancelled, reason } => "${if is_cancelled { "cancelled" } else { "completed" }} ${quoted(reason)}",
+            .Failed { message, code, .. } => "failed ${quoted(message)} ${quoted_or_null(code)}",
+        }}",
+        .Served { turn, call, subagent } => "served ${quoted(turn)} ${chord.json.whole(call)} ${quoted_or_null(subagent)}",
+        .Ran { turn, call } => "ran ${quoted(turn)} ${chord.json.whole(call)}",
+        .Closed { agent } => "closed ${quoted(agent)}",
+        .Cancel { turn, at } => "cancel ${quoted(turn)} ${at.shown()}",
+        .Stopping { subagent, is_stopping } => "stopping ${quoted(subagent)} $is_stopping",
+        .SelfStarted { turn, from } => "self_started ${quoted(turn)} ${if from is .Some(f) { chord.json.whole(f) } else { "null" }}",
+        .Forked { turn, from, at } => "forked ${quoted(turn)} ${quoted(from)} ${at.shown()}",
+        .Disconnected { at } => "disconnected ${at.shown()}",
+        .Renamed { title, at, is_pending } => "renamed ${quoted(title)} ${at.shown()} $is_pending",
+        .Usage { turn, .. } => "usage ${quoted(turn)}",
+        .Asked { turn, wait } => "asked ${quoted(turn)} ${chord.json.whole(wait)}",
+        .Answered { turn, id, answer } => "answered ${quoted(turn)} ${quoted(id)} ${chord.json.whole(answer)}",
+        .PlanAsked { turn, wait } => "plan_asked ${quoted(turn)} ${chord.json.whole(wait)}",
+        .PlanAnswered { turn, id, answer } => "plan_answered ${quoted(turn)} ${quoted(id)} ${chord.json.whole(answer)}",
+        .Other { kind } => "other ${quoted(kind)}",
+    }
+}
+
+priv fn record_prompt(mut out: str, prompt: str) {
+    out.push(" line ${quoted(chord.record.prompt_line(prompt))}\n asides ${quoted(chord.record.without_asides(prompt))}\n")
+    if chord.record.message_of(prompt) is .Some(m) {
+        let team = if m.team is .Some(t) { "${quoted(t.team)} ${quoted_or_null(t.member)} ${quoted(t.text)}" } else { "none" }
+        out.push(" message ${quoted(m.text)}\n from ${chord.record.sender(m).json()}\n team $team\n")
+    }
+    let (runs, rest) = chord.shell.split_context(prompt)
+    for r in runs { out.push(" ran ${quoted(r.command)} ${quoted(r.out)} ${quoted(r.err)} ${if r.code is .Some(c) { "$c" } else { "null" }} ${r.is_stopped} ${quoted_or_null(r.error)} ${r.is_cut}\n") }
+    out.push(" rest ${quoted(rest)}\n")
+}
+
+test "lines of a record" {
+    provide { std.sys.SystemFs } { check_answers("record", record(cases_of("record")?)?)? }
+}

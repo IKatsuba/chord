@@ -1,0 +1,63 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+   ┌─ sh ─[copy]─[run]─┐
+   │ $ go              │
+   │   go x            │
+   └───────────────────┘
+
+   ┌─[copy]─┐
+   │ plain  │
+   └────────┘
+
+ › text:many
+
+ ⏺ paragraph 1
+
+   paragraph 2
+
+   paragraph 3
+
+   paragraph 4
+
+   paragraph 5
+
+   paragraph 6
+
+   paragraph 7
+
+   paragraph 8
+
+   paragraph 9
+
+   paragraph 10
+
+   paragraph 11
+
+   paragraph 12
+ ── ↓ 36 lines below · end to jump to the bottom ──────────────────────────────────────────────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ↑ ↓ another block · c copy · r put in the prompt · esc done
+--- styles
+0:3-10 #47e7a5
+0:10-16 #47e7a5 - bold
+0:16-17 #47e7a5
+0:17-22 #47e7a5 - bold
+0:22-24 #47e7a5
+1:3-4 #47e7a5
+1:23-24 #47e7a5
+2:3-4 #47e7a5
+2:23-24 #47e7a5
+3:3-24 #47e7a5
+5:3-5 p244
+5:11-13 p244
+6:3-4 p244
+6:12-13 p244
+7:3-13 p244
+9:1-2 - - dim
+34:1-119 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244

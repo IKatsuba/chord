@@ -1,0 +1,24 @@
+namespace chord.session
+
+test "Dirac growth follows each counter independently through a reset and a missing field" {
+    let last: Vec<(Tokens, chord.json.Number)> = [(.Input, .Whole { n: 300 }), (.Output, .Whole { n: 50 }), (.CachedRead, .Whole { n: 10 })]
+    let next: Vec<(Tokens, chord.json.Number)> = [(.Output, .Whole { n: 60 }), (.Input, .Whole { n: 5 }), (.Thought, .Real { x: 2.5 })]
+    let growth = grown_by(last, next)
+    assert growth.len() == 3
+    assert growth[0].0 == .Output && growth[0].1.shown() == "10"
+    assert growth[1].0 == .Input && growth[1].1.shown() == "0"
+    assert growth[2].0 == .Thought && growth[2].1.shown() == "2.5"
+    assert grown_by(next, [(.Input, .Whole { n: 9 })])[0].1.shown() == "4"
+}
+
+test "filled context never replaces the agent's count and a reported zero cost is authoritative" {
+    let s = Spending {}
+    s.hear(chord.json.read(r#"{"used":42,"size":500,"_meta":{"chord/filled":["size"]}}"#)?.root())
+    s.hear(chord.json.read(r#"{"used":73,"size":800,"cost":{"amount":0.5},"_meta":{"chord/filled":["used","cost"]}}"#)?.root())
+    assert !s.has_own_cost
+    assert s.estimate is .Some(amount) && amount.shown() == "0.5"
+    assert s.context is .Some(pair) && pair.0.shown() == "42" && pair.1.shown() == "0"
+    s.hear(chord.json.read(r#"{"used":10,"size":200,"cost":{"amount":0}}"#)?.root())
+    assert s.has_own_cost
+    assert s.context is .Some(own) && own.0.shown() == "10" && own.1.shown() == "200"
+}

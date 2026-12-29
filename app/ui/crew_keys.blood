@@ -1,0 +1,206 @@
+/// The keys in the list of the window's agents: into it and out of it, from one agent to the next, and how one is closed. And what the status line
+/// says of the agents that are not in front. docs/design/CHD-694.md, section 3.
+namespace chord.ui
+
+/// Said by the key that closes, on main.
+priv const MAIN_STAYS: str = "main is the session · ctrl+d quits"
+
+/// What the status line keeps free beside the list's keys in full.
+priv const FACTS_CELLS: u64 = 40
+
+/// The agent that the key which closes was pressed on while it was busy, until when a second press closes it, and how many were closed by then.
+@derive(Copy)
+struct Closing { key: u64, until: u64, closes: u64 }
+
+/// Whether the list has the keys: it was given them, there is something in it, and no picker, notice or view of the background is open over the prompt.
+fn Window.has_list_keys(w: Window) -> bool { w.is_listing && w.background.is_none() && w.has_list() && !w.is_behind() && !(w.app.sessions[w.here()].phase is .Closing | .Closed) }
+
+/// Whether there is a list, or the row of what runs in the background, which is a stop of its own under it.
+fn Window.has_list(w: Window) -> bool { w.app.teller.roster.agents.len() > 1 || !w.running.is_empty() }
+
+/// Gives the list the keys, which closes the shortcuts, or gives them back to what stands above it.
+fn Window.focus_list(mut w: Window, is_on: bool) {
+    w.is_listing = is_on
+    w.is_on_running = false
+    w.closing = .None
+    w.reading = .None
+    if is_on && w.is_help { w.show_help(false) }
+}
+
+/// Down from the last row of a box goes into the list, where there is one. The box stays as it was left.
+fn Window.leave_box(mut w: Window) { if w.has_list() { w.focus_list(true) } }
+
+/// Up or down in the list: the next agent comes to the front at once. Under the last is the row of the background, which leaves in front who is there.
+fn Window.step_in_list(mut w: Window, is_down: bool, now: chord.session.Now) {
+    let width = w.cols.saturating_sub(4)
+    let members = team_rows(w.members(now), width, w.list_limit)
+    let is_below = w.lights_running()
+    if is_below && is_down { return }
+    if is_below && members.is_empty() { return w.focus_list(false) }
+    w.is_on_running = false
+    let listing = table(members, width)
+    match if is_below { listing.step_from_below(members, w.list_limit, width) } else { listing.step(members, is_down, w.list_limit, width, w.reading) } {
+        .Leave => w.focus_list(false),
+        .Read(at) => w.reading = .Some(at),
+        .Stay => if w.running.is_empty() { w.show(w.key, now) } else {
+            w.is_on_running = true
+            w.reading = .None
+        },
+        .Pick { key, reading } => {
+            w.reading = reading
+            w.show(key, now)
+        },
+    }
+}
+
+/// Closes the agent in front, one that is busy only by a second press. Main never closes.
+fn Window.close_picked(mut w: Window, now: chord.session.Now) {
+    if w.lights_running() { return }
+    if w.key == w.app.teller.roster.main_key() {
+        w.note = MAIN_STAYS
+        return
+    }
+    let is_second = w.is_armed(now)
+    // Main closed it, and is told nothing of its row.
+    if w.app.teller.roster.is_closed(w.key) {
+        w.app.close_beside(w.key, now)
+        return w.settle(now)
+    }
+    if w.team_busy_with().is_some() && !is_second {
+        w.closing = .Some(Closing { key: w.key, until: now.ms + ARMED_MS, closes: w.app.teller.roster.closes })
+        w.note = ""
+        return
+    }
+    w.closing = .None
+    w.app.close_by_person(w.key, now)
+    w.settle(now)
+}
+
+/// Whether a second press closes the agent in front. Once any is closed, whichever and by whom, the next press is a first one again.
+priv fn Window.is_armed(w: Window, now: chord.session.Now) -> bool {
+    let .Some(c) = w.closing else { return false }
+    c.key == w.key && c.until > now.ms && c.closes == w.app.teller.roster.closes
+}
+
+/// What closing the agent in front would cut short, the most pressing first; none where it does nothing.
+fn Window.busy_with(w: Window) -> Option<str> { busy(w.app.sessions[w.here()]) }
+
+/// The same of the agent in front with its members, as a lead closes with them: what the first of them that does anything does.
+priv fn Window.team_busy_with(w: Window) -> Option<str> {
+    if w.busy_with() is .Some(its) { return .Some(its) }
+    for key in w.app.members_of(w.key) { if busy(w.app.sessions[w.app.place(key)]) is .Some(its) { return .Some(its) } }
+    .None
+}
+
+priv fn busy(s: chord.session.Session) -> Option<str> {
+    if s.waits.any({ each => each.is_permission() }) { return .Some("waits for your permission") }
+    if s.waits.any({ each => each.of is .Input { .. } }) && !s.waits.any({ each => each.of is .Plan { .. } }) { return .Some("asks for input") }
+    let count: u64 = 0
+    for each in s.queue { if each.prompt.from.is_none() && !(each.stand is .Taken | .Into | .Held { .. }) { count += 1 } }
+    if count > 0 { return .Some("has $count ${if count == 1 { "prompt" } else { "prompts" }} queued") }
+    let tasks = s.transcript.tasks_at_work()
+    if tasks > 0 { return .Some("has $tasks task ${if tasks == 1 { "agent" } else { "agents" }} running") }
+    if s.transcript.turn is .Idle && s.shell.is_none() { .None } else { .Some("is working") }
+}
+
+/// The line that waits for the second press, as long as the agent is busy; "" for none.
+fn Window.closing_line(w: Window, now: chord.session.Now) -> str {
+    if !w.is_armed(now) || w.keys.close.is_empty() { return "" }
+    let .Some(busy) = w.team_busy_with() else { return "" }
+    let .Some(at) = w.app.teller.roster.at(w.key) else { return "" }
+    let members = w.app.members_of(w.key).len()
+    if members > 0 { return "${w.app.teller.roster.agents[at].name} and its ${if members == 1 { "member" } else { "$members members" }} are working · ${w.keys.close} again to stop them and close" }
+    "${w.app.teller.roster.agents[at].name} $busy · ${w.keys.close} again to stop it and close"
+}
+
+/// What the keys do in the list, shorter where the line has less room.
+pub fn list_hint(close: str, width: u64) -> str {
+    let whole = "↑ ↓ to pick · enter to write to it${if close.is_empty() { "" } else { " · $close to close" }} · esc to go back"
+    if cells.across(whole) + FACTS_CELLS <= width { return whole }
+    "↑ ↓ pick · enter write${if close.is_empty() { "" } else { " · $close close" }} · esc back"
+}
+
+/// The same on the row of the background.
+pub fn running_hint(width: u64) -> str {
+    let whole = "↑ ↓ to move · enter to open · esc to go back"
+    if cells.across(whole) + FACTS_CELLS <= width { whole } else { "↑ ↓ move · enter open · esc back" }
+}
+
+/// What the status line says of an agent that wants the person: the one in front, or others.
+pub struct Wanted {
+    pub text: str
+    /// Where that does not fit.
+    short: str
+    /// The key that goes there, "" for none.
+    key: str
+    /// The key answers it, and does not only go to it.
+    is_answered: bool = false
+    style: tui.Style
+}
+
+/// The words of one that asks between turns in front.
+fn asked_between(asks: str, key: str, look: Look) -> Wanted { Wanted { text: "● $asks asked between turns", short: "● $asks", key: key.clone(), is_answered: true, style: look.warning } }
+
+/// Of the agents that are not in front, those that ask, or else those that have failed and were not looked at since. A reply is in the list alone.
+/// One whose task asks is named by that, as `task_of` its key says; where that does not fit, by whose task it is.
+pub fn others_wanted(r: chord.roster.Roster, key: str, look: Look, task_of: |u64| -> str) -> Option<Wanted> {
+    if r.agents.len() < 2 { return .None }
+    let asking: Vec<(str, str)> = []
+    let failed: Vec<(str, chord.telling.Failure)> = []
+    for i in 0..r.agents.len() {
+        let each = r.agents[i]
+        if each.key == r.front { continue }
+        let name = if i == 0 { "main" } else { chord.roster.told_name(r.agents, i) }
+        if each.standing.asking is .Some((ask, _)) {
+            let does = if ask is .Input { .. } { "asks for input" } else { "needs your permission" }
+            // As in the Dart app, which finds an agent's tasks by its name alone.
+            let task = if i == 0 || name == each.name { task_of(each.key) } else { "" }
+            asking.push(if task.is_empty() { ("● $name $does", "● $name $does") } else { ("● $task $does", "● $name's task $does") })
+        }
+        if each.standing.unseen is .Some(unseen) { if unseen.of is .Failed { failure } { failed.push((name.clone(), if each.standing.is_gone { .Gone } else { failure })) } }
+    }
+    let (text, style): (str, tui.Style) = if asking.len() == 1 { (asking[0].0.clone(), look.warning) } else if !asking.is_empty() { ("● ${asking.len()} agents wait", look.warning) } else if failed.is_empty() { return .None } else if failed.len() == 1 {
+        let (name, how) = failed[0]
+        (match how { .Gone => "✗ $name exited", .Start => "✗ $name failed to start", .Turn => "✗ $name's turn failed" }, look.error)
+    } else {
+        let parts: Vec<str> = []
+        for kind in [chord.telling.Failure.Gone, .Start, .Turn] {
+            let count: u64 = 0
+            for each in failed { if each.1 == kind { count += 1 } }
+            if count > 0 { parts.push(match kind { .Gone => "$count exited", .Start => "$count failed to start", .Turn => "$count ${if count == 1 { "turn" } else { "turns" }} failed" }) }
+        }
+        ("✗ ${std.text.join(parts, " · ")}", look.error)
+    }
+    .Some(Wanted { short: if asking.len() == 1 { asking[0].1.clone() } else { text.clone() }, text, key: key.clone(), style })
+}
+
+/// The top of the prompt's box with the name of the agent it goes to, a member's with its run, as wide as the window; cut there where the name is longer.
+fn named_top(name: str, width: u64, edge: tui.Style, run: str = "", look: Look = Look {}) -> cellkit.Rows {
+    let own = chord.json.plain(name)
+    let after = if run.is_empty() { "" } else { " · ${chord.json.plain(run)}" }
+    let line = cellkit.Styled.of("╭─", edge)
+    let lit = bold(edge)
+    lit.dim = false
+    line.push(" $own", lit)
+    line.push(after, look.dim)
+    line.push(" ${"─".repeat(std.num.max(width.saturating_sub(cellkit.width.cells(own) + cellkit.width.cells(after) + 5), 1))}╮", edge)
+    let r = cellkit.Rows {}
+    if width >= 2 { r.label(line, width, .{}, .{}, .{ wrap: .None }) }
+    r
+}
+
+/// The run that the agent in front is a member of, "" for any other.
+fn Window.run_name(w: Window) -> str { if w.app.teller.roster.at(w.key) is .Some(at) { chord.roster.run_of(w.app.teller.roster.agents, at) ?? "" } else { "" } }
+
+/// How the edges of the prompt's box are drawn, and the name on it where another than main is in front: in the colour of bash mode, else in the
+/// agent's. A search of the prompts has main's.
+fn Window.edge(w: Window, look: Look) -> (tui.Style, Option<str>) {
+    let named: Option<(str, Option<u64>)> = if w.search.is_some() { .None } else if w.app.teller.roster.at(w.key) is .Some(at) { if w.app.teller.roster.agents[at].child is .Some(child) { .Some((w.app.teller.roster.agents[at].name.clone(), .Some(child.colour))) } else { .None } } else { .None }
+    let own = if w.shows_bash() { look.bash } else { look.border }
+    let .Some((name, colour)) = named else { return (own, .None) }
+    let plain = tui.Color {}
+    if w.shows_bash() && look.bash.foreground != plain { return (look.bash, .Some(name)) }
+    let agent = look.agent(colour)
+    if agent.foreground != plain { return (agent, .Some(name)) }
+    (own, .Some(name))
+}

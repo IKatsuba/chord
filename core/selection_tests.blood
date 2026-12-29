@@ -1,0 +1,133 @@
+namespace chord.selection
+
+const LEAD: str = "{\"role\":\"lead\",\"name\":\"lead\",\"saved\":{\"agent\":\"codex\",\"effort\":\"low\"},\"planned\":{\"agent\":\"claude\",\"model\":\"opus\",\"mode\":\"plan\"},\"state\":\"refused\",\"actual\":ACTUAL,\"note\":\"No.\"}"
+const MEMBER: str = "{\"role\":\"member\",\"name\":\"tester\",\"saved\":{\"agent\":\"codex\"},\"planned\":{\"agent\":\"codex\"},\"state\":\"planned\",\"actual\":null,\"note\":null}"
+
+priv fn answer(actual: str, read: str, place: str = "project") -> str {
+    "{\"id\":\"r1\",\"receipt\":{\"schemaVersion\":1,\"runId\":\"r1\",\"saved\":{\"name\":\"docs\",\"place\":\"$place\"},\"reason\":\"Why.\",\"policy\":{\"intent\":\"fixed\"},\"roles\":[${LEAD.replace("ACTUAL", actual)},$MEMBER],\"decisionRead\":$read,\"warnings\":[\"W\"]}}"
+}
+
+priv fn read(text: str, asked: str = "r1") -> Option<Receipt> {
+    let doc = chord.json.read(text) catch { std.json.Bad { .. } => return .None }
+    recorded(asked, doc.root())
+}
+
+test "a receipt is read with each of its parts in its place" {
+    let its = read(answer("{\"agent\":\"claude\",\"model\":\"sonnet\",\"effort\":null,\"mode\":\"plan\"}", "{\"readAt\":\"2026-10-28T13:00:00Z\",\"observationRefs\":[\"a\",\"b\"]}"))
+    let lead = Role { is_lead: true, name: "lead", saved: Config { agent: "codex", effort: .Some("low") }, planned: Config { agent: "claude", model: .Some("opus"), mode: .Some("plan") }, state: .Refused, actual: .Some(Actual { agent: .Some("claude"), model: .Some("sonnet"), mode: .Some("plan") }), note: .Some("No.") }
+    let member = Role { is_lead: false, name: "tester", saved: Config { agent: "codex" }, planned: Config { agent: "codex" } }
+    assert its == .Some(Receipt { run: "r1", name: "docs", is_project: true, reason: "Why.", policy: "{\"intent\":\"fixed\"}", roles: [lead, member], decision: .Some(Decision { read_at: "2026-10-28T13:00:00Z", observations: ["a", "b"] }), warnings: ["W"] })
+}
+
+test "one of before has no agent in what its session came up on, and one of the person's team says so" {
+    let .Some(its) = read(answer("{\"model\":null,\"effort\":\"high\",\"mode\":null}", "null", "user")) else { assert false; return }
+    assert !its.is_project && its.decision.is_none() && its.roles[0].actual == .Some(Actual { effort: .Some("high") })
+}
+
+test "a receipt is only that of the run which the call was let in as" {
+    let its = answer("null", "null")
+    assert read(its).is_some() && read(its, "r2").is_none() && read(its.replace("\"id\":\"r1\"", "\"id\":\"r2\"")).is_none() && read(its.replace("\"runId\":\"r1\"", "\"runId\":\"r2\"")).is_none()
+}
+
+/// What the list has of a record with these lines, of which it is given those it wants; and how many it did not want.
+priv fn listed(lines: Vec<str>) -> (Option<chord.record.Earlier>, u64) {
+    let its = chord.record.Summary {}
+    let left: u64 = 0
+    for line in lines { if its.wants(std.bytes.of_str(line)) { its.line(line) } else { left += 1 } }
+    (chord.record.Summary.done(move its, "/w/r.jsonl"), left)
+}
+
+test "a run names a record that has no prompt alone: behind the first prompt its receipt is not looked at, whole or broken, and changes nothing" {
+    let head = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}"
+    let prompt = "{\"type\":\"prompt\",\"turnId\":\"t\",\"at\":5,\"prompt\":\"Mine\",\"images\":0}"
+    let title = "{\"type\":\"renamed\",\"title\":\"New\",\"at\":9}"
+    let sound = "{\"type\":\"served\",\"turnId\":\"t\",\"at\":7,\"title\":\"No\",\"call\":{\"tool\":\"run_team\",\"input\":{},\"asked\":\"r1\",\"answer\":${answer("null", "null")}}}"
+    let bad = sound.replace("Why.", " ")
+    let cut = sound[..sound.len() - 9].clone()
+    // No prompt: only a whole receipt lets it count.
+    let (none, _) = listed([head.clone(), bad.clone(), cut.clone()])
+    assert none.is_none()
+    let (named, left) = listed([head.clone(), sound.clone(), bad.clone(), cut.clone()])
+    let .Some(named) = named else { assert false; return }
+    assert named.prompt == "Team attempt: docs" && named.used == 1.0 && named.title.is_none() && left == 0
+    // A prompt: the same as with no run at all, wherever that stands.
+    let (alone, _) = listed([head.clone(), prompt.clone(), title.clone()])
+    let .Some(alone) = alone else { assert false; return }
+    assert alone.prompt == "Mine" && alone.used == 5.0 && alone.title == .Some("New")
+    for run in [sound, bad, cut] {
+        let (after, left) = listed([head.clone(), prompt.clone(), run.clone(), title.clone()])
+        assert after == .Some(alone.clone()) && left == 1
+        let (before, left) = listed([head.clone(), run.clone(), prompt.clone(), title.clone()])
+        assert before == .Some(alone.clone()) && left == 0
+    }
+}
+
+test "the list has the team of the last receipt that is one, whatever call of run_team comes after it" {
+    let its = chord.record.Summary {}
+    its.line("{\"type\":\"session\",\"version\":1,\"sessionId\":\"s\",\"agent\":\"a\",\"cwd\":\"/w\",\"at\":1}")
+    let sound = answer("null", "null")
+    for (asked, said) in [("r1", sound.replace("docs", "first")), ("r1", sound.clone()), ("r1", sound.replace("docs", "odd").replace("Why.", " ")), ("r1", sound.replace("docs", "odd").replace("\"warnings\":[\"W\"]", "\"warnings\":[\"\"]")), ("r3", "{\"id\":\"r3\",\"name\":\"odd\",\"agent\":\"codex\",\"team\":\"odd\"}")] {
+        its.line("{\"type\":\"served\",\"turnId\":\"t\",\"call\":{\"tool\":\"run_team\",\"input\":{},\"asked\":\"$asked\",\"answer\":$said}}")
+    }
+    assert chord.record.Summary.done(move its, "/w/r.jsonl").map({ move e => e.prompt.clone() }) == .Some("Team attempt: docs")
+}
+
+priv fn team() -> chord.teams.Team {
+    let member = chord.teams.Member { name: "tester", role: "r", agent: "codex", model: .Some("m"), mode: .Some("ask"), instructions: "Work." }
+    chord.teams.Team { description: "d", lead: chord.teams.Lead { agent: "claude", mode: .Some("plan"), instructions: .Some("Lead.") }, members: [member.clone(), chord.teams.Member { name: "writer", ..member.clone() }], body: "b" }
+}
+
+priv fn frozen(selection: str, saved: chord.teams.Team) -> Result<Frozen, NotSelected> {
+    let doc = chord.json.read(selection) catch { std.json.Bad { .. } => return .Err(NotSelected { why: "no JSON" }) }
+    try freeze(saved, doc.root(), chord.settings.TeamSelection {}, ["claude", "codex", "fake"], Map.new())
+}
+
+test "each role whose mode is another than the saved one is told of once for the run, members too, and one on another runtime always" {
+    let .Ok(kept) = frozen("{\"reason\":\"r\",\"lead\":{\"model\":\"n\",\"mode\":\"plan\"},\"members\":{\"tester\":{\"effort\":\"low\"}}}", team()) else { assert false; return }
+    assert kept.mode_changes().is_empty() && decide_modes(kept.mode_changes()) == .GoOn
+    let .Ok(run) = frozen("{\"reason\":\"r\",\"lead\":{\"mode\":\"bypassPermissions\"},\"members\":{\"writer\":{\"agent\":\"fake\",\"model\":\"m\",\"mode\":\"ask\"}}}", team()) else { assert false; return }
+    let changes = run.mode_changes()
+    assert changes == [ModeChange { role: "lead", agent: "claude", from: .Some("plan"), to: .Some("bypassPermissions") }, ModeChange { role: "writer", agent: "fake", from: .Some("ask"), to: .Some("ask") }]
+    // As in the Dart app: CHD-837.
+    assert decide_modes(changes) == .GoOn
+}
+
+test "the selection is laid over a copy: what the team tells its agents stays, and so does the saved team" {
+    let saved = team()
+    let .Ok(run) = frozen("{\"reason\":\"r\",\"members\":{\"tester\":{\"model\":\"n\"}}}", saved) else { assert false; return }
+    assert run.saved == saved && saved == team() && run.team.lead == saved.lead && run.team.body == "b"
+    assert run.team.members == [chord.teams.Member { model: .Some("n"), ..saved.members[0].clone() }, saved.members[1].clone()]
+}
+
+test "a runtime that the settings refuse is told with every role that would run on it, and each runtime is asked for once, the lead's first" {
+    let roles = ["{\"reason\":\"r\"}", "{\"reason\":\"r\",\"lead\":{\"agent\":\"codex\",\"model\":\"m\",\"mode\":\"ask\"},\"members\":{\"writer\":{\"agent\":\"fake\",\"model\":\"m\",\"mode\":\"ask\"}}}"]
+    let .Ok(one) = frozen(roles[0], team()) else { assert false; return }
+    assert one.runtimes() == ["claude", "codex"]
+    assert one.unavailable("claude") == "lead.agent: The selected runtime configuration is unavailable. No run started."
+    assert one.unavailable("codex") == "tester, writer.agent: The selected runtime configuration is unavailable. No run started."
+    let .Ok(other) = frozen(roles[1], team()) else { assert false; return }
+    assert other.runtimes() == ["codex", "fake"]
+    assert other.unavailable("codex") == "lead, tester.agent: The selected runtime configuration is unavailable. No run started."
+    assert other.unavailable("fake") == "writer.agent: The selected runtime configuration is unavailable. No run started."
+    assert unavailable_member("tester") == "tester.agent: The selected runtime configuration is unavailable."
+}
+
+test "that an agent may still be there is said once in a receipt, and changes nothing else of it" {
+    let .Ok(run) = frozen("{\"reason\":\"r\"}", team()) else { assert false; return }
+    let receipt = run.receipt("r1", "docs", true)
+    let before = receipt.clone()
+    receipt.warn()
+    receipt.warn()
+    assert receipt == Receipt { warnings: ["An attempted agent cleanup could not be verified; process exit is uncertain."], ..before }
+}
+
+test "what no receipt can hold of what a session told is as good as not told, and that refuses only what was asked for" {
+    let .Ok(run) = frozen("{\"reason\":\"r\"}", team()) else { assert false; return }
+    let receipt = run.receipt("r1", "docs", true)
+    let long = std.text.join(["x" for _ in 0..129], "")
+    // The lead has no model asked for.
+    assert receipt.confirm(true, "lead", Actual { agent: .Some("claude"), model: .Some(long.clone()), effort: .Some(""), mode: .Some("plan") }, false).is_none()
+    assert receipt.roles[0].state == .Confirmed && receipt.roles[0].actual == .Some(Actual { agent: .Some("claude"), mode: .Some("plan") })
+    assert receipt.confirm(false, "tester", Actual { agent: .Some("codex"), model: .Some(long), mode: .Some("ask") }, false) == .Some("tester.model: the runtime did not confirm the requested model m.")
+    assert receipt.roles[1].state == .Refused && receipt.roles[2].state == .Planned
+}

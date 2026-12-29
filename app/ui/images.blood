@@ -1,0 +1,285 @@
+/// The images of the draft in the window: what Ctrl+V, an empty paste and a path bring in, and which of them go with the draft wherever
+/// it goes. What an image is and how it stands in a text is `chord.images`. docs/design/CHD-690.md, part D.
+namespace chord.ui
+
+struct Images {
+    /// All that the draft, one set aside or a prompt sent before still names.
+    all: Vec<Stored> = []
+    /// Those of the draft, by `key`: of these alone a placeholder is more than text.
+    held: Vec<u64> = []
+    keys: u64 = 0
+    /// The highest number given out, also to what was no image then.
+    last: u64 = 0
+    /// The highest that the draft's own agent has had: what is pasted for one that is behind by then goes on from its own, as in the Dart app.
+    counted: u64 = 0
+    /// The draft as it was looked at last.
+    seen: str = ""
+    pastes: Vec<Pasting> = []
+    reads: Vec<Reading> = []
+}
+
+/// An image and what it is known by here. Its number does not tell it from all others: files that were put in take theirs only when
+/// they are read, and one that was pasted meanwhile and is gone from the draft may have had it. A prompt sent with that one keeps it.
+struct Stored { key: u64, image: chord.images.Image }
+
+/// The clipboard being read. `is_late`: its agent was closed since. An empty paste is quiet: it says nothing of a clipboard without an image.
+@derive(Copy)
+struct Pasting { proc: u64, session: u64, is_quiet: bool, is_late: bool = false }
+
+/// The files being read that a draft names: those before `end`, where the caret is to be, and those behind it, which are looked for apart.
+struct Reading {
+    id: u64
+    session: u64
+    draft: str
+    end: u64
+    before: Vec<chord.images.Named>
+    behind: Vec<chord.images.Named>
+    /// The number of the first one that is an image.
+    next: u64
+    /// The draft is to be sent then, by Enter.
+    is_sent: bool
+    /// Its agent was closed since, and this came back from the queue ahead of the draft.
+    late: Option<str> = .None
+}
+
+/// Whether nothing else has the draft's keys.
+fn Window.has_draft_keys(w: Window) -> bool {
+    if w.search.is_some() || w.is_behind() || (w.app.sessions[w.here()].phase is .Closing | .Closed) { return false }
+    if w.asked() is .Some(i) { !w.gives_keys(i) } else { true }
+}
+
+/// Whether the editor, or an image, can go into it: beside a plan too, whose box leaves the prompt in sight.
+fn Window.can_fill_draft(w: Window) -> bool {
+    w.has_draft_keys() || w.has_draft_beside() && w.search.is_none() && !w.is_behind() && !(w.app.sessions[w.here()].phase is .Closing | .Closed)
+}
+
+/// Whether the agent takes images; none until it is there.
+priv fn Window.takes_images(w: Window) -> Option<bool> { if w.app.sessions[w.here()].phase is .Ready { .Some(w.app.sessions[w.here()].takes_images) } else { .None } }
+
+/// Says why no image can go into the draft now; false where one can.
+priv fn Window.refuses_image(mut w: Window) -> bool {
+    let agent = w.app.sessions[w.here()].spec.agent.clone()
+    match w.takes_images() {
+        .Some(true) => return false,
+        .Some(false) => w.say_paste("$agent does not take images"),
+        // Of one that has gone or never came nothing is said, as in the Dart app.
+        .None => if w.is_starting() {
+            w.say_paste("$agent has not started yet")
+            w.paste_waits = true
+        },
+    }
+    true
+}
+
+fn Window.is_starting(w: Window) -> bool { w.app.sessions[w.here()].phase is .New | .Opening }
+
+fn Window.say_paste(mut w: Window, why: str) {
+    w.paste_failed = why.clone()
+    w.paste_waits = false
+}
+
+/// Ctrl+V, or an empty paste, which is quiet.
+fn Window.paste_image(mut w: Window, is_quiet: bool) {
+    if w.is_bash || !w.can_fill_draft() || !is_quiet && w.refuses_image() { return }
+    w.images.pastes.push(Pasting { proc: w.app.paste(), session: w.number(), is_quiet })
+}
+
+/// Takes what was read, if the session is still the one it was read for.
+fn Window.hear_images(mut w: Window, told: chord.host.FromIo, now: chord.session.Now) {
+    match told {
+        .Pasted { proc, clip } => {
+            let at: Option<u64> = .None
+            for i in 0..w.images.pastes.len() { if w.images.pastes[i].proc == proc { at = .Some(i) } }
+            let .Some(i) = at else { return }
+            let .Some(asked) = w.images.pastes.try_remove(i) else { return }
+            if asked.session == w.number() { w.take_clip(clip, asked.is_quiet, asked.is_late) } else if clip is .Image { kind, data } { if w.app.agent_of(asked.session) is .Some(key) { w.image_behind(key, kind, data) } }
+        },
+        .Images { id, found } => {
+            let at: Option<u64> = .None
+            for i in 0..w.images.reads.len() { if w.images.reads[i].id == id { at = .Some(i) } }
+            let .Some(i) = at else { return }
+            let .Some(asked) = w.images.reads.try_remove(i) else { return }
+            // A prompt is sent to the agent it was typed for while that is in front, or not at all: its draft is still there.
+            if asked.session == w.number() { w.take_files(asked, found, now) } else if asked.late.is_some() { if w.app.agent_of(asked.session) is .Some(key) { w.files_behind(key, asked, found) } }
+        },
+        _ => {},
+    }
+    w.look_at_draft()
+}
+
+priv fn Window.take_clip(mut w: Window, clip: chord.host.Clip, is_quiet: bool, is_late: bool) {
+    match clip {
+        .Nothing { why } => if !is_quiet { w.say_paste(why) },
+        .Image { kind, data } => {
+            // The agent may have started or gone meanwhile, and the draft be a command by now.
+            if !is_late && w.refuses_image() || w.is_bash { return }
+            let id = w.images.last + 1
+            w.hold([chord.images.Image { id, kind: kind.clone(), data: data.clone() }])
+            let (text, caret) = chord.images.put_in(w.draft.text(), w.draft.caret(), id)
+            w.set_draft(text)
+            w.draft.place(caret)
+        },
+    }
+}
+
+/// Puts the images that were found where their paths stood. A draft that has changed since keeps its paths; one that is to be sent
+/// goes as it was, and what is there now stays.
+priv fn Window.take_files(mut w: Window, r: Reading, found: [Option<(str, str)>], now: chord.session.Now) {
+    let (text, caret, images) = r.with(found)
+    let is_same = w.draft.text() == r.now()
+    if r.is_sent {
+        w.hold(images)
+        return w.send(text, .None, if is_same { "" } else { w.draft.text() }, now)
+    }
+    if images.is_empty() || !is_same || w.is_bash { return }
+    w.hold(images)
+    w.set_draft(text)
+    w.draft.place(caret)
+}
+
+/// The draft as it is to stand by now, if nobody changed it.
+fn Reading.now(r: Reading) -> str { "${r.late ?? ""}${r.draft}" }
+
+/// That draft with the images that were found in it, where the caret is then, and those.
+fn Reading.with(r: Reading, found: [Option<(str, str)>]) -> (str, u64, Vec<chord.images.Image>) {
+    let n = r.before.len()
+    let (first, images) = chord.images.taken(r.draft[..r.end], r.before, r.next, found[..n])
+    let (second, others) = chord.images.taken(r.draft[r.end..], r.behind, r.next + images.len(), found[n..])
+    for each in others { images.push(each.clone()) }
+    let ahead = r.late ?? ""
+    ("$ahead$first$second", ahead.len() + first.len(), move images)
+}
+
+/// Gives the draft these images; what the status line said of a paste is over.
+fn Window.hold(mut w: Window, images: [chord.images.Image]) {
+    if images.is_empty() { return }
+    w.touched()
+    for each in images {
+        let key = w.keep_image(each)
+        w.images.held = w.held_with(w.images.held, key)
+        w.images.counted = std.num.max(w.images.counted, each.id)
+        w.images.last = std.num.max(w.images.last, each.id)
+    }
+}
+
+/// Stores an image, once: its key.
+fn Window.keep_image(mut w: Window, image: chord.images.Image) -> u64 {
+    for i in w.images.all { if i.image.id == image.id && i.image.kind == image.kind && i.image.data == image.data { return i.key } }
+    w.images.keys += 1
+    w.images.all.push(Stored { key: w.images.keys, image: image.clone() })
+    w.images.keys
+}
+
+/// The images of a draft with one more. It has one of a number: the last that came.
+fn Window.held_with(w: Window, held: [u64], key: u64) -> Vec<u64> {
+    let id = w.id_of(key)
+    let left = [k for k in held if k != key && w.id_of(k) != id]
+    left.push(key)
+    left
+}
+
+priv fn Window.id_of(w: Window, key: u64) -> u64 {
+    for each in w.images.all { if each.key == key { return each.image.id } }
+    0
+}
+
+/// The numbers of the draft's images.
+fn Window.held_ids(w: Window) -> Vec<u64> { [w.id_of(k) for k in w.images.held] }
+
+/// The same for those that a prompt or a draft of before had.
+fn Window.hold_again(mut w: Window, keys: [u64]) {
+    if keys.is_empty() { return }
+    w.touched()
+    for key in keys { w.images.held = w.held_with(w.images.held, key) }
+}
+
+/// The images of prompts that come back from the queue, which had them with them.
+fn own_images(prompts: [chord.session.Queued]) -> Vec<chord.images.Image> {
+    let out: Vec<chord.images.Image> = []
+    for each in prompts { for i in each.prompt.parts.images { out.push(chord.images.Image { id: i.id, kind: i.kind.clone(), data: i.data.clone() }) } }
+    out
+}
+
+/// The draft's images that a text names, each once, in its order.
+fn Window.named_images(w: Window, text: str) -> Vec<u64> {
+    let ids = w.held_ids()
+    let out: Vec<u64> = []
+    for id in chord.images.sent_with(text, ids) { for key in w.images.held { if w.id_of(key) == id { out.push(key) } } }
+    out
+}
+
+/// What a prompt sends of them.
+fn Window.sent_images(w: Window, keys: [u64]) -> Vec<chord.session.Image> {
+    let out: Vec<chord.session.Image> = []
+    for key in keys { for each in w.images.all { if each.key == key { out.push(chord.session.Image { kind: each.image.kind.clone(), data: each.image.data.clone(), id: each.image.id }) } } }
+    out
+}
+
+/// A prompt has gone: the draft has those left that `left` names, and what nothing names any more is forgotten.
+fn Window.let_images_go(mut w: Window, left: str) {
+    w.images.held = w.named_images(left)
+    let named = w.images.held.clone()
+    for each in w.walk.kept { for key in each.images { named.push(key) } }
+    for s in w.behind {
+        for key in s.held { named.push(key) }
+        for each in s.walk.kept { for key in each.images { named.push(key) } }
+    }
+    w.history.images.for_each { _, keys => for key in keys { named.push(key) } }
+    w.images.all.retain { each => named.contains(each.key) }
+}
+
+/// Looks at the draft after a change of any kind: half a placeholder goes whole, and the paths that were put in are read.
+fn Window.look_at_draft(mut w: Window) {
+    let text = w.draft.text()
+    if text == w.images.seen { return }
+    let was = std.mem.replace(mut w.images.seen, text.clone())
+    if chord.images.cut(was, text, w.held_ids()) is .Some((left, caret)) {
+        w.set_draft(left)
+        w.draft.place(caret)
+        w.stand()
+        w.images.seen = move left
+        return
+    }
+    if w.is_bash || w.takes_images() != .Some(true) { return }
+    let .Some((put, end)) = chord.images.pasted(was, text) else { return }
+    if !w.named_files(put).is_empty() { w.read_files(text, end, false) }
+}
+
+priv fn Window.named_files(w: Window, text: str) -> Vec<chord.images.Named> { chord.images.named_in(text, w.bases.homes.get_cloned(0)) }
+
+/// Enter on a draft that names images: they are read before it goes. False where it names none.
+fn Window.sends_files(mut w: Window, text: str) -> bool {
+    if w.takes_images() != .Some(true) || w.named_files(text).is_empty() { return false }
+    // A command with a path of its own is not heard while another waits, as in the Dart app.
+    if !w.is_sending() { w.read_files(text, text.len(), true) }
+    true
+}
+
+/// Whether a prompt waits for its files.
+fn Window.is_sending(w: Window) -> bool { w.images.reads.any({ r => r.is_sent }) }
+
+priv fn Window.read_files(mut w: Window, draft: str, end: u64, is_sent: bool) {
+    let r = Reading { id: 0, session: w.number(), draft: draft.clone(), end, before: w.named_files(draft[..end]), behind: w.named_files(draft[end..]), next: w.images.last + 1, is_sent }
+    let paths: Vec<str> = [n.path.clone() for n in r.before]
+    for n in r.behind { paths.push(n.path.clone()) }
+    // Their numbers are taken now, so that a paste meanwhile gets the one after them; for files that were put in they are not, as in the Dart app.
+    if is_sent { w.images.last += paths.len() }
+    r.id = w.app.read(move paths)
+    w.images.reads.push(move r)
+}
+
+/// Ctrl+W behind a placeholder and its blank takes both, where the draft's own way takes the blank alone.
+fn Window.cuts_behind(mut w: Window) -> bool {
+    if !w.has_draft_keys() { return false }
+    let text = w.draft.text()
+    let at = w.draft.caret()
+    let gone = chord.images.behind(text[..at], w.held_ids())
+    if gone == 0 { return false }
+    let left = "${text[..at - gone]}${text[at..]}"
+    w.set_draft(left)
+    w.draft.place(at - gone)
+    w.stand()
+    // It is whole already: between two placeholders it could be read as a cut into the one behind.
+    w.images.seen = move left
+    true
+}

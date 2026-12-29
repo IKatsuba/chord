@@ -1,0 +1,141 @@
+namespace chord.session
+
+// Insert each remaining choice in turn. Neither the name nor the position says what Esc does.
+priv fn orders(left: Vec<(str, str)>, shown: str, expected: str) needs { std.test.Asserts } {
+    if !left.is_empty() {
+        for i in 0..left.len() {
+            let (id, kind) = left[i]
+            let rest = left.clone()
+            let _ = rest.remove(i) catch { NotFound { .. } => return }
+            let comma = if shown.is_empty() { "" } else { "," }
+            orders(rest, "$shown$comma{\"optionId\":\"$id\",\"name\":\"Allow\",\"kind\":\"$kind\"}", expected)
+        }
+        return
+    }
+    let t = ready()
+    let ask = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[$shown]}}"
+    assert t.say(ask) == "ASKED 1"
+    assert t.escape(1) == "reply 9 $expected"
+    assert t.say(ask) == "ASKED 2"
+    assert t.pick(2, "mixed") == "reply 9 cancelled"
+    assert t.pick(2, "yes") == ""
+    assert t.s.waits.is_empty()
+}
+
+test "Esc skips ambiguous ids in every order of once, always and unknown choices" {
+    orders([("mixed", "reject_once"), ("mixed", "allow_once"), ("yes", "allow_always"), ("never", "reject_always"), ("no", "reject_once")], "", "no")
+    orders([("mixed", "reject_once"), ("mixed", "unknown"), ("yes", "allow_once"), ("never", "reject_always")], "", "never")
+    orders([("mixed", "reject_always"), ("mixed", "allow_always"), ("yes", "allow_once"), ("later", "unknown")], "", "cancelled")
+}
+
+test "a stale choice cannot answer a reused request after opening times out" {
+    let t = staged()
+    let _ = t.want(.Open)
+    assert t.gives(0, r#"{"protocolVersion":93}"#) == "session/new 1"
+    assert t.asks("7") == ""
+    assert t.shut() == ""
+    assert t.wait(499) == ""
+    assert t.gives(1, r#"{"sessionId":"late"}"#) == ""
+    assert t.wait(1) == "stop"
+    let _ = t.exits(1, "")
+    assert t.s.protocol == "93"
+    assert t.want(.Open) == "start fake; initialize 0"
+    assert t.s.protocol.is_empty()
+    let _ = t.gives(0, "{}")
+    assert t.gives(1, r#"{"sessionId":"s"}"#) == "READY"
+    assert t.asks("7") == "ASKED 2"
+    assert t.pick(1, "yes") == ""
+    assert t.escape(2) == "reply 7 no"
+}
+
+test "a stranger and a request during cancellation stay hidden even when answered explicitly" {
+    let t = ready()
+    let _ = t.send("work")
+    assert t.asks_in("other", "4", "") == "ASKED 1"
+    assert t.want(.Interrupt) == "session/cancel"
+    assert t.asks("5") == ""
+    let before = t.drawn()
+    assert t.pick(2, "yes") == "reply 5 yes"
+    assert t.escape(1) == "reply 4 no"
+    assert t.drawn() == before && t.s.waits.is_empty()
+    assert t.wait(60000) == "" && t.s.due(t.now()).is_none()
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+}
+
+test "a permission has at most one reply across shutdown, withdrawal and duplicate answers" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let t = ready()
+    let _ = t.send("work")
+    let _ = t.send("queued")
+    assert t.asks("7") == "ASKED 1"
+    let events: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7]
+    let replies: u64 = 0
+    let closed = false
+    while !events.is_empty() {
+        let event = events.remove(rng.below(events.len()))?
+        let out = match event {
+            0 | 1 => t.pick(1, "yes"),
+            2 => t.say(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":7}}"#),
+            3 => t.want(.Interrupt),
+            4 => t.stops(2, "end_turn"),
+            5 => t.wait(1001),
+            6 => t.shut(),
+            _ => t.exits(9, "gone"),
+        }
+        if closed { assert !out.contains("reply ") && !out.contains("session/") }
+        if out.contains("reply 7 ") {
+            replies += 1
+            assert replies == 1
+            assert out.contains("reply 7 yes") == (event < 2)
+        }
+        if event >= 6 { closed = true }
+        assert t.s.waits.len() + replies <= 1
+        if !closed { assert t.s.waits.len() + replies == 1 }
+    }
+    let _ = t.wait(6000)
+    assert t.s.waits.is_empty() && t.s.queue.is_empty() && t.s.transcript.turn is .Idle
+}
+
+test "a malformed preview keeps its raw input and review past the deadline" {
+    let t = ready()
+    let _ = t.send("work")
+    let _ = t.update_in("s", r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Read"}"#)
+    let call = r#"{"toolCallId":"c","locations":[{"path":"p"},{"path":false}],"content":[{"type":"terminal","terminalId":"x"},{"type":"diff","path":"p"}],"rawInput":{"path":"p"}}"#
+    let meta = r#"{"chord/permission":{"deadlineAt":1,"review":{"outcome":"caution","reason":"check"}}}"#
+    assert t.say("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":$call,\"options\":$OPTIONS,\"_meta\":$meta}}") == "ASKED 1"
+    assert t.wait(6000) == "" && t.s.waits.len() == 1
+    assert t.s.waits[0].call.content.is_empty() && t.s.waits[0].call.locations.is_empty()
+    assert t.s.waits[0].call.raw_input == r#"{"path":"p"}"#
+    assert t.s.waits[0].deadline_at == .Some(1.0)
+    assert t.escape(1) == "reply 8 no"
+    assert t.drawn() == "turn-1 > work | turn-1 tool c caution | turn-1 permission Read: none caution | running turn-1"
+}
+
+test "a torn Unicode escape leaves a permission open and the turn running" {
+    let t = ready()
+    let _ = t.send("work")
+    assert t.asks("7") == "ASKED 1"
+    let before = t.drawn()
+    for line in [r#""\udbf6\u"#, r#"{"id":"\udbf6\u}"#, r#""\ud800\"#] {
+        assert t.say(line) == "refuse null Parse error"
+        assert t.drawn() == before && t.s.waits.len() == 1
+    }
+    assert t.escape(1) == "reply 7 no"
+    assert t.stops(2, "end_turn") == "over turn-1 end_turn"
+}
+
+test "conflicting ids stay ambiguous when later choices repeat the original kind" {
+    let options = ""
+    for kind in ["reject_once", "allow_once", "reject_once"] {
+        for i in 0..256 {
+            options.push("{\"optionId\":\"id$i\",\"name\":\"N\",\"kind\":\"$kind\"},")
+        }
+    }
+    options.push(r#"{"optionId":"safe","name":"No","kind":"reject_always"}"#)
+    let ask = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[$options]}}"
+    let t = ready()
+    assert t.say(ask) == "ASKED 1"
+    assert t.escape(1) == "reply 9 safe"
+    assert t.say(ask) == "ASKED 2"
+    assert t.pick(2, "id255") == "reply 9 cancelled"
+}

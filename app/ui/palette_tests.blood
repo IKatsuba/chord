@@ -1,0 +1,196 @@
+/// The command palette in the window: docs/design/CHD-683.md, part B.
+namespace chord.ui
+
+const CTRL_P: str = "\u{10}"
+
+const LISTED: str = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"init\",\"description\":\"Make a guide\"},{\"name\":\"pr\",\"description\":\"Look at a pull request\",\"input\":{\"hint\":\"number\"}},{\"name\":\"odd\",\"description\":\"\",\"input\":{\"hint\":7}},{\"name\":\"model\",\"description\":\"No model of ours\"}]}"
+
+priv fn listing(blocks: str = "") -> Hand {
+    let h = hand(80, 40)
+    if !blocks.is_empty() { h.takes_file(blocks) }
+    h.tells(LISTED)
+    let _ = h.prompts()
+    h
+}
+
+/// What stands in the row that is lit, "" where there is none.
+priv fn Hand.sought(h: Hand) -> str {
+    for line in h.screen().lines() { if line.contains("│▌ ") { return std.text.join([w.clone() for w in line.replace("│", "").replace("▌", "").split(" ") if !w.is_empty()], " ") } }
+    ""
+}
+
+test "palette: its groups, and what its rows do beside a draft" {
+    let h = listing()
+    h.reads(CTRL_P)
+    let seen: Vec<str> = [h.sought()]
+    for _ in 0..29 { h.reads("\u{1b}[B"); if seen[seen.len() - 1] != h.sought() { seen.push(h.sought()) } }
+    assert seen == ["Switch model /model", "New agent /new", "Resume a session /resume", "Settings /config", "Answer what waits on you ctrl+x a", "Clear the session /clear", "Context window /context", "Cost /cost", "Effort /effort", "Fast mode /fast", "Fork the conversation /fork", "MCP servers /mcp", "Quit chord /exit", "Rename the session /rename", "Shortcuts ?", "Status /status", "Teams /team", "Theme /theme", "Vim mode /vim",
+        "Make a guide /init", "Look at a pull request /pr", "Pick a code block ctrl+x b", "Search prompts ctrl+r", "Edit the prompt in $$EDITOR ctrl+g", "Paste an image ctrl+v", "Toggle transcript details ctrl+o", "Cycle permission mode shift+tab", "Enter bash mode !", "Scroll to the top home", "Scroll to the bottom end"]
+    assert h.shows("fake's commands") && h.shows("Keys")
+    // The words that a command takes go into the empty prompt.
+    h.reads("pull\r")
+    assert h.draft() == "/pr " && h.prompts().is_empty() && h.sought().is_empty()
+    // With a draft there is no place for them.
+    h.reads("\u{10}pull")
+    assert h.sought() == "Look at a pull request needs an empty prompt"
+    h.reads("\r")
+    assert h.sought() == "Look at a pull request needs an empty prompt" && h.draft() == "/pr "
+    h.reads("\u{15}init\r")
+    assert h.prompts() == ["/init"] && h.draft() == "/pr " && h.w.history.prompts == ["/init"]
+    // Bash mode is an empty draft's, and what a row sends from it runs in no shell.
+    h.reads("\u{10}bash\r")
+    assert !h.w.is_bash && h.draft() == "/pr "
+    h.reads("$CTRL_C\u{10}bash\r")
+    assert h.w.is_bash && h.draft() == ""
+    h.reads("ls\u{10}init\r")
+    assert h.w.is_bash && h.draft() == "ls" && h.ran.is_empty()
+}
+
+test "palette: one of chord's own leaves the draft and its caret, and goes into the history" {
+    let h = listing()
+    h.reads("a draft\u{1b}[D\u{1b}[D")
+    h.reads("\u{10}\r")
+    assert h.w.picker.is_some() && h.draft() == "a draft" && h.w.draft.caret() == 5 && h.w.history.prompts == ["/model"]
+    // Not over a picker.
+    h.reads(CTRL_P)
+    assert h.sought().is_empty()
+    h.reads("\u{1b}")
+    h.reads("\u{10}quit\r")
+    assert h.has_quit
+}
+
+test "palette: a key of the window's does nothing in it and one of its field's writes there, never in the draft" {
+    let h = listing()
+    h.reads("x\u{10}m?/\u{1b}[Z\t\u{18}")
+    assert h.w.held.keys.len() == 1 && h.shows("a the one that waits")
+    h.reads("a")
+    h.pastes("de")
+    assert h.shows("› m?/de") && h.draft() == "x" && h.w.note.is_empty() && h.w.app.sessions[0].queue.is_empty()
+    // What is chord's own on ctrl+c and ctrl+d.
+    h.reads("\u{4}")
+    assert !h.has_quit && h.shows("› m?/de")
+    h.reads(CTRL_C)
+    assert h.draft() == "x" && h.w.armed_until == 0 && !h.shows("› m?/de")
+    h.reads("\u{7f}\u{10}abc\u{1b}[D\u{4}")
+    assert h.has_quit
+}
+
+test "palette: a request that takes the keys closes it before anything can be answered under it" {
+    let h = listing()
+    h.reads("go\r")
+    h.reads("dr\u{10}1")
+    h.asks(7, "Run")
+    assert h.sought().is_empty() && !h.shows("No command matches") && h.lit() == "1. Yes" && h.draft() == "dr"
+    h.reads(CTRL_P)
+    assert !h.shows("Search commands") && h.answers().is_empty()
+    h.reads("2")
+    assert h.answers() == "7 \"n\"" && !h.shows("Search commands") && h.draft() == "dr"
+}
+
+test "palette: a request between turns leaves it open and is answered by no key of it" {
+    let h = listing()
+    h.reads("go\r")
+    h.ends(2)
+    h.reads(CTRL_P)
+    h.asks(7, "Run")
+    assert h.sought() == "Switch model /model"
+    h.reads("1")
+    h.reads("\r")
+    assert h.answers().is_empty() && h.shows("No command matches")
+    h.reads("\u{15}answer\r")
+    assert h.lit() == "1. Yes" && h.answers().is_empty()
+}
+
+test "palette: a repeated ctrl+p opens and closes it, and what one read holds is done in turn" {
+    let h = listing()
+    h.reads("\u{1b}[112;5u\u{1b}[112;5:2u")
+    assert h.sought().is_empty()
+    h.reads("\u{1b}[112;5:2u")
+    assert h.sought() == "Switch model /model"
+    h.reads("\u{10}\u{10}shortcuts\r")
+    assert h.w.is_help && h.draft().is_empty()
+    // It closes the shortcuts, and puts the list under `/` away until the text changes.
+    h.reads(CTRL_P)
+    assert !h.w.is_help
+    h.reads("\u{1b}")
+    h.reads("/mo\u{10}\u{10}")
+    assert !h.w.is_completing()
+    h.reads("d")
+    assert h.w.is_completing()
+}
+
+test "palette: a file's key opens and closes it, and the default gives way only outside" {
+    let h = listing("{\"context\":\"Chat\",\"bindings\":{\"ctrl+p\":\"history:previous\",\"ctrl+t\":null}},{\"context\":\"Global\",\"bindings\":{\"ctrl+y o\":\"app:commandPalette\"}},{\"context\":\"Select\",\"bindings\":{\"escape\":null,\"ctrl+q\":\"select:cancel\"}}")
+    h.reads(CTRL_P)
+    assert h.sought().is_empty() && h.shows("ctrl+y o for commands · ? for shortcuts")
+    h.reads("\u{19}")
+    assert h.shows("o commands")
+    h.reads("o")
+    assert h.sought() == "Switch model /model" && h.shows(" ctrl+q │")
+    h.reads("\u{1b}")
+    assert h.sought() == "Switch model /model"
+    h.reads("\u{11}")
+    assert h.sought().is_empty()
+    h.reads("\u{19}o")
+    h.reads(CTRL_P)
+    assert h.sought().is_empty()
+}
+
+test "palette: a key that the prompt takes first is no row" {
+    let h = listing("{\"context\":\"Chat\",\"bindings\":{\"shift+tab\":null,\"down\":\"chat:cycleMode\"}}")
+    h.reads("\u{10}cycle")
+    assert h.shows("Cycle permission mode")
+    h.reads("\u{1b}")
+    h.reads("/\u{10}cycle")
+    assert h.w.seek.is_some() && !h.shows("Cycle permission mode")
+}
+
+test "palette: the wheel turns its list over the box and the transcript beside it" {
+    let h = listing()
+    for i in 0..30 { h.reads("say $i\r"); h.ends(2 + i) }
+    h.reads(CTRL_P)
+    h.a.resize(80, 14)
+    h.frame()
+    assert h.w.transcript.follows()
+    let _ = h.w.wheel(cellkit.Wheel { x: 40, y: 4, mods: 0, rows: 2 })
+    h.frame()
+    assert h.w.transcript.follows() && h.shows("↑ 2 more")
+    let _ = h.w.wheel(cellkit.Wheel { x: 1, y: 4, mods: 0, rows: -2 })
+    h.frame()
+    assert !h.w.transcript.follows() && h.shows("↑ 2 more")
+}
+
+test "palette: its hint stands while it is open, and its rows are those it was opened with" {
+    let h = listing()
+    assert h.shows("ctrl+p for commands · ? for shortcuts")
+    h.reads(CTRL_P)
+    assert h.shows("ctrl+p for commands · ? for shortcuts")
+    h.tells("{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[]}")
+    h.reads("init\r")
+    assert h.prompts() == ["/init"]
+    h.reads("x")
+    assert h.shows("ctrl+p for commands") && !h.shows("commands · ?")
+}
+
+test "palette: a hint that a command gets while it is open counts from the next opening, and the draft stays" {
+    let h = hand(80, 24)
+    h.tells(reviewing())
+    let _ = h.prompts()
+    h.pastes("漢👩‍💻")
+    h.reads("\u{1b}[D")
+    h.reads(CTRL_P)
+    h.reads("/rev")
+    h.tells(reviewing(HINTED))
+    h.a.resize(120, 40)
+    h.frame()
+    assert h.sought() == "Review changes /review"
+    h.reads("\r")
+    assert h.prompts() == ["/review"] && h.draft() == "漢👩‍💻"
+    h.reads(CTRL_P)
+    h.reads("/rev")
+    assert h.sought() == "Review changes needs an empty prompt"
+    h.reads("\r")
+    h.reads("\u{1b}")
+    h.reads("!")
+    assert h.prompts().is_empty() && h.draft() == "漢!👩‍💻"
+}

@@ -1,0 +1,242 @@
+/// `chord -p`: one prompt in a session with nobody there, its answer on stdout. `Once` is all of it but the threads.
+namespace chord
+
+/// What is to be written, held as in `chord.json`.
+struct Text { is_error: bool, text: str }
+
+/// From the start of the agent to the status.
+struct Once {
+    pub app: chord.app.App
+    agent: str
+    prompt: str
+    is_json: bool
+    reply: chord.headless.Reply = chord.headless.Reply.new()
+    cost: Option<chord.session.Cost> = .None
+    end: Option<chord.session.End> = .None
+    /// In order; whoever writes it leaves it empty.
+    texts: Vec<Text> = []
+    /// Whether dimcode's notice was said.
+    is_noticed: bool = false
+    /// Nothing more is said of the turn.
+    is_cut: bool = false
+    has_failed: bool = false
+    /// The agent is gone and all is said.
+    is_over: bool = false
+}
+
+/// With the agent asked to start. `piped` is what came on stdin.
+fn Once.new(launch: chord.cli.Launch, print: chord.cli.Print, piped: str, env: chord.host.Environment, now: chord.session.Now) -> Once {
+    let app = chord.app.App.new(env)
+    let _ = app.open(chord.session.Spec { agent: launch.name.clone(), command: launch.command.clone(), env: launch.env.clone(), cwd: launch.cwd.clone(), effort: launch.effort.clone(), mode: launch.mode.clone(), pinned: launch.pinned.clone(), who: .Nobody { allows: print.allows }, brought: launch.brought.clone() }, now)
+    let o = Once { app: move app, agent: launch.name.clone(), prompt: chord.headless.join_piped(chord.json.as_held(print.prompt), piped), is_json: print.is_json }
+    o.follow(now)
+    o
+}
+
+/// Takes what the threads told.
+fn Once.take(mut o: Once, batch: Vec<chord.host.FromIo>, now: chord.session.Now) {
+    for told in batch {
+        o.app.heard(told.clone(), now)
+        o.follow(now)
+    }
+}
+
+/// The time `App.wake` gave has come.
+fn Once.due(mut o: Once, now: chord.session.Now) {
+    o.app.due(now)
+    o.follow(now)
+}
+
+/// Lets the agent go, whatever became of its turn. What it was still to be sent is not, a yes to its last request with it.
+fn Once.cut(mut o: Once, now: chord.session.Now) {
+    o.is_cut = true
+    o.has_failed = true
+    o.texts.clear()
+    o.app.out.clear()
+    o.app.close(now)
+    o.follow(now)
+}
+
+/// dimcode's notice, once.
+priv fn Once.notice(mut o: Once) {
+    if !o.is_noticed { o.err(chord.notices.lines()) }
+    o.is_noticed = true
+}
+
+priv fn Once.err(mut o: Once, text: str) { o.texts.push(Text { is_error: true, text: text.clone() }) }
+
+priv fn Once.out(mut o: Once, text: str) { if !text.is_empty() { o.texts.push(Text { is_error: false, text: text.clone() }) } }
+
+/// Does what the session's news ask for, also those that come of it.
+priv fn Once.follow(mut o: Once, now: chord.session.Now) {
+    while !o.app.news.is_empty() {
+        for heard in std.mem.replace(mut o.app.news, []) {
+            match heard.news {
+                .Ready => {
+                    if chord.notices.is_at_risk(o.agent, o.app.sessions[0].offer) { o.notice() }
+                    let _ = o.app.want(heard.session, .Send { prompt: chord.session.Prompt { text: o.prompt.clone() } }, now)
+                },
+                .NotStarted { why } => o.err(chord.headless.line("could not $why")),
+                .Failed { why, words, way, sign_in, .. } => {
+                    o.has_failed = true
+                    o.err(chord.headless.unstarted_lines(o.agent, why, chord.session.unstarted_whys(o.agent, o.app.sessions[0].pinned(), words, way, sign_in)))
+                    o.app.close(now)
+                },
+                .Decided { is_allowed, title, call } => o.err(if is_allowed { chord.headless.allowed_line(title, call) } else { chord.headless.refusal_line(title, call) }),
+                .Skipped { message } => o.err(chord.headless.skipped_line(o.agent, message)),
+                .Relayed { update, subagent } => if subagent.is_empty() { o.updated(update) },
+                .TurnOver { end, .. } => if o.end.is_none() {
+                    o.end = .Some(end.clone())
+                    o.app.close(now)
+                },
+                .Closed => o.finish(),
+                .Gone { .. } | .Taken { .. } | .NotTaken { .. } | .Went { .. } | .GivenBack { .. } | .NotSteered { .. } | .Asked { .. } | .Noted { .. } | .Passed { .. } | .Picked { .. } | .MonitorStarted { .. } | .MonitorRefused { .. } | .Up { .. } => {},
+            }
+        }
+    }
+}
+
+/// What the agent said goes out as it comes, but for JSON; also what it says while it ends.
+priv fn Once.updated(mut o: Once, update: str) {
+    if o.is_cut { return }
+    let doc = chord.json.read(update) catch { std.json.Bad { .. } => return }
+    let its = doc.root()
+    if chord.notices.is_moved(o.agent, its) { o.notice() }
+    if its.get("sessionUpdate") is .Some(kind) { if kind.as_str() == .Some("notice") {
+        if chord.headless.notice_line(its) is .Some(line) { o.err(line) }
+        return
+    } }
+    if chord.session.Cost.of(its) is .Some(cost) { o.cost = .Some(cost.clone()) }
+    let added = o.reply.take(its)
+    if !o.is_json { o.out(added) }
+}
+
+/// The agent is gone: the end of the reply, and why it is none.
+priv fn Once.finish(mut o: Once) {
+    o.is_over = true
+    if o.is_cut { return }
+    let .Some(end) = o.end.clone() else { return }
+    let s = o.app.sessions[0]
+    let outcome = chord.headless.Outcome { session: s.id.clone(), end: move end, tokens: s.tokens.clone(), cost: o.cost.clone() }
+    o.out(if o.is_json { "${outcome.json(o.reply.text())}\n" } else { o.reply.end() })
+    if outcome.failure() is .Some(why) {
+        o.has_failed = true
+        o.err(chord.headless.line(why))
+    }
+}
+
+/// Runs `-p`; the thread of the agents ends chord. Gives a status only where nothing was made.
+fn printed(launch: chord.cli.Launch, print: chord.cli.Print, piped: str, keeper: chord.host.Keeper) -> u8 needs { chord.host.Kernel, chord.host.Ending, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Signals, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Poll, std.os.Libc, std.tasks.Tasks } {
+    // A reader who has gone is an error of the write, not the end of chord.
+    let guard = std.sys.ignore_sigpipe_scoped() catch {
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("chord: signals cannot be watched (${chord.host.Kernel.message(code)})")
+            return 1
+        },
+    }
+    let status = linked(keeper, heeded()) { link, signals => scope {
+        let thread = fork { chord.host.serve(link, signals, chord.host.Limits {}) }
+        play(link, launch, print, piped, STDOUT, STDERR)
+        std.tasks.Task.join_ok(move thread)
+    } }
+    std.sys.SigpipeGuard.restore(move guard)
+    status
+}
+
+/// The signals that end `-p`: one that was ignored when chord started stays so, as `nohup` and the `&` of a script mean it.
+priv fn heeded() -> Vec<std.sys.Signal> needs { std.sys.ProcSys } {
+    let deaf = ignored()
+    let out: Vec<std.sys.Signal> = []
+    for (signal, number) in [(std.sys.Signal.Term, std.os.SIGTERM), (.Int, std.os.SIGINT), (.Hup, std.os.SIGHUP)] { if !deaf.contains(number) { out.push(signal) } }
+    out
+}
+
+/// Which of the three are ignored now: as chord was started, if nothing is watched yet.
+fn ignored() -> Vec<i32> needs { std.sys.ProcSys } {
+    let out: Vec<i32> = []
+    for number in [std.os.SIGTERM, std.os.SIGINT, std.os.SIGHUP] {
+        if handler_of(number) == .Some(std.os.SIG_IGN) { out.push(number) }
+    }
+    out
+}
+
+/// What is done with a signal now; none where that cannot be told.
+priv fn handler_of(number: i32) -> Option<u64> needs { std.sys.ProcSys } {
+    if std.os.linux() {
+        let was = std.os.LinuxSigaction { handler: 0, mask: [0; 16], flags: 0, pad: 0, restorer: 0 }
+        if (try std.sys.ProcSys.linux_sigaction(number, .None, mut was)).is_ok() { .Some(was.handler) } else { .None }
+    } else {
+        let was = std.os.DarwinSigaction { handler: 0, mask: 0, flags: 0 }
+        if (try std.sys.ProcSys.darwin_sigaction(number, .None, mut was)).is_ok() { .Some(was.handler) } else { .None }
+    }
+}
+
+/// Main's part of it. Only once everything is written does it say that chord leaves, as from then on there is a limit of time: a
+/// reader who takes his time is waited for, and the agent with him, as in the Dart app. What is said of a request goes out before the
+/// answer to it, so none is allowed that nobody could hear of.
+fn play(link: chord.host.Link, launch: chord.cli.Launch, print: chord.cli.Print, piped: str, out: i32, err: i32) needs { chord.host.Kernel, std.sys.Env, std.sys.Clock, std.os.Libc } {
+    let why: Option<chord.host.Why> = if is_up(link) { .None } else { .Some(.Quit) }
+    let o = Once.new(launch, print, piped, chord.host.Environment.now(), now())
+    let batch: Vec<chord.host.FromIo> = []
+    while why.is_none() {
+        // A command that cannot be read fails before anything has come.
+        why = o.tell(link, out, err)
+        if why.is_none() { send(link, mut o.app) }
+        if !batch.is_empty() && !chord.host.is_of_finder(batch) { link.handled() }
+        if why.is_some() || o.is_over { break }
+        batch = link.next_within(o.app.wake(now()))
+        if batch.is_empty() { o.due(now()) } else { o.take(batch, now()) }
+        if ends(batch) {
+            why = .Some(.Quit)
+            link.handled()
+        }
+    }
+    if why.is_some() { o.cut(now()) }
+    link.ask(.Leave { why: why ?? .Quit })
+    while !drained(link, mut o.app) {}
+    link.ask(.Flushed { has_failed: o.has_failed })
+}
+
+/// Writes what is to be written; why chord leaves instead, where it does. An answer that does not arrive is worth no more work.
+priv fn Once.tell(mut o: Once, link: chord.host.Link, out: i32, err: i32) -> Option<chord.host.Why> needs { chord.host.Kernel, std.os.Libc } {
+    for each in std.mem.replace(mut o.texts, []) {
+        let is_out = link.write(if each.is_error { err } else { out }, chord.json.plain(each.text)) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EPIPE { return .Some(.Unread) }
+                let _ = (try link.write(err, chord.headless.line("the output cannot be written (${chord.host.Kernel.message(code)})"))).is_ok()
+                return .Some(.Failure)
+            },
+        }
+        // A signal has come, though the thread's batch that tells of it is still to be taken.
+        if !is_out { return .Some(.Quit) }
+    }
+    .None
+}
+
+/// All of stdin; none where the keeper is gone first. A character that is none is replaced, and what cannot be read is the end.
+fn piped_in(keeper: chord.host.Keeper) -> Option<str> needs { chord.host.Kernel, std.sys.Stdio } {
+    let decoder = chord.host.Decoder {}
+    let out = ""
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        bytes.clear()
+        if !keeper.stays_until(STDIN) { return .None }
+        let n = std.sys.Stdio.read_in(mut bytes) catch { std.sys.IoError { .. } => 0u64 }
+        if n == 0 { break }
+        out.push(decoder.add(bytes.view_of()))
+    }
+    out.push(decoder.rest())
+    .Some(chord.json.as_held(out))
+}
+
+/// Opens those of stdin, stdout and stderr that chord was started without, on a file where nothing is and nothing stays. Their numbers
+/// would go to what is opened next, a pipe to an agent maybe. All that chord opened before this is closed again.
+fn fill_stdio() needs { std.os.Libc } {
+    for fd in 0i32..3 {
+        if (try std.os.Libc.fcntl(fd, F_GETFD, 0)).is_ok() { continue }
+        // The lowest free number is this one.
+        if (try std.os.open("/dev/null", std.os.O_RDWR, 0)).ok() is .Some(file) { let _ = std.os.into_raw(move file) }
+    }
+}
+
+const F_GETFD: i32 = 1

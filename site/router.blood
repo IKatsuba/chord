@@ -1,0 +1,80 @@
+/// The site's paths and what stands at them.
+namespace site
+
+@derive(Copy, Eq, Show)
+pub enum Section { App, Install }
+
+@derive(Eq, Show)
+pub enum Route {
+    Home
+    App
+    /// One of chord's screens, played from its recording, by name.
+    Recording(str)
+    Install
+    /// A path that no page has, as it was asked for.
+    Lost(str)
+}
+
+/// Whether a path under the base stood on the site before this one: the framework's pages and the examples below them.
+fn is_former(path: str) -> bool { path == "/chord_tui" || path.starts_with("/chord_tui/") }
+
+/// Reads a path under the base. One slash at its end is ignored; any other spelling is not found. A former path leads home.
+pub fn Route.parse(path: str) -> Route {
+    let bare = if path.len() > 1 && path.ends_with("/") && !path.ends_with("//") { path[..path.len() - 1].clone() } else { path.clone() }
+    match bare {
+        "/" => return .Home,
+        "/chord" => return .App,
+        "/install" => return .Install,
+        _ => {},
+    }
+    if is_former(path) { return .Home }
+    if bare.starts_with("/chord/") {
+        let name = bare[7..].clone()
+        for (each, _, _) in FLOWS { if each == name { return .Recording(name) } }
+    }
+    .Lost(path.clone())
+}
+
+pub fn Route.path(r: Route) -> str {
+    match r {
+        .Home => "/",
+        .App => "/chord",
+        .Recording(name) => "/chord/$name",
+        .Install => "/install",
+        .Lost(path) => path.clone(),
+    }
+}
+
+/// The browser tab's title.
+pub fn Route.title(r: Route) -> str {
+    match r {
+        .Home => "chord",
+        .App => "app · chord",
+        .Recording(name) => "$name · chord",
+        .Install => "install · chord",
+        .Lost(_) => "not found · chord",
+    }
+}
+
+/// Where Escape goes. Home is its own.
+pub fn Route.parent(r: Route) -> Route { if r is .Recording(_) { .App } else { .Home } }
+
+pub fn Route.section(r: Route) -> Option<Section> {
+    match r {
+        .App | .Recording(_) => .Some(.App),
+        .Install => .Some(.Install),
+        .Home | .Lost(_) => .None,
+    }
+}
+
+/// `pathname` without the site's base, `/chord/install` under `/chord/` being `/install`. One outside the base stays as it is.
+pub fn path_under(base: str, pathname: str) -> str {
+    let root = rooted(base)
+    if pathname == root[..root.len() - 1] { return "/" }
+    if pathname.starts_with(root) { "/${pathname[root.len()..]}" } else { pathname.clone() }
+}
+
+/// The whole path of a route, for the browser's history.
+pub fn Route.pathname(r: Route, base: str) -> str { "${rooted(base)}${r.path()[1..]}" }
+
+priv fn rooted(base: str) -> str { if base.ends_with("/") { base.clone() } else { "$base/" } }

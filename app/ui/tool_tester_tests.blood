@@ -1,0 +1,155 @@
+namespace chord.ui
+
+test "a drawn review can vanish and an updated read becomes a diff outside the session folder" {
+    let h = hand(120, 40, "/home/x/link")
+    h.w.bases.folders.push("/real/work")
+    h.w.bases.homes.push("/real/home")
+    h.reads("go\r")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"guardian_assessment:g","title":"Secret","rawInput":{"review":{"status":"inProgress"}}}"#)
+    assert h.shows("Guardian reviewing…") && !h.shows("Secret")
+    h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"guardian_assessment:g","rawOutput":{"review":{"status":"approved"}}}"#)
+    assert !h.shows("Guardian reviewing…") && !h.shows("Secret")
+    h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"r","kind":"read","title":"Read x","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"old\nb\nc\nd\ne"}}]}"#)
+    assert h.shows(" › go\n\n ⏺ Read(x)\n   ⎿  old\n      b\n      c\n      … +2 lines")
+    h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"r","status":"completed","title":"Edit x","content":[{"type":"diff","path":"/real/home/notes.txt","oldText":"before","newText":"after"},{"type":"diff","path":"/real/work/src/file","newText":"added"}]}"#)
+    assert h.shows("Updated ~/notes.txt with 1 addition and 1 removal")
+    assert h.shows("Updated src/file with 1 addition and 0 removals")
+    assert !h.shows("⎿  old") && !h.shows("+2 lines") && !h.shows("Read(x)")
+    let full = h.screen()
+    for width in [1u16, 7, 8, 9, 10, 11, 12, 16, 80, 120] {
+        h.a.resize(width, 40)
+        h.frame()
+        assert terminal.verify_invariants(h.a.rt.grid)
+    }
+    assert h.screen() == full
+}
+
+test "a hidden request arriving after Escape never marks an already drawn call waiting" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = hand(width, height)
+        h.reads("go\r")
+        h.tells(r#"{"sessionUpdate":"tool_call","toolCallId":"c9","title":"Run check","status":"in_progress"}"#)
+        h.reads("\u{1b}")
+        assert h.shows("Interrupting…") && h.shows("Running…")
+        h.asks(9, "Run check")
+        assert !h.shows("Waiting…") && !h.shows("Do you want") && h.shows("Running…")
+        h.tells(r#"{"sessionUpdate":"tool_call_update","toolCallId":"c9","status":"failed","content":[{"type":"content","content":{"type":"text","text":"cancelled"}}]}"#)
+        assert h.shows("⎿  Error: cancelled") && !h.shows("Waiting…")
+    }
+}
+
+test "a rejected call stays pending until the agent ends the turn" {
+    provide { std.sys.Host } {
+        let h = shot("review-ask", 80, 24)?
+        h.reads("\u{1b}")
+        assert h.shows("Reviewed: caution\n      Waiting…\n   ⎿  Rejected Run a reviewed action")
+        assert !h.shows("Do you want")
+        h.ends(2)
+        assert h.shows("Reviewed: caution\n   ⎿  Rejected Run a reviewed action")
+        assert !h.shows("Do you want") && !h.shows("Waiting…")
+    }
+}
+
+test "the right inset stays clear for coloured emoji, tabs and a terminal at every width" {
+    let t = chord.transcript.Transcript.new()
+    let doc = chord.json.read(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"X","status":"completed","content":[{"type":"content","content":{"type":"text","text":"\u001b[41m👩‍💻\t界e\u0301\nplain"}},{"type":"terminal","terminalId":"t"}],"_meta":{"terminal_output":{"terminal_id":"t","data":"界👩‍💻xyz"}}}"#)?
+    assert t.apply("t", doc.root(), chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+    for width in 1..=200 {
+        let r = entry_rows(t.entries[0].body, .Live, .{}, Look.of("dark", false), width)
+        let g = terminal.new_grid(width + 2, r.len())
+        for y in 0..r.len() {
+            r.paint(mut g, y, 1, y, width)
+            assert terminal.cell_text(g, 0, y) == " " && terminal.cell_text(g, width + 1, y) == " "
+            if width < 7 || y < 2 { continue }
+            for x in width - 1..width + 1 {
+                assert terminal.cell_text(g, x, y) == " " && terminal.cell_style(g, x, y).bg is .Default
+            }
+        }
+        assert terminal.verify_invariants(g)
+        if width == 8 {
+            assert terminal.cell_text(g, 6, 2) == " " && !(terminal.cell_style(g, 6, 2).bg is .Default)
+        }
+        if width >= 20 {
+            assert terminal.cell_text(g, 6, 2) == "👩‍💻" && terminal.cell_text(g, 6, 3) == "p"
+            assert terminal.cell_style(g, 6, 3).bg is .Default && terminal.cell_text(g, 6, 4) == "界"
+        }
+    }
+}
+
+test "settings: a nested secret is masked before lookup, painting, copying and reopening" {
+    let where = chord.settings.Place { cwd: "/work", home: .Some("/home"), current: "/" }
+    let file = "/home/settings.json"
+    let raw = r#"{"mcpServers":{"one.two":{"command":"CANARY","args":["CANARY"],"env":{"TOKEN":"CANARY"}},"remote":{"type":"http","headers":{"Authorization":"CANARY"},"url":"https://example.invalid/CANARY"}},"unknown":"CANARY"}"#
+    let sources: Vec<chord.settings.Source> = [chord.settings.Source { file: file.clone(), user: true, found: .Text { text: raw.clone() } }, chord.settings.Source { file: chord.settings.project_file(where.cwd), user: false, found: .Text { text: raw.clone() } }]
+    let paths: Vec<Vec<str>> = [[], ["mcpServers", "one.two", "env", "TOKEN"], ["mcpServers", "one.two", "command"], ["mcpServers", "remote", "headers", "Authorization"], ["mcpServers", "remote", "url"]]
+    for path in paths {
+        let answer = chord.settings.told(sources, .Some(file.clone()), where, path)
+        let input = "{\"action\":\"read\",\"path\":[${std.text.join([chord.json.encoded(key) for key in path], ",")}]}"
+        let served = chord.transcript.Served { tool: "settings", input: input.clone(), answer: answer.json.clone(), files: .Some((answer.user.clone(), answer.project.clone())) }
+        let record = "{\"type\":\"served\",\"turnId\":\"t\",\"call\":${served.json()}}"
+        assert !record.contains("CANARY") && record.contains("***")
+        if !path.is_empty() {
+            for layer in ["user", "project", "effective"] { assert answer.json.contains("\"$layer\":\"***\"") }
+        }
+        let r = chord.record.Reading.new()
+        r.line(r#"{"type":"prompt","turnId":"t","at":1,"prompt":"go","images":0}"#)?
+        r.line("{\"type\":\"update\",\"turnId\":\"t\",\"at\":2,\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"c\",\"title\":\"settings\",\"status\":\"completed\",\"rawInput\":$input}}")?
+        r.line(record)?
+        let past = r.done()
+        assert !past.is_partial
+        let t = past.transcript()
+        let .Tool { call } = t.entries[1].body else { return assert false }
+        assert call.served == .Some(served)
+        for width in [40u64, 80, 120] {
+            for is_open in [false, true] {
+                let rows = tool_rows(call, .Over, .{}, Look.of("dark", false), width, Detail { is_open, key: "ctrl+o", server: "chord" })
+                let g = terminal.new_grid(width, rows.len())
+                for i in 0..rows.len() { rows.paint(mut g, i, 0, i, width) }
+                let painted = cellkit.golden(g)
+                let copied = rows.copied(width)
+                assert !painted.contains("CANARY") && !copied.contains("CANARY")
+                if is_open || !path.is_empty() { assert painted.contains("***") && copied.contains("***") }
+                else { assert painted.contains("2 problems") && !copied.contains("***") }
+            }
+        }
+    }
+}
+
+/// Painted with room past the edge so a grapheme wider than its column can be read whole.
+priv fn log_title(arg: str, width: u64) -> str {
+    let call = chord.transcript.ToolCall.new("c", arg)
+    call.status = .Some("completed")
+    let rows = tool_rows(call, .Over, chord.words.Bases {}, Look.of("dark", false), width, Detail { is_open: true, is_log: true })
+    let g = terminal.new_grid(width + 4, rows.len())
+    for i in 0..rows.len() { rows.paint(mut g, i, 0, i, width + 4) }
+    let text = cellkit.golden(g).split("--- styles")[0].clone().split("\n")
+    std.text.join([text[i].replace("⏺", "").trim() for i in 1..rows.len()], "|")
+}
+
+/// From headlineRows in the Dart app, allowing two cells for the mark.
+test "log headlines keep paths, emoji and combining marks at narrow widths" {
+    assert log_title("x/漢/é/😀", 0) == "T|o|o|l|(|x|/|漢|/|é|/|😀|)"
+    assert log_title("x/漢/é/😀", 5) == "Too|l(x|/漢|/é/|😀)"
+    assert log_title("x/漢/é/😀", 11) == "Tool(x/漢|/é/😀)"
+    assert log_title("x/漢/é/😀", 24) == "Tool(x/漢/é/😀)"
+    assert log_title("x/漢/é/😀", 34) == "Tool(x/漢/é/😀)"
+    assert log_title("x/漢/é/😀", 40) == "Tool(x/漢/é/😀)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 0) == "T|o|o|l|(|p|a|t|h|/|a|_|b|-|c|.|d|🧑‍💻|/|二|e|n|d|)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 5) == "Too|l(p|ath|/a_|b-c|.d|🧑‍💻/|二|end|)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 11) == "Tool(path|/a_b-c.d|🧑‍💻/二|end)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 24) == "Tool(path/a_b-c.d|🧑‍💻/二    end)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 34) == "Tool(path/a_b-c.d  🧑‍💻/二    end)"
+    assert log_title("path/a_b-c.d  🧑‍💻/二    end", 40) == "Tool(path/a_b-c.d  🧑‍💻/二    end)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 0) == "T|o|o|l|(|🧑‍💻|漢|é|.|t|o|m|l|?|x|=|3|&|&|y|)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 5) == "Too|l(|🧑‍💻|漢é|.to|ml?|x=3|&&|y)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 11) == "Tool(🧑‍💻漢|é.toml?x=|3 && y)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 24) == "Tool(🧑‍💻漢é.toml?x=3 &&|y)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 34) == "Tool(🧑‍💻漢é.toml?x=3 && y)"
+    assert log_title("🧑‍💻漢é.toml?x=3 && y", 40) == "Tool(🧑‍💻漢é.toml?x=3 && y)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 0) == "T|o|o|l|(|x|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|/|f|o|o|)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 5) == "Too|l(x|aaa|aaa|aaa|aaa|aaa|aaa|aaa|aaa|aaa|aaa|/fo|o)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 11) == "Tool(xaaa|aaaaaaaaa|aaaaaaaaa|aaaaaaaaa|/foo)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 24) == "Tool(xaaaaaaaaaaaaaaaa|aaaaaaaaaaaaaa /foo)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 34) == "Tool(xaaaaaaaaaaaaaaaaaaaaaaaaaa|aaaa /foo)"
+    assert log_title("xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /foo", 40) == "Tool(xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|/foo)"
+}

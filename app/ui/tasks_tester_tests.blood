@@ -1,0 +1,96 @@
+namespace chord.ui
+
+/// Both tasks have the same name, agent, session id and request number.
+priv fn two_jobs() -> Hand fails { chord.app.NotOpened } {
+    let h = called(["ann"])?
+    for owner in [1u64, 2] {
+        h.goes_to(owner)
+        h.reads("go\r")
+        h.pass(REST_MS)
+        let _ = h.w.app.open_task(owner, "codex", "Fix", h.now())?
+        h.frame()
+        h.proc = h.started
+        assert h.proc == owner + 2
+        h.agent([chord.app.INITIALIZED, chord.app.created("t")])
+    }
+    h.session = "t"
+    h.sent_to.clear()
+    h
+}
+
+test "tasks: between turns neither draft nor Enter belongs to either task before attention (CHD-808)" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for kind in ["form", "link", "questions"] {
+        let h = two_jobs()?
+        let first = rng.below(2) + 1
+        for owner in [first, 3 - first] {
+            h.goes_to(3 - owner)
+            let after = rng.below(2) == 1
+            if after { h.proc = owner; h.ends(2) }
+            h.proc = owner + 2
+            if kind == "form" { h.agent([chord.app.TASK_FORM]) }
+            if kind == "link" { h.links_now(71) }
+            if kind == "questions" { h.quizzes(71) }
+            if !after { h.proc = owner; h.ends(2) }
+        }
+        let next = rng.below(2) + 1
+        h.sent_to.clear()
+        for owner in [next, 3 - next] {
+            h.goes_to(owner)
+            assert h.w.heard_by().is_none() && h.shows("between turns")
+            h.pass(REST_MS)
+            h.reads("mine$owner\r")
+            assert h.sent_to.is_empty() && h.opened.is_empty()
+        }
+        for owner in [3 - next, next] {
+            h.goes_to(owner)
+            h.pass(2 * REST_MS)
+            h.reads("\u{18}a")
+            h.has_looked()
+            if kind == "form" { h.reads("job$owner"); h.has_looked(); h.reads("\r"); h.reads("\r") }
+            if kind == "link" { h.reads("\r"); assert h.browsed() == "open|$URL" }
+            if kind == "questions" { h.reads("2"); h.reads("13 "); h.reads("\r1") }
+            h.pass(2 * REST_MS)
+            assert h.sent_to.len() == 2
+            let (to, line) = h.sent_to[0]
+            assert to == owner + 2 && line.contains("\"id\":71") && line.contains("\"action\":\"accept\"")
+            if kind == "form" { assert line.contains("\"branch\":\"job$owner\"") }
+            assert h.sent_to[1].0 == owner && h.sent_to[1].1.contains("mine$owner")
+            h.sent_to.clear()
+        }
+    }
+}
+
+test "tasks: a drawn form or link keeps the keys over a switch and its owner's turn end (CHD-808)" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for link in [true, false] {
+        let h = two_jobs()?
+        let owner = rng.below(2) + 1
+        let other = 3 - owner
+        h.goes_to(owner)
+        h.proc = owner + 2
+        if link { h.links_now(71) } else { h.agent([chord.app.TASK_FORM]); h.reads("begun") }
+        assert h.w.heard_by().is_some()
+        let behind = rng.below(2) == 1
+        if behind { h.goes_to(other) }
+        h.proc = owner
+        h.ends(2)
+        h.goes_to(other)
+        h.proc = other
+        h.ends(2)
+        h.proc = other + 2
+        if link { h.links_now(71) } else { h.agent([chord.app.TASK_FORM]) }
+        h.reads("mine")
+        assert h.draft() == "mine" && h.w.heard_by().is_none()
+        h.goes_to(owner)
+        h.pass(2 * REST_MS)
+        assert h.w.heard_by().is_some() && h.draft().is_empty()
+        h.sent_to.clear()
+        if !link { h.reads("here"); h.has_looked(); h.reads("\r") }
+        h.reads("\r")
+        assert h.sent_to.len() == 1 && h.sent_to[0].0 == owner + 2
+        if link { assert h.browsed() == "open|$URL" } else { assert h.sent_to[0].1.contains("begunhere") }
+        h.goes_to(other)
+        assert h.draft() == "mine" && h.w.heard_by().is_none()
+    }
+}

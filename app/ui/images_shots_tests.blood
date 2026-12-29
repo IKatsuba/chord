@@ -1,0 +1,68 @@
+/// The shots of CHD-690 with images: a stand-in for the clipboard, which prints what the shot's `clip` says, and the few files that their
+/// paths name. No test reads a clipboard.
+namespace chord.ui
+
+/// The clipboard of a shot: the script that stands for the program, none where there is no image; and those that run, by when they end.
+struct Clipboard {
+    does: Option<str> = .None
+    is_there: bool = true
+    runs: Vec<(u64, u64)> = []
+    /// The reading of a file that is a pipe, till something is written into it.
+    piped: Option<u64> = .None
+}
+
+fn Clipboard.of(root: std.json.DocNode) -> Clipboard { Clipboard { does: if root.get("clip").is_some() { .Some(text_at(root, "clip")) } else { .None }, is_there: text_at(root, "name") != "imgmissing" } }
+
+priv const SLOW: str = "sleep 1.5; "
+/// What the shots' own one says of a clipboard without an image.
+priv const NO_IMAGE: str = "echo '29:58: execution error: No. (-1700)' >&2; exit 1"
+
+/// What the script comes to.
+priv fn Clipboard.clip(c: Clipboard) -> chord.host.Clip {
+    if !c.is_there { return chord.host.clip(.Unavailable { why: "osascript was not found" }) }
+    let does = (c.does.clone() ?? NO_IMAGE).replace(SLOW, "")
+    if does.starts_with("kill ") { return chord.host.clip(cellkit.clipboard.held(.None, [], [])) }
+    let from = does.find("'") ?? does.len()
+    let quoted = if from < does.len() { does[from + 1..does.find_from("'", from + 1) ?? does.len()].clone() } else { "" }
+    let text = "${quoted.replace("\\n", "\n")}\n"
+    let code = if (try does.find("exit ")) is .Ok(at) { (std.num.parse_i64(does[at + 5..]) ?? 0).to_i32() } else { 0 }
+    let (none, said): (Vec<u8>, Vec<u8>) = ([], std.bytes.of_str(text))
+    if does.contains(">&2") { chord.host.clip(cellkit.clipboard.held(.Some(code), none, said)) } else { chord.host.clip(cellkit.clipboard.held(.Some(code), said, none)) }
+}
+
+/// Begins what is asked for and tells of what has ended; false where nothing has.
+fn Shot.pastes(mut s: Shot) -> bool {
+    for proc in std.mem.replace(mut s.h.pasted, []) { s.clip.runs.push((s.h.ms + (if (s.clip.does.clone() ?? "").starts_with(SLOW) { 1_500 } else { 0 }), proc)) }
+    let now = s.h.ms
+    let over = s.clip.runs.filter({ r => r.0 <= now })
+    if over.is_empty() { return false }
+    s.clip.runs.retain { r => r.0 > now }
+    for (_, proc) in over { let _ = s.h.hears([.Pasted { proc, clip: s.clip.clip() }]) }
+    true
+}
+
+/// A step that is the clipboard's; false for all others.
+fn Shot.is_clipboards(mut s: Shot, step: std.json.DocNode) -> bool {
+    if step.get("clip").is_some() { s.clip.does = .Some(text_at(step, "clip")) } else if text_at(step, "sh").contains("slow.png") {
+        if std.mem.replace(mut s.clip.piped, .None) is .Some(id) { let _ = s.h.hears([.Images { id, found: [.Some(("image/png", "AA=="))] }]) }
+    } else if step.get("read").is_some() {
+        s.passes(0)
+        while !s.clip.runs.is_empty() { s.passes(100) }
+        s.passes(300)
+    } else { return false }
+    true
+}
+
+/// The images there are, in the home and in the system.
+fn image_there(path: str) -> Option<(str, str)> {
+    for name in ["$HOME/Screenshot 2026-12-25 at 1.02.03\u{202f}PM.png", "$HOME/shot.png", "$HOME/two.PNG", "$HOME/big.png", "$HOME/a dir/my shot.png", "$HOME/it's.png", "$HOME/скрин.png", "/usr/share/httpd/icons/up.png"] { if path == name { return .Some(("image/png", "AA==")) } }
+    .None
+}
+
+test "shots: what is pasted, dropped and typed becomes an image, or why it does not" {
+    provide { std.sys.Host } { assert told_of(differing("image", { _ => true }, 0, 2)?) == "" }
+}
+
+test "shots: the other half of the images' shots is as saved" {
+    provide { std.sys.Host } { assert told_of(differing("image", { _ => true }, 1, 2)?) == "" }
+}

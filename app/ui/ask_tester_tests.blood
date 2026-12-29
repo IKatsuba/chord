@@ -1,0 +1,45 @@
+namespace chord.ui
+
+test "permission: an empty list never selects, even after a tiny frame and a rebound rejection" {
+    let h = hand(80, 24)
+    let r = read_keys(r#"{"bindings":[{"context":"Confirmation","bindings":{"escape":null,"ctrl+k n":"confirm:no"}}]}"#)
+    assert r.problems.is_empty()
+    h.w.rebind(r.map.clone(), "")
+    h.reads("go\r")
+    h.asks(7, "Empty", "[]")
+    assert h.shows("No choices.") && h.lit() == "" && h.shows("Ctrl+k n to reject")
+    h.a.resize(1, 1)
+    h.pass(REST_MS)
+    h.reads("j1\r9")
+    assert h.answers() == ""
+    h.a.resize(120, 40)
+    h.pastes("\u{b}n\r")
+    assert h.answers() == "" && h.shows("No choices.")
+    h.reads("\u{b}n1")
+    assert h.answers() == "7 -" && h.draft() == ""
+}
+
+test "permission: styled review and choices survive reflow and a change of highlight" {
+    for outcome in ["failed", "caution"] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        let reason = chord.json.encoded("first\n\u{1b}[1;31m漢e\u{301}👩‍💻\u{1b}[0m last")
+        let option = chord.json.encoded("\u{1b}[1;32mAllow\u{1b}[0m")
+        let review = "{\"outcome\":\"$outcome\",\"reason\":$reason}"
+        let options = "[{\"optionId\":\"y\",\"kind\":\"allow_once\",\"name\":$option},{\"optionId\":\"n\",\"kind\":\"reject_once\",\"name\":\"No\"}]"
+        h.agent(["{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"a\",\"title\":\"Review\"},\"options\":$options,\"_meta\":{\"chord/permission\":{\"review\":$review}}}}"])
+        assert h.lit() == "1. Allow" && h.shows("漢e\u{301}👩‍💻")
+        assert h.shows("a1 - bold") && h.shows("a2 - bold")
+        h.pass(700)
+        h.reads("j")
+        for width in [20u16, 5, 1, 120] {
+            h.a.resize(width, 40)
+            h.frame()
+        }
+        assert h.lit() == "2. No" && h.shows("漢e\u{301}👩‍💻")
+        assert h.shows("a1 - bold") && h.shows("a2 - bold")
+        h.pass(REST_MS)
+        h.reads("\r")
+        assert h.answers() == "7 \"n\""
+    }
+}

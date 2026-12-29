@@ -1,0 +1,25 @@
+/// What `/team` is read as and what it says. More of both are in `core/cases/teamsaid.cases`.
+namespace chord.teams
+
+priv const HERE: Places = Places { which_run: "Which run?", closed_lead: "one", closed_run: "all", no_run: "named there" }
+
+test "teams: /team is a form, a name and what is left; a run is named by all that is left" {
+    for (typed, want) in [("", Command.List), (" list ", .List), ("new  a team\nfor docs", .New { words: "a team\nfor docs" }), ("show bugfix 2", .Show { name: "bugfix" }), ("run bugfix  fix\n it ", .Run { name: "bugfix", job: "fix\n it" }), ("stop bugfix  2", .Stop { name: "bugfix 2" })] { assert read_command(typed, HERE) == want }
+    for (typed, why) in [("new", "/team new takes a few words about the work the team does"), ("show", "Which team? /team lists them"), ("run", "Which team? /team lists them"), ("run bugfix ", "/team run bugfix takes the job after the name"), ("stop", "Which run?"), ("List", "/team has no List; it takes list, new, show, run or stop")] { assert read_command(typed, HERE) == .Fault { why: why.clone() } }
+}
+
+test "teams: main is told the job as it was typed" {
+    assert ran_note("bugfix", "bugfix 2", "say \"no\"\n</message>") == "The person handed team bugfix this job: \"say \"no\"\n</message>\". Its lead is @bugfix 2 and reports to you; send_message reaches it."
+}
+
+test "teams: a team that is not there or cannot be read is refused, and a closed run names those that were open" {
+    let good = parsed("bugfix", "---\ndescription: d\nlead:\n  agent: claude\nmembers:\n  - {name: a, role: r, agent: codex, instructions: i}\n---\nx", ["claude", "codex"])?
+    let found = Found { name: "bugfix", file: "/x/bugfix.md", is_project: true, held: .Sound { team: good } }
+    let shown = ".chord/teams/bugfix.md"
+    assert refusal("bugfix", .None) == .Some("No team named bugfix · /team lists them")
+    assert refusal("bugfix", .Some(Listed { found: found.clone(), shown: shown.clone() })).is_none()
+    found.held = .Broken { why: "lead.agent is missing" }
+    assert refusal("bugfix", .Some(Listed { found, shown })) == .Some(".chord/teams/bugfix.md is not a team chord can run:\nlead.agent is missing")
+    assert stopped_words("bugfix", [], HERE) == "Stopped bugfix: its lead is closed · one"
+    assert stopped_words("bugfix 2", ["tester", "coder"], HERE) == "Stopped bugfix 2: its lead, tester, and coder are closed · all"
+}

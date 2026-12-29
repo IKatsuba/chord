@@ -1,0 +1,45 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Linked { label: str, url: str }
+
+@derive(std.Json)
+priv struct Phrase { text: str, links: Vec<Linked> }
+
+/// The pieces of the line of each case.
+fn inlines(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Phrase = std.json.decode(line)?
+        let found = pieces_of(given, true)
+        out.push(found)
+        // What the searches remember changes nothing. Long lines are left out: without it they take too long.
+        let anew = if given.text.len() > 20_000 { found.clone() } else { pieces_of(given, false) }
+        if anew != found { out.push("anew\n$anew") }
+    }
+    out
+}
+
+priv fn pieces_of(given: Phrase, remembers: bool) -> str {
+    let links = cellkit.gfm.Links {}
+    for l in given.links { links.define(l.label, l.url) }
+    let d = cellkit.Doc {}
+    cellkit.gfm.read(mut d, given.text, mut links, remembers)
+    let out = ""
+    let ends: Vec<u64> = []
+    for i in 0..d.nodes.len() {
+        while ends.len() > 0 && ends[ends.len() - 1] <= i { ends.truncate(ends.len() - 1) }
+        for _ in ends { out.push(" ") }
+        let n = d.nodes[i]
+        out.push("${name_of(n.kind)} ${std.json.encode(d.text[n.from.to_u64()..n.to.to_u64()].clone())}\n")
+        ends.push(n.end.to_u64())
+    }
+    out
+}
+
+test "the parts of a line of Markdown" {
+    provide { std.sys.SystemFs } { check_answers("inlines", inlines(cases_of("inlines")?)?)? }
+}

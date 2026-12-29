@@ -1,0 +1,513 @@
+namespace chord.app
+
+const AT: chord.session.Now = chord.session.Now { ms: 1000, wall: 9000 }
+
+priv fn at(ms: u64) -> chord.session.Now { chord.session.Now { ms, wall: 8000 + ms } }
+
+priv fn spec(line: str) -> chord.session.Spec { chord.session.Spec { agent: "fake", command: .Line { line: line.clone() }, env: ["OWN=1"], cwd: "/w" } }
+
+/// What is for the thread, and then what was said, each once.
+fn App.told(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.out, []) {
+        all.push(match each {
+            .Start { proc, program } => "start $proc ${std.text.join(program.argv, "|")} ${std.text.join(program.env, "|")} ${program.cwd}",
+            .Write { proc, line } => "$proc < ${method_of(line)}",
+            .Stop { proc } => "stop $proc",
+            .Run { proc, program } => "run $proc ${std.text.join(program.argv, "|")} ${std.text.join(program.env, "|")} ${program.cwd}",
+            _ => "?",
+        })
+    }
+    for each in std.mem.replace(mut a.news, []) {
+        let said = match each.news {
+            .Ready => "ready",
+            .Failed { why, .. } => "failed $why",
+            .Gone { words } => "gone ${words.tail} ${words.lines.len()} ${words.before}",
+            .Taken { turn } => "taken $turn",
+            .Asked { wait } => "asked $wait",
+            .TurnOver { turn, .. } => "over $turn",
+            .Closed => "closed",
+            .GivenBack { prompts } => "back ${std.text.join(prompts.map { each => each.prompt.text.clone() }, ",")}",
+            _ => "?",
+        }
+        all.push("${each.session}: $said")
+    }
+    std.text.join(all, "; ")
+}
+
+priv fn method_of(line: str) -> str {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "BAD" }
+    if doc.root().get("method") is .Some(m) { m.as_str() ?? "" } else { "answer" }
+}
+
+fn App.says(mut a: App, proc: u64, lines: [str]) -> str {
+    let all: Vec<str> = []
+    for each in lines { all.push(each.clone()) }
+    a.heard(.Lines { proc, lines: move all }, AT)
+    a.told()
+}
+
+const INITIALIZED: str = "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}"
+const CREATED: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\"}}"
+const ASKED: str = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}}"
+
+priv fn ready() -> App {
+    let a = App.new(chord.host.Environment {})
+    let _ = a.open(spec("agent 'a b'"), AT)
+    let _ = a.says(1, [INITIALIZED, CREATED])
+    a
+}
+
+test "app: a session starts its command under a number of its own, and lines go both ways in order" {
+    let a = App.new(chord.host.Environment {})
+    assert a.open(spec("agent 'a b'"), AT) == 1
+    assert a.told() == "start 1 agent|a b OWN=1|CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 1 < initialize"
+    assert a.says(1, [INITIALIZED, CREATED]) == "1 < session/new; 1: ready"
+    assert a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.told() == "1 < session/prompt; 1: taken turn-1"
+    assert !a.want(0, .Interrupt, AT) && !a.want(2, .Interrupt, AT)
+    assert a.told() == ""
+}
+
+test "app: a command that cannot be run is a failed start, each time it is tried" {
+    let a = App.new(chord.host.Environment {})
+    let _ = a.open(spec("agent | tee log"), AT)
+    let why = "1: failed The agent command \"agent | tee log\" holds shell syntax; give a plain command line."
+    assert a.told() == why
+    let _ = a.want(1, .Open, AT)
+    assert a.told() == why
+}
+
+test "app: a new start has a new number, and what the old process still says is dropped" {
+    let a = App.new(chord.host.Environment {})
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.told()
+    a.heard(.Refused { proc: 1, why: "no such file" }, AT)
+    assert a.told() == "1: failed no such file" && a.procs == [0]
+    let _ = a.want(1, .Open, AT)
+    assert a.told() == "start 2 agent OWN=1|CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 2 < initialize"
+    assert a.says(1, [INITIALIZED, CREATED]) == "" && a.says(0, [INITIALIZED]) == ""
+    a.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    a.heard(.Closed { proc: 1, shut: .Ended, words: chord.host.Words {} }, AT)
+    a.heard(.Stuck { proc: 1, why: "", words: chord.host.Words {} }, AT)
+    assert a.told() == "" && a.sessions[0].phase is .Opening
+    assert a.says(2, [INITIALIZED, CREATED]) == "2 < session/new; 1: ready"
+}
+
+test "app: an agent that ends fails the turn once its process is gone, and is written to no more" {
+    let a = ready()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    let _ = a.told()
+    let words = chord.host.Words { tail: "\n last words \n", lines: [" last words "], before: 2 }
+    a.heard(.Closed { proc: 1, shut: .Ended, words: words.clone() }, AT)
+    assert a.told() == ""
+    a.heard(.Gone { proc: 1, exit: .Signal { number: 9 }, words }, AT)
+    assert a.told() == "1: gone last words 1 2; 1: over turn-1"
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "on" } }, AT)
+    assert a.told() == "1: taken turn-2; 1: over turn-2"
+    let stuck = ready()
+    stuck.heard(.Stuck { proc: 1, why: "it lives", words: chord.host.Words {} }, AT)
+    assert stuck.told() == "1: gone  0 0"
+    // One whose start failed says which process it is.
+    let unstarted = App.new(chord.host.Environment {})
+    let _ = unstarted.open(spec("agent"), AT)
+    let _ = unstarted.told()
+    let _ = unstarted.says(1, ["{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32603,\"message\":\"no\"}}"])
+    let _ = unstarted.told()
+    unstarted.heard(.Stuck { proc: 1, why: "it lives", words: chord.host.Words {}, pid: 77 }, AT)
+    assert unstarted.told() == "1: failed Agent process 77 did not exit after SIGKILL."
+}
+
+test "app: each session has its own process and its own time" {
+    let a = ready()
+    assert a.open(spec("other"), AT) == 2
+    let _ = a.told()
+    assert a.says(2, [INITIALIZED]) == "2 < session/new"
+    assert a.wake(AT).is_none()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "one" } }, AT)
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "two" } }, AT)
+    let _ = a.says(1, ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"])
+    assert a.wake(AT) == .Some(1000) && a.wake(at(1400)) == .Some(600)
+    a.due(at(1999))
+    assert a.told() == ""
+    a.heard(.Closed { proc: 2, shut: .Ended, words: chord.host.Words {} }, at(1700))
+    assert a.wake(at(1800)) == .Some(200)
+    a.due(at(2000))
+    assert a.told() == "1 < session/prompt; 1: over turn-1"
+    a.due(at(2300))
+    assert a.told() == "stop 2"
+    a.heard(.Gone { proc: 2, exit: .Code { code: 3 }, words: chord.host.Words {} }, at(2400))
+    assert a.told() == "2: failed it closed its connection before answering session/new."
+}
+
+test "app: an agent is told its directory in JSON's words and started in the one the system has" {
+    for (dir, said) in [("/w/\u{10d800}", "/w/\\udbf6\\udc00"), ("/w/\u{1f600} \"é", "/w/\u{1f600} \\\"é")] {
+        let a = App.new(chord.host.Environment {})
+        let _ = a.open(chord.session.Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: dir.clone() }, AT)
+        assert (if a.out[0] is .Start { program, .. } { program.cwd == dir } else { false })
+        a.out = []
+        a.heard(.Lines { proc: 1, lines: [INITIALIZED.clone()] }, AT)
+        assert (if a.out[0] is .Write { line, .. } { line.contains("{\"cwd\":\"$said\",") } else { false })
+    }
+}
+
+test "app: closing answers what waits before the agent is asked to end" {
+    let a = ready()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    let _ = a.told()
+    assert a.says(1, [ASKED]) == "1: asked 1"
+    a.close(AT)
+    assert a.told() == "1 < answer; stop 1"
+    a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT)
+    assert a.told() == "1: closed"
+}
+
+test "app: a setting is asked of the agent in one line, and what it came to is told" {
+    let a = App.new(chord.host.Environment {})
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [INITIALIZED, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","configOptions":[{"id":"e","name":"Effort","type":"select","currentValue":"lo","options":[{"value":"lo","name":"Low"},{"value":"hi","name":"High"}]}]}}"#])
+    for (ask, answer, said, failed) in [
+        (2u64, r#""result":{"configOptions":[{"id":"e","name":"Effort","type":"select","currentValue":"hi","options":[{"value":"lo","name":"Low"},{"value":"hi","name":"High"}]}]}"#, "Effort set to High", false),
+        (3, r#""error":{"code":1,"message":"No"}"#, "Could not set Effort to High: No", true),
+    ] {
+        assert a.want(1, .SetOption { id: "e", value: "hi" }, AT)
+        assert a.out.len() == 1
+        let line = if a.out[0] is .Write { line, .. } { line.clone() } else { "" }
+        assert line.contains("\"method\":\"session/set_config_option\"") && line.contains("\"configId\":\"e\"") && line.contains("\"value\":\"hi\"")
+        a.out = []
+        a.heard(.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":$ask,$answer}"] }, AT)
+        assert a.news.len() == 1 && (if a.news[0].news is .Noted { text, has_failed } { text == said && has_failed == failed } else { false })
+        a.news = []
+    }
+}
+
+test "app: a command of the person's runs in the session's folder and chord's environment, under a number of its own" {
+    let a = App.new(chord.host.Environment {})
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.told()
+    let _ = a.want(1, .Run { command: "echo 'a b'" }, AT)
+    assert a.told() == "run 2 /bin/sh|-c|echo 'a b'  /w"
+    let _ = a.want(1, .StopRun, AT)
+    assert a.told() == "stop 2"
+    a.heard(.Printed { proc: 2, is_error: false, text: "out" }, AT)
+    a.heard(.Printed { proc: 3, is_error: false, text: "not its" }, AT)
+    a.heard(.Ran { proc: 2, code: .None, is_stopped: true }, AT)
+    let _ = a.want(1, .Run { command: "x" }, AT)
+    a.heard(.Refused { proc: 3, why: "cannot start /bin/sh: No" }, AT)
+    let runs: Vec<chord.transcript.ShellRun> = []
+    for e in a.sessions[0].transcript.entries { if e.body is .Shell { run } { runs.push(run.clone()) } }
+    assert runs.len() == 2 && runs[0].out == "out" && runs[0].is_stopped && !runs[0].is_running
+    assert runs[1].error == .Some("cannot start /bin/sh: No") && !runs[1].is_running
+    // The agent it has beside them is still starting.
+    assert a.sessions[0].phase is .Opening
+}
+
+test "app: files are looked for under a number of its own, and what comes too late is dropped" {
+    let a = ready()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "see @a.txt @b.txt" } }, AT)
+    assert a.told() == "1: taken turn-1"
+    let asked = std.mem.replace(mut a.finds, [])
+    let .Find { id, names, cwd } = asked[0].clone() else { return assert false }
+    assert asked.len() == 1 && id == 2 && names == ["a.txt", "b.txt"] && cwd == "/w"
+    a.heard(.Found { id: 9, names: ["a.txt"] }, AT)
+    assert a.told() == ""
+    a.heard(.Found { id, names: ["a.txt"] }, AT)
+    assert a.told() == "1 < session/prompt"
+    a.heard(.Found { id, names: ["a.txt"] }, AT)
+    assert a.told() == ""
+    // One nobody waits for any more is ended.
+    let b = ready()
+    let _ = b.want(1, .Send { prompt: chord.session.Prompt { text: "@a.txt" } }, AT)
+    let _ = b.want(1, .Interrupt, AT)
+    assert b.finds.len() == 2 && b.finds[1] is .Forget { id: ended } && ended == 2
+    let _ = b.told()
+    b.heard(.Found { id: 2, names: ["a.txt"] }, AT)
+    assert b.told() == ""
+}
+
+test "app: a turn whose names nobody looks up, for a finder that is held by a slow file, ends by Esc, and the next prompt goes" {
+    let a = ready()
+    let _ = a.read(["/slow.png"])
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "see @a.txt" } }, AT)
+    assert a.told() == "1: taken turn-1" && !(a.sessions[0].transcript.turn is .Idle)
+    let _ = a.want(1, .Interrupt, AT)
+    assert a.sessions[0].transcript.turn is .Idle && !a.told().contains("session/")
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.told().contains("1 < session/prompt")
+}
+
+/// What is for the records, and the warnings of the first session.
+priv fn App.recorded(mut a: App) -> str {
+    let out = ""
+    for each in std.mem.replace(mut a.records, []) {
+        if each is .Head { session, text } { out.push("$session begins with ${text.lines().len()}; ") }
+        if each is .Append { session, text } { out.push("$session: ${text.lines().len()} lines, ${if text.contains("\"type\":\"prompt\"") { "a prompt" } else { "none" }}; ") }
+    }
+    for each in a.sessions[0].transcript.entries { if each.body is .Warning { message } { out.push("$message; ") } }
+    out
+}
+
+test "app: what a session keeps goes to the records under its number, and what could not be written is said in it" {
+    let a = ready()
+    assert a.recorded() == ""
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.recorded() == "1 begins with 3; 1: 4 lines, a prompt; "
+    let _ = a.want(1, .Interrupt, AT)
+    assert a.recorded() == "1: 1 lines, none; "
+    for path in ["/r/a.jsonl", "/r/b.jsonl"] { a.heard(.Named { session: 1, path: path.clone() }, AT) }
+    let file = try a.files.get(1)
+    assert file is .Ok(path) && path == "/r/b.jsonl"
+    a.heard(.NotKept { session: 1, why: "FileSystemException: x" }, AT)
+    assert a.recorded() == "Could not keep this session's record: FileSystemException: x; "
+    // Of a session that has been closed nothing is said any more.
+    a.close(AT)
+    a.heard(.NotKept { session: 1, why: "again" }, AT)
+    assert a.recorded() == "Could not keep this session's record: FileSystemException: x; "
+}
+
+test "app: without a place for records it says so, and nothing is asked to be written" {
+    let a = ready()
+    a.keep_none("Bad state: none", AT)
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.recorded() == "Could not keep this session's record: Bad state: none; "
+}
+
+test "app: a session that is opened again goes on in its record, and hears of its past alone" {
+    let a = App.new(chord.host.Environment {})
+    for (id, path) in [("one", "/r/1.jsonl"), ("two", "/r/2.jsonl")] {
+        let s = spec("agent")
+        s.resume = .Some(chord.session.Resume { id: id.clone(), record: .Some(path.clone()) })
+        let _ = a.open(move s, AT)
+    }
+    assert a.told() == ""
+    let asked = [if each is .Recall { session, path } { "$session $path" } else { "?" } for each in a.records]
+    assert asked == ["1 /r/1.jsonl", "2 /r/2.jsonl"]
+    let file = try a.files.get(2)
+    assert file is .Ok(path) && path == "/r/2.jsonl"
+    a.heard(.Recalled { session: 2, past: chord.record.Past {} }, AT)
+    let started = a.told()
+    assert started.starts_with("start ") && !started.contains("; start ")
+    a.heard(.NotRecalled { session: 1, why: "no" }, AT)
+    assert a.told() == "1: failed no"
+}
+
+test "app: a session is one to come back to once a prompt was sent in it, or once it was opened again" {
+    let a = ready()
+    assert a.resumable().is_none()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.resumable() == .Some(("fake", "s", .None))
+    a.heard(.Named { session: 1, path: "/r/a.jsonl" }, AT)
+    assert a.resumable() == .Some(("fake", "s", .Some("/r/a.jsonl")))
+    let b = App.new(chord.host.Environment {})
+    let s = spec("agent")
+    s.resume = .Some(chord.session.Resume { id: "old", record: .Some("/r/1.jsonl") })
+    let _ = b.open(move s, AT)
+    b.heard(.Recalled { session: 1, past: chord.record.Past {} }, AT)
+    let _ = b.says(1, ["{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}"])
+    // Not before the agent has it.
+    assert b.resumable().is_none()
+    let _ = b.says(1, ["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"])
+    assert b.resumable() == .Some(("fake", "old", .Some("/r/1.jsonl")))
+}
+
+/// What the agent asks for, as the session `s`.
+const WORKS: str = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"more\"}}}}"
+
+/// Lets the time come, and says what is for the threads then.
+priv fn App.comes(mut a: App, ms: u64) -> str {
+    a.due(at(ms))
+    a.told()
+}
+
+test "app: another session starts at once, and the one before it is told to stop, waited for and gone with its process" {
+    let a = ready()
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "next" } }, AT)
+    let _ = a.want(1, .Run { command: "sleep 9" }, AT)
+    let _ = a.says(1, [ASKED])
+    let _ = a.told()
+    a.replace(.None, AT)
+    assert a.told() == "1 < session/cancel; 1 < answer; stop 2; start 3 agent|a b OWN=1|CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 3 < initialize; 1: back next"
+    assert a.sessions[0].number == 2 && a.sessions[0].transcript.entries.is_empty() && a.procs == [3, 1]
+    // It is stopped once its turn is over and nothing has come of it for a second; nothing it says is heard of.
+    assert a.says(1, [WORKS]) == "" && a.comes(1900) == ""
+    a.heard(.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"cancelled\"}}"] }, at(2500))
+    a.heard(.Lines { proc: 1, lines: [ASKED.clone(), WORKS.clone()] }, at(2600))
+    assert a.told() == "1 < answer"
+    assert a.comes(3599) == "" && a.wake(at(3599)) == .Some(1)
+    assert a.comes(3600) == "stop 1"
+    a.heard(.Ran { proc: 2, code: .None, is_stopped: true }, at(3700))
+    a.heard(.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }, at(3800))
+    assert a.told() == "1: closed" && a.sessions.len() == 1 && a.procs == [3]
+    // Turns are counted on, that of the queue too, and the new one has its own answers.
+    assert a.says(3, [INITIALIZED, CREATED]) == "3 < session/new; 2: ready"
+    let _ = a.want(2, .Send { prompt: chord.session.Prompt { text: "again" } }, AT)
+    assert a.told() == "3 < session/prompt; 2: taken turn-3"
+}
+
+test "app: one that was left and does not end is stopped after five seconds, and at once when chord closes" {
+    for is_closed in [false, true] {
+        let a = ready()
+        let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+        a.replace(.None, AT)
+        let _ = a.told()
+        if is_closed {
+            a.close(at(1100))
+            assert a.told() == "stop 2; stop 1"
+        } else { assert a.comes(5999) == "" && a.comes(6000) == "stop 1" }
+        assert a.comes(20_000) == ""
+    }
+}
+
+test "app: one whose agent is not there, or not yet, is left at once" {
+    let gone = ready()
+    gone.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    let _ = gone.told()
+    gone.replace(.None, AT)
+    assert gone.told() == "start 2 agent|a b OWN=1|CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; 2 < initialize; 1: closed" && gone.sessions.len() == 1
+    let young = App.new(chord.host.Environment {})
+    let _ = young.open(spec("agent"), AT)
+    let _ = young.told()
+    for n in 1..4u64 { young.replace(.None, AT); assert young.told() == "stop $n; start ${n + 1} agent OWN=1|CLAUDE_CODE_ENABLE_TODO_TOOLS=1 /w; ${n + 1} < initialize" }
+    assert young.sessions.len() == 4
+    for n in 1..4u64 { young.heard(.Gone { proc: n, exit: .Code { code: 0 }, words: chord.host.Words {} }, AT) }
+    assert young.sessions.len() == 1 && young.sessions[0].number == 4
+}
+
+test "app: what opens a session again and why nothing is kept go by the one that is there, whichever is told of" {
+    let a = ready()
+    a.heard(.Named { session: 1, path: "/r/1.jsonl" }, AT)
+    let _ = a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    assert a.resumable() == .Some(("fake", "s", .Some("/r/1.jsonl")))
+    a.replace(.None, AT)
+    // The old one's record is named late: it is not the new one's.
+    a.heard(.Named { session: 1, path: "/r/2.jsonl" }, AT)
+    assert a.resumable().is_none()
+    a.replace(.Some(chord.session.Resume { id: "s", record: .Some("/r/2.jsonl") }), AT)
+    let _ = a.told()
+    a.heard(.NotKept { session: 1, why: "disk full" }, AT)
+    assert a.sessions.len() == 3
+    for i in 0..3 { assert a.sessions[i].transcript.entries.any({ each => each.body is .Warning { .. } }) == (i == 0) }
+}
+
+/// What the terminal is told, the variable by its value alone.
+fn App.tells_of(mut a: App) -> str {
+    a.report()
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.tells, []) {
+        all.push(match each {
+            .Bell => "bell",
+            .Note { text, .. } => "[$text]",
+            .Session { id } => "=$id",
+            .Record { record } => "${std.text.show(record.state).replace("State.", "")} ${record.title}",
+        })
+    }
+    std.text.join(all, "; ")
+}
+
+const OVER: str = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"stopReason\":\"end_turn\"}}"
+
+test "app: the session is told of once its first prompt is in the record, and none that was let go" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Osc9)
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [INITIALIZED, CREATED])
+    assert a.tells_of() == "=; Idle "
+    a.records.clear()
+    assert a.want(1, .Send { prompt: chord.session.Prompt { text: "go on" } }, AT)
+    assert a.tells_of() == "Working ; Working go on"
+    // It is asked for behind what is to be written.
+    assert a.records.len() == 3 && a.records[1] is .Append { .. } && a.records[2] is .Flush { session: 1 }
+    let _ = a.says(1, [OVER])
+    assert a.tells_of() == "[fake is waiting for your input]; Done go on"
+    a.heard(.Flushed { session: 1 }, AT)
+    assert a.tells_of() == "=s"
+    a.keyed()
+    assert a.tells_of() == "Idle go on"
+    // From then on it is not asked for.
+    a.records.clear()
+    assert a.want(1, .Send { prompt: chord.session.Prompt { text: "more" } }, AT)
+    assert !a.records.any({ each => each is .Flush { .. } })
+    let _ = a.tells_of()
+    a.replace(.None, AT)
+    assert a.tells_of() == "=; Idle "
+    a.heard(.Flushed { session: 1 }, AT)
+    let _ = a.says(1, ["{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}"])
+    assert a.tells_of() == ""
+}
+
+test "app: once chord leaves nothing is told of what happens then" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Bell)
+    let _ = a.open(spec("agent"), AT)
+    let _ = a.says(1, [INITIALIZED, CREATED])
+    assert a.want(1, .Send { prompt: chord.session.Prompt { text: "go" } }, AT)
+    let _ = a.tells_of()
+    a.hush()
+    a.close(AT)
+    let _ = a.says(1, [OVER])
+    a.heard(.Flushed { session: 1 }, AT)
+    assert a.tells_of() == ""
+}
+
+/// A session of `agent`, up with its permission option at `value`.
+priv fn App.risks(mut a: App, agent: str, value: str) {
+    let _ = a.open(chord.session.Spec { agent: agent.clone(), command: .Argv { argv: ["x"] }, cwd: "/w" }, AT)
+    let _ = a.says(a.made, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",\"configOptions\":${permission_at(value)}}}"])
+}
+
+priv fn permission_at(value: str) -> str { "[{\"id\":\"permission\",\"name\":\"Permission\",\"type\":\"select\",\"currentValue\":\"$value\",\"options\":[{\"value\":\"read-only\",\"name\":\"R\"},{\"value\":\"full-access\",\"name\":\"F\"}]}]" }
+
+priv fn moved_to(value: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"config_option_update\",\"configOptions\":${permission_at(value)}}}}" }
+
+/// What was asked of the record of notices.
+fn App.asked_notices(mut a: App) -> str {
+    let all: Vec<str> = []
+    for each in std.mem.replace(mut a.records, []) {
+        if each is .AskNotice { number, file, .. } { all.push("ask $number $file") }
+        if each is .Dismiss { file, name } { all.push("dismiss $file $name") }
+    }
+    std.text.join(all, "; ")
+}
+
+test "app: dimcode's notice is due once each time a session gets where it can start others, and again in the next session" {
+    let a = App.new(chord.host.Environment {})
+    a.watch(.Some("/n"))
+    a.risks("dimcode", "read-only")
+    assert a.asked_notices() == ""
+    // There and back again in one read.
+    let _ = a.says(1, [moved_to("full-access"), moved_to("read-only"), moved_to("full-access"), moved_to("full-access")])
+    assert a.asked_notices() == "ask 1 /n; ask 2 /n"
+    a.heard(.Noticed { number: 1, is_dismissed: false }, AT)
+    assert !a.notice.is_open()
+    a.heard(.Noticed { number: 2, is_dismissed: false }, AT)
+    assert a.notice.is_open()
+    // It stays, whatever becomes of the session.
+    a.heard(.Gone { proc: 1, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+    assert a.notice.is_open()
+    a.close_notice(false)
+    assert a.asked_notices() == "" && !a.notice.is_open()
+    a.replace(.None, AT)
+    let _ = a.says(a.made, [INITIALIZED, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"t\",\"configOptions\":${permission_at("full-access")}}}"])
+    assert a.asked_notices() == "ask 3 /n"
+    a.heard(.Noticed { number: 3, is_dismissed: false }, AT)
+    a.close_notice(true)
+    assert a.asked_notices() == "dismiss /n dimcode-agents"
+    let _ = a.says(a.made, [moved_to("read-only").replace("\"s\"", "\"t\""), moved_to("full-access").replace("\"s\"", "\"t\"")])
+    assert a.asked_notices() == ""
+    // It could not be written: the next time it comes.
+    a.heard(.NotDismissed, AT)
+    let _ = a.says(a.made, [moved_to("read-only").replace("\"s\"", "\"t\""), moved_to("full-access").replace("\"s\"", "\"t\"")])
+    assert a.asked_notices() == "ask 5 /n"
+}
+
+test "app: no other agent has the notice, nor one that nobody watches; without a record it opens at once" {
+    for (agent, watches, file, opens) in [("mine", true, "/n", false), ("dimcode", false, "/n", false), ("dimcode", true, "", true)] {
+        let a = App.new(chord.host.Environment {})
+        if watches { a.watch(if file.is_empty() { .None } else { .Some(file.clone()) }) }
+        a.risks(agent, "full-access")
+        assert a.asked_notices() == "" && a.notice.is_open() == opens
+        a.close_notice(true)
+        if file.is_empty() { assert a.asked_notices() == "" }
+    }
+}

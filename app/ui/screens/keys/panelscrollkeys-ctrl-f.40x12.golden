@@ -1,0 +1,26 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ──────────────────────────────────────
+  ── ↑ 5 lines above ───────────────────
+  alt + ← → to move by word
+  cmd + ← → to line start or end
+  cmd + a to select all input
+  cmd + z to undo, with shift to redo
+  ── ↓ 36 lines below ──────────────────
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-39 - - dim
+1:2-40 - - dim
+2:2-27 - - dim
+3:2-32 - - dim
+4:2-29 - - dim
+5:2-37 - - dim
+6:2-40 - - dim
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

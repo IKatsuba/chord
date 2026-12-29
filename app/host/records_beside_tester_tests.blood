@@ -1,0 +1,35 @@
+namespace chord.host
+
+test "records: a clear arriving during a failed child write drops only that agent's pending lines and still flushes" {
+    let link = Link.open()
+    provide { std.sys.Host, std.os.Libc, Driven(link.records) } {
+        link.record(.Beside { session: 2, first: 2 })
+        link.record(.Append { session: 2, text: "old\n" })
+        Drives.plan([Turn { code: 13, meanwhile: [
+            .Beside { session: 3, first: 2 },
+            .Append { session: 3, text: "dropped\n" },
+            .Flush { session: 3 },
+            .Beside { session: 4, first: 4 },
+            .Append { session: 4, text: "other\n" },
+            .Append { session: 1, text: "main\n" },
+        ] }])
+        let n: u64 = 0
+        let flushed: Vec<u64> = []
+        keep_records(link, "/r") {
+            if n == 0 {
+                link.record(.Append { session: 3, text: "later\n" })
+                link.record(.Flush { session: 3 })
+                link.record(.Leave)
+            }
+            n += 1
+            for event in link.next() {
+                assert !(event is .NotKept { .. })
+                if event is .Flushed { session } { flushed.push(session) }
+            }
+        }
+        assert flushed == [3, 3]
+        assert Drives.asked() == ["0 old\n", "1 other\n", "2 main\n", "3 later\n"]
+        assert Drives.open() == 0
+    }
+    Link.close(move link)
+}

@@ -1,0 +1,498 @@
+/// The list of the window's agents under the status line, there only while one is open beside main: whose each row is, what the agent is and does,
+/// and what of it the person has not seen. docs/design/CHD-694.md, section 2.
+namespace chord.ui
+
+/// How a part of a row is drawn. `AtWork` is what runs.
+@derive(Copy, Eq, Show)
+pub enum Tone { Dim, AtWork, Warning, Error }
+
+@derive(Eq)
+pub struct Toned { pub text: str, pub tone: Tone }
+
+/// Of an agent what its row says.
+pub struct Member {
+    pub key: u64
+    pub name: str
+    pub runtime: str
+    pub model: str = ""
+    pub effort: str = ""
+    /// Its place among the theme's colours of agents; main has none.
+    pub colour: Option<u64> = .None
+    /// It is the one in front.
+    pub is_picked: bool = false
+    pub state: Toned
+    /// What is new of it: a sign, and the words after it.
+    pub news: Option<(str, Toned)> = .None
+    /// Its state has a time that goes on.
+    pub is_timed: bool = true
+    /// Its row stays though it was closed.
+    pub is_closed: bool = false
+    /// Of a lead and of each member its lead's key.
+    pub team: Option<u64> = .None
+    /// Ahead of a member's name, `├─` or `└─`; "" for any other.
+    pub branch: str = ""
+    /// The row stands for a lead with its members, by what they say together.
+    pub folded: Option<Folded> = .None
+    /// How pressing its state is, the most pressing first, and since when; none while it is idle.
+    pub rank: Option<(u64, u64)> = .None
+    pub stopped: u64 = 0
+    /// The time all of that is told by.
+    pub now: u64 = 0
+}
+
+/// A team in one row: the names of its members, how many agents it has with the lead, and what is said of all of them.
+pub struct Folded { pub names: Vec<str>, pub count: u64, pub state: Toned, pub news: Option<(str, Toned)>, pub is_timed: bool }
+
+priv fn Member.shown_state(m: Member) -> Toned { if m.folded is .Some(all) { all.state.clone() } else { m.state.clone() } }
+
+priv fn Member.shown_news(m: Member) -> Option<(str, Toned)> { if m.folded is .Some(all) { all.news.clone() } else { m.news.clone() } }
+
+/// Whether the list has a time that goes on, one of a folded member's too.
+pub fn any_timed(rows: [Member]) -> bool { rows.any { m => if m.folded is .Some(all) { all.is_timed } else { m.is_timed } } }
+
+/// The rows as they are drawn in `width` cells: each member under its lead. Where that takes more than `limit` lines every team but the one that the agent
+/// in front is of is folded into its lead's row.
+pub fn team_rows(all: [Member], width: u64, limit: u64) -> Vec<Member> {
+    let whole: Vec<Member> = []
+    for i in 0..all.len() {
+        let m = all[i].clone()
+        if m.is_under() { m.branch = if all[i + 1..].any({ each => each.team == m.team }) { "├─" } else { "└─" } }
+        whole.push(move m)
+    }
+    if !all.any({ m => m.is_under() }) || heights(table(whole, width).rows) <= limit { return whole }
+    let front: Option<u64> = .None
+    for m in all { if m.is_picked { front = m.team } }
+    let out: Vec<Member> = []
+    for m in whole {
+        if m.team.is_none() || m.team == front {
+            out.push(m.clone())
+            continue
+        }
+        if m.is_under() { continue }
+        let lead = m.clone()
+        let members: Vec<Member> = [each.clone() for each in whole if each.is_under() && each.team == m.team]
+        lead.folded = as_one(m, members)
+        out.push(move lead)
+    }
+    out
+}
+
+/// Whether it is a member of a team whose lead has a row.
+priv fn Member.is_under(m: Member) -> bool { m.team.is_some() && m.team != .Some(m.key) }
+
+/// The most pressing of the lead and its open members says the state, of equals the one for the longest, a member with its name. All idle, the one that
+/// stopped last does.
+priv fn as_one(lead: Member, members: [Member]) -> Option<Folded> {
+    if members.is_empty() { return .None }
+    let open = [each.clone() for each in members if !each.is_closed]
+    let out = Folded { names: [each.name.clone() for each in members], count: open.len() + 1, state: lead.state.clone(), news: lead.news.clone(), is_timed: lead.is_timed || open.any({ each => each.is_timed }) }
+    // Its members were closed with it.
+    if lead.is_closed {
+        out.count = members.len() + 1
+        return .Some(move out)
+    }
+    let first = lead.rank
+    let stopped = lead.stopped
+    for each in open {
+        stopped = std.num.max(stopped, each.stopped)
+        let .Some(rank) = each.rank else { continue }
+        if first is .Some(best) { if rank.0 > best.0 || rank.0 == best.0 && rank.1 >= best.1 { continue } }
+        first = .Some(rank)
+        let mark = each.state.text.find(" ") catch { NotFound { .. } => 0 }
+        out.state = Toned { text: "${each.state.text[..mark]} ${each.name}:${each.state.text[mark..]}", tone: each.state.tone }
+    }
+    if first.is_none() { out.state.text = idle_words(stopped, lead.now) }
+    for each in open { if news_order(each.news) < news_order(out.news) { out.news = each.news.clone() } }
+    .Some(move out)
+}
+
+/// What comes first of what is new, a failure ahead of a reply and that of a message.
+priv fn news_order(news: Option<(str, Toned)>) -> u64 { if news is .Some((sign, _)) { if sign == "✗" { 0 } else if sign == "✓" { 1 } else { 2 } } else { 3 } }
+
+/// The tone of a state or of what is new, by the sign that it starts with.
+fn sign_tone(text: Option<str>) -> Tone {
+    let said = text ?? ""
+    if said.starts_with("●") { .Warning } else if said.starts_with("✗") { .Error } else if said.starts_with("✻") { .AtWork } else { .Dim }
+}
+
+/// What stands before the lines of a row: the mark of the one in front, or where the list goes on out of sight.
+@derive(Copy, Eq, Show)
+pub enum Gutter { None, Picked, Up, Down }
+
+/// A row laid out in its columns, each as wide as the widest of all.
+pub struct Laid {
+    pub at: u64
+    /// What stands dim ahead of the lines of the name: ahead of the first, and of each further one.
+    pub branch: str = ""
+    pub tree: str = ""
+    pub names: Vec<str>
+    pub detail: str
+    pub state: Option<Toned> = .None
+    pub news: Option<Toned> = .None
+    /// Under the detail, a line each from the row's second.
+    pub below: Vec<Vec<Toned>> = []
+}
+
+/// The rows as wide as the list is, and how wide the names are.
+pub struct Table { pub rows: Vec<Laid>, pub name_cells: u64 }
+
+/// A line in sight: that of a row, by its place in it.
+@derive(Copy, Eq, Show)
+pub struct Line { pub row: u64, pub at: u64, pub gutter: Gutter = .None }
+
+/// What of a table is in sight. `more` rows are not, and `top` lines stand above.
+pub struct Sight { pub lines: Vec<Line> = [], pub more: u64 = 0, pub top: u64 = 0 }
+
+/// Where the lines in sight begin while the list is read by line: only for that row, in that width and room.
+@derive(Copy, Eq, Show)
+pub struct ByLine { pub key: u64, pub width: u64, pub room: u64, pub top: u64 }
+
+/// What a step up or down in the list does.
+@derive(Copy, Eq, Show)
+pub enum ListMove {
+    /// Above main: the keys go back.
+    Leave
+    /// The row in front is taller than the list, and is read a line on.
+    Read(ByLine)
+    /// The last stays the last, and what is in sight of it too.
+    Stay
+    /// Another comes to the front, read by line where it says so.
+    Pick { key: u64, reading: Option<ByLine> }
+}
+
+/// What stands between two columns, two cells.
+priv const BETWEEN: str = "  "
+
+/// What one way of fitting the rows leaves in them, the fullest first: the effort goes first, then the model, then the words of what is new.
+@derive(Copy)
+priv struct Fit { has_model: bool, has_effort: bool, has_words: bool }
+
+/// What an agent does and what is new of it, `now` in the window's own time. One that is gone has no news, as its state says it.
+pub fn Member.tell(mut m: Member, s: chord.telling.Standing, has_failed: bool, now: u64) {
+    m.now = now
+    m.stopped = s.stopped ?? now
+    let failed: Option<chord.telling.Failure> = if s.unseen is .Some(unseen) { if unseen.of is .Failed { failure } { .Some(failure) } else { .None } } else { .None }
+    let gone: Option<chord.telling.Failure> = if s.is_gone { .Some(.Gone) } else if has_failed { .Some(.Start) } else if failed == .Some(.Turn) { .None } else { failed }
+    // The list has no time for one that is gone, though what it asks may still have one.
+    m.is_timed = gone.is_none()
+    m.state = if s.asking is .Some((ask, since)) { Toned { text: "● ${if ask is .Input { .. } { "input" } else { "permission" }} ${chord.words.elapsed(now.saturating_sub(since))}", tone: .Warning } } else if gone is .Some(how) { Toned { text: if how is .Gone { "✗ exited" } else { "✗ failed to start" }, tone: .Error } } else if s.working is .Some(since) { Toned { text: "✻ working ${chord.words.elapsed(now.saturating_sub(since))}", tone: .AtWork } } else { Toned { text: idle_words(m.stopped, now), tone: .Dim } }
+    m.rank = if s.asking is .Some((_, since)) { .Some((0, since)) } else if gone is .Some(how) { .Some((if how is .Gone { 1 } else { 2 }, if s.unseen is .Some(unseen) { unseen.since } else { 0 })) } else if s.working is .Some(since) { .Some((3, since)) } else { .None }
+    let .Some(unseen) = s.unseen else { return }
+    m.news = match unseen.of {
+        .Failed { .. } => if gone.is_some() { .None } else { .Some(("✗", Toned { text: "turn failed", tone: .Error })) },
+        .Replied => .Some(("✓", Toned { text: "new reply", tone: .Dim })),
+        .Message => .Some(("←", Toned { text: "new message", tone: .Dim })),
+    }
+}
+
+priv fn idle_words(stopped: u64, now: u64) -> str { "◦ idle ${chord.words.briefly(now.saturating_sub(stopped))}" }
+
+/// Lays all rows out in `width` cells. The names have a third of it at the most and wrap in that. The first way of fitting holds for all rows in
+/// which the widest has room; past the last, the state goes under the detail in the row that needs the most, one after the other.
+pub fn table(members: [Member], width: u64) -> Table {
+    let widest: u64 = 0
+    for m in members {
+        widest = std.num.max(widest, cellkit.width.cells(m.name) + m.branch_cells())
+        // The names of those that are folded take part too, so that folding moves no column.
+        if m.folded is .Some(all) { for name in all.names { widest = std.num.max(widest, cellkit.width.cells(name) + BRANCH_CELLS) } }
+    }
+    let names = std.num.min(std.num.max(width / 3, 1), widest)
+    // After the gutter and the names.
+    let from = 2 + names + 2
+    let room = width.saturating_sub(from)
+    let states = [cellkit.width.cells(m.shown_state().text) for m in members]
+    for fit in [Fit { has_model: true, has_effort: true, has_words: true }, Fit { has_model: true, has_effort: false, has_words: true }, Fit { has_model: false, has_effort: false, has_words: true }] {
+        let (details, news) = columns(members, fit)
+        let beside = [true for _ in members]
+        if from + across(details, states, news, beside) <= width { return lay(members, details, news, beside, names, room) }
+    }
+    let (details, news) = columns(members, Fit { has_model: false, has_effort: false, has_words: false })
+    let beside = [true for _ in members]
+    while beside.contains(true) && from + across(details, states, news, beside) > width {
+        let (at, most): (u64, u64) = (0, 0)
+        for i in 0..members.len() {
+            let own = cellkit.width.cells(details[i]) + 2 + states[i] + (if news[i] is .Some(n) { 2 + cellkit.width.cells(n.text) } else { 0 })
+            // The lowest of those that need as much.
+            if beside[i] && own >= most {
+                at = i
+                most = own
+            }
+        }
+        beside[at] = false
+    }
+    lay(members, details, news, beside, names, room)
+}
+
+/// A branch and the blank behind it.
+priv const BRANCH_CELLS: u64 = 3
+
+priv fn Member.branch_cells(m: Member) -> u64 { if m.branch.is_empty() { 0 } else { BRANCH_CELLS } }
+
+/// What stands of each row's detail and news.
+priv fn columns(members: [Member], fit: Fit) -> (Vec<str>, Vec<Option<Toned>>) {
+    let details: Vec<str> = []
+    let news: Vec<Option<Toned>> = []
+    for m in members {
+        let parts: Vec<str> = [m.runtime.clone()]
+        // How many they are says more than the lead's model.
+        if m.folded is .Some(all) { parts.push("${all.count} ${if all.count == 1 { "agent" } else { "agents" }}") } else if fit.has_model && !m.model.is_empty() { parts.push(m.model.clone()) }
+        if m.folded.is_none() && fit.has_effort && !m.effort.is_empty() { parts.push(m.effort.clone()) }
+        details.push(std.text.join(parts, " · "))
+        news.push(if m.shown_news() is .Some((sign, words)) { .Some(Toned { text: if fit.has_words { "$sign ${words.text}" } else { sign.clone() }, tone: words.tone }) } else { .None })
+    }
+    (move details, move news)
+}
+
+/// The cells of the columns after the names, over the rows whose state stands beside their detail.
+priv fn across(details: [str], states: [u64], news: [Option<Toned>], beside: [bool]) -> u64 {
+    let (detail, state, new): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..details.len() {
+        if !beside[i] { continue }
+        detail = std.num.max(detail, cellkit.width.cells(details[i]))
+        state = std.num.max(state, states[i])
+        if news[i] is .Some(n) { new = std.num.max(new, cellkit.width.cells(n.text)) }
+    }
+    detail + 2 + state + (if new == 0 { 0 } else { 2 + new })
+}
+
+priv fn lay(members: [Member], details: [str], news: [Option<Toned>], beside: [bool], names: u64, room: u64) -> Table {
+    let (detail_cells, state_cells): (u64, u64) = (0, 0)
+    for i in 0..members.len() { if beside[i] {
+        detail_cells = std.num.max(detail_cells, cellkit.width.cells(details[i]))
+        state_cells = std.num.max(state_cells, cellkit.width.cells(members[i].shown_state().text))
+    } }
+    let rows: Vec<Laid> = []
+    for i in 0..members.len() {
+        let state = members[i].shown_state()
+        let own = names.saturating_sub(members[i].branch_cells())
+        let laid = Laid { at: i, names: [padded(each, own) for each in in_rows(members[i].name, own)], detail: "" }
+        if !members[i].branch.is_empty() {
+            laid.branch = "${members[i].branch} "
+            laid.tree = if members[i].branch == "├─" { "│  " } else { "   " }
+        }
+        if beside[i] {
+            laid.detail = padded(details[i], detail_cells)
+            laid.news = news[i].clone()
+            laid.state = .Some(if news[i].is_some() { Toned { text: padded(state.text, state_cells), tone: state.tone } } else { state.clone() })
+            rows.push(move laid)
+            continue
+        }
+        let lines: Vec<str> = if cellkit.width.cells(details[i]) > room { in_rows(details[i], room) } else { [details[i].clone()] }
+        laid.detail = lines[0].clone()
+        for line in lines[1..] { laid.below.push([Toned { text: line.clone(), tone: .Dim }]) }
+        let last = in_rows(state.text, room)
+        let end = last.try_pop() ?? ""
+        for line in last { laid.below.push([Toned { text: line.clone(), tone: state.tone }]) }
+        let used = cellkit.width.cells(end)
+        let line: Vec<Toned> = [Toned { text: move end, tone: state.tone }]
+        if news[i] is .Some(n) {
+            if used + 2 + cellkit.width.cells(n.text) <= room { line.push(Toned { text: "$BETWEEN${n.text}", tone: n.tone }) } else {
+                laid.below.push(move line)
+                line = [n.clone()]
+            }
+        }
+        laid.below.push(move line)
+        rows.push(move laid)
+    }
+    Table { rows: move rows, name_cells: names }
+}
+
+/// `text` at its spaces, and inside a word only where that alone is wider.
+priv fn in_rows(text: str, width: u64) -> Vec<str> {
+    let rows = cellkit.width.wrapped(text, std.num.max(width, 1))
+    if rows.is_empty() { [""] } else { rows }
+}
+
+pub fn Laid.height(r: Laid) -> u64 { std.num.max(r.names.len(), 1 + r.below.len()) }
+
+priv fn heights(rows: [Laid]) -> u64 {
+    let n: u64 = 0
+    for each in rows { n += each.height() }
+    n
+}
+
+/// At most this many of the window's rows, for the queue and for the agents each.
+pub fn list_limit(rows: u64) -> u64 { std.num.max(rows / 6, 2) }
+
+/// What is in sight in `limit` rows, never more. Past them the last says how many agents are not shown; with the keys the rows move only so far
+/// that the one in front is shown. A row that is taller than the list shows what fits, and is read by line where it is in front and the list has
+/// the keys, from where `reading` says.
+pub fn Table.sight(t: Table, members: [Member], limit: u64, width: u64, has_keys: bool, reading: Option<ByLine> = .None) -> Sight {
+    let room = std.num.max(limit, 1)
+    let total = heights(t.rows)
+    let out = Sight {}
+    if total <= room {
+        for i in 0..t.rows.len() { t.whole(i, members, has_keys, mut out.lines) }
+        return out
+    }
+    let at: u64 = 0
+    for i in 0..members.len() { if members[i].is_picked { at = i } }
+    if has_keys {
+        let is_tall = t.is_tall(at, total, room)
+        let from: Option<u64> = if reading is .Some(r) { if r.key == members[at].key && r.width == width && r.room == room { .Some(r.top) } else { .None } } else { .None }
+        if is_tall || from.is_some() {
+            out.top = if is_tall { t.window_top(at, room, from) } else { t.whole_top(at, room, from ?? 0) }
+            t.by_line(members, room, total, mut out)
+            return out
+        }
+    }
+    let start: u64 = 0
+    if has_keys { while start < at && start + t.fitting(start, room, members, has_keys).1 <= at { start += 1 } }
+    let (lines, count) = t.fitting(start, room, members, has_keys)
+    Sight { lines: move lines, more: t.rows.len() - count, top: heights(t.rows[..start]) }
+}
+
+/// What a step does, with the list drawn as `sight` has it in `limit` rows. A row that is taller comes into sight by the least way from where the list
+/// was, and so does one that fits while the list is read by line. As in the Dart app the way is counted with the rows of teams drawn as any others.
+pub fn Table.step(t: Table, members: [Member], is_down: bool, limit: u64, width: u64, reading: Option<ByLine>) -> ListMove {
+    let room = std.num.max(limit, 1)
+    let total = heights(t.rows)
+    let at: u64 = 0
+    for i in 0..members.len() { if members[i].is_picked { at = i } }
+    let sight = t.sight(members, room, width, true, reading)
+    if t.is_tall(at, total, room) {
+        let first = heights(t.rows[..at])
+        let is_more = if is_down { first + t.rows[at].height() > sight.top + room } else { first < sight.top }
+        if is_more { return .Read(ByLine { key: members[at].key, width, room, top: if is_down { sight.top + 1 } else { sight.top - 1 } }) }
+    }
+    if !is_down && at == 0 { return .Leave }
+    if is_down && at + 1 >= members.len() { return .Stay }
+    let next = if is_down { at + 1 } else { at - 1 }
+    if members.any({ m => !m.branch.is_empty() || m.folded.is_some() }) {
+        let flat = flattened(members)
+        let its = table(flat, width)
+        return its.bring(flat, next, heights(its.rows), room, width, sight.top, reading.is_some())
+    }
+    t.bring(members, next, total, room, width, sight.top, reading.is_some())
+}
+
+/// What a step up does from the row under the list: the last agent comes to the front, whichever is there.
+pub fn Table.step_from_below(t: Table, members: [Member], limit: u64, width: u64) -> ListMove requires !members.is_empty() {
+    let room = std.num.max(limit, 1)
+    let top = t.sight(members, room, width, true).top
+    let flat = flattened(members)
+    let its = table(flat, width)
+    its.bring(flat, members.len() - 1, heights(its.rows), room, width, top, false)
+}
+
+priv fn flattened(members: [Member]) -> Vec<Member> {
+    let out: Vec<Member> = []
+    for m in members {
+        let own = m.clone()
+        own.branch = ""
+        own.folded = .None
+        out.push(move own)
+    }
+    out
+}
+
+/// The agent at `next` comes to the front, with the list drawn from the line `from` on.
+priv fn Table.bring(t: Table, members: [Member], next: u64, total: u64, room: u64, width: u64, from: u64, is_reading: bool) -> ListMove {
+    let key = members[next].key
+    if total <= room { return .Pick { key, reading: .None } }
+    let first = heights(t.rows[..next])
+    if t.is_tall(next, total, room) { return .Pick { key, reading: .Some(ByLine { key, width, room, top: std.num.min(first, std.num.max((first + 1).saturating_sub(room), from)) }) } }
+    .Pick { key, reading: if is_reading { .Some(ByLine { key, width, room, top: t.whole_top(next, room, from) }) } else { .None } }
+}
+
+/// Whether the row in front would not be in sight whole beside the line that counts the others.
+priv fn Table.is_tall(t: Table, at: u64, total: u64, room: u64) -> bool { t.rows[at].height() > (if total > room { room - 1 } else { room }) }
+
+/// From where the row's first line, or a line of it, is in sight: `from` or as near as that goes.
+priv fn Table.window_top(t: Table, at: u64, room: u64, from: Option<u64>) -> u64 {
+    let first = heights(t.rows[..at])
+    let lowest = (first + 1).saturating_sub(room)
+    let highest = std.num.max(lowest, std.num.min(heights(t.rows).saturating_sub(room), (first + t.rows[at].height()).saturating_sub(room)))
+    std.num.min(highest, std.num.max(lowest, from ?? lowest))
+}
+
+/// The least way from `top` to where the row is in sight whole.
+priv fn Table.whole_top(t: Table, at: u64, room: u64, top: u64) -> u64 {
+    let first = heights(t.rows[..at])
+    std.num.min(heights(t.rows).saturating_sub(room), std.num.min(first, std.num.max(top, (first + t.rows[at].height()).saturating_sub(room))))
+}
+
+/// A window of `room` lines, whatever rows they are of.
+priv fn Table.by_line(t: Table, members: [Member], room: u64, total: u64, mut out: Sight) {
+    let n: u64 = 0
+    let end = out.top + room
+    for i in 0..t.rows.len() { for line in 0..t.rows[i].height() {
+        if n >= out.top && n < end { out.lines.push(Line { row: i, at: line, gutter: if line == 0 && members[i].is_picked { .Picked } else if n == out.top && n > 0 { .Up } else if n + 1 == end && end < total { .Down } else { .None } }) }
+        n += 1
+    } }
+}
+
+priv fn Table.whole(t: Table, i: u64, members: [Member], has_keys: bool, mut out: Vec<Line>) { for line in 0..t.rows[i].height() { out.push(Line { row: i, at: line, gutter: if line == 0 && has_keys && members[i].is_picked { .Picked } else { .None } }) } }
+
+/// The lines from the row `from` on that fit beside the one that counts the others, and of how many rows they are.
+priv fn Table.fitting(t: Table, from: u64, room: u64, members: [Member], has_keys: bool) -> (Vec<Line>, u64) {
+    let out: Vec<Line> = []
+    let count: u64 = 0
+    for i in from..t.rows.len() {
+        // The last takes that line too where no row is out of sight.
+        let left = (if i + 1 == t.rows.len() && from == 0 { room } else { std.num.max(room - 1, 1) }) - out.len()
+        let height = t.rows[i].height()
+        if height <= left {
+            t.whole(i, members, has_keys, mut out)
+            count += 1
+            continue
+        }
+        if left > 0 && (count == 0 || height > room) {
+            for line in 0..left { out.push(Line { row: i, at: line, gutter: if line == 0 && has_keys && members[i].is_picked { .Picked } else if line + 1 == left { .Down } else { .None } }) }
+            count += 1
+        }
+        break
+    }
+    (move out, count)
+}
+
+/// The rows it takes.
+pub fn Sight.height(s: Sight) -> u64 { s.lines.len() + (if s.more > 0 { 1 } else { 0 }) }
+
+/// The lines as they are drawn, each cut in its middle where the window is narrower than the least it needs.
+pub fn Table.rows_of(t: Table, s: Sight, members: [Member], look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    for each in s.lines {
+        let row = t.rows[each.row]
+        let m = members[each.row]
+        // The mark has the colour alone, so none of its own without colours.
+        let line = match each.gutter {
+            .None => cellkit.Styled.of(BETWEEN),
+            .Picked => cellkit.Styled.of("❯ ", .{ foreground: look.permission.foreground }),
+            .Up => cellkit.Styled.of("↑ ", look.dim),
+            .Down => cellkit.Styled.of("↓ ", look.dim),
+        }
+        let name = look.agent(m.colour)
+        name.bold = m.is_picked
+        if each.at < row.names.len() {
+            line.push(if each.at == 0 { row.branch } else { row.tree }, look.dim)
+            line.push_ansi(chord.json.plain(row.names[each.at]), name)
+        } else { line.push(" ".repeat(t.name_cells)) }
+        if each.at == 0 {
+            line.push(BETWEEN)
+            line.push_ansi(chord.json.plain(row.detail), look.dim)
+            for part in [row.state.clone(), row.news.clone()] { if part is .Some(p) {
+                line.push(BETWEEN)
+                line.push(p.text, look.tone(p.tone))
+            } }
+        } else if each.at <= row.below.len() {
+            line.push(BETWEEN)
+            for part in row.below[each.at - 1] { line.push(part.text, look.tone(part.tone)) }
+        }
+        r.label(line, width, .{}, .{}, .{ wrap: .None, cut: .Middle })
+    }
+    if s.more > 0 { r.label(cellkit.Styled.of("  … +${s.more} more", look.dim), width, .{}, .{}, .{ wrap: .None }) }
+    r
+}
+
+fn Look.tone(l: Look, tone: Tone) -> tui.Style {
+    match tone {
+        .Dim => l.dim,
+        .AtWork => l.at_work,
+        .Warning => l.warning,
+        .Error => l.error,
+    }
+}
+
+/// The colour of an agent, by how many were opened before it.
+fn Look.agent(l: Look, colour: Option<u64>) -> tui.Style { if colour is .Some(n) { l.agents[n % l.agents.len()] } else { tui.Style {} } }

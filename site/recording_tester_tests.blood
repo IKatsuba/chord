@@ -1,0 +1,41 @@
+namespace site
+
+test "player: a label lasts through an unlabelled frame and the last step keeps its own at the end" {
+    let p = Player.new(Recording { frames: [
+        Frame { at: 0, rows: ["a"], label: .Some("first") },
+        Frame { at: 1600, rows: ["b"] },
+        Frame { at: 1700, rows: ["c"], label: .Some("last") },
+    ] })
+    p.restart(100)
+    assert p.go_on(1700) && p.screen()[0] == "b"
+    assert p.step() == (1, 2) && p.label() == .Some("first")
+    p.next_step(1700)
+    assert p.is_ended() && p.step() == (2, 2) && p.label() == .Some("last")
+    p.previous_step(1700)
+    assert p.at == 0 && p.label() == .Some("first") && !p.is_playing()
+}
+
+test "player: the clock follows time played across a pause and stops with the last frame" {
+    let p = Player.new(Recording { frames: [
+        Frame { at: 0, rows: ["a"] },
+        Frame { at: 2100, rows: ["b"] },
+    ] })
+    p.has_clock = true
+    p.play(50)
+    p.pause(900)
+    assert p.wait(4000).is_none() && !p.go_on(4000)
+    p.play(4000)
+    assert p.wait(4000) == .Some(150)
+    assert !p.go_on(4149) && p.go_on(4150)
+    assert p.go_on(5150) && p.wait(5150) == .Some(100)
+    assert p.go_on(5250) && p.is_ended() && p.wait(5250).is_none()
+}
+
+test "recording: two simultaneous frames are two steps even with no elapsed time" {
+    let p = Player.new(Recording { frames: [
+        Frame { at: 0, rows: ["a"] },
+        Frame { at: 0, rows: ["b"] },
+    ] })
+    assert !p.recording.is_still() && p.step() == (2, 2)
+    assert p.screen()[0] == "b" && p.label().is_none()
+}

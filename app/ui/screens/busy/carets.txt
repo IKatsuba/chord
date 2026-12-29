@@ -1,0 +1,195 @@
+cancelboth-0.40x12 4 9
+cancelboth-0.80x24 4 21
+cancelboth-ctrl-q.40x12 4 9
+cancelboth-ctrl-q.80x24 4 21
+cancelchord-0.40x12 4 9
+cancelchord-0.80x24 4 21
+cancelchord-done.40x12 4 9
+cancelchord-done.80x24 4 21
+cancelchord-held.40x12 none
+cancelchord-held.80x24 none
+cancelkey-0.40x12 4 9
+cancelkey-0.80x24 4 21
+cancelkey-ctrl-q.40x12 4 9
+cancelkey-ctrl-q.80x24 4 21
+cancelkey-esc.40x12 4 9
+cancelkey-esc.80x24 4 21
+cancelletter-0.40x12 4 9
+cancelletter-0.80x24 4 21
+cancelletter-q.40x12 5 9
+cancelletter-q.80x24 5 21
+cancelnone-0.40x12 4 9
+cancelnone-0.80x24 4 21
+cancelnone-esc.40x12 4 9
+cancelnone-esc.80x24 4 21
+endkey-0.120x40 4 37
+endkey-0.40x12 4 9
+endkey-0.80x24 4 21
+endkey-ctrl-t.120x40 4 37
+endkey-ctrl-t.40x12 4 9
+endkey-ctrl-t.80x24 4 21
+endkey-end.120x40 4 37
+endkey-end.40x12 4 9
+endkey-end.80x24 4 21
+endnone-0.40x12 4 9
+endnone-0.80x24 4 21
+plan12x0x1-0.40x12 4 9
+plan12x0x1-0.60x16 4 13
+plan12x0x1-0.80x24 4 21
+plan12x0x1-idle.40x12 4 9
+plan12x0x1-idle.60x16 4 13
+plan12x0x1-idle.80x24 4 21
+plan12x11x1-0.40x12 4 9
+plan12x11x1-0.60x16 4 13
+plan12x11x1-0.80x24 4 21
+plan12x11x1-idle.40x12 4 9
+plan12x11x1-idle.60x16 4 13
+plan12x11x1-idle.80x24 4 21
+plan12x12x0-0.40x12 4 9
+plan12x12x0-0.60x16 4 13
+plan12x12x0-0.80x24 4 21
+plan12x12x0-idle.40x12 4 9
+plan12x12x0-idle.60x16 4 13
+plan12x12x0-idle.80x24 4 21
+plan12x1x1-0.40x12 4 9
+plan12x1x1-0.60x16 4 13
+plan12x1x1-0.80x24 4 21
+plan12x1x1-idle.40x12 4 9
+plan12x1x1-idle.60x16 4 13
+plan12x1x1-idle.80x24 4 21
+plan12x2x1-0.40x12 4 9
+plan12x2x1-0.60x16 4 13
+plan12x2x1-0.80x24 4 21
+plan12x2x1-idle.40x12 4 9
+plan12x2x1-idle.60x16 4 13
+plan12x2x1-idle.80x24 4 21
+plan12x5x1-0.120x40 4 37
+plan12x5x1-0.40x12 4 9
+plan12x5x1-0.60x16 4 13
+plan12x5x1-0.80x24 4 21
+plan12x5x1-idle.120x40 4 37
+plan12x5x1-idle.40x12 4 9
+plan12x5x1-idle.60x16 4 13
+plan12x5x1-idle.80x24 4 21
+plan1x0x0-0.40x12 4 9
+plan1x0x0-0.60x16 4 13
+plan1x0x0-0.80x24 4 21
+plan1x0x0-idle.40x12 4 9
+plan1x0x0-idle.60x16 4 13
+plan1x0x0-idle.80x24 4 21
+plan3x1x1-0.40x12 4 9
+plan3x1x1-0.60x16 4 13
+plan3x1x1-0.80x24 4 21
+plan3x1x1-idle.40x12 4 9
+plan3x1x1-idle.60x16 4 13
+plan3x1x1-idle.80x24 4 21
+plan6x2x1-0.40x12 4 9
+plan6x2x1-0.60x16 4 13
+plan6x2x1-0.80x24 4 21
+plan6x2x1-idle.40x12 4 9
+plan6x2x1-idle.60x16 4 13
+plan6x2x1-idle.80x24 4 21
+plan7x0x1-0.40x12 4 9
+plan7x0x1-0.60x16 4 13
+plan7x0x1-0.80x24 4 21
+plan7x0x1-idle.40x12 4 9
+plan7x0x1-idle.60x16 4 13
+plan7x0x1-idle.80x24 4 21
+plan7x3x1-0.40x12 4 9
+plan7x3x1-0.60x16 4 13
+plan7x3x1-0.80x24 4 21
+plan7x3x1-idle.40x12 4 9
+plan7x3x1-idle.60x16 4 13
+plan7x3x1-idle.80x24 4 21
+plan9x4x0-0.40x12 4 9
+plan9x4x0-0.60x16 4 13
+plan9x4x0-0.80x24 4 21
+plan9x4x0-idle.40x12 4 9
+plan9x4x0-idle.60x16 4 13
+plan9x4x0-idle.80x24 4 21
+planask-0.100x30 none
+planask-0.120x40 none
+planask-0.40x12 none
+planask-0.60x16 none
+planask-0.80x24 none
+planask-page.100x30 none
+planask-page.120x40 none
+planask-page.40x12 none
+planask-page.60x16 none
+planask-page.80x24 none
+planask-refused.100x30 4 27
+planask-refused.120x40 4 37
+planask-refused.40x12 4 9
+planask-refused.60x16 4 13
+planask-refused.80x24 4 21
+plancleared-gone.40x12 4 9
+plancleared-gone.80x24 4 21
+plancleared-there.40x12 4 9
+plancleared-there.80x24 4 21
+plancolours-0.40x12 4 9
+plancolours-0.60x16 4 13
+plancolours-0.80x24 4 21
+plancolours-idle.40x12 4 9
+plancolours-idle.60x16 4 13
+plancolours-idle.80x24 4 21
+plandone-done.40x12 4 9
+plandone-done.80x24 4 21
+plandone-going.40x12 4 9
+plandone-going.80x24 4 21
+plandone-next.40x12 4 9
+plandone-next.80x24 4 21
+plandone-over.40x12 4 9
+plandone-over.80x24 4 21
+plandraft-0.40x12 8 11
+plandraft-0.80x24 8 21
+planends-done.40x12 4 9
+planends-done.80x24 4 21
+planends-idle.40x12 4 9
+planends-idle.80x24 4 21
+planends-later.40x12 4 9
+planends-later.80x24 4 21
+planlate-0.40x12 none
+planlate-0.80x24 4 21
+planlate-given.40x12 none
+planlate-given.80x24 none
+planlong-0.120x40 4 37
+planlong-0.40x12 4 9
+planlong-0.60x16 4 13
+planlong-0.80x24 4 21
+planlong-idle.120x40 4 37
+planlong-idle.40x12 4 9
+planlong-idle.60x16 4 13
+planlong-idle.80x24 4 21
+planmixed-0.40x12 4 9
+planmixed-0.60x16 4 13
+planmixed-0.80x24 4 21
+planmixed-idle.40x12 4 9
+planmixed-idle.60x16 4 13
+planmixed-idle.80x24 4 21
+plannarrow-0.12x24 4 21
+plannarrow-0.1x24 none
+plannarrow-0.2x24 none
+plannarrow-0.4x24 none
+plannarrow-0.6x24 none
+plannarrow-0.8x24 4 21
+plannarrow-idle.1x24 none
+plannext-esc.40x12 14 9
+plannext-esc.80x24 14 21
+plannext-idle.40x12 4 9
+plannext-idle.80x24 4 21
+plannext-next.40x12 4 9
+plannext-next.80x24 4 21
+plannext-queue.40x12 4 9
+plannext-queue.80x24 4 21
+planscrolled-0.40x12 4 9
+planscrolled-0.80x24 4 21
+plantiny-0.10x3 none
+plantiny-0.20x5 none
+plantiny-0.24x8 4 7
+plantiny-idle.10x3 none
+plantiny-idle.20x5 none
+plantiny-idle.24x8 4 7
+works-compact.40x12 4 9
+works-compact.80x24 4 21
+works-over.40x12 4 9
+works-over.80x24 4 21

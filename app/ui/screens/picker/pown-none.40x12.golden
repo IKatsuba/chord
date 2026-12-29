@@ -1,0 +1,36 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀▀▄   fake · Opus 5.6
+╭──────────────────────────────────────╮
+│ Select model                         │
+│ fake offers no m...s to choose from. │
+│                                      │
+│ Esc to close                         │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ? for shortcuts
+--- styles
+0:1-2 #8beec1
+0:2-3 #7cebba #63e5ad
+0:3-4 #6ee7b3 #55e1a7
+0:4-5 #47dea0
+0:8-23 - - dim
+1:0-40 #b1b9f9
+2:0-1 #b1b9f9
+2:2-14 #b1b9f9 - bold
+2:39-40 #b1b9f9
+3:0-1 #b1b9f9
+3:2-38 - - dim
+3:39-40 #b1b9f9
+4:0-40 #b1b9f9
+5:0-1 #b1b9f9
+5:2-14 - - dim
+5:39-40 #b1b9f9
+6:0-40 #b1b9f9
+8:0-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-17 - - dim

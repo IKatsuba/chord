@@ -1,0 +1,3 @@
+{"command":"echo four >> ~/ran.txt","events":[{"ms":0,"end":0}]}
+{"command":"echo one >> ~/ran.txt\n  $ two\necho three","events":[{"ms":0,"err":"/bin/sh: line 1: $: command not found\n"},{"ms":0,"out":"three\n"},{"ms":0,"end":0}]}
+{"command":"sleep 5","events":[]}

@@ -1,0 +1,272 @@
+/// What a tool call says on the screen, before it has a width or a colour: a name with its argument, and the lines,
+/// terminals and edits below it. A text stays held as in `chord.json`; whoever draws it takes `plain`.
+namespace chord.words
+
+@derive(Copy, Eq)
+pub enum Tone { Pending, Running, Done, Failed }
+
+/// How a call a Codex Guardian review is about stands: approved ones are not shown, one under way takes a line.
+@derive(Copy, Eq)
+pub enum Guardian { Hidden, Reviewing, Block }
+
+/// An argument that is there but empty is drawn `()`, one that is not draws nothing.
+/// `note` is dim behind it. One that `is_sent` is a message, and `name` its reader.
+pub struct Headline { pub name: str, pub tag: str = "", pub arg: Option<str> = .None, pub note: str = "", pub is_sent: bool = false }
+
+/// What stands below a headline. `lines` are not wrapped, `hidden` counts those folded away after them, and `edits`
+/// are places in the call's content.
+pub struct Output { pub lines: Vec<str> = [], pub hidden: u64 = 0, pub terminals: Vec<Tail> = [], pub edits: Vec<u64> = [] }
+
+/// The last lines of a terminal, how many are before them, and how it ended where that has to be said.
+pub struct Tail { pub lines: Vec<str>, pub hidden: u64, pub note: str = "", pub has_failed: bool = false }
+
+/// The folders a path is shown from, each as given and with its links resolved.
+pub struct Bases { pub folders: Vec<str> = [], pub homes: Vec<str> = [] }
+
+/// How many lines are kept of a file that was read, and of a terminal.
+const KEPT: u64 = 3
+
+pub fn guardian(call: chord.transcript.ToolCall) -> Guardian {
+    let word = call.guardian ?? ""
+    if word == "approved" { .Hidden } else if word == "inProgress" { .Reviewing } else { .Block }
+}
+
+/// A call that waits for the person is pending, whatever its agent says of it, and one that chord refused has failed.
+pub fn tone(call: chord.transcript.ToolCall, is_asked: bool) -> Tone {
+    if call.served is .Some(served) { if served.error.is_some() { return .Failed } }
+    if is_asked { return .Pending }
+    let word = call.status ?? ""
+    if word == "in_progress" { .Running } else if word == "completed" { .Done } else if word == "failed" { .Failed } else { .Pending }
+}
+
+/// `server` is the name the session gave chord's own server, "" where it has none.
+pub fn headline(call: chord.transcript.ToolCall, server: str = "") -> Headline {
+    if call.plan is .Some(put) { return Headline { name: "Plan", arg: put.plan.name.clone() } }
+    if own_call(call, server) is .Some(own) { return own_headline(own) }
+    if server_call(call) is .Some((name, tool, input)) { return of_server(name, tool, input) }
+    let title = chord.json.trimmed(call.title)
+    // Claude titles a lone question by the question itself, whose first word names no tool.
+    if call.is_asked && !title.is_empty() { return Headline { name: "Asking", arg: .Some(without_asking(title)) } }
+    of_title(call.kind, title)
+}
+
+/// The server, its tool and what that was given, in JSON: as an enricher filed them, else from a title like `mcp__files__write`.
+fn server_call(call: chord.transcript.ToolCall) -> Option<(str, str, str)> {
+    if call.mcp is .Some(mcp) { if mcp.server is .Some(server) { return .Some((server.clone(), mcp.tool.clone(), mcp.input.clone())) } }
+    let title = chord.json.trimmed(call.title)
+    if !title.starts_with(MCP) || title.len() == MCP.len() { return .None }
+    let rest = title[MCP.len()..]
+    // A server's name is one character at least, so its first two may be the `__` themselves.
+    let at = rest.find_from("__", std.text.decode_char(rest, 0).len) catch { NotFound { .. } => rest.len() }
+    if at + 2 < rest.len() { .Some((rest[..at].clone(), rest[at + 2..].clone(), call.raw_input.clone())) } else { .None }
+}
+
+priv fn without_asking(title: str) -> str {
+    let word = "Asking"
+    if !title.starts_with(word) || title.len() == word.len() || !chord.json.is_blank(std.text.decode_char(title, word.len()).c) { return title.clone() }
+    chord.json.trimmed(title[word.len()..])
+}
+
+const MCP: str = "mcp__"
+
+priv fn of_server(server: str, tool: str, input: str) -> Headline { Headline { name: "$server - $tool", tag: " (MCP)", arg: arguments(input) } }
+
+priv fn of_title(kind: str, title: str) -> Headline {
+    let name = name_of(kind)
+    if title.is_empty() { return Headline { name } }
+    if in_ticks(title) is .Some(code) { return Headline { name, arg: .Some(code) } }
+    if title.byte(0) < 'A' || title.byte(0) > 'Z' { return Headline { name, arg: .Some(title.clone()) } }
+    let end: u64 = 1
+    while end < title.len() && is_letter(title.byte(end)) { end += 1 }
+    if end + 1 < title.len() && title.byte(end) == ' ' {
+        let arg = title[end + 1..].clone()
+        return Headline { name: title[..end].clone(), arg: .Some(in_ticks(arg) ?? arg) }
+    }
+    if has_blank(title) { Headline { name, arg: .Some(title.clone()) } } else { Headline { name: title.clone() } }
+}
+
+fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+priv fn name_of(kind: str) -> str {
+    match kind {
+        "read" => "Read",
+        "edit" => "Update",
+        "delete" => "Delete",
+        "move" => "Move",
+        "search" => "Search",
+        "execute" => "Bash",
+        "think" => "Think",
+        "fetch" => "Fetch",
+        "switch_mode" => "Mode",
+        _ => "Tool",
+    }
+}
+
+/// What a text of one code span holds.
+priv fn in_ticks(text: str) -> Option<str> {
+    if text.len() < 3 || !text.starts_with("`") || !text.ends_with("`") { return .None }
+    let inner = text[1..text.len() - 1]
+    if inner.contains("`") { .None } else { .Some(inner.clone()) }
+}
+
+/// Whether a JavaScript `\s` is in it: what `trimmed` drops, but not U+0085.
+priv fn has_blank(text: str) -> bool {
+    for c in text.chars() { if c != 0x85 && chord.json.is_blank(c) { return true } }
+    false
+}
+
+/// An MCP call's input, given as JSON, as `key: value` pairs; none where it is empty.
+priv fn arguments(input: str) -> Option<str> {
+    if input.is_empty() { return .None }
+    let doc = chord.json.read(input) catch { std.json.Bad { .. } => return .None }
+    let root = doc.root()
+    if root.is_null() { return .None }
+    let out = ""
+    if root.is_object() {
+        let members = chord.json.Members.of(root)
+        if members.keys.is_empty() { return .None }
+        for i in 0..members.keys.len() {
+            if i > 0 { out.push(", ") }
+            let key = chord.json.encoded(members.keys[i])
+            out.push(key[1..key.len() - 1])
+            out.push(": ")
+            out.push(chord.json.whole(members.value(i)))
+        }
+    } else { out = chord.json.whole(root) }
+    let shown = ""
+    for c in out.chars() {
+        if c >= 0x7F && c <= 0x9F {
+            shown.push("\\u00${"789"[(c / 16 - 7).to_u64()..(c / 16 - 6).to_u64()]}${"0123456789abcdef"[(c % 16).to_u64()..(c % 16 + 1).to_u64()]}")
+        } else { std.text.push_scalar(mut shown, c) }
+    }
+    .Some(shown)
+}
+
+/// With only the first line of its argument, for a place of one row.
+pub fn Headline.first_line(h: Headline) -> Headline {
+    let arg: Option<str> = if h.arg is .Some(arg) { .Some(chord.json.trimmed_end(arg[..arg.find("\n") catch { NotFound { .. } => arg.len() }])) } else { .None }
+    Headline { arg, ..h.clone() }
+}
+
+/// In escapes, for `cellkit.Styled.ansi`: a style the agent opened in the argument goes on through the rest.
+pub fn Headline.text(h: Headline) -> str {
+    let out = if h.is_sent { "\u{1b}[2mto \u{1b}[22m\u{1b}[1m@${h.name}\u{1b}[22m" } else { "\u{1b}[1m${h.name}\u{1b}[22m" }
+    if !h.tag.is_empty() { out.push("\u{1b}[2m${h.tag}\u{1b}[22m") }
+    if h.arg is .Some(arg) { out.push("($arg)") }
+    if !h.note.is_empty() { out.push("\u{1b}[2m${h.note}\u{1b}[22m") }
+    out
+}
+
+/// What a call shows below its headline. `is_over` where its turn is no longer under way; `is_open` where nothing is folded; `server` as for `headline`.
+/// One of chord's own says what was handed over or came of it, not the JSON its agent got.
+pub fn output(call: chord.transcript.ToolCall, is_asked: bool, is_over: bool, is_open: bool = false, server: str = "") -> Output {
+    let o = Output {}
+    // What was asked and answered stands under it.
+    if call.is_asked && !is_open { return o }
+    let cut = cut_call(call, server)
+    // Each line of the limits is one provider's fact.
+    let is_limits = if cut is .Some(own) { own.tool == "get_budgets" } else if call.served is .Some(own) { own.tool == "get_budgets" } else { false }
+    let most = if call.kind == "read" && !is_open && !is_limits { KEPT } else { std.u64.MAX }
+    let is_own = cut.is_some() || call.served.is_some()
+    if cut is .Some(own) {
+        for line in own_lines(own) { o.line(line.clone(), most) }
+        o.line(cut_line(own.tool), most)
+    } else if call.served is .Some(own) { for line in own_lines(own, is_open) { o.line(line.clone(), most) } }
+    for i in 0..call.content.len() {
+        match call.content[i] {
+            .Text { .. } | .Block { .. } if is_own => {},
+            .Text { text } => {
+                let said = chord.json.trimmed_end(text)
+                if !said.is_empty() { for line in said.split("\n") { o.line(line[..if line.ends_with("\r") { line.len() - 1 } else { line.len() }].clone(), most) } }
+            },
+            .Block { json } => o.line("[${kind_of(json)}]", most),
+            .Diff { .. } => o.edits.push(i),
+            .Terminal { .. } | .Other { .. } => {},
+        }
+    }
+    let has_told = false
+    for terminal in call.terminals {
+        let tail = tail_of(terminal, is_open)
+        has_told = has_told || tail.has_failed
+        if !tail.lines.is_empty() || !tail.note.is_empty() { o.terminals.push(move tail) }
+    }
+    let tone = tone(call, is_asked)
+    let is_bare = o.lines.is_empty() && (if tone == .Failed { !has_told } else { o.terminals.is_empty() && o.edits.is_empty() })
+    let is_waiting = is_asked && tone == .Pending && call.review.is_none()
+    if is_bare {
+        let is_reviewed = is_asked && call.review.is_some()
+        match tone {
+            .Pending => { if !is_over && !is_reviewed { o.lines.push("Waiting…") } },
+            .Running => { if !is_over { o.lines.push("Running…") } },
+            .Failed => o.lines.push("Failed"),
+            .Done => {},
+        }
+        return o
+    }
+    if tone == .Failed && !is_own && !o.lines.is_empty() { o.lines[0] = "Error: ${o.lines[0]}" }
+    if is_waiting { o.lines.insert(0, "Waiting…") catch { NotFound { .. } => return o } }
+    o
+}
+
+priv fn Output.line(mut o: Output, move text: str, most: u64) { if o.lines.len() < most { o.lines.push(move text) } else { o.hidden += 1 } }
+
+priv fn kind_of(json: str) -> str {
+    let doc = chord.json.read(json) catch { std.json.Bad { .. } => return "" }
+    if doc.root().get("type") is .Some(kind) { kind.as_str() ?? "" } else { "" }
+}
+
+/// Read from its end: a terminal may hold thousands of lines, and none of them has a break in it.
+priv fn tail_of(t: chord.transcript.Terminal, is_open: bool) -> Tail {
+    let lines: [str] = t.screen.lines
+    let end = lines.len()
+    while end > 0 && chord.json.trimmed_end(lines[end - 1]).is_empty() { end -= 1 }
+    let tail = Tail { lines: [], hidden: if is_open { 0 } else { end.saturating_sub(KEPT) } }
+    if is_open && t.screen.is_cut { tail.lines.push("… output cut") }
+    for i in tail.hidden..end { tail.lines.push(if i + 1 == end { chord.json.trimmed_end(lines[i]) } else { lines[i].clone() }) }
+    if t.signal is .Some(signal) {
+        let name = chord.json.trimmed_end(signal).replace("\n", " ")
+        tail.note = if name.is_empty() { "Killed" } else { "Killed by $name" }
+        tail.has_failed = true
+    } else if t.exit_code is .Some(code) {
+        let shown = whole_number(code)
+        if shown != "0" && shown != "-0" {
+            tail.note = "Exit code $shown"
+            tail.has_failed = true
+        }
+    }
+    if tail.note.is_empty() && t.is_over && end == 0 { tail.note = "(No output)" }
+    tail
+}
+
+/// Without the `.0` Dart writes after a whole number that came as a double.
+priv fn whole_number(n: chord.json.Number) -> str {
+    let shown = n.shown()
+    if shown.ends_with(".0") { shown[..shown.len() - 2].clone() } else { shown.replace(".0e", "e") }
+}
+
+/// A file's path from the session's folder, else from `~`, else whole; one that is not absolute as it came.
+pub fn shown_file(path: str, bases: Bases) -> str {
+    if !path.starts_with("/") { return path.clone() }
+    for base in bases.folders { if under(base, path) is .Some(rest) { return rest } }
+    for base in bases.homes { if under(base, path) is .Some(rest) { return if rest == "." { "~" } else { "~/$rest" } } }
+    path.clone()
+}
+
+/// A folder's path from `~`, else whole, in the words the session's folder was given in.
+pub fn shown_folder(path: str, bases: Bases) -> str {
+    if !path.starts_with("/") { return path.clone() }
+    let named = path.clone()
+    for base in bases.folders {
+        if under(base, path) is .Some(rest) {
+            named = if rest == "." { bases.folders[0].clone() } else { std.path.join(bases.folders[0], rest) }
+            break
+        }
+    }
+    for base in bases.homes { if under(base, named) is .Some(rest) { return if rest == "." { "~" } else { "~/$rest" } } }
+    named
+}
+
+priv fn under(base: str, path: str) -> Option<str> {
+    let rest = std.path.relative(base, path)
+    if rest == ".." || rest.starts_with("../") || rest.starts_with("/") { .None } else { .Some(rest) }
+}

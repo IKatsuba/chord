@@ -1,0 +1,85 @@
+// What an update makes of a call is in
+// `core/cases/transcript.cases`. Here is what values do not show.
+namespace chord.transcript
+
+priv fn told(mut t: Transcript, turn: str, fields: str) needs { std.test.Asserts } fails { std.json.Bad } {
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call_update\",$fields}")?
+    assert t.apply(turn, doc.root(), Came {})
+}
+
+test "an update changes the latest call of its id, in the turn it began in, and no other entry" {
+    let t = Transcript.new()
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"title\":\"Read\"")?
+    told(mut t, "t1", "\"toolCallId\":\"b\"")?
+    t.append("t1", .Warning { message: "between" })
+    told(mut t, "t2", "\"toolCallId\":\"a\",\"status\":\"completed\"")?
+    assert t.entries.len() == 3 && t.entries[0].turn == "t1"
+    assert t.entries[0].version == 1 && t.entries[1].version == 0 && t.entries[2].version == 0
+    assert (if t.entries[0].body is .Tool { call } { call.title == "Read" && call.status == .Some("completed") } else { false })
+}
+
+test "an update with a mistake at its end changes nothing of the call" {
+    let t = Transcript.new()
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"title\":\"Read\"")?
+    let version = t.version
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"a\",\"title\":\"no\",\"status\":\"failed\",\"content\":[{\"type\":\"terminal\",\"terminalId\":\"x\"},{\"type\":\"diff\",\"path\":\"p\"}]}")?
+    assert !t.apply("t1", doc.root(), Came {})
+    assert t.version == version && t.entries[0].version == 0
+    assert (if t.entries[0].body is .Tool { call } { call.title == "Read" && call.status.is_none() && call.terminals.is_empty() } else { false })
+}
+
+test "each of many terminals of a call keeps its place and its own output" {
+    let t = Transcript.new()
+    for round in 0..2 {
+        for i in 0..300 { told(mut t, "t1", "\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"x$i\",\"data\":\"$round of $i;\"}}")? }
+    }
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"x0\",\"data\":\"first\"},\"terminal_exit\":{\"terminal_id\":\"x299\",\"exit_code\":0}}")?
+    assert t.entries.len() == 1
+    if t.entries[0].body is .Tool { call } {
+        assert call.terminals.len() == 300
+        for i in 0..300 {
+            assert call.terminals[i].id == "x$i"
+            assert call.terminals[i].screen.text() == "0 of $i;1 of $i;${if i == 0 { "first" } else { "" }}"
+            assert call.terminals[i].is_over == (i == 299)
+        }
+    } else { assert false }
+}
+
+test "a review of a call that is not there changes nothing" {
+    let t = Transcript.new()
+    t.reviewed("gone", Review { outcome: "caution", reason: "why" })
+    assert t.version == 0 && t.entries.is_empty()
+}
+
+@budget(max_heap_allocs: 40, max_buffer_copies: 40)
+priv fn flood(mut t: Transcript, update: std.json.DocNode) { for _ in 0..2000 { let _ = t.apply("t1", update, Came {}) } }
+
+test "an update costs what it says, however long the transcript and the call's output are" {
+    let t = Transcript.new()
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"title\":\"${"long ".repeat(1000)}\",\"_meta\":{\"terminal_output\":{\"terminal_id\":\"x\",\"data\":\"${"line\\n".repeat(5000)}\"}}")?
+    for i in 0..2000 { t.append("t1", .Warning { message: "$i" }) }
+    let update = chord.json.read("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"x\",\"data\":\"more\\n\"}}}")?
+    flood(mut t, update.root())
+    assert t.entries[0].version == 2000
+}
+
+/// A call of `run_team` with the receipt of the run `run`, whose lead is in this state: for the tests of whoever shows it.
+pub fn run_call(run: str, state: str = "planned", asked: str = "", why: str = "") -> Served {
+    let receipt = "{\"schemaVersion\":1,\"runId\":\"$run\",\"saved\":{\"name\":\"docs\",\"place\":\"project\"},\"reason\":\"Why.\",\"policy\":{},\"roles\":[{\"role\":\"lead\",\"name\":\"lead\",\"saved\":{\"agent\":\"fake\"},\"planned\":{\"agent\":\"fake\"},\"state\":\"$state\",\"actual\":null,\"note\":null}],\"decisionRead\":null,\"warnings\":[]}"
+    Served { tool: "run_team", input: "{\"team\":\"docs\",\"job\":\"Job of $run.\"}", answer: "{\"id\":\"$run\",\"name\":\"docs\",\"receipt\":$receipt}", asked: .Some(if asked.is_empty() { run.clone() } else { asked.clone() }), error: if why.is_empty() { .None } else { .Some(why.clone()) } }
+}
+
+test "tools: of the runs that no row tells of the last receipt of each is there, in the order they came, and one that is not of its call never is" {
+    let t = Transcript.new()
+    let call = ToolCall.new("c", "run_team")
+    call.served = .Some(run_call("linked"))
+    t.append("t", .Tool { call: move call })
+    let last = run_call("first", "refused")
+    for each in [run_call("first"), run_call("second"), last.clone(), run_call("other", "planned", "wrong"), Served { answer: "{}", ..run_call("bare") }] { t.served(each) }
+    // As a record may have it that was written by two windows.
+    t.untied.push(run_call("linked", "confirmed"))
+    assert [t.untied[i].asked.clone() ?? "" for i in t.recorded()] == ["first", "second"]
+    assert t.untied[t.recorded()[0]] == last && t.told_run("first") == .Some(last)
+    assert t.told_run("linked") == .Some(run_call("linked"))
+    for none in ["other", "wrong", "bare", "docs", ""] { assert t.told_run(none).is_none() }
+}

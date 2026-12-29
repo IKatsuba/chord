@@ -1,0 +1,456 @@
+case 1
+  city "city" null true text "A🙂"
+    "🙂": "At least 2 characters"
+    "é": "Must match ^A"
+    "A🙂": null
+    "Bxxx": "At most 3 characters"
+    "Abcd": "At most 3 characters"
+  count "count" null true whole 4
+    : "A whole number from 2 to 8"
+    1: "A whole number from 2 to 8"
+    3: "A whole number from 2 to 8"
+    3.5: "A whole number from 2 to 8"
+    4: null
+    9: "A whole number from 2 to 8"
+  flag "flag" null true flag false
+    true: null
+    false: null
+  sent "city" "A🙂"
+  sent "count" "4"
+  sent "flag" "No"
+  Answered · 3 fields
+case 2
+  pick "pick" null true choices "x"="First" "y"="Second" ["y"]
+    []: "Pick at least 1"
+    ["x"]: null
+    ["y"]: null
+    ["x","y"]: "Pick at most 1"
+  sent "pick" "Second, First, lost"
+  Answered · 1 field
+case 3
+  100001
+case 4
+  "xn--bcher-kva.example" true
+case 5
+  day "day" null true text null
+    "2024-02-29": null
+    "2023-02-29": null
+    "2024-02-29T23:59:59Z": "Not a date, such as 2026-10-06"
+    "2024-02-30T12:00:00Z": "Not a date, such as 2026-10-06"
+  time "time" null true text null
+    "2024-02-29": null
+    "2023-02-29": null
+    "2024-02-29T23:59:59Z": null
+    "2024-02-30T12:00:00Z": null
+  sent "day" "2024-02-29"
+  Answered · 1 field
+case 6
+  f0 "f0" null false number null
+    -.5: "A number of 5 or less"
+    +5: null
+    11: "A number of 5 or less"
+    3: "A number of 5 or less"
+    +5: null
+    -0: null
+    007: "A number of 5 or less"
+    007: "A number of 5 or less"
+  f1 "f1" null false number 1e+21
+    -.5: "A number of 9007199254740992 or more"
+    +5: "A number of 9007199254740992 or more"
+    11: "A number of 9007199254740992 or more"
+    3: "A number of 9007199254740992 or more"
+    +5: "A number of 9007199254740992 or more"
+    -0: "A number of 9007199254740992 or more"
+    007: "A number of 9007199254740992 or more"
+    007: "A number of 9007199254740992 or more"
+  f2 "f2" "true" false choices "a"="a" " "=" " "日本語 🙂"="日本語 🙂" null
+    []: null
+    ["a"]: null
+    [" "]: null
+    ["a"," "]: null
+    ["日本語 🙂"]: "Not one of the choices"
+    ["a","日本語 🙂"]: "Not one of the choices"
+    [" ","日本語 🙂"]: "Not one of the choices"
+    ["a"," ","日本語 🙂"]: "Not one of the choices"
+  sent "f1" "Yes"
+  sent "f2" "3.5"
+  Answered · 2 fields
+case 7
+  f0 "f0" null false number 2.5
+    .: "A number of 10 or less"
+    1.5.2: "A number of 10 or less"
+    5.0: null
+    3: null
+    1: null
+    5.: null
+    .5: null
+    5.: null
+  f1 "Name" null false choices "b"="b" "abc"=" " null
+    []: null
+    ["b"]: null
+    ["abc"]: null
+    ["b","abc"]: null
+  f2 "b" null false choice "Name"="Name" null
+    "Name": null
+  sent "b" "Name"
+  Answered · 1 field
+case 8
+  "xn--exmple-cua.com" false
+case 9
+  f0 "true" null false choice "a"="a" "two\nlines"
+    "a": null
+  f1 "f1" "3" false whole null
+    1-2: "A whole number of 10 or less"
+    .5: "A whole number of 10 or less"
+    5.: "A whole number of 10 or less"
+    10: null
+    11: null
+    .: "A whole number of 10 or less"
+    9007199254740992: null
+    9223372036854775808: "A whole number of 10 or less"
+  f2 "f2" null true unsupported null
+  sent "true" "x"
+  sent "f1" ""
+  sent "f2" "é"
+  Answered · 3 fields
+case 10
+  refused
+case 11
+  null true
+case 12
+  "example.org" false
+case 13
+  "xn--strae-oqa.de" true
+case 14
+  "good.evil.com" true
+case 15
+  f0 "f0" null true text null
+    "2026-1006": "At most 0 characters"
+    "mailto:a": "At most 0 characters"
+    "a.b+c@d.co": "At most 0 characters"
+    "http://a b": "At most 0 characters"
+    "a": "At most 0 characters"
+    "http://a b": "At most 0 characters"
+    "2026-10-06T14:30:00Z": "At most 0 characters"
+    "https://example.com": "At most 0 characters"
+  f1 "f1" null true choice "b"="b" "string"="string" null
+    "b": null
+    "string": null
+  f2 "é" null false text null
+    "2026-1006": "Not an email address, such as name@example.com"
+    "mailto:a": "Not an email address, such as name@example.com"
+    "a.b+c@d.co": null
+    "http://a b": "Not an email address, such as name@example.com"
+    "a": "Not an email address, such as name@example.com"
+    "http://a b": "Not an email address, such as name@example.com"
+    "2026-10-06T14:30:00Z": "Not an email address, such as name@example.com"
+    "https://example.com": "Not an email address, such as name@example.com"
+  sent "f1" "é"
+  Answered · 1 field
+case 16
+  f0 "f0" null true choices " "=" " ""=" " ""="" ""="" null
+    []: null
+    [" "]: null
+    [""]: null
+    [" ",""]: null
+    [""]: null
+    [" ",""]: null
+    ["",""]: null
+    [" ","",""]: null
+    [""]: null
+    [" ",""]: null
+    ["",""]: null
+    [" ","",""]: null
+    ["",""]: null
+    [" ","",""]: null
+    ["","",""]: null
+    [" ","","",""]: null
+  f1 "f1" null false flag true
+    true: null
+    false: "Not one of the choices"
+  f2 "a" null false text "true"
+    "2026-10-06T14:30:00Z": null
+    "a@b-c.d-e.com": null
+    "2026-13-01": null
+    "c:\\x": null
+    "urn:a:b": null
+    "me@[1.2.3.4]": null
+    "2026-10-06T14:30:00z x": null
+    "x\n": null
+  sent "f0" "Yes"
+  sent "f1" "a, b"
+  Answered · 2 fields
+case 17
+  f0 "é" null false unsupported null
+  f1 "f1" null false whole -1
+    99999999999999999999: "A whole number"
+    .5: "A whole number"
+    10: null
+    +: "A whole number"
+    007: null
+    -: "A whole number"
+    1: null
+    --5: "A whole number"
+  Answered · 1 field
+case 18
+  "xn--pple-43d.com;x" true
+case 19
+  000000000000000000000000
+case 20
+  f0 "f0" null false flag true
+    true: null
+    false: null
+  f1 "f1" " " false number 10
+    10: null
+    --5: "A number"
+    5.0: null
+    1.5.2: "A number"
+    99999999999999999999: null
+    2.50: null
+    5.: null
+    +5: null
+  f2 "f2" "Name" false choice "日本語 🙂"="é" "3"="3" "b"
+    "日本語 🙂": "Not a URL, such as https://example.com"
+    "3": "Not a URL, such as https://example.com"
+  sent "f1" "日本語 🙂"
+  sent "f2" "x"
+  Answered · 2 fields
+case 21
+  111111111111111111111111
+case 22
+  f0 "b" "1.2.3" false choice "a"="a" " "
+    "a": "Not a date and time, such as 2026-10-06T14:30:00Z"
+  sent "b" "Name"
+  Answered · 3 fields
+case 23
+  f0 "3" null true number null
+    100: null
+    5.0: null
+    +5: null
+    5.0: null
+    99999999999999999999: null
+    3: null
+    10: null
+    -.5: null
+  f1 "f1" " " false choice "abc"="abc" null
+    "abc": null
+  f2 "f2" null false choice " "="true" "two\nlines"="" "1.2.3"="" "two\nlines"
+    " ": null
+    "two\nlines": null
+    "1.2.3": null
+  sent "3" "a, b"
+  sent "f1" "é"
+  sent "f2" "日本語 🙂"
+  Answered · 3 fields
+case 24
+  f0 "f0" "abc" false text "Name"
+    "mailto:a": null
+    "abc": null
+    "-002026-10-06": null
+    "日本語": null
+    "\"a b\"@x.io": null
+    "https://a//b": null
+    "a@@b.co": null
+    " ": "At least 2 characters"
+  f1 "f1" " " true choice "abc"="abc" ""="" "é"="é" "true"
+    "abc": null
+    "": null
+    "é": null
+  f2 "é" null false choice "two\nlines"="two\nlines" "é"="a" " "
+    "two\nlines": null
+    "é": null
+  sent "f0" "3"
+  sent "f1" "a"
+  Answered · 2 fields
+case 25
+  f0 "a" null false number -0.5
+    -0: "A number of 1e+21 or more"
+    +5: "A number of 1e+21 or more"
+    1: "A number of 1e+21 or more"
+    1-2: "A number of 1e+21 or more"
+    9: "A number of 1e+21 or more"
+    1-2: "A number of 1e+21 or more"
+    007: "A number of 1e+21 or more"
+    11: "A number of 1e+21 or more"
+  f1 "f1" "日本語 🙂" true choices "Name"="1.2.3" "abc"="Name" " "=" " "Name"="true" null
+    []: null
+    ["Name"]: null
+    ["abc"]: null
+    ["Name","abc"]: "Pick at most 1"
+    [" "]: null
+    ["Name"," "]: "Pick at most 1"
+    ["abc"," "]: "Pick at most 1"
+    ["Name","abc"," "]: "Pick at most 1"
+    ["Name"]: null
+    ["Name","Name"]: "Pick at most 1"
+    ["abc","Name"]: "Pick at most 1"
+    ["Name","abc","Name"]: "Pick at most 1"
+    [" ","Name"]: "Pick at most 1"
+    ["Name"," ","Name"]: "Pick at most 1"
+    ["abc"," ","Name"]: "Pick at most 1"
+    ["Name","abc"," ","Name"]: "Pick at most 1"
+  f2 "3" null false text null
+    "🙂🙂": "At least 3 characters"
+    "a@b.c": "Must match ^(a+)+$"
+    "🙂": "At least 3 characters"
+    "http://h//b": "Must match ^(a+)+$"
+    "2026-99-99T99:99:99Z": "Must match ^(a+)+$"
+    "2026-10-06T14:30:00Z": "Must match ^(a+)+$"
+    "🙂🙂": "At least 3 characters"
+    "ABC": "Must match ^(a+)+$"
+  sent "a" ""
+  sent "f1" "abc"
+  sent "3" "Name"
+  Answered · 3 fields
+case 26
+  000000000000000000000000
+case 27
+  "a_b.com" true
+case 28
+  null true
+case 29
+  111111111110111111111111
+case 30
+  "strasse.de" true
+case 31
+  "[::ffff:1.2.3.4]" true
+case 32
+  f0 "true" null true choice "a"="a" " "=" " "é"="é" ""="" "日本語 🙂"
+    "a": null
+    " ": null
+    "é": null
+    "": null
+  f1 "f1" null false choice "b"="a" "abc"="a" "1.2.3"=" " null
+    "b": null
+    "abc": null
+    "1.2.3": null
+  sent "true" "abc"
+  Answered · 1 field
+case 33
+  f0 "f0" "1.2.3" false choice "a"="a" " "=" " null
+    "a": null
+    " ": null
+  sent "f0" " "
+  Answered · 3 fields
+case 34
+  f0 "f0" null true whole 3
+    5.0: "A whole number"
+    0.3: "A whole number"
+    1.5.2: "A whole number"
+    1: "A whole number"
+    99999999999999999999: "A whole number"
+    : "A whole number"
+    0.3: "A whole number"
+    +: "A whole number"
+  f1 "f1" " " false whole -1
+    5.0: "A whole number"
+    0.3: "A whole number"
+    1.5.2: "A whole number"
+    1: null
+    99999999999999999999: "A whole number"
+    : "A whole number"
+    0.3: "A whole number"
+    +: "A whole number"
+  sent "f0" "No"
+  sent "f1" "Name"
+  Answered · 3 fields
+case 35
+  f0 "a" null false choices "1.2.3"="1.2.3" "abc"=" " "Name"="two\nlines" ["1.2.3","3"]
+    []: null
+    ["1.2.3"]: null
+    ["abc"]: null
+    ["1.2.3","abc"]: null
+    ["Name"]: null
+    ["1.2.3","Name"]: null
+    ["abc","Name"]: null
+    ["1.2.3","abc","Name"]: null
+  f1 "two\nlines" null false flag null
+    true: null
+    false: null
+  f2 "3" "abc" false choices "b"=" " [" ","1.2.3"]
+    []: null
+    ["b"]: null
+  sent "a" "true"
+  sent "3" "Yes"
+  Answered · 2 fields
+case 36
+  f0 "é" null false flag false
+    true: null
+    false: null
+  f1 "f1" null false choices "Name"="" ["Name"," "]
+    []: null
+    ["Name"]: null
+  sent "é" "x"
+  Answered · 2 fields
+case 37
+  111111111111111011111111
+case 38
+  011111111111111011111110
+case 39
+  000000000000000000000000
+case 40
+  111001001111000000100011
+case 41
+  refused
+case 42
+  111111111111111111111001
+case 43
+  010000100000000000010000
+case 44
+  f0 "abc" null false choice "abc"="abc" ""="" "日本語 🙂"
+    "abc": null
+    "": null
+  f1 "3" null true whole null
+    +5: "A whole number of 10 or more"
+    : "A whole number of 10 or more"
+    1: "A whole number of 10 or more"
+    100: null
+    1: "A whole number of 10 or more"
+    100: null
+    1.5.2: "A whole number of 10 or more"
+    : "A whole number of 10 or more"
+  f2 "f2" "true" true choices ""="Name" "1.2.3"="1.2.3" ""="" null
+    []: null
+    [""]: null
+    ["1.2.3"]: null
+    ["","1.2.3"]: null
+    [""]: null
+    ["",""]: "uniqueItems violated: [, ] [0]==[1]"
+    ["1.2.3",""]: null
+    ["","1.2.3",""]: "uniqueItems violated: [, 1.2.3, ] [0]==[2]"
+  sent "3" "Name"
+  sent "f2" "1.2.3"
+  Answered · 2 fields
+case 45
+  f0 "f0" null false choices "two\nlines"="two\nlines" "abc"="abc" ["a","3"]
+    []: null
+    ["two\nlines"]: null
+    ["abc"]: null
+    ["two\nlines","abc"]: "Pick at most 1"
+  f1 "1.2.3" "b" false choices " "=" " "3"="3" "abc"="1.2.3" ["two\nlines","b"]
+    []: null
+    [" "]: null
+    ["3"]: null
+    [" ","3"]: null
+    ["abc"]: null
+    [" ","abc"]: null
+    ["3","abc"]: null
+    [" ","3","abc"]: null
+  f2 "a" "1.2.3" false number null
+    0: null
+    2.50: null
+    10: null
+    : "A number"
+    -1: null
+    11: null
+    5.: null
+    .: "A number"
+  sent "f0" "true"
+  sent "1.2.3" "b"
+  Answered · 2 fields
+case 46
+  101001011100000000000100
+case 47
+  000000000000000000000000
+case 48
+  000000000000000000000000

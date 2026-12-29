@@ -1,0 +1,50 @@
+namespace cellkit.gfm
+
+test "links and images in different paragraphs share one encoded address in the document" {
+    let d = cellkit.Doc {}
+    let links = Links {}
+    links.define("A  b", "漢 %2F")
+    links.define("a b", "ignored")
+    for line in ["[one][a b]", "![two][A B]", "[A b][]"] {
+        let p = d.open(.Paragraph)
+        inlines(mut d, line, mut links)
+        d.close(p)
+    }
+    assert d.text == "%E6%BC%A2%20%2FoneA b"
+    assert d.nodes.len() == 8
+    for i in [1u64, 4, 6] {
+        assert d.nodes[i].from == 0 && d.nodes[i].to == 15
+        assert d.nodes[i].kind == (if i == 4 { cellkit.Kind.Image } else { cellkit.Kind.Link })
+    }
+}
+
+test "exactly 16 MiB of encoded references fit before the first overflow stops even empty ones" {
+    let links = Links {}
+    // Each é costs six bytes once encoded. The four ASCII bytes make exactly 64 KiB.
+    let url = "abcd"
+    for _ in 0u64..10_922 { url.push("é") }
+    links.define("big", url)
+    links.define("zero", "")
+    links.define("one", "z")
+    let d = cellkit.Doc {}
+    for _ in 0u64..128 { inlines(mut d, "[x][big]![i][big]", mut links) }
+    assert d.nodes.len() == 384 && d.text.len() == 65_536 + 128
+    assert d.nodes[383].kind == .Image
+    inlines(mut d, "[zero]", mut links)
+    assert d.nodes[384].kind == .Link
+    inlines(mut d, "![i][big]", mut links)
+    inlines(mut d, "[one] ![e][zero] [zero] [x](ok)", mut links)
+    assert d.text[65_536 + 128..d.text.len()] == "zero![i][big][one] ![e][zero] [zero] okx"
+    assert d.nodes[d.nodes.len() - 2].kind == .Link
+}
+
+test "deep paired delimiters keep every closing offset and leave the next span outside" {
+    let edge = ""
+    for _ in 0u64..4096 { edge.push("**") }
+    let links = Links {}
+    let d = cellkit.Doc {}
+    inlines(mut d, "${edge}漢${edge} `ok`", mut links)
+    assert d.nodes.len() == 4099 && d.text == "漢 ok"
+    for i in 0u64..4096 { assert d.nodes[i].kind == .Strong && d.nodes[i].end == 4097 }
+    assert d.nodes[4098].kind == .CodeSpan
+}

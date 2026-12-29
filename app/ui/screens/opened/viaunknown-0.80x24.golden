@@ -1,0 +1,40 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › look at [Image #1]
+
+ ⏺ I see.
+
+ ⏺ Read(a.txt)
+
+ ! ls
+   ⎿  a.txt
+
+ › that
+
+ ⏺ Done.
+
+   Some saved history is not shown in this version.
+
+  Plan · 1 of 2 done
+  ⎿  ☒ One
+     ☐ Two
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+--- styles
+1:1-2 - - dim
+5:1-2 #4eba65
+5:3-7 - - bold
+7:1-2 #fd5db1
+8:3-4 - - dim
+10:1-2 - - dim
+16:2-20 - - dim
+17:2-6 - - dim
+17:7-10 - - dim+strike
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

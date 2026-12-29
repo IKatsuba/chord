@@ -1,0 +1,22 @@
+namespace chord.host
+
+test "a match beyond the first hundred survives cancelling another list between slices" {
+    provide { std.sys.Host } {
+        let f = Finder {}
+        let paths = ["file$n.md" for n in 0..(2 * PATHS_STEP)]
+        paths.push("end/Needle.txt")
+        for id in [1u64, 2] {
+            f.lists.push(Files { id, files: paths.clone() })
+            f.obey(.Match { id, number: 1, query: "NEEDLE" })
+        }
+        f.step()
+        assert f.news.is_empty() && f.searches.len() == 2
+        f.obey(.Forget { id: 1 })
+        assert f.searches.len() == 1 && f.lists.len() == 1
+        f.step()
+        assert f.news.is_empty()
+        f.step()
+        assert f.news == [.Matched { id: 2, number: 1, files: ["end/Needle.txt"] }]
+        assert f.searches.is_empty()
+    }
+}

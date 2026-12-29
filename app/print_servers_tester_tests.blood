@@ -1,0 +1,17 @@
+namespace chord
+
+test "print: disabling servers keeps the agent request empty and the held warning off both streams" {
+    let now = chord.session.Now { ms: 1, wall: 1 }
+    for reason in ["--no-mcp-servers", "/config/settings.json"] {
+        let local = r#"{"name":"one","command":"local","args":[],"env":[{"name":"A","value":"hidden"}]}"#
+        let brought = chord.session.Brought { servers: [local], barred: .Some(reason.clone()) }
+        let launch = chord.cli.Launch { name: "test", command: .Argv { argv: ["fake"] }, pinned: "", env: [], cwd: "/", model: .None, effort: .None, mode: .None, theme: "auto", mouse: true, copies_on_select: true, keys: chord.ui.default_keys(), keys_failed: "", warnings: [], brought }
+        let o = Once.new(launch, chord.cli.Print { prompt: "go", is_json: false, allows: false }, "", chord.host.Environment {}, now)
+        o.take([.Lines { proc: 1, lines: [r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#] }], now)
+        let sent = ""
+        for each in o.app.out { if each is .Write { line, .. } { sent.push(line) } }
+        assert sent.contains("\"mcpServers\":[]") && sent.contains("session/prompt") && !sent.contains("hidden")
+        assert o.app.sessions[0].held_back().len() == 1
+        assert o.texts.is_empty() && o.app.records.is_empty()
+    }
+}

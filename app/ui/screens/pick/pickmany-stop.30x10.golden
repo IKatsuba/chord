@@ -1,0 +1,33 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ╭──────────────────────────╮
+ │ Resume a session         │
+ │ Pick one o...ns to open. │
+ │                          │
+ │ ❯ ↑ 11. 7 hours ago      │
+ │                          │
+ │ Enter to resume · Ctrl+a │
+ │ for all directories ·    │
+ │ Esc to quit              │
+--- styles
+1:1-29 #b1b9f9
+2:1-2 #b1b9f9
+2:3-19 #b1b9f9 - bold
+2:28-29 #b1b9f9
+3:1-2 #b1b9f9
+3:3-27 - - dim
+3:28-29 #b1b9f9
+4:1-29 #b1b9f9
+5:1-4 #b1b9f9
+5:5-6 - - dim
+5:7-29 #b1b9f9
+6:1-29 #b1b9f9
+7:1-2 #b1b9f9
+7:3-27 - - dim
+7:28-29 #b1b9f9
+8:1-2 #b1b9f9
+8:3-24 - - dim
+8:28-29 #b1b9f9
+9:1-2 #b1b9f9
+9:3-14 - - dim
+9:28-29 #b1b9f9

@@ -1,0 +1,57 @@
+namespace chord.ui
+
+test "clear: a queue replaces the palette draft, while without a queue the caret survives" {
+    for queued in [true, false] {
+        let h = hand(80, 24)
+        h.reads("go\r")
+        if queued { h.reads("one\rtwo\r") }
+        h.reads("ab\u{1b}[D")
+        h.reads("\u{10}/clear\r")
+        assert h.started == 2 && h.shows("Starting fake")
+        if queued { assert h.draft() == "one\ntwo" } else {
+            h.reads("界")
+            assert h.draft() == "a界b"
+        }
+        let kept = h.draft()
+        h.reads("\r")
+        assert h.draft() == kept
+        let _ = h.hears([.Lines { proc: 2, lines: [
+            r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"next"}}"#,
+        ] }])
+        assert h.draft() == kept && h.prompts() == ["go"]
+        assert h.w.app.resumable().is_none()
+    }
+}
+
+test "clear: escaping the splash after two clears keeps the last draft through a refusal" {
+    let h = opening(80, 24)
+    h.w.open_splash()
+    h.reads("/clear\r/clear\r")
+    assert h.w.is_splash && h.started == 3
+    h.reads(ESC)
+    assert !h.w.is_splash
+    h.reads("漢字\r")
+    let _ = h.hears([.Refused { proc: 2, why: "older failure" }, .Refused { proc: 3, why: "current failure" }])
+    assert h.shows("current failure") && !h.shows("older failure")
+    assert h.draft() == "漢字" && h.prompts().is_empty()
+    h.reads("$CTRL_C/clear\r")
+    assert !h.w.is_splash && !h.shows("current failure") && h.started == 4
+}
+
+test "clear: a resumed title disappears, but the original startup model is asked for again" {
+    let h = saved_heading(.Some("an old title"), .None, "", 80)
+    assert h.shows("resumed") && h.shows("an old title")
+    h.w.app.sessions[0].spec.model = .Some(chord.session.Starting { id: "b", from: "set by --model" })
+    h.reads("/clear\r")
+    assert h.started == 2 && !h.shows("resumed") && !h.shows("an old title")
+    assert h.w.app.sessions[0].spec.resume.is_none() && h.w.app.resumable().is_none()
+    h.sent.clear()
+    let _ = h.hears([.Lines { proc: 2, lines: [
+        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"next","models":{"currentModelId":"a","availableModels":[{"modelId":"a","name":"First"},{"modelId":"b","name":"Second"}]}}}"#,
+    ] }])
+    assert h.sent.any({ line => line.contains("session/set_model") && line.contains("\"modelId\":\"b\"") })
+    let _ = h.hears([.Lines { proc: 2, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{}}"#] }])
+    assert h.shows("fake · Second") && !h.shows("resumed")
+}

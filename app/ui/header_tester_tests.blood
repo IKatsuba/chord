@@ -1,0 +1,113 @@
+namespace chord.ui
+
+test "a model first reported after the opening frames stays through a rename and resize" {
+    let h = opening(80, 24)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    assert h.shows("fake\n")
+    let update = r#"{"sessionUpdate":"config_option_update","configOptions":[{"type":"select","id":"model","name":"Model","currentValue":"x","options":[{"value":"x","name":"界\u001b]0;hidden\nline\u001b\\👩‍💻e\u0301\nextra"}]}]}"#
+    h.tells(update)
+    assert h.shows("fake · 界👩‍💻e\u{301}\n")
+    h.tells(update.replace("界", "Changed"))
+    for width in 1..=200 {
+        h.a.resize(width.to_u16(), 40)
+        h.frame()
+        let screen = h.screen()
+        assert !screen.contains("hidden") && !screen.contains("extra")
+        // The status line goes with the agent, the header does not.
+        let last = h.a.rt.rows.to_u64() - 1
+        let rows = screen.lines()
+        assert !std.text.join(rows[..last].to_vec(), "\n").contains("Changed")
+        if width >= 80 { assert rows[last].contains("Changed👩‍💻e\u{301}") }
+        assert terminal.verify_invariants(h.a.rt.grid)
+        if width >= 24 { assert screen.contains("fake · 界👩‍💻e\u{301}\n") }
+    }
+}
+
+test "an unnamed first match takes precedence over later names in both model lists" {
+    for fields in [
+        r#""models":{"currentModelId":"x","availableModels":[{"modelId":"x"},{"modelId":"x","name":"Later"}]}"#,
+        r#""configOptions":[{"id":"model","name":"Model","type":"select","currentValue":"x","options":[{"group":"G","options":[{"value":"x","name":false}]},{"value":"x","name":"Later"}]}]"#,
+        r#""configOptions":[{"id":"choice","category":"model","name":"Choice","type":"select","currentValue":"x","options":[{"value":"x"},{"value":"x","name":"Later"}]}]"#,
+    ] {
+        let h = opening(120, 40)
+        h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s\",$fields}}"])
+        assert h.shows("fake · x\n") && !h.shows("Later")
+    }
+}
+
+test "remote images update the drawn prompt and a growing thought stays folded through a resize" {
+    let h = opening(120, 40)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentInfo":{"name":"@agentclientprotocol/claude-agent-acp","version":"1"}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    let image = r#"{"sessionUpdate":"user_message_chunk","messageId":"m","content":{"type":"image","data":"YQ==","mimeType":"image/png"}}"#
+    h.tells(image)
+    assert h.shows(" › [Image #1]\n")
+    h.tells(r#"{"sessionUpdate":"user_message_chunk","messageId":"m","content":{"type":"text","text":"phone [Image #1]"}}"#)
+    h.tells(image)
+    assert h.shows(" › phone [Image #1] [Image #2]\n")
+    let thought = r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hidden"}}"#
+    h.tells(thought)
+    let before = h.screen()
+    h.tells(thought)
+    assert before == h.screen()
+    h.a.resize(7, 24)
+    h.frame()
+    h.replies("**answer**")
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows(" › phone [Image #1] [Image #2]\n\n ∴ Thinking…\n\n ⏺ answer\n")
+    assert !h.shows("hidden")
+}
+
+test "the header waits through a resize for set_model and keeps the actual model on refusal" {
+    for accepted in [true, false] {
+        let h = opening(80, 24)
+        h.w.app.sessions[0].spec.model = .Some(chord.session.Starting { id: "b", from: "set by --model" })
+        h.agent([
+            r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","models":{"currentModelId":"a","availableModels":[{"modelId":"a","name":"First"},{"modelId":"b","name":"界😀"}]}}}"#,
+        ])
+        assert h.shows(" ▀▀▀▄   fake\n")
+        h.a.resize(1, 1)
+        h.frame()
+        let answer = if accepted { r#"{"jsonrpc":"2.0","id":2,"result":{}}"# } else { r#"{"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"busy"}}"# }
+        h.agent([answer])
+        assert terminal.verify_invariants(h.a.rt.grid)
+        h.a.resize(120, 40)
+        h.frame()
+        let actual = if accepted { "界😀" } else { "First" }
+        assert h.shows(" ▀▀▀▄   fake · $actual\n")
+    }
+}
+
+/// Switching can change the estimate below the viewport, never the text
+/// anchored at its top. A selection ends on the first switch; Ctrl+O stays.
+test "header: the top paragraph stays in place through repeated main and child switches" {
+    for (width, height) in [(80u64, 24u64), (120, 40)] {
+        let h = crew(["one", "two"], width, height)?
+        h.reads(VERBOSE)
+        assert h.w.is_open
+        let tops: Vec<str> = []
+        for key in 1u64..=3 {
+            h.goes_to(key)
+            h.is(key)
+            h.reads("go\r")
+            h.replies(std.text.join(["owner $key paragraph $i" for i in 1..121u64], "\n\n"))
+            h.ends(2)
+            h.reads("\u{1b}[5~")
+            h.reads("\u{1b}[5~")
+            let rows = h.screen().lines()
+            let top = std.text.join([row.clone() for row in rows[..4]], "\n")
+            assert top.contains("owner $key paragraph") && h.shows("lines below")
+            tops.push(top)
+        }
+        let (x, y) = at_text(h, "owner 3 paragraph")
+        assert y < 4
+        h.reads("${report(0, x, y)}${report(32, x + 5, y)}${report(0, x + 5, y, true)}")
+        assert h.w.has_selected()
+        for key in [1u64, 2, 3, 2, 1, 3] {
+            h.goes_to(key)
+            assert h.w.is_open && !h.w.has_selected() && !h.w.transcript.follows()
+            assert h.screen().starts_with(tops[key - 1]) && h.shows("lines below")
+        }
+    }
+}

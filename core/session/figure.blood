@@ -1,0 +1,102 @@
+// What a session has spent, added up: for /cost, which says of each figure how much of it is chord's own and what is not in it.
+namespace chord.session
+
+/// How much of a cost is chord's estimate and not a figure of the agent's.
+@derive(Copy, Eq, Show)
+pub enum Share { None, Part, All }
+
+/// How many of `of` are chord's.
+pub fn share(some: u64, of: u64) -> Share { if some == 0 { .None } else if some == of { .All } else { .Part } }
+
+/// Of an agent that tells its tokens as the session's running total: the model the last came on, and those chord has no price for, in the order
+/// they first answered.
+@derive(Eq, Show)
+pub struct Totals { pub model: Option<str> = .None, pub unpriced: Vec<str> = [] }
+
+/// `cost` is in `chord.prices.CURRENCY`, the only one that is added up.
+@derive(Eq, Show)
+pub struct Figure {
+    pub cost: Option<chord.json.Number> = .None
+    pub share: Share = .None
+    pub tokens: Option<chord.json.Number> = .None
+    /// The turns whose cost nobody could tell, or was in another currency.
+    pub uncounted: u64 = 0
+    /// The models whose prices the estimate came from.
+    pub models: Vec<str> = []
+    pub totals: Option<Totals> = .None
+}
+
+/// A figure for the whole session; none where nothing was ever told.
+pub fn Spent.figure(s: Spent) -> Option<Figure> {
+    let f = Figure { totals: if s.total.is_some() { .Some(Totals { model: s.total_model.clone() }) } else { .None } }
+    let added: u64 = 0
+    let estimated: u64 = 0
+    let unpriced: Vec<str> = []
+    if s.costs is .Some(costs) {
+        costs.for_each { _, each =>
+            if each.cost.is_uncounted { if each.model is .Some(model) { if !unpriced.contains(model) { unpriced.push(model.clone()) } } }
+            let counted: Option<chord.json.Number> = if each.cost.cost is .Some(cost) { if cost.currency == chord.prices.CURRENCY { .Some(cost.amount) } else { .None } } else { .None }
+            if counted is .Some(amount) {
+                added += 1
+                f.cost = .Some(chord.json.Number.plus(f.cost ?? .Whole { n: 0 }, amount))
+                if each.cost.cost is .Some(cost) { if cost.is_estimated {
+                    estimated += 1
+                    if each.model is .Some(model) { if !f.models.contains(model) { f.models.push(model.clone()) } }
+                } }
+            } else { f.uncounted += 1 }
+        }
+    }
+    f.share = share(estimated, added)
+    if f.totals is .Some(totals) { f.totals = .Some(Totals { model: totals.model.clone(), unpriced: move unpriced }) }
+    if s.total is .Some(tokens) { f.tokens = tokens_in(tokens) } else {
+        s.turns.for_each { _, tokens => if tokens_in(tokens) is .Some(n) { f.tokens = .Some(chord.json.Number.plus(f.tokens ?? .Whole { n: 0 }, n)) } }
+    }
+    if f == (Figure {}) { .None } else { .Some(move f) }
+}
+
+/// What a task has spent; without figures while it `is_running`.
+@derive(Eq, Show)
+pub struct TaskFigure { pub name: str, pub cost: Option<Cost> = .None, pub tokens: Option<chord.json.Number> = .None, pub is_running: bool = false }
+
+/// Those of the tasks that the session started, in their order.
+pub fn Session.task_figures(s: Session) -> Vec<TaskFigure> {
+    let out: Vec<TaskFigure> = []
+    for each in s.transcript.entries {
+        let .Subagent { agent } = each.body else { continue }
+        let .Some(task) = agent.view().task else { continue }
+        let f = TaskFigure { name: task.name.clone(), is_running: agent.view().state == .Running }
+        if task.spent is .Some(spent) {
+            f.cost = spent.cost.clone()
+            if spent.tokens is .Some(tokens) { f.tokens = tokens_in(tokens) }
+        }
+        out.push(move f)
+    }
+    out
+}
+
+/// Tokens in all: the total where the agent gave it, else those of each kind.
+pub fn tokens_in(tokens: Vec<(Tokens, chord.json.Number)>) -> Option<chord.json.Number> {
+    let all: Option<chord.json.Number> = .None
+    for (which, n) in tokens {
+        if which == .Total { return .Some(n) }
+        all = .Some(if all is .Some(sum) { sum.plus(n) } else { n })
+    }
+    all
+}
+
+/// The session's tokens by kind, those of its turns added up or the last running total. A kind no turn told is not there.
+pub fn Spent.tokens(s: Spent) -> Vec<(Tokens, chord.json.Number)> {
+    if s.total is .Some(tokens) { return tokens.clone() }
+    let out: Vec<(Tokens, chord.json.Number)> = []
+    s.turns.for_each { _, tokens =>
+        for (which, n) in tokens {
+            let is_new = true
+            for i in 0..out.len() { if out[i].0 == which {
+                out[i] = (which, out[i].1.plus(n))
+                is_new = false
+            } }
+            if is_new { out.push((which, n)) }
+        }
+    }
+    out
+}

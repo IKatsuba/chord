@@ -1,0 +1,3 @@
+/// How text stands in a terminal's cells, for a package that may touch nothing as well as for one that
+/// draws: `std` alone, and no capability.
+Package { name: "cells", version: "0.1.0", caps: [], test_caps: [.Fs] }

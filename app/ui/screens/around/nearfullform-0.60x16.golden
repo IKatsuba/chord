@@ -1,0 +1,41 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+
+ ››› Waiting for your input… (0s)
+  ⎿  … 2 done
+     ◐ Build the first part
+     ☐ Test it
+     … +5 more
+ › queued one
+ › queued two
+
+╭──────────────────────────────────────────────────────────╮
+│ fake asks for input                                      │
+│ Name the branch                                          │
+│                                                          │
+│ ❯   Branch                                               │
+│                                                          │
+│   Accept   Decline                                       │
+--- styles
+1:1-2 #d2ffe4
+1:2-4 #0a7470
+1:5-28 #47e7a5
+1:29-33 - - dim
+2:2-13 - - dim
+3:5-27 - - bold
+5:5-14 - - dim
+6:1-13 - - dim
+7:1-13 - - dim
+9:0-60 #b1b9f9
+10:0-1 #b1b9f9
+10:2-21 #b1b9f9 - bold
+10:59-60 #b1b9f9
+11:0-1 #b1b9f9
+11:59-60 #b1b9f9
+12:0-60 #b1b9f9
+13:0-3 #b1b9f9
+13:6-12 #b1b9f9 - bold
+13:14-15 - - reverse
+13:59-60 #b1b9f9
+14:0-60 #b1b9f9
+15:0-1 #b1b9f9
+15:59-60 #b1b9f9

@@ -1,0 +1,199 @@
+/// What an agent leaves out of a message, filled in before anything reads it. It stands between `Peer` and
+/// the session: a line's meaning in, what chord reads in its place out. The order, and what each part does,
+/// are those of the Dart app's chain (`m1Enrichers`).
+///
+/// A message that comes out is ACP's own, with what chord filled in named under `_meta["chord/filled"]`. The
+/// Dart app keeps no copy of what the agent wrote: its records, `chord acp` and its traffic log all get the
+/// message as it is here. So there is one text here too.
+namespace chord.session
+
+const FILLED_KEY: str = "chord/filled"
+const DRAFT_KEY: str = "chord/subagent_draft"
+/// The name Claude's adapter gives itself.
+const CLAUDE: str = "@agentclientprotocol/claude-agent-acp"
+
+/// What it remembers is of one process of the agent: a new `Peer` gets a new one, as ids come again.
+pub struct Enricher {
+    /// The agent's name for itself.
+    priv adapter: str = ""
+    /// Our requests without an answer.
+    priv calls: Map<i64, Call> = Map.new()
+    /// By session, the agent's subagents' too.
+    priv offers: Map<str, Offer> = Map.new()
+    priv tools: Map<str, Map<str, Known>> = Map.new()
+    /// What each session spends.
+    spending: Map<str, Spending> = Map.new()
+    /// The tokens in the answer to a prompt are all of the session's.
+    has_totals: bool = false
+}
+
+/// A request of ours: what the read-back of a mode needs of it. `has_report` once the agent told of a mode
+/// while it was open. `reports` are what it told of its settings while `session/resume` was: newer words than the answer.
+struct Call { method: str, session: Option<str>, mode: Option<str>, option: Option<str>, value: Option<str>, has_report: bool = false, reports: Vec<str> = [] }
+
+/// What is known of a tool call. `has_own` where the agent gave it content, and has not taken it back.
+priv struct Known { title: str = "", kind: str = "", has_own: bool = false }
+
+pub fn Enricher.new() -> Enricher { Enricher {} }
+
+/// One for an agent by the name chord starts it by.
+pub fn Enricher.of(agent: str) -> Enricher { Enricher { has_totals: gives_totals(agent) } }
+
+/// Notes a request of ours as it is written: `call` is `Peer`'s number for it, `params` its JSON.
+pub fn Enricher.asked(mut e: Enricher, call: i64, method: str, params: str) {
+    let doc = read(params)
+    let p = doc.root()
+    e.calls.insert(call, Call { method: method.clone(), session: text_of(p, "sessionId"), mode: text_of(p, "modeId"), option: text_of(p, "configId"), value: text_of(p, "value") })
+}
+
+/// What chord reads of a message of the agent's.
+pub enum Filled {
+    /// The message as it came.
+    Nothing
+    /// This line in its place.
+    Instead { line: str }
+    /// This line first, then the message: a mode the agent took without a word, what a turn cost by its tokens.
+    First { line: str }
+}
+
+/// What chord reads for what the agent said. Where the Dart app's chain fails, the message goes on as it came
+/// and nothing is remembered of it; so it does here. `now` is in epoch milliseconds: prices change by the day and the hour.
+pub fn Enricher.hear(mut e: Enricher, heard: chord.acp.Heard, root: std.json.DocNode, now: u64) -> Filled {
+    match heard {
+        .Told { method } => if method == "session/update" { instead(e.update(root)) } else { .Nothing },
+        .Asked { ask: _, method } => if method == "session/request_permission" { instead(e.permission(root)) } else if method == "elicitation/create" { instead(with_questions(root)) } else { .Nothing },
+        .Answered { call, fault } => e.answered(call, fault.is_some(), root, now),
+        _ => .Nothing,
+    }
+}
+
+priv fn instead(move line: Option<str>) -> Filled { if move line is .Some(new) { .Instead { line: move new } } else { .Nothing } }
+
+/// What a `session/update` becomes, once it is remembered as that. None where it stays as it came.
+priv fn Enricher.update(mut e: Enricher, root: std.json.DocNode) -> Option<str> {
+    let filled = e.filled_message(root) catch { Odd { .. } => return .None }
+    if filled is .Some(new) {
+        let doc = read(new)
+        e.remember(doc.root())
+    } else { e.remember(root) }
+    filled
+}
+
+priv fn Enricher.filled_message(e: Enricher, root: std.json.DocNode) -> Option<str> fails { Odd } {
+    let .Some(params) = root.get("params") else { return .None }
+    let .Some(update) = update_of(params) else { return .None }
+    if e.filled_update(text_of(params, "sessionId") ?? "", update)? is .Some(new) { .Some(in_params(root, "update", new)) } else { .None }
+}
+
+/// A message with a member of its params made another.
+fn in_params(root: std.json.DocNode, key: str, value: str) -> str {
+    chord.json.with_members(.Some(root), [("params", chord.json.with_members(root.get("params"), [(key.clone(), value.clone())]))])
+}
+
+/// The update the params of a `session/update` carry, where they are that by their shape.
+priv fn update_of(params: std.json.DocNode) -> Option<std.json.DocNode> from { params } {
+    if text_of(params, "sessionId").is_none() { return .None }
+    let .Some(update) = params.get("update") else { return .None }
+    if text_of(update, "sessionUpdate").is_some() { .Some(update) } else { .None }
+}
+
+/// Remembers an update as the chain left it.
+priv fn Enricher.remember(mut e: Enricher, root: std.json.DocNode) {
+    if root.get("params") is .Some(params) {
+        if update_of(params) is .Some(update) { e.remember_update(text_of(params, "sessionId") ?? "", update) }
+    }
+}
+
+/// Remembers an update, one of the past too, which chord has filled in already.
+fn Enricher.remember_update(mut e: Enricher, session: str, update: std.json.DocNode) {
+    let kind = text_of(update, "sessionUpdate") ?? ""
+    if kind == "tool_call" || kind == "tool_call_update" { return e.remember_tool(session, update) }
+    if kind == "usage_update" { return e.remember_usage(session, update) }
+    if kind == "available_commands_update" {
+        if update.get("availableCommands") is .Some(list) { if list.is_array() { let _ = e.offers.ensure_str(session, Offer {}) } }
+        return
+    }
+    if kind != "current_mode_update" && kind != "config_option_update" { return }
+    let text = chord.json.written(update)
+    e.calls.for_each_mut { _, call => if call.method == "session/resume" && call.session == .Some(session.clone()) { call.reports.push(text.clone()) } }
+    let now = e.offers.get_cloned(session) ?? Offer {}
+    let is_report = kind == "current_mode_update"
+    let has_changed = false
+    if is_report {
+        if text_of(update, "currentModeId") is .Some(mode) {
+            now.take_mode(mode) catch { Odd { .. } => return }
+            has_changed = true
+        }
+    } else {
+        let before = now.clone()
+        has_changed = now.take_options(update.get("configOptions"))
+        is_report = is_other_mode(before, now) catch { Odd { .. } => return }
+    }
+    if has_changed { e.offers.insert(session.clone(), move now) }
+    if is_report {
+        e.calls.for_each_mut { _, call => if call.session == .Some(session.clone()) { call.has_report = true } }
+    }
+}
+
+priv fn is_other_mode(before: Offer, after: Offer) -> bool fails { Odd } { before.mode()? != after.mode()? }
+
+priv fn Enricher.remember_tool(mut e: Enricher, session: str, update: std.json.DocNode) {
+    let .Some(id) = text_of(update, "toolCallId") else { return }
+    let slot = e.tools.ensure_str(session, Map.new())
+    e.tools.with_value_mut(slot) { calls =>
+        let at = calls.ensure_str(id, Known {})
+        calls.with_value_mut(at) { known =>
+            if text_of(update, "title") is .Some(title) { if title != known.title { known.title = title.clone() } }
+            if text_of(update, "kind") is .Some(kind) { if kind != known.kind { known.kind = kind.clone() } }
+            // What chord filled in is none of the agent's: it had sent nothing there, or an empty list that
+            // cleared its own.
+            if update.get("content") is .Some(content) { if content.is_array() { known.has_own = content.len() > 0 && !filled_in(update.get("_meta")).contains("content") } }
+        }
+    }
+}
+
+/// An answer to a request of ours, which is over with it: what chord adds to it, once it is remembered so.
+priv fn Enricher.answered(mut e: Enricher, call: i64, has_failed: bool, root: std.json.DocNode, now: u64) -> Filled {
+    let .Some(asked) = e.calls.remove(call) else { return .Nothing }
+    if has_failed { return .Nothing }
+    let back = e.mode_back(asked, root) catch { Odd { .. } => return .Nothing }
+    if back is .Nothing { if (e.cost_ahead(asked, root, now) catch { Odd { .. } => return .Nothing }) is .Some(line) { back = .First { line } } }
+    match back {
+        .Nothing => e.remember_answer(asked, root),
+        .First { line } => {
+            let update = read(line)
+            e.remember(update.root())
+            e.remember_answer(asked, root)
+        },
+        .Instead { line } => {
+            let answer = read(line)
+            e.remember_answer(asked, answer.root())
+        },
+    }
+    back
+}
+
+priv fn Enricher.remember_answer(mut e: Enricher, asked: Call, root: std.json.DocNode) {
+    let result = root.get("result")
+    if asked.method == "session/new" {
+        if result is .Some(r) { if text_of(r, "sessionId") is .Some(id) { e.offers.insert(move id, Offer.of(result)) } }
+        return
+    }
+    if asked.method == "initialize" {
+        if result is .Some(r) { if r.get("agentInfo") is .Some(info) { if text_of(info, "name") is .Some(name) { e.adapter = move name } } }
+    }
+    if asked.session is .Some(id) {
+        if asked.method == "session/load" || asked.method == "session/resume" {
+            let offer = Offer.of(result)
+            for each in asked.reports {
+                let doc = read(each)
+                offer.report(doc.root())
+            }
+            e.offers.insert(id.clone(), move offer)
+            return
+        }
+        if asked.method == "session/prompt" { if result is .Some(r) { if tokens_of(r) is .Some(tokens) { e.remember_total(id, tokens) } } }
+        let slot = e.offers.ensure_str(id, Offer {})
+        e.offers.with_value_mut(slot) { offer => let _ = if result is .Some(r) { offer.take_options(r.get("configOptions")) } else { false } }
+    }
+}

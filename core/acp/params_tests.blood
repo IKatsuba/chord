@@ -1,0 +1,35 @@
+namespace chord.acp
+
+priv fn read(method: str, params: str) -> str fails { std.json.Bad } {
+    let doc = chord.json.read(params)?
+    match checked(method, .Some(doc.root())) {
+        .None => "not served",
+        .Some(.Ok(text)) => text,
+        .Some(.Err(fault)) => "${fault.code} ${fault.message} ${fault.data}",
+    }
+}
+
+test "params: only the fields of the method come through, and a field of both parts of a value comes once" {
+    assert read("session/set_mode", r#"{"more":1,"modeId":"m","sessionId":"s"}"#)? == r#"{"sessionId":"s","modeId":"m"}"#
+    assert read("session/prompt", r#"{"sessionId":"s","prompt":[{"text":"t","type":"text","_meta":1}]}"#)? == r#"{"sessionId":"s","prompt":[{"text":"t","type":"text"}]}"#
+    assert read("_chord/session/steer", r#"{"sessionId":"s","prompt":[{"x":[1.50],"text":"t","type":"text"}]}"#)? == r#"{"sessionId":"s","prompt":[{"type":"text","text":"t","x":[1.50]}]}"#
+}
+
+test "params: none are empty ones, and a method that is not served has no answer here" {
+    assert checked("session/list", .None) == .Some(.Ok("{}"))
+    assert read("session/list", "null")? == "{}"
+    assert read("session/fork", "{}")? == "not served"
+    assert read("_chord/agents", "{}")? == "not served"
+    assert read("_chord/agents/close", r#"{"sessionId":"s/a"}"#)? == r#"{"sessionId":"s/a"}"# && read("_chord/agents/close", "{}")?.starts_with("-32602 ")
+}
+
+test "params: a server that chord cannot start is refused, whatever else is right" {
+    assert read("session/new", r#"{"cwd":"/w","mcpServers":[{"name":"a","command":"x","env":[]}]}"#)?.starts_with("-32602 Invalid params ")
+}
+
+test "params: what is wrong in a list stands by number, though it is found in two passes" {
+    let headers = std.text.join(Vec.filled(11, "1"), ",")
+    let said = read("session/new", r#"{"cwd":"/w","mcpServers":[{"name":"a","type":"http","url":"u","headers":[HEADERS]}]}"#.replace("HEADERS", headers))?
+    let at: u64 = 0
+    for i in 0..11 { at = said.find_from("\"$i\":{\"_errors\":[\"Invalid input: expected object, received number\",\"Invalid input: expected object, received number\"]}", at)? }
+}

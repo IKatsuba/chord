@@ -1,0 +1,79 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ⏺ one
+
+   ┌─ ts ─[copy]─┐
+   │ first();    │
+   └─────────────┘
+
+   two
+
+   ┌─ sh ─[copy]─[run]─┐
+   │ $ go              │
+   │   go x            │
+   └───────────────────┘
+
+   ┌─[copy]─┐
+   │ plain  │
+   └────────┘
+
+ ⏺ Bash(make all)
+   ⎿  one
+
+      two a line that goes on for a good while, longer than any one row of the window can hold at every one of the
+      sizes that are looked at here
+        three
+
+ ⏺ Edit(a.txt)
+   ⎿  Updated a.txt with 2 additions and 1 removal
+      1   one
+      2 - two
+      2 + two a line that goes on for a good while, longer than any one row of the window can hold at every one of
+          the sizes that are looked at here
+      3   three
+      4 + four
+
+ › /theme
+   ⎿  Theme set to Light
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                                         Opus 5.6 · high effort
+--- styles
+2:3-10 - - dim
+2:16-18 - - dim
+3:3-4 - - dim
+3:17-18 - - dim
+4:3-18 - - dim
+8:3-10 - - dim
+8:16-17 - - dim
+8:22-24 - - dim
+9:3-4 - - dim
+9:23-24 - - dim
+10:3-4 - - dim
+10:23-24 - - dim
+11:3-24 - - dim
+13:3-5 - - dim
+13:11-13 - - dim
+14:3-4 - - dim
+14:12-13 - - dim
+15:3-13 - - dim
+17:3-7 - - bold
+18:3-9 - - dim
+20:6-114 - - dim
+21:6-35 - - dim
+22:8-13 - - dim
+24:3-7 - - bold
+25:3-50 - - dim
+26:6-7 - - dim
+27:6-7 - - dim
+28:6-7 - - dim
+30:6-7 - - dim
+31:6-7 - - dim
+33:1-2 - - dim
+34:3-24 - - dim
+36:0-120 - - dim
+37:0-1 - - dim
+37:119-120 - - dim
+38:0-120 - - dim
+39:2-118 - - dim

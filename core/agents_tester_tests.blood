@@ -1,0 +1,31 @@
+namespace chord.agents
+
+test "catalog names are unique and registry aliases replace their ids" {
+    let names: Set<str> = []
+    for agent in known() {
+        assert names.insert(agent.name.clone())
+    }
+    for name in ["claude", "codex", "kimi"] { assert names.contains(name) }
+    for id in ["claude-acp", "codex-acp", "kimi-code"] { assert !names.contains(id) }
+}
+
+test "the built-in catalog needs no settings and keeps pinned commands before local CLIs" {
+    let local = false
+    for agent in known() {
+        assert !agent.argv.is_empty()
+        match agent.runner {
+            .Npx => {
+                assert !local
+                assert agent.argv.len() >= 3 && agent.argv[0] == "npx" && agent.argv[1] == "-y"
+                assert agent.argv.len() >= 3 && agent.argv[2].contains("@")
+            }
+            .Uvx => {
+                assert !local
+                assert agent.argv.len() >= 2 && agent.argv[0] == "uvx"
+                assert agent.argv.len() >= 2 && agent.argv[1].contains("@")
+            }
+            .Cli => { local = true }
+            .Settings => { assert false }
+        }
+    }
+}

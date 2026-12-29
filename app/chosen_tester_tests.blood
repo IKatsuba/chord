@@ -1,0 +1,240 @@
+/// Selected launches in memory. The tool still refuses selection until unit 7.
+/// CHD-696 §§15–18, including the two different writers of a refused start.
+namespace chord.app
+
+priv fn App.select_for(mut a: App, ask: u64, name: str, choice: str) -> str {
+    let job = "Job-$ask"
+    let input = "{\"team\":\"$name\",\"job\":\"$job\",\"selection\":$choice}"
+    a.heard(.Called { ask, launch: 1, role: .Main, call: .RunTeam { team: name.clone(), job }, input }, AT)
+    let early = a.reads_teams([found(name, team_of(["tester"]))])
+    if !early.is_empty() { return early }
+    let answer = a.saw("{}", .Missing)
+    a.records.retain { e => !(e is .LookAtSettings { .. }) }
+    answer
+}
+
+/// Every published receipt, including the tool's, with the session it went to.
+priv fn App.sent_receipts(mut a: App) -> Vec<(u64, chord.selection.Receipt)> needs { std.test.Asserts } fails { std.json.Bad } {
+    let rows: Vec<(u64, chord.selection.Receipt)> = []
+    for each in std.mem.take(mut a.records) {
+        let .Append { session, text } = each else { continue }
+        for line in text.lines() {
+            let doc = chord.json.read(line)?
+            let .Some(call) = doc.root().get("call") else { continue }
+            if word_at(call, "tool") != .Some("run_team") { continue }
+            let .Some(answer) = call.get("answer") else { continue }
+            let .Some(r) = chord.selection.recorded(word_at(call, "asked") ?? "", answer) else { assert false; continue }
+            rows.push((session, r.clone()))
+        }
+    }
+    move rows
+}
+
+priv fn App.selection_reply(mut a: App, ask: u64, failed: bool) -> str needs { std.test.Asserts } fails { std.json.Bad } {
+    let all = [(id, value.clone()) for e in std.mem.take(mut a.callers.out) if e is .Served { ask: id, value }]
+    assert all.len() == 1 && all[0].0 == ask
+    let value = all[0].1
+    let doc = chord.json.read(chord.serving.event_of(value.answer("s", "42").body))?
+    let .Some(result) = doc.root().get("result") else { assert false; return "" }
+    let .Some(beside) = result.get("structuredContent") else { assert false; return "" }
+    assert (if result.get("isError") is .Some(flag) { flag.as_bool() ?? false } else { false }) == failed
+    assert chord.json.written(beside) == value.json()
+    let .Some(content) = result.get("content") else { assert false; return "" }
+    let .Some(first) = content.at(0) else { assert false; return "" }
+    assert chord.json.ordered(word_at(first, "text") ?? "") == chord.json.ordered(value.json())
+    value.json()
+}
+
+test "selected launch: an immediate refusal is final even when cleanup fails behind the answer" {
+    for way in ["model", "session/set_mode", "session/set_config_option"] {
+        let a = resting()
+        a.leaves_rows = true
+        let is_model = way == "model"
+        let request = if is_model { "\"model\":\"tiny\"" } else { "\"mode\":\"plan\"" }
+        assert a.select_for(31, "docs", "{\"reason\":\"Run 31\",\"lead\":{$request}}") == ""
+        let key = a.key_named("docs")
+        let proc = a.proc_at(key)
+        let id = a.id_of(key)
+        let initial = a.sent_receipts()?
+        assert initial.len() == 1 && initial[0].0 == 1 && initial[0].1.run == id && initial[0].1.roles[0].state == .Planned
+        let offer = if is_model { choosing("l") } else if way == "session/set_mode" { in_mode("ask", "ask plan") } else { mode_option("ask") }
+        a.heard(.Lines { proc, lines: [OVER_HTTP, offer] }, AT)
+        if !is_model {
+            assert a.out.any({ e => e is .Write { proc: to, line } && to == proc && line.contains(way) && line.contains("plan") })
+            assert a.served_now().is_empty() && a.prompts_out().is_empty()
+            a.heard(.Lines { proc, lines: [r#"{"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"no"}}"#] }, AT)
+        }
+        let answer = a.selection_reply(31, true)?
+        let rows = a.sent_receipts()?
+        assert rows.len() == 3 && rows[0] == rows[1] && rows[1] == rows[2] && rows[0].0 == 1
+        let r = rows[0].1
+        let actual = if is_model { chord.selection.Actual { agent: .Some("codex"), model: .Some("opus"), effort: .Some("high") } } else { chord.selection.Actual { agent: .Some("codex"), mode: .Some("ask") } }
+        assert r.roles[0].actual == .Some(actual) && r.roles[0].state == .Refused && r.roles[1].state == .Planned
+        assert r.run == id && answer == "{\"error\":\"Team launch $id was refused before its first job; the attempted lead is closing.\",\"id\":\"$id\",\"receipt\":${r.json()}}"
+        assert a.chosen.len() == 1 && a.procs.contains(proc) && a.prompts_out().is_empty()
+        a.heard(.Stuck { proc, why: "late", words: chord.host.Words {} }, AT)
+        let late = a.sent_receipts()?
+        let expected = chord.selection.Receipt { warnings: ["An attempted agent cleanup could not be verified; process exit is uncertain."], ..r.clone() }
+        assert late == [(1, expected)]
+        assert a.chosen.is_empty()
+        assert a.current(key).is_none()
+        a.went(proc)
+        assert a.served_now().is_empty() && a.prompts_out().is_empty() && a.sent_receipts()?.is_empty()
+    }
+}
+
+test "selected launch: session/new refusal without a session waits for process exit and never sends the job" {
+    let a = resting()
+    assert a.select_for(7, "docs", "{\"reason\":\"None\"}") == ""
+    let proc = a.proc_at(a.key_named("docs"))
+    let _ = a.sent_receipts()?
+    a.heard(.Lines { proc, lines: [OVER_HTTP, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"refused"}}"#] }, AT)
+    assert a.served_now().is_empty() && a.sent_receipts()?.is_empty() && a.prompts_out().is_empty()
+    a.went(proc)
+    assert a.selection_reply(7, true)?.contains("\"actual\":null")
+    let kept = a.sent_receipts()?
+    assert kept.len() == 2 && kept[0] == kept[1] && kept[0].1.roles[0].state == .Refused
+    assert a.chosen.is_empty() && a.prompts_out().is_empty()
+}
+
+test "selected launch: same-named testers keep their own choices, messages and late receipts when settings return out of order" {
+    let names: Vec<str> = ["docs", "build", "docs"]
+    let modes: Vec<str> = ["ask", "plan", "auto"]
+    for offset in 0..3 {
+        let a = resting()
+        a.leaves_rows = true
+        let leads: Vec<u64> = []
+        let ids: Vec<str> = []
+        let sessions: Vec<u64> = []
+        let members: Vec<u64> = [0, 0, 0]
+        let reads: Vec<u64> = []
+        for i in 0..3 {
+            let mode = modes[(offset + i) % 3]
+            let own = modes[(offset + i + 1) % 3]
+            let ask = 100 + i
+            assert a.select_for(ask, names[i], "{\"reason\":\"case-$offset-$i\",\"lead\":{\"mode\":\"$mode\"},\"members\":{\"tester\":{\"mode\":\"$own\"}}}") == ""
+            let lead = a.keyed_last()
+            let id = a.id_of(lead)
+            let proc = a.proc_at(lead)
+            let n = a.session_at(lead) ?? 0
+            assert n > 1 && !sessions.contains(n) && !ids.contains(id)
+            leads.push(lead)
+            sessions.push(n)
+            ids.push(id.clone())
+            let planned = a.sent_receipts()?
+            assert planned.len() == 1 && planned[0].0 == 1 && planned[0].1.run == id
+            assert planned[0].1.roles.all({ role => role.state == .Planned })
+            a.heard(.Lines { proc, lines: [OVER_HTTP, mode_option(mode)] }, AT)
+            let rows = a.sent_receipts()?
+            assert rows.len() == 3
+            let r = rows[0].1
+            assert rows == [(1, r.clone()), (n, r.clone()), (1, r.clone())]
+            assert r.run == id && r.reason == "case-$offset-$i" && r.roles[0].state == .Confirmed && r.roles[1].state == .Planned
+            assert r.roles[0].actual == .Some(chord.selection.Actual { agent: .Some("codex"), mode: .Some(mode.clone()) })
+            assert a.selection_reply(ask, false)?.contains(r.json())
+            let jobs = a.prompts_out()
+            assert jobs.len() == 1 && jobs[0].starts_with("$proc ") && jobs[0].ends_with("\nJob-$ask\n</message>")
+            a.ends_turn(proc, 2)
+        }
+        for i in 0..3 {
+            assert a.opens_member(leads[i], "tester", 200 + i) == ""
+            reads.push(a.looked)
+        }
+        for j in 0..3 {
+            let i = (2 - j + offset) % 3
+            let mode = modes[(offset + i + 1) % 3]
+            a.heard(.SawSettings { id: reads[i], sources: [] }, AT)
+            let member = a.keyed_last()
+            members[i] = member
+            let proc = a.proc_at(member)
+            a.heard(.Lines { proc, lines: [OVER_HTTP, mode_option(mode)] }, AT)
+            let ask = 200 + i
+            let id = a.id_of(member)
+            assert a.served_now().starts_with("$ask {\"id\":\"$id\",\"name\":\"tester\"")
+            let rows = a.sent_receipts()?
+            assert rows.len() == 2 && rows[0].0 == 1 && rows[1] == (sessions[i], rows[0].1.clone())
+            let r = rows[0].1
+            assert r.run == ids[i] && r.reason == "case-$offset-$i" && r.roles.all({ role => role.state == .Confirmed })
+            assert r.roles[1].actual == .Some(chord.selection.Actual { agent: .Some("codex"), mode: .Some(mode.clone()) })
+            let jobs = a.prompts_out()
+            assert jobs.len() == 1 && jobs[0].starts_with("$proc ") && jobs[0].ends_with("\nTest it\n</message>")
+            a.ends_turn(proc, 2)
+        }
+        for i in 0..3 {
+            let proc = a.proc_at(members[i])
+            let text = "only-$offset-$i"
+            assert a.calls_as(leads[i], 300 + i, .SendMessage { to: .Some("tester"), text: text.clone() }).contains("\"delivered\":\"sent\"")
+            let sent = a.prompts_out()
+            assert sent.len() == 1 && sent[0].starts_with("$proc ") && sent[0].contains(text)
+            a.ends_turn(proc, a.calls_of(members[i]))
+            let other = a.id_of(members[(i + 1) % 3])
+            assert a.calls_as(leads[i], 400 + i, .SendMessage { to: .Some(other), text: "never" }).contains("\"error\"")
+            assert a.prompts_out().is_empty() && a.sent_receipts()?.is_empty()
+        }
+        let procs = [(a.proc_at(leads[i]), a.proc_at(members[i])) for i in 0..3]
+        for i in 0..3 { assert a.calls(500 + i, .CloseAgent { to: ids[i].clone() }).contains("\"closed\"") }
+        assert a.chosen.len() == 3 && a.sent_receipts()?.is_empty()
+        for pass in 0..2 {
+            for j in 0..3 {
+                let i = (j + offset + pass) % 3
+                let key = if (i + pass) % 2 == 0 { leads[i] } else { members[i] }
+                assert a.chosen_at(ids[i]).is_some()
+                a.heard(.Stuck { proc: if key == leads[i] { procs[i].0 } else { procs[i].1 }, why: "late", words: chord.host.Words {} }, AT)
+                let rows = a.sent_receipts()?
+                assert rows.len() == 2 && rows[0].0 == 1 && rows[1] == (sessions[i], rows[0].1.clone())
+                assert rows[0].1.run == ids[i] && rows[0].1.warnings.len() == 1
+                assert a.chosen_at(ids[i]).is_none() == (pass == 1)
+                assert a.current(key).is_some() && a.owners[a.current(key) ?? 0].is_rest
+                assert a.served_now().is_empty() && a.prompts_out().is_empty()
+            }
+        }
+        assert a.chosen.is_empty()
+    }
+}
+
+test "selected launch: leaving while two leads start flushes both final receipts to main's record" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-selection-close-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let a = App.new(chord.host.Environment {})
+        a.tell_of("fake", .Off)
+        a.starts = .Some(chord.cli.scripted("agent"))
+        a.callers = chord.host.Callers.new(4321, [5; 32])
+        a.seed = 7
+        let _ = a.open(spec("agent"), AT)
+        let _ = a.up(1)
+        a.goes(MAIN, "start")
+        a.ends_turn(1, 2)
+        assert a.select_for(41, "docs", "{\"reason\":\"First\"}") == ""
+        let first = a.id_of(a.keyed_last())
+        assert a.select_for(42, "build", "{\"reason\":\"Second\"}") == ""
+        let second = a.id_of(a.keyed_last())
+        assert first != second && a.chosen.len() == 2
+        a.close(AT)
+        let link = chord.host.Link.open()
+        for each in std.mem.take(mut a.records) { link.record(each.clone()) }
+        link.record(.Leave)
+        chord.host.keep_records(link, root) { }
+        chord.host.Link.close(move link)
+        let records: u64 = 0
+        for file in std.sys.Fs.list(root)? {
+            let text = std.sys.Fs.read_text("$root/${file.name}")?
+            if !text.contains("\"run_team\"") { continue }
+            let reading = chord.record.Reading.new()
+            for line in text.lines() { reading.line(line)? }
+            let past = reading.done()
+            let calls = past.transcript().untied
+            assert !past.is_partial && calls.len() == 2
+            for (id, reason) in [(first.clone(), "First"), (second.clone(), "Second")] {
+                let found = [each.clone() for each in calls if each.asked == .Some(id.clone())]
+                assert found.len() == 1
+                let doc = chord.json.read(found[0].answer)?
+                let .Some(r) = chord.selection.recorded(id, doc.root()) else { return assert false }
+                assert r.reason == reason && r.run == id && r.roles[0].state == .Refused && r.roles[1].state == .Planned
+            }
+            records += 1
+        }
+        assert records == 1
+    }
+}

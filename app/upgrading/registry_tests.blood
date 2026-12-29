@@ -1,0 +1,15 @@
+namespace chord.upgrading
+
+test "registry: the body as text" {
+    for (kind, body, want) in [
+        ("application/json", b"\xC3\xA9".to_vec(), Option.Some("é")),
+        ("application/json", b"\xE9".to_vec(), .None),
+        ("text/plain; charset=UTF-8", b"\xC3\xA9".to_vec(), .Some("é")),
+        ("text/plain", b"\xE9".to_vec(), .Some("é")),
+    ] { assert text_of(Answer { status: 200, headers: "Content-Type: $kind\r\n", body: body.clone() }) == want }
+}
+
+test "registry: npm's own, asked as chord and no more" {
+    assert REGISTRY == "https://registry.npmjs.org/"
+    assert AGENT == "chord"
+}

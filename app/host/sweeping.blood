@@ -1,0 +1,156 @@
+/// What the keeper ends once the window is dead: the groups that the window told it of, process by process and never by a number alone.
+/// `docs/design/CHD-699.md`, section 2, has why that is safe.
+namespace chord.host
+
+/// A process as it is now. Its `id` is never another's, its `version` is new after each `exec`; `parent` is an id too. Whether it
+/// leads a session or stands still is known only where that `is_told`.
+@derive(Copy, Eq, Show)
+pub struct Alive {
+    pid: i32
+    id: u64
+    parent: u64 = 0
+    version: u32 = 0
+    group: i32 = 0
+    is_told: bool = true
+    leads_session: bool = false
+    is_still: bool = false
+}
+
+/// A process that the window knows.
+@derive(Copy, Eq, Show, std.Json)
+struct Member { pid: i32, id: u64 }
+
+/// What a look at a number finds: `Gone` also where it waits to be reaped, `Unknown` where macOS does not say.
+@derive(Copy, Eq, Show)
+pub enum Sight { Here(Alive), Gone, Unknown }
+
+/// The process of that number, if it can be told.
+fn seen(pid: i32) -> Option<Alive> needs { Kernel } { if Kernel.look(pid) is .Here(it) { .Some(it) } else { .None } }
+
+fn Alive.member(s: Alive) -> Member { Member { pid: s.pid, id: s.id } }
+
+/// One group that is the window's, and who is known to be in it.
+struct Group {
+    number: i32
+    is_agent: bool
+    ours: Vec<Member>
+    /// The last signal it is due, and the ids that have it.
+    signal: i32 = 0
+    hit: Vec<u64> = []
+    is_over: bool = false
+}
+
+/// The end of what a dead window had.
+pub struct Sweep {
+    /// The window's id, and when it died.
+    window: u64
+    died_at: u64
+    groups: Vec<Group>
+    /// The program that has the terminal, which is not ended.
+    editor: Option<Member> = .None
+    /// Those still to be looked at for a start that the window had not told of; none before all are known.
+    unseen: Option<Vec<i32>> = .None
+}
+
+/// The signal of a group so long after the window's death, 0 for none yet, and whether nothing more is tried. An agent has had its stdin ended by that death
+/// and gets the time a stop gives it for that.
+fn step_at(is_agent: bool, since: u64) -> (i32, bool) {
+    let steps = since / STEP + (if is_agent { 0 } else { 1 })
+    (if steps == 0 { 0 } else if steps == 1 { std.os.SIGTERM } else { std.sys.SIGKILL }, steps > 2)
+}
+
+/// Does what is due. False once nothing is left to do.
+pub fn Sweep.turn(mut s: Sweep, now: u64) -> bool needs { Kernel, Strike } {
+    // Whom nobody could look for or end by then is let be; only an editor is looked for still.
+    let is_late = step_at(true, now - s.died_at).1
+    s.search(is_late)
+    let is_on = !s.has_searched()
+    for g in mut s.groups {
+        let (signal, is_end) = step_at(g.is_agent, now - s.died_at)
+        if g.is_over || is_end { continue }
+        g.sweep(signal)
+        if !g.is_over { is_on = true }
+    }
+    is_on && !is_late
+}
+
+/// Whether all are known that an editor could be among.
+fn Sweep.has_searched(s: Sweep) -> bool { s.unseen == .Some([]) }
+
+/// Whether the editor that is known of may live.
+fn Sweep.is_held(s: Sweep) -> bool needs { Kernel } {
+    let .Some(m) = s.editor else { return false }
+    if Kernel.adopts() {
+        return match Kernel.is_adopted(m.pid, m.id) { .Some(false) => false, .Some(true) => (try Kernel.exited(m.pid)) is .Ok(.None) | .Err(_), .None => true }
+    }
+    match Kernel.look(m.pid) { .Here(it) => it.id == m.id, .Gone => false, .Unknown => true }
+}
+
+/// Whether it is certain that no editor has the terminal. The known one may be of before, and another there that was not told of.
+fn Sweep.is_free(s: Sweep) -> bool needs { Kernel } { s.has_searched() && !s.is_held() }
+
+/// Ends the start that the window did not come to tell of, which stands still and has run nothing; and finds an editor it did not tell of.
+priv fn Sweep.search(mut s: Sweep, is_late: bool) needs { Kernel, Strike } {
+    // Where the keeper adopts them each start was told of before it ran: nobody is looked for.
+    if Kernel.adopts() { s.unseen = .Some([]) }
+    if s.has_searched() { return }
+    let .Some(pids) = (if s.unseen.is_some() { s.unseen.clone() } else { Kernel.listed(0) }) else { return }
+    let own = Kernel.group()
+    let left: Vec<i32> = []
+    for pid in pids {
+        // The kernel's own number would stand for chord's group.
+        if pid <= 1 { continue }
+        let it = match Kernel.look(pid) { .Here(it) => it, .Gone => continue, .Unknown => { left.push(pid); continue } }
+        if it.parent != s.window || s.editor == .Some(it.member()) || s.groups.any({ g => g.ours.contains(it.member()) }) { continue }
+        if it.group == own { s.editor = .Some(it.member()) } else if !is_late && (!it.is_told || it.leads_session && it.is_still && !Strike.at(it.pid, it.version, std.sys.SIGKILL)) { left.push(pid) }
+    }
+    s.unseen = .Some(left)
+}
+
+/// Whether that very process lives and is in the group.
+priv fn is_in(m: Member, group: i32) -> bool needs { Kernel } { if seen(m.pid) is .Some(it) { it.id == m.id && it.group == group } else { false } }
+
+/// Looks who is in the group and is ours, and has each get the signal once.
+priv fn Group.sweep(mut g: Group, signal: i32) needs { Kernel, Strike } {
+    if Kernel.adopts() { return g.strike(signal) }
+    if signal != g.signal {
+        g.signal = signal
+        g.hit = []
+    }
+    let anchor: Option<Member> = .None
+    for m in g.ours { if anchor.is_none() && is_in(m, g.number) { anchor = .Some(m) } }
+    let .Some(pids) = Kernel.listed(g.number) else { return }
+    let there: Vec<Alive> = []
+    let is_whole = true
+    for pid in pids { match Kernel.look(pid) { .Here(it) => if it.group == g.number { there.push(it) }, .Gone => {}, .Unknown => is_whole = false } }
+    // It was there before all these looks and is after them: the group was never empty between, so nobody else has its number.
+    let is_ours = if anchor is .Some(m) { is_in(m, g.number) } else { false }
+    let mine = there.filter({ it => is_ours || g.ours.any({ m => m.id == it.id || m.id == it.parent }) })
+    for it in mine { if !g.ours.contains(it.member()) { g.ours.push(it.member()) } }
+    g.is_over = is_whole && mine.is_empty()
+    if signal == 0 { return }
+    // One that is refused, by a new version maybe, is looked at again.
+    for it in mine { if !g.hit.contains(it.id) && Strike.at(it.pid, it.version, signal) { g.hit.push(it.id) } }
+}
+
+/// The same where the keeper has adopted what the window left. While the leader is its child, and is the one that was told of, the number is nobody
+/// else's, nor is the group's, so the signal goes to all of it: a KILL at every turn, any other once.
+priv fn Group.strike(mut g: Group, signal: i32) needs { Kernel } {
+    let leader = g.ours[0]
+    match Kernel.is_adopted(leader.pid, leader.id) {
+        .None => return,
+        .Some(false) => { g.is_over = true; return },
+        .Some(true) => {},
+    }
+    let due = if signal == g.signal && signal != std.sys.SIGKILL { 0 } else { signal }
+    g.signal = signal
+    if (try Kernel.kill(0 - g.number, due)) is .Err(e) { g.is_over = e.code == std.os.EPERM || e.code == std.os.ESRCH }
+}
+
+/// Who is in a group that is the window's own still; none where that cannot be told.
+fn members_of(group: i32) -> Option<Vec<Member>> needs { Kernel } {
+    let .Some(pids) = Kernel.listed(group) else { return .None }
+    let out: Vec<Member> = []
+    for pid in pids { match Kernel.look(pid) { .Here(it) => if it.group == group { out.push(it.member()) }, .Gone => {}, .Unknown => return .None } }
+    .Some(out)
+}

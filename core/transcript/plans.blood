@@ -1,0 +1,60 @@
+// A plan by its id, as an agent that knows its client takes one sends it. Steps are the live list, as a
+// `plan` update's are. Markdown, or a file's address, is the agent's reply, and each update rewrites it
+// where it stands.
+namespace chord.transcript
+
+fn Transcript.update_plan(mut t: Transcript, turn: str, plan: std.json.DocNode) fails { Malformed } {
+    let id = text_in(plan, "planId")?
+    let kind = text_in(plan, "type")?
+    if kind == "items" {
+        t.plan = if maybe_list_in(plan, "entries")? is .Some(entries) { steps_of(entries)? } else { [] }
+        t.plan_id = .Some(move id)
+        t.version += 1
+        return
+    }
+    if kind != "markdown" && kind != "file" { return }
+    let text = text_in(plan, if kind == "markdown" { "content" } else { "uri" })?
+    if kind == "markdown" { t.show_once(turn, text) }
+    if t.places.plans.get_cloned(id) is .Some(at) {
+        if move t.take(at) is .Assistant { said } {
+            said.text = move text
+            t.put(at, .Assistant { said: move said })
+        }
+    } else if !text.is_empty() { t.append(turn, .Assistant { said: Said { text: move text, plan: .Some(move id) } }) }
+}
+
+/// Takes a plan away, as the list it is and as the reply it became.
+fn Transcript.remove_plan(mut t: Transcript, id: str) {
+    if t.places.plans.get_cloned(id) is .Some(at) { t.remove(at) }
+    if t.plan_id == .Some(id.clone()) {
+        t.plan = []
+        t.plan_id = .None
+        t.version += 1
+    }
+}
+
+/// Claude's adapter sends an approved plan twice, and it is shown once, as the plan: the turn's latest mode
+/// switch loses it from its content. One that says something else, as a rejected or edited plan's does,
+/// keeps it.
+priv fn Transcript.show_once(mut t: Transcript, turn: str, plan: str) {
+    let last: Option<u64> = .None
+    if t.places.switches.get_view(turn) is .Some(switches) {
+        let i = switches.len()
+        while i > 0 && last.is_none() {
+            i -= 1
+            if t.entries[switches[i]].body is .Tool { call } { if call.kind == SWITCH { last = .Some(switches[i]) } }
+        }
+    }
+    let .Some(at) = last else { return }
+    let said = ""
+    if t.entries[at].body is .Tool { call } { for each in call.content { if each is .Text { text } { said.push(text) } } }
+    // Written out, as either may hold a character in two pieces.
+    let wanted = chord.json.encoded(chord.json.trimmed(plan))
+    if wanted.len() == 2 || chord.json.encoded(chord.json.trimmed(said)) != wanted { return }
+    if move t.take(at) is .Tool { call } {
+        let kept: Vec<Content> = []
+        for each in call.content { if !(each is .Text { .. }) { kept.push(each.clone()) } }
+        call.content = move kept
+        t.put(at, .Tool { call: move call })
+    }
+}

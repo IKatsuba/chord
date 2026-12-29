@@ -1,0 +1,69 @@
+namespace chord.cli
+
+test "start: replacing both files during the choice affects only the next invocation" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-choice-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/config/chord")?
+        let settings = "$root/config/chord/settings.json"
+        let keys = "$root/config/chord/keybindings.json"
+        std.sys.write_text(settings, "{\"agents\":{\"x\":{\"command\":[\"fx\",\"a b\"],\"effort\":\"high\"}},\"offeredAgents\":[\"x\"]}")?
+        std.sys.write_text(keys, "{\"bindings\":[{\"context\":\"Select\",\"bindings\":{\"escape\":null,\"q\":\"select:cancel\"}}]}")?
+        let caller = Caller { args: ["--permission-mode", "plan", "--model", "m"], cwd: root.clone(), home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .Some(1), stdin_tty: true, stdout_tty: true }
+        let .Some(page) = run(caller).asks else { assert false; return }
+        std.sys.write_text(settings, "{}")?
+        std.sys.write_text(keys, "{}")?
+        let answer = page.picked(page.choices[0].name)
+        assert answer.status == 0 && answer.said.is_empty() && answer.asks.is_none()
+        let .Some(launch) = answer.launch else { assert false; return }
+        assert launch.name == "x" && launch.command == chord.settings.Command.Argv { argv: ["fx", "a b"] }
+        assert chord.ui.hint_key(launch.keys, "select:cancel") == .Some("q")
+        let .Some(mode) = launch.mode else { assert false; return }
+        assert mode.id == "plan" && mode.from == "set by --permission-mode"
+        assert launch.brought.servers.is_empty()
+        let .Some(model) = launch.model else { assert false; return }
+        let .Some(effort) = launch.effort else { assert false; return }
+        assert model.id == "m" && model.from == "set by --model"
+        assert effort.id == "high" && effort.from == "set in config/chord/settings.json"
+        let .Some(next) = run(caller).asks else { assert false; return }
+        assert next.choices.all({ choice => choice.name != "x" })
+    }
+}
+
+test "start: picking the same command from settings loses the catalog pin" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-pins-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/config/chord")?
+        for runner in ["npx", "uvx"] {
+            std.os.close_quiet(std.os.open("$root/$runner", std.os.O_CREAT | std.os.O_WRONLY, 0o755)?)
+        }
+        let caller = Caller { args: [], cwd: root.clone(), home: .Some(root.clone()), xdg: .Some("$root/config"), path: root.clone(), columns: .Some(80), stdin_tty: true, stdout_tty: true }
+        let .Some(page) = run(caller).asks else { assert false; return }
+        let checked: u64 = 0
+        for a in chord.agents.known() {
+            if a.name != "claude" && a.name != "fast-agent" { continue }
+            let .Some(own) = page.picked(a.name).launch else { assert false; return }
+            assert !own.pinned.is_empty() && own.pinned == a.pinned()
+            let file = "{\"agents\":{\"${a.name}\":{\"command\":${std.json.encode(a.argv)}}}}"
+            std.sys.write_text("$root/config/chord/settings.json", file)?
+            let .Some(next) = run(caller).asks else { assert false; return }
+            let .Some(given) = next.picked(a.name).launch else { assert false; return }
+            assert given.command == own.command && given.pinned.is_empty()
+            checked += 1
+        }
+        assert checked == 2
+    }
+}
+
+test "start: the launch carries the chosen notification channel even under tmux" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        for (name, want) in [("off", chord.telling.Channel.Off), ("osc777", .Osc777), ("osc9", .Osc9), ("auto", .Bell)] {
+            let .Some(launch) = launched([("config/chord/settings.json", "{\"preferredNotifChannel\":\"$name\"}")], ["x", "--agent-command", "x"])? else { return assert false }
+            assert launch.notif_channel == .Some(name.clone())
+            assert chord.telling.channel(launch.notif_channel, "WezTerm", "foot", true) == want
+        }
+    }
+}

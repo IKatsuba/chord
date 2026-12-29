@@ -1,0 +1,88 @@
+namespace chord.app
+
+priv fn App.news_sent(mut a: App) -> Vec<(u64, str)> {
+    let all: Vec<(u64, str)> = []
+    for each in std.mem.take(mut a.out) {
+        if each is .Write { proc, line } && (line.contains("session/prompt") || line.contains("_session/steering")) {
+            all.push((proc, line.clone()))
+        }
+    }
+    all
+}
+
+priv fn App.just_main(mut a: App, text: str, proc: u64 = 1) {
+    let sent = a.news_sent()
+    assert sent.len() == 1
+    assert sent[0].0 == proc && sent[0].1.contains("session/prompt") && sent[0].1.contains(chord.json.encoded(text))
+}
+
+test "news: several children end while main waits, then each report comes out in order once" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for replace in [false, true] {
+        let a = with_main()
+        a.goes(MAIN, "go")
+        let _ = a.says(1, [ASKED])
+        let children: Vec<u64> = []
+        for i in 0..5u64 {
+            let (key, proc) = a.beside("reader$i", "s")?
+            a.goes(key, "read")
+            children.push(proc)
+        }
+        let (_, forked) = a.beside("twig", "s", .Some("main"))?
+        a.out.clear()
+        a.went(forked)
+        let expected: Vec<str> = []
+        while !children.is_empty() {
+            let proc = children.remove(rng.below(children.len()))?
+            let name = "reader${proc - 2}"
+            a.teller.roster.pick(proc)
+            if proc % 2 == 0 {
+                a.went(proc)
+                expected.push("$name's agent exited. open_agent opens it again.")
+            } else {
+                a.heard(.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32001,\"message\":\"failed $proc.\"}}"] }, AT)
+                expected.push("$name's turn failed: failed $proc. It is still open; send_message reaches it.")
+            }
+            assert a.news_sent().is_empty()
+            let waiting = [each.prompt.text.clone() for each in a.sessions[0].queue]
+            assert waiting == expected
+        }
+        if replace {
+            a.clear(MAIN, AT)
+            let _ = a.up(a.made)
+            assert a.sessions[0].queue.is_empty() && a.messages(0).is_empty()
+            a.goes(MAIN, "again")
+            a.just_main("again", a.made)
+            continue
+        }
+        let _ = a.want(1, .Answer { wait: 1, option: .Some("yes") }, AT)
+        for i in 0..6u64 {
+            let now = chord.session.Now { ms: 1000 + 3000 * i, wall: 9000 + 3000 * i }
+            a.heard(.Lines { proc: 1, lines: [OVER.replace("\"id\":2", "\"id\":${2 + i}")] }, now)
+            a.due(chord.session.Now { ms: now.ms + 2000, wall: now.wall + 2000 })
+            if i < 5 { a.just_main("<message from=\"chord\">\n${expected[i]}\n</message>") }
+            else { assert a.news_sent().is_empty() }
+        }
+        assert a.sessions[0].queue.is_empty()
+    }
+}
+
+test "news: the next slash prompt takes both opening notes and the held shell output as in Dart" {
+    let a = with_main()
+    let ahead: Vec<str> = []
+    for name in ["one", "two"] {
+        let _ = a.want(1, .NoteOpened { command: "new", id: name.clone(), name: name.clone(), agent: "codex" }, AT)
+        ahead.push("<message from=\"chord\">\nThe person opened @$name (codex) with /new; it has no prompt yet. It reports to you, and send_message reaches it.\n</message>")
+    }
+    let _ = a.want(1, .Run { command: "echo word" }, AT)
+    a.heard(.Printed { proc: 2, is_error: false, text: "word" }, AT)
+    a.heard(.Ran { proc: 2, code: .Some(0), is_stopped: false }, AT)
+    ahead.push("<bash-input>echo word</bash-input>\n<bash-stdout>word</bash-stdout><bash-stderr></bash-stderr>")
+    ahead.push("/review")
+    a.goes(MAIN, "/review")
+    a.just_main(std.text.join(ahead, "\n\n"))
+    let _ = a.says(1, [OVER])
+    a.due(chord.session.Now { ms: 4000, wall: 12000 })
+    a.goes(MAIN, "next")
+    a.just_main("next")
+}

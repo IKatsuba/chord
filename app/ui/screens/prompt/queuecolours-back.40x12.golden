@@ -1,0 +1,32 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+ ▀▀     ? for shortcuts · /help
+
+ › hold
+   ⎿  Interrupted by user
+
+╭──────────────────────────────────────╮
+│ ↑ row of this box can hold, so that  │
+│   it wraps more than once at every s │
+│   ize.                               │
+│   more                               │
+╰──────────────────────────────────────╯
+  ctrl+p for commands
+--- styles
+0:1-2 #33c492 #27ae88
+0:2-3 #2db88d
+0:8-31 - - dim
+2:1-2 - - dim
+3:3-4 - - dim
+3:6-25 #ff6b80
+5:0-40 p244
+6:0-1 p244
+6:2-3 - - dim
+6:39-40 p244
+7:0-1 p244
+7:39-40 p244
+8:0-1 p244
+8:39-40 p244
+9:0-1 p244
+9:39-40 p244
+10:0-40 p244
+11:2-21 - - dim

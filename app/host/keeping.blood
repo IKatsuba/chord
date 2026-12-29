@@ -1,0 +1,632 @@
+/// The keeper is what the shell starts. It starts chord again, which is the window here though it may have none, hands on to it the signals
+/// that end or stop chord, and ends as it did. `docs/design/CHD-699.md`, part A, has why.
+namespace chord.host
+
+/// The word before the number of the window's end of their socket, ahead of the person's own.
+const KEPT: str = "--kept"
+
+const AF_UNIX: i32 = 1
+const SOCK_STREAM: i32 = 1
+const F_DUPFD: i32 = 0
+const WUNTRACED: i32 = 2
+/// Past this `select` knows no descriptor.
+const FD_MAX: i32 = 1024
+/// How a program of Blood's ends by a trap.
+const TRAPPED: i32 = 101
+
+/// A process as the kernel has it (`PROC_PIDUNIQIDENTIFIERINFO`): the number of the build it runs, an id that no other process ever has, that
+/// of its parent, and a version that is new after each `exec`.
+@derive(Copy)
+@repr(C)
+struct Identity { build: [u8; 16] = [0; 16], id: u64 = 0, parent: u64 = 0, version: u32 = 0, first_version: u32 = 0, spare: [u64; 2] = [0; 2] }
+
+/// The calls of the system that only the keeper and its window make.
+pub shareable extern service Keep {
+    @target(os = "linux", os = "macos")
+    fn socketpair(domain: i32, kind: i32, protocol: i32, mut ends: std.sys.PipePair) -> i32 fails { std.os.Errno } = "socketpair";
+    @target(os = "linux", os = "macos")
+    fn duplicate(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2";
+    @target(os = "linux", os = "macos")
+    fn parent() -> i32 = "getppid";
+    @target(os = "linux")
+    fn control(option: i32, ...a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl";
+    @target(os = "macos")
+    fn info(pid: i32, flavour: i32, arg: u64, mut out: Identity, size: i32) -> i32 = "proc_pidinfo";
+}
+
+/// None where there is no such process, or the system does not say this of one. On Linux it is the id alone: `/proc/self/exe` is the running file
+/// whatever became of its name, so a window is always of the build that starts it.
+fn identity(pid: i32) -> Option<Identity> needs { Keep, Kernel } {
+    if !std.os.linux() { return mac_identity(pid) }
+    if seen(pid) is .Some(it) { .Some(Identity { id: it.id }) } else { .None }
+}
+
+fn mac_identity(pid: i32) -> Option<Identity> needs { Keep } {
+    let out = Identity {}
+    if Keep.info(pid, 17, 0, mut out, 56) == 56 && out.id != 0 { .Some(out) } else { .None }
+}
+
+/// What the window tells its keeper: a line of JSON each.
+@derive(Eq, Show, std.Json)
+enum Word {
+    /// Answered with one byte, once every signal that came to the keeper before is handed on.
+    Ask
+    /// A program leads this group, and has run nothing yet.
+    Began { group: i32, id: u64, is_agent: bool }
+    /// It has ended, and these are left of its group.
+    Left { group: i32, members: Vec<Member> }
+    /// Nothing of the group is the window's any more.
+    Gone { group: i32 }
+    /// The terminal is this one's while it lives.
+    Lent { it: Member }
+    /// The terminal has these bytes as chord's status.
+    Stand { bytes: str }
+}
+
+fn Word.line(w: Word) -> str { "${std.json.encode(w)}\n" }
+
+/// Takes the whole lines out of what came. Half a line stays, and one that is no word is none.
+fn words_in(mut came: std.bytes.Bytes) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let from: u64 = 0
+    for i in 0..came.len() {
+        if came.view_of()[i] != '\n' { continue }
+        let text = std.text.from_utf8_lossy(came.view_of()[from..i])
+        if (try std.json.decode<Word>(text)).ok() is .Some(word) { out.push(word) }
+        from = i + 1
+    }
+    came = std.bytes.Bytes.from_vec(came.view_of()[from..].to_vec())
+    out
+}
+
+// The window's side.
+
+/// What the window has of its keeper: its end of their socket, and the keeper's pid. As it is here where it has none.
+@derive(Copy)
+pub struct Keeper {
+    pub fd: i32 = -1
+    pid: i32 = 0
+    /// Where the keeper reads what goes to stderr; and the person's own stderr once that has taken its place.
+    err: i32 = -1
+    real: i32 = -1
+    /// Programs start through a gate: only in chord itself, which is what stands as one.
+    has_gate: bool = false
+}
+
+/// The keeper that started this process with these words. None where they are a person's: then nothing was read, and nothing touched. It asks for
+/// a descriptor past stderr first, as stdin may be a socket of the parent's too.
+pub fn Keeper.of(args: [str]) -> Option<Keeper> needs { Keep, std.os.Libc } {
+    if args.len() < 2 || args[0] != KEPT { return .None }
+    let given: Vec<i32> = []
+    for each in args[1].split(",") {
+        let n = std.num.parse_u64(each) catch { std.Malformed { .. } => return .None, std.Overflow => return .None }
+        if n <= 2 || n >= FD_MAX.to_u64() || given.len() == 2 { return .None }
+        given.push(n.to_i32())
+    }
+    let (fd, err) = (given[0], given.get_cloned(1) ?? -1)
+    if !is_unix_stream(fd) { return .None }
+    match maker_of(fd) { .Parent(pid) => .Some(Keeper { fd, pid, err, has_gate: std.os.linux() }), .Nobody => .Some(Keeper { fd, err }), .Another => .None }
+}
+
+/// Who has the other end of such a socket: this process's parent, another, or nobody any more, and then no word will come.
+@derive(Copy)
+enum Maker { Parent(i32), Another, Nobody }
+
+fn maker_of(fd: i32) -> Maker needs { Keep, std.os.Libc } {
+    match number_of(fd, PEER_LEVEL, PEER_PID) {
+        // Linux still names a dead one, whose children are another's by then.
+        .Ok(pid) => if pid == Keep.parent() { .Parent(pid) } else if std.os.linux() && std.os.term_poll(fd, 0, 0) > 0 { .Nobody } else { .Another },
+        .Err(code) => if code == std.os.ENOTCONN { .Nobody } else { .Another },
+    }
+}
+
+fn is_unix_stream(fd: i32) -> bool needs { std.os.Libc } {
+    if number_of(fd, SOL_SOCKET, SO_TYPE) != .Ok(SOCK_STREAM) { return false }
+    let (addr, len) = (std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }, std.os.SockLen { len: 128 })
+    (try std.os.Libc.getsockname(fd, mut addr, mut len)).is_ok() && family_of(addr) == AF_UNIX
+}
+
+/// An option of a socket that is a number, or the errno.
+fn number_of(fd: i32, level: i32, name: i32) -> Result<i32, i32> needs { std.os.Libc } {
+    let (value, len) = (std.os.SockValue { bytes: [0; 128] }, std.os.SockLen { len: 4 })
+    let read = try std.os.Libc.getsockopt(fd, level, name, mut value, mut len)
+    if read is .Err(e) { return .Err(e.code) }
+    let n = 0i32
+    for i in 0..4 { n = n | value.bytes[i].to_i32() << (8 * i.to_i32()) }
+    .Ok(n)
+}
+
+/// Waits for the greeting, this process's own id, before which chord does nothing. False where it does not come: chord then ends without a word.
+/// No program of chord's gets the socket.
+pub fn Keeper.greets(k: Keeper) -> bool needs { Keep, Kernel, std.sys.Process } {
+    for fd in [k.fd, k.err] { if fd >= 0 && (try Kernel.close_on_exec(fd)).is_err() { return false } }
+    let came = std.bytes.Bytes.new()
+    while came.len() < 8 {
+        let read = try Kernel.read(k.fd, mut came)
+        if read is .Err(_) | .Ok(.Some(0)) { return false }
+    }
+    let .Some(own) = identity(std.sys.Process.pid().to_i32()) else { return false }
+    // Started by the link to its file it would be called `exe`.
+    if std.os.linux() { let _ = (try Keep.control(SET_NAME, c"chord".as_ptr(), 0, 0, 0)).is_ok() }
+    came.view_of() == greeting(own) && (try { Kernel.nonblocking(k.fd)?; Kernel.quiet_on_epipe(k.fd)? }).is_ok()
+}
+
+priv fn greeting(of: Identity) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_le(of.id)
+    out.view_of().to_vec()
+}
+
+/// From here on the keeper reads what this process writes to stderr: it has the text of a crash then, and gives all to the person at the end.
+pub fn Keeper.hears_words(k: Keeper) -> Keeper needs { Keep, Kernel, std.os.Libc } { k.hears_on(2, 3) }
+
+/// The same with stderr at `at`, which is kept at `least` or above. Where it cannot be kept it stays as it is, and the keeper hears nothing.
+fn Keeper.hears_on(k: Keeper, at: i32, least: i32) -> Keeper needs { Keep, Kernel, std.os.Libc } {
+    if k.err < 0 { return k }
+    defer shut(k.err)
+    let real = std.os.Libc.fcntl(at, F_DUPFD_CLOEXEC, least) catch {
+        // It was closed, and is so for the editor too.
+        std.os.Errno { code } => if code == std.os.EBADF { -1i32 } else { return Keeper { err: -1, ..k } },
+    }
+    // No program of chord's writes to the keeper: it would be taken for chord's own words.
+    if (try { let _ = Keep.duplicate(k.err, at)?; Kernel.close_on_exec(at)? }).is_ok() { return Keeper { err: -1, real, ..k } }
+    if real < 0 { shut(at) } else { let _ = (try Keep.duplicate(real, at)).is_ok() }
+    shut(real)
+    Keeper { err: -1, ..k }
+}
+
+/// Waits until `fd` has something to read, or its end; false where the keeper is gone first, or that cannot be known.
+pub fn Keeper.stays_until(k: Keeper, fd: i32) -> bool needs { Kernel } { k.fd < 0 || (try Kernel.either(k.fd, fd)) == .Ok(fd) }
+
+fn Io.say(mut io: Io, word: Word) needs { Kernel } {
+    if io.keeper.fd < 0 { return }
+    io.unsaid.push_str(word.line())
+    io.say_on()
+}
+
+/// Writes what the keeper takes now; the rest is tried again.
+fn Io.say_on(mut io: Io) needs { Kernel } {
+    if io.keeper.fd < 0 || io.unsaid.is_empty() { return }
+    let n = Kernel.write(io.keeper.fd, io.unsaid.view_of()) catch { std.os.Errno { .. } => return }
+    io.unsaid = std.bytes.Bytes.from_vec(io.unsaid.view_of()[n..].to_vec())
+}
+
+/// Starts a program that leads a group of its own. The keeper hears of it before it runs; one that cannot be told of is refused.
+fn Io.launch(mut io: Io, program: Program, is_agent: bool) -> Child needs { Kernel, std.sys.Fs } fails { std.os.Errno } {
+    if io.keeper.fd < 0 { return start(program)? }
+    let is_gated = io.keeper.has_gate
+    let child = start(program, if is_gated { .Apart } else { .Still }, is_gated)?
+    if seen(child.pid) is .Some(it) {
+        io.say(.Began { group: child.pid, id: it.id, is_agent })
+        if io.unsaid.is_empty() && child.goes_on() { return child }
+    }
+    let _ = (try Kernel.kill(child.pid, std.sys.SIGKILL)).is_ok()
+    let _ = (try Kernel.wait(child.pid)).is_ok()
+    io.say(.Gone { group: child.pid })
+    for fd in [child.stdin, child.stdout, child.stderr, child.gate] { shut(fd) }
+    fail std.os.Errno { code: std.os.EAGAIN }
+}
+
+/// Tells of those that a leader has left, at once and then now and then. It is not reaped yet, so the group is ours.
+fn Io.tell_left(mut io: Io, now: u64) needs { Kernel } {
+    // A keeper that adopts them needs no list.
+    if Kernel.adopts() || io.keeper.fd < 0 || !io.unsaid.is_empty() { return }
+    let words: Vec<Word> = []
+    for s in mut io.slots { s.see_left(now, mut words) }
+    for c in mut io.commands { c.s.see_left(now, mut words) }
+    for word in words { io.say(word) }
+}
+
+priv fn Slot.see_left(mut s: Slot, now: u64, mut words: Vec<Word>) needs { Kernel } {
+    if s.next_left(now) > now { return }
+    s.left_at = now + STUCK_TURN
+    let .Some(members) = members_of(s.child.pid) else { return }
+    if members == s.left { return }
+    s.left = members.clone()
+    words.push(.Left { group: s.child.pid, members })
+}
+
+fn Slot.next_left(s: Slot, now: u64) -> u64 needs { Kernel } { if !Kernel.adopts() && s.has_exited() && s.exit is .None { s.left_at } else { now + 3_600_000 * MS } }
+
+/// Takes in the keeper's answers, or that it is gone.
+fn Io.hear_keeper(mut io: Io) needs { Kernel, std.sys.Poll } {
+    if io.keeper.fd < 0 { return }
+    let came = std.bytes.Bytes.new()
+    match (try Kernel.read(io.keeper.fd, mut came)) {
+        .Ok(.None) => {},
+        .Ok(.Some(n)) if n > 0 => io.answers += n,
+        _ => {
+            io.eyes.leave(io.keeper.fd)
+            shut(io.keeper.fd)
+            io.keeper.fd = -1
+            io.is_orphan = true
+        },
+    }
+}
+
+// The keeper's side.
+
+struct Keeping {
+    /// The window, a child of this process: its number is its own until it is reaped, with which `has_ended` comes.
+    pid: i32
+    queue: i32
+    /// Where its signals are read: `Ears`.
+    signals: i32 = -1
+    socket: i32
+    came: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Answers the window has not taken yet.
+    owed: u64 = 0
+    has_ended: bool = false
+    exit: Exit = .Unknown { why: "" }
+    /// Whether the window's stderr comes here; that, until its end; and the last that came of it.
+    has_words: bool = false
+    err: i32 = -1
+    text: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The window's id, and what it told of.
+    window: u64 = 0
+    groups: Vec<Group> = []
+    editor: Option<Member> = .None
+    status: str = ""
+    /// The terminal's modes as chord got them, where the window has it; and whether stderr is one.
+    modes: Option<Termios> = .None
+    is_err_terminal: bool = false
+    /// It goes through the orphans just now.
+    is_reaping: bool = false
+}
+
+/// On Linux the running file itself, also once another has its name or none has: the name it had would start another build, or nothing.
+const OWN_FILE: str = "/proc/self/exe"
+
+/// Starts chord again with the same words and stays until that has ended, as it then does. False where it could not be started: nothing is left
+/// of it, nothing changed here, and chord is to run without a keeper. The window of a terminal shares it; otherwise nobody's pipe is held open.
+/// `shown` is as for `Keeping.finish`.
+pub fn runs_kept(args: [str], is_window: bool, shown: |str, str, mut Sweep, i32| -> i32) -> bool needs { Keep, Kernel, Ending, std.os.Libc, std.sys.ProcSys, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, Tty, Strike } {
+    if !waits_for_children() { return false }
+    let .Some(given) = masked(std.sys.SIG_BLOCK, 0) else { return false }
+    defer { let _ = masked(SIG_SETMASK, given) }
+    // It listens before anything is held back, and there is no child yet: no signal is lost between the two.
+    let ears = listening() catch { std.os.Errno { .. } => return false }
+    // All that could end the keeper waits until the window runs or is gone. Then those it hands on are, and the others do what they do to chord.
+    let set: u64 = 0xFFFF_FFFF
+    for signal in FAULTS { set = set & ~(1u64 << (signal - 1).to_u64()) }
+    let .Some(mask) = masked(std.sys.SIG_BLOCK, set) else {
+        ears.shut()
+        return false
+    }
+    // Before it can run: somebody else may have it go on as soon as it is there.
+    let modes = Termios {}
+    let has_modes = is_window && (try Tty.get(0, mut modes)).is_ok()
+    // What the window leaves is the keeper's then, for as long as there is one.
+    if std.os.linux() && !adopts_orphans(true) {
+        ears.shut()
+        return false
+    }
+    let k = try {
+        let .Some(own) = identity(std.sys.Process.pid().to_i32()) else { fail std.os.Errno { code: std.os.ENOSYS } }
+        let (env, raw_env) = Environment.now().with([])
+        Keeping.begin(ears, Start { file: if std.os.linux() { OWN_FILE.clone() } else { std.os.self_path()? }, build: own.build, mask: given, has_words: is_window }) { fd =>
+            let argv: Vec<str> = ["chord", KEPT, "$fd"]
+            for each in args { argv.push(each.clone()) }
+            // Without a folder it stays in this one.
+            Program { argv: move argv, env: env.clone(), raw_env: raw_env.clone(), cwd: "" }
+        }?
+    } catch {
+        std.os.Errno { .. } => {
+            if std.os.linux() { let _ = adopts_orphans(false) }
+            ears.shut()
+            return false
+        },
+        Unreaped => {
+            Ending.exit(1)
+            return true
+        },
+    }
+    // Only now, so that the window has them as they were given to chord. Linux hears what is held back, and would lose it by this.
+    if !std.os.linux() { for signal in HANDED { let _ = std.sys.ProcSys.signal(signal, std.os.SIG_IGN) } }
+    if has_modes { k.modes = .Some(modes.clone()) }
+    k.is_err_terminal = (try Tty.get(2, mut modes)).is_ok()
+    k.lets_go()
+    let _ = masked(SIG_SETMASK, mask)
+    if !is_window { silence() }
+    while !k.has_ended { let _ = k.turn(true) }
+    k.finish() { text, status, s, queue => shown(text, status, mut s, queue) }
+    true
+}
+
+/// Where SIGCHLD is ignored no child leaves a status, and its number is nobody's at once. The window gets its default from here too.
+fn waits_for_children() -> bool needs { std.sys.ProcSys } { std.sys.ProcSys.signal(SIGCHLD, std.os.SIG_DFL) != std.u64.MAX }
+
+/// Has the window run. From here on there is no second try: where that fails chord ends.
+fn Keeping.lets_go(mut k: Keeping) needs { Kernel } {
+    // It runs already, up to where it waits for its greeting; to go on would undo a stop of its own.
+    if std.os.linux() { return }
+    if (try Kernel.kill(k.pid, SIGCONT)).is_ok() { return }
+    let _ = (try Kernel.kill(k.pid, std.sys.SIGKILL)).is_ok()
+    k.close((try Kernel.wait(k.pid)).ok() ?? .Unknown { why: "" })
+}
+
+/// Changes which signals wait, and says which did before; none where it cannot.
+fn masked(how: i32, signals: u64) -> Option<u64> needs { std.sys.ProcSys } {
+    let (set, was) = (std.sys.SigSet { words: [0; 16] }, std.sys.SigSet { words: [0; 16] })
+    set.words[0] = signals
+    if std.sys.ProcSys.sigmask(how, mut set, mut was) == 0 { .Some(was.words[0]) } else { .None }
+}
+
+/// Puts a file where nothing is and nothing stays in the place of stdin, stdout and stderr, or nothing where that fails: somebody waits for the end of them.
+priv fn silence() needs { Keep, Kernel, std.sys.Fs } {
+    let nothing = dev_null() catch { std.os.Errno { .. } => -1i32 }
+    for fd in 0i32..3 { if (try Keep.duplicate(nothing, fd)).is_err() { shut(fd) } }
+    if nothing > 2 { shut(nothing) }
+}
+
+/// The same descriptor past stderr, where nothing of the window's own three is taken for it.
+priv fn raised(fd: i32, how: i32) -> i32 needs { Kernel, std.os.Libc } fails { std.os.Errno } {
+    defer shut(fd)
+    std.os.Libc.fcntl(fd, how, 3)?
+}
+
+/// Hears what the keeper hands on, and of its child.
+priv fn listening() -> Ears needs { Kernel } fails { std.os.Errno } {
+    let signals = HANDED.to_vec()
+    signals.push(SIGCHLD)
+    Kernel.listen(signals)?
+}
+
+/// What is started: the file, and the build that this process runs, as a file that was replaced since then is not run; the signals that wait in it
+/// too; and the first descriptor that is none for it. With `has_words` its stderr is to come here.
+struct Start { file: str, build: [u8; 16], mask: u64 = 0, most: i32 = FD_MAX, has_words: bool = false }
+
+/// It was killed, and whether it is gone is not known: chord must not run beside it.
+@derive(Copy)
+struct Unreaped {}
+
+/// Starts the window, which stands still and has its greeting. Where that fails nothing is left of it, but for `Unreaped`.
+fn Keeping.begin(ears: Ears, it: Start, program: |str| -> Program) -> Keeping needs { Keep, Kernel, std.os.Libc } fails { std.os.Errno, Unreaped } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    let _ = Keep.socketpair(AF_UNIX, PAIR, 0, mut ends)?
+    let theirs = raised(ends.write, F_DUPFD) catch {
+        std.os.Errno { code } => {
+            shut(ends.read)
+            fail std.os.Errno { code }
+        },
+    }
+    defer shut(theirs)
+    let socket = raised(ends.read, F_DUPFD_CLOEXEC)?
+    errdefer shut(socket)
+    if theirs >= it.most { fail std.os.Errno { code: std.os.EMFILE } }
+    Kernel.nonblocking(socket)?
+    Kernel.quiet_on_epipe(socket)?
+    Kernel.hears(ears.queue, socket)?
+    let words = if it.has_words { pipe()? } else { Ends {} }
+    let write = words.write
+    defer shut(write)
+    errdefer shut(words.read)
+    if it.has_words {
+        // A crash does not wait for the keeper, and does not die of one that is gone.
+        Kernel.nonblocking(words.read)?
+        Kernel.nonblocking(write)?
+        Kernel.quiet_on_epipe(write)?
+        write = raised(std.mem.replace(mut write, -1), F_DUPFD)?
+        if write >= it.most { fail std.os.Errno { code: std.os.EMFILE } }
+        Kernel.hears(ears.queue, words.read)?
+    }
+    let pid = spawn(it.file, program(if it.has_words { "$theirs,$write" } else { "$theirs" }), .None, .Held { mask: it.mask })?
+    if identity(pid) is .Some(its) { if its.build == it.build && (try Kernel.write(socket, greeting(its))) == .Ok(8) { return Keeping { pid, queue: ears.queue, signals: ears.signals, socket, window: its.id, has_words: it.has_words, err: words.read } } }
+    // It is our child, dead or alive, until it is reaped: the number is nobody else's.
+    let _ = (try Kernel.kill(pid, std.sys.SIGKILL)).is_ok()
+    if (try Kernel.wait(pid)) is .Err(e) { if e.code != std.os.ECHILD { fail Unreaped {} } }
+    fail std.os.Errno { code: std.os.ENOENT }
+}
+
+/// Takes in one thing that happened, waited for if it `waits`. False when there was none.
+fn Keeping.turn(mut k: Keeping, waits: bool) -> bool needs { Kernel, Ending, std.sys.ProcSys } {
+    if k.has_ended { return false }
+    let came = Kernel.next(k.queue, if !waits { .Some(0) } else if k.owed > 0 { .Some(GROUP_TURN) } else { .None }) catch {
+        std.os.Errno { code } => {
+            if code == std.os.EINTR { return true }
+            // Nothing more is heard here, and what is left to do is to end as the window does.
+            k.close((try Kernel.wait(k.pid)).ok() ?? .Unknown { why: "" })
+            return false
+        },
+    }
+    k.answer()
+    match came {
+        .None => return false,
+        .Some(.Readable { fd }) => if fd == k.err { let _ = k.overhear() } else { k.hear() },
+        .Some(.Signal { number }) => if number == SIGCHLD { k.look_around() } else { let _ = (try Kernel.kill(k.pid, number)).is_ok() },
+    }
+    true
+}
+
+/// One byte for each question. What does not fit now is tried again; where nobody reads any more the window is ending.
+priv fn Keeping.answer(mut k: Keeping) needs { Kernel } {
+    if k.socket < 0 { k.owed = 0 }
+    while k.owed > 0 { match (try Kernel.write(k.socket, [1])) { .Ok(0) => return, .Ok(_) => k.owed -= 1, .Err(_) => k.owed = 0 } }
+}
+
+/// What the window tells. At the end of the socket it has ended, or is about to.
+priv fn Keeping.hear(mut k: Keeping) needs { Kernel, Ending, std.sys.ProcSys } {
+    match (try Kernel.read(k.socket, mut k.came)) {
+        .Ok(.None) => {},
+        .Ok(.Some(n)) if n > 0 => {
+            let asks: u64 = 0
+            for word in words_in(mut k.came) { if word == .Ask { asks += 1 } else { k.learn(word) } }
+            // After all else it said: the window may have ended by now, and what follows is that.
+            if asks > 0 { while k.turn(false) {} }
+            k.owed += asks
+            k.answer()
+        },
+        _ => {
+            // Its watch goes with it.
+            shut(k.socket)
+            k.socket = -1
+        },
+    }
+}
+
+fn Keeping.learn(mut k: Keeping, word: Word) {
+    match word {
+        .Ask => {},
+        .Began { group, id, is_agent } => {
+            k.groups = k.groups.filter({ g => g.number != group })
+            if group > 1 { k.groups.push(Group { number: group, is_agent, ours: [Member { pid: group, id }] }) }
+        },
+        .Left { group, members } => for g in mut k.groups { if g.number == group { g.ours.append_copy(members) } },
+        .Gone { group } => k.groups = k.groups.filter({ g => g.number != group }),
+        .Lent { it } => k.editor = .Some(it),
+        .Stand { bytes } => k.status = bytes.clone(),
+    }
+}
+
+/// Something became of a child. Orphans that are none of the window's programs are reaped, and then the window is looked at.
+priv fn Keeping.look_around(mut k: Keeping) needs { Kernel, Ending, std.sys.ProcSys } {
+    if Kernel.adopts() && !k.is_reaping {
+        k.is_reaping = true
+        k.reap_orphans()
+        k.is_reaping = false
+    }
+    if !k.has_ended { k.look() }
+}
+
+/// For each in this order: who it is, then all that the window has told, then whether it is told of. The other way round the window could tell of a
+/// leader, let it go and die in between. A leader stays, as its number is what proves its group later; so does the window, and with it the round ends.
+fn Keeping.reap_orphans(mut k: Keeping) needs { Kernel, Ending, std.sys.ProcSys } {
+    while Kernel.any_exited() is .Some(pid) {
+        k.hear_all()
+        if k.has_ended || pid == k.pid || k.is_told(pid) { return }
+        let status = std.sys.SpawnStatus { value: 0 }
+        if (try Kernel.reap(pid, mut status)) != .Ok(true) { return }
+    }
+}
+
+/// Reads the socket until nothing waits or it ends.
+priv fn Keeping.hear_all(mut k: Keeping) needs { Kernel, Ending, std.sys.ProcSys } {
+    while k.socket >= 0 {
+        let had = k.came.len()
+        k.hear()
+        if k.came.len() == had && (try Kernel.has_more(k.socket)) != .Ok(true) { break }
+    }
+}
+
+/// Whether the window told of that very process, or may have.
+priv fn Keeping.is_told(k: Keeping, pid: i32) -> bool needs { Kernel } {
+    let told: Vec<Member> = [g.ours[0] for g in k.groups]
+    if k.editor is .Some(m) { told.push(m) }
+    told.any({ m => m.pid == pid && Kernel.is_adopted(pid, m.id) != .Some(false) })
+}
+
+/// What became of the window: it stopped, and the keeper stops with it until somebody has it go on, or it ended.
+priv fn Keeping.look(mut k: Keeping) needs { Kernel, Ending, std.sys.ProcSys } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    loop {
+        let pid = std.sys.ProcSys.wait(k.pid, mut status, std.sys.WNOHANG | WUNTRACED) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                return k.close(.Unknown { why: "" })
+            },
+        }
+        if pid == 0 { return }
+        match status.value % 128 {
+            0 => return k.close(.Code { code: status.value / 256 % 256 }),
+            // By the same signal, which the shell names. It comes back from this once it goes on.
+            127 => {
+                Ending.die(status.value / 256 % 256)
+                if !std.os.linux() { let _ = std.sys.ProcSys.signal(SIGTSTP, std.os.SIG_IGN) }
+                // Ctrl+Z sends it to the window too, which would stop again once it goes on.
+                Kernel.forget(k.queue, SIGTSTP)
+                let _ = (try Kernel.kill(k.pid, SIGCONT)).is_ok()
+            },
+            number => return k.close(.Signal { number }),
+        }
+    }
+}
+
+priv fn Keeping.close(mut k: Keeping, exit: Exit) {
+    k.has_ended = true
+    k.exit = exit.clone()
+}
+
+/// How much of what the window wrote to stderr is kept: the last of it.
+const TEXT_KEPT: u64 = 65536
+
+/// Takes in more of it; false when nothing was there.
+priv fn Keeping.overhear(mut k: Keeping) -> bool needs { Kernel } {
+    let n = Kernel.read(k.err, mut k.text) catch { std.os.Errno { .. } => .Some(0u64) }
+    if n == .Some(0) {
+        shut(k.err)
+        k.err = -1
+    }
+    if k.text.len() > TEXT_KEPT { k.text = std.bytes.Bytes.from_vec(k.text.view_of()[k.text.len() - TEXT_KEPT..].to_vec()) }
+    n is .Some(_)
+}
+
+/// Whether the window's programs are left to end: not after a leave, by whichever way.
+fn is_crash(exit: Exit) -> bool {
+    match exit { .Code { code } => code == TRAPPED, .Signal { number } => number != std.os.SIGTERM && number != std.os.SIGINT && number != 1 && number != std.sys.SIGPIPE, .Unknown { .. } => false }
+}
+
+/// The signal that came to the keeper and has chord end, or 0. Of any other it hears no more.
+pub fn ending_signal(signals: i32) -> i32 needs { Ending } {
+    loop {
+        let signal = Ending.heard(signals) catch { std.os.Errno { .. } => 0i32 }
+        if signal == 0 || signal == std.os.SIGTERM || signal == std.os.SIGINT || signal == 1 { return signal }
+    }
+}
+
+/// Ends as the window did. After a crash of it all that it had ends first. Where its text says so, `shown` has it on the screen once no editor has the
+/// terminal: with the status and the signals, and the end of the rest to go on with; it gives the signal that came, or 0. Otherwise no editor is waited for,
+/// nor after such a signal, and nothing is written to a terminal that one may have.
+fn Keeping.finish(mut k: Keeping, shown: |str, str, mut Sweep, i32| -> i32) needs { Kernel, Ending, std.sys.ProcSys, std.sys.Clock, Strike } {
+    while k.err >= 0 && k.overhear() {}
+    let text = k.text.view_of().to_vec()
+    let exit = k.exit.clone()
+    let is_free = true
+    if is_crash(exit) {
+        // All it said, up to where it died.
+        k.hear_all()
+        let s = Sweep { window: k.window, died_at: std.perf.now_ns(), groups: std.mem.take(mut k.groups), editor: k.editor }
+        let words = std.text.from_utf8_lossy(text)
+        let has_trap = chord.ui.has_trap(words)
+        let is_due = k.modes.is_some() && has_trap
+        // A crash is 1. Without a terminal the text is on the real stderr already, and the signal alone tells of it.
+        if exit is .Signal { number } && is_fault(number) && (has_trap || !k.has_words) { exit = .Code { code: 1 } }
+        loop {
+            let is_on = s.turn(std.perf.now_ns())
+            is_free = s.is_free()
+            if is_free || !is_on && (!is_due || !s.is_held() && !s.has_searched()) { break }
+            let signal = if is_due { ending_signal(k.signals) } else { 0 }
+            if signal != 0 {
+                exit = .Signal { number: signal }
+                break
+            }
+            std.sys.Clock.sleep(std.time.nanos(GROUP_TURN))
+        }
+        // A trap has given it back itself.
+        if is_free && !has_trap && exit is .Signal { .. } { if k.modes is .Some(modes) { Ending.recover(modes) } }
+        if is_free && is_due {
+            let signal = shown(words, k.status, mut s, k.signals)
+            exit = if signal == 0 { .Code { code: 1 } } else { .Signal { number: signal } }
+        }
+        while s.turn(std.perf.now_ns()) { std.sys.Clock.sleep(std.time.nanos(GROUP_TURN)) }
+    }
+    if !is_free && k.is_err_terminal { return k.leave(exit) }
+    // Nobody is waited for who does not read.
+    let at: u64 = 0
+    while at < text.len() && (try Kernel.takes(2, 500)) == .Ok(true) { at += (try Kernel.write(2, text[at..std.num.min(at + 512, text.len())])).ok() ?? break }
+    // Not where an editor may have the terminal, wherever stderr goes.
+    if is_free && (is_crash(k.exit) || k.is_err_terminal && !text.is_empty()) { Ending.drain() }
+    k.leave(exit)
+}
+
+priv fn Keeping.leave(_k: Keeping, exit: Exit) needs { Ending } {
+    match exit {
+        // The text of a crash is on stderr: 1, as with the Dart app.
+        .Code { code } => Ending.exit(if code == TRAPPED { 1 } else { code }),
+        .Signal { number } => {
+            Ending.die(number)
+            // It is ignored here, as it was by whoever started chord.
+            Ending.exit(128 + number)
+        },
+        .Unknown { .. } => Ending.exit(1),
+    }
+}

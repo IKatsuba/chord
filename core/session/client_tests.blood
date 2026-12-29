@@ -1,0 +1,256 @@
+/// A session with a client of `chord acp` behind it: what its server is told, and what goes to the agent of the client's.
+namespace chord.session
+
+priv fn behind(brought: Brought = Brought {}, takes_notices: bool = false) -> Stage {
+    let t = staged()
+    t.s.spec.who = .Client { takes_notices }
+    t.s.spec.brought = brought.clone()
+    t
+}
+
+/// Ready, by an agent that says this much more of itself.
+priv fn served(info: str = "", made: str = "") -> Stage {
+    let t = behind()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1$info}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\"$made}")
+    t
+}
+
+priv fn Stage.prompts(mut t: Stage, turn: str, text: str, move parts: Parts = Parts {}) -> str { t.want(.Send { prompt: Prompt { text: text.clone(), turn: turn.clone(), parts: move parts } }) }
+
+/// The lines that a step writes to the agent.
+priv fn Stage.lines(mut t: Stage, move e: Event) -> str {
+    let out = ""
+    for act in t.s.step(move e, t.now()) { if act is .Write { line } { out.push(line) } }
+    out
+}
+
+const EFFORT: str = ",\"configOptions\":[{\"type\":\"select\",\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"currentValue\":\"low\",\"options\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}]"
+const TITLES: str = ",\"agentCapabilities\":{\"sessionCapabilities\":{\"title\":{}}}"
+
+test "a client's turn has the client's id, and is told as it begins" {
+    let t = served()
+    assert t.prompts("acp-1", "go @a.txt") == "PROMPTED acp-1 go @a.txt; session/prompt 2; taken acp-1"
+    assert t.prompts("acp-2", "more") == "taken acp-2"
+    let _ = t.chunk("a")
+    assert t.stops(2, "end_turn") == ""
+    assert t.wait(2000) == "over acp-1 end_turn; PROMPTED acp-2 more; session/prompt 3"
+}
+
+test "what a client's prompt holds beside its text goes to the agent" {
+    let t = served()
+    let parts = Parts { images: [Image { kind: "image/png", data: "aGk=" }], resources: ["{\"type\":\"resource\",\"resource\":{\"uri\":\"a\",\"text\":\"b\"}}"], links: ["{\"type\":\"resource_link\",\"uri\":\"u\",\"name\":\"n\"}"] }
+    let line = t.lines(.Want { want: .Send { prompt: Prompt { text: "go", turn: "acp-1", parts: move parts } } })
+    for each in ["{\"type\":\"text\",\"text\":\"go\"}", "\"mimeType\":\"image/png\"", "\"data\":\"aGk=\"", "{\"type\":\"resource\",\"resource\":{\"uri\":\"a\",\"text\":\"b\"}}", "{\"type\":\"resource_link\",\"uri\":\"u\",\"name\":\"n\"}"] { assert line.contains(each) }
+}
+
+test "a permission goes out only as the client chose, and else never allows" {
+    let t = served()
+    let _ = t.prompts("acp-1", "go")
+    assert t.asks("4") == "ASKED 1"
+    assert t.s.waits[0].params.starts_with("{\"sessionId\":\"s\",\"toolCall\":{")
+    assert t.wait(1000000) == ""
+    assert t.pick(1, "yes") == "reply 4 yes"
+    let _ = t.asks("5")
+    assert t.pick(2, "yess") == "reply 5 cancelled"
+    let _ = t.asks("6")
+    assert t.escape(3) == "reply 6 no"
+}
+
+test "an ask that ends without an answer is told, once" {
+    let t = served()
+    let _ = t.prompts("acp-1", "go")
+    let _ = t.asks("4")
+    assert t.say("{\"jsonrpc\":\"2.0\",\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":4}}").contains("SETTLED 1")
+    assert t.pick(1, "yes") == ""
+    let _ = t.asks("5")
+    assert t.shut() == "SETTLED 2"
+    assert t.pick(2, "yes") == ""
+}
+
+test "a start that fails settles the asks it had, and starts nothing" {
+    let t = behind(Brought { entries: ["{\"configId\":\"effort\",\"value\":\"high\"}"] })
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    assert t.gives(1, "{\"sessionId\":\"s\"$EFFORT}") == "session/set_config_option 2"
+    assert t.asks("9") == "ASKED 1"
+    let said = t.refuses(2, "-7", "no")
+    assert said == "reply 9 cancelled; stop"
+    assert t.exits(0, "") == "FAILED Could not start with effort high, set by the client: no; SETTLED 1"
+}
+
+test "the servers of a transport that the agent does not take are held back, and that is told" {
+    let http = "{\"type\":\"http\",\"name\":\"web\",\"url\":\"u\",\"headers\":[]}"
+    let own = "{\"name\":\"own\",\"command\":\"c\",\"args\":[],\"env\":[]}"
+    let t = behind(Brought { servers: [move http, own.clone()] })
+    let _ = t.want(.Open)
+    let line = t.lines(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}" })
+    assert line.contains("\"mcpServers\":[$own]")
+    assert t.gives(1, "{\"sessionId\":\"s\"}").contains("WARNED 1 MCP server was not passed to fake, which takes them over stdio only: web (http). /mcp lists it.")
+    assert t.s.held_back() == ["{\"server\":\"web\",\"agent\":\"fake\",\"transport\":\"http\",\"takes\":[\"stdio\"]}"]
+
+    let none = behind(Brought { servers: [move own], barred: .Some("--no-mcp-servers") })
+    let _ = none.want(.Open)
+    assert none.lines(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}" }).contains("\"mcpServers\":[]")
+}
+
+test "of the servers of one name the last stands in the place of the first" {
+    assert by_name(["{\"name\":\"a\",\"n\":1}", "{\"name\":\"b\"}", "{\"name\":\"a\",\"n\":2}"]) == ["{\"name\":\"a\",\"n\":2}", "{\"name\":\"b\"}"]
+    assert by_name([]).is_empty()
+}
+
+test "each change is answered for, a refused one in the agent's words" {
+    let t = served("", EFFORT)
+    assert t.want(.SetOption { id: "effort", value: "high", ask: 7 }) == "session/set_config_option 2"
+    assert t.want(.SetOption { id: "effort", value: "low", ask: 8 }) == ""
+    assert t.gives(2, "{\"configOptions\":[]}").contains("SET 7")
+    let other = served("", EFFORT)
+    let _ = other.want(.SetOption { id: "effort", value: "high", ask: 7 })
+    assert other.say("{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-7,\"message\":\"no\",\"data\":{\"a\":1}}}").contains("SET 7 -7 no {\"a\":1}")
+}
+
+test "a title is answered for: kept, refused, of an agent that takes none, and as the session closes" {
+    let t = served(TITLES)
+    assert t.want(.Retitle { title: "One", ask: 3 }) == "session/set_title 2"
+    assert t.gives(2, "{\"title\":\"Its own\"}") == "TITLED 3 Its own"
+    let _ = t.want(.Retitle { title: "Two", ask: 4 })
+    assert t.refuses(3, "-9", "no") == "TITLED 4 none -9 no"
+    let _ = t.want(.Retitle { title: "Three", ask: 5 })
+    let _ = t.want(.Close)
+    assert t.exits(0, "") == "TITLED 5 none; CLOSED"
+    let plain = served()
+    assert plain.want(.Retitle { title: "One", ask: 3 }) == "TITLED 3 One"
+}
+
+test "a title that the end of the connection cut off fails without the agent's exit" {
+    let t = served(TITLES)
+    let _ = t.want(.Retitle { title: "One", ask: 3 })
+    let _ = t.shut()
+    assert t.wait(499) == ""
+    assert t.wait(1) == "TITLED 3 none -32603 The agent exited."
+}
+
+test "a named prompt goes into the turn, and that is told once it is in" {
+    let t = behind()
+    let _ = t.want(.Open)
+    let _ = t.gives(0, "{\"protocolVersion\":1,\"_meta\":{\"steering\":{\"supported\":true}}}")
+    let _ = t.gives(1, "{\"sessionId\":\"s\"}")
+    for n in 1..=3 { let _ = t.prompts("acp-$n", "p$n") }
+    assert t.want(.SteerPrompt { turn: "acp-9" }) == "" && !t.s.is_on_its_way("acp-9")
+    assert t.want(.SteerPrompt { turn: "acp-3" }) == "_session/steering 3"
+    assert t.s.is_on_its_way("acp-3") && !t.s.is_on_its_way("acp-2")
+    assert t.gives(3, "{\"outcome\":\"injected\"}") == "PROMPTED acp-3 p3 into"
+}
+
+test "with the person or with nobody there none of this is told" {
+    for who in [Who.Person, Who.Nobody { allows: false }] {
+        let t = staged()
+        t.s.spec.who = who
+        let _ = t.want(.Open)
+        let _ = t.gives(0, "{\"protocolVersion\":1}")
+        let _ = t.gives(1, "{\"sessionId\":\"s\"$EFFORT}")
+        assert t.send("go") == "session/prompt 2; taken turn-1"
+        let _ = t.asks("4")
+        assert !t.want(.SetOption { id: "effort", value: "high" }).contains("SET ") && !t.shut().contains("SETTLED")
+    }
+}
+
+/// The options of an agent whose model `b` has or has not an effort.
+priv fn listed(model: str, effort: str) -> str {
+    let efforts = if effort.is_empty() { "" } else { ",{\"type\":\"select\",\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"currentValue\":\"$effort\",\"options\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}" }
+    "\"configOptions\":[{\"type\":\"select\",\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"currentValue\":\"$model\",\"options\":[{\"value\":\"a\",\"name\":\"A\"},{\"value\":\"b\",\"name\":\"B\"}]}$efforts]"
+}
+
+test "what the client's options stand for is settled before the model changes what there is" {
+    for (first, then, asks) in [("low", "", ""), ("", "low", "session/set_config_option 3")] {
+        let t = behind(Brought { entries: ["{\"configId\":\"effort\",\"value\":\"low\"}"] })
+        t.s.spec.model = .Some(Starting { id: "b", from: "set by --model" })
+        t.s.spec.effort = .Some(Starting { id: "high", from: "set by --effort" })
+        let _ = t.want(.Open)
+        let _ = t.gives(0, "{\"protocolVersion\":1}")
+        assert t.gives(1, "{\"sessionId\":\"s\",${listed("a", first)}}") == "session/set_config_option 2"
+        let said = t.gives(2, "{${listed("b", then)}}")
+        // Without an effort in the end the client's entry is dropped without a word; an effort that came with the model is chord's to ask for.
+        assert if asks.is_empty() { said == "READY" } else { said.contains(asks) }
+    }
+}
+
+/// The tokens that the end of a turn carries, as ACP writes them, or "none"; "" where no turn ended.
+priv fn Stage.tokens_after(mut t: Stage, move e: Event) -> str {
+    for act in t.s.step(move e, t.now()) { if act is .Tell { news } { if news is .TurnOver { tokens, .. } { return if tokens is .Some(its) { written_tokens(its) } else { "none" } } } }
+    ""
+}
+
+test "a turn's end carries its own tokens, also where the next prompt goes at once, and never those of the turn before" {
+    let t = served()
+    let _ = t.prompts("acp-1", "a")
+    let _ = t.prompts("acp-2", "b")
+    let _ = t.gives(2, "{\"stopReason\":\"end_turn\",\"usage\":{\"totalTokens\":3,\"inputTokens\":1.0}}")
+    t.ms += 2000
+    assert t.tokens_after(.Clock) == "{\"inputTokens\":1.0,\"totalTokens\":3}"
+    assert t.tokens_after(.Said { line: "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}" }) == "none"
+}
+
+test "a subagent is asked to stop under its own id, and not once the connection is over" {
+    let t = served()
+    assert t.lines(.Want { want: .StopSubagent { id: "kid" } }) == "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"kid\"}}\n"
+    let _ = t.shut()
+    assert t.lines(.Want { want: .StopSubagent { id: "kid" } }) == ""
+}
+
+test "a start fails for want of a sign-in only where the session was refused with that" {
+    let calls: Vec<(u64, str, bool)> = [(1, "-32000", true), (1, "-32603", false), (0, "-32000", false)]
+    for (call, code, is_so) in calls {
+        let t = behind()
+        let _ = t.want(.Open)
+        if call == 1 { let _ = t.gives(0, "{\"protocolVersion\":1}") }
+        let _ = t.refuses(call, code, "no")
+        let found = false
+        for act in t.s.step(.Exited { exit: .Code { code: 0 }, words: Words {} }, t.now()) { if act is .Tell { news } { if news is .Failed { sign_in, .. } { found = sign_in.is_some() == is_so } } }
+        assert found
+    }
+}
+
+test "what waits behind an agent that went fails only after the client's side had its say, and a closed session starts none of it" {
+    for closes in [false, true] {
+        let t = served(EFFORT)
+        let _ = t.prompts("acp-1", "a")
+        let _ = t.prompts("acp-2", "b")
+        assert t.exits(0, "") == "GONE"
+        assert t.s.due(t.now()) == .Some(0)
+        if closes { assert t.want(.Close) == "CLOSED" && t.s.due(t.now()) == .None } else { assert t.wait(5000).contains("PROMPTED acp-2 b") }
+    }
+}
+
+test "once the client closed the session its changes end as the agent answers them, and nothing else of the agent's is told" {
+    let t = served(TITLES, EFFORT)
+    let _ = t.want(.SetOption { id: "effort", value: "high", ask: 1 })
+    let _ = t.want(.SetOption { id: "effort", value: "low", ask: 2 })
+    let _ = t.want(.Retitle { title: "T", ask: 3 })
+    assert t.want(.Close) == "stop"
+    assert t.chunk("late") == ""
+    assert t.refuses(2, "-7", "no") == "SET 2; SET 1 -7 no"
+    assert t.gives(3, "{\"title\":\"T\"}").starts_with("TITLED 3 none")
+    assert t.exits(0, "") == "CLOSED"
+}
+
+test "a session that a client opens again tells just before it is there who was left open, and where it is loaded its past" {
+    let says = "{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"before\"}}"
+    for is_loaded in [true, false] {
+        let t = behind()
+        t.s.spec.resume = .Some(Resume { id: "old", record: .Some("/r"), is_loaded })
+        let _ = t.want(.Open)
+        let r = chord.record.Reading.new(is_loaded)
+        for each in [PAST_HEAD, PAST_PROMPT, "{\"type\":\"served\",\"turnId\":\"t\",\"call\":{\"tool\":\"open_agent\",\"input\":{},\"answer\":{\"id\":\"i\",\"name\":\"ann\",\"agent\":\"codex\"}}}"] { r.line(each)? }
+        let _ = t.give(.Recalled { past: r.done() })
+        let _ = t.gives(0, AGENT_OFFERS)
+        assert t.gives(1, "{}") == if is_loaded { "PAST $says LEFT ann codex; READY" } else { "PAST  LEFT ann codex; READY" }
+        let u = behind()
+        u.s.spec.resume = .Some(Resume { id: "old", is_loaded })
+        let _ = u.want(.Open)
+        let _ = u.gives(0, ONLY_LOADS)
+        let _ = u.update_in("old", says)
+        assert u.gives(1, "{}") == if is_loaded { "PAST $says; READY" } else { "PAST ; READY" }
+    }
+}

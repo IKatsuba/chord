@@ -1,0 +1,867 @@
+// Follows the block syntaxes of `markdown` 7.3.1, as the Dart app switches them on and adds to them:
+// https://pub.dev/packages/markdown/versions/7.3.1
+//
+// Copyright 2012, the Dart project authors.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+//       notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+//       copyright notice, this list of conditions and the following
+//       disclaimer in the documentation and/or other materials provided
+//       with the distribution.
+//     * Neither the name of Google LLC nor the names of its
+//       contributors may be used to endorse or promote products derived
+//       from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+/// The blocks of GitHub's Markdown, found as the Dart app's parser finds them, its faults too.
+///
+/// That parser copies the lines of each quote and item for a parser of its own. Here a line is a place in the text: what
+/// a block takes off its start moves that place on, so that no depth copies anything, and nothing calls itself.
+namespace cellkit.gfm
+
+/// So deep a walk line by line is still cheap (`Reader.steps`).
+const DEEP: u64 = 8
+
+/// Reads a whole text.
+pub fn parse(text: str) -> cellkit.Doc { parse_with(text, DEEP) }
+
+/// Up to `steps` blocks within each other are read line by line. The answer must be the same for any number.
+pub fn parse_with(text: str, steps: u64) -> cellkit.Doc {
+    let r = read_blocks(text, steps)
+    let d = cellkit.Doc {}
+    let links = Links {}
+    for x in r.found { links.define(x.label, x.url) }
+    let _ = put_all(r, mut d, mut links, 0)
+    d
+}
+
+@derive(Copy, Eq)
+priv enum Owner { None, Quote, List }
+
+@derive(Copy, Eq)
+priv enum Rule { None, Paragraph, Other }
+
+/// Lines `at..to` being read as blocks. `start` is where those begin that no block has taken yet. `run` is the lines
+/// that a definition may run over, `untitled` since where no title ends in them.
+@derive(Copy)
+priv struct Frame { at: u64, to: u64, start: u64, owner: Owner = .None, last: Rule = .None, is_lazy: bool = false, has_blank: bool = false, no_table: bool = false, no_definition: bool = false, run: Reach = Reach {}, untitled: [u64; 3] = [0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF] }
+
+@derive(Copy)
+priv struct Item { from: u64, to: u64, task: cellkit.Task }
+
+/// A list whose items are being read.
+priv struct Items { node: u64, items: Vec<Item>, next: u64 = 0, is_loose: bool = false, has_words: bool = false }
+
+/// A block. `Raw` is HTML, `Code` has its text in a `Text` after it. In a tight item paragraphs are run together.
+@derive(Copy, Eq)
+priv enum Block { Words, Raw, Text, Kind(cellkit.Kind) }
+
+@derive(Copy)
+priv struct Found { block: Block, from: u64, to: u64, end: u64 = 0, is_tight: bool = false }
+
+priv struct Labelled { label: str, url: str }
+
+/// Before `at`, where a line starts that is in no block yet, stand `blocks` and `found` that no later line can change.
+@derive(Copy)
+priv struct Settled { at: u64 = 0, blocks: u64 = 0, found: u64 = 0 }
+
+priv struct Reader {
+    text: str
+    lines: Vec<Source> = []
+    frames: Vec<Frame> = []
+    lists: Vec<Items> = []
+    blocks: Vec<Found> = []
+    /// The blocks that are not closed.
+    open: Vec<u64> = []
+    said: str = ""
+    found: Vec<Labelled> = []
+    settled: Settled = Settled {}
+    /// The last line that was looked at to tell where a block ends, if that is past the one after the block.
+    seen: u64 = 0
+    /// From so many blocks within each other on, a quote or a list finds the next line that means something to it by
+    /// `strange` or `deep`: else each depth would walk all lines that go on without a marker.
+    steps: u64
+    /// 1 for a line that a quote does not take without its marker.
+    strange: Peaks = Peaks {}
+    /// A line's blanks, or `STOP` for one that an item does not take whatever they are.
+    deep: Peaks = Peaks {}
+}
+
+priv fn read_blocks(text: str, steps: u64) -> Reader {
+    let r = Reader.of(text, steps)
+    r.read_all()
+    r
+}
+
+const STOP: u8 = 255
+
+priv fn Reader.of(text: str, steps: u64) -> Reader {
+    // The end is for an item with only a tab after its marker, which reads as two spaces.
+    let r = Reader { text: "$text\n  ", steps }
+    let from: u64 = 0
+    for at in 0..text.len() + 1 {
+        if at < text.len() && text.byte(at) != '\n' { continue }
+        let to = if at > from && text.byte(at - 1) == '\r' { at - 1 } else { at }
+        r.lines.push(line_of(r.text, from, to))
+        from = at + 1
+    }
+    let i = r.lines.len()
+    let blank_to = i
+    while i > 0 {
+        i -= 1
+        if r.lines[i].ink > r.lines[i].from { blank_to = i }
+        r.lines[i].blank_to = blank_to.to_u32()
+    }
+    r
+}
+
+/// Makes `text[from..]` of line `i` all there is of it.
+priv fn Reader.cut(mut r: Reader, i: u64, from: u64, tab: u64) {
+    r.lines[i].from = from.to_u32()
+    r.lines[i].tab = tab.to_u32()
+    r.lines[i].marks = 0
+    if from > r.lines[i].first.to_u64() { r.lines[i].first = past_blanks(r.text, from, r.lines[i].to.to_u64()).to_u32() }
+    r.rank_around(i)
+}
+
+/// Ranks line `i` and those that are judged with it, once ranks are in use.
+priv fn Reader.rank_around(mut r: Reader, i: u64) {
+    if r.deep.at.is_empty() { return }
+    for j in i.saturating_sub(1)..std.num.min(i + 2, r.lines.len()) { r.rank(j) }
+}
+
+priv fn Reader.rank(mut r: Reader, i: u64) {
+    let m = r.marks(i)
+    let last = if i > 0 { r.marks(i - 1) } else { BLANK }
+    let is_over_dashes = r.is_table(i, r.lines.len())
+    let l = r.lines[i]
+    put_peak(mut r.strange, i, if is_over_dashes || !goes_on(m, last) { 1 } else { 0 })
+    put_peak(mut r.deep, i, if is_over_dashes || last & BLANK != 0 || m & (LIST | RULE) != 0 || is_start(m) { STOP } else { indent_of(r.text, l.from.to_u64(), l.to.to_u64(), l.tab.to_u64()) })
+}
+
+/// The next line that a block has to look at after line `i`, which it took without a marker. The last of its lines is one,
+/// as what it is lies with where they end.
+priv fn Reader.next_line(mut r: Reader, i: u64, to: u64, indent: Option<u64>) -> u64 {
+    if r.frames.len() < r.steps || i + 2 >= to { return i + 1 }
+    if r.deep.at.is_empty() {
+        r.deep = new_peaks(r.lines.len())
+        r.strange = new_peaks(r.lines.len())
+        for j in 0..r.lines.len() { r.rank(j) }
+    }
+    if indent is .Some(n) { next_peak(r.deep, i + 1, to - 1, std.num.min(n, 32).to_u8()) } else { next_peak(r.strange, i + 1, to - 1, 1) }
+}
+
+priv fn Reader.marks(mut r: Reader, i: u64) -> u32 {
+    if r.lines[i].marks & KNOWN != 0 { return r.lines[i].marks }
+    let l = r.lines[i]
+    let marks = KNOWN | (l.marks & (ROW_KNOWN | ROW))
+    let from = l.from.to_u64()
+    let to = l.to.to_u64()
+    let ink = l.ink.to_u64()
+    let bar = l.bar.to_u64()
+    if ink <= from { marks = marks | BLANK }
+    let at = past_three(r.text, from, to)
+    let c = if at < to { r.text.byte(at) } else { 0 }
+    if (c == '\t' || c == ' ') && bar <= at { marks = marks | CODE }
+    if marks & BLANK == 0 && !is_blank(c) {
+        if c == '`' {
+            let end = past_all(r.text, at, to, '`')
+            if end >= at + 3 {
+                while end < to && r.text.byte(end) != '`' { end += 1 }
+                if end == to { marks = marks | FENCE }
+            }
+        }
+        if c == '~' && bar <= at && past_all(r.text, at, at + 3, '~') == at + 3 && at + 3 <= to { marks = marks | FENCE }
+        if c == '>' && bar <= at { marks = marks | QUOTE }
+        if c == '[' { marks = marks | DEFINITION }
+        if c == '#' { if header(r.text, at, to) is .Some(_) { marks = marks | HEADER } }
+        if c == '<' {
+            let which = html_start(r.text, at, to)
+            if which > 0 { marks = marks | HTML }
+            if which == 7 { marks = marks | TAG }
+        }
+        if (c == '=' || c == '-') && is_spent(r.text, past_all(r.text, at, to, c), to) { marks = marks | SETEXT }
+        if (c == '*' || c == '-' || c == '_') && l.rule.to_u64() <= at && at < l.third.to_u64() { marks = marks | RULE }
+        let end = at
+        while end < to && end < at + 9 && is_digit(r.text.byte(end)) { end += 1 }
+        let is_marker = if end > at { end < to && (r.text.byte(end) == '.' || r.text.byte(end) == ')') } else { c == '*' || c == '-' || c == '+' }
+        if is_marker && marks & RULE == 0 && (end + 1 == to || is_blank(r.text.byte(end + 1)) && bar <= end + 1) {
+            marks = marks | LIST
+            if ink > end + 1 { marks = marks | FULL }
+            if end > at && !(end == at + 1 && c == '1') { marks = marks | NOT_ONE }
+        }
+    }
+    r.lines[i].marks = marks
+    marks
+}
+
+/// Whether line `i` lies above the row of dashes of a table.
+priv fn Reader.is_table(mut r: Reader, i: u64, to: u64) -> bool {
+    if i + 1 >= to { return false }
+    let l = r.lines[i + 1]
+    if l.marks & ROW_KNOWN == 0 {
+        l.marks = l.marks | ROW_KNOWN
+        if is_row(r.text, l.from.to_u64(), l.first.to_u64(), l.to.to_u64()) { l.marks = l.marks | ROW }
+        r.lines[i + 1].marks = l.marks
+    }
+    l.marks & ROW != 0
+}
+
+/// Whether line `i` ends what stands above it, but for the line under a heading. In a list any number starts another.
+priv fn Reader.is_end(mut r: Reader, i: u64, to: u64, owner: Owner) -> bool {
+    let m = r.marks(i)
+    if is_start(m) { return true }
+    if m & LIST != 0 && m & FULL != 0 && (owner == .List || m & NOT_ONE == 0) { return true }
+    r.is_table(i, to)
+}
+
+/// Adds a block that holds others until it is closed.
+priv fn Reader.enter(mut r: Reader, kind: cellkit.Kind) -> u64 {
+    r.open.push(r.blocks.len())
+    r.put(.Kind(kind), r.said.len())
+    r.blocks.len() - 1
+}
+
+priv fn Reader.leave(mut r: Reader) {
+    let at = r.open[r.open.len() - 1]
+    r.open.truncate(r.open.len() - 1)
+    r.blocks[at].end = r.blocks.len()
+}
+
+/// Adds a block with what was said since `from`.
+priv fn Reader.put(mut r: Reader, block: Block, from: u64) { r.put_text(block, from, r.said.len()) }
+
+/// The same without the white space after it.
+priv fn Reader.put_trimmed(mut r: Reader, block: Block, from: u64) { r.put_text(block, from, r.trimmed_end(from)) }
+
+priv fn Reader.put_text(mut r: Reader, block: Block, from: u64, to: u64) { r.blocks.push(Found { block, from, to, end: r.blocks.len() + 1 }) }
+
+/// Says lines `from..to`, and gives where that starts.
+priv fn Reader.say(mut r: Reader, from: u64, to: u64) -> u64 {
+    let start = r.said.len()
+    for i in from..to {
+        if i > from { r.said.push("\n") }
+        r.said.push(r.text[r.lines[i].from.to_u64()..r.lines[i].to.to_u64()])
+    }
+    start
+}
+
+/// Where what was said since `from` ends without the white space after it.
+priv fn Reader.trimmed_end(r: Reader, from: u64) -> u64 {
+    let to = r.said.len()
+    while to > from {
+        let at = r.said.floor_char_boundary(to - 1)
+        let c = std.text.decode_char(r.said, at).c
+        if !is_space(c) && c != 0x85 { break }
+        to = at
+    }
+    to
+}
+
+priv fn Reader.read_all(mut r: Reader) {
+    r.frames.push(Frame { at: 0, to: r.lines.len(), start: 0 })
+    while r.frames.len() > 0 {
+        let top = r.frames.len() - 1
+        let f = r.frames[top]
+        // The line after a block and the one after that tell where it ends. The last line may be cut short.
+        if top == 0 && f.start == f.at && std.num.max(f.at, r.seen) + 2 < f.to { r.settled = Settled { at: r.lines[f.at].from.to_u64(), blocks: r.blocks.len(), found: r.found.len() } }
+        if f.at < f.to {
+            let depth = r.frames.len()
+            let was = f.at
+            r.step(mut f)
+            if f.at != was {
+                f.no_table = false
+                f.no_definition = false
+            }
+            r.frames[depth - 1] = f
+            continue
+        }
+        r.frames.truncate(top)
+        match f.owner {
+            .None => {},
+            .Quote => r.leave(),
+            .List => {
+                let last = r.lists.len() - 1
+                r.lists[last].is_loose = r.lists[last].is_loose || f.has_blank
+                r.leave()
+                r.next_item()
+            }
+        }
+    }
+}
+
+/// Reads the block at `f.at`, or goes into it.
+priv fn Reader.step(mut r: Reader, mut f: Frame) {
+    let i = f.at
+    let m = r.marks(i)
+    let was = f.last
+    f.last = .Other
+    if m & FENCE != 0 {
+        r.fence(mut f)
+    } else if !f.no_table && r.is_table(i, f.to) {
+        if !r.table(mut f) {
+            f.no_table = true
+            return
+        }
+    } else if m & LIST != 0 {
+        r.list(mut f)
+    } else if m & BLANK != 0 {
+        f.has_blank = true
+        f.at = r.past_blank(i, f.to)
+        // The last of them may be the row over a table's dashes.
+        if f.at > i + 1 && r.is_table(f.at - 1, f.to) { f.at -= 1 }
+    } else if m & HTML != 0 {
+        r.html(mut f)
+    } else if m & SETEXT != 0 && was == .Paragraph && !f.is_lazy {
+        if f.start == i { return }
+        let from = r.say(f.start, i)
+        r.put_trimmed(.Kind(.Heading(if r.text.byte(past_three(r.text, r.lines[i].from.to_u64(), r.lines[i].to.to_u64())) == '=' { 1 } else { 2 })), from)
+        f.at += 1
+    } else if m & HEADER != 0 {
+        let at = past_three(r.text, r.lines[i].from.to_u64(), r.lines[i].to.to_u64())
+        if header(r.text, at, r.lines[i].to.to_u64()) is .Some(h) {
+            let from = r.said.len()
+            r.said.push(trimmed(r.text[h.from..h.to]))
+            r.put(.Kind(.Heading(h.level)), from)
+        }
+        f.at += 1
+    } else if m & CODE != 0 {
+        r.indented(mut f)
+    } else if m & QUOTE != 0 {
+        r.quote(mut f)
+    } else if m & RULE != 0 {
+        r.put(.Kind(.Rule), r.said.len())
+        f.at += 1
+    } else if m & DEFINITION != 0 && !f.no_definition {
+        if !r.definition(mut f) { f.no_definition = true }
+    } else {
+        f.last = .Paragraph
+        r.paragraph(mut f)
+        return
+    }
+    f.start = f.at
+}
+
+/// Past the blank lines from line `i` on, which is one.
+priv fn Reader.past_blank(r: Reader, i: u64, to: u64) -> u64 { std.num.min(std.num.max(r.lines[i].blank_to.to_u64(), i + 1), to) }
+
+/// Lines up to one that ends them. Under dashes or equals signs they are a heading, which `f.start` is kept for. But a
+/// lone `-` is read as a list first, and then these lines are lost: so they are in the Dart app.
+priv fn Reader.paragraph(mut r: Reader, mut f: Frame) {
+    let i = f.at
+    f.at += 1
+    while f.at < f.to {
+        let m = r.marks(f.at)
+        // Dashes are the line under a heading rather than a rule.
+        if m & SETEXT != 0 && m & FULL == 0 && !f.is_lazy && !r.is_table(f.at, f.to) { return }
+        if r.is_end(f.at, f.to, f.owner) { break }
+        f.at += 1
+    }
+    let from = r.said.len()
+    let lines = ""
+    for at in i..f.at {
+        if at > i { lines.push("\n") }
+        lines.push(r.text[r.lines[at].from.to_u64()..r.lines[at].to.to_u64()])
+    }
+    push_flush(mut r.said, lines)
+    r.put_trimmed(.Words, from)
+    if f.owner == .List { r.lists[r.lists.len() - 1].has_words = true }
+    f.start = f.at
+}
+
+/// Code between fences, or up to the last line. Its text is the first word after the fence.
+priv fn Reader.fence(mut r: Reader, mut f: Frame) {
+    let from = r.lines[f.at].from.to_u64()
+    let to = r.lines[f.at].to.to_u64()
+    let at = past_three(r.text, from, to)
+    let indent = at - from
+    let mark = r.text.byte(at)
+    let size = past_all(r.text, at, to, mark) - at
+    // The backslashes are gone before the fence is read: a mark behind one belongs to it.
+    let rest = unescaped(r.text[at + size..to])
+    let more = past_all(rest, 0, rest.len(), mark)
+    size += more
+    let info = trimmed(rest[more..]).clone()
+    let end: u64 = 0
+    while end < info.len() && info.byte(end) != ' ' { end += 1 }
+    let said = r.said.len()
+    r.said.push(decoded(info[0..end]))
+    r.open.push(r.blocks.len())
+    r.put(.Kind(.Code(false)), said)
+    let block = r.blocks.len() - 1
+    f.at += 1
+    let first = f.at
+    let last = f.to
+    while f.at < f.to {
+        let l = r.lines[f.at]
+        let line_to = l.to.to_u64()
+        let start = past_three(r.text, l.from.to_u64(), line_to)
+        f.at += 1
+        if byte_in(r.text, start, line_to) == mark && r.marks(f.at - 1) & FENCE != 0 {
+            let past = past_all(r.text, start, line_to, mark)
+            if past - start >= size && trimmed(r.text[past..line_to]).is_empty() {
+                r.blocks[block].block = .Kind(.Code(true))
+                last = f.at - 1
+                break
+            }
+        }
+        // As many spaces as the fence has before it are not the code's.
+        let kept = l.from.to_u64()
+        while kept < line_to && kept < l.from.to_u64() + indent && r.text.byte(kept) == ' ' { kept += 1 }
+        r.lines[f.at - 1].from = kept.to_u32()
+    }
+    if r.blocks[block].block == .Kind(.Code(false)) && last > first && r.lines[last - 1].ink <= r.lines[last - 1].from { last -= 1 }
+    let code = r.say(first, std.num.max(first, last))
+    r.put(.Text, code)
+    r.leave()
+}
+
+/// Code by four spaces or a tab.
+priv fn Reader.indented(mut r: Reader, mut f: Frame) {
+    let i = f.at
+    while f.at < f.to {
+        if r.marks(f.at) & BLANK != 0 {
+            // Blank lines are in it only between such lines.
+            let next = f.at
+            while next < f.to && r.marks(next) & BLANK != 0 { next = r.past_blank(next, f.to) }
+            if next == f.to || r.marks(next) & CODE == 0 {
+                r.seen = std.num.max(r.seen, next)
+                break
+            }
+            f.at = next
+        } else if f.at > i && r.marks(f.at) & CODE == 0 { break } else { f.at += 1 }
+    }
+    r.open.push(r.blocks.len())
+    r.put(.Kind(.Code(true)), r.said.len())
+    let from = r.said.len()
+    for at in i..f.at {
+        if at > i { r.said.push("\n") }
+        let l = r.lines[at]
+        for _ in 0..l.tab { r.said.push(" ") }
+        let (start, _) = dedent(r.text, l.from.to_u64(), l.to.to_u64(), 4)
+        r.said.push(r.text[start..l.to.to_u64()])
+    }
+    r.put(.Text, from)
+    r.leave()
+}
+
+/// Lines with a `>`, and those that go on without one.
+priv fn Reader.quote(mut r: Reader, mut f: Frame) {
+    let from = f.at
+    let is_lazy = false
+    while f.at < f.to {
+        let i = f.at
+        let m = r.marks(i)
+        if m & QUOTE != 0 {
+            is_lazy = false
+            let to = r.lines[i].to.to_u64()
+            let at = past_three(r.text, r.lines[i].from.to_u64(), to) + 1
+            r.cut(i, if at < to && is_blank(r.text.byte(at)) { at + 1 } else { at }, 0)
+            f.at += 1
+            continue
+        }
+        if !goes_on(m, r.marks(i - 1)) || r.is_table(i, f.to) { break }
+        is_lazy = true
+        f.at = r.next_line(i, f.to, .None)
+    }
+    let _ = r.enter(.Quote)
+    r.frames.push(Frame { at: from, to: f.at, start: from, owner: .Quote, is_lazy })
+}
+
+/// The lines of a list, item by item. Nothing here looks into an item.
+priv fn Reader.list(mut r: Reader, mut f: Frame) {
+    let items: Vec<Item> = []
+    let from = f.at
+    let task: cellkit.Task = .None
+    let mark: u8 = 0
+    let first: Option<u64> = .None
+    // The cells before an item's text.
+    let indent: u64 = 0
+    // Blank lines since an item that starts with one.
+    let blanks: Option<u64> = .None
+    while f.at < f.to {
+        let i = f.at
+        let m = r.marks(i)
+        let l = r.lines[i]
+        let at = l.from.to_u64()
+        let to = l.to.to_u64()
+        if m & BLANK != 0 {
+            f.at = r.past_blank(i, f.to)
+            if blanks is .Some(n) { blanks = .Some(n + f.at - i) }
+            continue
+        }
+        if indent > 0 && is_indented(r.text, at, to, l.tab.to_u64(), indent) {
+            if blanks is .Some(n) { if n > 1 { break } }
+            let (kept, tab) = dedent(r.text, at, to, indent)
+            if blanks.is_some() {
+                task = task_at(r.text, kept, to)
+                if task != .None { kept = past_three(r.text, kept, to) + 4 }
+            }
+            r.cut(i, kept, tab)
+            f.at += 1
+            continue
+        }
+        if m & RULE != 0 { break }
+        if m & LIST != 0 {
+            let start = past_three(r.text, at, to)
+            let end = start
+            while is_digit(r.text.byte(end)) { end += 1 }
+            if mark != 0 && mark != r.text.byte(end) { break }
+            if first.is_none() && end > start { first = .Some(std.num.parse_u64(r.text[start..end]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }) }
+            mark = r.text.byte(end)
+            if i > from { items.push(Item { from, to: i, task }) }
+            from = i
+            task = .None
+            let has_tab = byte_in(r.text, end + 1, to) == '\t'
+            let content = std.num.min(end + 2, to)
+            let text = content
+            while text < to && (r.text.byte(text) == ' ' || r.text.byte(text) >= '\t' && r.text.byte(text) <= '\r') { text += 1 }
+            blanks = .None
+            indent = end + 2 - at
+            if text == to {
+                blanks = .Some(1)
+                content = to
+            } else {
+                if text - content < 4 { indent += text - content + l.tab.to_u64() }
+                task = task_at(r.text, content, to)
+                if task != .None { content = past_three(r.text, content, to) + 4 }
+            }
+            if content == to && has_tab {
+                let end = r.text.len()
+                r.lines[i] = Source { from: (end - 2).to_u32(), to: end.to_u32(), tab: 2, first: end.to_u32(), ink: (end - 2).to_u32(), bar: 0, rule: end.to_u32(), third: 0 }
+                r.rank_around(i)
+            } else { r.cut(i, content, if has_tab { 2 } else { 0 }) }
+            f.at += 1
+            continue
+        }
+        if r.is_end(i, f.to, f.owner) { break }
+        if r.marks(i - 1) & BLANK != 0 {
+            f.has_blank = true
+            break
+        }
+        f.at = r.next_line(i, f.to, .Some(indent))
+    }
+    items.push(Item { from, to: f.at, task })
+    let is_loose = false
+    for n in 0..items.len() {
+        let it = items[n]
+        if it.to > it.from && r.marks(it.from) & BLANK != 0 { it.from += 1 }
+        if it.to - it.from != 1 {
+            while it.to > it.from && r.marks(it.to - 1) & BLANK != 0 {
+                if n + 1 < items.len() { is_loose = true }
+                it.to -= 1
+            }
+        }
+        items[n] = it
+    }
+    let node = r.enter(if first is .Some(n) { .Numbers(n, false) } else { .Bullets(false) })
+    r.lists.push(Items { node, items, is_loose })
+    r.next_item()
+}
+
+/// Goes into the next item of the last list, or closes it.
+priv fn Reader.next_item(mut r: Reader) {
+    let last = r.lists.len() - 1
+    let next = r.lists[last].next
+    if next < r.lists[last].items.len() {
+        let it = r.lists[last].items[next]
+        r.lists[last].next += 1
+        let _ = r.enter(.Item(it.task))
+        r.frames.push(Frame { at: it.from, to: it.to, start: it.from, owner: .List })
+        return
+    }
+    let node = r.lists[last].node
+    r.blocks[node].is_tight = !r.lists[last].is_loose
+    if r.lists[last].is_loose && r.lists[last].has_words {
+        r.blocks[node].block = match r.blocks[node].block { .Kind(.Numbers(n, _)) => .Kind(.Numbers(n, true)), _ => .Kind(.Bullets(true)) }
+    }
+    r.lists.truncate(last)
+    r.leave()
+}
+
+/// HTML up to what ends it, and more of it that follows at once.
+priv fn Reader.html(mut r: Reader, mut f: Frame) {
+    let i = f.at
+    while f.at < f.to && r.marks(f.at) & HTML != 0 {
+        let l = r.lines[f.at]
+        let which = html_start(r.text, past_three(r.text, l.from.to_u64(), l.to.to_u64()), l.to.to_u64())
+        if which > 5 {
+            f.at += 1
+            while f.at < f.to && r.marks(f.at) & BLANK == 0 { f.at += 1 }
+            continue
+        }
+        while f.at < f.to {
+            f.at += 1
+            if ends_html(r.text, r.lines[f.at - 1].from.to_u64(), r.lines[f.at - 1].to.to_u64(), which) { break }
+        }
+    }
+    let from = r.say(i, f.at)
+    r.put_trimmed(.Raw, from)
+}
+
+/// A table, if the row above its dashes has as many cells as they do.
+priv fn Reader.table(mut r: Reader, mut f: Frame) -> bool {
+    let i = f.at
+    let aligns = aligns_of(r.text, r.lines[i + 1].from.to_u64(), r.lines[i + 1].to.to_u64())
+    let _ = r.enter(.Table)
+    let blocks = r.blocks.len()
+    if r.row(i, aligns) != aligns.len() {
+        r.blocks.truncate(blocks - 1)
+        r.open.truncate(r.open.len() - 1)
+        return false
+    }
+    f.at += 2
+    while f.at < f.to && !r.is_end(f.at, f.to, f.owner) {
+        let _ = r.row(f.at, aligns)
+        f.at += 1
+    }
+    r.leave()
+    true
+}
+
+/// Adds the cells of line `i`, but none past the last column, and gives how many it has.
+///
+/// The package fills a short row with empty cells. Here they are left out, for a short text can ask for any number.
+priv fn Reader.row(mut r: Reader, i: u64, aligns: Vec<cellkit.Align>) -> u64 {
+    let _ = r.enter(.Row)
+    let to = r.lines[i].to.to_u64()
+    let at = past_blanks(r.text, r.lines[i].from.to_u64(), to)
+    if at < to && r.text.byte(at) == '|' { at = past_blanks(r.text, at + 1, to) }
+    let count: u64 = 0
+    loop {
+        let from = r.said.len()
+        let since = at
+        while at < to && r.text.byte(at) != '|' {
+            if r.text.byte(at) == '\\' && at + 1 < to {
+                // The one escape that a cell loses here.
+                if r.text.byte(at + 1) == '|' {
+                    r.said.push(r.text[since..at])
+                    since = at + 1
+                }
+                at += 1
+                at = end_of(r.text, at)
+            } else { at += 1 }
+        }
+        r.said.push(r.text[since..at])
+        if count < aligns.len() { r.put_trimmed(.Kind(.Cell(aligns[count])), from) }
+        count += 1
+        if at >= to { break }
+        at = past_blanks(r.text, at + 1, to)
+        if at >= to { break }
+    }
+    r.leave()
+    count
+}
+
+/// The lines of a definition, as one text that is not put together: a place is a line and a byte in it.
+@derive(Copy)
+priv struct Place { line: u64, at: u64 }
+
+/// Whether the lines at `f.at` define where a link goes.
+priv fn Reader.definition(mut r: Reader, mut f: Frame) -> bool {
+    let i = f.at
+    if !(f.run.from <= i && i < f.run.to) {
+        let to = i + 1
+        while to < f.to && !r.is_end(to, f.to, f.owner) { to += 1 }
+        f.run = Reach { from: i, to }
+        r.seen = std.num.max(r.seen, to)
+        f.untitled = [0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF]
+    }
+    let to = f.run.to
+    let .Some(next) = r.defined(mut f, i, to) else { return false }
+    let from = r.say(i, next)
+    r.put(.Kind(.Definition), from)
+    f.at = next
+    true
+}
+
+/// The byte at a place: a line feed after a line, 0 at the end of the last one. Past that the package fails.
+priv fn Reader.char(r: Reader, p: Place, to: u64) -> u8 {
+    if p.line >= to { return 0 }
+    let end = r.lines[p.line].to.to_u64()
+    if p.at < end { r.text.byte(p.at) } else if p.line + 1 < to { '\n' } else { 0 }
+}
+
+priv fn Reader.is_done(r: Reader, p: Place, to: u64) -> bool { p.line + 1 >= to && p.at >= r.lines[to - 1].to.to_u64() }
+
+/// The place after `p`.
+priv fn Reader.after(r: Reader, p: Place, to: u64) -> Place {
+    if p.at < r.lines[p.line].to.to_u64() { return Place { line: p.line, at: end_of(r.text, p.at) } }
+    if p.line + 1 < to { Place { line: p.line + 1, at: r.lines[p.line + 1].from.to_u64() } } else { p }
+}
+
+priv fn Reader.past_white(r: Reader, from: Place, to: u64, is_multiline: bool) -> Place {
+    let p = from
+    while !r.is_done(p, to) {
+        let c = r.char(p, to)
+        if !(c == ' ' || c == '\t' || c >= 0xB && c <= '\r' || is_multiline && c == '\n') { break }
+        p = r.after(p, to)
+    }
+    p
+}
+
+/// The text between two places.
+priv fn Reader.between(r: Reader, from: Place, to: Place) -> str {
+    if from.line == to.line { return r.text[from.at..to.at].clone() }
+    let out = r.text[from.at..r.lines[from.line].to.to_u64()].clone()
+    for i in from.line + 1..to.line {
+        out.push("\n")
+        out.push(r.text[r.lines[i].from.to_u64()..r.lines[i].to.to_u64()])
+    }
+    out.push("\n")
+    out.push(r.text[r.lines[to.line].from.to_u64()..to.at])
+    out
+}
+
+/// Reads a definition in lines `i..to`, and gives the line after it. A backslash at the very end is an error in the
+/// package, which the Dart app takes for no definition; so is an address that ends where it opens.
+priv fn Reader.defined(mut r: Reader, mut f: Frame, i: u64, to: u64) -> Option<u64> {
+    let start = Place { line: i, at: r.lines[i].from.to_u64() }
+    let p = r.after(r.past_white(start, to, true), to)
+    let from = p
+    let left: u64 = 1000
+    loop {
+        if r.is_done(p, to) || left == 0 { return .None }
+        left -= 1
+        let c = r.char(p, to)
+        if c == '[' { return .None }
+        if c == ']' { break }
+        if c == '\\' {
+            p = r.after(p, to)
+            if r.is_done(p, to) { return .None }
+            c = r.char(p, to)
+        }
+        // The package counts UTF-16 units.
+        if c >= 0xF0 && !is_half(std.text.decode_char(r.text, p.at).c) { left = left.saturating_sub(1) }
+        p = r.after(p, to)
+    }
+    let label = r.between(from, p)
+    if trimmed(label).is_empty() { return .None }
+    p = r.after(p, to)
+    if r.is_done(p, to) || r.char(p, to) != ':' { return .None }
+    p = r.past_white(r.after(p, to), to, true)
+    if r.is_done(p, to) { return .None }
+    let is_pointed = r.char(p, to) == '<'
+    if is_pointed { p = r.after(p, to) }
+    let since = p
+    let depth: i64 = 0
+    let url = ""
+    loop {
+        if r.is_done(p, to) {
+            if is_pointed { return .None }
+            url = r.between(since, p)
+            break
+        }
+        let c = r.char(p, to)
+        if c == '\n' || c == '\r' || c == 0xC || !is_pointed && c == ' ' {
+            if is_pointed { return .None }
+            url = r.between(since, p)
+            break
+        }
+        if is_pointed && c == '>' {
+            url = r.between(since, p)
+            p = r.after(p, to)
+            break
+        }
+        if c == '\\' {
+            p = r.after(p, to)
+            if r.is_done(p, to) { return .None }
+        }
+        if !is_pointed && c == '(' { depth += 1 }
+        if !is_pointed && c == ')' {
+            depth -= 1
+            if depth == 0 {
+                p = r.after(p, to)
+                url = r.between(since, p)
+                break
+            }
+        }
+        p = r.after(p, to)
+    }
+    let blank = r.past_white(p, to, false)
+    let next = to
+    if !r.is_done(blank, to) {
+        let is_multiline = r.char(blank, to) == '\n'
+        let at = r.past_white(blank, to, true)
+        if at.line == p.line && at.at == p.at { return .None }
+        if !r.is_done(at, to) {
+            let .Some((end, has_title)) = r.title(mut f, at, to) else { return .None }
+            if !has_title && !is_multiline { return .None }
+            let rest = end
+            if has_title {
+                rest = r.past_white(end, to, false)
+                if !r.is_done(rest, to) && r.char(rest, to) != '\n' && !is_multiline { return .None }
+            }
+            next = rest.line
+            if trimmed(r.text[rest.at..r.lines[rest.line].to.to_u64()]).is_empty() { next += 1 }
+        }
+    }
+    r.found.push(Labelled { label, url })
+    .Some(next)
+}
+
+/// Past the title at `from`, and whether there is one; without one, how far it was looked for. None is the error.
+priv fn Reader.title(r: Reader, mut f: Frame, from: Place, to: u64) -> Option<(Place, bool)> {
+    let quote = r.char(from, to)
+    if quote != '"' && quote != '\'' && quote != '(' { return .Some((from, false)) }
+    let which: u64 = if quote == '"' { 0 } else if quote == '\'' { 1 } else { 2 }
+    if quote == '(' { quote = ')' }
+    let end = Place { line: to - 1, at: r.lines[to - 1].to.to_u64() }
+    let p = r.after(from, to)
+    let start = p.at
+    // Half of what is remembered tells whether the search ended in the error.
+    if start >= f.untitled[which] / 2 { return if f.untitled[which] % 2 == 1 { .None } else { .Some((end, false)) } }
+    loop {
+        if r.is_done(p, to) {
+            f.untitled[which] = start * 2
+            return .Some((end, false))
+        }
+        let c = r.char(p, to)
+        if c == quote { return .Some((r.after(p, to), true)) }
+        if c == '\\' {
+            p = r.after(p, to)
+            if r.is_done(p, to) {
+                f.untitled[which] = start * 2 + 1
+                return .None
+            }
+        }
+        p = r.after(p, to)
+    }
+}
+
+/// `text` with its entities read.
+priv fn decoded(text: str) -> str {
+    let out = ""
+    let since: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) == '&' {
+            if entity_at(text, at) is .Some(e) {
+                out.push(text[since..at])
+                for c in e.chars { out.push(as_text(c)) }
+                at += e.size
+                since = at
+                continue
+            }
+        }
+        at += 1
+    }
+    out.push(text[since..text.len()])
+    rejoined(out)
+}

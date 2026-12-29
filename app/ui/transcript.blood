@@ -1,0 +1,562 @@
+/// The transcript as rows.
+namespace chord.ui
+
+/// What the window itself says among the entries: after the entry `after`, or before all with 0.
+pub struct Said { pub after: u64, pub kind: SaidKind }
+
+pub enum SaidKind {
+    /// The agent never started. `pinned` is what chord chose to run, `words` the end of its stderr where it went away by
+    /// itself, `way` what to do about it; "" where there is no such thing.
+    NoStart { why: str, pinned: str, words: Option<chord.session.Words>, way: str, sign_in: Option<chord.account.SignIn> = .None }
+    /// That an agent would not end.
+    Noted { text: str, has_failed: bool }
+    /// Main closed the agent, whose box has a text of the person's.
+    LeftClosed { name: str, by: str }
+    /// What is wrong in a file of the person's.
+    Warned { text: str }
+}
+
+/// What is drawn of an entry beside what it holds.
+@derive(Copy, Eq)
+enum Stage {
+    Live,
+    /// Its turn is over.
+    Over,
+    /// A call that a request is about, with the agent's own review of it or without.
+    Asked,
+    Reviewed,
+    /// Drawn elsewhere: a compaction that goes on in a turn or while a request is shown, or a subagent of a group.
+    Hidden,
+}
+
+const OWN: u64 = 0x8000_0000_0000_0000
+/// In the `base` of a `Rev`: drawn open.
+priv const OPEN: u64 = 0x4000_0000_0000_0000
+/// There too: the last entry of a turn that goes on.
+priv const NEWEST: u64 = 0x2000_0000_0000_0000
+/// There too: its turn is over, or a request between turns is shown.
+priv const ENDED: u64 = 0x1000_0000_0000_0000
+/// With a place in `Transcript.recorded`: the receipt of a run that no entry tells of. Beyond all of `OWN`.
+const RECORDED: u64 = 0xC000_0000_0000_0000
+const HEADER: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// The items of the transcript: the header, the session's entries, and what the window says among them.
+struct Items {
+    /// An entry's place, or for what the window says its own, with `OWN` set, or with `RECORDED` that of a call that no entry is of. These bits part the ids too.
+    places: Vec<u64>
+    revs: Vec<cellkit.Rev>
+    stages: Vec<Stage>
+    /// Nothing is folded: ctrl+o's view.
+    is_open: bool
+    is_low: bool
+    tints: Vec<Tint>
+}
+
+/// An agent beside main by its name, and its place among the colours: whom a message names is drawn in it.
+struct Tint { name: str, colour: u64 }
+
+/// The agents that are beside main now, as the list has them.
+fn Window.tints(w: Window) -> Vec<Tint> {
+    let out: Vec<Tint> = []
+    for each in w.app.teller.roster.agents { if each.child is .Some(child) { out.push(Tint { name: each.name.clone(), colour: child.colour }) } }
+    out
+}
+
+/// Of two of one name the last in the list, whoever is meant, as in the Dart app.
+fn tint_of(tints: Vec<Tint>, name: str) -> Option<u64> {
+    let colour: Option<u64> = .None
+    for each in tints { if each.name == name { colour = .Some(each.colour) } }
+    colour
+}
+
+/// Who sent the message that an entry is: it is drawn in their colour.
+priv fn named_in(body: chord.transcript.Body) -> Option<str> { if body is .User { prompt } { if prompt.from is .Some(from) { return .Some(from.name.clone()) } }; .None }
+
+/// Whether a call can be a message to another agent, whose colour it has. To whom stands in what was sent, which is not read for
+/// each draw: such a call is drawn anew with any change of who has which colour.
+priv fn may_send(body: chord.transcript.Body) -> bool {
+    let .Tool { call } = body else { return false }
+    if call.served is .Some(served) { return served.tool == "send_message" }
+    if call.mcp is .Some(mcp) { return mcp.tool == "send_message" }
+    call.title.contains("send_message")
+}
+
+/// Another number for other names or colours.
+fn tints_sum(tints: Vec<Tint>) -> u64 {
+    let sum: u64 = 0
+    for each in tints {
+        for i in 0..each.name.len() { sum = (sum * 131 + each.name.byte(i).to_u64()) % 1_000_000_007 }
+        sum = (sum * 131 + each.colour + 1) % 1_000_000_007
+    }
+    sum
+}
+
+fn Items.of(s: chord.session.Session, said: [Said], heading: Heading, is_open: bool, move tints: Vec<Tint> = [], is_low: bool = false) -> Items {
+    let running = running_turn(s)
+    let last = s.transcript.entries.len()
+    let places: Vec<u64> = [HEADER]
+    let revs: Vec<cellkit.Rev> = [.{ base: heading.base() }]
+    let stages: Vec<Stage> = [.Live]
+    let told: Vec<bool> = []
+    // After which entries there is something to tell: only there it is looked for, as either may be many.
+    let noted: Set<u64> = Set.new()
+    let colours = tints_sum(tints)
+    let turn = turn_sum(s)
+    for each in said {
+        told.push(false)
+        let _ = noted.insert(each.after)
+    }
+    // Where the first of the subagents stands that the next one follows.
+    let group: Option<u64> = .None
+    for place in 0..last + 1 {
+        let after: u64 = 0
+        if place > 0 {
+            let id = s.transcript.entries[place - 1].id
+            let is_live = is_of(s.transcript.entries[place - 1], running)
+            let stage: Stage = if is_live { .Live } else { .Over }
+            if s.transcript.entries[place - 1].body is .Tool { call } { stage = asked_of(s.waits, call.id) ?? stage }
+            if s.hides(s.transcript.entries[place - 1]) { stage = .Hidden }
+            // A reply and a thought show nothing of their turn's end, but are measured anew then, as all entries of the turn: the Dart app
+            // guesses from those it has measured since. A text that was replaced is told from one that grew by `markdown` itself.
+            let is_reply = s.transcript.entries[place - 1].body is .Assistant { .. }
+            let is_thought = s.transcript.entries[place - 1].body is .Thought { .. }
+            let base: u64 = if is_reply || is_thought { if is_live { 0 } else { 1 } } else { match stage { .Live => 0, .Over => 1, .Asked => 2, .Reviewed => 3, .Hidden => 4 } }
+            // The last entry of a turn that goes on is measured anew once another follows it; of a reply `growing` tells that. And as its turn
+            // ends, so is a call that stays asked about.
+            let is_newest = is_live && place == last
+            if !is_reply {
+                if is_newest { base += NEWEST }
+                if !is_live { base += ENDED }
+            }
+            // Its colour goes with its agent.
+            if !tints.is_empty() { if named_in(s.transcript.entries[place - 1].body) is .Some(name) { if tint_of(tints, name) is .Some(colour) { base += 16 * (colour + 1) } } }
+            if colours > 0 && may_send(s.transcript.entries[place - 1].body) { base += 16 * colours }
+            // The rows of the window say how much of a team is shown.
+            if is_low && s.transcript.entries[place - 1].body is .TeamShown { .. } { base += 8 }
+            let kind = is_task(s.transcript.entries[place - 1].body)
+            if group is .Some(first) { if kind.is_none() { if !is_passed_over(s.transcript.entries[place - 1].body) { group = .None } } else if kind != is_task(s.transcript.entries[places[first]].body) { group = .None } }
+            places.push(place - 1)
+            if s.transcript.entries[place - 1].body is .Subagent { agent } {
+                // The first draws them all, so it is drawn anew with each of them.
+                let mine: cellkit.Rev = if group is .Some(first) { revs[first] } else { .{ base: turn } }
+                mine.base = with_member(mine.base, s.waits, agent.view().id, is_open)
+                mine.step += s.transcript.entries[place - 1].version
+                if group is .Some(first) {
+                    revs[first] = mine
+                    stage = .Hidden
+                    // It has no rows, but is forgotten and measured anew as any other: what is not known counts as the average.
+                    mine = .{ base: turn, step: s.transcript.entries[place - 1].version }
+                } else { group = .Some(revs.len()) }
+                if is_newest { mine.base += NEWEST }
+                stages.push(stage)
+                revs.push(mine)
+            } else {
+                stages.push(stage)
+                // A folded thought's text is not shown, so it is not drawn anew with it.
+                revs.push(if is_thought && !is_open { .{ base } } else { .{ base, step: s.transcript.entries[place - 1].version, growing: is_reply && is_live && place == last } })
+            }
+            after = id
+        }
+        if said.is_empty() || place < last && !noted.contains(after) { continue }
+        for i in 0..said.len() {
+            // One whose entry has gone stands at the end.
+            if told[i] || said[i].after != after && place < last { continue }
+            told[i] = true
+            places.push(OWN + i)
+            stages.push(.Live)
+            revs.push(.{})
+            group = .None
+        }
+    }
+    for at in s.transcript.recorded() {
+        places.push(RECORDED + at)
+        stages.push(.Live)
+        revs.push(.{ base: sum_of(s.transcript.untied[at]) })
+    }
+    // The Dart app measures all anew as the view opens and folds, also what is the same in both, but for its header.
+    if is_open {
+        for i in 1..revs.len() {
+            // Why the agent did not start is of the Dart app's window too, not of its transcript.
+            if places[i] >= RECORDED || places[i] >= OWN && said[places[i] - OWN].kind is .NoStart { .. } { continue }
+            revs[i].base += OPEN
+        }
+    }
+    Items { places: move places, revs: move revs, stages: move stages, is_open, is_low, tints: move tints }
+}
+
+/// Another number for another turn, one that is called off, or other requests that wait: with each of them the Dart app measures all
+/// subagents anew.
+priv fn turn_sum(s: chord.session.Session) -> u64 {
+    let (kind, id): (u64, str) = match s.transcript.turn {
+        .Idle => (0, ""),
+        .Running { turn, .. } => (1, turn.clone()),
+        .Cancelling { turn, .. } => (2, turn.clone()),
+    }
+    let sum = kind
+    for i in 0..id.len() { sum = (sum * 131 + id.byte(i).to_u64()) % 1_000_000_007 }
+    for w in s.waits { if w.is_shown && w.is_permission() { sum = (sum * 131 + w.id + 1) % 1_000_000_007 } }
+    sum
+}
+
+/// Another number for another receipt or another end of the call.
+priv fn sum_of(call: chord.transcript.Served) -> u64 {
+    let sum: u64 = 1
+    for text in [call.answer.clone(), call.error.clone() ?? ""] { for i in 0..text.len() { sum = (sum * 131 + text.byte(i).to_u64()) % 1_000_000_007 } }
+    sum
+}
+
+/// Draws the item `i` into `b`.
+fn Items.draw(p: Items, i: u64, mut b: cellkit.Body, s: chord.session.Session, said: [Said], heading: Heading, keys: Keys, bases: chord.words.Bases, look: Look, width: u64) {
+    let at = p.places[i]
+    let detail = Detail { is_open: p.is_open, key: keys.expand.clone(), server: if s.given.own is .Some((name, _)) { name.clone() } else { "" }, tints: p.tints.clone(), is_low: p.is_low }
+    if at == HEADER {
+        b.rows = header_rows(s.spec, heading, keys.help, bases, look, width)
+    } else if at >= RECORDED {
+        b.rows = recorded_rows(s.transcript.untied[at - RECORDED], s.spec.resume.is_some(), look, width)
+        b.rows.bar()
+    } else if at >= OWN {
+        b.rows = said_rows(said[at - OWN].kind, s.spec.agent, look, width)
+        b.rows.bar()
+    } else if s.transcript.entries[at].body is .Assistant { said } {
+        reply_rows(mut b, said.text, look, p.revs[i].growing)
+    } else if s.transcript.entries[at].body is .Subagent { .. } {
+        if p.stages[i] != .Hidden { b.rows = agent_rows(s.transcript, following(s.transcript, p.places, i), s.waits, look, width, s.spec.agent, detail) }
+    } else if s.transcript.entries[at].body is .Shell { run } {
+        b.rows = shell_rows(run, keys.interrupt, look, width)
+    } else {
+        b.rows = entry_rows(s.transcript.entries[at].body, p.stages[i], bases, look, width, s.spec.agent, detail)
+        if !is_selectable(s.transcript.entries[at].body) { b.rows.bar() }
+    }
+}
+
+/// Lays them out in `l`. `dress` is another number with another look.
+fn Items.lay(p: Items, mut l: cellkit.List, s: chord.session.Session, said: [Said], heading: Heading, keys: Keys, bases: chord.words.Bases, look: Look, dress: u64, width: u64, view: u64) {
+    l.sync(p.places.len(), { i => if p.places[i] >= OWN { p.places[i] } else { s.transcript.entries[p.places[i]].id } })
+    l.layout(width, view, dress, { i => p.revs[i] }, { i, b => p.draw(i, mut b, s, said, heading, keys, bases, look, width) })
+}
+
+/// The entries of the subagents that are drawn together from `places[i]` on.
+priv fn following(t: chord.transcript.Transcript, places: Vec<u64>, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let kind = is_task(t.entries[places[i]].body)
+    for at in places[i..] {
+        if at >= OWN { break }
+        if is_task(t.entries[at].body) == kind { out.push(at) } else if !is_passed_over(t.entries[at].body) { break }
+    }
+    out
+}
+
+/// The turn whose entries are drawn as those of one that runs: none while a permission between turns is shown, not even the agent's own.
+fn running_turn(s: chord.session.Session) -> Option<str> {
+    if s.waits.any({ w => w.is_shown && w.is_permission() && w.place is .Between { .. } }) { return .None }
+    match s.transcript.turn {
+        .Idle => .None,
+        .Running { turn, .. } => .Some(turn.clone()),
+        .Cancelling { turn, .. } => .Some(turn.clone()),
+    }
+}
+
+fn is_of(entry: chord.transcript.Entry, turn: Option<str>) -> bool { if turn is .Some(id) { entry.turn == id } else { false } }
+
+/// The agent's text as a terminal can show it.
+fn styled(text: str, style: tui.Style = .{}) -> cellkit.Styled { cellkit.Styled.of(chord.json.plain(text), style) }
+
+/// The same in the colours its escapes ask for.
+fn coloured(text: str, style: tui.Style = .{}) -> cellkit.Styled { cellkit.Styled.ansi(chord.json.plain(text), style) }
+
+/// ` › ` or ` ⏺ `, and what hangs under it.
+fn marked(mark: str, mark_style: tui.Style, text: str, style: tui.Style, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.row()
+    r.text(styled(text, style), width, cellkit.Styled.of("$mark ", mark_style), cellkit.Styled.of("  "))
+    r
+}
+
+/// What the agent says, as Markdown under its mark, which stands there with no text too.
+fn reply_rows(mut b: cellkit.Body, text: str, look: Look, growing: bool) {
+    if !b.tail.growing { b.rows.row() }
+    cellkit.markdown(mut b, cells.stripped(chord.json.plain(text)), look.markdown, growing, cellkit.Styled.of("⏺ "), cellkit.Styled.of("  "))
+    if b.rows.len() == 1 {
+        b.rows.row()
+        b.rows.furniture("⏺ ")
+    }
+}
+
+/// Under what an agent wants a sign-in for: its account, the version of it that chord chose to run, or "", its ways in, and what the person can do.
+priv fn sign_in_rows(mut r: cellkit.Rows, it: chord.account.SignIn, agent: str, pinned: str, look: Look, width: u64) {
+    let lines: Vec<(cellkit.Styled, str)> = []
+    if chord.account.reported(agent, it.account) is .Some(says) { lines.push((styled(says), "")) }
+    if !pinned.is_empty() { lines.push((styled(chord.session.pin_line(pinned)), "")) }
+    if !it.ways.is_empty() { lines.push((styled(chord.account.offers_line(agent, it.ways.len())), "")) }
+    for way in it.ways {
+        let words = coloured(way.name ?? "", tui.Style { bold: true })
+        if way.name.is_some() && way.description.is_some() { words.push(" · ", .{}) }
+        if way.description is .Some(what) { words.push_ansi(chord.json.plain(what)) }
+        lines.push((move words, "  "))
+    }
+    lines.push((styled(chord.account.way_on(agent)), ""))
+    for i in 0..lines.len() {
+        let (words, inset) = lines[i]
+        r.text(words, width, cellkit.Styled.of("${if i == 0 { "  ⎿  " } else { "     " }}$inset", look.dim), cellkit.Styled.of("     $inset"))
+    }
+}
+
+/// A line under `⎿`.
+priv fn hanging(mut r: cellkit.Rows, text: str, style: tui.Style, look: Look, width: u64) {
+    r.text(coloured(text, style), width, cellkit.Styled.of("  ⎿  ", look.dim), cellkit.Styled.of("     "))
+}
+
+priv fn hung(text: str, style: tui.Style, look: Look, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    hanging(mut r, text, style, look, width)
+    r
+}
+
+priv fn said_rows(kind: SaidKind, agent: str, look: Look, width: u64) -> cellkit.Rows {
+    match kind {
+        .NoStart { why, pinned, words, way, sign_in } => {
+            let r = marked("⏺", look.error, "$agent did not start: $why", look.error, width)
+            if sign_in is .Some(it) {
+                sign_in_rows(mut r, it, agent, pinned, look, width)
+                return r
+            }
+            let told = chord.session.why_lines(pinned, words, way)
+            for i in 0..told.len() {
+                // A line of stderr stands further in, and wraps under itself.
+                let inset = if told[i].is_theirs { "  " } else { "" }
+                r.text(coloured(told[i].text, if told[i].is_cut { look.dim } else { .{} }), width, cellkit.Styled.of("${if i == 0 { "  ⎿  " } else { "     " }}$inset", look.dim), cellkit.Styled.of("     $inset"))
+            }
+            r
+        },
+        .Noted { text, has_failed } => if has_failed { marked("⏺", look.error, text, look.error, width) } else { hung(text, look.dim, look, width) },
+        .LeftClosed { name, by } => marked("⏺", look.dim, "${chord.json.plain(by)} closed ${chord.json.plain(name)}. Your draft stays here until you close it.", look.dim, width),
+        .Warned { text } => apart("⏺", look.warning, text, look.warning, width),
+    }
+}
+
+/// Whether a selection takes any text of it. What a team was told is opened with a row above it that none takes.
+fn is_selectable(body: chord.transcript.Body) -> bool { body is .User { .. } | .Assistant { .. } | .Thought { .. } | .Compaction { .. } | .Shell { .. } | .Tool { .. } | .FinishedPlan { .. } | .Subagent { .. } | .AgentMessage { .. } | .ChildMessage { .. } | .TeamPart { .. } }
+
+/// One dim row, and what was told under it once that is open.
+priv fn team_part_rows(part: chord.record.TeamPart, detail: Detail, look: Look, width: u64) -> cellkit.Rows {
+    let n = part.text.split("\n").len()
+    let r = marked("⏺", look.dim, "${chord.json.plain(part.team)}'s instructions for ${chord.json.plain(part.member.clone() ?? "the lead")} · $n ${if n == 1 { "line" } else { "lines" }}${if detail.is_open || detail.key.is_empty() { "" } else { " (${detail.key} to expand)" }}", look.dim, width)
+    r.bar()
+    if detail.is_open { r.text(coloured(part.text, look.dim), width, cellkit.Styled.of("  "), cellkit.Styled.of("  ")) }
+    r
+}
+
+fn entry_rows(body: chord.transcript.Body, stage: Stage, bases: chord.words.Bases, look: Look, width: u64, agent: str = "", detail: Detail = .{}) -> cellkit.Rows {
+    let plain: tui.Style = .{}
+    match body {
+        .User { prompt } => if prompt.from is .Some(from) { sent_rows(from, prompt.text, detail, look, width) } else { marked("›", look.dim, prompt.drawn(), plain, width) },
+        .TeamPart { part } => team_part_rows(part, detail, look, width),
+        // `reply_rows` draws it.
+        .Assistant { .. } => cellkit.Rows {},
+        .Tool { call } => tool_rows(call, stage, bases, look, width, detail, agent),
+        .Permission { title, option, .. } => {
+            let what = title_of(title)
+            if option is .Some(o) { if o.kind == "allow_once" || o.kind == "allow_always" { return hung("Allowed $what · ${o.name}", look.dim, look, width) } }
+            hung("Rejected $what", look.error, look, width)
+        },
+        .Cancelled => hung("Interrupted by user", look.error, look, width),
+        .Stopped { reason } => hung("Stopped: $reason", look.dim, look, width),
+        .Failed { failure } => {
+            let .Some(it) = failure.sign_in else { return apart("⏺", look.error, failure.message, look.error, width) }
+            let r = apart("⏺", look.error, "$agent needs a sign-in: ${failure.message}", look.error, width)
+            sign_in_rows(mut r, it, agent, "", look, width)
+            r
+        },
+        .Warning { message } => apart("⏺", look.warning, message, look.warning, width),
+        // One line, cut at its end.
+        .SelfStarted { is_alone, from } => {
+            let r = cellkit.Rows {}
+            if is_alone { r.row() }
+            let flow = cellkit.Flow { wrap: .None, cut: .EndAsIs }
+            let whose = if from is .Some(sender) { "${chord.json.plain(sender.shown())}'s" } else { "your" }
+            let words = coloured("Interrupted · the agent started this on its own; $whose message goes as the next turn", look.dim)
+            r.text(words, width, cellkit.Styled.of(if is_alone { "⏺ " } else { "  ⎿  " }, look.dim), .{}, flow)
+            r
+        },
+        .Opened { command, name, agent: runtime } => {
+            let r = marked("›", look.dim, "/$command", .{}, width)
+            r.row()
+            r.text(coloured("\u{1b}[1mOpen\u{1b}[22m($name)\u{1b}[2m · $runtime\u{1b}[22m"), width, cellkit.Styled.of("⏺ ", look.success), cellkit.Styled.of("  "), .{ wrap: .Ansi })
+            r.text(cellkit.Styled.of("opened with /new", look.dim), width, cellkit.Styled.of("  ⎿  ", look.dim), cellkit.Styled.of("     "), OUTPUT)
+            r
+        },
+        .Ran { command, call } => {
+            let r = marked("›", look.dim, "/$command", .{}, width)
+            r.nest(tool_rows(call, .Over, bases, look, width, detail, agent), .{})
+            r
+        },
+        .LeftOpen { agents } => apart("⏺", look.dim, chord.transcript.left_open(agents), look.dim, width),
+        .MonitorsLeft { monitors } => apart("⏺", look.dim, chord.monitors.left_line(monitors), look.dim, width),
+        // One line, cut at its end.
+        .Forked { from, clock } => {
+            let r = cellkit.Rows {}
+            r.row()
+            r.text(styled(cut_line("── forked from $from · $clock ──", width), look.dim), width, .{}, .{}, cellkit.Flow { wrap: .None })
+            r
+        },
+        .Omitted => marked(" ", plain, "Some saved history is not shown in this version.", plain, width),
+        .Thought { said } => {
+            let r = cellkit.Rows {}
+            r.row()
+            r.label(cellkit.Styled.of("Thinking…", faint_italic(look)), width, cellkit.Styled.of("∴ ", look.dim), cellkit.Styled.of("  "))
+            if detail.is_open { r.text(coloured(chord.json.trimmed(said.text), faint_italic(look)), width, cellkit.Styled.of("  "), cellkit.Styled.of("  ")) }
+            r
+        },
+        .FinishedPlan { steps } => plan_rows(steps, look, width),
+        .Notice { notice } => notice_rows(notice, look, width),
+        .Compaction { compaction } => if stage == .Hidden { cellkit.Rows {} } else { compaction_rows(compaction, look, width, detail) },
+        // `agent_rows` draws it, with those that follow it.
+        .Subagent { .. } => cellkit.Rows {},
+        .AgentMessage { message } => message_rows(if message.is_to_agent { "→" } else { "←" }, if message.title is .Some(t) { "Agent($t)" } else { "Agent" }, message.text, message.is_to_agent && message.is_task && !detail.is_open, look, width, detail.key),
+        .ChildMessage { from, text, is_by_agent, .. } => message_rows("←", if is_by_agent { agent } else { from }, text, false, look, width),
+        .AgentEnded { ended } => ended_rows(ended, look, width),
+        .Noted { command, text, has_failed } => command_rows(command, text, has_failed, look, width),
+        .TeamSaid { command, text, has_failed } => {
+            let r = marked("›", look.dim, "/$command", .{}, width)
+            r.text(styled(text, if has_failed { look.error } else { .{} }), width, cellkit.Styled.of("  ⎿  ", look.dim), cellkit.Styled.of("     "), OUTPUT)
+            r
+        },
+        .TeamListed { command } => marked("›", look.dim, "/$command", .{}, width),
+        .TeamShown { command, shown } => shown_team_rows(command, shown.view(), look, width, detail.is_open, detail.is_low, detail.key),
+        .TeamRecorded { command, call } => {
+            let r = marked("›", look.dim, "/$command", .{}, width)
+            r.nest(recorded_rows(call, true, look, width), .{})
+            r
+        },
+        .Report { command, rows } => report_rows(command, rows, look, width),
+        // `shell_rows` draws it.
+        .Shell { .. } => cellkit.Rows {},
+        .Input { asked, outcome, content } => input_rows(asked, outcome, content, look, width, agent, detail.is_open),
+    }
+}
+
+/// A command of the person's: all of its stdout, then all of its stderr, never folded, and what is to be said of it, which no
+/// selection takes. `stop` is the key that stops it, "" for none.
+priv fn shell_rows(run: chord.transcript.ShellRun, stop: str, look: Look, width: u64) -> cellkit.Rows {
+    let r = marked("!", look.bash, run.command, .{}, width)
+    let lead = cellkit.Styled.of("  ⎿  ", look.dim)
+    let blank = cellkit.Styled.of("     ")
+    let is_first = true
+    let out = chord.shell.clean(run.out)
+    if run.is_cut { out = if out.is_empty() { chord.shell.CUT } else { "$out\n${chord.shell.CUT}" } }
+    for (text, style) in [(out, tui.Style {}), (chord.shell.clean(run.err), look.error)] {
+        if text.is_empty() { continue }
+        r.unseen("\n")
+        r.text(styled(text, style), width, if is_first { lead } else { blank }, blank)
+        is_first = false
+    }
+    let note = ""
+    let style = look.dim
+    if run.is_running { note = if stop.is_empty() { "Running…" } else { "Running… ($stop to stop)" } } else if chord.shell.ending(run) is .Some(why) {
+        note = why
+        if !run.is_stopped { style = look.error }
+    } else if is_first { note = "(No output)" }
+    if !note.is_empty() { r.label(styled(note, style), width, if is_first { lead } else { blank }, blank) }
+    r
+}
+
+/// A command of chord's own, with what it came to under it.
+priv fn command_rows(command: str, text: str, has_failed: bool, look: Look, width: u64) -> cellkit.Rows {
+    let r = marked("›", look.dim, "/$command", .{}, width)
+    if has_failed { r.text(coloured(text, look.error), width, cellkit.Styled.of("⏺ ", look.error), cellkit.Styled.of("  ")) } else { hanging(mut r, text, look.dim, look, width) }
+    r
+}
+
+/// What a command tells: the labels in a column of their own, and each text under itself.
+priv fn report_rows(command: str, rows: Vec<chord.transcript.ReportRow>, look: Look, width: u64) -> cellkit.Rows {
+    let r = marked("›", look.dim, "/$command", .{}, width)
+    let column: u64 = 0
+    for each in rows { if !each.label.is_empty() { column = std.num.max(column, cellkit.width.cells(each.label) + 1) } }
+    for i in 0..rows.len() {
+        let label = rows[i].label
+        let lead = cellkit.Styled.of(if i == 0 { "  ⎿  " } else { "     " }, look.dim)
+        if !label.is_empty() { lead.push("$label${" ".repeat(column - cellkit.width.cells(label))}", look.dim) }
+        r.text(coloured(rows[i].text), width, lead, cellkit.Styled.of(" ".repeat(if label.is_empty() { 5 } else { 5 + column })))
+    }
+    r
+}
+
+/// The steps of a plan that is done, one row each.
+fn plan_rows(steps: Vec<chord.transcript.PlanStep>, look: Look, width: u64) -> cellkit.Rows {
+    let r = marked("⏺", look.dim, "Plan", look.dim, width)
+    r.bar()
+    for i in 0..steps.len() {
+        r.unseen("\n")
+        let mark = match steps[i].status { "completed" => "☒ ", "in_progress" => "◐ ", _ => "☐ " }
+        let style = look.dim
+        style.strike = steps[i].status == "completed"
+        r.text(coloured(steps[i].content, style).first_line(), width, cellkit.Styled.of("${if i == 0 { "  ⎿  " } else { "     " }}$mark", look.dim), .{}, .{ wrap: .None, cut: .Middle, dots: style })
+    }
+    r
+}
+
+priv fn notice_rows(notice: chord.transcript.Notice, look: Look, width: u64) -> cellkit.Rows {
+    let mark = match notice.severity { .Info => look.dim, .Warning => look.warning, .Error => look.error }
+    let r = apart("⏺", mark, notice.title, look.dim, width)
+    if notice.description is .Some(d) { r.text(coloured(closed_up(d), look.dim), width, cellkit.Styled.of("  "), cellkit.Styled.of("  ")) }
+    r
+}
+
+/// Without its empty lines, and without blanks at its ends.
+priv fn closed_up(text: str) -> str {
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    for i in 0..lines.len() { if i == 0 || i + 1 == lines.len() || !is_empty_line(lines[i]) { out.push(lines[i].clone()) } }
+    chord.json.trimmed(std.text.join(out, "\n"))
+}
+
+priv fn is_empty_line(line: str) -> bool {
+    for i in 0..line.len() { if line.byte(i) != ' ' && line.byte(i) != '\t' { return false } }
+    true
+}
+
+priv fn compaction_rows(c: chord.transcript.Compaction, look: Look, width: u64, detail: Detail) -> cellkit.Rows {
+    let b = cellkit.Body { width }
+    let first = cellkit.Styled.of("  ⎿  ", look.dim)
+    let next = cellkit.Styled.of("     ")
+    let summary = chord.json.trimmed(c.summary)
+    let idle = if c.is_unasked { " while idle" } else { "" }
+    if c.is_under_way() {
+        b.rows.row()
+        b.rows.label(cellkit.Styled.of("Compacting conversation$idle…", look.accent), width, cellkit.Styled.of("✻ ", look.accent), cellkit.Styled.of("  "))
+        return b.rows
+    }
+    if c.status == "completed" {
+        let hint = if summary.is_empty() || detail.is_open || detail.key.is_empty() { "" } else { " (${detail.key} for history)" }
+        b.rows.label(cellkit.Styled.of("Conversation compacted$idle$hint", look.dim), width, first, next)
+    } else {
+        let why = if c.status == "failed" { chord.json.trimmed(c.error ?? "") } else { "" }
+        // The error's own colours are not shown, as in the Dart app.
+        b.rows.label(styled("Compaction ${c.status}$idle${if why.is_empty() { "" } else { ": $why" }}", look.error), width, first, next)
+    }
+    if detail.is_open && !summary.is_empty() { cellkit.markdown(mut b, cells.stripped(chord.json.plain(summary)), look.markdown, false, next, next) }
+    b.rows
+}
+
+/// As `marked`, in the colours the text asks for.
+priv fn apart(mark: str, mark_style: tui.Style, text: str, style: tui.Style, width: u64) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    r.row()
+    r.text(coloured(text, style), width, cellkit.Styled.of("$mark ", mark_style), cellkit.Styled.of("  "))
+    r
+}
+
+priv fn faint_italic(look: Look) -> tui.Style {
+    let s = look.dim
+    s.italic = true
+    s
+}
+
+/// A request's or a call's name, in the Dart app's words where the agent gave none.
+fn title_of(title: str) -> str { if title.is_empty() { "the tool call" } else { title.clone() } }
+
+/// How a request changes what is drawn of its call, if one is about it.
+priv fn asked_of(waits: Vec<chord.session.Wait>, call: str) -> Option<Stage> {
+    for w in waits { if w.call.id == call && w.is_shown { return .Some(if w.review is .Some(_) { .Reviewed } else { .Asked }) } }
+    .None
+}

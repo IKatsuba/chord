@@ -1,0 +1,60 @@
+{"args":["-C","sub"],"user":"{\"nope\":1,\"agent\":2,\"theme\":\"dark\"}","project":null,"columns":80,"stdin":true,"pick":1}
+{"args":["agents"],"user":"{\"offeredAgents\":[]}","project":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","columns":null,"stdin":false}
+{"args":["upgrade","-hh"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["fx","-r","refusing","--model","m","--permission-mode","p"],"user":null,"project":null,"columns":80,"stdin":true,"state":"shut"}
+{"args":["acp","zed","--agent-command","it's","--permission-mode","p"],"user":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","project":"{\"agent\":\"fx\",\"agents\":{\"fx\":{\"mcpServers\":false,\"model\":\"mine\"},\"claude\":{\"mcpServers\":true}}}","columns":null,"stdin":true,"state":"state"}
+{"args":["upgrade","--dangerously-skip-permissions"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["-r","gone","--no-mcp-servers"],"user":null,"project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["goose","--resume"],"user":"{\"agents\":{\"fx\":{\"command\":7}}}","project":null,"columns":80,"stdin":true,"state":"state","pick":0}
+{"args":["--resume","abc"],"user":"{\"agents\":{\"goose\":{\"command\":[]}},\"agent\":\"nobody\",\"offeredAgents\":[\"x\"]}","project":null,"columns":80,"stdin":true}
+{"args":["--output-format","dir"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["agents"],"user":"{\"agents\":{\"fx\":{\"command\":[]},\"goose\":{\"command\":\"g\"}},\"offeredAgents\":[\"goose\",\"fx\"]}","project":null,"columns":0,"stdin":false}
+{"args":["--version","-C."],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["nobody","-r","сеанс","--agent-command","it's","--no-mcp-servers"],"user":null,"project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["codex","-r","-dash","-C","/root/else"],"user":"{\"agent\":\"fx\",\"nope\":1}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["devin","--resume"],"user":null,"project":"{\"agent\":\"\\ud800\",\"agents\":{\"\\ud800\":{\"command\":[1]}}}","columns":null,"stdin":false}
+{"args":["acp","-hV"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","--help="],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["claude","--continue"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["fx","--resume"],"user":"{\"agent\":\"goose\",\"agents\":{\"fx\":{\"command\":\"f x\",\"model\":\"mine\",\"effort\":\"low\"},\"stranger\":{\"command\":\"s\"},\"nobody\":{\"command\":\"n\"}}}","project":null,"columns":80,"stdin":true,"state":"state","pick":4}
+{"args":["refused","-r","child","-p","hi"],"user":"{\"agents\":{\"fx\":{\"command\":7}}}","project":null,"columns":80,"stdin":false,"state":"state"}
+{"args":["upgrade","--force=1"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["--İ","-C"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["--model=a\nb"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","-h.x","--no-mcp-servers","--JSON","/root/","-C=dir"],"user":null,"project":"{\"nope\":1,\"agent\":2,\"theme\":\"dark\"}","columns":80,"stdin":true}
+{"args":["acp","--no-help"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","fx"],"user":"{\"agent\":\"\\ud800\",\"agents\":{\"\\ud800\":{\"command\":[1]}}}","project":null,"columns":null,"stdin":false}
+{"args":["refused","-r","looked"],"user":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["fast-agent","--resume","abc"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["cursor","-p","hi","--output-format","json","--dangerously-skip-permissions"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["agents","help"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["agents","--json"],"user":null,"project":"{\"offeredAgents\":[]}","columns":null,"stdin":false}
+{"args":["--output-format","text"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["fx","-r","stranger"],"user":null,"project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["blank","-hCx","-d😀"],"user":"{\"offeredAgents\":[\"devin\",\"devin\",\"cursor\"],\"agent\":\"x\"}","project":null,"columns":null,"stdin":true}
+{"args":["acp","--jsn"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","--effort"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["--hel"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["-C","/root"],"user":"{\"offeredAgents\":[\"devin\",\"devin\",\"cursor\"],\"agent\":\"x\"}","project":null,"columns":80,"stdin":true,"pick":1}
+{"args":["-C\nx"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["--x\ny"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","__chord_agents_word_0__"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["--dangerously-skip-permissions"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["fx","-r","bad","--no-mcp-servers"],"user":"{\"agent\":\"goose\",\"agents\":{\"fx\":{\"command\":\"f x\",\"model\":\"mine\",\"effort\":\"low\"},\"stranger\":{\"command\":\"s\"},\"nobody\":{\"command\":\"n\"}}}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["agents"],"user":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","project":null,"columns":100,"stdin":false}
+{"args":["upgrade","--","/root/work"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["zed","-r","s-old","--agent-command","x --acp"],"user":"{\"agent\":\"fx\",\"nope\":1}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["-r","it's a 'b' $HOME"],"user":"{\"agent\":\"fx\",\"nope\":1}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["devin"],"user":null,"project":"{\"agents\":{\"goose\":{\"command\":[]}},\"agent\":\"nobody\",\"offeredAgents\":[\"x\"]}","columns":null,"stdin":false}
+{"args":["-r","a1","--no-mcp-servers"],"user":null,"project":"{\"agents\":{\"fx\":{\"command\":[]},\"goose\":{\"command\":\"g\"}},\"offeredAgents\":[\"goose\",\"fx\"]}","columns":80,"stdin":true,"state":"state"}
+{"args":["-r","else","--agent-command","it's","--no-mcp-servers"],"user":null,"project":null,"columns":80,"stdin":false,"state":"state"}
+{"args":["fx","-r","s2","--agent-command","x --acp"],"user":"{\"agent\":\"fx\",\"nope\":1}","project":"{\"nope\":1,\"agent\":2,\"theme\":\"dark\"}","columns":80,"stdin":true,"state":"state"}
+{"args":["-V"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["fx","-r","none","--no-mcp-servers"],"user":"{\"agents\":{\"fx\":{\"command\":7}}}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["--version"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["-C","/root"],"user":"{\"offeredAgents\":[\"claude\",\"refused\"],\"agents\":{\"claude\":{\"command\":\"c\"},\"refused\":{\"command\":7}}}","project":null,"columns":80,"stdin":true,"pick":0}
+{"args":["-r","empty","--model","m","--permission-mode","p"],"user":"{\"agent\":\"fx\",\"nope\":1}","project":null,"columns":80,"stdin":true,"state":"state"}
+{"args":["acp","fx","--agent-command","x --acp"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["acp","-V"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["-C","/root"],"user":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","project":null,"columns":80,"stdin":true,"pick":1}
+{"args":["acp","--JSON"],"user":null,"project":null,"columns":null,"stdin":false}

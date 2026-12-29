@@ -1,0 +1,118 @@
+namespace chord.host
+
+/// Even a writable pipe takes only a prefix, sometimes in the middle of a character.
+priv layer ShortWrites: Kernel needs { Kernel } {
+    fn write(fd: i32, bytes: [u8]) -> u64 fails { std.os.Errno } {
+        Kernel.write(fd, bytes[..std.num.min(bytes.len(), 4093)])?
+    }
+    ..
+}
+
+priv fn assert_clean_agents(count: u64) needs { Faults, std.test.Asserts } {
+    let a = Faults.account()
+    assert a.pids.len() == count
+    assert a.reaped.len() == count
+    for pid in a.pids { assert a.reaped.contains(pid) }
+    assert a.open.is_empty()
+    assert a.late_kills == 0
+    assert a.strays == 0
+}
+
+test "partial writes preserve multibyte lines across compaction, blanks and stop" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, ShortWrites, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        let line = "x🪕".repeat(220_001)
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["printf '\\n\\r\\n \\t\\n'; exec cat", "echo independent"])
+            link.ask(.Write { proc: 1, line: "$line\r\n" })
+            link.ask(.Write { proc: 1, line: "last\n" })
+            link.ask(.Stop { proc: 1 })
+            link.ask(.Write { proc: 1, line: "too late\n" })
+            let seen = heard(link, 2)
+            assert seen[0].lines == [line, "last"]
+            assert seen[0].exit == code(0)
+            assert seen[1].lines == ["independent"]
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert_clean_agents(2)
+    }
+}
+
+test "both pipes drain after the leader exits, even when the exit queue fails" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            Faults.break_calls(["ended", "reap"])
+            started(link, ["printf start; (sleep 0.15; printf ' end'; printf last >&2) & exit 17"])
+            for _ in 0..150 {
+                if Faults.account().count("reap") > 0 { break }
+                std.sys.Clock.sleep(std.time.millis(10))
+            }
+            let failed = Faults.account()
+            Faults.break_calls([])
+            let seen = heard(link, 1)
+            assert failed.count("ended") == 1
+            assert failed.count("reap") > 0
+            assert seen[0].exit == code(17)
+            assert seen[0].lines == ["start end"]
+            assert seen[0].words == Words { tail: "last", lines: ["last"] }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert_clean_agents(1)
+    }
+}
+
+test "a stop during drain sweeps the group without waiting out the drain" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            started(link, ["(sleep 0.15; echo held; exec sleep 4) & exit 19"])
+            assert first(link) == .Lines { proc: 1, lines: ["held"] }
+            link.ask(.Stop { proc: 1 })
+            let seen = heard(link, 1)
+            assert seen[0].exit == code(19)
+            assert seen[0].ms < 650
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert_clean_agents(1)
+    }
+}
+
+test "group signal retry after a transient failure keeps the real exit status" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let link = Link.open()
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            Faults.break_calls(["kill"])
+            started(link, ["exit 23"])
+            for _ in 0..150 {
+                if Faults.account().count("kill") > 0 { break }
+                std.sys.Clock.sleep(std.time.millis(10))
+            }
+            let failed = Faults.account()
+            Faults.break_calls([])
+            let seen = heard(link, 1)
+            assert failed.count("kill") > 0
+            assert failed.reaped.is_empty()
+            assert seen[0].exit == code(23)
+            assert seen[0].stuck == ""
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert_clean_agents(1)
+    }
+}

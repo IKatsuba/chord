@@ -1,0 +1,121 @@
+/// The prompts that were sent, the drafts set aside, and the walk that Up and Down take through both.
+namespace chord.history
+
+/// Every prompt sent from the window, whichever agent it went to, oldest first, and every command of the person's with `!`
+/// before it. Nothing bounds it, as in the Dart app.
+pub struct History {
+    pub prompts: Vec<str> = []
+    /// The numbers of the images that a prompt sent, by its text: the last that was sent with it.
+    pub images: Map<str, Vec<u64>> = Map.new()
+}
+
+/// A draft that was set aside, whole, for Up to put back as it was. The caret is a byte of the text.
+@derive(Eq)
+pub struct Kept { pub text: str, pub caret: u64, pub is_bash: bool = false, pub images: Vec<u64> = [] }
+
+/// What the draft is to be now, and the images that come back with it; without a caret that is at its end.
+@derive(Eq)
+pub struct Shown { pub text: str, pub caret: Option<u64> = .None, pub is_bash: bool = false, pub images: Vec<u64> = [] }
+
+/// A draft as the prompts have it: a command with `!` before it.
+pub fn typed(text: str, is_bash: bool) -> str { if is_bash { "!$text" } else { text.clone() } }
+
+/// What it is as a draft: all that begins with `!` is a command, also a prompt that was sent to the agent, a fault of the
+/// Dart app copied.
+pub fn recalled(text: str, images: Vec<u64> = []) -> Shown { if text.starts_with("!") { Shown { text: text[1..].clone(), is_bash: true, images: images.clone() } } else { Shown { text: text.clone(), images: images.clone() } } }
+
+/// The images that a prompt sent.
+pub fn History.images_of(h: History, prompt: str) -> Vec<u64> { h.images.lookup(prompt) ?? [] }
+
+/// Where a walk stands. A prompt and a kept draft are told apart, so that a prompt sent to another agent meanwhile
+/// moves no walk onto something else.
+@derive(Copy, Eq)
+pub enum Place { Sent(u64), Kept(u64) }
+
+/// One agent's drafts set aside, oldest first, and its place among the prompts and then these. Past the last of them is
+/// the draft the walk began on.
+pub struct Walk {
+    pub kept: Vec<Kept> = []
+    pub at: Option<Place> = .None
+    /// As the prompts have it.
+    pub draft: str = ""
+}
+
+/// Ends the walk with a prompt that was sent; one that is the last again is not kept twice.
+pub fn History.record(mut h: History, mut w: Walk, text: str, images: Vec<u64> = []) {
+    if h.prompts.is_empty() || h.prompts[h.prompts.len() - 1] != text { h.prompts.push(text.clone()) }
+    if images.is_empty() { let _ = h.images.remove(text) } else { h.images.insert(text.clone(), images.clone()) }
+    w.end()
+}
+
+/// Ends the walk, and the draft it began on is gone.
+pub fn Walk.end(mut w: Walk) {
+    w.at = .None
+    w.draft = ""
+}
+
+/// Whether Up or Down still leads to a text of the person's that was never sent and is not what the draft shows.
+pub fn Walk.holds(w: Walk) -> bool {
+    if !w.draft.is_empty() { return true }
+    let shown = w.shown_kept()
+    for i in 0..w.kept.len() { if shown != .Some(i) && !w.kept[i].text.is_empty() { return true } }
+    false
+}
+
+/// How many steps it is from the oldest prompt. A place past the drafts there are is that of the draft.
+priv fn Walk.stands(w: Walk, h: History) -> u64 {
+    let end = h.prompts.len() + w.kept.len()
+    match w.at {
+        .None => end,
+        .Some(.Sent(i)) => std.num.min(i, end),
+        .Some(.Kept(i)) => std.num.min(h.prompts.len() + i, end),
+    }
+}
+
+/// The kept draft that is shown.
+priv fn Walk.shown_kept(w: Walk) -> Option<u64> { if w.at is .Some(.Kept(i)) { if i < w.kept.len() { .Some(i) } else { .None } } else { .None } }
+
+/// Goes to the step `to`, away from a draft that holds `text`: a kept one stays as it was left, edits and all.
+priv fn Walk.step(mut w: Walk, h: History, to: u64, text: str, caret: u64, is_bash: bool, images: Vec<u64>) -> Shown {
+    if w.shown_kept() is .Some(i) { w.kept[i] = Kept { text: text.clone(), caret, is_bash, images: images.clone() } }
+    let sent = h.prompts.len()
+    if to < sent {
+        w.at = .Some(.Sent(to))
+        return recalled(h.prompts[to], h.images_of(h.prompts[to]))
+    }
+    if to - sent < w.kept.len() {
+        w.at = .Some(.Kept(to - sent))
+        return Shown { text: w.kept[to - sent].text.clone(), caret: .Some(w.kept[to - sent].caret), is_bash: w.kept[to - sent].is_bash, images: w.kept[to - sent].images.clone() }
+    }
+    let shown = recalled(w.draft, h.images_of(w.draft))
+    w.end()
+    shown
+}
+
+/// Up, with `text` in the draft: the kept draft before, the newest first, then the prompt before; none at the oldest.
+pub fn Walk.older(mut w: Walk, h: History, text: str, caret: u64, is_bash: bool = false, images: Vec<u64> = []) -> Option<Shown> {
+    let from = w.stands(h)
+    if from == 0 { return .None }
+    if w.at.is_none() { w.draft = typed(text, is_bash) }
+    .Some(w.step(h, from - 1, text, caret, is_bash, images))
+}
+
+/// Down: the next one, and after the last the draft the walk began on. Off the walk it sets the draft aside; none where
+/// that is empty.
+pub fn Walk.newer(mut w: Walk, h: History, text: str, caret: u64, is_bash: bool = false, images: Vec<u64> = []) -> Option<Shown> {
+    if w.at.is_some() { return .Some(w.step(h, w.stands(h) + 1, text, caret, is_bash, images)) }
+    if text.is_empty() { return .None }
+    w.kept.push(Kept { text: text.clone(), caret, is_bash, images: images.clone() })
+    .Some(Shown { text: "" })
+}
+
+/// Whether Up and Down go on with the walk from any row: a prompt is shown, and nobody has edited it. A kept draft is
+/// edited like any other.
+pub fn Walk.is_free(w: Walk, h: History, text: str, is_bash: bool = false) -> bool { if w.at is .Some(.Sent(i)) { i < h.prompts.len() && h.prompts[i] == typed(text, is_bash) } else { false } }
+
+/// The draft goes, sent or cleared: the kept one it shows goes with it and the walk ends. On a prompt the walk stays.
+pub fn Walk.leave(mut w: Walk) {
+    let .Some(i) = w.shown_kept() else { return }
+    let _ = w.kept.try_remove(i)
+    w.end()
+}

@@ -1,0 +1,217 @@
+panel-again.100x30 4 27
+panel-again.10x3 4 2
+panel-again.120x40 4 37
+panel-again.20x5 4 2
+panel-again.24x8 4 5
+panel-again.40x12 4 9
+panel-again.60x16 4 13
+panel-again.80x24 4 21
+panel-closed.100x30 4 27
+panel-closed.10x3 4 2
+panel-closed.120x40 4 37
+panel-closed.20x5 4 2
+panel-closed.24x8 4 5
+panel-closed.40x12 4 9
+panel-closed.60x16 4 13
+panel-closed.80x24 4 21
+panel-esc.100x30 4 27
+panel-esc.10x3 4 2
+panel-esc.120x40 4 37
+panel-esc.20x5 4 2
+panel-esc.24x8 4 5
+panel-esc.40x12 4 9
+panel-esc.60x16 4 13
+panel-esc.80x24 4 21
+panel-open.100x30 4 27
+panel-open.10x3 4 2
+panel-open.120x40 4 37
+panel-open.20x5 4 2
+panel-open.24x8 4 5
+panel-open.40x12 4 9
+panel-open.60x16 4 13
+panel-open.80x24 4 21
+panelarrow-cmd-a.40x12 4 9
+panelarrow-cmd-a.80x24 4 21
+panelarrow-draft-held.40x12 none
+panelarrow-draft-held.80x24 none
+panelarrow-draft-n.40x12 5 9
+panelarrow-draft-n.80x24 5 21
+panelarrow-held.40x12 none
+panelarrow-held.80x24 none
+panelarrow-open.40x12 4 9
+panelarrow-open.80x24 4 21
+panelarrow-up.40x12 4 9
+panelarrow-up.80x24 4 21
+panelask-down.120x40 none
+panelask-down.40x12 none
+panelask-down.80x24 none
+panelask-esc.120x40 none
+panelask-esc.40x12 none
+panelask-esc.80x24 none
+panelask-esc2.120x40 4 37
+panelask-esc2.40x12 4 9
+panelask-esc2.80x24 4 21
+panelask-open.120x40 none
+panelask-open.40x12 none
+panelask-open.80x24 none
+panelaskbig-esc.40x12 none
+panelaskbig-esc.80x24 none
+panelaskbig-page.40x12 none
+panelaskbig-page.80x24 none
+panelaskdraft-0.40x12 none
+panelaskdraft-0.80x24 none
+panelaskone-one.40x12 none
+panelaskone-one.80x24 none
+panelboth-a.40x12 5 9
+panelboth-a.80x24 5 21
+panelboth-q.40x12 5 9
+panelboth-q.80x24 5 21
+panelboth-q2.40x12 6 9
+panelboth-q2.80x24 6 21
+paneldraft-esc.40x12 8 9
+paneldraft-esc.80x24 8 21
+paneldraft-mark.40x12 8 9
+paneldraft-mark.80x24 8 21
+paneldraft-open.40x12 7 9
+paneldraft-open.80x24 7 21
+paneldraft-typed.40x12 6 9
+paneldraft-typed.80x24 6 21
+panelends-done.40x12 4 9
+panelends-done.80x24 4 21
+panelends-open.40x12 4 9
+panelends-open.80x24 4 21
+panelfile-0.40x12 4 9
+panelfile-0.80x24 4 21
+panelgone-0.40x12 4 9
+panelgone-0.80x24 4 21
+panelgrows-0.40x12 9 9
+panelgrows-0.80x24 9 21
+panelgrows-line.40x12 4 9
+panelgrows-line.80x24 4 21
+panelhold-esc.40x12 4 9
+panelhold-esc.80x24 4 21
+panelhold-held.40x12 none
+panelhold-held.80x24 none
+panelhold-note.40x12 4 9
+panelhold-note.80x24 4 21
+panellate-esc.40x12 none
+panellate-esc.80x24 none
+panellate-given.40x12 none
+panellate-given.80x24 none
+panellate-open.40x12 none
+panellate-open.80x24 4 21
+panellong-closed.100x30 4 27
+panellong-closed.10x3 4 2
+panellong-closed.20x5 4 2
+panellong-closed.24x8 4 5
+panellong-closed.40x12 4 9
+panellong-closed.60x16 4 13
+panellong-closed.80x24 4 21
+panellong-end.100x30 4 27
+panellong-end.10x3 4 2
+panellong-end.20x5 4 2
+panellong-end.24x8 4 5
+panellong-end.40x12 4 9
+panellong-end.60x16 4 13
+panellong-end.80x24 4 21
+panellong-esc.100x30 4 27
+panellong-esc.10x3 4 2
+panellong-esc.20x5 4 2
+panellong-esc.24x8 4 5
+panellong-esc.40x12 4 9
+panellong-esc.60x16 4 13
+panellong-esc.80x24 4 21
+panellong-home.100x30 4 27
+panellong-home.10x3 4 2
+panellong-home.20x5 4 2
+panellong-home.24x8 4 5
+panellong-home.40x12 4 9
+panellong-home.60x16 4 13
+panellong-home.80x24 4 21
+panellong-line.100x30 4 27
+panellong-line.10x3 4 2
+panellong-line.20x5 4 2
+panellong-line.24x8 4 5
+panellong-line.40x12 4 9
+panellong-line.60x16 4 13
+panellong-line.80x24 4 21
+panellong-open.100x30 4 27
+panellong-open.10x3 4 2
+panellong-open.20x5 4 2
+panellong-open.24x8 4 5
+panellong-open.40x12 4 9
+panellong-open.60x16 4 13
+panellong-open.80x24 4 21
+panellong-pgdn.100x30 4 27
+panellong-pgdn.10x3 4 2
+panellong-pgdn.20x5 4 2
+panellong-pgdn.24x8 4 5
+panellong-pgdn.40x12 4 9
+panellong-pgdn.60x16 4 13
+panellong-pgdn.80x24 4 21
+panellong-pgup.100x30 4 27
+panellong-pgup.10x3 4 2
+panellong-pgup.20x5 4 2
+panellong-pgup.24x8 4 5
+panellong-pgup.40x12 4 9
+panellong-pgup.60x16 4 13
+panellong-pgup.80x24 4 21
+panelmoved-0.40x12 4 9
+panelmoved-0.80x24 4 21
+panelmoved-ctrl-n.40x12 4 9
+panelmoved-ctrl-n.80x24 4 21
+panelmoved-draft.40x12 5 9
+panelmoved-draft.80x24 5 21
+panelmoved-esc.40x12 4 9
+panelmoved-esc.80x24 4 21
+panelmoved-esc2.40x12 4 9
+panelmoved-esc2.80x24 4 21
+panelmoved-open.40x12 4 9
+panelmoved-open.80x24 4 21
+panelmoved-typed.40x12 5 9
+panelmoved-typed.80x24 5 21
+panelnone-closed.40x12 4 9
+panelnone-closed.80x24 4 21
+panelnone-esc.40x12 4 9
+panelnone-esc.80x24 4 21
+panelnoneask-esc.40x12 none
+panelnoneask-esc.80x24 none
+panelnoneask-esc2.40x12 4 9
+panelnoneask-esc2.80x24 4 21
+panelnoneask-open.40x12 none
+panelnoneask-open.80x24 none
+panelover-enter.40x12 7 9
+panelover-enter.80x24 7 21
+panelover-typed.40x12 8 9
+panelover-typed.80x24 8 21
+panelscrolled-open.120x40 4 37
+panelscrolled-open.80x24 4 21
+panelscrolled-page.120x40 4 37
+panelscrolled-page.80x24 4 21
+panelscrollkeys-ctrl-f.40x12 4 9
+panelscrollkeys-pgdn.40x12 4 9
+panelsends-sent.40x12 4 9
+panelsends-sent.80x24 4 21
+panelsends-up.40x12 7 9
+panelsends-up.80x24 7 21
+panelsize-back.40x12 4 9
+panelsize-back.80x24 4 21
+panelsize-small.60x16 4 13
+panelstarting-0.40x12 4 9
+panelstarting-0.80x24 4 21
+panelturn-esc.40x12 4 9
+panelturn-esc.80x24 4 21
+panelturn-esc2.40x12 4 9
+panelturn-esc2.80x24 4 21
+panelturn-open.40x12 4 9
+panelturn-open.80x24 4 21
+panelunder-0.40x12 none
+panelunder-0.80x24 none
+panelwheel-down.40x12 4 9
+panelwheel-down.80x24 4 21
+panelwheel-esc.40x12 4 9
+panelwheel-esc.80x24 4 21
+panelwheel-over.40x12 4 9
+panelwheel-over.80x24 4 21
+panelwheel-up.40x12 4 9
+panelwheel-up.80x24 4 21

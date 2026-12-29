@@ -1,0 +1,292 @@
+/// What only Linux has: who runs, as `/proc` says it, the exit of a child through a descriptor, and the calls for both.
+/// `docs/design/CHD-698.md`, section 2, has why. Only `Kernel.Live` and the keeper call it.
+namespace chord.host
+
+const PIDFD_OPEN: i64 = 434
+const SUBREAPER: i32 = 36
+const SET_NAME: i32 = 15
+const CLOCK_MONOTONIC: i32 = 1
+/// TFD_NONBLOCK and TFD_CLOEXEC, which are O_NONBLOCK and O_CLOEXEC.
+const TIMER_FLAGS: i32 = 0x80800
+/// How often a child is asked for whose exit no descriptor tells.
+const TICK: i64 = 20_000_000
+
+@derive(Copy)
+@repr(C)
+struct TimerSpec { every: i64 = 0, every_ns: i64 = 0, first: i64 = 0, first_ns: i64 = 0 }
+
+shareable extern service Linux {
+    @target(os = "linux")
+    fn pidfd(nr: i64, ...pid: i64, flags: i64) -> i64 fails { std.os.Errno } = "syscall";
+    @target(os = "linux")
+    fn timer(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create";
+    @target(os = "linux")
+    fn set_timer(fd: i32, flags: i32, spec: TimerSpec, was: Option<TimerSpec>) -> i32 fails { std.os.Errno } = "timerfd_settime";
+    @target(os = "linux")
+    fn execv(file: std.ffi.CStr, @ptr argv: [u64]) -> i32 fails { std.os.Errno } = "execv";
+    @target(os = "linux")
+    fn take(signals: std.sys.SigSet, info: Option<std.sys.WaitSigInfo>, limit: TimerSpec) -> i32 fails { std.os.Errno } = "sigtimedwait";
+}
+
+/// Has orphans come to this process, or no more.
+fn adopts_orphans(is_on: bool) -> bool needs { Keep } { (try Keep.control(SUBREAPER, if is_on { 1 } else { 0 }, 0, 0, 0)).is_ok() }
+
+// The gate.
+
+/// The word ahead of the descriptor where this process hears that it may become a program, the file of that, and its words.
+const GATE: str = "--gate"
+
+/// Waits, where chord was started as a gate, until its window has told of it, and becomes the program then. It comes back only where there is none to
+/// become, with a status for nobody: the window has the errno before it. None where these words are a person's; then nothing was read.
+pub fn stands_as_gate(args: [std.bytes.Bytes]) -> Option<u8> needs { Keep, Kernel, std.os.Libc } {
+    if !std.os.linux() || args.len() < 4 || args[0].view_of() != std.bytes.of_str(GATE).view_of() { return .None }
+    let given = std.num.parse_u64(std.text.from_utf8_lossy(args[1].view_of())) catch { std.Malformed { .. } => return .None, std.Overflow => return .None }
+    if given <= 2 || given > std.i32.MAX.to_u64() { return .None }
+    let fd = given.to_i32()
+    if !is_unix_stream(fd) { return .None }
+    // Where its window is dead already, what that said before still counts.
+    if maker_of(fd) is .Another { return .None }
+    let came = std.bytes.Bytes.new()
+    while came.is_empty() { if (try Kernel.read(fd, mut came)) is .Err(_) | .Ok(.Some(0)) { return .Some(1) } }
+    // The program must not have it, and that it is closed says that the program runs.
+    let kept = try Kernel.close_on_exec(fd)
+    let code = if kept is .Err(e) { e.code } else { Kernel.become(args[2], args[3..]) }
+    let why = std.bytes.Bytes.new()
+    why.push_u32_le(code.to_u32())
+    let said: u64 = 0
+    // It takes nothing where a signal comes between; an error says that the window is gone.
+    while said < why.len() { if (try Kernel.write(fd, why.view_of()[said..])) is .Ok(n) { said += n } else { break } }
+    .Some(127)
+}
+
+// Who runs.
+
+/// What `/proc/PID/stat` says of a process.
+@derive(Copy, Eq, Show)
+struct Row { state: u8, group: i32, session: i32, threads: u64, id: u64 }
+
+/// Whether nothing of it runs. A first thread that ended before the others is a zombie too, and the process lives.
+fn Row.has_ended(r: Row) -> bool { r.state == 'X' || r.state == 'Z' && r.threads < 2 }
+
+/// The fields are counted behind the last `)`, as a program's name may have any byte.
+fn row_of(pid: i32, bytes: [u8]) -> Option<Row> {
+    let from: u64 = 0
+    for i in 0..bytes.len() { if bytes[i] == ')' { from = i + 1 } }
+    if from == 0 { return .None }
+    let fields = std.text.from_utf8_lossy(bytes[from..]).trim().split(" ")
+    if fields.len() < 20 || fields[0].is_empty() { return .None }
+    try {
+        // At most 22 bits of it are the pid's; the start is in 10 ms since boot.
+        let id = std.num.parse_u64(fields[19])? << 22 | pid.to_u64()
+        .Some(Row { state: fields[0].byte(0), group: std.num.parse_i64(fields[2])?.to_i32(), session: std.num.parse_i64(fields[3])?.to_i32(), threads: std.num.parse_u64(fields[17])?, id })
+    } catch { std.Malformed { .. } => .None, std.Overflow => .None }
+}
+
+/// What a look at a file of `/proc` finds.
+enum Stat { Row(Row), Gone, Unknown }
+
+fn found(pid: i32) -> Stat needs { std.os.Libc, std.os.FdAtSys } {
+    let bytes: [u8; 2048] = [0; 2048]
+    let read = try {
+        let fd = std.os.FdAtSys.open("/proc/$pid/stat", std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        std.os.FdAtSys.read(fd, mut bytes)?
+    }
+    match read {
+        .Ok(n) => if row_of(pid, bytes[..n.to_u64()]) is .Some(row) { .Row(row) } else { .Unknown },
+        .Err(e) => if e.code == std.os.ENOENT || e.code == std.os.ESRCH { .Gone } else { .Unknown },
+    }
+}
+
+/// Whether this file is what `/proc` says of that process. Of `/proc/self/stat` it is not where that cannot be read or is of another number, as where a
+/// container lacks `/proc` or has that of the outside. It proves no more: the numbers inside and outside could be the same by chance.
+fn tells_of(file: str, pid: i32) -> bool needs { std.os.Libc, std.os.FdAtSys } {
+    let bytes: [u8; 2048] = [0; 2048]
+    let read = try {
+        let fd = std.os.FdAtSys.open(file, std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        std.os.FdAtSys.read(fd, mut bytes)?
+    }
+    let .Ok(n) = read else { return false }
+    std.text.from_utf8_lossy(bytes[..n.to_u64()]).starts_with("$pid (") && row_of(pid, bytes[..n.to_u64()]).is_some()
+}
+
+/// Every process that `/proc` names; none where it cannot be read.
+fn all_named() -> Option<Vec<i32>> needs { std.os.Libc, std.os.FdAtSys } {
+    let out: Vec<i32> = []
+    let read = try {
+        let fd = std.os.FdAtSys.open("/proc", std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        let buf: [u8; 32768] = [0; 32768]
+        loop {
+            let n = std.os.getdents64(fd, mut buf)?.to_u64()
+            if n == 0 { break }
+            let at: u64 = 0
+            while at < n {
+                if number_in(buf[at + 19..n]) is .Some(pid) { out.push(pid) }
+                at += buf[at + 16].to_u64() | buf[at + 17].to_u64() << 8
+            }
+        }
+    }
+    if read.is_ok() { .Some(out) } else { .None }
+}
+
+/// The number a name is, up to its NUL.
+priv fn number_in(name: [u8]) -> Option<i32> {
+    let n = 0i32
+    for i in 0..name.len() {
+        if name[i] == 0 { return if i == 0 { .None } else { .Some(n) } }
+        if name[i] < '0' || name[i] > '9' || i > 7 { return .None }
+        n = n * 10 + (name[i] - '0').to_i32()
+    }
+    .None
+}
+
+/// One way through all processes, for those of a group.
+@derive(Eq, Show)
+struct Round {
+    members: Vec<Member> = []
+    /// One of them lives, or may.
+    is_alive: bool = false
+    /// One that was named was gone before it could be asked, whosever it was.
+    has_vanished: bool = false
+}
+
+fn walked(group: i32) -> Round needs { std.os.Libc, std.os.FdAtSys, Looks } {
+    let out = Round {}
+    let .Some(pids) = all_named() else { return Round { is_alive: true } }
+    for pid in pids {
+        let its = Looks.group_of(pid)
+        if its < 0 { out.has_vanished = true }
+        if its != group { continue }
+        match found(pid) {
+            .Row(row) => {
+                if !row.has_ended() { out.is_alive = true }
+                out.members.push(Member { pid, id: row.id })
+            },
+            .Gone => out.has_vanished = true,
+            .Unknown => out.is_alive = true,
+        }
+    }
+    out
+}
+
+/// Whether nobody of the group is left but such as wait to be reaped. A member can fork behind the walk and be gone before it is asked, so
+/// it takes two in a row that agree and that nobody slipped through; but one alone once all have a KILL, which no fork gets past.
+fn is_left(is_killed: bool, walk: || -> Round) -> bool {
+    let last = walk()
+    if last.is_alive { return false }
+    if is_killed { return true }
+    for _ in 0..3 {
+        let next = walk()
+        if next.is_alive { return false }
+        if !last.has_vanished && !next.has_vanished && last.members == next.members { return true }
+        last = move next
+    }
+    false
+}
+
+// The exit of a child.
+
+/// The word of an entry: the descriptor, and what it stands for.
+priv fn add(queue: i32, fd: i32, word: i32) needs { std.os.EpollSys } fails { std.os.Errno } {
+    let _ = std.os.EpollSys.epoll_ctl(queue, std.os.EPOLL_CTL_ADD, fd, std.os.ep_entry_for(std.os.host_cpu(), std.os.EPOLLIN, fd.to_u64() << 32 | word.to_u64()))?
+}
+
+/// The next entry that is ready: its descriptor and its word.
+priv fn ready(queue: i32, ms: i32) -> Option<(i32, i32)> needs { std.os.EpollSys } fails { std.os.Errno } {
+    let events = std.os.EpollEvents { words: [0; 256] }
+    if std.os.EpollSys.epoll_wait(queue, mut events, 1, ms)? == 0 { return .None }
+    let at = std.os.epoll_layout(std.os.host_cpu()).data_at
+    .Some((events.words[at + 1].to_i32(), events.words[at].to_i32()))
+}
+
+/// A descriptor that turns readable when that process exits.
+fn pidfd(pid: i32) -> i32 needs { Linux } fails { std.os.Errno } { Linux.pidfd(PIDFD_OPEN, pid.to_i64(), 0)?.to_i32() }
+
+fn timer() -> i32 needs { Linux } fails { std.os.Errno } { Linux.timer(CLOCK_MONOTONIC, TIMER_FLAGS)? }
+
+/// Has the queue tell of the exit, through a pidfd. Where there is none, as under Rosetta, a timer has the child asked for now and then.
+fn watch_child(queue: i32, pid: i32, open: || -> Result<i32, std.os.Errno>, tick: || -> Result<i32, std.os.Errno>) needs { Linux, std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
+    let opened = open()
+    let fd = if opened is .Ok(fd) { fd } else { tick()? }
+    errdefer std.os.close_quiet(move std.os.from_raw(fd))
+    if opened.is_err() { let _ = Linux.set_timer(fd, 0, TimerSpec { every_ns: TICK, first_ns: TICK }, .None)? }
+    add(queue, fd, pid)?
+}
+
+/// Whether that child runs still, for a watch by the clock; one that is no child any more does not.
+fn runs(pid: i32) -> bool needs { std.sys.ProcSys } fails { std.os.Errno } {
+    let info = std.sys.WaitSigInfo.zero()
+    let asked = try std.sys.ProcSys.waitid(std.sys.P_PID, pid.to_u32(), mut info, std.sys.WEXITED | std.sys.WNOHANG | std.sys.WNOWAIT)
+    if asked is .Err(e) { return if e.code == std.os.ECHILD { false } else if e.code == std.os.EINTR { true } else { fail std.os.Errno { code: e.code } } }
+    info.signo == 0
+}
+
+/// One child that has exited, or that is no child any more; each is told of once, and its descriptor closed. Where `ask` cannot say whether one runs this
+/// fails, as nothing would ever tell of its exit: the thread then asks for all by itself.
+fn ended_child(queue: i32, ask: |i32| -> Result<bool, std.os.Errno>) -> Option<i32> needs { std.os.Libc, std.os.EpollSys, std.os.FdAtSys } fails { std.os.Errno } {
+    loop {
+        let .Some((fd, pid)) = ready(queue, 0)? else { return .None }
+        let tick: [u8; 8] = [0; 8]
+        // A pidfd cannot be read; a timer can, and is only a reason to ask.
+        let is_timer = match (try std.os.FdAtSys.read(fd, mut tick)) { .Ok(_) => true, .Err(e) => e.code == std.os.EAGAIN || e.code == std.os.EINTR }
+        let still: Result<bool, std.os.Errno> = if is_timer { ask(pid) } else { .Ok(false) }
+        if still == .Ok(true) { continue }
+        std.os.close_quiet(move std.os.from_raw(fd))
+        if still is .Err(e) { fail std.os.Errno { code: e.code } }
+        return .Some(pid)
+    }
+}
+
+// Signals, through a descriptor among others.
+
+/// The same descriptor past stderr: where chord was started without one of its three, the keeper puts a file in that place later.
+priv fn past_stderr(fd: i32) -> i32 needs { std.os.Libc } fails { std.os.Errno } {
+    let raised = try std.os.Libc.fcntl(fd, F_DUPFD_CLOEXEC, 3)
+    std.os.close_quiet(move std.os.from_raw(fd))
+    raised?
+}
+
+/// They are held back from here on, or they would do what they do and not be heard; one that is ignored is heard too then.
+fn listens(signals: [i32]) -> Ears needs { std.os.Libc, std.os.EpollSys, std.sys.ProcSys } fails { std.os.Errno } {
+    let set = std.sys.SigSet { words: [0; 16] }
+    for signal in signals { set.words[0] = set.words[0] | 1u64 << (signal - 1).to_u64() }
+    let queue = past_stderr(std.os.EpollSys.epoll_create1(std.os.EPOLL_CLOEXEC)?)?
+    errdefer std.os.close_quiet(move std.os.from_raw(queue))
+    let signals = past_stderr(std.os.EpollSys.signalfd(-1, set, std.os.SFD_NONBLOCK_CLOEXEC)?)?
+    errdefer std.os.close_quiet(move std.os.from_raw(signals))
+    add(queue, signals, 1)?
+    if masked(std.sys.SIG_BLOCK, set.words[0]).is_none() { fail std.os.Errno { code: std.os.EINVAL } }
+    Ears { queue, signals }
+}
+
+fn hears_on(queue: i32, fd: i32) needs { std.os.EpollSys } fails { std.os.Errno } { add(queue, fd, 0)? }
+
+fn next_of(queue: i32, ns: Option<u64>) -> Option<Came> needs { std.os.EpollSys } fails { std.os.Errno } {
+    let .Some((fd, word)) = ready(queue, std.os.timeout_ms(if ns is .Some(_) { std.sys.poll_timespec(ns) } else { .None }))? else { return .None }
+    if word == 0 { return .Some(.Readable { fd }) }
+    let number = signal_at(fd)?
+    if number == 0 { .None } else { .Some(.Signal { number }) }
+}
+
+/// The next signal that waits at a signalfd, std's own too; 0 for none.
+fn signal_at(signals: i32) -> i32 needs { std.os.EpollSys } fails { std.os.Errno } {
+    let info = std.os.SignalfdSiginfo { words: [0; 32] }
+    let n = std.os.EpollSys.signalfd_read(signals, mut info, 128) catch { std.os.Errno { code } => if code == std.os.EAGAIN { 0 } else { fail std.os.Errno { code } } }
+    if n == 128 { info.words[0].to_i32() } else { 0 }
+}
+
+// A write that nobody reads.
+
+/// Writes, and where nobody reads takes the SIGPIPE of it, which is this thread's own, before it is let through. Children inherit nothing of that.
+fn write_quietly(fd: i32, bytes: [u8]) -> i64 needs { Linux, std.os.FdAtSys, std.sys.ProcSys } fails { std.os.Errno } {
+    let (pipe, was) = (std.sys.SigSet { words: [0; 16] }, std.sys.SigSet { words: [0; 16] })
+    pipe.words[0] = 1u64 << (std.sys.SIGPIPE - 1).to_u64()
+    let _ = std.sys.ProcSys.sigmask(std.sys.SIG_BLOCK, mut pipe, mut was)
+    let wrote = try std.os.FdAtSys.write(fd, bytes)
+    if wrote is .Err(e) { if e.code == std.os.EPIPE { let _ = (try Linux.take(pipe, .None, TimerSpec {})).is_ok() } }
+    let now = std.sys.SigSet { words: [0; 16] }
+    let _ = std.sys.ProcSys.sigmask(SIG_SETMASK, mut was, mut now)
+    wrote?
+}

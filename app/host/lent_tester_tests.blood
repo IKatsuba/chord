@@ -1,0 +1,135 @@
+namespace chord.host
+
+priv layer InterruptedWait(calls: std.sync.Atomic<u64>): Kernel needs { Kernel } {
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        if calls.fetch_add(1, .Relaxed) < 3 { fail std.os.Errno { code: std.os.EINTR } }
+        Kernel.reap(pid, mut status)?
+    }
+    ..
+}
+
+priv fn interrupted_reap(mut io: Io, at: u64, calls: std.sync.Atomic<u64>) needs { Kernel } {
+    provide { InterruptedWait(calls) } { io.turn_lent(at) }
+}
+
+test "lent: a failed reap waits for its next turn and ECHILD marks the return exactly once" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let io = Io { signals: -1, limits: Limits { all: 1500 * MS } }
+        io.lend(17, sh_in(folder.path(), "exit 4"))
+        assert io.lent.len() == 1
+        // Another waiter took the status. The next real waitpid will see ECHILD.
+        assert reaped_soon(io.lent[0].pid) == .Reaped
+        Faults.break_calls(["reap"])
+        io.left_at = MS
+        for i in 1u64..=5 {
+            let at = i * 10_000 * MS
+            io.turn_lent(at)
+            io.turn_lent(at + TURN - 1)
+            assert Faults.account().count("reap") == i
+            assert io.news.is_empty() && io.lent.len() == 1 && io.lent_at == 0
+        }
+        Faults.break_calls([])
+        let back = 50_000 * MS + TURN
+        let calls: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+        interrupted_reap(mut io, back, calls)
+        assert calls.load(.Relaxed) == 4
+        io.turn_lent(back + TURN)
+        assert io.lent.is_empty() && io.news == [.Returned { proc: 17, code: .None, why: "No child processes" }]
+        assert io.lent_at == back
+        assert Faults.account().late_kills == 0
+    }
+}
+
+test "lent: an agent can ask, read the answer and stop before the program returns" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        let home = folder.path()
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let log: Vec<str> = []
+        scope {
+            let t = fork { serve(link, -1, Limits {}) }
+            assert first(link) == .Up
+            // The stand-in waits only for the test to see the agent's exit, at most three seconds.
+            let wait = "for i in 1 2 3 4 5 6; do test -f done && exit 42; sleep 0.5; done; exit 1"
+            link.ask(.Lend { proc: 2, program: sh_in(home, wait) })
+            link.ask(.Start { proc: 1, program: sh_in(home, "echo question; exec cat") })
+            let back = false
+            while !back {
+                for msg in link.next() {
+                    match msg {
+                        .Lines { proc: 1, lines } => for line in lines {
+                            log.push(line.clone())
+                            if line == "question" { link.ask(.Write { proc: 1, line: "answer 界\n" }) }
+                            if line == "answer 界" { link.ask(.Stop { proc: 1 }) }
+                        },
+                        .Gone { proc: 1, .. } => {
+                            log.push("gone")
+                            if (try std.sys.Fs.write("$home/done", b"")).is_err() { log.push("write failed") }
+                        },
+                        .Returned { proc: 2, code, .. } => {
+                            log.push("back ${code ?? -1}")
+                            back = true
+                        },
+                        _ => {},
+                    }
+                }
+                link.handled()
+            }
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        assert log == ["question", "answer 界", "gone", "back 42"]
+        assert_clean_agents(2)
+    }
+}
+
+/// The signal is raised after the first drain, well past the time sampled at turn start.
+priv layer SlowReturn(sent: std.sync.Atomic<u64>): Kernel needs { Kernel, Endings, std.sys.Clock } {
+    fn reap(pid: i32, mut status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        let done = Kernel.reap(pid, mut status)?
+        if done {
+            std.sys.Clock.sleep(std.time.millis(20))
+            sent.store(std.perf.now_ns() / MS, .Release)
+            Endings.raise(2)
+        }
+        done
+    }
+    ..
+}
+
+priv fn slow_return(link: Link, sent: std.sync.Atomic<u64>) needs { Kernel, Endings, Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll } {
+    provide { SlowReturn(sent) } { serve(link, -1, SHORT) }
+}
+
+test "lent: time spent reaping the editor before SIGINT takes nothing from the 700 ms guard (CHD-778)" {
+    let sent: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Kernel.Live, Faulty, Living, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("chord-lent-")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = Link.open()
+        let heard: Vec<u64> = []
+        let back = false
+        scope {
+            let t = fork { slow_return(link, sent) }
+            assert first(link) == .Up
+            link.ask(.Lend { proc: 1, program: sh_in(folder.path(), "exit 0") })
+            while !back {
+                for each in link.next() {
+                    if each is .Interrupted { at } { heard.push(at) }
+                    if each is .Returned { .. } { back = true }
+                }
+                link.handled()
+            }
+            link.retakes()
+            over(link)
+            std.tasks.Task.join_ok(move t)
+        }
+        Link.close(move link)
+        let raised = sent.load(.Acquire)
+        assert raised > 0 && heard.len() == 1 && heard[0] >= raised
+    }
+}

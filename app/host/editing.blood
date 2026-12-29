@@ -1,0 +1,105 @@
+/// The draft in a file for the person's editor, and back. The editor itself runs in `lent.blood`.
+namespace chord.host
+
+/// A draft that is out in a file, and what is to be run on it.
+pub struct Editing {
+    /// As the editor is called in what is said of it.
+    name: str
+    /// Of this draft alone.
+    folder: str
+    pub program: Program
+}
+
+/// The draft stays as it was, and this is said.
+pub struct NotEdited { pub why: str }
+
+/// Editors colour and wrap a `.md` file as prose.
+const FILE_NAME: str = "prompt.md"
+
+/// Puts the draft in a file of its own. `cwd` is chord's directory, and the editor's.
+pub fn Editing.open(env: Environment, cwd: str, draft: str) -> Editing needs { Disk, std.sys.Fs, std.sys.Random } fails { NotEdited } {
+    let command = chord.editor.command(env.value("VISUAL") ?? "", env.value("EDITOR") ?? "")
+    let name = chord.editor.name_of(command)
+    let set = chord.json.trimmed(env.value("SHELL") ?? "")
+    // Behind the shell a missing shell would read as a missing editor.
+    if set.contains("/") && !leads_to_file(std.path.join(cwd, set)) { fail NotEdited { why: "$name did not start: $set was not found" } }
+    let shell = if set.is_empty() { "/bin/sh" } else { move set }
+    let folder = own_folder(temporary(env)) catch { NotKept { why, .. } => fail not_started(why) }
+    let file = "$folder/$FILE_NAME"
+    let written = try write_new(file, chord.editor.file_of(draft))
+    if written is .Err(e) {
+        remove(folder)?
+        fail not_started(e.why)
+    }
+    let (own, raw) = env.with([])
+    Editing { name, folder, program: Program { argv: [move shell, "-c", "$command \"$$1\"", "editor", move file], env: move own, raw_env: move raw, cwd: cwd.clone() } }
+}
+
+/// What the editor made of the draft, once it is over: `code` and `why` as `Returned` has them. The folder goes, whatever came of it,
+/// and where it cannot that is what is said and the text is lost, as in the Dart app.
+pub fn Editing.back(move e: Editing, code: Option<i32>, why: str) -> str needs { Disk } fails { NotEdited } {
+    let text: Result<str, NotEdited> = match code {
+        .Some(0) => try text_in("${e.folder}/$FILE_NAME"),
+        .Some(other) => .Err(NotEdited { why: chord.editor.failure(e.name, other) }),
+        .None => .Err(NotEdited { why: "${e.name} did not start: $why" }),
+    }
+    remove(e.folder)?
+    text?
+}
+
+/// The Dart app says this of whatever goes wrong around the editor, also after it ran to its end.
+priv fn not_started(why: str) -> NotEdited { NotEdited { why: "The editor did not start: $why" } }
+
+priv fn leads_to_file(path: str) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    if found.ok() is .Some(st) { st.kind == .File } else { false }
+}
+
+/// The system's folder for what does not stay, as Dart finds it: a variable that is set counts, empty too.
+priv fn temporary(env: Environment) -> str {
+    let set = env.value("TMPDIR") ?? env.value("TMP") ?? "/tmp"
+    if set.len() > 1 && set.ends_with("/") { set[..set.len() - 1].clone() } else { set }
+}
+
+const LETTERS: str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+/// A new folder in `above` that nobody else can look into: what the person has not sent is theirs.
+priv fn own_folder(above: str) -> str needs { Disk, std.sys.Random } fails { NotKept } {
+    if above.is_empty() { fail NotKept { why: "Invalid argument(s): Directory.createTemp called with an empty path. To use the system temp directory, use Directory.systemTemp" } }
+    let code: i32 = std.os.EEXIST
+    // One that is there already is chance, or somebody's guess.
+    for _ in 0..100 {
+        let path = "$above/chord-prompt-"
+        let bytes = std.sys.Random.bytes(6) catch { std.os.Errno { code: c } => { code = c; break } }
+        for each in bytes {
+            let at = each.to_u64() % LETTERS.len()
+            path.push(LETTERS[at..at + 1])
+        }
+        let made = try Disk.make_own_folder(path)
+        let .Err(e) = made else { return path }
+        code = e.code
+        if code != std.os.EEXIST { break }
+    }
+    fail not_kept("Creation of temporary directory failed", above, code)
+}
+
+priv fn write_new(file: str, text: str) needs { Disk } fails { NotKept } {
+    let fd = Disk.open_new(file, 0o666) catch { std.os.Errno { code } => fail not_kept("Cannot open file", file, code) }
+    let added = try add_all(fd, file, text, WRITE_MAX)
+    if (try Disk.shut(fd)).is_err() { fail NotKept { why: "FileSystemException: Cannot close file, path = '$file'" } }
+    added?
+}
+
+priv fn text_in(file: str) -> str needs { Disk } fails { NotEdited } {
+    let found = whole(file) catch { NotKept { why, .. } => fail not_started(why) }
+    let .Some(bytes) = found else { fail not_started(not_kept("Cannot open file", file, std.os.ENOENT).why) }
+    let is_marked = std.bytes.starts_with(bytes, [0xEFu8, 0xBB, 0xBF])
+    let text = std.text.from_utf8_slice(bytes[(if is_marked { 3 } else { 0 })..]) catch {
+        std.Malformed { .. } => fail not_started("FileSystemException: Failed to decode data using encoding 'utf-8', path = '$file'"),
+    }
+    chord.editor.draft_of(text)
+}
+
+priv fn remove(folder: str) needs { Disk } fails { NotEdited } {
+    Disk.remove_folder(folder) catch { std.os.Errno { code } => fail not_started(not_kept("Deletion failed", folder, code).why) }
+}

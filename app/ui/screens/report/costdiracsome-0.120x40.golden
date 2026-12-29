@@ -1,0 +1,77 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▀▄     chord v0.78.0
+ ▀▀▀▄   dirac · Model claude-opus-5-6
+ ▄▀▀▀   ~/work
+ ▀▀     ? for shortcuts · /help
+
+ › say spent:12345/678/90123/456/78/103680
+
+ ⏺ Done.
+
+ › /model
+   ⎿  Switched to Mystery
+
+ › say spent:22345/1678/190123/456/78/214680
+
+ ⏺ Done.
+
+ › /cost
+   ⎿  Total cost:    $0.0848 (chord's estimate)
+      Not counted:   1 turn
+      Tokens in:     22,345
+      Tokens out:    1,678
+      Cache read:    190,123
+      Cache written: 456
+      Thinking:      78
+      Session time:  0s
+      dirac reports these as the session's running total; chord shows the last it sent.
+      dirac's provider reports no cost, so chord priced each answer's tokens at the price of the model that gave it; it
+      has no price for Mystery.
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                                      Mystery · high effort · ~11% context used
+--- styles
+0:1-2 #befada #a4f4ce
+0:2-3 #96f1c7
+0:8-13 - - bold
+0:14-21 - - dim
+1:1-2 #8beec1
+1:2-3 #7cebba #63e5ad
+1:3-4 #6ee7b3 #55e1a7
+1:4-5 #47dea0
+1:8-37 - - dim
+2:1-2 #3eda9b
+2:2-3 #49dea1 #38ce96
+2:3-4 #3dd89b #32c291
+2:4-5 #37cc95
+2:8-14 - - dim
+3:1-2 #33c492 #27ae88
+3:2-3 #2db88d
+3:8-31 - - dim
+5:1-2 - - dim
+9:1-2 - - dim
+10:3-25 - - dim
+12:1-2 - - dim
+16:1-2 - - dim
+17:3-17 - - dim
+18:6-18 - - dim
+19:6-16 - - dim
+20:6-17 - - dim
+21:6-17 - - dim
+22:6-20 - - dim
+23:6-15 - - dim
+24:6-19 - - dim
+36:0-120 p244
+37:0-1 p244
+37:119-120 p244
+38:0-120 p244
+39:2-118 - - dim

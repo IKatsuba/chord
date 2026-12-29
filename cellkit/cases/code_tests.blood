@@ -1,0 +1,40 @@
+namespace cellkit.cases
+
+@derive(std.Json)
+priv struct Code { text: str, label: Option<str>, path: Option<str> }
+
+/// A colour of its own for each tone, from the one after `before` on.
+priv fn inked(before: u8) -> cellkit.Tones {
+    let style = [tui.Style { foreground: ink(before + 1 + i) } for i in 0u8..8]
+    cellkit.Tones { keyword: style[0], string: style[1], number: style[2], comment: style[3], title: style[4], type_name: style[5], name: style[6], meta: style[7] }
+}
+
+/// The colours of code: for each line its characters' tones, a letter each.
+fn code(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let given: Code = std.json.decode(line)?
+        let lang = match given.path { .Some(path) => cellkit.path_language(path), .None => cellkit.label_language(given.label ?? "") }
+        let name = match lang { .Rust => "rust", .WebScript => "script", .Python => "python", .Shell => "shell", .Json => "json", .C => "c", .Sql => "sql", .Diff => "diff", .Plain | .Blood | .Generic | .Swift | .Kotlin | .Config => "plain" }
+        out.push("  $name\n")
+        let s = cellkit.highlighted(given.text, lang, tui.Style {}, inked(0))
+        let letters = "  |"
+        let at: u64 = 0
+        for span in s.spans {
+            let letter = "."
+            for i in 1u64..=8 { if span.style.foreground == ink(i.to_u8()) { letter = "ksnctyam"[i - 1..i].clone() } }
+            for c in s.text[at..span.end].chars() { letters.push(if c == '\n' { "\n  |" } else { letter }) }
+            at = span.end
+        }
+        out.push(letters)
+        out.push("\n")
+    }
+    out
+}
+
+test "coloured code" {
+    provide { std.sys.SystemFs } { check_answers("code", code(cases_of("code")?)?)? }
+}

@@ -1,0 +1,152 @@
+/// A session that was there before, step by step. More are in `core/cases/reopened.cases`.
+namespace chord.session
+
+const AGENT_OFFERS: str = "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"sessionCapabilities\":{\"resume\":{},\"title\":{}}}}"
+const ONLY_LOADS: str = "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}"
+const PAST_HEAD: str = "{\"type\":\"session\",\"version\":1,\"sessionId\":\"old\",\"agent\":\"fake\",\"cwd\":\"/w\",\"at\":1}"
+const PAST_PROMPT: str = "{\"type\":\"prompt\",\"turnId\":\"turn-1\",\"at\":5,\"prompt\":\"before\",\"images\":0}"
+
+/// Of the session `old`, which has a record at `/r` or none.
+fn earlier(record: Option<str>) -> Stage {
+    let t = staged()
+    t.s = Session.new(1, Spec { agent: "fake", command: .Argv { argv: ["fake"] }, cwd: "/w", resume: .Some(Resume { id: "old", record: record.clone() }) })
+    t
+}
+
+fn past_of(lines: [str]) -> chord.record.Past {
+    let r = chord.record.Reading.new()
+    for each in lines { r.line(each) catch { chord.record.OtherVersion { .. } => break } }
+    r.done()
+}
+
+fn Stage.loads(mut t: Stage, session: str, text: str) -> str { t.update_in(session, "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"$text\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}") }
+
+/// What the prompts and replies of the transcript say.
+fn Stage.talk(t: Stage) -> str {
+    let out: Vec<str> = []
+    for each in t.s.transcript.entries {
+        match each.body {
+            .User { prompt } => out.push("> ${prompt.text}"),
+            .Assistant { said } => out.push(said.text.clone()),
+            .Omitted => out.push("(omitted)"),
+            _ => {},
+        }
+    }
+    std.text.join(out, "|")
+}
+
+test "reopening: the record is read before the agent runs, and one that knows its past asks for no other" {
+    let t = earlier(.Some("/r"))
+    assert t.want(.Open) == "recall /r"
+    assert t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT]) }) == "start fake; initialize 0"
+    // What comes twice starts nothing twice.
+    assert t.give(.Recalled { past: past_of([]) }) == ""
+    assert t.gives(0, AGENT_OFFERS) == "session/resume 1"
+    assert t.talk() == ""
+    assert t.gives(1, "{}") == "READY"
+    assert t.talk() == "> before" && t.s.id == "old"
+    assert t.send("now") == "session/prompt 2; taken turn-1"
+}
+
+test "reopening: an agent that only loads tells a past which is dropped where chord has its own, and shown where it has none" {
+    let known: Vec<(Vec<str>, str)> = [([PAST_HEAD, PAST_PROMPT], "> before|after"), ([PAST_HEAD], "after"), ([], "told|after")]
+    for (lines, talk) in known {
+        let t = earlier(.Some("/r"))
+        let _ = t.want(.Open)
+        let _ = t.give(.Recalled { past: past_of(lines) })
+        assert t.gives(0, ONLY_LOADS) == "session/load 1"
+        let _ = t.loads("old", "told")
+        let _ = t.loads("other", "strange")
+        assert t.talk() == ""
+        assert t.gives(1, "{}") == "READY"
+        let _ = t.loads("old", "after")
+        assert t.talk() == talk
+    }
+}
+
+test "reopening: with both to choose from an agent loads only where chord knows no past" {
+    let known: Vec<(Vec<str>, str)> = [([PAST_HEAD, PAST_PROMPT], "session/resume 1"), ([], "session/load 1")]
+    for (lines, method) in known {
+        let t = earlier(.Some("/r"))
+        let _ = t.want(.Open)
+        let _ = t.give(.Recalled { past: past_of(lines) })
+        assert t.gives(0, AGENT_OFFERS) == method
+    }
+}
+
+test "reopening: without a record there is nothing to read" {
+    let t = earlier(.None)
+    assert t.want(.Open) == "start fake; initialize 0"
+    assert t.gives(0, AGENT_OFFERS) == "session/load 1"
+}
+
+test "reopening: an agent that can do neither, and one that refuses, say so of this session" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT]) })
+    let _ = t.gives(0, "{\"protocolVersion\":1}")
+    let _ = t.shut()
+    let neither = t.exits(0, "")
+    assert neither.contains("it cannot resume session old: The agent does not offer session/load.")
+    let other = earlier(.None)
+    let _ = other.want(.Open)
+    let _ = other.gives(0, AGENT_OFFERS)
+    let _ = other.refuses(1, "-32000", "Sign in")
+    let _ = other.shut()
+    let refused = other.exits(0, "")
+    assert refused.contains("it cannot resume session old: Sign in")
+}
+
+test "reopening: a record that cannot be read fails the start without an agent, and the next try reads it again" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    assert t.give(.NotRecalled { why: "Unsupported session record version: 2." }) == "FAILED Unsupported session record version: 2."
+    assert t.want(.Open) == "recall /r"
+}
+
+test "reopening: closed while its record is read, it starts nothing any more" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    assert t.want(.Close) == "stop recall; CLOSED"
+    assert t.give(.Recalled { past: past_of([]) }) == "" && t.give(.NotRecalled { why: "x" }) == ""
+}
+
+test "reopening: a title it was given meanwhile is told to an agent that takes one, once" {
+    let renamed = "{\"type\":\"renamed\",\"title\":\"Mine\",\"at\":9,\"pending\":true}"
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, renamed.clone()]) })
+    let _ = t.gives(0, AGENT_OFFERS)
+    let opened = t.gives(1, "{}")
+    assert opened.contains("session/set_title 2")
+    assert !t.gives(2, "{\"title\":\"Mine\"}").contains("session/set_title")
+    let old = earlier(.Some("/r"))
+    let _ = old.want(.Open)
+    let _ = old.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, renamed.clone()]) })
+    let _ = old.gives(0, ONLY_LOADS)
+    assert old.gives(1, "{}") == "READY"
+}
+
+test "reopening: a past with something left out says so at its end, and what the person ran meanwhile is not in it" {
+    let t = earlier(.Some("/r"))
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD, PAST_PROMPT, "{\"type\":\"unheard\",\"turnId\":\"turn-1\"}"]) })
+    let _ = t.gives(0, AGENT_OFFERS)
+    let _ = t.gives(1, "{}")
+    assert t.talk() == "> before|(omitted)"
+}
+
+test "reopening: a change that waited for the start goes by the agent's answer, not by what it told before that" {
+    let t = earlier(.Some("/r"))
+    t.s.spec.mode = .Some(Starting { id: "plan", from: "" })
+    let _ = t.want(.Open)
+    let _ = t.give(.Recalled { past: past_of([PAST_HEAD]) })
+    let _ = t.gives(0, AGENT_OFFERS)
+    let _ = t.update_in("old", "{\"sessionUpdate\":\"config_option_update\",\"configOptions\":[{\"type\":\"select\",\"id\":\"mode\",\"name\":\"Mode\",\"category\":\"mode\",\"currentValue\":\"plan\",\"options\":[{\"value\":\"default\",\"name\":\"D\"},{\"value\":\"plan\",\"name\":\"P\"}]}]}")
+    assert t.gives(1, "{\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"D\"},{\"id\":\"plan\",\"name\":\"P\"}]}}") == "session/set_mode 2"
+    let _ = t.want(.SetMode { id: "default" })
+    assert t.gives(2, "{}") == "session/set_mode 3; READY"
+    let _ = t.gives(3, "{}")
+    // What it told counts from then on.
+    assert t.want(.SetMode { id: "plan" }) == "session/set_config_option 4"
+}

@@ -1,0 +1,54 @@
+// A command of the person's. It is under a turn of its own and leaves the agent's as it is.
+namespace chord.transcript
+
+/// How much of each of its streams is kept, in UTF-16 units: the first of it.
+pub const SHELL_LIMIT: u64 = 30000
+
+pub fn Transcript.shell_started(mut t: Transcript, turn: str, command: str) { t.append(turn, .Shell { run: ShellRun { command: command.clone() } }) }
+
+/// A piece of its output, or of its stderr.
+pub fn Transcript.shell_said(mut t: Transcript, turn: str, is_error: bool, text: str) {
+    let .Some(at) = t.running_shell(turn) else { return }
+    if move t.take(at) is .Shell { run } {
+        let units = if is_error { run.err_units } else { run.out_units }
+        let room = SHELL_LIMIT - units
+        if room == 0 && run.is_cut { return t.restore(at, .Shell { run: move run }) }
+        let size = chord.json.units(text)
+        let taken = std.num.min(size, room)
+        let kept = if size <= room { text.clone() } else { chord.json.first_units(text, room) }
+        if is_error {
+            run.err.push(kept)
+            run.err_units += taken
+        } else {
+            run.out.push(kept)
+            run.out_units += taken
+        }
+        if size > room || room == 0 { run.is_cut = true }
+        t.put(at, .Shell { run: move run })
+    }
+}
+
+/// `code` is 128 and the signal's number where a signal ended it; `error` is why it never ran.
+pub fn Transcript.shell_ended(mut t: Transcript, turn: str, code: Option<i32>, is_stopped: bool, error: Option<str>) {
+    let .Some(at) = t.running_shell(turn) else { return }
+    if move t.take(at) is .Shell { run } {
+        run.is_running = false
+        run.code = code
+        run.is_stopped = is_stopped
+        run.error = error.clone()
+        t.put(at, .Shell { run: move run })
+    }
+}
+
+/// Whether the command of this turn is there and runs.
+pub fn Transcript.runs_shell(t: Transcript, turn: str) -> bool { t.running_shell(turn).is_some() }
+
+/// Where the command of this turn stands while it runs. It is looked for from the end, where it is.
+priv fn Transcript.running_shell(t: Transcript, turn: str) -> Option<u64> {
+    let at = t.entries.len()
+    while at > 0 {
+        at -= 1
+        if t.entries[at].turn == turn { if t.entries[at].body is .Shell { run } { return if run.is_running { .Some(at) } else { .None } } }
+    }
+    .None
+}

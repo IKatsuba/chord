@@ -1,0 +1,23 @@
+namespace chord
+
+/// The window with a team at work, and chord told to leave: what the agents' thread has by then in one batch or in several.
+priv fn leaves_by(word: chord.host.FromIo, first: u64, is_whole: bool) -> str {
+    let at = chord.session.Now { ms: 1, wall: 1 }
+    let w = chord.app.at_work()
+    let s = Stage { window: chord.ui.Window.new(std.mem.replace(mut w.a, chord.app.App.new(chord.host.Environment {})), .None, false, "", at) }
+    let batch: Vec<chord.host.FromIo> = [word.clone()]
+    batch.append_move(chord.app.unwatched(w.watched))
+    for (proc, id) in chord.app.orders(w.agents)[first] { batch.append_move(chord.app.ending(proc, id)) }
+    if is_whole { assert s.take(batch, at) } else { for each in batch { assert s.take([each.clone()], at) == (each == word) } }
+    // Only now does the loop say that it is over.
+    s.window.close(at)
+    w.a = std.mem.replace(mut s.window.app, chord.app.App.new(chord.host.Environment {}))
+    w.kept()
+}
+
+test "live: agents that end with the word that chord leaves, behind it or before the loop is over, add nothing to the records" {
+    let failed: chord.host.FromIo = .Failed
+    for word in [chord.host.FromIo.Leaving, failed] {
+        for first in 0..8u64 { for is_whole in [true, false] { assert leaves_by(word, first, is_whole) == chord.app.LEFT } }
+    }
+}

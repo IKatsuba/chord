@@ -1,0 +1,64 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ › end wait:300 ask:colours
+
+ ⏺ Tool(Red title)
+   ⎿  Waiting…
+
+ ››› Waiting for permission… (0s)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ main asks · between turns                                                    │
+│ Red title                                                                    │
+│   text: green and plain                                                      │
+│                                                                              │
+│ Do you want to proceed?                                                      │
+│   1. Bold yes                                                                │
+│   2. No                                                                      │
+│                                                                              │
+│ ctrl+x a to answer                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ● permission asked between turns · ctrl+x a to answer · ? for shortcuts
+--- styles
+1:1-2 - - dim
+3:1-2 - - dim
+3:3-7 - - bold
+3:8-11 a1
+4:3-14 - - dim
+6:1-2 #d2ffe4
+6:2-4 #0a7470
+6:5-28 #47e7a5
+6:29-33 - - dim
+8:0-80 #b1b9f9
+9:0-1 #b1b9f9
+9:2-6 - - bold
+9:12-27 - - dim
+9:79-80 #b1b9f9
+10:0-1 #b1b9f9
+10:2-11 #b1b9f9 - bold
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:7-15 - - bold
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-80 #b1b9f9
+17:0-1 #b1b9f9
+17:2-20 - - dim
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-55 #ffc107
+23:56-73 - - dim

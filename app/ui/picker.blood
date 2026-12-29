@@ -1,0 +1,341 @@
+/// The pickers of `/model`, `/effort` and `/config`: a list in a frame over what stands above the prompt, as
+/// lib/ui/pickers of the Dart app. Nothing is asked of the agent before something is taken.
+namespace chord.ui
+
+@derive(Copy, Eq, Show)
+enum Pickable { Model, Effort, Config }
+
+struct Picker {
+    kind: Pickable
+    /// The option of `/config` whose values are listed; and the one just left, which is lit again.
+    option: Option<str> = .None
+    from: Option<str> = .None
+    /// The effort moved to and not yet asked for, beside the models.
+    moved: Option<chord.session.Effort> = .None
+    /// The model lit last. It outlives the list, so after something else was in its place the line names this one while
+    /// the current one is lit: a fault of the Dart app copied.
+    seen: Option<str> = .None
+    /// What is listed, while it is in sight and has a row.
+    list: Option<Listed> = .None
+}
+
+/// The list as it was last laid out: of which option, "" for the others, what each choice stands for, and where it is.
+/// So the values of an option with the id "" and the list of all options are one, and what is lit in one stays lit in the other: a fault of
+/// the Dart app copied.
+struct Listed { option: str, ids: Vec<str>, choices: cellkit.Choices = cellkit.Choices {} }
+
+/// What a picker says and lists, by what the agent offers now.
+struct Page {
+    title: str
+    words: str = ""
+    /// What Enter does, after `Enter to `.
+    verb: str
+    /// The option whose values these are. An agent may give one no id: "" is one too.
+    option: Option<str> = .None
+    choices: Vec<(str, str)> = []
+    current: Option<str> = .None
+    line: Option<ModelLine> = .None
+    has_effort: bool = false
+}
+
+/// What stands under the models: how the lit one would be set.
+struct ModelLine { text: str, is_dim: bool = false, is_narrow: bool = false }
+
+priv fn marked_name(name: str, is_current: bool) -> str { "$name${if is_current { " ✔" } else { "" }}" }
+
+/// What the picker shows in `width` cells.
+fn Picker.page(p: Picker, agent: str, offer: chord.session.Offer, keys: Keys, width: u64) -> Page {
+    match p.kind {
+        .Model => p.model_page(agent, offer, keys, width),
+        .Effort => {
+            let page = Page { title: "Effort", verb: "set" }
+            let model = offer.model_in_use()
+            let .Some(efforts) = offer.efforts() else {
+                page.words = chord.session.no_effort(agent, model)
+                return page
+            }
+            page.words = "$agent's effort for $model, in the order it gives them."
+            // Dart counts the text and not its cells.
+            if chord.json.units(page.words) > width { page.words = "$agent's effort for $model." }
+            for each in efforts.available { page.choices.push((each.value.clone(), marked_name(each.name, each.value == efforts.current))) }
+            page.current = .Some(efforts.current.clone())
+            page
+        },
+        .Config => p.config_page(agent, offer),
+    }
+}
+
+priv fn Picker.config_page(p: Picker, agent: str, offer: chord.session.Offer) -> Page {
+    let options = [each.clone() for each in offer.settings() if !each.is_main()]
+    if p.option is .Some(id) {
+        for each in options {
+            if each.id != id { continue }
+            let page = Page { title: "Set ${each.name}", words: "Choose $agent's ${each.name} for this session.", verb: "set", option: .Some(id.clone()), current: .Some(each.value.clone()) }
+            for one in each.choices { page.choices.push((one.value.clone(), marked_name(one.name, one.value == each.value))) }
+            return page
+        }
+    }
+    let page = Page { title: "Settings", words: "$agent has no settings other than its model and mode.", verb: "choose", current: p.from.clone() }
+    if options.is_empty() { return page }
+    page.words = "Change $agent's settings for this session."
+    // By their length and not their cells: with wide letters the values stand crooked, a fault of the Dart app copied.
+    let most: u64 = 0
+    for each in options { most = std.num.max(most, chord.json.units(each.name)) }
+    for each in options { page.choices.push((each.id.clone(), "${each.name}${" ".repeat(most - chord.json.units(each.name))}  ${each.name_of(each.value)}")) }
+    page
+}
+
+priv fn Picker.model_page(p: Picker, agent: str, offer: chord.session.Offer, keys: Keys, width: u64) -> Page {
+    let page = Page { title: "Select model", verb: "switch", words: "$agent offers no models to choose from." }
+    let efforts = offer.efforts()
+    page.has_effort = efforts.is_some()
+    let lit: Option<str> = .None
+    if offer.models() is .Some(models) {
+        page.current = models.current.clone()
+        for each in models.available {
+            let is_current = models.current == .Some(each.id.clone())
+            page.choices.push((each.id.clone(), marked_name(each.name, is_current)))
+            if lit.is_none() && !is_current && p.seen == .Some(each.id.clone()) { lit = .Some(each.name.clone()) }
+        }
+    }
+    if !page.choices.is_empty() { page.words = "Switch $agent's model for this session." }
+    let pending: Option<str> = .None
+    if p.moved is .Some(moved) { if efforts is .Some(some) { if moved.option == some.option { pending = .Some(moved.value.clone()) } } }
+    page.line = model_line(offer, efforts, lit, pending, keys.adjust, width)
+    if p.moved is .Some(moved) {
+        let at: Option<str> = if efforts is .Some(some) { .Some(some.current.clone()) } else { .None }
+        if at != .Some(moved.value.clone()) && (p.seen.is_none() || p.seen == page.current) { page.verb = "set" }
+    }
+    page
+}
+
+/// How the model stands, wide or narrow as a whole. `lit` is another model that is lit, `pending` the effort moved to and
+/// `keys` those that move it. None for an agent of the older way.
+priv fn model_line(offer: chord.session.Offer, efforts: Option<chord.session.Efforts>, lit: Option<str>, pending: Option<str>, keys: str, width: u64) -> Option<ModelLine> {
+    let settings = offer.settings()
+    let own = offer.ids_beside_model()
+    let effort_id = if efforts is .Some(some) { some.option.clone() } else { "" }
+    let options = [each.clone() for each in settings if !each.is_main()]
+    let configs = [each.clone() for each in options if own.contains(each.id)]
+    let has_more = options.any({ each => !(efforts.is_some() && each.id == effort_id) && !own.contains(each.id) })
+    let wide: Vec<str> = []
+    let narrow: Vec<str> = []
+    let has_effort = efforts.is_some()
+    let asked: Option<str> = .None
+    if efforts is .Some(some) {
+        let name = some.current.clone()
+        for each in some.available { if each.value == some.current { name = each.name.clone() } }
+        for each in some.available { if pending == .Some(each.value.clone()) && each.value != some.current { asked = .Some(each.name.clone()) } }
+        let head = "${asked ?? name} effort${if asked.is_some() { " •" } else { "" }}"
+        wide.push(if keys.is_empty() { head.clone() } else { "$head  $keys to adjust" })
+        narrow.push(if keys.is_empty() { head } else { "$head $keys" })
+    } else if configs.is_empty() && !has_more {
+        if !offer.has_model_option() { return .None }
+        return .Some(ModelLine { text: cut_line("${offer.model_in_use()} has no effort or settings to change", width), is_dim: true })
+    }
+    if (has_effort || !configs.is_empty()) && lit is .Some(model) {
+        if asked is .Some(name) {
+            wide.push("asked for once $model is in use, if it offers $name")
+            narrow.push("asked for on $model, if offered")
+        }
+    } else {
+        for each in configs {
+            wide.push("${each.name}  ${each.name_of(each.value)}")
+            narrow.push("${each.name} ${each.name_of(each.value)}")
+        }
+        if has_more {
+            wide.push("/config for all settings")
+            narrow.push("/config…")
+        }
+    }
+    let whole = std.text.join(wide, " · ")
+    let is_narrow = cellkit.width.cells(chord.json.plain(whole)) > width
+    .Some(ModelLine { text: if is_narrow { cut_line(std.text.join(narrow, " · "), width) } else { whole }, is_narrow })
+}
+
+/// The text in `width` cells, with … for what does not fit. One that is cut loses its colours, and keeps a space before the …, as in the Dart app.
+fn cut_line(text: str, width: u64) -> str {
+    let plain = coloured(text).text
+    if cells.across(plain) <= width { return text.clone() }
+    let (at, taken) = (0u64, 0u64)
+    while at < plain.len() {
+        let end = cells.grapheme_end(plain, at)
+        taken += cells.of(plain[at..end])
+        if taken > width.saturating_sub(1) { break }
+        at = end
+    }
+    "${plain[..at]}…"
+}
+
+/// Moves the effort in the agent's order, to its ends. At the current one nothing is moved any more, and from one that is
+/// not listed nothing moves.
+fn Picker.adjust(mut p: Picker, efforts: chord.session.Efforts, is_up: bool) {
+    let at = efforts.current.clone()
+    if p.moved is .Some(moved) { if moved.option == efforts.option && efforts.available.any({ e => e.value == moved.value }) { at = moved.value.clone() } }
+    for i in 0..efforts.available.len() {
+        if efforts.available[i].value != at { continue }
+        let to = efforts.available[if is_up { std.num.min(i + 1, efforts.available.len() - 1) } else { i.saturating_sub(1) }].clone()
+        p.moved = if to.value == efforts.current { .None } else { .Some(chord.session.Effort { option: efforts.option.clone(), value: to.value.clone(), name: to.name.clone() }) }
+        return
+    }
+}
+
+/// Lays the list out for what is listed now, `rows` of it at the most. What is lit stays by what it stands for, not by its
+/// number; one that is gone leaves the first. A list that comes into sight has the current one lit.
+fn Picker.fit(mut p: Picker, page: Page, rows: u64) {
+    if rows == 0 { p.list = .None; return }
+    let ids: Vec<str> = [each.0.clone() for each in page.choices]
+    let was = std.mem.replace(mut p.list, .None)
+    let option = page.option ?? ""
+    let choices = cellkit.Choices {}
+    if was is .Some(list) {
+        if list.option == option {
+            choices = list.choices
+            let lit = list.ids[choices.lit].clone()
+            // An agent may list one twice.
+            if ids.get_cloned(choices.lit) != .Some(lit.clone()) {
+                choices.lit = place_of(ids, lit) ?? 0
+                if p.kind == .Model && ids[choices.lit] != lit { p.seen = .Some(ids[choices.lit].clone()) }
+            }
+            // What is new scrolls in the rows of before first, as in the Dart app.
+            choices.fit(ids.len(), choices.room)
+            choices.fit(ids.len(), rows)
+            p.list = .Some(Listed { option: option.clone(), ids: move ids, choices })
+            return
+        }
+    }
+    if page.current is .Some(current) { choices.lit = place_of(ids, current) ?? 0 }
+    choices.fit(ids.len(), rows)
+    p.list = .Some(Listed { option: option.clone(), ids: move ids, choices })
+}
+
+priv fn place_of(ids: [str], id: str) -> Option<u64> {
+    for i in 0..ids.len() { if ids[i] == id { return .Some(i) } }
+    .None
+}
+
+/// Lights the first place of what is lit, for a value that an agent lists twice: the Dart app looks it up again whenever something changes.
+fn Picker.rank(mut p: Picker) {
+    if p.list is .Some(list) { p.list = .Some(Listed { choices: cellkit.Choices { lit: place_of(list.ids, list.ids[list.choices.lit]) ?? 0, ..list.choices }, ..list.clone() }) }
+}
+
+/// Scrolls to the lit one, for a window with no row for the list: from there it scrolls back when there are rows again, as in the Dart app.
+fn Picker.fold(mut p: Picker) {
+    if p.list is .Some(list) {
+        let choices = list.choices
+        choices.fit(list.ids.len(), 1)
+        p.list = .Some(Listed { choices, ..list.clone() })
+    }
+}
+
+/// Moves the lit one, or says what the key takes.
+fn Picker.choose(mut p: Picker, what: cellkit.Choosing) -> Option<str> {
+    let .Some(list) = p.list.clone() else { return .None }
+    let was = list.choices.lit
+    let taken = list.choices.act(what)
+    if p.kind == .Model && list.ids[list.choices.lit] != list.ids[was] {
+        let seen = list.ids[list.choices.lit].clone()
+        // One that is listed twice is lit in its first place, as in the Dart app.
+        list.choices.lit = place_of(list.ids, seen) ?? list.choices.lit
+        p.seen = .Some(move seen)
+    }
+    let id: Option<str> = if taken is .Some(i) { .Some(list.ids[i].clone()) } else { .None }
+    p.list = .Some(move list)
+    id
+}
+
+/// The frame laid out over `room` rows: its plates, from its own first row and cell, and its size.
+struct Framed { plates: Vec<Plate> = [], width: u64 = 0, height: u64 = 0 }
+
+/// Lays the picker out in a window of `cols` and `rows`, of which `room` stand above the blank row over the prompt.
+fn Picker.framed(mut p: Picker, page: Page, keys: Keys, look: Look, cols: u64, rows: u64, room: u64) -> Framed {
+    let inside = std.num.max(cols.saturating_sub(4), 1)
+    let count = page.choices.len()
+    let listed = if count == 0 { 0 } else { cellkit.framed_rows(std.num.max(rows / 4, 3), room, count) }
+    let height = std.num.min(count, listed) + (if count > listed && listed > 0 { 1 } else { 0 })
+    p.fit(page, height)
+
+    let body = cellkit.Rows {}
+    body.text(coloured(page.words, look.dim).first_line(), inside, .{}, .{}, .{ wrap: .None, cut: .Middle, dots: look.dim })
+    let hint: Vec<str> = []
+    let parts: Vec<(u64, u64)> = [(0, 1)]
+    if listed > 0 {
+        parts.push((2, height))
+        hint.push("Enter to ${page.verb}")
+        if p.kind == .Model && page.has_effort && !keys.adjust.is_empty() { hint.push("${keys.adjust} ${if page.line is .Some(line) { if line.is_narrow { "effort" } else { "for effort" } } else { "for effort" }}") }
+        if page.line.is_some() { parts.push((3 + height, 1)) }
+    }
+    if !keys.leave.is_empty() { hint.push("${capital(keys.leave)} ${if p.kind == .Config && page.option.is_some() { "to go back" } else { "to close" }}") }
+    let title = cellkit.Rows {}
+    title.text(coloured(page.title, bold(look.permission)), inside)
+    let foot = cellkit.Rows {}
+    foot.text(cellkit.Styled.of(std.text.join(hint, " · "), look.dim), inside)
+    let body_height = 1 + (if listed > 0 { 1 + height + (if page.line.is_some() { 2 } else { 0 }) } else { 0 })
+    let chrome = 3 + title.len() + foot.len()
+    let shown = cellkit.cut_rows(room.saturating_sub(chrome), body_height, parts)
+
+    // In a window with no cell inside the frame the title and the hint have a row each, and are not seen.
+    let out = Framed { height: std.num.min(if cols > 4 { chrome + shown } else { 5 + shown }, room) }
+    // Without a list it is as wide as its widest row, also where that is cut away.
+    let widest = if listed > 0 { inside } else { std.num.max(widest_of(body), std.num.max(widest_of(title), widest_of(foot))) }
+    out.width = std.num.min(std.num.min(widest, inside) + 4, cols)
+    let edge = if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }
+    out.plate(box_rows(out.width, out.height, edge), 0, 0, out.height, out.width)
+    let across = std.num.min(inside, out.width.saturating_sub(4))
+    let end = out.height.saturating_sub(1)
+    let at = 1 + title.len()
+    out.plate(move title, 2, 1, end, across)
+    let below = std.num.min(at + shown, end)
+    out.plate(move body, 2, at, below, across)
+    if listed > 0 {
+        let first: Map<str, u64> = Map.new()
+        let labels: Vec<str> = []
+        // One that the agent lists twice has the number of its first place each time, though each digit takes its own: a fault of the Dart app copied.
+        for i in 0..count {
+            let (id, name) = page.choices[i]
+            if !first.contains(id) { first.insert(id.clone(), i) }
+            labels.push(cellkit.numbered(first.lookup(id) ?? i, count, chord.json.plain(name)))
+        }
+        if p.list is .Some(list) { out.plate(list.choices.rows(across, labels, .{ lit: look.permission, dim: look.dim, has_numbers: true }), 2, at + 2, below, across) }
+        if page.line is .Some(line) {
+            let r = cellkit.Rows {}
+            r.text(coloured(line.text, if line.is_dim { look.dim } else { tui.Style {} }), across, .{}, .{}, .{ wrap: .None, cut: .End })
+            out.plate(move r, 2, at + 3 + height, below, across)
+        }
+    }
+    out.plate(move foot, 2, at + shown + 1, end, across)
+    out
+}
+
+priv fn widest_of(r: cellkit.Rows) -> u64 {
+    let most: u64 = 0
+    for i in 0..r.len() { most = std.num.max(most, r.cells(i)) }
+    most
+}
+
+/// Puts rows into the frame, as many as fit above row `end`.
+fn Framed.plate(mut f: Framed, move rows: cellkit.Rows, x: u64, y: u64, end: u64, width: u64) {
+    let height = std.num.min(rows.len(), end.saturating_sub(y))
+    if height > 0 && width > 0 { f.plates.push(Plate { rows: move rows, x, y, from: 0, height, width }) }
+}
+
+/// A round frame with nothing in it.
+fn box_rows(width: u64, height: u64, style: tui.Style) -> cellkit.Rows {
+    let r = cellkit.Rows {}
+    if width < 2 { return r }
+    let across = ruled("", width - 2)
+    for i in 0..height {
+        r.row()
+        // A border needs two rows; a single one is only cleared.
+        if height == 1 {
+            r.furniture(" ".repeat(width))
+            continue
+        }
+        if i > 0 && i + 1 < height {
+            r.furniture("│", style)
+            r.furniture(" ".repeat(width - 2))
+            r.furniture("│", style)
+        } else { r.furniture(if i == 0 { "╭$across╮" } else { "╰$across╯" }, style) }
+    }
+    r
+}

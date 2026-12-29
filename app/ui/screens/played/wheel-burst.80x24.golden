@@ -1,0 +1,73 @@
+# what chord draws; the first mark of the working line is the lit one
+      ┌─ sh ─[copy]─[run]─┐
+      │ bun quality       │
+      └───────────────────┘
+   2. Commit on main once every check has passed and the tree is clean, so
+      whoever picks the work up next starts from a build that runs.
+
+   Then build the binary with:
+
+   ┌─ sh ───────────────────────────────────[copy]─[run]─┐
+   │ bun dev compile --all                               │
+   │ for bin in dist/*/chord; do echo "built $bin"; done │
+   └─────────────────────────────────────────────────────┘
+
+ › edit
+
+ ⏺ Edit(src/greeting.ts)
+   ⎿  Updated src/greeting.ts with 2 additions and 1 removal
+      1 + /** Greets someone by name. */
+ ── ↓ 6 lines below · end to jump to the bottom ───────────────────────────────
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+0:6-13 p244
+0:19-20 p244
+0:25-27 p244
+1:6-7 p244
+1:26-27 p244
+2:6-27 p244
+3:3-5 - - dim
+3:16-20 #b1b9f9
+8:3-44 p244
+8:50-51 p244
+8:56-58 p244
+9:3-4 p244
+9:57-58 p244
+10:3-4 p244
+10:5-8 #d7a6ff
+10:13-15 #d7a6ff
+10:30-32 #d7a6ff
+10:38-50 #f2d38a
+10:52-56 #d7a6ff
+10:57-58 p244
+11:3-58 p244
+13:1-2 - - dim
+15:1-2 #4eba65
+15:3-7 - - bold
+16:3-60 - - dim
+17:6-7 - #1f3b24 dim
+17:7-8 - #1f3b24
+17:8-9 #86e08a #1f3b24
+17:9-10 - #1f3b24
+17:10-13 #8f96a0 #1f3b24
+17:13-14 - #1f3b24
+17:14-20 #8f96a0 #1f3b24
+17:20-21 - #1f3b24
+17:21-28 #8f96a0 #1f3b24
+17:28-29 - #1f3b24
+17:29-31 #8f96a0 #1f3b24
+17:31-32 - #1f3b24
+17:32-37 #8f96a0 #1f3b24
+17:37-38 - #1f3b24
+17:38-40 #8f96a0 #1f3b24
+17:40-79 - #1f3b24
+18:1-79 - - dim
+20:0-80 p244
+21:0-1 p244
+21:79-80 p244
+22:0-80 p244
+23:2-78 - - dim

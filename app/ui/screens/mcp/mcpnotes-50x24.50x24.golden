@@ -1,0 +1,75 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+ ▄▀▀▀   ~/work
+╭────────────────────────────────────────────────╮
+│ MCP servers                                    │
+│ chord's MCP servers for fake. ACP does not say │
+│ whether fake connected to the ones it was      │
+│ passed.                                        │
+│                                                │
+│ Name      Transport  Command or URL  …fined in │
+│ notes     stdio      not passed      .mcp.json │
+│ tracker   http       not passed      .mcp.json │
+│ events    sse        not passed      .mcp.json │
+│ server-1  http       not passed      .mcp.json │
+│ server-2  stdio      not passed      .mcp.json │
+│ server-3  stdio      not passed      .mcp.json │
+│ server-4  http       not passed      .mcp.json │
+│ … +5 more                                      │
+│                                                │
+│ Esc to close                                   │
+╰────────────────────────────────────────────────╯
+
+╭────────────────────────────────────────────────╮
+│ ›                                              │
+╰────────────────────────────────────────────────╯
+  ? for shortcuts         Opus 5.6 · high effort
+--- styles
+0:1-2 #3eda9b
+0:2-3 #49dea1 #38ce96
+0:3-4 #3dd89b #32c291
+0:4-5 #37cc95
+0:8-14 - - dim
+1:0-50 #b1b9f9
+2:0-1 #b1b9f9
+2:2-13 #b1b9f9 - bold
+2:49-50 #b1b9f9
+3:0-1 #b1b9f9
+3:2-48 - - dim
+3:49-50 #b1b9f9
+4:0-1 #b1b9f9
+4:2-43 - - dim
+4:49-50 #b1b9f9
+5:0-1 #b1b9f9
+5:2-9 - - dim
+5:49-50 #b1b9f9
+6:0-50 #b1b9f9
+7:0-1 #b1b9f9
+7:2-48 - - dim
+7:49-50 #b1b9f9
+8:0-1 #b1b9f9
+8:49-50 #b1b9f9
+9:0-1 #b1b9f9
+9:49-50 #b1b9f9
+10:0-1 #b1b9f9
+10:49-50 #b1b9f9
+11:0-1 #b1b9f9
+11:49-50 #b1b9f9
+12:0-1 #b1b9f9
+12:49-50 #b1b9f9
+13:0-1 #b1b9f9
+13:49-50 #b1b9f9
+14:0-1 #b1b9f9
+14:49-50 #b1b9f9
+15:0-1 #b1b9f9
+15:2-11 - - dim
+15:49-50 #b1b9f9
+16:0-50 #b1b9f9
+17:0-1 #b1b9f9
+17:2-14 - - dim
+17:49-50 #b1b9f9
+18:0-50 #b1b9f9
+20:0-50 p244
+21:0-1 p244
+21:49-50 p244
+22:0-50 p244
+23:2-48 - - dim

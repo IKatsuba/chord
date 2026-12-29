@@ -1,0 +1,159 @@
+namespace chord.ui
+
+priv fn around(cols: u64 = 80, rows: u64 = 24) -> Hand {
+    let h = opening(cols, rows)
+    h.w.app.tell_of("fake", .Osc9)
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"plan","name":"Plan"}]}}}"#])
+    h.reads("go\r")
+    h.pass(1000)
+    h.w.app.report()
+    h.w.app.tells.clear()
+    h.sent.clear()
+    h
+}
+
+priv fn Hand.at_box(mut h: Hand, kind: str) {
+    match kind {
+        "form" => h.forms(7, r#"{"type":"object","properties":{"ready":{"type":"boolean"}}}"#, "Say it"),
+        "questions" => h.quizzes(7),
+        "link" => h.links_now(7, "https://link-test.invalid/sign", "Say it"),
+        "permission" => h.asks_now(7, "Say it"),
+        _ => h.puts_plan_now(7, kind == "grok"),
+    }
+    h.pass(1000)
+}
+
+test "around requests: one notification and blocked status survive covers and redraws, plans emit neither" {
+    for kind in ["link", "form", "questions", "permission", "grok", "cursor"] {
+        let h = around()
+        h.at_box(kind)
+        h.reads("?")
+        assert h.w.is_help
+        h.reads("1\r$DOWN")
+        h.a.resize(120, 40)
+        h.frame()
+        h.reads(ESC)
+        h.pass(1000)
+        assert !h.w.is_help && h.sent.is_empty() && h.opened.is_empty()
+        h.reads(VERBOSE)
+        h.reads(ATTENTION)
+        h.pass(1000)
+        assert h.sent.is_empty() && h.w.app.sessions[0].waits.len() == 1
+        let events = std.mem.replace(mut h.w.app.tells, [])
+        if kind == "grok" || kind == "cursor" {
+            assert events.is_empty()
+            assert h.shows("Waiting for your answer to the plan")
+        } else {
+            let words = if kind == "permission" { "fake needs your permission: Say it" } else if kind == "questions" { "fake asks for input: M" } else { "fake asks for input: Say it" }
+            let reason: chord.telling.Kind = if kind == "link" { .Auth } else if kind == "permission" { .Permission } else { .Question }
+            assert events.len() == 2 && events[0] is .Note { text, .. } && text == words
+            assert events[1] is .Record { record } && record.state == .Blocked { by: reason } && record.message == words
+        }
+        h.reads(ESC)
+        assert h.sent.len() == 1 && h.w.app.sessions[0].waits.is_empty() && h.opened.is_empty()
+    }
+}
+
+test "around requests: steering takes only the queued prompt beside a plan and vim keeps the draft" {
+    for kind in ["link", "form", "questions", "grok", "cursor"] {
+        let h = around(120, 40)
+        h.reads("next\r")
+        h.w.start_vim()
+        h.reads("draft界é")
+        h.reads(ESC)
+        let caret = h.w.draft.caret()
+        h.pass(1000)
+        h.sent.clear()
+        h.at_box(kind)
+        h.reads("\t")
+        let beside = kind == "grok" || kind == "cursor"
+        // A plan holds the steer until its answer. The other boxes take Tab themselves.
+        assert h.sent.is_empty()
+        assert h.w.app.sessions[0].steers.len() == (if beside { 1 } else { 0 })
+        h.reads(ESC)
+        assert h.sent.filter({ line => line.contains("\"id\":7") }).len() == 1
+        assert h.w.is_normal() && h.draft() == "draft界é" && h.w.draft.caret() == caret
+        if beside {
+            let steers = h.sent.filter({ line => line.contains("_session/steering") })
+            assert steers.len() == 1 && steers[0].contains("\"text\":\"next\"")
+        }
+        if !beside {
+            h.ends(2)
+            h.pass(1000)
+            assert h.prompts() == ["next"]
+        }
+    }
+}
+
+test "around requests: theme returns alive, the palette stays closed and no picker key answers a box" {
+    for kind in ["link", "form", "questions", "permission", "grok", "cursor"] {
+        for theme in [true, false] {
+            let h = around()
+            if theme {
+                h.reads("/theme\r")
+                assert h.w.has_themes()
+            } else {
+                h.reads("\u{10}")
+                assert h.w.seek.is_some()
+            }
+            h.at_box(kind)
+            assert h.w.seek.is_none() && !h.shows("❯ 1. Auto")
+            h.reads(ESC)
+            assert h.w.app.sessions[0].waits.is_empty() && h.w.seek.is_none()
+            assert h.sent.filter({ line => line.contains("\"id\":7") }).len() == 1
+            if theme {
+                assert h.w.has_themes() && h.shows("❯ 1. Auto")
+                h.reads("jj")
+                assert h.shows("❯ 3. Light")
+                h.reads(ESC)
+                assert !h.w.has_themes()
+            }
+        }
+    }
+}
+
+test "around requests: a folded question keeps its status and takes attention only once across a resize" {
+    let h = around(40, 16)
+    h.ends(2)
+    h.pass(1000)
+    h.w.app.tells.clear()
+    h.quizzes(7)
+    assert h.shows("● input") && h.shows("ctrl+x a to answer") && h.shows("more lines")
+    h.reads("draft界")
+    h.a.resize(80, 24)
+    h.frame()
+    h.a.resize(40, 16)
+    h.frame()
+    assert h.draft() == "draft界" && h.shows("● input")
+    h.reads(ATTENTION)
+    assert !h.shows("ctrl+x a to answer") && h.sent.is_empty()
+    h.a.resize(120, 40)
+    h.frame()
+    h.reads(VERBOSE)
+    assert h.shows("❯ 1. A") && h.w.app.tells.len() == 2
+    h.reads(ESC)
+    assert h.replied() == "7 cancel" && h.draft() == "draft界" && !h.shows("● input")
+}
+
+test "around requests: the box takes over from search and gets no key under shortcuts" {
+    for kind in ["link", "form", "questions", "grok", "cursor"] {
+        let h = around()
+        h.reads("\u{12}g")
+        assert h.w.search.is_some()
+        h.at_box(kind)
+        assert h.w.search.is_none()
+        h.reads("?")
+        assert h.w.is_help
+        h.reads("$SHIFT_TAB\t2\r")
+        // A window binding may cycle modes, but nothing reaches the covered request.
+        assert h.sent.all({ line => line.contains("session/set_mode") })
+        assert h.w.is_help && h.opened.is_empty()
+        h.reads(ESC)
+        assert !h.w.is_help && h.w.app.sessions[0].waits.len() == 1
+        let fresh = around()
+        fresh.at_box(kind)
+        fresh.reads(SHIFT_TAB)
+        assert fresh.w.app.sessions[0].pending_mode.is_some() == (kind == "link" || kind == "grok" || kind == "cursor")
+        assert fresh.sent.all({ line => line.contains("session/set_mode") }) && fresh.opened.is_empty()
+    }
+}

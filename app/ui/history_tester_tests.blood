@@ -1,0 +1,53 @@
+namespace chord.ui
+
+test "history: a request arriving mid-walk owns arrows only after drawing and drops the rest of an answer" {
+    for (width, height) in [(120u64, 40u64), (80, 24)] {
+        let h = hand(width, height)
+        h.reads("go\rbehind\rmine$UP")
+        assert h.draft() == "behind"
+        let _ = h.w.hear([.Lines { proc: 1, lines: ["{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"c42\",\"title\":\"Run\"},\"options\":$YES_NO}}"] }], h.now())
+        h.reads(UP)
+        assert h.draft() == "go" && h.lit() == "1. Yes"
+        h.reads(DOWN)
+        assert h.draft() == "go" && h.lit() == "2. No"
+        h.pass(REST_MS)
+        h.reads("\r${DOWN}x")
+        assert h.answers() == "42 \"n\"" && h.draft() == "go"
+        h.reads("$DOWN$DOWN")
+        assert h.draft() == "mine"
+    }
+}
+
+test "history: kept grapheme caret survives a tiny frame and an edit before the next step" {
+    for (width, height) in [(120u64, 40u64), (80, 24)] {
+        let h = hand(width, height)
+        h.reads("sent\r")
+        h.pastes("漢👩‍💻é")
+        h.reads("\u{1b}[D${DOWN}live$UP")
+        assert h.w.draft.caret() == "漢👩‍💻".len()
+        h.a.resize(1, 1)
+        h.frame()
+        h.reads("\u{7f}")
+        assert h.draft() == "漢é"
+        h.a.resize(width.to_u16(), height.to_u16())
+        h.frame()
+        h.reads("${UP}${DOWN}X")
+        assert h.draft() == "漢Xé"
+        h.reads(DOWN)
+        assert h.draft() == "live"
+    }
+}
+
+test "history: repeated trimmed sends collapse across a queue and lock bits leave arrows active" {
+    let h = hand(80, 24)
+    h.reads("  first  \rfirst\r  second\rsecond  \r")
+    assert h.w.history.prompts == ["first", "second"]
+    h.reads("  \r")
+    assert h.draft() == "  "
+    h.reads("\u{1b}[1;193A\u{1b}[1;197A")
+    assert h.draft() == "first"
+    h.reads("\u{1b}[1;193B\u{1b}[1;197B")
+    assert h.draft() == "  "
+    h.reads("$DOWN$UP")
+    assert h.draft() == "  " && h.w.walk.kept.len() == 1
+}

@@ -1,0 +1,112 @@
+namespace chord.cases
+
+fn team_said(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        let doc = chord.json.read(line)?
+        let given = doc.root()
+        out.push("case $n\n")
+        for each in if given.get("typed").is_some() { of_typed(given_text(given, "typed")) } else if given.get("propose") is .Some(input) { of_proposal(input, given) } else if given.get("teams") is .Some(teams) { of_listing(teams, given) } else { of_shown(given) } { out.push("  $each\n") }
+    }
+    out
+}
+
+priv fn of_typed(typed: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for places in [chord.ui.team_places(), chord.client.places()] {
+        let asked = chord.teams.read_command(typed, places)
+        out.push(listed_texts(match asked {
+            .List => ["list"],
+            .New { words } => ["new", words.clone()],
+            .Show { name } => ["show", name.clone()],
+            .Run { name, job } => ["run", name.clone(), job.clone()],
+            .Stop { name } => ["stop", name.clone()],
+            .Fault { why } => ["refused", why.clone()],
+        }))
+        if asked is .New { words } { out.push(chord.json.encoded(chord.teams.new_team_prompt(words))) }
+        if asked is .Run { name, job } { out.push(chord.json.encoded(chord.teams.ran_note(name, "$name 2", job))) }
+    }
+    out
+}
+
+priv fn listed_texts(all: Vec<str>) -> str { "[${std.text.join([chord.json.encoded(each) for each in all], ",")}]" }
+
+priv fn of_proposal(input: std.json.DocNode, given: std.json.DocNode) -> Vec<str> {
+    let (name, team) = chord.teams.proposed(input, ["claude", "codex", "fake"]) catch { chord.teams.Problem { why } => return [chord.json.encoded(why)] }
+    let out: Vec<str> = [chord.json.encoded(name), chord.json.encoded(team.text())]
+    let same = if chord.teams.Team.read(input) is .Some(read) { chord.teams.Team { body: team.body.clone(), ..read.clone() } == team } else { false }
+    out.push("$same")
+    let is_change = if given.get("change") is .Some(its) { its.as_bool() ?? false } else { false }
+    let before: Option<chord.teams.Team> = if given.get("before") is .Some(its) { chord.teams.Team.read(its) } else { .None }
+    let its = chord.teams.Proposal { is_change, project: if is_change { .None } else { .Some(".chord/$name.md") }, user: if is_change { .Some("~/x/$name.md") } else if name == "docs" { .None } else { .Some("~/$name.md") }, before: before.clone() }
+    let answers: Vec<chord.teams.Kept> = [.Asked, .Not, .In { file: "~/$name.md" }]
+    for kept in answers {
+        out.push(its.json(kept))
+        out.push(chord.json.encoded(kept.words()))
+    }
+    if before is .Some(old) {
+        let row: Vec<str> = [change_word(team.lead.change(old.lead))]
+        let names = [each.name.clone() for each in team.members]
+        for each in old.members { if !names.contains(each.name) { names.push(each.name.clone()) } }
+        for each in names { row.push("$each ${change_word(chord.teams.member_change(old, team, each))}") }
+        out.push(listed_texts(row))
+    }
+    out
+}
+
+priv fn change_word(c: chord.teams.Change) -> str { match c { .Same => "same", .Added => "added", .Changed => "changed", .Removed => "removed" } }
+
+/// The listing that a case has.
+priv fn listing_of(teams: std.json.DocNode, given: std.json.DocNode) -> chord.teams.Listing {
+    let listed: Vec<chord.teams.Listed> = []
+    let it = teams.elems()
+    while it.next(teams) is .Some(each) {
+        let name = given_text(each, "name")
+        let held: chord.teams.Held = if each.get("team") is .Some(its) { if chord.teams.Team.read(its) is .Some(team) { .Sound { team: team.clone() } } else { .Broken { why: "no team" } } } else { .Broken { why: given_text(each, "problem") } }
+        listed.push(chord.teams.Listed { found: chord.teams.Found { name: name.clone(), file: "/x/$name.md", is_project: is_set(each, "project"), hides: is_set(each, "hides"), held: move held }, shown: given_text(each, "shown") })
+    }
+    let runs: Vec<chord.teams.Open> = []
+    if given.get("runs") is .Some(all) {
+        let run = all.elems()
+        while run.next(all) is .Some(each) { runs.push(chord.teams.Open { id: given_text(each, "id"), name: given_text(each, "name"), team: given_text(each, "team"), since: given_ms(each, "since") }) }
+    }
+    chord.teams.Listing { teams: move listed, runs: move runs, project: given_text(given, "project"), user: maybe_text(given, "user") }
+}
+
+priv fn is_set(given: std.json.DocNode, key: str) -> bool { if given.get(key) is .Some(its) { its.as_bool() ?? false } else { false } }
+
+priv fn maybe_text(given: std.json.DocNode, key: str) -> Option<str> { if given.get(key) is .Some(its) { its.as_str() } else { .None } }
+
+priv fn given_ms(given: std.json.DocNode, key: str) -> u64 { if given.get(key) is .Some(its) { its.as_u64() ?? 0 } else { 0 } }
+
+priv fn of_listing(teams: std.json.DocNode, given: std.json.DocNode) -> Vec<str> {
+    let l = listing_of(teams, given)
+    let asked = given_text(given, "asked")
+    let named: Option<chord.teams.Listed> = .None
+    for each in l.teams { if each.found.name == asked { named = .Some(each.clone()) } }
+    [chord.json.encoded(chord.client.teams_text(l, given_ms(given, "now"))), if chord.teams.refusal(asked, named) is .Some(why) { chord.json.encoded(why) } else { "null" }]
+}
+
+priv fn of_shown(given: std.json.DocNode) -> Vec<str> {
+    let .Some(held) = given.get("show") else { return [] }
+    let .Some(team) = chord.teams.Team.read(held) else { return ["no team"] }
+    let (name, file, run) = (given_text(given, "name"), given_text(given, "file"), given_text(given, "run"))
+    let open: Vec<str> = []
+    if given.get("open") is .Some(all) {
+        let it = all.elems()
+        while it.next(all) is .Some(each) { open.push(each.as_str() ?? "") }
+    }
+    let running = chord.client.ShownRun { name: run.clone(), file: file.clone(), job: given_text(given, "job"), since: given_ms(given, "since"), open: open.clone() }
+    let out: Vec<str> = [chord.client.team_text(name, file, team), chord.client.run_text(running, team, given_ms(given, "now")), chord.client.started_words(name, run, maybe_text(given, "note"))]
+    for places in [chord.ui.team_places(), chord.client.places()] {
+        out.push(chord.teams.stopped_words(run, open, places))
+        out.push(chord.teams.no_run_words(run, places))
+    }
+    out.map { each => chord.json.encoded(each) }
+}
+
+test "what /team and the team tools say" {
+    provide { std.sys.SystemFs } { check_answers("teamsaid", team_said(cases_of("teamsaid")?)?)? }
+}

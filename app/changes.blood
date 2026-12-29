@@ -1,0 +1,113 @@
+/// A change of chord's settings that an agent asks for with the `settings` tool: looked at, asked in a box of chord's own whatever mode the agent runs
+/// in, and written on the person's yes alone. docs/design/CHD-694.md, C4.
+namespace chord.app
+
+/// What a change is told that no answer came to.
+const NOT_ASKED: str = "The person was not asked to the end; nothing was saved"
+/// While another waits.
+priv const TAKEN: str = "Another settings change is waiting on the person; nothing was asked or saved. Ask again once they have answered"
+
+/// The window numbers its own saves from one.
+const SAVES: u64 = 0x1_0000_0000
+
+/// A change that was saved, for whoever draws the window: its path and its value in JSON, none where it was removed.
+pub struct Changed { pub path: Vec<str>, pub value: Option<str> }
+
+/// What is asked for; none for a read.
+priv fn wanted_by(call: chord.serving.Call) -> Option<chord.settings.Wanted> {
+    match call {
+        .Settings { action: .Set { value }, .. } => .Some(.Set { value: value.clone() }),
+        .Settings { action: .Remove, .. } => .Some(.Remove),
+        _ => .None,
+    }
+}
+
+/// A change begins as a read does: with a look at the files.
+fn App.change_called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input: str, path: Vec<str>, now: chord.session.Now) {
+    let asked = a.new_uuid()
+    let .Some(wanted) = wanted_by(call) else { return }
+    if chord.settings.wrong_change(path, wanted, a.names()) is .Some(why) { return a.finish(ask, launch, call, input, .Refused { why }, now, .Some(move asked)) }
+    a.pending.push(Pending { ask, launch, call: call.clone(), input: input.clone(), awaits: .Files { number: a.look(), path: path.clone() }, asked: .Some(move asked) })
+}
+
+/// The files are read: what the change would do, and the person is asked about it.
+fn App.plan_change(mut a: App, move its: Pending, path: Vec<str>, sources: Vec<chord.settings.Source>, now: chord.session.Now) {
+    let .Some(wanted) = wanted_by(its.call) else { return }
+    let plan = chord.settings.planned(sources, a.settings_file, a.shown_from(), path, wanted) catch { chord.settings.Refused { why } => return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why }, now, its.asked) }
+    if plan.is_unchanged { return a.finish(its.ask, its.launch, its.call, its.input, .Changed { json: plan.json(.None) }, now, its.asked) }
+    if a.is_box_elsewhere || a.has_box() { return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: TAKEN.clone() }, now, its.asked) }
+    let i: Option<u64> = if a.callers.may_call(its.launch) { a.launched(its.launch) } else { .None }
+    let .Some(at) = i else { return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: NOT_ASKED.clone() }, now, its.asked) }
+    let session = a.sessions[at].number
+    let asked = its.asked.clone() ?? ""
+    // Its row stands while the box is open: the person sees there what they answer.
+    a.give(at, .Want { want: .NoteServed { call: chord.transcript.Served { tool: its.call.tool().wire(), input: its.input.clone(), answer: plan.json(.None), asked: its.asked.clone(), is_pending: true } } }, now)
+    let agent = a.sessions[0].spec.agent.clone()
+    let save = chord.session.Save { question: plan.question(), ways: [chord.session.Way { id: "yes", name: "Yes, in ${plan.file}" }], escape: "tell $agent what to change", asked: move asked, detail: plan.detail() }
+    let title = "Settings(${plan.key()})"
+    a.pending.push(Pending { awaits: .Word { session, plan: move plan }, ..its })
+    a.give(at, .Want { want: .AskOwn { title: move title, save: move save } }, now)
+}
+
+/// Whether a change of its agents has the one place that there is for a box in all of chord: from the question until the file is written.
+fn App.has_box(a: App) -> bool { a.pending.any({ each => each.awaits is .Word { .. } | .Written { .. } }) }
+
+/// The person answered a box of chord's own: `way` is their yes, none for a no.
+fn App.own_answered(mut a: App, asked: str, way: Option<str>, now: chord.session.Now) {
+    a.change_answered(asked, way.is_some(), now)
+    a.proposal_answered(asked, way, now)
+}
+
+/// What came of a save. One of the window's own is not looked for here.
+fn App.own_saved(mut a: App, id: u64, why: Option<str>, now: chord.session.Now) {
+    a.change_saved(id, why, now)
+    a.proposal_saved(id, why, now)
+}
+
+/// Only a yes writes, and the file is read again for it.
+priv fn App.change_answered(mut a: App, asked: str, is_yes: bool, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        if a.pending[i].asked != .Some(asked.clone()) { continue }
+        let .Word { plan, .. } = a.pending[i].awaits.clone() else { continue }
+        if !is_yes {
+            let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+            return a.finish(its.ask, its.launch, its.call, its.input, .Changed { json: plan.json(.Some(false)) }, now, its.asked)
+        }
+        let number = SAVES + a.look_number()
+        a.records.push(.Save { id: number, file: a.settings_file.clone(), path: plan.path.clone(), change: if plan.after is .Some(value) { .Set { value: value.clone() } } else { .Remove } })
+        a.pending[i].awaits = .Written { number, plan: move plan }
+        return
+    }
+}
+
+priv fn App.change_saved(mut a: App, id: u64, why: Option<str>, now: chord.session.Now) {
+    for i in 0..a.pending.len() {
+        let .Written { number, plan } = a.pending[i].awaits.clone() else { continue }
+        if number != id { continue }
+        let its = a.pending.remove(i) catch { std.NotFound { .. } => return }
+        if why is .Some(fault) { return a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: chord.settings.not_saved(plan.file, chord.json.as_held(fault), a.shown_from().home) }, now, its.asked) }
+        a.changed.push(Changed { path: plan.path.clone(), value: plan.after.clone() })
+        return a.finish(its.ask, its.launch, its.call, its.input, .Changed { json: plan.json(.Some(true)) }, now, its.asked)
+    }
+}
+
+/// The session whose box asks about it, while it does.
+priv fn Pending.asker(its: Pending) -> Option<u64> { match its.awaits { .Word { session, .. } | .Leave { session, .. } => .Some(session), _ => .None } }
+
+/// Whether the box of a change or a proposal went without an answer: the turn is over or was interrupted, the session was cleared or closed, or its agent is gone.
+fn App.is_unasked(a: App, its: Pending) -> bool {
+    let .Some(session) = its.asker() else { return false }
+    let .Some(i) = a.at(session) else { return true }
+    !a.sessions[i].waits.any({ w => if w.save is .Some(save) { its.asked == .Some(save.asked.clone()) } else { false } })
+}
+
+/// The agent took a change or a proposal back. One that is being written is written.
+fn App.withdraw_own(mut a: App, at: u64, now: chord.session.Now) {
+    if a.pending[at].awaits is .Written { .. } | .Kept { .. } { return }
+    let its = a.pending.remove(at) catch { std.NotFound { .. } => return }
+    if its.asker() is .Some(session) { if a.at(session) is .Some(i) { a.give(i, .Want { want: .DropOwn { asked: its.asked.clone() ?? "" } }, now) } }
+    a.finish(its.ask, its.launch, its.call, its.input, .Refused { why: NOT_ASKED.clone() }, now, its.asked)
+}
+
+/// What one is told whose box is gone.
+fn unasked() -> chord.serving.Value { .Refused { why: NOT_ASKED.clone() } }

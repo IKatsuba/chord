@@ -1,0 +1,62 @@
+namespace chord.ui
+
+priv fn Hand.tester_plan(mut h: Hand, count: u64, done: u64) {
+    let entries: Vec<str> = []
+    for i in 0..count {
+        let status = if i < done { "completed" } else if i == done { "in_progress" } else { "pending" }
+        let what = chord.json.encoded("step $i 漢e\u{301}👩‍💻\nnot on screen")
+        entries.push("{\"content\":$what,\"status\":\"$status\",\"priority\":\"medium\"}")
+    }
+    let body = std.text.join(entries, ",")
+    h.tells("{\"sessionUpdate\":\"plan\",\"entries\":[$body]}")
+    h.frame()
+}
+
+test "plan: a single completed step never folds, two can fold, a resize restores the steps" {
+    let h = hand(40, 12)
+    h.reads("go\r")
+    h.tester_plan(5, 1)
+    assert h.shows("☒ step 0") && h.shows("◐ step 1") && h.shows("… +3 more")
+    assert !h.shows("not on screen")
+    h.tester_plan(5, 2)
+    assert h.shows("… 2 done") && h.shows("◐ step 2") && h.shows("… +2 more")
+    h.a.resize(1, 1)
+    h.frame()
+    h.a.resize(80, 24)
+    h.frame()
+    assert h.shows("☒ step 0") && h.shows("☐ step 4") && !h.shows("… +")
+    h.ends(2)
+    assert h.shows("Plan · 2 of 5 done") && !h.shows("Working…")
+    h.tester_plan(5, 5)
+    assert h.shows("Plan · 5 of 5 done")
+    h.reads("next\r")
+    h.ends(3)
+    assert !h.shows("Plan · 5 of 5 done") && h.shows("⏺ Plan")
+}
+
+test "plan: resizing and an update just before a tick do not restart the working marks" {
+    let h = hand(120, 40)
+    h.reads("go\r")
+    let started = h.ms
+    h.pass(139)
+    h.a.resize(80, 24)
+    h.tester_plan(3, 1)
+    assert h.w.wake(h.now()) == .Some(1)
+    assert h.shows(":1-2 #d2ffe4")
+    h.pass(1)
+    assert h.shows(":2-3 #d2ffe4")
+    h.reads("later\r")
+    h.asks(7, "Request")
+    let screen = h.screen()
+    let wait = screen.find("Waiting for permission") ?? 0
+    let plan = screen.find("◐ step 1") ?? 0
+    let queue = screen.find("later") ?? 0
+    let box = screen.find("Request") ?? 0
+    assert wait > 0 && wait < plan && plan < queue && queue < box
+    assert h.w.busy_from == .Some(started)
+    h.pass(139)
+    assert h.shows(":3-4 #d2ffe4")
+    h.reads("2")
+    h.tester_plan(0, 0)
+    assert !h.shows("step 1") && h.shows("later")
+}

@@ -1,0 +1,103 @@
+namespace chord.cli
+
+/// What starts there, or why nothing does.
+priv fn Starts.tells(s: Starts, runtime: str) -> str {
+    let read = try s.of(runtime)
+    match read {
+        .Ok(spec) => "${spec.agent}: ${match spec.command { .Line { line } => line.clone(), .Argv { argv } => std.text.join(argv, "|") }}",
+        .Err(.Refused { why }) => "refused: $why",
+        .Err(.Unknown) => "unknown",
+    }
+}
+
+/// The start of a call by `args`, in the build of `tool/fake` or in the shipped one.
+priv fn starts_by(root: str, args: Vec<str>, is_fake: bool, settings: str = "") -> Starts needs { chord.host.Disk, std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.NotFound } {
+    let caller = a_fake(root, args)?
+    caller.is_fake = is_fake
+    if !settings.is_empty() { std.sys.write_text("$root/config/chord/settings.json", settings)? }
+    if run(caller).launch is .Some(launch) { if launch.starts is .Some(its) { return its.clone() } }
+    fail std.NotFound {}
+}
+
+test "starts: in the fake build nothing opens beside main without --agent-command, and with it every name that chord knows is that command" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-starts-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for main in ["claude", "codex", "mine", "nobody"] {
+            let its = starts_by(root, [main.clone(), "--agent-command", "stand-in x"], true)?
+            let bare = its.clone()
+            bare.given = Given {}
+            for name in all_names() {
+                if name == "nobody" && main != "nobody" {
+                    assert its.tells(name) == "unknown"
+                    continue
+                }
+                assert its.tells(name) == "$name: stand-in x"
+                assert its.of(name)?.env.is_empty() && its.of(name)?.pinned.is_empty()
+                assert bare.tells(name) == "refused: ${fake_refusal(name)}"
+            }
+        }
+    }
+}
+
+test "starts: in chord as it is shipped the call's flags are main's agent's alone, and the files say the rest" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-starts-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let its = starts_by(root, ["mine", "--agent-command", "stand-in x", "--model", "big", "--no-mcp-servers"], false)?
+        assert its.tells("mine") == "mine: stand-in x" && its.tells("codex") == "codex: codex-acp" && its.tells("nobody") == "unknown"
+        for name in all_names() { if name != "mine" { assert !its.tells(name).contains("stand-in") } }
+        let own = its.of("mine")?
+        assert own.model is .Some(model) && model.id == "big" && own.brought.barred.is_some()
+        let other = its.of("claude")?
+        assert other.model is .Some(set) && set.id == "m" && other.brought.barred.is_none() && !other.pinned.is_empty()
+        // Without the flag main's agent is what the file says, for one beside main too.
+        assert starts_by(root, ["mine"], false)?.tells("mine") == "mine: mine --acp"
+        // A file that refuses a command refuses it beside main as well, but for a command from the call.
+        // One that has no other command is none that chord knows then.
+        let refusing = r#"{"agents":{"mine":{"command":7},"claude":{"command":7},"codex":{"command":["codex-acp"]}}}"#
+        assert starts_by(root, ["codex"], false, refusing)?.tells("claude").starts_with("refused: claude not started: agents.claude.command in ")
+        assert starts_by(root, ["codex"], false, refusing)?.tells("mine") == "unknown"
+        assert starts_by(root, ["mine", "--agent-command", "stand-in"], false, refusing)?.tells("mine") == "mine: stand-in"
+    }
+}
+
+/// The start that tests of several agents open them by, without a file read or a program run: every agent is `line`, in `/w`.
+fn scripted(line: str) -> Starts {
+    let given = Given {}
+    let _ = given.values.insert("agent-command", line.clone())
+    Starts { invoked: chord.settings.Startup { agent: "fake", command: .Some(.Line { line: line.clone() }), refused: .None, model: .None, effort: .None, permission_mode: .None }, given: move given, there: chord.settings.Loaded { settings: chord.settings.Settings {}, layers: [], problems: [] }, place: chord.settings.Place { cwd: "/w", home: .None, current: "/w" }, servers: [], is_fake: true }
+}
+
+test "starts: behind a client each session's agents start by the call and by the settings and servers of its own folder" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-starts-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let caller = a_fake(root, ["acp", "codex", "--agent-command", "stand-in x"])?
+        for (folder, model) in [("a", "one"), ("b", "two")] {
+            std.sys.Fs.make_dir_all("$root/$folder/.chord")?
+            std.sys.write_text("$root/$folder/.chord/settings.json", "{\"agents\":{\"codex\":{\"model\":\"$model\"}}}")?
+            std.sys.write_text("$root/$folder/.mcp.json", "{\"mcpServers\":{\"of-$folder\":{\"command\":\"$folder\"}}}")?
+        }
+        let .Some(serving) = run(caller).serves else { assert false; return }
+        for (folder, model) in [("a", "one"), ("b", "two")] {
+            let .Some(its) = serving.place("$root/$folder").starts else { assert false; return }
+            for name in all_names() { if name != "nobody" { assert its.tells(name) == "$name: stand-in x" } }
+            // In this build each name takes the call's own agent for its settings too.
+            let spec = its.of("claude")?
+            assert spec.cwd == "$root/$folder"
+            if spec.model is .Some(set) { assert set.id == model } else { assert false }
+            assert spec.brought.servers.len() == 1 && spec.brought.servers[0].contains("of-$folder")
+        }
+        // Without the command there is no session there, and so nobody who could start one.
+        caller.args = ["acp", "codex"]
+        if run(caller).serves is .Some(serves) {
+            let bare = serves.clone()
+            let placed = bare.place("$root/a")
+            assert placed.spec.is_err() && placed.starts.is_none()
+        }
+    }
+}

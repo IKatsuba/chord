@@ -1,0 +1,32 @@
+namespace chord.app
+
+priv fn Rig.unread_new(mut r: Rig, id: u64, root: str, name: str) {
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"$root\",\"prompt\":[{\"type\":\"text\",\"text\":\"/new codex --name $name\"}]}}", NOW)
+}
+
+test "served: leaving or cancelling before the client reads the answer to /new leaves no child" {
+    for n in [1u64, 2] { for how in ["eof", "term", "cancel", "withdraw"] {
+        let r = crew()
+        let _ = r.crew_opens(1, "s")
+        let _ = r.crew_opens(2, "s")
+        let _ = r.heard()
+        let root = if n == 1 { "s" } else { "s~2" }
+        let child = n + SESSIONS_MAX
+        // The reply is synchronous. Nothing has reached the client or the host yet.
+        r.unread_new(3, root, "kid")
+        if how == "cancel" { r.s.hear("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"$root\"}}", NOW) }
+        if how == "withdraw" { r.s.hear(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":3}}"#, NOW) }
+        r.s.leave(how != "eof", NOW)
+        r.unread_new(4, root, "late")
+        let starts: Vec<u64> = [proc for each in r.s.to_agents if each is .Start { proc, .. }]
+        assert starts == [child]
+        let said = r.heard()
+        assert !said.contains("Opened late")
+        for proc in [1u64, 2, child] { assert r.agents.contains("$proc stop") }
+        for proc in [3 - n, n, child] {
+            assert !r.s.is_over()
+            let _ = r.ends(proc)
+        }
+        assert r.s.is_over()
+    } }
+}

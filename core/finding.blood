@@ -1,0 +1,226 @@
+/// The list of files or agents that a mention at the caret opens, as a value: what is asked of the finder, what came of it, and what the
+/// keys do. As `MentionCompletions` of the Dart app.
+namespace chord.finding
+
+/// How long a search goes on before the list says so.
+pub const SLOW_MS: u64 = 150
+
+/// What the finder is asked for. A list keeps its number as long as it is searched.
+@derive(Eq, Show)
+pub enum Act {
+    Walk { list: u64 }
+    Match { list: u64, number: u64, query: str }
+    Forget { list: u64 }
+    /// The names of the agents that `query` finds, for `matched`: they are few, and come at once.
+    Name { number: u64, query: str }
+}
+
+/// What a key that takes the lit path comes to.
+@derive(Eq, Show)
+pub enum Took {
+    /// There is nothing to take, and the key is another's.
+    Nothing
+    /// It is taken once the search is over.
+    Later
+    /// The draft is to be this, with the caret there.
+    Put { text: str, caret: u64 }
+    /// Nothing matched after all, and Enter sends the draft as it is.
+    Send
+}
+
+/// Whose names the list has: of the files of a list, or of the agents that can be told something.
+@derive(Copy, Eq)
+priv enum Of { Files(u64), Agents }
+
+pub struct Finding {
+    text: str = ""
+    caret: u64 = 0
+    /// Nothing else hides the list.
+    is_on: bool = false
+    /// Until the next edit or move of the caret.
+    is_put_away: bool = false
+    mention: Option<chord.mentions.Mention> = .None
+    /// The files are wanted: they are walked anew each time that begins.
+    is_open: bool = false
+    /// The list that is being made, and the one that there is, with its first files.
+    walk: Option<u64> = .None
+    list: Option<u64> = .None
+    first: Vec<str> = []
+    pub agents: Vec<str> = []
+    /// What was asked last, and what `found` is of.
+    asked: Option<(Of, str)> = .None
+    of: Option<Of> = .None
+    number: u64 = 0
+    is_pending: bool = false
+    slow_at: Option<u64> = .None
+    /// The search takes long enough to say so.
+    pub is_slow: bool = false
+    /// A key that takes the first path of a search that goes on, and whether that was Enter.
+    awaited: Option<bool> = .None
+    is_moved: bool = false
+    pub found: Vec<str> = []
+    pub lit: u64 = 0
+    /// Counts the times that `found` was replaced.
+    pub version: u64 = 0
+}
+
+/// Takes the draft as it is now. An edit and a move of the caret alike bring back a list that was put away, and end a wait.
+pub fn Finding.look(mut f: Finding, text: str, caret: u64, is_on: bool, now: u64, mut out: Vec<Act>) {
+    let is_other = f.caret != caret || f.text != text
+    if !is_other && f.is_on == is_on { return }
+    if is_other { f.is_put_away = false }
+    f.text = text.clone()
+    f.caret = caret
+    f.is_on = is_on
+    f.awaited = .None
+    f.mention = if is_on { chord.mentions.at(text, caret) } else { .None }
+    f.open(mut out)
+    f.ask(now, mut out)
+}
+
+/// The agents that can be told something from here. Where they are others than before, a list that is open begins anew and nothing that waits is taken,
+/// be it one of files.
+pub fn Finding.know(mut f: Finding, agents: Vec<str>, now: u64, mut out: Vec<Act>) {
+    if f.agents == agents { return }
+    f.agents = agents.clone()
+    f.awaited = .None
+    f.asked = .None
+    f.of = .None
+    f.show([])
+    f.ask(now, mut out)
+}
+
+/// Esc: the list goes, and the draft stays.
+pub fn Finding.put_away(mut f: Finding, now: u64, mut out: Vec<Act>) {
+    if f.is_put_away { return }
+    f.is_put_away = true
+    f.awaited = .None
+    f.open(mut out)
+    f.ask(now, mut out)
+}
+
+/// Another session: what was listed and asked for the one before is gone, and the next look begins anew. The numbers go on.
+pub fn Finding.renew(mut f: Finding, mut out: Vec<Act>) {
+    for each in [f.walk, f.list] { if each is .Some(list) { out.push(.Forget { list }) } }
+    f = Finding { number: f.number, version: f.version + 1 }
+}
+
+/// Begins a walk where files are wanted anew, and ends one that nobody wants any more. The files of the last stay for the next.
+priv fn Finding.open(mut f: Finding, mut out: Vec<Act>) {
+    let is_open = f.is_on && !f.is_put_away && (if f.mention is .Some(m) { m.asked is .File { .. } } else { false })
+    if is_open == f.is_open { return }
+    f.is_open = is_open
+    if std.mem.replace(mut f.walk, .None) is .Some(list) { out.push(.Forget { list }) }
+    if !is_open { return }
+    f.number += 1
+    f.walk = .Some(f.number)
+    out.push(.Walk { list: f.number })
+}
+
+/// The files of a walk, the first of them. They take the place of those of the walk before it.
+pub fn Finding.listed(mut f: Finding, list: u64, files: Vec<str>, now: u64, mut out: Vec<Act>) {
+    if f.walk != .Some(list) { return }
+    f.walk = .None
+    if std.mem.replace(mut f.list, .Some(list)) is .Some(old) { out.push(.Forget { list: old }) }
+    f.first = files.clone()
+    f.awaited = .None
+    f.ask(now, mut out)
+}
+
+/// A walk that failed: what there was before stands.
+pub fn Finding.not_listed(mut f: Finding, list: u64) { if f.walk == .Some(list) { f.walk = .None } }
+
+priv fn Finding.show(mut f: Finding, move found: Vec<str>) {
+    f.found = move found
+    f.lit = 0
+    f.version += 1
+}
+
+/// Asks for what the mention wants, unless that was asked last. What the search before it found stays till there is an answer.
+priv fn Finding.ask(mut f: Finding, now: u64, mut out: Vec<Act>) {
+    let asked: Option<(Of, str)> = if f.is_put_away { .None } else if f.mention is .Some(m) {
+        match m.asked {
+            .Agent { query } => .Some((.Agents, query.clone())),
+            .File { query } => if f.list is .Some(list) { .Some((.Files(list), query.clone())) } else { .None },
+        }
+    } else { .None }
+    if asked == f.asked { return }
+    f.asked = asked.clone()
+    f.number += 1
+    f.slow_at = .None
+    f.is_slow = false
+    f.is_pending = false
+    let .Some((of, query)) = asked else { return }
+    f.is_moved = false
+    if query.is_empty() || f.of != .Some(of) { f.show(if of is .Files(_) { f.first.clone() } else { f.agents.clone() }) }
+    if query.is_empty() { return f.of = .Some(of) }
+    let .Files(list) = of else {
+        if f.agents.is_empty() { return f.show([]) }
+        f.is_pending = true
+        return out.push(.Name { number: f.number, query: move query })
+    }
+    f.is_pending = true
+    f.slow_at = .Some(now + SLOW_MS)
+    out.push(.Match { list, number: f.number, query: move query })
+}
+
+/// What a search found; what a key that waited for it comes to. `has_rows`: the list has a row to stand in.
+pub fn Finding.matched(mut f: Finding, number: u64, files: Vec<str>, has_rows: bool) -> Took {
+    if !f.is_pending || number != f.number { return .Nothing }
+    let awaited = std.mem.replace(mut f.awaited, .None)
+    f.is_pending = false
+    f.slow_at = .None
+    f.is_slow = false
+    f.is_moved = false
+    f.of = if f.asked is .Some((of, _)) { .Some(of) } else { .None }
+    f.show(files.clone())
+    let .Some(is_enter) = awaited else { return .Nothing }
+    if !has_rows { .Nothing } else if !f.found.is_empty() { f.put(0) } else if is_enter { .Send } else { .Nothing }
+}
+
+/// Whether there is a list, or will be once the search is over: then it has its keys, if there is a row for it.
+pub fn Finding.is_there(f: Finding) -> bool {
+    if f.is_put_away || f.asked.is_none() { return false }
+    f.is_agents() || f.is_pending || !f.found.is_empty()
+}
+
+/// Whether it is of the agents.
+pub fn Finding.is_agents(f: Finding) -> bool { if f.asked is .Some((of, _)) { of == .Agents } else { false } }
+
+/// Lights the path before or after; it stops at the ends.
+pub fn Finding.step(mut f: Finding, is_up: bool) {
+    if f.found.is_empty() { return }
+    f.lit = if is_up { f.lit.saturating_sub(1) } else { std.num.min(f.lit + 1, f.found.len() - 1) }
+    f.is_moved = true
+}
+
+/// Takes the lit path. While the search goes on that is one of the rows before it only where a key has lit it.
+pub fn Finding.accept(mut f: Finding, is_enter: bool) -> Took {
+    if !f.is_there() { return .Nothing }
+    if f.is_pending && !f.is_moved {
+        f.awaited = .Some(is_enter)
+        return .Later
+    }
+    if f.found.is_empty() { return .Nothing }
+    f.awaited = .None
+    f.put(f.lit)
+}
+
+/// Nothing that waits is taken any more: the list has no row, or is out of sight.
+pub fn Finding.give_up(mut f: Finding) { f.awaited = .None }
+
+priv fn Finding.put(f: Finding, at: u64) -> Took {
+    let .Some(m) = f.mention else { return .Nothing }
+    let (text, caret) = if m.asked is .Agent { .. } { chord.mentions.insert_agent(f.text, f.caret, m.from, f.found[at]) } else { chord.mentions.insert(f.text, f.caret, m.from, f.found[at]) }
+    .Put { text, caret }
+}
+
+/// When it is to say that it searches.
+pub fn Finding.wake(f: Finding) -> Option<u64> { f.slow_at }
+
+pub fn Finding.due(mut f: Finding, now: u64) {
+    let .Some(at) = f.slow_at else { return }
+    if now < at { return }
+    f.slow_at = .None
+    f.is_slow = true
+}

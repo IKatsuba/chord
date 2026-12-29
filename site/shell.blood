@@ -1,0 +1,166 @@
+/// What stands around every page: the nav and its menu, the row of keys for a phone, the help row and the panel of keys.
+namespace site
+
+/// Below so many columns the site is laid out for a phone.
+const NARROW: u64 = 60
+/// The nav's rows: a blank one, its line, a blank one and a rule.
+const NAV_ROWS: u64 = 4
+const MENU_ROWS: u64 = 3
+
+const REPOSITORY: str = "https://github.com/IKatsuba/chord"
+
+/// One row that is put together from left to right, and where it can be tapped.
+struct Line {
+    text: cellkit.Styled = cellkit.Styled {}
+    width: u64 = 0
+    taps: Vec<Tap> = []
+}
+
+fn Line.push(mut l: Line, text: str, style: tui.Style = tui.Style {}) {
+    l.text.push(text, style)
+    l.width += cellkit.width.cells(text)
+}
+
+/// Its cells from `from` on do `act`.
+fn Line.tap(mut l: Line, from: u64, act: Act, is_button: bool = false) { l.taps.push(Tap { x: from, y: 0, width: l.width - from, act, is_button }) }
+
+fn button_face(is_main: bool) -> tui.Style { if is_main { tui.Style { foreground: colour(ACCENT), bold: true, reverse: true } } else { tui.Style { background: colour(RULE), bold: true } } }
+
+fn Line.button(mut l: Line, label: str, key: str, act: Act, is_main: bool) {
+    let from = l.width
+    let face = button_face(is_main)
+    l.push(" $label  ", face)
+    l.push("$key ", if is_main { face } else { tui.Style { foreground: colour(ACCENT), ..face } })
+    l.tap(from, act, true)
+}
+
+/// All of `other`, `apart` cells after it.
+fn Line.join(mut l: Line, other: Line, apart: u64) {
+    l.push(" ".repeat(apart))
+    let from: u64 = 0
+    for span in other.text.spans {
+        l.text.push(other.text.text[from..span.end], span.style)
+        from = span.end
+    }
+    for tap in other.taps { l.taps.push(Tap { x: tap.x + l.width, ..tap }) }
+    l.width += other.width
+}
+
+/// Adds the row to `rows`, over `ground`.
+fn Line.end(l: Line, mut rows: cellkit.Rows, ground: tui.Color = tui.Color {}) {
+    rows.row(ground)
+    rows.prefix(l.text)
+}
+
+priv fn github(is_lit: bool) -> Line {
+    let l = Line {}
+    l.push("GITHUB ↗", link(is_lit))
+    l.push(" g", muted())
+    l.tap(0, .GitHub, true)
+    l
+}
+
+/// The nav's line in `width` columns. The version's length may leave no room for GitHub.
+fn nav(route: Route, width: u64, version: str, is_lit: bool) -> Line {
+    let l = Line {}
+    l.push("  ")
+    l.push("CHORD", strong())
+    l.tap(2, .Home)
+    let right = Line {}
+    if width < NARROW {
+        right.push("MENU", strong())
+        right.push(" m", strong_accent())
+        right.tap(0, .Menu)
+    } else {
+        for (label, digit, section, act) in [("APP", "01", Section.App, Act.App), ("INSTALL", "02", .Install, .Install)] {
+            if right.width > 0 { right.push("    ") }
+            let from = right.width
+            let is_here = route.section() == .Some(section)
+            right.push("$digit ", tui.Style { reverse: is_here, ..strong_accent() })
+            right.push(label, tui.Style { bold: true, reverse: is_here })
+            right.tap(from, act)
+        }
+        let version_width = 4 + cellkit.width.cells(version)
+        if l.width + 4 + right.width + 4 + github(is_lit).width + version_width + 2 <= width { right.join(github(is_lit), 4) }
+        right.push("    ")
+        right.push(version, muted())
+    }
+    l.join(right, width.saturating_sub(l.width + right.width + 2))
+    l
+}
+
+/// Whether the nav has its link, which Tab goes to.
+fn has_link(line: Line) -> bool { line.taps.any({ tap => tap.act == .GitHub }) }
+
+/// The menu under the nav, with its rule. The row `marked` has the mark.
+fn menu(route: Route, width: u64, marked: u64) -> (cellkit.Rows, Vec<Tap>) {
+    let rows = cellkit.Rows {}
+    let taps: Vec<Tap> = []
+    rows.row()
+    for i in 0..MENU_ROWS {
+        let l = Line {}
+        l.push(if i == marked { " ❯ " } else { "   " }, accent())
+        if i < 2 {
+            let (label, section) = if i == 0 { ("APP", Section.App) } else { ("INSTALL", Section.Install) }
+            l.push("0${i + 1} ", strong_accent())
+            l.push(label, if route.section() == .Some(section) { strong_accent() } else { strong() })
+        } else { l.join(github(false), 3) }
+        l.end(mut rows)
+        taps.push(Tap { x: 0, y: i + 1, width, act: .Choose(i) })
+    }
+    rows.row()
+    rows.row()
+    rows.furniture("─".repeat(width), rule())
+    (rows, taps)
+}
+
+/// The keys that a phone's keyboard lacks, each to be tapped.
+fn key_row() -> Line {
+    let l = Line {}
+    for (label, code) in [("esc", terminal.KEY_ESCAPE), ("tab", terminal.KEY_TAB), ("←", terminal.KEY_LEFT), ("↑", terminal.KEY_UP), ("↓", terminal.KEY_DOWN), ("→", terminal.KEY_RIGHT), ("enter", terminal.KEY_ENTER), ("f1", terminal.KEY_F1)] {
+        l.push(" ")
+        let from = l.width
+        l.push(" $label ", tui.Style { reverse: true })
+        l.tap(from, .Key(code))
+    }
+    l
+}
+
+/// The help row's words: keys, each with what they do.
+fn help(entries: Vec<(str, str)>) -> cellkit.Styled {
+    let out = cellkit.Styled {}
+    for i in 0..entries.len() {
+        let (keys, words) = entries[i]
+        out.push(if i == 0 { " " } else { "  " })
+        out.push(keys, strong())
+        out.push(" $words", muted())
+    }
+    out
+}
+
+/// What of the panel has room in `room` rows, and whether a rule stands over it: not where the panel reaches the nav's own.
+fn panel_band(count: u64, room: u64, top: u64) -> (cellkit.Band, bool) {
+    let has_rule = count + 2 <= room
+    (cellkit.band(count, room.saturating_sub(if has_rule { 2 } else { 1 }), top), has_rule)
+}
+
+/// The panel of keys, the site's own first. The words keep their column while it scrolls.
+fn panel(entries: Vec<Entry>, width: u64, room: u64, top: u64) -> cellkit.Rows {
+    let all: Vec<(str, str)> = []
+    for is_own in [true, false] { for e in entries { if e.is_own == is_own { all.push((e.label(), e.words.clone())) } } }
+    let widest: u64 = 0
+    for (keys, _) in all { widest = std.num.max(widest, cellkit.width.cells(keys)) }
+    let (band, has_rule) = panel_band(all.len(), room, top)
+    let rows = cellkit.Rows {}
+    if has_rule { rows.row(); rows.furniture("─".repeat(width), muted()) }
+    rows.row()
+    rows.furniture(" Keys", strong())
+    if band.above { rows.row(); rows.furniture("   ↑ +${band.top} more", muted()) }
+    for (keys, words) in all[band.top..band.top + band.shown] {
+        rows.row()
+        rows.furniture("   $keys${" ".repeat(widest - cellkit.width.cells(keys))}  ", strong())
+        rows.furniture(words, muted())
+    }
+    if band.below { rows.row(); rows.furniture("   ↓ +${band.hidden_below()} more", muted()) }
+    rows
+}

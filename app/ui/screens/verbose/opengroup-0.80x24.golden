@@ -1,0 +1,59 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+      - with care
+
+ → to Agent(Look at the tests, all of them, and say which of them are slow and
+   ⎿  Look at it.
+
+      - with care
+
+ ⏺ Running 3 agents… (ctrl+o to expand)
+   ├─ Agent(Fix the parser) · 3 tool uses
+   │  ⎿  Agent(Inside)
+   ├─ Agent(Look at the tests, all of them, and say which of them are slow and
+   │  why that is so) · 3 tool uses · 0s
+   │  ⎿  Done
+   └─ Agent(Not begun) · 0 tool uses
+      ⎿  Initializing…
+
+ ››› Working… (0s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts                 Opus 5.6 · high effort
+    background  main's 2 agents running
+--- styles
+1:6-17 - - dim
+3:3-5 - - dim
+3:6-78 - - bold
+4:3-17 - - dim
+6:6-17 - - dim
+8:1-2 #47e7a5
+8:21-39 - - dim
+9:3-5 - - dim
+9:6-11 - - bold
+9:28-41 - - dim
+10:3-4 p244
+10:6-7 - - dim
+10:9-14 - - bold
+11:3-5 - - dim
+11:6-11 - - bold
+12:3-4 - - dim
+12:22-40 - - dim
+13:3-4 p244
+13:6-13 - - dim
+14:3-5 - - dim
+14:6-11 - - bold
+14:23-36 - - dim
+15:6-22 - - dim
+17:1-2 #d2ffe4
+17:2-4 #0a7470
+17:5-13 #47e7a5
+17:14-37 - - dim
+19:0-80 p244
+20:0-1 p244
+20:79-80 p244
+21:0-80 p244
+22:2-78 - - dim
+23:4-39 - - dim

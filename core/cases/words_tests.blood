@@ -1,0 +1,73 @@
+namespace chord.cases
+
+/// What each case's call says, and how its paths are shown.
+fn words(cases: str) -> str fails { std.json.Bad } {
+    let out = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        n += 1
+        out.push("case $n\n")
+        let doc = chord.json.read(line)?
+        let root = doc.root()
+        let t = chord.transcript.Transcript.new()
+        if root.get("updates") is .Some(updates) {
+            let it = updates.elems()
+            while it.next(updates) is .Some(each) {
+                if each.get("served") is .Some(call) {
+                    if chord.transcript.Served.read(call) is .Some(served) { t.served(served) }
+                    continue
+                }
+                let _ = t.apply("t", each, chord.transcript.Came { is_remote: false, is_unasked: false, at: .None })
+            }
+        }
+        if yes(root, "review") { t.reviewed("c", chord.transcript.Review { outcome: "caution", reason: "r" }) }
+        let server = if root.get("server") is .Some(name) { name.as_str() ?? "" } else { "" }
+        for each in t.entries { if each.body is .Tool { call } { say_call(call, yes(root, "asked"), yes(root, "over"), server, mut out) } }
+        let bases = chord.words.Bases { folders: texts_in(root, "folders"), homes: texts_in(root, "homes") }
+        for path in texts_in(root, "paths") { out.push("  ${chord.json.encoded(chord.words.shown_file(path, bases))}\n") }
+    }
+    out
+}
+
+priv fn yes(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+priv fn texts_in(n: std.json.DocNode, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if n.get(key) is .Some(all) {
+        let it = all.elems()
+        while it.next(all) is .Some(each) { out.push(each.as_str() ?? "") }
+    }
+    out
+}
+
+priv fn say_call(call: chord.transcript.ToolCall, is_asked: bool, is_over: bool, server: str, mut out: str) {
+    let guardian = match chord.words.guardian(call) {
+        .Hidden => "hidden",
+        .Reviewing => "reviewing",
+        .Block => "block",
+    }
+    let tone = match chord.words.tone(call, is_asked) {
+        .Pending => "pending",
+        .Running => "running",
+        .Done => "done",
+        .Failed => "failed",
+    }
+    out.push("  $guardian $tone\n")
+    let line = chord.words.headline(call, server)
+    for h in [line.clone(), line.first_line()] {
+        let arg = if h.arg is .Some(arg) { chord.json.encoded(arg) } else { "null" }
+        out.push("  ${chord.json.encoded(h.name)} ${chord.json.encoded(h.tag)} $arg\n")
+        out.push("   text ${chord.json.encoded(chord.json.plain(h.text()))}\n")
+    }
+    let o = chord.words.output(call, is_asked, is_over, false, server)
+    out.push("  ${o.hidden} hidden, ${o.edits.len()} edits\n")
+    for each in o.lines { out.push("    ${chord.json.encoded(each)}\n") }
+    for tail in o.terminals {
+        out.push("  terminal ${tail.hidden} ${chord.json.encoded(tail.note)} ${tail.has_failed}\n")
+        for each in tail.lines { out.push("    ${chord.json.encoded(each)}\n") }
+    }
+}
+
+test "what a tool call says" {
+    provide { std.sys.SystemFs } { check_answers("words", words(cases_of("words")?)?)? }
+}

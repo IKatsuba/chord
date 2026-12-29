@@ -1,0 +1,1059 @@
+/// A long list of entries, of which only those near the view keep their rows.
+namespace cellkit
+
+/// Where an entry that still grows left off, for `markdown` to go on from.
+pub struct Tail {
+    pub growing: bool = false
+    pub text: cellkit.gfm.Growing = cellkit.gfm.Growing.new()
+    /// Before the text, and before the first of its blocks that is not settled.
+    pub start: Last = Last {}
+    pub last: Last = Last {}
+}
+
+/// What an entry has drawn, in `width` cells. A list hands it to `build` empty, except to go on with an
+/// entry whose last build left `tail.growing`.
+pub struct Body {
+    pub width: u64 = 0
+    pub rows: Rows = Rows {}
+    pub tail: Tail = Tail {}
+}
+
+/// Which text an entry has. Another `base`: it was replaced, and is drawn from nothing. The same `base`
+/// with another `step`: text was only added at its end, so its last build may go on. From `growing` to
+/// not: it is finished, which is a build of its own even with no new text.
+@derive(Copy, Eq)
+pub struct Rev { pub base: u64 = 0, pub step: u64 = 0, pub growing: bool = false }
+
+/// Row `into` of entry `at`.
+@derive(Copy, Eq)
+priv struct Anchor { at: u64, into: u64 }
+
+/// An entry as the list knows it: how tall it is for `rev` and `look`, unless that has to be measured,
+/// and where in `List.kept` its rows are. `is_new`: it came where a measured one stood.
+@derive(Copy)
+priv struct Slot { id: u64, rev: Rev = Rev {}, look: u64 = 0, tall: Option<u64> = .None, kept: Option<u64> = .None, is_new: bool = false }
+
+priv struct Kept { at: u64, body: Body }
+
+/// An end of a selection: grapheme `off` of part `part` of entry `id`, which stands at `at`.
+@derive(Copy)
+priv struct Mouth { id: u64, at: u64, part: u64, off: u64 }
+
+priv fn Mouth.is_in(a: Mouth, b: Mouth) -> bool { a.at == b.at && a.part == b.part }
+
+priv fn Mouth.is_before(a: Mouth, b: Mouth) -> bool { a.at < b.at || a.at == b.at && (a.part < b.part || a.part == b.part && a.off < b.off) }
+
+/// What is selected of one part: its graphemes from `from` up to, not with, `to`. Text that comes to the part
+/// later is not selected; what is taken from it is cut off. `is_new`: not yet looked at whether any of it shows.
+@derive(Copy)
+priv struct Lease { id: u64, at: u64, part: u64, from: u64, to: u64, is_new: bool = true }
+
+/// An entry that the selection goes over.
+@derive(Copy)
+priv struct Over { id: u64, at: u64 }
+
+/// How many graphemes each part of an entry has, and whether any of it shows.
+priv struct Counted { rev: Rev, look: u64, width: u64, parts: Vec<(u64, bool)> }
+
+/// Where an entry stands that is gone, and how long a part is that is.
+priv const GONE: u64 = std.u64.MAX
+
+/// Where the first of the blocks outside the list stands: after all entries.
+priv const OUT: u64 = 0x4000_0000_0000_0000
+
+/// Text of the window that is not the list's, and that a selection goes on into from the list, or starts in: a plan, a
+/// draft. Each of its parts is a text by itself, copied on a line of its own; what is no part cannot be selected. Of its
+/// rows those from `from` up to, not with, `to` show, the first of them at `(x, y)` from the list's own corner, in
+/// `width` cells. A part of which no row shows is not there. Each `id` is another, and below 2^62; it may be that of an
+/// entry, which is not mixed up with it as long as those are below 2^62 or from 2^63 on.
+pub struct Outside { pub id: u64, pub rows: Rows, pub x: i64 = 0, pub y: i64, pub from: u64 = 0, pub to: u64, pub width: u64 }
+
+/// Cells that something else is drawn over, from the list's own corner: what is under them cannot be pointed at.
+@derive(Copy)
+pub struct Cover { pub x: i64, pub y: i64, pub width: u64, pub height: u64 }
+
+priv fn Outside.is_shown(o: Outside, p: u64) -> bool {
+    let (first, end) = text_rows(o.rows, p)
+    o.from < o.to && first < o.to && end > o.from
+}
+
+/// The rows of the text that part `p` is of, up to, not with, the second. Markdown is one text, however many parts it has.
+priv fn text_rows(r: Rows, p: u64) -> (u64, u64) {
+    let part = r.parts[p]
+    if part.foot > 0 { (part.top.to_u64(), part.foot.to_u64()) } else { (part.row.to_u64(), part.end.to_u64()) }
+}
+
+/// The two ends of a selection. While `is_held` the button is down and the view does not follow.
+@derive(Copy)
+priv struct Chosen {
+    anchor: Mouth
+    focus: Mouth
+    is_held: bool = true
+    /// The view followed before, and is to again unless it was scrolled meanwhile.
+    follows: bool
+    has_scrolled: bool = false
+    /// Where the pointer was last dragged to, and whether the view was scrolled under it since.
+    pointer: Option<(i64, i64)> = .None
+    is_due: bool = false
+    /// Its leases are not known yet.
+    is_open: bool = false
+    /// Something is selected, and the anchor is in the first part of it.
+    is_any: bool = false
+    is_forward: bool = true
+}
+
+/// Measured are the entries in view, those a page above and below it, those a step passed, and those
+/// below that changed. The rest count as tall as the measured ones are on average.
+pub struct List {
+    priv slots: Vec<Slot> = []
+    priv kept: Vec<Kept> = []
+    priv width: u64 = 0
+    priv view: u64 = 0
+    /// The rows of all entries, and what one not measured counts for in them.
+    priv content: u64 = 0
+    priv guess: u64 = 1
+    /// The row on top of the view, counted and by its entry; `None` while the view follows the end.
+    priv top: u64 = 0
+    priv anchor: Option<Anchor> = .None
+    /// What the last layout had on top, counted so, and by its entry; and the page it was laid out with.
+    priv laid_top: u64 = 0
+    priv laid: Option<Anchor> = .None
+    priv laid_page: u64 = 1
+    /// How many entries it had in view.
+    priv shown: u64 = 0
+    /// Rows stepped from `laid` since, few enough to measure all that they pass.
+    priv moved: Option<i64> = .None
+    /// Some entry below the view is not measured.
+    priv is_guess: bool = false
+    /// Two sums over the slots: of the heights, 0 where not measured, and of those not measured, 1 each. Apart,
+    /// so that another average changes no entry.
+    priv sure: tui.VList = tui.VList.new(64)
+    priv open: tui.VList = tui.VList.new(64)
+    /// The end was asked for while a selection is held: it is on the last row, and does not follow.
+    priv to_end: bool = false
+    priv chosen: Option<Chosen> = .None
+    /// What is selected, in order, and the entries it goes over: one that came between them since is not of it.
+    priv leases: Vec<Lease> = []
+    priv over: Vec<Over> = []
+    /// All below the list that can be selected, from the top down, and what lies over it or the list.
+    priv outside: Vec<Outside> = []
+    priv covers: Vec<Cover> = []
+    /// By entry, of those a selection goes over or may be dragged to.
+    priv counted: Map<u64, Counted> = Map.new()
+}
+
+/// The rows out of view. `about`: some of those below are not measured but taken as average.
+@derive(Copy, Eq, Show)
+pub struct Hidden { pub above: u64 = 0, pub below: u64 = 0, pub about: bool = false }
+
+pub fn List.new() -> List { List {} }
+
+pub fn List.len(l: List) -> u64 { l.slots.len() }
+
+/// Whether the view keeps to the end as entries grow. It does from the start, and while all fits.
+pub fn List.follows(l: List) -> bool { l.anchor.is_none() }
+
+/// As of the last layout and the steps since.
+pub fn List.hidden(l: List) -> Hidden {
+    let above = l.offset()
+    Hidden { above, below: l.content.saturating_sub(above + l.view), about: l.is_guess }
+}
+
+priv fn List.end(l: List) -> u64 { l.content.saturating_sub(l.view) }
+
+priv fn List.offset(l: List) -> u64 { if l.anchor.is_none() { l.end() } else { l.top } }
+
+/// Takes the entries' ids, each another, in order. The view goes by places, as the Dart app's does: what is put
+/// in above it moves it. An entry that comes to another place is measured again there, from the rows it has.
+pub fn List.sync(mut l: List, n: u64, id: u64 -> u64) {
+    let same: u64 = 0
+    while same < n && same < l.slots.len() && l.slots[same].id == id(same) { same += 1 }
+    if same == l.slots.len() {
+        for i in same..n { l.slots.push(Slot { id: id(i) }); l.push_tall(.None) }
+        return
+    }
+    let places: Map<u64, u64> = Map.new()
+    let old: Vec<Slot> = []
+    for i in same..l.slots.len() {
+        places.insert(l.slots[i].id, i - same)
+        old.push(l.slots[i])
+    }
+    l.slots.truncate(same)
+    l.sure.truncate(same)
+    l.open.truncate(same)
+    for i in same..n {
+        let slot = Slot { id: id(i) }
+        let was = places.lookup(slot.id)
+        if was is .Some(at) { slot = old[at] }
+        if was != .Some(i - same) {
+            slot.tall = .None
+            slot.is_new = i - same < old.len() && old[i - same].tall is .Some(_)
+        }
+        if slot.kept is .Some(k) { l.kept[k].at = i }
+        l.slots.push(slot)
+        l.push_tall(slot.tall)
+    }
+    // Rows of an entry that is gone are not where their slot says.
+    let held = l.kept.len()
+    for j in 0..held {
+        let k = held - 1 - j
+        if l.kept[k].at >= n || l.slots[l.kept[k].at].kept != .Some(k) { l.drop_kept(k) }
+    }
+    if l.anchor is .Some(a) && a.at >= n { l.anchor = .Some(Anchor { at: n.saturating_sub(1), into: 0 }) }
+    if l.laid is .Some(a) && a.at >= n { l.laid = .None }
+    l.find_chosen()
+}
+
+/// The last one takes the place of `kept[k]`.
+priv fn List.drop_kept(mut l: List, k: u64) {
+    let at = l.kept[k].at
+    if at < l.slots.len() && l.slots[at].kept == .Some(k) { l.slots[at].kept = .None }
+    let last = l.kept.len() - 1
+    if k < last {
+        let to = l.kept[last].at
+        if to < l.slots.len() && l.slots[to].kept == .Some(last) { l.slots[to].kept = .Some(k) }
+    }
+    let _ = l.kept.swap_remove(k) catch { NotFound { .. } => return }
+}
+
+/// Lays out a view of `width` by `height`: `build(i, mut body)` runs for each entry whose rows it needs,
+/// or whose height, and has not for this `rev(i)`, width and `look`. `look` is a number the app changes
+/// with anything else that rows depend on: the theme, verbose output, a height. In no height
+/// nothing is lost; in no width all heights are forgotten, and a view that is not held follows the end again.
+pub fn List.layout(mut l: List, width: u64, height: u64, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) {
+    l.view = height
+    if width == 0 { return l.forget(look, rev, build) }
+    let changed: Vec<u64> = []
+    if width != l.width {
+        l.measure_all()
+        l.width = width
+    } else {
+        for i in 0..l.slots.len() {
+            let s = l.slots[i]
+            if s.tall is .None {
+                if s.is_new { changed.push(i) }
+            } else if s.rev != rev(i) || s.look != look {
+                l.set_tall(i, .None)
+                changed.push(i)
+            }
+            l.slots[i].is_new = false
+        }
+    }
+    // What was in view is measured wherever the view goes: the average is of these too, as the Dart app has it.
+    if l.laid is .Some(a) { for i in a.at..std.num.min(a.at + l.shown, l.slots.len()) { let _ = l.tall(i, look, rev, build) } }
+    let near = l.fill(look, changed, rev, build)
+    l.moved = .None
+    l.count()
+    if (!l.is_held() || l.slots.is_empty()) && l.content <= l.view { l.anchor = .None }
+    if l.anchor is .Some(a) {
+        l.top = if l.to_end { l.end() } else { std.num.min(l.top_of(a), l.end()) }
+        l.anchor = .Some(l.at_row(l.top))
+    }
+    l.to_end = false
+    l.laid_top = l.offset()
+    l.laid_page = page_of(height)
+    l.laid = if l.content == 0 { .None } else { .Some(l.at_row(l.laid_top)) }
+    let last = l.show(look, rev, build)
+    l.shown = if l.laid is .Some(a) { last - a.at } else { 0 }
+    l.is_guess = false
+    if l.shown > 0 { l.is_guess = l.open.total_rows() > l.open.top(last) }
+    // Rows go with the distance, except those of an entry that still grows: it goes on from them.
+    let held = l.kept.len()
+    for j in 0..held {
+        let k = held - 1 - j
+        let at = l.kept[k].at
+        let goes_on = l.kept[k].body.tail.growing && rev(at).growing && l.slots[at].look == look
+        if !goes_on && (at < near.from || at >= near.to || l.slots[at].tall is .None) { l.drop_kept(k) }
+    }
+    let .Some(c) = l.chosen else { return }
+    l.count_over(look, rev, build)
+    let was = l.taken()
+    if !l.settle() {
+        l.clear()
+        if c.is_held { l.layout(width, height, look, rev, build) }
+        return
+    }
+    if !c.is_held { return }
+    // What came under a pointer that rests is selected only if the person scrolled it there.
+    if c.pointer is .Some((x, y)) {
+        let known = l.over.len()
+        l.lead(x, y, c.is_due || c.is_open, was)
+        // Those it goes over since may have more text than when the button went down.
+        if l.is_open() || l.over.len() > known {
+            l.count_over(look, rev, build)
+            l.lead(x, y, true, was)
+        }
+    }
+    if l.chosen is .Some(now) { l.chosen = .Some(Chosen { is_due: false, ..now }) }
+}
+
+/// No height is known any more.
+priv fn List.measure_all(mut l: List) {
+    l.moved = .None
+    l.kept.clear()
+    l.sure.clear()
+    l.open.clear()
+    for s in mut l.slots {
+        s.tall = .None
+        s.kept = .None
+        s.is_new = false
+        let _ = l.sure.push(0)
+        let _ = l.open.push(1)
+    }
+}
+
+priv fn List.push_tall(mut l: List, tall: Option<u64>) {
+    let _ = l.sure.push((tall ?? 0).to_i64())
+    let _ = l.open.push(if tall is .None { 1 } else { 0 })
+}
+
+/// The only way a slot that is in the list gets another height.
+priv fn List.set_tall(mut l: List, i: u64, tall: Option<u64>) {
+    l.slots[i].tall = tall
+    let _ = l.sure.set_height(i, (tall ?? 0).to_i64())
+    let _ = l.open.set_height(i, if tall is .None { 1 } else { 0 })
+}
+
+/// The rows above entry `i`.
+priv fn List.start(l: List, i: u64) -> u64 { l.sure.top(i).to_u64() + l.open.top(i).to_u64() * l.guess }
+
+/// Nothing has room. What is selected stays only where it has a line feed: that takes none.
+priv fn List.forget(mut l: List, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) {
+    l.measure_all()
+    l.width = 0
+    l.content = 0
+    l.shown = 0
+    if l.chosen is .Some(_) {
+        l.count_over(look, rev, build)
+        if !l.settle() { l.clear() }
+    }
+    l.anchor = if l.is_held() { .Some(Anchor { at: 0, into: 0 }) } else { .None }
+    l.top = 0
+    l.moved = .None
+    l.to_end = false
+    l.laid = .None
+    l.laid_top = 0
+    l.is_guess = false
+}
+
+/// The rows a page step goes: two of the last page stay.
+priv fn page_of(view: u64) -> u64 { std.num.max(view.saturating_sub(2), 1) }
+
+/// Builds the rows of entry `i`, or goes on with them.
+priv fn List.make(mut l: List, i: u64, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) {
+    let now = rev(i)
+    let k = l.slots[i].kept ?? l.kept.len()
+    if k == l.kept.len() { l.kept.push(Kept { at: i, body: Body { width: l.width } }) }
+    else if !l.kept[k].body.tail.growing || l.slots[i].rev.base != now.base || l.slots[i].look != look { l.kept[k].body = Body { width: l.width } }
+    build(i, mut l.kept[k].body)
+    l.slots[i] = Slot { id: l.slots[i].id, rev: now, look, tall: .None, kept: .Some(k) }
+    l.set_tall(i, .Some(l.kept[k].body.rows.len()))
+}
+
+/// The height of entry `i`, measured if it is not known.
+priv fn List.tall(mut l: List, i: u64, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) -> i64 {
+    let s = l.slots[i]
+    if s.tall is .None {
+        // Rows it brought from another place are still right.
+        if s.kept is .Some(k) && s.rev == rev(i) && s.look == look { l.set_tall(i, .Some(l.kept[k].body.rows.len())) } else { l.make(i, look, rev, build) }
+    }
+    (l.slots[i].tall ?? 0).to_i64()
+}
+
+/// Measures what the view needs to be exact, now and after the next step: itself, a page above and below
+/// it, and what the last steps passed; then the `changed` entries below it, the nearest first, as far as
+/// 4 pages go. Gives the entries of the view and the pages about it.
+priv fn List.fill(mut l: List, look: u64, changed: Vec<u64>, rev: u64 -> Rev, build: (u64, mut Body) -> ()) -> Range {
+    let n = l.slots.len()
+    if n == 0 { return Range {} }
+    let view = l.view.to_i64()
+    let page = page_of(l.view).to_i64()
+    let near = Range { from: 0, to: n }
+    let last = n - 1
+    if !l.to_end && l.anchor is .Some(kept_top) {
+        let top = if l.laid is .Some(from) && l.moved is .Some(by) { l.walk(from, by, look, rev, build) } else { kept_top }
+        l.anchor = .Some(top)
+        let into = top.into.to_i64()
+        let below = 0 - into
+        let i = top.at
+        last = i
+        while i < n && below < view + page {
+            if below < view { last = i }
+            below += l.tall(i, look, rev, build)
+            i += 1
+        }
+        near.to = i
+        // Where the end comes into the view it will be moved up, so what then shows above counts too.
+        let room = if i == n && below < view { view - below + page } else { page }
+        if room > page { last = n - 1 }
+        let above = into
+        let j = top.at
+        while j > 0 && above < room {
+            j -= 1
+            above += l.tall(j, look, rev, build)
+        }
+        near.from = j
+    } else {
+        let rows: i64 = 0
+        let i = n
+        while i > 0 && rows < view + page {
+            i -= 1
+            rows += l.tall(i, look, rev, build)
+        }
+        near.from = i
+    }
+    let left = 4 * page
+    for i in changed {
+        if left <= 0 { break }
+        if i > last && l.slots[i].tall is .None { left -= l.tall(i, look, rev, build) }
+    }
+    near
+}
+
+/// The place `by` rows from `from`, all that it passes measured.
+priv fn List.walk(mut l: List, from: Anchor, by: i64, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) -> Anchor {
+    let at = from.at
+    let into = from.into.to_i64() + by
+    while into < 0 && at > 0 {
+        at -= 1
+        into += l.tall(at, look, rev, build)
+    }
+    if into < 0 { into = 0 }
+    while at + 1 < l.slots.len() {
+        let tall = l.tall(at, look, rev, build)
+        if into < tall { break }
+        into -= tall
+        at += 1
+    }
+    Anchor { at, into: into.to_u64() }
+}
+
+/// Takes the average anew, and with it the rows of all.
+priv fn List.count(mut l: List) {
+    let sum = l.sure.total_rows().to_u64()
+    let known = l.slots.len() - l.open.total_rows().to_u64()
+    l.guess = if known == 0 { 1 } else { std.num.max((2 * sum + known) / (2 * known), 1) }
+    l.content = sum + (l.slots.len() - known) * l.guess
+}
+
+/// The row that `a` is, no further into its entry than that goes.
+priv fn List.top_of(l: List, a: Anchor) -> u64 {
+    l.start(a.at) + (if l.slots[a.at].tall is .Some(tall) { std.num.min(a.into, tall.saturating_sub(1)) } else { a.into })
+}
+
+/// The entry that has row `row`; of several that start there, the last, for only it has rows.
+priv fn List.at_row(l: List, row: u64) -> Anchor {
+    let from: u64 = 0
+    let to = l.slots.len()
+    while from + 1 < to {
+        let mid = (from + to) / 2
+        if l.start(mid) <= row { from = mid } else { to = mid }
+    }
+    Anchor { at: from, into: row - l.start(from) }
+}
+
+/// Builds what shows and holds no rows; the entry after the last that shows.
+priv fn List.show(mut l: List, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) -> u64 {
+    let .Some(top) = l.laid else { return l.slots.len() }
+    if l.view == 0 { return top.at }
+    let y = 0 - top.into.to_i64()
+    let i = top.at
+    while i < l.slots.len() && y < l.view.to_i64() {
+        let tall = l.tall(i, look, rev, build)
+        if tall > 0 && l.slots[i].kept is .None { l.make(i, look, rev, build) }
+        y += tall
+        i += 1
+    }
+    i
+}
+
+/// What a key or a wheel's notch does. Any step up stops following; one down that reaches the end
+/// starts it again. A list that fits stays.
+pub fn List.step(mut l: List, by: Step, is_up: bool) {
+    if l.chosen is .Some(c) && c.is_held { l.chosen = .Some(Chosen { has_scrolled: true, is_due: true, ..c }) }
+    l.to_end = false
+    if by == .End {
+        l.moved = .None
+        if !l.is_held() {
+            l.anchor = .None
+            return
+        }
+        l.to_end = true
+        l.top = l.end()
+        return
+    }
+    if l.content <= l.view { return }
+    if by == .Top {
+        l.top = 0
+        l.anchor = .Some(Anchor { at: 0, into: 0 })
+        l.moved = .None
+        return
+    }
+    let rows = if by == .Page { page_of(l.view) } else { 1 }
+    let from = l.offset()
+    if is_up {
+        if from == 0 && !l.follows() { return }
+        l.top = from.saturating_sub(rows)
+    } else {
+        if l.follows() { return }
+        if from + rows >= l.end() && !l.is_held() { return l.step(.End, false) }
+        let to = std.num.min(from + rows, l.end())
+        // Right after the end was asked for, the view stays where that found it: so the Dart app does.
+        if to == from { return }
+        l.top = to
+    }
+    l.went()
+}
+
+/// Puts row `into` of entry `at` on top of the view, or as near as the end lets it, unless it and all `height` rows from it on are
+/// in view as laid out last. The view then stays there and follows nothing, also at the end, while not all entries fit.
+pub fn List.reveal(mut l: List, at: u64, into: u64, height: u64) {
+    if at >= l.slots.len() || l.content <= l.view { return }
+    if l.laid is .Some(top) && l.offset() == l.laid_top && at >= top.at && at < top.at + l.shown {
+        let y = into.to_i64() - top.into.to_i64()
+        for i in top.at..at { y += (l.slots[i].tall ?? 0).to_i64() }
+        if y >= 0 && y + height.to_i64() <= l.view.to_i64() { return }
+    }
+    l.jump(at, into)
+}
+
+/// The same wherever that row is now.
+pub fn List.jump(mut l: List, at: u64, into: u64) {
+    if at >= l.slots.len() || l.content <= l.view { return }
+    if l.chosen is .Some(c) && c.is_held { l.chosen = .Some(Chosen { has_scrolled: true, is_due: true, ..c }) }
+    l.to_end = false
+    l.moved = .None
+    l.anchor = .Some(Anchor { at, into })
+    l.top = std.num.min(l.top_of(Anchor { at, into }), l.end())
+}
+
+/// The view was put to another row than the layout has.
+priv fn List.went(mut l: List) {
+    let by_rows = l.top.to_i64() - l.laid_top.to_i64()
+    l.moved = if l.laid is .Some(_) && by_rows.abs() <= 4 * l.laid_page.to_i64() { .Some(by_rows) } else { .None }
+    l.anchor = .Some(l.at_row(l.top))
+}
+
+/// Draws what was laid out into `area`, what is selected on `ink`, or in reverse where that is unset, and the frame of the block
+/// that is `lit` in its style. The marks in `rest` are dim.
+pub fn List.paint(l: List, mut g: terminal.Grid, area: ui.tokens.Area, ink: tui.Color = tui.Color {}, lit: Option<Lit> = .None, rest: Rest = Rest { of: [], style: tui.Style {} }) {
+    let .Some(top) = l.laid else { return }
+    let room = std.num.min(area.h.to_u64(), l.view)
+    let y: u64 = 0
+    let row = top.into
+    for i in top.at..l.slots.len() {
+        if y >= room { return }
+        if l.slots[i].kept is .Some(k) {
+            let picked = l.picked(i, l.kept[k].body.rows)
+            while row < l.kept[k].body.rows.len() && y < room {
+                let pick = Pick { ink }
+                for r in picked { if r.0 <= row && row < r.1 { pick.range = r.2 } }
+                let rim: Option<Rim> = if lit is .Some(one) && one.of.id == l.slots[i].id { l.kept[k].body.rows.rim(one.of.nth, row, one.style) } else { .None }
+                l.kept[k].body.rows.paint_lit(mut g, row, area.x.to_u64(), area.y.to_u64() + y, area.w.to_u64(), pick, rim, if rest.of.is_empty() { .None } else { l.kept[k].body.rows.resting(row, rest) })
+                row += 1
+                y += 1
+            }
+        }
+        row = 0
+    }
+}
+
+/// What the marks that beat are the marks of, in the items of which the last layout shows a row, and whether the mark itself is in sight.
+pub fn List.beats(l: List) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    let .Some(top) = l.laid else { return out }
+    let y: u64 = 0
+    let row = top.into
+    for i in top.at..l.slots.len() {
+        if y >= l.view { return out }
+        if l.slots[i].kept is .Some(k) {
+            let len = l.kept[k].body.rows.len()
+            let to = std.num.min(len, row + l.view - y)
+            for b in l.kept[k].body.rows.beats {
+                if row < to { out.push((b.of.clone(), b.run >= l.kept[k].body.rows.rows[row].first && b.run.to_u64() < end_run(l.kept[k].body.rows, to - 1))) }
+            }
+            if len > row { y += len - row }
+        }
+        row = 0
+    }
+    out
+}
+
+/// Tells what else of the window can be selected as it shows now, and what is drawn over it or over the list. To be
+/// called before `press` and `drag`, and while something is selected before `layout`.
+pub fn List.surround(mut l: List, move outside: Vec<Outside>, move covers: Vec<Cover>) {
+    l.outside = move outside
+    l.covers = move covers
+    if l.chosen is .None { return }
+    l.find_chosen()
+    l.count_outside()
+}
+
+/// What is selected on row `row` of the block `id` outside the list, of which `r` are the rows, for `Rows.paint`.
+pub fn List.pick(l: List, id: u64, r: Rows, row: u64, ink: tui.Color = tui.Color {}) -> Pick {
+    let pick = Pick { ink }
+    let .Some(p) = part_of(r, row) else { return pick }
+    for s in l.leases { if s.id == OUT + id && s.at >= OUT && s.part == p { pick.range = bytes_of(r, s) } }
+    pick
+}
+
+/// A block of code of an entry: the `nth` in it, from 0.
+@derive(Copy, Eq)
+pub struct CodeId { pub id: u64, pub nth: u64 }
+
+/// The blocks of code of which something is in view, from the top down, and on which row of the view the first row of
+/// their `Code.place` is.
+pub fn List.codes(l: List) -> Vec<(CodeId, i64)> {
+    let out: Vec<(CodeId, i64)> = []
+    let .Some(top) = l.laid else { return out }
+    let y = 0 - top.into.to_i64()
+    for i in top.at..std.num.min(top.at + l.shown, l.slots.len()) {
+        if l.slots[i].kept is .Some(k) {
+            for nth in 0..l.kept[k].body.rows.codes.len() {
+                let place = l.kept[k].body.rows.codes[nth].place
+                let first = y + place.y.to_i64()
+                if l.is_seen(place, first) { out.push((CodeId { id: l.slots[i].id, nth }, first)) }
+            }
+        }
+        y += (l.slots[i].tall ?? 0).to_i64()
+    }
+    out
+}
+
+/// Whether any cell of `place`, of which the first row is on row `first` of the view, is in view and not covered.
+priv fn List.is_seen(l: List, place: Spot, first: i64) -> bool {
+    for y in std.num.max(first, 0)..std.num.min(first + place.height.to_i64(), l.view.to_i64()) {
+        for x in place.x..std.num.min(place.x + place.width, l.width) { if !l.is_covered(x.to_i64(), y) { return true } }
+    }
+    false
+}
+
+/// A block of code, as long as the entry has it and its rows are there: those of the entries in view are.
+pub fn List.code(l: List, c: CodeId) -> Option<Code> {
+    for s in l.slots {
+        if s.id != c.id { continue }
+        let .Some(k) = s.kept else { return .None }
+        return if c.nth < l.kept[k].body.rows.codes.len() { .Some(l.kept[k].body.rows.codes[c.nth].clone()) } else { .None }
+    }
+    .None
+}
+
+/// A `[copy]` in view, or a `[run]`: its block, and where and of what text it was drawn. Another is there once any of that has changed.
+@derive(Copy, Eq)
+pub struct Button { pub of: CodeId, pub is_run: bool, priv from: i64, priv rev: Rev, priv width: u64 }
+
+/// The block whose button cell `(x, y)` of the view is on, unless some of that is covered.
+pub fn List.button(l: List, x: i64, y: i64) -> Option<CodeId> { .Some(l.button_at(x, y)?.of) }
+
+/// The same, to tell later whether it is still the one.
+pub fn List.button_at(l: List, x: i64, y: i64) -> Option<Button> {
+    let .Some((i, row)) = l.entry_at(y) else { return .None }
+    let .Some(k) = l.slots[i].kept else { return .None }
+    for nth in 0..l.kept[k].body.rows.codes.len() {
+        let frame = l.kept[k].body.rows.codes[nth].frame
+        if frame.y != row { continue }
+        let code = l.kept[k].body.rows.codes[nth].clone()
+        for (button, wide, is_run) in [(code.copy, COPY.len(), false), (code.run, RUN.len(), true)] {
+            let .Some(first) = button else { continue }
+            let from = (frame.x + first).to_i64()
+            if !is_within(x, from, wide) { continue }
+            for at in from..from + wide.to_i64() { if l.is_covered(at, y) { return .None } }
+            return .Some(Button { of: CodeId { id: l.slots[i].id, nth }, is_run, from, rev: l.slots[i].rev, width: l.width })
+        }
+    }
+    .None
+}
+
+priv fn List.is_covered(l: List, x: i64, y: i64) -> bool { l.covers.any { c => is_within(x, c.x, c.width) && is_within(y, c.y, c.height) } }
+
+/// Whether the button that selects is down. The view then follows nothing.
+pub fn List.is_held(l: List) -> bool { if l.chosen is .Some(c) { c.is_held } else { false } }
+
+/// The button went down on cell `(x, y)` of the view: a selection starts there if the cell shows text, or is
+/// on an empty line of one. Nothing is selected before the pointer has moved. The cells of this and of
+/// `drag` are those of the last layout, so what was scrolled or changed since is laid out first. `(x, y)` may be
+/// outside the view, on what `surround` told of.
+pub fn List.press(mut l: List, x: i64, y: i64) -> bool {
+    let .Some(at) = l.hit(x, y) else { return false }
+    l.clear()
+    if l.laid is .Some(top) { for i in top.at..std.num.min(top.at + l.shown, l.slots.len()) { if l.slots[i].kept is .Some(k) { l.count_parts(i, l.slots[i].rev, l.slots[i].look, l.kept[k].body.rows) } } }
+    l.count_outside()
+    let follows = l.follows()
+    l.top = l.offset()
+    l.went()
+    l.chosen = .Some(Chosen { anchor: at, focus: at, follows })
+    l.over.push(Over { id: at.id, at: at.at })
+    true
+}
+
+/// The pointer is over `(x, y)` now, in the view or outside. Over no text it leads to the nearest end of the
+/// part it was in; the view does not scroll by it. Where it leads over entries that were not in view since the button
+/// went down, only the next `layout` can say what is selected; that comes before `release` then. See `is_open`.
+pub fn List.drag(mut l: List, x: i64, y: i64) {
+    let .Some(c) = l.chosen else { return }
+    if !c.is_held { return }
+    l.chosen = .Some(Chosen { pointer: .Some((x, y)), ..c })
+    l.lead(x, y, true, [])
+}
+
+/// Whether something is selected, the button down or up.
+pub fn List.is_any(l: List) -> bool { if l.chosen is .Some(c) { c.is_any } else { false } }
+
+/// Whether a layout is needed to know what is selected.
+pub fn List.is_open(l: List) -> bool { if l.chosen is .Some(c) { c.is_open } else { false } }
+
+/// The button went up; whether something is selected. The view follows again if it did and was not scrolled.
+pub fn List.release(mut l: List) -> bool {
+    let .Some(c) = l.chosen else { return false }
+    if !c.is_held { return false }
+    if c.is_any { l.chosen = .Some(Chosen { is_held: false, ..c }) } else { l.drop_chosen() }
+    l.let_go(c)
+    c.is_any
+}
+
+/// Nothing is selected any more.
+pub fn List.clear(mut l: List) {
+    let .Some(c) = l.chosen else { return }
+    l.drop_chosen()
+    if c.is_held { l.let_go(c) }
+}
+
+priv fn List.drop_chosen(mut l: List) {
+    l.chosen = .None
+    l.leases.clear()
+    l.over.clear()
+    l.counted = Map.new()
+}
+
+priv fn List.let_go(mut l: List, c: Chosen) { if l.content <= l.view || c.follows && !c.has_scrolled { l.step(.End, false) } else { l.top = l.offset(); l.went() } }
+
+/// The selected text, a line feed between entries. An entry without rows is built for this alone.
+pub fn List.selected(mut l: List, rev: u64 -> Rev, build: (u64, mut Body) -> ()) -> str {
+    let out = ""
+    let j: u64 = 0
+    while j < l.leases.len() {
+        let i = l.leases[j].at
+        let end = j
+        while end < l.leases.len() && l.leases[end].at == i { end += 1 }
+        if i >= OUT { push_leases(mut out, l.outside[i - OUT].rows, l.leases[j..end], l.outside[i - OUT].width, true) } else if i < l.slots.len() {
+            if l.slots[i].kept is .Some(k) && l.slots[i].tall is .Some(_) && l.slots[i].rev == rev(i) {
+                push_leases(mut out, l.kept[k].body.rows, l.leases[j..end], l.width, false)
+            } else {
+                let b = Body { width: l.width }
+                build(i, mut b)
+                push_leases(mut out, b.rows, l.leases[j..end], l.width, false)
+            }
+        }
+        j = end
+    }
+    out
+}
+
+/// Adds what `leases`, all of one entry, copy of its rows. What stands before a part goes between it and any other
+/// text, as in the Dart app also where the part before it is not selected; a line feed, where they stand `apart`.
+priv fn push_leases(mut out: str, r: Rows, leases: [Lease], width: u64, apart: bool) {
+    for s in leases {
+        let text = copied_by(r, s, width)
+        if text.is_empty() { continue }
+        if !out.is_empty() { if s.part == 0 || apart { out.push("\n") } else { out.push(r.copy[r.parts[s.part - 1].to.to_u64()..r.parts[s.part].from.to_u64()]) } }
+        out.push(text)
+    }
+}
+
+/// What a selection of all of `r` copies, drawn in `width` cells.
+pub fn Rows.copied(r: Rows, width: u64) -> str {
+    let out = ""
+    let all: Vec<Lease> = [Lease { id: 0, at: 0, part: p, from: 0, to: std.u64.MAX } for p in 0..r.parts.len()]
+    push_leases(mut out, r, all, width, false)
+    out
+}
+
+priv fn copied_by(r: Rows, s: Lease, width: u64) -> str { if s.part < r.parts.len() { copy_of(r, s.part, bytes_of(r, s), width) } else { "" } }
+
+/// The bytes of a lease, as far as its part still goes.
+priv fn bytes_of(r: Rows, s: Lease) -> Range { if s.part < r.parts.len() { bytes_between(r, s.part, s.from, s.to) } else { Range {} } }
+
+/// What is selected of entry `i`, drawn as `r`: for the rows from the first number up to the second.
+priv fn List.picked(l: List, i: u64, r: Rows) -> Vec<(u64, u64, Range)> {
+    let low = l.lease_at(i)
+    let out: Vec<(u64, u64, Range)> = []
+    while low < l.leases.len() && l.leases[low].at == i {
+        let s = l.leases[low]
+        if s.part < r.parts.len() { out.push((r.parts[s.part].row.to_u64(), r.parts[s.part].end.to_u64(), bytes_of(r, s))) }
+        low += 1
+    }
+    out
+}
+
+/// The first lease of entry `i` or of one after it.
+priv fn List.lease_at(l: List, i: u64) -> u64 {
+    let (low, high) = (0u64, l.leases.len())
+    while low < high {
+        let mid = (low + high) / 2
+        if l.leases[mid].at < i { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+priv fn List.count_parts(mut l: List, i: u64, rev: Rev, look: u64, r: Rows) {
+    let parts: Vec<(u64, bool)> = []
+    for p in 0..r.parts.len() {
+        let all = Range { from: r.parts[p].from.to_u64(), to: r.parts[p].to.to_u64() }
+        parts.push((length_of(r, p), !copy_of(r, p, all, l.width).is_empty()))
+    }
+    l.counted.insert(l.slots[i].id, Counted { rev, look, width: l.width, parts })
+    l.renew(i)
+}
+
+/// Those of the blocks outside, whose text may be another each time.
+priv fn List.count_outside(mut l: List) {
+    for i in 0..l.outside.len() {
+        let parts: Vec<(u64, bool)> = []
+        for p in 0..l.outside[i].rows.parts.len() {
+            let all = Range { from: l.outside[i].rows.parts[p].from.to_u64(), to: l.outside[i].rows.parts[p].to.to_u64() }
+            parts.push(if l.outside[i].is_shown(p) { (length_of(l.outside[i].rows, p), !copy_of(l.outside[i].rows, p, all, l.outside[i].width).is_empty()) } else { (GONE, false) })
+        }
+        l.counted.insert(OUT + l.outside[i].id, Counted { rev: Rev {}, look: 0, width: 0, parts })
+        l.renew(OUT + i)
+    }
+}
+
+/// What is selected of entry `i` is to be looked at again.
+priv fn List.renew(mut l: List, i: u64) {
+    let j = l.lease_at(i)
+    while j < l.leases.len() && l.leases[j].at == i {
+        l.leases[j].is_new = true
+        j += 1
+    }
+}
+
+/// Counts the entries that the selection goes over, and while it is held all as far as the pointer may lead: their text
+/// may be another by the next layout. One without rows is built for this alone.
+priv fn List.count_over(mut l: List, look: u64, rev: u64 -> Rev, build: (u64, mut Body) -> ()) {
+    let all: Vec<u64> = []
+    for o in l.over { if o.at < OUT { all.push(o.at) } }
+    if l.chosen is .Some(c) && c.is_held && l.laid is .Some(top) {
+        let (from, to): (u64, u64) = if all.is_empty() { (top.at, 0) } else { (all[0], all[all.len() - 1] + 1) }
+        from = std.num.min(from, top.at)
+        to = std.num.min(std.num.max(to, top.at + l.shown), l.slots.len())
+        for i in from..to { all.push(i) }
+        // The others are counted once the pointer has led over them, if they changed since they were.
+        for i in 0..l.slots.len() {
+            if i >= from && i < to { continue }
+            let is_old = if l.counted.get_view(l.slots[i].id) is .Some(known) { known.rev != rev(i) || known.look != look || known.width != l.width } else { false }
+            if is_old { let _ = l.counted.remove(l.slots[i].id) }
+        }
+    }
+    for i in all {
+        if l.counted.get_view(l.slots[i].id) is .Some(known) && known.rev == rev(i) && known.look == look && known.width == l.width { continue }
+        let b = Body { width: l.width }
+        if l.slots[i].kept is .Some(k) && l.slots[i].tall is .Some(_) && l.slots[i].rev == rev(i) && l.slots[i].look == look { b.rows = l.kept[k].body.rows.clone() } else { build(i, mut b) }
+        l.count_parts(i, rev(i), look, b.rows)
+    }
+    // What does not show, as blanks dropped at a line's end, is not selected any longer than this.
+    for j in 0..l.leases.len() {
+        let s = l.leases[j]
+        if !s.is_new { continue }
+        l.leases[j].is_new = false
+        let .Some(c) = l.counted.get_view(s.id) else { continue }
+        if s.part >= c.parts.len() { continue }
+        let (all, shows) = c.parts[s.part]
+        if shows && (s.from > 0 || s.to < all) {
+            if s.at >= OUT { shows = !copied_by(l.outside[s.at - OUT].rows, s, l.outside[s.at - OUT].width).is_empty() } else if l.slots[s.at].kept is .Some(k) && l.slots[s.at].tall is .Some(_) && l.slots[s.at].rev == rev(s.at) && l.slots[s.at].look == look {
+                shows = !copied_by(l.kept[k].body.rows, s, l.width).is_empty()
+            } else {
+                let b = Body { width: l.width }
+                build(s.at, mut b)
+                shows = !copied_by(b.rows, s, l.width).is_empty()
+            }
+        }
+        if !shows { l.leases[j].to = s.from }
+    }
+}
+
+/// How many graphemes the part of `m` has; none if it is gone.
+priv fn List.length(l: List, m: Mouth) -> Option<u64> {
+    let .Some(c) = l.counted.get_view(m.id) else { return .None }
+    if m.at == GONE || m.part >= c.parts.len() || c.parts[m.part].0 == GONE { .None } else { .Some(c.parts[m.part].0) }
+}
+
+/// The entry shown on row `y` of the view, and which of its rows that is.
+priv fn List.entry_at(l: List, y: i64) -> Option<(u64, u64)> {
+    let .Some(top) = l.laid else { return .None }
+    if y < 0 || y >= l.view.to_i64() { return .None }
+    let row = top.into + y.to_u64()
+    for i in top.at..std.num.min(top.at + l.shown, l.slots.len()) {
+        let tall = l.slots[i].tall ?? 0
+        if row < tall { return .Some((i, row)) }
+        row -= tall
+    }
+    .None
+}
+
+priv fn List.hit(l: List, x: i64, y: i64) -> Option<Mouth> {
+    if l.is_covered(x, y) { return .None }
+    for i in 0..l.outside.len() {
+        let (left, top, from, to, width) = (l.outside[i].x, l.outside[i].y, l.outside[i].from, l.outside[i].to, l.outside[i].width)
+        if !is_within(x, left, width) || !is_within(y, top, to.saturating_sub(from)) { continue }
+        let row = from + (y - top).to_u64()
+        let .Some(at) = under(l.outside[i].rows, row, (x - left).to_u64(), width) else { return .None }
+        let .Some(p) = part_of(l.outside[i].rows, row) else { return .None }
+        return .Some(l.mouth(OUT + i, p, count_at(l.outside[i].rows, p, at.from)))
+    }
+    if x < 0 || x >= l.width.to_i64() { return .None }
+    let .Some((i, row)) = l.entry_at(y) else { return .None }
+    let .Some(k) = l.slots[i].kept else { return .None }
+    let r = l.kept[k].body.rows
+    let .Some(at) = under(r, row, x.to_u64(), l.width) else { return .None }
+    let .Some(p) = part_of(r, row) else { return .None }
+    .Some(l.mouth(i, p, count_at(r, p, at.from)))
+}
+
+priv fn is_within(x: i64, from: i64, n: u64) -> bool { x >= from && x < from + n.to_i64() }
+
+priv fn List.mouth(l: List, i: u64, part: u64, off: u64) -> Mouth { Mouth { id: l.id_at(i), at: i, part, off } }
+
+priv fn List.id_at(l: List, i: u64) -> u64 { if i >= OUT { OUT + l.outside[i - OUT].id } else { l.slots[i].id } }
+
+/// The places from the first up to and with the last.
+priv fn List.span(l: List, first: u64, last: u64) -> Vec<u64> {
+    let all: Vec<u64> = [i for i in first..std.num.min(last + 1, l.slots.len())]
+    if last >= OUT { for i in std.num.max(first, OUT)..last + 1 { all.push(i) } }
+    all
+}
+
+/// Moves the end that the pointer leads to what is under it. Not `is_free`, only within the parts of `was`.
+priv fn List.lead(mut l: List, x: i64, y: i64, is_free: bool, was: Vec<Mouth>) {
+    let .Some(c) = l.chosen else { return }
+    let found = l.hit(x, y)
+    if found is .None { found = l.beside(c.focus, x, y) }
+    let .Some(to) = found else { return }
+    if !is_free && !has_part(was, to) { return }
+    let .Some(most) = l.length(c.anchor) else { return }
+    let .Some(room) = l.length(to) else { return }
+    let anchor = Mouth { off: std.num.min(c.anchor.off, most), ..c.anchor }
+    to.off = std.num.min(to.off, room)
+    let (low, high) = if to.is_before(anchor) { (to, anchor) } else { (anchor, to) }
+    if is_free { l.over = [Over { id: l.id_at(i), at: i } for i in l.span(low.at, high.at)] }
+    l.leases.clear()
+    let is_open = false
+    if !low.is_in(high) || low.off != high.off {
+        for i in l.span(low.at, high.at) {
+            let id = l.id_at(i)
+            let count: u64 = if l.counted.get_view(id) is .Some(known) { known.parts.len() } else { is_open = is_free; 0 }
+            for part in (if i == low.at { low.part } else { 0 })..(if i == high.at { std.num.min(high.part + 1, count) } else { count }) {
+                let m = Mouth { id, at: i, part, off: 0 }
+                let .Some(all) = l.length(m) else { continue }
+                let from = if m.is_in(low) { low.off } else { 0 }
+                let to = if m.is_in(high) { std.num.min(high.off + 1, all) } else { all }
+                if from < to && (is_free || has_part(was, m)) { l.leases.push(Lease { id: m.id, at: i, part: m.part, from, to }) }
+            }
+        }
+    }
+    l.chose(Chosen { anchor, focus: to, is_open, ..c })
+}
+
+priv fn List.chose(mut l: List, c: Chosen) {
+    let is_any = !l.leases.is_empty()
+    l.chosen = .Some(Chosen { is_any, is_forward: !is_any || c.anchor.at == l.leases[0].at && c.anchor.part == l.leases[0].part, ..c })
+}
+
+/// The parts that the selection has now, those of its ends too, in order.
+priv fn List.taken(l: List) -> Vec<Mouth> {
+    let .Some(c) = l.chosen else { return [] }
+    let out: Vec<Mouth> = [Mouth { id: s.id, at: s.at, part: s.part, off: 0 } for s in l.leases]
+    for m in [c.anchor, c.focus] { if !has_part(out, m) { out.push(m); out.sort_by() { a, b => if a.is_before(b) { .Less } else if b.is_before(a) { .Greater } else { .Equal } } } }
+    out
+}
+
+priv fn has_part(ms: Vec<Mouth>, m: Mouth) -> bool {
+    let (low, high) = (0u64, ms.len())
+    while low < high {
+        let mid = (low + high) / 2
+        if ms[mid].at < m.at || ms[mid].at == m.at && ms[mid].part < m.part { low = mid + 1 } else { high = mid }
+    }
+    low < ms.len() && ms[low].is_in(m)
+}
+
+/// Where a cell without text leads to in the part that has `focus`; none if that part is out of view.
+priv fn List.beside(l: List, focus: Mouth, x: i64, y: i64) -> Option<Mouth> {
+    if focus.at == GONE { return .None }
+    if focus.at >= OUT {
+        let i = focus.at - OUT
+        if focus.part >= l.outside[i].rows.parts.len() || !l.outside[i].is_shown(focus.part) { return .None }
+        let left = l.outside[i].x
+        let row = y - l.outside[i].y + l.outside[i].from.to_i64()
+        let (first, end) = text_rows(l.outside[i].rows, focus.part)
+        let is_hidden = row < l.outside[i].from.to_i64() || row >= l.outside[i].to.to_i64()
+        if is_hidden && is_within(x, left, l.outside[i].width) && row >= first.to_i64() && row < end.to_i64() { return .Some(focus) }
+        // An empty line that is covered: the pointer is on its line feed, which does not show.
+        if is_within(x, left, l.outside[i].width) && is_feed(l.outside[i].rows, focus.part, row, x - left, l.outside[i].width) { return .Some(focus) }
+        return if nearest(l.outside[i].rows, focus.part, row, x - left) is .Some(to) { .Some(l.mouth(focus.at, focus.part, to)) } else { .Some(focus) }
+    }
+    let .Some(top) = l.laid else { return .None }
+    if focus.at < top.at || focus.at >= std.num.min(top.at + l.shown, l.slots.len()) { return .None }
+    let row = y + top.into.to_i64()
+    for i in top.at..focus.at { row -= (l.slots[i].tall ?? 0).to_i64() }
+    let .Some(k) = l.slots[focus.at].kept else { return .None }
+    let r = l.kept[k].body.rows
+    if focus.part >= r.parts.len() { return .None }
+    let (from, to) = text_rows(r, focus.part)
+    let (first, end) = (from.to_i64(), to.to_i64())
+    if first - row + y >= l.view.to_i64() || end - row + y <= 0 { return .None }
+    // Out of view, where more of the text would be.
+    if (y < 0 || y >= l.view.to_i64()) && is_within(x, 0, l.width) && row >= first && row < end { return .Some(focus) }
+    if is_within(x, 0, l.width) && is_feed(r, focus.part, row, x, l.width) { return .Some(focus) }
+    if nearest(r, focus.part, row, x) is .Some(to) { .Some(l.mouth(focus.at, focus.part, to)) } else { .Some(focus) }
+}
+
+priv fn is_feed(r: Rows, p: u64, row: i64, x: i64, width: u64) -> bool {
+    let .Some((_, edge)) = edge_near(r, p, row, x) else { return false }
+    if edge != .Feed { return false }
+    let line = r.rows[row.to_u64()]
+    if line.lane_end == 0 { return x < width.to_i64() - line.inset.to_i64() }
+    x >= line.lane.to_i64() && x < line.lane_end.to_i64()
+}
+
+/// Finds the selected entries again among others.
+priv fn List.find_chosen(mut l: List) {
+    let .Some(c) = l.chosen else { return }
+    let places: Map<u64, u64> = Map.new()
+    for i in 0..l.slots.len() { places.insert(l.slots[i].id, i) }
+    for i in 0..l.outside.len() { places.insert(OUT + l.outside[i].id, OUT + i) }
+    let leases: Vec<Lease> = []
+    for s in l.leases { if places.lookup(s.id) is .Some(at) { leases.push(Lease { at, ..s }) } }
+    leases.sort_by() { a, b => if a.at < b.at || a.at == b.at && a.part < b.part { .Less } else if a.at == b.at && a.part == b.part { .Equal } else { .Greater } }
+    l.leases = leases
+    let over: Vec<Over> = []
+    for o in l.over { if places.lookup(o.id) is .Some(at) { over.push(Over { at, ..o }) } }
+    over.sort_by() { a, b => a.at.cmp(b.at) }
+    l.over = over
+    l.chosen = .Some(Chosen { anchor: Mouth { at: places.lookup(c.anchor.id) ?? GONE, ..c.anchor }, focus: Mouth { at: places.lookup(c.focus.id) ?? GONE, ..c.focus }, ..c })
+}
+
+/// Cuts the selection to the text there is now. An end whose part is gone goes to the edge of what is left. False:
+/// nothing is left between the ends, and the selection is over.
+priv fn List.settle(mut l: List) -> bool {
+    let .Some(c) = l.chosen else { return true }
+    let left: Vec<Lease> = []
+    for s in l.leases {
+        let .Some(all) = l.length(Mouth { id: s.id, at: s.at, part: s.part, off: 0 }) else { continue }
+        let to = std.num.min(s.to, all)
+        if s.from < to { left.push(Lease { to, ..s }) }
+    }
+    if c.is_any && left.is_empty() { return false }
+    l.leases = left
+    let anchor: Option<Mouth> = if l.length(c.anchor) is .Some(all) { .Some(Mouth { off: std.num.min(c.anchor.off, all), ..c.anchor }) } else { l.edge(c.is_forward) }
+    let focus: Option<Mouth> = if l.length(c.focus) is .Some(all) { .Some(Mouth { off: std.num.min(c.focus.off, all), ..c.focus }) } else { l.edge(!c.is_forward) }
+    let .Some(a) = anchor else { return false }
+    let .Some(f) = focus else { return false }
+    l.chose(Chosen { anchor: a, focus: f, ..c })
+    true
+}
+
+/// The first grapheme that is selected, or the last.
+priv fn List.edge(l: List, is_first: bool) -> Option<Mouth> {
+    if l.leases.is_empty() { return .None }
+    let s = l.leases[if is_first { 0 } else { l.leases.len() - 1 }]
+    .Some(Mouth { id: s.id, at: s.at, part: s.part, off: if is_first { s.from } else { s.to - 1 } })
+}

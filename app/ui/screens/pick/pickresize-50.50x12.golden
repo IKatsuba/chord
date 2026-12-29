@@ -1,0 +1,36 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one
+
+ ╭──────────────────────────────────────────────╮
+ │ Resume a session                             │
+ │ Pick one of fake's earlier sessions to open. │
+ │                                              │
+ │   ↑    say hello                             │
+ │ ❯ ↓ 2. 5 minutes ago  ~/work                 │
+ │                                              │
+ │ Enter to resume · Ctrl+a for this directory  │
+ │ · Esc to quit                                │
+ ╰──────────────────────────────────────────────╯
+
+--- styles
+1:1-49 #b1b9f9
+2:1-2 #b1b9f9
+2:3-19 #b1b9f9 - bold
+2:48-49 #b1b9f9
+3:1-2 #b1b9f9
+3:3-47 - - dim
+3:48-49 #b1b9f9
+4:1-49 #b1b9f9
+5:1-2 #b1b9f9
+5:5-6 - - dim
+5:48-49 #b1b9f9
+6:1-4 #b1b9f9
+6:5-6 - - dim
+6:7-49 #b1b9f9
+7:1-49 #b1b9f9
+8:1-2 #b1b9f9
+8:3-46 - - dim
+8:48-49 #b1b9f9
+9:1-2 #b1b9f9
+9:3-16 - - dim
+9:48-49 #b1b9f9
+10:1-49 #b1b9f9

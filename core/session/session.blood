@@ -1,0 +1,999 @@
+// One session of an agent. Everything that happens to it goes through `step`, and what the world has to do
+// about it comes back, in order. The time is an argument: nothing here waits.
+namespace chord.session
+
+/// How long an agent has to be quiet after its answer before the next prompt goes, and how long that is
+/// waited for at most.
+const QUIET_MS: u64 = 1000
+const SETTLE_MS: u64 = 5000
+/// How long after the end of its stdout an agent's exit is waited for, to say how it ended.
+const EXIT_MS: u64 = 500
+
+const DISMISSED: str = "{\"outcome\":{\"outcome\":\"cancelled\"}}"
+
+/// Our requests that wait for an answer.
+@derive(Copy, Eq)
+enum What { Initialize, Create, Prompt, Steer, Put, Title, Account }
+@derive(Copy)
+struct Asked { call: i64, what: What }
+
+/// The turn of chord's that runs. `end` is its answer, once that has come and its last updates are waited for;
+/// `is_sent` once the agent has its prompt, and `is_sealed` once nothing more goes into it: it was asked to stop, or a prompt sent into
+/// it was not taken.
+struct Ours { id: str, end: Option<End> = .None, is_sent: bool = false, is_sealed: bool = false }
+
+/// The queue waits for the agent to fall silent, until `until` at most.
+@derive(Copy)
+struct Quiet { until: u64, after: After }
+
+/// After a turn's answer, the person's, or the stop of a turn that the agent began itself on a prompt sent into another.
+@derive(Copy, Eq)
+enum After { Turn, Answer, Steer }
+
+/// The files that the turn's prompt names are looked for. The agent has nothing of the prompt yet.
+struct Search { number: u64, text: str, names: Vec<str>, parts: Parts }
+
+/// An update from before the session was ready.
+struct Early { session: str, update: str }
+
+/// Why the agent did not start. `is_gone` where it went away by itself: then what it said last explains it. `said` is the agent's own reason, where `why` has more. `way` is what the
+/// person can do about it, where chord knows.
+struct StartFault { why: str, is_gone: bool, said: str = "", way: str = "", sign_in: Option<chord.account.SignIn> = .None }
+
+pub struct Session {
+    /// Never used again in the process.
+    pub number: u64
+    pub spec: Spec
+    pub phase: Phase = .New
+    /// What goes ahead of the next prompt, whoever sends that: of a lead or a member that was cleared its team's part.
+    pub first_part: Option<chord.record.TeamPart> = .None
+    /// Its start failed, and its process is still there.
+    is_ending: bool = false
+    /// Its start failed after `initialize`, and its process could not be ended: as in the Dart app nothing is then said of what chord ran.
+    is_unpinned: bool = false
+    /// The agent's id for it, empty until `session/new` has answered.
+    pub id: str = ""
+    /// The version of ACP the agent answered with, as it wrote it. chord does not judge it.
+    pub protocol: str = ""
+    /// The mode it is in, "" where the agent has none, and what it can be set to.
+    pub mode: str = ""
+    pub modes: Vec<Mode> = []
+    /// The mode asked for last that the agent has yet to answer. It is not in it.
+    pub pending_mode: Option<str> = .None
+    pub settings: Vec<Setting> = []
+    /// chord's commands and the agent's, by name.
+    pub commands: Vec<chord.commands.Item> = chord.commands.own()
+    /// The model it is on, by its name, where the agent says.
+    pub model: Option<str> = .None
+    /// The mode as the agent reports it, one that it does not offer too, with its name or "".
+    reported: Option<Mode> = .None
+    /// How much that thinks, in the agent's word.
+    pub effort: Option<str> = .None
+    pub transcript: chord.transcript.Transcript = chord.transcript.Transcript.new()
+    /// What the answer to the last prompt says of its tokens.
+    pub tokens: Option<Vec<(Tokens, chord.json.Number)>> = .None
+    /// What it has spent, what is known of its past among it.
+    pub spent: Spent = Spent {}
+    /// When it came up, where it ever did.
+    pub up_at: Option<u64> = .None
+    pub waits: Vec<Wait> = []
+    pub queue: Vec<Queued> = []
+    /// Whether its record is being read: the agent is started after that.
+    is_recalling: bool = false
+    /// What was, until the session is open.
+    past: chord.record.Past = chord.record.Past {}
+    /// The request the start waits on.
+    step_open: str = "initialize"
+    /// What it is called: by the person or by its agent, whoever said so last.
+    pub title: Option<str> = .None
+    /// The titles it is yet to be given, and the one that is out.
+    renames: Vec<Naming> = []
+    naming: Option<Naming> = .None
+    /// Whether the agent keeps a title for its sessions.
+    takes_titles: bool = false
+    /// Whether the agent has given it its id, which may be any text.
+    has_id: bool = false
+    is_claude: bool = false
+    offer: Offer = Offer {}
+    changes: Vec<Change> = []
+    doing: Option<Doing> = .None
+    /// How many notes and refusals have an id.
+    notes: u64 = 0
+    put: Option<Put> = .None
+    /// How many of the values it starts on are done with, and how many of those came to nothing.
+    started: u64 = 0
+    /// Those of chord's that the client's options stand for, once the first is to be asked for.
+    overridden: Option<Vec<Part>> = .None
+    refusals: u64 = 0
+    /// Whether the agent makes a new session of one that it has.
+    forks: bool = false
+    /// When it parted from the session it was made of, until the time of day of that is known.
+    pub undated: Option<u64> = .None
+    /// Whether the agent takes images in a prompt, and resources.
+    pub takes_images: bool = false
+    pub takes_resources: bool = false
+    /// Since when the session waits for the person, whichever requests come and go meanwhile. It holds while one is shown.
+    pub waiting_since: u64 = 0
+    /// The client's servers as the agent is given them.
+    given: Given = Given {}
+    /// The way to chord's own server for the launch under way, until the agent is told of it. Whoever starts its program puts it here.
+    pub door: Option<Door> = .None
+    /// Whether the title that is out was asked for after the change that was out then.
+    is_title_behind: bool = false
+    /// Whose ask the change under way is, 0 for none.
+    doing_for: u64 = 0
+    /// The method of the change that was out when the session closed, and when that or a title was asked for.
+    last_put: str = ""
+    last_since: u64 = 0
+    /// What was asked for and has no end as the start fails or the session closes: told once its agent is gone.
+    unended: Vec<Up> = []
+    /// The agent of a client's session is gone, or the turn over that its end was still awaited of. What waits goes on with the next `Clock`:
+    /// on this news the session may be closed, and then it ends in another way.
+    is_left_over: bool = false
+    /// What the agent says of its account, whether it did so by itself since it was asked, and the ways in that it offers.
+    pub account: chord.account.Account = .Untold
+    is_account_pushed: bool = false
+    ways: Vec<chord.account.Way> = []
+    /// What it refused for want of a sign-in and is still to be told.
+    unsigned: Option<Unsigned> = .None
+    peer: chord.acp.Peer = chord.acp.Peer.new()
+    enricher: Enricher = Enricher.new()
+    calls: Vec<Asked> = []
+    /// The subagents it announced, at any depth, in order.
+    agents: Set<str> = Set.new()
+    early: Vec<Early> = []
+    turn: Option<Ours> = .None
+    cycle: Option<Cycle> = .None
+    cycles: u64 = 0
+    /// The message the last piece of a prompt from elsewhere was of, and how many such prompts have their work
+    /// still to come.
+    remote_message: Option<str> = .None
+    owed: u64 = 0
+    quiet: Option<Quiet> = .None
+    /// Those that go on under it, as it began over them.
+    older: Vec<Quiet> = []
+    /// Whether the agent takes prompts into a turn that runs, and the rows of the queue on their way there.
+    takes_steers: bool = false
+    steers: Vec<Steer> = []
+    /// Whether a call, a request or the turn that a steer can wait for is over since it was last looked at.
+    is_roused: bool = false
+    /// The calls that run in the turn.
+    open_calls: Set<str> = Set.new()
+    /// Those the turn told of at all.
+    told_calls: Set<str> = Set.new()
+    /// The turn that the agent began itself on a prompt meant for another, until the next prompt, and how many there were.
+    own: Option<str> = .None
+    selves: u64 = 0
+    search: Option<Search> = .None
+    searches: u64 = 0
+    /// The turn of the person's command that runs, how many there were, and those over that no prompt has taken yet.
+    pub shell: Option<str> = .None
+    shells: u64 = 0
+    held: Vec<str> = []
+    /// What goes ahead of the person's next prompt, in the words of the messages it is in.
+    ahead: Vec<str> = []
+    /// How many runs of teams the person has begun in it.
+    ran: u64 = 0
+    /// The turn or cycle that ran last: what comes after it goes under it.
+    last: str = "session"
+    /// How many prompts have joined the transcript: each time the view goes to its end.
+    pub prompts: u64 = 0
+    /// When the agent last sent an update of this session, and when the last turn or cycle ended.
+    heard_at: Option<u64> = .None
+    ended_at: Option<u64> = .None
+    compactions: Set<str> = Set.new()
+    /// How many turns the person's prompts were given, and how many the messages of others.
+    turns: u64 = 0
+    messages: u64 = 0
+    /// A prompt was sent in it, or it was itself opened again: then the person is told how to come back.
+    pub is_resumable: bool = false
+    next_wait: u64 = 1
+    fault: Option<StartFault> = .None
+    /// What the error itself said where the session did not start, without the step it was in.
+    pub fault_said: str = ""
+    /// Why the session is not on the effort it was to start on.
+    pub effort_refused: Option<str> = .None
+    /// When the connection ended: nothing is written or read any more.
+    shut_at: Option<u64> = .None
+    /// The agent's last words, as far as they were there then.
+    shut_words: Words = Words {}
+    /// How a request fails now that the process is gone.
+    lost: Option<str> = .None
+    keeper: Keeper = Keeper {}
+    monitors: Monitors = Monitors {}
+    /// Another has its place; until its agent is stopped, the time by which it is.
+    pub is_left: bool = false
+    leave_by: Option<u64> = .None
+    /// It was left within the quiet after an answer, with something waiting for that: its agent has the whole time, as in the Dart app, however quiet it is.
+    leaves_late: bool = false
+    /// What has happened that the terminal is told by, and the title as far as that says it. Only with a person there.
+    moments: Vec<chord.telling.Moment> = []
+    told_title: Option<str> = .None
+}
+
+pub fn Session.new(number: u64, move spec: Spec) -> Session { Session { number, spec: move spec } }
+
+/// The one that takes the place of `s`, with the flags of the start again: `resume` is opened, else a new one. Turns are counted on.
+pub fn Session.next(s: Session, number: u64, resume: Option<Resume>) -> Session { Session { number, spec: Spec { resume: resume.clone(), fork: .None, ..s.spec.clone() }, turns: s.turns, messages: s.messages, selves: s.selves } }
+
+/// Whether another can be made of it.
+pub fn Session.can_fork(s: Session) -> bool { s.forks }
+
+/// Milliseconds until a `Clock` is due; 0 when it is.
+pub fn Session.due(s: Session, now: Now) -> Option<u64> {
+    if s.is_left_over { return .Some(0) }
+    let at = std.u64.MAX
+    for each in [s.last_at(), s.leave_at(), s.quiet_at(s.quiet), s.quiet_at(s.oldest()), s.end_at(), s.title_end_at(), s.steer_shown_at(), s.steer_lost_at(), s.account_end_at(), s.unsigned_at()] { at = std.num.min(at, each ?? std.u64.MAX) }
+    if at == std.u64.MAX { .None } else { .Some(at.saturating_sub(now.ms)) }
+}
+
+/// When what is waited for of the agent's updates is over.
+priv fn Session.quiet_at(s: Session, quiet: Option<Quiet>) -> Option<u64> { if quiet is .Some(q) { .Some(std.num.min((s.heard_at ?? 0) + QUIET_MS, q.until)) } else { .None } }
+
+priv fn Session.oldest(s: Session) -> Option<Quiet> { if s.older.is_empty() { .None } else { .Some(s.older[0]) } }
+
+/// When a request that the end of the connection left without an answer fails, if the agent's exit is not known
+/// by then.
+priv fn Session.end_at(s: Session) -> Option<u64> {
+    let .Some(shut) = s.shut_at else { return .None }
+    if s.put is .Some(put) { return .Some(std.num.max(shut, put.since) + EXIT_MS) }
+    if s.phase is .Opening && s.fault.is_none() { .Some(shut + EXIT_MS) } else { .None }
+}
+
+/// The same for what was out when the session closed.
+priv fn Session.last_at(s: Session) -> Option<u64> {
+    let .Some(shut) = s.shut_at else { return .None }
+    if s.phase is .Closing && (s.doing_for != 0 || !s.unended.is_empty()) { .Some(std.num.max(shut, s.last_since) + EXIT_MS) } else { .None }
+}
+
+/// The same for a title the agent was asked for.
+priv fn Session.title_end_at(s: Session) -> Option<u64> {
+    let .Some(shut) = s.shut_at else { return .None }
+    if s.naming is .Some(asked) { .Some(std.num.max(shut, asked.since) + EXIT_MS) } else { .None }
+}
+
+/// Whether the agent has given it an id, which it may before it is ready.
+pub fn Session.has_session(s: Session) -> bool { s.has_id }
+
+/// The program chord brought for the agent, to be named where the start failed; "" for none.
+pub fn Session.pinned(s: Session) -> str { if s.is_unpinned { "" } else { s.spec.pinned.clone() } }
+
+/// Once ready it takes prompts, also after its agent is gone: each is then drawn and fails.
+pub fn Session.takes_prompts(s: Session) -> bool { s.phase is .Ready || s.phase is .Gone { .. } }
+
+/// Puts what a command tells after all that is there.
+pub fn Session.report(mut s: Session, command: str, rows: Vec<chord.transcript.ReportRow>) { s.transcript.append("report", .Report { command: command.clone(), rows: rows.clone() }) }
+
+/// Puts a line of a command of chord's own after all that is there. `id` is no turn's and no other line's.
+pub fn Session.noted(mut s: Session, id: str, command: str, text: str, has_failed: bool) {
+    let was = s.transcript.changes
+    s.transcript.noted(id, command, text, has_failed)
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// The same of `/team`.
+pub fn Session.team_said(mut s: Session, id: str, command: str, text: str, has_failed: bool) {
+    let was = s.transcript.changes
+    s.transcript.append(id, .TeamSaid { command: command.clone(), text: text.clone(), has_failed })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// The same of a run that is over, which it shows by its receipt.
+pub fn Session.team_recorded(mut s: Session, id: str, command: str, call: chord.transcript.Served) {
+    let was = s.transcript.changes
+    s.transcript.append(id, .TeamRecorded { command: command.clone(), call: call.clone() })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// The same of the team it shows.
+pub fn Session.team_shown(mut s: Session, id: str, command: str, move shown: chord.transcript.ShownTeam) {
+    let was = s.transcript.changes
+    s.transcript.append(id, .TeamShown { command: command.clone(), shown: Box.new(move shown) })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// The row of a `/team` that lists the teams.
+pub fn Session.team_listed(mut s: Session, id: str, command: str) {
+    let was = s.transcript.changes
+    s.transcript.append(id, .TeamListed { command: command.clone() })
+    s.transcript.own += s.transcript.changes - was
+}
+
+/// Its list is closed.
+pub fn Session.team_unlisted(mut s: Session) {
+    let was = s.transcript.changes
+    s.transcript.unlist_teams()
+    s.transcript.own += s.transcript.changes - was
+}
+
+pub fn Session.step(mut s: Session, move e: Event, now: Now) -> Vec<Act> {
+    let out: Vec<Act> = []
+    match move e {
+        .Said { line } => s.said(line, now, mut out),
+        .Shut { words } => s.shut(words, now, mut out),
+        .Exited { exit, words } => s.exited(exit, words, now, mut out),
+        .Refused { why } => s.refused(why, mut out),
+        .Clock => s.clock(now, mut out),
+        .Want { want } => s.wanted(move want, now, mut out),
+        .Printed { is_error, text } => s.printed(is_error, text),
+        .Ran { code, is_stopped, error } => s.ran(code, is_stopped, error),
+        .Found { search, names } => s.found(search, names, now, mut out),
+        .Recalled { past } => s.recalled(move past, mut out),
+        .NotRecalled { why } => if s.is_recalling { s.unrecalled(why, mut out) },
+        .NotKept { why } => s.not_kept(why, mut out),
+        .Watching { run } => s.watching(run, mut out),
+        .NotWatched { run, why } => s.not_watched(run, why, mut out),
+        .Batch { run, event } => s.heard_batch(run, event, now, mut out),
+        .Unwatched { run, end, rest } => s.unwatched(run, end, rest, now, mut out),
+    }
+    s.drive_steers(now, mut out)
+    s.keep_out(mut out)
+    s.mark_title()
+    out
+}
+
+/// What has happened since this was asked last, in order. Whoever steps a session of the window's takes it each time.
+pub fn Session.take_moments(mut s: Session) -> Vec<chord.telling.Moment> { std.mem.replace(mut s.moments, []) }
+
+/// Nothing is told of a plan, not that it is asked and not that it is over.
+fn Session.mark_settled(mut s: Session, wait: Wait) { if !(wait.of is .Plan { .. }) { s.mark(.Settled { wait: wait.id }) } }
+
+fn Session.mark(mut s: Session, move moment: chord.telling.Moment) { if s.spec.who is .Person { s.moments.push(move moment) } }
+
+fn Session.mark_title(mut s: Session) {
+    if s.title == s.told_title { return }
+    s.told_title = s.title.clone()
+    s.mark(.Titled { title: s.title.clone() })
+}
+
+priv fn Session.wanted(mut s: Session, move want: Want, now: Now, mut out: Vec<Act>) {
+    match move want {
+        .Open => s.open(mut out),
+        .Send { prompt } => s.send(move prompt, now, mut out),
+        .Tell { prompt } => s.tell(move prompt, now, mut out),
+        .CancelPrompt { turn } => s.cancel_prompt(turn, now, mut out),
+        .StopSubagent { id } => s.stop_subagent(id, mut out),
+        .Interrupt => s.interrupt(false, now, mut out),
+        .StopToClose => s.interrupt(true, now, mut out),
+        .Steer => s.steer(.None, mut out),
+        .SteerPrompt { turn } => s.steer(.Some(turn), mut out),
+        .Answer { wait, option } => s.answer(wait, option, now, mut out),
+        .AskOwn { title, save } => s.ask_own(title, save, now, mut out),
+        .DropOwn { asked } => s.drop_own(now, mut out) { save => save.asked == asked },
+        .AnswerInput { wait, reply } => s.answer_input(wait, reply, now, mut out),
+        .AnswerPlan { wait, answer } => s.answer_plan(wait, answer, now, mut out),
+        .FillIn { wait, answer } => s.fill_in(wait, answer, mut out),
+        .SetOption { id, value, ask } => s.want_change(.Option { id, value, ask }, now, mut out),
+        .SetMode { id, ask } => s.want_change(.Mode { id, ask }, now, mut out),
+        .SetModel { id, ask } => s.want_change(.Model { id, ask }, now, mut out),
+        .Choose { pick, command } => s.want_change(.Pick { command, pick }, now, mut out),
+        .SetEffort { value, command } => s.want_change(.Effort { command, value }, now, mut out),
+        .ToggleFast => s.want_change(.Fast {}, now, mut out),
+        .Rename { title } => s.rename(title, now, mut out),
+        .Retitle { title, ask } => s.retitle(title, ask, now, mut out),
+        .Run { command } => s.run(command, mut out),
+        .StopRun => s.stop_run(mut out),
+        .NoteOpened { command, id, name, agent } => {
+            // It goes ahead of the person's next prompt, though the agent may be gone by then: a fault of the Dart app, copied.
+            s.ahead.push(chord.transcript.chord_sender().wrap("The person opened @$name ($agent) with /new; it has no prompt yet. It reports to you, and send_message reaches it."))
+            s.keep_opened(command, id, name, agent)
+        },
+        .NoteRan { command, call, note } => {
+            s.ahead.push(chord.transcript.chord_sender().framed(note))
+            s.keep_ran(command, call)
+        },
+        .NoteClosed { id } => s.keeper.add(chord.record.line("closed", [("agent", chord.json.encoded(id))])),
+        .NoteServed { call } => s.keep_served(call),
+        .Bind => s.keeper.begin(),
+        .HearTask { id, told } => s.hear_task(id, told, now, mut out),
+        .Monitor { asked, mark } => s.watch(asked, mark, now, mut out),
+        .StopMonitor { id, is_person } => s.stop_monitor(id, is_person, now, mut out),
+        .Leave => s.leave(now, mut out),
+        .Close => s.close(.None, now, mut out),
+    }
+}
+
+priv fn Session.clock(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if is_due(s.leave_at(), now) {
+        s.leave_by = .None
+        s.withdraw_all(mut out)
+        return out.push(.Stop)
+    }
+    if s.is_left_over { if s.phase is .Gone { words: last } {
+        let words = last.clone()
+        // The turn's end goes to the server too before anything else fails.
+        if s.fail_turn(words, now, mut out) { return }
+        s.fail_left(words.clone(), now, mut out)
+        s.advance(now, mut out)
+    } }
+    if is_due(s.last_at(), now) { s.tell_unended(s.shut_words, mut out) }
+    if is_due(s.steer_shown_at(), now) { s.name_steer() }
+    while is_due(s.quiet_at(s.oldest()), now) { s.settled_older(now, mut out) }
+    if is_due(s.quiet_at(s.quiet), now) { s.settled(now, mut out) }
+    if is_due(s.steer_lost_at(), now) { s.fail_steer(now, mut out) }
+    if is_due(s.account_end_at(), now) { s.lose_account(now, mut out) }
+    if is_due(s.unsigned_at(), now) { s.tell_unsigned(now, mut out) }
+    if s.title_is_first() && is_due(s.title_end_at(), now) { s.fail_titles(gone_words(s.shut_words), now, mut out) }
+    if is_due(s.end_at(), now) { s.cut_off(now, mut out) }
+    if is_due(s.title_end_at(), now) { s.fail_titles(gone_words(s.shut_words), now, mut out) }
+}
+
+priv fn Session.cut_off(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.put.is_some() {
+        s.fail_put(gone_words(s.shut_words), now, mut out)
+        return s.go_on(now, mut out)
+    }
+    s.unopened(StartFault { why: "it closed its connection before answering ${s.step_open}.", is_gone: true }, mut out)
+}
+
+priv fn is_due(at: Option<u64>, now: Now) -> bool { if at is .Some(ms) { ms <= now.ms } else { false } }
+
+// The start.
+
+/// Nothing of an earlier try is left: the new process counts its ids afresh.
+priv fn Session.open(mut s: Session, mut out: Vec<Act>) {
+    if !(s.phase is .New || s.phase is .Failed { .. }) { return }
+    s.phase = .Opening
+    s.id = ""
+    s.protocol = ""
+    s.peer = chord.acp.Peer.new()
+    s.enricher = Enricher.of(s.spec.agent)
+    s.calls = []
+    s.account = .Untold
+    s.ways = []
+    s.unsigned = .None
+    s.agents = Set.new()
+    s.early = []
+    s.waits = []
+    s.fault = .None
+    s.shut_at = .None
+    s.shut_words = Words {}
+    s.lost = .None
+    s.put = .None
+    s.started = 0
+    s.overridden = .None
+    s.has_id = false
+    s.keeper = Keeper {}
+    s.spent = Spent {}
+    s.up_at = .None
+    s.past = chord.record.Past {}
+    s.step_open = "initialize"
+    s.is_unpinned = false
+    s.takes_titles = false
+    s.forks = false
+    s.takes_steers = false
+    s.takes_images = false
+    s.takes_resources = false
+    s.given = Given {}
+    s.offer = Offer {}
+    s.commands = chord.commands.own()
+    s.read_offer()
+    if s.record_path() is .Some(path) {
+        s.is_recalling = true
+        return out.push(.Recall { path })
+    }
+    s.start(mut out)
+}
+
+fn Session.start(mut s: Session, mut out: Vec<Act>) {
+    out.push(.Start { spec: s.spec.clone() })
+    // Without the offer Claude's adapter takes its model a tool, and a script gets another reply.
+    let forms = "\"elicitation\":{\"form\":{},\"url\":{}},"
+    let notices = if s.spec.for_client() == .Some(false) { "" } else { ",\"notices\":{}" }
+    let kinds = if s.spec.for_client().is_some() { "\"subagents\":{},\"plan\":{}" } else { "\"plan\":{},\"subagents\":{}" }
+    let does = "{$forms$kinds,\"session\":{\"compaction\":{}$notices},\"_meta\":{\"terminal_output_delta\":true}}"
+    s.call(.Initialize, "initialize", "{\"protocolVersion\":1,\"clientCapabilities\":$does,\"clientInfo\":{\"name\":\"chord\",\"version\":${chord.json.encoded(chord.VERSION)}}}", mut out)
+}
+
+priv fn Session.initialized(mut s: Session, result: std.json.DocNode, mut out: Vec<Act>) {
+    if result.get("protocolVersion") is .Some(version) { s.protocol = chord.json.written(version) }
+    s.is_claude = if result.get("agentInfo") is .Some(info) { (text_of(info, "name") ?? "") == CLAUDE } else { false }
+    // Claude's adapter makes prompt suggestions, which chord never shows.
+    let meta = if s.is_claude { ",\"_meta\":{\"claudeCode\":{\"options\":{\"promptSuggestions\":false}}}" } else { "" }
+    s.takes_titles = has_ability(result, "title")
+    s.forks = has_ability(result, "fork")
+    s.takes_steers = has_steering(result)
+    s.takes_images = is_true(result, "promptCapabilities", "image")
+    s.takes_resources = is_true(result, "promptCapabilities", "embeddedContext")
+    s.given = Given.of(s.spec.brought.servers, s.spec.brought.barred, result, std.mem.take(mut s.door))
+    s.ways = chord.account.ways_of(result)
+    s.ask_account(result, mut out)
+    if s.spec.resume is .Some(from) { return s.reopen(from.id, result, meta, mut out) }
+    if s.spec.fork is .Some(from) { return s.ask_fork(from.id, meta, mut out) }
+    let options = if has_ability(result, "options") { s.initial_options() } else { "" }
+    s.step_open = "session/new"
+    let servers = s.given.list()
+    s.call(.Create, "session/new", "{\"cwd\":${chord.json.encoded(chord.json.as_held(s.spec.cwd))},\"mcpServers\":$servers$options$meta}", mut out)
+}
+
+/// The servers that the agent was not given, as `_meta["chord/held_back"]` has them: each an object in JSON.
+pub fn Session.held_back(s: Session) -> Vec<str> { s.given.held_back(s.spec.agent) }
+
+/// Tells the client's server something.
+fn Session.up(s: Session, move up: Up, mut out: Vec<Act>) { if s.spec.for_client().is_some() || up is .Warned { .. } && s.is_task() { out.push(.Tell { news: .Up { up: move up } }) } }
+
+/// Whether the agent says that it takes a prompt into a turn that runs.
+priv fn has_steering(result: std.json.DocNode) -> bool {
+    let .Some(meta) = result.get("_meta") else { return false }
+    let .Some(steering) = meta.get("steering") else { return false }
+    let .Some(supported) = steering.get("supported") else { return false }
+    supported.as_bool() == .Some(true)
+}
+
+/// Whether the agent offers something for sessions: `sessionCapabilities` has it, and it is not false in JavaScript.
+fn has_ability(result: std.json.DocNode, what: str) -> bool {
+    let .Some(agent) = result.get("agentCapabilities") else { return false }
+    let .Some(session) = agent.get("sessionCapabilities") else { return false }
+    if session.get(what) is .Some(options) { is_truthy(options) } else { false }
+}
+
+/// Whether a value is not false in JavaScript.
+fn is_truthy(value: std.json.DocNode) -> bool {
+    match value.kind() {
+        .Null => false,
+        .Bool => value.as_bool() == .Some(true),
+        .Number => value.as_f64() != .Some(0.0),
+        .Str => value.as_str() != .Some(""),
+        .Array | .Object => true,
+    }
+}
+
+/// The answer first, then what came before it: that is the newer word.
+priv fn Session.created(mut s: Session, result: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    if s.spec.resume.is_some() { return s.reopened(result, now, mut out) }
+    let .Some(id) = text_of(result, "sessionId") else { return s.unopened(StartFault { why: odd_answer(s.step_open, .Some(result)), is_gone: false }, mut out) }
+    s.id = move id
+    s.has_id = true
+    s.offer = Offer.of(.Some(result))
+    for i in 0..s.early.len() {
+        if s.early[i].session != s.id { continue }
+        let doc = read(s.early[i].update)
+        s.take_facts(doc.root())
+    }
+    s.read_offer()
+    s.go_on(now, mut out)
+}
+
+/// The start failed. That is told once the process is gone.
+fn Session.unopened(mut s: Session, move fault: StartFault, mut out: Vec<Act>) {
+    s.fault = .Some(move fault)
+    for w in s.waits { if !(w.place is .Unheard) { s.unended.push(.Settled { wait: w.id }) } }
+    s.withdraw_all(mut out)
+    s.early = []
+    s.calls = []
+    out.push(.Stop)
+}
+
+/// The same of one that has a session and is not on what it was asked for by: that is told at once, whatever becomes of its process.
+fn Session.turned_away(mut s: Session, move fault: StartFault, mut out: Vec<Act>) {
+    s.unopened(fault.clone(), mut out)
+    s.failed(fault, Words {}, mut out)
+    s.is_ending = true
+}
+
+priv fn Session.refused(mut s: Session, why: str, mut out: Vec<Act>) {
+    if s.phase is .Opening { s.failed(StartFault { why: why.clone(), is_gone: false }, Words {}, mut out) } else if s.phase is .Closing { s.closed(Words {}, mut out) }
+}
+
+fn Session.failed(mut s: Session, fault: StartFault, words: Words, mut out: Vec<Act>) {
+    let last: Option<Words> = if fault.is_gone { .Some(words.clone()) } else { .None }
+    s.phase = .Failed { why: fault.why.clone(), words: last.clone() ?? Words {} }
+    s.waits = []
+    s.calls = []
+    s.early = []
+    s.mark(.Failed)
+    // What a session offered that was refused for what it was to be on is nobody's.
+    s.show_offer(Offer {})
+    s.fault_said = if fault.is_gone { gone_words(words) } else if fault.said.is_empty() { fault.why.clone() } else { fault.said.clone() }
+    out.push(.Tell { news: .Failed { why: fault.why.clone(), words: move last, way: fault.way.clone(), sign_in: fault.sign_in.clone(), said: s.fault_said.clone() } })
+    for each in std.mem.replace(mut s.unended, []) { s.up(each.clone(), mut out) }
+}
+
+/// Why a request of the start failed, in the Dart app's words.
+priv fn refusal(method: str, fault: chord.acp.Fault) -> str {
+    if fault.code == chord.account.REQUIRED { return fault.message.clone() }
+    if fault.code == -32601 && method != "initialize" { return "it does not serve ACP sessions: not an ACP agent, or not at this version." }
+    "it refused $method: ${fault.message}"
+}
+
+/// ZeroClaw refuses a session for want of an agent alias where it has several and no default.
+priv fn way_on(agent: str, method: str, fault: chord.acp.Fault) -> str {
+    if agent != "zeroclaw" || fault.code != -32602 || method == "initialize" { return "" }
+    "Set a default agent: [acp] default_agent = \"<alias>\" in ZeroClaw's config, or start it with zeroclaw acp --agent <alias>."
+}
+
+fn odd_answer(method: str, result: Option<std.json.DocNode>) -> str {
+    let value = if result is .Some(r) { chord.json.bare(r) } else { "null" }
+    "The agent answered $method with $value."
+}
+
+/// How the process ended before it answered.
+priv fn ending(exit: Exit, method: str) -> str {
+    match exit {
+        .Code { code } => "it exited with code $code before answering $method.",
+        .Signal { number } => "it was stopped by ${signal_name(number)} before answering $method.",
+        .Unknown | .Stuck { .. } => "it closed its connection before answering $method.",
+    }
+}
+
+/// As the Dart app names them; no other has a name.
+pub fn signal_name(number: i32) -> str {
+    match number {
+        1 => "SIGHUP",
+        2 => "SIGINT",
+        3 => "SIGQUIT",
+        4 => "SIGILL",
+        6 => "SIGABRT",
+        8 => "SIGFPE",
+        9 => "SIGKILL",
+        11 => "SIGSEGV",
+        13 => "SIGPIPE",
+        14 => "SIGALRM",
+        15 => "SIGTERM",
+        _ => "SIG$number",
+    }
+}
+
+// The end.
+
+/// From now on nothing is written or read, and nobody is left to answer. The turn that runs is over only
+/// when the process is gone.
+priv fn Session.shut(mut s: Session, words: Words, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing && s.shut_at.is_none() {
+        s.shut_at = .Some(now.ms)
+        s.shut_words = words.clone()
+    }
+    if !(s.phase is .Opening || s.phase is .Ready) || s.shut_at.is_some() { return }
+    s.shut_at = .Some(now.ms)
+    s.shut_words = words.clone()
+    let _ = s.peer.close()
+    // One asked before the session was ready held nothing, so nothing waits for its end.
+    let has_heard = false
+    // What chord asks itself goes last, as in the Dart app.
+    for is_own in [false, true] {
+        for w in s.waits {
+            if w.place is .Unheard || !w.task.is_empty() || w.save.is_some() != is_own { continue }
+            if w.place.holds() { has_heard = true }
+            s.lapse(w, now)
+            s.up(.Settled { wait: w.id }, mut out)
+            s.mark_settled(w)
+        }
+    }
+    // Its tasks run on.
+    s.waits.retain { w => !w.task.is_empty() }
+    if has_heard && s.phase is .Ready { s.release(now, mut out) }
+}
+
+priv fn Session.exited(mut s: Session, exit: Exit, words: Words, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing {
+        s.keep_unanswered(now, mut out)
+        return s.closed(words, mut out)
+    }
+    if s.account is .Asked { s.account = .Unanswered }
+    if s.phase is .Opening { s.tell_unsigned(now, mut out) }
+    let is_starting = s.is_put()
+    if is_starting {
+        // It was there: this is no failed start.
+        s.shut(words, now, mut out)
+        s.lost = .Some(gone_words(words))
+        s.fail_put(gone_words(words), now, mut out)
+        s.go_on(now, mut out)
+    }
+    // Last, as what it was still asked may have turned it away just now: nothing is left to end.
+    s.is_ending = false
+    if s.phase is .Opening {
+        // As in the Dart app: the failed end takes the place of what the start failed for.
+        if exit is .Stuck { pid } {
+            s.is_unpinned = s.step_open != "initialize"
+            return s.failed(StartFault { why: "Agent process $pid did not exit after SIGKILL.", is_gone: false }, words, mut out)
+        }
+        let .Some(fault) = s.fault.clone() else { return s.failed(StartFault { why: ending(exit, s.step_open), is_gone: true }, words, mut out) }
+        return s.failed(fault, words, mut out)
+    }
+    if !(s.phase is .Ready) { return }
+    s.shut(words, now, mut out)
+    if s.title_is_first() { s.fail_asked_title(gone_words(words), mut out) }
+    // As in the Dart app (S7): ahead of the agent's end, unless its start was still in the works. The command
+    // behind this change begins then too, so that its note stands before the turn's end; it fails after everything else
+    // with the rest, as those do that waited for the start.
+    let was_put = s.put.is_some()
+    s.fail_put(gone_words(words), now, mut out)
+    if was_put { s.begin_command(now, mut out) }
+    s.fail_asked_title(gone_words(words), mut out)
+    s.phase = .Gone { words: words.clone() }
+    s.calls = []
+    s.stop_monitors(mut out)
+    s.transcript.disconnected(s.stamp(), .Some(now.ms))
+    s.mark(.Gone)
+    s.keep_gone(now)
+    out.push(.Tell { news: .Gone { words: words.clone() } })
+    // A client's server first hears of it, and cancels what it will not wait for.
+    if s.spec.who is .Client { .. } { s.is_left_over = true } else {
+        let _ = s.fail_turn(words, now, mut out)
+        return s.fail_left(words, now, mut out)
+    }
+    // The change behind the one that was out begins, and fails either way.
+    if was_put { s.go_on(now, mut out) }
+}
+
+/// As in the Dart app a prompt whose files are still looked for fails only after that.
+priv fn Session.fail_turn(mut s: Session, words: Words, now: Now, mut out: Vec<Act>) -> bool {
+    // It has its answer already.
+    if s.unsigned.is_some() {
+        s.tell_unsigned(now, mut out)
+        return true
+    }
+    let runs = if s.turn is .Some(turn) { turn.end.is_none() && s.search.is_none() } else { false }
+    if runs { s.ended(gone_end(words), now, mut out) }
+    runs
+}
+
+/// What waited for the agent fails.
+priv fn Session.fail_left(mut s: Session, words: Words, now: Now, mut out: Vec<Act>) {
+    s.is_left_over = false
+    s.fail_steer(now, mut out)
+    s.lost = .Some(gone_words(words))
+    s.fail_put(gone_words(words), now, mut out)
+    s.go_on(now, mut out)
+    s.fail_titles(gone_words(words), now, mut out)
+}
+
+fn gone_end(words: Words) -> End { .Failed { failure: chord.transcript.Failure { message: gone_words(words) } } }
+
+/// What is said of an agent that went.
+pub fn gone_words(words: Words) -> str { if words.tail.is_empty() { "The agent exited." } else { "The agent exited: ${words.tail}" } }
+
+/// Another takes its place. What the agent asked is answered with a no, and it is told to stop its work.
+priv fn Session.leave(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing || s.phase is .Closed { return }
+    s.is_left = true
+    let own = [each.clone() for each in s.queue if each.is_mine()]
+    if !own.is_empty() { out.push(.Tell { news: .GivenBack { prompts: move own } }) }
+    if s.turn is .Some(turn) { s.leaves_late = turn.end.is_some() }
+    let is_there = s.phase is .Ready && s.shut_at.is_none()
+    // No answer will end a cycle of the agent's own: it is over now, with what it cost, and its record has no line for that.
+    if s.turn.is_none() { if s.cycle is .Some(cycle) { s.keep_figures(cycle.id, .None, now) } }
+    if is_there {
+        // As the Dart app does: the turn is called off before what it asked is answered.
+        if s.cycle.is_some() || s.calls.any({ each => each.what is .Prompt }) || s.unsigned.is_some() { s.tell_cancel(now, mut out) }
+        s.withdraw_as_left(mut out)
+    }
+    s.close(if is_there { .Some(now.ms + SETTLE_MS) } else { .None }, now, mut out)
+}
+
+/// When the agent of one that was left is stopped: once its turn is over and it has been quiet for a while, or at the end of its time.
+priv fn Session.leave_at(s: Session) -> Option<u64> {
+    let by = s.leave_by?
+    .Some(if s.calls.is_empty() && !s.leaves_late { std.num.min((s.heard_at ?? 0) + QUIET_MS, by) } else { by })
+}
+
+/// Without a word of what was queued or ran. With `leave_by` the agent is stopped by then, and not at once.
+priv fn Session.close(mut s: Session, leave_by: Option<u64>, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing { if std.mem.replace(mut s.leave_by, .None).is_some() {
+        s.withdraw_all(mut out)
+        out.push(.Stop)
+    } }
+    if s.phase is .Closing || s.phase is .Closed { return }
+    s.stop_run(mut out)
+    s.stop_monitors(mut out)
+    s.shell = .None
+    s.stop_search(mut out)
+    let lives = (s.phase is .Opening || s.phase is .Ready || s.is_ending) && !s.is_recalling
+    if std.mem.replace(mut s.is_recalling, false) { out.push(.StopRecall) }
+    s.queue = []
+    s.drop_changes()
+    if s.naming is .Some(asked) { s.last_since = asked.since }
+    if s.put is .Some(put) {
+        s.last_put = put.method.clone()
+        s.last_since = std.num.max(s.last_since, put.since)
+    }
+    s.doing = .None
+    s.drop_titles()
+    s.pending_mode = .None
+    s.put = .None
+    s.quiet = .None
+    s.stop_steers(mut out)
+    s.early = []
+    // A refused turn that waits for the account has its answer: what it cost is all that is kept of it.
+    if s.unsigned.is_some() { if s.turn is .Some(turn) { s.keep_figures(turn.id.clone(), .None, now) } }
+    s.unsigned = .None
+    // A prompt that is out may yet say what it cost, and a client hears what became of its changes.
+    let is_asked = !s.unended.is_empty()
+    let is_doing = s.doing_for != 0
+    s.calls.retain { each => each.what is .Prompt || each.what is .Put && is_doing || each.what is .Title && is_asked }
+    s.keep_close()
+    s.is_left_over = false
+    if !lives { return s.closed(if s.phase is .Gone { words } { words.clone() } else { Words {} }, mut out) }
+    let is_stopped = s.fault.is_some()
+    if leave_by.is_some() { s.withdraw_as_left(mut out) } else { s.withdraw_all(mut out) }
+    s.phase = .Closing
+    s.leave_by = leave_by
+    if !is_stopped && leave_by.is_none() { out.push(.Stop) }
+}
+
+priv fn Session.closed(mut s: Session, words: Words, mut out: Vec<Act>) {
+    s.phase = .Closed
+    s.tell_unended(words, mut out)
+    s.leave_by = .None
+    s.waits = []
+    out.push(.Tell { news: .Closed })
+}
+
+/// What a client asked for before it closed the session ends without the agent's word.
+priv fn Session.tell_unended(mut s: Session, words: Words, mut out: Vec<Act>) {
+    s.tell_unset(.Some(internal(gone_words(words))), mut out)
+    s.tell_untitled(mut out)
+}
+
+/// The change that was out comes after those that waited for it.
+fn Session.tell_unset(mut s: Session, fault: Option<chord.acp.Fault>, mut out: Vec<Act>) {
+    let titles: Vec<Up> = []
+    for each in std.mem.replace(mut s.unended, []) { if each is .Titled { .. } { titles.push(each.clone()) } else { s.up(each.clone(), mut out) } }
+    s.unended = move titles
+    let ask = std.mem.replace(mut s.doing_for, 0)
+    if ask != 0 { s.up(.Set { ask, fault: fault.clone() }, mut out) }
+}
+
+fn Session.tell_untitled(mut s: Session, mut out: Vec<Act>) {
+    let rest: Vec<Up> = []
+    for each in std.mem.replace(mut s.unended, []) { if each is .Titled { .. } { s.up(each.clone(), mut out) } else { rest.push(each.clone()) } }
+    s.unended = move rest
+}
+
+// What the agent says.
+
+priv fn Session.said(mut s: Session, line: str, now: Now, mut out: Vec<Act>) {
+    if s.phase is .Closing && s.shut_at.is_none() { return s.hear_last(line, now, mut out) }
+    if !(s.phase is .Opening || s.phase is .Ready) || s.fault.is_some() || s.shut_at.is_some() { return }
+    let .Some(message) = chord.acp.message(line) else { return s.write(chord.acp.UNREADABLE, mut out) }
+    let heard = s.peer.hear(line, message.root())
+    let filled = s.enricher.hear(heard, message.root(), now.wall)
+    if filled is .First { line: before } {
+        let doc = read(before)
+        s.told("session/update", doc.root(), now, mut out)
+    }
+    if filled is .Instead { line: new } {
+        let doc = read(new)
+        s.take(heard, doc.root(), now, mut out)
+    } else { s.take(heard, message.root(), now, mut out) }
+}
+
+/// One message, `root` as chord filled it in.
+priv fn Session.take(mut s: Session, heard: chord.acp.Heard, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    match heard {
+        .Told { method } => s.told(method, root, now, mut out),
+        .Asked { ask, method } => s.asked(ask, method, root, now, mut out),
+        .Answered { call, fault } => s.answered(call, fault, root, now, mut out),
+        .Withdrawn { ask } => s.withdrawn(ask, now, mut out),
+        .Broken { reply } => s.write(reply, mut out),
+        .Nothing => {},
+    }
+}
+
+/// That a link has been followed goes to the client at any time.
+fn Session.followed(s: Session, root: std.json.DocNode, mut out: Vec<Act>) { if root.get("params") is .Some(params) { if params.is_object() { s.up(.Followed { params: chord.json.written(params) }, mut out) } } }
+
+priv fn Session.told(mut s: Session, method: str, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    if method == "elicitation/complete" { s.followed(root, mut out) }
+    if method == "auth/status_update" { return s.pushed_account(root, now, mut out) }
+    if method != "session/update" { return }
+    let .Some(params) = root.get("params") else { return }
+    let .Some(update) = update_of(params) else { return }
+    let session = text_of(params, "sessionId") ?? ""
+    // Those of a session that is opened again hold only once it is open: the values it starts on are put before that.
+    if s.has_id && session == s.id && !(s.phase is .Opening && s.spec.resume.is_some()) { s.take_facts(update) }
+    if s.phase is .Opening { s.early.push(Early { session: move session, update: chord.json.written(update) }) } else { s.updated(session, update, now, mut out) }
+}
+
+fn Session.asked(mut s: Session, ask: u64, method: str, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    match method {
+        "session/request_permission" => s.permission(ask, root.get("params"), now, mut out),
+        "elicitation/create" => s.elicited(ask, root.get("params"), now, mut out),
+        "cursor/create_plan" | "x.ai/exit_plan_mode" => s.planned(ask, method, root.get("params"), now, mut out),
+        _ => s.refuse(ask, chord.acp.Fault.unknown_method(method), mut out),
+    }
+}
+
+/// A form or a link. A client is asked, and the person. With nobody there a form is declined, or cancelled once the turn is over, and that is told; everything else is
+/// cancelled, never accepted.
+priv fn Session.elicited(mut s: Session, ask: u64, params: Option<std.json.DocNode>, now: Now, mut out: Vec<Act>) {
+    if s.spec.who is .Client { .. } && !(s.phase is .Closing) {
+        if params is .Some(p) { if text_of(p, "mode") is .Some(mode) { if mode is "form" | "url" { return s.pass_form(ask, p, now, mut out) } } }
+    }
+    if s.spec.who is .Person { if params is .Some(p) { return s.put_input(ask, p, now, mut out) } }
+    let is_form = if params is .Some(p) { match text_of(p, "mode") ?? "" {
+        "form" => true,
+        // A link without an address.
+        "url" => text_of(p, "url").is_none(),
+        _ => false,
+    } } else { false }
+    if !(s.spec.who is .Nobody { .. }) || !s.has_id || !is_form { return s.reply(ask, NO_FORM, mut out) }
+    if params is .Some(p) {
+        // Each question is told of by its own words.
+        if chord.forms.Questions.in_params(p) is .Some(questions) { for each in questions.all { out.push(.Tell { news: .Skipped { message: each.text.clone() } }) } } else { out.push(.Tell { news: .Skipped { message: text_of(p, "message") ?? "" } }) }
+    }
+    s.reply(ask, if s.is_leaving() { NO_FORM } else { "{\"action\":\"decline\"}" }, mut out)
+}
+
+const NO_FORM: str = "{\"action\":\"cancel\"}"
+
+priv fn Session.answered(mut s: Session, call: i64, fault: Option<chord.acp.Fault>, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    let .Some(what) = s.called(call) else { return }
+    let result: Option<std.json.DocNode> = root.get("result")
+    let object: Option<std.json.DocNode> = if result is .Some(r) { if r.is_object() { result } else { .None } } else { .None }
+    if what is .Prompt {
+        let end = prompt_end(fault, result, object)
+        s.tokens = if end is .Stopped { .. } { if object is .Some(answer) { tokens_of(answer) } else { .None } } else { .None }
+        // A turn refused so has not failed before its account is there.
+        if end is .Failed { failure } { if failure.code == .Some(chord.account.REQUIRED) { return s.refuse_unsigned(.Turn { failure: chord.transcript.Failure { sign_in: .Some(s.sign_in(failure.message)), ..failure.clone() } }, now, mut out) } }
+        return s.ended(end, now, mut out)
+    }
+    if what is .Account { return s.answered_account(if fault.is_some() { .None } else { object }, now, mut out) }
+    if what is .Steer { return s.steer_answered(object, now, mut out) }
+    if what is .Put { return s.put_answered(fault, result, now, mut out) }
+    if what is .Title { return s.titled(fault, result, now, mut out) }
+    let method = s.step_open.clone()
+    if fault is .Some(f) {
+        if f.code == chord.account.REQUIRED && method != "initialize" { return s.refuse_unsigned(.Start { fault: StartFault { why: s.unresumed(f.message), is_gone: false, sign_in: .Some(s.sign_in(f.message)) } }, now, mut out) }
+        return s.unopened(StartFault { why: refusal(method, f), is_gone: false, said: f.message.clone(), way: way_on(s.spec.agent, method, f) }, mut out)
+    }
+    let .Some(answer) = object else { return s.unopened(StartFault { why: s.unresumed(odd_answer(method, result)), is_gone: false }, mut out) }
+    if what is .Create { s.created(answer, now, mut out) } else { s.initialized(answer, mut out) }
+}
+
+/// Nothing makes up a reason the agent did not give.
+priv fn prompt_end(fault: Option<chord.acp.Fault>, result: Option<std.json.DocNode>, object: Option<std.json.DocNode>) -> End {
+    if fault is .Some(f) { return .Failed { failure: chord.transcript.Failure { message: f.message.clone(), code: .Some(f.code) } } }
+    if object is .Some(answer) { if text_of(answer, "stopReason") is .Some(reason) { return .Stopped { reason } } }
+    .Failed { failure: chord.transcript.Failure { message: odd_answer("session/prompt", result) } }
+}
+
+fn Session.called(mut s: Session, call: i64) -> Option<What> {
+    for i in 0..s.calls.len() {
+        if s.calls[i].call == call {
+            let taken = s.calls.remove(i) catch { NotFound { .. } => return .None }
+            return .Some(taken.what)
+        }
+    }
+    .None
+}
+
+/// An update of ours or of a subagent's of ours; that of any other session is dropped.
+fn Session.updated(mut s: Session, session: str, update: std.json.DocNode, now: Now, mut out: Vec<Act>) {
+    if !s.is_ours(session, update) { return }
+    let kind = text_of(update, "sessionUpdate") ?? ""
+    if session == s.id { return s.heard_own(kind, update, now, mut out) }
+    s.relay(session, update, mut out, false)
+    s.heard_at = .Some(now.ms)
+    let turn = s.stamp()
+    let came = chord.transcript.Came { at: .Some(now.ms), is_asked: s.shows_wait() }
+    let _ = s.transcript.apply_under(session, turn, update, came)
+    s.keep_update(turn, update, came, .Some(session.clone()), now)
+}
+
+/// Tells of an update of ours, where nobody looks at the transcript.
+fn Session.relay(s: Session, session: str, update: std.json.DocNode, mut out: Vec<Act>, is_unasked: bool) {
+    if !(s.spec.who is .Person) || s.is_task() || s.spec.for_client().is_some() { out.push(.Tell { news: .Relayed { update: chord.json.written(update), subagent: if session == s.id { "" } else { session.clone() }, is_unasked } }) }
+}
+
+/// Whether an update is of this session, or of a subagent that it or one of its has announced. One it announces is known from then on.
+fn Session.is_ours(mut s: Session, session: str, update: std.json.DocNode) -> bool {
+    if session != s.id && !s.agents.contains(session) { return false }
+    if (text_of(update, "sessionUpdate") ?? "") == "subagent_update" { if text_of(update, "sessionId") is .Some(id) { if id != s.id { let _ = s.agents.insert(move id) } } }
+    true
+}
+
+// What chord writes. Nothing, once the connection is over.
+
+fn Session.write(s: Session, line: str, mut out: Vec<Act>) { if s.shut_at.is_none() { out.push(.Write { line: line.clone() }) } }
+
+fn Session.call(mut s: Session, what: What, method: str, params: str, mut out: Vec<Act>) {
+    let (call, line) = s.peer.call(method, params)
+    s.enricher.asked(call, method, params)
+    s.calls.push(Asked { call, what })
+    s.write(line, mut out)
+}
+
+fn Session.reply(mut s: Session, ask: u64, result: str, mut out: Vec<Act>) { if s.peer.answer(ask, result) is .Some(line) { s.write(line, mut out) } }
+
+fn Session.refuse(mut s: Session, ask: u64, why: chord.acp.Fault, mut out: Vec<Act>) { if s.peer.refuse(ask, why) is .Some(line) { s.write(line, mut out) } }

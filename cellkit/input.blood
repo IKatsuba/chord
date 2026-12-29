@@ -1,0 +1,440 @@
+/// What stands between the terminal's bytes and Blood's decoder.
+namespace cellkit
+
+priv const OPEN: str = "\u{1b}[200~"
+priv const SHUT: str = "\u{1b}[201~"
+
+/// How long an escape may still become a longer key, how long the rest of a sequence may take, both as in the
+/// Dart app, and how long the rest of an answer that app does not ask for.
+priv const ESCAPE_NS: u64 = 30_000_000
+priv const SEQUENCE_NS: u64 = 100_000_000
+priv const ANSWER_NS: u64 = 250_000_000
+
+/// The longest sequence and answer waited for, in UTF-16 units as the Dart app counts, and the longest answer
+/// in bytes that the decoder reads.
+priv const SEQUENCE_MAX: u64 = 128
+priv const ANSWER_MAX: u64 = 1024
+priv const DECODED_MAX: u64 = 128
+
+/// Cuts the terminal's bytes as the Dart app does: takes pastes out, holds what is not whole yet, and gives
+/// the decoder whole keys and sequences only. Left to itself the decoder drops a paste over 1 MiB or with
+/// ctrl+c in it, reads one that stops half way as keys, takes ctrl+j for Enter, and types what is left of a
+/// sequence that came after an escape or too late.
+///
+/// Pasted text never acts as keys: outside a paste the six bytes of the mark open one, whatever was begun before
+/// them, however late each comes. The Dart app types the paste where its mark comes inside `ESC O` or an old
+/// mouse report, or is slower than a key may be.
+pub struct Filter {
+    /// Bytes of a character that is not whole.
+    raw: Vec<u8> = []
+    /// What is held until more comes or `deadline` passes.
+    rest: str = ""
+    /// When `rest` is let go; 0 for never.
+    pub deadline: u64 = 0
+    is_inside: bool = false
+    body: str = ""
+    /// A sequence was given up; its tail goes too, up to its last byte.
+    is_dropping: bool = false
+    /// How many bytes of `OPEN` the input ends with, whatever became of them as keys.
+    matched: u64 = 0
+}
+
+/// Reads on in `bytes`, which may be none, at `now`. Into `keys` goes what the decoder is to read, into
+/// `pastes` each paste that has ended, its line ends as LF; the decoder is shown an empty one in its place.
+pub fn Filter.feed(mut f: Filter, bytes: [u8], now: u64, mut keys: std.bytes.Bytes, mut pastes: Vec<str>) {
+    if f.deadline != 0 && now >= f.deadline {
+        let held = std.mem.replace(mut f.rest, "")
+        f.deadline = 0
+        f.read_keys(held, held.len(), mut keys)
+        f.let_go(mut keys)
+    }
+    if bytes.len() == 0 { return }
+    for b in bytes { f.raw.push(b) }
+    let whole = whole_end(f.raw)
+    if whole == 0 { return }
+    let text = std.mem.replace(mut f.rest, "")
+    let from = text.len()
+    text.push(std.text.from_utf8_lossy(f.raw[0..whole]))
+    f.raw = f.raw.slice(whole, f.raw.len())
+    f.read(text, from, mut keys, mut pastes)
+    f.deadline = if f.is_inside || f.rest.is_empty() { 0 } else { now + wait_of(f.rest) }
+}
+
+/// Whether something that is not whole yet is held.
+fn Filter.is_begun(f: Filter) -> bool { f.is_inside || !f.rest.is_empty() || !f.raw.is_empty() }
+
+priv fn wait_of(rest: str) -> u64 {
+    if is_answer(rest) { ANSWER_NS } else if rest.starts_with("\u{1b}[") || rest.starts_with("\u{1b}]") { SEQUENCE_NS } else { ESCAPE_NS }
+}
+
+/// Up to where `b` holds whole characters. What is no UTF-8 counts as whole.
+priv fn whole_end(b: [u8]) -> u64 {
+    for back in 1u64..4 {
+        if back > b.len() { break }
+        let at = b.len() - back
+        if b[at] >= 0x80 && b[at] < 0xC0 { continue }
+        if b[at] < 0xC2 || b[at] > 0xF4 || std.text.scalar_len(b[at]) <= back { break }
+        let next: u8 = if back > 1 { b[at + 1] } else { 0 }
+        let is_wrong = back > 1 && (b[at] == 0xE0 && next < 0xA0 || b[at] == 0xED && next > 0x9F || b[at] == 0xF0 && next < 0x90 || b[at] == 0xF4 && next > 0x8F)
+        return if is_wrong { b.len() } else { at }
+    }
+    b.len()
+}
+
+/// Reads `s`, whose bytes up to `from` were held.
+priv fn Filter.read(mut f: Filter, s: str, from: u64, mut keys: std.bytes.Bytes, mut pastes: Vec<str>) {
+    let i: u64 = 0
+    let at = from
+    loop {
+        if f.is_inside {
+            i = f.read_paste(s, i, mut keys, mut pastes)
+            if f.is_inside { return }
+            at = i
+        }
+        while at < s.len() && f.matched < OPEN.len() {
+            f.matched = if s.byte(at) == OPEN.byte(f.matched) { f.matched + 1 } else if s.byte(at) == 27 { 1 } else { 0 }
+            at += 1
+        }
+        if f.matched < OPEN.len() {
+            f.read_keys(s[i..].clone(), s.len() - i - std.num.min(f.matched, s.len() - i), mut keys)
+            return
+        }
+        // Of the mark only what is still held is taken back.
+        f.read_keys(s[i..at - std.num.min(OPEN.len(), at - i)].clone(), at - i, mut keys)
+        f.let_go(mut keys)
+        f.matched = 0
+        f.is_dropping = false
+        f.is_inside = true
+        i = at
+    }
+}
+
+/// Gives out what is held of a key that did not become whole, as the Dart app does when its time is up.
+priv fn Filter.let_go(mut f: Filter, mut keys: std.bytes.Bytes) {
+    let r = std.mem.replace(mut f.rest, "")
+    if r.is_empty() { return }
+    if r.starts_with("\u{1b}[") {
+        f.is_dropping = true
+    } else if r.starts_with("\u{1b}]") {
+        push_alt(mut keys, ']')
+        let is_open = r.ends_with("\u{1b}")
+        push_typed(mut keys, r[2..if is_open { r.len() - 1 } else { r.len() }])
+        if is_open { keys.push_str("\u{1b}[27u") }
+    } else if r.starts_with("\u{1b}P") {
+        if !is_answer(r) {
+            push_alt(mut keys, 'P')
+            push_typed(mut keys, r[2..])
+        }
+    } else {
+        keys.push_str("\u{1b}[27u")
+        push_typed(mut keys, r[1..])
+    }
+}
+
+/// Alt with a letter that would start a string if it stood after an escape.
+priv fn push_alt(mut keys: std.bytes.Bytes, c: u8) {
+    keys.push_str("\u{1b}[")
+    keys.push_u64(c.to_u64())
+    keys.push_str(";3u")
+}
+
+/// Passes on typed text. A character of the private area goes as text without a key (`CSI 0;1;c u`), as the
+/// decoder has the arrows and their like under the same numbers.
+priv fn push_typed(mut keys: std.bytes.Bytes, text: str) {
+    for c in text.chars() {
+        if is_private(c) { push_private(mut keys, c, 1) } else { keys.push_str(std.text.from_scalar(c)) }
+    }
+}
+
+priv fn push_private(mut keys: std.bytes.Bytes, c: u32, mods: u64) {
+    keys.push_str("\u{1b}[0;")
+    keys.push_u64(mods)
+    keys.push_byte(';')
+    keys.push_u64(c.to_u64())
+    keys.push_byte('u')
+}
+
+priv fn is_private(c: u32) -> bool { c >= 57344 && c <= 63743 }
+
+/// Passes on the keys in `s` and holds what is not whole or reaches past `limit`, where a paste's mark may have
+/// started.
+priv fn Filter.read_keys(mut f: Filter, s: str, limit: u64, mut keys: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let end = i + 1
+        let before = keys.len()
+        if i >= limit { end = i } else if f.is_dropping {
+            f.is_dropping = !is_final(b) && b != 27
+            if b == 27 { continue }
+        } else if b == '\n' {
+            // In raw mode Enter is CR. This is ctrl+j as kitty writes it.
+            keys.push_str("\u{1b}[106;5u")
+        } else if b == 0xEE || b == 0xEF {
+            let c = std.text.decode_char(s, i)
+            push_typed(mut keys, s[i..i + c.len])
+            end = i + c.len
+        } else if b != 27 { keys.push_byte(b) } else { end = f.read_escape(s, i, mut keys) }
+        if end == i || end > limit {
+            keys.truncate(before)
+            f.rest = s[i..].clone()
+            return
+        }
+        i = end
+    }
+}
+
+/// Reads the paste on from `i`, and says where to go on.
+priv fn Filter.read_paste(mut f: Filter, s: str, i: u64, mut keys: std.bytes.Bytes, mut pastes: Vec<str>) -> u64 {
+    let end = s.find_from(SHUT, i) catch { std.NotFound => s.len() }
+    if end < s.len() {
+        f.body.push(s[i..end])
+        pastes.push(std.mem.replace(mut f.body, "").replace("\r\n", "\n").replace("\r", "\n"))
+        f.is_inside = false
+        keys.push_str(OPEN)
+        keys.push_str(SHUT)
+        return end + SHUT.len()
+    }
+    // The end of the text may be the start of the mark.
+    let held = std.num.min(SHUT.len() - 1, s.len() - i)
+    while !s.is_char_boundary(s.len() - held) || !SHUT.starts_with(s[s.len() - held..]) { held -= 1 }
+    f.body.push(s[i..s.len() - held])
+    f.rest = s[s.len() - held..].clone()
+    s.len()
+}
+
+/// Reads what the escape at `i` starts and says where it ends; `i` when it is not whole.
+priv fn Filter.read_escape(mut f: Filter, s: str, i: u64, mut keys: std.bytes.Bytes) -> u64 {
+    if i + 1 == s.len() { return i }
+    let b = s.byte(i + 1)
+    match b {
+        '[' => f.read_sequence(s, i, mut keys),
+        ']' => read_osc(s, i, mut keys),
+        'P' => read_dcs(s, i, mut keys),
+        'O' => {
+            let end = after(s, i + 2, 1)
+            if end == 0 { return i }
+            if is_cursor(s.byte(i + 2)) { keys.push_str(s[i..end]) }
+            end
+        },
+        27 => {
+            keys.push_str("\u{1b}[27u")
+            i + 1
+        },
+        '\n' => {
+            keys.push_str("\u{1b}[106;7u")
+            i + 2
+        },
+        '_' | '^' | 'X' => {
+            push_alt(mut keys, b)
+            i + 2
+        },
+        _ => {
+            let c = std.text.decode_char(s, i + 1)
+            if is_private(c.c) { push_private(mut keys, c.c, 3) } else { keys.push_str(s[i..i + 1 + c.len]) }
+            i + 1 + c.len
+        },
+    }
+}
+
+/// Where `n` characters from `from` end; 0 if they are not all there.
+priv fn after(s: str, from: u64, n: u64) -> u64 {
+    let j = from
+    for _ in 0..n {
+        if j >= s.len() { return 0 }
+        j += std.text.decode_char(s, j).len
+    }
+    j
+}
+
+/// The arrows, End, Home and F1 to F4.
+priv fn is_cursor(b: u8) -> bool { b >= 'A' && b <= 'D' || b == 'F' || b == 'H' || b >= 'P' && b <= 'S' }
+
+priv fn is_final(b: u8) -> bool { b >= 0x40 && b <= 0x7E }
+
+priv fn Filter.read_sequence(mut f: Filter, s: str, i: u64, mut keys: std.bytes.Bytes) -> u64 {
+    let j = i + 2
+    let is_sound = true
+    while j < s.len() && !is_final(s.byte(j)) && s.byte(j) != 27 {
+        if s.byte(j) < 0x20 || s.byte(j) > 0x3F { is_sound = false }
+        j += 1
+    }
+    if j < s.len() && s.byte(j) == 27 { return j }
+    if j - i > SEQUENCE_MAX {
+        f.is_dropping = j == s.len()
+        return if j < s.len() { j + 1 } else { j }
+    }
+    if j == s.len() { return i }
+    if j == i + 2 && s.byte(j) == 'M' {
+        // An old mouse report.
+        let end = after(s, i + 3, 3)
+        return if end == 0 { i } else { end }
+    } else if is_sound {
+        let last = s.byte(j)
+        let is_answer = s.byte(i + 2) == '?'
+        if last == 'u' && !is_answer || last == 'Z' || last == '~' || is_cursor(last) {
+            read_key(s[i + 2..j], last, mut keys)
+        } else if last == 'u' {
+            // The keys that are on, but not that they carry their place (4): the decoder would then give every
+            // key a place, and only one that the terminal named is another reading of it.
+            let flags = std.num.parse_u64(s[i + 3..j]) catch { std.Malformed => return j + 1, std.Overflow { .. } => return j + 1 }
+            keys.push_str("\u{1b}[?${flags & (std.u64.MAX ^ 4)}u")
+        } else if is_report(s[i + 2..j], last) { keys.push_str(s[i..j + 1]) }
+    }
+    j + 1
+}
+
+/// Whether it is the mouse, the focus, a size or an answer. Everything else the decoder must not see: some of
+/// it is a key of old terminals to it. Nor may what starts with `=`, as Blood's own host writes past us.
+priv fn is_report(params: str, last: u8) -> bool {
+    match last {
+        'M' | 'm' => is_mouse(params, last == 'm'),
+        'c' | 'y' | 'n' => params.starts_with("?"),
+        'I' | 'O' => params.is_empty(),
+        't' => params.starts_with("48;") && !params.contains("$$"),
+        _ => false,
+    }
+}
+
+/// Whether the Dart app reads a report of the mouse so: three numbers, a button that there is, a cell from 1 on.
+priv fn is_mouse(params: str, is_release: bool) -> bool {
+    if !params.starts_with("<") { return false }
+    let rest = params[1..].clone()
+    let fields = rest.split(";")
+    if fields.len() != 3 { return false }
+    let numbers: Vec<u64> = []
+    for field in fields {
+        if field.len() > 9 { return false }
+        for i in 0..field.len() { if field.byte(i) < '0' || field.byte(i) > '9' { return false } }
+        numbers.push(std.num.parse_u64(field) catch { std.Malformed => return false, std.Overflow { .. } => return false })
+    }
+    let button = numbers[0]
+    if button > 127 || numbers[1] == 0 || numbers[2] == 0 { return false }
+    let is_move = (button & 32) != 0
+    if (button & 64) != 0 { !is_release && !is_move } else { (button & 3) != 3 && !(is_move && is_release) }
+}
+
+/// Passes on a key as the Dart app reads it, written so that the decoder reads the same. A release, a digit of
+/// the keypad, F13 and up and what is written wrongly are no keys there.
+priv fn read_key(params: str, last: u8, mut keys: std.bytes.Bytes) {
+    let fields: Vec<Vec<u64>> = []
+    for field in params.split(";") {
+        let numbers: Vec<u64> = []
+        for digits in field.split(":") {
+            if digits.len() > 9 { return }
+            let n: u64 = 0
+            for i in 0..digits.len() {
+                if digits.byte(i) < '0' || digits.byte(i) > '9' { return }
+                n = n * 10 + (digits.byte(i) - '0').to_u64()
+            }
+            numbers.push(if digits.is_empty() { NONE } else { n })
+        }
+        fields.push(numbers)
+    }
+    if fields.len() > 3 || fields[0].len() > 3 || fields.len() > 1 && fields[1].len() > 2 { return }
+    for i in 1..fields[0].len() {
+        if fields[0][i] != NONE && !is_scalar(fields[0][i]) { return }
+    }
+    if fields.len() == 3 && fields[2] != [NONE] {
+        for c in fields[2] {
+            if !is_scalar(c) { return }
+        }
+    }
+    let code = fields[0][0]
+    let mods: u64 = if fields.len() > 1 && fields[1][0] != NONE { fields[1][0] } else { 1 }
+    let kind: u64 = if fields.len() > 1 && fields[1].len() > 1 && fields[1][1] != NONE { fields[1][1] } else { 1 }
+    if mods < 1 || mods > 256 || kind < 1 || kind > 2 { return }
+    // The Dart app forgets that a key repeats; who hears it here may ask.
+    let mark = if kind == 2 { ":2" } else { "" }
+    if last == 'Z' {
+        keys.push_str("\u{1b}[Z")
+    } else if last == '~' {
+        if code >= 1 && code <= 24 && code != 9 && code != 10 && code != 16 && code != 22 { keys.push_str("\u{1b}[$code;$mods$mark~") }
+    } else if last == 'u' {
+        let key: u64 = match code {
+            57344 => 27,
+            57345 | 57414 => 13,
+            57346 => 9,
+            57347 => 127,
+            // The keypad's own arrows and their neighbours.
+            _ => if code >= 57417 && code <= 57424 { code - 67 } else if code == 57425 || code == 57426 { code - 77 } else { code },
+        }
+        let is_known = key == 9 || key == 13 || key == 27 || key == 127 || is_typed(key) || key >= 57348 && key <= 57357 || key >= 57364 && key <= 57375
+        if !is_known { return }
+        keys.push_str("\u{1b}[$key")
+        let base: u64 = if fields[0].len() > 2 { fields[0][2] } else { NONE }
+        if base != 32 && is_typed(base) { keys.push_str("::${if base >= 'A' && base <= 'Z' { base + 32 } else { base }}") }
+        keys.push_str(";${mods}${mark}u")
+    } else {
+        // `1;5A` and the rare `5A` are both ctrl+up; of a number past 256 the Dart app reads the low bits, the decoder nothing. As `R` the decoder takes F3 for a place of the cursor.
+        let held = if fields.len() > 1 || code == NONE { mods } else { (std.num.max(code, 1) - 1) % 256 + 1 }
+        keys.push_str(if last == 'R' { "\u{1b}[13;$held$mark~" } else { "\u{1b}[1;$held$mark" })
+        if last != 'R' { keys.push_byte(last) }
+    }
+}
+
+/// A number that is left out.
+priv const NONE: u64 = 0xFFFF_FFFF
+
+priv fn is_scalar(c: u64) -> bool { c < 0xD800 || c > 0xDFFF && c <= 0x10FFFF }
+
+/// Whether a key of this code types it; the rest are controls and kitty's own numbers.
+priv fn is_typed(c: u64) -> bool { c >= 32 && (c < 0x7F || c > 0x9F) && (c < 57344 || c > 63743) && is_scalar(c) }
+
+/// An answer to OSC. What turns out to be none is alt with `]`, and the rest as typed.
+priv fn read_osc(s: str, i: u64, mut keys: std.bytes.Bytes) -> u64 {
+    let j = i + 2
+    while j < s.len() && s.byte(j) >= '0' && s.byte(j) <= '9' && j - i < 11 { j += 1 }
+    if j == s.len() { return i }
+    if j > i + 2 && s.byte(j) == ';' {
+        let from = j + 1
+        j = from
+        let units: u64 = 0
+        while j < s.len() {
+            let c = s.byte(j)
+            if c == 7 || c == 27 && j + 1 < s.len() && s.byte(j + 1) == '\\' {
+                let end = if c == 7 { j + 1 } else { j + 2 }
+                if end - i <= DECODED_MAX { keys.push_str(s[i..end]) }
+                return end
+            }
+            if c == 27 && j + 1 == s.len() { return i }
+            if c < 0x20 || c == 0x7F || units >= ANSWER_MAX { break }
+            let len = std.text.decode_char(s, j).len
+            units += if len == 4 { 2 } else { 1 }
+            j += len
+        }
+        if j == s.len() { return i }
+    }
+    push_alt(mut keys, ']')
+    push_typed(mut keys, s[i + 2..j])
+    j
+}
+
+/// The answers Blood's host asks for by DCS: the terminal's name, and a capability it has or has not.
+priv const ANSWERS: [str; 3] = ["\u{1b}P>|", "\u{1b}P1+r", "\u{1b}P0+r"]
+
+priv fn is_answer(s: str) -> bool {
+    for a in ANSWERS { if s.starts_with(a) { return true } }
+    false
+}
+
+/// An answer by DCS. Anything else is alt with `P` and what is typed after it.
+priv fn read_dcs(s: str, i: u64, mut keys: std.bytes.Bytes) -> u64 {
+    if !is_answer(s[i..]) {
+        for a in ANSWERS { if a.starts_with(s[i..]) { return i } }
+        push_alt(mut keys, 'P')
+        return i + 2
+    }
+    let j = i + 4
+    while j < s.len() {
+        let b = s.byte(j)
+        if b == 27 && j + 1 == s.len() { return i }
+        if b == 27 && s.byte(j + 1) == '\\' {
+            if j + 2 - i <= DECODED_MAX { keys.push_str(s[i..j + 2]) }
+            return j + 2
+        }
+        if b < 0x20 || b == 0x7F || j - i > ANSWER_MAX { return s.floor_char_boundary(j) }
+        j += 1
+    }
+    i
+}

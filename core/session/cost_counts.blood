@@ -1,0 +1,21 @@
+/// What an agent's own figures count from, kept by hand beside the list of agents, as nothing an agent sends says it. Agents are
+/// named as chord starts them.
+namespace chord.session
+
+/// Whether the sum an agent gives as its cost begins anew each time a session is opened, or goes on from the session's start.
+@derive(Copy, Eq)
+pub enum CostCount { Opening, Session }
+
+/// None where it is not known.
+pub fn cost_count(agent: str) -> Option<CostCount> {
+    match agent {
+        // Its adapter keeps the sum with the running process, and gets none of it back on loading.
+        "claude" => .Some(.Opening),
+        "cursor-cloud" | "dimcode" | "dirac" | "kilo" | "opencode" => .Some(.Session),
+        _ => .None,
+    }
+}
+
+/// Whether the tokens in its answer to a prompt are all of the session's so far and not the turn's. Dirac adds up what it keeps of
+/// each request to the model, and does so again on loading.
+pub fn gives_totals(agent: str) -> bool { agent == "dirac" }

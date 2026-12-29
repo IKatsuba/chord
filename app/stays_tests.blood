@@ -1,0 +1,200 @@
+/// An agent that takes the request for a model or a mode and stays on another: which starts end there, and which go on with what the agent chose. An agent that
+/// was asked for by a model or a mode, by a tool's call or a team, does no work on another; what the person's flags and files say is a wish.
+/// Every agent is in the process: starts are only noted.
+namespace chord.app
+
+/// What the agents here can be on: the models opus and sonnet, the modes default and plan.
+priv fn on(model: str, mode: str) -> str {
+    let options: Vec<str> = []
+    for (id, now, all) in [("model", model.clone(), "opus sonnet"), ("mode", mode.clone(), "default plan")] {
+        let list = std.text.join(["{\"value\":\"$each\",\"name\":\"$each\"}" for each in all.split(" ")], ",")
+        options.push("{\"id\":\"$id\",\"name\":\"$id\",\"category\":\"$id\",\"type\":\"select\",\"currentValue\":\"$now\",\"options\":[$list]}")
+    }
+    "\"configOptions\":[${std.text.join(options, ",")}]"
+}
+
+priv fn answer(call: u64, body: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$call,\"result\":{$body}}" }
+
+/// The session of `proc` is there, on opus and in the mode default.
+priv fn App.comes_up(mut a: App, proc: u64) -> str { a.says(proc, [OVER_HTTP, answer(1, "\"sessionId\":\"x\",${on("opus", "default")}")]) }
+
+priv fn docs_of(model: str, mode: str) -> Vec<chord.teams.Found> {
+    let team = team_of(["tester"], "", mode, model)
+    team.members[0].model = team.lead.model.clone()
+    team.members[0].mode = team.lead.mode.clone()
+    [found("docs", team)]
+}
+
+/// Main at rest, and an agent opened this way for this model and mode, "" for none: its process.
+priv fn opened_by(way: str, model: str, mode: str) -> (App, u64) {
+    let a = resting()
+    let choice = "{${if model.is_empty() { "\"mode\":\"$mode\"" } else if mode.is_empty() { "\"model\":\"$model\"" } else { "\"model\":\"$model\",\"mode\":\"$mode\"" }}}"
+    match way {
+        "open_agent" => { let _ = a.calls(3, opens_agent("codex", "ann", model)) },
+        "spawn_task" => { let _ = a.calls(3, spawns("Fix it", "Fix", model)) },
+        "a lead" => { let _ = a.asks_run(3, "docs", docs_of(model, mode)) },
+        "a typed lead" => {
+            a.want_team(3, .Run { name: "docs", job: "Fix it", command: "team run docs Fix it" })
+            let _ = a.reads_teams(docs_of(model, mode))
+        },
+        "a member" => {
+            let teams = docs_of(model, mode)
+            if teams[0].held is .Sound { team } {
+                let its = team.clone()
+                its.lead.model = .None
+                its.lead.mode = .None
+                teams[0].held = .Sound { team: move its }
+            }
+            let _ = a.asks_run(3, "docs", teams)
+            let lead = a.key_named("docs")
+            a.rests(lead)
+            let _ = a.opens_member(lead, "tester")
+        },
+        "a chosen lead" => { let _ = a.chosen_run(3, "{\"reason\":\"Why.\",\"lead\":$choice}", docs_of("", "")) },
+        "a chosen member" => {
+            let _ = a.chosen_run(3, "{\"reason\":\"Why.\",\"members\":{\"tester\":$choice}}", docs_of("", ""))
+            let lead = a.key_named("docs")
+            a.rests(lead)
+            let _ = a.opens_member(lead, "tester")
+            a.answers_settings()
+        },
+        _ => {},
+    }
+    let _ = a.told()
+    let made = a.made
+    (move a, made)
+}
+
+/// The settings that wait to be read say nothing.
+priv fn App.answers_settings(mut a: App) { let _ = a.saw("{}", .Missing) }
+
+const REQUIRED: [str; 7] = ["open_agent", "spawn_task", "a lead", "a typed lead", "a member", "a chosen lead", "a chosen member"]
+
+priv fn by_whom(way: str) -> str {
+    match way {
+        "open_agent" | "spawn_task" => "asked by $way",
+        "a lead" | "a typed lead" | "a member" => "set by team docs",
+        _ => "selected for team docs",
+    }
+}
+
+/// Whether a way has a mode to ask for.
+priv fn takes_mode(way: str) -> bool { !(way is "open_agent" | "spawn_task") }
+
+test "stays: an agent that a tool or a team asked for by a model or a mode, and that stays on another, is stopped, is asked for nothing more and gets no job" {
+    for way in REQUIRED {
+        for (model, mode, why) in [("sonnet", "plan", "on sonnet, ${by_whom(way)}: the agent is in opus"), ("sonnet", "", "on sonnet, ${by_whom(way)}: the agent is in opus"), ("", "plan", "in plan mode, ${by_whom(way)}: the agent is in default")] {
+            if !mode.is_empty() && !takes_mode(way) { continue }
+            let (a, proc) = opened_by(way, model, mode)
+            assert a.comes_up(proc) == "$proc < session/new; $proc < session/set_config_option"
+            let at = a.sessions.len() - 1
+            assert a.procs[at] == proc
+            a.records.clear()
+            let _ = a.served_now()
+            let said = a.says(proc, [answer(2, on("opus", "default"))])
+            assert said.contains("stop $proc") && !said.contains("$proc < ") && !said.contains("ready")
+            assert a.sessions[at].fault is .Some(fault) && fault.why == "Bad state: Could not start $why"
+            // It has no record: nothing of it began.
+            let number = a.sessions[at].number
+            assert !a.records.any({ each => if each is .Append { session, .. } { session == number } else { false } })
+            if way.starts_with("a chosen") { assert a.served_now().contains("was refused before its first job") }
+            a.went(proc)
+            assert !a.told().contains("$proc < ")
+            let owner: u64 = if way.ends_with("member") { 1 } else { 0 }
+            let told = if way == "spawn_task" { "Bad state: Could not start $why" } else if way.starts_with("a chosen") { "" } else { "did not start: Bad state: Could not start $why" }
+            assert a.messages(owner).contains(told)
+        }
+    }
+}
+
+test "stays: the same agents get their job where they go to what was asked for, the mode asked for behind the model" {
+    for way in REQUIRED {
+        let (a, proc) = opened_by(way, "sonnet", if takes_mode(way) { "plan" } else { "" })
+        let _ = a.comes_up(proc)
+        let said = a.says(proc, [answer(2, on("sonnet", "default"))])
+        if takes_mode(way) {
+            assert said.contains("$proc < session/set_config_option") && !said.contains("session/prompt")
+            said = a.says(proc, [answer(3, on("sonnet", "plan"))])
+        }
+        assert said.contains("$proc < session/prompt") && !said.contains("stop ")
+    }
+}
+
+/// How the agents of a window start whose flags, or else whose settings, name a model and a mode for each.
+priv fn wishing(by_flag: bool) -> chord.cli.Starts {
+    let starts = chord.cli.scripted("agent")
+    if by_flag {
+        let _ = starts.given.values.insert("model", "sonnet")
+        let _ = starts.given.values.insert("permission-mode", "plan")
+        return starts
+    }
+    let its = "{\"model\":\"sonnet\",\"permissionMode\":\"plan\"}"
+    starts.there = chord.settings.load([chord.settings.Source { file: "/w/.chord/settings.json", user: true, found: .Text { text: "{\"agents\":{\"fake\":$its,\"codex\":$its}}" } }], starts.place)
+    starts
+}
+
+test "stays: what the person's flags and settings say is a wish: main, also behind a client, one opened again, by /new, a fork and an agent asked for without a model go on where they stay" {
+    for by_flag in [true, false] {
+        for way in ["main", "main of a client", "main again", "/new", "a fork", "open_agent", "spawn_task", "a lead", "a member"] {
+            let starts = wishing(by_flag)
+            let a = resting()
+            let proc: u64 = 1
+            if way.starts_with("main") {
+                a = App.new(chord.host.Environment {})
+                let spec = starts.of("fake")?
+                if way == "main of a client" { spec.who = .Client { takes_notices: true } }
+                if way == "main again" { spec.resume = .Some(chord.session.Resume { id: "x", record: .None }) }
+                let _ = a.open(move spec, AT)
+            } else {
+                a.starts = .Some(move starts)
+                match way {
+                    "/new" => { let _ = a.open_typed("codex", "/new codex", AT)? },
+                    "a fork" => { let _ = a.fork_beside(MAIN, "twig", "1", AT)? },
+                    _ => a.opens_plainly(way),
+                }
+                proc = a.made
+            }
+            let _ = a.told()
+            let opening = OVER_HTTP.replace("\"fork\":{}", "\"fork\":{},\"resume\":{}")
+            let first = a.says(proc, [opening, answer(1, "\"sessionId\":\"x\",${on("opus", "default")}")])
+            assert first.contains(match way { "main again" => "session/resume", "a fork" => "session/fork", _ => "session/new" }) && first.ends_with("$proc < session/set_config_option")
+            let second = a.says(proc, [answer(2, on("opus", "default"))])
+            assert second == "$proc < session/set_config_option"
+            let third = a.says(proc, [answer(3, on("opus", "default"))])
+            assert !third.contains("stop ") && !third.contains("failed")
+            assert third.contains("$proc < session/prompt") == (way is "open_agent" | "spawn_task" | "a lead" | "a member")
+            for i in 0..a.sessions.len() { if a.procs[i] == proc { assert a.sessions[i].phase is .Ready && a.sessions[i].fault.is_none() && a.sessions[i].mode == "default" && !a.sessions[i].drawn_failure() } }
+        }
+    }
+}
+
+/// Opens one by a tool or a team that names neither a model nor a mode.
+priv fn App.opens_plainly(mut a: App, way: str) {
+    match way {
+        "open_agent" => { let _ = a.calls(3, opens_agent("codex", "ann")) },
+        "spawn_task" => { let _ = a.calls(3, spawns("Fix it", "Fix")) },
+        "a lead" => { let _ = a.asks_run(3, "docs", docs_of("", "")) },
+        _ => {
+            let starts = std.mem.replace(mut a.starts, .Some(chord.cli.scripted("agent")))
+            let _ = a.asks_run(3, "docs", docs_of("", ""))
+            let lead = a.key_named("docs")
+            a.rests(lead)
+            a.starts = move starts
+            let _ = a.opens_member(lead, "tester")
+        },
+    }
+}
+
+/// Whether the person is told that something could not be started.
+priv fn chord.session.Session.drawn_failure(s: chord.session.Session) -> bool { s.transcript.entries.any({ each => each.body is .Failed { .. } }) }
+
+test "stays: an effort is a wish whoever asks for it, and the answer says the one that the agent stayed on, with no note" {
+    let a = resting()
+    assert a.calls(3, opens_agent("codex", "ann", "", "low")).is_empty() && a.calls(4, spawns("Fix it", "Fix", "", "low")).is_empty()
+    for proc in [2u64, 3] {
+        assert a.up(proc).ends_with("$proc < session/set_config_option")
+        assert a.says(proc, [answer(2, "\"configOptions\":$CHOICES")]).contains("$proc < session/prompt")
+        let said = a.served_now()
+        assert said.contains("\"effort\":\"high\"") && !said.contains("note")
+    }
+}

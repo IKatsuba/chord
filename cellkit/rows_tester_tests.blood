@@ -1,0 +1,138 @@
+namespace cellkit
+
+test "only a whole cluster is highlighted and maps both edges to its complete copy after a resize" {
+    for cluster in ["世", "👩‍💻", "🇪🇸", "❤️", "e\u{301}"] {
+        let wide: u64 = if cluster == "e\u{301}" { 1 } else { 2 }
+        let pad = ""
+        for at in 0u64..8 {
+            let s = Styled.of("$pad$cluster!")
+            for width in [120u64, 80, 1, 0, 3, 8, 120] {
+                let r = laid(s, width, Flow { wrap: .Cell })
+                assert r.copy == s.text
+                let g = terminal.new_grid(width + 1, if width == 120 { 40 } else { 24 })
+                let found = false
+                let selected_cells: u64 = 0
+                for y in 0..r.len() {
+                    r.paint(mut g, y, 0, y, width, range: Range { from: at, to: at + cluster.len() })
+                    for x in 0..width {
+                        let selected = terminal.attr_has(terminal.cell_style(g, x, y).attr, terminal.ATTR_REVERSE)
+                        if selected {
+                            selected_cells += 1
+                            assert r.offset_at(y, x) == at && r.offset_at(y, x, true) == at + cluster.len()
+                            if terminal.cell_width(g, x, y) > 0 {
+                                assert !found
+                                found = true
+                                assert terminal.cell_text(g, x, y) == cluster
+                            }
+                        }
+                    }
+                    assert terminal.cell_text(g, width, y) == " "
+                }
+                assert selected_cells == (if width >= wide { wide } else { 0 })
+                assert found == (width >= wide) && terminal.verify_invariants(g)
+            }
+            pad.push("x")
+        }
+    }
+}
+
+test "split OSC and split emoji in both prefixes leave room and no copy bytes" {
+    let lead = Styled.of("\u{1B}]8;;hid")
+    lead.push("den\u{1B}\\👩", bold())
+    lead.push("\u{200D}💻")
+    let hang = Styled.of("🇫\u{1B}[")
+    hang.push("0m🇷", bold())
+    let r = Rows {}
+    r.text(Styled.of("abc"), 3, lead, hang)
+    assert shown(r, 3) == "👩‍💻a|🇫🇷b|🇫🇷c|" && r.copy == "abc"
+    for row in 0..3 {
+        assert r.offset_at(row, 1, true) == row && r.offset_at(row, 2, true) == row + 1
+    }
+}
+
+test "a tab split over four rows selects as one byte and its neighbours stay plain" {
+    let r = laid(Styled.of("a\tb"), 1, Flow { wrap: .Cell })
+    assert r.len() == 6
+    let g = terminal.new_grid(1, 6)
+    for y in 0..6 {
+        r.paint(mut g, y, 0, y, 1, range: Range { from: 1, to: 2 })
+        assert terminal.attr_has(terminal.cell_style(g, 0, y).attr, terminal.ATTR_REVERSE) == (y > 0 && y < 5)
+        if y > 0 && y < 5 { assert r.offset_at(y, 0) == 1 && r.offset_at(y, 0, true) == 2 }
+    }
+}
+
+test "a clipped emoji over two old glyphs leaves the untouched cells intact" {
+    let g = terminal.new_grid(6, 1)
+    laid(Styled.of("<世世>"), 6).paint(mut g, 0, 0, 0, 6)
+    let emoji = laid(Styled.of("👩‍💻", bold()), 2)
+    emoji.paint(mut g, 0, 2, 0, 2)
+    assert line_of(g, 0) == "< 👩‍💻 >" && terminal.verify_invariants(g)
+    emoji.paint(mut g, 0, 3, 0, 1)
+    assert line_of(g, 0) == "<    >" && terminal.verify_invariants(g)
+    assert terminal.attr_has(terminal.cell_style(g, 3, 0).attr, terminal.ATTR_BOLD)
+}
+
+test "encoding a linked run after a thousand pushes sends only the visible text and direction signs" {
+    let s = Styled {}
+    for _ in 0..1000 { s.push("\u{1B}[0m") }
+    s.push("\u{2066}a\u{7F}\u{85}👩‍💻\u{2069}b", tui.Style {}, "https://hidden.invalid")
+    let r = laid(s, 9)
+    assert r.copy == "\u{2066}a👩‍💻\u{2069}b"
+    let g = terminal.new_grid(9, 1)
+    r.paint(mut g, 0, 0, 0, 9)
+    let e = terminal.new_encoder(false)
+    let out = std.bytes.Bytes.new()
+    let _ = terminal.diff(mut g, mut e, mut out)
+    assert out.to_str()? == sent_for(r.copy)
+    assert g.links.is_empty() && r.links == ["https://hidden.invalid"]
+}
+
+test "the cutoff inside a styled word leaves the same runs and links as a shorter line" {
+    // Remove exactly 340 complete rows. The remaining word still fills a row before the changing span.
+    let pad = times("x", 4080)
+    let blanks = times(" ", 4096)
+    for n in [15u64, 16, 17] {
+        for edge in ["y", "   z", ",next", "漢", "👩‍💻", "e\u{301}", "\t", "\u{7f}", "\u{1b}[31m!\u{1b}[0m"] {
+            let tail = times("x", n)
+            let both: Vec<Rows> = []
+            for prefix in ["", pad.clone()] {
+                let s = Styled.of("$prefix$tail", bold(), "first")
+                s.push(edge, tui.Style { italic: true }, "second")
+                s.push(" end\r\n$blanks!   \nkept   ", bold(), "last")
+                let r = Rows {}
+                put_words(mut r, s, 14, Styled.of("> "), Styled.of("· "), .Marked)
+                both.push(r)
+            }
+            let short = both[0]
+            let long = both[1]
+            assert long.copy == "$pad${short.copy}" && long.links == ["first", "second", "last"]
+            assert long.len() == 340 + short.len() && long.runs.len() == 680 + short.runs.len()
+            assert long.decor.starts_with("> · ") && long.decor.ends_with("· ")
+            for i in 0..short.len() {
+                let row = long.rows[340 + i]
+                assert row.from == short.rows[i].from + 4080 && row.first == short.rows[i].first + 680
+            }
+            for i in 0..short.runs.len() {
+                let a = short.runs[i]
+                let b = long.runs[680 + i]
+                if a.from < a.to {
+                    assert b.from == a.from + 4080 && b.to == a.to + 4080
+                    assert b.style == a.style && b.link == a.link
+                }
+            }
+            let end = long.runs.len()
+            assert long.copy[long.runs[end - 3].from.to_u64()..long.runs[end - 3].to.to_u64()] == "!"
+            assert long.copy[long.runs[end - 1].from.to_u64()..long.runs[end - 1].to.to_u64()] == "kept   "
+        }
+    }
+}
+
+test "a wide glyph retained at a cutoff in one cell does not add another empty row" {
+    for n in [4094u64, 4095, 4096] {
+        let head = times("x", n)
+        for cluster in ["世", "👩‍💻", "🇪🇸"] {
+            let text = "$head$cluster$cluster-$cluster   "
+            assert is_as_whole(text, 3, "│ ")
+        }
+    }
+}

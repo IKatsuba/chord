@@ -1,0 +1,90 @@
+# what chord draws; the seconds on the working line are 0, its first mark is the lit one, the session time is 0s
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ MCP servers                                                                  │
+│ chord's MCP servers for fake. ACP does not say whether fake connected to the │
+│ ones it was passed.                                                          │
+│                                                                              │
+│ Name      Transport  Command or URL  Defined in                              │
+│ notes     stdio      not passed      .mcp.json                               │
+│ tracker   http       not passed      .mcp.json                               │
+│ events    sse        not passed      .mcp.json                               │
+│ server-1  http       not passed      .mcp.json                               │
+│ server-2  stdio      not passed      .mcp.json                               │
+│ server-3  stdio      not passed      .mcp.json                               │
+│ server-4  http       not passed      .mcp.json                               │
+│ server-5  stdio      not passed      .mcp.json                               │
+│ server-6  stdio      not passed      .mcp.json                               │
+│ server-7  http       not passed      .mcp.json                               │
+│ server-8  stdio      not passed      .mcp.json                               │
+│ server-9  stdio      not passed      .mcp.json                               │
+│                                                                              │
+│ notes, tracker, events, server-1, server-2, server-3, server-4, server-5,    │
+│ server-6, server-7, server-8 and server-9 were not passed: --no-mcp-servers  │
+│ on the command line held them back.                                          │
+│                                                                              │
+│ Esc to close                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ? for shortcuts                                       Opus 5.6 · high effort
+--- styles
+0:0-80 #b1b9f9
+1:0-1 #b1b9f9
+1:2-13 #b1b9f9 - bold
+1:79-80 #b1b9f9
+2:0-1 #b1b9f9
+2:2-78 - - dim
+2:79-80 #b1b9f9
+3:0-1 #b1b9f9
+3:2-21 - - dim
+3:79-80 #b1b9f9
+4:0-80 #b1b9f9
+5:0-1 #b1b9f9
+5:2-49 - - dim
+5:79-80 #b1b9f9
+6:0-1 #b1b9f9
+6:79-80 #b1b9f9
+7:0-1 #b1b9f9
+7:79-80 #b1b9f9
+8:0-1 #b1b9f9
+8:79-80 #b1b9f9
+9:0-1 #b1b9f9
+9:79-80 #b1b9f9
+10:0-1 #b1b9f9
+10:79-80 #b1b9f9
+11:0-1 #b1b9f9
+11:79-80 #b1b9f9
+12:0-1 #b1b9f9
+12:79-80 #b1b9f9
+13:0-1 #b1b9f9
+13:79-80 #b1b9f9
+14:0-1 #b1b9f9
+14:79-80 #b1b9f9
+15:0-1 #b1b9f9
+15:79-80 #b1b9f9
+16:0-1 #b1b9f9
+16:79-80 #b1b9f9
+17:0-1 #b1b9f9
+17:79-80 #b1b9f9
+18:0-80 #b1b9f9
+19:0-1 #b1b9f9
+19:2-75 - - dim
+19:79-80 #b1b9f9
+20:0-1 #b1b9f9
+20:2-77 - - dim
+20:79-80 #b1b9f9
+21:0-1 #b1b9f9
+21:2-37 - - dim
+21:79-80 #b1b9f9
+22:0-80 #b1b9f9
+23:0-1 #b1b9f9
+23:2-14 - - dim
+23:79-80 #b1b9f9
+24:0-80 #b1b9f9
+26:0-80 p244
+27:0-1 p244
+27:79-80 p244
+28:0-80 p244
+29:2-78 - - dim

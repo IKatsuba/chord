@@ -1,0 +1,71 @@
+namespace chord.ui
+
+test "Ctrl+D sees the draft under a match and an untrimmed Ctrl+G keeps its prompt binding" {
+    for draft in ["", "a draft"] {
+        let h = hand(80, 24)
+        h.takes_file(r#"{"context":"HistorySearch","bindings":{"ctrl+g":"historySearch:cancel"}}"#)
+        h.reads("parser\r")
+        h.ends(2)
+        if !draft.is_empty() { h.reads(draft) }
+        h.reads(FIND)
+        h.reads("par\u{7}")
+        assert h.shows("search prompts: par") && h.shows("│ › parser")
+        h.reads(CTRL_D)
+        assert h.has_quit == draft.is_empty()
+        if !h.has_quit {
+            assert h.w.is_searching() && h.draft() == draft
+            h.reads(ESC)
+            assert h.draft() == draft && !h.w.is_searching()
+        }
+    }
+}
+
+test "plain and marked Enter repeats after accepting a command run it exactly once more" {
+    for repeat in ["\r", "\u{1b}[13;1:2u"] {
+        let h = hand(120, 40)
+        h.reads("!echo parser\r")
+        assert h.ran == [(2, "echo parser")]
+        let _ = h.hears([.Ran { proc: 2, code: .Some(0), is_stopped: false }])
+        h.reads(FIND)
+        h.reads("parser")
+        assert h.shows("│ ! echo parser") && h.ran.len() == 1
+        h.reads("\r$repeat")
+        assert h.ran == [(2, "echo parser"), (3, "echo parser")]
+        assert !h.w.is_bash && h.w.search.is_none() && h.draft().is_empty()
+    }
+}
+
+test "the first scalar of a joined emoji decides the highlight even after resizing" {
+    for (query, lit) in [("👩", true), ("💻", false)] {
+        let h = hand(80, 24)
+        h.pastes("👩‍💻 test")
+        h.reads("\r")
+        h.ends(2)
+        h.reads(FIND)
+        h.pastes(query)
+        assert h.shows("search prompts: $query") && h.shows("│ › 👩‍💻")
+        assert terminal.attr_has(terminal.cell_style(h.a.rt.grid, 4, 21).attr, terminal.ATTR_REVERSE) == lit
+        h.a.rt.resize(8, 3)
+        h.frame()
+        assert h.w.is_searching() && !h.a.rt.grid.cursor_visible
+        h.a.rt.resize(120, 40)
+        h.frame()
+        assert h.shows("│ › 👩‍💻")
+        assert terminal.attr_has(terminal.cell_style(h.a.rt.grid, 4, 37).attr, terminal.ATTR_REVERSE) == lit
+    }
+}
+
+test "Ctrl+C cancels a search before a manual copy of the selection" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("first words here")
+    h.reads(FIND)
+    h.reads("go")
+    h.drags("first", "words")
+    let copied = std.mem.replace(mut h.copied, "")
+    assert !copied.is_empty()
+    h.reads(CTRL_C)
+    assert h.w.has_selected() && h.copied.is_empty() && h.w.search.is_none()
+    h.reads(CTRL_C)
+    assert h.copied == copied && !h.w.has_selected() && !h.has_quit
+}

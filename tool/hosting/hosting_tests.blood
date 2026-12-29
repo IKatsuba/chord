@@ -1,0 +1,80 @@
+/// Whom the probe signals, by a made-up kernel: nobody whose number may be another's.
+namespace hosting
+
+/// How often the child was looked at, killed and reaped.
+struct Counts { looks: std.sync.Atomic<u64> = std.sync.Atomic<u64>.new(0), kills: std.sync.Atomic<u64> = std.sync.Atomic<u64>.new(0), reaps: std.sync.Atomic<u64> = std.sync.Atomic<u64>.new(0) }
+
+/// A child of `me` for so many looks at whose it is. From then on its number is another's, or it has ended and waits to be reaped, also once it was killed.
+/// Whose it is macOS says of a look and Linux of an exit; all else is the same of whoever has the number.
+priv layer Made(me: u64, runs: u64, is_another: bool, looks: std.sync.Atomic<u64>, kills: std.sync.Atomic<u64>, reaps: std.sync.Atomic<u64>): chord.host.Kernel needs { chord.host.Kernel } {
+    fn exited(_pid: i32) -> Option<chord.host.Exit> fails { std.os.Errno } {
+        if std.os.linux() && looks.fetch_add(1, .AcqRel) < runs { return .None }
+        fail std.os.Errno { code: std.os.ECHILD }
+    }
+    fn look(pid: i32) -> chord.host.Sight {
+        let is_mine = std.os.linux() || looks.fetch_add(1, .AcqRel) < runs
+        .Here(chord.host.Alive { pid, id: pid.to_u64(), parent: if is_mine { me } else { 0 }, group: pid, leads_session: true, is_still: true })
+    }
+    fn reap(_pid: i32, mut _status: std.sys.SpawnStatus) -> bool fails { std.os.Errno } {
+        if is_another { fail std.os.Errno { code: std.os.ECHILD } }
+        let _ = reaps.fetch_add(1, .AcqRel)
+        true
+    }
+    fn kill(_pid: i32, _signal: i32) fails { std.os.Errno } { let _ = kills.fetch_add(1, .AcqRel) }
+    fn is_adopted(_pid: i32, _id: u64) -> Option<bool> { .Some(true) }
+    fn listed(group: i32) -> Option<Vec<i32>> { .Some([group]) }
+    fn queue() -> i32 fails { std.os.Errno } { 999 }
+    fn watch(_queue: i32, _pid: i32) fails { std.os.Errno } {}
+    fn ended(_queue: i32) -> Option<i32> fails { std.os.Errno } { .None }
+    ..
+}
+
+/// A signal by a version is none that these tests expect.
+priv layer NoStrike: chord.host.Strike {
+    fn at(_pid: i32, _version: u32, _signal: i32) -> bool {
+        assert false
+        false
+    }
+}
+
+/// The number of the made-up child: never that of the test itself, which the made-up kernel would take for the same process.
+priv fn child_pid() -> i32 needs { std.sys.Process } { if std.sys.Process.pid().to_i32() == 77 { 78 } else { 77 } }
+
+priv fn tidies(me: u64, runs: u64, is_another: bool, n: Counts) needs { std.sys.Clock, std.sys.Process, chord.host.Keep, chord.host.Kernel } { provide { Made(me, runs, is_another, n.looks, n.kills, n.reaps) } { tidied(child_pid()) } }
+
+/// Whether all was asked, and whether a fault was told.
+priv fn asks(me: u64, runs: u64, gate: i32, n: Counts) -> (bool, u8) needs { std.sys.Stdio, std.sys.Clock, std.sys.Process, chord.host.Keep, chord.host.Kernel, chord.host.Strike } fails { std.os.Errno } {
+    let bad: u8 = 0
+    provide { Made(me, runs, true, n.looks, n.kills, n.reaps) } {
+        let is_over = asked_of(mut bad, chord.host.Child { pid: child_pid(), gate })?
+        (is_over, bad)
+    }
+}
+
+test "hosting: a number that may be another's is not signalled, neither by a check nor after a fault" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.Kernel.Live, NoStrike } {
+        let me = if chord.host.identity(std.sys.Process.pid().to_i32()) is .Some(it) { it.id } else { 0 }
+        assert me > 0
+        // For how many looks it is ours, whether its number is another's then, and what the tidying does: kills, reaps.
+        for (runs, is_another, killed, reaped) in [(0u64, true, 0u64, 0u64), (0, false, 0, 1), (1, true, 1, 0), (1, false, 1, 1)] {
+            let n = Counts {}
+            tidies(me, runs, is_another, n)
+            assert n.kills.load(.Acquire) == killed && n.reaps.load(.Acquire) == reaped
+        }
+        // Another's from the first look on, or since the child was let go. macOS is asked twice before that and once more after it.
+        let cases: [(u64, u64); 2] = if std.os.linux() { [(0, 1), (1, 2)] } else { [(0, 2), (2, 4)] }
+        for (runs, asked) in cases {
+            let n = Counts {}
+            let ends = chord.host.pipe()?
+            let (is_over, bad): (bool, u8) = (true, 0)
+            provide { std.sys.Stdio.Capture } {
+                let got = asks(me, runs, ends.write, n)?
+                is_over = got.0
+                bad = got.1
+            }
+            for fd in [ends.read, ends.write] { chord.host.shut(fd) }
+            assert !is_over && bad == 1 && n.kills.load(.Acquire) == 0 && n.reaps.load(.Acquire) == 0
+            assert n.looks.load(.Acquire) == asked
+        }
+    } }
+}

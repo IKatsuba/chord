@@ -1,0 +1,161 @@
+/// Monitors: a command that an agent runs beside its turns through chord's own tool, whose lines come to that agent as messages. Here are the numbers,
+/// what is refused, what a message carries, when it is too much, and what a past says of them.
+namespace chord.monitors
+
+/// The lines of so long, from the first on, go as one message: later ones do not put it off.
+pub const BATCH_MS: u64 = 200
+/// So many run at once, over all agents of the window.
+pub const MOST: u64 = 8
+pub const DEFAULT_TIMEOUT_MS: u64 = 600_000
+
+pub const EVENT_LINES: u64 = 100
+const EVENT_BYTES: u64 = 16_384
+const LINE_CHARS: u64 = 1000
+const DESCRIPTION_CHARS: u64 = 60
+const MIN_TIMEOUT_MS: u64 = 1000
+const MAX_TIMEOUT_MS: u64 = 3_600_000
+
+/// What an agent asked for.
+@derive(Eq, Show)
+pub struct Asked { pub command: str, pub description: str, pub timeout_ms: Option<chord.json.Number> = .None }
+
+/// Why it is refused where `running` are there already. Nothing is made to fit, so that the agent never thinks it has what it has not.
+pub fn Asked.refusal(a: Asked, running: u64) -> Option<str> {
+    if running >= MOST { return .Some("This session has $MOST monitors running; stop_monitor one first") }
+    let description = chord.json.trimmed(a.description)
+    if description.is_empty() || description.contains("\n") || description.contains("\r") || chars_in(description) > DESCRIPTION_CHARS {
+        return .Some("description is at most $DESCRIPTION_CHARS characters on one line; it is shown on every event")
+    }
+    if a.timeout_ms is .Some(asked) { if !is_time(asked) { return .Some("timeout_ms is between $MIN_TIMEOUT_MS and $MAX_TIMEOUT_MS (${chord.background.stretch(MAX_TIMEOUT_MS)})") } }
+    if chord.json.trimmed(a.command).is_empty() { .Some("command is empty") } else { .None }
+}
+
+pub fn chars_in(s: str) -> u64 {
+    let count: u64 = 0
+    for _ in s.chars() { count += 1 }
+    count
+}
+
+/// A whole number, `1500.0` too, within its limits.
+priv fn is_time(n: chord.json.Number) -> bool {
+    let ms = n.value()
+    ms >= MIN_TIMEOUT_MS.to_f64() && ms <= MAX_TIMEOUT_MS.to_f64() && ms.to_u64().to_f64() == ms
+}
+
+/// How long one that was not refused may run.
+pub fn Asked.timeout(a: Asked) -> u64 { if a.timeout_ms is .Some(asked) { asked.value().to_u64() } else { DEFAULT_TIMEOUT_MS } }
+
+/// A line as a message has it: without escape sequences, and cut where it is far too long. `more` characters of it were not kept behind these.
+pub fn line(raw: str, more: u64 = 0) -> str {
+    let out = cells.stripped(raw)
+    // Each character has a byte at least.
+    if out.len() <= LINE_CHARS && more == 0 { return out }
+    let (count, at, end): (u64, u64, u64) = (0, 0, 0)
+    while at < out.len() {
+        if count == LINE_CHARS { end = at }
+        count += 1
+        at += std.text.decode_char(out, at).len
+    }
+    if count <= LINE_CHARS { end = out.len() }
+    let left = more + count.saturating_sub(LINE_CHARS)
+    if left == 0 { out } else { "${out[..end]}… (+$left characters)" }
+}
+
+/// What one message carries, and how many lines more there were.
+@derive(Eq, Show)
+pub struct Event { pub lines: Vec<str> = [], bytes: u64 = 0, pub dropped: u64 = 0 }
+
+/// As many more as fit, and `dropped` more that are only counted. After one that did not fit none does: what is sent are the first lines without a gap,
+/// as the first is mostly the error and the others where it came from.
+pub fn Event.add(mut e: Event, lines: Vec<str>, dropped: u64 = 0) {
+    for each in lines {
+        let size = each.len() + 1
+        if e.dropped > 0 || e.lines.len() >= EVENT_LINES || e.bytes + size > EVENT_BYTES { e.dropped += 1 } else {
+            e.lines.push(each.clone())
+            e.bytes += size
+        }
+    }
+    e.dropped += dropped
+}
+
+/// As the agent reads it. `sentence` says that it ended, "" where it runs on.
+pub fn Event.text(e: Event, sentence: str = "") -> str {
+    let all: Vec<str> = e.lines.clone()
+    if e.dropped > 0 { all.push("… ${chord.amounts.grouped(.Whole { n: e.dropped.to_i64() })} more ${if e.dropped == 1 { "line" } else { "lines" }} not delivered (an event carries at most $EVENT_LINES)") }
+    if !sentence.is_empty() { all.push(sentence.clone()) }
+    std.text.join(all, "\n")
+}
+
+/// What was printed within the last `FLOOD_MS`.
+pub struct Flood { priv seen: Vec<(u64, u64)> = [], priv from: u64 = 0, priv bytes: u64 = 0 }
+
+pub fn Flood.new() -> Flood { Flood {} }
+
+/// A line of `bytes`, its end counted, came at `at`: what that is too much of.
+pub fn Flood.add(mut f: Flood, at: u64, bytes: u64) -> Option<chord.background.FloodBy> {
+    f.seen.push((at, bytes))
+    f.bytes += bytes
+    while f.from < f.seen.len() && f.seen[f.from].0 + chord.background.FLOOD_MS <= at {
+        f.bytes -= f.seen[f.from].1
+        f.from += 1
+    }
+    // Now and then, not at every line.
+    if f.from > 1024 && f.from * 2 > f.seen.len() {
+        f.seen = f.seen.slice(f.from, f.seen.len())
+        f.from = 0
+    }
+    if f.seen.len() - f.from > chord.background.FLOOD_LINES { .Some(.Lines) } else if f.bytes > chord.background.FLOOD_BYTES { .Some(.Bytes) } else { .None }
+}
+
+/// One that a past began.
+@derive(Eq, Show)
+pub struct Known { pub id: str, pub description: str }
+
+/// The monitors that a session's past tells of.
+@derive(Eq, Show)
+pub struct Past { began: Vec<Known> = [], ends: Vec<(str, str)> = [] }
+
+pub fn Past.began(mut p: Past, id: str, description: str) { p.began.push(Known { id: id.clone(), description: description.clone() }) }
+
+/// `word` is that of its end.
+pub fn Past.ended(mut p: Past, id: str, word: str) { p.ends.push((id.clone(), word.clone())) }
+
+/// The highest number of an id, from which the next goes on.
+pub fn Past.last(p: Past) -> u64 {
+    let last: u64 = 0
+    for each in p.began { last = std.num.max(last, number(each.id)) }
+    last
+}
+
+/// `m12`'s 12.
+pub fn number(id: str) -> u64 { if id.len() < 2 { 0 } else { std.num.parse_u64(id[1..]) catch { Malformed { .. } => 0, std.Overflow => 0 } } }
+
+/// The word of its end, the last where there are more.
+pub fn Past.end_of(p: Past, id: str) -> Option<str> {
+    let word: Option<str> = .None
+    for (its, end) in p.ends { if its == id { word = .Some(end.clone()) } }
+    word
+}
+
+/// Those that ran as the session was left, which nothing starts again: no end was told, as leaving stops them without a word.
+pub fn Past.left(p: Past) -> Vec<Known> {
+    let out: Vec<Known> = []
+    let over: Set<str> = Set.new()
+    for (id, _) in p.ends { let _ = over.insert(id.clone()) }
+    for each in p.began { if !over.contains(each.id) { out.push(each.clone()) } }
+    out
+}
+
+/// What the person reads of them after the past.
+pub fn left_line(all: [Known]) -> str {
+    let (was, is) = if all.len() == 1 { ("was", "is") } else { ("were", "are") }
+    "${chord.serving.all_of([each.description.clone() for each in all])} $was running when this session was left and $is not restarted"
+}
+
+/// What the agent is told of them, so that it can start them again.
+pub fn left_note(all: [Known]) -> str {
+    let is_one = all.len() == 1
+    let them = if is_one { "it" } else { "them" }
+    let names = chord.serving.all_of(["${each.id} (${each.description})" for each in all])
+    "Your monitor${if is_one { "" } else { "s" }} $names ${if is_one { "was" } else { "were" }} running when this session was left. chord stopped $them then, and nothing restarts $them; start $them again with monitor if you still need $them."
+}

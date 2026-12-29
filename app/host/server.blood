@@ -1,0 +1,276 @@
+/// The thread that has the sockets of chord's own MCP server. It turns requests into events of `chord.serving.Server` and what that says into bytes, and
+/// decides nothing itself. The tools run on main's thread: a call goes there as news and comes back as `Served`.
+///
+/// Main's words are taken before each request, so that an agent started after `Admit` was sent is known whenever it asks. Neither thread ever
+/// waits for the other: what goes between them lies in queues without an end.
+namespace chord.host
+
+/// What main asks of the server's thread. It cannot be shown, as it holds tokens.
+pub enum ToServer {
+    /// Starts to listen, on the loopback alone: `Serving` or `NotServing` answers.
+    Open
+    /// Said before the program that has the token is started.
+    Admit { launch: u64, role: chord.serving.Role, token: str }
+    Revoke { launch: u64 }
+    /// What came of a call that `Called` told of, by its number. Of one that nobody waits for any more nothing is made.
+    Served { ask: u64, value: chord.serving.Value }
+    /// Main leaves: every connection ends, and the thread.
+    Leave
+}
+
+/// The launches that may call, as main has them. Main asks here before it begins a call and after each wait of one: the thread may have handed it out
+/// before it heard that its launch is over. `port` is the server's, 0 where none listens, and `out` is for its thread, in order: it goes there before the program that has
+/// a token of it is started.
+pub struct Callers { pub port: u16, pub out: Vec<ToServer> = [], key: [u8; 32], index: u64 = 0, stride: u64 = 1, last: u64 = 0, live: Vec<u64> = [] }
+
+/// The tokens are made with `key`, random bytes that are used for nothing else.
+pub fn Callers.new(port: u16, key: [u8; 32]) -> Callers { Callers { port, key } }
+
+/// Those of one session among several that call the same server. It numbers its launches from `index` on in steps of `stride`, so that no number, and no token, is another's too.
+pub fn Callers.of_one(c: Callers, index: u64, stride: u64) -> Callers { Callers { port: c.port, key: c.key, index, stride } }
+
+/// Where no server listens. Nobody is let in there.
+pub fn Callers.shut() -> Callers { Callers { port: 0, key: [0; 32] } }
+
+/// Lets a new launch call: its number, and the token that its program is to be given.
+pub fn Callers.admit(mut c: Callers, role: chord.serving.Role) -> (u64, str) {
+    c.last = if c.last == 0 { c.index + 1 } else { c.last + c.stride }
+    c.live.push(c.last)
+    let token = secret(c.key, c.last)
+    c.out.push(.Admit { launch: c.last, role, token: token.clone() })
+    (c.last, token)
+}
+
+/// A launch is over. None of its calls is begun from here on, whatever the thread has handed out by now.
+pub fn Callers.revoke(mut c: Callers, launch: u64) {
+    c.live.retain { each => each != launch }
+    c.out.push(.Revoke { launch })
+}
+
+/// Random bytes to make such names with.
+pub fn new_key() -> [u8; 32] needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(32)?
+    let key: [u8; 32] = [0; 32]
+    for i in 0..32 { key[i] = bytes[i] }
+    key
+}
+
+/// The `n`th name made with this key: a v4 id, which tells nothing of the others.
+priv fn secret(key: [u8; 32], n: u64) -> str {
+    let seed = std.bytes.Bytes.new()
+    seed.push_u64_le(n)
+    let bits = std.hash.blake3_keyed(key, seed.view_of())
+    let (hi, lo) = (0u64, 0u64)
+    for i in 0..8 {
+        hi = (hi << 8) | bits[i].to_u64()
+        lo = (lo << 8) | bits[i + 8].to_u64()
+    }
+    std.Uuid { hi: (hi & 0xffff_ffff_ffff_0fff) | 0x4000, lo: (lo & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000 }.text()
+}
+
+pub fn Callers.may_call(c: Callers, launch: u64) -> bool { c.live.contains(launch) }
+
+// `http` wants an end to each of these, which the Dart app has not: they are far past what is ever met.
+/// A hundred days: a call waits for the person as long as they take, days too.
+const FOREVER_MS: u64 = 8_640_000_000
+const CONNECTIONS_MAX: u64 = 1024
+/// The longest body, and the most that waits for one client to read it.
+const BODY_MAX: u64 = 1 << 30
+
+/// Runs until main leaves; `told` runs after each batch for it. Until `Open` it sleeps.
+pub fn serve_agents(link: Link, told: || -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let counter = Counter { inbox: std.sync.Shared.share(link.serves) }
+    counter.work(link, told)
+    let Counter { inbox, .. } = move counter
+    std.sync.Shared.release_mutex(move inbox)
+}
+
+priv fn Counter.work(mut c: Counter, link: Link, told: || -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    while !c.is_open && !c.has_left {
+        link.bell.recv() catch { std.sync.ChannelClosed { .. } => return }
+        c.obey()
+    }
+    if c.has_left { return }
+    c.key = new_key() catch { std.os.Errno { code } => {
+        let _ = link.news.try_send([.NotServing { why: "no random bytes, errno $code" }])
+        told()
+        return
+    } }
+    if (try listen(link, mut c, told)) is .Err(e) {
+        let _ = link.news.try_send([.NotServing { why: e.kind.message() }])
+        told()
+    }
+}
+
+/// What a request meets: the server's rules, and the connections that wait for more.
+linear struct Counter {
+    inbox: std.sync.Shared<std.sync.Mutex<Vec<ToServer>>>
+    server: chord.serving.Server = chord.serving.Server.new()
+    is_open: bool = false
+    has_left: bool = false
+    /// What the names of the sessions are made with.
+    key: [u8; 32] = [0; 32]
+    asked: u64 = 0
+    /// The requests without their answer, by their numbers.
+    waiting: Vec<(u64, http.ConnId)> = []
+    /// What is still to be answered on a connection other than the one at hand.
+    over: Vec<(u64, chord.serving.Answer)> = []
+    news: Vec<FromIo> = []
+}
+
+/// Takes what main has said by now.
+priv fn Counter.obey(mut c: Counter) {
+    let all = std.sync.Shared.with_mutex(c.inbox) { mut all => std.mem.take(mut all) }
+    for what in move all {
+        match move what {
+            .Open => c.is_open = true,
+            .Admit { launch, role, token } => { let _ = c.step(.Admit { launch, role, token }, 0) },
+            .Revoke { launch } => { let _ = c.step(.Revoke { launch }, 0) },
+            .Served { ask, value } => { let _ = c.step(.Served { ask, value }, 0) },
+            .Leave => {
+                c.has_left = true
+                let _ = c.step(.Close, 0)
+            },
+        }
+    }
+}
+
+/// One step of the server; the answer to the request `own`, if it has one by now.
+priv fn Counter.step(mut c: Counter, move event: chord.serving.Event, own: u64) -> Option<chord.serving.Answer> {
+    let its: Option<chord.serving.Answer> = .None
+    for act in c.server.step(move event) {
+        match act {
+            .Answer { ask, answer } => if ask == own { its = .Some(answer.clone()) } else { c.over.push((ask, answer.clone())) },
+            .Serve { ask, launch, role, call, input } => c.news.push(.Called { ask, launch, role, call: call.clone(), input: input.clone() }),
+            .Withdrawn { ask } => c.news.push(.Withdrawn { ask }),
+            .Told { launch, call, input, value } => c.news.push(.Answered { launch, call: call.clone(), input: input.clone(), value: value.clone() }),
+        }
+    }
+    its
+}
+
+impl http.StreamHandler for Counter {
+    /// Everything is checked in one place, once the request is whole.
+    fn check_head(mut _c: Self, _head: http.RequestHead, _rx: [u8], _date: [u8], mut _tx: std.bytes.Bytes) -> bool { true }
+
+    fn handle(mut c: Self, id: http.ConnId, req: http.WireRequest, rx: [u8], date: [u8], close: bool, mut tx: std.bytes.Bytes) -> http.StreamAction {
+        // An agent whose program was started since is known by now.
+        c.obey()
+        c.asked += 1
+        let ask = c.asked
+        let head = chord.serving.Head.of(req.head.method.name(), headers(rx, req.head.headers))
+        let session = head.session.clone() ?? ""
+        let body = std.bytes.Bytes.new()
+        body.push_bytes(cut(rx, req.body))
+        let fresh = secret(c.key, ask)
+        if c.step(.Asked { ask, head: move head, body: move body, fresh }, ask) is .Some(answer) {
+            begin(mut tx, answer, date, close, !answer.body.is_empty() || answer.kind is .Events)
+            if !answer.body.is_empty() || answer.kind is .Events { finish(mut tx, answer.body) }
+            return .Respond
+        }
+        // Its answer comes later, and always as this one: refusals have been given by now.
+        c.waiting.push((ask, id))
+        begin(mut tx, chord.serving.ended(session), date, true, true)
+        .StartSse { config: http.SseConfig { heartbeat_ms: 0, max_queue_bytes: BODY_MAX, write_timeout_ms: FOREVER_MS } }
+    }
+
+    fn on_stream_close(mut c: Self, id: http.ConnId, _reason: http.StreamCloseReason) {
+        for i in 0..c.waiting.len() {
+            if c.waiting[i].1 != id { continue }
+            let (ask, _) = c.waiting[i]
+            let _ = try c.waiting.remove(i)
+            let _ = c.step(.HungUp { ask }, 0)
+            return
+        }
+    }
+
+    /// None is ever asked for.
+    fn on_upgrade_detach(mut c: Self, move detached: http.DetachedConn) { let _ = (c.asked, http.DetachedConn.into_raw(move detached)) }
+}
+
+priv fn cut(rx: [u8], span: std.bytes.Span) -> [u8] from { rx } { rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()] }
+
+/// The headers of a request, their names in small letters.
+priv fn headers(rx: [u8], lines: std.bytes.Span) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for line in std.text.from_utf8_lossy(cut(rx, lines)).split("\r\n") {
+        let at = line.find(":") catch { NotFound { .. } => continue }
+        all.push((std.text.ascii_lower_str(line[0..at].clone()), line[at + 1..].trim().clone()))
+    }
+    all
+}
+
+/// `http` has no words for one of those the server gives.
+priv fn reason(status: u64) -> str { if status == 406 { "Not Acceptable" } else { http.reason(status.to_u16()).clone() } }
+
+/// The head of an answer, with the headers of the Dart app's.
+priv fn begin(mut tx: std.bytes.Bytes, answer: chord.serving.Answer, date: [u8], close: bool, has_body: bool) {
+    tx.push_str("HTTP/1.1 ${answer.status} ${reason(answer.status)}\r\n")
+    tx.push_bytes(date)
+    tx.push_str("x-content-type-options: nosniff\r\nx-frame-options: SAMEORIGIN\r\nx-xss-protection: 1; mode=block\r\n")
+    tx.push_str(match answer.kind {
+        .Json => "content-type: application/json; charset=utf-8\r\n",
+        .Text => "content-type: text/plain; charset=utf-8\r\n",
+        .Events => "content-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache, no-transform\r\nx-accel-buffering: no\r\n",
+    })
+    if close { tx.push_str("connection: close\r\n") } else if answer.kind is .Events { tx.push_str("connection: keep-alive\r\n") }
+    if answer.allow is .Some(allow) { tx.push_str("allow: $allow\r\n") }
+    if answer.session is .Some(session) { tx.push_str("mcp-session-id: $session\r\n") }
+    tx.push_str(if has_body { "transfer-encoding: chunked\r\n\r\n" } else { "content-length: 0\r\n\r\n" })
+}
+
+/// The body, and that it is whole: without its last line a client knows that it was cut off.
+priv fn finish(mut tx: std.bytes.Bytes, body: str) {
+    if !body.is_empty() {
+        tx.push_hex(body.len(), 1, .Lower)
+        tx.push_str("\r\n")
+        tx.push_str(body)
+        tx.push_str("\r\n")
+    }
+    tx.push_str("0\r\n\r\n")
+}
+
+priv fn listen(link: Link, mut c: Counter, told: || -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let listener = http.listen_on(http.LOOPBACK, 0)?
+    defer std.sys.Net.close_quiet(move listener)
+    attend(link, mut c, listener, told)?
+}
+
+/// Asleep until a request, a word of main's or the end of a connection.
+priv fn attend(link: Link, mut c: Counter, listener: std.os.Fd, told: || -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(listener, true)?
+    let fd = listener.borrow().raw_fd()
+    let config = http.Config { max_body: BODY_MAX, idle_ms: FOREVER_MS, write_ms: FOREVER_MS, queue_at_cap: true }
+    let r = http.Reactor.open(config, fd, CONNECTIONS_MAX)?
+    let t = http.SocketTransport { listener: fd }
+    defer r.close_sockets(t)
+    keep(link.server_wakers, r.waker()?)
+    c.news.push(.Serving { port: std.sys.Net.local_port(listener)? })
+    let clock = http.DateCache.new()
+    // The connections with their whole answer, some of it maybe not sent yet.
+    let closing: Vec<http.ConnId> = []
+    loop {
+        // What came before the waker was there too.
+        c.obey()
+        for (ask, answer) in std.mem.take(mut c.over) {
+            for i in 0..c.waiting.len() {
+                if c.waiting[i].0 != ask { continue }
+                let (_, id) = c.waiting[i]
+                let _ = try c.waiting.remove(i)
+                let bytes = std.bytes.Bytes.new()
+                finish(mut bytes, answer.body)
+                let _ = r.push_sse_raw_sockets(t, id, bytes.view_of(), clock.now().ms)
+                closing.push(id)
+                break
+            }
+        }
+        closing.retain { id => r.stream_queued(id) is .Some(left) && (left > 0 || !r.close_stream_sockets(t, id)) }
+        if !c.news.is_empty() {
+            let _ = link.news.try_send(std.mem.take(mut c.news))
+            told()
+        }
+        if c.has_left { return }
+        r.wait(clock.now().ms)?
+        r.dispatch_stream_sockets(t, mut c, clock.now())?
+    }
+}

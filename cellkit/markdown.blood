@@ -1,0 +1,715 @@
+/// Markdown drawn as rows, from blocks that any parser can give.
+namespace cellkit
+
+/// What a node of a `Doc` is. Blocks hold blocks, or the pieces of a line; those come after them here.
+@derive(Copy, Eq)
+pub enum Kind {
+    Paragraph
+    /// The level, 1 to 6.
+    Heading(u64)
+    /// Its text is the first word after the fence, its child the code. Whether the fence is closed.
+    Code(bool)
+    Rule
+    Quote
+    /// Whether it is loose: a blank row stands between its items, and between the blocks in them.
+    Bullets(bool)
+    /// The number of its first item, and whether it is loose.
+    Numbers(u64, bool)
+    /// One of a list.
+    Item(Task)
+    Table
+    /// One of a table. The first is its header.
+    Row
+    Cell(Align)
+    /// Where a link goes, as it is written.
+    Definition
+    Text
+    Strong
+    Emphasis
+    Struck
+    CodeSpan
+    /// Its text is where it goes.
+    Link
+    /// Its text is where it is. It shows nothing.
+    Image
+    Break
+}
+
+@derive(Copy, Eq)
+pub enum Task { None, Open, Done }
+
+@derive(Copy, Eq)
+pub enum Align { Left, Center, Right }
+
+/// `text[from..to]` of the `Doc` is its own; its children are the nodes after it up to, not with, `end`.
+@derive(Copy, Eq)
+pub struct Node { pub kind: Kind, pub from: u32, pub to: u32, pub end: u32 }
+
+/// A Markdown text as its blocks, each before what it holds. Flat, so that no depth of them is too much.
+pub struct Doc { pub text: str = "", pub nodes: Vec<Node> = [] }
+
+/// Adds a node; what comes until `close` is in it.
+pub fn Doc.open(mut d: Doc, kind: Kind, text: str = "") -> u64 {
+    let from = off(d.text.len())
+    d.text.push(text)
+    d.nodes.push(Node { kind, from, to: off(d.text.len()), end: 0 })
+    d.nodes.len() - 1
+}
+
+pub fn Doc.close(mut d: Doc, at: u64) { d.nodes[at].end = off(d.nodes.len()) }
+
+/// Adds a node that holds none.
+pub fn Doc.put(mut d: Doc, kind: Kind, text: str = "") {
+    let at = d.open(kind, text)
+    d.close(at)
+}
+
+/// The styles of what Markdown draws. Without `quote_bars` a quote reads as the text around it.
+@derive(Copy)
+pub struct Look {
+    pub text: tui.Style = tui.Style {}
+    pub dim: tui.Style = tui.Style { dim: true }
+    pub code: tui.Style = tui.Style {}
+    pub link: tui.Style = tui.Style {}
+    pub border: tui.Style = tui.Style {}
+    /// Laid over `text` in a block of code whose label names a language.
+    pub tones: Tones = Tones {}
+    pub quote_bars: bool = true
+    /// Whether the frame of a finished block has a `[copy]`, where there is room for it.
+    pub has_copy: bool = false
+    /// Whether one that is a shell's has a `[run]` beside it, where there is room for both.
+    pub has_run: bool = false
+}
+
+/// `b` on `a`: its colours where it has some, the attributes of both.
+priv fn merged(a: tui.Style, b: tui.Style) -> tui.Style {
+    tui.Style {
+        foreground: if b.foreground.is_default() { a.foreground } else { b.foreground },
+        background: if b.background.is_default() { a.background } else { b.background },
+        attributes: a.resolved_attributes() | b.resolved_attributes(),
+    }
+}
+
+/// A block that others are being drawn in, up to node `end`. `prefix` and `spans` are how much of `Draw.hang`
+/// was there before it, `inset` how many cells.
+priv struct Inside {
+    end: u64
+    base: tui.Style
+    is_spaced: bool = false
+    /// Within a quote's bars.
+    is_quoted: bool = false
+    /// Within a list in them.
+    is_listed: bool = false
+    has_rows: bool = false
+    prefix: u64 = 0
+    spans: u64 = 0
+    inset: u64 = 0
+    /// The number of a list's next item.
+    next: Option<u64> = .None
+    /// What there was before a quote, and before a list in one, which is copied as it is drawn.
+    quote: Option<Mark> = .None
+    drawn: Option<Mark> = .None
+    had_part: bool = false
+}
+
+/// `lead` stands before the next row, and `hang` before those after it; once `lead` is used, `hang` before all.
+priv struct Draw { width: u64, lead: Styled, hang: Styled, is_led: bool = false, inset: u64, stack: Vec<Inside> = [], shows: u64 = 0, has_part: bool = false }
+
+/// The last top block of a `Doc` that was drawn: its node, the rows before it, and whether any of those, or of their
+/// parts, are the `Doc`'s.
+@derive(Copy, Eq)
+pub struct Last { pub node: u64 = 0, pub mark: Mark = Mark {}, pub is_led: bool = false, pub has_part: bool = false }
+
+/// Draws `d` after what is there, in `width` cells. `lead` stands before the first row and `hang`, which takes as many
+/// cells, before the others. Where nothing shows there is no row. The last top block comes back: once the text has
+/// grown, cut to its mark and give it as `from` to draw only from there on. If only `settled` nodes stay as they are, it is
+/// the first top block after those, or the end if there is none.
+pub fn Rows.blocks(mut r: Rows, d: Doc, look: Look, width: u64, lead: Styled = Styled {}, hang: Styled = Styled {}, from: Last = Last {}, settled: u64 = std.u64.MAX) -> Last {
+    let w = Draw { width, lead: lead.clone(), hang: hang.clone(), is_led: from.is_led, has_part: from.has_part, inset: cellkit.width.cells(hang.text) }
+    w.stack.push(Inside { end: d.nodes.len(), base: tui.Style {}, is_spaced: true, has_rows: from.is_led })
+    let i = from.node
+    let stop = Last { node: i, mark: r.mark(), is_led: from.is_led, has_part: from.has_part }
+    loop {
+        while w.stack[w.stack.len() - 1].end <= i {
+            let last = w.stack.len() - 1
+            if last == 0 {
+                let is_all_settled = settled != std.u64.MAX && settled >= i
+                return if is_all_settled { Last { node: i, mark: r.mark(), is_led: w.is_led, has_part: w.has_part } } else { stop }
+            }
+            // An item with nothing to show has its row.
+            if !w.stack[last].has_rows { w.row(mut r) }
+            let s = w.stack[last]
+            w.leave()
+            if s.drawn is .Some(from) { w.as_drawn(mut r, from, s.had_part) }
+            if s.quote is .Some(from) { for k in from.codes..r.codes.len() { r.codes[k].place = Spot { x: w.inset, y: from.rows, width: w.room(), height: r.len() - from.rows } } }
+        }
+        if w.stack.len() == 1 && (stop.node < settled || i == from.node) { stop = Last { node: i, mark: r.mark(), is_led: w.is_led, has_part: w.has_part } }
+        if !shows(d, i, mut w.shows) {
+            i = d.nodes[i].end.to_u64()
+            continue
+        }
+        let top = w.stack.len() - 1
+        if w.stack[top].has_rows && w.stack[top].is_spaced {
+            w.part_off(mut r)
+            let (from, gone) = (off(r.copy.len()), off(r.gone.len()))
+            r.unseen(" ")
+            w.row(mut r)
+            r.parts.push(Part { from, to: from + 1, row: off(r.len() - 1), end: off(r.len()), gone, gone_end: gone, is_gap: true })
+        }
+        w.stack[top].has_rows = true
+        i = w.block(mut r, d, i, look)
+    }
+}
+
+/// Draws `text`, Markdown, into `b`. While it is `growing`, call it again with the same text and more at its end: only
+/// what that can change is drawn anew. `lead` stands before the first row and `hang` before the others.
+pub fn markdown(mut b: Body, text: str, look: Look, growing: bool = false, lead: Styled = Styled {}, hang: Styled = Styled {}) {
+    let t = std.mem.replace(mut b.tail, Tail {})
+    if !t.growing {
+        t.start = Last { mark: b.rows.mark() }
+        t.last = t.start
+    }
+    if !t.text.read(text) { t.last = t.start }
+    b.rows.cut(t.last.mark)
+    t.last = b.rows.blocks(t.text.doc, look, b.width, lead, hang, t.last, t.text.settled)
+    t.growing = growing
+    for p in t.start.mark.parts..b.rows.parts.len() {
+        b.rows.parts[p].top = off(t.start.mark.rows)
+        b.rows.parts[p].foot = off(b.rows.len())
+    }
+    if growing { b.tail = t }
+}
+
+/// An empty row, with what stands before it.
+priv fn Draw.row(mut w: Draw, mut r: Rows) {
+    r.row()
+    if w.is_led { r.prefix(w.hang) } else { r.prefix(w.lead) }
+    w.is_led = true
+}
+
+/// A text begins: a line feed parts it from the one before it.
+priv fn Draw.part_off(mut w: Draw, mut r: Rows) {
+    if w.has_part { r.unseen("\n") }
+    w.has_part = true
+}
+
+/// Makes one text of all that was drawn since `from`, frames and markers with it, but for what stands left of the room.
+priv fn Draw.as_drawn(mut w: Draw, mut r: Rows, from: Mark, had_part: bool) {
+    r.as_drawn(from, w.inset, if had_part { "\n" } else { "" })
+    w.has_part = true
+    // Nothing is pointed at on an empty row.
+    for y in from.rows..r.len() {
+        r.rows[y].lane = 1
+        r.rows[y].lane_end = 1
+    }
+}
+
+/// Text in the room that is left.
+priv fn Draw.text(mut w: Draw, mut r: Rows, s: Styled) {
+    w.part_off(mut r)
+    let first = r.len()
+    if w.is_led { put_words(mut r, s, w.width, w.hang, w.hang, .Marked) } else { put_words(mut r, s, w.width, w.lead, w.hang, .Marked) }
+    w.is_led = true
+    // In a list in a quote the Dart app draws nothing for a wide grapheme with one cell left, not a space.
+    if w.room() == 1 && w.stack[w.stack.len() - 1].is_listed { drop_wide(mut r, first) }
+}
+
+/// Takes the wide graphemes off the rows from `first` on, which have room for one cell. The text keeps them.
+priv fn drop_wide(mut r: Rows, first: u64) {
+    if first == r.len() { return }
+    let runs = r.runs.slice(r.rows[first].first.to_u64(), r.runs.len())
+    let at = r.rows[first].first.to_u64()
+    r.runs.truncate(at)
+    for row in first..r.len() {
+        let end = if row + 1 < r.len() { r.rows[row + 1].first.to_u64() } else { at + runs.len() }
+        let start = r.rows[row].first.to_u64()
+        r.rows[row].first = off(r.runs.len())
+        for i in start - at..end - at {
+            let run = runs[i]
+            if run.at == run.end && run.from < run.to {
+                let to = run.from.to_u64()
+                while to < run.to.to_u64() {
+                    let next = grapheme_within(r.copy, to, run.to.to_u64())
+                    if cells.of(r.copy[to..next]) > 1 { break }
+                    to = next
+                }
+                if off(to) < run.to {
+                    if off(to) > run.from { r.runs.push(Run { to: off(to), ..run }) }
+                    break
+                }
+            }
+            r.runs.push(run)
+        }
+    }
+}
+
+priv fn Draw.room(w: Draw) -> u64 { w.width.saturating_sub(w.inset) }
+
+/// Goes into the block that ends at `end`, whose first row starts with `first` and the others with `rest`.
+priv fn Draw.enter(mut w: Draw, end: u64, base: tui.Style, is_spaced: bool, first: str = "", rest: str = "", dim: tui.Style = tui.Style {}) {
+    let around = w.stack[w.stack.len() - 1]
+    w.stack.push(Inside { end, base, is_spaced, is_quoted: around.is_quoted, is_listed: around.is_listed, prefix: w.hang.text.len(), spans: w.hang.spans.len(), inset: w.inset })
+    // What stands past the edge shows nothing, however deep it is.
+    if first.is_empty() || w.inset >= w.width { return }
+    if w.is_led {
+        w.lead = w.hang.clone()
+        w.is_led = false
+    }
+    w.lead.push(first, dim)
+    w.hang.push(rest, dim)
+    w.inset += cellkit.width.cells(first)
+}
+
+priv fn Draw.leave(mut w: Draw) {
+    let last = w.stack.len() - 1
+    let s = w.stack[last]
+    w.stack.truncate(last)
+    if w.hang.text.len() == s.prefix { return }
+    w.hang.text = w.hang.text[0..s.prefix].clone()
+    w.hang.spans.truncate(s.spans)
+    if s.spans > 0 { w.hang.spans[s.spans - 1].end = s.prefix }
+    w.inset = s.inset
+}
+
+/// Whether block `i` shows anything; one with nothing but images takes no row. `known` is past a node that does.
+priv fn shows(d: Doc, i: u64, mut known: u64) -> bool {
+    let end = d.nodes[i].end.to_u64()
+    if i < known && known <= end { return true }
+    match d.nodes[i].kind { .Paragraph | .Heading(_) | .Quote => {}, _ => return true }
+    for j in i + 1..end {
+        let n = d.nodes[j]
+        let is_seen = match n.kind {
+            .Paragraph | .Heading(_) | .Quote | .Strong | .Emphasis | .Struck | .Image => false,
+            .Text => n.from < n.to,
+            _ => true,
+        }
+        if is_seen {
+            known = j + 1
+            return true
+        }
+    }
+    false
+}
+
+/// Draws block `i`, or goes into it. The node to go on with comes back.
+priv fn Draw.block(mut w: Draw, mut r: Rows, d: Doc, i: u64, look: Look) -> u64 {
+    let n = d.nodes[i]
+    let end = n.end.to_u64()
+    let top = w.stack.len() - 1
+    let base = w.stack[top].base
+    match n.kind {
+        .Heading(level) => w.text(mut r, inlines(d, i, look, merged(merged(base, look.text), tui.Style { bold: true, underline: level == 1 }))),
+        .Definition => w.text(mut r, Styled.of(d.text_of(n), merged(base, look.text))),
+        .Rule => {
+            let line = ""
+            for _ in 0..std.num.min(w.room(), 40) { line.push("—") }
+            w.row(mut r)
+            r.furniture(line, merged(base, look.dim))
+        }
+        .Quote => {
+            if look.quote_bars {
+                w.enter(end, merged(merged(base, look.dim), tui.Style { italic: true }), false, "│ ", "│ ", look.dim)
+                w.stack[top + 1].is_quoted = true
+                w.stack[top + 1].quote = .Some(r.mark())
+            } else { w.enter(end, base, false) }
+            return i + 1
+        }
+        .Bullets(is_loose) => {
+            w.enter(end, base, is_loose)
+            w.listed(r)
+            return i + 1
+        }
+        .Numbers(first, is_loose) => {
+            w.enter(end, base, is_loose)
+            w.stack[top + 1].next = .Some(first)
+            w.listed(r)
+            return i + 1
+        }
+        .Item(task) => {
+            let marker = match task { .Open => "[ ] ", .Done => "[x] ", .None => "- " }
+            if w.stack[top].next is .Some(at) {
+                if task == .None { marker = "$at. " }
+                w.stack[top].next = .Some(at + 1)
+            }
+            let blanks = ""
+            for _ in 0..marker.len() { blanks.push(" ") }
+            w.enter(end, base, w.stack[top].is_spaced, marker, blanks, look.dim)
+            return i + 1
+        }
+        .Code(is_complete) => {
+            let code = if i + 1 < end { d.text_of(d.nodes[i + 1]) } else { "" }
+            let label = d.text_of(n)
+            let (from, had_part, x) = (r.mark(), w.has_part, w.inset)
+            let (wide, copy, run) = w.framed(mut r, highlighted(code, label_language(label), look.text, look.tones), label, is_complete, look)
+            if w.stack[top].is_quoted && !w.stack[top].is_listed { w.as_drawn(mut r, from, had_part) }
+            let frame = Spot { x, y: from.rows, width: wide, height: r.len() - from.rows }
+            r.codes.push(Code { text: code, label, is_complete, frame, place: frame, copy, run })
+        }
+        .Table => w.table(mut r, d, i, look, base),
+        _ => w.text(mut r, inlines(d, i, look, merged(base, look.text))),
+    }
+    end
+}
+
+/// The block entered is a list. In a quote the outermost one is copied as it is drawn, with all that is in it.
+priv fn Draw.listed(mut w: Draw, r: Rows) {
+    let top = w.stack.len() - 1
+    if !w.stack[top].is_quoted || w.stack[top].is_listed { return }
+    w.stack[top].is_listed = true
+    w.stack[top].drawn = .Some(r.mark())
+    w.stack[top].had_part = w.has_part
+}
+
+priv fn Doc.text_of(d: Doc, n: Node) -> str { d.text[n.from.to_u64()..n.to.to_u64()].clone() }
+
+/// Emphasis or a link that text is being added in: up to which node, in what style, and where the text of it starts.
+priv struct Within { end: u64, style: tui.Style, link: u64 = 0, from: u64 = 0 }
+
+/// The pieces of the line that node `i` holds, with the address of a link after it.
+priv fn inlines(d: Doc, i: u64, look: Look, base: tui.Style) -> Styled {
+    let out = Styled {}
+    let stack: Vec<Within> = [Within { end: d.nodes[i].end.to_u64(), style: base }]
+    let j = i + 1
+    loop {
+        while stack[stack.len() - 1].end <= j {
+            let last = stack[stack.len() - 1]
+            stack.truncate(stack.len() - 1)
+            if stack.is_empty() { return out }
+            if last.link == 0 { continue }
+            let url = d.text_of(d.nodes[last.link])
+            if last.end == last.link + 1 { out.push(url, last.style, url) }
+            if !url.is_empty() && !url.starts_with("mailto:") && out.text[last.from..out.text.len()] != url { out.push(" ($url)", merged(stack[stack.len() - 1].style, look.dim)) }
+        }
+        let n = d.nodes[j]
+        let style = stack[stack.len() - 1].style
+        match n.kind {
+            .Strong => stack.push(Within { end: n.end.to_u64(), style: merged(style, tui.Style { bold: true }) }),
+            .Emphasis => stack.push(Within { end: n.end.to_u64(), style: merged(style, tui.Style { italic: true }) }),
+            .Struck => stack.push(Within { end: n.end.to_u64(), style: merged(style, tui.Style { attributes: ui.tokens.ATTR_STRIKE }) }),
+            .Link => {
+                let is_mail = d.text_of(n).starts_with("mailto:")
+                stack.push(Within { end: n.end.to_u64(), style: if is_mail { style } else { merged(style, merged(look.link, tui.Style { underline: true })) }, link: j, from: out.text.len() })
+            }
+            .Text => out.push(d.text_of(n), style),
+            .CodeSpan => out.push(d.text_of(n), merged(style, look.code)),
+            .Break => out.push("\n", style),
+            _ => {}
+        }
+        j += 1
+    }
+}
+
+/// What the frame of a finished block has for a click.
+const COPY: str = "[copy]"
+const RUN: str = "[run]"
+
+/// Whether code with this label is for a shell to run, to the letter.
+pub fn is_shell(label: str) -> bool { label is "sh" | "bash" }
+
+/// Code in its box, which is as wide as the code, its label or its buttons ask, or as there is room. Says how wide it is,
+/// and where in it the `[copy]` and the `[run]` start.
+priv fn Draw.framed(mut w: Draw, mut r: Rows, code: Styled, label: str, is_complete: bool, look: Look) -> (u64, Option<u64>, Option<u64>) {
+    let whole = Rows {}
+    whole.text(code, 0, Styled {}, Styled {}, Flow { wrap: .None, tab: 2 })
+    let named = if label.is_empty() { 0 } else { cellkit.width.cells(label) + 6 }
+    let wanted = named
+    for row in 0..whole.len() { wanted = std.num.max(wanted, whole.cells(row) + 4) }
+    let least = if label.is_empty() { 10 } else { cellkit.width.cells(label) + 13 }
+    let has_copy = look.has_copy && is_complete && !w.stack[w.stack.len() - 1].is_quoted && w.room() >= least
+    let has_run = has_copy && look.has_run && is_shell(label) && w.room() >= least + RUN.len() + 1
+    // The buttons with what stands after them.
+    let tail = COPY.len() + 2 + (if has_run { RUN.len() + 1 } else { 0 })
+    if has_copy { wanted = std.num.max(wanted, least + tail - 8) }
+    let wide = std.num.min(wanted, w.room())
+    let inner = Rows {}
+    inner.text(code, wide.saturating_sub(4), Styled {}, Styled {}, Flow { wrap: .Cell, tab: 2 })
+    if wide < 2 {
+        for _ in 0..inner.len() + 2 { w.row(mut r) }
+        return (wide, .None, .None)
+    }
+    w.part_off(mut r)
+    w.row(mut r)
+    if named > 0 && wide >= named {
+        // A tab counts as no cell and takes four, over the frame and past it, as far as there is room.
+        let name = " ${unescaped(label).replace("\t", "    ")} "
+        let used: u64 = 2
+        let room = if has_copy { wide - tail } else { w.room() }
+        let to: u64 = 0
+        while to < name.len() {
+            let next = cells.grapheme_end(name, to)
+            let more = cells.of(name[to..next])
+            if used + more > room { break }
+            used += more
+            to = next
+        }
+        let is_half = to < name.len() && used < room
+        name = name[0..to].clone()
+        // Half a wide grapheme is a space, but in a quote the Dart app leaves the frame there.
+        if is_half && !w.stack[w.stack.len() - 1].is_quoted {
+            name.push(" ")
+            used += 1
+        }
+        if has_copy {
+            r.furniture("┌─$name${dashes((wide - tail).saturating_sub(used))}", look.border)
+            r.furniture(COPY, look.text)
+            if has_run {
+                r.furniture("─", look.border)
+                r.furniture(RUN, look.text)
+            }
+            r.furniture("─┐", look.border)
+        } else { r.furniture(if used < wide { "┌─$name${dashes(wide - 1 - used)}┐" } else { "┌─$name" }, look.border) }
+    } else if has_copy {
+        r.furniture("┌${dashes(wide - 9)}", look.border)
+        r.furniture(COPY, look.text)
+        r.furniture("─┐", look.border)
+    } else { r.furniture("┌${dashes(wide - 2)}┐", look.border) }
+    w.boxed(mut r, inner, wide, look.border)
+    w.row(mut r)
+    r.furniture("└${dashes(wide - 2)}┘", look.border)
+    (wide, if has_copy { .Some(wide - tail) } else { .None }, if has_run { .Some(wide - RUN.len() - 2) } else { .None })
+}
+
+/// The style of what ends row `row`, if that takes no cell.
+priv fn bare_end(r: Rows, row: u64) -> Option<tui.Style> {
+    let end = end_run(r, row)
+    if end == r.rows[row].first.to_u64() { return .None }
+    let run = r.runs[end - 1]
+    if run.at < run.end { return .None }
+    let last: u64 = 0
+    let at = run.from.to_u64()
+    while at < run.to.to_u64() {
+        let next = grapheme_within(r.copy, at, run.to.to_u64())
+        last = cells.of(r.copy[at..next])
+        at = next
+    }
+    if last == 0 { .Some(run.style) } else { .None }
+}
+
+priv fn dashes(n: u64) -> str {
+    let s = ""
+    for _ in 0..n { s.push("─") }
+    s
+}
+
+/// Puts `inner` between two borders, `wide` cells with them. A row without room between them shows nothing. In a quote
+/// the Dart app loses the right border there instead, and the space that a last character without a cell takes.
+priv fn Draw.boxed(mut w: Draw, mut r: Rows, inner: Rows, wide: u64, border: tui.Style) {
+    let (copy, decor, gone, first) = (off(r.copy.len()), off(r.decor.len()), off(r.gone.len()), off(r.len()))
+    r.decor.push(inner.decor)
+    for g in inner.gone { r.gone.push(Gone { at: g.at + copy, ..g }) }
+    let is_quoted = w.stack[w.stack.len() - 1].is_quoted
+    let done: u64 = 0
+    for row in 0..inner.len() {
+        w.row(mut r)
+        r.rows[r.len() - 1].lane = off(w.inset + 2)
+        r.rows[r.len() - 1].lane_end = off(w.inset + std.num.max(wide, 4) - 2)
+        r.furniture("│", border)
+        let used = inner.cells(row)
+        if wide > 2 { r.furniture(" ") }
+        let to = if row + 1 < inner.len() { inner.rows[row + 1].from.to_u64() } else { inner.copy.len() }
+        r.copy.push(inner.copy[done..to])
+        done = to
+        let is_over = used == 2 && wide == 4
+        // The Dart app draws code that has no room, and copies nothing of it but its line feeds.
+        let is_bare = used + 4 > wide
+        if used + 3 <= wide || is_over && is_quoted {
+            for i in inner.rows[row].first.to_u64()..end_run(inner, row) {
+                let run = inner.runs[i]
+                if is_bare && run.at == run.end && run.from < run.to {
+                    let at = off(r.decor.len())
+                    r.decor.push(inner.copy[run.from.to_u64()..run.to.to_u64()])
+                    r.runs.push(Run { from: run.from + copy, to: run.from + copy, at, end: off(r.decor.len()), ..run })
+                } else { r.runs.push(Run { from: run.from + copy, to: if is_bare { run.from } else { run.to } + copy, at: run.at + decor, end: run.end + decor, ..run }) }
+            }
+        } else if is_over {
+            r.furniture(" ", inner.runs[inner.rows[row].first.to_u64()].style)
+        } else { used = 0 }
+        if is_over && is_quoted { continue }
+        if wide > 2 {
+            let free = wide.saturating_sub(3 + used)
+            // A last character without a cell has the one after it, as a space.
+            if free > 0 && !is_quoted && bare_end(inner, row) is .Some(style) {
+                r.furniture(" ", style)
+                free -= 1
+            }
+            let blanks = ""
+            for _ in 0..free { blanks.push(" ") }
+            r.furniture(blanks)
+        }
+        r.furniture("│", border)
+    }
+    r.parts.push(Part { from: copy, to: off(r.copy.len()), row: first, end: off(r.len()), gone, gone_end: off(r.gone.len()) })
+}
+
+/// A cell of a table: its text, and its rows where it is.
+priv struct Boxed { text: Styled, align: Align, rows: Rows = Rows {} }
+
+/// A column is as wide as its longest cell and two, 4 to 40; past the edge of the room a row is cut.
+priv fn Draw.table(mut w: Draw, mut r: Rows, d: Doc, i: u64, look: Look, base: tui.Style) {
+    let end = d.nodes[i].end.to_u64()
+    let cells: Vec<Boxed> = []
+    // Where the cells of each row start.
+    let rows: Vec<u64> = []
+    let widths: Vec<u64> = []
+    let longest: Vec<u64> = []
+    let j = i + 1
+    while j < end {
+        let n = d.nodes[j]
+        if n.kind == .Row { rows.push(cells.len()) }
+        if n.kind is .Cell(align) {
+            let style = merged(base, look.text)
+            if rows.len() == 1 { style = merged(style, tui.Style { bold: true }) }
+            let c = Boxed { text: inlines(d, j, look, style), align }
+            c.rows.text(c.text, 0, Styled {}, Styled {}, Flow { wrap: .None })
+            let at = cells.len() - rows[rows.len() - 1]
+            while widths.len() <= at {
+                widths.push(1)
+                longest.push(0)
+            }
+            for row in 0..c.rows.len() { widths[at] = std.num.max(widths[at], std.num.min(c.rows.cells(row) + 2, 40)) }
+            longest[at] = std.num.max(longest[at], longest_word(c.rows.copy))
+            cells.push(c)
+            j = n.end.to_u64()
+        } else { j += 1 }
+    }
+    if widths.is_empty() { return w.row(mut r) }
+    rows.push(cells.len())
+    w.part_off(mut r)
+    narrow(mut widths, w.room())
+    // One word longer than its column, or a phrase kept together, and all cells are a row each, cut.
+    let is_cut = false
+    for c in 0..widths.len() { if longest[c] + 2 > widths[c] { is_cut = true } }
+    for y in 0..rows.len() - 1 {
+        if is_cut { break }
+        for k in rows[y]..rows[y + 1] {
+            let room = widths[k - rows[y]] - 2
+            let laid = Rows {}
+            put_words(mut laid, cells[k].text, room, Styled {}, Styled {}, .Cells)
+            for row in 0..laid.len() { if laid.cells(row) > room { is_cut = true } }
+            cells[k].rows = laid
+        }
+    }
+    if is_cut {
+        for y in 0..rows.len() - 1 {
+            for k in rows[y]..rows[y + 1] {
+                let laid = Rows {}
+                laid.text(cells[k].text, widths[k - rows[y]] - 2, Styled {}, Styled {}, Flow { wrap: .None, cut: .End })
+                cells[k].rows = laid
+            }
+        }
+    }
+    let (copy, first, gone) = (off(r.copy.len()), off(r.len()), off(r.gone.len()))
+    let g = Grid { border: look.dim, room: w.room() }
+    g.rule(mut w, mut r, widths, "┌", "┬", "┐")
+    for y in 0..rows.len() - 1 {
+        let of = cells[rows[y]..rows[y + 1]]
+        let tall: u64 = 1
+        for c in of { if !is_cut { tall = std.num.max(tall, c.rows.len()) } }
+        let style = if y == 0 { merged(merged(base, look.text), tui.Style { bold: true }) } else { merged(base, look.text) }
+        for row in 0..tall {
+            g.start(mut w, mut r)
+            g.put(mut r, "│", g.border)
+            for c in 0..widths.len() {
+                if g.used >= g.room { break }
+                g.cell(mut r, of, c, row, widths[c], style)
+            }
+        }
+        if y == 0 { g.rule(mut w, mut r, widths, "├", "┼", "┤") }
+    }
+    g.rule(mut w, mut r, widths, "└", "┴", "┘")
+    r.parts.push(Part { from: copy, to: off(r.copy.len()), row: first, end: off(r.len()), gone, gone_end: gone })
+}
+
+/// The cells of the longest word.
+priv fn longest_word(text: str) -> u64 {
+    let most: u64 = 0
+    let from: u64 = 0
+    let at: u64 = 0
+    while at <= text.len() {
+        let is_end = at == text.len()
+        let c = if is_end { std.text.Decoded { c: std.text.Char(32), len: 1 } } else { std.text.decode_char(text, at) }
+        if cellkit.width.is_js_space(c.c) {
+            most = std.num.max(most, cells.across(text[from..at]))
+            from = at + c.len
+        }
+        at += c.len
+    }
+    most
+}
+
+/// The widest column, the first of equals, gives a cell until the table has room or none has more than 4. The Dart
+/// app counts two cells more for each column than are drawn, so a table gives way a little early.
+priv fn narrow(mut widths: Vec<u64>, room: u64) {
+    let all = 3 * widths.len() + 1
+    for one in widths { all += one }
+    let over = all.saturating_sub(room)
+    let most: u64 = 40
+    while over > 0 && most > 4 {
+        for c in 0..widths.len() {
+            if over > 0 && widths[c] == most {
+                widths[c] -= 1
+                over -= 1
+            }
+        }
+        most -= 1
+    }
+    for one in mut widths { one = std.num.max(one, 4) }
+}
+
+/// A row of a table being put together: what has no room is left out, of the copied text too.
+priv struct Grid { border: tui.Style, room: u64, used: u64 = 0, is_first: bool = true }
+
+priv fn Grid.start(mut g: Grid, mut w: Draw, mut r: Rows) {
+    if !g.is_first { r.unseen("\n") }
+    g.is_first = false
+    g.used = 0
+    w.row(mut r)
+}
+
+priv fn Grid.rule(mut g: Grid, mut w: Draw, mut r: Rows, widths: Vec<u64>, left: str, middle: str, right: str) {
+    g.start(mut w, mut r)
+    for c in 0..widths.len() {
+        if g.used >= g.room { return }
+        g.put(mut r, if c == 0 { left } else { middle }, g.border)
+        g.put(mut r, dashes(widths[c]), g.border)
+    }
+    g.put(mut r, right, g.border)
+}
+
+/// Row `row` of cell `c`, with the border after it.
+priv fn Grid.cell(mut g: Grid, mut r: Rows, of: [Boxed], c: u64, row: u64, width: u64, style: tui.Style) {
+    let has_row = c < of.len() && row < of[c].rows.len()
+    let free = width - 2 - if has_row { of[c].rows.cells(row) } else { 0 }
+    let left = if !has_row { 0 } else { match of[c].align { .Left => 0, .Center => free / 2, .Right => free } }
+    g.blanks(mut r, 1 + left, style)
+    if has_row {
+        let from = of[c].rows
+        for i in from.rows[row].first.to_u64()..end_run(from, row) {
+            let run = from.runs[i]
+            if run.at < run.end { g.put(mut r, from.decor[run.at.to_u64()..run.end.to_u64()], run.style) } else { g.put(mut r, from.copy[run.from.to_u64()..run.to.to_u64()], run.style) }
+        }
+    }
+    g.blanks(mut r, free - left + 1, style)
+    g.put(mut r, "│", g.border)
+}
+
+priv fn Grid.blanks(mut g: Grid, mut r: Rows, n: u64, style: tui.Style) {
+    let s = ""
+    for _ in 0..n { s.push(" ") }
+    g.put(mut r, s, style)
+}
+
+/// As much of `text` as there is room for.
+priv fn Grid.put(mut g: Grid, mut r: Rows, text: str, style: tui.Style) {
+    let to: u64 = 0
+    while to < text.len() && g.used <= g.room {
+        let next = cells.grapheme_end(text, to)
+        let wide = cells.of(text[to..next])
+        g.used += wide
+        if g.used <= g.room { to = next }
+    }
+    if to == 0 { return }
+    let from = off(r.copy.len())
+    r.copy.push(text[0..to])
+    r.runs.push(Run { from, to: off(r.copy.len()), style })
+}

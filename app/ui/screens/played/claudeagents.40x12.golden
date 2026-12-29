@@ -1,0 +1,26 @@
+# what chord draws; the first mark of the working line is the lit one
+   └─ Agent(Watch the build) ·
+      1 tool use · 0s
+      ⎿  Untracked
+
+ ⏺ Each agent has ended.
+
+╭──────────────────────────────────────╮
+│ ›                                    │
+╰──────────────────────────────────────╯
+  ctrl+p for commands  Fake Large wit…
+    background  ? main's agent
+                untracked
+--- styles
+0:3-5 - - dim
+0:6-11 - - bold
+0:29-30 - - dim
+1:6-21 - - dim
+2:6-18 - - dim
+6:0-40 p244
+7:0-1 p244
+7:39-40 p244
+8:0-40 p244
+9:2-38 - - dim
+10:4-30 - - dim
+11:16-25 - - dim

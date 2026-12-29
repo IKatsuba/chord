@@ -1,0 +1,41 @@
+# what chord draws; the first mark of the working line is the lit one
+
+ ⏺ Edited.
+
+ › calls
+
+ ⏺ Read(src/main.tsx)
+   ⎿  import { Command } from '@cliffy/command';
+      import { render } from 'ink';
+      import { App } from './ui/App.tsx';
+      … +4 lines (ctrl+o to expand)
+
+ ⏺ Bash(deno test --allow-read --allow-write --allow-env --allow-run --allow-
+   sys lint/ tests/ --filter "tool calls draw their status")
+   ⎿  ok | 1 passed | 0 failed (12ms)
+
+ ⏺ Read(src/missing.ts)
+   ⎿  Error: File does not exist.
+
+ ⏺ Two calls worked, one failed.
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands      Fake Large with a 1M context window · medium effort
+--- styles
+3:1-2 - - dim
+5:3-7 - - bold
+6:3-48 - - dim
+7:6-35 - - dim
+8:6-41 - - dim
+9:6-35 - - dim
+11:3-7 - - bold
+13:3-37 - - dim
+15:3-7 - - bold
+16:3-4 - - dim
+20:0-80 - - dim
+21:0-1 - - dim
+21:79-80 - - dim
+22:0-80 - - dim
+23:2-78 - - dim

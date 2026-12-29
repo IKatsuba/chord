@@ -1,0 +1,190 @@
+case 1
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","windows":[{"name":"primary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · primary: usage unknown · reset unknown · models unknown
+case 2
+  Recorded in an older format; not shown.
+case 3
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","unavailable":"Subscription limits unavailable: unsupported authentication source or missing profile scope."}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude: unavailable · Subscription limits unavailable: unsupported authentication source or missing profile scope.
+case 4
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":12.345,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"seven_day_opus","usedPercent":null,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"seven_day_sonnet","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":100,"windowSeconds":604800,"resetsAt":null,"models":["Haiku é"]},{"name":"model_scoped","usedPercent":100,"windowSeconds":604800,"resetsAt":null,"models":["Opus"]},{"name":"model_scoped","usedPercent":2.5,"windowSeconds":604800,"resetsAt":"2026-10-28T13:00:00.000Z","models":["Sonnet"]}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 7d: 12.345% used · reset unknown · models unknown
+  claude · 7d: usage unknown · reset unknown · models unknown
+  claude · seven_day_sonnet: usage unknown · reset unknown · models unknown
+  claude · 7d: 100% used · reset unknown · models Haiku é
+  claude · 7d: 100% used · reset unknown · models Opus
+  claude · 7d: 2.5% used · reset 13:00 UTC · models Sonnet
+case 5
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · five_hour: 12.345% used · reset 14:00 UTC · models unknown
+  codex · 7d: 0% used · reset 2028-02-29 00:00 UTC · models none
+  codex · 90061s: 12.345% used · reset 2026-12-27 01:00 UTC · models none
+  codex: unavailable · Timed out after 10 s.
+  codex: no windows reported
+case 6
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","windows":[{"name":"codex.primary","usedPercent":100,"windowSeconds":3600,"resetsAt":"2027-01-15T08:00:00.000Z","models":null},{"name":"codex.secondary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"codex_other.primary","usedPercent":100,"windowSeconds":3600,"resetsAt":null,"models":null},{"name":"é 2.primary","usedPercent":12.345,"windowSeconds":3600.0,"resetsAt":null,"models":null},{"name":"é 2.secondary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · 1h: 100% used · reset 2027-01-15 08:00 UTC · models unknown
+  codex · codex.secondary: usage unknown · reset unknown · models unknown
+  codex · 1h: 100% used · reset unknown · models unknown
+  codex · 1h: 12.345% used · reset unknown · models unknown
+  codex · é 2.secondary: usage unknown · reset unknown · models unknown
+case 7
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","unavailable":"Malformed rate-limit snapshot."}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex: unavailable · Malformed rate-limit snapshot.
+case 8
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day_oauth_apps","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_sonnet","usedPercent":null,"windowSeconds":604800,"resetsAt":"2026-10-28T14:40:00.454Z","models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · seven_day_oauth_apps: usage unknown · reset unknown · models unknown
+  claude · 7d: usage unknown · reset 14:40 UTC · models unknown
+case 9
+  Read: 13:00:05 UTC · advisory snapshot
+  No providers read.
+case 10
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 1m: usage unknown · reset 2026-12-27 01:00 UTC · models a, b
+  claude · 90061s: 0% used · reset 14:00 UTC · models unknown
+  claude · 1m: 12.345% used · reset 2028-02-29 00:00 UTC · models unknown
+  claude · 1m: usage unknown · reset 2026-12-27 01:00 UTC · models none
+  codex · 90061s: 1% used · reset unknown · models none
+  codex · 1d: 100% used · reset 2028-02-29 00:00 UTC · models a, b
+  codex · 90061s: 100% used · reset 2026-12-27 01:00 UTC · models none
+case 11
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","unavailable":"Subscription account metadata is unavailable or unsupported."}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex: unavailable · Subscription account metadata is unavailable or unsupported.
+case 12
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","unavailable":"Malformed experimental usage snapshot."}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude: unavailable · Malformed experimental usage snapshot.
+case 13
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":1,"windowSeconds":18000,"resetsAt":"2026-10-28T13:00:00.000Z","models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: 1% used · reset 13:00 UTC · models unknown
+case 14
+  Read: 13:00:05 UTC · advisory snapshot
+  a b: unavailable · Timed out after 10 s.
+  codex · 7d: usage unknown · reset unknown · models a, b
+  codex · 90061s: 1% used · reset 2026-12-27 01:00 UTC · models unknown
+  codex · 90m: 0% used · reset unknown · models unknown
+case 15
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day","usedPercent":null,"windowSeconds":604800,"resetsAt":"1969-12-31T23:59:59.999Z","models":null},{"name":"seven_day_opus","usedPercent":12.345,"windowSeconds":604800,"resetsAt":"2027-01-01T02:45:00.000Z","models":null},{"name":"model_scoped","usedPercent":100,"windowSeconds":604800,"resetsAt":"2026-10-28T13:00:00.000Z","models":["Sonnet"]},{"name":"model_scoped","usedPercent":2.5,"windowSeconds":604800,"resetsAt":"2026-12-31T18:45:00.123Z","models":["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · five_hour: usage unknown · reset unknown · models unknown
+  claude · 7d: usage unknown · reset 1969-12-31 23:59 UTC · models unknown
+  claude · 7d: 12.345% used · reset 2027-01-01 02:45 UTC · models unknown
+  claude · 7d: 100% used · reset 13:00 UTC · models Sonnet
+  claude · 7d: 2.5% used · reset 2026-12-31 18:45 UTC · models xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+case 16
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · 0.5s: 100% used · reset 2028-02-29 00:00 UTC · models unknown
+  codex · five_hour: usage unknown · reset 14:00 UTC · models none
+case 17
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","windows":[{"name":"primary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"secondary","usedPercent":0,"windowSeconds":60,"resetsAt":"2026-10-28T13:00:05.000Z","models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · primary: usage unknown · reset unknown · models unknown
+  codex · 1m: 0% used · reset 13:00 UTC · models unknown
+case 18
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 1m: 1% used · reset 2026-12-27 01:00 UTC · models unknown
+  claude · 1d: 12.345% used · reset unknown · models a, b
+  claude · 9223372036854775807s: 100% used · reset 2026-12-27 01:00 UTC · models a, b
+case 19
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","windows":[{"name":"codex_other.secondary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"codex.primary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"codex.secondary","usedPercent":null,"windowSeconds":60,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · codex_other.secondary: usage unknown · reset unknown · models unknown
+  codex · codex.primary: usage unknown · reset unknown · models unknown
+  codex · 1m: usage unknown · reset unknown · models unknown
+case 20
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":99.9,"windowSeconds":18000,"resetsAt":"2026-10-28T14:40:00.454Z","models":null},{"name":"seven_day","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: 99.9% used · reset 14:40 UTC · models unknown
+  claude · seven_day: usage unknown · reset unknown · models unknown
+  claude · model_scoped: usage unknown · reset unknown · models unknown
+case 21
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":null,"windowSeconds":18000,"resetsAt":"2028-02-29T00:00:00.500Z","models":null},{"name":"seven_day_sonnet","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: usage unknown · reset 2028-02-29 00:00 UTC · models unknown
+  claude · seven_day_sonnet: usage unknown · reset unknown · models unknown
+  claude · model_scoped: usage unknown · reset unknown · models unknown
+case 22
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":null,"windowSeconds":18000,"resetsAt":null,"models":null},{"name":"seven_day_oauth_apps","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_opus","usedPercent":null,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":100,"windowSeconds":604800,"resetsAt":"2028-02-29T00:00:00.500Z","models":["Haiku é"]}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: usage unknown · reset unknown · models unknown
+  claude · seven_day_oauth_apps: usage unknown · reset unknown · models unknown
+  claude · 7d: usage unknown · reset unknown · models unknown
+  claude · 7d: 100% used · reset 2028-02-29 00:00 UTC · models Haiku é
+case 23
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_oauth_apps","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · five_hour: usage unknown · reset unknown · models unknown
+  claude · seven_day_oauth_apps: usage unknown · reset unknown · models unknown
+case 24
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude: no windows reported
+case 25
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":1e-7,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"seven_day_oauth_apps","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_opus","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 7d: 1e-7% used · reset unknown · models unknown
+  claude · seven_day_oauth_apps: usage unknown · reset unknown · models unknown
+  claude · seven_day_opus: usage unknown · reset unknown · models unknown
+  claude · model_scoped: usage unknown · reset unknown · models unknown
+case 26
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · 1m: usage unknown · reset unknown · models a, b
+case 27
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day_sonnet","usedPercent":0,"windowSeconds":604800,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 7d: 0% used · reset unknown · models unknown
+case 28
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"codex","windows":[{"name":"primary","usedPercent":100,"windowSeconds":3600.0,"resetsAt":"275760-09-13T00:00:00.000Z","models":null},{"name":"secondary","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Recorded in an older format; not shown.
+case 29
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":null,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"seven_day_sonnet","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 7d: usage unknown · reset unknown · models unknown
+  claude · seven_day_sonnet: usage unknown · reset unknown · models unknown
+case 30
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":99.9,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"seven_day_sonnet","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 7d: 99.9% used · reset unknown · models unknown
+  claude · seven_day_sonnet: usage unknown · reset unknown · models unknown
+case 31
+  Read: 13:00:05 UTC · advisory snapshot
+  codex · 9223372036854775807s: usage unknown · reset 2026-12-27 01:00 UTC · models a, b
+  codex · 7d: 100% used · reset 2028-02-29 00:00 UTC · models a, b
+  codex · 5h: 12.345% used · reset 2028-02-29 00:00 UTC · models none
+case 32
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day_oauth_apps","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_sonnet","usedPercent":12.345,"windowSeconds":604800,"resetsAt":"1969-12-31T23:59:59.999Z","models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · seven_day_oauth_apps: usage unknown · reset unknown · models unknown
+  claude · 7d: 12.345% used · reset 1969-12-31 23:59 UTC · models unknown
+case 33
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_oauth_apps","usedPercent":0,"windowSeconds":604800,"resetsAt":"1969-12-31T23:59:59.999Z","models":null},{"name":"seven_day_opus","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · seven_day: usage unknown · reset unknown · models unknown
+  claude · 7d: 0% used · reset 1969-12-31 23:59 UTC · models unknown
+  claude · seven_day_opus: usage unknown · reset unknown · models unknown
+case 34
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"seven_day","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_opus","usedPercent":100,"windowSeconds":604800,"resetsAt":null,"models":null},{"name":"model_scoped","usedPercent":2.5,"windowSeconds":604800,"resetsAt":null,"models":["Sonnet"]}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · seven_day: usage unknown · reset unknown · models unknown
+  claude · 7d: 100% used · reset unknown · models unknown
+  claude · 7d: 2.5% used · reset unknown · models Sonnet
+case 35
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":1e-7,"windowSeconds":18000,"resetsAt":"2000-02-29T12:00:00.000Z","models":null},{"name":"seven_day","usedPercent":null,"windowSeconds":null,"resetsAt":null,"models":null},{"name":"seven_day_opus","usedPercent":0,"windowSeconds":604800,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: 1e-7% used · reset 2000-02-29 12:00 UTC · models unknown
+  claude · seven_day: usage unknown · reset unknown · models unknown
+  claude · 7d: 0% used · reset unknown · models unknown
+case 36
+{"readAt":"2026-10-28T13:00:05.120Z","providers":[{"agent":"claude","windows":[{"name":"five_hour","usedPercent":100,"windowSeconds":18000,"resetsAt":null,"models":null},{"name":"seven_day_oauth_apps","usedPercent":0,"windowSeconds":604800,"resetsAt":"2026-12-31T18:45:00.123Z","models":null},{"name":"seven_day_sonnet","usedPercent":0,"windowSeconds":604800,"resetsAt":null,"models":null}]}]}
+  Read: 13:00:05 UTC · advisory snapshot
+  claude · 5h: 100% used · reset unknown · models unknown
+  claude · 7d: 0% used · reset 2026-12-31 18:45 UTC · models unknown
+  claude · 7d: 0% used · reset unknown · models unknown

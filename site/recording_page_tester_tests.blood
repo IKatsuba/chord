@@ -1,0 +1,28 @@
+namespace site
+
+test "recording page: a playing multiline label stays on the bar across clock ticks" {
+    let s = opened("/chord/team", 80, 60)
+    s.fetched("team.48x32.rec.json", .Some(std.bytes.of_str("{\"version\":1,\"cols\":48,\"rows\":32,\"frames\":[{\"at\":0,\"rows\":[],\"label\":\"one\\r\\ntwo\\nthree\"},{\"at\":3000,\"rows\":[]}]}")))
+    s.fit(80, 60)
+    let before = s.screen()
+    assert s.due(1000)
+    s.fit(80, 60, 1000)
+    let after = s.screen()
+    let changed = [i for i in 0..after.len() if before[i] != after[i]]
+    assert changed.len() == 1 && after[changed[0]].contains("►   0:01 / 0:03 · ONE TWO THREE")
+    assert after[changed[0] + 2].contains("PAUSE  space")
+}
+
+test "recording page: step keys while waiting or failed leave retry and index return intact" {
+    let s = opened("/chord/team", 55, 60)
+    s.keys("left right h l space")?
+    assert s.film.state == .Loading
+    s.fetched("team.48x32.rec.json", .None)
+    s.fit(55, 60)
+    s.keys("left right h l space r")?
+    assert s.film.state == .Loading
+    s.keys("escape")?
+    s.fetched("team.48x32.rec.json", .None)
+    s.fit(55, 60)
+    assert s.focus == .Index && s.screen().any({ row => row.contains("TEAM") && row.contains("ENTER PLAYS") })
+}

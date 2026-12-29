@@ -1,0 +1,127 @@
+namespace chord.app
+
+/// A launch has the same token at the server and in the agent's first request.
+/// Keep it out of assertion messages, even when a check fails.
+priv fn App.admitted_as(mut a: App, proc: u64, role: chord.serving.Role, mut seen: Vec<str>, method: str = "new") {
+    let events = std.mem.take(mut a.callers.out)
+    assert events.len() == 1
+    let .Admit { launch, role: who, token } = events[0] else { return assert false }
+    assert launch == proc && a.callers.may_call(launch) && who == role
+    assert !token.is_empty() && !seen.contains(token)
+    seen.push(token.clone())
+    assert a.out.any({ each => each is .Start { proc: n, .. } && n == proc })
+    a.out.clear()
+    let hello = if method == "new" || method == "fork" { OVER_HTTP } else if method == "load" {
+        OVER_HTTP.replace("\"mcpCapabilities\"", "\"loadSession\":true,\"mcpCapabilities\"")
+    } else { OVER_HTTP.replace("\"fork\":{}", "\"resume\":{}") }
+    a.heard(.Lines { proc, lines: [hello] }, AT)
+    let sent: u64 = 0
+    for each in a.out { if each is .Write { proc: to, line } {
+        if line.contains(token) {
+            assert to == proc && line.contains("session/$method") && line.contains("Bearer $token") && line.split(token).len() == 2
+            sent += 1
+        }
+    } }
+    assert sent == 1
+    a.heard(.Lines { proc, lines: [created("same")] }, AT)
+    a.out.clear()
+}
+
+priv fn App.lost_launch(mut a: App, number: u64) {
+    let events = std.mem.take(mut a.callers.out)
+    assert events.len() == 1 && events[0] is .Revoke { launch } && launch == number
+    assert !a.callers.may_call(number)
+}
+
+test "callers: stale exits after replacing a child, clearing main and reopening leave only the current launch" (seed: u64) {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [9; 32])
+    let _ = a.open(spec("agent"), AT)
+    let seen: Vec<str> = []
+    a.admitted_as(1, .Main, mut seen)
+    let child = a.open_beside("codex", "one", "a", .None, AT)?
+    a.admitted_as(2, .Child, mut seen)
+    let _ = a.fork_beside(MAIN, "twig", "b", AT)?
+    a.admitted_as(3, .Fork, mut seen, "fork")
+    a.clear(child, AT)
+    assert a.callers.out[0] is .Revoke { launch: 2 }
+    let _ = a.callers.out.remove(0) catch { std.NotFound { .. } => return assert false }
+    assert !a.callers.may_call(2)
+    a.admitted_as(4, .Child, mut seen)
+    a.close_beside(child, AT)
+    a.lost_launch(4)
+    a.clear(MAIN, AT)
+    assert a.callers.may_call(3) && !a.callers.may_call(1)
+    assert a.callers.out[0] is .Revoke { launch: 1 }
+    let _ = a.callers.out.remove(0) catch { std.NotFound { .. } => return assert false }
+    a.admitted_as(5, .Main, mut seen)
+    let rng = std.rand.seeded(seed)
+    let stale: Vec<u64> = [1, 2, 4]
+    for method in ["load", "resume"] {
+        a.replace(.Some(chord.session.Resume { id: "same" }), AT)
+        if method == "load" { stale.push(3) }
+        stale.push(a.made - 1)
+        while a.callers.out.len() > 1 {
+            let event = a.callers.out.remove(0) catch { std.NotFound { .. } => return assert false }
+            assert event is .Revoke { launch } && stale.contains(launch) && !a.callers.may_call(launch)
+        }
+        let current = a.made
+        a.admitted_as(current, .Main, mut seen, method)
+        while !stale.is_empty() {
+            let proc = stale.remove(rng.below(stale.len())) catch { std.NotFound { .. } => return assert false }
+            a.heard(.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words {} }, AT)
+            assert a.callers.out.is_empty() && !a.callers.may_call(proc) && a.callers.may_call(current)
+        }
+    }
+    assert seen.len() == 7
+    a.close(AT)
+    a.lost_launch(7)
+}
+
+priv fn admitted_main() -> App {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [9; 32])
+    let _ = a.open(spec("agent"), AT)
+    let seen: Vec<str> = []
+    a.admitted_as(1, .Main, mut seen)
+    a
+}
+
+priv fn App.no_door(mut a: App) {
+    a.out.clear()
+    a.heard(.Lines { proc: 2, lines: [OVER_HTTP] }, AT)
+    assert a.out.any({ each => each is .Write { proc: 2, line } && line.contains("\"mcpServers\":[]") })
+    assert a.callers.out.is_empty() && !a.callers.may_call(2)
+}
+
+test "callers: a hidden read gets no server even when it accepts HTTP" {
+    let a = admitted_main()
+    a.read_offer("codex", AT)?
+    a.no_door()
+}
+
+test "callers: each task gets a distinct key for send_message alone and loses it with its turn" {
+    let a = App.new(chord.host.Environment {})
+    a.tell_of("fake", .Off)
+    a.starts = .Some(chord.cli.scripted("agent"))
+    a.callers = chord.host.Callers.new(4321, [9; 32])
+    let _ = a.open(spec("agent"), AT)
+    let seen: Vec<str> = []
+    a.admitted_as(1, .Main, mut seen)
+    a.goes(MAIN, "go")
+    assert chord.serving.tools_of(.Task) == [.SendMessage]
+    for proc in [2u64, 3] {
+        let _ = a.open_task(MAIN, "claude", "report", AT)?
+        a.admitted_as(proc, .Task, mut seen)
+    }
+    for proc in [3u64, 2] {
+        a.heard(.Lines { proc, lines: [r#"{"jsonrpc":"2.0","id":2,"result":{"stopReason":"end_turn"}}"#] }, AT)
+        a.due(at(9000))
+        a.lost_launch(proc)
+        assert a.callers.may_call(1) && a.callers.may_call(2) == (proc == 3)
+    }
+}

@@ -1,0 +1,107 @@
+/// The page after a crash, its rows against those saved in `app/ui/screens/crash/rows.jsonl`.
+namespace chord.ui
+
+@derive(std.Json)
+struct CrashSaid { message: str, frames: u64 }
+@derive(std.Json)
+struct CrashShot { of: u64, cols: u64, rows: u64, is: Vec<str> }
+
+/// As Blood writes it, with a line of the window's before it and one behind.
+fn trapped(message: str, frames: u64) -> str {
+    let s = "a line of the window's own\n$message\nbacktrace:\n"
+    for i in 0..frames { s.push("  #$i chord.ui.worker$i (0x100028fec)\n") }
+    s.push("a line behind it\n")
+    s
+}
+
+fn named(row: CrashRow) -> str { "${match row.role { .Error => "error", .Dim => "dim", .Blank => "blank" }} ${row.text}" }
+
+test "the rows are as saved at every size" {
+    provide { std.sys.Host } {
+        let lines = std.sys.Fs.read_text("app/ui/screens/crash/rows.jsonl")?.trim().lines()
+        let said = std.json.decode<Vec<CrashSaid>>(lines[0])?
+        assert lines.len() == 93
+        for line in lines[1..] {
+            let shot = std.json.decode<CrashShot>(line)?
+            let of = said[shot.of]
+            let is = [named(r) for r in Crash.read(trapped(of.message, of.frames)).rows(shot.cols, shot.rows)]
+            assert (shot.of, shot.cols, shot.rows, is) == (shot.of, shot.cols, shot.rows, shot.is.clone())
+        }
+    }
+}
+
+test "no size draws past itself" {
+    let c = Crash.read(trapped("blood trap: 界🙂e\u{301}\u{1b}[31mR\u{1b}[0m\tat x", 9))
+    for cols in 0..=14 { for rows in 0..=20 {
+        let is = c.rows(cols, rows)
+        assert is.len() <= rows && is.is_empty() == (cols == 0 || rows == 0)
+        for row in is { assert cellkit.width.cells(row.text) <= cols && !row.text.contains("\u{1b}") }
+    } }
+}
+
+test "the crash is found among the window's other lines" {
+    let c = Crash.read("blood trap: an old one\nbacktrace:\n  #0 a\nblood blame: caller x\nblood trap: y\nhint: z\nbacktrace:\n  #0 main (0x1)\n  [... 1023 frames repeated ...]\n  #12 0x2\n #x no\n#3 behind\n")
+    assert c.message == ["blood blame: caller x", "blood trap: y", "hint: z"]
+    assert c.frames == ["#0 main (0x1)", "#12 0x2"]
+    assert has_trap("one\nblood crash: SIGSEGV (signal 11)")
+    assert !has_trap("one says blood trap: x\nbacktrace:\n  #0 a")
+    let none = Crash.read("\nfirst\n\nlast\n")
+    assert none.message == ["first", "", "last"] && none.frames.is_empty()
+    // Cut off while it was written.
+    assert Crash.read("blood trap: y\nbackt").message == ["blood trap: y", "backt"]
+}
+
+/// The page with a terminal's part done for it.
+struct CrashFront {
+    a: tui.TestApp<u64>
+    p: CrashPage
+    filter: cellkit.Filter = cellkit.Filter {}
+    ms: u64 = 1_000
+}
+
+fn crashed(is_plain: bool, colorfgbg: str, theme: str) -> CrashFront {
+    let f = CrashFront { a: tui.TestApp.new<u64>(60, 9), p: CrashPage.new(trapped("blood trap: bounds_check in chord:chord.ui.Window.fit at window.blood:512", 10), is_plain, colorfgbg, 1_000, theme) }
+    f.a.rt.set_theme(tui.Theme {})
+    f.frame()
+    f
+}
+
+fn CrashFront.frame(mut f: CrashFront) {
+    f.p.fit(f.a.rt.cols.to_u64(), f.a.rt.rows.to_u64())
+    let _ = f.a.rt.render_with_canvas(f.ms * 1_000_000, { v => v.canvas("page", width: .Fill, height: .Fill) }, { d, l, g => tui.paint_each_canvas(d, l, mut g) { _, _, g => f.p.paint(mut g) } })
+}
+
+/// One read, as the loop takes it; whether anything is to be drawn anew.
+fn CrashFront.reads(mut f: CrashFront, bytes: str) -> bool {
+    f.ms += 1
+    let keys = std.bytes.Bytes.new()
+    let pastes: Vec<str> = []
+    f.filter.feed(bytes, f.ms * 1_000_000, mut keys, mut pastes)
+    let events: Vec<terminal.Event> = []
+    f.a.rt.compact_rx()
+    f.a.rt.step_bytes(keys.view_of(), f.ms * 1_000_000, mut events)
+    let is_new = false
+    for ev in events { if f.p.event(ev, f.ms) { is_new = true } }
+    f.frame()
+    is_new
+}
+
+test "nothing is drawn or heard before the ground is known" {
+    let f = crashed(false, "", "auto")
+    assert !f.reads("x") && !f.p.is_over() && !f.a.text().contains("quit")
+    assert f.p.wake(1_050) == .Some(50) && !f.p.due(1_099) && f.p.due(1_100)
+    f.frame()
+    assert f.a.text().contains("any key to quit") && f.p.wake(1_200).is_none() && !f.p.due(1_200)
+    assert !f.reads("\u{1B}]11;rgb:ffff/ffff/ffff\u{1B}\\")
+    let lit = crashed(false, "", "auto")
+    assert lit.reads("\u{1B}]11;rgb:ffff/ffff/ffff\u{1B}\\") && lit.a.text().contains("… 7 more frames")
+}
+
+test "any key quits, but no modifier alone, no release and no paste" {
+    for (bytes, quits) in [("x", true), ("\r", true), ("\u{1b}[A", true), ("\u{3}", true), ("\u{1b}[120;1:2u", true), ("\u{1b}[57441;2u", false), ("\u{1b}[57442;5u", false), ("\u{1b}[120;1:3u", false), ("\u{1b}[200~words\u{1b}[201~", false), ("\u{1b}[I", false), ("\u{1b}[<0;3;3M", false)] {
+        let f = crashed(false, "", "dark")
+        assert f.reads("\u{1B}[?62c") && !f.p.is_over()
+        let _ = f.reads(bytes)
+        assert (bytes.clone(), f.p.is_over()) == (bytes.clone(), quits)
+    }
+}

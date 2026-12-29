@@ -3,7 +3,7 @@ namespace dev
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } { provide { Programs.Live } {
     try {
-        write_notices()?
+        release([.Notices], true)?
         0
     } catch {
         Refused { why } => told(why),

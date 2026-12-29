@@ -1,0 +1,76 @@
+/// What the packages of a release say of themselves, beside what is kept of it in cases/release.txt. Nothing is started; what the shim and the wall do
+/// on node is for `probing`.
+namespace dev
+
+@derive(std.Json)
+priv struct Kept { targets: Vec<Vec<str>>, main: Manifest, platform: Vec<Manifest>, tar: Vec<str> }
+
+fn why(got: Result<str, Refused>) -> str { match got { .Ok(it) => "nothing refused: $it", .Err(e) => e.why.clone() } }
+
+test "packages: targets, manifests, names, tar's arguments, the shim and the formula are those of cases/release.txt" {
+    provide { std.sys.Host } {
+        let sums: Map<str, str> = Map.new()
+        let all = targets()
+        for i in 0..all.len() { sums.insert(all[i].archive(), "$i".repeat(64)) }
+        let kept = Kept {
+            targets: [[t.os.word(), t.cpu.clone(), t.kind.clone(), tarball(platform_manifest(t, "1.2.3").name, "1.2.3")] for t in all],
+            main: main_manifest("1.2.3"),
+            platform: [platform_manifest(t, "1.2.3") for t in all],
+            tar: tar_args("ARCHIVE", "STAGE"),
+        }
+        let got = "${std.json.encode_pretty(kept)}\n\n--- shim\n${shim()}\n--- formula\n${formula_of("1.2.3", sums)?}"
+        let is_same = got == std.sys.Fs.read_text("tool/dev/cases/release.txt")?
+        if !is_same {
+            // If that is as it is to be, it takes the place of the old one.
+            std.sys.Fs.make_dir_all("build/cases")?
+            std.sys.write_text("build/cases/release.txt", got)?
+        }
+        assert is_same
+    }
+}
+
+test "packages: every system is in the formula, and only a release's version" {
+    assert main_manifest("1.2.3").optional.len() == 4 && !shim().contains("process.env")
+    let sums: Map<str, str> = Map.new()
+    assert why(try formula_of("1.2.3", sums)).contains("no sum for chord-darwin-arm64.tar.gz")
+    for (i, name) in [("0", "darwin-arm64"), ("1", "darwin-x64"), ("2", "linux-arm64")] { sums.insert("chord-$name.tar.gz", i.clone()) }
+    assert why(try formula_of("1.2.3", sums)).contains("no sum for chord-linux-x64.tar.gz")
+    for bad in ["1.2.3-next.1", "", "1.2"] { assert why(try formula_of(bad, sums)).contains("is a pre-release") }
+}
+
+test "packages: sums are read as sha256sum writes them, and none twice" {
+    let (a, b) = ("a".repeat(64), "b".repeat(64))
+    let got = sums_in("$a  one\n$b *two of them\nnothing\n")?
+    assert got.len() == 2 && got.get("one")? == a && got.get("two of them")? == b
+    let said = try { "${sums_in("$a  one\n$a *one\n")?.len()}" } catch { Refused { why } => why.clone() }
+    assert said == "SHA256SUMS records one more than once"
+}
+
+test "packages: a prerelease pins every optional package to the very same version and keeps it in the tarball's name" {
+    let version = "1.2.3-next.7"
+    let main_one = main_manifest(version)
+    for target in targets() {
+        let its = platform_manifest(target, version)
+        assert main_one.optional.get(its.name)? == version && its.version == version
+        assert tarball(its.name, version) == "chorded-chord-${target.os.word()}-${target.cpu}-$version.tgz"
+    }
+}
+
+test "packages: the formula pairs each archive with its sum under the right system and processor" {
+    let names = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
+    let file: Vec<str> = []
+    for i in 0..4 { file.push("${"$i".repeat(64)} *chord-${names[i]}.tar.gz") }
+    let sums = sums_in(std.text.join(file, "\n"))?
+    let formula = formula_of("12.34.56", sums)?
+    let lines = formula.split("\n").map({ line => line.trim() }).filter({ line => !line.is_empty() })
+    let want: Vec<str> = []
+    for i in 0..4 {
+        if i == 0 { want.append_move(["on_macos do", "depends_on macos: :sequoia"]) }
+        if i == 2 { want.append_move(["end", "on_linux do"]) }
+        want.append_move([if i % 2 == 0 { "on_arm do" } else { "on_intel do" }, "url \"https://github.com/IKatsuba/chord/releases/download/v12.34.56/chord-${names[i]}.tar.gz\"", "sha256 \"${"$i".repeat(64)}\"", "end"])
+    }
+    want.push("end")
+    let start = lines.find_index({ line => line == "on_macos do" }) ?? 0
+    assert lines.slice(start, start + want.len()) == want
+    assert lines.count({ line => line.starts_with("sha256 ") }) == 4 && lines.count({ line => line.starts_with("depends_on macos:") }) == 1 && !formula.contains("libexec")
+}

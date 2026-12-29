@@ -1,0 +1,108 @@
+/// What stands between npm and the person's files. Neither node nor npm is started.
+namespace dev
+
+test "npm: it gets nothing of the person's: its own folders in every option and variable, and a wall" {
+    let call = npm_call("/box", "/Users/me", "chord", ["pack"])
+    let at = call.args.find_index({ arg => arg == "pack" }) ?? 0
+    // The settings are asked for by the same call: only the command is another.
+    let asked = npm_call("/box", "/Users/me", "chord", CONFIG)
+    let want = call.args.slice(0, at)
+    want.append_move(["config", "ls", "-l", "--loglevel=silly"])
+    want.append_move(call.args.slice(at + 1, call.args.len()))
+    assert asked == Call { args: move want, ..call.clone() }
+    assert call.program == "/usr/bin/sandbox-exec" && call.cwd == "/box/home/work/chord" && call.way == Way.Heard
+    assert call.env == .Some(["HOME=/box/home", "PATH=/box/home/none", "TMPDIR=/box/home/tmp", "LC_ALL=C", "npm_config_prefix=/box/home/prefix", "npm_config_cache=/box/home/cache", "npm_config_userconfig=/box/home/user.npmrc", "npm_config_globalconfig=/box/home/global.npmrc", "npm_config_registry=http://127.0.0.1:1/"])
+    let wall = (call.args.find_index({ arg => arg == "-p" }) ?? 0) + 1
+    for rule in ["(deny network*)", "(deny file-read* (subpath (param \"REAL\")))", "(deny process-exec*)"] { assert call.args[wall].contains(rule) }
+    assert call.args.slice(wall + 1, call.args.len()) == ["/box/app/node/bin/node", "/box/app/npm/bin/npm-cli.js", "pack", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--prefix=/box/home/prefix", "--cache=/box/home/cache", "--userconfig=/box/home/user.npmrc", "--globalconfig=/box/home/global.npmrc", "--registry=http://127.0.0.1:1/", "--pack-destination=/box/home/out"]
+    assert call.args.filter({ arg => arg.contains("/Users/me") }) == ["REAL=/Users/me"]
+}
+
+priv fn stops(place: str, node: str, home: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        alone(place, node, home)?
+        ""
+    } catch {
+        Refused { why } => why.clone(),
+        _ => ?,
+    }
+}
+
+test "npm: node is not started where it would find a package that was not made for it" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-alone-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let outer = std.sys.Fs.resolve(given)?
+        let (place, home, node) = ("$outer/a/b", "$outer/home", "$outer/app/node/bin/node")
+        for made in [place.clone(), home.clone()] { std.sys.Fs.make_dir_all(made)? }
+        assert stops(place, node, home)? == ""
+        for bad in ["$outer/node_modules", "$outer/a/node_modules", "$place/node_modules", "$home/.node_modules", "$home/.node_libraries", "$outer/app/node/lib/node"] {
+            std.sys.Fs.make_dir_all(bad)?
+            assert stops(place, node, home)? == "node would look for packages in $bad"
+            std.sys.Fs.remove_tree(bad)?
+            // A link that leads nowhere yet is one too.
+            std.sys.Fs.symlink("$outer/later", bad)?
+            assert stops(place, node, home)? == "node would look for packages in $bad"
+            std.sys.Fs.remove_tree(bad)?
+        }
+        assert stops(place, node, home)? == ""
+    }
+}
+
+const FILES: [str; 4] = ["/box/app/npm/npmrc", "/box/home/prefix/.npmrc", "/box/home/user.npmrc", "/box/home/global.npmrc"]
+const TOLD: str = "; \"default\" config from default values\n\n_auth = (protected)\n\n; \"env\" config from environment\n\nx = \"TOKEN\"\n\n; \"cli\" config from command line options\n\nlong = true\n\n"
+
+/// npm's words on the four files, with that at `i` left out or in another's place, and one more.
+priv fn looked(i: u64, other: str, more: str) -> str {
+    let out = "npm verbose cli /box/app/node/bin/node\n"
+    let files: Vec<str> = []
+    for n in 0..4 { if n != i { files.push(FILES[n].clone()) } else if !other.is_empty() { files.push(other.clone()) } }
+    if !more.is_empty() { files.push(more.clone()) }
+    for file in files { out.push("npm silly config load:file:$file\n") }
+    out
+}
+
+test "npm: its settings come from the four files of the box, or nothing is packed" {
+    let whole = looked(4, "", "")
+    assert settings_in("/box", "$TOLD$whole")? == [("builtin", FILES[0]), ("project", FILES[1]), ("user", FILES[2]), ("global", FILES[3])]
+    assert settings_in("/box", "$TOLD; \"user\" config from /box/home/user.npmrc\n$whole")?.len() == 4
+    let cases: Vec<(str, str)> = [
+        ("$TOLD${looked(2, "/Users/me/.npmrc", "")}", "npm looks for settings in /Users/me/.npmrc"),
+        ("$TOLD${looked(4, "", "/box/home/work/.npmrc")}", "npm looks for settings in /box/home/work/.npmrc"),
+        ("$TOLD${looked(1, "/.npmrc", "")}", "npm looks for settings in /.npmrc"),
+        ("$TOLD${looked(3, "/box/home/../../etc/npmrc", "")}", "npm looks for settings in /box/home/../../etc/npmrc"),
+        ("$TOLD${looked(3, "/boxes/home/global.npmrc", "")}", "npm looks for settings in /boxes/home/global.npmrc"),
+        ("$TOLD; \"project\" config from /work/.npmrc\n$whole", "npm looks for settings in /work/.npmrc"),
+        ("$TOLD; \"publishConfig\" from /work/package.json\n$whole", "npm looks for settings in /work/package.json"),
+        ("$TOLD${looked(4, "", FILES[0])}", "npm names its builtin settings /box/app/npm/npmrc 2 times, not once"),
+        (TOLD, "npm names its builtin settings /box/app/npm/npmrc 0 times, not once"),
+        (whole.clone(), "npm did not tell its settings"),
+        ("", "npm names its builtin settings /box/app/npm/npmrc 0 times, not once"),
+    ]
+    for (i, kind) in [(0u64, "builtin"), (1u64, "project"), (2u64, "user"), (3u64, "global")] { cases.push(("$TOLD${looked(i, "", "")}", "npm names its $kind settings ${FILES[i]} 0 times, not once")) }
+    for (said, want) in cases {
+        let got = try { "${settings_in("/box", said)?.len()} taken" } catch { Refused { why } => why.clone() }
+        // The whole of it is known, so no value is told.
+        assert got == want
+    }
+}
+
+test "npm: it is copied without its settings and links, and told by what is in it" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-copy-")?
+        let dir = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        std.sys.Fs.make_dir_all("$dir/npm/lib")?
+        std.sys.write_text("$dir/npm/lib/a.js", "a")?
+        let plain = copy_all("$dir/npm", "$dir/one")?
+        // As the old tool summed it: a line of each file, in order.
+        assert plain == sha256(std.bytes.of_str("${sha256(std.bytes.of_str("a"))}  /lib/a.js\n"))
+        for file in ["npmrc", ".npmrc", "lib/npmrc", "lib/.npmrc"] { std.sys.write_text("$dir/npm/$file", "prefix=/elsewhere")? }
+        std.sys.Fs.symlink("/etc/hosts", "$dir/npm/lib/link")?
+        assert copy_all("$dir/npm", "$dir/two")? == plain
+        assert [each.name.clone() for each in std.sys.Fs.list("$dir/two")?] == ["lib"] && [each.name.clone() for each in std.sys.Fs.list("$dir/two/lib")?] == ["a.js"]
+        std.sys.write_text("$dir/npm/lib/a.js", "b")?
+        assert copy_all("$dir/npm", "$dir/three")? != plain
+    }
+}

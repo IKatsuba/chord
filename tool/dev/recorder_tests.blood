@@ -18,7 +18,10 @@ layer Recorder: Programs, Calls needs { Answers, std.sys.Fs } {
     fn run(call: Call) -> Ended fails { std.sys.IoError } {
         std.sync.Shared.with_mutex(calls) { mut all => all.push(call.clone()) }
         let answer = Answers.to(call)
-        for (path, text) in answer.makes { std.sys.write_text(path, text)? }
+        for (path, text) in answer.makes {
+            std.sys.Fs.make_dir_all(above(path))?
+            std.sys.write_text(path, text)?
+        }
         answer.ended.clone()
     }
     fn all() -> Vec<Call> { std.sync.Shared.with_mutex(calls) { mut all => all.clone() } }

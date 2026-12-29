@@ -1,0 +1,85 @@
+/// Whether a binary is what it is for.
+namespace dev
+
+fn version_of(source: str) -> str fails { Refused } {
+    let mark = "pub const VERSION: str = \""
+    for line in source.split("\n") { if line.starts_with(mark) && line.ends_with("\"") && line.len() > mark.len() + 1 {
+        let its = line[mark.len()..line.len() - 1].clone()
+        if !its.contains("\"") { return its }
+    } }
+    fail Refused { why: "core/version.blood has no VERSION" }
+}
+
+/// Whether the bytes have the text in them.
+fn holds(bytes: [u8], text: str) -> bool { std.bytes.find(bytes, 0, bytes.len(), std.bytes.of_str(text)) < bytes.len() }
+
+/// The libraries that `otool -L` lists.
+fn libraries_of(said: str) -> Vec<str> {
+    let lines = said.split("\n")
+    lines.slice(1, lines.len()).map({ line => line.trim().split(" (")[0].clone() }).filter({ line => !line.is_empty() })
+}
+
+/// Whether version `a` is above `b`, number by number.
+fn is_above(a: str, b: str) -> bool {
+    let (x, y) = (a.split("."), b.split("."))
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let (one, other) = (number_at(x, i), number_at(y, i))
+        if one != other { return one > other }
+    }
+    false
+}
+
+priv fn number_at(parts: [str], i: u64) -> u64 { if i < parts.len() { std.num.parse_u64(parts[i]) ?? 0 } else { 0 } }
+
+priv fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
+
+/// The highest glibc that a Linux binary asks for, or why it is refused: `kind` is what `file` says of it, `said` what Xcode's `objdump -p` does.
+fn elf_needs(target: Target, kind: str, said: str) -> str fails { Refused } {
+    let name = target.name()
+    let parts = kind.split(", interpreter ")
+    let loader = if parts.len() < 2 { "nothing" } else { parts[1].split(",")[0].split(" ")[0].clone() }
+    if loader != target.loader { fail Refused { why: "$name is started by $loader, not ${target.loader}" } }
+    let (libraries, versions): (Vec<str>, Vec<str>) = ([], [])
+    for line in said.lines() {
+        let words = line.split_whitespace()
+        if words.len() == 2 && words[0] == "NEEDED" { libraries.push(words[1].clone()) }
+        if words.len() == 4 && words[0].starts_with("0x") && words[1].starts_with("0x") && is_digits(words[2]) { versions.push(words[3].clone()) }
+    }
+    libraries.sort()
+    if libraries != target.libraries { fail Refused { why: "$name needs ${if libraries.is_empty() { "no library" } else { std.text.join(libraries, ", ") }}, not ${std.text.join(target.libraries, ", ")}" } }
+    if versions.is_empty() { fail Refused { why: "$name does not say which glibc it asks for" } }
+    let glibc = ""
+    for each in versions {
+        let its = each.replace("GLIBC_", "")
+        let numbers = its.split(".")
+        // GLIBC_ABI_DT_RELR among them: packed relocations, which only glibc 2.36 and later start.
+        if !each.starts_with("GLIBC_") || numbers.len() < 2 || !numbers.all({ one => is_digits(one) }) { fail Refused { why: "$name asks for $each" } }
+        if is_above(its, glibc) { glibc = move its }
+    }
+    if is_above(glibc, target.least) { fail Refused { why: "$name asks for glibc $glibc, above ${target.least}" } }
+    glibc
+}
+
+/// The binary is what it is for: of its kind, without the path of a home, on a Mac signed whole, and in need of no library and no system but those of
+/// `target`. Gives the oldest system it says it runs on.
+fn checked(target: Target, binary: str) -> str needs { Programs, std.sys.Env, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    if !std.sys.Fs.exists(binary)? { fail Refused { why: "$binary is missing; run build first" } }
+    // Whose machine it was built on is nobody's business.
+    let bytes = std.sys.Fs.read(binary)?
+    for home in [std.sys.Env.var("HOME") ?? "", "/home/dev"] { if !home.is_empty() && holds(bytes, "$home/") { fail Refused { why: "$binary holds the path of a home" } } }
+    let kind = said("file", [binary.clone()])?.trim()
+    if !kind.contains(target.kind) { fail Refused { why: "$binary is no ${target.kind}: $kind" } }
+    if target.os is .Linux { return elf_needs(target, kind, said("objdump", ["-p", binary.clone()])?)? }
+    said("codesign", ["--verify", "--strict", binary.clone()])?
+    let signed = ran(Call { program: "codesign", args: ["-dv", binary.clone()] })?
+    if !"${signed.out}\n${signed.err}".lines().contains("Identifier=$IDENTIFIER") { fail Refused { why: "$binary is not signed as $IDENTIFIER" } }
+    let libraries = libraries_of(said("otool", ["-L", binary.clone()])?)
+    if libraries != target.libraries { fail Refused { why: "$binary needs ${std.text.join(libraries, ", ")}, not the system's own library alone" } }
+    for line in said("vtool", ["-show-build", binary.clone()])?.lines() {
+        let words = line.split_whitespace()
+        if words.len() != 2 || words[0] != "minos" { continue }
+        if is_above(words[1], target.least) { fail Refused { why: "$binary asks for macOS ${words[1]}, above ${target.least}" } }
+        return words[1].clone()
+    }
+    fail Refused { why: "$binary does not say which macOS it asks for" }
+}

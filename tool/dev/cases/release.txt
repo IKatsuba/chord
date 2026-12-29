@@ -1,0 +1,268 @@
+{
+  "targets": [
+    [
+      "darwin",
+      "arm64",
+      "Mach-O 64-bit executable arm64",
+      "chorded-chord-darwin-arm64-1.2.3.tgz"
+    ],
+    [
+      "darwin",
+      "x64",
+      "Mach-O 64-bit executable x86_64",
+      "chorded-chord-darwin-x64-1.2.3.tgz"
+    ],
+    [
+      "linux",
+      "x64",
+      "ELF 64-bit LSB pie executable, x86-64",
+      "chorded-chord-linux-x64-1.2.3.tgz"
+    ],
+    [
+      "linux",
+      "arm64",
+      "ELF 64-bit LSB pie executable, ARM aarch64",
+      "chorded-chord-linux-arm64-1.2.3.tgz"
+    ]
+  ],
+  "main": {
+    "name": "@chorded/chord",
+    "version": "1.2.3",
+    "license": "MIT",
+    "repository": {
+      "type": "git",
+      "url": "git+https://github.com/IKatsuba/chord.git"
+    },
+    "homepage": "https://github.com/IKatsuba/chord#readme",
+    "bugs": {
+      "url": "https://github.com/IKatsuba/chord/issues"
+    },
+    "description": "A full-screen terminal client for ACP coding agents.",
+    "keywords": [
+      "acp",
+      "agent-client-protocol",
+      "claude-code",
+      "codex",
+      "gemini-cli",
+      "coding-agent",
+      "terminal",
+      "tui"
+    ],
+    "bin": {
+      "chord": "bin/chord.js"
+    },
+    "files": [
+      "bin/"
+    ],
+    "optionalDependencies": {
+      "@chorded/chord-darwin-arm64": "1.2.3",
+      "@chorded/chord-darwin-x64": "1.2.3",
+      "@chorded/chord-linux-x64": "1.2.3",
+      "@chorded/chord-linux-arm64": "1.2.3"
+    }
+  },
+  "platform": [
+    {
+      "name": "@chorded/chord-darwin-arm64",
+      "version": "1.2.3",
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "git+https://github.com/IKatsuba/chord.git"
+      },
+      "homepage": "https://github.com/IKatsuba/chord#readme",
+      "bugs": {
+        "url": "https://github.com/IKatsuba/chord/issues"
+      },
+      "description": "The chord binary for darwin-arm64.",
+      "os": [
+        "darwin"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "files": [
+        "bin/",
+        "NOTICES"
+      ]
+    },
+    {
+      "name": "@chorded/chord-darwin-x64",
+      "version": "1.2.3",
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "git+https://github.com/IKatsuba/chord.git"
+      },
+      "homepage": "https://github.com/IKatsuba/chord#readme",
+      "bugs": {
+        "url": "https://github.com/IKatsuba/chord/issues"
+      },
+      "description": "The chord binary for darwin-x64.",
+      "os": [
+        "darwin"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "files": [
+        "bin/",
+        "NOTICES"
+      ]
+    },
+    {
+      "name": "@chorded/chord-linux-x64",
+      "version": "1.2.3",
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "git+https://github.com/IKatsuba/chord.git"
+      },
+      "homepage": "https://github.com/IKatsuba/chord#readme",
+      "bugs": {
+        "url": "https://github.com/IKatsuba/chord/issues"
+      },
+      "description": "The chord binary for linux-x64.",
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "libc": [
+        "glibc"
+      ],
+      "files": [
+        "bin/",
+        "NOTICES"
+      ]
+    },
+    {
+      "name": "@chorded/chord-linux-arm64",
+      "version": "1.2.3",
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "git+https://github.com/IKatsuba/chord.git"
+      },
+      "homepage": "https://github.com/IKatsuba/chord#readme",
+      "bugs": {
+        "url": "https://github.com/IKatsuba/chord/issues"
+      },
+      "description": "The chord binary for linux-arm64.",
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "libc": [
+        "glibc"
+      ],
+      "files": [
+        "bin/",
+        "NOTICES"
+      ]
+    }
+  ],
+  "tar": [
+    "--uid",
+    "0",
+    "--gid",
+    "0",
+    "--uname",
+    "root",
+    "--gname",
+    "root",
+    "--no-mac-metadata",
+    "--no-xattrs",
+    "-czf",
+    "ARCHIVE",
+    "-C",
+    "STAGE",
+    "chord",
+    "LICENSE",
+    "NOTICES"
+  ]
+}
+
+--- shim
+#!/usr/bin/env node
+// The `chord` command npm installs: it runs the binary of this machine's
+// platform package with the same arguments and stdio, and leaves as the
+// binary left. A Node script, because npm runs `bin` with the user's Node
+// and the user need not have Bun.
+const { spawn } = require("node:child_process");
+
+const pkg = `@chorded/chord-${process.platform}-${process.arch}`;
+let bin;
+try {
+  bin = require.resolve(`${pkg}/bin/chord`);
+} catch {
+  process.stderr.write(
+    `chord: no ${pkg} is installed. chord runs on macOS 15 or later and Linux with glibc 2.34 or later (not musl, as on Alpine), arm64 and x64; reinstall @chorded/chord on one of those, with optional dependencies.\n`,
+  );
+  process.exit(1);
+}
+
+// spawn, not spawnSync: a blocked event loop cannot forward a signal, and a
+// SIGTERM to this process alone would leave the binary running.
+const child = spawn(bin, process.argv.slice(2), { stdio: "inherit" });
+const forwarded = ["SIGINT", "SIGTERM", "SIGHUP"];
+for (const signal of forwarded) {
+  process.on(signal, () => child.kill(signal));
+}
+child.on("error", (error) => {
+  process.stderr.write(`chord: ${bin} did not start: ${error.message}\n`);
+  process.exit(1);
+});
+child.on("exit", (status, signal) => {
+  if (signal) {
+    // Re-raise the child's signal, so a chord ended by one still ends by it
+    // as the shell sees it; the handlers go first, or they would catch it.
+    for (const name of forwarded) process.removeAllListeners(name);
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(status ?? 1);
+});
+
+--- formula
+class Chord < Formula
+  desc "Full-screen terminal client for ACP coding agents"
+  homepage "https://github.com/IKatsuba/chord"
+  version "1.2.3"
+  license "MIT"
+
+  on_macos do
+    depends_on macos: :sequoia
+
+    on_arm do
+      url "https://github.com/IKatsuba/chord/releases/download/v1.2.3/chord-darwin-arm64.tar.gz"
+      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    end
+    on_intel do
+      url "https://github.com/IKatsuba/chord/releases/download/v1.2.3/chord-darwin-x64.tar.gz"
+      sha256 "1111111111111111111111111111111111111111111111111111111111111111"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/IKatsuba/chord/releases/download/v1.2.3/chord-linux-arm64.tar.gz"
+      sha256 "3333333333333333333333333333333333333333333333333333333333333333"
+    end
+    on_intel do
+      url "https://github.com/IKatsuba/chord/releases/download/v1.2.3/chord-linux-x64.tar.gz"
+      sha256 "2222222222222222222222222222222222222222222222222222222222222222"
+    end
+  end
+
+  def install
+    bin.install "chord"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/chord --version")
+  end
+end

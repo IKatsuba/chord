@@ -1,0 +1,160 @@
+/// What the packages of a release say of themselves: npm's manifests and its `chord`, the archives' members, and Homebrew's formula.
+namespace dev
+
+@derive(std.Json)
+struct Repository { r#type: str = "git", url: str }
+
+@derive(std.Json)
+struct Bugs { url: str }
+
+/// A package.json, its fields in the order they are written.
+@derive(std.Json)
+struct Manifest {
+    name: str
+    version: str
+    license: str
+    repository: Repository
+    homepage: str
+    bugs: Bugs
+    description: str
+    @std.Json(omit_empty)
+    keywords: Vec<str> = []
+    @std.Json(omit_empty)
+    bin: Map<str, str> = Map.new()
+    @std.Json(omit_empty)
+    os: Vec<str> = []
+    @std.Json(omit_empty)
+    cpu: Vec<str> = []
+    @std.Json(omit_empty)
+    libc: Vec<str> = []
+    files: Vec<str>
+    @std.Json(omit_empty, rename: "optionalDependencies")
+    optional: Map<str, str> = Map.new()
+}
+
+priv fn manifest(name: str, version: str, description: str, move files: Vec<str>) -> Manifest {
+    let home = "https://github.com/$REPOSITORY"
+    Manifest { name: name.clone(), version: version.clone(), license: LICENCE, repository: Repository { url: "git+$home.git" }, homepage: "$home#readme", bugs: Bugs { url: "$home/issues" }, description: description.clone(), files: move files }
+}
+
+fn platform_manifest(target: Target, version: str) -> Manifest {
+    let out = manifest(target.package(), version, "The chord binary for ${target.name()}.", ["bin/", "NOTICES"])
+    out.os = [target.os.word()]
+    out.cpu = [target.cpu.clone()]
+    if target.os is .Linux { out.libc = ["glibc"] }
+    out
+}
+
+fn main_manifest(version: str) -> Manifest {
+    let out = manifest(PACKAGE, version, "A full-screen terminal client for ACP coding agents.", ["bin/"])
+    out.keywords = ["acp", "agent-client-protocol", "claude-code", "codex", "gemini-cli", "coding-agent", "terminal", "tui"]
+    out.bin.insert("chord", "bin/chord.js")
+    for target in targets() { out.optional.insert(target.package(), version.clone()) }
+    out
+}
+
+/// bsdtar's arguments: members of root's, without what macOS notes beside a file.
+fn tar_args(archive: str, stage: str) -> Vec<str> { ["--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root", "--no-mac-metadata", "--no-xattrs", "-czf", archive.clone(), "-C", stage.clone(), "chord", "LICENSE", "NOTICES"] }
+
+/// The sums that a SHA256SUMS records, by name.
+fn sums_in(text: str) -> Map<str, str> fails { Refused } {
+    let all: Map<str, str> = Map.new()
+    for line in text.split("\n") {
+        if line.len() < 67 || !line.is_char_boundary(64) || !std.enc.is_lower_hex(line[..64]) || line.byte(64) != ' ' || !(line.byte(65) == ' ' || line.byte(65) == '*') { continue }
+        let name = line[66..].clone()
+        if all.contains(name) { fail Refused { why: "$SUMS records $name more than once" } }
+        all.insert(move name, line[..64].clone())
+    }
+    all
+}
+
+/// Homebrew's formula: stable releases alone. The binary itself is the command, as there is no variable to set before it.
+fn formula_of(version: str, sums: Map<str, str>) -> str fails { Refused } {
+    let numbers = version.split(".")
+    if numbers.len() != 3 || !numbers.all({ one => is_digits(one) }) { fail Refused { why: "$version is a pre-release; Homebrew carries stable releases only" } }
+    """
+class Chord < Formula
+  desc "Full-screen terminal client for ACP coding agents"
+  homepage "https://github.com/$REPOSITORY"
+  version "$version"
+  license "$LICENCE"
+
+  on_macos do
+    depends_on macos: :$MACOS_NAME
+
+${blocks(.Darwin, version, sums)?}  end
+
+  on_linux do
+${blocks(.Linux, version, sums)?}  end
+
+  def install
+    bin.install "chord"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/chord --version")
+  end
+end
+
+"""
+}
+
+/// Where each processor's archive of a system is.
+priv fn blocks(os: System, version: str, sums: Map<str, str>) -> str fails { Refused } {
+    let out = ""
+    for (cpu, word) in [("arm64", "on_arm"), ("x64", "on_intel")] {
+        for target in targets() {
+            if target.os != os || target.cpu != cpu { continue }
+            let archive = target.archive()
+            let .Some(sum) = sums.get_view(archive) else { fail Refused { why: "$SUMS has no sum for $archive" } }
+            out.push("    $word do\n      url \"https://github.com/$REPOSITORY/releases/download/v$version/$archive\"\n      sha256 \"$sum\"\n    end\n")
+        }
+    }
+    out
+}
+
+/// The `chord` that npm installs.
+fn shim() -> str {
+    """
+#!/usr/bin/env node
+// The `chord` command npm installs: it runs the binary of this machine's
+// platform package with the same arguments and stdio, and leaves as the
+// binary left. A Node script, because npm runs `bin` with the user's Node
+// and the user need not have Bun.
+const { spawn } = require("node:child_process");
+
+const pkg = `$SCOPE/chord-$${process.platform}-$${process.arch}`;
+let bin;
+try {
+  bin = require.resolve(`$${pkg}/bin/chord`);
+} catch {
+  process.stderr.write(
+    `chord: no $${pkg} is installed. chord runs on ${systems()}; reinstall $PACKAGE on one of those, with optional dependencies.\\n`,
+  );
+  process.exit(1);
+}
+
+// spawn, not spawnSync: a blocked event loop cannot forward a signal, and a
+// SIGTERM to this process alone would leave the binary running.
+const child = spawn(bin, process.argv.slice(2), { stdio: "inherit" });
+const forwarded = ["SIGINT", "SIGTERM", "SIGHUP"];
+for (const signal of forwarded) {
+  process.on(signal, () => child.kill(signal));
+}
+child.on("error", (error) => {
+  process.stderr.write(`chord: $${bin} did not start: $${error.message}\\n`);
+  process.exit(1);
+});
+child.on("exit", (status, signal) => {
+  if (signal) {
+    // Re-raise the child's signal, so a chord ended by one still ends by it
+    // as the shell sees it; the handlers go first, or they would catch it.
+    for (const name of forwarded) process.removeAllListeners(name);
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(status ?? 1);
+});
+
+"""
+}

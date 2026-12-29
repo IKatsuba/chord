@@ -1,0 +1,50 @@
+namespace dev
+
+const MACOS: str = "15.0"
+const MACOS_NAME: str = "sequoia"
+const GLIBC: str = "2.34"
+const SCOPE: str = "@chorded"
+const PACKAGE: str = "@chorded/chord"
+const REPOSITORY: str = "IKatsuba/chord"
+const LICENCE: str = "MIT"
+const IDENTIFIER: str = "dev.katsuba.chord"
+const ARCHIVES: str = "build/release/archives"
+const NPM: str = "build/release/npm"
+const TGZ: str = "build/release/tgz"
+const FORMULA: str = "build/release/chord.rb"
+const SUMS: str = "SHA256SUMS"
+
+@derive(Copy, Eq, Show)
+enum System { Darwin, Linux }
+
+/// A system that chord is released for. `least` is the oldest macOS or glibc that it runs on, `triple` Blood's name for it, `loader` what Linux starts
+/// it with, `kind` what `file` says of its binary.
+@derive(Eq, Show)
+struct Target { os: System, cpu: str, kind: str, triple: str, least: str, libraries: Vec<str>, loader: str = "" }
+
+/// All that npm's main package names, in this order.
+fn targets() -> Vec<Target> {
+    [
+        Target { os: .Darwin, cpu: "arm64", kind: "Mach-O 64-bit executable arm64", triple: "aarch64-apple-darwin", least: MACOS, libraries: ["/usr/lib/libSystem.B.dylib"] },
+        Target { os: .Darwin, cpu: "x64", kind: "Mach-O 64-bit executable x86_64", triple: "x86_64-apple-darwin", least: MACOS, libraries: ["/usr/lib/libSystem.B.dylib"] },
+        Target { os: .Linux, cpu: "x64", kind: "ELF 64-bit LSB pie executable, x86-64", triple: "x86_64-unknown-linux-gnu", least: GLIBC, libraries: ["libc.so.6", "libm.so.6"], loader: "/lib64/ld-linux-x86-64.so.2" },
+        Target { os: .Linux, cpu: "arm64", kind: "ELF 64-bit LSB pie executable, ARM aarch64", triple: "aarch64-unknown-linux-gnu", least: GLIBC, libraries: ["libc.so.6"], loader: "/lib/ld-linux-aarch64.so.1" },
+    ]
+}
+
+/// As npm names the system.
+fn System.word(s: System) -> str { if s is .Darwin { "darwin" } else { "linux" } }
+
+fn Target.name(t: Target) -> str { "${t.os.word()}-${t.cpu}" }
+fn Target.binary(t: Target) -> str { "$OUT/${t.name()}/chord" }
+fn Target.package(t: Target) -> str { "$PACKAGE-${t.name()}" }
+fn Target.archive(t: Target) -> str { "chord-${t.name()}.tar.gz" }
+
+/// The file `npm pack` makes.
+fn tarball(package: str, version: str) -> str { "${package.replace("@", "").replace("/", "-")}-$version.tgz" }
+
+/// A package's name without its scope.
+fn bare(package: str) -> str { package[SCOPE.len() + 1..].clone() }
+
+/// What chord runs on, as a person is told.
+priv fn systems() -> str { "macOS ${MACOS.split(".0")[0]} or later and Linux with glibc $GLIBC or later (not musl, as on Alpine), arm64 and x64" }

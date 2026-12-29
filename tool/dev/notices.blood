@@ -172,11 +172,14 @@ priv fn text(mut c: Check, file: str, what: str) -> Option<(str, str)> needs { s
     .Some((its.trim_end(), sha256(bytes)))
 }
 
-/// The same as a part of NOTICES, refused as `other` where it says something and its sum is not `sum`.
-priv fn licence(mut c: Check, title: str, file: str, what: str, sum: str, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if text(mut c, file, what)? is .Some((body, its)) {
-        if !body.is_empty() && its != sum { c.wrong.push(other.clone()) }
-        c.sections.push((title.clone(), body.clone()))
+/// A part of NOTICES: its title, the file of its text, what that is, and the sum it should have.
+priv struct Part { title: str, file: str, what: str, sum: str }
+
+/// Adds the part, refused where its text says something and is not the one listed.
+priv fn licence(mut c: Check, part: Part) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if text(mut c, part.file, part.what)? is .Some((body, sum)) {
+        if !body.is_empty() && sum != part.sum { c.wrong.push("${part.what} is not the one listed") }
+        c.sections.push((part.title.clone(), body.clone()))
     }
 }
 
@@ -191,7 +194,7 @@ pub fn notices(at: Places, list: List) -> str needs { std.sys.Fs } fails { Refus
     let version = at.version.clone()
     if version != list.blood.version { c.wrong.push("Blood is $version, not ${list.blood.version} as listed") }
     both(mut c, "Blood's text", TEXTS, list.blood.texts.keys_view())
-    for name in TEXTS { licence(mut c, "Blood $version: $name", "${at.toolchain}/$name", "Blood's $name", list.blood.texts.get_cloned(name) ?? "", "Blood's $name is not the one listed")? }
+    for name in TEXTS { licence(mut c, Part { title: "Blood $version: $name", file: "${at.toolchain}/$name", what: "Blood's $name", sum: list.blood.texts.get_cloned(name) ?? "" })? }
     packages(mut c, at, list)?
     let kept = [each.name.clone() for each in std.sys.Fs.list("${at.root}/tool/licences")?]
     both(mut c, "the licence", kept, [each.licence.clone() for each in list.ported])
@@ -199,7 +202,7 @@ pub fn notices(at: Places, list: List) -> str needs { std.sys.Fs } fails { Refus
         let name = each.name.clone()
         if each.ported.is_empty() { c.wrong.push("$name names no file") }
         for file in each.ported { if read("${at.root}/$file")?.is_none() { c.wrong.push("$name names $file, which is not there") } }
-        licence(mut c, name, "${at.root}/tool/licences/${each.licence}", "the licence of $name", each.sum, "the licence of $name is not the one listed")?
+        licence(mut c, Part { title: name.clone(), file: "${at.root}/tool/licences/${each.licence}", what: "the licence of $name", sum: each.sum.clone() })?
     }
     files(mut c, list)?
     if !c.wrong.is_empty() { fail Refused { why: std.text.join(c.wrong, "\n") } }
@@ -300,5 +303,5 @@ fn write_notices() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std
     let text = collected()?
     std.sys.Fs.make_dir_all(OUT)?
     write_file(NOTICES, std.bytes.of_str(text), 0o644)?
-    std.sys.Stdio.write_out("$NOTICES\n")?
+    say(NOTICES)?
 }

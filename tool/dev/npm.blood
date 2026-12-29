@@ -1,0 +1,155 @@
+/// `npm pack`, on copies and behind a wall of its own: the reviewed node and npm alone, with nothing of the person's in their reach.
+namespace dev
+
+/// The node and the npm that a person has read, and no other is started: node's sha256, and that of npm's files as `copy_all` gives it.
+const REVIEWED_NODE: str = "894ae01870116658d6b7e55b0af48100b27f2929cd42a9da3b75be23efa7197e"
+const REVIEWED_NPM: str = "630d1a00ca27e9e13e66d8b2fe7f8d0ae305fb7664469557072a4594b9599816"
+
+const WALL: str = """
+(version 1)
+(allow default)
+(deny network*)
+(deny mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.mDNSResponder") (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.networkd") (global-name "com.apple.nsurlsessiond"))
+(deny file-write* (require-not (require-any (subpath (param "OWN")) (literal "/dev/null"))))
+(deny file-read* (subpath (param "REAL")))
+(deny process-exec*)
+(allow process-exec (literal (param "NODE")))
+
+"""
+
+/// What makes npm tell its settings and, at this level, each file it looks for them in, there or not.
+const CONFIG: [str; 4] = ["config", "ls", "-l", "--loglevel=silly"]
+
+/// Refuses where node would look for a package outside of what was made for it: above `from`, in the home, and beside the `node` itself.
+fn alone(from: str, node: str, home: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let places: Vec<str> = ["$home/.node_modules", "$home/.node_libraries", "${above(above(node))}/lib/node"]
+    let dir = std.sys.Fs.resolve(from)?
+    while dir != "/" {
+        places.push("$dir/node_modules")
+        dir = above(dir)
+    }
+    places.push("/node_modules")
+    for place in places { if std.sys.Fs.exists(place)? { fail Refused { why: "node would look for packages in $place" } } }
+}
+
+/// What npm is started with, and nothing of the person's is in reach of it: `box` is a folder made for it: `app/node/bin/node`, `app/npm` and `home`,
+/// the one place that can be written.
+fn npm_call(box: str, home: str, name: str, does: [str]) -> Call {
+    let (own, node) = ("$box/home", "$box/app/node/bin/node")
+    let settings = [("prefix", "$own/prefix"), ("cache", "$own/cache"), ("userconfig", "$own/user.npmrc"), ("globalconfig", "$own/global.npmrc"), ("registry", "http://127.0.0.1:1/")]
+    let args: Vec<str> = ["-D", "OWN=$own", "-D", "REAL=$home", "-D", "NODE=$node", "-p", WALL, node.clone(), "$box/app/npm/bin/npm-cli.js"]
+    let env: Vec<str> = ["HOME=$own", "PATH=$own/none", "TMPDIR=$own/tmp", "LC_ALL=C"]
+    for each in does { args.push(each.clone()) }
+    for each in ["--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier"] { args.push(each.clone()) }
+    for (key, value) in settings {
+        args.push("--$key=$value")
+        env.push("npm_config_$key=$value")
+    }
+    args.push("--pack-destination=$own/out")
+    Call { program: "/usr/bin/sandbox-exec", args: move args, cwd: "$own/work/$name", env: .Some(move env) }
+}
+
+/// The files npm said it looks for settings in, by their kind: just these four of the box, each once, or it is refused. `said` is all that npm said to
+/// `CONFIG`; nothing of it is told but paths.
+fn settings_in(box: str, said: str) -> Vec<(str, str)> fails { Refused } {
+    let own = "$box/home"
+    let want: Vec<(str, str)> = [("builtin", "$box/app/npm/npmrc"), ("project", "$own/prefix/.npmrc"), ("user", "$own/user.npmrc"), ("global", "$own/global.npmrc")]
+    let (looked, sources, is_told): (Vec<str>, Vec<str>, bool) = ([], [], false)
+    for line in said.split("\n") {
+        if (try line.find("load:file:")).ok() is .Some(at) { looked.push(line[at + 10..].clone()) }
+        if line == "; \"cli\" config from command line options" { is_told = true }
+        // Those with something in them are named here too. The others are no files.
+        if source_in(line) is .Some(from) { if !(from == "default values" || from == "command line options" || from == "environment") { sources.push(from.clone()) } }
+    }
+    for files in [looked.clone(), sources] { for file in files { if !want.any({ each => each.1 == file }) { fail Refused { why: "npm looks for settings in $file" } } } }
+    for (kind, path) in want {
+        let count = looked.count({ file => file == path })
+        if count != 1 { fail Refused { why: "npm names its $kind settings $path $count times, not once" } }
+    }
+    if !is_told { fail Refused { why: "npm did not tell its settings" } }
+    want
+}
+
+/// Where the settings under this line are from, as in `; "user" config from FILE` and `; "publishConfig" from FILE`.
+priv fn source_in(line: str) -> Option<str> {
+    if !line.starts_with("; \"") { return .None }
+    let at = (try line.find_from("\"", 3)).ok() ?? return .None
+    let rest = line[at + 1..].clone()
+    for mark in [" config from ", " from "] { if rest.starts_with(mark) { return .Some(rest[mark.len()..].clone()) } }
+    .None
+}
+
+/// Copies a folder, without its links and without npm's settings, which may name folders of the person's. Gives the sha256 of all that is in the copy.
+fn copy_all(from: str, to: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sums: Vec<str> = []
+    copy_within(from, to, "", mut sums)?
+    sums.sort()
+    sha256(std.bytes.of_str(std.text.join(sums, "")))
+}
+
+priv fn copy_within(from: str, to: str, path: str, mut sums: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.create_dir("$to$path")?
+    for each in std.sys.Fs.list("$from$path")? {
+        let its = "$path/${each.name}"
+        if each.kind is .Dir { copy_within(from, to, its, mut sums)? }
+        if !(each.kind is .File) || each.name == "npmrc" || each.name == ".npmrc" { continue }
+        let _ = std.sys.Fs.copy_file("$from$its", "$to$its")?
+        sums.push("${sum_of("$to$its")?}  $its\n")
+    }
+}
+
+/// Where a program of this name is.
+priv fn which(name: str) -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } { std.sys.Fs.resolve(said("/usr/bin/which", [name.clone()])?.trim())? }
+
+/// Fills `box`, an empty folder, for npm, or for another script in its place, with a copy of the reviewed node.
+fn fill_box(box: str) needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$box/app/node/bin")?
+    for dir in ["work", "out", "tmp", "prefix", "cache"] { std.sys.Fs.make_dir_all("$box/home/$dir")? }
+    for file in ["user.npmrc", "global.npmrc"] { write_file("$box/home/$file", [], 0o644)? }
+    let node = which("node")?
+    copy_as(node, "$box/app/node/bin/node", 0o755)?
+    let sum = sum_of("$box/app/node/bin/node")?
+    if sum != REVIEWED_NODE { fail Refused { why: "$node is not the node that was reviewed: $sum" } }
+}
+
+/// `npm pack` of every folder that `lay_out` made.
+fn tarballs(version: str) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let npm = above(above(which("npm")?))
+    if !std.sys.Fs.exists("$npm/bin/npm-cli.js")? { fail Refused { why: "$npm is no folder of npm" } }
+    let person = std.sys.Fs.resolve(std.sys.Env.var("HOME") ?? "")?
+    let made = std.r#test.TempDir.with_prefix("chord-npm-")?
+    let given = made.path().clone()
+    defer std.r#test.TempDir.close_quiet(move made)
+    let box = std.sys.Fs.resolve(given)?
+    let own = "$box/home"
+    fill_box(box)?
+    let got = copy_all(npm, "$box/app/npm")?
+    if got != REVIEWED_NPM { fail Refused { why: "$npm is not the npm that was reviewed: $got" } }
+    let names = [target.package() for target in targets()]
+    names.push(PACKAGE.clone())
+    for name in names { let _ = copy_all("$NPM/${bare(name)}", "$own/work/${bare(name)}")? }
+    fresh(TGZ)?
+    // Before anything is packed npm itself has to say that no settings but those of the box are in its reach.
+    for name in names {
+        let ended = npm_does(box, person, name, CONFIG, true)?
+        for (kind, path) in settings_in(box, "${ended.out}\n${ended.err}")? { say("npm for $name: $kind settings ${path.replace(box, "<box>")}, ${if std.sys.Fs.exists(path)? { "there" } else { "not there" }}")? }
+    }
+    for name in names {
+        npm_does(box, person, name, ["pack"], false)?
+        let file = tarball(name, version)
+        if !std.sys.Fs.exists("$own/out/$file")? { fail Refused { why: "npm pack made no $file" } }
+        copy_as("$own/out/$file", "$TGZ/$file", 0o644)?
+        let held = said("tar", ["-tzf", "$TGZ/$file"])?.trim().split("\n")
+        held.sort()
+        let wants: Vec<str> = if name == PACKAGE { ["LICENSE", "README.md", "bin/chord.js", "package.json"] } else { ["LICENSE", "NOTICES", "bin/chord", "package.json"] }
+        let (got, want) = (std.text.join(held, ","), std.text.join(wants.map({ each => "package/$each" }), ","))
+        if got != want { fail Refused { why: "$file holds $got, not $want" } }
+    }
+    write_sums(TGZ, [tarball(name, version) for name in names])?
+}
+
+priv fn npm_does(box: str, person: str, name: str, does: [str], is_secret: bool) -> Ended needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let call = npm_call(box, person, bare(name), does)
+    for from in ["$box/app", call.cwd.clone()] { alone(from, "$box/app/node/bin/node", "$box/home")? }
+    ran(call, is_secret)?
+}

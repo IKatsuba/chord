@@ -25,7 +25,7 @@ enum Npm { Pending, Sent, Answered }
 struct VersionCommit { step: Step, sum: str = "", sha: str = "" }
 
 @derive(Eq, Show, std.Json)
-struct Draft { step: Step, url: str = "" }
+struct Draft { is_made: bool, url: str = "" }
 
 /// `base` is the commit that the release began on, `built` the one that its stages build from and that is tagged. Of a stage that is done there are the
 /// files it left, with their sums; of a package that npm was never given there is nothing.
@@ -78,7 +78,7 @@ fn State.is_done(s: State, stage: Stage) -> bool { s.stages.contains(stage.word(
 /// Whether npm answers for every package, the tag is on origin and the draft made.
 fn State.is_finished(s: State) -> bool { s.answered() == npm_names().len() && s.tag == .Some(Step.Pushed) && s.is_drafted() }
 
-fn State.is_drafted(s: State) -> bool { if s.draft is .Some(draft) { draft.step == Step.Made } else { false } }
+fn State.is_drafted(s: State) -> bool { if s.draft is .Some(draft) { draft.is_made } else { false } }
 
 priv fn State.answered(s: State) -> u64 { npm_names().count({ name => s.npm.get_cloned(name) == .Some(Npm.Answered) }) }
 

@@ -25,15 +25,18 @@ test "lock: one release holds a clone, its worktrees too, and what it left is ne
             said("git", ["worktree", "add", "-q", other.clone()])?
         }
         let file = "$main_one/.git/chord-release.lock"
-        let (before, behind) = ("another release runs in this checkout (pid ", "); if it was killed, remove $file")
+        let (before, behind) = ("another release runs in this checkout (pid ", "); if it was killed, remove chord-release.lock in the folder that `git rev-parse --git-common-dir` names")
         provide { std.sys.Fs = Within(main_one), Inside(main_one) } {
             assert lock_or_why()? == file && std.sys.Fs.read_text(file)? == "${std.os.current_pid()}\n"
             assert lock_or_why()? == "$before${std.os.current_pid()}$behind"
         }
         provide { Inside(other) } {
             assert lock_or_why()? == "$before${std.os.current_pid()}$behind"
-            std.sys.write_text(file, "")?
-            assert lock_or_why()? == "${before}unknown$behind"
+            // One that was killed while it wrote leaves nothing, or a part of its number.
+            for text in ["", "12", "12 \n", "/Users/somebody\n"] {
+                std.sys.write_text(file, text)?
+                assert lock_or_why()? == "${before}unknown$behind" && std.sys.Fs.read_text(file)? == text
+            }
             std.sys.Fs.remove(file)?
             assert lock_or_why()? == file
             std.sys.Fs.remove(file)?

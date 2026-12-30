@@ -76,8 +76,8 @@ test "state: what does not go with a release under way is refused, with the way 
 
 test "state: it is finished once npm answers for all, the tag is on origin and the draft made" {
     let all = with_npm(state_with([]), [(name.clone(), Npm.Answered) for name in npm_names()])
-    let done = State { tag: .Some(.Pushed), draft: .Some(Draft { step: .Made, url: "u" }), ..all.clone() }
-    assert done.is_finished() && !State { tag: .Some(.Made), ..done.clone() }.is_finished() && !State { draft: .Some(Draft { step: .Pending }), ..done.clone() }.is_finished() && !State { draft: .None, ..done.clone() }.is_finished()
+    let done = State { tag: .Some(.Pushed), draft: .Some(Draft { is_made: true, url: "u" }), ..all.clone() }
+    assert done.is_finished() && !State { tag: .Some(.Made), ..done.clone() }.is_finished() && !State { draft: .Some(Draft { is_made: false }), ..done.clone() }.is_finished() && !State { draft: .None, ..done.clone() }.is_finished()
     assert !with_npm(done, [(PACKAGE, .Sent)]).is_finished()
     let fewer = done.clone()
     let _ = fewer.npm.remove("@chorded/chord-linux-x64")
@@ -97,7 +97,7 @@ test "state: it is written whole or not at all, and read back as it was" {
         defer std.r#test.TempDir.close_quiet(move made)
         provide { std.sys.Fs = Within(root) } {
             assert read_state()?.is_none()
-            let full = State { commit: .Some(VersionCommit { step: .Made, sum: "s", sha: "c" }), tag: .Some(.Pending), draft: .Some(Draft { step: .Pending }), ..with_npm(state_with([.Install, .Build]), [("@chorded/chord", .Sent)]) }
+            let full = State { commit: .Some(VersionCommit { step: .Made, sum: "s", sha: "c" }), tag: .Some(.Pending), draft: .Some(Draft { is_made: false }), ..with_npm(state_with([.Install, .Build]), [("@chorded/chord", .Sent)]) }
             full.stages.insert("sign", { let sums: Map<str, str> = Map.new(); sums.insert("build/release/x", "1"); sums })
             write_state(full)?
             assert read_state()? == .Some(full.clone())
@@ -128,6 +128,7 @@ test "state: one that cannot be read is refused by its name, and stays as it is"
                 ("{\"format\": 1, \"package\": \"chord\"}", "has format 1; this release reads format 2"), ("{\"format\": \"2\"}", "has format \"2\"; this release reads format 2"),
                 ("null", other.clone()), ("[]", other.clone()), ("\"state\"", other.clone()), ("{}", other.clone()), ("{", "is not JSON"), ("", "is not JSON"), (text[..text.len() - 1].clone(), "is not JSON"), ("$text x", "is not JSON"),
                 ("{\"format\": 2}", "is not a release's state: "), (text.replace("\"built\"", "\"bilt\""), "is not a release's state: field `built`"), (text.replace("\"npm\": {}", "\"npm\": {\"a\": \"Gone\"}"), "is not a release's state: field `npm`"),
+                (text.replace("\"draft\": null", "\"draft\": {\"is_made\": \"Pushed\"}"), "is not a release's state: field `is_made`"), (text.replace("\"tag\": null", "\"tag\": \"Sent\""), "is not a release's state: field `tag`"),
                 (text.replace("\"install\"", "\"compile\""), "is not a release's state: there is no stage \"compile\""),
             ]
             std.sys.Fs.make_dir_all(STATE_DIR)?

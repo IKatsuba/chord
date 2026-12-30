@@ -1,0 +1,61 @@
+# what chord draws with blood mode on; the clock stands where the test puts it
+  ▄▀▀▄    chord v0.78.0
+ ▄▀▀▀▀▄   fake
+ ▀█▀▀▀▀   /tmp/chd677/work
+ ▀▀▀▀▀▀   ? for shortcuts · /help
+
+ › go
+
+ ⏺ Read(notes.txt)
+
+ ⏺ Read(gone.txt)
+   ⎿  Failed
+
+ ⏺ Read(more.txt)
+   ⎿  Running…
+
+
+
+
+ ▁▁▁ Bleeding… (2s · esc to interrupt)
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ctrl+p for commands · ? for shortcuts
+--- styles
+0:2-3 #c92a43
+0:3-5 #d8344c #c92a43
+0:5-6 #c92a43
+0:10-15 - - bold
+0:16-23 - - dim
+1:1-2 #ab1732
+1:2-6 #ba213b #ab1732
+1:6-7 #ab1732
+1:10-14 - - dim
+2:1-2 #99102b #850c25
+2:2-3 #ffc9c9
+2:3-7 #99102b #850c25
+2:10-26 - - dim
+3:1-2 #70081e
+3:2-6 #70081e #5c0418
+3:6-7 #70081e
+3:10-33 - - dim
+5:1-2 - - dim
+7:1-2 #5b4a43
+7:3-7 - - bold
+9:1-2 #c4162a
+9:3-7 - - bold
+10:3-4 - - dim
+10:6-12 #c4162a
+12:1-2 #8f0d2e
+12:3-7 - - bold
+13:3-14 - - dim
+18:1-4 #c98590
+18:5-14 #8f0d2e
+18:15-38 - - dim
+20:0-80 #b8707c
+21:0-1 #b8707c
+21:79-80 #b8707c
+22:0-80 #b8707c
+23:2-39 - - dim

@@ -1,0 +1,62 @@
+/// Preflight must not pass a release when a tool stopped short of its answer.
+namespace dev
+
+test "a partial remote tag reply cannot clear the way to publish" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-tags-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let head = cloned_in(box)?
+        let plan = Plan { version: "1.2.0", current: "1.2.0", stages: [stage for stage in STAGES] }
+        for reply in ["$head\trefs/tags/v1.", "PRIVATE\n"] {
+            let got = judged(box, .Begins { plan: plan.clone() }, [("git ls-remote origin refs/tags/v1.2.0", Ended { out: reply.clone() })])?
+            assert got.why.starts_with("git ls-remote origin refs/tags/v1.2.0") && !got.why.contains("PRIVATE")
+            assert !got.calls.any({ call => call.program == "gh" || changes(call) })
+        }
+    }
+}
+
+test "a timestamp label alone is no secure timestamp" {
+    provide { std.sys.Host } {
+        let short = SIGNED.replace("Timestamp=30 Dec 2026", "Timestamp=")
+        provide { Apple([("codesign -dvv", Answer { ended: Ended { err: short.clone() } })]), Recorder } {
+            assert (try signed_by_team("build/probe")) is .Err(why) && why.why == "build/probe has no secure timestamp"
+            assert Calls.all().len() == 2
+        }
+    }
+}
+
+test "a broken authentication probe ends a dry preflight before any sign-in" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-auth-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        let plan = Plan { version: "1.2.0", current: "1.2.0", stages: [stage for stage in STAGES], is_dry: true }
+        for probe in ["gh auth status", "xcrun notarytool history"] {
+            let stopped = Ended { exit: .Signal { number: 9 }, out: "PRIVATE", err: "PRIVATE" }
+            let got = judged(box, .Begins { plan: plan.clone() }, [(probe.clone(), stopped)], Around { is_there: false })?
+            assert !got.why.is_empty() && !got.why.contains("PRIVATE") && !got.out.contains("PRIVATE")
+            assert words_of(got.calls[got.calls.len() - 1]).starts_with(probe)
+            assert !got.calls.any({ call => changes(call) })
+        }
+    }
+}
+
+test "a full origin reply can have a suffix match but no broken trailing record" {
+    provide { std.sys.Host } {
+        let name = "refs/heads/main"
+        for id in ["a".repeat(40), "b".repeat(64)] {
+            let other = "$id\trefs/heads/nested/$name\n"
+            let line = "$id\t$name\n"
+            provide { Saying("$other$line"), Recorder } {
+                assert on_origin(name)? == .Some(id.clone())
+            }
+            provide { Saying("${line}PRIVATE"), Recorder } {
+                assert (try on_origin(name)) is .Err(why) && !why.why.contains("PRIVATE")
+            }
+        }
+    }
+}

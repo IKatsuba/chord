@@ -10,7 +10,7 @@ test "channel bump refuses partial or multiple answers without quoting registry 
                 assert Calls.all().len() == 1
             }
         }
-        provide { Npm(1, "1.2.3", "npm error code ETIMEDOUT\nprivate"), Recorder } {
+        provide { Answering(1, "1.2.3", "npm error code ETIMEDOUT\nprivate"), Recorder } {
             let made = try next_version("1.2.0", .Some("fix"), .Some("next"))
             assert made is .Err(why) && why.why == "npm view @chorded/chord dist-tags.latest failed: ETIMEDOUT"
             assert Calls.all().len() == 1

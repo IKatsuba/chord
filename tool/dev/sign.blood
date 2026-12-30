@@ -12,6 +12,15 @@ fn sign_as_team(binary: str) needs { Programs } fails { Refused } {
     signed_by_team(binary)?
 }
 
+/// Both Mac binaries, in the place of the signature that build gave them.
+fn sign() needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    for binary in mac_binaries() {
+        if !std.sys.Fs.exists(binary)? { fail Refused { why: "$binary is missing; run build first" } }
+        sign_as_team(binary)?
+        say("signed $binary as $IDENTIFIER, with the Developer ID of team $TEAM")?
+    }
+}
+
 priv fn signing_fault(said: str) -> str {
     for (mark, why) in [
         ("no identity found", "the keychain has no Developer ID Application identity"),

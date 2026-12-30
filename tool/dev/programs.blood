@@ -84,5 +84,8 @@ pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fail
 /// What git says on stdout. What it says of a failure can hold an address with a password, or folders of the person's, so just how it ended is told.
 fn git_said(args: Vec<str>) -> str needs { Programs } fails { Refused } { ran(Call { program: "git", args: args.clone() }, true)?.out }
 
+/// Waits, by a program like all else, so that a test need not.
+fn pause(seconds: u64) needs { Programs } fails { Refused } { let _ = ran(Call { program: "/bin/sleep", args: ["$seconds"] })? }
+
 /// What it says on stdout.
 pub fn said(program: str, args: Vec<str>) -> str needs { Programs } fails { Refused } { ran(Call { program: program.clone(), args: args.clone() })?.out }

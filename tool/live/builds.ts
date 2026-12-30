@@ -28,6 +28,8 @@ const BUILDS = [
   "2cfa11a9177bb70db486e6ed173c689029daf1cabf585ff1d41a2532ef337f53",
   // macOS, arm64: built from 6038b9af (0.79.0) as build/chord-fake.
   "24ddd24c0dbbe0a24374b3f3de11651dea3e3a6380ed776ee8bb721c29d3d469",
+  // CHD-869: fake.main from bb66b8972, arm64. Neither the start of agents nor the wall has changed.
+  "2fff2d12cb2c15a2f00d1121642e2ac345c2e6d583818001037f90dea3864a66",
 ];
 /** Those that may be started at all. */
 export const builds: Record<string, string[]> = { ours: BUILDS };

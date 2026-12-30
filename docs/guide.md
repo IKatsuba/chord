@@ -31,6 +31,8 @@ npm install -g @chorded/chord
 The npm package launches a prebuilt arm64 or x64 binary. It needs macOS 15
 or later, or Linux with glibc 2.34 or later and a readable `/proc`.
 Linux with musl is unsupported.
+The macOS release binaries are signed with a Developer ID and notarised
+by Apple.
 
 `chord upgrade` follows npm's `latest` tag on a stable build or the build's
 channel tag on a pre-release, through the package manager that installed it

@@ -7681,7 +7681,10 @@ Stages: `install`, `quality`, `build`, `sign`, `selftest`, `notarise`,
   `notarise`, and prints what the bump, `notarise` and `publish` would do.
   With `--bump` the binaries therefore still say the version of the tree,
   and it says so. `sign` does use the Developer ID, as in Dart. The run
-  takes the lock and lets it go.
+  takes the lock and lets it go. Scratch folders in the system's temporary
+  folder are allowed, as npm's box must stand outside the tree. They go when
+  the run returns; one that is killed may leave them, and nothing reads them
+  again.
 - **`--bump` needs `publish`.** Dart's run without `publish` committed the
   version and dropped it at the end, by signal handlers if need be. The dry
   run covers that rehearsal without touching the branch.

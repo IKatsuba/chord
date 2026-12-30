@@ -19,7 +19,7 @@ priv enum Naming {
 
 /// The rows in the Dart app's order and words: the keys, what they do, and the actions whose keys they are, "" for what no
 /// file moves. The rows of what the port has not built come with it.
-const SHORTCUTS: [(str, str, str, Naming); 45] = [
+const SHORTCUTS: [(str, str, str, Naming); 46] = [
     ("enter", "to send", "chat:submit", .Bound),
     ("tab", "to send the oldest queued now", "chat:steer", .Bound),
     ("shift or \\ + enter", "for a newline", "chat:newline", .Break),
@@ -63,6 +63,7 @@ const SHORTCUTS: [(str, str, str, Naming); 45] = [
     ("tab ← → ↑ ↓ space", "to answer forms", "", .Bound),
     ("ctrl + c", "to stop the turn and its form", "", .Bound),
     ("/vim", "for vim mode", "", .Bound),
+    ("/${chord.commands.BLOOD_MODE}", "for blood mode", "", .Bound),
     ("ctrl + p", "for commands", PALETTE, .Bound),
     ("?", "for shortcuts", "help:toggle", .Bound),
 ]

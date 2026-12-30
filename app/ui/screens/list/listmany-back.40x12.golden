@@ -3,9 +3,9 @@
  ▀▀▀▄   fake · Opus 5.6
  ▄▀▀▀   ~/work
  ──────────────────────────────────────
-  /fast     Turn the ag...this session
-  /fork     Fork the co... a new agent
-  /help     Show keyboard shortcuts
+  /fast       Turn the a...his session
+  /fork       Fork the c...a new agent
+  /help       Show keyboard shortcuts
 
 ╭──────────────────────────────────────╮
 │ › /                                  │
@@ -29,7 +29,7 @@
 3:1-39 - - dim
 4:2-38 #b1b9f9
 5:2-38 - - dim
-6:2-35 - - dim
+6:2-37 - - dim
 8:0-40 p244
 9:0-1 p244
 9:39-40 p244

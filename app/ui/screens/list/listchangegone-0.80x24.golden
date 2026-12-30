@@ -12,12 +12,12 @@
 
 
  ──────────────────────────────────────────────────────────────────────────────
-  /security-review  Complete a security review ...hanges on the current branch
   /simplify         Review the changed code for...implification and efficiency
   /status           Show the agent, model, mode, session and directory
   /team             Describe, keep and run teams of agents
   /theme            Choose chord's colours for a dark or light terminal
   /vim              Turn vim mode for the prompt on or off
+  /blood-mode       Turn blood mode on or off: chord in red
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -44,11 +44,11 @@
 5:1-2 - - dim
 12:1-79 - - dim
 13:2-78 - - dim
-14:2-78 - - dim
-15:2-70 - - dim
-16:2-58 #b1b9f9
-17:2-71 - - dim
-18:2-58 - - dim
+14:2-70 - - dim
+15:2-58 - - dim
+16:2-71 #b1b9f9
+17:2-58 - - dim
+18:2-59 - - dim
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

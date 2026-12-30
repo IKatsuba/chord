@@ -573,6 +573,7 @@ cells/                graphemes, widths, escapes and screen cells
 cellkit/              terminal drawing, input and layout
 cellkit/hosted.blood  a program without a tty of its own
 cellkit/display.blood block letters
+cellkit/flood.blood   liquid running down over the old screen
 cellkit/scroll.blood  visible rows and scrollbar
 cellkit/gfm/          Markdown
 core/                 settings, agents, records, teams and commands
@@ -598,6 +599,7 @@ app/serving.blood     ACP server
 app/upgrading/        upgrades
 app/ui/               window, prompt, keys and dialogs
 app/ui/alone.blood    prompt, permission and plan without a window
+app/ui/blood.blood    blood mode, the drop and the working line
 app/ui/play/          recorded agents and shots.txt
 app/ui/screens/       saved screens and steps
 app/ui/mark.txt       chord mark

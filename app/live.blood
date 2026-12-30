@@ -240,6 +240,7 @@ priv fn asked(asking: chord.cli.Asking, is_plain: bool) -> chord.ui.StartPage ne
 priv fn page(link: chord.host.Link, wake: terminal.WakeChannel, asking: chord.cli.Asking) -> (Option<Ended>, Option<(u64, chord.ui.StartPage)>) needs { chord.host.Tty, std.sys.ProcSys, std.sys.Env, std.sys.Clock, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let is_plain = has_no_color()
     let at = Asked { page: asked(asking, is_plain) }
+    at.page.is_blood = asking.is_blood
     let end = cellkit.run(mut at, tui.RunConfig { mouse: asking.mouse }, caps_of(is_plain), wake, link.news,
         { at, cols, rows, _ => at.page.fit(cols, rows) },
         { _, v, _ => v.canvas("page", width: .Fill, height: .Fill) },
@@ -451,6 +452,7 @@ priv fn window(link: chord.host.Link, wake: terminal.WakeChannel, launch: chord.
     send(link, mut app)
     let is_plain = has_no_color()
     let at = Stage { window: chord.ui.Window.new(move app, std.sys.Env.var("HOME"), is_plain, std.sys.Env.var("COLORFGBG") ?? "", now(), launch.theme) }
+    at.window.is_blood = launch.is_blood
     at.window.copies_on_select = launch.copies_on_select
     at.window.agent_command = launch.agent_command.clone()
     at.window.has_no_mcp = launch.has_no_mcp

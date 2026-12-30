@@ -5,15 +5,15 @@
  ▀▀ │ › Search commands                            esc │
     │                                                  │
     │ ── ↑ 19 more ─────────────────────────────────── │
+    │ Commands                                         │
+    │▌ Vim mode                                   /vim │
+    │                                                  │
     │ fake's commands                                  │
-    │▌ Free up context by summarizing the co… /compact │
+    │  Free up context by summarizing the co… /compact │
     │  Answer data questions -- from qu… /data:analyze │
     │  Initialize a new CLAUDE.md file with cod… /init │
     │  Run a prompt or slash command on a recur… /loop │
-    │  Review a pull request                   /review │
-    │  Complete a security review of… /security-review │
-    │  Review the changed code for reuse, s… /simplify │
-    │ ── ↓ 9 more · pgdn ───────────────────────────── │
+    │ ── ↓ 12 more · pgdn ──────────────────────────── │
     ╰──────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────╮
 │ ›                                                        │
@@ -43,28 +43,26 @@
 5:6-54 - - dim
 5:55-56 #b1b9f9
 6:4-5 #b1b9f9
-6:6-21 - - bold+dim
+6:6-14 - - bold+dim
 6:55-56 #b1b9f9
 7:4-6 #b1b9f9
-7:7-45 #b1b9f9 - bold
-7:46-56 #b1b9f9
-8:4-5 #b1b9f9
-8:41-54 - - dim
-8:55-56 #b1b9f9
+7:7-15 #b1b9f9 - bold
+7:50-56 #b1b9f9
+8:4-56 #b1b9f9
 9:4-5 #b1b9f9
-9:49-54 - - dim
+9:6-21 - - bold+dim
 9:55-56 #b1b9f9
 10:4-5 #b1b9f9
-10:49-54 - - dim
+10:46-54 - - dim
 10:55-56 #b1b9f9
 11:4-5 #b1b9f9
-11:47-54 - - dim
+11:41-54 - - dim
 11:55-56 #b1b9f9
 12:4-5 #b1b9f9
-12:38-54 - - dim
+12:49-54 - - dim
 12:55-56 #b1b9f9
 13:4-5 #b1b9f9
-13:45-54 - - dim
+13:49-54 - - dim
 13:55-56 #b1b9f9
 14:4-5 #b1b9f9
 14:6-54 - - dim

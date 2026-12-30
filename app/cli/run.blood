@@ -53,6 +53,8 @@ pub struct Launch {
     pub mode: Option<chord.session.Starting>
     /// The `theme` setting, `auto` where there is none.
     pub theme: str
+    /// The `bloodMode` setting is on.
+    pub is_blood: bool = false
     /// The `editorMode` setting: the prompt begins in vim mode.
     pub is_vim: bool = false
     /// The `preferredNotifChannel` setting, where there is one.

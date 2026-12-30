@@ -9,11 +9,11 @@
 
 
  ──────────────────────────────────────────────────────────
-  /task-29  Does the task of number 29
-  /task-30  Does the task of number 30
-  /team     Describe, keep and run teams of agents
-  /theme    Choose chord's colour...dark or light terminal
-  /vim      Turn vim mode for the prompt on or off
+  /task-30     Does the task of number 30
+  /team        Describe, keep and run teams of agents
+  /theme       Choose chord's colou...rk or light terminal
+  /vim         Turn vim mode for the prompt on or off
+  /blood-mode  Turn blood mode on or off: chord in red
 
 ╭──────────────────────────────────────────────────────────╮
 │ › /                                                      │
@@ -38,11 +38,11 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 9:1-59 - - dim
-10:2-38 - - dim
-11:2-38 - - dim
-12:2-50 - - dim
-13:2-58 - - dim
-14:2-50 #b1b9f9
+10:2-41 - - dim
+11:2-53 - - dim
+12:2-58 - - dim
+13:2-53 - - dim
+14:2-54 #b1b9f9
 16:0-60 p244
 17:0-1 p244
 17:59-60 p244

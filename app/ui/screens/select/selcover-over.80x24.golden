@@ -12,12 +12,12 @@
    paragraph 26
 
  ──────────────────────────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /compact  Free up context
-  /config   Change the agent's settings for this session, such as effort
-  /context  Show how full the agent's context window is
-  /cost     Show the tokens and cost this session has spent
-  /effort   Change the agent's effort for this session
+  /clear       Start a new session with an empty transcript
+  /compact     Free up context
+  /config      Change the agent's settings for this session, such as effort
+  /context     Show how full the agent's context window is
+  /cost        Show the tokens and cost this session has spent
+  /effort      Change the agent's effort for this session
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -26,12 +26,12 @@
 --- styles
 2:8-15 - p66
 12:1-79 - - dim
-13:2-56 #b1b9f9
-14:2-27 - - dim
-15:2-72 - - dim
-16:2-55 - - dim
-17:2-59 - - dim
-18:2-54 - - dim
+13:2-59 #b1b9f9
+14:2-30 - - dim
+15:2-75 - - dim
+16:2-58 - - dim
+17:2-62 - - dim
+18:2-57 - - dim
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

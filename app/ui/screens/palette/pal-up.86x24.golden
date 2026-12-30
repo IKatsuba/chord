@@ -6,7 +6,8 @@
      │                                                                          │
      │ ── ↑ 13 more ─────────────────────────────────────────────────────────── │
      │ Commands                                                                 │
-     │▌ Rename the session                                              /rename │
+     │▌ Quit chord                                                        /exit │
+     │  Rename the session                                              /rename │
      │  Shortcuts                                                             ? │
      │  Status                                                          /status │
      │  Teams                                                             /team │
@@ -16,8 +17,7 @@
      │ fake's commands                                                          │
      │  Free up context by summarizing the conversation so far         /compact │
      │  Answer data questions -- from quick lookups to full anal… /data:analyze │
-     │  Initialize a new CLAUDE.md file with codebase documentation       /init │
-     │ ── ↓ 13 more · pgdn ──────────────────────────────────────────────────── │
+     │ ── ↓ 14 more · pgdn ──────────────────────────────────────────────────── │
      ╰──────────────────────────────────────────────────────────────────────────╯
 ╭────────────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                                  │
@@ -51,35 +51,35 @@
 6:7-15 - - bold+dim
 6:80-81 #b1b9f9
 7:5-7 #b1b9f9
-7:8-26 #b1b9f9 - bold
-7:72-81 #b1b9f9
+7:8-18 #b1b9f9 - bold
+7:74-81 #b1b9f9
 8:5-6 #b1b9f9
-8:78-79 - - dim
+8:72-79 - - dim
 8:80-81 #b1b9f9
 9:5-6 #b1b9f9
-9:72-79 - - dim
+9:78-79 - - dim
 9:80-81 #b1b9f9
 10:5-6 #b1b9f9
-10:74-79 - - dim
+10:72-79 - - dim
 10:80-81 #b1b9f9
 11:5-6 #b1b9f9
-11:73-79 - - dim
+11:74-79 - - dim
 11:80-81 #b1b9f9
 12:5-6 #b1b9f9
-12:75-79 - - dim
+12:73-79 - - dim
 12:80-81 #b1b9f9
-13:5-81 #b1b9f9
-14:5-6 #b1b9f9
-14:7-22 - - bold+dim
-14:80-81 #b1b9f9
+13:5-6 #b1b9f9
+13:75-79 - - dim
+13:80-81 #b1b9f9
+14:5-81 #b1b9f9
 15:5-6 #b1b9f9
-15:71-79 - - dim
+15:7-22 - - bold+dim
 15:80-81 #b1b9f9
 16:5-6 #b1b9f9
-16:66-79 - - dim
+16:71-79 - - dim
 16:80-81 #b1b9f9
 17:5-6 #b1b9f9
-17:74-79 - - dim
+17:66-79 - - dim
 17:80-81 #b1b9f9
 18:5-6 #b1b9f9
 18:7-79 - - dim

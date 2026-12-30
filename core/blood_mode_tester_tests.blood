@@ -1,0 +1,10 @@
+namespace chord.settings
+
+test "blood mode: a bad option is ignored like a bad theme, without losing the file" {
+    for value in ["true", "null", "5", "\"ON\"", "[]"] {
+        let (layer, problems) = parse("user", "{\"theme\":$value,\"bloodMode\":$value}")
+        assert layer.broken.is_empty() && layer.settings.theme.is_none() && layer.settings.blood_mode.is_none()
+        assert problems.len() == 2 && problems[0].message.starts_with("\"theme\": invalid option: expected one of ")
+        assert problems[1].message == "\"bloodMode\": invalid option: expected one of \"on\"|\"off\", ignored"
+    }
+}

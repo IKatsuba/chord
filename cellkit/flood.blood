@@ -1,0 +1,97 @@
+/// One screen giving way to another: a liquid runs down over the old one and leaves the new one behind it.
+namespace cellkit
+
+/// Its colours: at its lower edge, just over that, further up, and what its streaks and its depth go towards. With `flat` it has that one alone.
+@derive(Copy)
+pub struct FloodInk { pub edge: u32, pub near: u32, pub body: u32, pub deep: u32, pub flat: Option<terminal.Color> = .None }
+
+/// A number from 0 up to 1 for each `n`, the same on every machine: SplitMix64's last steps.
+@overflow(wrap)
+priv fn chance(n: i64) -> f64 {
+    let z: u64 = (n + 1_000_000).to_u64() * 0x9e3779b97f4a7c15
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+    z = z ^ (z >> 31)
+    (z >> 11).to_f64() / 9007199254740992.0
+}
+
+/// The same drawn smooth, with a new number every `every` cells.
+priv fn noise(x: u64, every: u64) -> f64 {
+    let i = (x / every).to_i64() + every.to_i64() * 13
+    let t = (x % every).to_f64() / every.to_f64()
+    let u = t * t * (3.0 - 2.0 * t)
+    chance(i) * (1.0 - u) + chance(i + 1) * u
+}
+
+/// How far down it is in column `x`, in half rows of `height`. In one place of six a drip may run ahead.
+priv fn lead(x: u64, t: f64, height: f64) -> f64 {
+    let down = t * 1.75 * height
+    let most = down - 10.0 + noise(x, 9) * 13.0 + noise(x, 3) * 5.0
+    let at = x.to_i64()
+    for j in at / 6 - 1..at / 6 + 2 {
+        let middle = j * 6 + (chance(j + 91) * 5.0).to_i64()
+        let apart = (at - middle).abs()
+        if apart > 1 || chance(j + 7) <= 0.35 { continue }
+        let more = if apart == 0 { 4.0 } else { chance(middle + apart * 5 + at) * 2.0 }
+        most = std.num.max(most, down - 5.0 + chance(j + 33) * 15.0 * std.num.min(1.0, t * 3.0) + more)
+    }
+    most
+}
+
+/// Where it ends above, over which the new screen is seen: nowhere yet at 0, and everywhere at 1. On a low screen it is less uneven for that.
+priv fn tail(x: u64, t: f64, height: f64) -> f64 { t * 2.05 * height - height * 0.72 + (noise(x + 500, 11) * 12.0 + noise(x + 200, 2) * 3.0) * std.num.min(1.0, height / 24.0) }
+
+/// Between two colours, `t` of the way.
+priv fn mixed(a: u32, b: u32, t: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] { out = out * 256 + (((a >> shift) & 255).to_f64() * (1.0 - t) + ((b >> shift) & 255).to_f64() * t + 0.5).to_u32() }
+    out
+}
+
+/// One column of it, in half rows.
+@derive(Copy)
+priv struct Stream { lead: f64, tail: f64, streak: f64, height: f64 }
+
+priv fn Stream.has(s: Stream, half: f64) -> bool { half < s.lead && half >= s.tail }
+
+priv fn Stream.colour(s: Stream, half: f64, ink: FloodInk) -> terminal.Color {
+    if ink.flat is .Some(flat) { return flat }
+    let depth = s.lead - half
+    let base = if depth < 3.0 { ink.edge } else if depth < 7.0 { ink.near } else { ink.body }
+    let streaks = (if depth < 7.0 { 0.3 } else { 1.0 }) * std.num.max(0.0, s.streak - 0.45) * 0.7
+    terminal.hex_color(mixed(base, ink.deep, streaks + std.num.min(0.45, std.num.max(0.0, depth - 10.0) / s.height * 0.8)))
+}
+
+/// Draws it over `g`, which has the new screen, `t` of the way from 0 to 1. Under its lower edge stands `old`, of the same size.
+pub fn flood(mut g: terminal.Grid, old: terminal.Grid, t: f64, ink: FloodInk) {
+    if old.cols != g.cols || old.rows != g.rows || t >= 1.0 { return }
+    let height = g.rows.to_f64() * 2.0
+    let streams: Vec<Stream> = [Stream { lead: lead(x, t, height), tail: tail(x, t, height), streak: noise(x + 90, 3), height } for x in 0..g.cols]
+    for y in 0..g.rows {
+        let (upper, lower) = (y.to_f64() * 2.0, y.to_f64() * 2.0 + 1.0)
+        // Whether the cell before this one is the first of a wide one that was put.
+        let is_wide = false
+        for x in 0..g.cols {
+            let s = streams[x]
+            let was_wide = std.mem.replace(mut is_wide, false)
+            let (above, under) = (s.has(upper), s.has(lower))
+            if above {
+                let bg = if under { s.colour(lower, ink) } else { terminal.Color.Default }
+                terminal.put_char(mut g, x, y, std.text.Char('▀'), terminal.Style { fg: s.colour(upper, ink), bg, attr: terminal.ATTR_NONE })
+            } else if under {
+                terminal.put_char(mut g, x, y, std.text.Char('▄'), terminal.Style { fg: s.colour(lower, ink), bg: terminal.Color.Default, attr: terminal.ATTR_NONE })
+            } else if lower >= s.tail {
+                let style = terminal.cell_style(old, x, y)
+                match terminal.cell_width(old, x, y) {
+                    0 => if !was_wide { terminal.put_char(mut g, x, y, std.text.Char(' '), style) },
+                    1 => terminal.put_grapheme(mut g, x, y, terminal.cell_text(old, x, y), style),
+                    _ => {
+                        // Not where its other half is none of the old screen's.
+                        is_wide = x + 1 < g.cols && lower >= streams[x + 1].lead && lower >= streams[x + 1].tail
+                        if is_wide { terminal.put_grapheme(mut g, x, y, terminal.cell_text(old, x, y), style) } else { terminal.put_char(mut g, x, y, std.text.Char(' '), style) }
+                    },
+                }
+            }
+        }
+    }
+}

@@ -5,11 +5,11 @@
  ▀▀ │                              │
     │ ── ↑ 8 more ──────────────── │
     │ Commands                     │
-    │▌ Effort              /effort │
+    │▌ Cost                  /cost │
+    │  Effort              /effort │
     │  Fast mode             /fast │
     │  Fork the conversation /fork │
-    │  MCP servers            /mcp │
-    │ ── ↓ 18 more · pgdn ──────── │
+    │ ── ↓ 19 more · pgdn ──────── │
     ╰──────────────────────────────╯
 ╭──────────────────────────────────────╮
 │ ›                                    │
@@ -40,16 +40,16 @@
 5:6-14 - - bold+dim
 5:35-36 #b1b9f9
 6:4-6 #b1b9f9
-6:7-13 #b1b9f9 - bold
-6:27-36 #b1b9f9
+6:7-11 #b1b9f9 - bold
+6:29-36 #b1b9f9
 7:4-5 #b1b9f9
-7:29-34 - - dim
+7:27-34 - - dim
 7:35-36 #b1b9f9
 8:4-5 #b1b9f9
 8:29-34 - - dim
 8:35-36 #b1b9f9
 9:4-5 #b1b9f9
-9:30-34 - - dim
+9:29-34 - - dim
 9:35-36 #b1b9f9
 10:4-5 #b1b9f9
 10:6-34 - - dim

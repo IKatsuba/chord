@@ -50,8 +50,8 @@ fn agent_rows(t: chord.transcript.Transcript, members: Vec<u64>, waits: Vec<chor
 priv fn tone_style(tone: chord.words.Tone, look: Look) -> tui.Style {
     match tone {
         .Pending => look.dim,
-        .Running => look.accent,
-        .Done => look.success,
+        .Running => look.running,
+        .Done => look.finished,
         .Failed => look.error,
     }
 }

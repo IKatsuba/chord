@@ -26,21 +26,22 @@ priv fn Mark.drifted(m: Mark, step: u64) -> Mark {
     Mark { across, halves: move halves }
 }
 
-/// What it shows so long after it appeared. `question` stands in the place of the first line.
-fn splash_plates(agent: str, since: u64, question: str, cols: u64, rows: u64) -> Vec<Plate> {
+/// What it shows so long after it appeared, with blood mode's drop for its mark where it `is_blood`. `question` stands in the place of the first line.
+fn splash_plates(agent: str, since: u64, question: str, cols: u64, rows: u64, is_blood: bool = false) -> Vec<Plate> {
     let dim: tui.Style = .{ dim: true }
     let is_slow = since >= SLOW_MS
     let lines = [
         if !question.is_empty() { question.clone() } else if is_slow { "Starting $agent… ${chord.words.elapsed(since)}" } else { "Starting $agent…" },
         if is_slow { SLOW_HINT.clone() } else { "" },
     ]
-    let mark: Option<Mark> = if cols >= 24 && rows >= 16 { .Some(large_mark()) } else if cols >= 16 && rows >= 9 { .Some(small_mark()) } else { .None }
+    let look = Look { lit: dim, blood: if is_blood { .Some(Blood { flat: dim }) } else { .None } }
+    let mark: Option<Mark> = if cols >= 24 && rows >= 16 { .Some(large_of(look)) } else if cols >= 16 && rows >= 9 { .Some(small_of(look)) } else { .None }
     let out: Vec<Plate> = []
     let y: u64 = 0
     if mark is .Some(m) {
         let box = m.drifted(since / DRIFT_MS)
         let r = cellkit.Rows {}
-        for s in box.rows(Look { lit: dim }) { r.text(s, box.across, .{}, .{}, .{ wrap: .None }) }
+        for s in box.rows(look) { r.text(s, box.across, .{}, .{}, .{ wrap: .None }) }
         let height = r.len()
         y = rows.saturating_sub(height + 3) / 2
         out.push(Plate { rows: move r, x: cols.saturating_sub(box.across) / 2, y, from: 0, height, width: box.across })

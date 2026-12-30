@@ -1,0 +1,78 @@
+/// Blood mode against its saved screens, `app/ui/screens/blood`: one of each thing that it dresses, and the themes where its reds differ.
+namespace chord.ui
+
+const BLOODY: str = "app/ui/screens/blood"
+
+/// What differs from the screen saved under this name.
+priv fn unlike_blood(name: str, drawn: str) -> str needs { std.sys.Fs } {
+    let golden = try { std.sys.Fs.read_text("$BLOODY/$name.golden")? } catch { std.sys.IoError { .. } => return "no golden $name", std.Malformed { .. } => return "bad golden $name" }
+    unlike("blood/$name", golden, drawn)
+}
+
+/// The window with the mode on from its start, so without a flood.
+priv fn red(cols: u64, rows: u64, theme: str, is_plain: bool) -> Hand {
+    let h = opening(cols, rows, WORK, .None, is_plain)
+    h.w.theme = theme.clone()
+    h.w.is_blood = true
+    h.w.is_stale = true
+    h.agent([r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}"#, r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#])
+    h
+}
+
+/// A turn at work under its header, with a call that is finished, one that failed and one that runs.
+priv fn at_work(cols: u64, rows: u64, theme: str = "dark", is_plain: bool = false) -> Hand {
+    let h = red(cols, rows, theme, is_plain)
+    h.reads("go\r")
+    h.pass(2_000)
+    for (id, title, status) in [("a", "Read notes.txt", "completed"), ("b", "Read gone.txt", "failed"), ("c", "Read more.txt", "in_progress")] {
+        h.tells("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$id\",\"title\":\"$title\",\"kind\":\"read\",\"status\":\"$status\"}")
+    }
+    h.frame()
+    h
+}
+
+test "blood: the start page, large and small, is as saved" {
+    provide { std.sys.Host } {
+        let out: Vec<str> = []
+        for (cols, rows) in [(120u64, 40u64), (40, 18)] {
+            let f = Front { a: tui.TestApp.new<u64>(cols.to_u16(), rows.to_u16()), p: StartPage.new(["mine", "claude", "other"], 1, [], "~/work", default_keys(), false, "", 1_000, "auto") }
+            // As chord sets it: before the terminal has said what its ground is, which is when the page takes its colours.
+            f.p.is_blood = true
+            f.a.rt.set_theme(tui.Theme {})
+            f.frame()
+            f.reads("\u{1B}[?62c")
+            let why = unlike_blood("page.${cols}x$rows", f.screen())
+            if !why.is_empty() { out.push(why) }
+        }
+        assert std.text.join(out, "\n") == ""
+    }
+}
+
+test "blood: the header, the calls and the working line are as saved, on light, in sixteen colours and with NO_COLOR too" {
+    provide { std.sys.Host } {
+        let out: Vec<str> = []
+        for (name, theme, is_plain) in [("work", "dark", false), ("work-light", "light", false), ("work-ansi", "dark-ansi", false), ("work-plain", "dark", true)] {
+            let why = unlike_blood("$name.80x24", at_work(80, 24, theme, is_plain).screen())
+            if !why.is_empty() { out.push(why) }
+        }
+        assert std.text.join(out, "\n") == ""
+    }
+}
+
+test "blood: a request for permission is as saved" {
+    provide { std.sys.Host } {
+        let h = at_work(80, 24)
+        h.asks(9, "Edit notes.txt", ALL)
+        assert unlike_blood("permission.80x24", h.screen()) == ""
+    }
+}
+
+test "blood: the flood is as saved in the middle of its way" {
+    provide { std.sys.Host } {
+        let h = hand(80, 24)
+        h.reads("/blood-mode\r")
+        h.pass(FLOOD_MS / 2)
+        assert h.w.flood.is_some()
+        assert unlike_blood("flood.80x24", h.screen()) == ""
+    }
+}

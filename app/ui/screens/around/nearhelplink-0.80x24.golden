@@ -20,7 +20,7 @@
   home end for the top and the bottom     tab ← → ↑ ↓ space to answer forms
   ctrl + c to copy                        ctrl + c to stop the turn and its form
   / @ @@ for commands, files or agents    /vim for vim mode
-  ↑ ↓ to pick a completion                ctrl + p for commands
+  ↑ ↓ to pick a completion                /blood-mode for blood mode
   ── ↓ 2 lines below · pagedown to scroll ──────────────────────────────────────
   ? for shortcuts                                       Opus 5.6 · high effort
 --- styles
@@ -45,6 +45,6 @@
 18:2-75 - - dim
 19:2-80 - - dim
 20:2-59 - - dim
-21:2-63 - - dim
+21:2-68 - - dim
 22:2-80 - - dim
 23:2-78 - - dim

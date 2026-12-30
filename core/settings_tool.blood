@@ -75,6 +75,7 @@ fn members_of(s: Settings) -> Vec<(str, str)> {
     put(mut out, "teamSelection", s.team_selection.checked)
     put(mut out, "preferredNotifChannel", text_json(s.notif_channel))
     put(mut out, "theme", text_json(s.theme))
+    put(mut out, "bloodMode", text_json(s.blood_mode))
     put(mut out, "editorMode", text_json(s.editor_mode))
     put(mut out, "mouse", flag_json(s.mouse))
     put(mut out, "copyOnSelect", flag_json(s.copy_on_select))

@@ -4,7 +4,7 @@
  ▄▀▀╭──────────────────────────────────────────────────────────────────────╮
  ▀▀ │ › Search commands                                                esc │
     │                                                                      │
-    │ ── ↑ 20 more ─────────────────────────────────────────────────────── │
+    │ ── ↑ 21 more ─────────────────────────────────────────────────────── │
     │ fake's commands                                                      │
     │  Review a pull request                                       /review │
     │                                                                      │
@@ -13,8 +13,8 @@
     │  Search prompts                                               ctrl+r │
     │  Edit the prompt in $EDITOR                                   ctrl+g │
     │  Paste an image                                               ctrl+v │
-    │▌ Toggle transcript details                                    ctrl+o │
-    │  Cycle permission mode                                     shift+tab │
+    │  Toggle transcript details                                    ctrl+o │
+    │▌ Cycle permission mode                                     shift+tab │
     │  Enter bash mode                                                   ! │
     │  Scroll to the top                                              home │
     │  Scroll to the bottom                                            end │
@@ -68,12 +68,12 @@
 13:4-5 #b1b9f9
 13:68-74 - - dim
 13:75-76 #b1b9f9
-14:4-6 #b1b9f9
-14:7-32 #b1b9f9 - bold
-14:68-76 #b1b9f9
-15:4-5 #b1b9f9
-15:65-74 - - dim
-15:75-76 #b1b9f9
+14:4-5 #b1b9f9
+14:68-74 - - dim
+14:75-76 #b1b9f9
+15:4-6 #b1b9f9
+15:7-28 #b1b9f9 - bold
+15:65-76 #b1b9f9
 16:4-5 #b1b9f9
 16:73-74 - - dim
 16:75-76 #b1b9f9

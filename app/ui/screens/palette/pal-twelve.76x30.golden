@@ -13,17 +13,17 @@
     │  Answer what waits on you                               ctrl+x a │
     │                                                                  │
     │ Commands                                                         │
+    │  Blood mode                                          /blood-mode │
     │  Clear the session                                        /clear │
     │  Context window                                         /context │
     │  Cost                                                      /cost │
     │  Effort                                                  /effort │
     │  Fast mode                                                 /fast │
     │  Fork the conversation                                     /fork │
-    │  MCP servers                                                /mcp │
-    │▌ Quit chord                                                /exit │
+    │▌ MCP servers                                                /mcp │
+    │  Quit chord                                                /exit │
     │  Rename the session                                      /rename │
-    │  Shortcuts                                                     ? │
-    │ ── ↓ 20 more · pgdn ──────────────────────────────────────────── │
+    │ ── ↓ 21 more · pgdn ──────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                        │
@@ -74,34 +74,34 @@
 13:6-14 - - bold+dim
 13:71-72 #b1b9f9
 14:4-5 #b1b9f9
-14:64-70 - - dim
+14:59-70 - - dim
 14:71-72 #b1b9f9
 15:4-5 #b1b9f9
-15:62-70 - - dim
+15:64-70 - - dim
 15:71-72 #b1b9f9
 16:4-5 #b1b9f9
-16:65-70 - - dim
+16:62-70 - - dim
 16:71-72 #b1b9f9
 17:4-5 #b1b9f9
-17:63-70 - - dim
+17:65-70 - - dim
 17:71-72 #b1b9f9
 18:4-5 #b1b9f9
-18:65-70 - - dim
+18:63-70 - - dim
 18:71-72 #b1b9f9
 19:4-5 #b1b9f9
 19:65-70 - - dim
 19:71-72 #b1b9f9
 20:4-5 #b1b9f9
-20:66-70 - - dim
+20:65-70 - - dim
 20:71-72 #b1b9f9
 21:4-6 #b1b9f9
-21:7-17 #b1b9f9 - bold
-21:65-72 #b1b9f9
+21:7-18 #b1b9f9 - bold
+21:66-72 #b1b9f9
 22:4-5 #b1b9f9
-22:63-70 - - dim
+22:65-70 - - dim
 22:71-72 #b1b9f9
 23:4-5 #b1b9f9
-23:69-70 - - dim
+23:63-70 - - dim
 23:71-72 #b1b9f9
 24:4-5 #b1b9f9
 24:6-70 - - dim

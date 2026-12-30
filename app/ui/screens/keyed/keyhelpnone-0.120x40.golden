@@ -30,9 +30,9 @@
   x to close an agent, stop background    backspace to leave bash mode           tab ← → ↑ ↓ space to answer forms
   enter for background, details, a call   esc to interrupt or stop a command     ctrl + c to stop the turn and its form
   ctrl + r to search prompts              shift + tab to cycle modes             /vim for vim mode
-  tab enter to take a match               ctrl + o for verbose output            ctrl + p for commands
-  esc to cancel a search                  ctrl + c to clear input                ? for shortcuts
-  pgup pgdn or wheel to scroll            ctrl + d or ctrl + c twice to quit
+  tab enter to take a match               ctrl + o for verbose output            /blood-mode for blood mode
+  esc to cancel a search                  ctrl + c to clear input                ctrl + p for commands
+  pgup pgdn or wheel to scroll            ctrl + d or ctrl + c twice to quit     ? for shortcuts
   shift + ↑ ↓ to scroll a line            ctrl + x a for what waits on you
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
@@ -69,9 +69,9 @@
 28:2-114 - - dim
 29:2-119 - - dim
 30:2-98 - - dim
-31:2-102 - - dim
-32:2-96 - - dim
-33:2-76 - - dim
+31:2-107 - - dim
+32:2-102 - - dim
+33:2-96 - - dim
 34:2-74 - - dim
 36:0-120 p244
 37:0-1 p244

@@ -1,7 +1,8 @@
 /// The transcript's first item: the mark, and beside it chord's version, the agent with its model, and the directory.
 namespace chord.ui
 
-const HEADER_LEFT: u64 = 7
+/// The cells between the mark and what stands beside it.
+const HEADER_GAP: u64 = 3
 
 /// What the header says of the session, each once it is known, and the same from then on.
 pub struct Heading {
@@ -75,20 +76,22 @@ pub fn header_rows(spec: chord.session.Spec, heading: Heading, help: str, bases:
         r.label(line, width, .{}, .{}, .{ wrap: .None, cut: .Middle })
         return r
     }
+    let drawn = small_of(look)
+    let left = drawn.across + HEADER_GAP
     let name = cellkit.Styled.of("chord", .{ bold: true })
     name.push(" v${chord.VERSION}", look.dim)
     let agent = if heading.model is .Some(m) { "${spec.agent} · $m" } else { spec.agent.clone() }
-    let texts = [move name, header_line(agent, look), header_line(cut_path(home_path(spec.cwd, bases), width.saturating_sub(HEADER_LEFT)), look), cellkit.Styled.of(if help.is_empty() { "/help" } else { "${help_hint(help)} · /help" }, look.dim)]
-    let mark = small_mark().rows(look)
+    let texts = [move name, header_line(agent, look), header_line(cut_path(home_path(spec.cwd, bases), width.saturating_sub(left)), look), cellkit.Styled.of(if help.is_empty() { "/help" } else { "${help_hint(help)} · /help" }, look.dim)]
+    let mark = drawn.rows(look)
     for y in 0..texts.len() {
-        mark[y].push("   ")
+        mark[y].push(" ".repeat(HEADER_GAP))
         if y > 0 { r.unseen("\n") }
         r.text(texts[y], width, mark[y], .{}, .{ wrap: .None, cut: .Middle, dots: if y == 0 { tui.Style {} } else { look.dim } })
     }
     let .Some(again) = heading.again else { return r }
     let text = chord.json.plain(again.text)
-    let lead = cellkit.Styled.of(" ".repeat(HEADER_LEFT))
-    let rows: Vec<str> = if again.is_whole { cellkit.width.wrapped(text, std.num.max(width.saturating_sub(HEADER_LEFT), 1)) } else { [text] }
+    let lead = cellkit.Styled.of(" ".repeat(left))
+    let rows: Vec<str> = if again.is_whole { cellkit.width.wrapped(text, std.num.max(width.saturating_sub(left), 1)) } else { [text] }
     for row in rows {
         r.unseen("\n")
         r.text(header_line(row, look), width, lead, .{}, .{ wrap: .None, cut: if again.is_whole { .Clip } else { .Middle }, dots: look.dim })

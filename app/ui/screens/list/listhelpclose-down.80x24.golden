@@ -12,12 +12,12 @@
 
 
  ──────────────────────────────────────────────────────────────────────────────
-  /mcp       Show the MCP servers chord passed to the agent
-  /model     Switch the agent's model
-  /compact   Free up context by summarizing the conversation so far
-  /rename    Rename this session; the agent's own title may replace it
-  /resume    Resume an earlier session, here or from another directory
-  /simplify  Review the changed code for reuse, simplification and efficiency
+  /mcp         Show the MCP servers chord passed to the agent
+  /model       Switch the agent's model
+  /blood-mode  Turn blood mode on or off: chord in red
+  /compact     Free up context by summarizing the conversation so far
+  /rename      Rename this session; the agent's own title may replace it
+  /resume      Resume an earlier session, here or from another directory
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /m                                                                         │
@@ -42,12 +42,12 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 12:1-79 - - dim
-13:2-59 - - dim
-14:2-37 #b1b9f9
-15:2-67 - - dim
-16:2-70 - - dim
-17:2-70 - - dim
-18:2-77 - - dim
+13:2-61 - - dim
+14:2-39 #b1b9f9
+15:2-54 - - dim
+16:2-69 - - dim
+17:2-72 - - dim
+18:2-72 - - dim
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

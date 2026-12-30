@@ -1,0 +1,219 @@
+/// Blood mode: its command, its colours, its word a turn, its drop and the flood that brings it on.
+namespace chord.ui
+
+priv const SKILLED: str = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"compact\",\"description\":\"\"},{\"name\":\"blood\",\"description\":\"Give\"}]}"
+
+priv fn blooded(cols: u64 = 120, rows: u64 = 40) -> Hand {
+    let h = hand(cols, rows)
+    h.w.settings_file = .Some("/config/settings.json")
+    let _ = h.prompts()
+    h
+}
+
+/// The value that was last asked to be saved, "" where none was.
+priv fn Hand.kept_blood(h: Hand) -> str {
+    let out = ""
+    for each in h.w.app.records { if each is .Save { path, change: .Set { value }, .. } { if path == ["bloodMode"] { out = value.clone() } } }
+    out
+}
+
+/// In how many ms the window wakes next.
+priv fn Hand.wakes(h: Hand) -> u64 { h.w.wake(h.now()) ?? std.u64.MAX }
+
+test "blood: the command turns it on and off, keeps the setting and says so" {
+    let h = blooded()
+    let green = h.w.look.clone() ?? Look {}
+    h.reads("/blood-mode\r")
+    assert h.w.is_blood && h.kept_blood() == "\"on\"" && h.prompts().is_empty() && h.draft().is_empty()
+    h.hears([.Saved { id: h.w.keeps, why: .None }])
+    h.pass(FLOOD_MS)
+    assert h.shows("⏺ Blood mode is on · /blood-mode turns it off")
+    let red = h.w.look.clone() ?? Look {}
+    assert red.accent == ink(0xff3b52) && red.error == green.error && red.warning == green.warning && red.permission == green.permission && red.success == green.success && red.border == green.border && red.asker == green.accent
+    h.reads("/blood-mode\r")
+    assert !h.w.is_blood && h.kept_blood() == "\"off\"" && h.w.flood.is_none() && (h.w.look.clone() ?? Look {}).accent == green.accent
+    h.hears([.Saved { id: h.w.keeps, why: .None }])
+    assert h.shows("⏺ Blood mode is off")
+}
+
+test "blood: a skill called blood stays within reach by its name, and without one Enter takes the mode" {
+    let h = blooded()
+    h.tells(SKILLED)
+    h.reads("/blood")
+    assert h.shows("  /blood-mode") && h.shows("  /blood ") && h.w.lit().map({ move i => i.name.clone() }) == .Some("blood")
+    h.reads("\r")
+    assert h.prompts() == ["/blood"] && !h.w.is_blood
+    // It may come while its name stands there already.
+    let late = blooded()
+    late.reads("/blood")
+    assert late.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
+    late.tells(SKILLED)
+    late.reads("\r")
+    assert late.prompts() == ["/blood"] && !late.w.is_blood
+    let without = blooded()
+    without.reads("/blood\r")
+    assert without.prompts().is_empty() && without.w.is_blood
+}
+
+test "blood: any other name typed in full leaves the light where it was, as it comes too" {
+    let one = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"e\",\"description\":\"\"}]}"
+    for is_late in [false, true] {
+        let h = blooded()
+        if !is_late { h.tells(one) }
+        h.reads("/e")
+        if is_late { h.tells(one) }
+        assert h.w.lit().map({ move i => i.name.clone() }) == .Some("clear")
+    }
+    // A light that was moved stays when the agent names its commands again.
+    let h = blooded()
+    h.tells(SKILLED)
+    h.reads("/blood")
+    // More steps than /blood has offers, and no more, so that a missing one fails below and does not hang.
+    for _ in 0..8 {
+        if h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode") { break }
+        h.reads("\u{1b}[B")
+    }
+    assert h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
+    h.tells(SKILLED.replace("Give", "Take"))
+    assert h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
+}
+
+test "blood: a turn keeps its word and the next one has another" {
+    let h = blooded()
+    h.w.is_blood = true
+    let seen: Vec<str> = []
+    for i in 0..7 {
+        h.reads("go\r")
+        let word = h.w.blood_word()
+        assert h.shows("$word…") && !h.shows("Working…")
+        h.pass(3_000)
+        h.reads("x\u{7f}")
+        assert h.w.blood_word() == word
+        if i > 0 { assert seen[i - 1] != word }
+        seen.push(move word)
+        h.ends(i + 2)
+    }
+    assert seen[0] == seen[6]
+}
+
+test "blood: the word of an agent that is gone goes with it, that of another stays, and with the mode off too" {
+    for is_off in [false, true] {
+        let h = crew(["one", "two"], 120, 40)?
+        h.w.is_blood = true
+        for key in [2u64, 3] {
+            h.goes_to(key)
+            h.is(key)
+            h.reads("go\r")
+            // The second turn of each has the second word.
+            h.ends(2)
+            h.reads("go\r")
+        }
+        let word = h.w.blood_word()
+        let number = h.w.number()
+        assert word == WORDS[1] && h.w.words.len() == 2
+        if is_off { h.w.is_blood = false }
+        h.w.app.close_beside(2, h.now())
+        let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+        assert [each.session for each in h.w.words] == [number]
+        h.w.is_blood = true
+        h.frame()
+        assert h.w.blood_word() == word && h.shows("$word…")
+    }
+}
+
+test "blood: the drop falls in eight frames of a mark each" {
+    assert [fall_phase(i * MARK_MS) for i in 0..9u64] == [0, 1, 2, 3, 4, 5, 6, 7, 0]
+    let b = Look.bloody("dark", false).blood ?? Blood {}
+    for phase in 0..8u64 {
+        let r = cellkit.Rows {}
+        r.row()
+        b.fall(mut r, phase, .{})
+        assert cellkit.width.cells(FALL[phase]) == 3 && r.len() == 1
+    }
+}
+
+test "blood: every theme has its reds, and NO_COLOR has none" {
+    for theme in chord.settings.THEMES[1..] {
+        let (its, plain) = (Look.bloody(theme, false), Look.of(theme, false))
+        assert its.accent != plain.accent && its.accent != its.error && its.diff.added == plain.diff.added && plain.blood.is_none()
+        assert small_of(its).across == 6 && large_of(its).across == 11 && word_rows(true, its).len() == 8
+        assert small_of(plain).across == 4 && word_rows(true, plain).len() == 6
+    }
+    let none = Look.bloody("dark", true)
+    assert none.accent == tui.Style {} && word_rows(true, none).len() == 1
+    for row in large_of(none).rows(none) { for run in row.spans { assert run.style.foreground.is_default() } }
+}
+
+test "blood: the flood runs for a second and leaves no wake behind it" {
+    let h = blooded()
+    h.pass(5_000)
+    let before = h.wakes()
+    h.reads("/blood-mode\r")
+    assert h.w.flood.is_some() && h.wakes() <= FLOOD_FRAME_MS
+    h.pass(500)
+    assert h.w.flood.is_some() && h.screen().contains("▀")
+    h.pass(FLOOD_MS)
+    assert h.w.flood.is_none() && h.wakes() == before
+    // Turned off it has none, nor without colours.
+    h.reads("/blood-mode\r")
+    assert !h.w.is_blood && h.w.flood.is_none() && h.wakes() == before
+    let plain = blooded()
+    plain.w.is_plain = true
+    plain.reads("/blood-mode\r")
+    assert plain.w.is_blood && plain.w.flood.is_none()
+}
+
+test "blood: a key, a click, a paste, a size and a request end the flood, and what was typed is there" {
+    for how in ["key", "click", "paste", "size", "request", "off"] {
+        let h = blooded()
+        h.pass(5_000)
+        h.reads("/blood-mode\r")
+        h.pass(200)
+        assert h.w.flood.is_some()
+        match how {
+            "key" => {
+                h.reads("a")
+                assert h.draft() == "a"
+            },
+            "click" => h.reads("\u{1b}[<0;5;5M"),
+            "paste" => {
+                h.pastes("pasted")
+                assert h.draft() == "pasted"
+            },
+            "size" => {
+                h.a.resize(80, 24)
+                h.frame()
+            },
+            "request" => {
+                h.asks(9, "Edit notes")
+                assert h.shows("Edit notes")
+            },
+            _ => h.w.set_blood(false, h.now()),
+        }
+        assert h.w.flood.is_none()
+    }
+}
+
+test "blood: nothing floods a request that is there already" {
+    let h = blooded()
+    h.reads("go\r")
+    h.asks(9, "Edit notes")
+    h.w.set_blood(true, h.now())
+    assert h.w.is_blood && h.w.flood.is_none()
+}
+
+test "blood: the splash has the drop in dim alone, with a gap for its light" {
+    let large: Vec<str> = ["      █", "     ███", "   ▄█████▄", "  █████████", " ███████████", " ██ ████████", " ▀██▄██████▀", "   ▀█████▀"]
+    let small: Vec<str> = ["  ▄██▄", " ▄████▄", " █ ████", " ▀████▀"]
+    for (cols, rows, want) in [(120u64, 36u64, large), (20, 10, small)] {
+        let mark = splash_plates("fake", 0, "", cols, rows, true)[0].clone()
+        let g = terminal.new_grid(cols, rows)
+        for i in 0..mark.height { mark.rows.paint(mut g, i, 0, i, cols) }
+        let seen = cellkit.golden(g).lines()
+        for i in 0..want.len() { assert seen[i] == want[i] }
+        for y in 0..mark.height { for x in 0..cols { if terminal.cell_text(g, x, y) != " " {
+            let style = terminal.cell_style(g, x, y)
+            assert style == terminal.Style { fg: terminal.Color.Default, bg: terminal.Color.Default, attr: terminal.ATTR_DIM }
+        } } }
+    }
+}

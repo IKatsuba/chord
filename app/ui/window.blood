@@ -37,8 +37,16 @@ pub struct Window {
     guess: Ground = Ground {}
     look: Option<Look> = .None
     ground: Ground = Ground {}
-    /// The theme that the look is of.
+    /// The theme that the look is of, and whether it is blood mode's.
     dressed: str = ""
+    is_dressed_blood: bool = false
+    /// The `bloodMode` setting is on.
+    pub is_blood: bool = false
+    /// Blood mode on its way over the window, and how far it is, in ms.
+    flood: Option<Flood> = .None
+    flood_ms: u64 = 0
+    /// Which word the working line has in blood mode, of each session's last turn.
+    words: Vec<TurnWord> = []
     /// The open list of themes, which may be out of sight.
     themes: Option<Themes> = .None
     /// `/mcp` was asked for, which may be out of sight; the servers of the files, their paths as they are shown.
@@ -271,7 +279,8 @@ pub fn time(now: cellkit.Now) -> chord.session.Now { chord.session.Now { ms: now
 fn Window.settle_ground(mut w: Window, ground: Ground) {
     w.ground = ground
     w.dressed = ground.theme(w.theme)
-    w.look = .Some(Look.of(w.dressed, w.is_plain))
+    w.is_dressed_blood = w.is_blood
+    w.look = .Some(if w.is_blood { Look.bloody(w.dressed, w.is_plain) } else { Look.of(w.dressed, w.is_plain) })
 }
 
 /// The request in front.
@@ -348,7 +357,10 @@ fn Window.is_under_request(w: Window) -> bool { if w.is_elsewhere() { w.owed_to(
 
 /// Takes what the terminal sent; true when the window may look different for it.
 pub fn Window.event(mut w: Window, ev: terminal.Event, text: str, now: chord.session.Now, mut cues: cellkit.Cues) -> bool {
-    let is_changed = w.takes(ev, text, now, mut cues)
+    // Ahead of what the key or the button does, which it does all the same.
+    let was_flooded = w.flood.is_some()
+    if ends_flood(ev) { w.flood = .None }
+    let is_changed = w.takes(ev, text, now, mut cues) || was_flooded && w.flood.is_none()
     // Before what is to be asked for goes out, and before the next key of the same read.
     w.look_for_files(now)
     is_changed
@@ -728,9 +740,11 @@ fn Window.fit_offers(mut w: Window) {
     let is_other = key != w.offers_for
     if is_other { w.is_put_away = false } else if query.is_none() || w.offered == all { return }
     w.lead = if agent.is_some() { "new" } else if team is .Some(its) { "team ${its.form}" } else { "" }
+    let had = query is .Some(name) && w.offered.any({ each => each.name == name })
     w.offered = move all
     let offers: Vec<cellkit.Offer> = [cellkit.Offer { name: chord.json.plain(each.name), about: chord.json.plain(each.about) } for each in w.offered]
     if is_other { w.offers.search(query.clone() ?? "", offers, !w.lead.is_empty()) } else { w.offers.refresh(offers) }
+    if query is .Some(name) && w.lead.is_empty() && (is_other || !had) { w.spare_blood(name) }
     w.offers_for = move key
 }
 
@@ -1179,6 +1193,7 @@ fn Window.run(mut w: Window, command: chord.commands.Command, typed: chord.comma
             return
         },
         .Vim => return w.toggle_vim(),
+        .BloodMode => return w.toggle_blood(now),
         .New { args } => return w.open_new(chord.json.as_held(args), now),
         .Fork { name } => return w.open_fork(chord.json.as_held(name), now),
         .Team { args } => return w.open_team(chord.json.as_held(args), now),
@@ -1201,7 +1216,7 @@ fn Window.run(mut w: Window, command: chord.commands.Command, typed: chord.comma
         .Effort { value } => if !value.is_empty() || !has_efforts { w.want(.SetEffort { value: chord.json.as_held(value), command: chord.json.as_held(typed.shown()[1..]) }, now) } else { w.open_picker(.Effort) },
         .Model => w.open_picker(.Model),
         .Config => w.open_picker(.Config),
-        .Help | .Exit | .New { .. } | .Fork { .. } | .Team { .. } | .Resume | .Clear | .Cost | .Context | .Status | .Theme | .Mcp | .Vim | .Rename { .. } => {},
+        .Help | .Exit | .New { .. } | .Fork { .. } | .Team { .. } | .Resume | .Clear | .Cost | .Context | .Status | .Theme | .Mcp | .Vim | .BloodMode | .Rename { .. } => {},
     }
 }
 
@@ -1386,7 +1401,7 @@ pub fn Window.hear(mut w: Window, batch: Vec<chord.host.FromIo>, now: chord.sess
         w.hear_finder(told, now)
         w.hear_earlier(told, now)
         w.hear_kept(told)
-        w.take_changes()
+        w.take_changes(now)
     }
     if is_over { return true }
     w.rank_picker()
@@ -1472,6 +1487,7 @@ fn Window.settle(mut w: Window, now: chord.session.Now) {
             .Decided { .. } | .Skipped { .. } | .Relayed { .. } | .NotStarted { .. } | .Passed { .. } | .Picked { .. } | .MonitorStarted { .. } | .MonitorRefused { .. } => {},
         }
     }
+    w.check_flood(now.ms)
     // Last, as one may bring another agent to the front.
     for (session, failed) in started { w.hear_start(session, failed, now) }
     w.end_forks()
@@ -1526,6 +1542,7 @@ priv fn Window.fill(mut w: Window, text: str) {
 
 /// Everything closes, for good.
 pub fn Window.close(mut w: Window, now: chord.session.Now) {
+    w.flood = .None
     w.end_search()
     w.app.close(now)
 }
@@ -1561,6 +1578,7 @@ pub fn Window.wake(w: Window, now: chord.session.Now) -> Option<u64> {
     if w.held_until != 0 { least = sooner(least, w.held_until.saturating_sub(now.ms)) }
     if w.steer_until != 0 { least = sooner(least, w.steer_until.saturating_sub(now.ms)) }
     if w.copied is .Some(c) { if c.until is .Some(until) { least = sooner(least, until.saturating_sub(now.ms)) } }
+    if w.flood is .Some(f) { least = sooner(least, f.wake(now.ms)) }
     if w.is_splash { if w.splash_from is .Some(at) { least = sooner(least, drift_wake(now.ms.saturating_sub(at))) } }
     if w.busy(now) is .Some(line) {
         least = sooner(least, line.next)

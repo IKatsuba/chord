@@ -16,15 +16,24 @@ pub struct Look {
     /// Bash mode, and the sign of a command of the person's.
     pub bash: tui.Style = .{}
     pub success: tui.Style = .{}
+    /// The mark of an item that runs, and of one that is done.
+    pub running: tui.Style = .{}
+    pub finished: tui.Style = .{}
+    /// The way down to a subagent that asks.
+    pub asker: tui.Style = .{}
     /// An agent of the list that works.
     pub at_work: tui.Style = .{ dim: true }
     /// The agents beside main, by turns.
     pub agents: [tui.Style; 6] = [.{}, .{}, .{}, .{}, .{}, .{}]
     pub border: tui.Style = .{ dim: true }
+    /// The prompt's own edge.
+    pub prompt: tui.Style = .{ dim: true }
     /// The mark of the working line that is lit, and the others.
     pub lit: tui.Style = .{}
     pub unlit: tui.Style = .{ dim: true }
     pub mark: Shades = .One
+    /// What blood mode has beside its colours, none where it is off.
+    pub blood: Option<Blood> = .None
     /// What is selected; reversed where unset.
     pub selection: tui.Color = tui.Color {}
     pub markdown: cellkit.Look = cellkit.Look { border: .{ dim: true }, has_copy: true, has_run: true }
@@ -34,6 +43,22 @@ pub struct Look {
 /// A theme by the setting's name for it, any but `auto`.
 pub fn Look.of(theme: str, is_plain: bool) -> Look {
     if is_plain { return Look {} }
+    let look = themed(theme)
+    look.running = look.accent
+    look.finished = look.success
+    look.asker = look.accent
+    look.prompt = look.border
+    look
+}
+
+/// The same in blood mode's reds.
+fn Look.bloody(theme: str, is_plain: bool) -> Look {
+    let look = Look.of(theme, is_plain)
+    if is_plain { look.blood = .Some(Blood {}) } else { look.bleed(theme) }
+    look
+}
+
+priv fn themed(theme: str) -> Look {
     match theme {
         "light" => light(),
         "dark-daltonized" => {

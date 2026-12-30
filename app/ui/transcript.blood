@@ -381,7 +381,7 @@ fn entry_rows(body: chord.transcript.Body, stage: Stage, bases: chord.words.Base
         .Opened { command, name, agent: runtime } => {
             let r = marked("›", look.dim, "/$command", .{}, width)
             r.row()
-            r.text(coloured("\u{1b}[1mOpen\u{1b}[22m($name)\u{1b}[2m · $runtime\u{1b}[22m"), width, cellkit.Styled.of("⏺ ", look.success), cellkit.Styled.of("  "), .{ wrap: .Ansi })
+            r.text(coloured("\u{1b}[1mOpen\u{1b}[22m($name)\u{1b}[2m · $runtime\u{1b}[22m"), width, cellkit.Styled.of("⏺ ", look.finished), cellkit.Styled.of("  "), .{ wrap: .Ansi })
             r.text(cellkit.Styled.of("opened with /new", look.dim), width, cellkit.Styled.of("  ⎿  ", look.dim), cellkit.Styled.of("     "), OUTPUT)
             r
         },
@@ -462,6 +462,7 @@ priv fn shell_rows(run: chord.transcript.ShellRun, stop: str, look: Look, width:
 
 /// A command of chord's own, with what it came to under it.
 priv fn command_rows(command: str, text: str, has_failed: bool, look: Look, width: u64) -> cellkit.Rows {
+    if command == chord.commands.BLOOD_MODE && !has_failed { return blood_rows(text, look, width) }
     let r = marked("›", look.dim, "/$command", .{}, width)
     if has_failed { r.text(coloured(text, look.error), width, cellkit.Styled.of("⏺ ", look.error), cellkit.Styled.of("  ")) } else { hanging(mut r, text, look.dim, look, width) }
     r

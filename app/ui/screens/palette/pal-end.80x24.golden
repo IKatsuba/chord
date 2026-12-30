@@ -6,6 +6,7 @@
     │                                                                      │
     │ ── ↑ 24 more ─────────────────────────────────────────────────────── │
     │ fake's commands                                                      │
+    │  Review a pull request                                       /review │
     │  Complete a security review of the pending changes… /security-review │
     │  Review the changed code for reuse, simplification and ef… /simplify │
     │                                                                      │
@@ -15,9 +16,8 @@
     │  Edit the prompt in $EDITOR                                   ctrl+g │
     │  Paste an image                                               ctrl+v │
     │  Toggle transcript details                                    ctrl+o │
-    │  Cycle permission mode                                     shift+tab │
-    │▌ Enter bash mode                                                   ! │
-    │ ── ↓ 2 more · pgdn ───────────────────────────────────────────────── │
+    │▌ Cycle permission mode                                     shift+tab │
+    │ ── ↓ 3 more · pgdn ───────────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                            │
@@ -50,20 +50,20 @@
 6:6-21 - - bold+dim
 6:75-76 #b1b9f9
 7:4-5 #b1b9f9
-7:58-74 - - dim
+7:67-74 - - dim
 7:75-76 #b1b9f9
 8:4-5 #b1b9f9
-8:65-74 - - dim
+8:58-74 - - dim
 8:75-76 #b1b9f9
-9:4-76 #b1b9f9
-10:4-5 #b1b9f9
-10:6-10 - - bold+dim
-10:75-76 #b1b9f9
+9:4-5 #b1b9f9
+9:65-74 - - dim
+9:75-76 #b1b9f9
+10:4-76 #b1b9f9
 11:4-5 #b1b9f9
-11:66-74 - - dim
+11:6-10 - - bold+dim
 11:75-76 #b1b9f9
 12:4-5 #b1b9f9
-12:68-74 - - dim
+12:66-74 - - dim
 12:75-76 #b1b9f9
 13:4-5 #b1b9f9
 13:68-74 - - dim
@@ -75,11 +75,11 @@
 15:68-74 - - dim
 15:75-76 #b1b9f9
 16:4-5 #b1b9f9
-16:65-74 - - dim
+16:68-74 - - dim
 16:75-76 #b1b9f9
 17:4-6 #b1b9f9
-17:7-22 #b1b9f9 - bold
-17:73-76 #b1b9f9
+17:7-28 #b1b9f9 - bold
+17:65-76 #b1b9f9
 18:4-5 #b1b9f9
 18:6-74 - - dim
 18:75-76 #b1b9f9

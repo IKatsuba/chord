@@ -12,12 +12,12 @@
  ⏺ D│  Answer what waits on you                                   ctrl+x a │
     │                                                                      │
  › s│ Commands                                                             │
-    │  Clear the session                                            /clear │
- ⏺ D│  Context window                                             /context │
-    │  Cost                                                          /cost │
- › s│  Effort                                                      /effort │
-    │  Fast mode                                                     /fast │
- ⏺ D│ ── ↓ 48 more · pgdn ──────────────────────────────────────────────── │
+    │  Blood mode                                              /blood-mode │
+ ⏺ D│  Clear the session                                            /clear │
+    │  Context window                                             /context │
+ › s│  Cost                                                          /cost │
+    │  Effort                                                      /effort │
+ ⏺ D│ ── ↓ 49 more · pgdn ──────────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                            │
@@ -56,20 +56,20 @@
 12:6-14 - - bold+dim
 12:75-76 #b1b9f9
 13:4-5 #b1b9f9
-13:68-74 - - dim
+13:63-74 - - dim
 13:75-76 #b1b9f9
 14:4-5 #b1b9f9
-14:66-74 - - dim
+14:68-74 - - dim
 14:75-76 #b1b9f9
 15:4-5 #b1b9f9
-15:69-74 - - dim
+15:66-74 - - dim
 15:75-76 #b1b9f9
 16:1-2 - - dim
 16:4-5 #b1b9f9
-16:67-74 - - dim
+16:69-74 - - dim
 16:75-76 #b1b9f9
 17:4-5 #b1b9f9
-17:69-74 - - dim
+17:67-74 - - dim
 17:75-76 #b1b9f9
 18:4-5 #b1b9f9
 18:6-74 - - dim

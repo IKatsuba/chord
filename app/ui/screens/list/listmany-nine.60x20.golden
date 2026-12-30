@@ -9,11 +9,11 @@
 
 
  ──────────────────────────────────────────────────────────
-  /exit     Quit chord
-  /fast     Turn the agent's fast...r off for this session
-  /fork     Fork the conversation into a new agent
-  /help     Show keyboard shortcuts
-  /mcp      Show the MCP servers chord passed to the agent
+  /exit        Quit chord
+  /fast        Turn the agent's fas...off for this session
+  /fork        Fork the conversation into a new agent
+  /help        Show keyboard shortcuts
+  /mcp         Show the MCP servers... passed to the agent
 
 ╭──────────────────────────────────────────────────────────╮
 │ › /                                                      │
@@ -38,10 +38,10 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 9:1-59 - - dim
-10:2-22 - - dim
+10:2-25 - - dim
 11:2-58 - - dim
-12:2-50 - - dim
-13:2-35 - - dim
+12:2-53 - - dim
+13:2-38 - - dim
 14:2-58 #b1b9f9
 16:0-60 p244
 17:0-1 p244

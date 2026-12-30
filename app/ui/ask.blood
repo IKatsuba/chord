@@ -238,8 +238,8 @@ priv fn who_rows(who: Asker, is_between: bool, look: Look, width: u64, mut r: ce
     let line = cellkit.Styled {}
     let note = look.dim
     if who.put_way(mut line, look) {
-        line.push(" asks", look.accent)
-        note = look.accent
+        line.push(" asks", look.asker)
+        note = look.asker
         note.dim = true
     } else if who.put(mut line, .{}, look) { line.push(" asks") } else if is_between {
         line.push("main", .{ bold: true })

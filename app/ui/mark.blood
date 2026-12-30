@@ -61,6 +61,7 @@ const LARGE_MARK: [u16; 144] = [
     7608, 7871, 0, 0, 0, 0, 0, 0, 0,
 ]
 
+/// The rows of the tall letters, the shadow's last one among them.
 const FULL_WORD: [str; 6] = [
     " ██████╗ ██╗  ██╗  ██████╗  ██████╗  ██████╗ ",
     "██╔════╝ ██║  ██║ ██╔═══██╗ ██╔══██╗ ██╔══██╗",
@@ -86,8 +87,8 @@ const MIDDLE: u32 = 5500
 const WHOLE: u32 = 10000
 
 /// The gradient's colour at `at`, between two of its three stops.
-priv fn shade(stops: [u32; 3], at: u32) -> u32 {
-    let (from, to, part, whole) = if at <= MIDDLE { (stops[0], stops[1], at, MIDDLE) } else { (stops[1], stops[2], at - MIDDLE, WHOLE - MIDDLE) }
+fn shade(stops: [u32; 3], at: u32, middle: u32 = MIDDLE) -> u32 {
+    let (from, to, part, whole) = if at <= middle { (stops[0], stops[1], at, middle) } else { (stops[1], stops[2], at - middle, WHOLE - middle) }
     let out: u32 = 0
     for shift in [16u32, 8, 0] {
         let (a, b) = ((from >> shift) & 255, (to >> shift) & 255)
@@ -98,6 +99,7 @@ priv fn shade(stops: [u32; 3], at: u32) -> u32 {
 
 /// A mark's style at `at`: a stop of its gradient, or its one colour.
 priv fn toned(look: Look, at: u32) -> tui.Style {
+    if look.blood is .Some(b) { return b.toned(at) }
     match look.mark {
         .One => look.lit,
         .Dark => ink(shade([0xd2ffe4, 0x3fdc9c, 0x0a7470], at)),
@@ -127,6 +129,7 @@ pub fn Mark.rows(m: Mark, look: Look) -> Vec<cellkit.Styled> {
 /// The name in letters of six rows, or of two; one plain row where there are no colours. The shadow of the tall letters is darker.
 pub fn word_rows(is_full: bool, look: Look) -> Vec<cellkit.Styled> {
     if look.mark == .One && look.lit.foreground.is_default() { return [cellkit.Styled.of("chord", .{ bold: true })] }
+    if look.blood is .Some(b) { return b.word_rows(is_full) }
     let (solid, shadow) = (toned(look, MIDDLE), toned(look, WHOLE))
     let out: Vec<cellkit.Styled> = []
     let rows = if is_full { FULL_WORD.to_vec() } else { SHORT_WORD.to_vec() }

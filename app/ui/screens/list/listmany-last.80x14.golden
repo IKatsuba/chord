@@ -5,9 +5,9 @@
  ▀▀     ? for shortcuts · /help
 
  ──────────────────────────────────────────────────────────────────────────────
-  /team     Describe, keep and run teams of agents
-  /theme    Choose chord's colours for a dark or light terminal
-  /vim      Turn vim mode for the prompt on or off
+  /theme       Choose chord's colours for a dark or light terminal
+  /vim         Turn vim mode for the prompt on or off
+  /blood-mode  Turn blood mode on or off: chord in red
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -32,9 +32,9 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 5:1-79 - - dim
-6:2-50 - - dim
-7:2-63 - - dim
-8:2-50 #b1b9f9
+6:2-66 - - dim
+7:2-53 - - dim
+8:2-54 #b1b9f9
 10:0-80 p244
 11:0-1 p244
 11:79-80 p244

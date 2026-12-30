@@ -7735,3 +7735,31 @@ the saved answers leave the version out, which is not so for the screens.
 or writes a screen. A release changes no screen as long as its version is as
 long as that one. A longer or shorter version, `1.0.0` say, moves what is
 centred and cut, and the screens are then taken anew with it.
+
+## CHD-869, ship: blood mode
+
+The owner chose the look from mockups and named the command `/blood-mode`
+(Q554), so that `/blood` stays the skill of people who write Blood.
+
+- **The setting** `bloodMode`, "on" or "off", stands beside `theme` and not
+  among its values: the mode changes the reds of whichever theme is in use.
+- **The last command.** `/blood-mode` stands at the end of the `/` list, not
+  by letter. The first command that matches is lit, so by letter `/` and
+  Enter would have switched the mode.
+- **`/blood`.** Chord's names win ties, yet an agent's command typed in full
+  goes ahead of `/blood-mode`. No other tie changed: `/e` still lights
+  `/clear` where an agent has an `e`.
+- **The flood** is a function of time, size and two grids in `cellkit`, which
+  knows nothing of chord. The mockup's noise came from a sine whose last
+  digits differ between machines. An integer hash gives the same shapes
+  everywhere, so a test can hold a frame.
+- **What ends the flood.** A key, a paste or a mouse press ends it and is
+  handled as ever. So does a request or a question that arrives. It does not
+  begin while any agent of the window waits for the person, as nothing may
+  cover what waits.
+- **A running item** is marked in #dc1f3a on a dark ground, not in the accent
+  #ff3b52, which is too near the error's #ff6b80 for a mark that stands
+  alone.
+- **The permission dialog** keeps its colours, and with them the green of the
+  path to a subagent that asks. Diffs, warnings, errors and the agents' own
+  colours stay too.

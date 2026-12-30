@@ -52,15 +52,16 @@ fn Window.dress(mut w: Window) {
     if w.look.is_none() { return }
     let setting = if w.has_themes() { if w.themes is .Some(t) { t.shown.clone() } else { "" } } else { w.theme.clone() }
     let theme = w.ground.theme(setting)
-    if theme == w.dressed { return }
-    w.look = .Some(Look.of(theme, w.is_plain))
+    if theme == w.dressed && w.is_blood == w.is_dressed_blood { return }
+    w.is_dressed_blood = w.is_blood
+    w.look = .Some(if w.is_blood { Look.bloody(theme, w.is_plain) } else { Look.of(theme, w.is_plain) })
     w.dressed = move theme
     // The request's rows are kept in their colours.
     w.ask = Ask {}
 }
 
-/// The theme that is seen, as a number that a list goes by.
-fn Window.dress_number(w: Window) -> u64 { theme_place(w.dressed) }
+/// What is seen, as a number that a list goes by.
+fn Window.dress_number(w: Window) -> u64 { theme_place(w.dressed) + (if w.is_dressed_blood { chord.settings.THEMES.len() } else { 0 }) }
 
 priv fn theme_place(theme: str) -> u64 {
     for i in 0..chord.settings.THEMES.len() { if chord.settings.THEMES[i] == theme { return i } }

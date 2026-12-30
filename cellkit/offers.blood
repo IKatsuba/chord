@@ -64,6 +64,11 @@ pub fn Offers.is_empty(o: Offers) -> bool { o.found.is_empty() }
 /// The lit one, by its place in the offers given.
 pub fn Offers.lit(o: Offers) -> Option<u64> { if o.lit < o.found.len() { .Some(o.found[o.lit].index) } else { .None } }
 
+/// Lights the first one with this name, if it matches.
+pub fn Offers.light(mut o: Offers, name: str) {
+    for i in 0..o.found.len() { if o.offers[o.found[i].index].name == name { o.lit = i; return } }
+}
+
 /// Lights the next one, or the one before, round past the ends. Of offers with one name only the first can be lit.
 pub fn Offers.step(mut o: Offers, is_up: bool) {
     let count = o.found.len()

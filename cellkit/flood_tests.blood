@@ -1,0 +1,53 @@
+namespace cellkit
+
+priv const INK: FloodInk = FloodInk { edge: 0xff3b52, near: 0xe8243f, body: 0xc4162f, deep: 0x6b0219 }
+
+/// A screen full of one text.
+priv fn sheet(text: str, cols: u64, rows: u64) -> terminal.Grid {
+    let g = terminal.new_grid(cols, rows)
+    for y in 0..rows { let _ = terminal.put_str_clipped(mut g, 0, y, cols, text.repeat(cols), terminal.Style { fg: terminal.Color.Default, bg: terminal.Color.Default, attr: terminal.ATTR_NONE }) }
+    g
+}
+
+/// How many cells show the text, and how many the flood.
+priv fn counted(g: terminal.Grid, text: str) -> (u64, u64) {
+    let (its, red): (u64, u64) = (0, 0)
+    for y in 0..g.rows { for x in 0..g.cols {
+        let shown = terminal.cell_text(g, x, y)
+        if shown == text { its += 1 } else if shown == "▀" || shown == "▄" { red += 1 }
+    } }
+    (its, red)
+}
+
+test "flood: it begins on the old screen, has some of both in between and ends on the new one" {
+    for (cols, rows) in [(120u64, 40u64), (80, 24), (3, 2), (1, 1)] {
+        let old = sheet("o", cols, rows)
+        let first = sheet("n", cols, rows)
+        flood(mut first, old, 0.0, INK)
+        assert counted(first, "n").0 == 0
+        if rows >= 24 { assert counted(first, "o").0 > cols * rows * 3 / 4 && terminal.cell_text(first, 0, rows - 1) == "o" }
+        let last = sheet("n", cols, rows)
+        flood(mut last, old, 1.0, INK)
+        assert counted(last, "n").0 == cols * rows
+        let near = sheet("n", cols, rows)
+        flood(mut near, old, 0.999, INK)
+        assert counted(near, "n").0 == cols * rows
+    }
+    let half = sheet("n", 120, 40)
+    flood(mut half, sheet("o", 120, 40), 0.5, INK)
+    assert counted(half, "n").0 > 0 && counted(half, "o").0 > 0 && counted(half, "n").1 > 1000
+    let flat = sheet("n", 20, 10)
+    flood(mut flat, sheet("o", 20, 10), 0.4, FloodInk { flat: .Some(terminal.ansi(1)), ..INK })
+    for y in 0..10u64 { for x in 0..20u64 { if terminal.cell_text(flat, x, y) == "▀" { assert terminal.cell_style(flat, x, y).fg == terminal.ansi(1) } } }
+}
+
+test "flood: wide characters of either screen are never left in half, and one of another size is left alone" {
+    for i in 0..20 {
+        let g = sheet("界", 41, 12)
+        flood(mut g, sheet("語", 41, 12), i.to_f64() / 20.0, INK)
+        assert terminal.verify_invariants(g)
+    }
+    let g = sheet("n", 10, 4)
+    flood(mut g, sheet("o", 11, 4), 0.2, INK)
+    assert counted(g, "n") == (40, 0)
+}

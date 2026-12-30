@@ -1,9 +1,9 @@
 # what chord draws; the seconds on the working line are 0, its first mark is the lit one
  ▀▄     chord v0.78.0
  ──────────────────────────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /config   Change the agent's settings for this session, such as effort
-  /context  Show how full the agent's context window is
+  /clear       Start a new session with an empty transcript
+  /config      Change the agent's settings for this session, such as effort
+  /context     Show how full the agent's context window is
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -15,9 +15,9 @@
 0:8-13 - - bold
 0:14-21 - - dim
 1:1-79 - - dim
-2:2-56 #b1b9f9
-3:2-72 - - dim
-4:2-55 - - dim
+2:2-59 #b1b9f9
+3:2-75 - - dim
+4:2-58 - - dim
 6:0-80 p244
 7:0-1 p244
 7:79-80 p244

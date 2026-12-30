@@ -1,0 +1,38 @@
+# what chord draws with blood mode on; the clock stands where the test puts it
+
+
+        ▄▀▀▄
+       ▄▀▀▀▀▄  █▀▀ █ █ █▀█ █▀█ █▀▄
+       ▀█▀▀▀▀  █▄▄ █▀█ █▄█ █▀▄ █▄▀
+       ▀▀▀▀▀▀
+            v0.78.0 · ~/work
+
+  Select agent
+
+    1. mine
+  ❯ 2. claude
+    3. other
+
+  ↑↓ or j/k to move · Enter or 1–9 to
+  select · Esc to cancel
+
+
+--- styles
+2:8-9 #f5495e
+2:9-11 #ff5a6c #f5495e
+2:11-12 #f5495e
+3:7-8 #e12741
+3:8-12 #eb384f #e12741
+3:12-13 #e12741
+3:15-34 #dc1f3a
+4:7-8 #ce1b36 #b3132f
+4:8-9 #ffb3b0
+4:9-13 #ce1b36 #b3132f
+4:15-34 #dc1f3a
+5:7-8 #980c27
+5:8-12 #980c27 #7d0420
+5:12-13 #980c27
+6:12-28 - - dim
+11:2-13 #b1b9f9
+14:2-37 - - dim
+15:2-24 - - dim

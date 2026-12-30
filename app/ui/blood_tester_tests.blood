@@ -1,0 +1,103 @@
+namespace chord.ui
+
+test "blood mode: the draft and both queued prompts survive the flood and its first key" {
+    let h = hand(80, 24)
+    h.reads("go\rfirst\rsecond\rdraft")
+    h.w.set_blood(true, h.now())
+    h.pass(200)
+    assert h.w.flood.is_some()
+    h.reads("!")
+    assert h.w.flood.is_none() && h.draft() == "draft!"
+    assert [q.prompt.text.clone() for q in h.w.app.sessions[0].queue] == ["first", "second"]
+}
+
+test "blood mode: the press that ends the flood starts a selection" {
+    let h = hand(80, 24)
+    h.reads("go\r")
+    h.replies("first words")
+    let lines = h.screen().lines()
+    for y in 0..lines.len() {
+        if (try lines[y].find("first words")).ok() is .Some(at) {
+            let x = cellkit.width.cells(lines[y][..at]) + 1
+            h.w.set_blood(true, h.now())
+            h.pass(200)
+            assert h.w.flood.is_some()
+            h.reads("\u{1b}[<0;$x;${y + 1}M")
+            assert h.w.flood.is_none() && h.w.transcript.is_held()
+            return
+        }
+    }
+    assert false
+}
+
+test "blood mode: an incoming permission or form ends the flood and keeps every dialog cell" {
+    for is_form in [false, true] {
+        let plain = hand(120, 40)
+        let red = hand(120, 40)
+        plain.reads("go\r")
+        red.reads("go\r")
+        red.w.set_blood(true, red.now())
+        plain.pass(200)
+        red.pass(200)
+        assert red.w.flood.is_some()
+        if is_form {
+            plain.forms(9)
+            red.forms(9)
+        } else {
+            plain.asks(9, "Edit notes")
+            red.asks(9, "Edit notes")
+        }
+        assert red.w.flood.is_none() && red.w.wake(red.now()) == plain.w.wake(plain.now())
+        assert red.shows(if is_form { "Waiting for your input…" } else { "Waiting for permission…" })
+        assert plain.w.ask.height() > 0 && plain.w.ask.height() == red.w.ask.height() && plain.w.ask_y == red.w.ask_y
+        for y in plain.w.ask_y..(plain.w.ask_y + plain.w.ask.height()) {
+            for x in 0..120u64 {
+                assert terminal.cell_text(red.a.rt.grid, x, y) == terminal.cell_text(plain.a.rt.grid, x, y)
+                assert terminal.cell_style(red.a.rt.grid, x, y) == terminal.cell_style(plain.a.rt.grid, x, y)
+            }
+        }
+    }
+}
+
+test "blood mode: ending a flood leaves the same next wake as a window without one" {
+    for how in ["key", "paste", "resize", "off", "editor", "close"] {
+        let wakes: Vec<Option<u64>> = []
+        for animate in [false, true] {
+            let h = hand(120, 40)
+            h.pass(5_000)
+            h.w.set_blood(true, h.now())
+            assert h.w.flood.is_some()
+            if !animate { h.w.flood = .None }
+            h.pass(213)
+            assert h.w.flood.is_some() == animate
+            match how {
+                "key" => h.reads("a"),
+                "paste" => h.pastes("two words"),
+                "resize" => {
+                    h.a.resize(80, 24)
+                    h.frame()
+                },
+                "off" => h.w.set_blood(false, h.now()),
+                "editor" => {
+                    h.reads("\u{7}")
+                    assert h.w.asks_editor
+                },
+                _ => h.w.close(h.now()),
+            }
+            assert h.w.flood.is_none()
+            wakes.push(h.w.wake(h.now()))
+        }
+        assert wakes[0] == wakes[1]
+    }
+}
+
+test "blood mode: compaction temporarily replaces the turn word" {
+    let h = hand(80, 24)
+    h.w.is_blood = true
+    h.reads("go\r")
+    let word = h.w.blood_word()
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"in_progress"}"#)
+    assert h.shows("Compacting conversation… (")
+    h.tells(r#"{"sessionUpdate":"compaction_update","compactionId":"a","status":"completed"}"#)
+    assert h.shows("$word… (")
+}

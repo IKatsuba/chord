@@ -3,9 +3,9 @@
  ▀▀▀▄   fake · Opus 5.6
  ▄▀▀▀   ~/work
  ──────────────────────────────────────────────────────────────────────────────
-  /team             Describe, keep and run teams of agents
   /theme            Choose chord's colours for a dark or light terminal
   /vim              Turn vim mode for the prompt on or off
+  /blood-mode       Turn blood mode on or off: chord in red
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -27,9 +27,9 @@
 2:4-5 #37cc95
 2:8-14 - - dim
 3:1-79 - - dim
-4:2-58 - - dim
-5:2-71 - - dim
-6:2-58 #b1b9f9
+4:2-71 - - dim
+5:2-58 - - dim
+6:2-59 #b1b9f9
 8:0-80 p244
 9:0-1 p244
 9:79-80 p244

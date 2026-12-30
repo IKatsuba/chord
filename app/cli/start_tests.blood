@@ -155,6 +155,17 @@ test "start: with -p a command that is refused or not there is said before .mcp.
     }
 }
 
+test "start: blood mode goes with the start and the question, and is off where it is not set" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        for (text, is_blood) in [("{}", false), ("{\"bloodMode\":\"on\"}", true), ("{\"bloodMode\":\"off\"}", false)] {
+            let .Some(launch) = launched([("config/chord/settings.json", text.clone())], ["x", "--agent-command", "x"])? else { assert false; return }
+            assert launch.is_blood == is_blood
+            let .Some(asking) = outcome_of([("config/chord/settings.json", text.clone())], [])?.asks else { assert false; return }
+            assert asking.is_blood == is_blood
+        }
+    }
+}
+
 test "start: the theme, the mouse and copying on select go with the start, `auto` and on where they are not set" {
     provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
         for (text, theme, mouse) in [("{}", "auto", true), ("{\"theme\":\"light-ansi\",\"mouse\":true,\"copyOnSelect\":false}", "light-ansi", true), ("{\"mouse\":false,\"copyOnSelect\":true}", "auto", false)] {

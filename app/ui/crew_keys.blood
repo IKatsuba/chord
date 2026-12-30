@@ -196,7 +196,7 @@ fn Window.run_name(w: Window) -> str { if w.app.teller.roster.at(w.key) is .Some
 /// agent's. A search of the prompts has main's.
 fn Window.edge(w: Window, look: Look) -> (tui.Style, Option<str>) {
     let named: Option<(str, Option<u64>)> = if w.search.is_some() { .None } else if w.app.teller.roster.at(w.key) is .Some(at) { if w.app.teller.roster.agents[at].child is .Some(child) { .Some((w.app.teller.roster.agents[at].name.clone(), .Some(child.colour))) } else { .None } } else { .None }
-    let own = if w.shows_bash() { look.bash } else { look.border }
+    let own = if w.shows_bash() { look.bash } else { look.prompt }
     let .Some((name, colour)) = named else { return (own, .None) }
     let plain = tui.Color {}
     if w.shows_bash() && look.bash.foreground != plain { return (look.bash, .Some(name)) }

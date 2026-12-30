@@ -12,12 +12,12 @@
 
 
  ──────────────────────────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /config   Change the agent's settings for this session, such as effort
-  /context  Show how full the agent's context window is
-  /cost     Show the tokens and cost this session has spent
-  /effort   Change the agent's effort for this session
-  /exit     Quit chord
+  /clear       Start a new session with an empty transcript
+  /config      Change the agent's settings for this session, such as effort
+  /context     Show how full the agent's context window is
+  /cost        Show the tokens and cost this session has spent
+  /effort      Change the agent's effort for this session
+  /exit        Quit chord
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -43,12 +43,12 @@
 3:8-31 - - dim
 5:1-64 #ff6b80
 12:1-79 - - dim
-13:2-56 #b1b9f9
-14:2-72 - - dim
-15:2-55 - - dim
-16:2-59 - - dim
-17:2-54 - - dim
-18:2-22 - - dim
+13:2-59 #b1b9f9
+14:2-75 - - dim
+15:2-58 - - dim
+16:2-62 - - dim
+17:2-57 - - dim
+18:2-25 - - dim
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

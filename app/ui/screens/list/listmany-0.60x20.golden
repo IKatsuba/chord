@@ -9,11 +9,11 @@
 
 
  ──────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /config   Change the agent's se...ession, such as effort
-  /context  Show how full the agent's context window is
-  /cost     Show the tokens and c...this session has spent
-  /effort   Change the agent's effort for this session
+  /clear       Start a new session ... an empty transcript
+  /config      Change the agent's s...sion, such as effort
+  /context     Show how full the agent's context window is
+  /cost        Show the tokens and ...is session has spent
+  /effort      Change the agent's effort for this session
 
 ╭──────────────────────────────────────────────────────────╮
 │ › /                                                      │
@@ -38,11 +38,11 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 9:1-59 - - dim
-10:2-56 #b1b9f9
+10:2-58 #b1b9f9
 11:2-58 - - dim
-12:2-55 - - dim
+12:2-58 - - dim
 13:2-58 - - dim
-14:2-54 - - dim
+14:2-57 - - dim
 16:0-60 p244
 17:0-1 p244
 17:59-60 p244

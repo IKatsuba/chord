@@ -25,6 +25,8 @@ pub struct StartPage {
     unknown: Vec<str>
     folder: str
     theme: str
+    /// The `bloodMode` setting is on.
+    pub is_blood: bool = false
     is_plain: bool
     guess: bool
     /// Nothing is drawn before the ground is known.
@@ -112,7 +114,8 @@ priv fn page_keys(file: cellkit.Keymap<Context, u64>, has_list: bool) -> cellkit
 }
 
 priv fn StartPage.settle_ground(mut p: StartPage, is_light: bool) {
-    p.look = .Some(Look.of(if p.theme != "auto" { p.theme } else if is_light { "light" } else { "dark" }, p.is_plain))
+    let theme = if p.theme != "auto" { p.theme.clone() } else if is_light { "light" } else { "dark" }
+    p.look = .Some(if p.is_blood { Look.bloody(theme, p.is_plain) } else { Look.of(theme, p.is_plain) })
 }
 
 /// Takes a key or what the terminal says of its ground; true when the page changes.
@@ -259,14 +262,15 @@ priv fn StartPage.head(mut p: StartPage, art: Art, y: u64, cols: u64, look: Look
         return p.centred(s, y, cols, width, .{})
     }
     let is_full = art == .Full
-    let (mark, word) = (if is_full { large_mark() } else { small_mark() }, word_rows(is_full, look))
+    let (mark, word) = (if is_full { large_of(look) } else { small_of(look) }, word_rows(is_full, look))
     let gap: u64 = if is_full { 3 } else { 2 }
     let letters: u64 = if word.len() == 1 { 5 } else if is_full { 45 } else { 19 }
     let left = 1 + (width.saturating_sub(mark.across + gap + letters) + 1) / 2
     let (m, w) = (cellkit.Rows {}, cellkit.Rows {})
     for s in mark.rows(look) { m.text(s, mark.across, .{}, .{}, .{ wrap: .None }) }
     for s in word { w.text(s, letters, .{}, .{}, .{ wrap: .None }) }
-    let top = y + (m.len() - w.len() + 1) / 2
+    // What runs down from the letters moves them no higher.
+    let top = y + (m.len() - std.num.min(w.len(), FULL_WORD.len()) + 1) / 2
     let _ = p.plate(move w, left + mark.across + gap, top, letters)
     let end = p.plate(move m, left, y, mark.across)
     if is_full { end = p.centred(cellkit.Styled.of(TAGLINE), end + 1, cols, width, .{}) }

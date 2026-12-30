@@ -49,6 +49,8 @@ pub struct Settings {
     pub mcp_servers: Map<str, str> = Map.new()
     pub notif_channel: Option<str> = .None
     pub theme: Option<str> = .None
+    /// `on` or `off`: chord in red.
+    pub blood_mode: Option<str> = .None
     pub editor_mode: Option<str> = .None
     pub mouse: Option<bool> = .None
     pub copy_on_select: Option<bool> = .None
@@ -107,6 +109,7 @@ pub struct Loaded {
 pub struct Place { pub cwd: str, pub home: Option<str>, pub current: str }
 
 pub const THEMES: [str; 7] = ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"]
+const BLOOD_MODES: [str; 2] = ["on", "off"]
 const EDITOR_MODES: [str; 2] = ["normal", "vim"]
 const NOTIF_CHANNELS: [str; 5] = ["auto", "bell", "osc9", "osc777", "off"]
 const TEAM_INTENTS: [str; 4] = ["balanced", "prefer", "economy", "fixed"]
@@ -248,6 +251,7 @@ priv fn file_of(mut r: Reading, root: std.json.DocNode) -> Settings {
     }
     if root.get("preferredNotifChannel") is .Some(v) { s.notif_channel = choice(mut r, "preferredNotifChannel", v, NOTIF_CHANNELS) }
     if root.get("theme") is .Some(v) { s.theme = choice(mut r, "theme", v, THEMES) }
+    if root.get("bloodMode") is .Some(v) { s.blood_mode = choice(mut r, "bloodMode", v, BLOOD_MODES) }
     if root.get("editorMode") is .Some(v) { s.editor_mode = choice(mut r, "editorMode", v, EDITOR_MODES) }
     if root.get("mouse") is .Some(v) { s.mouse = boolean(mut r, "mouse", v) }
     if root.get("copyOnSelect") is .Some(v) { s.copy_on_select = boolean(mut r, "copyOnSelect", v) }
@@ -255,7 +259,7 @@ priv fn file_of(mut r: Reading, root: std.json.DocNode) -> Settings {
         s.offered_agents = agent_names(v)
         if s.offered_agents.is_none() { r.bad("offeredAgents", "expected a list of one or more agent names") }
     }
-    unknown_keys(mut r, "", root, ["agent", "agents", "teamSelection", "mcpServers", "preferredNotifChannel", "theme", "editorMode", "mouse", "copyOnSelect", "offeredAgents"])
+    unknown_keys(mut r, "", root, ["agent", "agents", "teamSelection", "mcpServers", "preferredNotifChannel", "theme", "bloodMode", "editorMode", "mouse", "copyOnSelect", "offeredAgents"])
     s
 }
 
@@ -469,6 +473,7 @@ pub fn unreadable(file: str, why: str) -> Problem { Problem { file: file.clone()
 priv fn take_user_only(mut s: Settings) -> Vec<str> {
     let held: Vec<str> = []
     if std.mem.take(mut s.theme).is_some() { held.push("theme") }
+    if std.mem.take(mut s.blood_mode).is_some() { held.push("bloodMode") }
     if std.mem.take(mut s.editor_mode).is_some() { held.push("editorMode") }
     if std.mem.take(mut s.mouse).is_some() { held.push("mouse") }
     if std.mem.take(mut s.copy_on_select).is_some() { held.push("copyOnSelect") }
@@ -506,6 +511,7 @@ priv fn merged(layers: Vec<Layer>) -> Settings {
         s.mcp_servers.for_each { name, server => m.mcp_servers.insert(name.clone(), server.clone()) }
         over(mut m.notif_channel, s.notif_channel)
         over(mut m.theme, s.theme)
+        over(mut m.blood_mode, s.blood_mode)
         over(mut m.editor_mode, s.editor_mode)
         over(mut m.mouse, s.mouse)
         over(mut m.copy_on_select, s.copy_on_select)

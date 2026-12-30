@@ -1,0 +1,15 @@
+$ release chord --bump minor
+chord 1.3.0: checking before anything begins
+chord 1.3.0: every check passed
+committed chore: chord v1.3.0 and pushed it to origin main
+==> install (1 of 10)
+==> install done
+==> quality (2 of 10)
+CI passed 9e650a68a: blood check and the suite are left out
+==> quality done
+==> build (3 of 10)
+build/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes
+build/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes
+--- stderr
+release: deno run --no-remote --no-lock -A tool/linux/box.ts cross release.main ended with 1
+release: `blood run dev.main -- release chord` goes on; rm -r .release/chord abandons it

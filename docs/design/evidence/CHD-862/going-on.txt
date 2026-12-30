@@ -1,0 +1,65 @@
+$ release chord 
+going on with chord 1.3.0: done install, quality, build, notices; npm 0 of 5
+chord 1.3.0: every check passed
+==> sign (1 of 6)
+signed build/release/darwin-arm64/chord as dev.katsuba.chord, with the Developer ID of team YQ8ZD2KZ3T
+signed build/release/darwin-x64/chord as dev.katsuba.chord, with the Developer ID of team YQ8ZD2KZ3T
+==> sign done
+==> selftest (2 of 6)
+self-tested build/release/darwin-arm64/chord
+self-tested build/release/darwin-x64/chord
+self-tested build/release/linux-x64/chord
+self-tested build/release/linux-arm64/chord
+==> selftest done
+==> notarise (3 of 6)
+sent to Apple; waiting for its answer, for as long as it takes
+notarised build/release/darwin-arm64/chord: abc
+notarised build/release/darwin-x64/chord: abc
+==> notarise done
+==> pack (4 of 6)
+packed build/release/archives and build/release/npm
+npm for @chorded/chord-darwin-arm64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-darwin-arm64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-darwin-arm64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-darwin-arm64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-darwin-x64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-darwin-x64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-darwin-x64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-darwin-x64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-linux-x64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-linux-x64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-linux-x64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-linux-x64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-linux-arm64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-linux-arm64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-linux-arm64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-linux-arm64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord: global settings <box>/home/global.npmrc, there
+packed build/release/tgz
+==> pack done
+==> formula (5 of 6)
+build/release/chord.rb
+==> formula done
+==> publish (6 of 6)
+npm will ask to authorise each publish: press Enter when it asks, then approve in the browser
+npm publish @chorded/chord-darwin-arm64@1.3.0 (1 of 5): waiting for you
+npm publish @chorded/chord-darwin-x64@1.3.0 (2 of 5): waiting for you
+npm publish @chorded/chord-linux-x64@1.3.0 (3 of 5): waiting for you
+npm publish @chorded/chord-linux-arm64@1.3.0 (4 of 5): waiting for you
+npm publish @chorded/chord@1.3.0 (5 of 5): waiting for you
+npm has all five packages at 1.3.0
+tagged v1.3.0 and pushed the tag
+drafted v1.3.0, with its archives: https://github.com/IKatsuba/chord/releases/tag/untagged-1
+==> publish done
+
+chord 1.3.0 is on npm. Its GitHub release is still a DRAFT.
+Left for you:
+  1. Write the notes and publish the draft; until then nobody can download
+     the archives: https://github.com/IKatsuba/chord/releases/tag/untagged-1
+  2. After that, put build/release/chord.rb in the tap (CHD-852).
+  3. Make the website's recordings again: AGENTS.md, Website.
+1.3.0
+--- stderr

@@ -7684,7 +7684,17 @@ Stages: `install`, `quality`, `build`, `sign`, `selftest`, `notarise`,
   takes the lock and lets it go. Scratch folders in the system's temporary
   folder are allowed, as npm's box must stand outside the tree. They go when
   the run returns; one that is killed may leave them, and nothing reads them
-  again.
+  again. Blood may fill its own caches.
+- **Each stage works on what this release made.** `sign` and `selftest` need
+  `build`, `notarise` needs `sign`, `pack` needs `notarise`, `formula` and
+  `publish` need `pack`. A missing one is refused before anything begins, and
+  a stage that runs clears the later ones that were done. Dart asked this of
+  `pack` and `publish` alone, so a new build could have been tested while an
+  earlier one was published.
+- **An npm publish cut short.** Dart asked npm once and published again. Ours
+  asks for two minutes first, and if the second publish fails waits as after
+  the first. npm takes a version once only, so nothing is published twice.
+  Whatever npm turns out to have must match the tarball's sha512.
 - **`--bump` needs `publish`.** Dart's run without `publish` committed the
   version and dropped it at the end, by signal handlers if need be. The dry
   run covers that rehearsal without touching the branch.

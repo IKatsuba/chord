@@ -7724,3 +7724,14 @@ Stages: `install`, `quality`, `build`, `sign`, `selftest`, `notarise`,
   release binary may not be started that way here, because its window reads
   the person's real limits. The live checks do it on `fake.main`.
 - **The state** has format 2, so one that the Dart release left is refused.
+
+## CHD-866, main: the saved screens keep one version
+
+The version commit of 0.79.0 turned main red: the header and the start page
+draw the version, so every saved window had 0.78.0 in it. CHD-862 said that
+the saved answers leave the version out, which is not so for the screens.
+
+`unlike` now reads the version drawn as `SAVED_VERSION` before it compares
+or writes a screen. A release changes no screen as long as its version is as
+long as that one. A longer or shorter version, `1.0.0` say, moves what is
+centred and cut, and the screens are then taken anew with it.

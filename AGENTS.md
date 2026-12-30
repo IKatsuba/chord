@@ -314,7 +314,10 @@ The server and release tests write `build/cases/core/serving/server.txt`
 and `build/cases/release.txt` for `core/serving/server.txt` and
 `tool/dev/cases/release.txt` respectively.
 Agent pins appear in `core/cases/agents.txt` and `app/cases/cli.txt`.
-Changing chord's version leaves the answers alone.
+Changing chord's version leaves the answers and saved screens alone.
+The screens keep `SAVED_VERSION` in `app/ui/shots_tests.blood`.
+For a version of another length set it to that version and review the
+screens again.
 
 After an intended screen change run `blood test app/ui/NAME_tests.blood`
 on the test that reads it. Review each new `build/screens/GROUP/SHOT.golden`

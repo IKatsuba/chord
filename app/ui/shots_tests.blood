@@ -495,9 +495,22 @@ fn Shot.follows(mut s: Shot, root: std.json.DocNode, from: u64, group: str, care
     out
 }
 
+/// The version that all saved screens have, whatever chord's own is, so that a release leaves them alone. A version of another length moves what is centred and
+/// cut beside it: then this becomes that version, and the screens are taken anew.
+const SAVED_VERSION: str = "0.78.0"
+
+/// A narrow window cuts the middle out of the row with the name, and leaves an end of the version behind the dots.
+priv fn with_saved_version(drawn: str) -> str {
+    let (now, saved) = (chord.VERSION, SAVED_VERSION)
+    let out = drawn.replace("v$now", "v$saved")
+    if now.len() == saved.len() { for from in 0..now.len() { out = out.replace(" cho...${now[from..]}", " cho...${saved[from..]}").replace(" chor...${now[from..]}", " chor...${saved[from..]}") } }
+    out
+}
+
 /// What differs between the screen saved as app/ui/screens/NAME.golden, below its first line, and this one; "" where nothing does. Where something does, what is
 /// drawn now is put in build/screens/NAME.golden: if that is as it is to be, it takes the place of the old one. A new screen begins as a file with its first line alone.
-fn unlike(name: str, golden: str, screen: str) -> str needs { std.sys.Fs } {
+fn unlike(name: str, golden: str, drawn: str) -> str needs { std.sys.Fs } {
+    let screen = with_saved_version(drawn)
     let head = golden[..golden.find("\n") ?? golden.len()].clone()
     let want = golden[std.num.min(head.len() + 1, golden.len())..].lines()
     let got = screen.lines()

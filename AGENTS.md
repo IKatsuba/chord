@@ -215,6 +215,18 @@ deno test -A site/tool/browser_tests.ts site/tool/browser_tester_tests.ts \
   site/tool/film_tester_tests.ts
 ```
 
+Only the owner, or main on the owner's word, publishes the site. It is at
+https://chord.katsuba.dev, Vercel's project `chord` in the team `katsubadev`.
+Build it for `/` from `main` and send a copy of the folder, as the CLI leaves
+files in it. `site/web/vercel.json` answers inner pages. Then open an inner
+page, and one that is not there with an extension, which has to give 404.
+
+```sh
+D=$(mktemp -d) && cp -R build/site/. "$D" && cd "$D" &&
+vercel link --yes --project chord --scope katsubadev &&
+vercel deploy --prod --yes --scope katsubadev
+```
+
 ## Tests
 
 Use incremental `blood check` and `blood test` in this checkout. Keep its

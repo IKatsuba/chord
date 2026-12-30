@@ -19,6 +19,10 @@
 </p>
 
 <p align="center">
+  <a href="https://chord.katsuba.dev"><strong>chord.katsuba.dev</strong></a>
+</p>
+
+<p align="center">
   <img src="docs/images/team.png" alt="chord handing an issue to a team: a lead, tester and reviewer on Claude, a coder on Codex, each with its state under the prompt" width="900">
 </p>
 
@@ -160,8 +164,8 @@ From the repository root, `blood run dev.main -- chord` builds and runs
 chord from source. Add `--fake` for a scripted agent (requires Deno).
 Run `blood run dev.main -- release --help` for packaging and publishing.
 
-The website runs chord screens and recordings in WebAssembly, drawn by
-wterm. Build and preview it with Deno, `unzip` and `wasm-ld`. On a Mac,
+[The website](https://chord.katsuba.dev) runs chord screens and recordings
+in WebAssembly, drawn by wterm. Build and preview it with Deno, `unzip` and `wasm-ld`. On a Mac,
 Homebrew's `lld@21` provides `wasm-ld`. On Ubuntu, install `lld` and `unzip`
 and skip the first line below.
 

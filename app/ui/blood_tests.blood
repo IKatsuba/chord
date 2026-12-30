@@ -121,9 +121,8 @@ test "blood: the word of an agent that is gone goes with it, that of another sta
     }
 }
 
-test "blood: the drop falls in eight frames of a mark each, and stands where nothing moves" {
-    assert [fall_phase(i * MARK_MS, true) for i in 0..9u64] == [0, 1, 2, 3, 4, 5, 6, 7, 0]
-    assert fall_phase(MARK_MS * 6, false) == 3
+test "blood: the drop falls in eight frames of a mark each" {
+    assert [fall_phase(i * MARK_MS) for i in 0..9u64] == [0, 1, 2, 3, 4, 5, 6, 7, 0]
     let b = Look.bloody("dark", false).blood ?? Blood {}
     for phase in 0..8u64 {
         let r = cellkit.Rows {}
@@ -155,12 +154,9 @@ test "blood: the flood runs for a second and leaves no wake behind it" {
     assert h.w.flood.is_some() && h.screen().contains("▀")
     h.pass(FLOOD_MS)
     assert h.w.flood.is_none() && h.wakes() == before
-    // Turned off it has none, nor without colours or motion.
+    // Turned off it has none, nor without colours.
     h.reads("/blood-mode\r")
     assert !h.w.is_blood && h.w.flood.is_none() && h.wakes() == before
-    h.w.has_motion = false
-    h.reads("/blood-mode\r")
-    assert h.w.is_blood && h.w.flood.is_none()
     let plain = blooded()
     plain.w.is_plain = true
     plain.reads("/blood-mode\r")

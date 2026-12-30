@@ -65,9 +65,9 @@ test "blood mode: ending a flood leaves the same next wake as a window without o
         for animate in [false, true] {
             let h = hand(120, 40)
             h.pass(5_000)
-            h.w.has_motion = animate
             h.w.set_blood(true, h.now())
-            h.w.has_motion = true
+            assert h.w.flood.is_some()
+            if !animate { h.w.flood = .None }
             h.pass(213)
             assert h.w.flood.is_some() == animate
             match how {

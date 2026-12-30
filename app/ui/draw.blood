@@ -139,7 +139,7 @@ pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
     let y = view
     if busy is .Some(line) {
         let since = now.ms.saturating_sub(w.busy_from ?? now.ms)
-        w.plate(working_row(line.label, line.detail, since, look, if line.is_falling { .Some(fall_phase(since, w.has_motion)) } else { .None }), 1, y + 1, inside)
+        w.plate(working_row(line.label, line.detail, since, look, if line.is_falling { .Some(fall_phase(since)) } else { .None }), 1, y + 1, inside)
         y += 2
     }
     let planned = plan.len()

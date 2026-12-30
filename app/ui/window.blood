@@ -42,8 +42,6 @@ pub struct Window {
     is_dressed_blood: bool = false
     /// The `bloodMode` setting is on.
     pub is_blood: bool = false
-    /// What moves for its looks alone does. Chord has no setting for that.
-    has_motion: bool = true
     /// Blood mode on its way over the window, and how far it is, in ms.
     flood: Option<Flood> = .None
     flood_ms: u64 = 0
@@ -1584,7 +1582,7 @@ pub fn Window.wake(w: Window, now: chord.session.Now) -> Option<u64> {
     if w.is_splash { if w.splash_from is .Some(at) { least = sooner(least, drift_wake(now.ms.saturating_sub(at))) } }
     if w.busy(now) is .Some(line) {
         least = sooner(least, line.next)
-        if w.busy_from is .Some(at) { if w.has_motion || !line.is_falling { least = sooner(least, MARK_MS - now.ms.saturating_sub(at) % MARK_MS) } }
+        if w.busy_from is .Some(at) { least = sooner(least, MARK_MS - now.ms.saturating_sub(at) % MARK_MS) }
     }
     if w.counts_from is .Some(at) { least = sooner(least, 1000 - now.ms.saturating_sub(at) % 1000) }
     if w.asked() is .Some(i) { if time_left(w.app.sessions[w.here()].waits[i], now.ms) is .Some(left) { if next_second(left) is .Some(ms) { least = sooner(least, ms) } } }

@@ -141,11 +141,9 @@ priv fn Blood.dripped(b: Blood, at: u64, len: u64) -> tui.Style {
 
 /// How the drop stands as it falls: it gathers, swells, hangs, falls, lands, splashes, dries and fades.
 priv const FALL: [str; 8] = [" ▔ ", " ▀ ", " █ ", " ▄ ", " ▂ ", "▁▂▁", "▁▁▁", "▁▁▁"]
-/// The one that stands still where nothing moves.
-priv const FALLS: u64 = 3
 
 /// The frame of it so long after the line came. Each stays as long as a mark of the line is lit.
-fn fall_phase(since: u64, has_motion: bool) -> u64 { if has_motion { since / MARK_MS % FALL.len() } else { FALLS } }
+fn fall_phase(since: u64) -> u64 { since / MARK_MS % FALL.len() }
 
 fn Blood.fall(b: Blood, mut r: cellkit.Rows, phase: u64, accent: tui.Style) {
     r.furniture(FALL[phase], match phase { 0 | 1 => b.gathers, 6 => b.dries, 7 => b.fades, _ => accent })
@@ -249,7 +247,7 @@ fn Flood.paint(f: Flood, mut g: terminal.Grid, ms: u64, look: Look) {
 
 /// Whether it may run: never over anything that asks the person, nor while the terminal is another program's.
 priv fn Window.may_flood(w: Window) -> bool {
-    w.has_motion && !w.is_plain && w.look.is_some() && w.cols > 0 && w.rows > 0 && !w.is_splash && w.editing.is_none() && !w.asks_editor && !w.has_notice() && !w.app.sessions.any({ s => !s.waits.is_empty() })
+    !w.is_plain && w.look.is_some() && w.cols > 0 && w.rows > 0 && !w.is_splash && w.editing.is_none() && !w.asks_editor && !w.has_notice() && !w.app.sessions.any({ s => !s.waits.is_empty() })
 }
 
 /// Ends it when its time is over or something has come that it may not cover.

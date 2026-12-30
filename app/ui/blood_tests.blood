@@ -96,6 +96,31 @@ test "blood: a turn keeps its word and the next one has another" {
     assert seen[0] == seen[6]
 }
 
+test "blood: the word of an agent that is gone goes with it, that of another stays, and with the mode off too" {
+    for is_off in [false, true] {
+        let h = crew(["one", "two"], 120, 40)?
+        h.w.is_blood = true
+        for key in [2u64, 3] {
+            h.goes_to(key)
+            h.is(key)
+            h.reads("go\r")
+            // The second turn of each has the second word.
+            h.ends(2)
+            h.reads("go\r")
+        }
+        let word = h.w.blood_word()
+        let number = h.w.number()
+        assert word == WORDS[1] && h.w.words.len() == 2
+        if is_off { h.w.is_blood = false }
+        h.w.app.close_beside(2, h.now())
+        let _ = h.hears([.Gone { proc: 2, exit: .Code { code: 0 }, words: chord.host.Words {} }])
+        assert [each.session for each in h.w.words] == [number]
+        h.w.is_blood = true
+        h.frame()
+        assert h.w.blood_word() == word && h.shows("$word…")
+    }
+}
+
 test "blood: the drop falls in eight frames of a mark each, and stands where nothing moves" {
     assert [fall_phase(i * MARK_MS, true) for i in 0..9u64] == [0, 1, 2, 3, 4, 5, 6, 7, 0]
     assert fall_phase(MARK_MS * 6, false) == 3

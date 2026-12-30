@@ -77,6 +77,7 @@ fn Window.turn(mut w: Window, now: chord.session.Now) {
     // With the session of main the window is left, and nothing of it is to come back.
     if w.background.is_some() && w.app.sessions[w.app.place(w.app.teller.roster.main_key())].phase is .Closing | .Closed { w.background = .None }
     if w.is_listing && !w.has_list() { w.focus_list(false) }
+    w.forget_words()
     if w.behind.is_empty() { return }
     let there = [each.key for each in w.app.teller.roster.agents]
     w.behind.retain { each => there.contains(each.key) }

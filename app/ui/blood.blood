@@ -168,6 +168,13 @@ fn Window.choose_word(mut w: Window) {
     w.words.push(TurnWord { session: number, turn: move turn, word: 0 })
 }
 
+/// Lets go of the words of sessions that are gone, also while the mode is off: a window may outlive any number of agents.
+fn Window.forget_words(mut w: Window) {
+    if w.words.is_empty() { return }
+    let there = [each.number for each in w.app.sessions]
+    w.words.retain { each => there.contains(each.session) }
+}
+
 fn Window.blood_word(w: Window) -> str {
     let number = w.number()
     for each in w.words { if each.session == number { return WORDS[each.word].clone() } }

@@ -35,7 +35,7 @@ test "flood: it begins on the old screen, has some of both in between and ends o
     }
     let half = sheet("n", 120, 40)
     flood(mut half, sheet("o", 120, 40), 0.5, INK)
-    assert counted(half, "n").0 > 0 && counted(half, "o").0 > 0 && counted(half, "▀").0 + counted(half, "n").1 > 1000
+    assert counted(half, "n").0 > 0 && counted(half, "o").0 > 0 && counted(half, "n").1 > 1000
     let flat = sheet("n", 20, 10)
     flood(mut flat, sheet("o", 20, 10), 0.4, FloodInk { flat: .Some(terminal.ansi(1)), ..INK })
     for y in 0..10u64 { for x in 0..20u64 { if terminal.cell_text(flat, x, y) == "▀" { assert terminal.cell_style(flat, x, y).fg == terminal.ansi(1) } } }

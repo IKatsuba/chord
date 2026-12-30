@@ -160,6 +160,8 @@ test "start: blood mode goes with the start and the question, and is off where i
         for (text, is_blood) in [("{}", false), ("{\"bloodMode\":\"on\"}", true), ("{\"bloodMode\":\"off\"}", false)] {
             let .Some(launch) = launched([("config/chord/settings.json", text.clone())], ["x", "--agent-command", "x"])? else { assert false; return }
             assert launch.is_blood == is_blood
+            let .Some(asking) = outcome_of([("config/chord/settings.json", text.clone())], [])?.asks else { assert false; return }
+            assert asking.is_blood == is_blood
         }
     }
 }

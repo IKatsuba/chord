@@ -1,0 +1,33 @@
+namespace dev
+
+/// The file with these bytes and rights, whatever the umask is.
+pub fn write_file(path: str, bytes: [u8], rights: u32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, bytes)?
+    std.os.fchmod(fd.borrow().raw_fd(), rights) catch { std.os.Errno { code } => fail std.sys.io_of(code, path) }
+}
+
+/// A text; what in it is no UTF-8 is replaced.
+fn text_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }
+
+fn sum_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { sha256(std.sys.Fs.read(path)?) }
+
+/// The folder, made afresh.
+fn fresh(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove_tree(dir)?
+    std.sys.Fs.make_dir_all(dir)?
+}
+
+/// A copy with these rights.
+fn copy_as(from: str, to: str, rights: u32) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } { write_file(to, std.sys.Fs.read(from)?, rights)? }
+
+/// SHA256SUMS of these files of a folder, as sha256sum writes it.
+fn write_sums(dir: str, files: [str]) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let out = ""
+    for file in files { out.push("${sum_of("$dir/$file")?}  $file\n") }
+    write_file("$dir/$SUMS", std.bytes.of_str(out), 0o644)?
+}
+
+/// The folder above.
+fn above(path: str) -> str { std.path.parent(path) catch { NotFound { .. } => "/" } }

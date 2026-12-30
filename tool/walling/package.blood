@@ -1,0 +1,12 @@
+/// What only the real node shows of npm's `chord` and of the wall around `npm pack`: `blood build walling.main -o build/walling`, then `build/walling`, on a
+/// Mac with the reviewed node. It starts a copy of that node, with stand-ins for chord and for npm; neither of these is started.
+Package {
+    name: "walling"
+    version: "0.1.0"
+    entry: "walling.main"
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+        Dep { name: "dev", source: .Path { path: "../dev" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

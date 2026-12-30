@@ -1,5 +1,5 @@
 Workspace {
-    members: ["cells", "core", "cellkit", "app", "tool/ending", "tool/fake", "tool/gating", "tool/hosting", "tool/release", "site"]
+    members: ["cells", "core", "cellkit", "app", "tool/dev", "tool/ending", "tool/fake", "tool/gating", "tool/hosting", "tool/release", "tool/walling", "site"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] },
         Grant { via: ["http", "tls"], caps: [.Fs] },

@@ -154,6 +154,10 @@ blood build chord.main -o build/chord
 ./build/chord
 ```
 
+From the repository root, `blood run dev.main -- chord` builds and runs
+chord from source. Add `--fake` for a scripted agent (requires Deno).
+Run `blood run dev.main -- release --help` for local packaging.
+
 The website runs chord screens and recordings in WebAssembly, drawn by
 wterm. Build and preview it with Deno, `unzip` and `wasm-ld`. On a Mac,
 Homebrew's `lld@21` provides `wasm-ld`. On Ubuntu, install `lld` and `unzip`

@@ -1,6 +1,6 @@
 # Blood 0.0.25 from its GitHub release, by the sums of its SHA256SUMS.txt,
-# where its own installer would put it: tool/notices.ts reads the toolchain's
-# licences there. Then the packages that package.lock pins.
+# where its own installer would put it: tool/dev reads the toolchain's licences
+# there. Then the packages that package.lock pins.
 name: blood
 description: Installs the pinned Blood and fetches the packages
 runs:

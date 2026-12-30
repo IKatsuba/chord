@@ -1,0 +1,27 @@
+namespace dev
+
+test "release files: replacing a program with shorter text drops its tail and execute bits" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-release-files-")?
+        let path = "${dir.path()}/entry"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_file(path, std.bytes.of_str("a longer program"), 0o755)?
+        assert (std.sys.stat_mode(std.os.lstat(path)?).to_u32() & 0o7777) == 0o755
+        write_file(path, [65, 255, 66], 0o644)?
+        assert (std.sys.stat_mode(std.os.lstat(path)?).to_u32() & 0o7777) == 0o644
+        assert text_of(path)? == "A�B"
+    }
+}
+
+test "notices: nested sources are sorted by path and exclude tests and other files" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("chord-notice-sources-")?
+        let root = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$root/core/nested")?
+        for file in ["z.blood", "nested/a_tests.blood", "nested/b.blood", "a.blood", "notes.blood.txt"] {
+            put("$root/core/$file", "// Copyright")?
+        }
+        assert sources(root, "core")? == ["core/a.blood", "core/nested/b.blood", "core/z.blood"]
+    }
+}

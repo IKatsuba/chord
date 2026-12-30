@@ -1,0 +1,220 @@
+/// The command line, as docs/design/CHD-861.md has it: its options are read and listed as chord's own are. To read it starts nothing and touches no file.
+namespace dev
+
+const ORDER: [Stage; 4] = [.Build, .Notices, .Pack, .Formula]
+/// In the order in which their stages are looked at.
+const NAMING: [str; 4] = ["skip", "only", "from", "to"]
+
+fn Stage.word(s: Stage) -> str {
+    match s {
+        .Build => "build",
+        .Notices => "notices",
+        .Pack => "pack",
+        .Formula => "formula",
+    }
+}
+
+/// What a command line asks for. `Refuse` shows a help and why; `Vague` is told in one line, and nothing is released.
+@derive(Eq, Show)
+enum Asked { Help { text: str }, Refuse { help: str, why: str }, Vague { line: str }, Release { stages: Vec<Stage>, has_npm: bool }, Run { chord: Chord } }
+
+/// A run of chord: on the scripted agent or not, in the folder of `--qa` if there is one, and with chord's own words.
+@derive(Eq, Show)
+struct Chord { is_fake: bool = false, place: Option<str> = .None, args: Vec<str> = [] }
+
+priv fn help_option() -> chord.cli.Opt { chord.cli.Opt { name: "help", abbr: "h", help: "Show this help." } }
+
+priv fn release_options() -> Vec<chord.cli.Opt> {
+    [
+        help_option(),
+        chord.cli.Opt { name: "skip", value: "stages", help: "Leave these stages out (comma-separated)." },
+        chord.cli.Opt { name: "only", value: "stages", help: "Run only these stages (comma-separated)." },
+        chord.cli.Opt { name: "from", value: "stage", help: "Start at this stage." },
+        chord.cli.Opt { name: "to", value: "stage", help: "Stop after this stage." },
+        chord.cli.Opt { name: "without-npm", help: "Leave the npm tarballs out of pack." },
+    ]
+}
+
+/// The options in columns, set in by two.
+priv fn listed(options: [chord.cli.Opt]) -> str { std.text.join(chord.cli.usage(options).split("\n").map({ line => "  $line" }), "\n") }
+
+fn top_help() -> str {
+    """
+Usage: blood run dev.main -- <command> [args...]
+
+The tools of chord's repository, run from its root.
+
+Commands:
+  release [package] [options]             Build and pack a release.
+  chord [--fake] [--qa [name]] [args...]  Run chord from source.
+
+Options:
+${listed([help_option()])}
+
+release --help has its stages and options. What follows chord's own first
+word or option goes to chord, so chord --help is chord's help.
+
+"""
+}
+
+fn release_help() -> str {
+    """
+Usage: blood run dev.main -- release [package] [options]
+
+Builds and packs chord in build/release/. With no options every stage runs,
+in order. Nothing is signed in to, tagged or uploaded.
+
+build, pack and formula need a Mac with Apple silicon. build also needs
+Homebrew's lld@21 and the Linux containers, made beforehand with
+  deno run --no-remote --no-lock -A tool/linux/box.ts up
+
+Stages:
+  build    the four binaries, each checked
+  notices  NOTICES, checked against tool/notices.json
+  pack     the archives, SHA256SUMS and the npm packages, from the binaries
+  formula  Homebrew's formula, from the archives
+
+Options:
+${listed(release_options())}
+
+Examples:
+  everything:
+    blood run dev.main -- release chord
+  the binaries alone:
+    blood run dev.main -- release chord --only build
+  again from the binaries that are there, without npm:
+    blood run dev.main -- release chord --from notices --without-npm
+
+"""
+}
+
+fn chord_help() -> str {
+    """
+Usage: blood run dev.main -- chord [--fake] [--qa [name]] [args...]
+
+Run chord from source; the rest of the arguments are chord's, an empty one
+only after --.
+
+  --fake       On the scripted agent of tool/live/agent.ts, which needs Deno,
+               instead of a real one. State and settings are kept in
+               /tmp/chord-fake.state and /tmp/chord-fake.config.
+  --qa [name]  In /tmp/chord-qa.<name>, made afresh, as its directory: a
+               capture's neutral place (letters, digits, . _ -); with no name,
+               /tmp/chord-qa. State and settings are beside it, made afresh
+               too. An empty name is dropped: chord then runs as with no --qa.
+               The agent is a real one unless --fake is given too.
+
+"""
+}
+
+/// Reads the words after `blood run dev.main --`.
+fn asked(words: Vec<str>) -> Asked {
+    if words.is_empty() { return .Help { text: top_help() } }
+    if words[0] == "release" { return asked_release(words.slice(1, words.len())) }
+    if words[0] == "chord" { return try { .Run { chord: chord_of(words.slice(1, words.len()))? } } catch { Refused { why } => .Refuse { help: chord_help(), why: why.clone() } } }
+    // The words after an unknown one are not read: their options would be told of in its place.
+    let read = chord.cli.read([help_option()], .None, [words[0].clone()]) catch { chord.cli.Wrong { message, .. } => return .Refuse { help: top_help(), why: message.clone() } }
+    if read.outer.has("help") || read.rest.is_empty() { return .Help { text: top_help() } }
+    .Refuse { help: top_help(), why: "Unknown command \"${read.rest[0]}\"." }
+}
+
+/// Our own options come first, in either order; all from the first other word on is chord's. The first `--` ends what is read, and what is behind it is
+/// left as it is; before it an empty word is dropped.
+priv fn chord_of(words: Vec<str>) -> Chord fails { Refused } {
+    let end = words.find_index({ word => word == "--" }) ?? words.len()
+    let out = Chord {}
+    let at: u64 = 0
+    while at < end {
+        let word = words[at].clone()
+        if word == "--fake" { out.is_fake = true } else if word == "--qa" {
+            let is_named = at + 1 < end && !words[at + 1].starts_with("-")
+            out.place = if is_named { place_of(words[at + 1])? } else { .Some(QA.clone()) }
+            if is_named { at += 1 }
+        } else if word.starts_with("--qa=") { out.place = place_of(word[5..])? } else { break }
+        at += 1
+    }
+    for i in at..end { if !words[i].is_empty() { out.args.push(words[i].clone()) } }
+    for i in end + 1..words.len() { out.args.push(words[i].clone()) }
+    out
+}
+
+/// A fixed folder, never the person's own for temporary files, whose path would name the machine in a capture; none for an empty name.
+priv fn place_of(name: str) -> Option<str> fails { Refused } {
+    if name.is_empty() { return .None }
+    let bytes = std.bytes.of_str(name)
+    let is_word = bytes.all({ c => c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-' })
+    if !is_word || bytes.all({ c => c == '.' }) { fail Refused { why: "--qa takes letters, digits, . _ and -, not ${chord.json.encoded(name)}" } }
+    .Some("$QA.$name")
+}
+
+/// The first option given a second time that can only be given once: `read` would keep the last alone, and run a stage that the person left out.
+priv fn repeated(words: [str]) -> Option<str> {
+    let seen: Vec<str> = []
+    let at: u64 = 0
+    while at < words.len() && words[at] != "--" {
+        for name in NAMING {
+            let is_bare = words[at] == "--$name"
+            if !is_bare && !words[at].starts_with("--$name=") { continue }
+            if seen.contains(name) { return .Some(name.clone()) }
+            seen.push(name.clone())
+            // Its value is no option, whatever it looks like.
+            if is_bare { at += 1 }
+            break
+        }
+        at += 1
+    }
+    .None
+}
+
+/// The stages that the option names, in the order they are named; the one that is none fails.
+priv fn stages_in(name: str, value: str) -> Vec<Stage> fails { Refused } {
+    let out: Vec<Stage> = []
+    let words: Vec<str> = if name == "skip" || name == "only" { value.split(",") } else { [value.clone()] }
+    for word in words {
+        let .Some(i) = ORDER.find_index({ stage => stage.word() == word }) else {
+            fail Refused { why: "Option \"--$name\" must be of type \"stage\", but got \"$word\". Expected values: ${std.text.join(["\"${stage.word()}\"" for stage in ORDER], ", ")}" }
+        }
+        out.push(ORDER[i])
+    }
+    out
+}
+
+priv fn asked_release(words: Vec<str>) -> Asked {
+    try { selected(words)? } catch {
+        chord.cli.Wrong { message, .. } => .Refuse { help: release_help(), why: message.clone() },
+        Refused { why } => .Refuse { help: release_help(), why: why.clone() },
+    }
+}
+
+priv fn selected(words: Vec<str>) -> Asked fails { chord.cli.Wrong, Refused } {
+    let read = chord.cli.read(release_options(), .None, words)?
+    if read.outer.has("help") { return .Help { text: release_help() } }
+    if repeated(words) is .Some(name) { fail Refused { why: "Option \"--$name\" can only occur once, but was found several times." } }
+    if read.outer.has("only") { for name in ["skip", "from", "to"] { if read.outer.has(name) { fail Refused { why: "Option \"--only\" conflicts with option \"--$name\"." } } } }
+    let is_left: Vec<bool> = [true, true, true, true]
+    for name in NAMING {
+        let .Some(value) = read.outer.value(name) else { continue }
+        let named = stages_in(name, value)?
+        for i in 0..4 {
+            let is_named = named.contains(ORDER[i])
+            // One stage alone is named by the last two.
+            let first = ORDER.find_index({ stage => stage == named[0] }) ?? 0
+            is_left[i] = is_left[i] && match name {
+                "skip" => !is_named,
+                "only" => is_named,
+                "from" => i >= first,
+                _ => i <= first,
+            }
+        }
+    }
+    let rest = read.rest.clone()
+    if rest.len() > 1 { fail Refused { why: "Too many arguments: ${std.text.join(rest.slice(1, rest.len()), " ")}" } }
+    if rest.is_empty() { return .Vague { line: "not clear which package to release: blood run dev.main -- release <package> (chord)" } }
+    if rest[0] != "chord" { fail Refused { why: "Argument \"package\" must be of type \"package\", but got \"${rest[0]}\". Expected values: \"chord\"" } }
+    let stages: Vec<Stage> = []
+    for i in 0..4 { if is_left[i] { stages.push(ORDER[i]) } }
+    if stages.is_empty() { fail Refused { why: "The options leave no stage to run." } }
+    let has_npm = !read.outer.has("without-npm")
+    if !has_npm && !stages.contains(Stage.Pack) { fail Refused { why: "--without-npm leaves npm out of pack, and these options leave out pack." } }
+    .Release { stages: move stages, has_npm }
+}

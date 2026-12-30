@@ -1,0 +1,11 @@
+/// The project's own tools, from the root: `blood run dev.main -- --help`. Nothing here goes into chord: its entries are `chord.main` and `release.main`.
+Package {
+    name: "dev"
+    version: "0.1.0"
+    entry: "dev.main"
+    deps: [
+        Dep { name: "chord_core", source: .Path { path: "../../core" } },
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

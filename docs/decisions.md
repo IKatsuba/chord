@@ -7618,3 +7618,40 @@ Set aside: `--no-config` and `DENO_NO_PACKAGE_JSON=1` work too, but have to
 stand in every command and every start; an empty `deno.json` changes nothing;
 one each in `tool/` and `site/tool/` is not found by commands that reach both.
 Neither Bun nor Blood needed anything: each reads only the members it names.
+
+## CHD-861: the project's tools in Blood
+
+The owner decided on 29 December 2026 that tools kept in this repository
+are written in Blood. Deno is for temporary scripts and those outside. The
+owner also chose the shape: one command line for the project, as
+`bun dev` was in TypeScript and `tool/dev.dart` in Dart. It is the package
+`dev`, run as `blood run dev.main -- <command>`. The release's builds,
+NOTICES, archives, npm packages and formula moved there first. What is
+still in Deno joins it with CHD-863.
+
+`dev` has its own folder, `tool/dev`. `tool/release` keeps only the entry
+of the shipped binary, because NOTICES covers every source under it. All
+programs of a release start through one service, which tests replace and
+which CHD-862 can use for a dry run.
+
+The notices stage runs on any system: the website's build takes its
+NOTICES from it, on Linux in CI. The other stages still ask for a Mac
+with Apple silicon.
+
+The control of npm's wall and launcher is `tool/walling`, a program and
+not a `blood test`, as it starts the one reviewed node.
+
+GitHub's Mac runs the tests without the tag `clock`. On main's run
+52530562842 it passed all 3039 others, but failed 4 of the 93 tagged ones
+even one at a time, because that machine stalls for tens of milliseconds by
+itself. Wider bounds would have hidden real delays. Both Linux jobs run the
+tagged tests, and on a Mac they are run by hand before a release. The four:
+
+- `cellkit`, loop: keys, a paste in pieces and an escape alone are heard,
+  and nothing after the key that quits.
+- `cellkit`, loop: without the terminal it goes on with messages and what
+  is due, until it is to take it again.
+- `cellkit`, loop: a batch that holds a frame up is given back behind it,
+  and those that take as long after it with their frames.
+- `chord.host.watching`: the first that has it end is told, a silent stop
+  is not, and what comes after is dropped.

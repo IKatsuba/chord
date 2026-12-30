@@ -1,0 +1,66 @@
+/// What the probe goes by, with nothing started: how it counts what reaches its sockets, and what it would start.
+namespace walling
+
+test "walling: what is dialled and sent is counted once, and nothing is waited for that did not come" {
+    provide { std.sys.Host } {
+        for at in [std.sys.SocketAddr.localhost(0), std.sys.SocketAddr.localhost_v6(0)] {
+            let server = std.sys.Net.listen(at, std.sys.ListenOptions {})?
+            defer std.sys.Net.close_quiet(move server)
+            std.sys.Net.set_nonblocking(server, true)?
+            assert dialled(server)? == 0
+            let port = std.sys.Net.local_port(server)?
+            for _ in 0..2 { std.sys.Net.close(std.sys.Net.connect(if at.is_v4() { std.sys.SocketAddr.localhost(port) } else { std.sys.SocketAddr.localhost_v6(port) }, .None)?)? }
+            assert dialled(server)? == 2 && dialled(server)? == 0
+        }
+        let mailbox = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+        defer std.sys.Net.close_quiet(move mailbox)
+        std.sys.Net.set_nonblocking(mailbox, true)?
+        assert received(mailbox, 1)? == 0
+        let sender = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+        defer std.sys.Net.close_quiet(move sender)
+        assert std.sys.Net.send_to(sender, std.sys.SocketAddr.localhost(std.sys.Net.local_port(mailbox)?), std.bytes.of_str("x"))? == 1
+        assert received(mailbox, 1)? == 1
+    }
+}
+
+service Calls { fn all() -> Vec<dev.Call> }
+
+/// Starts nothing: it notes each call, says "said" and leaves with 5, or with 0 where `is_fine`.
+layer Recorder(is_fine: bool): dev.Programs, Calls {
+    let calls: std.sync.Shared<std.sync.Mutex<Vec<dev.Call>>> = std.sync.Shared.new_mutex<Vec<dev.Call>>([])
+    fn run(call: dev.Call) -> dev.Ended fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(calls) { mut all => all.push(call.clone()) }
+        dev.Ended { exit: .Code { code: if is_fine { 0 } else { 5 } }, out: "said" }
+    }
+    fn all() -> Vec<dev.Call> { std.sync.Shared.with_mutex(calls) { mut all => all.clone() } }
+}
+
+test "walling: the shim and the probe are started by the runner alone, each with its time, its signal and its own environment" {
+    provide { std.sys.Host, std.os.Libc } { provide { std.sys.Stdio.Capture } {
+        let made = std.r#test.TempDir.with_prefix("chord-walling-")?
+        let path = made.path().clone()
+        defer std.r#test.TempDir.close(move made)?
+        let root = std.sys.Fs.resolve(path)?
+        let (box, person) = ("$root/box", "$root/person")
+        for dir in ["$box/home", person.clone()] { std.sys.Fs.make_dir_all(dir)? }
+        let node = "$box/app/node/bin/node"
+        provide { Recorder(false) } {
+            assert shim_in(box, Shimmed { binary: .Some("x"), args: ["a b", ""], env: ["B=c"], signal: 15 })? == "5\nsaid\n"
+            assert Calls.all() == [dev.Call { program: node.clone(), args: ["$box/app/place/node_modules/@chorded/chord/bin/chord.js", "a b", ""], cwd: "$box/home", env: .Some(["HOME=$box/home", "PATH=/usr/bin:/bin", "B=c"]), seconds: 10, signal: 15 }]
+        }
+        provide { Recorder(true) } {
+            let bad: u8 = 0
+            wall_in(mut bad, box, person)?
+            let behind = dev.Call { seconds: 20, ..dev.npm_call(box, person, "chord", ["pack"]) }
+            let all = Calls.all()
+            // Nobody has dialled, sent or written, and that is told.
+            assert bad == 1 && all.len() == 2 && all[1] == behind
+            assert all[0] == dev.Call { program: node.clone(), args: behind.args.slice(9, behind.args.len()), ..behind.clone() } && all[0].args[0] == "$box/app/npm/bin/npm-cli.js"
+        }
+        // As a whole it asks where node is, and goes no further with one that was not reviewed.
+        provide { Recorder(true) } {
+            assert all_probed() == 1
+            assert Calls.all().len() == 11 && Calls.all().all({ call => call == dev.Call { program: "/usr/bin/which", args: ["node"] } })
+        }
+    } }
+}

@@ -1,0 +1,42 @@
+/// What a program's end is told as. The one that is started is `/bin/sh`.
+namespace dev
+
+priv fn sh(script: str, way: Way = .Heard) -> Call { Call { program: "/bin/sh", args: ["-c", script.clone()], cwd: "/", env: .Some(["A=a b"]), way } }
+
+test "programs: one gets its words, folder and variables, no input, and both its streams are heard" {
+    provide { std.sys.Host, std.sys.ProcSys, Programs.Live } {
+        let got = ran(sh("printf \"$$A|$$PWD|\"; cat; echo late >&2"))?
+        assert got == Ended { out: "a b|/|", err: "late\n" }
+        assert ran(sh("test \"$$A\" = \"a b\" && test \"$$PWD\" = / && ! read x", .Shown))? == Ended {}
+    }
+}
+
+test "programs: any other end is refused, by what it said unless that is a secret or was shown" {
+    provide { std.sys.Host, std.sys.ProcSys, Programs.Live } {
+        let cases = [
+            (sh("echo out; echo err >&2; exit 3"), false, "/bin/sh -c echo out; echo err >&2; exit 3 ended with 3: err"),
+            (sh("echo out; exit 3"), false, "/bin/sh -c echo out; exit 3 ended with 3: out"),
+            (sh("echo TOKEN; exit 3"), true, "/bin/sh -c echo TOKEN; exit 3 ended with 3"),
+            (sh("exit 4", .Shown), false, "/bin/sh -c exit 4 ended with 4"),
+            (sh("kill -TERM $$$$"), true, "/bin/sh -c kill -TERM $$$$ ended with SIGTERM"),
+            (Call { program: "/nowhere/x" }, false, "/nowhere/x cannot be started: "),
+        ]
+        for (call, is_secret, want) in cases {
+            let said = try { "${ran(call, is_secret)?}" } catch { Refused { why } => why.clone() }
+            assert if want.ends_with(": ") { said.starts_with(want) } else { said == want }
+        }
+    }
+}
+
+test "programs: one with a time gets its signal once it is ready, and is killed with what it started when it is late" {
+    provide { std.sys.Host, std.sys.ProcSys, Programs.Live } {
+        let ends = "trap 'echo got; exit 7' TERM; echo ready; while :; do sleep 0.05; done"
+        let stays = "trap '' TERM; echo ready; while :; do sleep 0.05; done"
+        assert Programs.run(Call { seconds: 10, signal: 15, ..sh(ends) })? == Ended { exit: .Code { code: 7 }, out: "ready\ngot\n" }
+        // It ended before it was ready: there is nobody to signal.
+        assert Programs.run(Call { seconds: 10, signal: 15, ..sh("echo a; exit 4") })? == Ended { exit: .Code { code: 4 }, out: "a\n" }
+        for signal in [0i32, 15] { assert (try Programs.run(Call { seconds: 1, signal, ..sh(stays) })) is .Err(why) && why.kind is .TimedOut }
+        // What it started has its stdout still, and would keep it for as long as it lives.
+        assert (try Programs.run(Call { seconds: 1, ..sh("sleep 30 & echo ready; wait") })) is .Err(why) && why.kind is .TimedOut
+    }
+}

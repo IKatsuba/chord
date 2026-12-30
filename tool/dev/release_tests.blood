@@ -1,0 +1,206 @@
+/// The stages of a release over a copy of the tree, with a stand-in for every program: what is started and in which order, what is left, and what ends it.
+namespace dev
+
+/// The tree of a test: a path that is not whole is one in `root`.
+layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
+    fn resolve(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.resolve(whole(root, path))? }
+    fn exists(path: str) -> bool fails { std.sys.IoError } { std.sys.Fs.exists(whole(root, path))? }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(whole(root, path))? }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { std.sys.Fs.list(whole(root, dir))? }
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { std.sys.Fs.read(whole(root, path))? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { std.sys.Fs.read_into(whole(root, path), mut into)? }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open(whole(root, path), how)? }
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(whole(root, path), bytes)? }
+    fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(whole(root, path))? }
+    /// While there is a file `stuck` no temporary folder of a build goes away.
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        if path.contains("chord-store-") && std.sys.Fs.exists("$root/stuck")? { fail std.sys.io(.Denied, path) }
+        std.sys.Fs.remove_tree(whole(root, path))?
+    }
+    ..
+}
+
+priv fn whole(root: str, path: str) -> str { if path.starts_with("/") { path.clone() } else if path == "." { root.clone() } else { "$root/$path" } }
+
+/// A Mac where each program does what it should, but that `broken`, by the first words of its call, ends with 1. `opt` is where lld and npm are.
+layer Mac(opt: str, broken: str): Answers {
+    fn to(call: Call) -> Answer {
+        if !broken.is_empty() && line_of(call).starts_with(broken) { return Answer { ended: Ended { exit: .Code { code: 1 }, err: "broken\n" } } }
+        let last = call.args[call.args.len() - 1].clone()
+        match call.program {
+            "blood" => if last == "--version" { says("blood 0.0.25\n") } else { Answer { makes: [(last.clone(), "binary of ${call.args[5]}")] } },
+            "deno" => Answer { makes: [("build/linux-${if call.args[5] == "cross" { "x64" } else { "arm64" }}/release", "binary of ${call.args[5]}")] },
+            "brew" => says("$opt\n"),
+            "/usr/bin/which" => says("$opt/npm/bin/$last\n"),
+            "codesign" => Answer { ended: Ended { err: "Executable=$last\nIdentifier=dev.katsuba.chord\n" } },
+            "otool" => says("$last:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n"),
+            "vtool" => says("$last:\n      cmd LC_BUILD_VERSION\n    minos 15.0\n      sdk 26.0\n"),
+            "tar" => if last == "--version" { says("bsdtar 3.5.3\n") } else { Answer { makes: [(call.args[11].clone(), "archive of ${call.args[13]}")] } },
+            _ => {
+                for t in targets() { if last == t.binary() { return if call.program == "file" { says("$last: ${t.kind}, interpreter ${t.loader}, stripped\n") } else { says("${std.text.join(t.libraries.map({ each => "  NEEDED  $each\n" }), "")}    0x069691b4 0x00 02 GLIBC_2.17\n") } } }
+                says("")
+            },
+        }
+    }
+}
+
+priv fn line_of(call: Call) -> str {
+    let store = ""
+    let words: Vec<str> = [call.program.clone()]
+    for arg in call.args {
+        words.push(if store == "--db" { "STORE" } else { arg.clone() })
+        store = arg.clone()
+    }
+    std.text.join(words, " ")
+}
+
+priv fn checks_of(name: str) -> Vec<str> {
+    let file = "build/release/$name/chord"
+    if name.starts_with("linux") { ["file $file", "objdump -p $file"] } else { ["file $file", "codesign --verify --strict $file", "codesign -dv $file", "otool -L $file", "vtool -show-build $file"] }
+}
+
+/// What came of a run: all that was started, a line each, what was said on stdout, and why it ended.
+struct Run { calls: Vec<Call>, out: str, why: str }
+
+fn Run.lines(r: Run) -> Vec<str> { r.calls.map({ call => line_of(call) }) }
+
+/// Runs these stages in the tree at `box`/chord, where BLOOD_CPU is set.
+priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
+    let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?.set("DENO_NO_UPDATE_CHECK", "0")?.set("TMPDIR", "$box/tmp")?
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder } {
+        let why = try {
+            release(stages, has_npm)?
+            ""
+        } catch {
+            Refused { why } => why.clone(),
+            std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+        }
+        Run { calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()?, why }
+    }
+}
+
+/// A copy of the tree with what the stages read, and lld and npm beside it.
+priv fn made_in(box: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, Refused } {
+    let at = Places { root: ".", version: "0.0.25", toolchain: "${std.sys.Env.var("HOME") ?? ""}/.blood/toolchains/v0.0.25", packages: packages_in()? }
+    let _ = laid_out(at, box)?
+    std.sys.Fs.make_dir_all("$box/tmp")?
+    for file in ["LICENSE", "README.md", "tool/notices.json"] { copied(file, "$box/chord/$file")? }
+    for file in ["bin/ld64.lld", "npm/bin/node", "npm/bin/npm", "npm/bin/npm-cli.js"] {
+        std.sys.Fs.make_dir_all(above("$box/opt/$file"))?
+        std.sys.write_text("$box/opt/$file", file)?
+    }
+}
+
+const ALL: [Stage; 4] = [.Build, .Notices, .Pack, .Formula]
+const NAMES: [str; 4] = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"]
+
+test "release: every stage starts its programs in order, and leaves the archives, the packages and the formula" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-release-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let box = std.sys.Fs.resolve(given)?
+        made_in(box)?
+        let got = run_in(box, ALL, false, "")?
+        assert got.why == ""
+        let want: Vec<str> = []
+        for (name, triple) in [("darwin-arm64", "aarch64-apple-darwin"), ("darwin-x64", "x86_64-apple-darwin")] {
+            if name == "darwin-x64" { want.push("brew --prefix lld@21") }
+            want.push("blood build release.main --db STORE --target $triple -o build/release/$name/chord")
+            want.push("codesign --force --sign - --identifier dev.katsuba.chord build/release/$name/chord")
+            want.append_move(checks_of(name))
+        }
+        for (name, verb) in [("linux-x64", "cross"), ("linux-arm64", "build")] {
+            want.push("deno run --no-remote --no-lock -A tool/linux/box.ts $verb release.main")
+            want.append_move(checks_of(name))
+        }
+        want.push("blood --version")
+        for name in NAMES { want.append_move(checks_of(name)) }
+        want.append_move(["blood --version", "tar --version"])
+        for name in NAMES { want.push("tar --uid 0 --gid 0 --uname root --gname root --no-mac-metadata --no-xattrs -czf build/release/archives/chord-$name.tar.gz -C build/release/staging/$name chord LICENSE NOTICES") }
+        assert got.lines() == want
+        let version = version_of(text_of("core/version.blood")?)?
+        assert got.out == "build/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes\nbuild/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes\nbuild/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/NOTICES\npacked build/release/archives and build/release/npm\nbuild/release/chord.rb\n"
+
+        // Blood's defaults, with the linker in reach for an Intel Mac alone; each build has a store of its own, gone by now.
+        let builds = got.calls.filter({ call => call.program == "blood" && call.args[0] == "build" })
+        for i in 0..2 {
+            assert builds[i].way == Way.Shown
+            let env = builds[i].env ?? []
+            assert !env.any({ each => each.starts_with("BLOOD_CPU=") }) && env.any({ each => each.starts_with("HOME=") })
+            assert env.count({ each => each.starts_with("PATH=") }) == 1 && env.any({ each => each.starts_with("PATH=$box/opt/bin:") }) == (i == 1)
+            assert !std.sys.Fs.exists(builds[i].args[3])?
+        }
+        assert builds[0].args[3] != builds[1].args[3]
+        // Deno looks for no newer one of itself, and has all else of ours.
+        for call in got.calls { if call.program == "deno" {
+            let env = call.env ?? []
+            assert call.way == Way.Shown && env.filter({ each => each.starts_with("DENO_NO_UPDATE_CHECK=") }) == ["DENO_NO_UPDATE_CHECK=1"] && env.contains("BLOOD_CPU=native") && env.any({ each => each.starts_with("HOME=") })
+        } }
+
+        let out = "$box/chord/build/release"
+        let notices_text = std.sys.Fs.read_text("$out/NOTICES")?
+        assert notices_text.contains("Copyright 2013, the Dart project authors.")
+        for name in NAMES {
+            let kept = [("staging/$name/chord", 0o755u64), ("staging/$name/LICENSE", 0o644), ("staging/$name/NOTICES", 0o644), ("npm/chord-$name/bin/chord", 0o755), ("npm/chord-$name/LICENSE", 0o644), ("npm/chord-$name/NOTICES", 0o644), ("npm/chord-$name/package.json", 0o644), ("npm/chord/bin/chord.js", 0o755), ("npm/chord/package.json", 0o644), ("npm/chord/README.md", 0o644), ("npm/chord/LICENSE", 0o644)]
+            for (file, rights) in kept { assert std.sys.Fs.lstat("$out/$file")?.mode.to_u64() % 0o1000 == rights }
+            assert std.sys.Fs.read_text("$out/npm/chord-$name/NOTICES")? == notices_text
+            assert std.sys.Fs.read_text("$out/npm/chord-$name/package.json")?.contains("\"version\": \"$version\"")
+        }
+        assert std.sys.Fs.read_text("$out/npm/chord/bin/chord.js")? == shim()
+        let sums = std.sys.Fs.read_text("$out/archives/SHA256SUMS")?
+        assert sums == std.text.join(["${sha256(std.bytes.of_str("archive of build/release/staging/$name"))}  chord-$name.tar.gz\n" for name in NAMES], "")
+        assert std.sys.Fs.read_text("$out/chord.rb")? == formula_of(version, sums_in(sums)?)?
+
+        // An archive that is another by now, and none.
+        std.sys.write_text("$out/archives/chord-linux-x64.tar.gz", "other")?
+        assert run_in(box, [.Formula], false, "")?.why == "build/release/archives/chord-linux-x64.tar.gz is not what SHA256SUMS records"
+        std.sys.Fs.remove_tree("$out/archives")?
+        assert run_in(box, [.Formula], false, "")?.why == "build/release/archives/SHA256SUMS is missing; run pack first"
+
+        // To pack alone says what comes next, and drops what is of other archives.
+        std.sys.Fs.make_dir_all("$out/tgz")?
+        assert run_in(box, [.Pack], false, "")?.out == "packed build/release/archives and build/release/npm\nrun formula next: an earlier one is of other archives and is gone\n"
+        assert !std.sys.Fs.exists("$out/tgz")? && !std.sys.Fs.exists("$out/chord.rb")?
+
+        // No node is started but the reviewed one.
+        let npm = run_in(box, [.Pack], true, "")?
+        assert npm.why == "$box/opt/npm/bin/node is not the node that was reviewed: ${sha256(std.bytes.of_str("npm/bin/node"))}"
+        let lines = npm.lines()
+        assert lines.slice(lines.len() - 2, lines.len()) == ["/usr/bin/which npm", "/usr/bin/which node"] && !std.sys.Fs.exists("$out/tgz")?
+    }
+}
+
+test "release: what fails ends it, and nothing is started or packed behind it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-release-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let box = std.sys.Fs.resolve(given)?
+        made_in(box)?
+        assert run_in(box, [.Pack], false, "")?.why == "build/release/darwin-arm64/chord is missing; run build first"
+        let first = "blood build release.main --db"
+        let got = run_in(box, ALL, false, first)?
+        assert got.why.starts_with(first) && got.why.ends_with("--target aarch64-apple-darwin -o build/release/darwin-arm64/chord ended with 1") && got.calls.len() == 1
+        assert !std.sys.Fs.exists(got.calls[0].args[3])?
+        for (broken, count) in [("codesign --force", 2u64), ("codesign --verify", 4), ("brew", 8), ("deno", 16)] {
+            let its = run_in(box, ALL, false, broken)?
+            assert its.why.starts_with(broken) && its.why.contains(" ended with 1") && its.calls.len() == count && line_of(its.calls[count - 1]).starts_with(broken)
+        }
+        std.sys.write_text("$box/chord/stuck", "")?
+        let left = run_in(box, ALL, false, "")?
+        assert left.calls.len() == 1 && left.why.contains("chord-store-") && left.why.ends_with(": Permission denied")
+        std.sys.Fs.remove_tree("$box/chord/stuck")?
+        assert run_in(box, [.Build], false, "")?.why == ""
+        std.sys.write_text("$box/chord/LICENSE", " \n")?
+        let empty = run_in(box, [.Pack], false, "")?
+        assert empty.why == "LICENSE is empty: every package and archive carries it" && empty.calls.is_empty()
+        std.sys.Fs.remove_tree("$box/chord/LICENSE")?
+        assert run_in(box, [.Pack], false, "")?.why == "LICENSE is missing: every package and archive carries it"
+        copied("LICENSE", "$box/chord/LICENSE")?
+        std.sys.Fs.remove_tree("$box/opt/bin/ld64.lld")?
+        assert run_in(box, [.Build], false, "")?.why == "$box/opt/bin/ld64.lld is missing: brew install lld@21"
+        std.sys.write_text("$box/chord/tool/licences/new.txt", "Mine\n")?
+        assert run_in(box, [.Notices, .Formula], false, "")?.why == "the licence new.txt is not in the list"
+    }
+}

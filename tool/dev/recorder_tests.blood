@@ -1,0 +1,43 @@
+/// What the tests have in place of real programs and of the tree.
+namespace dev
+
+/// What a stand-in answers with, and the files that it leaves, each with its text.
+struct Answer { ended: Ended = Ended {}, makes: Vec<(str, str)> = [] }
+
+fn says(out: str) -> Answer { Answer { ended: Ended { out: out.clone() } } }
+
+/// What each program would have done.
+service Answers { fn to(call: Call) -> Answer }
+
+/// All that was to be started, in order.
+service Calls { fn all() -> Vec<Call> }
+
+/// Starts nothing: it notes each call, and `Answers` says what came of it.
+layer Recorder: Programs, Calls needs { Answers, std.sys.Fs } {
+    let calls: std.sync.Shared<std.sync.Mutex<Vec<Call>>> = std.sync.Shared.new_mutex<Vec<Call>>([])
+    fn run(call: Call) -> Ended fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(calls) { mut all => all.push(call.clone()) }
+        let answer = Answers.to(call)
+        for (path, text) in answer.makes {
+            std.sys.Fs.make_dir_all(above(path))?
+            std.sys.write_text(path, text)?
+        }
+        answer.ended.clone()
+    }
+    fn all() -> Vec<Call> { std.sync.Shared.with_mutex(calls) { mut all => all.clone() } }
+}
+
+/// A blood that says this to `--version`.
+layer Saying(text: str): Answers { fn to(_call: Call) -> Answer { says(text) } }
+
+test "places: only the very words of blood tell its version" {
+    for (word, is_one) in [("blood 0.0.25\n", true), ("blood\n0.0.25", false), (" blood 0.0.25", false), ("blood  0.0.25", false), ("blood ", false), ("bloods 1", false), ("", false)] {
+        let version = try { version_in(word)? } catch { Refused { why } => why.clone() }
+        assert version == if is_one { "0.0.25" } else { "blood does not say its version" }
+    }
+    provide { std.sys.Host, Saying("blood 1.2.3 (of it)\n"), Recorder } {
+        let at = Places.here()?
+        assert at.version == "1.2.3" && at.toolchain.ends_with("/.blood/toolchains/v1.2.3")
+        assert Calls.all() == [Call { program: "blood", args: ["--version"] }]
+    }
+}

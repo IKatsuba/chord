@@ -1,0 +1,82 @@
+/// What a binary is refused for.
+namespace dev
+
+test "checks: the version is core's, and what a binary needs is read whole" {
+    provide { std.sys.Host } { assert version_of(text_of("core/version.blood")?)?.split(".").len() == 3 }
+    for bad in ["// pub const VERSION: str = \"1.2.3\"", "pub const VERSION: str = \"\"", "pub const VERSION: str = \"1\" // \""] { assert why(try version_of(bad)) == "core/version.blood has no VERSION" }
+    assert libraries_of("chord:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n\t/opt/x.dylib (compatibility version 1.0.0)\n") == ["/usr/lib/libSystem.B.dylib", "/opt/x.dylib"]
+    for (said, want) in [
+        ("chord:\n    minos 15.0\n      sdk 26.0\n", "15.0"),
+        ("minos 15.0", "15.0"),
+        ("    minos  15.0\n", "none"),
+        ("    minos\t15.0\n", "none"),
+        ("    minos 15.0 \n", "none"),
+        ("    minos 15.0 x\n    aminos 15.0\n", "none"),
+        ("    minos 15.0 \n    minos 16.0\n    minos 14.0\n", "16.0"),
+    ] { assert (least_of(said) ?? "none") == want }
+    let bytes = std.bytes.of_str("a/Users//Users/me/x")
+    assert holds(bytes, "/Users/me/") && !holds(bytes, "/Users/me/xy") && holds(bytes, "a") && !holds([], "a")
+}
+
+priv fn elf(name: str, loader: str, libraries: [str], versions: [str]) -> str {
+    let kind = "chord: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter $loader, for GNU/Linux 3.2.0, stripped"
+    let said = "Dynamic Section:\n"
+    for each in libraries { said.push("  NEEDED       $each\n") }
+    said.push("  FLAGS        0x0000000000000008\n\nVersion References:\n  required from libc.so.6:\n")
+    for each in versions { said.push("    0x069691b4 0x00 02 $each\n") }
+    for target in targets() { if target.name() == name { return try { elf_needs(target, kind, said)? } catch { Refused { why } => why.clone() } } }
+    "no $name"
+}
+
+test "checks: a Linux binary is refused for another library, loader or relocation, and for a glibc above the one written down" {
+    let (loader, arm, both) = ("/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1", ["libm.so.6", "libc.so.6"])
+    assert elf("linux-x64", loader, both, ["GLIBC_2.2.5", "GLIBC_2.34", "GLIBC_2.4"]) == "2.34"
+    assert elf("linux-arm64", arm, ["libc.so.6"], ["GLIBC_2.17"]) == "2.17"
+    assert elf("linux-arm64", arm, both, ["GLIBC_2.17"]) == "linux-arm64 needs libc.so.6, libm.so.6, not libc.so.6"
+    assert elf("linux-x64", loader, ["libm.so.6", "libc.so.6", "libgcc_s.so.1"], ["GLIBC_2.34"]) == "linux-x64 needs libc.so.6, libgcc_s.so.1, libm.so.6, not libc.so.6, libm.so.6"
+    assert elf("linux-x64", loader, [], ["GLIBC_2.34"]) == "linux-x64 needs no library, not libc.so.6, libm.so.6"
+    assert elf("linux-x64", "/lib/ld-musl-x86_64.so.1", both, ["GLIBC_2.34"]) == "linux-x64 is started by /lib/ld-musl-x86_64.so.1, not $loader"
+    assert elf("linux-x64", loader, both, ["GLIBC_2.34", "GLIBC_ABI_DT_RELR"]) == "linux-x64 asks for GLIBC_ABI_DT_RELR"
+    assert elf("linux-x64", loader, both, ["GLIBC_2.4", "GLIBC_2.35"]) == "linux-x64 asks for glibc 2.35, above 2.34"
+    assert elf("linux-x64", loader, both, []) == "linux-x64 does not say which glibc it asks for"
+    for odd in ["GLIBC_GLIBC_2.17", "GLIBC_2", "GLIBC_2.", "GLIBC_2.x", "GLIBC_", "glibc_2.17", "2.17"] { assert elf("linux-x64", loader, both, [odd.clone()]) == "linux-x64 asks for $odd" }
+    assert elf("linux-x64", loader, both, ["GLIBC_2.17", "GLIBC_2.18446744073709551616"]) == "linux-x64 asks for glibc 2.18446744073709551616, above 2.34"
+    assert elf("linux-x64", loader, both, ["GLIBC_0.0"]) == "0.0" && elf("linux-x64", loader, both, ["GLIBC_2.034", "GLIBC_2.4"]) == "2.034"
+    // Only what stands in the columns of the table is a version.
+    for row in ["0xZZ 0x00 02 GLIBC_2.17", "0x 0x00 02 GLIBC_2.17", "0x06 00 02 GLIBC_2.17", "0x06 0x00 0x2 GLIBC_2.17", "0x06  0x00 02 GLIBC_2.17", "0x06 0x00 02 GLIBC_2.17 "] {
+        let target = targets()[2]
+        let said = try { elf_needs(target, "ELF, interpreter $loader, x", "  NEEDED  libc.so.6\n  NEEDED  libm.so.6\n    $row\n")? } catch { Refused { why } => why.clone() }
+        assert said == "linux-x64 does not say which glibc it asks for"
+    }
+    assert !is_above("15.0", "15") && is_above("15.1", "15.0") && !is_above("14.4", "15.0") && !is_above("2.4", "2.34") && is_above("100.0", "99.9") && is_above("2.18446744073709551616", "2.34")
+}
+
+test "checks: a Mac's binary is built with Blood's defaults, whatever is set" {
+    for name in ["HOME", "PATH", "BLOOD_PKG_CACHE", "BLOOD_CACHE_DIR"] { assert is_kept(name) }
+    for name in ["BLOOD_CPU", "BLOOD_CC", "BLOOD_STD_STORE", "BLOOD_NO_RELR", "MACOSX_DEPLOYMENT_TARGET"] { assert !is_kept(name) }
+}
+
+test "checks: a binary that holds the path of a home is refused wherever it is checked, so packing refuses it too" {
+    provide { std.sys.Host, Saying("text"), Recorder } {
+        let dir = std.r#test.TempDir.with_prefix("chord-checks-")?
+        let file = "${dir.path()}/chord"
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for target in targets() {
+            for home in [std.sys.Env.var("HOME") ?? "", "/home/dev"] {
+                std.sys.write_text(file, "\0$home/src\0")?
+                assert refusal(target, file)? == "$file holds the path of a home"
+            }
+            assert Calls.all().is_empty()
+        }
+        std.sys.write_text(file, "nothing")?
+        for target in targets() { assert refusal(target, file)? == "$file is no ${target.kind}: text" }
+        assert refusal(targets()[0], "$file.not")? == "$file.not is missing; run build first"
+    }
+}
+
+priv fn refusal(target: Target, file: str) -> str needs { Programs, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    try { checked(target, file)? } catch {
+        Refused { why } => why.clone(),
+        _ => ?,
+    }
+}

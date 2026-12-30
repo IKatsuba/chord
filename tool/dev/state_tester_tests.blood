@@ -1,0 +1,54 @@
+/// Reopen after every recorded publishing step, including the gap before npm answers.
+namespace dev
+
+priv fn reopened_after(state: State) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    write_state(state)?
+    let saved = read_state()?
+    assert saved == .Some(state.clone())
+    let .Some(back) = saved else { fail Refused { why: "lost release" } }
+    assert left_of(back, Selection { stages: [.Publish], is_named: true })?.stages == [Stage.Publish]
+    assert (try left_of(back, Selection { stages: [.Pack, .Publish], is_named: true })) is .Err(_)
+    assert (try left_of(back, Selection { stages: [.Publish], is_dry: true })) is .Err(_)
+    assert read_state()? == .Some(state.clone())
+}
+
+test "publish checkpoints survive reopening and freeze the packed bytes" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-checkpoints-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root) } {
+            let state = State { version: "2.0.0-beta.3", branch: "beta", channel: .Some("beta"), base: "a".repeat(40), built: "b".repeat(40) }
+            state.stages.insert("pack", Map.new())
+            for name in npm_names() {
+                for step in [Npm.Pending, .Sent, .Answered] {
+                    state.npm.insert(name.clone(), step)
+                    reopened_after(state)?
+                    assert !state.is_finished()
+                }
+            }
+            for step in [Step.Pending, .Made, .Pushed] {
+                state.tag = .Some(step)
+                reopened_after(state)?
+                assert !state.is_finished()
+            }
+            state.draft = .Some(Draft { is_made: false })
+            reopened_after(state)?
+            assert !state.is_finished()
+            state.draft = .Some(Draft { is_made: true, url: "https://example.invalid/draft" })
+            write_state(state)?
+            assert read_state()? == .Some(state.clone()) && state.is_finished()
+        }
+    }
+}
+
+test "a warning or a clipped npm code cannot establish that a version is free" {
+    provide { std.sys.Host } {
+        for line in ["npm warn code E404", "npm error code E40", "npm error code E404 more", "npm error E404", "npm ERR! code"] {
+            provide { Answering(1, "1.2.3", line), Recorder } {
+                assert (try viewed("example@1.2.3", "version")) is .Err(_)
+                assert Calls.all().len() == 1
+            }
+        }
+    }
+}

@@ -1,0 +1,36 @@
+/// A clone may have a separate git directory whose name ends in a space.
+namespace dev
+
+test "lock uses the exact common directory from git even beside a shorter name" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-common-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let root = std.sys.Fs.resolve(given)?
+        let short = "$root/common"
+        let exact = "$short "
+        std.sys.Fs.make_dir_all(short)?
+        std.sys.Fs.make_dir_all(exact)?
+        provide { Saying("$exact\n"), Recorder } {
+            let file = take_lock()?
+            assert file == "$exact/$LOCK"
+            assert !std.sys.Fs.exists("$short/$LOCK")?
+            assert std.sys.Fs.exists(file)?
+        }
+    }
+}
+
+test "missing git output cannot put the release lock in the working directory" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-empty-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        for reply in ["", "\n"] {
+            provide { std.sys.Fs = Within(root), Saying(reply), Recorder } {
+                let held: Option<str> = try take_lock()
+                assert held.is_none()
+                assert !std.sys.Fs.exists(LOCK)?
+            }
+        }
+    }
+}

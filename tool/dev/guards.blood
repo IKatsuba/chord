@@ -134,8 +134,7 @@ fn branch_now() -> Option<str> needs { Programs } fails { Refused } {
     if ended.is_ok() { .Some(ended.out.trim()) } else { .None }
 }
 
-/// What origin has at this reference now, by a question that writes nothing to the clone.
-/// What origin has under this name. Only an answer of nothing, or of other names that end in this one, says that it has none: one that was cut off says nothing.
+/// What origin has at this reference now, by a question that writes nothing to the clone. Only an answer of nothing, or of other names that end in this one, says that it has none: one that was cut off says nothing.
 fn on_origin(reference: str) -> Option<str> needs { Programs } fails { Refused } {
     let found: Option<str> = .None
     for line in git_said(["ls-remote", "origin", reference.clone()])?.lines() {

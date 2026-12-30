@@ -57,8 +57,13 @@ priv fn push_version(mut state: State) needs { Programs, std.sys.Fs, std.sys.Std
     let .Some(commit) = state.commit.clone() else { return }
     if commit.step != Step.Made { return }
     let (branch, words) = (state.branch.clone(), version_words(state.version))
-    if !origin_has(branch, commit.sha)? {
-        if !is_signed(commit.sha)? { undo_version(mut state, "git has not signed $words")? }
+    let is_there = origin_has(branch, commit.sha)?
+    if !is_signed(commit.sha)? {
+        // One that origin has is not taken back.
+        if is_there { fail Refused { why: "git has not signed $words, and origin's $branch has it already; $ABANDON" } }
+        undo_version(mut state, "git has not signed $words")?
+    }
+    if !is_there {
         let pushed = tried(Call { program: "git", args: ["push", "--quiet", "--no-follow-tags", "origin", "${commit.sha}:refs/heads/$branch"], way: .Handed })?
         if !pushed.is_ok() {
             let has = try { origin_has(branch, commit.sha)? } catch { Refused { why } => fail Refused { why: "git push origin $branch failed, and whether origin has $words is not known: $why; the commit stays, and $GO_ON settles it" } }

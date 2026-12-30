@@ -28,12 +28,14 @@ fn draft_args(version: str) -> Vec<str> fails { Refused } {
     args
 }
 
-/// The file is there, and just as pack left it.
-priv fn as_packed(state: State, file: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+/// The file is there, and just as pack left it. Gives the bytes that were looked at.
+priv fn as_packed(state: State, file: str) -> Vec<u8> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let recorded = if state.stages.get_view("pack") is .Some(files) { files.get_cloned(file) ?? "" } else { "" }
     if !std.sys.Fs.exists(file)? { fail Refused { why: "$file is gone; run pack again with --from pack" } }
-    let now = sum_of(file)?
+    let bytes = std.sys.Fs.read(file)?
+    let now = sha256(bytes)
     if now != recorded { fail Refused { why: "$file is not what pack left: its sha256 is $now, the state recorded ${if recorded.is_empty() { "none" } else { recorded }}" } }
+    bytes
 }
 
 priv fn npm_record(mut state: State, package: str, how: Npm) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -42,9 +44,10 @@ priv fn npm_record(mut state: State, package: str, how: Npm) needs { std.sys.Fs 
 }
 
 /// npm says what it has of a version by the sha512 of the tarball. Asked for where a run did not see its own publish to the end.
-priv fn holds_ours(package: str, version: str) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+priv fn holds_ours(state: State, package: str) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let version = state.version
     let file = tarball_at(package, version)
-    let ours = "sha512-${std.enc.base64_str(std.crypto.sha512(std.sys.Fs.read(file)?), .Standard)}"
+    let ours = "sha512-${std.enc.base64_str(std.crypto.sha512(as_packed(state, file)?), .Standard)}"
     if (viewed("$package@$version", "dist.integrity")? ?? "") != ours { fail Refused { why: "what npm has as $package@$version is not $file; $ABANDON" } }
 }
 
@@ -54,25 +57,26 @@ priv fn publish_one(mut state: State, package: str, at: u64) needs { Programs, s
     let (name, file) = ("$package@$version", tarball_at(package, version))
     let was = state.npm.get_cloned(package)
     if was is .Some(.Sent) | .Some(.Answered) { return }
-    as_packed(state, file)?
     if was.is_none() {
         if is_published(package, version)? { fail Refused { why: "npm has $name, which this release did not publish; $ABANDON" } }
     } else {
         // A run was stopped while npm had it, or before: most often at the approval in the browser.
         if comes(package, version, ASKS_AGAIN, "an earlier run was stopped while it published $name; asking npm for 2 minutes whether it has it")? {
-            holds_ours(package, version)?
+            holds_ours(state, package)?
             return npm_record(mut state, package, .Answered)?
         }
         say("npm does not have $name: it is published again")?
     }
     terminal_there()?
+    // Last of all, as npm may have been waited for.
+    let _ = as_packed(state, file)?
     npm_record(mut state, package, .Pending)?
     say("npm publish $name ($at of ${npm_names().len()}): waiting for you")?
     if !tried(Call { program: "npm", args: publish_args(version, file)?, way: .Handed })?.is_ok() {
         if was.is_none() { fail Refused { why: "npm publish of $file failed" } }
         // npm takes a version once, so it refuses one that it has had from the earlier run and still holds back.
         if !comes(package, version, ASKS, "npm did not take $name again; it may still be validating the first one")? { fail Refused { why: "npm publish of $file failed, and npm view $name version did not answer in 15 minutes; $GO_ON asks again" } }
-        holds_ours(package, version)?
+        holds_ours(state, package)?
         return npm_record(mut state, package, .Answered)?
     }
     npm_record(mut state, package, .Sent)?
@@ -107,10 +111,10 @@ fn publish(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } fails
     let version = state.version.clone()
     let tag = tag_of(version)
     // Before npm takes anything: none is to be found missing with half of them out.
-    if !state.is_drafted() { for file in draft_files() { as_packed(state, file)? } }
+    if !state.is_drafted() { for file in draft_files() { let _ = as_packed(state, file)? } }
     let names = npm_names()
     let left = names.filter({ name => state.npm.get_cloned(name) is .None | .Some(.Pending) })
-    for name in left { as_packed(state, tarball_at(name, version))? }
+    for name in left { let _ = as_packed(state, tarball_at(name, version))? }
     if !left.is_empty() { say("npm will ask to authorise each publish: press Enter when it asks, then approve in the browser")? }
     let last = names.len() - 1
     for i in 0..last { publish_one(mut state, names[i], i + 1)? }
@@ -174,7 +178,7 @@ priv fn drafted(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } 
     // One that was not begun is somebody else's.
     if url.is_some() && state.draft.is_none() { fail Refused { why: "$tag has a draft release already, which this release did not make: $GO_ON goes on once it is deleted" } }
     // The approvals took a while.
-    for file in draft_files() { as_packed(state, file)? }
+    for file in draft_files() { let _ = as_packed(state, file)? }
     state.draft = .Some(Draft { is_made: false })
     write_state(state)?
     if url.is_some() {

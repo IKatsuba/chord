@@ -297,6 +297,17 @@ test "publish: a version commit without a signature is undone and not pushed, an
         git(work, "commit -q --amend --no-gpg-sign --no-edit")?
         let again = goes(box)?
         assert again.why.starts_with("git has not signed") && !again.calls.any({ call => words_of(call).starts_with("git push") }) && git(work, "rev-parse HEAD")? == base
+        // The same, and pushed by hand: it stays, and is not released.
+        signs(work)?
+        assert !goes(box, Fate { stop_at: 0, is_done: true })?.why.is_empty()
+        git(work, "commit -q --amend --no-gpg-sign --no-edit")?
+        git(work, "push -q origin main")?
+        let bare = git(work, "rev-parse HEAD")?
+        let pushed = goes(box)?
+        assert pushed.why == "git has not signed chore: chord v1.3.0, and origin's main has it already$LAST" && !pushed.calls.any({ call => is_act(call) }) && git(work, "rev-parse HEAD")? == bare && std.sys.Fs.exists("$work/.release/chord/state.json")?
+        std.sys.Fs.remove_tree("$work/.release")?
+        git(work, "reset -q --hard $base")?
+        git(work, "push -q -f origin main")?
 
         // The push went through, was told to have failed, and somebody pushed another on top.
         git(box, "clone -q origin.git other")?
@@ -344,32 +355,49 @@ test "publish: a package that a stopped run began is npm's by its bytes, whether
     }
 }
 
-/// An npm that has all, while somebody writes over an archive.
-layer Meddling(file: str): Answers needs { std.sys.Fs } {
+/// Somebody writes over a file as a call that begins so is made. `has` is npm's integrity of what it has, if it has any.
+layer Meddling(file: str, start: str, has: str): Answers needs { std.sys.Fs } {
     fn to(call: Call) -> Answer {
-        if words_of(call).starts_with("git ls-remote") { let _ = try std.sys.write_text(file, "other") }
+        if words_of(call).starts_with(start) { let _ = try std.sys.write_text(file, "other") }
+        if call.program == "npm" && !has.is_empty() { return if call.args[2] == "version" { says("1.3.0\n") } else { says("$has\n") } }
+        if call.program == "npm" && call.args[0] == "view" { return Answer { ended: failing("npm error code E404\n") } }
         if words_of(call).starts_with("git rev-parse -q") { return Answer { ended: failing("") } }
         if words_of(call).starts_with("gh release view") { return Answer { ended: failing("release not found\n") } }
         says("")
     }
 }
 
-test "publish: an archive that is another by the time of the draft is not sent" {
+/// Why publishing ends, with the first `answered` packages out, while somebody writes over `file`, and the calls it made.
+priv fn meddled(box: str, file: str, start: str, has: str, answered: u64, first: Option<Npm>) -> Went needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys } fails { std.Malformed, std.sys.IoError } {
+    provide { Meddling("$box/chord/$file", start.clone(), has.clone()) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(true), Recorder } {
+        let why = try {
+            let state = new_state("$box/chord")?
+            for i in 0..answered { state.npm.insert(npm_names()[i].clone(), .Answered) }
+            if first is .Some(how) { state.npm.insert(npm_names()[0].clone(), how) }
+            publish(mut state)?
+            ""
+        } catch { Refused { why } => why.clone(), _ => ? }
+        Went { why, calls: Calls.all(), out: "", err: "" }
+    } }
+}
+
+test "publish: what is another by the time it would be sent, or compared with npm's, is refused" {
     provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
         let box = std.sys.Fs.resolve(given)?
         cloned_in(box)?
-        provide { Meddling("$box/chord/$ARCHIVES/chord-linux-x64.tar.gz") } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Recorder } {
-            let state = new_state("$box/chord")?
-            for name in npm_names() { state.npm.insert(name.clone(), .Answered) }
-            let why = try {
-                publish(mut state)?
-                ""
-            } catch { Refused { why } => why.clone(), _ => ? }
-            assert why.starts_with("$ARCHIVES/chord-linux-x64.tar.gz is not what pack left") && Calls.all().any({ call => call.args[0] == "tag" }) && !Calls.all().any({ call => words_of(call).starts_with("gh release create") })
-        } }
+        let archive = "$ARCHIVES/chord-linux-x64.tar.gz"
+        let draft = meddled(box, archive, "git ls-remote", "", 5, .None)?
+        assert draft.why.starts_with("$archive is not what pack left") && draft.calls.any({ call => call.args[0] == "tag" }) && !draft.calls.any({ call => words_of(call).starts_with("gh release create") })
+        // A package that a stopped run began: npm does not have it after two minutes, or has just the bytes that somebody put there meanwhile.
+        let tgz = tarball_at(npm_names()[0], "1.3.0")
+        let theirs = "sha512-${std.enc.base64_str(std.crypto.sha512(std.bytes.of_str("other")), .Standard)}"
+        for (has, start) in [("", "/bin/sleep"), (theirs, "npm view")] {
+            let sent = meddled(box, tgz, start, has, 0, .Some(Npm.Pending))?
+            assert sent.why.starts_with("$tgz is not what pack left") && !sent.calls.any({ call => is_act(call) })
+        }
     }
 }
 

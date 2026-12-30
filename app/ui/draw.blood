@@ -3,7 +3,8 @@
 namespace chord.ui
 
 /// What the working line says, and in how many ms its time is next another.
-struct Busy { label: str, detail: str, next: u64 }
+/// `is_falling` where blood mode's drop falls before it.
+struct Busy { label: str, detail: str, next: u64, is_falling: bool = false }
 
 /// What goes on, while a turn runs or a request is shown.
 fn Window.busy(w: Window, now: chord.session.Now) -> Option<Busy> {
@@ -30,7 +31,7 @@ fn Window.busy(w: Window, now: chord.session.Now) -> Option<Busy> {
         let ms: u64 = if left > 0.0 { std.num.min(left, 1.0e15).to_u64() } else { 0 }
         return .Some(Busy { label, detail: "${chord.words.elapsed(at)} · denied in ${chord.words.elapsed(ms)}", next: std.num.min(1000 - at % 1000, if ms > 0 { ms % 1000 + 1 } else { 1000 }) })
     }
-    .Some(Busy { label: if s.transcript.is_compacting() { "Compacting conversation…" } else { "Working…" }, detail: if w.keys.interrupt.is_empty() { move took } else { "$took · ${w.keys.interrupt} to interrupt" }, next })
+    .Some(Busy { is_falling: w.is_blood, label: if s.transcript.is_compacting() { "Compacting conversation…" } else if w.is_blood { "${w.blood_word()}…" } else { "Working…" }, detail: if w.keys.interrupt.is_empty() { move took } else { "$took · ${w.keys.interrupt} to interrupt" }, next })
 }
 
 /// How long one of the three marks before the working line is lit; after the last none is, for as long.
@@ -39,11 +40,11 @@ const MARK_MS: u64 = 140
 /// The marks, as they stand so long after the line came.
 priv fn marks(mut r: cellkit.Rows, since: u64, look: Look) { for i in 0..3 { r.furniture("›", if i == since / MARK_MS % 4 { look.lit } else { look.unlit }) } }
 
-/// The working line, so long after it came.
-fn working_row(label: str, detail: str, since: u64, look: Look) -> cellkit.Rows {
+/// The working line, so long after it came. In blood mode `drop` says which frame of the falling one stands before it.
+fn working_row(label: str, detail: str, since: u64, look: Look, drop: Option<u64> = .None) -> cellkit.Rows {
     let r = cellkit.Rows {}
     r.row()
-    marks(mut r, since, look)
+    if look.blood is .Some(b) && drop is .Some(phase) { b.fall(mut r, phase, look.accent) } else { marks(mut r, since, look) }
     r.furniture(" ")
     r.furniture(label, look.accent)
     r.furniture(" ")
@@ -58,6 +59,7 @@ pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
     w.plates.clear()
     w.frames.clear()
     if w.cols != cols || w.rows != rows {
+        w.flood = .None
         w.rank_picker()
         w.clear_selection()
     }
@@ -94,6 +96,7 @@ pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
     // With its edges and the blank row over it.
     let prompt = if w.has_prompt { shown + 3 } else { 0 }
     let queue = queue_rows(w.app.sessions[w.here()].queue, look, inside, list_limit(rows))
+    w.choose_word()
     let busy = w.busy(now)
     if busy.is_none() { w.busy_from = .None } else if w.busy_from is .None { w.busy_from = .Some(now.ms) }
     let plan = checklist(w.app.sessions[w.here()].transcript.plan, busy.is_some(), look, cols.saturating_sub(2), rows)
@@ -135,7 +138,8 @@ pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
     w.notice_room = view.saturating_sub(counted.saturating_sub(shown))
     let y = view
     if busy is .Some(line) {
-        w.plate(working_row(line.label, line.detail, now.ms.saturating_sub(w.busy_from ?? now.ms), look), 1, y + 1, inside)
+        let since = now.ms.saturating_sub(w.busy_from ?? now.ms)
+        w.plate(working_row(line.label, line.detail, since, look, if line.is_falling { .Some(fall_phase(since, w.has_motion)) } else { .None }), 1, y + 1, inside)
         y += 2
     }
     let planned = plan.len()
@@ -216,6 +220,7 @@ pub fn Window.fit(mut w: Window, cols: u64, rows: u64, now: chord.session.Now) {
     w.end_splash()
     w.clear(now.ms)
     if w.is_splash { w.lay_splash(cols, rows, now) }
+    w.check_flood(now.ms)
     if w.transcript.is_any() || w.transcript.is_held() || w.pressed.is_some() { w.transcript.surround(w.outside(), w.covers()) }
     if w.pressed is .Some(p) { if !w.is_on(p) { w.pressed = .None } }
 }
@@ -462,6 +467,7 @@ pub fn Window.paint(w: Window, mut g: terminal.Grid) {
     w.paint_palette(mut g, look)
     // The notice does not wait for it, and covers it but for its last row.
     if is_over { w.paint_plates(mut g, look, w.over_palette, w.plates.len()) }
+    if w.flood is .Some(f) { f.paint(mut g, w.flood_ms, look) }
 }
 
 priv fn Window.paint_plates(w: Window, mut g: terminal.Grid, look: Look, from: u64, to: u64) {

@@ -180,6 +180,7 @@ priv fn named(path: Vec<str>) -> Named {
             if n > 1 { return .Nothing }
             match path[0] {
                 "theme" => .Key { kind: .OneOf { values: THEMES.to_vec() }, is_users: true, is_now: true, is_agent: false },
+                "bloodMode" => .Key { kind: .OneOf { values: BLOOD_MODES.to_vec() }, is_users: true, is_now: true, is_agent: false },
                 "editorMode" => .Key { kind: .OneOf { values: EDITOR_MODES.to_vec() }, is_users: true, is_now: true, is_agent: false },
                 "mouse" | "copyOnSelect" => .Key { kind: .Flag, is_users: true, is_now: false, is_agent: false },
                 "offeredAgents" => .Key { kind: .Names, is_users: true, is_now: true, is_agent: true },

@@ -51,10 +51,10 @@ fn Asker.put(a: Asker, mut line: cellkit.Styled, base: tui.Style, look: Look) ->
 fn Asker.put_way(a: Asker, mut line: cellkit.Styled, look: Look) -> bool {
     for i in 0..a.way.len() {
         let each = a.way[i]
-        if i > 0 { line.push(" › ", look.accent) }
-        line.push(each.name.clone(), bold(look.accent))
-        if each.arg is .Some(title) { line.push("(${chord.json.plain(title)})", look.accent) }
-        if !each.note.is_empty() { line.push(chord.json.plain(each.note), look.accent) }
+        if i > 0 { line.push(" › ", look.asker) }
+        line.push(each.name.clone(), bold(look.asker))
+        if each.arg is .Some(title) { line.push("(${chord.json.plain(title)})", look.asker) }
+        if !each.note.is_empty() { line.push(chord.json.plain(each.note), look.asker) }
     }
     !a.way.is_empty()
 }

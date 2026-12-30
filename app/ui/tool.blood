@@ -34,8 +34,8 @@ fn tool_rows(call: chord.transcript.ToolCall, stage: Stage, bases: chord.words.B
     let tone = chord.words.tone(call, is_asked)
     let mark = match tone {
         .Pending => look.dim,
-        .Running => if is_over { look.dim } else { look.accent },
-        .Done => look.success,
+        .Running => if is_over { look.dim } else { look.running },
+        .Done => look.finished,
         .Failed => look.error,
     }
     let headline = chord.words.headline(call, detail.server)

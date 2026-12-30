@@ -79,6 +79,8 @@ pub struct Asking {
     pub folder: str
     /// The `theme` setting, `auto` where there is none.
     pub theme: str
+    /// The `bloodMode` setting is on.
+    pub is_blood: bool = false
     pub mouse: bool
     /// The sessions it asks for instead of an agent.
     pub earlier: Option<Sessions> = .None
@@ -164,6 +166,7 @@ priv fn Call.asking(c: Call, move choices: Vec<Choice>, move preferred: str, mov
         unknown: move unknown,
         folder: chord.settings.home_path(c.place.cwd, c.place),
         theme: c.loaded.settings.theme.clone() ?? "auto",
+        is_blood: c.loaded.settings.blood_mode == .Some("on"),
         mouse: c.loaded.settings.mouse ?? true,
         earlier: move earlier,
     }) }
@@ -276,6 +279,7 @@ priv fn Call.launch(c: Call, move startup: chord.settings.Startup, found: Option
         effort: starting(startup.effort, place),
         mode: starting(startup.permission_mode, place),
         theme: loaded.settings.theme.clone() ?? "auto",
+        is_blood: loaded.settings.blood_mode == .Some("on"),
         is_vim: loaded.settings.editor_mode == .Some("vim"),
         notif_channel: loaded.settings.notif_channel.clone(),
         settings_file: file.clone(),

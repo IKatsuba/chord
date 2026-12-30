@@ -35,17 +35,17 @@ test "offers: Enter sends the lit command and not what is typed, and Tab puts it
 test "offers: keys of one read each count, the arrows go round and walk through no history" {
     let h = completing()
     h.reads("/")
-    let all = ["clear", "compact", "config", "context", "cost", "effort", "exit", "fast", "fork", "help", "mcp", "model", "new", "rename", "resume", "review", "simplify", "status", "team", "theme", "vim"]
+    let all = ["clear", "compact", "config", "context", "cost", "effort", "exit", "fast", "fork", "help", "mcp", "model", "new", "rename", "resume", "review", "simplify", "status", "team", "theme", "vim", "blood-mode"]
     assert h.offered() == all[0]
     h.reads("\u{1b}[A")
-    assert h.offered() == all[20]
-    for i in 0..21 {
+    assert h.offered() == all[21]
+    for i in 0..22 {
         h.reads("\u{1b}[B")
         assert h.offered() == all[i]
     }
     // With another key held they do nothing.
     h.reads("\u{1b}[1;5A\u{1b}[1;3B\u{1b}[1;9A")
-    assert h.offered() == all[20] && h.draft() == "/"
+    assert h.offered() == all[21] && h.draft() == "/"
     h.reads("\u{3}")
     h.reads("/\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\r")
     assert h.w.is_help && h.w.history.prompts == ["/help"]
@@ -105,7 +105,7 @@ test "offers: without a row its keys go before the window's and do nothing, and 
 
 test "offers: the list stays by the lit name when the agent offers others" {
     let h = completing()
-    h.reads("/\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A")
+    h.reads("/\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A\u{1b}[A")
     assert h.offered() == "review"
     h.tells("{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"abc\",\"description\":\"\"},{\"name\":\"review\",\"description\":\"\"}]}")
     assert h.offered() == "review"

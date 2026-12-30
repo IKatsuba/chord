@@ -1,0 +1,255 @@
+/// Blood mode: chord in red, with a drop for its mark, one that falls while a turn runs, and a flood over the window as it goes on.
+namespace chord.ui
+
+/// What it has beside the colours that `Look` has anyway. As it is by itself it has no colour at all, for NO_COLOR.
+pub struct Blood {
+    /// The drop and the letters run from the first colour over the second to the third; without them they are in `flat`.
+    ramp: Option<[u32; 3]> = .None
+    flat: tui.Style = .{}
+    /// The light on the drop, a gap where there are no colours.
+    shine: Option<tui.Style> = .None
+    /// The shadow of the tall letters, and what runs down from them.
+    shadow: tui.Style = .{ dim: true }
+    drips: Option<[u32; 2]> = .None
+    /// The falling drop as it gathers, dries and fades. In between it has the accent.
+    gathers: tui.Style = .{}
+    dries: tui.Style = .{ dim: true }
+    fades: tui.Style = .{ dim: true }
+    flood: Option<cellkit.FloodInk> = .None
+}
+
+/// The flood's own reds, on a light ground too: no text ever lies on them.
+priv const FLOOD: cellkit.FloodInk = cellkit.FloodInk { edge: 0xff3b52, near: 0xe8243f, body: 0xc4162f, deep: 0x6b0219 }
+
+/// Puts the reds in place of the theme's greens.
+fn Look.bleed(mut l: Look, theme: str) {
+    match theme {
+        "dark-ansi" | "light-ansi" => {
+            // The other red is the error's.
+            let red: tui.Style = .{ foreground: tui.Color.ansi(1) }
+            let dim: tui.Style = .{ foreground: red.foreground, dim: true }
+            l.accent = if theme == "dark-ansi" { red } else { .{ foreground: tui.Color.ansi(9) } }
+            l.running = l.accent
+            l.finished = .{}
+            l.lit = red
+            l.unlit = dim
+            l.prompt = dim
+            l.at_work = dim
+            l.blood = .Some(Blood { flat: red, shine: .Some(.{ foreground: tui.Color.ansi(15) }), shadow: dim, gathers: l.accent, dries: dim, fades: dim, flood: .Some(cellkit.FloodInk { flat: .Some(terminal.ansi(1)), ..FLOOD }) })
+        },
+        "light" | "light-daltonized" => {
+            l.accent = ink(0x8f0d2e)
+            l.running = l.accent
+            l.finished = ink(0x5b4a43)
+            l.lit = ink(0xa3122e)
+            l.unlit = ink(0xd9a0a8)
+            l.prompt = ink(0xb8707c)
+            l.at_work = dimmed(0x8f0d2e)
+            l.blood = .Some(Blood { ramp: .Some([0xd8344c, 0xa3122e, 0x5c0418]), shine: .Some(ink(0xffc9c9)), shadow: ink(0xe3b5bb), drips: .Some([0xa3122e, 0x5c0418]), gathers: ink(0xb3324a), dries: ink(0xc98590), fades: ink(0xe6c3c8), flood: .Some(FLOOD) })
+        },
+        _ => {
+            l.accent = ink(0xff3b52)
+            // Beside the error's the accent is too near for a mark that stands alone.
+            l.running = ink(0xdc1f3a)
+            l.finished = ink(0xe9ddd4)
+            l.lit = ink(0xff3b52)
+            l.unlit = ink(0x6b0c1e)
+            l.prompt = ink(0x7a2430)
+            l.at_work = dimmed(0xff3b52)
+            l.blood = .Some(Blood { ramp: .Some([0xff5a6c, 0xdc1f3a, 0x7d0420]), shine: .Some(ink(0xffb3b0)), shadow: ink(0x4a0a18), drips: .Some([0xb01530, 0x7d0420]), gathers: ink(0xc4162f), dries: ink(0xa01228), fades: ink(0x4a0a18), flood: .Some(FLOOD) })
+        },
+    }
+}
+
+// The drop.
+
+/// One character a cell, two rows to one of the window's. `h` is the light on it.
+const SMALL_DROP: [str; 8] = ["..XX..", ".XXXX.", ".XXXX.", "XXXXXX", "XhXXXX", "XhXXXX", "XXXXXX", ".XXXX."]
+const LARGE_DROP: [str; 16] = [
+    ".....X.....", ".....X.....", "....XXX....", "....XXX....", "...XXXXX...", "..XXXXXXX..", ".XXXXXXXXX.", ".XXXXXXXXX.",
+    "XXXXXXXXXXX", "XXXXXXXXXXX", "XXhXXXXXXXX", "XXhXXXXXXXX", "XXXhXXXXXXX", ".XXXXXXXXX.", "..XXXXXXX..", "...XXXXX...",
+]
+
+/// How far along the ramp the light is: past its end.
+priv const SHINE: u16 = 10001
+/// The ramp's second colour is in its middle, unlike that of chord's own mark.
+priv const HALFWAY: u32 = 5000
+
+priv fn Blood.drop(b: Blood, shape: [str]) -> Mark {
+    let halves: Vec<u16> = []
+    for y in 0..shape.len() {
+        // 0 is an empty cell.
+        let at = std.num.max(y * 10000 / (shape.len() - 1), 1).to_u16()
+        for x in 0..shape[y].len() { halves.push(match shape[y].byte(x) { '.' => 0, 'h' => if b.shine.is_some() { SHINE } else { 0 }, _ => at }) }
+    }
+    Mark { across: shape[0].len(), halves: move halves }
+}
+
+/// The mark beside a header, and that of the start page: chord's own, or the drop.
+fn small_of(look: Look) -> Mark { if look.blood is .Some(b) { b.drop(SMALL_DROP) } else { small_mark() } }
+fn large_of(look: Look) -> Mark { if look.blood is .Some(b) { b.drop(LARGE_DROP) } else { large_mark() } }
+
+/// The colour at `at` of the ramp.
+fn Blood.toned(b: Blood, at: u32) -> tui.Style {
+    if at == SHINE.to_u32() { return b.shine ?? b.flat }
+    if b.ramp is .Some(ramp) { ink(shade(ramp, at, HALFWAY)) } else { b.flat }
+}
+
+/// The letters under which something runs down, by their cell, and how many half rows of it.
+priv const DRIPS: [(u64, u64); 4] = [(5, 4), (24, 5), (28, 2), (41, 2)]
+/// The rows that it runs down over, the letters' last one with their shadow among them.
+priv const DRIP_ROWS: u64 = 3
+
+/// The name in letters that go darker down their rows, with what runs down from the tall ones under them.
+fn Blood.word_rows(b: Blood, is_full: bool) -> Vec<cellkit.Styled> {
+    if !is_full { return [cellkit.Styled.of(row, b.toned(HALFWAY)) for row in SHORT_WORD] }
+    let out: Vec<cellkit.Styled> = []
+    let last = FULL_WORD.len() - 1
+    for y in 0..last + DRIP_ROWS {
+        let row = if y <= last { FULL_WORD[y].clone() } else { " ".repeat(DRIPS[DRIPS.len() - 1].0 + 1) }
+        let solid = b.toned(std.num.min((y.to_u32() + 1) * 10000 / 9 + 1200, WHOLE))
+        let s = cellkit.Styled {}
+        let (at, x): (u64, u64) = (0, 0)
+        while at < row.len() {
+            let end = cells.grapheme_end(row, at)
+            let letter = row[at..end]
+            let of: u64 = 0
+            if y >= last { for (cell, len) in DRIPS { if cell == x { of = len } } }
+            // The two half rows here, counted from 1 under the letters.
+            let upper = y.saturating_sub(last) * 2 + 1
+            if of >= upper {
+                let above = b.dripped(upper, of)
+                if of == upper { s.push("▀", above) } else {
+                    let under = b.dripped(upper + 1, of)
+                    if above == under { s.push("█", above) } else { s.push("▀", .{ foreground: above.foreground, background: under.foreground }) }
+                }
+            } else { s.push(letter, if letter == "█" { solid } else { b.shadow }) }
+            at = end
+            x += 1
+        }
+        out.push(move s)
+    }
+    out
+}
+
+priv fn Blood.dripped(b: Blood, at: u64, len: u64) -> tui.Style {
+    let .Some(drips) = b.drips else { return b.flat }
+    ink(shade([drips[0], drips[0], drips[1]], (at * 10000 / len).to_u32(), 0))
+}
+
+// The working line.
+
+/// How the drop stands as it falls: it gathers, swells, hangs, falls, lands, splashes, dries and fades.
+priv const FALL: [str; 8] = [" ▔ ", " ▀ ", " █ ", " ▄ ", " ▂ ", "▁▂▁", "▁▁▁", "▁▁▁"]
+/// The one that stands still where nothing moves.
+priv const FALLS: u64 = 3
+
+/// The frame of it so long after the line came. Each stays as long as a mark of the line is lit.
+fn fall_phase(since: u64, has_motion: bool) -> u64 { if has_motion { since / MARK_MS % FALL.len() } else { FALLS } }
+
+fn Blood.fall(b: Blood, mut r: cellkit.Rows, phase: u64, accent: tui.Style) {
+    r.furniture(FALL[phase], match phase { 0 | 1 => b.gathers, 6 => b.dries, 7 => b.fades, _ => accent })
+}
+
+priv const WORDS: [str; 6] = ["Bleeding", "Circulating", "Pumping", "Transfusing", "Clotting", "Drawing blood"]
+
+/// The word that a session's turn has, by its place among them.
+struct TurnWord { session: u64, turn: str, word: u64 }
+
+/// Has a turn that began since the last frame take the word after that of the turn before it. It keeps that one to its end.
+fn Window.choose_word(mut w: Window) {
+    if !w.is_blood { return }
+    let number = w.number()
+    let turn = match w.app.sessions[w.here()].transcript.turn { .Running { turn, .. } => turn.clone(), .Cancelling { turn, .. } => turn.clone(), .Idle => return }
+    for i in 0..w.words.len() { if w.words[i].session == number {
+        if w.words[i].turn != turn { w.words[i] = TurnWord { session: number, turn: move turn, word: (w.words[i].word + 1) % WORDS.len() } }
+        return
+    } }
+    w.words.push(TurnWord { session: number, turn: move turn, word: 0 })
+}
+
+fn Window.blood_word(w: Window) -> str {
+    let number = w.number()
+    for each in w.words { if each.session == number { return WORDS[each.word].clone() } }
+    WORDS[0].clone()
+}
+
+// Turning it on and off.
+
+/// What the transcript says of it: a mark in the accent while it is on, and how to turn it off in dim.
+fn blood_rows(text: str, look: Look, width: u64) -> cellkit.Rows {
+    let parts = text.split(ASIDE)
+    let line = cellkit.Styled.of(parts[0])
+    for part in parts[1..] { line.push("$ASIDE$part", look.dim) }
+    let r = cellkit.Rows {}
+    r.row()
+    r.text(line, width, cellkit.Styled.of("⏺ ", if look.blood.is_some() { look.accent } else { look.dim }), cellkit.Styled.of("  "))
+    r
+}
+
+priv const ASIDE: str = " · "
+
+/// Its command: on or off at once, whatever comes of the file.
+fn Window.toggle_blood(mut w: Window, now: chord.session.Now) {
+    let is_on = !w.is_blood
+    w.set_blood(is_on, now)
+    let said = "Blood mode is ${if is_on { "on" } else { "off" }}"
+    w.keep("bloodMode", if is_on { "\"on\"" } else { "\"off\"" }, Telling { command: chord.commands.BLOOD_MODE, done: "$said${if is_on { "$ASIDE/${chord.commands.BLOOD_MODE} turns it off" } else { "" }}", failing: "$said, but it could not be saved to" })
+}
+
+fn Window.set_blood(mut w: Window, is_on: bool, now: chord.session.Now) {
+    if is_on == w.is_blood { return }
+    w.flood = .None
+    if is_on && w.may_flood() {
+        // The window as it is by now: the command that turns this on has left the prompt, which was laid out with it.
+        w.is_stale = true
+        w.refit(now)
+        let old = terminal.new_grid(w.cols, w.rows)
+        w.paint(mut old)
+        w.flood = .Some(Flood { old: move old, from: now.ms })
+        w.flood_ms = 0
+    }
+    w.is_blood = is_on
+    w.is_stale = true
+}
+
+// The flood.
+
+/// How long it takes, and how long each frame of it stays.
+const FLOOD_MS: u64 = 1000
+const FLOOD_FRAME_MS: u64 = 40
+
+/// What the window showed as it began, and when that was. The window under it goes on as ever.
+struct Flood { old: terminal.Grid, from: u64 }
+
+/// In how many ms its next frame is due, or its end.
+fn Flood.wake(f: Flood, now: u64) -> u64 { FLOOD_FRAME_MS - now.saturating_sub(f.from) % FLOOD_FRAME_MS }
+
+fn Flood.paint(f: Flood, mut g: terminal.Grid, ms: u64, look: Look) {
+    let .Some(b) = look.blood else { return }
+    let .Some(reds) = b.flood else { return }
+    cellkit.flood(mut g, f.old, ms.to_f64() / FLOOD_MS.to_f64(), reds)
+    terminal.hide_cursor(mut g)
+}
+
+/// Whether it may run: never over anything that asks the person, nor while the terminal is another program's.
+priv fn Window.may_flood(w: Window) -> bool {
+    w.has_motion && !w.is_plain && w.look.is_some() && w.cols > 0 && w.rows > 0 && !w.is_splash && w.editing.is_none() && !w.asks_editor && !w.has_notice() && !w.app.sessions.any({ s => !s.waits.is_empty() })
+}
+
+/// Ends it when its time is over or something has come that it may not cover.
+fn Window.check_flood(mut w: Window, now: u64) {
+    let .Some(f) = w.flood else { return }
+    let ms = now.saturating_sub(f.from)
+    if ms >= FLOOD_MS || !w.may_flood() { w.flood = .None } else { w.flood_ms = ms }
+}
+
+/// Any key ends it, a paste, and a button that goes down.
+fn ends_flood(ev: terminal.Event) -> bool {
+    match ev {
+        .Key { kind, .. } => kind != terminal.KEY_RELEASE,
+        .Paste { .. } => true,
+        .Mouse { kind, .. } => kind == terminal.MOUSE_PRESS,
+        _ => false,
+    }
+}

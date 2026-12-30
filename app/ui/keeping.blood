@@ -18,7 +18,7 @@ fn Window.keep(mut w: Window, key: str, value: str, move telling: Telling) {
 }
 
 /// Has what an agent's call saved take the change that its command makes, with no word said of it. The rest waits for the next start.
-fn Window.take_changes(mut w: Window) {
+fn Window.take_changes(mut w: Window, now: chord.session.Now) {
     for each in std.mem.replace(mut w.app.changed, []) {
         if each.path.len() != 1 { continue }
         let value: Option<chord.settings.Settings> = if each.value is .Some(json) { .Some(chord.settings.parse("", "{${chord.json.encoded(each.path[0])}:$json}").0.settings) } else { .None }
@@ -27,6 +27,7 @@ fn Window.take_changes(mut w: Window) {
                 w.themes = .None
                 w.theme = if value is .Some(its) { its.theme.clone() ?? "auto" } else { "auto" }
             },
+            "bloodMode" => w.set_blood(if value is .Some(its) { its.blood_mode == .Some("on") } else { false }, now),
             "editorMode" => w.set_vim(if value is .Some(its) { its.editor_mode == .Some("vim") } else { false }),
             "offeredAgents" => if w.app.starts is .Some(starts) { w.agents = agents_offered(w.listed, starts.names(), if value is .Some(its) { its.offered_agents.clone() } else { .None }) },
             _ => {},

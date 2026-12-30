@@ -16,23 +16,31 @@ pub struct Offers {
     room: u64 = 0
 }
 
-/// Another query, seen from its top. The first offer of all is lit while the query matches it, else the best.
+/// Another query, seen from its top. The name typed in full is lit, else the first offer of all while the query matches it, else the best.
 pub fn Offers.search(mut o: Offers, query: str, offers: Vec<Offer>, is_exact_first: bool = false) {
     o.is_exact_first = is_exact_first
     o.query = query.clone()
     o.offers = offers.clone()
     o.rank()
-    o.lit = if offers.is_empty() { 0 } else { o.place_of(offers[0].name) }
+    o.lit = o.exact() ?? (if offers.is_empty() { 0 } else { o.place_of(offers[0].name) })
     o.top = 0
 }
 
-/// Other offers for the same query. The lit one stays by its name; if that is gone the first is lit.
+/// Other offers for the same query. The lit one stays by its name; if that is gone the first is lit. A name typed in full is lit as it comes.
 pub fn Offers.refresh(mut o: Offers, offers: Vec<Offer>) {
     let name = if o.lit() is .Some(i) { o.offers[i].name.clone() } else { "" }
     let had = !o.found.is_empty()
+    let had_exact = o.exact().is_some()
     o.offers = offers.clone()
     o.rank()
     o.lit = if had { o.place_of(name) } else { 0 }
+    if !had_exact { o.lit = o.exact() ?? o.lit }
+}
+
+/// The first of `found` whose name is the query.
+priv fn Offers.exact(o: Offers) -> Option<u64> {
+    for i in 0..o.found.len() { if o.offers[o.found[i].index].name == o.query { return .Some(i) } }
+    .None
 }
 
 priv fn Offers.rank(mut o: Offers) {

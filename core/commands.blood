@@ -31,7 +31,12 @@ pub enum Command {
     Theme
     /// Turns vim mode on or off.
     Vim
+    /// Turns blood mode on or off.
+    BloodMode
 }
+
+/// What the command of blood mode is called, wherever it is named.
+pub const BLOOD_MODE: str = "blood-mode"
 
 /// `/NAME VALUE` as it was typed, whoever's it is; the value "" where there is none.
 @derive(Eq)
@@ -76,6 +81,7 @@ pub fn command(t: Typed) -> Option<Command> {
         "theme" => .Some(.Theme),
         "vim" => .Some(.Vim),
         "rename" => .Some(.Rename { title: t.value.clone() }),
+        name if name == BLOOD_MODE => .Some(.BloodMode),
         _ => .None,
     }
 }
@@ -96,6 +102,7 @@ pub fn Item.is_own(i: Item) -> bool { !i.title.is_empty() }
 /// window's `run`. Until then its name is no name of chord's: the agent may have one of that name, and gets what is typed.
 pub fn own() -> Vec<Item> {
     [
+        Item { name: BLOOD_MODE.clone(), about: "Turn blood mode on or off: chord in red", title: "Blood mode" },
         Item { name: "clear", about: "Start a new session with an empty transcript", title: "Clear the session" },
         Item { name: "config", about: "Change the agent's settings for this session, such as effort", title: "Settings" },
         Item { name: "context", about: "Show how full the agent's context window is", title: "Context window" },
@@ -117,7 +124,8 @@ pub fn own() -> Vec<Item> {
     ]
 }
 
-/// chord's commands and those of an agent's `availableCommands`, by name. One of the agent's is left out where chord has one of
+/// chord's commands and those of an agent's `availableCommands`, by name, and blood mode after them all: the first is lit while what is typed
+/// matches it, and `/` or `/m` with Enter is to turn no colours. One of the agent's is left out where chord has one of
 /// its name, and where its name or description is no text.
 pub fn items(list: std.json.DocNode) -> Vec<Item> {
     let out = own()
@@ -130,7 +138,7 @@ pub fn items(list: std.json.DocNode) -> Vec<Item> {
         let about = chord.json.trimmed(chord.json.trimmed(says).split("\n")[0])
         out.push(Item { name: move name, about: move about, takes: takes(each) })
     }
-    out.sort_by({ a, b => order(a.name, b.name) })
+    out.sort_by({ a, b => if (a.name == BLOOD_MODE) != (b.name == BLOOD_MODE) { if a.name == BLOOD_MODE { .Greater } else { .Less } } else { order(a.name, b.name) } })
     out
 }
 

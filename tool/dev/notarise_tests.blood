@@ -3,16 +3,16 @@ namespace dev
 
 const ACCEPTED: str = "{\"id\":\"an-id\",\"message\":\"done\",\"status\":\"Accepted\"}\n"
 
-/// Apple has a ticket for both binaries, whose cdhash is `cd` and their processor. A call that begins as one of `changed` is answered so instead.
+/// Apple has a ticket for both binaries, whose cdhashes are `cda64` and `cd64`. A call that begins as one of `changed` is answered so instead.
 layer Apple(changed: Vec<(str, Answer)>): Answers {
     fn to(call: Call) -> Answer {
         let words = words_of(call)
         for (start, answer) in changed { if words.starts_with(start) { return answer.clone() } }
         let last = call.args[call.args.len() - 1].clone()
-        if words.starts_with("codesign -dvvv") { return Answer { ended: Ended { err: "${SIGNED}CDHash=cd${if last.contains("arm64") { "arm64" } else { "x64" }}\n" } } }
+        if words.starts_with("codesign -dvvv") { return Answer { ended: Ended { err: "${SIGNED}CDHash=cd${if last.contains("arm64") { "a64" } else { "64" }}\n" } } }
         if words.starts_with("codesign -dvv") { return Answer { ended: Ended { err: SIGNED } } }
         if words.starts_with("xcrun notarytool submit") { return says(ACCEPTED) }
-        if words.starts_with("xcrun notarytool log") { return Answer { makes: [(last, "{\"ticketContents\":[{\"path\":\"a\",\"cdhash\":\"cdarm64\",\"arch\":\"arm64\"},{\"cdhash\":null},{\"cdhash\":\"cdx64\"}]}")] } }
+        if words.starts_with("xcrun notarytool log") { return Answer { makes: [(last, "{\"ticketContents\":[{\"path\":\"a\",\"cdhash\":\"cda64\",\"arch\":\"arm64\"},{\"cdhash\":null},{\"cdhash\":\"cd64\"}]}")] } }
         if last == "--version" { return says("chord 1.2.0\n") }
         says("")
     }
@@ -21,7 +21,7 @@ layer Apple(changed: Vec<(str, Answer)>): Answers {
 struct Done { why: str, calls: Vec<Call>, out: str, sums: Map<str, str> }
 
 /// Runs one of the three on a tree with four binaries.
-priv fn done_by(dir: str, stage: Stage, changed: Vec<(str, Answer)>) -> Done needs { std.sys.Fs, std.os.Libc } fails { std.Malformed, std.sys.IoError } {
+priv fn done_by(dir: str, stage: Stage, changed: Vec<(str, Answer)>) -> Done needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed, std.sys.IoError } {
     provide { std.sys.Fs = Within(dir), std.sys.Stdio.Capture, Apple(changed.clone()), Recorder } {
         for target in targets() {
             std.sys.Fs.make_dir_all(above(target.binary()))?
@@ -60,7 +60,7 @@ test "sign: both Mac binaries, and each is read back before it counts as signed"
     }
 }
 
-test "selftest: each binary says its version in an empty environment, Linux's without a network" {
+test "selftest: each binary says its version with new folders alone, Linux's without a network" {
     provide { std.sys.Host, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-selftest-")?
         let given = made.path().clone()
@@ -68,12 +68,20 @@ test "selftest: each binary says its version in an empty environment, Linux's wi
         let dir = std.sys.Fs.resolve(given)?
         let got = done_by(dir, .Selftest, [])?
         let boxed = "docker run --rm --network none --read-only --pull never --name chord-blood-release-"
+        let folders = "--workdir /run/work --tmpfs /run/work --tmpfs /run/home --tmpfs /run/config --tmpfs /run/state --tmpfs /run/tmp"
+        let its = "HOME=/run/home XDG_CONFIG_HOME=/run/config XDG_STATE_HOME=/run/state TMPDIR=/run/tmp"
         assert got.why == "" && [words_of(call) for call in got.calls] == [
             "$dir/$ARM --version", "/usr/bin/arch -x86_64 $dir/$INTEL --version",
-            "${boxed}x64 --mount type=bind,source=$dir/build/release/linux-x64/chord,target=/chord,readonly chord-blood:arm64 /usr/bin/timeout 60 /usr/bin/env -i /usr/x86_64-linux-gnu/lib/ld-linux-x86-64.so.2 --library-path /usr/x86_64-linux-gnu/lib /chord --version",
-            "${boxed}arm64 --mount type=bind,source=$dir/build/release/linux-arm64/chord,target=/chord,readonly chord-blood:arm64 /usr/bin/timeout 60 /usr/bin/env -i /chord --version",
+            "${boxed}x64 $folders --mount type=bind,source=$dir/build/release/linux-x64/chord,target=/chord,readonly chord-blood:arm64 /usr/bin/timeout 60 /usr/bin/env -i $its /usr/x86_64-linux-gnu/lib/ld-linux-x86-64.so.2 --library-path /usr/x86_64-linux-gnu/lib /chord --version",
+            "${boxed}arm64 $folders --mount type=bind,source=$dir/build/release/linux-arm64/chord,target=/chord,readonly chord-blood:arm64 /usr/bin/timeout 60 /usr/bin/env -i $its /chord --version",
         ]
-        for i in 0..2 { assert got.calls[i].env == .Some([]) && got.calls[i].seconds == 60 }
+        for i in 0..2 {
+            let call = got.calls[i].clone()
+            let box = above(call.cwd)
+            assert call.seconds == 60 && call.cwd == "$box/work" && call.env == .Some(["HOME=$box/home", "XDG_CONFIG_HOME=$box/config", "XDG_STATE_HOME=$box/state", "TMPDIR=$box/tmp"])
+            assert box.contains("chord-selftest-") && !std.sys.Fs.exists(box)?
+        }
+        assert got.calls[0].cwd != got.calls[1].cwd
         assert got.out.lines().len() == 4 && got.out.starts_with("self-tested $ARM\n")
         assert done_by(dir, .Selftest, [("/usr/bin/arch", says("chord 1.2.1\n"))])?.why == "$INTEL --version said chord 1.2.1, not chord 1.2.0"
         let gone = done_by(dir, .Selftest, [("docker", Answer { ended: failing("no such image\n") })])?
@@ -97,7 +105,7 @@ test "notarise: what is sent is what is signed, and each binary has its ticket i
             "xcrun notarytool submit $kept/chord.zip --keychain-profile roost-notary --wait --output-format json",
             "xcrun notarytool log an-id --keychain-profile roost-notary $kept/notarytool-log.json",
         ]
-        assert got.out == "sent to Apple; waiting for its answer, for as long as it takes\nnotarised $ARM: cdarm64\nnotarised $INTEL: cdx64\n"
+        assert got.out == "sent to Apple; waiting for its answer, for as long as it takes\nnotarised $ARM: cda64\nnotarised $INTEL: cd64\n"
         assert got.sums.len() == 2 && got.sums.get_cloned(ARM) == .Some(sha256(std.bytes.of_str("darwin-arm64"))) && got.sums.get_cloned(INTEL) == .Some(sha256(std.bytes.of_str("darwin-x64")))
         assert std.sys.Fs.read_text("$dir/$kept/chord/darwin-x64-chord")? == "darwin-x64" && std.sys.Fs.read_text("$dir/$kept/notarytool.json")? == ACCEPTED
 
@@ -110,19 +118,27 @@ test "notarise: what is sent is what is signed, and each binary has its ticket i
         for (start, answer, why) in [
             ("codesign --verify", Answer { ended: failing("SECRET") }, "$ARM does not verify"),
             ("ditto", Answer { ended: failing("full") }, "ditto -c -k --norsrc --noextattr --keepParent $kept/chord $kept/chord.zip ended with 1: full"),
-            ("xcrun notarytool submit", Answer { ended: failing("SECRET") }, "notarytool submit failed: see $kept"),
-            ("xcrun notarytool submit", says("{\"id\":\"an-id\",\"status\":\"Invalid\",\"message\":\"SECRET\"}"), "Apple did not accept $kept/chord.zip: see $kept"),
-            ("xcrun notarytool submit", says("SECRET"), "Apple did not accept $kept/chord.zip: see $kept"),
-            ("xcrun notarytool submit", says("{\"status\":\"Accepted\"}"), "notarytool accepted $kept/chord.zip without a submission id: see $kept"),
-            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "{\"ticketContents\":[{\"cdhash\":\"cdarm64\"}]}")] }, "Apple's log has no ticket for $INTEL (cdhash cdx64): see $kept/notarytool-log.json"),
-            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "{\"ticketContents\":null}")] }, "Apple's log has no ticket for $ARM (cdhash cdarm64): see $kept/notarytool-log.json"),
-            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "half a fi")] }, "Apple's log has no ticket for $ARM (cdhash cdarm64): see $kept/notarytool-log.json"),
+            ("xcrun notarytool submit", Answer { ended: failing("SECRET") }, "notarytool submit failed: see $kept/notarytool-submit.stderr"),
+            ("xcrun notarytool submit", says("{\"id\":\"an-id\",\"status\":\"Invalid\",\"message\":\"SECRET\"}"), "notarisation of $kept/chord.zip ended Invalid (submission an-id): see $kept/notarytool-log.json"),
+            ("xcrun notarytool submit", says("SECRET"), "notarisation of $kept/chord.zip ended without a status: see $kept/notarytool.json"),
+            ("xcrun notarytool submit", says("{\"status\":\"Accepted\"}"), "notarytool accepted $kept/chord.zip without a submission id: see $kept/notarytool.json"),
+            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "{\"ticketContents\":[{\"cdhash\":\"CDA64\"},{\"cdhash\":\"\"},{\"cdhash\":\"xyz\"}]}")] }, "Apple's log has no ticket for $ARM (cdhash cda64): see $kept/notarytool-log.json"),
+            ("codesign -dvvv", Answer { ended: Ended { err: "CDHash=SECRET\n" } }, "the cdhash of $ARM could not be read"),
+            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "{\"ticketContents\":[{\"cdhash\":\"cda64\"}]}")] }, "Apple's log has no ticket for $INTEL (cdhash cd64): see $kept/notarytool-log.json"),
+            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "{\"ticketContents\":null}")] }, "Apple's log has no ticket for $ARM (cdhash cda64): see $kept/notarytool-log.json"),
+            (log.clone(), Answer { makes: [("$kept/notarytool-log.json", "half a fi")] }, "Apple's log has no ticket for $ARM (cdhash cda64): see $kept/notarytool-log.json"),
             // Another binary in its place while Apple had it.
             ("xcrun notarytool submit", Answer { ended: Ended { out: ACCEPTED }, makes: [(ARM, "other")] }, "$ARM is not the one that was sent to Apple"),
             ("codesign -dvvv", says(""), "the cdhash of $ARM could not be read"),
         ] {
             let bad = done_by(dir, .Notarise, [(start.clone(), answer.clone())])?
             assert bad.why == why && !bad.out.contains("SECRET")
+        }
+        // An id that is none is not looked up.
+        for id in ["", "-x", "--output", "a b", "a/b"] {
+            assert submission_in("{\"id\":\"$id\"}").is_none()
+            let none = done_by(dir, .Notarise, [("xcrun notarytool submit", says("{\"id\":\"$id\",\"status\":\"Accepted\"}"))])?
+            assert none.why.contains("without a submission id") && !none.calls.any({ call => words_of(call).starts_with(log) })
         }
         // A refusal has Apple's reasons by it.
         let refused = done_by(dir, .Notarise, [("xcrun notarytool submit", says("{\"id\":\"an-id\",\"status\":\"Invalid\"}"))])?

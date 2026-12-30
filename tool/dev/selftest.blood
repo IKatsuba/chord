@@ -1,28 +1,41 @@
-/// Each binary of a release is started with `--version` alone, in an empty environment. No more of it: its window would read the person's own limits, so all
-/// else is seen on `fake.main` by the live checks.
+/// Each binary of a release is started with `--version` alone, with folders of its own and nothing else in its environment. No more of it: its window would
+/// read the person's own limits, so all else is seen on `fake.main` by the live checks.
 namespace dev
 
 /// Where the image has what starts a program for x64.
 priv const X64: str = "/usr/x86_64-linux-gnu/lib"
 
+/// Its home, settings, state, temporary folder and working folder are new ones in `box`.
+priv fn env_in(box: str) -> Vec<str> { ["HOME=$box/home", "XDG_CONFIG_HOME=$box/config", "XDG_STATE_HOME=$box/state", "TMPDIR=$box/tmp"] }
+
+priv const FOLDERS: [str; 5] = ["work", "home", "config", "state", "tmp"]
+
 /// Linux's are started in the image that both were built in, without a network and with nothing of the Mac but the binary, which cannot be written. The
 /// container goes away by itself, and the program in it is stopped after a minute.
-priv fn version_call(target: Target, binary: str) -> Call {
+priv fn version_call(target: Target, binary: str, box: str) -> Call {
     if target.os is .Darwin {
         let (program, args): (str, Vec<str>) = if target.cpu == "x64" { ("/usr/bin/arch", ["-x86_64", binary.clone(), "--version"]) } else { (binary.clone(), ["--version"]) }
-        return Call { program, args, env: .Some([]), seconds: 60 }
+        return Call { program, args, cwd: "$box/work", env: .Some(env_in(box)), seconds: 60 }
     }
-    let args: Vec<str> = ["run", "--rm", "--network", "none", "--read-only", "--pull", "never", "--name", "chord-blood-release-${target.cpu}", "--mount", "type=bind,source=$binary,target=/chord,readonly", BOX_IMAGE, "/usr/bin/timeout", "60", "/usr/bin/env", "-i"]
+    let args: Vec<str> = ["run", "--rm", "--network", "none", "--read-only", "--pull", "never", "--name", "chord-blood-release-${target.cpu}", "--workdir", "/run/work"]
+    for name in FOLDERS { args.append_move(["--tmpfs", "/run/$name"]) }
+    args.append_move(["--mount", "type=bind,source=$binary,target=/chord,readonly", BOX_IMAGE, "/usr/bin/timeout", "60", "/usr/bin/env", "-i"])
+    args.append_move(env_in("/run"))
     if target.cpu == "x64" { args.append_move(["$X64/ld-linux-x86-64.so.2", "--library-path", X64.clone()]) }
     args.append_move(["/chord", "--version"])
     Call { program: "docker", args }
 }
 
-fn selftest(version: str) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+fn selftest(version: str) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     for target in targets() {
         let binary = target.binary()
         if !std.sys.Fs.exists(binary)? { fail Refused { why: "$binary is missing; run build first" } }
-        let ended = tried(version_call(target, std.sys.Fs.resolve(binary)?))?
+        let made = std.r#test.TempDir.with_prefix("chord-selftest-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close(move made)?
+        let box = std.sys.Fs.resolve(given)?
+        for name in FOLDERS { std.sys.Fs.make_dir_all("$box/$name")? }
+        let ended = tried(version_call(target, std.sys.Fs.resolve(binary)?, box))?
         if !ended.is_ok() { fail Refused { why: "$binary --version failed: ${ended.err.trim()}" } }
         if ended.out != "chord $version\n" { fail Refused { why: "$binary --version said ${ended.out.trim()}, not chord $version" } }
         say("self-tested $binary")?

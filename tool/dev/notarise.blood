@@ -2,7 +2,7 @@
 /// in Apple's log.
 namespace dev
 
-/// The zip, and all that Apple answered: kept whatever came of it, and named to the person instead of being told, as it is about their account.
+/// The zip, and all that Apple answered: kept whatever came of it. A person is told the status, the id and the file, as the rest may be about an account.
 const NOTARY_DIR: str = "build/release/notarise"
 priv const NOTARY_ZIP: str = "build/release/notarise/chord.zip"
 priv const NOTARY_LOG: str = "build/release/notarise/notarytool-log.json"
@@ -28,18 +28,18 @@ fn notarise() -> Map<str, str> needs { Programs, std.sys.Fs, std.sys.Stdio, std.
     let sent = tried(Call { program: "xcrun", args: ["notarytool", "submit", NOTARY_ZIP, "--keychain-profile", NOTARY, "--wait", "--output-format", "json"] })?
     write_file("$NOTARY_DIR/notarytool.json", std.bytes.of_str(sent.out), 0o600)?
     write_file("$NOTARY_DIR/notarytool-submit.stderr", std.bytes.of_str(sent.err), 0o600)?
-    let (id, status) = (member_of(sent.out, "id"), member_of(sent.out, "status"))
+    let (id, status) = (submission_in(sent.out), member_of(sent.out, "status"))
     // The log says why, if it was refused.
     if id is .Some(its) { fetch_log(its)? }
-    if !sent.is_ok() { fail Refused { why: "notarytool submit failed: see $NOTARY_DIR" } }
-    if status != .Some("Accepted") { fail Refused { why: "Apple did not accept $NOTARY_ZIP: see $NOTARY_DIR" } }
-    if id.is_none() { fail Refused { why: "notarytool accepted $NOTARY_ZIP without a submission id: see $NOTARY_DIR" } }
+    if !sent.is_ok() { fail Refused { why: "notarytool submit failed${of_id(id)}: see $NOTARY_DIR/notarytool-submit.stderr" } }
+    if status != .Some("Accepted") { fail Refused { why: "notarisation of $NOTARY_ZIP ended ${status ?? "without a status"}${of_id(id)}: see ${if id.is_some() { NOTARY_LOG } else { "$NOTARY_DIR/notarytool.json" }}" } }
+    if id.is_none() { fail Refused { why: "notarytool accepted $NOTARY_ZIP without a submission id: see $NOTARY_DIR/notarytool.json" } }
     let tickets = tickets_in(text_of(NOTARY_LOG)?)
     for binary in mac_binaries() {
         let shown = ran(Call { program: "codesign", args: ["-dvvv", binary.clone()] }, true)?
         let hash = ""
         for line in "${shown.out}\n${shown.err}".lines() { if line.starts_with("CDHash=") { hash = line[7..].clone() } }
-        if hash.is_empty() { fail Refused { why: "the cdhash of $binary could not be read" } }
+        if hash.is_empty() || !std.enc.is_lower_hex(hash) { fail Refused { why: "the cdhash of $binary could not be read" } }
         if !tickets.contains(hash) { fail Refused { why: "Apple's log has no ticket for $binary (cdhash $hash): see $NOTARY_LOG" } }
         if sum_of(binary)? != (sums.get_cloned(binary) ?? "") { fail Refused { why: "$binary is not the one that was sent to Apple" } }
         say("notarised $binary: $hash")?
@@ -56,6 +56,15 @@ priv fn fetch_log(id: str) needs { Programs } fails { Refused } {
     fail Refused { why: "the notarisation log of $id could not be fetched" }
 }
 
+priv fn of_id(id: Option<str>) -> str { if id is .Some(its) { " (submission $its)" } else { "" } }
+
+/// The submission's id. It goes on a command line, so it is one word that is no option.
+fn submission_in(answer: str) -> Option<str> {
+    let id = member_of(answer, "id") ?? return .None
+    let is_word = std.bytes.of_str(id).all({ c => c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' })
+    if id.is_empty() || id.starts_with("-") || !is_word { .None } else { .Some(id) }
+}
+
 /// A member of what a program answered in JSON, if it is a text.
 fn member_of(answer: str, key: str) -> Option<str> {
     let doc = chord.json.read(answer) catch { std.json.Bad { .. } => return .None }
@@ -68,6 +77,6 @@ fn tickets_in(log: str) -> Vec<str> {
     let doc = chord.json.read(log) catch { std.json.Bad { .. } => return [] }
     let .Some(all) = doc.root().get("ticketContents") else { return [] }
     let hashes: Vec<str> = []
-    for i in 0..all.len() { if all.at(i) is .Some(ticket) { if ticket.get("cdhash") is .Some(hash) { if hash.as_str() is .Some(text) { hashes.push(text) } } } }
+    for i in 0..all.len() { if all.at(i) is .Some(ticket) { if ticket.get("cdhash") is .Some(hash) { if hash.as_str() is .Some(text) { if std.enc.is_lower_hex(text) { hashes.push(text) } } } } }
     hashes
 }

@@ -102,7 +102,7 @@ fn checked(target: Target, binary: str) -> str needs { Programs, std.sys.Env, st
     if !kind.contains(target.kind) { fail Refused { why: "$binary is no ${target.kind}: $kind" } }
     if target.os is .Linux { return elf_needs(target, kind, said("objdump", ["-p", binary.clone()])?)? }
     said("codesign", ["--verify", "--strict", binary.clone()])?
-    let signed = ran(Call { program: "codesign", args: ["-dv", binary.clone()] })?
+    let signed = ran(Call { program: "codesign", args: ["-dv", binary.clone()] }, true)?
     if !"${signed.out}\n${signed.err}".lines().contains("Identifier=$IDENTIFIER") { fail Refused { why: "$binary is not signed as $IDENTIFIER" } }
     let libraries = libraries_of(said("otool", ["-L", binary.clone()])?)
     if libraries != target.libraries { fail Refused { why: "$binary needs ${std.text.join(libraries, ", ")}, not the system's own library alone" } }

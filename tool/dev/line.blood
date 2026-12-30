@@ -5,15 +5,6 @@ const ORDER: [Stage; 4] = [.Build, .Notices, .Pack, .Formula]
 /// In the order in which their stages are looked at.
 const NAMING: [str; 4] = ["skip", "only", "from", "to"]
 
-fn Stage.word(s: Stage) -> str {
-    match s {
-        .Build => "build",
-        .Notices => "notices",
-        .Pack => "pack",
-        .Formula => "formula",
-    }
-}
-
 /// What a command line asks for. `Refuse` shows a help and why; `Vague` is told in one line, and nothing is released.
 @derive(Eq, Show)
 enum Asked { Help { text: str }, Refuse { help: str, why: str }, Vague { line: str }, Release { stages: Vec<Stage>, has_npm: bool }, Run { chord: Chord } }

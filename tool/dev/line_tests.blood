@@ -28,7 +28,7 @@ test "line: a release runs the stages that are left, in their own order" {
     }
 }
 
-const STAGES: str = "Expected values: \"build\", \"notices\", \"pack\", \"formula\""
+const EXPECTED: str = "Expected values: \"build\", \"notices\", \"pack\", \"formula\""
 
 test "line: what cannot be read is refused, and the first fault in the page's order is told" {
     for (words, want) in [
@@ -52,14 +52,14 @@ test "line: what cannot be read is refused, and the first fault in the page's or
         ("release chord --only build --skip pack", "Option \"--only\" conflicts with option \"--skip\"."),
         ("release chord --to pack --from sign --only build", "Option \"--only\" conflicts with option \"--from\"."),
         ("release chord --only build --to pack", "Option \"--only\" conflicts with option \"--to\"."),
-        ("release chord --only sign", "Option \"--only\" must be of type \"stage\", but got \"sign\". $STAGES"),
-        ("release chord --only build,,pack", "Option \"--only\" must be of type \"stage\", but got \"\". $STAGES"),
-        ("release chord --only=", "Option \"--only\" must be of type \"stage\", but got \"\". $STAGES"),
-        ("release chord --from build,pack", "Option \"--from\" must be of type \"stage\", but got \"build,pack\". $STAGES"),
-        ("release chord --to a --from b --skip c", "Option \"--skip\" must be of type \"stage\", but got \"c\". $STAGES"),
+        ("release chord --only sign", "Option \"--only\" must be of type \"stage\", but got \"sign\". $EXPECTED"),
+        ("release chord --only build,,pack", "Option \"--only\" must be of type \"stage\", but got \"\". $EXPECTED"),
+        ("release chord --only=", "Option \"--only\" must be of type \"stage\", but got \"\". $EXPECTED"),
+        ("release chord --from build,pack", "Option \"--from\" must be of type \"stage\", but got \"build,pack\". $EXPECTED"),
+        ("release chord --to a --from b --skip c", "Option \"--skip\" must be of type \"stage\", but got \"c\". $EXPECTED"),
         // The value of an option is no second one.
-        ("release chord --skip --skip", "Option \"--skip\" must be of type \"stage\", but got \"--skip\". $STAGES"),
-        ("release a b --to sign", "Option \"--to\" must be of type \"stage\", but got \"sign\". $STAGES"),
+        ("release chord --skip --skip", "Option \"--skip\" must be of type \"stage\", but got \"--skip\". $EXPECTED"),
+        ("release a b --to sign", "Option \"--to\" must be of type \"stage\", but got \"sign\". $EXPECTED"),
         ("release chord extra more", "Too many arguments: extra more"),
         ("release cursor-cloud-acp extra", "Too many arguments: extra"),
         ("release cursor-cloud-acp", "Argument \"package\" must be of type \"package\", but got \"cursor-cloud-acp\". Expected values: \"chord\""),
@@ -85,7 +85,7 @@ test "line: help and refusals have their streams and status, and start nothing" 
     provide { std.sys.Host, std.os.Libc } {
         assert told_by("release --help", false)? == (0, release_help(), "", 0)
         assert told_by("relase", true)? == (2, top_help(), "\n  error: Unknown command \"relase\".\n\n", 0)
-        assert told_by("release chord --only sign", true)? == (2, release_help(), "\n  error: Option \"--only\" must be of type \"stage\", but got \"sign\". $STAGES\n\n", 0)
+        assert told_by("release chord --only sign", true)? == (2, release_help(), "\n  error: Option \"--only\" must be of type \"stage\", but got \"sign\". $EXPECTED\n\n", 0)
         assert told_by("release", true)? == (1, "", "release: not clear which package to release: blood run dev.main -- release <package> (chord)\n", 0)
         for words in ["release chord", "release chord --only pack", "release chord --only notices,formula", "release chord --to build"] { assert told_by(words, false)? == (1, "", "release: a release is made on a Mac with Apple silicon\n", 0) }
         // NOTICES are made anywhere, and what goes wrong once a stage runs is one line.

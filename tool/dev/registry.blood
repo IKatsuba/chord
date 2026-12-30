@@ -11,7 +11,8 @@ fn viewed(package: str, field: str) -> Option<str> needs { Programs } fails { Re
     let ended = tried(Call { program: "npm", args: move args })?
     if ended.exit is .Code { code } && code == 0 { return .Some(ended.out.trim()) }
     let fault = npm_code(ended.err)
-    if fault == "E404" { return .None }
+    // Only one that npm itself ended with: a run goes on where there is no such package.
+    if fault == "E404" && ended.exit is .Code { .. } { return .None }
     fail Refused { why: "npm view $package $field failed${if fault.is_empty() { "" } else { ": $fault" }}" }
 }
 
@@ -19,7 +20,7 @@ fn viewed(package: str, field: str) -> Option<str> needs { Programs } fails { Re
 priv fn npm_code(said: str) -> str {
     for line in said.lines() {
         let words = line.split_whitespace()
-        if words.len() == 4 && words[0] == "npm" && words[2] == "code" && std.bytes.of_str(words[3]).all({ c => c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' }) { return words[3].clone() }
+        if words.len() == 4 && words[0] == "npm" && (words[1] == "error" || words[1] == "ERR!") && words[2] == "code" && std.bytes.of_str(words[3]).all({ c => c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' }) { return words[3].clone() }
     }
     ""
 }

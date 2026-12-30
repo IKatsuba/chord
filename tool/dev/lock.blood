@@ -1,0 +1,21 @@
+/// One release at a time in all the worktrees of a clone: two would move each other's version commits, and neither the tree nor the branch shows it.
+namespace dev
+
+/// Takes the lock, or refuses and names the process that has it. It never goes stale: what a killed run left is for the person to remove, however old, as
+/// one that waits for a browser looks no other. It is the file that the Dart release locks too. Gives its path, for `std.sys.Fs.remove` at the end.
+fn take_lock() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    // Relative in the main checkout, whole in a worktree.
+    let file = "${std.sys.Fs.resolve(said("git", ["rev-parse", "--git-common-dir"])?.trim())?}/chord-release.lock"
+    let fd = std.sys.Fs.open(file, .ReadWriteCreateNew) catch { why => if why.kind is .Exists { fail Refused { why: "another release runs in this checkout (pid ${holder_in(file)}); if it was killed, remove $file" } } else { fail why } }
+    // Nobody else's from here on, so it goes where it cannot be written.
+    errdefer { let _ = try std.sys.Fs.remove(file) }
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, std.bytes.of_str("${std.os.current_pid()}\n"))?
+    file.clone()
+}
+
+/// The process that wrote its number there, if it has yet.
+priv fn holder_in(file: str) -> str needs { std.sys.Fs } {
+    let text = (try text_of(file)).ok() ?? ""
+    if is_digits(text.trim()) { text.trim() } else { "unknown" }
+}

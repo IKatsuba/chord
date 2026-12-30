@@ -2,8 +2,26 @@
 /// is under build/release/. Nothing here signs in, publishes, notarises or tags. docs/design/CHD-700.md, section 6.
 namespace dev
 
+/// In the order they run in.
 @derive(Copy, Eq, Show)
-enum Stage { Build, Notices, Pack, Formula }
+enum Stage { Install, Quality, Build, Sign, Selftest, Notarise, Notices, Pack, Formula, Publish }
+
+const STAGES: [Stage; 10] = [.Install, .Quality, .Build, .Sign, .Selftest, .Notarise, .Notices, .Pack, .Formula, .Publish]
+
+fn Stage.word(s: Stage) -> str {
+    match s {
+        .Install => "install",
+        .Quality => "quality",
+        .Build => "build",
+        .Sign => "sign",
+        .Selftest => "selftest",
+        .Notarise => "notarise",
+        .Notices => "notices",
+        .Pack => "pack",
+        .Formula => "formula",
+        .Publish => "publish",
+    }
+}
 
 /// What is told of a run as it goes on.
 fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
@@ -141,6 +159,8 @@ fn release(stages: [Stage], has_npm: bool) needs { Programs, std.sys.Env, std.sy
                 if !stages.any({ other => other == Stage.Formula }) { say("run formula next: an earlier one is of other archives and is gone")? }
             },
             .Formula => write_formula(version)?,
+            // The command line does not name these yet.
+            .Install | .Quality | .Sign | .Selftest | .Notarise | .Publish => fail Refused { why: "there is no stage ${stage.word()} yet" },
         }
     }
 }

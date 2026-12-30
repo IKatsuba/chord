@@ -12,6 +12,10 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open(whole(root, path), how)? }
     fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(whole(root, path), bytes)? }
     fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(whole(root, path))? }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open_mode_os(whole_os(root, path), how, mode)? }
+    fn rename_os(r#from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.rename_os(whole_os(root, r#from), whole_os(root, to))? }
+    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.remove_os(whole_os(root, path))? }
+    fn sync_dir_os(dir: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.sync_dir_os(whole_os(root, dir))? }
     /// While there is a file `stuck` no temporary folder of a build goes away.
     fn remove_tree(path: str) fails { std.sys.IoError } {
         if path.contains("chord-store-") && std.sys.Fs.exists("$root/stuck")? { fail std.sys.io(.Denied, path) }
@@ -21,6 +25,8 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
 }
 
 priv fn whole(root: str, path: str) -> str { if path.starts_with("/") { path.clone() } else if path == "." { root.clone() } else { "$root/$path" } }
+
+priv fn whole_os(root: str, path: std.path.OsPath) -> std.path.OsPath { std.path.OsPath.from_str(whole(root, path.to_str_lossy())) }
 
 /// A Mac where each program does what it should, but that `broken`, by the first words of its call, ends with 1. `opt` is where lld and npm are.
 layer Mac(opt: str, broken: str): Answers {

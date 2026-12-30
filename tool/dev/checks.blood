@@ -59,7 +59,7 @@ priv fn number_at(parts: [str], i: u64) -> str {
     parts[i][at..].clone()
 }
 
-priv fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
+fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
 
 priv fn is_hex(s: str) -> bool { s.starts_with("0x") && s.len() > 2 && std.enc.is_lower_hex(s[2..]) }
 

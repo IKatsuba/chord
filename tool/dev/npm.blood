@@ -125,8 +125,7 @@ fn tarballs(version: str) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Std
     fill_box(box)?
     let got = copy_all(npm, "$box/app/npm")?
     if got != REVIEWED_NPM { fail Refused { why: "$npm is not the npm that was reviewed: $got" } }
-    let names = [target.package() for target in targets()]
-    names.push(PACKAGE.clone())
+    let names = npm_names()
     for name in names { let _ = copy_all("$NPM/${bare(name)}", "$own/work/${bare(name)}")? }
     fresh(TGZ)?
     // Before anything is packed npm itself has to say that no settings but those of the box are in its reach.

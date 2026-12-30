@@ -138,9 +138,6 @@ const DOES: str = "{\"auth\":{\"status\":{}},\"loadSession\":true,\"promptCapabi
 
 pub fn Server.new(agent: str, env: chord.host.Environment) -> Server { Server { env: env.clone(), agent: agent.clone() } }
 
-/// Whether every agent is gone.
-pub fn Server.is_over(s: Server) -> bool { s.entries.is_empty() && s.resting.is_empty() }
-
 /// Milliseconds until something wants `due`, none where nothing waits for a time.
 pub fn Server.wake(s: Server, now: chord.session.Now) -> Option<u64> {
     let least: Option<u64> = .None
@@ -275,7 +272,7 @@ pub fn Server.due(mut s: Server, now: chord.session.Now) {
     s.fade()
 }
 
-/// The way out: every agent is asked to end. With `answers` the client still hears what becomes of its requests, until `cut`.
+/// The way out: every agent is asked to end. With `answers` the client still hears what becomes of its requests.
 pub fn Server.leave(mut s: Server, answers: bool, now: chord.session.Now) {
     if s.is_leaving { return }
     s.is_leaving = true
@@ -293,12 +290,6 @@ pub fn Server.leave(mut s: Server, answers: bool, now: chord.session.Now) {
     }
     for each in mut s.resting { each.close(now) }
     s.settle(now)
-}
-
-/// Nothing more is said to the client, and nothing heard of it.
-pub fn Server.cut(mut s: Server) {
-    s.is_cut = true
-    s.out = []
 }
 
 // What the client is told.

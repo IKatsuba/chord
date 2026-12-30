@@ -703,15 +703,7 @@ fn Window.has_open_picker(w: Window) -> bool { w.picker.is_some() || w.earlier.i
 fn Window.is_behind(w: Window) -> bool { w.has_open_picker() || w.is_due() }
 
 /// Whether a picker is open and nothing goes before it, as the shortcuts and a request do.
-priv fn Window.has_picker(w: Window) -> bool { w.picker.is_some() && !w.is_help && w.heard_by().is_none() && w.app.sessions[w.here()].takes_prompts() }
-
-/// How many choices that picker lists, and in how many rows; both 0 where it has no list. For what looks at the window
-/// from outside.
-pub fn Window.listed(w: Window) -> Option<(u64, u64)> {
-    if !w.has_picker() { return .None }
-    if w.picker is .Some(p) { if p.list is .Some(list) { return .Some((list.ids.len(), list.choices.height())) } }
-    .Some((0, 0))
-}
+fn Window.has_picker(w: Window) -> bool { w.picker.is_some() && !w.is_help && w.heard_by().is_none() && w.app.sessions[w.here()].takes_prompts() }
 
 /// Whether commands match the draft and nothing goes before their list; there may be no row for it.
 fn Window.has_offers(w: Window) -> bool {

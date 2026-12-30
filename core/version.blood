@@ -2,4 +2,4 @@
 namespace chord
 
 /// The version chord says it is.
-pub const VERSION: str = "0.78.0"
+pub const VERSION: str = "0.79.0"

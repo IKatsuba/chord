@@ -1,0 +1,36 @@
+/// A channel bump must have one whole stable answer, even after an interrupted lookup.
+namespace dev
+
+test "channel bump refuses partial or multiple answers without quoting registry output" {
+    provide { std.sys.Host } {
+        for answer in ["1.2", "1.2.3\n2.0.0", "1.2.3\nprivate", "{\"latest\":\"1.2.3\"}", "1.2.3-rc.3"] {
+            provide { Saying(answer), Recorder } {
+                let made = try next_version("1.2.0", .Some("minor"), .Some("canary-2"))
+                assert made is .Err(why) && why.why == "npm's latest of @chorded/chord is no stable version"
+                assert Calls.all().len() == 1
+            }
+        }
+        provide { Npm(1, "1.2.3", "npm error code ETIMEDOUT\nprivate"), Recorder } {
+            let made = try next_version("1.2.0", .Some("fix"), .Some("next"))
+            assert made is .Err(why) && why.why == "npm view @chorded/chord dist-tags.latest failed: ETIMEDOUT"
+            assert Calls.all().len() == 1
+        }
+    }
+}
+
+test "a hyphenated channel counts only its own base and promotes without a lookup" {
+    provide { std.sys.Host, Saying("unexpected"), Recorder } {
+        let v = "2.0.0-canary-2.99"
+        assert next_version(v, .Some("2.0.0"), .Some("canary-2"))? == "2.0.0-canary-2.100"
+        assert next_version(v, .Some("2.0.1"), .Some("canary-2"))? == "2.0.1-canary-2.0"
+        assert next_version(v, .Some("2.0.0"), .None)? == "2.0.0"
+        assert Calls.all().is_empty()
+    }
+}
+
+test "only a complete version declaration changes even without a final newline" {
+    let line = "pub const VERSION: str = \"1.2.3\""
+    let prefix = "$line // old\n// $line\n"
+    assert with_version("$prefix$line", "1.2.4")? == "$prefix${line.replace("1.2.3", "1.2.4")}"
+    assert (try version_of(prefix)) is .Err(_)
+}

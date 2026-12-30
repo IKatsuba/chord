@@ -1,0 +1,122 @@
+/// After the tag is pushed, only the draft may be touched. Check the durable state after a second interruption.
+namespace dev
+
+priv const DRAFT_LINK: str = "https://github.com/IKatsuba/chord/releases/tag/untagged-42"
+
+layer DraftReplies(view: Ended, upload: Ended): Answers {
+    fn to(call: Call) -> Answer {
+        assert call.program == "gh" && call.args[0] == "release"
+        Answer { ended: if call.args[1] == "view" { view.clone() } else { upload.clone() } }
+    }
+}
+
+priv fn awaiting_assets() -> State needs { std.sys.Fs } fails { std.sys.IoError } {
+    let state = State { version: "2.3.4", channel: .None, branch: "main", base: "a".repeat(40), built: "a".repeat(40), tag: .Some(.Pushed), draft: .Some(Draft { is_made: false }) }
+    for name in npm_names() { state.npm.insert(name.clone(), .Answered) }
+    let files: Map<str, str> = Map.new()
+    for file in draft_files() {
+        std.sys.Fs.make_dir_all(above(file))?
+        std.sys.write_text(file, file)?
+        files.insert(file.clone(), sha256(std.bytes.of_str(file)))
+    }
+    state.stages.insert("pack", move files)
+    write_state(state)?
+    state
+}
+
+test "a second interruption during draft upload repeats only the five assets" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-assets-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root), std.sys.Stdio.Capture } {
+            let state = awaiting_assets()?
+            for upload in [Ended { exit: .Signal { number: 9 }, err: "PRIVATE" }, Ended {}] {
+                let current = read_state()? ?? fail Refused { why: "missing state" }
+                assert current == state
+                provide { DraftReplies(Ended { out: "$DRAFT_LINK\n" }, upload.clone()), Recorder } {
+                    let why = try { publish(mut current)?; "" } catch { Refused { why } => why.clone(), _ => ? }
+                    assert why.is_empty() == upload.is_ok() && !why.contains("PRIVATE")
+                    let calls = Calls.all()
+                    assert calls.len() == 2 && calls[0].args[1] == "view"
+                    let expected: Vec<str> = ["release", "upload", "v2.3.4", "--repo", REPOSITORY, "--clobber"]
+                    expected.append_move(draft_files())
+                    assert calls[1].args == expected
+                    assert current.is_finished() == upload.is_ok()
+                }
+            }
+            let done = read_state()? ?? fail Refused { why: "missing state" }
+            assert done.is_finished() && done.draft == .Some(Draft { is_made: true, url: DRAFT_LINK })
+            provide { Saying("unexpected"), Recorder } {
+                publish(mut done)?
+                assert Calls.all().is_empty()
+            }
+        }
+    }
+}
+
+test "a killed gh cannot report a draft absent even after writing the usual error" {
+    provide { std.sys.Host, DraftReplies(Ended { exit: .Signal { number: 9 }, err: "release not found\n" }, Ended {}), Recorder } {
+        assert (try draft_at("v2.3.4")) is .Err(_)
+        assert Calls.all().len() == 1
+    }
+}
+
+test "a clipped release address cannot stand for a draft" {
+    provide { std.sys.Host, Saying("https://github.com/IKatsuba/chord/releases/"), Recorder } {
+        assert (try draft_at("v2.3.4")) is .Err(_)
+    }
+}
+
+test "a pending final package with a broken registry reply cannot trigger a retry or tag" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-pending-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root), std.sys.Stdio.Capture } {
+            let state = awaiting_assets()?
+            state.tag = .None
+            state.draft = .None
+            state.npm.insert(PACKAGE.clone(), .Pending)
+            let file = tarball_at(PACKAGE, state.version)
+            std.sys.Fs.make_dir_all(above(file))?
+            std.sys.write_text(file, file)?
+            let packed = state.stages.get_cloned("pack") ?? fail Refused { why: "no pack" }
+            packed.insert(file.clone(), sha256(std.bytes.of_str(file)))
+            state.stages.insert("pack", move packed)
+            write_state(state)?
+            for reply in ["2.3.", "2.3.4\nPRIVATE", "{\"version\":\"2.3.4\"}"] {
+                provide { Saying(reply), Recorder } {
+                    let why = try { publish(mut state)?; "" } catch { Refused { why } => why.clone(), _ => ? }
+                    assert !why.is_empty() && !why.contains("PRIVATE")
+                    assert Calls.all().len() == 1 && words_of(Calls.all()[0]).starts_with("npm view $PACKAGE@2.3.4 version")
+                    assert state.npm.get_cloned(PACKAGE) == .Some(Npm.Pending) && read_state()? == .Some(state.clone())
+                }
+            }
+        }
+    }
+}
+
+test "a clipped create reply leaves a pending draft and a killed lookup never creates another" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-create-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root), std.sys.Stdio.Capture } {
+            let state = awaiting_assets()?
+            state.draft = .None
+            write_state(state)?
+            provide { DraftReplies(failing("release not found\n"), Ended { out: DRAFT_LINK }), Recorder } {
+                let refused = try { publish(mut state)?; false } catch { Refused { .. } => true, _ => ? }
+                assert refused && Calls.all().len() == 2 && Calls.all()[1].args[1] == "create"
+                assert state.draft == .Some(Draft { is_made: false }) && read_state()? == .Some(state.clone())
+            }
+            let pending = read_state()? ?? fail Refused { why: "missing state" }
+            provide { DraftReplies(Ended { exit: .Signal { number: 9 }, err: "release not found\n" }, Ended {}), Recorder } {
+                let refused = try { publish(mut pending)?; false } catch { Refused { .. } => true, _ => ? }
+                assert refused && Calls.all().len() == 1 && Calls.all()[0].args[1] == "view"
+                assert pending == state && read_state()? == .Some(state.clone())
+            }
+        }
+    }
+}

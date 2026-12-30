@@ -11,12 +11,12 @@
  → to Agent(Fix the parser)
    ⎿  Look at it.
  ──────────────────────────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /compact  Free up context
-  /config   Change the agent's settings for this session, such as effort
-  /context  Show how full the agent's context window is
-  /cost     Show the tokens and cost this session has spent
-  /effort   Change the agent's effort for this session
+  /clear       Start a new session with an empty transcript
+  /compact     Free up context
+  /config      Change the agent's settings for this session, such as effort
+  /context     Show how full the agent's context window is
+  /cost        Show the tokens and cost this session has spent
+  /effort      Change the agent's effort for this session
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -46,12 +46,12 @@
 9:6-27 - - bold
 10:3-17 - - dim
 11:1-79 - - dim
-12:2-56 #b1b9f9
-13:2-27 - - dim
-14:2-72 - - dim
-15:2-55 - - dim
-16:2-59 - - dim
-17:2-54 - - dim
+12:2-59 #b1b9f9
+13:2-30 - - dim
+14:2-75 - - dim
+15:2-58 - - dim
+16:2-62 - - dim
+17:2-57 - - dim
 19:0-80 p244
 20:0-1 p244
 20:79-80 p244

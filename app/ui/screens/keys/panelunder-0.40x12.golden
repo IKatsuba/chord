@@ -10,7 +10,7 @@
   cmd + a to select all input
   cmd + z to undo, with shift to redo
   ↑ ↓ for prompts, agents, background
-  ── ↓ 35 lines below ──────────────────
+  ── ↓ 36 lines below ──────────────────
 --- styles
 0:1-39 - - dim
 1:2-15 - - dim

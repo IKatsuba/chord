@@ -11,9 +11,9 @@
     │  Answer what waits on you               ctrl+x a │
     │                                                  │
     │ Commands                                         │
-    │  Clear the session                        /clear │
-    │▌ Context window                         /context │
-    │ ── ↓ 51 more · pgdn ──────────────────────────── │
+    │  Blood mode                          /blood-mode │
+    │▌ Clear the session                        /clear │
+    │ ── ↓ 52 more · pgdn ──────────────────────────── │
     ╰──────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────╮
 │ ›                                                        │
@@ -59,11 +59,11 @@
 11:6-14 - - bold+dim
 11:55-56 #b1b9f9
 12:4-5 #b1b9f9
-12:48-54 - - dim
+12:43-54 - - dim
 12:55-56 #b1b9f9
 13:4-6 #b1b9f9
-13:7-21 #b1b9f9 - bold
-13:46-56 #b1b9f9
+13:7-24 #b1b9f9 - bold
+13:48-56 #b1b9f9
 14:4-5 #b1b9f9
 14:6-54 - - dim
 14:55-56 #b1b9f9

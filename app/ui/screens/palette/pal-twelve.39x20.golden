@@ -6,14 +6,14 @@
  │                                   │
  │ ── ↑ 6 more ───────────────────── │
  │ Commands                          │
+ │  Clear the session         /clear │
  │  Context window          /context │
  │  Cost                       /cost │
  │  Effort                   /effort │
  │  Fast mode                  /fast │
  │  Fork the conversation      /fork │
- │  MCP servers                 /mcp │
- │▌ Quit chord                 /exit │
- │ ── ↓ 22 more · pgdn ───────────── │
+ │▌ MCP servers                 /mcp │
+ │ ── ↓ 23 more · pgdn ───────────── │
  ╰───────────────────────────────────╯
 ╭─────────────────────────────────────╮
 │ ›                                   │
@@ -41,26 +41,26 @@
 6:3-11 - - bold+dim
 6:37-38 #b1b9f9
 7:1-2 #b1b9f9
-7:28-36 - - dim
+7:30-36 - - dim
 7:37-38 #b1b9f9
 8:1-2 #b1b9f9
-8:31-36 - - dim
+8:28-36 - - dim
 8:37-38 #b1b9f9
 9:1-2 #b1b9f9
-9:29-36 - - dim
+9:31-36 - - dim
 9:37-38 #b1b9f9
 10:1-2 #b1b9f9
-10:31-36 - - dim
+10:29-36 - - dim
 10:37-38 #b1b9f9
 11:1-2 #b1b9f9
 11:31-36 - - dim
 11:37-38 #b1b9f9
 12:1-2 #b1b9f9
-12:32-36 - - dim
+12:31-36 - - dim
 12:37-38 #b1b9f9
 13:1-3 #b1b9f9
-13:4-14 #b1b9f9 - bold
-13:31-38 #b1b9f9
+13:4-15 #b1b9f9 - bold
+13:32-38 #b1b9f9
 14:1-2 #b1b9f9
 14:3-36 - - dim
 14:37-38 #b1b9f9

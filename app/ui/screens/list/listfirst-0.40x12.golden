@@ -3,9 +3,9 @@
  ▀▀▀▄   fake · Opus 5.6
  ▄▀▀▀   ~/work
  ──────────────────────────────────────
-  /mcp       Show the MC...o the agent
-  /model     Switch the agent's model
-  /compact   Free up con...tion so far
+  /mcp        Show the M...o the agent
+  /model      Switch the agent's model
+  /blood-mode Turn blood...hord in red
 
 ╭──────────────────────────────────────╮
 │ › /m                                 │
@@ -28,7 +28,7 @@
 2:8-14 - - dim
 3:1-39 - - dim
 4:2-38 #b1b9f9
-5:2-37 - - dim
+5:2-38 - - dim
 6:2-38 - - dim
 8:0-40 p244
 9:0-1 p244

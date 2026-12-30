@@ -3,9 +3,9 @@
  ▀▀▀▄   fake · Opus 5.6
  ▄▀▀▀   ~/work
  ──────────────────────────────────────────────────────────────────────────────
-  /fork     Fork the conversation into a new agent
-  /help     Show keyboard shortcuts
-  /mcp      Show the MCP servers chord passed to the agent
+  /fork        Fork the conversation into a new agent
+  /help        Show keyboard shortcuts
+  /mcp         Show the MCP servers chord passed to the agent
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -27,9 +27,9 @@
 2:4-5 #37cc95
 2:8-14 - - dim
 3:1-79 - - dim
-4:2-50 - - dim
-5:2-35 - - dim
-6:2-58 #b1b9f9
+4:2-53 - - dim
+5:2-38 - - dim
+6:2-61 #b1b9f9
 8:0-80 p244
 9:0-1 p244
 9:79-80 p244

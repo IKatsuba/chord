@@ -24,16 +24,16 @@
 
 
  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  /clear    Start a new session with an empty transcript
-  /compact  Free up context
-  /config   Change the agent's settings for this session, such as effort
-  /context  Show how full the agent's context window is
-  /cost     Show the tokens and cost this session has spent
-  /effort   Change the agent's effort for this session
-  /exit     Quit chord
-  /fast     Turn the agent's fast mode on or off for this session
-  /fork     Fork the conversation into a new agent
-  /help     Show keyboard shortcuts
+  /clear       Start a new session with an empty transcript
+  /compact     Free up context
+  /config      Change the agent's settings for this session, such as effort
+  /context     Show how full the agent's context window is
+  /cost        Show the tokens and cost this session has spent
+  /effort      Change the agent's effort for this session
+  /exit        Quit chord
+  /fast        Turn the agent's fast mode on or off for this session
+  /fork        Fork the conversation into a new agent
+  /help        Show keyboard shortcuts
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                                                                  │
@@ -58,16 +58,16 @@
 3:2-3 #2db88d
 3:8-31 - - dim
 24:1-119 - - dim
-25:2-56 #b1b9f9
-26:2-27 - - dim
-27:2-72 - - dim
-28:2-55 - - dim
-29:2-59 - - dim
-30:2-54 - - dim
-31:2-22 - - dim
-32:2-65 - - dim
-33:2-50 - - dim
-34:2-35 - - dim
+25:2-59 #b1b9f9
+26:2-30 - - dim
+27:2-75 - - dim
+28:2-58 - - dim
+29:2-62 - - dim
+30:2-57 - - dim
+31:2-25 - - dim
+32:2-68 - - dim
+33:2-53 - - dim
+34:2-38 - - dim
 36:0-120 p244
 37:0-1 p244
 37:119-120 p244

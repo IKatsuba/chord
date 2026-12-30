@@ -5,7 +5,7 @@
  ▀▀ ╭──────────────────────────────────────────────────────────────────╮
     │ › Search commands                                            esc │
     │                                                                  │
-    │ ── ↑ 19 more ─────────────────────────────────────────────────── │
+    │ ── ↑ 20 more ─────────────────────────────────────────────────── │
     │ fake's commands                                                  │
     │  Free up context by summarizing the conversation so far /compact │
     │  Answer data questions -- from quick lookups to f… /data:analyze │
@@ -21,8 +21,8 @@
     │  Edit the prompt in $EDITOR                               ctrl+g │
     │  Paste an image                                           ctrl+v │
     │  Toggle transcript details                                ctrl+o │
-    │  Cycle permission mode                                 shift+tab │
-    │▌ Enter bash mode                                               ! │
+    │▌ Cycle permission mode                                 shift+tab │
+    │  Enter bash mode                                               ! │
     │ ── ↓ 2 more · pgdn ───────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────╮
@@ -97,12 +97,12 @@
 21:4-5 #b1b9f9
 21:64-70 - - dim
 21:71-72 #b1b9f9
-22:4-5 #b1b9f9
-22:61-70 - - dim
-22:71-72 #b1b9f9
-23:4-6 #b1b9f9
-23:7-22 #b1b9f9 - bold
-23:69-72 #b1b9f9
+22:4-6 #b1b9f9
+22:7-28 #b1b9f9 - bold
+22:61-72 #b1b9f9
+23:4-5 #b1b9f9
+23:69-70 - - dim
+23:71-72 #b1b9f9
 24:4-5 #b1b9f9
 24:6-70 - - dim
 24:71-72 #b1b9f9

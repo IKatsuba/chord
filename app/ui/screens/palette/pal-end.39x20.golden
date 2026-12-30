@@ -4,15 +4,15 @@
  ╭───────────────────────────────────╮
  │ › Search commands             esc │
  │                                   │
- │ ── ↑ 26 more ──────────────────── │
+ │ ── ↑ 27 more ──────────────────── │
  │ Keys                              │
  │  Pick a code block       ctrl+x b │
  │  Search prompts            ctrl+r │
  │  Edit the prompt in $EDIT… ctrl+g │
  │  Paste an image            ctrl+v │
  │  Toggle transcript details ctrl+o │
- │  Cycle permission mode  shift+tab │
- │▌ Enter bash mode                ! │
+ │▌ Cycle permission mode  shift+tab │
+ │  Enter bash mode                ! │
  │ ── ↓ 2 more · pgdn ────────────── │
  ╰───────────────────────────────────╯
 ╭─────────────────────────────────────╮
@@ -55,12 +55,12 @@
 11:1-2 #b1b9f9
 11:30-36 - - dim
 11:37-38 #b1b9f9
-12:1-2 #b1b9f9
-12:27-36 - - dim
-12:37-38 #b1b9f9
-13:1-3 #b1b9f9
-13:4-19 #b1b9f9 - bold
-13:35-38 #b1b9f9
+12:1-3 #b1b9f9
+12:4-25 #b1b9f9 - bold
+12:27-38 #b1b9f9
+13:1-2 #b1b9f9
+13:35-36 - - dim
+13:37-38 #b1b9f9
 14:1-2 #b1b9f9
 14:3-36 - - dim
 14:37-38 #b1b9f9

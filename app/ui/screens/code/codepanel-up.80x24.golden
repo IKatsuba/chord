@@ -15,9 +15,9 @@
   home end for the top and the bottom     tab ← → ↑ ↓ space to answer forms
   ctrl + c to copy                        ctrl + c to stop the turn and its form
   / @ @@ for commands, files or agents    /vim for vim mode
-  ↑ ↓ to pick a completion                ctrl + p for commands
-  tab to complete a command               ? for shortcuts
-  tab enter to add a file or agent
+  ↑ ↓ to pick a completion                /blood-mode for blood mode
+  tab to complete a command               ctrl + p for commands
+  tab enter to add a file or agent        ? for shortcuts
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › text:code                                                                  │
@@ -40,9 +40,9 @@
 13:2-75 - - dim
 14:2-80 - - dim
 15:2-59 - - dim
-16:2-63 - - dim
-17:2-57 - - dim
-18:2-34 - - dim
+16:2-68 - - dim
+17:2-63 - - dim
+18:2-57 - - dim
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

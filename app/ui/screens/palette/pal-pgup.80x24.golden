@@ -6,7 +6,8 @@
     │                                                                      │
     │ ── ↑ 23 more ─────────────────────────────────────────────────────── │
     │ fake's commands                                                      │
-    │▌ Review a pull request                                       /review │
+    │▌ Run a prompt or slash command on a recurring interval         /loop │
+    │  Review a pull request                                       /review │
     │  Complete a security review of the pending changes… /security-review │
     │  Review the changed code for reuse, simplification and ef… /simplify │
     │                                                                      │
@@ -16,8 +17,7 @@
     │  Edit the prompt in $EDITOR                                   ctrl+g │
     │  Paste an image                                               ctrl+v │
     │  Toggle transcript details                                    ctrl+o │
-    │  Cycle permission mode                                     shift+tab │
-    │ ── ↓ 3 more · pgdn ───────────────────────────────────────────────── │
+    │ ── ↓ 4 more · pgdn ───────────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                            │
@@ -50,23 +50,23 @@
 6:6-21 - - bold+dim
 6:75-76 #b1b9f9
 7:4-6 #b1b9f9
-7:7-28 #b1b9f9 - bold
-7:67-76 #b1b9f9
+7:7-60 #b1b9f9 - bold
+7:69-76 #b1b9f9
 8:4-5 #b1b9f9
-8:58-74 - - dim
+8:67-74 - - dim
 8:75-76 #b1b9f9
 9:4-5 #b1b9f9
-9:65-74 - - dim
+9:58-74 - - dim
 9:75-76 #b1b9f9
-10:4-76 #b1b9f9
-11:4-5 #b1b9f9
-11:6-10 - - bold+dim
-11:75-76 #b1b9f9
+10:4-5 #b1b9f9
+10:65-74 - - dim
+10:75-76 #b1b9f9
+11:4-76 #b1b9f9
 12:4-5 #b1b9f9
-12:66-74 - - dim
+12:6-10 - - bold+dim
 12:75-76 #b1b9f9
 13:4-5 #b1b9f9
-13:68-74 - - dim
+13:66-74 - - dim
 13:75-76 #b1b9f9
 14:4-5 #b1b9f9
 14:68-74 - - dim
@@ -78,7 +78,7 @@
 16:68-74 - - dim
 16:75-76 #b1b9f9
 17:4-5 #b1b9f9
-17:65-74 - - dim
+17:68-74 - - dim
 17:75-76 #b1b9f9
 18:4-5 #b1b9f9
 18:6-74 - - dim

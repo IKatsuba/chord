@@ -8,13 +8,13 @@
                                                               ╭──────────────────────────────────────────────────────────────────────────╮
                                                               │ › Search commands                                                    esc │
                                                               │                                                                          │
-                                                              │ ── ↑ 2 more ──────────────────────────────────────────────────────────── │
+                                                              │ ── ↑ 3 more ──────────────────────────────────────────────────────────── │
                                                               │ Suggested                                                                │
-                                                              │▌ Resume a session                                                /resume │
-                                                              │  Settings                                                        /config │
+                                                              │▌ Settings                                                        /config │
                                                               │  Answer what waits on you                                       ctrl+x a │
                                                               │                                                                          │
                                                               │ Commands                                                                 │
+                                                              │  Blood mode                                                  /blood-mode │
                                                               │  Clear the session                                                /clear │
                                                               │  Context window                                                 /context │
                                                               │  Cost                                                              /cost │
@@ -79,17 +79,17 @@
 10:64-73 - - bold+dim
 10:137-138 #b1b9f9
 11:62-64 #b1b9f9
-11:65-81 #b1b9f9 - bold
+11:65-73 #b1b9f9 - bold
 11:129-138 #b1b9f9
 12:62-63 #b1b9f9
-12:129-136 - - dim
+12:128-136 - - dim
 12:137-138 #b1b9f9
-13:62-63 #b1b9f9
-13:128-136 - - dim
-13:137-138 #b1b9f9
-14:62-138 #b1b9f9
+13:62-138 #b1b9f9
+14:62-63 #b1b9f9
+14:64-72 - - bold+dim
+14:137-138 #b1b9f9
 15:62-63 #b1b9f9
-15:64-72 - - bold+dim
+15:125-136 - - dim
 15:137-138 #b1b9f9
 16:62-63 #b1b9f9
 16:130-136 - - dim

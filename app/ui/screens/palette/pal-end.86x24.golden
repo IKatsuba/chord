@@ -6,6 +6,7 @@
      │                                                                          │
      │ ── ↑ 24 more ─────────────────────────────────────────────────────────── │
      │ fake's commands                                                          │
+     │  Review a pull request                                           /review │
      │  Complete a security review of the pending changes on…  /security-review │
      │  Review the changed code for reuse, simplification and effici… /simplify │
      │                                                                          │
@@ -15,9 +16,8 @@
      │  Edit the prompt in $EDITOR                                       ctrl+g │
      │  Paste an image                                                   ctrl+v │
      │  Toggle transcript details                                        ctrl+o │
-     │  Cycle permission mode                                         shift+tab │
-     │▌ Enter bash mode                                                       ! │
-     │ ── ↓ 2 more · pgdn ───────────────────────────────────────────────────── │
+     │▌ Cycle permission mode                                         shift+tab │
+     │ ── ↓ 3 more · pgdn ───────────────────────────────────────────────────── │
      ╰──────────────────────────────────────────────────────────────────────────╯
 ╭────────────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                                  │
@@ -51,20 +51,20 @@
 6:7-22 - - bold+dim
 6:80-81 #b1b9f9
 7:5-6 #b1b9f9
-7:63-79 - - dim
+7:72-79 - - dim
 7:80-81 #b1b9f9
 8:5-6 #b1b9f9
-8:70-79 - - dim
+8:63-79 - - dim
 8:80-81 #b1b9f9
-9:5-81 #b1b9f9
-10:5-6 #b1b9f9
-10:7-11 - - bold+dim
-10:80-81 #b1b9f9
+9:5-6 #b1b9f9
+9:70-79 - - dim
+9:80-81 #b1b9f9
+10:5-81 #b1b9f9
 11:5-6 #b1b9f9
-11:71-79 - - dim
+11:7-11 - - bold+dim
 11:80-81 #b1b9f9
 12:5-6 #b1b9f9
-12:73-79 - - dim
+12:71-79 - - dim
 12:80-81 #b1b9f9
 13:5-6 #b1b9f9
 13:73-79 - - dim
@@ -76,11 +76,11 @@
 15:73-79 - - dim
 15:80-81 #b1b9f9
 16:5-6 #b1b9f9
-16:70-79 - - dim
+16:73-79 - - dim
 16:80-81 #b1b9f9
 17:5-7 #b1b9f9
-17:8-23 #b1b9f9 - bold
-17:78-81 #b1b9f9
+17:8-29 #b1b9f9 - bold
+17:70-81 #b1b9f9
 18:5-6 #b1b9f9
 18:7-79 - - dim
 18:80-81 #b1b9f9

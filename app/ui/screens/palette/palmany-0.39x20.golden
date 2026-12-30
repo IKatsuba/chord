@@ -12,8 +12,8 @@
  │  Answer what waits on y… ctrl+x a │
  │                                   │
  │ Commands                          │
- │  Clear the session         /clear │
- │ ── ↓ 52 more · pgdn ───────────── │
+ │  Blood mode           /blood-mode │
+ │ ── ↓ 53 more · pgdn ───────────── │
  ╰───────────────────────────────────╯
 ╭─────────────────────────────────────╮
 │ ›                                   │
@@ -57,7 +57,7 @@
 12:3-11 - - bold+dim
 12:37-38 #b1b9f9
 13:1-2 #b1b9f9
-13:30-36 - - dim
+13:25-36 - - dim
 13:37-38 #b1b9f9
 14:1-2 #b1b9f9
 14:3-36 - - dim

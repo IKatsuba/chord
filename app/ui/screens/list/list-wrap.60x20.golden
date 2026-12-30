@@ -9,11 +9,11 @@
 
 
  ──────────────────────────────────────────────────────────
-  /simplify         Review the change...ion and efficiency
   /status           Show the agent, m...sion and directory
   /team             Describe, keep and run teams of agents
   /theme            Choose chord's co... or light terminal
   /vim              Turn vim mode for the prompt on or off
+  /blood-mode       Turn blood mode o... off: chord in red
 
 ╭──────────────────────────────────────────────────────────╮
 │ › /                                                      │

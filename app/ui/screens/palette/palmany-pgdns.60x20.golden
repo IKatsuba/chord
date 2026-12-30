@@ -6,14 +6,14 @@
     │                                                  │
     │ ── ↑ 5 more ──────────────────────────────────── │
     │ Commands                                         │
+    │  Blood mode                          /blood-mode │
     │  Clear the session                        /clear │
     │  Context window                         /context │
     │  Cost                                      /cost │
     │  Effort                                  /effort │
     │  Fast mode                                 /fast │
-    │  Fork the conversation                     /fork │
-    │▌ MCP servers                                /mcp │
-    │ ── ↓ 46 more · pgdn ──────────────────────────── │
+    │▌ Fork the conversation                     /fork │
+    │ ── ↓ 47 more · pgdn ──────────────────────────── │
     ╰──────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────╮
 │ ›                                                        │
@@ -46,26 +46,26 @@
 6:6-14 - - bold+dim
 6:55-56 #b1b9f9
 7:4-5 #b1b9f9
-7:48-54 - - dim
+7:43-54 - - dim
 7:55-56 #b1b9f9
 8:4-5 #b1b9f9
-8:46-54 - - dim
+8:48-54 - - dim
 8:55-56 #b1b9f9
 9:4-5 #b1b9f9
-9:49-54 - - dim
+9:46-54 - - dim
 9:55-56 #b1b9f9
 10:4-5 #b1b9f9
-10:47-54 - - dim
+10:49-54 - - dim
 10:55-56 #b1b9f9
 11:4-5 #b1b9f9
-11:49-54 - - dim
+11:47-54 - - dim
 11:55-56 #b1b9f9
 12:4-5 #b1b9f9
 12:49-54 - - dim
 12:55-56 #b1b9f9
 13:4-6 #b1b9f9
-13:7-18 #b1b9f9 - bold
-13:50-56 #b1b9f9
+13:7-28 #b1b9f9 - bold
+13:49-56 #b1b9f9
 14:4-5 #b1b9f9
 14:6-54 - - dim
 14:55-56 #b1b9f9

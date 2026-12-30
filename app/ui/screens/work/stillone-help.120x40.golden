@@ -16,23 +16,23 @@
  ⏺ Agent(Fix the parser)
    ⎿  Read(lib/a.dart)
       Bash(dart test)
-      Agent(Inside)
  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter to send                           pgup pgdn or wheel to scroll           ctrl + d or ctrl + c twice to quit
-  tab to send the oldest queued now       shift + ↑ ↓ to scroll a line           ctrl + x a for what waits on you
-  shift or \ + enter for a newline        home end for the top and the bottom    ctrl + x b to pick a code block
-  ctrl + g to edit in $EDITOR             ctrl + c to copy                       c r to copy or put in the prompt
-  ctrl + v to paste an image              / @ @@ for commands, files or agents   1–9 to pick a choice
-  alt + ← → to move by word               ↑ ↓ to pick a completion               ↑ ↓ j k ← → to move or change a value
-  cmd + ← → to line start or end          tab to complete a command              enter to pick the highlighted choice
-  cmd + a to select all input             tab enter to add a file or agent       esc to reject a permission
-  cmd + z to undo, with shift to redo     esc to close completions               esc ← to leave a picker or shortcuts
-  ↑ ↓ for prompts, agents, background     ! for bash mode                        ctrl + a to show all directories
-  x to close an agent, stop background    backspace to leave bash mode           tab ← → ↑ ↓ space to answer forms
-  enter for background, details, a call   esc to interrupt or stop a command     ctrl + c to stop the turn and its form
-  ctrl + r to search prompts              shift + tab to cycle modes             /vim for vim mode
-  tab enter to take a match               ctrl + o for verbose output            ctrl + p for commands
-  esc to cancel a search                  ctrl + c to clear input                ? for shortcuts
+  enter to send                           shift + ↑ ↓ to scroll a line           ctrl + x b to pick a code block
+  tab to send the oldest queued now       home end for the top and the bottom    c r to copy or put in the prompt
+  shift or \ + enter for a newline        ctrl + c to copy                       1–9 to pick a choice
+  ctrl + g to edit in $EDITOR             / @ @@ for commands, files or agents   ↑ ↓ j k ← → to move or change a value
+  ctrl + v to paste an image              ↑ ↓ to pick a completion               enter to pick the highlighted choice
+  alt + ← → to move by word               tab to complete a command              esc to reject a permission
+  cmd + ← → to line start or end          tab enter to add a file or agent       esc ← to leave a picker or shortcuts
+  cmd + a to select all input             esc to close completions               ctrl + a to show all directories
+  cmd + z to undo, with shift to redo     ! for bash mode                        tab ← → ↑ ↓ space to answer forms
+  ↑ ↓ for prompts, agents, background     backspace to leave bash mode           ctrl + c to stop the turn and its form
+  x to close an agent, stop background    esc to interrupt or stop a command     /vim for vim mode
+  enter for background, details, a call   shift + tab to cycle modes             /blood-mode for blood mode
+  ctrl + r to search prompts              ctrl + o for verbose output            ctrl + p for commands
+  tab enter to take a match               ctrl + c to clear input                ? for shortcuts
+  esc to cancel a search                  ctrl + d or ctrl + c twice to quit
+  pgup pgdn or wheel to scroll            ctrl + x a for what waits on you
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                                                                    │
@@ -68,23 +68,23 @@
 15:6-10 - - bold
 16:6-10 #ff6b80 - bold
 16:10-21 #ff6b80
-17:6-11 - - bold
-18:1-119 - - dim
-19:2-115 - - dim
-20:2-113 - - dim
-21:2-112 - - dim
-22:2-113 - - dim
-23:2-101 - - dim
-24:2-118 - - dim
-25:2-117 - - dim
-26:2-107 - - dim
-27:2-117 - - dim
-28:2-113 - - dim
-29:2-114 - - dim
-30:2-119 - - dim
-31:2-98 - - dim
-32:2-102 - - dim
-33:2-96 - - dim
+17:1-119 - - dim
+18:2-112 - - dim
+19:2-113 - - dim
+20:2-101 - - dim
+21:2-118 - - dim
+22:2-117 - - dim
+23:2-107 - - dim
+24:2-117 - - dim
+25:2-113 - - dim
+26:2-114 - - dim
+27:2-119 - - dim
+28:2-98 - - dim
+29:2-107 - - dim
+30:2-102 - - dim
+31:2-96 - - dim
+32:2-76 - - dim
+33:2-74 - - dim
 35:0-120 p244
 36:0-1 p244
 36:119-120 p244

@@ -1,7 +1,7 @@
 # what chord draws; the seconds on the working line are 0, its first mark is the lit one
  ──────────────────────────────────────────────────────────────────────────────
-  /theme    Choose chord's colours for a dark or light terminal
-  /vim      Turn vim mode for the prompt on or off
+  /vim         Turn vim mode for the prompt on or off
+  /blood-mode  Turn blood mode on or off: chord in red
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -9,8 +9,8 @@
   ctrl+p for commands                                   Opus 5.6 · high effort
 --- styles
 0:1-79 - - dim
-1:2-63 - - dim
-2:2-50 #b1b9f9
+1:2-53 - - dim
+2:2-54 #b1b9f9
 4:0-80 p244
 5:0-1 p244
 5:79-80 p244

@@ -10,14 +10,14 @@
     │  Answer what waits on you                                   ctrl+x a │
     │                                                                      │
     │ Commands                                                             │
+    │  Blood mode                                              /blood-mode │
     │  Clear the session                                            /clear │
     │  Context window                                             /context │
     │  Cost                                                          /cost │
     │  Effort                                                      /effort │
     │  Fast mode                                                     /fast │
-    │  Fork the conversation                                         /fork │
-    │▌ MCP servers                                                    /mcp │
-    │ ── ↓ 22 more · pgdn ──────────────────────────────────────────────── │
+    │▌ Fork the conversation                                         /fork │
+    │ ── ↓ 23 more · pgdn ──────────────────────────────────────────────── │
     ╰──────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                            │
@@ -60,26 +60,26 @@
 10:6-14 - - bold+dim
 10:75-76 #b1b9f9
 11:4-5 #b1b9f9
-11:68-74 - - dim
+11:63-74 - - dim
 11:75-76 #b1b9f9
 12:4-5 #b1b9f9
-12:66-74 - - dim
+12:68-74 - - dim
 12:75-76 #b1b9f9
 13:4-5 #b1b9f9
-13:69-74 - - dim
+13:66-74 - - dim
 13:75-76 #b1b9f9
 14:4-5 #b1b9f9
-14:67-74 - - dim
+14:69-74 - - dim
 14:75-76 #b1b9f9
 15:4-5 #b1b9f9
-15:69-74 - - dim
+15:67-74 - - dim
 15:75-76 #b1b9f9
 16:4-5 #b1b9f9
 16:69-74 - - dim
 16:75-76 #b1b9f9
 17:4-6 #b1b9f9
-17:7-18 #b1b9f9 - bold
-17:70-76 #b1b9f9
+17:7-28 #b1b9f9 - bold
+17:69-76 #b1b9f9
 18:4-5 #b1b9f9
 18:6-74 - - dim
 18:75-76 #b1b9f9

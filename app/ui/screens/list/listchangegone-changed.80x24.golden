@@ -12,12 +12,12 @@
 
 
  ──────────────────────────────────────────────────────────────────────────────
-  /task-26  Does the task of number 26
-  /task-27  Does the task of number 27
-  /task-28  Does the task of number 28
-  /task-29  Does the task of number 29
-  /task-30  Does the task of number 30
-  /team     Describe, keep and run teams of agents
+  /task-27     Does the task of number 27
+  /task-28     Does the task of number 28
+  /task-29     Does the task of number 29
+  /task-30     Does the task of number 30
+  /team        Describe, keep and run teams of agents
+  /theme       Choose chord's colours for a dark or light terminal
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ › /                                                                          │
@@ -43,12 +43,12 @@
 3:8-31 - - dim
 5:1-2 - - dim
 12:1-79 - - dim
-13:2-38 - - dim
-14:2-38 - - dim
-15:2-38 - - dim
-16:2-38 - - dim
-17:2-38 - - dim
-18:2-50 #b1b9f9
+13:2-41 - - dim
+14:2-41 - - dim
+15:2-41 - - dim
+16:2-41 - - dim
+17:2-53 - - dim
+18:2-66 #b1b9f9
 20:0-80 p244
 21:0-1 p244
 21:79-80 p244

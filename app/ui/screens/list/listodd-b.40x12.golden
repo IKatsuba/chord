@@ -3,9 +3,9 @@
  ▀▀▀▄   fake · Opus 5.6
  ▄▀▀▀   ~/work
  ──────────────────────────────────────
-  /badhint   The hint is a number
-  /badinput  Input is text
-  /blank     second
+  /badhint    The hint is a number
+  /badinput   Input is text
+  /blank      second
 
 ╭──────────────────────────────────────╮
 │ › /b                                 │
@@ -27,9 +27,9 @@
 2:4-5 #37cc95
 2:8-14 - - dim
 3:1-39 - - dim
-4:2-33 #b1b9f9
-5:2-26 - - dim
-6:2-19 - - dim
+4:2-34 #b1b9f9
+5:2-27 - - dim
+6:2-20 - - dim
 8:0-40 p244
 9:0-1 p244
 9:39-40 p244

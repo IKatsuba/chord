@@ -46,6 +46,20 @@ test "lock: one release holds a clone, its worktrees too, and what it left is ne
     }
 }
 
+test "lock: the folder is the very one that git names" {
+    provide { std.sys.Host, std.sys.ProcSys, Programs.Live } {
+        let made = std.r#test.TempDir.with_prefix("chord-lock-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let dir = std.sys.Fs.resolve(given)?
+        std.sys.Fs.make_dir_all("$dir/common")?
+        provide { Inside(dir) } { said("git", ["init", "-q", "--separate-git-dir=$dir/common ", "$dir/tree"])? }
+        provide { Inside("$dir/tree") } { assert lock_or_why()? == "$dir/common /chord-release.lock" }
+        assert std.sys.Fs.list("$dir/common")?.is_empty()
+        for text in ["", "\n"] { provide { std.sys.Fs = Within(dir), Saying(text), Recorder } { assert lock_or_why()? == "git rev-parse --git-common-dir names no folder" && !std.sys.Fs.exists("chord-release.lock")? } }
+    }
+}
+
 /// A disk that opens a file, and is full.
 layer Full: std.sys.Fs needs { std.sys.Fs } {
     fn write_all(_fd: std.os.Fd, _bytes: [u8]) fails { std.sys.IoError } { fail std.sys.io(.Other { code: 28 }, "full") }

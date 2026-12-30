@@ -68,7 +68,12 @@ test "blood: any other name typed in full leaves the light where it was, as it c
     let h = blooded()
     h.tells(SKILLED)
     h.reads("/blood")
-    while h.w.lit().map({ move i => i.name.clone() }) != .Some("blood-mode") { h.reads("\u{1b}[B") }
+    // More steps than /blood has offers, and no more, so that a missing one fails below and does not hang.
+    for _ in 0..8 {
+        if h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode") { break }
+        h.reads("\u{1b}[B")
+    }
+    assert h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
     h.tells(SKILLED.replace("Give", "Take"))
     assert h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
 }

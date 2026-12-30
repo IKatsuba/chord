@@ -98,11 +98,10 @@ pub struct Item { pub name: str, pub about: str, pub title: str = "", pub takes:
 
 pub fn Item.is_own(i: Item) -> bool { !i.title.is_empty() }
 
-/// The commands of chord's own that are built, by name. Another comes in with a row here, an arm of `command` and one of the
+/// The commands of chord's own that are built, by name but for blood mode, which is last. Another comes in with a row here, an arm of `command` and one of the
 /// window's `run`. Until then its name is no name of chord's: the agent may have one of that name, and gets what is typed.
 pub fn own() -> Vec<Item> {
     [
-        Item { name: BLOOD_MODE.clone(), about: "Turn blood mode on or off: chord in red", title: "Blood mode" },
         Item { name: "clear", about: "Start a new session with an empty transcript", title: "Clear the session" },
         Item { name: "config", about: "Change the agent's settings for this session, such as effort", title: "Settings" },
         Item { name: "context", about: "Show how full the agent's context window is", title: "Context window" },
@@ -121,6 +120,7 @@ pub fn own() -> Vec<Item> {
         Item { name: "team", about: "Describe, keep and run teams of agents", title: "Teams", takes: .Words },
         Item { name: "theme", about: "Choose chord's colours for a dark or light terminal", title: "Theme" },
         Item { name: "vim", about: "Turn vim mode for the prompt on or off", title: "Vim mode" },
+        Item { name: BLOOD_MODE.clone(), about: "Turn blood mode on or off: chord in red", title: "Blood mode" },
     ]
 }
 

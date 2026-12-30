@@ -1,0 +1,116 @@
+/// A subprocess can write an answer before it is killed. Only a successful exit confirms it.
+namespace dev
+
+layer InterruptedCi(stop: str): Answers {
+    fn to(call: Call) -> Answer {
+        if call.program == "gh" { return Answer { ended: Ended { out: "true\n", err: "PRIVATE", exit: .Signal { number: 9 } } } }
+        assert call.program == "blood"
+        if words_of(call) == stop { return Answer { ended: failing("PRIVATE") } }
+        says("")
+    }
+}
+
+test "an interrupted CI lookup cannot skip local checks and a failed check stops the rest" {
+    provide { std.sys.Host } {
+        let steps = ["blood lint", "blood check", "blood test --skip-tag clock", "blood test --tag clock"]
+        for i in 0..steps.len() {
+            provide { InterruptedCi(steps[i].clone()), Recorder, std.sys.Stdio.Capture } {
+                let why = try { quality(.Some("a".repeat(40)))?; "" } catch { Refused { why } => why.clone(), _ => ? }
+                assert why == "${steps[i]} ended with 1"
+                let calls = Calls.all()
+                assert calls.len() == i + 2 && calls[0].program == "gh"
+                for at in 0..i + 1 { assert words_of(calls[at + 1]) == steps[at] }
+                assert !std.sys.Stdio.Capture.stdout_text()?.contains("PRIVATE")
+            }
+        }
+    }
+}
+
+test "a pending version cannot be committed on the word of an interrupted signing check" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-pending-sign-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = cloned_in(box)?
+        let version = version_file("1.3.0")
+        let work = "$box/chord"
+        std.sys.write_text("$work/$VERSION_FILE", version)?
+        let state = State { version: "1.3.0", channel: .None, branch: "main", base: base.clone(), built: base.clone(), commit: .Some(VersionCommit { step: .Pending, sum: sha256(std.bytes.of_str(version)) }) }
+        let resume = Guards.GoesOn { state, left: Left { stages: [.Publish], cleared: [] }, may_rebuild: false }
+        let stopped = Ended { out: "true\n", exit: .Signal { number: 9 } }
+        let got = judged(box, resume, [("git config", stopped)])?
+        assert got.calls.any({ call => words_of(call).starts_with("git config") })
+        assert !got.why.is_empty() && words_of(got.calls[got.calls.len() - 1]).starts_with("git config")
+        assert git(work, "rev-parse HEAD")? == base && text_of("$work/$VERSION_FILE")? == version
+    }
+}
+
+test "even the recorded version bytes are not a pending edit once staged by hand" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-index-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = cloned_in(box)?
+        let work = "$box/chord"
+        let version = version_file("1.3.0")
+        std.sys.write_text("$work/$VERSION_FILE", version)?
+        git(work, "add $VERSION_FILE")?
+        let state = State { version: "1.3.0", channel: .None, branch: "main", base: base.clone(), built: base.clone(), commit: .Some(VersionCommit { step: .Pending, sum: sha256(std.bytes.of_str(version)) }) }
+        let got = judged(box, .GoesOn { state, left: Left { stages: [.Publish], cleared: [] }, may_rebuild: false }, [])?
+        assert got.why.starts_with("the tree is not clean") && !got.calls.any({ call => changes(call) })
+        assert git(work, "diff --cached --name-only")? == VERSION_FILE && git(work, "rev-parse HEAD")? == base
+    }
+}
+
+test "a rehearsal cannot touch unfinished state even if the recorded binary is gone" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-rehearse-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = cloned_in(box)?
+        let work = "$box/chord"
+        let state = State { version: "1.2.0", channel: .None, branch: "main", base: base.clone(), built: base.clone() }
+        let outputs: Map<str, str> = Map.new()
+        outputs.insert(ARM.clone(), "a".repeat(64))
+        state.stages.insert("build", move outputs)
+        provide { std.sys.Fs = Within(work), std.sys.Stdio.Capture, Whole(box, []), Recorder, Known(node_sum(), npm_sum()) } {
+            write_state(state)?
+            let before = std.sys.Fs.read(STATE_FILE)?
+            let why = try { release(Selection { stages: [.Build, .Sign], is_named: true, is_dry: true })?; "" } catch { Refused { why } => why.clone(), _ => ? }
+            assert why.starts_with("--dry-run is refused while chord 1.2.0 is in progress")
+            assert std.sys.Fs.read(STATE_FILE)? == before && !std.sys.Fs.exists(".git/$LOCK")?
+            assert [words_of(call) for call in Calls.all()] == ["git rev-parse --git-common-dir"]
+        }
+    }
+}
+
+test "rerunning a build cannot reuse the old formula or publish without another pack" {
+    let state = State { version: "2.0.0", branch: "main", channel: .None, base: "a".repeat(40), built: "a".repeat(40) }
+    for stage in STAGES { if stage != Stage.Publish { state.stages.insert(stage.word(), Map.new()) } }
+    for last in [Stage.Formula, Stage.Publish] {
+        let selected = Selection { stages: [.Build, .Sign, .Notarise, last], is_named: true }
+        assert (try left_of(state, selected)) is .Err(why) && why.why.starts_with("${last.word()} needs pack's output")
+    }
+    let left = left_of(state, Selection { stages: [.Build, .Sign, .Notarise, .Pack, .Publish], is_named: true })?
+    assert left.cleared == [Stage.Build, .Sign, .Selftest, .Notarise, .Notices, .Pack, .Formula]
+    assert left.stages == [Stage.Build, .Sign, .Notarise, .Pack, .Publish]
+}
+
+test "a failed signing query with positive stdout cannot pass the initial bump guards" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-initial-sign-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        let plan = Plan { version: "1.3.0", current: "1.2.0", stages: [stage for stage in STAGES] }
+        let failed = Ended { out: "true\n", err: "PRIVATE", exit: .Code { code: 1 } }
+        let got = judged(box, .Begins { plan }, [("git config", failed)], Around { on_npm: ["$PACKAGE@1.2.0"] })?
+        assert got.calls.any({ call => words_of(call).starts_with("git config") })
+        assert !got.why.is_empty() && !got.why.contains("PRIVATE")
+        assert words_of(got.calls[got.calls.len() - 1]).starts_with("git config")
+    }
+}

@@ -159,14 +159,18 @@ fn draft_at(tag: str, way_on: str = "") -> Option<str> needs { Programs } fails 
         if ended.out == "published\n" { fail Refused { why: "$tag is a release on GitHub that is no draft$way_on" } }
         return .Some(draft_url(ended.out, tag)?)
     }
-    if ended.err.trim() == "release not found" { return .None }
+    // Only one that gh itself ended with: one that was killed knows nothing.
+    if ended.err.trim() == "release not found" && ended.exit is .Code { code } && code == 1 { return .None }
     fail Refused { why: "gh does not say whether $tag has a draft release" }
 }
 
-/// An address of ours, and no other text.
+/// The address of a draft of ours, whole and on a line of its own. GitHub has a draft at a name that it makes up, and not at the tag.
 priv fn draft_url(said: str, tag: str) -> str fails { Refused } {
+    let start = "https://github.com/$REPOSITORY/releases/tag/"
     let url = said.trim()
-    if !url.starts_with("https://github.com/$REPOSITORY/releases/") || !url.split_whitespace().contains(url) { fail Refused { why: "gh gave no address of a draft of $tag" } }
+    let name = if url.starts_with(start) { url[start.len()..].clone() } else { "" }
+    let is_made_up = name.starts_with("untagged-") && name.len() > 9 && std.bytes.of_str(name[9..]).all({ c => c >= '0' && c <= '9' || c >= 'a' && c <= 'z' })
+    if said != "$url\n" || !(is_made_up || name == tag) { fail Refused { why: "gh gave no address of a draft of $tag" } }
     url
 }
 

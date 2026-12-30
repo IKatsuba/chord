@@ -381,6 +381,22 @@ priv fn meddled(box: str, file: str, start: str, has: str, answered: u64, first:
     } }
 }
 
+priv fn draft_or_why(ended: Ended) -> str needs { std.sys.Fs } {
+    provide { Told(ended.clone()), Recorder } { try { draft_at("v2.3.4")? ?? "none" } catch { Refused { why } => why.clone() } }
+}
+
+layer Told(ended: Ended): Answers { fn to(_call: Call) -> Answer { Answer { ended: ended.clone() } } }
+
+test "publish: a draft is none only in gh's own words and status, and its address counts only whole" {
+    provide { std.sys.Host } {
+        let start = "https://github.com/IKatsuba/chord/releases"
+        assert draft_or_why(failing("release not found\n")) == "none"
+        for exit in [std.sys.Exit.Signal { number: 9 }, std.sys.Exit.Unknown, std.sys.Exit.Code { code: 4 }] { assert draft_or_why(Ended { exit, err: "release not found\n" }) == "gh does not say whether v2.3.4 has a draft release" }
+        for name in ["untagged-0a1b", "v2.3.4"] { assert draft_or_why(Ended { out: "$start/tag/$name\n" }) == "$start/tag/$name" }
+        for said in ["", "\n", "$start/\n", "$start/tag/\n", "$start/tag/untagged-\n", "$start/tag/untagged-0a1b", "$start/tag/v2.3\n", "$start/tag/untagged-1/x\n", "$start/1\n", "x $start/tag/untagged-1\n", "$start/tag/untagged-1\nx\n"] { assert draft_or_why(Ended { out: said.clone() }) == "gh gave no address of a draft of v2.3.4" }
+    }
+}
+
 test "publish: what is another by the time it would be sent, or compared with npm's, is refused" {
     provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?

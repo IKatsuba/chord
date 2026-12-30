@@ -403,10 +403,10 @@ It says `checking…` while pending, `signed in` without account details,
 snapshot of what the agent last reported; opening it makes no request.
 Account details stay out of session records and agent tools.
 
-Each session's transcript opens with a header: Chorded's mark in its
-gradient, drawn in half blocks, and beside it chord's version, the agent and
-the model the session started on, its directory and the keys to `?` and
-`/help`; a resumed session's adds `resumed · <age> · <title>`, a child's
+The transcript header shows Chorded's mark in half blocks in its gradient,
+or a drop in blood mode. Beside it are chord's version, the starting agent
+and model, the directory and the keys to `?` and `/help`. A resumed session
+adds `resumed · <age> · <title>`, a child's
 name before the title, or its first prompt if untitled. Titles wrap without
 cutting. The picker and header keep the title read when opened. The
 conversation grows down from the header;
@@ -553,6 +553,13 @@ saves it to your settings file, and Esc goes back. Auto, the default, asks
 the terminal for its background as chord starts. chord never colours plain
 text, so it stays your terminal's own, and `NO_COLOR` turns every colour off
 whatever the theme.
+
+`/blood-mode` turns blood mode on or off in any theme. Red takes the place
+of chord's green and a drop replaces the mark at startup and in the header.
+The working line shows a falling drop and words such as `Pumping` and
+`Drawing blood`. As you turn it on, blood runs down the screen for about
+a second. Any key stops it at once and still does its usual work. With
+`NO_COLOR` there's no colour and nothing runs down the screen.
 
 `/vim` turns vim mode on for the prompt, and off again; the choice is kept
 for the next start. The box starts in insert mode, where it types as ever,
@@ -1156,6 +1163,7 @@ both.
 | `teamSelection`               | preferences and allowlists for agent-selected team runs; see below |                     |
 | `preferredNotifChannel`        | how the terminal is told chord waits on you          |                     |
 | `theme`                        | chord's colours, as `/theme` chooses them; user's file only | `/theme`     |
+| `bloodMode`                    | `"on"` or `"off"` (the default), user's file only | `/blood-mode`       |
 | `editorMode`                   | `vim` for vim mode in the prompt, as `/vim` leaves it; user's file only | `/vim` |
 | `mouse`                        | `false` leaves the mouse to the terminal; user's file only |                     |
 | `copyOnSelect`                 | `false` leaves a drag's selection for ctrl+c to copy (on by default); user's file only |                     |
@@ -1182,17 +1190,17 @@ forever; cancelling the call does not stop the read.
 old and new values and asks in its box, under any permission mode. One
 change waits at a time; another is refused until you answer.
 An unchanged value or an absent key's removal asks and writes nothing.
-The tool may change `theme`, `editorMode`, `mouse`, `copyOnSelect`,
+The tool may change `theme`, `bloodMode`, `editorMode`, `mouse`, `copyOnSelect`,
 `offeredAgents`, `preferredNotifChannel`, `agent`, `agents.<name>.model`,
 `agents.<name>.effort`, `teamSelection.intent`, `teamSelection.prefer.agent`
 and `teamSelection.prefer.model`. Everything else stays a hand edit,
 including commands, permission modes, MCP servers and team constraints.
 A checked project value that wins over the user's is named above the box.
 
-Saved `theme` and `editorMode` take effect at once, as does `offeredAgents`
-in `/new`'s list. Team selection preferences apply at the next selection;
-the rest at the next start. Other windows and hand edits take effect at
-the next start, except team selection preferences.
+Changes to `theme`, `bloodMode` and `editorMode` take effect at once, as
+does `offeredAgents` in `/new`'s list. Team selection preferences apply at
+the next selection, even after hand edits or changes in other windows.
+All other changes take effect at the next start.
 
 When a turn ends, a permission is asked or the agent asks you to fill in a form
 or open a link, chord tells the terminal, so a window in the background can say
@@ -1256,10 +1264,10 @@ variable, with the last write kept. This report is independent of
 `dark-daltonized`, `light-daltonized`, `dark-ansi` and `light-ansi`. It is
 about your terminal and your eyes rather than a project, so it is read only
 from the user's file, and one in a project's file is reported and left out.
-`/theme` writes it there, keeping the file's other keys. `editorMode`,
-`normal` (the default) or `vim` as Claude Code names them, is read from the
-user's file alone for the same reason, and `/vim` writes it there the same
-way.
+`bloodMode` and `editorMode` also belong in the user's file alone. Blood
+mode is off unless `bloodMode` is `"on"`. `editorMode` takes `normal` (the
+default) or `vim`. `/theme`, `/blood-mode` and `/vim` save your choices
+there, keeping the other keys.
 
 chord reads the mouse, so the wheel and the trackpad scroll the
 transcript (or an overflowing permission request), and a drag selects text.
@@ -1459,10 +1467,10 @@ column: `✗ turn failed`, `✓ new reply` or `← new message`, cleared when
 you open the agent. A failed turn leaves the agent open and idle;
 `✗ failed to start` means it never came up, `✗ exited` that its process
 is gone. Folded teams use the same words and clocks.
-`working` uses the theme's accent, dimmed; in `dark-ansi` and `light-ansi`
-it uses dimmed green, keeping it apart from the permission warning's
-yellow. `idle`, `✓ new reply` and `← new message` are dim; a permission
-keeps its warning colour. `/team show` uses the same colours.
+`working` uses the theme's dimmed accent. In `dark-ansi` and `light-ansi`
+it's green by default and red in blood mode. `idle`, `✓ new reply` and
+`← new message` are dim. A permission keeps its warning colour.
+`/team show` uses the same colours.
 As room narrows, effort, model and the mark's words give way in that order;
 its glyph stays. Names and state words wrap without cutting, their
 lines counted toward the list's limit. In a short window, the list folds

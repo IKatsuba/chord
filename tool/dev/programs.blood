@@ -62,9 +62,12 @@ priv fn env_map(entries: [str]) -> std.sys.EnvMap fails { std.Malformed } {
     out
 }
 
+/// Runs it, however it ends.
+fn tried(call: Call) -> Ended needs { Programs } fails { Refused } { Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } } }
+
 /// Runs it, and refuses any end but status 0, telling what it said unless that is a `secret`.
 pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fails { Refused } {
-    let ended = Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } }
+    let ended = tried(call)?
     let how = match ended.exit {
         .Code { code } => if code == 0 { return ended } else { "$code" },
         .Signal { number } => chord.session.signal_name(number.to_i32()),

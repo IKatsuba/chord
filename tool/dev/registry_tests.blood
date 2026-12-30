@@ -1,0 +1,24 @@
+/// What is made of npm's answers.
+namespace dev
+
+/// An npm that ends with this status and says this.
+layer Npm(code: u8, out: str, err: str): Answers { fn to(_call: Call) -> Answer { Answer { ended: Ended { exit: .Code { code }, out: out.clone(), err: err.clone() } } } }
+
+test "registry: npm keeps its files under build/, and of a fault its code alone is told" {
+    provide { std.sys.Host } {
+        let log = "npm error A complete log of this run can be found in: /Users/somebody/.npm/_logs/x.log\n"
+        let cases = [
+            (0u8, "1.2.3\n", "npm warn as somebody\n", "1.2.3"), (0, "", "", ""),
+            (1, "", "npm error code E404\nnpm error 404 Not Found\n$log", "none"), (1, "", "npm ERR! code E404\n", "none"),
+            (1, "somebody\n", "npm error code ENOTFOUND\n$log", "npm view a@1 version failed: ENOTFOUND"), (1, "somebody\n", log, "npm view a@1 version failed"),
+            (1, "", "npm error code /Users/somebody\n", "npm view a@1 version failed"), (1, "", "npm warn code\nnot code E404 of ours\n", "npm view a@1 version failed"),
+        ]
+        for (code, out, err, want) in cases {
+            provide { Npm(code, out, err), Recorder } {
+                let got = try { viewed("a@1", "version")? ?? "none" } catch { Refused { why } => why.clone() }
+                assert got == want
+                assert Calls.all() == [Call { program: "npm", args: ["view", "a@1", "version", "--cache=build/npm-cache", "--logs-max=0", "--no-update-notifier"] }]
+            }
+        }
+    }
+}

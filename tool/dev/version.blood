@@ -65,7 +65,6 @@ priv fn bumped(from: semver.Version, bump: str) -> str {
 
 /// npm's latest of the main package.
 priv fn latest_stable() -> semver.Version needs { Programs } fails { Refused } {
-    let latest = said("npm", ["view", PACKAGE, "dist-tags.latest"])?.trim()
-    if chord.versions.valid(latest) == .Some(latest.clone()) { if chord.versions.parsed(latest) is .Some(its) { if !its.is_prerelease() { return its.clone() } } }
-    fail Refused { why: "npm's latest $latest is no stable version" }
+    if chord.versions.parsed(viewed(PACKAGE, "dist-tags.latest")? ?? "") is .Some(its) { if !its.is_prerelease() { return its.clone() } }
+    fail Refused { why: "npm's latest of $PACKAGE is no stable version" }
 }

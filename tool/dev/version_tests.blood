@@ -8,7 +8,7 @@ priv fn made_of(current: str, wanted: str, channel: str, stable: str = "0.67.0")
     provide { Saying("$stable\n"), Recorder } {
         let made = try { next_version(current, given(wanted), given(channel))? } catch { Refused { why } => "no: $why" }
         let calls = Calls.all()
-        assert calls.is_empty() || calls == [Call { program: "npm", args: ["view", "@chorded/chord", "dist-tags.latest"] }]
+        assert calls.is_empty() || calls == [Call { program: "npm", args: ["view", "@chorded/chord", "dist-tags.latest", "--cache=build/npm-cache", "--logs-max=0", "--no-update-notifier"] }]
         (made, !calls.is_empty())
     }
 }
@@ -45,7 +45,8 @@ test "version: on a channel a bump counts from npm's latest, and the number from
         ]
         for (current, wanted, channel, want) in cases { assert made_of(current, wanted, channel) == (want.clone(), true) }
         assert made_of("1.0.0-next.12", "major", "next", "1.0.0").0 == "2.0.0-next.0"
-        for latest in ["latest", "1.0.0-next.0", "", "v1.0.0"] { assert made_of("0.67.0", "major", "next", latest) == ("no: npm's latest $latest is no stable version", true) }
+        assert made_of("0.67.0", "major", "next", "v1.0.0").0 == "2.0.0-next.0"
+        for latest in ["latest", "1.0.0-next.0", "", "/Users/somebody"] { assert made_of("0.67.0", "major", "next", latest) == ("no: npm's latest of @chorded/chord is no stable version", true) }
     }
 }
 

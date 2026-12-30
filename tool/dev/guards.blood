@@ -25,7 +25,9 @@ fn preflight(plan: Plan) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, st
         level_with_origin(channel_in(plan.version)?)?
         untagged(tag_of(plan.version))?
         gh_signed_in()?
+        if draft_at(tag_of(plan.version))?.is_some() { fail Refused { why: "${tag_of(plan.version)} has a draft release on GitHub already" } }
     }
+    if plan.version != plan.current { signing_is_on()? }
     ready_for(plan.stages, plan.is_dry)?
 }
 
@@ -133,13 +135,18 @@ fn branch_now() -> Option<str> needs { Programs } fails { Refused } {
 }
 
 /// What origin has at this reference now, by a question that writes nothing to the clone.
+/// What origin has under this name. Only an answer of nothing, or of other names that end in this one, says that it has none: one that was cut off says nothing.
 fn on_origin(reference: str) -> Option<str> needs { Programs } fails { Refused } {
+    let found: Option<str> = .None
     for line in git_said(["ls-remote", "origin", reference.clone()])?.lines() {
         let parts = line.split("\t")
-        if parts.len() == 2 && parts[1] == reference { return .Some(parts[0].clone()) }
+        if parts.len() != 2 || !is_object(parts[0]) || (parts[1] != reference && !parts[1].ends_with("/$reference")) { fail Refused { why: "git ls-remote origin $reference gave an answer that is no reference" } }
+        if parts[1] == reference { found = .Some(parts[0].clone()) }
     }
-    .None
+    found
 }
+
+priv fn is_object(name: str) -> bool { (name.len() == 40 || name.len() == 64) && std.enc.is_lower_hex(name) }
 
 priv fn level_with_origin(channel: Option<str>) needs { Programs } fails { Refused } {
     let wanted = channel ?? "main"
@@ -170,6 +177,9 @@ priv fn untagged(tag: str) needs { Programs } fails { Refused } {
     if at.here.is_some() { fail Refused { why: "$tag is a tag already" } }
     if at.origin is .Some(commit) { fail Refused { why: "$tag is a tag on origin already: $commit" } }
 }
+
+/// The version commit is signed as git is set up, and not in another way.
+priv fn signing_is_on() needs { Programs } fails { Refused } { if tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } } }
 
 /// It names the person's accounts, so nothing of what it says is told.
 fn gh_signed_in() needs { Programs } fails { Refused } { if !tried(Call { program: "gh", args: ["auth", "status", "--hostname", "github.com"] })?.is_ok() { fail Refused { why: "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in" } } }

@@ -24,7 +24,7 @@ layer World(box: str, stop_at: u64, is_done: bool, late: u64, changed: Vec<(str,
                 all.count({ each => each == start })
             }
             if ended == LATER && count == 1 { break }
-            if ended == THROUGH { let _ = git_in("$box/chord", call.args) }
+            if ended == THROUGH { if call.program == "git" { let _ = git_in("$box/chord", call.args) } else { noted("$box/npm.txt", words) } }
             return Answer { ended: ended.clone() }
         } }
         let ended: Ended = match call.program {
@@ -35,6 +35,7 @@ layer World(box: str, stop_at: u64, is_done: bool, late: u64, changed: Vec<(str,
                     Ended {}
                 } else {
                     let (package, version) = pin_of(call.args[1]) catch { Refused { .. } => ("", "") }
+                    if call.args[2] == "dist.integrity" { return says("sha512-${std.enc.base64_str(std.crypto.sha512((try std.sys.Fs.read("$box/chord/${tarball_at(package, version)}")).ok() ?? []), .Standard)}\n") }
                     let count = std.sync.Shared.with_mutex(asked) { mut all =>
                         all.push(package.clone())
                         all.count({ each => each == package })
@@ -69,6 +70,12 @@ const NO_STOP: u64 = 1000
 struct Fate { stop_at: u64 = NO_STOP, is_done: bool = false, late: u64 = 0, changed: Vec<(str, Ended)> = [], is_there: bool = true }
 
 struct Went { why: str, calls: Vec<Call>, out: str, err: str }
+
+/// Has git sign commits in this clone, by a program that signs nothing.
+priv fn signs(work: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    write_file("$work/.git/signer", std.bytes.of_str("#!/bin/sh\ncat >/dev/null\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n'\nprintf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n"), 0o755)?
+    std.sys.write_text("$work/.git/config", "${in_notes("$work/.git/config")}[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = $work/.git/signer\n")?
+}
 
 /// What a run says from its state on: the version commit, and all of publish. It takes the state that is there, or else begins 1.3.0 with every tarball packed.
 priv fn goes(box: str, fate: Fate = Fate {}) -> Went needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys } fails { std.Malformed, std.sys.IoError } {
@@ -113,19 +120,24 @@ priv fn all_out(box: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.P
 }
 
 test "publish: the commit goes out first, then npm with the main package last, the tag and the draft" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
         let box = std.sys.Fs.resolve(given)?
         cloned_in(box)?
+        signs("$box/chord")?
+        // Another tag that this clone has, and a setting that would push it along.
+        git("$box/chord", "tag -a -m mine mine")?
+        git("$box/chord", "config push.followTags true")?
         let got = goes(box)?
+        assert git("$box/chord", "ls-remote origin refs/tags/mine")? == ""
         assert got.why == "" && got.err == "" && all_out(box)?
         let head = git("$box/chord", "rev-parse HEAD")?
         let names = npm_names()
-        let want: Vec<str> = ["git commit --quiet --message chore: chord v1.3.0 -- core/version.blood", "git push --quiet origin $head:refs/heads/main"]
+        let want: Vec<str> = ["git commit --quiet --message chore: chord v1.3.0 -- core/version.blood", "git push --quiet --no-follow-tags origin $head:refs/heads/main"]
         for name in names { want.push("npm publish --access public build/release/tgz/${tarball(name, "1.3.0")}") }
-        want.append_move(["git tag --annotate v1.3.0 --message chord v1.3.0 $head", "git push --quiet origin refs/tags/v1.3.0:refs/tags/v1.3.0"])
+        want.append_move(["git tag --annotate v1.3.0 --message chord v1.3.0 $head", "git push --quiet --no-follow-tags origin refs/tags/v1.3.0:refs/tags/v1.3.0"])
         want.push("gh release create v1.3.0 --repo IKatsuba/chord --draft --verify-tag --title chord v1.3.0 --notes  build/release/archives/chord-darwin-arm64.tar.gz build/release/archives/chord-darwin-x64.tar.gz build/release/archives/chord-linux-x64.tar.gz build/release/archives/chord-linux-arm64.tar.gz build/release/archives/SHA256SUMS")
         assert [words_of(call) for call in got.calls if is_act(call)] == want
         for call in got.calls { if call.program == "npm" && call.args[0] == "publish" { assert call.way == Way.Handed } }
@@ -140,20 +152,24 @@ test "publish: the commit goes out first, then npm with the main package last, t
 }
 
 /// Kills a release before and behind each of these acts, in a copy of the clone of its own, and has another run end it.
-priv fn killed_at(dir: str, from: u64, to: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys } fails { std.Malformed, std.sys.IoError, Refused } {
+priv fn killed_at(dir: str, from: u64, to: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed, std.sys.IoError, Refused } {
     std.sys.Fs.make_dir_all("$dir/first")?
     cloned_in("$dir/first")?
+    signs("$dir/first/chord")?
     for stop_at in from..to { for is_done in [false, true] {
         let box = "$dir/$stop_at$is_done"
         provide { Programs.Live } { ran(Call { program: "/bin/cp", args: ["-R", "$dir/first", box.clone()] })? }
+        // The signer's path is in its settings.
+        signs("$box/chord")?
         let first = goes(box, Fate { stop_at, is_done })?
         assert !first.why.is_empty() && !first.why.contains("abandons it")
-        assert "$stop_at $is_done ${goes(box)?.why}" == "$stop_at $is_done " && all_out(box)?
+        // npm holds back what it has for a while.
+        assert "$stop_at $is_done ${goes(box, Fate { late: 5 })?.why}" == "$stop_at $is_done " && all_out(box)?
     } }
 }
 
 test "publish: killed before or behind the commit, its push and the first package, the next run ends with each act done once" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
@@ -162,7 +178,7 @@ test "publish: killed before or behind the commit, its push and the first packag
 }
 
 test "publish: killed before or behind the next two packages, the next run ends with each act done once" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
@@ -171,7 +187,7 @@ test "publish: killed before or behind the next two packages, the next run ends 
 }
 
 test "publish: killed before or behind the last two packages, the next run ends with each act done once" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
@@ -180,7 +196,7 @@ test "publish: killed before or behind the last two packages, the next run ends 
 }
 
 test "publish: killed before or behind the tag, its push and the draft, the next run ends with each act done once" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
@@ -189,13 +205,14 @@ test "publish: killed before or behind the tag, its push and the draft, the next
 }
 
 test "publish: what npm, git and GitHub refuse ends it there, and what nobody recorded is not taken for its own" {
-    provide { std.sys.Host, std.sys.ProcSys } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-publish-")?
         let given = made.path().clone()
         defer std.r#test.TempDir.close_quiet(move made)
         let box = std.sys.Fs.resolve(given)?
         let work = "$box/chord"
         let base = cloned_in(box)?
+        signs(work)?
         let secret = failing("SECRET")
 
         // git makes no commit: the file is as it was, and the next run makes it.
@@ -208,7 +225,7 @@ test "publish: what npm, git and GitHub refuse ends it there, and what nobody re
         let lost = goes(box, Fate { changed: [("git push", secret.clone()), ("git ls-remote", secret.clone())] })?
         assert lost.why.starts_with("git ls-remote origin refs/heads/main ended with 1") && !lost.calls.any({ call => call.program == "npm" })
         let silent = goes(box, Fate { changed: [("git push", secret.clone()), ("git ls-remote", LATER)] })?
-        assert silent.why == "git push origin main failed, and origin does not say whether it has chore: chord v1.3.0; the commit stays, and `blood run dev.main -- release chord` settles it" && git(work, "rev-parse HEAD~1")? == base
+        assert silent.why == "git push origin main failed, and whether origin has chore: chord v1.3.0 is not known: git ls-remote origin refs/heads/main ended with no status; the commit stays, and `blood run dev.main -- release chord` settles it" && git(work, "rev-parse HEAD~1")? == base
         // It took it, and the push failed all the same.
         assert goes(box, Fate { is_there: false, changed: [("git push", THROUGH)] })?.out.starts_with("committed chore: chord v1.3.0 and pushed it to origin main\n")
 
@@ -219,14 +236,17 @@ test "publish: what npm, git and GitHub refuse ends it there, and what nobody re
         assert goes(box, Fate { changed: [("npm publish", secret.clone())] })?.why == "npm publish of build/release/tgz/${tarball(first, "1.3.0")} failed"
         // The second is there already and was never begun.
         noted("$box/npm.txt", "x/${tarball("@chorded/chord-darwin-x64", "1.3.0")}")
-        assert goes(box)?.why == "npm has @chorded/chord-darwin-x64@1.3.0, which this release did not publish$LAST"
+        let theirs = goes(box)?
+        // The first is published again, and that is said.
+        assert theirs.err.starts_with("release: an earlier run was stopped while it published $first@1.3.0; asking npm for 2 minutes whether it has it\nrelease: still waiting for $first@1.3.0 (1 of 2 minutes)\n") && theirs.out.contains("npm does not have $first@1.3.0: it is published again\nnpm publish $first@1.3.0 (1 of 5): waiting for you\n")
+        assert theirs.why == "npm has @chorded/chord-darwin-x64@1.3.0, which this release did not publish$LAST"
         std.sys.write_text("$box/npm.txt", "npm publish --access public build/release/tgz/${tarball(first, "1.3.0")}\n")?
 
         // Bytes that pack did not leave.
         let tgz = "build/release/tgz/${tarball("@chorded/chord-linux-x64", "1.3.0")}"
         std.sys.write_text("$work/$tgz", "other")?
         let other = goes(box)?
-        assert other.why == "$tgz is not what pack left: its sha256 is ${sha256(std.bytes.of_str("other"))}, the state recorded ${sha256(std.bytes.of_str(tgz))}" && !other.calls.any({ call => words_of(call).contains("tgz/chorded-chord-linux-x64") })
+        assert other.why == "$tgz is not what pack left: its sha256 is ${sha256(std.bytes.of_str("other"))}, the state recorded ${sha256(std.bytes.of_str(tgz))}" && !other.calls.any({ call => call.program == "npm" })
         std.sys.write_text("$work/$tgz", tgz)?
         std.sys.Fs.remove("$work/$ARCHIVES/$SUMS")?
         let gone = goes(box)?
@@ -246,11 +266,110 @@ test "publish: what npm, git and GitHub refuse ends it there, and what nobody re
         git(work, "tag v1.3.0 $base")?
         assert goes(box)?.why == "v1.3.0 is on $base, not on ${git(work, "rev-parse HEAD")?}, which the release built"
         git(work, "tag -d v1.3.0")?
+        // Somebody else's draft of the tag, before this release began one.
+        let foreign = goes(box, Fate { changed: [("gh release view", Ended { out: "https://github.com/IKatsuba/chord/releases/tag/untagged-9\n" })] })?
+        assert foreign.why.starts_with("v1.3.0 has a draft release already, which this release did not make") && !foreign.calls.any({ call => words_of(call).starts_with("gh release upload") })
         let draft = goes(box, Fate { changed: [("gh release create", secret.clone())] })?
         assert draft.why.starts_with("v1.3.0 is on npm and tagged, but its draft release failed; `gh release create v1.3.0 --repo IKatsuba/chord --draft --verify-tag --title 'chord v1.3.0' --notes '' build/")
         assert goes(box, Fate { changed: [("gh release view", secret.clone())] })?.why == "gh does not say whether v1.3.0 has a draft release"
         assert goes(box, Fate { changed: [("gh release view", Ended { out: "published\n" })] })?.why == "v1.3.0 is a release on GitHub that is no draft$LAST"
+        let away = goes(box, Fate { changed: [("gh release view", Ended { out: "https://github.com/x/y/releases/1\n" })] })?
+        assert away.why == "gh gave no address of a draft of v1.3.0" && !away.calls.any({ call => words_of(call).starts_with("gh release upload") })
         assert goes(box)?.why == "" && all_out(box)?
+    }
+}
+
+test "publish: a version commit without a signature is undone and not pushed, and one that origin may have is kept" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-publish-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let work = "$box/chord"
+        let base = cloned_in(box)?
+        // git does not sign here.
+        let plain = goes(box)?
+        assert plain.why == "git has not signed chore: chord v1.3.0, so chore: chord v1.3.0 is undone" && !plain.calls.any({ call => words_of(call).starts_with("git push") })
+        assert git(work, "rev-parse HEAD")? == base && !std.sys.Fs.exists("$work/.release/chord")?
+        // Killed behind the commit, and that made again by hand without one.
+        signs(work)?
+        assert !goes(box, Fate { stop_at: 0, is_done: true })?.why.is_empty() && provide { Programs.Live } { provide { Inside(work) } { is_signed("HEAD")? } }
+        git(work, "commit -q --amend --no-gpg-sign --no-edit")?
+        let again = goes(box)?
+        assert again.why.starts_with("git has not signed") && !again.calls.any({ call => words_of(call).starts_with("git push") }) && git(work, "rev-parse HEAD")? == base
+
+        // The push went through, was told to have failed, and somebody pushed another on top.
+        git(box, "clone -q origin.git other")?
+        let lost = goes(box, Fate { changed: [("git push", THROUGH), ("git ls-remote", LATER)] })?
+        assert lost.why.contains("is not known") && lost.why.contains("the commit stays")
+        let ours = git(work, "rev-parse HEAD")?
+        let cut = goes(box, Fate { changed: [("git ls-remote", Ended { out: "$ours\trefs/heads/ma" })] })?
+        assert cut.why == "git ls-remote origin refs/heads/main gave an answer that is no reference" && !cut.calls.any({ call => is_act(call) }) && git(work, "rev-parse HEAD")? == ours && std.sys.Fs.exists("$work/.release/chord/state.json")?
+        git("$box/other", "pull -q")?
+        committed("$box/other", "theirs.txt", "x")?
+        git("$box/other", "push -q origin main")?
+        let top = git("$box/other", "rev-parse HEAD")?
+        let unknown = goes(box)?
+        assert unknown.why == "origin's main is at $top, which this clone does not have: git fetch origin gets it" && git(work, "rev-parse HEAD")? == ours && std.sys.Fs.exists("$work/.release/chord/state.json")?
+        git(work, "fetch -q origin")?
+        assert goes(box, Fate { is_there: false })?.out.starts_with("committed chore: chord v1.3.0 and pushed it to origin main\n")
+    }
+}
+
+test "publish: a package that a stopped run began is npm's by its bytes, whether it comes late or the second publish is refused" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-publish-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        signs("$box/chord")?
+        let first = "@chorded/chord-darwin-arm64@1.3.0"
+        let publishes = "npm publish --access public ${tarball_at("@chorded/chord-darwin-arm64", "1.3.0")}"
+        // npm took it, and the run was killed. It is looked at by its bytes.
+        assert !goes(box, Fate { stop_at: 2, is_done: true })?.why.is_empty()
+        for said in [Ended { out: "sha512-other\n" }, failing("npm error code E404\n")] {
+            let theirs = goes(box, Fate { late: 2, changed: [("npm view $first dist.integrity", said.clone())] })?
+            assert theirs.why == "what npm has as $first is not build/release/tgz/chorded-chord-darwin-arm64-1.3.0.tgz$LAST" && !theirs.calls.any({ call => words_of(call).starts_with("npm publish") })
+        }
+        // It comes only after two minutes: the second publish is refused, and that is waited out.
+        let late = goes(box, Fate { late: 20, is_there: true, changed: [(publishes.clone(), failing("")), ("npm publish --access public build/release/tgz/chorded-chord-darwin-x64", failing(""))] })?
+        assert late.err.contains("release: npm did not take $first again; it may still be validating the first one\n") && in_notes("$box/npm.txt") == "$publishes\n"
+        assert late.why == "npm publish of build/release/tgz/chorded-chord-darwin-x64-1.3.0.tgz failed"
+        // The second is not there at all, and is refused twice.
+        let never = goes(box, Fate { changed: [("npm publish", failing(""))] })?
+        assert never.why == "npm publish of build/release/tgz/chorded-chord-darwin-x64-1.3.0.tgz failed, and npm view @chorded/chord-darwin-x64@1.3.0 version did not answer in 15 minutes; `blood run dev.main -- release chord` asks again"
+        assert never.calls.count({ call => call.program == "/bin/sleep" }) == 8 + 59
+        assert goes(box)?.why == "" && all_out(box)?
+    }
+}
+
+/// An npm that has all, while somebody writes over an archive.
+layer Meddling(file: str): Answers needs { std.sys.Fs } {
+    fn to(call: Call) -> Answer {
+        if words_of(call).starts_with("git ls-remote") { let _ = try std.sys.write_text(file, "other") }
+        if words_of(call).starts_with("git rev-parse -q") { return Answer { ended: failing("") } }
+        if words_of(call).starts_with("gh release view") { return Answer { ended: failing("release not found\n") } }
+        says("")
+    }
+}
+
+test "publish: an archive that is another by the time of the draft is not sent" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-publish-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        provide { Meddling("$box/chord/$ARCHIVES/chord-linux-x64.tar.gz") } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Recorder } {
+            let state = new_state("$box/chord")?
+            for name in npm_names() { state.npm.insert(name.clone(), .Answered) }
+            let why = try {
+                publish(mut state)?
+                ""
+            } catch { Refused { why } => why.clone(), _ => ? }
+            assert why.starts_with("$ARCHIVES/chord-linux-x64.tar.gz is not what pack left") && Calls.all().any({ call => call.args[0] == "tag" }) && !Calls.all().any({ call => words_of(call).starts_with("gh release create") })
+        } }
     }
 }
 

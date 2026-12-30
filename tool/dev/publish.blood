@@ -41,52 +41,77 @@ priv fn npm_record(mut state: State, package: str, how: Npm) needs { std.sys.Fs 
     write_state(state)?
 }
 
+/// npm says what it has of a version by the sha512 of the tarball. Asked for where a run did not see its own publish to the end.
+priv fn holds_ours(package: str, version: str) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let file = tarball_at(package, version)
+    let ours = "sha512-${std.enc.base64_str(std.crypto.sha512(std.sys.Fs.read(file)?), .Standard)}"
+    if (viewed("$package@$version", "dist.integrity")? ?? "") != ours { fail Refused { why: "what npm has as $package@$version is not $file; $ABANDON" } }
+}
+
 /// Hands one package to npm, unless it has been. `at` is its place among them.
 priv fn publish_one(mut state: State, package: str, at: u64) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let version = state.version.clone()
+    let (name, file) = ("$package@$version", tarball_at(package, version))
     let was = state.npm.get_cloned(package)
     if was is .Some(.Sent) | .Some(.Answered) { return }
-    if is_published(package, version)? {
-        // npm takes a version once, so what a killed run began is what it has. One that was not begun is somebody else's.
-        if was.is_none() { fail Refused { why: "npm has $package@$version, which this release did not publish; $ABANDON" } }
-        return npm_record(mut state, package, .Answered)?
-    }
-    let file = tarball_at(package, version)
     as_packed(state, file)?
+    if was.is_none() {
+        if is_published(package, version)? { fail Refused { why: "npm has $name, which this release did not publish; $ABANDON" } }
+    } else {
+        // A run was stopped while npm had it, or before: most often at the approval in the browser.
+        if comes(package, version, ASKS_AGAIN, "an earlier run was stopped while it published $name; asking npm for 2 minutes whether it has it")? {
+            holds_ours(package, version)?
+            return npm_record(mut state, package, .Answered)?
+        }
+        say("npm does not have $name: it is published again")?
+    }
     terminal_there()?
     npm_record(mut state, package, .Pending)?
-    say("npm publish $package@$version ($at of ${npm_names().len()}): waiting for you")?
-    if !tried(Call { program: "npm", args: publish_args(version, file)?, way: .Handed })?.is_ok() { fail Refused { why: "npm publish of $file failed" } }
+    say("npm publish $name ($at of ${npm_names().len()}): waiting for you")?
+    if !tried(Call { program: "npm", args: publish_args(version, file)?, way: .Handed })?.is_ok() {
+        if was.is_none() { fail Refused { why: "npm publish of $file failed" } }
+        // npm takes a version once, so it refuses one that it has had from the earlier run and still holds back.
+        if !comes(package, version, ASKS, "npm did not take $name again; it may still be validating the first one")? { fail Refused { why: "npm publish of $file failed, and npm view $name version did not answer in 15 minutes; $GO_ON asks again" } }
+        holds_ours(package, version)?
+        return npm_record(mut state, package, .Answered)?
+    }
     npm_record(mut state, package, .Sent)?
 }
 
 const ASKS: u64 = 60
 const ASKS_A_MINUTE: u64 = 4
+/// Two minutes of it.
+const ASKS_AGAIN: u64 = 9
 
-/// Waits until npm answers for the package: it can hold one that it took back for minutes. False once it has been asked for fifteen.
-priv fn answers(mut state: State, package: str) -> bool needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
-    if state.npm.get_cloned(package) == .Some(Npm.Answered) { return true }
-    let name = "$package@${state.version}"
-    for i in 0..ASKS {
-        if is_published(package, state.version)? {
-            npm_record(mut state, package, .Answered)?
-            return true
-        }
-        if i == 0 { std.sys.Stdio.eprintln("release: waiting for $name to answer npm view; npm may still be validating it") }
-        if i > 0 && i % ASKS_A_MINUTE == 0 { std.sys.Stdio.eprintln("release: still waiting for $name (${i / ASKS_A_MINUTE} of ${ASKS / ASKS_A_MINUTE} minutes)") }
-        if i + 1 < ASKS { pause(60 / ASKS_A_MINUTE)? }
+/// Asks npm for the package until it answers, so many times at most: it can hold one that it took back for minutes. `why` is told with the first miss.
+priv fn comes(package: str, version: str, asks: u64, why: str) -> bool needs { Programs, std.sys.Stdio } fails { Refused } {
+    for i in 0..asks {
+        if is_published(package, version)? { return true }
+        if i == 0 { std.sys.Stdio.eprintln("release: $why") }
+        if i > 0 && i % ASKS_A_MINUTE == 0 { std.sys.Stdio.eprintln("release: still waiting for $package@$version (${i / ASKS_A_MINUTE} of ${asks / ASKS_A_MINUTE} minutes)") }
+        if i + 1 < asks { pause(60 / ASKS_A_MINUTE)? }
     }
     false
+}
+
+/// Waits until npm answers for one that it took, and says whether it did.
+priv fn answers(mut state: State, package: str) -> bool needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    if state.npm.get_cloned(package) == .Some(Npm.Answered) { return true }
+    if !comes(package, state.version, ASKS, "waiting for $package@${state.version} to answer npm view; npm may still be validating it")? { return false }
+    npm_record(mut state, package, .Answered)?
+    true
 }
 
 /// All that `state` does not have done yet.
 fn publish(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let version = state.version.clone()
     let tag = tag_of(version)
-    // Before npm takes anything.
+    // Before npm takes anything: none is to be found missing with half of them out.
     if !state.is_drafted() { for file in draft_files() { as_packed(state, file)? } }
     let names = npm_names()
-    if names.any({ name => state.npm.get_cloned(name) is .None | .Some(.Pending) }) { say("npm will ask to authorise each publish: press Enter when it asks, then approve in the browser")? }
+    let left = names.filter({ name => state.npm.get_cloned(name) is .None | .Some(.Pending) })
+    for name in left { as_packed(state, tarball_at(name, version))? }
+    if !left.is_empty() { say("npm will ask to authorise each publish: press Enter when it asks, then approve in the browser")? }
     let last = names.len() - 1
     for i in 0..last { publish_one(mut state, names[i], i + 1)? }
     // One that asks for a package npm still holds back would be installed without a binary.
@@ -115,7 +140,7 @@ priv fn tagged(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } f
     state.tag = .Some(.Made)
     write_state(state)?
     if at.origin.is_none() {
-        if !tried(Call { program: "git", args: ["push", "--quiet", "origin", "refs/tags/$tag:refs/tags/$tag"], way: .Handed })?.is_ok() { fail Refused { why: "git push origin $tag failed" } }
+        if !tried(Call { program: "git", args: ["push", "--quiet", "--no-follow-tags", "origin", "refs/tags/$tag:refs/tags/$tag"], way: .Handed })?.is_ok() { fail Refused { why: "git push origin $tag failed" } }
     }
     state.tag = .Some(.Pushed)
     write_state(state)?
@@ -124,19 +149,32 @@ priv fn tagged(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } f
 
 /// The address of the draft of this tag, if there is one. gh does not tell a missing one from other failures by its status, and none is made twice for that:
 /// what it says of a missing one is its own.
-priv fn draft_at(tag: str) -> Option<str> needs { Programs } fails { Refused } {
+fn draft_at(tag: str, way_on: str = "") -> Option<str> needs { Programs } fails { Refused } {
     let ended = tried(Call { program: "gh", args: ["release", "view", tag.clone(), "--repo", REPOSITORY, "--json", "isDraft,url", "--jq", "if .isDraft then .url else \"published\" end"] })?
-    if ended.is_ok() { return .Some(ended.out.trim()) }
+    if ended.is_ok() {
+        if ended.out == "published\n" { fail Refused { why: "$tag is a release on GitHub that is no draft$way_on" } }
+        return .Some(draft_url(ended.out, tag)?)
+    }
     if ended.err.trim() == "release not found" { return .None }
     fail Refused { why: "gh does not say whether $tag has a draft release" }
+}
+
+/// An address of ours, and no other text.
+priv fn draft_url(said: str, tag: str) -> str fails { Refused } {
+    let url = said.trim()
+    if !url.starts_with("https://github.com/$REPOSITORY/releases/") || !url.split_whitespace().contains(url) { fail Refused { why: "gh gave no address of a draft of $tag" } }
+    url
 }
 
 /// The draft release with the archives. It is never published here: that and its notes are the owner's.
 priv fn drafted(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     if state.is_drafted() { return }
     let tag = tag_of(state.version)
-    let url: Option<str> = if state.draft.is_some() { draft_at(tag)? } else { .None }
-    if url == .Some("published") { fail Refused { why: "$tag is a release on GitHub that is no draft; $ABANDON" } }
+    let url = draft_at(tag, "; $ABANDON")?
+    // One that was not begun is somebody else's.
+    if url.is_some() && state.draft.is_none() { fail Refused { why: "$tag has a draft release already, which this release did not make: $GO_ON goes on once it is deleted" } }
+    // The approvals took a while.
+    for file in draft_files() { as_packed(state, file)? }
     state.draft = .Some(Draft { is_made: false })
     write_state(state)?
     if url.is_some() {
@@ -148,10 +186,9 @@ priv fn drafted(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } 
         let args = draft_args(state.version)?
         let made = tried(Call { program: "gh", args: args.clone() })?
         if !made.is_ok() { fail Refused { why: "$tag is on npm and tagged, but its draft release failed; `gh ${std.text.join([quoted(arg) for arg in args], " ")}` says why" } }
-        url = .Some(made.out.trim())
+        url = .Some(draft_url(made.out, tag)?)
     }
     let its = url ?? ""
-    if !its.starts_with("https://github.com/$REPOSITORY/releases/") { fail Refused { why: "gh gave no address of a draft of $tag" } }
     state.draft = .Some(Draft { is_made: true, url: its.clone() })
     write_state(state)?
     say("drafted $tag, with its archives: $its")?

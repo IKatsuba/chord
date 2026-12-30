@@ -69,6 +69,7 @@ layer Machine(box: str, on_npm: Vec<str>, changed: Vec<(str, Ended)>): Answers n
         let words = words_of(call)
         for (start, ended) in changed { if words.starts_with(start) { return Answer { ended: ended.clone() } } }
         if words.starts_with("git remote get-url") { return says("git@github.com:IKatsuba/chord.git\n") }
+        if words.starts_with("git config") { return says("true\n") }
         let last = call.args[call.args.len() - 1].clone()
         match call.program {
             "git" => Answer { ended: git_in("$box/chord", call.args) },
@@ -81,6 +82,7 @@ layer Machine(box: str, on_npm: Vec<str>, changed: Vec<(str, Ended)>): Answers n
             },
             "curl" => says("200"),
             "docker" => says("true 0\n"),
+            "gh" => if words.starts_with("gh release view") { Answer { ended: failing("release not found\n") } } else { says("") },
             "brew" => says("$box/opt\n"),
             "/usr/bin/which" => says("$box/opt/npm/bin/$last\n"),
             "tar" => says("bsdtar 3.5.3\n"),
@@ -103,7 +105,7 @@ fn node_sum() -> str { sha256(std.bytes.of_str("npm/bin/node")) }
 /// Whether a call can change more than what is under build/.
 fn changes(call: Call) -> bool {
     let words = words_of(call)
-    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
+    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "gh release view", "git config --type=bool --get", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
     let is_trial = call.program == "codesign" && call.args[call.args.len() - 1] == "build/trial/true"
     !is_reading && !is_trial
 }

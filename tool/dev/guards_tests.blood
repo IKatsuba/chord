@@ -39,7 +39,7 @@ test "guards: a release passes them in this order, reads alone, and signs in to 
         let quiet = "--cache=build/npm-cache --logs-max=0 --no-update-notifier"
         // The pins stand in the table's order, npx's and uvx's among each other.
         assert kinds.filter({ kind => !kind.ends_with(" pin") }) == [
-            "git status", "free", "git remote", "git symbolic-ref", "git rev-parse", "git ls-remote", "git rev-parse", "git ls-remote", "gh auth status --hostname github.com", "which",
+            "git status", "free", "git remote", "git symbolic-ref", "git rev-parse", "git ls-remote", "git rev-parse", "git ls-remote", "gh auth status --hostname github.com", "gh release view v1.2.0 --repo IKatsuba/chord --json isDraft,url --jq if .isDraft then .url else \"published\" end", "which",
             "brew --prefix lld@21", "docker container inspect --format {{.State.Running}} {{len .NetworkSettings.Networks}} chord-blood-arm64", "arch -x86_64 /usr/bin/true", "docker image inspect --format {{.Id}} chord-blood:arm64",
             "tar --version", "which", "xcrun notarytool history --keychain-profile roost-notary",
             "codesign --force --sign Developer ID Application:  --options runtime --timestamp --identifier dev.katsuba.chord build/trial/true", "codesign --verify --strict build/trial/true", "codesign -dvv build/trial/true", "codesign -d --entitlements - --xml build/trial/true",
@@ -82,9 +82,9 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             ("git remote get-url --push", Ended { out: "git@github.com:IKatsuba/chord.git\nhttps://github.com/x/mirror.git\n" }, "${other}origin's push is another: see git remote -v"),
             ("git symbolic-ref", Ended { out: "next\n" }, "a release that publishes runs from main; HEAD is next"),
             ("git symbolic-ref", failing("fatal"), "a release that publishes runs from main; HEAD is $head"),
-            ("git ls-remote origin refs/heads/main", Ended { out: "zzz\trefs/heads/main\n" }, "main is not origin/main: main is $head, origin/main is zzz"),
-            ("git ls-remote origin refs/heads/main", Ended { out: "zzz\trefs/heads/main2\n" }, "main is not origin/main: main is $head, origin/main is nothing"),
-            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "abc\trefs/tags/v1.2.0\n" }, "v1.2.0 is a tag on origin already: abc"),
+            ("git ls-remote origin refs/heads/main", Ended { out: "ffffffffffffffffffffffffffffffffffffffff\trefs/heads/main\n" }, "main is not origin/main: main is $head, origin/main is ffffffffffffffffffffffffffffffffffffffff"),
+            ("git ls-remote origin refs/heads/main", Ended { out: "ffffffffffffffffffffffffffffffffffffffff\trefs/heads/x/refs/heads/main\n" }, "main is not origin/main: main is $head, origin/main is nothing"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\trefs/tags/v1.2.0^{}\n" }, "v1.2.0 is a tag on origin already: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
             ("git rev-parse -q --verify refs/tags/v1.2.0", Ended { out: "$head\n" }, "v1.2.0 is a tag already"),
             ("git rev-parse -q --verify refs/tags/v1.2.0", Ended { exit: .Code { code: 128 }, err: "SECRET" }, "git does not say whether v1.2.0 is a tag here"),
             ("git --no-optional-locks", secret.clone(), "git --no-optional-locks status --porcelain --untracked-files=all ended with 1"),
@@ -95,6 +95,12 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             ("codesign -dvv", secret.clone(), "codesign -dvv build/trial/true ended with 1"),
             ("codesign -d --entitlements", secret.clone(), "codesign -d --entitlements - --xml build/trial/true ended with 1"),
             ("gh auth status", secret.clone(), "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in"),
+            ("gh release view", Ended { out: "https://github.com/IKatsuba/chord/releases/tag/untagged-1\n" }, "v1.2.0 has a draft release on GitHub already"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "${head}\trefs/tags/v1." }, "git ls-remote origin refs/tags/v1.2.0^{} gave an answer that is no reference"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "SECRET\n" }, "git ls-remote origin refs/tags/v1.2.0^{} gave an answer that is no reference"),
+            ("gh release view", Ended { out: "published\n" }, "v1.2.0 is a release on GitHub that is no draft"),
+            ("gh release view", secret.clone(), "gh does not say whether v1.2.0 has a draft release"),
+            ("gh release view", Ended { out: "https://github.com/x/SECRET/releases/1\n" }, "gh gave no address of a draft of v1.2.0"),
             ("/usr/bin/which ditto", failing(""), "ditto is not on PATH, and notarise needs it"),
             ("docker container", Ended { out: "true 1\n" }, "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
             ("docker container", failing("no such container"), "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
@@ -114,6 +120,7 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             ("codesign -dvv", Ended { err: SIGNED.replace("Authority=Developer ID Application", "Authority=Apple Development") }, "build/trial/true is not signed with the Developer ID of team YQ8ZD2KZ3T"),
             ("codesign -dvv", Ended { err: SIGNED.replace("(runtime)", "(none)") }, "build/trial/true has no hardened runtime"),
             ("codesign -dvv", Ended { err: SIGNED.replace("Timestamp=", "Signed Time=") }, "build/trial/true has no secure timestamp"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("Timestamp=30 Dec 2026", "Timestamp= ") }, "build/trial/true has no secure timestamp"),
             ("codesign -d --entitlements", Ended { out: "<?xml version=\"1.0\"?><plist><dict/></plist>" }, "build/trial/true carries entitlements, and chord needs none"),
         ]
         for (start, ended, want) in cases {
@@ -121,6 +128,8 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             assert got.why == want && !got.why.contains("SECRET") && !got.out.contains("SECRET")
             assert !got.calls.any({ call => changes(call) })
         }
+        let unsigned = guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [("git config", failing(""))], Around { on_npm: ["@chorded/chord@1.2.0"] })?
+        assert unsigned.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed" && !unsigned.calls.any({ call => changes(call) })
         let npm_name = "@chorded/chord-linux-x64@1.3.0"
         assert guarded(box, whole_plan(), [], Around { on_npm: ["@chorded/chord@1.2.0"] })?.why == "@chorded/chord@1.2.0 is on npm already"
         assert guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [])?.why == "@chorded/chord@1.2.0 is not published yet; `blood run dev.main -- release chord` without --bump finishes it"

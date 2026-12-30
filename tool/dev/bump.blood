@@ -32,10 +32,23 @@ priv fn commit_version(mut state: State) needs { Programs, std.sys.Fs } fails { 
     write_state(state)?
 }
 
-/// Whether origin has this commit on the branch, at its end or behind it.
+/// Whether origin has this commit on the branch, at its end or behind it. A commit there that is not here says nothing of what is behind it.
 priv fn origin_has(branch: str, sha: str) -> bool needs { Programs } fails { Refused } {
     let .Some(at) = on_origin("refs/heads/$branch")? else { return false }
-    at == sha || tried(Call { program: "git", args: ["merge-base", "--is-ancestor", sha.clone(), at] })?.is_ok()
+    if at == sha { return true }
+    let ended = tried(Call { program: "git", args: ["merge-base", "--is-ancestor", sha.clone(), at.clone()] })?
+    if ended.is_ok() { return true }
+    if ended.exit is .Code { code } && code == 1 { return false }
+    fail Refused { why: "origin's $branch is at $at, which this clone does not have: git fetch origin gets it" }
+}
+
+/// Whether the commit itself has a signature. How git is set up says nothing of one that was made before.
+fn is_signed(sha: str) -> bool needs { Programs } fails { Refused } {
+    for line in git_said(["cat-file", "commit", sha.clone()])?.split("\n") {
+        if line.is_empty() { break }
+        if line.starts_with("gpgsig ") || line.starts_with("gpgsig-sha256 ") { return true }
+    }
+    false
 }
 
 /// Pushes the version commit and nothing else. A push that failed may have gone through all the same, so origin is asked: where it has another commit ours is
@@ -45,10 +58,11 @@ priv fn push_version(mut state: State) needs { Programs, std.sys.Fs, std.sys.Std
     if commit.step != Step.Made { return }
     let (branch, words) = (state.branch.clone(), version_words(state.version))
     if !origin_has(branch, commit.sha)? {
-        let pushed = tried(Call { program: "git", args: ["push", "--quiet", "origin", "${commit.sha}:refs/heads/$branch"], way: .Handed })?
+        if !is_signed(commit.sha)? { undo_version(mut state, "git has not signed $words")? }
+        let pushed = tried(Call { program: "git", args: ["push", "--quiet", "--no-follow-tags", "origin", "${commit.sha}:refs/heads/$branch"], way: .Handed })?
         if !pushed.is_ok() {
-            let has = try { origin_has(branch, commit.sha)? } catch { Refused { .. } => fail Refused { why: "git push origin $branch failed, and origin does not say whether it has $words; the commit stays, and $GO_ON settles it" } }
-            if !has { undo_version(mut state)? }
+            let has = try { origin_has(branch, commit.sha)? } catch { Refused { why } => fail Refused { why: "git push origin $branch failed, and whether origin has $words is not known: $why; the commit stays, and $GO_ON settles it" } }
+            if !has { undo_version(mut state, "git push origin $branch failed")? }
         }
     }
     state.commit = .Some(VersionCommit { step: .Pushed, ..commit })
@@ -57,9 +71,8 @@ priv fn push_version(mut state: State) needs { Programs, std.sys.Fs, std.sys.Std
 }
 
 /// Back to the commit before it. With `--keep` nothing that is not committed is thrown away.
-priv fn undo_version(mut state: State) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+priv fn undo_version(mut state: State, failed: str) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
     let (words, sha) = (version_words(state.version), state.built.clone())
-    let failed = "git push origin ${state.branch} failed"
     if commit_at("HEAD")? != sha { fail Refused { why: "$failed, and HEAD is no longer $words, which stays committed; $ABANDON" } }
     // Pending again first: a run that is killed here finds the commit, or finds that it is gone.
     if state.commit is .Some(commit) { state.commit = .Some(VersionCommit { step: .Pending, sha: "", ..commit.clone() }) }

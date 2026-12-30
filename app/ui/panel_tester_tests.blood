@@ -94,10 +94,11 @@ test "panel: only the first two keys are named, a sequence counts once and neith
         let file = read_keys("{\"bindings\":[{\"context\":\"Chat\",\"bindings\":$bindings}]}")
         assert file.problems.is_empty()
         let rows = shortcuts(file.map)
-        assert rows.len() == if edit.is_empty() { 43 } else { 45 }
-        assert rows[rows.len() - 5] == "tab ← → ↑ ↓ space to answer forms"
-        assert rows[rows.len() - 4] == "ctrl + c to stop the turn and its form"
-        assert rows[rows.len() - 3] == "/vim for vim mode" && rows[rows.len() - 2] == "ctrl + p for commands"
+        assert rows.len() == if edit.is_empty() { 44 } else { 46 }
+        assert rows[rows.len() - 6] == "tab ← → ↑ ↓ space to answer forms"
+        assert rows[rows.len() - 5] == "ctrl + c to stop the turn and its form"
+        assert rows[rows.len() - 4] == "/vim for vim mode"
+        assert rows[rows.len() - 3] == "/blood-mode for blood mode" && rows[rows.len() - 2] == "ctrl + p for commands"
         assert rows[2].ends_with("for a newline")
         if edit.is_empty() {
             assert rows[3] == "alt + ← → to move by word"
@@ -113,12 +114,12 @@ test "panel: scrolling to vim at 80 columns and resizing preserves the draft and
     h.reads("?")
     assert h.w.is_help && h.shows("6 lines below") && h.shows("ctrl + g to edit in $$EDITOR")
     h.reads("\u{1b}[F")
-    assert h.w.help_top == 6 && h.shows("/vim for vim mode")
+    assert h.w.help_top == 6 && h.shows("/vim for vim mode") && h.shows("/blood-mode for blood mode")
     assert h.shows("tab ← → ↑ ↓ space to answer forms") && h.shows("ctrl + c to stop the turn and its form")
     h.a.resize(120, 40)
     h.frame()
     assert h.shows("tab ← → ↑ ↓ space to answer forms") && h.shows("ctrl + c to stop the turn and its form")
-    assert h.shows("ctrl + v to paste an image") && h.shows("/vim for vim mode")
+    assert h.shows("ctrl + v to paste an image") && h.shows("/vim for vim mode") && h.shows("/blood-mode for blood mode")
     h.reads(ESC)
     assert !h.w.is_help && h.draft().is_empty()
 }

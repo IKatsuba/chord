@@ -26,6 +26,8 @@ const BUILDS = [
   "8b93b2bbebd787c8c0900ca00ba9999916d9e5ff3d3f85656a4978b0f3e13c69",
   // linux-arm64: generic build from c46313da (CHD-857) by tool/linux/box.ts build fake.main.
   "2cfa11a9177bb70db486e6ed173c689029daf1cabf585ff1d41a2532ef337f53",
+  // macOS, arm64: built from 6038b9af (0.79.0) as build/chord-fake.
+  "24ddd24c0dbbe0a24374b3f3de11651dea3e3a6380ed776ee8bb721c29d3d469",
 ];
 /** Those that may be started at all. */
 export const builds: Record<string, string[]> = { ours: BUILDS };

@@ -128,8 +128,10 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             assert got.why == want && !got.why.contains("SECRET") && !got.out.contains("SECRET")
             assert !got.calls.any({ call => changes(call) })
         }
-        let unsigned = guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [("git config", failing(""))], Around { on_npm: ["@chorded/chord@1.2.0"] })?
-        assert unsigned.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed" && !unsigned.calls.any({ call => changes(call) })
+        for ended in [failing(""), Ended { out: "false\n" }, Ended { exit: .Signal { number: 9 }, out: "true\n" }] {
+            let unsigned = guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [("git config", ended.clone())], Around { on_npm: ["@chorded/chord@1.2.0"] })?
+            assert unsigned.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed" && !unsigned.calls.any({ call => changes(call) })
+        }
         let npm_name = "@chorded/chord-linux-x64@1.3.0"
         assert guarded(box, whole_plan(), [], Around { on_npm: ["@chorded/chord@1.2.0"] })?.why == "@chorded/chord@1.2.0 is on npm already"
         assert guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [])?.why == "@chorded/chord@1.2.0 is not published yet; `blood run dev.main -- release chord` without --bump finishes it"

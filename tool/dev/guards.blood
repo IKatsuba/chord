@@ -180,7 +180,10 @@ priv fn untagged(tag: str) needs { Programs } fails { Refused } {
 }
 
 /// The version commit is signed as git is set up, and not in another way.
-fn signing_is_on() needs { Programs } fails { Refused } { if tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } } }
+fn signing_is_on() needs { Programs } fails { Refused } {
+    let ended = tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?
+    if !ended.is_ok() || ended.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } }
+}
 
 /// It names the person's accounts, so nothing of what it says is told.
 fn gh_signed_in() needs { Programs } fails { Refused } { if !tried(Call { program: "gh", args: ["auth", "status", "--hostname", "github.com"] })?.is_ok() { fail Refused { why: "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in" } } }

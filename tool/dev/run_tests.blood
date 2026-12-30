@@ -214,7 +214,7 @@ test "run: a run killed around its version commit is gone on with only from its 
         assert whole_run(box, "")?.why == "the tree is not clean:\n$written\n?? stray$LAST"
         std.sys.Fs.remove("$work/stray")?
         // git would not sign it, and one that fails puts the old version back.
-        assert whole_run(box, "", [("git config", says("false\n").ended.clone())])?.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed$go_on"
+        for ended in [Ended { out: "false\n" }, Ended { exit: .Signal { number: 9 }, out: "true\n" }] { assert whole_run(box, "", [("git config", ended.clone())])?.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed$go_on" }
         assert git(work, "rev-parse HEAD")? == base && std.sys.Fs.read_text("$work/$VERSION_FILE")? == version_file("1.3.0")
         assert whole_run(box, "", [("git commit", failing(""))])?.why == "git commit of $VERSION_FILE failed$go_on" && std.sys.Fs.read_text("$work/$VERSION_FILE")? == version_file("1.2.0")
         killed_before_commit(work, base, version_file("1.3.0"))?
